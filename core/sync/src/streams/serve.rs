@@ -20,6 +20,22 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 /// one join (a unit and a cursor): what paging keeps aside.
 const OVERHEAD: usize = 512;
 const JOIN_LEN: usize = 300;
+/// The shared set as a push reads it: a member told to stand at its ceiling is served nothing
+/// more from the stream.
+struct Stream_<'a> {
+    members: &'a BTreeMap<Unit, crate::opens::Member>,
+    stood: &'a BTreeMap<Unit, Position>,
+}
+
+impl Members for Stream_<'_> {
+    fn until(&self, s: &Unit) -> Option<Option<Position>> {
+        if self.stood.contains_key(s) { None } else { self.members.until(s) }
+    }
+    fn is_empty(&self) -> bool {
+        self.members.is_empty()
+    }
+}
+
 /// A Fetch item's entry: the blob, its wrap and stamp.
 type Body = (Vec<u8>, osis_proto::Wrap, Option<osis_proto::Stamp>);
 
@@ -43,9 +59,11 @@ pub(super) struct Serve {
     /// The ephemeral listing per member: the memory counter read to.
     eph: BTreeMap<Unit, u64>,
     mem_mark: u64,
-    /// Ended members (an `until`), and those told they reached it by an empty Stream.
-    ending: BTreeSet<Unit>,
-    told_until: BTreeSet<Unit>,
+    /// Members with a ceiling (spec/sync-streams.md §4 Ceilings); those told to stand at it, by
+    /// the ceiling told (served nothing more from the stream); those to be told to go on.
+    ceilinged: BTreeSet<Unit>,
+    stood: BTreeMap<Unit, Position>,
+    go: BTreeSet<Unit>,
     /// The highest position an Applied reported (reported positions, spec/sync-opens.md §6).
     applied: Option<Position>,
     /// Messages asking a report sent so far: each one's number, in send order.
@@ -324,7 +342,8 @@ impl Streams {
     }
 
     fn reply(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, p: Pull) -> Result<PullReply> {
-        let members: BTreeMap<Unit, Option<Position>> = ctx.shared.members(conn).iter().map(|(s, m)| (*s, m.until)).collect();
+        let stood = self.serve.get(&conn).map(|x| x.stood.clone()).unwrap_or_default();
+        let members: BTreeMap<Unit, Option<Position>> = ctx.shared.members(conn).iter().map(|(s, m)| (*s, m.ceiling)).collect();
         self.work.members += members.len() as u64;
         let (_, horizon) = ctx.store.log_bounds()?;
         let own = match &p.cursor {
@@ -402,7 +421,8 @@ impl Streams {
         // the stream part: every member not joining, after the stream's cursor (SN_gate: the
         // shared set now)
         let joining: BTreeSet<Unit> = if whole { BTreeSet::new() } else { joins.iter().map(|(s, ..)| *s).collect() };
-        let stream: BTreeMap<Unit, Option<Position>> = members.iter().filter(|(s, _)| !joining.contains(*s)).map(|(s, u)| (*s, *u)).collect();
+        // a member told to stand at its ceiling is served nothing more from the stream
+        let stream: BTreeMap<Unit, Option<Position>> = members.iter().filter(|(s, _)| !joining.contains(*s) && !stood.contains_key(*s)).map(|(s, u)| (*s, *u)).collect();
         let from = if whole { None } else { p.cursor.as_ref().map(|c| c.as_bytes().to_vec()) };
         let start = if whole { 0 } else { own.flatten().unwrap_or(0) };
         // a listing from the start is served whole until its end: its members' and each join's
@@ -470,6 +490,11 @@ impl Streams {
         // log naming no position yet lists them once it does
         if read.cursor.is_some() {
             self.ephemeral(ctx, conn, &mut page, &members, None)?;
+        }
+        if read.cursor.is_some() {
+            let pos = read.pos;
+            let ceilings = self.ceilings(ctx, conn, pos)?;
+            page.events.extend(ceilings);
         }
         let serve = self.serve.entry(conn).or_default();
         serve.eph.extend(page.eph.iter().map(|(s, n)| (*s, *n)));
@@ -647,7 +672,7 @@ impl Streams {
 
     /// Pushes under `follow` (spec/sync-streams.md §4 Pushes, §2): the later events of the shared
     /// set from the follow cursor, each Stream numbered by `seq`; nothing moves while one does
-    /// not fit. An ended member that reached its `until` is told by a Stream with no events.
+    /// not fit. A ceiling due with nothing else to push goes by a Stream of its own.
     pub(super) fn push(&mut self, ctx: &mut Ctx, conn: ConnId) -> Result<bool> {
         let Some(f) = self.serve.get(&conn).and_then(|s| s.follow.clone()) else { return Ok(false) };
         // every Stream with a cursor asks a report: none past the window, until an Applied
@@ -661,15 +686,20 @@ impl Streams {
         let mem_moved = self.serve.get(&conn).is_some_and(|s| s.mem_mark != mark) && (f.cursor.is_some() || end > f.pos);
         // the shared set now, read per event: a push costs its events, not the members
         let shared = ctx.shared;
-        let members = shared.members(conn);
+        let stood = self.serve.get(&conn).map(|x| x.stood.clone()).unwrap_or_default();
+        let members = Stream_ { members: shared.members(conn), stood: &stood };
         let mut acted = false;
         if end > f.pos || mem_moved {
             let mut page = Page::new(REPLY_BUDGET as u64, 0);
-            let read = if end > f.pos { self.read_into(ctx, conn, &mut page, members, None, f.cursor.clone(), f.pos)? } else { Read { cursor: f.cursor.clone(), pos: f.pos, more: false } };
+            let read = if end > f.pos { self.read_into(ctx, conn, &mut page, &members, None, f.cursor.clone(), f.pos)? } else { Read { cursor: f.cursor.clone(), pos: f.pos, more: false } };
             if mem_moved {
                 let since = self.serve.get(&conn).map_or(0, |s| s.mem_mark);
                 let moved: BTreeSet<Unit> = ctx.store.memory_since(since).into_iter().map(|(_, s)| s).collect();
-                self.ephemeral(ctx, conn, &mut page, members, Some(&moved))?;
+                self.ephemeral(ctx, conn, &mut page, members.members, Some(&moved))?;
+            }
+            if read.cursor.is_some() {
+                let ceilings = self.ceilings(ctx, conn, read.pos)?;
+                page.events.extend(ceilings);
             }
             if page.events.is_empty() {
                 let s = self.serve.entry(conn).or_default();
@@ -702,31 +732,27 @@ impl Streams {
                 acted = true;
             }
         }
-        // ended members at their `until`
+        // a ceiling to tell at once: the stream stands past it, or one told rises or goes
         let Some(f) = self.serve.get(&conn).and_then(|s| s.follow.clone()) else { return Ok(acted) };
-        let ending: Vec<Unit> = self.serve.get(&conn).map(|x| x.ending.iter().copied().collect()).unwrap_or_default();
-        for s in &ending {
-            let Some(Some(u)) = members.until(s) else { continue };
-            let serve = self.serve.entry(conn).or_default();
-            if f.pos < u || serve.told_until.contains(s) || shared.reported(conn, s).is_some_and(|r| r >= u) {
-                continue;
-            }
-            let Some(at) = f.cursor.clone() else { break };
-            let at = fresh(ctx, at)?;
-            let st = Stream { events: Vec::new(), cursor: wire_cursor(&Some(at.clone())), report: true, seq: f.seq };
-            if !ctx.wire.push(conn, Msg::Stream(Box::new(st))) {
-                break;
-            }
-            let serve = self.serve.entry(conn).or_default();
-            serve.served(&[], at);
-            serve.streamed();
-            serve.told_until.insert(*s);
-            if let Some(x) = serve.follow.as_mut() {
-                x.seq += 1;
-            }
-            acted = true;
-            break;
+        let Some(at) = f.cursor.clone() else { return Ok(acted) };
+        let events = self.ceilings(ctx, conn, f.pos)?;
+        if events.is_empty() {
+            return Ok(acted);
         }
+        let at = fresh(ctx, at)?;
+        let st = Stream { events: crate::streams::named_events(events.clone()), cursor: wire_cursor(&Some(at.clone())), report: true, seq: f.seq };
+        if !ctx.wire.push(conn, Msg::Stream(Box::new(st))) {
+            // told by the next message instead
+            self.unceil(conn, &events);
+            return Ok(acted);
+        }
+        let serve = self.serve.entry(conn).or_default();
+        serve.served(&events, at);
+        serve.streamed();
+        if let Some(x) = serve.follow.as_mut() {
+            x.seq += 1;
+        }
+        acted = true;
         Ok(acted)
     }
 
@@ -834,7 +860,7 @@ impl Streams {
             serve.own.insert(s);
             serve.unjoined.insert(s);
         }
-        self.served_ending(ctx, conn, s);
+        self.served_ceiling(ctx, conn, s);
     }
 
     /// A member left, as server: a later join is another, reported afresh.
@@ -849,21 +875,59 @@ impl Streams {
         serve.unjoined.remove(s);
         serve.own.remove(s);
         serve.eph.remove(s);
-        serve.ending.remove(s);
-        serve.told_until.remove(s);
+        serve.ceilinged.remove(s);
+        serve.stood.remove(s);
+        serve.go.remove(s);
     }
 
-    /// Member S's `until` was set or cleared (or S joined).
-    pub(super) fn served_ending(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit) {
-        let ended = ctx.shared.members(conn).get(&s).is_some_and(|m| m.until.is_some());
+    /// Member S's ceiling moved (or S joined): one told to stand where its ceiling now rises or
+    /// goes is told to go on (spec/sync-streams.md §4 Ceilings).
+    pub(super) fn served_ceiling(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit) {
+        let ceiling = ctx.shared.members(conn).get(&s).and_then(|m| m.ceiling);
         let serve = self.serve.entry(conn).or_default();
         // the log past the follow cursor is read again for the shared set now (`scan_unpushed`)
         serve.scanned = None;
-        serve.told_until.remove(&s);
-        if ended {
-            serve.ending.insert(s);
-        } else {
-            serve.ending.remove(&s);
+        match ceiling {
+            Some(_) => drop(serve.ceilinged.insert(s)),
+            None => drop(serve.ceilinged.remove(&s)),
+        }
+        if let Some(at) = serve.stood.get(&s).copied()
+            && ceiling.is_none_or(|c| c > at)
+        {
+            serve.stood.remove(&s);
+            serve.go.insert(s);
+        }
+    }
+
+    /// The ceiling events due on `conn` in a message whose cursor stands at `pos`: each member
+    /// to go on, and each member at the stream (no join of its own) whose ceiling `pos` reached,
+    /// told to stand at its ceiling's cursor (spec/sync-streams.md §4 Ceilings).
+    fn ceilings(&mut self, ctx: &mut Ctx, conn: ConnId, pos: Position) -> Result<Vec<(Unit, Event)>> {
+        let Some(serve) = self.serve.get(&conn) else { return Ok(Vec::new()) };
+        let members = ctx.shared.members(conn);
+        let mut out: Vec<(Unit, Event)> = serve.go.iter().filter(|s| members.contains_key(*s)).map(|s| (*s, Event::Ceiling(None))).collect();
+        let due: Vec<(Unit, Position)> = serve.ceilinged.iter().filter(|s| !serve.stood.contains_key(*s) && !serve.own.contains(*s)).filter_map(|s| Some((*s, members.get(s)?.ceiling?))).filter(|(_, c)| *c <= pos).collect();
+        let mut stood = Vec::new();
+        for (s, c) in due {
+            let Some(at) = ctx.store.cursor_at(c)? else { continue };
+            out.push((s, Event::Ceiling(osis_proto::Cursor::new(at).ok())));
+            stood.push((s, c));
+        }
+        let serve = self.serve.entry(conn).or_default();
+        serve.go.clear();
+        serve.stood.extend(stood);
+        Ok(out)
+    }
+
+    /// Ceiling events that did not go are told again by the next message.
+    fn unceil(&mut self, conn: ConnId, events: &[(Unit, Event)]) {
+        let Some(serve) = self.serve.get_mut(&conn) else { return };
+        for (s, e) in events {
+            match e {
+                Event::Ceiling(None) => drop(serve.go.insert(*s)),
+                Event::Ceiling(Some(_)) => drop(serve.stood.remove(s)),
+                _ => {}
+            }
         }
     }
 
@@ -880,7 +944,7 @@ impl Streams {
         for (n, b) in ids.into_iter().flat_map(|(s, bs)| bs.into_iter().map(move |b| (s, b))) {
             // a name of no unit synced here: answered as a unit not shared
             let s = ctx.store.unit_named(&n);
-            let until = s.and_then(|s| ctx.shared.members(conn).get(&s).map(|m| (s, m.until)));
+            let until = s.and_then(|s| ctx.shared.members(conn).get(&s).map(|m| (s, m.ceiling)));
             let entry = match until {
                 None => None,
                 Some((s, u)) => self.fetchable(ctx, conn, &s, &b, u).ok().flatten(),

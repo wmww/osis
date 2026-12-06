@@ -729,15 +729,10 @@ impl Node {
         }
     }
 
-    /// Streams' reported positions to opens; the members that closes are handed on (`hand`),
-    /// until nothing is left.
+    /// Streams' reported positions to opens.
     fn reports(&mut self, out: &mut Vec<Out>) {
-        let mut moved = Vec::new();
-        while !self.driver.reported.is_empty() {
-            let mut cx = cx!(self, out);
-            self.opens.on_reported(&mut cx, &mut self.driver.sessions, &self.unread, &mut self.driver.reported, &mut moved);
-            self.hand(&mut moved, out);
-        }
+        let _ = out;
+        self.opens.on_reported(&mut self.driver.reported);
     }
 
     /// A connection ended: its last bytes go (before the close, `apply`), its members leave.

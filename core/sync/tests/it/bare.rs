@@ -94,7 +94,6 @@ fn elicit(w: &mut World, i: usize, s: Tid, n: u64) -> Vec<Msg> {
         Msg::Fetch { id: TOP_BIT | 5, max_reply: REPLY_BUDGET as u64, ids: vec![(u, vec![blob])] },
         Msg::Want { id: TOP_BIT | 6, max_reply: REPLY_BUDGET as u64, ids: vec![(u, vec![commit])] },
         Msg::Pull(Box::new(Pull { id: TOP_BIT | 7, cursor: None, joins: vec![(u, None)], inline_limit: 0, max_reply: REPLY_BUDGET as u64, follow: false, ephemeral: false, anchor: None })),
-        Msg::Lost { id: TOP_BIT | 8, items: vec![(u, None)] },
     ];
     msgs.extend(asks.iter().map(bytes));
     for b in msgs {
@@ -118,7 +117,7 @@ fn elicit(w: &mut World, i: usize, s: Tid, n: u64) -> Vec<Msg> {
 
 // spec/sync-opens.md §4 (What a request is answered), spec/sync-hostile.md §1: a peer proving
 // nothing that knows T's tid asks a reader of T and a node keeping T unread for T's head, a
-// Delete, a Deposit, a Fetch, a Want, a Pull joining T and a Lost: every answer is the one a
+// Delete, a Deposit, a Fetch, a Want and a Pull joining T: every answer is the one a
 // random tid gets. Once the public holds a role on T, its Head is answered, and nothing else.
 #[test]
 fn a_bare_name_learns_what_a_random_tid_learns_spec_sync_opens_4() {

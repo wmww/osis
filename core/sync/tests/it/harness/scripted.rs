@@ -350,30 +350,7 @@ impl Side {
 
     /// The peer reported position `pos` for S (streams' word).
     pub fn reported(&mut self, conn: ConnId, s: Unit, pos: Position) {
-        let mut ctx = Ctx { holds: &mut self.table, wire: &mut self.pipe, store: &mut self.store, mono: self.mono };
-        self.opens.reported(&mut ctx, Reported::Member(conn, s, Some((pos, pos.to_be_bytes().to_vec()))), &mut self.moved);
-        self.settle();
-    }
-
-    /// The peer joined S from the start and the join merged: S follows the peer's stream.
-    pub fn join_merged(&mut self, conn: ConnId, s: Unit) {
-        let mut ctx = Ctx { holds: &mut self.table, wire: &mut self.pipe, store: &mut self.store, mono: self.mono };
-        self.opens.reported(&mut ctx, Reported::Member(conn, s, None), &mut self.moved);
-        self.opens.reported(&mut ctx, Reported::Merged(conn, s), &mut self.moved);
-        self.settle();
-    }
-
-    /// The peer answered this side's join of S not shared (streams' word).
-    pub fn join_refused(&mut self, conn: ConnId, s: Unit) {
-        let mut ctx = Ctx { holds: &mut self.table, wire: &mut self.pipe, store: &mut self.store, mono: self.mono };
-        self.opens.reported(&mut ctx, Reported::Refused(conn, s), &mut self.moved);
-        self.settle();
-    }
-
-    /// The peer's stream stands at `pos` (an Applied): every member at the stream stands there.
-    pub fn reported_stream(&mut self, conn: ConnId, pos: Position) {
-        let mut ctx = Ctx { holds: &mut self.table, wire: &mut self.pipe, store: &mut self.store, mono: self.mono };
-        self.opens.reported(&mut ctx, Reported::Stream(conn, pos, pos.to_be_bytes().to_vec()), &mut self.moved);
+        self.opens.reported(Reported::Member(conn, s, Some((pos, pos.to_be_bytes().to_vec()))));
         self.settle();
     }
 
@@ -615,15 +592,21 @@ impl Adv {
     pub fn find(&mut self, h: &mut Side, p: Tid, class: osis_sync::types::SourceClass) {
         self.next += 1;
         let round = 1000 + u64::from(self.next);
+        // Adv states its open of P (spec/sync-opens.md §3 Statements), then its size
+        self.send(h, Msg::Units { tid: p, kind: osis_proto::UnitsKind::Open, n: 1, round: 0, units: Vec::new(), more: false });
         self.send(h, Msg::Units { tid: p, kind: osis_proto::UnitsKind::Size, n: u64::MAX, round, units: Vec::new(), more: false });
         let mut sent = std::mem::take(&mut self.skipped);
         sent.extend(h.sent());
         for (_, m) in sent {
-            if let Msg::Units { tid, kind: osis_proto::UnitsKind::List | osis_proto::UnitsKind::Name, units, .. } = m
-                && tid == p
-            {
-                let units = units.into_iter().map(|(u, _)| (u, Some(class))).collect();
-                self.send(h, Msg::Units { tid: p, kind: osis_proto::UnitsKind::Answer, n: 0, round: 0, units, more: false });
+            match m {
+                Msg::Units { tid, kind: osis_proto::UnitsKind::List | osis_proto::UnitsKind::Name, units, .. } if tid == p => {
+                    let units = units.into_iter().map(|(u, _)| (u, Some(class))).collect();
+                    self.send(h, Msg::Units { tid: p, kind: osis_proto::UnitsKind::Answer, n: 0, round: 0, units, more: false });
+                }
+                Msg::Units { tid, kind: osis_proto::UnitsKind::Open, .. } if tid == p => {
+                    self.send(h, Msg::Units { tid: p, kind: osis_proto::UnitsKind::Answer, n: 0, round: 0, units: Vec::new(), more: false });
+                }
+                _ => {}
             }
         }
     }

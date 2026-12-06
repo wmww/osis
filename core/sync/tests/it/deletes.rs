@@ -171,7 +171,7 @@ fn a_purge_made_while_the_unread_store_is_away_deletes_there_on_return_spec_sync
     assert!(purged_while_away(0, false), "the purge deleted it at node 1 on return");
 }
 
-// spec/sync-opens.md §3 (Agreement: nothing of a member goes before the digests agree),
+// spec/sync-opens.md §3 (Statements: stated before anything else of the shared set),
 // spec/sync-judgement.md §3 (Deletes: a delete owed stays owed across the source's absence and
 // is sent once it is connected): node 1 goes away and comes back once; the admin purges the write
 // and its Delete to node 1 is lost as node 1 goes away again; node 1 comes back, and the Delete goes

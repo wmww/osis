@@ -1,4 +1,4 @@
-//! Opens: records, agreement, the shared set, filters, Offer and ending (spec/sync-opens.md §3-§6),
+//! Opens: records, statements, the shared set, filters, Offer and ending (spec/sync-opens.md §3-§6),
 //! between honest sides and against hostile scripted peers (harness::scripted). Each test named
 //! for a NetOpen control (core/test/tla/net/NetOpen.tla, `ON_*`) fails when that control's rule
 //! is taken out of `osis_sync::opens`.
@@ -7,7 +7,7 @@ use crate::harness::scripted::*;
 use osis_base::Tid;
 use osis_blob::{Unit, UnitKind};
 use osis_proto::{Code, Msg, OfferItem};
-use osis_sync::opens::{Leaving, Moved, Peer, Rejoin};
+use osis_sync::opens::{Leaving, Moved, Peer};
 use osis_sync::session::Proven;
 use osis_sync::types::{Credential, SourceClass};
 
@@ -39,19 +39,6 @@ fn reader_pair(pa: Proven, pb: Proven) -> Pair {
 /// §6), as a removal's rotation moves the remover's and a grant the grantee's.
 fn rotated(side: &mut Side, n: u8) {
     side.table.set(S, Some(reader(&StepKeys::new(1, n), &[StepKeys::new(1, 0)])));
-}
-
-/// `a`'s head moves past the step `b`'s member opened by: that member is ended at `until`; `b` is
-/// granted again later.
-fn ends(p: &mut Pair) {
-    rotated(&mut p.a, 1);
-    p.a.settle();
-}
-
-/// `b` takes the sync secret of `a`'s head.
-fn regranted(p: &mut Pair) {
-    rotated(&mut p.b, 1);
-    p.b.settle();
 }
 
 // spec/sync-opens.md §5 (opening): one Hit and its answer open S both ways.
@@ -216,11 +203,9 @@ fn a_store_granted_later_opens_with_no_head_spec_sync_opens_4() {
     assert!(p.a.opens.work().tested <= tested + 1, "the reader tested S again once at most");
 }
 
-// spec/sync-opens.md §4 (Source: a class that moves closes the member, and the move finds it again
-// with the class declared anew), §6 (Lost): a, sharing S with b, comes to hold S as a stub and
-// back to read before b reads its Lost and names; at the end each side holds one member at a's
-// class now, and the Lost b answers a's with closes nothing a found since (else the two close
-// and find S in turn for good). Control: a staying a stub.
+// spec/sync-opens.md §4 (Source: a class that moves is a change of its naming, stated as any):
+// a, sharing S with b, comes to hold S as a stub and back to read before b reads its first
+// statement; at the end each side holds one member at a's class now. Control: a staying a stub.
 #[test]
 fn a_class_moving_and_back_settles_on_one_member_spec_sync_opens_4() {
     use osis_sync::types::Holding;
@@ -249,7 +234,7 @@ fn a_class_moving_and_back_settles_on_one_member_spec_sync_opens_4() {
     }
 }
 
-// spec/sync-opens.md §6 (Where it stopped: a member declared a stub keeps nothing once this side
+// spec/sync-opens.md §6 (Positions: a member declared a stub keeps nothing once this side
 // holds S otherwise), spec/sync-streams.md §4 (Toward a peer holding S's thing as a stub): a holds S as a
 // stub, open with b, b having stored a's log at 7; a comes to read S, with its member open
 // (closed as its class moved) or ended by a's head moving (closed at its `until`). Its stream
@@ -278,7 +263,7 @@ fn a_stub_coming_to_read_rejoins_from_the_start_spec_sync_opens_6() {
             p.a.table.until = 3;
             p.a.table.set(S, Some(creds(Holding::Stub, at, older)));
             p.a.settle();
-            assert!(p.a.opens.members(p.ca)[&S].until.is_some(), "ended");
+            assert!(p.a.opens.members(p.ca)[&S].ceiling.is_some(), "ended");
         }
         p.a.table.set(S, Some(creds(Holding::Read, at, older)));
         p.a.settle();
@@ -290,125 +275,10 @@ fn a_stub_coming_to_read_rejoins_from_the_start_spec_sync_opens_6() {
         }
         p.run();
         assert!(p.a.open(p.ca, &S), "ended {ended}: open again as a reader");
-        assert!(p.a.moved.contains(&Moved::Joined(p.ca, S, Rejoin::From(None))), "ended {ended}: rejoined from the start: {:?}", p.a.moved);
+        let forgot = p.a.moved.iter().position(|m| matches!(m, Moved::Left(c, s, at) if *c == p.ca && *s == S && at.how == Leaving::Forgot));
+        let joined = p.a.moved.iter().rposition(|m| *m == Moved::Joined(p.ca, S));
+        assert!(forgot.zip(joined).is_some_and(|(f, j)| f < j), "ended {ended}: rejoined from the start: {:?}", p.a.moved);
     }
-}
-
-// spec/sync-opens.md §6 (Where it stopped): as above, a's member ended as a stub and a comes to
-// read S, but b closes it first, its Lost naming b's `until`: a still rejoins from the start (failed
-// while a received Lost's cursor stood for a member a had declared a stub).
-#[test]
-fn a_stub_coming_to_read_rejoins_from_the_start_whatever_the_peers_lost_names_spec_sync_opens_6() {
-    use osis_sync::types::Holding;
-    let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
-    let creds = |h: Holding, at: &StepKeys, older: &[StepKeys]| osis_sync::opens::holds::Creds { holding: Some(h), ..reader(at, older) };
-    let mut a = Side::new(1);
-    let mut b = Side::new(2);
-    a.table.set(S, Some(creds(Holding::Stub, &s0, &[])));
-    b.table.set(S, Some(creds(Holding::Read, &s0, &[])));
-    let mut p = Pair::new(a, b, account(1), account(2));
-    p.run();
-    assert!(p.a.open(p.ca, &S) && p.b.open(p.cb, &S));
-    p.a.table.until = 3;
-    p.a.table.set(S, Some(creds(Holding::Stub, &s1, std::slice::from_ref(&s0))));
-    p.a.settle();
-    p.a.table.set(S, Some(creds(Holding::Read, &s1, std::slice::from_ref(&s0))));
-    p.a.settle();
-    assert!(p.a.opens.members(p.ca)[&S].until.is_some(), "ended at a, so not closed for its class");
-    p.a.moved.clear();
-    p.b.table.until = 5;
-    p.b.table.set(S, Some(creds(Holding::Read, &s1, std::slice::from_ref(&s0))));
-    p.b.settle();
-    p.b.reported(p.cb, S, 7);
-    assert!(!p.b.open(p.cb, &S), "b closed it at its until");
-    p.run();
-    assert!(p.a.open(p.ca, &S), "open again as a reader");
-    assert!(p.a.moved.contains(&Moved::Joined(p.ca, S, Rejoin::From(None))), "rejoined from the start: {:?}", p.a.moved);
-}
-
-// spec/sync-opens.md §3 (agreement): a member only one side's record holds closes there, with
-// no position kept, and is tested again: the two sides open it again.
-#[test]
-fn a_digest_difference_closes_one_sided_members_spec_sync_opens_3() {
-    let mut p = readers();
-    p.close();
-    // While apart, `a` stops and starts syncing S: its record drops S.
-    let c = p.a.table.creds[&S].as_ref().clone();
-    p.a.table.set(S, None);
-    p.a.settle();
-    p.a.table.set(S, Some(c));
-    p.a.settle();
-    p.a.sent();
-    p.b.moved.clear();
-    p.connect(2, account(1), account(2));
-    p.run();
-    assert!(p.b.moved.iter().any(|m| matches!(m, Moved::Left(c, S, _) if *c == p.cb)), "the one-sided member closed: {:?}", p.b.moved);
-    assert!(p.a.open(p.ca, &S) && p.b.open(p.cb, &S), "tested again and open");
-    assert!(p.b.moved.contains(&Moved::Joined(p.cb, S, Rejoin::From(None))), "rejoined from the start: {:?}", p.b.moved);
-}
-
-// spec/sync-streams.md §4 (Joining), spec/sync-opens.md §6: a join the peer answers not shared
-// closes the member at once with a Lost, keeping nothing of where it stopped; it is not named
-// again (no retry while S stays a member).
-#[test]
-fn a_refused_join_closes_the_member_spec_sync_streams_4() {
-    let mut p = readers();
-    p.b.sent();
-    p.b.moved.clear();
-    p.b.join_refused(p.cb, S);
-    assert!(!p.b.open(p.cb, &S), "closed");
-    assert!(p.b.moved.iter().any(|m| matches!(m, Moved::Left(c, s, at) if *c == p.cb && *s == S && at.how == Leaving::Forgot)), "{:?}", p.b.moved);
-    let sent = p.b.sent();
-    assert!(sent.iter().any(|(_, m)| matches!(m, Msg::Lost { items, .. } if items.iter().any(|(n, _)| *n == S.name()))), "a Lost goes: {sent:?}");
-    assert!(!sent.iter().any(|(_, m)| matches!(m, Msg::Units { .. })), "not named again: {sent:?}");
-}
-
-// spec/sync-opens.md §6 (Where it stopped): the receiver keeps the Lost's cursor (where the member
-// stopped for it, in the sender's log) and its rejoin on that connection reads from there; a
-// member left with its connection rejoins from where its own stream holds it.
-#[test]
-fn a_rejoin_reads_from_the_losts_cursor_spec_sync_opens_6() {
-    let mut p = readers();
-    // b stored a's log at 7 for S (a learns it from b's Applied), its `until`
-    p.a.reported(p.ca, S, 7);
-    p.a.table.until = 7;
-    ends(&mut p);
-    p.run();
-    assert!(!p.b.open(p.cb, &S));
-    assert!(p.b.moved.iter().any(|m| matches!(m, Moved::Left(c, s, at) if *c == p.cb && *s == S && at.how == Leaving::Kept)), "{:?}", p.b.moved);
-    p.b.moved.clear();
-    regranted(&mut p);
-    p.run();
-    assert!(p.b.open(p.cb, &S));
-    assert!(p.b.moved.contains(&Moved::Joined(p.cb, S, Rejoin::From(Some(7u64.to_be_bytes().to_vec())))), "{:?}", p.b.moved);
-    // a reconnect: the record's members rejoin as their streams hold them
-    p.close();
-    p.b.moved.clear();
-    p.connect(2, account(1), account(2));
-    p.run();
-    assert!(p.b.moved.iter().any(|m| matches!(m, Moved::Taken(c, ..) if *c == p.cb)), "{:?}", p.b.moved);
-    assert!(!p.b.moved.iter().any(|m| matches!(m, Moved::Joined(..) | Moved::Left(..))), "no member moves: {:?}", p.b.moved);
-}
-
-// interim (notes/dependence-proposal.md Build order), was (a node that stops holding S drops S from every record in the step that
-// stops it): where a peer's Lost said the member stopped goes with S's shred, so a later join
-// does not read from that old cursor (the store holds nothing of S any more).
-#[test]
-fn a_shred_drops_where_a_member_stopped_spec_sync_opens_3() {
-    let mut p = readers();
-    p.a.reported(p.ca, S, 7);
-    let c = p.a.table.creds[&S].as_ref().clone();
-    p.a.table.set(S, None);
-    p.a.settle();
-    p.run();
-    assert!(!p.b.open(p.cb, &S));
-    p.b.store.shred(&S).unwrap();
-    p.b.moved.clear();
-    p.a.table.set(S, Some(c));
-    p.a.settle();
-    p.run();
-    assert!(p.b.open(p.cb, &S));
-    assert!(p.b.moved.iter().any(|m| matches!(m, Moved::Joined(c, s, r) if *c == p.cb && *s == S && *r != Rejoin::From(Some(7u64.to_be_bytes().to_vec())))), "not from the Lost's cursor: {:?}", p.b.moved);
 }
 
 // spec/sync-opens.md §4 (shared set): a side keeping no shared set yet answers its requests 14.
@@ -419,30 +289,6 @@ fn no_shared_set_yet_answers_14_spec_sync_opens_4() {
     let id = adv.id();
     adv.send(&mut r, Msg::Beacons { id, generation: 1, base: None, f: 8, lo: 0, hi: 256, gcs: Vec::new(), more: false });
     assert!(r.sent().iter().any(|(_, m)| *m == Msg::Error { id, code: Code::DECLINED }));
-}
-
-// spec/sync-opens.md §3 (agreement): no Offer goes before the peer's Digest is read.
-#[test]
-fn no_offer_before_the_peers_digest_spec_sync_opens_3() {
-    let st = StepKeys::new(1, 0);
-    let mut r = Side::new(1);
-    r.table.set(S, Some(reader(&st, &[])));
-    r.settle();
-    // `r` dials Adv, which it knows: Resume.
-    let mut adv = Adv::connect(&mut r, true, [1; 32], [2; 32], account(9));
-    let sent = r.sent();
-    let Some(Msg::Resume { id, nonce, .. }) = of_kind(&sent, 34).pop() else { panic!("Resume") };
-    let an = [3; 32];
-    adv.send(&mut r, Msg::Resumed { id, nonce: an, tag: None });
-    let rr = *osis_crypto::kdf::pair_key(&nonce, &an).expose();
-    let b = osis_crypto::kdf::beacon(&st.proof, S.tid.as_bytes(), &rr);
-    let f = 8;
-    let gcs = osis_proto::filter::encode_gcs(&[osis_proto::filter::beacon_value(&b, f)], 0);
-    let fid = adv.id();
-    adv.send(&mut r, Msg::Beacons { id: fid, generation: 1, base: None, f, lo: 0, hi: 256, gcs, more: false });
-    assert_eq!(offered_hits(&r.sent()), 0, "no Offer before the Digest");
-    adv.send(&mut r, Msg::Digest { digest: [0; 32] });
-    assert_eq!(offered_hits(&r.sent()), 1, "the Offer follows the Digest");
 }
 
 // spec/sync-opens.md §5 (Filter): every shown credential's beacon goes to every connection, one
@@ -707,25 +553,6 @@ fn each_listing_round_pairs_its_own_sizes_spec_sync_opens_4() {
     assert_eq!(sizes_and_lists(&k.sent()), (vec![], 0), "an earlier round: ignored");
 }
 
-// spec/sync-opens.md §5 (Opening: a Hit on P open here at its level is the tester's with no open
-// of P): Adv Hits K's proof and K opens, sizing round 1 and naming its kept unit; Adv, whose
-// credential went before the answer, opened nothing and Hits again. K finds P's units again,
-// sizing round 2 and naming its kept unit anew (failed: K, open already, sent nothing, so what it
-// had named into no open was never found; a reader never held the store's kept unit).
-#[test]
-fn a_hit_on_a_point_open_here_finds_its_units_again_spec_sync_opens_5() {
-    let s0 = StepKeys::new(1, 0);
-    let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
-    let named = |sent: &[(osis_sync::types::ConnId, Msg)]| sent.iter().filter(|(_, m)| matches!(m, Msg::Units { kind: osis_proto::UnitsKind::Name, units, .. } if units.iter().any(|(n, _)| *n == K.name()))).count();
-    for round in 1..=2 {
-        let id = adv.id();
-        adv.send(&mut k, Msg::Offer { id, items: vec![proof_hit(&adv, &s0)] });
-        let sent = k.sent();
-        assert_eq!(sizes_and_lists(&sent).0, vec![(round, 0)], "Hit {round}: a round begins");
-        assert_eq!(named(&sent), 1, "Hit {round}: the kept unit named");
-    }
-}
-
 // spec/sync-opens.md §4 (Listing), spec/wire.md §11.2 (Units): each list or name page is answered
 // by one answer page, an empty one where the receiver holds no open there, so a page sent while
 // the peer's open closed leaves the answers in order.
@@ -750,49 +577,6 @@ fn an_older_steps_proof_proves_nothing_spec_sync_opens_4() {
     assert!(!k.open(adv.peer, &K));
 }
 
-// spec/sync-opens.md §6 (reported positions): an Applied moves every member at the stream (its
-// join merged); an ended member there closes with a Lost naming `until` once the stream passes
-// it, and not before.
-#[test]
-fn an_ended_member_closes_when_the_stream_passes_until_spec_sync_opens_6() {
-    let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
-    let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
-    adv.offer(&mut k, vec![proof_hit(&adv, &s0)]);
-    adv.find(&mut k, K.tid, SourceClass::Store);
-    k.table.set(K, Some(store_with(&s1, &[&s0])));
-    k.settle();
-    let until = k.table.until;
-    assert!(k.moved.contains(&Moved::Until(adv.peer, K)));
-    k.join_merged(adv.peer, K);
-    k.reported_stream(adv.peer, until - 1);
-    assert!(k.open(adv.peer, &K));
-    k.sent();
-    // past `until`: the Lost names `until`, the lower (spec/sync-opens.md §6 Lost)
-    k.reported_stream(adv.peer, until + 5);
-    assert!(!k.open(adv.peer, &K));
-    assert!(matches!(&of_kind(&k.sent(), 38)[..], [Msg::Lost { items, .. }] if items[0] == (K.name(), osis_proto::Cursor::new(until.to_be_bytes().to_vec()).ok())));
-}
-
-// spec/sync-opens.md §6: an ended member closes once no entry of S lies between its reported
-// position and its `until`, though its reported position is below `until`: a unit with nothing
-// logged after it holds no ended open.
-#[test]
-fn an_ended_member_with_nothing_left_to_serve_closes_spec_sync_opens_6() {
-    let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
-    let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
-    adv.offer(&mut k, vec![proof_hit(&adv, &s0)]);
-    adv.find(&mut k, K.tid, SourceClass::Store);
-    k.join_merged(adv.peer, K);
-    k.reported_stream(adv.peer, 10);
-    k.table.quiet.insert(K);
-    k.sent();
-    k.table.set(K, Some(store_with(&s1, &[&s0])));
-    k.settle();
-    assert!(k.table.until > 10);
-    assert!(!k.open(adv.peer, &K), "closed below its until");
-    assert!(matches!(&of_kind(&k.sent(), 38)[..], [Msg::Lost { items, .. }] if items[0] == (K.name(), osis_proto::Cursor::new(10u64.to_be_bytes().to_vec()).ok())));
-}
-
 // ON_endhead (spec/sync-opens.md §6): an open by a sync proof is re-judged at a rotation.
 #[test]
 fn a_proof_open_ends_at_a_rotation_spec_sync_opens_6() {
@@ -802,15 +586,15 @@ fn a_proof_open_ends_at_a_rotation_spec_sync_opens_6() {
     adv.find(&mut k, K.tid, SourceClass::Store);
     k.table.set(K, Some(store_with(&s1, &[&s0])));
     k.settle();
-    assert!(k.opens.members(adv.peer)[&K].until.is_some(), "ended");
+    assert!(k.opens.members(adv.peer)[&K].ceiling.is_some(), "ended");
 }
 
-// spec/sync-opens.md §6 (judged once the step that applies the change; for every record holding
-// the member whether connected or not): b's open by a's read secret ends with a's
-// rotation while b is away; its `until` is a's position at the rotation, not at the reconnect,
-// though a's log moved on meanwhile.
+// spec/sync-opens.md §6 (ceiling: computed from what this node holds now, it rises as an entry
+// ending its epoch is logged later), NetMember MN_caphold's shape (issues/
+// differential-classes.md seed 13): b's open by a's read secret ends with a's rotation while b is
+// away, its ceiling where the rotation stands; an entry ending that epoch logged later raises it.
 #[test]
-fn an_until_is_the_position_of_the_change_while_away_spec_sync_opens_6() {
+fn a_ceiling_rises_as_its_epochs_end_is_logged_later_spec_sync_opens_6() {
     let mut p = readers();
     let at = osis_sync::store::Source::Record(p.a.opens.record(p.ca).unwrap());
     p.close();
@@ -818,11 +602,20 @@ fn an_until_is_the_position_of_the_change_while_away_spec_sync_opens_6() {
     let then = p.a.table.until;
     rotated(&mut p.a, 1);
     p.a.settle();
-    assert_eq!(p.a.opens.member_at(at, &S).and_then(|m| m.until), Some(then), "ended in the step of the rotation");
+    assert_eq!(p.a.opens.member_at(at, &S).and_then(|m| m.ceiling), Some(then), "ended in the step of the rotation");
     p.a.table.until = then + 50;
-    p.connect(2, account(1), account(2));
-    p.run();
-    assert_eq!(p.a.opens.member_at(at, &S).and_then(|m| m.until), Some(then), "served up to the rotation's position");
+    log_one(&mut p.a, S, 1);
+    p.a.settle();
+    assert_eq!(p.a.opens.member_at(at, &S).and_then(|m| m.ceiling), Some(then + 50), "risen with what was logged since");
+}
+
+/// An entry of its own logged under S at `side`: its log moves.
+fn log_one(side: &mut Side, s: Unit, n: u8) {
+    let mut rng = osis_crypto::SeededRng::from_u64(u64::from(n));
+    let prefix = osis_blob::Prefix::new([n; 16], None).unwrap();
+    let (_, bytes) = osis_blob::frame(&prefix, &[n; 40], &mut rng).unwrap();
+    let e = osis_sync::types::Entry { blob: osis_blob::blob_id(&bytes), wrap: [n; osis_crypto::WRAP_LEN], stamp: None, deposited: false, own: true, role: false, class: osis_blob::Class::Durable, expires: None };
+    assert_eq!(side.store.log(&s, e, Some(bytes), None).unwrap(), Code::OK);
 }
 
 // spec/sync-opens.md §3 (`changed_at`: a node that stops holding S drops S from every record in
@@ -849,14 +642,16 @@ fn s_leaving_the_sync_set_while_away_drops_it_from_the_record_spec_sync_opens_3(
     }
 }
 
-// spec/sync-set.md §3 (Stopping), spec/sync-opens.md §6 (Where it stopped): S shredded and synced
-// again before a settle saw it go rejoins from the start, never at where it stood before the
-// shred: connected, the peer hears a Lost naming none; away, the next take opens S afresh.
+// spec/sync-set.md §3 (Stopping), spec/sync-opens.md §6 (Positions): S shredded and synced again
+// before a settle saw it go rejoins from the start, never at where it stood before the shred:
+// connected, it leaves keeping nothing and the peer hears it named gone, then named again; away,
+// what is kept of it for the record goes.
 #[test]
 fn s_shredded_and_synced_again_rejoins_from_the_start_spec_sync_set_3() {
     for connected in [true, false] {
         let mut p = readers();
         assert!(p.a.open(p.ca, &S), "connected {connected}");
+        let rid = p.a.opens.record(p.ca);
         p.a.reported(p.ca, S, 7);
         if !connected {
             p.close();
@@ -868,14 +663,16 @@ fn s_shredded_and_synced_again_rejoins_from_the_start_spec_sync_set_3() {
         p.a.settle();
         if connected {
             p.run();
-            assert!(p.log.iter().any(|(by_a, m)| *by_a && matches!(m, Msg::Lost { items, .. } if items[0] == (S.name(), None))), "its Lost names no position: {:?}", p.log);
-            assert!(p.b.moved.contains(&Moved::Joined(p.cb, S, Rejoin::From(None))), "b from the start: {:?}", p.b.moved);
+            assert!(p.log.iter().any(|(by_a, m)| *by_a && matches!(m, Msg::Units { kind: osis_proto::UnitsKind::Name, units, .. } if units.contains(&(S.name(), None)))), "named gone: {:?}", p.log);
+            assert!(p.a.moved.iter().any(|m| matches!(m, Moved::Left(c, s, at) if *c == p.ca && *s == S && at.how == Leaving::Forgot)), "a keeps nothing: {:?}", p.a.moved);
+            assert!(p.b.moved.contains(&Moved::Joined(p.cb, S)), "shared again at b: {:?}", p.b.moved);
         } else {
+            let rid = osis_sync::store::Source::Record(rid.unwrap());
+            assert!(p.a.moved.iter().any(|m| matches!(m, Moved::Gone(r, s) if osis_sync::store::Source::Record(*r) == rid && *s == S)), "what is kept of it goes: {:?}", p.a.moved);
             p.connect(2, account(1), account(2));
             p.run();
         }
-        assert!(p.a.open(p.ca, &S) && p.b.open(p.cb, &S), "connected {connected}: opened again");
-        assert!(p.a.moved.contains(&Moved::Joined(p.ca, S, Rejoin::From(None))), "connected {connected}: a from the start: {:?}", p.a.moved);
+        assert!(p.a.open(p.ca, &S) && p.b.open(p.cb, &S), "connected {connected}: shared again");
     }
 }
 
@@ -952,97 +749,6 @@ use osis_sync::types::ConnId as ConnIdBit;
 fn a_credential_change_costs_per_connection_not_per_unit_spec_sync_opens_6() {
     assert_eq!(change_with_conns(10, 2), change_with_conns(100, 2));
     assert_eq!(change_with_conns(10, 20), 10 * change_with_conns(10, 2));
-}
-
-// spec/sync-opens.md §6 (Lost): a Lost for a member open here closes it, ending or not, and is
-// answered (Stopped) with where it stopped for the peer (its reported position, or `until` where
-// lower), no Lost of this side's own going; a Lost naming no member open here is refused.
-#[test]
-fn a_lost_for_an_open_member_is_answered_with_where_it_stopped_spec_sync_opens_6() {
-    let stopped = |sent: &[(osis_sync::types::ConnId, Msg)], id| sent.iter().find_map(|(_, m)| match m {
-        Msg::Stopped { id: i, items } if *i == id => Some(items.clone()),
-        _ => None,
-    });
-    for ending in [false, true] {
-        let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
-        let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
-        adv.offer(&mut k, vec![proof_hit(&adv, &s0)]);
-        adv.find(&mut k, K.tid, SourceClass::Store);
-        k.reported(adv.peer, K, 3);
-        if ending {
-            k.table.set(K, Some(store_with(&s1, &[&s0])));
-            k.settle();
-        }
-        k.sent();
-        let id = adv.id();
-        adv.send(&mut k, Msg::Lost { id, items: vec![(K.name(), None)] });
-        let sent = k.sent();
-        assert!(!k.open(adv.peer, &K));
-        assert_eq!(stopped(&sent, id), Some(vec![(Code::OK, osis_proto::Cursor::new(3u64.to_be_bytes().to_vec()).ok())]), "ending {ending}: {sent:?}");
-        assert!(of_kind(&sent, 38).is_empty(), "ending {ending}: no Lost of its own");
-        // S closed: the peer's Lost again names no member open here
-        let id = adv.id();
-        adv.send(&mut k, Msg::Lost { id, items: vec![(K.name(), None)] });
-        assert_eq!(stopped(&k.sent(), id), Some(vec![(Code::DECLINED, None)]), "ending {ending}: refused, no member closed");
-    }
-}
-
-// spec/sync-opens.md §6 (Lost): the two sides of a connection agree on its members. The peer's
-// answer to k's Lost closes nothing, whenever it arrives (before k syncs S again, or after S is
-// found again), and the peer's own Lost after it always closes the member found since. Fails with
-// the answer matched to a later Lost by S alone (k kept a member the peer had closed: a join
-// refused forever).
-#[test]
-fn a_lost_after_the_answer_to_ones_own_closes_the_member_found_since_spec_sync_opens_6() {
-    for answer_first in [true, false] {
-        let s0 = StepKeys::new(1, 0);
-        let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
-        adv.offer(&mut k, vec![proof_hit(&adv, &s0)]);
-        adv.find(&mut k, K.tid, SourceClass::Store);
-        k.sent();
-        k.table.set(K, None);
-        k.settle();
-        let lost = of_kind(&k.sent(), 38);
-        let [Msg::Lost { id, .. }] = &lost[..] else { panic!("k's Lost: {lost:?}") };
-        let answer = Msg::Stopped { id: *id, items: vec![(Code::OK, None)] };
-        if answer_first {
-            adv.send(&mut k, answer.clone());
-        }
-        k.table.set(K, Some(store(&s0)));
-        k.settle();
-        adv.offer(&mut k, vec![proof_hit(&adv, &s0)]);
-        adv.find(&mut k, K.tid, SourceClass::Store);
-        assert!(k.open(adv.peer, &K), "answer first {answer_first}: found again");
-        if !answer_first {
-            adv.send(&mut k, answer);
-            assert!(k.open(adv.peer, &K), "the answer closes nothing");
-        }
-        let id = adv.id();
-        adv.send(&mut k, Msg::Lost { id, items: vec![(K.name(), None)] });
-        assert!(!k.open(adv.peer, &K), "answer first {answer_first}: the peer's Lost closes it");
-    }
-}
-
-// spec/sync-opens.md §6: a member once ended stays ended when judged admissible again: the peer's
-// stream may be served past `until` with S's entries there skipped, so it still closes with a Lost
-// naming `until` once the stream passes it, the peer rejoining from there.
-#[test]
-fn an_ended_member_admissible_again_stays_ended_spec_sync_opens_6() {
-    let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
-    let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
-    adv.offer(&mut k, vec![proof_hit(&adv, &s0)]);
-    adv.find(&mut k, K.tid, SourceClass::Store);
-    k.table.set(K, Some(store_with(&s1, &[&s0])));
-    k.settle();
-    let until = k.opens.members(adv.peer)[&K].until.expect("ended");
-    k.table.set(K, Some(store(&s0)));
-    k.settle();
-    assert_eq!(k.opens.members(adv.peer)[&K].until, Some(until), "still ended");
-    k.sent();
-    k.join_merged(adv.peer, K);
-    k.reported_stream(adv.peer, until + 5);
-    assert!(!k.open(adv.peer, &K));
-    assert!(matches!(&of_kind(&k.sent(), 38)[..], [Msg::Lost { items, .. }] if items[0] == (K.name(), osis_proto::Cursor::new(until.to_be_bytes().to_vec()).ok())));
 }
 
 // spec/sync-opens.md §5 (opening): a Lost after an Offer names only a unit whose Hit the peer
@@ -1127,29 +833,6 @@ fn a_peers_filter_is_held_as_sent_spec_wire_11_2() {
     }
     assert!(r.pipe.closed.is_empty());
     assert_eq!(held(&r, sent, false), n + n / 2);
-}
-
-// spec/sync-opens.md §5 (testing): a refused Hit is not sent again at its answer (here the peer
-// acknowledged no generation of the tester's filter), and a Lost naming no member open here (a
-// unit this node does not sync, or S not open) re-marks nothing.
-#[test]
-fn a_lost_for_no_member_open_here_remarks_nothing_spec_sync_opens_5() {
-    let st = StepKeys::new(1, 0);
-    let mut r = Side::new(1);
-    r.table.set(S, Some(reader(&st, &[])));
-    r.settle();
-    let (mut adv, _) = Adv::dials(&mut r, account(9), [2; 32]);
-    adv.filter(&mut r, &[st.proof], &S);
-    let oid = of_kind(&r.sent(), 37)[0].id();
-    adv.send(&mut r, Msg::Shared { id: oid, items: vec![osis_proto::SharedItem::code(Code::DECLINED)] });
-    // Adv acknowledged no generation of r's filter: still no Hit again at the answer.
-    assert_eq!(offered_hits(&r.sent()), 0, "a refused Hit is not sent again at its answer");
-    let id = adv.id();
-    adv.send(&mut r, Msg::Lost { id, items: vec![(sid(77).name(), None)] });
-    assert_eq!(offered_hits(&r.sent()), 0, "not re-marked");
-    let id = adv.id();
-    adv.send(&mut r, Msg::Lost { id, items: vec![(S.name(), None)] });
-    assert_eq!(offered_hits(&r.sent()), 0, "S not open: not re-marked");
 }
 
 // spec/sync-opens.md §3 (pair key): a dialer the listener proved an actor to sends Resume; a
@@ -1448,7 +1131,7 @@ pub(crate) fn restart_reconnect_bytes(n: u8) -> usize {
     assert!(p.a.moved.iter().any(|m| matches!(m, Moved::Taken(c, ..) if *c == p.ca)), "the record is taken: each stands where it holds it");
     assert!(!p.a.moved.iter().any(|m| matches!(m, Moved::Joined(..) | Moved::Left(..))), "no member moves: {:?}", p.a.moved);
     assert!(p.log.iter().any(|(_, m)| matches!(m, Msg::Resumed { tag: Some(_), .. })), "the record resumed");
-    assert!(!p.log.iter().any(|(_, m)| matches!(m, Msg::Members { .. } | Msg::Offer { .. })), "digests match, nothing tested: {:?}", p.log);
+    assert!(!p.log.iter().any(|(_, m)| matches!(m, Msg::Units { .. } | Msg::Offer { .. })), "nothing stated, nothing tested: {:?}", p.log);
     assert!(p.a.opens.agreed(p.ca) && p.b.opens.agreed(p.cb));
     p.log.iter().map(|(_, m)| m.encode().len()).sum()
 }
@@ -1582,26 +1265,16 @@ fn crash_before_flush(k: usize, leave: bool) -> bool {
         p.connect(c, account(1), account(2));
         p.run();
         assert!(p.a.open(p.ca, &S) && p.b.open(p.cb, &S), "crash at step {k}: S open both ways");
-        // where a's stream reads S again (its last join: the record's members join as held
-        // when a connection takes it, pulled only once the digests agree): never as it held it,
-        // once b's Lost (or a digest difference) said where S stopped
-        let last = p.a.moved.iter().rev().find_map(|m| match m {
-            Moved::Joined(_, s, r) if *s == S => Some(r.clone()),
-            _ => None,
-        });
-        if leave && c == 2 {
-            assert_ne!(last, Some(Rejoin::Held), "crash at step {k}: a rejoins S as its stream held it: {:?}", p.a.moved);
-        }
         p.a.closed(p.ca);
         p.b.closed(p.cb);
         p.a.sent();
         p.b.sent();
     }
-    assert!(!p.log.iter().any(|(_, m)| matches!(m, Msg::Members { .. } | Msg::Offer { .. })), "crash at step {k}: the records agree again");
+    assert!(!p.log.iter().any(|(_, m)| matches!(m, Msg::Units { .. } | Msg::Offer { .. })), "crash at step {k}: nothing left to state or test: {:?}", p.log);
     crashed
 }
 
-// spec/sync-opens.md §3 (records; agreement) and spec/sync-streams.md §3 (Durability: partial
+// spec/sync-opens.md §3 (records; statements) and spec/sync-streams.md §3 (Durability: partial
 // loss is atomic per record): opens writes a record at its step's end, after what streams wrote
 // in the step; a power loss at the end of any step, before that write, leaves an older record
 // that the next connection's digest brings back to agreement, and a member the peer closed with
@@ -1618,110 +1291,7 @@ fn a_crash_before_a_step_writes_its_records_spec_sync_opens_3() {
     }
 }
 
-// ---- where a closed member stopped (spec/sync-opens.md §6 Where it stopped) ----
-
-fn left_how(moved: &[Moved], c: osis_sync::types::ConnId, s: Unit) -> Option<Leaving> {
-    moved.iter().rev().find_map(|m| match m {
-        Moved::Left(x, y, at) if *x == c && *y == s => Some(at.how),
-        _ => None,
-    })
-}
-
-fn cursor(p: u64) -> Option<osis_proto::Cursor> {
-    osis_proto::Cursor::new(p.to_be_bytes().to_vec()).ok()
-}
-
-// spec/sync-opens.md §6 (Where it stopped): a side that closed a member at its `until` keeps
-// where its own stream holds it until the peer's Lost, then the position that Lost names: opened
-// again on that connection, it rejoins from there.
-#[test]
-fn a_member_closed_at_its_until_rejoins_from_the_peers_lost_spec_sync_opens_6() {
-    for answered in [false, true] {
-        let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
-        let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
-        adv.offer(&mut k, vec![proof_hit(&adv, &s0)]);
-        adv.find(&mut k, K.tid, SourceClass::Store);
-        k.table.set(K, Some(store_with(&s1, &[&s0])));
-        k.settle();
-        k.reported(adv.peer, K, k.table.until);
-        assert!(!k.open(adv.peer, &K));
-        assert_eq!(left_how(&k.moved, adv.peer, K), Some(Leaving::Kept));
-        if answered {
-            let id = adv.id();
-            adv.send(&mut k, Msg::Lost { id, items: vec![(K.name(), cursor(5))] });
-        }
-        k.moved.clear();
-        assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s1)])[0].code, Code::OK);
-        adv.find(&mut k, K.tid, SourceClass::Store);
-        let want = if answered { Rejoin::From(Some(5u64.to_be_bytes().to_vec())) } else { Rejoin::Held };
-        assert!(k.moved.contains(&Moved::Joined(adv.peer, K, want.clone())), "answered {answered}: {want:?} in {:?}", k.moved);
-    }
-}
-
-// spec/sync-opens.md §6 (Lost; Where it stopped): a Lost for S that left the sender's sync set
-// names no position, and its receiver keeps nothing of where S stopped.
-#[test]
-fn a_lost_for_s_that_left_the_senders_sync_set_names_none_spec_sync_opens_6() {
-    let mut p = readers();
-    p.a.reported(p.ca, S, 7);
-    p.a.table.set(S, None);
-    p.a.settle();
-    p.run();
-    assert!(p.log.iter().any(|(by_a, m)| *by_a && matches!(m, Msg::Lost { items, .. } if items[0] == (S.name(), None))), "{:?}", p.log);
-    assert_eq!(left_how(&p.b.moved, p.cb, S), Some(Leaving::Forgot));
-}
-
-// spec/sync-opens.md §6 (Where it stopped): a kept stop lasts its connection: when it ends, what
-// the source showed goes (`Forgot`) and the next connection's rejoin is from the start.
-#[test]
-fn a_kept_stop_goes_with_its_connection_spec_sync_opens_6() {
-    let mut p = readers();
-    p.a.reported(p.ca, S, 7);
-    p.a.table.until = 7;
-    ends(&mut p);
-    p.run();
-    assert_eq!(left_how(&p.b.moved, p.cb, S), Some(Leaving::Kept));
-    p.b.moved.clear();
-    p.close();
-    assert!(p.b.moved.contains(&Moved::Forgot(p.cb, S)), "{:?}", p.b.moved);
-    regranted(&mut p);
-    p.b.moved.clear();
-    p.connect(2, account(1), account(2));
-    p.run();
-    assert!(p.b.open(p.cb, &S));
-    assert!(p.b.moved.contains(&Moved::Joined(p.cb, S, Rejoin::From(None))), "{:?}", p.b.moved);
-}
-
-// spec/sync-opens.md §6 (Where it stopped): a node that stops holding S sends a Lost naming S and
-// none on each connection keeping S's stop, and that Lost makes the peer forget its own.
-#[test]
-fn a_node_leaving_s_tells_each_connection_keeping_its_stop_spec_sync_opens_6() {
-    // b's own stop of S is kept (closed at its until, before any Lost): the Lost naming none
-    // forgets it
-    let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
-    let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
-    adv.offer(&mut k, vec![proof_hit(&adv, &s0)]);
-    adv.find(&mut k, K.tid, SourceClass::Store);
-    k.table.set(K, Some(store_with(&s1, &[&s0])));
-    k.settle();
-    k.reported(adv.peer, K, k.table.until);
-    assert_eq!(left_how(&k.moved, adv.peer, K), Some(Leaving::Kept));
-    k.moved.clear();
-    let id = adv.id();
-    adv.send(&mut k, Msg::Lost { id, items: vec![(K.name(), None)] });
-    assert!(k.moved.contains(&Moved::Forgot(adv.peer, K)), "{:?}", k.moved);
-    // and k, leaving S with a stop kept, tells the peer
-    let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
-    adv.offer(&mut k, vec![proof_hit(&adv, &s0)]);
-    adv.find(&mut k, K.tid, SourceClass::Store);
-    k.table.set(K, Some(store_with(&s1, &[&s0])));
-    k.settle();
-    k.reported(adv.peer, K, k.table.until);
-    k.sent();
-    k.table.set(K, None);
-    k.settle();
-    assert!(of_kind(&k.sent(), 38).iter().any(|m| matches!(m, Msg::Lost { items, .. } if items[0] == (K.name(), None))));
-}
+// ---- where a closed member stopped (spec/sync-opens.md §6 Positions) ----
 
 // spec/sync-opens.md §4 (Source: a member's class is what its peer declared, whichever side's
 // Hit opened S): two nodes keeping S unread at one step, and a reader with a node keeping S
@@ -1765,8 +1335,8 @@ fn classes(w: &mut crate::harness::World, i: usize, j: usize, s: &Unit) -> Vec<S
 }
 
 // spec/sync-opens.md §4 (Source: a source's class is what its peer declared, whether it keeps S
-// unread, never which side's Hit opened S), §6 (Lost: a member whose own class moved closes and
-// opens again):
+// unread, never which side's Hit opened S; a class that moves is a change of its naming, stated
+// as any):
 // nodes 1 and 2 keep S unread and class each other a store; once node 2 writes S, node 2 classes
 // node 1 a store and nodes 0 and 1 class node 2 a reader, after a reconnect and a restart too;
 // and node 2's purge of its own write deletes it at node 1.
@@ -2105,11 +1675,11 @@ fn a_claim_key_opens_whole_and_ends_at_a_head_move_spec_sync_opens_6() {
     p.run();
     assert!(p.a.open(p.ca, &K) && p.b.open(p.cb, &K), "opened by the claim both ways");
     let at_store = p.b.opens.members(p.cb)[&K].clone();
-    assert_eq!((at_store.by, at_store.until), (Credential::ClaimKey(claim.verifying_key().to_bytes()), None), "whole");
+    assert_eq!((at_store.by, at_store.ceiling), (Credential::ClaimKey(claim.verifying_key().to_bytes()), None), "whole");
     // the head moves: the claim is bound to an older step now
     p.b.table.set(K, Some(store_with(&s1, &[&s0])));
     p.b.settle();
-    assert!(p.b.opens.members(p.cb).get(&K).is_some_and(|m| m.until.is_some()), "ended at its step's end");
+    assert!(p.b.opens.members(p.cb).get(&K).is_some_and(|m| m.ceiling.is_some()), "ended at its step's end");
 }
 
 // spec/sync-opens.md §4 One open rule (a head claim key): the grantee opened K by its claim key
@@ -2130,7 +1700,7 @@ fn a_claim_open_stays_whole_once_its_holder_holds_proofs_spec_sync_opens_4() {
     p.a.table.set(K, Some(reader(&s0, &[])));
     p.a.settle();
     let m = p.a.opens.members(p.ca)[&K].clone();
-    assert_eq!((m.by, m.until), (Credential::ClaimKey(claim.verifying_key().to_bytes()), None), "whole");
+    assert_eq!((m.by, m.ceiling), (Credential::ClaimKey(claim.verifying_key().to_bytes()), None), "whole");
 }
 
 // spec/sync-opens.md §5 (Proof an answer carries: for a claim an open signature by the sync key of
@@ -2367,28 +1937,6 @@ fn first_contact(n: u32, m: u32) -> (usize, Pair) {
     (units_named(&p.log), p)
 }
 
-// spec/sync-opens.md §3 Agreement (a difference of an open's units' digest): a's member U, found
-// within P, closes while the two are apart (U leaves P's cover and comes back), so no Lost tells
-// b. At the reconnect P's units differ: b closes its members found within P, each kept where its
-// stream holds it, and the listing finds U again: b rejoins it from there (failed while b kept U
-// open across the listing, so a, opening U anew, served b none of it before b's join it never
-// sent).
-#[test]
-fn a_units_digest_difference_rejoins_the_opens_members_from_where_they_stood_spec_sync_opens_3() {
-    let (_, mut p) = first_contact(2, 2);
-    let u = nth(0);
-    p.close();
-    p.a.table.set_unit(u, Some((osis_sync::types::Holding::Read, &[])));
-    p.a.settle();
-    p.a.table.set_unit(u, Some((osis_sync::types::Holding::Read, &[(P, osis_base::Role::Read)])));
-    p.a.settle();
-    p.b.moved.clear();
-    p.connect(2, account(1), account(2));
-    p.run();
-    assert!(p.a.open(p.ca, &u) && p.b.open(p.cb, &u), "found again");
-    assert!(p.b.moved.contains(&Moved::Joined(p.cb, u, Rejoin::Held)), "b rejoined U from where its stream held it: {:?}", p.b.moved);
-}
-
 // spec/sync-opens.md §4 (Listing; Cost): at first contact the side naming fewer lists: the units
 // named are the smaller side's, the same at n and 10n units on the other.
 #[test]
@@ -2426,10 +1974,10 @@ fn a_reconnect_names_only_the_changes_since_spec_sync_opens_4() {
     assert_eq!((named, listed), (10, 0), "each side names its 5 changes");
 }
 
-// spec/sync-opens.md §3 (Agreement: on a units' digest difference the units are listed again),
-// §4 (Listing: the units answered are the open's shared units): `b` stops syncing one of the
-// units it shared with `a` while they are apart, so its record drops that member and P's units'
-// digest differs; the listing at the reconnect leaves `a` the other units alone, and the next
+// spec/sync-opens.md §4 (Held-set log: a naming ended while no connection holds the record lists
+// that open again; Listing): `b` stops syncing one of the units it shared with `a` while they
+// are apart, so P is listed at the reconnect; the listing leaves `a` the other units alone, and
+// the next
 // reconnect agrees. Fails with a listing that keeps members it did not find (`a` keeps the unit,
 // serves it to no one, and the two records list again at every meeting).
 #[test]
@@ -2446,7 +1994,7 @@ fn a_listing_leaves_what_it_does_not_find_spec_sync_opens_3() {
     p.log.clear();
     p.connect(3, account(1), account(2));
     p.run();
-    assert!(!p.log.iter().any(|(_, m)| matches!(m, Msg::Members { .. })), "the records agree: {:?}", p.log);
+    assert!(!p.log.iter().any(|(_, m)| matches!(m, Msg::Units { .. })), "nothing left to state: {:?}", p.log);
 }
 
 // spec/sync-opens.md §4 (Held-set log), §3 (Record: what a record keeps): the log and the found
@@ -2664,47 +2212,4 @@ fn changes_named_on_a_lost_connection_are_named_again_spec_sync_opens_4() {
     p.run();
     assert!((20..23).all(|i| p.a.open(p.ca, &nth(i)) && p.b.open(p.cb, &nth(i))));
     assert_eq!(units_named(&p.log), 6, "named again, nothing listed");
-}
-
-// spec/sync-opens.md §6 (a side tests no Hit on P while its record holds an ended open of P),
-// §5 (Testing): b's head moves past the credential its open with a was made by, a
-// still showing an older one b holds: b's open is ended, and b Hits nothing while it stands, as
-// nothing would open (a world re-marking S then Hit and was answered for good).
-#[test]
-fn an_ended_open_is_tested_again_only_once_it_goes_spec_sync_opens_6() {
-    let mut p = readers();
-    p.log.clear();
-    rotated(&mut p.b, 1);
-    p.b.settle();
-    p.run();
-    assert!(p.b.opens.members(p.cb)[&S].until.is_some(), "ended at b");
-    let hits = p.log.iter().filter(|(a, m)| !a && matches!(m, Msg::Offer { .. })).count();
-    assert_eq!(hits, 0, "b Hits nothing while its ended open stands");
-}
-
-// spec/sync-opens.md §6 (Once an ended member reached its `until` on a connection): store k keeps two kept units under P, both found with Adv by P's older proof once k's
-// head moved; one reaches `until` and closes, the other keeps the ended open standing. Named again
-// there, the first is not found again (else it closes at once and is found again, for good).
-#[test]
-fn a_member_past_its_until_is_not_found_again_in_its_ended_open_spec_sync_opens_6() {
-    use osis_sync::types::Holding;
-    let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
-    let (k1, k2) = (Unit::kept(Tid::from_bytes([0x31; 15])), Unit::kept(Tid::from_bytes([0x32; 15])));
-    let mut k = Side::new(3);
-    k.table.set_point(P, Some(store(&s0)));
-    for u in [k1, k2] {
-        k.table.set_unit(u, Some((Holding::Unread, &[(P, osis_base::Role::Sync)])));
-    }
-    k.settle();
-    let (mut adv, _) = Adv::dials(&mut k, Proven::default(), [2; 32]);
-    let hit = OfferItem::Hit { hit: adv.hit(&s0.proof, &Unit::thing(P), &adv.r()), sig: None, level: osis_proto::Level::Sync };
-    assert_eq!(adv.offer(&mut k, vec![hit])[0].code, Code::OK);
-    adv.find(&mut k, P, SourceClass::Store);
-    assert!(k.open(adv.peer, &k1) && k.open(adv.peer, &k2));
-    k.table.set_point(P, Some(store_with(&s1, &[&s0])));
-    k.settle();
-    k.reported(adv.peer, k1, k.table.until);
-    assert!(!k.open(adv.peer, &k1) && k.open(adv.peer, &k2), "k1 closed at its until, k2 stays");
-    adv.send(&mut k, Msg::Units { tid: P, kind: osis_proto::UnitsKind::Name, n: 0, round: 0, units: vec![(k1.name(), Some(SourceClass::Store))], more: false });
-    assert!(!k.open(adv.peer, &k1), "not found again");
 }

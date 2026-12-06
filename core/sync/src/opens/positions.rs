@@ -1,21 +1,10 @@
-//! Reported positions (spec/sync-opens.md §6 Lost) and where a member rejoins: the shapes opens
-//! and streams share. Streams, serving, says what the peer stored of this node's log, and pulling,
-//! which joins the peer refused (`Reported`); opens folds it into `Positions` per connection and names a member's rejoin (`Rejoin`) in
-//! `Moved::Joined`.
+//! Reported positions: the shapes opens and streams share. Streams, serving, says what the peer
+//! stored of this node's log, and pulling, which joins the peer refused (`Reported`); opens folds
+//! it into `Positions` per connection, which status reads (spec/sync-status.md §2).
 
 use crate::types::{ConnId, Cursor, Position};
 use crate::types::Unit;
 use std::collections::{BTreeMap, BTreeSet};
-
-/// Where a member that joins a connection's stream reads the peer's log from (opens decides: it
-/// saw the peer's Lost and the digest; spec/sync-opens.md §6 Where it stopped).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Rejoin {
-    /// From where this side's stream held it when it left (or the record holds it).
-    Held,
-    /// From a Lost's cursor (`Some`), or from the start (nothing kept of where it stopped).
-    From(Option<Cursor>),
-}
 
 /// A reported position: what the peer stored of this node's log, as streams serving it learns it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,15 +16,12 @@ pub enum Reported {
     /// The member's join merged into the stream and the peer stored it: it follows `Stream` (one
     /// opened on the connection and not named by a join yet stays at none).
     Merged(ConnId, Unit),
-    /// The peer answered this side's join of the member not shared: it closes keeping nothing
-    /// (spec/sync-streams.md §4 Joining). No position.
-    Refused(ConnId, Unit),
 }
 
 impl Reported {
     pub fn conn(&self) -> ConnId {
         match self {
-            Reported::Stream(c, ..) | Reported::Member(c, ..) | Reported::Merged(c, _) | Reported::Refused(c, _) => *c,
+            Reported::Stream(c, ..) | Reported::Member(c, ..) | Reported::Merged(c, _) => *c,
         }
     }
 }
@@ -74,7 +60,6 @@ impl Positions {
                 }
                 Some(s)
             }
-            Reported::Refused(..) => None,
         }
     }
 

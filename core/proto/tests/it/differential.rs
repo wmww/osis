@@ -119,14 +119,6 @@ fn join(v: &Value) -> R {
     opt_of(&a[1], cursor)
 }
 
-/// A Stopped item `[code, Opt(cursor)]`: a cursor only with code 0.
-fn stopped(v: &Value) -> R {
-    let a = tuple(v, 2)?;
-    let code = uint(&a[0]).ok_or("code")?;
-    opt_of(&a[1], cursor)?;
-    ok(code == 0 || opt(&a[1])?.is_none(), "refusal carrying")
-}
-
 /// `ditem := [blob_id, sig]`.
 fn ditem(v: &Value) -> R {
     let a = tuple(v, 2)?;
@@ -148,6 +140,7 @@ fn event(v: &Value, cursorless: bool) -> R {
         (Some(3), 2) => head(&a[1]),
         // "for anything but room": not 0 (taken) and not 12 (room is told by Full)
         (Some(4), 3) => ok(cursorless, "refused outside a cursorless stream").and(b(&a[1], 32)).and(ok(uint(&a[2]).is_some_and(|c| c != 0 && c != 12), "refused code")),
+        (Some(5), 2) => ok(!cursorless, "ceiling in a cursorless stream").and(opt_of(&a[1], cursor)),
         _ => Err("event"),
     }
 }
@@ -252,11 +245,11 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
     let a = &all[2..];
     // spec/wire.md §11.1, §11.2: pushes 0; requests and replies nonzero but an Error; the shared
     // set's and the stream's requests and answers (every Fetch, Want) top-bit; NoRecord 2^31
-    let push = matches!(kind, 29 | 43..=46 | 51 | 52);
+    let push = matches!(kind, 29 | 43 | 44 | 51 | 52);
     let id_ok = match kind {
         0 => true,
         _ if push => id == 0,
-        19 | 20 | 36..=42 | 47 | 48 | 55 => id & TOP != 0 && (kind != 40 || id == TOP),
+        19 | 20 | 36 | 37 | 39..=42 | 47 | 48 => id & TOP != 0 && (kind != 40 || id == TOP),
         _ => id != 0,
     };
     let n = |k: usize| ok(a.len() == k, "arity");
@@ -335,9 +328,7 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
         35 => n(2).and_then(|_| b(&a[0], 32)).and_then(|_| opt_of(&a[1], |t| b(t, 32))),
         36 => beacons(a),
         37 => n(1).and_then(|_| list(&a[0], 1, 1024, item)),
-        38 => n(1).and_then(|_| list(&a[0], 1, 1024, join)),
         39 => n(1).and_then(|_| list(&a[0], 1, 1024, shared)),
-        55 => n(1).and_then(|_| list(&a[0], 1, 1024, stopped)),
         41 => n(7).and_then(|_| opt_of(&a[0], cursor)).and_then(|_| list(&a[1], 0, usize::MAX, join)).and_then(|_| u(&a[2])).and_then(|_| max_reply(&a[3])).and_then(|_| boolean(&a[4])).and_then(|_| boolean(&a[5])).and_then(|_| opt_of(&a[6], cursor)),
         42 => n(7).and_then(|_| events(&a[0], false)).and_then(|_| opt_of(&a[1], cursor)).and_then(|_| a[2..6].iter().try_for_each(boolean)).and_then(|_| list(&a[6], 0, usize::MAX, join)),
         43 => n(4).and_then(|_| {
@@ -350,23 +341,16 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
             ok(c.is_some() || (seq == 0 && a[2] == Value::Bool(false)), "cursorless stream")
         }),
         44 => n(3).and_then(|_| cursor(&a[0])).and_then(|_| boolean(&a[1])).and_then(|_| opt_of(&a[2], cursor)),
-        45 => n(1).and_then(|_| b(&a[0], 32)),
-        46 => n(2).and_then(|_| list(&a[0], 0, 4096, |o| {
-            let o = tuple(o, 3)?;
-            b(&o[0], UNIT_TID)?;
-            level(&o[1])?;
-            b(&o[2], 32)
-        })).and_then(|_| boolean(&a[1])),
-        // Units: a size carries `n`, a round from 1 and no units; a list a round and no gone
-        // class; an answer and a size no `more`
+        // Units: a size carries `n`, a round from 1 and no units; an open `n` up to 2 and no
+        // units; a list a round; only a name a gone class; an answer, a size and an open no `more`
         52 => n(6).and_then(|_| b(&a[0], UNIT_TID)).and_then(|_| {
-            let kind = uint(&a[1]).filter(|k| *k <= 3).ok_or("units kind")?;
+            let kind = uint(&a[1]).filter(|k| *k <= 4).ok_or("units kind")?;
             let n = uint(&a[2]).ok_or("n")?;
             let round = uint(&a[3]).ok_or("round")?;
             list(&a[4], 0, 4096, |x| {
                 let x = tuple(x, 2)?;
                 unit(&x[0])?;
-                ok(uint(&x[1]).is_some_and(|c| c <= 2 || (c == 255 && kind >= 2)), "units class")
+                ok(uint(&x[1]).is_some_and(|c| c <= 2 || (c == 255 && kind == 2)), "units class")
             })?;
             let more = match &a[5] {
                 Value::Bool(m) => *m,
@@ -377,6 +361,7 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
                 0 => round > 0 && empty && !more,
                 1 => n == 0 && round > 0,
                 3 => n == 0 && round == 0 && !more,
+                4 => n <= 2 && round == 0 && empty && !more,
                 _ => n == 0 && round == 0,
             }, "units")
         }),

@@ -6,7 +6,7 @@ use proptest::prelude::*;
 use std::collections::BTreeSet;
 
 /// Every kind version 1 names (spec/wire.md §11.2).
-const KINDS: [u64; 39] = [0, 1, 2, 3, 11, 14, 19, 20, 24, 25, 26, 27, 28, 29, 30, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55];
+const KINDS: [u64; 35] = [0, 1, 2, 3, 11, 14, 19, 20, 24, 25, 26, 27, 28, 29, 30, 32, 33, 34, 35, 36, 37, 39, 40, 41, 42, 43, 44, 47, 48, 49, 50, 51, 52, 53, 54];
 
 fn enc(v: Value) -> Vec<u8> {
     cbor::encode(&v)
@@ -126,23 +126,20 @@ fn grown(m: &Msg, pos: usize, inner: Option<(usize, usize)>, n: usize) -> Value 
     Value::List(items)
 }
 
-// spec/wire.md §11.2 (per-message caps): Offer, Lost, Stopped, Digest, Prove (proofs and copies), Head,
+// spec/wire.md §11.2 (per-message caps): Offer, Units, Prove (proofs and copies), Head,
 // Resume, Fetch, Want: every list cap takes its cap and refuses one more
 #[test]
 fn list_caps_spec_wire_11_2() {
     use crate::limits::*;
     let ms: std::collections::BTreeMap<_, _> = messages().into_iter().collect();
     type Case<'a> = (&'a str, usize, Option<(usize, usize)>, usize);
-    let cases: [Case; 12] = [
+    let cases: [Case; 9] = [
         ("delete", 3, None, MAX_DELETE_ITEMS),
         ("status", 2, None, MAX_DELETE_ITEMS),
         ("fetch reply", 2, None, MAX_FETCH_IDS),
         ("wanted", 2, None, MAX_FETCH_IDS),
         ("offer", 2, None, MAX_OFFER_ITEMS),
-        ("lost", 2, None, MAX_OFFER_ITEMS),
-        ("stopped", 2, None, MAX_OFFER_ITEMS),
         ("shared", 2, None, MAX_OFFER_ITEMS),
-        ("members", 2, None, MAX_MEMBERS),
         ("prove", 2, None, MAX_PROOFS),
         ("prove", 3, None, MAX_PROOF_COPIES),
         ("resume", 3, None, MAX_RESUME_TAGS),

@@ -1,6 +1,6 @@
-# A member closed while away lists its open again
-> Summary: A unit leaving the sync set while no connection holds a record closes its member there and makes the open's units' digest differ, so the next reconnect lists the whole open (O(smaller set)), not O(changes); a node releasing things between meetings pays a listing per open touched.
+# A naming ended while away lists its open again
+> Summary: a unit leaving the sync set (or a sharing point no longer covering it) while no connection holds a record, the peer's statement naming it there, marks that open to be listed again at the next take (`Open::relist`), O(smaller set) per open touched, not O(changes): the held-set log keeps no entry of a unit that left, so its gone statement cannot go past the found position.
 > Priority: normal
 > Tags: sync
 
-spec/sync-opens.md §3 (Agreement) compares digests before anything else, and §6 drops a member closed while no connection holds its record, so the two records differ and §4 lists that open again (stated in §4 Cost). The held-set log could carry the close instead: the closing side names the unit gone past its found position, and the digests are compared after both sides' changes are answered (or the digest left out of the record's members closed while away). Guessed, not modelled: the order of Digest and the changes is what decides it.
+spec/sync-opens.md §4 Held-set log says so, and §4 Cost counts it. A gone statement past the found position needs the log to remember the unit after it left, which spec/sync-set.md §3 (a unit's name stays nowhere once it left) rules out as a row keyed by the unit's name. Options: a tombstone keyed by something that tells nothing (a per-record handle the peer's statement carries), or a log entry per sharing point naming no unit (the open lists again only where a gone unit was named there, as now, but its other units stay found by their own positions). Not designed; why the design wanted it: notes/opens-design.md.

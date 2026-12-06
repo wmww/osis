@@ -28,8 +28,9 @@ pub enum Lie {
     /// Refuses every role entry it is shown (spec/sync-streams.md §4 Refused, code 1), while it
     /// takes them.
     RefuseRoles,
-    /// Declares this class for every unit it names or answers (`class` in its Units pages,
-    /// spec/wire.md §11.2), whatever it holds.
+    /// Declares this class for every unit of a kind it fits that it names or answers (`class` in
+    /// its Units pages, spec/wire.md §11.2: store a kept unit's, stub a thing unit's), whatever it
+    /// holds.
     Declare(osis_proto::SourceClass),
 }
 
@@ -117,7 +118,13 @@ impl Liar {
                 vec![Msg::PullReply(r)]
             }
             (Lie::Declare(class), Msg::Units { tid, kind, n, round, mut units, more }) => {
-                for (_, c) in units.iter_mut().filter(|(_, c)| c.is_some()) {
+                // a unit name's first byte is its kind: 0 a thing unit, 1 a kept unit
+                let fits = |n: &UnitName| match class {
+                    osis_proto::SourceClass::Store => n.0[0] == 1,
+                    osis_proto::SourceClass::Stub => n.0[0] == 0,
+                    osis_proto::SourceClass::Reader => true,
+                };
+                for (_, c) in units.iter_mut().filter(|(n, c)| c.is_some() && fits(n)) {
                     *c = Some(class);
                 }
                 vec![Msg::Units { tid, kind, n, round, units, more }]

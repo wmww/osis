@@ -7,7 +7,7 @@
 //! offers it again on the next connection while it is owed). Never another peer.
 //!
 //! An offer goes on a connection only once the digests of its record agreed there
-//! (spec/sync-opens.md §3 Agreement), and on each such connection until moot: answered 0 is done
+//! (spec/sync-opens.md §3 Statements), and on each such connection until moot: answered 0 is done
 //! for that connection alone, since the store that took it may lose it while away (a restart, S
 //! shredded and synced again) and nothing it shows says so.
 //!
@@ -424,7 +424,7 @@ fn backed_off(wakes: &BTreeSet<(Mono, ConnId, Key)>, conn: ConnId, c: &Conn, k: 
 fn may_take(net: &impl Net, conn: ConnId, s: &Unit, target: &Target) -> bool {
     // an ended member is served nothing past its `until` (spec/sync-opens.md §6), and an offer
     // goes now, past it
-    let member = net.member(conn, s).filter(|m| m.until.is_none());
+    let member = net.member(conn, s).filter(|m| m.ceiling.is_none());
     match target {
         Target::Stores => member.is_some_and(|m| m.class == SourceClass::Store),
         Target::On(on) => on.contains_key(&conn) && member.is_some_and(|m| m.class == SourceClass::Store),

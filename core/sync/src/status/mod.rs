@@ -452,7 +452,7 @@ impl Status {
             Up { conn, node: proven.and_then(|p| p.node()) }
         };
         match *m {
-            Moved::Joined(conn, s, _) => {
+            Moved::Joined(conn, s) => {
                 let Some(member) = opens.member(conn, &s) else { return };
                 let src = opens.record(conn).map_or(Source::Conn(conn), Source::Record);
                 // a record kept nowhere is its connection: up while it has a member
@@ -474,7 +474,7 @@ impl Status {
                 }
             }
             Moved::Released(_, rid) => self.released(Source::Record(rid)),
-            Moved::Until(..) | Moved::Forgot(..) => {}
+            Moved::Ceiling(..) => {}
         }
     }
 
@@ -1126,7 +1126,7 @@ fn held_at(g: &mut impl Ground, s: &Unit, c: &CommitId, sources: impl FnOnce() -
 fn holds_entry(g: &mut impl Ground, s: &Unit, b: &BlobId, first: Option<Position>, conn: ConnId, src: &Src, left: Option<LeftAt>) -> bool {
     let shown = g.knows(src.at, conn, s, b);
     let (at, until) = match left {
-        Some(l) => (l.reported, l.until),
+        Some(l) => (l.reported, l.ceiling),
         None => (g.reported(conn, s), g.until(conn, s)),
     };
     shown || src.class == SourceClass::Reader && first.is_some_and(|f| at.is_some_and(|p| p >= f) && until.is_none_or(|u| f <= u))

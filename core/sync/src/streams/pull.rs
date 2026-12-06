@@ -7,7 +7,7 @@ use super::known::{self, Op};
 use crate::types::Unit;
 use super::serve::{At, Sent};
 use super::{ASKED_MS, Ctx, FETCHES_OUT, INLINE_LIMIT, Opening, Rank, Streams};
-use crate::opens::{Leaving, Rejoin, Reported};
+use crate::opens::Leaving;
 use crate::store::rows::tag::{ANCHOR, AT_STREAM, CLOSED, CURSOR, JOIN_FROM, TOLD};
 use crate::store::{Source, Store};
 use crate::types::{ConnId, Cursor, Entry, RESYNC_MS, RecordId, SourceClass};
@@ -30,7 +30,7 @@ pub(super) struct Place {
     pub at_stream: StampedSet<Unit>,
     pub joining: Stamped<Unit, Option<Cursor>>,
     pub stopped: BTreeMap<Unit, Option<Cursor>>,
-    /// Members closed on the connection up whose stop is kept (spec/sync-opens.md §6 Where it
+    /// Members closed on the connection up whose stop is kept (spec/sync-opens.md §6 Positions
     /// stopped): it lasts that connection. Row `CLOSED`, so a start finds those a crash left.
     pub closed: BTreeSet<Unit>,
     /// Members whose rows hold another form of the same position (`effective`): a member at the
@@ -169,7 +169,7 @@ fn read_cursor(v: &[u8]) -> std::result::Result<Option<Cursor>, osis_store::Erro
 }
 
 /// At a start: where members closed on a connection that ended without letting its record go
-/// (a crash) stopped goes, with what their sources showed (spec/sync-opens.md §6 Where it
+/// (a crash) stopped goes, with what their sources showed (spec/sync-opens.md §6 Positions
 /// stopped: it lasts the connection). O(records), once a start.
 pub(super) fn forget_unkept(mut store: Store) -> crate::types::Result<()> {
     store.with_tx(|t| {
@@ -247,6 +247,9 @@ pub(super) struct Pulling {
     /// The latest cursor received (applied or in hand): what the next Pull names.
     recv: Option<Cursor>,
     joins: BTreeMap<Unit, Join>,
+    /// Members the source told to stand at their ceiling on this connection (spec/sync-streams.md
+    /// §4 Ceilings): stopped there, joined again at its event naming none.
+    stood: BTreeSet<Unit>,
     generation: u64,
     /// Streams with a cursor taken since the last PullReply.
     seq: u64,
@@ -326,6 +329,7 @@ impl Pulling {
             eph_next: false,
             recv: cursor,
             joins: BTreeMap::new(),
+            stood: BTreeSet::new(),
             generation: 0,
             seq: 0,
             gap: false,
@@ -554,10 +558,10 @@ impl Streams {
         ok
     }
 
-    /// A member joined: from where opens says, else where this side's record holds it, else from
-    /// the start; one at the stream's cursor joins from it, as the server takes no position for
-    /// a member opened on the connection until a join names it (spec/sync-streams.md §4 Joining).
-    pub(super) fn joined(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, rejoin: Rejoin) {
+    /// A member joined: from where this side's place holds it, else from the start; one at the
+    /// stream's cursor joins from it, as the server takes no position for a member opened on the
+    /// connection until a join names it (spec/sync-streams.md §4 Joining).
+    pub(super) fn joined(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit) {
         let src = self.source(ctx.shared, conn);
         let cursor = self.place(ctx.store, src).cursor.clone();
         self.pull.entry(conn).or_insert_with(|| Pulling::new(src, cursor));
@@ -568,7 +572,7 @@ impl Streams {
         if self.known.kept(src, &s) != kept {
             self.save(ctx, src, &[], false, vec![(src, Op::Kept(s, kept))]);
         }
-        self.join_member(ctx, conn, s, rejoin, true);
+        self.join_member(ctx, conn, s, true);
     }
 
     /// Kept record `rid` is connected on `conn` (spec/sync-streams.md §4 Joining: a connection
@@ -585,7 +589,7 @@ impl Streams {
         for s in members {
             self.holders.entry(s).or_default().insert(conn);
             self.served_joined(ctx, conn, s);
-            self.join_member(ctx, conn, s, Rejoin::Held, false);
+            self.join_member(ctx, conn, s, false);
         }
         // its members gained a source: every stream asks inline 0 again where one has two
         for p in self.pull.values_mut() {
@@ -593,10 +597,10 @@ impl Streams {
         }
     }
 
-    /// Member S stands on `conn`'s stream: full told if S is, joined from where `rejoin` says,
-    /// else where the place holds it, else from the start; at the stream's cursor, joined from it
-    /// when it `opened` on the connection, else no join.
-    fn join_member(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, rejoin: Rejoin, opened: bool) {
+    /// Member S stands on `conn`'s stream: full told if S is, joined from where the place holds
+    /// it, else from the start; at the stream's cursor, joined from it when it `opened` on the
+    /// connection, else no join.
+    fn join_member(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, opened: bool) {
         let src = self.source(ctx.shared, conn);
         // full for S: told on each connection S joins, by a node keeping S unread (a reader full
         // by its memory cap tells nothing)
@@ -608,21 +612,15 @@ impl Streams {
         let first = self.pull.get(&conn).filter(|p| !p.first_sent).map(|p| p.recv.clone());
         let place = self.place(ctx.store, src);
         let first = first.filter(|c| *c == place.cursor);
-        let from = match rejoin {
-            // a pull from the start since (fetched anew) stands over where a Lost said it stopped
-            Rejoin::From(c) => Some(if place.join_from(&s) == Some(&None) { None } else { c }),
-            Rejoin::Held => {
-                if let Some(c) = place.stopped.get(&s).filter(|c| first.as_ref() != Some(*c)) {
-                    Some(c.clone())
-                } else if let Some(c) = place.joining.get(&s) {
-                    Some(c.clone())
-                } else if place.at_stream.contains(&s) || place.stopped.contains_key(&s) {
-                    // at the stream, or stopped at the first Pull's cursor
-                    opened.then(|| place.cursor.clone())
-                } else {
-                    Some(None)
-                }
-            }
+        let from = if let Some(c) = place.stopped.get(&s).filter(|c| first.as_ref() != Some(*c)) {
+            Some(c.clone())
+        } else if let Some(c) = place.joining.get(&s) {
+            Some(c.clone())
+        } else if place.at_stream.contains(&s) || place.stopped.contains_key(&s) {
+            // at the stream, or stopped at the first Pull's cursor
+            opened.then(|| place.cursor.clone())
+        } else {
+            Some(None)
         };
         // stopped at the cursor the connection's first Pull names (it left with a connection, and
         // the stream has not moved since): it is at the stream, with no join; its rows hold that
@@ -660,11 +658,12 @@ impl Streams {
 
     /// A member left: its stream stops where it stands (its stored position kept for its rejoin,
     /// a closed one's marked so as long as its connection lasts); one closed keeping nothing of
-    /// where it stopped (spec/sync-opens.md §6 Where it stopped), or a unit the node no longer
+    /// where it stopped (spec/sync-opens.md §6 Positions), or a unit the node no longer
     /// holds, leaves no position and no `known`.
     pub(super) fn left(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, how: Leaving) {
         let Some(p) = self.pull.get_mut(&conn) else { return };
         p.joins.remove(&s);
+        p.stood.remove(&s);
         // its listing from the start ends with it: an Applied waits on no member gone
         p.join_listing.remove(&s);
         // `full` both ways is a fact of S on this connection: told again at a rejoin
@@ -704,15 +703,6 @@ impl Streams {
             return;
         }
         self.save(ctx, src, &[s], false, ops);
-    }
-
-    /// Where S, closed on `conn`, stopped is no longer kept (spec/sync-opens.md §6 Where it
-    /// stopped): its stored position and what its source showed go.
-    pub(super) fn forgot(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit) {
-        let Some(src) = self.pull.get(&conn).map(|p| p.src) else { return };
-        self.forget_stops(ctx, src, &[s]);
-        let r = self.known.remember(&[(Source::Conn(conn), Op::Forget(s))]);
-        self.failed(r);
     }
 
     /// The stops `ss` of source `src` go with what it showed of them.
@@ -929,13 +919,11 @@ impl Streams {
             match joins.get(s) {
                 // still in pages: name it again from its own cursor (SN_joindur)
                 Some(Some(c)) if !r.whole => j.cursor = Some(c.clone()),
-                answer => {
+                // merged, or not shared there: a refusal is acted on in nothing, the peer's
+                // statement ending S there having reached this side first (spec/sync-opens.md
+                // §3 Statements)
+                _ => {
                     p.joins.remove(s);
-                    // not shared there (SN_joinans): the peer's answer settles it, the member
-                    // closes; the next digest or listing finds it again if that changes
-                    if answer == Some(&None) && members.contains_key(s) {
-                        ctx.reported.push(Reported::Refused(conn, *s));
-                    }
                 }
             }
         }
@@ -1815,7 +1803,6 @@ impl Streams {
                         }
                         Some(Some(_)) => {}
                         Some(None) => {
-                            place.joining.remove(s);
                             join_listing.remove(s);
                         }
                         None => {
@@ -1841,6 +1828,27 @@ impl Streams {
                         listed.insert(s, l);
                     }
                 }
+            }
+        }
+        // a ceiling (spec/sync-streams.md §4 Ceilings): a member told to stand stops at the cursor
+        // named, whatever the message carried of it; one told to go on joins again from there
+        let mut stood = Vec::new();
+        let mut go = Vec::new();
+        for (s, e) in &batch.events {
+            let Event::Ceiling(c) = e else { continue };
+            if !members.contains(s) {
+                continue;
+            }
+            match c {
+                Some(c) => {
+                    place.at_stream.remove(s);
+                    place.joining.remove(s);
+                    place.stopped.insert(*s, Some(c.as_bytes().to_vec()));
+                    join_listing.remove(s);
+                    touched.push(*s);
+                    stood.push(*s);
+                }
+                None => go.push(*s),
             }
         }
         // what a listing from the start did not list, the source no longer holds
@@ -1885,12 +1893,20 @@ impl Streams {
         }
         let Some(p) = self.pull.get_mut(&conn) else { return };
         p.reporting.extend(reporting);
+        for s in &stood {
+            p.joins.remove(s);
+            p.stood.insert(*s);
+        }
+        let go: Vec<Unit> = go.into_iter().filter(|s| p.stood.remove(s)).collect();
         // an Applied after each message asking one, `stored` where its cursor and each join's
         // position are: not while a listing from the start is under way
         if batch.report
             && let Some(c) = batch.cursor
         {
             p.applied_owed = Some((c, cursor && p.join_listing.is_empty()));
+        }
+        for s in go {
+            self.join_member(ctx, conn, s, false);
         }
     }
 }

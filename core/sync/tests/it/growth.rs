@@ -413,8 +413,7 @@ fn a_request_given_force_again_reaches_a_node_that_forgot_it_spec_perm_6() {
     }
 }
 
-// spec/sync-opens.md §6 (Where it stopped; Lost: each Lost for a member open at its receiver is
-// answered), spec/sync-streams.md §4 (Joining): a head move at a node keeping S unread ends the
+// spec/sync-opens.md §6 (Positions), spec/sync-streams.md §4 (Joining): a head move at a node keeping S unread ends the
 // readers' opens by the old sync key, and each reader opens S again by the new one: both sides
 // rejoin from where they stopped, so what a reader and the store send each other per head move
 // does not grow with the n entries of S (no listing from the start either way), at n and 10n.
@@ -423,7 +422,6 @@ fn a_request_given_force_again_reaches_a_node_that_forgot_it_spec_perm_6() {
 // read and sync: node 1's head moves); counted between node 1 and node 2 (a reader, no writer),
 // each way.
 #[test]
-#[ignore = "issues/kept-unit-at-reader-dropped-at-head-move.md: node 2 stops thing 0's kept unit while no open shares it (the old key's ended, the new key's not yet), shreds it and pulls it whole again: bytes grow with n (growth.rs:452)"]
 fn a_head_move_relists_nothing_between_a_reader_and_a_store_at_n_and_10n() {
     let mut w = world_of(0, 4, 4);
     let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Grant(0, 0, 3, Gives::Reads), Run], String::new());

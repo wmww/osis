@@ -23,7 +23,7 @@ pub struct Trace {
     frames: BTreeMap<(ConnId, bool), (FrameDecoder, bool)>,
     entries: BTreeSet<(Unit, BlobId)>,
     commits: BTreeSet<CommitId>,
-    /// Offers and Losts not answered yet: the request's kind and items, for its answer's line
+    /// Offers not answered yet: the request's kind and items, for its answer's line
     /// (`paired`).
     asked: BTreeMap<Asking, (&'static str, Vec<String>)>,
     /// Per unit's text, the last record-blob judgement kept (`noted`).
@@ -143,7 +143,7 @@ impl Trace {
             .collect()
     }
 
-    /// An Offer or Lost is kept for its answer; a Shared, Stopped or Error answering one is printed with
+    /// An Offer is kept for its answer; a Shared or Error answering one is printed with
     /// it, each request item beside its answer (`<item> => <answer>`), so the answer's line holds
     /// what the request named (a filter that keeps one keeps the other). `None`: any other
     /// message, printed as it is.
@@ -153,22 +153,12 @@ impl Trace {
                 self.asked.insert((conn, sent, *id), ("Offer", items.iter().map(|x| brief(&format!("{x:?}"))).collect()));
                 None
             }
-            Msg::Lost { id, items } => {
-                self.asked.insert((conn, sent, *id), ("Lost", items.iter().map(|x| brief(&format!("{x:?}"))).collect()));
-                None
-            }
             // an answer goes the other way from its request
             Msg::Shared { id, items } => {
                 let (kind, asked) = self.asked.remove(&(conn, !sent, *id))?;
                 let n = asked.len().max(items.len());
                 let pairs: Vec<String> = (0..n).map(|k| format!("{} => {}", asked.get(k).map_or("(none)", String::as_str), items.get(k).map_or("(none)".to_string(), |x| brief(&format!("{x:?}"))))).collect();
                 Some(format!("Shared {{ id: {id} }} answers {kind}: [{}]", pairs.join("; ")))
-            }
-            Msg::Stopped { id, items } => {
-                let (kind, asked) = self.asked.remove(&(conn, !sent, *id))?;
-                let n = asked.len().max(items.len());
-                let pairs: Vec<String> = (0..n).map(|k| format!("{} => {}", asked.get(k).map_or("(none)", String::as_str), items.get(k).map_or("(none)".to_string(), |x| brief(&format!("{x:?}"))))).collect();
-                Some(format!("Stopped {{ id: {id} }} answers {kind}: [{}]", pairs.join("; ")))
             }
             Msg::Error { id, .. } => {
                 let (kind, asked) = self.asked.remove(&(conn, !sent, *id))?;

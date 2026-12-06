@@ -198,7 +198,7 @@ pub trait Wire {
 /// What streams reads of opens: the shared set, agreement, the record, reported positions.
 pub trait Shared {
     fn members(&self, c: ConnId) -> &BTreeMap<Unit, Member>;
-    /// Whether this side may Pull (spec/sync-opens.md §3 Agreement).
+    /// Whether this side may Pull (spec/sync-opens.md §3 Statements).
     fn agreed(&self, c: ConnId) -> bool;
     fn record(&self, c: ConnId) -> Option<RecordId>;
     /// Member S's reported position (spec/sync-opens.md §6), as opens folded streams' reports.
@@ -267,7 +267,7 @@ pub struct Streams {
     fault: Option<osis_store::Error>,
     work: Work,
     /// Sources whose connection ended keeping stops of members closed on it, which go at the
-    /// next tick (spec/sync-opens.md §6 Where it stopped).
+    /// next tick (spec/sync-opens.md §6 Positions).
     unkept: Vec<(Source, Vec<Unit>)>,
 }
 
@@ -419,10 +419,10 @@ impl Streams {
                 self.run(ctx, conn);
             }
             Moved::Released(conn, _) => self.closed(conn),
-            Moved::Joined(conn, s, rejoin) => {
+            Moved::Joined(conn, s) => {
                 self.holders.entry(s).or_default().insert(conn);
                 self.served_joined(ctx, conn, s);
-                self.joined(ctx, conn, s, rejoin);
+                self.joined(ctx, conn, s);
                 // a member gaining another source: its other streams ask inline 0 again
                 for c in self.holders.get(&s).into_iter().flatten() {
                     if let Some(p) = self.pull.get_mut(c) {
@@ -441,8 +441,7 @@ impl Streams {
                 self.served_left(conn, &s);
                 self.left(ctx, conn, s, at.how);
             }
-            Moved::Until(conn, s) => self.served_ending(ctx, conn, s),
-            Moved::Forgot(conn, s) => self.forgot(ctx, conn, s),
+            Moved::Ceiling(conn, s) => self.served_ceiling(ctx, conn, s),
             // what the record's source showed of S goes with the member (spec/sync-opens.md §6)
             Moved::Gone(rid, s) => self.forget_stops(ctx, Source::Record(rid), &[s]),
         }

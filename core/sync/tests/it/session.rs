@@ -241,7 +241,7 @@ fn malformed_messages_spec_wire_11_1() {
         cbor(list(vec![int(60), int(6), int(0)])),       // unknown kind
         cbor(list(vec![int(2), int(1 << 32), int(0)])),  // id past 2^32
         cbor(list(vec![int(3), int(9)])),                // a malformed Pong: dropped
-        cbor(list(vec![int(45), int(0)])),               // a malformed Digest: dropped
+        cbor(list(vec![int(51), int(0)])),               // a malformed HeadMoved: dropped
         frame(&Msg::Pong { id: 9, wall_ms: 1 }),         // answers nothing out: dropped
     ]
     .concat();
@@ -379,7 +379,7 @@ fn routing_by_kind() {
     assert_eq!(req(Msg::Unsub { id: 1, sub_id: 2 }), Some(To::Port));
     assert_eq!(req(Msg::Auth { id: 1, secret: None, session_id: [0; 16] }), Some(To::Port));
     assert_eq!(Incoming::Push(Msg::Unsub { id: 1, sub_id: 2 }).to(), None);
-    assert_eq!(Incoming::Push(Msg::Digest { digest: [0; 32] }).to(), Some(To::Opens));
+    assert_eq!(Incoming::Push(Msg::HeadMoved { unit_tid: osis_base::Tid::from_bytes([0; 15]) }).to(), Some(To::Opens));
     assert_eq!(Incoming::Push(Msg::Applied { cursor: osis_proto::Cursor::new(vec![1]).expect("cursor"), stored: true, anchor: None }).to(), Some(To::Streams));
     assert_eq!(Incoming::Proved.to(), Some(To::Opens));
 }
@@ -421,8 +421,9 @@ fn reused_request_id_closes_spec_wire_11_1() {
 #[test]
 fn pushes_wait_for_room_spec_sync_streams_2() {
     let mut p = quiet_pair();
-    let digest = Msg::Digest { digest: [1; 32] };
-    let big = Msg::Members { opens: vec![(osis_base::Tid::from_bytes([2; 15]), osis_proto::Level::Sync, [2; 32]); 4096], more: true };
+    let digest = Msg::HeadMoved { unit_tid: osis_base::Tid::from_bytes([1; 15]) };
+    let name = osis_blob::Unit::thing(osis_base::Tid::from_bytes([2; 15])).name();
+    let big = Msg::Units { tid: osis_base::Tid::from_bytes([2; 15]), kind: osis_proto::UnitsKind::Name, n: 0, round: 0, units: vec![(name, Some(osis_proto::SourceClass::Reader)); 4096], more: false };
     let n = big.encode().len() as u64 + 4;
     let fit = (REPLY_BUDGET as u64 / n) as usize;
     for _ in 0..fit {
@@ -588,7 +589,7 @@ fn trickled_and_other_bytes_spec_sync_streams_1() {
         }
         p.d.now.0 - T0.0
     };
-    let push = frame(&Msg::Digest { digest: [3; 32] });
+    let push = frame(&Msg::HeadMoved { unit_tid: osis_base::Tid::from_bytes([3; 15]) });
     trickle(&mut p, &push[..push.len() - 1]);
     assert_eq!(p.ds.deadline(), stall(0), "a push's partial bytes move nothing");
     let moved = trickle(&mut p, &push[push.len() - 1..]);
@@ -645,7 +646,7 @@ fn a_quiet_peer_answers_the_probe_first_spec_sync_opens_1() {
     let probes = frames_after_hello(&p.ds.take_bytes());
     assert!(matches!(probes.as_slice(), [Msg::Ping { .. }]), "{probes:?}");
     // the peer pushed something before it read the probe
-    p.ls.push_now(Msg::Digest { digest: [1; 32] });
+    p.ls.push_now(Msg::HeadMoved { unit_tid: osis_base::Tid::from_bytes([1; 15]) });
     let pong = p.ls.receive(&frame(&probes[0]), &mut p.l.cx()).expect("kept");
     assert!(pong.is_empty());
     p.flow();

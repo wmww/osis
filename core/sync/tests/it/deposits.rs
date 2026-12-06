@@ -187,7 +187,7 @@ impl T {
     }
 
     fn join(&mut self, c: ConnId, s: Unit, class: SourceClass) {
-        self.net.members.insert((c, s), Member { class, own: SourceClass::Reader, by: Credential::SyncProof([0; 32]), until: None, via: Default::default() });
+        self.net.members.insert((c, s), Member { class, own: SourceClass::Reader, by: Credential::SyncProof([0; 32]), ceiling: None, via: Default::default() });
         self.offers.joined(c, &s, &self.net);
         self.settle();
     }
@@ -591,9 +591,9 @@ fn a_deposit_flood_leaves_the_bounds_spec_sync_deposits_2() {
 }
 
 // spec/sync-deposits.md §1 (Sending: to each source of S keeping S unread until that source takes
-// it there, on each connection), spec/sync-opens.md §3 (Agreement: nothing of S before the
-// digests agree): an own deposit goes on a connection of the record only once its digests agreed
-// there; unanswered as its connection ends, it goes on the next; taken (answered 0), it goes
+// it there, on each connection), spec/sync-opens.md §3 (Statements: stated before anything else of
+// the shared set): an own deposit goes on a connection of the record only once it runs the
+// shared set there; unanswered as its connection ends, it goes on the next; taken (answered 0), it goes
 // again on the next connection all the same until it is moot (stamped): the store that took it
 // may have lost it since (a restart, S shredded and synced again), and nothing it shows says so.
 // Refused for now, it is backed off on that connection, and goes at once on the next.
@@ -662,7 +662,6 @@ fn a_peer_never_answering_holds_nothing_across_reconnects_spec_sync_deposits_1()
 // account's sync grantee keeping S unread) stands on node 0's fork, which node 2's head lacks;
 // node 2 then removes node 1 on its own fork. Healed, the readers judge one head, and node 1,
 // served the removal, holds nothing of S.
-#[ignore = "issues/store-apart-never-reopened.md"]
 #[test]
 fn a_store_on_a_fork_is_moved_past_its_removal_spec_sync_store_6() {
     use osis_base::Role;

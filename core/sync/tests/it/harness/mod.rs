@@ -972,6 +972,11 @@ impl World {
     /// `until`), so what each serving side holds open is seen at once beside
     /// `why_role`; `n<i>: no open member` for a node with none.
     #[cfg(debug_assertions)]
+    /// Each connection up between two online nodes, once: (node, its conn, peer, the peer's conn).
+    pub fn links_up(&self) -> Vec<(usize, ConnId, usize, ConnId)> {
+        self.net.links.iter().filter(|((i, _), (j, _))| i < j && self.online(*i) && self.online(*j)).map(|((i, c), (j, d))| (*i, *c, *j, *d)).collect()
+    }
+
     pub fn members_of(&self, t: &Tid) -> String {
         let mut out = Vec::new();
         for i in 0..self.nodes.len() {

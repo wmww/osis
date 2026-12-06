@@ -140,11 +140,11 @@ impl Deposits {
     /// members, and goes on its connection once agreed.
     pub fn moved(&mut self, m: &Moved, net: &impl Net) {
         match *m {
-            Moved::Joined(conn, s, _) => {
+            Moved::Joined(conn, s) => {
                 osis_base::costs::count("deposits: members moved", 1);
                 self.offers.joined(conn, &s, net);
             }
-            Moved::Left(..) | Moved::Forgot(..) | Moved::Gone(..) => {}
+            Moved::Left(..) | Moved::Gone(..) => {}
             // read from its rows: its members are learned now
             Moved::Taken(conn, _, true) => {
                 self.offers.record_moved(conn);
@@ -154,8 +154,8 @@ impl Deposits {
                 }
             }
             Moved::Taken(conn, ..) | Moved::Released(conn, _) => self.offers.record_moved(conn),
-            // an ended member takes no offer; its `until` cleared, S's offers may go there again
-            Moved::Until(conn, s) => self.offers.joined(conn, &s, net),
+            // a member with a ceiling takes no offer; its ceiling gone, S's offers may go there again
+            Moved::Ceiling(conn, s) => self.offers.joined(conn, &s, net),
         }
     }
 

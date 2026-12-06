@@ -1,20 +1,20 @@
 //! Opens' rows in a peer's record (spec/sync-opens.md §3): the record's own state (`acked_pos`,
 //! this side's filter generations, the peer's filter's shape), the peer's filter by generation,
-//! each open with its level, credential, beacon and `until`, each member of the shared set with
-//! the opens it was found within. Where a closed member stopped lasts its connection and is
-//! never written. A record in use is held in memory while a connection holds it; its changes are
-//! written at the end of the node's step (`Opens::flush`), after streams wrote the positions
-//! they move, so a crash between the two leaves opens' older word, which streams' rows cover
-//! (a member left is where streams stopped it).
+//! each open with its level, credential, beacon, ceiling and found position, this side's open
+//! statements the peer acknowledged, the peer's statements (its opens, and the units it names
+//! per open, keyed by unit name so no row keeps a tid), and each member of the shared set (as
+//! computed, the index of which records hold a unit). A record in use is held in memory while a
+//! connection holds it or it holds an open; its changes are written at the end of the node's step
+//! (`Opens::flush`), after streams wrote the positions they move and before the step's sends go.
 
 use super::{Member, Open, OwnFilter, PeerFilter, Record, Shape};
 use crate::types::Unit;
-use crate::store::rows::tag::{ASK, FILTER, MEMBER, OPEN, OPENS};
+use crate::store::rows::tag::{ASK, FILTER, MEMBER, OPEN, OPENS, PEER_OPEN, SAID, STATED};
 use osis_base::Tid;
 use osis_proto::Level;
-use crate::types::{Credential, RecordId, SourceClass};
+use crate::types::{Credential, RecordId, SourceClass, UnitName};
 use osis_store::{Error, Transaction};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 /// What changed in a record since it was last written.
 #[derive(Clone, Debug, Default)]
@@ -23,18 +23,19 @@ pub(super) struct Dirty {
     pub core: bool,
     /// Taken by a connection: most recently used, naming its actors.
     pub used: bool,
-    /// Members (and their rejoins) to write as memory holds them.
+    /// Members to write as memory holds them.
     pub members: BTreeSet<Unit>,
     /// Opens to write as memory holds them.
     pub opens: BTreeSet<Tid>,
     /// Generations of the peer's filter arrived, each encoded.
     pub filter: Option<Arrived>,
-    /// The peer's asks to write as memory holds them, by address.
+    /// The peer's wanted things to write as memory holds them, by address.
     pub asks: BTreeSet<[u8; 32]>,
-    /// The peer's stub asks to write as memory holds them, by sharing point and address.
-    pub stub_asks: BTreeSet<(Tid, [u8; 32])>,
-    /// The peer's kept asks to write as memory holds them, by address.
-    pub kept_asks: BTreeSet<[u8; 32]>,
+    /// The peer's statements to write as memory holds them: its opens, and its units per open.
+    pub peer_opens: BTreeSet<Tid>,
+    pub said: BTreeSet<(Tid, UnitName)>,
+    /// This side's acknowledged open statements to write as memory holds them.
+    pub stated: BTreeSet<Tid>,
 }
 
 /// Generations of the peer's filter arrived (`true`: the first was whole, replacing every row
@@ -134,11 +135,10 @@ fn get_until(r: &mut Rd<'_>) -> Res<Option<u64>> {
     }
 }
 
-/// A member: its classes, its `until` and the opens it was found within (its credential is
+/// A member: its classes and the opens it is shared within (its credential and ceiling are
 /// theirs, read back from them).
 fn encode_member(m: &Member) -> Vec<u8> {
     let mut w = vec![class_byte(m.class), class_byte(m.own)];
-    put_until(&mut w, m.until);
     for p in &m.via {
         w.extend_from_slice(p.as_bytes());
     }
@@ -149,12 +149,27 @@ fn decode_member(v: &[u8]) -> Res<Member> {
     let mut r = Rd(v);
     let class = class_of(r.u8()?)?;
     let own = class_of(r.u8()?)?;
-    let until = get_until(&mut r)?;
     let mut via = BTreeSet::new();
     while !r.0.is_empty() {
         via.insert(Tid::from_bytes(r.take(15)?.try_into().map_err(|_| corrupt())?));
     }
-    Ok(Member { class, own, by: Credential::SyncProof([0; 32]), until, via })
+    Ok(Member { class, own, by: Credential::SyncProof([0; 32]), ceiling: None, via })
+}
+
+fn level_byte(l: Level) -> u8 {
+    u8::from(l == Level::Read)
+}
+
+fn level_of(v: &[u8]) -> Res<Level> {
+    match v {
+        [0] => Ok(Level::Sync),
+        [1] => Ok(Level::Read),
+        _ => Err(corrupt()),
+    }
+}
+
+fn tid_of(k: &[u8]) -> Res<Tid> {
+    Ok(Tid::from_bytes(k.try_into().map_err(|_| corrupt())?))
 }
 
 fn encode_open(o: &Open) -> Vec<u8> {
@@ -166,7 +181,7 @@ fn encode_open(o: &Open) -> Vec<u8> {
     };
     w.push(tag);
     w.extend_from_slice(&k);
-    put_until(&mut w, o.until);
+    put_until(&mut w, o.ceiling);
     w.extend_from_slice(&o.beacon);
     put_until(&mut w, o.found);
     match o.bound {
@@ -176,6 +191,7 @@ fn encode_open(o: &Open) -> Vec<u8> {
         }
         None => w.push(0),
     }
+    w.push(u8::from(o.relist));
     w
 }
 
@@ -188,7 +204,7 @@ fn decode_open(v: &[u8]) -> Res<Open> {
         2 => Credential::ReadProof(r.a32()?),
         _ => return Err(corrupt()),
     };
-    let until = get_until(&mut r)?;
+    let ceiling = get_until(&mut r)?;
     let beacon = r.a32()?;
     let found = get_until(&mut r)?;
     let bound = match r.u8()? {
@@ -196,8 +212,9 @@ fn decode_open(v: &[u8]) -> Res<Open> {
         1 => Some(r.a32()?),
         _ => return Err(corrupt()),
     };
+    let relist = r.u8()? == 1;
     r.end()?;
-    Ok(Open { level, by, beacon, bound, until, found })
+    Ok(Open { level, by, beacon, bound, ceiling, found, relist })
 }
 
 /// Record `id` as its rows hold it: none once it is gone. O(its members, and with `filter` its
@@ -205,7 +222,8 @@ fn decode_open(v: &[u8]) -> Res<Open> {
 /// read at a take).
 pub(super) fn load(t: &mut Transaction<'_>, id: &RecordId, filter: bool) -> Res<Option<Record>> {
     let Some(rec) = t.record(id)? else { return Ok(None) };
-    let mut r = Record { r: rec.r, named: rec.named, kept: true, opens: BTreeMap::new(), members: BTreeMap::new(), stopped: BTreeMap::new(), acked_pos: 0, own: OwnFilter::default(), peer: None, told: false, wants_at: 0, asks: BTreeSet::new(), stub_asks: BTreeSet::new(), kept_asks: BTreeSet::new() };
+    let mut r = Record::new(rec.r, rec.named, true);
+    r.told = false;
     if let Some(v) = t.record_get_wide_row(id, OPENS, b"")? {
         let mut d = Rd(&v);
         r.acked_pos = d.u64()?;
@@ -228,26 +246,28 @@ pub(super) fn load(t: &mut Transaction<'_>, id: &RecordId, filter: bool) -> Res<
         let p = Tid::from_bytes(k.as_slice().try_into().map_err(|_| corrupt())?);
         r.opens.insert(p, decode_open(&v)?);
     }
-    // a wanted thing's address alone, a kept ask's address after a 1, a stub ask's sharing point
-    // then address
     for (k, _) in t.record_wide_rows(id, ASK)? {
-        match k.len() {
-            32 => drop(r.asks.insert(k.as_slice().try_into().map_err(|_| corrupt())?)),
-            33 => match k.split_first() {
-                Some((1, a)) => drop(r.kept_asks.insert(a.try_into().map_err(|_| corrupt())?)),
-                _ => return Err(corrupt()),
-            },
-            47 => {
-                let (p, a) = k.split_at(15);
-                r.stub_asks.insert((Tid::from_bytes(p.try_into().map_err(|_| corrupt())?), a.try_into().map_err(|_| corrupt())?));
-            }
-            _ => return Err(corrupt()),
-        }
+        r.asks.insert(k.as_slice().try_into().map_err(|_| corrupt())?);
+    }
+    for (k, v) in t.record_wide_rows(id, STATED)? {
+        r.stated.insert(tid_of(&k)?, level_of(&v)?);
+    }
+    for (k, v) in t.record_wide_rows(id, PEER_OPEN)? {
+        r.peer_opens.insert(tid_of(&k)?, level_of(&v)?);
+    }
+    for (k, v) in t.record_wide_rows(id, SAID)? {
+        let (p, n) = k.split_at_checked(15).ok_or_else(corrupt)?;
+        let name = UnitName(n.try_into().map_err(|_| corrupt())?);
+        r.set_said(tid_of(p)?, name, Some(class_of(*v.first().ok_or_else(corrupt)?)?));
+    }
+    let ps: BTreeSet<Tid> = r.opens.keys().chain(r.stated.keys()).copied().collect();
+    for p in ps {
+        r.restate(p);
     }
     for (s, _, v) in t.record_tag_rows(id, MEMBER)? {
         let mut m = decode_member(&v)?;
-        if let Some((by, _)) = super::derive(&r.opens, &m.via) {
-            m.by = by;
+        if let Some((by, ceiling)) = super::derive(&r.opens, &m.via) {
+            (m.by, m.ceiling) = (by, ceiling);
         }
         r.members.insert(s, m);
     }
@@ -304,18 +324,23 @@ pub(super) fn write(t: &mut Transaction<'_>, id: &RecordId, r: &Record, d: Dirty
             false => drop(t.record_remove_wide_row(id, ASK, &a)?),
         }
     }
-    for a in d.kept_asks {
-        let k = [&[1u8][..], &a].concat();
-        match r.kept_asks.contains(&a) {
-            true => t.record_put_wide_row(id, ASK, &k, Vec::new())?,
-            false => drop(t.record_remove_wide_row(id, ASK, &k)?),
+    for p in d.stated {
+        match r.stated.get(&p) {
+            Some(l) => t.record_put_wide_row(id, STATED, p.as_bytes(), vec![level_byte(*l)])?,
+            None => drop(t.record_remove_wide_row(id, STATED, p.as_bytes())?),
         }
     }
-    for (p, a) in d.stub_asks {
-        let k = [p.as_bytes().as_slice(), &a].concat();
-        match r.stub_asks.contains(&(p, a)) {
-            true => t.record_put_wide_row(id, ASK, &k, Vec::new())?,
-            false => drop(t.record_remove_wide_row(id, ASK, &k)?),
+    for p in d.peer_opens {
+        match r.peer_opens.get(&p) {
+            Some(l) => t.record_put_wide_row(id, PEER_OPEN, p.as_bytes(), vec![level_byte(*l)])?,
+            None => drop(t.record_remove_wide_row(id, PEER_OPEN, p.as_bytes())?),
+        }
+    }
+    for (p, n) in d.said {
+        let k = [p.as_bytes().as_slice(), &n.0].concat();
+        match r.said_of(&p, &n) {
+            Some(c) => t.record_put_wide_row(id, SAID, &k, vec![class_byte(c)])?,
+            None => drop(t.record_remove_wide_row(id, SAID, &k)?),
         }
     }
     for s in d.members {

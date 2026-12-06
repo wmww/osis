@@ -1223,6 +1223,7 @@ pub fn check(w: &mut World) {
         closure_clauses(w, &mut r, &m, &gone, &lost);
         body_clauses(w, &mut r, &m, &gone);
         invalid_clauses(w);
+        agreement_clause(w);
     }));
     if let Err(e) = checked {
         if !osis_base::testenv::quiet() {
@@ -1423,6 +1424,17 @@ fn body_clauses(w: &mut World, refs: &mut Refs, m: &Model, gone: &BTreeSet<Strin
             let ids = bodies_reading(r, t, &v);
             assert!(held_somewhere(w, t, &v, &ids), "thing {k}: every body of its value {v} is deleted everywhere");
         }
+    }
+}
+
+/// `check`'s agreement clause (spec/sync-opens.md §4 The shared set: both sides compute one set
+/// once every statement is told; NetMember `Agree`): at quiet, both ends of each connection up
+/// hold the same members. Nothing repairs a divergence (no digest), so a bug shows here.
+fn agreement_clause(w: &mut World) {
+    for (i, c, j, d) in w.links_up() {
+        let here: BTreeSet<osis_blob::Unit> = w.node(i).node.opens().members(c).keys().copied().collect();
+        let there: BTreeSet<osis_blob::Unit> = w.node(j).node.opens().members(d).keys().copied().collect();
+        assert_eq!(here, there, "node {i} and node {j} hold different shared sets on their connection");
     }
 }
 

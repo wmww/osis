@@ -121,7 +121,7 @@ impl Ground for Live<'_, '_> {
         self.opens.reported_at(conn, s).map(|(p, _)| *p)
     }
     fn until(&self, conn: ConnId, s: &Unit) -> Option<Position> {
-        self.opens.member(conn, s).and_then(|m| m.until)
+        self.opens.member(conn, s).and_then(|m| m.ceiling)
     }
     fn records_holding(&mut self, s: &Unit) -> Result<BTreeSet<RecordId>> {
         self.opens.records_holding(self.cx.store, s)
