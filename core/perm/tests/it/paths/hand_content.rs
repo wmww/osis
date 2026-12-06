@@ -13,7 +13,7 @@ use osis_perm::{Grant, Frontier, WriteId};
 use roles_model::paths::*;
 use roles_model::Role::{Admin, None as Gone, Write};
 use roles_model::Rng;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 // ---- Safety and liveness ----
@@ -120,8 +120,9 @@ fn a_removal_the_removed_party_made_stands_only_where_listed() {
     let r = w.grant(H, 6, &[], A, X, Gone, &[]);
     w.content(K, 8, &[A2], T1);
     agree_all(&w, &[r]);
+    // sided with, R takes out the removal it contests
     let (inp, p) = walk(&w, &all(&w, &[r]));
-    assert_eq!(p.status(&inp.ids[&out]), Some(Status::Dropped));
+    assert_eq!(p.status(&inp.ids[&out]), None);
     let f = w.cut(&[out]);
     w.edit(r, |k| k.listing(f));
     agree_all(&w, &[r]);
@@ -358,17 +359,17 @@ fn a_fallen_cover_takes_nothing_honest() {
 // ---- Disputes ----
 
 // spec/permissions.md §5.4: two removals each undoing one of two removed keys' backdated
-// lowerings of B (X's and N5's, after X removed N5 and H removed X) change nothing trusted alone,
-// so each is tried beside the other: at a node trusting nothing both are shown, and the walk and
-// the model agree on them and on the reading once both are chosen.
+// lowerings of B (X's and N5's, after X removed N5 and H removed X) change nothing sided with
+// alone, so each is tried beside the other: at a node with no sides both are shown, and the walk
+// and the model agree on them and on the reading once both are chosen.
 #[test]
 fn masking_lowerings_removals_are_shown_together() {
     let s = Setup { n5: 3, ..Setup::default() };
     let m = Sim::build(&s, &Rules::fixed(), &[Move { kind: 50, ts: 2, made: 7 }, Move { kind: 48, ts: 2, made: 8 }], &mut Rng(0));
-    let v = m.view(N6, &Rules::fixed());
+    let v = m.view(N6, &Rules::fixed()).plain();
     agree(&m.w, &v);
-    let (_, mut p) = walk(&m.w, &v);
-    assert_eq!(p.disputes().len(), 2);
+    let (inp, mut p) = walk(&m.w, &v);
+    assert_eq!(super::disputes_of(&mut p, &inp.sides, &inp.commits).len(), 2);
     agree(&m.w, &v.siding(&[m.r, m.out5.unwrap()]));
 }
 
@@ -421,7 +422,7 @@ fn admin() -> Option<Grant> {
 #[test]
 fn a_thing_writes_on_itself_as_its_only_member() {
     let commits = [commit(1, ms(2), KX, vec![role_class(KX, &[])]), commit(2, ms(2), KX, vec![role_class(KX, &[KA])])];
-    let p = Paths::evaluate(&recs(), BTreeSet::new(), &commits);
+    let p = Paths::evaluate(&recs(), &commits);
     assert_eq!(p.content(&WriteId(cid(1), 0)), Some(Content::Valid(By::Held)));
     assert_eq!(p.content(&WriteId(cid(2), 0)), Some(Content::Invalid));
 }
@@ -434,12 +435,12 @@ fn a_thing_writes_on_itself_as_its_only_member() {
 fn a_late_record_reaches_every_part_resting_on_its_grant() {
     let commits = [commit(1, ms(2), KX, vec![grant(KA, &[], KB, admin(), Some(&[]))]), commit(2, ms(3), KX, vec![grant(KT, &[], KZ, admin(), Some(&[]))])];
     let recs = super::hand_records([(t(KA), t(KX)), (t(KT), t(KX))]);
-    let mut p = Paths::new(&BTreeMap::new(), BTreeSet::new());
+    let mut p = Paths::new(&BTreeMap::new());
     p.add(&commits);
     assert_eq!(p.status(&WriteId(cid(1), 0)), Some(Status::Unapplied));
     let came: Vec<(Tid, Holder)> = recs.iter().map(|(t, h)| (*t, *h)).collect();
     p.sync(&came, &[], &[], &[], &BTreeMap::new());
-    let scratch = Paths::evaluate(&recs, BTreeSet::new(), &commits);
+    let scratch = Paths::evaluate(&recs, &commits);
     for c in [1, 2] {
         assert_eq!(p.status(&WriteId(cid(c), 0)), Some(Status::Applied));
         assert_eq!(p.status(&WriteId(cid(c), 0)), scratch.status(&WriteId(cid(c), 0)));
@@ -479,7 +480,7 @@ fn a_key_hops_grant_is_a_grant_like_any() {
         // a stranger's key holds nothing
         signed(7, 8, SignKey([9; 32]), KX, vec![own_doc(KX)]),
     ];
-    let p = Paths::evaluate(&recs(), BTreeSet::new(), &commits);
+    let p = Paths::evaluate(&recs(), &commits);
     assert_eq!(p.status(&WriteId(cid(1), 0)), Some(Status::Applied));
     assert_eq!(p.status(&WriteId(cid(2), 0)), Some(Status::Applied));
     assert_eq!(p.content(&WriteId(cid(3), 0)), Some(Content::Invalid), "admin-only by a write key");
@@ -491,7 +492,7 @@ fn a_key_hops_grant_is_a_grant_like_any() {
     assert_eq!(p.content(&WriteId(cid(7), 0)), Some(Content::Invalid));
     // a thing's own grant on itself is still a grant write whose holder is its target
     let own = [commit(8, ms(2), KX, vec![grant(KX, &[], KX, None, Some(&[]))])];
-    assert_eq!(Paths::evaluate(&recs(), BTreeSet::new(), &own).status(&WriteId(cid(8), 0)), Some(Status::Unapplied));
+    assert_eq!(Paths::evaluate(&recs(), &own).status(&WriteId(cid(8), 0)), Some(Status::Unapplied));
 }
 
 // spec/permissions.md §1: a grant write whose holder is its target is not applied, whoever
@@ -499,7 +500,7 @@ fn a_key_hops_grant_is_a_grant_like_any() {
 #[test]
 fn an_grant_write_whose_holder_is_its_target_is_not_applied() {
     let commits = [commit(1, ms(2), KH, vec![grant(KA, &[], KA, admin(), Some(&[]))])];
-    let p = Paths::evaluate(&recs(), BTreeSet::new(), &commits);
+    let p = Paths::evaluate(&recs(), &commits);
     assert_eq!(p.status(&WriteId(cid(1), 0)), Some(Status::Unapplied));
     assert!(p.history(&Holder::Thing(t(KA)), &t(KA)).is_empty());
 }
@@ -514,7 +515,7 @@ fn a_retain_removal_restores_read_as_the_spec_reads_it() {
         commit(2, ms(5), KH, vec![grant(KA, &[], KX, Some(Grant::kept_end()), Some(&[]))]),
         commit(3, ms(6), KH, vec![grant(KA, &[], KX, None, Some(&[]))]),
     ];
-    let p = Paths::evaluate(&recs(), BTreeSet::new(), &commits);
+    let p = Paths::evaluate(&recs(), &commits);
     let w = p.writes(&Holder::Thing(t(KX)), &t(KA));
     assert_eq!(w.len(), 3);
     assert_eq!((w[2].restored, w[2].explicit), (Some(R::Read), true), "{w:?}");
@@ -544,10 +545,10 @@ fn an_addendum_vouches_for_admin_only_content_only_by_admin() {
         commit(7, ms(5), KH, vec![grant(KA, &[], KX, Some(Grant::new(R::Write)), Some(&[]))]),
     ];
     let by = |signer, id| commit(id, ms(6), signer, vec![admin_only(KT, &[KA], DeltaClass::Addendum { entries: BTreeMap::from([(cid(7), Frontier::new([cid(4), cid(5)]))]) })]);
-    let p = Paths::evaluate(&recs(), BTreeSet::new(), &[base.clone(), vec![by(KN, 8)]].concat());
+    let p = Paths::evaluate(&recs(), &[base.clone(), vec![by(KN, 8)]].concat());
     assert_eq!(p.content(&WriteId(cid(4), 0)), Some(Content::Invalid));
     assert_eq!(p.content(&WriteId(cid(6), 0)), Some(Content::Valid(By::Held)));
-    let p = Paths::evaluate(&recs(), BTreeSet::new(), &[base, vec![by(KB, 8)]].concat());
+    let p = Paths::evaluate(&recs(), &[base, vec![by(KB, 8)]].concat());
     assert_eq!(p.content(&WriteId(cid(4), 0)), Some(Content::Valid(By::Vouched)));
     // a role-class delta is no content an addendum vouches for
     assert_eq!(p.content(&WriteId(cid(5), 0)), Some(Content::Invalid));
@@ -565,7 +566,7 @@ fn an_addendum_vouches_for_no_commit_carrying_a_purge_request() {
         commit(7, ms(5), KH, vec![grant(KA, &[], KX, None, Some(&[]))]),
         commit(8, ms(6), KB, vec![admin_only(KT, &[KA], DeltaClass::Addendum { entries: BTreeMap::from([(cid(7), Frontier::new([cid(4), cid(5)]))]) })]),
     ];
-    let p = Paths::evaluate(&recs(), BTreeSet::new(), &base);
+    let p = Paths::evaluate(&recs(), &base);
     assert_eq!(p.content(&WriteId(cid(4), 0)), Some(Content::Invalid));
     assert_eq!(p.content(&WriteId(cid(5), 0)), Some(Content::Valid(By::Vouched)));
 }
@@ -599,7 +600,7 @@ fn admins(who: &[u32]) -> Vec<Commit> {
 }
 
 fn verdicts(commits: &[Commit]) -> Paths {
-    Paths::evaluate(&recs(), BTreeSet::new(), commits)
+    Paths::evaluate(&recs(), commits)
 }
 
 // spec/permissions.md §5.2 Addenda: an addendum vouches only for a delta ordered before its

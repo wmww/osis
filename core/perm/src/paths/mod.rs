@@ -8,10 +8,12 @@
 //!
 //! The input is plain structs, independent of the header's types; the output is per part
 //! (`Status`, `Content`), per delta and copy (purged), per request (its right,
-//! what it could hold), per grant (history, point queries, final values), the trusted writes left
-//! void, the dispute set and, per update, `Changed`.
+//! what it could hold), per grant (history, point queries, final values), per update
+//! `Changed`; and over a held set larger than the walk's, what a node's sides filter out and the
+//! dispute set (`forks`).
 
 mod content;
+mod forks;
 mod path;
 mod walk;
 
@@ -21,6 +23,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 pub use content::{Fact, FactClass, Holding, MemStore, NameKey, Pair, Store};
+pub use forks::{Filtered, Sides, Source};
 pub use walk::{Applied, Counts, History, Key, Way};
 
 /// The grants a part signed by `key` as `signer` on `on` along `path` (hops `direct` marked) rests
@@ -236,7 +239,7 @@ pub enum Status {
     MayGrant,
     /// A lowering judged void: its drops would take its authority.
     Void,
-    /// In D: put in question by a lowering, or a trusted write's seed.
+    /// In D: put in question by a lowering.
     Dropped,
     /// Held, applying in no pass.
     Unapplied,
@@ -300,43 +303,41 @@ pub struct Changed {
     pub closes: BTreeSet<Tid>,
 }
 
-/// The walk over a held set of commits, under a trust set, reading delta facts through `S`.
+/// The walk over a held set of commits, reading delta facts through `S`.
 #[derive(Clone)]
 pub struct Paths<S: Store = MemStore> {
     /// The walk, the timeline.
     timeline: walk::Walk,
-    trust: BTreeSet<WriteId>,
     facts: content::Facts<S>,
 }
 
 impl Paths<MemStore> {
-    /// An empty held set over `records` (each thing to its record's holder: its mint admin or its key) and `trust`, delta facts in memory.
-    pub fn new(records: &BTreeMap<Tid, Holder>, trust: BTreeSet<WriteId>) -> Paths {
-        Paths::with_store(records, trust, MemStore::default())
+    /// An empty held set over `records` (each thing to its record's holder: its mint admin or its key), delta facts in memory.
+    pub fn new(records: &BTreeMap<Tid, Holder>) -> Paths {
+        Paths::with_store(records, MemStore::default())
     }
 
     /// As `new`, every part walked in one component. A test mode: the walk by components must
     /// read exactly as this (notes/perm-paths.md, Components).
-    pub fn single(records: &BTreeMap<Tid, Holder>, trust: BTreeSet<WriteId>) -> Paths {
-        let mut p = Paths::new(records, trust);
+    pub fn single(records: &BTreeMap<Tid, Holder>) -> Paths {
+        let mut p = Paths::new(records);
         p.timeline = walk::Walk::new(records, true);
         p
     }
 
     /// The settled walk of `commits` from scratch.
-    pub fn evaluate(records: &BTreeMap<Tid, Holder>, trust: BTreeSet<WriteId>, commits: &[Commit]) -> Paths {
-        let mut p = Paths::new(records, trust);
+    pub fn evaluate(records: &BTreeMap<Tid, Holder>, commits: &[Commit]) -> Paths {
+        let mut p = Paths::new(records);
         p.add(commits);
         p
     }
 }
 
 impl<S: Store> Paths<S> {
-    /// An empty held set over `records` and `trust`, delta facts kept in `store`.
-    pub fn with_store(records: &BTreeMap<Tid, Holder>, trust: BTreeSet<WriteId>, store: S) -> Paths<S> {
+    /// An empty held set over `records`, delta facts kept in `store`.
+    pub fn with_store(records: &BTreeMap<Tid, Holder>, store: S) -> Paths<S> {
         Paths {
             timeline: walk::Walk::new(records, false),
-            trust,
             facts: content::Facts::new(records, store),
         }
     }
@@ -354,7 +355,7 @@ impl<S: Store> Paths<S> {
         }
         self.begin();
         let taken = self.take(&fresh);
-        self.timeline.settle(&self.trust, &BTreeSet::new());
+        self.timeline.settle();
         self.finish(taken)
     }
 
@@ -367,7 +368,7 @@ impl<S: Store> Paths<S> {
         }
         self.begin();
         let gone = self.let_go(&held);
-        self.timeline.settle(&self.trust, &BTreeSet::new());
+        self.timeline.settle();
         self.finish(gone)
     }
 
@@ -410,7 +411,7 @@ impl<S: Store> Paths<S> {
             let moved = self.facts.set_carriers(c, by);
             taken.snapshots.extend(moved.into_iter().map(|(s, on)| (s, on, vec![*c])));
         }
-        self.timeline.settle(&self.trust, &BTreeSet::new());
+        self.timeline.settle();
         self.finish(taken)
     }
 
@@ -421,16 +422,7 @@ impl<S: Store> Paths<S> {
         for (t, at) in expires {
             self.timeline.set_expires(*t, *at);
         }
-        self.timeline.settle(&self.trust, &BTreeSet::new());
-        self.finish(content::Taken::default())
-    }
-
-    /// Replaces the trust set and settles the components whose trusted writes changed.
-    pub fn set_trust(&mut self, trust: BTreeSet<WriteId>) -> Changed {
-        let changed: BTreeSet<WriteId> = self.trust.symmetric_difference(&trust).copied().collect();
-        self.trust = trust;
-        self.begin();
-        self.timeline.settle(&self.trust, &changed);
+        self.timeline.settle();
         self.finish(content::Taken::default())
     }
 
@@ -524,8 +516,7 @@ impl<S: Store> Paths<S> {
         self.timeline.way(id)
     }
 
-    /// The commits of the seeds held part `id` would have were it trusted (spec/permissions.md
-    /// §5.4 Seeds), over the settled walk.
+    /// The commits of the seeds of held part `id` (spec/permissions.md §5.4 Seeds).
     pub fn seed_commits(&mut self, id: &WriteId) -> BTreeSet<CommitId> {
         self.timeline.seed_commits(id)
     }
@@ -560,11 +551,6 @@ impl<S: Store> Paths<S> {
         let mut out = self.timeline.through(holder, target);
         out.extend(self.facts.store.through(&(*holder, *target), std::ops::Bound::Unbounded, std::ops::Bound::Unbounded).into_iter().map(|w| w.0));
         out
-    }
-
-    /// The trust set.
-    pub fn trust(&self) -> &BTreeSet<WriteId> {
-        &self.trust
     }
 
     /// Every held grant-class part's status.
@@ -719,83 +705,6 @@ impl<S: Store> Paths<S> {
     /// counted removed, and what it lets grant.
     pub fn finals(&self) -> BTreeMap<(Holder, Tid), (Option<Role>, Option<Role>)> {
         self.timeline.finals()
-    }
-
-    /// Trusted writes the timeline does not apply (void: their seeds lost).
-    pub fn void_trusted(&self) -> BTreeSet<WriteId> {
-        self.timeline.void_trusted().clone()
-    }
-
-
-    /// The held lowerings whose trust would change what applies, which deltas are valid or the
-    /// final roles (spec/permissions.md §5.4, dispute; `Candidates::Explicit`): per candidate the
-    /// trust switched on and back in place, each an update of the candidate's component, the
-    /// readings compared only where the switch's `Changed` reaches (notes/perm-paths.md, Trust
-    /// per component); and, where two or more candidates' drops each include another candidate's
-    /// lowering, each of those switched off and back with the others trusted (two that undo
-    /// masking lowerings change nothing alone). The reading after equals the reading before.
-    pub fn disputes(&mut self) -> BTreeSet<WriteId> {
-        self.disputes_counted(&mut Counts::default())
-    }
-
-    /// `disputes`, counting into `counts` the work of the switches' walks and of the verdicts
-    /// compared.
-    pub fn disputes_counted(&mut self, counts: &mut Counts) -> BTreeSet<WriteId> {
-        let mut out = BTreeSet::new();
-        let cands = self.timeline.candidates(&self.trust);
-        let base = self.counts();
-        let held = self.trust.clone();
-        // a candidate applied as a may-grant grant where trusted is none
-        let mut flagged = BTreeSet::new();
-        for &(id, _) in &cands {
-            let mut trust = held.clone();
-            trust.insert(id);
-            let (by_flag, differs) = self.switch(trust, id, counts);
-            if by_flag {
-                flagged.insert(id);
-            } else if differs {
-                out.insert(id);
-            }
-        }
-        let back: BTreeSet<WriteId> = cands.iter().filter(|c| c.1).map(|c| c.0).collect();
-        if back.len() > 1 {
-            let all: BTreeSet<WriteId> = held.union(&back).copied().collect();
-            self.set_trust(all.clone());
-            for &id in back.iter().filter(|id| !out.contains(id) && !flagged.contains(id)).collect::<Vec<_>>() {
-                let mut others = all.clone();
-                others.remove(&id);
-                if let (false, true) = self.switch(others, id, counts) {
-                    out.insert(id);
-                }
-            }
-            self.set_trust(held);
-        }
-        counts.add(&self.counts().since(&base));
-        out
-    }
-
-    /// Switches the trust set from the current one to `trust` and back, `id` trusted on one side
-    /// alone: whether `id` applies as a may-grant grant where trusted, and whether the reading
-    /// differs where the switch reaches.
-    fn switch(&mut self, trust: BTreeSet<WriteId>, id: WriteId, counts: &mut Counts) -> (bool, bool) {
-        let held = self.trust.clone();
-        let ch = self.set_trust(trust);
-        let reached = self.facts.reached(&ch);
-        let there = self.probe(&ch, &reached, counts);
-        let flag_there = self.status(&id) == Some(Status::MayGrant);
-        self.set_trust(held);
-        let flag_here = self.status(&id) == Some(Status::MayGrant);
-        let by_flag = if self.trust.contains(&id) { flag_here } else { flag_there };
-        (by_flag, self.probe(&ch, &reached, counts) != there)
-    }
-
-    /// What a dispute compares, read only where `ch` reaches: whether each part it reports
-    /// applies, the final role of each grant it reports, whether each delta `reached` is valid.
-    fn probe(&self, ch: &Changed, reached: &BTreeSet<WriteId>, counts: &mut Counts) -> (Vec<bool>, Vec<Option<Role>>, Vec<bool>) {
-        let applied = ch.parts.iter().map(|id| matches!(self.status(id), Some(Status::Applied | Status::MayGrant))).collect();
-        let finals = ch.regrant.iter().map(|(h, e)| self.timeline.final_of(h, e)).collect();
-        let valid = reached.iter().map(|id| matches!(self.content_counted(id, counts), Some(Content::Valid(_)))).collect();
-        (applied, finals, valid)
     }
 
     /// Entries the walk keeps in memory (parts, grants, events, histories,

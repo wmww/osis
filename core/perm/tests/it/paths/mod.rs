@@ -2,9 +2,10 @@
 //! `Rules::purging` (purge rights by class, copies, own covers;
 //! A1 steps 3 and 4: notes/perm-paths.md; spec/permissions.md §1, §2,
 //! §5.1, §5.2, §6). For each node's view of a world (what it holds, the frontier leaves it sees,
-//! its trust set) both read: every grant-class part's status, every grant's history, the final
-//! roles and may-grants, the trusted writes left void, every delta's validity, the copies valid
-//! snapshots show, the purged deltas and copies, what a request could hold, and the dispute set.
+//! its sides) both read: what the sides filter out, every grant-class part's status, every
+//! grant's history, the final roles and may-grants, the lowerings sided with left void, every
+//! delta's validity, the copies valid snapshots show, the purged deltas and copies, what a
+//! request could hold, and the dispute set.
 //! spec/permissions.md §5.1, §5.2.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -22,7 +23,7 @@ mod single;
 
 use crate::common::{seeded, sharded};
 use osis_base::{Ak, CommitId, Holder, PurgeBy, Role, SignKey, Tid, Ts, Time};
-use osis_perm::paths::{Commit, Content, Delta, DeltaClass, GrantWrite, List, Names, Part, PartKind, Paths, Stated, Status};
+use osis_perm::paths::{Commit, Content, Delta, DeltaClass, Filtered, GrantWrite, List, Names, Part, PartKind, Paths, Sides, Source, Stated, Status};
 use osis_perm::{Grant, Frontier, WriteId};
 use roles_model::paths::{self as m, Honesty, Id, Kind, Reading, Rules, Thing, TinyMode, View, World};
 use std::collections::{BTreeMap, BTreeSet};
@@ -143,8 +144,45 @@ fn delta(w: &World, i: Id) -> Delta {
 pub struct Input {
     pub records: BTreeMap<Tid, Holder>,
     pub commits: Vec<Commit>,
-    pub trust: BTreeSet<WriteId>,
+    pub sides: Sides,
     pub ids: BTreeMap<Id, WriteId>,
+}
+
+/// A held set given whole as the filter reads it: no commit names another.
+pub struct Src<'a>(pub &'a [Commit]);
+
+impl Source for Src<'_> {
+    fn commit(&self, id: &CommitId) -> Option<(Commit, Vec<WriteId>)> {
+        self.0.iter().find(|c| c.id == *id).map(|c| (c.clone(), vec![]))
+    }
+    fn naming(&self, _: &CommitId) -> Vec<CommitId> {
+        vec![]
+    }
+}
+
+/// The walk over what exists of `commits` under `sides`: all held, the filter read, what it
+/// filters out forgotten.
+pub fn filtered(records: &BTreeMap<Tid, Holder>, sides: &Sides, commits: &[Commit]) -> (Paths, Filtered) {
+    let mut p = Paths::evaluate(records, commits);
+    let f = settle(&mut p, sides, commits);
+    (p, f)
+}
+
+/// What `p` holds of `held` taken as filtered out; reads the filter again under `sides` and
+/// brings `p` to what exists.
+pub fn settle(p: &mut Paths, sides: &Sides, held: &[Commit]) -> Filtered {
+    let aside: BTreeSet<CommitId> = held.iter().map(|c| c.id).filter(|c| !p.holds(c)).collect();
+    let f = p.filter(&aside, sides, &Src(held));
+    p.forget(&f.commits.difference(&aside).copied().collect::<Vec<_>>());
+    let back: Vec<Commit> = held.iter().filter(|c| aside.contains(&c.id) && !f.commits.contains(&c.id)).cloned().collect();
+    p.add(&back);
+    f
+}
+
+/// The dispute set of `p`, holding what exists of `held` under `sides`.
+pub fn disputes_of(p: &mut Paths, sides: &Sides, held: &[Commit]) -> BTreeSet<WriteId> {
+    let aside: BTreeSet<CommitId> = held.iter().map(|c| c.id).filter(|c| !p.holds(c)).collect();
+    p.disputes(&aside, sides, &Src(held))
 }
 
 pub fn input(w: &World, v: &View) -> Input {
@@ -184,8 +222,9 @@ pub fn input(w: &World, v: &View) -> Input {
         }
         commits.push(Commit { id: cid(c as u64), ts: ms(first.ts as u64), signer: tid(first.signer), key: key(first.key), parts: out });
     }
-    let trust = v.with.iter().filter_map(|i| ids.get(i).copied()).collect();
-    Input { records, commits, trust, ids }
+    let side = |s: &m::Set| s.iter().filter_map(|i| ids.get(i).copied()).collect();
+    let sides = Sides { with: side(&v.with), against: side(&v.against), gone: BTreeSet::new() };
+    Input { records, commits, sides, ids }
 }
 
 fn model_status(rd: &Reading, i: Id) -> Status {
@@ -207,9 +246,11 @@ pub fn diff(w: &World, v: &View, disputes: bool) -> Option<String> {
     let w = &as_known(w, v);
     let rd = m::judge(w, &rules, v);
     let inp = input(w, v);
-    let mut p = Paths::evaluate(&inp.records, inp.trust.clone(), &inp.commits);
+    let mut p = Paths::evaluate(&inp.records, &inp.commits);
     p.expiries(&w.expires.iter().map(|(&t, &x)| (tid(t), Some(Time(x as u64)))).collect::<Vec<_>>());
-    compare(w, v, &rules, &rd, &inp, &mut p, disputes)
+    let f = p.filter(&BTreeSet::new(), &inp.sides, &Src(&inp.commits));
+    p.forget(&f.commits.iter().copied().collect::<Vec<_>>());
+    compare(w, v, &rules, &rd, &inp, &mut p, &f, disputes)
 }
 
 /// `w` as node view `v` can know it (issues/walk-open-readings.md 3, (a) as the walk takes it): a
@@ -228,9 +269,17 @@ pub fn as_known(w: &World, v: &View) -> World {
     w
 }
 
-fn compare(w: &World, v: &View, rules: &Rules, rd: &Reading, inp: &Input, p: &mut Paths, disputes: bool) -> Option<String> {
+#[allow(clippy::too_many_arguments)]
+fn compare(w: &World, v: &View, rules: &Rules, rd: &Reading, inp: &Input, p: &mut Paths, f: &Filtered, disputes: bool) -> Option<String> {
     let back: BTreeMap<WriteId, Id> = inp.ids.iter().map(|(&i, &id)| (id, i)).collect();
+    let gone: BTreeSet<CommitId> = rd.filtered.iter().map(|&i| model_cid(w, i)).collect();
+    if gone != f.commits {
+        return Some(format!("filtered: model {gone:?}, walk {:?}", f.commits));
+    }
     for (&i, id) in &inp.ids {
+        if f.commits.contains(&id.0) {
+            continue;
+        }
         if !w.grant_class(i) {
             let (a, b) = (rd.valid.contains(&i), p.content(id));
             if a != matches!(b, Some(Content::Valid(_))) {
@@ -290,12 +339,12 @@ fn compare(w: &World, v: &View, rules: &Rules, rd: &Reading, inp: &Input, p: &mu
         return Some(format!("key hops: model {model_keys:?}, walk {keys:?}"));
     }
     let void: BTreeSet<WriteId> = rd.void.iter().map(|i| inp.ids[i]).collect();
-    if void != p.void_trusted() {
-        return Some(format!("void trusted: model {void:?}, walk {:?}", p.void_trusted()));
+    if void != f.void {
+        return Some(format!("void: model {void:?}, walk {:?}", f.void));
     }
     if disputes {
         let md: BTreeSet<WriteId> = m::disputes(w, rules, v).into_iter().map(|i| inp.ids[&i]).collect();
-        let pd = p.disputes();
+        let pd = p.disputes(&f.commits, &inp.sides, &Src(&inp.commits));
         if md != pd {
             return Some(format!("disputes: model {md:?}, walk {pd:?}"));
         }
@@ -309,10 +358,10 @@ fn p_index(p: &Paths, commits: &[Commit], k: &osis_perm::paths::Key) -> u32 {
     (0..c.parts.len() as u32).find(|&n| p.key(&WriteId(c.id, n)).as_ref() == Some(k)).unwrap()
 }
 
-/// The walk of `v` of `w`, with the input it read.
+/// The walk of what exists in `v` of `w`, with the input it read.
 pub fn walk(w: &World, v: &View) -> (Input, Paths) {
     let inp = input(w, v);
-    let p = Paths::evaluate(&inp.records, inp.trust.clone(), &inp.commits);
+    let (p, _) = filtered(&inp.records, &inp.sides, &inp.commits);
     (inp, p)
 }
 
@@ -333,7 +382,7 @@ pub fn verdict(w: &World, v: &View, i: Id) -> Option<Content> {
 #[track_caller]
 pub fn agree(w: &World, v: &View) {
     if let Some(d) = diff(w, v, true) {
-        panic!("{d}\nheld {:?} trust {:?}\n{}", v.held, v.with, m::tiny_trace(w));
+        panic!("{d}\nheld {:?} with {:?} against {:?}\n{}", v.held, v.with, v.against, m::tiny_trace(w));
     }
 }
 

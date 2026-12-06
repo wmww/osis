@@ -257,7 +257,7 @@ fn a_copy_is_purged_only_by_what_every_snapshot_states() {
     let PartKind::Delta(delta) = &mut snap.parts[0].kind else { panic!() };
     let DeltaClass::Snapshot { stated, .. } = &mut delta.class else { panic!() };
     stated.insert(model_cid(&w, d), Stated { ts: osis_base::Ts::make(osis_base::Time(2), 0).unwrap(), purge_author: tid(B), purge_by: osis_base::PurgeBy::Admin });
-    let p = Paths::evaluate(&inp.records, BTreeSet::new(), &inp.commits);
+    let p = Paths::evaluate(&inp.records, &inp.commits);
     assert!(p.copies().contains(&model_cid(&w, d)) && p.purged_copies().is_empty());
 }
 
@@ -275,7 +275,7 @@ fn a_destruction_names_every_aspect() {
         let PartKind::Delta(d) = &mut c.parts[0].kind else { panic!() };
         d.aspect = Ak::new("note.0").unwrap();
     }
-    let p = Paths::evaluate(&inp.records, BTreeSet::new(), &inp.commits);
+    let p = Paths::evaluate(&inp.records, &inp.commits);
     assert_eq!(p.purged(), BTreeSet::from([inp.ids[&doc]]));
     let q = inp.ids[&by_aspect];
     for c in inp.commits.iter_mut().filter(|c| c.id == q.0) {
@@ -283,7 +283,7 @@ fn a_destruction_names_every_aspect() {
         d.aspect = Ak::new("created.0").unwrap();
         d.class = DeltaClass::Purge { names: osis_perm::paths::Names::Destroy };
     }
-    let p = Paths::evaluate(&inp.records, BTreeSet::new(), &inp.commits);
+    let p = Paths::evaluate(&inp.records, &inp.commits);
     assert_eq!(p.purged(), BTreeSet::from([inp.ids[&doc], note_id]));
 }
 
@@ -364,7 +364,7 @@ fn a_misstated_fact_steers_a_purge_only_where_the_original_is_not_held() {
         let PartKind::Delta(delta) = &mut snap.parts[0].kind else { panic!() };
         let DeltaClass::Snapshot { stated, .. } = &mut delta.class else { panic!() };
         stated.insert(model_cid(&w, h), Stated { ts: osis_base::Ts::make(osis_base::Time(2), 0).unwrap(), purge_author: tid(W), purge_by: osis_base::PurgeBy::Writer });
-        let p = Paths::evaluate(&inp.records, BTreeSet::new(), &inp.commits);
+        let p = Paths::evaluate(&inp.records, &inp.commits);
         (inp, p)
     };
     // honest statements: nothing purged, held or not

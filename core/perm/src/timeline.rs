@@ -8,7 +8,7 @@
 //! the last update; any order of updates reads as the walk from scratch over what is held.
 
 use crate::graph::{Edges, EdgesAt, Need, Records, View, RECORD_GRANT};
-use crate::paths::{self, Key, MemStore, Paths, Status, Store, Way};
+use crate::paths::{self, Key, MemStore, Paths, Sides, Status, Store, Way};
 use crate::types::{Grant, GrantOp, Point, RoleCommit, WriteId};
 use osis_base::{record_chain, ChainStep, CommitId, CreationRecord, Holder, RecordLink, Role, SignKey, Tid, Ts, Time};
 use std::collections::{BTreeMap, BTreeSet};
@@ -63,6 +63,52 @@ pub trait HeldSet {
     /// Held commit `id` as the walk reads it; `None` where it is not held or nothing of it is
     /// read.
     fn commit(&self, id: &CommitId) -> Option<Held>;
+    /// The held commits naming commit `id` (`paths::Source::naming`).
+    fn naming(&self, _id: &CommitId) -> Vec<CommitId> {
+        Vec::new()
+    }
+}
+
+/// The held set less what the sides filter out: what exists (spec/permissions.md §5.4).
+struct Exists<'a> {
+    held: &'a dyn HeldSet,
+    filtered: &'a BTreeSet<CommitId>,
+}
+
+impl HeldSet for Exists<'_> {
+    fn created(&self, thing: &Tid) -> Option<CreationRecord> {
+        self.held.created(thing)
+    }
+    fn signed_as(&self, signer: &Tid) -> Vec<CommitId> {
+        self.held.signed_as(signer).into_iter().filter(|c| !self.filtered.contains(c)).collect()
+    }
+    fn commit(&self, id: &CommitId) -> Option<Held> {
+        if self.filtered.contains(id) {
+            return None;
+        }
+        let mut h = self.held.commit(id)?;
+        h.carriers.retain(|w| !self.filtered.contains(&w.0));
+        Some(h)
+    }
+    fn naming(&self, id: &CommitId) -> Vec<CommitId> {
+        self.held.naming(id)
+    }
+}
+
+/// The whole held set as the filter reads it.
+struct Whole<'a> {
+    held: &'a dyn HeldSet,
+    records: &'a Records,
+}
+
+impl paths::Source for Whole<'_> {
+    fn commit(&self, id: &CommitId) -> Option<(paths::Commit, Vec<WriteId>)> {
+        let h = self.held.commit(id).filter(|h| self.records.link(&h.signer).is_some())?;
+        Some((h.commit(), h.carriers))
+    }
+    fn naming(&self, id: &CommitId) -> Vec<CommitId> {
+        self.held.naming(id)
+    }
 }
 
 /// When a query is evaluated: the grant state just before `point` (`None`: after every held
@@ -151,8 +197,12 @@ pub struct Timeline<S: Store = MemStore> {
     roles: BTreeMap<CommitId, (Arc<RoleCommit>, Vec<paths::Part>)>,
     /// Per target, the held commits with a grant write on it.
     on: BTreeMap<Tid, BTreeSet<CommitId>>,
-    /// The trust set as given (`set_trust`): grant writes (commit, op), held or not yet.
-    trusted: BTreeSet<WriteId>,
+    /// The node's sides (`set_sides`), by grant write (commit, op).
+    sides: Sides,
+    /// What the sides filter out of the held set (spec/permissions.md §5.4 Filter).
+    filtered: BTreeSet<CommitId>,
+    /// The grant writes sided with that are void.
+    void: BTreeSet<WriteId>,
     /// The things a grant write held at some point named as its holder (never taken out: a
     /// superset of those held now).
     holders: BTreeSet<Tid>,
@@ -160,20 +210,20 @@ pub struct Timeline<S: Store = MemStore> {
 
 impl Default for Timeline<MemStore> {
     fn default() -> Self {
-        Timeline::new(BTreeSet::new())
+        Timeline::new()
     }
 }
 
 impl Timeline<MemStore> {
-    /// Nothing held, under `trust`.
-    pub fn new(trust: BTreeSet<WriteId>) -> Timeline {
-        Timeline::with_store(trust, MemStore::default())
+    /// Nothing held, no sides.
+    pub fn new() -> Timeline {
+        Timeline::with_store(MemStore::default())
     }
 }
 
 impl<S: Store> Timeline<S> {
-    pub fn with_store(trust: BTreeSet<WriteId>, store: S) -> Timeline<S> {
-        Timeline { paths: Paths::with_store(&BTreeMap::new(), BTreeSet::new(), store), records: Records::default(), now: Edges::default(), log: BTreeMap::new(), into: BTreeMap::new(), keys_into: BTreeMap::new(), waiting: BTreeMap::new(), roles: BTreeMap::new(), on: BTreeMap::new(), trusted: trust.clone(), holders: BTreeSet::new() }
+    pub fn with_store(store: S) -> Timeline<S> {
+        Timeline { paths: Paths::with_store(&BTreeMap::new(), store), records: Records::default(), now: Edges::default(), log: BTreeMap::new(), into: BTreeMap::new(), keys_into: BTreeMap::new(), waiting: BTreeMap::new(), roles: BTreeMap::new(), on: BTreeMap::new(), sides: Sides::default(), filtered: BTreeSet::new(), void: BTreeSet::new(), holders: BTreeSet::new() }
     }
 
     /// The walk.
@@ -189,8 +239,61 @@ impl<S: Store> Timeline<S> {
     /// (`HeldSet::commit`) may have changed since the last update, held or not, `things` every
     /// thing whose record came or went. A commit read as it was is not taken again (one with
     /// grant writes would have its component walked again from its key), so the update reports
-    /// what moved, never what was touched.
+    /// what moved, never what was touched. The walk reads what exists: the held set less what
+    /// the sides filter out, read again after.
     pub fn update(&mut self, held: &dyn HeldSet, commits: &BTreeSet<CommitId>, things: &BTreeSet<Tid>) -> Changed {
+        let filtered = std::mem::take(&mut self.filtered);
+        let mut out = self.take_in(&Exists { held, filtered: &filtered }, commits, things);
+        self.filtered = filtered;
+        self.refilter(held, &mut out);
+        out
+    }
+
+    /// Replaces the sides (spec/permissions.md §5.4), by grant write (commit, op): what exists
+    /// is read again.
+    pub fn set_sides(&mut self, held: &dyn HeldSet, sides: Sides) -> Changed {
+        let mut out = Changed::default();
+        if sides != self.sides {
+            self.sides = sides;
+            self.refilter(held, &mut out);
+        }
+        out
+    }
+
+    /// The sides by the walk's part IDs.
+    fn part_sides(&self, held: &dyn HeldSet) -> Sides {
+        let part = |w: &WriteId| held.commit(&w.0).and_then(|h| Some(WriteId(w.0, u32::try_from(h.parts.len()).ok()?.checked_add(w.1)?)));
+        Sides { with: self.sides.with.iter().filter_map(part).collect(), against: self.sides.against.iter().filter_map(part).collect(), gone: self.sides.gone.clone() }
+    }
+
+    /// Reads the filter again over the held set and brings the walk to what exists.
+    fn refilter(&mut self, held: &dyn HeldSet, out: &mut Changed) {
+        if self.sides == Sides::default() && self.filtered.is_empty() && self.void.is_empty() {
+            return;
+        }
+        let sides = self.part_sides(held);
+        let f = self.paths.filter(&self.filtered, &sides, &Whole { held, records: &self.records });
+        if f.commits != self.filtered {
+            let moved: BTreeSet<CommitId> = f.commits.symmetric_difference(&self.filtered).copied().collect();
+            let more = self.take_in(&Exists { held, filtered: &f.commits }, &moved, &BTreeSet::new());
+            absorb(out, more);
+            self.filtered = f.commits;
+        }
+        self.void = f.void.iter().filter_map(|w| self.op_of(w)).collect();
+    }
+
+    /// What the sides filter out of the held set.
+    pub fn filtered(&self) -> &BTreeSet<CommitId> {
+        &self.filtered
+    }
+
+    /// The grant writes sided with that are void (spec/permissions.md §5.4 Void).
+    pub fn void(&self) -> &BTreeSet<WriteId> {
+        &self.void
+    }
+
+    /// The update of `update`, over `held` as given.
+    fn take_in(&mut self, held: &dyn HeldSet, commits: &BTreeSet<CommitId>, things: &BTreeSet<Tid>) -> Changed {
         let mut out = Changed::default();
         let (mut came, mut went) = (Vec::new(), Vec::new());
         // each record's `expires`: its thing closes there (§1 Close)
@@ -313,15 +416,6 @@ impl<S: Store> Timeline<S> {
             let more = self.paths.expiries(&expiries);
             merge(&mut out.walk, more);
         }
-        // a trusted write that came or went: the walk's trust set names it by its part
-        let named = |c: &CommitId| self.trusted.range(WriteId(*c, 0)..=WriteId(*c, u32::MAX)).next().is_some();
-        if given.iter().map(|c| &c.id).chain(&gone).any(named) {
-            let trust: BTreeSet<WriteId> = self.trusted.iter().filter_map(|w| self.part_of(w)).collect();
-            if trust != *self.paths.trust() {
-                let more = self.paths.set_trust(trust);
-                merge(&mut out.walk, more);
-            }
-        }
         // a record grant that came or went does so from the start
         for (t, h) in came.iter().chain(&went) {
             let Holder::Thing(a) = h else { continue };
@@ -346,28 +440,29 @@ impl<S: Store> Timeline<S> {
         }
     }
 
-    /// Replaces the trust set (spec/permissions.md §5.4): grant writes (commit, op).
-    pub fn set_trust(&mut self, trust: &BTreeSet<WriteId>) -> Changed {
-        self.trusted = trust.clone();
-        let trust = trust.iter().filter_map(|w| self.part_of(w)).collect();
-        let mut out = Changed { walk: self.paths.set_trust(trust), ..Changed::default() };
-        self.follow(&mut out);
-        out
-    }
-
-    /// A timeline holding nothing under this one's trust set (tests: a from-scratch evaluation).
+    /// A timeline holding nothing (tests: a from-scratch evaluation).
     pub fn emptied(&self) -> Timeline {
-        Timeline::new(self.trusted.clone())
+        Timeline::new()
     }
 
-    /// The held trusted grant writes.
-    pub fn trust(&self) -> BTreeSet<WriteId> {
-        self.paths.trust().iter().filter_map(|w| self.op_of(w)).collect()
+    /// The held lowerings (commit, op) whose side would change the reading
+    /// (`Paths::disputes`).
+    pub fn disputes(&mut self, held: &dyn HeldSet) -> BTreeSet<WriteId> {
+        let sides = self.part_sides(held);
+        let found = self.paths.disputes(&self.filtered, &sides, &Whole { held, records: &self.records });
+        found.iter().filter_map(|w| self.op_of(w)).collect()
     }
 
-    /// The held lowerings whose trust would change the reading (`Paths::disputes`).
-    pub fn disputes(&mut self) -> BTreeSet<WriteId> {
-        self.paths.disputes().iter().filter_map(|w| self.op_of(w)).collect()
+    /// The dispute candidates (commit, op) with no side (`Paths::candidates`).
+    pub fn candidates(&mut self, held: &dyn HeldSet) -> Vec<WriteId> {
+        let sides = self.part_sides(held);
+        let found = self.paths.candidates(&sides);
+        found.iter().filter_map(|w| self.op_of(w)).collect()
+    }
+
+    /// The node's sides, by grant write (commit, op).
+    pub fn sides(&self) -> &Sides {
+        &self.sides
     }
 
     /// Notes under the first thing with no held record up each member's chain that `c` is to be
@@ -463,8 +558,8 @@ impl<S: Store> Timeline<S> {
         self.paths.way(&self.part_of(w)?)
     }
 
-    /// The commits holding the seeds held grant write `w` would have were it trusted
-    /// (spec/permissions.md §5.4 Seeds): what Sides' held first reads.
+    /// The commits holding the seeds of held grant write `w` (spec/permissions.md §5.4 Seeds):
+    /// what Sides' held first reads.
     pub fn seed_commits(&mut self, w: &WriteId) -> BTreeSet<CommitId> {
         match self.part_of(w) {
             Some(p) => self.paths.seed_commits(&p),
@@ -490,7 +585,7 @@ impl<S: Store> Timeline<S> {
     }
 
     /// Every held grant write in the drop set, with the point of the lowering whose drops hold it
-    /// (a trusted write's seed: its own point).
+    /// (its own point where none is found).
     pub fn dropped_writes(&self) -> BTreeMap<WriteId, Point> {
         let by = |w: &WriteId| self.part_of(w).and_then(|p| self.paths.dropped_by(&p)).and_then(|d| self.paths.key(&d)).map(point_of);
         self.ops().filter(|(w, _)| self.status(w) == Some(Status::Dropped)).map(|(w, p)| (w, by(&w).unwrap_or(p))).collect()
@@ -804,6 +899,19 @@ impl<S: Store> Timeline<S> {
 }
 
 /// Adds what a second update of one reading changed to the first's.
+/// `out` then `more`, as one update.
+fn absorb(out: &mut Changed, more: Changed) {
+    let had = out.ops.clone();
+    merge(&mut out.walk, more.walk);
+    out.created.extend(more.created);
+    out.reached.extend(more.reached);
+    out.ops.extend(more.ops);
+    out.was_applied.extend(more.was_applied.into_iter().filter(|w| !had.contains(w)));
+    out.fresh.extend(more.fresh);
+    out.held.extend(more.held);
+    out.known.extend(more.known);
+}
+
 fn merge(w: &mut paths::Changed, o: paths::Changed) {
     let had = w.parts.clone();
     w.parts.extend(o.parts);
