@@ -2786,7 +2786,7 @@ fn tiny_detached_worlds_reach_the_marked_cases() {
     }
 }
 
-// ---- Dispute candidates (notes/disputes.md, The walk) ----
+// ---- Dispute candidates (notes/disputes.md, The filter) ----
 
 /// An honest holder thing's leave: H grants A2 admin on T1 by [A], K grants Z write by [A2], and K
 /// makes A2 leave T1 (a self-removal by [A2], naming A). Trusted, its seeds would drop K's grant

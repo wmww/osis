@@ -1,4 +1,4 @@
-//! Admin disputes end to end (spec/permissions.md §5.1 Trust set; notes/disputes.md
+//! Admin disputes end to end (spec/permissions.md §5.4; notes/disputes.md
 //! step 4): the backdating attack, default sides, switching, the
 //! trust store across a restart. Over `LocalPeer`: commits delivered by hand, so who holds what
 //! first is the test's.
@@ -101,7 +101,7 @@ fn detected(lp: &LocalPeer, i: usize) -> Vec<(Tid, Tid, bool)> {
     lp.peers[i].drain_events().into_iter().filter_map(|e| if let Event::DisputeDetected { holder, author, trust, .. } = e { Some((holder.thing().unwrap(), author, trust)) } else { None }).collect()
 }
 
-// spec/permissions.md §5.1 Trust set; notes/disputes.md, Detection and sides (first received): a
+// spec/permissions.md §5.4; notes/disputes.md, Detection and sides (first received): a
 // node that held the honest removal first keeps its side when the backdated one arrives (the
 // removal it applied stops applying: the dispute is detected, the side taken by default and
 // told); one that got the backdated removal first stays with it, warned the same way, with no
@@ -203,7 +203,7 @@ fn late_choice_brings_back_what_the_default_dropped_spec_permissions_5_1() {
     assert_eq!(reg(&mut f, 2), reg(&mut f, 3));
 }
 
-// spec/permissions.md §5.1 Sides (a node keeps only what it judges valid on its own side): of the
+// spec/permissions.md §5.4 Sides (a node keeps only what it judges valid on its own side): of the
 // other side a node keeps the contested write alone, so it lists the dispute and offers the
 // choice; switching fetches the newly valid side like anything newly valid. Peer 3 holds a's
 // removal first (the walk's side): b's removal of a, the dispute, gives there though it does not
@@ -244,7 +244,7 @@ fn of_the_other_side_only_the_contested_write_is_kept_and_switching_fetches_the_
     assert_eq!(role(&f), Some(Role::Write), "b's grant applies on b's side");
 }
 
-// spec/permissions.md §5.1 What a node keeps, §2: what a node keeps is closed under what its
+// spec/permissions.md §5.4 What a node keeps, §2: what a node keeps is closed under what its
 // kept grant writes are read through, and a removal waits for its entry's creation. At peer 3, on
 // a's side, b's grant g to k gives nothing, but k's self-removal resets the entry g created, so it
 // applies only while g is held. g gives with it and is not let go: letting it go would leave k removed live and back

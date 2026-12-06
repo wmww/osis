@@ -346,7 +346,7 @@ impl<S: Store> Timeline<S> {
         }
     }
 
-    /// Replaces the trust set (spec/permissions.md §5.1 Trust set): grant writes (commit, op).
+    /// Replaces the trust set (spec/permissions.md §5.4): grant writes (commit, op).
     pub fn set_trust(&mut self, trust: &BTreeSet<WriteId>) -> Changed {
         self.trusted = trust.clone();
         let trust = trust.iter().filter_map(|w| self.part_of(w)).collect();
@@ -464,7 +464,7 @@ impl<S: Store> Timeline<S> {
     }
 
     /// The commits holding the seeds held grant write `w` would have were it trusted
-    /// (spec/permissions.md §5.1 Seeds): what Sides' held first reads.
+    /// (spec/permissions.md §5.4 Seeds): what Sides' held first reads.
     pub fn seed_commits(&mut self, w: &WriteId) -> BTreeSet<CommitId> {
         match self.part_of(w) {
             Some(p) => self.paths.seed_commits(&p),

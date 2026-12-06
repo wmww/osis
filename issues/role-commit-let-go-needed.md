@@ -1,11 +1,11 @@
 # A role commit let go as giving nothing is needed later
-> Summary: spec/permissions.md §5.1 What a node keeps lets a role commit giving nothing go once no entry keeps it, but later judgements need some of them: a held keyset carrying a lowering this node judges invalid never counts as arrived (a removed party stays sealed to), and a grant write a lowering dropped stays lost once a later commit voids that lowering. One cause: the keep rule decides on today's verdict, and nothing brings the commit back when the verdict or a consumer changes.
+> Summary: spec/permissions.md §5.4 What a node keeps lets a role commit giving nothing go once no entry keeps it, but later judgements need some of them: a held keyset carrying a lowering this node judges invalid never counts as arrived (a removed party stays sealed to), and a grant write a lowering dropped stays lost once a later commit voids that lowering. One cause: the keep rule decides on today's verdict, and nothing brings the commit back when the verdict or a consumer changes.
 > Priority: normal
 > Tags: security, keys, perm, engine, sync
 
 A face of issues/diverged-while-held.md.
 
-The rule: a grant write the walk does not apply gives nothing and goes once no entry keeps it (`Core::judge_gives`; past its bringer's budget, spec/sync-store.md §5 Peer budget), and no node keeps an entry of a body it judges invalid in its own store. Keeping every such write instead hands a hostile writer unbounded storage (compare issues/dispute-writes-kept-uncharged.md, the kept side of the same rule). issues/forks.md rule 2 needs contested lowerings kept the same way.
+The rule: a grant write the walk does not apply gives nothing and goes once no entry keeps it (`Core::judge_gives`; past its bringer's budget, spec/sync-store.md §5 Peer budget), and no node keeps an entry of a body it judges invalid in its own store. Keeping every such write instead hands a hostile writer unbounded storage (compare issues/dispute-writes-kept-uncharged.md, the kept side of the same rule). The fork filter reads carried lowerings too, and keeps a durable filtered set for what it no longer holds (notes/forks-design.md, Build state).
 
 ## A keyset carrying a dropped lowering
 spec/crypto.md §4 Held keyset: a keyset counts as not arrived until the node holds the grant writes of every commit it carries (engine `Core::carried_held`, via `ix.held.grant_commit`). A carried certificate copy of an invalid lowering is a body the keep rule drops.

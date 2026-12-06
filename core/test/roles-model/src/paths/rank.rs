@@ -467,7 +467,7 @@ pub fn judge(w: &[Commit], rules: &RankRules, held: &[usize]) -> Reading {
     walk_from(w, rules, held, BTreeSet::new())
 }
 
-/// Today's seeds of a trusted part (spec/permissions.md §5.1 Trust set): the parts of unlisted
+/// Today's seeds of a trusted part (spec/permissions.md §5.4): the parts of unlisted
 /// earlier commits resting on its hop, where its value is below admin (the least need); with
 /// rank, only of commits whose author its author outranked there (in `base`, the untrusted
 /// reading): a list voids only what its author could have touched.

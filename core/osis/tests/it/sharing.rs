@@ -195,7 +195,7 @@ fn purge_without_the_right_is_refused_spec_permissions_6() {
     assert!(matches!(&r, Err(Error::Invalid(m)) if m.starts_with("unknown commit")), "{r:?}");
 }
 
-// spec/permissions.md §5.1 (Trust set: a node's side is its own), notes/api.md Disputes: two admins
+// spec/permissions.md §5.4 (Sides: a node's own), notes/api.md Disputes: two admins
 // remove each other, neither having seen the other's removal; a third node takes the side of the
 // removal it held first, is told, lists the dispute and can switch; each party stands with
 // itself. Either removal may name the dispute (the walk's key order picks which one is open), so

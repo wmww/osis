@@ -357,7 +357,7 @@ fn a_fallen_cover_takes_nothing_honest() {
 
 // ---- Disputes ----
 
-// spec/permissions.md §5.1 Trust set: two removals each undoing one of two removed keys' backdated
+// spec/permissions.md §5.4: two removals each undoing one of two removed keys' backdated
 // lowerings of B (X's and N5's, after X removed N5 and H removed X) change nothing trusted alone,
 // so each is tried beside the other: at a node trusting nothing both are shown, and the walk and
 // the model agree on them and on the reading once both are chosen.

@@ -554,7 +554,7 @@ fn lists_trust_seeds_disputes() {
             w.grant(N5, 2, &[], A, H, Admin, &[]);
             (w, vec![vec![], vec![r]])
         }),
-        // spec/permissions.md §5.1 Trust set: a node trusting nothing is shown the removal as a dispute.
+        // spec/permissions.md §5.4: a node trusting nothing is shown the removal as a dispute.
         ("a_node_trusting_nothing_is_shown_the_removal_as_a_dispute", || {
             let (mut w, gx, gb) = paired();
             let tg = w.grant(X, 4, &[], A, H, Admin, &[]);
@@ -573,7 +573,7 @@ fn lists_trust_seeds_disputes() {
             let r3 = w.grant(B, 6, &[A], T1, A2, Gone, &[]);
             (w, vec![vec![], vec![r3], vec![r]])
         }),
-        // spec/permissions.md §5.1 Trust set: dispute candidates are explicit lowerings (control
+        // spec/permissions.md §5.4: dispute candidates are explicit lowerings (control
         // `-all-candidates`).
         ("an_honest_holder_leave_is_no_dispute", || {
             let mut w = account();
@@ -582,7 +582,7 @@ fn lists_trust_seeds_disputes() {
             w.grant(K, 3, &[A2], T1, A2, Gone, &[]);
             (w, vec![vec![]])
         }),
-        // spec/permissions.md §5.1 Seeds: a trusted lowering to write keeps the grants made by flag
+        // spec/permissions.md §5.4 Seeds: a trusted lowering to write keeps the grants made by flag
         // (control `-seeds-all`).
         ("a_trusted_lowering_to_write_keeps_the_grants_made_by_flag", || {
             let mut w = account();

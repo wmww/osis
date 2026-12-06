@@ -1,5 +1,5 @@
 //! Disputes, which every node settles for itself: two admins removed each other without having
-//! seen the other's removal (spec/permissions.md §5.1, Trust set).
+//! seen the other's removal (spec/permissions.md §5.4).
 
 use crate::commit_id::CommitId;
 use crate::error::{Error, Result};

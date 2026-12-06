@@ -4,7 +4,7 @@
 //! tools/policy.py).
 //!
 //! A side is recorded per dispute (R, holder) by default or by `Engine::choose`
-//! (spec/permissions.md §5.1 Sides): R trusted where this node made it (its own), or where an
+//! (spec/permissions.md §5.4 Sides): R trusted where this node made it (its own), or where an
 //! update brought another party's seed of R while the reading before applied R (held first);
 //! with no order between R and its seeds, nothing, the dispute only told. A recorded side stays
 //! until chosen otherwise or until R is forgotten (`forget_commit`: a side's owner is R); a
@@ -139,7 +139,7 @@ impl Journaled for Sides {
 }
 
 /// Records the default side of every dispute held after the timeline update that reported `c`
-/// that has no side recorded (spec/permissions.md §5.1 Sides), feeds the trust set to the walk
+/// that has no side recorded (spec/permissions.md §5.4 Sides), feeds the trust set to the walk
 /// when one trusts, and reports each dispute once (`Event::DisputeDetected`). R is trusted when
 /// this node made it (Its own: decided at the first update where trusting it matters, which
 /// reads as recording it when made), or when the update brought another party's seed of R and
@@ -179,7 +179,7 @@ pub(crate) fn after_update(core: &mut Core, c: &osis_perm::Changed) {
     }
 }
 
-/// Held first (spec/permissions.md §5.1 Sides): the update `c` brought a commit of another party
+/// Held first (spec/permissions.md §5.4 Sides): the update `c` brought a commit of another party
 /// that is a seed of R (`op`), held before as R was, and the reading before applied R other than
 /// as a may-grant grant.
 fn held_first(core: &mut Core, c: &osis_perm::Changed, op: WriteId) -> bool {
@@ -331,7 +331,7 @@ mod tests {
         (lp, g, tids)
     }
 
-    // spec/permissions.md §5.1 Sides (Its own; No order): H, holding X's removal of it, writes its
+    // spec/permissions.md §5.4 Sides (Its own; No order): H, holding X's removal of it, writes its
     // counter-removal of X, its list leaving X's removal out (The list). H records its own
     // lowering trusted, so its seeds take X's removal and H stands. Peer 0 held X's removal
     // before H's: it records nothing, the dispute told with no side, and reads the walk's side.
@@ -361,7 +361,7 @@ mod tests {
         assert!(ds.iter().any(|d| d.author == tids[1] && d.side.is_none()), "no order, no side: {ds:?}");
     }
 
-    // spec/permissions.md §5.1 What a node keeps: what a node keeps is the least set closed under
+    // spec/permissions.md §5.4 What a node keeps: what a node keeps is the least set closed under
     // what its kept grant writes are read through. A session writer can reset an entry of its own
     // it has yet to write, so two of its role commits can each read through the other's entry
     // (stood in for here by their index rows). Kept while one is the contested write of a

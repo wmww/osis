@@ -787,7 +787,7 @@ impl Walk {
 
     // ---- trust ----
 
-    /// Whether `j` is a seed of trusted write `r` by itself (§5.1 Seeds): of another commit,
+    /// Whether `j` is a seed of trusted write `r` by itself (§5.4 Seeds): of another commit,
     /// ordered before it, resting on its hop, not named, its least need there not met.
     fn seeds_alone(&self, r: Slot, j: Slot) -> bool {
         let (rt, jt) = (self.it(r), self.it(j));
@@ -847,7 +847,7 @@ impl Walk {
     }
 
     /// Settles every component an update touched, and those holding a write of `switched` (added
-    /// to or taken from `trust`), each as from scratch under the trust set (§5.1 Trust set): its
+    /// to or taken from `trust`), each as from scratch under the trust set (§5.4): its
     /// held trusted writes walked as trusted, then the walk, the trusted writes it does not apply
     /// void, all at once, and the walk again without their seeds, until none is.
     pub(super) fn settle(&mut self, trust: &BTreeSet<WriteId>, switched: &BTreeSet<WriteId>) {
@@ -1439,7 +1439,7 @@ impl Walk {
         (0..self.grants.len()).map(|e| (self.ed(e).name, self.firsts(e))).filter(|(_, p)| p.iter().any(Option::is_some)).collect()
     }
 
-    /// The dispute candidates (§5.1 Trust set): the held lowerings of another holder's grant,
+    /// The dispute candidates (§5.4): the held lowerings of another holder's grant,
     /// not in `trust`, not dropped by a trusted write, that have a seed; each with whether its
     /// drops include another lowering of another holder's grant (a reach-back candidate).
     pub(super) fn candidates(&mut self, trust: &BTreeSet<WriteId>) -> Vec<(WriteId, bool)> {
@@ -1458,7 +1458,7 @@ impl Walk {
         out
     }
 
-    /// The commits of the seeds of held part `id` were it trusted (§5.1 Seeds).
+    /// The commits of the seeds of held part `id` were it trusted (§5.4 Seeds).
     pub(super) fn seed_commits(&mut self, id: &WriteId) -> BTreeSet<CommitId> {
         let Some(&r) = self.ids.get(id) else { return BTreeSet::new() };
         self.seeds_of(r).into_iter().map(|j| self.it(j).id.0).collect()

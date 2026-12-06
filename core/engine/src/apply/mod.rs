@@ -1685,7 +1685,7 @@ impl Engine {
     }
 
     /// `f` of this node's state with `records` and `copies` taken in as any receipt takes them in
-    /// (verified, applied, the sides their receipt records, spec/permissions.md §5.1 Held first),
+    /// (verified, applied, the sides their receipt records, spec/permissions.md §5.4 Held first),
     /// all of it undone after: a trial, for one judgement alone (spec/sync-opens.md §2). A copy
     /// that is bad input or does not apply is as if not received. Invariant: nothing of the
     /// trial stays (the transaction rolls back), so a peer's copies change nothing this node holds.
@@ -1978,7 +1978,7 @@ impl Engine {
     /// (`Meta::gives`, `Core::judge_gives`: none of its grant writes kept)
     /// goes as never received, fetched again where present once needed, so what one peer brings
     /// of it is bounded by that peer's budget alone, at a reader as at a store
-    /// (spec/permissions.md §5.1 What a node keeps). Whether it went.
+    /// (spec/permissions.md §5.4 What a node keeps). Whether it went.
     pub fn release_entry(&mut self, id: &CommitId) -> Result<bool> {
         if !self.core.ix.pending.contains_key(id) {
             let me = self.core.tid();

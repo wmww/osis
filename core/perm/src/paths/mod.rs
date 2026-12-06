@@ -525,7 +525,7 @@ impl<S: Store> Paths<S> {
     }
 
     /// The commits of the seeds held part `id` would have were it trusted (spec/permissions.md
-    /// §5.1 Seeds), over the settled walk.
+    /// §5.4 Seeds), over the settled walk.
     pub fn seed_commits(&mut self, id: &WriteId) -> BTreeSet<CommitId> {
         self.timeline.seed_commits(id)
     }
@@ -728,7 +728,7 @@ impl<S: Store> Paths<S> {
 
 
     /// The held lowerings whose trust would change what applies, which deltas are valid or the
-    /// final roles (spec/permissions.md §5.1 Trust set, dispute; `Candidates::Explicit`): per candidate the
+    /// final roles (spec/permissions.md §5.4, dispute; `Candidates::Explicit`): per candidate the
     /// trust switched on and back in place, each an update of the candidate's component, the
     /// readings compared only where the switch's `Changed` reaches (notes/perm-paths.md, Trust
     /// per component); and, where two or more candidates' drops each include another candidate's

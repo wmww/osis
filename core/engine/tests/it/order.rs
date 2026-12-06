@@ -1968,7 +1968,7 @@ fn node_checks(p: &mut Peer, played: &Played, o: &Oracle) -> Result<(), String> 
     let_go_alike(p, played)
 }
 
-/// spec/permissions.md §5.1 What a node keeps: another's role commit giving nothing here is let
+/// spec/permissions.md §5.4 What a node keeps: another's role commit giving nothing here is let
 /// go (`release_entry`, as sync does once no entry keeps it) and nothing read moves with it: the
 /// node shows and lists the disputes it did, so what it keeps of another side (a dispute's
 /// contested write) is all its reading needs, whoever wrote the rest.
@@ -4626,7 +4626,7 @@ fn keep_for_d_named(h: &[Step]) -> (usize, usize) {
     (judged, later)
 }
 
-// spec/permissions.md §5.1 (Trust set): 2 removes 0's record grant on G while 0, not having seen
+// spec/permissions.md §5.4 (Sides): 2 removes 0's record grant on G while 0, not having seen
 // it, lowers 2 to read. A node given 0's write first trusts it (its default side) until it takes
 // the walk's side; held-model has no trust set, so every delivery takes the walk's side before
 // each judgment, held-model's after every ingest included.

@@ -212,7 +212,7 @@ fn sample(shape: Shape) -> usize {
     each_order(fresh, &rest, &mut Vec::new(), &mut |order, p| assert_eq!(seen(p, &ids, &things), want, "arrival order {order:?}"))
 }
 
-// spec/permissions.md §5 (validity is a deterministic function of the commits a node holds), §5.2 (names its commit, whatever their order), spec/crdt.md §4.6:
+// spec/permissions.md §5 (validity is a deterministic function of the commits that exist at a node), §5.2 (names its commit, whatever their order), spec/crdt.md §4.6:
 // frontiers before (backdated), inside and after the writer's writes; children of the lowered
 // actor created in one commit, a grandchild in a later commit or in theirs (its admin minted an
 // actor in a commit of its own, so one more commit and five times the orders); a lowering by an admin other than the
