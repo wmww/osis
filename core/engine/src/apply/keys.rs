@@ -1469,46 +1469,30 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
     // spec/crypto.md §4 (Reading-only secrets), notes/engine-roles.md Ingestion: which author
     // budget a reading-only source counts in is a function of what is held, not of arrival order.
     // Author X's bogus commits fill the chainless pool while X's chain is unknown; once X's chain
-    // is held they are X's own, and chainless author Y has the pool, as when X's chain came first.
+    // is held they are X's own, and chainless author Y has the pool, as when X's chain came first,
+    // whether it comes before Y's commits or after them (Y's, refused while X's filled the pool,
+    // read once X's chain frees it, as the open's sweep reads them: the debug index check, the
+    // live index the store opened afresh).
     #[test]
     fn author_budget_follows_held_chain_spec_crypto_4() {
         let per = osis_keys::MAX_READING_PER_AUTHOR + 4;
-        let run = |chain_first: bool| {
+        // X's chain synced after `at` of the two floods
+        let run = |at: usize| {
             let (mut lp, t) = grantee_world(4);
-            if chain_first {
+            for (i, x) in [2, 3].into_iter().enumerate() {
+                if i == at {
+                    lp.sync(2, 1).unwrap();
+                }
+                flood(&mut lp, t, x..x + 1, per);
+            }
+            if at == 2 {
                 lp.sync(2, 1).unwrap();
             }
-            flood(&mut lp, t, 2..3, per);
-            if !chain_first {
-                lp.sync(2, 1).unwrap();
-            }
-            flood(&mut lp, t, 3..4, per);
             candidates(&lp, &t)
         };
-        let (late, early) = (run(false), run(true));
+        let early = run(0);
         assert_eq!(early, 2 * osis_keys::MAX_READING_PER_AUTHOR, "X's own budget and the chainless pool");
-        assert_eq!(late, early, "the chain's arrival order changes nothing");
-    }
-
-    // spec/crypto.md §4 (Reading-only secrets): Y's commits, refused while X's fill the chainless
-    // pool, are read once X's chain frees it, as the open's sweep reads them (the debug index
-    // check: the live index is the store opened afresh) and as when X's chain came first.
-    #[test]
-    fn budget_freed_by_a_chain_reads_the_refused_spec_crypto_4() {
-        let per = osis_keys::MAX_READING_PER_AUTHOR + 4;
-        let run = |chain_first: bool| {
-            let (mut lp, t) = grantee_world(4);
-            if chain_first {
-                lp.sync(2, 1).unwrap();
-            }
-            flood(&mut lp, t, 2..3, per);
-            flood(&mut lp, t, 3..4, per);
-            if !chain_first {
-                lp.sync(2, 1).unwrap();
-            }
-            candidates(&lp, &t)
-        };
-        assert_eq!(run(false), run(true));
+        assert_eq!([run(1), run(2)], [early; 2], "the chain's arrival order changes nothing");
     }
 
     // spec/crypto.md §4 (Reading-only secrets): X's commits refused in the chainless pool, which

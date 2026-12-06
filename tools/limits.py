@@ -234,7 +234,7 @@ def tests(jobs, part=(1, 1)):
         sys.exit(f"limits: {ROOT} is the main checkout, and `tests` builds and runs every default test: "
                  "run it from a task worktree under tools/heavy")
     from pertest import default_tests, test_env, timed
-    todo, env = default_tests(ROOT), test_env()
+    todo, env = default_tests([], set(), ROOT), test_env()
     todo = sorted(todo, key=lambda t: (t[2], t[3]))[part[0] - 1::part[1]]
     print(f"{len(todo)} default tests in {len({t[2] for t in todo})} binaries, {jobs} at a time")
     lim, why = limit("test")

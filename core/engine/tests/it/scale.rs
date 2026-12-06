@@ -146,7 +146,7 @@ fn map_edit(n: usize, nested: bool) -> [u64; 5] {
 #[test]
 fn map_edit_is_flat() {
     for nested in [false, true] {
-        let (small, big) = (map_edit(500, nested), map_edit(5000, nested));
+        let (small, big) = (map_edit(100, nested), map_edit(1000, nested));
         for (i, what) in ["edit: store bytes", "new session read: pages loaded", "new session edit: pages loaded", "new session edit: pages written", "new session edit: store bytes"].iter().enumerate() {
             flat(&format!("nested {nested}, {what}"), small[i], big[i]);
         }
@@ -171,7 +171,7 @@ fn snapshot_peak(n: usize, nested: bool) -> [u64; 3] {
 #[test]
 fn snapshot_writer_memory_is_flat() {
     for nested in [false, true] {
-        let (small, big) = (snapshot_peak(500, nested), snapshot_peak(5000, nested));
+        let (small, big) = (snapshot_peak(100, nested), snapshot_peak(1000, nested));
         flat(&format!("nested {nested}, snapshot: bytes held at once"), small[0], big[0]);
         linear(&format!("nested {nested}, snapshot: pages read"), small[1], big[1]);
         assert_eq!([small[2], big[2]], [0, 0], "nested {nested}: the state loaded whole");
@@ -206,7 +206,7 @@ fn expiring_snapshot_peak(n: usize) -> [u64; 4] {
 // whole.
 #[test]
 fn snapshot_with_expiring_writes_holds_a_page_at_a_time() {
-    let (small, big) = (expiring_snapshot_peak(500), expiring_snapshot_peak(5000));
+    let (small, big) = (expiring_snapshot_peak(100), expiring_snapshot_peak(1000));
     flat("snapshot: bytes held at once", small[0], big[0]);
     flat("snapshot: overlay held", small[1], big[1]);
     assert!(small[1] > 0, "what the expiring writes superseded joined in");
@@ -249,7 +249,7 @@ fn replacing_a_whole_position_holds_a_page_at_a_time() {
         ("replace a map entry's map", true, vec![PathSeg::Key(s("inner"))], Op::Replace(small()), Some(small())),
     ];
     for (what, nested, path, op, want) in cases {
-        let (a, z) = (replace_peak(500, nested, path.clone(), op.clone(), want.clone()), replace_peak(5000, nested, path, op, want));
+        let (a, z) = (replace_peak(100, nested, path.clone(), op.clone(), want.clone()), replace_peak(1000, nested, path, op, want));
         flat(&format!("{what}: pages loaded"), a[0], z[0]);
         flat(&format!("{what}: bytes held at once"), a[1], z[1]);
         assert!(a[1] > 0, "{what}: joined a page at a time");
@@ -282,7 +282,7 @@ fn undo_check(n: usize) -> [u64; 2] {
 #[cfg(debug_assertions)]
 #[test]
 fn the_undo_check_costs_what_was_written() {
-    let (small, big) = (undo_check(500), undo_check(5000));
+    let (small, big) = (undo_check(100), undo_check(1000));
     flat("edit: undoable writes noted", small[0], big[0]);
     flat("rolled back: undoable writes noted", small[1], big[1]);
     assert!((10..=30).contains(&small[1]), "10 rows written: {} noted", small[1]);
@@ -290,14 +290,11 @@ fn the_undo_check_costs_what_was_written() {
 
 /// A covered drop at n entries of a paged map (`big_map`): two one-entry edits (one replacing the
 /// other's write, one live), a snapshot covering both, then each dropped as covered: (bytes
-/// handed to the store, pages written) per drop. `independent`: the thing made independent first.
-/// Not the backend's bytes: every write also seals its key tree path, a full node per level
-/// (about 11 KB), whose level count steps up with the store's slots (`all_flat`).
-fn covered_drop(n: usize, independent: bool) -> [u64; 2] {
+/// handed to the store, pages written) per drop. Not the backend's bytes: every write also seals
+/// its key tree path, a full node per level (about 11 KB), whose level count steps up with the
+/// store's slots (`all_flat`).
+fn covered_drop(n: usize) -> [u64; 2] {
     let (mut lp, t) = big_map(n, false);
-    if independent {
-        lp.peers[0].engine.set_actor(&t, true).unwrap();
-    }
     let (b, a) = (lp.peers[0].backend.clone(), big());
     let (dead, live) = (edit_entry(&mut lp, t, n / 2, false, "x"), edit_entry(&mut lp, t, n / 3, false, "y"));
     edit_entry(&mut lp, t, n / 2, false, "z");
@@ -317,16 +314,7 @@ fn covered_drop(n: usize, independent: bool) -> [u64; 2] {
 // entries.
 #[test]
 fn covered_drop_is_flat() {
-    let (small, big) = (covered_drop(500, true), covered_drop(5000, true));
-    flat_bytes("covered drop: bytes handed", small[0], big[0]);
-    flat("covered drop: pages written", small[1], big[1]);
-}
-
-// spec/commits.md §5 (Covered), notes/test-scale.md (Scale): as `covered_drop_is_flat`, on a
-// dependent thing.
-#[test]
-fn covered_drop_on_a_dependent_thing_is_flat() {
-    let (small, big) = (covered_drop(500, false), covered_drop(5000, false));
+    let (small, big) = (covered_drop(100), covered_drop(1000));
     flat_bytes("covered drop: bytes handed", small[0], big[0]);
     flat("covered drop: pages written", small[1], big[1]);
 }

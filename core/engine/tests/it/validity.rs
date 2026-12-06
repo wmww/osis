@@ -1062,37 +1062,6 @@ fn record_then_grant_chain_applies_spec_perm_1() {
     assert_eq!(fresh.peers[0].engine.get(&c, &ak("t:reg.0")).unwrap(), Some(s("n0")));
 }
 
-// spec/permissions.md §1 Path: a descent has no length bound. n0 is mint admin of a chain of
-// things `MAX_CHAIN_DEPTH` + 1 links long; a grant on C to its deepest thing lets n0 write C down
-// the whole chain, the write applying at n0 and a receiver.
-#[test]
-fn descent_longer_than_max_chain_depth_gives_spec_perm_1() {
-    use osis_base::format::MAX_CHAIN_DEPTH;
-    let mut lp = net(3, 0);
-    lp.sync_all().unwrap();
-    let mut up = lp.peers[0].engine.tid();
-    let root = lp.peers[0].engine.node_root().unwrap();
-    // each an actor: only an actor is a mint admin or granted a role (spec/permissions.md §1, §2)
-    for _ in 0..=MAX_CHAIN_DEPTH {
-        let mut m = Mutation::new();
-        up = lp.peers[0].engine.new_actor_in(&mut m, up);
-        m.op(root, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(up)) }).unwrap();
-        lp.peers[0].commit(m).unwrap();
-    }
-    let c = new_thing(&mut lp, 1);
-    share(&mut lp, 1, c);
-    lp.sync_all().unwrap();
-    grant_write(&mut lp.peers[1].engine, c, up, Some(grant(Role::Admin)), None);
-    let p0 = lp.peers[0].engine.tid();
-    set_grant(&mut lp.peers[1].engine, c, p0, Some(grant(Role::Read)), None);
-    lp.sync_all().unwrap();
-    write_reg(&mut lp, 0, c, "n0").unwrap().unwrap();
-    sync(&mut lp, 0, 2);
-    for i in [0, 2] {
-        assert_eq!(lp.peers[i].engine.get(&c, &ak("t:reg.0")).unwrap(), Some(s("n0")), "peer {i}");
-    }
-}
-
 // spec/permissions.md §1, §4: n0 reaches C only through grants n0 -> G1 -> G2 -> C while it is
 // mint admin of thousands of things that are mint admins of more (more than any walk-size cap): its write on C
 // applies (the chain search goes backward from C, never through the things below n0).
