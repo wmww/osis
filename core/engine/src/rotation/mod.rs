@@ -526,10 +526,12 @@ pub(crate) fn cut_into(tx: &mut Tx<'_>, m: &mut Mutation, a: Tid, roles: &BTreeS
 /// How role `r` of `a` stands at this node (spec/crypto.md §4 Derived and boxed roles), read off
 /// its role history alone, never off keysets: `None` derived; `Some(by)` boxed, `by` the commit of
 /// the first applied grant write making it so (the one whose frozen keyset counts), none where it
-/// is boxed otherwise (`a` minted with a key or an actor, its mint admin destroyed or un-made).
-/// Boxed once a grant write giving a holder of `a` other than its mint admin M `r` or above
-/// applies, or one giving M less (the record grant lowered: but while an own self-removal of it
-/// waits for sync, `Core::record_grant_leaving`); sticky, whoever leaves later.
+/// is boxed otherwise (`a` minted with a key, an actor or un-made, its mint admin destroyed or
+/// un-made). Boxed once a grant write giving a holder of `a` other than its mint admin M `r` or
+/// above applies, or one giving M less (the record grant lowered: but while an own self-removal
+/// of it waits for sync, `Core::record_grant_leaving`), or once `a`'s `actor.0` is written (made
+/// an actor, its roles rotated random; un-making it leaves them so); sticky, whoever leaves
+/// later.
 ///
 /// Invariant: a party removed from M derives M's later epochs, so a role held outside M must
 /// never follow them (models depjoint, depcarry
@@ -547,7 +549,7 @@ pub(crate) fn role_boxed(core: &Core, a: &Tid, r: Role) -> Option<Option<osis_ba
     if let Some(p) = first {
         return Some(Some(p.commit));
     }
-    (core.is_actor(a) || !core.record_grant_gives(a, r) && !leaving).then_some(None)
+    (core.ix.actors.contains_key(a) || !core.record_grant_gives(a, r) && !leaving).then_some(None)
 }
 
 /// The roles of `roles` a rotation of `a` makes derived, each from the mint admin's epoch it

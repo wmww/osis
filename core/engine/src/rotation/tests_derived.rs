@@ -121,6 +121,24 @@ fn a_mint_admin_made_no_actor_holds_nothing_for_keys_spec_crypto_3() {
     assert!(!derived(&lp), "D's derived read epochs are not current");
 }
 
+// spec/crypto.md §4 Derived and boxed roles (boxed stays boxed): D minted with M, made an actor
+// (its roles rotated random) and un-made, keeps every role boxed: a rotation of it is random.
+#[test]
+fn an_unmade_actor_keeps_its_roles_boxed_spec_crypto_4() {
+    let mut lp = synced(1);
+    let me = lp.peers[0].engine.tid();
+    let m = lp.peers[0].engine.new_actor(me).unwrap();
+    let d = thing(&mut lp, 0, m);
+    lp.peers[0].engine.set_actor(&d, true).unwrap();
+    lp.peers[0].engine.set_actor(&d, false).unwrap();
+    assert!(!lp.peers[0].engine.core.is_actor(&d));
+    for r in osis_keys::ROLES {
+        assert!(super::role_boxed(&lp.peers[0].engine.core, &d, r).is_some(), "{r:?} boxed");
+    }
+    rotate_as(&mut lp, 0, d, &BTreeSet::from([Role::Read]), &[]).unwrap();
+    assert!(!derived_current(&lp, 0, d, Role::Read), "D's rotation random");
+}
+
 // spec/crypto.md §4 Seal: a random rotation of D (making it an actor) by a rotator holding its
 // mint admin M's secret boxes M symmetrically at M's current epoch.
 #[test]
