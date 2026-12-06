@@ -321,10 +321,10 @@ pub enum Msg {
     /// class none: gone (255). `n` only in a size, `round` only in a size or a list.
     Units { tid: Tid, kind: UnitsKind, n: u64, round: u64, units: Vec<(UnitName, Option<SourceClass>)>, more: bool },
     /// Addresses the sender wants (true) or no longer wants (spec/sync-opens.md §4 Wanted).
-    Wants { items: Vec<([u8; 32], bool)> },
+    Wants { id: Id, items: Vec<([u8; 32], bool)> },
     /// Per wanted address answered: the sharing point whose open covers the thing, and its record
     /// chain up to its first sharing point, its mint admin first.
-    Found { items: Vec<([u8; 32], Tid, Vec<Tid>)> },
+    Found { id: Id, items: Vec<([u8; 32], Tid, Vec<Tid>)> },
 }
 
 /// How a kind travels (spec/wire.md §11.1).
@@ -341,9 +341,9 @@ pub enum Flow {
 /// The flow of a kind version 1 knows, `None` for any other.
 pub fn flow(kind: u64) -> Option<Flow> {
     Some(match kind {
-        2 | 14 | 19 | 24 | 25 | 27 | 28 | 30 | 32 | 34 | 36 | 37 | 38 | 40 | 41 | 47 | 49 => Flow::Request,
+        2 | 14 | 19 | 24 | 25 | 27 | 28 | 30 | 32 | 34 | 36 | 37 | 38 | 40 | 41 | 47 | 49 | 53 | 54 => Flow::Request,
         0 | 1 | 3 | 11 | 20 | 26 | 33 | 35 | 39 | 42 | 48 | 50 => Flow::Reply,
-        29 | 43 | 44 | 45 | 46 | 51 | 52 | 53 | 54 => Flow::Push,
+        29 | 43 | 44 | 45 | 46 | 51 | 52 => Flow::Push,
         _ => return None,
     })
 }
@@ -354,7 +354,7 @@ pub fn answers(request: u64, reply: u64) -> bool {
     reply == 0
         || match request {
             2 => reply == 3,
-            28 | 30 => reply == 1,
+            28 | 30 | 53 | 54 => reply == 1,
             14 => reply == 11,
             19 => reply == 20,
             24 | 25 | 27 => reply == 26,
@@ -478,10 +478,10 @@ impl Msg {
     pub fn id(&self) -> Id {
         use Msg::*;
         match self {
-            Error { id, .. } | Ok { id } | Ping { id, .. } | Pong { id, .. } | Status { id, .. } | Delete { id, .. } | Fetch { id, .. } | FetchReply { id, .. } | Want { id, .. } | Wanted { id, .. } | Auth { id, .. } | Call { id, .. } | Reply { id, .. } | Sub { id, .. } | Unsub { id, .. } | Stranded { id, .. } | Prove { id, .. } | Proved { id, .. } | Resume { id, .. } | Resumed { id, .. } | Beacons { id, .. } | Offer { id, .. } | Lost { id, .. } | Shared { id, .. } | NoRecord { id } | Head { id, .. } | HeadReply { id, .. } => *id,
+            Error { id, .. } | Ok { id } | Ping { id, .. } | Pong { id, .. } | Status { id, .. } | Delete { id, .. } | Fetch { id, .. } | FetchReply { id, .. } | Want { id, .. } | Wanted { id, .. } | Auth { id, .. } | Call { id, .. } | Reply { id, .. } | Sub { id, .. } | Unsub { id, .. } | Stranded { id, .. } | Prove { id, .. } | Proved { id, .. } | Resume { id, .. } | Resumed { id, .. } | Beacons { id, .. } | Offer { id, .. } | Lost { id, .. } | Shared { id, .. } | NoRecord { id } | Head { id, .. } | HeadReply { id, .. } | Wants { id, .. } | Found { id, .. } => *id,
             Pull(p) => p.id,
             PullReply(r) => r.id,
-            Notify { .. } | Stream(_) | Applied { .. } | Digest { .. } | Members { .. } | HeadMoved { .. } | Units { .. } | Wants { .. } | Found { .. } => 0,
+            Notify { .. } | Stream(_) | Applied { .. } | Digest { .. } | Members { .. } | HeadMoved { .. } | Units { .. } => 0,
         }
     }
 
@@ -493,10 +493,10 @@ impl Msg {
     pub fn set_id(&mut self, new: Id) {
         use Msg::*;
         match self {
-            Error { id, .. } | Ok { id } | Ping { id, .. } | Pong { id, .. } | Status { id, .. } | Delete { id, .. } | Fetch { id, .. } | FetchReply { id, .. } | Want { id, .. } | Wanted { id, .. } | Auth { id, .. } | Call { id, .. } | Reply { id, .. } | Sub { id, .. } | Unsub { id, .. } | Stranded { id, .. } | Prove { id, .. } | Proved { id, .. } | Resume { id, .. } | Resumed { id, .. } | Beacons { id, .. } | Offer { id, .. } | Lost { id, .. } | Shared { id, .. } | NoRecord { id } | Head { id, .. } | HeadReply { id, .. } => *id = new,
+            Error { id, .. } | Ok { id } | Ping { id, .. } | Pong { id, .. } | Status { id, .. } | Delete { id, .. } | Fetch { id, .. } | FetchReply { id, .. } | Want { id, .. } | Wanted { id, .. } | Auth { id, .. } | Call { id, .. } | Reply { id, .. } | Sub { id, .. } | Unsub { id, .. } | Stranded { id, .. } | Prove { id, .. } | Proved { id, .. } | Resume { id, .. } | Resumed { id, .. } | Beacons { id, .. } | Offer { id, .. } | Lost { id, .. } | Shared { id, .. } | NoRecord { id } | Head { id, .. } | HeadReply { id, .. } | Wants { id, .. } | Found { id, .. } => *id = new,
             Pull(p) => p.id = new,
             PullReply(r) => r.id = new,
-            Notify { .. } | Stream(_) | Applied { .. } | Digest { .. } | Members { .. } | HeadMoved { .. } | Units { .. } | Wants { .. } | Found { .. } => {}
+            Notify { .. } | Stream(_) | Applied { .. } | Digest { .. } | Members { .. } | HeadMoved { .. } | Units { .. } => {}
         }
     }
 
@@ -555,8 +555,8 @@ impl Msg {
                 let us = units.iter().map(|(x, c)| Value::List(vec![u(x), c.map_or(Value::uint(255), SourceClass::value)])).collect();
                 vec![k, id, s(tid), Value::uint(kind), Value::uint(*n), Value::uint(*round), Value::List(us), Value::Bool(*more)]
             }
-            M::Wants { items } => vec![k, id, Value::List(items.iter().map(|(a, w)| Value::List(vec![Value::bytes(a), Value::Bool(*w)])).collect())],
-            M::Found { items } => vec![k, id, Value::List(items.iter().map(|(a, p, c)| Value::List(vec![Value::bytes(a), s(p), Value::List(c.iter().map(s).collect())])).collect())],
+            M::Wants { items, .. } => vec![k, id, Value::List(items.iter().map(|(a, w)| Value::List(vec![Value::bytes(a), Value::Bool(*w)])).collect())],
+            M::Found { items, .. } => vec![k, id, Value::List(items.iter().map(|(a, p, c)| Value::List(vec![Value::bytes(a), s(p), Value::List(c.iter().map(s).collect())])).collect())],
         };
         Value::List(items)
     }
@@ -688,6 +688,7 @@ fn decode_body(kind: u64, id: Id, v: Value) -> Result<Msg, Error> {
         46 => Msg::Members { opens: f.list(0, MAX_MEMBERS, "members")?.into_iter().map(member_open).collect::<Result<_, _>>()?, more: f.bool()? },
         52 => units_msg(&mut f)?,
         53 => Msg::Wants {
+            id,
             items: f
                 .list(0, MAX_MEMBERS, "wants")?
                 .into_iter()
@@ -700,6 +701,7 @@ fn decode_body(kind: u64, id: Id, v: Value) -> Result<Msg, Error> {
                 .collect::<Result<_, Error>>()?,
         },
         54 => Msg::Found {
+            id,
             items: f
                 .list(0, MAX_MEMBERS, "found")?
                 .into_iter()

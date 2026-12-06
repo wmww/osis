@@ -17,9 +17,11 @@
 //! within each open on a connection that now covers it.
 //!
 //! Wanted things (spec/sync-opens.md §4 Wanted): each is a held-set log entry, named by address
-//! once per record outside any open (Wants, `wants_at` the position told); a peer keeps what it
-//! was asked in the record (`asks`) and answers each once an open on the connection covers the
-//! thing (Found), and the asker follows the thing and the chain named until its record arrives
+//! once per record outside any open (Wants, `wants_at` the position told, risen once a Wants is
+//! answered); a peer keeps what it was asked in the record (`asks`) and answers each once an open
+//! on the connection covers the thing or the public holds a role on it (Found), the ask going
+//! once its Found is answered (both answers lost with a connection are made on the record's
+//! next), and the asker follows the thing and the chain named until its record arrives
 //! (`found`, durable in the store's found rows). A stub's thing unit named within an open that
 //! the other side does not share is asked too (`stub_asks`), and named there once it is.
 //!
@@ -332,6 +334,11 @@ enum Req {
     Lost { units: Vec<Unit>, answering: bool },
     /// A Head of P.
     Head { p: Tid },
+    /// A Wants; answered, the record was told every wanted thing up to `upto` (none: it names
+    /// none newly wanted, or not the last page).
+    Wants { upto: Option<u64> },
+    /// A Found of these asks: answered, they go from the record.
+    Found { asks: Vec<[u8; 32]> },
 }
 
 /// An Offer item sent, to read its answer by.
@@ -2066,6 +2073,11 @@ impl Opens {
             Msg::Offer { items, .. } => self.offered(ctx, conn, id, items, moved),
             Msg::Lost { items, .. } => self.lost(ctx, conn, id, items, moved),
             Msg::Head { unit_tid, .. } => self.head_answer(ctx, conn, id, &unit_tid),
+            Msg::Wants { items, .. } => self.wants(ctx, conn, id, items),
+            Msg::Found { items, .. } => {
+                self.found(ctx, items);
+                ctx.wire.answer(conn, id, Msg::Ok { id });
+            }
             _ => {}
         }
     }
@@ -2125,6 +2137,10 @@ impl Opens {
                 self.hear_heads(ctx, p);
             }
             (Req::Head { .. }, _) => {}
+            (Req::Wants { upto: Some(upto) }, Msg::Ok { .. }) => self.told_wants(conn, upto),
+            (Req::Wants { .. }, _) => {}
+            (Req::Found { asks }, Msg::Ok { .. }) => self.asks_found(conn, &asks),
+            (Req::Found { .. }, _) => {}
         }
     }
 
@@ -2233,8 +2249,6 @@ impl Opens {
             Msg::Members { opens, more } => self.members_page(ctx, conn, opens, more, moved),
             Msg::HeadMoved { unit_tid } => self.head_moved(conn, unit_tid),
             Msg::Units { tid, kind, n, round, units, more } => self.units(ctx, conn, tid, kind, n, round, units, more, moved),
-            Msg::Wants { items } => self.wants(ctx, conn, items),
-            Msg::Found { items } => self.found(ctx, items),
             _ => {}
         }
     }
@@ -2275,12 +2289,11 @@ impl Opens {
                 self.ok(r);
                 self.unfind_wanted(ctx, t);
             }
+            // each agreed connection was told every earlier entry (`tell_wants`)
+            let upto = on.then_some(self.log.end);
             let conns: Vec<ConnId> = self.conns.keys().copied().filter(|c| self.agreed(*c)).collect();
             for c in conns {
-                ctx.wire.push(c, Msg::Wants { items: vec![(addr, on)] });
-                if on {
-                    self.told_wants(c);
-                }
+                self.request_wants(ctx, c, vec![(addr, on)], upto);
             }
         }
         if first {
@@ -2300,9 +2313,17 @@ impl Opens {
         }
     }
 
-    /// The record on `conn` was told every wanted thing up to the log's end.
-    fn told_wants(&mut self, conn: ConnId) {
-        let end = self.log.end;
+    /// A Wants of `items` on `conn`, its answer telling the record every wanted thing up to `upto`.
+    fn request_wants(&mut self, ctx: &mut Ctx, conn: ConnId, items: Vec<([u8; 32], bool)>, upto: Option<u64>) {
+        let id = ctx.wire.request(conn, Msg::Wants { id: 0, items });
+        if let Some(c) = self.conns.get_mut(&conn) {
+            c.reqs.insert(id, Req::Wants { upto });
+        }
+    }
+
+    /// The record on `conn` was told every wanted thing up to `end` (a Wants naming them
+    /// answered: one lost with its connection is told again on the record's next).
+    fn told_wants(&mut self, conn: ConnId, end: u64) {
         let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) else { return };
         let Some(r) = self.records.get_mut(&rid) else { return };
         if r.wants_at >= end {
@@ -2315,21 +2336,27 @@ impl Opens {
     }
 
     /// Names on `conn` the things this node wants that its record was not told of (spec/sync-opens.md
-    /// §4 Wanted: once per record): those logged past its `wants_at`. O(those).
+    /// §4 Wanted: once per record, a Wants answered): those logged past its `wants_at`. O(those).
     fn tell_wants(&mut self, ctx: &mut Ctx, conn: ConnId) {
         let Some(from) = self.record_on(conn).map(|r| r.wants_at) else { return };
         let items: Vec<([u8; 32], bool)> = self.wanted_log.range((from + 1, Tid::from_bytes([0; 15]))..).map(|(_, t)| (address_of(t), true)).collect();
-        for page in items.chunks(MAX_MEMBERS) {
-            ctx.wire.push(conn, Msg::Wants { items: page.to_vec() });
+        let pages: Vec<Vec<([u8; 32], bool)>> = items.chunks(MAX_MEMBERS).map(<[_]>::to_vec).collect();
+        let last = pages.len().saturating_sub(1);
+        for (i, page) in pages.into_iter().enumerate() {
+            let upto = (i == last).then_some(self.log.end);
+            self.request_wants(ctx, conn, page, upto);
         }
-        self.told_wants(conn);
     }
 
     /// The peer's Wants: each address wanted is an ask kept in the record and answered once an
-    /// open covers its thing (spec/sync-opens.md §4 Asks); one wanted no more ends its ask.
-    fn wants(&mut self, ctx: &mut Ctx, conn: ConnId, items: Vec<([u8; 32], bool)>) {
-        let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) else { return };
-        let Some(r) = self.records.get_mut(&rid) else { return };
+    /// open covers its thing (spec/sync-opens.md §4 Asks); one wanted no more ends its ask. The
+    /// Wants is answered once its asks are kept; with no record, Error 14 (nothing kept).
+    fn wants(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, items: Vec<([u8; 32], bool)>) {
+        let Some(r) = self.conns.get(&conn).and_then(|c| c.rec).and_then(|rid| self.records.get_mut(&rid).map(|r| (rid, r))) else {
+            ctx.wire.answer(conn, id, Msg::Error { id, code: Code::DECLINED });
+            return;
+        };
+        let (rid, r) = r;
         let mut asked = Vec::new();
         for (a, on) in items {
             let moved = if on { r.asks.insert(a) } else { r.asks.remove(&a) };
@@ -2340,6 +2367,7 @@ impl Opens {
                 self.dirty.entry(rid).or_default().asks.insert(a);
             }
         }
+        ctx.wire.answer(conn, id, Msg::Ok { id });
         self.answer_asks(ctx, conn, Some(&asked));
     }
 
@@ -2353,12 +2381,16 @@ impl Opens {
     /// public's role is judged on the thing, never on the sharing point, so where a record grant
     /// on the chain is lowered an asker with no role learns nothing of the thing.
     fn answer_asks(&mut self, ctx: &mut Ctx, conn: ConnId, only: Option<&[[u8; 32]]>) {
-        let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) else { return };
+        let Some(c) = self.conns.get(&conn) else { return };
+        let Some(rid) = c.rec else { return };
         let Some(r) = self.records.get(&rid) else { return };
+        // a Found unanswered on this connection is not sent again on it
+        let out: BTreeSet<[u8; 32]> = c.reqs.values().filter_map(|q| if let Req::Found { asks } = q { Some(asks.iter().copied()) } else { None }).flatten().collect();
         let asks: Vec<[u8; 32]> = match only {
             Some(a) => a.iter().filter(|x| r.asks.contains(*x)).copied().collect(),
             None => r.asks.iter().copied().collect(),
         };
+        let asks: Vec<[u8; 32]> = asks.into_iter().filter(|a| !out.contains(a)).collect();
         let mut items = Vec::new();
         for a in asks {
             let mut name = [0; osis_blob::UNIT_NAME_LEN];
@@ -2372,20 +2404,28 @@ impl Opens {
             let Some(p) = covered.or_else(|| n.public.then_some(first)) else { continue };
             items.push((a, p, chain));
         }
-        if items.is_empty() {
-            return;
-        }
-        if let Some(r) = self.records.get_mut(&rid) {
-            for (a, ..) in &items {
-                r.asks.remove(a);
-            }
-            if r.kept {
-                self.dirty.entry(rid).or_default().asks.extend(items.iter().map(|(a, ..)| *a));
-            }
-        }
         osis_base::costs::count("opens: wanted found", items.len() as u64);
         for page in items.chunks(MAX_MEMBERS) {
-            ctx.wire.push(conn, Msg::Found { items: page.to_vec() });
+            let id = ctx.wire.request(conn, Msg::Found { id: 0, items: page.to_vec() });
+            if let Some(c) = self.conns.get_mut(&conn) {
+                c.reqs.insert(id, Req::Found { asks: page.iter().map(|(a, ..)| *a).collect() });
+            }
+        }
+    }
+
+    /// The peer answered a Found of `asks` on `conn`: they go from the record (an ask kept until
+    /// its Found is answered, so one lost with its connection is answered on the record's next).
+    fn asks_found(&mut self, conn: ConnId, asks: &[[u8; 32]]) {
+        let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) else { return };
+        let Some(r) = self.records.get_mut(&rid) else { return };
+        let mut gone = Vec::new();
+        for a in asks {
+            if r.asks.remove(a) {
+                gone.push(*a);
+            }
+        }
+        if r.kept && !gone.is_empty() {
+            self.dirty.entry(rid).or_default().asks.extend(gone);
         }
     }
 
@@ -2499,6 +2539,7 @@ impl Opens {
     /// Changes), any other lists. Cost: O(opens), and the entries named or the units listed.
     fn find_all(&mut self, ctx: &mut Ctx, conn: ConnId) {
         self.tell_wants(ctx, conn);
+        self.answer_asks(ctx, conn, None);
         let opens: Vec<(Tid, Option<u64>)> = self.record_on(conn).map(|r| r.opens.iter().map(|(p, o)| (*p, o.found)).collect()).unwrap_or_default();
         for (p, found) in opens {
             match found {

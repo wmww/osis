@@ -2472,6 +2472,60 @@ fn the_public_finds_a_wanted_thing_by_its_role_on_the_thing_spec_sync_opens_4() 
     assert_eq!(found_by_the_public(&[x]), None, "the public on X alone finds nothing");
 }
 
+/// `a` and `b` met under P; `b` reads unit 5 under Q alone, no open of `a`'s covering it, its
+/// thing T the public's by `b`'s role entries when `public`.
+fn met_asking(public: bool) -> Pair {
+    const Q: Tid = Tid::from_bytes([0xdd; 15]);
+    let (mut a, mut b) = (Side::new(1), Side::new(2));
+    holds_under_p(&mut a, 0..1);
+    holds_under_p(&mut b, 0..1);
+    b.table.set_unit(nth(5), Some((osis_sync::types::Holding::Read, &[(Q, osis_base::Role::Read)])));
+    if public {
+        b.table.heads_answered.insert(nth(5));
+    }
+    a.settle();
+    b.settle();
+    let mut p = Pair::new(a, b, account(1), account(2));
+    p.run();
+    p
+}
+
+// spec/sync-opens.md §4 (Wanted: named once per record, a Wants answered): `a` comes to want T
+// and its Wants is lost with the connection; on the record's next connection it is named again,
+// and `b` finds it (fails with the record told at the Wants' send).
+#[test]
+fn a_wants_lost_with_its_connection_is_told_on_the_next_spec_sync_opens_4() {
+    let mut p = met_asking(true);
+    let t = nth(5).tid;
+    p.a.table.wanted.insert(t);
+    p.a.settle();
+    assert!(!of_kind(&p.a.pipe.sent, 53).is_empty(), "a Wants went");
+    p.close();
+    p.connect(2, account(1), account(2));
+    p.run();
+    assert!(p.a.table.found.contains_key(&t), "found on the next connection");
+}
+
+// spec/sync-opens.md §4 (Asks: an ask goes once its Found is answered): `b` answers `a`'s ask of
+// T once the public comes to hold a role on it, and the Found is lost with the connection; on
+// the record's next connection `b` answers it again (fails with the ask dropped at the Found's
+// send).
+#[test]
+fn a_found_lost_with_its_connection_is_sent_on_the_next_spec_sync_opens_4() {
+    let mut p = met_asking(false);
+    let t = nth(5).tid;
+    p.a.table.wanted.insert(t);
+    p.settle();
+    assert!(!p.a.table.found.contains_key(&t), "nothing finds T yet");
+    p.b.table.answer_head(nth(5));
+    p.b.settle();
+    assert!(!of_kind(&p.b.pipe.sent, 54).is_empty(), "a Found went");
+    p.close();
+    p.connect(2, account(1), account(2));
+    p.run();
+    assert!(p.a.table.found.contains_key(&t), "found on the next connection");
+}
+
 /// `a` follows H (`nth(9)`) as a stub and names H's thing unit within P, which `b` does not
 /// sync: met, H not shared.
 fn stub_asked() -> Pair {

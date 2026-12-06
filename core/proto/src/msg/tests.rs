@@ -268,7 +268,7 @@ fn set_id_spec_wire_11_1() {
 // spec/wire.md §11.2: each request kind's answer kinds, an Error answering any
 #[test]
 fn answers_spec_wire_11_2() {
-    let pairs = [(2, 3), (7, 1), (14, 11), (19, 20), (24, 26), (25, 26), (27, 26), (28, 1), (30, 1), (31, 1), (32, 33), (34, 35), (36, 39), (37, 39), (38, 39), (40, 39), (41, 42), (47, 48), (49, 50)];
+    let pairs = [(2, 3), (7, 1), (14, 11), (19, 20), (24, 26), (25, 26), (27, 26), (28, 1), (30, 1), (31, 1), (32, 33), (53, 1), (54, 1), (34, 35), (36, 39), (37, 39), (38, 39), (40, 39), (41, 42), (47, 48), (49, 50)];
     for req in KINDS.into_iter().filter(|k| flow(*k) == Some(Flow::Request)) {
         assert!(answers(req, 0), "{req}");
         for rep in KINDS.into_iter().filter(|k| *k != 0 && flow(*k) == Some(Flow::Reply)) {

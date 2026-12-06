@@ -144,6 +144,12 @@ impl Table {
         self.due.insert(s);
     }
 
+    /// Head of S is answered from now on (the public comes to hold a role on its thing).
+    pub fn answer_head(&mut self, s: Unit) {
+        self.heads_answered.insert(s);
+        self.due.insert(s);
+    }
+
     /// Held S is covered for a stub peer by `p` too (its thing holds sync or above on a thing `p`
     /// covers).
     pub fn cover_stub(&mut self, s: Unit, p: Tid) {

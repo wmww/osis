@@ -244,7 +244,7 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
     let a = &all[2..];
     // spec/wire.md §11.1, §11.2: pushes 0; requests and replies nonzero but an Error; the shared
     // set's and the stream's requests and answers (every Fetch, Want) top-bit; NoRecord 2^31
-    let push = matches!(kind, 29 | 43..=46 | 51..=54);
+    let push = matches!(kind, 29 | 43..=46 | 51 | 52);
     let id_ok = match kind {
         0 => true,
         _ if push => id == 0,
