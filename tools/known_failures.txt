@@ -13,7 +13,7 @@ osis-sync/deposits::stamps_under_a_step_that_stopped_counting_are_charged_at_a_s
 osis-engine/engine::pages::tests::seq_cold_edits_keep_placement_plain_spec_crdt_6_1 rate:OSIS_SEQ_COLD_START=551368494830 issues/seq-cold-paged-delta.md same delta as on the whole state
 osis-crdt/tests_seq_ops::partial_placement_skew_piles_and_joins_plain_spec_6_1 rate:OSIS_CRDT_START=100902736140,OSIS_CRDT_SEEDS=1 issues/seq-skew-whole-pass-floor.md \d of 6 runs by a whole pass
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=100902736133,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md letting go of role commits giving nothing \(\d+\) moved a read
-osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=100902736157,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md letting go of role commits giving nothing \(\d+\) moved a read
+osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=100902736157,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md seed 100902736157, PartsAway
 osis-engine/waits::every_part_given_once_joins_in_any_order_plain_spec_commits_4 - issues/order-plain-fails-on-main.md failed: seed \d+
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=751915677375,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md an addenda trigger missed
 osis-engine/order::a_commit_pends_again_when_its_every_part_turns_unjudgeable_spec_commits_4 - issues/order-plain-fails-on-main.md letting go of role commits giving nothing \(\d+\) moved a read
