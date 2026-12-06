@@ -41,7 +41,7 @@ Dependent and independent things, promotion, the admin's promotion pass and ever
 ## Limits
 - **Purges through other bags**: a purge of a thing reaches the stores of another bag carrying it only through that bag's current writers (notes/write-authority.md §4; issues/purge-not-prompt-at-carrying-bags.md). Prompt purge there is the goal, later.
 - **A malicious current writer** can delete entries of its bag at stores and publish a junk write key until an honest writer rotates: availability only, recovered by holders.
-- **A junk step key**: a reader with may-grant can write a step key no store checks, denying claims at that epoch until a writer rotates sync; at a random epoch only a writer could (notes/epoch-derivation.md, What cannot be had). No claim is forged (blocks are signed by the sync key). A delay, no leak.
+- **A junk frozen secret**: a reader with may-grant freezing a secret of its choosing, boxed to M as junk, leaves the nodes through M without a current secret until a writer rotates (notes/epoch-derivation.md, What cannot be had). A delay, no leak.
 - **Costs above O(change)**: first contact O(smaller shared set); a role through a holder found in O(holders on a roster) worst case (issues/holder-stubs-follow-upward.md); a shared thing pays a rotation of each boxed role per rotation of M, and a thing with a writer outside M a write rotation by any of its writers after each removal from M, its stores taking no stamp until then; attaching a thing costs its size toward keepers of the enclosing bag. Also accepted: M's KEM keys, holder stubs, a log entry per held-set change per peer sharing the open.
 - Signing stays classical (Ed25519, as the suite is); post-quantum KEM boxes are unchanged, since derived epochs are never sealed to.
 
