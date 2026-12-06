@@ -1,5 +1,4 @@
-//! The evidence generators' gaps (notes/reference-models.md (held-model evidence), Generators): per-node trust
-//! sets (P1 for readers trusting otherwise than the world), paths of up to four holder things with
+//! The evidence generators' gaps (notes/reference-models.md (held-model evidence), Generators): paths of up to four holder things with
 //! churn and junk on every grant and second routes (`wide`), content in the split form across units
 //! (`Wide::split`), path entries opening late (`Wide::late`, `World::opens`). Each under every
 //! delivery rule (`spec_delivery::deliveries`), judged against its reference with the gap counted.
@@ -11,49 +10,9 @@ use roles_model::paths::{self, Set};
 use roles_model::Role;
 use std::collections::BTreeMap;
 
-/// Two random trust sets over `w`'s grant writes (each lowering or other grant write with one
-/// chance in two), from `seed`.
-pub fn trust_sets(w: &World, seed: u64) -> Vec<Set> {
-    let mut rng = roles_model::Rng::thread(seed, 2);
-    let grants: Vec<usize> = (0..w.w.commits.len()).filter(|&i| w.w.sets(i).is_some()).collect();
-    (0..2).map(|_| grants.iter().copied().filter(|_| rng.below(2) == 0).collect()).collect()
-}
-
-/// A world name's trust-set seed.
-fn name_seed(name: &str) -> u64 {
-    name.bytes().fold(0u64, |a, b| a.wrapping_mul(31).wrapping_add(b as u64))
-}
-
-/// `w` under `rule` (every property, `fails_under`) and P1 for readers trusting each of `trusts`
-/// at every step.
-pub fn gap_fails(w: &World, rule: &Rule, trusts: &[Set]) -> Vec<Fail> {
-    let mut out = fails_under(w, rule, None);
-    if trusts.is_empty() {
-        return out;
-    }
-    w.run(rule, |st| {
-        for t in trusts {
-            out.extend(w.p1_trusting(rule, st, t, "P1-trust"));
-        }
-    });
-    out
-}
-
-/// Per-node trust: X removes K from A listing nothing; K had written D through [A]. A reader
-/// trusting the removal and one not trusting it each judge K's write as the node holding
-/// everything with the same trust: the removal and K's grant are evidence either way.
-#[test]
-fn gaps_a_reader_trusting_otherwise_holds_what_its_walk_reads() {
-    let pw = paths::World::new(&[(X, A), (Y, D)]);
-    let mut w = World::new(pw, &[A, D]);
-    let (x, y, k) = (w.node(true, &[A, D]), w.node(true, &[D]), w.node(true, &[A]));
-    w.write(x, |p| p.grant(X, 1, &[], A, K, Role::Write, &[]));
-    w.write(y, |p| p.grant(Y, 1, &[], D, A, Role::Write, &[]));
-    w.write(k, |p| p.content(K, 2, &[A], D));
-    let r = w.write(x, |p| p.grant(X, 6, &[], A, K, Role::None, &[]));
-    for (name, rule) in deliveries() {
-        assert_eq!(gap_fails(&w, &rule, &[Set::new(), Set::from([r])]), vec![], "{name}");
-    }
+/// `w` under `rule`: every property (`fails_under`).
+pub fn gap_fails(w: &World, rule: &Rule) -> Vec<Fail> {
+    fails_under(w, rule, None)
 }
 
 /// A content commit in the split form across units: K writes D along [A] and R along [O] in one
@@ -71,7 +30,7 @@ fn gaps_a_split_commit_is_judged_per_part_by_each_unit() {
     w.write(x, |p| p.grant(X, 2, &[], A, K, Role::None, &[]));
     let ids = w.write_parts(k, |p| p.split(K, 3, K, &[(&[A], D), (&[O], R)]));
     for (name, rule) in deliveries() {
-        assert_eq!(gap_fails(&w, &rule, &[]), vec![], "{name}");
+        assert_eq!(gap_fails(&w, &rule), vec![], "{name}");
     }
     let wg = w;
     let rule = Rule::fixed();
@@ -98,7 +57,7 @@ fn gaps_a_list_entry_names_its_part_on_its_leafs_thing_alone() {
     let ids = w.write_parts(z, |p| p.split(Z, 2, Z, &[(&[A, O], D), (&[], A)]));
     w.write(x, |p| p.grant(X, 3, &[], A, Z, Role::None, &[ids[0]]));
     for (name, rule) in deliveries() {
-        let f = gap_fails(&w, &rule, &[]);
+        let f = gap_fails(&w, &rule);
         assert!(f.iter().all(|f| f.prop.starts_with("P1") || f.prop == "P8-promote") && !f.iter().any(|f| f.prop == "P1" && f.id == ids[1]), "{name}: {f:?}");
     }
     let wl = w;
@@ -123,7 +82,7 @@ fn gaps_a_path_entry_opening_late_brings_its_evidence_then() {
     let o = w.write(y, |p| p.content(Y, 3, &[], D));
     w.opens.insert(c, o);
     for (name, rule) in deliveries() {
-        assert_eq!(gap_fails(&w, &rule, &[]), vec![], "{name}");
+        assert_eq!(gap_fails(&w, &rule), vec![], "{name}");
     }
     let wg = w;
     let rule = Rule::fixed();
@@ -152,7 +111,7 @@ fn wide_jobs(start: u64, n: u64, opt: Wide) -> Vec<Job> {
     (start..start + n).map(|seed| Box::new(move || (format!("wide {opt:?} {seed}"), wide(seed, 16, opt), None)) as Job).collect()
 }
 
-/// Per delivery rule, the worlds failing each property (P1-trust: two random trust sets) or with
+/// Per delivery rule, the worlds failing each property or with
 /// the gap over `OSIS_GAPS_N` (60) wide worlds per option set and the family slice, by hand.
 #[test]
 #[ignore = "by hand"]
@@ -170,12 +129,11 @@ fn gaps_explore() {
     }
     let runs = crate::util::par_map(&jobs, |(g, j)| {
         let (name, w, _) = j();
-        let trusts = trust_sets(&w, name_seed(&name));
         let per: Vec<(&'static str, Vec<Fail>)> = roles_model::paths::judging_once(&w.w, || {
             deliveries()
                 .into_iter()
                 .map(|(d, r)| {
-                    let (mut f, gp) = (gap_fails(&w, &r, &trusts), gaps_under(&w, &r));
+                    let (mut f, gp) = (gap_fails(&w, &r), gaps_under(&w, &r));
                     f.extend(gp);
                     (d, f)
                 })
@@ -197,8 +155,7 @@ fn gaps_explore() {
     }
 }
 
-/// The sampled property: the spec's rule holds every property and P1 for two random trust sets
-/// against its reference over `wide` worlds under every option set (`per` seeds each from
+/// The sampled property: the spec's rule holds every property against its reference over `wide` worlds under every option set (`per` seeds each from
 /// `OSIS_HELD_START`), the worlds with the gap counted.
 fn search(per: u64) {
     let start = crate::util::env("OSIS_HELD_START", 0u64);
@@ -210,7 +167,7 @@ fn search(per: u64) {
     let runs = crate::util::par_map(&jobs, |j| {
         let (name, w, _) = j();
         roles_model::paths::judging_once(&w.w, || {
-            let first = gap_fails(&w, &Rule::fixed(), &trust_sets(&w, name_seed(&name))).first().map(|f| format!("{name}: {f:?}"));
+            let first = gap_fails(&w, &Rule::fixed()).first().map(|f| format!("{name}: {f:?}"));
             (first, !gaps_under(&w, &Rule::fixed()).is_empty())
         })
     });
@@ -285,12 +242,12 @@ fn gaps_a_removal_on_a_path_through_a_read_hop_is_the_gap_once_it_decides() {
     assert!(!w.req(&rule, O, &st.units, &st.entries[&O]).contains(&r));
     assert_eq!(w.verdicts(&w.full(&st, &Set::new()), &Set::from([c]))[&c], Verdict::Invalid);
     for (name, rule) in deliveries() {
-        assert_eq!(gap_fails(&w, &rule, &[]), vec![], "{name}");
+        assert_eq!(gap_fails(&w, &rule), vec![], "{name}");
         assert_eq!(gaps_under(&w, &rule), vec![], "{name}");
     }
     let (w, _, c) = base(true);
     for (name, rule) in deliveries() {
-        assert_eq!(gap_fails(&w, &rule, &[]), vec![], "{name}");
+        assert_eq!(gap_fails(&w, &rule), vec![], "{name}");
         assert!(gaps_under(&w, &rule).iter().any(|f| f.sid == O && f.id == c && f.reader == Some(Verdict::Valid)), "{name}");
     }
 }
@@ -312,7 +269,7 @@ fn gaps_the_thief_logs_nothing_only_a_grant_it_withholds_brings() {
     w.write(q, |p| p.grant(Q, 3, &[], A, Z, Role::Read, &[]));
     w.write_parts(x, |p| p.commit(X, 4, &[], A, vec![paths::Kind::set(K, Role::Admin), paths::Kind::set(Z, Role::Admin)]));
     for (name, rule) in deliveries() {
-        assert_eq!(gap_fails(&w, &rule, &[]), vec![], "{name}");
+        assert_eq!(gap_fails(&w, &rule), vec![], "{name}");
     }
 }
 
@@ -335,7 +292,7 @@ fn gaps_a_removal_rides_a_write_through_a_read_hop() {
     w.write(q, |p| p.content(Q, 4, &[A], D));
     w.write(k, |p| p.content(K, 5, &[A], R));
     for (name, rule) in deliveries() {
-        assert_eq!(gap_fails(&w, &rule, &[]), vec![], "{name}");
+        assert_eq!(gap_fails(&w, &rule), vec![], "{name}");
         assert_eq!(gaps_under(&w, &rule), vec![], "{name}");
     }
 }

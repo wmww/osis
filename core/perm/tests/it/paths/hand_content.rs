@@ -6,14 +6,14 @@
 //! spec/permissions.md §5.1, §5.2, §6.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use super::{agree, agree_all, all, cid, commit, may_grant_world, model_cid, ms, paired, t, verdict, walk};
+use super::{agree, agree_all, all, cid, commit, may_grant_world, ms, paired, t, verdict, walk};
 use osis_base::{Ak, Holder, PurgeBy, Role as R, SignKey, Tid};
 use osis_perm::paths::{By, Commit, Content, Delta, DeltaClass, GrantWrite, List, Part, PartKind, Paths, Status};
 use osis_perm::{Grant, Frontier, WriteId};
 use roles_model::paths::*;
 use roles_model::Role::{Admin, None as Gone, Write};
-use roles_model::Rng;
-use std::collections::{BTreeMap, BTreeSet};
+
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 // ---- Safety and liveness ----
@@ -31,10 +31,10 @@ fn a_write_the_remover_or_a_writer_received_shows_a_later_one_does_not() {
     let ad = w.addendum(B, 7, &[A], T1, r, &[witnessed]);
     w.content(X, 8, &[A], T1);
     w.content(B, 8, &[A, ORG], T2);
-    agree_all(&w, &[r]);
-    agree(&w, &all(&w, &[r]).without(&[ad]));
-    assert_eq!(verdict(&w, &all(&w, &[r]), listed), Some(Content::Valid(By::Listed)));
-    assert_eq!(verdict(&w, &all(&w, &[r]), witnessed), Some(Content::Valid(By::Vouched)));
+    agree_all(&w);
+    agree(&w, &all(&w).without(&[ad]));
+    assert_eq!(verdict(&w, &all(&w), listed), Some(Content::Valid(By::Listed)));
+    assert_eq!(verdict(&w, &all(&w), witnessed), Some(Content::Valid(By::Vouched)));
 }
 
 // spec/permissions.md §5.2: a write is judged along its stated path alone.
@@ -43,16 +43,16 @@ fn a_write_on_a_cut_path_never_shows_by_another_path_its_signer_holds() {
     let (mut w, ..) = paired();
     w.grant(K, 1, &[], A2, X, Write, &[]);
     w.grant(B, 2, &[A], T1, A2, Write, &[]);
-    let r = w.grant(H, 6, &[], A, X, Gone, &[]);
+    w.grant(H, 6, &[], A, X, Gone, &[]);
     w.content(X, 8, &[A], T1);
     let other = w.content(X, 8, &[A2], T1);
     w.content(X, 8, &[ORG], T1);
     w.content(X, 8, &[A2, A, A2], T1);
-    agree_all(&w, &[r]);
-    let r2 = w.grant(K, 9, &[], A2, X, Gone, &[other]);
+    agree_all(&w);
+    w.grant(K, 9, &[], A2, X, Gone, &[other]);
     w.content(X, 7, &[A2], T1);
     w.content(X, 10, &[A2], T1);
-    agree_all(&w, &[r, r2]);
+    agree_all(&w);
 }
 
 // spec/permissions.md §5.1: the thief's grant to a made-up key holds nothing where the removal is
@@ -63,10 +63,10 @@ fn a_made_up_key_holds_nothing_where_the_removal_is_trusted() {
     w.grant(X, 2, &[], A, Z, Admin, &[]);
     w.grant(Z, 3, &[], A, H, Gone, &[gx]);
     w.content(Z, 4, &[A], T1);
-    let r = w.grant(H, 6, &[], A, X, Gone, &[]);
+    w.grant(H, 6, &[], A, X, Gone, &[]);
     w.content(H, 8, &[A], T1);
-    agree_all(&w, &[]);
-    agree_all(&w, &[r]);
+    agree_all(&w);
+    agree_all(&w);
 }
 
 // spec/permissions.md §5.2: a removal reaches a unit only through a node holding both.
@@ -76,7 +76,7 @@ fn a_removal_logged_only_where_the_node_wrote_leaves_a_window() {
     let r = w.grant(H, 6, &[], A, X, Gone, &[]);
     let first = w.content(X, 8, &[A, ORG], T2);
     let source = Set::from([first, gx]);
-    let v = View { held: evidence(&w, &Set::from([first]), &source), leaves: Some(Things::from([T2])), trust: Set::new() };
+    let v = View { held: evidence(&w, &Set::from([first]), &source), leaves: Some(Things::from([T2])) };
     agree(&w, &v);
     agree(&w, &View { held: evidence(&w, &Set::from([first, r]), &source), ..v });
 }
@@ -99,14 +99,14 @@ fn shared_by_x() -> (World, Id, Id, Id, Id) {
 #[test]
 fn a_grant_the_removal_does_not_list_falls_and_a_listed_one_stands() {
     let (mut w, gs, kc, r, later) = shared_by_x();
-    agree_all(&w, &[r]);
-    let (inp, p) = walk(&w, &all(&w, &[r]));
+    agree_all(&w);
+    let (inp, p) = walk(&w, &all(&w));
     assert_eq!(p.status(&inp.ids[&gs]), Some(Status::Dropped));
-    assert_eq!((verdict(&w, &all(&w, &[r]), kc), verdict(&w, &all(&w, &[r]), later)), (Some(Content::Invalid), Some(Content::Invalid)));
+    assert_eq!((verdict(&w, &all(&w), kc), verdict(&w, &all(&w), later)), (Some(Content::Invalid), Some(Content::Invalid)));
     let f = w.cut(&[gs]);
     w.edit(r, |k| k.listing(f));
-    agree_all(&w, &[r]);
-    let (inp, p) = walk(&w, &all(&w, &[r]));
+    agree_all(&w);
+    let (inp, p) = walk(&w, &all(&w));
     assert_eq!(p.status(&inp.ids[&gs]), Some(Status::Applied));
 }
 
@@ -119,13 +119,13 @@ fn a_removal_the_removed_party_made_stands_only_where_listed() {
     let out = w.grant(X, 3, &[A], T1, A2, Gone, &[]);
     let r = w.grant(H, 6, &[], A, X, Gone, &[]);
     w.content(K, 8, &[A2], T1);
-    agree_all(&w, &[r]);
-    let (inp, p) = walk(&w, &all(&w, &[r]));
+    agree_all(&w);
+    let (inp, p) = walk(&w, &all(&w));
     assert_eq!(p.status(&inp.ids[&out]), Some(Status::Dropped));
     let f = w.cut(&[out]);
     w.edit(r, |k| k.listing(f));
-    agree_all(&w, &[r]);
-    let (inp, p) = walk(&w, &all(&w, &[r]));
+    agree_all(&w);
+    let (inp, p) = walk(&w, &all(&w));
     assert_eq!(p.status(&inp.ids[&out]), Some(Status::Applied));
 }
 
@@ -138,11 +138,11 @@ fn a_collateral_grantees_writes_count_from_its_first_grant_by_right() {
     let (mut w, ..) = paired();
     w.grant(X, 2, &[], A, N5, Admin, &[]);
     let week = w.content(N5, 3, &[A], T1);
-    let r = w.grant(H, 6, &[], A, X, Gone, &[]);
+    w.grant(H, 6, &[], A, X, Gone, &[]);
     w.grant(H, 8, &[], A, N5, Admin, &[]);
     w.content(N5, 9, &[A], T1);
-    agree_all(&w, &[r]);
-    assert_eq!(verdict(&w, &all(&w, &[r]), week), Some(Content::Valid(By::Regranted)));
+    agree_all(&w);
+    assert_eq!(verdict(&w, &all(&w), week), Some(Content::Valid(By::Regranted)));
 }
 
 // spec/permissions.md §5.2 Re-grant: a grant the thief backdates is made by right, so a holder
@@ -150,12 +150,12 @@ fn a_collateral_grantees_writes_count_from_its_first_grant_by_right() {
 #[test]
 fn a_backdated_grant_moves_a_current_holders_first_point_back() {
     let (mut w, ..) = paired();
-    let r = w.grant(H, 6, &[], A, X, Gone, &[]);
+    w.grant(H, 6, &[], A, X, Gone, &[]);
     w.grant(X, 2, &[A], T1, A2, Write, &[]);
     w.grant(B, 7, &[A], T1, A2, Write, &[]);
     let early = w.content(K, 4, &[A2], T1);
-    agree_all(&w, &[r]);
-    assert_eq!(verdict(&w, &all(&w, &[r]), early), Some(Content::Valid(By::Regranted)));
+    agree_all(&w);
+    assert_eq!(verdict(&w, &all(&w), early), Some(Content::Valid(By::Regranted)));
 }
 
 // spec/permissions.md §5.2 Re-grant: a re-granted path counts from the latest of its hops' first
@@ -168,9 +168,9 @@ fn a_re_grant_counts_from_the_latest_hops_first_point() {
     let early = w.content(X, 3, &[A2], T1);
     w.grant(H, 5, &[A], T1, A2, Write, &[]);
     let late = w.content(X, 6, &[A2], T1);
-    agree_all(&w, &[]);
-    assert_eq!(verdict(&w, &all(&w, &[]), early), Some(Content::Invalid));
-    assert_eq!(verdict(&w, &all(&w, &[]), late), Some(Content::Valid(By::Held)));
+    agree_all(&w);
+    assert_eq!(verdict(&w, &all(&w), early), Some(Content::Invalid));
+    assert_eq!(verdict(&w, &all(&w), late), Some(Content::Valid(By::Held)));
 }
 
 // spec/permissions.md §5.2 Re-grant: a may-grant grant is made by right, so it is its grant's first
@@ -185,8 +185,8 @@ fn a_may_grant_grant_is_made_by_right_for_the_re_grant() {
     let early = w.content(N5, 3, &[], T1);
     w.grant(H, 5, &[A], T1, N5, Gone, &[]);
     w.grant(H, 7, &[A], T1, N5, Write, &[]);
-    agree_all(&w, &[]);
-    assert_eq!(verdict(&w, &all(&w, &[]), early), Some(Content::Valid(By::Regranted)));
+    agree_all(&w);
+    assert_eq!(verdict(&w, &all(&w), early), Some(Content::Valid(By::Regranted)));
 }
 
 // spec/permissions.md §5.2 Re-grant: a stranger's grant is not made by right, so it moves no first
@@ -197,8 +197,8 @@ fn a_strangers_grant_moves_no_first_point_back() {
     w.grant(Z, 2, &[], T1, A2, Write, &[]);
     let early = w.content(K, 4, &[A2], T1);
     w.grant(H, 7, &[A], T1, A2, Write, &[]);
-    agree_all(&w, &[]);
-    assert_eq!(verdict(&w, &all(&w, &[]), early), Some(Content::Invalid));
+    agree_all(&w);
+    assert_eq!(verdict(&w, &all(&w), early), Some(Content::Invalid));
 }
 
 // ---- Addenda ----
@@ -211,11 +211,11 @@ fn an_addendum_vouches_only_after_its_removal() {
     let xc = w.content(X, 3, &[A], T1);
     let r = w.grant(H, 6, &[], A, X, Gone, &[]);
     w.addendum(B, 5, &[A], T1, r, &[xc]);
-    agree_all(&w, &[r]);
-    assert_eq!(verdict(&w, &all(&w, &[r]), xc), Some(Content::Invalid));
+    agree_all(&w);
+    assert_eq!(verdict(&w, &all(&w), xc), Some(Content::Invalid));
     w.addendum(B, 7, &[A], T1, r, &[xc]);
-    agree_all(&w, &[r]);
-    assert_eq!(verdict(&w, &all(&w, &[r]), xc), Some(Content::Valid(By::Vouched)));
+    agree_all(&w);
+    assert_eq!(verdict(&w, &all(&w), xc), Some(Content::Valid(By::Vouched)));
 }
 
 // spec/permissions.md §5.2: an addendum vouches for no commit of its own signer.
@@ -227,8 +227,8 @@ fn an_addendum_vouches_for_no_commit_of_its_own_signer() {
     let r = w.grant(H, 6, &[], A, X, Gone, &[]);
     let back = w.content(X, 4, &[A], T1);
     w.addendum(X, 7, &[A2], T1, r, &[back]);
-    agree_all(&w, &[r]);
-    assert_eq!(verdict(&w, &all(&w, &[r]), back), Some(Content::Invalid));
+    agree_all(&w);
+    assert_eq!(verdict(&w, &all(&w), back), Some(Content::Invalid));
 }
 
 // spec/permissions.md §5.2: a re-granted writer's addendum written after its new grant vouches.
@@ -240,11 +240,11 @@ fn a_re_granted_writers_later_addendum_vouches() {
     let r = w.grant(H, 6, &[], A, X, Gone, &[]);
     w.addendum(N5, 7, &[A], T1, r, &[xc]);
     w.grant(H, 8, &[], A, N5, Admin, &[]);
-    agree_all(&w, &[r]);
-    assert_eq!(verdict(&w, &all(&w, &[r]), xc), Some(Content::Invalid));
+    agree_all(&w);
+    assert_eq!(verdict(&w, &all(&w), xc), Some(Content::Invalid));
     w.addendum(N5, 9, &[A], T1, r, &[xc]);
-    agree_all(&w, &[r]);
-    assert_eq!(verdict(&w, &all(&w, &[r]), xc), Some(Content::Valid(By::Vouched)));
+    agree_all(&w);
+    assert_eq!(verdict(&w, &all(&w), xc), Some(Content::Valid(By::Vouched)));
 }
 
 // ---- Purge authors ----
@@ -258,8 +258,8 @@ fn a_purge_by_author_takes_exactly_that_authors_deltas() {
     w.content(B, 2, &[A], T1);
     w.content_as(H, 4, &[A], T1, 1);
     w.purge(B, 3, &[A], T1, A);
-    agree_all(&w, &[]);
-    let (inp, p) = walk(&w, &all(&w, &[]));
+    agree_all(&w);
+    let (inp, p) = walk(&w, &all(&w));
     assert!(p.purged().contains(&inp.ids[&b_as_a]));
 }
 
@@ -270,9 +270,9 @@ fn a_purge_holds_the_right_only_through_its_own_chain() {
     w.content_as(K, 2, &[A2], T1, 1);
     w.grant(H, 1, &[], A, X, Admin, &[]);
     w.purge(X, 3, &[A], T1, A2);
-    agree_all(&w, &[]);
+    agree_all(&w);
     w.purge(X, 4, &[A2], T1, A2);
-    agree_all(&w, &[]);
+    agree_all(&w);
 }
 
 // spec/permissions.md §6: a removed signer's backdated purge through the cut grant takes nothing;
@@ -286,28 +286,14 @@ fn a_removed_signers_backdated_purge_takes_nothing() {
     let q = w.purge(X, 5, &[A], T1, A);
     w.purge(X, 5, &[A2], T1, A2);
     let r = w.grant(H, 6, &[], A, X, Gone, &[]);
-    agree_all(&w, &[]);
-    agree_all(&w, &[r]);
+    agree_all(&w);
+    agree_all(&w);
     w.edit(r, |kind| kind.listing(BTreeMap::from([(T1, Set::from([q]))])));
-    agree_all(&w, &[r]);
+    agree_all(&w);
 }
 
 // ---- Covers ----
 
-// spec/permissions.md §5.2: a cover by a writer not yet holding the removal carries the late write
-// for good (the accepted window).
-#[test]
-fn a_cover_by_a_writer_not_yet_holding_the_removal_carries_the_late_write() {
-    let s = Setup { x_a2: 0, ..Setup::default() };
-    let m = Sim::build(&s, &Rules::fixed(), &[Move { kind: 41, ts: 7, made: 7 }], &mut Rng(1));
-    let late = *m.thief.keys().next().unwrap();
-    for n in [B, K, RD, RD3] {
-        let v = m.view(n, &Rules::fixed());
-        agree(&m.w, &v);
-        let (_, p) = walk(&m.w, &v);
-        assert!(p.copies().contains(&model_cid(&m.w, late)), "node {n}");
-    }
-}
 
 // spec/permissions.md §5.2: an own cover named by the removal: the valid covers' copies show the
 // forgotten write, named or not.
@@ -318,9 +304,9 @@ fn a_removal_naming_its_own_cover_keeps_what_the_cover_carries() {
     w.push(B, 4, &[A], T1, Kind::Cover { carries: Set::from([x]) });
     let own = w.push(H, 5, &[A], T1, Kind::Cover { carries: Set::from([x]) });
     let r = w.grant(H, 6, &[], A, X, Gone, &[own]);
-    agree(&w, &all(&w, &[r]).without(&[x]));
+    agree(&w, &all(&w).without(&[x]));
     w.edit(r, |k| k.listing(BTreeMap::new()));
-    agree(&w, &all(&w, &[r]).without(&[x]));
+    agree(&w, &all(&w).without(&[x]));
 }
 
 // spec/permissions.md §5.2: a fallen cover takes nothing honest; listed, it carries both.
@@ -331,30 +317,14 @@ fn a_fallen_cover_takes_nothing_honest() {
     let x = w.content(X, 3, &[A], T1);
     let xc = w.push(X, 4, &[A], T1, Kind::Cover { carries: Set::from([b, x]) });
     let r = w.grant(H, 6, &[], A, X, Gone, &[]);
-    agree_all(&w, &[r]);
-    agree(&w, &all(&w, &[r]).without(&[b, x]));
+    agree_all(&w);
+    agree(&w, &all(&w).without(&[b, x]));
     w.edit(r, |k| k.listing(BTreeMap::from([(T1, Set::from([xc]))])));
-    agree(&w, &all(&w, &[r]).without(&[b, x]));
-    assert_eq!(verdict(&w, &all(&w, &[r]), b), Some(Content::Valid(By::Held)));
-    assert_eq!(verdict(&w, &all(&w, &[r]), x), Some(Content::Valid(By::Listed)));
+    agree(&w, &all(&w).without(&[b, x]));
+    assert_eq!(verdict(&w, &all(&w), b), Some(Content::Valid(By::Held)));
+    assert_eq!(verdict(&w, &all(&w), x), Some(Content::Valid(By::Listed)));
 }
 
-// ---- Disputes ----
-
-// spec/permissions.md §5.1 Trust set: two removals each undoing one of two removed keys' backdated
-// lowerings of B (X's and N5's, after X removed N5 and H removed X) change nothing trusted alone,
-// so each is tried beside the other: at a node trusting nothing both are shown, and the walk and
-// the model agree on them and on the reading once both are chosen.
-#[test]
-fn masking_lowerings_removals_are_shown_together() {
-    let s = Setup { n5: 3, ..Setup::default() };
-    let m = Sim::build(&s, &Rules::fixed(), &[Move { kind: 50, ts: 2, made: 7 }, Move { kind: 48, ts: 2, made: 8 }], &mut Rng(0));
-    let v = m.view(N6, &Rules::fixed());
-    agree(&m.w, &v);
-    let (_, mut p) = walk(&m.w, &v);
-    assert_eq!(p.disputes().len(), 2);
-    agree(&m.w, &v.trusting(&[m.r, m.out5.unwrap()]));
-}
 
 // ---- Alike: a reader outside A ----
 
@@ -368,7 +338,7 @@ fn a_reader_with_the_leaves_of_its_evidence_reads_as_a_member() {
     w.content(N5, 8, &[A], T1);
     let held = View::all(&w).held;
     let unit: Set = held.iter().copied().filter(|&i| w.commits[i].on == T1 || i == r).collect();
-    let v = View { held: evidence(&w, &unit, &held), leaves: Some(Things::from([T1, A])), trust: Set::from([r]) };
+    let v = View { held: evidence(&w, &unit, &held), leaves: Some(Things::from([T1, A])) };
     agree(&w, &v);
     agree(&w, &View { leaves: Some(Things::from([T1])), ..v });
 }
@@ -405,7 +375,7 @@ fn admin() -> Option<Grant> {
 #[test]
 fn a_thing_writes_on_itself_as_its_only_member() {
     let commits = [commit(1, ms(2), KX, vec![role_class(KX, &[])]), commit(2, ms(2), KX, vec![role_class(KX, &[KA])])];
-    let p = Paths::evaluate(&recs(), BTreeSet::new(), &commits);
+    let p = Paths::evaluate(&recs(), &commits);
     assert_eq!(p.content(&WriteId(cid(1), 0)), Some(Content::Valid(By::Held)));
     assert_eq!(p.content(&WriteId(cid(2), 0)), Some(Content::Invalid));
 }
@@ -418,12 +388,12 @@ fn a_thing_writes_on_itself_as_its_only_member() {
 fn a_late_record_reaches_every_part_resting_on_its_grant() {
     let commits = [commit(1, ms(2), KX, vec![grant(KA, &[], KB, admin(), Some(&[]))]), commit(2, ms(3), KX, vec![grant(KT, &[], KZ, admin(), Some(&[]))])];
     let recs = super::hand_records([(t(KA), t(KX)), (t(KT), t(KX))]);
-    let mut p = Paths::new(&BTreeMap::new(), BTreeSet::new());
+    let mut p = Paths::new(&BTreeMap::new());
     p.add(&commits);
     assert_eq!(p.status(&WriteId(cid(1), 0)), Some(Status::Unapplied));
     let came: Vec<(Tid, Holder)> = recs.iter().map(|(t, h)| (*t, *h)).collect();
     p.sync(&came, &[], &[], &[], &BTreeMap::new());
-    let scratch = Paths::evaluate(&recs, BTreeSet::new(), &commits);
+    let scratch = Paths::evaluate(&recs, &commits);
     for c in [1, 2] {
         assert_eq!(p.status(&WriteId(cid(c), 0)), Some(Status::Applied));
         assert_eq!(p.status(&WriteId(cid(c), 0)), scratch.status(&WriteId(cid(c), 0)));
@@ -463,7 +433,7 @@ fn a_key_hops_grant_is_a_grant_like_any() {
         // a stranger's key holds nothing
         signed(7, 8, SignKey([9; 32]), KX, vec![own_doc(KX)]),
     ];
-    let p = Paths::evaluate(&recs(), BTreeSet::new(), &commits);
+    let p = Paths::evaluate(&recs(), &commits);
     assert_eq!(p.status(&WriteId(cid(1), 0)), Some(Status::Applied));
     assert_eq!(p.status(&WriteId(cid(2), 0)), Some(Status::Applied));
     assert_eq!(p.content(&WriteId(cid(3), 0)), Some(Content::Invalid), "admin-only by a write key");
@@ -475,7 +445,7 @@ fn a_key_hops_grant_is_a_grant_like_any() {
     assert_eq!(p.content(&WriteId(cid(7), 0)), Some(Content::Invalid));
     // a thing's own grant on itself is still a grant write whose holder is its target
     let own = [commit(8, ms(2), KX, vec![grant(KX, &[], KX, None, Some(&[]))])];
-    assert_eq!(Paths::evaluate(&recs(), BTreeSet::new(), &own).status(&WriteId(cid(8), 0)), Some(Status::Unapplied));
+    assert_eq!(Paths::evaluate(&recs(), &own).status(&WriteId(cid(8), 0)), Some(Status::Unapplied));
 }
 
 // spec/permissions.md §1: a grant write whose holder is its target is not applied, whoever
@@ -483,7 +453,7 @@ fn a_key_hops_grant_is_a_grant_like_any() {
 #[test]
 fn an_grant_write_whose_holder_is_its_target_is_not_applied() {
     let commits = [commit(1, ms(2), KH, vec![grant(KA, &[], KA, admin(), Some(&[]))])];
-    let p = Paths::evaluate(&recs(), BTreeSet::new(), &commits);
+    let p = Paths::evaluate(&recs(), &commits);
     assert_eq!(p.status(&WriteId(cid(1), 0)), Some(Status::Unapplied));
     assert!(p.history(&Holder::Thing(t(KA)), &t(KA)).is_empty());
 }
@@ -498,7 +468,7 @@ fn a_retain_removal_restores_read_as_the_spec_reads_it() {
         commit(2, ms(5), KH, vec![grant(KA, &[], KX, Some(Grant::kept_end()), Some(&[]))]),
         commit(3, ms(6), KH, vec![grant(KA, &[], KX, None, Some(&[]))]),
     ];
-    let p = Paths::evaluate(&recs(), BTreeSet::new(), &commits);
+    let p = Paths::evaluate(&recs(), &commits);
     let w = p.writes(&Holder::Thing(t(KX)), &t(KA));
     assert_eq!(w.len(), 3);
     assert_eq!((w[2].restored, w[2].explicit), (Some(R::Read), true), "{w:?}");
@@ -528,10 +498,10 @@ fn an_addendum_vouches_for_admin_only_content_only_by_admin() {
         commit(7, ms(5), KH, vec![grant(KA, &[], KX, Some(Grant::new(R::Write)), Some(&[]))]),
     ];
     let by = |signer, id| commit(id, ms(6), signer, vec![admin_only(KT, &[KA], DeltaClass::Addendum { entries: BTreeMap::from([(cid(7), Frontier::new([cid(4), cid(5)]))]) })]);
-    let p = Paths::evaluate(&recs(), BTreeSet::new(), &[base.clone(), vec![by(KN, 8)]].concat());
+    let p = Paths::evaluate(&recs(), &[base.clone(), vec![by(KN, 8)]].concat());
     assert_eq!(p.content(&WriteId(cid(4), 0)), Some(Content::Invalid));
     assert_eq!(p.content(&WriteId(cid(6), 0)), Some(Content::Valid(By::Held)));
-    let p = Paths::evaluate(&recs(), BTreeSet::new(), &[base, vec![by(KB, 8)]].concat());
+    let p = Paths::evaluate(&recs(), &[base, vec![by(KB, 8)]].concat());
     assert_eq!(p.content(&WriteId(cid(4), 0)), Some(Content::Valid(By::Vouched)));
     // a role-class delta is no content an addendum vouches for
     assert_eq!(p.content(&WriteId(cid(5), 0)), Some(Content::Invalid));
@@ -549,7 +519,7 @@ fn an_addendum_vouches_for_no_commit_carrying_a_purge_request() {
         commit(7, ms(5), KH, vec![grant(KA, &[], KX, None, Some(&[]))]),
         commit(8, ms(6), KB, vec![admin_only(KT, &[KA], DeltaClass::Addendum { entries: BTreeMap::from([(cid(7), Frontier::new([cid(4), cid(5)]))]) })]),
     ];
-    let p = Paths::evaluate(&recs(), BTreeSet::new(), &base);
+    let p = Paths::evaluate(&recs(), &base);
     assert_eq!(p.content(&WriteId(cid(4), 0)), Some(Content::Invalid));
     assert_eq!(p.content(&WriteId(cid(5), 0)), Some(Content::Valid(By::Vouched)));
 }
@@ -583,7 +553,7 @@ fn admins(who: &[u32]) -> Vec<Commit> {
 }
 
 fn verdicts(commits: &[Commit]) -> Paths {
-    Paths::evaluate(&recs(), BTreeSet::new(), commits)
+    Paths::evaluate(&recs(), commits)
 }
 
 // spec/permissions.md §5.2 Addenda: an addendum vouches only for a delta ordered before its
@@ -766,13 +736,13 @@ fn a_cuts_list_keeps_a_write_from_that_cut_alone() {
     w.grant(M, 4, &[], CT, A, Gone, &[]);
     let c = w.content(Z, 5, &[A], CT);
     let r = w.grant(H, 7, &[], A, Z, Gone, &[c]);
-    agree_all(&w, &[]);
-    agree_all(&w, &[r]);
-    assert_eq!(verdict(&w, &all(&w, &[]), c), Some(Content::Invalid));
+    agree_all(&w);
+    agree_all(&w);
+    assert_eq!(verdict(&w, &all(&w), c), Some(Content::Invalid));
     w.grant(H, 1, &[], A, B, Write, &[]);
     w.addendum(B, 8, &[A], CT, r, &[c]);
-    agree_all(&w, &[]);
-    assert_eq!(verdict(&w, &all(&w, &[]), c), Some(Content::Invalid));
+    agree_all(&w);
+    assert_eq!(verdict(&w, &all(&w), c), Some(Content::Invalid));
 }
 
 // spec/permissions.md §5.2 (content): Z's write, stamped after both removals and listed by both
@@ -787,8 +757,8 @@ fn a_write_after_two_cuts_stands_where_each_lists_it() {
         w.grant(M, 4, &[], CT, A, Gone, &[c]);
         let list = if both { vec![c] } else { vec![] };
         w.grant(H, 4, &[], A, Z, Gone, &list);
-        agree_all(&w, &[]);
-        assert_eq!(verdict(&w, &all(&w, &[]), c), Some(if both { Content::Valid(By::Listed) } else { Content::Invalid }), "both {both}");
+        agree_all(&w);
+        assert_eq!(verdict(&w, &all(&w), c), Some(if both { Content::Valid(By::Listed) } else { Content::Invalid }), "both {both}");
     }
 }
 
@@ -806,18 +776,18 @@ fn a_write_stands_only_where_every_later_cut_of_its_grant_answers_it() {
         let r1 = w.grant(H, 4, &[], A, Z, Gone, &list);
         w.grant(H, 5, &[], A, Z, Write, &[]);
         let r2 = w.grant(H, 6, &[], A, Z, Gone, &[]);
-        agree_all(&w, &[]);
-        assert_eq!(verdict(&w, &all(&w, &[]), c), Some(Content::Invalid));
+        agree_all(&w);
+        assert_eq!(verdict(&w, &all(&w), c), Some(Content::Invalid));
         let mut w1 = w.clone();
         w1.addendum(B, 7, &[], A, r1, &[c]);
-        agree_all(&w1, &[]);
-        assert_eq!(verdict(&w1, &all(&w1, &[]), c), Some(Content::Invalid), "listed {listed}");
+        agree_all(&w1);
+        assert_eq!(verdict(&w1, &all(&w1), c), Some(Content::Invalid), "listed {listed}");
         w.addendum(B, 7, &[], A, r2, &[c]);
-        agree_all(&w, &[]);
-        assert_eq!(verdict(&w, &all(&w, &[]), c), Some(if listed { Content::Valid(By::Vouched) } else { Content::Invalid }), "listed {listed}");
+        agree_all(&w);
+        assert_eq!(verdict(&w, &all(&w), c), Some(if listed { Content::Valid(By::Vouched) } else { Content::Invalid }), "listed {listed}");
         w.addendum(B, 7, &[], A, r1, &[c]);
-        agree_all(&w, &[]);
-        assert_eq!(verdict(&w, &all(&w, &[]), c), Some(Content::Valid(By::Vouched)), "listed {listed}");
+        agree_all(&w);
+        assert_eq!(verdict(&w, &all(&w), c), Some(Content::Valid(By::Vouched)), "listed {listed}");
     }
 }
 
@@ -829,8 +799,8 @@ fn a_list_gives_no_role_the_path_never_gave() {
     let c = w.content(Z, 1, &[], A);
     w.grant(H, 2, &[], A, Z, Write, &[]);
     w.grant(H, 4, &[], A, Z, Gone, &[c]);
-    agree_all(&w, &[]);
-    assert_eq!(verdict(&w, &all(&w, &[]), c), Some(Content::Invalid));
+    agree_all(&w);
+    assert_eq!(verdict(&w, &all(&w), c), Some(Content::Invalid));
 }
 
 // spec/permissions.md §5.2 (content): the grant before an answering cut is read at the write's
@@ -842,8 +812,8 @@ fn an_answered_cut_gives_back_only_what_the_grant_gave_at_the_write() {
         w.push(H, 1, &[], A, if until { Kind::set(Z, Write).until(3) } else { Kind::set(Z, Write) });
         let c = w.content(Z, 5, &[], A);
         w.grant(H, 2, &[], A, Z, Gone, &[c]);
-        agree_all(&w, &[]);
-        assert_eq!(verdict(&w, &all(&w, &[]), c), Some(if until { Content::Invalid } else { Content::Valid(By::Listed) }), "until {until}");
+        agree_all(&w);
+        assert_eq!(verdict(&w, &all(&w), c), Some(if until { Content::Invalid } else { Content::Valid(By::Listed) }), "until {until}");
     }
 }
 
@@ -859,9 +829,9 @@ fn a_second_cut_of_an_grant_answers_only_what_the_first_left_standing() {
     w.grant(H, 4, &[], A, Z, Write, &[]);
     let c1 = w.content(Z, 5, &[], A);
     w.grant(H, 6, &[], A, Z, Gone, &[c0, c1]);
-    agree_all(&w, &[]);
-    assert_eq!(verdict(&w, &all(&w, &[]), c0), Some(Content::Invalid));
-    assert_eq!(verdict(&w, &all(&w, &[]), c1), Some(Content::Valid(By::Listed)));
+    agree_all(&w);
+    assert_eq!(verdict(&w, &all(&w), c0), Some(Content::Invalid));
+    assert_eq!(verdict(&w, &all(&w), c1), Some(Content::Valid(By::Listed)));
 }
 
 // spec/permissions.md §5.2 (addenda): B's addendum against H's removal of Z keeps Z's write while
@@ -876,8 +846,8 @@ fn an_addendum_keeps_a_write_while_it_stands_against_its_witness_removal() {
         let r1 = w.grant(H, 4, &[], A, Z, Gone, &[]);
         let a = w.addendum(B, 5, &[], A, r1, &[c]);
         w.grant(H, 7, &[], A, B, Gone, &if listed { vec![a] } else { vec![] });
-        agree_all(&w, &[]);
-        assert_eq!(verdict(&w, &all(&w, &[]), c), Some(if listed { Content::Valid(By::Vouched) } else { Content::Invalid }), "listed {listed}");
+        agree_all(&w);
+        assert_eq!(verdict(&w, &all(&w), c), Some(if listed { Content::Valid(By::Vouched) } else { Content::Invalid }), "listed {listed}");
     }
 }
 
@@ -892,11 +862,11 @@ fn an_addendum_answers_the_cut_it_is_against_alone() {
     let rm = w.grant(M, 4, &[], CT, A, Gone, &[]);
     let rh = w.grant(H, 5, &[], A, Z, Gone, &[]);
     w.addendum(W, 6, &[], CT, rh, &[c]);
-    agree_all(&w, &[]);
-    assert_eq!(verdict(&w, &all(&w, &[]), c), Some(Content::Invalid));
+    agree_all(&w);
+    assert_eq!(verdict(&w, &all(&w), c), Some(Content::Invalid));
     w.addendum(W, 7, &[], CT, rm, &[c]);
-    agree_all(&w, &[]);
-    assert_eq!(verdict(&w, &all(&w, &[]), c), Some(Content::Valid(By::Vouched)));
+    agree_all(&w);
+    assert_eq!(verdict(&w, &all(&w), c), Some(Content::Valid(By::Vouched)));
 }
 
 // spec/permissions.md §5.2 (content): Z's one commit on CT through [A] and on A; M cuts (A, CT),
@@ -908,9 +878,9 @@ fn a_commits_parts_answer_the_cuts_of_their_own_paths() {
     w.grant(M, 4, &[], CT, A, Gone, &[]);
     let honest = w.through((Z, A), |_| true);
     w.grant(H, 5, &[], A, Z, Gone, &honest);
-    agree_all(&w, &[]);
-    assert_eq!(verdict(&w, &all(&w, &[]), parts[0]), Some(Content::Invalid));
-    assert_eq!(verdict(&w, &all(&w, &[]), parts[1]), Some(Content::Valid(By::Listed)));
+    agree_all(&w);
+    assert_eq!(verdict(&w, &all(&w), parts[0]), Some(Content::Invalid));
+    assert_eq!(verdict(&w, &all(&w), parts[1]), Some(Content::Valid(By::Listed)));
 }
 
 // spec/permissions.md §5.1 (the list): an entry in thing t's leaf names its commit's part on t
@@ -925,13 +895,13 @@ fn a_list_entry_names_its_part_on_its_leafs_thing_alone() {
     let (on_t1, on_a) = (parts[0], parts[1]);
     let mut w2 = w.clone();
     w.grant(H, 4, &[], A, Z, Gone, &[on_t1]);
-    agree_all(&w, &[]);
-    assert_eq!(verdict(&w, &all(&w, &[]), on_t1), Some(Content::Valid(By::Listed)));
-    assert_eq!(verdict(&w, &all(&w, &[]), on_a), Some(Content::Invalid));
+    agree_all(&w);
+    assert_eq!(verdict(&w, &all(&w), on_t1), Some(Content::Valid(By::Listed)));
+    assert_eq!(verdict(&w, &all(&w), on_a), Some(Content::Invalid));
     let honest = w2.through((Z, A), |_| true);
     w2.grant(H, 4, &[], A, Z, Gone, &honest);
-    agree_all(&w2, &[]);
-    assert_eq!(verdict(&w2, &all(&w2, &[]), on_a), Some(Content::Valid(By::Listed)));
+    agree_all(&w2);
+    assert_eq!(verdict(&w2, &all(&w2), on_a), Some(Content::Valid(By::Listed)));
 }
 
 // spec/permissions.md §5.1 (the list): the same for grant-class parts a lowering's audit drops: X's
@@ -947,6 +917,6 @@ fn a_list_entry_keeps_an_grant_class_part_on_its_leafs_thing_alone() {
         w.group(&[on_t1, on_a]);
         let list = if both { w.cut(&[on_t1, on_a]) } else { w.cut(&[on_t1]) };
         w.push(H, 4, &[], A, Kind::set(X, Gone).listing(list));
-        agree_all(&w, &[]);
+        agree_all(&w);
     }
 }

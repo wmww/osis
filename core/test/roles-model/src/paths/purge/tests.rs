@@ -13,8 +13,8 @@ fn base() -> World {
     w
 }
 
-fn read(w: &World, rules: &Rules, trust: &[Id]) -> Reading {
-    judge(w, rules, &View::all(w).trusting(trust))
+fn read(w: &World, rules: &Rules) -> Reading {
+    judge(w, rules, &View::all(w))
 }
 
 fn content(w: &mut World, n: Thing, t: u32, path: &[Thing], by: PurgeBy) -> Id {
@@ -35,10 +35,10 @@ fn a_request_holds_each_class_of_its_named_deltas_alone() {
     let own = content(&mut w, W, 2, &[], PurgeBy::AuthorOrAdmin);
     let any = content(&mut w, B, 2, &[A], PurgeBy::Writer);
     let by_w = w.request(W, 3, &[], T1, Names::Aspect);
-    assert_eq!(read(&w, &Rules::purging(), &[]).purged, Set::from([own, any]));
+    assert_eq!(read(&w, &Rules::purging()).purged, Set::from([own, any]));
     w.request(B, 4, &[A], T1, Names::Aspect);
-    assert_eq!(read(&w, &Rules::purging(), &[]).purged, Set::from([adm, other, own, any]));
-    assert!(read(&w, &Rules::fixed(), &[]).purged.is_empty(), "{by_w}");
+    assert_eq!(read(&w, &Rules::purging()).purged, Set::from([adm, other, own, any]));
+    assert!(read(&w, &Rules::fixed()).purged.is_empty(), "{by_w}");
 }
 
 /// A removed signer's backdated request by whole aspect, and its backdated destruction, take
@@ -52,11 +52,11 @@ fn a_removed_signers_backdated_request_or_destruction_takes_nothing() {
         let q = w.request(X, 5, &[A], T1, names);
         let r = w.grant(H, 6, &[], A, X, Gone, &[]);
         for trust in [vec![], vec![r]] {
-            assert!(read(&w, &Rules::purging(), &trust).purged.is_empty(), "{names:?} {trust:?}");
+            assert!(read(&w, &Rules::purging()).purged.is_empty(), "{names:?} {trust:?}");
         }
-        assert!(read(&w, &Rules { purge_at_key: true, ..Rules::purging() }, &[r]).purged.contains(&h), "{names:?}");
+        assert!(read(&w, &Rules { purge_at_key: true, ..Rules::purging() }).purged.contains(&h), "{names:?}");
         w.edit(r, |k| k.listing(BTreeMap::from([(T1, Set::from([q]))])));
-        assert!(read(&w, &Rules::purging(), &[r]).purged.contains(&h), "{names:?}");
+        assert!(read(&w, &Rules::purging()).purged.contains(&h), "{names:?}");
     }
 }
 
@@ -75,10 +75,10 @@ fn a_destruction_falls_with_a_later_cut_as_any_request() {
         let q = w.request(Z, 4, path, T1, Names::Destroy);
         let r = w.grant(H, 6, at, grant, Z, Gone, &[]);
         for trust in [vec![], vec![r]] {
-            assert!(!read(&w, &Rules::purging(), &trust).purged.contains(&h), "{on_thing} {trust:?}");
+            assert!(!read(&w, &Rules::purging()).purged.contains(&h), "{on_thing} {trust:?}");
         }
         w.edit(r, |k| k.listing(BTreeMap::from([(T1, Set::from([q]))])));
-        assert!(read(&w, &Rules::purging(), &[r]).purged.contains(&h), "{on_thing}");
+        assert!(read(&w, &Rules::purging()).purged.contains(&h), "{on_thing}");
     }
 }
 
@@ -90,7 +90,7 @@ fn a_destruction_falls_with_a_later_cut_as_any_request() {
 #[ignore = "notes/reference-models.md, paths 41: a purge request only a witness received in time falls"]
 fn repro_a_request_only_a_witness_received_stands() {
     let (w, h) = witnessed();
-    assert!(read(&w, &Rules::purging(), &[]).purged.contains(&h));
+    assert!(read(&w, &Rules::purging()).purged.contains(&h));
 }
 
 fn witnessed() -> (World, Id) {
@@ -110,7 +110,7 @@ fn an_addendum_by_a_holder_of_the_class_keeps_a_request() {
     let rules = Rules { purge_addenda: true, ..Rules::purging() };
     let (w, h) = witnessed();
     for trust in [vec![], vec![w.commits.len() - 2]] {
-        assert!(read(&w, &rules, &trust).purged.contains(&h), "{trust:?}");
+        assert!(read(&w, &rules).purged.contains(&h), "{trust:?}");
     }
     let mut w = base();
     let h = content(&mut w, H, 2, &[A], PurgeBy::Admin);
@@ -118,8 +118,8 @@ fn an_addendum_by_a_holder_of_the_class_keeps_a_request() {
     let q = w.request(X, 4, &[A], T1, Names::Aspect);
     let r = w.grant(H, 6, &[], A, X, Gone, &[]);
     w.addendum(W, 7, &[], T1, r, &[q]);
-    assert_eq!(read(&w, &rules, &[r]).purged, Set::from([any]));
-    assert!(!read(&w, &rules, &[r]).purged.contains(&h));
+    assert_eq!(read(&w, &rules).purged, Set::from([any]));
+    assert!(!read(&w, &rules).purged.contains(&h));
 }
 
 /// A request reaches a write a node holds only as a valid cover's copy (spec/commits.md §5 Purge,
@@ -135,7 +135,7 @@ fn a_request_reaches_the_copy_of_a_write_the_node_does_not_hold() {
     w.purge(B, 4, &[A], T1, B);
     let late = View::all(&w).without(&[d]);
     for (rules, copy) in [(Rules::purging(), true), (Rules::fixed(), false)] {
-        assert!(read(&w, &rules, &[]).purged.contains(&d));
+        assert!(read(&w, &rules).purged.contains(&d));
         let rd = judge(&w, &rules, &late);
         assert!(rd.copied.contains(&d));
         assert_eq!(rd.purged.contains(&d), copy);
@@ -157,8 +157,8 @@ fn an_own_cover_stands_while_its_removal_applies() {
         let r = w.grant(H, 6, &[], A, X, Gone, &[s]);
         // B lists what it received through (H, A): H's grants, and H's removal or not; never S
         let got: Vec<Id> = w.through((H, A), |i| i != s && (listed || i != r));
-        let rh = w.grant(B, 9, &[], A, H, Gone, &got);
-        let at_h = View::all(&w).without(&[x]).trusting(&[r, rh]);
+        w.grant(B, 9, &[], A, H, Gone, &got);
+        let at_h = View::all(&w).without(&[x]);
         let shows = |rules: &Rules| judge(&w, rules, &at_h).shows(x);
         assert_eq!(shows(&Rules::purging()), listed);
         assert!(!shows(&Rules { own_cover: false, ..Rules::purging() }));
@@ -178,9 +178,9 @@ fn an_own_cover_stands_while_its_removal_applies_whatever_it_takes_here() {
     w.own_cover(s);
     let r = w.grant(H, 6, &[], A, X, Gone, &[s]);
     let got: Vec<Id> = w.through((H, A), |i| i != s);
-    let rh = w.grant(B, 9, &[], A, H, Gone, &got);
+    w.grant(B, 9, &[], A, H, Gone, &got);
     // the grant of X (commit 0) not held: the removal applies and takes nothing
-    let v = View::all(&w).without(&[0, x]).trusting(&[r, rh]);
+    let v = View::all(&w).without(&[0, x]);
     let rd = judge(&w, &Rules::purging(), &v);
     assert!(rd.applied.contains(&r) && rd.valid.contains(&s) && rd.shows(x));
 }
@@ -196,7 +196,7 @@ fn an_own_cover_whose_path_gave_no_role_stands_by_nothing() {
     w.own_cover(s);
     w.grant(H, 6, &[], A, Z, Admin, &[]);
     let r = w.grant(Z, 7, &[], A, B, Gone, &[s, d]);
-    let rd = read(&w, &Rules::purging(), &[r]);
+    let rd = read(&w, &Rules::purging());
     assert!(rd.applied.contains(&r) && !rd.valid.contains(&s));
 }
 
@@ -215,7 +215,7 @@ fn a_request_made_after_the_removal_is_kept_by_no_witness() {
     // an honest addendum lists what its writer received by the removal's `ts`: the thief's request
     // made after it is in no honest addendum; a colluding writer's is a writer's word (as content)
     w.addendum(B, 7, &[A], T1, r, &[]);
-    assert!(!read(&w, &rules, &[r]).purged.contains(&h), "{q}");
+    assert!(!read(&w, &rules).purged.contains(&h), "{q}");
 }
 
 /// Purge worlds at small size: the draft's purge rules hold every

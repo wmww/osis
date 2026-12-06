@@ -15,7 +15,7 @@
 //! received the cover in time or not. The thief's moves: requests along [A] (backdated, made before
 //! the removal, racing it, or after) and along [A2], destructions along each, and a hidden write
 //! that a request names. Nodes: H, B, W, K, readers RD (T1) and LJ (T1, joining at 8: it holds
-//! only what was made from then, so earlier writes only as a cover's copies), N6 trusting nothing.
+//! only what was made from then, so earlier writes only as a cover's copies), N6 a reader holding everything.
 //! One world in four (`PSetup::o_cut`) adds a path with two cuts: X admin on ORG (M's), ORG admin
 //! on T1 (B's), B removing ORG from T1 at 3, the thief requesting or destroying along [ORG] from
 //! then, and M removing X from ORG at 6 listing everything X made through it.
@@ -130,9 +130,7 @@ impl PWorld {
         held
     }
     pub fn view_at(&self, n: Thing, t: Option<u32>) -> View {
-        let held = self.held_at(n, t);
-        let trust = if n == N6 { Set::new() } else { [Some(self.r), self.rh].into_iter().flatten().filter(|i| held.contains(i)).collect() };
-        View { held, leaves: None, trust }
+        View { held: self.held_at(n, t), leaves: None }
     }
     pub fn nodes(&self) -> [Thing; 7] {
         [H, B, W, K, RD, LJ, N6]

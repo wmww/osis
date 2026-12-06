@@ -51,8 +51,7 @@
 //!   default) a node syncing S that cannot stamp it deposits there the copies of the removals S's
 //!   required set takes over its holdings (a deposit is an entry readers judge by; it is
 //!   recomputed each round, so it leaves with the bodies it judges).
-//! - **Readers.** A reader holding one unit holds its entries and trusts what the world trusts
-//!   that it holds. A lowering's list is in the lowering (notes/write-path.md §2, E4): every
+//! - **Readers.** A reader holding one unit holds its entries. A lowering's list is in the lowering (notes/write-path.md §2, E4): every
 //!   copy carries it whole, so whoever holds a lowering reads its whole list (`Lists::Whole`; the
 //!   control `Lists::Unit` shows a reader only its unit's things' entries).
 //! - **Promoting** (`promotions`, `p8_promotions`): a reader promotes a body it judges valid after a
@@ -184,7 +183,6 @@ pub struct World {
     pub nodes: Vec<Node>,
     /// The node writing each commit.
     pub by: Vec<usize>,
-    pub trust: Set,
     /// `creation` of every commit (`creations_of`), with the commit and event counts it was
     /// computed at.
     pub creation_memo: std::sync::OnceLock<(usize, usize, Vec<Option<Id>>)>,
@@ -222,7 +220,7 @@ impl World {
     pub fn new(w: paths::World, sids: &[Thing]) -> World {
         let sids: Things = sids.iter().copied().collect();
         let units = sids.iter().map(|&s| (s, Things::from([s]))).collect();
-        World { w, rules: Rules::fixed(), sids, units, events: vec![], nodes: vec![], by: vec![], trust: Set::new(), creation_memo: Default::default(), opens: BTreeMap::new(), keysets: BTreeMap::new() }
+        World { w, rules: Rules::fixed(), sids, units, events: vec![], nodes: vec![], by: vec![], creation_memo: Default::default(), opens: BTreeMap::new(), keysets: BTreeMap::new() }
     }
     pub fn node(&mut self, honest: bool, syncs: &[Thing]) -> usize {
         self.nodes.push(Node { honest, syncs: syncs.iter().copied().collect(), stamps: None });
@@ -378,8 +376,7 @@ impl World {
         if ids.is_empty() {
             return Set::new();
         }
-        let trust = self.trust.intersection(h).copied().collect();
-        let seen = Seen { v: View { held: h.clone(), leaves: None, trust } };
+        let seen = Seen { v: View { held: h.clone(), leaves: None } };
         self.verdicts(&seen, &ids).into_iter().filter(|(_, v)| *v == Verdict::Valid).map(|(i, _)| i).collect()
     }
     /// Part `i`'s stated path is not known over `h`: its entry opens late (`World::opens`) and
@@ -428,8 +425,7 @@ impl World {
                 let cid = self.w.cid(i);
                 let applied = walks.entry(cid).or_insert_with(|| {
                     let held: Set = (0..n).filter(|&j| at[j] < at[cid]).collect();
-                    let trust = self.trust.intersection(&held).copied().collect();
-                    paths::judge(&self.w, &self.rules, &View { held, leaves: None, trust }).applied
+                    paths::judge(&self.w, &self.rules, &View { held, leaves: None }).applied
                 });
                 let last = applied.iter().copied().filter(|&j| self.w.sets(j) == Some(e)).max_by_key(|&j| self.w.key(j))?;
                 self.grant(last).then_some(last)
@@ -712,8 +708,7 @@ impl World {
         let mut memo = BTreeMap::new();
         let waiting: Set = s.v.held.iter().copied().filter(|&i| self.w.grant_class(i) && self.pend_with(&s.v.held, i, &mut memo)).collect();
         let held: Set = s.v.held.difference(&waiting).copied().collect();
-        let trust = s.v.trust.intersection(&held).copied().collect();
-        let rd = paths::judge(&self.w, &self.rules, &View { held, leaves: s.v.leaves.clone(), trust });
+        let rd = paths::judge(&self.w, &self.rules, &View { held, leaves: s.v.leaves.clone() });
         ids.iter()
             .map(|&i| {
                 let ok = if self.w.grant_class(i) { rd.applied.contains(&i) } else { rd.valid.contains(&i) || rd.copied.contains(&i) };
@@ -732,14 +727,12 @@ impl World {
             Lists::Whole => None,
             Lists::Unit => Some(unit.clone()),
         };
-        let trust = self.trust.intersection(&held).copied().collect();
-        Seen { v: View { held, leaves, trust } }
+        Seen { v: View { held, leaves } }
     }
     /// What the node holding everything written (and not forgotten) judges from.
     pub fn full(&self, st: &State, without: &Set) -> Seen {
         let held: Set = st.written.iter().copied().filter(|i| !st.forgotten.contains(i) && !without.contains(i)).collect();
-        let trust = self.trust.intersection(&held).copied().collect();
-        Seen { v: View { held, leaves: None, trust } }
+        Seen { v: View { held, leaves: None } }
     }
     /// The grant writes, written and not forgotten, that S's entries lack and no source of S holds:
     /// what lazy delivery has not brought S (notes/write-path.md §2, D1 to D3: evidence
@@ -800,21 +793,12 @@ impl World {
     /// only where their references agree (else the gap at one), and there P1 at each implies it:
     /// no check of its own.
     pub fn p1(&self, rule: &Rule, st: &State) -> Vec<Fail> {
-        self.p1_trusting(rule, st, &self.trust, "P1")
-    }
-    /// `p1` (`prop` naming its failures) for readers and references that trust `trust` (each what
-    /// of it it holds) in place of the world's: evidence carries no trust, so a reader trusting
-    /// otherwise must still hold everything its own walk reads.
-    pub fn p1_trusting(&self, rule: &Rule, st: &State, trust: &Set, prop: &'static str) -> Vec<Fail> {
-        let trusting = |mut s: Seen| {
-            s.v.trust = trust.intersection(&s.v.held).copied().collect();
-            s
-        };
+        let prop = "P1";
         let mut out = vec![];
         for &s in &self.sids {
             let owed = self.owed_bodies(st, s);
-            let fv = self.verdicts(&trusting(self.reference(rule, st, s, &Set::new())), &owed);
-            let v = trusting(self.reader(rule, st, s, &Set::new()));
+            let fv = self.verdicts(&self.reference(rule, st, s, &Set::new()), &owed);
+            let v = self.reader(rule, st, s, &Set::new());
             let rv = self.verdicts(&v, &owed.intersection(&v.v.held).copied().collect());
             for &i in &owed {
                 let r = rv.get(&i).copied();
@@ -1075,8 +1059,7 @@ impl World {
         let fv = self.verdicts(&full, &st.written);
         let ts = self.w.commits.iter().map(|c| c.ts).max().unwrap_or(0) + 1;
         let seen = |held: Set| {
-            let trust = self.trust.intersection(&held).copied().collect();
-            Seen { v: View { held, leaves: None, trust } }
+            Seen { v: View { held, leaves: None } }
         };
         let mut out = vec![];
         for &s in &self.sids {
@@ -1772,75 +1755,3 @@ pub fn cost_with(n: usize, k: usize, outside: usize, churn: usize, carried: usiz
 
 // ---- Story worlds (roles-model `paths` story under units) ----
 
-/// How a story world's things are put in units (`story_world`): each a crossing of a path thing
-/// or a written thing with a unit, from the start or by a retag after the removal.
-pub const STORY_UNITS: usize = 6;
-
-/// roles-model's stolen-node story (`paths::Sim`: may-grant grants, finalizes, `until`, covers, purges,
-/// addenda by the state-based rule, commits of several grant writes and of several
-/// things, self-removals, paths of two hops, a dependent written by descent)
-/// as an evidence world: its commits written in the order made, by the node of their signer (the
-/// thief's moves and every commit signed by X, whose device the thief holds, by one dishonest
-/// node), each node syncing what the story's does, readers trusting the honest removals. Units
-/// A, A2, ORG, T1, T2; D1, minted with T1, is in T1's unit (a dependent, no unit). `units`
-/// (`0..STORY_UNITS`) crosses things with units: 0 each alone; 1 ORG (on T2's paths) in T2's
-/// unit; 2 T1 (and D1) in A's unit (a path thing's unit holding the written thing); 3 ORG joining
-/// T2's unit after the removal; 4 ORG in T2's unit, leaving it after the removal; 5 T1 (and D1)
-/// in A2's unit, leaving it after the removal.
-pub fn story_world(sim: &paths::Sim, units: usize) -> World {
-    use paths::{A, A2, D1, ORG, T1, T2, X};
-    let mut w = World::new(sim.w.clone(), &[A, A2, ORG, T1, T2]);
-    w.member(D1, T1);
-    let mut node: BTreeMap<Thing, usize> = BTreeMap::new();
-    for (&n, things) in &sim.sync {
-        let syncs: Vec<Thing> = things.iter().copied().filter(|t| w.sids.contains(t)).collect();
-        node.insert(n, w.node(n != X, &syncs));
-    }
-    w.trust = sim.removals().into_iter().collect();
-    // the retag after the removal (`Sim`: tick 6)
-    let retag = |w: &mut World| match units {
-        3 => w.join(ORG, T2),
-        4 => w.leave(ORG, T2),
-        5 => {
-            w.leave(T1, A2);
-            w.leave(D1, A2);
-        }
-        _ => {}
-    };
-    match units {
-        1 | 4 => w.member(ORG, T2),
-        2 => {
-            w.member(T1, A);
-            w.member(D1, A);
-        }
-        5 => {
-            w.member(T1, A2);
-            w.member(D1, A2);
-        }
-        _ => {}
-    }
-    let mut order: Vec<Id> = (0..sim.w.commits.len()).collect();
-    order.sort_by_key(|&i| (sim.made[i], i));
-    w.by = vec![0; order.len()];
-    let mut retagged = false;
-    for i in order {
-        if !retagged && sim.made[i] > 6 {
-            retag(&mut w);
-            retagged = true;
-        }
-        let c = &sim.w.commits[i];
-        let signer = if sim.thief.contains_key(&i) { X } else { c.signer };
-        let n = *node.entry(signer).or_insert_with(|| {
-            w.nodes.push(Node { honest: signer != X, syncs: Things::new(), stamps: None });
-            w.nodes.len() - 1
-        });
-        let mine: Vec<Thing> = c.path.iter().copied().chain([c.on]).filter(|x| w.sids.contains(x)).collect();
-        w.nodes[n].syncs.extend(mine);
-        w.by[i] = n;
-        w.events.push(Ev::Write(i));
-    }
-    if !retagged {
-        retag(&mut w);
-    }
-    w
-}

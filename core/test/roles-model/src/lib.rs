@@ -187,12 +187,6 @@ pub fn family_any(total: usize, stride: usize, found: impl Fn(usize) -> bool + S
     any.into_inner()
 }
 
-/// A test's decimal `u64` environment variable (unset or empty: None).
-#[cfg(test)]
-pub(crate) fn env_u64(k: &str) -> Option<u64> {
-    std::env::var(k).ok().filter(|v| !v.is_empty()).map(|v| v.parse::<u64>().unwrap_or_else(|_| panic!("{k}={v:?} is not a decimal u64")))
-}
-
 #[cfg(test)]
 mod stride_tests {
     use super::*;

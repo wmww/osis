@@ -177,14 +177,14 @@ fn shuffled(w: &m::World, v: &m::View, seed: u64) -> Option<String> {
     for k in (1..order.len()).rev() {
         order.swap(k, rng.below(k + 1));
     }
-    let start = Tracked::new(Paths::new(&inp.records, inp.trust.clone()));
+    let start = Tracked::new(Paths::new(&inp.records));
     let mut t = start.clone();
     for c in &order {
         if let Some(d) = t.step(|p| p.add(std::slice::from_ref(c))) {
             return Some(format!("adding {:?}: {d}\n{}", c.id, m::tiny_trace(w)));
         }
     }
-    let scratch = reading(&Paths::evaluate(&inp.records, inp.trust.clone(), &inp.commits));
+    let scratch = reading(&Paths::evaluate(&inp.records, &inp.commits));
     if t.r != scratch {
         return Some("incremental and from scratch differ".to_string());
     }
@@ -236,7 +236,7 @@ fn changed_reaches_every_moved_delta_and_little_more() {
     for i in 0..200 {
         let (w, v) = super::content::world(i);
         let inp = input(&w, &v);
-        let mut t = Tracked::new(Paths::new(&inp.records, inp.trust.clone()));
+        let mut t = Tracked::new(Paths::new(&inp.records));
         for c in &inp.commits {
             let (before, ch) = t.update(|p| p.add(std::slice::from_ref(c)));
             let (j, m) = rejudged(&before, &t, &ch);
@@ -272,9 +272,9 @@ fn paths_incremental_agrees_large() {
 /// end as from scratch; from scratch as the model reads it.
 #[track_caller]
 pub(super) fn every_order(w: &m::World) {
-    super::agree_all(w, &[]);
+    super::agree_all(w);
     let inp = input(w, &m::View::all(w));
-    let scratch = reading(&Paths::evaluate(&inp.records, BTreeSet::new(), &inp.commits));
+    let scratch = reading(&Paths::evaluate(&inp.records, &inp.commits));
     in_every_order(&inp.records, &inp.commits, |t, order| assert!(t.r == scratch, "order {order:?}"));
 }
 
@@ -285,7 +285,7 @@ pub(super) fn in_every_order(records: &BTreeMap<Tid, Holder>, commits: &[Commit]
     let mut add = |t: &mut Tracked, order: &[usize], k: usize| {
         assert_eq!(t.step(|p| p.add(std::slice::from_ref(&commits[k]))), None, "order {order:?}, adding {k}");
     };
-    crate::common::every_order(commits.len(), Tracked::new(Paths::new(records, BTreeSet::new())), &mut add, &mut end);
+    crate::common::every_order(commits.len(), Tracked::new(Paths::new(records)), &mut add, &mut end);
 }
 
 // A commit arriving before a lowering's verdict undoes it: H removes B at 5, so B's removal of X
@@ -329,54 +329,15 @@ fn a_commit_far_before_a_void_lowering_flips_it() {
     every_order(&w);
 }
 
-// Switching the trust set reads as evaluating under the new one, and reports what changed: from
-// nothing to each held lowering and back.
-#[test]
-fn a_trust_switch_equals_evaluating_under_it() {
-    for &mode in &MODES[..2] {
-        for i in 0..100 {
-            let mut t = m::tiny_world(i, mode, &rules());
-            t.v.trust.clear();
-            let inp = input(&t.w, &t.v);
-            let lows: Vec<WriteId> = (0..t.w.commits.len()).filter(|&k| t.w.lowers(k).is_some() && !t.w.leave(k)).map(|k| inp.ids[&k]).collect();
-            let mut t = Tracked::new(Paths::evaluate(&inp.records, BTreeSet::new(), &inp.commits));
-            let none = t.r.clone();
-            for r in lows {
-                for trust in [BTreeSet::from([r]), BTreeSet::new()] {
-                    assert_eq!(t.step(|p| p.set_trust(trust.clone())), None, "world {i} {mode:?} trust {trust:?}");
-                    let scratch = if trust.is_empty() { none.clone() } else { reading(&Paths::evaluate(&inp.records, trust.clone(), &inp.commits)) };
-                    assert!(t.r == scratch, "world {i} {mode:?} trust {trust:?}");
-                }
-            }
-        }
-    }
-    // content worlds: verdicts, copies, purges and counting entries follow the trust set too
-    for i in 0..60 {
-        let (w, mut v) = super::content::world(i);
-        v.trust.clear();
-        let inp = input(&w, &v);
-        let lows: Vec<WriteId> = v.held.iter().filter(|&&k| w.lowers(k).is_some() && !w.leave(k)).map(|k| inp.ids[k]).collect();
-        let mut t = Tracked::new(Paths::evaluate(&inp.records, BTreeSet::new(), &inp.commits));
-        let none = t.r.clone();
-        for r in lows {
-            for trust in [BTreeSet::from([r]), BTreeSet::new()] {
-                assert_eq!(t.step(|p| p.set_trust(trust.clone())), None, "content world {i} trust {trust:?}");
-                let scratch = if trust.is_empty() { none.clone() } else { reading(&Paths::evaluate(&inp.records, trust.clone(), &inp.commits)) };
-                assert!(t.r == scratch, "content world {i} trust {trust:?}");
-            }
-        }
-    }
-}
 
 /// A view's commits added and forgotten one to three at a time at random (a commit forgotten
 /// while not held, added while held, forgotten and added again), each `Changed` checked; the end
-/// reads as from scratch over what is held (counting entries and void trusted writes too; the
-/// dispute set in one world in eight).
+/// reads as from scratch over what is held (counting entries too).
 fn forgetting(w: &m::World, v: &m::View, seed: u64) -> Option<String> {
     let inp = input(w, v);
     let n = inp.commits.len();
     let mut rng = Rng(seed);
-    let mut t = Tracked::new(Paths::new(&inp.records, inp.trust.clone()));
+    let mut t = Tracked::new(Paths::new(&inp.records));
     let mut held = vec![false; n];
     for step in 0..3 * n {
         let pick: Vec<usize> = (0..1 + rng.below(3)).map(|_| rng.below(n)).collect();
@@ -392,15 +353,8 @@ fn forgetting(w: &m::World, v: &m::View, seed: u64) -> Option<String> {
         }
     }
     let rest: Vec<Commit> = (0..n).filter(|&i| held[i]).map(|i| inp.commits[i].clone()).collect();
-    let mut scratch = Paths::evaluate(&inp.records, inp.trust.clone(), &rest);
-    let mut p = t.p;
-    if t.r != reading(&scratch) || p.void_trusted() != scratch.void_trusted() {
-        return Some(format!("forgetting and from scratch differ, held {held:?}\n{}", m::tiny_trace(w)));
-    }
-    if seed.is_multiple_of(8) && p.disputes() != scratch.disputes() {
-        return Some(format!("disputes differ after forgetting, held {held:?}\n{}", m::tiny_trace(w)));
-    }
-    None
+    let scratch = Paths::evaluate(&inp.records, &rest);
+    (t.r != reading(&scratch)).then(|| format!("forgetting and from scratch differ, held {held:?}\n{}", m::tiny_trace(w)))
 }
 
 /// A view seeing no frontier leaf: its commits added, then each commit updated with every leaf
@@ -412,7 +366,7 @@ fn leaves_arriving(w: &m::World, v: &m::View, seed: u64) -> Option<String> {
     let mut full = v.clone();
     full.leaves = None;
     let (a, b) = (input(w, &part), input(w, &full));
-    let mut t = Tracked::new(Paths::evaluate(&a.records, a.trust.clone(), &a.commits));
+    let mut t = Tracked::new(Paths::evaluate(&a.records, &a.commits));
     let mut rng = Rng(seed);
     let mut order: Vec<usize> = (0..b.commits.len()).collect();
     for k in (1..order.len()).rev() {
@@ -428,7 +382,7 @@ fn leaves_arriving(w: &m::World, v: &m::View, seed: u64) -> Option<String> {
         }
         rest = more;
     }
-    let scratch = Paths::evaluate(&b.records, b.trust.clone(), &b.commits);
+    let scratch = Paths::evaluate(&b.records, &b.commits);
     (t.r != reading(&scratch)).then(|| format!("updated and from scratch differ\n{}", m::tiny_trace(w)))
 }
 
@@ -503,16 +457,16 @@ fn a_verdict_kept_past_a_later_restart_would_misjudge() {
         every_order(&w);
         let n = w.commits.len();
         let inp = input(&w, &all);
-        let full = Tracked::new(Paths::evaluate(&inp.records, BTreeSet::new(), &inp.commits));
+        let full = Tracked::new(Paths::evaluate(&inp.records, &inp.commits));
         assert_eq!(full.p.status(&inp.ids[&q]) == Some(Status::Applied), variant < 2, "variant {variant}");
         for mask in 0u32..1 << n {
             let gone: Vec<usize> = (0..n).filter(|k| mask >> k & 1 == 1).collect();
             let kept: m::Set = (0..n).filter(|k| mask >> k & 1 == 0).collect();
-            super::agree(&w, &m::View { held: kept.clone(), leaves: None, trust: m::Set::new() });
+            super::agree(&w, &m::View { held: kept.clone(), leaves: None });
             let mut t = full.clone();
             assert_eq!(t.step(|p| p.forget(&gone.iter().map(|&k| inp.commits[k].id).collect::<Vec<_>>())), None, "variant {variant} forgetting {gone:?}");
             let rest: Vec<Commit> = (0..n).filter(|k| kept.contains(k)).map(|k| inp.commits[k].clone()).collect();
-            assert!(t.r == reading(&Paths::evaluate(&inp.records, BTreeSet::new(), &rest)), "variant {variant} forgetting {gone:?}");
+            assert!(t.r == reading(&Paths::evaluate(&inp.records, &rest)), "variant {variant} forgetting {gone:?}");
         }
     }
 }
@@ -520,8 +474,8 @@ fn a_verdict_kept_past_a_later_restart_would_misjudge() {
 // Draft §5.1 step 3 and step 5 (a commit's grant-class parts on a thing fall together; nothing is
 // undropped): X's one commit removes N5 from A (dropping N5's grant of Z) and lowers B to write;
 // H then removes X listing nothing (or listing X's commit), dropping both of X's lowerings, the
-// applied one's drop staying. Trusting nothing or H's removal: every arrival order and every
-// subset forgotten reads as from scratch and as the model.
+// applied one's drop staying. Every arrival order and every subset forgotten reads as from scratch
+// and as the model.
 #[test]
 fn two_lowerings_on_one_thing_fall_together_in_every_order_and_forget() {
     use m::{account, A, B, H, N5, X, Z};
@@ -536,26 +490,24 @@ fn two_lowerings_on_one_thing_fall_together_in_every_order_and_forget() {
         let low = w.grant(X, 5, &[], A, B, Write, &[]);
         w.group(&[out, low]);
         let list = if listed { vec![out] } else { vec![] };
-        let r = w.grant(H, 7, &[], A, X, Gone, &list);
+        w.grant(H, 7, &[], A, X, Gone, &list);
         every_order(&w);
-        for trust in [vec![], vec![r]] {
-            let all = m::View::all(&w).trusting(&trust);
-            let inp = input(&w, &all);
-            let n = inp.commits.len();
-            let full = Tracked::new(Paths::evaluate(&inp.records, inp.trust.clone(), &inp.commits));
-            for mask in 0u32..1 << n {
-                let gone: Vec<CommitId> = (0..n).filter(|k| mask >> k & 1 == 1).map(|k| inp.commits[k].id).collect();
-                let held: m::Set = all.held.iter().copied().filter(|&i| !gone.contains(&inp.ids[&i].0)).collect();
-                super::agree(&w, &m::View { held, leaves: None, trust: all.trust.clone() });
-                let mut t = full.clone();
-                assert_eq!(t.step(|p| p.forget(&gone)), None, "{listed} {trust:?} forgetting {gone:?}");
-                let rest: Vec<Commit> = inp.commits.iter().filter(|c| !gone.contains(&c.id)).cloned().collect();
-                assert!(t.r == reading(&Paths::evaluate(&inp.records, inp.trust.clone(), &rest)), "{listed} {trust:?} forgetting {gone:?}");
-            }
-            let st = |i| full.p.status(&inp.ids[&i]);
-            let fallen = if listed { Status::Applied } else { Status::Dropped };
-            assert_eq!((st(out), st(low)), (Some(fallen), Some(fallen)), "{listed} {trust:?}");
+        let all = m::View::all(&w);
+        let inp = input(&w, &all);
+        let n = inp.commits.len();
+        let full = Tracked::new(Paths::evaluate(&inp.records, &inp.commits));
+        for mask in 0u32..1 << n {
+            let gone: Vec<CommitId> = (0..n).filter(|k| mask >> k & 1 == 1).map(|k| inp.commits[k].id).collect();
+            let held: m::Set = all.held.iter().copied().filter(|&i| !gone.contains(&inp.ids[&i].0)).collect();
+            super::agree(&w, &m::View { held, leaves: None });
+            let mut t = full.clone();
+            assert_eq!(t.step(|p| p.forget(&gone)), None, "{listed} forgetting {gone:?}");
+            let rest: Vec<Commit> = inp.commits.iter().filter(|c| !gone.contains(&c.id)).cloned().collect();
+            assert!(t.r == reading(&Paths::evaluate(&inp.records, &rest)), "{listed} forgetting {gone:?}");
         }
+        let st = |i| full.p.status(&inp.ids[&i]);
+        let fallen = if listed { Status::Applied } else { Status::Dropped };
+        assert_eq!((st(out), st(low)), (Some(fallen), Some(fallen)), "{listed}");
     }
 }
 

@@ -9,16 +9,15 @@ use super::{diff, rules};
 use crate::common::{seeded, sharded};
 use roles_model::paths as m;
 
-/// Purge worlds `start..start + n` at every node (disputes in one world in ten); the failures,
-/// at most three.
-pub fn run(start: u64, n: u64, disputes: bool) -> Vec<String> {
+/// Purge worlds `start..start + n` at every node; the failures, at most three.
+pub fn run(start: u64, n: u64) -> Vec<String> {
     let mut fails = vec![];
     for i in start..start + n {
         let pw = m::purge_world(i, &rules());
         for node in pw.nodes() {
             let v = pw.view_at(node, None);
-            if let Some(d) = diff(&pw.w, &v, disputes && i % 10 == 0) {
-                fails.push(format!("purge world {i} node {node}: {d}\nheld {:?} trust {:?}\n{}", v.held, v.trust, m::purge_trace(&pw)));
+            if let Some(d) = diff(&pw.w, &v) {
+                fails.push(format!("purge world {i} node {node}: {d}\nheld {:?}\n{}", v.held, m::purge_trace(&pw)));
                 if fails.len() >= 3 {
                     return fails;
                 }
@@ -32,7 +31,7 @@ pub fn run(start: u64, n: u64, disputes: bool) -> Vec<String> {
 #[test]
 #[ignore = "property"]
 fn paths_purge_agree_plain() {
-    let f = run(0, 300, true);
+    let f = run(0, 300);
     assert!(f.is_empty(), "{}", f.join("\n"));
 }
 
@@ -40,6 +39,6 @@ fn paths_purge_agree_plain() {
 #[test]
 #[ignore = "property"]
 fn paths_purge_agree_large() {
-    let f: Vec<String> = sharded(100_000, 0x5eed_0a1e, |n, seed| run(seeded(seed) % (1 << 40), n, true)).concat();
+    let f: Vec<String> = sharded(100_000, 0x5eed_0a1e, |n, seed| run(seeded(seed) % (1 << 40), n)).concat();
     assert!(f.is_empty(), "{}", f.join("\n"));
 }

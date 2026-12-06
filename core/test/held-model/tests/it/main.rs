@@ -19,7 +19,6 @@ mod spec_thing_history;
 mod spec_edits;
 mod spec_evidence;
 mod spec_grants;
-mod spec_story;
 mod spec_delivery;
 mod spec_gaps;
 mod spec_joint;

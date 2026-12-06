@@ -107,20 +107,16 @@ pub fn world(i: u64) -> (World, View) {
         let gone: Vec<Id> = (0..w.commits.len()).filter(|_| rng.below(4) == 0).collect();
         v = v.without(&gone);
     }
-    let lows: Vec<Id> = v.held.iter().copied().filter(|&k| w.lowers(k).is_some()).collect();
-    if i.is_multiple_of(3) && !lows.is_empty() {
-        v.trust.insert(lows[(i / 3) as usize % lows.len()]);
-    }
     (w, v)
 }
 
 /// Content worlds `start..start + n`; the failures, at most three.
-pub fn run(start: u64, n: u64, disputes: bool) -> Vec<String> {
+pub fn run(start: u64, n: u64) -> Vec<String> {
     let mut fails = vec![];
     for i in start..start + n {
         let (w, v) = world(i);
-        if let Some(d) = diff(&w, &v, disputes) {
-            fails.push(format!("content world {i}: {d}\nheld {:?} trust {:?}\n{}", v.held, v.trust, m::tiny_trace(&w)));
+        if let Some(d) = diff(&w, &v) {
+            fails.push(format!("content world {i}: {d}\nheld {:?}\n{}", v.held, m::tiny_trace(&w)));
             if fails.len() >= 3 {
                 return fails;
             }
@@ -130,13 +126,13 @@ pub fn run(start: u64, n: u64, disputes: bool) -> Vec<String> {
 }
 
 // spec/permissions.md §5.2: the walk reads small worlds of content, addenda, covers and
-// purges as the model does, disputes included in a share.
+// purges as the model does.
 #[test]
 #[ignore = "property"]
 fn paths_content_agree_plain() {
-    let f = run(0, 60, true);
+    let f = run(0, 60);
     assert!(f.is_empty(), "{}", f.join("\n"));
-    let f = run(60, 600, false);
+    let f = run(60, 600);
     assert!(f.is_empty(), "{}", f.join("\n"));
 }
 
@@ -146,8 +142,8 @@ fn paths_content_agree_plain() {
 fn paths_content_agree_large() {
     let f: Vec<String> = sharded(200_000, 0x5eed_0a1c, |n, seed| {
         let start = seeded(seed) % (1 << 40);
-        let mut f = run(start, n / 10, true);
-        f.extend(run(start + n, n - n / 10, false));
+        let mut f = run(start, n / 10);
+        f.extend(run(start + n, n - n / 10));
         f
     })
     .concat();

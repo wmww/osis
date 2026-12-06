@@ -8,20 +8,16 @@
 //! The world: A minted with N1 (its record grant), N1 granting N2 admin and N3 a role, then a few
 //! grant writes on A by any of the three (removals, lowerings, re-grants, self-removals, any `ts`,
 //! each writer's frontier honest over a random part of what came before). V holds an
-//! evidence-closed part of them, taken in batches in a random order, its sides recorded as it
-//! takes them (Sides, held first). The prover holds every commit and picks any copies V lacks.
+//! evidence-closed part of them, taken in batches in a random order. The prover holds every commit and picks any copies V lacks.
 //! A holds write on S.
 //!
 //! Rules (`ProofRules`): `spec`, with `guard` (a reading in which the copies
-//! undo a lowering V's own reading applies proves nothing: `undone`), `receipt` (the copies judged
-//! with the sides taking them in would record) and `j_path` (the proven role reads a proven thing at the role
+//! undo a lowering V's own reading applies proves nothing: `undone`) and `j_path` (the proven role reads a proven thing at the role
 //! its claimed path gives: the least of the path's role and the claimed thing's role on S); the
-//! control `draft`, without the three.
+//! control `draft`, without the two.
 //! Properties, each a message kind:
 //! - `revive`: a proof never stands on a reading in which its copies undo a lowering the
 //!   verifier's own reading applies (spec/sync-opens.md §2: a removal on the path ends it).
-//! - `receipt`: a proof proves nothing taking its copies in would not (the reading after receiving
-//!   them, sides recorded as on any receipt).
 //! - `own` (liveness): with no copies the proof is the verifier's own reading.
 //! - `fresh` (liveness): a verifier holding no grant write on the claimed grant proves a member by
 //!   honest copies (every grant write on that grant, evidence closed) wherever its reading of
@@ -47,17 +43,16 @@ pub const ON_S: Role = Role::Write;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ProofRules {
     pub guard: bool,
-    pub receipt: bool,
     pub j_path: bool,
 }
 
 impl ProofRules {
-    /// The control: spec/sync-opens.md §2 and §4 without the guard, receipt and the path's role.
+    /// The control: spec/sync-opens.md §2 and §4 without the guard and the path's role.
     pub fn draft() -> ProofRules {
-        ProofRules { guard: false, receipt: false, j_path: false }
+        ProofRules { guard: false, j_path: false }
     }
     pub fn spec() -> ProofRules {
-        ProofRules { guard: true, receipt: true, j_path: true }
+        ProofRules { guard: true, j_path: true }
     }
     pub fn named(mode: &str) -> Option<ProofRules> {
         let f = ProofRules::spec();
@@ -66,7 +61,6 @@ impl ProofRules {
             "" => f,
             "-draft" => ProofRules::draft(),
             "-no-guard" => ProofRules { guard: false, ..f },
-            "-no-receipt" => ProofRules { receipt: false, ..f },
             "-no-j" => ProofRules { j_path: false, ..f },
             _ => return None,
         })
@@ -191,60 +185,26 @@ pub fn proof_family(mut k: usize) -> ProofWorld {
     ProofWorld { batches: batches(&w, &picked, &picked, &order, |_| true), w }
 }
 
-/// V's trust set after taking in `batches` one by one (Sides, held first: a held lowering its
-/// reading applied, no side in its fight yet, whose seed a batch brings, is recorded). V writes
-/// nothing, so it has no own sides.
-pub fn sides_after(w: &World, rules: &Rules, held: &Set, trust: &Set, batch: &Set) -> Set {
-    let now: Set = held.union(batch).copied().collect();
-    let v_now = View { held: now, leaves: None, trust: Set::new() };
-    let seeds_of = seeds_once(w, rules, &v_now);
-    let before = judge(w, rules, &View { held: held.clone(), leaves: None, trust: trust.clone() });
-    let mut t = trust.clone();
-    for &r in held {
-        if trust.contains(&r) || !candidate(w, rules, r) || !before.applied.contains(&r) || before.by_flag.contains(&r) {
-            continue;
-        }
-        if trust.iter().any(|&l| against_by(w, rules, r, l, &seeds_of)) {
-            continue;
-        }
-        if seeds_of(r).iter().any(|j| batch.contains(j)) {
-            t.insert(r);
-        }
-    }
-    t
-}
-
-pub fn trust_of(w: &World, rules: &Rules, batches: &[Set]) -> Set {
-    let (mut held, mut trust) = (Set::new(), Set::new());
-    for b in batches {
-        trust = sides_after(w, rules, &held, &trust, b);
-        held.extend(b);
-    }
-    trust
-}
-
 /// The role P's claimed path [P, A] gives in a reading (its key hop stands at admin: no key
 /// writes here).
 pub fn path_role(rd: &Reading, p: Thing) -> Role {
     rd.role(p, A)
 }
 
-/// What a proof of P with copies `c` proves at V (held `held`, trust `trust`): the role its path
-/// gives, None for nothing.
-pub fn proven(w: &World, rules: &Rules, pr: ProofRules, held: &Set, trust: &Set, own: &Reading, p: Thing, c: &Set) -> Role {
-    let rd = proof_reading(w, rules, pr, held, trust, c);
+/// What a proof of P with copies `c` proves at V (held `held`): the role its path gives, None for
+/// nothing.
+pub fn proven(w: &World, rules: &Rules, pr: ProofRules, held: &Set, own: &Reading, p: Thing, c: &Set) -> Role {
+    let rd = proof_reading(w, rules, held, c);
     if pr.guard && !undone(w, own, &rd).is_empty() {
         return Role::None;
     }
     path_role(&rd, p)
 }
 
-/// The reading a proof is judged on: what V holds with the copies, under V's trust set, or
-/// (`receipt`) the one taking them in would record.
-pub fn proof_reading(w: &World, rules: &Rules, pr: ProofRules, held: &Set, trust: &Set, c: &Set) -> Reading {
+/// The reading a proof is judged on: what V holds with the copies.
+pub fn proof_reading(w: &World, rules: &Rules, held: &Set, c: &Set) -> Reading {
     let all: Set = held.union(c).copied().collect();
-    let trust = if pr.receipt { sides_after(w, rules, held, trust, c) } else { trust.clone() };
-    judge(w, rules, &View { held: all, leaves: None, trust })
+    judge(w, rules, &View { held: all, leaves: None })
 }
 
 /// The lowerings (grant writes giving below admin at their `ts`, spec/permissions.md §5.1) V's own
@@ -280,11 +240,10 @@ pub fn proof_check(m: &ProofWorld, pr: ProofRules, st: &mut ProofStats, rng: &mu
     let w = &m.w;
     let rules = Rules::fixed();
     let held = m.held();
-    let trust = trust_of(w, &rules, &m.batches);
-    let own = judge(w, &rules, &View { held: held.clone(), leaves: None, trust: trust.clone() });
+    let own = judge(w, &rules, &View { held: held.clone(), leaves: None });
     let missing: Vec<Id> = (0..w.commits.len()).filter(|i| !held.contains(i)).collect();
     let all: Set = (0..w.commits.len()).collect();
-    let everything = judge(w, &rules, &View { held: all.clone(), leaves: None, trust: trust_of(w, &rules, &[held.clone(), all.difference(&held).copied().collect()]) });
+    let everything = judge(w, &rules, &View { held: all.clone(), leaves: None });
     let copies: Vec<Set> = if missing.len() <= 7 {
         (0..1usize << missing.len()).map(|b| missing.iter().enumerate().filter(|(k, _)| b >> k & 1 == 1).map(|(_, &i)| i).collect()).collect()
     } else {
@@ -294,19 +253,13 @@ pub fn proof_check(m: &ProofWorld, pr: ProofRules, st: &mut ProofStats, rng: &mu
     let mut fails = vec![];
     for p in NODES {
         for c in &copies {
-            let got = proven(w, &rules, pr, &held, &trust, &own, p, c);
+            let got = proven(w, &rules, pr, &held, &own, p, c);
             st.count("proofs", 1);
-            let with: Set = held.union(c).copied().collect();
-            let rd = proof_reading(w, &rules, pr, &held, &trust, c);
+            let rd = proof_reading(w, &rules, &held, c);
             // revive: no lowering V's own reading applies is undone where the proof stands
             let undone = undone(w, &own, &rd);
             if got > Role::None && !undone.is_empty() {
                 fails.push(format!("revive: P {p} proven {got:?} with copies {c:?}, undoing {undone:?} V's own reading applies"));
-            }
-            // receipt: no more than taking the copies in proves
-            let recv = judge(w, &rules, &View { held: with, leaves: None, trust: sides_after(w, &rules, &held, &trust, c) });
-            if got > Role::None && path_role(&recv, p) == Role::None {
-                fails.push(format!("receipt: P {p} proven {got:?} with copies {c:?}; taken in, they prove nothing"));
             }
             if c.is_empty() && got != path_role(&own, p) {
                 fails.push(format!("own: P {p} with no copies proven {got:?}, V's own reading {:?}", path_role(&own, p)));
@@ -329,9 +282,9 @@ pub fn proof_check(m: &ProofWorld, pr: ProofRules, st: &mut ProofStats, rng: &mu
         let on_grant: Set = (0..w.commits.len()).filter(|&i| w.sets(i) == Some((p, A))).collect();
         if p != N1 && on_grant.is_disjoint(&held) {
             let honest: Set = evidence(w, &on_grant, &all).difference(&held).copied().collect();
-            let got = proven(w, &rules, pr, &held, &trust, &own, p, &honest);
+            let got = proven(w, &rules, pr, &held, &own, p, &honest);
             let want = path_role(&everything, p);
-            let rd = proof_reading(w, &rules, pr, &held, &trust, &honest);
+            let rd = proof_reading(w, &rules, &held, &honest);
             st.count("fresh", 1);
             if want > Role::None && got == Role::None && undone(w, &own, &rd).is_empty() {
                 fails.push(format!("fresh: P {p} by honest copies {honest:?} proves nothing; everything gives {want:?}"));
@@ -339,11 +292,10 @@ pub fn proof_check(m: &ProofWorld, pr: ProofRules, st: &mut ProofStats, rng: &mu
             if want > Role::None && got == Role::None && !undone(w, &own, &rd).is_empty() {
                 st.count("waits", 1);
                 let later = evidence(w, &held, &all);
-                let t2 = sides_after(w, &rules, &held, &trust, &later.difference(&held).copied().collect());
-                let own2 = judge(w, &rules, &View { held: later.clone(), leaves: None, trust: t2.clone() });
+                let own2 = judge(w, &rules, &View { held: later.clone(), leaves: None });
                 let honest2: Set = honest.difference(&later).copied().collect();
-                let got2 = proven(w, &rules, pr, &later, &t2, &own2, p, &honest2);
-                let want2 = path_role(&judge(w, &rules, &View { held: later.union(&honest2).copied().collect(), leaves: None, trust: t2 }), p);
+                let got2 = proven(w, &rules, pr, &later, &own2, p, &honest2);
+                let want2 = path_role(&judge(w, &rules, &View { held: later.union(&honest2).copied().collect(), leaves: None }), p);
                 if got2 != want2 {
                     fails.push(format!("waits: P {p} by honest copies {honest:?} denied; with V's own evidence {later:?} proven {got2:?}, its reading {want2:?}"));
                 }
@@ -398,10 +350,10 @@ pub fn proof_trace(m: &ProofWorld) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use Role::{Admin, None as Gone};
+    use Role::Admin;
 
-    fn own(w: &World, held: &Set, trust: &Set) -> Reading {
-        judge(w, &Rules::fixed(), &View { held: held.clone(), leaves: None, trust: trust.clone() })
+    fn own(w: &World, held: &Set) -> Reading {
+        judge(w, &Rules::fixed(), &View { held: held.clone(), leaves: None })
     }
 
     // spec: sync-opens.md §2 Connection proofs
@@ -409,72 +361,14 @@ mod tests {
     fn a_mint_admin_proves_its_account_by_the_record_grant() {
         let w = setup(Admin);
         let held: Set = (0..2).collect();
-        let rd = own(&w, &held, &Set::new());
+        let rd = own(&w, &held);
         for p in NODES {
-            assert_eq!(proven(&w, &Rules::fixed(), ProofRules::spec(), &held, &Set::new(), &rd, p, &Set::new()), Admin, "{p}");
+            assert_eq!(proven(&w, &Rules::fixed(), ProofRules::spec(), &held, &rd, p, &Set::new()), Admin, "{p}");
         }
     }
 
-    /// The removed node's own counter-removal, carried as a copy: V holds N2's removal of N1 at 5
-    /// (applied); N1 carries its removal of N2 at 3, made after it learned of its own. As written
-    /// (copies judged beside what V holds, no side recorded) N2's removal holds no role and N1 is A
-    /// again; taken in by sync, V would record N2's removal as trusted (held first) and N1 stays
-    /// removed. The guard keeps V's own lowering.
-    #[test]
-    fn a_removed_node_carrying_its_counter_removal_proves_nothing() {
-        let mut w = setup(Admin);
-        let r = write(&mut w, N2, 5, N1, Gone, &|_| true);
-        let x = write(&mut w, N1, 3, N2, Gone, &|i| i != r);
-        let held: Set = [0, 1, r].into();
-        let trust = trust_of(&w, &Rules::fixed(), &[held.clone()]);
-        let rd = own(&w, &held, &trust);
-        assert_eq!(path_role(&rd, N1), Gone);
-        let c: Set = [x].into();
-        assert_eq!(proven(&w, &Rules::fixed(), ProofRules::draft(), &held, &trust, &rd, N1, &c), Admin, "as written");
-        assert_eq!(proven(&w, &Rules::fixed(), ProofRules { receipt: true, ..ProofRules::draft() }, &held, &trust, &rd, N1, &c), Gone, "taken in");
-        assert_eq!(proven(&w, &Rules::fixed(), ProofRules::spec(), &held, &trust, &rd, N1, &c), Gone, "fixed");
-    }
 
-    /// A third party's removal of the remover, cherry-picked: N3 removed N2 at 3, but N1 had
-    /// removed N3 at 2 (so N3's removal holds no role, and N2's removal of N1 at 5 applies). V holds
-    /// N2's removal alone; N1 carries N3's removal and not its own of N3. No side helps (N3's
-    /// removal is no seed of N2's): received or not, N1 is A again until V holds N1's removal of
-    /// N3, which nothing brings it (the copies are kept with the connection alone).
-    #[test]
-    fn a_cherry_picked_removal_of_the_remover_proves_nothing() {
-        let mut w = setup(Admin);
-        let wn = write(&mut w, N1, 2, N3, Gone, &|_| true);
-        let z = write(&mut w, N3, 3, N2, Gone, &|i| i != wn);
-        let r = write(&mut w, N2, 5, N1, Gone, &|i| i < 2);
-        let held: Set = [0, 1, r].into();
-        let trust = trust_of(&w, &Rules::fixed(), &[held.clone()]);
-        let rd = own(&w, &held, &trust);
-        let all = judge(&w, &Rules::fixed(), &View::all(&w));
-        assert_eq!((path_role(&rd, N1), path_role(&all, N1)), (Gone, Gone));
-        let c: Set = [z].into();
-        let recv = ProofRules { receipt: true, guard: false, j_path: true };
-        assert_eq!(proven(&w, &Rules::fixed(), recv, &held, &trust, &rd, N1, &c), Admin, "taken in");
-        assert_eq!(proven(&w, &Rules::fixed(), ProofRules::spec(), &held, &trust, &rd, N1, &c), Gone, "fixed");
-    }
 
-    /// Copies judged with the sides taking them in records (control `-no-receipt`): N1's removal of N3
-    /// at 4 is a seed of N2's lowering of N1 at 5 that V's reading applies; taken in, V sides with
-    /// the lowering and N3 keeps read. Judged under V's trust set as it stands, the copies prove N3
-    /// nothing until V receives the removal by sync, which no unit V syncs may carry.
-    #[test]
-    fn honest_copies_are_judged_with_the_sides_their_receipt_records() {
-        let mut w = setup(Role::Read);
-        w.grant(N2, 5, &[], A, N1, Role::Read, &[0, 1]);
-        let rm = w.grant(N1, 4, &[], A, N3, Gone, &[]);
-        w.grant(N1, 2, &[], A, N2, Admin, &[]);
-        w.grant(N2, 4, &[], A, N1, Role::Read, &[0, 1, 3, 4]);
-        let held: Set = [0, 2, 4, 5].into();
-        let trust = trust_of(&w, &Rules::fixed(), &[[4].into(), [0].into(), [2, 5].into()]);
-        let rd = own(&w, &held, &trust);
-        let c: Set = [1, rm].into();
-        assert_eq!(proven(&w, &Rules::fixed(), ProofRules::spec(), &held, &trust, &rd, N3, &c), Role::Read);
-        assert_eq!(proven(&w, &Rules::fixed(), ProofRules { receipt: false, ..ProofRules::spec() }, &held, &trust, &rd, N3, &c), Gone);
-    }
 
     /// Without `j_path` the proven role is the proven thing's role on S whatever the path gives: N3 holding read on A is
     /// trusted as a writer of S.

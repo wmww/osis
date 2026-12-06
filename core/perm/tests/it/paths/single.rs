@@ -19,9 +19,9 @@ use roles_model::Rng;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Where the walk by components and the single walk read `commits` otherwise (statuses,
-/// histories, finals, verdicts, copies, purges, first points, counting entries, void trusted
-/// writes, and with `disputes` the dispute set): the first difference.
-pub(super) fn differs(a: &mut Paths, b: &mut Paths, disputes: bool) -> Option<String> {
+/// histories, finals, verdicts, copies, purges, first points, counting entries): the first
+/// difference.
+pub(super) fn differs(a: &mut Paths, b: &mut Paths) -> Option<String> {
     if reading(a) != reading(b) {
         let (ra, rb) = (reading(a), reading(b));
         let what = if ra.0 != rb.0 {
@@ -34,54 +34,40 @@ pub(super) fn differs(a: &mut Paths, b: &mut Paths, disputes: bool) -> Option<St
         };
         return Some(what);
     }
-    if a.void_trusted() != b.void_trusted() {
-        return Some(format!("void trusted {:?} / {:?}", a.void_trusted(), b.void_trusted()));
-    }
-    if disputes {
-        let (da, db) = (a.disputes(), b.disputes());
-        if da != db {
-            return Some(format!("disputes {da:?} / {db:?}"));
-        }
-        // the switches leave the reading as it was
-        if differs(a, b, false).is_some() {
-            return Some("the reading after disputes".into());
-        }
-    }
     None
 }
 
 /// `commits` from scratch, in a shuffled arrival, and with a shuffled half forgotten: the walk by
 /// components against the single walk of the same held set.
-pub(super) fn alike(records: &BTreeMap<Tid, Holder>, trust: &BTreeSet<WriteId>, commits: &[Commit], seed: u64, disputes: bool) -> Option<String> {
-    let mut one = Paths::single(records, trust.clone());
+pub(super) fn alike(records: &BTreeMap<Tid, Holder>, commits: &[Commit], seed: u64) -> Option<String> {
+    let mut one = Paths::single(records);
     one.add(commits);
-    let mut by = Paths::evaluate(records, trust.clone(), commits);
-    if let Some(d) = differs(&mut by, &mut one, disputes) {
+    let mut by = Paths::evaluate(records, commits);
+    if let Some(d) = differs(&mut by, &mut one) {
         return Some(format!("from scratch: {d}"));
     }
     let mut rng = Rng(seed);
     let order = rng.perm(commits.len());
-    let mut p = Paths::new(records, trust.clone());
+    let mut p = Paths::new(records);
     for &k in &order {
         p.add(std::slice::from_ref(&commits[k]));
     }
-    if let Some(d) = differs(&mut p, &mut one, false) {
+    if let Some(d) = differs(&mut p, &mut one) {
         return Some(format!("arrival {order:?}: {d}"));
     }
     let gone: Vec<usize> = order.iter().copied().filter(|&k| k % 2 == seed as usize % 2).collect();
     p.forget(&gone.iter().map(|&k| commits[k].id).collect::<Vec<_>>());
     let rest: Vec<Commit> = (0..commits.len()).filter(|k| !gone.contains(k)).map(|k| commits[k].clone()).collect();
-    let mut one = Paths::single(records, trust.clone());
+    let mut one = Paths::single(records);
     one.add(&rest);
-    differs(&mut p, &mut one, disputes).map(|d| format!("forgetting {gone:?}: {d}"))
+    differs(&mut p, &mut one).map(|d| format!("forgetting {gone:?}: {d}"))
 }
 
-/// A comparison of two walks over `(records, trust, commits, seed, disputes)`: the first
-/// difference.
-pub(super) type Alike = fn(&BTreeMap<Tid, Holder>, &BTreeSet<WriteId>, &[Commit], u64, bool) -> Option<String>;
+/// A comparison of two walks over `(records, commits, seed)`: the first difference.
+pub(super) type Alike = fn(&BTreeMap<Tid, Holder>, &[Commit], u64) -> Option<String>;
 
-/// `alike` over tiny worlds of every kind, story worlds at every node, content worlds and soups
-/// from `start`: the failures, at most three.
+/// `alike` over tiny worlds of every kind, content worlds and soups from `start`: the failures,
+/// at most three.
 pub(super) fn run(start: u64, n: u64, alike: Alike) -> Vec<String> {
     let mut fails = vec![];
     let mut note = |f: Option<String>, what: &dyn Fn() -> String| {
@@ -93,33 +79,16 @@ pub(super) fn run(start: u64, n: u64, alike: Alike) -> Vec<String> {
         for i in start..start + n {
             let t = m::tiny_world(i, mode, &rules());
             let inp = input(&t.w, &t.v);
-            note(alike(&inp.records, &inp.trust, &inp.commits, i, i % 4 == 0), &|| format!("tiny {mode:?} world {i}\n{}", m::tiny_trace(&t.w)));
+            note(alike(&inp.records, &inp.commits, i), &|| format!("tiny {mode:?} world {i}\n{}", m::tiny_trace(&t.w)));
         }
     }
     for i in start..start + n {
         let (w, v) = super::content::world(i);
         let w = super::as_known(&w, &v);
         let inp = input(&w, &v);
-        note(alike(&inp.records, &inp.trust, &inp.commits, i, i % 4 == 0), &|| format!("content world {i}\n{}", m::tiny_trace(&w)));
+        note(alike(&inp.records, &inp.commits, i), &|| format!("content world {i}\n{}", m::tiny_trace(&w)));
         let (records, commits) = super::shapes::soup(i);
-        note(alike(&records, &BTreeSet::new(), &commits, i, true), &|| format!("soup {i}\n{commits:#?}"));
-        // a soup under its first grant-class part trusted
-        let p = Paths::evaluate(&records, BTreeSet::new(), &commits);
-        if let Some(id) = p.statuses().into_keys().next() {
-            note(alike(&records, &BTreeSet::from([id]), &commits, i, false), &|| format!("soup {i} trusting {id:?}\n{commits:#?}"));
-        }
-    }
-    for i in start..start + n.div_ceil(20) {
-        let s = m::random_world(i, &m::Rules::fixed());
-        for node in s.honest().into_iter().chain(s.untrusting()) {
-            if !s.sync.contains_key(&node) {
-                continue;
-            }
-            let v = s.view(node, &m::Rules::fixed());
-            let w = super::as_known(&s.w, &v);
-            let inp = input(&w, &v);
-            note(alike(&inp.records, &inp.trust, &inp.commits, i, false), &|| format!("story world {i} node {node}"));
-        }
+        note(alike(&records, &commits, i), &|| format!("soup {i}\n{commits:#?}"));
     }
     fails.truncate(3);
     fails
@@ -221,17 +190,17 @@ fn any_lookup_order_reads_alike() {
         let w = super::as_known(&w, &v);
         let inp = input(&w, &v);
         let (s, c) = super::shapes::soup(i);
-        for (records, trust, commits) in [(&inp.records, &inp.trust, &inp.commits), (&s, &BTreeSet::new(), &c)] {
-            let mut p = Paths::with_store(records, trust.clone(), Reversed::default());
+        for (records, commits) in [(&inp.records, &inp.commits), (&s, &c)] {
+            let mut p = Paths::with_store(records, Reversed::default());
             let order = Rng(i).perm(commits.len());
             for &k in &order {
                 p.add(std::slice::from_ref(&commits[k]));
             }
-            assert!(reading(&p) == reading(&Paths::evaluate(records, trust.clone(), commits)), "world {i}");
+            assert!(reading(&p) == reading(&Paths::evaluate(records, commits)), "world {i}");
             let gone: Vec<CommitId> = order.iter().filter(|&&k| k % 2 == 0).map(|&k| commits[k].id).collect();
             p.forget(&gone);
             let rest: Vec<Commit> = commits.iter().filter(|c| !gone.contains(&c.id)).cloned().collect();
-            assert!(reading(&p) == reading(&Paths::evaluate(records, trust.clone(), &rest)), "world {i}, forgetting");
+            assert!(reading(&p) == reading(&Paths::evaluate(records, &rest)), "world {i}, forgetting");
         }
     }
 }
@@ -282,42 +251,40 @@ fn forget_world() -> Vec<Commit> {
     ]
 }
 
-/// Over every subset of `commits` forgotten at once from all held, under `trust`: `Changed` exact,
-/// the reading (void trusted writes too) as from scratch over the rest and
-/// as the single walk; then added again in reverse order, each `Changed` exact, as all held.
-fn every_forget(trust: &BTreeSet<WriteId>, commits: &[Commit]) {
+/// Over every subset of `commits` forgotten at once from all held: `Changed` exact, the reading as
+/// from scratch over the rest and as the single walk; then added again in reverse order, each
+/// `Changed` exact, as all held.
+fn every_forget(commits: &[Commit]) {
     let n = commits.len();
-    let full = Tracked::new(Paths::evaluate(&recs(), trust.clone(), commits));
+    let full = Tracked::new(Paths::evaluate(&recs(), commits));
     for mask in 0u32..1 << n {
         let gone: Vec<usize> = (0..n).filter(|k| mask >> k & 1 == 1).collect();
         let rest: Vec<Commit> = (0..n).filter(|k| mask >> k & 1 == 0).map(|k| commits[k].clone()).collect();
         let mut t = full.clone();
-        assert_eq!(t.step(|p| p.forget(&gone.iter().map(|&k| commits[k].id).collect::<Vec<_>>())), None, "forgetting {gone:?} under {trust:?}");
-        let mut scratch = Paths::evaluate(&recs(), trust.clone(), &rest);
-        assert_eq!(differs(&mut t.p, &mut scratch, mask % 61 == 0), None, "forgetting {gone:?} under {trust:?}");
-        let mut one = Paths::single(&recs(), trust.clone());
+        assert_eq!(t.step(|p| p.forget(&gone.iter().map(|&k| commits[k].id).collect::<Vec<_>>())), None, "forgetting {gone:?}");
+        let mut scratch = Paths::evaluate(&recs(), &rest);
+        assert_eq!(differs(&mut t.p, &mut scratch), None, "forgetting {gone:?}");
+        let mut one = Paths::single(&recs());
         one.add(&rest);
-        assert_eq!(differs(&mut t.p, &mut one, false), None, "forgetting {gone:?} under {trust:?}, single");
+        assert_eq!(differs(&mut t.p, &mut one), None, "forgetting {gone:?}, single");
         for &k in gone.iter().rev() {
-            assert_eq!(t.step(|p| p.add(std::slice::from_ref(&commits[k]))), None, "adding {k} again after {gone:?} under {trust:?}");
+            assert_eq!(t.step(|p| p.add(std::slice::from_ref(&commits[k]))), None, "adding {k} again after {gone:?}");
         }
-        assert!(t.r == full.r && t.p.void_trusted() == full.p.void_trusted(), "re-added {gone:?} under {trust:?}");
+        assert!(t.r == full.r, "re-added {gone:?}");
     }
 }
 
 // notes/perm-paths.md, Forget and update: every subset of a world of every forget case forgotten
 // (a lowering's drops coming back, a void lowering's grant gone, the joining part of a merged
-// component, a commit writing two components, a trusted write)
+// component, a commit writing two components)
 // reads as from scratch over the rest and as the single walk, and added again as never forgotten.
 #[test]
 fn every_forget_of_a_world_of_every_case_reads_as_from_scratch() {
     let c = forget_world();
-    let p = Paths::evaluate(&recs(), BTreeSet::new(), &c);
+    let p = Paths::evaluate(&recs(), &c);
     // the cases are there: 5 drops 2, 6 void, 4 applied joining A and B
     assert_eq!((p.status(&WriteId(cid(2), 0)), p.status(&WriteId(cid(6), 0)), p.status(&WriteId(cid(4), 0))), (Some(Status::Dropped), Some(Status::Void), Some(Status::Applied)));
-    for trust in [BTreeSet::new(), BTreeSet::from([WriteId(cid(5), 0)]), BTreeSet::from([WriteId(cid(6), 0)])] {
-        every_forget(&trust, &c);
-    }
+    every_forget(&c);
 }
 
 /// A `doc.0` delta on `on` along `path` of `purge_by`, its signer its purge author.
@@ -357,14 +324,12 @@ fn purge_world() -> Vec<Commit> {
 fn every_order_and_forget_of_a_purge_world_reads_as_from_scratch() {
     let c = purge_world();
     let d = WriteId(cid(2), 0);
-    let read = |cs: &[Commit]| Paths::evaluate(&recs(), BTreeSet::new(), cs).purged().contains(&d);
+    let read = |cs: &[Commit]| Paths::evaluate(&recs(), cs).purged().contains(&d);
     let without = |gone: &[u64]| c.iter().filter(|x| !gone.iter().any(|g| x.id == cid(*g))).cloned().collect::<Vec<_>>();
     assert!(read(&c) && !read(&without(&[6])) && !read(&without(&[3, 6])) && read(&without(&[3, 5, 6])));
     assert!(!read(&without(&[4, 6])) && read(&without(&[4])) && read(&without(&[4, 5])) && read(&without(&[3])));
-    for trust in [BTreeSet::new(), BTreeSet::from([WriteId(cid(5), 0)])] {
-        every_forget(&trust, &c);
-    }
-    let scratch = reading(&Paths::evaluate(&recs(), BTreeSet::new(), &c));
+    every_forget(&c);
+    let scratch = reading(&Paths::evaluate(&recs(), &c));
     in_every_order(&recs(), &c, |t, order| assert!(t.r == scratch, "order {order:?}"));
 }
 
@@ -393,36 +358,32 @@ fn destruction_race() -> Vec<Commit> {
 fn every_order_and_forget_of_a_destruction_racing_a_cut_reads_as_from_scratch() {
     let c = destruction_race();
     let d = WriteId(cid(3), 0);
-    let read = |cs: &[Commit]| Paths::evaluate(&recs(), BTreeSet::new(), cs).purged().contains(&d);
+    let read = |cs: &[Commit]| Paths::evaluate(&recs(), cs).purged().contains(&d);
     let without = |gone: &[u64]| c.iter().filter(|x| !gone.iter().any(|g| x.id == cid(*g))).cloned().collect::<Vec<_>>();
     assert!(!read(&c) && read(&without(&[5])) && read(&without(&[5, 6])) && !read(&without(&[4])));
     let mut unlisted = without(&[5]);
     unlisted.retain(|x| x.id != cid(6));
     unlisted.push(commit(6, ms(6), H, vec![ew(A, &[], X, None, &[])]));
     assert!(!read(&unlisted));
-    for trust in [BTreeSet::new(), BTreeSet::from([WriteId(cid(6), 0)])] {
-        every_forget(&trust, &c);
-    }
-    let scratch = reading(&Paths::evaluate(&recs(), BTreeSet::new(), &c));
+    every_forget(&c);
+    let scratch = reading(&Paths::evaluate(&recs(), &c));
     in_every_order(&recs(), &c, |t, order| assert!(t.r == scratch, "order {order:?}"));
 }
 
 // A frontier leaf arriving (`Paths::sync`) that makes a lowering list what it dropped, and going again:
-// each as from scratch, `Changed` exact, under every trust of the world.
+// each as from scratch, `Changed` exact.
 #[test]
 fn a_leaf_arriving_that_lists_a_drop_reads_as_from_scratch() {
     let c = forget_world();
     let mut listing = c.clone();
     listing[4] = commit(5, ms(5), H, vec![ew(A, &[], X, None, &[2])]);
-    for trust in [BTreeSet::new(), BTreeSet::from([WriteId(cid(5), 0)])] {
-        let mut t = Tracked::new(Paths::evaluate(&recs(), trust.clone(), &c));
-        for (now, version) in [(&listing, &listing[4]), (&c, &c[4])] {
-            assert_eq!(t.renewing(&BTreeSet::from([cid(5)]), |p| p.sync(&[], &[], &[], std::slice::from_ref(version), &Default::default())), None);
-            let mut scratch = Paths::evaluate(&recs(), trust.clone(), now);
-            assert_eq!(differs(&mut t.p, &mut scratch, true), None);
-        }
-        assert_eq!(Paths::evaluate(&recs(), trust.clone(), &listing).status(&WriteId(cid(2), 0)), Some(Status::Applied));
+    let mut t = Tracked::new(Paths::evaluate(&recs(), &c));
+    for (now, version) in [(&listing, &listing[4]), (&c, &c[4])] {
+        assert_eq!(t.renewing(&BTreeSet::from([cid(5)]), |p| p.sync(&[], &[], &[], std::slice::from_ref(version), &Default::default())), None);
+        let mut scratch = Paths::evaluate(&recs(), now);
+        assert_eq!(differs(&mut t.p, &mut scratch), None);
     }
+    assert_eq!(Paths::evaluate(&recs(), &listing).status(&WriteId(cid(2), 0)), Some(Status::Applied));
 }
 
 // notes/perm-paths.md, Components: parts join in any order. A chain of grants each resting on
@@ -442,12 +403,12 @@ fn liveness_reads_alike_in_every_arrival_order() {
         commit(5, ms(3), W, vec![ew(A, &[], Q, admin, &[])]),
         commit(6, ms(1), H, vec![ew(A, &[], Q, admin, &[])]),
     ];
-    let mut scratch = Paths::evaluate(&recs(), BTreeSet::new(), &c);
+    let mut scratch = Paths::evaluate(&recs(), &c);
     assert!((1..=6).all(|k| scratch.status(&WriteId(cid(k), 0)) == Some(Status::Applied)));
-    let pair = Paths::evaluate(&recs(), BTreeSet::new(), &c[3..5]);
+    let pair = Paths::evaluate(&recs(), &c[3..5]);
     assert!(pair.statuses().values().all(|s| *s == Status::Unapplied));
-    in_every_order(&recs(), &c, |t, order| assert_eq!(differs(&mut t.p, &mut scratch, false), None, "order {order:?}"));
-    assert_eq!(alike(&recs(), &BTreeSet::new(), &c, 3, true), None);
+    in_every_order(&recs(), &c, |t, order| assert_eq!(differs(&mut t.p, &mut scratch), None, "order {order:?}"));
+    assert_eq!(alike(&recs(), &c, 3), None);
 }
 
 // notes/perm-paths.md, Components: a part that cannot apply (B holds nothing on A,
@@ -462,9 +423,9 @@ fn a_part_arriving_before_a_judged_lowering_is_dropped_by_it() {
     w.push_marked(m::H, 6, &[], m::T1, m::Kind::set(m::A, roles_model::Role::None).listing(w.cut(&[g])), &[0]);
     let late = w.push(m::B, 2, &[m::A], m::T1, m::Kind::set(m::N5, roles_model::Role::None));
     let inp = input(&w, &m::View::all(&w));
-    let mut one = Paths::single(&inp.records, BTreeSet::new());
+    let mut one = Paths::single(&inp.records);
     one.add(&inp.commits);
-    let mut p = Paths::new(&inp.records, BTreeSet::new());
+    let mut p = Paths::new(&inp.records);
     for c in &inp.commits {
         p.add(std::slice::from_ref(c));
     }

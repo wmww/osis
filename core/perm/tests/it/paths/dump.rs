@@ -1,6 +1,6 @@
 //! A by-hand comparison of two builds of the walk: every reading and every update's `Changed`
 //! over the differential worlds and soups (arrival in a shuffled order, half forgotten one at a
-//! time, a grant write trusted and put aside, disputes), written one line per world to
+//! time), written one line per world to
 //! `OSIS_DUMP`, so a build before a rewrite of the walk and the build after it can be diffed; the
 //! purged deltas, and the other purge readings, hash in columns of their own.
 //! spec: none (test infrastructure: a comparison of two builds).
@@ -10,21 +10,17 @@ use super::incremental::reading;
 use super::{input, rules, MODES};
 use osis_base::{Holder, Tid};
 use osis_perm::paths::{Changed, Commit, Paths};
-use osis_perm::WriteId;
 use roles_model::paths as m;
 use roles_model::Rng;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// A reading, as three strings: every reading but the purged deltas and the purge readings; the
 /// purged deltas; the purge readings (purged copies, requests' rights).
-fn full(p: &mut Paths, disputes: bool) -> [String; 3] {
+fn full(p: &mut Paths) -> [String; 3] {
     let (st, h, f, c, cp, pu, ch, more) = reading(p);
-    let mut s = format!("{st:?}|{h:?}|{f:?}|{c:?}|{cp:?}|{ch:?}|{:?}", p.void_trusted());
-    if disputes {
-        let _ = write!(s, "|{:?}", p.disputes());
-    }
+    let s = format!("{st:?}|{h:?}|{f:?}|{c:?}|{cp:?}|{ch:?}");
     [s, format!("{pu:?}"), format!("{more:?}")]
 }
 
@@ -33,34 +29,27 @@ fn changed(c: &Changed) -> [String; 3] {
     [format!("{:?}{:?}{:?}{:?}{:?}", c.parts, c.grants, c.cuts, c.regrant, c.named.union(&c.carried).collect::<Vec<_>>()), String::new(), format!("{:?}", c.purges)]
 }
 
-fn trace(records: &BTreeMap<Tid, Holder>, trust: &BTreeSet<WriteId>, commits: &[Commit], seed: u64, disputes: bool) -> [String; 3] {
+fn trace(records: &BTreeMap<Tid, Holder>, commits: &[Commit], seed: u64) -> [String; 3] {
     let mut out: [String; 3] = Default::default();
     let mut take = |x: [String; 3]| {
         for (o, x) in out.iter_mut().zip(x) {
             *o += &x;
         }
     };
-    let mut p = Paths::new(records, trust.clone());
+    let mut p = Paths::new(records);
     take(changed(&p.add(commits)));
-    take(full(&mut p, false));
+    take(full(&mut p));
     let mut rng = Rng(seed);
     let order = rng.perm(commits.len());
-    let mut p = Paths::new(records, trust.clone());
+    let mut p = Paths::new(records);
     for &k in &order {
         take(changed(&p.add(std::slice::from_ref(&commits[k]))));
     }
-    take(full(&mut p, false));
+    take(full(&mut p));
     for &k in order.iter().filter(|&&k| k % 2 == seed as usize % 2) {
         take(changed(&p.forget(&[commits[k].id])));
     }
-    take(full(&mut p, false));
-    if let Some(id) = p.statuses().into_keys().nth(rng.below(4)) {
-        let mut more = trust.clone();
-        more.insert(id);
-        take(changed(&p.set_trust(more)));
-        take(changed(&p.set_trust(trust.clone())));
-    }
-    take(full(&mut p, disputes));
+    take(full(&mut p));
     out
 }
 
@@ -88,32 +77,16 @@ fn paths_dump_readings() {
         for i in 0..n {
             let t = m::tiny_world(i, mode, &rules());
             let inp = input(&t.w, &t.v);
-            line(&mut out, format!("tiny {mode:?} {i}"), trace(&inp.records, &inp.trust, &inp.commits, i, i % 4 == 0));
+            line(&mut out, format!("tiny {mode:?} {i}"), trace(&inp.records, &inp.commits, i));
         }
     }
     for i in 0..n {
         let (w, v) = super::content::world(i);
         let w = super::as_known(&w, &v);
         let inp = input(&w, &v);
-        line(&mut out, format!("content {i}"), trace(&inp.records, &inp.trust, &inp.commits, i, i % 4 == 0));
+        line(&mut out, format!("content {i}"), trace(&inp.records, &inp.commits, i));
         let (records, commits) = super::shapes::soup(i);
-        line(&mut out, format!("soup {i}"), trace(&records, &BTreeSet::new(), &commits, i, true));
-        let p = Paths::evaluate(&records, BTreeSet::new(), &commits);
-        if let Some(id) = p.statuses().into_keys().next() {
-            line(&mut out, format!("soup trusted {i}"), trace(&records, &BTreeSet::from([id]), &commits, i, false));
-        }
-    }
-    for i in 0..n.div_ceil(20) {
-        let s = m::random_world(i, &m::Rules::fixed());
-        for node in s.honest().into_iter().chain(s.untrusting()) {
-            if !s.sync.contains_key(&node) {
-                continue;
-            }
-            let v = s.view(node, &m::Rules::fixed());
-            let w = super::as_known(&s.w, &v);
-            let inp = input(&w, &v);
-            line(&mut out, format!("story {i} {node}"), trace(&inp.records, &inp.trust, &inp.commits, i, false));
-        }
+        line(&mut out, format!("soup {i}"), trace(&records, &commits, i));
     }
     for i in 0..n.div_ceil(4) {
         let pw = m::purge_world(i, &rules());
@@ -121,7 +94,7 @@ fn paths_dump_readings() {
         let v = pw.view_at(node, None);
         let w = super::as_known(&pw.w, &v);
         let inp = input(&w, &v);
-        line(&mut out, format!("purge {i} {node}"), trace(&inp.records, &inp.trust, &inp.commits, i, i % 4 == 0));
+        line(&mut out, format!("purge {i} {node}"), trace(&inp.records, &inp.commits, i));
     }
     std::fs::write(path, out).unwrap();
 }

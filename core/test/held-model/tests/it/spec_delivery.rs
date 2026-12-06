@@ -210,23 +210,13 @@ pub fn tally(jobs: &[Job], f: impl Fn(Rule) -> Rule + Sync) -> String {
 #[ignore = "by hand"]
 fn delivery_explore() {
     use crate::util::env;
-    let (step, n, story) = (env("OSIS_DELIVERY_STEP", 97), env("OSIS_DELIVERY_RANDOM", 100), env("OSIS_STORY_N", 12));
+    let (step, n) = (env("OSIS_DELIVERY_STEP", 97), env("OSIS_DELIVERY_RANDOM", 100));
     let mut jobs: Vec<Job> = vec![];
     for i in (0..FAMILY).step_by(step) {
         jobs.push(Box::new(move || (format!("{:?}", Shape::nth(i)), family(Shape::nth(i)), None)));
     }
     for seed in 0..n as u64 {
         jobs.push(Box::new(move || (format!("random {seed}"), random(seed, 14), None)));
-    }
-    for seed in 0..story as u64 {
-        for u in 0..STORY_UNITS {
-            jobs.push(Box::new(move || {
-                let sim = paths::random_world(seed, &crate::spec_story::rules());
-                let w = story_world(&sim, u);
-                let at = crate::spec_story::story_steps(&w, &sim);
-                (format!("story {seed} units {u}"), w, Some(at))
-            }));
-        }
     }
     let control = std::env::var("OSIS_DELIVERY_CONTROL").unwrap_or_default();
     eprintln!("{}", tally(&jobs, |r| if control == "grants" { Rule { records: false, ..r } } else { r }));

@@ -1,8 +1,8 @@
 //! Hand worlds: one counterpart per rule-naming hand test of roles-model `paths` (src/paths/tests.rs,
 //! same names), each read by the walk and the model at the views the model's test reads, so every
 //! rule has a small named world besides the random runs. Each world is built as the model's test
-//! builds it; `agree` compares the whole reading (statuses, histories, final roles and may-grants,
-//! void trusted writes, disputes). Content commits are left out: the walk judges grant-class parts.
+//! builds it; `agree` compares the whole reading (statuses, histories, final roles and
+//! may-grants). Content commits are left out: the walk judges grant-class parts.
 //! spec/permissions.md §1, §2, §5.1.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -21,8 +21,8 @@ fn descent_leaves_and_until() {
         ("a_write_by_descent_is_judged_along_the_record_grants", || {
             let (mut w, ..) = paired();
             w.grant(H, 3, &[A, T1], D1, A2, Write, &[]);
-            let low = w.grant(H, 5, &[A], D1, T1, Gone, &[]);
-            (w, vec![vec![], vec![low]])
+            w.grant(H, 5, &[A], D1, T1, Gone, &[]);
+            w
         }),
         // spec/permissions.md §1 Direct mark: H takes admin on T1 (its direct grant, by [A]) and removes A's
         // record grant on T1 by the descent []: later content and grants by H stated along the descent or
@@ -31,14 +31,14 @@ fn descent_leaves_and_until() {
         ("a_detached_things_owner_writes_it_only_by_a_marked_direct_hop", || {
             let mut w = account();
             let g = w.grant(H, 1, &[A], T1, H, Admin, &[]);
-            let cut = w.grant(H, 2, &[], T1, A, Gone, &[g]);
+            w.grant(H, 2, &[], T1, A, Gone, &[g]);
             w.grant(H, 4, &[], T1, B, Write, &[]);
             w.grant(H, 4, &[A], T1, N5, Write, &[]);
             w.content(H, 3, &[], T1);
             w.content(H, 3, &[A], T1);
             w.push_marked(H, 3, &[], T1, Kind::Content, &[0]);
             w.push_marked(H, 5, &[], T1, Kind::set(Z, Write), &[0]);
-            (w, vec![vec![], vec![cut]])
+            w
         }),
         // The one-encoding rule (spec/permissions.md §1 Path, Direct mark): a mark on a hop not otherwise read as a
         // descent of two steps or more applies nowhere (B's direct grant; A's record grant, on H's path
@@ -63,7 +63,7 @@ fn descent_leaves_and_until() {
             w.content(H, 2, &[], T1);
             w.push(H, 3, &[A], T1, Kind::set(H, Write));
             w.push_marked(H, 4, &[], T1, Kind::Content, &[0]);
-            (w, vec![vec![]])
+            w
         }),
         // The thief with the far ancestor's key (spec/permissions.md §1 Path, Direct mark): backdated marked writes
         // fall with the removal of H's direct grant, trusted or not.
@@ -72,11 +72,11 @@ fn descent_leaves_and_until() {
             let gh = w.push(H, 1, &[A], T1, Kind::set(H, Admin));
             let gb = w.push(H, 1, &[A], T1, Kind::set(B, Admin));
             w.push(H, 2, &[], T1, Kind::set(A, Gone).listing(w.cut(&[gh, gb])));
-            let r = w.push(B, 5, &[], T1, Kind::set(H, Gone));
+            w.push(B, 5, &[], T1, Kind::set(H, Gone));
             w.push_marked(H, 4, &[], T1, Kind::Content, &[0]);
             w.push_marked(H, 4, &[], T1, Kind::set(Z, Admin), &[0]);
             w.push(H, 4, &[], T1, Kind::set(N5, Admin));
-            (w, vec![vec![], vec![r]])
+            w
         }),
         // spec/permissions.md §5.1: a lowering of h puts a self-removal of h in question like a write
         // through h (control `-leave`).
@@ -84,16 +84,16 @@ fn descent_leaves_and_until() {
             let (mut w, _, gb) = paired();
             let down = w.grant(X, 3, &[], A, B, Write, &[gb]);
             let g5 = w.grant(X, 3, &[], A, N5, Admin, &[]);
-            let r = w.grant(H, 6, &[], A, X, Gone, &[down, g5]);
+            w.grant(H, 6, &[], A, X, Gone, &[down, g5]);
             w.grant(X, 2, &[], A, X, Gone, &[]);
-            (w, vec![vec![r], vec![]])
+            w
         }),
         ("a_backdated_leave_shields_nothing_from_the_removal", || {
             let (mut w, ..) = paired();
             w.grant(X, 4, &[], A, Z, Admin, &[]);
             w.grant(X, 5, &[], A, X, Gone, &[]);
-            let r = w.grant(H, 6, &[], A, X, Gone, &[]);
-            (w, vec![vec![r], vec![]])
+            w.grant(H, 6, &[], A, X, Gone, &[]);
+            w
         }),
         ("a_holder_things_leave_is_put_in_question_by_a_removal_of_its_grant", || {
             let mut w = account();
@@ -102,8 +102,8 @@ fn descent_leaves_and_until() {
             let g2 = w.grant(H, 1, &[A], T1, A2, Admin, &[]);
             w.grant(X, 2, &[A], T1, A, Gone, &[]);
             let gn = w.grant(B, 3, &[A], T1, N6, Write, &[]);
-            let rk = w.grant(K, 6, &[A2], T1, A, Gone, &[g2, gn]);
-            (w, vec![vec![], vec![rk]])
+            w.grant(K, 6, &[A2], T1, A, Gone, &[g2, gn]);
+            w
         }),
         // spec/permissions.md §5.1: the grant as restored reads each value's role with its `until`
         // disregarded, a value already ended at its own `ts` included: H gives B admin ending at 2 at 3
@@ -115,8 +115,8 @@ fn descent_leaves_and_until() {
             let ended = w.grant(H, 3, &[], A, B, Admin, &[gb]);
             w.set_until(ended, 2);
             w.grant(B, 4, &[], A, N5, Admin, &[]);
-            let r = w.grant(H, 5, &[], A, B, Gone, &[]);
-            (w, vec![vec![], vec![r]])
+            w.grant(H, 5, &[], A, B, Gone, &[]);
+            w
         }),
     ]);
 }
@@ -130,14 +130,14 @@ fn a_marked_final_hop_is_the_last_grant() {
     let gb = w.push(H, 1, &[A], T1, Kind::set(B, Admin));
     w.push(H, 2, &[], T1, Kind::set(A, Gone).listing(w.cut(&[gh, gb])));
     w.push_marked(H, 3, &[], T1, Kind::set(B, Gone), &[0]);
-    agree_all(&w, &[]);
+    agree_all(&w);
     let mut w = account();
     let gh = w.push(H, 1, &[A], T1, Kind::set(H, Read).may_grant());
     let gb = w.push(H, 1, &[A], T1, Kind::set(B, Admin));
     w.push(B, 2, &[], T1, Kind::set(A, Gone).listing(w.cut(&[gh, gb])));
     w.push_marked(H, 3, &[], T1, Kind::set(Z, Read), &[0]);
     w.push_marked(H, 3, &[], T1, Kind::set(N5, Write), &[0]);
-    agree_all(&w, &[]);
+    agree_all(&w);
 }
 
 // Two routes, two claims (spec/permissions.md §1 Path, Direct mark): a remover takes both, as the model.
@@ -147,15 +147,15 @@ fn a_party_with_both_routes_is_cut_off_by_removing_both() {
         let mut w = account();
         let gh = w.push(H, 1, &[A], T1, Kind::set(H, Admin));
         let gb = w.push(H, 1, &[A], T1, Kind::set(B, Admin));
-        let detach = w.push(B, 3, &[], T1, Kind::set(A, Gone).listing(w.cut(&[gh, gb])));
+        w.push(B, 3, &[], T1, Kind::set(A, Gone).listing(w.cut(&[gh, gb])));
         w.content(H, 4, &[], T1);
         let marked = w.push_marked(H, 4, &[], T1, Kind::Content, &[0]);
         let list = if listed { vec![marked] } else { vec![] };
-        let r = w.push(B, 5, &[], T1, Kind::set(H, Gone).listing(w.cut(&list)));
+        w.push(B, 5, &[], T1, Kind::set(H, Gone).listing(w.cut(&list)));
         w.push_marked(H, 6, &[], T1, Kind::Content, &[0]);
-        agree_all(&w, &[]);
-        agree_all(&w, &[r]);
-        agree_all(&w, &[detach]);
+        agree_all(&w);
+        agree_all(&w);
+        agree_all(&w);
     }
 }
 
@@ -170,8 +170,8 @@ fn a_self_rewrite_keeps_no_admin_its_grant_lost() {
             w.push(B, 2, &[], A, Kind::set(B, Admin));
         }
         let r = w.push(B, 3, &[], A, Kind::set(H, Gone));
-        agree_all(&w, &[]);
-        agree_all(&w, &[r]);
+        agree_all(&w);
+        agree_all(&w);
         let (_, p) = super::walk(&w, &View::all(&w));
         assert_eq!(p.status(&super::input(&w, &View::all(&w)).ids[&r]), Some(osis_perm::paths::Status::Void), "{rewrite}");
     }
@@ -189,9 +189,9 @@ fn a_marked_hop_under_a_removal_with_a_list() {
         let hc = w.push_marked(H, 4, &[], T1, Kind::Content, &[0]);
         w.content(X, 5, &[], T1);
         let list = if listed { vec![hc, gx] } else { vec![hc] };
-        let r = w.push(B, 6, &[], T1, Kind::set(H, Gone).listing(w.cut(&list)));
-        agree_all(&w, &[]);
-        agree_all(&w, &[r]);
+        w.push(B, 6, &[], T1, Kind::set(H, Gone).listing(w.cut(&list)));
+        agree_all(&w);
+        agree_all(&w);
     }
 }
 
@@ -202,20 +202,20 @@ fn a_self_removal_by_path_end_audits_nothing() {
     let (mut w, ..) = paired();
     w.grant(B, 2, &[], A, N5, Admin, &[]);
     w.grant(B, 3, &[], A, B, Gone, &[]);
-    agree_all(&w, &[]);
+    agree_all(&w);
     let (mut w, ..) = paired();
     w.grant(B, 2, &[], A, N5, Admin, &[]);
-    let r = w.grant(H, 3, &[], A, B, Gone, &[]);
-    agree_all(&w, &[]);
-    agree_all(&w, &[r]);
+    w.grant(H, 3, &[], A, B, Gone, &[]);
+    agree_all(&w);
+    agree_all(&w);
     let mut w = account();
     w.grant(H, 1, &[A], T1, A2, Write, &[]);
     w.grant(K, 3, &[A2], T1, A2, Gone, &[]);
-    agree_all(&w, &[]);
+    agree_all(&w);
     let mut w = account();
     w.grant(H, 1, &[A], T1, A2, Write, &[]);
     w.grant(K, 2, &[A2], T1, A2, Admin, &[]);
-    agree_all(&w, &[]);
+    agree_all(&w);
 }
 
 #[test]
@@ -224,11 +224,11 @@ fn a_timed_self_removal_is_put_in_question_like_a_leave() {
         let (mut w, _, gb) = paired();
         let down = w.grant(X, 3, &[], A, B, Write, &[gb]);
         let g5 = w.grant(X, 3, &[], A, N5, Admin, &[]);
-        let r = w.grant(H, 6, &[], A, X, Gone, &[down, g5]);
+        w.grant(H, 6, &[], A, X, Gone, &[down, g5]);
         let timed = w.grant(X, 1, &[], A, X, role, &[]);
         w.set_until(timed, until);
-        agree_all(&w, &[r]);
-        agree_all(&w, &[]);
+        agree_all(&w);
+        agree_all(&w);
     }
 }
 
@@ -239,10 +239,10 @@ fn an_until_passing_audits_nothing_the_next_explicit_write_does() {
     let gb = w.grant(H, 1, &[], A, B, Admin, &[]);
     w.set_until(gb, 5);
     w.grant(B, 3, &[], A, N5, Admin, &[]);
-    agree_all(&w, &[]);
-    let r = w.grant(H, 7, &[], A, B, Gone, &[]);
-    agree_all(&w, &[]);
-    agree_all(&w, &[r]);
+    agree_all(&w);
+    w.grant(H, 7, &[], A, B, Gone, &[]);
+    agree_all(&w);
+    agree_all(&w);
 }
 
 // spec/permissions.md §5.1 step 4: `keeps` passes over a finalize whose own `keeps` fails, as over
@@ -263,28 +263,12 @@ fn keeps_passes_over_a_fallen_finalize() {
     w.grant(N6, 6, &[], A, B, Admin, &[]);
     w.grant(B, 7, &[], A, Z, Admin, &[]);
     let l = w.grant(Z, 8, &[], A, N5, Gone, &[]);
-    agree_all(&w, &[]);
-    agree_all(&w, &[l]);
+    agree_all(&w);
+    agree_all(&w);
     let rd = judge(&w, &super::rules(), &View::all(&w));
     assert!(rd.applied.contains(&l), "{rd:?}");
 }
 
-// ---- Mutual removal ----
-
-// Two admins removing each other, at every held subset and trust.
-#[test]
-fn two_nodes_removing_each_other_never_leave_no_admin() {
-    let mut w = account();
-    let gx = w.grant(H, 1, &[], A, X, Admin, &[]);
-    let rh = w.grant(H, 6, &[], A, X, Gone, &[]);
-    let rx = w.grant(X, 6, &[], A, H, Gone, &[gx]);
-    let pick = |bits: u32, ids: &[Id]| -> Set { ids.iter().enumerate().filter(|(k, _)| bits >> k & 1 == 1).map(|(_, i)| *i).collect() };
-    for h in 0..8u32 {
-        for t in 0..4u32 {
-            agree(&w, &View { held: pick(h, &[gx, rh, rx]), leaves: None, trust: pick(t, &[rh, rx]) });
-        }
-    }
-}
 
 // ---- Each lowering judged once: void, applied, drops that only grow ----
 
@@ -295,8 +279,8 @@ fn each_lowering_judged_once() {
         // `-no-void`).
         ("a_removal_whose_drops_take_its_own_standing_is_void", || {
             let (mut w, ..) = paired();
-            let rx = w.grant(X, 5, &[], A, H, Gone, &[]);
-            (w, vec![vec![], vec![rx]])
+            w.grant(X, 5, &[], A, H, Gone, &[]);
+            w
         }),
         ("two_lowerings_unapplying_each_other_settle_on_the_earlier", || {
             let mut w = account();
@@ -304,16 +288,16 @@ fn each_lowering_judged_once() {
             let g5 = w.grant(H, 1, &[], A, N5, Admin, &[]);
             w.grant(B, 3, &[], A, H, Gone, &[gb]);
             w.grant(N5, 4, &[], A, H, Gone, &[g5]);
-            (w, vec![vec![]])
+            w
         }),
         ("a_lowering_dropped_later_keeps_its_drops", || {
             let mut w = account();
             w.grant(H, 1, &[], A, B, Admin, &[]);
             let g5 = w.grant(H, 1, &[], A, N5, Admin, &[]);
             w.grant(H, 2, &[], A, N5, Gone, &[]);
-            let lb = w.grant(B, 3, &[], A, H, Gone, &[0, g5]);
+            w.grant(B, 3, &[], A, H, Gone, &[0, g5]);
             w.grant(N5, 4, &[], A, B, Gone, &[]);
-            (w, vec![vec![], vec![lb]])
+            w
         }),
         ("a_void_write_has_no_effect", || {
             let mut w = account();
@@ -322,7 +306,7 @@ fn each_lowering_judged_once() {
             w.grant(B, 2, &[], A, Z, Admin, &[]);
             w.grant(Z, 3, &[], A, H, Gone, &[gb]);
             w.grant(Z, 4, &[], A, B, Gone, &[]);
-            (w, vec![vec![]])
+            w
         }),
         ("a_lowering_dropping_the_grant_it_rests_on_is_void", || {
             let mut w = account();
@@ -331,7 +315,7 @@ fn each_lowering_judged_once() {
             let again = w.grant(N6, 5, &[], A, B, Admin, &[g6]);
             w.grant(N6, 5, &[], A, H, Gone, &[g6, again]);
             w.grant(B, 6, &[], A, N6, Gone, &[]);
-            (w, vec![vec![]])
+            w
         }),
         ("an_earlier_void_write_has_no_effect", || {
             let mut w = account();
@@ -339,7 +323,7 @@ fn each_lowering_judged_once() {
             w.grant(H, 10, &[], A, B, Admin, &[]);
             w.grant(B, 9, &[], A, H, Gone, &[]);
             w.grant(B, 10, &[], A, H, Gone, &[g1]);
-            (w, vec![vec![]])
+            w
         }),
         ("small_world_830267_judged_once", || {
             let mut w = account();
@@ -350,7 +334,7 @@ fn each_lowering_judged_once() {
             w.grant(B, 4, &[], A, N5, Gone, &[g6, gb]);
             w.grant(N6, 4, &[], A, H, Gone, &[g5, n6]);
             w.grant(N6, 8, &[], A, B, Gone, &[]);
-            (w, vec![vec![]])
+            w
         }),
         ("small_world_360379_judged_once", || {
             let mut w = account();
@@ -360,7 +344,7 @@ fn each_lowering_judged_once() {
             let r5 = w.grant(N5, 1, &[], A, H, Gone, &[gb, g5]);
             w.grant(B, 2, &[], A, N5, Gone, &[g5]);
             w.grant(H, 9, &[], A, B, Gone, &[gb, r5]);
-            (w, vec![vec![]])
+            w
         }),
         ("small_world_234147_judged_once", || {
             let mut w = account();
@@ -371,7 +355,7 @@ fn each_lowering_judged_once() {
             let r6 = w.grant(N6, 8, &[], A, Z, Gone, &[]);
             w.grant(H, 9, &[], A, N6, Gone, &[g5]);
             w.grant(N5, 10, &[], A, H, Gone, &[r6]);
-            (w, vec![vec![], vec![r6]])
+            w
         }),
         // spec/permissions.md §5.1 step 4: the void check reads its grant chain back.
         ("a_lowering_dropping_its_granters_grant_is_void", || {
@@ -379,16 +363,16 @@ fn each_lowering_judged_once() {
             w.grant(H, 4, &[], A, Z, Admin, &[]);
             let g5 = w.grant(Z, 8, &[], A, N5, Admin, &[]);
             w.grant(N5, 10, &[], A, H, Gone, &[g5]);
-            (w, vec![vec![]])
+            w
         }),
         ("a_lowering_taking_nothing_is_judged_when_a_restart_gives_it_the_grant", || {
             let (mut w, ..) = paired();
             let g5 = w.grant(H, 1, &[], A, N5, Admin, &[]);
             let out = w.grant(X, 3, &[], A, N5, Gone, &[g5]);
-            let r = w.grant(H, 6, &[], A, X, Gone, &[out]);
+            w.grant(H, 6, &[], A, X, Gone, &[out]);
             w.grant(X, 2, &[], A, N5, Gone, &[g5]);
             w.grant(N5, 2, &[], A, Z, Admin, &[]);
-            (w, vec![vec![], vec![r]])
+            w
         }),
         ("a_stray_drop_in_a_fight_of_admins_is_shown", || {
             let mut w = account();
@@ -398,16 +382,16 @@ fn each_lowering_judged_once() {
             let gz = w.grant(B, 8, &[], A, Z, Admin, &[gb]);
             w.grant(N6, 8, &[], A, B, Gone, &[gb, gz, g6]);
             w.grant(Z, 9, &[], A, N6, Gone, &[g5, gz]);
-            let rz = w.grant(H, 10, &[], A, Z, Gone, &[]);
-            (w, vec![vec![], vec![rz]])
+            w.grant(H, 10, &[], A, Z, Gone, &[]);
+            w
         }),
         ("a_removal_whose_author_falls_later_keeps_its_verdict", || {
             let (mut w, ..) = paired();
             w.grant(X, 2, &[], A, N5, Admin, &[]);
             w.grant(B, 3, &[A], T1, A2, Write, &[]);
             w.grant(N5, 4, &[], A, B, Gone, &[]);
-            let r = w.grant(H, 6, &[], A, X, Gone, &[]);
-            (w, vec![vec![], vec![r]])
+            w.grant(H, 6, &[], A, X, Gone, &[]);
+            w
         }),
     ]);
 }
@@ -420,8 +404,8 @@ fn a_lowerings_check_does_not_read_what_its_drops_free() {
     let r1 = w.grant(H, 4, &[], A, N6, Gone, &[g5]);
     let r2 = w.grant(H, 4, &[], A, N6, Gone, &[r1]);
     let l = w.grant(N5, 4, &[], A, H, Gone, &[r2, g6]);
-    for t in [&[][..], &[r1], &[l], &[r2]] {
-        agree_all(&w, t);
+    for _t in [&[][..], &[r1], &[l], &[r2]] {
+        agree_all(&w);
     }
 }
 
@@ -437,19 +421,19 @@ fn a_thiefs_lowering_after_the_removal_holds_nothing() {
         } else {
             X
         };
-        let r = w.grant(H, 6, &[], A, X, Gone, &[]);
+        w.grant(H, 6, &[], A, X, Gone, &[]);
         w.grant(by, 7, &[], A, M, Gone, &[gx]);
         w.grant(by, 7, &[], A, H, Gone, &[gx, gh]);
-        agree_all(&w, &[]);
-        agree_all(&w, &[r]);
+        agree_all(&w);
+        agree_all(&w);
     }
     let mut w = minted_by(M);
     w.grant(M, 1, &[], A, H, Admin, &[]);
     let gx = w.grant(M, 1, &[], A, X, Admin, &[]);
     w.grant(X, 4, &[], A, M, Gone, &[gx]);
-    let r = w.grant(H, 6, &[], A, X, Gone, &[]);
-    agree_all(&w, &[]);
-    agree_all(&w, &[r]);
+    w.grant(H, 6, &[], A, X, Gone, &[]);
+    agree_all(&w);
+    agree_all(&w);
 }
 
 // ---- Nothing is exempt; the audit over the held writes ----
@@ -460,15 +444,15 @@ fn nothing_through_the_removed_grant_is_exempt() {
     let (mut w, ..) = paired();
     w.grant(X, 2, &[], A, Z, Admin, &[]);
     w.grant(Z, 3, &[], A, H, Admin, &[]);
-    let r = w.grant(H, 6, &[], A, X, Gone, &[]);
-    agree_all(&w, &[r]);
-    agree_all(&w, &[]);
+    w.grant(H, 6, &[], A, X, Gone, &[]);
+    agree_all(&w);
+    agree_all(&w);
     let (mut w, ..) = paired();
     let tg = w.grant(X, 2, &[], A, H, Admin, &[]);
     w.set_until(tg, 7);
-    let r = w.grant(H, 6, &[], A, X, Gone, &[]);
-    agree_all(&w, &[r]);
-    agree_all(&w, &[]);
+    w.grant(H, 6, &[], A, X, Gone, &[]);
+    agree_all(&w);
+    agree_all(&w);
 }
 
 // spec/permissions.md §5.1 step 3: the audit puts the held writes in question (control
@@ -477,10 +461,10 @@ fn nothing_through_the_removed_grant_is_exempt() {
 fn the_audit_puts_the_held_writes_in_question() {
     let (mut w, gx, gb) = paired();
     w.grant(X, 5, &[], A, H, Gone, &[gx, gb]);
-    let r = w.grant(H, 6, &[], A, X, Gone, &[]);
+    w.grant(H, 6, &[], A, X, Gone, &[]);
     w.grant(X, 1, &[], A, X, Gone, &[]);
-    agree_all(&w, &[]);
-    agree_all(&w, &[r]);
+    agree_all(&w);
+    agree_all(&w);
 }
 
 // ---- Lists, trust, seeds, disputes ----
@@ -489,14 +473,14 @@ fn the_audit_puts_the_held_writes_in_question() {
 fn a_list_keeping_what_unmakes_its_removal_voids_it() {
     let (mut w, gx, gb) = paired();
     let rx = w.grant(X, 5, &[], A, H, Gone, &[gx, gb]);
-    let listed = w.grant(H, 6, &[], A, X, Gone, &[rx]);
-    agree_all(&w, &[listed]);
-    agree_all(&w, &[]);
+    w.grant(H, 6, &[], A, X, Gone, &[rx]);
+    agree_all(&w);
+    agree_all(&w);
     let (mut w, gx, gb) = paired();
     w.grant(X, 5, &[], A, H, Gone, &[gx, gb]);
-    let r = w.grant(H, 6, &[], A, X, Gone, &[]);
-    agree_all(&w, &[r]);
-    agree_all(&w, &[]);
+    w.grant(H, 6, &[], A, X, Gone, &[]);
+    agree_all(&w);
+    agree_all(&w);
     for honest in [false, true] {
         let mut w = minted_by(M);
         let gh = w.grant(M, 0, &[], A, H, Admin, &[]);
@@ -504,11 +488,11 @@ fn a_list_keeping_what_unmakes_its_removal_voids_it() {
         let list = if honest { vec![gx, gh] } else { vec![gx] };
         let rm = w.grant(X, 3, &[], A, M, Gone, &list);
         let mut w2 = w.clone();
-        let listed = w.grant(H, 6, &[], A, X, Gone, &[rm]);
-        agree_all(&w, &[listed]);
-        agree_all(&w, &[]);
-        let left = w2.grant(H, 6, &[], A, X, Gone, &[]);
-        agree_all(&w2, &[left]);
+        w.grant(H, 6, &[], A, X, Gone, &[rm]);
+        agree_all(&w);
+        agree_all(&w);
+        w2.grant(H, 6, &[], A, X, Gone, &[]);
+        agree_all(&w2);
     }
 }
 
@@ -521,9 +505,9 @@ fn a_remover_keeps_what_it_received_first() {
     let out = w.grant(X, 4, &[], A, N5, Gone, &[g5]);
     for list in [vec![down, out], vec![down], vec![out]] {
         let mut w = w.clone();
-        let r = w.grant(H, 6, &[], A, X, Gone, &list);
-        agree_all(&w, &[r]);
-        agree_all(&w, &[]);
+        w.grant(H, 6, &[], A, X, Gone, &list);
+        agree_all(&w);
+        agree_all(&w);
     }
 }
 
@@ -535,33 +519,33 @@ fn lists_trust_seeds_disputes() {
             let g5 = w.grant(H, 1, &[], A, N5, Admin, &[]);
             let out = w.grant(X, 2, &[], A, N5, Gone, &[g5]);
             w.grant(N5, 3, &[], A, H, Admin, &[]);
-            let r = w.grant(H, 6, &[], A, X, Gone, &[out]);
-            (w, vec![vec![r], vec![]])
+            w.grant(H, 6, &[], A, X, Gone, &[out]);
+            w
         }),
         ("a_made_up_key_regranting_the_remover_holds_nothing", || {
             let (mut w, ..) = paired();
             let tg = w.grant(X, 2, &[], A, H, Admin, &[]);
             w.set_until(tg, 7);
-            let r = w.grant(H, 6, &[], A, X, Gone, &[]);
-            (w, vec![vec![r]])
+            w.grant(H, 6, &[], A, X, Gone, &[]);
+            w
         }),
         ("a_party_removed_before_the_theft_stays_removed", || {
             let (mut w, ..) = paired();
             let g5 = w.grant(H, 1, &[], A, N5, Admin, &[]);
             let out = w.grant(X, 3, &[], A, N5, Gone, &[g5]);
             let x5 = w.grant(X, 5, &[], A, H, Gone, &[]);
-            let r = w.grant(H, 6, &[], A, X, Gone, &[out, x5]);
+            w.grant(H, 6, &[], A, X, Gone, &[out, x5]);
             w.grant(N5, 2, &[], A, H, Admin, &[]);
-            (w, vec![vec![], vec![r]])
+            w
         }),
         // spec/permissions.md §5.1 Trust set: a node trusting nothing is shown the removal as a dispute.
         ("a_node_trusting_nothing_is_shown_the_removal_as_a_dispute", || {
             let (mut w, gx, gb) = paired();
             let tg = w.grant(X, 4, &[], A, H, Admin, &[]);
             w.set_until(tg, 7);
-            let r = w.grant(H, 6, &[], A, X, Gone, &[]);
+            w.grant(H, 6, &[], A, X, Gone, &[]);
             w.grant(X, 7, &[], A, H, Gone, &[gx, gb]);
-            (w, vec![vec![], vec![r]])
+            w
         }),
         ("a_dispute_whose_write_is_a_no_op_where_trusted_is_shown", || {
             let (mut w, ..) = paired();
@@ -569,9 +553,9 @@ fn lists_trust_seeds_disputes() {
             let gs = w.grant(B, 2, &[A], T1, A2, Admin, &[]);
             w.grant(X, 3, &[A], T1, A2, Gone, &[]);
             w.grant(X, 3, &[A2], T1, A, Gone, &[gs]);
-            let r = w.grant(H, 6, &[], A, X, Gone, &[]);
-            let r3 = w.grant(B, 6, &[A], T1, A2, Gone, &[]);
-            (w, vec![vec![], vec![r3], vec![r]])
+            w.grant(H, 6, &[], A, X, Gone, &[]);
+            w.grant(B, 6, &[A], T1, A2, Gone, &[]);
+            w
         }),
         // spec/permissions.md §5.1 Trust set: dispute candidates are explicit lowerings (control
         // `-all-candidates`).
@@ -580,7 +564,7 @@ fn lists_trust_seeds_disputes() {
             w.grant(H, 1, &[A], T1, A2, Admin, &[]);
             w.grant(K, 2, &[A2], T1, Z, Write, &[]);
             w.grant(K, 3, &[A2], T1, A2, Gone, &[]);
-            (w, vec![vec![]])
+            w
         }),
         // spec/permissions.md §5.1 Seeds: a trusted lowering to write keeps the grants made by flag
         // (control `-seeds-all`).
@@ -590,8 +574,8 @@ fn lists_trust_seeds_disputes() {
             w.push(H, 1, &[A], T1, Kind::set(A2, Admin));
             w.grant_flagged(K, 1, &[], A2, X, Write, &[]);
             w.push(X, 4, &[A2], T1, Kind::set(G, Read));
-            let kiosk = w.push(B, 6, &[A], T1, Kind::set(A2, Write).may_grant());
-            (w, vec![vec![], vec![kiosk]])
+            w.push(B, 6, &[A], T1, Kind::set(A2, Write).may_grant());
+            w
         }),
     ]);
 }
@@ -602,12 +586,12 @@ fn a_removal_of_two_hops_holds_against_a_lowering_above_its_signer() {
     w.grant(K, 1, &[], A2, X, Admin, &[]);
     let gs = w.grant(B, 2, &[A], T1, A2, Admin, &[]);
     w.grant(X, 5, &[A2], T1, A, Gone, &[gs]);
-    let r = w.grant(H, 6, &[], A, X, Gone, &[]);
-    let r3 = w.grant(B, 6, &[A], T1, A2, Gone, &[]);
-    agree_all(&w, &[]);
-    agree_all(&w, &[r, r3]);
+    w.grant(H, 6, &[], A, X, Gone, &[]);
+    w.grant(B, 6, &[A], T1, A2, Gone, &[]);
+    agree_all(&w);
+    agree_all(&w);
     w.grant(X, 5, &[A], T1, A, Gone, &[]);
-    agree_all(&w, &[r, r3]);
+    agree_all(&w);
 }
 
 // ---- May-grant and finalizes ----
@@ -647,7 +631,7 @@ fn may_grant_and_finalizes() {
     rows(&[
         // notes/write-path.md §1 G1, G2: a may-grant grant applies by its path's flag (controls
         // `-no-flag`, `-flag-last`, `-last-hop`).
-        ("a_may_grant_grant_needs_the_flag_on_every_hop", || (flag_every_hop().0, vec![vec![]])),
+        ("a_may_grant_grant_needs_the_flag_on_every_hop", || flag_every_hop().0),
         ("a_may_grant_grant_applies_by_its_paths_flag", || {
             let mut w = may_grant_world();
             w.push(X, 2, &[A2, GU], T1, Kind::set(Z, Read));
@@ -655,7 +639,7 @@ fn may_grant_and_finalizes() {
             w.push(X, 2, &[A2], T1, Kind::set(N5, Read));
             w.push(X, 3, &[A2, GU], T1, Kind::set(Z, Read).until(9));
             w.push(X, 4, &[A2, GU], T1, Kind::set(Z, Gone));
-            (w, vec![vec![]])
+            w
         }),
         ("a_may_grant_grant_needs_its_role_on_every_hop", || {
             let mut w = account();
@@ -663,15 +647,15 @@ fn may_grant_and_finalizes() {
             w.grant_flagged(K, 1, &[], A2, X, Read, &[]);
             w.push(X, 2, &[A2, GU], T1, Kind::set(Z, Read));
             w.push(X, 2, &[A2, GU], T1, Kind::set(N6, Write));
-            (w, vec![vec![]])
+            w
         }),
         // spec/permissions.md §5.1 step 3: a lowering falls in role or flag (control `-admin-falls`).
         ("a_may_grant_grant_by_a_removed_writer_falls_unless_listed", || {
             let mut w = may_grant_world();
             let z = w.push(X, 3, &[A2, GU], T1, Kind::set(Z, Read));
             w.push(X, 4, &[A2, GU], T1, Kind::set(N6, Read));
-            let r = w.grant(K, 6, &[], A2, X, Gone, &[z]);
-            (w, vec![vec![], vec![r]])
+            w.grant(K, 6, &[], A2, X, Gone, &[z]);
+            w
         }),
         // spec/permissions.md §5.1 step 2: a lowering applied by its verdict that would set its grant's
         // flag (its role not above the grant as restored) applies only by admin along its path. N6,
@@ -685,8 +669,8 @@ fn may_grant_and_finalizes() {
             w.grant(B, 2, &[], A, Z, Read, &[]);
             w.grant(N6, 3, &[], A, Z, Write, &[]);
             w.push(N6, 3, &[], A, Kind::set(Z, Read).may_grant());
-            let r = w.grant(B, 7, &[], A, H, Gone, &[gb]);
-            (w, vec![vec![], vec![r]])
+            w.grant(B, 7, &[], A, H, Gone, &[gb]);
+            w
         }),
         // spec/permissions.md §5.1 step 2: a lowering applied by its verdict only lowers (finding 27).
         ("a_lowering_applied_by_its_verdict_raises_nothing", || {
@@ -695,8 +679,8 @@ fn may_grant_and_finalizes() {
             w.grant(H, 1, &[], A, N6, Admin, &[]);
             w.grant(N6, 3, &[], A, Z, Write, &[]);
             w.grant(N6, 3, &[], A, Z, Role::Read, &[]);
-            let r = w.grant(B, 7, &[], A, H, Gone, &[gb]);
-            (w, vec![vec![], vec![r]])
+            w.grant(B, 7, &[], A, H, Gone, &[gb]);
+            w
         }),
     ]);
 }
@@ -711,14 +695,14 @@ fn a_finalize_ends_an_ended_grant_and_a_may_grant_grant_follows_it() {
     w.push(N6, 3, &[], T1, Kind::finalize(Z));
     let fin = w.push(K, 4, &[A2], T1, Kind::finalize(Z));
     w.push(X, 5, &[A2, GU], T1, Kind::set(Z, Read));
-    agree_all(&w, &[]);
+    agree_all(&w);
     agree(&w, &View::all(&w).without(&[fin]));
     let mut w = may_grant_world();
     w.grant(H, 1, &[], A, B, Admin, &[]);
     w.push(H, 2, &[A], T1, Kind::set(N6, Admin).until(4));
     w.push(K, 5, &[A2], T1, Kind::finalize(N6));
     w.push(B, 6, &[A], T1, Kind::finalize(N6));
-    agree_all(&w, &[]);
+    agree_all(&w);
 }
 
 // spec/permissions.md §2 (Finalize): a finalize is a shape: a frontier-less removal of one's own
@@ -729,13 +713,13 @@ fn a_frontier_less_removal_of_ones_own_grant_is_no_finalize() {
     w.push(X, 2, &[A2, GU], T1, Kind::set(Z, Read).until(4));
     w.push(Z, 3, &[], T1, Kind::finalize(Z));
     w.push(K, 4, &[A2], T1, Kind::finalize(Z));
-    agree_all(&w, &[]);
+    agree_all(&w);
     let mut w = account();
     w.grant(H, 1, &[], A, Z, Admin, &[]);
     w.push(H, 1, &[A], T1, Kind::set(Z, Admin).until(3));
     w.grant(Z, 2, &[], T1, N5, Write, &[]);
     w.push(Z, 5, &[A], T1, Kind::finalize(Z));
-    agree_all(&w, &[]);
+    agree_all(&w);
 }
 
 // spec/permissions.md §2 (Self-removal): it lowers in every component; a removal always lowers.
@@ -745,7 +729,7 @@ fn a_self_removal_lowers_in_every_component() {
         let mut w = may_grant_world();
         w.push(X, 2, &[A2, GU], T1, Kind::set(Z, Read).until(9));
         w.push(Z, 3, &[], T1, k);
-        agree_all(&w, &[]);
+        agree_all(&w);
     }
 }
 
@@ -758,10 +742,10 @@ fn the_explicit_removal_after_a_finalize_audits_the_grants_made_by_flag() {
     w.push(l, 3, &[], T1, Kind::set(N5, Write));
     w.push(B, 6, &[A], T1, Kind::finalize(l));
     w.grant(H, 1, &[], A, B, Admin, &[]);
-    agree_all(&w, &[]);
-    let r = w.grant(H, 7, &[A], T1, l, Gone, &[z]);
-    agree_all(&w, &[]);
-    agree_all(&w, &[r]);
+    agree_all(&w);
+    w.grant(H, 7, &[A], T1, l, Gone, &[z]);
+    agree_all(&w);
+    agree_all(&w);
 }
 
 #[test]
@@ -770,10 +754,10 @@ fn a_write_clearing_the_flag_audits_the_grants_made_by_it() {
     let z = w.push(X, 2, &[A2, GU], T1, Kind::set(Z, Read));
     let plain = w.push(B, 5, &[A], T1, Kind::set(GU, Read));
     w.grant(H, 1, &[], A, B, Admin, &[]);
-    agree_all(&w, &[]);
-    agree_all(&w, &[plain]);
+    agree_all(&w);
+    agree_all(&w);
     w.edit(plain, |k| k.listing(BTreeMap::from([(T1, Set::from([z]))])));
-    agree_all(&w, &[]);
+    agree_all(&w);
 }
 
 // G5 with the flag below the role it was granted at (the level it may grant up to, the role, falls
@@ -786,22 +770,22 @@ fn a_flag_kept_below_the_granted_role_keeps_the_grants_it_still_covers() {
     w.push(H, 1, &[], A, Kind::set(N5, Write).may_grant());
     let z = w.push(N5, 2, &[], A, Kind::set(Z, Read));
     w.push(N5, 2, &[], A, Kind::set(N6, Write).may_grant());
-    let down = w.push(H, 3, &[], A, Kind::set(N5, Read).may_grant());
+    w.push(H, 3, &[], A, Kind::set(N5, Read).may_grant());
     let plain = w.push(H, 4, &[], A, Kind::set(N5, Write));
     let roles = |w: &World| {
         let rd = judge(w, &Rules::fixed(), &View::all(w));
         (rd.role(Z, A), rd.role(N6, A))
     };
     assert_eq!(roles(&w), (Gone, Gone));
-    agree_all(&w, &[]);
-    agree_all(&w, &[down, plain]);
+    agree_all(&w);
+    agree_all(&w);
     let v = View::all(&w).without(&[plain]);
     let rd = judge(&w, &Rules::fixed(), &v);
     assert_eq!((rd.role(Z, A), rd.role(N6, A)), (Read, Gone));
     agree(&w, &v);
     w.edit(plain, |k| k.listing(BTreeMap::from([(A, Set::from([z]))])));
     assert_eq!(roles(&w), (Read, Gone));
-    agree_all(&w, &[]);
+    agree_all(&w);
 }
 
 // ---- Several grant writes in one commit ----
@@ -815,9 +799,9 @@ fn a_commit_whose_drops_together_take_its_path_applies_only_what_keeps_it() {
     w.grant(H, 1, &[], A, N5, Admin, &[]);
     w.grant(B, 2, &[], A, X, Admin, &[]);
     w.grant(N5, 3, &[], A, X, Admin, &[]);
-    let ids = w.commit(X, 5, &[], A, vec![Kind::set(N5, Gone), Kind::set(B, Gone)]);
-    agree_all(&w, &[]);
-    agree_all(&w, &[ids[0]]);
+    w.commit(X, 5, &[], A, vec![Kind::set(N5, Gone), Kind::set(B, Gone)]);
+    agree_all(&w);
+
 }
 
 // spec/permissions.md §5.1 step 4: in `keeps`, a lowering left after the passing over decides by
@@ -831,9 +815,9 @@ fn a_lowering_whose_own_path_falls_still_decides_its_grant_in_keeps() {
     w.grant(X, 2, &[], A, N5, Admin, &[]);
     w.grant(N5, 3, &[], A, B, Write, &[]);
     w.grant(X, 4, &[], A, B, Admin, &[]);
-    let r = w.grant(B, 10, &[], A, X, Gone, &[]);
-    agree_all(&w, &[]);
-    agree_all(&w, &[r]);
+    w.grant(B, 10, &[], A, X, Gone, &[]);
+    agree_all(&w);
+    agree_all(&w);
 }
 
 // spec/permissions.md §5.1 step 2: a commit's later part is taken in the same pass as an earlier
@@ -851,7 +835,7 @@ fn a_commits_later_part_is_taken_before_the_restart_its_earlier_drops_start() {
     let p1 = w.push(X, 5, &[], A, Kind::set(B, Gone));
     let p2 = w.push(X, 5, &[], ORG, Kind::set(N5, Gone));
     w.group(&[p1, p2]);
-    agree_all(&w, &[]);
+    agree_all(&w);
     let rd = judge(&w, &super::rules(), &View::all(&w));
     assert!(rd.applied.contains(&p1) && !rd.applied.contains(&p2), "the model: p1 applied, p2 not");
 }
@@ -864,9 +848,9 @@ fn a_commit_of_several_writes_is_judged_part_by_part_its_own_path_last() {
     let ga = w.grant(H, 1, &[A, T1], D1, A, Admin, &[]);
     w.commit(X, 5, &[], A, vec![Kind::set(X, Gone), Kind::set(B, Gone)]);
     w.commit(X, 5, &[], A, vec![Kind::set(N5, Admin), Kind::set(N5, Write)]);
-    let rec = w.commit(H, 5, &[A], D1, vec![Kind::set(T1, Gone).listing(w.cut(&[ga])), Kind::set(N5, Admin)]);
-    agree_all(&w, &[]);
-    agree_all(&w, &[rec[1]]);
+    w.commit(H, 5, &[A], D1, vec![Kind::set(T1, Gone).listing(w.cut(&[ga])), Kind::set(N5, Admin)]);
+    agree_all(&w);
+
 }
 
 const LK: Thing = 30;
@@ -890,25 +874,25 @@ fn redeem(w: &mut World, ts: u32, r: Thing) -> Vec<Id> {
 fn a_link_redemption_grants_once_and_ends_the_link() {
     let mut w = link();
     redeem(&mut w, 3, R1);
-    agree_all(&w, &[]);
+    agree_all(&w);
     for later in [3, 4] {
         let mut w = link();
         redeem(&mut w, 3, R1);
         redeem(&mut w, later, R2);
-        agree_all(&w, &[]);
+        agree_all(&w);
     }
     let (z1, z2) = (34, 35);
     let mut w = link();
     let red = redeem(&mut w, 3, R1);
     w.push(L, 5, &[], LK, Kind::set(z1, Read));
     let back = w.push(L, 2, &[], LK, Kind::set(z2, Read));
-    agree_all(&w, &[]);
+    agree_all(&w);
     let mut w2 = w.clone();
-    let end = w.push(H, 6, &[A], LK, Kind::set(L, Gone).listing(w.cut(&red)));
-    agree_all(&w, &[]);
-    agree_all(&w, &[end]);
-    let end = w2.push(H, 6, &[A], LK, Kind::set(L, Gone).listing(w2.cut(&[red[0], red[1], back])));
-    agree_all(&w2, &[end]);
+    w.push(H, 6, &[A], LK, Kind::set(L, Gone).listing(w.cut(&red)));
+    agree_all(&w);
+    agree_all(&w);
+    w2.push(H, 6, &[A], LK, Kind::set(L, Gone).listing(w2.cut(&[red[0], red[1], back])));
+    agree_all(&w2);
 }
 
 // notes/perm-paths.md, Rejected (spec/permissions.md §5.1 step 3: a drop takes a commit's grant-class parts on
@@ -930,9 +914,9 @@ fn a_single_use_link_redeemed_twice_stays_with_the_redemption_the_sharer_listed(
                 (a, one(&mut w, t2, R2))
             };
             let list: Vec<Id> = if neither { vec![] } else if both { seen.iter().chain(&thief).copied().collect() } else { seen.clone() };
-            let end = w.push(H, 6, &[A], LK, Kind::set(L, Gone).listing(w.cut(&list)));
-            agree_all(&w, &[]);
-            agree_all(&w, &[end]);
+            w.push(H, 6, &[A], LK, Kind::set(L, Gone).listing(w.cut(&list)));
+            agree_all(&w);
+            agree_all(&w);
         }
     }
 }
@@ -948,7 +932,7 @@ fn an_unapplied_grant_changes_nothing_observed() {
     w.grant(N5, 9, &[], A, N6, Gone, &[]);
     let g6 = w.push(N5, 8, &[], A, Kind::set(N6, Write).may_grant().until(10));
     w.grant(H, 3, &[], A, N5, Admin, &[]);
-    agree_all(&w, &[]);
+    agree_all(&w);
     agree(&w, &View::all(&w).without(&[g6]));
 }
 
@@ -969,7 +953,7 @@ fn h_lowers_n5(listing: &[Id]) -> World {
 fn a_lowering_whose_drops_let_an_earlier_write_take_its_authority_changes_roles_unshown() {
     for listing in [&[][..], &[1]] {
         let w = h_lowers_n5(listing);
-        agree_all(&w, &[]);
+        agree_all(&w);
         agree(&w, &View::all(&w).without(&[0]));
     }
 }
@@ -981,7 +965,7 @@ fn a_grant_applying_nowhere_gives_a_lowering_its_verdict() {
     w.commit(N5, 2, &[], A, vec![Kind::set(H, Admin).until(4), Kind::set(B, Admin)]);
     let b = w.push(B, 4, &[], A, Kind::set(H, Admin).listing(w.cut(&[1, 2])));
     w.push(H, 2, &[], A, Kind::set(N5, Admin).listing(w.cut(&[b])));
-    agree_all(&w, &[]);
+    agree_all(&w);
     agree(&w, &View::all(&w).without(&[b]));
 }
 
@@ -993,9 +977,9 @@ fn with_honest_writers_a_grant_applying_nowhere_decides_a_fight() {
         w.push(B, 6, &[], A, end.listing(w.cut(&[0])));
         w.push(B, 7, &[], A, Kind::set(Z, Admin));
         let g = w.push(Z, 8, &[], A, Kind::set(H, Admin));
-        let r = w.push(H, 12, &[], A, Kind::set(B, Gone));
-        agree_all(&w, &[]);
-        agree_all(&w, &[r]);
+        w.push(H, 12, &[], A, Kind::set(B, Gone));
+        agree_all(&w);
+        agree_all(&w);
         agree(&w, &View::all(&w).without(&[g]));
     }
 }
@@ -1007,5 +991,5 @@ fn an_end_judged_at_its_key_applies_for_good_and_can_strand_the_thing() {
     let gn = w.push(H, 2, &[], A, Kind::set(N6, Admin));
     w.push(N6, 3, &[], A, Kind::set(H, Gone).listing(w.cut(&[gn])));
     w.commit(B, 3, &[], A, vec![Kind::set(H, Admin).until(5).listing(w.cut(&[gb, gn])), Kind::set(N6, Admin).until(5).listing(w.cut(&[gb]))]);
-    agree_all(&w, &[]);
+    agree_all(&w);
 }

@@ -1,10 +1,10 @@
 //! The walk along stated paths against its oracle, core/test/roles-model `paths` under
 //! `Rules::purging` (purge rights by class, copies, own covers;
 //! A1 steps 3 and 4: notes/perm-paths.md; spec/permissions.md §1, §2,
-//! §5.1, §5.2, §6). For each node's view of a world (what it holds, the frontier leaves it sees,
-//! its trust set) both read: every grant-class part's status, every grant's history, the final
-//! roles and may-grants, the trusted writes left void, every delta's validity, the copies valid
-//! snapshots show, the purged deltas and copies, what a request could hold, and the dispute set.
+//! §5.1, §5.2, §6). For each node's view of a world (what it holds, the frontier leaves it sees)
+//! both read: every grant-class part's status, every grant's history, the final roles and
+//! may-grants, every delta's validity, the copies valid snapshots show, the purged deltas and
+//! copies, and what a request could hold.
 //! spec/permissions.md §5.1, §5.2.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -142,7 +142,6 @@ fn delta(w: &World, i: Id) -> Delta {
 pub struct Input {
     pub records: BTreeMap<Tid, Holder>,
     pub commits: Vec<Commit>,
-    pub trust: BTreeSet<WriteId>,
     pub ids: BTreeMap<Id, WriteId>,
 }
 
@@ -182,8 +181,7 @@ pub fn input(w: &World, v: &View) -> Input {
         }
         commits.push(Commit { id: cid(c as u64), ts: ms(first.ts as u64), signer: tid(first.signer), key: key(first.key), parts: out });
     }
-    let trust = v.trust.iter().filter_map(|i| ids.get(i).copied()).collect();
-    Input { records, commits, trust, ids }
+    Input { records, commits, ids }
 }
 
 fn model_status(rd: &Reading, i: Id) -> Status {
@@ -198,15 +196,14 @@ fn model_status(rd: &Reading, i: Id) -> Status {
     }
 }
 
-/// Where the walk and the model read `v` of `w` otherwise, the first difference; `disputes`
-/// also compares the dispute sets (a walk per candidate on each side).
-pub fn diff(w: &World, v: &View, disputes: bool) -> Option<String> {
+/// Where the walk and the model read `v` of `w` otherwise, the first difference.
+pub fn diff(w: &World, v: &View) -> Option<String> {
     let rules = rules();
     let w = &as_known(w, v);
     let rd = m::judge(w, &rules, v);
     let inp = input(w, v);
-    let mut p = Paths::evaluate(&inp.records, inp.trust.clone(), &inp.commits);
-    compare(w, v, &rules, &rd, &inp, &mut p, disputes)
+    let mut p = Paths::evaluate(&inp.records, &inp.commits);
+    compare(w, v, &rules, &rd, &inp, &mut p)
 }
 
 /// `w` as node view `v` can know it (issues/walk-open-readings.md 3, (a) as the walk takes it): a
@@ -225,7 +222,7 @@ pub fn as_known(w: &World, v: &View) -> World {
     w
 }
 
-fn compare(w: &World, v: &View, rules: &Rules, rd: &Reading, inp: &Input, p: &mut Paths, disputes: bool) -> Option<String> {
+fn compare(w: &World, v: &View, _rules: &Rules, rd: &Reading, inp: &Input, p: &mut Paths) -> Option<String> {
     let back: BTreeMap<WriteId, Id> = inp.ids.iter().map(|(&i, &id)| (id, i)).collect();
     for (&i, id) in &inp.ids {
         if !w.grant_class(i) {
@@ -286,17 +283,6 @@ fn compare(w: &World, v: &View, rules: &Rules, rd: &Reading, inp: &Input, p: &mu
     if model_keys != keys {
         return Some(format!("key hops: model {model_keys:?}, walk {keys:?}"));
     }
-    let void: BTreeSet<WriteId> = rd.void.iter().map(|i| inp.ids[i]).collect();
-    if void != p.void_trusted() {
-        return Some(format!("void trusted: model {void:?}, walk {:?}", p.void_trusted()));
-    }
-    if disputes {
-        let md: BTreeSet<WriteId> = m::disputes(w, rules, v).into_iter().map(|i| inp.ids[&i]).collect();
-        let pd = p.disputes();
-        if md != pd {
-            return Some(format!("disputes: model {md:?}, walk {pd:?}"));
-        }
-    }
     None
 }
 
@@ -309,7 +295,7 @@ fn p_index(p: &Paths, commits: &[Commit], k: &osis_perm::paths::Key) -> u32 {
 /// The walk of `v` of `w`, with the input it read.
 pub fn walk(w: &World, v: &View) -> (Input, Paths) {
     let inp = input(w, v);
-    let p = Paths::evaluate(&inp.records, inp.trust.clone(), &inp.commits);
+    let p = Paths::evaluate(&inp.records, &inp.commits);
     (inp, p)
 }
 
@@ -329,36 +315,33 @@ pub fn verdict(w: &World, v: &View, i: Id) -> Option<Content> {
 /// `diff`, panicking with the world's trace.
 #[track_caller]
 pub fn agree(w: &World, v: &View) {
-    if let Some(d) = diff(w, v, true) {
-        panic!("{d}\nheld {:?} trust {:?}\n{}", v.held, v.trust, m::tiny_trace(w));
+    if let Some(d) = diff(w, v) {
+        panic!("{d}\nheld {:?}\n{}", v.held, m::tiny_trace(w));
     }
 }
 
-/// Every commit held, trusting `trust`.
-pub fn all(w: &World, trust: &[Id]) -> View {
-    View::all(w).trusting(trust)
+/// Every commit held.
+pub fn all(w: &World) -> View {
+    View::all(w)
 }
 
-/// `agree` with every commit held, trusting `trust`.
+/// `agree` with every commit held.
 #[track_caller]
-pub fn agree_all(w: &World, trust: &[Id]) {
-    agree(w, &all(w, trust));
+pub fn agree_all(w: &World) {
+    agree(w, &all(w));
 }
 
-/// A world named for the roles-model test it mirrors (or the walk's own, said so), and the trust
-/// sets that test reads it under, every commit held.
-pub type Row = (&'static str, fn() -> (World, Vec<Vec<Id>>));
+/// A world named for the roles-model test it mirrors (or the walk's own, said so), every commit
+/// held.
+pub type Row = (&'static str, fn() -> World);
 
-/// Each row's world read alike by the walk and the model under each of its trust sets
-/// (`agree_all`); every failing row named.
+/// Each row's world read alike by the walk and the model (`agree_all`); every failing row named.
 pub fn rows(rows: &[Row]) {
     let mut fails = Vec::new();
     for (name, world) in rows {
-        let (w, trusts) = world();
-        for t in &trusts {
-            if let Some(d) = diff(&w, &all(&w, t), true) {
-                fails.push(format!("{name}, trusting {t:?}: {d}\n{}", m::tiny_trace(&w)));
-            }
+        let w = world();
+        if let Some(d) = diff(&w, &all(&w)) {
+            fails.push(format!("{name}: {d}\n{}", m::tiny_trace(&w)));
         }
     }
     assert!(fails.is_empty(), "{}", fails.join("\n\n"));
@@ -398,36 +381,14 @@ const MODES: [TinyMode; 12] = [
 ];
 
 /// Tiny worlds `start..start + n` of every kind; the failures, at most three.
-fn tiny_run(start: u64, n: u64, disputes: bool) -> Vec<String> {
+fn tiny_run(start: u64, n: u64) -> Vec<String> {
     let rules = rules();
     let mut fails = vec![];
     for mode in MODES {
         for i in start..start + n {
             let t = m::tiny_world(i, mode, &rules);
-            if let Some(d) = diff(&t.w, &t.v, disputes) {
-                fails.push(format!("tiny {mode:?} world {i}: {d}\ntrust {:?}\n{}", t.v.trust, m::tiny_trace(&t.w)));
-                if fails.len() >= 3 {
-                    return fails;
-                }
-            }
-        }
-    }
-    fails
-}
-
-/// Story worlds `start..start + n`, at every node's view (honest nodes and those trusting
-/// nothing); the failures, at most three.
-fn story_run(start: u64, n: u64, disputes: bool) -> Vec<String> {
-    let mut fails = vec![];
-    for i in start..start + n {
-        let s = m::random_world(i, &Rules::fixed());
-        for node in s.honest().into_iter().chain(s.untrusting()) {
-            if !s.sync.contains_key(&node) {
-                continue;
-            }
-            let v = s.view(node, &Rules::fixed());
-            if let Some(d) = diff(&s.w, &v, disputes) {
-                fails.push(format!("story world {i} node {node}: {d}"));
+            if let Some(d) = diff(&t.w, &t.v) {
+                fails.push(format!("tiny {mode:?} world {i}: {d}\n{}", m::tiny_trace(&t.w)));
                 if fails.len() >= 3 {
                     return fails;
                 }
@@ -438,22 +399,11 @@ fn story_run(start: u64, n: u64, disputes: bool) -> Vec<String> {
 }
 
 // spec/permissions.md §5.1: the walk reads small worlds of admins, of may-grant grants and of a detached
-// thing written by marked direct hops as the model does, at every honesty, disputes included.
+// thing written by marked direct hops as the model does, at every honesty.
 #[test]
 #[ignore = "property"]
 fn paths_tiny_agree_plain() {
-    let f = tiny_run(0, 150, true);
-    assert!(f.is_empty(), "{}", f.join("\n"));
-}
-
-// spec/permissions.md §5.1: the walk reads the stolen-node story's worlds at every node as the
-// model does (disputes in a few).
-#[test]
-#[ignore = "property"]
-fn paths_story_agree_plain() {
-    let f = story_run(0, 6, true);
-    assert!(f.is_empty(), "{}", f.join("\n"));
-    let f = story_run(6, 30, false);
+    let f = tiny_run(0, 150);
     assert!(f.is_empty(), "{}", f.join("\n"));
 }
 
@@ -461,14 +411,6 @@ fn paths_story_agree_plain() {
 #[test]
 #[ignore = "property"]
 fn paths_tiny_agree_large() {
-    let f: Vec<String> = sharded(160_000, 0x5eed_0a1a, |n, seed| tiny_run(seeded(seed) % (1 << 40), n.div_ceil(MODES.len() as u64), true)).concat();
-    assert!(f.is_empty(), "{}", f.join("\n"));
-}
-
-// spec/permissions.md §5.1: as above, a sample of story worlds at every node (a property).
-#[test]
-#[ignore = "property"]
-fn paths_story_agree_large() {
-    let f: Vec<String> = sharded(8_000, 0x5eed_0a1b, |n, seed| story_run(seeded(seed) % (1 << 40), n, true)).concat();
+    let f: Vec<String> = sharded(160_000, 0x5eed_0a1a, |n, seed| tiny_run(seeded(seed) % (1 << 40), n.div_ceil(MODES.len() as u64))).concat();
     assert!(f.is_empty(), "{}", f.join("\n"));
 }

@@ -28,8 +28,7 @@
 //!   admin at its `ts`; a self-removal only lowers. An applied explicit write taking a grant h
 //!   from admin, **as restored** (the highest role since the last explicit write on h, values an
 //!   `until` or a self-removal took included), to below puts in question every earlier held
-//!   grant-class commit whose path holds h, not dropped and not void (`Rules::audit_held`, as the
-//!   seeds); those its list does not name (`listed`) join D, each with its commit's other
+//!   grant-class commit whose path holds h, not dropped and not void (`Rules::audit_held`); those its list does not name (`listed`) join D, each with its commit's other
 //!   grant-class parts on its thing (`Drops::Commit`), and the walk restarts from the earliest. A
 //!   self-removal audits nothing. D only grows until a pass adds nothing.
 //! - **Each lowering judged once, at its key** (`Rules::self_void`; finding 16): nothing is
@@ -40,7 +39,7 @@
 //!   along the writes that set them, passing over its own drops) it is **void**; else it applies.
 //!   A commit of several grant writes takes effect part by part, each judged with the earlier
 //!   ones in effect, a lowering's `keeps` passing over its commit's earlier drops too; no part's
-//!   drops or seeds reach its own commit; the pass ends once the commit took effect
+//!   drops reach its own commit; the pass ends once the commit took effect
 //!   (`Rules::commit_drops`).
 //!   The verdict stands for the rest of the walk: a restart neither re-judges nor re-audits it,
 //!   and an applied lowering applies in every later pass unless a later lowering drops it. One
@@ -54,13 +53,6 @@
 //!   the commit is ordered after P's first point: per grant, the first held write giving it write
 //!   whose grantor held the right at its key in this reading, applied or dropped (`Regrant`,
 //!   `first_by_right`).
-//! - **Trust sets.** A trusted lowering R of grant h seeds D with the held grant-class commits
-//!   ordered before R whose path holds h, R's list does not name and whose need at h R's value
-//!   does not meet (`Rules::seeds_by_need`); a trusted write the
-//!   settled walk does not apply is void and loses its seeds, all void ones at once, and the
-//!   walk is redone.
-//! - **Disputes** (`disputes`): a held explicit lowering of another holder's grant (no
-//!   self-removal or may-grant grant: `Candidates`), not trusted, whose trust changes the reading.
 //! - **Leaves.** A node sees a frontier's leaf for a thing only where its view says so
 //!   (`View::leaves`); an entry in a leaf it does not see is not listed for it.
 //! - **May-grant and finalizes** (notes/write-path.md §1 G1 to G5). A grant carries a
@@ -82,8 +74,7 @@
 //!   a grant of a held commit's path.
 //!
 //! `Sim` plays the stolen-node story over that rule (parties, ticks, honest writing and the
-//! properties: `Sim::build`, `check`); `rotations` is a small keys layer for A's epochs under a
-//! standing dispute.
+//! properties: `Sim::build`, `check`).
 
 use crate::{Rng, Role};
 use std::cell::RefCell;
@@ -233,43 +224,6 @@ pub enum Regrant {
     FirstByRight,
 }
 
-/// How a node records its sides (notes/write-path.md §1, First received).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Sides {
-    /// The rule: its own lowerings, each a choice (F1, F4); a lowering its walk applied before a
-    /// write that lowering leaves out arrived, where it has no side in that fight yet (F2);
-    /// nothing where they came together or the write first (F3); the counter-removal of a
-    /// recorded side told (F5).
-    Received,
-    /// Control `-no-own`: no side for its own lowering.
-    NoOwn,
-    /// Control `-no-receipt`: nothing recorded on receipt.
-    NoReceipt,
-    /// Control `-tie`: a lowering and a write it leaves out arriving in one update count as the
-    /// lowering first.
-    Tie,
-    /// Control `-unapplied`: a held lowering is recorded whether or not the walk applied it.
-    Unapplied,
-    /// Variant `-lowered` (rejected: it fails the story, finding 52): a held lowering is recorded
-    /// only where the walk judged it (it took its hop down there), not where it applied taking nothing.
-    Lowered,
-    /// Control `-both`: a lowering is recorded though one that cannot stand beside it is.
-    Both,
-    /// Control `-choice-adds`: a choice (a node's own lowering among them) only adds its lowering,
-    /// leaving the other side of its fights recorded.
-    ChoiceAdds,
-    /// Control `-choice-seeds`: a choice drops only the lowerings its seeds take and those whose
-    /// seeds take it, not an earlier lowering of a hop of its own path.
-    ChoiceSeeds,
-    /// Control `-key-own`: a node's own writes are those its key signed, a thief's among them.
-    KeyOwn,
-    /// Control `-untold`: no counter-removal is reported (F5).
-    Untold,
-    /// Control `-told-all`: every explicit lowering a recorded lowering's seeds take is reported,
-    /// whether or not choosing it would change the reading.
-    ToldAll,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Rules {
     pub regrant: Regrant,
@@ -294,7 +248,7 @@ pub struct Rules {
     /// nothing (notes/write-path.md §1). False (control `-no-void`): it applies and drops.
     pub self_void: bool,
     /// Reading of the audit: a lowering puts in
-    /// question the held writes before it resting on its grant, as a trusted write's seeds do, in
+    /// question the held writes before it resting on its grant, in
     /// place of the applied ones.
     pub audit_held: bool,
     /// Honest writing in `Sim` (a policy, not a judging rule): a remover names what it had
@@ -308,9 +262,6 @@ pub struct Rules {
     /// role write only where its own path ends no sooner with it (`writers_keep`). False (control
     /// `-no-end`): only where the removal still applies with it.
     pub own_end: bool,
-    /// How a story node records its sides (`Sim::sides`; notes/write-path.md §1, First
-    /// received).
-    pub sides: Sides,
     /// A may-grant grant needs each hop of its path it reads to give admin or carry the flag
     /// (notes/write-path.md §1 G1). False (control `-no-flag`): its role there suffices, so
     /// any writer grants.
@@ -347,22 +298,10 @@ pub struct Rules {
     /// commit's lowerings applied before it too (spec/commits.md §2). False (control
     /// `-own-drops`): over its own drops alone.
     pub commit_drops: bool,
-    /// Which held writes are dispute candidates.
-    pub candidates: Candidates,
-    /// A candidate whose drops in the reading include another explicit lowering of another
-    /// holder's grant (a reach-back candidate) is a dispute also where trusting it beside every
-    /// other reach-back candidate changes the reading from trusting those others alone
-    /// (notes/write-path.md §1 W10). False (control `-alone`): each candidate is tried
-    /// alone, so two that each undo one of two masking lowerings show nothing.
-    pub joint: bool,
     /// A commit rests on its key hop (notes/write-path.md, Keys K3): a path's role
     /// reads it, a lowering of the key's grant puts the commit in question. False (control
     /// `-no-key-hop`): the key hop is never read, so a removed key keeps signing.
     pub key_hop: bool,
-    /// A trusted write's seeds are the writes resting on its grant whose need there its own value
-    /// does not meet, as its audit reads them (a lowering to write keeps the may-grant grants under it).
-    /// False (control `-seeds-all`): every unlisted write resting on its grant.
-    pub seeds_by_need: bool,
     /// Control (`-refuse-shapes`): a commit of several grant writes carrying a self-removal or a
     /// part on a grant of its own stated path applies nowhere. False (the rule): it is judged part
     /// by part like any (`World::commit`), so a single-use link redemption (a may-grant grant and its
@@ -417,7 +356,7 @@ pub enum Answers {
     AnyCut,
 }
 
-/// What a drop (a lowering's audit, a trusted write's seeds) takes of a commit (notes/perm-paths.md, Rejected).
+/// What a drop (a lowering's audit) takes of a commit (notes/perm-paths.md, Rejected).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Drops {
     /// The rule (`fixed`): a commit's grant-class parts on one thing fall together. A part another
@@ -441,20 +380,9 @@ pub enum Until {
     /// Variant (`-until-at-key`): a lowering judged at its key (verdict, audit, frontier, dispute
     /// candidate), whose drops are the writes resting on its grant whose need there its value does
     /// not meet at their own `ts`. Every write before it in key order is stamped before the end,
-    /// so it drops nothing, seeds nothing and its trust never changes a reading: its one effect is
+    /// so it drops nothing: its one effect is
     /// the verdict, so it applies for good where its author's standing falls later.
     AtKey,
-}
-
-/// The dispute candidates (`disputes`): held grant writes of another holder's grant giving it below
-/// admin at their `ts`, but finalizes, and of those:
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Candidates {
-    /// Every one: self-removals (a holder thing's leave by its member) and may-grant grants included.
-    All,
-    /// Explicit writes only: no self-removal, and none the walk trusting it applies as a
-    /// may-grant grant (neither carries a frontier, so neither is ever trusted).
-    Explicit,
 }
 
 impl Rules {
@@ -471,9 +399,6 @@ impl Rules {
             audit_held: false,
             stands: false,
             own_end: false,
-            candidates: Candidates::All,
-            joint: false,
-            seeds_by_need: false,
             drops: Drops::Part,
             answers: Answers::AnyCut,
             ..Rules::fixed()
@@ -494,7 +419,6 @@ impl Rules {
             stands: true,
             key_order: false,
             own_end: true,
-            sides: Sides::Received,
             flag_check: true,
             flag_every: true,
             min_check: true,
@@ -504,10 +428,7 @@ impl Rules {
             purge_exact: true,
             cover_facts: false,
             commit_drops: true,
-            candidates: Candidates::Explicit,
-            joint: true,
             key_hop: true,
-            seeds_by_need: true,
             refuse_shapes: false,
             until: Until::Plain,
             purge_classes: false,
@@ -899,26 +820,17 @@ impl World {
     }
 }
 
-/// What a node judges from: the commits it holds, the frontier leaves it sees (None: every
-/// leaf), its trust set.
+/// What a node judges from: the commits it holds and the frontier leaves it sees (None: every
+/// leaf).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct View {
     pub held: Set,
     pub leaves: Option<Things>,
-    pub trust: Set,
 }
 
 impl View {
     pub fn all(w: &World) -> View {
-        View { held: (0..w.commits.len()).collect(), leaves: None, trust: Set::new() }
-    }
-    pub fn trusting(mut self, t: &[Id]) -> View {
-        self.trust = t.iter().copied().collect();
-        self
-    }
-    pub fn trusting_also(mut self, r: Id) -> View {
-        self.trust.insert(r);
-        self
+        View { held: (0..w.commits.len()).collect(), leaves: None }
     }
     pub fn without(mut self, drop: &[Id]) -> View {
         for i in drop {
@@ -960,20 +872,16 @@ pub struct Reading {
     pub dropped: Set,
     /// Commits of several parts whose own drops took their path's authority (`Walk::self_taken`).
     pub self_taken: Set,
-    /// What dropped each dropped commit: the lowering whose audit did, or the trusted write
-    /// whose seeds did.
+    /// What dropped each dropped commit: the lowering whose audit did.
     pub dropper: BTreeMap<Id, Id>,
-    /// Trusted writes the settled walk does not apply.
-    pub void: Set,
     /// Lowerings judged void (their own drops would take their authority) and not dropped later.
     pub voided: Set,
-    /// Dropped commits whose drop the reading does not justify: the dropper is not applied (or,
-    /// for a seed, not trusted and applied), is no explicit lowering ordered after the commit, the
+    /// Dropped commits whose drop the reading does not justify: the dropper is not applied, is no
+    /// explicit lowering ordered after the commit, the
     /// commit does not rest on the grant it lowers, or its list names the commit. Checked from the
     /// reading alone (`unjustified`), apart from how the walk reached it.
     pub stray: Set,
-    /// Restarts (one per applying lowering that dropped something, and one per round of void
-    /// trusted writes), passes walked, grant-class commits visited from each pass's restart point
+    /// Restarts (one per applying lowering that dropped something), passes walked, grant-class commits visited from each pass's restart point
     /// on, and setters read by the void checks (`keeps`), over the whole reading.
     pub rounds: u32,
     pub passes: u64,
@@ -1183,19 +1091,6 @@ pub(crate) fn rests_on(w: &World, rules: &Rules, j: Id, e: Grant) -> bool {
     rest_of(w, rules, j).contains(&e) || (rules.leave_in_question && w.leave(j) && w.sets(j) == Some(e))
 }
 
-/// The parts lowering `r` of grant `e` drops beside `q` (its drops, each unlisted) under
-/// `Rules::drops`, of `cands` (the held grant-class parts it may drop: ordered before it, not
-/// dropped, not void): under `Commit` (for seeds; the walk's audit reads it in `gone`), every
-/// part on the same thing of a commit it drops a part of; under `Part`, none.
-fn widen(w: &World, rules: &Rules, v: &View, r: Id, cands: &[Id], q: &Set) -> Set {
-    if rules.drops == Drops::Part {
-        return Set::new();
-    }
-    let other = |j: Id| w.cid(j) != w.cid(r) && !q.contains(&j) && !listed(w, v, r, j);
-    let cids: BTreeSet<(Id, Thing)> = q.iter().map(|&j| (w.cid(j), w.commits[j].on)).collect();
-    cands.iter().copied().filter(|&j| cids.contains(&(w.cid(j), w.commits[j].on)) && other(j)).collect()
-}
-
 fn order(w: &World, held: &Set) -> Vec<Id> {
     let mut o: Vec<Id> = held.iter().copied().filter(|&i| w.grant_class(i)).collect();
     o.sort_by_key(|&i| w.key(i));
@@ -1256,17 +1151,17 @@ fn setter_keeps(w: &World, rules: &Rules, p: &Pass, gone: &dyn Fn(Id) -> bool, e
     w.is_record(e)
 }
 
-/// The walk from the seeds `d0` (notes/write-path.md §1): grant-class commits in key
+/// The walk (notes/write-path.md §1): grant-class commits in key
 /// order, skipping D. A lowering is judged the first time a pass reaches it holding its role and
 /// taking its grant from admin (`Verdict`), and keeps that verdict: in every later pass an applied
 /// one applies unjudged and unaudited, a void one is skipped. An applied lowering whose audit drops something adds its drops to D and restarts
 /// the walk from the earliest of them, once; the commits before that point replay unchanged and
 /// are not counted in `walked`.
-fn walk(w: &World, rules: &Rules, v: &View, d0: &Set) -> Walk {
+fn walk(w: &World, rules: &Rules, v: &View) -> Walk {
     let order = order(w, &v.held);
     let records = w.record_hops();
     let pos: BTreeMap<Id, usize> = order.iter().enumerate().map(|(k, &i)| (i, k)).collect();
-    let mut dropped = d0.clone();
+    let mut dropped = Set::new();
     let mut dropper = BTreeMap::new();
     let mut self_taken = Set::new();
     let mut verdict: BTreeMap<Id, Verdict> = BTreeMap::new();
@@ -1488,40 +1383,6 @@ fn walk(w: &World, rules: &Rules, v: &View, d0: &Set) -> Walk {
         let voided = verdict.iter().filter(|(i, x)| **x == Verdict::Void && !dropped.contains(*i)).map(|(i, _)| *i).collect();
         return Walk { pass: p, dropped, dropper, self_taken, voided, rounds, passes, walked, checked };
     }
-}
-
-/// A trusted write's seeds: each held grant-class commit ordered before it, resting on its grant,
-/// that its list does not name and (`seeds_by_need`) whose need there its value does not meet,
-/// with the trusted write that drops it.
-fn seeds(w: &World, rules: &Rules, v: &View, active: &Set) -> BTreeMap<Id, Id> {
-    let mut d = BTreeMap::new();
-    for &r in active {
-        let (Some(h), Kind::Grant { role, until, may_grant, .. }) = (w.sets(r), &w.commits[r].kind) else { continue };
-        let after = alive((*role, *until), w.commits[r].ts);
-        let exempt = if rules.exempt_chain { chain(w, &v.held, r) } else { Set::new() };
-        for &j in &v.held {
-            // its value as `j` needs it (`Until::Plain`: as at its own `ts`)
-            let a = if rules.until == Until::Plain { after } else { alive((*role, *until), w.commits[j].ts) };
-            let n = || need(w, rules, j, h, true);
-            let unmet = || !rules.seeds_by_need || !n().met(a, grantable(a, *may_grant));
-            if w.grant_class(j) && w.key(j) < w.key(r) && w.cid(j) != w.cid(r) && rests_on(w, rules, j, h) && !exempt.contains(&j) && !listed(w, v, r, j) && unmet() {
-                d.entry(j).or_insert(r);
-            }
-        }
-        let cands: Vec<Id> = v.held.iter().copied().filter(|&j| w.grant_class(j) && w.key(j) < w.key(r)).collect();
-        let mine: Set = d.iter().filter(|(_, x)| **x == r).map(|(j, _)| *j).collect();
-        for j in widen(w, rules, v, r, &cands, &mine) {
-            d.entry(j).or_insert(r);
-        }
-    }
-    d
-}
-
-/// The settled walk under the active trusted writes, and the seeds with their trusted writes.
-fn settle(w: &World, rules: &Rules, v: &View, active: &Set) -> (Walk, BTreeMap<Id, Id>) {
-    let d0 = seeds(w, rules, v, active);
-    let wk = walk(w, rules, v, &d0.keys().copied().collect());
-    (wk, d0)
 }
 
 fn role_at(w: &World, p: &Pass, e: Grant, pos: Key) -> Role {
@@ -1823,8 +1684,7 @@ pub fn judging_once<T>(w: &World, f: impl FnOnce() -> T) -> T {
     f()
 }
 
-/// A node's reading: a function of the world's rules, what it holds, the leaves it sees and
-/// its trust set.
+/// A node's reading: a function of the world's rules, what it holds and the leaves it sees.
 pub fn judge(w: &World, rules: &Rules, v: &View) -> Reading {
     let ours = |k: &Kept| std::ptr::eq(k.0, w);
     if let Some(rd) = KEPT.with(|k| k.borrow().as_ref().filter(|k| ours(k)).and_then(|k| k.1.get(rules)?.get(v).cloned())) {
@@ -1848,25 +1708,10 @@ pub fn judge_rights(w: &World, rules: &Rules, v: &View) -> (Reading, BTreeMap<Id
 }
 
 fn judge_afresh(w: &World, rules: &Rules, v: &View, rights: Option<&mut BTreeMap<Id, Right>>) -> Reading {
-    let mut active: Set = v.trust.iter().copied().filter(|i| v.held.contains(i) && w.sets(*i).is_some()).collect();
-    let mut void = Set::new();
-    let (mut rounds, mut passes, mut walked, mut checked) = (0, 0, 0, 0);
-    loop {
-        let (wk, d0) = settle(w, rules, v, &active);
-        rounds += wk.rounds;
-        passes += wk.passes;
-        walked += wk.walked;
-        checked += wk.checked;
-        let applied: Set = wk.pass.applied.iter().copied().collect();
-        let gone: Vec<Id> = active.iter().copied().filter(|r| !applied.contains(r)).collect();
-        if !gone.is_empty() {
-            rounds += 1;
-            for r in gone {
-                active.remove(&r);
-                void.insert(r);
-            }
-            continue;
-        }
+    let wk = walk(w, rules, v);
+    let (rounds, passes, walked, checked) = (wk.rounds, wk.passes, wk.walked, wk.checked);
+    let applied: Set = wk.pass.applied.iter().copied().collect();
+    {
         let (valid, vouching) = content(w, rules, v, &wk.pass);
         let copied = if !rules.cover_facts {
             valid.iter().filter_map(|&c| match &w.commits[c].kind { Kind::Cover { carries } => Some(carries.iter().copied().filter(|j| !valid.contains(j))), _ => None }).flatten().collect()
@@ -1877,8 +1722,7 @@ fn judge_afresh(w: &World, rules: &Rules, v: &View, rights: Option<&mut BTreeMap
         if let Some(rights) = rights {
             rights.extend(v.held.iter().filter(|&&q| !w.grant_class(q)).map(|&q| (q, right_of(w, rules, v, &wk.pass, &valid, q))));
         }
-        let mut dropper = wk.dropper;
-        dropper.extend(d0);
+        let dropper = wk.dropper;
         let (keys, fin): (BTreeMap<Grant, Role>, BTreeMap<Grant, Role>) = finals(&wk.pass).into_iter().partition(|(e, _)| is_key(e.0));
         let mut rd = Reading {
             keys: keys.into_iter().filter(|(_, r)| *r > Role::None).collect(),
@@ -1897,7 +1741,6 @@ fn judge_afresh(w: &World, rules: &Rules, v: &View, rights: Option<&mut BTreeMap
             dropped: wk.dropped,
             self_taken: wk.self_taken,
             dropper,
-            void,
             voided: wk.voided,
             stray: Set::new(),
             rounds,
@@ -1911,133 +1754,16 @@ fn judge_afresh(w: &World, rules: &Rules, v: &View, rights: Option<&mut BTreeMap
 }
 
 /// The dropped commits whose drop the reading does not justify (`Reading::stray`): read from
-/// the reading's applied set, trust set and lists alone.
+/// the reading's applied set and lists alone.
 fn unjustified(w: &World, rules: &Rules, v: &View, rd: &Reading) -> Set {
     rd.dropped
         .iter()
         .copied()
         .filter(|&j| {
             let Some(&r) = rd.dropper.get(&j) else { return true };
-            let seed = v.trust.contains(&r) && !rd.void.contains(&r);
             let Some(h) = w.sets(r) else { return true };
-            let lowering = seed || (rules.lowering(w, r).is_some() && !w.leave(r));
+            let lowering = rules.lowering(w, r).is_some() && !w.leave(r);
             !(rd.applied.contains(&r) && lowering && w.key(j) < w.key(r) && rests_on(w, rules, j, h) && !listed(w, v, r, j))
-        })
-        .collect()
-}
-
-/// Disputes: the candidates (`Candidates`: held grant writes of another holder's grant giving it
-/// below admin at their `ts`, but finalizes; under `Candidates::Explicit` no self-removal and none
-/// applied as a may-grant grant where trusted), not trusted and not dropped by a trusted write's
-/// seeds, whose trust changes the reading (what applies, what is valid, the roles), or (`joint`)
-/// a reach-back candidate whose trust beside the others changes it from the others alone.
-/// spec/permissions.md §5.1 asks instead that the walk not apply it, that it apply once trusted and
-/// lower its grant (finding 21); a removal that applies but whose reach-back the walk cannot undo
-/// (its drops of a lowering that dropped in turn, or of a grant a lowering applied under) changes
-/// the reading once trusted and is shown only by this rule (finding 16). A grant at admin is never
-/// one: trusted, its seeds drop its holder's earlier writes, so an honest re-grant would be shown.
-pub fn disputes(w: &World, rules: &Rules, v: &View) -> Vec<Id> {
-    disputes_by(w, rules, v, |t, rd| t.applied != rd.applied || t.valid != rd.valid || t.roles != rd.roles || t.keys != rd.keys)
-}
-
-/// `disputes`, with what a candidate's trust must change given: `differs(trusting it, the
-/// reading)` (osis-perm's walk judges grant-class parts first: what applies and the roles).
-pub fn disputes_by(w: &World, rules: &Rules, v: &View, differs: impl Fn(&Reading, &Reading) -> bool) -> Vec<Id> {
-    let rd = judge(w, rules, v);
-    let explicit = rules.candidates == Candidates::Explicit;
-    let cands: Vec<Id> = v
-        .held
-        .iter()
-        .copied()
-        .filter(|&r| {
-            let Kind::Grant { holder, .. } = &w.commits[r].kind else { return false };
-            *holder != w.commits[r].signer
-                && rules.lowering(w, r).is_some()
-                && !(explicit && w.leave(r))
-                && !v.trust.contains(&r)
-                && !rd.dropper.get(&r).is_some_and(|d| v.trust.contains(d))
-                // trusted, a write with no seeds of its own reads as untrusted: the same walk
-                && !seeds(w, rules, v, &Set::from([r])).is_empty()
-        })
-        .collect();
-    // the reach-back candidates: those whose drops include another candidate-shaped lowering;
-    // tried together, each left out in turn (one alone is the plain test)
-    let back: Set = if rules.joint { cands.iter().copied().filter(|&r| rd.dropper.iter().any(|(&j, &d)| d == r && candidate(w, rules, j))).collect() } else { Set::new() };
-    let trusting = |s: &Set| View { trust: v.trust.union(s).copied().collect(), ..v.clone() };
-    let joint = (back.len() > 1).then(|| judge(w, rules, &trusting(&back)));
-    let mut out = vec![];
-    for r in cands {
-        let t = judge(w, rules, &v.clone().trusting_also(r));
-        if explicit && t.by_flag.contains(&r) {
-            continue;
-        }
-        let jointly = || {
-            joint.as_ref().is_some_and(|all| back.contains(&r) && !all.by_flag.contains(&r) && differs(all, &judge(w, rules, &trusting(&back.iter().copied().filter(|&x| x != r).collect()))))
-        };
-        if differs(&t, &rd) || jointly() {
-            out.push(r);
-        }
-    }
-    out
-}
-
-
-/// A dispute candidate: an explicit lowering of another holder's grant (no self-removal).
-fn candidate(w: &World, rules: &Rules, r: Id) -> bool {
-    rules.lowering(w, r).is_some() && !w.leave(r) && w.sets(r).is_some_and(|h| h.0 != w.commits[r].signer)
-}
-
-/// Lowering `l` cannot stand beside lowering `r` (notes/write-path.md §1 F4): `r`'s
-/// seeds take it, its seeds take `r`, or it is ordered before `r` and lowers a hop of `r`'s own
-/// path (where it applies `r` holds no role).
-pub fn against(w: &World, rules: &Rules, v: &View, r: Id, l: Id) -> bool {
-    against_by(w, rules, r, l, &seeds_once(w, rules, v))
-}
-
-/// Each lowering's own seeds over `v` (the writes `seeds` gives it trusted alone), each worked
-/// out once however often it is asked (`against_by` over many pairs).
-pub fn seeds_once<'a>(w: &'a World, rules: &'a Rules, v: &'a View) -> impl Fn(Id) -> Set + 'a {
-    let memo: RefCell<BTreeMap<Id, Set>> = RefCell::default();
-    move |x| memo.borrow_mut().entry(x).or_insert_with(|| seeds(w, rules, v, &Set::from([x])).into_keys().collect()).clone()
-}
-
-/// `against`, each lowering's seeds read from `seeds_of` (a caller judging many pairs over one
-/// view computes each once).
-pub fn against_by(w: &World, rules: &Rules, r: Id, l: Id, seeds_of: &dyn Fn(Id) -> Set) -> bool {
-    let earlier = rules.sides != Sides::ChoiceSeeds && w.key(l) < w.key(r) && rules.lowering(w, l).is_some_and(|h| w.rests(r).contains(&h));
-    l != r && (earlier || seeds_of(r).contains(&l) || seeds_of(l).contains(&r))
-}
-
-/// A choice of lowering `r` (F4): `r` is trusted, and no lowering that cannot stand beside it
-/// (`against`) stays trusted.
-pub fn choose(w: &World, rules: &Rules, v: &View, r: Id) -> View {
-    let mut out = v.clone();
-    if rules.sides != Sides::ChoiceAdds {
-        let seeds_of = seeds_once(w, rules, v);
-        out.trust.retain(|&l| !against_by(w, rules, r, l, &seeds_of));
-    }
-    out.trust.insert(r);
-    out
-}
-
-/// The counter-removals of a node's recorded sides (F5): the held explicit lowerings a trusted
-/// lowering's seeds take whose choice (`choose`) would change the reading. Shown beside the open
-/// disputes (`disputes`) while both are held.
-pub fn countered(w: &World, rules: &Rules, v: &View) -> Vec<Id> {
-    let active: Set = v.trust.iter().copied().filter(|i| v.held.contains(i)).collect();
-    let cands: Vec<Id> = seeds(w, rules, v, &active).into_keys().filter(|&j| candidate(w, rules, j) && !v.trust.contains(&j)).collect();
-    if rules.sides == Sides::Untold {
-        return vec![];
-    }
-    if cands.is_empty() || rules.sides == Sides::ToldAll {
-        return cands;
-    }
-    let rd = judge(w, rules, v);
-    cands
-        .into_iter()
-        .filter(|&j| {
-            let t = judge(w, rules, &choose(w, rules, v, j));
-            t.applied != rd.applied || t.valid != rd.valid || t.roles != rd.roles || t.keys != rd.keys
         })
         .collect()
 }
@@ -2051,8 +1777,7 @@ pub enum End {
     Never,
 }
 
-/// `end(r)` in reading `rd`, `r` trusted: `Nothing` where `r` does not apply (void included: a
-/// trusted write the settled walk does not apply); else the earliest `ts`, at or after `r`'s, at
+/// `end(r)` in reading `rd`: `Nothing` where `r` does not apply (void included); else the earliest `ts`, at or after `r`'s, at
 /// which a hop of `r`'s own stated path stops giving admin (an `until` passing, or a later write
 /// setting it below), or `Never` where none does.
 pub fn end_of(w: &World, rd: &Reading, r: Id) -> End {
@@ -2126,76 +1851,6 @@ pub fn evidence(w: &World, unit: &Set, avail: &Set) -> Set {
 }
 
 // ---- The keys layer: A's epochs under a standing dispute (spec/crypto.md §4) ----
-
-/// What one node's reading gives the keys layer: A's admins and the departures it knows.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Side {
-    pub node: Thing,
-    pub admins: Things,
-    pub departures: Set,
-}
-
-impl Side {
-    pub fn of(w: &World, rd: &Reading, node: Thing, a: Thing) -> Side {
-        Side {
-            node,
-            admins: rd.roles.iter().filter(|(e, r)| e.1 == a && **r == Role::Admin).map(|(e, _)| e.0).collect(),
-            departures: rd.lowered.iter().copied().filter(|&i| w.commits[i].on == a).collect(),
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Withdraw {
-    /// spec/crypto.md §4 as written: a valid rotation is current whatever it covers; the
-    /// knowing re-key answers a current epoch not covering a known departure; a node withdraws
-    /// an epoch not current whose rotator may not rotate.
-    AsWritten,
-    /// The fix: an epoch covering a departure the node's walk does not apply is the other
-    /// side's: it is read, never current, supersedes nothing and is not answered.
-    SideOnly,
-}
-
-#[derive(Clone, Debug)]
-pub struct Epoch {
-    pub rotator: Thing,
-    pub covers: Set,
-    pub boxes: Things,
-    pub supersedes: BTreeSet<usize>,
-}
-
-/// Every node holds every epoch; each pass, each node in turn rotates A when the rule says so.
-/// Returns the epochs (0 the first, valid everywhere) and the rotations made per pass.
-pub fn rotations(passes: usize, rule: Withdraw, sides: impl Fn(usize) -> Vec<Side>) -> (Vec<Epoch>, Vec<usize>) {
-    let mut eps = vec![Epoch { rotator: 0, covers: Set::new(), boxes: Things::new(), supersedes: BTreeSet::new() }];
-    let mut per = vec![];
-    for pass in 0..passes {
-        let mut made = 0;
-        for s in sides(pass) {
-            let cur = current(&eps, &s, rule);
-            let counted = |i: usize| counts(&eps, i, &s, rule);
-            let superseded = |i: usize| (0..eps.len()).any(|f| counted(f) && eps[f].supersedes.contains(&i));
-            let withdrawn: Vec<usize> = (1..eps.len()).filter(|&i| !counted(i) && !superseded(i) && (eps[i].rotator == s.node || !s.admins.contains(&eps[i].rotator))).collect();
-            if !s.admins.contains(&s.node) || (!cur.is_empty() && cur.iter().all(|&i| eps[i].covers.is_superset(&s.departures)) && withdrawn.is_empty()) {
-                continue;
-            }
-            let supersedes = cur.into_iter().chain(withdrawn).collect();
-            eps.push(Epoch { rotator: s.node, covers: s.departures.clone(), boxes: s.admins.clone(), supersedes });
-            made += 1;
-        }
-        per.push(made);
-    }
-    (eps, per)
-}
-
-fn counts(eps: &[Epoch], i: usize, s: &Side, rule: Withdraw) -> bool {
-    i == 0 || (s.admins.contains(&eps[i].rotator) && (rule == Withdraw::AsWritten || eps[i].covers.is_subset(&s.departures)))
-}
-
-/// The epochs current at a node: counting, superseded by no counting epoch.
-pub fn current(eps: &[Epoch], s: &Side, rule: Withdraw) -> Vec<usize> {
-    (0..eps.len()).filter(|&i| counts(eps, i, s, rule) && !(0..eps.len()).any(|f| counts(eps, f, s, rule) && eps[f].supersedes.contains(&i))).collect()
-}
 
 pub mod proofs;
 mod purge;

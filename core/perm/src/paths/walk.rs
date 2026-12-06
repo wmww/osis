@@ -95,8 +95,6 @@ pub struct Counts {
     pub setters: u64,
     /// Parts resting on a lowered grant looked at by audits and seeds.
     pub audited: u64,
-    /// Components walked from scratch for their trust: a trust switch, a void trusted round.
-    pub scratch: u64,
     /// Content (§5.2): grant reads, namers, addenda and snapshots looked at by delta queries.
     pub content: u64,
     /// Addenda judged and entries read by the addenda fixpoint.
@@ -113,7 +111,6 @@ impl Counts {
             restarts: f(self.restarts, o.restarts),
             setters: f(self.setters, o.setters),
             audited: f(self.audited, o.audited),
-            scratch: f(self.scratch, o.scratch),
             content: f(self.content, o.content),
             addenda: f(self.addenda, o.addenda),
             merged: f(self.merged, o.merged),
@@ -195,7 +192,6 @@ struct Item {
     key: Key,
     id: WriteId,
     ts: Ts,
-    signer: Tid,
     on: Tid,
     /// The grant it sets.
     e: E,
@@ -212,8 +208,6 @@ struct Item {
     verdict: Option<Verdict>,
     /// In D by a lowering's drops: that lowering.
     dropped: Option<Slot>,
-    /// In D as a trusted write's seed.
-    seeded: bool,
     /// How the pass applied it, where it did.
     how: Option<How>,
     /// Made by right in the walk as it stands before its key (§5.2 Re-grant).
@@ -224,7 +218,7 @@ impl Item {
     /// The item of a slot not in use.
     fn nil() -> Item {
         let none = Tid::from_bytes([0; 15]);
-        Item { key: FIRST, id: WriteId(CommitId([0; 32]), 0), ts: Ts::ZERO, signer: none, on: none, e: E::MAX, value: None, frontier: None, hops: vec![], well: false, leave: false, finalize: false, live: false, verdict: None, dropped: None, seeded: false, how: None, by_right: false }
+        Item { key: FIRST, id: WriteId(CommitId([0; 32]), 0), ts: Ts::ZERO, on: none, e: E::MAX, value: None, frontier: None, hops: vec![], well: false, leave: false, finalize: false, live: false, verdict: None, dropped: None, how: None, by_right: false }
     }
     fn after(&self) -> Lvl {
         alive(self.value.as_ref(), self.ts)
@@ -247,9 +241,6 @@ impl Item {
     /// The grants it rests on (§5.1): its path's, and a self-removal's own.
     fn rests(&self) -> impl Iterator<Item = E> + '_ {
         self.hops.iter().copied().chain(self.leave.then_some(self.e))
-    }
-    fn rests_on(&self, e: E) -> bool {
-        self.rests().any(|h| h == e)
     }
 }
 
@@ -283,14 +274,12 @@ struct Event {
     drops: Vec<Slot>,
 }
 
-/// One component: its parts in key order, the events given in order, its trusted writes walked
-/// as trusted and those void, and the earliest key an update touched.
+/// One component: its parts in key order, the events given in order, and the earliest key an
+/// update touched.
 #[derive(Clone, Default)]
 struct Comp {
     order: BTreeMap<Key, Slot>,
     events: Vec<Event>,
-    active: BTreeSet<Slot>,
-    void: BTreeSet<Slot>,
     dirty: Option<Key>,
 }
 
@@ -315,7 +304,6 @@ pub(super) struct Walk {
     ids: BTreeMap<WriteId, Slot>,
     commits: BTreeMap<CommitId, Vec<Slot>>,
     comps: BTreeMap<E, Comp>,
-    void: BTreeSet<WriteId>,
     journal: Journal,
     pub counts: Counts,
 }
@@ -335,7 +323,6 @@ impl Walk {
             ids: BTreeMap::new(),
             commits: BTreeMap::new(),
             comps: BTreeMap::new(),
-            void: BTreeSet::new(),
             journal: Journal::default(),
             counts: Counts::default(),
         };
@@ -439,8 +426,6 @@ impl Walk {
             let c = self.comps.entry(big).or_default();
             c.order.extend(s.order);
             c.events.extend(s.events);
-            c.active.extend(s.active);
-            c.void.extend(s.void);
             c.dirty = [c.dirty, s.dirty].into_iter().flatten().min();
         }
         big
@@ -491,7 +476,6 @@ impl Walk {
                 key: Key { ts: c.ts, signer: c.signer, commit: c.id, part: place as u32 },
                 id: WriteId(c.id, n),
                 ts: c.ts,
-                signer: c.signer,
                 on,
                 e: self.intern((holder, on)),
                 value: w.value,
@@ -504,7 +488,6 @@ impl Walk {
                 live: true,
                 verdict: None,
                 dropped: None,
-                seeded: false,
                 how: None,
                 by_right: false,
             });
@@ -555,7 +538,6 @@ impl Walk {
                 self.touch(it.e, it.key);
                 slots.push(s);
             }
-            self.seed_new(&slots);
             self.commits.insert(c.id, slots);
         }
     }
@@ -567,7 +549,6 @@ impl Walk {
                 let it = self.it(s).clone();
                 self.note(s);
                 self.ids.remove(&it.id);
-                self.void.remove(&it.id);
                 self.unapply(s);
                 self.note_first(it.e);
                 self.grants[it.e].setters.remove(&(it.key, s));
@@ -576,7 +557,6 @@ impl Walk {
                 }
                 let root = self.find(it.e);
                 let c = self.comps.entry(root).or_default();
-                // its place among the trusted writes stays until `settle` finds it gone
                 c.order.remove(&it.key);
                 self.touch(it.e, it.key);
                 let dead = &mut self.items[s];
@@ -698,115 +678,12 @@ impl Walk {
         ch
     }
 
-    // ---- trust ----
-
-    /// Whether `j` is a seed of trusted write `r` by itself (§5.1 Seeds): of another commit,
-    /// ordered before it, resting on its hop, not named, its least need there not met.
-    fn seeds_alone(&self, r: Slot, j: Slot) -> bool {
-        let (rt, jt) = (self.it(r), self.it(j));
-        jt.key < rt.key && jt.id.0 != rt.id.0 && jt.rests_on(rt.e) && !self.listed(r, j) && !self.need(j, true).met(rt.after(), rt.after_grant())
-    }
-
-    /// The seeds of `r`: those by themselves, and with each the other parts of its commit on its
-    /// thing ordered before `r`.
-    fn seeds_of(&mut self, r: Slot) -> BTreeSet<Slot> {
-        let rt = self.it(r).clone();
-        let before: Vec<Slot> = self.ed(rt.e).resting.range(..(rt.key, 0)).map(|x| x.1).collect();
-        self.counts.audited += before.len() as u64;
-        let alone: Vec<Slot> = before.into_iter().filter(|&j| self.seeds_alone(r, j)).collect();
-        let mut out: BTreeSet<Slot> = alone.iter().copied().collect();
-        for j in alone {
-            let jt = self.it(j);
-            out.extend(self.commits.get(&jt.id.0).into_iter().flatten().copied().filter(|&x| self.it(x).on == jt.on && self.it(x).key < rt.key));
-        }
-        out
-    }
-
-    /// Seeds component `c` anew under its active trusted writes; it is walked from scratch.
-    fn reseed(&mut self, c: E) {
-        let Some(comp) = self.comps.get(&c) else { return };
-        let (all, active): (Vec<Slot>, Vec<Slot>) = (comp.order.values().copied().collect(), comp.active.iter().copied().collect());
-        let mut seeds = BTreeSet::new();
-        for r in active {
-            seeds.extend(self.seeds_of(r));
-        }
-        for s in all {
-            let on = seeds.contains(&s);
-            if self.it(s).seeded != on {
-                self.note(s);
-                self.items[s].seeded = on;
-            }
-        }
-        self.touch(c, FIRST);
-    }
-
-    /// Seeds the new parts `slots` of one commit under the trusted writes active in their
-    /// components.
-    fn seed_new(&mut self, slots: &[Slot]) {
-        for &j in slots {
-            let active: Vec<Slot> = self.comps.get(&self.find(self.it(j).e)).into_iter().flat_map(|c| c.active.iter().copied()).filter(|&r| self.it(r).live).collect();
-            self.counts.audited += active.len() as u64;
-            for r in active {
-                if !self.seeds_alone(r, j) {
-                    continue;
-                }
-                let (on, rk) = (self.it(j).on, self.it(r).key);
-                for &x in slots {
-                    let xt = &mut self.items[x];
-                    xt.seeded |= xt.on == on && xt.key < rk;
-                }
-            }
-        }
-    }
-
-    /// Settles every component an update touched, and those holding a write of `switched` (added
-    /// to or taken from `trust`), each as from scratch under the trust set (§5.1 Trust set): its
-    /// held trusted writes walked as trusted, then the walk, the trusted writes it does not apply
-    /// void, all at once, and the walk again without their seeds, until none is.
-    pub(super) fn settle(&mut self, trust: &BTreeSet<WriteId>, switched: &BTreeSet<WriteId>) {
-        for id in switched {
-            if let Some(&s) = self.ids.get(id) {
-                self.touch(self.it(s).e, FIRST);
-            }
-        }
+    /// Settles every component an update touched.
+    pub(super) fn settle(&mut self) {
         let dirty: Vec<E> = self.comps.iter().filter(|(_, c)| c.dirty.is_some()).map(|(&e, _)| e).collect();
-        let held: Vec<Slot> = trust.iter().filter_map(|id| self.ids.get(id).copied()).collect();
         for c in dirty {
-            // read as from scratch: every held trusted write of it counts again
-            let all: BTreeSet<Slot> = held.iter().copied().filter(|&s| self.find(self.it(s).e) == c).collect();
-            let mut round = 0;
-            while let Some(comp) = self.comps.get_mut(&c) {
-                let active: BTreeSet<Slot> = if round == 0 { all.clone() } else { comp.active.difference(&comp.void).copied().collect() };
-                if round == 0 {
-                    for s in std::mem::take(&mut comp.void) {
-                        let id = self.items[s].id;
-                        self.void.remove(&id);
-                    }
-                }
-                let Some(comp) = self.comps.get_mut(&c) else { break };
-                if comp.active != active {
-                    comp.active = active;
-                    self.counts.scratch += 1;
-                    self.reseed(c);
-                }
-                self.run(c);
-                let gone: Vec<Slot> = self.comps.get(&c).into_iter().flat_map(|c| c.active.iter().copied()).filter(|&s| self.it(s).how.is_none()).collect();
-                if gone.is_empty() {
-                    break;
-                }
-                for s in gone {
-                    self.void.insert(self.it(s).id);
-                    if let Some(comp) = self.comps.get_mut(&c) {
-                        comp.void.insert(s);
-                    }
-                }
-                round += 1;
-            }
+            self.run(c);
         }
-    }
-
-    pub(super) fn void_trusted(&self) -> &BTreeSet<WriteId> {
-        &self.void
     }
 
     // ---- the pass ----
@@ -929,7 +806,7 @@ impl Walk {
             self.note_first(it.e);
             self.items[s].by_right = by_right;
         }
-        if it.dropped.is_some() || it.seeded {
+        if it.dropped.is_some() {
             return;
         }
         let (old, stored, stored_grant) = self.state(it.e, it.key);
@@ -1014,7 +891,7 @@ impl Walk {
         self.counts.audited += before.len() as u64;
         let droppable = |w: &Walk, j: Slot| {
             let jt = w.it(j);
-            jt.dropped.is_none() && !jt.seeded && jt.verdict != Some(Verdict::Void) && jt.id.0 != lt.id.0
+            jt.dropped.is_none() && jt.verdict != Some(Verdict::Void) && jt.id.0 != lt.id.0
         };
         let alone: Vec<Slot> = before
             .into_iter()
@@ -1102,7 +979,7 @@ impl Walk {
             _ if !it.live => return None,
             Some(How::Flag) => Status::MayGrant,
             Some(_) => Status::Applied,
-            None if it.dropped.is_some() || it.seeded => Status::Dropped,
+            None if it.dropped.is_some() => Status::Dropped,
             None if it.verdict == Some(Verdict::Void) => Status::Void,
             None => Status::Unapplied,
         })
@@ -1170,7 +1047,7 @@ impl Walk {
     /// part applies nowhere).
     pub(super) fn would_apply(&self, id: &WriteId, old: Option<Grant>) -> bool {
         let Some(it) = self.ids.get(id).map(|&s| self.it(s)) else { return false };
-        if !it.live || !it.well || it.dropped.is_some() || it.seeded || it.verdict == Some(Verdict::Void) {
+        if !it.live || !it.well || it.dropped.is_some() || it.verdict == Some(Verdict::Void) {
             return false;
         }
         let by = if it.finalize {
@@ -1181,7 +1058,7 @@ impl Walk {
         by && !(it.leave && it.value.is_some_and(|n| !old.is_some_and(|o| leaves(&n, &o))))
     }
 
-    /// The lowering whose drops hold part `id` (`None`: not dropped, or a trusted write's seed).
+    /// The lowering whose drops hold part `id` (`None`: not dropped).
     pub(super) fn dropped_by(&self, id: &WriteId) -> Option<WriteId> {
         let it = self.it(*self.ids.get(id)?);
         it.dropped.filter(|_| it.live).map(|d| self.it(d).id)
@@ -1260,31 +1137,6 @@ impl Walk {
     /// Per grant with one, its first points for write and for admin.
     pub(super) fn first_points(&self) -> BTreeMap<(Holder, Tid), [Option<Key>; 2]> {
         (0..self.grants.len()).map(|e| (self.ed(e).name, self.firsts(e))).filter(|(_, p)| p.iter().any(Option::is_some)).collect()
-    }
-
-    /// The dispute candidates (§5.1 Trust set): the held lowerings of another holder's grant,
-    /// not in `trust`, not dropped by a trusted write, that have a seed; each with whether its
-    /// drops include another lowering of another holder's grant (a reach-back candidate).
-    pub(super) fn candidates(&mut self, trust: &BTreeSet<WriteId>) -> Vec<(WriteId, bool)> {
-        let slots: Vec<Slot> = self.ids.values().copied().collect();
-        let contested = |w: &Self, s: Slot| w.it(s).lowering() && w.ed(w.it(s).e).name.0 != Holder::Thing(w.it(s).signer);
-        let back: BTreeSet<Slot> = slots.iter().filter(|&&s| contested(self, s)).filter_map(|&s| self.it(s).dropped).collect();
-        let mut out = vec![];
-        for s in slots {
-            let it = self.it(s);
-            let by_trusted = it.seeded || it.dropped.is_some_and(|d| trust.contains(&self.it(d).id));
-            let id = it.id;
-            if contested(self, s) && !trust.contains(&id) && !by_trusted && !self.seeds_of(s).is_empty() {
-                out.push((id, back.contains(&s)));
-            }
-        }
-        out
-    }
-
-    /// The commits of the seeds of held part `id` were it trusted (§5.1 Seeds).
-    pub(super) fn seed_commits(&mut self, id: &WriteId) -> BTreeSet<CommitId> {
-        let Some(&r) = self.ids.get(id) else { return BTreeSet::new() };
-        self.seeds_of(r).into_iter().map(|j| self.it(j).id.0).collect()
     }
 
     /// Entries kept in memory: parts, grants, applied writes, events.

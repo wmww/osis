@@ -69,9 +69,9 @@ fn a_request_holds_each_class_of_its_named_deltas_alone() {
     let own = content(&mut w, W, 2, &[], PurgeBy::AuthorOrAdmin);
     let any = content(&mut w, B, 2, &[A], PurgeBy::Writer);
     w.request(W, 3, &[], T1, Names::Aspect);
-    assert_eq!(purged(&w, &all(&w, &[])), Set::from([own, any]));
+    assert_eq!(purged(&w, &all(&w)), Set::from([own, any]));
     w.request(B, 4, &[A], T1, Names::Aspect);
-    assert_eq!(purged(&w, &all(&w, &[])), Set::from([adm, other, own, any]));
+    assert_eq!(purged(&w, &all(&w)), Set::from([adm, other, own, any]));
 }
 
 // spec/permissions.md §6: Holding a role: a removed signer's backdated request by whole
@@ -85,10 +85,10 @@ fn a_removed_signers_backdated_request_or_destruction_takes_nothing() {
         let q = w.request(X, 5, &[A], T1, names);
         let r = w.grant(H, 6, &[], A, X, Gone, &[]);
         for trust in [vec![], vec![r]] {
-            assert!(purged(&w, &all(&w, &trust)).is_empty(), "{names:?} {trust:?}");
+            assert!(purged(&w, &all(&w)).is_empty(), "{names:?} {trust:?}");
         }
         w.edit(r, |k| k.listing(BTreeMap::from([(T1, Set::from([q]))])));
-        assert!(purged(&w, &all(&w, &[r])).contains(&h), "{names:?}");
+        assert!(purged(&w, &all(&w)).contains(&h), "{names:?}");
     }
 }
 
@@ -107,10 +107,10 @@ fn a_destruction_falls_with_a_later_cut_as_any_request() {
         let q = w.request(Z, 4, path, T1, Names::Destroy);
         let r = w.grant(H, 6, at, grant, Z, Gone, &[]);
         for trust in [vec![], vec![r]] {
-            assert!(!purged(&w, &all(&w, &trust)).contains(&h), "{on_thing} {trust:?}");
+            assert!(!purged(&w, &all(&w)).contains(&h), "{on_thing} {trust:?}");
         }
         w.edit(r, |k| k.listing(BTreeMap::from([(T1, Set::from([q]))])));
-        assert!(purged(&w, &all(&w, &[r])).contains(&h), "{on_thing}");
+        assert!(purged(&w, &all(&w)).contains(&h), "{on_thing}");
     }
 }
 
@@ -124,7 +124,7 @@ fn a_request_reaches_the_copy_of_a_write_the_node_does_not_hold() {
     let d = w.content(B, 2, &[A], T1);
     w.push(K, 3, &[A2], T1, Kind::Cover { carries: Set::from([d]) });
     w.purge(B, 4, &[A], T1, B);
-    assert!(purged(&w, &all(&w, &[])).contains(&d));
+    assert!(purged(&w, &all(&w)).contains(&d));
     let late = View::all(&w).without(&[d]);
     assert!(shows(&w, &late, d) && purged(&w, &late).contains(&d));
 }
@@ -142,8 +142,8 @@ fn an_own_cover_stands_while_its_removal_applies() {
         w.own_cover(s);
         let r = w.grant(H, 6, &[], A, X, Gone, &[s]);
         let got: Vec<Id> = w.through((H, A), |i| i != s && (listed || i != r));
-        let rh = w.grant(B, 9, &[], A, H, Gone, &got);
-        let at_h = View::all(&w).without(&[x]).trusting(&[r, rh]);
+        w.grant(B, 9, &[], A, H, Gone, &got);
+        let at_h = View::all(&w).without(&[x]);
         assert_eq!(shows(&w, &at_h, x), listed);
     }
 }
@@ -157,10 +157,10 @@ fn an_own_cover_stands_while_its_removal_applies_whatever_it_takes_here() {
     let x = w.content(X, 2, &[A], T1);
     let s = w.push(H, 5, &[A], T1, Kind::Cover { carries: Set::from([x]) });
     w.own_cover(s);
-    let r = w.grant(H, 6, &[], A, X, Gone, &[s]);
+    w.grant(H, 6, &[], A, X, Gone, &[s]);
     let got: Vec<Id> = w.through((H, A), |i| i != s);
-    let rh = w.grant(B, 9, &[], A, H, Gone, &got);
-    let v = View::all(&w).without(&[0, x]).trusting(&[r, rh]);
+    w.grant(B, 9, &[], A, H, Gone, &got);
+    let v = View::all(&w).without(&[0, x]);
     assert!(shows(&w, &v, s) && shows(&w, &v, x));
     let (inp, p) = walk(&w, &v);
     assert_eq!(p.content(&inp.ids[&s]), Some(Content::Valid(osis_perm::paths::By::OwnCover)));
@@ -176,8 +176,8 @@ fn an_own_cover_whose_path_gave_no_role_stands_by_nothing() {
     let s = w.push(Z, 5, &[A], T1, Kind::Cover { carries: Set::from([d]) });
     w.own_cover(s);
     w.grant(H, 6, &[], A, Z, Admin, &[]);
-    let r = w.grant(Z, 7, &[], A, B, Gone, &[s, d]);
-    assert!(!shows(&w, &all(&w, &[r]), s));
+    w.grant(Z, 7, &[], A, B, Gone, &[s, d]);
+    assert!(!shows(&w, &all(&w), s));
 }
 
 // spec/permissions.md §6: a request X makes after its removal is kept by nothing; one made before,
@@ -189,7 +189,7 @@ fn a_request_made_after_the_removal_is_kept_by_no_witness() {
     w.request(X, 4, &[A], T1, Names::Aspect);
     let r = w.grant(H, 6, &[], A, X, Gone, &[]);
     w.addendum(B, 7, &[A], T1, r, &[]);
-    assert!(!purged(&w, &all(&w, &[r])).contains(&h));
+    assert!(!purged(&w, &all(&w)).contains(&h));
 }
 
 // ---- the walk's own ----
@@ -205,7 +205,7 @@ fn a_request_names_only_deltas_stamped_before_it() {
     for (names, want) in [(Names::Aspect, vec![early, by_h]), (Names::Author(B), vec![early]), (Names::Commit(early), vec![early]), (Names::Commit(late), vec![])] {
         let mut v = w.clone();
         v.request(B, 3, &[A], T1, names);
-        assert_eq!(purged(&v, &all(&v, &[])), want.into_iter().collect(), "{names:?}");
+        assert_eq!(purged(&v, &all(&v)), want.into_iter().collect(), "{names:?}");
     }
 }
 
@@ -219,9 +219,9 @@ fn a_destruction_by_a_writer_takes_nothing() {
     let later = content(&mut w, B, 5, &[A], PurgeBy::Admin);
     let mut by_w = w.clone();
     by_w.request(W, 3, &[], T1, Names::Destroy);
-    assert!(purged(&by_w, &all(&by_w, &[])).is_empty());
+    assert!(purged(&by_w, &all(&by_w)).is_empty());
     w.request(B, 3, &[A], T1, Names::Destroy);
-    assert_eq!(purged(&w, &all(&w, &[])), Set::from([any, later]));
+    assert_eq!(purged(&w, &all(&w)), Set::from([any, later]));
 }
 
 // spec/permissions.md §6: The right, `author`: a writer's request holds the author right
@@ -235,7 +235,7 @@ fn a_writers_request_takes_the_author_deltas_its_path_holds() {
     w.set_purge_by(as_a2, PurgeBy::AuthorOrAdmin);
     content(&mut w, H, 2, &[A], PurgeBy::AuthorOrAdmin);
     w.request(K, 3, &[A2], T1, Names::Aspect);
-    assert_eq!(purged(&w, &all(&w, &[])), Set::from([as_a2]));
+    assert_eq!(purged(&w, &all(&w)), Set::from([as_a2]));
 }
 
 // spec/commits.md §5 Purge, Without the header: a copy is purged only where the request holds the
@@ -257,7 +257,7 @@ fn a_copy_is_purged_only_by_what_every_snapshot_states() {
     let PartKind::Delta(delta) = &mut snap.parts[0].kind else { panic!() };
     let DeltaClass::Snapshot { stated, .. } = &mut delta.class else { panic!() };
     stated.insert(model_cid(&w, d), Stated { ts: osis_base::Ts::make(osis_base::Time(2), 0).unwrap(), purge_author: tid(B), purge_by: osis_base::PurgeBy::Admin });
-    let p = Paths::evaluate(&inp.records, BTreeSet::new(), &inp.commits);
+    let p = Paths::evaluate(&inp.records, &inp.commits);
     assert!(p.copies().contains(&model_cid(&w, d)) && p.purged_copies().is_empty());
 }
 
@@ -269,13 +269,13 @@ fn a_destruction_names_every_aspect() {
     let doc = content(&mut w, H, 2, &[A], PurgeBy::Admin);
     let note = content(&mut w, H, 2, &[A], PurgeBy::Admin);
     let by_aspect = w.request(B, 3, &[A], T1, Names::Aspect);
-    let mut inp = super::input(&w, &all(&w, &[]));
+    let mut inp = super::input(&w, &all(&w));
     let note_id = inp.ids[&note];
     for c in inp.commits.iter_mut().filter(|c| c.id == note_id.0) {
         let PartKind::Delta(d) = &mut c.parts[0].kind else { panic!() };
         d.aspect = Ak::new("note.0").unwrap();
     }
-    let p = Paths::evaluate(&inp.records, BTreeSet::new(), &inp.commits);
+    let p = Paths::evaluate(&inp.records, &inp.commits);
     assert_eq!(p.purged(), BTreeSet::from([inp.ids[&doc]]));
     let q = inp.ids[&by_aspect];
     for c in inp.commits.iter_mut().filter(|c| c.id == q.0) {
@@ -283,7 +283,7 @@ fn a_destruction_names_every_aspect() {
         d.aspect = Ak::new("created.0").unwrap();
         d.class = DeltaClass::Purge { names: osis_perm::paths::Names::Destroy };
     }
-    let p = Paths::evaluate(&inp.records, BTreeSet::new(), &inp.commits);
+    let p = Paths::evaluate(&inp.records, &inp.commits);
     assert_eq!(p.purged(), BTreeSet::from([inp.ids[&doc], note_id]));
 }
 
@@ -297,10 +297,10 @@ fn an_own_cover_stands_only_by_its_writers_lowering() {
     let x = w.content(X, 2, &[A], T1);
     let s = w.push(H, 5, &[A], T1, Kind::Cover { carries: Set::from([x]) });
     w.own_cover(s);
-    let r = w.grant(B, 6, &[], A, X, Gone, &[s]);
+    w.grant(B, 6, &[], A, X, Gone, &[s]);
     let got: Vec<Id> = w.through((H, A), |i| i != s);
-    let rh = w.grant(B, 9, &[], A, H, Gone, &got);
-    let v = View::all(&w).without(&[x]).trusting(&[r, rh]);
+    w.grant(B, 9, &[], A, H, Gone, &got);
+    let v = View::all(&w).without(&[x]);
     assert!(!shows(&w, &v, s) && !shows(&w, &v, x));
 }
 
@@ -315,7 +315,7 @@ fn a_removed_partys_request_could_still_hold_a_strangers_could_not() {
     let qx = w.request(X, 7, &[A], T1, Names::Aspect);
     let qz = w.request(Z, 7, &[A], T1, Names::Aspect);
     let qw = w.request(W, 7, &[], T1, Names::Aspect);
-    let v = all(&w, &[]);
+    let v = all(&w);
     agree(&w, &v);
     let (inp, p) = walk(&w, &v);
     let (qx, qz, qw) = (inp.ids[&qx], inp.ids[&qz], inp.ids[&qw]);
@@ -340,9 +340,9 @@ fn a_backdated_cut_listing_a_request_gives_its_right_back() {
     let h = content(&mut w, H, 2, &[A], PurgeBy::Admin);
     let q = w.request(X, 3, &[A], T1, Names::Aspect);
     w.grant(H, 9, &[], A, X, Gone, &[]);
-    assert!(purged(&w, &all(&w, &[])).is_empty());
+    assert!(purged(&w, &all(&w)).is_empty());
     w.grant(H, 5, &[], A, X, Gone, &[q]);
-    assert_eq!(purged(&w, &all(&w, &[])), Set::from([h]));
+    assert_eq!(purged(&w, &all(&w)), Set::from([h]));
     super::incremental::every_order(&w);
 }
 
@@ -364,13 +364,13 @@ fn a_misstated_fact_steers_a_purge_only_where_the_original_is_not_held() {
         let PartKind::Delta(delta) = &mut snap.parts[0].kind else { panic!() };
         let DeltaClass::Snapshot { stated, .. } = &mut delta.class else { panic!() };
         stated.insert(model_cid(&w, h), Stated { ts: osis_base::Ts::make(osis_base::Time(2), 0).unwrap(), purge_author: tid(W), purge_by: osis_base::PurgeBy::Writer });
-        let p = Paths::evaluate(&inp.records, BTreeSet::new(), &inp.commits);
+        let p = Paths::evaluate(&inp.records, &inp.commits);
         (inp, p)
     };
     // honest statements: nothing purged, held or not
-    assert!(purged(&w, &all(&w, &[])).is_empty() && purged(&w, &View::all(&w).without(&[h])).is_empty());
+    assert!(purged(&w, &all(&w)).is_empty() && purged(&w, &View::all(&w).without(&[h])).is_empty());
     let (_, p) = forge(&View::all(&w).without(&[h]));
     assert!(p.copies().contains(&model_cid(&w, h)) && p.purged_copies() == BTreeSet::from([model_cid(&w, h)]));
-    let (inp, p) = forge(&all(&w, &[]));
+    let (inp, p) = forge(&all(&w));
     assert!(p.purged().is_empty() && p.purged_copies().is_empty() && matches!(p.content(&inp.ids[&h]), Some(Content::Valid(_))));
 }
