@@ -473,3 +473,73 @@ fn a_link_is_redeemed_at_a_node_keeping_t_and_k_unread_spec_permissions_7() {
     assert!(want.is_some());
     assert_eq!(w.engine(2).get(&t, &value_ak()).unwrap(), want, "node 2 reads T through node 1");
 }
+
+/// The race flipped by the sharer's finalization (spec/permissions.md §7 Single use, §5.1): node 2
+/// redeems node 0's single-use link first, cut off from node 0; node 1 later, its join reaching
+/// node 0, then hears node 2's join and loses by its view. Node 0, holding node 1's join alone,
+/// finalizes: its frontier drops node 2's. Then every node is reachable again, and run to quiet.
+/// Node 1 lost its role, and the sharer's dial hint with it: node 1 meets node 0 again only by
+/// discovery here. Returns the world, the link, node 1's and node 2's accounts.
+fn race_flipped() -> (World, ShareLink, osis_base::Tid, osis_base::Tid) {
+    let mut w = three_nodes();
+    let (p0, a0, a1, a2) = (w.node(0).profile.unwrap(), w.node(0).account.unwrap(), w.node(1).account.unwrap(), w.node(2).account.unwrap());
+    let peers = osis_blob::link_peers(w.node(0).key.0, &w.net.map.items(0), &[]);
+    let spec = osis_engine::flows::LinkSpec { target: p0, role: Role::Read, until: None, peers, single_use: true };
+    let link = w.write(0, |e| e.create_link(&a0, &spec)).unwrap().0;
+    let l = osis_engine::identity::link_key_tid(&link.seed, link.k);
+    w.partition(1, 2);
+    w.partition(0, 1);
+    w.redeem(2, &link);
+    while !w.engine(2).roster(&link.k).contains_key(&a2) && w.step_or_wake() {}
+    w.partition(0, 2);
+    assert!(!w.engine(0).roster(&link.k).contains_key(&a2), "node 2's join not at the sharer");
+    w.advance(1000);
+    w.rejoin(0, 1);
+    w.redeem(1, &link);
+    w.run();
+    assert!(w.engine(0).roster(&link.k).contains_key(&a1), "node 1's join at the sharer");
+    w.partition(0, 1);
+    w.rejoin(1, 2);
+    w.discover(1, 2);
+    w.run();
+    assert!(!w.engine(1).roster(&link.k).contains_key(&a1), "node 1 lost by its view");
+    w.write(0, |e| e.finalize_link(&link.k, &l)).unwrap();
+    w.heal();
+    w.discover(1, 0);
+    w.discover(2, 0);
+    w.run();
+    (w, link, a1, a2)
+}
+
+// spec/permissions.md §7 (Single use), §5.1, §3 (No secret taken back): the flipped race's
+// winner, which dropped K's secrets and units as a void grant's holder, holds its grant once the
+// finalization arrives, fetches what it dropped and reads K again (`race_flipped`).
+#[test]
+fn a_single_use_race_flipped_by_the_finalization_reads_again_spec_permissions_7() {
+    let (mut w, link, a1, a2) = race_flipped();
+    for i in [0, 1] {
+        let r = w.engine(i).roster(&link.k);
+        assert!(r.contains_key(&a1) && !r.contains_key(&a2), "node {i}: {r:?}");
+    }
+    let ak = osis_base::Ak::new("t:reg.0").unwrap();
+    w.write(0, |e| {
+        let mut m = osis_engine::Mutation::new();
+        m.set(link.k, &ak, &osis_base::Value::Int(7)).unwrap();
+        e.commit(m).unwrap();
+    });
+    w.run();
+    assert_eq!(w.engine(1).get(&link.k, &ak).unwrap(), Some(osis_base::Value::Int(7)), "the winner reads K");
+    assert_eq!(w.engine(2).get(&link.k, &ak).unwrap(), None, "the loser does not");
+}
+
+// spec/permissions.md §7 (Single use), spec/sync-opens.md §6: the flipped race's
+// loser holds the finalization that drops its join
+// (`race_flipped`), however long it stays connected.
+#[test]
+#[ignore = "issues/link-race-flip-untold.md"]
+fn a_single_use_race_flipped_by_the_finalization_reaches_its_loser_spec_permissions_7() {
+    let (mut w, link, a1, a2) = race_flipped();
+    w.advance(3_600_000);
+    let r = w.engine(2).roster(&link.k);
+    assert!(r.contains_key(&a1) && !r.contains_key(&a2), "node 2: {r:?}");
+}
