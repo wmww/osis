@@ -1174,7 +1174,7 @@ fn a_derived_thing_freezes_as_a_random_one_plain_spec_crypto_4() {
     let seeds = osis_base::testenv::Seeds::from_env("OSIS_FREEZE_START", "OSIS_FREEZE_SEEDS", 0..32);
     seeds.run("rotation::tests_derived::a_derived_thing_freezes_as_a_random_one_plain_spec_crypto_4", replay, |seed| {
         let mut rng = SeededRng::from_u64(seed ^ 0x6672_7a65);
-        let script: Vec<Vec<(u64, bool)>> = (0..4).map(|_| (0..1 + rng.next_u64() % 3).map(|_| (rng.next_u64() % 5, rng.next_u64() % 2 == 0)).collect()).collect();
+        let script: Vec<Vec<(u64, bool)>> = (0..4).map(|_| (0..1 + rng.next_u64() % 3).map(|_| (rng.next_u64() % 5, rng.next_u64().is_multiple_of(2))).collect()).collect();
         let worlds: Vec<Vec<Vec<bool>>> = [false, true].into_iter().map(|rnd| {
             let (mut lp, m, d, x0) = may_grant_through(Role::Read);
             let honest: Vec<Tid> = (0..6).map(|_| super::tests::sealable_actor(&mut lp, 0)).collect();
