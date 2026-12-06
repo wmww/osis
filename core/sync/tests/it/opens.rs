@@ -417,6 +417,36 @@ fn a_refused_hit_is_tried_again_only_when_remarked_spec_sync_opens_5() {
     assert_eq!(offered_hits(&r.sent()), 1, "tried again once changed_at(S) moved");
 }
 
+// spec/sync-opens.md §5 (Testing: at a filter arrival, the sharing points whose tested
+// credentials' beacons its new entries may show): an addition whose value an entry held already
+// has (a Hit on it refused, a false positive then) is a new entry all the same: a claim written
+// at the peer since may be what it shows, so S is tested again (fails with only values the held
+// filter lacks counting as new).
+#[test]
+fn an_addition_at_a_value_held_tests_again_spec_sync_opens_5() {
+    let st = StepKeys::new(1, 0);
+    let mut r = Side::new(1);
+    r.table.set(S, Some(reader(&st, &[])));
+    r.settle();
+    let (mut adv, sent) = Adv::dials(&mut r, account(9), [2; 32]);
+    for m in of_kind(&sent, 36) {
+        let id = m.id();
+        adv.send(&mut r, Msg::Shared { id, items: vec![osis_proto::SharedItem::code(Code::OK)] });
+    }
+    adv.filter(&mut r, &[st.proof], &S);
+    let sent = r.sent();
+    assert_eq!(offered_hits(&sent), 1);
+    let oid = of_kind(&sent, 37)[0].id();
+    adv.send(&mut r, Msg::Shared { id: oid, items: vec![osis_proto::SharedItem::code(Code::DECLINED)] });
+    r.sent();
+    // additions holding that value again
+    let (f, b) = (osis_proto::filter::filter_width(1), osis_crypto::kdf::beacon(&st.proof, S.tid.as_bytes(), &adv.r()));
+    let gcs = osis_proto::filter::encode_gcs(&[osis_proto::filter::beacon_value(&b, f)], 0);
+    let id = adv.id();
+    adv.send(&mut r, Msg::Beacons { id, generation: 2, base: Some(1), f, lo: 0, hi: 1 << f, gcs, more: false });
+    assert_eq!(offered_hits(&r.sent()), 1, "tested again on the addition");
+}
+
 // spec/sync-opens.md §5 (Testing): every tested credential of S the peer's filter shows is
 // offered, strongest first: an entry may be a false positive the peer refuses, and the next may
 // still open S. r reads S; Adv's filter shows its read and sync proofs, Adv refuses the read

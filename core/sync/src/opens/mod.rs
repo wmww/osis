@@ -915,13 +915,13 @@ impl Adm {
     /// Whether `by` is a credential of the head (spec/sync-opens.md §4 One open rule): the sync
     /// proof of the head's sync key or of a sync secret held newer than the head's (a step past
     /// this node's path: the head has not moved past it), or a head claim (shown: bound to the
-    /// head here; tested: at the source's step); with no head here, any proof; a read proof of a
-    /// current read epoch.
+    /// head here; tested: at the source's step); with no head here, any sync proof; a read proof of
+    /// a current read epoch.
     fn of_head(&self, by: &Credential) -> bool {
         // tested proofs are newest first
         let at = |k: &[u8; 32]| self.tests.iter().position(|t| matches!(t, Tested::Proof(_, x) if x == k));
         match by {
-            Credential::ReadProof(m) => self.head.is_none() || self.read_head.contains(m),
+            Credential::ReadProof(m) => self.read_head.contains(m),
             Credential::SyncProof(k) => self.head.is_none_or(|h| h == *k || at(k).zip(at(&h)).is_some_and(|(a, b)| a < b)),
             Credential::ClaimKey(k) => self.shows.contains(&Shown::ClaimKey(*k)) || self.tests.iter().any(|t| matches!(t, Tested::ClaimKey { key, .. } if key.verifying_key().to_bytes() == *k)),
         }
@@ -930,11 +930,15 @@ impl Adm {
 
 /// Whether open `o` is of the head here (spec/sync-opens.md §4 One open rule): a claim key's
 /// while the head sync key its claim was bound to is the head (with no head here, as any
-/// credential), so gaining P's secrets raises it by testing and never ends it; any other by its
-/// credential (`Adm::of_head`).
+/// credential), so gaining P's secrets raises it by testing and never ends it; with no head
+/// here, any read proof's (a node meeting P's open before its head serves it whole); any other
+/// by its credential (`Adm::of_head`). Only for an open served: testing never takes a read proof
+/// for one of the head where none is held, else it re-opens a claim key's open by an older
+/// epoch's proof, served ended.
 fn open_of_head(adm: &Adm, o: &Open) -> bool {
     match o.by {
         Credential::ClaimKey(_) => o.bound.is_some() && adm.head.is_none_or(|h| o.bound == Some(h)),
+        Credential::ReadProof(_) if adm.head.is_none() => true,
         _ => adm.of_head(&o.by),
     }
 }
@@ -3385,9 +3389,11 @@ impl Opens {
             return;
         }
         let values = p.values;
-        // its entries new against the filter held: a credential tested and refused before may be
-        // shown now (a claim written since), so the units they name are tested again
-        let fresh: Vec<u64> = values.iter().filter(|v| r.peer.as_ref().is_none_or(|o| o.f != p.f || !o.values.contains(*v))).collect();
+        // its new entries: a credential tested and refused before may be shown now (a claim
+        // written since), so the units they name are tested again. Additions are new entries
+        // each, a value an entry held already has among them (that Hit refused, a false positive
+        // then); of a whole one, those the filter held lacks.
+        let fresh: Vec<u64> = values.iter().filter(|v| p.base.is_some() || r.peer.as_ref().is_none_or(|o| o.f != p.f || !o.values.contains(*v))).collect();
         // the generation's row: its run, as the filter's own coding (`encode_gcs`) of its values
         let row = values.gcs().to_vec();
         let whole = match (&mut r.peer, p.base) {
