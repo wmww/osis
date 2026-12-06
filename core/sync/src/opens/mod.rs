@@ -163,7 +163,8 @@ fn nameable(n: &Naming, s: &Unit, p: &Tid, level: Level) -> bool {
 /// from the stub side that wrote it); a thing unit held read is named where the peer names it as
 /// a stub and `p` covers it in the stub class here.
 /// Invariant (privacy): a stub is named within an open only where this side judges the open
-/// covers it or the peer named its thing there first, so a peer learns no stub it did not name.
+/// covers it or the peer named its thing there first, so a peer learns of no stub it did not name
+/// (one it names is shared with it whatever it holds: issues/stub-answers.md).
 fn naming_of(n: Option<&Naming>, s: &Unit, p: &Tid, level: Level, peer: Option<SourceClass>) -> Option<SourceClass> {
     let n = n?;
     let class = crate::types::class_of(n.holding);
