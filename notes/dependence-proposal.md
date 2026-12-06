@@ -77,6 +77,9 @@ Built: keys and heads (derived or random epochs, actors, `keys.0` `steps` and na
 - **Code and models still naming the old design** (dependent things, steps, `sync.0`, delete keys; code marked `interim (notes/dependence-proposal.md Build order)`): issues/deprecated-terms.md (Still in the repo).
 
 ## Tess's answers
+- **No mixed key state**: any observable difference between the mint admin and another admin is a bug; per role, two states only: a derived role (every holder through the mint admin) or a boxed role (frozen at the first grant outside it, the mint admin boxed like any holder, rotations random). Words: derived role, boxed role (internal).
+- **Forks**: a side filters which held commits exist (notes/forks-design.md); every node always has a side; a write under a shared pre-fork epoch counts on both sides (the ordinary removal race).
+- **Junk step key** by a reader who may grant: accepted (a delay, no leak).
 - **Every holder is an actor, mint admins included**: a thing is minted only with an actor (or a key) as mint admin, so every role holder, by grant or by record, is an actor and the mint admin is represented like any admin. Cost accepted (a chat costs a few KB); nesting is by references, roles by grants (a directory shared means each thing in it gets keys). The keyed mint admin rule goes.
 - **Purge**: deletes at a bag's stores by its current writers (notes/purge-options.md option (a)); per-blob delete keys go. Prompt purge at other carrying bags' stores is the goal, left for later: issues/purge-not-prompt-at-carrying-bags.md.
 - **Unread keepers**: bags; a commit going to every sync unit it affects is fine; keepers learning a unit's structure, its dependents' included, is dispreferred.
