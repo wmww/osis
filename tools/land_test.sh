@@ -1,7 +1,10 @@
 #!/bin/sh
 # Tests tools/land against a temp repo with a bare origin and a stub tools/policy.py (runs
-# $POLICY_HOOK, exits $POLICY_RC) and a stub tools/known_replay.py (exits $REPLAY_RC): it pushes only from a clean tree containing origin/main whose policy and new known lines' replay pass; refused
-# behind origin/main (also when it moved while policy ran), it names the files both sides changed; `--delete BRANCH` deletes only after a push.
+# $POLICY_HOOK, exits $POLICY_RC; each run appends a line to $d/policy-runs) and a stub
+# tools/known_replay.py (exits $REPLAY_RC): it pushes only from a clean tree whose policy and new known
+# lines' replay pass; behind origin/main it rebases and goes on, unless the rebase conflicts (nothing
+# moved) or brought code under the branch's code (stops, naming the files both sides changed); main
+# moving while policy runs rebases and reruns policy; `--delete BRANCH` deletes only after a push.
 # Exit 1 on a mismatch.
 set -eu
 land=$(cd "$(dirname "$0")" && pwd)/land
@@ -13,41 +16,61 @@ git init -q --bare -b main "$d/origin.git"
 git clone -q "$d/origin.git" "$d/a" 2> /dev/null
 cd "$d/a"
 git config user.email t@t && git config user.name t
-mkdir tools
-printf 'import os, subprocess, sys\nif os.environ.get("POLICY_HOOK"): subprocess.run(os.environ["POLICY_HOOK"], shell=True, check=True)\nsys.exit(int(os.environ.get("POLICY_RC", "0")))\n' > tools/policy.py
+mkdir tools notes
+printf 'import os, subprocess, sys\nopen(os.environ["RUNS"], "a").write("x\\n")\nif os.environ.get("POLICY_HOOK"): subprocess.run(os.environ["POLICY_HOOK"], shell=True, check=True)\nsys.exit(int(os.environ.get("POLICY_RC", "0")))\n' > tools/policy.py
 printf 'import os, sys\nsys.exit(int(os.environ.get("REPLAY_RC", "0")))\n' > tools/known_replay.py
 printf '1\n2\n3\n4\n5\n' > c
+printf '1\n2\n3\n' > notes/n.md
 git add -A && git commit -qm base && git push -q origin HEAD:main
+export RUNS="$d/policy-runs"
 tip() { git --git-dir="$d/origin.git" rev-parse main; }
+runs() { wc -l < "$RUNS" | tr -d ' '; }
+# a commit on main from the second clone
+other() { (cd "$d/b" && git pull -q --rebase origin main && eval "$1" && git add -A && git commit -qm other && git push -q origin HEAD:main); }
+git clone -q "$d/origin.git" "$d/b" 2> /dev/null
+(cd "$d/b" && git config user.email t@t && git config user.name t)
 base=$(tip)
 echo x > f && sed -i 1s/1/one/ c && git add f c && git commit -qm one
 POLICY_RC=1 "$land" 2> /dev/null && rc=0 || rc=$?
 check "policy fails: refused" "$rc $(tip)" "1 $base"
 echo y >> f
-POLICY_RC=0 "$land" 2> /dev/null && rc=0 || rc=$?
+"$land" 2> /dev/null && rc=0 || rc=$?
 check "dirty: refused" "$rc $(tip)" "1 $base"
 git checkout -q f
-# another landing moves origin/main: HEAD lacks it
-git clone -q "$d/origin.git" "$d/b" 2> /dev/null
-(cd "$d/b" && git config user.email t@t && git config user.name t && echo z > g && sed -i 5s/5/five/ c && git add g c && git commit -qm other && git push -q origin HEAD:main)
-moved=$(tip)
-POLICY_RC=0 "$land" 2> "$d/err" && rc=0 || rc=$?
-check "behind: refused" "$rc $(tip)" "1 $moved"
-check "behind: names the file both sides changed" "$(grep -c '(c )' "$d/err")" "1"
+# main moves under code with code: rebased, then stopped naming the file both sides changed
+other "echo z > g && sed -i 5s/5/five/ c"
 git push -q origin HEAD:refs/heads/coord-x
-POLICY_RC=0 "$land" --delete coord-x 2> /dev/null && rc=0 || rc=$?
-check "behind, --delete: branch kept" "$rc $(git ls-remote "$d/origin.git" coord-x | wc -l)" "1 1"
-git rebase -q origin/main
-# another landing while policy runs: refused at the second fetch
-POLICY_HOOK="cd $d/b && echo w > h && git add h && git commit -qm during && git push -q origin HEAD:main" "$land" 2> "$d/err" && rc=0 || rc=$?
-check "moved during policy: refused" "$rc $(grep -c 'landed while policy ran' "$d/err")" "1 1"
-check "moved apart from the branch's files: names none" "$(grep -c '(none)' "$d/err")" "1"
-git fetch -q origin && git rebase -q origin/main
-REPLAY_RC=1 POLICY_RC=0 "$land" 2> /dev/null && rc=0 || rc=$?
-check "a new rate: line not replaying as listed: refused" "$rc $(tip)" "1 $(git rev-parse origin/main)"
-POLICY_RC=0 "$land" --delete coord-x 2> /dev/null && rc=0 || rc=$?
-check "clean, current, policy ok: pushed" "$rc $(tip)" "0 $(git rev-parse HEAD)"
+: > "$RUNS"
+"$land" --delete coord-x 2> "$d/err" && rc=0 || rc=$?
+check "code under code: stopped, not pushed" "$rc $(git merge-base --is-ancestor origin/main HEAD && echo rebased)" "1 rebased"
+check "code under code: names the file both sides changed" "$(grep -c '(c )' "$d/err")" "1"
+check "code under code: no policy run, branch kept" "$(runs) $(git ls-remote "$d/origin.git" coord-x | wc -l)" "0 1"
+"$land" --delete coord-x 2> /dev/null && rc=0 || rc=$?
+check "after the owed checks: pushed" "$rc $(tip)" "0 $(git rev-parse HEAD)"
 check "pushed, --delete: branch deleted" "$(git ls-remote "$d/origin.git" coord-x | wc -l)" "0"
+# main moves under a notes-only branch, also while policy runs: rebased each time, policy rerun, pushed
+sed -i 1s/1/one/ notes/n.md && git commit -qam notes
+other "echo z > h"
+: > "$RUNS"
+POLICY_HOOK="[ \$(wc -l < $RUNS) -gt 1 ] || (cd $d/b && git pull -q --rebase origin main && echo w > k && git add k && git commit -qm during && git push -q origin HEAD:main)" "$land" 2> "$d/err" && rc=0 || rc=$?
+check "notes under code, twice: pushed" "$rc $(tip)" "0 $(git rev-parse HEAD)"
+check "notes under code, twice: policy ran on each rebased tree" "$(runs) $(git ls-files k h | wc -l)" "2 2"
+# code under notes only: rebased and pushed
+echo y > f && git commit -qam code
+other "sed -i 3s/3/three/ notes/n.md"
+"$land" 2> /dev/null && rc=0 || rc=$?
+check "code under notes: pushed" "$rc $(tip)" "0 $(git rev-parse HEAD)"
+# a conflict: rebase aborted, nothing moved
+sed -i 2s/2/two/ notes/n.md && git commit -qam mine
+other "sed -i 2s/2/deux/ notes/n.md"
+head=$(git rev-parse HEAD)
+"$land" 2> "$d/err" && rc=0 || rc=$?
+check "conflict: refused, nothing moved" "$rc $(git rev-parse HEAD) $(git status --porcelain | wc -l)" "1 $head 0"
+check "conflict: names the file" "$(grep -c 'conflicts in: notes/n.md' "$d/err")" "1"
+git reset -q --hard origin/main
+echo z >> f && git commit -qam last
+REPLAY_RC=1 "$land" 2> /dev/null && rc=0 || rc=$?
+check "a new rate: line not replaying as listed: refused" "$rc $(tip)" "1 $(git rev-parse origin/main)"
 "$land" --delete main 2> /dev/null && rc=0 || rc=$?
 check "--delete main: refused" "$rc" "1"
 exit $fail

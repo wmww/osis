@@ -3,7 +3,7 @@
 Worktrees). Fetches origin; takes the task worktree already holding BRANCH (a worker's, left for its
 reviewer), else `wt claim BRANCH origin/main`; checks `wt list` shows BRANCH on the
 path claimed; then brings the branch to its pushed copy: REF, or else the one remote branch named
-`origin/<coordinator>-BRANCH` if exactly one exists (a worker's push), fast-forwarding, or resetting
+`origin/BRANCH` or `origin/<coordinator>-BRANCH` if exactly one exists (a worker's push), fast-forwarding, or resetting
 a local branch that is no ancestor of it (`wt claim` checks out a local branch as it is, ignoring the
 base: a reviewer got a stale pre-rebase copy twice). With no pushed copy, a local branch origin/main
 contains (one landed and released earlier: landing keeps the branch) fast-forwards to origin/main,
@@ -75,6 +75,14 @@ def fuzz_target(path):
         print(f"claim: removed {os.path.relpath(prof, path)} (cargo-fuzz's release profile, from a by-hand run)", file=sys.stderr)
 
 
+def pushed_copies(branch, cwd=None):
+    """BRANCH's pushed copies on origin: `origin/BRANCH`, and `origin/<coordinator>-BRANCH` (CLAUDE.md
+    names a pushed branch for its coordinator; workers push either)."""
+    refs = git("for-each-ref", "--format=%(refname:short)", f"refs/remotes/origin/{branch}",
+               f"refs/remotes/origin/*-{branch}", cwd=cwd).split()
+    return sorted(set(refs))
+
+
 def holder(branch):
     """The claimed task worktree that has BRANCH checked out (a worker landed and left it for its
     reviewer), or None. `wt claim` refuses a branch checked out elsewhere."""
@@ -94,7 +102,7 @@ def main(argv):
     git("fetch", "-q", "origin")
     git("config", "merge.known-failures.driver", "python3 tools/known_failures_merge.py %O %A %B")
     if ref is None:
-        pushed = [r for r in git("for-each-ref", "--format=%(refname:short)", f"refs/remotes/origin/*-{branch}").split() if r]
+        pushed = pushed_copies(branch)
         if len(pushed) > 1:
             sys.exit(f"claim: several pushed copies {pushed}: name one with --from")
         ref = pushed[0] if pushed else None

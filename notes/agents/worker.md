@@ -4,8 +4,7 @@
 A worker does one job from its brief and lands it on main. Read notes/agents/common.md first, then what the brief names.
 
 ## Setup
-- Ignore the working directory your environment names. `W=$(tools/claim <name>)` from /home/ai/osis (notes/build.md, Worktrees); work only there and touch nothing in the main checkout. Spawn no helper agents: only the coordinator spawns (the slots are shared).
-- **Notes, issues and spec only**: edit in the main checkout, no worktree. Others may have uncommitted edits there: `git add` only your files, never `commit -a`, never stash.
+- Ignore the working directory your environment names. `W=$(tools/claim <name>)` from /home/ai/osis (notes/build.md, Worktrees), also for a notes-, issues- or spec-only job (nothing builds); work only there and touch nothing in the main checkout. Spawn no helper agents: only the coordinator spawns (the slots are shared).
 - One session that never waits on another job: pieces in order, each landed. Once the session is long, stop at the next landed point and report what is left.
 
 ## The work
@@ -26,9 +25,10 @@ This list stays short: a new rule replaces one here or goes into a tool.
 
 ## Landing
 - Commit logical chunks. A commit deleting or replacing tests names them (old → new or cover). Messages end with the brief's Co-Authored-By line.
-- Code, notes or both: `tools/land` (policy, then push HEAD to main); a bare `git push` from a claimed branch fails, its name not being main's.
-- Onto a moved main: `git rebase origin/main`, never `git reset --soft` onto a remote ref (other agents move it under you; to squash, reset onto the rebase base by hash). Before a push, `git diff --stat origin/main...HEAD` lists only your files.
-- Landing never releases: leave the worktree claimed for the reviewer, unless the brief says to `wt release` (inside the worktree, last).
+- Code, notes or both: `tools/land` in your worktree (its header: rebases onto a moved main, policy on the rebased tree, push HEAD to main; it stops when the rebase owes clippy and tests). A bare `git push` from a claimed branch fails, its name not being main's.
+- Never `git reset --soft` onto a remote ref (other agents move it under you; to squash, reset onto the rebase base by hash). Before landing, `git diff --stat origin/main...HEAD` lists only your files.
+- A branch pushed for a reviewer goes under the branch's own name or `<coordinator>-<name>`: `tools/claim` and `tools/merge-branch` find either.
+- Leave the worktree claimed for the reviewer, unless the job was notes, issues and spec only (no reviewer) or the brief says to release: then `wt release` inside the worktree, last.
 
 ## Report
 At most 150 words unless the brief says otherwise: commits (hash and one line each), what was deleted, what is left or blocked, design problems and questions for Tess, issues filed. No recap of the brief or of code read. What a later session needs goes in the repo (notes, issues).

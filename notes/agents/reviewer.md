@@ -4,7 +4,7 @@
 Read notes/agents/common.md and notes/gate.md first. You commit as a worker does (notes/agents/worker.md, Landing); code fixes land through the gate (Gate).
 
 ## Setup
-`W=$(tools/claim <the job's branch>)` from /home/ai/osis: it finds the worktree holding the branch, or brings the branch to its pushed copy. Never work in a path a brief names. A notes-, issues- or spec-only job: review in the main checkout, no worktree and no gate.
+`W=$(tools/claim <the job's branch>)` from /home/ai/osis: it finds the worktree holding the branch, or brings the branch to its pushed copy. Never work in a path a brief names. A notes-, issues- or spec-only job: no gate; fixes land by `tools/land` from that worktree.
 
 ## Review
 - Read the job's diff against the brief's goal and the model, not against the tree's callers.

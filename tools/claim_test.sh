@@ -50,11 +50,11 @@ w2=$("$claim" fresh 2> /dev/null)
 check "new branch at origin/main" "$(git -C "$w2" rev-parse HEAD)" "$(git rev-parse origin/main)"
 w2b=$("$claim" fresh 2> "$d/err")
 check "held branch: its worktree handed back" "$w2b $(grep -c 'is held by' "$d/err")" "$w2 1"
-# an ancestor of the pushed copy fast-forwards; a dirty worktree moves nothing
+# an ancestor of the pushed copy (here pushed under its own name) fast-forwards; a dirty worktree moves nothing
 git branch behind origin/main~1
-git push -q origin "$(git rev-parse origin/main)":refs/heads/coord-behind
+git push -q origin "$(git rev-parse origin/main)":refs/heads/behind
 w3=$("$claim" behind 2> /dev/null)
-check "ancestor fast-forwarded" "$(git -C "$w3" rev-parse HEAD)" "$(git rev-parse origin/coord-behind)"
+check "ancestor fast-forwarded" "$(git -C "$w3" rev-parse HEAD)" "$(git rev-parse origin/behind)"
 git branch dirty origin/main~1
 git push -q origin "$(git rev-parse origin/main)":refs/heads/coord-dirty
 FAKE_DIRTY=1 "$claim" dirty > /dev/null 2>&1 && rc=0 || rc=$?

@@ -9,7 +9,7 @@
 # fix there is refused until gated, then lands; released, the branch claims again at origin/main); refuses after a failed gate unless --fixed or
 # its kept summary, read again against main's known failures and cost lines, passes (both sides
 # having changed one test's known lines: the branch's removals and main's additions); when
-# main moved, rebases and runs clippy and the tests of the packages both sides changed only (again
+# main moved, rebases and (none when main moved by notes alone) runs clippy and the tests of the packages both sides changed only (again
 # while main moves during them), a failure stopping the landing but a crate test failure the known
 # list accounts for; the summary's KNOWN-BUT-PASSED and STALE-COST lines are applied in a commit
 # landed with it (STALE-RATE too). Exit 1 on a mismatch.
@@ -172,12 +172,13 @@ git fetch -q
 git checkout -q --detach origin/main && printf 'probe/x rate:1 issues/p.md fails\nprobe/z - issues/p.md z\n' > tools/known_failures.txt
 git commit -qam known11 && git push -q origin HEAD:main && git fetch -q
 git checkout -q -b t11 origin/main && printf 'probe/z - issues/p.md z\n' > tools/known_failures.txt && sed -i 1s/.*/t11/ core/x/f
-git commit -qam t11 && git push -q origin t11:coord-t11 && git checkout -q --detach origin/main
+git commit -qam t11 && git push -q origin t11:t11 && git checkout -q --detach origin/main
 GATE_RC=1 GATE_KEEP="$d/keep11" "$mb" gate t11 > /dev/null 2>&1 && rc=0 || rc=$?
 printf 'probe/x rate:1 issues/p.md fails\nprobe/z - issues/p.md z\nprobe/x rate:5 issues/p.md fails\n' > tools/known_failures.txt
 git commit -qam relisted && git push -q origin HEAD:main && git fetch -q
 "$mb" land t11 > /dev/null 2> "$d/err" && rc=0 || rc=$?
 check "both changed one test's lines: landed" "$rc $(git --git-dir="$d/origin.git" log --format=%s -1 main)" "0 t11"
+check "pushed under its own name: deleted" "$(git ls-remote "$d/origin.git" refs/heads/t11 | wc -l)" "0"
 check "both changed: re-read said" "$(grep -c 'read again against origin/main.s known failures exits 3' "$d/err")" "1"
 check "both changed: rebase set-merged" "$(grep -c 'both sides changed the lines of probe/x' "$d/err")" "1"
 check "both changed: known list" "$(git --git-dir="$d/origin.git" show main:tools/known_failures.txt)" "probe/z - issues/p.md z
@@ -195,6 +196,14 @@ check "moved: landed" "$rc $(git --git-dir="$d/origin.git" log --format=%s -1 ma
 check "moved: checks of x only" "$(cat "$CARGO_LOG")" "clippy --all-targets -- -D warnings
 test -p x --no-fail-fast"
 rm "$CARGO_LOG"
+git fetch -q
+
+# main moved by notes only: rebased, no check owed
+branch t16 core/x/f
+"$mb" gate t16 > /dev/null 2>&1
+git checkout -q --detach origin/main && echo m > notes/t16 && git add notes/t16 && git commit -qm notes13 && git push -q origin HEAD:main && git fetch -q
+"$mb" land t16 > /dev/null 2> "$d/err" && rc=0 || rc=$?
+check "moved by notes: landed, nothing built" "$rc $(git --git-dir="$d/origin.git" log --format=%s -1 main) $(cat "$CARGO_LOG" 2> /dev/null | wc -l)" "0 t16 0"
 git fetch -q
 
 # main moves again during the land's checks: rebased again, and the second round checks only what
