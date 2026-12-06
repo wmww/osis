@@ -2,15 +2,15 @@
 > Summary: Design direction (Tess, not built): every admin grant carries a rank; an admin may touch only grants of holders it outranks, so no two admins can remove each other and admin disputes (forks) disappear. The rules, the words, what it deletes, accounts and recovery, open points. Replaces the forks proposal (issues/forks.md).
 
 ## Rules
-- An admin grant carries a **rank**: a non-negative integer, **0 the most senior**. A mint admin's record grant is rank 0. Say **outranks**, **senior**, **junior**; never above/higher/lower for rank.
+- An admin grant carries a **rank**: an unsigned byte, **0 the most senior**. A mint admin's record grant is rank 0. Say **outranks**, **senior**, **junior**; never above/higher/lower for rank.
 - A write may touch a grant (lower, remove, re-rank, set `until`) only if its author outranks that grant's holder, or is that holder (a holder may lower or remove its own grant, its rank included).
-- A grant of admin gives any rank up to the granter's own. Default for a plain admin grant: the granter's rank + 1 (an admin you add, you can remove).
+- A grant of admin gives any rank up to the granter's own. Default for a plain admin grant: the granter's rank + 10 (an admin you add, you can remove; Tess: user-facing, "put this new admin at 15" beats re-ranking).
 - A commit's grant writes are judged against the state before it, so one commit may grant or re-rank another at its author's rank and lower its author: the way to put someone senior to yourself (a recovery key senior to the mint admin).
 - Acting through a holder H, a party's rank on T is H's grant's rank on T (the path's last hop); with several paths, the most senior.
 
 ## What follows
 - Removal power is a strict order, so no cycle and no fight: a counter-removal by a junior is invalid whatever its timestamp. Every node computes one result; no sides.
-- A removed admin's backdated acts within its old reach (on its juniors) stand; the senior that removed it outranks them all and redoes them. An unlisted destruction request is cancelled by the lowering as today.
+- Backdating is handled by the lowering's list, as for writers today: a lowering names the commits resting on its hop that its author had received, and the removed party's unlisted acts ordered before it are void (spec/permissions.md §5.1 seeds). Today that is symmetric between two admins (each side's list voids the other's counter-removal), which is the dispute; with rank only the senior's lowering is valid, so the list voids the junior's backdated acts and nothing voids the senior's.
 - Equal ranks with nothing senior are permanent peers: an account either sets up a senior recovery holder or cannot revoke its devices remotely (Tess: either may be right by context).
 - Keys are unaffected: every admin holds admin secrets; every rotation boxes every current holder.
 - Taking the most senior rank's key takes the thing: keep it offline (recovery key).
