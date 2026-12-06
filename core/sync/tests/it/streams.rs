@@ -4109,3 +4109,92 @@ fn a_reply_after_its_member_opened_again_moves_nothing_of_it_spec_sync_streams_4
     p.run();
     assert!(p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(k.id.name(), None)])), "joined from the start");
 }
+
+// spec/sync-streams.md §4 (Ended members: standing, a member keeps a join under way and lists
+// nothing): b's join of S from the start is in pages when a tells S ended; b's next Pulls go on
+// with that join from its cursor and take the rotation ending its epoch, and what b counted a
+// holding before stays counted (failed while a member told ended dropped its join under way: b
+// joined S again from the start, a listing of what an ended member is served, which took a's
+// entries of S out of what b counted it holding).
+#[test]
+fn a_join_in_pages_when_told_ended_goes_on_spec_sync_streams_4() {
+    let (s, t) = (sid(1), sid(2));
+    let mut p = Pair::sharing(&[t]);
+    p.a.hold(s, Holding::Read);
+    p.b.hold(s, Holding::Read);
+    // about 7 KB inline each: two to a page of `SMALL_REPLY`
+    let xs: Vec<BlobId> = (0..6).map(|i| p.a.log(s, 7000 + i)).collect();
+    let rotation = p.a.log(s, 100);
+    p.a.table.ending.insert(rotation);
+    p.run();
+    p.b.pipe.max_reply = Some(SMALL_REPLY as u64);
+    p.join(s);
+    // b's second Pull, going on with the join, waits
+    let mut pulls = 0;
+    p.run_with(|ab, m| {
+        pulls += usize::from(!ab && m.kind() == 41);
+        !ab && m.kind() == 41 && pulls > 1
+    });
+    let counted: Vec<BlobId> = xs.iter().copied().filter(|x| knows(&p.b, p.b.src(), s, *x)).collect();
+    assert!(!counted.is_empty() && counted.len() < xs.len(), "the join is in pages");
+    // T's traffic fills the replies before S's join is read
+    for i in 0..400 {
+        p.a.log(t, 200 + i);
+    }
+    set_ended(&mut p, s, true);
+    p.release();
+    p.seen.clear();
+    p.run();
+    assert!(!p.sent_by_b(41).iter().any(|m| matches!(m, Msg::Pull(q) if q.joins.iter().any(|(z, c)| *z == s.name() && c.is_none()))), "no join of S from the start");
+    assert!(knows(&p.b, p.b.src(), s, rotation), "the rotation, served the join under way");
+    assert!(counted.iter().all(|x| knows(&p.b, p.b.src(), s, *x)), "what b counted a holding stays counted");
+    assert!(p.b.streams.caught_up(C, &s));
+}
+
+
+// spec/sync-streams.md §4 (Ended members: a join of a standing member moves nothing of where it
+// stands): b's join of S from where it stopped is in pages when a tells S ended, and goes on in
+// pages over the entries ending its epoch; restarted before that join ends, whole, b joins S
+// from where it stood and takes the entries it was not served (failed while a reply answering
+// the join moved S's stored place: b joined from where the join had read to, skipping them).
+#[test]
+fn a_standing_members_join_moves_not_its_place_spec_sync_streams_4() {
+    let (s, t) = (sid(1), sid(2));
+    let mut p = Pair::sharing(&[s, t]);
+    p.a.log(s, 100);
+    p.run();
+    p.b.leave(p.now, s);
+    p.a.leave(p.now, s);
+    p.run();
+    // about 7 KB inline each: two to a page of `SMALL_REPLY`
+    let xs: Vec<BlobId> = (0..6).map(|i| p.a.log(s, 7000 + i)).collect();
+    let ends: Vec<BlobId> = (0..6).map(|i| p.a.log(s, 7100 + i)).collect();
+    p.a.table.ending.extend(ends.iter().copied());
+    p.run();
+    p.b.pipe.max_reply = Some(SMALL_REPLY as u64);
+    p.join(s);
+    // b's second Pull, going on with the join, waits while a judges S ended; its fourth, still
+    // reading what ends S's epoch, waits for the restart
+    let mut pulls = 0;
+    p.run_with(|ab, m| {
+        pulls += usize::from(!ab && m.kind() == 41);
+        !ab && m.kind() == 41 && pulls > 1
+    });
+    set_ended(&mut p, s, true);
+    p.release();
+    p.run_with(|ab, m| {
+        pulls += usize::from(!ab && m.kind() == 41);
+        !ab && m.kind() == 41 && pulls > 3
+    });
+    assert!(ends.iter().any(|x| knows(&p.b, p.b.src(), s, *x)), "what ends its epoch");
+    assert!(!ends.iter().all(|x| knows(&p.b, p.b.src(), s, *x)), "the join is under way");
+    assert!(!xs.iter().all(|x| knows(&p.b, p.b.src(), s, *x)), "not all served before b stood");
+    p.held.clear();
+    p.b.restart_all(7);
+    p.a.streams.closed(C);
+    set_ended(&mut p, s, false);
+    p.join(s);
+    p.join(t);
+    p.run();
+    assert!(xs.iter().chain(&ends).all(|x| knows(&p.b, p.b.src(), s, *x)), "whole again, b joins from where it stood");
+}

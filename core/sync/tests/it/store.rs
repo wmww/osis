@@ -1546,3 +1546,51 @@ fn a_blobs_tombstones_are_known_by_the_blob_until_they_end_spec_commits_5() {
     st.settle_at(Time(TOMBSTONE_LIFETIME_MS + 1)).unwrap();
     assert!(st.tombstoned_under(&b).unwrap().is_empty(), "ended with its tombstone");
 }
+
+// spec/sync-opens.md §6 (an ended member is served the entries whose claim blocks carry the claim
+// key it proved), spec/wire.md §5 (Where pages go): an entry carries a claim key by its own
+// blocks, a claim page by the entry it goes with; an entry another entry's block merely names as
+// a page carries nothing of it (failed while any blob a block named as a page counted as that
+// entry's: whoever wrote one entry carrying a removed holder's claim key had any entry served it).
+#[test]
+fn only_an_entry_and_its_pages_carry_its_claim_keys_spec_sync_opens_6() {
+    use osis_blob::{Claim, ClaimBlock, CLAIM_LEN};
+    use osis_crypto::SigningSecret;
+    let (_dev, s, mut st) = one_unread();
+    let mut rng = SeededRng::from_u64(3);
+    let k = [7u8; 32];
+    let claims = |n: u8| (0..n).map(|i| Claim { key: if i == 0 { k } else { [i; 32] }, w: vec![i; CLAIM_LEN - 32] }).collect::<Vec<_>>();
+    let take = |st: &mut Store, bytes: Vec<u8>| {
+        let b = osis_blob::blob_id(&bytes);
+        assert_eq!(st.take_stamped(&s.id, &stamped(&s, b, false), bytes, &[]).unwrap(), Code::OK);
+        b
+    };
+    // a commit whose block pages its claims: two to a page, the first page carrying k
+    let sync = SigningSecret::from_seed(&Secret32::from_bytes([1; 32]));
+    let salt = [3; 16];
+    let mut pages = Vec::new();
+    let paged = ClaimBlock::sign_paged(&sync, &s.id.tid, &salt, claims(5), 2, &mut |ps, b| {
+        let page = osis_blob::frame_page(Prefix::new(*ps, None)?, b, &Secret32::from_bytes([9; 32]))?;
+        let id = osis_blob::blob_id(&page);
+        pages.push(page);
+        Ok(id)
+    }, &mut rng).unwrap();
+    let page_ids: Vec<BlobId> = pages.into_iter().map(|p| take(&mut st, p)).collect();
+    let (_, commit) = osis_blob::frame(&Prefix::new(salt, None).unwrap().with_blocks(vec![paged.block]).unwrap(), b"commit", &mut rng).unwrap();
+    let commit = take(&mut st, commit);
+    assert!(st.carries_claim(&s.id, &commit, &k).unwrap(), "by its pages");
+    assert!(page_ids.iter().all(|p| st.carries_claim(&s.id, p, &k).unwrap()), "its pages go with it");
+    assert!(!st.carries_claim(&s.id, &commit, &[0xee; 32]).unwrap());
+    // content, then an entry whose own block carries k and whose other block, under another
+    // key, names the content as its page
+    let (_, content) = blob(100, Class::Durable, None);
+    let content = take(&mut st, content);
+    let junk = SigningSecret::from_seed(&Secret32::from_bytes([2; 32]));
+    let salt = [4; 16];
+    let own = ClaimBlock::sign(&junk, &s.id.tid, &salt, claims(1), &mut rng).unwrap();
+    let naming = ClaimBlock::sign_paged(&junk, &s.id.tid, &salt, claims(3), 2, &mut |_, _| Ok(content), &mut rng).unwrap().block;
+    let (_, plant) = osis_blob::frame(&Prefix::new(salt, None).unwrap().with_blocks(vec![own, naming]).unwrap(), b"plant", &mut rng).unwrap();
+    let plant = take(&mut st, plant);
+    assert!(st.carries_claim(&s.id, &plant, &k).unwrap(), "its own block carries k");
+    assert!(!st.carries_claim(&s.id, &content, &k).unwrap(), "named as a page, it carries nothing");
+}

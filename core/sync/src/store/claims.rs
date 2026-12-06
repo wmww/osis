@@ -168,6 +168,16 @@ pub(crate) fn carries(t: &mut Transaction<'_>, s: &Unit, b: &BlobId, k: &[u8; 32
     Ok(false)
 }
 
+/// Whether the entry of S claim page `p` (its bytes `bytes`) goes with carries claim key `k`: `p`
+/// verifies under S and that entry has a block bound to `p`'s sync key, so only a holder of that
+/// sync key names a page of it. `None` where `bytes` are no claim page.
+pub(crate) fn page_carries(t: &mut Transaction<'_>, s: &Unit, p: &BlobId, bytes: &[u8], k: &[u8; 32]) -> Result<Option<bool>> {
+    let Some((_, block, salt)) = osis_blob::read_page(bytes) else { return Ok(None) };
+    let Some(o) = page_owner(t, s, p)?.filter(|_| block.verifies(&s.tid, &salt)) else { return Ok(Some(false)) };
+    let bound = t.get_local(&keys_key(s, &o))?.is_some_and(|v| v.as_chunks::<32>().0.contains(block.sync_pk()));
+    Ok(Some(bound && carries(t, s, &o, k)?))
+}
+
 /// The claim keys of S's entries' blocks bound to sync key `pk` (spec/sync-store.md §3: at the
 /// head's, its head claim keys), in blob order.
 pub(crate) fn bound_to(t: &mut Transaction<'_>, s: &Unit, pk: &[u8; 32]) -> Result<Vec<[u8; 32]>> {
