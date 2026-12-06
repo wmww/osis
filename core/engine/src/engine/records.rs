@@ -96,6 +96,9 @@ pub const SCHEMAS: &[u8] = b"d/";
 pub const APP: &[u8] = b"u/";
 /// The sides taken in admin disputes (`crate::sides`), one record.
 pub const SIDES: &[u8] = b"sides";
+/// A sided R let go, kept as evidence (`sides::keep_evidence`): `ev/` + commit ID -> its commit
+/// and blobs.
+pub const EVIDENCE: &[u8] = b"ev/";
 
 /// A dot as a value (local records).
 pub fn dot_value(d: &osis_crdt::Dot) -> osis_base::Value {

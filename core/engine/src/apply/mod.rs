@@ -1987,6 +1987,7 @@ impl Engine {
             if !self.core.ix.commits.get(id).is_some_and(|m| !m.gives() && (filtered || m.view.kind.is_role() && m.view.signer != me)) || self.core.ix.unresolved.contains(id) {
                 return Ok(false);
             }
+            crate::sides::keep_evidence(self, id)?;
             let id = *id;
             self.run(|tx| {
                 let aspects: Vec<(Tid, osis_base::Ak)> = tx.core.ix.commits.get(&id).map(|m| m.header.aspects.iter().map(|a| (a.tid, a.ak.clone())).collect()).unwrap_or_default();

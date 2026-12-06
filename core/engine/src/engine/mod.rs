@@ -774,7 +774,7 @@ pub type CommitListeners = Arc<dyn Fn(&Tid) -> bool + Send + Sync>;
 /// are empty or small there).
 pub(crate) struct CoreMark {
     ix: IndexesMark,
-    sides: (usize, usize),
+    sides: [usize; 3],
     schemas: usize,
     written: usize,
     events: usize,
@@ -1353,10 +1353,8 @@ impl Core {
     }
 
     /// Sets whether the held commits `ids`, and what they read through, give by their grant
-    /// writes (`Meta::gives`): the walk applies one, one is the contested write of a dispute told
-    /// here (`sides`), kept on either side so the node can list the dispute and offer the choice
-    /// (spec/permissions.md §5.4 Sides), or a held role commit that gives reads its grant writes
-    /// through an entry it created (`Indexes::read_by`). Every other grant write of the other side
+    /// writes (`Meta::gives`): the walk applies one, or a held role commit that gives reads its
+    /// grant writes through an entry it created (`Indexes::read_by`). Every other grant write
     /// gives nothing here.
     ///
     /// Invariant: what a node keeps is the least set closed under what its kept grant writes are
@@ -1365,8 +1363,8 @@ impl Core {
     /// themselves (a session writer can reset an entry of its own it has yet to write). Another's
     /// role commit giving nothing is held only while a store entry of it is, charged to its
     /// bringer (sync's `release`), so what anyone brings that no side here applies is bounded by
-    /// its budget. Its inputs: the walk over held signed commits, the entries held role commits
-    /// create and reset, and the sides, local and carried by nothing on the wire. Its cost: what
+    /// its budget. Its inputs: the walk over what exists and the entries held role commits create
+    /// and reset. Its cost: what
     /// `ids` read through, transitively, and their readers.
     pub(crate) fn judge_gives(&mut self, ids: impl IntoIterator<Item = CommitId>) {
         // only a commit `ids` read through can move with them: a reader outside stays as it is
@@ -1377,7 +1375,7 @@ impl Core {
                 todo.extend(self.ix.reads_from.get(&c).into_iter().flatten().copied());
             }
         }
-        let own = |core: &Core, c: &CommitId| core.sides.names(c) || core.timelines.role_commit(c).is_some_and(|rc| (0..rc.ops.len()).any(|i| core.timelines.is_applied(&osis_perm::WriteId(*c, i as u32))));
+        let own = |core: &Core, c: &CommitId| core.timelines.role_commit(c).is_some_and(|rc| (0..rc.ops.len()).any(|i| core.timelines.is_applied(&osis_perm::WriteId(*c, i as u32))));
         let readers = |core: &Core, c: &CommitId| core.ix.read_by.get(c).into_iter().flatten().copied().collect::<Vec<_>>();
         let outside = |core: &Core, y: &CommitId| !down.contains(y) && core.ix.commits.get(y).is_some_and(|m| m.gives());
         // the least fixed point over `down`, from what gives there by itself or by a reader outside
@@ -1729,7 +1727,7 @@ impl Core {
         let stale = (&self.stale_things, &self.stale_authors, &self.stale_under, &self.stale_commits, self.stale_all);
         [
             ("indexes", self.ix.mark() != m.ix),
-            ("sides", self.sides.journaled() > m.sides.0 + m.sides.1),
+            ("sides", self.sides.journaled() > m.sides.iter().sum::<usize>()),
             ("schemas", self.schemas.mark() != m.schemas),
             ("written", self.written.len() != m.written),
             ("events", self.events.queued() != m.events),
@@ -1757,7 +1755,7 @@ impl Core {
     /// a failed read keeps them). The timelines follow the restored held set. Each field's class
     /// is listed in `rollback_classes`.
     pub(crate) fn rollback_to(&mut self, m: CoreMark) {
-        let sides_back = self.sides.journaled() > m.sides.0 + m.sides.1;
+        let sides_back = self.sides.journaled() > m.sides.iter().sum::<usize>();
         self.sides.rollback_to(m.sides);
         if self.changed_since(&m) {
             // the node closure's follower, if it acted on what goes back (`sync::units::Follow`)

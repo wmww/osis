@@ -7,7 +7,9 @@
 //! own) or where R is marked held first, else against. A held-first mark is set when an update
 //! brings another party's seed of a lowering the reading before applied (other than as a
 //! may-grant grant), whether or not it is a dispute yet. A side stays until chosen otherwise or
-//! until R is forgotten (`forget_commit`: a side's owner is R).
+//! until R is forgotten (`forget_commit`: a side's owner is R) or, R let go and kept as evidence
+//! (`keep_evidence`), until R's thing is released (`released`). Nothing outside this module keeps
+//! a commit for a fork's sake.
 
 use crate::engine::journal::{JMap, Journaled};
 use crate::engine::{records, Core, Tx};
@@ -51,12 +53,26 @@ enum Rec2 {
     Side(Side),
 }
 
-/// The sides and held-first marks per lowering (R, holder), and the filtered role commits this
-/// node no longer holds with the marks their rotations wrote (`gone`), journaled (`Engine::run`
-/// persists them when the transaction changed any).
+/// What is recorded of (R, holder), with R's author and target, so a side lists while R is held
+/// only as evidence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Entry {
+    rec: Rec2,
+    author: Tid,
+    target: Tid,
+}
+
+/// The sides and held-first marks per lowering (R, holder), the sided lowerings kept as evidence
+/// (`evidence`), and the filtered role commits this node no longer holds with the marks their
+/// rotations wrote (`gone`), journaled (`Engine::run` persists them when the transaction changed
+/// any).
 #[derive(Clone, Default)]
 pub struct Sides {
-    map: JMap<(WriteId, Holder), Rec2>,
+    map: JMap<(WriteId, Holder), Entry>,
+    /// The sided R this node let go, its commit and blobs kept in `records::EVIDENCE` rows
+    /// (spec/permissions.md §5.4 What a node keeps): listed and offered as held R is, taken in
+    /// again when a side is chosen.
+    evidence: JMap<CommitId, ()>,
     /// Filtered while the sides stand, then forgotten (spec/permissions.md §5.4 Filter: a filtered
     /// commit counts while its side stands, held or not): what names one, or a mark it alone
     /// wrote, stays out. Only role commits are kept here: nothing names another commit.
@@ -69,17 +85,18 @@ impl Sides {
     pub(crate) fn decode(bytes: &[u8]) -> Result<Sides> {
         let bad = || Error::Corrupt("sides");
         let Some(Value::List(top)) = Value::from_bytes(bytes) else { return Err(bad()) };
-        let [Value::List(items), Value::List(gone_items)] = top.as_slice() else { return Err(bad()) };
+        let [Value::List(items), Value::List(gone_items), Value::List(ev_items)] = top.as_slice() else { return Err(bad()) };
         let mut map = JMap::default();
         for it in items {
             let Value::List(f) = it else { return Err(bad()) };
             match f.as_slice() {
-                [Value::Bytes(c), Value::Int(op), holder @ Value::Bytes(_), Value::Int(flags)] => {
+                [Value::Bytes(c), Value::Int(op), holder @ Value::Bytes(_), Value::Int(flags), Value::Bytes(a), Value::Bytes(t)] => {
                     let commit = CommitId(c.as_slice().try_into().map_err(|_| bad())?);
                     let op = u32::try_from(*op).map_err(|_| bad())?;
                     let holder = <Holder as Rec>::from(holder).ok_or_else(bad)?;
+                    let tid = |b: &Vec<u8>| Ok::<Tid, Error>(Tid::from_bytes(b.as_slice().try_into().map_err(|_| bad())?));
                     let rec = if flags & 4 == 4 { Rec2::First } else { Rec2::Side(Side { with: flags & 1 == 1, chosen: flags & 2 == 2 }) };
-                    map.insert((WriteId(commit, op), holder), rec);
+                    map.insert((WriteId(commit, op), holder), Entry { rec, author: tid(a)?, target: tid(t)? });
                 }
                 _ => return Err(bad()),
             }
@@ -94,7 +111,13 @@ impl Sides {
             gone.insert(c, ms);
         }
         gone.commit();
-        Ok(Sides { map, gone, due: false })
+        let mut evidence = JMap::default();
+        for it in ev_items {
+            let Value::Bytes(c) = it else { return Err(bad()) };
+            evidence.insert(CommitId(c.as_slice().try_into().map_err(|_| bad())?), ());
+        }
+        evidence.commit();
+        Ok(Sides { map, evidence, gone, due: false })
     }
 
     fn encode(&self) -> Vec<u8> {
@@ -102,16 +125,17 @@ impl Sides {
             Rec2::First => 4,
             Rec2::Side(s) => i64::from(s.with) | i64::from(s.chosen) << 1,
         };
-        let items: Vec<Value> = self.map.iter().map(|((w, m), r)| Value::List(vec![Value::Bytes(w.0 .0.to_vec()), Value::Int(i64::from(w.1)), m.to(), Value::Int(flags(r))])).collect();
+        let items: Vec<Value> = self.map.iter().map(|((w, m), e)| Value::List(vec![Value::Bytes(w.0 .0.to_vec()), Value::Int(i64::from(w.1)), m.to(), Value::Int(flags(&e.rec)), Value::Bytes(e.author.as_bytes().to_vec()), Value::Bytes(e.target.as_bytes().to_vec())])).collect();
+        let ev: Vec<Value> = self.evidence.keys_held().map(|c| Value::Bytes(c.0.to_vec())).collect();
         let gone: Vec<Value> = self.gone.iter().map(|(c, ms)| Value::List(vec![Value::Bytes(c.0.to_vec()), Value::List(ms.iter().map(|m| names::mark_to(*m)).collect())])).collect();
-        Value::List(vec![Value::List(items), Value::List(gone)]).to_bytes()
+        Value::List(vec![Value::List(items), Value::List(gone), Value::List(ev)]).to_bytes()
     }
 
     /// The sides as the walk takes them.
     pub(crate) fn walk_sides(&self) -> osis_perm::paths::Sides {
         let mut out = osis_perm::paths::Sides::default();
-        for ((w, _), r) in self.map.iter() {
-            match r {
+        for ((w, _), e) in self.map.iter() {
+            match e.rec {
                 Rec2::Side(Side { with: true, .. }) => out.with.insert(*w),
                 Rec2::Side(Side { with: false, .. }) => out.against.insert(*w),
                 Rec2::First => false,
@@ -128,33 +152,38 @@ impl Sides {
 
     /// The side recorded in dispute (R, holder).
     pub(crate) fn get(&self, op: WriteId, holder: Holder) -> Option<Side> {
-        match self.map.get(&(op, holder)) {
-            Some(Rec2::Side(s)) => Some(*s),
+        match self.map.get(&(op, holder)).map(|e| e.rec) {
+            Some(Rec2::Side(s)) => Some(s),
             _ => None,
         }
     }
 
     fn first(&self, op: WriteId, holder: Holder) -> bool {
-        self.map.get(&(op, holder)) == Some(&Rec2::First)
+        self.map.get(&(op, holder)).is_some_and(|e| e.rec == Rec2::First)
     }
 
-    /// Whether commit `c` holds the R of a side or mark recorded here.
-    pub(crate) fn names(&self, c: &CommitId) -> bool {
-        self.map.range(first_of(c)..).next().is_some_and(|(k, _)| k.0 .0 == *c)
+    /// Whether commit `c` holds the R of a side recorded here.
+    fn sided(&self, c: &CommitId) -> bool {
+        self.of(c).iter().any(|k| self.get(k.0, k.1).is_some())
     }
 
-    fn set(&mut self, op: WriteId, holder: Holder, side: Side) {
-        self.map.insert((op, holder), Rec2::Side(side));
+    /// The keys recorded of commit `c`'s lowerings.
+    fn of(&self, c: &CommitId) -> Vec<(WriteId, Holder)> {
+        self.map.range(first_of(c)..).take_while(|(k, _)| k.0 .0 == *c).map(|(k, _)| *k).collect()
+    }
+
+    fn set(&mut self, op: WriteId, holder: Holder, author: Tid, target: Tid, side: Side) {
+        self.map.insert((op, holder), Entry { rec: Rec2::Side(side), author, target });
     }
 
     /// The journals' lengths (`Core::rollback_to`).
     pub(crate) fn journaled(&self) -> usize {
-        self.map.journaled() + self.gone.journaled()
+        self.map.journaled() + self.evidence.journaled() + self.gone.journaled()
     }
 
     /// Whether the running transaction changed a side.
     fn changed(&self) -> bool {
-        self.map.changed() || self.gone.changed()
+        self.map.changed() || self.evidence.changed() || self.gone.changed()
     }
 
     fn is_empty(&self) -> bool {
@@ -168,21 +197,23 @@ fn first_of(c: &CommitId) -> (WriteId, Holder) {
 }
 
 impl Journaled for Sides {
-    type Mark = (usize, usize);
+    type Mark = [usize; 3];
     fn commit(&mut self) {
         self.map.commit();
+        self.evidence.commit();
         self.gone.commit();
     }
-    fn mark(&mut self) -> (usize, usize) {
-        (self.map.mark(), self.gone.mark())
+    fn mark(&mut self) -> [usize; 3] {
+        [self.map.mark(), self.evidence.mark(), self.gone.mark()]
     }
-    fn rollback_to(&mut self, m: (usize, usize)) {
-        self.map.rollback_to(m.0);
-        self.gone.rollback_to(m.1);
+    fn rollback_to(&mut self, m: [usize; 3]) {
+        self.map.rollback_to(m[0]);
+        self.evidence.rollback_to(m[1]);
+        self.gone.rollback_to(m[2]);
     }
     #[cfg(test)]
     fn contents(&self) -> String {
-        format!("{}{}", self.map.contents(), self.gone.contents())
+        format!("{}{}{}", self.map.contents(), self.evidence.contents(), self.gone.contents())
     }
 }
 
@@ -201,9 +232,9 @@ pub(crate) fn after_update(core: &mut Core, c: &osis_perm::Changed) {
     }
     let cands = on_walk(core, |t, h| t.candidates(h));
     for op in cands {
-        let Some((_, holder, _)) = core.timelines().grant_op(&op) else { continue };
+        let Some((author, holder, target)) = core.timelines().grant_op(&op) else { continue };
         if !core.sides.map.contains_key(&(op, holder)) && held_first(core, c, op) {
-            core.sides.map.insert((op, holder), Rec2::First);
+            core.sides.map.insert((op, holder), Entry { rec: Rec2::First, author, target });
         }
     }
     for _ in 0..64 {
@@ -218,8 +249,7 @@ pub(crate) fn after_update(core: &mut Core, c: &osis_perm::Changed) {
             // its commit reaching it from outside is another party's (Its own).
             let own = core.ix.commits.get(&op.0).is_some_and(|m| m.origin == Origin::Local);
             let with = own || core.sides.first(op, holder);
-            core.sides.set(op, holder, Side { with, chosen: false });
-            core.judge_gives([op.0]);
+            core.sides.set(op, holder, author, target, Side { with, chosen: false });
             core.events.queue(Event::DisputeDetected { commit: op.0, op: op.1, holder, target, author, with });
         }
         feed(core);
@@ -256,13 +286,17 @@ fn feed(core: &mut Core) {
     core.timelines_changed(changed);
 }
 
-/// Commit `c` is forgotten: the sides and marks recorded of its lowerings go with it (a side's
-/// owner is its removal R; a node holding R again judges its side as one that never held it),
+/// Commit `c` is forgotten: unless kept as evidence (`keep`), the sides and marks recorded of its
+/// lowerings go with it (a side's owner is its removal R; a node holding R again judges its side
+/// as one that never held it),
 /// and with a side the gone commits (`Sides::gone`: the filter is read again from what is held).
 /// A filtered role commit stays out as gone, with the marks its rotation wrote. Runs before its
 /// names leave (`names::unindex`).
 pub(crate) fn forget_commit(core: &mut Core, c: &CommitId, role: bool) {
-    let gone: Vec<(WriteId, Holder)> = core.sides.map.range(first_of(c)..).take_while(|(k, _)| k.0 .0 == *c).map(|(k, _)| *k).collect();
+    if core.sides.evidence.contains_key(c) {
+        return;
+    }
+    let gone = core.sides.of(c);
     let sided = gone.iter().any(|k| core.sides.get(k.0, k.1).is_some());
     for k in gone {
         core.sides.map.remove(&k);
@@ -310,9 +344,82 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
     Ok(())
 }
 
+fn evidence_key(c: &CommitId) -> Vec<u8> {
+    [records::EVIDENCE, &c.0[..]].concat()
+}
+
+/// Before held commit `c` is let go (`Engine::release_entry`): where it holds the R of a recorded
+/// side, its commit and blobs are kept as evidence, and its sides stay (spec/permissions.md §5.4
+/// What a node keeps). Nothing else keeps a commit that does not exist.
+pub(crate) fn keep_evidence(e: &mut crate::engine::Engine, c: &CommitId) -> Result<()> {
+    if !e.core.sides.sided(c) || e.core.sides.evidence.contains_key(c) {
+        return Ok(());
+    }
+    let Some((pk, _)) = e.package_with_record(c)? else { return Ok(()) };
+    let blobs: Vec<Value> = pk.blobs.iter().map(|(b, x)| Value::List(vec![Value::Bytes(b.0.to_vec()), Value::Bytes(x.clone())])).collect();
+    let bytes = Value::List(vec![Value::Bytes(pk.bytes), Value::List(blobs)]).to_bytes();
+    let c = *c;
+    e.run(|tx| {
+        tx.txn.put_local(&evidence_key(&c), &bytes, osis_store::Shred::No)?;
+        tx.core.sides.evidence.insert(c, ());
+        Ok(())
+    })
+}
+
+/// Takes evidence `c` in again (`Engine::choose`); its row goes once it is held.
+fn take_in_evidence(e: &mut crate::engine::Engine, c: &CommitId) -> Result<()> {
+    let bad = || Error::Corrupt("evidence");
+    let key = evidence_key(c);
+    let Some(row) = e.read(|tx| Ok(tx.txn.get_local(&key)?.map(|r| r.to_vec())))? else { return Err(bad()) };
+    let Some(Value::List(f)) = Value::from_bytes(&row) else { return Err(bad()) };
+    let [Value::Bytes(bytes), Value::List(bl)] = f.as_slice() else { return Err(bad()) };
+    let mut blobs = Vec::new();
+    for b in bl {
+        let Value::List(x) = b else { return Err(bad()) };
+        let [Value::Bytes(id), Value::Bytes(data)] = x.as_slice() else { return Err(bad()) };
+        blobs.push((osis_base::BlobId(id.as_slice().try_into().map_err(|_| bad())?), data.clone()));
+    }
+    e.ingest(bytes, blobs)?;
+    if e.core.ix.commits.contains_key(c) {
+        let c = *c;
+        e.run(|tx| {
+            tx.txn.remove_local(&evidence_key(&c), osis_store::Shred::No)?;
+            tx.core.sides.evidence.remove(&c);
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+/// Things `ts` are released: the sides whose R is kept only as evidence and whose target is one
+/// of them go, with the evidence (spec/permissions.md §5.4 Sides: the record goes with R's thing).
+pub(crate) fn released(tx: &mut Tx<'_>, ts: &BTreeSet<Tid>) -> Result<()> {
+    let ev: Vec<CommitId> = tx.core.sides.evidence.keys_held().copied().collect();
+    for c in ev {
+        let keys = tx.core.sides.of(&c);
+        let gone: Vec<(WriteId, Holder)> = keys.iter().filter(|k| tx.core.sides.map.get(*k).is_some_and(|e| ts.contains(&e.target))).copied().collect();
+        if gone.is_empty() {
+            continue;
+        }
+        for k in &gone {
+            tx.core.sides.map.remove(k);
+        }
+        if !tx.core.sides.sided(&c) {
+            for k in tx.core.sides.of(&c) {
+                tx.core.sides.map.remove(&k);
+            }
+            tx.core.sides.evidence.remove(&c);
+            tx.txn.remove_local(&evidence_key(&c), osis_store::Shred::No)?;
+        }
+        tx.core.sides.gone.retain(|_, _| false);
+        tx.core.sides.due = true;
+    }
+    Ok(())
+}
+
 impl crate::engine::Engine {
-    /// The disputes this node knows: every side recorded whose removal is still held, and those
-    /// with none (only while detection is off), at most `max` of them listed: (disputes, those
+    /// The disputes this node knows: every side recorded (its R held or kept as evidence), and
+    /// those with none (only while detection is off), at most `max` of them listed: (disputes, those
     /// left out). Reads a copy of the walk.
     pub fn disputes(&self, max: usize) -> (Vec<DisputeInfo>, usize) {
         let mut out: BTreeMap<(WriteId, Holder), DisputeInfo> = BTreeMap::new();
@@ -323,11 +430,9 @@ impl crate::engine::Engine {
             let Some((author, holder, target)) = tl.grant_op(&op) else { continue };
             out.insert((op, holder), DisputeInfo { commit: op.0, op: op.1, holder, target, author, side: None });
         }
-        for ((op, holder), r) in self.core.sides.map.iter() {
-            let Rec2::Side(side) = r else { continue };
-            let Some(c) = self.core.ix.held.held_commit(&op.0) else { continue };
-            let Some(o) = c.ops.get(op.1 as usize).filter(|o| o.holder == *holder) else { continue };
-            out.insert((*op, *holder), DisputeInfo { commit: op.0, op: op.1, holder: *holder, target: o.target, author: c.signer, side: Some(*side) });
+        for ((op, holder), e) in self.core.sides.map.iter() {
+            let Rec2::Side(side) = e.rec else { continue };
+            out.insert((*op, *holder), DisputeInfo { commit: op.0, op: op.1, holder: *holder, target: e.target, author: e.author, side: Some(side) });
         }
         (out.into_values().collect(), left)
     }
@@ -337,14 +442,19 @@ impl crate::engine::Engine {
     /// marks of the lowerings whose seeds take R or that R's seeds take go (the choice answers
     /// their fight). What the side makes newly exist is fetched like anything newly valid: the
     /// units this node holds of the disputed thing's reach (`Held::reach`: a side changes
-    /// nothing outside it) are pulled anew. `UnknownCommit` when no held grant write is that.
+    /// nothing outside it) are pulled anew; R kept as evidence is taken in again first.
+    /// `UnknownCommit` when no held or recorded grant write is that.
     pub fn choose(&mut self, commit: CommitId, op: u32, holder: Holder, with: bool) -> Result<()> {
         let w = WriteId(commit, op);
-        let Some(target) = self.core.ix.held.held_commit(&commit).and_then(|c| c.ops.get(op as usize).filter(|o| o.holder == holder).map(|o| o.target)) else {
+        if self.core.sides.evidence.contains_key(&commit) && !self.core.ix.commits.contains_key(&commit) {
+            take_in_evidence(self, &commit)?;
+        }
+        let held = self.core.ix.held.held_commit(&commit).and_then(|c| c.ops.get(op as usize).filter(|o| o.holder == holder).map(|o| (c.signer, o.target)));
+        let Some((author, target)) = held.or_else(|| self.core.sides.map.get(&(w, holder)).map(|e| (e.author, e.target))) else {
             return Err(Error::UnknownCommit(commit));
         };
         self.run(|tx| {
-            let marks: Vec<(WriteId, Holder)> = tx.core.sides.map.iter().filter(|(_, r)| **r == Rec2::First).map(|(k, _)| *k).collect();
+            let marks: Vec<(WriteId, Holder)> = tx.core.sides.map.iter().filter(|(_, e)| e.rec == Rec2::First).map(|(k, _)| *k).collect();
             if !marks.is_empty() {
                 let mine = on_walk(tx.core, |t, _| t.seed_commits(&w));
                 for (l, h) in marks {
@@ -354,10 +464,9 @@ impl crate::engine::Engine {
                     }
                 }
             }
-            tx.core.sides.set(w, holder, Side { with, chosen: true });
+            tx.core.sides.set(w, holder, author, target, Side { with, chosen: true });
             // the filter is read again from what is held: what is gone stays out no longer
             tx.core.sides.gone.retain(|_, _| false);
-            tx.core.judge_gives([commit]);
             feed(tx.core);
             crate::apply::atomic::rejudged(tx, true)?;
             for t in tx.core.ix.held.reach(&std::iter::once(target).collect::<BTreeSet<_>>()) {
@@ -436,12 +545,11 @@ mod tests {
     // spec/permissions.md §5.4 What a node keeps: what a node keeps is the least set closed under
     // what its kept grant writes are read through. A session writer can reset an entry of its own
     // it has yet to write, so two of its role commits can each read through the other's entry
-    // (stood in for here by their index rows). Kept while one is the contested write of a
-    // dispute, neither keeps the other once that ends. Fails where a commit gives while a reader
-    // gives, judged one at a time.
+    // (stood in for here by their index rows). Both marked as giving, neither keeps the other
+    // once judged. Fails where a commit gives while a reader gives, judged one at a time.
     #[test]
     fn reads_naming_each_other_keep_nothing_of_themselves_spec_permissions_5_1() {
-        let (mut lp, g, tids) = removed_h();
+        let (mut lp, g, _) = removed_h();
         // removed, H grants two things of its own anyway (no boxes): peer 0 applies neither
         lp.advance(1_000);
         let mut cs = Vec::new();
@@ -458,20 +566,12 @@ mod tests {
         let [a, b] = cs[..] else { panic!("two grants: {cs:?}") };
         let e = &mut lp.peers[0].engine;
         assert!(!e.gives(&a) && !e.gives(&b), "neither applies at peer 0");
-        let w = osis_perm::WriteId(a, 0);
         e.run(|tx| {
             for (y, x) in [(a, b), (b, a)] {
                 tx.core.ix.reads_from.insert(y, x);
                 tx.core.ix.read_by.insert(x, y);
+                tx.core.ix.commits.update(&y, |m| m.set_grants_give(true));
             }
-            tx.core.sides.set(w, osis_base::Holder::Thing(tids[1]), super::Side { with: false, chosen: false });
-            tx.core.judge_gives([a]);
-            Ok(())
-        })
-        .unwrap();
-        assert!(e.gives(&a) && e.gives(&b), "a sided, b read through by a");
-        e.run(|tx| {
-            tx.core.sides.map.remove(&(w, osis_base::Holder::Thing(tids[1])));
             tx.core.judge_gives([a]);
             Ok(())
         })

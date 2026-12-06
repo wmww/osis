@@ -203,17 +203,17 @@ fn late_choice_brings_back_what_the_default_dropped_spec_permissions_5_1() {
     assert_eq!(reg(&mut f, 2), reg(&mut f, 3));
 }
 
-// spec/permissions.md §5.4 Sides (a node keeps only what it judges valid on its own side): of the
-// other side a node keeps the contested write alone, so it lists the dispute and offers the
-// choice; switching fetches the newly valid side like anything newly valid. Peer 3 holds a's
-// removal first (the walk's side): b's removal of a, the dispute, gives there though it does not
-// apply, and b's grant written after it gives nothing. Peer 2 holds b's removal first and trusts
-// it: a's removal, its seed, gives nothing there. Peer 3 lets b's grant go as no entry keeps it,
-// then takes b's side: its units are pulled anew, and b's grant, arriving again, applies.
-// Fails where a node keeps the other side's writes beyond the contested one (a dropped seed
-// giving), drops the contested write, or switching fetches nothing.
+// spec/permissions.md §5.4 What a node keeps: of what does not exist a node keeps each sided R,
+// as evidence outside what it holds, so it lists the dispute and offers the choice; switching
+// takes R in again and fetches the newly existing side like anything newly valid. Peer 3 holds
+// a's removal first (the walk's side): b's removal of a, the dispute, does not exist there and
+// gives nothing; let go, it stays listed. b's grant written after it gives nothing. Peer 2 holds
+// b's removal first and sides with it: a's removal gives nothing there. Peer 3 lets b's grant go
+// as no entry keeps it, then takes b's side: R is taken in again, its units are pulled anew, and
+// b's grant, arriving again, applies, across a reopen. Fails where a node keeps the other side's
+// writes beyond R (a dropped seed giving), loses R once let go, or switching fetches nothing.
 #[test]
-fn of_the_other_side_only_the_contested_write_is_kept_and_switching_fetches_the_rest_spec_permissions_5_1() {
+fn of_the_other_side_only_r_is_kept_as_evidence_and_switching_fetches_the_rest_spec_permissions_5_4() {
     let mut f = fight(4);
     let (w, r) = (f.w.clone(), f.r.clone());
     let k = f.lp.peers[3].engine.tid();
@@ -226,7 +226,10 @@ fn of_the_other_side_only_the_contested_write_is_kept_and_switching_fetches_the_
     send_carried(&mut f.lp, 1, 3, &w);
     send_carried(&mut f.lp, 1, 3, &g);
     let d = the_dispute(&f, 3);
-    assert!(f.lp.peers[3].engine.gives(&d.commit), "the contested write gives on the walk's side");
+    assert!(!f.lp.peers[3].engine.gives(&d.commit), "R does not exist at peer 3");
+    assert!(f.lp.peers[3].engine.release_entry(&d.commit).unwrap(), "R let go");
+    reopen(&mut f.lp, 3).unwrap();
+    assert_eq!(the_dispute(&f, 3), d, "R kept as evidence: still listed");
     assert!(g.iter().all(|c| !f.lp.peers[3].engine.gives(c)), "b's later grant gives nothing there");
     let removal: Vec<CommitId> = r.iter().copied().filter(|c| f.lp.peers[2].engine.header(c).is_some_and(|h| h.kind.is_role())).collect();
     assert!(removal.iter().all(|c| !f.lp.peers[2].engine.gives(c)), "a's removal, a seed of the trusted one, gives nothing at peer 2");
@@ -242,6 +245,8 @@ fn of_the_other_side_only_the_contested_write_is_kept_and_switching_fetches_the_
     assert!(f.lp.peers[3].engine.take_wakes().pulled_anew.contains(&osis_engine::sync::Unit::thing(s)), "the other side is fetched anew");
     send_carried(&mut f.lp, 1, 3, &g);
     assert_eq!(role(&f), Some(Role::Write), "b's grant applies on b's side");
+    reopen(&mut f.lp, 3).unwrap();
+    assert_eq!((admins(&f, 3), role(&f)), ((false, true), Some(Role::Write)), "across a reopen");
 }
 
 // spec/permissions.md §5.4 Filter (the closure): what names a filtered commit does not exist.
