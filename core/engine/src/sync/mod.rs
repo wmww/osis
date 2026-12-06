@@ -499,6 +499,8 @@ pub struct ReadCredentials {
     /// (`Engine::claimants`), each with the sync key of its epoch where known (which signs the
     /// answer).
     pub claim_keys: Vec<(Option<[u8; 32]>, SigningSecret)>,
+    /// Where in `claim_keys` those of heard heads alone begin: what a start cannot compute again.
+    pub heard_from: usize,
     /// The read proof of each read secret of S's thing held here, newest first, each with whether
     /// its epoch is current (spec/sync-opens.md §4 Admissible: a current one shown, all tested).
     pub read: Vec<HeldRead>,
@@ -597,7 +599,7 @@ impl ReadCredentials {
 
 impl PartialEq for ReadCredentials {
     fn eq(&self, o: &ReadCredentials) -> bool {
-        self.public() == o.public()
+        self.public() == o.public() && self.heard_from == o.heard_from
     }
 }
 

@@ -271,18 +271,28 @@ impl Engine {
                 at.extend(e.step_keys.iter().map(|k| (e.sync.map(|x| x.to_bytes()), *k)));
             }
         }
-        for (k, ss) in self.core.heard.get(&s.tid).iter().flat_map(|hs| hs.iter()).flat_map(|h| h.sync.iter()) {
-            if !held.contains(&k.to_bytes()) {
-                at.extend(ss.iter().map(|x| (Some(k.to_bytes()), *x)));
-            }
-        }
         at.sort();
         at.dedup();
-        if !at.is_empty() {
+        // the heard heads' last: held for a connection's life, never across a restart
+        let mut heard: Vec<(Option<[u8; 32]>, [u8; 32])> = Vec::new();
+        for (k, ss) in self.core.heard.get(&s.tid).iter().flat_map(|hs| hs.iter()).flat_map(|h| h.sync.iter()) {
+            if !held.contains(&k.to_bytes()) {
+                heard.extend(ss.iter().map(|x| (Some(k.to_bytes()), *x)).filter(|x| at.binary_search(x).is_err()));
+            }
+        }
+        heard.sort();
+        heard.dedup();
+        if !at.is_empty() || !heard.is_empty() {
             let claimants = self.claimants(thing);
-            for (sync, step_key) in &at {
+            for (i, (sync, step_key)) in at.iter().chain(heard.iter()).enumerate() {
+                if i == at.len() {
+                    c.heard_from = c.claim_keys.len();
+                }
                 c.claim_keys.extend(claimants.each().filter_map(|(_, k)| super::claim_key_at(k, &s.tid, step_key)).map(|x| (*sync, x)));
             }
+        }
+        if heard.is_empty() {
+            c.heard_from = c.claim_keys.len();
         }
         Ok(Some(Arc::new(c)))
     }

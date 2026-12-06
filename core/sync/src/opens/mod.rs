@@ -1736,8 +1736,8 @@ impl Opens {
         for p in due.points {
             self.work.creds += 1;
             let now = ctx.holds.creds(&p);
-            let digest = now.as_ref().map(|c| c.digest());
-            if digest == self.changed.at.get(&p).map(|(_, d, _)| *d) {
+            let settled = now.as_ref().map(|c| c.settled());
+            if settled == self.changed.at.get(&p).map(|(_, d, _)| *d) {
                 continue;
             }
             self.moved_creds(ctx, p, now, moved);
@@ -1968,7 +1968,8 @@ impl Opens {
         match &now {
             Some(c) => {
                 // the store's `changed_at` moves only for credentials that moved since it was
-                // written: a restart finds the rest as they were
+                // written, and not for tests of heard heads alone (`Creds::digest`): a start
+                // finds the rest as they were
                 let digest = c.digest();
                 let r = ctx.store.with_tx(|t| match t.changed_note(&p, &digest)? {
                     Some(x) => Ok((x, true)),
@@ -1982,13 +1983,20 @@ impl Opens {
                     self.tell_moved(ctx, p);
                 }
                 self.changed.end = self.changed.end.max(pos);
-                self.changed.at.insert(p, (pos, digest, c.clone()));
+                self.changed.at.insert(p, (pos, c.settled(), c.clone()));
                 self.changed.order.insert(pos, p);
                 if known.as_ref().is_none_or(|(x, ..)| *x != pos) {
                     self.peers.wrote(&("p", p), true);
                 }
                 if !advanced && known.is_none() {
                     return;
+                }
+                // tests of heard heads alone moved: tested again on each connection, at the
+                // same `changed_at`
+                if !advanced {
+                    for k in self.conns.values_mut() {
+                        k.retest.insert(p);
+                    }
                 }
             }
             None => {

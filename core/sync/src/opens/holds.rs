@@ -75,6 +75,9 @@ pub struct Creds {
     pub shows: Vec<Shown>,
     /// Credentials it tests, in test order.
     pub tests: Vec<Tested>,
+    /// How many of `tests`, last, are of heard heads alone (`ReadCredentials::heard_from`): held
+    /// for a connection's life, so not in `digest`.
+    pub heard: usize,
     /// A head sync key of this node held (kept unread or read): what signs an answer to a Hit on
     /// a claim key.
     pub step: Option<osis_crypto::SigningSecret>,
@@ -129,19 +132,23 @@ impl Creds {
         }
         c.tests = rc.read.iter().map(|r| Tested::Read(r.proof)).collect();
         c.tests.extend(rc.held.iter().map(|h| Tested::Proof(h.proof, h.sync_pk)));
-        c.tests.extend(rc.claim_keys.iter().filter_map(|(sync, key)| Some(Tested::ClaimKey { key: Box::new(key.clone()), sync: (*sync)? })));
+        let claim = |(sync, key): &(Option<[u8; 32]>, osis_crypto::SigningSecret)| Some(Tested::ClaimKey { key: Box::new(key.clone()), sync: (*sync)? });
+        c.tests.extend(rc.claim_keys[..rc.heard_from].iter().filter_map(claim));
+        let own = c.tests.len();
+        c.tests.extend(rc.claim_keys[rc.heard_from..].iter().filter_map(claim));
+        c.heard = c.tests.len() - own;
         c
     }
 
     /// The digest `changed_at` compares (spec/sync-opens.md §3): what is shown and tested, and
-    /// the step that answers.
+    /// the step that answers; not what heard heads alone add, which a start cannot compute again.
     pub fn digest(&self) -> [u8; 32] {
         let mut h = osis_base::hash::Hasher::new();
         h.update(&[self.holding.map_or(0, |x| x as u8 + 1)]);
         for c in &self.shows {
             h.update(b"s").update(c.matched());
         }
-        for c in &self.tests {
+        for c in &self.tests[..self.tests.len() - self.heard] {
             h.update(b"t").update(&c.matched());
         }
         if let Some(k) = &self.step {
@@ -152,6 +159,16 @@ impl Creds {
         }
         for m in &self.read_head {
             h.update(b"r").update(m);
+        }
+        h.finalize()
+    }
+
+    /// `digest` and the tests of heard heads: what a settle compares.
+    pub fn settled(&self) -> [u8; 32] {
+        let mut h = osis_base::hash::Hasher::new();
+        h.update(&self.digest());
+        for c in &self.tests[self.tests.len() - self.heard..] {
+            h.update(b"t").update(&c.matched());
         }
         h.finalize()
     }
@@ -359,7 +376,7 @@ impl Holds for NodeHolds<'_, '_> {
         }
         for p in self.fx.creds.due() {
             let (cx, unread) = (&mut *self.cx, self.unread);
-            if self.fx.creds.settle(&p, || point_creds(cx, unread, &p).map(|c| c.digest())).is_some() {
+            if self.fx.creds.settle(&p, || point_creds(cx, unread, &p).map(|c| c.settled())).is_some() {
                 out.points.push(p);
             }
         }
