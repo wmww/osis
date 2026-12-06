@@ -216,7 +216,6 @@ fn a_locator_done_at_once_is_followed_no_more_spec_sync_set_4() {
 // quiet waits it out waits too: quiet waits that one out as well (`World::run`), ending with no
 // pass under way.
 #[test]
-#[ignore = "issues/told-grants-in-tests.md: no pass begins while quiet waits, the grant's fire gone"]
 fn quiet_waits_out_a_pass_begun_while_it_waits_spec_sync_status_1() {
     use crate::harness::script::*;
     let mut w = world_of(0, 3, 4);

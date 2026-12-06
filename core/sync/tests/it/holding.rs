@@ -374,7 +374,6 @@ fn removing_the_only_path_parks_its_entries_spec_permissions_3() {
 // drops once the commit is out): Alice mints T1 with admin T0 and grants Bob read; Bob holds it.
 // She removes T0's record grant on T1, her only path to T1, a self-removal: she keeps T1's
 // secrets and store until Bob holds the removal, so Bob's roster loses T0 as the reference's.
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): untraced since randomize went"]
 #[test]
 fn a_self_removal_of_the_only_path_reaches_the_reader_spec_permissions_3() {
     let mut w = contacts();
@@ -393,7 +392,6 @@ fn a_self_removal_of_the_only_path_reaches_the_reader_spec_permissions_3() {
 // spec/sync-set.md §3 (Release; Stopping), spec/permissions.md §3 (Own self-removal): as above,
 // but Alice removes the record grant while cut off from Bob, so T1's unit has no source: she still
 // keeps syncing it until Bob, back, holds the removal.
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): untraced since randomize went"]
 #[test]
 fn a_self_removal_made_cut_off_reaches_the_reader_once_back_spec_permissions_3() {
     let mut w = contacts();
@@ -501,7 +499,6 @@ fn make_in_actor(w: &mut World, i: usize, admin: Tid, v: &str) -> Tid {
 // keep must-hold).
 // Its blob noted no more, the entry waits for T0's unit, so when Y -> X reaches her and T0's
 // unit is pulled anew, it opens again.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced since links redeem"]
 #[test]
 fn an_entry_of_a_commit_forgotten_whole_opens_again_at_a_pull_anew_spec_sync_judgement_3() {
     let mut w = siblings();
@@ -783,7 +780,6 @@ fn a_keepers_naming_founds_the_kept_unit_once_the_reader_comes_to_read_spec_sync
 // whatever T0's unit still carries (Bob's node 2 files its entries again). Bob grants T0 read on
 // T2 again: she reads T2 again, and only then.
 #[test]
-#[ignore = "issues/paired-node-grant-to-its-account.md"]
 fn a_mint_admins_readers_read_a_thing_again_once_granted_again_spec_permissions_3() {
     let (mut w, (_, bob, t0)) = alice_reads_t0();
     let t2 = make_in(&mut w, 2, t0, "t2");
@@ -914,7 +910,6 @@ fn a_reader_lowered_to_sync_holds_no_content_across_a_restart_spec_permissions_3
 // Bob's T2, minted with admin T0, is independent and Alice granted sync on T2 directly, holding it from her root too.
 // She reads T2 through T0. Bob removes T0's record grant: she keeps T2 unread by her own sync
 // grant and holds none of its content.
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): untraced since randomize went"]
 #[test]
 fn a_thing_read_through_one_unit_and_kept_unread_directly_spec_sync_set_2() {
     let (mut w, (alice, bob, t0)) = alice_reads_t0();

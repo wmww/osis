@@ -216,7 +216,7 @@ fn addresses_histories_agree_and_each_control_fails() {
 /// the histories reach; the other controls fail the hand worlds alone (`holder_stubs`,
 /// `giver_judges_stubs`, `public_through_holders`).
 #[test]
-#[ignore]
+#[ignore = "by hand: 300 seeds (OSIS_HELD_SEEDS)"]
 fn addresses_histories_large() {
     let n: u64 = std::env::var("OSIS_HELD_SEEDS").ok().and_then(|s| s.parse().ok()).unwrap_or(300);
     histories(0..n, &[Rule { opens: Opens::KeyMinted, ..Rule::SPEC }, Rule { wanted: false, ..Rule::SPEC }, Rule { reached_stubs: false, ..Rule::SPEC }]);
@@ -246,7 +246,7 @@ fn histories(seeds: std::ops::Range<u64>, controls: &[Rule]) {
 /// By hand: one history (`OSIS_HELD_SEED`; told unless `OSIS_HELD_UNTOLD=1`) printed with each
 /// node's view, the oracle's and the first step count at which the check fails.
 #[test]
-#[ignore]
+#[ignore = "by hand: prints one history (OSIS_HELD_SEED)"]
 fn addresses_show() {
     let seed: u64 = std::env::var("OSIS_HELD_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(0);
     let tell = std::env::var("OSIS_HELD_UNTOLD").is_err();

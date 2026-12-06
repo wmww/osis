@@ -1028,7 +1028,6 @@ fn addenda_wake(k: usize) -> Work {
 // it, grant writes among them, cost the same whatever the removed party holds: the removal is
 // woken by what the commits name (their grants and stated paths), never by the removed party's
 // reach.
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): untraced since randomize went: grants judged for key access grow with the removed party's things, 45 at n, 315 at 10n (scale.rs:1045)"]
 #[test]
 fn addenda_wake_is_flat_in_the_removed_partys_reach_spec_permissions_5_2() {
     all_flat("a removed party's backdated commits", &addenda_wake(10), &addenda_wake(100));

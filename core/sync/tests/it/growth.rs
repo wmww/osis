@@ -1198,15 +1198,17 @@ fn a_released_things_forgotten_commits_leave_no_own_entry_spec_sync_judgement_3(
 
 // spec/sync-store.md §6 (Delete: a record or list blob losing to another there is deleted at a
 // store once it shows the winner), spec/permissions.md §4 (Logging certificates): writers each
-// logging a record blob of the same records every round leave a store keeping S unread holding
-// as many entries after n rounds as after 10n. On deletes.rs's `four`: nodes 0 (admin), 2 and 3
-// write thing 0, node 1 keeps its unit S unread; each round every writer seals a record blob
+// logging a record blob of the same records every round leave a store holding S as many
+// entries after n rounds as after 10n. On deletes.rs's `four`: nodes 0 (admin), 2 and 3 write
+// thing 0, node 1 keeps it unread and follows S, its thing unit (a kept unit carries no records:
+// spec/permissions.md §4 Copies); each round every writer seals a record blob
 // of S's records at once, its own store holding no other (as each logs one before it holds
 // another's).
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): untraced since randomize went"]
 #[test]
+#[ignore = "by hand: passes; 17 CPU-s alone, over a default test's limit (notes/time-limits.md)"]
 fn record_blobs_at_a_store_stay_flat_spec_sync_store_6() {
-    let (mut w, _, s) = crate::deletes::four();
+    let (mut w, t, _) = crate::deletes::four();
+    let s = Unit::thing(t);
     let records: std::collections::BTreeSet<Tid> = w.engine(0).certificate_records(&s).unwrap().iter().copied().collect();
     assert!(!records.is_empty(), "S carries records");
     let writers = [0, 2, 3];
@@ -1228,6 +1230,7 @@ fn record_blobs_at_a_store_stay_flat_spec_sync_store_6() {
         w.run();
         held.push(w.store(1).entries(&s).unwrap().len());
     }
+    assert!(held[0] > 0, "the store holds S");
     assert_eq!(held[0], held[9], "store entries after 1 and 10 rounds: {held:?}");
 }
 
@@ -1238,7 +1241,7 @@ fn record_blobs_at_a_store_stay_flat_spec_sync_store_6() {
 // writer's own record blobs after 1 round and after 5, no more (fails with a blob losing only to
 // one of its certificate epoch: the store keeps one per rotation).
 #[test]
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): each lowering's rotation of thing 0 by node 0 is a derived sync epoch (n 5, 6, ..); node 1 (kept unread, outside the mint admin) is boxed none of them (spec/crypto.md §4 Re-box), holds n 4 at most and stays at round 1's head, and node 0 stops holding S's kept unit, so it notes no record blob of S: [2, 0, 0, 0, 0] at growth.rs:1262"]
+#[ignore = "by hand: passes; 13 CPU-s alone, over a default test's limit (notes/time-limits.md)"]
 fn record_blobs_at_a_store_stay_flat_across_rotations_spec_permissions_4() {
     let mut w = world_of(0, 3, 3);
     w.cap = crate::harness::WIDE_CAP;

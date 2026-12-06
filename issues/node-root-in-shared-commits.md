@@ -3,4 +3,4 @@
 > Priority: low
 > Tags: engine, tests
 
-Ignored on this issue (osis-engine `it`): `closure::waiting_and_pulling_anew_cost_the_thing_not_the_node_closure_spec_commits_5` (no pull anew on entry; not probed further).
+Ignored on this issue (osis-engine `it`): `outside::a_grant_making_a_strong_valid_wakes_what_waits_on_its_target_spec_commits_4` (traced to its pending list only, not probed further).

@@ -100,7 +100,6 @@ fn widest_epoch(w: &mut World, s: &osis_blob::Unit, i: usize) -> (Option<osis_cr
 // record blob of that certificate epoch in every own store: of the same records the lower ID wins, whoever
 // holds it. Built so the writer's is the highest and reader 2's the lowest: the writer and reader
 // 1 each take another's in place of their own. None logs another of its own.
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): untraced since randomize went"]
 #[test]
 fn readers_logging_the_same_records_settle_on_one_record_blob_spec_permissions_4() {
     use crate::harness::Step::*;
@@ -191,7 +190,6 @@ fn reader_holding_a_loser() -> (World, osis_blob::Unit, Option<osis_crypto::Epoc
 // opened the winner and let it go (it judged it losing while its view of S's records was short)
 // holds a loser of its own; the winner, shown at the writer, beats it there, and the reader
 // fetches the winner and keeps it in place of its own.
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): untraced since randomize went"]
 #[test]
 fn a_reader_fetches_a_winning_record_blob_it_let_go_spec_permissions_4() {
     let (mut w, s, under, won, _) = reader_holding_a_loser();
@@ -207,7 +205,6 @@ fn a_reader_fetches_a_winning_record_blob_it_let_go_spec_permissions_4() {
 // shown, and a loser leaves once the winner is held): the reader holds a losing record blob of its own
 // while the winner is shown only at the writer, which is unreachable. It keeps its own until it
 // holds the winner: a source showing a blob it never serves leaves no reader without one.
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): untraced since randomize went"]
 #[test]
 fn a_reader_keeps_a_losing_record_blob_until_it_holds_the_winner_spec_permissions_4() {
     let (mut w, s, under, won, own) = reader_holding_a_loser();

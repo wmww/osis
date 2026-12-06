@@ -91,7 +91,6 @@ fn runs() -> Vec<(&'static str, u64)> {
 // writes miss at random (`memo::missing_skips`, as other threads' writes make them): a skip
 // saves work alone, and a count is of what the world's own history owes.
 #[test]
-#[ignore = "issues/copied-world-memo-runs.md: a copy's `sync: bodies` cutoff finds more candidates than the original's"]
 fn a_copied_world_goes_on_as_the_original() {
     let (mut lp, t, x) = history();
     let (mut copy, mut missing) = (lp.copy().unwrap(), lp.copy().unwrap());

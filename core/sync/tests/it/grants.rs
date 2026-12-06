@@ -221,7 +221,6 @@ fn an_untold_grant_holds_nothing_spec_sync_set_2() {
 // tells him while Bob's node reaches only Carol's node, which keeps T unread; Alice's node goes
 // off. Bob asks Carol's node Head, opens T's unit there by his claim key, finds his claim in the
 // grant's blob and reads T: no reader of T online.
-#[ignore = "step 3 piece 1 (notes/dependence-proposal.md Build order): untraced since links redeem"]
 #[test]
 fn a_grantee_gets_in_at_a_store_with_no_reader_online_spec_sync_store_3() {
     let mut w = crate::harness::history::world_of(0, 3, 3);
@@ -254,7 +253,7 @@ fn a_grantee_gets_in_at_a_store_with_no_reader_online_spec_sync_store_3() {
 // a claim only a page holds, take its entry from a page and read the write after the rotation.
 // Carol's node takes the new sync secret by its sync claim in a page.
 #[test]
-#[ignore = "the locators reach Bob and Dave: as grants::a_grantee_gets_in_at_a_store_*"]
+#[ignore = "by hand: passes; 12 CPU-s alone, over a default test's limit (notes/time-limits.md)"]
 fn a_rotation_boxing_more_holders_than_a_page_lets_each_in_at_a_store_spec_wire_5() {
     let mut w = crate::harness::history::world_of(0, 4, 4);
     let t = make(&mut w, 0, "before");
@@ -305,7 +304,7 @@ fn a_rotation_boxing_more_holders_than_a_page_lets_each_in_at_a_store_spec_wire_
 // (claim keys indexed, claim blocks verified, beacons, decapsulations), counted: each grows at most
 // linearly with the holders, and the grantee's own work not at all.
 #[test]
-#[ignore = "the locator reaches Bob: as grants::a_grantee_gets_in_at_a_store_*"]
+#[ignore = "by hand: passes; 18 CPU-s alone, over a default test's limit (notes/time-limits.md)"]
 fn an_open_at_a_store_costs_at_most_linear_in_holders_spec_sync_store_3() {
     let measure = |n: usize| {
         let mut w = crate::harness::history::world_of(0, 3, 3);
@@ -439,7 +438,6 @@ fn a_reader_removed_then_granted_sync_keeps_it_unread_spec_sync_store_4() {
 // things stays, a claim's, after a grant it cannot read): in one go, Alice grants Bob sync on T, removes him,
 // grants him read, removes him and grants him sync again; Bob holds T by a strong and is told. Losing
 // read he keeps the newest sync epoch, the last grant's claim's: he keeps T unread at its head.
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): untraced since randomize went (grants.rs:448, \"a head\")"]
 #[test]
 fn a_removed_reader_given_sync_again_keeps_the_epoch_its_claim_gave_spec_permissions_3() {
     let mut w = contacts();
