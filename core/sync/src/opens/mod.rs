@@ -205,7 +205,7 @@ pub enum Leaving {
     /// Where it stands kept while the connection lasts.
     Kept,
     /// Keeping nothing of where it stood: what its source showed goes, and its next join is from
-    /// the start (this side's class widened from stub, or it holds S no more).
+    /// the start (this side holds S no more).
     Forgot,
 }
 
@@ -3091,8 +3091,7 @@ impl Opens {
     /// Member S of record `rid` becomes `now` (none: not shared): the modules hear the change
     /// (spec/sync-opens.md §6): on the connection holding the record a member joining, leaving
     /// (`gone`: this node holds S no more, so nothing of where it stood is kept) or changing its
-    /// classes (it leaves and joins again, keeping nothing where this side's class widened from
-    /// stub) or its ceiling; with no connection, a member that goes, or whose position says
+    /// classes (it leaves and joins again) or its ceiling; with no connection, a member that goes, or whose position says
     /// nothing any more, is `Gone`.
     fn set_member(&mut self, rid: RecordId, s: Unit, now: Option<Member>, gone: bool, moved: &mut Vec<Moved>) {
         let conn = self.conn_on(rid);
@@ -3112,7 +3111,6 @@ impl Opens {
             self.dirty(rid).members.insert(s);
         }
         self.peers.wrote(&s, true);
-        let widened = |a: &Member, b: &Member| a.own == SourceClass::Stub && b.own != SourceClass::Stub;
         match (old, now) {
             (None, Some(_)) => {
                 self.hold(s, rid, Some(src));
@@ -3131,16 +3129,15 @@ impl Opens {
                     None => {}
                 }
             }
+            // a raise from stub is pulled from the start at every source by the store's mark
+            // (`Store::set_holdings`), not here
             (Some(a), Some(b)) if (a.class, a.own) != (b.class, b.own) => match conn {
                 Some(c) => {
-                    self.left_conn(c, s, &a, if widened(&a, &b) { Leaving::Forgot } else { Leaving::Kept }, moved);
+                    self.left_conn(c, s, &a, Leaving::Kept, moved);
                     self.joined(c, s, moved);
                 }
                 None => {
                     self.member_changed(rid, &s);
-                    if kept && widened(&a, &b) {
-                        moved.push(Moved::Gone(rid, s));
-                    }
                     self.untold(rid);
                 }
             },
