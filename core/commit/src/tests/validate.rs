@@ -240,7 +240,7 @@ fn purge_by_encoding_spec_wire_4() {
             && let Some(Value::List(groups)) = items.get_mut(7)
             && let Some(Value::List(g)) = groups.first_mut()
         {
-            g[4] = bad.clone();
+            g[5] = bad.clone();
         }
         assert!(Header::decode(&osis_base::encode(&v)).is_err(), "{bad:?}");
     }

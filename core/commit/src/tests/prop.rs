@@ -34,6 +34,7 @@ prop_compose! {
         undoes in proptest::option::of(any::<[u8; 32]>()),
         blind in any::<[u8; 16]>(),
         frontier in proptest::option::of(0u8..4),
+        epoch in proptest::option::of((0u64..1 << 40, any::<[u8; 32]>())),
         links in proptest::collection::vec(proptest::option::of(link()), 3),
     ) -> Header {
         let mut l = Links::default();
@@ -53,6 +54,7 @@ prop_compose! {
             kind: Kind::from_id(kind).unwrap(), ts: ts(wall).max(ts(0)),
             form: if form { Form::Commit } else { SESSION },
             expires,
+            epochs: Default::default(),
             aspects,
             purge: purge.into_iter().map(|(c, tid)| match c {
                 Some(c) => PurgeItem::Commit { tid, ak: Ak::new("p.0").unwrap(), ts: ts(c[0] as u64), src: if c[1] % 2 == 0 { osis_crdt::Source::commit(CommitId(c)) } else { osis_crdt::Source::session(osis_crdt::Session { node: tid, nonce: [c[2]; 16] }) } },
@@ -80,6 +82,7 @@ prop_compose! {
                 }
             }
         }
+        h.epochs = h.aspects.first().zip(epoch).map(|(a, (n, nonce))| (a.tid, osis_crypto::Epoch::new(n, nonce).unwrap())).into_iter().collect();
         h
     }
 }

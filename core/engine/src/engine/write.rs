@@ -1000,6 +1000,7 @@ fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osi
         }
     }
     b.expires = plan.expires;
+    b.epochs = write_epochs(tx.core, &writes);
     b.aspects = writes;
     b.purge = plan.purge;
     b.undoes = plan.undoes;
@@ -1031,6 +1032,13 @@ fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osi
         b => b?,
     };
     Ok(built)
+}
+
+/// The write epoch of each thing `writes` touches (spec/wire.md §4 field 7): the read epoch this
+/// node seals its content under now (`Core::seal_epoch`), where it holds one. Only the fork
+/// filter reads it.
+pub(crate) fn write_epochs(core: &Core, writes: &[AspectWrite]) -> BTreeMap<Tid, osis_crypto::Epoch> {
+    writes.iter().map(|w| w.tid).collect::<BTreeSet<_>>().into_iter().filter_map(|t| Some((t, core.seal_epoch(&t)?.0))).collect()
 }
 
 impl Engine {

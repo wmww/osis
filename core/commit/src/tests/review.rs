@@ -168,7 +168,7 @@ fn list_items_cost_at_most_their_bytes_times_six() {
         b
     };
     let lists = [
-        (ListField::Aspects, array(n / 56, |i| [&[0x87][..], &tid(i), &[0x63, b'a', b'.', b'0', 1, 2, 1], &id(0), &[0x80]].concat())),
+        (ListField::Aspects, array(n / 57, |i| [&[0x88][..], &tid(i), &[0x80, 0x63, b'a', b'.', b'0', 1, 2, 1], &id(0), &[0x80]].concat())),
         (ListField::Purge, array(n / 21, |i| [&[0x82][..], &tid(i), &[0x63, b'a', b'.', b'0']].concat())),
     ];
     for (f, bytes) in lists {
@@ -264,8 +264,9 @@ fn node_by_shape() {
 #[test]
 fn list_forms_refused() {
     let aspect = |lo: &[u8], by: &[u8], ak: &[u8]| {
-        let mut b = vec![0x81, 0x87, 0x4f];
+        let mut b = vec![0x81, 0x88, 0x4f];
         b.extend([1; 15]);
+        b.push(0x80);
         b.extend(ak);
         b.extend(lo);
         b.push(2);

@@ -54,6 +54,8 @@ pub struct CommitBuilder {
     /// Expiry T, wall ms, of every delta ([`crate::retention::write_expires`]).
     pub expires: Option<u64>,
     pub aspects: Vec<AspectWrite>,
+    /// The write epoch per thing written (`Header::epochs`); one of a thing not written is left out.
+    pub epochs: BTreeMap<Tid, osis_crypto::Epoch>,
     pub purge: Vec<PurgeItem>,
     pub undoes: Option<CommitId>,
     /// The frontier of an explicit lowering, its commit IDs ascending and distinct (spec/permissions.md §5).
@@ -63,7 +65,7 @@ pub struct CommitBuilder {
     pub blind: Option<[u8; 16]>,
     /// The ephemeral marker (an ephemeral commit, spec/commits.md §2).
     pub ephemeral: Option<crate::header::EphClass>,
-    /// The own-cover marker (spec/wire.md §4 field 14).
+    /// The own-cover marker (spec/wire.md §4 field 13).
     pub own_cover: bool,
     /// The adminless mark (`Header::adminless`).
     pub adminless: bool,
@@ -103,7 +105,7 @@ fn build_err(e: Error) -> Error {
 
 impl CommitBuilder {
     pub fn new(kind: Kind, ts: Ts, signer: Tid, path: Path, form: Form) -> CommitBuilder {
-        CommitBuilder { kind, ts, signer, path, split: None, form, expires: None, aspects: Vec::new(), purge: Vec::new(), undoes: None, frontier: None, blind: None, ephemeral: None, own_cover: false, adminless: false, name_key: false, max_blob: MAX_BLOB }
+        CommitBuilder { kind, ts, signer, path, split: None, form, expires: None, aspects: Vec::new(), epochs: BTreeMap::new(), purge: Vec::new(), undoes: None, frontier: None, blind: None, ephemeral: None, own_cover: false, adminless: false, name_key: false, max_blob: MAX_BLOB }
     }
 
     /// Builds the header (lists above `CHUNK_THRESHOLD` go by link through `sink`), signs it,
@@ -178,6 +180,7 @@ impl CommitBuilder {
             ts: self.ts,
             form: self.form,
             expires: self.expires,
+            epochs: self.epochs.iter().filter(|(t, _)| entries.iter().any(|a| a.tid == **t)).map(|(t, e)| (*t, *e)).collect(),
             aspects: entries,
             purge,
             undoes: self.undoes,

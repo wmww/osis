@@ -95,6 +95,7 @@ impl Engine {
             }
             // the relayed snapshot is judged by no path (a signal valid by its key)
             let mut b = CommitBuilder::new(Kind::ContentSnapshot, ts, me, crate::engine::write::plain_path(me, actor), Form::Commit);
+            b.epochs = crate::engine::write::write_epochs(tx.core, &writes);
             b.aspects = writes;
             b.ephemeral = Some(EphClass::Relay);
             let secrets = CommitSecrets { core: tx.core, created: &creates };
