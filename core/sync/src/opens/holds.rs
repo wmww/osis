@@ -3,6 +3,7 @@
 //! (`NodeHolds`); a test from a table.
 
 use super::cred::{Shown, Tested};
+use crate::store::Passed;
 use crate::types::Unit;
 use crate::session::Proven;
 use crate::types::{Credential, Cx, Holding, Position};
@@ -298,35 +299,54 @@ fn node_creds(cx: &mut Cx, unread: &Unread, s: &Unit) -> Option<Arc<Creds>> {
 /// An ended open's ceiling as judged now (spec/sync-opens.md §6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Until {
-    /// Where the entries ending its epoch were first logged: it rises as one is logged later.
+    /// Its epoch's end as held here (the highest first-logged entry ending it; the head event that
+    /// moved past it): judged again as the log moves, it rises only as such an end is logged.
     Ending(Position),
-    /// No such entry is read here (kept unread: S's head event now; else the log's end now): the
+    /// No end of its epoch held here (a head event at or below it; the log's end now): the
     /// ceiling where the open ended, never raised by it, since a later head event or entry is no
     /// end of that epoch.
     Now(Position),
 }
 
-/// An ended open's ceiling (spec/sync-opens.md §6): kept unread, the position of S's head event;
-/// read and opened by an older epoch's sync or read proof, or by a claim key bound to an older
-/// head sync key, the highest position at which an entry in S ending that epoch
-/// (`Engine::epoch_end_blobs`) was first logged; else (or none such) the log's end.
+/// An ended open's ceiling (spec/sync-opens.md §6), judged for the epoch of its credential (a
+/// claim key's: of the head sync key its claim was bound to), never by S's state now. At a reader
+/// of S's thing, the highest position at which an entry in S ending that epoch
+/// (`Engine::epoch_end_blobs`) was first logged; elsewhere (S kept unread, its thing followed as a
+/// stub), or with no such entry held, where S's head moved past that epoch (`Store::head_passed`);
+/// with no head, the log's end. Invariant: a removed holder is served nothing logged after its
+/// epoch's end here, whenever its open is first judged; a ceiling taken from the log's end or the
+/// head now breaks it (a holder back after two head moves is served what the first ended).
 pub(crate) fn member_until(cx: &mut Cx, s: &Unit, by: &Credential, bound: Option<[u8; 32]>) -> crate::types::Result<Until> {
-    let end = cx.store.log_bounds()?.0;
-    if let Some(Holding::Unread) = cx.store.synced(s) {
-        return Ok(Until::Now(cx.store.head_at(s)?.unwrap_or(end)));
-    }
-    let Some(rc) = cx.engine.read_credentials(s)? else { return Ok(Until::Now(end)) };
-    let epoch = match by {
-        Credential::SyncProof(k) => rc.at(k).map(|h| (Role::Sync, h.epoch)),
-        Credential::ReadProof(m) => rc.read.iter().find(|r| r.proof == *m).map(|r| (Role::Read, r.epoch)),
-        Credential::ClaimKey(_) => bound.and_then(|k| rc.at(&k)).map(|h| (Role::Sync, h.epoch)),
+    let key = match by {
+        Credential::SyncProof(k) => Some(*k),
+        Credential::ReadProof(_) => None,
+        Credential::ClaimKey(_) => bound,
     };
-    let Some((role, e)) = epoch else { return Ok(Until::Now(end)) };
-    let mut at = None;
-    for b in cx.engine.epoch_end_blobs(s, role, &e)? {
-        at = at.max(cx.store.first_logged(s, &b)?);
+    let passed = |cx: &mut Cx| -> crate::types::Result<Until> {
+        Ok(match cx.store.head_passed(s, key.as_ref())? {
+            Some(Passed::Exact(at)) => Until::Ending(at),
+            Some(Passed::AtMost(at)) => Until::Now(at),
+            None => Until::Now(cx.store.log_bounds()?.0),
+        })
+    };
+    if cx.store.synced(s) != Some(Holding::Read) {
+        return passed(cx);
     }
-    Ok(at.map_or(Until::Now(end), Until::Ending))
+    let Some(rc) = cx.engine.read_credentials(s)? else { return passed(cx) };
+    let epoch = match by {
+        Credential::ReadProof(m) => rc.read.iter().find(|r| r.proof == *m).map(|r| (Role::Read, r.epoch)),
+        _ => key.and_then(|k| rc.at(&k)).map(|h| (Role::Sync, h.epoch)),
+    };
+    let mut at = None;
+    if let Some((role, e)) = epoch {
+        for b in cx.engine.epoch_end_blobs(s, role, &e)? {
+            at = at.max(cx.store.first_logged(s, &b)?);
+        }
+    }
+    match at {
+        Some(at) => Ok(Until::Ending(at)),
+        None => passed(cx),
+    }
 }
 
 impl Holds for NodeHolds<'_, '_> {

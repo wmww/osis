@@ -95,7 +95,7 @@ fn first(w: &mut World) -> Cost {
         .map(|i| {
             let store = w.store(i).clone();
             let held: Vec<_> = store.syncs().into_keys().filter(|s| !store.entries(s).unwrap().is_empty()).collect();
-            (held.len(), held.into_iter().filter(|s| store.head_at(s).unwrap().is_none()).collect())
+            (held.len(), held.into_iter().filter(|s| store.head(s).unwrap().is_none()).collect())
         })
         .collect();
     Cost { deliveries: w.deliveries - d, frames: out, fetched: w.net.fetched.clone(), unkept, lost, heads, costs }

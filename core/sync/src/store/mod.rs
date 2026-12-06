@@ -24,6 +24,7 @@ mod claims;
 mod entries;
 mod memory;
 mod head;
+pub use head::Passed;
 pub(crate) mod rows;
 pub(crate) mod source;
 mod follow;
@@ -1469,9 +1470,9 @@ impl Store {
         self.lock().read(|t, _| Ok(t.log_entry_first(s, b)?))
     }
 
-    /// The position of S's head event in the log (none: no head logged).
-    pub fn head_at(&self, s: &Unit) -> Result<Option<Position>> {
-        self.lock().read(|t, _| Ok(t.log_head_at(s)?))
+    /// Where S's head moved past sync key `key` (`head::passed`, spec/sync-opens.md §6).
+    pub fn head_passed(&self, s: &Unit, key: Option<&[u8; 32]>) -> Result<Option<Passed>> {
+        self.lock().read(|t, env| head::passed(t, env, s, key))
     }
 
     /// The log's last position and its deletion horizon (spec/sync-streams.md §3).

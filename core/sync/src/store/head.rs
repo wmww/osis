@@ -14,11 +14,20 @@ use osis_store::{Shred, Transaction};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-/// S's head as its row holds it, parsed, with the head before it.
+/// S's head as its row holds it, parsed, with the head before it and where each sync key the
+/// head moved past ended (spec/sync-opens.md §6: at a node keeping S unread an ended open's
+/// ceiling is the head event that moved its head past its epoch, which the node log no longer
+/// names once the head moves on).
 #[derive(Clone, Debug)]
 pub(crate) struct Kept {
     pub head: Arc<Head>,
     pub before: Option<Arc<Head>>,
+    /// The position of S's first head event: where the head was past every sync key that was
+    /// never at it here and is older than it.
+    pub first: u64,
+    /// Per sync key that was at the head here and is no longer, the position of the head event
+    /// that moved past it (its last), sorted by key. Bound: S's sync epochs this node's head held.
+    pub passed: Vec<([u8; 32], u64)>,
 }
 
 /// The durable part's heads parsed (`Kept`), per unit: parsed at the first read, then changed by
@@ -57,11 +66,16 @@ impl Heads {
     }
 }
 
-/// The row: the head's bytes, then the head before it's (empty: none).
+/// The row: the head's bytes, the head before it's (empty: none), the first head event's
+/// position, then each passed sync key with its position.
 fn encode(k: &Kept) -> Vec<u8> {
     let head = k.head.to_bytes();
     let before = k.before.as_ref().map(|h| h.to_bytes()).unwrap_or_default();
-    W::default().u32(head.len() as u32).raw(&head).u32(before.len() as u32).raw(&before).take()
+    let mut w = W::default().u32(head.len() as u32).raw(&head).u32(before.len() as u32).raw(&before).u64(k.first).u32(k.passed.len() as u32);
+    for (key, at) in &k.passed {
+        w = w.raw(key).u64(*at);
+    }
+    w.take()
 }
 
 fn decode(v: &[u8]) -> Result<Kept> {
@@ -71,8 +85,15 @@ fn decode(v: &[u8]) -> Result<Kept> {
     let head = Head::parse(r.take(n)?).map_err(|_| bad())?;
     let n = r.u32()? as usize;
     let before = if n == 0 { None } else { Some(Arc::new(Head::parse(r.take(n)?).map_err(|_| bad())?)) };
+    let first = r.u64()?;
+    let n = r.u32()? as usize;
+    let mut passed = Vec::with_capacity(n.min(v.len() / 40));
+    for _ in 0..n {
+        let key: [u8; 32] = r.take(32)?.try_into().map_err(|_| bad())?;
+        passed.push((key, r.u64()?));
+    }
     r.end()?;
-    Ok(Kept { head: Arc::new(head), before })
+    Ok(Kept { head: Arc::new(head), before, first, passed })
 }
 
 /// S's head, parsed once per change (`Heads`). O(1) once parsed.
@@ -126,13 +147,46 @@ pub(crate) fn serve(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, head: 
     if old.as_ref().is_some_and(|k| *k.head == *head) {
         return Ok(false);
     }
-    put(t, env, s, Some(Kept { head: Arc::new(head.clone()), before: old.map(|k| k.head.clone()) }))?;
     t.log_head(*s, &head.id().0)?;
+    let at = t.log_head_at(s)?.ok_or(osis_engine::Error::Corrupt("head event"))?;
+    let keys = sync_keys(head);
+    let (first, mut passed) = old.as_ref().map_or((at, Vec::new()), |k| (k.first, k.passed.clone()));
+    // a key back at the head ends nowhere; one the head left ends here
+    passed.retain(|(k, _)| !keys.contains(k));
+    for k in old.as_ref().map(|k| sync_keys(&k.head)).unwrap_or_default() {
+        if !keys.contains(&k) && !passed.iter().any(|(x, _)| *x == k) {
+            passed.push((k, at));
+        }
+    }
+    passed.sort();
+    put(t, env, s, Some(Kept { head: Arc::new(head.clone()), before: old.map(|k| k.head.clone()), first, passed }))?;
     let mark = rows::anew_key(s);
     if t.get_local(&mark)?.is_none() && t.records_any_row(s, rows::tag::TOLD, b"")? {
         t.put_local(&mark, rows::ANEW_SOME, Shred::No)?;
     }
     Ok(true)
+}
+
+fn sync_keys(h: &Head) -> Vec<[u8; 32]> {
+    h.sync.iter().filter_map(|x| x.sync.map(|k| k.to_bytes())).collect()
+}
+
+/// Where S's head moved past sync key `key` (spec/sync-opens.md §6): the head event that left it,
+/// exact; else (a key never at the head here, older than its first or passed over in one move;
+/// none: a claim bound to no key) the first head event, at or below its end. None with no head.
+pub(crate) fn passed(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, key: Option<&[u8; 32]>) -> Result<Option<Passed>> {
+    let Some(k) = kept(t, env, s)? else { return Ok(None) };
+    let exact = key.and_then(|key| k.passed.binary_search_by(|(x, _)| x.cmp(key)).ok()).and_then(|i| k.passed.get(i));
+    Ok(Some(exact.map_or(Passed::AtMost(k.first), |(_, at)| Passed::Exact(*at))))
+}
+
+/// Where a node holds S's head to have moved past a sync key (`passed`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Passed {
+    /// The head event that moved past it.
+    Exact(u64),
+    /// No head event here left it: one at or below where the head moved past it.
+    AtMost(u64),
 }
 
 /// Whether `ok` holds of a write key of the head served before S's head and not of it: a stamp

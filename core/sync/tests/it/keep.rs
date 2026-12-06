@@ -418,3 +418,50 @@ fn a_reader_served_by_a_keeper_alone_judges_a_closure_things_other_writers_spec_
     assert_eq!(crate::harness::history::reads(w.engine(0), &d).value, want, "node 0 reads node 4's write");
     assert_eq!(crate::harness::history::reads(w.engine(2), &d).value, want, "node 2 reads node 4's write by T's kept unit");
 }
+
+// spec/sync-opens.md §6 (ceiling: at a node keeping S unread, the head event that moved its head
+// past that epoch, whenever the open is first judged): nodes 1 and 2 keep t unread. Node 2, cut off, is removed; node
+// 0 writes t, then rotates it again, so node 1's head moves twice. Node 2 comes back with its
+// older sync proof: node 1 serves it nothing logged past its first head move, the write among it
+// (fails with the ceiling at S's latest head event).
+#[test]
+fn a_keeper_caps_a_removed_holder_at_the_head_move_past_its_epoch_spec_sync_opens_6() {
+    use crate::harness::Step::*;
+    use crate::harness::history::{Gives, Holder, value_ak, world_of};
+    let mut w = world_of(0, 3, 3);
+    w.cap = crate::harness::WIDE_CAP;
+    let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Syncs), Run], String::new());
+    let t = w.history.things[0].0;
+    let s = osis_blob::Unit::kept(t);
+    for i in [1, 2] {
+        assert_eq!(w.engine(i).sync_holder(&s).unwrap(), Some(Holding::Unread));
+    }
+    w.partition(0, 2);
+    w.partition(1, 2);
+    let _ = crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(2)), Run], String::new());
+    let moved = w.store(1).head(&s).unwrap();
+    let c = w.write(0, |e| {
+        let mut m = Mutation::new();
+        m.set(t, &value_ak(), &Value::Str("after".into())).unwrap();
+        e.commit(m).unwrap().unwrap()
+    });
+    w.run();
+    let after: Vec<_> = w.engine(0).commit_blobs(&c).unwrap().iter().filter_map(|b| w.store(1).first_logged(&s, b).unwrap()).collect();
+    assert!(!after.is_empty(), "node 1 logs the write");
+    let _ = crate::harness::play(&mut w, &[Rotate(0, 0), Run], String::new());
+    assert_ne!(w.store(1).head(&s).unwrap(), moved, "node 1's head moved again");
+    w.rejoin(1, 2);
+    // node 2 stops at its removal and leaves S: the ceilings node 1 serves it under, as they come
+    let mut capped = 0;
+    let until = w.now().0 + 60_000;
+    while w.now().0 < until && w.step_or_wake() {
+        for (conn, peer) in w.links_of(1) {
+            if let Some(m) = w.node(1).node.opens().members(conn).get(&s).filter(|_| peer == 2) {
+                let at = m.ceiling.expect("node 2 is capped");
+                assert!(after.iter().all(|p| *p > at), "node 2 served the write: ceiling {at}, write at {after:?}");
+                capped += 1;
+            }
+        }
+    }
+    assert!(capped > 0, "node 2 shares S with node 1");
+}

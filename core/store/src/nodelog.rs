@@ -322,8 +322,7 @@ impl Transaction<'_> {
         Ok(true)
     }
 
-    /// The position of `l`'s last logged head event: none with none in the log. Where an open by
-    /// the sync key of the head before it ends (spec/sync-opens.md §6).
+    /// The position of `l`'s last logged head event: none with none in the log.
     pub fn log_head_at(&mut self, l: &Unit) -> Result<Option<u64>, Error> {
         let Some(v) = self.cat_get(&head_slot(l))? else { return Ok(None) };
         Ok(Some(slot_pos(&v)?))
