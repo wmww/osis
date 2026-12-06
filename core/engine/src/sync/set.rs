@@ -9,7 +9,7 @@ use crate::error::Result;
 use osis_base::{Role, Tid};
 use osis_crypto::{Epoch, Secret32, SigningSecret};
 use osis_schema::core_types as ct;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 impl Engine {
@@ -395,12 +395,14 @@ impl Engine {
         Ok(out)
     }
 
-    /// The blobs whose first logging under read unit `s` ends epoch `e` of `role` (spec/sync-opens.md
-    /// §6: an ended member's `until`): those of the held valid rotation commits of `s`'s things
-    /// whose established epoch of `role` supersedes `e`, and the certificate blobs whose certificate epoch is each
-    /// sync epoch those commits supersede (`e` itself, at sync). Empty when `s` is not read here
-    /// or none supersedes `e`.
-    pub fn epoch_end_blobs(&mut self, s: &Unit, role: Role, e: &Epoch) -> Result<Vec<osis_base::BlobId>> {
+    /// What ends epoch `e` of `role` under read unit `s` (spec/sync-opens.md §6: an ended
+    /// member's ceiling), one group of blobs per thing a holder of `e` needs to move past it, each
+    /// group the entries carrying that thing (copies of one another: the first logged ends it,
+    /// another adds nothing): each body of the held valid rotation commits of `s`'s things whose
+    /// established epoch of `role` supersedes `e`, and each certificate body and record whose
+    /// certificate epoch is a sync epoch those commits supersede (`e` itself, at sync). Empty when
+    /// `s` is not read here or none supersedes `e`.
+    pub fn epoch_ends(&mut self, s: &Unit, role: Role, e: &Epoch) -> Result<Vec<Vec<osis_base::BlobId>>> {
         let mut commits = BTreeSet::new();
         let mut ranked = BTreeSet::new();
         if role == Role::Sync {
@@ -414,30 +416,20 @@ impl Engine {
                 ranked.extend(ep.role(Role::Sync).epochs().filter(|(_, i)| i.rotations.keys().any(|c| commits.contains(c))).flat_map(|(_, i)| i.superseded_epochs()));
             }
         }
-        let mut out = Vec::new();
+        let mut bodies: BTreeMap<_, Vec<osis_base::BlobId>> = BTreeMap::new();
+        let mut records: BTreeMap<osis_base::Tid, Vec<osis_base::BlobId>> = BTreeMap::new();
         for c in &commits {
-            out.extend(self.commit_blobs(c)?.iter().copied());
+            for b in self.commit_blobs(c)?.iter() {
+                bodies.entry((self.blob_body(s, b)?, *c)).or_default().push(*b);
+            }
         }
-        for r in &ranked {
-            out.extend(self.certificate_blobs_at(s, r)?);
-        }
-        Ok(out)
-    }
-
-    /// The blobs of the certificates under read unit `s` whose certificate epoch is sync epoch `e` or one it
-    /// supersedes (spec/crypto.md §5 Who wraps under what; spec/sync-opens.md §6: an ended
-    /// member's `until`): the entries of the evidence that the rotations superseding `e` need, each
-    /// opening under a roles secret a holder of `e` holds. Certificate copies and header-only
-    /// copies by their commit's blobs, record blobs by those noted under `s` at such a certificate epoch.
-    fn certificate_blobs_at(&mut self, s: &Unit, e: &Epoch) -> Result<Vec<osis_base::BlobId>> {
-        let mut out = Vec::new();
         if let Some(t) = self.opening_thing(s)?
             && let Some(ep) = self.core.epochs(&t)
         {
-            // `e` and what it supersedes, transitively
+            // each epoch ranked and what it supersedes, transitively
             let sync = ep.role(Role::Sync);
-            let mut held = BTreeSet::from([*e]);
-            let mut stack = vec![*e];
+            let mut held = ranked.clone();
+            let mut stack: Vec<Epoch> = ranked.into_iter().collect();
             while let Some(x) = stack.pop() {
                 for y in sync.get(&x).map(|i| i.superseded_epochs()).unwrap_or_default() {
                     if held.insert(y) {
@@ -447,11 +439,17 @@ impl Engine {
             }
             let ranks = self.cert_epochs(&t)?;
             for (c, _) in ranks.commits.iter().filter(|(_, r)| held.contains(*r)) {
-                out.extend(self.commit_blobs(c)?.iter().copied());
+                for b in self.commit_blobs(c)?.iter() {
+                    bodies.entry((self.blob_body(s, b)?, *c)).or_default().push(*b);
+                }
             }
-            out.extend(self.cert_blobs(s).iter().filter(|(_, b)| b.under.is_some_and(|u| held.contains(&u))).map(|(id, _)| *id));
+            for (id, b) in self.cert_blobs(s).iter().filter(|(_, b)| b.under.is_some_and(|u| held.contains(&u))) {
+                for x in &b.tids {
+                    records.entry(*x).or_default().push(*id);
+                }
+            }
         }
-        Ok(out)
+        Ok(bodies.into_values().chain(records.into_values()).collect())
     }
 
     /// `s`'s established head where `s`'s thing is read here or by the read secrets of it still

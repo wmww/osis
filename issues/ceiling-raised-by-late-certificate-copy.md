@@ -1,8 +1,0 @@
-# A certificate copy logged late raises a reader's ceiling past a removal
-> Summary: At a reader, an ended open's ceiling is the highest first-logged entry ending its epoch, certificate blobs at superseded certificate epochs among them (`Engine::epoch_end_blobs`, `certificate_blobs_at`); a new blob of an old certificate commit logged after the removal (a stale writer's copy, or one the removed holder wraps under the old roles secret and serves the reader itself) raises the ceiling to its position, serving the removed holder everything logged between.
-> Priority: normal
-> Tags: sync, security
-
-Cause guessed from the rule, not replayed. The reader takes such a blob (it opens under a held secret and names a held commit; charged to the bringer's peer budget, but kept and logged), and `holds::Until::Ending` rises with it at the next log move. What is served past the removal stays wrapped under epochs the holder lacks, so only sizes, timing and counts leak, but spec/sync-opens.md §6 "nothing written after" fails. The holder needs only the certificate blobs the rotations' evidence needs; a copy of a certificate already held here when the head moved past the epoch adds nothing it needs. A fix bounds what may raise the ceiling (blobs of certificates first logged at or before the head event that moved past the epoch, say), and tests a copy logged later.
-
-No randomized differential checks what a removed holder is served against its epoch's end (the sync differential checks contents at quiet, after the holder left); the focused tests (`keep::a_keeper_caps_a_removed_holder_*`, opens' ceiling tests) cover the routes fixed so far.

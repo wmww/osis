@@ -299,7 +299,7 @@ fn node_creds(cx: &mut Cx, unread: &Unread, s: &Unit) -> Option<Arc<Creds>> {
 /// An ended open's ceiling as judged now (spec/sync-opens.md §6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Until {
-    /// Its epoch's end as held here (the highest first-logged entry ending it; the head event that
+    /// Its epoch's end as held here (the latest first logging of what ends it; the head event that
     /// moved past it): judged again as the log moves, it rises only as such an end is logged.
     Ending(Position),
     /// No end of its epoch held here (a head event at or below it; the log's end now): the
@@ -310,9 +310,9 @@ pub enum Until {
 
 /// An ended open's ceiling (spec/sync-opens.md §6), judged for the epoch of its credential (a
 /// claim key's: of the head sync key its claim was bound to), never by S's state now. At a reader
-/// of S's thing, the highest position at which an entry in S ending that epoch
-/// (`Engine::epoch_end_blobs`) was first logged; elsewhere (S kept unread, its thing followed as a
-/// stub), or with no such entry held, where S's head moved past that epoch (`Store::head_passed`);
+/// of S's thing, the latest of the first loggings in S of each thing ending that epoch
+/// (`Engine::epoch_ends`: a body, a record; a later copy of one held raises nothing); elsewhere
+/// (S kept unread, its thing followed as a stub), or with no such entry held, where S's head moved past that epoch (`Store::head_passed`);
 /// with no head, the log's end. Invariant: a removed holder is served nothing logged after its
 /// epoch's end here, whenever its open is first judged; a ceiling taken from the log's end or the
 /// head now breaks it (a holder back after two head moves is served what the first ended).
@@ -339,8 +339,15 @@ pub(crate) fn member_until(cx: &mut Cx, s: &Unit, by: &Credential, bound: Option
     };
     let mut at = None;
     if let Some((role, e)) = epoch {
-        for b in cx.engine.epoch_end_blobs(s, role, &e)? {
-            at = at.max(cx.store.first_logged(s, &b)?);
+        // each thing it needs ends where its first entry was logged: a later copy adds nothing
+        for group in cx.engine.epoch_ends(s, role, &e)? {
+            let mut first = None;
+            for b in &group {
+                if let Some(p) = cx.store.first_logged(s, b)? {
+                    first = Some(first.map_or(p, |f: Position| f.min(p)));
+                }
+            }
+            at = at.max(first);
         }
     }
     match at {

@@ -465,3 +465,64 @@ fn a_keeper_caps_a_removed_holder_at_the_head_move_past_its_epoch_spec_sync_open
     }
     assert!(capped > 0, "node 2 shares S with node 1");
 }
+
+// spec/sync-opens.md §6 (ceiling: at a reader, the first logging of what its epoch's end needs; a
+// copy of a certificate held already ends nothing): node 1 reads t; node 2, cut off, is removed
+// and node 0 writes t. Node 1 then logs a fresh record blob of records an old certificate epoch
+// carries (as a stale writer, or node 2 wrapping under its old roles secret, may bring): node 2,
+// back, is served nothing logged past its removal, the write among it.
+#[test]
+fn a_late_certificate_copy_raises_no_ceiling_spec_sync_opens_6() {
+    use crate::harness::Step::*;
+    use crate::harness::history::{Gives, Holder, value_ak, world_of};
+    let mut w = world_of(0, 3, 3);
+    w.cap = crate::harness::WIDE_CAP;
+    let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Grant(0, 0, 2, Gives::Reads), Run], String::new());
+    let t = w.history.things[0].0;
+    let s = osis_blob::Unit::thing(t);
+    let old: Vec<_> = w.engine(1).read_credentials(&s).unwrap().unwrap().held.iter().map(|h| h.epoch).collect();
+    w.partition(0, 2);
+    w.partition(1, 2);
+    let _ = crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(2)), Run], String::new());
+    let c = w.write(0, |e| {
+        let mut m = Mutation::new();
+        m.set(t, &value_ak(), &Value::Str("after".into())).unwrap();
+        e.commit(m).unwrap().unwrap()
+    });
+    w.run();
+    let after: Vec<_> = w.engine(0).commit_blobs(&c).unwrap().iter().filter_map(|b| w.store(1).first_logged(&s, b).unwrap()).collect();
+    assert!(!after.is_empty(), "node 1 logs the write");
+    // a fresh blob of each certificate ending node 2's epochs, logged after the write
+    let mut copied = 0;
+    for e in &old {
+        let ends = w.engine(1).epoch_ends(&s, Role::Sync, e).unwrap().concat();
+        for b in &ends {
+            let Some(id) = w.engine(1).blob_body(&s, b).unwrap() else { continue };
+            if !w.engine(1).sync_body(&s, &id).unwrap().is_some_and(|m| m.certificate) {
+                continue;
+            }
+            let mut rng = osis_crypto::SeededRng::from_u64(7 + copied);
+            let Some((sealed, wrap)) = w.engine(1).seal_body(&s, &id, &[], &mut rng).unwrap() else { continue };
+            if !w.engine(1).epoch_ends(&s, Role::Sync, e).unwrap().concat().contains(&sealed.id) {
+                continue;
+            }
+            let e = osis_sync::types::Entry { blob: sealed.id, wrap, stamp: None, deposited: true, own: true, role: false, class: osis_blob::Class::Durable, expires: None };
+            w.store(1).clone().log(&s, e, Some(sealed.blob), None).unwrap();
+            copied += 1;
+        }
+    }
+    assert!(copied > 0, "a copy at an old certificate epoch");
+    w.rejoin(1, 2);
+    let mut capped = 0;
+    let until = w.now().0 + 60_000;
+    while w.now().0 < until && w.step_or_wake() {
+        for (conn, peer) in w.links_of(1) {
+            if let Some(m) = w.node(1).node.opens().members(conn).get(&s).filter(|_| peer == 2) {
+                let at = m.ceiling.expect("node 2 is capped");
+                assert!(after.iter().all(|p| *p > at), "node 2 served the write: ceiling {at}, write at {after:?}");
+                capped += 1;
+            }
+        }
+    }
+    assert!(capped > 0, "node 2 shares S with node 1");
+}
