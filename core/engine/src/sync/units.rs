@@ -819,34 +819,34 @@ impl Core {
         out
     }
 
-    /// `Engine::stub_covering` of thing `x`: the sharing points covering `x` at sync or above
-    /// (`covering_now`), and each sharing point on which `x`'s effective role now is sync or above
-    /// (`Timelines::roles_now`), among the things `x` reaches as a holder or mint admin that are
-    /// no leaf (`Held::reach_branching`: a leaf is no sharing point and reaches nothing), so a
-    /// node thing's search costs what its account shares, not what it holds; the sharing points
-    /// covering at sync or above a thing a grant on `x` held here ever gave sync or above
-    /// (`x`'s mint admin, by its record grant, among them), whatever followed, so a peer behind
-    /// on its lowering is served it; with `x`'s record not held, the sharing points a peer found
+    /// `Engine::stub_covering` of thing `x` (sync being the lowest role, "sync or above" is any
+    /// role): the sharing points covering `x` (`covering_now`), and each sharing point on which
+    /// `x` has an effective role now (`Timelines::roles_now`), among the things `x` reaches as a
+    /// holder or mint admin that are no leaf (`Held::reach_branching`: a leaf is no sharing point
+    /// and reaches nothing), so a node thing's search costs what its account shares, not what it
+    /// holds; the sharing points covering a thing a grant on `x` held here ever gave a role (a
+    /// removal saying retain, a grant in form, gives none; `x`'s mint admin, by its record grant,
+    /// among them), whatever followed, so a peer behind on its lowering is served it; the public
+    /// aside, as in `covering_now`; with `x`'s record not held, the sharing points a peer found
     /// it within. Who writes it: the admins of `x` and of each thing on the way (a grant on `x`
     /// counts only valid by the role entries held here), and for a found thing the peer that
     /// found it.
     pub(crate) fn stub_covering_now(&self, x: &Tid) -> std::collections::BTreeSet<Tid> {
-        let sync = |m: std::collections::BTreeMap<Tid, Role>| m.into_iter().filter(|(_, r)| *r >= Role::Sync).map(|(p, _)| p);
-        let mut out: std::collections::BTreeSet<Tid> = sync(self.covering_now(x)).collect();
+        let mut out: std::collections::BTreeSet<Tid> = self.covering_now(x).into_keys().collect();
         let mut ever: std::collections::BTreeSet<Tid> = self.created(x).and_then(|r| r.mint_admin()).into_iter().collect();
         if let Some(on) = self.timelines().on(x) {
-            ever.extend(on.applied().filter(|(_, o)| o.grant.as_ref().is_some_and(|g| g.role >= Role::Sync && !g.says_retain())).filter_map(|(_, o)| o.holder.thing()));
+            ever.extend(on.applied().filter(|(_, o)| o.grant.as_ref().is_some_and(|g| !g.says_retain())).filter_map(|(_, o)| o.holder.thing()));
         }
         ever.remove(&Tid::PUBLIC);
         ever.remove(x);
         osis_base::costs::count("sync: stub covering holders ever judged", ever.len() as u64);
         for h in ever {
-            out.extend(sync(self.covering_now(&h)));
+            out.extend(self.covering_now(&h).into_keys());
         }
         let reached = self.ix.held.reach_branching(&std::collections::BTreeSet::from([*x]));
         osis_base::costs::count("sync: stub covering things judged", reached.len() as u64);
         for p in reached {
-            if p != *x && self.sharing_point(&p) && self.roles_held_now(&p).get(x).is_some_and(|r| *r >= Role::Sync) {
+            if p != *x && self.sharing_point(&p) && self.roles_held_now(&p).contains_key(x) {
                 out.insert(p);
             }
         }
@@ -1031,8 +1031,8 @@ fn strong_to(tx: &mut Tx<'_>, x: &Tid, y: &Tid) -> Result<bool> {
 
 /// What the walk takes from vertex `v` by a reference of its thing to `y`, a strong where
 /// `strong` (spec/sync-set.md §2):
-/// - with `y` its own thing, from every vertex (held or followed): its record chain's stubs
-///   (`chain_stubs`) and its roster's holders whose record the node holds (`holder_stubs`);
+/// - with `y` its own thing, from every vertex (held or followed): its mint admin's stub
+///   (`chain_stub`) and its roster's holders whose record the node holds (`holder_stubs`);
 /// - from a thing held read (the node root among them), a strong to a thing whose record the node
 ///   holds reaches it; a weak brings nothing.
 fn given_by(core: &Core, v: Vx, y: Tid, strong: bool) -> BTreeSet<Vx> {
@@ -1040,7 +1040,7 @@ fn given_by(core: &Core, v: Vx, y: Tid, strong: bool) -> BTreeSet<Vx> {
     let (k, x) = v;
     if y == x {
         if core.created(&x).is_some() && core.node_root != Some(x) {
-            chain_stubs(core, &x, &mut out);
+            chain_stub(core, &x, &mut out);
             if gives_holders(core, &x) {
                 holder_stubs(core, &x, &mut out);
             }
@@ -1056,54 +1056,25 @@ fn given_by(core: &Core, v: Vx, y: Tid, strong: bool) -> BTreeSet<Vx> {
     out
 }
 
-/// The stubs of `y`'s record chain up to and including its first sharing point (spec/sync-set.md
-/// §2 Stubs: the things whose role entries decide `y`'s derived secrets), so the node holds the
-/// role entries that judge its role on `y`. Who writes it: `y`'s minting (its record) and the
-/// chain's admins (sharing points).
-fn chain_stubs(core: &Core, y: &Tid, out: &mut BTreeSet<Vx>) {
-    let mut seen = BTreeSet::from([*y]);
-    let mut at = if core.sharing_point(y) { None } else { core.mint_admin(y) };
-    while let Some(m) = at {
-        if !seen.insert(m) || core.node_root == Some(m) {
-            return;
-        }
+/// The stub of `y`'s mint admin, unless `y` is a sharing point or the admin the node root: each
+/// stub followed gives its own, so the node follows `y`'s record chain up to and including its
+/// first sharing point (spec/sync-set.md §2 Stubs: the things whose role entries decide `y`'s
+/// derived secrets), and holds the role entries that judge its role on `y`. A vertex reads only
+/// its own thing, so a grant on a mint admin moves none below it. Who writes it: `y`'s minting
+/// (its record) and `y`'s admins (whether it is a sharing point).
+fn chain_stub(core: &Core, y: &Tid, out: &mut BTreeSet<Vx>) {
+    if core.sharing_point(y) {
+        return;
+    }
+    if let Some(m) = core.mint_admin(y).filter(|m| core.node_root != Some(*m)) {
         out.insert((Kind::Stub, m));
-        if admin_point(core, &m) {
-            return;
-        }
-        at = core.mint_admin(&m);
     }
 }
 
-/// Whether mint admin `m` is a sharing point, by its row (`Core::admin_points`, followed by
-/// `follow_chain`): a grant on `m` that leaves it one moves no thing whose chain passes it.
-fn admin_point(core: &Core, m: &Tid) -> bool {
-    core.admin_points.row_of(m).unwrap_or_else(|| core.sharing_point(m))
-}
-
-/// Follows the sharing-point row of each mint admin up `y`'s record chain to its first sharing
-/// point (`chain_stubs`), so a judgement of `y`'s grants reads those rows alone.
-fn follow_chain(core: &mut Core, y: &Tid) {
-    let mut seen = BTreeSet::from([*y]);
-    let mut at = if core.sharing_point(y) { None } else { core.mint_admin(y) };
-    while let Some(m) = at {
-        if !seen.insert(m) || core.node_root == Some(m) {
-            return;
-        }
-        let Ok(point) = osis_base::memo::Cutoff::get_in(core, |c| &c.admin_points, &m, |c, m| Ok::<_, std::convert::Infallible>(c.sharing_point(m)));
-        if point {
-            return;
-        }
-        at = core.mint_admin(&m);
-    }
-}
-
-/// Brings the rows the node closure reads of mint admins up to date (`Core::admin_holds`,
-/// `admin_points`), before its followers are checked: a row that moved to the same value moves
-/// none of them.
+/// Brings the rows the node closure reads of mint admins up to date (`Core::admin_holds`),
+/// before its followers are checked: a row that moved to the same value moves none of them.
 fn refresh_admin_rows(core: &mut Core) {
     let Ok(_) = osis_base::memo::Cutoff::refresh_in(core, |c| &c.admin_holds, |c, a| Ok::<_, std::convert::Infallible>(admin_hold(c, a)));
-    let Ok(_) = osis_base::memo::Cutoff::refresh_in(core, |c| &c.admin_points, |c, m| Ok::<_, std::convert::Infallible>(c.sharing_point(m)));
 }
 
 /// Whether `x`'s grant to itself gives the holders on its roster (`holder_stubs`): unless `x` is
@@ -1114,7 +1085,7 @@ fn gives_holders(core: &Core, x: &Tid) -> bool {
     core.sharing_point(x) || core.mint_admin(x).is_none_or(|m| core.node_root == Some(m))
 }
 
-/// The holders on `x`'s roster at sync or above whose record is held (spec/sync-set.md §2
+/// The holders with a role on `x` whose record is held (spec/sync-set.md §2
 /// Stubs), as stubs: so a role given the node through a holder later is learned. One whose record
 /// is not held is wanted instead (`roster_holders`, `judge`). Who writes them: `x`'s admins (each
 /// grant is its target's role entry) and the holder's minting.
@@ -1122,14 +1093,14 @@ fn holder_stubs(core: &Core, x: &Tid, out: &mut BTreeSet<Vx>) {
     out.extend(roster_holders(core, x).into_iter().filter(|h| core.exists(h)).map(|h| (Kind::Stub, h)));
 }
 
-/// The holders on `x`'s roster at sync or above, neither `x`, the node root nor the public.
+/// The holders with a role on `x` now, neither `x`, the node root nor the public.
 fn roster_holders(core: &Core, x: &Tid) -> Vec<Tid> {
     let a = *x;
     let roles = core.time.at(|now| {
         let (r, until) = core.timelines().roles_now(&a, crate::flows::ts_at(now));
         (r, until.map(|u| u.0))
     });
-    roles.iter().filter(|(h, r)| **r >= Role::Sync && **h != a && **h != Tid::PUBLIC && core.node_root != Some(**h)).map(|(h, _)| *h).collect()
+    roles.keys().filter(|h| **h != a && **h != Tid::PUBLIC && core.node_root != Some(**h)).copied().collect()
 }
 
 /// Brings the node closure up to date with what moved since the last settle (module doc): at
@@ -1292,9 +1263,6 @@ fn judge(tx: &mut Tx<'_>, f: &mut Follow, v: Vx, y: Tid) -> Result<BTreeSet<Vx>>
     if new {
         let held = f.gone.contains_key(&y);
         refetch(tx, y, held)?;
-    }
-    if y == v.1 {
-        follow_chain(tx.core, &y);
     }
     let core = &*tx.core;
     let got = match f.fx.settle(&(v, y), || given_by(core, v, y, strong)) {

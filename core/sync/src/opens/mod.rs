@@ -3090,7 +3090,7 @@ impl Opens {
     /// Whether this node holds `t`'s thing unit read and an open on `conn` covers `t`.
     fn reads_covered(&self, conn: ConnId, t: &Tid) -> bool {
         let Some(n) = self.naming.get(&Unit::thing(*t)).filter(|n| n.holding == Holding::Read) else { return false };
-        self.record_on(conn).is_some_and(|r| r.opens.keys().any(|q| n.covering.get(q).is_some_and(|x| *x >= Role::Sync)))
+        self.record_on(conn).is_some_and(|r| r.opens.keys().any(|q| n.covering.contains_key(q)))
     }
 
     // ---- the shared set (§4) ----

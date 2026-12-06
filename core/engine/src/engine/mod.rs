@@ -847,9 +847,6 @@ pub struct Core {
     /// (`sync::units::AdminHold`, `memo::Cutoff`): such a thing's class follows this row, so a
     /// rotation of the mint admin that leaves it as it was moves none of them.
     pub(crate) admin_holds: memo::Cutoff<Tid, crate::sync::units::AdminHold>,
-    /// Whether each mint admin on a held thing's record chain is a sharing point
-    /// (`Core::sharing_point`, `memo::Cutoff`), as the node closure's chain stubs read it.
-    pub(crate) admin_points: memo::Cutoff<Tid, bool>,
     /// The held split commits waiting for a path to open (`apply::paths::Wait`): built again
     /// from `Indexes::paths_unknown` where `None` (an open, a rollback).
     pub(crate) paths_wait: Option<crate::apply::paths::Wait>,
@@ -1880,7 +1877,6 @@ impl Core {
             wrap_blocks: _,
             own_roles: _,
             admin_holds: _,
-            admin_points: _,
             read_facts: _,
             sync_bodies: _,
             sync_body_rows: _,
@@ -2137,7 +2133,6 @@ impl Core {
             addenda_owed: crate::flows::addenda::Decides::default(),
             own_roles: memo::Cutoff::new("own roles"),
             admin_holds: memo::Cutoff::new("closure: admin holds"),
-            admin_points: memo::Cutoff::new("closure: admin points"),
             paths_wait: None,
             holders_named: memo::Memo::new("holders named: read"),
             cert_epochs: memo::Memo::new("certificate epochs: read"),
