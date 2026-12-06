@@ -79,6 +79,13 @@ Proposed (not in the code):
 - **Senior recovery holder**: `Account::make` also makes a recovery key, kept offline, and in one commit grants it rank 0 and moves the first node to 10; paired nodes come in at 10. The recovery key removes any device; devices never remove each other or the key.
 - `Account::remove_node` succeeds only from a senior holder; with peer devices it is refused (outranked), and the app says so.
 
+## Build state (branch `binnacle-rank-build`, on hold)
+Stopped by Tess's call: rank alone does not solve one authority equivocating about its own past (two backdated handovers by one key), so whether the dispute layer goes is open. Nothing here is on main.
+- Built: the spec (permissions §1, §2, §5.1 rank rules, trust set out; grant `rank` field in schema/core.osis and data-model §9; wire `rank` in grants/grant/role on, error 17 outranked, dispute rows out; certificate "rank" renamed wrap epoch in crypto §5). osis-perm, roles-model `paths`, held-model with trust out (perm/model differential agrees: the `_plain` properties pass); the stolen-node story deleted with its tests. Engine: sides.rs, trust store, `DisputeDetected` out; compiles with its tests, suite not run.
+- Parked, not pushed into the branch: osis-perm's walk with rank (rules 1-5, `Pow` levels, pre-commit judging, `keeps` reading kept values) on local branch `rank-build-walk` in worktree wt2 (commit 856abd16a9; also pushed as `binnacle-rank-build-walk`). It needs rank in roles-model `paths` before the differential means anything.
+- Left: osis (`disputes.rs`, port codec rows, watch filter 8) and CLI dispute commands out, `rank` on `GrantOpts`/`Grant`, re-rank, `rank on`, outranked error; rank in roles-model `paths` and the walk; osis-account shapes; spec/crypto.md §4 Foreign (kept: invalid keysets also arise from ordinary lowerings, unclear it is fight-only); TLA fork models; notes (disputes.md, forks.md, the dispute issues, reference-models, roles-model README still describe sides and the story); code names `cert_ranks`/`Rank::Never` for the wrap epoch; a rank-era replacement for the story's honest-history coverage.
+- Didn't work as planned: none of the five rules failed when coded in the walk, but untested; the story could not be kept (its properties are about sides), so content/addenda coverage in realistic histories dropped to tiny and purge worlds.
+
 ## Open
 - Which account shape is the default (Tess).
 - `until` and may-grant with rank are not modelled: a timed admin grant carries a rank like any; a may-grant grant gives no admin, so no rank.
