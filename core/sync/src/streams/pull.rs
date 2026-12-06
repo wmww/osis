@@ -370,6 +370,16 @@ impl Pulling {
         self.quiet && self.out.is_none() && !self.gap && self.replies == 0
     }
 
+    /// Whether the source told member S ended on this connection: it stands where it stood.
+    pub(super) fn stands(&self, s: &Unit) -> bool {
+        self.stood.contains(s)
+    }
+
+    /// Whether a join of member S is under way.
+    pub(super) fn joining(&self, s: &Unit) -> bool {
+        self.joins.contains_key(s)
+    }
+
     /// The members a push in hand carries an event of.
     pub(super) fn in_hand(&self) -> impl Iterator<Item = &Unit> {
         self.in_hand.keys()
@@ -424,6 +434,15 @@ impl Pulling {
             self.arrivals += 1;
             self.queue.insert((c, key, u64::MAX - self.arrivals), (s, b, announced));
         }
+    }
+
+    /// A join of member S standing ended, from where it stands: never a listing (what it is
+    /// served is not the source's live set).
+    fn peek(&mut self, s: Unit, cursor: Option<Cursor>) {
+        self.join_listing.remove(&s);
+        self.generation += 1;
+        self.joins.insert(s, Join { generation: self.generation, cursor });
+        self.quiet = false;
     }
 
     fn join(&mut self, s: Unit, cursor: Option<Cursor>) {
@@ -886,7 +905,7 @@ impl Streams {
         // Full); what it refuses again marks it again
         let from_start: Vec<Unit> = match r.whole {
             true => covered.iter().copied().collect(),
-            false => asked.iter().filter(|(s, g)| p.joins.get(s).is_some_and(|j| j.generation == *g && j.cursor.is_none())).map(|(s, _)| *s).collect(),
+            false => asked.iter().filter(|(s, g)| !p.stood.contains(s) && p.joins.get(s).is_some_and(|j| j.generation == *g && j.cursor.is_none())).map(|(s, _)| *s).collect(),
         };
         let src = p.src;
         for s in &from_start {
@@ -1816,7 +1835,8 @@ impl Streams {
             } else {
                 // a member that left since its Pull went keeps where it stopped (`left`), or where
                 // a pull anew or a join after it opened again put it: the reply moves nothing of it
-                for (s, _) in r.asked.iter().filter(|(s, _)| answered.contains(s)) {
+                // a member standing ended keeps where it stands, whatever its join read
+                for (s, _) in r.asked.iter().filter(|(s, _)| answered.contains(s) && !already.contains(s)) {
                     touched.push(*s);
                     match r.joins.get(s) {
                         // a join from the start keeps its stored start until it ends
@@ -1861,6 +1881,10 @@ impl Streams {
             touched.push(s);
             stood.push(s);
         }
+        // told ended again while it stands: what the source serves it may have widened
+        // (spec/sync-streams.md §4 Ended members), so it is joined again from where it stands;
+        // a reply answering its join read it as served then
+        let widened: Vec<(Unit, Option<Cursor>)> = batch.events.iter().filter(|(s, e)| matches!(e, Event::Ended(true)) && members.contains(s) && already.contains(s) && !answered.contains(s)).filter_map(|(s, _)| Some((*s, place.stopped.get(s)?.clone()))).collect();
         let go: Vec<Unit> = batch.events.iter().filter(|(s, e)| matches!(e, Event::Ended(false)) && members.contains(s)).map(|(s, _)| *s).collect();
         // what a listing from the start did not list, the source no longer holds
         for (s, l) in &listed {
@@ -1904,9 +1928,12 @@ impl Streams {
         }
         let Some(p) = self.pull.get_mut(&conn) else { return };
         p.reporting.extend(reporting);
-        for s in &stood {
-            p.joins.remove(s);
-            p.stood.insert(*s);
+        // a member standing ended keeps its join under way (it reads what the source serves it
+        // and moves nothing of where it stands), and is joined again from where it stands when
+        // what it is served widens
+        p.stood.extend(stood);
+        for (s, at) in widened {
+            p.peek(s, at);
         }
         let go: Vec<Unit> = go.into_iter().filter(|s| p.stood.remove(s)).collect();
         // an Applied after each message asking one, `stored` where its cursor and each join's

@@ -156,6 +156,18 @@ pub(crate) fn entries_bound_to(t: &mut Transaction<'_>, s: &Unit, pk: &[u8; 32])
     Ok(t.scan_local(&prefix, b"", usize::MAX)?.into_iter().filter_map(|(k, _)| Some(BlobId(k.get(prefix.len()..)?.try_into().ok()?))).collect())
 }
 
+/// Whether entry `b` of S carries claim key `k` in a block verifying under S, its claim pages'
+/// included: whether it boxes the holder that claim is for (spec/sync-opens.md §6). O(its claims).
+pub(crate) fn carries(t: &mut Transaction<'_>, s: &Unit, b: &BlobId, k: &[u8; 32]) -> Result<bool> {
+    let Some(keys) = t.get_local(&keys_key(s, b))? else { return Ok(false) };
+    for pk in keys.as_chunks::<32>().0 {
+        if t.get_local(&claims_key(s, pk, b))?.is_some_and(|v| v.as_chunks::<32>().0.contains(k)) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// The claim keys of S's entries' blocks bound to sync key `pk` (spec/sync-store.md §3: at the
 /// head's, its head claim keys), in blob order.
 pub(crate) fn bound_to(t: &mut Transaction<'_>, s: &Unit, pk: &[u8; 32]) -> Result<Vec<[u8; 32]>> {

@@ -14,12 +14,17 @@
    - The world writes S's entries in write order (`hist`); A logs them in any order (its receipt
      order: a fill newest first, several sources), so a position in A's log says nothing of when
      an entry was written.
-   - B is ended at A once A holds the rotation removing it, until a regrant (a credential of the
-     head again). Ended, A serves B only the entries ending B's epoch: the rotation and the
-     certificate entries ranked at B's epoch (EntryRule; FALSE: today's position rule, served
-     everything up to the highest position of such an entry). A tells B it is ended before any
-     later stream message; B's position stands where it was told (never passing it) until told
-     whole again, and then B joins again from there.
+   - B is ended at A once A holds the rotation removing it, until B holds a credential of the
+     head again. Ended, A serves B only the entries ending B's epoch: the rotation and the
+     certificate entries ranked at B's epoch (EntryRule; FALSE: the position rule, served
+     everything up to the highest position of such an entry), and once B proved its claim key at
+     A's head (a regrant boxing B, logged at A: `cred` "claim"), the entries boxing B (ClaimServe).
+     B takes its new epoch from such a box, and then proves a credential of the head (`cred`
+     "head"): whole again. A tells B it is ended before any later stream message, and again when
+     what it serves widens (B's claim proven); B's position stands where it was told (never
+     passing it) until told whole again, and then B joins again from there. Standing, B still
+     joins from where it stands (EndedJoin), and joins again from there when told ended again
+     (WidenRejoin); such a join moves nothing of where it stands.
    - A stream message carries a cursor: A's stream moves on past events it does not serve (the
      cursor of other members), so a requester following the cursor would skip them.
    - B widening from stub to read joins from the start; B dropping S forgets what it held.
@@ -31,9 +36,12 @@ CONSTANTS
     MaxToggle,      \* changes of each side's naming
     MaxDrop,        \* connection drops
     MaxJoin,        \* joins (a bound well past what the design needs: a storm violates JoinsBounded)
-    Regrant,        \* B's credential may come back (a later grant): the cap lifts
+    Regrant,        \* B may be granted again (an entry boxing B at the new epoch)
     CapRule,        \* A serves an ended B less than everything
     EntryRule,      \* ... by entry: only what ends B's epoch (FALSE: by position, up to its end)
+    ClaimServe,     \* ... and what boxes B, once B proved its claim key at A's head
+    EndedJoin,      \* B joins a member it stands ended from where it stands
+    WidenRejoin,    \* B joins again from where it stands when told ended again
     CapFirst,       \* A tells an end (or its change) before any later stream message
     CapHold,        \* B's position stands where it was told it is ended (FALSE: it follows the cursor)
     CapRejoin,      \* B joins again once told whole (or a position cap rises)
@@ -44,11 +52,14 @@ CONSTANTS
 
 NONE == -1  \* no cap: whole (a cap may stand at position 0)
 HERE == MaxLog + 1  \* told ended: B stands where it is
-Kinds == {"w", "r", "rot", "cert"}  \* content, other role entry, a rotation removing B, a certificate ranked at B's epoch
+WIDE == MaxLog + 2  \* told ended, served what boxes B too
+\* content, other role entry, a rotation removing B, a certificate ranked at B's epoch, an entry
+\* boxing B at the new epoch (a grant after the removal, or a re-seal)
+Kinds == {"w", "r", "rot", "cert", "box"}
 
 VARIABLES
     hist,               \* the world's entries of S, in write order
-    log, regranted,     \* A's log: indices of hist, in A's receipt order
+    log, cred,          \* A's log: indices of hist, in A's receipt order; B's credential at A
     nA, nB,             \* each side's own naming
     tA, tB,             \* what each side last told ("?": to be told again)
     ackA, ackB,         \* the peer acknowledged it
@@ -59,7 +70,7 @@ VARIABLES
     joinedB, jB, pos, capB, got,
     sA, sB,             \* each side's statements sent: the position an acknowledgement names
     leak, refused, cnt
-vars == <<hist, sA, sB, log, regranted, nA, nB, tA, tB, ackA, ackB, rA, rB, a2b, b2a, conn,
+vars == <<hist, sA, sB, log, cred, nA, nB, tA, tB, ackA, ackB, rA, rB, a2b, b2a, conn,
           joinedA, jA, sp, toldCap, joinedB, jB, pos, capB, got, leak, refused, cnt>>
 
 Min(a, b) == IF a < b THEN a ELSE b
@@ -67,11 +78,17 @@ Max(S) == CHOOSE x \in S : \A y \in S : y <= x
 Kind(p) == hist[log[p]]
 Ends(p) == Kind(p) \in {"rot", "cert"}
 HasRot == \E p \in 1..Len(log) : Kind(p) = "rot"
-Ended == HasRot /\ ~regranted
+Ended == HasRot /\ cred # "head"
 \* What A tells B, from what A holds now: whole (NONE), ended (HERE), or today's position cap.
-Cap == IF ~Ended THEN NONE ELSE IF EntryRule THEN HERE ELSE Max({p \in 1..Len(log) : Ends(p)})
+Cap == IF ~Ended THEN NONE
+       ELSE IF EntryRule THEN (IF ClaimServe /\ cred = "claim" THEN WIDE ELSE HERE)
+       ELSE Max({p \in 1..Len(log) : Ends(p)})
+Boxes(p) == Kind(p) = "box" /\ cred = "claim"
 \* What A serves an ended B by its rule.
-Entitled(p) == ~Ended \/ IF EntryRule THEN Ends(p) ELSE p <= Cap
+Entitled(p) == ~Ended \/ IF EntryRule THEN Ends(p) \/ (ClaimServe /\ Boxes(p)) ELSE p <= Cap
+\* What B is owed, from what A holds: what ends its epoch, and what boxes it once it proved
+\* the claim key those boxes carry.
+Owed(p) == ~Ended \/ Ends(p) \/ Boxes(p)
 \* The oracle, from the world's history: an entry written after the rotation that is no end of
 \* B's epoch (content or role entries under the new epoch).
 Forbidden(i) == hist[i] \in {"w", "r"} /\ \E j \in 1..(i - 1) : hist[j] = "rot"
@@ -81,7 +98,7 @@ SharedB == nB # "no" /\ rB = "read"
 Carry(p) == (Entitled(p) \/ ~CapRule) /\ (rA = "read" \/ Kind(p) # "w")
 
 Init ==
-    /\ hist = <<>> /\ log = <<>> /\ regranted = FALSE
+    /\ hist = <<>> /\ log = <<>> /\ cred = "old"
     /\ nA = "read" /\ nB = "read"
     /\ tA = "no" /\ tB = "no" /\ ackA = TRUE /\ ackB = TRUE
     /\ rA = "no" /\ rB = "no"
@@ -106,20 +123,31 @@ SayB(v) ==
 Write(k) ==
     /\ Len(hist) < MaxLog
     /\ k = "rot" => \A i \in 1..Len(hist) : hist[i] # "rot"
+    /\ k = "box" => Regrant /\ \E i \in 1..Len(hist) : hist[i] = "rot"
     /\ hist' = Append(hist, k)
-    /\ UNCHANGED <<log, sA, sB, regranted, nA, nB, tA, tB, ackA, ackB, rA, rB, a2b, b2a, conn,
+    /\ UNCHANGED <<log, sA, sB, cred, nA, nB, tA, tB, ackA, ackB, rA, rB, a2b, b2a, conn,
                    joinedA, jA, sp, toldCap, joinedB, jB, pos, capB, got, leak, refused, cnt>>
 
 \* A logs an entry it lacks, whatever its place in write order.
 Log(i) ==
     /\ \A p \in 1..Len(log) : log[p] # i
     /\ log' = Append(log, i)
-    /\ UNCHANGED <<hist, sA, sB, regranted, nA, nB, tA, tB, ackA, ackB, rA, rB, a2b, b2a, conn,
+    /\ UNCHANGED <<hist, sA, sB, cred, nA, nB, tA, tB, ackA, ackB, rA, rB, a2b, b2a, conn,
                    joinedA, jA, sp, toldCap, joinedB, jB, pos, capB, got, leak, refused, cnt>>
 
+\* B proves its claim key at A's head: A logged an entry boxing it (a Hit by the claim key).
+ProveClaim ==
+    /\ conn /\ HasRot /\ cred = "old"
+    /\ \E p \in 1..Len(log) : Kind(p) = "box"
+    /\ cred' = "claim"
+    /\ UNCHANGED <<hist, sA, sB, log, nA, nB, tA, tB, ackA, ackB, rA, rB, a2b, b2a, conn,
+                   joinedA, jA, sp, toldCap, joinedB, jB, pos, capB, got, leak, refused, cnt>>
+
+\* B took its new epoch from a box it holds and proves a credential of the head: whole again.
 DoRegrant ==
-    /\ Regrant /\ HasRot /\ ~regranted
-    /\ regranted' = TRUE
+    /\ HasRot /\ cred # "head"
+    /\ \E i \in got : hist[i] = "box"
+    /\ cred' = "head"
     /\ UNCHANGED <<hist, sA, sB, log, nA, nB, tA, tB, ackA, ackB, rA, rB, a2b, b2a, conn,
                    joinedA, jA, sp, toldCap, joinedB, jB, pos, capB, got, leak, refused, cnt>>
 
@@ -129,7 +157,7 @@ ToggleA ==
     /\ cnt' = [cnt EXCEPT !.ta = @ + 1]
     /\ joinedA' = (joinedA /\ nA' = "read")
     /\ SayA(nA')
-    /\ UNCHANGED <<hist, sB, log, regranted, nB, tB, ackB, rA, rB, b2a, conn,
+    /\ UNCHANGED <<hist, sB, log, cred, nB, tB, ackB, rA, rB, b2a, conn,
                    jA, sp, toldCap, joinedB, jB, pos, capB, got, leak, refused>>
 
 \* B's naming moves; dropping S forgets it, widening from stub to read starts again.
@@ -143,7 +171,7 @@ ToggleB(v) ==
           /\ got' = IF forget THEN {} ELSE got
           /\ joinedB' = (joinedB /\ v # "no" /\ ~widen)
     /\ SayB(v)
-    /\ UNCHANGED <<hist, sA, log, regranted, nA, tA, ackA, rA, rB, a2b, conn,
+    /\ UNCHANGED <<hist, sA, log, cred, nA, tA, ackA, rA, rB, a2b, conn,
                    joinedA, jA, sp, toldCap, jB, capB, leak, refused>>
 
 Drop ==
@@ -155,11 +183,11 @@ Drop ==
     /\ toldCap' = NONE /\ capB' = NONE
     /\ tA' = IF ackA \/ ~Resend THEN tA ELSE "?"
     /\ tB' = IF ackB \/ ~Resend THEN tB ELSE "?"
-    /\ UNCHANGED <<hist, sA, sB, log, regranted, nA, nB, ackA, ackB, rA, rB, jA, sp, jB, pos, got, leak, refused>>
+    /\ UNCHANGED <<hist, sA, sB, log, cred, nA, nB, ackA, ackB, rA, rB, jA, sp, jB, pos, got, leak, refused>>
 
 Connect ==
     /\ ~conn /\ conn' = TRUE
-    /\ UNCHANGED <<hist, sA, sB, log, regranted, nA, nB, tA, tB, ackA, ackB, rA, rB, a2b, b2a,
+    /\ UNCHANGED <<hist, sA, sB, log, cred, nA, nB, tA, tB, ackA, ackB, rA, rB, a2b, b2a,
                    joinedA, jA, sp, toldCap, joinedB, jB, pos, capB, got, leak, refused, cnt>>
 
 \* ---- A ----
@@ -167,14 +195,14 @@ TellA ==
     /\ conn /\ tA # nA
     /\ a2b' = Append(a2b, [t |-> "stmt", v |-> nA, s |-> sA + 1])
     /\ tA' = nA /\ ackA' = FALSE /\ sA' = sA + 1
-    /\ UNCHANGED <<hist, sB, log, regranted, nA, nB, tB, ackB, rA, rB, b2a, conn,
+    /\ UNCHANGED <<hist, sB, log, cred, nA, nB, tB, ackB, rA, rB, b2a, conn,
                    joinedA, jA, sp, toldCap, joinedB, jB, pos, capB, got, leak, refused, cnt>>
 
 TellCap ==
     /\ conn /\ toldCap # Cap
     /\ a2b' = Append(a2b, [t |-> "cap", v |-> Cap])
     /\ toldCap' = Cap
-    /\ UNCHANGED <<hist, sA, sB, log, regranted, nA, nB, tA, tB, ackA, ackB, rA, rB, b2a, conn,
+    /\ UNCHANGED <<hist, sA, sB, log, cred, nA, nB, tA, tB, ackA, ackB, rA, rB, b2a, conn,
                    joinedA, jA, sp, joinedB, jB, pos, capB, got, leak, refused, cnt>>
 
 Serve ==
@@ -184,7 +212,7 @@ Serve ==
        /\ a2b' = Append(a2b, [t |-> "ev", j |-> jA, p |-> p, c |-> Carry(p)])
        /\ sp' = p
        /\ leak' = (leak \/ (Carry(p) /\ Ended /\ Forbidden(log[p])))
-    /\ UNCHANGED <<hist, sA, sB, log, regranted, nA, nB, tA, tB, ackA, ackB, rA, rB, b2a, conn,
+    /\ UNCHANGED <<hist, sA, sB, log, cred, nA, nB, tA, tB, ackA, ackB, rA, rB, b2a, conn,
                    joinedA, jA, toldCap, joinedB, jB, pos, capB, got, refused, cnt>>
 
 RecvA ==
@@ -206,7 +234,7 @@ RecvA ==
                     /\ UNCHANGED <<hist, rA, ackA, a2b, refused>>
                ELSE /\ a2b' = Append(a2b, [t |-> "refused", j |-> m.j])
                     /\ UNCHANGED <<hist, rA, ackA, joinedA, jA, sp, refused>>
-    /\ UNCHANGED <<hist, sA, sB, log, regranted, nA, nB, tA, tB, ackB, rB, conn, toldCap,
+    /\ UNCHANGED <<hist, sA, sB, log, cred, nA, nB, tA, tB, ackB, rB, conn, toldCap,
                    joinedB, jB, pos, capB, got, leak, cnt>>
 
 \* ---- B ----
@@ -214,15 +242,16 @@ TellB ==
     /\ conn /\ tB # nB
     /\ b2a' = Append(b2a, [t |-> "stmt", v |-> nB, s |-> sB + 1])
     /\ tB' = nB /\ ackB' = FALSE /\ sB' = sB + 1
-    /\ UNCHANGED <<hist, sA, log, regranted, nA, nB, tA, ackA, rA, rB, a2b, conn,
+    /\ UNCHANGED <<hist, sA, log, cred, nA, nB, tA, ackA, rA, rB, a2b, conn,
                    joinedA, jA, sp, toldCap, joinedB, jB, pos, capB, got, leak, refused, cnt>>
 
 Join ==
     /\ conn /\ SharedB /\ ~joinedB
+    /\ capB = NONE \/ EndedJoin
     /\ tB = nB \/ ~TellFirst
     /\ jB' = jB + 1 /\ joinedB' = TRUE
     /\ b2a' = Append(b2a, [t |-> "join", j |-> jB + 1, p |-> pos])
-    /\ UNCHANGED <<hist, sA, sB, log, regranted, nA, nB, tA, tB, ackA, ackB, rA, rB, a2b, conn,
+    /\ UNCHANGED <<hist, sA, sB, log, cred, nA, nB, tA, tB, ackA, ackB, rA, rB, a2b, conn,
                    joinedA, jA, sp, toldCap, pos, capB, got, leak, refused, cnt>>
 
 RecvB ==
@@ -238,10 +267,14 @@ RecvB ==
                /\ ackB' = (ackB \/ m.s = sB)
                /\ UNCHANGED <<hist, rB, b2a, joinedB, pos, capB, got>>
             [] m.t = "cap" ->
-               LET rise == capB # NONE /\ (m.v = NONE \/ (m.v # HERE /\ m.v > capB)) IN
-               /\ capB' = IF m.v = HERE THEN pos ELSE m.v
-               /\ pos' = IF m.v # NONE /\ CapHold THEN Min(pos, m.v) ELSE pos
-               /\ joinedB' = (joinedB /\ ~(rise /\ CapRejoin))
+               LET stand == m.v \in {HERE, WIDE}
+                   rise == capB # NONE /\ (m.v = NONE \/ (~stand /\ m.v > capB))
+                   \* told ended again while standing: joined again from where it stands
+                   again == capB # NONE /\ stand /\ WidenRejoin
+               IN
+               /\ capB' = IF stand THEN (IF capB # NONE THEN capB ELSE pos) ELSE m.v
+               /\ pos' = IF m.v # NONE /\ ~stand /\ CapHold THEN Min(pos, m.v) ELSE pos
+               /\ joinedB' = (joinedB /\ ~(rise /\ CapRejoin) /\ ~again /\ (EndedJoin \/ ~stand))
                /\ UNCHANGED <<hist, rB, ackB, b2a, got>>
             [] m.t = "ev" ->
                IF joinedB /\ m.j = jB
@@ -252,14 +285,14 @@ RecvB ==
             [] m.t = "refused" ->
                UNCHANGED <<hist, rB, ackB, b2a, joinedB, pos, capB, got>>
     /\ refused' = (refused \/ (Head(a2b).t = "refused" /\ Head(a2b).j = jB /\ joinedB /\ SharedB))
-    /\ UNCHANGED <<hist, sA, sB, log, regranted, nA, nB, tA, tB, ackA, rA, conn,
+    /\ UNCHANGED <<hist, sA, sB, log, cred, nA, nB, tA, tB, ackA, rA, conn,
                    joinedA, jA, sp, toldCap, jB, leak, cnt>>
 
 Honest == TellA \/ TellCap \/ Serve \/ RecvA \/ TellB \/ Join \/ RecvB
 World ==
     \/ \E k \in Kinds : Write(k)
     \/ \E i \in 1..Len(hist) : Log(i)
-    \/ DoRegrant \/ ToggleA \/ \E v \in {"no", "stub", "read"} : ToggleB(v)
+    \/ ProveClaim \/ DoRegrant \/ ToggleA \/ \E v \in {"no", "stub", "read"} : ToggleB(v)
     \/ Drop \/ Connect
 Next == Honest \/ World
 Spec == Init /\ [][Next]_vars
@@ -277,7 +310,9 @@ JoinsBounded == jB < MaxJoin
 Quiet == conn /\ ~ENABLED Honest
 \* Quiet, both sides compute one shared set.
 Agree == Quiet => (SharedA = SharedB)
-\* Quiet and shared, B holds every event A holds it entitled to, of its class.
+\* Quiet and shared, B holds every event A holds it owed (the position rule: entitled to by
+\* that rule), of its class.
+Due(p) == IF EntryRule THEN Owed(p) ELSE Entitled(p)
 Complete == (Quiet /\ SharedB) =>
-    \A p \in 1..Len(log) : (Entitled(p) /\ (nB = "read" \/ Kind(p) # "w")) => log[p] \in got
+    \A p \in 1..Len(log) : (Due(p) /\ (nB = "read" \/ Kind(p) # "w")) => log[p] \in got
 ====

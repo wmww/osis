@@ -360,11 +360,12 @@ impl Streams {
     }
 
     /// Whether the source on `conn` is caught up on S (spec/sync-status.md §1): this side's
-    /// stream of S there at the stream, its last reply the end, no gap, no reply or push of S in
-    /// hand and no Pull out (spec/sync-streams.md §4; `SN_rearm`), and the peer followed this
-    /// side's stream with every event of S logged here pushed and reported applied.
+    /// stream of S there at the stream or standing ended (the source serves it nothing more than
+    /// it pushes), its last reply the end, no gap, no reply or push of S in hand and no Pull out
+    /// (spec/sync-streams.md §4; `SN_rearm`), and the peer followed this side's stream with
+    /// every event of S logged here pushed and reported applied.
     pub fn caught_up(&self, conn: ConnId, s: &Unit) -> bool {
-        self.caught.contains(&conn) && !self.busy.contains(&(conn, *s)) && self.pull.get(&conn).is_some_and(|p| self.places.get(&p.src).is_some_and(|pl| pl.at_stream.contains(s) && !pl.joining.contains_key(s)))
+        self.caught.contains(&conn) && !self.busy.contains(&(conn, *s)) && self.pull.get(&conn).is_some_and(|p| (p.stands(s) && !p.joining(s)) || self.places.get(&p.src).is_some_and(|pl| pl.at_stream.contains(s) && !pl.joining.contains_key(s)))
     }
 
     /// The place (`pull_seq`) of the Pull whose reply S's caught up on `conn` rests on: none

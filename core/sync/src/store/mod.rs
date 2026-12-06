@@ -930,6 +930,15 @@ impl Store {
         self.lock().read(|t, _| claims::pages_of(t, s, b))
     }
 
+    /// Whether entry `b` of S, or the entry whose blocks name it where it is a claim page, carries
+    /// claim key `k` (`claims::carries`).
+    pub fn carries_claim(&self, s: &Unit, b: &BlobId, k: &[u8; 32]) -> Result<bool> {
+        self.lock().read(|t, _| {
+            let b = claims::page_owner(t, s, b)?.unwrap_or(*b);
+            claims::carries(t, s, &b, k)
+        })
+    }
+
     /// The entry of S whose blocks name claim page `p`, if one is indexed here.
     pub fn page_owner(&self, s: &Unit, p: &BlobId) -> Result<Option<BlobId>> {
         self.lock().read(|t, _| claims::page_owner(t, s, p))

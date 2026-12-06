@@ -3132,7 +3132,9 @@ impl Opens {
             },
             (Some(a), Some(b)) => {
                 self.member_changed(rid, &s);
-                if let Some(c) = conn.filter(|_| a.ended != b.ended) {
+                // ended, a credential replaced widens what it is served (the holder its claim key
+                // proves): told as a change of ended (spec/sync-streams.md §4 Ended members)
+                if let Some(c) = conn.filter(|_| a.ended != b.ended || (b.ended.is_some() && a.by != b.by)) {
                     moved.push(Moved::Ended(c, s));
                 }
             }

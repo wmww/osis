@@ -340,13 +340,16 @@ instances=(
   "netopen net MCOpen ON_dialer.cfg fail:Safe"     # negative control: the dialer trusts the key it dialed
   "netopen net MCOpen ON_class.cfg fail:ClassRight" # negative control: the class from the credential
   "netopen net MCOpen ON_noclaim.cfg fail:temporal" # negative control: no claims, a holder granted later never opens
-  "netmember net NetMember M_cap.cfg pass"          # notes/opens-design.md: ended service by entry (removal logged in any order, regrant, drop)
+  "netmember net NetMember M_cap.cfg pass"          # notes/opens-design.md: ended service by entry: what ends the epoch, what boxes B once its claim is proven (removal logged in any order, regrant, drop)
   "netmember net NetMember M_member.cfg pass"       # ... membership a function of replicated statements (toggles, stub widening, resend)
   "netmember net NetMember MN_caphold.cfg fail:Complete"   # negative control: the requester follows the cursor while ended
   "netmember net NetMember MN_caprejoin.cfg fail:Complete" # negative control: no join again once whole
   "netmember net NetMember MN_capfirst.cfg fail:Complete"  # negative control: an end told after stream messages passing it
   "netmember net NetMember MN_cap.cfg fail:Safe"           # negative control: no ended service, a removed holder served what was written after
   "netmember net NetMember MN_poscap.cfg fail:Safe"        # negative control: the position rule (a ceiling in receipt order)
+  "netmember net NetMember MN_claimserve.cfg fail:Complete" # negative control: no entry boxing an ended member served: granted again, it never takes its epoch
+  "netmember net NetMember MN_endedjoin.cfg fail:Complete"  # negative control: a member told ended is not joined (ended before its join)
+  "netmember net NetMember MN_widenrejoin.cfg fail:Complete" # negative control: no join again when told ended again (a box logged before the claim)
   "netmember net NetMember MN_tellfirst.cfg fail:NoRefusal" # negative control: acting before stating a change
   "netmember net NetMember MN_resend.cfg fail:Agree"       # negative control: a statement lost with its connection not sent again
   "netmember net NetMember MN_instant.cfg fail:Complete"   # negative control: a change stated only later

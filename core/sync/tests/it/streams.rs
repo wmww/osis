@@ -1997,6 +1997,9 @@ fn an_ended_member_stands_and_goes_on_from_there_spec_sync_streams_4() {
     assert!(!knows(&p.b, p.b.src(), s, late), "nothing but what ends its epoch");
     assert!(knows(&p.b, p.b.src(), s, rotation), "what ends its epoch, whatever its position");
     assert!(p.b.streams.caught_up(C, &t));
+    // spec/sync-status.md §1: standing ended, a serves it nothing more (failed while only a
+    // member at the stream counted: a pass waiting on a source serving it ended never ended)
+    assert!(p.b.streams.caught_up(C, &s), "standing ended is caught up");
     set_ended(&mut p, s, false);
     p.run();
     assert!(p.sent_by_b(41).iter().any(|m| matches!(m, Msg::Pull(q) if matches!(q.joins.as_slice(), [(z, Some(_))] if *z == s.name()))), "joined again from where it stood");
@@ -2026,6 +2029,69 @@ fn a_join_merged_while_ended_is_told_it_spec_sync_streams_4() {
     set_ended(&mut p, s, false);
     p.run();
     assert!(knows(&p.b, p.b.src(), s, late), "what it was not served, taken once whole");
+}
+
+// spec/sync-streams.md §4 (Ended members: standing, a member is still joined from where it
+// stands), NetMember MN_endedjoin: S joins while b's Pull joining U is out, and a tells S ended
+// before b's join of S goes; b still joins S from where it stands and takes the rotation, logged
+// below b's stream cursor (failed while a member told ended dropped its join: a removed node
+// that reconnected was never served its removal).
+#[test]
+fn a_member_told_ended_before_its_join_is_joined_spec_sync_streams_4() {
+    let (s, t, u) = (sid(1), sid(2), sid(3));
+    let mut p = Pair::sharing(&[t]);
+    for x in [s, u] {
+        p.a.hold(x, Holding::Read);
+        p.b.hold(x, Holding::Read);
+    }
+    let rotation = p.a.log(s, 100);
+    p.a.table.ending.insert(rotation);
+    p.a.log(t, 101);
+    p.run();
+    p.join(u);
+    p.run_with(|ab, m| !ab && m.kind() == 41);
+    p.join(s);
+    set_ended(&mut p, s, true);
+    p.run_with(|ab, m| !ab && m.kind() == 41);
+    assert!(p.sent_by_a(43).iter().any(|m| matches!(m, Msg::Stream(st) if st.events.iter().any(|(n, e)| *n == s.name() && matches!(e, Event::Ended(true))))), "told before b's join of S");
+    p.release();
+    p.run();
+    assert!(knows(&p.b, p.b.src(), s, rotation), "the rotation ending its epoch, below b's cursor");
+    assert!(p.b.streams.caught_up(C, &s));
+}
+
+// spec/sync-streams.md §4 (Ended members: told ended again when what it is served widens, b joins
+// again from where it stands), NetMember MN_widenrejoin: an entry a pushed past b while it was
+// not b's (a re-seal boxing b's holder, logged before b proved its claim key) becomes b's; a
+// tells S ended again and b takes it by joining again from where it stands, its stored position
+// standing still (failed while a told ended again was taken as nothing new).
+#[test]
+fn an_ended_member_served_more_joins_again_spec_sync_streams_4() {
+    let (s, t) = (sid(1), sid(2));
+    let mut p = Pair::sharing(&[s, t]);
+    p.a.log(s, 100);
+    p.run();
+    set_ended(&mut p, s, true);
+    let boxing = p.a.log(s, 101);
+    let late = p.a.log(s, 102);
+    p.a.log(t, 103);
+    p.run();
+    assert!(!knows(&p.b, p.b.src(), s, boxing), "not b's yet");
+    p.a.table.ending.insert(boxing);
+    set_ended(&mut p, s, true);
+    p.run();
+    assert!(knows(&p.b, p.b.src(), s, boxing), "b's now, below b's cursor");
+    assert!(!knows(&p.b, p.b.src(), s, late));
+    // the join's reply moved nothing of where S stands, though T's traffic moves b's stream on:
+    // after a restart, whole, b joins S from where it stood
+    p.a.log(t, 104);
+    p.run();
+    p.b.restart_all(7);
+    p.a.streams.closed(C);
+    p.join(s);
+    p.join(t);
+    p.run();
+    assert!(knows(&p.b, p.b.src(), s, late), "whole again, b joins from where it stood");
 }
 
 // spec/sync-streams.md §4 (Bodies: the rest of an answered Fetch is asked before what came is

@@ -8,7 +8,7 @@ use crate::types::Unit;
 use super::{Ctx, Streams};
 use crate::opens::Reported;
 use crate::store::Members;
-use crate::types::{ConnId, Cursor, Entry, Holding, Position, Result, SourceClass};
+use crate::types::{ConnId, Credential, Cursor, Entry, Holding, Position, Result, SourceClass};
 use osis_base::BlobId;
 use osis_proto::limits::{REPLY_BUDGET, REPORT_WINDOW};
 use osis_proto::msg::stream_event_len;
@@ -286,20 +286,22 @@ fn ended(ctx: &Ctx, conn: ConnId, s: &Unit) -> bool {
 }
 
 /// Whether entry `e` of S is shown the peer on `conn`: to an ended member, an ending entry of its
-/// epoch alone (spec/sync-opens.md §6), judged by what the entry is, never where it sits in the
-/// log; to one held as a stub, a role entry alone (`role_entry`).
+/// epoch or one carrying the claim key it proved alone (spec/sync-opens.md §6), judged by what the
+/// entry is, never where it sits in the log; to one held as a stub, a role entry alone
+/// (`role_entry`).
 fn shown(ctx: &mut Ctx, conn: ConnId, s: &Unit, e: &Entry) -> bool {
-    match ctx.shared.members(conn).get(s) {
+    match ctx.shared.members(conn).get(s).map(|m| (m.ended, m.by, m.class)) {
         // Invariant: an ended member is served nothing but the entries ending its epoch, each
-        // wrapped under an epoch it holds: what it is served depends on no position, so neither
-        // this node's arrival order nor when it judged the open lets later writes through
-        Some(m) => match m.ended {
-            Some(crate::opens::Ended(Some((role, epoch)))) => ctx.ground.ends_epoch(s, role, &epoch, &e.blob),
-            Some(crate::opens::Ended(None)) => false,
-            None if m.class == SourceClass::Stub => role_entry(ctx, s, e),
-            None => true,
-        },
-        None => true,
+        // wrapped under an epoch it holds, and those boxing the holder whose claim key it proved
+        // (a claim key at the head here: nothing written after a holder's removal boxes it):
+        // what it is served depends on no position, so neither this node's arrival order nor
+        // when it judged the open lets later writes through
+        Some((Some(crate::opens::Ended(at)), by, _)) => {
+            at.is_some_and(|(role, epoch)| ctx.ground.ends_epoch(s, role, &epoch, &e.blob))
+                || matches!(by, Credential::ClaimKey(k) if ctx.store.carries_claim(s, &e.blob, &k).unwrap_or(false))
+        }
+        Some((None, _, SourceClass::Stub)) => role_entry(ctx, s, e),
+        _ => true,
     }
 }
 
