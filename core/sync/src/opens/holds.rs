@@ -22,12 +22,16 @@ pub fn named(proven: &Proven) -> Named {
 
 /// How this node holds unit S (spec/sync-opens.md §4 Finding units): its class there, the
 /// sharing points whose open covers S's thing, each with its effective role there, and those
-/// whose open covers S's thing for a peer following it as a stub (spec/sync-opens.md §4 Covers).
+/// whose open covers S's thing for a peer following it as a stub (spec/sync-opens.md §4 Covers),
+/// and whether the public holds a role on S's thing by the rosters here (`Engine::answers_head`
+/// with nothing proven: a peer's ask of the thing is then answered with no open, spec/sync-opens.md
+/// §4 Wanted).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Naming {
     pub holding: Holding,
     pub covering: Arc<BTreeMap<Tid, Role>>,
     pub stub_covering: Arc<BTreeSet<Tid>>,
+    pub public: bool,
 }
 
 impl Naming {
@@ -41,6 +45,14 @@ impl Naming {
         for p in self.stub_covering.iter() {
             h.update(p.as_bytes());
         }
+        h.finalize()
+    }
+
+    /// What opens settles a unit by (`Holds::due`): `digest`, the held-set log's, and `public`,
+    /// which moves no log entry (it changes nothing named within an open) but answers asks.
+    pub fn settled(&self) -> [u8; 32] {
+        let mut h = osis_base::hash::Hasher::new();
+        h.update(&self.digest()).update(&[u8::from(self.public)]);
         h.finalize()
     }
 }
@@ -247,7 +259,9 @@ fn node_naming(cx: &mut Cx, s: &Unit) -> Option<Naming> {
     // a failed read covers nothing
     let covering = cx.engine.covering(s).unwrap_or_default();
     let stub_covering = if s.is_kept() { Arc::default() } else { cx.engine.stub_covering(s).unwrap_or_default() };
-    Some(Naming { holding, covering, stub_covering })
+    // a failed read answers nothing
+    let public = s.kind == osis_blob::UnitKind::Thing && cx.engine.answers_head(s, &[]).unwrap_or(false);
+    Some(Naming { holding, covering, stub_covering, public })
 }
 
 /// S's credentials as the engine (read) or `unread` (kept unread) gives them.
@@ -315,7 +329,7 @@ impl Holds for NodeHolds<'_, '_> {
         }
         for s in self.fx.naming.due() {
             let cx = &mut *self.cx;
-            if self.fx.naming.settle(&s, || node_naming(cx, &s).map(|n| n.digest())).is_some() {
+            if self.fx.naming.settle(&s, || node_naming(cx, &s).map(|n| n.settled())).is_some() {
                 out.units.push(s);
                 touched.insert(s);
             }

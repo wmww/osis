@@ -275,3 +275,17 @@ fn a_history_is_a_function_of_its_seed() {
         assert!(has, "no {name} step");
     }
 }
+
+// spec/sync-opens.md §4 (Wanted; Asks: an ask is answered once the peer comes to share it):
+// node 2 holds node 0's thing by a strong and names it wanted; node 0's account gives node 2's
+// sync, untold, which answers nothing (a grant its holder was not told of is found by no one);
+// a run later it gives the public read. Node 0 answers the kept ask then, the public now holding
+// a role on the thing, and node 2 reads it (failed: asks were answered only when an open or how
+// the node holds the thing moved, so the ask waited for good).
+#[test]
+fn an_ask_is_answered_once_the_public_comes_to_hold_a_role_spec_sync_opens_4() {
+    use crate::harness::script::*;
+    let mut w = holds_on(0, 3, 3, &[New(0), Run, Strong(2, None, 0), Give(0, 0, Holder::Node(2), Syncs), Run, Give(0, 0, Holder::Public, Reads)], String::new(), false);
+    let t = w.history.things[0].0;
+    assert!(crate::harness::history::reads(w.engine(2), &t).value.is_some(), "node 2 reads thing 0");
+}

@@ -1699,8 +1699,9 @@ impl Opens {
 
     /// How this node holds S moved to `now` (none: S left the sync set); `shredded`: S's rows
     /// went meanwhile, so S left this node whatever `now` is. S's members are judged again in
-    /// every record holding them, and S is named within each open on a connection that now
-    /// covers it and does not share it there (spec/sync-opens.md §4 Changes).
+    /// every record holding them, S is named within each open on a connection that now
+    /// covers it and does not share it there (spec/sync-opens.md §4 Changes), and the peers'
+    /// asks of S's thing are answered where they now can be (Asks).
     fn moved_naming(&mut self, ctx: &mut Ctx, s: Unit, now: Option<Naming>, shredded: bool, moved: &mut Vec<Moved>) {
         if shredded || now.is_none() {
             self.left(ctx, s, moved);
@@ -2368,7 +2369,7 @@ impl Opens {
             let covered = r.opens.iter().find(|(p, o)| o.until.is_none() && n.stub_covering.contains(*p)).map(|(p, _)| *p);
             let chain = ctx.holds.chain(&s.tid);
             let first = chain.last().copied().unwrap_or(s.tid);
-            let Some(p) = covered.or_else(|| ctx.holds.answers_head(&s.tid, &Proven::default()).then_some(first)) else { continue };
+            let Some(p) = covered.or_else(|| n.public.then_some(first)) else { continue };
             items.push((a, p, chain));
         }
         if items.is_empty() {

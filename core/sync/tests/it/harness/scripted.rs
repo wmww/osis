@@ -173,7 +173,7 @@ impl Table {
 /// A unit's naming as `covering` gives it: covered for a stub peer by those at sync or above.
 fn naming(holding: Holding, covering: BTreeMap<Tid, osis_base::Role>) -> Naming {
     let stub_covering = Arc::new(covering.iter().filter(|(_, r)| **r >= osis_base::Role::Sync).map(|(p, _)| *p).collect());
-    Naming { holding, covering: Arc::new(covering), stub_covering }
+    Naming { holding, covering: Arc::new(covering), stub_covering, public: false }
 }
 
 impl Holds for Table {
@@ -194,11 +194,13 @@ impl Holds for Table {
         self.creds.iter().find(|(s, _)| s.tid == *p).map(|(_, c)| c.clone())
     }
     fn naming(&mut self, s: &Unit) -> Option<Naming> {
-        if let Some(n) = self.units.get(s) {
-            return Some(n.clone());
-        }
-        let c = self.creds.get(s)?;
-        Some(naming(c.holding?, BTreeMap::from([(s.tid, osis_base::Role::Admin)])))
+        let n = match self.units.get(s) {
+            Some(n) => n.clone(),
+            None => naming(self.creds.get(s)?.holding?, BTreeMap::from([(s.tid, osis_base::Role::Admin)])),
+        };
+        // the public holds a role on S's thing where Head of it is answered
+        let public = s.kind == osis_blob::UnitKind::Thing && self.heads_answered.iter().any(|x| x.tid == s.tid);
+        Some(Naming { public, ..n })
     }
     fn named(&mut self, proven: &Proven) -> osis_store::Named {
         proven.named.clone()
