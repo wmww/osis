@@ -438,10 +438,12 @@ fn one_stamped_copy_per_delta_spec_sync_deposits_2() {
 // standing at the new head with no write key for it, writes: its entry goes to node 1 (keeping S
 // unread) deposited. Node 0 comes back beside node 1 alone: it takes the deposit and promotes it
 // (stamped in its store under the new head), and node 1 takes the stamped entry in place of the
-// deposit (what readers pull).
+// deposit (what readers pull). §2 Clearing: junk deposits past the bounds in node 0's store,
+// expiring after the deposit, are cleared, never the one it opened as a commit it promotes.
 #[test]
 fn a_writer_promotes_a_deposit_spec_sync_deposits_2() {
     use crate::harness::history::{Gives, three, value_ak};
+    use osis_base::format::DEPOSITS_WAITING;
     use osis_base::{Role, Value};
     use osis_engine::Mutation;
     let (mut w, t, s) = three(Gives::Writes, 1);
@@ -467,8 +469,18 @@ fn a_writer_promotes_a_deposit_spec_sync_deposits_2() {
     let entry = |w: &crate::harness::World, i: usize| blobs.iter().find_map(|b| w.store(i).entry(&s, b).unwrap());
     assert!(entry(&w, 1).is_some_and(|e| e.deposited), "deposited at node 1: {:?}", entry(&w, 1));
     w.power_off(2);
+    let junk: Vec<BlobId> = (0..DEPOSITS_WAITING as u64 + 8)
+        .map(|i| {
+            let (b, bytes) = blob(i, 8, Some(u64::MAX / 2));
+            let e = Entry { blob: b, wrap: [0; osis_crypto::WRAP_LEN], stamp: None, deposited: true, own: false, role: false, class: Class::Durable, expires: Some(Time(u64::MAX / 2)) };
+            w.store(0).clone().log(&s, e, Some(bytes), None).unwrap();
+            b
+        })
+        .collect();
     w.power_on(0);
     w.run();
+    let kept = junk.iter().filter(|b| w.store(0).entry(&s, b).unwrap().is_some()).count();
+    assert!(kept <= DEPOSITS_WAITING, "node 0 clears junk past the bound: {kept} kept");
     assert!(w.engine(0).holds_commit(&c), "node 0 took it from the deposit");
     assert!(entry(&w, 0).is_some_and(|e| e.stamp.is_some() && !e.deposited), "node 0 promoted it: {:?}", entry(&w, 0));
     assert!(entry(&w, 1).is_some_and(|e| e.stamp.is_some() && !e.deposited), "node 1 holds it stamped: {:?}", entry(&w, 1));

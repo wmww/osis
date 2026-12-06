@@ -300,12 +300,14 @@ fn judge(engine: &mut Engine, store: &Store, taken: &mut BTreeSet<Key>, k: &Key)
     if !e.deposited {
         return Ok(Act::Nothing);
     }
-    let holding = store.holding(s);
-    // an own deposit is offered until stamped (read stamps it once this node writes S's head)
-    if e.own && holding.is_some() {
+    // an own deposit is offered until stamped (read stamps it once this node writes S's head) or
+    // gone: also after S's holding went, until its shred (spec/sync-deposits.md §1 Sending; with
+    // no source of S connected, it goes nowhere)
+    if e.own {
         return Ok(Act::Offer);
     }
-    // a peer's deposit (an own one here holds no S) under a read S: opened as any entry a reader
+    let holding = store.holding(s);
+    // a peer's deposit under a read S: opened as any entry a reader
     // takes, whether or not this node writes S (spec/sync-deposits.md §1 Who takes it: a stamp
     // arriving later for its bytes fetches nothing); where it writes S, whether read promotes it
     if holding.is_some_and(Holding::opens)
