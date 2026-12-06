@@ -7,7 +7,7 @@
 - Identity and authorization come only from proofs on the connection (spec/sync-opens.md §2) and from verified data; a stream's `Deleted`, a refusal and a head the peer names are its word only.
 - Bad bytes are ignored; no peer input causes unbounded allocation, work, storage or diagnostics (spec/wire.md §12).
 - A filter breaking spec/wire.md §11.2 Beacons is answered Error 2 and closes the connection. One test pass in flight per peer.
-- Records, Resume, Beacons, Pull and Members floods are bounded by message size, `max_reply`, `RECORD_BUDGET` and the shared set; only a peer that proved a thing makes a record.
+- Records, Resume, Beacons, Pull and Units floods are bounded by message size, `max_reply`, `RECORD_BUDGET` and the shared set; only a peer that proved a thing makes a record.
 - An ephemeral commit is room-checked whole before any decode and waits only once its signature checks.
 - Unstamped entries a peer brings count against its peer budget (spec/sync-store.md §5); deposits against the deposit budget (spec/sync-deposits.md §1).
 - Nothing reads a clock above the transport: a skewed peer affects only its own writes.
@@ -27,7 +27,7 @@
 - A node removed from an account still proves its node thing and claims its path through the account; a verifier not yet holding the removal counts the claim (spec/sync-opens.md §2).
 - A thing the public reads (spec/permissions.md §1) is read by every party that holds its unit or a unit carrying it, stores included: the public's claim key at the head is shown to anyone holding the unit. Once the public is removed, a party that held an epoch only by the public's claim is served up to that epoch's end, what that epoch reads.
 - A peer proving a role on S's thing, a removed holder whose removal the node does not hold yet among them, learns S's path from Head and each move of its head or head claim keys from HeadMoved, whether S is open there or not.
-- A peer can force work linear in its filter per small message (each additions page re-sorts and tests; a Hit then Lost re-tests); there is no rate limit.
+- A peer can force work linear in its filter per small message (each additions page re-sorts and tests); there is no rate limit.
 - A peer can refuse role entries or hold requests open: what waits on it there (deletes, logging again) waits, the stall rule closes the connection (spec/sync-streams.md §1), and other sources are unaffected.
 - A writer may stamp any entry as a role entry past the caps (spec/sync-store.md §6 Role entries). Anyone able to deposit can fill the deposit budget while no writer is online (spec/sync.md §2 Unread data).
 - A current writer of S's thing can delete any entry of S at a node keeping S unread (spec/sync-store.md §6 Delete), until that node holds the rotation its lowering causes; its holders log each back once per change of ground (spec/sync-judgement.md §3), and what a reader holds is not lost.

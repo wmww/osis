@@ -1464,16 +1464,9 @@ impl Store {
     }
 
     /// The position entry `b` of S was first logged at, while the log holds it: what a member
-    /// ended at `until` may still fetch (spec/sync-streams.md §4).
+    /// with a ceiling may still fetch (spec/sync-streams.md §4).
     pub fn first_logged(&self, s: &Unit, b: &BlobId) -> Result<Option<Position>> {
         self.lock().read(|t, _| Ok(t.log_entry_first(s, b)?))
-    }
-
-    /// Whether an event of S lies after `after` (from the start with none) and at or below
-    /// `until`: what an ended member at `after` is still to be served (spec/sync-opens.md §6).
-    /// Costs one index read.
-    pub fn logged_within(&self, s: &Unit, after: Option<&Cursor>, until: Position) -> Result<bool> {
-        self.lock().read(|t, _| Ok(t.log_read_sync(s, after.map(Vec::as_slice), 1)?.events.first().is_some_and(|e| e.pos <= until)))
     }
 
     /// The position of S's head event in the log (none: no head logged).

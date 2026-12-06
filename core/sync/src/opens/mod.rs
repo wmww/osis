@@ -48,7 +48,7 @@ use crate::store::{Source, Store};
 use crate::types::{ConnId, Credential, Cursor, Cx, Holding, Position, RecordId, Result, SourceClass, UnitName};
 use crate::unread::Unread;
 use cred::{Bind, Shown, Tested, beacon_of};
-use holds::{Creds, Holds, Naming, NodeHolds};
+use holds::{Creds, Holds, Naming, NodeHolds, Until};
 pub use holds::named;
 use osis_store::Named;
 use osis_base::{Mono, Role, Tid};
@@ -919,6 +919,16 @@ impl Adm {
 /// while the head sync key its claim was bound to is the head (with no head here, as any
 /// credential), so gaining P's secrets raises it by testing and never ends it; any other by its
 /// credential (`Adm::of_head`).
+/// Open `o` of P's ceiling now, `was` the one it had (spec/sync-opens.md §6): where the entries
+/// ending its epoch stand, rising as one is logged later; with none read here, the ceiling it
+/// ended at, never raised by a later head event or a log that moved on.
+fn ceiling_now(ctx: &mut Ctx, p: &Tid, o: &Open, was: Option<Position>) -> Position {
+    match ctx.holds.until(p, &o.by, o.bound) {
+        Until::Ending(at) => at,
+        Until::Now(at) => was.unwrap_or(at),
+    }
+}
+
 fn open_of_head(adm: &Adm, o: &Open) -> bool {
     match o.by {
         Credential::ClaimKey(_) => o.bound.is_some() && adm.head.is_none_or(|h| o.bound == Some(h)),
@@ -1776,8 +1786,8 @@ impl Opens {
         }
         self.ceilings_at = end;
         for (rid, p) in self.ended.clone() {
-            let Some(by) = self.records.get(&rid).and_then(|r| r.opens.get(&p)).map(|o| o.by) else { continue };
-            let at = ctx.holds.until(&p, &by);
+            let Some(o) = self.records.get(&rid).and_then(|r| r.opens.get(&p)).cloned() else { continue };
+            let at = ceiling_now(ctx, &p, &o, o.ceiling);
             self.set_ceiling(ctx, rid, p, Some(at), moved);
         }
     }
@@ -3700,7 +3710,7 @@ impl Opens {
         if let Some(x) = r.opens.get(&p).filter(|x| x.level >= o.level) {
             let Some(was) = x.ceiling else { return false };
             let Some(adm) = self.admissible(&p) else { return false };
-            let ceiling = (!open_of_head(&adm, &o)).then(|| ctx.holds.until(&p, &o.by));
+            let ceiling = (!open_of_head(&adm, &o)).then(|| ceiling_now(ctx, &p, &o, None));
             if ceiling.is_some_and(|c| c <= was) {
                 return false;
             }
@@ -3786,7 +3796,7 @@ impl Opens {
             self.close_open(ctx, rid, p, moved);
             return;
         }
-        let ceiling = (!open_of_head(&adm, &o)).then(|| ctx.holds.until(&p, &o.by));
+        let ceiling = (!open_of_head(&adm, &o)).then(|| ceiling_now(ctx, &p, &o, o.ceiling));
         self.set_ceiling(ctx, rid, p, ceiling, moved);
     }
 

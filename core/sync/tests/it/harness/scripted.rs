@@ -17,7 +17,7 @@ use osis_sync::opens::{Ctx, Moved, Opens, Reported, Wire};
 use osis_sync::session::{Incoming, Proven};
 use osis_store::{MemoryBackend, MemoryRoot};
 use osis_sync::Store;
-use osis_sync::types::{ConnId, Credential, Cursor, Holding, Position};
+use osis_sync::types::{ConnId, Credential, Holding, Position};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -91,9 +91,8 @@ pub struct Table {
     pub points: BTreeMap<Tid, Arc<Creds>>,
     pub units: BTreeMap<Unit, Naming>,
     due_points: BTreeSet<Tid>,
-    pub until: Position,
-    /// Units no event of which is logged (`to_serve`); every other has one at each position.
-    pub quiet: BTreeSet<Unit>,
+    /// Every ended open's ceiling (`Holds::until`).
+    pub until: osis_sync::opens::holds::Until,
     /// The heads Head answers gave (`Holds::hear_heads`).
     pub heard: BTreeMap<Unit, Vec<osis_blob::WireHead>>,
     /// The units whose Head every peer is answered (`Holds::answers_head`).
@@ -113,7 +112,7 @@ pub struct Table {
 
 impl Table {
     pub fn new(seed: u64) -> Table {
-        Table { rng: SeededRng::from_u64(seed), creds: BTreeMap::new(), due: BTreeSet::new(), points: BTreeMap::new(), units: BTreeMap::new(), due_points: BTreeSet::new(), until: 100, quiet: BTreeSet::new(), heard: BTreeMap::new(), heads_answered: BTreeSet::new(), deposited: Code::DECLINED, wanted: BTreeSet::new(), told_wanted: None, found: BTreeMap::new(), chains: BTreeMap::new() }
+        Table { rng: SeededRng::from_u64(seed), creds: BTreeMap::new(), due: BTreeSet::new(), points: BTreeMap::new(), units: BTreeMap::new(), due_points: BTreeSet::new(), until: osis_sync::opens::holds::Until::Ending(100), heard: BTreeMap::new(), heads_answered: BTreeSet::new(), deposited: Code::DECLINED, wanted: BTreeSet::new(), told_wanted: None, found: BTreeMap::new(), chains: BTreeMap::new() }
     }
 
     /// S's credentials are now `c` (none: S left the sync set).
@@ -211,14 +210,8 @@ impl Holds for Table {
     fn named(&mut self, proven: &Proven) -> osis_store::Named {
         proven.named.clone()
     }
-    fn until(&mut self, _p: &Tid, _by: &Credential) -> Position {
+    fn until(&mut self, _p: &Tid, _by: &Credential, _bound: Option<[u8; 32]>) -> osis_sync::opens::holds::Until {
         self.until
-    }
-    fn to_serve(&mut self, s: &Unit, after: Option<&Cursor>, until: Position) -> bool {
-        !self.quiet.contains(s) && after.is_none_or(|c| u64::from_be_bytes(c.as_slice().try_into().unwrap_or([0; 8])) < until)
-    }
-    fn cursor_at(&mut self, pos: Position) -> Option<Cursor> {
-        Some(pos.to_be_bytes().to_vec())
     }
     fn deposit(&mut self, _src: osis_sync::store::Source, _item: &DepositItem) -> Code {
         self.deposited

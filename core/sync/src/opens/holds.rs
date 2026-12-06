@@ -5,7 +5,7 @@
 use super::cred::{Shown, Tested};
 use crate::types::Unit;
 use crate::session::Proven;
-use crate::types::{Credential, Cursor, Cx, Holding, Position};
+use crate::types::{Credential, Cx, Holding, Position};
 use crate::unread::{Unread, UnreadCredentials};
 use osis_engine::sync::ReadCredentials;
 use osis_proto::{Code, DepositItem};
@@ -188,16 +188,9 @@ pub trait Holds {
     /// What a connection's proofs count for at its proof (spec/sync-opens.md §2): what its
     /// record names (`named`).
     fn named(&mut self, proven: &Proven) -> Named;
-    /// An ended open's `until` (spec/sync-opens.md §6), judged in P's unit: at a node keeping it
-    /// unread the position of its head's event; at a reader the highest position at which an
-    /// entry there of a rotation superseding `by`'s sync epoch was first logged, else the node
-    /// log's end.
-    fn until(&mut self, p: &Tid, by: &Credential) -> Position;
-    /// Whether an event of S lies after `after` (from the start with none) and at or below
-    /// `until` (`Store::logged_within`): what an ended member is still to be served.
-    fn to_serve(&mut self, s: &Unit, after: Option<&Cursor>, until: Position) -> bool;
-    /// The cursor naming `pos` of this node's log, for a Lost.
-    fn cursor_at(&mut self, pos: Position) -> Option<Cursor>;
+    /// An ended open's ceiling (spec/sync-opens.md §6), judged in P's unit, for an open by `by`
+    /// (a claim key's bound to head sync key `bound`).
+    fn until(&mut self, p: &Tid, by: &Credential, bound: Option<[u8; 32]>) -> Until;
     /// Takes a Deposit item (spec/sync-deposits.md §1) a peer offered; `src` is where its peer
     /// budget charge lives (the peer's record, else the connection).
     fn deposit(&mut self, src: crate::store::Source, item: &DepositItem) -> Code;
@@ -302,27 +295,38 @@ fn node_creds(cx: &mut Cx, unread: &Unread, s: &Unit) -> Option<Arc<Creds>> {
     Some(Arc::new(c))
 }
 
-/// An ended member's `until` (spec/sync-opens.md §6): kept unread, the position of S's head
-/// event; read and opened by an older epoch's sync or read proof, the highest position at which
-/// an entry in S ending that epoch (`Engine::epoch_end_blobs`) was first logged; else (or none
-/// such) the log's end.
-pub(crate) fn member_until(cx: &mut Cx, s: &Unit, by: &Credential) -> crate::types::Result<Position> {
+/// An ended open's ceiling as judged now (spec/sync-opens.md §6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Until {
+    /// Where the entries ending its epoch were first logged: it rises as one is logged later.
+    Ending(Position),
+    /// No such entry is read here (kept unread: S's head event now; else the log's end now): the
+    /// ceiling where the open ended, never raised by it, since a later head event or entry is no
+    /// end of that epoch.
+    Now(Position),
+}
+
+/// An ended open's ceiling (spec/sync-opens.md §6): kept unread, the position of S's head event;
+/// read and opened by an older epoch's sync or read proof, or by a claim key bound to an older
+/// head sync key, the highest position at which an entry in S ending that epoch
+/// (`Engine::epoch_end_blobs`) was first logged; else (or none such) the log's end.
+pub(crate) fn member_until(cx: &mut Cx, s: &Unit, by: &Credential, bound: Option<[u8; 32]>) -> crate::types::Result<Until> {
     let end = cx.store.log_bounds()?.0;
     if let Some(Holding::Unread) = cx.store.synced(s) {
-        return Ok(cx.store.head_at(s)?.unwrap_or(end));
+        return Ok(Until::Now(cx.store.head_at(s)?.unwrap_or(end)));
     }
-    let Some(rc) = cx.engine.read_credentials(s)? else { return Ok(end) };
+    let Some(rc) = cx.engine.read_credentials(s)? else { return Ok(Until::Now(end)) };
     let epoch = match by {
         Credential::SyncProof(k) => rc.at(k).map(|h| (Role::Sync, h.epoch)),
         Credential::ReadProof(m) => rc.read.iter().find(|r| r.proof == *m).map(|r| (Role::Read, r.epoch)),
-        Credential::ClaimKey(_) => None,
+        Credential::ClaimKey(_) => bound.and_then(|k| rc.at(&k)).map(|h| (Role::Sync, h.epoch)),
     };
-    let Some((role, e)) = epoch else { return Ok(end) };
+    let Some((role, e)) = epoch else { return Ok(Until::Now(end)) };
     let mut at = None;
     for b in cx.engine.epoch_end_blobs(s, role, &e)? {
         at = at.max(cx.store.first_logged(s, &b)?);
     }
-    Ok(at.unwrap_or(end))
+    Ok(at.map_or(Until::Now(end), Until::Ending))
 }
 
 impl Holds for NodeHolds<'_, '_> {
@@ -400,19 +404,10 @@ impl Holds for NodeHolds<'_, '_> {
         named(proven)
     }
 
-    fn until(&mut self, p: &Tid, by: &Credential) -> Position {
-        let Some(s) = point_unit(self.cx, p) else { return self.cx.store.log_bounds().map_or(0, |b| b.0) };
+    fn until(&mut self, p: &Tid, by: &Credential, bound: Option<[u8; 32]>) -> Until {
+        let Some(s) = point_unit(self.cx, p) else { return Until::Now(self.cx.store.log_bounds().map_or(0, |b| b.0)) };
         // a store failure ends the open at the log's end read before it (0: nothing served)
-        member_until(self.cx, &s, by).unwrap_or(0)
-    }
-
-    fn to_serve(&mut self, s: &Unit, after: Option<&Cursor>, until: Position) -> bool {
-        // a store failure serves on: the next report looks again
-        self.cx.store.logged_within(s, after, until).unwrap_or(true)
-    }
-
-    fn cursor_at(&mut self, pos: Position) -> Option<Cursor> {
-        self.cx.store.cursor_at(pos).ok().flatten()
+        member_until(self.cx, &s, by, bound).unwrap_or(Until::Now(0))
     }
 
     fn deposit(&mut self, src: crate::store::Source, item: &DepositItem) -> Code {

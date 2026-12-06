@@ -545,21 +545,29 @@ fn a_proof_open_ends_at_a_rotation_spec_sync_opens_6() {
 // spec/sync-opens.md §6 (ceiling: computed from what this node holds now, it rises as an entry
 // ending its epoch is logged later), NetMember MN_caphold's shape (issues/
 // differential-classes.md seed 13): b's open by a's read secret ends with a's rotation while b is
-// away, its ceiling where the rotation stands; an entry ending that epoch logged later raises it.
+// away, its ceiling where the rotation stands; an entry ending that epoch logged later raises it,
+// and nothing else does: a log moving on with none such read leaves it where it ended.
 #[test]
 fn a_ceiling_rises_as_its_epochs_end_is_logged_later_spec_sync_opens_6() {
-    let mut p = readers();
-    let at = osis_sync::store::Source::Record(p.a.opens.record(p.ca).unwrap());
-    p.close();
-    p.a.settle();
-    let then = p.a.table.until;
-    rotated(&mut p.a, 1);
-    p.a.settle();
-    assert_eq!(p.a.opens.member_at(at, &S).and_then(|m| m.ceiling), Some(then), "ended in the step of the rotation");
-    p.a.table.until = then + 50;
-    log_one(&mut p.a, S, 1);
-    p.a.settle();
-    assert_eq!(p.a.opens.member_at(at, &S).and_then(|m| m.ceiling), Some(then + 50), "risen with what was logged since");
+    use osis_sync::opens::holds::Until;
+    for ending in [true, false] {
+        let mut p = readers();
+        let at = osis_sync::store::Source::Record(p.a.opens.record(p.ca).unwrap());
+        p.close();
+        p.a.settle();
+        let then = 100;
+        let until = |x| if ending { Until::Ending(x) } else { Until::Now(x) };
+        p.a.table.until = until(then);
+        rotated(&mut p.a, 1);
+        p.a.settle();
+        assert_eq!(p.a.opens.member_at(at, &S).and_then(|m| m.ceiling), Some(then), "ended in the step of the rotation");
+        p.a.table.until = until(then + 50);
+        log_one(&mut p.a, S, 1);
+        p.a.settle();
+        // no entry ending the epoch read (a later head event, a log that moved on): no rise
+        let want = if ending { then + 50 } else { then };
+        assert_eq!(p.a.opens.member_at(at, &S).and_then(|m| m.ceiling), Some(want), "ending {ending}: risen only by an entry ending its epoch");
+    }
 }
 
 /// An entry of its own logged under S at `side`: its log moves.
