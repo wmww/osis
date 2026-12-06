@@ -737,7 +737,7 @@ fn a_node_through_the_mint_admin_takes_nothing_by_its_own_claim_spec_permissions
     assert!(lp.peers[0].engine.core.ix.claimed.get(&d).is_none_or(|s| s.is_empty()), "the claimed box dropped");
 }
 
-// spec/permissions.md §3 (No secret taken back, Lost access): a box the node's own claim reached
+// spec/permissions.md §3 (No secret taken back; Lost access): a box the node's own claim reached
 // in a commit that never applies gives nothing, so it keeps nothing either: peer 1, reading actor
 // D through H (D granted to H, H to peer 1) and holding a claimed box at an epoch of D it never
 // takes (the commit never applies), drops D once it leaves H. Failed while any claimed box kept
@@ -765,7 +765,7 @@ fn a_claimed_box_never_applied_keeps_nothing_spec_permissions_3() {
     assert!(!lp.peers[1].engine.has_content(&d).unwrap(), "peer 1 holds D's content");
 }
 
-// spec/permissions.md §3 (No secret taken back, Lost access): a claimed box of a commit that never
+// spec/permissions.md §3 (No secret taken back; Lost access): a claimed box of a commit that never
 // applies keeps nothing also where it names an epoch the node took by another path: peer 1,
 // holding D's read epoch through H, notes a claimed box at that very epoch (any syncer reads the
 // epoch's name), then leaves H, and drops D. Failed while a claimed box kept D wherever the node
@@ -797,7 +797,7 @@ fn a_claimed_box_never_applied_at_an_epoch_held_keeps_nothing_spec_permissions_3
     assert!(!lp.peers[1].engine.has_content(&d).unwrap(), "peer 1 holds D's content");
 }
 
-// spec/permissions.md §3 (No secret taken back, Lost access), a differential: random grant graphs
+// spec/permissions.md §3 (No secret taken back; Lost access), a differential: random grant graphs
 // over actors H0, H1 and D (peer 1 granted read on some H, D on some H, H1 on H0), edges removed
 // and given again, and before each sync claimed boxes of commits that never apply planted at
 // peer 1 on D (at epochs it holds by another path, or at none). After each sync and lost-access
