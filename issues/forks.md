@@ -1,7 +1,7 @@
 # Forks as one piece: side-bound writes, storage, box records
-> Summary: Proposal (not built; a trimmed variant modelled, Trial build): a keyset carrying a contested lowering is the other side's; a node uses the other side's keys for nothing, and a write naming them (its epoch, a grant's holder keyset) or naming a lowering contested there applies nowhere there. That binds post-fork grants and content to their side, lets every node act at storage by its own side alone (replacing notes/disputes.md Storage under a fork), and lets box records leave `keys.0`. Open for Tess: one side per party against a writer that hides its side.
+> Summary: Superseded by admin rank (notes/rank-design.md); kept until the dispute layer is deleted. Proposal (not built; a trimmed variant modelled, Trial build): a keyset carrying a contested lowering is the other side's; a node uses the other side's keys for nothing, and a write naming them (its epoch, a grant's holder keyset) or naming a lowering contested there applies nowhere there. That binds post-fork grants and content to their side, lets every node act at storage by its own side alone (replacing notes/disputes.md Storage under a fork), and lets box records leave `keys.0`. Open for Tess: one side per party against a writer that hides its side.
 > Priority: normal
-> Tags: security, perm, keys, sync, tess-call
+> Tags: security, perm, keys, sync
 
 The problem: under an admin fight on holder X, a grant on Y to X names X by tid, so on the other side a party the granter's side removed gets Y's secrets (a re-sealer seals X at its own side's keyset; Foreign re-seals into and carries the other side's epochs; Seal picks among a fork's keysets by epoch number) and X's authority on Y. Also: storage under a fork (notes/disputes.md) reads a party's writes as valid on both sides, against one side per party; box records in `keys.0` show readers above a holder its node count; and every copy carries the whole signed header.
 

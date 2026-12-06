@@ -10,7 +10,7 @@
 - Structure first: main need not work between pieces; tests need not match the old ones 1:1. Cleanup and workflow jobs run beside the list.
 
 ## The path
-1. **Forks** (design with Tess): grants and keys bound to a fork side, storage under a fork. Proposal: issues/forks.md; notes/disputes.md. Waits on Tess: whether "one side per party" (notes/write-path.md F6) holds against a writer that hides its side, or is restated as "a write counts wherever its writer is valid unless it shows a side". Per-thing headers are their own design (issues/per-thing-headers.md).
+1. **Admin rank** (replaces forks; Tess's direction): notes/rank-design.md. Model, then delete the dispute layer, then the spec rewrite.
 2. **The open model questions** (Parked on Tess, The model): each decides design; bring them one at a time.
 3. **Convergence** (design topic): nodes lacking data another node still holds, with nothing making them fetch it; gone at every node alike is fine. issues/diverged-while-held.md (faces: drops on a judgement that changes, stores and grantees never reached, the carriage the dependent-things build left open (notes/dependence-proposal.md Build order: a store apart while the head moved, kept units stopped too soon), the sync rewrite's unbuilt convergence rules, the differential's classes).
 4. **Who sees the roster** (design topic): readers shown rosters giving no role, removed holders opening later grants, a limit written as a rule in spec/sync-hostile.md §2. Tess: hold the promise or accept a weaker one. issues/roster-shown-past-promise.md.
