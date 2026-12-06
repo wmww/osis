@@ -314,6 +314,32 @@ fn a_strip_names_its_live_parts_and_covers_spec_sync_judgement_2() {
 }
 
 
+// spec/sync-judgement.md §2 (Per blob: a strip), spec/commits.md §5 (Covered): a part dropped as
+// covered strips only under purge on replace; kept history keeps its blob, from which a reader
+// keeping history fetches the replaced version. V's first write, replaced and covered by a
+// snapshot, dropped (node-sync's compaction): its blob keeps it. Failed when a covered part
+// stripped under any history.
+#[test]
+fn a_covered_part_kept_in_history_does_not_strip_spec_sync_judgement_2() {
+    let (mut lp, d) = two_nodes();
+    let e = &mut lp.peers[0].engine;
+    let mut m = Mutation::new();
+    let u = e.new_thing(&mut m, d);
+    m.set(u, &ak("x:v.0"), &Value::Int(1)).unwrap();
+    let c = e.commit(m).unwrap().unwrap();
+    let ps: PartSet = e.header(&c).unwrap().aspects.iter().enumerate().filter(|(_, a)| a.tid == u && a.ak.as_str() == "x:v.0").map(|(i, _)| i).collect();
+    let id = BlobId([1; 32]);
+    e.run(|tx| note_blob(tx, &id, super::BlobOf { commit: c, parts: ps.clone(), sealed: Default::default(), copy: false, unchecked: false, salt: [0; 16], ais: ps, seal: None })).unwrap();
+    let mut m = Mutation::new();
+    m.set(u, &ak("x:v.0"), &Value::Int(2)).unwrap();
+    e.commit(m).unwrap();
+    e.snapshot(&u, &ak("x:v.0")).unwrap().unwrap();
+    e.drop_body(&c, &u, &ak("x:v.0")).unwrap();
+    let ai = e.header(&c).unwrap().aspect_index(&u, "x:v.0").unwrap();
+    assert!(e.core.ix.commits.get(&c).unwrap().dropped(ai).is_some_and(|d| d.as_cover()), "dropped as covered");
+    assert!(!e.blob_gone(&id), "its blob keeps it");
+}
+
 // spec/sync-judgement.md §3 (Dropped bodies: an entry that would leave again at once is not
 // fetched while its body counts missing, but one carrying a part that counts missing gives it): a
 // blob of a commit whose purged part strips here still gives its other part once that part counts
