@@ -1155,6 +1155,49 @@ mod close_tests {
         assert!(!lp.peers[2].engine.core.is_actor(&g), "G is no actor");
     }
 
+    // spec/permissions.md §1 Close (final: a closed thing is no actor whatever its `actor.0`
+    // says): a close applying on its own moves what read whether G is an actor. Peer 1's
+    // un-making reaches peers 0 and 2 before peer 2 holds the grant giving peer 1 admin on G
+    // (dropped there till then); peer 0's later `actor.0` true keeps G's `actor.0` true at peer 2, so when the grant
+    // arrives the close alone moves. Failed when the walk's closes stamped nothing (`Timelines`' closed reads).
+    #[test]
+    fn a_close_applying_alone_moves_what_read_it_spec_perm_1() {
+        let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
+        lp.sync_all().unwrap();
+        let (a, b) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid());
+        let g = thing(&mut lp, a);
+        lp.peers[0].engine.set_actor(&g, true).unwrap();
+        lp.sync_all().unwrap();
+        let admin = ct::Grant { role: Role::Admin, until: None, may_grant: false, retain: false, floor: None };
+        let grant = lp.peers[0].engine.grant(&g, &b, &admin).unwrap().commits[0];
+        let pk = lp.peers[0].engine.package(&grant).unwrap().unwrap();
+        lp.deliver(1, &pk).unwrap();
+        let unmaking = unmake_at(&mut lp, 1, g);
+        let pk = lp.peers[1].engine.package(&unmaking).unwrap().unwrap();
+        lp.deliver(0, &pk).unwrap();
+        lp.deliver(2, &pk).unwrap();
+        lp.advance(1_000);
+        let mut m = Mutation::new();
+        m.op(g, &ct::ACTOR, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Set(Value::Bool(true)) }).unwrap();
+        m.unchecked = true;
+        lp.peers[0].engine.core.skip_writer_rules = true;
+        let remade = lp.peers[0].commit(m).unwrap().unwrap();
+        let pk = lp.peers[0].engine.package(&remade).unwrap().unwrap();
+        lp.deliver(2, &pk).unwrap();
+        let kept = crate::engine::Kept::<(), bool>::new("test: is_actor");
+        let is_actor = |e: &mut crate::Engine| e.memo(&kept, &(), |e| Ok(e.core.is_actor(&g))).unwrap();
+        assert!(is_actor(&mut lp.peers[2].engine), "the un-making dropped: G is an actor");
+        let pk = lp.peers[0].engine.package(&grant).unwrap().unwrap();
+        lp.deliver(2, &pk).unwrap();
+        assert_eq!(lp.peers[2].engine.core.ix.actors.get(&g), Some(&true), "G's actor.0 says true");
+        assert!(lp.peers[2].engine.core.closed(&g), "the close applies");
+        assert!(!is_actor(&mut lp.peers[2].engine), "G is no actor");
+    }
+
+    fn unmake_at(lp: &mut LocalPeer, i: usize, g: Tid) -> CommitId {
+        lp.peers[i].engine.set_actor(&g, false).unwrap().commits[0]
+    }
+
     // spec/permissions.md §4 (Evidence of a commit: every closing part on the holder of each grant
     // of its path; Copies: S's cut, its grant-class parts): X's unit carries G's un-making, G
     // holding write on X through H (no holder of X, so no public key record of it goes under X):
