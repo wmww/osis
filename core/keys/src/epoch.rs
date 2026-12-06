@@ -101,12 +101,6 @@ pub struct EpochInfo {
     /// `derived_n`). `RoleEpochs` orders by it (`newest`), so derived epochs order as the
     /// mint admin's (spec/crypto.md §3, §4).
     pub order: Option<u64>,
-    /// Foreign at this node (spec/crypto.md §4 Holders, Foreign): its rotation commit boxes
-    /// a holder at a keyset held invalid or foreign here. Set on the view
-    /// (`RoleEpochs::set_foreign`), never stored. It supersedes nothing here (`superseding`) and
-    /// is never the newest (nobody here encrypts under it), but stays current where nothing
-    /// else supersedes it.
-    pub foreign: bool,
     /// A derived epoch's epoch of the mint admin and salt (spec/crypto.md §4 Derived epochs).
     /// Set on the view (`ActorEpochs::add_derived`), never stored.
     pub derived: Option<Derivation>,
@@ -175,16 +169,14 @@ impl EpochInfo {
         self.supersedes.iter().chain(self.rotations.values().flat_map(|l| &l.epochs)).chain(&self.salted)
     }
 
-    /// What it supersedes at this node (spec/crypto.md §4, Supersedes): `superseded_epochs`,
-    /// nothing where it is foreign. What its commit lists (`superseded_epochs`) is alike at every
-    /// node; whether that supersedes is the node's.
+    /// What it supersedes (spec/crypto.md §4, Supersedes).
     fn superseding(&self) -> impl Iterator<Item = &Epoch> {
-        self.superseded_iter().filter(|_| !self.foreign)
+        self.superseded_iter()
     }
 
     /// `superseding` names `e`.
     fn supersedes(&self, e: &Epoch) -> bool {
-        !self.foreign && (self.supersedes.contains(e) || self.salted.contains(e) || self.rotations.values().any(|r| r.epochs.contains(e)))
+        self.supersedes.contains(e) || self.salted.contains(e) || self.rotations.values().any(|r| r.epochs.contains(e))
     }
 
     /// Its secret, or its roles secret, is known only from pending commits.
@@ -772,21 +764,9 @@ impl RoleEpochs {
         self.superseded_by(given)?.into_iter().filter(|s| keep(s)).max_by_key(by_n)
     }
 
-    /// The newest current epoch that is not foreign (spec/crypto.md §4, Newest).
+    /// The newest current epoch (spec/crypto.md §4, Newest).
     pub fn newest(&self) -> Option<Epoch> {
-        self.current().into_iter().filter(|e| !self.is_foreign(e)).max_by_key(|e| self.by_order(e))
-    }
-
-    /// Marks `e` foreign at this node (spec/crypto.md §4 Holders, Foreign; on the view).
-    pub fn set_foreign(&mut self, e: &Epoch) {
-        if let Some(i) = self.map.get_mut(e) {
-            i.foreign = true;
-        }
-    }
-
-    /// Whether `e` is foreign at this node (`EpochInfo::foreign`).
-    pub fn is_foreign(&self, e: &Epoch) -> bool {
-        self.map.get(e).is_some_and(|i| i.foreign)
+        self.current().into_iter().max_by_key(|e| self.by_order(e))
     }
 
     /// Whether the secret of every current epoch is held, and there is one (what a holder reaches
@@ -817,10 +797,10 @@ impl RoleEpochs {
         self.history_names(r, own, held)
     }
 
-    /// The newest current epoch whose secret is held, not foreign (spec/crypto.md §4, Newest).
+    /// The newest current epoch whose secret is held (spec/crypto.md §4, Newest).
     pub fn newest_held(&self) -> Option<(Epoch, &RoleSecret)> {
         let current = self.current();
-        self.newest_with(self.held().filter(|(e, _)| current.binary_search(e).is_ok() && !self.is_foreign(e)))
+        self.newest_with(self.held().filter(|(e, _)| current.binary_search(e).is_ok()))
     }
 
     /// The newest established epoch whose secret is held, current or not.
@@ -882,7 +862,7 @@ fn placeholder_nonce(e: &Epoch, salt: &Salt) -> [u8; 32] {
 
 /// The derived epochs of role `r` of `tid` under `salt`, one per epoch of `base` (the mint admin's
 /// established view of `r`), each with what it takes from its base epoch: its secret, supersedes
-/// (mapped through the same salt), order n (the base's plus the offset), floor, foreign mark and
+/// (mapped through the same salt), order n (the base's plus the offset), floor and
 /// reading-only sources; `established` set where the base's is.
 fn derive_role(base: &RoleEpochs, tid: &Tid, r: Role, salt: &Salt) -> Vec<(Epoch, EpochInfo)> {
     let ids: BTreeMap<Epoch, (Epoch, Option<Secret32>)> = base
@@ -913,7 +893,6 @@ fn derive_role(base: &RoleEpochs, tid: &Tid, r: Role, salt: &Salt) -> Vec<(Epoch
                 secret: ds.clone().map(RoleSecret::new),
                 reading: i.reading.clone(),
                 order: Some(order).filter(|&x| x != de.n()),
-                foreign: i.foreign,
                 floor: base.floors.as_ref().map(|_| base.floor(e)),
                 derived: Some(Derivation { base: *e, salt: salt.salt }),
                 ..EpochInfo::default()
@@ -1042,7 +1021,6 @@ impl ActorEpochs {
                     }
                     into.supersedes.extend(info.supersedes);
                     into.order = info.order;
-                    into.foreign |= info.foreign;
                     into.floor = into.floor.max(info.floor);
                     into.derived = info.derived;
                     into.lapsed = lapsed(r);
@@ -1153,7 +1131,6 @@ impl ActorEpochs {
             re.map.retain(|_, i| i.derived.is_none() || !i.rotations.is_empty() || !i.snapshots.is_empty() || !i.names.is_empty());
             for i in re.map.values_mut() {
                 i.established = i.established.filter(|p| *p == Provenance::Fixed);
-                i.foreign = false;
                 i.derived = None;
                 i.salted.clear();
                 i.lapsed = false;
@@ -1373,37 +1350,6 @@ mod tests {
         y.set_reading_secret(ep(2, 0), Secret32::from_bytes([2; 32]), Unchecked { author: Tid::from_bytes([1; 15]), commit: cid(1) });
         y.establish(&none);
         assert!(y.is_established(&ep(2, 0)));
-    }
-
-    // spec/crypto.md §4 (Foreign): a foreign epoch supersedes nothing (what it lists stays
-    // current), stays current itself until a rotation that is not foreign lists it, is never the
-    // newest, and a derived epoch of it supersedes nothing either. What its commit lists is
-    // unchanged (`superseded_by`: what a commit giving it wraps under).
-    #[test]
-    fn foreign_supersedes_nothing() {
-        let mut r = RoleEpochs::default();
-        let (e1, e2, e3) = (ep(1, 1), ep(2, 2), ep(3, 3));
-        r.set_rotation(e1, cid(1), BTreeSet::new());
-        r.set_rotation(e2, cid(2), set(&[e1]));
-        for e in [e1, e2] {
-            r.set_secret(e, Secret32::from_bytes([e.n() as u8; 32]));
-            r.set_history(e, [names(&[], None)].into(), [], None);
-        }
-        r.establish(&AllHeld);
-        assert_eq!(r.current(), vec![e2]);
-        r.set_foreign(&e2);
-        assert_eq!(r.current(), vec![e1, e2], "e2 lists e1, superseding nothing");
-        assert!(!r.superseded(&e1) && r.unsuperseded().contains(&e1));
-        assert_eq!((r.newest(), r.newest_held().map(|x| x.0)), (Some(e1), Some(e1)), "never the newest");
-        assert_eq!(r.superseded_by([&e2]), Some(set(&[e1])), "its commit's list stands");
-        r.set_rotation(e3, cid(3), set(&[e1, e2]));
-        r.establish(&AllHeld);
-        assert_eq!(r.current(), vec![e3], "a rotation that is not foreign supersedes it");
-        let mut a = ActorEpochs { read: r, ..Default::default() };
-        a.read.set_foreign(&e3);
-        assert_eq!(a.read.current(), vec![e1, e2, e3]);
-        let d = ActorEpochs::derived(&a, &Tid::from_bytes([9; 15]));
-        assert_eq!(d.read.current().len(), 3, "derived from foreign epochs: they supersede nothing");
     }
 
     // spec/crypto.md §4 (Established): headroom, e's n at most 2^62: an epoch past 2^62 is established only beside an established

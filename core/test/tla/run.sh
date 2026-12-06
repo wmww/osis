@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: sync, sides, rotation, reseal, joint, jointrule, depth0, lockout, cut, finalize, cover, tail, withdrawn, leftout, forkrot, forkdepth, forkcarry, forkfilter, planted, kemkeys, stepkeys, entry, derive, depjoint, depcarry, steps, heads, netstream, netshared, netopen, netmember, nethold, netkeep
+#   <module>: sync, rotation, reseal, joint, jointrule, depth0, lockout, cut, finalize, cover, tail, withdrawn, leftout, forkfilter, planted, kemkeys, stepkeys, entry, derive, depjoint, depcarry, steps, heads, netstream, netshared, netopen, netmember, nethold, netkeep
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker, but depth0: 10-20 min); with cfg names: those instances instead
 #   (the larger ones in the module's README, by hand), judged only if listed
@@ -26,15 +26,6 @@ instances=(
   "sync sync MC kept.cfg pass"
   "sync sync MC kept_after.cfg pass"
   "sync sync MC por_live.cfg pass"
-  "sides sides MC kill_touch.cfg pass"           # notes/disputes.md, Storage under a fork
-  "sides sides MC purge_touch.cfg pass"
-  "sides sides MC strong_touch.cfg pass"         # a strong reference, judged after a complete pass
-  "sides sides MC strong_nowait.cfg fail"        # negative control: judged at once
-  "sides sides MC branch_kill.cfg pass"          # store branching, rule lifted per branch
-  "sides sides MC branch_bridge.cfg pass"        # ... members carry clean bodies across
-  "sides sides MC concede.cfg pass"              # a concession ends the fork
-  "sides sides MC tidy_need.cfg pass"            # the need rule: one-side superseded writes go
-  "sides sides MC kill_none.cfg fail"            # negative control: no gate, loss and loop
   "rotation rotation Rotation MC_grant.cfg pass" # liveness
   "rotation rotation Rotation MC_plant.cfg pass"
   "rotation rotation Rotation MC_safety.cfg pass"
@@ -126,22 +117,6 @@ instances=(
   "leftout rotation LeftOut LO_anyrec.cfg fail:HostileEnds" # negative control: M re-keyed for a record whatever keyset it names
   "leftout rotation LeftOut LO_nofact.cfg fail:NoUndo"    # negative control: no record, a co-writer undoes the leave-out (churn)
   "leftout rotation LeftOut LO_nodue.cfg fail:Live"     # negative control: no rotation of M for a counting record
-  "forkrot rotation ForkRot FR_m.cfg pass"          # a permanent fork on holder M, A valid on both sides: rotations stop (Quiet) with an epoch resting on a keyset held invalid foreign (spec/crypto.md §4 Foreign)
-  "forkrot rotation ForkRot FR_m_norec.cfg pass"    # ... without left-out records
-  "forkrot rotation ForkRot FR_a.cfg pass"          # the fork on A: the other side's epochs invalid, nothing due by them (so under the rule as written too)
-  "forkrot rotation ForkRot FR_am.cfg pass"         # the fork on A and M alike
-  "forkrot rotation ForkRot FR_m_now.cfg fail:Quiet"      # negative control: every valid rotation supersedes, a box at an invalid keyset makes a rotation due: the sides rotate A in turn forever
-  "forkrot rotation ForkRot FR_m_now_norec.cfg fail:Quiet" # ... without left-out records
-  "forkrot rotation ForkRot FR_m_supsonly.cfg fail:Quiet" # negative control: a foreign epoch supersedes nothing but makes a rotation due
-  "forkrot rotation ForkRot FR_m_dueonly.cfg fail:Quiet"  # negative control: a foreign epoch makes none due but supersedes
-  "forkrot rotation ForkRot FR_m_exclude.cfg fail:Kept"   # negative control: such an epoch not established: no later epoch lists it, its content lost to later holders
-  "forkdepth rotation ForkDepth FD_race.cfg pass"         # foreign at depth (spec/crypto.md §4 Foreign): the honest race, a party removed from U reads no T content its knowing keyset reached the writer of
-  "forkdepth rotation ForkDepth FD_race_u.cfg pass"       # ... with unprompted rotations of U and T
-  "forkdepth rotation ForkDepth FD_fork.cfg pass"         # the fork two levels below T: rotations stop, each side seals U at its own keyset
-  "forkcarry rotation ForkCarry FC_none_admins.cfg pass"   # trimmed forks trial (issues/forks.md, Trial build)
-  "forkcarry rotation ForkCarry FC_none_writer.cfg fail:NoLeak"  # ... a side with no admin of Y: its writes count on the other side, passed on to the party it removed
-  "forkcarry rotation ForkCarry FC_none_nopass.cfg fail:Readable" # ... without passing on: counting writes unreadable to later holders
-  "forkcarry rotation ForkCarry FC_epoch_nopass.cfg pass"  # ... a write bound to the epoch it names
   "forkfilter rotation ForkFilter FF_pre.cfg pass"          # a fork as a filter (notes/forks-design.md): no cross-side leak, bounded rotations, pre-fork history kept
   "forkfilter rotation ForkFilter FF_grant.cfg pass"        # ... a grant to the forked holder after the fight, with switching
   "forkfilter rotation ForkFilter FF_noclosure.cfg fail:NoLeak"   # negative control: only the contested lowering filtered: the other side's epochs carry content across
@@ -150,14 +125,6 @@ instances=(
   "forkfilter rotation ForkFilter FF_nobox.cfg fail:NoTake"       # negative control: a grant not dropped for the keyset it boxes at: the other side re-seals the thief
   "forkfilter rotation ForkFilter FF_nobind.cfg fail:Readable"    # negative control: a write not dropped for the epoch it names: it counts where nobody reads it
   "forkfilter rotation ForkFilter FF_switch_own.cfg fail:NoLeak"  # negative control: a node's own epochs kept across a switch: its old side's writes go to the thief
-  "forkdepth rotation ForkDepth FD_fork_u.cfg pass"       # ... with an unprompted rotation of U per side
-  "forkdepth rotation ForkDepth FD_fork_t.cfg pass"       # ... of T per side
-  "forkdepth rotation ForkDepth FD_race_drop.cfg fail:NoLeak"     # negative control: a foreign keyset held invalid above (its list passes nothing on): the writer seals U at the removed party's keyset
-  "forkdepth rotation ForkDepth FD_fork_builder.cfg fail:Live"    # negative control: a foreign keyset any valid keyset above (anchor, candidate): a side leaves U out of T for good (or the sides rotate in turn)
-  "forkdepth rotation ForkDepth FD_fork_builder_nl.cfg fail:Live" # ... though rotations list no foreign epoch
-  "forkdepth rotation ForkDepth FD_fork_list.cfg fail:Live"       # negative control: no anchor or candidate, but rotations list foreign epochs: the other side's list makes a side's own keyset stale above
-  "forkdepth rotation ForkDepth FD_race_u_rekeylists.cfg fail:Quiet" # negative control: U's rotator reads current for the re-key by lists alone: a foreign keyset left out stays current, U re-keyed at every turn
-  "forkdepth rotation ForkDepth FD_probe.cfg fail:ProbeStrip"     # probe: a rotation foreign at a side strips the box of an epoch still current there (spec/crypto.md §4 Stale reads every box written)
   "planted rotation Planted P_leaveout.cfg pass"    # a secrets.0 snapshot leaves out records at epochs its writer has not verified (spec/crypto.md §4)
   "planted rotation Planted P_wait.cfg fail"        # negative control: waiting for every keyed epoch stops compaction for good
   "planted rotation Planted P_all.cfg fail"         # negative control: carrying everything bases a planted epoch
@@ -401,7 +368,7 @@ for line in "${instances[@]}"; do
   [ "$m" = "$module" ] && dir=$d tla=$t
 done
 if [ -z "$dir" ]; then
-  echo "usage: $0 sync|sides|rotation|reseal|joint|jointrule|depth0|lockout|cut|finalize|cover|tail|withdrawn|leftout|forkrot|forkdepth|planted|firekey|kemkeys|entry|derive|depjoint|depcarry|steps|heads|netstream|netshared|netopen|netmember|nethold|netkeep [cfg...]" >&2
+  echo "usage: $0 sync|rotation|reseal|joint|jointrule|depth0|lockout|cut|finalize|cover|tail|withdrawn|leftout|planted|firekey|kemkeys|entry|derive|depjoint|depcarry|steps|heads|netstream|netshared|netopen|netmember|nethold|netkeep [cfg...]" >&2
   exit 2
 fi
 

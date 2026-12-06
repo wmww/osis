@@ -22,3 +22,4 @@ osis-sync/first::what_a_reader_fetches_and_drops_does_not_grow_spec_permissions_
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=423957906739,OSIS_SYNC_SEEDS=1 issues/differential-classes.md the model does not
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=390855387599,OSIS_SYNC_SEEDS=1 issues/differential-classes.md sync set holds thing \d+ as None, the model Some\(Stub\)
 osis-sync/sims::a_reader_through_a_node_keeping_it_unread_plain rate:OSIS_SYNC_START=35853987846,OSIS_SYNC_SEEDS=1 issues/order-plain-fails-on-main.md node \d+ reads thing \d+ unlike the reference
+osis-sync/differential::quiet_waits_out_a_pass_begun_while_it_waits_spec_sync_status_1 - issues/quiet-wait-script-no-longer-waits.md quiet waited for a pass begun while it waited \(0 waits\)

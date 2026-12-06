@@ -228,21 +228,10 @@ pub struct HeldKeyset {
     pub step_key: Option<[u8; 32]>,
 }
 
-/// A box record a `keys.0` body writes with the keyset of its epoch (spec/crypto.md §4 Box
-/// records): the actor's box of `role` at `epoch` to holder `holder` names `keysets` of it.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct SealedRec {
-    pub role: osis_base::Role,
-    pub epoch: osis_crypto::Epoch,
-    pub holder: Tid,
-    pub keysets: Vec<osis_crypto::Epoch>,
-}
-
-/// The box records of one epoch of an actor noted from its valid `keys.0` bodies
-/// (`Indexes::sealed`): per holder the keysets they name, joined (what makes the epoch
-/// foreign, spec/crypto.md §4 Foreign).
+/// The boxes of one epoch of an actor noted from its valid `secrets.0` bodies
+/// (`Indexes::boxed`): per holder the keysets they name, joined.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct SealedAt {
+pub struct BoxedAt {
     pub keysets: BTreeMap<Tid, BTreeSet<osis_crypto::Epoch>>,
 }
 
@@ -720,15 +709,11 @@ indexes! {
     /// `Dropped::keysets`), each with those bodies' commits: (actor, role, epoch) -> commits. A
     /// keyset here and not in `keysets` is held invalid (spec/crypto.md §4, Held keyset).
     pub keysets_invalid: JMap<(Tid, osis_base::Role, osis_crypto::Epoch), BTreeSet<CommitId>>,
-    /// The box records of each epoch (spec/crypto.md §4 Box records): (actor, role, epoch) for
-    /// each epoch a held valid `keys.0` body (a role commit's delta or a compaction snapshot)
-    /// records a box at beside that epoch's keyset.
-    pub sealed: JMap<(Tid, osis_base::Role, osis_crypto::Epoch), SealedAt>,
     /// The boxes of each epoch to holders (spec/crypto.md §4 Stale): (actor, role, epoch)
     /// for each epoch a held valid `secrets.0` body (a role commit's piece or a compaction
     /// snapshot) puts a box at, per holder the keysets they name, whatever later bodies write
     /// at its key.
-    pub boxed: JMap<(Tid, osis_base::Role, osis_crypto::Epoch), SealedAt>,
+    pub boxed: JMap<(Tid, osis_base::Role, osis_crypto::Epoch), BoxedAt>,
     /// Actors lost by an `until` passing alone, waiting for node-sync to hear their units out
     /// (`rotation::lost::TIMED_LOST`): actor -> when first judged (engine ms).
     pub timed_lost: JMap<Tid, u64>,
@@ -900,8 +885,6 @@ pub struct Core {
     pub(crate) store_rows: memo::Changes,
     /// `Core::epochs` per thing (`memo`).
     pub(crate) epochs_of: memo::Memo<Tid, Option<Arc<osis_keys::ActorEpochs>>>,
-    /// `rotation::members::is_foreign` per keyset (`memo`).
-    pub(crate) foreign_of: memo::Memo<(Tid, osis_base::Role, osis_crypto::Epoch), bool>,
     /// `rotation::lost::grants_count` per thing (`memo`).
     pub(crate) grants_count_of: memo::Memo<Tid, bool>,
     /// `Core::role_key_epochs` per thing (`memo`).
@@ -1367,13 +1350,13 @@ impl Core {
     /// Sets whether the held commits `ids`, and what they read through, give by their grant
     /// writes (`Meta::gives`): the walk applies one, one is the contested write of a dispute told
     /// here (`sides`), kept on either side so the node can list the dispute and offer the choice
-    /// (spec/permissions.md §5.1 Sides), or a held role commit that gives reads its grant writes
+    /// (spec/permissions.md §5.4 Sides), or a held role commit that gives reads its grant writes
     /// through an entry it created (`Indexes::read_by`). Every other grant write of the other side
     /// gives nothing here.
     ///
     /// Invariant: what a node keeps is the least set closed under what its kept grant writes are
     /// read through, so letting go of a commit giving nothing moves no grant write held
-    /// (spec/permissions.md §5.1 What a node keeps), and reads naming each other keep nothing of
+    /// (spec/permissions.md §5.4 What a node keeps), and reads naming each other keep nothing of
     /// themselves (a session writer can reset an entry of its own it has yet to write). Another's
     /// role commit giving nothing is held only while a store entry of it is, charged to its
     /// bringer (sync's `release`), so what anyone brings that no side here applies is bounded by
@@ -1487,13 +1470,8 @@ impl Core {
         !self.ix.keysets.contains_key(&k) && self.ix.keysets_invalid.contains_key(&k)
     }
 
-    /// Every epoch of actor `a` a valid `keys.0` body records a box at (`Indexes::sealed`).
-    pub(crate) fn sealed_noted(&self, a: &Tid) -> impl Iterator<Item = (osis_base::Role, osis_crypto::Epoch, &SealedAt)> {
-        self.ix.sealed.run(actor_run(a), (*a, osis_base::Role::Sync, osis_crypto::Epoch::ZERO)..).take_while(move |(k, _)| k.0 == *a).map(|(k, v)| (k.1, k.2, v))
-    }
-
     /// Every epoch of actor `a` a valid `secrets.0` body puts a box at (`Indexes::boxed`).
-    pub(crate) fn boxed_noted(&self, a: &Tid) -> impl Iterator<Item = (osis_base::Role, osis_crypto::Epoch, &SealedAt)> {
+    pub(crate) fn boxed_noted(&self, a: &Tid) -> impl Iterator<Item = (osis_base::Role, osis_crypto::Epoch, &BoxedAt)> {
         self.ix.boxed.run(actor_run(a), (*a, osis_base::Role::Sync, osis_crypto::Epoch::ZERO)..).take_while(move |(k, _)| k.0 == *a).map(|(k, v)| (k.1, k.2, v))
     }
 
@@ -1856,7 +1834,6 @@ impl Core {
             // memos: each answer holds while what it read does (`memo`); the stamps of what a
             // rollback restores move
             epochs_of: _,
-            foreign_of: _,
             grants_count_of: _,
             role_key_epochs: _,
             unread_of: _,
@@ -2185,7 +2162,6 @@ impl Core {
             ix: Indexes {
                 keysets: JMap::by_run(|k| actor_run(&k.0)),
                 keysets_invalid: JMap::by_run(|k| actor_run(&k.0)),
-                sealed: JMap::by_run(|k| actor_run(&k.0)),
                 boxed: JMap::by_run(|k| actor_run(&k.0)),
                 by_thing: JSetMap::by_run(|k| actor_run(&k.0)),
                 by_actor: JSetMap::by_run(|k| actor_run(&k.0)),
@@ -2257,7 +2233,6 @@ impl Core {
             held_link_keys: Default::default(),
             followed_links: Default::default(),
             epochs_of: memo::Memo::new("epochs"),
-            foreign_of: memo::Memo::new("foreign"),
             grants_count_of: memo::Memo::new("grants count"),
             role_key_epochs: memo::Memo::new("role key epochs"),
             unread_of: memo::Memo::new("unread"),

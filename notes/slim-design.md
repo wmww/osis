@@ -68,7 +68,6 @@ Each: cost now; why it is there (the concept); the change; what it deletes; wire
 - **Changes**:
   - **The copy only where a section does not open** (spec/sync-judgement.md §1 already says so: the shared blob where S's readers can open every section). A newborn's rotation is wrapped under its mint admin's derived epoch (spec/crypto.md §5), which A's readers hold; so is every later rotation under the epoch it supersedes, which A's readers hold through A's boxes. The copy is needed for readers without that history (history-less grants, notes/history-less-grant.md) and for role parts on things outside the derivation: decide it by the section's epoch against what S's readers can hold, not by the part's class. Saves about 4 KB stored per node and 4 KB on the wire per independent thing in a unit. Model first: held-model's copy rules with a history-less reader of A.
   - **One row per (thing, epoch)** for the key indexes and `k/`, each role's secret, keyset body and boxes in it, in place of five families keyed per role: to measure what each family holds first (a cut of about 2-3 KB is the aim). Store only.
-  - **One box record per holder per rotation** (issues/account-evidence-per-unit.md): a quarter of the 526 B a node an account's removal carries into every unit. spec/crypto.md §4 Box records.
 - Rejected for now: roles sharing a keyset while their holders coincide (notes/thing-cost.md Open: the likeliest to add states; a grant would become a split rotation); role secrets derived down the role order (a holder's own role holders differ, so a box per role stays); dropping a newborn's history boxes (notes/thing-cost.md Rejected).
 
 ### H. Memory
@@ -86,7 +85,7 @@ In order; jobs on one line may run side by side (they touch different crates or 
 2. **One stored form per commit** (B; engine store, `CipherStore`): built, but `ou/` (B, Not built). Beside it: **a blob crosses each connection once** (C; osis-sync streams and its spec): built.
 3. **Index rows that repeat a stored fact** (D; engine index): built. **Entry rows** (F; sync store): built but `B/` (F, Left).
 4. **The commit's own bytes** (E): built.
-5. **Actors** (G): the copy rule (held-model first), the key rows, box records.
+5. **Actors** (G): the copy rule (held-model first), the key rows.
 6. **Memory** (H): measured; the index fix, the `sync_bodies` cutoff, a 40 B `Dep`, `Bodies` as a slice and the per-thing rows built; settled commits followed by coarser keys next (a design question), the bulk of what a node keeps per commit.
 
 ## Ruled out

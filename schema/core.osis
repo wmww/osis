@@ -170,9 +170,6 @@ aspect keys.0: struct {
     write 1: option<keyset>,
     admin 2: option<keyset>,
     sync 7: option<keyset>,
-    /// Per box of the thing's secrets to a holder, keyed as that box, the keysets of the
-    /// holder it names: written with the box, whoever boxes (spec/crypto.md §4, Stale).
-    sealed 8: map<box_key, set<epoch>> = {},
     /// Per derived sync epoch, its public step key (spec/crypto.md §3).
     steps 12: map<epoch, blob> = {},
     /// Per derived epoch a change boxed a holder outside the mint admin at, its salt and the

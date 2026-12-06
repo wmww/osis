@@ -200,12 +200,11 @@ codec_struct! {
     pub struct Frontier { 0 commits: BTreeSet<CommitId> }
 }
 codec_struct! {
-    /// `keys.0`: keysets per role, per box to a holder, keyed as that box, the holder's keysets
-    /// it names (spec/crypto.md §4, Stale), the step keys of derived sync epochs (spec/crypto.md §3) and the named epochs of the mint admin (§4 Re-box).
+    /// `keys.0`: keysets per role, the step keys of derived sync epochs (spec/crypto.md §3) and the named epochs of the mint admin (§4 Re-box).
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
     pub struct Keys {
         0 read: Option<Keyset>, 1 write: Option<Keyset>, 2 admin: Option<Keyset>,
-        7 sync: Option<Keyset>, 8 sealed: BTreeMap<BoxKey, BTreeSet<Epoch>>,
+        7 sync: Option<Keyset>,
         12 steps: BTreeMap<Epoch, [u8; 32]>, 13 derived: BTreeMap<HistoryKey, Derivation>,
     }
 }

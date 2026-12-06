@@ -2230,10 +2230,10 @@ fn key_record_parts(n: usize, k: usize, removed: bool) -> (KeyRecord, Vec<(Strin
 }
 
 // spec/permissions.md §4 (Public key record), spec/permissions.md §4 (Copies: one blob per
-// distinct cut; current key commits), spec/crypto.md §4 (Box records: a rotation's alone):
+// distinct cut; current key commits):
 // what an account A of n and 10n nodes costs the things it holds a role on, after its pairings
 // and after a removal. A unit's copies of A do not grow with A's nodes beyond the bytes of A's
-// rotation (its records, one per box), and every unit carries the same cuts: the distinct blobs
+// rotation, and every unit carries the same cuts: the distinct blobs
 // stay those of one unit however many things A holds a role on.
 #[test]
 fn an_accounts_key_record_per_unit_spec_permissions_4() {

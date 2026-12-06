@@ -336,10 +336,8 @@ pub fn rotate_leaving_out(thing: &Tid, roles: &BTreeSet<Role>, held: &ActorEpoch
         let roles = re.held_roles().into_iter().filter(|(e, _)| e.n() <= n).collect();
         let entry = HistoryEntry { earlier: earlier.clone(), names: names.to_value(), floor, roles };
         secrets.history.insert(history_key(r, &epoch), seal_history(&secret, thing, r, &epoch, &entry)?);
-        // the keyset lists its current epochs but derived ones (listed by salt) and foreign ones
-        // (spec/crypto.md §4 Holders, Foreign: its history box carries them; listed, the other
-        // side of a fork below would find its own keysets stale, ForkDepth `FD_fork_list`)
-        let listed: BTreeSet<Epoch> = current.iter().filter(|e| re.provenance(e) != Some(Provenance::Derived) && !re.is_foreign(e)).copied().collect();
+        // the keyset lists its current epochs but derived ones (listed by salt)
+        let listed: BTreeSet<Epoch> = current.iter().filter(|e| re.provenance(e) != Some(Provenance::Derived)).copied().collect();
         let salts = re.live_salts();
         let mut ks = keyset(r, &epoch, &secret, &listed, names, salt.is_none() && !bare.contains(&r));
         ks.salts = salts;
@@ -390,10 +388,6 @@ pub fn rotate_leaving_out(thing: &Tid, roles: &BTreeSet<Role>, held: &ActorEpoch
             box_items(thing, m, &items, rng, &mut secrets)?;
         }
     }
-    // each box to a holder recorded beside its keyset, naming the keysets the box names
-    // (spec/crypto.md §4 Box records): what makes the new epoch foreign where one is held
-    // invalid or foreign
-    keys.sealed = secrets.boxes.iter().filter(|(k, _)| !k.holder.0.is_public()).map(|(k, b)| (k.clone(), box_keysets(b).into_iter().collect())).collect();
     Ok(Rotation { rotated, secrets, keys, names: names.clone(), wrap })
 }
 

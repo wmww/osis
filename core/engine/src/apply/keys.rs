@@ -4,7 +4,7 @@
 //! invalid no longer counts, valid again is recorded again. `Core::epochs` establishes from
 //! these and the held commits (the names).
 
-use crate::engine::{Core, KeysetRec, SealedRec, Tx};
+use crate::engine::{Core, KeysetRec, Tx};
 use crate::error::Result;
 use osis_commit::{Decoded, Header, Kind};
 use osis_base::{CommitId, Role, Tid, Value};
@@ -57,12 +57,11 @@ pub(crate) fn keysets_of(h: &Header, ai: usize, bodies: &[Fragment]) -> Vec<Keys
 
 /// A `keys.0` body read: the keysets it writes, typed (whole keysets: a rotation replaces the
 /// field), each as noted (`KeysetRec`: its role, epoch, listed epochs, KEM key (suite 1), names
-/// digest, left-out keysets and carried lowerings), and the box records it puts (`SealedRec`).
+/// digest, left-out keysets and carried lowerings).
 #[derive(Clone)]
 pub(crate) struct KeysBody {
     pub write: KeysWrite,
     pub recs: Vec<KeysetRec>,
-    pub sealed: Vec<SealedRec>,
 }
 
 impl KeysBody {
@@ -98,53 +97,8 @@ impl KeysBody {
                 Some(KeysetRec { role: *role, epoch, lists, kem, names: ks.names, left_out, lowerings, claim, key, step_key: ks.step_key, at })
             })
             .collect();
-        // per role, the keyset the body writes and the commits that wrote it (a delta's: its own
-        // commit; a snapshot's: by its stamps)
-        let written: std::collections::BTreeMap<Role, (osis_crypto::Epoch, std::collections::BTreeSet<CommitId>)> =
-            write.keysets.iter().filter_map(|(role, ks)| Some((*role, (osis_keys::aspects::from_schema(&ks.epoch).ok()?, commits_of(field(body, osis_keys::aspects::keyset_field(*role))?))))).collect();
-        KeysBody { write, recs, sealed: sealed_recs(body, &written) }
+        KeysBody { write, recs }
     }
-}
-
-/// The commits whose writes `f` holds live (commit-form sources).
-fn commits_of(f: &Fragment) -> std::collections::BTreeSet<CommitId> {
-    f.live_writes()
-        .into_iter()
-        .filter_map(|(d, _)| match d.src.kind() {
-            osis_crdt::SourceKind::Commit(c) => Some(*c),
-            _ => None,
-        })
-        .collect()
-}
-
-/// The box records a `keys.0` body puts (a delta's puts, a snapshot's live entries;
-/// spec/crypto.md §4 Box records), each naming the keysets its box names, that a commit wrote
-/// with the keyset of its epoch the body writes (`written`, per role): a record written
-/// otherwise counts for nothing.
-fn sealed_recs(body: &Fragment, written: &std::collections::BTreeMap<Role, (osis_crypto::Epoch, std::collections::BTreeSet<CommitId>)>) -> Vec<SealedRec> {
-    let Some(m) = map(field(body, crate::flows::SEALED)) else { return Vec::new() };
-    let set = Type::Set(Box::new(Type::Named("epoch".into(), Vec::new())));
-    let mut out: Vec<SealedRec> = m
-        .entries()
-        .filter_map(|(dot, _, k, f)| {
-            let k = BoxKey::from_value(&typed(k?, "box_key")?).ok()?;
-            let f = f?;
-            let v = typed_read(osis_schema::core_schema(), &f.read()?, &set).ok()?;
-            let ks = std::collections::BTreeSet::<ct::Epoch>::from_value(&v).ok()?;
-            let epoch = osis_keys::aspects::from_schema(&k.epoch).ok()?;
-            let mut by = commits_of(f);
-            if let osis_crdt::SourceKind::Commit(c) = dot.src.kind() {
-                by.insert(*c);
-            }
-            if !written.get(&k.role).is_some_and(|(e, cs)| *e == epoch && !cs.is_disjoint(&by)) {
-                return None;
-            }
-            Some(SealedRec { role: k.role, epoch, holder: k.holder.0, keysets: ks.iter().filter_map(|x| osis_keys::aspects::from_schema(x).ok()).collect() })
-        })
-        .collect();
-    out.sort();
-    out.dedup();
-    out
 }
 
 /// The boxes a `secrets.0` delta writes (removals aside): typed key and key value.
@@ -250,24 +204,8 @@ pub(crate) fn keyset_kem(tx: &mut Tx<'_>, m: &Tid, r: Role, e: &osis_crypto::Epo
     Ok(super::held_part(tx, &id, ai)?.and_then(|d| pick(&KeysBody::of(d.fragment()).recs)))
 }
 
-/// Notes the box records a valid `keys.0` body of `actor` puts (`KeysBody::sealed`): what
-/// Foreign reads at the epochs they key.
-pub(crate) fn note_sealed(core: &mut Core, actor: &Tid, recs: &[SealedRec]) {
-    for x in recs {
-        let key = (*actor, x.role, x.epoch);
-        let mut at = core.ix.sealed.get(&key).cloned().unwrap_or_default();
-        let before = at.clone();
-        at.keysets.entry(x.holder).or_default().extend(x.keysets.iter().copied());
-        if at != before {
-            core.ix.sealed.insert(key, at);
-            core.touch();
-        }
-    }
-}
-
 /// Notes the boxes to holders a valid `secrets.0` body of `actor` puts: what Stale reads at
-/// the epochs they key, kept whatever later bodies write at their keys (a rotation foreign here
-/// removes boxes at epochs it does not supersede here; spec/crypto.md §4 Stale).
+/// the epochs they key, kept whatever later bodies write at their keys (spec/crypto.md §4 Stale).
 fn note_boxed(core: &mut Core, actor: &Tid, body: &Fragment) {
     for (k, b) in secrets_write(body).boxes {
         let Ok(epoch) = osis_keys::aspects::from_schema(&k.epoch) else { continue };
@@ -299,7 +237,7 @@ fn note_invalid(core: &mut Core, id: &CommitId, actor: &Tid, keysets: &[KeysetRe
     }
 }
 
-/// Re-derives `epoch_intro`, `keysets`, `sealed` and `boxed` of `actors` from their valid
+/// Re-derives `epoch_intro`, `keysets` and `boxed` of `actors` from their valid
 /// `keys.0` and `secrets.0` parts (after validity flips, drops, and at load once validity is
 /// judged): an invalid write (a removed admin's backdated rotation) never introduces an epoch,
 /// makes one held, or puts a box Stale reads.
@@ -313,10 +251,6 @@ pub(crate) fn rebuild_keysets(tx: &mut Tx<'_>, actors: &std::collections::BTreeS
         let held: Vec<(Role, osis_crypto::Epoch)> = tx.core.keysets_noted(a).map(|x| (x.0, x.1)).collect();
         for (r, e) in held {
             tx.core.ix.keysets.remove(&(*a, r, e));
-        }
-        let sealed: Vec<(Role, osis_crypto::Epoch)> = tx.core.sealed_noted(a).map(|x| (x.0, x.1)).collect();
-        for (r, e) in sealed {
-            tx.core.ix.sealed.remove(&(*a, r, e));
         }
         let boxed: Vec<(Role, osis_crypto::Epoch)> = tx.core.boxed_noted(a).map(|x| (x.0, x.1)).collect();
         for (r, e) in boxed {
@@ -348,7 +282,6 @@ pub(crate) fn rebuild_keysets(tx: &mut Tx<'_>, actors: &std::collections::BTreeS
             if let Some(d) = super::held_part(tx, &id, ai)? {
                 let body = KeysBody::of(d.fragment());
                 note_keysets(tx.core, &m.header, &id, a, &body.recs);
-                note_sealed(tx.core, a, &body.sealed);
             }
         }
         // the boxes of every valid `secrets.0` part held (a delta or a snapshot)
@@ -649,7 +582,6 @@ pub(crate) fn before_join(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &su
         let (Some(a), Some(k)) = (h.aspects.get(*ai), parts.keys(i)) else { continue };
         if valid.get(*ai).copied().unwrap_or(false) {
             note_keysets(tx.core, h, id, &a.tid, &k.recs);
-            note_sealed(tx.core, &a.tid, &k.sealed);
         } else {
             note_invalid(tx.core, id, &a.tid, &k.recs);
         }

@@ -34,7 +34,6 @@ pub(super) const METAS: &[u8] = b"node/metas";
 const BOXES_TO: &[u8] = b"node/boxes to";
 const EPOCH_INTRO: &[u8] = b"node/epoch intro";
 const KEYSETS: &[u8] = b"node/keysets";
-const SEALED: &[u8] = b"node/sealed";
 const BOXED: &[u8] = b"node/boxed";
 const KEYSETS_INVALID: &[u8] = b"node/invalid-keysets";
 const RETENTION: &[u8] = b"node/retention";
@@ -147,12 +146,12 @@ fn by_holder_from(x: &Value) -> Option<BTreeMap<Tid, BTreeSet<osis_crypto::Epoch
     }
     Some(out)
 }
-impl Rec for super::SealedAt {
+impl Rec for super::BoxedAt {
     fn to(&self) -> Value {
         by_holder_to(&self.keysets)
     }
     fn from(v: &Value) -> Option<Self> {
-        Some(super::SealedAt { keysets: by_holder_from(v)? })
+        Some(super::BoxedAt { keysets: by_holder_from(v)? })
     }
 }
 impl Rec for BoxKey {
@@ -864,7 +863,6 @@ fn write(tx: &mut Tx<'_>, all: bool) -> Result<()> {
     put_setmap(txn, BOXES_TO, &c.ix.boxes_to, all)?;
     put_map(txn, EPOCH_INTRO, &c.ix.epoch_intro, all)?;
     put_map(txn, KEYSETS, &c.ix.keysets, all)?;
-    put_map(txn, SEALED, &c.ix.sealed, all)?;
     put_map(txn, BOXED, &c.ix.boxed, all)?;
     put_map(txn, KEYSETS_INVALID, &c.ix.keysets_invalid, all)?;
     put_map(txn, RETENTION, &c.ix.retention, all)?;
@@ -1032,9 +1030,6 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
     }
     for (k, v) in scan::<(Tid, Role, osis_crypto::Epoch)>(tx, KEYSETS)? {
         tx.core.ix.keysets.insert(k, dec(&v)?);
-    }
-    for (k, v) in scan::<(Tid, Role, osis_crypto::Epoch)>(tx, SEALED)? {
-        tx.core.ix.sealed.insert(k, dec(&v)?);
     }
     for (k, v) in scan::<(Tid, Role, osis_crypto::Epoch)>(tx, BOXED)? {
         tx.core.ix.boxed.insert(k, dec(&v)?);

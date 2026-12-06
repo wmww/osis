@@ -1829,7 +1829,7 @@ fn boxes_at(lp: &mut LocalPeer, i: usize, a: Tid, h: Tid, e: Epoch) -> bool {
     lp.peers[i].engine.get_typed(&a, &ct::SECRETS).unwrap().is_some_and(|s| s.boxes.keys().any(|k| k.holder == osis_base::Weak(h) && k.role == Role::Read && osis_keys::aspects::from_schema(&k.epoch).is_ok_and(|x| x == e)))
 }
 
-// spec/crypto.md §4 (Box records: a rotation's alone), spec/permissions.md §4 (Current key
+// spec/permissions.md §4 (Current key
 // commits: every held commit whose `keys.0` or `actor.0` body has a live write): grants on A write nothing in
 // A's `keys.0`, so A's current key commits are the same after 2 and after 20 holders granted.
 #[test]

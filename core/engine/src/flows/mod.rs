@@ -80,36 +80,16 @@ pub(crate) fn put_secrets(m: &mut Mutation, actor: Tid, w: &SecretsWrite, new_on
     Ok(())
 }
 
-/// `keys.0`'s field of box records (spec/crypto.md §4 Box records; spec/wire.md §7).
-pub(crate) const SEALED: u64 = 8;
-
 /// The `keys.0` fields a writer writes (spec/crypto.md §3, spec/permissions.md §3): the read,
-/// write and sync keysets it rotates and box records; every other is an admin's (the admin
-/// keyset and any field this list does not name).
-pub(crate) const WRITER_FIELDS: [u64; 4] = [osis_keys::aspects::keyset_field(Role::Read), osis_keys::aspects::keyset_field(Role::Write), osis_keys::aspects::keyset_field(Role::Sync), SEALED];
+/// write and sync keysets it rotates; every other is an admin's (the admin keyset and any field
+/// this list does not name).
+pub(crate) const WRITER_FIELDS: [u64; 3] = [osis_keys::aspects::keyset_field(Role::Read), osis_keys::aspects::keyset_field(Role::Write), osis_keys::aspects::keyset_field(Role::Sync)];
 
-/// Removes from `m` every record of `actor`'s `keys.0` state at the roles `roles` a rotation
-/// rotates: its records replace them, as its keysets replace theirs (spec/crypto.md §4 Box
-/// records).
-pub(crate) fn unseal(tx: &mut Tx<'_>, m: &mut Mutation, actor: Tid, roles: &BTreeSet<osis_base::Role>) -> Result<()> {
-    let held = Core::keys_in(tx, &actor)?.map(|k| k.sealed).unwrap_or_default();
-    for k in held.keys().filter(|k| roles.contains(&k.role)) {
-        m.op(actor, &ct::KEYS, PathOp { path: vec![PathSeg::Field(SEALED)], op: Op::Remove(k.to_value()) })?;
-    }
-    Ok(())
-}
-
-/// Writes the rotated roles' keysets into `m` (whole keysets: the field is replaced) and the
-/// records of the rotation's boxes, each as remove + put (spec/crypto.md §4 Box records).
+/// Writes the rotated roles' keysets into `m` (whole keysets: the field is replaced).
 pub(crate) fn put_keysets(m: &mut Mutation, actor: Tid, w: &KeysWrite) -> Result<()> {
     for (role, ks) in &w.keysets {
         let f = osis_keys::aspects::keyset_field(*role);
         m.op(actor, &ct::KEYS, PathOp { path: vec![PathSeg::Field(f)], op: Op::Replace(Some(ks.clone()).to_value()) })?;
-    }
-    for (k, ks) in &w.sealed {
-        let v = ks.iter().map(osis_keys::aspects::to_schema).collect::<BTreeSet<ct::Epoch>>().to_value();
-        m.op(actor, &ct::KEYS, PathOp { path: vec![PathSeg::Field(SEALED)], op: Op::Remove(k.to_value()) })?;
-        m.op(actor, &ct::KEYS, PathOp { path: vec![PathSeg::Field(SEALED), PathSeg::Key(k.to_value())], op: Op::Set(v) })?;
     }
     Ok(())
 }

@@ -124,7 +124,6 @@ impl Core {
             e.settle_derived(b);
         }
         crate::rotation::floors::set(self, tid, &mut e);
-        crate::rotation::members::set_foreign(self, tid, &mut e);
         Some(e)
     }
 
