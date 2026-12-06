@@ -1,11 +1,13 @@
-# Code owes a holder's close
-> Summary: spec/permissions.md §1 Close (a destroyed or un-made thing holds no role from its close, for validity, the roster and keys, for good; closing parts judged in the walk) is in the spec and roles-model `paths-close`, but osis-perm and the engine still count a closed holder's grants for validity and the roster, judge a destruction's right as content, and let `actor.0` true make an un-made thing an actor again.
+# The engine owes un-making as a close
+> Summary: spec/permissions.md §1 Close is in the spec, roles-model `paths-close` and osis-perm (closing parts in the walk, destructions and record expiries closing their thing, the timeline's roster after a closing part), but the engine gives no `actor.0` false part to the walk, still makes an un-made thing an actor again on `actor.0` true, carries no closing parts as evidence, and its timeline views (roster, effective roles) ignore a record's `expires`.
 > Priority: normal
-> Tags: perm, engine, security
+> Tags: engine, perm, security
 
-Finding 5 of notes/adversarial-review-1.md. Design: notes/write-path.md (Closes); model: core/test/roles-model/src/paths/close.rs.
+Finding 5 of notes/adversarial-review-1.md. Design: notes/write-path.md (Closes); model: core/test/roles-model/src/paths/close.rs; perm: notes/perm-paths.md (Closes).
 
 Owed:
-- osis-perm walk: a closing part kind (`PartKind`), grant-class, applying by admin along its path, falling as any grant-class part; from it every hop held by its thing gives nothing at a later `ts` (`at`, `lets`, `role_before`, finals); records' `expires` as closes. Parts resting on a hop held by G must share a component with G's closing parts (a pseudo-grant per closed thing that they rest on is one way). A destruction's right (`Names::Destroy`) is whether the walk applies it, not content's.
-- osis-perm differential: run `paths-close` worlds against roles-model.
-- Engine: give the walk an `actor.0` false part and a request on `created.0` as closing parts, and each record's `expires`; `is_actor` false once closed whatever `actor.0` says; the roster and effective roles from the walk's finals; evidence of a commit carries the closing parts of its path's holders (spec/permissions.md §4).
+- `apply::validity::read`: an `actor.0` part writing false is `PartKind::Close` (the reading is a function of the index: index which commits write it false).
+- `Core::is_actor`: false once a closing part of the thing applies, whatever `actor.0` says; the writer refuses `actor.0` true on a closed thing.
+- Evidence of a commit carries the closing parts on its path's holders (spec/permissions.md §4): `evidence`, `per_unit`.
+- Timeline views (`Timeline::edges_at`, `now`): a holder past its record's `expires` holds nothing there (graph `View` reads `ts`; capping `until` in `now` is wrong: the finalize duty reads it). Then `rotation::tests_members::destroying_a_holder_ends_access_through_it_spec_crypto_4` can assert the roles through T end.
+- Engine tests: a write through an un-made or destroyed holder stamped after its close is invalid at every node; un-making is final.

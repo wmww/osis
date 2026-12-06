@@ -8,7 +8,7 @@
 
 use super::path::shape;
 use super::walk::{Counts, Key, Walk};
-use super::{By, Changed, Commit, Content, DeltaClass, List, Names, PartKind, Right, Scope, Stated};
+use super::{By, Changed, Commit, Content, DeltaClass, List, Names, PartKind, Right, Scope, Stated, Status};
 use crate::types::{Frontier, WriteId};
 use osis_base::{Ak, CommitId, Holder, PurgeBy, Role, Tid, Ts};
 use std::collections::{BTreeMap, BTreeSet};
@@ -455,6 +455,7 @@ impl<S: Store> Facts<S> {
                         facts.push((f, carries));
                         out.deltas.push(id);
                     }
+                    PartKind::Close => role = true,
                     PartKind::None => {}
                 }
             }
@@ -676,7 +677,7 @@ impl<S: Store> Facts<S> {
     /// Whether hop `e` of `d` gave `r` just before it, or its last write before it is an
     /// answered cut that the hop gave `r` just before, read at `d`'s `ts` (`stands`).
     fn gave(tl: &Walk, d: &Fact, r: Role, answered: &BTreeSet<WriteId>, (h, t): Pair) -> bool {
-        tl.role_before(&h, &t, &d.pos) >= Some(r) || tl.last_before(&h, &t, &d.pos).is_some_and(|(id, a)| a.cuts(r) && answered.contains(&id) && a.before.filter(|v| v.alive_at(Some(d.pos.ts))).map(|v| v.role) >= Some(r))
+        tl.role_before(&h, &t, &d.pos) >= Some(r) || (!tl.shut_before(&h, &t, &d.pos, d.pos.ts) && tl.last_before(&h, &t, &d.pos).is_some_and(|(id, a)| a.cuts(r) && answered.contains(&id) && a.before.filter(|v| v.alive_at(Some(d.pos.ts))).map(|v| v.role) >= Some(r)))
     }
 
     /// (b): it stands against every cut of its path below `r`, each answered by its own
@@ -858,11 +859,19 @@ impl<S: Store> Facts<S> {
         q.well && (self.holds_role(tl, q, r, counts) || self.listed(tl, q, r, counts) || self.regranted(tl, q, r, counts))
     }
 
-    /// The right request `q` holds: admin, and write (none for a destruction, which holds the
-    /// `admin` right alone).
+    /// The right request `q` holds: admin, and write; a destruction, a closing part, holds the
+    /// `admin` right alone, where the walk applies it (spec/permissions.md §6 Destruction).
     fn right_fact(&self, tl: &Walk, q: &Fact, counts: &mut Counts) -> Right {
         let FactClass::Purge(names) = q.class else { return Right::default() };
-        Right { admin: self.holds_right(tl, q, Role::Admin, counts), write: names != Names::Destroy && self.holds_right(tl, q, Role::Write, counts) }
+        if names == Names::Destroy {
+            // one the walk does not hold (a writer's check of its own): its path gives admin before it
+            let admin = match tl.status(&q.id) {
+                Some(s) => s == Status::Applied,
+                None => q.well && self.holds_role(tl, q, Role::Admin, counts),
+            };
+            return Right { admin, write: false };
+        }
+        Right { admin: self.holds_right(tl, q, Role::Admin, counts), write: self.holds_right(tl, q, Role::Write, counts) }
     }
 
     /// A held request's right, judged now (a point query along its path).
@@ -956,6 +965,8 @@ impl<S: Store> Facts<S> {
         for c in &ch.named {
             f.extend(self.store.of_commit(c, None));
         }
+        // a destruction's right is its walk status
+        f.extend(ch.parts.iter().copied());
         let mut out = BTreeSet::new();
         for q in f {
             let Some(qf) = self.store.get(&q).filter(|x| matches!(x.class, FactClass::Purge(_))) else { continue };

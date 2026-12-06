@@ -1729,8 +1729,7 @@ const T0: Time = Time(1_700_000_000_000);
 // spec/crypto.md §4 (Holders, Closed): a destroyed thing holds no keys and nobody stands
 // in its place. Once T expires, X's admin rotates X (its box to T is a departure) boxing neither
 // T nor G, T's holder: peers 1 and 3, reading X only through T, open nothing of X's new epoch
-// from every secret they held and hold X for keys no more, while their roles through T stand
-// for judging writes (spec/commits.md §5 Destruction). Their nodes drop X keeping no copy, as at
+// from every secret they held and hold X for keys no more. Their nodes drop X keeping no copy, as at
 // a removal not saying retain (spec/permissions.md §3 Lost access). Nobody holds D, T's
 // dependent, for keys
 #[test]
@@ -1757,7 +1756,6 @@ fn destroying_a_holder_ends_access_through_it_spec_crypto_4() {
     assert!(!core.key_holders(&x).iter().any(|h| h.0 == t || h.0 == g), "nobody in T's place: {:?}", core.key_holders(&x));
     for n in [n1, n3] {
         assert_eq!(super::members::role_for_keys(core, &n, &x), None, "no role for keys through T");
-        assert!(core.timelines().role(&n, &x, osis_perm::At::KEYS).is_some(), "the role through T stands for writes");
     }
     assert_eq!(core.keyed_role_now(&n0, &d), None, "nobody holds D through T");
     assert!(super::may_rotate(core, &n0, &d).is_empty(), "nobody rotates D through T");

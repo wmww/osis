@@ -8,6 +8,7 @@
 //! spec/permissions.md §5.1, §5.2.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+mod close;
 mod content;
 mod counts;
 mod dump;
@@ -175,6 +176,7 @@ pub fn input(w: &World, v: &View) -> Input {
                     let frontier = (!finalize).then(|| Arc::new(List::new(listed)));
                     PartKind::Grant(GrantWrite { holder: self::holder(*holder), value, frontier })
                 }
+                Kind::Close => PartKind::Close,
                 _ => PartKind::Delta(delta(w, i)),
             };
             let direct = k.direct.iter().fold(0, |m, &j| m | 1 << j);
@@ -206,6 +208,7 @@ pub fn diff(w: &World, v: &View, disputes: bool) -> Option<String> {
     let rd = m::judge(w, &rules, v);
     let inp = input(w, v);
     let mut p = Paths::evaluate(&inp.records, inp.trust.clone(), &inp.commits);
+    p.expiries(&w.expires.iter().map(|(&t, &x)| (tid(t), Some(Time(x as u64)))).collect::<Vec<_>>());
     compare(w, v, &rules, &rd, &inp, &mut p, disputes)
 }
 

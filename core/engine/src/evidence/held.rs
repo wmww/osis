@@ -207,7 +207,7 @@ impl crate::Engine {
                     let r = ids.get(&w).copied().unwrap_or(w);
                     let (a, b) = match p.kind {
                         PartKind::Delta(_) => (format!("{:?}", full.content(&w)), format!("{:?}", reader.content(&r))),
-                        PartKind::Grant(_) => (format!("{:?}", full.status(&w)), format!("{:?}", reader.status(&r))),
+                        PartKind::Grant(_) | PartKind::Close => (format!("{:?}", full.status(&w)), format!("{:?}", reader.status(&r))),
                         PartKind::None => continue,
                     };
                     if a != b {

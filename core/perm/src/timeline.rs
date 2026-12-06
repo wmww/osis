@@ -193,6 +193,8 @@ impl<S: Store> Timeline<S> {
     pub fn update(&mut self, held: &dyn HeldSet, commits: &BTreeSet<CommitId>, things: &BTreeSet<Tid>) -> Changed {
         let mut out = Changed::default();
         let (mut came, mut went) = (Vec::new(), Vec::new());
+        // each record's `expires`: its thing closes there (§1 Close)
+        let mut expiries: Vec<(Tid, Option<Time>)> = Vec::new();
         let was: BTreeMap<Tid, bool> = things.iter().map(|t| (*t, self.knows(t))).collect();
         let mut again: BTreeSet<CommitId> = commits.clone();
         // given again whatever their reading: a record their shape reads moved
@@ -203,6 +205,7 @@ impl<S: Store> Timeline<S> {
                     self.records.insert(*t, &rec);
                     out.created.insert(*t);
                     came.push((*t, rec.holder()));
+                    expiries.push((*t, rec.expires.map(Time)));
                     forced.extend(self.waiting.remove(t).unwrap_or_default());
                 }
                 (None, Some(_)) => {
@@ -216,6 +219,7 @@ impl<S: Store> Timeline<S> {
                     forced.extend(held.signed_as(t));
                     self.records.remove(t);
                     out.created.insert(*t);
+                    expiries.push((*t, None));
                 }
                 _ => {}
             }
@@ -305,6 +309,10 @@ impl<S: Store> Timeline<S> {
         let went_things: Vec<Tid> = went.iter().map(|x| x.0).collect();
         osis_base::costs::count("timeline: commits given", given.len() as u64);
         out.walk = self.paths.sync(&came, &went_things, &gone, &given, &carriers);
+        if !expiries.is_empty() {
+            let more = self.paths.expiries(&expiries);
+            merge(&mut out.walk, more);
+        }
         // a trusted write that came or went: the walk's trust set names it by its part
         let named = |c: &CommitId| self.trusted.range(WriteId(*c, 0)..=WriteId(*c, u32::MAX)).next().is_some();
         if given.iter().map(|c| &c.id).chain(&gone).any(named) {
@@ -318,7 +326,8 @@ impl<S: Store> Timeline<S> {
         for (t, h) in came.iter().chain(&went) {
             let Holder::Thing(a) = h else { continue };
             let last = self.paths.last(h, t).map(|(_, w)| w.value);
-            self.now.set(&self.records, *a, *t, last.unwrap_or(self.records.is_record_grant(a, t).then_some(RECORD_GRANT)));
+            let value = self.closed_value(a, last.unwrap_or(self.records.is_record_grant(a, t).then_some(RECORD_GRANT)), None);
+            self.now.set(&self.records, *a, *t, value);
         }
         self.follow(&mut out);
         out
@@ -390,6 +399,7 @@ impl<S: Store> Timeline<S> {
             }
             let last = self.paths.last(&Holder::Thing(*h), t).map(|(_, w)| w.value);
             let value = last.unwrap_or(self.records.is_record_grant(h, t).then_some(RECORD_GRANT));
+            let value = self.closed_value(h, value, None);
             self.now.set(&self.records, *h, *t, value);
         }
         out.reached = self.paths.reached(&out.walk);
@@ -565,13 +575,30 @@ impl<S: Store> Timeline<S> {
         let mut e = EdgesAt::new(&self.records, &self.now);
         let Some(p) = point else { return e };
         let k = key_of(p);
+        let at = Some((&k, k.ts));
         let mut seen = BTreeSet::new();
         for (_, (h, t)) in self.log.range(k..) {
             if seen.insert((*h, *t)) {
-                e.set(*h, *t, self.paths.value_before(&Holder::Thing(*h), t, &k));
+                e.set(*h, *t, self.closed_value(h, self.paths.value_before(&Holder::Thing(*h), t, &k), at));
+            }
+        }
+        // a thing a closing part closes after `k` held its grants there (§1 Close)
+        for (g, ts) in self.paths.closed_things() {
+            if self.paths.closed_by_part(&g, at) {
+                continue;
+            }
+            for t in ts {
+                e.set(g, t, self.closed_value(&g, self.paths.value_before(&Holder::Thing(g), &t, &k), at));
             }
         }
         e
+    }
+
+    /// Grant value `v` of holder `h` as its close leaves it (§1 Close): none once a closing part
+    /// closes it (at the end, or for a part at `at`). A record's `expires` is read by the walk
+    /// alone (issues/destroyed-holder-write-authority.md).
+    fn closed_value(&self, h: &Tid, v: Option<Grant>, at: Option<(&Key, Ts)>) -> Option<Grant> {
+        v.filter(|_| !self.paths.closed_by_part(h, at))
     }
 
     /// The grants at the end, each grant whose last write is a finalize (§2) as it stood just

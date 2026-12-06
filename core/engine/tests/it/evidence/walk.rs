@@ -138,7 +138,8 @@ impl Node {
                         Kind::Write(Write { holder })
                     }
                     PartKind::Delta(_) => Kind::Content,
-                    PartKind::None => continue,
+                    // (these worlds close nothing)
+                    PartKind::None | PartKind::Close => continue,
                 };
                 by.entry(p.on).or_default().push(Part::new(kind, Some(hops(&w.records, c, p))));
             }

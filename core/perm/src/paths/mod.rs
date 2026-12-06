@@ -63,9 +63,19 @@ pub enum PartKind {
     Grant(GrantWrite),
     /// Any other delta, judged as content (spec/permissions.md §5.2).
     Delta(Delta),
+    /// An un-making of its thing (an `actor.0` part writing false): a closing part
+    /// (spec/permissions.md §1 Close), as a destruction's delta is (`PartKind::closes`).
+    Close,
     /// A part nothing is read of, keeping its place among the commit's parts (the caller's
     /// numbering): one judged elsewhere, or whose path is not known.
     None,
+}
+
+impl PartKind {
+    /// A closing part (spec/permissions.md §1 Close): an un-making, or a request on `created.0`.
+    pub fn closes(&self) -> bool {
+        matches!(self, PartKind::Close | PartKind::Delta(Delta { class: DeltaClass::Purge { names: Names::Destroy }, .. }))
+    }
 }
 
 /// A lowering's list (spec/permissions.md §5.1 The list) by leaf: per thing, the commits its leaf names. An
@@ -402,6 +412,17 @@ impl<S: Store> Paths<S> {
         self.finish(taken)
     }
 
+    /// Sets each thing's record `expires` (`None`: none): a thing closes there
+    /// (spec/permissions.md §1 Close).
+    pub fn expiries(&mut self, expires: &[(Tid, Option<osis_base::Time>)]) -> Changed {
+        self.begin();
+        for (t, at) in expires {
+            self.timeline.set_expires(*t, *at);
+        }
+        self.timeline.settle(&self.trust, &BTreeSet::new());
+        self.finish(content::Taken::default())
+    }
+
     /// Replaces the trust set and settles the components whose trusted writes changed.
     pub fn set_trust(&mut self, trust: BTreeSet<WriteId>) -> Changed {
         let changed: BTreeSet<WriteId> = self.trust.symmetric_difference(&trust).copied().collect();
@@ -420,7 +441,9 @@ impl<S: Store> Paths<S> {
     /// changed), and `carriers` are the held snapshots carrying it:
     /// giving it again would change nothing.
     pub fn reads(&self, c: &Commit, carriers: &[WriteId]) -> bool {
-        self.timeline.parts_of(&c.id).is_empty() && !c.parts.iter().any(|p| matches!(p.kind, PartKind::Grant(_))) && self.facts.reads(c) && self.facts.carriers_moved(&c.id, carriers).is_empty()
+        // closing parts carry no list, so the walk reads them as given once it holds them
+        let closes = c.parts.iter().filter(|p| p.kind.closes()).count();
+        self.timeline.parts_of(&c.id).len() == closes && !c.parts.iter().any(|p| matches!(p.kind, PartKind::Grant(_))) && self.facts.reads(c) && self.facts.carriers_moved(&c.id, carriers).is_empty()
     }
 
     /// Whether commit `c` is held: by its grant-class parts, its role facts or its deltas.
@@ -670,6 +693,24 @@ impl<S: Store> Paths<S> {
     /// the record grant's admin, else none.
     pub fn value_before(&self, holder: &Holder, target: &Tid, key: &Key) -> Option<Grant> {
         self.timeline.value_before(holder, target, key)
+    }
+
+    /// Whether `holder` is closed (spec/permissions.md §1 Close) for a part at `ts` just before
+    /// `key` (by a closing part or its record's `expires`), or (`None`) by a closing part the
+    /// settled walk applies: then every grant it holds gives nothing.
+    pub fn closed(&self, holder: &Tid, at: Option<(&Key, Ts)>) -> bool {
+        self.timeline.closed_thing(holder, at)
+    }
+
+    /// `closed` by closing parts alone, its record's `expires` aside.
+    pub fn closed_by_part(&self, holder: &Tid, at: Option<(&Key, Ts)>) -> bool {
+        self.timeline.closed_by_part(holder, at)
+    }
+
+    /// The things a closing part closes in the settled walk, each with the targets of the grants
+    /// it holds.
+    pub fn closed_things(&self) -> Vec<(Tid, Vec<Tid>)> {
+        self.timeline.closed_things()
     }
 
     /// The final role of each grant the settled walk set (and each record grant), every `until`
