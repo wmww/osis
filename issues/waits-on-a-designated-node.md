@@ -12,6 +12,7 @@ Some acts only a node with a particular power can take: re-sealing a left-out ho
 - **A left-out holder** waits for a writer of the thing and one of its nodes to connect (issues/left-out-holder-waits-for-a-writer.md).
 - **Readers of a junk-deposited section** wait for a writer that opens it (rule: spec/sync-hostile.md §2, "until a writer of S that opens the section is online").
 - **A filled deposit budget** waits for a writer (rule: spec/sync-hostile.md §2, "while no writer is online").
+- **A holder granted without history** reads a write made beside the cut only once a writer holding it completes a pass, never while every such writer stays away, though a reader holding it is online (rule: spec/crypto.md §4 State at a cut).
 - **An ended link** is followed for good while every source refuses its claim: a wait that never ends rather than one on a role (issues/sync-link-first-contact.md).
 
 ## Not a problem
