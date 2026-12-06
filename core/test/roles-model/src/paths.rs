@@ -54,15 +54,18 @@
 //!   the commit is ordered after P's first point: per grant, the first held write giving it write
 //!   whose grantor held the right at its key in this reading, applied or dropped (`Regrant`,
 //!   `first_by_right`).
-//! - **Forks** (spec/permissions.md §5.4). A node's sides filter what it holds: a lowering R of
-//!   grant h sided with takes out its seed commits whole (the held grant-class parts of other
-//!   commits ordered before R whose path holds h, R's list does not name and whose need at h R's
-//!   value does not meet: `Rules::seeds_by_need`), one sided against takes out itself, and the
-//!   plain walk reads what exists. One sided with that the walk does not apply is void and its
-//!   seeds come back, all void ones at once, the filter redone (`Rules::filter`).
+//! - **Forks** (spec/permissions.md §5.4). A node's sides filter what it holds: a lowering R
+//!   sided against takes out itself; one sided with takes out, whole, what it contests: the
+//!   grant writes that took a grant down in the plain walk and that the walk with R's seeds out
+//!   does not apply (`contested`, to a fixpoint, all sides together). The plain walk reads what
+//!   exists and drops R's other seeds as any lowering's (their re-grant points kept), so siding
+//!   with a lowering the plain walk applies takes out nothing. One sided with that the walk does
+//!   not apply is void and what it took comes back, all void ones at once, the filter redone
+//!   (`Rules::filter`; controls `-commits`, seed commits whole, and `-parts`, seeds into the
+//!   walk's drop set).
 //! - **Disputes** (`disputes`): an explicit lowering of another holder's grant that exists (no
 //!   self-removal or may-grant grant: `Candidates`), with no side, whose side with it changes the
-//!   reading. `record` gives every dispute a side.
+//!   reading. `record` gives every dispute a side; `choose` changes one record.
 //! - **Leaves.** A node sees a frontier's leaf for a thing only where its view says so
 //!   (`View::leaves`); an entry in a leaf it does not see is not listed for it.
 //! - **May-grant and finalizes** (notes/write-path.md §1 G1 to G5). A grant carries a
@@ -269,10 +272,14 @@ pub enum Sides {
 /// What a side with a lowering takes out (spec/permissions.md §5.4 Filter).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Filter {
-    /// The rule: its seed commits, whole, stop existing; the walk reads what exists.
+    /// The rule: the writes taking its authority by the other side's history stop existing,
+    /// whole (`contested`); the plain walk reads what exists and drops its seeds as any lowering's.
+    Contested,
+    /// Control `-commits`: its seed commits, whole, stop existing (an honest seed it drops loses
+    /// its re-grant point: the collateral grantee).
     Commits,
     /// Control `-parts`: its seeds join the walk's drop set part by part, their commits still
-    /// held (evidence, re-grant points, their other parts).
+    /// held (the trust set).
     Parts,
 }
 
@@ -314,7 +321,7 @@ pub struct Rules {
     /// role write only where its own path ends no sooner with it (`writers_keep`). False (control
     /// `-no-end`): only where the removal still applies with it.
     pub own_end: bool,
-    /// How a story node records its sides (`Sim::sides`; spec/permissions.md §5.4 Sides).
+    /// How a story node records its sides (`Sim::stood`; spec/permissions.md §5.4 Sides).
     pub sides: Sides,
     /// What a side with a lowering takes out (`Filter`).
     pub filter: Filter,
@@ -524,7 +531,7 @@ impl Rules {
             key_order: false,
             own_end: true,
             sides: Sides::Received,
-            filter: Filter::Commits,
+            filter: Filter::Contested,
             flag_check: true,
             flag_every: true,
             min_check: true,
@@ -1119,6 +1126,9 @@ struct Pass {
     flag: BTreeMap<Grant, bool>,
     rgrant: BTreeMap<Grant, Role>,
     hist: BTreeMap<Grant, Vec<(Key, Val)>>,
+    /// Applied grant writes setting a value below the one they replace: a lower role, or the
+    /// same role ending sooner.
+    reduced: Vec<Id>,
     applied: Vec<Id>,
     /// The applied may-grant grants (attributed to the flag, not to admin: spec/permissions.md
     /// §5.1 step 3, admin first).
@@ -1230,6 +1240,8 @@ struct Walk {
     self_taken: Set,
     dropper: BTreeMap<Id, Id>,
     voided: Set,
+    /// Grant writes that took a grant down (`Pass::reduced`) in any pass.
+    took: Set,
     rounds: u32,
     passes: u64,
     walked: u64,
@@ -1362,6 +1374,7 @@ fn walk(w: &World, rules: &Rules, v: &View, d0: &Set) -> Walk {
     let mut dropper = BTreeMap::new();
     let mut self_taken = Set::new();
     let mut verdict: BTreeMap<Id, Verdict> = BTreeMap::new();
+    let mut took = Set::new();
     let (mut rounds, mut passes, mut walked, mut checked, mut from) = (0, 0, 0, 0, 0);
     loop {
         passes += 1;
@@ -1570,6 +1583,9 @@ fn walk(w: &World, rules: &Rules, v: &View, d0: &Set) -> Walk {
             }
             p.hist.entry(e).or_default().push((w.key(i), new));
             p.applied.push(i);
+            if new.0 < old.0 || (new.0 == old.0 && new.0 > Role::None && new.1.is_some_and(|u| old.1.is_none_or(|o| u < o))) {
+                p.reduced.push(i);
+            }
             if after < before {
                 p.lows.push(Low { id: i, explicit, grant: e, before, after });
             }
@@ -1584,12 +1600,13 @@ fn walk(w: &World, rules: &Rules, v: &View, d0: &Set) -> Walk {
                 restart = taken(&p, &cdrops, &judged_here, prev, order.len());
             }
         }
+        took.extend(p.reduced.iter().copied());
         if let Some(r) = restart {
             (from, rounds) = (r, rounds + 1);
             continue;
         }
         let voided = verdict.iter().filter(|(i, x)| **x == Verdict::Void && !dropped.contains(*i)).map(|(i, _)| *i).collect();
-        return Walk { pass: p, dropped, dropper, self_taken, voided, rounds, passes, walked, checked };
+        return Walk { pass: p, dropped, dropper, self_taken, voided, took, rounds, passes, walked, checked };
     }
 }
 
@@ -1966,6 +1983,19 @@ fn judge_afresh(w: &World, rules: &Rules, v: &View, rights: Option<&mut BTreeMap
         let d0 = seeds(w, rules, &base, &active);
         // what exists, and the walk's drops to start from
         let (ev, d) = match rules.filter {
+            Filter::Contested => {
+                // each side's take read over what the others leave, to a fixpoint (one side
+                // taking out a lowering can let another's other side take effect)
+                let mut gone = against.clone();
+                loop {
+                    let left = View { held: base.held.difference(&gone).copied().collect(), ..base.clone() };
+                    let more: Set = active.iter().flat_map(|&r| contested(w, rules, &left, r)).flat_map(|l| w.part_ids(w.cid(l))).filter(|j| !gone.contains(j)).collect();
+                    if more.is_empty() {
+                        break (left, Set::new());
+                    }
+                    gone.extend(more);
+                }
+            }
             Filter::Commits => {
                 let mut gone = against.clone();
                 for &j in d0.keys() {
@@ -2137,11 +2167,45 @@ pub fn against_by(w: &World, rules: &Rules, r: Id, l: Id, seeds_of: &dyn Fn(Id) 
     l != r && (earlier || seeds_of(r).contains(&l) || seeds_of(l).contains(&r))
 }
 
-/// The seed commits of lowering `r` over `v`'s held set less what it sides against, whole.
-pub fn seed_commits(w: &World, rules: &Rules, v: &View, r: Id) -> Set {
+/// What siding with `r` takes out (spec/permissions.md §5.4 Contested), over `v`'s held set: each
+/// grant write that took a grant down in the plain walk (it applied, in some pass, setting a lower
+/// value than the one it replaced: a lower role or an earlier end), ordered before `r` or dropping
+/// a write ordered before it, that the walk with `r`'s seeds out (part by part) neither applies nor
+/// took a grant down by; to a fixpoint. These are the other side's lowerings: those taking `r`'s
+/// authority, and those whose drops the walk keeps after dropping them (finding 16). They leave
+/// whole; the plain walk drops `r`'s other seeds as any lowering's (their re-grant points kept), so
+/// siding with a lowering the plain walk already applies takes out only such a reach-back.
+pub fn contested(w: &World, rules: &Rules, v: &View, r: Id) -> Set {
+    let plain = View { held: v.held.clone(), leaves: v.leaves.clone(), ..View::default() };
+    let d = seeds(w, rules, &plain, &Set::from([r]));
+    if d.is_empty() {
+        return Set::new();
+    }
+    let with = View { held: plain.held.iter().copied().filter(|j| !d.contains_key(j)).collect(), ..plain.clone() };
+    let wr = walk(w, rules, &with, &Set::new());
+    let ar: Set = wr.pass.applied.into_iter().chain(wr.took).collect();
+    // ordered before `r`, or reaching back before it by a drop
+    let reaches = |a0: &Walk, l: Id| w.key(l) < w.key(r) || a0.dropper.iter().any(|(&j, &d)| d == l && w.key(j) < w.key(r));
+    // to a fixpoint: taking one out can let another take effect (the other side's leave out, its
+    // removal of the remover applies)
+    let mut out = Set::new();
+    loop {
+        let gone: Set = out.iter().flat_map(|&l| w.part_ids(w.cid(l))).collect();
+        let a0 = walk(w, rules, &View { held: plain.held.difference(&gone).copied().collect(), ..plain.clone() }, &Set::new());
+        let took: Vec<Id> = a0.took.iter().copied().filter(|&l| reaches(&a0, l) && !ar.contains(&l) && !out.contains(&l)).collect();
+        if took.is_empty() {
+            return out;
+        }
+        out.extend(took);
+    }
+}
+
+/// The commits siding with `r` takes out, whole: `contested`'s (control `Filter::Commits`: its
+/// seed commits), over `v`'s held set less what it sides against.
+pub fn taken_by(w: &World, rules: &Rules, v: &View, r: Id) -> Set {
     let base = View { held: v.held.difference(&v.against).copied().collect(), leaves: v.leaves.clone(), ..View::default() };
-    let parts = seeds(w, rules, &base, &Set::from([r]));
-    parts.keys().flat_map(|&j| w.part_ids(w.cid(j))).filter(|j| v.held.contains(j)).collect()
+    let ls = if rules.filter == Filter::Commits { seeds(w, rules, &base, &Set::from([r])).into_keys().collect() } else { contested(w, rules, &base, r) };
+    ls.iter().flat_map(|&j| w.part_ids(w.cid(j))).filter(|j| v.held.contains(j)).collect()
 }
 
 /// The sides a node records on taking in an update (spec/permissions.md §5.4 Sides): `before` its
@@ -2192,12 +2256,14 @@ pub fn record(w: &World, rules: &Rules, before: &View, now: View, arrived: &[Id]
 }
 
 /// Choosing the side with lowering `r` (spec/permissions.md §5.4 Choosing): that record alone
-/// changes (control `Sides::Cascade`: every lowering sided with that cannot stand beside it is
-/// sided against).
+/// changes, and the held-first marks of lowerings contesting it go (control `Sides::Cascade`:
+/// every lowering sided with that cannot stand beside it is sided against).
 pub fn choose(w: &World, rules: &Rules, v: &View, r: Id) -> View {
     let mut out = v.clone();
+    let seeds_of = seeds_once(w, rules, v);
+    // the choice answers the fight: a held-first mark of a lowering contesting `r` goes
+    out.first.retain(|&l| !against_by(w, rules, r, l, &seeds_of));
     if rules.sides == Sides::Cascade {
-        let seeds_of = seeds_once(w, rules, v);
         for l in v.with.iter().copied().filter(|&l| against_by(w, rules, r, l, &seeds_of)).collect::<Vec<_>>() {
             out = out.against_also(l);
         }

@@ -1202,10 +1202,10 @@ fn small_worlds_hold_plain() {
 
 /// What a party with admin can make a reader walk (finding 17): X grants k keys of its own admin
 /// and each removes X listing nothing, so each would drop its own grant and is void; H removes X.
-/// At a node trusting nothing each void removal costs its check (the setters of its path read
-/// back: one each) and H's removal one restart; trusting H's removal, X's grants are seeds and no
-/// removal of a key holds the role. Returns (restarts, commits visited, setters read) for each.
-fn void_cost(k: usize) -> ((u32, u64, u64), (u32, u64, u64)) {
+/// Each void removal costs its check (the setters of its path read back: one each) and H's removal
+/// one restart. Siding with H's removal, which the plain walk applies, takes out nothing and reads
+/// the same. Returns (restarts, commits visited, setters read).
+fn void_cost(k: usize) -> (u32, u64, u64) {
     let (mut w, ..) = paired();
     for z in 0..k {
         w.grant(X, 1, &[], A, 23 + z as Thing, Admin, &[]);
@@ -1217,19 +1217,17 @@ fn void_cost(k: usize) -> ((u32, u64, u64), (u32, u64, u64)) {
     let plain = fixed(&w, &[]);
     assert!(plain.stray.is_empty() && plain.voided.len() == k && plain.lowered.contains(&r));
     let t = fixed(&w, &[r]);
-    assert!(t.applied.contains(&r) && t.voided.is_empty());
-    ((plain.rounds, plain.walked, plain.checked), (t.rounds, t.walked, t.checked))
+    assert!(t.applied == plain.applied && t.voided == plain.voided && t.filtered.is_empty());
+    (plain.rounds, plain.walked, plain.checked)
 }
 
 #[test]
 fn a_partys_self_voiding_writes_cost_linear_work() {
-    let (small, large) = (void_cost(10), void_cost(100));
-    println!("k 10: plain {:?} trusting {:?}; k 100: plain {:?} trusting {:?}", small.0, small.1, large.0, large.1);
+    let (s, l) = (void_cost(10), void_cost(100));
+    println!("k 10: {s:?}; k 100: {l:?}");
     // one restart, for H's removal
-    assert!(small.0 .0 == 1 && large.0 .0 == 1 && small.1 .0 == 0 && large.1 .0 == 0);
-    for (s, l) in [(small.0, large.0), (small.1, large.1)] {
-        assert!(l.1 + l.2 <= 12 * (s.1 + s.2), "{s:?} {l:?}");
-    }
+    assert!(s.0 == 1 && l.0 == 1);
+    assert!(l.1 + l.2 <= 12 * (s.1 + s.2), "{s:?} {l:?}");
 }
 
 /// The bound a void check has (finding 17): it reads the setters along its author's own grant
@@ -2725,10 +2723,9 @@ fn tiny_detached_worlds_reach_the_marked_cases() {
 // ---- Dispute candidates (notes/disputes.md, The filter) ----
 
 /// An honest holder thing's leave: H grants A2 admin on T1 by [A], K grants Z write by [A2], and K
-/// makes A2 leave T1 (a self-removal by [A2], naming A). Trusted, its seeds would drop K's grant
-/// (unlisted: a self-removal carries no frontier), so as a candidate it is shown in an honest
-/// history. Candidates are explicit writes: a self-removal, never trusted, is none. Control: every
-/// lowering of another holder's grant a candidate, the leave is shown.
+/// makes A2 leave T1 (a self-removal by [A2], naming A). The plain walk applies it and keeps K's
+/// grant, and siding with it takes out nothing: no dispute, even counting self-removals as
+/// candidates (control `-all-candidates`, which fails the story elsewhere).
 #[test]
 fn an_honest_holder_leave_is_no_dispute() {
     let mut w = account();
@@ -2737,11 +2734,12 @@ fn an_honest_holder_leave_is_no_dispute() {
     let leave = w.grant(K, 3, &[A2], T1, A2, Gone, &[]);
     assert!(w.leave(leave));
     let rd = fixed(&w, &[]);
-    assert!(rd.applied.contains(&leave) && rd.role(Z, T1) == Write && rd.role(A2, T1) == Gone);
-    assert!(disputes(&w, &Rules::fixed(), &View::all(&w)).is_empty());
+    assert!(rd.applied.contains(&leave) && rd.applied.contains(&gz) && rd.role(Z, T1) == Write && rd.role(A2, T1) == Gone);
     let all = Rules { candidates: Candidates::All, ..Rules::fixed() };
-    assert_eq!(disputes(&w, &all, &View::all(&w)), vec![leave]);
-    assert!(!judge(&w, &all, &View::all(&w).siding(&[leave])).shows(gz));
+    for rules in [Rules::fixed(), all] {
+        assert!(disputes(&w, &rules, &View::all(&w)).is_empty());
+    }
+    assert!(judge(&w, &all, &View::all(&w).siding(&[leave])).filtered.is_empty());
 }
 
 // ---- Seeds by need: a lowering to write (a kiosk) ----
@@ -2749,9 +2747,7 @@ fn an_honest_holder_leave_is_no_dispute() {
 /// A2 holds admin on T1; X, a writer of A2, grants G read on T1 through A2 by may-grant; B, not
 /// having received it, lowers A2 on T1 to write with the flag (a kiosk: a holder kept at write).
 /// The grant's need on (A2, T1) is read with the flag, which the lowering still gives: its audit
-/// keeps it at a node trusting nothing, and a trusted lowering's seeds (its value's unmet needs)
-/// keep it too, so both read alike and nothing is shown. Control (seeds every unlisted write
-/// resting on the grant): the trusting node drops the grant and the lowering is shown as a dispute.
+/// keeps it, siding with the lowering takes out nothing, and nothing is shown.
 #[test]
 fn a_trusted_lowering_to_write_keeps_the_grants_made_by_flag() {
     let mut w = account();
@@ -2765,9 +2761,6 @@ fn a_trusted_lowering_to_write_keeps_the_grants_made_by_flag() {
         assert!(rd.applied.contains(&kiosk) && rd.applied.contains(&gi) && rd.role(G, T1) == Role::Read, "{t:?} {rd:?}");
     }
     assert!(disputes(&w, &Rules::fixed(), &View::all(&w)).is_empty());
-    let all = Rules { seeds_by_need: false, ..Rules::fixed() };
-    assert_eq!(judge(&w, &all, &View::all(&w).siding(&[kiosk])).role(G, T1), Gone);
-    assert_eq!(disputes(&w, &all, &View::all(&w)), vec![kiosk]);
 }
 
 
@@ -3030,8 +3023,8 @@ fn an_end_judged_at_its_key_lets_a_made_up_key_end_the_removers_admin() {
 /// N5 then drops the thief's write, but a drop stands for good (finding 16): the share stays
 /// dropped where X's removal of N5 is not trusted: B is an admin throughout and its share is lost,
 /// and X's removal of N5 is shown as a dispute. A node that held X's removal of N5 before the
-/// backdated write arrived trusts it (F1): its seeds take the write before it acts and the share
-/// stands (`first_received_trusts_a_removal_held_before_a_backdated_write`).
+/// backdated write arrived sides with it (F1): the write does not exist there and the share
+/// stands (`first_received_sides_with_a_removal_held_before_a_backdated_write`).
 #[test]
 fn a_removed_keys_backdated_lowering_drops_a_witness_write_for_good() {
     let (mut w, ..) = paired();
@@ -3098,16 +3091,17 @@ fn first_received_sides_with_a_removal_held_before_a_backdated_write() {
     }
 }
 
-/// W10, reach-back candidates tried together: two removed keys' backdated lowerings of one admin.
-/// X removed N5 at 3; after H removes X, the thief backdates a lowering of B to 2 with X's key
-/// (move 50) and another with N5's (move 48). A node holding both removals first records both and
-/// keeps B's share.
+/// W10: two removed keys' backdated lowerings of one admin. X removed N5 at 3; after H removes X,
+/// the thief backdates a lowering of B to 2 with X's key (move 50) and another with N5's (move
+/// 48). A node holding H's removal first sides with it, which takes out both (the second takes
+/// effect once the first is out: `contested` to a fixpoint), and keeps B's share.
 #[test]
 fn two_backdated_lowerings_are_taken_where_their_removals_were_held_first() {
     let (m, rules) = masked();
     let v = m.view(B, &rules);
     let rd = judge(&m.w, &rules, &v);
-    assert!(v.with.contains(&m.r) && v.with.contains(&m.out5.unwrap()) && rd.applied.contains(&m.gs) && rd.role(B, A) == Admin, "{:?} {rd:?}", v.with);
+    let back: Set = m.thief.keys().copied().collect();
+    assert!(v.with.contains(&m.r) && back.is_subset(&rd.filtered) && rd.applied.contains(&m.gs) && rd.role(B, A) == Admin, "{:?} {rd:?}", v.with);
 }
 
 fn masked() -> (Sim, Rules) {
@@ -3731,8 +3725,9 @@ fn a_lowered_keys_grant_standing_where_nothing_is_trusted_is_shown() {
 /// and backdates N5's lowering of B to 2 (move 48), a seed of both removals that drops B's write
 /// on T1 at 2 (`gs`). N5 held both removals applied (`out5` behind the twin, taking nothing) when
 /// the backdated lowering arrived, so it sides with both: the lowering does not exist there, and
-/// neither does N5's own grant to B, a seed of the twin (an open point: notes/forks-design.md).
-/// Variant `-lowered` sides against `out5` at N5, and the story fails.
+/// N5's own grant to B, a seed of the twin, still does (the twin's list drops it as any lowering
+/// drops what it does not name). Variant `-lowered` sides against `out5` at N5, and the story
+/// fails.
 #[test]
 fn a_redundant_honest_lowering_is_what_takes_a_backdated_one() {
     let s = Setup { n5: 3, ..Setup::default() };
@@ -3744,7 +3739,7 @@ fn a_redundant_honest_lowering_is_what_takes_a_backdated_one() {
         let twin = *m.thief.iter().find(|(_, k)| **k == 31).unwrap().0;
         let v = m.view(N5, &rules);
         let rd = judge(&m.w, &rules, &v);
-        assert!(v.with.contains(&twin) && rd.filtered.contains(&gb5) && rd.applied.contains(&m.gs), "{sides:?}: {v:?} {rd:?}");
+        assert!(v.with.contains(&twin) && !rd.filtered.contains(&gb5) && rd.applied.contains(&m.gs), "{sides:?}: {v:?} {rd:?}");
         assert_eq!(v.with.contains(&out5), !lowered, "{sides:?}: {v:?}");
         assert!(judge(&m.w, &rules, &m.view(B, &rules)).applied.contains(&m.gs), "{sides:?}");
         let mut st = Stats::default();

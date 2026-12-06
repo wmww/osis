@@ -935,12 +935,16 @@ impl Sim {
             if let Some(r) = against.filter(|r| v.held.contains(r)) {
                 v = v.against_also(r);
             }
+            // (H's side, once it switches, as any user choosing the honest side: `choose_honest`)
             if let Some(r) = with.filter(|r| v.held.contains(r)) {
-                v = choose(&self.w, rules, &v, r);
+                v = if before { choose(&self.w, rules, &v, r) } else { choose_honest(&self.w, rules, &v, &[r], &self.honest_lowerings()) };
             }
         }
         let picked: Vec<Id> = self.chose.get(&n).into_iter().flatten().copied().filter(|r| chosen && !before && v.held.contains(r)).collect();
-        choose_honest(&self.w, rules, &v, &picked, &self.honest_lowerings())
+        let v = choose_honest(&self.w, rules, &v, &picked, &self.honest_lowerings());
+        // a choice can open disputes: each gets its side as any (`record`, nothing arriving)
+        let fiat = self.untrusting().contains(&n);
+        record(&self.w, rules, &v.clone(), v, &[], &|r| !fiat && self.own(n, r, rules), fiat)
     }
     fn leaves(&self, n: Thing, held: &Set, rules: &Rules) -> Things {
         let mut leaves = self.sync[&n].clone();
@@ -1834,9 +1838,13 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
             safety(n, v, rd, "safety N", true, st);
             own_path(n, v, rd, "own path N", st);
         }
-        // what it lists (spec/permissions.md §5.4 Listing): its recorded sides, and any dispute
-        // still without one
-        let listed = |v: &View| -> Vec<Id> { v.with.iter().chain(&v.against).copied().chain(disputes(w, rules, v)).collect() };
+        // what it lists (spec/permissions.md §5.4 Listing): its recorded sides with the other
+        // side of each it sides with (the lowerings that takes out), and any dispute still
+        // without one
+        let listed = |v: &View| -> Vec<Id> {
+            let other = v.with.iter().flat_map(|&r| taken_by(w, rules, v, r)).filter(|&j| w.sets(j).is_some());
+            v.with.iter().chain(&v.against).copied().chain(other).chain(disputes(w, rules, v)).collect()
+        };
         let shown = listed(v);
         // an honest history (no move of the thief, X removing H neither at the theft nor after)
         // shows none
@@ -1846,13 +1854,16 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
                 st.fail("quiet", m, format!("node {n}: an honest history shows the disputes {shown:?}"));
             }
         }
-        // siding with the honest removals among those listed, and among those then listed,
-        // applies every honest removal: never a silent loss
+        // siding with the honest removals among those listed and against the other lowerings
+        // listed as sided with, and so on among those then listed, applies every honest removal:
+        // never a silent loss
         let honest_shown = |d: Vec<Id>, t: &Set| -> Vec<Id> { d.into_iter().filter(|r| hon.contains(r) && !t.contains(r)).collect() };
+        let other_with = |s: &View| -> Vec<Id> { s.with.iter().copied().filter(|r| !hon.contains(r)).collect() };
         let mut sides = v.clone();
         let mut more = honest_shown(shown.clone(), &sides.with);
         let mut turns = 0;
-        while !more.is_empty() && turns <= hon.len() {
+        while (!more.is_empty() || !other_with(&sides).is_empty()) && turns <= hon.len() + w.commits.len() {
+            sides = other_with(&sides).into_iter().fold(sides, |s, r| s.against_also(r));
             sides = choose_honest(w, rules, &sides, &more, &hon);
             more = honest_shown(listed(&sides), &sides.with);
             turns += 1;
@@ -1926,11 +1937,11 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
     for (&n, (v, rd)) in rds.iter().chain(&plain).chain(&unchosen) {
         let seen = rd.observed(w);
         // no leak: a node reads as one that never held what its sides take out (each recorded
-        // lowering against, and the seed commits, whole, of each one with that is not void)
+        // lowering against, and what each one with that is not void takes out: `taken_by`)
         st.count("no leak");
         let mut out: Set = v.against.intersection(&v.held).copied().collect();
         for &r in v.with.iter().filter(|r| v.held.contains(r) && !rd.void.contains(r)) {
-            out.extend(seed_commits(w, rules, v, r));
+            out.extend(taken_by(w, rules, v, r));
         }
         if !out.is_empty() && judge(w, rules, &v.clone().without(&out.iter().copied().collect::<Vec<_>>())).observed(w) != seen {
             st.fail("no leak", m, format!("node {n}: reads otherwise than holding none of {out:?}"));
@@ -2087,6 +2098,7 @@ pub fn mode_rules(mode: &str) -> Option<Rules> {
         "-lowered" => Rules { sides: Sides::Lowered, ..f },
         "-cascade" => Rules { sides: Sides::Cascade, ..f },
         "-parts" => Rules { filter: Filter::Parts, ..f },
+        "-commits" => Rules { filter: Filter::Commits, ..f },
         "-exempt" => Rules { exempt_chain: true, ..f },
         "-first-applied" => Rules { regrant: Regrant::FirstApplied, ..f },
         "-once" => Rules { rewrite: false, ..f },

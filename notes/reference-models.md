@@ -18,7 +18,7 @@ Rules of notes/write-path.md §1, each with what fails without it.
 1. A role write the removal's list does not name falls, whoever else received it: no rule over the held set tells the stolen key's world from the honest one (notes/removal.md, Nothing vouches for a role write). The user redoes it as their own.
 4, 7, 12, 15. **A removal's authority against its own audit** (W4, L3): a removal whose drops take its own standing is void (else a thief's empty-list removal drops grants and then does not apply); its writer leaves out, in the order received, what would unmake it (else listing everything blesses the thief's removal of the remover); no reader reads an entry as absent (every such reader rule is circular or lets junk grants strike entries); nothing on the removal's own chain is exempt (else a backdated grant to a made-up key survives).
 5. A reader must see a removal's whole list, not one thing's part of it (E4).
-6. Both sides of a standing dispute stop rotating: an epoch covering a departure the node's walk does not apply is the other side's, read but never current (`Withdraw::SideOnly`).
+6. Both sides of a standing dispute stop rotating: the other side's epochs do not exist at a node (the filter, notes/forks-design.md; modelled in core/test/tla/rotation/ForkFilter.tla).
 9, 56. Re-grant counts from each hop's first write made by right, applied or dropped (C1, C2): counting any first write lets an idle grant by a party without the role move a first point back; counting only applied ones loses the collateral grantee.
 10. No addendum counts for a commit of its own author: else a removed node vouches for its own backdated writes through another path.
 11. A node paired after a fight starts from its pairer's sides and reads as its pairer.
