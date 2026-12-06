@@ -17,6 +17,7 @@ Crate-wide seeds:
   - `OSIS_ORDER_STATS=1` prints each history and the tallies; `OSIS_ORDER_DUMP=1` explains a failing node (order.rs docs). For a node-holds-or-drops difference, a dump of the shrunk history usually names the cause; probe the drop decision rather than shrinking further.
 - **seq cold edits** (engine `seq_cold_edits_keep_placement_plain`): `OSIS_SEQ_COLD_SHRINK=1` on a seed's replay line shrinks it by skipping steps (a skipped step still draws its choices, so the rest keep theirs), keeping to the failure's own check (`testenv::Failure::class`: the panic's file:line and its message's first line, numbers and lists aside, so one unwrap never shrinks to another); a placement give-up is often found faster by probing the `false` returns of `Lin::plan`/`follow`.
 - **sim**: notes/test-sim.md, Running and replaying.
+- **osis-sync**: `OSIS_SYNC_SALT=<n>` XORs every harness world's seed (`World::new`, fixtures included). By hand: a default test whose verdict moves with it reaches its case by the draws (notes/testing.md, Store draws).
 
 ## One test on origin/main
 Whether a test failing in a task worktree fails on main too. Both ways build in a task worktree's own target (notes/build.md: no new target dir, no `CARGO_TARGET_DIR`, never a build in /home/ai/osis).

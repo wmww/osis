@@ -5,6 +5,7 @@
 use crate::harness::Step::*;
 use crate::harness::history::shared;
 use crate::harness::{World, play};
+use std::collections::{BTreeMap, BTreeSet};
 
 const N: usize = 1;
 
@@ -15,14 +16,39 @@ fn exact() {
     osis_base::costs::take();
 }
 
-/// What one idle reconnect of `a` and `b` costs: bytes sent, and the named counters.
-fn reconnect(w: &mut World, a: usize, b: usize) -> (u64, Vec<(&'static str, u64)>) {
+/// Bytes sent, and the named counters.
+type Cost = (u64, Vec<(&'static str, u64)>);
+
+/// One idle reconnect of `a` and `b`: which of them dialed (one or both: if both, which of the
+/// two connections stays is drawn, spec/sync-opens.md §1 One connection per pair), which one's
+/// dial stayed, bytes sent, and the named counters.
+fn reconnect(w: &mut World, a: usize, b: usize) -> (BTreeSet<usize>, usize, u64, Vec<(&'static str, u64)>) {
     exact();
-    let bytes = w.net.bytes;
+    let (bytes, dials) = (w.net.bytes, w.net.dials.len());
     w.cut(a, b);
     w.run();
     let costs = osis_base::costs::take().into_iter().map(|(k, _, n)| (k, n)).collect();
-    (w.net.bytes - bytes, costs)
+    let dialed = w.net.dials[dials..].iter().filter(|(i, _, k)| w.net.map.node_of(k).is_some_and(|j| (*i, j) == (a, b) || (*i, j) == (b, a))).map(|(i, ..)| *i).collect();
+    let up: Vec<usize> = w.links_up().into_iter().filter(|(i, _, j, _)| (*i, *j) == (a.min(b), a.max(b))).map(|(i, c, j, _)| if c.accepted() { j } else { i }).collect();
+    assert_eq!(up.len(), 1, "one connection between {a} and {b}");
+    (dialed, up[0], w.net.bytes - bytes, costs)
+}
+
+/// What an idle reconnect of `a` and `b` costs by whose dial stays, each of them that dials:
+/// reconnects until each has stayed (at most `TRIES`).
+fn reconnects(w: &mut World, a: usize, b: usize) -> BTreeMap<usize, Cost> {
+    const TRIES: usize = 24;
+    let mut by = BTreeMap::new();
+    let mut dialers = BTreeSet::new();
+    for _ in 0..TRIES {
+        let (dialed, stayed, bytes, costs) = reconnect(w, a, b);
+        dialers.extend(dialed);
+        by.entry(stayed).or_insert((bytes, costs));
+        if by.keys().eq(dialers.iter()) {
+            return by;
+        }
+    }
+    panic!("{a} and {b}: of the dialers {dialers:?}, only {:?}'s dial stayed at {TRIES} reconnects", by.keys());
 }
 
 /// The named counters' sum in `costs`.
@@ -34,8 +60,9 @@ fn sum(costs: &[(&'static str, u64)], named: &[&str]) -> u64 {
 // Joining: no join for a member at the stream's cursor), spec/sync-opens.md §5 (filter: additions
 // of the units whose `changed_at` is past `acked_pos`): an idle reconnect of the writer and a
 // reader, of the writer and a node keeping every thing unread, and of those two, sends the same
-// bytes at n and 10n shared units (but for the widths of the integers it names). Both pairs dial
-// at once, so one connection closes with a filter generation unanswered on it.
+// bytes at n and 10n shared units (but for the widths of the integers it names), whichever
+// side's dial stays. Where both dial at once, one connection closes with a filter generation
+// unanswered on it.
 //
 // spec/sync-opens.md §4 (Held-set log: how a node may name a unit moves only by its sync set
 // and the sharing points covering it): time passing between meetings re-derives no unit's
@@ -69,34 +96,38 @@ fn an_idle_reconnect_sends_reads_and_judges_the_same_at_10n_spec_sync_streams_4(
     const STORE: &[&str] = &["opens: members judged", "status: stranded", "opens standing", "perm: roles walked", "read: certificate blobs", "status: lacking", "status: members moved", "deposits: members moved", "deposits: offer judged"];
     const NAMING: &[&str] = &["opens naming", "sync: covering", "sync: stub covering"];
     const MEMBERS: u64 = (10 * N - N) as u64;
+    // with a reader, with a node keeping them unread, of those two
+    const PAIRS: [(usize, usize); 3] = [(0, 2), (0, 1), (1, 2)];
     let at = |n| {
         let mut w = shared(n);
-        [reconnect(&mut w, 0, 2), reconnect(&mut w, 0, 1), reconnect(&mut w, 1, 2)]
+        PAIRS.map(|(a, b)| reconnects(&mut w, a, b))
     };
     let (small, large) = (at(N), at(10 * N));
-    let ((sa, ca), (sb, cb)) = (&small[2], &large[2]);
-    assert!(*sb <= sa + 32, "with a reader and a node keeping them unread: {sa} bytes at n, {sb} at 10n");
-    for k in NAMING {
-        let (a, b) = (sum(ca, &[k]), sum(cb, &[k]));
-        assert!(b <= a, "with a reader and a node keeping them unread: {k} {a} at n, {b} at 10n");
-    }
-    for (i, (who, named)) in [("a reader", READER), ("a node keeping them unread", STORE)].into_iter().enumerate() {
-        let ((sa, ca), (sb, cb)) = (&small[i], &large[i]);
-        assert!(*sb <= sa + 32, "with {who}: {sa} bytes at n, {sb} at 10n");
-        for k in named.iter().chain(NAMING) {
-            let (a, b) = (sum(ca, &[k]), sum(cb, &[k]));
-            assert!(b <= a, "with {who}: {k} {a} at n, {b} at 10n");
+    for (i, (x, y)) in PAIRS.into_iter().enumerate() {
+        assert!(small[i].keys().eq(large[i].keys()), "{x} and {y}: dialers {:?} at n, {:?} at 10n", small[i].keys(), large[i].keys());
+        for (dialer, (sa, ca)) in &small[i] {
+            let (sb, cb) = &large[i][dialer];
+            let who = format!("{x} and {y}, {dialer}'s dial staying");
+            assert!(*sb <= sa + 32, "{who}: {sa} bytes at n, {sb} at 10n");
+            let named = [READER, STORE, &[]][i];
+            for k in named.iter().chain(NAMING) {
+                let (a, b) = (sum(ca, &[k]), sum(cb, &[k]));
+                assert!(b <= a, "{who}: {k} {a} at n, {b} at 10n");
+            }
+            if i == 2 {
+                continue;
+            }
+            for module in ["store rows read <- streams", "store rows read <- read", "store rows read <- status", "store rows read <- deposits", "store rows read <- redeem", "store rows read <- stranded"] {
+                let (a, b) = (sum(ca, &[module]), sum(cb, &[module]));
+                assert!(b <= a + 8, "{who}: {module} {a} at n, {b} at 10n");
+            }
+            let (a, b) = (sum(ca, &["store rows read <- opens"]), sum(cb, &["store rows read <- opens"]));
+            assert!(b < a + MEMBERS, "{who}: opens reads {a} rows at n, {b} at 10n: a row or more per member");
+            // the nodes' rows, not the harness's checks between steps
+            let nodes = |c: &[(&'static str, u64)]| sum(c, &["store rows read @node 0", "store rows read @node 1", "store rows read @node 2"]);
+            let (a, b) = (nodes(ca), nodes(cb));
+            assert!(b <= a + MEMBERS + 4 * 16, "{who}: {a} rows at n, {b} at 10n");
         }
-        for module in ["store rows read <- streams", "store rows read <- read", "store rows read <- status", "store rows read <- deposits", "store rows read <- redeem", "store rows read <- stranded"] {
-            let (a, b) = (sum(ca, &[module]), sum(cb, &[module]));
-            assert!(b <= a + 8, "with {who}: {module} {a} at n, {b} at 10n");
-        }
-        let (a, b) = (sum(ca, &["store rows read <- opens"]), sum(cb, &["store rows read <- opens"]));
-        assert!(b < a + MEMBERS, "with {who}: opens reads {a} rows at n, {b} at 10n: a row or more per member");
-        // the nodes' rows, not the harness's checks between steps
-        let nodes = |c: &[(&'static str, u64)]| sum(c, &["store rows read @node 0", "store rows read @node 1", "store rows read @node 2"]);
-        let (a, b) = (nodes(ca), nodes(cb));
-        assert!(b <= a + MEMBERS + 4 * 16, "with {who}: {a} rows at n, {b} at 10n");
     }
 }
 
@@ -144,7 +175,7 @@ fn probe_counts() {
     for n in [N, 10 * N] {
         let mut w = shared(n);
         for (tag, b) in [("R", 2), ("S", 1)] {
-            let (bytes, costs) = reconnect(&mut w, 0, b);
+            let (_, _, bytes, costs) = reconnect(&mut w, 0, b);
             println!("{tag}{n} bytes {bytes}");
             for (k, v) in costs {
                 println!("  {tag}{n} {k} {v}");

@@ -2184,35 +2184,37 @@ fn judged_per_event(n: usize) -> [u64; 2] {
 }
 
 /// The judgements (`read: judged`) and those giving the value held (`read: judged unchanged`)
-/// node 0 and node 1 make for a thing node 0 makes, writes and grants node 1 read on, after `n`
-/// such things (each its own unit, carrying the accounts' certificates as copies), run to quiet.
-fn judged_per_unit(n: usize) -> [u64; 2] {
+/// node 0 and node 1 make in each of `rounds` rounds, each round a thing node 0 makes, writes
+/// and grants node 1 read on (its own unit, carrying the accounts' certificates as copies), run
+/// to quiet.
+fn judged_per_round(rounds: usize) -> Vec<[u64; 2]> {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, world_of};
     let mut w = world_of(0, 2, 2);
-    let round = |k: usize| [New(0), Write(0, k), Grant(0, k, 1, Gives::Reads), Run];
-    for k in 0..n {
-        for s in &round(k) {
+    osis_base::costs::take();
+    (0..rounds).map(|k| {
+        for s in &[New(0), Write(0, k), Grant(0, k, 1, Gives::Reads), Run] {
             crate::harness::step(&mut w, s);
         }
-    }
-    osis_base::costs::take();
-    for s in &round(n) {
-        crate::harness::step(&mut w, s);
-    }
-    taken(["read: judged", "read: judged unchanged"])
+        taken(["read: judged", "read: judged unchanged"])
+    }).collect()
 }
 
 // spec/sync.md §2 (work in proportion to change): a unit coming to be read re-judges nothing
 // under the others, though a commit has a body under each (an account's certificates go as a
 // copy under every unit): the same judgements, and the same judgements giving the value
-// already held, after n and 10n other units. A judgement reading what decides another sync
-// ID's body (the commit's bodies whole, its blobs under every unit) grows with them.
+// already held, after n and 10n rounds (n = 1). A judgement reading what decides another sync
+// ID's body (the commit's bodies whole, its blobs under every unit) grows with them. Every third
+// round after the first, A's `holds.0` is compacted into a snapshot: such rounds (after 3 and 12)
+// are compared apart, up to the snapshot's pairs judged again when a row they read lands in a
+// later follow (`an_event_on_one_unit_judges_what_it_moved`).
 #[test]
-#[ignore = "issues/new-unit-judgements-vary.md: the judgements vary with the run, not with n"]
 fn a_new_unit_judges_nothing_again_under_the_others() {
-    let (a, b) = (judged_per_unit(1), judged_per_unit(10));
-    assert_eq!(a, b, "(judgements, unchanged) for a new unit grow with the units read");
+    const REJUDGED: u64 = 2;
+    let r = judged_per_round(13);
+    assert_eq!(r[1], r[10], "(judgements, unchanged) for a new unit grow with the units read: {r:?}");
+    let (a, b) = (r[3], r[12]);
+    assert!(b[0] <= a[0] + REJUDGED && b[1] <= a[1] + REJUDGED, "(judgements, unchanged) for a new unit compacting A's holds grow with the units read: {r:?}");
 }
 
 // spec/sync.md §2 (work in proportion to change): over the real engine, a write and a role
@@ -2944,4 +2946,5 @@ fn a_copy_holding_no_named_delta_leaves_for_a_header_copy_spec_sync_judgement_2(
     assert!(w.sent().any(|m| *m == Sent::Delete(KC, old)), "the copy deleted at K");
     assert!(!w.sent().any(|m| *m == Sent::Delete(KC, new)), "the header-only copy deleted at K");
 }
+
 

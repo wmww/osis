@@ -14,5 +14,3 @@
 2. **Quiet checks that miss stuck states**: `World::parks` skips store entries never opened (issues/sync-parks-check.md).
 3. **Generator census and a no-room knob**: which of a model's generators write a shape took a temporary panic in `World::put`; the sync harness has no knob holding pushes back, so a test cannot tell an at-once lost-access drop from release's pass wait.
 
-
-Seed-dependent fixtures (a fixture seed taken from an env var): issues/fixture-seed-luck.md.

@@ -266,15 +266,18 @@ fn lowered_writes(n: usize) -> (World, Tid, Vec<CommitId>, Vec<Held>) {
     // node 2 holds them (valid as it judges), then meets node 0 alone: each holds an invalid body
     // the other's stream shows
     w.run();
-    let (first, last) = (bad[0], bad[n - 1]);
-    assert!(w.engine(2).holds_commit(&first) && w.engine(2).holds_commit(&last), "node 2 took the writes");
+    // every third write is carried by the snapshot compacting it, never held as a commit: node 2
+    // holds the others, and reads the last
+    let took: Vec<CommitId> = bad.iter().copied().filter(|c| w.engine(2).holds_commit(c)).collect();
+    assert!(took.contains(&bad[0]), "node 2 took the write carrying the purge request");
+    assert_eq!(w.engine(2).get(&t, &value_ak()).unwrap(), Some(Value::Str(format!("w{:04}", n - 1))), "node 2 took the writes");
     w.heal();
     w.partition(0, 1);
     w.partition(1, 2);
     w.run();
     // known while node 1's stream, as node 2 last heard it, shows them: valid again, they are
     // fetched there
-    assert!(w.engine(2).kept_invalid(&first) && w.engine(2).kept_invalid(&last), "node 2 dropped them as invalid, their headers kept");
+    assert!(took.iter().all(|c| w.engine(2).kept_invalid(c)), "node 2 dropped them as invalid, their headers kept");
     w.heal();
     w.run();
     for i in 0..3 {
@@ -1339,8 +1342,8 @@ fn makes_counting(w: &mut World, n: u64, mut make: impl FnMut(&mut osis_engine::
 
 /// The frame kinds a filter's false positive may add to (`fp` counted, each a Hit on nothing
 /// shown, declined): a Head asked after it (spec/sync-store.md §6 Head), its answer, and the Offer
-/// testing again once it is answered.
-const FALSE_POSITIVE_KINDS: [&str; 3] = ["Head", "HeadReply", "Offer"];
+/// testing again once it is answered, and that Offer's answer.
+const FALSE_POSITIVE_KINDS: [&str; 4] = ["Head", "HeadReply", "Offer", "Shared"];
 
 // spec/sync-judgement.md §3 Dropped bodies, notes/test-scale.md Scale: a thing another node of
 // the account makes reaches its second node with nothing of it forgotten, so no unit is pulled
@@ -1348,7 +1351,7 @@ const FALSE_POSITIVE_KINDS: [&str; 3] = ["Head", "HeadReply", "Offer"];
 // covered that commit's part under A's unit first, so the strong comes without the minting (every
 // third make here): the thing's own unit is new, synced from the start, and A's carries nothing
 // of it. Each make, 3 and 30 of them after 3, costs the same frames (its thing unit's first sync
-// among them), at n and 10n. Fails with A's unit pulled anew at the strong. (A's `holds.0` grows
+// among them; but what filter false positives add), at n and 10n. Fails with A's unit pulled anew at the strong. (A's `holds.0` grows
 // a strong a make: its compaction snapshot grows with it, so bytes are not compared.)
 #[test]
 fn a_thing_another_node_makes_pulls_nothing_anew_spec_sync_judgement_3() {
@@ -1357,11 +1360,26 @@ fn a_thing_another_node_makes_pulls_nothing_anew_spec_sync_judgement_3() {
     w.pair(0);
     w.run();
     makes(&mut w, 3, a_thing);
-    let ((n, a), (n10, a10)) = (makes(&mut w, 3, a_thing), makes(&mut w, 30, a_thing));
+    let ((n, a, fp), (n10, a10, fp10)) = (makes_counting(&mut w, 3, a_thing), makes_counting(&mut w, 30, a_thing));
     assert_eq!((a, a10), (0, 0), "units pulled anew at n and 10n");
-    let kinds = |f: &Frames| f.iter().map(|(k, v)| (*k, v.0)).collect::<BTreeMap<_, _>>();
-    let per = |f: &Frames, by: u64| kinds(f).into_iter().map(|(k, c)| (k, c / by)).collect::<BTreeMap<_, _>>();
-    assert_eq!(per(&n, 3), per(&n10, 30), "frames per make: {n:?} at n, {n10:?} at 10n");
+    same_frames_per_make((&n, fp), (&n10, fp10));
+}
+
+/// Frames per make at 3 and 30 makes (`makes_counting`): the same but what the filters' false
+/// positives (`fp`) add, each a Hit on nothing shown, declined, and at most one frame of each of
+/// `FALSE_POSITIVE_KINDS` each way: chance, not growth.
+fn same_frames_per_make((n, fp): (&Frames, u64), (n10, fp10): (&Frames, u64)) {
+    let per = |f: &Frames| f.iter().filter(|(k, _)| !FALSE_POSITIVE_KINDS.contains(&k.1)).map(|(k, v)| (*k, v.0)).collect::<BTreeMap<_, _>>();
+    let ten: BTreeMap<_, _> = per(n).into_iter().map(|(k, c)| (k, 10 * c)).collect();
+    let got = per(n10);
+    let off: BTreeMap<_, _> = ten.keys().chain(got.keys()).filter(|k| ten.get(*k) != got.get(*k)).map(|k| (*k, (ten.get(k).copied().unwrap_or(0), got.get(k).copied().unwrap_or(0)))).collect();
+    assert!(off.is_empty(), "frames (10 times those at n, at 10n) differ: {off:?}");
+    for x in [0, 1] {
+        for kind in FALSE_POSITIVE_KINDS {
+            let count = |f: &Frames| f.get(&(x, kind)).map_or(0, |v| v.0);
+            assert!(count(n10) <= 10 * count(n) + fp10, "node {x} {kind}: {} at n ({fp} false positives), {} at 10n ({fp10})", count(n), count(n10));
+        }
+    }
 }
 
 // spec/sync-streams.md §4 (Reports: a server counts what its peer reported applied, the count
@@ -1540,15 +1558,7 @@ fn an_actor_another_node_makes_pulls_nothing_anew_spec_sync_judgement_3() {
     makes(&mut w, 3, an_actor);
     let ((n, a, fp), (n10, a10, fp10)) = (makes_counting(&mut w, 3, an_actor), makes_counting(&mut w, 30, an_actor));
     assert_eq!((a, a10), (0, 0), "units pulled anew at n and 10n");
-    // a filter's false positive costs a declined Hit, a Head and an Offer at most: chance, not growth
-    let per = |f: &Frames, by: u64| f.iter().filter(|(k, _)| !FALSE_POSITIVE_KINDS.contains(&k.1)).map(|(k, v)| (*k, v.0 / by)).collect::<BTreeMap<_, _>>();
-    assert_eq!(per(&n, 3), per(&n10, 30), "frames per make: {n:?} at n, {n10:?} at 10n");
-    for x in [0, 1] {
-        for kind in FALSE_POSITIVE_KINDS {
-            let count = |f: &Frames| f.get(&(x, kind)).map_or(0, |v| v.0);
-            assert!(count(&n10) <= 10 * count(&n) + fp10, "node {x} {kind}: {} at n ({fp} false positives), {} at 10n ({fp10})", count(&n), count(&n10));
-        }
-    }
+    same_frames_per_make((&n, fp), (&n10, fp10));
     // a Pull each way per make: the new thing's own unit's first sync, the same bytes each make
     let pulled = |f: &Frames, by: u64| f.iter().filter(|(k, _)| k.1 == "PullReply").map(|(k, v)| (k.0, v.1 / by)).collect::<BTreeMap<_, _>>();
     assert_eq!(pulled(&n, 3), pulled(&n10, 30), "PullReply bytes per make at n and 10n");

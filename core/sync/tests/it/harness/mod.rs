@@ -628,8 +628,11 @@ impl Drop for World {
 }
 
 impl World {
-    /// An empty world, its rng and its faults seeded by `seed` (0 in rule tests).
+    /// An empty world, its rng and its faults seeded by `seed` (0 in rule tests), XORed with
+    /// `OSIS_SYNC_SALT` if set: by hand, a test whose verdict moves with it reaches its case by
+    /// the draws (notes/testing.md, Seeds are 0).
     pub fn new(seed: u64) -> World {
+        let seed = seed ^ osis_base::testenv::u64_var("OSIS_SYNC_SALT").unwrap_or(0);
         let mut net = Net { rng_seed: seed ^ 0x6e65_7421, now: START, ..Net::default() };
         net.map = NetMap::default();
         World {
