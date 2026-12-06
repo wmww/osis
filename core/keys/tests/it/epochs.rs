@@ -24,7 +24,7 @@ impl World {
     /// Mint admin P (its secrets held: symmetric boxes), read holder M, write holder L.
     fn holders(&self) -> Vec<Recipient> {
         vec![
-            Recipient { holder: self.p, role: Role::Admin, keys: HolderKeys::from_keys(&keys_of(&self.pe)).unwrap().with_own(&self.pe), floor: 0, derives: false },
+            Recipient { holder: self.p, role: Role::Admin, keys: HolderKeys::from_keys(&keys_of(&self.pe)).unwrap().with_own(&self.pe), floor: 0 },
             sealed_rcpt(self.m, Role::Read, &self.me),
             sealed_rcpt(self.l, Role::Write, &self.le),
         ]

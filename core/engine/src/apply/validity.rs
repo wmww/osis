@@ -701,11 +701,11 @@ pub(crate) fn resolved(core: &Core, h: &Header, id: &CommitId, ai: usize, es: &[
     h.aspects.get(ai).is_none_or(|a| Grants::of(a.ak.as_str()).is_none_or(|g| grant_ops(core, &a.tid, g, es, Owned::of(h, id, ai).as_ref()).1))
 }
 
-/// The role a `keys.0` or `secrets.0` delta needs (spec/permissions.md §3). `keys.0`: `steps`
-/// and `derived` entries alone need read; a writer rotates sync, read and write, only an admin the admin role;
-/// a box record needs the role its key names, as its box does, beside that role's keyset (else
-/// admin); at least write. A delta that is not a plain struct (a write or
-/// reset of the whole value) replaces every field: admin.
+/// The role a `keys.0` or `secrets.0` delta needs (spec/permissions.md §3). `keys.0`: frozen
+/// keysets alone need read, and r for one of r (`frozen_only`); a writer rotates sync, read and
+/// write, only an admin the admin role; a box record needs the role its key names, as its box
+/// does, beside that role's keyset (else admin); at least write. A delta that is not a plain
+/// struct (a write or reset of the whole value) replaces every field: admin.
 pub(crate) fn rotation_required(ak: &str, f: &Fragment) -> Option<Role> {
     match ak {
         "secrets.0" => return Some(secrets_role(f)),
@@ -716,36 +716,20 @@ pub(crate) fn rotation_required(ak: &str, f: &Fragment) -> Option<Role> {
         return Some(Role::Admin);
     }
     let Some(osis_crdt::SlotRef::Frag(Fragment::Struct(st))) = f.slot(osis_crdt::Encoding::Struct) else { return Some(Role::Write) };
-    // `steps` and `derived` entries need read (spec/crypto.md §3, §4 Re-box: any node boxing a
-    // holder outside the mint admin at a derived epoch, a reader granting by may-grant); a reset
-    // of either field, admin
-    for f in crate::flows::READER_FIELDS {
-        let Some(field) = st.field(f) else { continue };
-        if field.has_reset() || !matches!(field.slot(osis_crdt::Encoding::Map), Some(osis_crdt::SlotRef::Frag(Fragment::Map(_)))) {
-            return Some(Role::Admin);
-        }
+    if let Some(r) = frozen_only(f) {
+        return Some(r.max(Role::Read));
     }
-    // a named epoch of the mint admin at role r: r (its writer derives it, holding r through the
-    // mint admin, `through_mint_admin`)
-    let named = st.field(crate::flows::DERIVED).and_then(|f| match f.slot(osis_crdt::Encoding::Map) {
-        Some(osis_crdt::SlotRef::Frag(Fragment::Map(m))) => m.entries().filter_map(|(_, _, k, _)| ct::HistoryKey::from_value(&typed(k?, "history_key")?).ok()).map(|k| k.role).max(),
-        _ => None,
-    });
-    let reader = named.map_or(Role::Read, |r| r.max(Role::Read));
-    if st.field_ids().next().is_some() && st.field_ids().all(|id| crate::flows::READER_FIELDS.contains(&id)) {
-        return Some(reader);
-    }
-    // a writer touches only `flows::WRITER_FIELDS` (and the reader fields); every other field
-    // needs admin (spec/crypto.md §3: by an admin)
-    if st.field_ids().any(|id| !crate::flows::READER_FIELDS.contains(&id) && !crate::flows::WRITER_FIELDS.contains(&id)) {
+    // a writer touches only `flows::WRITER_FIELDS`; every other field needs admin (spec/crypto.md
+    // §3: by an admin)
+    if st.field_ids().any(|id| !crate::flows::WRITER_FIELDS.contains(&id)) {
         return Some(Role::Admin);
     }
-    let Some(field) = st.field(crate::flows::SEALED) else { return Some(Role::Write.max(reader)) };
+    let Some(field) = st.field(crate::flows::SEALED) else { return Some(Role::Write) };
     let Some(osis_crdt::SlotRef::Frag(Fragment::Map(m))) = field.slot(osis_crdt::Encoding::Map).filter(|_| !field.has_reset()) else { return Some(Role::Admin) };
     // a record rides with the keyset of its role, a rotation's (spec/crypto.md §4 Box records):
     // one beside none is no rotation, admin (else a writer's bare records, each live, grow the
     // current key commits without bound)
-    let mut top = Role::Write.max(reader);
+    let mut top = Role::Write;
     for (_, _, k, _) in m.entries() {
         let role = k.and_then(|k| typed(k, "box_key")).and_then(|k| ct::BoxKey::from_value(&k).ok()).map(|k| k.role);
         top = top.max(role.filter(|r| st.field(osis_keys::aspects::keyset_field(*r)).is_some()).unwrap_or(Role::Admin));
@@ -753,20 +737,14 @@ pub(crate) fn rotation_required(ak: &str, f: &Fragment) -> Option<Role> {
     Some(top)
 }
 
-/// Whether a `keys.0` delta writes `steps` or `derived` entries (spec/crypto.md §3, §4 Re-box):
-/// valid only along a path through the thing's mint admin (`through_mint_admin`).
-pub(crate) fn writes_reader_entries(f: &Fragment) -> bool {
-    let Some(osis_crdt::SlotRef::Frag(Fragment::Struct(st))) = f.slot(osis_crdt::Encoding::Struct) else { return false };
-    crate::flows::READER_FIELDS.iter().any(|id| st.field(*id).is_some())
-}
-
-/// Whether the path commit `h` states for `t` reaches it through `t`'s mint admin: its last
-/// thing (the signer, on the empty path) is on `t`'s record chain above `t` (spec/permissions.md
-/// §3: `steps` and `derived` entries are written by a holder of the mint admin, who derives
-/// them). Every node judges it alike: the path and the record chain are fixed.
-pub(crate) fn through_mint_admin(core: &Core, h: &Header, view: &View, t: &Tid) -> bool {
-    let Some(last) = chain(h, view, t).and_then(|c| c.last().copied()) else { return false };
-    core.record_chain(t).any(|s| matches!(s, osis_base::ChainStep::Up { admin, .. } if admin == last))
+/// Where a `keys.0` delta writes frozen keysets alone (spec/crypto.md §4 Derived epochs,
+/// Freezing; a plain struct of keyset fields each writing one), the highest role among them.
+pub(crate) fn frozen_only(f: &Fragment) -> Option<Role> {
+    let Some(osis_crdt::SlotRef::Frag(Fragment::Struct(st))) = f.slot(osis_crdt::Encoding::Struct) else { return None };
+    let w = crate::apply::keys::keys_write(f);
+    let fields: BTreeSet<u64> = st.field_ids().collect();
+    let frozen: BTreeSet<u64> = w.keysets.iter().filter(|(_, ks)| ks.frozen.is_some()).map(|(r, _)| osis_keys::aspects::keyset_field(*r)).collect();
+    (!fields.is_empty() && fields == frozen).then(|| w.keysets.keys().copied().max()).flatten()
 }
 
 /// The role a `secrets.0` delta needs (spec/permissions.md §3, spec/crypto.md §4): at least
@@ -819,9 +797,6 @@ pub(crate) fn note_required(core: &mut Core, h: &Header, id: &CommitId, read: &s
         {
             core.ix.rotation_role.upsert((*id, *ai), || r, |e| *e = (*e).max(r));
         }
-        if h.aspects.get(*ai).is_some_and(|a| a.ak.as_str() == "keys.0") && writes_reader_entries(d.fragment()) {
-            core.ix.named_parts.insert((*id, *ai));
-        }
     }
     if h.kind != Kind::Role {
         return;
@@ -837,10 +812,21 @@ pub(crate) fn note_required(core: &mut Core, h: &Header, id: &CommitId, read: &s
             }
         }
     }
+    // the frozen keysets this commit writes, per thing: the epochs its boxes to the thing's mint
+    // admin may key (spec/permissions.md §2 May-grant grant)
+    let mut frozen: BTreeMap<Tid, BTreeSet<(Role, osis_crypto::Epoch)>> = BTreeMap::new();
+    for (ai, d) in parts {
+        let Some(a) = h.aspects.get(*ai).filter(|a| a.ak.as_str() == "keys.0") else { continue };
+        if frozen_only(d.fragment()).is_some() {
+            let w = crate::apply::keys::keys_write(d.fragment());
+            frozen.entry(a.tid).or_default().extend(w.keysets.iter().filter_map(|(r, ks)| Some((*r, osis_keys::aspects::from_schema(&ks.epoch).ok()?))));
+        }
+    }
     for (ai, d) in parts {
         let Some(a) = h.aspects.get(*ai) else { continue };
         if a.ak.as_str() == "secrets.0" {
-            if crate::engine::Owned::of(h, id, *ai).is_some_and(|own| grantee_boxes_only(&a.tid, d.fragment(), &granted, &own)) {
+            let to_mint = core.created(&a.tid).and_then(CreationRecord::mint_admin).map(|m| (m, frozen.get(&a.tid).cloned().unwrap_or_default()));
+            if crate::engine::Owned::of(h, id, *ai).is_some_and(|own| grantee_boxes_only(&a.tid, d.fragment(), &granted, to_mint.as_ref(), &own)) {
                 core.ix.overreach.remove(&(*id, *ai));
             } else {
                 core.ix.overreach.insert((*id, *ai));
@@ -850,18 +836,20 @@ pub(crate) fn note_required(core: &mut Core, h: &Header, id: &CommitId, read: &s
 }
 
 /// Whether a `secrets.0` delta writes only the boxes of the holders `granted` puts on `actor`, at
-/// or below each one's role, and history boxes at or below the highest granted role, as puts
-/// only: entries this delta creates (`own` dots), no reset of the value, a field, a map or any
-/// entry (spec/permissions.md §2). Judged from the delta alone, so every node judges it alike
-/// whatever it holds.
-pub(super) fn grantee_boxes_only(actor: &Tid, f: &Fragment, granted: &BTreeMap<(Tid, Tid), Role>, own: &crate::engine::Owned) -> bool {
+/// or below each one's role, boxes to `actor`'s mint admin at the epochs of the frozen keysets the
+/// commit writes (`to_mint`: the mint admin and those epochs) of roles at or below the highest
+/// granted role, and history boxes at or below that role, as puts only: entries this delta
+/// creates (`own` dots), no reset of the value, a field, a map or any entry (spec/permissions.md
+/// §2). Judged from the commit alone, so every node judges it alike whatever it holds.
+pub(super) fn grantee_boxes_only(actor: &Tid, f: &Fragment, granted: &BTreeMap<(Tid, Tid), Role>, to_mint: Option<&(Tid, BTreeSet<(Role, osis_crypto::Epoch)>)>, own: &crate::engine::Owned) -> bool {
     // a write or reset of the whole value removes every box
     if !f.is_plain_struct() {
         return false;
     }
     let Some(osis_crdt::SlotRef::Frag(Fragment::Struct(st))) = f.slot(osis_crdt::Encoding::Struct) else { return false };
     let top = granted.iter().filter(|((t, _), _)| t == actor).map(|(_, r)| *r).max();
-    let fits = |k: &ct::BoxKey| granted.get(&(*actor, k.holder.0)).is_some_and(|r| k.role <= *r);
+    let frozen = |k: &ct::BoxKey| to_mint.is_some_and(|(m, es)| k.holder.0 == *m && top.is_some_and(|t| k.role <= t) && osis_keys::aspects::from_schema(&k.epoch).is_ok_and(|e| es.contains(&(k.role, e))));
+    let fits = |k: &ct::BoxKey| granted.get(&(*actor, k.holder.0)).is_some_and(|r| k.role <= *r) || frozen(k);
     for id in [0, 1] {
         let Some(field) = st.field(id) else { continue };
         // every entry new: created by this delta (its own dots), never a write into another's
@@ -1170,12 +1158,6 @@ impl<'a> Judge<'a> {
             if puts.peek().is_some() && puts.all(|(i, _)| grant(i)) {
                 return true;
             }
-        }
-        // `steps` and `derived` entries only by a holder of the mint admin: a reader outside it
-        // cannot derive them, so its entries are junk that would pin D's head at every node
-        // holding no secret of the mint admin's (spec/permissions.md §3)
-        if core.ix.named_parts.contains(&(*id, ai)) && !through_mint_admin(core, h, view, &a.tid) {
-            return false;
         }
         // a point query over what is held, the commit itself held yet or not: a commit is judged
         // as it applies, before the walk takes it

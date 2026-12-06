@@ -105,20 +105,20 @@ impl Core {
         // counted: tests read how many views a change reruns
         osis_base::costs::count("epochs: view", 1);
         let record = self.link_key_epochs(tid).or_else(|| self.ix.secrets.get(tid).cloned());
-        // the mint admin's epochs `keys.0` names stand for those whose secrets are not held
-        // (spec/crypto.md §4 Re-box)
-        let named = self.ix.named.get(tid).filter(|_| self.mint_admin(tid).is_some()).map(|n| ActorEpochs::named_base(base, n));
-        let base = match &named {
-            Some(b) => b.as_ref(),
-            None => base,
-        };
         if record.is_none() && base.is_none() {
             return None;
         }
         let mut e = record.unwrap_or_default();
+        // each role derived or boxed (spec/crypto.md §4 Derived and boxed roles): a derived one's
+        // epochs follow the mint admin's at every node; a boxed one's are its own (its derived
+        // epochs not current but where frozen, a frozen keyset counting only in the commit making
+        // the role boxed)
+        let lapsed = |r: Role| !self.record_grant_gives(tid, r) && !self.record_grant_leaving(tid, r);
         if let Some(b) = base {
-            e.add_derived(b, tid, |r| !self.record_grant_gives(tid, r) && !self.record_grant_leaving(tid, r), |r| crate::rotation::may_derive(self, tid, r));
+            e.add_derived(b, tid, lapsed, |r| crate::rotation::may_derive(self, tid, r));
         }
+        let boxed: BTreeMap<Role, Option<CommitId>> = ROLES.into_iter().filter_map(|r| Some((r, crate::rotation::role_boxed(self, tid, r)?))).collect();
+        e.settle_boxed(|r| boxed.contains_key(&r), |r, c| boxed.get(&r) == Some(&Some(*c)));
         e.establish(&self.names_held(tid));
         if let Some(b) = base {
             e.settle_derived(b);
@@ -617,7 +617,8 @@ pub(crate) fn encode_epochs(a: &ActorEpochs) -> Vec<u8> {
 /// A rotation commit of an epoch and what its keyset lists, as `encode_epochs` keeps it.
 fn encode_listed(c: &CommitId, l: &osis_keys::Listed) -> Value {
     let salt = l.salt.map(|s| vec![Value::Bytes(s.salt.to_vec()), Value::Int(i64::try_from(s.offset).unwrap_or(i64::MAX))]).unwrap_or_default();
-    Value::List(vec![Value::Bytes(c.0.to_vec()), Value::List(l.epochs.iter().map(Epoch::to_wire).collect()), Value::List(l.salts.iter().map(|s| Value::Bytes(s.to_vec())).collect()), Value::List(salt)])
+    let frozen = l.frozen.iter().map(Epoch::to_wire).collect();
+    Value::List(vec![Value::Bytes(c.0.to_vec()), Value::List(l.epochs.iter().map(Epoch::to_wire).collect()), Value::List(l.salts.iter().map(|s| Value::Bytes(s.to_vec())).collect()), Value::List(salt), Value::List(frozen)])
 }
 
 /// Most actors this node holds through reading-only secrets alone (local policy: pending
@@ -696,7 +697,7 @@ pub(crate) fn decode_epochs(b: &[u8]) -> Result<ActorEpochs> {
             let info = a.role_mut(*r).observe(e);
             for x in rotations {
                 let Value::List(x) = x else { return Err(bad()) };
-                let [Value::Bytes(c), Value::List(list), Value::List(salts), salt] = x.as_slice() else { return Err(bad()) };
+                let [Value::Bytes(c), Value::List(list), Value::List(salts), salt, Value::List(frozen)] = x.as_slice() else { return Err(bad()) };
                 let c = commit(c)?;
                 let salt16 = |v: &Value| match v {
                     Value::Bytes(b) => <[u8; 16]>::try_from(b.as_slice()).map_err(|_| bad()),
@@ -711,6 +712,11 @@ pub(crate) fn decode_epochs(b: &[u8]) -> Result<ActorEpochs> {
                             [s, Value::Int(o)] => Some(osis_keys::Salt { salt: salt16(s)?, offset: u64::try_from(*o).map_err(|_| bad())? }),
                             _ => return Err(bad()),
                         },
+                        _ => return Err(bad()),
+                    },
+                    frozen: match frozen.as_slice() {
+                        [] => None,
+                        [e] => Some(Epoch::from_wire(e).map_err(|_| bad())?),
                         _ => return Err(bad()),
                     },
                 };

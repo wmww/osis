@@ -161,6 +161,9 @@ type keyset = struct {
     offset 10: option<int>,
     /// The salts of the derived epochs this change replaces.
     salts 11: set<blob>,
+    /// A frozen keyset's epoch of the mint admin: the derived epoch it keeps once the role is
+    /// held outside the mint admin (spec/crypto.md §4 Derived epochs, Freezing).
+    frozen 14: option<epoch>,
 };
 
 /// A thing's public keys (spec/crypto.md §3).
@@ -173,21 +176,10 @@ aspect keys.0: struct {
     /// Per box of the thing's secrets to a holder, keyed as that box, the keysets of the
     /// holder it names: written with the box, whoever boxes (spec/crypto.md §4, Stale).
     sealed 8: map<box_key, set<epoch>> = {},
-    /// Per derived sync epoch, its public step key (spec/crypto.md §3).
-    steps 12: map<epoch, blob> = {},
-    /// Per derived epoch a change boxed a holder outside the mint admin at, its salt and the
-    /// mint admin's epoch it derives from (spec/crypto.md §4 Re-box).
-    derived 13: map<history_key, derivation> = {},
 };
 
 /// Whether the thing is an actor: whether roles may be granted to it (spec/crypto.md §3 Actors).
 aspect actor.0: bool;
-
-/// Where a derived epoch comes from: its 16-byte salt and the mint admin's epoch.
-type derivation = struct {
-    salt 0: blob,
-    base 1: epoch,
-};
 
 type box_key = struct {
     holder 0: weak,

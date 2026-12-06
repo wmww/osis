@@ -73,9 +73,6 @@ pub fn blocked_roles_of(tx: &mut Tx<'_>, who: &Tid, a: &Tid, walk: Walk) -> Resu
                 out.insert(r);
             }
         }
-        if derived_write_reaches_outside(tx.core, a) {
-            out.insert(Role::Write);
-        }
         Ok(out)
     })
 }
@@ -515,41 +512,52 @@ pub(crate) fn cut_into(tx: &mut Tx<'_>, m: &mut Mutation, a: Tid, roles: &BTreeS
     put_secrets(m, a, &rot.secrets, false)?;
     flows::unseal(tx, m, a, roles)?;
     put_keysets(m, a, &rot.keys)?;
-    // the new derived epochs: their named epochs of the mint admin, and a sync one's step key,
-    // for the holders outside the mint admin it boxes
-    let new: BTreeMap<Role, (osis_crypto::Epoch, osis_keys::Derivation)> = roles
-        .iter()
-        .filter_map(|r| {
-            let salt = rot.keys.keysets.get(r).and_then(|ks| ks.salt)?;
-            let (base, _) = derive.roles.get(r)?;
-            Some((*r, (rot.role(*r)?.epoch, osis_keys::Derivation { base: *base, salt })))
-        })
-        .collect();
-    flows::put_steps(tx, m, a, &rot.secrets, new.get(&Role::Sync).copied())?;
-    flows::put_named(tx, m, a, &rot.secrets, &new)?;
     Ok(rot)
 }
 
+/// How role `r` of `a` stands at this node (spec/crypto.md §4 Derived and boxed roles), read off
+/// its role history alone, never off keysets: `None` derived; `Some(by)` boxed, `by` the commit of
+/// the first applied grant write making it so (the one whose frozen keyset counts), none where it
+/// is boxed otherwise (`a` minted with a key or an actor, its mint admin destroyed or un-made).
+/// Boxed once a grant write giving a holder of `a` other than its mint admin M `r` or above
+/// applies, or one giving M less (the record grant lowered: but while an own self-removal of it
+/// waits for sync, `Core::record_grant_leaving`); sticky, whoever leaves later.
+///
+/// Invariant: a party removed from M derives M's later epochs, so a role held outside M must
+/// never follow them (finding 1 of notes/adversarial-review-1.md; models depjoint, depcarry
+/// `E_f1`), at any node. Who writes the inputs: grant writes, judged by the walk; a reader cannot
+/// make a role derived again by any keyset it writes.
+pub(crate) fn role_boxed(core: &Core, a: &Tid, r: Role) -> Option<Option<osis_base::CommitId>> {
+    let Some(m) = core.mint_admin(a) else { return Some(None) };
+    let leaving = core.record_grant_leaving(a, r);
+    let boxes = |op: &osis_perm::GrantOp| match op.holder.thing() {
+        Some(h) if h == m => !leaving && key_role(op.grant.as_ref()) < Some(r),
+        Some(h) => h != *a && key_role(op.grant.as_ref()) >= Some(r),
+        None => false,
+    };
+    let first = core.timelines().on(a).and_then(|on| on.applied().filter(|(_, op)| boxes(op)).map(|(c, _)| c.point()).min());
+    if let Some(p) = first {
+        return Some(Some(p.commit));
+    }
+    (core.is_actor(a) || !core.record_grant_gives(a, r) && !leaving).then_some(None)
+}
+
 /// The roles of `roles` a rotation of `a` makes derived, each from the mint admin's epoch it
-/// derives from (spec/crypto.md §4 Derived epochs, May derive): `a` is no actor, its record grant stands at
-/// the role, this node holds an established current epoch of the mint admin's role not blocked
-/// at it, and, at write, `a` has no holder for keys outside the mint admin (so a derived write
-/// epoch, whose write key is additive, never reaches a holder whose node could recover the mint
-/// admin's scalar from it). Never in a transaction marking `a` random (`Tx::random`).
+/// derives from (spec/crypto.md §4 Derived epochs): the role is derived (`role_boxed`) and this
+/// node holds an established current epoch of the mint admin's role not blocked at it. Never in a
+/// transaction marking `a` random (`Tx::random`: a grant making write or admin boxed rotates them
+/// random before its write applies).
 pub(crate) fn derive_from(tx: &mut Tx<'_>, a: &Tid, roles: &BTreeSet<Role>) -> Result<osis_keys::Derive> {
     let mut out = osis_keys::Derive::default();
     let Some(m) = tx.core.mint_admin(a) else { return Ok(out) };
-    if tx.random.contains(a) || tx.core.is_actor(a) {
+    if tx.random.contains(a) {
         return Ok(out);
     }
     let Some(base) = tx.core.epochs(&m) else { return Ok(out) };
-    let outside: Vec<Tid> = tx.core.key_holders(a).into_iter().map(|(h, _)| h).filter(|h| *h != m).collect();
     let me = tx.core.tid();
     let blocked = blocked_roles(tx, &me, &m)?;
-    out.mint_admin = Some(m);
     for r in roles.iter().copied() {
-        let reaches_outside = r == Role::Write && !outside.is_empty();
-        if reaches_outside || blocked.contains(&r) || !tx.core.record_grant_gives(a, r) {
+        if blocked.contains(&r) || role_boxed(tx.core, a, r).is_some() || !tx.core.record_grant_gives(a, r) {
             continue;
         }
         let re = base.role(r);
@@ -559,16 +567,6 @@ pub(crate) fn derive_from(tx: &mut Tx<'_>, a: &Tid, roles: &BTreeSet<Role>) -> R
         }
     }
     Ok(out)
-}
-
-/// Whether `a`'s current write epochs include a derived one while `a` has a holder for keys at
-/// sync or above outside its mint admin (spec/crypto.md §4 Derived epochs, Boxed): blocked, so a
-/// writer rotates write random before it next stamps.
-pub(crate) fn derived_write_reaches_outside(core: &Core, a: &Tid) -> bool {
-    let Some(m) = core.mint_admin(a) else { return false };
-    let Some(e) = core.epochs(a) else { return false };
-    let w = e.role(Role::Write);
-    w.current().iter().any(|x| w.provenance(x) == Some(osis_keys::Provenance::Derived)) && core.key_holders(a).iter().any(|(h, _)| *h != m)
 }
 
 /// Records a rotation this node made (spec/crypto.md §4: its own epochs are established).
@@ -687,11 +685,6 @@ pub(crate) fn ensure_rotated_but(tx: &mut Tx<'_>, who: Tid, a: Tid, rewriting: &
     if tx.core.created(&a).is_none() {
         return Ok(BTreeSet::new());
     }
-    if who == tx.core.tid() {
-        for (m, roles) in rebox_due(tx, &a)? {
-            reseal_write(tx, a, m, &roles, Reseal::Missing, false, done)?;
-        }
-    }
     blocked_roles(tx, &who, &a)
 }
 
@@ -760,9 +753,6 @@ fn below(core: &Core, who: &Tid, x: &Tid) -> Vec<Tid> {
 fn owed_below(tx: &mut Tx<'_>, who: Tid, a: Tid) -> Result<bool> {
     if tx.core.created(&a).is_none() {
         return Ok(false);
-    }
-    if who == tx.core.tid() && !rebox_due(tx, &a)?.is_empty() {
-        return Ok(true);
     }
     let mut entered = BTreeSet::from([a]);
     let mut next = vec![a];
@@ -931,11 +921,9 @@ fn reseal_scan(tx: &mut Tx<'_>, a: &Tid) -> Result<Vec<(Tid, BTreeSet<Role>)>> {
         // those held; a node may lack a fork's). Every re-seal adds a box until the forks end,
         // so the trigger settles.
         // and only at an epoch the holder's floor allows (spec/crypto.md §4, the boxing rule)
-        // and none at a derived epoch to the mint admin, whose holders derive it (spec/crypto.md
-        // §4 Derived epochs, Boxed)
+        // and none at a derived epoch (spec/crypto.md §4 Derived epochs, Boxed: `reseal_missing`)
         let floor = floors::holder_floor(tx.core, a, &m);
-        let derives = tx.core.mint_admin(a) == Some(m);
-        let mut keep: BTreeSet<Role> = roles.into_iter().filter(|r| may.contains(r) && osis_keys::reseal_missing(a, &secrets, &epochs, &m, *r).iter().any(|e| epochs.role(*r).secret(e).is_some() && epochs.role(*r).allows(e, floor) && osis_keys::boxed_to(&epochs, *r, e, derives))).collect();
+        let mut keep: BTreeSet<Role> = roles.into_iter().filter(|r| may.contains(r) && osis_keys::reseal_missing(a, &secrets, &epochs, &m, *r).iter().any(|e| epochs.role(*r).secret(e).is_some() && epochs.role(*r).allows(e, floor))).collect();
         let Some(role) = holders.iter().find(|h| h.holder == m).map(|h| h.role) else { continue };
         if keep.is_empty() {
             continue;
@@ -945,32 +933,6 @@ fn reseal_scan(tx: &mut Tx<'_>, a: &Tid) -> Result<Vec<(Tid, BTreeSet<Role>)>> {
         keep.retain(|r| *r <= rc.role);
         if !keep.is_empty() {
             out.push((m, keep));
-        }
-    }
-    Ok(out)
-}
-
-/// The re-boxes due before this node encrypts under `a` (spec/crypto.md §4 Re-box): each holder
-/// outside the mint admin the re-seal trigger names (`reseal_candidates`) at a role where it
-/// lacks a box at a current derived epoch this node holds, as after a rotation of the mint admin
-/// moved it. Re-sealed before the write, so its log carries the re-box first: a node holding the
-/// thing only moves its head by it before it takes the write (model depcarry `ReboxFirst`).
-fn rebox_due(tx: &mut Tx<'_>, a: &Tid) -> Result<Vec<(Tid, BTreeSet<Role>)>> {
-    let Some(mint) = tx.core.mint_admin(a) else { return Ok(Vec::new()) };
-    let Some(epochs) = tx.core.epochs(a) else { return Ok(Vec::new()) };
-    let derived = |r: Role| epochs.role(r).current().into_iter().filter(|e| epochs.role(r).get(e).is_some_and(osis_keys::EpochInfo::is_derived)).collect::<BTreeSet<_>>();
-    if osis_keys::ROLES.iter().all(|r| derived(*r).is_empty()) {
-        return Ok(Vec::new());
-    }
-    let secrets = secrets_in(tx, a)?;
-    let mut out = Vec::new();
-    for (m, roles) in reseal_candidates(tx, a)? {
-        if m == mint {
-            continue;
-        }
-        let roles: BTreeSet<Role> = roles.into_iter().filter(|r| osis_keys::reseal_missing(a, &secrets, &epochs, &m, *r).iter().any(|e| derived(*r).contains(e) && epochs.role(*r).secret(e).is_some())).collect();
-        if !roles.is_empty() {
-            out.push((m, roles));
         }
     }
     Ok(out)
@@ -1028,11 +990,12 @@ fn reseal_write(tx: &mut Tx<'_>, a: Tid, holder: Tid, roles: &BTreeSet<Role>, wh
     if ended_holders(tx.core, &me, &a).contains(&holder) {
         return Err(Error::Misuse("the holder's grant has ended: it is finalized, not re-sealed"));
     }
+    // a re-seal boxes no holder at a derived epoch (spec/crypto.md §4 Derived epochs)
     let rcpt = match members::sealed(tx, &me, &a, &holder, role)? {
         Sealed::Boxed(r) => r,
         Sealed::Out => return Err(Error::Misuse("the holder has no key access or no keyset this node may seal it to")),
     };
-    let boxed = |r: Role, e: &osis_crypto::Epoch| epochs.role(r).secret(e).is_some() && osis_keys::boxed_to(&epochs, r, e, rcpt.derives);
+    let boxed = |r: Role, e: &osis_crypto::Epoch| epochs.role(r).secret(e).is_some() && osis_keys::boxed_to(&epochs, r, e);
     let missing = |r: Role| osis_keys::reseal_missing(&a, &secrets, &epochs, &holder, r).iter().any(|e| boxed(r, e));
     let held = |r: Role| epochs.role(r).current().iter().any(|e| boxed(r, e));
     let roles: BTreeSet<Role> = roles
@@ -1064,8 +1027,6 @@ fn reseal_write(tx: &mut Tx<'_>, a: Tid, holder: Tid, roles: &BTreeSet<Role>, wh
     };
     let mut m = Mutation::new();
     put_secrets(&mut m, a, &w, false)?;
-    flows::put_steps(tx, &mut m, a, &w, None)?;
-    flows::put_named(tx, &mut m, a, &w, &BTreeMap::new())?;
     done.add(Engine::commit_tx(tx, m)?);
     Ok(())
 }

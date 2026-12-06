@@ -257,7 +257,7 @@ fn forged(s: &mut Shape, a: Tid, m: Tid, to: Option<(Epoch, osis_crypto::KemPubl
             let mut holders = super::recipients(tx, &w, &a, &[])?.holders;
             if let Some((k, kem)) = &to {
                 holders.retain(|h| h.holder != m);
-                holders.push(Recipient { holder: m, role: Role::Write, keys: HolderKeys { keysets: [Role::Read, Role::Write].into_iter().map(|r| (r, vec![(*k, kem.clone())])).collect(), own: Default::default() }, floor: 0, derives: false });
+                holders.push(Recipient { holder: m, role: Role::Write, keys: HolderKeys { keysets: [Role::Read, Role::Write].into_iter().map(|r| (r, vec![(*k, kem.clone())])).collect(), own: Default::default() }, floor: 0 });
             }
             let names = super::departures::names(tx.core, &a, None);
             let roles = BTreeSet::from([Role::Read, Role::Write]);
@@ -325,7 +325,7 @@ fn attack(s: &mut Shape, how: Attack, rm: &Removal) -> BTreeSet<Key> {
                     let held = tx.core.epochs(&g).unwrap();
                     let hist = super::history_boxes(tx, &tx.core.tid(), &g)?;
                     let keys = HolderKeys { keysets: [Role::Read, Role::Write].into_iter().map(|r| (r, vec![(k, kem.clone())])).collect(), own: Default::default() };
-                    let rcpt = Recipient { holder: x1, role: Role::Write, keys, floor: 0, derives: false };
+                    let rcpt = Recipient { holder: x1, role: Role::Write, keys, floor: 0 };
                     // (none where W holds no current epoch of G: B's cascade rotated G past it)
                     let Ok(Some(w)) = osis_keys::box_holder(&g, &held, &hist, &rcpt, &BTreeSet::from([Role::Read, Role::Write]), &mut *tx.rng) else { return Ok(()) };
                     let mut m = Mutation::new();

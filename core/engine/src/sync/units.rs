@@ -904,12 +904,12 @@ fn admin_hold(core: &Core, a: &Tid) -> AdminHold {
 /// The mint admin of `x` when `x` has no grants of its own, so that the node's role on it is its
 /// role on the mint admin capped by the record grant, and its secrets are the mint admin's
 /// derived (spec/crypto.md §4 Derived epochs): minted with no key, no sharing point
-/// (`Core::sharing_point`), and no secrets, named epochs or link key of its own. Reads `x`'s own
+/// (`Core::sharing_point`), and no secrets or link key of its own. Reads `x`'s own
 /// rows alone, none of the mint admin's.
 pub(crate) fn plain_admin(core: &Core, x: &Tid) -> Option<Tid> {
     let r = core.created(x)?;
     let a = r.mint_admin().filter(|_| r.key().is_none())?;
-    let own = core.ix.secrets.contains_key(x) || core.ix.named.contains_key(x) || core.link_keys.contains_key(x);
+    let own = core.ix.secrets.contains_key(x) || core.link_keys.contains_key(x);
     (!own && !core.sharing_point(x)).then_some(a)
 }
 

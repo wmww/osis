@@ -381,7 +381,7 @@ fn local_rights_check_spec_permissions_1() {
 // spec/permissions.md §1 (record grant; names as mint admin), §5; notes/api.md Writes: one commit
 // creates A, B minted with admin A and C with admin B; another node granted read on A and holding
 // all three reads them. A thing minted with admin one the writer may not write is still refused.
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): b holds x's derived read epoch 1 by the grant's history box, unestablished (it holds no epoch of x's mint admin and the box names none: spec/crypto.md §4 Re-box not built), so x's content under it stays unread (api.rs:405, None for Some(Int(0)))"]
+#[ignore = "untraced since actors: the commit mints y with admin x, which is no actor, refused as NotActor (api.rs:395; spec/crypto.md §3 Actors)"]
 #[test]
 fn tree_in_one_commit_spec_permissions_1() {
     let a = db(1);

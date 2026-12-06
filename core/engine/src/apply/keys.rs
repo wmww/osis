@@ -418,11 +418,6 @@ pub(crate) fn note_unmakings(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: 
     Ok(())
 }
 
-/// Re-reads what each of `things`' current `keys.0` says beside its keysets: the step keys of its derived
-/// sync epochs (`steps`, `Indexes::steps`) and its named epochs of the mint admin (`derived`,
-/// `Indexes::named`). Called on every `keys.0` state change, once a
-/// keyset part is noted, after validity flips and at load. A held keyset part whose commit is
-/// forgotten goes from `keyset_parts`.
 /// Re-reads whether each of `things` is an actor from its `actor.0` state (spec/crypto.md §3
 /// Actors, `Indexes::actors`): true or not where any part of it is held, else unknown. Called on
 /// every `actor.0` state change and at load.
@@ -441,41 +436,18 @@ pub(crate) fn refresh_actor(tx: &mut Tx<'_>, things: &std::collections::BTreeSet
     Ok(())
 }
 
+/// Drops from `keyset_parts` each held keyset part of `things` whose commit is forgotten. Called
+/// once a keyset part is noted, after validity flips and at load.
 pub(crate) fn refresh_keys_state(tx: &mut Tx<'_>, things: &std::collections::BTreeSet<Tid>) -> Result<()> {
     for t in things {
         let ids: Vec<CommitId> = tx.core.ix.keyset_parts.get(t).into_iter().flatten().copied().collect();
         for id in ids {
-            match tx.core.ix.commits.get(&id) {
-                Some(_) => {}
-                None => {
-                    tx.core.touch();
-                    tx.core.ix.keyset_parts.remove(t, &id);
-                    tx.txn.remove_local(&crate::engine::records::own_secrets_key(t, &id), Shred::No)?;
-                }
+            if tx.core.ix.commits.get(&id).is_none() {
+                tx.core.touch();
+                tx.core.ix.keyset_parts.remove(t, &id);
+                tx.txn.remove_local(&crate::engine::records::own_secrets_key(t, &id), Shred::No)?;
             }
         }
-        let keys = crate::engine::Core::keys_in(tx, t)?;
-        let named: osis_keys::Named = keys
-            .iter()
-            .flat_map(|k| &k.derived)
-            .filter_map(|(k, d)| Some(((k.role, osis_keys::aspects::from_schema(&k.epoch).ok()?), osis_keys::Derivation { base: osis_keys::aspects::from_schema(&d.base).ok()?, salt: d.salt })))
-            .collect();
-        if !tx.core.ix.named.get(t).map_or(named.is_empty(), |x| *x == named) {
-            tx.core.touch();
-            match named.is_empty() {
-                true => tx.core.ix.named.remove(t),
-                false => tx.core.ix.named.insert(*t, named),
-            };
-        }
-        let steps: std::collections::BTreeMap<osis_crypto::Epoch, [u8; 32]> = keys.iter().flat_map(|k| &k.steps).filter_map(|(e, k)| Some((osis_keys::aspects::from_schema(e).ok()?, *k))).collect();
-        if tx.core.ix.steps.get(t).map_or(steps.is_empty(), |x| *x == steps) {
-            continue;
-        }
-        tx.core.touch();
-        match steps.is_empty() {
-            true => tx.core.ix.steps.remove(t),
-            false => tx.core.ix.steps.insert(*t, steps),
-        };
     }
     Ok(())
 }
@@ -592,9 +564,10 @@ pub(crate) fn keys_write(delta: &Fragment) -> KeysWrite {
 /// cause (spec/wire.md §7 Left out: nonempty), a random sync keyset without its claim epoch or
 /// another keyset with one (spec/wire.md §7 Claim epoch), a random keyset whose public keys are
 /// not exactly its role's (spec/wire.md §7 Public keys: `key` on write and admin, a valid Ed25519
-/// key; `step_key` on sync), a salt without an offset or the other way round, or a derived keyset
-/// with a KEM key or a public key (spec/wire.md §7 Derived rotation) is bad input
-/// (spec/commits.md §4): judged from the delta alone.
+/// key; `step_key` on sync), a salt without an offset or the other way round, a derived keyset
+/// with a KEM key or a public key (spec/wire.md §7 Derived rotation), or a frozen keyset of write
+/// or admin or carrying a salt, list, KEM key or write key (spec/wire.md §7 Frozen keyset) is bad
+/// input (spec/commits.md §4): judged from the delta alone.
 pub(crate) fn check_keysets(h: &Header, (ai, d): &(usize, Decoded)) -> Result<()> {
     if !h.aspects.get(*ai).is_some_and(|a| a.ak.as_str() == "keys.0") {
         return Ok(());
@@ -609,8 +582,12 @@ pub(crate) fn check_keysets(h: &Header, (ai, d): &(usize, Decoded)) -> Result<()
     if w.keysets.values().any(|ks| ks.salt.is_some() != ks.offset.is_some() || ks.salt.is_some() && ks.kem_key.is_some()) {
         return Err(crate::error::Error::BadInput("a derived keyset's salt, offset or KEM key"));
     }
-    // a derived keyset carries no public key; a random one exactly its role's
-    let keyed = |r: &Role, ks: &ct::Keyset| ks.salt.is_none() && *r == Role::Write;
+    if w.keysets.iter().any(|(r, ks)| ks.frozen.is_some() && (*r > Role::Read || ks.salt.is_some() || ks.kem_key.is_some() || !ks.supersedes.is_empty() || !ks.salts.is_empty() || !ks.left_out.is_empty())) {
+        return Err(crate::error::Error::BadInput("a frozen keyset of write or admin, or with a salt, list or KEM key"));
+    }
+    // a derived keyset carries no public key; a random one exactly its role's, a frozen one a
+    // sync epoch's step key alone
+    let keyed = |r: &Role, ks: &ct::Keyset| ks.salt.is_none() && ks.frozen.is_none() && *r == Role::Write;
     if w.keysets.iter().any(|(r, ks)| ks.key.as_ref().and_then(signing_key_bytes).is_some() != keyed(r, ks) || ks.key.is_some() != keyed(r, ks) || ks.step_key.is_some() != (*r == Role::Sync && ks.salt.is_none())) {
         return Err(crate::error::Error::BadInput("a keyset's public keys not its role's"));
     }
@@ -624,7 +601,7 @@ pub(crate) fn signing_key_bytes(k: &ct::SigningKey) -> Option<[u8; 32]> {
     }
 }
 
-fn keyset_of_value(v: &Value) -> Option<ct::Keyset> {
+pub(crate) fn keyset_of_value(v: &Value) -> Option<ct::Keyset> {
     // an `option<keyset>` field: `some(keyset)`
     let inner = match v {
         Value::Enum(1, Some(p)) => p.as_ref(),
@@ -890,12 +867,13 @@ pub(crate) fn revalidated(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()
     })
 }
 
-/// `edit_epochs` with a rotation's keyset: one bringing a salt rotation reads `actor`'s
-/// `secrets.0` again, since its derived epoch's history box opens by the derived secret only
-/// once the salt is known (`Core::ingest_keyed`), and what it opens in turn.
+/// `edit_epochs` with a rotation's keyset: one bringing a salt rotation or a frozen keyset reads
+/// `actor`'s `secrets.0` again, since its derived epoch's history box opens by the derived secret
+/// only once the salt is known, and the record keeps what a derived epoch's opens only where a
+/// rotation of it is held (`Core::ingest_keyed`), and what it opens in turn.
 fn edit_rotations(tx: &mut Tx<'_>, actor: Tid, f: impl FnOnce(&mut osis_keys::ActorEpochs)) -> Result<()> {
     let salts = |tx: &Tx<'_>| -> usize {
-        tx.core.ix.secrets.get(&actor).map_or(0, |e| ROLES.iter().map(|r| e.role(*r).epochs().map(|(_, i)| i.rotations.values().filter(|l| l.salt.is_some()).count()).sum::<usize>()).sum())
+        tx.core.ix.secrets.get(&actor).map_or(0, |e| ROLES.iter().map(|r| e.role(*r).epochs().map(|(_, i)| i.rotations.values().filter(|l| l.salt.is_some() || l.frozen.is_some()).count()).sum::<usize>()).sum())
     };
     let before = salts(tx);
     edit_epochs(tx, actor, f);
@@ -1247,7 +1225,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
                 let mut held = ActorEpochs::default();
                 held.sync.set_established(Epoch::new(1, [0; 32]).unwrap(), osis_keys::Provenance::Fixed);
                 held.read.set_established(Epoch::new(1, [0; 32]).unwrap(), osis_keys::Provenance::Fixed);
-                let rcpt = osis_keys::Recipient { holder: b, role: Role::Read, keys: keys.clone(), floor: 0, derives: false };
+                let rcpt = osis_keys::Recipient { holder: b, role: Role::Read, keys: keys.clone(), floor: 0 };
                 let mut rng = osis_crypto::SeededRng::from_u64(osis_base::testenv::seed_at(&[x as u64, i as u64]));
                 let rot = osis_keys::rotate(&t, &[Role::Sync, Role::Read].into(), &held, &ct::Secrets::default(), &[rcpt], &osis_keys::Names::default(), &mut rng).unwrap();
                 let v = ct::Secrets { boxes: rot.secrets.boxes, history: rot.secrets.history.into_iter().collect() }.to_value();
@@ -1289,7 +1267,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
         let rec = lp.peers[0].engine.get_typed(&t, &ct::CREATED).unwrap().unwrap();
         let mut held = ActorEpochs::default();
         held.read.set_established(Epoch::new(1, [0; 32]).unwrap(), osis_keys::Provenance::Fixed);
-        let rcpt = osis_keys::Recipient { holder: b, role: Role::Read, keys, floor: 0, derives: false };
+        let rcpt = osis_keys::Recipient { holder: b, role: Role::Read, keys, floor: 0 };
         let rot = osis_keys::rotate(&t, &[Role::Read].into(), &held, &ct::Secrets::default(), &[rcpt], &osis_keys::Names::default(), &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
         let v = ct::Secrets { boxes: rot.secrets.boxes, history: rot.secrets.history.into_iter().collect() }.to_value();
         let bytes = forge_role_commit(lp, by, t, &rec, &v);
@@ -1784,8 +1762,8 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
     }
 
     // spec/crypto.md §4 (Established: derived from an established epoch of the mint admin):
-    // establishment is a function of the held commits, so reopen equals rebuild. B opens T's
-    // epoch derived from G's e1 (T's first rotation's history box) while e1 is not established
+    // establishment is a function of the held commits, so reopen equals rebuild. B, reading T
+    // through G, derives T's epoch from G's e1 while e1 is not established
     // (its rotation names C's self-removal, not held); once C's commit arrives, e1 and the
     // derived epoch are established, though nothing of T arrived again.
     #[test]
@@ -1807,7 +1785,6 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
         lp.peers[0].engine.ensure_rotated(&g).unwrap();
         let e1 = lp.peers[0].engine.core.epochs(&g).unwrap().read.newest().unwrap();
         let d1 = osis_keys::ActorEpochs::derived(&lp.peers[0].engine.core.epochs(&g).unwrap(), &t).read.newest().unwrap();
-        lp.peers[0].engine.grant(&t, &b, &grant(Role::Read)).unwrap();
         let rest: Vec<CommitId> = lp.peers[0].engine.commit_ids().into_iter().filter(|x| !leave.contains(x)).collect();
         send(&mut lp, 0, 1, &rest);
         let at_b = |lp: &LocalPeer| (lp.peers[1].engine.core.epochs(&g).unwrap(), lp.peers[1].engine.core.epochs(&t).unwrap());

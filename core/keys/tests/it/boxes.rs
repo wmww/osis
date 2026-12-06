@@ -105,7 +105,7 @@ fn grant_box_per_role_and_epoch() {
     assert_eq!(kv.write.newest_held().map(|x| x.0), Some(ew));
     assert!(f.view.read.current().iter().all(|e| kv.read.secret(e).is_some()), "every read fork held");
     // A writer holding its secrets writes symmetric boxes instead.
-    let sym = Recipient { holder: k, role: Role::Read, keys: HolderKeys::from_keys(&keys_of(&ke)).unwrap().with_own(&ke), floor: 0, derives: false };
+    let sym = Recipient { holder: k, role: Role::Read, keys: HolderKeys::from_keys(&keys_of(&ke)).unwrap().with_own(&ke), floor: 0 };
     let w = box_holder(&f.a, &f.view, &hist(&f.a, &f.view, &f.s), &sym, &roles_up_to(Role::Read), &mut f.rng).unwrap().unwrap();
     assert_eq!(w.boxes.len(), 3, "sync and both read forks");
     assert!(w.boxes.values().all(|b| matches!(b, SecretBox::Symmetric(x) if x.wrap.len() == 49)));
@@ -123,7 +123,7 @@ fn grant_box_per_role_and_epoch() {
 fn rotation_keeps_other_roles_boxes() {
     let mut f = forked();
     let (p, pe) = (tid(2), fixed_epochs(0x20));
-    let admin = Recipient { holder: p, role: Role::Admin, keys: HolderKeys::from_keys(&keys_of(&pe)).unwrap().with_own(&pe), floor: 0, derives: false };
+    let admin = Recipient { holder: p, role: Role::Admin, keys: HolderKeys::from_keys(&keys_of(&pe)).unwrap().with_own(&pe), floor: 0 };
     let (k, ke) = (tid(6), fixed_epochs(0x60));
     let mut s = f.s.clone();
     box_holder(&f.a, &f.view, &hist(&f.a, &f.view, &s), &sealed_rcpt(k, Role::Write, &ke), &roles_up_to(Role::Write), &mut f.rng).unwrap().unwrap().apply(&mut s);
@@ -170,7 +170,7 @@ fn reseal_to_newest_keyset() {
     let (got, failed) = open_boxes(&f.a, &s, &Opener { holder: m, epochs: &me });
     assert_eq!((got.len(), failed.len()), (2, 0));
     // No keyset known: nothing is boxed.
-    let none = Recipient { holder: m, role: Role::Read, keys: HolderKeys::default(), floor: 0, derives: false };
+    let none = Recipient { holder: m, role: Role::Read, keys: HolderKeys::default(), floor: 0 };
     assert!(box_holder(&f.a, &f.view, &hist(&f.a, &f.view, &f.s), &none, &read, &mut f.rng).unwrap().is_none());
     // A granter holding no current secret of a role cannot grant it.
     let mut stale = f.view.clone();

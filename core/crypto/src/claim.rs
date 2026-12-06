@@ -39,15 +39,9 @@ impl WPayload {
 }
 
 /// The step secret of a sync epoch: X25519 private key `kdf("step key", sync secret, roles secret)`,
-/// the roles secret that of the sync keyset's claim epoch (spec/wire.md §8).
+/// the roles secret that of its claim epoch (spec/wire.md §8).
 pub fn step_secret(sync_secret: &Secret32, roles_secret: &Secret32) -> X25519Secret {
     X25519Secret::from_secret(&kdf(kdf::STEP_KEY, sync_secret.expose(), roles_secret.expose()))
-}
-
-/// The step secret of a derived sync epoch of `tid` under `salt`: `kdf("thing step", step secret
-/// of its epoch of the mint admin, tid || salt)` (spec/sync-store.md §3).
-pub fn derived_step_secret(of_mint_admin: &X25519Secret, tid: &Tid, salt: &[u8; 16]) -> X25519Secret {
-    X25519Secret::from_secret(&kdf(kdf::THING_STEP, &of_mint_admin.to_bytes()[..], &crate::sign::tid_salt(tid, salt)))
 }
 
 /// A holder's claim key: seed `kdf("claim key", DH(own, their), unit_tid || step_key)`. A writer passes
@@ -122,20 +116,6 @@ pub fn verify_claim_block(sync_pk: &VerifyingKey, unit_tid: &Tid, salt: &[u8; 16
 mod tests {
     use super::*;
     use crate::{SeededRng, roles_secret};
-
-    // spec/sync-store.md §3 Step key: a derived step secret is a function of the mint admin's
-    // step secret, tid and salt, distinct per each
-    #[test]
-    fn derived_step_secrets() {
-        let m = step_secret(&Secret32::from_bytes([1; 32]), &Secret32::from_bytes([2; 32]));
-        let (t1, t2) = (Tid::from_bytes([1; 15]), Tid::from_bytes([2; 15]));
-        let a = derived_step_secret(&m, &t1, &[0; 16]).public();
-        let want = X25519Secret::from_secret(&kdf("thing step", &m.to_bytes()[..], &[[1u8; 15].as_slice(), &[0u8; 16]].concat())).public();
-        assert_eq!(a, want);
-        assert_eq!(a, derived_step_secret(&m, &t1, &[0; 16]).public());
-        let others = [derived_step_secret(&m, &t2, &[0; 16]).public(), derived_step_secret(&m, &t1, &[1; 16]).public(), m.public()];
-        assert!(others.iter().all(|o| *o != a));
-    }
 
     // spec/sync-store.md §3: a writer holding the step secret and the holder holding its KEM key derive
     // the same claim key; another unit, step key or holder another; a non-contributory DH none

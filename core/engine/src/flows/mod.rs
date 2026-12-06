@@ -26,7 +26,7 @@ use crate::Mutation;
 use osis_base::{Ak, CommitId, Tid, Role, Value, Time};
 use osis_crdt::{Fragment, Op, PathOp, PathSeg};
 use osis_crypto::Secret32;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use osis_keys::{KeysWrite, HolderKeys, Recipient, SecretsWrite};
 use osis_perm::At;
 use osis_schema::core_types::{self as ct, Keys, Secrets};
@@ -110,81 +110,6 @@ pub(crate) fn put_keysets(m: &mut Mutation, actor: Tid, w: &KeysWrite) -> Result
         let v = ks.iter().map(osis_keys::aspects::to_schema).collect::<BTreeSet<ct::Epoch>>().to_value();
         m.op(actor, &ct::KEYS, PathOp { path: vec![PathSeg::Field(SEALED)], op: Op::Remove(k.to_value()) })?;
         m.op(actor, &ct::KEYS, PathOp { path: vec![PathSeg::Field(SEALED), PathSeg::Key(k.to_value())], op: Op::Set(v) })?;
-    }
-    Ok(())
-}
-
-/// `keys.0`'s field of derived step keys (spec/crypto.md §3 `steps`; spec/wire.md §7).
-pub(crate) const STEPS: u64 = 12;
-
-/// `keys.0`'s field of named epochs of the mint admin (spec/crypto.md §4 Re-box; spec/wire.md §7).
-pub(crate) const DERIVED: u64 = 13;
-
-/// `keys.0`'s fields a holder boxing another may write beside its boxes, needing read alone
-/// (`validity::rotation_required`).
-pub(crate) const READER_FIELDS: [u64; 2] = [STEPS, DERIVED];
-
-/// Puts into `m` the named epoch of the mint admin of each derived epoch of `a` that `w` boxes a
-/// holder outside the mint admin at (spec/crypto.md §4 Re-box): such a holder, holding none of
-/// the mint admin's secrets of that role, establishes the epoch by it, and a node keeping `a`
-/// unread moves its head by it. Entries stay once put: a superseded derived epoch stays
-/// established there (its secret carried on, a rotation wrapped under it). `new`: a rotation's
-/// new derived epochs, not yet in this node's view. Nothing where every entry is there already,
-/// nor by a node holding no secret of the epoch of the mint admin it would name (a holder
-/// outside it: only a holder through the mint admin names, spec/permissions.md §3).
-pub(crate) fn put_named(tx: &mut Tx<'_>, m: &mut Mutation, a: Tid, w: &SecretsWrite, new: &BTreeMap<Role, (osis_crypto::Epoch, osis_keys::Derivation)>) -> Result<()> {
-    let Some(mint) = tx.core.mint_admin(&a) else { return Ok(()) };
-    let epochs = tx.core.epochs(&a);
-    let base = tx.core.base_epochs(&a);
-    let derives = |r: Role, d: &osis_keys::Derivation| base.as_ref().is_some_and(|b| b.role(r).secret(&d.base).is_some());
-    let held = tx.core.ix.named.get(&a).cloned().unwrap_or_default();
-    for k in w.boxes.keys().filter(|k| k.holder.0 != mint) {
-        let Ok(e) = osis_keys::aspects::from_schema(&k.epoch) else { continue };
-        let d = match new.get(&k.role) {
-            Some((x, d)) if *x == e => Some(*d),
-            _ => epochs.as_ref().and_then(|x| x.role(k.role).get(&e)).and_then(|i| i.derived),
-        };
-        let Some(d) = d.filter(|d| held.get(&(k.role, e)) != Some(d) && derives(k.role, d)) else { continue };
-        let key = osis_keys::aspects::history_key(k.role, &e).to_value();
-        let v = ct::Derivation { salt: d.salt, base: osis_keys::aspects::to_schema(&d.base) };
-        m.op(a, &ct::KEYS, PathOp { path: vec![PathSeg::Field(DERIVED), PathSeg::Key(key)], op: Op::Set(v.to_value()) })?;
-    }
-    Ok(())
-}
-
-/// Puts into `m` the step key of each derived sync epoch of `a` that `w` boxes a holder outside
-/// the mint admin at, where this node derives it (a reader of its epoch of the mint admin), and
-/// removes the entries at epochs no longer current (spec/crypto.md §3 `steps`, spec/sync-store.md
-/// §3 Step key): such a holder, and a store keeping `a` unread, holds no step secret to compute
-/// it from. `new`: a rotation's new sync epoch, derived, not yet in this node's view; every held
-/// entry is then superseded. Nothing where every such key is already there.
-pub(crate) fn put_steps(tx: &mut Tx<'_>, m: &mut Mutation, a: Tid, w: &SecretsWrite, new: Option<(osis_crypto::Epoch, osis_keys::Derivation)>) -> Result<()> {
-    let Some(mint) = tx.core.mint_admin(&a) else { return Ok(()) };
-    let epochs = tx.core.epochs(&a);
-    let derived = |e: &osis_crypto::Epoch| epochs.as_ref().and_then(|x| x.sync.get(e)).is_some_and(|i| i.derived.is_some());
-    let at: BTreeSet<osis_crypto::Epoch> = w.boxes.keys().filter(|k| k.role == Role::Sync && k.holder.0 != mint).filter_map(|k| osis_keys::aspects::from_schema(&k.epoch).ok()).collect();
-    let mut put = std::collections::BTreeMap::new();
-    for e in at {
-        let key = match new {
-            Some((n, d)) if n == e => tx.core.step_secret(&mint, &d.base).map(|s| osis_crypto::derived_step_secret(&s, &a, &d.salt)),
-            _ if derived(&e) => tx.core.step_secret(&a, &e),
-            _ => None,
-        };
-        put.extend(key.map(|k| (e, k.public())));
-    }
-    let held = tx.core.ix.steps.get(&a).cloned().unwrap_or_default();
-    if put.iter().all(|(e, k)| held.get(e) == Some(k)) {
-        return Ok(());
-    }
-    let current: BTreeSet<osis_crypto::Epoch> = match (new, &epochs) {
-        (None, Some(x)) => x.sync.current().into_iter().collect(),
-        _ => BTreeSet::new(),
-    };
-    for e in held.keys().filter(|e| !current.contains(e) || put.contains_key(*e)) {
-        m.op(a, &ct::KEYS, PathOp { path: vec![PathSeg::Field(STEPS)], op: Op::Remove(osis_keys::aspects::to_schema(e).to_value()) })?;
-    }
-    for (e, k) in put {
-        m.op(a, &ct::KEYS, PathOp { path: vec![PathSeg::Field(STEPS), PathSeg::Key(osis_keys::aspects::to_schema(&e).to_value())], op: Op::Set(k.to_value()) })?;
     }
     Ok(())
 }
@@ -299,7 +224,7 @@ pub(crate) fn recipient(tx: &mut Tx<'_>, holder: Tid, role: Role) -> Result<Reci
         Some(e) => mk.with_own(&e),
         None => mk,
     };
-    Ok(Recipient { holder, role, keys, floor: 0, derives: false })
+    Ok(Recipient { holder, role, keys, floor: 0 })
 }
 
 /// The units this node holds for `t`: its thing unit, or its kept unit where it keeps it

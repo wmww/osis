@@ -55,12 +55,12 @@ pub fn keys_of(a: &ActorEpochs) -> Keys {
 }
 
 pub fn sealed_rcpt(holder: Tid, role: Role, a: &ActorEpochs) -> Recipient {
-    Recipient { holder, role, keys: HolderKeys::from_keys(&keys_of(a)).unwrap(), floor: 0, derives: false }
+    Recipient { holder, role, keys: HolderKeys::from_keys(&keys_of(a)).unwrap(), floor: 0 }
 }
 
 /// Mint admin `p` holding `pe`, with its own secrets.
 pub fn admin_rcpt(p: Tid, pe: &ActorEpochs) -> Recipient {
-    Recipient { holder: p, role: Role::Admin, keys: HolderKeys::from_keys(&keys_of(pe)).unwrap().with_own(pe), floor: 0, derives: false }
+    Recipient { holder: p, role: Role::Admin, keys: HolderKeys::from_keys(&keys_of(pe)).unwrap().with_own(pe), floor: 0 }
 }
 
 /// `view` after the rotator applies its own rotation commit `rot` under ID `[id; 32]`: what a

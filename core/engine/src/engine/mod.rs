@@ -135,11 +135,10 @@ pub struct Dropped {
     /// follows this node's clock alone; a delete at peers waits for every node's clock to agree
     /// (spec/commits.md §5 Keep bounds).
     pub peer_delete_from: u64,
-    /// Its `rotation_role`, `overreach` and `named_parts` notes when it dropped: judgments the
+    /// Its `rotation_role` and `overreach` notes when it dropped: judgments the
     /// body made, kept so re-judging the part (and a rebuild) needs no body.
     pub role: Option<osis_base::Role>,
     pub overreach: bool,
-    pub named: bool,
     /// The keysets a `keys.0` body wrote (`apply::keys::keysets_of`): a role commit's are
     /// `epoch_intro` candidates; every valid one's are held keysets (`keysets`, spec/crypto.md
     /// §4), and an invalid one's held invalid.
@@ -635,14 +634,6 @@ indexes! {
     /// Per thing whose `actor.0` is held, whether it is an actor (spec/crypto.md §3 Actors;
     /// `apply::keys::refresh_actor`).
     pub actors: JMap<Tid, bool>,
-    /// Per thing, the step keys its current `keys.0` `steps` gives its derived sync epochs
-    /// (spec/crypto.md §3; `apply::keys::refresh_keys_state`): what a node holding no step
-    /// secret of such an epoch finds claims and answers Head by.
-    pub steps: JMap<Tid, BTreeMap<osis_crypto::Epoch, [u8; 32]>>,
-    /// Per thing, the named epochs of its mint admin its current `keys.0` `derived` gives
-    /// (spec/crypto.md §4 Re-box; `apply::keys::refresh_keys_state`): what a node holding none
-    /// of the mint admin's secrets of a role establishes its derived epochs by.
-    pub named: JMap<Tid, osis_keys::Named>,
     /// Held commits whose `keys.0` part on a thing wrote a keyset in its body, any validity
     /// (`records::OWN_SECRETS`): thing -> commits.
     pub keyset_parts: JSetMap<Tid, CommitId>,
@@ -680,9 +671,6 @@ indexes! {
     /// header: `secrets.0` and `keys.0` parts of role commits beyond their grantees' boxes (a
     /// may-grant grant may carry only those, spec/permissions.md §2).
     pub overreach: JSet<(CommitId, usize)>,
-    /// `keys.0` parts writing `steps` or `derived` entries: valid only along a path through the
-    /// thing's mint admin (`validity::through_mint_admin`, spec/permissions.md §3).
-    pub named_parts: JSet<(CommitId, usize)>,
     /// Keyed boxes per holder: holder -> (actor, box key), from `secrets.0` entries seen.
     pub boxes_to: JSetMap<Tid, (Tid, osis_base::Value)>,
     /// Per thing, the things down its record chains that hold boxes (`flows::holds_boxes`): what

@@ -30,10 +30,6 @@ impl X25519Secret {
     pub fn random(rng: &mut dyn CryptoRngCore) -> X25519Secret {
         X25519Secret::from_secret(&Secret32::random(rng))
     }
-    /// Its private key's bytes, as a kdf secret.
-    pub(crate) fn to_bytes(&self) -> Zeroizing<[u8; 32]> {
-        Zeroizing::new(self.0.to_bytes())
-    }
     pub fn public(&self) -> [u8; 32] {
         x25519_dalek::PublicKey::from(&self.0).to_bytes()
     }

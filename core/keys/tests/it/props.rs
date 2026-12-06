@@ -75,12 +75,12 @@ impl Sim {
         let (t, k) = &self.pool[i];
         match k {
             Kind::Sealed(e) => sealed_rcpt(*t, role, e),
-            Kind::Own(e) => Recipient { holder: *t, role, keys: HolderKeys::from_keys(&keys_of(e)).unwrap().with_own(e), floor: 0, derives: false },
+            Kind::Own(e) => Recipient { holder: *t, role, keys: HolderKeys::from_keys(&keys_of(e)).unwrap().with_own(e), floor: 0 },
         }
     }
 
     fn holders(&self) -> Vec<Recipient> {
-        let mut v = vec![Recipient { holder: self.p, role: Role::Admin, keys: HolderKeys::from_keys(&keys_of(&self.pe)).unwrap().with_own(&self.pe), floor: 0, derives: false }];
+        let mut v = vec![Recipient { holder: self.p, role: Role::Admin, keys: HolderKeys::from_keys(&keys_of(&self.pe)).unwrap().with_own(&self.pe), floor: 0 }];
         v.extend(self.roster.iter().map(|(i, r)| self.rcpt(*i, *r)));
         v
     }

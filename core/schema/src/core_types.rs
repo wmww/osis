@@ -160,10 +160,11 @@ codec_struct! {
     /// supersedes, names digest, the keysets of each holder its rotation left out at, and
     /// the lowerings it carries: other commits', and whether its own commit is one, a sync
     /// keyset's claim epoch, a write keyset's write key (`key`),
-    /// a sync keyset's step key, a derived rotation's salt and offset, and the salts of the derived
-    /// epochs it lists (spec/crypto.md §3, §4, §7; spec/sync-store.md §3).
+    /// a sync keyset's step key, a derived rotation's salt and offset, the salts of the derived
+    /// epochs it lists, and a frozen keyset's epoch of the mint admin (spec/crypto.md §3, §4;
+    /// spec/wire.md §7; spec/sync-store.md §3).
     #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct Keyset { 0 epoch: Epoch, 1 kem_key: Option<KemKey>, 2 suite: u64, 3 supersedes: BTreeSet<Epoch>, 4 names: [u8; 32], 5 left_out: BTreeMap<Weak, BTreeMap<Epoch, BTreeSet<CommitId>>>, 6 lowerings: BTreeSet<CommitId>, 7 lowers: bool, 8 claim: Option<Epoch>, 9 salt: Option<[u8; 16]>, 10 offset: Option<u64>, 11 salts: BTreeSet<[u8; 16]>, 12 key: Option<SigningKey>, 13 step_key: Option<[u8; 32]> }
+    pub struct Keyset { 0 epoch: Epoch, 1 kem_key: Option<KemKey>, 2 suite: u64, 3 supersedes: BTreeSet<Epoch>, 4 names: [u8; 32], 5 left_out: BTreeMap<Weak, BTreeMap<Epoch, BTreeSet<CommitId>>>, 6 lowerings: BTreeSet<CommitId>, 7 lowers: bool, 8 claim: Option<Epoch>, 9 salt: Option<[u8; 16]>, 10 offset: Option<u64>, 11 salts: BTreeSet<[u8; 16]>, 12 key: Option<SigningKey>, 13 step_key: Option<[u8; 32]>, 14 frozen: Option<Epoch> }
 }
 codec_struct! {
     #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -200,19 +201,13 @@ codec_struct! {
     pub struct Frontier { 0 commits: BTreeSet<CommitId> }
 }
 codec_struct! {
-    /// `keys.0`: keysets per role, per box to a holder, keyed as that box, the holder's keysets
-    /// it names (spec/crypto.md §4, Stale), the step keys of derived sync epochs (spec/crypto.md §3) and the named epochs of the mint admin (§4 Re-box).
+    /// `keys.0`: keysets per role, and per box to a holder, keyed as that box, the holder's
+    /// keysets it names (spec/crypto.md §3, §4 Box records).
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
     pub struct Keys {
         0 read: Option<Keyset>, 1 write: Option<Keyset>, 2 admin: Option<Keyset>,
         7 sync: Option<Keyset>, 8 sealed: BTreeMap<BoxKey, BTreeSet<Epoch>>,
-        12 steps: BTreeMap<Epoch, [u8; 32]>, 13 derived: BTreeMap<HistoryKey, Derivation>,
     }
-}
-codec_struct! {
-    /// A derived epoch's salt and its epoch of the mint admin (spec/crypto.md §4 Re-box).
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct Derivation { 0 salt: [u8; 16], 1 base: Epoch }
 }
 codec_struct! {
     #[derive(Clone, Debug, Default, PartialEq, Eq)]

@@ -61,14 +61,12 @@ pub struct Recipient {
     pub role: Role,
     pub keys: HolderKeys,
     pub floor: u64,
-    /// It derives the thing's derived epochs (its mint admin): boxed none of them (`boxed_to`).
-    pub derives: bool,
 }
 
 impl Recipient {
     /// The public at `role` from `floor`: boxed in clear.
     pub fn public(role: Role, floor: u64) -> Recipient {
-        Recipient { holder: Tid::PUBLIC, role, keys: HolderKeys::default(), floor, derives: false }
+        Recipient { holder: Tid::PUBLIC, role, keys: HolderKeys::default(), floor }
     }
 }
 
@@ -167,10 +165,9 @@ pub struct Carried {
 pub type LeftOut = BTreeMap<Role, BTreeMap<Tid, BTreeMap<Epoch, BTreeSet<osis_base::CommitId>>>>;
 
 /// The roles a rotation makes derived (`rotate_leaving_out`), each with the mint admin's epoch and
-/// secret it derives from; the mint admin, whose holders derive them, is boxed none of them.
+/// secret it derives from; boxed to nobody.
 #[derive(Clone, Debug, Default)]
 pub struct Derive {
-    pub mint_admin: Option<Tid>,
     pub roles: BTreeMap<Role, (Epoch, Secret32)>,
 }
 
@@ -383,8 +380,9 @@ pub fn rotate_leaving_out(thing: &Tid, roles: &BTreeSet<Role>, held: &ActorEpoch
     for m in holders {
         // the boxing rule (spec/crypto.md §4): at a read epoch of floor at least the holder's
         let allowed = |x: &&Rotated| !held.role(x.role).has_floors() || floors.get(&x.role).is_some_and(|f| *f >= m.floor);
-        // a derived new epoch as `boxed_to` says
-        let derived = |x: &&Rotated| derive.roles.contains_key(&x.role) && (x.role == Role::Write || m.derives || derive.mint_admin == Some(m.holder));
+        // a derived new epoch boxed to nobody (spec/crypto.md §4 Derived epochs, Boxed: May
+        // derive leaves no holder outside the mint admin at the role)
+        let derived = |x: &&Rotated| derive.roles.contains_key(&x.role);
         let items: Vec<Item> = rotated.iter().filter(|x| x.role <= m.role).filter(allowed).filter(|x| !derived(x)).map(|x| Item { role: x.role, epoch: x.epoch, secret: &x.secret }).collect();
         if !items.is_empty() {
             box_items(thing, m, &items, rng, &mut secrets)?;
@@ -527,6 +525,45 @@ pub fn box_holder(
     Ok(out)
 }
 
+/// One role a freezing grant freezes (spec/crypto.md §4 Derived epochs, Freezing): its derived
+/// epoch, that epoch's epoch of the mint admin, and of sync its step key and claim epoch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Freeze {
+    pub role: Role,
+    pub epoch: Epoch,
+    pub base: Epoch,
+    pub step: Option<([u8; 32], Epoch)>,
+}
+
+/// The write of a grant freezing `frozen` (spec/crypto.md §4 Derived epochs, Freezing): each of
+/// `rcpts` (the grantee and the mint admin) boxed at each frozen epoch at or below its role that
+/// its floor allows, each frozen epoch's history box written again from `hist` (what its writer
+/// holds) with no names, as its frozen keyset says, and the frozen keysets. `Ok(None)` when a
+/// needed keyset is unknown; `Error::NoSecret` when a frozen epoch's secret is not held.
+pub fn freeze(thing: &Tid, held: &ActorEpochs, hist: &HistoryBoxes, rcpts: &[Recipient], frozen: &[Freeze], rng: &mut dyn CryptoRngCore) -> Result<Option<(SecretsWrite, KeysWrite)>, Error> {
+    let mut out = SecretsWrite::default();
+    let mut keys = KeysWrite::default();
+    for f in frozen {
+        let re = held.role(f.role);
+        let s = re.secret(&f.epoch).ok_or(Error::NoSecret(f.role))?;
+        let mut h = hist.get(&(f.role, f.epoch)).cloned().unwrap_or_else(|| HistoryBox { earlier: BTreeMap::new(), listed: BTreeSet::new(), names: Names::default(), floor: re.floor(&f.epoch), roles: BTreeMap::new(), roles_listed: BTreeSet::new() });
+        h.names = Names::default();
+        out.history.insert(history_key(f.role, &f.epoch), seal_history(s, thing, f.role, &f.epoch, &h.entry())?);
+        keys.keysets.insert(f.role, crate::aspects::frozen_keyset(&f.epoch, &f.base, f.step));
+    }
+    for rcpt in rcpts {
+        let items: Vec<Item> = frozen
+            .iter()
+            .filter(|f| f.role <= rcpt.role && held.role(f.role).allows(&f.epoch, rcpt.floor))
+            .filter_map(|f| Some(Item { role: f.role, epoch: f.epoch, secret: held.role(f.role).secret(&f.epoch)? }))
+            .collect();
+        if !box_items(thing, rcpt, &items, rng, &mut out)? {
+            return Ok(None);
+        }
+    }
+    Ok(Some((out, keys)))
+}
+
 /// The **tip add** (spec/crypto.md §4, Floors): boxes of the dropped epochs `epochs` (secrets
 /// held) to `rcpt`, each that its floor allows. `Ok(None)` when a needed keyset is unknown.
 pub fn box_dropped(thing: &Tid, held: &ActorEpochs, rcpt: &Recipient, epochs: &BTreeSet<Epoch>, rng: &mut dyn CryptoRngCore) -> Result<Option<SecretsWrite>, Error> {
@@ -571,11 +608,11 @@ fn box_at(
         let re = held.role(r);
         // a role whose current epochs are all derived ones the holder is never boxed boxes nothing
         let current = re.current();
-        if !current.is_empty() && current.iter().all(|e| !crate::boxed_to(held, r, e, rcpt.derives)) {
+        if !current.is_empty() && current.iter().all(|e| !crate::boxed_to(held, r, e)) {
             continue;
         }
         let mut any = false;
-        for e in current.into_iter().filter(|e| crate::boxed_to(held, r, e, rcpt.derives) && want(r, e) && re.allows(e, rcpt.floor)) {
+        for e in current.into_iter().filter(|e| crate::boxed_to(held, r, e) && want(r, e) && re.allows(e, rcpt.floor)) {
             if let Some(s) = re.secret(&e) {
                 items.push(Item { role: r, epoch: e, secret: s });
                 any = true;

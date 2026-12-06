@@ -15,8 +15,9 @@ use std::sync::Arc;
 /// `t`'s head here (spec/sync-store.md §3 Head): of sync and write, each current epoch of `t` that
 /// covers every departure from its role this node knows (`rotation::uncovered`), with its role
 /// keys: a sync epoch's sync and deposit keys where its secret is held, and the step keys known of
-/// it (`Core::step_keys`); a write epoch's write key from its keyset. A current epoch not covering
-/// a departure is blocked at the head and names no key.
+/// it (`Core::step_keys`); a write epoch's write key from its keyset, and while `t`'s write role is
+/// derived, the write keys its mint admin's current write keysets give (`derived_write_keys`). A
+/// current epoch not covering a departure is blocked at the head and names no key.
 ///
 /// Who writes each input: the epochs and keysets come from held valid rotation commits (a
 /// rotator's of the role) and the boxes opened here; the departures from held grant writes. No
@@ -32,19 +33,34 @@ pub(crate) fn head_of(tx: &mut Tx<'_>, t: &Tid) -> Result<Head> {
             if crate::rotation::uncovered(tx, t, r, &ep, &deps)? {
                 continue;
             }
-            let ks = tx.core.keyset(t, r, &ep);
-            let key = ks.and_then(|k| k.key).and_then(|k| osis_crypto::VerifyingKey::from_bytes(&k).ok());
             match r {
                 Role::Sync => {
                     let s = re.reading_secret(&ep).map(|s| s.secret().clone());
                     let vk = |k| s.as_ref().map(|s| role_key(k, s).verifying_key());
                     sync.push(HeadSync { sync: vk(RoleKey::Sync), deposit: vk(RoleKey::Deposit), step_keys: tx.core.step_keys(t, &ep) });
                 }
-                _ => write.extend(key),
+                _ => write.extend(tx.core.keyset(t, r, &ep).and_then(|k| k.key).and_then(|k| osis_crypto::VerifyingKey::from_bytes(&k).ok())),
             }
         }
     }
+    if crate::rotation::role_boxed(tx.core, t, Role::Write).is_none() {
+        write.extend(derived_write_keys(tx, t, &e)?);
+    }
     Ok(Head::new(*t, sync, write))
+}
+
+/// The write keys of `t`'s derived write role (spec/crypto.md §4 Derived epochs, Write key; a
+/// derived role follows its mint admin M's epochs at every node, spec/sync-store.md §3 Head): per
+/// current write keyset of M held here and per live salt of `t`'s write role, M's write key moved
+/// by the salt's tweak. Read off keysets alone, so a node holding no secret of M (a store keeping
+/// `t` unread) gives the keys a node through M derives.
+fn derived_write_keys(tx: &mut Tx<'_>, t: &Tid, e: &osis_keys::ActorEpochs) -> Result<Vec<osis_crypto::VerifyingKey>> {
+    let Some(m) = tx.core.mint_admin(t) else { return Ok(Vec::new()) };
+    let held = crate::rotation::members::keysets_of(tx, &m, Role::Write, None)?;
+    let current = held.valid.keys().filter(|q| !held.valid.values().any(|l| l.contains(q)));
+    let keys: Vec<osis_crypto::VerifyingKey> = current.filter_map(|q| osis_crypto::VerifyingKey::from_bytes(&tx.core.keyset(&m, Role::Write, q)?.key?).ok()).collect();
+    let salts = e.write.live_salts();
+    Ok(keys.iter().flat_map(|k| salts.iter().filter_map(move |s| k.derive(t, s).ok())).collect())
 }
 
 impl Core {

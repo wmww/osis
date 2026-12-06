@@ -552,7 +552,7 @@ fn roster_removal(n: usize) -> (u64, usize, u64) {
         let mut x = [0u8; 15];
         x[..8].copy_from_slice(&(i as u64 + 1).to_le_bytes());
         let keysets = [Role::Read, Role::Write].into_iter().map(|r| (r, vec![(ep, kem.clone())])).collect();
-        holders.push(Recipient { holder: Tid::from_bytes(x), role: Role::Write, keys: HolderKeys { keysets, own: BTreeMap::new() }, floor: 0, derives: false });
+        holders.push(Recipient { holder: Tid::from_bytes(x), role: Role::Write, keys: HolderKeys { keysets, own: BTreeMap::new() }, floor: 0 });
     }
     // an independent thing's secrets are all three roles' (spec/crypto.md §3): the thing gets them first
     e.set_actor(&a, true).unwrap();

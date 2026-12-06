@@ -643,7 +643,7 @@ pub(crate) fn record_head(m: &Meta) -> Vec<u8> {
     w = w.raw(&m.signed().to_bytes()).u32(m.dropped_parts().count() as u32);
     for (a, d) in m.dropped_parts() {
         let role = d.role.map_or(0, |r| 1 + r as u8);
-        w = w.u32(a as u32).u8(u8::from(d.as_cover()) | role << 2 | u8::from(d.overreach) << 5 | u8::from(d.why == super::DropFor::Invalid) << 6 | u8::from(d.strips) << 7).u8(u8::from(d.named)).u32(d.covered_by.len() as u32);
+        w = w.u32(a as u32).u8(u8::from(d.as_cover()) | role << 2 | u8::from(d.overreach) << 5 | u8::from(d.why == super::DropFor::Invalid) << 6 | u8::from(d.strips) << 7).u32(d.covered_by.len() as u32);
         for s in &d.covered_by {
             w = w.raw(&s.0);
         }
@@ -707,7 +707,7 @@ pub(super) fn meta_row(core: &Core, id: &CommitId, m: &Meta) -> Vec<u8> {
     out.extend_from_slice(&(m.parts() as u32).to_be_bytes());
     for (ai, v) in m.valid().iter().enumerate() {
         let role = core.ix.rotation_role.get(&(*id, ai)).map_or(0, |r| 1 + *r as u8);
-        out.push(u8::from(*v) | (role << 1) | (u8::from(core.ix.overreach.contains(&(*id, ai))) << 4) | (u8::from(m.missing(ai)) << 5) | (u8::from(m.whole(ai)) << 6) | (u8::from(core.ix.named_parts.contains(&(*id, ai))) << 7));
+        out.push(u8::from(*v) | (role << 1) | (u8::from(core.ix.overreach.contains(&(*id, ai))) << 4) | (u8::from(m.missing(ai)) << 5) | (u8::from(m.whole(ai)) << 6));
     }
     let mut w = records::Wr(out);
     if let Some(p) = &m.view.paths {
@@ -774,7 +774,6 @@ pub(crate) fn parse_head(v: &[u8]) -> Result<(RecordHead, &[u8])> {
     for _ in 0..r.u32()? {
         let a = r.u32()? as usize;
         let flags = r.u8()?;
-        let named = r.u8()? != 0;
         let mut covered_by = BTreeSet::new();
         for _ in 0..r.u32()? {
             covered_by.insert(CommitId(r.arr()?));
@@ -812,7 +811,7 @@ pub(crate) fn parse_head(v: &[u8]) -> Result<(RecordHead, &[u8])> {
         }
         let peer_delete_from = r.u64()?;
         let role = Role::ALL.get(<usize as From<u8>>::from((flags >> 2) & 7).wrapping_sub(1)).copied();
-        dropped.insert(a, super::Dropped { covered_by, why: if flags & 1 != 0 { super::DropFor::Cover } else if flags & 64 != 0 { super::DropFor::Invalid } else { super::DropFor::Other }, peer_delete_from, role, overreach: flags & 32 != 0, named, keysets, superseded_by: BTreeSet::new(), strips: flags & 128 != 0 });
+        dropped.insert(a, super::Dropped { covered_by, why: if flags & 1 != 0 { super::DropFor::Cover } else if flags & 64 != 0 { super::DropFor::Invalid } else { super::DropFor::Other }, peer_delete_from, role, overreach: flags & 32 != 0, keysets, superseded_by: BTreeSet::new(), strips: flags & 128 != 0 });
     }
     let (mut stripped, mut own_live) = (BTreeSet::new(), BTreeSet::new());
     for _ in 0..r.u32()? {
@@ -841,7 +840,6 @@ fn write(tx: &mut Tx<'_>, all: bool) -> Result<()> {
         let mut s: BTreeSet<CommitId> = c.ix.commits.logged().into_iter().collect();
         s.extend(c.ix.rotation_role.logged().into_iter().map(|k| k.0));
         s.extend(c.ix.overreach.logged().into_iter().map(|k| k.0));
-        s.extend(c.ix.named_parts.logged().into_iter().map(|k| k.0));
         s.into_iter().collect()
     };
     if !ids.is_empty() {
@@ -1011,9 +1009,6 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
             }
             if p & 16 != 0 {
                 tx.core.ix.overreach.insert((id, ai));
-            }
-            if p & 128 != 0 {
-                tx.core.ix.named_parts.insert((id, ai));
             }
         }
         let view = Arc::new(super::View::of(&header, paths));

@@ -176,7 +176,6 @@ fn head_reads(w: &mut World, s: &Unit) -> Vec<u64> {
 // much at 10n as at n: the store keeps S's head parsed and the engine its head, each changed
 // where what it reads moves.
 #[test]
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): node 0's rotations of thing 0 are derived sync epochs (it holds the mint admin's); the first (n 4) reaches node 1 (kept unread, outside the mint admin) with a re-seal also boxing a superseded derived n 3 (so 2 new secrets, growth.rs:145 expects 1), every later one (n 5..) never reaches it: no box of a derived epoch to an outside holder (spec/crypto.md §4 Re-box)"]
 fn rotations_keep_keysets_flat_spec_commits_5() {
     let (mut w, _) = setup(Gives::Reads);
     keysets_after_rotations(&mut w, 1);

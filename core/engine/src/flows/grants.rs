@@ -14,7 +14,7 @@ use osis_keys::{Departure, ROLES, box_holder, roles_up_to};
 
 use osis_perm::{At, Grant as PermGrant};
 use osis_schema::core_types::{self as ct, Grant};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 /// A role-lowering grant write: `holder`'s new grant on the target (`None` removes it).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -99,11 +99,13 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
     if !holder.is_public() && !tx.core.is_actor(&holder) {
         return Err(Error::NotActor(holder));
     }
-    // write or admin outside the mint admin (spec/crypto.md §4 Derived epochs): write rotated
-    // random first where its current epochs are derived, so no derived write epoch reaches the
-    // holder (its node could recover the mint admin's scalar from its additive write key)
-    if grant.role >= Role::Write && tx.core.mint_admin(&target).is_some_and(|m| m != holder) {
-        outside_write(tx, who, target, &mut done)?;
+    // a grant to a holder other than the mint admin makes each role it gives boxed
+    // (spec/crypto.md §4 Derived epochs, Freezing): write and admin, while derived, rotated random
+    // first, so no derived write epoch reaches the holder (its node could recover the mint
+    // admin's scalar from its additive write key); sync and read frozen in the grant itself
+    let mint = tx.core.mint_admin(&target).filter(|m| *m != holder);
+    if mint.is_some() && grant.role >= Role::Write {
+        box_write(tx, who, target, grant.role, &mut done)?;
     }
     // rotate first where due (a holder's own epochs too, by this node where it may), then
     // box the holder at the current epochs held, blocked ones included: a box carrying a secret
@@ -162,6 +164,13 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
             Some(rot)
         }
     };
+    let freeze = match mint {
+        Some(m) => freezing(tx, &who, target, m, &epochs, &roles, rcpt.as_ref())?,
+        None => None,
+    };
+    if let Some((frozen, _)) = &freeze {
+        roles.retain(|r| !frozen.contains(r));
+    }
     let boxes = match rcpt {
         Some(rcpt) if !roles.is_empty() => {
             let hist = rotation::history_boxes(tx, &who, &target)?;
@@ -176,8 +185,10 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
     }
     if let Some(w) = &boxes {
         put_secrets(&mut m, target, w, !admin)?;
-        super::put_steps(tx, &mut m, target, w, None)?;
-        super::put_named(tx, &mut m, target, w, &BTreeMap::new())?;
+    }
+    if let Some((_, (w, keys))) = &freeze {
+        put_secrets(&mut m, target, w, !admin)?;
+        super::put_keysets(&mut m, target, keys)?;
     }
     #[cfg(test)]
     if let Some(w) = tx.core.junk_boxes.take() {
@@ -399,16 +410,62 @@ pub(crate) fn finalize_in(tx: &mut Tx<'_>, who: Tid, target: Tid, ended: &[(Tid,
     rotation::commit_rotating(tx, m, who, target, &roles, &skip, departs, done).map(|_| ())
 }
 
-/// Before a grant of `role` (write or admin) on `target` to a holder outside its mint admin M
-/// (spec/crypto.md §4 Derived epochs, Boxed): `target`'s write rotated random where its current
-/// epochs include a derived one.
-fn outside_write(tx: &mut Tx<'_>, who: Tid, target: Tid, done: &mut Done) -> Result<()> {
-    let derived = tx.core.epochs(&target).is_some_and(|e| e.write.current().iter().any(|x| e.write.provenance(x) == Some(osis_keys::Provenance::Derived)));
+/// Before a grant of `role` (write or admin) on `target` to a holder other than its mint admin
+/// (spec/crypto.md §4 Derived epochs, Freezing): each of `target`'s write and admin roles the
+/// grant gives that is still derived and has a current derived epoch rotated random (one whose
+/// current epochs are all random already needs none), and every rotation of `target` in this
+/// transaction random (`Tx::random`: the grant's write has not applied yet).
+fn box_write(tx: &mut Tx<'_>, who: Tid, target: Tid, role: Role, done: &mut Done) -> Result<()> {
+    let epochs = tx.core.epochs(&target);
+    let derived = |r: Role| epochs.as_ref().is_some_and(|e| e.role(r).current().iter().any(|x| e.role(r).get(x).is_some_and(osis_keys::EpochInfo::is_derived)));
+    let roles: BTreeSet<Role> = [Role::Write, Role::Admin].into_iter().filter(|r| *r <= role && rotation::role_boxed(tx.core, &target, *r).is_none() && derived(*r)).collect();
     tx.random.push(target);
-    if derived {
-        rotation::rotate_roles(tx, who, target, &BTreeSet::from([Role::Write]), done)?;
+    if !roles.is_empty() {
+        rotation::rotate_roles(tx, who, target, &roles, done)?;
     }
     Ok(())
+}
+
+/// The roles a freezing grant freezes, with the boxes, history boxes and keysets it writes.
+type Frozen = (BTreeSet<Role>, (osis_keys::SecretsWrite, osis_keys::KeysWrite));
+
+/// What a grant of `roles` on `target` to a holder other than its mint admin `m` freezes
+/// (spec/crypto.md §4 Derived epochs, Freezing): each of sync and read among `roles` still
+/// derived whose newest current epoch held is derived, with the boxes of that epoch to the
+/// grantee (`rcpt`, where boxed) and to `m`, its history box and frozen keyset (of sync, the step
+/// key of its claim epoch: the newest current read epoch held). `None` where nothing freezes.
+///
+/// Invariant: a frozen epoch is boxed to `m` at the epoch of `m` it derives from, so once `m`
+/// rotates (a party leaving it, who derives that epoch) the box is stale at every node and a
+/// node that may rotate `target` rotates it random before encrypting under it again (models
+/// depjoint, depcarry `C_f1`; control `E_f1stale`).
+fn freezing(tx: &mut Tx<'_>, who: &Tid, target: Tid, m: Tid, epochs: &osis_keys::ActorEpochs, roles: &BTreeSet<Role>, rcpt: Option<&osis_keys::Recipient>) -> Result<Option<Frozen>> {
+    let mut frozen = Vec::new();
+    for r in [Role::Sync, Role::Read].into_iter().filter(|r| roles.contains(r) && rotation::role_boxed(tx.core, &target, *r).is_none()) {
+        let re = epochs.role(r);
+        let Some((e, _)) = re.newest_held() else { continue };
+        let Some(d) = re.get(&e).and_then(|i| i.derived) else { continue };
+        frozen.push(osis_keys::Freeze { role: r, epoch: e, base: d.base, step: None });
+    }
+    if frozen.is_empty() {
+        return Ok(None);
+    }
+    for f in frozen.iter_mut().filter(|f| f.role == Role::Sync) {
+        let read = &epochs.read;
+        let claim = osis_keys::newest_of(read.current().iter().filter(|x| read.checked_roles(x).is_some())).ok_or(Error::Misuse("no current read secret held"))?;
+        let roles = read.checked_roles(&claim).ok_or(Error::Misuse("no current read secret held"))?;
+        let sync = epochs.sync.secret(&f.epoch).ok_or(Error::Misuse("no sync secret held"))?;
+        f.step = Some((osis_crypto::step_secret(sync.secret(), &roles).public(), claim));
+    }
+    let top = frozen.iter().map(|f| f.role).max().unwrap_or(Role::Sync);
+    let to_m = match rotation::sealed_granted(tx, who, &target, &m, top)? {
+        rotation::Sealed::Boxed(r) => r,
+        rotation::Sealed::Out => return Err(Error::Misuse("the mint admin's keyset is unknown")),
+    };
+    let hist = rotation::history_boxes(tx, who, &target)?;
+    let rcpts: Vec<osis_keys::Recipient> = rcpt.cloned().into_iter().chain([to_m]).collect();
+    let w = osis_keys::freeze(&target, epochs, &hist, &rcpts, &frozen, &mut *tx.rng)?.ok_or(Error::Misuse("a keyset is unknown"))?;
+    Ok(Some((frozen.iter().map(|f| f.role).collect(), w)))
 }
 
 impl Engine {

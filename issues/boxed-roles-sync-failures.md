@@ -1,0 +1,7 @@
+# Two osis-sync tests fail since roles are derived or boxed
+> Summary: Since a grant outside the mint admin freezes sync and read (spec/crypto.md §4 Derived epochs, Freezing), `stubs::a_store_reads_through_a_holder_its_role_entries_name_spec_permissions_4` and `links::a_single_use_race_flipped_by_the_finalization_reads_again_spec_permissions_7` fail; both pass on the commit before the engine change.
+> Priority: normal
+> Tags: sync, engine, keys
+
+- `stubs.rs:315` "T0 read": `left: Some(Unread)`, `right: Some(Read)`. Checked by probes: node 1 (account A) never holds T1's grant commit (the grant of read to A, freezing T1's sync and read), only T1's later `set_actor` rotation (epoch 3, boxing A sealed to A's read keyset 2, which node 1 holds). With no grant held node 1 is no holder of T1, takes no secret of it (its record keeps read epoch 3 without one) and cannot read T0 through T1. On the commit before, node 1 holds all three of T1's commits. Node 0's head of T1 right after the grant lists the frozen sync epoch's step key. Cause not found: how node 1 should find the grant (its claim at the frozen epoch, or the later rotation's history) was not traced; the trace shows stores declining blobs (Stream `Refused`, code 14) and node 1 reporting stranded.
+- `links.rs:559` "node 1: {..}": node 1's roster of K holds the sharer and the public's read but not node 1's own joiner a1. Untraced.
