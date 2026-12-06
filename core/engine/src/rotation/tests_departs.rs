@@ -392,3 +392,42 @@ fn a_removal_of_ones_own_absent_grant_states_the_empty_path_spec_permissions_2()
         assert_eq!(lp.peers[i].engine.roster(&g).get(&tids[W]), None, "peer {i}");
     }
 }
+
+// spec/permissions.md §3 (Who rotates): who may rotate turns when a grant's `until` passes, and at no
+// other move of the clock. `may_rotate` reads the time up to its answer's next `until`, so a
+// judgement reading it (a thing's epochs at a node leaving by its own self-removal,
+// `Core::record_grant_leaving`) is due then and holds before; read whole, it moved at every tick
+// and sync's judgement loop never settled. With a keyless grant held (`members::key_skip`, the
+// walk skipping it) and with none.
+#[test]
+fn who_may_rotate_moves_at_a_grants_until_alone_spec_permissions_3() {
+    for keyless in [false, true] {
+        let mut lp = synced(2);
+        let w = lp.peers[W].engine.tid();
+        let g = sealable_actor(&mut lp, A);
+        if keyless {
+            let h = sealable_actor(&mut lp, A);
+            lp.peers[A].engine.grant(&h, &g, &grant(Role::Read)).unwrap();
+            lp.peers[A].clock.advance(1);
+            lp.peers[A].engine.grant(&g, &h, &grant(Role::Read)).unwrap();
+            assert!(!super::members::key_skip(&lp.peers[A].engine.core).is_empty(), "a keyless grant held");
+        }
+        let until = lp.peers[A].engine.now().0 + 1_000;
+        lp.peers[A].engine.grant(&g, &w, &ct::Grant { until: Some(osis_base::Time(until)), ..grant(Role::Write) }).unwrap();
+        let mut fx: osis_base::memo::Effects<(), BTreeSet<Role>> = osis_base::memo::Effects::new("may rotate");
+        fx.want(());
+        let both = BTreeSet::from([Role::Sync, Role::Read, Role::Write]);
+        let core = &lp.peers[A].engine.core;
+        assert_eq!(fx.settle(&(), || super::may_rotate(core, &w, &g)), Some((None, both.clone())), "keyless {keyless}: W rotates write and below");
+        for (step, due) in [(500, false), (1_000, true)] {
+            lp.peers[A].clock.advance(step);
+            let e = &mut lp.peers[A].engine;
+            let now = e.now();
+            e.set_now(now);
+            e.follow().unwrap();
+            assert_eq!(!fx.due().is_empty(), due, "keyless {keyless}: due {due} {step} ms on");
+        }
+        let core = &lp.peers[A].engine.core;
+        assert_eq!(fx.settle(&(), || super::may_rotate(core, &w, &g)), Some((Some(both), BTreeSet::new())), "keyless {keyless}: past the until, W rotates nothing");
+    }
+}

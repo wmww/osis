@@ -365,9 +365,10 @@ impl<'a> View<'a> {
         self.roles_walk(x, &BTreeSet::new(), false).0
     }
 
-    /// `roles_from` over the edges not in `skip`, each named (target, holder).
-    pub fn roles_from_without(&self, x: &Tid, skip: &BTreeSet<(Tid, Tid)>) -> BTreeMap<Tid, Role> {
-        self.roles_walk(x, skip, false).0
+    /// `roles_from` over the edges not in `skip`, each named (target, holder), and the earliest
+    /// `until` of a grant it followed: the answer holds at any later ts before it.
+    pub fn roles_from_without(&self, x: &Tid, skip: &BTreeSet<(Tid, Tid)>) -> (BTreeMap<Tid, Role>, Option<Time>) {
+        self.roles_walk(x, skip, false)
     }
 
     /// The highest role at which a path from `x` gives may-grant on each thing it reaches

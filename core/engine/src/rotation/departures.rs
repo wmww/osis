@@ -12,7 +12,7 @@
 
 use crate::engine::{Core, On, Tx};
 use crate::error::Result;
-use crate::flows::{now_ts, secrets_in};
+use crate::flows::secrets_in;
 use osis_base::{Role, Tid};
 use osis_keys::{Departure, GrantLog, GrantWrite};
 use osis_perm::{At, GrantOp, RoleCommit, Timeline, WriteId};
@@ -243,17 +243,26 @@ pub(crate) fn departures(tx: &mut Tx<'_>, a: &Tid) -> Result<Vec<Departure>> {
 /// destroyed thing is a role (a write by it is valid), but its holder never gets the secrets
 /// of `a` it reaches through them, so holds none of `a`'s epochs to judge a rotation due by: it
 /// leaves rotating to those that do (spec/crypto.md §4, Key access, Destroyed).
+///
+/// The time is read up to the next `until` the answer turns at (`Clock::at`): a memo reading it
+/// (a thing's epochs, `Core::record_grant_leaving`) holds until then, not moving at every tick.
 pub fn may_rotate(core: &Core, who: &Tid, a: &Tid) -> BTreeSet<Role> {
-    let at = At::now(now_ts(core));
     let skip = super::members::key_skip(core);
-    // the role read back from `a` (`Timelines::role`): moved by the grants on what reaches it
-    let role = match skip.is_empty() {
-        true => core.timelines().role(who, a, at),
-        false => {
-            let Some(tl) = core.timelines().get(a) else { return BTreeSet::new() };
-            tl.roles_without(who, at, &skip).get(a).copied()
-        }
-    };
+    let role = core.time.at(|now| {
+        let ts = crate::flows::ts_at(now);
+        // the role read back from `a` (`Timelines::role_now`): moved by the grants on what reaches it
+        let (role, until) = match skip.is_empty() {
+            true => core.timelines().role_now(who, a, ts),
+            false => match core.timelines().get(a) {
+                Some(tl) => {
+                    let (roles, until) = tl.roles_without(who, At::now(ts), &skip);
+                    (roles.get(a).copied(), until)
+                }
+                None => (None, None),
+            },
+        };
+        (role, until.map(|u| u.0))
+    });
     osis_keys::ROLES.into_iter().filter(|r| role >= Some(Role::Write) && Some(*r) <= role).collect()
 }
 
