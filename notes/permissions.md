@@ -22,7 +22,7 @@ Other permission notes: removal and frontiers: notes/removal.md; addenda: notes/
 - Rejected: a separate holder thing per thing at creation (doubles thing count); a grant-set thing listing shared tids (a verifier could only check N's writes after syncing the set); per-thing derived content keys plus an encrypted hint per blob (loses crypto-shredding and add-a-wrap sharing).
 
 ## Patterns
-- **Grant on a thing**: ad-hoc share of one or a few things (about 2.6 KB of boxes per holder, and a re-box after each rotation of the mint admin, so not per note in a folder).
+- **Grant on a thing**: ad-hoc share of one or a few things (about 2.6 KB of boxes per holder, and a random rotation of the shared roles after each rotation of the mint admin, so not per note in a folder).
 - **Shared holder** (spreadsheet): one thing is the mint admin of everything, all writers edit everything, removal by the frontier rule.
 - **Root thing**: a minimal root thing whose admins are a few accounts; an organization's shared spaces, chats and docs are minted with the root, or a thing minted with it, as admin. Root admins can remove anyone below; a departing founder is an admin removal; a shared space can shed the account that minted it.
 - **Shared tag** (notes/tags.md): the tag is a holder; things keep their record and each gets a grant for the tag (a few KB of secrets per thing, a lazy rotation per thing per roster change), sub-tags get the same grant so rosters nest; writers may also mint things with the tag as admin. Per-holder grants on each thing do not work: entitlement puts a thing under the tag's unit only when the tag may read it.

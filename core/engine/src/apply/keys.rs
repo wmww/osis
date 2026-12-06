@@ -389,9 +389,9 @@ fn note_keyset_parts(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &super::
     refresh_keys_state(tx, &things)
 }
 
-/// Re-reads what each of `things`' current `keys.0` says beside its keysets: the step keys of its derived
-/// sync epochs (`steps`, `Indexes::steps`) and its named epochs of the mint admin (`derived`,
-/// `Indexes::named`). Called on every `keys.0` state change, once a
+/// Re-reads what each of `things`' current `keys.0` says beside its keysets: its published
+/// derived epochs (`derived`, `Indexes::published`) and their step keys and claim epochs
+/// (`steps`, `Indexes::steps`). Called on every `keys.0` state change, once a
 /// keyset part is noted, after validity flips and at load. A held keyset part whose commit is
 /// forgotten goes from `keyset_parts`.
 /// Re-reads whether each of `things` is an actor from its `actor.0` state (spec/crypto.md §3
@@ -426,19 +426,20 @@ pub(crate) fn refresh_keys_state(tx: &mut Tx<'_>, things: &std::collections::BTr
             }
         }
         let keys = crate::engine::Core::keys_in(tx, t)?;
-        let named: osis_keys::Named = keys
+        let published: osis_keys::Published = keys
             .iter()
             .flat_map(|k| &k.derived)
             .filter_map(|(k, d)| Some(((k.role, osis_keys::aspects::from_schema(&k.epoch).ok()?), osis_keys::Derivation { base: osis_keys::aspects::from_schema(&d.base).ok()?, salt: d.salt })))
             .collect();
-        if !tx.core.ix.named.get(t).map_or(named.is_empty(), |x| *x == named) {
+        if !tx.core.ix.published.get(t).map_or(published.is_empty(), |x| *x == published) {
             tx.core.touch();
-            match named.is_empty() {
-                true => tx.core.ix.named.remove(t),
-                false => tx.core.ix.named.insert(*t, named),
+            match published.is_empty() {
+                true => tx.core.ix.published.remove(t),
+                false => tx.core.ix.published.insert(*t, published),
             };
         }
-        let steps: std::collections::BTreeMap<osis_crypto::Epoch, [u8; 32]> = keys.iter().flat_map(|k| &k.steps).filter_map(|(e, k)| Some((osis_keys::aspects::from_schema(e).ok()?, *k))).collect();
+        let steps: std::collections::BTreeMap<osis_crypto::Epoch, ([u8; 32], osis_crypto::Epoch)> =
+            keys.iter().flat_map(|k| &k.steps).filter_map(|(e, k)| Some((osis_keys::aspects::from_schema(e).ok()?, (k.key, osis_keys::aspects::from_schema(&k.claim).ok()?)))).collect();
         if tx.core.ix.steps.get(t).map_or(steps.is_empty(), |x| *x == steps) {
             continue;
         }

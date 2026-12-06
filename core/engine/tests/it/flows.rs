@@ -1415,11 +1415,11 @@ fn inside_member_departure_leaves_holder_out_spec_perm_3() {
 }
 
 // spec/crypto.md §4 Seal, Derived epochs (Boxed): a doc whose mint admin is a thing T minted with
-// admin H, read by a holder outside T: its derived write epoch is blocked, so a writer rotates it
-// random once; the rotation boxes T symmetrically at T's derived epoch (no keyset of T needed,
-// none written), so H's writer reads and writes the doc, and nothing more is due. Left out, the
-// doc's write epoch was orphaned at that writer, whose rotation was orphaned at the admin: they
-// rotated it back and forth for good.
+// admin H, granted write to a holder outside T: the grant rotates its derived write epoch random
+// once; the rotation boxes T symmetrically at T's epoch (no keyset of T needed, none written),
+// so H's writer reads and writes the doc, and nothing more is due. Left out, the doc's write
+// epoch was orphaned at that writer, whose rotation was orphaned at the admin: they rotated it
+// back and forth for good.
 #[test]
 fn dependent_mint_admin_gets_secrets_before_its_thing_spec_perm_3() {
     let (mut lp, ps) = people(3);
@@ -1429,10 +1429,8 @@ fn dependent_mint_admin_gets_secrets_before_its_thing_spec_perm_3() {
     let doc = thing_of(&mut lp, 0, t);
     spread(&mut lp);
     let t_keys = lp.peers[0].engine.get(&t, &ak("keys.0")).unwrap();
-    lp.peers[0].engine.grant(&doc, &ps[2], &grant_of(Role::Read)).unwrap();
-    spread(&mut lp);
-    let (done, _) = lp.peers[0].engine.ensure_rotated(&doc).unwrap();
-    assert_eq!(done.commits.len(), 1, "the derived write epoch goes random once");
+    let done = lp.peers[0].engine.grant(&doc, &ps[2], &grant_of(Role::Write)).unwrap();
+    assert_eq!(done.commits.iter().filter(|c| lp.peers[0].engine.writes_keyset(&doc, c)).count(), 1, "the derived write epoch goes random once");
     spread(&mut lp);
     assert_eq!(lp.peers[0].engine.get(&t, &ak("keys.0")).unwrap(), t_keys, "T rotates nothing");
     for i in 0..2 {

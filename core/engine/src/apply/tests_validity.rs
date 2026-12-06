@@ -308,10 +308,9 @@ mod tests {
         assert_eq!(lp.peers[0].engine.current_keys(&t).unwrap(), before, "the current keys stay at the rotations");
     }
     // spec/permissions.md §3 (A `keys.0` delta writing `steps` and `derived` entries alone): a
-    // reader's delta putting and removing `steps` entries and naming an epoch of the mint admin
-    // is valid along a path through the mint admin M; the same by a reader of T outside M (who
-    // derives neither, so whose entries are junk pinning T's head where M's secrets are not
-    // held) is invalid; a name of an epoch of r needs r; one resetting the field, or writing
+    // reader's delta putting and removing `steps` entries and publishing a derived epoch is
+    // valid along a path through the mint admin M; the same by a reader of T outside M (who
+    // derives neither, so whose entries are junk) is invalid; a name of an epoch of r needs r; one resetting the field, or writing
     // `steps` beside the admin keyset, needs admin. Failed when every field but a writer's needed
     // admin, with `through_mint_admin` disabled, with `role_path` stating the direct path, and
     // with every name needing read alone.
@@ -344,7 +343,7 @@ mod tests {
             lp.peers[by].engine.core.skip_writer_rules = true;
             lp.peers[by].commit(mu).unwrap().unwrap()
         };
-        let put = |n: u8| steps(vec![osis_crdt::PathSeg::Key(key(n))], osis_crdt::Op::Set(Value::Bytes(vec![n; 32])));
+        let put = |n: u8| steps(vec![osis_crdt::PathSeg::Key(key(n))], osis_crdt::Op::Set(osis_schema::Codec::to_value(&ct::Step { key: [n; 32], claim: ct::Epoch { n: 1, nonce: [n; 32] } })));
         let ok = write(&mut lp, 1, vec![put(1), steps(vec![], osis_crdt::Op::Remove(key(2)))]);
         let named = write(&mut lp, 1, vec![name.clone()]);
         let outside = write(&mut lp, 2, vec![put(1)]);

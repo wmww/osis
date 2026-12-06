@@ -211,15 +211,17 @@ pub fn reseal_needed(thing: &Tid, secrets: &Secrets, epochs: &ActorEpochs, holde
 }
 
 /// The current epochs of `r` of `thing` at which the re-seal trigger finds `holder` without a box
-/// (`reseal_needed`): an ignored box is none (`has_box`).
+/// (`reseal_needed`): an ignored box is none (`has_box`), and a derived epoch none (a re-seal
+/// boxes nobody there, spec/crypto.md §4 Derived epochs, Boxed).
 pub fn reseal_missing(thing: &Tid, secrets: &Secrets, epochs: &ActorEpochs, holder: &Tid, r: Role) -> Vec<Epoch> {
-    epochs.role(r).current().into_iter().filter(|e| boxed_to(epochs, r, e, false) && !has_box(thing, secrets, &box_key(*holder, r, e))).collect()
+    epochs.role(r).current().into_iter().filter(|e| boxed_to(epochs, r, e, true) && !has_box(thing, secrets, &box_key(*holder, r, e))).collect()
 }
 
 /// Whether a holder is boxed epoch `e` of `r` (spec/crypto.md §4 Derived epochs, Boxed): a
 /// derived epoch is boxed to no holder at write (its additive write key gives the mint admin's
-/// to a holder outside it, and the mint admin's holders derive it), nor at any role to the
-/// holder that derives it (`derives`: the mint admin).
+/// to a holder outside it, and the mint admin's holders derive it), nor at any role where
+/// `derives` (the mint admin, whose holders derive it, or any holder by a re-seal): only a grant
+/// to a holder outside the mint admin boxes one.
 pub fn boxed_to(epochs: &ActorEpochs, r: Role, e: &Epoch, derives: bool) -> bool {
     !epochs.role(r).get(e).is_some_and(crate::EpochInfo::is_derived) || (!derives && r != Role::Write)
 }

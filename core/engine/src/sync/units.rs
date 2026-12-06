@@ -896,7 +896,9 @@ pub(crate) struct AdminHold {
 
 fn admin_hold(core: &Core, a: &Tid) -> AdminHold {
     let role = if core.is_own(a) { Some(Role::Admin) } else { crate::rotation::held_role(core, a) };
-    let e = core.epochs(a);
+    // a thing minted with `a` derives from `a`'s epochs only at a node through `a` (holding a
+    // current secret of it, spec/crypto.md §4 Derived epochs)
+    let e = core.epochs(a).filter(|e| e.holds_a_current());
     let holds = |r: Role| e.as_ref().is_some_and(|e| e.role(r).holds_any());
     AdminHold { role, read: holds(Role::Read), sync: holds(Role::Sync) }
 }
@@ -904,12 +906,12 @@ fn admin_hold(core: &Core, a: &Tid) -> AdminHold {
 /// The mint admin of `x` when `x` has no grants of its own, so that the node's role on it is its
 /// role on the mint admin capped by the record grant, and its secrets are the mint admin's
 /// derived (spec/crypto.md §4 Derived epochs): minted with no key, no sharing point
-/// (`Core::sharing_point`), and no secrets, named epochs or link key of its own. Reads `x`'s own
+/// (`Core::sharing_point`), and no secrets, published epochs or link key of its own. Reads `x`'s own
 /// rows alone, none of the mint admin's.
 pub(crate) fn plain_admin(core: &Core, x: &Tid) -> Option<Tid> {
     let r = core.created(x)?;
     let a = r.mint_admin().filter(|_| r.key().is_none())?;
-    let own = core.ix.secrets.contains_key(x) || core.ix.named.contains_key(x) || core.link_keys.contains_key(x);
+    let own = core.ix.secrets.contains_key(x) || core.ix.published.contains_key(x) || core.link_keys.contains_key(x);
     (!own && !core.sharing_point(x)).then_some(a)
 }
 

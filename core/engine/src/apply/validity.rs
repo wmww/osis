@@ -716,17 +716,16 @@ pub(crate) fn rotation_required(ak: &str, f: &Fragment) -> Option<Role> {
         return Some(Role::Admin);
     }
     let Some(osis_crdt::SlotRef::Frag(Fragment::Struct(st))) = f.slot(osis_crdt::Encoding::Struct) else { return Some(Role::Write) };
-    // `steps` and `derived` entries need read (spec/crypto.md §3, §4 Re-box: any node boxing a
-    // holder outside the mint admin at a derived epoch, a reader granting by may-grant); a reset
-    // of either field, admin
+    // `steps` and `derived` entries need read (spec/crypto.md §3, §4 Derived epochs, Published:
+    // a grant publishing, a reader's by may-grant included); a reset of either field, admin
     for f in crate::flows::READER_FIELDS {
         let Some(field) = st.field(f) else { continue };
         if field.has_reset() || !matches!(field.slot(osis_crdt::Encoding::Map), Some(osis_crdt::SlotRef::Frag(Fragment::Map(_)))) {
             return Some(Role::Admin);
         }
     }
-    // a named epoch of the mint admin at role r: r (its writer derives it, holding r through the
-    // mint admin, `through_mint_admin`)
+    // a published epoch of role r: r (its writer derives it, holding r through the mint admin,
+    // `through_mint_admin`)
     let named = st.field(crate::flows::DERIVED).and_then(|f| match f.slot(osis_crdt::Encoding::Map) {
         Some(osis_crdt::SlotRef::Frag(Fragment::Map(m))) => m.entries().filter_map(|(_, _, k, _)| ct::HistoryKey::from_value(&typed(k?, "history_key")?).ok()).map(|k| k.role).max(),
         _ => None,
@@ -753,7 +752,8 @@ pub(crate) fn rotation_required(ak: &str, f: &Fragment) -> Option<Role> {
     Some(top)
 }
 
-/// Whether a `keys.0` delta writes `steps` or `derived` entries (spec/crypto.md §3, §4 Re-box):
+/// Whether a `keys.0` delta writes `steps` or `derived` entries (spec/crypto.md §3, §4 Derived
+/// epochs, Published):
 /// valid only along a path through the thing's mint admin (`through_mint_admin`).
 pub(crate) fn writes_reader_entries(f: &Fragment) -> bool {
     let Some(osis_crdt::SlotRef::Frag(Fragment::Struct(st))) = f.slot(osis_crdt::Encoding::Struct) else { return false };

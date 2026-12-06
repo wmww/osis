@@ -584,13 +584,20 @@ pub(crate) fn boxed_keysets(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Res
 /// keyset of it held invalid, tainted, or listed by a held valid keyset of it; or a box so
 /// naming a keyset `a` leaves its holder out at (`left_out_at`). The causes: each listing keyset's rotation commit, the invalid rotation
 /// commits of a keyset held invalid, each keyless grant behind a taint, each left-out record's
-/// causes.
+/// causes. Of a derived epoch also the clauses of spec/crypto.md §4 Derived epochs: outside the
+/// mint admin, a published epoch's box to the mint admin at its epoch of it; through it, a holder
+/// outside lacking it (`shared_lacking`).
 pub(crate) fn box_blocked(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Result<Option<BTreeSet<CommitId>>> {
     let mut named: Vec<(Tid, Epoch)> = boxed_keysets(tx, a, r, e)?.into_iter().flat_map(|(m, ks)| ks.into_iter().map(move |k| (m, k))).collect();
     named.extend(tx.core.ix.boxed.get(&(*a, r, *e)).into_iter().flat_map(|x| x.keysets.iter().flat_map(|(m, ks)| ks.iter().map(move |k| (*m, *k)))));
+    named.extend(published_box(tx.core, a, r, e));
     named.sort();
     named.dedup();
     let (mut hit, mut causes) = (false, BTreeSet::new());
+    if let Some(c) = shared_lacking(tx, a, r, e)? {
+        hit = true;
+        causes.extend(c);
+    }
     let mut outs: BTreeMap<Tid, BTreeMap<Epoch, BTreeSet<CommitId>>> = BTreeMap::new();
     for (m, k) in named {
         let held = keysets_of(tx, &m, r, Some(&k))?;
@@ -619,6 +626,67 @@ pub(crate) fn box_blocked(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Resul
         }
     }
     Ok(hit.then_some(causes))
+}
+
+/// Whether this node is outside `a`'s mint admin (spec/crypto.md §4 Derived epochs): it holds
+/// no secret of a current epoch of it. `None` for a thing minted with a key.
+pub(crate) fn outside_mint_admin(core: &Core, a: &Tid) -> Option<bool> {
+    core.mint_admin(a)?;
+    Some(!core.base_epochs(a).is_some_and(|b| b.holds_a_current()))
+}
+
+/// The box to the mint admin a published derived epoch `e` of `a` has at a node outside the mint
+/// admin (spec/crypto.md §4 Derived epochs, Published; Holders, Stale): at its epoch of the
+/// mint admin, so it is stale once a keyset of the mint admin superseding that epoch is held
+/// here, as a random epoch's box to it would be.
+///
+/// Invariant: a party removed from the mint admin derives `e` but no epoch of the mint admin's
+/// next keyset, so once that keyset reaches a writer outside the mint admin, the writer rotates
+/// before it encrypts under `a` again (models depjoint, depcarry `C_f1`; control `E_f1stale`).
+/// Who writes the inputs: the `derived` entry, a node through the mint admin (validity:
+/// `validity::through_mint_admin`); the superseding keyset, the mint admin's rotator.
+fn published_box(core: &Core, a: &Tid, r: Role, e: &Epoch) -> Option<(Tid, Epoch)> {
+    if !outside_mint_admin(core, a)? {
+        return None;
+    }
+    let d = core.ix.published.get(a)?.get(&(r, *e))?;
+    Some((core.mint_admin(a)?, d.base))
+}
+
+/// At a node through `a`'s mint admin, whether derived epoch `e` of `r` is one a holder of `a`
+/// outside the mint admin lacks (spec/crypto.md §4 Derived epochs, Shared): a holder for keys
+/// with key access at `r` or above holding no box at `e`, or, at write, any such holder while `e`
+/// is not published. The causes: each such holder's grant write that began its standing.
+///
+/// Invariant: after the mint admin rotates, nothing re-boxes `a`'s derived epochs to its holders
+/// outside it, so whoever may rotate `a` rotates the roles they hold random rather than encrypt
+/// under an epoch they lack (model depcarry, control `E_blocks`). Who writes the inputs: the
+/// grants (`roles.0`, validity-judged), the boxes and `derived` entries (judged as any).
+fn shared_lacking(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Result<Option<BTreeSet<CommitId>>> {
+    if outside_mint_admin(tx.core, a) != Some(false) {
+        return Ok(None);
+    }
+    let Some(epochs) = tx.core.epochs(a) else { return Ok(None) };
+    if !epochs.role(r).get(e).is_some_and(osis_keys::EpochInfo::is_derived) {
+        return Ok(None);
+    }
+    let Some(mint) = tx.core.mint_admin(a) else { return Ok(None) };
+    let keyless = key_access(tx.core);
+    let outside: Vec<(Tid, Role)> = tx.core.key_holders(a).into_iter().filter(|(h, _)| *h != mint && !keyless.contains(&(*a, *h))).collect();
+    if outside.is_empty() {
+        return Ok(None);
+    }
+    let boxed: BTreeSet<Tid> = boxed_keysets(tx, a, r, e)?.into_iter().map(|(h, _)| h).collect();
+    let published = tx.core.ix.published.get(a).is_some_and(|p| p.contains_key(&(r, *e)));
+    let lacking: Vec<Tid> = match r {
+        Role::Write if !published => outside.iter().map(|(h, _)| *h).collect(),
+        _ => outside.iter().filter(|(h, role)| *role >= r && !boxed.contains(h)).map(|(h, _)| *h).collect(),
+    };
+    if lacking.is_empty() {
+        return Ok(None);
+    }
+    let since = tx.core.timelines().on(a).map(|on| on.standing_since()).unwrap_or_default();
+    Ok(Some(lacking.iter().filter_map(|h| since.get(h).copied().flatten().map(|p| p.commit)).collect()))
 }
 
 /// Stale by supersession alone (spec/crypto.md §4 Stale): a box naming epoch `k` of `m` that no

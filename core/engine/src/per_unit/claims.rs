@@ -42,32 +42,31 @@ impl To {
 }
 
 impl Core {
-    /// The step secret of sync epoch `e` of `x` (spec/sync-store.md §3), where this node holds `e`'s
-    /// sync secret and the roles secret of the read epoch `e`'s keyset names, or, `e` derived, the
-    /// step secret of its epoch of the mint admin: readers alone.
+    /// The step secret of sync epoch `e` of `x` (spec/sync-store.md §3), where this node holds
+    /// `e`'s sync secret and the roles secret of its claim epoch: a random epoch's keyset's, a
+    /// published derived one's `steps` entry's (spec/crypto.md §3). Readers alone; none for an
+    /// unpublished derived epoch, which boxes nobody.
     pub(crate) fn step_secret(&self, x: &Tid, e: &Epoch) -> Option<X25519Secret> {
         let epochs = self.epochs(x)?;
-        if let Some(d) = epochs.sync.get(e).and_then(|i| i.derived) {
-            let m = self.mint_admin(x)?;
-            return Some(osis_crypto::derived_step_secret(&self.step_secret(&m, &d.base)?, x, &d.salt));
-        }
         let sync = epochs.sync.reading_secret(e)?;
-        let r = self.keyset(x, Role::Sync, e)?.claim?;
+        let r = match self.keyset(x, Role::Sync, e).and_then(|k| k.claim) {
+            Some(r) => r,
+            None => self.ix.steps.get(x).and_then(|s| s.get(e)).map(|(_, c)| *c)?,
+        };
         let roles = epochs.read.checked_roles(&r).or_else(|| epochs.read.reading_secret(&r).map(|s| osis_crypto::roles_secret(s.secret())))?;
         Some(osis_crypto::step_secret(sync.secret(), &roles))
     }
 
     /// The step keys of sync epoch `e` of `x` known here (spec/sync-store.md §3 Step key): a
-    /// random epoch's from its keyset; a derived one's (no keyset gives it one) from its step
-    /// secret where held (a reader of its epoch of the mint admin), and the current `keys.0`
-    /// `steps` entry where one is (`Indexes::steps`; written by a reader and unchecked: a junk
-    /// one only denies claims at `e`).
+    /// random epoch's from its keyset; a published derived one's from its `steps` entry
+    /// (`Indexes::steps`; written by a reader through the mint admin and unchecked: a junk one
+    /// only denies claims at `e`), and from its step secret where held, where that differs.
     pub(crate) fn step_keys(&self, x: &Tid, e: &Epoch) -> Vec<[u8; 32]> {
         if let Some(k) = self.keyset(x, Role::Sync, e).and_then(|k| k.step_key) {
             return vec![k];
         }
-        let mut out: Vec<[u8; 32]> = self.step_secret(x, e).map(|s| s.public()).into_iter().collect();
-        out.extend(self.ix.steps.get(x).and_then(|s| s.get(e)).filter(|k| !out.contains(k)));
+        let mut out: Vec<[u8; 32]> = self.ix.steps.get(x).and_then(|s| s.get(e)).map(|(k, _)| *k).into_iter().collect();
+        out.extend(self.step_secret(x, e).map(|s| s.public()).filter(|k| !out.contains(k)));
         out
     }
 

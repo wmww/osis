@@ -201,16 +201,22 @@ codec_struct! {
 }
 codec_struct! {
     /// `keys.0`: keysets per role, per box to a holder, keyed as that box, the holder's keysets
-    /// it names (spec/crypto.md §4, Stale), the step keys of derived sync epochs (spec/crypto.md §3) and the named epochs of the mint admin (§4 Re-box).
+    /// it names (spec/crypto.md §4, Stale), and the publishing entries of derived epochs
+    /// (spec/crypto.md §3, §4 Derived epochs, Published).
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
     pub struct Keys {
         0 read: Option<Keyset>, 1 write: Option<Keyset>, 2 admin: Option<Keyset>,
         7 sync: Option<Keyset>, 8 sealed: BTreeMap<BoxKey, BTreeSet<Epoch>>,
-        12 steps: BTreeMap<Epoch, [u8; 32]>, 13 derived: BTreeMap<HistoryKey, Derivation>,
+        12 steps: BTreeMap<Epoch, Step>, 13 derived: BTreeMap<HistoryKey, Derivation>,
     }
 }
 codec_struct! {
-    /// A derived epoch's salt and its epoch of the mint admin (spec/crypto.md §4 Re-box).
+    /// A published derived sync epoch's step key and claim epoch (spec/crypto.md §3).
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Step { 0 key: [u8; 32], 1 claim: Epoch }
+}
+codec_struct! {
+    /// A derived epoch's salt and its epoch of the mint admin (spec/crypto.md §4 Derived epochs).
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct Derivation { 0 salt: [u8; 16], 1 base: Epoch }
 }

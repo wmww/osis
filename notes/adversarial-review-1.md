@@ -4,14 +4,14 @@
 M is an actor, D a thing minted with M whose epochs are derived, "outside" means outside M (spec/crypto.md §4 Derived epochs). Severity is how badly a stated promise breaks, not how likely the case is.
 
 ## 1. High: an outside writer keeps writing to a party removed from M
-Fix: notes/epoch-derivation.md (The outside rules); issues/outside-epochs-build.md.
+Fixed: notes/epoch-derivation.md (The outside rules), built.
 - **Scenario**: Alice's account M mints doc D and grants Bob (an actor, outside M) write. Write goes random. Read and sync stay derived. Alice's lost phone y is removed from M, and M rotates. None of Alice's other devices writes D. Bob keeps editing D. Bob holds no secret of M, so D's derived epoch at M's old epoch stays current at his node "while no epoch of M of greater n is named" (spec/crypto.md §4 Established and current). Named epochs change only by a re-box. A re-box comes only from a node through M, and only "before it encrypts under that epoch" (§4 Re-box). So Bob encrypts under the old derived read epoch. y derives that epoch from M's old secret. At Bob's node, and at every outside node, D's head has not moved, so y's old sync proof opens D whole and y is served Bob's writes. This holds even though Bob already holds M's newer keyset from M's public key record, which Alice's devices log under D's unit (spec/permissions.md §4 Public key record). The named-epoch rule tells Bob to ignore it.
 - **Promises broken**: permissions "No taking back" ("stops reading new content once a node that may rotate has rotated knowing of the removal and a writer has written since"); "Same thing, other cost": with random epochs, Bob would see D's box to M go stale and rotate D himself; "No designated node": the window lasts until a node through M writes D or re-boxes Bob, with no bound.
 - **Model gap**: in core/test/tla/depcarry only m writes content (`Write`). No outside holder ever writes, so `NoServe` never meets this case. The `E_pubkey` reasoning (the public key record gives the head in no order) is about *taking* commits. It does not justify *encrypting* under an epoch the node can see is behind.
 - **Direction**: for its own encrypting, a node outside M counts a derived epoch as not current once it holds a valid keyset of M of greater n than D's named epoch (the head order rule stays as it is for taking). It then rotates random if it may, as Re-box already says for a holder "lacking" an epoch. Separately, make re-boxing an end-of-pass duty of every node through M that may rotate, not something that waits for that node's next write. Model it with x writing content.
 
 ## 2. High: a may-grant grant by an outside reader gives the grantee no claim
-Fix: as finding 1 (one step secret formula).
+Fixed: as finding 1 (one step secret formula).
 - **Scenario**: Bob, an outside reader of D with may-grant, grants Carol read. The step secret of a derived sync epoch is `kdf("thing step", M's step secret, …)` (spec/wire.md §8), and Bob holds no secret of M. "A node writing the encryption that holds no step secret of e carries a block of dummies alone" (spec/sync-store.md §3 Claim block). So Bob's grant carries no claim for Carol. Carol cannot open D's unit until a reader through M encrypts the commit again with a real claim block. If D's sync epoch were random, Bob would derive the step secret from D's own secrets (`kdf("step key", sync secret, roles secret)`), and Carol would open at once.
 - **Promises broken**: "Same thing, other cost" (spec/permissions.md); requirement 2 of notes/dependence-proposal.md (an act is made by whoever may make it). Its section "May-grant below write: no wait at the grant" says "G, a reader, computes it [the step key]". That is false for a G outside M, and `steps` writes need a path through M (spec/permissions.md §3) anyway.
 - **Model gap**: depjoint has no sync role. In depcarry, h is granted by m, the only rotator through M. "Not yet checked" lists sync epochs apart from read and write.
@@ -39,7 +39,7 @@ Fix: issues/destroyed-holder-write-authority.md.
 - **Direction**: weaken the crypto Properties plainly (ciphertext of a purged thing may stay at a carrying bag's stores until a writer of that bag syncs with them), raise the issue's priority, and record that the wait is on a designated set of nodes.
 
 ## 7. Low-medium: "Same thing, other cost" is stated without the differences the notes admit
-Fix: the outside rules remove all but one (a junk step key by a reader through M; notes/epoch-derivation.md, What cannot be had) and give the write rule its reason.
+Fixed: the outside rules remove all but one (a junk step key by a reader through M; notes/epoch-derivation.md, What cannot be had) and give the write rule its reason.
 - spec/permissions.md says representation "never changes … how it behaves". The design record names behaviour that differs with derived epochs:
   - with the record grant at sync, M's readers (D's sync holders) write claims on D;
   - junk `steps` and false named epochs of M by a reader through M deny claims or pin the head;

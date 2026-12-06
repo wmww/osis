@@ -222,12 +222,61 @@ pub(crate) struct RoleKeyEpochs {
 
 impl crate::engine::Core {
     /// `key_epochs` of `g`'s epochs per role key: a derivation per held secret once per change of
-    /// `g`'s epochs (`memo`), not per head asked of it.
+    /// `g`'s epochs (`memo`), not per head asked of it. Write keys by `write_key`.
     pub(crate) fn role_key_epochs(&self, g: &Tid) -> Arc<RoleKeyEpochs> {
         self.role_key_epochs.get(g, || {
             let Some(e) = self.epochs(g) else { return Arc::default() };
-            Arc::new(RoleKeyEpochs { sync: key_epochs(&e, RoleKey::Sync), write: key_epochs(&e, RoleKey::Write) })
+            let mut write = BTreeMap::new();
+            for (ep, s) in e.write.held_newest_first() {
+                if let Some(k) = self.write_key(g, &ep, s.secret()) {
+                    write.entry(k.verifying_key().to_bytes()).or_insert(ep);
+                }
+            }
+            Arc::new(RoleKeyEpochs { sync: key_epochs(&e, RoleKey::Sync), write })
         })
+    }
+
+    /// The derivation hops of `t`'s write epoch `ep` up its record chain while it is derived
+    /// (spec/crypto.md §4 Derived epochs), nearest first, each (thing, salt), with the random
+    /// epoch they end at (thing, epoch).
+    fn write_hops(&self, t: &Tid, ep: &Epoch) -> Option<(Vec<(Tid, [u8; 16])>, (Tid, Epoch))> {
+        let (mut hops, mut at) = (Vec::new(), (*t, *ep));
+        while let Some(d) = self.epochs(&at.0).and_then(|e| e.write.get(&at.1).and_then(|i| i.derived)) {
+            if hops.len() >= osis_base::format::MAX_CHAIN_DEPTH {
+                return None;
+            }
+            hops.push((at.0, d.salt));
+            at = (self.mint_admin(&at.0)?, d.base);
+        }
+        Some((hops, at))
+    }
+
+    /// The write key of `t`'s write epoch `ep`, `s` its secret (spec/sync-store.md §2): a random
+    /// epoch's from its secret; a derived one's additively from its epoch of the mint admin's
+    /// (spec/crypto.md §4 Derived epochs, Write key), whose secret this node then holds.
+    pub(crate) fn write_key(&self, t: &Tid, ep: &Epoch, s: &Secret32) -> Option<SigningSecret> {
+        let (hops, (top, at)) = self.write_hops(t, ep)?;
+        if hops.is_empty() {
+            return Some(osis_crypto::role_key(RoleKey::Write, s));
+        }
+        let e = self.epochs(&top)?;
+        let mut k = osis_crypto::role_key(RoleKey::Write, e.write.reading_secret(&at)?.secret());
+        for (x, salt) in hops.iter().rev() {
+            k = k.derive(x, salt).ok()?;
+        }
+        Some(k)
+    }
+
+    /// The public write key of `t`'s write epoch `ep`: a random epoch's from its keyset; a
+    /// derived one's from its epoch of the mint admin's public key (spec/crypto.md §4 Derived
+    /// epochs, Write key: whoever holds that key computes it).
+    pub(crate) fn write_public(&self, t: &Tid, ep: &Epoch) -> Option<osis_crypto::VerifyingKey> {
+        let (hops, (top, at)) = self.write_hops(t, ep)?;
+        let mut k = osis_crypto::VerifyingKey::from_bytes(&self.keyset(&top, Role::Write, &at)?.key?).ok()?;
+        for (x, salt) in hops.iter().rev() {
+            k = k.derive(x, salt).ok()?;
+        }
+        Some(k)
     }
 }
 
@@ -1007,8 +1056,7 @@ impl Engine {
         // role parts go under the sync roles secret (spec/crypto.md §4 Roles secrets); any other
         // part needs the read secret. Never an epoch of a salt its salt rotation makes: that
         // rotation's epochs at earlier epochs of the mint admin are what it supersedes, but
-        // derive from a salt only the commit tells (spec/crypto.md §4 Derived epochs). A re-box
-        // at an epoch moved with the mint admin goes under the same salt's earlier epoch
+        // derive from a salt only the commit tells (spec/crypto.md §4 Derived epochs)
         let held = |s: &Epoch| (if role == Role::Sync { re.checked_roles(s).is_some() } else { re.secret(s).is_some() }) && !re.get(s).and_then(|i| i.derived).is_some_and(|d| new_salts.contains(&d.salt));
         // epochs superseding nothing (a thing's first, derived from the mint admin's or not) take
         // the plain rule
@@ -1055,7 +1103,11 @@ impl Engine {
     /// only in an established epoch.
     fn head_write(&self, g: &Tid, e: &ActorEpochs, head: &Head) -> Option<(Epoch, Option<SigningSecret>)> {
         let keys = self.core.role_key_epochs(g);
-        let (ep, s, checked) = head.keys(RoleKey::Write).into_iter().find_map(|pk| matching(&keys.write, e, RoleKey::Write, pk))?;
+        let (ep, s, checked) = head.keys(RoleKey::Write).into_iter().find_map(|pk| {
+            let ep = *keys.write.get(&pk.to_bytes())?;
+            let s = self.core.write_key(g, &ep, e.write.reading_secret(&ep)?.secret())?;
+            Some((ep, s, e.write.secret(&ep).is_some()))
+        })?;
         Some((ep, (checked && self.established(g, e, Role::Write, &ep)).then_some(s)))
     }
 

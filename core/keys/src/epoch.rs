@@ -116,10 +116,6 @@ pub struct EpochInfo {
     /// A derived epoch that is not current for want of the record grant at its role
     /// (spec/crypto.md §4 Established and current). Set on the view, never stored.
     pub lapsed: bool,
-    /// An epoch of the mint admin: per salt, the derived epoch the thing's `keys.0` names for it
-    /// (spec/crypto.md §4 Re-box), standing for the one its secret would give. Set on the view
-    /// (`ActorEpochs::named_base`), never stored.
-    pub named: BTreeMap<[u8; 16], Epoch>,
 }
 
 /// What a rotation commit's keyset of an epoch lists (spec/crypto.md §4 Lists): the epochs (only
@@ -158,9 +154,9 @@ pub struct Derivation {
     pub salt: [u8; 16],
 }
 
-/// The named epochs of the mint admin a thing's `keys.0` `derived` gives (spec/crypto.md §4
-/// Re-box): per derived epoch of a role, where it comes from.
-pub type Named = BTreeMap<(Role, Epoch), Derivation>;
+/// The published derived epochs a thing's `keys.0` `derived` gives (spec/crypto.md §4 Derived
+/// epochs, Published): per derived epoch of a role, where it comes from.
+pub type Published = BTreeMap<(Role, Epoch), Derivation>;
 
 impl EpochInfo {
     /// What it supersedes (spec/crypto.md §4): the epochs its valid rotation commits' keysets
@@ -893,9 +889,8 @@ fn derive_role(base: &RoleEpochs, tid: &Tid, r: Role, salt: &Salt) -> Vec<(Epoch
                 let (de, ds) = ActorEpochs::derived_epoch(tid, r, e, s, salt);
                 (*e, (de, Some(ds)))
             }
-            // the epoch named for it where one is, else a placeholder (never falls back: n is
-            // below the cap, within the int range)
-            None => (*e, (i.named.get(&salt.salt).copied().unwrap_or_else(|| Epoch::new(derived_n(e.n().saturating_add(salt.offset)), placeholder_nonce(e, salt)).unwrap_or(*e)), None)),
+            // a placeholder (never falls back: n is below the cap, within the int range)
+            None => (*e, (Epoch::new(derived_n(e.n().saturating_add(salt.offset)), placeholder_nonce(e, salt)).unwrap_or(*e), None)),
         })
         .collect();
     let id = |e: &Epoch| ids.get(e).map_or(*e, |x| x.0);
@@ -945,6 +940,12 @@ impl ActorEpochs {
     /// Whether any role's secret is held, reading-only ones included.
     pub fn holds_any(&self) -> bool {
         ROLES.iter().any(|r| self.role(*r).holds_any())
+    }
+
+    /// Whether the secret of some current epoch of some role is held: of a mint admin, what makes
+    /// a node one through it (spec/crypto.md §4 Derived epochs).
+    pub fn holds_a_current(&self) -> bool {
+        ROLES.iter().any(|r| self.role(*r).newest_held().is_some())
     }
 
     /// What opens a wrap or section of the thing (spec/crypto.md §5): the read secrets and their
@@ -1054,35 +1055,32 @@ impl ActorEpochs {
         }
     }
 
-    /// The view a thing's derived epochs are read from (spec/crypto.md §4 Re-box): `base`, its
-    /// mint admin's, each of whose epochs `named` names a derived epoch for knowing it per salt;
-    /// at each role of which `base` holds no secret, the epochs of the mint admin `named` names
-    /// in place of `base`'s: established, each superseding those named below its n. `None` where
-    /// there is neither.
-    pub fn named_base(base: Option<&ActorEpochs>, named: &Named) -> Option<ActorEpochs> {
-        if named.is_empty() {
-            return base.cloned();
+    /// Adds to this view (a thing's own epochs, not yet established), at a node outside its mint
+    /// admin, its published derived epochs (spec/crypto.md §4 Derived epochs, Published): each
+    /// established by its publishing commit (`published` is read from held valid `keys.0`
+    /// state), superseding nothing, current until a rotation listing its salt supersedes it
+    /// (`settle_derived`), whatever the mint admin's rotations. `lapsed` as `add_derived`.
+    pub fn add_published(&mut self, published: &Published, lapsed: impl Fn(Role) -> bool) {
+        for ((r, e), d) in published {
+            let into = self.role_mut(*r).observe(*e);
+            into.derived = Some(*d);
+            into.lapsed = lapsed(*r);
+            into.established = Some(Provenance::Derived);
         }
-        let mut b = base.cloned().unwrap_or_default();
+    }
+
+    /// After `establish`, on a view `add_published` filled: a salt rotation not published is no
+    /// epoch here (it boxed nobody outside the mint admin), and each established rotation
+    /// supersedes every published epoch of each salt it lists (`settle_derived`).
+    pub fn settle_published(&mut self, published: &Published) {
         for r in ROLES {
-            let of_r: Vec<(Epoch, Derivation)> = named.iter().filter(|((x, _), _)| *x == r).map(|((_, e), d)| (*e, *d)).collect();
-            let stand = !of_r.is_empty() && !b.role(r).holds_any();
-            // the named epochs stand in place of what the node knows of the mint admin's (its
-            // keysets: their derived epochs' nonces are not computed without the secret)
-            if stand {
-                *b.role_mut(r) = RoleEpochs::default();
-            }
-            let bases: BTreeSet<Epoch> = of_r.iter().map(|(_, d)| d.base).collect();
-            for (de, d) in &of_r {
-                let i = b.role_mut(r).observe(d.base);
-                i.named.insert(d.salt, *de);
-                if stand {
-                    i.established.get_or_insert(Provenance::Rotated);
-                    i.supersedes.extend(bases.iter().filter(|x| x.n() < d.base.n()));
+            for (e, i) in self.role_mut(r).map.iter_mut() {
+                if i.rotations.values().any(|l| l.salt.is_some()) && !published.contains_key(&(r, *e)) {
+                    i.established = None;
                 }
             }
         }
-        Some(b)
+        self.settle_derived(&ActorEpochs::default());
     }
 
     /// The epochs of a thing nothing has rotated, derived from `base` under the zero salt

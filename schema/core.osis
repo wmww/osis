@@ -173,10 +173,10 @@ aspect keys.0: struct {
     /// Per box of the thing's secrets to a holder, keyed as that box, the keysets of the
     /// holder it names: written with the box, whoever boxes (spec/crypto.md §4, Stale).
     sealed 8: map<box_key, set<epoch>> = {},
-    /// Per derived sync epoch, its public step key (spec/crypto.md §3).
-    steps 12: map<epoch, blob> = {},
-    /// Per derived epoch a change boxed a holder outside the mint admin at, its salt and the
-    /// mint admin's epoch it derives from (spec/crypto.md §4 Re-box).
+    /// Per published derived sync epoch, its public step key and claim epoch (spec/crypto.md §3).
+    steps 12: map<epoch, step> = {},
+    /// Per published derived epoch, its salt and the mint admin's epoch it derives from
+    /// (spec/crypto.md §4 Derived epochs, Published).
     derived 13: map<history_key, derivation> = {},
 };
 
@@ -187,6 +187,13 @@ aspect actor.0: bool;
 type derivation = struct {
     salt 0: blob,
     base 1: epoch,
+};
+
+/// A published derived sync epoch's public step key and the read epoch its step secret takes
+/// the roles secret of.
+type step = struct {
+    key 0: blob,
+    claim 1: epoch,
 };
 
 type box_key = struct {

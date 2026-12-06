@@ -235,7 +235,7 @@ fn derived_rotation_moves_with_the_mint_admin() {
     view.establish(&AllHeld);
     let zero = view.read.current();
     assert_eq!(zero.len(), 1);
-    let derive = Derive { mint_admin: None, roles: [(Role::Read, (m1, s1.clone()))].into() };
+    let derive = Derive { roles: [(Role::Read, (m1, s1.clone()))].into() };
     let rot = rotate_leaving_out(&d, &roles(&[Role::Read]), &view, &Secrets::default(), &[], &Default::default(), &Default::default(), &BTreeSet::new(), &derive, &osis_keys::Names::default(), false, None, &mut rng(1)).unwrap();
     let ks = &rot.keys.keysets[&Role::Read];
     assert!(ks.salt.is_some() && ks.kem_key.is_none() && ks.claim.is_none());
@@ -283,7 +283,7 @@ fn concurrent_derived_rotations_fork_by_salt_spec_crypto_4() {
     base.read.set_established(m1, Provenance::Rotated);
     let mut view = ActorEpochs::derived(&base, &d);
     view.establish(&AllHeld);
-    let derive = Derive { mint_admin: None, roles: [(Role::Read, (m1, s1))].into() };
+    let derive = Derive { roles: [(Role::Read, (m1, s1))].into() };
     let rot = |seed| rotate_leaving_out(&d, &roles(&[Role::Read]), &view, &Secrets::default(), &[], &Default::default(), &Default::default(), &BTreeSet::new(), &derive, &osis_keys::Names::default(), false, None, &mut rng(seed)).unwrap();
     let (a, b) = (rot(1), rot(2));
     let (ea, eb) = (a.role(Role::Read).unwrap(), b.role(Role::Read).unwrap());
@@ -306,7 +306,7 @@ fn derived_offset_zero_below_the_mint_admins_n_spec_crypto_4() {
     view.read.set_secret(e1, s1);
     view.read.set_established(e1, Provenance::Fixed);
     view.establish(&AllHeld);
-    let derive = Derive { mint_admin: None, roles: [(Role::Read, (m, ms))].into() };
+    let derive = Derive { roles: [(Role::Read, (m, ms))].into() };
     let rot = rotate_leaving_out(&d, &roles(&[Role::Read]), &view, &Secrets::default(), &[], &Default::default(), &Default::default(), &BTreeSet::new(), &derive, &osis_keys::Names::default(), false, None, &mut rng(1)).unwrap();
     assert_eq!(rot.keys.keysets[&Role::Read].offset, Some(0));
     assert_eq!(rot.role(Role::Read).unwrap().epoch.n(), m.n());
@@ -324,7 +324,7 @@ fn random_rotation_outside_the_mint_admin_lists_held_salts_spec_crypto_4() {
     base.read.set_established(m1, Provenance::Rotated);
     let mut view = ActorEpochs::derived(&base, &d);
     view.establish(&AllHeld);
-    let derive = Derive { mint_admin: None, roles: [(Role::Read, (m1, s1))].into() };
+    let derive = Derive { roles: [(Role::Read, (m1, s1))].into() };
     let salted = rotate_leaving_out(&d, &roles(&[Role::Read]), &view, &Secrets::default(), &[], &Default::default(), &Default::default(), &BTreeSet::new(), &derive, &osis_keys::Names::default(), false, None, &mut rng(1)).unwrap();
     let salt = salted.keys.keysets[&Role::Read].salt.unwrap();
     // the outside holder: the salt rotation's commit and a box at its epoch, no epoch of M

@@ -150,10 +150,6 @@ fn a_salt_rotation_is_wrapped_under_no_epoch_of_its_salt_spec_crypto_5() {
     let d = thing(&mut lp, 0, m);
     // two epochs of M held
     rotate_as(&mut lp, 0, m, &BTreeSet::from([Role::Sync, Role::Read]), &[]).unwrap();
-    // a reader outside M gives D a unit of its own (interim), which the rotations are wrapped at
-    let h = thing(&mut lp, 0, me);
-    lp.peers[0].engine.set_actor(&h, true).unwrap();
-    lp.peers[0].engine.grant(&d, &h, &grant(Role::Read)).unwrap();
     for _ in 0..10 {
         let new = rotate_as(&mut lp, 0, d, &BTreeSet::from([Role::Sync, Role::Read]), &[]).unwrap();
         let e = &mut lp.peers[0].engine;
@@ -173,7 +169,7 @@ fn a_salt_rotation_is_wrapped_under_no_epoch_of_its_salt_spec_crypto_5() {
     }
 }
 
-// spec/crypto.md §4 Derived epochs (Boxed, Re-box): the mint admin derives D's derived epochs and
+// spec/crypto.md §4 Derived epochs (Boxed): the mint admin derives D's derived epochs and
 // is boxed none of them, by a rotation or a re-seal: D nothing shared, M rotated, the re-seal
 // trigger finds nobody to box on D.
 #[test]
@@ -223,9 +219,9 @@ fn a_derived_write_epoch_concurrent_with_an_outside_grant_is_re_sealed_to_nobody
 }
 
 // spec/crypto.md §4 Derived epochs (May derive, Boxed): a derived admin epoch has no additive key,
-// so it is boxed outside M as read and sync are: granting H outside M admin rotates D's derived
-// write random but keeps D's derived admin epoch, boxing H at it; a later admin rotation derives
-// again and boxes H.
+// so a grant boxes it outside M as read and sync: granting H outside M admin rotates D's derived
+// write random but keeps D's derived admin epoch, boxing H at it; a later admin rotation, H an
+// admin outside M, is random and boxes H.
 #[test]
 fn an_admin_grant_outside_the_mint_admin_boxes_the_derived_admin_epoch_spec_crypto_4() {
     let mut lp = synced(1);
@@ -238,19 +234,19 @@ fn an_admin_grant_outside_the_mint_admin_boxes_the_derived_admin_epoch_spec_cryp
     assert!(derived_current(&lp, 0, d, Role::Write) && derived_current(&lp, 0, d, Role::Admin), "derived with nothing outside M");
     lp.peers[0].engine.grant(&d, &h, &grant(Role::Admin)).unwrap();
     assert!(!derived_current(&lp, 0, d, Role::Write), "write rotated random before the grant");
-    let boxed_derived = |lp: &mut LocalPeer, why: &str| {
+    let boxed = |lp: &mut LocalPeer, derived: bool, why: &str| {
         let e = lp.peers[0].engine.epochs(&d).unwrap();
         let s: ct::Secrets = lp.peers[0].engine.get_typed(&d, &ct::SECRETS).unwrap().unwrap();
         let admin = e.role(Role::Admin).current();
-        assert!(admin.iter().all(|x| e.role(Role::Admin).provenance(x) == Some(Provenance::Derived)), "admin derived ({why})");
+        assert!(admin.iter().all(|x| (e.role(Role::Admin).provenance(x) == Some(Provenance::Derived)) == derived), "admin derived {derived} ({why})");
         for x in admin {
-            assert!(s.boxes.keys().any(|k| k.holder == osis_base::Weak(h) && k.role == Role::Admin && osis_keys::aspects::from_schema(&k.epoch).ok() == Some(x)), "H boxed at D's derived admin epoch ({why})");
+            assert!(s.boxes.keys().any(|k| k.holder == osis_base::Weak(h) && k.role == Role::Admin && osis_keys::aspects::from_schema(&k.epoch).ok() == Some(x)), "H boxed at D's admin epoch ({why})");
         }
     };
-    boxed_derived(&mut lp, "kept by the grant");
-    // with H an admin outside M, a rotation of admin still derives and boxes H
+    boxed(&mut lp, true, "kept by the grant");
+    // with H an admin outside M, a rotation of admin is random and boxes H
     rotate_as(&mut lp, 0, d, &BTreeSet::from([Role::Admin]), &[]).unwrap();
-    boxed_derived(&mut lp, "rotated");
+    boxed(&mut lp, false, "rotated");
 }
 
 /// D (minted with M, M with peer 0's node) whose sync peer 1's node holds outside M, synced: the
@@ -269,8 +265,7 @@ fn store_outside(n: usize) -> (LocalPeer, Tid, Tid) {
     (lp, m, d)
 }
 
-/// D's current derived sync epoch at peer 0, with its step key as peer 0 derives it, and the
-/// `steps` entries of D's `keys.0` at peer `i`.
+/// D's current derived sync epoch at peer 0, with its step key as peer 0 derives it.
 fn derived_step(lp: &mut LocalPeer, d: Tid) -> (osis_crypto::Epoch, [u8; 32]) {
     let e = lp.peers[0].engine.epochs(&d).unwrap();
     let at = e.sync.current().into_iter().find(|x| e.sync.provenance(x) == Some(Provenance::Derived)).expect("a derived sync epoch");
@@ -278,66 +273,55 @@ fn derived_step(lp: &mut LocalPeer, d: Tid) -> (osis_crypto::Epoch, [u8; 32]) {
     (at, key)
 }
 
+/// The `steps` entries of D's `keys.0` at peer `i`: per epoch, the step key.
 fn steps_at(lp: &mut LocalPeer, i: usize, d: Tid) -> std::collections::BTreeMap<osis_crypto::Epoch, [u8; 32]> {
     let k: ct::Keys = lp.peers[i].engine.get_typed(&d, &ct::KEYS).unwrap().unwrap_or_default();
-    k.steps.iter().map(|(e, k)| (osis_keys::aspects::from_schema(e).unwrap(), *k)).collect()
+    k.steps.iter().map(|(e, k)| (osis_keys::aspects::from_schema(e).unwrap(), k.key)).collect()
 }
 
-/// Peer `i`'s head of D lists `key` among its step keys (spec/sync-store.md §3 Head).
-fn head_lists(lp: &mut LocalPeer, i: usize, d: Tid, key: &[u8; 32]) -> bool {
-    let h = lp.peers[i].engine.run(|tx| crate::per_unit::actors::head_of(tx, &d)).unwrap();
-    h.step_keys().any(|k| k == key)
+/// Peer `i`'s head of D.
+fn head(lp: &mut LocalPeer, i: usize, d: Tid) -> osis_blob::Head {
+    lp.peers[i].engine.run(|tx| crate::per_unit::actors::head_of(tx, &d)).unwrap()
 }
 
-// spec/crypto.md §3 (`keys.0`), spec/sync-store.md §3 (Step key), spec/permissions.md §3 (A
-// `keys.0` delta writing `steps` and `derived` entries alone): a derived rotation of D's sync boxing peer 1's node, a
-// holder outside M, writes its step key in `steps`, the entries before it gone; peer 1, holding
-// no step secret of it (it reads nothing of M), takes the commit valid and lists that key in
-// its head, as peer 0, which derives it, does.
+// spec/crypto.md §3 (`keys.0`), §4 Derived epochs (Published), spec/sync-store.md §3 (Step key),
+// spec/permissions.md §3 (A `keys.0` delta writing `steps` and `derived` entries alone): the
+// grant of sync on D to peer 1's node, outside M, publishes D's derived sync epoch: its step key
+// in `steps`. Peer 1, holding no read secret of D, computes no step secret, takes the entry valid
+// and lists that key in its head, as peer 0 does.
 #[test]
-fn a_derived_sync_rotation_puts_its_step_key_for_a_holder_outside_the_mint_admin_spec_crypto_3() {
+fn a_grant_outside_the_mint_admin_publishes_the_derived_sync_epochs_step_key_spec_crypto_4() {
     let (mut lp, _, d) = store_outside(2);
-    rotate_as(&mut lp, 0, d, &BTreeSet::from([Role::Sync]), &[]).unwrap();
     let (at, key) = derived_step(&mut lp, d);
-    assert_eq!(steps_at(&mut lp, 0, d), [(at, key)].into(), "the step key of the derived sync epoch, alone");
-    lp.sync_all().unwrap();
+    assert_eq!(steps_at(&mut lp, 0, d), [(at, key)].into(), "the grant publishes the derived sync epoch's step key");
     assert_eq!(steps_at(&mut lp, 1, d), [(at, key)].into(), "taken valid at peer 1");
-    assert!(lp.peers[1].engine.core.step_secret(&d, &at).is_none(), "peer 1 derives no step secret");
-    assert!(head_lists(&mut lp, 1, d, &key), "peer 1's head lists the step key");
-    assert!(head_lists(&mut lp, 0, d, &key), "peer 0's head lists the step key");
-    // a second derived rotation replaces the entry
-    rotate_as(&mut lp, 0, d, &BTreeSet::from([Role::Sync]), &[]).unwrap();
-    let (at2, key2) = derived_step(&mut lp, d);
-    assert_ne!(at2, at);
-    assert_eq!(steps_at(&mut lp, 0, d), [(at2, key2)].into(), "the superseded epoch's entry gone");
+    assert!(lp.peers[1].engine.core.step_secret(&d, &at).is_none(), "peer 1 computes no step secret");
+    assert!(head(&mut lp, 1, d).step_keys().any(|k| *k == key), "peer 1's head lists the step key");
+    assert!(head(&mut lp, 0, d).step_keys().any(|k| *k == key), "peer 0's head lists the step key");
 }
 
-// spec/crypto.md §3 (`keys.0`), §4 (Re-box): M rotates, moving D's derived sync epoch with no
-// write on D; the re-seal boxing peer 1's node there writes that epoch's step key.
+// spec/crypto.md §4 Derived epochs (Published, Shared), spec/sync-store.md §3 (Head; model
+// depcarry `C_share`, control `E_blocks`): peer 1's node keeps D unread at sync, outside M. M
+// rotates sync: D's derived sync epoch moves at peer 0 but not at peer 1, which holds the
+// published one (M's rotation moves nothing outside M). Peer 1 lacks the moved epoch, so peer 0
+// encrypts nothing under it: its role duties rotate D's sync random, re-boxing nothing, and
+// peer 1's head is peer 0's once synced.
 #[test]
-fn a_re_seal_at_a_moved_derived_sync_epoch_puts_its_step_key_spec_crypto_3() {
+fn after_the_mint_admin_rotates_a_shared_derived_role_rotates_random_spec_crypto_4() {
     let (mut lp, m, d) = store_outside(2);
-    rotate_as(&mut lp, 0, d, &BTreeSet::from([Role::Sync]), &[]).unwrap();
-    let (before, _) = derived_step(&mut lp, d);
+    let before = head(&mut lp, 1, d);
     rotate_as(&mut lp, 0, m, &BTreeSet::from([Role::Sync]), &[]).unwrap();
-    let (at, key) = derived_step(&mut lp, d);
-    assert_ne!(at, before, "D's derived sync epoch moved with M");
-    assert!(!steps_at(&mut lp, 0, d).contains_key(&at), "no write on D yet");
-    lp.peers[0].engine.reseal_after_pass(&d).unwrap();
-    assert_eq!(steps_at(&mut lp, 0, d), [(at, key)].into(), "the re-seal puts the moved epoch's step key, alone");
-}
-
-// spec/crypto.md §3 (`keys.0`): M rotates, moving D's derived sync epoch; a grant of sync to a
-// second holder outside M boxes it there and writes that epoch's step key.
-#[test]
-fn a_grant_at_a_derived_sync_epoch_puts_its_step_key_spec_crypto_3() {
-    let (mut lp, m, d) = store_outside(3);
-    rotate_as(&mut lp, 0, d, &BTreeSet::from([Role::Sync]), &[]).unwrap();
-    rotate_as(&mut lp, 0, m, &BTreeSet::from([Role::Sync]), &[]).unwrap();
-    let (at, key) = derived_step(&mut lp, d);
-    let p2 = lp.peers[2].engine.tid();
-    lp.peers[0].engine.grant(&d, &p2, &grant(Role::Sync)).unwrap();
-    assert_eq!(steps_at(&mut lp, 0, d).get(&at), Some(&key), "the grant puts the step key");
+    lp.sync_all().unwrap();
+    assert_eq!(head(&mut lp, 1, d), before, "M's rotation moves nothing at peer 1");
+    let me = lp.peers[0].engine.tid();
+    assert!(lp.peers[0].engine.run(|tx| super::blocked_roles(tx, &me, &d)).unwrap().contains(&Role::Sync), "peer 0 holds D's moved sync epoch blocked");
+    let duties = lp.role_duties(0).unwrap();
+    assert_eq!(duties.iter().filter(|c| lp.peers[0].engine.writes_keyset(&d, c)).count(), 1, "one rotation of D");
+    assert!(!derived_current(&lp, 0, d, Role::Sync), "D's sync random");
+    assert!(steps_at(&mut lp, 0, d).is_empty() || !steps_at(&mut lp, 0, d).keys().any(|e| lp.peers[0].engine.epochs(&d).unwrap().sync.current().contains(e)), "nothing published at the random epoch");
+    lp.sync_all().unwrap();
+    assert_eq!(head(&mut lp, 1, d), head(&mut lp, 0, d), "peer 1's head moved by D's rotation");
+    assert_ne!(head(&mut lp, 1, d), before);
 }
 
 /// D (minted with M, M with peer 0's node) granted read to peer 1's node, a holder outside M,
@@ -374,32 +358,34 @@ fn reads(lp: &mut LocalPeer, i: usize, d: Tid) -> Option<osis_base::Value> {
 }
 
 /// D's `keys.0` `derived` entries at peer `i`.
-fn named(lp: &mut LocalPeer, i: usize, d: Tid) -> std::collections::BTreeMap<ct::HistoryKey, ct::Derivation> {
+fn published(lp: &mut LocalPeer, i: usize, d: Tid) -> std::collections::BTreeMap<ct::HistoryKey, ct::Derivation> {
     lp.peers[i].engine.get_typed(&d, &ct::KEYS).unwrap().unwrap_or_default().derived
 }
 
-// spec/crypto.md §4 Re-box (Named epoch of M), Established: a grant of read on D to a holder
-// outside M boxes it at D's derived read and sync epochs and names their epoch of M; the holder,
-// holding none of M's secrets, establishes them by the names and reads D. No rotation of D.
+// spec/crypto.md §4 Derived epochs (Published), Established: a grant of read on D to a holder
+// outside M boxes it at D's derived read and sync epochs and publishes them, with D's derived
+// write epoch; the holder, holding none of M's secrets, establishes them by that and reads D. No
+// rotation of D.
 #[test]
-fn a_reader_outside_the_mint_admin_establishes_derived_epochs_by_their_names_spec_crypto_4() {
+fn a_reader_outside_the_mint_admin_establishes_published_epochs_spec_crypto_4() {
     let (mut lp, _, d) = read_outside(1);
-    let roles: BTreeSet<Role> = named(&mut lp, 0, d).keys().map(|k| k.role).collect();
-    assert_eq!(roles, BTreeSet::from([Role::Read, Role::Sync]), "the grant names its derived read and sync epochs");
+    let roles: BTreeSet<Role> = published(&mut lp, 0, d).keys().map(|k| k.role).collect();
+    assert_eq!(roles, BTreeSet::from([Role::Read, Role::Write, Role::Sync]), "the grant publishes the derived read, sync and write epochs");
     assert!(lp.peers[1].engine.epochs(&lp.peers[0].engine.core.mint_admin(&d).unwrap()).is_none_or(|e| !e.holds_any()), "peer 1 holds nothing of M");
     for r in [Role::Read, Role::Sync] {
-        assert!(derived_current(&lp, 1, d, r), "peer 1 counts D's derived {r:?} epoch established");
+        assert!(derived_current(&lp, 1, d, r), "peer 1 counts D's published {r:?} epoch established");
     }
     assert_eq!(reads(&mut lp, 1, d), Some(osis_base::Value::Int(1)));
+    let rotations = lp.peers[0].engine.commit_ids().into_iter().filter(|c| lp.peers[0].engine.writes_keyset(&d, c)).count();
+    assert_eq!(rotations, 0, "no rotation of D");
 }
 
-// spec/crypto.md §4 Derived epochs (Boxed), notes/epoch-derivation.md (shared
-// things pay per rotation of M): sharing D with one holder outside M, read or write, then writing
-// it, costs D one rotation, its write's to random (a derived write epoch is blocked once a holder
-// outside M holds sync, and is never boxed outside M); read and sync stay derived.
+// spec/crypto.md §4 Derived epochs (Boxed, Published), notes/epoch-derivation.md (what sharing
+// costs): sharing D with a reader outside M rotates nothing (its write epoch published); with a
+// writer, D's write rotates random first, alone. Read and sync stay derived.
 #[test]
-fn sharing_outside_the_mint_admin_costs_one_write_rotation_spec_crypto_4() {
-    for role in [Role::Read, Role::Write] {
+fn sharing_outside_the_mint_admin_costs_a_write_rotation_for_a_writer_alone_spec_crypto_4() {
+    for (role, want) in [(Role::Read, 0), (Role::Write, 1)] {
         let mut lp = synced(2);
         let me = lp.peers[0].engine.tid();
         let p1 = lp.peers[1].engine.tid();
@@ -408,60 +394,82 @@ fn sharing_outside_the_mint_admin_costs_one_write_rotation_spec_crypto_4() {
         lp.peers[0].engine.grant(&d, &p1, &grant(role)).unwrap();
         write(&mut lp, 0, d, 1);
         let rotations = lp.peers[0].engine.commit_ids().into_iter().filter(|c| lp.peers[0].engine.writes_keyset(&d, c)).count();
-        assert_eq!(rotations, 1, "{role:?} granted outside M: D's write rotated random, alone");
-        assert!(!derived_current(&lp, 0, d, Role::Write) && derived_current(&lp, 0, d, Role::Read) && derived_current(&lp, 0, d, Role::Sync));
+        assert_eq!(rotations, want, "{role:?} granted outside M");
+        assert_eq!(derived_current(&lp, 0, d, Role::Write), role == Role::Read);
+        assert!(derived_current(&lp, 0, d, Role::Read) && derived_current(&lp, 0, d, Role::Sync));
     }
 }
 
-// spec/crypto.md §4 Re-box, spec/sync-store.md §3 (Head) (model depcarry `ReboxHead`, `ReboxFirst`):
-// M rotates, moving D's derived read and sync epochs; peer 0 re-boxes peer 1 there before it
-// writes, the re-box ahead of the write. Given the write first, peer 1 opens nothing of it;
-// given the re-box, it moves D's head by its names and reads the write.
+// spec/crypto.md §4 Derived epochs (Shared): M rotates read and sync, moving D's derived epochs at
+// peer 0, which peer 1, a reader outside M, lacks; peer 0's write first rotates them random (and
+// write, whose moved epoch is not published), ahead of the write, re-boxing nothing. Peer 1 reads
+// the write once it holds that rotation (wrapped under the moved epoch, which peer 1 lacks: it
+// takes it by its claim, spec/sync-store.md §3, which this harness stands in for by syncing).
 #[test]
-fn after_the_mint_admin_rotates_a_writer_re_boxes_outside_holders_before_it_writes_spec_crypto_4() {
+fn after_the_mint_admin_rotates_a_writer_rotates_shared_roles_random_before_it_writes_spec_crypto_4() {
     let (mut lp, m, d) = read_outside(1);
-    rotate_as(&mut lp, 0, m, &BTreeSet::from([Role::Read, Role::Sync]), &[]).unwrap();
+    let held = published(&mut lp, 0, d);
+    rotate_as(&mut lp, 0, m, &BTreeSet::from([Role::Read, Role::Sync, Role::Write]), &[]).unwrap();
     let ids = write(&mut lp, 0, d, 2);
-    let (rebox, w) = (ids[..ids.len() - 1].to_vec(), ids[ids.len() - 1]);
-    assert_eq!(rebox.len(), 1, "one re-box, ahead of the write");
-    let names = named(&mut lp, 0, d);
-    let at0 = lp.peers[0].engine.epochs(&d).unwrap();
-    for r in [Role::Read, Role::Sync] {
-        let cur = at0.role(r).current();
-        assert!(names.keys().any(|k| k.role == r && cur.contains(&osis_keys::aspects::from_schema(&k.epoch).unwrap())), "the re-box names D's moved {r:?} epoch");
+    let (rot, w) = (ids[..ids.len() - 1].to_vec(), ids[ids.len() - 1]);
+    assert_eq!(rot.len(), 1, "one rotation of D, ahead of the write");
+    assert!(lp.peers[0].engine.writes_keyset(&d, &rot[0]));
+    for r in [Role::Read, Role::Sync, Role::Write] {
+        assert!(!derived_current(&lp, 0, d, r), "D's {r:?} random");
     }
-    // as units carry them: each opens only by what the receiver holds
+    assert_eq!(published(&mut lp, 0, d), held, "nothing published");
     let wp = lp.sealed(0, &[w]).unwrap();
     lp.deliver_sealed(1, &wp).unwrap();
-    assert_eq!(reads(&mut lp, 1, d), Some(osis_base::Value::Int(1)), "the write is not read before its re-box");
-    let rp = lp.sealed(0, &rebox).unwrap();
-    lp.deliver_sealed(1, &rp).unwrap();
-    let at1 = lp.peers[1].engine.epochs(&d).unwrap();
-    for r in [Role::Read, Role::Sync] {
-        assert_eq!(at1.role(r).current(), at0.role(r).current(), "peer 1's current {r:?} epochs move with the re-box");
-    }
-    let heads = |lp: &mut LocalPeer, i: usize| lp.peers[i].engine.run(|tx| crate::per_unit::actors::head_of(tx, &d)).unwrap();
-    assert_eq!(heads(&mut lp, 1), heads(&mut lp, 0), "peer 1's head of D moved by the re-box");
-    // the write comes again after its re-box, as the log orders them
-    lp.deliver_sealed(1, &wp).unwrap();
-    assert_eq!(reads(&mut lp, 1, d), Some(osis_base::Value::Int(2)), "read once re-boxed");
+    assert_eq!(reads(&mut lp, 1, d), Some(osis_base::Value::Int(1)), "the write is not read before its rotation");
+    lp.sync_all().unwrap();
+    assert_eq!(reads(&mut lp, 1, d), Some(osis_base::Value::Int(2)), "read once rotated");
 }
 
-// spec/crypto.md §4 Re-box, spec/sync-store.md §3 (Head) (model depcarry `E_split`: without the
-// names, a holder keeping D only never learns its head moved): peer 1's node keeps D unread at
-// sync; after M rotates sync and peer 0 re-boxes it, peer 1's head of D is peer 0's.
+// spec/crypto.md §4 Derived epochs (Published: judged outside M as a random epoch boxed to M),
+// permissions "No taking back" (models depjoint and depcarry `C_f1`, control `E_f1stale`): D
+// minted with M; peer 2 reads M, so derives D's epochs; peer 1 writes D outside M. Peer 0
+// removes peer 2 from M, rotating M. Once M's new keyset reaches peer 1, D's published epochs
+// are stale there: peer 1 rotates D random before it writes, and peer 2, as it stood before its
+// removal (M's old secrets in hand), opens nothing peer 1 writes after.
 #[test]
-fn a_store_outside_the_mint_admin_moves_its_head_by_the_re_box_spec_sync_store_2() {
-    let (mut lp, m, d) = store_outside(2);
-    let heads = |lp: &mut LocalPeer, i: usize| lp.peers[i].engine.run(|tx| crate::per_unit::actors::head_of(tx, &d)).unwrap();
-    let before = heads(&mut lp, 0);
-    assert_eq!(heads(&mut lp, 1), before);
-    rotate_as(&mut lp, 0, m, &BTreeSet::from([Role::Sync]), &[]).unwrap();
-    assert!(!lp.role_duties(0).unwrap().is_empty(), "peer 0 re-boxes the store");
+fn an_outside_writer_stops_writing_to_a_party_removed_from_the_mint_admin_spec_crypto_4() {
+    let mut lp = synced(3);
+    let tids: Vec<Tid> = (0..3).map(|i| lp.peers[i].engine.tid()).collect();
+    let m = lp.peers[0].engine.new_actor(tids[0]).unwrap();
+    let d = thing(&mut lp, 0, m);
+    for t in [m, d] {
+        lp.hold(t);
+    }
+    lp.peers[0].engine.grant(&m, &tids[2], &grant(Role::Read)).unwrap();
+    lp.peers[0].engine.grant(&d, &tids[1], &grant(Role::Write)).unwrap();
+    write(&mut lp, 0, d, 1);
     lp.sync_all().unwrap();
-    let after = heads(&mut lp, 0);
-    assert_ne!(after, before, "D's head moved with M");
-    assert_eq!(heads(&mut lp, 1), after, "the store's head moved by the re-box");
+    assert_eq!(reads(&mut lp, 2, d), Some(osis_base::Value::Int(1)), "peer 2 reads D through M");
+    assert!(derived_current(&lp, 1, d, Role::Read), "peer 1 holds D's published read epoch");
+    let stale = lp.peers[2].copy().unwrap();
+    lp.peers[0].engine.lower(&m, &crate::flows::Lowering { holder: tids[2], new: None, retain: None }).unwrap();
+    lp.sync_all().unwrap();
+    let before = lp.peers[1].engine.commit_ids();
+    write(&mut lp, 1, d, 2);
+    let later = since(&lp, 1, &before);
+    let w = *later.last().unwrap();
+    assert!(later.iter().any(|c| lp.peers[1].engine.writes_keyset(&d, c)), "peer 1 rotates D before it writes");
+    assert!(!derived_current(&lp, 1, d, Role::Read), "peer 1 writes under a random read epoch");
+    let l = lp.sealed(1, &later).unwrap();
+    lp.peers.push(stale);
+    assert!(lp.deliver_sealed(3, &l).unwrap().contains(&w), "the removed party opens peer 1's write");
+}
+
+// spec/sync-store.md §3 (Step key: one formula; model depcarry `C_f2share`, control `E_f2share`):
+// peer 1, a reader of D outside M, computes the step secret of D's published derived sync epoch
+// from D's own secrets and its claim epoch, matching the published step key: so its grant by
+// may-grant carries a real claim for its grantee.
+#[test]
+fn a_reader_outside_the_mint_admin_computes_the_published_step_secret_spec_sync_store_3() {
+    let (mut lp, _, d) = read_outside(1);
+    let (at, key) = derived_step(&mut lp, d);
+    assert_eq!(steps_at(&mut lp, 1, d).get(&at), Some(&key), "the step key published");
+    assert_eq!(lp.peers[1].engine.core.step_secret(&d, &at).map(|s| s.public()), Some(key), "peer 1 computes the step secret");
 }
 
 // spec/crypto.md §4 Boxes (a grant writes the history box at each epoch it boxes, derived ones

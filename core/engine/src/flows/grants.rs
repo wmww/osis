@@ -14,7 +14,7 @@ use osis_keys::{Departure, ROLES, box_holder, roles_up_to};
 
 use osis_perm::{At, Grant as PermGrant};
 use osis_schema::core_types::{self as ct, Grant};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 /// A role-lowering grant write: `holder`'s new grant on the target (`None` removes it).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -176,8 +176,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
     }
     if let Some(w) = &boxes {
         put_secrets(&mut m, target, w, !admin)?;
-        super::put_steps(tx, &mut m, target, w, None)?;
-        super::put_named(tx, &mut m, target, w, &BTreeMap::new())?;
+        super::put_published(tx, &mut m, target, w)?;
     }
     #[cfg(test)]
     if let Some(w) = tx.core.junk_boxes.take() {

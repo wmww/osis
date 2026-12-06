@@ -105,23 +105,24 @@ impl Core {
         // counted: tests read how many views a change reruns
         osis_base::costs::count("epochs: view", 1);
         let record = self.link_key_epochs(tid).or_else(|| self.ix.secrets.get(tid).cloned());
-        // the mint admin's epochs `keys.0` names stand for those whose secrets are not held
-        // (spec/crypto.md §4 Re-box)
-        let named = self.ix.named.get(tid).filter(|_| self.mint_admin(tid).is_some()).map(|n| ActorEpochs::named_base(base, n));
-        let base = match &named {
-            Some(b) => b.as_ref(),
-            None => base,
-        };
-        if record.is_none() && base.is_none() {
+        // through the mint admin (a current secret of it held), the derived epochs follow its epochs;
+        // outside it, they are the published ones alone, which its rotations never move
+        // (spec/crypto.md §4 Derived epochs, Published)
+        let through = base.filter(|b| b.holds_a_current());
+        let published = self.ix.published.get(tid).filter(|_| through.is_none() && self.mint_admin(tid).is_some());
+        if record.is_none() && through.is_none() && published.is_none() {
             return None;
         }
         let mut e = record.unwrap_or_default();
-        if let Some(b) = base {
-            e.add_derived(b, tid, |r| !self.record_grant_gives(tid, r) && !self.record_grant_leaving(tid, r), |r| crate::rotation::may_derive(self, tid, r));
+        let lapsed = |r: Role| !self.record_grant_gives(tid, r) && !self.record_grant_leaving(tid, r);
+        match through {
+            Some(b) => e.add_derived(b, tid, lapsed, |r| crate::rotation::may_derive(self, tid, r)),
+            None => e.add_published(published.unwrap_or(&osis_keys::Published::new()), lapsed),
         }
         e.establish(&self.names_held(tid));
-        if let Some(b) = base {
-            e.settle_derived(b);
+        match through {
+            Some(b) => e.settle_derived(b),
+            None => e.settle_published(published.unwrap_or(&osis_keys::Published::new())),
         }
         crate::rotation::floors::set(self, tid, &mut e);
         crate::rotation::members::set_foreign(self, tid, &mut e);

@@ -61,7 +61,8 @@ pub struct Recipient {
     pub role: Role,
     pub keys: HolderKeys,
     pub floor: u64,
-    /// It derives the thing's derived epochs (its mint admin): boxed none of them (`boxed_to`).
+    /// Boxed no derived epoch (`boxed_to`): the mint admin, whose holders derive them, or any
+    /// holder by a re-seal.
     pub derives: bool,
 }
 
@@ -167,10 +168,9 @@ pub struct Carried {
 pub type LeftOut = BTreeMap<Role, BTreeMap<Tid, BTreeMap<Epoch, BTreeSet<osis_base::CommitId>>>>;
 
 /// The roles a rotation makes derived (`rotate_leaving_out`), each with the mint admin's epoch and
-/// secret it derives from; the mint admin, whose holders derive them, is boxed none of them.
+/// secret it derives from; boxed to nobody.
 #[derive(Clone, Debug, Default)]
 pub struct Derive {
-    pub mint_admin: Option<Tid>,
     pub roles: BTreeMap<Role, (Epoch, Secret32)>,
 }
 
@@ -383,8 +383,9 @@ pub fn rotate_leaving_out(thing: &Tid, roles: &BTreeSet<Role>, held: &ActorEpoch
     for m in holders {
         // the boxing rule (spec/crypto.md §4): at a read epoch of floor at least the holder's
         let allowed = |x: &&Rotated| !held.role(x.role).has_floors() || floors.get(&x.role).is_some_and(|f| *f >= m.floor);
-        // a derived new epoch as `boxed_to` says
-        let derived = |x: &&Rotated| derive.roles.contains_key(&x.role) && (x.role == Role::Write || m.derives || derive.mint_admin == Some(m.holder));
+        // a derived new epoch boxed to nobody (spec/crypto.md §4 Derived epochs, Boxed: May
+        // derive leaves no holder outside the mint admin at the role)
+        let derived = |x: &&Rotated| derive.roles.contains_key(&x.role);
         let items: Vec<Item> = rotated.iter().filter(|x| x.role <= m.role).filter(allowed).filter(|x| !derived(x)).map(|x| Item { role: x.role, epoch: x.epoch, secret: &x.secret }).collect();
         if !items.is_empty() {
             box_items(thing, m, &items, rng, &mut secrets)?;

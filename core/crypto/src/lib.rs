@@ -22,7 +22,7 @@ pub use boxes::{BoxForm, BoxItem, BoxSlot, Epoch, HistoryEntry, open_box, open_f
 pub use error::Error;
 pub use kem::{KEM_PUBLIC_LEN, KemPublicKey, KemSecret, MLKEM_CT_LEN, SEALED_OVERHEAD, X25519Secret, open_sealed, seal, seal_with};
 pub use keys::{creation_nonce, dedup_secret, delta_hash, link_hash, link_key_role_secret, link_tree_hash, piece_salt, RoleSecret, role_kem, signing_key, thing_role_secret, ZERO_SALT};
-pub use claim::{W_LEN, W_PAYLOAD_LEN, WPayload, claim_block_digest, claim_key, derived_step_secret, open_w, public_claim_key, public_w, read_public_w, seal_w, sign_claim_block, step_secret, verify_claim_block};
+pub use claim::{W_LEN, W_PAYLOAD_LEN, WPayload, claim_block_digest, claim_key, open_w, public_claim_key, public_w, read_public_w, seal_w, sign_claim_block, step_secret, verify_claim_block};
 pub use unit_keys::{RoleKey, role_key, role_key_seed, open_digest, proof_digest, sign_open, verify_open};
 pub use rng::{NodeRng, SeededRng};
 pub use secret::Secret32;

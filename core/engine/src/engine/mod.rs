@@ -635,14 +635,15 @@ indexes! {
     /// Per thing whose `actor.0` is held, whether it is an actor (spec/crypto.md §3 Actors;
     /// `apply::keys::refresh_actor`).
     pub actors: JMap<Tid, bool>,
-    /// Per thing, the step keys its current `keys.0` `steps` gives its derived sync epochs
-    /// (spec/crypto.md §3; `apply::keys::refresh_keys_state`): what a node holding no step
-    /// secret of such an epoch finds claims and answers Head by.
-    pub steps: JMap<Tid, BTreeMap<osis_crypto::Epoch, [u8; 32]>>,
-    /// Per thing, the named epochs of its mint admin its current `keys.0` `derived` gives
-    /// (spec/crypto.md §4 Re-box; `apply::keys::refresh_keys_state`): what a node holding none
-    /// of the mint admin's secrets of a role establishes its derived epochs by.
-    pub named: JMap<Tid, osis_keys::Named>,
+    /// Per thing, the step key and claim epoch its current `keys.0` `steps` gives each published
+    /// derived sync epoch (spec/crypto.md §3; `apply::keys::refresh_keys_state`): what its step
+    /// secret is computed by (`Core::step_secret`), and what a node holding no step secret
+    /// finds claims and answers Head by.
+    pub steps: JMap<Tid, BTreeMap<osis_crypto::Epoch, ([u8; 32], osis_crypto::Epoch)>>,
+    /// Per thing, the published derived epochs its current `keys.0` `derived` gives
+    /// (spec/crypto.md §4 Derived epochs, Published; `apply::keys::refresh_keys_state`): a node
+    /// outside its mint admin holds its derived epochs by them alone.
+    pub published: JMap<Tid, osis_keys::Published>,
     /// Held commits whose `keys.0` part on a thing wrote a keyset in its body, any validity
     /// (`records::OWN_SECRETS`): thing -> commits.
     pub keyset_parts: JSetMap<Tid, CommitId>,
