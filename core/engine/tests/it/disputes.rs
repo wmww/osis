@@ -273,6 +273,38 @@ fn a_grant_naming_the_other_sides_epoch_does_not_exist_spec_permissions_5_4() {
     assert!(f.lp.peers[3].engine.epochs(&f.t).is_none_or(|e| e.read.secret(&xa).is_none()), "a's epoch does not reach peer 3");
 }
 
+// spec/permissions.md §5.4 Filter (a filtered commit counts while its side stands, held or not):
+// at peer 3, on b's side, a's removal is filtered, and a's write under its epoch; both are let go
+// as no entry keeps them (a write that does not exist gives nothing held). c's grant
+// to d, boxed at the epoch that removal's rotation wrote, arrives after: it still does not exist,
+// across a reopen. Fails where a filtered commit no longer held filters nothing.
+#[test]
+fn a_filtered_commit_let_go_still_filters_what_names_it_spec_permissions_5_4() {
+    let mut f = fight(5);
+    let (w, r) = (f.w.clone(), f.r.clone());
+    let d = f.lp.peers[4].engine.tid();
+    send_carried(&mut f.lp, 0, 2, &r);
+    send_carried(&mut f.lp, 1, 2, &w);
+    send_carried(&mut f.lp, 1, 3, &w);
+    send_carried(&mut f.lp, 0, 3, &r);
+    // a's write under its removal's epoch does not exist at peer 3: let go like its removal
+    let x = crate::common::put(&mut f.lp, 0, f.t, &crate::common::REG, &crate::common::s("a's"));
+    send_carried(&mut f.lp, 0, 3, &[x]);
+    let removal: Vec<CommitId> = r.iter().copied().filter(|c| f.lp.peers[3].engine.header(c).is_some_and(|h| h.kind.is_role())).collect();
+    for c in removal.iter().chain([&x]) {
+        assert!(f.lp.peers[3].engine.release_entry(c).unwrap(), "let go at peer 3: {c:?}");
+    }
+    assert_eq!(admins(&f, 3), (false, true), "b's side");
+    let before = ids(&f.lp, 2);
+    f.lp.peers[2].engine.grant(&f.t, &d, &grant_of(Role::Write)).unwrap();
+    let g = new_ids(&f.lp, 2, &before);
+    send_carried(&mut f.lp, 2, 3, &g);
+    let role = |f: &Fight| f.lp.peers[3].engine.roster(&f.t).get(&d).map(|e| e.role);
+    assert_eq!(role(&f), Some(Role::Read), "c's grant names a's gone epoch");
+    f.lp.peers[3].engine.reload().unwrap();
+    assert_eq!(role(&f), Some(Role::Read), "across a reopen");
+}
+
 // spec/permissions.md §5.4 Filter: the closure starts from a contested part only where the walk
 // it was found in applies it. a removes b (r, rotating t); d holds r and writes under its epoch;
 // c, t's mint admin, never held r and removes a, its frontier not naming r, so c's removal drops

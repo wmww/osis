@@ -774,7 +774,7 @@ pub type CommitListeners = Arc<dyn Fn(&Tid) -> bool + Send + Sync>;
 /// are empty or small there).
 pub(crate) struct CoreMark {
     ix: IndexesMark,
-    sides: usize,
+    sides: (usize, usize),
     schemas: usize,
     written: usize,
     events: usize,
@@ -1600,6 +1600,11 @@ impl Core {
         &self.timelines
     }
 
+    /// What the sides filter out as the walk last read it, behind the held set or not.
+    pub(crate) fn filtered_raw(&self) -> &BTreeSet<CommitId> {
+        self.timelines.filtered()
+    }
+
     /// The first of `ids` the walk reads behind the index (`held::Timelines::behind`), uncounted.
     #[cfg(debug_assertions)]
     pub(crate) fn walk_behind<'a>(&self, ids: impl Iterator<Item = &'a CommitId>) -> Option<CommitId> {
@@ -1640,6 +1645,7 @@ impl Core {
                 crate::sides::after_update(self, &c);
             }
         }
+        crate::sides::settle(self);
     }
 
     /// Whether some validity waits for `rejudge_all`.
@@ -1723,7 +1729,7 @@ impl Core {
         let stale = (&self.stale_things, &self.stale_authors, &self.stale_under, &self.stale_commits, self.stale_all);
         [
             ("indexes", self.ix.mark() != m.ix),
-            ("sides", self.sides.journaled() > m.sides),
+            ("sides", self.sides.journaled() > m.sides.0 + m.sides.1),
             ("schemas", self.schemas.mark() != m.schemas),
             ("written", self.written.len() != m.written),
             ("events", self.events.queued() != m.events),
@@ -1751,7 +1757,7 @@ impl Core {
     /// a failed read keeps them). The timelines follow the restored held set. Each field's class
     /// is listed in `rollback_classes`.
     pub(crate) fn rollback_to(&mut self, m: CoreMark) {
-        let sides_back = self.sides.journaled() > m.sides;
+        let sides_back = self.sides.journaled() > m.sides.0 + m.sides.1;
         self.sides.rollback_to(m.sides);
         if self.changed_since(&m) {
             // the node closure's follower, if it acted on what goes back (`sync::units::Follow`)
@@ -2484,8 +2490,8 @@ impl Core {
     pub(crate) fn take_meta(&mut self, id: &CommitId) -> Option<Meta> {
         let m = self.ix.commits.remove(id)?;
         self.ix.held.touch_commit(*id);
-        // the sides taken in its disputes go with it
-        crate::sides::forget_commit(self, id);
+        // the sides taken in its disputes go with it; filtered, it stays out as gone
+        crate::sides::forget_commit(self, id, m.view.kind.is_role());
         osis_base::costs::count("meta: parts indexed", m.view.aspects.len() as u64);
         self.note_kept(id, &m);
         let had = missing_of(&m);

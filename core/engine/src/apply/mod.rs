@@ -1975,14 +1975,16 @@ impl Engine {
     /// No entry in the sync store names a blob of commit `id` any more (sync's
     /// `store::follow::release`, or a test standing in for it): that carrier goes, and with its
     /// last carrier its pending copy (`carriers`). Another's held role commit giving nothing held
-    /// (`Meta::gives`, `Core::judge_gives`: none of its grant writes kept)
-    /// goes as never received, fetched again where present once needed, so what one peer brings
-    /// of it is bounded by that peer's budget alone, at a reader as at a store
-    /// (spec/permissions.md §5.4 What a node keeps). Whether it went.
+    /// (`Meta::gives`, `Core::judge_gives`: none of its grant writes kept), and any commit that
+    /// does not exist here (its own too: spec/permissions.md §5.4 Filter), goes as never received,
+    /// fetched again where present once needed, so what one peer brings of it is bounded by that
+    /// peer's budget alone, at a reader as at a store (spec/permissions.md §5.4 What a node
+    /// keeps); a filtered role commit stays out as gone (`sides::forget_commit`). Whether it went.
     pub fn release_entry(&mut self, id: &CommitId) -> Result<bool> {
         if !self.core.ix.pending.contains_key(id) {
             let me = self.core.tid();
-            if !self.core.ix.commits.get(id).is_some_and(|m| m.view.kind.is_role() && !m.gives() && m.view.signer != me) || self.core.ix.unresolved.contains(id) {
+            let filtered = self.core.timelines().filtered().contains(id);
+            if !self.core.ix.commits.get(id).is_some_and(|m| !m.gives() && (filtered || m.view.kind.is_role() && m.view.signer != me)) || self.core.ix.unresolved.contains(id) {
                 return Ok(false);
             }
             let id = *id;

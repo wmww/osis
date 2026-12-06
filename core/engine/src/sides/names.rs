@@ -38,14 +38,14 @@ pub enum Name {
     Names(Mark),
 }
 
-fn mark_to(m: Mark) -> Value {
+pub(crate) fn mark_to(m: Mark) -> Value {
     match m {
         Mark::Epoch(t, e) => Value::List(vec![Value::Int(0), Value::Bytes(t.as_bytes().to_vec()), e.to_wire()]),
         Mark::Salt(t, s) => Value::List(vec![Value::Int(1), Value::Bytes(t.as_bytes().to_vec()), Value::Bytes(s.to_vec())]),
     }
 }
 
-fn mark_from(v: &Value) -> Option<Mark> {
+pub(crate) fn mark_from(v: &Value) -> Option<Mark> {
     let Value::List(f) = v else { return None };
     let tid = |b: &[u8]| Some(Tid::from_bytes(b.try_into().ok()?));
     match f.as_slice() {
@@ -185,11 +185,15 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
 pub(crate) fn naming(core: &Core, id: &CommitId, gone: &BTreeSet<CommitId>) -> Vec<CommitId> {
     let set = |n: &Name| core.ix.namers.get(n).into_iter().flatten().copied();
     let mut out: BTreeSet<CommitId> = set(&Name::Commit(*id)).collect();
-    for n in core.ix.names.get(id).into_iter().flatten() {
-        if let Name::Writes(m) = n
-            && set(n).all(|w| w == *id || gone.contains(&w))
-        {
-            out.extend(set(&Name::Names(*m)));
+    // a commit no longer held writes the marks noted when it went (`Sides::gone`)
+    let held = core.ix.names.get(id).into_iter().flatten().filter_map(|n| if let Name::Writes(m) = n { Some(*m) } else { None });
+    let marks: Vec<Mark> = match core.sides.gone_marks(id) {
+        Some(ms) if !core.ix.names.contains_key(id) => ms.to_vec(),
+        _ => held.collect(),
+    };
+    for m in marks {
+        if set(&Name::Writes(m)).all(|w| w == *id || gone.contains(&w)) {
+            out.extend(set(&Name::Names(m)));
         }
     }
     out.remove(id);

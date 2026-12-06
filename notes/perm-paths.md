@@ -128,7 +128,7 @@ What the engine reads short of spec/permissions.md, each to finish against the m
 - the engine places a grant write among its own commit's by the grants of its own thing's stated path alone, where the walk reads those of every thing the commit writes (a record grant down to another thing written: issues/stated-path-wait-order.md);
 - a by-commit purge item is read as naming nothing (the engine names its own targets; only the request's right is the walk's), `signers_could` reads possible admins and writers, not `Paths::could_hold`;
 - the list (§5.1): the frontier leaves out no commit with grant-class parts that would end the lowering's authority, and the writer's check (`flows::grants::lower_in`, `usable_role_now`) reads the walk without the lowering sided with, so a removed admin cannot write its counter-removal (sides side with its own lowering all the same: `sides::tests`);
-- sides: "cannot stand beside" and "the counter-removal is told" are not read; held first is judged only for the update's disputes (issues/held-first-only-at-disputes.md); `Engine::disputes` clones the timeline per call;
+- sides: held first is judged only for the update's disputes (issues/held-first-only-at-disputes.md); `Engine::disputes` clones the timeline per call;
 - `rotation::members::keyless_in` runs over the whole timeline at every grant change;
 - `Timelines::get`/`path_now` stamp the whole timeline (coarser memo invalidation than per component).
 

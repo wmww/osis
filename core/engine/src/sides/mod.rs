@@ -51,17 +51,25 @@ enum Rec2 {
     Side(Side),
 }
 
-/// The sides and held-first marks per lowering (R, holder), journaled (`Engine::run` persists
-/// them when the transaction changed any).
+/// The sides and held-first marks per lowering (R, holder), and the filtered role commits this
+/// node no longer holds with the marks their rotations wrote (`gone`), journaled (`Engine::run`
+/// persists them when the transaction changed any).
 #[derive(Clone, Default)]
 pub struct Sides {
     map: JMap<(WriteId, Holder), Rec2>,
+    /// Filtered while the sides stand, then forgotten (spec/permissions.md §5.4 Filter: a filtered
+    /// commit counts while its side stands, held or not): what names one, or a mark it alone
+    /// wrote, stays out. Only role commits are kept here: nothing names another commit.
+    gone: JMap<CommitId, Vec<names::Mark>>,
+    /// `gone` changed in an unindexing: the walk takes the sides at the next update (`settle`).
+    due: bool,
 }
 
 impl Sides {
     pub(crate) fn decode(bytes: &[u8]) -> Result<Sides> {
         let bad = || Error::Corrupt("sides");
-        let Some(Value::List(items)) = Value::from_bytes(bytes) else { return Err(bad()) };
+        let Some(Value::List(top)) = Value::from_bytes(bytes) else { return Err(bad()) };
+        let [Value::List(items), Value::List(gone_items)] = top.as_slice() else { return Err(bad()) };
         let mut map = JMap::default();
         for it in items {
             let Value::List(f) = it else { return Err(bad()) };
@@ -77,7 +85,16 @@ impl Sides {
             }
         }
         map.commit();
-        Ok(Sides { map })
+        let mut gone = JMap::default();
+        for it in gone_items {
+            let Value::List(f) = it else { return Err(bad()) };
+            let [Value::Bytes(c), Value::List(ms)] = f.as_slice() else { return Err(bad()) };
+            let c = CommitId(c.as_slice().try_into().map_err(|_| bad())?);
+            let ms = ms.iter().map(|m| names::mark_from(m).ok_or_else(bad)).collect::<Result<Vec<_>>>()?;
+            gone.insert(c, ms);
+        }
+        gone.commit();
+        Ok(Sides { map, gone, due: false })
     }
 
     fn encode(&self) -> Vec<u8> {
@@ -86,7 +103,8 @@ impl Sides {
             Rec2::Side(s) => i64::from(s.with) | i64::from(s.chosen) << 1,
         };
         let items: Vec<Value> = self.map.iter().map(|((w, m), r)| Value::List(vec![Value::Bytes(w.0 .0.to_vec()), Value::Int(i64::from(w.1)), m.to(), Value::Int(flags(r))])).collect();
-        Value::List(items).to_bytes()
+        let gone: Vec<Value> = self.gone.iter().map(|(c, ms)| Value::List(vec![Value::Bytes(c.0.to_vec()), Value::List(ms.iter().map(|m| names::mark_to(*m)).collect())])).collect();
+        Value::List(vec![Value::List(items), Value::List(gone)]).to_bytes()
     }
 
     /// The sides as the walk takes them.
@@ -99,7 +117,13 @@ impl Sides {
                 Rec2::First => false,
             };
         }
+        out.gone = self.gone.keys_held().copied().collect();
         out
+    }
+
+    /// The marks gone commit `c`'s rotation wrote (`None`: not gone).
+    pub(crate) fn gone_marks(&self, c: &CommitId) -> Option<&[names::Mark]> {
+        self.gone.get(c).map(Vec::as_slice)
     }
 
     /// The side recorded in dispute (R, holder).
@@ -125,12 +149,16 @@ impl Sides {
 
     /// The journals' lengths (`Core::rollback_to`).
     pub(crate) fn journaled(&self) -> usize {
-        self.map.journaled()
+        self.map.journaled() + self.gone.journaled()
     }
 
     /// Whether the running transaction changed a side.
     fn changed(&self) -> bool {
-        self.map.changed()
+        self.map.changed() || self.gone.changed()
+    }
+
+    fn is_empty(&self) -> bool {
+        self.map.is_empty() && self.gone.keys_held().next().is_none()
     }
 }
 
@@ -140,19 +168,21 @@ fn first_of(c: &CommitId) -> (WriteId, Holder) {
 }
 
 impl Journaled for Sides {
-    type Mark = usize;
+    type Mark = (usize, usize);
     fn commit(&mut self) {
         self.map.commit();
+        self.gone.commit();
     }
-    fn mark(&mut self) -> usize {
-        self.map.mark()
+    fn mark(&mut self) -> (usize, usize) {
+        (self.map.mark(), self.gone.mark())
     }
-    fn rollback_to(&mut self, m: usize) {
-        self.map.rollback_to(m);
+    fn rollback_to(&mut self, m: (usize, usize)) {
+        self.map.rollback_to(m.0);
+        self.gone.rollback_to(m.1);
     }
     #[cfg(test)]
     fn contents(&self) -> String {
-        self.map.contents()
+        format!("{}{}", self.map.contents(), self.gone.contents())
     }
 }
 
@@ -227,14 +257,29 @@ fn feed(core: &mut Core) {
 }
 
 /// Commit `c` is forgotten: the sides and marks recorded of its lowerings go with it (a side's
-/// owner is its removal R; a node holding R again judges its side as one that never held it).
-pub(crate) fn forget_commit(core: &mut Core, c: &CommitId) {
+/// owner is its removal R; a node holding R again judges its side as one that never held it),
+/// and with a side the gone commits (`Sides::gone`: the filter is read again from what is held).
+/// A filtered role commit stays out as gone, with the marks its rotation wrote. Runs before its
+/// names leave (`names::unindex`).
+pub(crate) fn forget_commit(core: &mut Core, c: &CommitId, role: bool) {
     let gone: Vec<(WriteId, Holder)> = core.sides.map.range(first_of(c)..).take_while(|(k, _)| k.0 .0 == *c).map(|(k, _)| *k).collect();
     let sided = gone.iter().any(|k| core.sides.get(k.0, k.1).is_some());
     for k in gone {
         core.sides.map.remove(&k);
     }
     if sided {
+        core.sides.gone.retain(|_, _| false);
+        core.sides.due = true;
+    } else if role && core.filtered_raw().contains(c) {
+        let marks = core.ix.names.get(c).into_iter().flatten().filter_map(|n| if let names::Name::Writes(m) = n { Some(*m) } else { None }).collect();
+        core.sides.gone.insert(*c, marks);
+        core.sides.due = true;
+    }
+}
+
+/// After the walk took an update: the sides an unindexing changed (`forget_commit`).
+pub(crate) fn settle(core: &mut Core) {
+    if std::mem::take(&mut core.sides.due) {
         feed(core);
     }
 }
@@ -244,7 +289,7 @@ pub(crate) fn persist(tx: &mut Tx<'_>) -> Result<()> {
     if !tx.core.sides.changed() {
         return Ok(());
     }
-    if tx.core.sides.map.is_empty() {
+    if tx.core.sides.is_empty() {
         tx.txn.remove_local(records::SIDES, osis_store::Shred::No)?;
     } else {
         let bytes = tx.core.sides.encode();
@@ -310,6 +355,8 @@ impl crate::engine::Engine {
                 }
             }
             tx.core.sides.set(w, holder, Side { with, chosen: true });
+            // the filter is read again from what is held: what is gone stays out no longer
+            tx.core.sides.gone.retain(|_, _| false);
             tx.core.judge_gives([commit]);
             feed(tx.core);
             crate::apply::atomic::rejudged(tx, true)?;
