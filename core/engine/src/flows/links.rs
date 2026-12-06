@@ -221,10 +221,27 @@ impl Engine {
         let me = self.core.tid();
         let mint = self.mint_admin(k);
         let grants: Vec<(Tid, osis_perm::Grant)> = self.core.timelines().get(k).map(|tl| tl.edges_at(None).holders(k).map(|(h, e)| (*h, *e)).collect()).unwrap_or_default();
-        let ours: Vec<(Tid, osis_perm::Grant)> = grants.into_iter().filter(|(h, _)| Some(*h) != mint && self.core.created(h).is_none_or(|r| r.link_target() != Some(*k)) && (*h == me || self.core.role_now(&me, h) == Some(Role::Admin))).collect();
+        let ours: Vec<(Tid, osis_perm::Grant)> = grants.into_iter().filter(|(h, _)| Some(*h) != mint && self.core.created(h).is_none_or(|r| r.link_key_of() != Some(*k)) && (*h == me || self.core.role_now(&me, h) == Some(Role::Admin))).collect();
         self.core.time.at(|now| {
             let alive = ours.iter().find(|(_, e)| e.alive_at(Some(super::ts_at(now)))).map(|(h, _)| *h);
             (alive, ours.iter().filter_map(|(_, e)| e.until).map(|u| u.0).filter(|u| *u > now).min())
+        })
+    }
+
+    /// Whether a join of link's thing `k` granting a joiner this node acts as (as `joiner_of`
+    /// finds it) is held while its link key L's grant on `k` is lowered with no explicit write
+    /// since: an unfinalized single-use race, whose finalization may still make that join stand
+    /// (spec/permissions.md §7 First contact, Finalized). The redeemer keeps the link's peers
+    /// meanwhile, so the finalization reaches it.
+    pub fn join_unsettled(&mut self, k: &Tid) -> bool {
+        let me = self.core.tid();
+        let core = &self.core;
+        let Some(tl) = core.timelines().get(k) else { return false };
+        let joiner = |h: &Tid| *h == me || core.role_now(&me, h) == Some(Role::Admin);
+        core.on_thing(k).filter_map(|c| tl.role_commit(&c)).any(|mc| {
+            core.created(&mc.signer).is_some_and(|r| r.link_key_of() == Some(*k))
+                && mc.ops.iter().any(|o| o.target == *k && o.grant.is_some() && o.holder.thing().is_some_and(|h| h != mc.signer && joiner(&h)))
+                && tl.lowered_unaudited(&mc.signer, k)
         })
     }
 

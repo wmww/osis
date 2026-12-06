@@ -12,7 +12,8 @@
 //! is unfollowed and L forgotten (spec/permissions.md §7), its peers kept as dial hints (rows
 //! `p/`, no seed) while the account holds K by a grant (`Engine::joined_link`; so too for a
 //! link forgotten because a sibling joined), which is while the account reads the target through
-//! K. So a redeem dropped or a restart before
+//! K, or while its join may still come to stand (`Engine::join_unsettled`: a single-use race lost
+//! by its own view, which the sharer's finalization may flip and must reach it to). So a redeem dropped or a restart before
 //! the join reached the sharer's node still completes (`redeem-dropped-before-delivery`).
 //!
 //! One rule says whether there is anything to write: the account holding K by a grant
@@ -170,7 +171,8 @@ pub struct Redemptions {
     /// Links forgotten while the account holds K by a grant, locators whose target is held, and
     /// offers taken: their peers stay
     /// dial hints (rows `p/`) while a joiner this node acts as holds the thing by a grant
-    /// (`Engine::joiner_of`, spec/permissions.md §7 First contact).
+    /// (`Engine::joiner_of`, spec/permissions.md §7 First contact), or its join may still come
+    /// to stand (`Engine::join_unsettled`).
     kept: Effects<Tid, bool>,
 }
 
@@ -393,7 +395,7 @@ impl Redemptions {
         }
         for k in self.kept.due() {
             let engine = &mut *h.engine;
-            let Some((_, false)) = self.kept.settle(&k, || engine.joiner_of(&k).is_some()) else { continue };
+            let Some((_, false)) = self.kept.settle(&k, || engine.joiner_of(&k).is_some() || engine.join_unsettled(&k)) else { continue };
             self.kept.unwant(&k);
             self.hints.remove(&k);
             h.store.with_tx(|t| t.remove_local(&peers_key(&k), Shred::No))?;
@@ -403,11 +405,12 @@ impl Redemptions {
     }
 
     /// Stops redeeming link K: unfollowed, L and the kept link forgotten (spec/permissions.md §7).
-    /// Its peers stay dial hints while the account holds K by a grant (`kept`), else go.
+    /// Its peers stay dial hints while the account holds K by a grant or its join may still come
+    /// to stand (`kept`), else go.
     fn forget(&mut self, h: &mut Here<'_>, k: &Tid) -> Result<()> {
         let peers = self.pending.remove(k).map(|p| link_hints(&p.link)).unwrap_or_default();
         h.engine.unfollow_link(k);
-        let keep = !peers.is_empty() && h.engine.joined_link(k);
+        let keep = !peers.is_empty() && (h.engine.joined_link(k) || h.engine.join_unsettled(k));
         let row = encode_peers(&peers);
         h.store.with_tx(|t| {
             t.remove_local(&row_key(k), Shred::Yes)?;

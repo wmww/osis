@@ -478,8 +478,8 @@ fn a_link_is_redeemed_at_a_node_keeping_t_and_k_unread_spec_permissions_7() {
 /// redeems node 0's single-use link first, cut off from node 0; node 1 later, its join reaching
 /// node 0, then hears node 2's join and loses by its view. Node 0, holding node 1's join alone,
 /// finalizes: its frontier drops node 2's. Then every node is reachable again, and run to quiet.
-/// Node 1 lost its role, and the sharer's dial hint with it: node 1 meets node 0 again only by
-/// discovery here. Returns the world, the link, node 1's and node 2's accounts.
+/// Node 1 lost its role, but its join may still stand, so it keeps dialing the sharer
+/// (`Engine::join_unsettled`). Returns the world, the link, node 1's and node 2's accounts.
 fn race_flipped() -> (World, ShareLink, osis_base::Tid, osis_base::Tid) {
     let mut w = three_nodes();
     let (p0, a0, a1, a2) = (w.node(0).profile.unwrap(), w.node(0).account.unwrap(), w.node(1).account.unwrap(), w.node(2).account.unwrap());
@@ -505,15 +505,14 @@ fn race_flipped() -> (World, ShareLink, osis_base::Tid, osis_base::Tid) {
     assert!(!w.engine(1).roster(&link.k).contains_key(&a1), "node 1 lost by its view");
     w.write(0, |e| e.finalize_link(&link.k, &l)).unwrap();
     w.heal();
-    w.discover(1, 0);
-    w.discover(2, 0);
     w.run();
     (w, link, a1, a2)
 }
 
-// spec/permissions.md §7 (Single use), §5.1, §3 (No secret taken back): the flipped race's
-// winner, which dropped K's secrets and units as a void grant's holder, holds its grant once the
-// finalization arrives, fetches what it dropped and reads K again (`race_flipped`).
+// spec/permissions.md §7 (Single use; First contact), §5.1, §3 (No secret taken back): the
+// flipped race's winner, which dropped K's secrets and units as a void grant's holder, kept the
+// link's peers, so the finalization reaches it; it holds its grant, fetches what it dropped and
+// reads K again (`race_flipped`).
 #[test]
 fn a_single_use_race_flipped_by_the_finalization_reads_again_spec_permissions_7() {
     let (mut w, link, a1, a2) = race_flipped();
