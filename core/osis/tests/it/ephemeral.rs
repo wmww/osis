@@ -43,7 +43,7 @@ fn write_and_watch_without_commit_spec_data_model_2() {
     let made = commit_with(&db, |w| w.create_held_with_admin(crate::common::home(&db)).map(drop));
     let win = db.engine(|e| e.header(&made.stamp.id.raw())).unwrap().aspects.iter().find(|a| a.ak.as_str() == "created.0").unwrap().tid;
     let c = db.created(win).unwrap().unwrap();
-    // a record alone acts for its signer (spec/commits.md §2)
+    // a record alone acts for its author (spec/commits.md §2)
     assert_eq!((c.id, c.ts(), c.author), (made.stamp.id, made.ts(), db.author()), "a new thing is durable");
     let before = durable_marks(&db);
     let mut w = db.write();
@@ -135,11 +135,11 @@ fn rights_through_mint_admin_spec_permissions_1() {
     deliver(&a, &b);
     assert_eq!(b.role_on(t).unwrap(), None);
     let before = durable_marks(&b);
-    // a thing minted with another actor's thing as admin
+    // a thing minted with another's thing as admin
     let mut w = b.write();
     w.create_held_with_admin(t).unwrap();
     assert!(matches!(w.commit(), Err(Error::Permission { .. })));
-    // ephemeral data on another actor's durable thing
+    // ephemeral data on another's durable thing
     let mut w = b.write();
     w.at(t, untyped("app:cursor+.0")).set(&Value::Int(1)).unwrap();
     assert_eq!(w.commit(), Err(Error::Permission { tid: t, needs: Role::Write }));

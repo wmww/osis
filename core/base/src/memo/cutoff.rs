@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 /// One derivation per key, kept as a stamped row (`Stamped`) and derived again (`Effects`) when
 /// what it read moved: a reader of a key depends on its row alone, so a key whose inputs move
-/// often to the same answer (an actor's whole timeline, read for one yes or no) moves none of its
+/// often to the same answer (a thing's whole timeline, read for one yes or no) moves none of its
 /// readers. A key is followed from its first `get_in` on. Brought up to date at each `get_in`
 /// (every key due, not only the one asked) and `refresh_in`. No reader holds over a row not yet
 /// brought up to date: the rows' stamps are linked to the cutoff (`Lazy`), so a read of a row

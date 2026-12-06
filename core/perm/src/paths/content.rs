@@ -1,4 +1,4 @@
-//! Content (draft §5.2): a delta's validity derived at read from the walk's per-grant state,
+//! Content (spec/permissions.md §5.2): a delta's validity derived at read from the walk's per-grant state,
 //! its first points and what names the delta (notes/perm-paths.md, Step 3b design).
 //! Delta facts are read through the `Store` seam the engine backs with its store index
 //! (notes/perm-paths.md, The delta-facts seam); in memory stay only role commits' facts and the
@@ -24,7 +24,7 @@ pub struct Fact {
     pub id: WriteId,
     pub ts: Ts,
     pub signer: Tid,
-    /// The start of its `ts` (draft §5.2 Position).
+    /// The start of its `ts` (spec/permissions.md §5.2 Position).
     pub pos: Key,
     pub on: Tid,
     pub aspect: Ak,
@@ -87,7 +87,7 @@ fn name_key(f: &Fact) -> Option<NameKey> {
     Some((f.on, (names != Names::Destroy).then(|| f.aspect.clone()), names))
 }
 
-/// What a delta's purge asks of the requests naming it (draft §6 The right): one holding admin
+/// What a delta's purge asks of the requests naming it (spec/permissions.md §6 The right): one holding admin
 /// (any purge-by); one holding write (`writer`); one holding write whose chain holds this purge
 /// author (`author_or_admin`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -609,7 +609,7 @@ impl<S: Store> Facts<S> {
     }
 
     /// The commits a list names `d` by: its own, and those of the snapshots on its thing and
-    /// aspect carrying it (draft §5.2 Copies).
+    /// aspect carrying it (spec/permissions.md §5.2 Copies).
     fn named_as(&self, d: &Fact, counts: &mut Counts) -> Vec<CommitId> {
         let mut commits = vec![d.commit()];
         for s in self.carriers(&d.commit()) {
@@ -639,7 +639,7 @@ impl<S: Store> Facts<S> {
         })
     }
 
-    /// The grant writes answering `d` (draft §5.2 Content): those whose frontier names its commit,
+    /// The grant writes answering `d` (spec/permissions.md §5.2 Content): those whose frontier names its commit,
     /// and with `addenda` the removal parts a valid addendum naming it vouches against. Each answers its own cut alone (`stands`).
     fn answered(&self, tl: &Walk, d: &Fact, addenda: bool, counts: &mut Counts) -> BTreeSet<WriteId> {
         let mut out = BTreeSet::new();
@@ -659,7 +659,7 @@ impl<S: Store> Facts<S> {
         out
     }
 
-    /// Whether `d` stands for `r` against every cut of its path below `r` (draft §5.2 Content):
+    /// Whether `d` stands for `r` against every cut of its path below `r` (spec/permissions.md §5.2 Content):
     /// per hop, every cut ordered at or after it (read: as `holds_role`) is answered, and the hop
     /// gives `r` just before it, or its last write before it is an answered cut that the hop gave
     /// `r` just before, read at `d`'s `ts`. A cut's answer speaks for that cut alone: valid as if
@@ -694,7 +694,7 @@ impl<S: Store> Facts<S> {
             && !self.store.of_commit(&d.commit(), None).iter().any(|id| self.store.get(id).is_some_and(|f| matches!(f.class, FactClass::Purge(_))))
     }
 
-    /// The cuts of `d`'s path addendum `a` (assumed valid) vouches against for `d` (draft §5.2
+    /// The cuts of `d`'s path addendum `a` (assumed valid) vouches against for `d` (spec/permissions.md §5.2
     /// Addenda): its removal's parts cutting the path below what `d` needs, ordered after `d` and
     /// before `a`, where its other conditions hold.
     fn vouches(&self, tl: &Walk, a: &Fact, d: &Fact, counts: &mut Counts) -> Vec<WriteId> {
@@ -733,7 +733,7 @@ impl<S: Store> Facts<S> {
         bound.is_none_or(|b| d.pos > b)
     }
 
-    /// An own cover (draft §5.2 Own cover): its path gave the role it needs just before its
+    /// An own cover (spec/permissions.md §5.2 Own cover): its path gave the role it needs just before its
     /// position, and an explicit lowering the timeline applies, signed by its signer, ordered at
     /// or after it, lists it.
     fn own_cover(&self, tl: &Walk, d: &Fact, counts: &mut Counts) -> bool {
@@ -766,7 +766,7 @@ impl<S: Store> Facts<S> {
         }
     }
 
-    /// Valid, and by what (draft §5.2: held, listed, vouched for by a valid addendum, re-granted).
+    /// Valid, and by what (spec/permissions.md §5.2: held, listed, vouched for by a valid addendum, re-granted).
     fn valid(&self, tl: &Walk, d: &Fact, counts: &mut Counts) -> Option<By> {
         match self.base(tl, d, counts) {
             Some(By::Regranted) | None if self.vouched(tl, d, counts) => Some(By::Vouched),
@@ -795,7 +795,7 @@ impl<S: Store> Facts<S> {
     }
 
     /// The held snapshots carrying held commit `c`: none for a role commit, which no snapshot
-    /// carries (draft §5.2 Copies: role commits are never compacted).
+    /// carries (spec/permissions.md §5.2 Copies: role commits are never compacted).
     fn carriers(&self, c: &CommitId) -> Vec<WriteId> {
         if self.commits.contains_key(c) { vec![] } else { self.store.carrying(c) }
     }
@@ -850,9 +850,9 @@ impl<S: Store> Facts<S> {
         out
     }
 
-    // ---- purges (draft §6): a reading, by point query over the requests holding a right ----
+    // ---- purges (spec/permissions.md §6): a reading, by point query over the requests holding a right ----
 
-    /// Whether request `q` holds role `r` (draft §6 Holding a role): exactly where a delta of it
+    /// Whether request `q` holds role `r` (spec/permissions.md §6 Holding a role): exactly where a delta of it
     /// needing `r` would be valid by (a), (b) or (d), no addendum vouching; a destruction alike.
     fn holds_right(&self, tl: &Walk, q: &Fact, r: Role, counts: &mut Counts) -> bool {
         q.well && (self.holds_role(tl, q, r, counts) || self.listed(tl, q, r, counts) || self.regranted(tl, q, r, counts))
@@ -874,7 +874,7 @@ impl<S: Store> Facts<S> {
     /// Whether a request holding a right names the delta (or copy) of `commit` on `on`'s `aspect`
     /// stamped `ts`, of purge author `author` and `purge_by`, and holds a right over it: `admin`
     /// over any; `writer` (write) over a `writer` delta; `author` (write, its path holding the
-    /// delta's purge author) over an `author_or_admin` one (draft §6). Per selector naming it (by
+    /// delta's purge author) over an `author_or_admin` one (spec/permissions.md §6). Per selector naming it (by
     /// that author, by the aspect, by that commit, a destruction of the thing) a point lookup of
     /// the latest request holding what its purge-by asks: one stamped after it names it (a
     /// destruction: whatever its stamp).
@@ -970,7 +970,7 @@ impl<S: Store> Facts<S> {
     }
 
     /// The own covers that a lowering among `parts` (whose status changed) lists, by its signer:
-    /// such a cover's validity reads that lowering (draft §5.2 Own cover).
+    /// such a cover's validity reads that lowering (spec/permissions.md §5.2 Own cover).
     pub(super) fn own_listed(&self, parts: &BTreeSet<WriteId>) -> BTreeSet<CommitId> {
         let mut out = BTreeSet::new();
         for id in parts {

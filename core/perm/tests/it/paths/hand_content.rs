@@ -2,7 +2,7 @@
 //! content, addenda, covers and purges (src/paths/tests.rs, same names), read by the walk
 //! and the model at the views the model's test reads (`agree`: statuses, histories, roles, void
 //! trusted writes, every delta's validity, copies, purges, disputes), with the walk's own reason
-//! where the rule is named; then the walk's own worlds for draft sentences no model test reaches.
+//! where the rule is named; then the walk's own worlds for spec sentences no model test reaches.
 //! spec/permissions.md §5.1, §5.2, §6.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -373,7 +373,7 @@ fn a_reader_with_the_leaves_of_its_evidence_reads_as_a_member() {
     agree(&w, &View { leaves: Some(Things::from([T1])), ..v });
 }
 
-// ---- The walk's own: draft sentences no model test reaches ----
+// ---- The walk's own: spec sentences no model test reaches ----
 
 fn role_class(on: u32, path: &[u32]) -> Part {
     let d = Delta { aspect: Ak::new("keys.0").unwrap(), needs: R::Admin, purge_author: 0, purge_by: PurgeBy::Admin, class: DeltaClass::RoleClass };
@@ -489,10 +489,10 @@ fn an_grant_write_whose_holder_is_its_target_is_not_applied() {
 }
 
 // spec/permissions.md §5.1: a removal saying retain (`until` 0, role read) restores read in the
-// grant as restored, as the draft's words read it (issues/walk-open-readings.md 2, open):
+// grant as restored, as the spec's words read it (issues/walk-open-readings.md 2, open):
 // a second explicit removal of the same holder then falls from read to none and is judged.
 #[test]
-fn a_retain_removal_restores_read_as_the_draft_reads_it() {
+fn a_retain_removal_restores_read_as_the_spec_reads_it() {
     let commits = [
         commit(1, ms(1), KH, vec![grant(KA, &[], KX, admin(), Some(&[]))]),
         commit(2, ms(5), KH, vec![grant(KA, &[], KX, Some(Grant::kept_end()), Some(&[]))]),

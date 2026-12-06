@@ -8,7 +8,7 @@ use crate::ids::{CreationRecord, Tid};
 /// What a thing's creation record puts above it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RecordLink {
-    /// An ordinary thing's mint admin: the record chain goes on to that actor.
+    /// An ordinary thing's mint admin: the record chain goes on to that admin.
     Admin(Tid),
     /// A thing minted with a key: the top of its chain.
     Key,

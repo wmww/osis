@@ -1,4 +1,4 @@
-//! The permission walk along stated paths (notes/perm-paths.md; draft spec
+//! The permission walk along stated paths (notes/perm-paths.md;
 //! spec/permissions.md §1, §2, §5.1, §5.2, §6): every grant-class part (a grant write)
 //! is judged along the one path its commit states for its thing, in key order, each lowering
 //! judged once; every delta is judged along its path by point queries on the walk, and a purge
@@ -50,9 +50,9 @@ pub struct Commit {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Part {
     pub on: Tid,
-    /// [A1..Ak]: the things between the signer and `on` (draft §1 Path).
+    /// [A1..Ak]: the things between the signer and `on` (spec/permissions.md §1 Path).
     pub path: Vec<Tid>,
-    /// The hops its path marks direct (draft §1 Path, Direct mark): bit j for the hop joining
+    /// The hops its path marks direct (spec/permissions.md §1 Path, Direct mark): bit j for the hop joining
     /// members j and j + 1 of [S, A1..Ak, on].
     pub direct: osis_base::format::PathMarks,
     pub kind: PartKind,
@@ -61,14 +61,14 @@ pub struct Part {
 #[derive(Clone, Debug, PartialEq)]
 pub enum PartKind {
     Grant(GrantWrite),
-    /// Any other delta, judged as content (draft §5.2).
+    /// Any other delta, judged as content (spec/permissions.md §5.2).
     Delta(Delta),
     /// A part nothing is read of, keeping its place among the commit's parts (the caller's
     /// numbering): one judged elsewhere, or whose path is not known.
     None,
 }
 
-/// A lowering's list (draft §5.1 The list) by leaf: per thing, the commits its leaf names. An
+/// A lowering's list (spec/permissions.md §5.1 The list) by leaf: per thing, the commits its leaf names. An
 /// entry in thing t's leaf names its commit's parts on t alone, so a reader holding t's leaf alone
 /// reads it as a node holding every leaf (notes/reference-models.md, evidence 24). A single list
 /// naming commits whole (A1's header field) is the leaf of every thing those commits write.
@@ -116,12 +116,12 @@ pub struct GrantWrite {
     pub frontier: Option<Arc<List>>,
 }
 
-/// A delta judged as content (draft §5.2).
+/// A delta judged as content (spec/permissions.md §5.2).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Delta {
     pub aspect: Ak,
-    /// The role its aspect needs: write; admin for an admin-only aspect, `sync.0`, `keys.0`,
-    /// `secrets.0` and a snapshot carrying one (draft §5.2, Compaction snapshot).
+    /// The role its aspect needs: write; admin for an admin-only aspect, `keys.0`,
+    /// `secrets.0` and a snapshot carrying one (spec/permissions.md §5.2, Compaction snapshot).
     pub needs: Role,
     /// Its purge author: an index into its members [signer, A1..Ak, the thing] (spec/permissions.md
     /// §6 Purge author); past them, bad input.
@@ -134,22 +134,22 @@ pub struct Delta {
 pub enum DeltaClass {
     /// A content commit's delta.
     Plain,
-    /// A role-class delta judged like content (`secrets.0`, `keys.0`, `sync.0`, draft §5.1).
+    /// A role-class delta judged like content (`secrets.0`, `keys.0`, `actor.0`, spec/permissions.md §5.1).
     RoleClass,
     /// A compaction snapshot's delta, carrying copies of these commits' writes on its thing and
-    /// aspect; a list naming the snapshot names them (draft §5.1 Own cover). `stated`: what it
+    /// aspect; a list naming the snapshot names them (spec/permissions.md §5.1 Own cover). `stated`: what it
     /// states of each carried commit (spec/crdt.md §8 `Facts`), read for a copy whose commit is not
-    /// held (draft §6 Copies); `own`: marked as its signer's own cover (draft §5.2 Own cover).
+    /// held (spec/permissions.md §6 Copies); `own`: marked as its signer's own cover (spec/permissions.md §5.2 Own cover).
     Snapshot { carries: Frontier, stated: BTreeMap<CommitId, Stated>, own: bool },
-    /// The `addenda.0` entries its delta creates (draft §5.2 Addenda), each an addendum: per
+    /// The `addenda.0` entries its delta creates (spec/permissions.md §5.2 Addenda), each an addendum: per
     /// removal its key names, the list its value holds.
     Addendum { entries: BTreeMap<CommitId, Frontier> },
-    /// A purge request on this part's thing (draft §6), naming deltas of its aspect (a
+    /// A purge request on this part's thing (spec/permissions.md §6), naming deltas of its aspect (a
     /// destruction: of every aspect): an edit, judged as a delta along its path.
     Purge { names: Names },
 }
 
-/// What a purge request names on its thing (draft §6; spec/wire.md §4 field 8).
+/// What a purge request names on its thing (spec/permissions.md §6; spec/wire.md §4 field 8).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Names {
     /// The deltas of its aspect stamped before it whose purge author is exactly this thing.
@@ -184,7 +184,7 @@ pub struct Scope {
 
 impl Scope {
     /// Whether it names the delta (or copy) of `commit` on `on`'s `aspect` stamped `ts` with
-    /// purge author `author` (draft §6: by author exactly that author's, by aspect every one, by
+    /// purge author `author` (spec/permissions.md §6: by author exactly that author's, by aspect every one, by
     /// commit that one, each stamped before it; a destruction every delta of the thing).
     pub fn covers(&self, on: &Tid, aspect: &Ak, ts: Ts, commit: &CommitId, author: Option<&Tid>) -> bool {
         *on == self.on
@@ -203,7 +203,7 @@ impl Scope {
     }
 }
 
-/// The right a purge request holds (draft §6 Holding a role): admin, and write, each judged as a
+/// The right a purge request holds (spec/permissions.md §6 Holding a role): admin, and write, each judged as a
 /// delta of it needing that role (a later cut below write that its list leaves out takes write
 /// alone where a cut below admin listing it keeps admin). A destruction holds admin alone.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -222,7 +222,7 @@ impl Right {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Status {
     Applied,
-    /// Applied as a may-grant grant (draft §2).
+    /// Applied as a may-grant grant (spec/permissions.md §2).
     MayGrant,
     /// A lowering judged void: its drops would take its authority.
     Void,
@@ -232,16 +232,16 @@ pub enum Status {
     Unapplied,
 }
 
-/// A delta's verdict (draft §5.2).
+/// A delta's verdict (spec/permissions.md §5.2).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Content {
     Valid(By),
-    /// Not valid, but shown by a valid snapshot's copy (draft §5.2 Copies).
+    /// Not valid, but shown by a valid snapshot's copy (spec/permissions.md §5.2 Copies).
     Copied,
     Invalid,
 }
 
-/// Why a delta is valid, the first that holds in the draft's order.
+/// Why a delta is valid, the first that holds in the spec's order.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum By {
     /// Its path gives the role just before it and no cut of it follows.
@@ -252,7 +252,7 @@ pub enum By {
     Vouched,
     /// Its path is re-granted.
     Regranted,
-    /// An own cover whose writer's applied lowering lists it (draft §5.2 Own cover).
+    /// An own cover whose writer's applied lowering lists it (spec/permissions.md §5.2 Own cover).
     OwnCover,
 }
 
@@ -281,7 +281,7 @@ pub struct Changed {
     /// so each can only have turned a copy or stopped being one. A reader holding a copy
     /// invalid judges none of them again.
     pub carried: BTreeSet<CommitId>,
-    /// What the requests whose right changed, arrived holding one or went name (draft §6): a
+    /// What the requests whose right changed, arrived holding one or went name (spec/permissions.md §6): a
     /// description, never a list of deltas.
     pub purges: BTreeSet<Scope>,
     /// Of `parts`, the grant-class parts the walk applied before the update.
@@ -577,18 +577,18 @@ impl<S: Store> Paths<S> {
     }
 
     /// Commits a valid snapshot carries that no valid held delta of its thing and aspect is: shown
-    /// by the snapshot's copy alone (draft §5.2 Copies).
+    /// by the snapshot's copy alone (spec/permissions.md §5.2 Copies).
     pub fn copies(&self) -> BTreeSet<CommitId> {
         self.facts.copies(&self.timeline, &mut Counts::default())
     }
 
-    /// Held plain deltas a request holds a right over (draft §6): a full reading of `is_purged`.
+    /// Held plain deltas a request holds a right over (spec/permissions.md §6): a full reading of `is_purged`.
     pub fn purged(&self) -> BTreeSet<WriteId> {
         let mut c = Counts::default();
         self.facts.ids().into_iter().filter(|id| self.facts.purged(id, &mut c)).collect()
     }
 
-    /// Whether a request holds a right over held delta `id` (draft §6): a point query over the
+    /// Whether a request holds a right over held delta `id` (spec/permissions.md §6): a point query over the
     /// requests that name it and hold a right (by its thing, aspect, purge author, commit, stamp).
     pub fn is_purged(&self, id: &WriteId) -> bool {
         self.facts.purged(id, &mut Counts::default())
@@ -600,13 +600,13 @@ impl<S: Store> Paths<S> {
     }
 
     /// The copies (`copies`) of commits not held on the snapshot's thing and aspect that a request
-    /// holds a right over, judged by what every valid held snapshot carrying them states (draft
+    /// holds a right over, judged by what every valid held snapshot carrying them states (spec/permissions.md
     /// §6 Copies).
     pub fn purged_copies(&self) -> BTreeSet<CommitId> {
         self.facts.purged_copies(&self.timeline, &mut Counts::default())
     }
 
-    /// The right a held purge request holds (draft §6 Holding a role): a point query along its
+    /// The right a held purge request holds (spec/permissions.md §6 Holding a role): a point query along its
     /// path, as a delta's validity.
     pub fn right(&self, id: &WriteId) -> Option<Right> {
         self.facts.right_of(&self.timeline, id, &mut Counts::default())
@@ -645,7 +645,7 @@ impl<S: Store> Paths<S> {
         self.facts.naming(id)
     }
 
-    /// The part's key (draft §5.1 step 1).
+    /// The part's key (spec/permissions.md §5.1 step 1).
     pub fn key(&self, id: &WriteId) -> Option<Key> {
         self.timeline.key_of(id)
     }
@@ -685,7 +685,7 @@ impl<S: Store> Paths<S> {
 
 
     /// The held lowerings whose trust would change what applies, which deltas are valid or the
-    /// final roles (draft §5.1 Trust set, dispute; `Candidates::Explicit`): per candidate the
+    /// final roles (spec/permissions.md §5.1 Trust set, dispute; `Candidates::Explicit`): per candidate the
     /// trust switched on and back in place, each an update of the candidate's component, the
     /// readings compared only where the switch's `Changed` reaches (notes/perm-paths.md, Trust
     /// per component); and, where two or more candidates' drops each include another candidate's

@@ -2,7 +2,7 @@
 //! `paths::purge` (src/paths/purge/tests.rs, same names; not the two of `purge_addenda`,
 //! brief 4d), read by the walk and the model at the model test's views (`agree`, under
 //! `Rules::purging`), with the walk's reading asserted as the model test asserts it; then the
-//! walk's own worlds for draft sentences no model world reaches (selectors and stamps, a
+//! walk's own worlds for spec sentences no model world reaches (selectors and stamps, a
 //! destruction by a writer and of every aspect, the author class through a listed thing, a copy
 //! judged by every snapshot's statement, an own cover by another signer's lowering, could hold).
 //! spec/permissions.md §6, §5.2 Own cover;
@@ -57,7 +57,7 @@ fn shows(w: &World, v: &View, i: Id) -> bool {
 
 // ---- the model's hand worlds ----
 
-// spec/permissions.md §6: draft The right: each named delta is judged alone by the members of its
+// spec/permissions.md §6: The right: each named delta is judged alone by the members of its
 // purge-by set the request holds: a writer's request by whole aspect takes the `writer` deltas and
 // its own `author_or_admin` one, never an `admin` delta or another author's; an admin's takes them
 // all.
@@ -74,7 +74,7 @@ fn a_request_holds_each_class_of_its_named_deltas_alone() {
     assert_eq!(purged(&w, &all(&w, &[])), Set::from([adm, other, own, any]));
 }
 
-// spec/permissions.md §6: draft Holding a role: a removed signer's backdated request by whole
+// spec/permissions.md §6: Holding a role: a removed signer's backdated request by whole
 // aspect, and its backdated destruction, take nothing, trusted or not; listed by the removal they
 // stand.
 #[test]
@@ -114,7 +114,7 @@ fn a_destruction_falls_with_a_later_cut_as_any_request() {
     }
 }
 
-// spec/commits.md §5 Purge, Without the header (draft permissions.md §6 Copies): a request reaches
+// spec/commits.md §5 Purge, Without the header (spec/permissions.md §6 Copies): a request reaches
 // a write a node holds only as a valid cover's copy: K compacts T1 carrying B's write; a node
 // holding the cover and B's later request, not the write, reads the copy purged.
 #[test]
@@ -129,7 +129,7 @@ fn a_request_reaches_the_copy_of_a_write_the_node_does_not_hold() {
     assert!(shows(&w, &late, d) && purged(&w, &late).contains(&d));
 }
 
-// spec/permissions.md §5.2: draft Own cover: an own cover stands while the removal naming it
+// spec/permissions.md §5.2: Own cover: an own cover stands while the removal naming it
 // applies: H forgot X's write under its own cover S and its removal of X names S; B later removes
 // H listing the removal but not S. X's write shows at H by S's copy; B listing nothing, H's removal
 // falls and S with it.
@@ -148,7 +148,7 @@ fn an_own_cover_stands_while_its_removal_applies() {
     }
 }
 
-// spec/permissions.md §5.2: draft Own cover, "an explicit lowering R the timeline applies": an
+// spec/permissions.md §5.2: Own cover, "an explicit lowering R the timeline applies": an
 // own cover stands while its removal applies, whatever that removal takes from its grant here: a
 // node holding H's removal of X but not H's grant of X reads H's own cover as H does.
 #[test]
@@ -166,7 +166,7 @@ fn an_own_cover_stands_while_its_removal_applies_whatever_it_takes_here() {
     assert_eq!(p.content(&inp.ids[&s]), Some(Content::Valid(osis_perm::paths::By::OwnCover)));
 }
 
-// spec/permissions.md §5.2: draft Own cover, "its path gave the role S needs on the thing just
+// spec/permissions.md §5.2: Own cover, "its path gave the role S needs on the thing just
 // before S's key": an own cover whose path gave its writer no role just before it stands by
 // nothing: Z, granted admin on A only after writing it, lists it in its removal of B.
 #[test]
@@ -194,7 +194,7 @@ fn a_request_made_after_the_removal_is_kept_by_no_witness() {
 
 // ---- the walk's own ----
 
-// spec/permissions.md §6: draft What it names: a request names only deltas stamped before it:
+// spec/permissions.md §6: What it names: a request names only deltas stamped before it:
 // by aspect and by author every earlier one of its selector, by commit that one alone.
 #[test]
 fn a_request_names_only_deltas_stamped_before_it() {
@@ -209,7 +209,7 @@ fn a_request_names_only_deltas_stamped_before_it() {
     }
 }
 
-// spec/commits.md §5 Destruction (draft permissions.md §6): a destruction holds the `admin` right
+// spec/commits.md §5 Destruction (spec/permissions.md §6): a destruction holds the `admin` right
 // alone: a writer's takes nothing, even a `writer` delta; an admin's takes every delta of the
 // thing, one stamped after it included.
 #[test]
@@ -224,7 +224,7 @@ fn a_destruction_by_a_writer_takes_nothing() {
     assert_eq!(purged(&w, &all(&w, &[])), Set::from([any, later]));
 }
 
-// spec/permissions.md §6: draft The right, `author`: a writer's request holds the author right
+// spec/permissions.md §6: The right, `author`: a writer's request holds the author right
 // over a delta whose purge author its path lists: K, writer of T1 through A2 (B's share), takes
 // what A2 authored there, not what H authored.
 #[test]
@@ -287,7 +287,7 @@ fn a_destruction_names_every_aspect() {
     assert_eq!(p.purged(), BTreeSet::from([inp.ids[&doc], note_id]));
 }
 
-// spec/permissions.md §5.2: draft Own cover, "signed by S's signer": an own cover stands only by
+// spec/permissions.md §5.2: Own cover, "signed by S's signer": an own cover stands only by
 // its own writer's lowering: B's removal of X lists H's own cover, H lists nothing of it, and B's
 // later removal of H (listing H's grants, not the cover) cuts it: it falls, and X's write it
 // carried with it.
@@ -304,7 +304,7 @@ fn an_own_cover_stands_only_by_its_writers_lowering() {
     assert!(!shows(&w, &v, s) && !shows(&w, &v, x));
 }
 
-// spec/commits.md §4: draft Could hold the right: a node that cannot judge acts on a request
+// spec/commits.md §4: Could hold the right: a node that cannot judge acts on a request
 // whose path could give the right by any held grant write, whatever its validity: X's request made
 // after its removal holds no right but could hold admin; a stranger's could hold nothing; W's
 // (write) could hold the `writer` right and its own `author_or_admin` one, never `admin`.
@@ -328,7 +328,7 @@ fn a_removed_partys_request_could_still_hold_a_strangers_could_not() {
     );
 }
 
-// spec/permissions.md §6: draft Holding a role, "a cut's list names it, whatever their order":
+// spec/permissions.md §6: Holding a role, "a cut's list names it, whatever their order":
 // X's request by aspect, cut by H's removal of X at 9 listing nothing, holds no right; H's
 // backdated removal at 5 listing it gives the right back (the removal at 9 then takes nothing:
 // no cut). In every arrival order, `Changed` reports the request's scope where its right moves

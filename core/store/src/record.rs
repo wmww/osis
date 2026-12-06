@@ -35,7 +35,7 @@ pub type RecordId = [u8; 16];
 
 const META: &[u8] = &[kind::RECORD, b'm'];
 const CORE: &[u8] = &[kind::RECORD, b'c'];
-const ACTOR: &[u8] = &[kind::RECORD, b'a'];
+const THING: &[u8] = &[kind::RECORD, b'a'];
 const USED: &[u8] = &[kind::RECORD, b'u'];
 const ROW: &[u8] = &[kind::RECORD, b'x'];
 const ROW_INDEX: &[u8] = &[kind::RECORD, b'X'];
@@ -98,8 +98,8 @@ pub struct Record {
 fn core_key(id: &RecordId) -> Vec<u8> {
     [CORE, id].concat()
 }
-fn actor_key(a: &Tid, id: &RecordId) -> Vec<u8> {
-    [ACTOR, a.as_bytes(), id].concat()
+fn thing_key(a: &Tid, id: &RecordId) -> Vec<u8> {
+    [THING, a.as_bytes(), id].concat()
 }
 fn used_key(seq: u64, id: &RecordId) -> Vec<u8> {
     [USED, &seq.to_be_bytes(), id].concat()
@@ -159,9 +159,9 @@ impl Record {
     /// The bytes this record's rows take: what `RECORD_BUDGET` counts.
     fn cost(&self) -> u64 {
         let core = self.encode().len() + CORE.len() + 16;
-        let actors = self.named.things().len() * (ACTOR.len() + TID_LEN + 16);
+        let things = self.named.things().len() * (THING.len() + TID_LEN + 16);
         let used = USED.len() + 8 + 16;
-        (core + actors + used) as u64 + self.row_bytes
+        (core + things + used) as u64 + self.row_bytes
     }
 }
 
@@ -215,7 +215,7 @@ impl Transaction<'_> {
         let used = self.record_next_used()?;
         let rec = Record { id, r, named: named.clone(), used, row_bytes: 0 };
         for a in &named.things() {
-            self.cat_put_to(&actor_key(a, &id), Vec::new(), Shred::No, false)?;
+            self.cat_put_to(&thing_key(a, &id), Vec::new(), Shred::No, false)?;
         }
         self.cat_put_to(&used_key(used, &id), Vec::new(), Shred::No, false)?;
         self.record_store(&rec, 0)?;
@@ -237,7 +237,7 @@ impl Transaction<'_> {
     pub fn records_of_things(&mut self, things: &[Tid]) -> Result<Vec<Record>, Error> {
         let mut ids = BTreeSet::new();
         for a in things {
-            self.cat_each(&[ACTOR, a.as_bytes()].concat(), |_, k, _| {
+            self.cat_each(&[THING, a.as_bytes()].concat(), |_, k, _| {
                 ids.insert(tail(&k)?);
                 Ok(())
             })?;
@@ -257,10 +257,10 @@ impl Transaction<'_> {
         let Some(mut rec) = self.record(id)? else { return Err(Error::Corrupt("peer record")) };
         let before = rec.cost();
         for a in &rec.named.things() {
-            self.cat_remove(&actor_key(a, id), Shred::No)?;
+            self.cat_remove(&thing_key(a, id), Shred::No)?;
         }
         for a in &named.things() {
-            self.cat_put_to(&actor_key(a, id), Vec::new(), Shred::No, false)?;
+            self.cat_put_to(&thing_key(a, id), Vec::new(), Shred::No, false)?;
         }
         self.cat_remove(&used_key(rec.used, id), Shred::No)?;
         rec.used = self.record_next_used()?;
@@ -419,7 +419,7 @@ impl Transaction<'_> {
         })?;
         self.cat_each(&[WIDE, &id].concat(), |t, k, _| t.cat_remove(&k, Shred::Yes).map(drop))?;
         for a in &rec.named.things() {
-            self.cat_remove(&actor_key(a, &id), Shred::No)?;
+            self.cat_remove(&thing_key(a, &id), Shred::No)?;
         }
         self.cat_remove(&used_key(rec.used, &id), Shred::No)?;
         self.cat_remove(&core_key(&id), Shred::Yes)?;

@@ -27,7 +27,7 @@ use roles_model::paths::{self as m, Honesty, Id, Kind, Reading, Rules, Thing, Ti
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// The model's rules: `Rules::purging` (`Rules::fixed` with the draft's purge readings: rights by class and selector, requests
+/// The model's rules: `Rules::purging` (`Rules::fixed` with the spec's purge readings: rights by class and selector, requests
 /// reaching copies, own covers standing with their removal).
 pub fn rules() -> Rules {
     Rules::purging()

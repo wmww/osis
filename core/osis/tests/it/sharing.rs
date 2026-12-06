@@ -93,7 +93,7 @@ fn a_sync_holder_is_removed_whatever_retain_says_spec_permissions_3() {
 }
 
 // notes/api.md Sharing and roles (`holders`): a holder through an organization is listed with the organization
-// between, at the least role along the way, after the organization itself (nearest first); an actor
+// between, at the least role along the way, after the organization itself (nearest first); a holder
 // holding by two ways is listed once per way.
 // spec: none (API surface, notes/api.md)
 #[test]
@@ -247,7 +247,7 @@ fn disputes_listed_told_and_chosen_spec_permissions_5_1() {
 }
 
 // A write is never refused or split for its paths (notes/path-form.md; spec/wire.md §4 `Split`): one `Write` changing things its
-// signer reaches through different actors is one commit, never refused or split: Bob writes G,
+// author reaches through different things is one commit, never refused or split: Bob writes G,
 // which he reaches through organization H, and his own thing O, and mints a thing with admin G. Carol, who reads
 // both G and O, and Alice, who reads G alone, each read what that commit wrote on what they read.
 #[test]

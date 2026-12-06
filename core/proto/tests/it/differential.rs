@@ -12,7 +12,7 @@ use osis_proto::examples::messages;
 const REPLY_BUDGET: u64 = (MAX_MESSAGE - 64 * 1024) as u64;
 const SMALL_REPLY: u64 = 16 * 1024;
 /// A unit's bytes: its thing's tid (spec/wire.md §8).
-const SID: usize = 15;
+const UNIT_TID: usize = 15;
 /// A unit's name (spec/wire.md §8): a kind byte, then an address.
 const UNIT: usize = 33;
 const TOP: u64 = 1 << 31;
@@ -307,7 +307,7 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
                 _ => Err("payload"),
             }
         }),
-        30 => n(4).and_then(|_| b(&a[0], SID)).and_then(|_| b(&a[1], 15)).and_then(|_| list(&a[2], 0, usize::MAX, |c| arr(c).map(|_| ()))).and_then(|_| records(&a[3])),
+        30 => n(4).and_then(|_| b(&a[0], UNIT_TID)).and_then(|_| b(&a[1], 15)).and_then(|_| list(&a[2], 0, usize::MAX, |c| arr(c).map(|_| ()))).and_then(|_| records(&a[3])),
         32 | 33 => {
             let proofs = |v: &Value| {
                 list(v, 0, 256, |p| {
@@ -344,13 +344,13 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
         45 => n(1).and_then(|_| b(&a[0], 32)),
         46 => n(2).and_then(|_| list(&a[0], 0, 4096, |o| {
             let o = tuple(o, 3)?;
-            b(&o[0], SID)?;
+            b(&o[0], UNIT_TID)?;
             level(&o[1])?;
             b(&o[2], 32)
         })).and_then(|_| boolean(&a[1])),
         // Units: a size carries `n`, a round from 1 and no units; a list a round and no gone
         // class; an answer and a size no `more`
-        52 => n(6).and_then(|_| b(&a[0], SID)).and_then(|_| {
+        52 => n(6).and_then(|_| b(&a[0], UNIT_TID)).and_then(|_| {
             let kind = uint(&a[1]).filter(|k| *k <= 3).ok_or("units kind")?;
             let n = uint(&a[2]).ok_or("n")?;
             let round = uint(&a[3]).ok_or("round")?;
@@ -386,9 +386,9 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
             })
         }),
         // Head: a unit; HeadReply: a `head`
-        49 => n(1).and_then(|_| b(&a[0], SID)),
+        49 => n(1).and_then(|_| b(&a[0], UNIT_TID)),
         50 => n(1).and_then(|_| head(&a[0])),
-        51 => n(1).and_then(|_| b(&a[0], SID)),
+        51 => n(1).and_then(|_| b(&a[0], UNIT_TID)),
         // Wants: addresses with a bool, 4096 a message; Found: an address, a sharing point and a
         // chain of tids
         53 => n(1).and_then(|_| list(&a[0], 0, 4096, |x| {
@@ -399,8 +399,8 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
         54 => n(1).and_then(|_| list(&a[0], 0, 4096, |x| {
             let x = tuple(x, 3)?;
             b(&x[0], 32)?;
-            b(&x[1], SID)?;
-            list(&x[2], 0, usize::MAX, |t| b(t, SID))
+            b(&x[1], UNIT_TID)?;
+            list(&x[2], 0, usize::MAX, |t| b(t, UNIT_TID))
         })),
         _ => return Err("unknown kind"),
     };

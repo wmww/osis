@@ -40,7 +40,7 @@ fn descent_leaves_and_until() {
             w.push_marked(H, 5, &[], T1, Kind::set(Z, Write), &[0]);
             (w, vec![vec![], vec![cut]])
         }),
-        // The one-encoding rule (draft §1 Path, Direct mark): a mark on a hop not otherwise read as a
+        // The one-encoding rule (spec/permissions.md §1 Path, Direct mark): a mark on a hop not otherwise read as a
         // descent of two steps or more applies nowhere (B's direct grant; A's record grant, on H's path
         // through A; a hop past the members); H's marked hop applies where it holds a direct grant, nowhere
         // before. A's own writes stand nowhere: its record names a mint admin, so its key hop gives
@@ -65,7 +65,7 @@ fn descent_leaves_and_until() {
             w.push_marked(H, 4, &[], T1, Kind::Content, &[0]);
             (w, vec![vec![]])
         }),
-        // The thief with the far ancestor's key (draft §1 Path, Direct mark): backdated marked writes
+        // The thief with the far ancestor's key (spec/permissions.md §1 Path, Direct mark): backdated marked writes
         // fall with the removal of H's direct grant, trusted or not.
         ("a_removed_far_ancestors_backdated_marked_writes_fall", || {
             let mut w = account();
@@ -121,7 +121,7 @@ fn descent_leaves_and_until() {
     ]);
 }
 
-// A final hop marked direct is the path's last grant (draft §1 Path's last grant): the path's
+// A final hop marked direct is the path's last grant (spec/permissions.md §1 Path's last grant): the path's
 // may-grant reads the direct grant, as the model.
 #[test]
 fn a_marked_final_hop_is_the_last_grant() {
@@ -140,7 +140,7 @@ fn a_marked_final_hop_is_the_last_grant() {
     agree_all(&w, &[]);
 }
 
-// Two routes, two claims (draft §1 Path, Direct mark): a remover takes both, as the model.
+// Two routes, two claims (spec/permissions.md §1 Path, Direct mark): a remover takes both, as the model.
 #[test]
 fn a_party_with_both_routes_is_cut_off_by_removing_both() {
     for listed in [true, false] {

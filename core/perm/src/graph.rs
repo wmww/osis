@@ -14,7 +14,7 @@ use std::sync::Arc;
 pub const RECORD_GRANT: Grant = Grant { role: Role::Admin, until: None, may_grant: false, retain: false, floor: None };
 
 /// Record links of every thing with a verified `created.0`: each thing's mint admin (or that
-/// it holds a key), and the things each actor is mint admin of.
+/// it holds a key), and the things each thing is mint admin of.
 #[derive(Clone, Debug, Default)]
 pub struct Records {
     link: BTreeMap<Tid, RecordLink>,

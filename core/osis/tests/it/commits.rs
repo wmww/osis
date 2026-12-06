@@ -8,7 +8,7 @@ use crate::common;
 use common::*;
 use osis::{CommitQuery, NotUndoableReason, Error, MemStore, Osis, Scope, Value};
 
-// spec/commits.md §7, notes/api.md Commits: undo and redo walk this actor's own commits in
+// spec/commits.md §7, notes/api.md Commits: undo and redo walk the handle's author's own commits in
 // scope; redo is an undo of the undo; a new undo after a redo undoes the redone change. A
 // register edited twice undoes twice (spec/crdt.md §4.6: each undo restores the read before its
 // commit), then redoes twice.

@@ -721,20 +721,20 @@ fn a_commit_found_landed_after_a_failed_sync_reaches_watches() {
 
 // notes/api.md Watching (a callback reads as its subscriber), spec/wire.md §11.2 (A client's
 // roles): every local watch taken on a handle acting as a thing tells what that thing
-// reads and nothing else. Invariant: after the node writes a thing the actor may not read and
+// reads and nothing else. Invariant: after the node writes a thing the client may not read and
 // changes its roster, no watch on it tells anything past its first call (absent, no grants).
 // Differential: each watch's last word equals the acting handle's own read, which on the hidden
-// thing differs from the node's. Inputs: the node writes and grants; the actor's roles come
+// thing differs from the node's. Inputs: the node writes and grants; the client's roles come
 // from the node's grants only.
 #[test]
 fn a_watch_reads_as_its_acting_subscriber() {
     let db = db(0);
     let k = untyped("t:x.0");
     let (seen, hid) = (thing(&db), thing(&db));
-    let (actor, _) = db.add_client(db.node(), None).unwrap();
+    let (client, _) = db.add_client(db.node(), None).unwrap();
     let (other, _) = db.add_client(db.node(), None).unwrap();
-    db.grant(seen, actor, Role::Read, osis::GrantOpts::default()).unwrap();
-    let a = db.acting_as(actor);
+    db.grant(seen, client, Role::Read, osis::GrantOpts::default()).unwrap();
+    let a = db.acting_as(client);
     type Told = Arc<Mutex<Vec<String>>>;
     let log = |t: &Told, s: String| t.lock().unwrap().push(s);
     let mut subs = Vec::new();
@@ -767,7 +767,7 @@ fn a_watch_reads_as_its_acting_subscriber() {
         db.grant(t, other, Role::Read, osis::GrantOpts::default()).unwrap();
     }
     db.settle();
-    // the node reads the hidden thing otherwise than the actor: the case is reached
+    // the node reads the hidden thing otherwise than the client: the case is reached
     assert_ne!(db.at(hid, k.clone()).get().unwrap(), a.at(hid, k.clone()).get().unwrap());
     assert_ne!(db.grants(hid).unwrap(), a.grants(hid).unwrap());
     let mut bad = Vec::new();
@@ -775,7 +775,7 @@ fn a_watch_reads_as_its_acting_subscriber() {
         let told = told.lock().unwrap();
         if *t == hid {
             if told.len() != n {
-                bad.push(format!("{what} on a thing the actor may not read told {:?}", &told[n..]));
+                bad.push(format!("{what} on a thing the client may not read told {:?}", &told[n..]));
             }
             continue;
         }
@@ -810,28 +810,28 @@ fn a_watch_reads_as_its_acting_subscriber() {
 
 // notes/api.md Watching (a callback reads as its subscriber; a followed roster per thing and
 // reader), spec/permissions.md §2 (until): an `until` that ends only an
-// acting actor's way to a thing (its read on `grp`, a holder of the thing, at a node that
+// acting thing's way to a thing (its read on `grp`, a holder of the thing, at a node that
 // reads both but administers neither, so no commit on either follows) is told to that
-// actor's grants watch at its time. Invariant: the node's own watch hears nothing (its view did
-// not move). Differential: the actor's last word equals its handle's read, which then differs
+// client's grants watch at its time. Invariant: the node's own watch hears nothing (its view did
+// not move). Differential: the client's last word equals its handle's read, which then differs
 // from the node's. Inputs: alice grants the thing and `grp`; bob's clock passes.
 #[test]
-fn an_until_ending_an_actors_way_in_tells_its_roster_watch() {
+fn an_until_ending_a_clients_way_in_tells_its_roster_watch() {
     let c = clock();
     let net = osis::internals::ManualNet::new(c.clone());
     let mut o = cfg(2, MemStore::new(), &c);
     o.app.internals.net = Some(net.clone());
     let bob = osis::internals::create(o).unwrap();
     let alice = osis::internals::create(cfg(1, MemStore::new(), &c)).unwrap();
-    let (actor, _) = bob.add_client(bob.node(), None).unwrap();
+    let (client, _) = bob.add_client(bob.node(), None).unwrap();
     // the client a reader of a thing of bob's, so its read keysets carry KEM keys (spec/crypto.md
     // §3): alice may grant it
-    bob.grant(thing(&bob), actor, Role::Read, Default::default()).unwrap();
-    { let mut w = alice.write(); w.hold(alice.node_root().unwrap(), actor).unwrap(); w.commit().unwrap(); }
+    bob.grant(thing(&bob), client, Role::Read, Default::default()).unwrap();
+    { let mut w = alice.write(); w.hold(alice.node_root().unwrap(), client).unwrap(); w.commit().unwrap(); }
     deliver(&bob, &alice);
-    crate::common::told(&bob, &alice, actor);
+    crate::common::told(&bob, &alice, client);
     let (grp, t) = (thing(&alice), thing(&alice));
-    crate::common::grant_shown(&alice, grp, actor, Role::Read, osis::GrantOpts { until: Some(osis::Time(T0 + 60_000)), ..Default::default() }).unwrap();
+    crate::common::grant_shown(&alice, grp, client, Role::Read, osis::GrantOpts { until: Some(osis::Time(T0 + 60_000)), ..Default::default() }).unwrap();
     // bob reads both itself: the node's view stays
     for x in [grp, t] {
         crate::common::grant_shown(&alice, x, bob.author(), Role::Read, osis::GrantOpts::default()).unwrap();
@@ -844,8 +844,8 @@ fn an_until_ending_an_actors_way_in_tells_its_roster_watch() {
         crate::common::told(&alice, &bob, x);
     }
     deliver(&alice, &bob);
-    let a = bob.acting_as(actor);
-    assert!(a.grants(t).unwrap().contains_key(&grp), "the actor reads t's roster through grp");
+    let a = bob.acting_as(client);
+    assert!(a.grants(t).unwrap().contains_key(&grp), "the client reads t's roster through grp");
     let (atx, arx) = channel();
     let (ntx, nrx) = channel();
     let _s = (a.on_grants_change(t, move |_, g| atx.send(g.unwrap()).unwrap()).unwrap(), bob.on_grants_change(t, move |_, g| ntx.send(g.unwrap()).unwrap()).unwrap());
@@ -854,24 +854,24 @@ fn an_until_ending_an_actors_way_in_tells_its_roster_watch() {
     net.advance(90_000);
     bob.settle();
     assert!(a.grants(t).unwrap().is_empty() && !bob.grants(t).unwrap().is_empty(), "the case is reached");
-    assert_eq!(arx.try_iter().last(), Some(a.grants(t).unwrap()), "the actor's watch heard the roster hidden");
+    assert_eq!(arx.try_iter().last(), Some(a.grants(t).unwrap()), "the client's watch heard the roster hidden");
     assert_eq!(nrx.try_iter().count(), 0, "the node's view did not move");
 }
 
 // notes/api.md Watching (`on_thing_change`): an aspect the subscriber heard is told going absent,
-// whether removed or no longer readable to its acting actor; one it never heard is not told
+// whether removed or no longer readable to its acting thing; one it never heard is not told
 // absent. Inputs: the node writes and grants.
 #[test]
 fn a_thing_watch_tells_an_aspect_it_heard_going_absent() {
     let db = db(0);
     let (k, k2) = (untyped("t:x.0"), untyped("t:y.0"));
     let (t, u) = (thing(&db), thing(&db));
-    let (actor, _) = db.add_client(db.node(), None).unwrap();
+    let (client, _) = db.add_client(db.node(), None).unwrap();
     for x in [t, u] {
-        db.grant(x, actor, Role::Read, osis::GrantOpts::default()).unwrap();
+        db.grant(x, client, Role::Read, osis::GrantOpts::default()).unwrap();
         db.commit_set(x, k.clone(), &Value::Int(1)).unwrap();
     }
-    let a = db.acting_as(actor);
+    let a = db.acting_as(client);
     let told: Arc<Mutex<Vec<(osis::Tid, String, bool)>>> = Default::default();
     let mut subs = Vec::new();
     for x in [t, u] {
@@ -880,9 +880,9 @@ fn a_thing_watch_tells_an_aspect_it_heard_going_absent() {
     }
     db.settle();
     told.lock().unwrap().clear();
-    // t: removed; u: the actor's access ends, then the node writes again
+    // t: removed; u: the client's access ends, then the node writes again
     db.commit_with(|w| w.at(t, k.clone()).remove()).unwrap();
-    db.set_role(u, actor, None, osis::SetRoleOpts::default()).unwrap();
+    db.set_role(u, client, None, osis::SetRoleOpts::default()).unwrap();
     db.commit_set(u, k.clone(), &Value::Int(2)).unwrap();
     db.commit_set(u, k2.clone(), &Value::Int(3)).unwrap();
     db.settle();

@@ -323,7 +323,7 @@ event  := [0, blob_id, Opt(blob), wrap, Opt(stamp)] | [1, blob_id] | [2, full] |
     | 7 | role on | `[tid] -> Opt(role)`, the session's thing's |
     | 8 | created | `[tid] -> Opt(stamp)` |
     | 9 | changed | `[tid] -> Opt(stamp)` |
-    | 10 | write | `[nonce, actor, [ak*], [op*], Opt(expiry)] -> Opt(commit)` |
+    | 10 | write | `[nonce, acts_as, [ak*], [op*], Opt(expiry)] -> Opt(commit)`, `acts_as` the thing its paths go through |
     | 11 | undo | `[nonce, scope] -> Opt(commit)`, scope `[0, tid]` or `[1, [[tid, ak]*]]` |
     | 12 | redo | `[nonce, scope] -> Opt(commit)` |
     | 13 | revert | `[nonce, commit id] -> commit` |

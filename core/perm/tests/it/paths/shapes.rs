@@ -94,7 +94,7 @@ fn records() -> BTreeMap<Tid, Holder> {
     super::hand_records([(t(A), t(H)), (t(LK), t(A)), (t(T1), t(A))])
 }
 
-// spec/permissions.md §5.1 step 1 (draft): the part setting a grant of the commit's own path
+// spec/permissions.md §5.1 step 1: the part setting a grant of the commit's own path
 // comes after every other part on its thing, so no part's path is changed by an earlier part of
 // its commit: Y, admin on LK, leaves LK and grants Z admin on LK in one commit along the empty
 // path; the grant is taken first and applies.
@@ -304,7 +304,7 @@ fn hostile_addenda_and_snapshots_judge_alike_without_panicking() {
     for id in 9..=11 {
         assert_eq!(p.content(&WriteId(cid(id), 0)), Some(Content::Invalid), "{id}");
     }
-    // Y's request by author Z, off its chain, takes Z's delta by the `admin` class alone (draft §6)
+    // Y's request by author Z, off its chain, takes Z's delta by the `admin` class alone (spec/permissions.md §6)
     assert_eq!(p.purged(), BTreeSet::from([WriteId(cid(3), 0)]));
 }
 
@@ -341,7 +341,7 @@ fn request(on: u32, path: &[u32], names: Names, purge_by: PurgeBy) -> Part {
     p
 }
 
-// spec/permissions.md §6: draft a request is an edit; What it names: hostile requests judge
+// spec/permissions.md §6: a request is an edit; What it names: hostile requests judge
 // without panicking, read alike however they arrive, and take nothing they should not: by a
 // made-up commit, a made-up author, a made-up aspect, along a made-up path, a destruction by the
 // removed Z, a request naming its own commit; Y's (admin) by aspect takes Z's delta, by whatever
