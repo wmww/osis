@@ -29,7 +29,7 @@ Limits are multiples of the box's base unit `u` (the CPU-s of one fixed work qua
 | `gate.deny` | 4 | 5 |  | schema check, deny, core bans (too small for a share) |
 | `gate.properties` | 1614 | 92 | `gate.hold` | the selected properties |
 | `gate.sim` | 80 | 6.9 | `gate.hold` | every sim scenario at 15 seeds |
-| `gate.replay` | 55 | 20 |  | one `rate:` known line replayed at its REPRO, in the hold, each checked alone (no share): above every one-seed REPRO, several threads for the order ones (up to about 50 u CPU), below a whole property run (a coverage floor's, about 240 u) |
+| `gate.replay` | 55 | 88 |  | one `rate:` known line replayed at its REPRO, in the hold, each checked alone (no share): CPU above every one-seed REPRO, several threads for the order ones (up to about 50 u), below a whole property run (a coverage floor's, about 240 u); wall as `default-tests`, which it runs beside |
 | `gate.doctests` | 55 | 10 |  | the comments path's doctests (notes/gate.md, Components pay for themselves), as `build` |
 | `gate.gui-tests` | 82 | 11 | `gate` | GUI tests |
 | `gate.hold` | 3145 | 200 | `gate` | the gate's one heavy-lock hold |
