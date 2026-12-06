@@ -1,11 +1,18 @@
 # Test and gate time
-> Summary: Targets: the whole gate within 10 minutes on ostrich, and default tests 4x cheaper than the 8,553 G per-test reference profile (about 2,140 G), by fixing perf, not shrinking sizes. Both are missed (gates over the 598 s cap at the median, wall set by the box's load; default tests about 0.9x the reference). Where the cost goes, the ranked levers, the levers that need Tess, and the method.
+> Summary: Targets: the whole gate within 10 minutes on ostrich, and default tests 4x cheaper than the 8,553 G per-test reference profile (about 2,140 G), by fixing perf, not shrinking sizes. With the gate's crate selection a sync change gates in about 130 s and an engine or perm change in 400-450 s at load 40-60; default tests are about 0.9x the reference. Where the cost goes, the ranked levers, the levers that need Tess, and the method.
 > Priority: normal
 > Tags: tests, performance, sync, engine, tess-call
 
 Each binary's budget is its line in tools/test_cost.txt; each new default test needs a cut beside it. Limits: notes/time-limits.md. Profiles: `/home/ai/osis-profiles/` (newest `pertest-*`).
 
 ## Where it goes
+Gates by what a change reaches (default tests and properties of the crates the change touches and their dependents, notes/gate.md, The selection), a one-line probe edit each, ostrich at load 12-65, wall and CPU without the build:
+- osis-sync (8 crates: sync, osis, chat, account, cli and the GUI): 131 s, 1,115 CPU-s; default tests 62 s, 708 CPU-s; 7 properties 17 s, 172 CPU-s; GUI tests 32 s, 198 CPU-s.
+- osis-engine (10 crates, the sim with them): 399 s, 5,038 CPU-s; hold 352 s, 4,806 CPU-s; default tests 160 s, 2,070; 46 properties 173 s, 2,564; sim 18 s, 172.
+- osis-perm (12 crates): 444 s, 5,212 CPU-s; hold 372 s, 4,942; default tests 148 s, 2,076; 60 properties 190 s, 2,656.
+In the engine and perm gates the four costliest properties are 1,750-1,800 CPU-s, two thirds of the properties stage; the stage's wall is theirs (each 145-185 s on its own).
+
+The full gate before the selection:
 Measured on ostrich at 938d0584b2, gating an engine and osis-sync change (`--base 8e1c6327ef^`; the box at load 80 from other agents): the gate 683 s wall, 5,385 CPU-s, plus its build, 104 s, 688 CPU-s. The hold took 578 s, 5,123 CPU-s: default tests 245 s, 2,151 CPU-s; properties 242 s, 2,586 CPU-s; sim 41 s, 188 CPU-s; rate replays up to 49 s after the rest. Before it: GUI tests 84 s, 238 CPU-s. With the replays beside the stages (f8533ab247), the same gate at load 3-100: 478 s wall, 5,335 CPU-s, build 252 s; hold 373 s, its stages' sum (default tests 163 s, properties 196 s, sim 14 s).
 - **The hold is CPU-bound**: on a quiet box its stages keep about 15.5 of 16 threads busy (hold about 310 s), so its wall is its CPU over the threads other work leaves. Walls of twice that are other agents' unlocked runs (single-crate `cargo test -p`, `tools/mutate.py` without `MUTATE_HEAVY`: each a whole test binary on every core). Only less CPU, or less of the gate run, cuts its wall.
 - **Default tests**: engine lib 1,013 G, engine `it` 1,194 G, osis-sync `it` 1,087 G of 4,586 G. Heaviest modules (`tools/pertest.py --modules`, `/home/ai/osis-profiles/pertest-938d0584b-modules`): engine lib `rotation` 509 G, `apply` 307 G; engine `it` `scale` 194 G, `order` 142 G, `validity` 132 G; osis-sync `growth` 164 G, `holding` 156 G, `deletes` 143 G.
@@ -30,9 +37,9 @@ Rejected: workspace `opt-level` 2 or 3 for dependencies (a few percent); fake or
 - **A C allocator** (mimalloc or jemalloc; no maintained pure-Rust one): perhaps 5-10% of the heaviest binaries, unmeasured. For test binaries only, every build, or not at all?
 - **The drop's index check** sampled, or whole at a cadence and incremental between: up to the end checks' 14-27% of the three big binaries and 14-15% of the engine properties, about 900 of a gate hold's 5,100 CPU-s; keeps some bug classes only at the cadence. Allowed?
 - held-model judged after a sample of a clocked order's ingests, not every one (a quarter to a third of the two order properties, which are a fifth of a hold).
-- Default tests of only the crates a branch's paths select, as properties are (changes the gate in notes/agents/common.md): a change selecting osis-sync and above skips the engine's two binaries, 48% of the default tests' instructions; an engine change saves nothing.
 
 ## Properties and builds
+- **If the gate drifts over its cap**, the first to judge for a cut (by mutation checks: `tools/mutate.py` faults in rotation and order code, each property alone): `held_set_decides_exhaustive` (300-480 CPU-s; its one recorded find, an addenda trigger missed (bb6090a00e), `_plain` found too) and `deep_departure_holds_large` (about 330 CPU-s; no recorded find, only perf commits). Sampling (fewer seeds at the gate) only after that, and only of a property whose finds cluster at seeds a smaller sample still reaches.
 - **The engine compiles twice** (library, then with its 600-odd lib tests): the build's critical path on every engine edit. Moving the lib tests into `it` saves at most about 15 s of wall per edit and is not mechanical (about 1,500 `pub(crate)` items reached, `cfg(test)` code in the library); count what they reach before deciding.
 - Main moving under a low crate rebuilds every dependent's test binaries after a rebase (up to `build`'s limit).
 
