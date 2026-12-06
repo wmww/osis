@@ -23,7 +23,8 @@ CONSTANTS
     ListingDels,                    \* a from-the-start reply carries the deletion events the log still holds
     Infer,                          \* "literal" (issue) | "knew" (spec/sync-judgement.md §2) | "none" (proposed)
     JoinDurable,                    \* an unfinished join keeps its own position until its last page
-    JoinAnswer,                     \* a join of what the server does not share is answered, not an empty success
+    JoinAnswer,                     \* a join of what the server does not share is answered, not an empty
+                                    \* success: the member closes keeping nothing (re-found by Join)
     LostOlder,                      \* Lost keeps an older lag
     CursorOnApply,                  \* the stored cursor advances only with the applied reply
     ServerGate,                     \* each reply is judged on the server's S now
@@ -216,7 +217,7 @@ Apply(x) ==
         s2 == Fold(s1, {[k |-> "del", e |-> e] : e \in candidates})
         Mem2(l) ==
             LET m == r.mem[l] IN
-            IF l \in rp.refused /\ JoinAnswer THEN [st |-> "out", c |-> m.c]
+            IF l \in rp.refused /\ JoinAnswer THEN Mem0
             ELSE IF m.st = "out" \/ l \notin rp.asked THEN m
             ELSE IF m.st = "join" /\ rp.more /\ JoinDurable /\ ~rp.whole THEN [st |-> "join", c |-> rp.cur]
             ELSE [st |-> "stream", c |-> NoCur]

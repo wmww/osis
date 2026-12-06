@@ -7,7 +7,7 @@ use super::known::{self, Op};
 use crate::types::Unit;
 use super::serve::{At, Sent};
 use super::{ASKED_MS, Ctx, FETCHES_OUT, INLINE_LIMIT, Opening, Rank, Streams};
-use crate::opens::{Leaving, Rejoin};
+use crate::opens::{Leaving, Rejoin, Reported};
 use crate::store::rows::tag::{ANCHOR, AT_STREAM, CLOSED, CURSOR, JOIN_FROM, TOLD};
 use crate::store::{Source, Store};
 use crate::types::{ConnId, Cursor, Entry, RESYNC_MS, RecordId, SourceClass};
@@ -276,7 +276,6 @@ pub(super) struct Pulling {
     /// source shows of them is kept as of an entry held (`concerns`).
     taken: BTreeSet<(Unit, BlobId)>,
     retry_at: Option<Mono>,
-    rejoin_at: BTreeMap<Unit, Mono>,
     inline: u64,
     pub(super) inline_check: bool,
     /// A whole listing from the start under way: per member its first page covers, what it listed so far.
@@ -342,7 +341,6 @@ impl Pulling {
             settled: BTreeSet::new(),
             taken: BTreeSet::new(),
             retry_at: None,
-            rejoin_at: BTreeMap::new(),
             inline: INLINE_LIMIT,
             inline_check: false,
             listing: None,
@@ -412,7 +410,7 @@ impl Pulling {
     }
 
     pub(super) fn wake(&self) -> Option<Mono> {
-        self.retry_at.into_iter().chain(self.rejoin_at.values().copied()).min()
+        self.retry_at
     }
 
     /// Queues body `b` of S for fetching in fill-order class `c` (`class`), after those of its
@@ -433,7 +431,6 @@ impl Pulling {
         }
         self.generation += 1;
         self.joins.insert(s, Join { generation: self.generation, cursor });
-        self.rejoin_at.remove(&s);
     }
 }
 
@@ -670,7 +667,6 @@ impl Streams {
         p.joins.remove(&s);
         // its listing from the start ends with it: an Applied waits on no member gone
         p.join_listing.remove(&s);
-        p.rejoin_at.remove(&s);
         // `full` both ways is a fact of S on this connection: told again at a rejoin
         p.told_full.remove(&s);
         p.tell.retain(|(x, e)| *x != s || !matches!(e, Event::Full(_)));
@@ -818,13 +814,6 @@ impl Streams {
             return;
         }
         p.retry_at = None;
-        // a join refused while S stays a member is joined again `resync_ms` later
-        let due: Vec<Unit> = p.rejoin_at.iter().filter(|(s, t)| **t <= ctx.mono && members.contains_key(*s)).map(|(s, _)| *s).collect();
-        p.rejoin_at.retain(|s, t| *t > ctx.mono && members.contains_key(s));
-        for s in due {
-            let c = self.places.get(&p.src).and_then(|pl| pl.joining.get(&s).cloned()).flatten();
-            p.join(s, c);
-        }
         let mut inline_moved = false;
         if p.inline_check {
             p.inline_check = false;
@@ -942,9 +931,10 @@ impl Streams {
                 Some(Some(c)) if !r.whole => j.cursor = Some(c.clone()),
                 answer => {
                     p.joins.remove(s);
-                    // not shared there (SN_joinans): out of the stream, joined again later
+                    // not shared there (SN_joinans): the peer's answer settles it, the member
+                    // closes; the next digest or listing finds it again if that changes
                     if answer == Some(&None) && members.contains_key(s) {
-                        p.rejoin_at.insert(*s, ctx.mono.after(RESYNC_MS));
+                        ctx.reported.push(Reported::Refused(conn, *s));
                     }
                 }
             }

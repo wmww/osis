@@ -916,9 +916,11 @@ fn a_member_joined_while_a_whole_listing_is_out_joins_from_the_start_spec_sync_s
     assert!(knows(&p.b, p.b.src(), t, x), "T joined from the start after the reconnect");
 }
 
-// spec/sync-streams.md §4 (joining): a join of a member the server does not share is answered so; one refused while S stays a member is joined again `resync_ms` later, SN_joinans.
+// spec/sync-streams.md §4 (joining): a join of a member the server does not share is answered so,
+// and the refusal goes to opens, which closes the member (`a_refused_join_closes_the_member`);
+// nothing joins it again on its own, SN_joinans.
 #[test]
-fn a_refused_join_is_joined_again_later_spec_sync_streams_4() {
+fn a_refused_join_is_told_to_opens_spec_sync_streams_4() {
     let mut p = Pair::new();
     let (s, t) = (sid(1), sid(2));
     // a log with a position: b's stream holds a cursor, so its join is a join (not a listing)
@@ -927,18 +929,16 @@ fn a_refused_join_is_joined_again_later_spec_sync_streams_4() {
     p.run();
     p.a.hold(t, Holding::Read);
     p.b.hold(t, Holding::Read);
-    let x = p.a.log(t, 100);
+    p.a.log(t, 100);
     p.b.join(p.now, t);
     p.run();
     assert!(!p.b.streams.caught_up(C, &t), "refused: not in the stream");
+    assert!(p.b.reported.contains(&Reported::Refused(C, t)), "told to opens: {:?}", p.b.reported);
     p.a.join(p.now, t);
     let pulls = p.sent_by_b(41).len();
+    p.now += 2 * osis_sync::types::RESYNC_MS;
     p.run();
-    assert_eq!(p.sent_by_b(41).len(), pulls, "not before resync_ms");
-    p.now += osis_sync::types::RESYNC_MS;
-    p.run();
-    assert!(knows(&p.b, p.b.src(), t, x));
-    assert!(p.b.streams.caught_up(C, &t));
+    assert_eq!(p.sent_by_b(41).len(), pulls, "not joined again: opens closes it");
 }
 
 // spec/sync-opens.md §3 (Agreement: a member only one side holds closes keeping nothing of where

@@ -32,9 +32,8 @@ pub fn src_head_of(b: &[u8]) -> Option<SrcHead> {
 pub use osis_store::RecordId;
 
 /// `resync_ms` (local policy, spec/sync.md): the wait after a peer refuses before asking again:
-/// a whole filter after a refused generation (spec/sync-opens.md §5), a refused Pull sent again,
-/// a join refused while S stays a member joined again (spec/sync-streams.md §4 Joining). At 0 a
-/// peer refusing loops at the speed of the link; at infinity a refusal stops that filter or
+/// a whole filter after a refused generation (spec/sync-opens.md §5), a refused Pull sent again.
+/// At 0 a peer refusing loops at the speed of the link; at infinity a refusal stops that filter or
 /// stream on the connection for good (its opens and joins wait for the next connection).
 pub const RESYNC_MS: u64 = 30_000;
 

@@ -171,7 +171,8 @@ pub enum Leaving {
 enum Close {
     /// Its `until` reached: where its own stream holds it is kept until the peer's Lost.
     Until,
-    /// Its credential no longer admissible: nothing kept.
+    /// Its credential no longer admissible, or the peer refused its join (not shared there):
+    /// nothing kept.
     AtOnce,
     /// S left this node's sync set: nothing kept, and its Lost names no position.
     Left,
@@ -1325,6 +1326,10 @@ impl Opens {
     /// ended member at or past its `until` closes with a Lost; only ended members are looked at.
     pub fn reported(&mut self, ctx: &mut Ctx, r: Reported, moved: &mut Vec<Moved>) {
         let conn = r.conn();
+        if let Reported::Refused(_, s) = r {
+            self.close_member(ctx, conn, s, Close::AtOnce, moved);
+            return;
+        }
         let Some(c) = self.conns.get_mut(&conn) else { return };
         let moved_one = c.reported.take(r);
         self.reports.wrote(&conn, true);

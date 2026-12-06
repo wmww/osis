@@ -347,6 +347,22 @@ fn a_digest_difference_closes_one_sided_members_spec_sync_opens_3() {
     assert!(p.b.moved.contains(&Moved::Joined(p.cb, S, Rejoin::From(None))), "rejoined from the start: {:?}", p.b.moved);
 }
 
+// spec/sync-streams.md §4 (Joining), spec/sync-opens.md §6: a join the peer answers not shared
+// closes the member at once with a Lost, keeping nothing of where it stopped; it is not named
+// again (no retry while S stays a member).
+#[test]
+fn a_refused_join_closes_the_member_spec_sync_streams_4() {
+    let mut p = readers();
+    p.b.sent();
+    p.b.moved.clear();
+    p.b.join_refused(p.cb, S);
+    assert!(!p.b.open(p.cb, &S), "closed");
+    assert!(p.b.moved.iter().any(|m| matches!(m, Moved::Left(c, s, at) if *c == p.cb && *s == S && at.how == Leaving::Forgot)), "{:?}", p.b.moved);
+    let sent = p.b.sent();
+    assert!(sent.iter().any(|(_, m)| matches!(m, Msg::Lost { items, .. } if items.iter().any(|(n, _)| *n == S.name()))), "a Lost goes: {sent:?}");
+    assert!(!sent.iter().any(|(_, m)| matches!(m, Msg::Units { .. })), "not named again: {sent:?}");
+}
+
 // spec/sync-opens.md §6 (Where it stopped): the receiver keeps the Lost's cursor (where the member
 // stopped for it, in the sender's log) and its rejoin on that connection reads from there; a
 // member left with its connection rejoins from where its own stream holds it.

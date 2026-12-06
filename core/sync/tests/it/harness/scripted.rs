@@ -363,6 +363,13 @@ impl Side {
         self.settle();
     }
 
+    /// The peer answered this side's join of S not shared (streams' word).
+    pub fn join_refused(&mut self, conn: ConnId, s: Unit) {
+        let mut ctx = Ctx { holds: &mut self.table, wire: &mut self.pipe, store: &mut self.store, mono: self.mono };
+        self.opens.reported(&mut ctx, Reported::Refused(conn, s), &mut self.moved);
+        self.settle();
+    }
+
     /// The peer's stream stands at `pos` (an Applied): every member at the stream stands there.
     pub fn reported_stream(&mut self, conn: ConnId, pos: Position) {
         let mut ctx = Ctx { holds: &mut self.table, wire: &mut self.pipe, store: &mut self.store, mono: self.mono };

@@ -1,6 +1,6 @@
 //! Reported positions (spec/sync-opens.md §6 Lost) and where a member rejoins: the shapes opens
-//! and streams share. Streams, serving, says what the peer stored of this node's log (`Reported`);
-//! opens folds it into `Positions` per connection and names a member's rejoin (`Rejoin`) in
+//! and streams share. Streams, serving, says what the peer stored of this node's log, and pulling,
+//! which joins the peer refused (`Reported`); opens folds it into `Positions` per connection and names a member's rejoin (`Rejoin`) in
 //! `Moved::Joined`.
 
 use crate::types::{ConnId, Cursor, Position};
@@ -27,12 +27,15 @@ pub enum Reported {
     /// The member's join merged into the stream and the peer stored it: it follows `Stream` (one
     /// opened on the connection and not named by a join yet stays at none).
     Merged(ConnId, Unit),
+    /// The peer answered this side's join of the member not shared: it closes keeping nothing
+    /// (spec/sync-streams.md §4 Joining). No position.
+    Refused(ConnId, Unit),
 }
 
 impl Reported {
     pub fn conn(&self) -> ConnId {
         match self {
-            Reported::Stream(c, ..) | Reported::Member(c, ..) | Reported::Merged(c, _) => *c,
+            Reported::Stream(c, ..) | Reported::Member(c, ..) | Reported::Merged(c, _) | Reported::Refused(c, _) => *c,
         }
     }
 }
@@ -71,6 +74,7 @@ impl Positions {
                 }
                 Some(s)
             }
+            Reported::Refused(..) => None,
         }
     }
 
