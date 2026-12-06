@@ -493,7 +493,7 @@ impl Streams {
         }
         if read.cursor.is_some() {
             let pos = read.pos;
-            let ceilings = self.ceilings(ctx, conn, pos)?;
+            let ceilings = self.ceilings(ctx, conn, pos, &merged)?;
             page.events.extend(ceilings);
         }
         let serve = self.serve.entry(conn).or_default();
@@ -698,7 +698,7 @@ impl Streams {
                 self.ephemeral(ctx, conn, &mut page, members.members, Some(&moved))?;
             }
             if read.cursor.is_some() {
-                let ceilings = self.ceilings(ctx, conn, read.pos)?;
+                let ceilings = self.ceilings(ctx, conn, read.pos, &[])?;
                 page.events.extend(ceilings);
             }
             if page.events.is_empty() {
@@ -735,7 +735,7 @@ impl Streams {
         // a ceiling to tell at once: the stream stands past it, or one told rises or goes
         let Some(f) = self.serve.get(&conn).and_then(|s| s.follow.clone()) else { return Ok(acted) };
         let Some(at) = f.cursor.clone() else { return Ok(acted) };
-        let events = self.ceilings(ctx, conn, f.pos)?;
+        let events = self.ceilings(ctx, conn, f.pos, &[])?;
         if events.is_empty() {
             return Ok(acted);
         }
@@ -900,13 +900,18 @@ impl Streams {
     }
 
     /// The ceiling events due on `conn` in a message whose cursor stands at `pos`: each member
-    /// to go on, and each member at the stream (no join of its own) whose ceiling `pos` reached,
-    /// told to stand at its ceiling's cursor (spec/sync-streams.md §4 Ceilings).
-    fn ceilings(&mut self, ctx: &mut Ctx, conn: ConnId, pos: Position) -> Result<Vec<(Unit, Event)>> {
+    /// to go on, and each member at the stream whose ceiling `pos` reached, told to stand at its
+    /// ceiling's cursor (spec/sync-streams.md §4 Ceilings). At the stream: no join of its own,
+    /// or one merged (`merged`: by this message; `merging`: by one sent before). Invariant: a
+    /// member the requester follows at the stream past its ceiling is told the ceiling in that
+    /// message, so its position never passes it (a merged join read to its ceiling and left
+    /// untold skips what the stream carried between the two once the ceiling lifts).
+    fn ceilings(&mut self, ctx: &mut Ctx, conn: ConnId, pos: Position, merged: &[Unit]) -> Result<Vec<(Unit, Event)>> {
         let Some(serve) = self.serve.get(&conn) else { return Ok(Vec::new()) };
         let members = ctx.shared.members(conn);
         let mut out: Vec<(Unit, Event)> = serve.go.iter().filter(|s| members.contains_key(*s)).map(|s| (*s, Event::Ceiling(None))).collect();
-        let due: Vec<(Unit, Position)> = serve.ceilinged.iter().filter(|s| !serve.stood.contains_key(*s) && !serve.own.contains(*s)).filter_map(|s| Some((*s, members.get(s)?.ceiling?))).filter(|(_, c)| *c <= pos).collect();
+        let at_stream = |s: &Unit| !serve.own.contains(s) || serve.merging.contains_key(s) || merged.contains(s);
+        let due: Vec<(Unit, Position)> = serve.ceilinged.iter().filter(|s| !serve.stood.contains_key(*s) && at_stream(s)).filter_map(|s| Some((*s, members.get(s)?.ceiling?))).filter(|(_, c)| *c <= pos).collect();
         let mut stood = Vec::new();
         for (s, c) in due {
             let Some(at) = ctx.store.cursor_at(c)? else { continue };

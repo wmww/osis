@@ -1987,6 +1987,35 @@ fn a_member_stands_at_its_ceiling_and_goes_on_from_there_spec_sync_streams_4() {
     assert!(knows(&p.b, p.b.src(), s, late), "what was logged past the ceiling, taken once it went");
 }
 
+// spec/sync-streams.md §4 (Ceilings: told in the message whose cursor reaches it), NetMember
+// MN_caphold: S joins with a ceiling below its late entry while b's stream is past both; the
+// reply merging b's join (read to the ceiling) tells the ceiling, so b stands there and, the
+// ceiling gone, joins again and takes the late entry (failed while a merged join counted as at
+// its own position: untold, b followed the stream past the ceiling and skipped the entry).
+#[test]
+fn a_join_merged_past_its_ceiling_is_told_it_spec_sync_streams_4() {
+    let (s, t) = (sid(1), sid(2));
+    let mut p = Pair::sharing(&[t]);
+    p.a.hold(s, Holding::Read);
+    p.b.hold(s, Holding::Read);
+    p.a.log(s, 100);
+    let (end, _) = p.a.store.log_bounds().unwrap();
+    let late = p.a.log(s, 101);
+    p.a.log(t, 102);
+    p.run();
+    p.a.join(p.now, s);
+    p.a.open.members.get_mut(&C).unwrap().get_mut(&s).unwrap().ceiling = Some(end);
+    p.a.with(p.now, |st, c| st.member_moved(c, Moved::Ceiling(C, s)));
+    p.b.join(p.now, s);
+    p.run();
+    assert!(!knows(&p.b, p.b.src(), s, late), "nothing past the ceiling");
+    assert!(p.sent_by_a(42).iter().any(|m| matches!(m, Msg::PullReply(r) if r.joins.is_empty() && r.events.iter().any(|(n, e)| *n == s.name() && matches!(e, Event::Ceiling(Some(_)))))), "the merging reply tells the ceiling");
+    p.a.open.members.get_mut(&C).unwrap().get_mut(&s).unwrap().ceiling = None;
+    p.a.with(p.now, |st, c| st.member_moved(c, Moved::Ceiling(C, s)));
+    p.run();
+    assert!(knows(&p.b, p.b.src(), s, late), "what was logged past the ceiling, taken once it went");
+}
+
 // spec/sync-streams.md §4 (Bodies: the rest of an answered Fetch is asked before what came is
 // applied): a reply holding only a prefix leaves the rest asked and owed, so the message stays in
 // hand (no Applied, not caught up) until the rest comes.
