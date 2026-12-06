@@ -3,6 +3,6 @@
 > Priority: critical
 > Tags: sync, tests
 
-- Repro: `cargo test -p osis-cli --test it sharing_commands_local_plan` at afea78c718. The last call before the hang is `leave G --leave-adminless` (cli/tests/it/cli.rs:510); every earlier call returns.
+- Repro: `cargo test -p osis-cli --test it sharing_commands_local_plan_cli_4` on main after afea78c718 and 44f3f40a5e. The last call before the hang is `leave G --leave-adminless` (cli/tests/it/cli.rs:510); every earlier call returns.
 - Cause not checked: no bisect run. The commit is the only recent change to self-removal.
 - With no peer sharing the unit, no leaver exists, so the wait should end at once.
