@@ -4047,9 +4047,6 @@ impl Opens {
     }
 }
 
-/// The tester's proof of the replier (spec/sync-opens.md §5 Proof an answer carries): a sync
-/// proof's tag is its own proof; a claim's answer carries an open signature by the sync key of
-/// the step the claim is at.
 /// A Hit accepted on P (`accept_hit`): whether it opened P (or rose), and whether P was open
 /// here at its level already.
 #[derive(Clone, Copy)]
@@ -4059,6 +4056,9 @@ struct Accepted {
     alone: bool,
 }
 
+/// The tester's proof of the replier (spec/sync-opens.md §5 Proof an answer carries): a sync
+/// proof's tag is its own proof; a claim's answer carries an open signature by the sync key of
+/// the step the claim is at.
 fn replier_proved(bind: &Bind, s: &Tid, cred: &Tested, a: &SharedItem) -> bool {
     match cred {
         Tested::Proof(..) | Tested::Read(_) => true,
