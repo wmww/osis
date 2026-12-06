@@ -728,7 +728,7 @@ fn a_removed_store_is_moved_past_a_step_rotating_more_than_its_removal_spec_sync
 // sync twice, the second time after node 0 removed it. Joined to node 1 alone, which holds the
 // removal, node 2's second rotation counts there for nothing: node 1 stays on node 0's head.
 // Without the removal (the control), node 1 is moved to node 2's head.
-#[ignore = "issues/store-apart-never-reopened.md: the control, node 1 and node 2 hold no open after the rejoin"]
+#[ignore = "by hand: passes; 23 s alone, over a default test's limit (notes/time-limits.md)"]
 #[test]
 fn a_removed_admins_rotation_moves_no_store_holding_the_removal_spec_sync_store_6() {
     use crate::harness::history::world_of;
