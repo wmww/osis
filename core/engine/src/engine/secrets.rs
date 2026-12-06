@@ -73,7 +73,7 @@ impl Core {
         }
         let mut e = record.unwrap_or_default();
         if let Some(b) = base {
-            e.add_derived(b, tid, |r| !self.record_grant_gives(tid, r), |r| crate::rotation::may_derive(self, tid, r));
+            e.add_derived(b, tid, |r| !self.record_grant_gives(tid, r) && !self.record_grant_leaving(tid, r), |r| crate::rotation::may_derive(self, tid, r));
         }
         e.establish(&self.names_held(tid));
         if let Some(b) = base {
@@ -96,6 +96,19 @@ impl Core {
     pub(crate) fn record_grant_gives(&self, tid: &Tid, r: Role) -> bool {
         let Some(m) = self.mint_admin(tid) else { return false };
         !self.destroyed(&m) && !self.unmade(&m) && self.grant_holders(tid).iter().any(|(h, role)| *h == m && *role >= r)
+    }
+
+    /// Whether `tid`'s record grant was lowered below `r` by an own self-removal sync waits on
+    /// (`sync::held::wait_if_own`), this node not one that may rotate `r` of `tid`: its derived
+    /// epochs of `r` stay current here until that commit is held elsewhere (spec/crypto.md §4
+    /// Established and current, Exception), so the node logs that very commit under them.
+    /// Invariant (convergence): a removal of the record grant, which no rotation carries, reaches
+    /// the holders through the mint admin, who learn from it alone that they hold the thing no
+    /// more. Who writes it: the self-removal is the node's own (made here, signed as an own thing,
+    /// or of an actor its own things administer); a removed node forges none of these.
+    pub(crate) fn record_grant_leaving(&self, tid: &Tid, r: Role) -> bool {
+        let Some(m) = self.mint_admin(tid) else { return false };
+        !crate::rotation::may_rotate(self, &self.tid(), tid).contains(&r) && crate::rotation::own_leave_waits(self, tid, &m)
     }
 
     /// The epochs of held link key `t`, from its seed (spec/crypto.md §3).

@@ -211,7 +211,16 @@ impl Leave {
                     x
                 }
             };
-            if ids.iter().all(|s| !g.sourced(s) || g.passed(s, since)) {
+            // and not while an own self-removal with a body under one of them waits
+            // (spec/sync-set.md §3 Stopping). Invariant (convergence): a unit carrying an own
+            // self-removal syncs, and the engine logs into it, until the removal is held
+            // elsewhere or no peer is to be waited for there (`Engine::removal_waits_under`, the
+            // engine's own word, never a peer's)
+            let mut due = true;
+            for s in &ids {
+                due &= (!g.sourced(s) || g.passed(s, since)) && !g.removal_waits(s)?;
+            }
+            if due {
                 forget.insert(t);
             }
         }

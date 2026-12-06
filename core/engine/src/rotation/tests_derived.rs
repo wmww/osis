@@ -500,7 +500,8 @@ fn since(lp: &LocalPeer, i: usize, before: &[osis_base::CommitId]) -> Vec<osis_b
 // through M; peer 2 holds admin on D outside M. D's record grant is lowered (removed, or to
 // sync): by peer 0, a self-removal carrying no rotation, or by peer 2, rotating the roles M left
 // random. Concurrently the other writes under D's derived read epoch. Once a node holds the
-// lowering, no derived epoch of the roles M left is current there, so peer 2 writes again under
+// lowering, no derived epoch of the roles M left is current there (at peer 0 only once its own
+// lowering is held elsewhere), so peer 2 writes again under
 // a random one (rotating first where none is). Peer 1 as it stood before the lowering, M's
 // secrets in hand and deriving still, opens the concurrent write and not the later one.
 #[test]
@@ -523,8 +524,14 @@ fn lowering_the_record_grant_ends_derivation_for_the_mint_admins_readers_spec_pe
         let left: Vec<Role> = osis_keys::ROLES.into_iter().filter(|r| Some(*r) > to).collect();
         let lowering = crate::flows::Lowering { holder: m, new: to.map(grant), retain: None };
         lp.peers[by].engine.lower(&d, &lowering).unwrap();
-        for r in &left {
-            assert!(!derived_current(&lp, by, d, *r), "by {by}, to {to:?}: peer {by} counts a derived {r:?} epoch of D current");
+        // peer 0's lowering is its own self-removal: until it is held elsewhere peer 0 logs it
+        // under D's derived epochs (spec/crypto.md §4 Exception), and counts them current so
+        if by == 0 {
+            assert!(derived_current(&lp, 0, d, Role::Read), "to {to:?}: peer 0 logs its lowering under D's derived read epoch");
+        } else {
+            for r in &left {
+                assert!(!derived_current(&lp, by, d, *r), "by {by}, to {to:?}: peer {by} counts a derived {r:?} epoch of D current");
+            }
         }
         // the other writer, concurrent with the lowering, under D's derived read epoch
         let cw = 2 - by;

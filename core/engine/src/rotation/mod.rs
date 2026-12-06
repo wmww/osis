@@ -29,7 +29,7 @@ pub use lost::{Leaving, LostScope, TimedLoss, LOST_HEARD_WAIT_MS};
 pub(crate) use lost::{forget_timed, load_kept, without_frozen};
 #[cfg(debug_assertions)]
 pub(crate) use lost::explain_due;
-pub(crate) use departures::{departures, key_role, own_self_removal};
+pub(crate) use departures::{departures, key_role, own_leave_waits, own_self_removal};
 pub(crate) use members::{Boxing, Sealed, grant_keyless, sealed, sealed_granted};
 pub(crate) use lost::{boxes_kept, held_role, load_lost, may_derive, may_take_role, role_here, touch_held};
 

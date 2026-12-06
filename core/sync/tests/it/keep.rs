@@ -251,7 +251,6 @@ fn a_rotation_while_a_store_is_away_moves_its_head_when_back_spec_sync_store_3()
 // itself while node 0 is away, so no epoch of sync, write or admin covers its departure at node 1
 // (keeping S unread): node 1's store serves a head naming no key, not the one before. Fails with
 // a head blocked whole left as it stood (the store kept taking node 2's stamps).
-#[ignore = "issues/units-stop-at-once.md: node 2's self-removal never reaches node 1"]
 #[test]
 fn a_head_blocked_whole_is_served_spec_sync_store_3() {
     use crate::harness::history::{Gives, three};

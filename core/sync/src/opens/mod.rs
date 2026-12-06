@@ -1249,8 +1249,10 @@ impl Opens {
     /// `wait_for` judged by who each peer may be on the rosters held here (`Engine::may_hold` of
     /// what its record names, spec/sync-set.md §3 To be waited for): the one rule every duty
     /// reads (leave, a self-removal's drop, a pass with no source). `own`: a
-    /// peer proving this node's own thing counts (a self-removal skips it, spec/sync-status.md
-    /// §2). A failed read counts the peer.
+    /// peer proving this node's own thing counts, and one the rosters say may not hold S is
+    /// waited for while it shares S (a self-removal skips both: neither counts for it,
+    /// spec/sync-status.md §2; spec/sync-set.md §3 To be waited for). A failed read counts the
+    /// peer.
     pub fn waited(&self, engine: &mut osis_engine::Engine, store: &Store, s: &Unit, own: bool) -> Result<bool> {
         let me = engine.tid();
         let none = osis_blob::Certificates::default();
@@ -1259,7 +1261,13 @@ impl Opens {
                 return Peer::Skipped;
             }
             let may = engine.proven(&named.claims, &none).and_then(|p| engine.may_hold(s, &p)).unwrap_or(true);
-            if may { Peer::MayHold } else { Peer::Unlisted }
+            match (may, own) {
+                (true, _) => Peer::MayHold,
+                (false, true) => Peer::Unlisted,
+                // a peer holding no role on S's thing never counts for a self-removal
+                // (spec/sync-status.md §2), so it is no peer to wait for there
+                (false, false) => Peer::Skipped,
+            }
         })
     }
 

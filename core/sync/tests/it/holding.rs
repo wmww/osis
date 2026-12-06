@@ -685,12 +685,14 @@ fn refile(w: &mut World, from: usize, to: usize, s: &Unit, back: bool) {
     w.run();
 }
 
-// spec/sync-set.md §2 (T's keys open), spec/commits.md §4 (Outside the node closure): Bob's node 1
-// makes T0 and grants Alice read on it; his node 2 mints T2 with admin T0 (its value sealed under T0's
-// epochs), grants Alice sync on T2 (T2 made independent) and removes T0's record grant. T0 holds no role on T2:
-// no reader of T0 reads T2, its mint admin account's nodes included, and every entry under T0's unit filed
-// again after the loss by a writer of T0 (who holds them all) gives none of T2's content back.
-#[ignore = "issues/units-stop-at-once.md: nodes 0 and 1 never get node 2's removal"]
+// spec/sync-set.md §2 (T's keys open), spec/commits.md §4 (Outside the node closure), spec/crypto.md
+// §4 (Exception: the derived epochs a self-removal of the record grant lapses stay current at its
+// author until it is held elsewhere), spec/sync-set.md §3 (To be waited for: a peer with no role on
+// T2 is none for that self-removal): Bob's node 1 makes T0 and grants Alice read on it; his node 2
+// mints T2 with admin T0 (its value sealed under T0's epochs), grants Alice sync on T2 (T2 made
+// independent) and removes T0's record grant. T0 holds no role on T2: no reader of T0 reads T2,
+// its mint admin account's nodes included, and every entry under T0's unit filed again after the
+// loss by a writer of T0 (who holds them all) gives none of T2's content back.
 #[test]
 fn a_mint_admins_readers_read_a_thing_no_more_once_its_record_grant_goes_spec_sync_set_2() {
     // in either order the entries are filed again in
@@ -715,28 +717,35 @@ fn a_mint_admins_readers_read_a_thing_no_more_once_its_record_grant_goes_spec_sy
 // spec/sync-set.md §2 (Stubs: a record naming the unit's thing its mint admin brings the stub),
 // spec/permissions.md §4 (Stub: the record grant's writes): Bob's node 1 makes T0 and grants Alice
 // read on it; his node 2 mints T2 with admin T0, grants Alice sync on T2, untold (T2 made
-// independent), and removes T0's record grant or lowers it to sync. Only once that settled does
-// Alice hold T0: T0's unit carries T2's minting, so she reads T2 no more only by T0's carrying
-// T2's stub with the record grant's writes. She reads T0, and none of T2.
-#[ignore = "issues/units-stop-at-once.md: to Sync, Alice never gets node 2's grant and lowering"]
+// independent), and removes T0's record grant (`to` None) or lowers it to sync. Only once that
+// settled does Alice hold T0: T0's unit carries T2's minting, so she reads T2 no more only by T0's
+// carrying T2's stub with the record grant's writes. She reads T0, and none of T2.
+fn later_reader_reads_nothing(to: Option<Role>) {
+    let mut w = siblings();
+    let alice = w.node(0).account.unwrap();
+    let t0 = make_actor(&mut w, 1, None, "t0");
+    w.told(1, t0, alice, &grant(Role::Read)).unwrap();
+    w.run();
+    let t2 = make_in(&mut w, 2, t0, "t2");
+    w.write(2, |e| e.grant(&t2, &alice, &grant(Role::Sync))).unwrap();
+    lower_record_grant(&mut w, 2, t2, t0, to);
+    w.run();
+    strong(&mut w, 0, None, t0, true);
+    w.run();
+    assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("t0".into())), "to {to:?}: Alice reads T0");
+    assert_eq!(value(&mut w, 0, &t2), None, "to {to:?}: Alice reads T2 no more");
+    assert!(!holds_value(&mut w, 0, &t2), "to {to:?}: Alice holds T2's value");
+}
+
 #[test]
-fn a_mint_admins_later_reader_reads_nothing_its_record_grant_no_longer_gives_spec_sync_set_2() {
-    for to in [None, Some(Role::Sync)] {
-        let mut w = siblings();
-        let alice = w.node(0).account.unwrap();
-        let t0 = make_actor(&mut w, 1, None, "t0");
-        w.told(1, t0, alice, &grant(Role::Read)).unwrap();
-        w.run();
-        let t2 = make_in(&mut w, 2, t0, "t2");
-        w.write(2, |e| e.grant(&t2, &alice, &grant(Role::Sync))).unwrap();
-        lower_record_grant(&mut w, 2, t2, t0, to);
-        w.run();
-        strong(&mut w, 0, None, t0, true);
-        w.run();
-        assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("t0".into())), "to {to:?}: Alice reads T0");
-        assert_eq!(value(&mut w, 0, &t2), None, "to {to:?}: Alice reads T2 no more");
-        assert!(!holds_value(&mut w, 0, &t2), "to {to:?}: Alice holds T2's value");
-    }
+fn a_mint_admins_later_reader_reads_nothing_once_its_record_grant_goes_spec_sync_set_2() {
+    later_reader_reads_nothing(None);
+}
+
+#[ignore = "issues/units-stop-at-once.md: Alice never gets node 2's grant and lowering"]
+#[test]
+fn a_mint_admins_later_reader_reads_nothing_its_record_grant_lowered_to_sync_no_longer_gives_spec_sync_set_2() {
+    later_reader_reads_nothing(Some(Role::Sync));
 }
 
 // spec/permissions.md §3 (Lost access), spec/sync-set.md §2 (T's keys open): Bob makes T0 and grants Alice read on it; his node 2 mints T2 with admin T0, grants his account

@@ -301,6 +301,12 @@ fn administered(core: &Core, h: &Tid) -> bool {
     core.is_own(h) || core.role_now(&core.tid(), h) == Some(Role::Admin)
 }
 
+/// Whether the newest write changing `holder`'s grant on `a` is an own self-removal sync waits
+/// on (`own_removal_on`, `held_wait`).
+pub(crate) fn own_leave_waits(core: &Core, a: &Tid, holder: &Tid) -> bool {
+    !core.ix.held_wait.is_empty() && core.timelines().get(a).and_then(|tl| own_removal_on(core, tl, a, holder)).is_some_and(|c| core.ix.held_wait.contains(&c))
+}
+
 /// Whether applied role commit `c` is an own self-removal (`own_removal_on`) on one of
 /// `targets` (`sync::held::wait_if_own`).
 pub(crate) fn own_self_removal(core: &Core, c: &osis_base::CommitId, targets: &BTreeSet<Tid>) -> bool {
