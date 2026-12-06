@@ -1547,8 +1547,8 @@ fn a_blobs_tombstones_are_known_by_the_blob_until_they_end_spec_commits_5() {
     assert!(st.tombstoned_under(&b).unwrap().is_empty(), "ended with its tombstone");
 }
 
-// spec/sync-opens.md §6 (an ended member is served the entries whose claim blocks carry the claim
-// key it proved), spec/wire.md §5 (Where pages go): an entry carries a claim key by its own
+// spec/sync-opens.md §6, spec/wire.md §5 (Where pages go): an ended member is served the entries
+// whose claim blocks carry the claim key it proved; an entry carries a claim key by its own
 // blocks, a claim page by the entry it goes with; an entry another entry's block merely names as
 // a page carries nothing of it (failed while any blob a block named as a page counted as that
 // entry's: whoever wrote one entry carrying a removed holder's claim key had any entry served it).
