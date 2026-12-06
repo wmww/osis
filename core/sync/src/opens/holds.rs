@@ -133,9 +133,9 @@ impl Creds {
         c.tests = rc.read.iter().map(|r| Tested::Read(r.proof)).collect();
         c.tests.extend(rc.held.iter().map(|h| Tested::Proof(h.proof, h.sync_pk)));
         let claim = |(sync, key): &(Option<[u8; 32]>, osis_crypto::SigningSecret)| Some(Tested::ClaimKey { key: Box::new(key.clone()), sync: (*sync)? });
-        c.tests.extend(rc.claim_keys[..rc.heard_from].iter().filter_map(claim));
+        c.tests.extend(rc.claim_keys.iter().take(rc.heard_from).filter_map(claim));
         let own = c.tests.len();
-        c.tests.extend(rc.claim_keys[rc.heard_from..].iter().filter_map(claim));
+        c.tests.extend(rc.claim_keys.iter().skip(rc.heard_from).filter_map(claim));
         c.heard = c.tests.len() - own;
         c
     }
@@ -148,7 +148,7 @@ impl Creds {
         for c in &self.shows {
             h.update(b"s").update(c.matched());
         }
-        for c in &self.tests[..self.tests.len() - self.heard] {
+        for c in self.tests.iter().take(self.tests.len().saturating_sub(self.heard)) {
             h.update(b"t").update(&c.matched());
         }
         if let Some(k) = &self.step {
@@ -167,7 +167,7 @@ impl Creds {
     pub fn settled(&self) -> [u8; 32] {
         let mut h = osis_base::hash::Hasher::new();
         h.update(&self.digest());
-        for c in &self.tests[self.tests.len() - self.heard..] {
+        for c in self.tests.iter().skip(self.tests.len().saturating_sub(self.heard)) {
             h.update(b"t").update(&c.matched());
         }
         h.finalize()
