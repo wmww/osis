@@ -939,10 +939,14 @@ fn a_credential_change_costs_per_connection_not_per_unit_spec_sync_opens_6() {
 }
 
 // spec/sync-opens.md §6 (Lost): a Lost for a member open here closes it, ending or not, and is
-// answered with this side's own Lost naming where it stopped for the peer (its reported position,
-// or `until` where lower); a Lost naming no member open here is not answered.
+// answered (Stopped) with where it stopped for the peer (its reported position, or `until` where
+// lower), no Lost of this side's own going; a Lost naming no member open here is refused.
 #[test]
-fn a_lost_for_an_open_member_is_answered_with_a_lost_spec_sync_opens_6() {
+fn a_lost_for_an_open_member_is_answered_with_where_it_stopped_spec_sync_opens_6() {
+    let stopped = |sent: &[(osis_sync::types::ConnId, Msg)], id| sent.iter().find_map(|(_, m)| match m {
+        Msg::Stopped { id: i, items } if *i == id => Some(items.clone()),
+        _ => None,
+    });
     for ending in [false, true] {
         let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
         let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
@@ -958,14 +962,48 @@ fn a_lost_for_an_open_member_is_answered_with_a_lost_spec_sync_opens_6() {
         adv.send(&mut k, Msg::Lost { id, items: vec![(K.name(), None)] });
         let sent = k.sent();
         assert!(!k.open(adv.peer, &K));
-        assert_eq!(shared(&sent, id).unwrap()[0].code, Code::OK);
-        assert!(matches!(&of_kind(&sent, 38)[..], [Msg::Lost { items, .. }] if items[0] == (K.name(), osis_proto::Cursor::new(3u64.to_be_bytes().to_vec()).ok())), "ending {ending}: {sent:?}");
+        assert_eq!(stopped(&sent, id), Some(vec![(Code::OK, osis_proto::Cursor::new(3u64.to_be_bytes().to_vec()).ok())]), "ending {ending}: {sent:?}");
+        assert!(of_kind(&sent, 38).is_empty(), "ending {ending}: no Lost of its own");
         // S closed: the peer's Lost again names no member open here
         let id = adv.id();
         adv.send(&mut k, Msg::Lost { id, items: vec![(K.name(), None)] });
-        let sent = k.sent();
-        assert!(of_kind(&sent, 38).is_empty(), "ending {ending}: not answered");
-        assert_eq!(shared(&sent, id).unwrap()[0].code, Code::DECLINED, "the item refused: no member closed");
+        assert_eq!(stopped(&k.sent(), id), Some(vec![(Code::DECLINED, None)]), "ending {ending}: refused, no member closed");
+    }
+}
+
+// spec/sync-opens.md §6 (Lost): the two sides of a connection agree on its members. The peer's
+// answer to k's Lost closes nothing, whenever it arrives (before k syncs S again, or after S is
+// found again), and the peer's own Lost after it always closes the member found since. Fails with
+// the answer matched to a later Lost by S alone (k kept a member the peer had closed: a join
+// refused forever).
+#[test]
+fn a_lost_after_the_answer_to_ones_own_closes_the_member_found_since_spec_sync_opens_6() {
+    for answer_first in [true, false] {
+        let s0 = StepKeys::new(1, 0);
+        let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
+        adv.offer(&mut k, vec![proof_hit(&adv, &s0)]);
+        adv.find(&mut k, K.tid, SourceClass::Store);
+        k.sent();
+        k.table.set(K, None);
+        k.settle();
+        let lost = of_kind(&k.sent(), 38);
+        let [Msg::Lost { id, .. }] = &lost[..] else { panic!("k's Lost: {lost:?}") };
+        let answer = Msg::Stopped { id: *id, items: vec![(Code::OK, None)] };
+        if answer_first {
+            adv.send(&mut k, answer.clone());
+        }
+        k.table.set(K, Some(store(&s0)));
+        k.settle();
+        adv.offer(&mut k, vec![proof_hit(&adv, &s0)]);
+        adv.find(&mut k, K.tid, SourceClass::Store);
+        assert!(k.open(adv.peer, &K), "answer first {answer_first}: found again");
+        if !answer_first {
+            adv.send(&mut k, answer);
+            assert!(k.open(adv.peer, &K), "the answer closes nothing");
+        }
+        let id = adv.id();
+        adv.send(&mut k, Msg::Lost { id, items: vec![(K.name(), None)] });
+        assert!(!k.open(adv.peer, &K), "answer first {answer_first}: the peer's Lost closes it");
     }
 }
 

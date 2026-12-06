@@ -143,7 +143,7 @@ impl Trace {
             .collect()
     }
 
-    /// An Offer or Lost is kept for its answer; a Shared or Error answering one is printed with
+    /// An Offer or Lost is kept for its answer; a Shared, Stopped or Error answering one is printed with
     /// it, each request item beside its answer (`<item> => <answer>`), so the answer's line holds
     /// what the request named (a filter that keeps one keeps the other). `None`: any other
     /// message, printed as it is.
@@ -163,6 +163,12 @@ impl Trace {
                 let n = asked.len().max(items.len());
                 let pairs: Vec<String> = (0..n).map(|k| format!("{} => {}", asked.get(k).map_or("(none)", String::as_str), items.get(k).map_or("(none)".to_string(), |x| brief(&format!("{x:?}"))))).collect();
                 Some(format!("Shared {{ id: {id} }} answers {kind}: [{}]", pairs.join("; ")))
+            }
+            Msg::Stopped { id, items } => {
+                let (kind, asked) = self.asked.remove(&(conn, !sent, *id))?;
+                let n = asked.len().max(items.len());
+                let pairs: Vec<String> = (0..n).map(|k| format!("{} => {}", asked.get(k).map_or("(none)", String::as_str), items.get(k).map_or("(none)".to_string(), |x| brief(&format!("{x:?}"))))).collect();
+                Some(format!("Stopped {{ id: {id} }} answers {kind}: [{}]", pairs.join("; ")))
             }
             Msg::Error { id, .. } => {
                 let (kind, asked) = self.asked.remove(&(conn, !sent, *id))?;

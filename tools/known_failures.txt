@@ -22,4 +22,3 @@ osis-sync/growth::a_declined_grant_returns_storage_to_a_fresh_worlds_spec_sync_s
 osis-sync/sims::a_peer_refusing_role_entries_plain - issues/order-plain-fails-on-main.md node \d+ (reads thing \d+ unlike the reference|keeps thing \d+ unread at head)
 osis-sync/first::what_a_reader_fetches_and_drops_does_not_grow_spec_permissions_4 - issues/reader-kept-unit-fetches-dropped.md fetched and not kept
 osis-sync/idle::an_idle_reconnect_sends_reads_and_judges_the_same_at_10n_spec_sync_streams_4 - issues/crossed-reconnect-reads-per-member.md store rows read <- streams \d+ at n, \d+ at 10n
-osis-sync/keep::a_head_blocked_whole_is_served_spec_sync_store_3 - issues/stale-member-rejoined-forever.md storm: past the cap

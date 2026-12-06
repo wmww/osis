@@ -330,8 +330,8 @@ enum Req {
     NoRecord,
     Beacons { generation: u64 },
     Offer,
-    /// A Lost of these units; `answering` one is the answer to the peer's.
-    Lost { units: Vec<Unit>, answering: bool },
+    /// A Lost of these units.
+    Lost { units: Vec<Unit> },
     /// A Head of P.
     Head { p: Tid },
     /// A Wants; answered, the record was told every wanted thing up to `upto` (none: it names
@@ -471,9 +471,6 @@ struct Conn {
     /// Sharing points a filter arrival's new entries name: tested at the next test, whatever
     /// their `changed_at`.
     retest: BTreeSet<Tid>,
-    /// Units this side sent a Lost for that the peer took: its answering Lost is due, and
-    /// closes nothing here.
-    lost_due: BTreeSet<Unit>,
 }
 
 /// The held-set log in memory (`Opens::log`).
@@ -1671,7 +1668,7 @@ impl Opens {
         }
         let kept: Vec<ConnId> = self.conns.iter().filter(|(_, k)| k.rec.and_then(|r| self.records.get(&r)).is_some_and(|r| r.stopped.contains_key(&s))).map(|(c, _)| *c).collect();
         for c in kept {
-            self.send_lost(ctx, c, vec![(s, None)], false);
+            self.send_lost(ctx, c, vec![(s, None)]);
         }
         self.peers.wrote(&s, false);
         // the record rows of S go with S in the store
@@ -1877,7 +1874,6 @@ impl Opens {
             heard: BTreeMap::new(),
             tested_ix: None,
             retest: BTreeSet::new(),
-            lost_due: BTreeSet::new(),
         };
         if bind.dialer {
             if !c.named.is_empty() {
@@ -2118,13 +2114,8 @@ impl Opens {
             (Req::Resume, Msg::Resumed { nonce, tag, .. }) => self.resumed(ctx, conn, nonce, tag, moved),
             (Req::Resume, _) => self.no_record(ctx, conn, moved),
             // the source's filter shows its new head's credentials when it moves: nothing to do
-            (Req::NoRecord | Req::Lost { answering: true, .. }, _) => {}
-            // the peer closed a member for each item it took: its own Lost follows, the answer
-            (Req::Lost { units, .. }, Msg::Shared { items, .. }) => {
-                if let Some(c) = self.conns.get_mut(&conn) {
-                    c.lost_due.extend(units.into_iter().zip(items).filter(|(_, i)| i.code == Code::OK).map(|(s, _)| s));
-                }
-            }
+            (Req::NoRecord, _) => {}
+            (Req::Lost { units }, Msg::Stopped { items, .. }) => self.stopped(conn, units, items, moved),
             (Req::Lost { .. }, _) => {}
             (Req::Beacons { generation }, m) => self.beacons_answered(ctx, conn, id, generation, &m),
             (Req::Offer, Msg::Shared { items, .. }) => self.answered(ctx, conn, items, moved),
@@ -3845,7 +3836,7 @@ impl Opens {
             _ => self.stopped_for_peer(ctx, conn, &s, m.until),
         };
         self.drop_member(conn, s, matches!(why, Close::Until | Close::Class).then_some(Rejoin::Held), moved);
-        self.send_lost(ctx, conn, vec![(s, cursor)], false);
+        self.send_lost(ctx, conn, vec![(s, cursor)]);
         if matches!(why, Close::Until | Close::Class) {
             self.rename(ctx, conn, s);
         }
@@ -3905,69 +3896,76 @@ impl Opens {
         self.dirty(rid).members.insert(s);
     }
 
-    fn send_lost(&mut self, ctx: &mut Ctx, conn: ConnId, items: Vec<(Unit, Option<Cursor>)>, answering: bool) {
+    fn send_lost(&mut self, ctx: &mut Ctx, conn: ConnId, items: Vec<(Unit, Option<Cursor>)>) {
         let Some(c) = self.conns.get_mut(&conn) else { return };
         for chunk in items.chunks(MAX_OFFER_ITEMS) {
             let units = chunk.iter().map(|(s, _)| *s).collect();
             let items = chunk.iter().map(|(s, cur)| (s.name(), cur.clone().and_then(|b| osis_proto::Cursor::new(b).ok()))).collect();
             let id = ctx.wire.request(conn, Msg::Lost { id: 0, items });
-            c.reqs.insert(id, Req::Lost { units, answering });
+            c.reqs.insert(id, Req::Lost { units });
         }
     }
 
     /// The peer's Lost (spec/sync-opens.md §6): each member open here named closes, where it
-    /// stopped set to the Lost's cursor (none: nothing kept), and is answered with this side's
-    /// own Lost (its item taken, OK), then named again within the live opens covering it; a stop
-    /// this side keeps (closed here first: the two crossed) takes the cursor alike. One answering
-    /// this side's own Lost (the peer took its item) closes nothing: a member found since stays
-    /// (else each side's naming again finds S before the other's answer arrives, which closes
-    /// it, and so on).
+    /// stopped set to the Lost's cursor (none: nothing kept), and is answered (Stopped) with
+    /// where it stopped for the peer, then named again within the live opens covering it; a stop
+    /// this side keeps (closed here first: the two crossed) takes the cursor alike.
     fn lost(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, items: Vec<osis_proto::Join>, moved: &mut Vec<Moved>) {
-        let mut codes = Vec::with_capacity(items.len());
-        let mut answer = Vec::new();
+        let mut answer = Vec::with_capacity(items.len());
         let mut again = Vec::new();
         for (name, cur) in items {
-            // a name of no unit synced here closes nothing
-            let Some(s) = ctx.store.unit_named(&name) else {
-                codes.push(Code::DECLINED);
-                continue;
-            };
             let stop = cur.map(|c| Rejoin::From(Some(c.into_bytes())));
-            let answers = self.conns.get_mut(&conn).is_some_and(|c| c.lost_due.remove(&s));
-            match self.member(conn, &s).cloned() {
-                Some(m) if !answers => {
-                    codes.push(Code::OK);
+            match ctx.store.unit_named(&name).and_then(|s| Some((s, self.member(conn, &s).cloned()?))) {
+                Some((s, m)) => {
                     // where it stopped for the peer, read before the member goes
-                    answer.push((s, self.stopped_for_peer(ctx, conn, &s, m.until)));
+                    let at = self.stopped_for_peer(ctx, conn, &s, m.until).and_then(|b| osis_proto::Cursor::new(b).ok());
+                    answer.push((Code::OK, at));
                     let stop = if self.stub_moved_on(&m, &s) { None } else { stop };
                     self.drop_member(conn, s, stop, moved);
                     again.push(s);
                 }
-                _ => {
-                    codes.push(Code::DECLINED);
-                    if let Some(r) = self.conns.get(&conn).and_then(|c| c.rec).and_then(|r| self.records.get_mut(&r))
-                        && r.stopped.contains_key(&s)
-                    {
-                        match stop {
-                            Some(j) => drop(r.stopped.insert(s, j)),
-                            None => {
-                                r.stopped.remove(&s);
-                                moved.push(Moved::Forgot(conn, s));
-                            }
-                        }
+                None => {
+                    answer.push((Code::DECLINED, None));
+                    if let Some(s) = ctx.store.unit_named(&name) {
+                        self.set_stop(conn, s, stop, moved);
                     }
                 }
             }
         }
-        ctx.wire.answer(conn, id, Msg::Shared { id, items: codes.into_iter().map(SharedItem::code).collect() });
-        if !answer.is_empty() {
-            self.send_lost(ctx, conn, answer, true);
-        }
+        ctx.wire.answer(conn, id, Msg::Stopped { id, items: answer });
         if let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) {
             self.sweep_opens(ctx, rid);
         }
         for s in again {
             self.rename(ctx, conn, s);
+        }
+    }
+
+    /// The peer's answer to this side's Lost of `units`: each it took (it closed its member)
+    /// says where S stopped for this side, which a stop kept here takes; one it refused (it
+    /// closed S first: its own Lost crossed this one) changes nothing. An answer closes nothing:
+    /// a member found since stays.
+    fn stopped(&mut self, conn: ConnId, units: Vec<Unit>, items: Vec<(Code, Option<osis_proto::Cursor>)>, moved: &mut Vec<Moved>) {
+        for (s, (code, cur)) in units.into_iter().zip(items) {
+            if code == Code::OK {
+                self.set_stop(conn, s, cur.map(|c| Rejoin::From(Some(c.into_bytes()))), moved);
+            }
+        }
+    }
+
+    /// Where S stopped on `conn`, where this side keeps a stop of it, becomes `stop` (none:
+    /// nothing kept).
+    fn set_stop(&mut self, conn: ConnId, s: Unit, stop: Option<Rejoin>, moved: &mut Vec<Moved>) {
+        let Some(r) = self.conns.get(&conn).and_then(|c| c.rec).and_then(|r| self.records.get_mut(&r)) else { return };
+        if !r.stopped.contains_key(&s) {
+            return;
+        }
+        match stop {
+            Some(j) => drop(r.stopped.insert(s, j)),
+            None => {
+                r.stopped.remove(&s);
+                moved.push(Moved::Forgot(conn, s));
+            }
         }
     }
 

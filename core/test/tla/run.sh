@@ -309,7 +309,7 @@ instances=(
   "netopen net MCOpen O_rk.cfg pass"               # spec/sync-opens.md §4, the one open rule: a reader and a store granted later
   "netopen net MCOpen O_kk.cfg pass"               # ... two stores
   "netopen net MCOpen O_pub.cfg pass"              # ... Adv holds only public values
-  "netopen net MCOpen O_none.cfg pass"             # Adv holds no value of S, shows junk: no Lost names S to it (Private)
+  "netopen net MCOpen O_none.cfg pass"             # Adv holds no value of S, shows junk
   "netopen net MCOpen ON_side.cfg fail:Safe"       # negative control: no side byte, a claim signature is reflected
   "netopen net MCOpen ON_answer.cfg fail:Safe"     # negative control: a tester opens without a valid answer
   "netopen net MCOpen ON_old.cfg fail:Safe"        # negative control: an older step's proof opens whole
@@ -318,7 +318,6 @@ instances=(
   "netopen net MCOpen ON_proofpub.cfg fail:Safe"   # negative control: the proof from the public sync key
   "netopen net MCOpen ON_deposit.cfg fail:Safe"    # negative control: a deposit key's Hit opens
   "netopen net MCOpen ON_dialer.cfg fail:Safe"     # negative control: the dialer trusts the key it dialed
-  "netopen net MCOpen ON_losttag.cfg fail:Private" # negative control: a Lost on an acceptance without a valid answer
   "netopen net MCOpen ON_class.cfg fail:ClassRight" # negative control: the class from the credential
   "netopen net MCOpen ON_noclaim.cfg fail:temporal" # negative control: no claims, a holder granted later never opens
   "nethold net MCHold H_quiet.cfg pass"            # hold/log/delete per unit (net/README.md)

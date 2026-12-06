@@ -6,7 +6,7 @@ use proptest::prelude::*;
 use std::collections::BTreeSet;
 
 /// Every kind version 1 names (spec/wire.md §11.2).
-const KINDS: [u64; 38] = [0, 1, 2, 3, 11, 14, 19, 20, 24, 25, 26, 27, 28, 29, 30, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54];
+const KINDS: [u64; 39] = [0, 1, 2, 3, 11, 14, 19, 20, 24, 25, 26, 27, 28, 29, 30, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55];
 
 fn enc(v: Value) -> Vec<u8> {
     cbor::encode(&v)
@@ -74,7 +74,7 @@ fn ids_spec_wire_11_1() {
             Some(_) => assert_ne!(id, 0, "{name}"),
             None => panic!("{name}"),
         }
-        assert_eq!(top_bit_kind(kind), matches!(kind, 19 | 20 | 36..=42 | 47 | 48));
+        assert_eq!(top_bit_kind(kind), matches!(kind, 19 | 20 | 36..=42 | 47 | 48 | 55));
         if top_bit_kind(kind) {
             assert_ne!(id & crate::limits::TOP_BIT, 0, "{name}");
         }
@@ -126,20 +126,21 @@ fn grown(m: &Msg, pos: usize, inner: Option<(usize, usize)>, n: usize) -> Value 
     Value::List(items)
 }
 
-// spec/wire.md §11.2 (per-message caps): Offer, Lost, Digest, Prove (proofs and copies), Head,
+// spec/wire.md §11.2 (per-message caps): Offer, Lost, Stopped, Digest, Prove (proofs and copies), Head,
 // Resume, Fetch, Want: every list cap takes its cap and refuses one more
 #[test]
 fn list_caps_spec_wire_11_2() {
     use crate::limits::*;
     let ms: std::collections::BTreeMap<_, _> = messages().into_iter().collect();
     type Case<'a> = (&'a str, usize, Option<(usize, usize)>, usize);
-    let cases: [Case; 11] = [
+    let cases: [Case; 12] = [
         ("delete", 3, None, MAX_DELETE_ITEMS),
         ("status", 2, None, MAX_DELETE_ITEMS),
         ("fetch reply", 2, None, MAX_FETCH_IDS),
         ("wanted", 2, None, MAX_FETCH_IDS),
         ("offer", 2, None, MAX_OFFER_ITEMS),
         ("lost", 2, None, MAX_OFFER_ITEMS),
+        ("stopped", 2, None, MAX_OFFER_ITEMS),
         ("shared", 2, None, MAX_OFFER_ITEMS),
         ("members", 2, None, MAX_MEMBERS),
         ("prove", 2, None, MAX_PROOFS),
@@ -268,7 +269,7 @@ fn set_id_spec_wire_11_1() {
 // spec/wire.md §11.2: each request kind's answer kinds, an Error answering any
 #[test]
 fn answers_spec_wire_11_2() {
-    let pairs = [(2, 3), (7, 1), (14, 11), (19, 20), (24, 26), (25, 26), (27, 26), (28, 1), (30, 1), (31, 1), (32, 33), (53, 1), (54, 1), (34, 35), (36, 39), (37, 39), (38, 39), (40, 39), (41, 42), (47, 48), (49, 50)];
+    let pairs = [(2, 3), (7, 1), (14, 11), (19, 20), (24, 26), (25, 26), (27, 26), (28, 1), (30, 1), (31, 1), (32, 33), (53, 1), (54, 1), (34, 35), (36, 39), (37, 39), (38, 55), (40, 39), (41, 42), (47, 48), (49, 50)];
     for req in KINDS.into_iter().filter(|k| flow(*k) == Some(Flow::Request)) {
         assert!(answers(req, 0), "{req}");
         for rep in KINDS.into_iter().filter(|k| *k != 0 && flow(*k) == Some(Flow::Reply)) {

@@ -302,6 +302,9 @@ pub enum Msg {
     Beacons { id: Id, generation: u64, base: Option<u64>, f: u8, lo: u64, hi: u64, gcs: Vec<u8>, more: bool },
     Offer { id: Id, items: Vec<OfferItem> },
     Lost { id: Id, items: Vec<Join> },
+    /// Per Lost item: 0 where the receiver closed a member, with where it stopped for the Lost's
+    /// sender (spec/sync-opens.md §6 Lost), else 14 and none.
+    Stopped { id: Id, items: Vec<(Code, Option<Cursor>)> },
     Shared { id: Id, items: Vec<SharedItem> },
     NoRecord { id: Id },
     Pull(Box<Pull>),
@@ -342,7 +345,7 @@ pub enum Flow {
 pub fn flow(kind: u64) -> Option<Flow> {
     Some(match kind {
         2 | 14 | 19 | 24 | 25 | 27 | 28 | 30 | 32 | 34 | 36 | 37 | 38 | 40 | 41 | 47 | 49 | 53 | 54 => Flow::Request,
-        0 | 1 | 3 | 11 | 20 | 26 | 33 | 35 | 39 | 42 | 48 | 50 => Flow::Reply,
+        0 | 1 | 3 | 11 | 20 | 26 | 33 | 35 | 39 | 42 | 48 | 50 | 55 => Flow::Reply,
         29 | 43 | 44 | 45 | 46 | 51 | 52 => Flow::Push,
         _ => return None,
     })
@@ -360,7 +363,8 @@ pub fn answers(request: u64, reply: u64) -> bool {
             24 | 25 | 27 => reply == 26,
             32 => reply == 33,
             34 => reply == 35,
-            36 | 37 | 38 | 40 => reply == 39,
+            36 | 37 | 40 => reply == 39,
+            38 => reply == 55,
             41 => reply == 42,
             47 => reply == 48,
             49 => reply == 50,
@@ -371,7 +375,7 @@ pub fn answers(request: u64, reply: u64) -> bool {
 /// Kinds whose id has its top bit set: the shared set's and the stream's requests and their
 /// answers, Fetch and FetchReply among them (spec/wire.md §11.2 Shared-set request ids).
 pub fn top_bit_kind(kind: u64) -> bool {
-    matches!(kind, 19 | 20 | 36..=42 | 47 | 48)
+    matches!(kind, 19 | 20 | 36..=42 | 47 | 48 | 55)
 }
 
 /// A frame body that is not a valid message: its kind and request id when readable (`read`;
@@ -471,6 +475,7 @@ impl Msg {
             Units { .. } => 52,
             Wants { .. } => 53,
             Found { .. } => 54,
+            Stopped { .. } => 55,
         }
     }
 
@@ -478,7 +483,7 @@ impl Msg {
     pub fn id(&self) -> Id {
         use Msg::*;
         match self {
-            Error { id, .. } | Ok { id } | Ping { id, .. } | Pong { id, .. } | Status { id, .. } | Delete { id, .. } | Fetch { id, .. } | FetchReply { id, .. } | Want { id, .. } | Wanted { id, .. } | Auth { id, .. } | Call { id, .. } | Reply { id, .. } | Sub { id, .. } | Unsub { id, .. } | Stranded { id, .. } | Prove { id, .. } | Proved { id, .. } | Resume { id, .. } | Resumed { id, .. } | Beacons { id, .. } | Offer { id, .. } | Lost { id, .. } | Shared { id, .. } | NoRecord { id } | Head { id, .. } | HeadReply { id, .. } | Wants { id, .. } | Found { id, .. } => *id,
+            Error { id, .. } | Ok { id } | Ping { id, .. } | Pong { id, .. } | Status { id, .. } | Delete { id, .. } | Fetch { id, .. } | FetchReply { id, .. } | Want { id, .. } | Wanted { id, .. } | Auth { id, .. } | Call { id, .. } | Reply { id, .. } | Sub { id, .. } | Unsub { id, .. } | Stranded { id, .. } | Prove { id, .. } | Proved { id, .. } | Resume { id, .. } | Resumed { id, .. } | Beacons { id, .. } | Offer { id, .. } | Lost { id, .. } | Stopped { id, .. } | Shared { id, .. } | NoRecord { id } | Head { id, .. } | HeadReply { id, .. } | Wants { id, .. } | Found { id, .. } => *id,
             Pull(p) => p.id,
             PullReply(r) => r.id,
             Notify { .. } | Stream(_) | Applied { .. } | Digest { .. } | Members { .. } | HeadMoved { .. } | Units { .. } => 0,
@@ -493,7 +498,7 @@ impl Msg {
     pub fn set_id(&mut self, new: Id) {
         use Msg::*;
         match self {
-            Error { id, .. } | Ok { id } | Ping { id, .. } | Pong { id, .. } | Status { id, .. } | Delete { id, .. } | Fetch { id, .. } | FetchReply { id, .. } | Want { id, .. } | Wanted { id, .. } | Auth { id, .. } | Call { id, .. } | Reply { id, .. } | Sub { id, .. } | Unsub { id, .. } | Stranded { id, .. } | Prove { id, .. } | Proved { id, .. } | Resume { id, .. } | Resumed { id, .. } | Beacons { id, .. } | Offer { id, .. } | Lost { id, .. } | Shared { id, .. } | NoRecord { id } | Head { id, .. } | HeadReply { id, .. } | Wants { id, .. } | Found { id, .. } => *id = new,
+            Error { id, .. } | Ok { id } | Ping { id, .. } | Pong { id, .. } | Status { id, .. } | Delete { id, .. } | Fetch { id, .. } | FetchReply { id, .. } | Want { id, .. } | Wanted { id, .. } | Auth { id, .. } | Call { id, .. } | Reply { id, .. } | Sub { id, .. } | Unsub { id, .. } | Stranded { id, .. } | Prove { id, .. } | Proved { id, .. } | Resume { id, .. } | Resumed { id, .. } | Beacons { id, .. } | Offer { id, .. } | Lost { id, .. } | Stopped { id, .. } | Shared { id, .. } | NoRecord { id } | Head { id, .. } | HeadReply { id, .. } | Wants { id, .. } | Found { id, .. } => *id = new,
             Pull(p) => p.id = new,
             PullReply(r) => r.id = new,
             Notify { .. } | Stream(_) | Applied { .. } | Digest { .. } | Members { .. } | HeadMoved { .. } | Units { .. } => {}
@@ -535,6 +540,7 @@ impl Msg {
             M::Beacons { generation, base, f, lo, hi, gcs, more, .. } => vec![k, id, Value::uint(*generation), Value::opt(base.map(Value::uint)), Value::uint(u64::from(*f)), Value::uint(*lo), Value::uint(*hi), Value::bytes(gcs), Value::Bool(*more)],
             M::Offer { items, .. } => vec![k, id, Value::List(items.iter().map(offer_item_value).collect())],
             M::Lost { items, .. } => vec![k, id, joins_value(items)],
+            M::Stopped { items, .. } => vec![k, id, Value::List(items.iter().map(|(c, cur)| Value::List(vec![Value::uint(c.0), opt_cursor(cur)])).collect())],
             M::Shared { items, .. } => vec![k, id, Value::List(items.iter().map(shared_item_value).collect())],
             M::Pull(p) => vec![k, id, opt_cursor(&p.cursor), joins_value(&p.joins), Value::uint(p.inline_limit), Value::uint(p.max_reply), Value::Bool(p.follow), Value::Bool(p.ephemeral), opt_cursor(&p.anchor)],
             M::PullReply(r) => vec![k, id, events_value(&r.events), opt_cursor(&r.cursor), Value::Bool(r.whole), Value::Bool(r.trimmed), Value::Bool(r.more), Value::Bool(r.report), joins_value(&r.joins)],
@@ -652,6 +658,7 @@ fn decode_body(kind: u64, id: Id, v: Value) -> Result<Msg, Error> {
         36 => beacons(id, &mut f)?,
         37 => Msg::Offer { id, items: f.list(1, MAX_OFFER_ITEMS, "offer items")?.into_iter().map(offer_item).collect::<Result<_, _>>()? },
         38 => Msg::Lost { id, items: joins(f.list(1, MAX_OFFER_ITEMS, "lost items")?)? },
+        55 => Msg::Stopped { id, items: f.list(1, MAX_OFFER_ITEMS, "stopped items")?.into_iter().map(stopped_item).collect::<Result<_, _>>()? },
         39 => Msg::Shared { id, items: f.list(1, MAX_OFFER_ITEMS, "shared items")?.into_iter().map(shared_item).collect::<Result<_, _>>()? },
         40 => Msg::NoRecord { id },
         41 => Msg::Pull(Box::new(Pull {
@@ -870,6 +877,15 @@ fn shared_item(v: Value) -> Result<SharedItem, Error> {
     let carries = item.tag.is_some() || item.sig.is_some() || item.level != Level::Sync;
     if (item.code != Code::OK && carries) || (item.sig.is_some() && item.tag.is_none()) {
         return Err(Error::Malformed("shared item"));
+    }
+    Ok(item)
+}
+
+fn stopped_item(v: Value) -> Result<(Code, Option<Cursor>), Error> {
+    let mut g = Fields::exact(v, 2, "stopped item")?;
+    let item = (Code(g.uint()?), opt_cursor_of(&mut g)?);
+    if item.0 != Code::OK && item.1.is_some() {
+        return Err(Error::Malformed("stopped item"));
     }
     Ok(item)
 }

@@ -30,8 +30,9 @@
    signature by a claim key, a tag keyed by a proof, an answer signature by a sync key) is
    modelled by its key, its signer's side, the verifier's challenge and the listener's key.
    With AdvPublic FALSE, Adv holds no value of S; with AdvJunk its filter may show an entry
-   matching anything an honest tester tests (a false positive), which the tester Hits. A tester
-   ends with Lost only an acceptance whose answer is valid (LostTag).
+   matching anything an honest tester tests (a false positive), which the tester Hits. An
+   accepted Hit the tester does not open on leaves the open the receiver's alone; the tester's
+   next Hit there finds it open (no Lost: a tester that opened nothing names nothing back).
    Each open records the class of its peer as the peer declared it (Declared).
    A rule of the design is a flag. *)
 EXTENDS Naturals, FiniteSets, Sequences, TLC
@@ -53,7 +54,6 @@ CONSTANTS
     DialProves,     \* TRUE: the dialer opens toward the key it dialed (who dialed proves nothing)
     AdvPublic,      \* Adv holds S's public values
     AdvJunk,        \* Adv's filter may show junk matching any value a tester tests
-    LostTag,        \* a Lost answers only an acceptance with a valid answer (FALSE: any acceptance)
     Declared        \* an open's class of its peer is the peer's declaration (FALSE: from the credential)
 
 Honest == Nodes \ {Adv}
@@ -89,9 +89,8 @@ ClassOf(p, v) == IF Declared THEN Cls(p) ELSE IF v.c = "proof" THEN "store" ELSE
 Open(i, n, m, s, cl) == [i |-> i, n |-> n, m |-> m, s |-> s, u |-> s, cl |-> cl]
 
 VARIABLES conns, opens, known, seen, next, happened, know,
-    leak,       \* a Lost named S to Adv while Adv held no value of S
     took        \* took[n]: n holds its claims (its seeds and S's claim blocks)
-vars == <<conns, opens, known, seen, next, happened, know, leak, took>>
+vars == <<conns, opens, known, seen, next, happened, know, took>>
 
 HeadOf(n) == IF n = Adv THEN St[happened] ELSE St[know[n]]
 \* The steps whose seed n holds.
@@ -116,8 +115,6 @@ ShowsEver(n) == UNION {ShowsAt(n, j) : j \in 0..know[n]}
 PubValues ==
     IF AdvPublic THEN {DepK(s) : s \in 0..St[happened]} \cup {ClaimK(a, s) : a \in Nodes, s \in 0..St[happened]}
     ELSE {}
-\* the values of S Adv holds
-AdvValues == PubValues \cup HoldsKeys(Adv)
 AdvShows == PubValues \cup {key \in HoldsKeys(Adv) : key.c \in {"proof", "claim"}}
 
 \* How v, knowing k events, takes credential key shown by its peer: "whole", "until" (an older
@@ -159,19 +156,14 @@ Forge(c, n) == {Tok(key, Side(c, Adv), Ch(c, n), c.l) : key \in HoldsKeys(Adv)}
 IsOpen(i, n) == \E o \in opens : o.i = i /\ o.n = n
 Served(o) == IF o.m = "whole" THEN HeadOf(o.n) ELSE o.u
 
-\* Tester t's open toward p on the answer a to its Hit on v; else, the peer having accepted, Lost
-\* closing both sides.
+\* Tester t's open toward p on the answer a to its Hit on v; opening nothing, it leaves the
+\* receiver's open (base) as it is.
 Finish(i, t, p, v, a, base) ==
     LET c == conns[i]
-        accepted == p # Adv \/ a # NoTok
         answerOK == a # NoTok /\ Valid(a, AnsKey(v), c, t)
         mode == IF ~AnswerSig \/ answerOK THEN TesterMode(t, v) ELSE "no"
-        lost == accepted /\ mode = "no" /\ (LostTag => answerOK)
     IN
-    /\ leak' = (leak \/ (p = Adv /\ lost /\ AdvValues = {}))
-    /\ opens' = IF mode # "no" THEN base \cup {Open(i, t, mode, v.s, ClassOf(p, v))}
-                ELSE IF lost THEN {o \in base : o.i # i}
-                ELSE base
+    opens' = IF mode # "no" THEN base \cup {Open(i, t, mode, v.s, ClassOf(p, v))} ELSE base
 
 Init ==
     /\ conns = <<>>
@@ -181,7 +173,6 @@ Init ==
     /\ next = 1
     /\ happened = 0
     /\ know = [n \in Honest |-> 0]
-    /\ leak = FALSE
     /\ took = [n \in Honest |-> n \in InitMembers]
 
 \* A connection: honest sides draw a fresh challenge; Adv any it has seen, the other side's of
@@ -194,12 +185,12 @@ Connect(d, l) ==
         /\ conns' = Append(conns, [d |-> d, l |-> l, cd |-> cd, cl |-> cl])
         /\ seen' = IF Adv \in {d, l} THEN seen \cup {cd, cl} ELSE seen
     /\ next' = next + 2
-    /\ UNCHANGED <<opens, known, happened, know, leak, took>>
+    /\ UNCHANGED <<opens, known, happened, know, took>>
 
 Happen ==
     /\ happened < NE
     /\ happened' = happened + 1
-    /\ UNCHANGED <<conns, opens, known, seen, next, know, leak, took>>
+    /\ UNCHANGED <<conns, opens, known, seen, next, know, took>>
 
 \* Honest n learns the next event. At a head move each whole open of n by an older step's
 \* credential is ended, served up to that step's end.
@@ -210,13 +201,13 @@ Learn(n) ==
     /\ know[n] < happened
     /\ know' = [know EXCEPT ![n] = k]
     /\ opens' = {End(o) : o \in opens}
-    /\ UNCHANGED <<conns, known, seen, next, happened, leak, took>>
+    /\ UNCHANGED <<conns, known, seen, next, happened, took>>
 
 \* An ended open closes (its Lost, past `until`): both sides of the connection's S.
 Close(i, n) ==
     /\ \E o \in opens : o.i = i /\ o.n = n /\ o.m = "until"
     /\ opens' = {o \in opens : o.i # i}
-    /\ UNCHANGED <<conns, known, seen, next, happened, know, leak, took>>
+    /\ UNCHANGED <<conns, known, seen, next, happened, know, took>>
 
 \* Honest t Hits v with a token over its own side, the peer's challenge and the listener's key. An
 \* honest peer opens if it takes v and answers (the tag keyed by a proof, else its signature by its
@@ -256,21 +247,21 @@ AdvHit(i, v) ==
     /\ \E s \in known \cup Forge(c, h) : Valid(s, v, c, h)
     /\ opens' = opens \cup {Open(i, h, mh, v.s, ClassOf(Adv, v))}
     /\ known' = IF AnsKey(v) \in HoldsKeys(h) /\ AnsKey(v) \notin HoldsKeys(Adv) THEN known \cup {Tok(AnsKey(v), Side(c, h), Ch(c, Adv), c.l)} ELSE known
-    /\ UNCHANGED <<conns, seen, next, happened, know, leak, took>>
+    /\ UNCHANGED <<conns, seen, next, happened, know, took>>
 
 \* The rejected rule: a dialer opens toward the key it dialed.
 DialOpen(i) ==
     LET c == conns[i] IN
     /\ DialProves /\ c.d \in Honest /\ ~IsOpen(i, c.d) /\ Syncs(c.d)
     /\ opens' = opens \cup {Open(i, c.d, "whole", 0, "reader")}
-    /\ UNCHANGED <<conns, known, seen, next, happened, know, leak, took>>
+    /\ UNCHANGED <<conns, known, seen, next, happened, know, took>>
 
 \* A holder granted later, open whole toward an honest peer, pulls S and takes its claims.
 Take(n) ==
     /\ ~took[n] /\ Syncs(n)
     /\ \E o \in opens : o.n = n /\ o.m = "whole" /\ Peer(conns[o.i], n) # Adv
     /\ took' = [took EXCEPT ![n] = TRUE]
-    /\ UNCHANGED <<conns, opens, known, seen, next, happened, know, leak>>
+    /\ UNCHANGED <<conns, opens, known, seen, next, happened, know>>
 
 Values ==
     {ProofK(s) : s \in 0..St[NE]} \cup {DepK(s) : s \in 0..St[NE]}
@@ -302,9 +293,6 @@ Spec == Init /\ [][Next]_vars /\ Fairness
 Entitled(s) == \E j \in 0..NE : St[j] = s /\ Adv \in Mem[j]
 Safe == \A o \in opens :
     (o.n \in Honest /\ Peer(conns[o.i], o.n) = Adv) => Entitled(Served(o))
-
-\* Adv holding no value of S learns nothing of S from a Lost: no Lost names S to it.
-Private == ~leak
 
 \* An open between honest nodes records the class its peer declared, whichever side's Hit opened
 \* it and on whichever credential.
