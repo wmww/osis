@@ -23,3 +23,4 @@ osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=390855387599,OSIS_SYNC_SEEDS=1 issues/differential-classes.md sync set holds thing \d+ as None, the model Some\(Stub\)
 osis-sync/sims::a_reader_through_a_node_keeping_it_unread_plain rate:OSIS_SYNC_START=35853987846,OSIS_SYNC_SEEDS=1 issues/order-plain-fails-on-main.md node \d+ reads thing \d+ unlike the reference
 osis-sync/differential::quiet_waits_out_a_pass_begun_while_it_waits_spec_sync_status_1 - issues/quiet-wait-script-no-longer-waits.md quiet waited for a pass begun while it waited \(0 waits\)
+osis-sync/holding::lowering_the_only_path_to_sync_keeps_the_thing_unread_spec_permissions_3 - issues/lowered-record-grant-keeps-read.md Alice lost read on T1
