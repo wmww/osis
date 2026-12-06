@@ -180,6 +180,33 @@ fn removal_rotates_spec_perm_3() {
     assert!(lp.peers[1].engine.epochs(&d).is_none_or(|e| e.read.held().next().is_none()));
 }
 
+// spec/crypto.md §4 Encrypting under: a commit giving epochs is judged at the newest current
+// epoch, not the superseded one it goes under. Alice removes Carol while Bob removes Dave: once
+// Bob's removal reaches her, her own rotation waits (its epoch does not cover Dave's departure),
+// and goes, with a grant made after both departures, once her next rotation covers it. Fails
+// where a rotation's own wrap is never held back, or where a giving commit is judged by the
+// epochs it gives or goes under (her first rotation and the grant would wait for good).
+#[test]
+fn a_giving_commit_is_judged_at_the_newest_epoch_spec_crypto_4() {
+    let (mut lp, ps, d) = granted(4, &[(1, Role::Admin), (2, Role::Read), (3, Role::Read)]);
+    let r1 = lp.peers[0].engine.lower(&d, &Lowering { holder: ps[2], new: None, retain: None }).unwrap().commits;
+    let other = lp.peers[1].engine.lower(&d, &Lowering { holder: ps[3], new: None, retain: None }).unwrap().commits;
+    let wrap = |lp: &mut LocalPeer, c: &CommitId| {
+        let e = &mut lp.peers[0].engine;
+        let parts = e.body(c).unwrap().unwrap().parts;
+        e.wrap_secret(&d, Some((c, &parts))).unwrap()
+    };
+    assert!(wrap(&mut lp, &r1[0]).is_some(), "its rotation covers what it knows");
+    send_carried(&mut lp, 1, 0, &other);
+    assert!(wrap(&mut lp, &r1[0]).is_none(), "Dave's departure holds her rotation back");
+    let (rot, still) = lp.peers[0].engine.ensure_rotated(&d).unwrap();
+    assert!(!rot.commits.is_empty() && still.is_empty());
+    let g = lp.peers[0].engine.grant(&d, &ps[2], &grant_of(Role::Read)).unwrap().commits;
+    for c in r1.iter().chain(&rot.commits).chain(&g) {
+        assert!(wrap(&mut lp, c).is_some(), "{c:?}");
+    }
+}
+
 /// A peer for forensic and crash checks: small key tree and pages (a shred elsewhere does not
 /// incidentally rotate a leaked copy away), every row recorded, faults injectable.
 pub(crate) fn forensic_peer(seed: u64, faults: &osis_store::Faults) -> osis_engine::local_peer::Peer {

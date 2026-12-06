@@ -818,7 +818,7 @@ impl Engine {
             let Some(m) = self.core.ix.commits.get(&c) else { continue };
             let parts: crate::per_unit::Parts = (0..m.parts()).filter(|ai| m.view.aspects.get(*ai).is_some_and(|x| x.tid == a) && matches!(m.hold(*ai), Some(crate::engine::Hold::Body { .. }))).collect();
             let listed: Vec<usize> = parts.iter().copied().collect();
-            let GivingWrap::Under(ep, _) = self.giving_wrap_epoch(g, &c, &listed, Role::Sync)? else { continue };
+            let GivingWrap::Under(ep) = self.giving_wrap_epoch(g, &c, &listed, Role::Sync)? else { continue };
             let ev = self.evidence_of(&c, &parts)?;
             for k in ev.commits.keys().chain(&ev.headers).chain(ev.mintings.keys()) {
                 lower(&mut out.commits, *k, ep);
@@ -869,20 +869,19 @@ impl Engine {
                 // a commit giving epochs goes under one they supersede or not at all (a holder
                 // of one logs it)
                 GivingWrap::Lacking => return Ok(None),
-                GivingWrap::Under(ep, rotation) => match key(&ep) {
-                    Some(k) => Some((rotation, (ep, k))),
+                GivingWrap::Under(ep) => match key(&ep) {
+                    Some(k) => Some((ep, k)),
                     None => return Ok(None),
                 },
             },
             _ => None,
         };
-        let own_wrap = giving.as_ref().is_some_and(|(rotation, _)| *rotation);
-        let giving = giving.map(|(_, x)| x);
         let plain = || osis_keys::wrap_epoch(re).and_then(|ep| key(&ep).map(|k| (ep, k)));
         let Some((ep, k)) = giving.or_else(plain) else { return Ok(None) };
         // spec/crypto.md §4 Encrypting under: wrapping is encrypting under the epoch, so none
-        // under one blocked here (a rotation's own wrap excepted: it is what unblocks it)
-        if !own_wrap && self.wrap_blocked(g, c.map(|x| x.0), role)? {
+        // while the thing's newest is blocked here; a giving commit is judged so too, not by the
+        // superseded epoch it goes under (a rotation, once applied here, is that newest)
+        if self.wrap_blocked(g, c.map(|x| x.0), role)? {
             return Ok(None);
         }
         Ok(Some((ep, k)))
@@ -969,7 +968,6 @@ impl Engine {
         let Some(h) = self.header(c) else { return Ok(GivingWrap::Plain) };
         let id = *c;
         let mut given = BTreeSet::new();
-        let mut rotation = false;
         // the salt of a salt rotation the commit makes: only it tells that salt
         let mut new_salts: BTreeSet<[u8; 16]> = BTreeSet::new();
         // each of `a`'s parts, held; of a `secrets.0` in pieces (spec/wire.md §4 Pieces), each
@@ -989,7 +987,6 @@ impl Engine {
         for (ak, f) in reads {
             let epochs: Vec<std::result::Result<Epoch, osis_keys::Error>> = if ak == "keys.0" {
                 let ks = crate::apply::keys::keys_write(&f).keysets.remove(&role);
-                rotation = ks.is_some();
                 new_salts.extend(ks.as_ref().and_then(|ks| ks.salt));
                 ks.map(|ks| osis_keys::aspects::from_schema(&ks.epoch)).into_iter().collect()
             } else {
@@ -1022,7 +1019,7 @@ impl Engine {
         if re.superseded_by(&given).is_some_and(|x| x.is_empty()) {
             return Ok(GivingWrap::Plain);
         }
-        Ok(re.wrapped_under(&given, held).map_or(GivingWrap::Lacking, |e| GivingWrap::Under(e, rotation)))
+        Ok(re.wrapped_under(&given, held).map_or(GivingWrap::Lacking, GivingWrap::Under))
     }
 
     /// The keys this node holds for `head` of a unit of `g` (spec/sync-store.md §2, §6): per
@@ -1106,9 +1103,8 @@ fn lower<K: Ord>(m: &mut BTreeMap<K, Epoch>, k: K, ep: Epoch) {
 enum GivingWrap {
     /// It gives no read epoch, or only epochs superseding none: the plain rule.
     Plain,
-    /// Under this epoch the read epochs it gives supersede; whether it is a rotation of read
-    /// (its own wrap is not held back by a blocked epoch, spec/crypto.md §4 Encrypting under).
-    Under(Epoch, bool),
+    /// Under this epoch the read epochs it gives supersede.
+    Under(Epoch),
     /// It gives read epochs superseding ones this node holds no secret of: not wrapped here.
     Lacking,
 }
