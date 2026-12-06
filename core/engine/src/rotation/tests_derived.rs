@@ -1000,3 +1000,107 @@ fn a_junk_step_entry_leaves_others_claims_found_spec_sync_store_3() {
     let keys = lp.peers[0].engine.core.step_keys(&d, &at);
     assert!(keys.contains(&ss.public()) && keys.contains(&[7; 32]), "both listed");
 }
+
+/// Peer `i`'s hostile grant to `h` of read on D, freezing D's read and sync each at a made-up
+/// epoch (a secret of its choosing) at its newest held derived epoch's n and epoch of M, H boxed
+/// it and M boxed junk. The made-up epochs, by role.
+fn junk_freeze(lp: &mut LocalPeer, i: usize, d: Tid, m: Tid, h: Tid) -> std::collections::BTreeMap<Role, osis_crypto::Epoch> {
+    let me = lp.peers[i].engine.tid();
+    let v = lp.peers[i].engine.epochs(&d).unwrap();
+    let (mut fake, mut other) = (osis_keys::ActorEpochs::default(), osis_keys::ActorEpochs::default());
+    let (mut frozen, mut out) = (Vec::new(), std::collections::BTreeMap::new());
+    for (r, seed) in [(Role::Read, 7u8), (Role::Sync, 8)] {
+        let (e, _) = v.role(r).newest_held().unwrap();
+        let base = v.role(r).get(&e).and_then(|x| x.derived).unwrap().base;
+        let s = osis_crypto::Secret32::from_bytes([seed; 32]);
+        let x = osis_crypto::Epoch::derive(&d, r, e.n(), &s).unwrap();
+        // junk for M: a box of another epoch, keyed at x
+        let s2 = osis_crypto::Secret32::from_bytes([seed + 10; 32]);
+        let y = osis_crypto::Epoch::derive(&d, r, e.n(), &s2).unwrap();
+        for (view, at, s) in [(&mut fake, x, s), (&mut other, y, s2)] {
+            view.role_mut(r).set_secret(at, s);
+            view.role_mut(r).set_established(at, Provenance::Fixed);
+        }
+        frozen.push(osis_keys::Freeze { role: r, epoch: x, base });
+        out.insert(r, x);
+    }
+    let sealed = |lp: &mut LocalPeer, t: Tid| match lp.peers[i].engine.run(|tx| super::members::sealed_granted(tx, &me, &d, &t, Role::Read)).unwrap() {
+        super::members::Sealed::Boxed(r) => r,
+        super::members::Sealed::Out => panic!("no keyset to seal to"),
+    };
+    let (rh, rm) = (sealed(lp, h), sealed(lp, m));
+    let mut rng = osis_crypto::SeededRng::from_u64(9);
+    let (mut w, k) = osis_keys::freeze(&d, &fake, &osis_keys::HistoryBoxes::new(), &[rh], &frozen, &mut rng).unwrap().unwrap();
+    let junk = osis_keys::box_holder(&d, &other, &osis_keys::HistoryBoxes::new(), &rm, &BTreeSet::from([Role::Read, Role::Sync]), &mut rng).unwrap().unwrap();
+    w.boxes.extend(junk.boxes.into_iter().map(|(mut key, b)| {
+        key.epoch = osis_keys::aspects::to_schema(&out[&key.role]);
+        (key, b)
+    }));
+    let mut mu = Mutation::new();
+    crate::flows::put_grant(&mut mu, d, h, &grant(Role::Read)).unwrap();
+    crate::flows::put_secrets(&mut mu, d, &w, true).unwrap();
+    crate::flows::put_keysets(&mut mu, d, &k).unwrap();
+    lp.peers[i].engine.commit_hostile(mu).unwrap().unwrap();
+    lp.sync_all().unwrap();
+    out
+}
+
+// spec/crypto.md §4 Derived epochs (Freezing: a node holding a frozen keyset's epoch of M derives
+// the frozen epoch, whatever the keyset names); model freeze, control `E_box`. Peer 1, a reader
+// of M with may-grant, freezes D's read and sync at epochs of its own choosing, boxing M junk.
+// Each made-up epoch counts at both peers (judged by its commit), and both, through M, still hold
+// a current epoch of each: the derivation at the keyset's epoch of M, frozen there, named by no
+// frozen keyset. Failed when the frozen epoch through M was only what its box to M carried.
+#[test]
+fn a_junk_freeze_leaves_the_mint_admins_side_a_current_epoch_spec_crypto_4() {
+    let (mut lp, m, d, h) = may_grant_through(Role::Read);
+    let junk = junk_freeze(&mut lp, 1, d, m, h);
+    for i in 0..2 {
+        let v = lp.peers[i].engine.epochs(&d).unwrap();
+        for (r, x) in &junk {
+            assert!(v.role(*r).is_current(x), "{r:?}: the made-up epoch current at peer {i}");
+            // (peer 0 holds H's keys, so the made-up secret too)
+            assert!(v.role(*r).current().iter().any(|e| v.role(*r).get(e).is_some_and(|x| x.unkeyed && x.secret.is_some())), "{r:?}: peer {i} holds the derivation, current, unkeyed");
+        }
+    }
+}
+
+// spec/crypto.md §4 Derived epochs (Freezing: a grant boxing a derived epoch no frozen keyset
+// names writes one); model freeze, control `E_refreeze`. After peer 1's junk freeze, its own grant
+// of read to G (it may not rotate D) freezes the derivation it holds: G is boxed there and the
+// grant writes its frozen keyset, so G's node can establish it. Failed when only a grant making
+// the role boxed froze (the grant found no epoch to box).
+#[test]
+fn a_grant_after_a_junk_freeze_writes_the_frozen_keyset_spec_crypto_4() {
+    let (mut lp, m, d, h) = may_grant_through(Role::Read);
+    let g = super::tests::sealable_actor(&mut lp, 0);
+    lp.sync_all().unwrap();
+    junk_freeze(&mut lp, 1, d, m, h);
+    let held = lp.peers[1].engine.epochs(&d).unwrap().read.newest_held().unwrap().0;
+    lp.peers[1].engine.grant(&d, &g, &grant(Role::Read)).unwrap();
+    let ks = keyset(&mut lp, 1, d, Role::Read).filter(|k| k.frozen.is_some()).expect("a frozen read keyset");
+    assert_eq!(osis_keys::aspects::from_schema(&ks.epoch).unwrap(), held, "naming the derivation");
+    assert!(boxed(&mut lp, 1, d, g, Role::Read, &held), "G boxed there");
+}
+
+// spec/crypto.md §4 Encrypting under (a frozen epoch no frozen keyset names is due a rotation),
+// Derived epochs (Freezing: judged boxed to M at its epoch of M). After peer 1's junk freeze, M's
+// rotation leaves peer 1's unkeyed derivation blocked (it has no box to M to go stale), and peer
+// 0, which may rotate D, rotates it random before it writes, though the made-up epoch's junk box
+// to M makes nothing else due. Failed without each rule.
+#[test]
+fn a_junk_freezes_derivation_is_rotated_away_spec_crypto_4() {
+    let (mut lp, m, d, h) = may_grant_through(Role::Read);
+    let junk = junk_freeze(&mut lp, 1, d, m, h);
+    write(&mut lp, 0, d, 1);
+    let ks = keyset(&mut lp, 0, d, Role::Read).unwrap();
+    assert!(ks.frozen.is_none() && ks.salt.is_none(), "D's read rotated random before the write");
+    assert!(!lp.peers[0].engine.epochs(&d).unwrap().read.is_current(&junk[&Role::Read]), "superseding the made-up epoch");
+
+    let (mut lp, m, d, h) = may_grant_through(Role::Read);
+    junk_freeze(&mut lp, 1, d, m, h);
+    rotate_as(&mut lp, 0, m, &BTreeSet::from([Role::Read, Role::Sync]), &[]).unwrap();
+    lp.sync_all().unwrap();
+    let p1 = lp.peers[1].engine.tid();
+    assert!(lp.peers[1].engine.run(|tx| super::blocked_roles(tx, &p1, &d)).unwrap().contains(&Role::Read), "peer 1's derivation blocked");
+}

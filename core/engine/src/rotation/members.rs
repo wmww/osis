@@ -580,7 +580,8 @@ pub(crate) fn boxed_keysets(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Res
 /// The box clauses of `a`'s epoch `e` of role `r` (spec/crypto.md §4, Encrypting under), with
 /// their causes (Left out), `None` when none holds: a stale box (rule 2), a box to a holder
 /// actor that a held valid `secrets.0` body of `a` puts at `e` (`Indexes::boxed`: whatever later
-/// bodies write at its key, so a rotation foreign here removing it hides nothing) naming a
+/// bodies write at its key, so a rotation foreign here removing it hides nothing) or, for a
+/// frozen epoch, the box to the mint admin at its epoch of it (`EpochInfo::frozen_base`), naming a
 /// keyset of it held invalid, tainted, or listed by a held valid keyset of it; or a box so
 /// naming a keyset `a` leaves its holder out at (`left_out_at`). The causes: each listing keyset's rotation commit, the invalid rotation
 /// commits of a keyset held invalid, each keyless grant behind a taint, each left-out record's
@@ -588,6 +589,13 @@ pub(crate) fn boxed_keysets(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Res
 pub(crate) fn box_blocked(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Result<Option<BTreeSet<CommitId>>> {
     let mut named: Vec<(Tid, Epoch)> = boxed_keysets(tx, a, r, e)?.into_iter().flat_map(|(m, ks)| ks.into_iter().map(move |k| (m, k))).collect();
     named.extend(tx.core.ix.boxed.get(&(*a, r, *e)).into_iter().flat_map(|x| x.keysets.iter().flat_map(|(m, ks)| ks.iter().map(move |k| (*m, *k)))));
+    // a frozen epoch is boxed to the mint admin at its epoch of it, whatever its box there names
+    // (spec/crypto.md §4 Derived epochs, Freezing): an unkeyed one has no box at all
+    if let Some(m) = tx.core.mint_admin(a)
+        && let Some(k) = tx.core.epochs(a).and_then(|v| v.role(r).get(e).and_then(osis_keys::EpochInfo::frozen_base))
+    {
+        named.push((m, k));
+    }
     named.sort();
     named.dedup();
     let (mut hit, mut causes) = (false, BTreeSet::new());

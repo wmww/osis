@@ -437,8 +437,9 @@ fn box_write(tx: &mut Tx<'_>, who: Tid, target: Tid, role: Role, done: &mut Done
 type Frozen = (BTreeSet<Role>, (osis_keys::SecretsWrite, osis_keys::KeysWrite));
 
 /// What a grant of `roles` on `target` to a holder other than its mint admin `m` freezes
-/// (spec/crypto.md §4 Derived epochs, Freezing): each of sync and read among `roles` still
-/// derived whose newest current epoch held is derived, with the boxes of that epoch to the
+/// (spec/crypto.md §4 Derived epochs, Freezing): each of sync and read among `roles` whose newest
+/// current epoch held is derived and named by no frozen keyset (r still derived, or a junk
+/// keyset's derivation, `EpochInfo::unkeyed`), with the boxes of that epoch to the
 /// grantee (`rcpt`, where boxed) and to `m`, its history box and frozen keyset. `None` where
 /// nothing freezes.
 ///
@@ -448,10 +449,10 @@ type Frozen = (BTreeSet<Role>, (osis_keys::SecretsWrite, osis_keys::KeysWrite));
 /// depjoint, depcarry `C_f1`; control `E_f1stale`).
 fn freezing(tx: &mut Tx<'_>, who: &Tid, target: Tid, m: Tid, epochs: &osis_keys::ActorEpochs, roles: &BTreeSet<Role>, rcpt: Option<&osis_keys::Recipient>) -> Result<Option<Frozen>> {
     let mut frozen = Vec::new();
-    for r in [Role::Sync, Role::Read].into_iter().filter(|r| roles.contains(r) && rotation::role_boxed(tx.core, &target, *r).is_none()) {
+    for r in [Role::Sync, Role::Read].into_iter().filter(|r| roles.contains(r)) {
         let re = epochs.role(r);
         let Some((e, _)) = re.newest_held() else { continue };
-        let Some(d) = re.get(&e).and_then(|i| i.derived) else { continue };
+        let Some(d) = re.get(&e).filter(|i| !i.is_frozen()).and_then(|i| i.derived) else { continue };
         frozen.push(osis_keys::Freeze { role: r, epoch: e, base: d.base });
     }
     if frozen.is_empty() {

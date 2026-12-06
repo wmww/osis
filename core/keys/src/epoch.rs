@@ -121,6 +121,11 @@ pub struct EpochInfo {
     /// A derived epoch of a boxed role not frozen (spec/crypto.md §4 Derived and boxed roles): not
     /// current (a rotation of the mint admin moves nothing). Set on the view, never stored.
     pub unfrozen: bool,
+    /// A derived epoch of a boxed role frozen here by a frozen keyset naming another epoch at its
+    /// epoch of the mint admin (spec/crypto.md §4 Derived epochs, Freezing: a junk keyset), named by
+    /// no frozen keyset: current here, due a rotation by a node that may rotate the role. Set on
+    /// the view, never stored.
+    pub unkeyed: bool,
 }
 
 /// What a rotation commit's keyset of an epoch lists (spec/crypto.md §4 Lists): the epochs (only
@@ -205,6 +210,13 @@ impl EpochInfo {
     /// Frozen (spec/crypto.md §4 Derived epochs, Freezing): a frozen keyset of it counts.
     pub fn is_frozen(&self) -> bool {
         self.rotations.values().any(|l| l.frozen.is_some())
+    }
+
+    /// A frozen epoch's epoch of the mint admin, at which it is judged boxed to the mint admin
+    /// whatever its box there names (spec/crypto.md §4 Derived epochs, Freezing): its frozen
+    /// keyset's, or an unkeyed one's derivation's.
+    pub fn frozen_base(&self) -> Option<Epoch> {
+        self.rotations.values().find_map(|l| l.frozen).or(self.derived.filter(|_| self.unkeyed).map(|d| d.base))
     }
 
     /// Its secret when it may be encrypted under (not reading-only).
@@ -1090,11 +1102,22 @@ impl ActorEpochs {
                 continue;
             }
             let frozen: BTreeSet<Epoch> = re.map.iter().filter(|(_, i)| i.is_frozen()).map(|(e, _)| *e).collect();
+            // a node holding a frozen keyset's epoch of the mint admin derives the frozen epoch
+            // there; a keyset naming none of the derived epochs at it (junk) freezes each of them
+            // here, unkeyed (invariant: a frozen keyset's writer, a reader, cannot leave the nodes
+            // through the mint admin without a current epoch, whatever it names or boxes)
+            let junk: BTreeSet<Epoch> = re.map.values().filter_map(|i| i.rotations.values().find_map(|l| l.frozen).filter(|b| i.derived.is_none_or(|d| d.base != *b))).collect();
+            let unkeyed: BTreeSet<Epoch> = re.map.iter().filter(|(_, i)| !i.is_frozen() && i.secret.is_some() && i.derived.is_some_and(|d| junk.contains(&d.base))).map(|(e, _)| *e).collect();
             for (e, i) in re.map.iter_mut() {
                 // a derived epoch supersedes no frozen one: concurrent freezes fork
-                i.supersedes.retain(|x| !frozen.contains(x));
+                i.supersedes.retain(|x| !frozen.contains(x) && !unkeyed.contains(x));
                 if frozen.contains(e) {
                     i.established = None;
+                    i.lapsed = false;
+                    continue;
+                }
+                if unkeyed.contains(e) {
+                    i.unkeyed = true;
                     i.lapsed = false;
                     continue;
                 }
@@ -1183,6 +1206,7 @@ impl ActorEpochs {
                 i.salted.clear();
                 i.lapsed = false;
                 i.unfrozen = false;
+                i.unkeyed = false;
             }
         }
         self
