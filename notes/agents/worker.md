@@ -24,7 +24,7 @@ This list stays short: a new rule replaces one here or goes into a tool.
 - Main keeps compiling and is red only with listed failures: a failure your landing caused is fixed, or listed (tools/known_failures.txt plus an issue) in the same session.
 
 ## Landing
-- Commit logical chunks. A commit deleting or replacing tests names them (old → new or cover). Messages end with the brief's Co-Authored-By line.
+- Commit logical chunks. A commit deleting or replacing tests names them (old → new or cover). Messages end with a Co-Authored-By line naming your own model (CLAUDE.md, Workflow).
 - Code, notes or both: `tools/land` in your worktree (its header: rebases onto a moved main, policy on the rebased tree, push HEAD to main; it stops when the rebase owes clippy and tests). A bare `git push` from a claimed branch fails, its name not being main's.
 - Never `git reset --soft` onto a remote ref (other agents move it under you; to squash, reset onto the rebase base by hash). Before landing, `git diff --stat origin/main...HEAD` lists only your files.
 - A branch pushed for a reviewer goes under the branch's own name or `<coordinator>-<name>`: `tools/claim` and `tools/merge-branch` find either.
