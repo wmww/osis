@@ -1,4 +1,4 @@
-# A flipped single-use race reaches neither redeemer by sync alone
+# A flipped single-use race reaches neither redeemer unaided
 > Summary: When the sharer's finalization flips a single-use link race, the winner (which lost by its own view) no longer dials the sharer, and the loser is never served the finalization: neither learns the outcome without outside help.
 > Priority: normal
 > Tags: sync
