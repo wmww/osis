@@ -1361,6 +1361,12 @@ pub struct Memo<K, V> {
     entries: RefCell<HashMap<K, Entry<V>>>,
     /// Entries kept by the last sweep.
     kept: Cell<usize>,
+    /// The answers computed inside debug checks (`costs::pausing`), read only there: a check
+    /// spares the measured code no run, yet a check reading a memo many times over (a chain of
+    /// memos each reading the one above) computes each answer once.
+    checking: RefCell<HashMap<K, Entry<V>>>,
+    /// `kept`, for `checking`.
+    checking_kept: Cell<usize>,
 }
 
 /// A memo checks every entry and drops those that no longer hold when it has grown to `SWEEP`
@@ -1370,7 +1376,7 @@ const SWEEP: usize = 2;
 
 impl<K: Hash + Eq + Clone, V: Clone + PartialEq + std::fmt::Debug> Memo<K, V> {
     pub fn new(name: &'static str) -> Self {
-        Memo { name, entries: RefCell::new(HashMap::new()), kept: Cell::new(0) }
+        Memo { name, entries: RefCell::new(HashMap::new()), kept: Cell::new(0), checking: RefCell::new(HashMap::new()), checking_kept: Cell::new(0) }
     }
 
     /// The value of `f` for `k`: the one kept while nothing it read has changed.
@@ -1404,25 +1410,25 @@ impl<K: Hash + Eq + Clone, V: Clone + PartialEq + std::fmt::Debug> Memo<K, V> {
         }
     }
 
-    /// `f` run and kept, unless run inside a debug check (`costs::pausing`): what a check
-    /// computed would spare the measured code a run, so the counts would follow the check's
-    /// schedule.
+    /// `f` run and kept; inside a debug check (`costs::pausing`) kept for checks alone: what a
+    /// check computed would spare the measured code a run, so the counts would follow the
+    /// check's schedule.
     fn run<C, E>(ctx: &mut C, memo: &impl Fn(&C) -> &Self, k: &K, f: &impl Fn(&mut C) -> Result<V, E>) -> Result<V, E> {
         let _s = crate::costs::span(memo(ctx).name);
         let (value, deps) = recorded(|| f(ctx));
         // what a failure read is read by whoever asked, too
         depend(&deps);
         let value = value?;
-        if !crate::costs::pausing() {
-            memo(ctx).keep(k, &value, deps);
-        }
+        memo(ctx).keep(k, &value, deps);
         Ok(value)
     }
 
-    /// The answer kept for `k` while it holds, read by a writer about to change what it was read
-    /// from (`amend`): nothing computing depends on it.
+    /// The answer kept for `k` while it holds (inside a debug check, one kept for checks too),
+    /// read by a writer about to change what it was read from (`amend`) or to order its own
+    /// computations: nothing computing depends on it.
     pub fn held(&self, k: &K) -> Option<V> {
-        self.entries.borrow().get(k).filter(|e| e.holds()).map(|e| e.value.clone())
+        let kept = |m: &RefCell<HashMap<K, Entry<V>>>| m.borrow().get(k).filter(|e| e.holds()).map(|e| e.value.clone());
+        kept(&self.entries).or_else(|| kept(&self.checking).filter(|_| crate::costs::pausing()))
     }
 
     /// Keeps `value` as `k`'s answer at the stamps of now. For a writer that held `k`'s answer
@@ -1441,7 +1447,11 @@ impl<K: Hash + Eq + Clone, V: Clone + PartialEq + std::fmt::Debug> Memo<K, V> {
     /// a fresh run (debug builds, `Checks`).
     fn kept(&self, k: &K) -> Option<(V, Arc<[Dep]>, bool)> {
         let mut entries = self.entries.borrow_mut();
-        let e = entries.get_mut(k).filter(|e| e.holds())?;
+        let Some(e) = entries.get_mut(k).filter(|e| e.holds()) else {
+            let checking = self.checking.borrow();
+            let e = checking.get(k).filter(|e| crate::costs::pausing() && e.holds())?;
+            return Some((e.value.clone(), e.deps.clone(), false));
+        };
         #[cfg(debug_assertions)]
         let check = e.checks.hit(&e.deps, &e.groups);
         #[cfg(not(debug_assertions))]
@@ -1450,11 +1460,15 @@ impl<K: Hash + Eq + Clone, V: Clone + PartialEq + std::fmt::Debug> Memo<K, V> {
     }
 
     fn keep(&self, k: &K, value: &V, deps: Arc<[Dep]>) {
-        let mut entries = self.entries.borrow_mut();
+        let (entries, kept) = match crate::costs::pausing() {
+            true => (&self.checking, &self.checking_kept),
+            false => (&self.entries, &self.kept),
+        };
+        let mut entries = entries.borrow_mut();
         entries.insert(k.clone(), Entry::new(value.clone(), deps));
-        if entries.len() >= SWEEP.saturating_mul(self.kept.get().max(1)) {
+        if entries.len() >= SWEEP.saturating_mul(kept.get().max(1)) {
             entries.retain(|_, e| e.holds());
-            self.kept.set(entries.len());
+            kept.set(entries.len());
         }
     }
 
@@ -1475,7 +1489,7 @@ impl<K: Hash + Eq + Clone, V: Clone> Clone for Memo<K, V> {
             false => HashMap::new(),
         };
         let kept = if crate::copying::in_copy() { self.kept.get() } else { 0 };
-        Memo { name: self.name, entries: RefCell::new(entries), kept: Cell::new(kept) }
+        Memo { name: self.name, entries: RefCell::new(entries), kept: Cell::new(kept), checking: RefCell::new(HashMap::new()), checking_kept: Cell::new(0) }
     }
 }
 
@@ -1833,6 +1847,22 @@ mod tests {
         assert_eq!(crate::costs::paused(|| memo.get(&1, || m.get(&1).copied())), None);
         assert_eq!(memo.get(&1, || m.get(&1).copied()), None);
         assert_eq!(runs("test memo"), 1, "the measured ask ran it");
+    }
+
+    // spec: none (internal: notes/test-harnesses.md, Debug checks). Inside debug checks an answer
+    // is kept for checks: a check asking a chain of memos many times computes each once.
+    #[test]
+    fn a_debug_checks_answer_serves_later_checks() {
+        let m: Stamped<u8, u8> = Stamped::default();
+        let memo: Memo<u8, Option<u8>> = Memo::new("test memo");
+        let n = Cell::new(0);
+        let f = || {
+            n.set(n.get() + 1);
+            m.get(&1).copied()
+        };
+        crate::costs::paused(|| memo.get(&1, f));
+        crate::costs::paused(|| memo.get(&1, f));
+        assert_eq!(n.get(), 1, "the second check's ask is a hit");
     }
 
     // spec: none (internal: notes/engine.md, Derived values). A read kept is 40 bytes: every

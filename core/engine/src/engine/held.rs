@@ -592,16 +592,17 @@ pub struct Timelines {
     /// The keyless grants (target, holder) (`rotation::members::keyless_in`, spec/crypto.md
     /// §4 Key access).
     keyless: Arc<BTreeSet<(Tid, Tid)>>,
-    /// The ways into a thing (`osis_perm::Timeline::ways_now`) searched since the grants last
-    /// changed.
+    /// The ways into a thing (`osis_perm::Timeline::ways_now`) searched since a grant or record
+    /// into what they reach changed.
     ways: Now<(Tid, osis_perm::Need), Arc<osis_perm::graph::Ways>>,
     /// Every actor's role on a thing on the current grants (`osis_perm::Timeline::roles_on_now`)
-    /// walked since the grants last changed.
+    /// walked since a grant or record into what it reaches changed.
     roles: Now<Tid, Arc<BTreeMap<Tid, Role>>>,
 }
 
-/// A cache of reads of the current grants, emptied when a grant or record changes: each answer
-/// with the ts it was read at and the `until` it holds before, so it answers any ts between.
+/// A cache of reads of the current grants: each answer with the ts it was read at and the
+/// `until` it holds before, so it answers any ts between; dropped where a grant or record into
+/// a thing it reached changes (`moved`).
 struct Now<K, V>(std::sync::Mutex<BTreeMap<K, ReadAt<V>>>);
 /// An answer, the ts it was read at, and the `until` it holds before.
 type ReadAt<V> = (V, osis_base::Ts, Option<osis_base::Time>);
@@ -621,6 +622,12 @@ impl<K: Clone, V: Clone> Clone for Now<K, V> {
 impl<K: Ord, V: Clone> Now<K, V> {
     fn clear(&mut self) {
         *self = Now::default();
+    }
+    /// Keeps the answers `keep` says still hold.
+    fn retain(&mut self, keep: impl Fn(&K, &V) -> bool) {
+        if let Ok(m) = self.0.get_mut() {
+            m.retain(|k, e| keep(k, &e.0));
+        }
     }
     /// The answer for `k` at `ts`, read by `read` (the answer and its `until`) unless one held
     /// answers it.
@@ -891,9 +898,12 @@ impl Timelines {
         if !c.ops.is_empty() || !c.created.is_empty() || !c.held.is_empty() || !w.grants.is_empty() || !w.cuts.is_empty() || !w.regrant.is_empty() {
             self.stamps.wrote(&Read::Whole, true);
         }
-        if !c.created.is_empty() || c.grants().next().is_some() {
-            self.ways.clear();
-            self.roles.clear();
+        // an answer moves only where a changed thing reaches its thing: a grant or record into
+        // anything else adds or takes no path there
+        let into: BTreeSet<Tid> = c.created.iter().copied().chain(c.grants().map(|(_, t)| t)).collect();
+        if !into.is_empty() {
+            self.ways.retain(|(t, _), w| !into.iter().any(|x| x == t || w.reaches(x)));
+            self.roles.retain(|t, r| !into.iter().any(|x| x == t || r.contains_key(x)));
         }
         // the grant writes held on a thing, and which of them apply: a write that came or went
         // (`held`), one whose standing moved (`ops`). A commit moves nothing of its signer's.

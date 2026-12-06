@@ -512,6 +512,11 @@ pub struct Ways {
 }
 
 impl Ways {
+    /// Whether `t` is the thing or has a way into it: a grant into anything else moves no way.
+    pub fn reaches(&self, t: &Tid) -> bool {
+        *t == self.to || self.next.contains_key(t)
+    }
+
     /// The path from `from` into the thing (spec/permissions.md §1 Path): the things listed
     /// between them, each hop a direct grant or a descent (a run of record grants, whose things in
     /// between are not listed), the hops marked direct (a mint ancestor two or more record grants

@@ -157,9 +157,8 @@ fn invalid_writers(core: &Core, m: &Tid, r: Role, k: &Epoch) -> BTreeSet<CommitI
 /// Foreign keysets (spec/crypto.md §4 Holders, Foreign): a held valid keyset k of role r of
 /// thing x is foreign when its box records (`Indexes::sealed`: written by a commit writing
 /// k's keyset) name a keyset held invalid or foreign here. So k is foreign when the own records,
-/// followed through held valid keysets, reach one held invalid. One `Foreign` judges any number
-/// of keysets, each (thing, role, keyset) walked once: one found to reach nothing invalid is
-/// remembered so (`clean`).
+/// followed through held valid keysets, reach one held invalid: memoized per keyset
+/// (`Core::foreign_of`).
 ///
 /// Invariant: a foreign epoch rests on a write the node's side does not apply (one side per
 /// party, notes/disputes.md Rotations under a fork), so it supersedes nothing here and makes no
@@ -183,44 +182,47 @@ fn invalid_writers(core: &Core, m: &Tid, r: Role, k: &Epoch) -> BTreeSet<CommitI
 /// held invalid here, making it foreign (spec/crypto.md §4 Foreign reads any commit writing the
 /// keyset): that costs a rotation, never a leak, as a foreign epoch only stops superseding, so what it listed stays current here and is
 /// judged by the ordinary rules (an uncovered departure there is due as ever).
-#[derive(Default)]
-pub(crate) struct Foreign {
-    clean: BTreeSet<(Tid, Role, Epoch)>,
+pub(crate) fn is_foreign(core: &Core, x: &Tid, r: Role, k: &Epoch) -> bool {
+    core.foreign_of.get(&(*x, r, *k), || foreign_walk(core, x, r, k))
 }
 
-impl Foreign {
-    /// Whether held valid keyset `k` of role `r` of `x` is foreign here (false where it is not
-    /// held valid).
-    pub(crate) fn is(&mut self, core: &Core, x: &Tid, r: Role, k: &Epoch) -> bool {
-        if self.clean.contains(&(*x, r, *k)) || core.keyset(x, r, k).is_none() {
-            return false;
-        }
-        let mut seen = BTreeSet::from([(*x, r, *k)]);
-        let mut todo = vec![(*x, *k)];
-        while let Some((y, j)) = todo.pop() {
-            let Some(at) = core.ix.sealed.get(&(y, r, j)) else { continue };
-            for (h, js) in &at.keysets {
-                for i in js {
-                    if core.keyset_invalid(h, r, i) {
+/// `is_foreign` computed: the box records from `k` on, walked to a keyset held invalid. A kept
+/// answer of a keyset met stands for the walk from it (the same walk's answer, whatever loops),
+/// so a chain of holders, each boxed at the one above, costs a step per keyset, not per chain.
+fn foreign_walk(core: &Core, x: &Tid, r: Role, k: &Epoch) -> bool {
+    if core.keyset(x, r, k).is_none() {
+        return false;
+    }
+    let mut seen = BTreeSet::from([(*x, *k)]);
+    let mut todo = vec![(*x, *k)];
+    while let Some((y, j)) = todo.pop() {
+        let Some(at) = core.ix.sealed.get(&(y, r, j)) else { continue };
+        for (h, js) in &at.keysets {
+            for i in js {
+                if core.keyset_invalid(h, r, i) {
+                    return true;
+                }
+                if core.keyset(h, r, i).is_none() || !seen.insert((*h, *i)) {
+                    continue;
+                }
+                if core.foreign_of.held(&(*h, r, *i)).is_some() {
+                    if is_foreign(core, h, r, i) {
                         return true;
                     }
-                    if !self.clean.contains(&(*h, r, *i)) && core.keyset(h, r, i).is_some() && seen.insert((*h, r, *i)) {
-                        todo.push((*h, *i));
-                    }
+                    continue;
                 }
+                todo.push((*h, *i));
             }
         }
-        self.clean.extend(seen);
-        false
     }
+    false
 }
 
 /// Marks the foreign epochs of actor `a` in `view`, its epochs as this node holds them
-/// (`RoleEpochs::set_foreign`): those whose held valid keyset is foreign (`Foreign`).
+/// (`RoleEpochs::set_foreign`): those whose held valid keyset is foreign (`is_foreign`).
 pub(crate) fn set_foreign(core: &Core, a: &Tid, view: &mut osis_keys::ActorEpochs) {
-    let mut foreign = Foreign::default();
     for r in ROLES {
-        let found: Vec<Epoch> = view.role(r).epochs().map(|(e, _)| *e).filter(|e| foreign.is(core, a, r, e)).collect();
+        let found: Vec<Epoch> = view.role(r).epochs().map(|(e, _)| *e).filter(|e| is_foreign(core, a, r, e)).collect();
         for e in found {
             view.role_mut(r).set_foreign(&e);
         }
@@ -383,8 +385,7 @@ pub(crate) fn rekey_due(tx: &mut Tx<'_>, a: &Tid, m: &Tid, r: Role) -> Result<bo
     }
     let held = keysets_of(tx, m, r, None)?;
     // a foreign keyset supersedes nothing (spec/crypto.md §4 Holders, Foreign)
-    let mut foreign = Foreign::default();
-    let listing: Vec<&BTreeSet<Epoch>> = held.valid.iter().filter(|(k, _)| !foreign.is(tx.core, m, r, k)).map(|(_, l)| l).collect();
+    let listing: Vec<&BTreeSet<Epoch>> = held.valid.iter().filter(|(k, _)| !is_foreign(tx.core, m, r, k)).map(|(_, l)| l).collect();
     // and none this node's view of `m` holds superseded: a foreign keyset is listed nowhere, its
     // supersession read from the history box of the rotation carrying it, at a node holding its
     // secret (spec/crypto.md §4 Supersedes; the re-key's rotator does)
@@ -444,8 +445,7 @@ fn sealing_at(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, role: Role) -> Resul
         let held = keysets_of(tx, m, r, None)?;
         // a foreign keyset anchors nothing and is sealed to nowhere (spec/crypto.md §4 Holder
         // actors, Foreign): its list keeps what it lists stale all the same
-        let mut foreign = Foreign::default();
-        let foreign: BTreeSet<Epoch> = held.valid.keys().filter(|k| foreign.is(tx.core, m, r, k)).copied().collect();
+        let foreign: BTreeSet<Epoch> = held.valid.keys().filter(|k| is_foreign(tx.core, m, r, k)).copied().collect();
         let anchors: BTreeSet<Epoch> = anchors(tx, a, m, r)?.difference(&foreign).copied().collect();
         // a candidate carries a KEM key or its secret is held here (spec/crypto.md §4 Seal). An
         // anchor carries one (`kem::rotate_due`) and so does all that descends from it (sticky),

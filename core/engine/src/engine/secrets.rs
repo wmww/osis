@@ -34,32 +34,76 @@ impl Core {
     /// its own rotations; a held link key's from its seed) with the epochs derived from its mint
     /// admin's (Derived epochs), established as what this node holds says. A function of what is
     /// held now (`memo`): nothing about establishment is stored or invalidated.
+    ///
+    /// One hop per memo entry: a held record's thing views its own inputs over its mint admin's
+    /// memoized epochs, so a change reruns the things under what moved, one view each. Held
+    /// records cannot loop (a record hashes to its tid). A thing whose record is not held takes
+    /// the mint admin a found chain names, to pick the secrets tried on what arrives of it
+    /// (spec/sync-opens.md §4 Wanted): those hints are a peer's word and may loop, so the unheld
+    /// run up to the first held record is viewed in one run, cut at a repeat or past
+    /// `MAX_CHAIN_DEPTH` (a found chain's bound on the wire), over that record's epochs unless
+    /// its chain comes back through the hints.
     pub(crate) fn epochs(&self, tid: &Tid) -> Option<Arc<ActorEpochs>> {
-        self.epochs_of.get(tid, || {
-            // up the record chain, then each view from the top down in this one run: a memo read
-            // per hop would run every hop's view again at each checked hit (debug builds)
-            let mut chain = vec![*tid];
-            // a thing whose record is not held: the mint admin a found chain names, to pick the
-            // secrets tried on what arrives of it (spec/sync-opens.md §4 Wanted)
-            let up = |t: &Tid| match self.created(t) {
-                Some(c) => c.mint_admin(),
-                None => self.found.above(t),
-            };
-            while let Some(m) = chain.last().and_then(up) {
-                if chain.contains(&m) || chain.len() > osis_base::format::MAX_CHAIN_DEPTH {
-                    break;
-                }
-                chain.push(m);
+        // the held run up to the first answer kept, computed from the top down: each computes
+        // over a kept answer, so no computation nests more than one hop deep
+        if self.epochs_of.held(tid).is_none() {
+            let mut cold = Vec::new();
+            let mut at = osis_base::memo::unrecorded(|| self.created(tid).and_then(CreationRecord::mint_admin));
+            while let Some(m) = at.filter(|m| self.epochs_of.held(m).is_none()) {
+                cold.push(m);
+                at = osis_base::memo::unrecorded(|| self.created(&m).and_then(CreationRecord::mint_admin));
             }
-            let mut base: Option<Arc<ActorEpochs>> = None;
-            for t in chain.iter().rev() {
-                base = self.view_epochs(t, base.as_deref()).map(Arc::new);
+            for m in cold.iter().rev() {
+                self.epochs_of.get(m, || self.epochs_hop(m));
             }
-            base
-        })
+        }
+        self.epochs_of.get(tid, || self.epochs_hop(tid))
+    }
+
+    /// `epochs` computed: `tid`'s view over its mint admin's epochs (`epochs`); for a thing whose
+    /// record is not held, the found run's views from its first held record down.
+    fn epochs_hop(&self, tid: &Tid) -> Option<Arc<ActorEpochs>> {
+        if let Some(c) = self.created(tid) {
+            let base = c.mint_admin().and_then(|m| self.epochs(&m));
+            return self.view_epochs(tid, base.as_deref()).map(Arc::new);
+        }
+        let up = |t: &Tid| match self.created(t) {
+            Some(c) => c.mint_admin(),
+            None => self.found.above(t),
+        };
+        let mut run = vec![*tid];
+        let mut top = None;
+        while let Some(m) = run.last().and_then(up) {
+            if self.created(&m).is_some() {
+                top = Some(m);
+                break;
+            }
+            if run.contains(&m) || run.len() > osis_base::format::MAX_CHAIN_DEPTH {
+                break;
+            }
+            run.push(m);
+        }
+        // a held record above whose chain comes back (through more hints) derives nothing here:
+        // its epochs would read these
+        let mut seen: std::collections::BTreeSet<Tid> = run.iter().copied().collect();
+        let mut at = top;
+        while let Some(m) = at {
+            if !seen.insert(m) {
+                top = None;
+                break;
+            }
+            at = up(&m);
+        }
+        let mut base = top.and_then(|m| self.epochs(&m));
+        for t in run.iter().rev() {
+            base = self.view_epochs(t, base.as_deref()).map(Arc::new);
+        }
+        base
     }
 
     fn view_epochs(&self, tid: &Tid, base: Option<&ActorEpochs>) -> Option<ActorEpochs> {
+        // counted: tests read how many views a change reruns
+        osis_base::costs::count("epochs: view", 1);
         let record = self.link_key_epochs(tid).or_else(|| self.ix.secrets.get(tid).cloned());
         // the mint admin's epochs `keys.0` names stand for those whose secrets are not held
         // (spec/crypto.md §4 Re-box)

@@ -2371,3 +2371,43 @@ fn removing_a_node_is_flat_in_unshared_things_spec_sync_set_2() {
     all_flat("removal with things: the remover", &small[0], &big[0]);
     all_flat("removal with things: a sibling", &small[1], &big[1]);
 }
+
+/// Two nodes: node 0 mints a chain of `d` actors, each minted with the one above, holds them and
+/// syncs; then the work of one more actor at the chain's foot, made and synced.
+fn chain_then_one(d: usize) -> Work {
+    let mut lp = net(2, 0);
+    lp.sync_all().unwrap();
+    let root = lp.peers[0].engine.node_root().unwrap();
+    let mut up = lp.peers[0].engine.tid();
+    let mint = |lp: &mut LocalPeer, up: &mut Tid| {
+        let mut m = Mutation::new();
+        *up = lp.peers[0].engine.new_actor_in(&mut m, *up);
+        m.op(root, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(*up)) }).unwrap();
+        lp.peers[0].commit(m).unwrap();
+    };
+    for _ in 0..d {
+        mint(&mut lp, &mut up);
+    }
+    lp.sync_all().unwrap();
+    let b = lp.peers[0].backend.clone();
+    measured(&b, || {
+        mint(&mut lp, &mut up);
+        lp.sync_all().unwrap();
+    })
+    .1
+}
+
+// spec/crypto.md §4 Derived epochs (composed down a record chain): a change under a chain of actors
+// costs what it changes, whatever the chain's depth: an actor minted at the foot of d actors and
+// synced, at d 4 and 40. Fails: issues/actor-chain-depth-cost.md.
+#[test]
+#[ignore = "issues/actor-chain-depth-cost.md"]
+fn repro_a_change_under_an_actor_chain_is_flat() {
+    let (small, big) = (chain_then_one(4), chain_then_one(40));
+    let grown: Vec<String> = ["apply", "epochs: view", "perm: roles walked", "foreign", "grants count"]
+        .into_iter()
+        .filter(|s| big.n(s) > 2 * small.n(s) + 2)
+        .map(|s| format!("{s}: {} at n, {} at 10n", small.n(s), big.n(s)))
+        .collect();
+    assert!(grown.is_empty(), "grows with the chain: {grown:?}");
+}

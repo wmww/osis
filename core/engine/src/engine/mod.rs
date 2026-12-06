@@ -905,6 +905,10 @@ pub struct Core {
     pub(crate) store_rows: memo::Changes,
     /// `Core::epochs` per thing (`memo`).
     pub(crate) epochs_of: memo::Memo<Tid, Option<Arc<osis_keys::ActorEpochs>>>,
+    /// `rotation::members::is_foreign` per keyset (`memo`).
+    pub(crate) foreign_of: memo::Memo<(Tid, osis_base::Role, osis_crypto::Epoch), bool>,
+    /// `rotation::lost::grants_count` per thing (`memo`).
+    pub(crate) grants_count_of: memo::Memo<Tid, bool>,
     /// `Core::role_key_epochs` per thing (`memo`).
     pub(crate) role_key_epochs: memo::Memo<Tid, Arc<crate::per_unit::RoleKeyEpochs>>,
     pub(crate) unread_of: memo::Memo<Tid, Arc<crate::per_unit::unread::Unread>>,
@@ -1858,6 +1862,8 @@ impl Core {
             // memos: each answer holds while what it read does (`memo`); the stamps of what a
             // rollback restores move
             epochs_of: _,
+            foreign_of: _,
+            grants_count_of: _,
             role_key_epochs: _,
             unread_of: _,
             live_bodies: _,
@@ -2263,6 +2269,8 @@ impl Core {
             held_link_keys: Default::default(),
             followed_links: Default::default(),
             epochs_of: memo::Memo::new("epochs"),
+            foreign_of: memo::Memo::new("foreign"),
+            grants_count_of: memo::Memo::new("grants count"),
             role_key_epochs: memo::Memo::new("role key epochs"),
             unread_of: memo::Memo::new("unread"),
             store_rows,
