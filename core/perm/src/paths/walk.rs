@@ -15,7 +15,7 @@ use super::{Changed, Commit, List, Part, PartKind, Status};
 use crate::types::{Grant, WriteId};
 use osis_base::{CommitId, Holder, Role, Tid, Ts};
 use std::collections::{BTreeMap, BTreeSet};
-use std::ops::Bound::{self, Excluded, Included, Unbounded};
+use std::ops::Bound::{Excluded, Included, Unbounded};
 use std::sync::Arc;
 
 /// A grant (holder, target), interned.
@@ -28,6 +28,38 @@ type Lvl = Option<Role>;
 pub type History = Vec<(Key, Option<Grant>)>;
 
 const ADMIN: Lvl = Some(Role::Admin);
+
+/// What a value gives, or lets grant, in the pass (§5.1): none < sync < read < write < admin,
+/// admin ordered by rank, a senior rank above a junior one (§1 Rank).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Default)]
+struct Pow {
+    role: Lvl,
+    /// `u32::MAX - rank` for admin, else 0.
+    senior: u32,
+}
+
+impl Pow {
+    const NONE: Pow = Pow { role: None, senior: 0 };
+    fn of(role: Lvl, rank: u32) -> Pow {
+        if role == ADMIN { Pow { role, senior: u32::MAX - rank } } else { Pow { role, senior: 0 } }
+    }
+    fn admin(rank: u32) -> Pow {
+        Pow::of(ADMIN, rank)
+    }
+    /// The least value giving `r`: admin at the most junior rank.
+    fn least(r: Role) -> Pow {
+        Pow::of(Some(r), u32::MAX)
+    }
+    fn is_admin(self) -> bool {
+        self.role == ADMIN
+    }
+    fn rank(self) -> Option<u32> {
+        self.is_admin().then(|| u32::MAX - self.senior)
+    }
+}
+
+/// Admin at any rank: the least admin value.
+const ANY_ADMIN: Pow = Pow { role: ADMIN, senior: 0 };
 /// The two levels a cut is counted at (spec/permissions.md §5.2: write, admin).
 const LEVELS: [Role; 2] = [Role::Write, Role::Admin];
 
@@ -58,8 +90,8 @@ impl Applied {
 struct Entry {
     a: Applied,
     slot: Slot,
-    restored: Lvl,
-    rgrant: Lvl,
+    restored: Pow,
+    rgrant: Pow,
 }
 
 /// A part's position in the walk (§5.1 step 1): (`ts`, thing signed as, commit ID), then its
@@ -95,8 +127,6 @@ pub struct Counts {
     pub setters: u64,
     /// Parts resting on a lowered grant looked at by audits and seeds.
     pub audited: u64,
-    /// Components walked from scratch for their trust: a trust switch, a void trusted round.
-    pub scratch: u64,
     /// Content (§5.2): grant reads, namers, addenda and snapshots looked at by delta queries.
     pub content: u64,
     /// Addenda judged and entries read by the addenda fixpoint.
@@ -113,7 +143,6 @@ impl Counts {
             restarts: f(self.restarts, o.restarts),
             setters: f(self.setters, o.setters),
             audited: f(self.audited, o.audited),
-            scratch: f(self.scratch, o.scratch),
             content: f(self.content, o.content),
             addenda: f(self.addenda, o.addenda),
             merged: f(self.merged, o.merged),
@@ -157,19 +186,22 @@ pub enum Way {
     Finalize,
 }
 
-/// What a part needs of one grant it rests on (§5.1 step 3): a role there, or that the grant lets
-/// its holder grant the role (each grant of a may-grant grant's path).
+/// What a part needs of one grant it rests on (§5.1 step 3): a value there, that the grant lets
+/// its holder grant the role (each grant of a may-grant grant's path), or both (a part the pass
+/// has not applied: the grant as restored).
 #[derive(Clone, Copy)]
 enum Need {
-    Role(Lvl),
-    Flag(Lvl),
+    Role(Pow),
+    Flag(Pow),
+    Both(Pow, Pow),
 }
 
 impl Need {
-    fn met(self, role: Lvl, grants: Lvl) -> bool {
+    fn met(self, role: Pow, grants: Pow) -> bool {
         match self {
             Need::Role(r) => role >= r,
             Need::Flag(r) => grants >= r,
+            Need::Both(r, g) => role >= r && grants >= g,
         }
     }
 }
@@ -189,13 +221,32 @@ fn grantable(role: Lvl, flag: bool) -> Lvl {
     if role == ADMIN || flag { role } else { None }
 }
 
+/// What a value gives at `ts`, its rank counted.
+fn pow(v: Option<&Grant>, ts: Ts) -> Pow {
+    v.filter(|v| v.alive_at(Some(ts))).map_or(Pow::NONE, |v| Pow::of(Some(v.role), v.rank))
+}
+
+/// What a value gives with its `until` disregarded (the grant as restored reads so).
+fn raw(v: Option<&Grant>) -> Pow {
+    v.map_or(Pow::NONE, |v| Pow::of(Some(v.role), v.rank))
+}
+
+/// What a value giving `p` lets its holder grant.
+fn lets_pow(p: Pow, flag: bool) -> Pow {
+    if p.is_admin() || flag { p } else { Pow::NONE }
+}
+
+/// `n` lowers `o` (§2 Self-removal), as values in the pass.
+fn lowers_pow(n: Pow, o: Pow) -> bool {
+    n <= o
+}
+
 /// A grant-class part, with what the walk holds of it.
 #[derive(Clone)]
 struct Item {
     key: Key,
     id: WriteId,
     ts: Ts,
-    signer: Tid,
     on: Tid,
     /// The grant it sets.
     e: E,
@@ -212,10 +263,13 @@ struct Item {
     verdict: Option<Verdict>,
     /// In D by a lowering's drops: that lowering.
     dropped: Option<Slot>,
-    /// In D as a trusted write's seed.
-    seeded: bool,
     /// How the pass applied it, where it did.
     how: Option<How>,
+    /// Applied by admin in the pass: what it needs of its path's last grant (an explicit write:
+    /// admin at the most junior rank still letting it apply) and, a self-removal, of the grant it
+    /// lowers (the value it lowered) (§5.1 step 3).
+    need_last: Pow,
+    need_own: Pow,
     /// Made by right in the walk as it stands before its key (§5.2 Re-grant).
     by_right: bool,
 }
@@ -224,32 +278,29 @@ impl Item {
     /// The item of a slot not in use.
     fn nil() -> Item {
         let none = Tid::from_bytes([0; 15]);
-        Item { key: FIRST, id: WriteId(CommitId([0; 32]), 0), ts: Ts::ZERO, signer: none, on: none, e: E::MAX, value: None, frontier: None, hops: vec![], well: false, leave: false, finalize: false, live: false, verdict: None, dropped: None, seeded: false, how: None, by_right: false }
+        Item { key: FIRST, id: WriteId(CommitId([0; 32]), 0), ts: Ts::ZERO, on: none, e: E::MAX, value: None, frontier: None, hops: vec![], well: false, leave: false, finalize: false, live: false, verdict: None, dropped: None, how: None, need_last: ANY_ADMIN, need_own: ANY_ADMIN, by_right: false }
     }
-    fn after(&self) -> Lvl {
-        alive(self.value.as_ref(), self.ts)
+    fn after(&self) -> Pow {
+        pow(self.value.as_ref(), self.ts)
     }
-    fn after_grant(&self) -> Lvl {
-        grantable(self.after(), flag(self.value.as_ref()))
+    fn after_grant(&self) -> Pow {
+        lets_pow(self.after(), flag(self.value.as_ref()))
     }
     /// A grant write giving below admin at its `ts`, no finalize (a self-removal included).
     fn lowering_shape(&self) -> bool {
-        !self.finalize && self.after() < ADMIN
+        !self.finalize && !self.after().is_admin()
     }
-    /// A lowering (§5.1).
-    fn lowering(&self) -> bool {
-        self.lowering_shape() && !self.leave
+    /// Where its commit's parts are judged: just before the commit (§5.1 step 2).
+    fn pre(&self) -> Key {
+        Key { part: 0, ..self.key }
     }
     /// The role of a grant write that may apply as a may-grant grant (§2): one adding a grant.
     fn flag_grant(&self) -> Lvl {
-        (!self.leave && !self.finalize).then(|| self.after()).flatten().and(self.value.map(|v| v.role))
+        (!self.leave && !self.finalize).then(|| self.after().role).flatten().and(self.value.map(|v| v.role))
     }
     /// The grants it rests on (§5.1): its path's, and a self-removal's own.
     fn rests(&self) -> impl Iterator<Item = E> + '_ {
         self.hops.iter().copied().chain(self.leave.then_some(self.e))
-    }
-    fn rests_on(&self, e: E) -> bool {
-        self.rests().any(|h| h == e)
     }
 }
 
@@ -283,14 +334,12 @@ struct Event {
     drops: Vec<Slot>,
 }
 
-/// One component: its parts in key order, the events given in order, its trusted writes walked
-/// as trusted and those void, and the earliest key an update touched.
+/// One component: its parts in key order, the events given in order, and the earliest key an
+/// update touched.
 #[derive(Clone, Default)]
 struct Comp {
     order: BTreeMap<Key, Slot>,
     events: Vec<Event>,
-    active: BTreeSet<Slot>,
-    void: BTreeSet<Slot>,
     dirty: Option<Key>,
 }
 
@@ -315,7 +364,6 @@ pub(super) struct Walk {
     ids: BTreeMap<WriteId, Slot>,
     commits: BTreeMap<CommitId, Vec<Slot>>,
     comps: BTreeMap<E, Comp>,
-    void: BTreeSet<WriteId>,
     journal: Journal,
     pub counts: Counts,
 }
@@ -335,7 +383,6 @@ impl Walk {
             ids: BTreeMap::new(),
             commits: BTreeMap::new(),
             comps: BTreeMap::new(),
-            void: BTreeSet::new(),
             journal: Journal::default(),
             counts: Counts::default(),
         };
@@ -439,8 +486,6 @@ impl Walk {
             let c = self.comps.entry(big).or_default();
             c.order.extend(s.order);
             c.events.extend(s.events);
-            c.active.extend(s.active);
-            c.void.extend(s.void);
             c.dirty = [c.dirty, s.dirty].into_iter().flatten().min();
         }
         big
@@ -491,7 +536,6 @@ impl Walk {
                 key: Key { ts: c.ts, signer: c.signer, commit: c.id, part: place as u32 },
                 id: WriteId(c.id, n),
                 ts: c.ts,
-                signer: c.signer,
                 on,
                 e: self.intern((holder, on)),
                 value: w.value,
@@ -504,8 +548,9 @@ impl Walk {
                 live: true,
                 verdict: None,
                 dropped: None,
-                seeded: false,
                 how: None,
+                need_last: ANY_ADMIN,
+                need_own: ANY_ADMIN,
                 by_right: false,
             });
         }
@@ -555,7 +600,6 @@ impl Walk {
                 self.touch(it.e, it.key);
                 slots.push(s);
             }
-            self.seed_new(&slots);
             self.commits.insert(c.id, slots);
         }
     }
@@ -567,7 +611,6 @@ impl Walk {
                 let it = self.it(s).clone();
                 self.note(s);
                 self.ids.remove(&it.id);
-                self.void.remove(&it.id);
                 self.unapply(s);
                 self.note_first(it.e);
                 self.grants[it.e].setters.remove(&(it.key, s));
@@ -576,7 +619,6 @@ impl Walk {
                 }
                 let root = self.find(it.e);
                 let c = self.comps.entry(root).or_default();
-                // its place among the trusted writes stays until `settle` finds it gone
                 c.order.remove(&it.key);
                 self.touch(it.e, it.key);
                 let dead = &mut self.items[s];
@@ -698,127 +740,24 @@ impl Walk {
         ch
     }
 
-    // ---- trust ----
-
-    /// Whether `j` is a seed of trusted write `r` by itself (§5.1 Seeds): of another commit,
-    /// ordered before it, resting on its hop, not named, its least need there not met.
-    fn seeds_alone(&self, r: Slot, j: Slot) -> bool {
-        let (rt, jt) = (self.it(r), self.it(j));
-        jt.key < rt.key && jt.id.0 != rt.id.0 && jt.rests_on(rt.e) && !self.listed(r, j) && !self.need(j, true).met(rt.after(), rt.after_grant())
-    }
-
-    /// The seeds of `r`: those by themselves, and with each the other parts of its commit on its
-    /// thing ordered before `r`.
-    fn seeds_of(&mut self, r: Slot) -> BTreeSet<Slot> {
-        let rt = self.it(r).clone();
-        let before: Vec<Slot> = self.ed(rt.e).resting.range(..(rt.key, 0)).map(|x| x.1).collect();
-        self.counts.audited += before.len() as u64;
-        let alone: Vec<Slot> = before.into_iter().filter(|&j| self.seeds_alone(r, j)).collect();
-        let mut out: BTreeSet<Slot> = alone.iter().copied().collect();
-        for j in alone {
-            let jt = self.it(j);
-            out.extend(self.commits.get(&jt.id.0).into_iter().flatten().copied().filter(|&x| self.it(x).on == jt.on && self.it(x).key < rt.key));
-        }
-        out
-    }
-
-    /// Seeds component `c` anew under its active trusted writes; it is walked from scratch.
-    fn reseed(&mut self, c: E) {
-        let Some(comp) = self.comps.get(&c) else { return };
-        let (all, active): (Vec<Slot>, Vec<Slot>) = (comp.order.values().copied().collect(), comp.active.iter().copied().collect());
-        let mut seeds = BTreeSet::new();
-        for r in active {
-            seeds.extend(self.seeds_of(r));
-        }
-        for s in all {
-            let on = seeds.contains(&s);
-            if self.it(s).seeded != on {
-                self.note(s);
-                self.items[s].seeded = on;
-            }
-        }
-        self.touch(c, FIRST);
-    }
-
-    /// Seeds the new parts `slots` of one commit under the trusted writes active in their
-    /// components.
-    fn seed_new(&mut self, slots: &[Slot]) {
-        for &j in slots {
-            let active: Vec<Slot> = self.comps.get(&self.find(self.it(j).e)).into_iter().flat_map(|c| c.active.iter().copied()).filter(|&r| self.it(r).live).collect();
-            self.counts.audited += active.len() as u64;
-            for r in active {
-                if !self.seeds_alone(r, j) {
-                    continue;
-                }
-                let (on, rk) = (self.it(j).on, self.it(r).key);
-                for &x in slots {
-                    let xt = &mut self.items[x];
-                    xt.seeded |= xt.on == on && xt.key < rk;
-                }
-            }
-        }
-    }
-
-    /// Settles every component an update touched, and those holding a write of `switched` (added
-    /// to or taken from `trust`), each as from scratch under the trust set (§5.1 Trust set): its
-    /// held trusted writes walked as trusted, then the walk, the trusted writes it does not apply
-    /// void, all at once, and the walk again without their seeds, until none is.
-    pub(super) fn settle(&mut self, trust: &BTreeSet<WriteId>, switched: &BTreeSet<WriteId>) {
-        for id in switched {
-            if let Some(&s) = self.ids.get(id) {
-                self.touch(self.it(s).e, FIRST);
-            }
-        }
+    /// Settles every component an update touched.
+    pub(super) fn settle(&mut self) {
         let dirty: Vec<E> = self.comps.iter().filter(|(_, c)| c.dirty.is_some()).map(|(&e, _)| e).collect();
-        let held: Vec<Slot> = trust.iter().filter_map(|id| self.ids.get(id).copied()).collect();
         for c in dirty {
-            // read as from scratch: every held trusted write of it counts again
-            let all: BTreeSet<Slot> = held.iter().copied().filter(|&s| self.find(self.it(s).e) == c).collect();
-            let mut round = 0;
-            while let Some(comp) = self.comps.get_mut(&c) {
-                let active: BTreeSet<Slot> = if round == 0 { all.clone() } else { comp.active.difference(&comp.void).copied().collect() };
-                if round == 0 {
-                    for s in std::mem::take(&mut comp.void) {
-                        let id = self.items[s].id;
-                        self.void.remove(&id);
-                    }
-                }
-                let Some(comp) = self.comps.get_mut(&c) else { break };
-                if comp.active != active {
-                    comp.active = active;
-                    self.counts.scratch += 1;
-                    self.reseed(c);
-                }
-                self.run(c);
-                let gone: Vec<Slot> = self.comps.get(&c).into_iter().flat_map(|c| c.active.iter().copied()).filter(|&s| self.it(s).how.is_none()).collect();
-                if gone.is_empty() {
-                    break;
-                }
-                for s in gone {
-                    self.void.insert(self.it(s).id);
-                    if let Some(comp) = self.comps.get_mut(&c) {
-                        comp.void.insert(s);
-                    }
-                }
-                round += 1;
-            }
+            self.run(c);
         }
-    }
-
-    pub(super) fn void_trusted(&self) -> &BTreeSet<WriteId> {
-        &self.void
     }
 
     // ---- the pass ----
 
     /// The grant `e` just before `k`: its value (`None`: never set), and the grant as restored, in
     /// what it gives and lets grant.
-    fn state(&self, e: E, k: Key) -> (Option<Option<Grant>>, Lvl, Lvl) {
+    fn state(&self, e: E, k: Key) -> (Option<Option<Grant>>, Pow, Pow) {
         let ed = self.ed(e);
         match ed.hist.range(..k).next_back() {
             Some((_, en)) => (Some(en.a.value), en.restored, en.rgrant),
-            None if ed.record => (Some(Some(Grant::new(Role::Admin))), ADMIN, ADMIN),
-            None => (None, None, None),
+            None if ed.record => (Some(Some(Grant::admin(0))), Pow::admin(0), Pow::admin(0)),
+            None => (None, Pow::NONE, Pow::NONE),
         }
     }
 
@@ -827,14 +766,14 @@ impl Walk {
     }
 
     /// What `e` gives just before `k`, read at `ts`.
-    fn at(&self, e: E, k: Key, ts: Ts) -> Lvl {
-        alive(self.value(e, k).as_ref(), ts)
+    fn at(&self, e: E, k: Key, ts: Ts) -> Pow {
+        pow(self.value(e, k).as_ref(), ts)
     }
 
     /// What `e` lets its holder grant just before `k`, read at `ts`.
-    fn lets(&self, e: E, k: Key, ts: Ts) -> Lvl {
+    fn lets(&self, e: E, k: Key, ts: Ts) -> Pow {
         let v = self.value(e, k);
-        grantable(alive(v.as_ref(), ts), flag(v.as_ref()))
+        lets_pow(pow(v.as_ref(), ts), flag(v.as_ref()))
     }
 
     /// `r`'s list names `j`: its leaf of `j`'s thing lists `j`'s commit.
@@ -843,29 +782,63 @@ impl Walk {
         self.it(r).frontier.as_ref().is_some_and(|f| f.names(&jt.id.0, &jt.on))
     }
 
-    /// What `j` needs of a grant it rests on (§5.1 step 3): admin; a may-grant grant (`as_flag`:
-    /// applied as one, or not applied and one that may) its role as what the grant lets grant; a
-    /// finalize write.
-    fn need(&self, j: Slot, as_flag: bool) -> Need {
+    /// What `j` needs of grant `e` it rests on (§5.1 step 3), as the pass applied it: an explicit
+    /// write admin at the most junior rank still letting it apply on its path's last grant, else
+    /// admin; a self-removal the value it lowered on the grant it lowers; a may-grant grant its
+    /// role as what the grant lets grant; a finalize write. Not applied: the grant as restored.
+    fn need(&self, j: Slot, e: E, restored: Pow, rgrant: Pow) -> Need {
         let jt = self.it(j);
-        match jt.flag_grant().filter(|_| as_flag) {
-            Some(r) => Need::Flag(Some(r)),
-            None if jt.finalize => Need::Role(Some(Role::Write)),
-            None => Need::Role(ADMIN),
+        match jt.how {
+            None => Need::Both(restored, rgrant),
+            Some(How::Flag) => Need::Flag(jt.flag_grant().map_or(Pow::NONE, Pow::least)),
+            Some(How::Finalize) => Need::Role(Pow::least(Role::Write)),
+            Some(How::Admin) if jt.leave && jt.e == e => Need::Role(jt.need_own),
+            Some(How::Admin) if !jt.leave && jt.hops.last() == Some(&e) => Need::Role(jt.need_last),
+            Some(How::Admin) => Need::Role(ANY_ADMIN),
         }
     }
 
-    /// Whether `it`'s path gives admin just before its key.
+    /// Whether `it`'s path gives admin just before its commit.
     fn admin(&self, it: &Item) -> bool {
-        it.hops.iter().all(|&h| self.at(h, it.key, it.ts) == ADMIN)
+        it.hops.iter().all(|&h| self.at(h, it.pre(), it.ts).is_admin())
     }
 
-    /// Whether `it`'s path gives may-grant at its role just before its key (§2): every hop, the
-    /// key hop among them, lets its holder grant the role. Invariant: a hop that gives the role
-    /// but neither admin nor the flag gives no may-grant through it, wherever it sits on the path.
+    /// `it`'s rank (§1 Rank): its path's last grant's, where its path gives admin just before its
+    /// commit.
+    fn rank_of(&self, it: &Item) -> Option<u32> {
+        if !self.admin(it) {
+            return None;
+        }
+        self.at(*it.hops.last()?, it.pre(), it.ts).rank()
+    }
+
+    /// §2 Rank for an explicit write were its grant's value `old` just before its commit: its rank
+    /// outranks the grant's, and an admin value it writes is at its rank or junior.
+    fn ranked(&self, it: &Item, old: Option<&Grant>) -> bool {
+        let Some(ar) = self.rank_of(it) else { return false };
+        pow(old, it.ts).rank().is_none_or(|hr| ar < hr) && it.value.and_then(|v| v.admin_rank()).is_none_or(|r| r >= ar)
+    }
+
+    /// Whether `it` outranks the holder of the grant it writes, just before its commit (a holder
+    /// below admin has no rank; a part whose path gives no admin outranks no admin) (§5.1 step 2,
+    /// an applied verdict).
+    fn outranks_holder(&self, it: &Item) -> bool {
+        let ar = self.rank_of(it);
+        self.at(it.e, it.pre(), it.ts).rank().is_none_or(|hr| ar.is_some_and(|a| a < hr))
+    }
+
+    /// `it`'s reach (§5.1 step 3): admin one rank junior to its own; none where it has no rank.
+    fn reach(&self, it: &Item) -> Option<Pow> {
+        self.rank_of(it).map(|ar| Pow::admin(ar.saturating_add(1)))
+    }
+
+    /// Whether `it`'s path gives may-grant at its role just before its commit (§2): every hop,
+    /// the key hop among them, lets its holder grant the role. Invariant: a hop that gives the
+    /// role but neither admin nor the flag gives no may-grant through it, wherever it sits on the
+    /// path.
     fn may_grant(&self, it: &Item) -> bool {
         let Some(r) = it.flag_grant() else { return false };
-        !it.hops.is_empty() && it.hops.iter().all(|&h| self.lets(h, it.key, it.ts) >= Some(r))
+        !it.hops.is_empty() && it.hops.iter().all(|&h| self.lets(h, it.pre(), it.ts) >= Pow::least(r))
     }
 
     /// Walks component `c` again from its dirty key (`Comp::dirty`). The events given before any
@@ -924,26 +897,29 @@ impl Walk {
         self.counts.steps += 1;
         crate::count::walked(1);
         let it = self.it(s).clone();
-        let by_right = it.well && !it.leave && !it.finalize && (self.admin(&it) || self.may_grant(&it));
+        let (old, stored, stored_grant) = self.state(it.e, it.key);
+        let old = old.flatten();
+        let admin = it.well && self.admin(&it);
+        let by_admin = admin && (it.leave || self.ranked(&it, old.as_ref()));
+        let by_right = it.well && !it.leave && !it.finalize && if admin { by_admin } else { self.may_grant(&it) };
         if by_right != it.by_right {
             self.note_first(it.e);
             self.items[s].by_right = by_right;
         }
-        if it.dropped.is_some() || it.seeded {
+        if it.dropped.is_some() {
             return;
         }
-        let (old, stored, stored_grant) = self.state(it.e, it.key);
-        let old = old.flatten();
-        let (cur, cur_grant) = (alive(old.as_ref(), it.ts), grantable(alive(old.as_ref(), it.ts), flag(old.as_ref())));
+        let cur = pow(old.as_ref(), it.ts);
+        let cur_grant = lets_pow(cur, flag(old.as_ref()));
         let (restored, rgrant) = (stored.max(cur), stored_grant.max(cur_grant));
         let (after, after_grant) = (it.after(), it.after_grant());
-        let verdict = it.verdict.filter(|_| it.lowering());
-        let how = match verdict {
+        let would_raise = after > restored || after_grant > rgrant;
+        let how = match it.verdict {
             Some(Verdict::Void) => return,
-            // applied for good where it lowers; where it would raise the grant as restored it
-            // applies only as any write does
+            // applied for good where it lowers, but never on a holder outranking it; where it
+            // would raise the grant as restored it applies only as any write does
             Some(Verdict::Applied) => {
-                if (after > restored || after_grant > rgrant) && !self.admin(&it) {
+                if !(by_admin || !would_raise && self.outranks_holder(&it)) {
                     return;
                 }
                 How::Admin
@@ -952,14 +928,19 @@ impl Walk {
             None if it.finalize => {
                 // it ends a grant past its `until`, by a writer holding at least the grant's role
                 let Some(g) = old.filter(|g| g.until.is_some() && !g.alive_at(Some(it.ts))) else { return };
-                if it.hops.iter().any(|&h| self.at(h, it.key, it.ts) < Some(g.role.max(Role::Write))) {
+                if it.hops.iter().any(|&h| self.at(h, it.pre(), it.ts) < Pow::least(g.role.max(Role::Write))) {
                     return;
                 }
                 How::Finalize
             }
-            None if self.admin(&it) => How::Admin,
+            None if admin => {
+                if !by_admin {
+                    return;
+                }
+                How::Admin
+            }
             None => {
-                if cur.is_some() || !self.may_grant(&it) {
+                if cur.role.is_some() || !self.may_grant(&it) {
                     return;
                 }
                 How::Flag
@@ -971,7 +952,7 @@ impl Walk {
         }
         let explicit = how == How::Admin && !it.leave;
         let mut drops = vec![];
-        if verdict.is_none() && explicit && (restored > after || rgrant > after_grant) {
+        if it.verdict.is_none() && explicit && (restored > after || rgrant > after_grant) {
             let q = self.audit(s, restored, rgrant);
             let gone: BTreeSet<Slot> = q.iter().chain(cdrops.iter()).copied().collect();
             let kept = self.keeps(s, &gone);
@@ -987,15 +968,35 @@ impl Walk {
                 return;
             }
         }
-        // the grant as restored reads each value with its `until` disregarded
-        let raw = it.value.map(|v| v.role);
-        let raw_grant = grantable(raw, flag(it.value.as_ref()));
+        // the grant as restored reads each value with its `until` disregarded; an explicit write
+        // restores it only within its reach, what it could not judge left for a senior's lowering
+        let raw_v = raw(it.value.as_ref());
+        let raw_grant = lets_pow(raw_v, flag(it.value.as_ref()));
         let (new, new_grant) = match how {
-            How::Admin if explicit => (raw, raw_grant),
-            How::Flag => (stored.max(raw), stored_grant.max(raw_grant)),
+            How::Admin if explicit => {
+                if self.reach(&it).is_none_or(|r| restored <= r) {
+                    (raw_v, raw_grant)
+                } else {
+                    (restored, rgrant)
+                }
+            }
+            How::Flag => (stored.max(raw_v), stored_grant.max(raw_grant)),
             _ => (stored, stored_grant),
         };
-        let a = Applied { key: it.key, value: it.value, before: old, explicit, restored };
+        if how == How::Admin {
+            // what it needs, should a later lowering judge it (§5.1 step 3)
+            let mut nr = u32::MAX;
+            if let Some(hr) = cur.rank() {
+                nr = nr.min(hr.saturating_sub(1));
+            }
+            if let Some(r) = it.value.and_then(|v| v.admin_rank()) {
+                nr = nr.min(r);
+            }
+            let x = &mut self.items[s];
+            x.need_last = Pow::admin(nr);
+            x.need_own = cur;
+        }
+        let a = Applied { key: it.key, value: it.value, before: old, explicit, restored: restored.role };
         self.apply(s, how, Entry { a, slot: s, restored: new, rgrant: new_grant });
         for j in drops {
             self.note(j);
@@ -1006,21 +1007,26 @@ impl Walk {
 
     /// The drops of lowering `l`, taking its grant down from `restored` and `rgrant` (§5.1 step
     /// 3): the held parts of other commits ordered before it, resting on its grant, not in D, not
-    /// void, not named, whose need there the grant as restored met and its value does not; and
-    /// with each the other parts of its commit on its thing.
-    fn audit(&mut self, l: Slot, restored: Lvl, rgrant: Lvl) -> Vec<Slot> {
+    /// void, not named, whose need there the grant as restored, read within `l`'s reach, met and
+    /// its value does not; and with each the other parts of its commit on its thing.
+    fn audit(&mut self, l: Slot, restored: Pow, rgrant: Pow) -> Vec<Slot> {
         let lt = self.it(l).clone();
+        // no list puts in question what its author could not have touched
+        let (rv, rg) = match self.reach(&lt) {
+            Some(r) => (restored.min(r), rgrant.min(r)),
+            None => (restored, rgrant),
+        };
         let before: Vec<Slot> = self.ed(lt.e).resting.range(..(lt.key, 0)).map(|x| x.1).collect();
         self.counts.audited += before.len() as u64;
         let droppable = |w: &Walk, j: Slot| {
             let jt = w.it(j);
-            jt.dropped.is_none() && !jt.seeded && jt.verdict != Some(Verdict::Void) && jt.id.0 != lt.id.0
+            jt.dropped.is_none() && jt.verdict != Some(Verdict::Void) && jt.id.0 != lt.id.0
         };
         let alone: Vec<Slot> = before
             .into_iter()
             .filter(|&j| {
-                let n = self.need(j, self.it(j).how.is_none_or(|h| h == How::Flag));
-                droppable(self, j) && !self.listed(l, j) && n.met(restored, rgrant) && !n.met(lt.after(), lt.after_grant())
+                let n = self.need(j, lt.e, restored, rgrant);
+                droppable(self, j) && !self.listed(l, j) && n.met(rv, rg) && !n.met(lt.after(), lt.after_grant())
             })
             .collect();
         let mut q: BTreeSet<Slot> = alone.iter().copied().collect();
@@ -1032,66 +1038,72 @@ impl Walk {
     }
 
     /// Whether lowering `l` keeps its authority once `gone` is dropped (§5.1 step 4): every grant
-    /// of its path keeps admin, read back along the parts the pass applied on it, latest first,
-    /// passing over `gone`, self-removals still giving admin and grants that do not keep in turn.
-    /// Each part's own check is made once; no later part is read and nothing is walked again.
+    /// of its path keeps a value giving admin, and its rank still holds against the value the
+    /// grant it writes keeps, each value read back along the parts the pass applied on that
+    /// grant, latest first, passing over `gone` and grants that do not keep in turn. Each part's
+    /// own check is made once.
     fn keeps(&mut self, l: Slot, gone: &BTreeSet<Slot>) -> bool {
         let mut memo: BTreeMap<Slot, bool> = BTreeMap::new();
-        // per applied part passed over for good (gone, or a grant that does not keep): the
-        // earliest part passed over in one run with it, so a later scan reads the run once
-        let mut skip: BTreeMap<(E, Key), Key> = BTreeMap::new();
-        // the part checked, the hop of it being read, and where on that hop's history
-        let mut stack: Vec<(Slot, usize, Bound<Key>)> = vec![(l, 0, Excluded(self.it(l).key))];
-        while let Some(&(w, hop, from)) = stack.last() {
-            let (key, ts) = (self.it(w).key, self.it(w).ts);
-            let Some(&e) = self.it(w).hops.get(hop) else {
-                memo.insert(w, true);
-                stack.pop();
-                continue;
-            };
-            let mut upper = from;
-            let mut passed: Vec<Key> = vec![];
-            // whether the hop keeps admin, or the part whose own check comes first
-            let decided = loop {
-                let Some((k, en)) = self.ed(e).hist.range((Unbounded, upper)).next_back().map(|(k, en)| (*k, *en)) else { break Ok(self.ed(e).record) };
-                self.counts.setters += 1;
-                let admin = alive(en.a.value.as_ref(), ts) == ADMIN;
-                let jt = self.it(en.slot);
-                upper = Excluded(skip.get(&(e, k)).copied().unwrap_or(k));
-                if gone.contains(&en.slot) || memo.get(&en.slot) == Some(&false) {
-                    passed.push(k);
-                    continue;
-                }
-                if jt.leave && admin {
-                    passed.clear();
-                    continue;
-                }
-                if jt.leave {
-                    break Ok(false);
-                }
-                match memo.get(&en.slot) {
-                    Some(true) => break Ok(admin),
-                    _ if jt.lowering_shape() => break Ok(admin),
-                    _ => break Err((en.slot, k)),
-                }
-            };
-            if let Some(&to) = passed.last() {
-                skip.extend(passed.into_iter().map(|k| ((e, k), to)));
-            }
-            let Some(top) = stack.last_mut() else { break };
-            match decided {
-                Ok(true) => *top = (w, hop + 1, Excluded(key)),
-                Ok(false) => {
-                    memo.insert(w, false);
+        let mut stack: Vec<Slot> = vec![l];
+        while let Some(&w) = stack.last() {
+            match self.keeps_one(w, gone, &memo) {
+                Ok(k) => {
+                    memo.insert(w, k);
                     stack.pop();
                 }
-                Err((j, k)) => {
-                    top.2 = Included(k);
-                    stack.push((j, 0, Excluded(self.it(j).key)));
-                }
+                Err(j) => stack.push(j),
             }
         }
         memo.get(&l).copied().unwrap_or(false)
+    }
+
+    /// `keeps` of `w`, or the first part whose own check it reads and `memo` lacks.
+    fn keeps_one(&mut self, w: Slot, gone: &BTreeSet<Slot>, memo: &BTreeMap<Slot, bool>) -> Result<bool, Slot> {
+        let it = self.it(w).clone();
+        let mut last = None;
+        for &e in &it.hops {
+            let v = self.kept(e, it.key, it.ts, gone, memo)?;
+            if !v.is_admin() {
+                return Ok(false);
+            }
+            last = v.rank();
+        }
+        if it.leave || it.finalize {
+            return Ok(true);
+        }
+        let Some(ar) = last else { return Ok(true) };
+        let held = self.kept(it.e, it.key, it.ts, gone, memo)?;
+        Ok(held.rank().is_none_or(|hr| ar < hr) && it.value.and_then(|v| v.admin_rank()).is_none_or(|r| r >= ar))
+    }
+
+    /// The value grant `e` keeps before `k`, read at `ts` (§5.1 step 4), or the first part whose
+    /// own check it reads and `memo` lacks.
+    fn kept(&mut self, e: E, k: Key, ts: Ts, gone: &BTreeSet<Slot>, memo: &BTreeMap<Slot, bool>) -> Result<Pow, Slot> {
+        // the self-removals met on the way down, latest first
+        let mut leaves: Vec<Pow> = vec![];
+        let mut upper = Excluded(k);
+        let found = loop {
+            let Some((key, en)) = self.ed(e).hist.range((Unbounded, upper)).next_back().map(|(k, en)| (*k, *en)) else {
+                break if self.ed(e).record { Pow::admin(0) } else { Pow::NONE };
+            };
+            self.counts.setters += 1;
+            upper = Excluded(key);
+            if gone.contains(&en.slot) || memo.get(&en.slot) == Some(&false) {
+                continue;
+            }
+            let v = pow(en.a.value.as_ref(), ts);
+            let jt = self.it(en.slot);
+            if jt.leave {
+                leaves.push(v);
+                continue;
+            }
+            if jt.lowering_shape() || jt.verdict == Some(Verdict::Applied) || memo.get(&en.slot) == Some(&true) {
+                break v;
+            }
+            return Err(en.slot);
+        };
+        // a self-removal stands where it lowers what it found
+        Ok(leaves.into_iter().rev().fold(found, |below, v| if lowers_pow(v, below) { v } else { below }))
     }
 
     // ---- readings ----
@@ -1102,7 +1114,7 @@ impl Walk {
             _ if !it.live => return None,
             Some(How::Flag) => Status::MayGrant,
             Some(_) => Status::Applied,
-            None if it.dropped.is_some() || it.seeded => Status::Dropped,
+            None if it.dropped.is_some() => Status::Dropped,
             None if it.verdict == Some(Verdict::Void) => Status::Void,
             None => Status::Unapplied,
         })
@@ -1170,18 +1182,20 @@ impl Walk {
     /// part applies nowhere).
     pub(super) fn would_apply(&self, id: &WriteId, old: Option<Grant>) -> bool {
         let Some(it) = self.ids.get(id).map(|&s| self.it(s)) else { return false };
-        if !it.live || !it.well || it.dropped.is_some() || it.seeded || it.verdict == Some(Verdict::Void) {
+        if !it.live || !it.well || it.dropped.is_some() || it.verdict == Some(Verdict::Void) {
             return false;
         }
         let by = if it.finalize {
-            old.filter(|g| g.until.is_some() && !g.alive_at(Some(it.ts))).is_some_and(|g| it.hops.iter().all(|&h| self.at(h, it.key, it.ts) >= Some(g.role.max(Role::Write))))
+            old.filter(|g| g.until.is_some() && !g.alive_at(Some(it.ts))).is_some_and(|g| it.hops.iter().all(|&h| self.at(h, it.pre(), it.ts) >= Pow::least(g.role.max(Role::Write))))
+        } else if self.admin(it) {
+            it.leave || self.ranked(it, old.as_ref())
         } else {
-            self.admin(it) || alive(old.as_ref(), it.ts).is_none() && self.may_grant(it)
+            alive(old.as_ref(), it.ts).is_none() && self.may_grant(it)
         };
         by && !(it.leave && it.value.is_some_and(|n| !old.is_some_and(|o| leaves(&n, &o))))
     }
 
-    /// The lowering whose drops hold part `id` (`None`: not dropped, or a trusted write's seed).
+    /// The lowering whose drops hold part `id` (`None`: not dropped).
     pub(super) fn dropped_by(&self, id: &WriteId) -> Option<WriteId> {
         let it = self.it(*self.ids.get(id)?);
         it.dropped.filter(|_| it.live).map(|d| self.it(d).id)
@@ -1202,7 +1216,7 @@ impl Walk {
     pub(super) fn restored(&self, holder: &Holder, target: &Tid) -> (Lvl, Lvl) {
         let Some(ed) = self.grant(holder, target) else { return (None, None) };
         match ed.hist.values().next_back() {
-            Some(en) => (en.restored, en.rgrant),
+            Some(en) => (en.restored.role, en.rgrant.role),
             None if ed.record => (ADMIN, ADMIN),
             None => (None, None),
         }
@@ -1262,31 +1276,6 @@ impl Walk {
         (0..self.grants.len()).map(|e| (self.ed(e).name, self.firsts(e))).filter(|(_, p)| p.iter().any(Option::is_some)).collect()
     }
 
-    /// The dispute candidates (§5.1 Trust set): the held lowerings of another holder's grant,
-    /// not in `trust`, not dropped by a trusted write, that have a seed; each with whether its
-    /// drops include another lowering of another holder's grant (a reach-back candidate).
-    pub(super) fn candidates(&mut self, trust: &BTreeSet<WriteId>) -> Vec<(WriteId, bool)> {
-        let slots: Vec<Slot> = self.ids.values().copied().collect();
-        let contested = |w: &Self, s: Slot| w.it(s).lowering() && w.ed(w.it(s).e).name.0 != Holder::Thing(w.it(s).signer);
-        let back: BTreeSet<Slot> = slots.iter().filter(|&&s| contested(self, s)).filter_map(|&s| self.it(s).dropped).collect();
-        let mut out = vec![];
-        for s in slots {
-            let it = self.it(s);
-            let by_trusted = it.seeded || it.dropped.is_some_and(|d| trust.contains(&self.it(d).id));
-            let id = it.id;
-            if contested(self, s) && !trust.contains(&id) && !by_trusted && !self.seeds_of(s).is_empty() {
-                out.push((id, back.contains(&s)));
-            }
-        }
-        out
-    }
-
-    /// The commits of the seeds of held part `id` were it trusted (§5.1 Seeds).
-    pub(super) fn seed_commits(&mut self, id: &WriteId) -> BTreeSet<CommitId> {
-        let Some(&r) = self.ids.get(id) else { return BTreeSet::new() };
-        self.seeds_of(r).into_iter().map(|j| self.it(j).id.0).collect()
-    }
-
     /// Entries kept in memory: parts, grants, applied writes, events.
     pub(super) fn footprint(&self) -> u64 {
         let comps: usize = self.comps.values().map(|c| c.events.len()).sum();
@@ -1295,15 +1284,10 @@ impl Walk {
     }
 }
 
-/// `n` lowers `o` in every component (§2 Self-removal): no role, may-grant flag or `until` above
-/// it, no `floor` below it.
+/// `n` lowers `o` in every component (§2 Self-removal): no role, rank, may-grant flag or `until`
+/// above it, no `floor` below it.
 fn leaves(n: &Grant, o: &Grant) -> bool {
-    let until = match (n.until, o.until) {
-        (_, None) => true,
-        (None, Some(_)) => false,
-        (Some(a), Some(b)) => a <= b,
-    };
-    n.role <= o.role && (!flag(Some(n)) || flag(Some(o))) && until && n.floor.unwrap_or(0) >= o.floor.unwrap_or(0)
+    crate::types::lowers(Some(n), Some(o))
 }
 
 /// A table indexed by `u32`, reading its nil element past its end: no index panics.

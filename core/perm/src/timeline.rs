@@ -151,8 +151,6 @@ pub struct Timeline<S: Store = MemStore> {
     roles: BTreeMap<CommitId, (Arc<RoleCommit>, Vec<paths::Part>)>,
     /// Per target, the held commits with a grant write on it.
     on: BTreeMap<Tid, BTreeSet<CommitId>>,
-    /// The trust set as given (`set_trust`): grant writes (commit, op), held or not yet.
-    trusted: BTreeSet<WriteId>,
     /// The things a grant write held at some point named as its holder (never taken out: a
     /// superset of those held now).
     holders: BTreeSet<Tid>,
@@ -160,20 +158,20 @@ pub struct Timeline<S: Store = MemStore> {
 
 impl Default for Timeline<MemStore> {
     fn default() -> Self {
-        Timeline::new(BTreeSet::new())
+        Timeline::new()
     }
 }
 
 impl Timeline<MemStore> {
-    /// Nothing held, under `trust`.
-    pub fn new(trust: BTreeSet<WriteId>) -> Timeline {
-        Timeline::with_store(trust, MemStore::default())
+    /// Nothing held.
+    pub fn new() -> Timeline {
+        Timeline::with_store(MemStore::default())
     }
 }
 
 impl<S: Store> Timeline<S> {
-    pub fn with_store(trust: BTreeSet<WriteId>, store: S) -> Timeline<S> {
-        Timeline { paths: Paths::with_store(&BTreeMap::new(), BTreeSet::new(), store), records: Records::default(), now: Edges::default(), log: BTreeMap::new(), into: BTreeMap::new(), keys_into: BTreeMap::new(), waiting: BTreeMap::new(), roles: BTreeMap::new(), on: BTreeMap::new(), trusted: trust.clone(), holders: BTreeSet::new() }
+    pub fn with_store(store: S) -> Timeline<S> {
+        Timeline { paths: Paths::with_store(&BTreeMap::new(), store), records: Records::default(), now: Edges::default(), log: BTreeMap::new(), into: BTreeMap::new(), keys_into: BTreeMap::new(), waiting: BTreeMap::new(), roles: BTreeMap::new(), on: BTreeMap::new(), holders: BTreeSet::new() }
     }
 
     /// The walk.
@@ -305,15 +303,6 @@ impl<S: Store> Timeline<S> {
         let went_things: Vec<Tid> = went.iter().map(|x| x.0).collect();
         osis_base::costs::count("timeline: commits given", given.len() as u64);
         out.walk = self.paths.sync(&came, &went_things, &gone, &given, &carriers);
-        // a trusted write that came or went: the walk's trust set names it by its part
-        let named = |c: &CommitId| self.trusted.range(WriteId(*c, 0)..=WriteId(*c, u32::MAX)).next().is_some();
-        if given.iter().map(|c| &c.id).chain(&gone).any(named) {
-            let trust: BTreeSet<WriteId> = self.trusted.iter().filter_map(|w| self.part_of(w)).collect();
-            if trust != *self.paths.trust() {
-                let more = self.paths.set_trust(trust);
-                merge(&mut out.walk, more);
-            }
-        }
         // a record grant that came or went does so from the start
         for (t, h) in came.iter().chain(&went) {
             let Holder::Thing(a) = h else { continue };
@@ -337,28 +326,9 @@ impl<S: Store> Timeline<S> {
         }
     }
 
-    /// Replaces the trust set (spec/permissions.md §5.1 Trust set): grant writes (commit, op).
-    pub fn set_trust(&mut self, trust: &BTreeSet<WriteId>) -> Changed {
-        self.trusted = trust.clone();
-        let trust = trust.iter().filter_map(|w| self.part_of(w)).collect();
-        let mut out = Changed { walk: self.paths.set_trust(trust), ..Changed::default() };
-        self.follow(&mut out);
-        out
-    }
-
-    /// A timeline holding nothing under this one's trust set (tests: a from-scratch evaluation).
+    /// A timeline holding nothing (tests: a from-scratch evaluation).
     pub fn emptied(&self) -> Timeline {
-        Timeline::new(self.trusted.clone())
-    }
-
-    /// The held trusted grant writes.
-    pub fn trust(&self) -> BTreeSet<WriteId> {
-        self.paths.trust().iter().filter_map(|w| self.op_of(w)).collect()
-    }
-
-    /// The held lowerings whose trust would change the reading (`Paths::disputes`).
-    pub fn disputes(&mut self) -> BTreeSet<WriteId> {
-        self.paths.disputes().iter().filter_map(|w| self.op_of(w)).collect()
+        Timeline::new()
     }
 
     /// Notes under the first thing with no held record up each member's chain that `c` is to be
@@ -453,15 +423,6 @@ impl<S: Store> Timeline<S> {
         self.paths.way(&self.part_of(w)?)
     }
 
-    /// The commits holding the seeds held grant write `w` would have were it trusted
-    /// (spec/permissions.md §5.1 Seeds): what Sides' held first reads.
-    pub fn seed_commits(&mut self, w: &WriteId) -> BTreeSet<CommitId> {
-        match self.part_of(w) {
-            Some(p) => self.paths.seed_commits(&p),
-            None => BTreeSet::new(),
-        }
-    }
-
     /// Whether held grant write `w` would apply at its key were its holder's grant `old` there, the
     /// rest as the walk has it: its verdict over another state of its own grant, such as a second
     /// removal of a holder another write removed first (spec/crypto.md §4, Covers).
@@ -479,8 +440,7 @@ impl<S: Store> Timeline<S> {
         self.ops().filter(|(w, _)| self.is_applied(w)).collect()
     }
 
-    /// Every held grant write in the drop set, with the point of the lowering whose drops hold it
-    /// (a trusted write's seed: its own point).
+    /// Every held grant write in the drop set, with the point of the lowering whose drops hold it.
     pub fn dropped_writes(&self) -> BTreeMap<WriteId, Point> {
         let by = |w: &WriteId| self.part_of(w).and_then(|p| self.paths.dropped_by(&p)).and_then(|d| self.paths.key(&d)).map(point_of);
         self.ops().filter(|(w, _)| self.status(w) == Some(Status::Dropped)).map(|(w, p)| (w, by(&w).unwrap_or(p))).collect()
@@ -771,25 +731,4 @@ impl<S: Store> Timeline<S> {
         let grants = self.edges_at(at.point);
         View::at(&grants, at.ts).roles_from_without(node, skip)
     }
-}
-
-/// Adds what a second update of one reading changed to the first's.
-fn merge(w: &mut paths::Changed, o: paths::Changed) {
-    let had = w.parts.clone();
-    w.parts.extend(o.parts);
-    for (e, k) in o.grants {
-        let at = w.grants.entry(e).or_insert(k);
-        *at = (*at).min(k);
-    }
-    for (e, k) in o.cuts {
-        let at = w.cuts.entry(e).or_insert(k);
-        *at = (*at).max(k);
-    }
-    w.regrant.extend(o.regrant);
-    w.named.extend(o.named);
-    w.carried.extend(o.carried);
-    w.carried.retain(|c| !w.named.contains(c));
-    w.purges.extend(o.purges);
-    // applied before the first update: the second's reading before is the first's after
-    w.was_applied.extend(o.was_applied.into_iter().filter(|p| !had.contains(p)));
 }

@@ -28,11 +28,22 @@ pub struct Grant {
     /// Granted without history: the read n the holder reads from (spec/crypto.md §4, Floors);
     /// `None` is 0.
     pub floor: Option<u64>,
+    /// An admin grant's rank, 0 the most senior (spec/permissions.md §1 Rank); read on an admin
+    /// value alone.
+    pub rank: u32,
 }
 
 impl Grant {
     pub fn new(role: Role) -> Grant {
-        Grant { role, until: None, may_grant: false, retain: false, floor: None }
+        Grant { role, until: None, may_grant: false, retain: false, floor: None, rank: 0 }
+    }
+    /// An admin grant at `rank`.
+    pub fn admin(rank: u32) -> Grant {
+        Grant { rank, ..Grant::new(osis_base::Role::Admin) }
+    }
+    /// Its rank where it is an admin value.
+    pub fn admin_rank(&self) -> Option<u32> {
+        (self.role == osis_base::Role::Admin).then_some(self.rank)
     }
     /// The value a removal saying retain writes (spec/permissions.md §3): `until` 0, gone at every
     /// clock.
@@ -68,8 +79,9 @@ impl Grant {
     }
 }
 
-/// `new` removes `old` or lowers it in every component (role, may-grant flag, `until`; a floor at least
-/// the old one: a lower floor hands history): the shape of a self-removal (spec/permissions.md §2).
+/// `new` removes `old` or lowers it in every component (role, rank where both are admin: no senior
+/// rank, may-grant flag, `until`; a floor at least the old one: a lower floor hands history): the
+/// shape of a self-removal (spec/permissions.md §2).
 pub fn lowers(new: Option<&Grant>, old: Option<&Grant>) -> bool {
     match (new, old) {
         (None, _) => true,
@@ -80,7 +92,11 @@ pub fn lowers(new: Option<&Grant>, old: Option<&Grant>) -> bool {
                 (None, Some(_)) => false,
                 (Some(a), Some(b)) => a <= b,
             };
-            n.role <= o.role && n.may_grant <= o.may_grant && until_le && n.floor.unwrap_or(0) >= o.floor.unwrap_or(0)
+            let rank_le = match (n.admin_rank(), o.admin_rank()) {
+                (Some(a), Some(b)) => a >= b,
+                _ => true,
+            };
+            n.role <= o.role && rank_le && n.may_grant <= o.may_grant && until_le && n.floor.unwrap_or(0) >= o.floor.unwrap_or(0)
         }
     }
 }

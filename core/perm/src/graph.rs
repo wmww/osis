@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// The value of a record grant in force (spec/permissions.md §1): admin, no `until`.
-pub const RECORD_GRANT: Grant = Grant { role: Role::Admin, until: None, may_grant: false, retain: false, floor: None };
+pub const RECORD_GRANT: Grant = Grant { role: Role::Admin, until: None, may_grant: false, retain: false, floor: None, rank: 0 };
 
 /// Record links of every thing with a verified `created.0`: each thing's mint admin (or that
 /// it holds a key), and the things each thing is mint admin of.
