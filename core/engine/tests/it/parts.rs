@@ -256,16 +256,12 @@ fn waiting_parts_boxes_are_read_in_either_order_spec_crypto_4() {
     let f = create(&mut w, &view, &boxed).unwrap();
     let r = w.range();
     let cx = writer_ctx(Form::Commit, Kind::Role, ts, author, r.lo, r.hi);
-    // in pieces, one per holder and the rest (spec/wire.md §4 Pieces)
-    let (by_holder, rest) = f.split_by_key(0, osis_commit::box_holder);
-    let pieces: Vec<Vec<u8>> = by_holder.into_values().chain([rest]).enumerate().map(|(i, p)| encode_delta(&Delta { nonce: [7 + i as u8; 16], fragment: p }, &cx, None).unwrap()).collect();
+    let delta = encode_delta(&Delta { nonce: [7; 16], fragment: f }, &cx, None).unwrap();
     let mut cb = CommitBuilder::new(Kind::Role, ts, author, osis_commit::Path::default(), Form::Commit);
     for t in [g, h] {
-        for p in &pieces {
-            let mut aw = AspectWrite::new(t, secrets.clone(), r.lo, r.hi, p.clone());
-            aw.purge_by = osis_commit::retention::write_purge_by(secrets.as_str(), None, None).unwrap();
-            cb.aspects.push(aw);
-        }
+        let mut aw = AspectWrite::new(t, secrets.clone(), r.lo, r.hi, delta.clone());
+        aw.purge_by = osis_commit::retention::write_purge_by(secrets.as_str(), None, None).unwrap();
+        cb.aspects.push(aw);
     }
     let blob = seal(&mut lp, 0, cb, &[g, h]);
     let part = |t: Tid| on_blob(&blob, t);
@@ -275,7 +271,7 @@ fn waiting_parts_boxes_are_read_in_either_order_spec_crypto_4() {
         let mut cb = CommitBuilder::new(Kind::Role, ts, author, osis_commit::Path::default(), Form::Commit);
         let lab = osis_base::Ak::new("signers.0").unwrap();
         let empty = forged_write(&cb, g, &lab, r.hi, &Value::Map(Default::default()));
-        for aw in std::iter::once(empty).chain(pieces.iter().map(|p| AspectWrite::new(h, secrets.clone(), r.lo, r.hi, p.clone()))) {
+        for aw in [empty, AspectWrite::new(h, secrets.clone(), r.lo, r.hi, delta.clone())] {
             let mut aw = aw;
             aw.purge_by = osis_commit::retention::write_purge_by(aw.ak.as_str(), None, None).unwrap();
             cb.aspects.push(aw);

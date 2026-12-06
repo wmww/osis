@@ -967,9 +967,12 @@ impl Engine {
         }
         let actors: BTreeSet<Tid> = h.aspects.iter().filter(|a| a.ak.as_str() == "secrets.0").map(|a| a.tid).collect();
         for a in actors {
-            let (si, ki) = (h.aspect_parts(&a, "secrets.0"), h.aspect_index(&a, "keys.0"));
+            let (si, ki) = (h.aspect_index(&a, "secrets.0"), h.aspect_index(&a, "keys.0"));
             let (w, k) = self.read(|tx| {
-                let w = crate::apply::held_joined(tx, &id, si)?.map(|f| crate::apply::keys::secrets_write(&f));
+                let w = match si {
+                    Some(si) => crate::apply::held_fragment(tx, &id, si)?.map(|f| crate::apply::keys::secrets_write(&f)),
+                    None => None,
+                };
                 let k = match ki {
                     Some(ki) => crate::apply::held_fragment(tx, &id, ki)?.map(|f| crate::apply::keys::keys_write(&f)),
                     None => None,

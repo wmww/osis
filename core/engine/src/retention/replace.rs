@@ -72,7 +72,7 @@ fn replaced_judged(tx: &mut Tx<'_>, c: &CommitId, ai: usize, tid: &Tid, ak: &Ak)
     }
     let by = super::snapshot::outlived(tx, tid, ak, m.header.expires)?;
     let mut out = false;
-    super::each_body_piece(tx, c, ai, &mut |tx, f| {
+    crate::apply::each_held_piece(tx, c, ai, &mut |tx, f| {
         if out {
             return Ok(());
         }
@@ -94,7 +94,7 @@ fn replaced_read(tx: &mut Tx<'_>, c: &CommitId, ai: usize, tid: &Tid, ak: &Ak) -
         return Ok(false);
     }
     let mut out = true;
-    super::each_body_piece(tx, c, ai, &mut |tx, f| {
+    crate::apply::each_held_piece(tx, c, ai, &mut |tx, f| {
         if !out {
             return Ok(());
         }

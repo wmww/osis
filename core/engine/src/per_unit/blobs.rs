@@ -810,8 +810,7 @@ impl Engine {
             // its parts on the actor held here, as its blob carries them
             let Some(m) = self.core.ix.commits.get(&c) else { continue };
             let parts: crate::per_unit::Parts = (0..m.parts()).filter(|ai| m.view.aspects.get(*ai).is_some_and(|x| x.tid == a) && matches!(m.hold(*ai), Some(crate::engine::Hold::Body { .. }))).collect();
-            let listed: Vec<usize> = parts.iter().copied().collect();
-            let GivingWrap::Under(ep) = self.giving_wrap_epoch(g, &c, &listed, Role::Sync)? else { continue };
+            let GivingWrap::Under(ep) = self.giving_wrap_epoch(g, &c, Role::Sync)? else { continue };
             let ev = self.evidence_of(&c, &parts)?;
             for k in ev.commits.keys().chain(&ev.headers).chain(ev.mintings.keys()) {
                 lower(&mut out.commits, *k, ep);
@@ -860,7 +859,7 @@ impl Engine {
         let re = e.role(role);
         let key = |ep: &Epoch| if role == Role::Sync { re.checked_roles(ep) } else { re.secret(ep).map(|s| s.secret().clone()) };
         let giving = match c {
-            Some((c, parts)) if self.carries_secrets(g, c, parts) => match self.giving_wrap_epoch(g, c, parts, role)? {
+            Some((c, parts)) if self.carries_secrets(g, c, parts) => match self.giving_wrap_epoch(g, c, role)? {
                 GivingWrap::Plain => None,
                 // a commit giving epochs goes under one they supersede or not at all (a holder
                 // of one logs it)
@@ -962,7 +961,7 @@ impl Engine {
     /// one they are, since a recipient may lack them; `Plain` where they are the actor's first
     /// epochs (superseding nothing: every other holder holds them, or nothing of it); `Lacking`
     /// where none is held (or the deltas, or what they supersede, are not held to tell).
-    fn giving_wrap_epoch(&mut self, g: &Tid, c: &CommitId, parts: &[usize], role: Role) -> Result<GivingWrap> {
+    fn giving_wrap_epoch(&mut self, g: &Tid, c: &CommitId, role: Role) -> Result<GivingWrap> {
         if self.core.created(g).is_none() {
             return Ok(GivingWrap::Plain);
         }
@@ -972,18 +971,13 @@ impl Engine {
         let mut given = BTreeSet::new();
         // the salt of a salt rotation the commit makes: only it tells that salt
         let mut new_salts: BTreeSet<[u8; 16]> = BTreeSet::new();
-        // each of `a`'s parts, held; of a `secrets.0` in pieces (spec/wire.md §4 Pieces), each
-        // these deltas carry and any other held
+        // each of `a`'s parts, held
         let mut reads = Vec::new();
         for ak in ["secrets.0", "keys.0"] {
-            let pieces = h.aspect_parts(&a, ak);
-            let one = pieces.len() == 1;
-            for ai in pieces {
-                match self.read(|tx| crate::apply::held_fragment(tx, &id, ai))? {
-                    Some(f) => reads.push((ak, f)),
-                    None if one || parts.contains(&ai) => return Ok(GivingWrap::Lacking),
-                    None => {}
-                }
+            let Some(ai) = h.aspect_index(&a, ak) else { continue };
+            match self.read(|tx| crate::apply::held_fragment(tx, &id, ai))? {
+                Some(f) => reads.push((ak, f)),
+                None => return Ok(GivingWrap::Lacking),
             }
         }
         for (ak, f) in reads {

@@ -3,7 +3,6 @@ mod util;
 mod reconcile;
 mod spec_addresses;
 mod spec_strong_tree;
-mod spec_box_cut;
 mod spec_connlived;
 mod spec_copy_cut;
 mod spec_commits;

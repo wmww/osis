@@ -1,7 +1,7 @@
 //! Structural validation of a resolved header (spec/wire.md §4, spec/commits.md §2, §5, §6).
 
 use crate::cbor::strictly_ascending;
-use crate::header::{AspectEntry, EphClass, FOREVER, Form, Header, Kind, Links, PIECED, PurgeItem, aspect_order, purge_bytes};
+use crate::header::{EphClass, FOREVER, Form, Header, Kind, Links, PurgeItem, aspect_order, purge_bytes};
 use crate::path::{Path, Paths};
 use crate::retention::{CREATED, EPHEMERAL_PURGE_BY, fixed_purge_by};
 use crate::Error;
@@ -17,17 +17,7 @@ impl Header {
         }
         let ord = |ok: bool, what: &'static str| if ok { Ok(()) } else { Err(Error::Malformed(what)) };
         ord(!self.aspects.is_empty(), "no aspects")?;
-        // aspects sorted and distinct; an aspect in pieces (`secrets.0` alone) is consecutive
-        // entries sharing every field but the hash, ascending by it (spec/wire.md §4 Pieces)
-        let piece = |a: &AspectEntry, b: &AspectEntry| a.tid == b.tid && a.ak == b.ak;
-        let same_but_hash = |a: &AspectEntry, b: &AspectEntry| (a.lo, a.hi, a.purge_by, a.replaces, a.original_floor) == (b.lo, b.hi, b.purge_by, b.replaces, b.original_floor);
-        ord(
-            self.aspects.is_sorted_by(|a, b| match piece(a, b) {
-                true => a.ak.as_str() == PIECED && same_but_hash(a, b) && a.hash < b.hash,
-                false => aspect_order(&a.tid, a.ak.as_str()) < aspect_order(&b.tid, b.ak.as_str()),
-            }),
-            "aspects not sorted and distinct",
-        )?;
+        ord(self.aspects.is_sorted_by(|a, b| aspect_order(&a.tid, a.ak.as_str()) < aspect_order(&b.tid, b.ak.as_str())), "aspects not sorted and distinct")?;
         ord(strictly_ascending(&self.purge, purge_bytes), "purge not sorted and distinct")?;
         // one path in the clear for every thing, or the split form: an entry per thing written,
         // two or more, never on a role commit (spec/wire.md §4 field 2)

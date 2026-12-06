@@ -68,8 +68,8 @@ impl Walk {
     }
 
     /// Whether the walk reads a copy of `c` carrying `parts` (none: header-only): its header and
-    /// every part of it. Invariant (security): a part the walk does not read, a stub's box piece
-    /// among them, never goes under a sync epoch's roles secret; the walk's parts of a commit go
+    /// every part of it. Invariant (security): a part the walk does not read never goes under a
+    /// sync epoch's roles secret; the walk's parts of a commit go
     /// as a copy of their own (spec/permissions.md §4 Copies, `Engine::bodies_for`).
     pub fn reads(&self, c: &CommitId, parts: &[usize]) -> bool {
         self.commits.get(c).is_some_and(|p| parts.iter().all(|ai| p.contains(ai)))
@@ -123,9 +123,8 @@ impl Certs {
 impl Engine {
 
     /// The holders each `roles.0` or `secrets.0` part of applied role commit `c` is about
-    /// (spec/permissions.md §2), by part index: those whose grant a `roles.0` delta writes, those a
-    /// `secrets.0` piece's box records are keyed with (one per piece, none for the rest). Empty
-    /// for any other commit kind.
+    /// (spec/permissions.md §2), by part index: those whose grant a `roles.0` delta writes, those
+    /// a `secrets.0` delta's box records are keyed with. Empty for any other commit kind.
     pub fn holders_named(&mut self, c: &CommitId) -> Arc<BTreeMap<usize, BTreeSet<Tid>>> {
         // parts the store refused to read name nobody now, and are read again at the next ask
         Memo::get_in(self, |e| &e.core.holders_named, c, |e| e.holders_named_read(c).map(Arc::new)).unwrap_or_default()
@@ -146,8 +145,7 @@ impl Engine {
             let named: Vec<Tid> = match a.ak.as_str() {
                 // a key's grant names no holder (nothing is sealed to a key)
                 "roles.0" => crate::apply::validity::grant_holders(&self.core, &a.tid, crate::apply::validity::Grants::Things, f).into_iter().filter_map(|h| h.thing()).collect(),
-                // the holders its records are keyed with, puts and removals: of a piece, its
-                // holder (spec/wire.md §4 Pieces)
+                // the holders its records are keyed with, puts and removals
                 _ => f.field_keys(0).into_iter().filter_map(osis_commit::box_holder).collect(),
             };
             out.entry(ai).or_default().extend(named);
@@ -524,11 +522,10 @@ fn current_in(tx: &mut crate::engine::Tx<'_>, t: &Tid, ak: &str) -> Result<BTree
         if m.header.kind != osis_commit::Kind::RoleSnapshot {
             continue;
         }
-        for ai in m.view.aspect_parts(t, ak.as_str()).collect::<Vec<_>>() {
-            let Some(f) = crate::apply::held_fragment(tx, &c, ai)? else { continue };
-            if f.live_writes().into_iter().any(|(d, _)| dots.contains(&d)) {
-                out.insert(c);
-            }
+        let Some(ai) = m.view.aspect(t, ak.as_str()) else { continue };
+        let Some(f) = crate::apply::held_fragment(tx, &c, ai)? else { continue };
+        if f.live_writes().into_iter().any(|(d, _)| dots.contains(&d)) {
+            out.insert(c);
         }
     }
     Ok(out)

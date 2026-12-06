@@ -2403,7 +2403,7 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
                 .flatten()
                 {
                     atomic::note_snapshot(tx.core, &a.tid, &a.ak, blob.header.ts, &id, g);
-                    atomic::note_carried(tx.core, &a.tid, &a.ak, &id, ai, carried);
+                    atomic::note_carried(tx.core, &a.tid, &a.ak, &id, carried);
                 }
             }
         }
@@ -2601,22 +2601,6 @@ pub(crate) fn held_part(tx: &mut Tx<'_>, id: &CommitId, ai: usize) -> Result<Opt
 /// The fragment of a held commit's part on aspect `ai`.
 pub(crate) fn held_fragment(tx: &mut Tx<'_>, id: &CommitId, ai: usize) -> Result<Option<osis_crdt::Fragment>> {
     Ok(held_part(tx, id, ai)?.map(Decoded::into_fragment))
-}
-
-/// The join of the held parts of commit `id` among `ais` (an aspect's pieces, spec/wire.md §4
-/// Pieces: they join as its one delta); `None` where none is held.
-pub(crate) fn held_joined(tx: &mut Tx<'_>, id: &CommitId, ais: impl IntoIterator<Item = usize>) -> Result<Option<osis_crdt::Fragment>> {
-    let mut out: Option<osis_crdt::Fragment> = None;
-    for ai in ais {
-        let Some(f) = held_fragment(tx, id, ai)? else { continue };
-        match &mut out {
-            Some(o) => {
-                o.join(f);
-            }
-            None => out = Some(f),
-        }
-    }
-    Ok(out)
 }
 
 /// The fragment of the part of commit `id` on aspect `ai` its record holds (never a leftover):

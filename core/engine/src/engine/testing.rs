@@ -296,8 +296,7 @@ impl Engine {
         self.part_valid(c, ai)
     }
 
-    /// Whether part `ai` of `c` is valid here (a piece of a `secrets.0` judged alone,
-    /// spec/wire.md §4 Pieces).
+    /// Whether part `ai` of `c` is valid here.
     #[doc(hidden)]
     pub fn part_valid(&self, c: &CommitId, ai: usize) -> Option<bool> {
         let m = self.core.ix.commits.get(c)?;

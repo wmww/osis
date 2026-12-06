@@ -171,63 +171,6 @@ pub(crate) fn held_part(core: &Core, c: &CommitId, tid: &Tid, ak: &Ak) -> Option
     m.aspect(tid, ak).filter(|ai| m.holds(*ai))
 }
 
-/// The parts of `c`'s body on the aspect of part `ai`: the held parts there judged as `ai` is
-/// (valid or not). A commit's `secrets.0` pieces join as its one delta on the aspect
-/// (spec/wire.md §4 Pieces), so retention dates, keeps and drops them as one body; validity
-/// and holding stay per piece. Every other aspect: `ai` alone.
-pub(crate) fn body_parts(core: &Core, c: &CommitId, ai: usize) -> Vec<usize> {
-    let Some(m) = core.ix.commits.get(c) else { return vec![ai] };
-    let Some(a) = m.view.aspects.get(ai) else { return vec![ai] };
-    let valid = m.valid_at(ai);
-    let parts = m.aspect_parts(&a.tid, &a.ak);
-    if parts.len() == 1 {
-        return vec![ai];
-    }
-    parts.filter(|x| *x == ai || (m.holds(*x) && m.valid_at(*x) == valid)).collect()
-}
-
-/// The fragment of `c`'s body on the aspect of part `ai` (`body_parts`, joined).
-pub(crate) fn body_fragment(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<Fragment>> {
-    let parts = body_parts(tx.core, c, ai);
-    crate::apply::held_joined(tx, c, parts)
-}
-
-/// `apply::each_held_piece` over each part of `c`'s body on the aspect of part `ai`
-/// (`body_parts`): what the held ones give, joined (`join_gives`).
-pub(crate) fn each_body_piece(tx: &mut Tx<'_>, c: &CommitId, ai: usize, f: &mut dyn FnMut(&mut Tx<'_>, Fragment) -> Result<()>) -> Result<Option<Option<crate::engine::Gives>>> {
-    let mut out = None;
-    for x in body_parts(tx.core, c, ai) {
-        let g = crate::apply::each_held_piece(tx, c, x, f)?;
-        join_gives(&mut out, g);
-    }
-    Ok(out)
-}
-
-/// Joins `b`, what a held part gives (`None`: not held; `Some(None)`: a writer's delta), into
-/// `a`: a snapshot's pieces' tables join as the snapshot's (spec/wire.md §4 Pieces, spec/crdt.md
-/// §8): frontiers by the greatest counter, `Absorbed` and facts by union.
-pub(crate) fn join_gives(a: &mut Option<Option<crate::engine::Gives>>, b: Option<Option<crate::engine::Gives>>) {
-    let Some(b) = b else { return };
-    let Some(a) = a else {
-        *a = Some(b);
-        return;
-    };
-    match (a, b) {
-        (Some((fr, abs, facts)), Some((bfr, babs, bfacts))) => {
-            for (s, c) in bfr.sessions {
-                let e = fr.sessions.entry(s).or_default();
-                *e = (*e).max(c);
-            }
-            abs.extend(babs);
-            abs.sort();
-            abs.dedup();
-            facts.extend(bfacts);
-        }
-        (a @ None, b) => *a = b,
-        (Some(_), None) => {}
-    }
-}
-
 /// Drops the delta of aspect `ai` of `c` from its body (spec/commits.md §5): the commit is kept
 /// without it (same header), the aspect rebuilt
 /// shredded (node-sync deletes it at peers, judged from
@@ -279,14 +222,8 @@ pub(crate) fn others_own_cover(core: &Core, s: &CommitId) -> bool {
 }
 
 /// `drop_part`, saying why.
-/// A body drops whole (`body_parts`), but as invalid: validity is per piece.
 fn drop_part_for(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<()> {
-    let parts = if why == DropFor::Invalid { vec![ai] } else { body_parts(tx.core, c, ai) };
-    let mut dropped = false;
-    for x in parts {
-        dropped |= drop_body(tx, c, x, why)?.is_some();
-    }
-    if dropped && let Some(a) = tx.core.ix.commits.get(c).and_then(|m| m.header.aspects.get(ai).cloned()) {
+    if drop_body(tx, c, ai, why)?.is_some() && let Some(a) = tx.core.ix.commits.get(c).and_then(|m| m.header.aspects.get(ai).cloned()) {
         crate::apply::rebuild(tx, &a.tid, &a.ak)?;
     }
     Ok(())
@@ -1025,7 +962,7 @@ fn put_leftover(tx: &mut Tx<'_>, c: &CommitId, ai: usize, mut m: crate::engine::
     if gives.is_some() {
         let mut carried = snapshot::Carried::default();
         carried.add(&body);
-        crate::apply::note_carried(tx.core, &a.tid, &a.ak, c, ai, carried);
+        crate::apply::note_carried(tx.core, &a.tid, &a.ak, c, carried);
     }
     // a held body keeps what it was judged; one held again (dropped as covered, missing) is a
     // whole replace by its leftover, as a load from the commit records reads it

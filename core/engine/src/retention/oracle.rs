@@ -25,24 +25,8 @@ pub(crate) fn covered(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &Tid, ak
     if tx.core.ix.commits.get(c).is_some_and(|m| m.view.kind.is_compaction() && m.missing(cai)) {
         return Ok(None);
     }
-    // a pieced snapshot: its held pieces joined, their tables joined (spec/wire.md §4 Pieces)
-    let mut part: Option<Decoded> = None;
-    for ai in super::body_parts(tx.core, s, sai) {
-        let Some(p) = crate::apply::held_part(tx, s, ai)? else { continue };
-        part = Some(match (part, p) {
-            (Some(Decoded::Snapshot(mut a)), Decoded::Snapshot(b)) => {
-                a.fragment.join(b.fragment);
-                for (x, c) in b.frontiers.sessions {
-                    let e = a.frontiers.sessions.entry(x).or_default();
-                    *e = (*e).max(c);
-                }
-                a.absorbed.extend(b.absorbed);
-                Decoded::Snapshot(a)
-            }
-            (_, p) => p,
-        });
-    }
-    let held = super::body_fragment(tx, c, cai)?;
+    let part = crate::apply::held_part(tx, s, sai)?;
+    let held = crate::apply::held_fragment(tx, c, cai)?;
     // a body with an expiry neither held nor gone: not covered, whether or not the
     // snapshot is held (as `covered_join` judges it before reading the snapshot)
     if held.is_none() && tx.core.ix.commits.get(c).is_some_and(|m| m.header.aspects.get(cai).is_some() && m.header.expires.is_some()) && !super::is_gone(tx.core, c, cai) {
@@ -100,7 +84,7 @@ fn judged(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, life: Option<u64>) -> Result<Opti
 
 fn snapshot_live(tx: &mut Tx<'_>, h: &Header, c: &CommitId, ai: usize) -> Result<bool> {
     let Some(a) = h.aspects.get(ai) else { return Ok(false) };
-    let part = super::body_fragment(tx, c, ai)?;
+    let part = crate::apply::held_fragment(tx, c, ai)?;
     let Some(st) = judged(tx, &a.tid, &a.ak, h.expires)? else { return Ok(false) };
     let writes = st.live_writes();
     let Some(f) = part else {
@@ -112,7 +96,7 @@ fn snapshot_live(tx: &mut Tx<'_>, h: &Header, c: &CommitId, ai: usize) -> Result
 
 /// The writes `bounds::deaths` finds: the held part whole joined into the whole state.
 pub(crate) fn deaths(tx: &mut Tx<'_>, c: &CommitId, ai: usize, tid: &Tid, ak: &Ak) -> Result<BTreeSet<osis_crdt::Won>> {
-    let (Some(f), Some(mut st)) = (super::body_fragment(tx, c, ai)?, tx.state(tid, ak)?.cloned()) else { return Ok(BTreeSet::new()) };
+    let (Some(f), Some(mut st)) = (crate::apply::held_fragment(tx, c, ai)?, tx.state(tid, ak)?.cloned()) else { return Ok(BTreeSet::new()) };
     let mine = f.winners();
     st.join(f);
     Ok(mine.minus(&st.winners()))

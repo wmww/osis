@@ -97,10 +97,10 @@ impl Engine {
                 SectionSeal::Keyed { ais: sa, key, .. } if sa.iter().any(|a| ais.contains(a)) => Some(key.clone()),
                 _ => None,
             });
-            let secrets: Vec<usize> = ais.iter().copied().filter(|ai| h.aspects.get(*ai).is_some_and(|a| a.ak.as_str() == "secrets.0")).collect();
+            let secrets = ais.iter().copied().find(|ai| h.aspects.get(*ai).is_some_and(|a| a.ak.as_str() == "secrets.0"));
             let mut boxes: BTreeMap<Tid, Vec<(Role, Epoch, Option<To>)>> = BTreeMap::new();
-            if !secrets.is_empty()
-                && let Some(f) = self.read(|tx| crate::apply::held_joined(tx, &id, secrets))?
+            if let Some(si) = secrets
+                && let Some(f) = self.read(|tx| crate::apply::held_fragment(tx, &id, si))?
             {
                 for (k, b) in crate::apply::keys::secrets_write(&f).boxes {
                     if let Ok(e) = osis_keys::aspects::from_schema(&k.epoch) {

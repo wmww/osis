@@ -13,8 +13,7 @@ use osis_schema::PurgeBy;
 use crate::path::{Path, Paths, Split};
 use std::collections::BTreeMap;
 
-/// The writes of one `(tid, ak)` in a commit: one part, or one piece of a `secrets.0` written in
-/// pieces (spec/wire.md §4 Pieces: several writes of it, sharing every field but the delta).
+/// The writes of one `(tid, ak)` in a commit: one part.
 #[derive(Clone, Debug)]
 pub struct AspectWrite {
     pub tid: Tid,
@@ -117,13 +116,13 @@ impl CommitBuilder {
             b
         });
 
-        // parts in canonical order (an aspect's pieces by hash), with their delta hashes
+        // parts in canonical order, with their delta hashes
         let mut hashed = Vec::with_capacity(self.aspects.len());
         for a in std::mem::take(&mut self.aspects) {
             let dedup = secrets.dedup(&a.tid).ok_or(Error::Build("dedup secret not supplied"))?;
             hashed.push((delta_hash(&dedup, &a.delta), a));
         }
-        hashed.sort_by(|(h, a), (g, b)| (aspect_order(&a.tid, a.ak.as_str()), h).cmp(&(aspect_order(&b.tid, b.ak.as_str()), g)));
+        hashed.sort_by(|(_, a), (_, b)| aspect_order(&a.tid, a.ak.as_str()).cmp(&aspect_order(&b.tid, b.ak.as_str())));
         let mut entries = Vec::with_capacity(hashed.len());
         let mut deltas = Vec::with_capacity(hashed.len());
         for (hash, a) in hashed {

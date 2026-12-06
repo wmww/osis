@@ -148,18 +148,6 @@ fn sealed_recs(body: &Fragment, written: &std::collections::BTreeMap<Role, (osis
 }
 
 /// The boxes a `secrets.0` delta writes (removals aside): typed key and key value.
-/// A role commit's `secrets.0` delta `f` as its pieces (spec/wire.md §4 Pieces): one per holder
-/// its box records are keyed with, then one of every other record (history boxes, whole-value,
-/// field and keyless writes), each present only where it holds a record. Joined, they are `f`.
-pub(crate) fn secrets_pieces(f: &Fragment) -> Vec<Fragment> {
-    let (pieces, rest) = f.split_by_key(0, osis_commit::box_holder);
-    let mut out: Vec<Fragment> = pieces.into_values().collect();
-    if !rest.is_empty() || out.is_empty() {
-        out.push(rest);
-    }
-    out
-}
-
 fn written_boxes(delta: &Fragment) -> Vec<(BoxKey, &Value)> {
     let Some(m) = map(field(delta, 0)) else { return Vec::new() };
     m.entries().filter(|(_, _, _, f)| f.is_some()).filter_map(|(_, _, k, _)| Some((typed(k?, "box_key").and_then(|t| BoxKey::from_value(&t).ok())?, k?))).collect()
@@ -189,11 +177,11 @@ pub(crate) fn forget_dropped(tx: &mut Tx<'_>, h: &Header, ai: usize, bodies: &[F
         if m.header.kind != Kind::Role {
             continue;
         }
-        for xi in m.aspect_parts(&a.tid, &a.ak) {
-            if let Some(Decoded::Delta(d)) = super::held_part(tx, &id, xi)? {
-                for (bk, k) in written_boxes(&d.fragment) {
-                    gone.remove(&(bk.holder.0, k.clone()));
-                }
+        if let Some(xi) = m.aspect(&a.tid, &a.ak)
+            && let Some(Decoded::Delta(d)) = super::held_part(tx, &id, xi)?
+        {
+            for (bk, k) in written_boxes(&d.fragment) {
+                gone.remove(&(bk.holder.0, k.clone()));
             }
         }
     }
@@ -363,18 +351,15 @@ pub(crate) fn rebuild_keysets(tx: &mut Tx<'_>, actors: &std::collections::BTreeS
                 note_sealed(tx.core, a, &body.sealed);
             }
         }
-        // the boxes of every valid `secrets.0` part held (each piece, or a snapshot)
+        // the boxes of every valid `secrets.0` part held (a delta or a snapshot)
         let sk = osis_base::Ak::new("secrets.0").map_err(|_| crate::Error::Misuse("ak"))?;
         let ids: Vec<CommitId> = tx.core.ix.by_aspect.get(&(*a, sk.clone())).into_iter().flatten().map(|x| x.1).collect();
         for id in ids {
             let Some(m) = tx.core.ix.commits.get(&id).cloned().filter(|m| m.header.kind.is_role()) else { continue };
-            for ai in m.aspect_parts(a, &sk).collect::<Vec<_>>() {
-                if !m.valid_at(ai) {
-                    continue;
-                }
-                if let Some(d) = super::held_part(tx, &id, ai)? {
-                    note_boxed(tx.core, a, d.fragment());
-                }
+            if let Some(ai) = m.aspect(a, &sk).filter(|ai| m.valid_at(*ai))
+                && let Some(d) = super::held_part(tx, &id, ai)?
+            {
+                note_boxed(tx.core, a, d.fragment());
             }
         }
     }
@@ -663,8 +648,8 @@ pub(crate) fn before_join(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &su
         if !valid.get(*ai).copied().unwrap_or(false) {
             continue;
         }
-        // a rotation's keyset counts only valid: its history piece alone needs no more than a
-        // history add's role (`rotation_valid`)
+        // a rotation's keyset counts only valid: its history boxes alone need no more than a
+        // history add's role (`keyset_validity`)
         let keys = (parts.all().iter().enumerate())
             .find_map(|(i, (x, k))| match (h.aspects.get(*x), k) {
                 (Some(b), Decoded::Delta(_)) if b.tid == a.tid && valid.get(*x).copied().unwrap_or(false) => parts.keys(i).map(|k| k.write.clone()),
@@ -729,28 +714,21 @@ pub(crate) fn invalidated(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()
         return Ok(());
     }
     tx.core.touch();
-    let held = super::held_part(tx, c, ai)?;
-    // a rotation is made by the piece holding its history boxes (spec/crypto.md §4 Established):
-    // a holder's piece going invalid leaves it standing (spec/wire.md §4 Pieces, judged alone)
-    let rotates = match &held {
-        Some(Decoded::Delta(d)) => !secrets_write(&d.fragment).history.is_empty(),
-        _ => true,
-    };
-    if rotates && let Some(e) = tx.core.ix.secrets.get_mut(&a.tid) {
+    if let Some(e) = tx.core.ix.secrets.get_mut(&a.tid) {
         e.invalidate(c);
     }
-    if let Some(Decoded::Delta(d)) = held {
+    if let Some(Decoded::Delta(d)) = super::held_part(tx, c, ai)? {
         read_invalid(tx, c, author, a.tid, &d.fragment)?;
     }
     Ok(())
 }
 
 /// Held commit `c`'s `keys.0` part on `actor` turned valid (`now_valid`) or invalid: the
-/// rotation it makes with its valid history piece counts or no longer does. Invariant
+/// rotation it makes with its valid `secrets.0` delta counts or no longer does. Invariant
 /// (security): a rotation counts only with its keyset valid (spec/permissions.md §3 Who
-/// rotates): a piece of history boxes alone needs only a history add's role, so without this a
-/// reader's rotation, its boxes invalid, would make an epoch current (spec/crypto.md §4
-/// Supersedes) that its holders hold for reading only.
+/// rotates): a `secrets.0` delta of history boxes alone needs only a history add's role, so
+/// without this a reader's rotation would make an epoch current (spec/crypto.md §4 Supersedes)
+/// that its holders hold for reading only.
 pub(crate) fn keyset_validity(tx: &mut Tx<'_>, c: &CommitId, actor: Tid, now_valid: bool) -> Result<()> {
     let Some(m) = tx.core.ix.commits.get(c).cloned() else { return Ok(()) };
     let Ok(ak) = osis_base::Ak::new("secrets.0") else { return Ok(()) };
@@ -761,7 +739,7 @@ pub(crate) fn keyset_validity(tx: &mut Tx<'_>, c: &CommitId, actor: Tid, now_val
         }
         return Ok(());
     }
-    for ai in m.aspect_parts(&actor, &ak).filter(|ai| m.valid_at(*ai)) {
+    if let Some(ai) = m.aspect(&actor, &ak).filter(|ai| m.valid_at(*ai)) {
         revalidated(tx, c, ai)?;
     }
     Ok(())
@@ -798,7 +776,7 @@ pub(crate) fn reread_invalid(tx: &mut Tx<'_>, actor: &Tid) -> Result<bool> {
     let ids: Vec<(CommitId, usize, Tid)> = (tx.core.ix.invalid.get(&(*actor, ak.clone())).into_iter().flatten())
         .flat_map(|c| {
             let m = tx.core.ix.commits.get(c).filter(|m| m.header.kind == Kind::Role);
-            m.map(|m| m.aspect_parts(actor, &ak).filter(|ai| !m.valid_at(*ai) && m.holds(*ai)).map(|ai| (*c, ai, m.view.signer)).collect::<Vec<_>>()).unwrap_or_default()
+            m.and_then(|m| m.aspect(actor, &ak).filter(|ai| !m.valid_at(*ai) && m.holds(*ai)).map(|ai| (*c, ai, m.view.signer)))
         })
         .collect();
     let mut learned = false;
@@ -999,9 +977,7 @@ fn read_boxes_of(tx: &mut Tx<'_>, ids: Vec<CommitId>) -> Result<()> {
     Ok(())
 }
 
-/// What `read_pending_boxes` reads of pending commit `id`: per actor, every piece of its
-/// `secrets.0` write together (spec/wire.md §4 Pieces), so a history box opens with the secret a
-/// box in another piece gives whatever order the pieces come in.
+/// What `read_pending_boxes` reads of pending commit `id`: per actor, its `secrets.0` write.
 pub(crate) fn pending_boxes(tx: &mut Tx<'_>, blob: &osis_commit::CommitBlob, id: &CommitId) -> Result<Vec<(Tid, ct::Secrets, osis_keys::Unchecked)>> {
     let mut per: std::collections::BTreeMap<Tid, ct::Secrets> = std::collections::BTreeMap::new();
     for (a, w) in pending_secrets_writes(blob, id) {
@@ -1031,7 +1007,7 @@ pub(crate) fn forget_unchecked(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
     }
     let actors: Vec<Tid> = tx.core.ix.secrets.iter().filter(|(_, e)| ROLES.iter().any(|r| e.role(*r).epochs().any(|(_, i)| i.sources().any(|u| u.commit == *id)))).map(|(t, _)| *t).collect();
     let invalid_on = |core: &crate::engine::Core, a: &Tid| {
-        core.ix.commits.get(id).is_some_and(|m| m.header.kind == Kind::Role && m.header.aspect_parts(a, "secrets.0").any(|ai| !m.valid_at(ai) && m.holds(ai)))
+        core.ix.commits.get(id).is_some_and(|m| m.header.kind == Kind::Role && m.header.aspect_index(a, "secrets.0").is_some_and(|ai| !m.valid_at(ai) && m.holds(ai)))
     };
     let (kept, actors): (Vec<Tid>, Vec<Tid>) = actors.into_iter().partition(|a| invalid_on(tx.core, a));
     let mut lost = Vec::new();
@@ -1405,13 +1381,11 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
         assert_eq!(lp.peers[1].engine.get(&t, &osis_base::Ak::new("x:a.0").unwrap()).unwrap(), None);
     }
 
-    /// Parts on `t`'s `secrets.0` of held commit `id` at peer 1.
-    /// The `secrets.0` parts on `t` peer 1 holds of `id`, and how many its header lists.
-    fn secrets_parts(lp: &mut LocalPeer, id: &CommitId, t: Tid) -> (usize, usize) {
-        let Some(bytes) = lp.peers[1].engine.commit_bytes(id).unwrap() else { return (0, 0) };
+    /// Whether peer 1 holds the `secrets.0` part on `t` of held commit `id`.
+    fn holds_secrets(lp: &mut LocalPeer, id: &CommitId, t: Tid) -> bool {
+        let Some(bytes) = lp.peers[1].engine.commit_bytes(id).unwrap() else { return false };
         let blob = osis_commit::CommitBlob::decode(&bytes).unwrap();
-        let held = blob.parts.iter().filter(|p| blob.header.aspects.get(p.ai).is_some_and(|a| a.tid == t && a.ak.as_str() == "secrets.0")).count();
-        (held, blob.header.aspect_parts(&t, "secrets.0").len())
+        blob.parts.iter().any(|p| blob.header.aspects.get(p.ai).is_some_and(|a| a.tid == t && a.ak.as_str() == "secrets.0"))
     }
 
     // spec/permissions.md §3: a re-grant held pending past the removal and outside the wait (here
@@ -1438,8 +1412,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
         lp.peers[1].engine.drop_lost_secrets().unwrap();
         assert!(lp.peers[1].engine.core.ix.secrets.get(&t).is_none(), "outside the wait: dropped, candidates too");
         assert_eq!(lp.peers[1].engine.get(&t, &osis_base::Ak::new("x:a.0").unwrap()).unwrap(), None, "content forgotten");
-        let (held, listed) = secrets_parts(&mut lp, &regrant, t);
-        assert!(held > 0 && held == listed, "the boxes stay: {held} of {listed}");
+        assert!(holds_secrets(&mut lp, &regrant, t), "the boxes stay");
         lp.peers[1].clock.advance(3 * osis_base::format::MAX_DRIFT_MS);
         lp.peers[1].reexamine().unwrap();
         assert_eq!(lp.peers[1].engine.core.role_now(&b, &t), Some(Role::Read), "the re-grant applied");

@@ -24,9 +24,8 @@
 //!   role entries (spec/sync-set.md §2 Stubs: every holder on a chain by which S's keys open
 //!   a thing of S's unit is a stub in it): each grant write on a grant of such a chain, a path of
 //!   read grants from S's thing to a thing of the unit (a held write giving read that the node
-//!   judges valid over what it holds, at any time, or a record: `World::read_grants`; a grant
-//!   giving no more than sync brings the sync-only cut, which this model has no role for;
-//!   held-model `box_cut` judges what that holds). What of it lies on things outside the unit is a
+//!   judges valid over what it holds, at any time, or a record: `World::read_grants`). What of
+//!   it lies on things outside the unit is a
 //!   copy, the rest bodies. A removal is in it only as evidence of a body (notes/write-path.md
 //!   §2, D1) or as a chain stub's entry; nothing logs a removal anywhere for its own sake (lazy
 //!   delivery), and nothing is sent to a holder for being granted something.

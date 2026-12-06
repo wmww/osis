@@ -115,10 +115,7 @@ impl Form {
 }
 
 /// One part's entry: the touched `(tid, ak)` it is on (spec/wire.md §4 `Aspect`) and its delta
-/// hash. An aspect written in pieces (spec/wire.md §4 Pieces) has one entry per piece,
-/// consecutive and ascending by hash, sharing every other field; on the wire they are one
-/// `Aspect` listing the hashes. An entry's index among the header's is its part's index
-/// (`Part::ai`, `Section::ais`).
+/// hash. An entry's index among the header's is its part's index (`Part::ai`, `Section::ais`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AspectEntry {
     pub tid: Tid,
@@ -150,24 +147,17 @@ pub enum PurgeItem {
     Author { tid: Tid, ak: Ak, author: Tid },
 }
 
-/// The indexes of the entries on `(tid, ak)` in `items`, sorted as a header's aspects are
+/// The index of the entry on `(tid, ak)` in `items`, sorted as a header's aspects are
 /// (spec/wire.md §4: by the canonical bytes of `[tid, ak]`, which order by tid, then by the key's
-/// length, then its bytes), an aspect's pieces consecutive: a search. Empty where none is.
-pub fn aspect_range<T>(items: &[T], tid: &Tid, ak: &str, key: impl Fn(&T) -> (&Tid, &str)) -> std::ops::Range<usize> {
-    let want = aspect_order(tid, ak);
-    let cmp = |x: &T| {
-        let (t, a) = key(x);
-        aspect_order(t, a).cmp(&want)
-    };
-    items.partition_point(|x| cmp(x).is_lt())..items.partition_point(|x| cmp(x).is_le())
-}
-
-/// The index of the first entry on `(tid, ak)` in `items` (`aspect_range`): the aspect's one
-/// part, or the first of its pieces, whose header fields they share (what a part holds, its
-/// state here, is per piece: `aspect_range` names them).
+/// length, then its bytes): a search.
 pub fn aspect_position<T>(items: &[T], tid: &Tid, ak: &str, key: impl Fn(&T) -> (&Tid, &str)) -> Option<usize> {
-    let r = aspect_range(items, tid, ak, key);
-    (!r.is_empty()).then_some(r.start)
+    let want = aspect_order(tid, ak);
+    items
+        .binary_search_by(|x| {
+            let (t, a) = key(x);
+            aspect_order(t, a).cmp(&want)
+        })
+        .ok()
 }
 
 /// The aspect sort key: orders as the canonical bytes of `[tid, ak]` do.
@@ -181,28 +171,9 @@ pub fn aspects_on<T>(items: &[T], tid: &Tid, key: impl Fn(&T) -> &Tid) -> std::o
 }
 
 impl Header {
-    /// The index of its aspect `(tid, ak)`'s part, the first of its pieces (`aspect_position`).
+    /// The index of its aspect `(tid, ak)`'s part (`aspect_position`).
     pub fn aspect_index(&self, tid: &Tid, ak: &str) -> Option<usize> {
         aspect_position(&self.aspects, tid, ak, |a| (&a.tid, a.ak.as_str()))
-    }
-
-    /// The indexes of its parts on aspect `(tid, ak)`: one, or its pieces (`aspect_range`).
-    pub fn aspect_parts(&self, tid: &Tid, ak: &str) -> std::ops::Range<usize> {
-        aspect_range(&self.aspects, tid, ak, |a| (&a.tid, a.ak.as_str()))
-    }
-
-    /// Its aspects as the wire lists them: each part's entry, an aspect in pieces once (its
-    /// first piece's), with the range of its parts.
-    pub fn wire_aspects(&self) -> impl Iterator<Item = (&AspectEntry, std::ops::Range<usize>)> + '_ {
-        let mut i = 0;
-        std::iter::from_fn(move || {
-            let a = self.aspects.get(i)?;
-            let start = i;
-            while self.aspects.get(i).is_some_and(|b| b.tid == a.tid && b.ak == a.ak) {
-                i += 1;
-            }
-            Some((a, start..i))
-        })
     }
 
     /// The things it writes, distinct, in the order of its aspects (that of a split path's
@@ -335,20 +306,13 @@ fn put_tid_bytes(out: &mut Vec<u8>, t: &Tid) {
     put_bytes(out, t.as_bytes());
 }
 
-/// An aspect's six items on the wire, inside its thing's group: `pieces` its parts' entries
-/// (one, or its pieces), the first's fields but its tid, with every hash (spec/wire.md §4 Pieces).
-fn put_aspect(out: &mut Vec<u8>, pieces: &[AspectEntry]) {
-    let Some(a) = pieces.first() else { return };
+/// An aspect's six items on the wire, inside its thing's group: its fields but its tid.
+fn put_aspect(out: &mut Vec<u8>, a: &AspectEntry) {
     put_text(out, a.ak.as_str());
     put_uint(out, a.lo);
     put_uint(out, a.hi);
     put_uint(out, a.purge_by as u64);
-    if let [one] = pieces {
-        put_bytes(out, &one.hash);
-    } else {
-        put_array(out, pieces.len());
-        pieces.iter().for_each(|p| put_bytes(out, &p.hash));
-    }
+    put_bytes(out, &a.hash);
     // `[]`, `[id]`, or `[id, floor]` with the floor above 0 (spec/wire.md §4)
     match a.replaces {
         None => put_array(out, 0),
@@ -410,20 +374,14 @@ impl Header {
     fn put_list(&self, out: &mut Vec<u8>, f: ListField) -> bool {
         match f {
             ListField::Aspects => {
-                // `[Group+]`, `Group := [tid, (six items per aspect)+]`: one per thing, its aspects
-                // as the wire lists them
-                let mut groups: Vec<(Tid, Vec<std::ops::Range<usize>>)> = Vec::new();
-                for (a, r) in self.wire_aspects() {
-                    match groups.last_mut() {
-                        Some((t, rs)) if *t == a.tid => rs.push(r),
-                        _ => groups.push((a.tid, vec![r])),
-                    }
-                }
+                // `[Group+]`, `Group := [tid, (six items per aspect)+]`: one per thing
+                let groups: Vec<&[AspectEntry]> = self.aspects.chunk_by(|a, b| a.tid == b.tid).collect();
                 put_array(out, groups.len());
-                for (t, rs) in groups {
-                    put_array(out, 1 + ASPECT_ITEMS * rs.len());
-                    put_tid_bytes(out, &t);
-                    rs.into_iter().for_each(|r| put_aspect(out, self.aspects.get(r).unwrap_or_default()));
+                for g in groups {
+                    let Some(first) = g.first() else { continue };
+                    put_array(out, 1 + ASPECT_ITEMS * g.len());
+                    put_tid_bytes(out, &first.tid);
+                    g.iter().for_each(|a| put_aspect(out, a));
                 }
             }
             ListField::Purge => {
@@ -638,13 +596,13 @@ fn read_group(r: &mut Reader<'_>) -> Result<(Tid, Vec<AspectEntry>), Error> {
     let tid = read_tid(r)?;
     let mut aspects: Vec<AspectEntry> = Vec::new();
     for _ in 0..(n - 1) / ASPECT_ITEMS {
-        let next = read_aspect(r, tid)?;
-        if let (Some(p), Some(a)) = (aspects.last(), next.first())
+        let a = read_aspect(r, tid)?;
+        if let Some(p) = aspects.last()
             && aspect_order(&tid, p.ak.as_str()) >= aspect_order(&tid, a.ak.as_str())
         {
             return Err(Error::Malformed("aspects not sorted and distinct"));
         }
-        aspects.extend(next);
+        aspects.push(a);
     }
     Ok((tid, aspects))
 }
@@ -667,29 +625,11 @@ fn read_groups(r: &mut Reader<'_>) -> Result<Vec<AspectEntry>, Error> {
     Ok(out)
 }
 
-/// A wire aspect of thing `tid`, its six items: its entry, one per hash (spec/wire.md §4 Pieces:
-/// a list of two or more, ascending and distinct, on `secrets.0` alone).
-fn read_aspect(r: &mut Reader<'_>, tid: Tid) -> Result<Vec<AspectEntry>, Error> {
+/// A wire aspect of thing `tid`, its six items.
+fn read_aspect(r: &mut Reader<'_>, tid: Tid) -> Result<AspectEntry, Error> {
     let (ak, lo, hi) = (read_ak(r)?, r.uint()?, r.uint()?);
     let purge_by = read_purge_by(r)?;
-    let hashes = match r.peek_major() {
-        Some(osis_base::cbor::MAJOR_ARRAY) => {
-            let n = r.array()?;
-            if n < 2 || ak.as_str() != PIECED {
-                return Err(Error::Malformed("aspect hash list"));
-            }
-            let mut hs: Vec<[u8; 32]> = Vec::with_capacity(n.min(r.remaining() / 33));
-            for _ in 0..n {
-                let h = r.fixed::<32>()?;
-                if hs.last().is_some_and(|p| *p >= h) {
-                    return Err(Error::Malformed("aspect hashes not ascending and distinct"));
-                }
-                hs.push(h);
-            }
-            hs
-        }
-        _ => vec![r.fixed::<32>()?],
-    };
+    let hash = r.fixed::<32>()?;
     let (replaces, original_floor) = match r.array()? {
         0 => (None, 0),
         1 => (Some(CommitId(r.fixed::<32>()?)), 0),
@@ -702,11 +642,8 @@ fn read_aspect(r: &mut Reader<'_>, tid: Tid) -> Result<Vec<AspectEntry>, Error> 
         }
         _ => return Err(Error::Malformed("aspect replaces arity")),
     };
-    Ok(hashes.into_iter().map(|hash| AspectEntry { tid, ak: ak.clone(), lo, hi, purge_by, hash, replaces, original_floor }).collect())
+    Ok(AspectEntry { tid, ak, lo, hi, purge_by, hash, replaces, original_floor })
 }
-
-/// The one aspect a commit may write in pieces (spec/wire.md §4 Pieces).
-pub const PIECED: &str = "secrets.0";
 
 fn read_purge(r: &mut Reader<'_>) -> Result<PurgeItem, Error> {
     match r.array()? {

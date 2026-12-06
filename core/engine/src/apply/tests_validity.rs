@@ -71,7 +71,7 @@ mod tests {
     }
     use crate::local_peer::LocalPeer;
     use crate::Mutation;
-    use osis_base::{Role, Tid, Value, Time};
+    use osis_base::{Role, Value, Time};
     use osis_schema::core_types as ct;
     use std::collections::BTreeSet;
 
@@ -105,12 +105,12 @@ mod tests {
         let ai = h.aspects.iter().position(|a| a.ak.as_str() == "secrets.0").unwrap();
         assert!(lp.peers[0].engine.core.ix.overreach.contains(&(id, ai)));
     }
-    // spec/wire.md §4 Pieces, spec/permissions.md §2, §3: a
-    // may-grant holder's grant boxing its grantee and, beside it, a junk box keyed to the admin:
-    // the junk piece is an overreach and invalid, the grantee's piece stands and the grantee
-    // reads the thing. Judged as one delta, the junk voids the grantee's box with it.
+    // spec/permissions.md §2, §3: a may-grant holder's grant boxing its grantee and, beside it, a
+    // junk box keyed to the admin: the commit's `secrets.0` delta is judged whole, so the junk is
+    // an overreach that voids the grantee's box with it (fails with a delta judged per holder's
+    // boxes: the grantee's standing alone).
     #[test]
-    fn a_grantees_box_stands_beside_a_junk_box_spec_wire_4() {
+    fn a_junk_box_voids_its_commits_whole_secrets_delta_spec_permissions_3() {
         let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let (a, b, c) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
@@ -126,31 +126,20 @@ mod tests {
         lp.peers[1].engine.core.skip_writer_rules = false;
         lp.sync_all().unwrap();
         let h = lp.peers[2].engine.header(&id).unwrap();
+        let ai = h.aspect_index(&t, "secrets.0").unwrap();
         let named = lp.peers[2].engine.holders_named(&id);
-        let piece = |x: osis_base::Tid| h.aspect_parts(&t, "secrets.0").find(|ai| named.get(ai).is_some_and(|hs| hs.contains(&x))).unwrap();
-        let m = lp.peers[2].engine.core.ix.commits.get(&id).unwrap().clone();
-        assert!(m.valid_at(piece(c)), "the grantee's piece stands");
-        assert!(!m.valid_at(piece(a)), "the junk piece is an overreach");
-        assert!(lp.peers[2].engine.epochs(&t).is_some_and(|e| e.read.held().next().is_some()), "the grantee holds t's read secret");
-        // each piece is a piece; any two joined (two holders', a holder's beside the rest) is
-        // none, and holds nothing at a receiver (`osis_commit::is_piece`)
-        let e = &mut lp.peers[0].engine;
-        let pieces: Vec<osis_crdt::Fragment> = h.aspect_parts(&t, "secrets.0").map(|ai| e.read(|tx| crate::apply::held_fragment(tx, &id, ai)).unwrap().unwrap()).collect();
-        assert_eq!(pieces.len(), 3, "the grantee's, the junk and the rest");
-        assert!(pieces.iter().all(osis_commit::is_piece));
-        for (i, x) in pieces.iter().enumerate() {
-            for y in &pieces[i + 1..] {
-                let mut j = x.clone();
-                j.join(y.clone());
-                assert!(!osis_commit::is_piece(&j), "two pieces joined");
-            }
+        assert_eq!(named.get(&ai), Some(&BTreeSet::from([a, c])), "one delta boxes both");
+        for i in 0..3 {
+            let m = lp.peers[i].engine.core.ix.commits.get(&id).unwrap().clone();
+            assert!(!m.valid_at(ai), "peer {i}: the whole `secrets.0` delta is invalid");
         }
     }
-    // spec/wire.md §4 Pieces (a `secrets.0` snapshot pieced alike), spec/commits.md §5 Covered:
-    // a compaction of `secrets.0` holding several holders' boxes is written in pieces, each
-    // holding one holder's records or none, and the rest.
+    // spec/commits.md §5 Covered: a hostile admin's `secrets.0` snapshot leaving c's box out while
+    // its tables state c's grant absorbed (they over-claim) does not cover that grant: covering is
+    // judged by the join with the snapshot's body, not its tables. Every node keeps the grant and
+    // c's box, through a day's ticks and a restart.
     #[test]
-    fn a_secrets_snapshot_is_written_in_pieces_spec_wire_4() {
+    fn a_snapshot_over_claiming_covers_nothing_spec_commits_5() {
         let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let (a, b, c) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
@@ -158,49 +147,15 @@ mod tests {
         let secrets = osis_base::Ak::new("secrets.0").unwrap();
         let read = ct::Grant { role: Role::Read, until: None, may_grant: false, retain: false, floor: None };
         let gb = *lp.peers[0].engine.grant(&t, &b, &read).unwrap().commits.last().unwrap();
-        lp.peers[0].engine.grant(&t, &c, &read).unwrap();
-        let s = lp.peers[0].engine.snapshot(&t, &secrets).unwrap().unwrap();
-        let named = lp.peers[0].engine.holders_named(&s);
-        let parts: Vec<usize> = lp.peers[0].engine.core.ix.commits[&s].aspect_parts(&t, &secrets).collect();
-        let pieces: Vec<BTreeSet<Tid>> = parts.iter().map(|ai| named.get(ai).cloned().unwrap_or_default()).collect();
-        assert!(pieces.iter().all(|n| n.len() <= 1), "one holder a piece: {pieces:?}");
-        for h in [b, c] {
-            assert!(pieces.contains(&BTreeSet::from([h])), "{h:?}'s piece: {pieces:?}");
-        }
-        assert!(pieces.contains(&BTreeSet::new()), "the rest, always: {pieces:?}");
-        assert_eq!(lp.peers[0].engine.covered(&s, &gb, &t, &secrets).unwrap(), Some(true), "the snapshot covers the grant");
-        // a snapshot written whole (b's and c's boxes in one piece, a hostile admin's) holds
-        // nothing: its piece fails the shape check every receiver runs, its writer's own first
-        lp.peers[0].engine.core.whole_secrets_snapshots = true;
-        let w = lp.peers[0].engine.snapshot(&t, &secrets);
-        assert!(matches!(w, Err(crate::Error::Data(osis_commit::Error::DeltaHash { .. }))), "a whole snapshot holds nothing: {w:?}");
-    }
-    // spec/commits.md §5 Covered, spec/wire.md §4 Pieces: a hostile admin's `secrets.0` snapshot
-    // leaving c's box out while its rest piece states c's grant absorbed (the tables over-claim)
-    // covers no piece of that grant: covering is judged by the join of the held pieces, not the
-    // tables. Every node keeps the grant and c's box, through a day's ticks and a restart.
-    #[test]
-    fn a_rest_piece_over_claiming_covers_nothing_spec_commits_5() {
-        let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
-        lp.sync_all().unwrap();
-        let (a, b, c) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
-        let t = thing(&mut lp, a);
-        let secrets = osis_base::Ak::new("secrets.0").unwrap();
-        let read = ct::Grant { role: Role::Read, until: None, may_grant: false, retain: false, floor: None };
-        let gb = *lp.peers[0].engine.grant(&t, &b, &read).unwrap().commits.last().unwrap();
+        // the state before c's grant: b's box, not c's
+        let k = secrets.clone();
+        let before = lp.peers[0].engine.run(|tx| Ok(tx.state(&t, &k)?.cloned().unwrap())).unwrap();
         let gc = *lp.peers[0].engine.grant(&t, &c, &read).unwrap().commits.last().unwrap();
         lp.sync_all().unwrap();
-        let k = secrets.clone();
         let s = lp.peers[0]
             .engine
             .run(|tx| {
-                let whole = tx.state(&t, &k)?.cloned().unwrap();
-                let (mut pieces, rest) = whole.split_by_key(0, osis_commit::box_holder);
-                assert!(pieces.remove(&c).is_some(), "c's box held");
-                let mut st = rest;
-                for p in pieces.into_values() {
-                    st.join(p);
-                }
+                let st = before;
                 let absorbed = [(gb, a), (gc, a)].into_iter().collect();
                 let (ts, node) = (tx.core.hlc.next(), tx.core.tid());
                 crate::retention::snapshot::build_snapshot(tx, t, k.clone(), st.into(), ts, node, Default::default(), absorbed, None, false)
@@ -209,10 +164,9 @@ mod tests {
         let abs = &lp.peers[0].engine.core.ix.snapshots[&(t, secrets.clone())].iter().find(|x| x.1 == s).unwrap().3;
         assert!(abs.iter().any(|x| x.0 == gc), "the tables claim c's grant: {abs:?}");
         lp.sync_all().unwrap();
-        let has_c = |lp: &mut LocalPeer, i: usize| {
-            let k = secrets.clone();
-            lp.peers[i].engine.run(|tx| Ok(tx.state(&t, &k)?.cloned().unwrap().split_by_key(0, osis_commit::box_holder).0.contains_key(&c))).unwrap()
-        };
+        let has_c = |lp: &mut LocalPeer, i: usize| lp.peers[i].engine.get_typed(&t, &ct::SECRETS).unwrap().unwrap().boxes.keys().any(|k| k.holder == osis_base::Weak(c));
+        let sai = lp.peers[0].engine.header(&s).unwrap().aspect_index(&t, "secrets.0").unwrap();
+        assert!(!lp.peers[0].engine.read(|tx| crate::apply::held_fragment(tx, &s, sai)).unwrap().is_some_and(|f| f.field_keys(0).into_iter().any(|k| osis_commit::box_holder(k) == Some(c))), "the snapshot leaves c's box out");
         for i in 0..3 {
             assert!(crate::retention::bounds::valid_snapshot_held(&lp.peers[i].engine.core, &s, &t, &secrets), "peer {i} holds the snapshot, valid");
             assert_eq!(lp.peers[i].engine.covered(&s, &gb, &t, &secrets).unwrap(), Some(true), "peer {i}: b's grant covered");
@@ -225,15 +179,13 @@ mod tests {
         }
         for i in 0..3 {
             let m = &lp.peers[i].engine.core.ix.commits[&gc];
-            assert!(m.aspect_parts(&t, &secrets).any(|ai| m.holds(ai)), "peer {i} keeps c's grant");
+            assert!(m.aspect(&t, &secrets).is_some_and(|ai| m.holds(ai)), "peer {i} keeps c's grant");
             assert!(has_c(&mut lp, i), "peer {i} keeps c's box");
         }
     }
-    // spec/permissions.md §3 Who rotates, spec/wire.md §4 Pieces: a reader rotating read (a
-    // hostile node) makes no rotation: its rest piece writes history boxes only, a history add's
-    // shape, yet beside its keyset it is a rotation, which needs write. Were it counted, the
-    // reader's epoch would supersede the one every holder reads under while their boxes to the
-    // new one, in pieces needing write, count for nothing.
+    // spec/permissions.md §3 Who rotates: a reader rotating read (a hostile node) makes no
+    // rotation: its boxes need write, and so does its keyset. Were it counted, the reader's epoch
+    // would supersede the one every holder reads under.
     #[test]
     fn a_readers_rotation_rotates_nothing_spec_permissions_3() {
         let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
@@ -261,8 +213,6 @@ mod tests {
             .unwrap()
             .unwrap();
         lp.peers[1].engine.core.skip_writer_rules = false;
-        let h = lp.peers[1].engine.header(&id).unwrap();
-        assert!(h.aspect_parts(&t, "secrets.0").count() >= 3, "pieces: each holder's and the rest");
         lp.sync_all().unwrap();
         for fresh in [false, true] {
             for i in [0, 2] {

@@ -6,7 +6,6 @@
 //! un-merge, strip, death, covering). README.md: input format; AMBIGUITIES.md: the choices the spec left; ASSUMPTIONS.md: what is cut.
 pub mod addresses;
 pub mod strong_tree;
-pub mod box_cut;
 pub mod connlived;
 pub mod copy_cut;
 pub mod edits;

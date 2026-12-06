@@ -740,24 +740,6 @@ pub(crate) struct Resolved {
 }
 
 /// A snapshot delta (spec/crdt.md §8): its state, read a page at a time as it is encoded.
-/// Tests: a hostile writer's `secrets.0` snapshot, whole (`Core::whole_secrets_snapshots`).
-fn whole_snapshots(core: &Core) -> bool {
-    #[cfg(test)]
-    return core.whole_secrets_snapshots;
-    #[cfg(not(test))]
-    {
-        let _ = core;
-        false
-    }
-}
-
-/// One delta of an aspect's write as encoded: a writer's delta or a snapshot (a `secrets.0`
-/// write: one of its pieces, spec/wire.md §4 Pieces).
-enum Piece {
-    Delta(Fragment),
-    Snapshot(Box<SnapshotPart>),
-}
-
 pub(crate) struct SnapshotPart {
     pub state: crate::retention::snapshot::SnapState,
     pub frontiers: osis_crdt::Frontiers,
@@ -977,36 +959,20 @@ fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osi
         if let Some(s) = &d.snapshot {
             osis_base::costs::paused(|| s.state.check_whole(tx, &d.tid, &d.ak, s, &cx))?;
         }
-        // a role commit's `secrets.0` delta, or a role compaction snapshot of it, goes in pieces,
-        // one per holder its records are keyed with and one of the rest (spec/wire.md §4
-        // Pieces); every other delta whole
-        let pieced = d.ak.as_str() == osis_commit::PIECED;
-        let pieces: Vec<Piece> = match d.snapshot.take() {
-            None if pieced && plan.kind == Kind::Role => crate::apply::keys::secrets_pieces(&d.fragment).into_iter().map(Piece::Delta).collect(),
-            None => vec![Piece::Delta(std::mem::take(&mut d.fragment))],
-            Some(s) if pieced && plan.kind == Kind::RoleSnapshot && !whole_snapshots(tx.core) => crate::retention::snapshot::secrets_pieces(tx, &d.tid, &d.ak, s, &cx)?.into_iter().map(|s| Piece::Snapshot(Box::new(s))).collect(),
-            Some(s) => vec![Piece::Snapshot(Box::new(s))],
-        };
-        let mut deltas = Vec::with_capacity(pieces.len());
-        for piece in pieces {
+        let bytes = {
             let mut blobs = TxBlobs::new(&mut tx.blobs, tx.txn.is_memory());
             let mut nonce = [0u8; osis_crdt::NONCE_LEN];
             tx.rng.fill_bytes(&mut nonce);
             let mut bw = BlobWriter::new(&framing, &mut blobs, &mut *tx.rng);
-            let bytes = match piece {
-                Piece::Snapshot(s) => s.state.walk(&mut tx.txn, &d.tid, &d.ak, |st| osis_crdt::encode_paged_snapshot(&nonce, st, &s.frontiers, &s.absorbed, &s.facts, &cx, Some(&mut bw)))?,
-                Piece::Delta(fragment) => encode_delta(&Delta { nonce, fragment }, &cx, Some(&mut bw))?,
-            };
-            drop(bw);
-            deltas.push(bytes);
-        }
+            match d.snapshot.take() {
+                Some(s) => s.state.walk(&mut tx.txn, &d.tid, &d.ak, |st| osis_crdt::encode_paged_snapshot(&nonce, st, &s.frontiers, &s.absorbed, &s.facts, &cx, Some(&mut bw)))?,
+                None => encode_delta(&Delta { nonce, fragment: std::mem::take(&mut d.fragment) }, &cx, Some(&mut bw))?,
+            }
+        };
         // trees written for values the resolved delta does not hold (an edit's item paired
         // with one deleted concurrently) are not kept
         if !d.chunks.is_empty() {
-            let mut linked = BTreeSet::new();
-            for bytes in &deltas {
-                linked.extend(super::large::delta_links(tx, &framing.dedup, bytes)?.iter().map(|l| l.blob));
-            }
+            let linked: BTreeSet<BlobId> = super::large::delta_links(tx, &framing.dedup, &bytes)?.iter().map(|l| l.blob).collect();
             for b in d.chunks.iter().filter(|b| !linked.contains(*b)) {
                 tx.blobs.release(b, tx.txn.is_memory())?;
             }
@@ -1019,10 +985,8 @@ fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osi
         }
         // hostile test authors only (`Engine::commit_forged`): the header hashes what is sent, one
         // undecodable delta
-        let deltas = if tx.core.forge_bad.contains(&(d.tid, d.ak.clone())) { vec![osis_base::encode(&osis_base::Value::List(vec![osis_base::Value::Int(1)]))] } else { deltas };
-        for bytes in deltas {
-            writes.push(AspectWrite { tid: d.tid, ak: d.ak.clone(), lo: d.lo, hi: d.hi, delta: bytes, purge_by, replaces: d.replaces, original_floor: d.original_floor });
-        }
+        let bytes = if tx.core.forge_bad.contains(&(d.tid, d.ak.clone())) { osis_base::encode(&osis_base::Value::List(vec![osis_base::Value::Int(1)])) } else { bytes };
+        writes.push(AspectWrite { tid: d.tid, ak: d.ak, lo: d.lo, hi: d.hi, delta: bytes, purge_by, replaces: d.replaces, original_floor: d.original_floor });
     }
     let stated = stated_paths(tx.core, &plan, &writes, &grants)?;
     let mut b = CommitBuilder::new(plan.kind, plan.ts, node, osis_commit::Path::default(), plan.form);
@@ -1383,12 +1347,6 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
             // a session's counters: memory rows, gone with the session
             Form::Session(n) => tx.txn.counter(&tid, &ak, &n)?,
         };
-        // a role commit's `secrets.0` goes in pieces, which share its counters: they are
-        // consumed in an order independent of the holders (spec/wire.md §4 Pieces), so a
-        // piece's dots tell its reader nothing of the other holders
-        if kind == Kind::Role && ak.as_str() == osis_commit::PIECED {
-            shuffle_records(&mut am.ops, &mut *tx.rng);
-        }
         let attached = tx.load_for_ops(&tid, &ak, paths, &am.ops, &edits, &osis_crdt::Dot::new(own_source(form, node), lo))?;
         // depth counts a value as read (spec/data-model.md §5): checked before large values
         // become links, which count as leaves after
@@ -1472,33 +1430,6 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         return Err(Error::Clash(format!("a purge goes under a write of its thing, and this commit writes nothing on {}. Write the purge as a commit of its own", p.tid())));
     }
     Ok(Some(build_and_apply(tx, plan, deltas)?))
-}
-
-/// Reorders `ops` by record: the ops on one record (a field's key: its removal, then its put)
-/// stay together and in order, the records in a random order, after every op on no key.
-fn shuffle_records(ops: &mut Vec<PathOp>, rng: &mut dyn osis_crypto::CryptoRngCore) {
-    let record = |o: &PathOp| -> Option<(u64, Value)> {
-        match (o.path.as_slice(), &o.op) {
-            ([osis_crdt::PathSeg::Field(f), osis_crdt::PathSeg::Key(k), ..], _) => Some((*f, k.clone())),
-            ([osis_crdt::PathSeg::Field(f)], Op::Remove(k)) => Some((*f, k.clone())),
-            _ => None,
-        }
-    };
-    let mut lead = Vec::new();
-    let mut groups: BTreeMap<(u64, Value), Vec<PathOp>> = BTreeMap::new();
-    for o in std::mem::take(ops) {
-        match record(&o) {
-            Some(r) => groups.entry(r).or_default().push(o),
-            None => lead.push(o),
-        }
-    }
-    let mut groups: Vec<Vec<PathOp>> = groups.into_values().collect();
-    // Fisher-Yates
-    for i in (1..groups.len()).rev() {
-        let j = (rng.next_u64() % (i as u64 + 1)) as usize;
-        groups.swap(i, j);
-    }
-    *ops = lead.into_iter().chain(groups.into_iter().flatten()).collect();
 }
 
 /// `w` for ops `ops` on aspect `(tid, ak)`: a removal of a tid among them covers the parts held

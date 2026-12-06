@@ -351,17 +351,9 @@ impl View {
         self.paths.as_ref().is_none_or(|p| p.get(t).is_some_and(Option::is_some))
     }
 
-    /// The index of aspect `(tid, ak)`'s part, the first of its pieces
-    /// (`osis_commit::aspect_position`): for its header fields, which pieces share; what is held
-    /// or valid of each piece is per piece (`aspect_parts`).
+    /// The index of aspect `(tid, ak)`'s part (`osis_commit::aspect_position`).
     pub fn aspect(&self, tid: &Tid, ak: &str) -> Option<usize> {
         osis_commit::aspect_position(&self.aspects, tid, ak, |a| (&a.tid, a.ak.as_str()))
-    }
-
-    /// The indexes of its parts on aspect `(tid, ak)`: one, or its pieces (spec/wire.md §4
-    /// Pieces); empty where it writes none.
-    pub fn aspect_parts(&self, tid: &Tid, ak: &str) -> std::ops::Range<usize> {
-        osis_commit::aspect_range(&self.aspects, tid, ak, |a| (&a.tid, a.ak.as_str()))
     }
 
     /// The indexes of its aspects on `tid` (`osis_commit::aspects_on`).
@@ -816,9 +808,8 @@ pub(crate) struct CoreMark {
 }
 
 /// A held compaction snapshot of an aspect: `ts`, ID, frontiers, `Absorbed` (commit, signer),
-/// joined over its held parts (a `secrets.0` snapshot's pieces), and the bounds of what each
-/// held part carries (`retention::snapshot::PartsCarried`).
-pub(crate) type HeldSnapshot = (Ts, CommitId, osis_crdt::Frontiers, Vec<(CommitId, Tid)>, crate::retention::snapshot::PartsCarried);
+/// and the bounds of what its held part carries (`retention::snapshot::Carried`).
+pub(crate) type HeldSnapshot = (Ts, CommitId, osis_crdt::Frontiers, Vec<(CommitId, Tid)>, crate::retention::snapshot::Carried);
 
 /// A decoded commit record: its head (received, origin, dropped parts) and blob.
 pub(crate) type CommitRecord = (index::RecordHead, CommitBlob);
@@ -1110,10 +1101,6 @@ pub struct Core {
     /// hostile granter's junk.
     #[cfg(test)]
     pub(crate) junk_boxes: Option<osis_keys::SecretsWrite>,
-    /// Tests: this node's `secrets.0` snapshots are written whole, not in pieces: a hostile
-    /// writer's (`retention::snapshot::secrets_pieces`).
-    #[cfg(test)]
-    pub(crate) whole_secrets_snapshots: bool,
     /// Link keys whose seed this node holds for now: they sign commits (`Mutation::sign_as`) and
     /// open their boxes by their seed's secrets. Derived: each is held exactly while
     /// `held_link_keys` or a followed link names it (`Engine::settle_link_key`). In memory only.
@@ -2032,8 +2019,6 @@ impl Core {
             lie_floor: _,
             #[cfg(test)]
             junk_boxes: _,
-            #[cfg(test)]
-            whole_secrets_snapshots: _,
         } = c;
         let actors = |m: &mut dyn Iterator<Item = &Tid>| m.copied().collect::<Vec<_>>();
         format!(
@@ -2258,8 +2243,6 @@ impl Core {
             lie_floor: None,
             #[cfg(test)]
             junk_boxes: None,
-            #[cfg(test)]
-            whole_secrets_snapshots: false,
             link_keys: Default::default(),
             heard: Default::default(),
             claim_page: osis_blob::CLAIM_PAGE,

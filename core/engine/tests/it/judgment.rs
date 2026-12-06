@@ -278,13 +278,7 @@ pub(crate) fn observe(e: &mut osis_engine::Engine, ids: &BTreeSet<CommitId>) -> 
                 _ if e.part_valid(c, ai).unwrap() => "valid",
                 _ => "invalid",
             };
-            // a piece by its place among its aspect's (spec/wire.md §4 Pieces)
-            let pieces = h.aspect_parts(&a.tid, a.ak.as_str());
-            let name = match pieces.len() {
-                1 => format!("body {} {} {}", hex(c), a.tid, a.ak.as_str()),
-                _ => format!("body {} {} {} {}", hex(c), a.tid, a.ak.as_str(), ai - pieces.start),
-            };
-            out.push((name, valid.to_string()));
+            out.push((format!("body {} {} {}", hex(c), a.tid, a.ak.as_str()), valid.to_string()));
         }
     }
     for t in &things {
