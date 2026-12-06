@@ -582,8 +582,9 @@ impl<S: Store> Timeline<S> {
                 e.set(*h, *t, self.closed_value(h, self.paths.value_before(&Holder::Thing(*h), t, &k), at));
             }
         }
-        // a thing a closing part closes after `k` held its grants there (§1 Close)
-        for (g, ts) in self.paths.closed_things() {
+        // a thing a closing part closes after `k` held its grants there (§1 Close): only one
+        // stamped at `k`'s ts or later can be
+        for (g, ts) in self.paths.closed_from(k.ts) {
             if self.paths.closed_by_part(&g, at) {
                 continue;
             }
@@ -611,7 +612,7 @@ impl<S: Store> Timeline<S> {
                 if let Some((w, a)) = self.paths.last(&Holder::Thing(*h), t)
                     && self.paths.way(&w) == Some(Way::Finalize)
                 {
-                    e.set(*h, *t, a.before);
+                    e.set(*h, *t, self.closed_value(h, a.before, None));
                 }
             }
         }

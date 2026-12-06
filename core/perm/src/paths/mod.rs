@@ -709,10 +709,10 @@ impl<S: Store> Paths<S> {
         self.timeline.closed_by_part(holder, at)
     }
 
-    /// The things a closing part closes in the settled walk, each with the targets of the grants
-    /// it holds.
-    pub fn closed_things(&self) -> Vec<(Tid, Vec<Tid>)> {
-        self.timeline.closed_things()
+    /// The things a closing part stamped at `ts` or later closes in the settled walk, each with
+    /// the targets of the grants it holds.
+    pub fn closed_from(&self, ts: Ts) -> Vec<(Tid, Vec<Tid>)> {
+        self.timeline.closed_from(ts)
     }
 
     /// The final role of each grant the settled walk set (and each record grant), every `until`

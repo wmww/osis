@@ -326,6 +326,8 @@ pub(super) struct Walk {
     held_by: BTreeMap<Tid, Vec<E>>,
     /// Each thing's record `expires`: it closes there (§1 Close).
     expires: BTreeMap<Tid, Time>,
+    /// The applied closing parts by key, each with its thing.
+    closes: BTreeSet<(Key, Tid)>,
     grant_ids: BTreeMap<(Holder, Tid), E>,
     items: Tab<Item>,
     free: Vec<Slot>,
@@ -348,6 +350,7 @@ impl Walk {
             grants: Tab::new(GrantInfo::nil()),
             held_by: BTreeMap::new(),
             expires: BTreeMap::new(),
+            closes: BTreeSet::new(),
             grant_ids: BTreeMap::new(),
             items: Tab::new(Item::nil()),
             free: vec![],
@@ -693,6 +696,7 @@ impl Walk {
         if self.it(s).how.is_some() {
             if self.it(s).close {
                 self.note_close(e, k);
+                self.closes.remove(&(k, self.it(s).on));
             }
             self.note_grant(e, k);
             let ed = &mut self.grants[e];
@@ -709,6 +713,7 @@ impl Walk {
         let (e, k) = (self.it(s).e, self.it(s).key);
         if self.it(s).close {
             self.note_close(e, k);
+            self.closes.insert((k, self.it(s).on));
         }
         self.note_grant(e, k);
         let ed = &mut self.grants[e];
@@ -956,11 +961,11 @@ impl Walk {
         }
     }
 
-    /// The things a closing part closes in the settled walk, each with the targets of the grants
-    /// it holds.
-    pub(super) fn closed_things(&self) -> Vec<(Tid, Vec<Tid>)> {
-        let closed = |g: &Tid| self.closed_thing(g, None);
-        self.held_by.iter().filter(|(g, _)| closed(g)).map(|(g, es)| (*g, es.iter().map(|&e| self.ed(e).name.1).collect())).collect()
+    /// The things an applied closing part stamped at `ts` or later closes, each with the targets
+    /// of the grants it holds: O(those closing parts and their grants).
+    pub(super) fn closed_from(&self, ts: Ts) -> Vec<(Tid, Vec<Tid>)> {
+        let things: BTreeSet<Tid> = self.closes.range((Key::start(ts), Tid::from_bytes([0; 15]))..).map(|x| x.1).collect();
+        things.into_iter().map(|g| (g, self.held_by.get(&g).into_iter().flatten().map(|&e| self.ed(e).name.1).collect())).collect()
     }
 
     /// The `expires` of the thing whose close `c` is.

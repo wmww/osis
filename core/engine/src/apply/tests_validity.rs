@@ -1129,6 +1129,22 @@ mod close_tests {
         }
     }
 
+    // spec/permissions.md §1 Close (effective roles read a grant held by a closed thing as nothing
+    // after the close only): read at a point before G's un-making, peer 1 holds write on X through
+    // G; just before the write after it, and now, it holds nothing. Failed when the grants at a
+    // point left out a thing closed later.
+    #[test]
+    fn roles_before_a_close_keep_the_closed_holders_grants_spec_perm_1() {
+        let (lp, x, _, [before, _, after]) = writes_around_close(false, unmake);
+        let core = &lp.peers[0].engine.core;
+        let b = lp.peers[1].engine.tid();
+        let point = |c: &CommitId| core.ix.commits.get(c).map(|m| osis_perm::Point { ts: m.header.ts, node: m.header.signer, commit: *c }).unwrap();
+        let tl = core.timelines().get(&x).unwrap();
+        assert_eq!(tl.role(&b, &x, osis_perm::At::before(point(&before))), Some(Role::Write), "before the close");
+        assert_eq!(tl.role(&b, &x, osis_perm::At::before(point(&after))), None, "after the close");
+        assert_eq!(tl.role(&b, &x, osis_perm::At { point: None, ts: None }), None, "now");
+    }
+
     // spec/crypto.md §3 Actors (a node writes `actor.0` true only on a thing not closed; a closed
     // thing is no actor whatever its `actor.0` says): un-making is final. Failed when the writer
     // made a closed thing an actor again and readers took its `actor.0` alone.
