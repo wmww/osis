@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: engine, keys, performance
 
-Counted with a since-deleted engine test (it minted the chain, granted its deepest actor admin on another thing, wrote that thing at the chain's top node and synced to a third node). Minting the whole chain in one commit instead of one per actor changes nothing (761 G at 64): the cost is in what follows.
+Counted with a test that minted the chain, granted its deepest actor admin on another thing, wrote that thing at the chain's top node and synced to a third node. Minting the whole chain in one commit instead of one per actor changes nothing (761 G at 64): the cost is in what follows.
 
 Where it goes (cpuprof at d 32): 76% under the `epochs_of` memo, 59% in `ActorEpochs::add_derived` (its `may_derive` and `record_grant_gives` closures, role reads per derived epoch); reached from `flows::reopen_all` / `observe_secrets` / `ingest_secrets` in sync, and from the drop's `checked_index` (38%). Guessed mechanism: each `epochs(t)` views every thing up t's chain (O(d) views, a view's role reads also growing with d), and reopening the d actors' secrets one by one moves what every lower actor's memo read, so each is computed again: O(d) things × O(d) views × O(d) per view.
 
