@@ -1415,8 +1415,8 @@ impl World {
     }
 
     /// At quiet, a body some node judges must-hold under S (so may log, and logs) reaches every
-    /// reader of S connected to it, caught up on S there and able to open that node's entry of
-    /// it (spec/sync-judgement.md §2 Loggable is no way to lose a body a reader needs: who may
+    /// reader of S connected to it, caught up on S there, serving it with no ceiling and able to
+    /// open that node's entry of it (spec/sync-judgement.md §2 Loggable is no way to lose a body a reader needs: who may
     /// log it does). Not while a node lies (it may withhold). A certificate S carries at the
     /// holder (its things' certificates name the commit) is owed only to a reader whose own
     /// certificates of S name it.
@@ -1433,7 +1433,10 @@ impl World {
                     continue;
                 }
                 let Some(st) = self.node(j).node.status_of(&s) else { continue };
-                let holders: Vec<usize> = st.sources.iter().filter(|(_, x)| x.caught_up).filter_map(|(c, _)| peers.get(c).copied()).filter(|i| on.contains(i)).collect();
+                // a holder j serves up to a ceiling j judged its credential superseded by (spec/
+                // sync-opens.md §6 Cap): its must-holds are of a view j ended, and owed nothing
+                let opens = self.node(j).node.opens();
+                let holders: Vec<usize> = st.sources.iter().filter(|(c, x)| x.caught_up && opens.member(**c, &s).is_none_or(|m| m.ceiling.is_none())).filter_map(|(c, _)| peers.get(c).copied()).filter(|i| on.contains(i)).collect();
                 let t: BTreeSet<Tid> = [s.tid].into();
                 let secrets: Vec<_> = t.iter().flat_map(|t| self.engine(j).opening_secrets_of(t)).flat_map(|x| [x.clone(), osis_crypto::roles_secret(&x)]).collect();
                 let certified_at_j = self.certified(j, &t);
