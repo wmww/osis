@@ -696,6 +696,40 @@ fn a_spent_proof_of_an_epoch_not_held_opens_again_once_held_spec_sync_opens_6() 
     assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s0)])[0].code, Code::OK, "its epoch held: it opens again");
 }
 
+// spec/sync-opens.md §6 (Served out: its credential opens nothing more), on the tester's side:
+// store K, a removed holder, Hits Adv's s0 proof; before Adv answers, Adv's own Hit on it opens K
+// ended, served out. Adv's answer then opens nothing by the spent proof (fails with the tester's
+// spent check off).
+#[test]
+fn an_answer_after_the_testers_open_was_served_out_opens_nothing_spec_sync_opens_6() {
+    let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
+    let mut k = Side::new(3);
+    k.table.set(K, Some(store_with(&s1, &[&s0])));
+    for (n, st) in [(0, &s0), (1, &s1)] {
+        k.table.epochs.insert(st.pk(), n);
+    }
+    k.table.removed.insert(K.tid);
+    k.settle();
+    let (mut adv, _) = Adv::dials(&mut k, Proven::default(), [2; 32]);
+    hit_once(&mut k, &mut adv);
+    adv.filter(&mut k, &[s0.proof], &K);
+    let Some(Msg::Offer { id, .. }) = of_kind(&k.sent(), 37).pop() else { panic!("K Hits the s0 proof Adv shows") };
+    assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s0)])[0].code, Code::OK);
+    adv.find(&mut k, K.tid, SourceClass::Store);
+    assert!(k.opens.members(adv.peer)[&K].ended.is_some(), "ended at its proof's epoch");
+    k.opens.reported(osis_sync::opens::Reported::Served(adv.peer, K));
+    k.settle();
+    assert!(!k.open(adv.peer, &K), "served out");
+    adv.send(&mut k, Msg::Units { tid: K.tid, kind: osis_proto::UnitsKind::Answer, n: 0, round: 0, units: Vec::new(), more: false });
+    k.sent();
+    let tag = adv.tag_on(&s0.proof, &K);
+    adv.send(&mut k, Msg::Shared { id, items: vec![osis_proto::SharedItem { code: Code::OK, tag: Some(tag), sig: None, level: osis_proto::Level::Sync }] });
+    k.settle();
+    // reopened, it would be stated and served out again at once
+    let sent = k.sent();
+    assert!(!k.open(adv.peer, &K) && !sent.iter().any(|(_, m)| matches!(m, Msg::Units { tid, .. } if *tid == K.tid)), "the spent proof opens nothing: {sent:?}");
+}
+
 /// Store `a` at step 1 keeps `n` things unread and holds no role for `b` on any; store `b` never
 /// acts on its removal: it holds step 0 alone, so every open is ended at `a`. Once each member
 /// is served out (`Reported::Served`), the pair reconnects with nothing changed: `a`'s opens work,
