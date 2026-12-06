@@ -44,10 +44,10 @@ pub trait Source {
     /// Held commit `id` as the walk reads it, with the held snapshots carrying it (`None`: not
     /// held, or nothing of it read).
     fn commit(&self, id: &CommitId) -> Option<(Commit, Vec<WriteId>)>;
-    /// The held commits naming commit `id` (spec/permissions.md §5.4 Filter: a keyset carrying
-    /// it, or listing or copying a keyset its rotation writes; a box at an epoch or keyset its
-    /// rotation writes; a header naming an epoch its rotation writes as a write epoch).
-    fn naming(&self, id: &CommitId) -> Vec<CommitId>;
+    /// The held commits naming commit `id`, the commits `gone` out (`id` among them)
+    /// (spec/permissions.md §5.4 Filter: a keyset carrying it; a commit naming an epoch or salt
+    /// its rotation writes that no commit outside `gone` writes).
+    fn naming(&self, id: &CommitId, gone: &BTreeSet<CommitId>) -> Vec<CommitId>;
 }
 
 impl<S: Store> Paths<S> {
@@ -92,10 +92,12 @@ impl<S: Store> Paths<S> {
             // walk drops anyway takes nothing with it: its rotation is invalid on either side, and
             // what was written under its epochs reads as under any invalid rotation's (an honest
             // removal voiding an earlier unlisted lowering of the party it removes is no dispute)
+            let mut out: BTreeSet<CommitId> = gone.union(&sides.gone).copied().collect();
             let mut stack: Vec<CommitId> = named.iter().chain(&sides.gone).copied().collect();
             while let Some(c) = stack.pop() {
-                for n in src.naming(&c) {
+                for n in src.naming(&c, &out) {
                     if gone.insert(n) {
+                        out.insert(n);
                         stack.push(n);
                     }
                 }

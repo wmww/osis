@@ -14,6 +14,16 @@
 \* or boxing a holder at a dropped keyset (BoxName), an epoch listing a
 \* dropped epoch, a re-seal or grant boxing at a dropped keyset (BoxName),
 \* and a write naming a dropped epoch in its header (Bind).
+\* A keyset goes only once every commit writing it goes: with Rewrite, rq
+\* also re-writes X's pre-fork keyset x1 (keysets are public; a backdated
+\* hostile copy). AnyWriter (a control): a keyset goes with any commit
+\* writing it.
+\* The closure starts from the lowering sided against and from the lowerings
+\* contested by the one sided with that apply where found: with Void, Q's
+\* earlier lowering rv (its keyset xv carries it), left out of rp's list, is
+\* voided wherever rp applies, so siding with rp contests it but the walk
+\* drops it anyway; Y's epochs rotated while it applied carry it. StartAll (a
+\* control): the closure starts from rv too.
 \* OwnKept (a control): a node's own epochs are never dropped there, so a
 \* switch keeps them.
 \* X holds read on Y from the start (Grant = "pre"), or Bob grants it once
@@ -23,22 +33,28 @@
 \* Ordinary rules over what exists: an epoch is current where no existing
 \* epoch lists it; X's keyset x1 is stale once a lowering applies, a keyset
 \* of the side whose lowering does not apply is invalid; an epoch boxing X
-\* at a stale or invalid keyset is blocked; a rotation is due when every
+\* at a stale or invalid keyset, or missing a lowering the node applies (X a
+\* holder from the start), is blocked; a rotation is due when every
 \* current epoch is blocked; an epoch leaving X out gets X re-sealed at the
 \* node's usable keyset; nobody writes under a blocked epoch; passing on
 \* (spec/crypto.md \S 5): a node re-encrypts another's existing write it
 \* opened under its own current epoch.
 EXTENDS Naturals, FiniteSets
 
-CONSTANTS Closure, Carry, BoxName, Bind, PassOn, OwnKept, Grant, MaxW, MaxR, MaxSw, QY
+CONSTANTS Closure, Carry, BoxName, Bind, PassOn, OwnKept, Rewrite, AnyWriter, Void, StartAll,
+          Grant, MaxW, MaxR, MaxSw, QY
 
 YN == {"Bob", "Carol"}
 Both == {"rp", "rq"}
+Lows == IF Void THEN Both \cup {"rv"} ELSE Both
+XKeys == IF Void THEN {"x1", "xp", "xq", "xv"} ELSE {"x1", "xp", "xq"}
 Party(s) == IF s = "p" THEN "P" ELSE "Q"
 Other(s) == IF s = "p" THEN "q" ELSE "p"
 SideOf(l) == IF l = "rp" THEN "p" ELSE "q"
-KCar(k) == IF k = "xp" THEN {"rp"} ELSE IF k = "xq" THEN {"rq"} ELSE {}
-KeysOf(x) == IF x = "P" THEN {"x1", "xp"} ELSE {"x1", "xq"}
+KCar(k) == IF k = "xp" THEN {"rp"} ELSE IF k = "xq" THEN {"rq"} ELSE IF k = "xv" THEN {"rv"} ELSE {}
+\* the commits writing each keyset ("x0": X's first rotation)
+Writers(k) == IF k = "x1" THEN {"x0"} \cup (IF Rewrite THEN {"rq"} ELSE {}) ELSE KCar(k)
+KeysOf(x) == IF x = "P" THEN {"x1", "xp"} ELSE {"x1", "xq", "xv"}
 
 VARIABLES ye,   \* Y's epochs: index -> [by, lists, xbox, carries]
           re,   \* boxes to X at existing epochs: [e, k] (re-seals, grant)
@@ -60,9 +76,11 @@ Ext(f, x) == [i \in 1..Len(f) + 1 |-> IF i <= Len(f) THEN f[i] ELSE x]
 
 \* --- the filter (the fork subsystem's one output) ---
 Rej(n) == IF side[n] = "p" THEN {"rq"} ELSE IF side[n] = "q" THEN {"rp"} ELSE {}
-KDrop(n, k) == Closure /\ KCar(k) \cap Rej(n) # {}
+\* where the closure starts: what is sided against, and (StartAll) rv where rp's side contests it
+Start(n) == Rej(n) \cup (IF StartAll /\ side[n] = "p" /\ "rv" \in hl[n] THEN {"rv"} ELSE {})
+KDrop(n, k) == Closure /\ Writers(k) # {} /\ IF AnyWriter THEN Writers(k) \cap Start(n) # {} ELSE Writers(k) \subseteq Start(n)
 RECURSIVE EDrop(_, _)
-EDrop(n, e) == Closure /\ ~(OwnKept /\ ye[e].by = n) /\ ( (Carry /\ ye[e].carries \cap Rej(n) # {})
+EDrop(n, e) == Closure /\ ~(OwnKept /\ ye[e].by = n) /\ ( (Carry /\ ye[e].carries \cap Start(n) # {})
                             \/ (BoxName /\ KDrop(n, ye[e].xbox))
                             \/ \E j \in ye[e].lists : EDrop(n, j) )
 ExE(n, e) == e \in hy[n] /\ ~EDrop(n, e)
@@ -71,24 +89,30 @@ ExGrant(n) == hg[n] /\ gr.k \in hk[n] /\ ~(BoxName /\ KDrop(n, gr.k))
 ExW(n, c) == c.e \in hy[n] /\ (Bind => ~EDrop(n, c.e))
 
 \* --- ordinary rules over what exists ---
-App(n) == hl[n] \ Rej(n)
+\* rv is void wherever rp applies (rp's list leaves it out)
+App(n) == LET a == hl[n] \ Rej(n) IN IF "rp" \in a THEN a \ {"rv"} ELSE a
 Holder(n) == Grant = "pre" \/ ExGrant(n)
 KOk(n, k) == IF k = "x1" THEN App(n) = {}
+             ELSE IF k = "xv" THEN /\ k \in hk[n] /\ ~KDrop(n, k)
+                                   /\ App(n) = {"rv"}
              ELSE /\ k \in hk[n] /\ ~KDrop(n, k)
                   /\ (IF k = "xp" THEN "rq" ELSE "rp") \notin App(n)
 KBad(n, k) == k # "none" /\ ~KOk(n, k)
 SealK(n) == IF KOk(n, "xp") THEN "xp" ELSE IF KOk(n, "xq") THEN "xq"
-            ELSE IF KOk(n, "x1") THEN "x1" ELSE "none"
+            ELSE IF KOk(n, "xv") THEN "xv" ELSE IF KOk(n, "x1") THEN "x1" ELSE "none"
 Cur(n) == {e \in hy[n] : ExE(n, e) /\ ~\E j \in hy[n] : ExE(n, j) /\ e \in ye[j].lists}
 XBoxes(n, e) == ({ye[e].xbox} \cup {r.k : r \in {r \in re : r.e = e /\ ExBox(n, r)}}) \ {"none"}
-Blocked(n, e) == Holder(n) /\ \E k \in XBoxes(n, e) : KBad(n, k)
+\* an epoch is blocked where it boxes X at a stale or invalid keyset, or, X a
+\* holder when the lowerings were made, misses one the node applies
+Blocked(n, e) == Holder(n) /\ ( (\E k \in XBoxes(n, e) : KBad(n, k))
+                               \/ (Grant = "pre" /\ App(n) \ ye[e].carries # {}) )
 LeftOut(n, e) == Holder(n) /\ XBoxes(n, e) = {}
 Due(n) == \A e \in Cur(n) : Blocked(n, e)
 ResealDue(n) == SealK(n) # "none" /\ \E e \in Cur(n) : LeftOut(n, e)
 
 Learn(n, ls) ==
   /\ hl' = [hl EXCEPT ![n] = @ \cup ls]
-  /\ side' = [side EXCEPT ![n] = IF @ = "none" /\ ls # {} THEN SideOf(CHOOSE l \in ls : TRUE) ELSE @]
+  /\ side' = [side EXCEPT ![n] = IF @ = "none" /\ ls \cap Both # {} THEN SideOf(CHOOSE l \in ls \cap Both : TRUE) ELSE @]
 
 Rot(n) ==
   /\ Due(n) /\ nr[n] < MaxR
@@ -128,7 +152,7 @@ Pass(n) ==
   /\ UNCHANGED <<ye, re, gr, hy, hl, hk, hg, side, sw, wr, nr>>
 
 Switch(n) ==
-  /\ hl[n] = Both /\ sw[n] < MaxSw
+  /\ Both \subseteq hl[n] /\ sw[n] < MaxSw
   /\ side' = [side EXCEPT ![n] = Other(@)]
   /\ sw' = [sw EXCEPT ![n] = @ + 1]
   /\ UNCHANGED <<ye, re, gr, hy, hl, hk, hg, wr, cp, nr>>
@@ -140,11 +164,11 @@ DeliverY(n) == \E e \in (1..Len(ye)) \ hy[n] :
   /\ Learn(n, ye[e].carries)
   /\ UNCHANGED <<ye, re, gr, hk, hg, sw, wr, cp, nr>>
 \* a box arrives with the keyset it names; a keyset of X arrives with the lowering it carries (spec/crypto.md \S 4 Carried)
-DeliverK(n) == \E k \in {"xp", "xq"} \ hk[n] :
+DeliverK(n) == \E k \in XKeys \ hk[n] :
   /\ hk' = [hk EXCEPT ![n] = @ \cup {k}]
   /\ Learn(n, KCar(k))
   /\ UNCHANGED <<ye, re, gr, hy, hg, sw, wr, cp, nr>>
-DeliverL(n) == \E l \in Both \ hl[n] :
+DeliverL(n) == \E l \in Lows \ hl[n] :
   /\ Learn(n, {l})
   /\ UNCHANGED <<ye, re, gr, hy, hk, hg, sw, wr, cp, nr>>
 DeliverG(n) ==
@@ -186,9 +210,17 @@ NoLeak == \A c \in wr : c.rs # "none" => ~Reads(Party(Other(c.rs)), c)
 \* removed nothing written once its writer had a side (a grant to a forked
 \* holder on a thing the fight did not reach)
 NoTake == gr.k # "none" => \A c \in wr : c.ks # "none" => ~Reads(Party(Other(gr.s)), c)
+\* OnlyOther: a node's side takes out only commits of the other side: an
+\* epoch carrying the other side's lowering, boxing X at its keyset, or
+\* listing such an epoch
+RECURSIVE Of(_, _)
+Of(s, e) == \/ (IF s = "p" THEN "rp" ELSE "rq") \in ye[e].carries
+            \/ ye[e].xbox = (IF s = "p" THEN "xp" ELSE "xq")
+            \/ \E j \in ye[e].lists : Of(s, j)
+OnlyOther == \A n \in YN, e \in DOMAIN ye : side[n] # "none" /\ e \in hy[n] /\ EDrop(n, e) => Of(Other(side[n]), e)
 \* Quiet: rotations per node bounded
 Quiet == \A n \in YN : nr[n] <= QY
-AllHeld == \A n \in YN : hy[n] = DOMAIN ye /\ hl[n] = Both /\ hk[n] = {"x1", "xp", "xq"}
+AllHeld == \A n \in YN : hy[n] = DOMAIN ye /\ hl[n] = Lows /\ hk[n] = XKeys
                          /\ (gr.k # "none" => hg[n])
 Settled == AllHeld /\ \A n \in YN : ~Due(n) /\ ~ResealDue(n)
 \* Kept: settled, the pre-fork epoch is in every node's current history

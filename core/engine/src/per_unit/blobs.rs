@@ -285,18 +285,9 @@ impl Engine {
     }
 
     /// The derivation list of epoch `e` of role `r` of thing `t` a section sealed under it lists
-    /// (spec/wire.md §4 Section): per hop up the record chain while the epoch is derived, the mint
-    /// admin and the salt; empty for a random epoch.
+    /// (spec/wire.md §4 Section; `Core::derivation`).
     fn section_chain(&self, t: &Tid, r: Role, e: &Epoch) -> Vec<osis_commit::Hop> {
-        let mut out = Vec::new();
-        let (mut t, mut e) = (*t, *e);
-        while out.len() < osis_base::format::MAX_CHAIN_DEPTH {
-            let Some(d) = self.epochs(&t).and_then(|x| x.role(r).get(&e).and_then(|i| i.derived)) else { break };
-            let Some(m) = self.core.mint_admin(&t) else { break };
-            out.push((m, d.salt));
-            (t, e) = (m, d.base);
-        }
-        out
+        self.core.derivation(t, r, e).1
     }
 
     /// The secrets that open a section of thing `t` derived down its derivation list `chain` from

@@ -122,7 +122,7 @@ impl Source for Src<'_> {
     fn commit(&self, id: &CommitId) -> Option<(Commit, Vec<WriteId>)> {
         self.0.iter().find(|c| c.id == *id).map(|c| (c.clone(), vec![]))
     }
-    fn naming(&self, _: &CommitId) -> Vec<CommitId> {
+    fn naming(&self, _: &CommitId, _: &std::collections::BTreeSet<CommitId>) -> Vec<CommitId> {
         vec![]
     }
 }

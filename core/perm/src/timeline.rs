@@ -63,8 +63,8 @@ pub trait HeldSet {
     /// Held commit `id` as the walk reads it; `None` where it is not held or nothing of it is
     /// read.
     fn commit(&self, id: &CommitId) -> Option<Held>;
-    /// The held commits naming commit `id` (`paths::Source::naming`).
-    fn naming(&self, _id: &CommitId) -> Vec<CommitId> {
+    /// The held commits naming commit `id`, the commits `gone` out (`paths::Source::naming`).
+    fn naming(&self, _id: &CommitId, _gone: &BTreeSet<CommitId>) -> Vec<CommitId> {
         Vec::new()
     }
 }
@@ -90,8 +90,8 @@ impl HeldSet for Exists<'_> {
         h.carriers.retain(|w| !self.filtered.contains(&w.0));
         Some(h)
     }
-    fn naming(&self, id: &CommitId) -> Vec<CommitId> {
-        self.held.naming(id)
+    fn naming(&self, id: &CommitId, gone: &BTreeSet<CommitId>) -> Vec<CommitId> {
+        self.held.naming(id, gone)
     }
 }
 
@@ -106,8 +106,8 @@ impl paths::Source for Whole<'_> {
         let h = self.held.commit(id).filter(|h| self.records.link(&h.signer).is_some())?;
         Some((h.commit(), h.carriers))
     }
-    fn naming(&self, id: &CommitId) -> Vec<CommitId> {
-        self.held.naming(id)
+    fn naming(&self, id: &CommitId, gone: &BTreeSet<CommitId>) -> Vec<CommitId> {
+        self.held.naming(id, gone)
     }
 }
 

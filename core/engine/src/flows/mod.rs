@@ -214,6 +214,22 @@ impl Core {
         self.created(tid)?.mint_admin()
     }
 
+    /// Epoch `e` of role `r` of thing `t` by where it derives from (spec/crypto.md §4 Derived
+    /// epochs): the random epoch it derives from (itself where random) and its derivation list
+    /// (spec/wire.md §4 Section): per hop up the record chain while the epoch is derived, the
+    /// mint admin and the salt, at most `MAX_CHAIN_DEPTH`.
+    pub(crate) fn derivation(&self, t: &Tid, r: Role, e: &osis_crypto::Epoch) -> (osis_crypto::Epoch, Vec<osis_commit::Hop>) {
+        let mut out = Vec::new();
+        let (mut t, mut e) = (*t, *e);
+        while out.len() < osis_base::format::MAX_CHAIN_DEPTH {
+            let Some(d) = self.epochs(&t).and_then(|x| x.role(r).get(&e).and_then(|i| i.derived)) else { break };
+            let Some(m) = self.mint_admin(&t) else { break };
+            out.push((m, d.salt));
+            (t, e) = (m, d.base);
+        }
+        (e, out)
+    }
+
     /// Current holders of `actor` with their role and `until` (alive grants), its record grant
     /// included while it stands (with no timeline here, nothing wrote it: the mint admin alone).
     pub fn current_holders(&self, actor: &Tid) -> Vec<(Tid, Role, Option<Time>)> {

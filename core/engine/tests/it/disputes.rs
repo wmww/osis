@@ -335,6 +335,36 @@ fn the_other_sides_writes_after_its_removal_do_not_exist_spec_permissions_5_4() 
     assert_eq!(role(&f), Some(Role::Read), "across a reopen");
 }
 
+// spec/permissions.md §5.4 Filter, spec/wire.md §4 field 7: a write epoch derived from the mint
+// admin's names the random epoch it derives from. D's mint admin is t; k writes on D. At peer 4
+// on b's side, k removes itself from D under D's epoch derived from b's epoch of t; at peer 3, on
+// a's side, b's removal of a is filtered, and with it k's self-removal. Fails where the write
+// epoch names D's derived epoch alone (no rotation writes it).
+#[test]
+fn a_write_under_an_epoch_derived_from_the_other_sides_does_not_exist_spec_permissions_5_4() {
+    let mut f = fight(5);
+    let (w, r) = (f.w.clone(), f.r.clone());
+    let k = f.lp.peers[4].engine.tid();
+    let before = ids(&f.lp, 2);
+    let d = thing_of(&mut f.lp, 2, f.t);
+    f.lp.peers[2].engine.grant(&d, &k, &grant_of(Role::Write)).unwrap();
+    let made = new_ids(&f.lp, 2, &before);
+    for i in [3, 4] {
+        send_carried(&mut f.lp, 2, i, &made);
+    }
+    send_carried(&mut f.lp, 1, 4, &w);
+    let before = ids(&f.lp, 4);
+    f.lp.peers[4].engine.lower(&d, &Lowering { holder: k, new: None, retain: None }).unwrap();
+    let sr = new_ids(&f.lp, 4, &before);
+    send_carried(&mut f.lp, 0, 3, &r);
+    send_carried(&mut f.lp, 1, 3, &w);
+    send_carried(&mut f.lp, 4, 3, &sr);
+    assert_eq!(admins(&f, 3), (true, false), "a's side");
+    let role = |f: &Fight, i: usize| f.lp.peers[i].engine.roster(&d).get(&k).map(|e| e.role);
+    assert_eq!(role(&f, 4), None, "k's self-removal applies on its side");
+    assert_eq!(role(&f, 3), Some(Role::Write), "k's self-removal does not exist on a's side");
+}
+
 // The same, neither giving: at peer 3 b's grant g to k and b's removal of k after it (resetting
 // g's entry) are both of the other side. Letting g go leaves the removal read as at a node that
 // never held g: waiting for g's entry, as a reopen reads it. Fails where the commits reading

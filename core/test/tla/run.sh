@@ -119,6 +119,9 @@ instances=(
   "leftout rotation LeftOut LO_nodue.cfg fail:Live"     # negative control: no rotation of M for a counting record
   "forkfilter rotation ForkFilter FF_pre.cfg pass"          # a fork as a filter (notes/forks-design.md): no cross-side leak, bounded rotations, pre-fork history kept
   "forkfilter rotation ForkFilter FF_grant.cfg pass"        # ... a grant to the forked holder after the fight, with switching
+  "forkfilter rotation ForkFilter FF_rewrite.cfg pass"      # ... a removed party's lowering writing an honest keyset again takes nothing with it
+  "forkfilter rotation ForkFilter FF_rewrite_any.cfg fail:OnlyOther" # negative control: a keyset goes with any commit writing it: the honest pre-fork epoch goes
+  "forkfilter rotation ForkFilter FF_void_all.cfg fail:OnlyOther"    # negative control: the closure starts from a contested lowering the walk drops anyway: epochs carrying it go
   "forkfilter rotation ForkFilter FF_noclosure.cfg fail:NoLeak"   # negative control: only the contested lowering filtered: the other side's epochs carry content across
   "forkfilter rotation ForkFilter FF_noclosure_quiet.cfg fail:Quiet" # ... and the sides re-key each other forever
   "forkfilter rotation ForkFilter FF_nocarry.cfg fail:NoLeak"     # negative control: an epoch not dropped for the lowering it carries: the other side re-seals its holder into it

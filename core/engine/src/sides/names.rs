@@ -13,40 +13,63 @@ use osis_crypto::Epoch;
 use osis_store::Shred;
 use std::collections::BTreeSet;
 
-/// One thing a commit names, or a keyset it writes.
+/// What a rotation commit writes and what other commits name: an epoch of a thing, or a salt of
+/// a thing's derived epochs (spec/crypto.md §4 Derived epochs).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Mark {
+    Epoch(Tid, Epoch),
+    Salt(Tid, [u8; 16]),
+}
+
+/// One thing a commit names, or a mark it writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Name {
-    /// A keyset its rotation writes (a role commit's `keys.0` delta): actor and epoch. What
-    /// names the epoch names the commit.
-    Writes(Tid, Epoch),
+    /// A mark its rotation writes (a role commit's `keys.0` delta): a keyset's epoch, and a salt
+    /// rotation's salt. What names the mark names the commit, once every commit writing it is
+    /// out.
+    Writes(Mark),
     /// Another commit whose lowerings a keyset it writes carries (spec/crypto.md §4 Carried
     /// lowerings).
     Commit(CommitId),
-    /// An epoch of an actor: one a keyset lists, a snapshot's copy of a keyset, one a box is at
-    /// or a box is sealed at (the holder's keyset), or a thing's write epoch in its header
-    /// (spec/wire.md §4 field 7).
-    Epoch(Tid, Epoch),
+    /// A mark: an epoch a keyset lists, a snapshot's copy of a keyset, one a box is at or a box
+    /// is sealed at (the holder's keyset), a named epoch of the mint admin; a salt a keyset
+    /// lists, copies or a named epoch is derived by; a thing's write epoch in its header (spec/wire.md
+    /// §4 field 7): the random epoch it derives from and each salt on its derivation list.
+    Names(Mark),
+}
+
+fn mark_to(m: Mark) -> Value {
+    match m {
+        Mark::Epoch(t, e) => Value::List(vec![Value::Int(0), Value::Bytes(t.as_bytes().to_vec()), e.to_wire()]),
+        Mark::Salt(t, s) => Value::List(vec![Value::Int(1), Value::Bytes(t.as_bytes().to_vec()), Value::Bytes(s.to_vec())]),
+    }
+}
+
+fn mark_from(v: &Value) -> Option<Mark> {
+    let Value::List(f) = v else { return None };
+    let tid = |b: &[u8]| Some(Tid::from_bytes(b.try_into().ok()?));
+    match f.as_slice() {
+        [Value::Int(0), Value::Bytes(t), e] => Some(Mark::Epoch(tid(t)?, Epoch::from_wire(e).ok()?)),
+        [Value::Int(1), Value::Bytes(t), Value::Bytes(s)] => Some(Mark::Salt(tid(t)?, s.as_slice().try_into().ok()?)),
+        _ => None,
+    }
 }
 
 impl Name {
     fn to(self) -> Value {
         match self {
-            Name::Writes(t, e) => Value::List(vec![Value::Int(0), Value::Bytes(t.as_bytes().to_vec()), e.to_wire()]),
+            Name::Writes(m) => Value::List(vec![Value::Int(0), mark_to(m)]),
             Name::Commit(c) => Value::List(vec![Value::Int(1), Value::Bytes(c.0.to_vec())]),
-            Name::Epoch(t, e) => Value::List(vec![Value::Int(2), Value::Bytes(t.as_bytes().to_vec()), e.to_wire()]),
+            Name::Names(m) => Value::List(vec![Value::Int(2), mark_to(m)]),
         }
     }
 
     fn from(v: &Value) -> Option<Name> {
         let Value::List(f) = v else { return None };
-        let tid = |b: &Value| match b {
-            Value::Bytes(b) => Some(Tid::from_bytes(b.as_slice().try_into().ok()?)),
-            _ => None,
-        };
         match f.as_slice() {
-            [Value::Int(0), t, e] => Some(Name::Writes(tid(t)?, Epoch::from_wire(e).ok()?)),
+            [Value::Int(0), m] => Some(Name::Writes(mark_from(m)?)),
             [Value::Int(1), Value::Bytes(c)] => Some(Name::Commit(CommitId(c.as_slice().try_into().ok()?))),
-            [Value::Int(2), t, e] => Some(Name::Epoch(tid(t)?, Epoch::from_wire(e).ok()?)),
+            [Value::Int(2), m] => Some(Name::Names(mark_from(m)?)),
             _ => None,
         }
     }
@@ -56,24 +79,52 @@ fn row(id: &CommitId, n: Name) -> Vec<u8> {
     [records::NAMES, &id.0[..], &n.to().to_bytes()].concat()
 }
 
-/// What header `h` of commit `id` and its parts `parts` name.
-fn names_of(h: &Header, id: &CommitId, parts: &PartsRead<'_>) -> BTreeSet<Name> {
-    let mut out: BTreeSet<Name> = h.epochs.iter().map(|(t, e)| Name::Epoch(*t, *e)).collect();
+/// A salt other than the zero salt (which no rotation writes).
+fn salt(t: Tid, s: [u8; 16]) -> Option<Name> {
+    (s != osis_crypto::ZERO_SALT).then_some(Name::Names(Mark::Salt(t, s)))
+}
+
+/// What header `h` of commit `id` and its parts `parts` name; `mint` gives a thing's mint admin.
+fn names_of(h: &Header, id: &CommitId, parts: &PartsRead<'_>, mint: &dyn Fn(&Tid) -> Option<Tid>) -> BTreeSet<Name> {
+    let mut out = BTreeSet::new();
+    for (t, w) in &h.epochs {
+        let root = w.chain.last().map_or(*t, |hop| hop.0);
+        out.insert(Name::Names(Mark::Epoch(root, w.epoch)));
+        // each hop's salt is of the thing below it
+        let below = std::iter::once(*t).chain(w.chain.iter().map(|hop| hop.0));
+        out.extend(below.zip(&w.chain).filter_map(|(b, hop)| salt(b, hop.1)));
+    }
     for (i, (ai, d)) in parts.all().iter().enumerate() {
         let Some(a) = h.aspects.get(*ai) else { continue };
         if let Some(k) = parts.keys(i) {
+            let role = h.kind == Kind::Role;
             for r in &k.recs {
                 // a rotation writes its keysets; a snapshot's copy names the epoch
-                out.insert(if h.kind == Kind::Role { Name::Writes(a.tid, r.epoch) } else { Name::Epoch(a.tid, r.epoch) });
-                out.extend(r.lists.iter().map(|e| Name::Epoch(a.tid, *e)));
+                let e = Mark::Epoch(a.tid, r.epoch);
+                out.insert(if role { Name::Writes(e) } else { Name::Names(e) });
+                out.extend(r.lists.iter().map(|e| Name::Names(Mark::Epoch(a.tid, *e))));
                 out.extend(r.lowerings.iter().filter(|c| *c != id).map(|c| Name::Commit(*c)));
+            }
+            for ks in k.write.keysets.values() {
+                if let Some(s) = ks.salt {
+                    let m = Mark::Salt(a.tid, s);
+                    out.insert(if role { Name::Writes(m) } else { Name::Names(m) });
+                }
+                out.extend(ks.salts.iter().filter_map(|s| salt(a.tid, *s)));
+            }
+            let m = mint(&a.tid);
+            for (_, n) in crate::apply::keys::named_in(d.fragment()) {
+                out.extend(salt(a.tid, n.salt));
+                if let (Some(m), Ok(b)) = (m, osis_keys::aspects::from_schema(&n.base)) {
+                    out.insert(Name::Names(Mark::Epoch(m, b)));
+                }
             }
         } else if a.ak.as_str() == "secrets.0" {
             for (k, b) in crate::apply::keys::secrets_write(d.fragment()).boxes {
                 if let Ok(e) = osis_keys::aspects::from_schema(&k.epoch) {
-                    out.insert(Name::Epoch(a.tid, e));
+                    out.insert(Name::Names(Mark::Epoch(a.tid, e)));
                 }
-                out.extend(osis_keys::box_keysets(&b).into_iter().map(|e| Name::Epoch(k.holder.0, e)));
+                out.extend(osis_keys::box_keysets(&b).into_iter().map(|e| Name::Names(Mark::Epoch(k.holder.0, e))));
             }
         }
     }
@@ -83,14 +134,14 @@ fn names_of(h: &Header, id: &CommitId, parts: &PartsRead<'_>) -> BTreeSet<Name> 
 /// Notes what commit `id` names in its header and the parts read (`parts`). The walk reads it
 /// again with them: a commit applied or a late role-class part is given to the walk again.
 pub(crate) fn note(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &PartsRead<'_>) -> Result<()> {
-    for n in names_of(h, id, parts) {
+    let core = &*tx.core;
+    let names = names_of(h, id, parts, &|t| core.mint_admin(t));
+    for n in names {
         if !tx.core.ix.names.insert(*id, n) {
             continue;
         }
         tx.core.touch();
-        if !matches!(n, Name::Writes(..)) {
-            tx.core.ix.namers.insert(n, *id);
-        }
+        tx.core.ix.namers.insert(n, *id);
         tx.txn.put_local(&row(id, n), &[], Shred::No)?;
     }
     Ok(())
@@ -118,20 +169,27 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
     })?;
     for (c, n) in rows {
         tx.core.ix.names.insert(c, n);
-        if !matches!(n, Name::Writes(..)) {
-            tx.core.ix.namers.insert(n, c);
-        }
+        tx.core.ix.namers.insert(n, c);
     }
     Ok(())
 }
 
-/// The held commits naming commit `id` (`osis_perm::paths::Source::naming`): those carrying its
-/// lowerings, and those naming an epoch whose keyset it writes.
-pub(crate) fn naming(core: &Core, id: &CommitId) -> Vec<CommitId> {
-    let mut out: BTreeSet<CommitId> = core.ix.namers.get(&Name::Commit(*id)).into_iter().flatten().copied().collect();
+/// The held commits naming commit `id` (`osis_perm::paths::Source::naming`), the commits `gone`
+/// out (`id` among them): those carrying its lowerings, and those naming a mark it writes that
+/// no held commit outside `gone` writes.
+///
+/// Invariant: a mark goes only with every commit writing it. Anyone can write a keyset of an
+/// existing epoch or salt again (the keyset is public), in a commit of any validity: were one
+/// such commit going enough, a removed party's lowering (filtered where it is sided against)
+/// re-writing an honest epoch's keyset would take out every honest commit naming that epoch.
+pub(crate) fn naming(core: &Core, id: &CommitId, gone: &BTreeSet<CommitId>) -> Vec<CommitId> {
+    let set = |n: &Name| core.ix.namers.get(n).into_iter().flatten().copied();
+    let mut out: BTreeSet<CommitId> = set(&Name::Commit(*id)).collect();
     for n in core.ix.names.get(id).into_iter().flatten() {
-        if let Name::Writes(t, e) = n {
-            out.extend(core.ix.namers.get(&Name::Epoch(*t, *e)).into_iter().flatten().copied());
+        if let Name::Writes(m) = n
+            && set(n).all(|w| w == *id || gone.contains(&w))
+        {
+            out.extend(set(&Name::Names(*m)));
         }
     }
     out.remove(id);

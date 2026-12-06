@@ -521,6 +521,19 @@ pub(crate) fn keys_write(delta: &Fragment) -> KeysWrite {
     w
 }
 
+/// The named epochs of the mint admin a `keys.0` body puts (spec/wire.md §7 Named epochs of M):
+/// per derived epoch, its salt and epoch of M.
+pub(crate) fn named_in(body: &Fragment) -> Vec<(osis_crypto::Epoch, ct::Derivation)> {
+    let Some(m) = map(field(body, crate::flows::DERIVED)) else { return Vec::new() };
+    m.entries()
+        .filter_map(|(_, _, k, f)| {
+            let k = HistoryKey::from_value(&typed(k?, "history_key")?).ok()?;
+            let d = ct::Derivation::from_value(&typed(&f?.read()?, "derivation")?).ok()?;
+            Some((osis_keys::aspects::from_schema(&k.epoch).ok()?, d))
+        })
+        .collect()
+}
+
 /// A `keys.0` delta writing a keyset that records a holder left out at a keyset with no
 /// cause (spec/wire.md §7 Left out: nonempty), a random sync keyset without its claim epoch or
 /// another keyset with one (spec/wire.md §7 Claim epoch), a random keyset whose public keys are

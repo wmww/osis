@@ -439,4 +439,60 @@ mod tests {
         })
         .unwrap();
     }
+
+    /// Peer `from` sends peer `to` commits `ids`, as units carry them.
+    fn send(lp: &mut LocalPeer, from: usize, to: usize, ids: &std::collections::BTreeSet<osis_base::CommitId>) {
+        for id in ids {
+            let synced = lp.synced(to).unwrap();
+            let Some(parts) = lp.peers[from].engine.sent_parts(id, &synced).unwrap() else { continue };
+            let pk = lp.peers[from].engine.package_of_parts(id, &parts).unwrap().unwrap();
+            lp.deliver(to, &pk).unwrap();
+        }
+    }
+
+    // spec/permissions.md §5.4 Filter (a mark goes only with every commit writing it): admins H
+    // (peer 1) and X (peer 2) of g, its read epoch x0 random, remove each other unseen. Peer 0
+    // holds X's removal first: it sides against H's. H then writes x0's keyset again (public, so
+    // anyone can), carrying its removal: that commit does not exist at peer 0, but x0 stays,
+    // its own rotation commit existing, and with it X's removal, whose keyset lists x0. Fails
+    // where one filtered commit writing a mark takes out what names it.
+    #[test]
+    fn a_filtered_rewrite_of_an_honest_epoch_takes_nothing_with_it_spec_permissions_5_4() {
+        let mut lp = synced(3);
+        let tids: Vec<Tid> = (0..3).map(|i| lp.peers[i].engine.tid()).collect();
+        let g = target_thing(&mut lp, 0);
+        for i in [1, 2] {
+            lp.peers[0].engine.grant(&g, &tids[i], &grant(Role::Admin)).unwrap();
+        }
+        crate::rotation::tests::rotate_random(&mut lp, 0, g, &[Role::Read].into());
+        lp.sync_all().unwrap();
+        let x0 = lp.peers[0].engine.get_typed(&g, &osis_schema::core_types::KEYS).unwrap().unwrap().read.unwrap();
+        lp.advance(1_000);
+        let ids = |lp: &LocalPeer, i: usize| lp.commit_ids(i);
+        lp.peers[2].clock.advance(5_000);
+        let before = ids(&lp, 2);
+        lp.peers[2].engine.lower(&g, &Lowering { holder: tids[1], new: None, retain: None }).unwrap();
+        let w: std::collections::BTreeSet<_> = ids(&lp, 2).difference(&before).copied().collect();
+        let before = ids(&lp, 1);
+        lp.peers[1].engine.lower(&g, &Lowering { holder: tids[2], new: None, retain: None }).unwrap();
+        let r: std::collections::BTreeSet<_> = ids(&lp, 1).difference(&before).copied().collect();
+        send(&mut lp, 2, 0, &w);
+        send(&mut lp, 1, 0, &r);
+        let stands = |lp: &LocalPeer| {
+            let roster = lp.peers[0].engine.roster(&g);
+            (roster.contains_key(&tids[1]), roster.contains_key(&tids[2]))
+        };
+        assert_eq!(stands(&lp), (false, true), "X's side at peer 0");
+        let mut forged = x0.clone();
+        forged.lowerings = r.clone();
+        let mut m = crate::Mutation::new();
+        m.op(g, &osis_schema::core_types::KEYS, osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Field(osis_keys::aspects::keyset_field(Role::Read))], op: osis_crdt::Op::Replace(osis_schema::Codec::to_value(&Some(forged))) }).unwrap();
+        m.unchecked();
+        lp.peers[1].engine.core.skip_writer_rules = true;
+        let z = lp.peers[1].commit(m).unwrap().unwrap();
+        lp.peers[1].engine.core.skip_writer_rules = false;
+        send(&mut lp, 1, 0, &[z].into());
+        assert!(lp.peers[0].engine.core.ix.names.get(&z).is_some_and(|n| n.contains(&super::names::Name::Writes(super::names::Mark::Epoch(g, osis_keys::aspects::from_schema(&x0.epoch).unwrap())))), "the re-write is held, writing x0");
+        assert_eq!(stands(&lp), (false, true), "X's removal still exists");
+    }
 }

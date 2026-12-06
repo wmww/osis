@@ -565,22 +565,28 @@ fn roster_removal(n: usize) -> (u64, usize, u64) {
     let pkg = e.package(&id).unwrap().unwrap();
     let total = (pkg.bytes.len() + pkg.blobs.iter().map(|b| b.1.len()).sum::<usize>()) as u64;
     // one history entry more: a well-typed box under a new (role, epoch); with the box map paged
-    // only the small fields are rewritten, not the whole `secrets.0` state
+    // only the small fields are rewritten, not the whole `secrets.0` state. Four such, one commit
+    // each, summed: which pages one entry rewrites is chance of the map's layout
     let (k, h) = r.secrets.history.iter().next().unwrap();
-    let k = osis_keys::aspects::history_key(k.role, &Epoch::new(1000, [5; 32]).unwrap());
-    let (_, w) = measured(&b, || {
-        let mut m = Mutation::new();
-        m.op(a, &ct::SECRETS, PathOp { path: vec![PathSeg::Field(1), PathSeg::Key(k.to_value())], op: Op::Set(Value::Bytes(h.clone())) }).unwrap();
-        e.commit(m).unwrap().unwrap()
-    });
-    (total, r.secrets.boxes.len(), w.io.written_bytes)
+    let role = k.role;
+    let mut written = 0;
+    for n in 1000..1004 {
+        let k = osis_keys::aspects::history_key(role, &Epoch::new(n, [5; 32]).unwrap());
+        let (_, w) = measured(&b, || {
+            let mut m = Mutation::new();
+            m.op(a, &ct::SECRETS, PathOp { path: vec![PathSeg::Field(1), PathSeg::Key(k.to_value())], op: Op::Set(Value::Bytes(h.clone())) }).unwrap();
+            e.commit(m).unwrap().unwrap()
+        });
+        written += w.io.written_bytes;
+    }
+    (total, r.secrets.boxes.len(), written)
 }
 
 // notes/test-scale.md, Scale: direct rosters hold thousands of holders; spec/crypto.md §4: a
 // rotation boxes each remaining role secret to each holder. A removal from a roster of n and
 // 10n writers (read and write rotated): the rotation commit is linear in holders, at most
-// 3000 B per remaining holder past a fixed 4 KiB (notes/chat.md: 2.7 KB); one more `secrets.0` entry afterwards
-// writes about the same bytes at both sizes (the box map is paged).
+// 3000 B per remaining holder past a fixed 4 KiB (notes/chat.md: 2.7 KB); more `secrets.0` entries afterwards
+// write about the same bytes at both sizes (the box map is paged).
 #[test]
 fn roster_removal_is_linear() {
     let (n, small, big) = (20, roster_removal(20), roster_removal(200));
@@ -591,7 +597,7 @@ fn roster_removal_is_linear() {
         assert!(total <= 3000 * (k as u64 - 1) + 4096, "{total} B for {k} holders");
     }
     linear("rotation commit bytes", small.0, big.0);
-    flat("one more secrets.0 entry: store bytes", small.2, big.2);
+    flat("four more secrets.0 entries: store bytes", small.2, big.2);
 }
 
 /// Store bytes per write overwriting one entry of a map of n 100-byte entries.

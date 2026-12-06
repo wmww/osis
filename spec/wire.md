@@ -83,7 +83,8 @@ Path      := [index, tid*, marks?]         ; the purge-author index, the listed 
 Paths     := Path | Split                  ; one Path for every thing written, or the split form
 Split     := [Opt(tid), [bytes+]]          ; the purge author (absent: the author), one sealed path per thing written
 PathKey   := [index, bytes]                ; a thing's place among the things written, its path key
-Group     := [tid, Opt(epoch), Aspect+]    ; a thing, its write epoch, its aspects each its six items in turn
+Group     := [tid, Opt(WriteEpoch), Aspect+] ; a thing, its write epoch, its aspects each its six items in turn
+WriteEpoch := [epoch, [[tid, salt]*]]     ; the random epoch it derives from, its derivation list
 Aspect    := ak, lo, hi, by, hash, replaces   ; replaces := [] | [commit_id] | [commit_id, floor]
 PurgeItem := [tid, ak] | [tid, ak, author] | [tid, ak, ts, source]
 CommitBlobPlaintext := [Header, sig, [Section*]]
@@ -104,7 +105,7 @@ Header fields by position:
 4. `ts` (spec/crdt.md §2.2). 5. `form`: 0 commit form, or `[1, nonce]` session form with the session's 16-byte nonce (spec/commits.md §3).
 6. `expires`: `Opt(T)`, the commit's expiry, wall ms (spec/commits.md §6).
 7. `aspects`: `[Group+]`, one group per thing written, ascending by tid, distinct; each its thing's **write epoch**, then its aspects ascending by the canonical bytes of `ak`, distinct. The header's aspect order is the groups' aspects in turn.
-   - The write epoch is the read epoch of the thing (`[n, nonce]`, §7) its writer would encrypt the thing's content under when it wrote (spec/crypto.md §4 Encrypting under), absent where it holds none. Only the fork filter reads it (spec/permissions.md §5.4 Filter); nothing checks it against the sections.
+   - The write epoch is the read epoch of the thing its writer would encrypt the thing's content under when it wrote (spec/crypto.md §4 Encrypting under), absent where it holds none, named by the random epoch it derives from (`[n, nonce]`, §7; itself where random) and its derivation list as a section's (`Section`, below: at most `MAX_CHAIN_DEPTH`, no tid twice, else bad input), the random epoch of the list's last tid (of the thing where the list is empty). Only the fork filter reads it (spec/permissions.md §5.4 Filter); nothing checks it against the sections.
 8. `purge`: `[PurgeItem*]` sorted by canonical bytes, distinct; empty when there is no purge request. `[tid, ak]` names every delta on that aspect of every commit with a smaller `ts`; `[tid, ak, author]` those of them whose purge author is `author` (spec/permissions.md §6); `[tid, ak, ts, source]` the delta on that aspect of the commit stamped `ts` whose own writes are `source`'s (spec/crdt.md §2.1: 31 bytes, a session; 32, a commit-form commit's ID; else bad input), one commit per stamp and source on an aspect (spec/commits.md §5 Purge); on `created.0` only `[tid, created.0]` (it names every minting, spec/commits.md §5 Destruction).
 9. `undoes`: `Opt(commit_id)`.
 10. `blind`: 16 random bytes (spec/crypto.md §4 Names, §5 Path entry).

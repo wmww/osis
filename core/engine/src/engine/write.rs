@@ -1035,10 +1035,17 @@ fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osi
 }
 
 /// The write epoch of each thing `writes` touches (spec/wire.md §4 field 7): the read epoch this
-/// node seals its content under now (`Core::seal_epoch`), where it holds one. Only the fork
-/// filter reads it.
-pub(crate) fn write_epochs(core: &Core, writes: &[AspectWrite]) -> BTreeMap<Tid, osis_crypto::Epoch> {
-    writes.iter().map(|w| w.tid).collect::<BTreeSet<_>>().into_iter().filter_map(|t| Some((t, core.seal_epoch(&t)?.0))).collect()
+/// node seals its content under now (`Core::seal_epoch`), where it holds one, by where it derives
+/// from. Only the fork filter reads it.
+pub(crate) fn write_epochs(core: &Core, writes: &[AspectWrite]) -> BTreeMap<Tid, osis_commit::WriteEpoch> {
+    let things: BTreeSet<Tid> = writes.iter().map(|w| w.tid).collect();
+    things
+        .into_iter()
+        .filter_map(|t| {
+            let (epoch, chain) = core.derivation(&t, osis_base::Role::Read, &core.seal_epoch(&t)?.0);
+            Some((t, osis_commit::WriteEpoch { epoch, chain }))
+        })
+        .collect()
 }
 
 impl Engine {

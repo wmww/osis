@@ -82,7 +82,7 @@ prop_compose! {
                 }
             }
         }
-        h.epochs = h.aspects.first().zip(epoch).map(|(a, (n, nonce))| (a.tid, osis_crypto::Epoch::new(n, nonce).unwrap())).into_iter().collect();
+        h.epochs = h.aspects.first().zip(epoch).map(|(a, (n, nonce))| (a.tid, crate::WriteEpoch::random(osis_crypto::Epoch::new(n, nonce).unwrap()))).into_iter().collect();
         h
     }
 }

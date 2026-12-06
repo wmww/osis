@@ -280,9 +280,9 @@ pub struct Header {
     /// The commit's expiry T, wall ms (spec/commits.md §6): every delta of it expires then.
     pub expires: Option<u64>,
     pub aspects: Vec<AspectEntry>,
-    /// The write epoch of each thing written that has one (spec/wire.md §4 field 7): the read
-    /// epoch its writer would encrypt the thing's content under. Read only by the fork filter.
-    pub epochs: std::collections::BTreeMap<Tid, osis_crypto::Epoch>,
+    /// The write epoch of each thing written that has one (spec/wire.md §4 field 7). Read only
+    /// by the fork filter.
+    pub epochs: std::collections::BTreeMap<Tid, WriteEpoch>,
     pub purge: Vec<PurgeItem>,
     pub undoes: Option<CommitId>,
     /// 16 random bytes: a split commit's path keys and a departs mark take it (spec/crypto.md §4
@@ -301,6 +301,23 @@ pub struct Header {
     /// A role commit its signer means to leave a thing with no standing admin (spec/wire.md §4
     /// field 13, bit 1; spec/permissions.md §2 Adminless mark): read only by the writer's check.
     pub adminless: bool,
+}
+
+/// A thing's write epoch (spec/wire.md §4 field 7): the read epoch its writer would encrypt the
+/// thing's content under, named by the random epoch it derives from (itself where random) and
+/// its derivation list (`crate::Hop`s, nearest first, as a section's), the random epoch the last
+/// hop's thing's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WriteEpoch {
+    pub epoch: osis_crypto::Epoch,
+    pub chain: Vec<crate::Hop>,
+}
+
+impl WriteEpoch {
+    /// A random epoch's.
+    pub fn random(epoch: osis_crypto::Epoch) -> WriteEpoch {
+        WriteEpoch { epoch, chain: Vec::new() }
+    }
 }
 
 // ---- encode
@@ -384,10 +401,17 @@ impl Header {
                     let Some(first) = g.first() else { continue };
                     put_array(out, 2 + ASPECT_ITEMS * g.len());
                     put_tid_bytes(out, &first.tid);
-                    put_opt(out, self.epochs.get(&first.tid), |out, e| {
+                    put_opt(out, self.epochs.get(&first.tid), |out, w| {
                         put_array(out, 2);
-                        put_uint(out, e.n());
-                        put_bytes(out, e.nonce());
+                        put_array(out, 2);
+                        put_uint(out, w.epoch.n());
+                        put_bytes(out, w.epoch.nonce());
+                        put_array(out, w.chain.len());
+                        for (t, salt) in &w.chain {
+                            put_array(out, 2);
+                            put_tid_bytes(out, t);
+                            put_bytes(out, salt);
+                        }
                     });
                     g.iter().for_each(|a| put_aspect(out, a));
                 }
@@ -596,7 +620,7 @@ const ASPECT_ITEMS: usize = 6;
 
 /// A thing's group of wire aspects `[tid, Opt(epoch), (ak, lo, hi, by, hash, replaces)+]`: its
 /// write epoch and its entries, the aspects strictly ascending by `ak` (`aspect_order`).
-fn read_group(r: &mut Reader<'_>) -> Result<(Tid, Option<osis_crypto::Epoch>, Vec<AspectEntry>), Error> {
+fn read_group(r: &mut Reader<'_>) -> Result<(Tid, Option<WriteEpoch>, Vec<AspectEntry>), Error> {
     let n = r.array()?;
     if n <= 2 || (n - 2) % ASPECT_ITEMS != 0 {
         return Err(Error::Malformed("aspect group arity"));
@@ -604,13 +628,7 @@ fn read_group(r: &mut Reader<'_>) -> Result<(Tid, Option<osis_crypto::Epoch>, Ve
     let tid = read_tid(r)?;
     let epoch = match r.array()? {
         0 => None,
-        1 => {
-            if r.array()? != 2 {
-                return Err(Error::Malformed("write epoch"));
-            }
-            let (n, nonce) = (r.uint()?, r.fixed::<32>()?);
-            Some(osis_crypto::Epoch::new(n, nonce).map_err(|_| Error::Malformed("write epoch"))?)
-        }
+        1 => Some(read_write_epoch(r)?),
         _ => return Err(Error::Malformed("write epoch")),
     };
     let mut aspects: Vec<AspectEntry> = Vec::new();
@@ -626,10 +644,37 @@ fn read_group(r: &mut Reader<'_>) -> Result<(Tid, Option<osis_crypto::Epoch>, Ve
     Ok((tid, epoch, aspects))
 }
 
+/// A write epoch `[[n, nonce], [[tid, salt]*]]`: its derivation list at most `MAX_CHAIN_DEPTH`
+/// hops, no tid twice, as a section's (spec/wire.md §4).
+fn read_write_epoch(r: &mut Reader<'_>) -> Result<WriteEpoch, Error> {
+    const BAD: Error = Error::Malformed("write epoch");
+    if r.array()? != 2 || r.array()? != 2 {
+        return Err(BAD);
+    }
+    let (n, nonce) = (r.uint()?, r.fixed::<32>()?);
+    let epoch = osis_crypto::Epoch::new(n, nonce).map_err(|_| BAD)?;
+    let hops = r.array()?;
+    if hops > osis_base::format::MAX_CHAIN_DEPTH {
+        return Err(BAD);
+    }
+    let mut chain: Vec<crate::Hop> = Vec::with_capacity(hops);
+    for _ in 0..hops {
+        if r.array()? != 2 {
+            return Err(BAD);
+        }
+        let hop = (read_tid(r)?, r.fixed::<16>()?);
+        if chain.iter().any(|(t, _)| *t == hop.0) {
+            return Err(BAD);
+        }
+        chain.push(hop);
+    }
+    Ok(WriteEpoch { epoch, chain })
+}
+
 /// The groups of an aspect list, by tid strictly ascending (as `read_items` holds other lists'
 /// items by their bytes, which a group's length head would order instead): a repeated chunk of the
 /// list ends the read where it starts.
-fn read_groups(r: &mut Reader<'_>) -> Result<(Vec<AspectEntry>, std::collections::BTreeMap<Tid, osis_crypto::Epoch>), Error> {
+fn read_groups(r: &mut Reader<'_>) -> Result<(Vec<AspectEntry>, std::collections::BTreeMap<Tid, WriteEpoch>), Error> {
     let n = r.array()?;
     let mut out = Vec::with_capacity(n.min(r.remaining() / MIN_GROUP));
     let mut epochs = std::collections::BTreeMap::new();

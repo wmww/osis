@@ -43,7 +43,7 @@ pub(crate) fn sample_header() -> Header {
             replaces: Some(CommitId([8; 32])),
             original_floor: 3,
         }],
-        epochs: [(t(3), osis_crypto::Epoch::new(7, [6; 32]).unwrap())].into(),
+        epochs: [(t(3), crate::WriteEpoch { epoch: osis_crypto::Epoch::new(7, [6; 32]).unwrap(), chain: vec![(t(4), [2; 16]), (t(5), [0; 16])] })].into(),
         purge: vec![],
         undoes: Some(CommitId([4; 32])),
         blind: [5; 16],
@@ -163,8 +163,13 @@ fn header_rejects_malformed() {
         g[6] = bad;
         assert_eq!(osis_base::Classified::class(&mutate(7, groups_of(vec![g]))), osis_base::ErrorClass::BadInput);
     }
-    // a write epoch of another shape
-    for bad in [Value::List(vec![Value::Int(1)]), Value::List(vec![Value::List(vec![Value::Int(1)])]), Value::List(vec![Value::List(vec![Value::Int(1), Value::Bytes(vec![0; 31])])])] {
+    // a write epoch of another shape, or a derivation list naming a thing twice or too long
+    let Value::List(opt) = &group[1] else { unreachable!() };
+    let Value::List(we) = &opt[0] else { unreachable!() };
+    let Value::List(hops) = &we[1] else { unreachable!() };
+    let with_hops = |hs: Vec<Value>| Value::List(vec![Value::List(vec![we[0].clone(), Value::List(hs)])]);
+    let long = (0..=osis_base::format::MAX_CHAIN_DEPTH as u8).map(|i| Value::List(vec![Value::Bytes(t(i).as_bytes().to_vec()), Value::Bytes(vec![0; 16])])).collect();
+    for bad in [Value::List(vec![Value::Int(1)]), Value::List(vec![Value::List(vec![Value::Int(1)])]), Value::List(vec![Value::List(vec![Value::Int(1), Value::Bytes(vec![0; 31])])]), with_hops(vec![hops[0].clone(), hops[0].clone()]), with_hops(long)] {
         let mut g = group.clone();
         g[1] = bad;
         assert_eq!(osis_base::Classified::class(&mutate(7, groups_of(vec![g]))), osis_base::ErrorClass::BadInput);

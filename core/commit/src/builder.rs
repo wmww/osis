@@ -55,7 +55,7 @@ pub struct CommitBuilder {
     pub expires: Option<u64>,
     pub aspects: Vec<AspectWrite>,
     /// The write epoch per thing written (`Header::epochs`); one of a thing not written is left out.
-    pub epochs: BTreeMap<Tid, osis_crypto::Epoch>,
+    pub epochs: BTreeMap<Tid, crate::WriteEpoch>,
     pub purge: Vec<PurgeItem>,
     pub undoes: Option<CommitId>,
     /// The frontier of an explicit lowering, its commit IDs ascending and distinct (spec/permissions.md §5).
@@ -180,7 +180,7 @@ impl CommitBuilder {
             ts: self.ts,
             form: self.form,
             expires: self.expires,
-            epochs: self.epochs.iter().filter(|(t, _)| entries.iter().any(|a| a.tid == **t)).map(|(t, e)| (*t, *e)).collect(),
+            epochs: self.epochs.iter().filter(|(t, _)| entries.iter().any(|a| a.tid == **t)).map(|(t, e)| (*t, e.clone())).collect(),
             aspects: entries,
             purge,
             undoes: self.undoes,
