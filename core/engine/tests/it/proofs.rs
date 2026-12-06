@@ -2,7 +2,6 @@
 //! claim's path judged with the proof's copies taken in as a trial, the guard, and the proven role.
 //! The model: roles-model `paths::proofs` (notes/accounts.md, Models).
 
-use crate::disputes::{admins, fight};
 use crate::flows::{grant_of, people, send_carried, thing_of};
 use osis_base::{Role, Tid};
 use osis_engine::local_peer::LocalPeer;
@@ -20,28 +19,6 @@ fn role_of(proven: &[ProvenThing], t: &Tid) -> Option<Role> {
     proven.iter().find(|p| p.thing == *t).and_then(|p| p.role)
 }
 
-// spec/sync-opens.md §2 (judged with the sides taking them in would record; A proof proves
-// nothing where the reading it is judged on undoes a lowering): b removed a (w) and peer 3
-// holds it; a carries as a copy its own removal of b, stamped earlier (r). Judged beside what
-// peer 3 holds with no side recorded, r leaves w no role and a is t's admin again. Taken in, peer
-// 3 sides with w (held first); the guard denies it too. And the trial keeps nothing.
-#[test]
-fn a_removed_nodes_counter_removal_proves_nothing_spec_sync_opens_2() {
-    let mut f = fight(4);
-    let (t, a, w, r) = (f.t, f.a, f.w.clone(), f.r.clone());
-    send_carried(&mut f.lp, 1, 3, &w);
-    assert_eq!(admins(&f, 3), (false, true));
-    let c = claim(&mut f.lp, 0, &[t]);
-    let copies = f.lp.peers[0].engine.copies_of(&r.iter().map(|x| (*x, t)).collect::<Vec<_>>(), &[a]).unwrap();
-    assert!(!copies.commits.is_empty());
-    let held = f.lp.peers[3].engine.commit_ids();
-    let e = &mut f.lp.peers[3].engine;
-    assert_eq!(role_of(&e.proven(std::slice::from_ref(&c), &Default::default()).unwrap(), &t), None, "its own reading: removed");
-    let p = e.proven(&[c], &copies).unwrap();
-    assert_eq!(role_of(&p, &t), None, "the copy proves nothing");
-    assert_eq!(e.commit_ids(), held, "the trial keeps nothing");
-    assert_eq!(admins(&f, 3), (false, true));
-}
 
 /// Peer 2 makes `t` and `s` (admin peer 2) with `t` holding write on `s` and peer 3 read on `s`,
 /// all spread; then grants peer 0 `on_t` on `t`, which only peer 0 gets: peer 3 reads `s` and
@@ -125,21 +102,6 @@ fn a_cherry_picked_removal_of_the_remover_proves_nothing_spec_sync_opens_2() {
     assert_eq!(role_of(&e.proven(&[c0], &copies).unwrap(), &t), None, "the cherry-picked copy proves nothing");
 }
 
-// spec/sync-opens.md §2 (judged with the sides taking them in would record), roles-model
-// `honest_copies_are_judged_with_the_sides_their_receipt_records`: peer 3 holds b's removal of a
-// (w). Reader e (peer 4) proves [t] carrying a's earlier-stamped removal of b (r), a seed of w.
-// Taken in, peer 3 would side with w (held first), so w stays applied and e's read stands; judged
-// under the trust set as it stands, r voids w, the guard sees w undone, and e proves nothing.
-#[test]
-fn copies_are_judged_with_the_sides_their_receipt_records_spec_sync_opens_2() {
-    let mut f = fight(5);
-    let (t, a, w, r) = (f.t, f.a, f.w.clone(), f.r.clone());
-    send_carried(&mut f.lp, 1, 3, &w);
-    let c4 = claim(&mut f.lp, 4, &[t]);
-    let copies = f.lp.peers[0].engine.copies_of(&r.iter().map(|x| (*x, t)).collect::<Vec<_>>(), &[a]).unwrap();
-    let e = &mut f.lp.peers[3].engine;
-    assert_eq!(role_of(&e.proven(&[c4], &copies).unwrap(), &t), Some(Role::Read));
-}
 
 /// Runs of `Engine::proven`'s judgement since the last `costs::take`.
 fn proven_runs() -> u64 {

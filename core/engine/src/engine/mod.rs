@@ -788,7 +788,6 @@ pub type CommitListeners = Arc<dyn Fn(&Tid) -> bool + Send + Sync>;
 /// are empty or small there).
 pub(crate) struct CoreMark {
     ix: IndexesMark,
-    sides: usize,
     schemas: usize,
     written: usize,
     events: usize,
@@ -948,10 +947,6 @@ pub struct Core {
     /// Page indexes of the cached states kept paged in the store.
     pub pages: HashMap<(Tid, Ak), pages::StatePages>,
     timelines: held::Timelines,
-    /// The sides taken in admin disputes (`crate::sides`), the walk's trust set; `detect`:
-    /// dispute detection is on (after open: a held set loaded again has no arrivals).
-    pub sides: crate::sides::Sides,
-    pub detect: bool,
     /// The running transaction called `touch` (`rollback` drops the caches).
     pub dirty: bool,
     /// The paged maps' key index hash key, derived from the node's seed.
@@ -1374,20 +1369,17 @@ impl Core {
     }
 
     /// Sets whether the held commits `ids`, and what they read through, give by their grant
-    /// writes (`Meta::gives`): the walk applies one, one is the contested write of a dispute told
-    /// here (`sides`), kept on either side so the node can list the dispute and offer the choice
-    /// (spec/permissions.md §5.1 Sides), or a held role commit that gives reads its grant writes
-    /// through an entry it created (`Indexes::read_by`). Every other grant write of the other side
+    /// writes (`Meta::gives`): the walk applies one, or a held role commit that gives reads its
+    /// grant writes through an entry it created (`Indexes::read_by`). Every other grant write
     /// gives nothing here.
     ///
     /// Invariant: what a node keeps is the least set closed under what its kept grant writes are
-    /// read through, so letting go of a commit giving nothing moves no grant write held
-    /// (spec/permissions.md §5.1 What a node keeps), and reads naming each other keep nothing of
+    /// read through, so letting go of a commit giving nothing moves no grant write held, and reads naming each other keep nothing of
     /// themselves (a session writer can reset an entry of its own it has yet to write). Another's
     /// role commit giving nothing is held only while a store entry of it is, charged to its
-    /// bringer (sync's `release`), so what anyone brings that no side here applies is bounded by
-    /// its budget. Its inputs: the walk over held signed commits, the entries held role commits
-    /// create and reset, and the sides, local and carried by nothing on the wire. Its cost: what
+    /// bringer (sync's `release`), so what anyone brings that the walk does not apply is bounded by
+    /// its budget. Its inputs: the walk over held signed commits and the entries held role
+    /// commits create and reset. Its cost: what
     /// `ids` read through, transitively, and their readers.
     pub(crate) fn judge_gives(&mut self, ids: impl IntoIterator<Item = CommitId>) {
         // only a commit `ids` read through can move with them: a reader outside stays as it is
@@ -1398,7 +1390,7 @@ impl Core {
                 todo.extend(self.ix.reads_from.get(&c).into_iter().flatten().copied());
             }
         }
-        let own = |core: &Core, c: &CommitId| core.sides.names(c) || core.timelines.role_commit(c).is_some_and(|rc| (0..rc.ops.len()).any(|i| core.timelines.is_applied(&osis_perm::WriteId(*c, i as u32))));
+        let own = |core: &Core, c: &CommitId| core.timelines.role_commit(c).is_some_and(|rc| (0..rc.ops.len()).any(|i| core.timelines.is_applied(&osis_perm::WriteId(*c, i as u32))));
         let readers = |core: &Core, c: &CommitId| core.ix.read_by.get(c).into_iter().flatten().copied().collect::<Vec<_>>();
         let outside = |core: &Core, y: &CommitId| !down.contains(y) && core.ix.commits.get(y).is_some_and(|m| m.gives());
         // the least fixed point over `down`, from what gives there by itself or by a reader outside
@@ -1628,12 +1620,6 @@ impl Core {
         osis_base::costs::paused(|| osis_perm::uncounted(|| memo::unrecorded(|| self.timelines.behind(self, ids))))
     }
 
-    /// The walk to change in place (`sides`), brought up to the held set first.
-    pub(crate) fn timelines_mut(&mut self) -> &mut held::Timelines {
-        self.update_timelines();
-        &mut self.timelines
-    }
-
     /// Gives the walk the held set's changes since it last took them: what moved, or `None`
     /// when nothing was touched.
     fn walk_held(&mut self) -> Option<osis_perm::Changed> {
@@ -1652,11 +1638,7 @@ impl Core {
     pub fn update_timelines(&mut self) {
         let _s = osis_base::costs::span("timelines");
         if let Some(changed) = self.walk_held() {
-            let detect = self.detect.then(|| changed.clone());
             self.timelines_changed(changed);
-            if let Some(c) = detect {
-                crate::sides::after_update(self, &c);
-            }
         }
     }
 
@@ -1680,7 +1662,6 @@ impl Core {
         self.closure_follow.committed();
         self.ix.commit();
         self.schemas.commit();
-        self.sides.commit();
         self.waits.retake_committed();
         self.written.clear();
         self.reach_log.clear();
@@ -1705,7 +1686,6 @@ impl Core {
         debug_assert!(!self.ix.held.is_touched(), "a mark with the walk behind the held set");
         CoreMark {
             ix: self.ix.mark(),
-            sides: self.sides.mark(),
             schemas: self.schemas.mark(),
             written: self.written.len(),
             events: self.events.queued(),
@@ -1741,7 +1721,6 @@ impl Core {
         let stale = (&self.stale_things, &self.stale_authors, &self.stale_under, &self.stale_commits, self.stale_all);
         [
             ("indexes", self.ix.mark() != m.ix),
-            ("sides", self.sides.journaled() > m.sides),
             ("schemas", self.schemas.mark() != m.schemas),
             ("written", self.written.len() != m.written),
             ("events", self.events.queued() != m.events),
@@ -1764,13 +1743,11 @@ impl Core {
         .collect()
     }
 
-    /// Undoes every change to the indexes, the sides, the queued events and the work lists of the
+    /// Undoes every change to the indexes, the queued events and the work lists of the
     /// running transaction since `m`, and drops every cache (they stay when nothing was changed:
     /// a failed read keeps them). The timelines follow the restored held set. Each field's class
     /// is listed in `rollback_classes`.
     pub(crate) fn rollback_to(&mut self, m: CoreMark) {
-        let sides_back = self.sides.journaled() > m.sides;
-        self.sides.rollback_to(m.sides);
         if self.changed_since(&m) {
             // the node closure's follower, if it acted on what goes back (`sync::units::Follow`)
             self.closure_follow.rolled_back();
@@ -1793,9 +1770,6 @@ impl Core {
         // walk's undo of the transaction's moves (its stamps are undoable)
         memo::undoing(|| {
             self.walk_held();
-            if sides_back {
-                crate::sides::restored(self);
-            }
         });
         (self.stale_things, self.stale_authors, self.stale_under, self.stale_commits, self.stale_all) = m.stale;
         self.events.truncate(m.events);
@@ -1820,10 +1794,9 @@ impl Core {
     #[cfg_attr(not(debug_assertions), allow(dead_code))]
     fn rollback_classes(c: &Core) -> String {
         let Core {
-            // restored to the mark: journaled (`ix`, `sides`, `schemas`; `timelines` follows `ix.held`)
+            // restored to the mark: journaled (`ix`, `schemas`; `timelines` follows `ix.held`)
             // or copied or cut back to its length
             ix: _,
-            sides: _,
             schemas: _,
             timelines: _,
             events: _,
@@ -1982,7 +1955,6 @@ impl Core {
             // set outside transactions: identity, configuration, node-sync's settings; checked
             // unchanged by every transaction (the value below, `Engine::run`)
             id,
-            detect,
             key_salt,
             addenda_on,
             skip_writer_rules,
@@ -2039,7 +2011,7 @@ impl Core {
         format!(
             "{:?}",
             (
-                (id.tid(), detect, key_salt, addenda_on, skip_writer_rules, leave_adminless),
+                (id.tid(), key_salt, addenda_on, skip_writer_rules, leave_adminless),
                 (commits_watched, refs_watched, commit_listeners.is_some(), forge_bad, keep_bodies, list_bound, sourced_elsewhere, kept_at_readers.iter().collect::<Vec<_>>(), found.chains()),
                 (actors(&mut link_keys.keys()), actors(&mut held_link_keys.keys()), followed_links.all()),
             )
@@ -2178,8 +2150,6 @@ impl Core {
             held_fates: memo::Cutoff::new("sync: held fate"),
             pages: HashMap::new(),
             timelines: held::Timelines::default(),
-            sides: crate::sides::Sides::default(),
-            detect: false,
             stale_things: BTreeSet::new(),
             stale_authors: BTreeSet::new(),
             addenda_on: true,
@@ -2509,8 +2479,6 @@ impl Core {
     pub(crate) fn take_meta(&mut self, id: &CommitId) -> Option<Meta> {
         let m = self.ix.commits.remove(id)?;
         self.ix.held.touch_commit(*id);
-        // the sides taken in its disputes go with it
-        crate::sides::forget_commit(self, id);
         osis_base::costs::count("meta: parts indexed", m.view.aspects.len() as u64);
         self.note_kept(id, &m);
         let had = missing_of(&m);
@@ -3098,7 +3066,6 @@ impl Engine {
             index::write_all(tx)
         })?;
         e.bootstrap()?;
-        e.start_detection();
         Ok(e)
     }
 
@@ -3405,7 +3372,7 @@ impl Engine {
                 }
                 let persisted = {
                     let _s = osis_base::costs::span("tx: persist index");
-                    then(then(r, || crate::sides::persist(&mut tx)), || index::persist(&mut tx))
+                    then(r, || index::persist(&mut tx))
                 };
                 match persisted {
                     Ok(v) => {
@@ -3776,14 +3743,7 @@ impl Engine {
             // continued at open saved for the next
             self.run(|_| Ok(()))?;
         }
-        self.start_detection();
         Ok(())
-    }
-
-    /// Dispute detection on, once the store is loaded (`crate::sides`): what arrives from here
-    /// on may raise one.
-    fn start_detection(&mut self) {
-        self.core.detect = true;
     }
 }
 

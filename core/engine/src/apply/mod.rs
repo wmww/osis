@@ -2237,7 +2237,6 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
     {
         tx.core.hlc.observe(ts);
     }
-    crate::sides::load(tx)?;
     let created = tx.scan_rows(records::CREATED, |_, v| {
         let lim = osis_base::Limits::new(8, v.len());
         osis_base::decode(&v, &lim).ok().and_then(|v| CreationRecord::from_value(&v)).ok_or(Error::Corrupt("creation record"))

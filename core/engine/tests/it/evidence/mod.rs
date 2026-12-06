@@ -184,11 +184,10 @@ fn assert_agrees_run(name: &str, w: &World) -> Run {
     r
 }
 
-// ---- the family, story and random worlds ----
+// ---- the family and random worlds ----
 
 /// The quick check (a property): every 291st family world (the model's default slice: 106 worlds
-/// over the three `Shape::mint` values), then roles-model's story world of seed 0 under each of the
-/// six unit crossings.
+/// over the three `Shape::mint` values).
 #[test]
 #[ignore = "property"]
 fn the_derivation_agrees_with_the_model_plain_spec_permissions_4() {
@@ -198,28 +197,14 @@ fn the_derivation_agrees_with_the_model_plain_spec_permissions_4() {
     }
     eprintln!("copies {}", r.copies);
     assert!(r.copies > 1000, "copies {}", r.copies);
-    for u in 0..hm::STORY_UNITS {
-        let sim = paths::random_world(0, &Rules::fixed());
-        let w = hm::story_world(&sim, u);
-        let r = differ(&w);
-        assert!(r.differ.is_empty(), "story units {u}: {} disagreements, first: {}", r.differ.len(), r.differ[0]);
-        eprintln!("story units {u}: {} comparisons with copies", r.copies);
-    }
 }
 
-// Interim (issues/engine-evidence-trails-model.md, Key hops): a story
-// world with a grant write on a key hop or a commit signed by a key other than its signer's own (moves 54, 55) is
-// the model's alone
-fn other_keys(sim: &paths::Sim) -> bool {
-    (0..sim.w.commits.len()).any(|j| sim.w.key_write(j) || sim.w.commits[j].key != paths::own_key(sim.w.commits[j].signer))
-}
 
-/// Random worlds (junk, hostile paths, two-holder removals, retags), story worlds under the six
-/// crossings, a family slice: `n` random seeds and `story` story seeds from `OSIS_HELD_START`, a
-/// thread per core.
-fn search(family_step: usize, random_worlds: u64, story: u64) {
+/// Random worlds (junk, hostile paths, two-holder removals, retags) and a family slice: `n`
+/// random seeds from `OSIS_HELD_START`, a thread per core.
+fn search(family_step: usize, random_worlds: u64) {
     let start = std::env::var("OSIS_HELD_START").ok().filter(|v| !v.is_empty()).map_or(0, |v| v.parse::<u64>().expect("OSIS_HELD_START is a decimal u64"));
-    eprintln!("evidence derivation: random seeds {start}..{}, story seeds {start}..{}", start + random_worlds, start + story);
+    eprintln!("evidence derivation: random seeds {start}..{}", start + random_worlds);
     type Job = Box<dyn Fn() -> Run + Sync>;
     let mut jobs: Vec<(String, Job)> = vec![];
     for i in (0..hm::FAMILY).step_by(family_step) {
@@ -227,20 +212,6 @@ fn search(family_step: usize, random_worlds: u64, story: u64) {
     }
     for seed in start..start + random_worlds {
         jobs.push((format!("random seed {seed}"), Box::new(move || differ(&hm::random(seed, 14)))));
-    }
-    for seed in start..start + story {
-        for u in 0..hm::STORY_UNITS {
-            jobs.push((
-                format!("story seed {seed} units {u}"),
-                Box::new(move || {
-                    let sim = paths::random_world(seed, &Rules::fixed());
-                    if other_keys(&sim) {
-                        return Run::default();
-                    }
-                    differ(&hm::story_world(&sim, u))
-                }),
-            ));
-        }
     }
     let bad = std::sync::Mutex::new(vec![]);
     let total = std::sync::Mutex::new(Run::default());
@@ -261,12 +232,12 @@ fn search(family_step: usize, random_worlds: u64, story: u64) {
     assert!(r.copies > jobs.len(), "copies {}", r.copies);
 }
 
-/// Full size (`OSIS_FULL=1`): every 17th family world, 1500 random and 60 story seeds; the
+/// Full size (`OSIS_FULL=1`): every 17th family world and 1500 random seeds; the
 /// gate's a tenth of the seeds and every 97th family world.
 #[test]
 #[ignore = "property"]
 fn the_derivation_agrees_with_the_model_large_spec_permissions_4() {
     let full = osis_base::testenv::u64_var("OSIS_FULL") == Some(1);
-    search(if full { 17 } else { 97 }, osis_base::testenv::large_n(1500), osis_base::testenv::large_n(60));
+    search(if full { 17 } else { 97 }, osis_base::testenv::large_n(1500));
 }
 

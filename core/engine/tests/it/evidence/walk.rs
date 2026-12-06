@@ -122,8 +122,8 @@ struct Node {
 }
 
 impl Node {
-    fn new(w: &World, held: &[Commit], trust: BTreeSet<WriteId>, unit: &[u8]) -> Node {
-        let paths = Paths::evaluate(&w.holders(), trust, held);
+    fn new(w: &World, held: &[Commit], unit: &[u8]) -> Node {
+        let paths = Paths::evaluate(&w.holders(), held);
         let mut ev = Evidence::new();
         ev.add_sid(tid(D));
         for &t in unit {
@@ -195,13 +195,11 @@ fn verdicts(w: &World, p: &Paths, unit: &[u8], ids: Option<&BTreeMap<WriteId, Wr
 
 /// The writer holds everything; D's reader holds D's bodies and the copies the writer's derivation
 /// requires: each body judged alike. Returns the required copies and the writer's verdicts.
-fn reader_agrees(w: &World, unit: &[u8], trust: &[WriteId]) -> (BTreeSet<CopyId<CommitId, Tid>>, BTreeMap<WriteId, String>) {
-    let trust: BTreeSet<WriteId> = trust.iter().copied().collect();
-    let writer = Node::new(w, &w.commits, trust.clone(), unit);
+fn reader_agrees(w: &World, unit: &[u8]) -> (BTreeSet<CopyId<CommitId, Tid>>, BTreeMap<WriteId, String>) {
+    let writer = Node::new(w, &w.commits, unit);
     let req = writer.required();
     let (held, ids) = reader_set(w, unit, &req);
-    let rtrust = trust.iter().filter_map(|t| ids.get(t).copied()).collect();
-    let reader = Node::new(w, &held, rtrust, unit);
+    let reader = Node::new(w, &held, unit);
     let wv = verdicts(w, &writer.paths, unit, None);
     let rv = verdicts(w, &reader.paths, unit, Some(&ids));
     assert_eq!(wv, rv, "required {req:?}");
@@ -214,7 +212,7 @@ fn reader_agrees(w: &World, unit: &[u8], trust: &[WriteId]) -> (BTreeSet<CopyId<
 /// Verdicts of a reader holding D's bodies and `copies`.
 fn reader_verdicts(w: &World, unit: &[u8], copies: &BTreeSet<CopyId<CommitId, Tid>>) -> BTreeMap<WriteId, String> {
     let (held, ids) = reader_set(w, unit, copies);
-    verdicts(w, &Paths::evaluate(&w.holders(), BTreeSet::new(), &held), unit, Some(&ids))
+    verdicts(w, &Paths::evaluate(&w.holders(), &held), unit, Some(&ids))
 }
 
 fn valid() -> String {
@@ -238,7 +236,7 @@ fn a_reader_holding_the_bodies_and_the_required_copies_judges_as_the_writer_spec
     let rm = w.set(5, X, A, K, None, &[ck, gz]);
     let rg = w.set(7, X, A, K, Some(Role::Write), &[]);
     let ck2 = w.content(8, K, &[A], D);
-    let (req, wv) = reader_agrees(&w, &[D], &[]);
+    let (req, wv) = reader_agrees(&w, &[D]);
     let a = tid(A);
     let want: BTreeSet<_> = [gk, gz, rm, rg].into_iter().map(|c| (c, a)).collect();
     assert_eq!(req, want);
@@ -254,23 +252,6 @@ fn a_reader_holding_the_bodies_and_the_required_copies_judges_as_the_writer_spec
     }
 }
 
-/// The same world under a trust set (the node trusts K's grant to Z, which the removal drops): the
-/// derivation reads no trust (evidence is a function of the held commits), and a reader trusting
-/// the same write and holding D's bodies and the copies judges D as the writer; the copies are the
-/// same as with no trust set.
-#[test]
-fn a_trust_set_moves_no_evidence_and_the_reader_under_it_judges_as_the_writer_spec_permissions_4() {
-    let mut w = World::new(&[(X, A), (Y, D)]);
-    w.set(1, Y, D, A, Some(Role::Write), &[]);
-    w.set(1, X, A, K, Some(Role::Admin), &[]);
-    let gz = w.set(2, K, A, Z, Some(Role::Write), &[]);
-    let cz = w.content(3, Z, &[A], D);
-    w.set(5, X, A, K, None, &[]);
-    let (plain, pv) = reader_agrees(&w, &[D], &[]);
-    let (trusted, tv) = reader_agrees(&w, &[D], &[WriteId(gz, 0)]);
-    assert_eq!(plain, trusted);
-    assert!(pv.contains_key(&WriteId(cz, 0)) && tv.contains_key(&WriteId(cz, 0)));
-}
 
 /// A path of three hops with churn: Z writes D along [B, A] (Z on B, B on A, A on D); Y lowers A on
 /// D (to read) and grants it write again, X removes B on A and grants it again, between Z's writes:
@@ -289,7 +270,7 @@ fn a_longer_path_with_churn_on_each_grant_spec_permissions_4() {
     w.content(6, Z, &[B, A], D);
     w.set(7, Y, D, A, Some(Role::Write), &[]);
     w.content(8, Z, &[B, A], D);
-    let (req, wv) = reader_agrees(&w, &[D], &[]);
+    let (req, wv) = reader_agrees(&w, &[D]);
     let things: BTreeSet<Tid> = req.iter().map(|c| c.1).collect();
     assert_eq!(things, BTreeSet::from([tid(A), tid(B)]));
     assert_eq!(req.len(), 4);
@@ -309,33 +290,15 @@ fn a_split_commits_part_on_another_thing_is_neither_held_nor_required_spec_permi
     let gb = w.set(1, Y, B, K, Some(Role::Write), &[]);
     let split = w.push(2, K, vec![content_part(&[A], D), content_part(&[B], E)]);
     w.set(3, Y, B, K, None, &[]);
-    let (req, wv) = reader_agrees(&w, &[D], &[]);
+    let (req, wv) = reader_agrees(&w, &[D]);
     assert_eq!(req, BTreeSet::from([(ga, tid(A))]));
     assert_eq!(wv[&WriteId(split, 0)], valid());
     // E's reader: the derivation for E's unit (sid D's actor reused, unit E)
-    let (req_e, ve) = reader_agrees(&w, &[E], &[]);
+    let (req_e, ve) = reader_agrees(&w, &[E]);
     assert!(req_e.contains(&(gb, tid(B))) && !req_e.contains(&(ga, tid(A))), "{req_e:?}");
     assert!(ve[&WriteId(split, 1)].contains("Invalid"), "{ve:?}");
 }
 
-/// A node trusting a write no chain gives authority (Z, a writer, removing K on A): the walk leaves
-/// it void, so it moves no verdict. Under E1 it is a copy (a grant write on K's path grant, whatever
-/// its validity), with its own evidence (X's grant to Z), and the reader holding them, trusting it
-/// too, judges as the writer: trust never reaches evidence.
-#[test]
-fn a_trusted_void_write_on_a_path_grant_is_a_copy_and_moves_no_verdict_spec_permissions_4() {
-    let mut w = World::new(&[(X, A), (Y, D)]);
-    w.set(1, Y, D, A, Some(Role::Write), &[]);
-    let gk = w.set(1, X, A, K, Some(Role::Write), &[]);
-    let gz = w.set(1, X, A, Z, Some(Role::Write), &[]);
-    let junk = w.set(2, Z, A, K, None, &[]);
-    let ck = w.content(3, K, &[A], D);
-    let (req, wv) = reader_agrees(&w, &[D], &[WriteId(junk, 0)]);
-    assert_eq!(req, BTreeSet::from([(gk, tid(A)), (gz, tid(A)), (junk, tid(A))]));
-    assert_eq!(wv[&WriteId(ck, 0)], valid());
-    let p = Paths::evaluate(&w.holders(), BTreeSet::from([WriteId(junk, 0)]), &w.commits);
-    assert!(p.void_trusted().contains(&WriteId(junk, 0)));
-}
 
 /// Finding 9 under the walk: X removes K and Q from A in one commit; K writes D through [A]. D's
 /// evidence holds the removal (on K's grant) and every write on the grants it writes, the creation
@@ -353,7 +316,7 @@ fn f9_a_removal_of_two_holders_brings_both_creations_under_the_walk_spec_permiss
     let fr = Some(Arc::new(List::new([(tid(D), ck)])));
     let rm = w.push(5, X, vec![grant_part(&[], A, K, None, fr.clone()), grant_part(&[], A, Q, None, fr)]);
     let ck2 = w.content(6, K, &[A], D);
-    let (req, wv) = reader_agrees(&w, &[D], &[]);
+    let (req, wv) = reader_agrees(&w, &[D]);
     let a = tid(A);
     assert_eq!(req, BTreeSet::from([(gk, a), (gq, a), (rm, a)]));
     assert_eq!(wv[&WriteId(ck, 0)], format!("{:?}", Some(Content::Valid(osis_perm::paths::By::Listed))));

@@ -196,7 +196,7 @@ impl crate::Engine {
             }
         }
         let recs = records(&self.core);
-        let full = Paths::evaluate(&recs, BTreeSet::new(), &walk);
+        let full = Paths::evaluate(&recs, &walk);
         for t in &things {
             let req: BTreeSet<CopyId<CommitId, Tid>> = ev.required(t).map(|r| r.keys().copied().collect()).unwrap_or_default();
             let req_back: BTreeSet<CopyId<CommitId, Tid>> = back.required(t).map(|r| r.keys().copied().collect()).unwrap_or_default();
@@ -204,7 +204,7 @@ impl crate::Engine {
                 return Ok(Some(format!("{t:?}: copies taken in reverse order give {req_back:?}, in order {req:?}")));
             }
             let (held, ids) = reader_set(&walk, t, &req);
-            let reader = Paths::evaluate(&recs, BTreeSet::new(), &held);
+            let reader = Paths::evaluate(&recs, &held);
             for c in &walk {
                 for (i, p) in c.parts.iter().enumerate().filter(|(_, p)| p.on == *t) {
                     let w = WriteId(c.id, i as u32);

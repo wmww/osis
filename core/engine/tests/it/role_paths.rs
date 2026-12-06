@@ -202,14 +202,13 @@ fn every_stated_role_path_is_a_chain_of_held_grants_spec_wire_4() {
 
 /// A walk afresh (`osis_perm::paths::Paths::evaluate`, notes/perm-paths.md) over the role commits
 /// engine `e` holds: each grant write a part along the path its commit states for its target (its
-/// value and frontier as `e`'s timeline reads them); `e`'s trust set; records for every thing
+/// value and frontier as `e`'s timeline reads them); records for every thing
 /// named. With each part's ID in `e`'s timeline and its target.
 pub(crate) fn walk_afresh(e: &osis_engine::Engine) -> (osis_perm::paths::Paths, BTreeMap<osis_perm::WriteId, (osis_perm::WriteId, Tid)>) {
     use osis_perm::paths::{Commit, GrantWrite, Part, PartKind};
     let mut commits = Vec::new();
     let mut ids = BTreeMap::new();
     let mut named: std::collections::BTreeSet<Tid> = std::collections::BTreeSet::new();
-    let mut trust = std::collections::BTreeSet::new();
     for id in e.commit_ids() {
         let Some(h) = e.header(&id) else { continue };
         if h.kind != osis_commit::Kind::Role {
@@ -229,9 +228,6 @@ pub(crate) fn walk_afresh(e: &osis_engine::Engine) -> (osis_perm::paths::Paths, 
                 for (w, c, op) in ops {
                     named.extend(op.holder.thing());
                     let nid = osis_perm::WriteId(id, parts.len() as u32);
-                    if tl.trust().contains(&w) {
-                        trust.insert(nid);
-                    }
                     ids.insert(nid, (w, t));
                     // A1's single list: each commit in the leaf of every thing it writes
                     let frontier = c.frontier.as_ref().map(|f| {
@@ -257,7 +253,7 @@ pub(crate) fn walk_afresh(e: &osis_engine::Engine) -> (osis_perm::paths::Paths, 
             todo.push(a);
         }
     }
-    (osis_perm::paths::Paths::evaluate(&records, trust, &commits), ids)
+    (osis_perm::paths::Paths::evaluate(&records, &commits), ids)
 }
 
 /// Where engine `e`'s timeline differs from `walk_afresh`: each grant write whose applied/not

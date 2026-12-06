@@ -613,9 +613,6 @@ impl<K: Clone, V: Clone> Clone for Now<K, V> {
 }
 
 impl<K: Ord, V: Clone> Now<K, V> {
-    fn clear(&mut self) {
-        *self = Now::default();
-    }
     /// Keeps the answers `keep` says still hold.
     fn retain(&mut self, keep: impl Fn(&K, &V) -> bool) {
         if let Ok(m) = self.0.get_mut() {
@@ -683,9 +680,6 @@ impl TlStamps {
     }
     fn read_all(&self) {
         self.all().into_iter().for_each(Stamps::read_all);
-    }
-    fn wrote_all(&self) {
-        self.all().into_iter().for_each(Stamps::wrote_all);
     }
 }
 
@@ -941,21 +935,6 @@ impl Timelines {
         c
     }
 
-    /// The timeline changed by `f` in a way that may move any thing's (a trust set switched):
-    /// every read moves and `keyless` is judged anew.
-    pub fn change<T>(&mut self, f: impl FnOnce(&mut osis_perm::Timeline) -> T) -> T {
-        self.stamps.wrote_all();
-        self.ways.clear();
-        self.roles.clear();
-        let out = f(&mut self.of);
-        self.keyless = Arc::new(crate::rotation::members::keyless_in(&self.of));
-        out
-    }
-
-    /// The timeline for a reading that changes it and puts it back (`Timeline::disputes`).
-    pub fn aside(&mut self) -> &mut osis_perm::Timeline {
-        &mut self.of
-    }
 }
 
 /// `from` and everything `next` (pushing the next steps from a thing) leads to, transitively.

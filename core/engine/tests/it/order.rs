@@ -14,11 +14,7 @@
 //! `node_checks` against the node holding the same commits and keeping every body, and against
 //! held-model (`held.rs`), the engine-independent reference; also reopened after every ingest
 //! (`reopens_alike`) and, for parts away, given only what its snapshots leave uncovered
-//! (`covered_away`). Every node takes the walk's side in each admin dispute it detected before
-//! every judgment, after every ingest included (`disputes::walk_sides`): a default side is first
-//! received, so it may rightly differ by arrival order (spec/permissions.md §5.1: alike under the
-//! same trust set). Seeds run on a
-//! thread per core. The scripted tests below are minimal reproducers, checked in named orders.
+//! (`covered_away`). Seeds run on a thread per core. The scripted tests below are minimal reproducers, checked in named orders.
 
 use crate::common;
 use common::*;
@@ -103,11 +99,6 @@ pub(crate) enum Step {
     Send { from: usize, to: usize, back: u8 },
     /// Time passes (`who`: one peer's clock, else every one).
     Advance { who: Option<usize>, ms: u64 },
-    /// Every peer takes the walk's side in each admin dispute it detected (`disputes::walk_sides`),
-    /// as every judged node does: `settled`'s compactions are then made under the judged nodes'
-    /// trust set (spec/overview.md Determinism: reads are a function of the data and the
-    /// trust set).
-    WalkSides,
     /// No commit: the commits made so far are a held set of their own (`held_sets`), a node that
     /// synced here and heard nothing after. `generate` puts one after an emphasis's start, so
     /// what the start reaches is judged whatever later steps do to it.
@@ -1284,12 +1275,6 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
                 }
                 None
             }
-            Step::WalkSides => {
-                for p in &mut lp.peers {
-                    crate::disputes::walk_sides(p);
-                }
-                None
-            }
             Step::HeldHere => {
                 own_sets.push((0..packs.len()).collect());
                 None
@@ -1759,7 +1744,6 @@ fn oracle(played: &Played, held: &[usize]) -> Oracle {
     }
     p.tick().unwrap();
     pass_end(&mut p);
-    crate::disputes::walk_sides(&mut p);
     // a purge drops at this node too: what one that fell left missing comes back as anywhere
     fetch_missing(&mut p, played, held);
     let now = shown(&mut p, &played.things);
@@ -1968,25 +1952,20 @@ fn node_checks(p: &mut Peer, played: &Played, o: &Oracle) -> Result<(), String> 
     let_go_alike(p, played)
 }
 
-/// spec/permissions.md §5.1 What a node keeps: another's role commit giving nothing here is let
-/// go (`release_entry`, as sync does once no entry keeps it) and nothing read moves with it: the
-/// node shows and lists the disputes it did, so what it keeps of another side (a dispute's
-/// contested write) is all its reading needs, whoever wrote the rest.
+/// Another's role commit giving nothing here is let go (`release_entry`, as sync does once no
+/// entry keeps it) and nothing read moves with it: what the node keeps is all its reading needs,
+/// whoever wrote the rest.
 fn let_go_alike(p: &mut Peer, played: &Played) -> Result<(), String> {
     let idle: Vec<CommitId> = p.engine.commit_ids().into_iter().filter(|c| p.engine.header(c).is_some_and(|h| h.kind.is_role()) && !p.engine.gives(c)).collect();
     if idle.is_empty() {
         return Ok(());
     }
-    let (shows, listed) = (shown(p, &played.things), crate::disputes::listed(p));
+    let shows = shown(p, &played.things);
     for c in &idle {
         p.engine.release_entry(c).unwrap();
     }
     if let Some(d) = shown_differs(&shows, &shown(p, &played.things), &|_| false) {
         return Err(format!("letting go of role commits giving nothing ({}) moved a read: {d}", idle.len()));
-    }
-    let now = crate::disputes::listed(p);
-    if now != listed {
-        return Err(format!("letting go of role commits giving nothing moved the disputes:\n  want {listed:?}\n  got  {now:?}"));
     }
     Ok(())
 }
@@ -2023,7 +2002,6 @@ fn covered_away(played: &Played, o: &Oracle) -> Result<usize, String> {
         received(&mut full, &pk.bytes, pk.blobs.clone());
     }
     full.reexamine().unwrap();
-    crate::disputes::walk_sides(&mut full);
     let snaps: Vec<(CommitId, Tid, Ak)> = full.engine.commit_ids().iter().filter_map(|c| full.engine.header(c).filter(|h| h.kind.is_compaction()).map(|h| h.aspects.iter().map(|a| (*c, a.tid, a.ak.clone())).collect::<Vec<_>>())).flatten().collect();
     let mut packs = played.packs.clone();
     let (mut order, mut ais, mut left) = (Vec::new(), BTreeMap::new(), 0);
@@ -2172,13 +2150,10 @@ fn ingest(played: &Played, p: &mut Peer, m: Move) {
     }
 }
 
-/// What a judged node does after every ingest and clock move: takes the walk's side in each
-/// dispute it detected (`disputes::walk_sides`), so its trust set is empty wherever it is judged
-/// (spec/permissions.md §5.1), and runs sync's covered drops (`drop_covered`; `drops` first notes
+/// What a judged node does after every ingest and clock move: runs sync's covered drops (`drop_covered`; `drops` first notes
 /// the parts it holds other than whole, `held::Drops::before`, so held-model judges each drop by
 /// the part as it was just before).
 fn settle(played: &Played, p: &mut Peer, drops: Option<&std::cell::RefCell<crate::held::Drops>>) {
-    crate::disputes::walk_sides(p);
     if let Some(d) = drops {
         d.borrow_mut().before(&p.engine);
     }
@@ -2584,7 +2559,6 @@ fn explain(played: &Played, held: &[usize], p: &mut Peer, what: &str) {
     }
     o.clock.set(p.engine.now());
     o.tick().unwrap();
-    crate::disputes::walk_sides(&mut o);
     fetch_missing(&mut o, played, held);
     let (a, b) = (p.engine.index_digest(), o.engine.index_digest());
     let mut out = format!("index differences ({what}), node at {:?}:\n", p.engine.now());
@@ -3980,8 +3954,6 @@ fn settled(mut h: Vec<Step>) -> Vec<Step> {
     h.push(Advance { who: None, ms: 3 * HOUR });
     sync(&mut h);
     sync(&mut h);
-    h.push(WalkSides);
-    sync(&mut h);
     // holds first: a node that dropped a strong while invalid holds the thing it brings in, so
     // that thing's compactions count when they arrive
     for t in 0..12 {
@@ -4626,25 +4598,6 @@ fn keep_for_d_named(h: &[Step]) -> (usize, usize) {
     (judged, later)
 }
 
-// spec/permissions.md §5.1 (Trust set): 2 removes 0's record grant on G while 0, not having seen
-// it, lowers 2 to read. A node given 0's write first trusts it (its default side) until it takes
-// the walk's side; held-model has no trust set, so every delivery takes the walk's side before
-// each judgment, held-model's after every ingest included.
-#[test]
-fn judged_under_the_walks_side_after_every_ingest_spec_permissions_5_1() {
-    use Step::*;
-    let h = vec![RemoveFlow { by: 2, t: 0, holder: 0, lower: false }, Lower { by: 0, t: 0, holder: 2, at: 4, to_read: true }];
-    let played = play(0, &h);
-    let played = Played { model: Some(std::sync::Arc::new((crate::held::History::new(&played.packs), Default::default()))), ..played };
-    let n = played.packs.len();
-    let (mut disputes, mut differs) = (0, None);
-    deliver_with(&played, &(0..n).rev().collect::<Vec<_>>(), None, None, None, &mut |p| {
-        disputes += crate::disputes::walk_sides(p);
-        differs = differs.take().or_else(|| model_differs(p, &played, None, false));
-    });
-    assert!(disputes > 0, "a dispute");
-    assert_eq!(differs, None);
-}
 
 // The harness's covered-drop check (`held::compare`, spec/commits.md §5 Keep at least) catches a
 // node dropping bodies in history: three kept register writes, then a snapshot covering them; the
@@ -4972,11 +4925,9 @@ fn record_after_a_waiting_role_commit_applies_fetches_its_thrown_out_part_spec_c
 }
 
 // The order harness's parts-away node (`covered_away`) leaves out what the keep-everything node's
-// snapshots cover, judged on the walk's side of the admin dispute the history makes, as every node
-// checked is (`disputes::walk_sides`): on its default side a snapshot valid there covered a write
-// that the walk's side reads, so the fresh node read the older value.
+// snapshots cover, in a history with two admins' lowerings of each other.
 #[test]
-fn covered_away_judged_on_the_walks_side() {
+fn covered_away_with_two_admins_lowering_each_other() {
     use Step::*;
     let h = vec![Mixed { by: 0, t: 0, op: 17, k: 0, v: 8 }, Mixed { by: 2, t: 0, op: 18, k: 2, v: 1 }, Aim(Box::new(Compact { by: 2, t: 0, op: 24 })), Aim(Box::new(RemoveFlow { by: 1, t: 1, holder: 0, lower: false })), Aim(Box::new(Setting { by: 2, t: 0, op: 18, rule: 3 })), Aim(Box::new(SetGrant { by: 0, t: 7, holder: 2, role: Some(Role::Read) })), Aim(Box::new(Nested { by: 0, other: 1, t: 1, k: 2, text: true, compact: true, also: true })), RecordOnly { by: 2, admin: None }];
     check(0, &h, Cfg { away: true, ..NAMED }).unwrap();

@@ -6,8 +6,7 @@
 //! actors in cycles (a peer reading G only through them leaves the last), a rotator lacking a
 //! role's secret, and an admin acting while some departures are withheld from it. Forgers and
 //! vandals are hostile: their nodes act no more, and an honest admin removes them (and the
-//! actors they are mint admin of) before settling, the re-key from their lockouts. Every node
-//! settles under the walk's side of each admin dispute. The seed picks an emphasis (seed mod 4:
+//! actors they are mint admin of) before settling, the re-key from their lockouts. The seed picks an emphasis (seed mod 4:
 //! forks, departures, forgeries, cycles); every feature stays on its own draws.
 
 #![allow(clippy::unwrap_used)]
@@ -707,7 +706,7 @@ fn invalid_rotations(run: &Run) -> bool {
 fn settle(run: &mut Run, seed: u64, rotate: bool) {
     run.lp.sync_all().unwrap();
     for _ in 0..16 {
-        let mut n = walk_sides(run);
+        let mut n = 0;
         let concurrent = run.rng.next(2) == 0;
         for p in 0..N {
             for t in run.all() {
@@ -740,14 +739,6 @@ fn settle(run: &mut Run, seed: u64, rotate: bool) {
         }
     }
     panic!("seed {seed}: no fixpoint in 16 rounds");
-}
-
-/// Every peer takes the walk's side in each admin dispute it holds, as its user choosing it
-/// would: a default side is the first received (a party sides with its own removal), and only
-/// nodes under one trust set must read alike (spec/permissions.md §5.1); forks are permanent, so
-/// the property is checked within the walk's side. How many sides changed.
-fn walk_sides(run: &mut Run) -> usize {
-    (0..N).map(|p| run.lp.peers[p].engine.take_walk_sides()).sum()
 }
 
 /// Whether peer `d` may read role `r` of actor `t` in peer `at`'s rosters: a holder of it for

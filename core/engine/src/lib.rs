@@ -18,7 +18,6 @@ pub mod per_unit;
 pub mod local_peer;
 pub mod retention;
 pub mod rotation;
-pub mod sides;
 pub mod sync;
 pub mod undo;
 
@@ -33,5 +32,4 @@ pub use error::{Error, Result};
 pub use ephemeral::Written;
 pub use events::{Cause, Diagnostic, DiagnosticKind, Event, CommitChange, Origin};
 pub use identity::Identity;
-pub use sides::{DisputeInfo, Side};
 pub use sync::units::strongs_in;
