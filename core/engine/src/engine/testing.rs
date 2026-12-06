@@ -754,6 +754,7 @@ fn tables(ix: &super::Indexes) -> Vec<(&'static str, &dyn Table)> {
         ("freed", &*ix.freed),
         ("kept", &*ix.kept),
         ("timed_lost", &*ix.timed_lost),
+        ("claimed", &*ix.claimed),
     ]
 }
 

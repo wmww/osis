@@ -57,7 +57,7 @@ Built: keys and heads (roles derived or boxed, actors, heads by current covering
 - **Piece 1** (the walk per thing): minting n things costs minutes at 2000 and its work moves with the batch size (issues/minting-work-by-batch.md); fetching again at a new strong; the walk missing a change holder stubs read.
 - **Piece 2** (opens and finding): a naming ended while away lists its open again (issues/carriage-close-while-away-lists.md).
 - **Piece 3** (kept units at readers, holder stubs): units leaving the sync set stop at once (issues/units-stop-at-once.md); the locator tests at a store; the holder stub bound (notes/carriage-design.md, Open); `first::a_first_sync_of_n_units_*` (issues/many-units-cost.md).
-- **Piece 4** (boxed roles at holders outside M): a grantee told after a rotation never holds its grant (issues/boxed-roles-sync-failures.md); the `order::` fixed histories (issues/order-plain-fails-on-main.md); the tests labelled `untraced since randomize went`.
+- **Piece 4** (boxed roles at holders outside M): the `order::` fixed histories (issues/order-plain-fails-on-main.md); the tests labelled `untraced since randomize went`.
 - **Purge**: issues/purge-not-prompt-at-carrying-bags.md; issues/freed-chunk-unheld-other-thing.md; `flows::a_reader_joining_after_role_compaction_*` (ignored, untraced).
 - **Models**: the steps TLA models (core/test/tla/steps, rotation/StepKeys) to rework as notes/write-authority.md §2 says.
 - **Code and models still naming the old design** (dependent things, steps, `sync.0`, delete keys; code marked `interim (notes/dependence-proposal.md Build order)`): issues/deprecated-terms.md (Still in the repo).

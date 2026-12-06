@@ -275,12 +275,20 @@ impl Core {
         // Opened from those alone: a secret this ingest gave and the role does not keep (a box
         // concurrent with the node's removal) opens nothing, else a removed node takes the epochs
         // it was never boxed. A node that lost the role's secrets holds none to open from.
+        // A box this node's own claim reached gives its secret also here, while it holds no grant
+        // on `actor` of its holders (`rotation::claimed`): that secret opens the history too.
         let mut untaken = std::collections::BTreeSet::new();
         if unchecked.is_none() {
+            let claimed = crate::rotation::claimed::gives(self, actor);
             for r in ROLES.into_iter().filter(|r| !crate::rotation::may_take_role(self, actor, *r)) {
                 let mut held = ActorEpochs::default();
                 *held.role_mut(r) = before.as_ref().map(|b| b.role(r).clone()).unwrap_or_default();
                 clear_covered(held.role_mut(r), r);
+                for (_, e) in claimed.into_iter().flatten().filter(|(q, _)| *q == r) {
+                    if let Some(s) = epochs.role(r).get(e).and_then(|i| i.checked()) {
+                        held.role_mut(r).set_secret(*e, s.clone());
+                    }
+                }
                 let _ = osis_keys::open_histories(actor, secrets, alts, &mut held, None);
                 let kept = std::mem::take(held.role_mut(r));
                 // listed only where an epoch whose secret either holds differs (epochs observed

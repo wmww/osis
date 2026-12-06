@@ -9,6 +9,7 @@
 //! actor: `departures`; holders (key access, keysets, sealing, staleness): `members`;
 //! dropping what this node lost read access to: `lost`.
 
+pub(crate) mod claimed;
 pub(crate) mod departures;
 pub(crate) mod floors;
 pub(crate) mod kem;

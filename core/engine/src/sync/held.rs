@@ -132,6 +132,7 @@ pub(crate) fn note_arrival(tx: &mut Tx<'_>, h: &osis_commit::Header) -> Result<(
 /// them, so nothing left names it.
 pub(crate) fn forget_actor(tx: &mut Tx<'_>, a: &Tid) -> Result<()> {
     crate::rotation::forget_timed(tx, a)?;
+    crate::rotation::claimed::forget(tx, a)?;
     tx.core.unfollow_thing_rows(a);
     if tx.core.ix.role_arrivals.remove(a).is_some() {
         tx.txn.remove_local(&[ARRIVALS, a.as_bytes()].concat(), Shred::No)?;

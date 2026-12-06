@@ -26,6 +26,7 @@ Layouts in `engine/records.rs` (and the module named); all are `*_local` store r
 | `ou/`+commit+ai+epoch, `cs/`+tid | the epochs another's content parts were opened under (`per_unit::opened`); the read floor up to which a cut's state was owed (`rotation::floors::owe_state`) |
 | `b/`+commit+tid | pending boxes kept sealed by forgetting (`apply/keys.rs` `SEALED`; notes/engine-lost-access.md) |
 | `T/`, `K/` | timed losses, kept copies (`rotation/lost.rs`) |
+| `cl/` | boxes the node's own claim reached, per thing, role and epoch (`rotation/claimed.rs`); go with the thing's secrets |
 | `d/`+AK | the local schema of each app AK (canonical form) |
 | `u/`+name | API records (the node key, sources) |
 | `sides` | sides taken in admin disputes (`sides.rs`): per (grant write, holder) trusted and chosen flags |

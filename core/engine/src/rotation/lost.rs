@@ -223,6 +223,10 @@ pub(crate) fn may_derive(core: &Core, a: &Tid, r: Role) -> bool {
 /// decides it.
 fn over_held(tx: &mut Tx<'_>, a: &Tid) -> Result<bool> {
     let core = &*tx.core;
+    // what the node's own claim gave, before it holds a grant there (`claimed`), stays
+    if super::claimed::gives(core, a).is_some() {
+        return Ok(false);
+    }
     if content_unread(core, a) {
         return Ok(true);
     }
@@ -325,7 +329,7 @@ fn timed_loss(core: &Core, a: &Tid) -> bool {
 pub const LOST_HEARD_WAIT_MS: u64 = osis_base::format::ROLE_KEEP_MS;
 
 /// Whether box recipient `m` is this node, a held link key or a thing it holds and reads now.
-fn ours(core: &Core, m: &Tid) -> bool {
+pub(super) fn ours(core: &Core, m: &Tid) -> bool {
     *m == core.tid() || core.link_keys.contains_key(m) || (core.ix.secrets.contains_key(m) && readable(core, m))
 }
 
@@ -333,7 +337,7 @@ fn ours(core: &Core, m: &Tid) -> bool {
 /// thing, or one an own thing reads by the grants held. Read without `grants_count`: a holder is
 /// found from the thing its grant names up, so once that grant ended nothing finds it, its own
 /// secrets go, and the loss it brings would be seen by no rule that asks whether it still counts.
-fn was_ours(core: &Core, h: &Tid) -> bool {
+pub(super) fn was_ours(core: &Core, h: &Tid) -> bool {
     let own = own_things(core);
     own.contains(h) || own.iter().any(|m| core.keyed_role_now(m, h) >= Some(Role::Read))
 }

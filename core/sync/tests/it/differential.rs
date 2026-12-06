@@ -347,3 +347,52 @@ fn a_keeper_follows_a_rotation_to_its_readers_head_spec_sync_set_2() {
     assert!(h2.is_some(), "node 2 reads thing 0");
     assert_eq!(h1, h2, "node 1 keeps thing 0 unread at its readers' head");
 }
+
+// spec/permissions.md §3 (No secret taken back: a box the node's own claim reached), spec/sync-store.md
+// §3 (Taking a claim): random short histories in which node 0 grants nodes 1 and 2 (kept apart or
+// not) roles on things 0 and 1, then rotates thing 0, makes it or thing 1 an actor, writes and
+// mints, mostly before the grantees run. A grant is logged under an epoch no head lists by the time
+// its grantee meets the thing: the grantee finds only a later rotation's claim, takes its secrets
+// while it holds no grant of its holders there, and reads the grant through its history. At quiet
+// each node holds what the closure says (failed with `rotation::claimed` off: the grantee opened
+// the claim and took nothing, never holding its grant).
+#[test]
+fn a_grantee_meeting_rotations_past_its_grant_takes_its_claims_secrets_spec_permissions_3() {
+    use crate::harness::history::{Gives, Holder};
+    use osis_crypto::{RngCore, SeededRng};
+    let seeds = Seeds::from_env("OSIS_SYNC_START", "OSIS_SYNC_SEEDS", 0..4);
+    seeds.run("a_grantee_meeting_rotations_past_its_grant", |s| format!("OSIS_SYNC_START={s} OSIS_SYNC_SEEDS=1"), |seed| {
+        let mut rng = SeededRng::from_u64(seed ^ 0x636c_6169);
+        let mut pick = |m: u64| rng.next_u64() % m;
+        let gives = [Gives::Syncs, Gives::Reads, Gives::Writes];
+        let mut h = Vec::new();
+        if pick(4) != 0 {
+            h.push(Step::Partition(1, 2));
+        }
+        h.extend([Step::New(0), Step::New(0)]);
+        // node 1 granted on both things, node 2 on thing 0 and maybe thing 1
+        h.push(Step::Grant(0, 0, 1, gives[pick(3) as usize]));
+        h.push(Step::Grant(0, 1, 1, gives[pick(3) as usize]));
+        h.push(Step::Grant(0, 0, 2, gives[pick(3) as usize]));
+        if pick(2) == 0 {
+            h.push(Step::Grant(0, 1, 2, gives[pick(3) as usize]));
+        }
+        // then a rotation of thing 0, and after it thing 0 made an actor (a grant to it), among
+        // more rotations, writes and mintings in it
+        let other = |pick: &mut dyn FnMut(u64) -> u64| match pick(4) {
+            0 => Step::Write(0, pick(2) as usize),
+            1 => Step::NewIn(0, 0),
+            _ => Step::Rotate(0, 0),
+        };
+        let before: Vec<Step> = (0..pick(2)).map(|_| other(&mut pick)).collect();
+        let mut after: Vec<Step> = (0..pick(3)).map(|_| other(&mut pick)).collect();
+        let at = pick(after.len() as u64 + 1) as usize;
+        after.insert(at, Step::Give(0, 1, Holder::Thing(0), gives[pick(3) as usize]));
+        h.extend(before);
+        h.push(Step::Rotate(0, 0));
+        h.extend(after);
+        h.push(Step::Run);
+        let replay = format!("differential::holds_on({seed}, 3, 3, &script, String::new(), false)");
+        holds_on(seed, 3, 3, &h, replay, false);
+    });
+}

@@ -1297,6 +1297,11 @@ impl Engine {
                 self.note_opened(&opened.commit.header, &[(t, e, opened.commit.parts.iter().collect())]);
             }
         }
+        // opened by this node's own claim: its boxes to the node's holders are noted before it
+        // applies (`rotation::claimed`)
+        if !section.is_empty() {
+            self.run(|tx| crate::rotation::claimed::note(tx, &t, &opened.commit, &id))?;
+        }
         let parts: PartSet = opened.parts().into_iter().collect();
         // an ephemeral commit is held in memory, within the room S's cap leaves
         // (spec/sync-compaction.md §2 Holding, Caps); a relay-only one is never an entry. The

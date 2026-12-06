@@ -2473,6 +2473,7 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
         crate::engine::index::update_timelines_loaded(tx)?;
     }
     crate::rotation::load_lost(tx)?;
+    crate::rotation::claimed::load(tx)?;
     crate::rotation::load_kept(tx)?;
     crate::retention::leaving::load(tx)?;
     let mut pend = Vec::new();

@@ -720,6 +720,9 @@ indexes! {
     /// Actors lost by an `until` passing alone, waiting for node-sync to hear their units out
     /// (`rotation::lost::TIMED_LOST`): actor -> when first judged (engine ms).
     pub timed_lost: JMap<Tid, u64>,
+    /// Boxes this node's own claim reached, per thing (`rotation::claimed`, rows `cl/`): an
+    /// event, not derived from the commits held.
+    pub claimed: JSetMap<Tid, (osis_base::Role, osis_crypto::Epoch)>,
     /// Kept copies (`rotation::lost`): each lost actor kept and the holders it hangs on.
     pub kept: JMap<Tid, BTreeSet<Tid>>,
     /// Things holding a purge-on-replace body this node would cover, an aspect the trigger owes

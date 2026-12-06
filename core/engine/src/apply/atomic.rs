@@ -719,6 +719,8 @@ pub(crate) fn rejudged(tx: &mut Tx<'_>, held_changed: bool) -> Result<Vec<(Tid, 
         // a commit whose held parts all turned unjudgeable pends again: what it gave moves
         pend_again(tx, &judged)?;
     }
+    // a grant of the node's holders held now ends what its own claims gave alone
+    crate::rotation::claimed::settle(tx)?;
     Ok(all)
 }
 
