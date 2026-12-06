@@ -524,7 +524,7 @@ pub(crate) fn cut_into(tx: &mut Tx<'_>, m: &mut Mutation, a: Tid, roles: &BTreeS
 /// waits for sync, `Core::record_grant_leaving`); sticky, whoever leaves later.
 ///
 /// Invariant: a party removed from M derives M's later epochs, so a role held outside M must
-/// never follow them (finding 1 of notes/adversarial-review-1.md; models depjoint, depcarry
+/// never follow them (models depjoint, depcarry
 /// `E_f1`), at any node. Who writes the inputs: grant writes, judged by the walk; a reader cannot
 /// make a role derived again by any keyset it writes.
 pub(crate) fn role_boxed(core: &Core, a: &Tid, r: Role) -> Option<Option<osis_base::CommitId>> {
