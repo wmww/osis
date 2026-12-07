@@ -48,7 +48,7 @@ impl Prover {
     }
 }
 
-/// What this node proves on a connection (spec/wire.md §11.2 Prove): its proofs in proof order,
+/// What this node proves on a connection (spec/sync-opens.md §2): its proofs in proof order,
 /// and the copies backing them.
 #[derive(Clone, Default)]
 pub struct Proving {
@@ -150,7 +150,7 @@ impl Core {
 }
 
 impl Engine {
-    /// What this node proves on a connection, in proof order (spec/wire.md §11.2 Prove): its node
+    /// What this node proves on a connection, in proof order (spec/sync-opens.md §2): its node
     /// thing claiming each thing it holds a grant on (its accounts), or nothing past itself where
     /// it holds none, then its held link keys by ascending tid; and as copies the grant writes on
     /// those claimed grants, with their evidence and records.

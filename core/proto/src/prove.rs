@@ -105,7 +105,7 @@ mod tests {
         assert!(!forged.verify(false, &c, &l), "another key");
     }
 
-    // spec/wire.md §11.2 Prove: checking stops at the first proof that does not verify: the ones
+    // spec/sync-opens.md §2: checking stops at the first proof that does not verify: the ones
     // before it stand, it and the ones after it prove nothing
     #[test]
     fn checking_stops_at_the_first_bad_proof() {

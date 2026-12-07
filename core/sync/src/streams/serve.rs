@@ -640,7 +640,7 @@ impl Streams {
         ctx.store.naming(b).unwrap_or_default().iter().any(|s| self.knows(src, Some(conn), s, b))
     }
 
-    /// The ephemeral listing (spec/wire.md §11.2 Pull `ephemeral`): each listed member's memory
+    /// The ephemeral listing (spec/sync-streams.md §4 Ephemeral): each listed member's memory
     /// events after where its listing stands, with their bytes, while the page has room. `moved`:
     /// only those members (the ones with memory events since the mark, at a push), else all.
     fn ephemeral(&mut self, ctx: &mut Ctx, conn: ConnId, page: &mut Page, moved: Option<&BTreeSet<Unit>>) -> Result<()> {

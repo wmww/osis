@@ -85,7 +85,7 @@ pub enum Incoming {
     /// A request of the peer's: answered with `Session::answer` and its id.
     Request(RequestId, Msg),
     /// The answer to a request the module `To` sent. A Pull or Fetch the peer skipped (a later
-    /// one answered first, spec/wire.md §11.2 Pull) is answered here as refused (Error 14) or
+    /// one answered first, spec/sync-streams.md §4 Answer order) is answered here as refused (Error 14) or
     /// as answered with none of its IDs.
     Reply(To, RequestId, Msg),
     Push(Msg),

@@ -1,4 +1,4 @@
-//! Structural validation of a resolved header (spec/wire.md §4, spec/commits.md §2, spec/history.md §3, spec/history.md §9).
+//! Structural validation of a resolved header (spec/wire.md §4, spec/commits.md §2, §4 Header faults, spec/history.md §3, spec/history.md §9).
 
 use crate::cbor::strictly_ascending;
 use crate::header::{EphClass, FOREVER, Form, Header, Kind, Links, PurgeItem, aspect_order, purge_bytes};
@@ -104,11 +104,11 @@ impl Header {
         if self.frontier.is_some() && kind != Kind::Role {
             return Err(Error::Invalid("frontier outside a role commit"));
         }
-        // the adminless mark is a role commit's (spec/wire.md §4 field 14)
+        // the adminless mark is a role commit's (spec/wire.md §4 field 13)
         if self.adminless && kind != Kind::Role {
             return Err(Error::Invalid("adminless mark not on a role commit"));
         }
-        // an own cover is a durable content snapshot (spec/wire.md §4 field 14)
+        // an own cover is a durable content snapshot (spec/wire.md §4 field 13)
         if self.own_cover && (kind != Kind::ContentSnapshot || self.ephemeral.is_some()) {
             return Err(Error::Invalid("own cover not a durable content snapshot"));
         }

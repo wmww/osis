@@ -2345,7 +2345,7 @@ fn a_body_is_not_sent_back_to_the_peer_that_showed_it() {
     assert!(!p.sent_by_b(42).iter().chain(p.sent_by_b(43).iter()).any(inlined), "b never sends it back inline");
 }
 
-// spec/sync-streams.md §4 (Bodies), spec/wire.md §11.2 Pull: a blob the requester holds under one
+// spec/sync-streams.md §4 Bodies: a blob the requester holds under one
 // unit goes inline under no other: its entry there is taken with the bytes held.
 #[test]
 fn a_blob_held_under_one_unit_goes_inline_under_no_other() {
@@ -2418,7 +2418,7 @@ fn a_blob_dropped_under_one_unit_before_another_announces_it_is_fetched() {
     assert!(p.b.store.blob_len(&x).unwrap().is_some());
 }
 
-// spec/wire.md §11.2 Pull: bytes sent inline in a message lost with its connection were not
+// spec/sync-streams.md §4 Bodies: bytes sent inline in a message lost with its connection were not
 // sent there: the next connection sends them inline again.
 #[test]
 fn a_blob_inlined_in_a_lost_message_goes_inline_on_the_next_connection() {
@@ -2979,7 +2979,7 @@ fn ephemeral_only_traffic_both_ways_reaches_caught_up() {
     }
 }
 
-// spec/wire.md §11.2 Pull (ephemeral entries count against `max_reply`; what does not fit follows
+// spec/sync-streams.md §4 Ephemeral (ephemeral entries count against `max_reply`; what does not fit follows
 // in later replies or Streams), spec/sync-status.md §1: a listing cut by a reply's budget follows
 // in Streams, and S is not caught up until it has.
 #[test]

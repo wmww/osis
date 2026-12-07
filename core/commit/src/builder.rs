@@ -63,7 +63,7 @@ pub struct CommitBuilder {
     pub blind: Option<[u8; 16]>,
     /// The ephemeral marker (an ephemeral commit, spec/commits.md §2).
     pub ephemeral: Option<crate::header::EphClass>,
-    /// The own-cover marker (spec/wire.md §4 field 14).
+    /// The own-cover marker (spec/wire.md §4 field 13).
     pub own_cover: bool,
     /// The adminless mark (`Header::adminless`).
     pub adminless: bool,
