@@ -5,8 +5,8 @@
 
 The promise: nodes that exchange what they hold come to read alike, at the latest once a writer of that data has synced with them. Its allowed loss: a delta dropped and later valid again "is fetched from any holder; with none it stays gone, at every node alike" (spec/history.md §10 Invalid deltas). So the worry is never that data is gone, only that it is gone at some nodes while others still hold it.
 
-## Root cause (as far as known)
-A node fetches what it counts missing now. The keep and drop rules decide on today's judgement (a verdict, a cover, the secrets held, a stamp), and several changes to those inputs raise no want for what they turn wanted again; other cases give the node no route at all to the secret or entry it needs. Whether the faces share one structural cause, or only this shape, is not known; several are undiagnosed.
+## Root cause and design
+A node fetches what it counts missing now. The keep and drop rules decide on today's judgement (a verdict, a cover, the secrets held, a stamp), several changes to those inputs raise no want for what they turn wanted again, a stream passes for good any entry declined on arrival, and some cases give the node no route to the secret or entry it needs. Proposal: notes/convergence-design.md (every refusal a standing verdict re-judged as its inputs move, against rows of every entry a source shows; an incarnation rule; a routes rule), with each face below classified there and model core/test/tla/converge.
 
 ## Faces: missing while a copy exists (the problem)
 - **A grant write let go, later valid**: no void lowering or late grant brings it back (issues/role-commit-let-go-needed.md, A grant write that later gives).
@@ -30,6 +30,5 @@ A node fetches what it counts missing now. The keep and drop rules decide on tod
 - Reads that differ by arrival order and then settle alike (determinism, not convergence).
 
 ## What deciding needs
-- Tess: the late purge of a replacer (issues/covered-drop-final.md, tagged there).
-- For each input the keep and drop rules read, whether a change to it that turns a dropped or never-taken entry wanted again is a rule-level event, and what a hostile writer could then make honest nodes keep or fetch (the reason role commits giving nothing are let go at all).
-- Diagnosis of the undiagnosed faces, to learn whether they share the cause.
+- Tess: the questions in notes/convergence-design.md (Questions for Tess): the late purge of a replacer (also issues/covered-drop-final.md), a setting putting history back, rows charged to sources.
+- Diagnosis of the undiagnosed differential classes against the proposal.
