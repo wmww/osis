@@ -31,6 +31,28 @@ impl<K, V> Node<K, V> {
     }
 }
 
+/// Bytes of nodes copied by writes under a clone, ever, process-wide (`copied`).
+static COPIED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The bytes of nodes writes copied because a clone shared them, ever, process-wide: each copied
+/// node's entries (or separators and child pointers), not what the entries' own clones allocate.
+/// Measurements only (issues/memory-per-commit.md).
+pub fn copied() -> u64 {
+    COPIED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The node to write in place, copied first if a clone shares it.
+fn cow<K: Clone, V: Clone>(a: &mut Arc<Node<K, V>>) -> &mut Node<K, V> {
+    if Arc::strong_count(a) > 1 {
+        let bytes = match &**a {
+            Node::Leaf(es) => es.len() * std::mem::size_of::<(K, V)>(),
+            Node::Branch(keys, kids) => keys.len() * std::mem::size_of::<K>() + kids.len() * std::mem::size_of::<Arc<Node<K, V>>>(),
+        };
+        COPIED.fetch_add(bytes as u64, std::sync::atomic::Ordering::Relaxed);
+    }
+    Arc::make_mut(a)
+}
+
 /// The child of a branch whose keys `q` would be among.
 fn child_for<K: Borrow<Q>, Q: Ord + ?Sized>(keys: &[K], q: &Q) -> usize {
     keys.partition_point(|k| k.borrow() <= q)
@@ -153,7 +175,7 @@ impl<K: Ord + Clone, V: Clone> PMap<K, V> {
         if !self.contains_key(q) {
             return None;
         }
-        let mut n = Arc::make_mut(self.root.as_mut()?);
+        let mut n = cow(self.root.as_mut()?);
         loop {
             match n {
                 Node::Leaf(es) => {
@@ -162,7 +184,7 @@ impl<K: Ord + Clone, V: Clone> PMap<K, V> {
                 }
                 Node::Branch(keys, kids) => {
                     let i = child_for(keys, q);
-                    n = Arc::make_mut(kids.get_mut(i)?);
+                    n = cow(kids.get_mut(i)?);
                 }
             }
         }
@@ -183,7 +205,7 @@ impl<K: Ord + Clone, V: Clone> PMap<K, V> {
             self.len = 1;
             return None;
         };
-        let (old, split) = insert_in(Arc::make_mut(root), k, v);
+        let (old, split) = insert_in(cow(root), k, v);
         if let Some((sep, right)) = split
             && let Some(left) = self.root.take()
         {
@@ -202,7 +224,7 @@ impl<K: Ord + Clone, V: Clone> PMap<K, V> {
         if !self.contains_key(q) {
             return None;
         }
-        let root = Arc::make_mut(self.root.as_mut()?);
+        let root = cow(self.root.as_mut()?);
         let old = remove_in(root, q);
         let shrink = match root {
             Node::Leaf(es) if es.is_empty() => Some(None),
@@ -246,7 +268,7 @@ fn insert_in<K: Ord + Clone, V: Clone>(n: &mut Node<K, V>, k: K, v: V) -> (Optio
         Node::Branch(keys, kids) => {
             let i = child_for(keys, &k);
             let Some(child) = kids.get_mut(i) else { return (None, None) };
-            let (old, split) = insert_in(Arc::make_mut(child), k, v);
+            let (old, split) = insert_in(cow(child), k, v);
             if let Some((sep, right)) = split {
                 keys.insert(i, sep);
                 kids.insert(i + 1, right);
@@ -273,7 +295,7 @@ fn remove_in<K: Ord + Clone + Borrow<Q>, V: Clone, Q: Ord + ?Sized>(n: &mut Node
         }
         Node::Branch(keys, kids) => {
             let i = child_for(keys, q);
-            let child = Arc::make_mut(kids.get_mut(i)?);
+            let child = cow(kids.get_mut(i)?);
             let old = remove_in(child, q);
             if child.size() < MIN {
                 rebalance(keys, kids, i);
@@ -290,7 +312,7 @@ fn rebalance<K: Ord + Clone, V: Clone>(keys: &mut Vec<K>, kids: &mut Vec<Arc<Nod
     if i > 0 && size(kids, i - 1) > MIN {
         let (l, r) = kids.split_at_mut(i);
         let (Some(left), Some(child), Some(sep)) = (l.last_mut(), r.first_mut(), keys.get_mut(i - 1)) else { return };
-        match (Arc::make_mut(left), Arc::make_mut(child)) {
+        match (cow(left), cow(child)) {
             (Node::Leaf(le), Node::Leaf(ce)) => {
                 if let Some(e) = le.pop() {
                     *sep = e.0.clone();
@@ -310,7 +332,7 @@ fn rebalance<K: Ord + Clone, V: Clone>(keys: &mut Vec<K>, kids: &mut Vec<Arc<Nod
     if size(kids, i + 1) > MIN {
         let (l, r) = kids.split_at_mut(i + 1);
         let (Some(child), Some(right), Some(sep)) = (l.last_mut(), r.first_mut(), keys.get_mut(i)) else { return };
-        match (Arc::make_mut(child), Arc::make_mut(right)) {
+        match (cow(child), cow(right)) {
             (Node::Leaf(ce), Node::Leaf(re)) => {
                 if !re.is_empty() {
                     ce.push(re.remove(0));
@@ -335,7 +357,7 @@ fn rebalance<K: Ord + Clone, V: Clone>(keys: &mut Vec<K>, kids: &mut Vec<Arc<Nod
     let sep = keys.remove(j);
     let gone = Arc::unwrap_or_clone(kids.remove(j + 1));
     let Some(into) = kids.get_mut(j) else { return };
-    match (Arc::make_mut(into), gone) {
+    match (cow(into), gone) {
         (Node::Leaf(ie), Node::Leaf(ge)) => ie.extend(ge),
         (Node::Branch(ik, ic), Node::Branch(gk, gc)) => {
             ik.push(sep);
