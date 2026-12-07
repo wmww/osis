@@ -995,8 +995,7 @@ fn an_ended_way_found_keyless_drops_its_copy() {
     assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("t1".into())), "Alice reads T1");
 }
 
-// spec/sync-store.md §2 (Unit: concurrent promotions give sibling roots), spec/crypto.md §6
-// (Checked keys: a step is recorded from the first valid write recording it): Bob's offline
+// spec/sync-store.md §2 (Unit: concurrent promotions give sibling roots): Bob's offline
 // sibling grants T0 read on T1, making T1 independent; Bob, apart, grants Alice read on T1,
 // making it independent too, and Alice holds it. Both record a root of T1's one unit. Once the
 // sibling is back, Alice and Bob hold the sibling's grant.

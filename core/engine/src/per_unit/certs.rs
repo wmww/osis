@@ -612,8 +612,8 @@ mod tests {
         let a = sealable_actor(&mut lp, 0);
         lp.peers[0].engine.grant(&a, &p1, &grant(Role::Admin)).unwrap();
         lp.sync(0, 1).unwrap();
-        // read and sync only: a rotation of write or admin would place the keys T's minting lists
-        // (spec/crypto.md §6), carrying it as T's evidence whoever holds A
+        // read and sync only: a rotation of write or admin would place the keys T's minting lists,
+        // carrying it as T's evidence whoever holds A
         let rot = lp.peers[1].engine.rotate_leaving_out(&a, &[Role::Sync, Role::Read], &[]).unwrap().unwrap();
         let k = lp.peers[1].engine.epochs(&a).unwrap().read.newest_held().unwrap().0;
         lp.sync(1, 0).unwrap();
