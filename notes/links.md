@@ -1,5 +1,5 @@
 # Links
-> Summary: Why a link is an ordinary thing K plus a link key L, a thing minted with the seed's key (spec/links.md §1 Link): random secrets for K, `until` over expiry, outliving K's rotations, when `redeem` fails, the target as the text's word, the joiner's leave, finalization and its residual window, the race flip, a removed node keeping seeds, no link at sync, may-grant power.
+> Summary: Why a link is an ordinary thing plus a link key (spec/links.md): random secrets, `until`, when `redeem` fails, finalization, a removed node keeping seeds.
 
 Principle: **a link is built from existing concepts**: K, an ordinary thing, and L, a thing minted with the seed's key (its first secrets derived from the seed), boxed in K's `secrets.0` and given its claims like any holder. A link conveys "add yourself with a bounded role", nothing more.
 

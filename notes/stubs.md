@@ -1,5 +1,5 @@
 # Stubs: grants with the granted thing, things found by references
-> Summary: The principle behind stubs, locators and claims, where each rule lives in the spec, why the rules have their shape, the public (a holder that is no thing) and how it is read, KEM keys, and the alternatives rejected.
+> Summary: The principle behind stubs, locators and claims, why their rules have their shape, the public, KEM keys, rejected alternatives.
 
 **Principle:** a grant is the granted thing's own data, never its holder's. A node syncs what its references reach, and its role on a thing is that thing's grants as it holds them: told → reference → sync → permissions. Telling a holder is optional and core does none of it: a locator handed over by hand or written into a thing both read, or what the holder already syncs; a grant nobody is told of is a valid state and holds the holder nothing. Nothing is kept with a holder, or sent to it, for having been granted something; nobody can make another track, remember or sync what they granted. A grant's box to its holder is also what lets the holder in: the commit boxing a holder carries its **claim** (spec/sync-store.md §3), so grant and claim are one write and never diverge, and the holder gets in at any node holding the unit, with no reader online. Stores learn a padded count of the holders each role commit boxes, nothing of who.
 

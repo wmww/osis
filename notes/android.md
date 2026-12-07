@@ -1,5 +1,5 @@
 # Android
-> Summary: The experimental Android build of the app (app/android): the same UI as desktop in a View of our own (java/: OsisActivity, OsisView, OsisInputConnection) run on the UI thread by Rust; the keyboard's input connection over the focused text (kit's ime::android); build recipe (javac, d8, aapt2, no Gradle); the selection menu as a floating `ActionMode`; what works on the emulator, and what is open (cursor anchor info, other apps' text actions).
+> Summary: The experimental Android build of the app (app/android): our own View run by Rust on the UI thread, the keyboard's input connection, the build recipe without Gradle, what works and what is open.
 
 ## Shape
 - `app/android` is the crate `osis-android`, a workspace member outside default-members, empty on every other target.

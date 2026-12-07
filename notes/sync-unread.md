@@ -1,5 +1,5 @@
 # Sync: unread
-> Summary: osis-sync's `unread` module (core/sync/src/unread.rs): judgement for units this node keeps unread (keep while a held sync secret derives a head sync key, else drop the copy, keep nothing and test claims at the head); and the reasons behind its rules.
+> Summary: osis-sync's `unread` module: judgement for units kept unread (keep while a held sync secret derives the head key, else drop), and why.
 
 Spec: spec/sync-judgement.md §6, spec/sync-set.md §3, spec/sync-opens.md §4 (what it shows), spec/sync.md §3. Model: core/test/tla/net/NetKeep.tla. Overview: notes/sync.md.
 

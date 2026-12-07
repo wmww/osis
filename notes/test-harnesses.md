@@ -1,5 +1,5 @@
 # Test harnesses
-> Summary: How to run and replay seeded tests (env vars through `osis_base::testenv`, one test on origin/main, seed runners, coverage floors), copied worlds, skips that miss at random (`OSIS_QUIET_MISS`), the debug checks every test runs, why-kept and row dumps, loop guards, `LocalPeer` delivery by unit and sealed delivery, the store-contents differential, measuring (icount, cpuprof, memprof, callgrind, pertest), the default-test cost, forged writes (`commit_hostile`), mutation probes, and harness footguns.
+> Summary: Running and replaying seeded tests, copied worlds, debug checks, why-kept dumps, `LocalPeer` delivery, measuring (icount, cpuprof, memprof), default-test cost, forged writes, harness footguns.
 
 ## Env vars and seeds
 - Harness env vars (`OSIS_*_START`/`_SEEDS`, `OSIS_PERM_SEED`, ...) are read through `osis_base::testenv`, which panics on an unparsable value, zero seeds, or any set `OSIS_*` variable not in core/base/testenv-known.txt (add a new one at its end; read at run time, so adding one rebuilds nothing). Probe variables: notes/build.md, Footguns.

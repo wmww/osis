@@ -1,5 +1,5 @@
 # Theming
-> Summary: The app's theming system (Tess's direction, a first draft that will change before stability): a theme is a fixed set of parameters (colours, sliders, a few enums) that every platform implements once; enough knobs for very different designs, harder to get wrong than CSS but not foolproof. No CSS, no per-theme code. Parameter list and design rules.
+> Summary: The app's theming: a theme is a fixed set of parameters every platform implements once; no CSS, no per-theme code. A first draft.
 
 ## Goals
 - **Diverse**: the knobs reach designs as different as the six defaults (Clarity, Glass, Project, Memphis, Slate, Velocity), and users can make equally distinct themes of their own. The defaults are only defaults.

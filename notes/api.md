@@ -1,5 +1,5 @@
 # Rust API
-> Summary: The shape of the `osis` crate and why: a synchronous local data API (typed value and signal keys, `at`, RAII subscriptions, a `Write` that is one commit or refused, `set`/`edit`/`overwrite` and path ops, `create` naming a mint admin, roles checked locally, a read limit), signals, one commit model for listings, listeners, undo, redo and revert, backlinks, text sessions, sharing and sync (async only where another node is waited on), diagnostics, errors; footguns closed and rejected shapes. Exact semantics are the rustdoc's; what is not built: issues/api-deferred.md.
+> Summary: The shape of the `osis` API and why: typed keys, `at`, writes, listings, listeners, undo and revert, backlinks, text sessions, sharing and sync, errors, rejected shapes. Not built: issues/api-deferred.md.
 
 The rulebook: notes/api-design.md. How it is built: notes/api-implementation.md. Each call's exact contract is its rustdoc (`core/osis/src`); this note keeps the shape and the reasons.
 

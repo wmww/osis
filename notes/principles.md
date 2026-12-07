@@ -1,5 +1,5 @@
 # Design principles
-> Summary: How osis is designed and tested, beyond CLAUDE.md's antipatterns: the model comes first, fast by construction, principle first, carve-outs are smells, one mechanism, no incidental dependence, no designated node, options keep their property, test what users observe, never pin a seed, model before building; rewriting an area from its spec.
+> Summary: How osis is designed and tested, beyond CLAUDE.md: the model first, fast by construction, one mechanism, no designated node, test what users observe, never pin a seed, model before building.
 
 Most fiddly bugs this project has had came from breaking one of these upstream, so apply them before writing code and check them in every review. CLAUDE.md (Antipatterns) holds the general ones; this note does not repeat them.
 

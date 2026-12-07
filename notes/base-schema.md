@@ -1,5 +1,5 @@
 # osis-base and osis-schema: rules the signatures do not show
-> Summary: What the two crates everything builds on promise beyond their signatures and doc comments: osis-base (Value ordering, decode bounds, unknown tags, one record-chain walk, what `format` excludes, error classes) and osis-schema (typed-read rules, link placement, the purge-by type, codegen build cycle). Crate map and rules: notes/architecture.md; schema evolution: notes/versioning.md; the DSL and data model reasons: notes/data-model.md.
+> Summary: What osis-base and osis-schema promise beyond their signatures and doc comments.
 
 ## osis-base
 - `ValueMap`/`ValueSet` are sorted vectors (collect, not random-order insert, for a big one).

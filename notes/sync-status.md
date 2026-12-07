@@ -1,5 +1,5 @@
 # Sync: status
-> Summary: osis-sync's `status` module (core/sync/src/status/): what its module doc leaves out about held elsewhere, lacking counts, self-removals, stranding, caught up, complete passes across restarts and `wait`; its owed state and bounds, the readings it implements beyond the spec's words, its costs, and what is not built.
+> Summary: osis-sync's `status` module beyond its doc: held elsewhere, lacking counts, stranding, caught up, `wait`, costs.
 
 Spec: spec/sync-status.md. Model: core/test/tla/net/NetStream.tla (`Synced`, `CaughtUpHolds`). Code: the module doc of core/sync/src/status/mod.rs (principle, what it keeps, read when asked in O(sources of S)). Overview: notes/sync.md.
 

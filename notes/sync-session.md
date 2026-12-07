@@ -1,5 +1,5 @@
 # Sync: session
-> Summary: osis-sync's `session` module (core/sync/src/session.rs): one connection's frames, Hello, connection proofs, request ids and routing to modules, the window, pushes, the stall clock and dial deadlines; its hostile-peer bounds and proving again after a rotation.
+> Summary: osis-sync's `session` module: one connection's frames, Hello, connection proofs, routing, the window, the stall clock, hostile-peer bounds.
 
 Spec: spec/wire.md §11.1-§11.2, spec/sync-streams.md §1-§2, spec/sync-opens.md §1 Dial timeout and §2, spec/sync-transport.md §1. Overview: notes/sync.md.
 

@@ -1,5 +1,5 @@
 # Sync: streams
-> Summary: osis-sync's `streams` module (core/sync/src/streams/): serving and pulling each shared unit over the peer's node log, joins, bodies, `known` (what each source holds); its state and where each part lives, the messages it takes, reports and caught up, durability (places, refusals, full and room marks, fetching anew, head moves), presence and listings, closed members, failures, the shred rule, remaining O(members) costs and what is not built.
+> Summary: osis-sync's `streams` module: serving and pulling each shared unit, `known`, reports and caught up, durability, presence, closed members, failures, the shred rule.
 
 Spec: spec/sync-streams.md §3-§5, spec/wire.md §11.2 (Pull, PullReply, Stream, Applied, Fetch, Want), spec/sync-judgement.md §3 `known`. Model: core/test/tla/net/NetStream.tla (each `SN_*` rule names its function). Overview: notes/sync.md.
 

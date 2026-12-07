@@ -1,5 +1,5 @@
 # Crypto: suite 1
-> Summary: Why suite 1 (spec/crypto.md) uses its primitives (Ed25519, hybrid X25519 + ML-KEM-768 boxes, XChaCha20-Poly1305, BLAKE3), how wraps pick an epoch, the byte and compute costs, the osis-crypto crate, rejected primitives. Keys and rotation: notes/keys.md.
+> Summary: Why suite 1 (spec/crypto.md) uses its primitives, how wraps pick an epoch, byte and compute costs, the osis-crypto crate, rejected primitives.
 
 Principle: **secrets live in every holder's store for good, so whatever seals a secret must resist a future quantum attacker** (hybrid post-quantum boxes); everything else is the simplest safe classical primitive. The suite is the agents' call (Tess deferred it).
 

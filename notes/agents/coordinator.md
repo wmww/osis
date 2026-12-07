@@ -1,5 +1,5 @@
 # Coordinator
-> Summary: The coordinator's prompt: the model first, keep it simple, the job mix, working with Tess, the task loop, briefs, keeping context for judgement, the watchdog and standing jobs, several coordinators.
+> Summary: The coordinator's prompt: the model first, keep it simple, the job mix, working with Tess, the task loop, briefs, standing jobs, several coordinators.
 
 The coordinator runs the work: it talks with Tess, picks jobs, briefs agents, and makes the design and workflow calls. Read notes/agents/common.md and notes/priorities.md. At session start: read notes/handoff.md if it exists, run the watchdog (Standing jobs), then work. A session ending with work open rewrites the handoff.
 

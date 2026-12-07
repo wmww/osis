@@ -1,5 +1,5 @@
 # Dependent things: the design
-> Summary: The design (built) that replaced dependent and independent things: the requirement (a thing's representation is invisible), the four root causes of the old differences, the design removing them (each role derived or boxed, every holder an actor, store authority by a bag's current writers, an address per thing with a bag per kept thing), what went, its limits, what the joint models check, and what of the build is open. Detail: notes/epoch-derivation.md, notes/write-authority.md, notes/carriage-design.md.
+> Summary: The design that made every thing's representation invisible (each role derived or boxed, every holder an actor, store authority by a bag's writers, an address per thing): root causes, limits, models, what is open.
 
 ## The requirement
 Dependence is a representation: per-thing state (address, secrets, keyset) shared with another thing, so that millions of churning things under one admin cost close to their content. That is a design property, not a later optimisation. The model has no such concept, so it must be invisible:

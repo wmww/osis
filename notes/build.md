@@ -1,5 +1,5 @@
 # Build
-> Summary: Repo layout, job worktrees, the fixed command forms, the heavy lock, footguns, and what builds should cost. Profile, feature unification, disk upkeep, the scheduler and scripted renames: notes/build-internals.md; time limits: notes/time-limits.md; the merge gate: notes/gate.md.
+> Summary: Repo layout, task worktrees, the only command forms, the heavy lock, footguns, and what builds should cost.
 
 notes/agents/common.md (Building and testing) holds the rules every agent follows; this note adds the mechanics and traps behind them. A cost far past What things should cost means something is broken.
 

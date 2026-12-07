@@ -1,5 +1,5 @@
 # Networking: transport, discovery, reachability
-> Summary: Network design: our own transport abstraction; QUIC to known addresses; our own P2P on quinn (relaying by any willing node, hole punching through it, switching by reconnecting); no central server; reachability as osis data (`dial.0` entries), IP consent, transport keys apart from signing keys; first contact by link; risks, alternatives; osis-transport's reasons and limits. Rules: spec/sync-transport.md; whom a node dials: spec/sync-opens.md §1, notes/sync-driver.md.
+> Summary: Network design and osis-transport: QUIC to known addresses, our own P2P with relaying and hole punching, reachability as osis data, transport keys, first contact by link.
 
 ## What osis needs from the network
 - Long-lived connections with push from the serving side (the stream, relay-only signals, client-port Notifies), several units per connection, one round trip for the common case.

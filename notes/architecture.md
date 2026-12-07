@@ -1,5 +1,5 @@
 # Architecture
-> Summary: The implementation's shape: crate map and layer DAG, where each crate's notes live, the fixed abstractions (traits) other crates code against, error classes and pervasive rules, build and test performance rules, dependency allowlist, conventions. Not here: the osis-base and osis-schema surfaces (notes/base-schema.md), the engine's modules (notes/engine.md). Reopen a fixed item only through an issue.
+> Summary: The implementation's shape: crate map and layer DAG, fixed abstractions, error classes, pervasive rules, build and test performance rules, the dependency allowlist, conventions.
 
 ## 1. Crate map
 One workspace, root `Cargo.toml`: members `core/*` (library crates in unprefixed directories: `core/base` is osis-base), `libs/chat`, `libs/account`, `core/test/{sim,vectors,crdt-model,roles-model,held-model}`, `cli` (the default members, core) and the GUI `libs/kit`, `app`, `app/android` (below); `core/test` is excluded otherwise: `core/test/fuzz/` (cargo-fuzz, own workspace), `core/test/tla` (TLA+ specs, no crate). Internal crates are `[workspace.dependencies]`; members write `osis-base.workspace = true`. A new crate needs a line here.

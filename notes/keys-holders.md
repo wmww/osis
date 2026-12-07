@@ -1,5 +1,5 @@
 # Keys: holders
-> Summary: Why sealing to a holder never looks inside it (depth 0, Tess) and why each rule of spec/crypto.md §4 Holders exists: Seal and joint seals, stale boxes, blocked through holders, judging by order, foreign keysets, left out and its record, box records, carried lowerings, destroyed holders, key access (no key cycles), and the rules that failed. Models: core/test/tla/rotation Depth0, Joint, JointRule, LeftOut, ForkDepth, ForkRot (README there).
+> Summary: Why sealing to a holder never looks inside it and why each rule of spec/crypto.md §4 Holders exists, with the TLA models.
 
 Principle: **for keys, a thing never looks inside its holders.** A departure inside holder M reaches A only as M's new keyset, which makes A's boxes to M stale, and the end of a writer's or admin's role through M travels with that keyset (Carried lowerings). It is the keys principle (a node judges what it can open, never past it) carried to holders. Reading inside members would make every admin of A hold every member's keys. Rules: pure functions in `osis_keys::members`; the engine gathers inputs (`rotation::members`).
 

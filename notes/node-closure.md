@@ -1,5 +1,5 @@
 # The node closure (engine)
-> Summary: How the engine holds spec/sync-set.md §1-§2: the node root, the closure as one spanning tree over per-thing vertices (reached or stub) followed per grant, the node's role, how a grant is learned, the minting rule, work counts, fetching again at a new strong, and what carries a pending commit, with the state table of a thing outside the closure.
+> Summary: How the engine holds spec/sync-set.md §1-§2: the node root, the closure as one spanning tree, how a grant is learned, the minting rule, work counts.
 
 Spec: spec/sync-set.md. Model: notes/reference-models.md (held-model `closure`). Code: core/engine/src/sync/units.rs (module doc: the structure and its costs), flows/roots.rs, sync/set.rs, retention/release.rs, apply/carriers.rs (module doc: the carrier invariant). Deposits and Stranded: notes/sync-deposits.md.
 

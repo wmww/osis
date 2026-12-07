@@ -1,5 +1,5 @@
 # Engine: retention
-> Summary: Index of the engine-retention-* notes on how the engine keeps spec/history.md (`core/engine/src/retention/`), plus the four ways a body drops, each part's hold state, invalid bodies and bodies coming back. The spec states the rules; these notes keep reasons, invariants, costs and tests.
+> Summary: Index of the engine-retention-* notes (`core/engine/src/retention/`), plus the four ways a body drops, each part's hold state, invalid bodies and bodies coming back.
 
 ## The notes
 - notes/engine-retention-history.md: the `retention^.0` setting and its rules, leaving history, signals, undo.

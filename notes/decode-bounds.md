@@ -1,5 +1,5 @@
 # Decode bounds
-> Summary: The one rule for memory on decode and read (what a node holds of an input is bounded by the bytes its author delivered for it, or by the reader's own bound, never by what the input names), the mechanism per input (`Limits::max_alloc`, items per delta page, the state read charge, a state's pieces read one at a time, groups of a body's pages for `covered`, header list keys and frontier IDs, coded peer filters, counted tree reach), and what is left.
+> Summary: The one rule for memory on decode and read (bounded by the bytes the author delivered or the reader's bound, never by what the input names), and the mechanism per input.
 
 **Rule.** What a node holds of an input is a decoder-set multiple of the bytes the input's author delivered for it (sent, or made the node store), or at most the reader's own bound for what it asked to read; never what the input names, claims or shares with other inputs. The decoder enforces it where it allocates; callers pick no numbers of their own. spec/wire.md §12 Memory states it.
 

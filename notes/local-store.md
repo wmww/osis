@@ -1,5 +1,5 @@
 # Local store: encryption at rest and forward-secure deletion
-> Summary: A node keeps plaintext, wraps and indexes only inside an encrypted local store whose unit keys hang off a key tree rooted in platform erasable storage; deleting a unit erases its key, so freed pages never matter and no storage engine has to erase anything. Chunk keys are random and stored in links, so crypto-shredding covers large values too. Dedup only against content the writer holds keeps the no-fingerprint rule. Also osis-store as built (backend, root, key tree, padding, shred semantics, failed writes, savepoints, tables, the ciphertext store, stamps, memory overlay, node log). What the engine keeps in it: notes/engine-store.md.
+> Summary: The encrypted local store (osis-store): unit keys under a key tree in erasable storage, so deleting a unit erases it; crypto-shredding, dedup, padding, and the store as built.
 
 ## Requirement
 spec/crypto.md, Deleted stays deleted and Nothing guessable: a node that deleted honestly and is compromised later yields nothing, not even confirmation of a guess. Compromise means the attacker holds the device unlocked, so disk encryption does not help, and freed store pages, journals and indexes all count.

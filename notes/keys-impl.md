@@ -1,5 +1,5 @@
 # Keys: the osis-keys implementation
-> Summary: How osis-keys holds epochs (`ActorEpochs`/`RoleEpochs`): establishment computed on read, history keys opened whole, current and rotation commits, reading-only secrets and their caps, derived epochs and their cap, derived writes merged after the own-secrets switch, `rotate`, differentials. Why the rules are so: notes/keys.md and the notes it maps.
+> Summary: How osis-keys holds epochs (`ActorEpochs`/`RoleEpochs`): establishment on read, history keys, rotation commits, derived epochs, `rotate`.
 
 Principle: **epoch state is a function of the held commits**, recomputed on read; nothing about an epoch is stored that a verdict flip could leave behind.
 

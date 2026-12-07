@@ -1,5 +1,5 @@
 # Permissions: concepts and patterns
-> Summary: The permission concepts (terms, holders, roles covering edit and act-as, equal admins, nodes, the `sync` role), sharing, usage patterns (grant, shared holder, root thing, shared tag, chat), the last admin (the writer's check and the adminless mark), public content, anonymous writing, admin-only aspects, role history. Map of the other permission notes at the top.
+> Summary: The permission concepts (holders, roles, equal admins, nodes, `sync`), sharing, usage patterns, the last admin, public content, anonymous writing. Map of the other permission notes.
 
 Principle: **a small set of concepts that compose**: hierarchical; keys for nodes, holders and other scopes; private keys wrapped to a target to grant access; a set of things shared with a changing set of holders managed in one place; nested holders (tess -> tess-human, tess-agent) possible but not baked in. UX vocabulary stays familiar: admins, editors, viewers. Roles live on grants, never on references.
 

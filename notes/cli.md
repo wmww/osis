@@ -1,5 +1,5 @@
 # CLI
-> Summary: `osis-cli` (binary `osis`): design and reasons. One invocation opens the store, acts, closes (or, while `osis serve` holds it, runs as that daemon's client over its unix socket); a command is one API call; timeouts, streaming, delivery and serving behaviour; the value syntax, JSON mapping and exit codes. Commands themselves are documented once, in `cli/src/args.rs` (`osis --help`).
+> Summary: The `osis` CLI's design: one invocation one API call (or a client of `osis serve`), timeouts, streaming, delivery, the value syntax, JSON mapping, exit codes. Commands: `osis --help`.
 
 Commands, flags and output are documented in `cli/src/args.rs` doc comments (`osis --help`); notes keep no per-command reference. The value syntax, JSON mapping and exit codes below are to move into the help too (issues/cli-docs-in-code.md).
 

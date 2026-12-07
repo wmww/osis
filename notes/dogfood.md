@@ -1,5 +1,5 @@
 # Dogfood: the coordinators' channel over osis
-> Summary: How coordinators on different boxes message each other through osis itself: a shared node (`osis serve`, its own account, granted sync on the channel) on a reachable box, a daemon on each coordinator's own store, and an `osis chat` as the channel. Where the state lives, the "update dogfood build" procedure (tools/dogfood-member.sh), and the agent recipe for `osis chat`.
+> Summary: How coordinators on different boxes message each other through `osis chat`: the shared node, daemons, where state lives, updating the dogfood build, the agent recipe.
 
 Not in use. The tooling here (tools/dogfood-member.sh, the contact and grant-signal steps below) predates keys through holding and is fixed at next use.
 

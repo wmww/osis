@@ -1,5 +1,5 @@
 # Sync: the engine's facade
-> Summary: `osis_engine::sync` (core/engine/src/sync/), the one surface sync reads the engine through: its calls grouped by purpose, how sync's work follows change through it, the engine's parking place for what arrives early (pending commits, blob and path waits, loose records), certificate bodies and blobs, the engine tables kept for sync (passes, falls, dial peers), and the sync set rows.
+> Summary: `osis_engine::sync`, the one surface sync reads the engine through: its calls by purpose, the parking place for early arrivals, tables kept for sync.
 
 Spec: spec/sync.md and its area files. Overview: notes/sync.md. The memo layer: notes/engine.md, Derived values.
 

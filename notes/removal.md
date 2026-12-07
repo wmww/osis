@@ -1,5 +1,5 @@
 # Removal
-> Summary: Why validity follows the lowerer's frontier (spec/permissions.md §5): the reference scenario, frontiers saving what they list in any order, one list of commit IDs for both layers and the own cover, own-path writes counting only through the frontier, re-grants validating the gap, per-delta validity, snapshots vouching, nothing vouching for a role write, the walk per component, judging at the start of a `ts`, invalid bodies going, far delivery, why frontiers list commit IDs and no compact encoding (ID batches the fallback), snapshots and history. Addenda: notes/addenda.md; model findings: notes/reference-models.md (roles-model paths).
+> Summary: Why validity follows the lowerer's frontier (spec/permissions.md §5): frontiers, re-grants, per-delta validity, snapshots vouching, far delivery, why frontiers list commit IDs.
 
 Principle: **the lowerer's view decides, as if it were a central authority**: a lowering's frontier, what its lowerer had received, decides which of the lowered node's writes stay valid; the author's own timestamp never decides.
 

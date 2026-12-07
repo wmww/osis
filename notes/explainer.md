@@ -1,5 +1,5 @@
 # Explainer site
-> Summary: docs/explainer is a static, dependency-free slide-deck site explaining osis to engineers; one deck per topic. Update it when a design decision it shows changes.
+> Summary: docs/explainer, the slide-deck site explaining osis: how it is built and kept true. Updated only on request.
 
 - Plain HTML/CSS/JS modules, no build. Serve the directory over HTTP (modules do not load from file://), e.g. `python3 -m http.server -d docs/explainer`.
 - `app.js`: hash router (`#/` grid, `#/<deck>/<n>`), theme toggle, view-mode toggle (remembered):

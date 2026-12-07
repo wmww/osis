@@ -1,5 +1,5 @@
 # Epoch-level derivation
-> Summary: Why epochs are derived from the mint admin's, and the two role states (spec/crypto.md §4 Derived epochs): a role is derived while every holder holds it through the mint admin, boxed (frozen or random, the mint admin boxed like any holder) once a grant outside it, a box or a rotation applies, never back. Conditions, what cannot be had, and the TLA models (derive, depjoint, depcarry, freeze, rotboxed).
+> Summary: Why epochs derive from the mint admin's and the two role states, derived and boxed (spec/crypto.md §4 Derived epochs), with the TLA models.
 
 D a thing minted with admin M (an actor: its epochs random, with KEM keys), r a role. A holder of D holds it **through M** by the record grant, else **outside M**. The engine: `rotation::role_boxed` (the role state, off the role history), `ActorEpochs::settle_boxed` (a boxed role's view: frozen epochs judged as random, other derived epochs not current), `rotation::cut_into` (a derived role rotates only random, where a grant makes it boxed or a cut; `rotation_due` asks none), `flows::grants::freezing` and `box_write` (the freezing grant); tests `rotation::tests_derived`.
 

@@ -1,5 +1,5 @@
 # Testing
-> Summary: Index of the testing notes, plus what every test follows: principles, when each kind of test runs (gate, release checks, by hand) and what a job runs before landing, sizes, conventions every crate follows, and what nothing covers.
+> Summary: Index of the testing notes, plus when each kind of test runs, what a job runs before landing, sizes, conventions, and what nothing covers.
 
 ## Where to look
 | question | where |

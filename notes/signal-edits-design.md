@@ -1,5 +1,5 @@
 # Signal edits: design
-> Summary: Signal edits as built (full replace only, reusing what osis has): an edit is a whole fire naming the fire it replaces, honored only for the same verified author (rule in spec/history.md §7 Signals); chat and the app use it. What follows from the rule, what is reused and rejected, API shape and why, costs, engine notes, the properties it gives.
+> Summary: Signal edits: an edit is a whole fire naming the fire it replaces, honoured only for the same author (spec/history.md §7 Signals); API, costs, properties.
 
 **Verdict:** an edit is a whole fire that names the fire it replaces, and the fire's commit is its address. The register's rule is reused, but not the register state.
 

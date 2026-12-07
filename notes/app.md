@@ -1,5 +1,5 @@
 # The first-party app
-> Summary: The first-party app over osis and schema/ (decided with Tess). Start here before any change to app/ or libs/kit/: the rule that the app is divided by view and never by feature, with its tests; the model (things, facets, pages, entries, sources, arrangements, views as data); the code shape; the look; state in osis; the kit/app split; Masonry without Xilem; platform work; text input (one model for every platform's input methods); how to run it; the app as built.
+> Summary: The first-party app over osis (app/, libs/kit/); read before any change there: the app is divided by view, never by feature; its model, code shape, look, state in osis, toolkit, platforms, text input, running it, what is built.
 
 ## Direction
 - Fresh and timeless, not a bundle of generic apps over osis types. Bright colours, flatish but not distinctly flat, its own look rather than the native aesthetic.

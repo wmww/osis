@@ -1,5 +1,5 @@
 # Sync: store
-> Summary: osis-sync's `store` module (core/sync/src/store/): the one ciphertext store per node for every unit, read or kept unread; what its module docs leave out about its two parts, own entries, parked entries, served heads, carriers, caps and the policy, and the bounds on what peers make it keep.
+> Summary: osis-sync's `store` module: the one ciphertext store per node, own and parked entries, blobs the engine makes again, caps, bounds on what peers make it keep.
 
 Spec: spec/sync-store.md §5-§6, spec/sync-streams.md §3, spec/sync-deposits.md §1 Deposits, spec/sync-judgement.md §4 (stand state). Code: the module docs of core/sync/src/store/mod.rs (what it owns, one transaction per operation, stamping), entries.rs (what differs by part), rows.rs (row layout), cipher.rs (the engine's door), follow.rs (what it follows, parking, carriers). Overview: notes/sync.md. The underlying store: notes/local-store.md. Why one shredding store: notes/sync-reasons.md, Nodes.
 

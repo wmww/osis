@@ -1,5 +1,5 @@
 # A rejected sync unit: one independent thing and its dependents
-> Summary: Record of a sync unit design that was not built: one independent thing and its dependents per unit, designed, modelled and rejected, kept for when the question comes back. What the built unit (a thing's readable closure, spec/sync-set.md §2) costs, which is why the question comes back; what the rejected model was, what it was meant to win, the six problems that sank it, the expiring-hold rescue and its verdict, the ways tried of hiding a closure's shape; what the work found that stands whatever the unit is.
+> Summary: A rejected design kept on purpose: a sync unit per independent thing and its dependents; why it sank, and what stands whatever the unit is.
 
 **This note records a design that is not built** (a deliberate exception to notes holding no past states: the question returns, and its answer was costly). The built design gives every thing its own unit under its tid, and a kept unit carries the part of a thing's closure that thing can itself read, so a thing is carried under every kept unit that references it and can read it (spec/sync-set.md §2, spec/sync-judgement.md §1-§2). The record below uses the words of the design it rejected (dependent and independent things, promotion), which no longer exist (notes/dependence-proposal.md).
 

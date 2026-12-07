@@ -1,5 +1,5 @@
 # Merge gate
-> Summary: What `tools/gate.sh` runs and in what order, which steps the changed paths select (GUI, docs-only, comments-only), how `tools/test_select.py` picks the default tests, GUI tests, properties and sim scenarios, how failures are marked KNOWN or NEW (`tools/known_failures.txt`) and each default-test binary held to its instruction budget (`tools/test_cost.txt`), and the instant checks (policy.py with the spec map's, the tools' own tests).
+> Summary: The merge gate (`tools/gate.sh`): its steps, test selection, KNOWN and NEW failures, instruction budgets, and the policy checks.
 
 The gate runs once per reviewed change, by its reviewer (notes/agents/reviewer.md). Each tool's docstring has its exact rules; this note says what they do. Stage limits: notes/time-limits.md, Limits.
 

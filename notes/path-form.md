@@ -1,5 +1,5 @@
 # Path form
-> Summary: How a commit states the path each thing it writes is judged along (built; spec/wire.md §4 field 2, spec/crypto.md §5 Path entry): one path in the clear where every thing's own path is read off it and it tells no reader a roster fact it could not read; else the split form, one purge author in the clear and each thing's path sealed under its read roles secret, each entry committing to its key, the key in every encryption of the thing's parts (padded entries). Who reads a path, per consumer; the engine's choice; the clear-form rule and its argument; padding and what stays visible; `act_as`; role paths; bytes; where a write fails on its paths; why `MAX_PATH_THINGS` is 64; what is left; writes across things.
+> Summary: How a commit states the path each thing it writes is judged along (spec/wire.md §4, spec/crypto.md §5 Path entry): the clear and split forms, who reads a path, padding, `MAX_PATH_THINGS`.
 
 **Principle: a thing's path is header data, readable exactly by the nodes that judge that thing's parts.** A write is never refused or split for its paths: one commit may write things its author reaches through different holders. The purge-author index 0 is the thing signed as.
 

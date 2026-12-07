@@ -1,5 +1,5 @@
 # Reference models of paths, evidence and removing a strong
-> Summary: Four reference models behind the permission and sync design: roles-model `paths` (the walk along stated paths, sides, keys, may-grant, purge authors), roles-model `paths::rank` (admin rank without trust), held-model `evidence` (evidence per unit, lazy delivery, the gap) and held-model `strong_tree` (removing a strong cheaply); what each checks, how to run it, and the numbered findings that still constrain the design, each as a rule with its reason. Numbers are labels cited from model and test code.
+> Summary: The reference models behind the permission and sync design (roles-model `paths`, held-model): what each checks, how to run it, and the numbered findings that still constrain the design.
 
 All three are oracles written from spec/ and notes/write-path.md, never from code, never patched to match it (notes/test-properties.md, Models). osis-perm and osis-engine dev-depend on them for their differentials. A finding's hand world is in the model's tests under the name given or cited beside the number in code; each rule was removed once as a control and failed. Gaps in the numbering are findings whose rule no longer exists.
 

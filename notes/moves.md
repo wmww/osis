@@ -1,5 +1,5 @@
 # Moving a thing
-> Summary: A thing never changes its record and nothing moves it: a move is grant then remove, with no tid change. A plain copy needs nothing in the protocol; a copy with imported history is rejected, with what made it costly.
+> Summary: A thing never moves: a move is grant then remove; a plain copy needs nothing; a copy with imported history is rejected.
 
 1. **Grant then remove**: grant the new party admin, remove the old one. The tid stays; a large set moves by handing over one shared thing (sharing a set through one thing that holds the role, notes/principles.md Core permits).
 2. **Plain copy** (possible today, needs nothing in the protocol): the mover mints M with the new party as admin and writes T's current values as its own writes; T stays. Loses original authorship, edit history and others' purge rights over the copied values.

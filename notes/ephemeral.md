@@ -1,5 +1,5 @@
 # Ephemeral data
-> Summary: Ephemeral data: `+` aspects on durable things, the same semantics as durable data held in memory. Local ephemeral writes are memory commits through Core; synced ephemeral data is ordinary signed commits marked ephemeral, held in memory at every holder and carried by sync like any commit, lost only when no node holds it. A value that dies with its author is an expiring write its author renews (`osis::KeepAlive`); `+~` signals reach only connected nodes. Why each rule beyond durable's exists: forgetting, own covers, sessions, caps and full peers, convergence limits, expiry, superseded expiring writes, the all-nodes predicate.
+> Summary: Ephemeral data (`+` aspects): durable semantics held in memory, carried by sync like any commit; values that die with their author; why each rule beyond durable's exists.
 
 Terms: **ephemeral** is for `+` aspects: shared with others, never stored. The rules are in spec/sync-compaction.md §2; this note says why, and how the engine and sync build them.
 

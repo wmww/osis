@@ -1,5 +1,5 @@
 # Versioning: conventions and rationale
-> Summary: The problem, why the core rules of spec/versioning.md suffice, and the codegen conventions above them (decided with Tess): transitions with read/write conversions and `succeeds` links, the timestamp tie-break between forms, the per-write policy for which form to write, blessed paths for hard changes, a worked example, rejected options, what osis-schema implements and what is open.
+> Summary: Schema evolution above spec/versioning.md: transitions with conversions and `succeeds` links, which form to write, hard changes, a worked example, what osis-schema implements.
 
 Pre-release (CLAUDE.md, spec/overview.md): none of this constrains today's formats; they change in place with no readers for earlier builds' data.
 

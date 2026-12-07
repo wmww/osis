@@ -1,5 +1,5 @@
 # Engine: when a body was replaced
-> Summary: How the engine dates a body's replacement for keep-for-D, a function of the held set kept as the body's history row, from the aspect's held writes kept in rows (`osis_crdt::Held`, `retention/bounds.rs`, `leaving.rs`; spec/history.md §1 Bodies and deaths, spec/crdt.md §4.8): which writes died and when (by lifetime: only a write lasting at least as long kills), the rows and why they stay exact, why a covered drop moves no date, dating only where history is kept, the unread delete margin, costs.
+> Summary: How the engine dates a body's replacement for keep-for-D from held writes kept in rows (`retention/bounds.rs`, `leaving.rs`).
 
 ## Principle
 - Tess: a body under keep-for-D is not dropped until D after the earliest valid replacing write the node holds. The date is a function of the held bodies (`bounds::held_date`), never of arrival order or of how a part is paged. On a dated aspect it is kept as the body's history row (Rows below), which every reader reads (sync's `part_keeps`, `drop_from` before a compaction drop, `Engine::replaced_at`, listing, undo).

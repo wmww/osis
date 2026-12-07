@@ -1,5 +1,5 @@
 # Chat cases
-> Summary: Informal chat behavior cases with what chat (design E, notes/chat.md) answers: forced yes or no, app's choice, or needs a core change; `want` values are guesses for Tess to correct. Answers come from reading spec and code, run where libs/chat/tests covers them. Check a new chat topology against these.
+> Summary: Chat behaviour case by case, with what chat answers (yes, no, the app's choice, or needs a core change). Check a new chat topology against these.
 
 Cells: `yes`/`no` forced; `opt` app's clean choice; `opt*` a modified client defeats it; `core x` needs core change x (list at the end); `?` not traced; `!` marks a forced answer that differs from want. "Honest" means the party's client follows the rules; "modified" means it does not. Assumed fixed: rotation-name growth (issues/rotation-names-grow.md) and listing things (issues/api-deferred.md).
 

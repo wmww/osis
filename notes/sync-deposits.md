@@ -1,5 +1,5 @@
 # Sync: deposits
-> Summary: Deposits and Stranded messages, osis-sync's `deposits`, `stranded` and `redeem` modules (core/sync/src/deposits/, stranded.rs, redeem.rs): why the deposit budget, readers' deposits, clearing and promotion are as they are, what a deposit-key holder can still do, no placement order; what the modules' parts add to their docs, the owed state and bounds, what is durable, seams, and what is not built.
+> Summary: osis-sync's deposits, stranded and redeem modules: the deposit budget, clearing and promotion, what a deposit-key holder can do, what is not built.
 
 Spec: spec/sync-deposits.md, spec/sync-judgement.md §1, §3, spec/wire.md §10. Parts: the module docs of core/sync/src/deposits/mod.rs, stranded.rs and redeem.rs and each part's (the rules, work and bounds). How a node learns a grant: notes/stubs.md; whose keys a node holds: notes/key-holding.md. Neighbours: notes/sync.md (index), notes/sync-access.md (re-seal, claims), notes/certificates.md.
 

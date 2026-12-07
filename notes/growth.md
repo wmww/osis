@@ -1,5 +1,5 @@
 # Growth census
-> Summary: Every known cause of permanent or unbounded growth of stored or synced data, in a node's own store and in what it keeps for others. Each row says what it grows with, an approximate size, whether it is inherent or closable, and the issue that tracks it. Rows are ordered by how badly a "plain data, no history, frequent overwrites" workload grows. Every change that adds a new kind of permanent data adds or updates a row here.
+> Summary: Every known cause of permanent or unbounded growth of stored or synced data: what it grows with, size, inherent or closable, its issue. A new kind of permanent data adds a row.
 
 The rule: storage follows live data and the history a setting keeps, never the number of writes ever made. Writing a value again and again where its history is not kept, or making and releasing things again and again, does not grow a node's storage without bound. A long-lived thing may grow modestly with the role changes made on it or on what its writers act through.
 

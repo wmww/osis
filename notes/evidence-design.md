@@ -1,5 +1,5 @@
 # Evidence and certificate copies
-> Summary: Why spec/permissions.md §4 Evidence and Copies are shaped as they are with thing units and bags: what readers, keepers and stub holders each need to judge a commit; why copies stay cut and wrapped per carrying unit (no thing's own unit can serve them without a verify role or a roster leak); why a kept unit carries no walk's cut and no copy carries a box; costs, privacy, the actor-chain cost, the kept-unit gap, risks.
+> Summary: Why spec/permissions.md §4 Evidence and Copies are shaped as they are: what readers, keepers and stub holders need, why copies are cut per unit, costs, privacy, risks.
 
 ## In short
 - **Copies stay per (commit, thing, cut)**: one blob serves every unit with the same cut, wrapped once per unit. A copy cannot come from its subject's own unit (Why copies stay per carrying unit).

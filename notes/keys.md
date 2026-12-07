@@ -1,5 +1,5 @@
 # Keys: epochs, boxes and rotation
-> Summary: Why the key machinery (spec/crypto.md §3-§4, spec/permissions.md §3) is shaped as it is: a KEM key and a box per (holder, role, epoch), `keys.0` current only, things minted with a key, link keys, self-verifying epochs, write or above rotating lazily, rotating needing only the role to rotate, the three promises, forks standing, re-seals, lockouts, what forces it all and the relaxations rejected. Map of the other key notes.
+> Summary: Why the key machinery (spec/crypto.md §3-§4) is shaped as it is: a box per (holder, role, epoch), lazy rotation, the three promises, re-seals, lockouts, rejected relaxations. Map of the key notes.
 
 Principle: **rotating needs only the role to rotate**, never a prior secret; every other key rule is one of the three promises below.
 

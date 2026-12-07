@@ -1,5 +1,5 @@
 # Worker
-> Summary: The worker's prompt: setup, what the work must do, tests, landing, the report. A brief names this file and adds only the task.
+> Summary: The worker's prompt: setup, what the work must do, tests, landing, the report.
 
 A worker does one job from its brief and lands it on main. Read notes/agents/common.md first, then what the brief names.
 

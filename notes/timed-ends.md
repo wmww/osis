@@ -1,5 +1,5 @@
 # Timed ends and finalizes
-> Summary: Why a grant past its `until` is no key departure until a writer finalizes it (Tess: any writer finalizes), how a finalize is judged (a frontier-less removal naming the write it ends, spec/permissions.md §2), the holes checked, and the accepted fallback. Model: core/test/tla/rotation/Finalize.tla.
+> Summary: Why a grant past its `until` is no key departure until a writer finalizes it, how a finalize is judged, the Finalize.tla model.
 
 Principle: **keys read no clock**: a timed end becomes a departure only through a signed finalize, which every node judges alike.
 

@@ -1,5 +1,5 @@
 # Build internals
-> Summary: Why the build is set up as it is and how the box is kept healthy: the dev profile, feature unification (what keeps `-p` and `--workspace` builds sharing artifacts), the heavy lock's log, the scheduler that must stay off, disk upkeep, rejected worktree schemes, and scripted renames. For anyone changing manifests or the profile; the everyday rules are in notes/build.md.
+> Summary: Why the build is set up as it is: the dev profile, feature unification, the heavy lock's log, disk upkeep, rejected worktree schemes, scripted renames. For manifest or profile changes.
 
 ## Profile
 - Dev profile for all work (Cargo.toml): workspace crates `opt-level = 1`, `debug = "line-tables-only"`, incremental, `lto = "off"` (Tess's call); dependencies and osis-crypto `opt-level = 2`, no debuginfo; dependencies also without debug assertions and overflow checks (the default tests 2% fewer instructions, osis-cli's 7%, a store-heavy CLI test 30%: std's checked generics instantiated in redb; opt-level 3 for dependencies saved under 1% more); build-time code (`[profile.dev.build-override]`) at `codegen-units = 16`, which keeps build-time units apart (Feature unification). No `split-debuginfo`: its `.dwo` files pile up (GBs per worktree).

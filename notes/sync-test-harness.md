@@ -1,5 +1,5 @@
 # Sync test harness
-> Summary: The one harness osis-sync's tests run on (core/sync/tests/it/harness): nodes stepped deterministically in one process behind the same link seam as QUIC, relay and LAN, shared fixtures copied per test, real crypto and store, faults, lies, scripts and shrinking, the differential, and the test layers with their instruction budget (the whole sync suite budgeted at about 1,200 G instructions).
+> Summary: The one harness osis-sync's tests run on (`tests/it/harness`): deterministic nodes behind the real link seam, fixtures, faults and lies, scripts and shrinking, the differential, test layers and budgets.
 
 **Principle:** the marginal test is cheap. A test pays only for the changes it makes on a world someone already built; everything a test does runs the product's sync code byte for byte.
 

@@ -1,5 +1,5 @@
 # Engine: validity
-> Summary: How the engine keeps every delta's validity, and so every read, a function of the held set (spec/permissions.md §5, spec/crdt.md §4.6): what is re-judged after a held-set change and its cost, un-merge by one rebuild path, snapshot authority and carried writes, covered bodies going missing again, and why validity flips against dropped data converge on delivery (the rule, rejected removal rules, holes left). The spec states the rules; this note keeps reasons, costs and tests.
+> Summary: How the engine keeps every delta's validity a function of the held set (spec/permissions.md §5): re-judging and its cost, un-merge, snapshot authority, flips against dropped data.
 
 Elsewhere: reasons and Tess's decisions (notes/removal.md Snapshots and history, Removal, Implementation), invalid bodies dropping (notes/engine-retention.md Invalid bodies).
 

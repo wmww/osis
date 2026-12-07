@@ -1,5 +1,5 @@
 # Scale, budgets and performance
-> Summary: What osis must scale to and the cost goals; how scaling is checked (work counted at n and 10n in default tests, never timed) and the table of scale checks per property; size budgets and benches (core/bench); by-hand memory checks; the performance targets (Tess delegated).
+> Summary: What osis must scale to: scaling checked by counting work at n and 10n, the table of scale checks, size budgets and benches, memory checks, performance targets.
 
 ## Scale
 What every build must handle, whatever the arrangement of things, roles and references:

@@ -1,5 +1,5 @@
 # Sync: design reasons
-> Summary: Why spec/sync*.md is shaped as it is at its core: one kind of node, one blob per commit, units per thing and their role keys, entitlement, sections, certificate blobs, self-certifying units, the blob prefix, stamps and first-stamped-wins, deletes by the bag's current writers, purge-by on the wire; rejected designs at that level, policy defaults, open abuse limits. Not here: sync-key gating, claims and re-seal (notes/sync-access.md), deletion and convergence (notes/sync-convergence.md), deposits and fires (notes/sync-deposits.md), what a node keeping S unread learns (notes/unreadable-data.md), the code (notes/sync.md and the module notes it lists).
+> Summary: Why spec/sync*.md is shaped as it is at its core: one kind of node, one blob per commit, units per thing, entitlement, stamps, deletes by a bag's writers; rejected designs.
 
 **Principle:** one kind of node; reading is a property of the pair (node, unit), and everything a node keeping S unread can check (stamps, deletes, the head) is fixed by bytes it holds, never by trust in a peer.
 

@@ -1,5 +1,5 @@
 # Promises
-> Summary: Every promise of the model, the spec and notes/principles.md, one line each: holds, holds except (each exception's issue, or a spec rule writing a limit as a rule), or unknown (with what would check it). The promises broken at the root come first. Kept current by the coordinator's Promises job.
+> Summary: Every promise of the model and spec, one line each: holds, holds except (with issues), or unknown. Broken-at-the-root first.
 
 A bare name is an issue (issues/<name>.md). "Rule:" marks a spec rule that states a limit of the promise; it is an exception until Tess accepts it, and then the promise should say the weaker thing (notes/principles.md, No "limits"). A promise points at where it is stated; read it there.
 

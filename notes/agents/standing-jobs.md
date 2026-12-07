@@ -1,5 +1,5 @@
 # Standing jobs
-> Summary: The workflow and cleanup jobs a coordinator keeps running: test optimizer, cleanup, prose editor. A brief names notes/agents/worker.md plus one section here.
+> Summary: The standing workflow and cleanup jobs: test optimizer, cleanup, prose editor.
 
 Each picks its area by evidence and reports what it measured before and after.
 

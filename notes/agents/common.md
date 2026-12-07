@@ -1,5 +1,5 @@
 # Common
-> Summary: What every agent on osis reads first, after CLAUDE.md: where the model and the rules live, the checks a change must pass, and the building and testing rules every agent follows.
+> Summary: What every agent reads first after CLAUDE.md: where the model and rules live, the checks a change must pass, building and testing rules.
 
 ## Read
 - The model: vision/abstract-model.md (and vision/implementation.md for core's own terms). The words: notes/terms.md.

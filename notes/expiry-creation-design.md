@@ -1,5 +1,5 @@
 # Expiry and creation records
-> Summary: How expiry by commit and creation records are built. An expired or purged commit has no effect on the read (its writes removed from every body before it joins, purging brings back what it replaced); records with no write go (virtual anchors place alike); the only expiry rule outside the element rule is the undo writer's; a thing's expiry is in its creation record (so its tid), every minting's commit expires with it and only admins purge one, so a minting never extends or restores a thing (one commit is a disappearing message); a part or commit the node cannot judge is thrown out and fetched again, and what it opened keeps the keys to fetch what judges it. Also its properties, tests and what stays open.
+> Summary: Expiry by commit and creation records: an expired or purged commit has no effect on the read, a thing's expiry is in its creation record, a part the node cannot judge is fetched again; properties and tests.
 
 ## Principle
 What deletion promises, and which side purge, expiry and destruction sit on: notes/deletion.md. Destroying a thing by purge or expiry of its creation is erasure.

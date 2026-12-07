@@ -1,5 +1,5 @@
 # Reviewer
-> Summary: The reviewer's prompt: a fresh agent that reads a landed job against the model, fixes what it finds, gates once and reports. A brief names this file, the job's commits and branch, and what the job was meant to do.
+> Summary: The reviewer's prompt: read a landed job against the model, fix, gate once, report.
 
 Read notes/agents/common.md and notes/gate.md first. You commit as a worker does (notes/agents/worker.md, Landing); code fixes land through the gate (Gate).
 

@@ -1,5 +1,5 @@
 # Arbitrary values
-> Summary: How the 0/infinity razor (vision/implementation.md, Arbitrary values) applies to thresholds, caps, grace periods, timeouts and other picked numbers: the acceptable justification classes, what is not acceptable, and how a value is recorded.
+> Summary: How the 0/infinity razor applies to picked numbers (thresholds, caps, timeouts): the acceptable justifications and how a value is recorded.
 
 The rule and its razor: vision/implementation.md (Arbitrary values). It applies to every picked number in code or spec (threshold, cap, batch size, grace period, timeout, retry count, cache size). Acceptable classes:
 - **Performance switch between correct strategies.** Strategy A scales badly, B is much faster at small n, both are correct and secure for every n. A threshold picks between them; its exact value only matters for speed (tuning is optional, the extremes must both be handled). First ask whether dropping one strategy is the simpler win because other costs on the path dominate.

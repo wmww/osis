@@ -1,5 +1,5 @@
 # Deletion: what each kind promises
-> Summary: Deletion's two purposes. Erasure (purge, expiry) promises the data is gone for good, a tombstone allowed; storage reclaim (history leaving under its thing's setting, releasing a thing) promises nothing builds up, and leaving no trace is part of its contract, so what it removed may come back. Every deletion mechanism belongs to exactly one side.
+> Summary: Deletion's two purposes: erasure (purge, expiry: gone for good, tombstone allowed) and storage reclaim (history leaving, release: nothing builds up, no trace, may come back). Every mechanism is one or the other.
 
 ## Erasure: the data is gone for good
 - **Purge** and **expiry**. After them the data is gone at every node and stays gone; a stale copy never brings it back.

@@ -1,5 +1,5 @@
 # Key holding
-> Summary: How a node learns the keys it seals to: only by reading a thing the holder holds a role on, or keys handed over by hand (pairing, single-use links); when those keys stay current and what a removal reaches; when `grant` refuses; grant notices; what readers of a thing see of its holders.
+> Summary: How a node learns the keys it seals to (only by reading a thing the holder holds a role on, or keys handed over by hand), when they stay current, grant notices, what readers see of holders.
 
 **Principle:** a node seals to holder H only by reading a thing H holds a role on, whose unit carries H's keys and keeps them current. Keys handed over by hand (`Osis::keys`, `Osis::grant_keys`) are the one other channel, an explicit user act: pairing uses it, and a single-use link bootstraps the rest (redeeming it gives the redeemer a role on the link's thing, so each side then reads something the other holds a role on). Core knows no profile, account or contact.
 

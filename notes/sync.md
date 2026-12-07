@@ -1,5 +1,5 @@
 # Sync: overview
-> Summary: Map of osis sync as built: the principle, the crates, the one step and its settle loop, how a write reaches a peer, where each spec area lives in code, and the index of the sync notes (one per osis-sync module, the engine facade, design reasons, harness).
+> Summary: Map of osis sync as built: principle, crates, the one step, how a write reaches a peer, where each spec area lives, and the index of the sync notes.
 
 The rules: spec/sync.md (words, the two holdings, one principle per area) and spec/sync-*.md; byte layouts spec/wire.md. The properties they give: spec/sync.md §2, spec/sync-store.md §2 What a sync holder learns, spec/history.md Properties.
 

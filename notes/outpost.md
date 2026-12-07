@@ -1,5 +1,5 @@
 # Outpost
-> Summary: Design under discussion with Tess, nothing built: outpost, a program that runs boxes (the machine it is on, later others) and exposes each as osis data. Each box is one security context; the box writes all its data, others only fire requests at its console; each request taken at most once becomes a run the box owns. Terms, data model, request lifecycle, retention, v1 scope, open questions.
+> Summary: Outpost, a design under discussion with Tess, nothing built: a program exposing machines (boxes) as osis data, requests and runs.
 
 Part of moving agent orchestration onto osis; useful for any remote control of machines. Usage may be clunky: the aim is to expose the needed functionality, with tooling (app views, a control CLI) later.
 

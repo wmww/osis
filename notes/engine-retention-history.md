@@ -1,5 +1,5 @@
 # Engine: history
-> Summary: The thing's `retention^.0` setting in the engine (`retention/history.rs`, `leaving.rs`; spec/history.md §3 The setting, §14): history judged by the current setting, purge on replace's one-way floor joined over every held setting, its five rules, the one door every reader asks, must-hold by the setting, the security argument, leaving history as per-aspect events, signals' bound, and undo's keep check and pre-state.
+> Summary: The thing's `retention^.0` setting in the engine (`retention/history.rs`): the current setting, purge on replace's floor, must-hold, leaving history, undo's keep check.
 
 ## Principle
 History is judged by the **current setting**: the newest held valid `retention^.0` body (by the write it carries: a delta by its own key, a snapshot by its newest write's stamp; `validity::note_settings`, `setting_now`). A replaced body is in history while that setting keeps it, counted from when it was replaced. `retention^.0` is an ordinary admin-only aspect, `admin` purge-by by default, snapshotted, compacted (`compact::compactable`), purged and expiring like any other, and governed by its own setting's history.

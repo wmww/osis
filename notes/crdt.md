@@ -1,5 +1,5 @@
 # CRDTs and commits: rationale
-> Summary: Why spec/crdt.md and spec/commits.md look the way they do: the one conflict rule and what follows from it, design choices with reasons by area, known anomalies, rejected alternatives, what osis-crdt and osis-commit do that their module docs do not say, the reference model `core/test/crdt-model/`, text size, worked examples (cited by tests).
+> Summary: Why spec/crdt.md and spec/commits.md are as they are: the one conflict rule, choices by area, anomalies, rejected alternatives, what osis-crdt and osis-commit do beyond their docs, crdt-model, worked examples.
 
 Principle: **one conflict rule: every state element is a write carrying a stamp and its author's dot, later wins, and removal is a reset**. The state is the join of the writes held, so every read is a function of the valid writes held, in any arrival order and whatever is copied, stripped or un-merged.
 

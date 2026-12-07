@@ -1,5 +1,5 @@
 # Store authority: write keys of a bag's thing
-> Summary: Why store authority follows the current roles of the thing whose bag a store keeps (spec/sync-store.md §3, §6; spec/crypto.md §4): stamps and deletes by a current covering write key, heads moved by any rotation, additive derived write keys; why purges at another carrying bag's stores go through that bag's writers, against the rejected per-blob delete key options (c) to (g); the one fundamental limit; model core/test/tla/heads.
+> Summary: Why store authority follows the current roles of the thing whose bag a store keeps (spec/sync-store.md §3, §6), purges at other bags' stores, rejected delete-key options; model core/test/tla/heads.
 
 **T** is the thing whose bag (unit) a store keeps; **D** a thing a commit writes, carried in T's bag (D = T or not; D ≠ T: T holds read on D and reaches it by strongs, spec/sync-set.md §2). Epochs are derived from the mint admin's or random (notes/epoch-derivation.md).
 

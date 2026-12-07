@@ -1,5 +1,5 @@
 # Engine: leftovers and purge
-> Summary: Gone writes (expired, purged) removed from held bodies and leftovers, purge requests (rights, re-snapshots, naming by stamp without the header, forgetting purged leftovers) and waiting parts at expiry or purge (`retention/leftover.rs`, `purge.rs`, `pending.rs`; spec/history.md §8 Purge, §9, spec/history.md §2).
+> Summary: Gone writes (expired, purged) removed from held bodies, purge requests, and waiting parts at expiry or purge (`retention/leftover.rs`, `purge.rs`, `pending.rs`).
 
 ## Principle
 A gone write (expired, purged) has no effect on the read (spec/crdt.md §4.7): it is removed from every body held and every copy arriving, the state is the join of what is left, so every node reads the same whatever it held or when, and a purge's force rests on its authors' roles as a write's validity does, judged again when they move.

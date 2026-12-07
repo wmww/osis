@@ -1,5 +1,5 @@
 # Engine: the compaction trigger
-> Summary: When a writer writes a compaction snapshot, durable and ephemeral alike (`retention/compact.rs`; spec/sync-compaction.md §1 trigger): what is counted and weighed, the estimate gating it, frontier gaps, and weighings owed until a node may write.
+> Summary: When a writer writes a compaction snapshot (`retention/compact.rs`): what is counted and weighed, the estimate gating it, frontier gaps.
 
 ## Principle
 A writer compacts when what a snapshot would free outweighs the snapshot, counted and dropped by one judgment, so nothing counted is left after it and no snapshot sets another off. Readers weigh nothing.

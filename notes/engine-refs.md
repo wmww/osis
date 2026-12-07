@@ -1,5 +1,5 @@
 # Reference index
-> Summary: The engine's local, rebuildable index of references in held readable data (`engine/refs.rs`): rows (target, source thing, AK, kind) with a count, what counts as a reference (strongs, weaks), how every state change keeps the rows in its own transaction, large values read once per link, the paged read and change event backlinks use, costs and checks; and its sibling for strongs in held history (`refs/kept.rs`, `history_holds_targets`). Serves backlinks (notes/api.md Backlinks) and the closure walk (spec/data-model.md §8 Known references).
+> Summary: The engine's rebuildable index of references in held data (`engine/refs.rs`, `refs/kept.rs`), serving backlinks and the closure walk.
 
 ## Principle
 A row says exactly what the source's held state on that aspect holds: it changes in the transaction that changes the state and never outlives the value it came from.

@@ -1,5 +1,5 @@
 # Simulator
-> Summary: The deterministic simulator (core/test/sim, osis-sim): engine-to-engine runs, the invariants checked at every step and at quiescence, `sim-sweep`, and how to replay a failing seed. Networked scenarios are osis-sync's `sims::` (notes/test-properties.md).
+> Summary: The deterministic simulator (osis-sim): engine-to-engine runs, invariants, `sim-sweep`, replaying a seed.
 
 ## Running and replaying
 - `cargo run --bin sim-sweep -- --seeds N [--from S] [--only a,b] [--blocked] [--budget-secs T] [--jobs J] [--out DIR] [--list]` (dev profile, about 1.3x the release time). Runs seed-major across scenarios on J threads until done or out of budget; prints failures per scenario with each seed's replay; `--out` writes `DIR/failing-seeds.txt`; exits 1 on any failure. Sizes: notes/testing.md, Sizes.

@@ -1,5 +1,5 @@
 # Carriage: design reasons
-> Summary: Why carriage is shaped as it is: an address per thing among readers, a bag per kept thing toward keepers, opens per sharing point, finding by a held-set log, holder stubs; the measured finding costs and what is open (what of the build is open: notes/dependence-proposal.md Build order). The rules are spec/sync.md, spec/sync-set.md §2, spec/sync-opens.md §4-§5.
+> Summary: Why carriage is shaped as it is: an address per thing among readers, a bag per kept thing toward keepers, opens per sharing point, finding by a held-set log; measured finding costs.
 
 Inputs: notes/dependence-proposal.md (Four root causes, Carriage), notes/thing-cost.md (costs). Models: held-model `addresses` and `reconcile` (core/test/held-model/README.md).
 

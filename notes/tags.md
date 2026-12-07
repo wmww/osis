@@ -1,5 +1,5 @@
 # Tags and the standard core aspects
-> Summary: The user-facing organization layer decided with Tess: toplevel core aspects (`name.0`, `body.0`, `tag.0` in the core schema), tags as things whose `holds.0` references what they tag, in a graph (not a tree), sharing a tag by granting it a role on each thing it tags, recursive sharing semantics, the "only share what you may share" property, the confirmation guideline for first-party apps, the logical-document convention, costs, other conventions.
+> Summary: Tags as things whose `holds.0` references what they tag, shared by granting the tag a role on each thing; toplevel core aspects, sharing semantics, conventions.
 
 > In discussion: tags and realms may become one concept, or realms the user face of things that are mint admins while tags collect; see notes/realms.md "Status of the discussion".
 

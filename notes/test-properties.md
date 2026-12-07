@@ -1,5 +1,5 @@
 # Properties and models
-> Summary: The big randomized properties (engine: held-set with its held-model comparison, forged copies, rotation, deep departure, cut, addenda; osis-sync: the reference-graph differential and sims), the independent models (crdt-model, roles-model, held-model, TLA+: running and extending them), conformance vectors and fuzzing. Running and replaying seeds: notes/test-harnesses.md; the simulator: notes/test-sim.md.
+> Summary: The big randomized properties (engine and osis-sync), the independent models (crdt-model, roles-model, held-model, TLA+), conformance vectors and fuzzing.
 
 ## Held-set property (osis-engine `tests/it/order.rs`, `held_set_decides`)
 What a node shows is a function of the commits it holds (spec/overview.md Determinism). One test, one generator, sizes as a knob; each node is judged against the node holding the same commits and keeping every body, and against held-model, so orders agree because each node equals them.

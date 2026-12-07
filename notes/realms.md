@@ -1,5 +1,5 @@
 # Realms
-> Summary: What a realm is and what is built. A realm is a thing marked `realm:realm^.0` (schema/realm.osis, no core rule): members are its holders; its grants and references behave by the general rules (nothing is "in" a realm for core); what an app shows as its contents is what it references. Every account is a realm, the person's home. osis-account's `Realm` makes and reads them; the decisions taken on the details.
+> Summary: A realm is a thing marked `realm:realm^.0` with no core rule: members are its holders, contents what it references; every account is one. osis-account's `Realm`.
 
 ## Tess's brief
 Not chat-specific: "to actors what tags are to groups". User-visible, user-managed collections of permissions; actors stay an app tool nontechnical users never see. Joining gives access to what is in the realm: chats, documents, calendars, anything. Nesting, overlap, things in several realms and per-account roles must not be special features: they fall out of what osis has. Core judges none of it: a realm is an arrangement of ordinary things the schema describes and apps make; nothing stops a tag being a mint admin, a realm holding both nodes and accounts, or any other arrangement.

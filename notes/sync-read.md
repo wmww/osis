@@ -1,5 +1,5 @@
 # Sync: read
-> Summary: osis-sync's `read` module (core/sync/src/read/): judgement of every body under a unit this node reads, what it calls for in the own store and at each source keeping S unread, destruction; what its ground reads of the engine and of other modules, how work follows change, the engine facts it needs, and what is not built.
+> Summary: osis-sync's `read` module: judgement of every held body, what it calls for at home and at each source, its state, what it reads of the engine, what is not built.
 
 Spec: spec/sync-judgement.md §1-§5, spec/sync-compaction.md §1, spec/sync-set.md §3. Models: core/test/tla/net/NetHold.tla. Per-judgement outline: the module doc of core/sync/src/read/mod.rs. Overview: notes/sync.md. Design reasons for the convergence rule: notes/sync-convergence.md.
 

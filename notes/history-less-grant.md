@@ -1,5 +1,5 @@
 # Grants without history (from now)
-> Summary: A grant that hands no earlier history (osis `GrantOpts::reads`, CLI `grant --reads`; rules spec/crypto.md §4 Floors and State at a cut, §5 Passing on): what a newcomer gets, the principle and why each rule (cut, floors, carry and boxing rules, roles secrets, low floor, re-add), how the engine builds it, costs, the Cut.tla model and its gaps. What is left to build: issues/history-less-grant.md.
+> Summary: A grant that hands no earlier history (`GrantOpts::reads`, `grant --reads`): what a newcomer gets, why each rule, how the engine builds it, the Cut.tla model.
 
 ## What a newcomer gets
 - **The current state, never a commit from before**: no earlier version and no past signal fire. A document shows its finished text; a chat no past message but its settings and name. Hiding existing content while showing new additions is not a mode.

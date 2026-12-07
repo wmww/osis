@@ -1,5 +1,5 @@
 # Keys: establishment and coverage
-> Summary: Why an epoch is used only once its rotator's named departures are held (establishment) and covers exactly what its rotator named while holding the role (coverage, the pin): history boxes, names and Met, departs marks, what a `secrets.0` snapshot vouches for, passing on content, uncovered forks and withdraws, the superseded-epoch wrap, and the rules that failed. Rules: spec/crypto.md §4 (Names, Established and current, Departures and covering), §5 Passing on. Models: core/test/tla/rotation Tail.tla, Cover.tla, Planted.tla, Reseal.tla, Withdrawn.tla.
+> Summary: Why an epoch is used only once its rotator's named departures are held, and covers exactly what its rotator named (spec/crypto.md §4, §5 Passing on), with the TLA models.
 
 Principles: **nothing is written under an epoch until this node holds every departure its rotator knew of** (establishment), and **an epoch covers only what its rotator named while holding the role** (coverage). Every link is first hand: nothing follows another rotator's list, and boxes decide nothing, because a missing box means either "excluded" or "unknown".
 

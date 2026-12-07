@@ -1,5 +1,5 @@
 # Engine
-> Summary: How osis-engine (`core/engine`) is built: its principle, layering, transactions and rollback (atomic steps, the transaction's end), derived values (memos, `Effects`, `Cutoff`, stamps), signature verdicts, the module map, the public surface, and the index of the engine-* notes that hold each area's rules. Not here: sync (notes/sync.md; the facade notes/sync-facade.md), the API over it (notes/api.md, notes/api-implementation.md), ephemeral data (notes/ephemeral.md).
+> Summary: How osis-engine is built: principle, layering, transactions and rollback, derived values (memos, `Effects`, `Cutoff`), signature verdicts, module map, public surface, and the index of engine-* notes.
 
 ## Principle
 The engine is the node's local state, and every read and judgement in it is a function of what it holds (commits, local records, the clock), never of arrival order or of who asked first. So every mutating call is one atomic transaction that undoes cleanly, and every derived value depends on exactly what it read: nothing is invalidated, queued or kept up to date by hand.

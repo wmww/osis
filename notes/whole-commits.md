@@ -1,5 +1,5 @@
 # Whole commits
-> Summary: Why a commit arrives whole and leaves whole (Tess's direction): one blob per commit with one section per thing under that thing's read secret, under every unit of every thing it touches; one expiry per commit; apply never waits for a part (a part waits alone only for what it itself needs); a part whose body goes for good is stripped by rewriting that one blob, judged per blob. The decisions and their reasons, the strip and its model, the accepted exposures (overlap visible to nodes keeping data unread), the one rule for per-unit copies, sealed sections (only held things open), and costs.
+> Summary: Why a commit arrives and leaves whole: one blob per commit with a section per thing, one expiry, apply never waits for a part, strips by rewriting the blob; accepted exposures, costs.
 
 ## Decisions
 - One shared blob under every unit of every thing a commit touches, not a fresh blob per unit: logged once, and nodes syncing several of those units dedup it. Cost: a node keeping them unread learns that one blob sits under two units that share no thing. A per-unit blob hides the overlap at k sends and k fetches for a node syncing k of the units.

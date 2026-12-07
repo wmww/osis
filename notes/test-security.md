@@ -1,5 +1,5 @@
 # Security tests
-> Summary: The forensic attack that defines "forensically clean" (its evidence, how it finds keys, what it misses), metadata and negative tests, and what past security reviews found sound so a new review does not redo it.
+> Summary: The forensic attack that defines "forensically clean", metadata and negative tests, and what past security reviews found sound.
 
 ## Forensic attack (`osis_store::attack`, `Engine::forensic`)
 The definition of "forensically clean" (spec/crypto.md, Deleted stays deleted). Evidence: the keys the current store tree yields, the read secrets of every thing the node's code holds now (`Engine::forensic` adds them), and every row and blob the backend was ever given (`MemoryBackend::record_history`; `copy` copies a recording device). To a fixpoint it reads every row and blob raw, opens rows with store keys (tree nodes yield more), takes every random-looking 32 bytes (at least 16 distinct byte values) of anything recovered as a candidate key on every blob, and for entries keyed by a blob ID (store wraps, the ciphertext store's entry rows; table pages decoded by the store's own `forensic_leaf`) tries the value's leading wrap under every candidate as a read secret. Each find says where (`Source`).

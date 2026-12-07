@@ -1,5 +1,5 @@
 # Chat
-> Summary: Chat (design E): `osis chat` and the app over the `osis` API, with crate `osis-chat` (libs/chat) holding only chat's shared rules (creation, edit as the settings say, reading by arrival): one thing per chat, its mint admin the account that started it, participants hold write, a message is one write on the signal `chat:msg~0`, kept for good, the sender the verified author; the chat's history is the chat. Why this shape, product choices, what is built, what is left out, costs, realms (servers and channels), the rejected designs. Behavior case by case: notes/chat-cases.md.
+> Summary: Chat over the `osis` API (`osis chat`, libs/chat): one thing per chat, a message is one signed fire, the chat's history is the chat; why, what is built, realms, rejected designs.
 
 ## Design E
 - A chat C is one thing and unit, minted with admin its holder (the app's home, the CLI's account, so the creating account admins it through it, spec/permissions.md §1); its epochs derive from its holder's, so its holder's readers read it, until a rotation makes them random (spec/crypto.md §4 Derived epochs); it syncs under its own unit, its tid (spec/sync-store.md §2); participants are its roster. No thing per member, no thing per message.

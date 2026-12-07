@@ -1,5 +1,5 @@
 # Engine: paged state and large values
-> Summary: How the engine keeps big states and big values at O(change): which collections are paged and how a session loads them lazily, paged sequences through the stored placement, streamed apply and streamed readers of held parts, what is still a whole rewrite, large values (chunking with reuse, reads, `edit`), freed links (deleting a dropped body's pieces by link) and their re-encryption repair, and the measured costs. Code: `engine/pages.rs`, `engine/large.rs`, `apply/atomic.rs`, `retention/freed.rs`; store layouts: notes/engine-store.md; wire paging and large values: spec/crdt.md §8, spec/data-model.md §6, notes/data-model.md. Not here: the store's units and key tree (notes/local-store.md), osis-crdt's placement (notes/crdt.md Held in part).
+> Summary: How the engine keeps big states and big values at O(change): paged collections and sequences, streamed apply and readers, large values, freed links, measured costs.
 
 ## Principle
 Work is in proportion to change, whatever a state's or value's size: a write costs the pages and chunks it touches, a read loads what it reads and lets it go, and anything that must go whole (a rebuild, a reset above a paged collection) is listed under Whole rewrites.

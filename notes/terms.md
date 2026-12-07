@@ -1,5 +1,5 @@
 # Terms
-> Summary: How to use osis's words: which words never to use for a concept and why, the words of the API and the apps that the spec does not define, and how to write about them. Definitions are the spec's glossary (spec/overview.md, Glossary). Read before writing any spec, note, issue, comment or API doc.
+> Summary: How to use osis's words: words never to use and why, API and app words the spec does not define. Read before writing spec, notes, issues, comments or API docs.
 
 Each spec term is defined once, where its rule lives; spec/overview.md, Glossary indexes them. This note says only how to use them. Old words still in the repo, with what removing each takes, and those gone: issues/deprecated-terms.md. `tools/policy.py` (`dead_words`) refuses the removed words.
 

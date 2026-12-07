@@ -1,5 +1,5 @@
 # Fast by construction
-> Summary: How the ergonomic way is the fast way across core, kit and app (Tess's rule in notes/api-design.md): a render depends on exactly what it read through a tracking `osis::ReadOnly` handle, kit is a dependency graph of memo nodes, lists are windowed by construction, and a harness checks every view. Why, the design, and how it is held there.
+> Summary: How the ergonomic way is the fast way across core, kit and app: renders track exactly what they read, kit is a memo graph, lists are windowed, a harness checks every view.
 
 Symbols: H things held, P messages on the page, W rows visible, S live listeners.
 

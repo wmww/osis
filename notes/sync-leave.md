@@ -1,5 +1,5 @@
 # Sync: leave
-> Summary: osis-sync's `leave` module (core/sync/src/leave.rs) and the engine's `released`: the one owner of "the units this node syncs" (the sync set plus each leaving unit while it waits), the one wait rule for a unit leaving and a thing released (the pass in flight with connected sources), its costs and state.
+> Summary: osis-sync's `leave` and the engine's `released`: the units a node syncs, and the one wait rule for a unit leaving and a thing released.
 
 Spec: spec/sync-set.md §3. Overview: notes/sync.md. What leaves is the node closure's (notes/node-closure.md).
 

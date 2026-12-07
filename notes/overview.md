@@ -1,5 +1,5 @@
 # Overview
-> Summary: A map of the repo: what spec, notes and issues each hold, the crates and other code, how to run things, and how to find a note.
+> Summary: A map of the repo: what spec, notes and issues hold, the crates and other code, how to run things, how to find a note.
 
 osis is a decentralized data layer: apps manage small-to-large interconnected data across users and their machines, shared by many apps and agents like a file format. It handles sync, sharing, encryption and simple data APIs.
 

@@ -1,5 +1,5 @@
 # Sync: driver
-> Summary: osis-sync's `driver` (core/sync/src/driver/): `Node`, the one sans-IO step (`handle`: route, settle loop, dials, keep or close, outputs), `apply` and `Links`, the two clocks, the lifecycle duties, store-failure restarts, dial candidates and the retry rule, the tokio `TransportLinks`, and why the step is shaped so.
+> Summary: osis-sync's `driver`: `Node`, the one sans-IO step, the two clocks, lifecycle duties, store-failure restarts, dial candidates, the tokio links.
 
 Spec: spec/sync-opens.md §1, spec/sync-transport.md. Overview: notes/sync.md. The harness that drives `Node` in tests: notes/sync-test-harness.md.
 

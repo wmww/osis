@@ -1,5 +1,5 @@
 # Links name their pieces; no list does
-> Summary: Why no header or snapshot lists the blobs a commit links: the LINKs a body holds are what its drop frees, judged per thing against what the node still holds; a piece's salt marks its thing. Principle, reuse, the freed judgment's shape, what replaced each list use, security per attack class, rejected alternatives. Code detail: notes/engine-paged.md (Freed sets).
+> Summary: Why no header or snapshot lists the blobs a commit links: a dropped body's links are what its drop frees, judged per thing against what the node still holds.
 
 Tess's goals: no size cap from lists, small snapshots, one mechanism; a node that cannot read learns no tree shape (which pieces belong to which commit, which pieces edits share).
 

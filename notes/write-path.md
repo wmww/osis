@@ -1,5 +1,5 @@
 # Write path: what a write states and how it is judged
-> Summary: Why a write is judged by the path it states alone, and the reasons behind each rule: signing keys as grants, paths and descent, may-grant as a flag, the purge author, re-grant by right, each lowering judged once, the list as its writer's, first received, evidence as a function of holdings with lazy delivery, the last admin as a writer's check; the rejected alternatives a fresh session would reach for.
+> Summary: Why a write is judged by the path it states alone: signing keys as grants, may-grant, the purge author, re-grant by right, evidence, the last admin; rejected alternatives.
 
 **Principle: a write states how it holds its role, and is judged by that statement alone; what a reader needs to check the statement is in the unit it reads, as a function of the writes that unit holds.** Core knows signing keys, things, roles, a write's stated path and its named purge author; it has no concept of an account, a profile or a home.
 

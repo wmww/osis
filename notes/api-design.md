@@ -1,5 +1,5 @@
 # API design philosophy
-> Summary: Tess's rules for the public `osis` API (simple, complete, consistent, robust; the fewest concepts; no leaks; things named for what they are; never two ways to do one thing; churn welcome), the standing rules collected from other notes, and a checklist for every API addition or edit. notes/api.md is the shape as it stands; this note is how to judge it.
+> Summary: Tess's rules for the public `osis` API and the checklist for every API addition or edit. The API as it stands: notes/api.md.
 
 Applies to any change to what the `osis` crate exports, and to whatever else apps or the CLI's users see of it.
 

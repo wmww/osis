@@ -1,5 +1,5 @@
 # Sync access: heads, claims, re-seal
-> Summary: Why opening a unit needs a credential of the head and how a holder gets in: the head as the current epochs, the step key per sync epoch, claims in the boxing commit, an older sync epoch's proof served that epoch's ending entries, rotation commits (wrapped under the superseded epoch, given first to a source behind), refusals carrying only a code, re-seal and stranded reports; the lockout and stranding it accepts. Rules: spec/sync-store.md §2-§6, spec/sync-opens.md §4-§6, spec/permissions.md §3-§4. Neighbours: notes/stubs.md (claims, the decided design and rejected ones), notes/sync-reasons.md, notes/keys.md (epochs), notes/keys-establishment.md (history boxes), notes/sync-opens.md (the code).
+> Summary: Why opening a unit needs a credential of the head and how a holder gets in: step keys, claims, rotation commits, refusals, re-seal and stranded reports.
 
 **Principle:** a grant's box to its holder is also what lets the holder in: the commit boxing a holder carries its claim, found by a claim key only that holder and the thing's readers compute. A credential of the head opens S whole; an older sync epoch's sync proof opens it ended, served only the entries ending that epoch (judged by what each entry is), so nothing written past it is served under that epoch's key.
 

@@ -1,5 +1,5 @@
 # Mint admins and record chains
-> Summary: Why every thing's record names a mint admin that is an ordinary, removable admin (spec/wire.md §3, spec/permissions.md §1-§2): no authority above the admins, one authority class, creation, removing the record grant, the record chain, derived epochs, virtual record grants in osis-perm, the engine's reading, where `created.0` goes, costs.
+> Summary: Why every thing's record names a mint admin that is an ordinary, removable admin (spec/wire.md §3, spec/permissions.md §1-§2).
 
 Principle: **the mint admin is fixed by the record's hash and is an ordinary admin**: nothing about creation can be reused to grant again, and nothing outranks the admins.
 

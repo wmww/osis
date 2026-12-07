@@ -1,5 +1,5 @@
 # Sync: opens
-> Summary: osis-sync's `opens` module (core/sync/src/opens/): per-peer records, statements (each side's naming, the peer's kept in the record), filters and Hits per sharing point, finding units within opens (`Units`), the shared set computed from both namings, opens' judging and ending, one connection per pair, durability and eviction, peers to wait for, and the policy seam.
+> Summary: osis-sync's `opens` module: per-peer records, statements, filters, finding units, the shared set, ending opens, durability.
 
 Spec: spec/sync-opens.md §2-§6. Models: core/test/tla/net/NetOpen.tla (the one open rule, ending at a head move, claims, side bytes, answers; core/sync/tests/it/opens.rs holds its hostile cases), core/test/tla/net/NetMember.tla (membership and ended service as functions; why: notes/opens-design.md). Overview: notes/sync.md.
 

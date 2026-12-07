@@ -1,5 +1,5 @@
 # Engine: covers
-> Summary: How bodies drop as covered (`retention/snapshot.rs`, `replace.rs`, sync `drop_covered`; spec/history.md §5, spec/sync-compaction.md §1): the cover rule per part, own live bodies, purge on replace as the replacing writer's cover, a cover lasting as long as what it covers, frontiers and covering by the join, own replaces, forgetting and its accepted losses.
+> Summary: How bodies drop as covered (spec/history.md §5, spec/sync-compaction.md §1): the cover rule per part, purge on replace, frontiers, own replaces, forgetting.
 
 ## Principle
 Covering is the join and nothing else: a cover drops a body when it carries every live write of it and the body is past its keep bound, judged per part. Every duty to write a cover (purge on replace, own live bodies) only decides who writes one; the drop is always this test.

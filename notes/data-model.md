@@ -1,5 +1,5 @@
 # Data model and serialization: rationale
-> Summary: Why spec/data-model.md looks the way it does (tids, CBOR profile, large values, AK grammar, closures), the schema DSL as implemented in osis-schema, storage layering, rejected options.
+> Summary: Why spec/data-model.md is as it is (tids, CBOR profile, large values, AK grammar, closures), the schema DSL in osis-schema, storage layering, rejected options.
 
 ## Tids
 - Self-certifying tids bind a thing to its mint admin so nobody can publish a competing creation. The nonce keeps a bare tid from revealing its mint admin and seeds the dedup secret. A reference carries the bare tid (inside a strong or weak); the record is checked only when the thing's data arrives.

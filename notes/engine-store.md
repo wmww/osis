@@ -1,5 +1,5 @@
 # Engine store records and the persisted index
-> Summary: What the engine keeps in its encrypted `Store`: local record prefixes, store kinds (aspect units and their three tables), the rebuildable `node/*` index tables, and how an open uses them (the rules tag, `node/perm`, headers decoded at open, the role walk rebuilt), with open costs. Not here: the store itself (units, key tree, shredding: notes/local-store.md), sync's `y/` records (notes/sync.md), paging layouts (notes/engine-paged.md). Module map: notes/engine.md.
+> Summary: What the engine keeps in its encrypted store: record prefixes, aspect units, the rebuildable `node/*` tables, and how an open uses them.
 
 ## Principle
 The commit records and local records are the truth; every `node/*` table is an index, a function of the held commits that a rebuild must give, so a store whose index fails to read is rebuilt, never repaired. A fast open derives from the index; the role walk is derived state rebuilt at each open.
