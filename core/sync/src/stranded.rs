@@ -1,4 +1,4 @@
-//! Stranded reports (spec/permissions.md §4 Stranded,
+//! Stranded reports (spec/sync-status.md §4 Stranded,
 //! spec/wire.md §11.2 Stranded): this node's own out, and peers' in.
 //!
 //! Status says where this node is stranded (`Status::strandings`: a read S heard out with no
@@ -12,7 +12,7 @@
 //! at the next proof of a connection.
 //!
 //! A node keeping S unread sends none: it judges no peer's role and holds no roster of S's
-//! thing, so it knows no recipient (spec/permissions.md §4 Stranded "as the node judges it"); its way
+//! thing, so it knows no recipient (spec/sync-status.md §4 Stranded "as the node judges it"); its way
 //! back is a grant's boxes (spec/sync-judgement.md §6).
 //!
 //! Work follows change: status's strandings are read whole through one `Effects` key (moved
@@ -64,7 +64,7 @@ impl Sent {
     }
 }
 
-/// A report's key: the step reached and the holder's current keys (spec/permissions.md §4 Stranded:
+/// A report's key: the step reached and the holder's current keys (spec/sync-status.md §4 Stranded:
 /// once per sync key of the newest step and the holder's current key commits).
 fn report_key(st: &Stranding) -> [u8; 32] {
     let mut h = osis_base::hash::Hasher::new();
@@ -256,7 +256,7 @@ impl Reports {
 mod tests {
     use super::*;
 
-    // spec/permissions.md §4 (stranded), spec/wire.md §11.2: a peer counts as told only on its Ok
+    // spec/sync-status.md §4 (stranded), spec/wire.md §11.2: a peer counts as told only on its Ok
     // answer; one answering otherwise (a store failure there) or closed first is told again.
     #[test]
     fn a_peer_is_told_only_on_its_ok() {

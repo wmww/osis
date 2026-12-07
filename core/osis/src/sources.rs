@@ -1,4 +1,4 @@
-//! Sources (notes/client-port.md §1, §6, §8; spec/sync-set.md §5): a call on a thing goes to
+//! Sources (notes/client-port.md §1, §6, §8; spec/sync-set.md §4): a call on a thing goes to
 //! this process's engine or to a node this process is a client of (`port::client`), decided per
 //! call, never cached and never falling back to another source: an unreachable source is that
 //! call's `Network`.
@@ -12,7 +12,7 @@
 //! Sync unit sources persist as the app record `sources` (a line `tid url#key` per sync unit), holding
 //! no secret: `connect_node` brings the connection after each open.
 //!
-//! **Hand-off** (spec/sync-set.md §5): the engine's sync set leaves a sync unit sourced at another
+//! **Hand-off** (spec/sync-set.md §4): the engine's sync set leaves a sync unit sourced at another
 //! node (`Engine::set_sourced`), so its units stop by spec/sync-set.md §3, once this node's
 //! own commits there are held elsewhere: the move away waits for nothing itself. Moving back, the
 //! sync unit syncs here again while still read at its node (`Locked::moving_back`), and the move answers
@@ -86,7 +86,7 @@ pub(crate) fn sourced_in(l: &mut Locked, t: Tid) -> Option<Address> {
     s.iter().find_map(|g| l.unit_sources.get(g)).cloned()
 }
 
-/// `t` is split (spec/sync-set.md §5): sourced at `at`, and carried by a sync unit that syncs here
+/// `t` is split (spec/sync-set.md §4): sourced at `at`, and carried by a sync unit that syncs here
 /// (under a unit of its own in the sync set, spec/sync-judgement.md §1) or is sourced at
 /// another node.
 fn split(l: &mut Locked, t: Tid, at: &Address) -> Result<Option<Tid>> {
@@ -130,7 +130,7 @@ impl ReadOnly {
     }
 
     /// Where a write on `things` goes: one source; `Invalid` when they resolve to two, or a
-    /// thing at another node is split (spec/sync-set.md §5).
+    /// thing at another node is split (spec/sync-set.md §4).
     pub(crate) fn source_of_all(&self, things: &[Tid]) -> Result<Source> {
         let mut at = None;
         for t in things {

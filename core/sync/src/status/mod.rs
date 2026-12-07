@@ -34,7 +34,7 @@
 //! - passes over the sources connected now, of each S leave waits on (spec/sync-set.md §3
 //!   Release): a fresh Pull at each source, ended by every source caught up since, waiting for
 //!   no recorded peer and no clock (`heard_since`); nothing durable, as leave's wait is not;
-//! - per read S, whether this node is stranded there (spec/permissions.md §4 Stranded, `stranding`): the
+//! - per read S, whether this node is stranded there (spec/sync-status.md §4 Stranded, `stranding`): the
 //!   engine's word (a current read epoch of S's thing known, none held) once S is heard out, the
 //!   reading of "after a complete pass there"; stranded sends the report.
 //!
@@ -111,7 +111,7 @@ pub struct SyncStatus {
     pub holding: Option<Holding>,
     /// Its sources, by connection: none is unconnected.
     pub sources: BTreeMap<ConnId, SourceStatus>,
-    /// Stranded here (spec/permissions.md §4 Stranded): kept unread at a head past its keys, or read and
+    /// Stranded here (spec/sync-status.md §4 Stranded): kept unread at a head past its keys, or read and
     /// heard out holding no current read secret (`Status::strandings`).
     pub stranded: bool,
     /// While a complete pass of S waits: the recorded peers it waits for.
@@ -643,7 +643,7 @@ impl Status {
         self.strandings.remove(s);
     }
 
-    /// Per read S, whether this node is stranded there (spec/permissions.md §4 Stranded): heard out (the
+    /// Per read S, whether this node is stranded there (spec/sync-status.md §4 Stranded): heard out (the
     /// reading of "after a complete pass there": every unrefusing source caught up) and the
     /// engine holding no current read secret of S's thing though one is known. O(keys moved):
     /// S's sources are read only where the engine's word could make it stranded, so a source

@@ -97,7 +97,7 @@ fn lost_and_repeated_messages_plain() {
     );
 }
 
-// spec/sync-judgement.md §3 (Role entries first), spec/sync-streams.md §4,
+// spec/sync-judgement.md §4 (Role entries first), spec/sync-streams.md §4,
 // spec/sync.md §4 (a peer's word changes only what that peer holds): the node keeping the thing
 // unread refuses every role entry (or, by seed, says it is full, or lies in its own log: shows
 // what it adds as deleted, or hides it); through a removal, a rotation and a grant again, node 1

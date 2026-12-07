@@ -299,7 +299,7 @@ pub(super) struct Pulling {
     pub(super) answered_at: u64,
     /// A Pull is wanted though nothing else is due (a complete pass, `Streams::pull_again`).
     pub(super) again: bool,
-    /// Wants out (spec/sync-judgement.md §3 Asked by ID): what each asked, in order.
+    /// Wants out (spec/sync-judgement.md §4 Asked by ID): what each asked, in order.
     wants: BTreeMap<Id, Vec<(Unit, osis_base::CommitId)>>,
     /// A reply on this connection checked the source's anchor (`Place::anchor`).
     checked: bool,
@@ -481,7 +481,7 @@ fn class(rank: Rank, deposited: bool) -> Option<(u8, u64)> {
     }
 }
 
-/// Whether what a source shows of entry `b` of S is kept (spec/sync-judgement.md §3 `known`),
+/// Whether what a source shows of entry `b` of S is kept (spec/sync-judgement.md §4 `known`),
 /// once its message's bodies settled: only of an entry this node holds or holds a tombstone of
 /// under S, or one whose body it took while the message was in hand (`taken`: a piece, records),
 /// or a record or list blob it counts (`Ground::counted`: opened before, not
@@ -1142,7 +1142,7 @@ impl Streams {
     /// entry held unstamped (stamped in place at a writer, spec/sync-deposits.md §2), judged as
     /// any peer's stamp, and replaces a held one not under S's head as the engine judges it here
     /// (`Ground::head_write`; the served head may still be the old one) by one that is (stamped in
-    /// place on a head move, spec/sync-judgement.md §3 Own store; spec/sync-store.md §5 Peer budget:
+    /// place on a head move, spec/sync-judgement.md §4 Own store; spec/sync-store.md §5 Peer budget:
     /// one that does not verify replaces no stamp held), each stamp checked once (`Store::take_stamp`).
     fn new_stamp(&mut self, ctx: &mut Ctx, src: Source, s: &Unit, b: &BlobId, wrap: &Wrap, stamp: &Stamp) {
         let head = ctx.ground.head_write(s);
@@ -1171,7 +1171,7 @@ impl Streams {
     }
 
     /// Commit `c`'s body under S asked for by ID on `conn` (`Ask::Body`; spec/sync-judgement.md
-    /// §3 Asked by ID): only while S is a member there that this node opens. Read asks once per
+    /// §4 Asked by ID): only while S is a member there that this node opens. Read asks once per
     /// connection while the body counts missing, so nothing here repeats it.
     pub(super) fn want_body(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, c: osis_base::CommitId) {
         if !ctx.shared.members(conn).contains_key(&s) || !ctx.store.holding(&s).is_some_and(Holding::opens) || !self.pull.contains_key(&conn) {
@@ -1982,7 +1982,7 @@ impl Streams {
         self.count_now(ctx, conn, sent, anchor);
     }
 
-    /// The peer on `conn` holds `sent` (spec/sync-judgement.md §3 `known`): of the entries held
+    /// The peer on `conn` holds `sent` (spec/sync-judgement.md §4 `known`): of the entries held
     /// or tombstoned here under members, each counted present there as its stream showing it
     /// would be. A record source's counts stand on the anchor its Applied gave (none: no count
     /// there), in one transaction with it: held at once where a reply on the connection checked

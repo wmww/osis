@@ -1069,7 +1069,7 @@ fn fallen_snapshot_leftover_gone_for_a_later_purge() {
 }
 
 // spec/history.md §8 (Falling: counted
-// never received while it lacks a write no longer gone), spec/sync-judgement.md §3 (Asked by ID): after the purge's fall node 1 wants the snapshot whole, though it holds the
+// never received while it lacks a write no longer gone), spec/sync-judgement.md §4 (Asked by ID): after the purge's fall node 1 wants the snapshot whole, though it holds the
 // leftover (sync asks for it); the whole copy node 0 holds replaces it, carrying the fallen
 // purge's value again, and then nothing is wanted. Fails with the leftover not counting short
 // (nothing fetched it: node 1 read the value absent while node 0 read it).

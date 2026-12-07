@@ -245,7 +245,7 @@ fn replay(bytes: &[u8], setup: usize, reads: &[Secret32], now: Time, order: &[To
         }
     }
     // what counts as never received again (a body dropped while invalid, valid since; one whose
-    // cover fell) is fetched where present (spec/sync-judgement.md §2): every body entry received comes again
+    // cover fell) is fetched where present (spec/sync-judgement.md §3): every body entry received comes again
     for t in order {
         if let Tok::In(i) = *t
             && let Some((pt, _)) = open(i)

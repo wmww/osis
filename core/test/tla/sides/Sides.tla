@@ -1,7 +1,7 @@
 -------------------------------- MODULE Sides --------------------------------
 (* Stores and storage during a dispute (notes/disputes.md, Storage under a fork). *)
 (* Admins X and Y of thing A removed each other; each node takes a side and   *)
-(* runs the ordinary sync rules (spec/sync-judgement.md §2) over its side's          *)
+(* runs the ordinary sync rules (spec/sync-judgement.md §3) over its side's          *)
 (* validity. One store, one unit L (both sides act there with the same    *)
 (* keys), or with Fork a step race at L, the store keeping the loser's      *)
 (* step as a branch R of L (spec/sync-store.md §2: the steps form a tree).     *)
@@ -25,7 +25,7 @@ CONSTANTS
                     \*   w is invalid or not held (a fall, or a strong
                     \*   reference w keeping the body's thing in the sync unit)
                     \*   pass: judged only once a complete pass ended (outside
-                    \*   the required set, spec/sync-judgement.md §2)
+                    \*   the required set, spec/sync-judgement.md §3)
   InitHeld,         \* [Nodes -> SUBSET Bodies]
   InitStore,         \* SUBSET Bodies, under L
   RoleC,            \* role-class commits: logged and fetched first
@@ -169,7 +169,7 @@ Drop(n, b) ==
   /\ held' = [held EXCEPT ![n] = @ \ {b}]
   /\ UNCHANGED <<passed, side, applied, store, ever, head, rside, compacted, relog, sw, pre>>
 
-\* spec/sync-judgement.md §3: log every must-hold body the branch lacks, role commits first
+\* spec/sync-judgement.md §4: log every must-hold body the branch lacks, role commits first
 \* (spec/sync-judgement.md); the store pulls it (one step here). (b): a body once
 \* deleted there is logged again at most once by each node.
 Log(n, l, b) ==
@@ -183,7 +183,7 @@ Log(n, l, b) ==
   /\ pre' = PreUp(l, b)
   /\ UNCHANGED <<passed, side, held, applied, head, rside, compacted, sw>>
 
-\* spec/sync-judgement.md §3: delete-key holders delete must-not-hold bodies, every time.
+\* spec/sync-judgement.md §4: delete-key holders delete must-not-hold bodies, every time.
 Delete(n, l, b) ==
   /\ ActsOn(n, l, b) /\ b \in store[l] /\ b \in applied[n]
   /\ MayDel(n, l, b, "not")

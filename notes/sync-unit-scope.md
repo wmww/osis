@@ -1,7 +1,7 @@
 # A rejected sync unit: one independent thing and its dependents
 > Summary: A rejected design kept on purpose: a sync unit per independent thing and its dependents; why it sank, and what stands whatever the unit is.
 
-**This note records a design that is not built** (a deliberate exception to notes holding no past states: the question returns, and its answer was costly). The built design gives every thing its own unit under its tid, and a kept unit carries the part of a thing's closure that thing can itself read, so a thing is carried under every kept unit that references it and can read it (spec/sync-set.md §2, spec/sync-judgement.md §1-§2). The record below uses the words of the design it rejected (dependent and independent things, promotion), which no longer exist (notes/representation.md).
+**This note records a design that is not built** (a deliberate exception to notes holding no past states: the question returns, and its answer was costly). The built design gives every thing its own unit under its tid, and a kept unit carries the part of a thing's closure that thing can itself read, so a thing is carried under every kept unit that references it and can read it (spec/sync-set.md §2, spec/sync-judgement.md §1-§3). The record below uses the words of the design it rejected (dependent and independent things, promotion), which no longer exist (notes/representation.md).
 
 ## What the built unit costs
 - An entry and stamp per enclosing unit on every commit: measured at about 1230 B on the wire, a sign and two stamp checks per commit per enclosing unit per reader pair, against a bare entry of about 153 B.

@@ -672,7 +672,7 @@ impl Engine {
 
     /// The parts of `h` a unit of `ctx`'s sync unit carries in its bodies (spec/sync-judgement.md
     /// §1): those on things of the sync unit its thing may read. A part on any other thing that
-    /// evidence needs goes there as a certificate copy (spec/permissions.md §4 Copies).
+    /// evidence needs goes there as a certificate copy (spec/sync-judgement.md §2 Copies).
     pub fn body_carried(&mut self, ctx: &BodyCtx, h: &osis_commit::Header) -> std::collections::BTreeSet<usize> {
         h.aspects.iter().enumerate().filter(|(_, a)| ctx.holds(&a.tid) && self.reads(ctx, &a.tid)).map(|(i, _)| i).collect()
     }
@@ -685,8 +685,8 @@ impl Engine {
     }
 
     /// `commit_bodies_under`, with `unheld` the parts not held included: missing ones
-    /// (spec/sync-judgement.md §3 Dropped bodies: a part counting as never received again is
-    /// still the body's, to fetch again) and dropped ones (§2: a body dropped here is may-hold,
+    /// (spec/sync-judgement.md §4 Dropped bodies: a part counting as never received again is
+    /// still the body's, to fetch again) and dropped ones (§3: a body dropped here is may-hold,
     /// its entries leaving by the carriers rule, not at once): what the sync judgement reads
     /// (`sync_bodies`). A body of such parts alone has no plaintext.
     pub(crate) fn bodies_under(&mut self, ctx: &BodyCtx, id: &CommitId, unheld: bool) -> Result<Vec<Body>> {
@@ -733,7 +733,7 @@ impl Engine {
             }
         }
         // nothing of it here and a lasting header on the unit's things: its header alone
-        // (spec/history.md §8, spec/sync-judgement.md §2)
+        // (spec/history.md §8, spec/sync-judgement.md §3)
         let forever = |a: &crate::engine::AspectView| !h.memory && osis_commit::retention::fixed_purge_by(a.ak.as_str()).is_none() && crate::retention::history::of(&self.core, &a.tid, &a.ak).forever(h.ts);
         if out.is_empty() && (h.purges || h.aspects.iter().any(forever)) {
             let on = |core: &crate::engine::Core, t: &Tid| ctx.holds(t) && core.keys_open(&ctx.unit.tid, t);
@@ -834,7 +834,7 @@ impl Engine {
         })
     }
 
-    /// The readable end of role commit `c` on `g` (spec/sync-judgement.md §1 Certificate blobs):
+    /// The readable end of role commit `c` on `g` (spec/sync-judgement.md §2 Certificate blobs):
     /// the walk's excerpt of `c` on `g` (its grant-class parts held), which goes also as a
     /// certificate copy at its certificate epoch under `g`'s thing unit where `c`'s body there is
     /// wrapped under an epoch that is neither it nor one it supersedes (directly or through
@@ -846,7 +846,7 @@ impl Engine {
     /// J's grant or a grant of J's path, is in J's evidence, so E's certificate epoch is at most
     /// J's wrap: E reaches H as its body or as this copy. Its inputs are signed commits held here
     /// (E's header and parts, the givers' boxes and evidence); a removed node forges none of them,
-    /// and the copy is checked against E's header as any copy (spec/permissions.md §4 Copies).
+    /// and the copy is checked against E's header as any copy (spec/sync-judgement.md §2 Copies).
     pub(crate) fn readable_end(&mut self, g: &Tid, c: &CommitId) -> Result<Option<crate::per_unit::Parts>> {
         #[cfg(test)]
         if READABLE_ENDS_OFF.with(std::cell::Cell::get) {

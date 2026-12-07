@@ -160,7 +160,7 @@ pub(crate) fn grants_count(core: &Core, a: &Tid) -> bool {
 
 /// Whether the node holds `t`'s role entries by its own choice (spec/sync-set.md §2 Own things):
 /// an own thing, a thing it holds (read, kept unread or as a stub), or a link it redeems (its
-/// unit is in the sync set from the link's text, spec/sync-set.md §5).
+/// unit is in the sync set from the link's text, spec/sync-set.md §4).
 fn syncs(core: &Core, t: &Tid) -> bool {
     core.is_own(t) || core.ix.closure.holds_any(t) || core.followed_links.contains(t)
 }

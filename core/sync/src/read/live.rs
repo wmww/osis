@@ -413,7 +413,7 @@ impl Ground for Live<'_, '_> {
     }
     fn promotion(&mut self, s: &Unit, c: &BodyId, b: &BlobId) -> Result<crate::deposits::Promotion> {
         // a deposited certificate copy is never stamped in place: a writer holding its parts logs
-        // its own (spec/permissions.md §4 Logging certificates)
+        // its own (spec/sync-judgement.md §2 Logging certificates)
         if c.on.is_some() {
             return Ok(crate::deposits::Promotion::No);
         }
@@ -558,7 +558,7 @@ impl Ground for Live<'_, '_> {
         let class = Class::Durable;
         if !fresh {
             // a held blob of the commit not tombstoned under S, verbatim under a wrap for S: one
-            // holding the body (a certificate copy exactly S's excerpt, spec/permissions.md §4 Copies)
+            // holding the body (a certificate copy exactly S's excerpt, spec/sync-judgement.md §2 Copies)
             for b in self.cx.engine.commit_blobs(&c.commit)?.iter() {
                 if self.cx.store.tombstone(s, b)?.is_some() || self.cx.store.blob_len(b)?.is_none() || self.cx.engine.blob_gone(b) || skip.contains(b) || (meta.certificate && !self.cx.engine.body_held_by(&meta, b)) {
                     continue;
@@ -643,7 +643,7 @@ impl Ground for Live<'_, '_> {
         let carried_at = |b: &BlobId| rows.get(b).and_then(|c| c.under.as_ref()).and_then(|e| ranks.get(e)).unwrap_or(&none);
         // every certificate blob noted counts, whoever sealed it, by what it carries of S's at
         // its certificate epoch; one loses to another carrying all it carries so, and more, or the same with
-        // fewer others, or the same under a lower ID (spec/permissions.md §4 Logging
+        // fewer others, or the same under a lower ID (spec/sync-judgement.md §2 Logging
         // certificates). Certificate epochs hold disjoint records, so a blob carrying some loses only to one of
         // its certificate epoch, and one carrying none (its certificate epoch holds no record of S's any more) to any
         let of: BTreeMap<BlobId, BTreeSet<Tid>> = rows.iter().map(|(b, c)| (*b, c.tids.intersection(carried_at(b)).copied().collect())).collect();
@@ -666,7 +666,7 @@ impl Ground for Live<'_, '_> {
         }
         // the own store converges on the winner of every counted blob: one it lacks is fetched
         // where shown, and a held blob leaves only for a held one beating it, so a source showing
-        // a winner it never serves leaves the own store no poorer (spec/permissions.md §4 Logging certificates)
+        // a winner it never serves leaves the own store no poorer (spec/sync-judgement.md §2 Logging certificates)
         let wins = |b: &BlobId, mut among: &mut dyn Iterator<Item = &BlobId>| !at(b).is_empty() && !Iterator::any(&mut among, |o| beats(o, b));
         let mut whole = BTreeSet::new();
         for (b, e) in &held {

@@ -72,7 +72,7 @@ pub trait CipherStore: Send + Any {
         let _ = id;
         Ok(())
     }
-    /// The engine forgot blob `id`'s commit as never received (spec/sync-judgement.md §3 Dropped
+    /// The engine forgot blob `id`'s commit as never received (spec/sync-judgement.md §4 Dropped
     /// bodies): what the store keeps out of it as the engine's own drop ends, in this transaction.
     /// A store of blobs only keeps nothing out.
     fn unreceived(&mut self, id: &BlobId) -> Result<(), Error> {
@@ -81,7 +81,7 @@ pub trait CipherStore: Send + Any {
     }
     /// Unit `s` is to be pulled anew from every source, durably in this transaction: a strong
     /// in its sync unit reaches a thing whose record the engine does not hold (spec/sync-judgement.md
-    /// §3 Dropped bodies). A store of blobs only syncs nothing.
+    /// §4 Dropped bodies). A store of blobs only syncs nothing.
     fn refetch(&mut self, s: &osis_blob::Unit) -> Result<(), Error> {
         let _ = s;
         Ok(())

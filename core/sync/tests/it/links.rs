@@ -159,7 +159,7 @@ fn a_joiner_leaves_k_by_its_clock_alone() {
     assert!(!w.engine(1).roster(&link.k).contains_key(&a1), "node 1's account still holds K");
 }
 
-// spec/sync-judgement.md §2 (required set: certificates the same at every node),
+// spec/sync-judgement.md §3 (required set: certificates the same at every node),
 // spec/links.md §2 (Redeem): a reader through a link key alone logs nothing of its own under K. Node 2
 // joins K by node 0's read link, then node 1 redeems it: L's grant to node 1's account is
 // deposited and promoted. It verifies at node 2, which does not hold node 1's node thing.
@@ -418,7 +418,7 @@ fn a_held_commits_sealed_part_opens_once_its_things_secrets_arrive() {
     assert!(w.engine(1).roster(&links[1].k).contains_key(&a0), "node 0's join held at node 1");
 }
 
-// spec/permissions.md §4 (Public key record: a holder's keys go under the unit of each thing
+// spec/sync-judgement.md §2 (Public key record: a holder's keys go under the unit of each thing
 // it holds a role on, its mint admin's by the record grant), spec/links.md §2 Redeem: node 1 redeems node 0's link to
 // its account's profile (which is not public); one redemption gives each the other's current
 // keys: node 1 reads the profile, whose mint admin is account 0, and node 0 reads K, which
@@ -551,7 +551,7 @@ fn race_flipped() -> (World, ShareLink, osis_base::Tid, osis_base::Tid) {
 // flipped race's winner, which dropped K's secrets and units as a void grant's holder, kept the
 // link's peers, so the finalization reaches it; it holds its grant, fetches what it dropped and
 // reads K again (`race_flipped`). The finalization lies under an epoch the winner takes only
-// once its grant stands: it reads the finalization's readable end (spec/sync-judgement.md §1
+// once its grant stands: it reads the finalization's readable end (spec/sync-judgement.md §2
 // Certificate blobs).
 #[test]
 fn a_single_use_race_flipped_by_the_finalization_reads_again() {
@@ -571,7 +571,7 @@ fn a_single_use_race_flipped_by_the_finalization_reads_again() {
     assert_eq!(w.engine(2).get(&link.k, &ak).unwrap(), None, "the loser does not");
 }
 
-// spec/links.md §1 (Single use), spec/sync-opens.md §6, spec/sync-judgement.md §1 (Certificate
+// spec/links.md §1 (Single use), spec/sync-opens.md §6, spec/sync-judgement.md §2 (Certificate
 // blobs): the flipped race's loser holds the finalization that drops its join (`race_flipped`),
 // which lies under an epoch it lacks: it reads its readable end.
 #[test]

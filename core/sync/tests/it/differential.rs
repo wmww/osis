@@ -232,7 +232,7 @@ fn quiet_waits_out_a_pass_begun_while_it_waits() {
     assert!(!w.passes_under_way(), "a pass under way at quiet");
 }
 
-// spec/permissions.md §4 (Public key record: every holder on a thing's roster goes under its
+// spec/sync-judgement.md §2 (Public key record: every holder on a thing's roster goes under its
 // unit), spec/sync-set.md §2 (Node closure; Stubs): node 0 makes things 0 and 1, gives thing 1
 // sync on thing 0 and the public sync on thing 0, and node 2's account sync on thing 1, telling
 // no one; node 2 holds both by strongs. Keeping thing 0 unread, it takes thing 1's record as a

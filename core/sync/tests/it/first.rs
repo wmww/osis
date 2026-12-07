@@ -115,9 +115,9 @@ fn cost(n: usize) -> Cost {
     costs.entry(n).or_insert_with(|| first(&mut closure(n))).clone()
 }
 
-// spec/sync-judgement.md §3 (Own store: an entry of the body under S it pulled stands as that
+// spec/sync-judgement.md §4 (Own store: an entry of the body under S it pulled stands as that
 // log, another's body or certificate logged only once S's first sync here ended or a complete
-// pass of S did), spec/permissions.md §4 (Logging certificates: except what an entry under the
+// pass of S did), spec/sync-judgement.md §2 (Logging certificates: except what an entry under the
 // unit already holds): a new reader syncing a closure from the node that minted it logs no copy
 // of what that node holds under each member's unit, so what the minting node fetches back from
 // the reader does not grow with the members: as many fetches and blobs at 5n members as at n.
@@ -163,7 +163,7 @@ fn again(fetches: &Fetches) -> Vec<(&BlobId, &Vec<Option<Holding>>)> {
 // signal as the root's stub first, and what the stub's sources showed goes with that member, so
 // a record blob it fetched and dropped as a stub it may fetch again as a reader. A blob the node
 // drops is fetched again where another unit announces it after the drop (its store lacks it; a
-// copy counts only while held, spec/permissions.md §4 Logging certificates): what the minting node fetches back and
+// copy counts only while held, spec/sync-judgement.md §2 Logging certificates): what the minting node fetches back and
 // drops is the next tests' and `a_new_reader_logs_no_copy_of_what_its_source_holds_*`.
 #[test]
 fn a_blob_is_fetched_once_per_holding_whatever_units_carry_it() {
@@ -175,7 +175,7 @@ fn a_blob_is_fetched_once_per_holding_whatever_units_carry_it() {
     assert!(large.carriers.values().any(|n| *n > 1), "no blob kept is carried under two units: the case is not reached");
 }
 
-// spec/permissions.md §4 (Logging certificates: a record or list blob counts once opened, while
+// spec/sync-judgement.md §2 (Logging certificates: a record or list blob counts once opened, while
 // held here or at a source, and one losing to another leaves the own store), spec/sync-streams.md §4
 // (Bodies: nor one it counts is fetched): what a new reader fetches and does not keep is only
 // what it could judge by opening it alone (the minting node's record blob that the grant made lose,
@@ -243,7 +243,7 @@ fn must_hold_logged(w: &mut World, s: &osis_engine::sync::Unit) -> bool {
     !must.is_empty() && must.iter().all(|c| w.engine(0).commit_blobs(c).unwrap().iter().any(|b| w.store(0).entry(s, b).unwrap().is_some()))
 }
 
-// spec/sync-judgement.md §3 (Own store: another's body logged only once S's first sync here ended
+// spec/sync-judgement.md §4 (Own store: another's body logged only once S's first sync here ended
 // or a complete pass of S did), spec/sync-status.md §1 (PASS_WAIT_MS: a complete pass waits for a
 // recorded peer holding S): node 0 grants node 1's account sync on node 2's thing (a new kept unit
 // S) and is cut off from node 1 once it named S (`named_then_cut`). Its log of node 2's bodies

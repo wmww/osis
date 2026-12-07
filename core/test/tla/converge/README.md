@@ -8,7 +8,7 @@ Files: `Converge.tla`, `Incarnation.tla`, `Routes.tla`, one `.cfg` per instance 
 - One body b, written by r1. An outside writer hands each judgement input to each reader and logs it at s, once each, in any order.
 - Face `flip`: a lowering L makes b invalid unless V, voiding L, is held; V gives nothing while L is not held (`LetGo`: let go then).
 - Face `cover`: a cover C (a replacer and its snapshot) covers b unless P (a purge of the replacer) is held. A reader judging b covered drops it and deletes it at s once C is there; a body logged again is a fresh entry every stream shows.
-- Logging again (`RelogOnce`): a reader logs b at s at most twice while b is absent there, a lenient form of spec/sync-judgement.md §4 (FALSE: unbounded, which hides the bound). `InputsFirst`: a Delete waits while s shows an input the deleter lacks. `GroundInputs`: any change of a reader's held inputs allows it one more logging.
+- Logging again (`RelogOnce`): a reader logs b at s at most twice while b is absent there, a lenient form of spec/sync-judgement.md §5 (FALSE: unbounded, which hides the bound). `InputsFirst`: a Delete waits while s shows an input the deleter lacks. `GroundInputs`: any change of a reader's held inputs allows it one more logging.
 - Rows past the budget (`Budget`): a reader may keep no row of one entry it declined, once, while its stream moves on; `MarkLost` marks the source and pulls it from the start at the next move of the reader's held inputs.
 - A reader holds exactly what it wants (`Want`, a function of what it holds); it fetches a wanted entry it lacks from s where it has a row of it.
 

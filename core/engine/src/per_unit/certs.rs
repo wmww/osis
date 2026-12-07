@@ -1,4 +1,4 @@
-//! Certificates (spec/permissions.md §4 Evidence of a unit; spec/sync-judgement.md §1): what a read thing's units
+//! Certificates (spec/sync-judgement.md §2 Evidence of a unit; spec/sync-judgement.md §1): what a read thing's units
 //! carry beside bodies, as (commit, parts) to log, from the evidence derivation over the held
 //! set (`evidence::held`); partial bodies of a commit and the blobs its parts link.
 
@@ -15,7 +15,7 @@ use std::sync::Arc;
 /// Parts of a commit, by part index.
 pub type Parts = BTreeSet<usize>;
 
-/// What a certificate copy's excerpt is for (spec/permissions.md §4 Copies): what S carries names
+/// What a certificate copy's excerpt is for (spec/sync-judgement.md §2 Copies): what S carries names
 /// the parts S's readers read there (`Engine::excerpt_parts`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Excerpt {
@@ -25,7 +25,7 @@ pub(crate) enum Excerpt {
     Keys,
 }
 
-/// Chain material a verifier needs (spec/permissions.md §4 Evidence of a unit): parts of commits to copy, commits
+/// Chain material a verifier needs (spec/sync-judgement.md §2 Evidence of a unit): parts of commits to copy, commits
 /// to copy as headers alone (the requests destroying things whose records go), the held
 /// mintings of things whose records go (each with those things: a header-only copy of each is
 /// judged by its standing, spec/history.md §11), and raw creation records (a record blob's),
@@ -38,7 +38,7 @@ pub struct Certs {
     pub records: BTreeSet<Tid>,
     /// Of `records`, those the evidence of the read thing's role entries names: a holder of its
     /// stub judges those entries and takes no other body (spec/sync-set.md §2 Stubs), so
-    /// each goes as a record whatever body carries it (spec/permissions.md §4 Logging certificates).
+    /// each goes as a record whatever body carries it (spec/sync-judgement.md §2 Logging certificates).
     pub role_records: BTreeSet<Tid>,
     /// What a node keeping the read thing unread reads of these (its walk): the evidence of its
     /// role entries and its holders' public key records, copies by commit with their parts (a
@@ -70,7 +70,7 @@ impl Walk {
     /// Whether the walk reads a copy of `c` carrying `parts` (none: header-only): its header and
     /// every part of it. Invariant (security): a part the walk does not read never goes under a
     /// sync epoch's roles secret; the walk's parts of a commit go
-    /// as a copy of their own (spec/permissions.md §4 Copies, `Engine::bodies_for`).
+    /// as a copy of their own (spec/sync-judgement.md §2 Copies, `Engine::bodies_for`).
     pub fn reads(&self, c: &CommitId, parts: &[usize]) -> bool {
         self.commits.get(c).is_some_and(|p| parts.iter().all(|ai| p.contains(ai)))
     }
@@ -158,13 +158,13 @@ impl Engine {
         self.kept_evidence()
     }
 
-    /// What unit `g` carries beside bodies (spec/permissions.md §4 Evidence of a unit), from
+    /// What unit `g` carries beside bodies (spec/sync-judgement.md §2 Evidence of a unit), from
     /// `ev` holding `g` as a unit: its required copies; the records of both ends of each grant
     /// its evidence reads; the records and mintings `shared` adds; and, of a thing unit, its
     /// walk: the public key records of its thing's holders, with their evidence, and the
     /// records its thing's role entries' evidence names (its `role_records`,
     /// `role_records_into`). A kept unit carries none of the walk: its keepers follow the thing
-    /// unit as a stub (spec/permissions.md §4 Copies).
+    /// unit as a stub (spec/sync-judgement.md §2 Copies).
     pub(crate) fn sync_certificates(&mut self, ev: &Ev, g: &Unit) -> Certs {
         let mut out = Certs::default();
         let req: BTreeSet<(CommitId, Tid)> = ev.required(g).map(|r| r.keys().copied().collect()).unwrap_or_default();
@@ -182,7 +182,7 @@ impl Engine {
             return out;
         }
         let g = &g.tid;
-        // the public key records of `g`'s holders (spec/permissions.md §4 Public key record): every admin can seal
+        // the public key records of `g`'s holders (spec/sync-judgement.md §2 Public key record): every admin can seal
         // to and list them; a link key's redeemer, holding its seed alone, learns its record and
         // keysets from `g`'s unit; its mint admin among them by its record grant while that
         // stands: a removed holder's keys go nowhere
@@ -251,7 +251,7 @@ impl Engine {
         Ok(out)
     }
 
-    /// `excerpt`'s parts of commit `c` on thing `x` (spec/permissions.md §4 Copies: S's excerpt, each
+    /// `excerpt`'s parts of commit `c` on thing `x` (spec/sync-judgement.md §2 Copies: S's excerpt, each
     /// part whole): evidence, its grant-class parts (an un-making among them; a destruction's request
     /// goes with its destroyed thing, `minting_evidence`) and, placing a listed key, its `keys.0`; keys,
     /// its `keys.0` and `actor.0`. Beside a `keys.0` part, the commit's grant-class parts on
@@ -301,15 +301,15 @@ impl Engine {
         }
     }
 
-    /// What any node logs under `g` beside its evidence (spec/permissions.md §4 Logging certificates): the records up
+    /// What any node logs under `g` beside its evidence (spec/sync-judgement.md §2 Logging certificates): the records up
     /// its thing's record chain and the destroyed things its closure needs with their frozen
     /// permission history. Nothing here depends on which node asks. Added to `out`.
     fn shared_certificates(&mut self, ev: &Ev, g: &Unit, out: &mut Certs) {
         out.records.extend(self.core.record_chain(&g.tid).filter_map(|s| s.thing()));
         // the destroyed things the unit's closure needs told destroyed: on an authority path into it,
         // or listed or referenced there; their records and frozen permission history, which no
-        // body under the unit carries once their destruction dropped their own (spec/permissions.md
-        // §4 Logging certificates, spec/history.md §11 Destruction)
+        // body under the unit carries once their destruction dropped their own (spec/sync-judgement.md
+        // §2 Logging certificates, spec/history.md §11 Destruction)
         let needed = self.destroyed_upstream(ev, g);
         for e in needed {
             out.records.insert(e);
@@ -417,7 +417,7 @@ impl Engine {
         crate::retention::destroy::mintings(&self.core, t)
     }
 
-    /// `t`'s current key commits (spec/permissions.md §4 Current key commits): every held commit whose `keys.0` or
+    /// `t`'s current key commits (spec/sync-judgement.md §2 Current key commits): every held commit whose `keys.0` or
     /// `actor.0` body on `t` has a write live in `t`'s state, a compaction snapshot among them. So
     /// they rebuild both states whole: the newest keyset per role (forks included) with its box
     /// records, and whichever commits last wrote the other fields and `actor.0`.
@@ -426,9 +426,9 @@ impl Engine {
         self.read(|tx| current_keys_in(tx, &t))
     }
 
-    /// `t`'s public key record (spec/permissions.md §4 Public key record): its record and current key commits
+    /// `t`'s public key record (spec/sync-judgement.md §2 Public key record): its record and current key commits
     /// excerpted to keys, each a certificate copy with its evidence (a reader judges it) and the lowerings its keysets carry
-    /// (spec/permissions.md §4 Public key record), added to `out`.
+    /// (spec/sync-judgement.md §2 Public key record), added to `out`.
     fn public_key_record_into(&mut self, ev: &Ev, t: &Tid, out: &mut Certs) {
         out.records.insert(*t);
         let mut seeds = BTreeSet::new();
@@ -501,7 +501,7 @@ impl Engine {
 
 }
 
-/// The aspects a thing's current key commits rebuild (spec/permissions.md §4 Current key commits).
+/// The aspects a thing's current key commits rebuild (spec/sync-judgement.md §2 Current key commits).
 pub(crate) const KEY_AKS: [&str; 2] = ["keys.0", "actor.0"];
 
 /// `Engine::current_keys` in `tx`.
@@ -564,7 +564,7 @@ mod tests {
     use osis_base::{Ak, Role, Tid, Value, Time};
     use osis_schema::core_types as ct;
 
-    // spec/permissions.md §4 (current key commits): certificates are the current valid writes, spec/validity.md §2: a
+    // spec/sync-judgement.md §2 (current key commits): certificates are the current valid writes, spec/validity.md §2: a
     // later write by a node without the role (here a reader)
     // is invalid and never stands for the newest commit on the aspect: admins would otherwise
     // delete the real one as superseded.
@@ -634,7 +634,7 @@ mod tests {
         certs.commits.get(rot).is_some_and(|ps| ps.contains(&ai))
     }
 
-    // held-model copy_cut `hand(true)` (spec/permissions.md §4 Copies: keys and the evidence of
+    // held-model copy_cut `hand(true)` (spec/sync-judgement.md §2 Copies: keys and the evidence of
     // their parts): peer 1, granted admin on A by peer 0, rotates A to keyset k. T, minted with
     // admin A, made an actor, is granted write to peer 2, which reads nothing of A and holds
     // only T's bodies and T's certificates (each copy excerpted). Peer 2 rotates T and boxes A at k, as
@@ -670,8 +670,8 @@ mod tests {
         assert_eq!(boxed_at(&mut lp, 2, t, e2, a), Some(k), "peer 2 boxes A at k, as from whole copies");
     }
 
-    // spec/permissions.md §4 (the public key record of a current holder; the mint admin holds by
-    // its record grant while it stands, §1.3 Mint admin): T, minted with admin A, carries A's keys while A
+    // spec/sync-judgement.md §2 (the public key record of a current holder; the mint admin holds by
+    // its record grant while it stands, spec/permissions.md §1.3 Mint admin): T, minted with admin A, carries A's keys while A
     // holds, by its record grant alone and beside a grant; once peer 1 removes A's record grant,
     // T's certificates carry none of A's keys. Fails with the mint admin's record carried
     // whatever its grant.

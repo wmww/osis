@@ -1,4 +1,4 @@
-//! The judgement facts per blob (spec/sync-judgement.md §2-§3), each against a
+//! The judgement facts per blob (spec/sync-judgement.md §3-§4), each against a
 //! party that would make an honest node drop data: what a blob carries is what this node opened
 //! or sealed of it (`note_blob`, here standing in for an entry opened), never a peer's word.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
@@ -77,7 +77,7 @@ fn a_blob_under_another_expiry_is_refused() {
     assert!(framed(Some(expires)).is_ok(), "the commit's own");
 }
 
-// spec/sync-judgement.md §1 (Certificate blobs; spec/wire.md §4: a header-only copy has no
+// spec/sync-judgement.md §2 (Certificate blobs; spec/wire.md §4: a header-only copy has no
 // section): a blob of no section, a header alone, holds a header-only body whichever kind it was
 // noted as. Opening it again (a peer relaying it under another unit, where nothing in its
 // bytes says copy) leaves it the body, so the node logs no fresh encryption of it each time.
@@ -183,7 +183,7 @@ fn a_blob_opened_before_its_lists_resolve_is_checked_once_they_do() {
     }
 }
 
-// spec/sync-judgement.md §2 (Per blob), spec/sync-compaction.md §1 (Duplicates): how one held
+// spec/sync-judgement.md §3 (Per blob), spec/sync-compaction.md §1 (Duplicates): how one held
 // blob of a commit loses to another, by what each carries as this node opened it. The same
 // sections: the higher blob ID loses, or either where it may not stand. Unopened sections the
 // other lacks: spare, unless the other lacks a part this one holds. A part only a blob carries
@@ -272,7 +272,7 @@ fn a_header_alone_is_a_duplicate_of_either_kind() {
     assert!(d(&lo, &some, false).duplicate_of(&d(&hi, &some, true), true), "the body a copy: the shared blob goes whatever its ID");
 }
 
-// spec/sync-judgement.md §2 (Per blob: a strip), spec/sync-compaction.md §1 (Carriers): a blob
+// spec/sync-judgement.md §3 (Per blob: a strip), spec/sync-compaction.md §1 (Carriers): a blob
 // stripping here is deleted at a peer only once each part of it held here (`live`) has another
 // carrier there, and each part it strips as covered has a snapshot reaching it there (`covers`).
 // A purged part strips with no cover; a part replaced under purge on replace strips covered.
@@ -314,7 +314,7 @@ fn a_strip_names_its_live_parts_and_covers() {
 }
 
 
-// spec/sync-judgement.md §2 (Per blob: a strip), spec/history.md §5 (Covered): a part dropped as
+// spec/sync-judgement.md §3 (Per blob: a strip), spec/history.md §5 (Covered): a part dropped as
 // covered strips only under purge on replace; kept history keeps its blob, from which a reader
 // keeping history fetches the replaced version. V's first write, replaced and covered by a
 // snapshot, dropped (node-sync's compaction): its blob keeps it. Failed when a covered part
@@ -340,7 +340,7 @@ fn a_covered_part_kept_in_history_does_not_strip() {
     assert!(!e.blob_gone(&id), "its blob keeps it");
 }
 
-// spec/sync-judgement.md §3 (Dropped bodies: an entry that would leave again at once is not
+// spec/sync-judgement.md §4 (Dropped bodies: an entry that would leave again at once is not
 // fetched while its body counts missing, but one carrying a part that counts missing gives it): a
 // blob of a commit whose purged part strips here still gives its other part once that part counts
 // missing; a blob of the purged part alone gives nothing. Fails if a stripping blob counts as

@@ -84,7 +84,7 @@ fn a_body_out_of_history_stays_at_a_node_keeping_it_unread_for_the_margin() {
     assert!(!entries_of(&mut w, 1, &s, &one).is_empty(), "deleted at node 1 within MAX_DRIFT of leaving history");
 }
 
-// spec/history.md §4 (Keep bounds; Covered), spec/sync-judgement.md §3 (covered and dropped), spec/sync.md §2:
+// spec/history.md §4 (Keep bounds; Covered), spec/sync-judgement.md §4 (covered and dropped), spec/sync.md §2:
 // a covered body leaves the stores once out of history and past the margin, by time alone: no
 // later write moves it.
 #[test]

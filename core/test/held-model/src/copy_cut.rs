@@ -1,4 +1,4 @@
-//! Certificate copies excerpted per unit (spec/permissions.md §4 Copies): a copy of commit c on a
+//! Certificate copies excerpted per unit (spec/sync-judgement.md §2 Copies): a copy of commit c on a
 //! thing x outside S's sync unit holds c's header and S's excerpt of it, the parts of c on x that S's
 //! readers read there (each whole), closed over the evidence of each; never a part they neither
 //! open nor judge by. Greenfield, apart from `evaluate`: the question is only which parts a reader
@@ -111,7 +111,7 @@ pub struct World {
 /// Which excerpt a reader of S holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rule {
-    /// spec/permissions.md §4 Copies.
+    /// spec/sync-judgement.md §2 Copies.
     Spec,
     /// Control: evidence closed over grant-class parts only (a `keys.0` part brings none).
     NoPartEvidence,

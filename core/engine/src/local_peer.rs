@@ -1056,7 +1056,7 @@ impl LocalPeer {
 
     /// What `from` sends a node syncing the units `synced`, in `packages` order: each held
     /// commit holding the parts those units carry as `from` sees them (`Engine::carried_under`,
-    /// the rule node-sync's bodies follow, spec/sync-judgement.md §1-§2) and its certificate
+    /// the rule node-sync's bodies follow, spec/sync-judgement.md §1-§3) and its certificate
     /// parts (`Engine::certificate_parts`); a commit with neither is not sent. So a node is never
     /// given content of a thing no unit it syncs carries, which would wait there
     /// (spec/commits.md §4 Outside the node closure). Certificates go to every node: they stand
@@ -1079,7 +1079,7 @@ impl LocalPeer {
     }
 
     /// Delivers to `to` the commits of `from`'s certificates for `t` (`Engine::certificates`),
-    /// each holding the parts they name (its excerpt, spec/permissions.md §4 Copies; a header alone
+    /// each holding the parts they name (its excerpt, spec/sync-judgement.md §2 Copies; a header alone
     /// for a header the certificates name alone): what `t`'s unit carries beside its bodies
     /// but its record blobs and mintings. A test handing `to` a
     /// commit on `t` by hand sends this first: a pass end drops what nothing held needs, so a
@@ -1269,7 +1269,7 @@ impl LocalPeer {
 
     /// The hashes of those of `pks` that `to` dropped at a pass end and whose things it needs as
     /// it did then, none of them in its node closure or awaited since (one entering it is fetched again,
-    /// spec/sync-judgement.md §3 Dropped bodies).
+    /// spec/sync-judgement.md §4 Dropped bodies).
     fn still_dropped(&mut self, to: usize, pks: &[&Sent]) -> Result<HashSet<u64>> {
         if pks.is_empty() {
             return Ok(HashSet::new());

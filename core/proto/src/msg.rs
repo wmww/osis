@@ -303,7 +303,7 @@ pub enum Msg {
     /// Blob IDs to fetch, grouped by unit (each blob ID once; at most `MAX_FETCH_IDS` in all).
     Fetch { id: Id, max_reply: u64, ids: Vec<(UnitName, Vec<BlobId>)> },
     FetchReply { id: Id, items: Vec<Fetched> },
-    /// Commit IDs whose bodies are asked for, grouped by unit (spec/sync-judgement.md §3 Asked
+    /// Commit IDs whose bodies are asked for, grouped by unit (spec/sync-judgement.md §4 Asked
     /// by ID; at most `MAX_FETCH_IDS` in all, each once per unit).
     Want { id: Id, max_reply: u64, ids: Vec<(UnitName, Vec<CommitId>)> },
     /// One item per commit asked, in request order, a prefix of them.

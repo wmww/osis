@@ -129,7 +129,7 @@ pub(crate) fn unit_head_now(tx: &mut Tx<'_>, g: &Tid) -> Result<Option<UnitHead>
 }
 
 /// The things this node follows by a locator or link being redeemed (`Engine::follow_link`,
-/// `follow_locator`), each under its thing unit (spec/sync-set.md §5): per K, a share link's key L
+/// `follow_locator`), each under its thing unit (spec/sync-set.md §4): per K, a share link's key L
 /// (none: a locator's sharing point); per share link's target, the Ks it is followed for; per
 /// locator's target (wanted, not held), its sharing point. Read per key
 /// (by thing; by L, an author this node writes as), so a reader asking about one thing or key

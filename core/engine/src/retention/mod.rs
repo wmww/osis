@@ -366,7 +366,7 @@ pub(crate) fn coverers(core: &Core, c: &CommitId, ai: usize) -> Vec<CommitId> {
 /// one covering a coverer and so on, is held and valid: each turned invalid, went missing or was
 /// dropped other than as covered, by a purge) are missing again (spec/validity.md §2.6), or
 /// dropped as invalid where judged so (`reopen_to_fetch`): they give nothing, as at a node that never held them, until the body arrives again (a node still
-/// holding it finds it uncovered and logs it again, spec/sync-judgement.md §2; sync fetches it again). The caller rebuilds the aspect. Whether any part went missing.
+/// holding it finds it uncovered and logs it again, spec/sync-judgement.md §3; sync fetches it again). The caller rebuilds the aspect. Whether any part went missing.
 pub(crate) fn uncover(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<bool> {
     let core = &*tx.core;
     // a held valid snapshot carrying its part
@@ -593,7 +593,7 @@ pub(super) fn reopen_in(tx: &mut Tx<'_>, c: &CommitId, m: &mut crate::engine::Me
 /// while the part is to come (`Missing::ToFetch`). A dropped part judged invalid here
 /// (`drops_invalid`) is dropped as invalid instead (spec/history.md §10): a copy would drop so
 /// on arrival, and missing, its commit would wait for good for a body no honest node logs while
-/// invalid (spec/sync-judgement.md §2 Judged invalid). It is judged again with the rest: valid,
+/// invalid (spec/sync-judgement.md §3 Judged invalid). It is judged again with the rest: valid,
 /// `valid_again` reopens it.
 fn reopen_to_fetch(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
     if tx.core.ix.commits.get(c).is_some_and(|m| m.is_dropped(ai) && drops_invalid(tx.core, c, m, ai)) {

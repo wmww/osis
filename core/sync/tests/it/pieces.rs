@@ -195,7 +195,7 @@ fn one_write_entries(gives: Gives) -> Vec<[usize; 4]> {
     out
 }
 
-// spec/sync-judgement.md §3 (Own store: a held blob of the commit goes on verbatim), spec/keys.md
+// spec/sync-judgement.md §4 (Own store: a held blob of the commit goes on verbatim), spec/keys.md
 // §17 (Passing on: a fresh encryption only where required): a reader keeps the writer's blob of a
 // write as its own store's entry and makes none of its own, so a node keeping S unread stores one
 // blob of the write, not one per reader; a reader that writes too likewise.
@@ -209,7 +209,7 @@ fn a_write_is_one_blob_however_many_read_it() {
 
 // spec/commits.md §4 (a commit blob whose prefix disagrees with its header is bad input; a blob
 // holding a part that does not match is no encryption of the commit and is not kept,
-// spec/sync-judgement.md §3 Own store): a writer frames its own commit, whose aspect list goes by
+// spec/sync-judgement.md §4 Own store): a writer frames its own commit, whose aspect list goes by
 // link, again under another class than its header gives, stamps it and serves it beside the
 // genuine blob. A reader opening both before the
 // list arrives checks both once it does: it reads the commit and keeps no entry of the framed

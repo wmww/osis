@@ -21,7 +21,7 @@ Everything below is **deprecated**: never build on it, never add a use. Where a 
 ## Gone
 Each line: the retired sense, what stands in its place, where it lives. A word may come back with a new, legitimate sense, so the list names senses, not words. A word with no other sense is refused by `tools/policy.py` (`DEAD_WORDS`, `ROLE_WORDS`, `STUB_DEAD_WORDS`; "refused" below); tools/code_refs.py skips this list.
 - **cut** for a grant without history or the read rotation it makes: a **grant without history** (spec/keys.md §8 Without history, §17 Granted without history). **Cut** keeps one sense: a lowering of a hop below what a delta needs (spec/validity.md §2.1).
-- **cut** for the parts of a commit a certificate copy holds (S's cut, the walk's cut, cut to keys): an **excerpt** (spec/permissions.md §4 Copies).
+- **cut** for the parts of a commit a certificate copy holds (S's cut, the walk's cut, cut to keys): an **excerpt** (spec/sync-judgement.md §2 Copies).
 - **demote**, **demotion**, **demoter** for a role change (refused, but crdt's cycle break): a **lowering** (`Engine::lower`; spec/keys.md §5 Carried lowerings).
 - **revoke**, **revocation** (refused, but the lines Still in the repo names): a **removal**; a link is **ended** (`Osis::end_link`).
 - **rights**, the **right to** an act, where a role is meant (refused): the **role**, named (notes/terms.md, Right).
@@ -54,9 +54,9 @@ Each line: the retired sense, what stands in its place, where it lives. A word m
 - **genesis seed**, **genesis step** (refused): none.
 - **Owner** of a sync ID, the **Owner rule** (refused): none; every holder and store judges the head from the thing's role entries (spec/sync-store.md §3).
 - **ticket** (the reference kind, `ticket@~0`): grants belong to the thing granted and sync with it. TLS session tickets are another sense.
-- **removal notice** (`removal@~0`), a remover's **errand**, eager delivery of removals: none; a removal is **evidence** where a held write's path uses it (spec/permissions.md §4 Evidence of a unit) and reaches a far thing with its next rotation.
+- **removal notice** (`removal@~0`), a remover's **errand**, eager delivery of removals: none; a removal is **evidence** where a held write's path uses it (spec/sync-judgement.md §2 Evidence of a unit) and reaches a far thing with its next rotation.
 - **chain certificate**, the **author's chain**, "closed under authors": a commit states its path and is judged along it (notes/evidence-derivation.md).
-- **sole certificate**: a certificate copy is judged as any entry (spec/sync-judgement.md §2).
+- **sole certificate**: a certificate copy is judged as any entry (spec/sync-judgement.md §3).
 - **taken** grants, **accepting** or **taking up** a grant: none; a node's role is by the grants of what it syncs (spec/sync-set.md §2).
 - **suspect** flags and repair, **state digest**: none; a dropped body counts as never received.
 - **group** as the unit of sync (**subgroup**, **synced group**, **retainer**, **release request**, **grant copy**, **tied grant**, **sync record**, **unsync**): node closure, sync unit, tag, release, grant (spec/sync-set.md §2, §3).
@@ -71,7 +71,7 @@ Each line: the retired sense, what stands in its place, where it lives. A word m
 - **edge** for a role grant (refused: "edge write", "record edge", "edge-class", "edge departure", "admin edge", "direct edge", `EdgeWrite`, `EdgeOp`, `EdgeLog`, `Reason::Edge`): **grant**, **grant write**, **record grant**, **grant-class**, **grant departure** (notes/terms.md, Grant).
 - **key part**, **edge pieces**, **public pieces**, **held for keys**, **sealed copy** (refused): a unit carries what it references and its chain holders' stubs (spec/sync-set.md §2 Stubs).
 - **Following by the public entry** (`follows_public`, `by_public`, refused): X's stub carries the public's grant.
-- **Keys-open travel** (refused): chain-holder stubs carry a hop's removal (spec/permissions.md §4 Stubs).
+- **Keys-open travel** (refused): chain-holder stubs carry a hop's removal (spec/sync-set.md §2 Stubs).
 - The **keys** source class: the **stub** class (spec/sync-opens.md §4).
 - **sync alone** (refused): the sync-only excerpt of a stub; "holding only sync".
 - **maker**, **minter**, **making commit** (refused): **minted**, **minting**, the **minting node**; an epoch's **rotator**, a link's **sharer**, a fire's **sender**, a commit's **author**, an app's **developer** (notes/terms.md, Who did it).
@@ -80,7 +80,7 @@ Each line: the retired sense, what stands in its place, where it lives. A word m
 - **placement** keeping a thing in a unit: a **strong reference** (spec/sync-set.md §2).
 - **reach** as a role or relation between things, **reachability** tied to admin structure: none; a locator **reaches** its target, otherwise "reach" is the plain verb (notes/terms.md, Locator).
 - **accepted** leak or limit (refused): **a violation of the strict model**, a low issue (notes/terms.md, Accept).
-- **external signal** (`@` keys), **external fire**, **sealed fire**, the **read key in force**, **stranded notice** (`stranded@~0`), `STRANDED_LIFETIME` (refused): none; only a thing's writers fire its signals, and a stranded node reports itself by a Stranded message (spec/permissions.md §4 Stranded).
+- **external signal** (`@` keys), **external fire**, **sealed fire**, the **read key in force**, **stranded notice** (`stranded@~0`), `STRANDED_LIFETIME` (refused): none; only a thing's writers fire its signals, and a stranded node reports itself by a Stranded message (spec/sync-status.md §4 Stranded).
 
 ## Writing rules for any pass
 - Not word replacement: read each use and rewrite what carries the wrong implication or is plain confusing, e.g. wherever "actor" stands for a holder or a thing on a path (an actor is a thing with the actor aspect, notes/terms.md), a mint admin as special to an app, or a team as a kind of thing.

@@ -11,4 +11,4 @@
 - Caching the log's bounds in the sync store until a durable commit does not help: some module commits durably at nearly every tick.
 
 ## Open
-Which work the reader does as the surviving connection's dialer that it does not do as its listener (the trace shows the same frames, mirrored, and one more Want round at 10n: both nodes ask each other for eight bodies counting as never received, two at a time, spec/sync-judgement.md §3 Asked by ID). Start from `OSIS_SYNC_TRACE=0,2` on the test and `costs::by_caller` on "store rows read", node by node.
+Which work the reader does as the surviving connection's dialer that it does not do as its listener (the trace shows the same frames, mirrored, and one more Want round at 10n: both nodes ask each other for eight bodies counting as never received, two at a time, spec/sync-judgement.md §4 Asked by ID). Start from `OSIS_SYNC_TRACE=0,2` on the test and `costs::by_caller` on "store rows read", node by node.

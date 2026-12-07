@@ -7,7 +7,7 @@ Property: storage follows current state (notes/principles.md, storage attributab
 
 Measured: 30 rotations of every role of a thing with two holders leave about 30 more `secrets.0` bodies at the admin and the reader (`keys.0` stays flat: `growth::rotations_keep_keysets_flat`). The state grows too (history boxes), a separate matter (the history boxes row of the growth census, notes/growth.md); the bodies double it.
 
-Why live role-class bodies are kept: certificate copies, evidence of a commit and stubs (spec/permissions.md §4 Copies) are role commits' parts (stubs and role entries whole, copies excerpted to grant-class parts and `keys.0`), so a node must keep the commit's body to serve them. A snapshot already stands in where the spec allows it: Established takes a `secrets.0` snapshot keying an epoch (spec/keys.md §9 Established and current).
+Why live role-class bodies are kept: certificate copies, evidence of a commit and stubs (spec/sync-judgement.md §2 Copies) are role commits' parts (stubs and role entries whole, copies excerpted to grant-class parts and `keys.0`), so a node must keep the commit's body to serve them. A snapshot already stands in where the spec allows it: Established takes a `secrets.0` snapshot keying an epoch (spec/keys.md §9 Established and current).
 
 Options:
 1. Copies, evidence and stubs served from the newest valid snapshot where the commit's part dropped; then drop the Kept while live rule for role-class (live parts drop under covers like content, past `ROLE_KEEP` of what?). Needs: what a stub is once its rotations' parts are gone (H's boxes live in X's snapshot), and a keep bound for live role-class parts (a node offline across it must still find its boxes).

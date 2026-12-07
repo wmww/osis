@@ -1,5 +1,5 @@
 //! The per-part strip (notes/whole-commits.md, Strip): the protocol at quiescence against what
-//! the history alone says each store holds. spec: spec/sync-judgement.md §2 (per blob).
+//! the history alone says each store holds. spec: spec/sync-judgement.md §3 (per blob).
 use held_model::gen::Rng;
 use held_model::strip::*;
 

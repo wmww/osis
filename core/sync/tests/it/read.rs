@@ -797,7 +797,7 @@ impl W {
     }
 }
 
-// spec/sync-judgement.md §3 (own store): a must-hold body of this node's own is logged in its own
+// spec/sync-judgement.md §4 (own store): a must-hold body of this node's own is logged in its own
 // store once, whatever peers are connected, and K, pulling a writer's store, takes it.
 #[test]
 fn must_hold_is_logged_once_and_pulled() {
@@ -810,7 +810,7 @@ fn must_hold_is_logged_once_and_pulled() {
     assert_eq!(w.at_k(S, cid(1)), 1);
 }
 
-// spec/sync-judgement.md §3 (own store: what is logged together goes in `ts` order): two own
+// spec/sync-judgement.md §4 (own store: what is logged together goes in `ts` order): two own
 // commits held at once, the one made
 // later with the smaller commit ID, are logged in the order made under each unit.
 #[test]
@@ -831,7 +831,7 @@ fn what_is_logged_together_goes_in_the_order_made() {
     }
 }
 
-// spec/sync-judgement.md §2 (must-not-hold): outside the required set or purged is must-not-hold;
+// spec/sync-judgement.md §3 (must-not-hold): outside the required set or purged is must-not-hold;
 // covered is may-hold; a cover not judged yet leaves it unjudged, and nothing acts on it.
 #[test]
 fn verdicts_follow_the_facts() {
@@ -853,7 +853,7 @@ fn verdicts_follow_the_facts() {
     assert_eq!(w.read.verdict(&S, &cid(1)), Some(Verdict::MustNot(Why::OutsideRequired)));
 }
 
-// spec/sync-judgement.md §2 (Per blob; the rewrite): an own
+// spec/sync-judgement.md §3 (Per blob; the rewrite): an own
 // entry whose blob holds a part purged here leaves the own store while the body stays
 // must-hold, and the rest of the body is logged again as a fresh encryption without it.
 #[test]
@@ -871,7 +871,7 @@ fn entry_holding_a_purged_part_leaves() {
     assert_eq!(now.len(), 1, "the rest of the body logged again");
 }
 
-// spec/sync-judgement.md §2 (Per blob, a strip; spec/sync-compaction.md §1 Carriers): an entry
+// spec/sync-judgement.md §3 (Per blob, a strip; spec/sync-compaction.md §1 Carriers): an entry
 // stripping here is deleted at K only once each part of it held here has another entry there not
 // stripped carrying it, each part it strips as covered has a snapshot reaching it there, and
 // `MAX_DRIFT` passed its keep bound. Each step lacks one of the three.
@@ -897,7 +897,7 @@ fn a_strip_deletes_at_k_once_k_carries_the_rest() {
     assert_eq!(k(&mut w, &[(b, cid(1)), (carrier, cid(1)), (cover, cid(9))]), 1);
 }
 
-// spec/sync-judgement.md §3 (own store) (aged-covers): an entry covered and dropped leaves the own
+// spec/sync-judgement.md §4 (own store) (aged-covers): an entry covered and dropped leaves the own
 // store of a node not writing S, which sends no Delete, and a body its author keeps as local data under another writer's
 // cover leaves the log too, so K does not pull it back once its tombstone expires (HN_ownlog).
 #[test]
@@ -917,7 +917,7 @@ fn covered_entry_leaves_own_log_without_a_delete() {
     assert_eq!(w.at_k(S, cid(1)), 0, "K pulled the covered body back");
 }
 
-// spec/sync-judgement.md §3 (deletes): a delete-key holder deletes a covered entry at K only once
+// spec/sync-judgement.md §4 (deletes): a delete-key holder deletes a covered entry at K only once
 // K's stream shows its carrier, whatever this node holds or sent (HN_known).
 #[test]
 fn delete_waits_for_carrier_in_known() {
@@ -955,7 +955,7 @@ fn covered_delete_waits_max_drift() {
     assert_eq!(w.deletes(), 1, "not deleted once the wait ended");
 }
 
-// spec/sync-judgement.md §3 (Deletes: what is owed at a source is judged from `known` alone,
+// spec/sync-judgement.md §4 (Deletes: what is owed at a source is judged from `known` alone,
 // connected or not, and sent once the source is connected): a Delete owed while K is away goes on
 // K's next connection; one sent and never answered goes again on each later connection, owing
 // no more as the reconnects add up; one answered is never sent again. Fails with acts keyed by
@@ -1008,7 +1008,7 @@ fn k_on(w: &mut W, c: ConnId) -> Vec<Sent> {
     w.g.sent.iter().filter(|m| matches!(m, Sent::Delete(x, _) | Sent::Fetch(x, _) | Sent::Deposit(x, _) if *x == c)).cloned().collect()
 }
 
-// spec/sync-judgement.md §3 (Deletes: a delete owed at a source is judged from `known` alone,
+// spec/sync-judgement.md §4 (Deletes: a delete owed at a source is judged from `known` alone,
 // connected or not), a must-hold body never deleted: K goes away and comes back once, then
 // away again; cid(1) comes to be covered (a Delete owed at K) and, still while K is away, must-hold
 // again: K's next connection gets no Delete. Then covered again while away: the Delete goes once
@@ -1034,7 +1034,7 @@ fn a_delete_owed_while_away_goes_nowhere_once_the_body_is_must_hold_again() {
     assert_eq!(w.deletes(), 1);
 }
 
-// interim (notes/representation.md Build order), was (Shared set), spec/sync-judgement.md §3 (Deletes): a source of S is a
+// interim (notes/representation.md Build order), was (Shared set), spec/sync-judgement.md §4 (Deletes): a source of S is a
 // member S of the peer. K
 // goes away and comes back once, then away again with a Delete of S owed there; K stops being a
 // source of S while away (its member closed: its role ended, or the Members exchange closed it):
@@ -1055,7 +1055,7 @@ fn nothing_goes_to_a_source_no_longer_a_member() {
     assert!(k_on(&mut w, ConnId(201)).is_empty(), "sent to K, no longer a member of S: {:?}", w.g.sent);
 }
 
-// spec/sync-judgement.md §3 (Deletes: a delete owed stays owed while `known` lists the entry
+// spec/sync-judgement.md §4 (Deletes: a delete owed stays owed while `known` lists the entry
 // there, and is sent once the source is connected), spec/sync-store.md §6 (refused for now: code 4):
 // a Delete K refuses is not sent again on that connection and goes again on the next; one K takes
 // is done. Fails with a refused Delete marked done (K keeps the entry until this node restarts).
@@ -1072,7 +1072,7 @@ fn a_refused_delete_goes_again_on_the_next_connection() {
     assert!(k_on(&mut w, ConnId(201)).is_empty(), "a Delete taken sent again");
 }
 
-// spec/sync-judgement.md §3 (Dropped bodies: fetched again where present): a missing body's Fetch
+// spec/sync-judgement.md §4 (Dropped bodies: fetched again where present): a missing body's Fetch
 // goes once per connection while it is missing, never again on one connection however often read
 // settles, and once more on each new one. Fails with a Fetch resent at each settle (a loop) or
 // marked done (a Fetch whose answer was lost with its connection never goes again).
@@ -1094,7 +1094,7 @@ fn a_missing_body_is_fetched_once_per_connection() {
     assert_eq!(fetches(&w), 2);
 }
 
-// spec/sync-judgement.md §3 (Dropped bodies: Asked by ID): a missing body is asked for by commit
+// spec/sync-judgement.md §4 (Dropped bodies: Asked by ID): a missing body is asked for by commit
 // ID from a source reading S though no stream shows an entry of it, once per connection however
 // often read settles, once more on each new one, never from a source keeping S unread (it cannot
 // answer by ID), and no more once it stops counting missing. Fails without the ask (a holder
@@ -1125,7 +1125,7 @@ fn a_missing_body_is_asked_for_by_id_once_per_connection() {
     assert_eq!(wants(&w).len(), 2, "no longer missing, no longer asked");
 }
 
-// spec/sync-judgement.md §3 (Deletes: at a source full for S a carrier it lacks counts as held;
+// spec/sync-judgement.md §4 (Deletes: at a source full for S a carrier it lacks counts as held;
 // Role entries first: a full source is skipped), spec/sync-streams.md §4 (Full: a peer's `full`
 // lasts with the connection it was told on): a Delete owed only because K is full (HN_full) goes only on a
 // connection K told it is full on, and on K's next connection only once told there too; the
@@ -1157,7 +1157,7 @@ fn a_delete_owed_only_while_full_goes_where_told_full() {
     assert!(w.g.sent.contains(&Sent::Delete(c2, b)), "not sent once K told full there");
 }
 
-// spec/sync-judgement.md §3 (Deletes: one owed only while full goes only where told full): where
+// spec/sync-judgement.md §4 (Deletes: one owed only while full goes only where told full): where
 // a source's acts go (`read: owed`) reads by stamp which of its acts are owed only while full: a
 // Delete owed only while K is full, sent and taken, then read settling with every key compared
 // (`memo::check_effects`). Failed with that set read from the acts unstamped: the comparison
@@ -1182,7 +1182,7 @@ fn where_acts_go_reads_the_full_only_acts_by_stamp() {
     osis_base::memo::check_effects(false);
 }
 
-// spec/sync-judgement.md §3 (between readers): no Delete is sent to a source that reads S; its
+// spec/sync-judgement.md §4 (between readers): no Delete is sent to a source that reads S; its
 // view is its own (HN_readers).
 #[test]
 fn no_delete_between_readers() {
@@ -1210,7 +1210,7 @@ fn at_k_must_hold() -> W {
     w
 }
 
-// spec/sync-judgement.md §4 (logs the body again once) (log-liar): a peer deleting at K what this node
+// spec/sync-judgement.md §5 (logs the body again once) (log-liar): a peer deleting at K what this node
 // needs (a cover it hides) gets one fresh encryption per change of ground, however often it
 // deletes (HN_stand).
 #[test]
@@ -1223,7 +1223,7 @@ fn logged_again_once_per_ground() {
     assert_eq!(w.logs(S, cid(1)), 2, "first logging and one more");
 }
 
-// spec/sync-judgement.md §4 (head moves): once K's head moves the node logs it again once more
+// spec/sync-judgement.md §5 (head moves): once K's head moves the node logs it again once more
 // (HN_standhead).
 #[test]
 fn head_move_allows_one_more() {
@@ -1241,7 +1241,7 @@ fn head_move_allows_one_more() {
     assert_eq!(w.logs(S, cid(1)), 3);
 }
 
-// spec/sync-judgement.md §4 (such a part falls; judged invalid here counts as a fall) (again-stand):
+// spec/sync-judgement.md §5 (such a part falls; judged invalid here counts as a fall) (again-stand):
 // a held cover or killing write falling here, with no head move, allows one more logging
 // (HN_standfall); the stand compares the engine's fall mark alone, which a snapshot arriving
 // invalid moves as one held valid falling does (HN_fallany).
@@ -1262,9 +1262,9 @@ fn fall_allows_one_more() {
     assert_eq!(w.logs(S, cid(1)), 3);
 }
 
-// spec/sync-judgement.md §4 (fresh encryption) (deposit-storm): logged again as a fresh blob ID
+// spec/sync-judgement.md §5 (fresh encryption) (deposit-storm): logged again as a fresh blob ID
 // under that unit alone, never the deleted one and never one logged under another unit
-// (HN_fresh). spec/sync-judgement.md §3 (own store): the first logging is of a held blob
+// (HN_fresh). spec/sync-judgement.md §4 (own store): the first logging is of a held blob
 // verbatim where one is (not fresh).
 #[test]
 fn again_is_fresh_per_unit() {
@@ -1291,7 +1291,7 @@ fn with_role() -> W {
     w
 }
 
-// spec/sync-judgement.md §3 (role entries first) (eph-seed8, eph-reverts-seeds): logging again
+// spec/sync-judgement.md §4 (role entries first) (eph-seed8, eph-reverts-seeds): logging again
 // and deleting toward K wait while K lacks a role commit of this node's it can take now, read
 // from the own store and K's stream, never from what was sent; a full K is skipped
 // (HN_rolefirst).
@@ -1324,7 +1324,7 @@ fn role_entries_first() {
     assert_eq!(w.logs(S, cid(1)), 2);
 }
 
-// spec/sync-judgement.md §3 (Role entries first: a logging again waits for any role commit S must
+// spec/sync-judgement.md §4 (Role entries first: a logging again waits for any role commit S must
 // hold here, own or pulled): a role commit this node pulled (a removal by another) that K lacks
 // holds back a logging again toward K, so the body goes back there only once what this node's
 // judgement rests on is there too, and a node judging otherwise for want of it fetches it there
@@ -1347,7 +1347,7 @@ fn a_logging_again_waits_for_every_role_commit_held() {
     assert_eq!(w.logs(S, cid(1)), 1, "logged again before K held the pulled role commit");
 }
 
-// spec/sync-judgement.md §3 (role entries first): a delete toward K waits while K's stream shows
+// spec/sync-judgement.md §4 (role entries first): a delete toward K waits while K's stream shows
 // a role commit this node does not hold (HN_delview).
 #[test]
 fn delete_waits_for_a_role_commit_shown() {
@@ -1362,7 +1362,7 @@ fn delete_waits_for_a_role_commit_shown() {
     assert_eq!(w.deletes(), 1);
 }
 
-// spec/sync-judgement.md §2 (established uncovered) (never-quiet): a later snapshot of the aspect
+// spec/sync-judgement.md §3 (established uncovered) (never-quiet): a later snapshot of the aspect
 // this node does not hold, present under S, keeps the body from must-hold, so its author does not
 // log it again for ever (HN_snap); one this node judged invalid does not count (HN_invalid).
 #[test]
@@ -1384,7 +1384,7 @@ fn later_unheld_snapshot_blocks_uncovered() {
     assert_eq!(w.read.verdict(&S, &cid(1)), Some(Verdict::Must));
 }
 
-// spec/sync-judgement.md §4 (a part counting missing again lifts this node's own tombstones) (eph-reverts-seeds): a part
+// spec/sync-judgement.md §5 (a part counting missing again lifts this node's own tombstones) (eph-reverts-seeds): a part
 // counting missing again lifts this node's own tombstones of its entries, so it is fetched again.
 #[test]
 fn missing_again_lifts_own_tombstones() {
@@ -1401,7 +1401,7 @@ fn missing_again_lifts_own_tombstones() {
     assert_eq!(w.g.tombs.get(&(S, cid(1))).cloned(), Some(vec![]));
 }
 
-// spec/sync-judgement.md §3 (Dropped bodies), §2 (Per blob): a body counting missing keeps its
+// spec/sync-judgement.md §4 (Dropped bodies), §3 (Per blob): a body counting missing keeps its
 // own tombstone of an entry that would leave again at once on arrival (it strips here, or loses
 // as spare to an entry held) and does not fetch it where shown: else fetch, drop and lift go
 // round for as long as the body counts missing. Control: an entry that would stay is lifted and
@@ -1438,7 +1438,7 @@ fn missing_body_keeps_out_an_entry_that_would_leave_at_once() {
     }
 }
 
-// spec/sync-judgement.md §3 (Dropped bodies: a body counting as never received again is fetched
+// spec/sync-judgement.md §4 (Dropped bodies: a body counting as never received again is fetched
 // again where present): a body dropped here (no own entry, no tombstone) that counts missing is
 // fetched from each source whose stream shows an entry of it, a source joining later included,
 // and logged only once it is held again. Fails without the Fetch act (nothing re-announces an
@@ -1466,7 +1466,7 @@ fn missing_body_is_fetched_where_present() {
     assert_eq!(w.g.logged.len(), logs + 1, "logged once held again");
 }
 
-// spec/sync-judgement.md §3 (Dropped bodies: fetched again where present): a body counting missing
+// spec/sync-judgement.md §4 (Dropped bodies: fetched again where present): a body counting missing
 // whose entry this node still holds (its cover or purge fell before the entry left) takes it again
 // from its own store, and fetches only the entries of it it lacks. Fails without `Act::Take`
 // (the held blob is never fetched: its bytes are here).
@@ -1486,7 +1486,7 @@ fn missing_body_held_here_is_taken_again() {
     assert!(!w.g.sent.contains(&Sent::Fetch(RC, b)), "what is held is taken, not fetched");
 }
 
-// spec/sync-judgement.md §3 (Own store: a held blob verbatim, stamped when it writes S): an entry
+// spec/sync-judgement.md §4 (Own store: a held blob verbatim, stamped when it writes S): an entry
 // pulled from a peer stands as this node's log of the body, so nothing is encrypted afresh, but
 // at a writer of S's head one not stamped under it is stamped in place (same blob), and of two
 // such duplicates only one.
@@ -1508,7 +1508,7 @@ fn a_peers_entry_stands_as_the_log() {
 }
 
 // spec/sync-deposits.md §2 (promotion: a writer stamps a deposit in its own store, one stamped copy
-// per delta), spec/sync-judgement.md §3 (Own store): a peer's deposit of a must-hold body is
+// per delta), spec/sync-judgement.md §4 (Own store): a peer's deposit of a must-hold body is
 // stamped in place only as `promotion` says: promoted beside an entry that stands (it adds a
 // delta), not promoted yet holding the body back from a log of its own, never promoted leaving
 // the body to be logged as any.
@@ -1571,7 +1571,7 @@ fn a_deposit_is_promoted_only_past_a_complete_pass() {
     assert_eq!((w.g.restamped.len(), w.g.logged.len()), (1, 0), "promoted past a pass begun after");
 }
 
-// spec/sync-judgement.md §3 (Deletes: a delete resting on a verdict is sent only once a complete
+// spec/sync-judgement.md §4 (Deletes: a delete resting on a verdict is sent only once a complete
 // pass of S begun after that verdict last turned has ended), spec/commits.md §4
 // Provisional: a body coming to be covered (its snapshot judged valid) is deleted at K only past
 // such a pass, as is one purged; a duplicate rests on no verdict and goes at once.
@@ -1666,7 +1666,7 @@ fn head_moved(n: u8) -> W {
     w
 }
 
-// spec/sync-judgement.md §3 (Own store: stamped when it writes S, in place on a head move), spec/sync-store.md
+// spec/sync-judgement.md §4 (Own store: stamped when it writes S, in place on a head move), spec/sync-store.md
 // §6 (a stamp under a superseded write key is refused): at a writer, an own entry stands as its
 // log only stamped under S's head write key, so a head move stamps each own entry of a must-hold
 // body in place once (no fresh encryption, nothing deposited), judging each body once more and
@@ -1694,7 +1694,7 @@ fn a_head_move_restamps_each_own_entry_once() {
     assert_eq!(judged, vec![4 * 10, 4 * 100], "judgements per body per head move");
 }
 
-// spec/sync-judgement.md §4 (the stand's state): durable (forget-lost-mem): a start (or the reload a forget
+// spec/sync-judgement.md §5 (the stand's state): durable (forget-lost-mem): a start (or the reload a forget
 // runs) judges every held commit again: a must-hold value whose entry the restart lost is logged
 // again, and a stand kept in K's record still holds (a restart is no change of ground).
 #[test]
@@ -1717,7 +1717,7 @@ fn restart_judges_again_and_keeps_the_stand() {
     assert_eq!(w.logs(S, cid(1)), 3);
 }
 
-// spec/sync-judgement.md §4 (logs the body again once): a body K deleted while it was not
+// spec/sync-judgement.md §5 (logs the body again once): a body K deleted while it was not
 // judged yet here (K's stream shows it deleted only) is logged again there once its verdict turns
 // must-hold: a source showing it deleted is judged as the verdict moves, as one showing it present.
 #[test]
@@ -1734,7 +1734,7 @@ fn deleted_while_unjudged_is_logged_again_once_must_hold() {
     assert_eq!(w.logs(S, cid(1)), 2, "must-hold: logged again at K");
 }
 
-// spec/sync-judgement.md §3 (giving a body: nothing but role commits given at a source on an
+// spec/sync-judgement.md §4 (giving a body: nothing but role commits given at a source on an
 // earlier step of its recorded path), notes/representation.md; interim: a non-writer whose `sync.0`
 // records step 1 gives K, standing at step 0, nothing until K stands at step 1.
 #[test]
@@ -1797,7 +1797,7 @@ fn duplicates_compare_unopened_sections_by_bytes() {
     assert_eq!(deleted, own.into_iter().collect(), "the same bytes: the higher ID goes");
 }
 
-// spec/sync-judgement.md §3 (driven by events): work follows change: a fact of one body, or K's
+// spec/sync-judgement.md §4 (driven by events): work follows change: a fact of one body, or K's
 // stream showing one entry, judges that body alone, at n and 10n bodies.
 #[test]
 fn work_follows_change() {
@@ -1824,8 +1824,8 @@ fn work_follows_change() {
     assert!(costs[0] <= 4, "{costs:?}");
 }
 
-// spec/sync-judgement.md §2 (header-only blob): a certificate is must-hold whatever snapshot
-// covers it: it neither leaves the own log nor is deleted at K as covered. §2 (Loggable): one
+// spec/sync-judgement.md §3 (header-only blob): a certificate is must-hold whatever snapshot
+// covers it: it neither leaves the own log nor is deleted at K as covered. §3 (Loggable): one
 // this node may not log now is may-hold, kept as it is (a may-hold body that is not loggable is
 // kept if it arrives), and is must-hold again once it may.
 #[test]
@@ -1852,7 +1852,7 @@ fn an_unloggable_certificate_is_kept_not_covered_and_dropped() {
     assert_eq!(w.logs(S, cid(1)), 1, "logged and dropped in a loop");
 }
 
-// spec/sync-judgement.md §3 (deletes): a body dropped as invalid is never deleted at a peer,
+// spec/sync-judgement.md §4 (deletes): a body dropped as invalid is never deleted at a peer,
 // whatever covers it (spec/history.md §10 Invalid).
 #[test]
 fn invalid_body_is_never_deleted_at_k() {
@@ -1867,7 +1867,7 @@ fn invalid_body_is_never_deleted_at_k() {
     assert_eq!(w.at_k(S, cid(1)), 1);
 }
 
-// spec/sync-judgement.md §3 (own store): a node logs what S must hold only while a reader can
+// spec/sync-judgement.md §4 (own store): a node logs what S must hold only while a reader can
 // pull it from here; once one can, it logs it.
 #[test]
 fn logs_only_while_a_reader_can_pull() {
@@ -1889,7 +1889,7 @@ fn logs_only_while_a_reader_can_pull() {
     assert_eq!(w.g.restamped.len(), 1);
 }
 
-// spec/sync.md §2 (work in proportion to change), spec/sync-judgement.md §3 (own store): whether
+// spec/sync.md §2 (work in proportion to change), spec/sync-judgement.md §4 (own store): whether
 // a reader can pull S flips at every connection lost and made again; it moves only the bodies
 // and certificate blobs with something to log, so at n and 10n logged bodies a flip judges
 // the same few.
@@ -1915,9 +1915,9 @@ fn a_pull_flip_judges_only_what_is_to_log() {
     assert_eq!(costs[0], costs[1], "judgements per pull flip grow with the logged bodies");
 }
 
-// spec/sync-judgement.md §2 (Loggable): a body of S's required set this node may not log under S
+// spec/sync-judgement.md §3 (Loggable): a body of S's required set this node may not log under S
 // is may-hold, so a non-writer gives it no source and owes it nowhere; once it may (the judgement
-// reads it, so it moves then), it is must-hold, logged once and given. spec/sync-judgement.md §3
+// reads it, so it moves then), it is must-hold, logged once and given. spec/sync-judgement.md §4
 // (giving a body): a must-hold body K lacks is given as a held entry (deposited).
 #[test]
 fn a_body_this_node_may_not_log_is_may_hold_until_it_may() {
@@ -1941,7 +1941,7 @@ fn a_body_this_node_may_not_log_is_may_hold_until_it_may() {
     assert_eq!(w.at_k(S, cid(1)), 1);
 }
 
-// spec/sync-judgement.md §3 (own store), spec/permissions.md §4 (Logging certificates): a body
+// spec/sync-judgement.md §4 (own store), spec/sync-judgement.md §2 (Logging certificates): a body
 // and S's missing records judged while S is not yet held read (the engine's sync set lists S
 // before the store's holdings do) are logged once S comes to be read, with no restart.
 #[test]
@@ -1959,8 +1959,8 @@ fn what_s_carries_is_logged_once_s_comes_to_be_read() {
     assert_eq!(w.g.record_logs, vec![(S, [r1].into())], "the record blob logged");
 }
 
-// spec/permissions.md §4 (Logging certificates: the records missing go as one record blob of the
-// logging node's, while held in its own store), spec/sync-judgement.md §3 (own store: logged only while a reader can
+// spec/sync-judgement.md §2 (Logging certificates: the records missing go as one record blob of the
+// logging node's, while held in its own store), spec/sync-judgement.md §4 (own store: logged only while a reader can
 // pull it): a unit's missing records are logged once as one record blob once a reader can pull
 // S, again only for what goes missing later; a sealed record blob's row whose own entry went is
 // forgotten.
@@ -1983,7 +1983,7 @@ fn missing_records_are_logged_once_a_reader_can_pull() {
     assert_eq!(w.g.records_forgotten, vec![(S, BlobId([9; 32]))]);
 }
 
-// spec/sync-judgement.md §3 (Deletes: a node not writing S sends nothing), spec/sync-store.md §6
+// spec/sync-judgement.md §4 (Deletes: a node not writing S sends nothing), spec/sync-store.md §6
 // (Certificate blobs: a writer of S deletes one losing at a store): a reader judging a record blob
 // losing at K owes no Delete there, so none waits on K's reconnects. Fails with the delete owed
 // whatever this node writes.
@@ -2004,7 +2004,7 @@ fn a_reader_owes_no_certificate_blob_delete() {
     assert_eq!(owed(true, true), owed(true, false) + 1, "the control: a writer owes it");
 }
 
-// spec/sync-judgement.md §3 (own store: logged only while a reader can pull it, stamped in place
+// spec/sync-judgement.md §4 (own store: logged only while a reader can pull it, stamped in place
 // on a head move): a certificate blob not stamped under S's head is stamped in place only once a
 // reader can pull S.
 #[test]
@@ -2021,7 +2021,7 @@ fn a_stale_certificate_blob_is_stamped_once_a_reader_can_pull() {
     assert_eq!(w.g.restamped, vec![(S, cid(9), rb)]);
 }
 
-// spec/sync-judgement.md §2 (outside the required set): while a thing of the sync unit holds part
+// spec/sync-judgement.md §3 (outside the required set): while a thing of the sync unit holds part
 // of its `holds.0` only as a header, a body outside the sync unit is not judged, so nothing of it
 // is deleted at K; nor is anything judged under a unit this node does not read.
 #[test]
@@ -2073,7 +2073,7 @@ fn duplicates_by_delta_set_and_copy() {
     assert!(deleted.contains(&lo) && shared.iter().all(|b| deleted.contains(b)), "{deleted:?}");
 }
 
-// spec/sync-judgement.md §3 (role entries first): at a start every commit is judged again, in no
+// spec/sync-judgement.md §4 (role entries first): at a start every commit is judged again, in no
 // set order; a delete still waits for an own role commit K lacks, whichever is judged first.
 #[test]
 fn role_entries_first_at_a_start() {
@@ -2098,7 +2098,7 @@ fn role_entries_first_at_a_start() {
     assert_eq!(w.deletes(), 0, "deleted before K took the role commit");
 }
 
-// spec/sync-judgement.md §3 (driven by events): a source's stream event judges that body at that
+// spec/sync-judgement.md §4 (driven by events): a source's stream event judges that body at that
 // source alone, a reader source joining judges nothing, and a writer's store source joining
 // judges only what its stream shows: the same work at n and 10n sources.
 #[test]
@@ -2153,7 +2153,7 @@ fn judged_per_delivery(n: u16) -> u64 {
     taken(["read: judged"])[0]
 }
 
-// spec/sync-judgement.md §3 (driven by events): a delivered commit judges what it moved: a
+// spec/sync-judgement.md §4 (driven by events): a delivered commit judges what it moved: a
 // ground row leaving moves the judgements that read that row alone, never those that read
 // another row of its container absent: the same judgements at n and 10n bodies held.
 #[test]
@@ -2642,7 +2642,7 @@ impl W {
     }
 }
 
-// spec/sync-judgement.md §2 (must-not-hold: outside the required set), §1 (Unjudged blobs): a
+// spec/sync-judgement.md §3 (must-not-hold: outside the required set), §1 (Unjudged blobs): a
 // peer's entry pulled under S of a commit S carries no body of here is judged under S all the
 // same, but finally only past a complete pass of S begun after it came (status runs one: read
 // wants it); then it leaves the own store with no tombstone.
@@ -2689,7 +2689,7 @@ fn an_unjudgeable_entry_is_kept_then_judged() {
     assert_eq!(w.g.own(&S, &osis_engine::sync::BodyId::unit(c)).unwrap().len(), 1);
 }
 
-// spec/sync-judgement.md §3 (Own store: another's body is logged once a complete pass of S begun
+// spec/sync-judgement.md §4 (Own store: another's body is logged once a complete pass of S begun
 // after what decides it last moved did): before S's first sync here ends, a peer's must-hold body
 // waits for a pass begun after its bodies last moved; its bodies read again unchanged move
 // nothing, so a pass begun before that read still ends the wait. Fails with every read of the
@@ -2715,9 +2715,9 @@ fn a_body_read_again_unchanged_holds_back_no_log() {
     assert_eq!(w.logs(S, c), 1, "a pass begun after the bodies last moved ends the wait");
 }
 
-// spec/sync-judgement.md §3 (Own store: a record blob, another's certificate, is logged before
+// spec/sync-judgement.md §4 (Own store: a record blob, another's certificate, is logged before
 // S's first sync here ends only once a complete pass of S begun after what decides it last moved
-// did), spec/permissions.md §4 (Logging certificates): S's record blobs first followed at place
+// did), spec/sync-judgement.md §2 (Logging certificates): S's record blobs first followed at place
 // 5, the records S carries move at place 7 (a commit under another unit names one more); a
 // pass begun at 6 logs nothing, one begun at 8 logs the record blob of what S carries then.
 // Fails with the wait counted from where S's record blobs were first followed: a new reader logs
@@ -2744,7 +2744,7 @@ fn a_record_blob_waits_a_pass_after_the_records_last_moved() {
     assert_eq!(w.g.record_logs, vec![(S, [r1, r2].into())], "logged once a pass begun after the move ended");
 }
 
-// spec/sync-judgement.md §3 (Own store: a record blob waits a complete pass begun after what
+// spec/sync-judgement.md §4 (Own store: a record blob waits a complete pass begun after what
 // decides it last moved): S's record blobs read at place 5 already see the records r1, r2 (an
 // act later in the settle moved them), and the move of what S carries is dated at place 7,
 // with nothing the record blobs read moving then. The pass wanted is one begun after 7.
@@ -2766,7 +2766,7 @@ fn a_records_move_dated_late_moves_the_record_blobs_wait() {
     assert_eq!(w.read.passes_wanted().get(&S), Some(&7), "a pass begun after the records' move is wanted");
 }
 
-// spec/sync-judgement.md §2, §3 (Own store): judged outside S wrongly (its bodies' inputs had
+// spec/sync-judgement.md §3, §4 (Own store): judged outside S wrongly (its bodies' inputs had
 // settled and a pass ended, then a later arrival puts it under S), the entry left untombed, so
 // the node logs the body again under S once S carries it.
 #[test]
@@ -2784,7 +2784,7 @@ fn an_entry_judged_outside_then_listed_is_held_again() {
     assert!(w.g.logged.iter().any(|(s, x, _)| *s == S && *x == c), "logged again under S");
 }
 
-// spec/sync-judgement.md §2: one pulled entry outside S costs the same judgements whatever else is
+// spec/sync-judgement.md §3: one pulled entry outside S costs the same judgements whatever else is
 // held (n and 10n bodies under S).
 #[test]
 fn a_pulled_entry_outside_s_costs_the_same_at_n_and_10n() {
@@ -2809,7 +2809,7 @@ fn a_pulled_entry_outside_s_costs_the_same_at_n_and_10n() {
     assert!(costs[0] <= 10, "{costs:?}");
 }
 
-// spec/sync-judgement.md §2 (outside the required set: only at the end of a complete pass begun
+// spec/sync-judgement.md §3 (outside the required set: only at the end of a complete pass begun
 // after what decides the commit's body under S last moved): a body of the commit under another
 // unit moving decides nothing under S, so S's wait stands (a commit on k things moving one body
 // judges that one again, not k): a pass begun after the entry came and before the move ends it.
@@ -2878,7 +2878,7 @@ fn starts(n: usize) -> Vec<Start> {
     first.into_iter().zip(new).zip(quiet).map(|((c, new), q)| (c, new, q)).collect()
 }
 
-// spec/sync-judgement.md §3 (own store: must-hold bodies are logged), spec/permissions.md §4
+// spec/sync-judgement.md §4 (own store: must-hold bodies are logged), spec/sync-judgement.md §2
 // (Logging certificates), spec/sync-set.md §3: a start judges what left the sync set by the
 // whole set; a node logs what S must hold while it runs; no per-session growth (notes/growth.md).
 // A start after a session finds nothing owed. A body a node could not wrap for S when
@@ -2900,7 +2900,7 @@ fn a_start_after_a_session_finds_nothing_owed_at_n_and_10n() {
 
 
 
-// spec/sync-judgement.md §2 (required set: a copy is in it by the deltas it holds, a header-only
+// spec/sync-judgement.md §3 (required set: a copy is in it by the deltas it holds, a header-only
 // copy of a rotation while its account's chain is), spec/validity.md §3 (Evidence of a commit:
 // an account's rotations go as header-only copies): a certificate copy
 // logged while S named its part stays while the body is must-hold as a header alone, until a

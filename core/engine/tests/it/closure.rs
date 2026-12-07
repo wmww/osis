@@ -200,7 +200,7 @@ fn cut_work(n: usize, m: usize, edit: impl Fn(&mut Engine, Tid, Tid)) -> u64 {
     osis_base::costs::take().into_iter().filter(|(k, _, _)| k.starts_with("closure:") || k.starts_with("sync set:") || k.starts_with("sync: things")).map(|(_, _, c)| c).sum()
 }
 
-// spec/sync-set.md §5 Sourced away, Cost: while A is sourced elsewhere, a thing entering or
+// spec/sync-set.md §4 Sourced away, Cost: while A is sourced elsewhere, a thing entering or
 // leaving the node closure costs the same at a closure of n and of 10n; moving A away or back
 // costs what is below A (n and 10n), not the rest of the node closure. The sync set leaves A and
 // what is below it only, and takes them back.
@@ -1226,7 +1226,7 @@ fn a_thing_once_in_the_node_closure_holds_as_one_never_in_it() {
     assert_eq!(a, b, "never in the node closure, then once in it");
 }
 
-// spec/sync-judgement.md §3 Dropped bodies: a thing whose record stays held outside the node
+// spec/sync-judgement.md §4 Dropped bodies: a thing whose record stays held outside the node
 // closure, entering it again, is pulled anew and its content comes back. Peer 0 makes X, and Y and
 // Z dependent in X's sync unit (X's strongs hold both; Y is Z's mint admin, Y's X's), and grants
 // peer 1 read on X, which it holds. Peer 0 removes X's strong to Y: Y, still needed as Z's mint
@@ -1276,7 +1276,7 @@ fn a_thing_entering_again_with_its_record_held_is_pulled_anew() {
     assert_eq!(lp.peers[1].engine.get(&y, &reg).unwrap(), Some(Value::Str("y".into())), "Y's content back");
 }
 
-// spec/sync-judgement.md §3 Dropped bodies (the exemption is a minting held nothing of, not a commit
+// spec/sync-judgement.md §4 Dropped bodies (the exemption is a minting held nothing of, not a commit
 // held nothing of): as `a_thing_entering_again_with_its_record_held_is_pulled_anew`, but the commit
 // adding X's strong back mints Y again (a minting needs no authority, spec/history.md §11). Peer 1
 // held nothing of that commit, but held Y's first minting while Y's content went: Y is pulled anew
@@ -1333,7 +1333,7 @@ fn a_thing_minted_again_with_the_strong_back_is_pulled_anew() {
     assert_eq!(lp.peers[1].engine.get(&y, &reg).unwrap(), Some(Value::Str("y".into())), "Y's content back");
 }
 
-// spec/sync-judgement.md §3 Dropped bodies (nothing of the thing forgotten since): a release ends
+// spec/sync-judgement.md §4 Dropped bodies (nothing of the thing forgotten since): a release ends
 // the exemption of the pass that brought a thing's minting. Peer 1 holds X; peer 0 makes Y, with
 // X's strong to it and a value, and Z with mint admin Y (Y stays needed outside the node closure),
 // then removes X's strong to Y and adds it back. In one pass peer 1 takes Y's making (Y's unit
@@ -1378,7 +1378,7 @@ fn a_thing_released_in_the_pass_that_brought_it_is_pulled_anew() {
     assert_eq!(lp.peers[1].engine.get(&y, &reg).unwrap(), Some(Value::Str("y".into())), "Y's content back");
 }
 
-// spec/sync-judgement.md §3 Dropped bodies (nothing of the thing forgotten since): a part waiting on
+// spec/sync-judgement.md §4 Dropped bodies (nothing of the thing forgotten since): a part waiting on
 // a thing outside the node closure that goes with its commit, forgotten whole at another thing's
 // release, ends the exemption too. Peer 1 holds X and V in X's sync unit; peer 0 mints W with X's
 // strong (C), writes V and W in one commit (D) and removes X's strong to V. In one pass peer 1 takes
@@ -1583,7 +1583,7 @@ fn record_with_strong(orders: &[&[&str]]) -> Vec<End> {
     ends
 }
 
-// spec/sync-judgement.md §3 Dropped bodies (unless a minting arrived, while none was held, in the
+// spec/sync-judgement.md §4 Dropped bodies (unless a minting arrived, while none was held, in the
 // pass in flight, nothing of the thing forgotten since): a strong newly reaching a thing pulls
 // nothing anew when the commit minting it arrives in the same pass, and that changes nothing the
 // node ends up holding: C whole, or its part on W in a transaction (or a pass) before its part on
@@ -1710,7 +1710,7 @@ fn a_commit_minting_with_the_strong_applies_whole_in_its_transaction() {
     assert_eq!(e1.examined() - before, 1, "the waiting part examined once more");
 }
 
-// spec/commits.md §4 Pending storage, Outside the node closure, spec/sync-judgement.md §3: every
+// spec/commits.md §4 Pending storage, Outside the node closure, spec/sync-judgement.md §4: every
 // order of D, W's record blob and C (whole, or its part on W before its part on X), a pass end
 // between steps and a restart after the first, ends as C then D: W shows C and D, the same parts held
 // (`record_with_strong`). Orders with no step between: `a_record_arriving_with_the_strong_*`.

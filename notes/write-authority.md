@@ -11,8 +11,8 @@
 ## 1. One key per bag: its thing's current write epochs
 - **Stamp**: signed by the write key of a current, covering (§2) write epoch of T.
 - **Delete**: one signature by such a key, over any entries of T's bag. Expiry and caps aside, nothing else removes an entry at a store.
-- **Who deletes what**: a writer of T on its own judgement as a reader of T's bag (spec/sync-judgement.md §3: must-not-hold, covered and dropped, purged, losing certificates). A purge of a carried thing D reaches T's stores once a writer of T judges the request (it reads D: D is in T's sync unit because T's keys open D). Stamping works the same way: a writer of D that is not a writer of T deposits, and a writer of T promotes.
-- **Follows roles**: lowering a writer rotates write; the rotation moves the head (§2); the lowered party's key stops at each store that holds the rotation.
+- **Who deletes what**: a writer of T on its own judgement as a reader of T's bag (spec/sync-judgement.md §4: must-not-hold, covered and dropped, purged, losing certificates). A purge of a carried thing D reaches T's stores once a writer of T judges the request (it reads D: D is in T's sync unit because T's keys open D). Stamping works the same way: a writer of D that is not a writer of T deposits, and a writer of T promotes.
+- **Follows roles**: lowering a writer rotates write; the rotation moves the head (§3); the lowered party's key stops at each store that holds the rotation.
 - **Costs and residues**:
   - A purger of D that is not a writer of T does not delete at T's stores itself. Until a writer of T passes, the ciphertext stays there (issues/purge-not-prompt-at-carrying-bags.md); readers do not fetch it (must-not-hold).
   - A malicious current writer of T can delete any entry at T's stores. Availability only, within "authenticated malicious writers are bounded" (spec/overview.md): honest holders log the body again once per change of ground, a fresh encryption under a new blob ID where a tombstone stands; a writer can already push others' entries out by stamping to the cap; its power ends at its lowering's rotation (spec/sync-store.md Writers at stores).

@@ -1366,8 +1366,8 @@ impl World {
     }
 
     /// At quiet, each node logs every body it judges must-hold under S, wherever a reader can
-    /// pull S from it and the body counts as held (spec/sync-judgement.md §2: must-hold only what
-    /// it may log under S; §3 Own store).
+    /// pull S from it and the body counts as held (spec/sync-judgement.md §3: must-hold only what
+    /// it may log under S; §4 Own store).
     fn unlogged_must_holds(&mut self) {
         let mut stuck = Vec::new();
         for i in 0..self.nodes.len() {
@@ -1422,7 +1422,7 @@ impl World {
 
     /// At quiet, a body some node judges must-hold under S (so may log, and logs) reaches every
     /// reader of S connected to it, caught up on S there and able to open that node's entry of
-    /// it (spec/sync-judgement.md §2 Loggable is no way to lose a body a reader needs: who may
+    /// it (spec/sync-judgement.md §3 Loggable is no way to lose a body a reader needs: who may
     /// log it does). Not while a node lies (it may withhold). A certificate S carries at the
     /// holder (its things' certificates name the commit) is owed only to a reader whose own
     /// certificates of S name it; a body the reader deleted is owed nowhere it serves S ended

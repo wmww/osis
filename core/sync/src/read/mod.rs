@@ -32,7 +32,7 @@ mod pieces;
 pub use ground::{BlobInfo, CertBlobsMissing, Facts, Ground, PieceAt, Seen, SrcView};
 pub use live::Live;
 
-/// What read asks a source for on a connection, outside any message (spec/sync-judgement.md §3
+/// What read asks a source for on a connection, outside any message (spec/sync-judgement.md §4
 /// Dropped bodies): an entry its stream showed, or a body by its commit ID.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ask {
@@ -41,7 +41,7 @@ pub enum Ask {
 }
 
 /// An entry of S read gives the source on a connection as a Deposit item of itself, signed for
-/// the source's head (spec/sync-judgement.md §3 Giving a body), by deposits' offers.
+/// the source's head (spec/sync-judgement.md §4 Giving a body), by deposits' offers.
 pub type Give = (ConnId, Unit, BlobId, crate::types::SrcHead);
 
 use crate::opens::Opens;
@@ -57,7 +57,7 @@ use osis_engine::sync::{BodyId, BodyMeta, CopyOf};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// A body's verdict at S (spec/sync-judgement.md §2).
+/// A body's verdict at S (spec/sync-judgement.md §3).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Verdict {
     Must,
@@ -66,7 +66,7 @@ pub enum Verdict {
     Unjudged,
 }
 
-/// Why a body is must-not-hold (spec/sync-judgement.md §2).
+/// Why a body is must-not-hold (spec/sync-judgement.md §3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Why {
     Purged,
@@ -92,7 +92,7 @@ pub struct Read {
     mints: Stamped<(Unit, CommitId, Tid), judge::Mint>,
     toward: Effects<(Unit, BodyId, Source), Toward>,
     /// Per S, the records S carries as certificates that no own certificate blob carries
-    /// (spec/permissions.md §4 Logging certificates, spec/sync-judgement.md §1): one record blob of them is logged as
+    /// (spec/sync-judgement.md §2 Logging certificates, spec/sync-judgement.md §1): one record blob of them is logged as
     /// they move.
     cert_blobs: Effects<Unit, Arc<CertBlobsMissing>>,
     /// Per S, the records S carries as certificates (`Ground::certificate_records`): what decides
@@ -107,9 +107,9 @@ pub struct Read {
     /// (spec/history.md §5 Covered, Forgetting; `judge::local`).
     local: Effects<CommitId, judge::Local>,
     verdicts: Stamped<(Unit, BodyId), Verdict>,
-    /// Own role commits S must hold (§3 Role entries first: what a delete waits for).
+    /// Own role commits S must hold (§4 Role entries first: what a delete waits for).
     roles: Stamped<Unit, BTreeSet<BodyId>>,
-    /// Every role commit or request S must hold here, own or pulled (§3 Role entries first: what
+    /// Every role commit or request S must hold here, own or pulled (§4 Role entries first: what
     /// a logging again waits for); read only where one is due.
     held_roles: Stamped<Unit, BTreeSet<BodyId>>,
     /// Per (S, body), the pass place an entry of it last came into the own store of S; per
@@ -126,7 +126,7 @@ pub struct Read {
     /// first sync here ended (`cert_blobs_missing`).
     cert_since: Stamped<Unit, u64>,
     /// Per S, the pass place the records S carries last moved: a record blob of them waits as
-    /// at `cert_since`, for a pass begun after this too (spec/sync-judgement.md §3 Own store:
+    /// at `cert_since`, for a pass begun after this too (spec/sync-judgement.md §4 Own store:
     /// a complete pass begun after what decides it last moved).
     records_moved: Stamped<Unit, u64>,
     /// The engine's commits held, followed from the first settle (`Live`).
@@ -284,8 +284,8 @@ impl Read {
             // a unit no longer carrying it stays followed until nothing of it is left there
         }
         // every entry held under S is judged under S, a body there or not (spec/sync-judgement.md
-        // §2: one of a commit S carries no body of is outside the required set)
-        // and every entry a source's stream shows (spec/sync-judgement.md §3 What a source
+        // §3: one of a commit S carries no body of is outside the required set)
+        // and every entry a source's stream shows (spec/sync-judgement.md §4 What a source
         // holds): what it calls for there is that source's (`toward`), and its own judgement
         // keeps it (a start replays every row, so what is owed at a source away is owed again)
         let seen: Vec<(Source, Unit, BodyId)> = g.seen_added()?;
@@ -315,7 +315,7 @@ impl Read {
         }
         let mut acted = false;
         // the records each S carries, as one record blob per rank of those its own store lacks, while a
-        // reader can pull it (spec/permissions.md §4 Logging certificates, spec/sync-judgement.md §3 Own store)
+        // reader can pull it (spec/sync-judgement.md §2 Logging certificates, spec/sync-judgement.md §4 Own store)
         let mut unread = BTreeSet::new();
         // dated first, so a log they hold back is held back in the same settle
         for s in self.cert_records.due() {
@@ -345,7 +345,7 @@ impl Read {
             if let Some(w) = now.wait {
                 wait_pass(&mut self.waits, s, w);
             }
-            // one S needs no more leaves the own store, no tombstone (spec/sync-judgement.md §3
+            // one S needs no more leaves the own store, no tombstone (spec/sync-judgement.md §4
             // Own store); what the engine kept of it goes once no source shows it either
             for b in &now.unneeded {
                 g.unlog(&s, b)?;
@@ -355,7 +355,7 @@ impl Read {
                 g.forget_cert_blobs(&s, &now.gone)?;
                 acted = true;
             }
-            // a winner the own store lacks, fetched where shown (spec/permissions.md §4 Logging certificates)
+            // a winner the own store lacks, fetched where shown (spec/sync-judgement.md §2 Logging certificates)
             let before = was.as_ref().map(|w| w.fetch.clone()).unwrap_or_default();
             for (at, blob) in before.difference(&now.fetch) {
                 self.owed.remove(&(s, None, Act::Fetch { at: *at, blob: *blob }));
@@ -368,7 +368,7 @@ impl Read {
             for (at, head, blob) in before.difference(&now.deletes) {
                 self.owed.remove(&(s, None, Act::Delete { at: *at, head: head.clone(), blob: *blob, full: false }));
             }
-            // a node not writing S sends nothing (spec/sync-judgement.md §3 Deletes), so owes nothing
+            // a node not writing S sends nothing (spec/sync-judgement.md §4 Deletes), so owes nothing
             for (at, head, blob) in now.deletes.difference(&before).cloned().collect::<Vec<_>>() {
                 if g.delete_item(&s, &head, &blob)?.is_none() {
                     continue;
@@ -487,7 +487,7 @@ impl Read {
                 break;
             }
             // what is logged together goes in its commits' `ts` order, so the own ones in the order
-            // they were made (spec/sync-judgement.md §3 Own store: a removal before what was
+            // they were made (spec/sync-judgement.md §4 Own store: a removal before what was
             // written after it, spec/keys.md §13 Rotation duties)
             let mut judged: Vec<_> = judged.into_iter().collect();
             judged.sort_by_cached_key(|((s, c), _)| (g.ts(&c.commit), *s, *c));
@@ -836,7 +836,7 @@ fn cert_blobs_missing(g: &mut impl Ground, s: &Unit, since: u64) -> Result<CertB
     let mut x = g.cert_blobs_missing(s)?;
     // logged here only once S's first sync here ended, or a complete pass of S begun after S's
     // certificate blobs were first followed did (none connected to sync it from: at once): a
-    // source's blob, pulled, carries them (spec/sync-judgement.md §3 Own store)
+    // source's blob, pulled, carries them (spec/sync-judgement.md §4 Own store)
     if !x.missing.is_empty() && !g.first_synced(s)? && !g.passed(s, since) {
         x.missing.clear();
         x.wait = Some(since);

@@ -2145,7 +2145,7 @@ fn unit_evidence(n: usize) -> [[u64; 3]; 2] {
     out
 }
 
-// spec/validity.md §3 (Evidence of a commit), spec/permissions.md §4
+// spec/validity.md §3 (Evidence of a commit), spec/sync-judgement.md §2
 // (Evidence of a unit; Public key record): an independent thing of an account of n and 10n other nodes. Its unit
 // carries the path evidence of the nodes that write in it (each one's grant on A and its node
 // thing's record), and A's public key record: A's current key commits, which no grant
@@ -2164,9 +2164,9 @@ fn evidence_per_unit() {
 
 /// What `k` things T_i, each minted independent with admin A (an account of `n` nodes, peer 0
 /// minting), carry of A under their units (`Engine::certificates` at peer 0): per unit, the
-/// copies on A (A's public key record and its evidence on A: spec/permissions.md §4 Public key record) and their
+/// copies on A (A's public key record and its evidence on A: spec/sync-judgement.md §2 Public key record) and their
 /// bytes; over all units, the distinct (commit, parts) among them, each one blob however many
-/// units log it (spec/permissions.md §4 Copies: one blob per distinct excerpt), and its bytes. After
+/// units log it (spec/sync-judgement.md §2 Copies: one blob per distinct excerpt), and its bytes. After
 /// the pairings (`account_nodes`), then after peer 0 removes the last node (A rotates; the role
 /// duty re-keys what boxed A).
 struct KeyRecord {
@@ -2229,7 +2229,7 @@ fn key_record_parts(n: usize, k: usize, removed: bool) -> (KeyRecord, Vec<(Strin
     (KeyRecord { unit, blobs: [blobs.len() as u64, blobs.values().sum()] }, what)
 }
 
-// spec/permissions.md §4 (Public key record), spec/permissions.md §4 (Copies: one blob per
+// spec/sync-judgement.md §2 (Public key record), spec/sync-judgement.md §2 (Copies: one blob per
 // distinct excerpt; current key commits), spec/validity.md §5.5 (Box records: a rotation's alone):
 // what an account A of n and 10n nodes costs the things it holds a role on, after its pairings
 // and after a removal. A unit's copies of A do not grow with A's nodes beyond the bytes of A's
@@ -2248,7 +2248,7 @@ fn an_accounts_key_record_per_unit() {
     }
 }
 
-// spec/permissions.md §4 (Public key record), spec/permissions.md §4 (Copies): by hand, the table
+// spec/sync-judgement.md §2 (Public key record), spec/sync-judgement.md §2 (Copies): by hand, the table
 // of notes/thing-cost.md (Accounts at n and 10n nodes, the key record per unit), at 1, 10 and
 // 100 things, n and 10n nodes.
 #[test]

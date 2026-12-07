@@ -21,7 +21,7 @@ struct Ending {
 
 impl Engine {
     /// The things the sync set is judged over: the node closure (spec/sync-set.md §2) walked
-    /// through no thing sourced at another node (§5, `Closure::synced`), with the links being
+    /// through no thing sourced at another node (§4, `Closure::synced`), with the links being
     /// redeemed. A memo of
     /// the whole, for a listing: per thing `in_sync_things`, entering `things_entered`.
     pub fn sync_things(&mut self) -> Result<Arc<BTreeSet<Tid>>> {
@@ -61,7 +61,7 @@ impl Engine {
         Ok(out)
     }
 
-    /// Sets the sync units the handle reads and writes at another node (spec/sync-set.md §5):
+    /// Sets the sync units the handle reads and writes at another node (spec/sync-set.md §4):
     /// `elsewhere`, of which those also in `moving_back` (moving back, catching up) sync here; the
     /// others `sync_things` walks no path through, the node root aside: it is never cut. A
     /// client of this node reads nothing of any of them (`readable_by`). Between transactions.
@@ -90,7 +90,7 @@ impl Engine {
     /// Whether this node wants `t` (spec/sync-opens.md §4 Wanted): a strong in the node closure
     /// reaches it or a held or followed thing's roster names it at sync or above, and its record
     /// is not held; or it is a locator's target being redeemed, wanted until the locator reaches
-    /// it and the node closure holds it (spec/sync-set.md §5). Reads `t`'s rows.
+    /// it and the node closure holds it (spec/sync-set.md §4). Reads `t`'s rows.
     pub fn wants(&mut self, t: &Tid) -> bool {
         (self.core.ix.closure.awaits_record(t) && self.core.created(t).is_none()) || self.core.followed_links.is_locator_target(t)
     }
@@ -174,13 +174,13 @@ impl Engine {
         self.core.kept_at_readers.iter().copied().collect()
     }
 
-    /// Whether sync unit `g` syncs here (spec/sync-set.md §5): the sync set's walk reaches it and
+    /// Whether sync unit `g` syncs here (spec/sync-set.md §4): the sync set's walk reaches it and
     /// it is synced under a unit of its own. Reads only `g`'s rows.
     pub fn syncs_here(&mut self, g: &Tid) -> Result<bool> {
         Ok(self.in_sync_things(g)? && matches!(self.thing_sync(g)?, ThingSync::Read(ids) | ThingSync::Unread(ids) if !ids.is_empty()))
     }
 
-    /// spec/sync-set.md §5 (Moving back): history is complete here for sync unit `g` and each
+    /// spec/sync-set.md §4 (Moving back): history is complete here for sync unit `g` and each
     /// thing of it the sync set holds (spec/sync-status.md §3): each unit of the sync set
     /// carrying one of them, read here, has a complete pass noted. True when none does. A memo
     /// per sync unit.

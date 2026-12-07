@@ -1,4 +1,4 @@
-//! Certificate copies excerpted per unit (held_model::copy_cut; spec/permissions.md §4 Copies): a
+//! Certificate copies excerpted per unit (held_model::copy_cut; spec/sync-judgement.md §2 Copies): a
 //! reader of S holding S's excerpt of each copy judges everything it reads or does exactly as with
 //! whole copies; each clause of the excerpt is needed (a control without it judges otherwise).
 //! Findings: issues/account-evidence-per-unit.md.

@@ -1015,7 +1015,7 @@ fn stranding() -> Arc<Stranding> {
     Arc::new(Stranding { thing: tid(5), holder: tid(6), step: [7; 32], keys: BTreeSet::new() })
 }
 
-// spec/permissions.md §4 (stranded): after a complete pass
+// spec/sync-status.md §4 (stranded): after a complete pass
 // there it cannot open the current epoch, and reports itself stranded. A read S whose engine
 // holds no current read secret is stranded only once heard out (the reading of a complete pass
 // there), and a wait on it fails so; a secret arriving ends it, and a kept-unread S is never

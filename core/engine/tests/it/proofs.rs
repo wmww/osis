@@ -1,4 +1,4 @@
-//! Connection proofs judged (spec/sync-opens.md §2; spec/permissions.md §4 Stranded): a
+//! Connection proofs judged (spec/sync-opens.md §2; spec/sync-status.md §4 Stranded): a
 //! claim's path judged with the proof's copies taken in as a trial, the guard, and the proven role.
 //! The model: roles-model `paths::proofs` (notes/accounts.md, Models).
 
@@ -74,7 +74,7 @@ fn honest_copies_prove_a_path_the_verifier_lacks() {
 }
 
 // spec/sync-opens.md §2 (proven role: the least of the path's and the claimed thing's role on S),
-// spec/permissions.md §4 (Stranded): peer 0 holds read on t and t
+// spec/sync-status.md §4 (Stranded): peer 0 holds read on t and t
 // write on s. Peer 0 proving [t] is s's reader, never its writer, though t writes s.
 #[test]
 fn the_proven_role_is_capped_by_the_path() {

@@ -1,4 +1,4 @@
-//! What read owes each source (spec/sync-judgement.md §3 Deletes, §4): the acts its
+//! What read owes each source (spec/sync-judgement.md §4 Deletes, §5): the acts its
 //! judgements hold toward it (`Act::toward`), keyed by (S, commit, act) under the source's record,
 //! never by connection. A judgement reads the record's facts alone (what its stream showed, its
 //! head and class, its membership of S), so a reconnect moves none; an act goes on the record's

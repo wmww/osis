@@ -1,5 +1,5 @@
 //! What the node holds of a thing outside its node closure (spec/history.md §12 What a held thing
-//! needs, spec/permissions.md §4 Evidence of a unit; `Holding`, the one rule a pass end and a release both judge
+//! needs, spec/sync-judgement.md §2 Evidence of a unit; `Holding`, the one rule a pass end and a release both judge
 //! by): its certificates alone (its record, its role-class parts, its secrets)
 //! while something held needs it, never its content, whether or not it was ever in the
 //! node closure; nothing once nothing does. So another account's chain (its record, its `keys.0`
@@ -184,7 +184,7 @@ pub(crate) fn takes_part(core: &Core, t: &Tid, ak: &osis_base::Ak) -> bool {
 /// Whether the node holds the commit minting `t` (a held `created.0` part on it): then it judges
 /// which sync units hold `t` by its own view (spec/commits.md §4 Pending storage, Outside the
 /// node closure). Until then a strong bringing `t` in may come with its record in one transaction
-/// (the commit minting it), which pulls nothing anew (spec/sync-judgement.md §3 Dropped bodies),
+/// (the commit minting it), which pulls nothing anew (spec/sync-judgement.md §4 Dropped bodies),
 /// so what waits on `t` is kept while carried. O(the commits on `t`'s `created.0`).
 pub(crate) fn minted_here(core: &Core, t: &Tid) -> bool {
     let Ok(ak) = osis_base::Ak::new("created.0") else { return false };
@@ -224,7 +224,7 @@ pub(crate) enum Root {
     /// An own self-removal from it waits to be sealed under its units.
     SelfRemoval(osis_base::CommitId),
     /// The target of a locator being redeemed, or a thing on the chain it was found with
-    /// (spec/sync-set.md §5): kept until the locator reaches the target and the node closure
+    /// (spec/sync-set.md §4): kept until the locator reaches the target and the node closure
     /// holds it, so what a pass brings toward reaching it (the chain's records and role entries)
     /// stays for the next.
     Located,

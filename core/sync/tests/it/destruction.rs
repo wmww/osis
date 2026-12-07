@@ -50,7 +50,7 @@ fn gone(w: &mut World, i: usize, t: Tid) {
 }
 
 // spec/history.md §11 (Destruction: a thing whose every held minting is gone is destroyed; in
-// the transaction it becomes destroyed, the node drops its states and every part on it), spec/sync-judgement.md §2:
+// the transaction it becomes destroyed, the node drops its states and every part on it), spec/sync-judgement.md §3:
 // node 0's purge of t's creation reaches node 2, which reads t absent, also after a restart.
 #[test]
 fn a_purged_creation_destroys_the_thing_at_every_node() {
@@ -91,7 +91,7 @@ fn a_write_after_the_destruction_counts_nowhere() {
 }
 
 // spec/history.md §11 (Destruction: what stays is held by the ordinary rules alone; a request
-// destroying it is a commit carrying a purge request, kept and logged as any), spec/sync-judgement.md §5: past the purge's
+// destroying it is a commit carrying a purge request, kept and logged as any), spec/history.md §11: past the purge's
 // floor (`ROLE_KEEP`; the purge has no expiry) node 1, which keeps S unread and still holds t,
 // keeps the request under S, and node 2, away for all of it, learns the destruction from S once
 // back.

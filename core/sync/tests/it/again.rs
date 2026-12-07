@@ -1,4 +1,4 @@
-//! Logged again once (spec/sync-judgement.md §4) at a node keeping S unread, across a restart of
+//! Logged again once (spec/sync-judgement.md §5) at a node keeping S unread, across a restart of
 //! the node logging: what it owes a source is judged from that source's saved rows, the deletes it
 //! saw there included, so a restart is no change of ground. Node 0 (admin) makes thing 0 and
 //! writes its value; node 1's account keeps it unread. The test removes node 1's entries of the
@@ -72,7 +72,7 @@ fn restart(w: &mut World, i: usize) {
     w.power_on(i);
 }
 
-// spec/sync-judgement.md §4 (logs the body again once; a restart is no change of ground), §3
+// spec/sync-judgement.md §5 (logs the body again once; a restart is no change of ground), §4
 // (Role entries first: a full source is skipped): node 0 sees its write deleted at node 1
 // while node 1 lacks a role commit of node 0's (node 0 answers none of its requests), so
 // logging again waits; node 0 restarts, then node 1 tells it is full for S, which ends the
@@ -100,7 +100,7 @@ fn a_delete_seen_before_a_restart_is_logged_again_once_after() {
     assert_eq!(encryptions(&mut w, &c), before + 1, "logged again once after the restart");
 }
 
-// spec/sync-judgement.md §3 (Agreement of grounds): node 1 deletes two bodies while node 0 is off; by
+// spec/sync-judgement.md §4 (Agreement of grounds): node 1 deletes two bodies while node 0 is off; by
 // the time node 0 is back and sees the deletes, one expires within `MAX_DRIFT` and is not
 // logged again, the other is, once.
 #[test]
@@ -134,7 +134,7 @@ fn a_body_expiring_within_max_drift_is_not_logged_again() {
     assert_eq!(encryptions(&mut w, &late), before[1] + 1, "logged again once");
 }
 
-// spec/sync-judgement.md §4 (a restart is no change of ground; Once the head moves): node 0 logged its write again once
+// spec/sync-judgement.md §5 (a restart is no change of ground; Once the head moves): node 0 logged its write again once
 // past node 1's delete, node 1 deleted that too, and node 0 restarted: the restart allows nothing,
 // and S's head moving there afterwards (a reader removed) allows exactly one more.
 #[test]

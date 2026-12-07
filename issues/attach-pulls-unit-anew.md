@@ -1,5 +1,5 @@
 # Attaching a thing: no count test
-> Summary: An attach of a thing held before (its minting known, so something of it may have been forgotten) pulls anew only the attached thing's own units, never the enclosing one (core/engine/src/sync/units.rs `refetch`, spec/sync-judgement.md §3 Dropped bodies); no default test counts an attach at n and 10n yet.
+> Summary: An attach of a thing held before (its minting known, so something of it may have been forgotten) pulls anew only the attached thing's own units, never the enclosing one (core/engine/src/sync/units.rs `refetch`, spec/sync-judgement.md §4 Dropped bodies); no default test counts an attach at n and 10n yet.
 > Priority: low
 > Tags: sync, engine, tests
 

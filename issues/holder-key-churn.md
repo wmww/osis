@@ -8,7 +8,7 @@ A face of issues/work-grows-past-change.md.
 1. **Every box to every reader.** A rotation's boxes page (spec/crdt.md §8), and a commit applies only once every page is fetched. Nesting (notes/principles.md Core permits) cuts m per level and leaves the top level's rotation to every member.
 
 Directions (design work, model first):
-- A node that may not rotate a thing applies its rotation with only the pages holding its boxes (unfetched pages are a may-hold state, spec/sync-judgement.md §2); what rotators, re-sealers and the stale-box rules read of the other boxes decides how far this goes.
+- A node that may not rotate a thing applies its rotation with only the pages holding its boxes (unfetched pages are a may-hold state, spec/sync-judgement.md §3); what rotators, re-sealers and the stale-box rules read of the other boxes decides how far this goes.
 
 ## Baseline
 Measured in the engine (the commits of `grant`, `lower` and `ensure_rotated` packaged as `thing_cost::what_a_reader_costs` packages its grant: holder H with m writer members, H write on X, X's roster its admin and H; sync entries and stamps not counted), with notes/thing-cost.md:

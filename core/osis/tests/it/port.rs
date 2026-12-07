@@ -1,5 +1,5 @@
 //! The client port end to end (spec/wire.md §11.2 kinds 24-29, spec/sync-transport.md §6,
-//! spec/sync-set.md §5): thin clients (`Osis::connect`, `connect_socket`) and sync unit sources
+//! spec/sync-set.md §4): thin clients (`Osis::connect`, `connect_socket`) and sync unit sources
 //! (`connect_node`, `unit_source`) against nodes on one in-process test network
 //! (`internals::ManualNet`), one manual clock. A call on the test network runs it until quiet.
 
@@ -419,7 +419,7 @@ fn login(w: &World) -> NodeLogin {
     NodeLogin { addr: w.addr.clone(), secret: w.secret.clone() }
 }
 
-// spec/sync-set.md §5: a sync unit sourced at another node is read and written there as this
+// spec/sync-set.md §4: a sync unit sourced at another node is read and written there as this
 // node's client's thing; this node's own identity and process-wide calls stay its own; a read
 // this port does not carry is `Unsupported`; moved back, it reads this node's copy again.
 #[test]
@@ -450,7 +450,7 @@ fn a_group_read_at_another_node() {
     assert!(!b.disconnect_node(&w.addr).unwrap());
 }
 
-// spec/sync-set.md §5: the node thing always syncs here: never sourced at another node, even
+// spec/sync-set.md §4: the node thing always syncs here: never sourced at another node, even
 // one connected.
 #[test]
 fn the_node_thing_is_never_sourced_away() {
@@ -461,7 +461,7 @@ fn the_node_thing_is_never_sourced_away() {
     assert!(b.unit_sources().is_empty());
 }
 
-// spec/sync-set.md §5 (a write on a sourced thing): a thing B made in its own `g`, then read at
+// spec/sync-set.md §4 (a write on a sourced thing): a thing B made in its own `g`, then read at
 // another node, is still carried by a sync unit that syncs here: split, a write on it is refused.
 #[test]
 fn a_write_on_a_split_thing_is_refused() {

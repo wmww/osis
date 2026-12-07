@@ -57,7 +57,7 @@ pub enum Class {
 
 /// A spanning tree over held vertices rooted at the node root, its grants the closure's out-lists
 /// (`Grants`). Two follow the same out-lists: the node closure's, and the sync set's, where a
-/// grant on a thing sourced at another node leads nowhere (spec/sync-set.md §5).
+/// grant on a thing sourced at another node leads nowhere (spec/sync-set.md §4).
 #[derive(Clone, Debug, Default)]
 struct Tree {
     /// The held vertices.
@@ -149,7 +149,7 @@ pub struct Closure {
     /// was held at when it left (`Engine::left_closure`).
     left: JMap<Tid, Class>,
     /// The things sourced at another node whose paths the sync set's walk takes not
-    /// (`Engine::set_sourced`, spec/sync-set.md §5).
+    /// (`Engine::set_sourced`, spec/sync-set.md §4).
     cut: JSet<Tid>,
     /// Per out-list grant (vertex, given vertex), the targets of the vertex's references giving it
     /// (`given_by`): several references may give one vertex (a record chain's stub by several
@@ -580,7 +580,7 @@ impl Closure {
         self.tree.held.keys_held()
     }
 
-    /// Whether the sync set's walk reaches `t` (spec/sync-set.md §5 Sourced away): the node
+    /// Whether the sync set's walk reaches `t` (spec/sync-set.md §4 Sourced away): the node
     /// closure through no thing sourced at another node.
     pub(crate) fn synced(&self, t: &Tid) -> bool {
         self.synced.held.contains_key(t)
@@ -758,7 +758,7 @@ impl Closure {
         spread(&mut GrowSynced(self, rv), fresh)
     }
 
-    /// Sets the things the sync set's walk takes no path through (spec/sync-set.md §5 Sourced
+    /// Sets the things the sync set's walk takes no path through (spec/sync-set.md §4 Sourced
     /// away), between transactions: each thing cut detaches its vertices from the sync set's tree
     /// (work in proportion to what is below it), each uncut one spreads from its held referrers.
     pub(crate) fn set_cut(&mut self, root: Option<Tid>, cut: BTreeSet<Tid>) -> Result<()> {
@@ -987,7 +987,7 @@ fn refs_from(tx: &mut Tx<'_>, x: &Tid) -> Result<std::collections::BTreeMap<Tid,
     Ok(out)
 }
 
-/// The things of share links being redeemed, each K and target (spec/sync-set.md §5): held as
+/// The things of share links being redeemed, each K and target (spec/sync-set.md §4): held as
 /// strongs of the node root are, so each is in the node closure while followed, read once a read
 /// secret of it is held, else a stub. A locator's thing is wanted, never held so: only the strong
 /// its redeemer writes brings it in.
@@ -1289,7 +1289,7 @@ fn judge(tx: &mut Tx<'_>, f: &mut Follow, v: Vx, y: Tid) -> Result<BTreeSet<Vx>>
 /// nor dropped from it in this transaction, `was_held`), unless the pass in flight brought a
 /// minting of `y` while the node held none and nothing of `y` was forgotten since
 /// (`Core::brought`): `y`'s units are pulled anew from every source, so what was forgotten of `y` (its content outside the node closure, a body judged outside the
-/// required set before the strong arrived) is fetched again (spec/sync-judgement.md §3 Dropped
+/// required set before the strong arrived) is fetched again (spec/sync-judgement.md §4 Dropped
 /// bodies). Once per new grant, durable before the transaction adding it commits.
 fn refetch(tx: &mut Tx<'_>, y: Tid, was_held: bool) -> Result<()> {
     let cl = &tx.core.ix.closure;
@@ -1449,7 +1449,7 @@ pub(crate) enum Written {
     Held(Tid),
     /// Made with its role entries alone: in the node closure, or a holder with a role now on a
     /// thing in it, held as any holder of what the node syncs (its record and public key record
-    /// go under that thing's unit, spec/permissions.md §4 Public key record).
+    /// go under that thing's unit, spec/sync-judgement.md §2 Public key record).
     Holder(Tid),
 }
 
@@ -1511,7 +1511,7 @@ impl Engine {
     }
 
     /// Whether unit `u`'s scope is known whole here: no thing in it holds a part that may hold a
-    /// strong as a header only (spec/sync-judgement.md §2).
+    /// strong as a header only (spec/sync-judgement.md §3).
     pub fn unit_settled(&mut self, u: &crate::sync::Unit) -> Result<bool> {
         let unit = self.scope(u)?;
         Ok(!unit.iter().any(|x| self.core.ix.missing_things.contains_key(x)))
@@ -1570,7 +1570,7 @@ impl Engine {
     }
 
     /// The things the node closure reaches `t` through, `t` first, up to the node root
-    /// (spec/sync-set.md §5: a thing on it sourced at another node takes `t` there).
+    /// (spec/sync-set.md §4: a thing on it sourced at another node takes `t` there).
     pub fn closure_path(&self, t: &Tid) -> Vec<Tid> {
         self.core.ix.closure.path_of(t)
     }

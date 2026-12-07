@@ -33,7 +33,7 @@ In reading order. The spec is being rewritten file by file (issues/spec-rewrite.
 | spec/crdt.md | one merge rule: the later stamp wins and a reset prunes older writes; join is a lattice (stamps, grammar, join, prune, presence, un-merge, gone writes, death, encodings, linearization, slots, paging and snapshots, diff) | itself |
 | spec/commits.md | a commit is one signed, atomic set of deltas, each judged alone (header, kinds, dot forms, verification, pending, unjudgeable, apply) | itself |
 | spec/history.md | a body drops only as covered, by expiry, by purge or as invalid, or with its thing at release (bodies and deaths, purge-by and the right, setting, keep bounds, covered, own replaces, signals, purge, expiry, invalid, destruction, forgetting, listing, undo) | itself |
-| spec/permissions.md | a role reaches only along stated paths of grants (roles, holders, keys and the public, mint admin, paths, close, admins, effective role, grant writes) | spec/permissions.md §1-§2; spec/permissions.md §4 Evidence of a unit goes to spec/sync-judgement.md and spec/sync-store.md in their piece |
+| spec/permissions.md | a role reaches only along stated paths of grants (roles, holders, keys and the public, mint admin, paths, close, admins, effective role, grant writes) | spec/permissions.md §1-§2; spec/sync-judgement.md §2 Evidence of a unit goes to spec/sync-judgement.md and spec/sync-store.md in their piece |
 | spec/validity.md | validity is a function of the held commits: the walk orders grant writes, and a lowering's list keeps what it names (the walk, frontier and list, content, addenda, re-grant, snapshots, evidence of a commit, invalid deltas, forks) | itself |
 | spec/keys.md | rotating needs only the role to rotate; a node encrypts only under an epoch that covers every departure it knows | itself |
 | spec/crypto.md | suite 1 and its derivations (primitives, signatures, kdf table, wraps, sections, path entries, hashes, links, agility) | itself |
@@ -65,7 +65,7 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Body**: a commit's blob, its held deltas each in its thing's section (spec/history.md §1 Bodies and deaths).
 - **Box**: a role's epoch secret sealed to a holder's keyset (spec/keys.md §4 Boxes).
 - **Carrier**: what keeps a pending commit stored: an entry or a stranded report (spec/commits.md §4 Pending storage).
-- **Certificate copy**: a commit's header and grant-class parts carried as evidence under a unit outside its thing (spec/permissions.md §4 Copies).
+- **Certificate copy**: a commit's header and grant-class parts carried as evidence under a unit outside its thing (spec/sync-judgement.md §2 Copies).
 - **Chain**: grants by which one thing reads another through holders (spec/sync-set.md §2).
 - **Claim**, **claim key**, **step key**: how a boxed holder finds and opens its boxes at a store (spec/sync-store.md §3).
 - **Close**: a thing's end, at its destruction or its un-making (spec/permissions.md §1.5).
@@ -91,7 +91,7 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Ephemeral** and **relay-only** commits (spec/commits.md §2).
 - **Epoch**: one generation of a role's secret (spec/keys.md §1 Epochs).
 - **Evidence**: the role commits a node needs to judge a commit's path (spec/validity.md §3 Evidence of a commit).
-- **Excerpt**: the parts of one commit on one thing a certificate copy holds: S's excerpt, the walk's excerpt, an excerpt to keys (spec/permissions.md §4 Copies).
+- **Excerpt**: the parts of one commit on one thing a certificate copy holds: S's excerpt, the walk's excerpt, an excerpt to keys (spec/sync-judgement.md §2 Copies).
 - **Expiry**: the time after which a commit's content is gone everywhere (spec/history.md §9).
 - **Fire**: a write of a signal (spec/data-model.md §2).
 - **Floor** of an AK: the `ts` below which replaced bodies are under purge on replace, whatever the current setting says (spec/history.md §3 Floor).
@@ -158,7 +158,7 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Replaced** body, **replaced at**: a body holding a dead write and adding nothing to the state, and when (spec/history.md §1).
 - **Reset**: a write that prunes older writes below it (spec/crdt.md §1).
 - **Rests on**: what a part depends on: each grant of its stated path (spec/validity.md §1.1).
-- **Role entries**: a thing's role-class data: roster, key grants, keysets, boxes, actor flag (spec/permissions.md §4 Role entries).
+- **Role entries**: a thing's role-class data: roster, key grants, keysets, boxes, actor flag (spec/sync-set.md §2 Role entries).
 - **Role timeline**, **roster**: the settled walk over grant-class parts, and who holds what in its final state (spec/validity.md §1.6).
 - **Role** (sync, read, write, admin), **role commit**: a holder's level on a thing, and a commit changing role data (spec/permissions.md §1.1).
 - **Role-class aspects**: `roles.0`, `signers.0`, `keys.0`, `secrets.0`, `actor.0` (spec/data-model.md §9).
@@ -175,7 +175,7 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Source**: in a stamp, who wrote a dot (spec/crdt.md §2.1); in sync, a peer sharing a unit now (spec/sync.md §1 Peer).
 - **Stamp**: a write's order, its timestamp and dot (spec/crdt.md §2.2); at a store, a writer's signature on an entry (spec/sync-store.md §6 Stamp).
 - **Standing admin**: an untimed admin grant on the thing itself (spec/permissions.md §1.6).
-- **Stub**: a thing's role entries alone (spec/permissions.md §4 Stub).
+- **Stub**: a thing's role entries alone (spec/sync-set.md §2 Stub).
 - **Successor**: an AK with the same tid and name segments and a higher version (spec/data-model.md §2).
 - **Sync set**: the units a node syncs (spec/sync-set.md §2).
 - **Tag**: a thing with `holds.0` and `tag.0`, tagging what it holds (spec/data-model.md §8).

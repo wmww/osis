@@ -1,5 +1,5 @@
 //! Streams and flow control (spec/sync-streams.md §3-§5, spec/wire.md §11.2 Pull, PullReply,
-//! Stream, Applied, Fetch; spec/sync-judgement.md §3 `known`).
+//! Stream, Applied, Fetch; spec/sync-judgement.md §4 `known`).
 //!
 //! **Principle:** every node pulls each member of a connection's shared set from its peer by one
 //! stream over that peer's node log; a push only continues a pull, and a gap is repaired by
@@ -77,7 +77,7 @@ pub enum Opening {
     /// It opened to what no entry keeps: a piece.
     Taken,
     /// It opened to a commit held here, or a certificate blob: the entry is kept as it came, the
-    /// reader's own store's copy of the body (spec/sync-judgement.md §3 Own store: a held blob goes on verbatim);
+    /// reader's own store's copy of the body (spec/sync-judgement.md §4 Own store: a held blob goes on verbatim);
     /// `gave`: it brought something new and valid, else it stays charged to its bringer unless
     /// stamped (spec/sync-store.md §5 Peer budget: it gives nothing held).
     Held { gave: bool },
@@ -130,7 +130,7 @@ pub trait Ground {
         false
     }
     /// Whether what blob `b` carries under S is known here with no entry needed: a record or
-    /// list blob opened before (spec/permissions.md §4 Logging certificates: it counts while held here or shown at a
+    /// list blob opened before (spec/sync-judgement.md §2 Logging certificates: it counts while held here or shown at a
     /// source), which a fetch would only open again. Not fetched; a source's showing of it is
     /// kept (`known`), so it counts while shown.
     fn counted(&mut self, s: &Unit, b: &BlobId) -> bool {
@@ -181,7 +181,7 @@ pub trait Ground {
         store.kept_bytes(b)
     }
     /// An entry of commit `c`'s body under S this node holds or makes, whatever its own judgement
-    /// of the body (spec/sync-judgement.md §3 Asked by ID): its store's entry holding the body,
+    /// of the body (spec/sync-judgement.md §4 Asked by ID): its store's entry holding the body,
     /// else a fresh encryption of the body under S; none where it holds no whole body.
     fn want(&mut self, store: &crate::store::Store, s: &Unit, c: &osis_base::CommitId) -> Result<Option<Given>> {
         let _ = (store, s, c);
@@ -320,7 +320,7 @@ impl Streams {
         product(cx, sessions, opens, reported, |ctx| self.again(ctx, conn));
     }
 
-    /// Read's ask of the source on `conn` outside any message (spec/sync-judgement.md §3): an
+    /// Read's ask of the source on `conn` outside any message (spec/sync-judgement.md §4): an
     /// entry of S its stream showed present, fetched again while it counts missing (Dropped
     /// bodies), or a body asked for by its commit ID whatever the stream shows (Asked by ID).
     #[allow(clippy::too_many_arguments)]
@@ -348,7 +348,7 @@ impl Streams {
         shared.record(conn).map_or(Source::Conn(conn), Source::Record)
     }
 
-    /// What sources showed of S (spec/sync-judgement.md §3 `known`).
+    /// What sources showed of S (spec/sync-judgement.md §4 `known`).
     pub fn known(&self) -> &Known {
         &self.known
     }
@@ -626,7 +626,7 @@ fn opened(engine: &mut Engine, b: &osis_base::BlobId, o: Result<Opened>) -> Resu
         // (spec/sync-store.md §5 Peer budget)
         Ok(Opened::Commit(c, i)) => Ok(Opening::Held { gave: !matches!(i, osis_engine::Ingested::Duplicate(_)) && engine.gives(&c) }),
         // a certificate blob is kept as it came, counted as the own store's and charged to no
-        // one, as a start's open of it does (spec/permissions.md §4 Logging certificates: one
+        // one, as a start's open of it does (spec/sync-judgement.md §2 Logging certificates: one
         // logged by any node counts; read keeps one per set of certificates, `cert_blobs`)
         Ok(Opened::Records(_)) => Ok(Opening::Held { gave: true }),
         Ok(Opened::Linked) => Ok(Opening::Taken),

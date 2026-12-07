@@ -102,7 +102,7 @@ fn a_writers_purge_of_its_own_write_deletes_it_at_a_node_keeping_s_unread() {
     assert_eq!(w.engine(0).get(&t, &value_ak()).unwrap(), Some(Value::Str("v1".into())), "the admin reads the purge: what the purged write replaced (spec/crdt.md §4.7)");
 }
 
-// spec/sync-judgement.md §3 (Deletes: a holder of the needed delete key or level keys),
+// spec/sync-judgement.md §4 (Deletes: a holder of the needed delete key or level keys),
 // spec/sync-store.md §6: writer 2 replaces two of writer 3's values, one purgeable by any writer, one
 // by its author or an admin only; with the admin and the author away, writer 2 deletes the
 // replaced one any writer may purge at the node keeping S unread (level 3), and the other stays
@@ -162,7 +162,7 @@ fn purged_while_away(purger: usize, restart: bool) -> bool {
     gone_at_unread(&mut w, &s, &held)
 }
 
-// spec/sync-judgement.md §3 (Deletes; What a source holds): a delete owed at a source keeping S
+// spec/sync-judgement.md §4 (Deletes; What a source holds): a delete owed at a source keeping S
 // unread is owed while its stream shows the entry, up or away: the admin's purge (by its delete
 // key) made while node 1 is away deletes the entry there once it is back. (By a writer's level
 // key: the next test, which also restarts the purger.)
@@ -172,7 +172,7 @@ fn a_purge_made_while_the_unread_store_is_away_deletes_there_on_return() {
 }
 
 // spec/sync-opens.md §3 (Statements: stated before anything else of the shared set),
-// spec/sync-judgement.md §3 (Deletes: a delete owed stays owed across the source's absence and
+// spec/sync-judgement.md §4 (Deletes: a delete owed stays owed across the source's absence and
 // is sent once it is connected): node 1 goes away and comes back once; the admin purges the write
 // and its Delete to node 1 is lost as node 1 goes away again; node 1 comes back, and the Delete goes
 // again on the new connection, only once its digests agreed there. Fails with acts going on the
@@ -212,7 +212,7 @@ fn an_owed_delete_waits_for_the_digests_to_agree() {
     assert!(gone_at_unread(&mut w, &s, &held), "the purge deleted it at node 1 on return");
 }
 
-// spec/sync-judgement.md §3 (Deletes; Dropped bodies): the owed delete survives a restart of the
+// spec/sync-judgement.md §4 (Deletes; Dropped bodies): the owed delete survives a restart of the
 // purging writer while node 1 is away; it signs from the prefix salt and aspects it kept of the
 // dropped blob (`BlobOf`), its bytes gone. (An admin's delete key needs no kept blob.)
 #[test]
@@ -220,7 +220,7 @@ fn an_owed_delete_survives_the_purgers_restart() {
     assert!(purged_while_away(2, true), "the purge deleted it at node 1 after the purger's restart");
 }
 
-// spec/sync-judgement.md §3 (What a source holds), scaling: a store source coming back judges
+// spec/sync-judgement.md §4 (What a source holds), scaling: a store source coming back judges
 // again only what is owed there, never each entry its stream shows: its leaving and return
 // judge as many bodies toward it with 2 entries shown as with 6.
 #[test]
@@ -269,7 +269,7 @@ fn two_parts(w: &mut World, t: Tid, marker: &str) -> CommitId {
     })
 }
 
-// spec/sync-judgement.md §2 (per blob), spec/history.md §8 (Purge: one delta of a commit): a
+// spec/sync-judgement.md §3 (per blob), spec/history.md §8 (Purge: one delta of a commit): a
 // purge of one part of a two-part commit leaves the commit's old blob in no store: every reader
 // logs the rewrite without it (one entry each, the same one), and the writer's delete takes the
 // old blob from the node keeping S unread once the rewrite is there; the other part still reads,
@@ -347,7 +347,7 @@ fn build_replaced() -> (World, (Tid, CommitId, String)) {
 
 // spec/history.md §8 (Dropping a body), §4 (Purge on replace),
 // spec/history.md §8 (Edits, not values), spec/crypto.md (Deleted stays deleted),
-// spec/sync-judgement.md §2 (Per blob): a part of a two-part commit purged, and one replaced under
+// spec/sync-judgement.md §3 (Per blob): a part of a two-part commit purged, and one replaced under
 // purge on replace beside a part that stays (dropped as covered by the writer's snapshot, it
 // strips like a purged part), leave no copy an attacker holding either device recovers, sync
 // stores included; the parts beside them still read, and the same attack recovers the kept one
@@ -434,7 +434,7 @@ fn a_purge_strips_a_part_dropped_as_covered_from_its_blobs() {
 }
 
 // spec/history.md §5 (Covered: a part not held that a held valid snapshot covers by its tables
-// drops as covered), spec/sync-judgement.md §2 (Per blob): a new node reading the account
+// drops as covered), spec/sync-judgement.md §3 (Per blob): a new node reading the account
 // after the strip receives the commit without its replaced part and the snapshot covering it;
 // it counts that part covered, not missing, so it reaches quiet with nothing to fetch (the
 // harness checks every must-hold body reached at quiet) and reads both values. Fails if a part a
@@ -463,7 +463,7 @@ fn set_value(w: &mut World, i: usize, t: Tid, v: &str) {
     });
 }
 
-// spec/sync-judgement.md §2 (Per blob: a delta dropped as covered strips only where its aspect
+// spec/sync-judgement.md §3 (Per blob: a delta dropped as covered strips only where its aspect
 // may be under purge on replace), spec/history.md §5 (Covered): node 1 makes a thing with a value
 // (the minting commit also holds its record and the strong from its account), replaces the
 // value, and with its sibling node 2 replaces it again at once, after node 2 grants node 0's
@@ -479,7 +479,7 @@ fn a_reader_receives_a_part_whose_cover_was_covered_whole() {
 }
 
 // spec/crdt.md §8 (or that the writer holds with a delta on the aspect), spec/history.md
-// §5 (Covered), spec/sync-judgement.md §2 (Per blob): as above with the value under purge on
+// §5 (Covered), spec/sync-judgement.md §3 (Per blob): as above with the value under purge on
 // replace, so the minting commit's value part strips once dropped as covered. Its cover is covered
 // in turn by a snapshot no write of the minting commit is left in; that snapshot still lists the
 // minting commit, held by its writer, so node 0, receiving the commit stripped, counts the part
@@ -626,7 +626,7 @@ fn a_reader_keeps_no_bytes_of_what_it_makes_again() {
 }
 
 // spec/sync-judgement.md §1 (One blob per commit: a section a node cannot open goes into its
-// fresh encryption only where every held blob of the commit carries it), §2 (Per blob):
+// fresh encryption only where every held blob of the commit carries it), §3 (Per blob):
 // `Engine::held_sections`. Node 0's commit writes A, B and C, each independent;
 // node 1 writes A and C, node 2 B and C, node 3 C alone, each cut off from the others. Node 1
 // purges A's part and node 2 B's: each rewrites the blob without its own, the other's section
@@ -692,7 +692,7 @@ fn strips_of_two_parts_by_nodes_apart_meet_at_a_node_reading_neither() {
     assert!(sealed.ais.contains(&ai(c)), "it carries C's part");
 }
 
-// spec/sync-judgement.md §2 (Loggable; Per blob: the rewrite is the rest of the body, a fresh
+// spec/sync-judgement.md §3 (Loggable; Per blob: the rewrite is the rest of the body, a fresh
 // encryption where no held blob is it): node 1 mints a thing (its record, a value under purge on
 // replace, the strong from its account in the same commit) and replaces the value while cut
 // off from its sibling, node 2. Node 1 strips the value from the minting commit and drops the

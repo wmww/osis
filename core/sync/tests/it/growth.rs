@@ -292,7 +292,7 @@ fn lowered_writes(n: usize) -> (World, Tid, Vec<CommitId>, Vec<Held>) {
 }
 
 // spec/history.md §12 (Forgetting: a commit judged invalid goes once no entry of it is known),
-// spec/sync-judgement.md §3 (Own store: a body judged invalid leaves it with no tombstone),
+// spec/sync-judgement.md §4 (Own store: a body judged invalid leaves it with no tombstone),
 // spec/history.md §8 (A purge request: an invalid one purges nothing): a lowered writer's invalid writes,
 // one carrying a purge request, leave no header at the other nodes, nor a store entry anywhere,
 // the author included (it keeps its own commits for its user): every node's store and the
@@ -964,7 +964,7 @@ fn grants_as_fresh(held: bool, redeem: bool, removals: usize) -> Vec<Work> {
     work
 }
 
-// notes/test-scale.md Scale, spec/sync-judgement.md §2: over the grant and redeem arm's grant
+// notes/test-scale.md Scale, spec/sync-judgement.md §3: over the grant and redeem arm's grant
 // rounds alone (`grant_rounds(true, false)`), read's work per round does not grow with the rounds
 // played (`flat_work`).
 #[test]
@@ -1028,7 +1028,7 @@ fn declined_grants_count_alike_beside_neighbours() {
 // Its decline arm (spec/sync-set.md §2: nothing else makes a node hold a thing it is granted a
 // role on; spec/permissions.md §2): as the grant and redeem arm's grant rounds, the grant never
 // held from the grantee's account: the stranded report it sent goes with its unit being read.
-// And notes/test-scale.md Scale, spec/sync-judgement.md §2: read judges no more bodies per round
+// And notes/test-scale.md Scale, spec/sync-judgement.md §3: read judges no more bodies per round
 // as the rounds' units add up (`flat_work`, judgements; the rows it reads:
 // issues/many-units-cost.md).
 #[test]
@@ -1154,7 +1154,7 @@ fn a_dependent_thing_leaving_goes_while_its_unit_stays() {
     two_as_fresh(w, 2, "dependent");
 }
 
-// spec/sync-judgement.md §3 (Restart and forgetting: an own entry logs a commit held here),
+// spec/sync-judgement.md §4 (Restart and forgetting: an own entry logs a commit held here),
 // spec/sync-set.md §3 (Nothing of R stays), spec/history.md §12 (A released thing): node 0 mints a
 // thing T with its account D as admin, held from D, writes it, grants D admin on it by a grant
 // write and releases it. T's commits whose every part is on T (its value, the grant) are
@@ -1204,11 +1204,11 @@ fn a_released_things_forgotten_commits_leave_no_own_entry() {
 
 
 // spec/sync-store.md §6 (Delete: a record or list blob losing to another there is deleted at a
-// store once it shows the winner), spec/permissions.md §4 (Logging certificates): writers each
+// store once it shows the winner), spec/sync-judgement.md §2 (Logging certificates): writers each
 // logging a record blob of the same records every round leave a store holding S as many
 // entries after n rounds as after 10n. On deletes.rs's `four`: nodes 0 (admin), 2 and 3 write
 // thing 0, node 1 keeps it unread and follows S, its thing unit (a kept unit carries no records:
-// spec/permissions.md §4 Copies); each round every writer seals a record blob
+// spec/sync-judgement.md §2 Copies); each round every writer seals a record blob
 // of S's records at once, its own store holding no other (as each logs one before it holds
 // another's).
 #[test]
@@ -1241,7 +1241,7 @@ fn record_blobs_at_a_store_stay_flat() {
     assert_eq!(held[0], held[9], "store entries after 1 and 10 rounds: {held:?}");
 }
 
-// spec/permissions.md §4 (Logging certificates: one record blob per certificate epoch, a blob counting for
+// spec/sync-judgement.md §2 (Logging certificates: one record blob per certificate epoch, a blob counting for
 // none losing to any counted one), spec/sync-store.md §6 (Delete): node 0 grants node 2's account
 // read on thing 0 and removes it, round after round, node 1 keeping S unread. Each rotation by
 // the same signer leaves the last newest-epoch record blob counting for none; the store holds the
@@ -1272,7 +1272,7 @@ fn record_blobs_at_a_store_stay_flat_across_rotations() {
 
 /// Node 1's first sync of `k` things of node 0's account, granted it read; `held`: node 2's
 /// account holds read on each as well, so each unit carries account 2's public key record
-/// (spec/permissions.md §4 Public key record). (bytes every other node sent it, distinct blobs fetched, fetches.)
+/// (spec/sync-judgement.md §2 Public key record). (bytes every other node sent it, distinct blobs fetched, fetches.)
 fn key_record_wire(k: usize, held: bool) -> (u64, u64, u64) {
     let mut w = world_of(0, 3, 3);
     let mut steps = Vec::new();
@@ -1300,7 +1300,7 @@ fn key_record_wire(k: usize, held: bool) -> (u64, u64, u64) {
     (sum(&w.net.frames) - before, per_blob.len() as u64, per_blob.values().sum())
 }
 
-// spec/permissions.md §4 (Copies: one blob per distinct excerpt), spec/permissions.md §4 (Public key
+// spec/sync-judgement.md §2 (Copies: one blob per distinct excerpt), spec/sync-judgement.md §2 (Public key
 // record): a reader of
 // k things another account holds a role on fetches that account's public key record once, not
 // once per thing. Printed: bytes sent to the reader, distinct blobs and fetches, with and without
@@ -1352,7 +1352,7 @@ fn makes_counting(w: &mut World, n: u64, mut make: impl FnMut(&mut osis_engine::
 /// testing again once it is answered, and that Offer's answer.
 const FALSE_POSITIVE_KINDS: [&str; 4] = ["Head", "HeadReply", "Offer", "Shared"];
 
-// spec/sync-judgement.md §3 Dropped bodies, notes/test-scale.md Scale: a thing another node of
+// spec/sync-judgement.md §4 Dropped bodies, notes/test-scale.md Scale: a thing another node of
 // the account makes reaches its second node with nothing of it forgotten, so no unit is pulled
 // anew: not where the commit minting it brings its record, nor where A's `holds.0` snapshot
 // covered that commit's part under A's unit first, so the strong comes without the minting (every
@@ -1390,7 +1390,7 @@ fn same_frames_per_make((n, fp): (&Frames, u64), (n10, fp10): (&Frames, u64)) {
 }
 
 // spec/sync-streams.md §4 (Reports: a server counts what its peer reported applied, the count
-// anchored in the peer's log), spec/sync-judgement.md §3 (`known`), NetStream S_echorestore:
+// anchored in the peer's log), spec/sync-judgement.md §4 (`known`), NetStream S_echorestore:
 // node 1, A's second node, is restored from a backup taken before three makes it took from
 // node 0, and reconnects. At no step after is node 0, caught up with it on a unit, counting
 // it holding an entry of that unit it lacks; at quiet it holds again what node 0 counts. This
@@ -1429,7 +1429,7 @@ fn a_node_restored_from_a_backup_is_counted_holding_nothing_it_lacks() {
 // covers that part, which leaves the record, while the value stays live. Over 10 makes after 3,
 // A's compactions among them, neither node keeps any commit blob's bytes: each is made again from
 // its record and seal. The blob bytes kept grow by one record blob per make: the new thing unit's
-// certificates (spec/permissions.md §4 Logging certificates), which nothing makes again. A stub's
+// certificates (spec/sync-judgement.md §2 Logging certificates), which nothing makes again. A stub's
 // role entries (the other node's node thing), which the node cannot open, are kept as bytes and
 // left out.
 #[test]
@@ -1549,7 +1549,7 @@ fn today_table() {
     today_row("one actor (`mint_actors`, held by A's `holds.0`)", |_| Box::new(an_actor));
 }
 
-// spec/sync-judgement.md §3 Dropped bodies, notes/test-scale.md Scale: an actor another node of
+// spec/sync-judgement.md §4 Dropped bodies, notes/test-scale.md Scale: an actor another node of
 // the account mints (`mint_actors`) reaches its second node as A's strong to it, its minting
 // being under its own thing unit alone: wanted and found (spec/sync-opens.md §4 Wanted), the unit
 // is new and synced from the start, so no unit is pulled anew (fails with A's pulled anew at the

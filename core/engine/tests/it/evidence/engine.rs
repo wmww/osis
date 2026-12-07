@@ -1,5 +1,5 @@
 //! The derivation over the engine's held set (`osis_engine::evidence::held`; notes/evidence-
-//! derivation.md, The engine's input): the engine side of the joint property (spec/permissions.md §4 Evidence of a unit)
+//! derivation.md, The engine's input): the engine side of the joint property (spec/sync-judgement.md §2 Evidence of a unit)
 //! (`Engine::check_evidence`: per thing, a reader holding its bodies plus exactly the copies the
 //! derivation requires judges them under osis-perm `paths` as the node holding everything), and
 //! hand tests reading the engine's own commits (finding 9; steps under role compaction).
@@ -7,7 +7,7 @@
 /// Every node of the representative role-paths world (grants through one and three holders,
 /// removals with rotations, self-removals, may-grant, `until`, finalize, links, addenda, a descent
 /// of two steps): the derivation agrees with itself and a reader per thing judges as the node.
-// spec/permissions.md §4 Evidence of a unit
+// spec/sync-judgement.md §2 Evidence of a unit
 #[test]
 fn every_node_of_the_role_paths_world_passes_the_evidence_check() {
     let mut w = crate::role_paths::world();
@@ -23,7 +23,7 @@ fn every_node_of_the_role_paths_world_passes_the_evidence_check() {
     }
 }
 
-// spec/permissions.md §4 Evidence of a unit, notes/principles.md (each change does work in
+// spec/sync-judgement.md §2 Evidence of a unit, notes/principles.md (each change does work in
 // proportion to what changed): a write on one of the things a node reads has the certificate
 // follow derive the same read things' certificates whether the node reads 3 such things or 30,
 // at the writer and at a reader; and what each keeps is what deriving every read thing's gives.
@@ -164,7 +164,7 @@ fn f9_a_removal_of_two_holders_waits_for_both_creations_at_a_reader() {
     assert_eq!(r.body_valid(&k2, &d, &reg), Some(true), "and K's later write stands");
 }
 
-// spec/permissions.md §4 Evidence of a unit (a function of the held commits and the unit,
+// spec/sync-judgement.md §2 Evidence of a unit (a function of the held commits and the unit,
 // computed again at every change of either), notes/principles.md (each change does work in
 // proportion to what changed): one more write on a granted thing costs the derivation the engine
 // keeps the commits it moved, the same after 10 and 100 held writes, at the writer and at a reader

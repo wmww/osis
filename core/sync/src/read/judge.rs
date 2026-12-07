@@ -17,39 +17,39 @@ use crate::types::SrcHead;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// One thing read does (spec/sync-judgement.md §3-§5).
+/// One thing read does (spec/sync-judgement.md §4-§5).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Act {
-    /// The body into the own store (spec/sync-judgement.md §3 Own store).
+    /// The body into the own store (spec/sync-judgement.md §4 Own store).
     Log,
-    /// The body into the own store as a strip's rewrite (spec/sync-judgement.md §2 per blob), then these entries, which
+    /// The body into the own store as a strip's rewrite (spec/sync-judgement.md §3 per blob), then these entries, which
     /// it replaces, leave the own log.
     Rewrite(Vec<BlobId>),
     /// Entry `b` of the body in the own store stamped in place under S's head write key (same
-    /// blob and wrap; spec/sync-judgement.md §3 Own store), its own from then on.
+    /// blob and wrap; spec/sync-judgement.md §4 Own store), its own from then on.
     Restamp(BlobId),
-    /// The entry leaves the own log (spec/sync-judgement.md §3 Own store: must-not-hold, or covered and dropped).
+    /// The entry leaves the own log (spec/sync-judgement.md §4 Own store: must-not-hold, or covered and dropped).
     DropOwn(BlobId),
     /// The entry leaves the own log with no tombstone: judged outside S's required set
     /// (`outside`), a judgement the node may make wrongly while what it reads moves, or a body
     /// judged invalid here (`BodyFacts::invalid`: valid again, it is logged or pulled again).
     Unlog(BlobId),
-    /// The body counts missing again: its own tombstone ends (spec/sync-judgement.md §4, §3 Dropped bodies).
+    /// The body counts missing again: its own tombstone ends (spec/sync-judgement.md §5, §4 Dropped bodies).
     Lift(BlobId),
     /// The body counts missing again: an entry of it held here is opened again from the store
-    /// (spec/sync-judgement.md §3 Dropped bodies: a body whose cover fell before its entry left, a purge's leftover).
+    /// (spec/sync-judgement.md §4 Dropped bodies: a body whose cover fell before its entry left, a purge's leftover).
     Take(BlobId),
     /// The body counts missing again: an entry of it a source's stream shows present is fetched
-    /// there (spec/sync-judgement.md §3 Dropped bodies), by streams.
+    /// there (spec/sync-judgement.md §4 Dropped bodies), by streams.
     Fetch { at: Source, blob: BlobId },
     /// The body counts missing: asked for by commit ID from a source reading S, whatever that
-    /// source's stream shows (spec/sync-judgement.md §3 Asked by ID), by streams.
+    /// source's stream shows (spec/sync-judgement.md §4 Asked by ID), by streams.
     Want { at: Source },
-    /// A Delete at a source keeping S unread, by its head's write key (spec/sync-judgement.md §3 Deletes); `full`: owed
+    /// A Delete at a source keeping S unread, by its head's write key (spec/sync-judgement.md §4 Deletes); `full`: owed
     /// only while the source is full for S (a carrier it lacks counted as held, no role entry
     /// waited for), so it goes only on a connection the source told so.
     Delete { at: Source, head: SrcHead, blob: BlobId, full: bool },
-    /// Logged again once past a delete at the source (spec/sync-judgement.md §4), a fresh encryption: `old` leaves the
+    /// Logged again once past a delete at the source (spec/sync-judgement.md §5), a fresh encryption: `old` leaves the
     /// own log; the stand records `head` and `fall`. `full`: as a Delete's.
     Again { at: Source, head: SrcHead, fall: u64, old: Vec<BlobId>, full: bool },
     /// The body given to a source on `head` as own entry `blob`, a Deposit item of it where the
@@ -248,7 +248,7 @@ fn verdict_since(mine: &Mine, s: &Unit, c: &BodyId) -> u64 {
     mine.decided.get(&(*s, *c)).copied().unwrap_or(0).max(mine.moved.get(&(*s, *c)).copied().unwrap_or(0))
 }
 
-/// Outside S's required set as this node judges it now (spec/sync-judgement.md §2): final only
+/// Outside S's required set as this node judges it now (spec/sync-judgement.md §3): final only
 /// past a complete pass of S begun after both an entry of it came and what its bodies read last
 /// moved (§1 Unjudged blobs: what arrives in that pass may still put it inside), else unjudged,
 /// with the place the wait runs from.
@@ -261,8 +261,8 @@ fn outside(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> (Verdict, 
 }
 
 /// Held blob `b` of a commit whose body at S is a certificate (`meta`): a copy holding deltas,
-/// none of them in S's excerpt (spec/permissions.md §4 Copies), is outside S's required set by the
-/// deltas it holds (spec/sync-judgement.md §2), whatever the body: an account's rotation past
+/// none of them in S's excerpt (spec/sync-judgement.md §2 Copies), is outside S's required set by the
+/// deltas it holds (spec/sync-judgement.md §3), whatever the body: an account's rotation past
 /// its current `keys.0` is named for its header alone. Interim (issues/account-evidence-per-unit.md,
 /// Copies holding more than S's excerpt): a copy sharing a part with the excerpt stays, though it is no
 /// log of the body (`body_held_by`).
@@ -290,7 +290,7 @@ fn unnamed_copies(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId, blobs:
     Ok((out, matches!(v, Verdict::MustNot(_)), wait))
 }
 
-/// spec/sync-judgement.md §2: what the body is at S, with the clause that decided it (a debug
+/// spec/sync-judgement.md §3: what the body is at S, with the clause that decided it (a debug
 /// trace's reason, `last_why`).
 fn classify(mine: &Mine, f: &Facts, s: &Unit, c: &BodyId, meta: &BodyMeta, later_held: bool) -> (Verdict, &'static str) {
     if let Some(w) = f.must_not {
@@ -305,7 +305,7 @@ fn classify(mine: &Mine, f: &Facts, s: &Unit, c: &BodyId, meta: &BodyMeta, later
     if !meta.mints.is_empty() {
         return (minted(mine, s, c, meta), "a minting copy, by its places among its things' mintings");
     }
-    // judged invalid here: kept by none of must-hold's clauses, never logged (spec/sync-judgement.md §3 Own store)
+    // judged invalid here: kept by none of must-hold's clauses, never logged (spec/sync-judgement.md §4 Own store)
     if f.body.invalid {
         return (Verdict::May, "judged invalid here");
     }
@@ -342,7 +342,7 @@ pub(crate) fn last_why() -> &'static str {
     WHY.with(std::cell::Cell::get)
 }
 
-/// Covered and dropped where `held` says which commits are held (spec/sync-judgement.md §3,
+/// Covered and dropped where `held` says which commits are held (spec/sync-judgement.md §4,
 /// spec/sync-compaction.md §1 Carriers): a may-hold body a held valid snapshot covers, past its
 /// keep-at-least bound, each delta needing a carrier having one held there. A certificate (a
 /// lasting header has no delta to cover) is required whatever snapshot covers it: never dropped
@@ -377,7 +377,7 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
         return Ok(j);
     }
     let own = g.own(s, c)?;
-    // per blob (spec/sync-judgement.md §2): an entry carrying a part that strips here is
+    // per blob (spec/sync-judgement.md §3): an entry carrying a part that strips here is
     // must-not-hold, whatever the body's verdict, and one losing to another held entry of it
     // leaves too: as needed (another carries a part only a blob carries that it lacks: a strict
     // loss, must-not-hold), or as spare (fewer sections this node did not open, or the same under
@@ -439,7 +439,7 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
             }
             let (mut v, w) = classify(mine, &f, s, c, meta, later_held);
             why = w;
-            // must-hold only what this node may log under S (spec/sync-judgement.md §2 Loggable): else may-hold, kept
+            // must-hold only what this node may log under S (spec/sync-judgement.md §3 Loggable): else may-hold, kept
             // if it arrives, never relayed, deposited or owed
             if v == Verdict::Must && !g.may_log(s, c)? {
                 v = Verdict::May;
@@ -487,7 +487,7 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
     j.held_role = verdict == Verdict::Must && f.as_ref().is_some_and(|f| f.role);
     // a body counting missing again: its own tombstones end, an entry of it held here is taken
     // again, it is fetched again where a source shows another entry of it present, and asked
-    // for by ID from each source reading S (spec/sync-judgement.md §3 Asked by ID; a source joining or showing one
+    // for by ID from each source reading S (spec/sync-judgement.md §4 Asked by ID; a source joining or showing one
     // judges it again). An entry opened here that would leave again at once on arrival (Per
     // blob: it strips here, or loses to a live entry held) and carries no part counting missing
     // here keeps its tombstone and is not fetched: it gives nothing, and fetching it would go
@@ -524,7 +524,7 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
     if verdict == Verdict::Unjudged {
         return Ok(j);
     }
-    // own store (spec/sync-judgement.md §3 Own store): it follows this node's judgement alone, no write key needed;
+    // own store (spec/sync-judgement.md §4 Own store): it follows this node's judgement alone, no write key needed;
     // carriers are read only where an entry would leave
     let dropped_here = match &f {
         Some(f) if !live.is_empty() => covered_dropped(g, s, c, &verdict, f, |g, x| Ok(!g.own(s, &BodyId::unit(*x))?.is_empty()))?,
@@ -592,7 +592,7 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
         // another's body (or certificate) is logged here only once S's first sync here ended,
         // or a complete pass of S begun after what decides the body last moved did (none
         // connected to sync it from: at once): a source's entry of it, pulled, stands as the log
-        // (spec/sync-judgement.md §3 Own store; spec/sync-streams.md §5), so a new reader logs no
+        // (spec/sync-judgement.md §4 Own store; spec/sync-streams.md §5), so a new reader logs no
         // copy of what its sources hold
         if log && !f.as_ref().is_some_and(|f| f.own) && !g.first_synced(s)? {
             let since = mine.arrived.get(&(*s, *c)).copied().unwrap_or(0).max(mine.moved.get(&(*s, *c)).copied().unwrap_or(0));
@@ -631,7 +631,7 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
 }
 
 /// Whether entry `b` of body `c` under S, not held here, would leave the own store again at once
-/// on arrival (spec/sync-judgement.md §2 Per blob, judged on what its opening here noted): it strips here, or loses to
+/// on arrival (spec/sync-judgement.md §3 Per blob, judged on what its opening here noted): it strips here, or loses to
 /// one of `live`, the entries held that stay (`stands`: those that may stand as the body's log).
 /// One never opened here (no parts noted) leaves for neither; one carrying a part counting
 /// missing here gives that part, whatever it does after.
@@ -741,7 +741,7 @@ pub(crate) fn freed(g: &mut impl Ground, b: &BlobId, t: &Tid) -> Result<Freed> {
     Ok((acts, known))
 }
 
-/// What a body at S calls for at the source at `at` (spec/sync-judgement.md §3 At a source keeping S unread; §4).
+/// What a body at S calls for at the source at `at` (spec/sync-judgement.md §4 At a source keeping S unread; §5).
 /// Between readers nothing but streams: a source reading S calls for nothing.
 ///
 /// What it owes there is judged from what that source's stream shows (`known`, kept while it is
@@ -768,7 +768,7 @@ pub(crate) fn toward(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId, at:
     let role = mine.held_roles.get(s).is_some_and(|r| r.contains(c));
     t.idle = quiet && ((writer && !role) || verdict != Verdict::Must);
     // unjudged calls for nothing yet but a strip's deletes: an entry gone here goes whatever the
-    // body is judged (spec/sync-judgement.md §2 per blob)
+    // body is judged (spec/sync-judgement.md §3 per blob)
     if verdict == Verdict::Unjudged && !seen.present.iter().any(|b| g.gone(b).is_some()) {
         return Ok(t);
     }
@@ -811,12 +811,12 @@ pub(crate) fn toward(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId, at:
     Ok(t)
 }
 
-/// spec/sync-judgement.md §3 Role entries first: the source, on this node's head, not full, lacks a role commit S must
+/// spec/sync-judgement.md §4 Role entries first: the source, on this node's head, not full, lacks a role commit S must
 /// hold (not present there and not deleted there; one it refused included), read from the own
 /// store and the source's stream, never from what was sent: for a delete an own one, for a
 /// logging again any held here (`held`), so a node logs a body again at a source only once the
 /// role commits its judgement rests on are there, and a node judging otherwise for want of them
-/// fetches them there before it deletes (§3 Role entries first). `c` itself waits for no other
+/// fetches them there before it deletes (§4 Role entries first). `c` itself waits for no other
 /// copy of itself.
 #[allow(clippy::too_many_arguments)]
 fn role_wait(g: &mut impl Ground, mine: &Mine, src: &SrcView, full: bool, s: &Unit, c: &BodyId, creds: &ReadCredentials, held: bool) -> Result<bool> {
@@ -835,7 +835,7 @@ fn role_wait(g: &mut impl Ground, mine: &Mine, src: &SrcView, full: bool, s: &Un
     Ok(false)
 }
 
-/// Deletes at a source keeping S unread (spec/sync-judgement.md §3 Deletes, Agreement of grounds; spec/sync-compaction.md §1
+/// Deletes at a source keeping S unread (spec/sync-judgement.md §4 Deletes, Agreement of grounds; spec/sync-compaction.md §1
 /// Carriers, Duplicates) of the entries this node can sign a Delete of, while no role entry of this node's is lacking there and its stream
 /// shows no role commit this node does not hold.
 #[allow(clippy::too_many_arguments)]
@@ -856,7 +856,7 @@ fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full
     if f.is_some_and(|f| f.body.invalid || f.body.dropped == Some(osis_engine::engine::DropFor::Invalid)) {
         return Ok(());
     }
-    // the deletes resting on a verdict (spec/sync-judgement.md §3 Deletes: a cover, a purge, a strip or a loss as needed
+    // the deletes resting on a verdict (spec/sync-judgement.md §4 Deletes: a cover, a purge, a strip or a loss as needed
     // reading which snapshots are valid), as against a duplicate or a judgement outside S's
     // required set (`outside` waits a pass of its own)
     let mut resting = BTreeSet::new();
@@ -869,7 +869,7 @@ fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full
         let copy = mine.meta(s, c).is_some_and(|m| m.copy);
         let judged = *verdict != Verdict::Unjudged;
         let mut out = if judged { duplicates(g, seen, copy)? } else { Vec::new() };
-        // a copy holding none of S's excerpt of it (spec/sync-judgement.md §2), once final, and only beside another
+        // a copy holding none of S's excerpt of it (spec/sync-judgement.md §3), once final, and only beside another
         // entry of it there: the source never holds neither the old copy nor its replacement
         let (unnamed, gone, _) = if judged { unnamed_copies(g, mine, s, c, &seen.present)? } else { (Vec::new(), false, None) };
         let mut present = seen.present.clone();
@@ -881,7 +881,7 @@ fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full
                 }
             }
         }
-        // losing as needed to another entry of it there (spec/sync-judgement.md §2 Per blob), which carries it there
+        // losing as needed to another entry of it there (spec/sync-judgement.md §3 Per blob), which carries it there
         for b in present.iter().filter(|_| judged) {
             if out.contains(b) {
                 continue;
@@ -894,7 +894,7 @@ fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full
                 }
             }
         }
-        // a strip (spec/sync-judgement.md §2 per blob): an entry carrying a part that strips here, once each part of it
+        // a strip (spec/sync-judgement.md §3 per blob): an entry carrying a part that strips here, once each part of it
         // held here has another entry there not gone carrying it, and each part it strips as
         // covered a snapshot reaching it there, `MAX_DRIFT` past its keep bound
         for b in &present {
@@ -977,14 +977,14 @@ fn dup((b, x): &(BlobId, BlobInfo)) -> Dup<'_> {
     Dup { id: b, parts: &x.parts, sealed: &x.sealed, copy: x.copy }
 }
 
-/// A must-hold body the source lacks (spec/sync-judgement.md §3 Giving a body; §4 Logged again once).
+/// A must-hold body the source lacks (spec/sync-judgement.md §4 Giving a body; §5 Logged again once).
 #[allow(clippy::too_many_arguments)]
 fn at_source(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full: bool, seen: &Seen, s: &Unit, c: &BodyId, verdict: &Verdict, head: SrcHead, creds: &ReadCredentials, role: bool) -> Result<()> {
-    // what the source holds of it carries the body (spec/sync-judgement.md §3 Neither): nothing to relay
+    // what the source holds of it carries the body (spec/sync-judgement.md §4 Neither): nothing to relay
     if *verdict != Verdict::Must || (!seen.present.is_empty() && g.neither(s, c, &seen.present)?) {
         return Ok(());
     }
-    // invariant (spec/sync-judgement.md §3 Giving a body: only a body the source lacks): an entry there holding S's
+    // invariant (spec/sync-judgement.md §4 Giving a body: only a body the source lacks): an entry there holding S's
     // body (a duplicate of an own entry, a certificate copy of S's excerpt included) leaves nothing
     // owed, so a duplicate deleted there in its favour is never logged again
     // (spec/sync-compaction.md §1 Duplicates)
@@ -999,7 +999,7 @@ fn at_source(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, fu
     if let Some(e) = own.iter().find(|e| !seen.deleted.contains(&e.blob) && !seen.present.contains(&e.blob)) {
         // given as it is (pulled where stamped under the source's head, else deposited), but not
         // to a source behind this node's head: the role commits go first, which move its head
-        // (spec/sync-judgement.md §3 Own store), and the rest once it stands at this node's head.
+        // (spec/sync-judgement.md §4 Own store), and the rest once it stands at this node's head.
         // Behind: its head's sync keys all this node's of epochs past (held, none its head's); a
         // head naming a sync key this node does not hold is ahead of it or beside it
         let own: Vec<[u8; 32]> = creds.head.iter().flat_map(|h| h.keys(osis_crypto::RoleKey::Sync)).map(|k| k.to_bytes()).collect();

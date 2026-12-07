@@ -63,7 +63,7 @@ Ephemeral data is Core's memory class end to end.
 ## Caps and full peers
 - **Decode rule** (spec/sync-compaction.md §2): nothing of a memory commit from others is decoded before every page and value root it links is held and its bound fits the room its unit's cap leaves (`apply::memory::memory_gate`), so a value past the room is refused at its root, before any chunk is wanted. Only a commit whose author signed it waits so.
 - **Refused and fetched again**: a node-cap refusal is fetched again once the unit's bytes drop below what they were at refusal. A peer's refusal: the writer reports `EphemeralRefused` and retries.
-- **Full peer** (spec/sync-compaction.md §2; spec/sync-judgement.md §3 Deletes): at a peer full for the unit, a writer deletes a forgotten commit's entries without waiting for its carrier there, which waits for the room they hold; else the peer keeps entries every holder forgot, and one with room for one refresh of a cursor and not two keeps the old one to its expiry. At most once per peer: a holder lacking the carrier logs it again, and deleting again would loop. Rejected: the full peer giving room that grew to what it refused before anything new (a carrier larger than the room freed is refused again and the loop goes on).
+- **Full peer** (spec/sync-compaction.md §2; spec/sync-judgement.md §4 Deletes): at a peer full for the unit, a writer deletes a forgotten commit's entries without waiting for its carrier there, which waits for the room they hold; else the peer keeps entries every holder forgot, and one with room for one refresh of a cursor and not two keeps the old one to its expiry. At most once per peer: a holder lacking the carrier logs it again, and deleting again would loop. Rejected: the full peer giving room that grew to what it refused before anything new (a carrier larger than the room freed is refused again and the loop goes on).
 
 ### Bounds
 (notes/arbitrary-values.md; the trigger's `FACTOR` and `ENTRY_CHARGE` are in notes/arbitrary-values-table.md)
@@ -85,7 +85,7 @@ Ephemeral data is Core's memory class end to end.
 - **Open**: a node that stops syncing a unit while it still reads the things keeps their ephemeral state until restart, under no cap.
 
 ## Convergence
-Ordinary (spec/sync-judgement.md §2): a holder bridging two peers carries ephemeral state across; a joiner or restarted node gets it from any peer holding it.
+Ordinary (spec/sync-judgement.md §3): a holder bridging two peers carries ephemeral state across; a joiner or restarted node gets it from any peer holding it.
 - **A snapshot turning invalid** (spec/sync-compaction.md §2): what it covered is missing again, but a memory commit forgotten under it left no record, so the entries it forgot are opened again and every stream lists its memory entries again. For those a peer deleted, a writer still holding a valid part writes a fresh snapshot: logging the covered entries again would meet the peer's tombstone.
 - Limits (as durable's, spec/validity.md §2.7):
   - A write covered by a snapshot that fell comes back only from a node still holding it; one no node holds stays gone until its author writes the aspect again.

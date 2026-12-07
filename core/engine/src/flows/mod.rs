@@ -269,7 +269,7 @@ pub(crate) fn held_in(tx: &mut Tx<'_>, t: &Tid) -> Result<Vec<crate::sync::Unit>
     Ok(vec![if tx.core.ix.closure.kept(t) { crate::sync::Unit::kept(*t) } else { crate::sync::Unit::thing(*t) }])
 }
 
-/// `t`'s units (`held_in`) are pulled anew from every source (spec/sync-judgement.md §3
+/// `t`'s units (`held_in`) are pulled anew from every source (spec/sync-judgement.md §4
 /// Dropped bodies): what was forgotten of what they carry is fetched again. Durable before the
 /// transaction commits; a test peer's fetch stand-in reads it (`Wakes::pulled_anew`).
 pub(crate) fn pull_anew(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
@@ -483,7 +483,7 @@ impl Engine {
         Ok(t)
     }
 
-    /// Follows a link being redeemed (spec/sync-set.md §5, spec/links.md §2 Redeem): holds its key
+    /// Follows a link being redeemed (spec/sync-set.md §4, spec/links.md §2 Redeem): holds its key
     /// L while a followed link names it, and holds K and the link's target as the node closure
     /// holds what its node root reaches (`sync::units`), each thing unit in the sync set, until
     /// `unfollow_link`. Returns L.
@@ -500,7 +500,7 @@ impl Engine {
         Ok(l)
     }
 
-    /// Follows a locator being redeemed (spec/links.md §5 Redeeming a locator, spec/sync-set.md §5): keeps the sharing point it
+    /// Follows a locator being redeemed (spec/links.md §5 Redeeming a locator, spec/sync-set.md §4): keeps the sharing point it
     /// names (`Locator::followed`) in the sync set, opened by the public's claims, and wants its
     /// target (`wants`), keeping it for itself (`retention::needed::Root::Located`), until
     /// `unfollow_locator`. Following counts the target's grants here

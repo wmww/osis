@@ -795,7 +795,7 @@ fn a_store_behind_is_moved_by_another_store_with_no_reader_online() {
 // spec/sync-store.md §5 (Peer budget: a commit known only for parts dropped as invalid gives
 // nothing held), §6 (Role entries), spec/history.md §10 (Invalid deltas): node 0 makes T,
 // gives nodes 1 and 3 sync (each keeps T unread and holds S, T's thing unit, which carries its
-// role entries: spec/permissions.md §4 Copies) and node 2's account admin. Split {0, 1} from
+// role entries: spec/sync-judgement.md §2 Copies) and node 2's account admin. Split {0, 1} from
 // {2, 3}: node 0 removes node 2, and node 2, unaware, writes role commits on T that node 3 takes
 // as valid. With nodes 0 and 2 off, node 3 meets node 1, which holds the removal: node 1 judges
 // them invalid (node 2's stamps are under a write key the removal superseded), so they fill node
@@ -939,7 +939,7 @@ fn a_flood_of_role_commits_no_side_applies_fills_only_its_bringers_budget_at_a_r
     assert_eq!(held, kept, "node 1 holds no commit of an entry it does not keep");
 }
 
-// spec/sync-judgement.md §3 Giving a body (a reader's entries go as deposits wherever a stamp it
+// spec/sync-judgement.md §4 Giving a body (a reader's entries go as deposits wherever a stamp it
 // holds is not under the source's head): node 0 writes an ephemeral value, read by node 2 and
 // kept unread by node 1; node 0 rotates the mint admin's write secret (S's derived one moves, S steps) and goes off, with node 2
 // apart from node 1 or beside it (it sees the head move), and node 1 restarts, losing the entry.

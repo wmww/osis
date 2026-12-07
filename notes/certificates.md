@@ -1,5 +1,5 @@
 # Certificates and evidence
-> Summary: Why signed role commits are the certificates and why evidence and copies (spec/permissions.md §4 Evidence of a unit) are shaped as they are: what each party needs, what travels and leaks, the per-unit excerpt, how long a node keeps certificates, costs, privacy, rejected alternatives. The derivation as built: notes/evidence-derivation.md.
+> Summary: Why signed role commits are the certificates and why evidence and copies (spec/sync-judgement.md §2 Evidence of a unit) are shaped as they are: what each party needs, what travels and leaks, the per-unit excerpt, how long a node keeps certificates, costs, privacy, rejected alternatives. The derivation as built: notes/evidence-derivation.md.
 
 Principle: **signed role commits are the certificates** and travel under the units where they are needed: checking a write on N needs the role grants of N's record chain and of the things the author acts through, which only holders can read. No verify role, no certificate format, no extra key.
 
@@ -18,7 +18,7 @@ A party judges a part along the path its commit states (spec/validity.md §3 Evi
 
 ## Why copies stay per carrying unit
 Who may see A's grant writes on hop (N, A) is the readers of every thing a body states a path through it for: per carrying thing, not per A, so encryption is per carrying unit. The blob is shared; only the wrap (57 B) and the entry row (about 250 B per node at rest) are per unit.
-- **The excerpt** (spec/permissions.md §4 Copies): a copy carries, of its commit on its thing, what the unit's readers read there and the evidence that judges it. The signed header binds each delta by hash, so an excerpted copy is judged part by part as the whole one.
+- **The excerpt** (spec/sync-judgement.md §2 Copies): a copy carries, of its commit on its thing, what the unit's readers read there and the evidence that judges it. The signed header binds each delta by hash, so an excerpted copy is judged part by part as the whole one.
 - **No excerpt takes a `secrets.0` part** (a security invariant): a stub comes from its own thing unit and a claim opens the whole role section, so `secrets.0` is one delta per commit, judged whole; a junk box voids its commit's boxes, which only the author can do to its own commit. Rejected: pieces per holder (about 66 B per holder per reader, for an excerpt no unit takes).
 - A `secrets.0` part's validity reads, for a may-grant grant, its commit's `roles.0` on the thing; that one cross-part read is why the excerpt adds the commit's grant-class parts beside a box, and beside a `keys.0` part they carry the rotation's own grant writes.
 - **Outsiders judge by order**: a reader outside A holds A's keysets and none of its boxes, so judges A's epochs by keyset lists and order (notes/keys-holders.md, Foreign keysets).

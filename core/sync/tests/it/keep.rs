@@ -78,7 +78,7 @@ fn a_reader_moves_a_store_departed_before_it_kept_s_unread() {
 }
 
 /// The record blobs node `i` holds in its own store for `s` at certificate epoch `under` (the epoch its wrap
-/// is under: one record blob per certificate epoch, spec/permissions.md §4 Logging certificates).
+/// is under: one record blob per certificate epoch, spec/sync-judgement.md §2 Logging certificates).
 fn record_blobs(w: &mut World, s: &osis_blob::Unit, i: usize, under: Option<osis_crypto::Epoch>) -> Vec<osis_base::BlobId> {
     let noted = w.engine(i).cert_blobs(s);
     w.store(i).entries(s).unwrap().into_iter().map(|e| e.blob).filter(|b| noted.get(b).is_some_and(|c| c.under == under)).collect()
@@ -93,7 +93,7 @@ fn widest_epoch(w: &mut World, s: &osis_blob::Unit, i: usize) -> (Option<osis_cr
     (c.under, c.tids.clone())
 }
 
-// spec/permissions.md §4 (Logging certificates: a record blob logged by any node counts once
+// spec/sync-judgement.md §2 (Logging certificates: a record blob logged by any node counts once
 // opened, while held in the own store): two readers of S each sealing a record blob of the same
 // records of one certificate epoch at once (each before it saw the other's) settle, with the writer, on one
 // record blob of that certificate epoch in every own store: of the same records the lower ID wins, whoever
@@ -184,7 +184,7 @@ fn reader_holding_a_loser() -> (World, osis_blob::Unit, Option<osis_crypto::Epoc
     (w, s, under, won, own.0)
 }
 
-// spec/permissions.md §4 (Logging certificates: a record blob counts once opened, while held in the
+// spec/sync-judgement.md §2 (Logging certificates: a record blob counts once opened, while held in the
 // own store or shown at a source, and of two counted the loser leaves the own store): a reader that
 // opened the winner and let it go (it judged it losing while its view of S's records was short)
 // holds a loser of its own; the winner, shown at the writer, beats it there, and the reader
@@ -200,7 +200,7 @@ fn a_reader_fetches_a_winning_record_blob_it_let_go() {
     assert_eq!(noted(&mut w, 1), won, "the reader fetched the winner and dropped its own");
 }
 
-// spec/permissions.md §4 (Logging certificates: a winner the own store lacks is fetched where
+// spec/sync-judgement.md §2 (Logging certificates: a winner the own store lacks is fetched where
 // shown, and a loser leaves once the winner is held): the reader holds a losing record blob of its own
 // while the winner is shown only at the writer, which is unreachable. It keeps its own until it
 // holds the winner: a source showing a blob it never serves leaves no reader without one.
@@ -372,7 +372,7 @@ fn an_attach_costs_its_size_only_toward_keepers_of_the_enclosing_bag() {
     }
 }
 
-// spec/permissions.md §4 (Copies: a kept unit carries S's excerpt where it holds a part the walk's excerpt
+// spec/sync-judgement.md §2 (Copies: a kept unit carries S's excerpt where it holds a part the walk's excerpt
 // does not, and nothing under a sync roles secret but its thing's role entries), spec/sync-set.md
 // §2 (Stubs: a keeper follows T's thing unit as a stub, whose walk's excerpt serves it): node 1 keeps
 // T unread and node 2 reads it, reaching node 1 alone. Node 3, newly paired to T's admin account,
@@ -400,7 +400,7 @@ fn a_keeper_judges_role_entries_by_the_thing_units_walk_alone() {
     assert!(w.engine(0).certificate_records(&kept).unwrap().is_empty(), "T's kept unit carries records");
 }
 
-// spec/permissions.md §4 (Evidence of a unit: the evidence of each body under S, for each thing
+// spec/sync-judgement.md §2 (Evidence of a unit: the evidence of each body under S, for each thing
 // of S's scope it has a part on): T strongs D, which grants T read; node 1 keeps T unread and
 // node 2 reads T and D, reaching node 1 alone. Node 4, newly paired to an account holding write on
 // D (on no path T's writers write along), writes D: node 2 takes it from T's kept unit with its

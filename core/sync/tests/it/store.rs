@@ -882,7 +882,7 @@ fn ephemeral_entries_live_in_memory() {
     let after = st.usage(&s.id).unwrap().1.bytes;
     assert!(after > 0 && after < before - 5_000, "the entry left at its charge; what counts now is the two tombstones");
     {
-        // spec/sync-judgement.md §3 Dropped bodies: never received again ends the node's own
+        // spec/sync-judgement.md §4 Dropped bodies: never received again ends the node's own
         // tombstones only; a verified Delete's stays
         let mut tx = door.begin();
         tx.unreceived(&b).unwrap();
@@ -1038,7 +1038,7 @@ fn log_reads_by_member() {
     assert!(!next.whole && next.events.len() == 1, "after the cursor: the delete only");
 }
 
-// spec/sync-judgement.md §4: the stand of "logged again once" and the deletes seen at a source
+// spec/sync-judgement.md §5: the stand of "logged again once" and the deletes seen at a source
 // live in its record, durably, until `TOMBSTONE_LIFETIME`; toward a peer with no record they last
 // the connection.
 #[test]

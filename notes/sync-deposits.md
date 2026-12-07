@@ -1,7 +1,7 @@
 # Sync: deposits
 > Summary: osis-sync's deposits, stranded and redeem modules: the deposit budget, clearing and promotion, what a deposit-key holder can do, what is not built.
 
-Spec: spec/sync-deposits.md, spec/sync-judgement.md §1, §3, spec/wire.md §10. Parts: the module docs of core/sync/src/deposits/mod.rs, stranded.rs and redeem.rs and each part's (the rules, work and bounds). How a node learns a grant: notes/stubs.md; whose keys a node holds: notes/keys-holders.md. Re-seal and claims: notes/stubs.md; certificates: notes/certificates.md.
+Spec: spec/sync-deposits.md, spec/sync-judgement.md §1, §4, spec/wire.md §10. Parts: the module docs of core/sync/src/deposits/mod.rs, stranded.rs and redeem.rs and each part's (the rules, work and bounds). How a node learns a grant: notes/stubs.md; whose keys a node holds: notes/keys-holders.md. Re-seal and claims: notes/stubs.md; certificates: notes/certificates.md.
 
 **Principle:** a deposit is the one way a non-writer adds an entry: unstamped, within one budget per unit, readable at once by co-readers, stamped once by a writer judging its author's role, and cleared past a bound by any writer. Everything owed a peer is its record's and goes on each of its connections once the digests agree there.
 

@@ -1014,7 +1014,7 @@ impl Streams {
         ctx.wire.answer(conn, id, Msg::FetchReply { id, items });
     }
 
-    /// A Want (spec/wire.md §11.2 Want, 14 before a shared set; spec/sync-judgement.md §3 Asked by ID): for each commit, in
+    /// A Want (spec/wire.md §11.2 Want, 14 before a shared set; spec/sync-judgement.md §4 Asked by ID): for each commit, in
     /// request order, an entry of its body under its unit this node holds or makes, a prefix of
     /// them within `max_reply`; none under a unit not shared here, not read here, open to a peer
     /// holding it as a stub, or ended (served by the stream alone).

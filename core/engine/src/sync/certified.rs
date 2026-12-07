@@ -277,7 +277,7 @@ impl Engine {
         Ok(out)
     }
 
-    /// The opened units whose certificates name commit `c` (spec/permissions.md §4 Evidence of a unit): a read of
+    /// The opened units whose certificates name commit `c` (spec/sync-judgement.md §2 Evidence of a unit): a read of
     /// `c`'s row alone.
     pub(crate) fn certified(&mut self, c: &CommitId) -> Result<Arc<BTreeSet<Unit>>> {
         self.follow_certificates()?;
@@ -320,7 +320,7 @@ mod tests {
         }
     }
 
-    // spec/permissions.md §4 Evidence of a unit: a thing granted across three accounts and
+    // spec/sync-judgement.md §2 Evidence of a unit: a thing granted across three accounts and
     // written by each; at every step every node's list and record rows equal their derivation
     // whole, and a reader holds what its write rests on.
     #[test]

@@ -492,7 +492,7 @@ fn make_in_actor(w: &mut World, i: usize, admin: Tid, v: &str) -> Tid {
     })
 }
 
-// spec/sync-judgement.md §3 (Dropped bodies: a pull anew opens again each entry its store still
+// spec/sync-judgement.md §4 (Dropped bodies: a pull anew opens again each entry its store still
 // holds), notes/sync-store.md (Parked entries): Bob's T0 holds X and Y, minted with it; Alice reads
 // T0. Her engine forgets X's minting whole while its entry stays in her store under T0's unit
 // (in a history: a release forgets the commit making a holder independent that T0's readers
@@ -622,7 +622,7 @@ fn a_grant_after_its_thing_became_independent_brings_the_history_its_boxes_open(
 }
 
 // interim (notes/representation.md Build order), was (A thing leaving a sync unit: delete-key holders delete by their own view; a
-// node whose view still holds X there logs it again), spec/sync-judgement.md §3 (Dropped bodies:
+// node whose view still holds X there logs it again), spec/sync-judgement.md §4 (Dropped bodies:
 // what is forgotten with a released thing is fetched again once a strong in the node closure
 // reaches it again): on `three`, node 0 (admin) holds X and Y in thing 0's sync unit (T -> X,
 // T -> Y), node 1 keeps it unread, node 2 writes it. Node 2, cut off, writes Y -> X and goes off
@@ -715,7 +715,7 @@ fn a_mint_admins_readers_read_a_thing_no_more_once_its_record_grant_goes() {
 }
 
 // spec/sync-set.md §2 (Stubs: a record naming the unit's thing its mint admin brings the stub),
-// spec/permissions.md §4 (Stub: the record grant's writes): Bob's node 1 makes T0 and grants Alice
+// spec/sync-set.md §2 (Stub: the record grant's writes): Bob's node 1 makes T0 and grants Alice
 // read on it; his node 2 mints T2 with admin T0, grants Alice sync on T2, untold (T2 made
 // independent), and removes T0's record grant (`to` None) or lowers it to sync. Only once that
 // settled does Alice hold T0: T0's unit carries T2's minting, so she reads T2 no more only by T0's
@@ -908,7 +908,7 @@ fn a_thing_read_through_one_unit_and_kept_unread_directly() {
     assert!(!holds_value(&mut w, 0, &t2), "Alice holds T2's value");
 }
 
-// spec/sync-judgement.md §1 (Sealed sections), §2 (must-hold): Alice reads T0; Bob's node 2 mints
+// spec/sync-judgement.md §1 (Sealed sections), §3 (must-hold): Alice reads T0; Bob's node 2 mints
 // T2 with admin T0 (its value sealed under T0's epochs), then grants Alice admin on T2 (T2 made
 // independent) and she holds it: she reads T2's minting value, and holds every part her siblings
 // judge must-hold.
@@ -1361,7 +1361,7 @@ fn a_chain_sealed_after_a_later_rotation_opens_at_the_holder_it_removed() {
     assert!(sealed > 0, "node 2's chain is a certificate under T0's unit");
 }
 
-// spec/crypto.md §4 (Who wraps under what), spec/sync-judgement.md §1 (Certificate blobs: one blob
+// spec/crypto.md §4 (Who wraps under what), spec/sync-judgement.md §2 (Certificate blobs: one blob
 // wrapped under each unit needing the same excerpt): as above, node 1 passes node 2's chain copy
 // held under T3's unit on under T0's after both rotations; the wrap opens under an epoch Alice
 // held (fails with the rewrap under the epoch a commit giving the newest is wrapped under, or

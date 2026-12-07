@@ -59,7 +59,7 @@ LiveIn(A, b) == \E d \in b.ds : ~Dead(A, d) /\ ~Purged(A, d)
 CoveredBy(A, S, b) == \/ b.ds = {}
                       \/ \E s \in S : s.c \in Snaps /\ s.c # b.c /\ s.c \in A
                                      /\ b.ds \subseteq Covers[s.c]
-\* spec/sync-judgement.md §2 must-not-hold: purged, expired, a purge-on-replace body covered (past its
+\* spec/sync-judgement.md §3 must-not-hold: purged, expired, a purge-on-replace body covered (past its
 \* keep-until, spec/history.md §4: gone once replaced, at every node holding the
 \* cover), or a strict subset of another held blob of the commit that is not
 \* itself must-not-hold ("outside the required set" is not modeled: one unit,
@@ -74,7 +74,7 @@ MustNot(A, H, b) ==
   \/ BaseNot(A, b)
   \/ PorGone(A, H, b)
   \/ \E b2 \in H : b2.c = b.c /\ b.ds \subseteq b2.ds /\ b.ds # b2.ds /\ ~BaseNot(A, b2)
-\* spec/sync-judgement.md §2 must-hold: before keep-at-least or established uncovered. "A body
+\* spec/sync-judgement.md §3 must-hold: before keep-at-least or established uncovered. "A body
 \* meeting a must-not-hold condition is must-not-hold whatever else holds".
 MustHold(A, H, S, b) == ~MustNot(A, H, b)
                         /\ (now < LeastB(A, b) \/ ~CoveredBy(A, S, b))
@@ -85,7 +85,7 @@ SameBody(x, b) == x.c = b.c /\ x.ds = b.ds
 \* spec/sync-compaction.md §1: a covering snapshot under the unit, as the node knows it.
 SnapAt(n, b) == CoveredBy(applied[n], atStore \cap seen[n], b)
 One(d) == [c |-> DC(d), ds |-> {d}, v |-> 0]
-\* spec/sync-judgement.md §2: the unit holds a body when "a blob of the commit that is not
+\* spec/sync-judgement.md §3: the unit holds a body when "a blob of the commit that is not
 \* must-not-hold and holds every delta of the body that no snapshot under the
 \* unit covers" is there; else it lacks it. Snapshots and must-not-hold as
 \* the node knows them (LHolds) or globally (GHolds). A blob must-not-hold
@@ -165,9 +165,9 @@ Drop(n, b) ==
         ELSE held' = [held EXCEPT ![n] = @ \ {b}]
   /\ UNCHANGED <<state, now, created, applied, seen, compacted, online, atStore, dep, stamped, tomb, adv>>
 
-\* spec/sync-judgement.md §3: a writer logs every must-hold body the unit lacks, as a fresh
+\* spec/sync-judgement.md §4: a writer logs every must-hold body the unit lacks, as a fresh
 \* encryption if the old blob ID is tombstoned, and the store pulls it (one
-\* step here). Logging clears deposited (§5).
+\* step here). Logging clears deposited (spec/history.md §11).
 Log(n, b) ==
   /\ online[n] /\ n \in Writers /\ b \in held[n] /\ NMustHold(n, b) /\ ~LHolds(n, b)
   /\ \E b2 \in Fresh(b) :
@@ -178,7 +178,7 @@ Log(n, b) ==
        /\ stamped' = stamped \cup {b2}
   /\ UNCHANGED <<state, now, created, applied, compacted, online, dep, tomb, adv>>
 
-\* spec/sync-judgement.md §3: a reader logs the stamped must-hold entries it holds that the sync
+\* spec/sync-judgement.md §4: a reader logs the stamped must-hold entries it holds that the sync
 \* ID lacks as they came, and the store pulls them. Refused at a tombstone.
 Relay(n, b) ==
   /\ online[n] /\ n \notin Writers /\ b \in held[n] /\ b \in stamped
@@ -212,7 +212,7 @@ Remove(B, tombed) ==
   /\ tomb' = IF tombed THEN tomb \cup B ELSE tomb
   /\ seen' = [m \in Nodes |-> seen[m] \ B]   \* re-adding is a new log event
 
-\* spec/sync-judgement.md §3: delete key holders delete must-not-hold bodies; of two blobs with
+\* spec/sync-judgement.md §4: delete key holders delete must-not-hold bodies; of two blobs with
 \* the same delta set the higher ID goes; a body with live writes only while
 \* another entry under the unit carries them.
 DupHigher(b) == \E x \in atStore : SameBody(x, b) /\ x.v < b.v
@@ -224,7 +224,7 @@ Delete(n, b) ==
   /\ UNCHANGED <<state, now, created, applied, held, compacted, online, stamped, adv>>
 
 \* spec/sync-compaction.md §1 compaction: drop, and delete at the store, a covered body past
-\* keep-at-least, once per body (commit and delta set, spec/sync-judgement.md §2). Optional,
+\* keep-at-least, once per body (commit and delta set, spec/sync-judgement.md §3). Optional,
 \* so unfair.
 Compact(n, b) ==
   /\ online[n] /\ n \in Writers /\ b \in held[n] \cup (atStore \cap seen[n])
@@ -348,10 +348,10 @@ KeptUntil == \A c \in GA : now < LeastB(GA, CurBody(c)) /\ Exp[c] > now /\ CD[c]
 \* body uncovered.
 PorCovered == <>[](\A n \in Nodes : \A b \in held[n] : ~OwesCover(n, b))
 
-\* spec/sync-judgement.md §3 convergence: the unit ends up holding every must-hold body.
+\* spec/sync-judgement.md §4 convergence: the unit ends up holding every must-hold body.
 Converge == <>[](\A c \in GA :
   MustHold(GA, {}, atStore, CurBody(c)) => GHolds(CurBody(c)))
-\* spec/sync-judgement.md §2: must-not-hold bodies (purged, expired, covered under purge on replace, strict
+\* spec/sync-judgement.md §3: must-not-hold bodies (purged, expired, covered under purge on replace, strict
 \* subsets, spec/sync-compaction.md §1 Duplicates) do not persist at the store.
 Clean == <>[](\A b \in atStore : ~MustNot(GA, atStore, b) /\ ~DupHigher(b))
 \* No endless log/delete alternation: the store's entries settle.

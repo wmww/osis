@@ -1,4 +1,4 @@
-//! What `read` judges one body at a unit on beside `BodyFacts` (spec/sync-judgement.md §2-§3,
+//! What `read` judges one body at a unit on beside `BodyFacts` (spec/sync-judgement.md §3-§4,
 //! spec/sync-compaction.md §1), and what moves its judgement: the commits held (a feed) and the
 //! falls on a body's aspects. Each field is a direct statement of its spec clause over what the
 //! engine holds; every one answers the side that keeps data while it cannot be judged.
@@ -38,7 +38,7 @@ impl Engine {
 
     /// Whether blob `b`, as opened here, carries a part of its commit that counts as never
     /// received here (`body_missing`, a short leftover among them): fetched, it gives that part,
-    /// whether or not it would then leave (spec/sync-judgement.md §3 Dropped bodies).
+    /// whether or not it would then leave (spec/sync-judgement.md §4 Dropped bodies).
     pub fn blob_gives_missing(&mut self, b: &BlobId) -> bool {
         let Some(x) = self.blob_of(b) else { return false };
         let parts: Vec<usize> = x.parts.iter().copied().collect();
@@ -61,7 +61,7 @@ impl Engine {
         o.ais.iter().filter(|ai| !o.parts.contains(ai) && !below.contains(ai)).filter_map(|ai| v.aspects.get(*ai).map(|a| a.tid)).collect()
     }
 
-    /// spec/sync-judgement.md §2 must-not-hold (the clauses only the engine judges), §3 Role
+    /// spec/sync-judgement.md §3 must-not-hold (the clauses only the engine judges), §4 Role
     /// entries first, Dropped bodies.
     /// - `must_not`: purged (held requests purge every part of the body, `purged_by`). A blob
     ///   losing to another is per blob (`blob_loses`).
@@ -110,7 +110,7 @@ impl Engine {
             f.must_not = Some(MustNot::Purged);
         }
         // a later snapshot not held matters only for a delta otherwise established uncovered
-        // and not kept (spec/sync-judgement.md §2): so a snapshot of an aspect moves no fact of a
+        // and not kept (spec/sync-judgement.md §3): so a snapshot of an aspect moves no fact of a
         // covered or kept body
         if f.body.covered == Some(true) || f.body.kept {
             return Ok(f);
@@ -168,8 +168,8 @@ impl Engine {
         Ok(out)
     }
 
-    /// The deltas of `c`'s body under `s` only a blob carries (spec/sync-judgement.md §2 Per
-    /// blob, §3 Neither): kept or holding a live write, and covered by no snapshot under the sync
+    /// The deltas of `c`'s body under `s` only a blob carries (spec/sync-judgement.md §3 Per
+    /// blob, §4 Neither): kept or holding a live write, and covered by no snapshot under the sync
     /// ID, established as for must-hold. `None` while that is not established (a later snapshot
     /// not judged yet) or `s` carries no body of `c`. An entry under S being fetched or pending is
     /// sync's to know; one not counted here only widens this set, toward keeping.
@@ -220,13 +220,13 @@ impl Engine {
     pub fn body_held_by(&self, meta: &super::BodyMeta, b: &BlobId) -> bool {
         let Some(row) = self.core.ix.blob_parts.get(b) else { return false };
         let gone = |ai: &usize| self.core.ix.commits.get(&row.commit).is_some_and(|m| super::bodies::strips(m, *ai));
-        // a certificate copy is its body only holding exactly S's excerpt (spec/permissions.md §4
+        // a certificate copy is its body only holding exactly S's excerpt (spec/sync-judgement.md §2
         // Copies): one blob per distinct excerpt
         let exact = !meta.certificate || row.parts.iter().all(|ai| meta.parts.contains(ai));
         row.of_kind(meta.copy) && exact && meta.parts.iter().filter(|ai| !gone(ai)).all(|ai| row.parts.contains(ai))
     }
 
-    /// spec/sync-judgement.md §3 Neither: a body a delete removed from S (an entry of it that is
+    /// spec/sync-judgement.md §4 Neither: a body a delete removed from S (an entry of it that is
     /// not a certificate copy) is neither logged nor relayed while each of its deltas only a blob
     /// carries is held there by another blob of the commit that is not must-not-hold (one of
     /// `there`, the blobs of `c` held where the delete was) and no held purge request signed by
@@ -249,7 +249,7 @@ impl Engine {
         Ok(!self.named_by_a_fallen_purge(c, &parts)?)
     }
 
-    /// Falls of held parts on commit `c`'s aspects so far, summed (spec/sync-judgement.md §4: a
+    /// Falls of held parts on commit `c`'s aspects so far, summed (spec/sync-judgement.md §5: a
     /// stand compares marks).
     pub fn body_fall_mark(&mut self, c: &CommitId) -> u64 {
         let Some(h) = self.header(c) else { return 0 };

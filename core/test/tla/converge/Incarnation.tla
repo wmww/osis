@@ -16,7 +16,7 @@
 \*     by a cursor, with none in play). A also writes its record for other
 \*     reasons (Other), and restarts.
 \*   Face "unit": A shows S's entries; B's view (rows and the source's head,
-\*     spec/sync-judgement.md §3 `known`) is built from A's log after its
+\*     spec/sync-judgement.md §4 `known`) is built from A's log after its
 \*     stored position. A drops S, its log forgetting S's events with no
 \*     deletion (a shred), and keeps it again with any part of it.
 \*     UnitInInc: A names S's log incarnation, new at each keep, and a

@@ -5,7 +5,7 @@ EXTENDS Sides
 
 R(w, pol, kind, purge) == [w |-> w, pol |-> pol, kind |-> kind, purge |-> purge, pass |-> FALSE]
 \* Outside the required set while strong reference w is invalid or not held,
-\* judged only at the end of a complete pass (spec/sync-judgement.md §2).
+\* judged only at the end of a complete pass (spec/sync-judgement.md §3).
 Out(w) == [w |-> w, pol |-> "invalid", kind |-> "not", purge |-> FALSE, pass |-> TRUE]
 Not(w) == R(w, "valid", "not", FALSE)
 NoR(B) == [b \in B |-> {}]

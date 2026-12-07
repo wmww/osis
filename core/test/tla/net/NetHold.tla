@@ -1,11 +1,11 @@
 ---- MODULE NetHold ----
-(* Hold, log and delete per unit S (spec/sync-judgement.md §2-§4, spec/sync-compaction.md §1,
+(* Hold, log and delete per unit S (spec/sync-judgement.md \S 3-\S 5, spec/sync-compaction.md §1,
    spec/sync-store.md §6, spec/sync-streams.md §4 Refused). Two honest readers r1, r2 (writers of
    S), a node K keeping S unread, optionally a hostile writer H deleting anything at K.
    Bodies: b, a write on aspect A authored by r2; c, r1's snapshot of A covering b; x, a role
    commit by r2 under which c is invalid. A blob ID is <<body, n>>: n > 0 is a fresh encryption
    logged again. r2, b's author, keeps b as local data under r1's cover (spec/sync-compaction.md
-   §1 Own bodies), but b's entries leave its log (spec/sync-judgement.md §3 Own store): no stream from r2 lists them. K takes what it pulls from a reader's store unless tombstoned (code 6) and Deletes;
+   §1 Own bodies), but b's entries leave its log (spec/sync-judgement.md §4 Own store): no stream from r2 lists them. K takes what it pulls from a reader's store unless tombstoned (code 6) and Deletes;
    it judges nothing. A reader learns K's store only from K's stream (Sync: the stream read to
    its end). With KeepB, b is must-hold whatever covers it (a kept delta, a lasting header, or a
    delta on another aspect no snapshot covers). With XFall, x itself falls once (a later role
@@ -22,28 +22,28 @@ CONSTANTS
     MaxH,           \* H, a hostile writer, deletes any entry at K at any time, up to MaxH times (0: no H)
     ReadersMeet,    \* readers pull each other directly (else only through K)
     TombExpire,     \* K's tombstones may expire within the run (TOMBSTONE_LIFETIME passes)
-    Stand,          \* spec/sync-judgement.md §4: a delete of an encryption logged again stands while the ground is unchanged
-    StandHead,      \* §4: the ground includes K's head
-    StandFall,      \* §4: the ground includes a held part on the aspect falling here
-    FreshEnc,       \* §4: logged again as a fresh blob ID
-    KnownGround,    \* §3 Deletes: the carrier is read from K's stream, not from what this node holds or sent
-    ReadersOnly,    \* §3 Between readers: no Delete between readers
-    RoleFirst,      \* §3 Role entries first: deletes and logging again wait for K to take this node's role commits
-    SnapClause,     \* §2 established uncovered: a snapshot under S this node does not hold blocks it
-    InvalidBlocks,  \* control: ... counting one this node dropped as invalid (§2: it does not count)
-    FallAny,        \* §4: c judged invalid here counts as a fall whether held valid before or arriving invalid
-    DelRoleView,    \* §3 Role entries first: a delete waits while K's stream shows a role commit this node lacks
+    Stand,          \* spec/sync-judgement.md §5: a delete of an encryption logged again stands while the ground is unchanged
+    StandHead,      \* §5: the ground includes K's head
+    StandFall,      \* §5: the ground includes a held part on the aspect falling here
+    FreshEnc,       \* §5: logged again as a fresh blob ID
+    KnownGround,    \* §4 Deletes: the carrier is read from K's stream, not from what this node holds or sent
+    ReadersOnly,    \* §4 Between readers: no Delete between readers
+    RoleFirst,      \* §4 Role entries first: deletes and logging again wait for K to take this node's role commits
+    SnapClause,     \* §3 established uncovered: a snapshot under S this node does not hold blocks it
+    InvalidBlocks,  \* control: ... counting one this node dropped as invalid (§3: it does not count)
+    FallAny,        \* §5: c judged invalid here counts as a fall whether held valid before or arriving invalid
+    DelRoleView,    \* §4 Role entries first: a delete waits while K's stream shows a role commit this node lacks
     Dups,           \* spec/sync-compaction.md §1 Duplicates: of two entries of one body at K, a delete-key holder deletes the higher
     Cap,            \* K's cap on entries of b and c (x, a role entry, counts toward none); 9: none
-    FullCarrier,    \* spec/sync-judgement.md §3 Deletes: at a source full for S, a carrier it lacks counts as held
-    OwnLog,         \* §3 Own store: an entry covered and dropped leaves the log even where its body stays local
+    FullCarrier,    \* spec/sync-judgement.md §4 Deletes: at a source full for S, a carrier it lacks counts as held
+    OwnLog,         \* §4 Own store: an entry covered and dropped leaves the log even where its body stays local
     KeepB,          \* b is must-hold whatever snapshot covers it
-    MustNoDrop,     \* §3 Own store, Deletes: covered and dropped is a may-hold body only (a must-hold body never is)
+    MustNoDrop,     \* §4 Own store, Deletes: covered and dropped is a may-hold body only (a must-hold body never is)
     XFall,          \* x falls once within the run
-    InvalidKeep,    \* §2 may-hold, §3 Deletes: a body dropped as invalid is never deleted at a peer
-    Fixpoint,       \* §3 Driven by events: judging runs to a fixpoint before acting (FALSE: c's verdict lags a step)
+    InvalidKeep,    \* §3 may-hold, §4 Deletes: a body dropped as invalid is never deleted at a peer
+    Fixpoint,       \* §4 Driven by events: judging runs to a fixpoint before acting (FALSE: c's verdict lags a step)
     MaxRestart,     \* reader restarts
-    StandDurable    \* §4: the stand's state and the deletes seen live in the peer's record, durably
+    StandDurable    \* §5: the stand's state and the deletes seen live in the peer's record, durably
 
 Readers == {"r1", "r2"}
 Bodies == {"b", "c", "x"}
@@ -99,10 +99,10 @@ Init ==
     /\ full = FALSE /\ refused = {} /\ kFull = [r \in Readers |-> FALSE]
     /\ xFell = FALSE /\ cAtK = FALSE /\ vc = [r \in Readers |-> TRUE] /\ nRestart = 0
 
-(* Judgement at r (spec/sync-judgement.md §2). c is valid at r while r holds no x. *)
+(* Judgement at r (spec/sync-judgement.md §3). c is valid at r while r holds no x. *)
 Valid(r) == "x" \notin Held(r) \/ xFell
 Covered(r) == "c" \in Held(r) /\ (IF Fixpoint THEN Valid(r) ELSE vc[r])
-\* covered and dropped (spec/sync-judgement.md §3): a may-hold body under a held valid snapshot
+\* covered and dropped (spec/sync-judgement.md §4): a may-hold body under a held valid snapshot
 CovDrop(r) == Covered(r) /\ (MustNoDrop => ~KeepB)
 UnheldSnap(r) ==
     /\ SnapClause /\ "c" \notin Held(r)
@@ -131,7 +131,7 @@ SetR(r, n) ==
     /\ dropT' = [dropT EXCEPT ![r] = n.dt]
     /\ falls' = [falls EXCEPT ![r] = n.fl]
 
-\* spec/sync-judgement.md §3 Role entries first: K lacks a role commit of r's store that is neither present nor deleted there.
+\* spec/sync-judgement.md §4 Role entries first: K lacks a role commit of r's store that is neither present nor deleted there.
 RoleWait(r) == RoleFirst /\ ~kFull[r] /\ \E e \in store[r] : B(e) = "x" /\ e \notin known[r] /\ e \notin delK[r]
 Counted(s) == Cardinality({e \in s : B(e) # "x"})
 \* an entry leaving K: room grew, K sends full false and pulls S again from the start
@@ -170,7 +170,7 @@ Judge(r) ==
 Fetch(r, e) == e \in known[r] \cap storeK /\ Take(r, e)
 PullR(r, e) == ReadersMeet /\ e \in store[Other(r)] /\ Take(r, e)
 
-(* spec/sync-judgement.md §3 Own store: b covered and dropped under a held valid c leaves r's log. r1 drops it (its own
+(* spec/sync-judgement.md §4 Own store: b covered and dropped under a held valid c leaves r's log. r1 drops it (its own
    tombstone); r2, its author, keeps the body as local data only (spec/sync-compaction.md §1 Own
    bodies: it wrote no cover), so no stream from r2 lists it. *)
 DropB(r) ==
@@ -202,7 +202,7 @@ PullK(r, e) ==
     /\ UNCHANGED <<xFell, vc, nRestart>>
     /\ UNCHANGED <<store, unlog, dropT, falls, known, kHead, againG, againN, enc, tombK, headK, written, badDel, hN, kFull, dlog>>
 
-\* spec/sync-judgement.md §3 Deletes, spec/sync-compaction.md §1 Carriers and Duplicates: r deletes at K an entry K's
+\* spec/sync-judgement.md §4 Deletes, spec/sync-compaction.md §1 Carriers and Duplicates: r deletes at K an entry K's
 \* stream showed, covered by its held valid c once K's stream shows c (the carrier), or the higher
 \* of two entries of one body; signed for K's head as r knows it.
 Delete(r, e) ==
@@ -222,7 +222,7 @@ Delete(r, e) ==
     /\ UNCHANGED <<dropT, falls, known, kHead, againG, againN, enc, headK, written, hN, kFull>>
     /\ UNCHANGED ext
 
-\* spec/sync-judgement.md §4: past a delete at K that does not stand (§3 Neither), r logs d again once per ground.
+\* spec/sync-judgement.md §5: past a delete at K that does not stand (§4 Neither), r logs d again once per ground.
 LogAgain(r, d) ==
     /\ MustHold(r, d)
     /\ d \notin KnownB(r)
@@ -309,7 +309,7 @@ Needed(d) == CASE d = "b" -> KeepB \/ "c" \notin written \/ XLive
              [] d = "c" -> "c" \in written /\ ("x" \notin written \/ (xFell /\ cAtK))
              [] d = "x" -> "x" \in written
 
-\* spec/sync-judgement.md §4: per (reader, body) at most one logging again per change of ground (no loop).
+\* spec/sync-judgement.md §5: per (reader, body) at most one logging again per change of ground (no loop).
 Bounded == \A r \in Readers, d \in Bodies : againN[r][d] <= 1 + headK + falls[r]
 \* the run's bound on encryptions was not what stopped a loop
 NoCap == \A d \in Bodies : enc[d] <= MaxEnc

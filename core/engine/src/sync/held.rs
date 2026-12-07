@@ -304,7 +304,7 @@ impl Engine {
         // after the newest role commit on S's thing from elsewhere: what the
         // re-seal trigger waits on (`complete_pass`); after the loss of its thing was judged:
         // what the lost-access drop waits on (`lost_passed`); a stranded report's re-seal ask
-        // (spec/keys.md §14 Re-seal, spec/permissions.md §4 Stranded): met at a pass's end; an open setting wait on a thing S
+        // (spec/keys.md §14 Re-seal, spec/sync-status.md §4 Stranded): met at a pass's end; an open setting wait on a thing S
         // carries (spec/history.md §3); a link of S's thing owed its finalization
         // (`link_finalize_due`)
         let mut since = self.setting_wants()?.get(s).copied().unwrap_or(0);

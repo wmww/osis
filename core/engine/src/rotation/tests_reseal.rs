@@ -409,7 +409,7 @@ fn w_arrives(lp: &mut LocalPeer, g: Tid, w_commits: &BTreeSet<CommitId>, e_r: &o
     assert!(lp.peers[V].engine.epochs(&g).unwrap().read.is_established(e_r));
 }
 
-// spec/keys.md §17 (Passing on), spec/sync-judgement.md §1, §4 (a fresh encryption: logging
+// spec/keys.md §17 (Passing on), spec/sync-judgement.md §1, §5 (a fresh encryption: logging
 // again, a deposit, a body with no held encryption): V takes R's entry of w through the facade,
 // lacking W. Its fresh encryption of w (`seal_body`, with R's entry as the held blob or with none)
 // is refused, so nothing of w goes under V's newest current epoch, which M holds. Once W arrives
@@ -434,7 +434,7 @@ fn facade_fresh_encryption_withheld_without_the_removal() {
 }
 
 // spec/keys.md §17 (Passing on: the wrap of a blob carrying the part), spec/sync-judgement.md
-// §3 (Own store: a held blob verbatim under a wrap for S): V, lacking W, wraps R's held entry of
+// §4 (Own store: a held blob verbatim under a wrap for S): V, lacking W, wraps R's held entry of
 // w for no unit (`rewrap`); once W arrives it does, under an epoch M lacks.
 #[test]
 fn facade_verbatim_wrap_withheld_without_the_removal() {
@@ -561,7 +561,7 @@ fn cross_thing_copy_content_never_resealed() {
     assert!(!reads(&mut lp, M, g, "w"), "M reads w through V's snapshot");
 }
 
-// spec/keys.md §17 (Passing on), spec/sync-judgement.md §1, §4: A, not knowing W, writes w0
+// spec/keys.md §17 (Passing on), spec/sync-judgement.md §1, §5: A, not knowing W, writes w0
 // under e0 (an epoch M holds, established at V); V opened A's entry of it under e0 and holds
 // e_R, not established. V's fresh encryption of w0 is made (A's section verbatim when given,
 // else sealed: e0 is established at V), and M reads w0 through it as it read A's own entry.

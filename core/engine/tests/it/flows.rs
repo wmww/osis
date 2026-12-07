@@ -1478,7 +1478,7 @@ fn dependent_mint_admin_gets_secrets_before_its_thing() {
 }
 
 // spec/sync-store.md §2 (deposit key): a party that reads only Y, a thing X holds a role on, holds
-// X's public key record (its `keys.0`, spec/permissions.md §4 Public key record) and no key that signs a deposit
+// X's public key record (its `keys.0`, spec/sync-judgement.md §2 Public key record) and no key that signs a deposit
 // under X's unit; X's own reader holds one.
 #[test]
 fn reading_what_a_thing_holds_gives_no_deposit_key() {

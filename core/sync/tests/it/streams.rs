@@ -944,7 +944,7 @@ fn a_refused_join_is_acted_on_in_nothing() {
     assert_eq!(p.sent_by_b(41).len(), pulls, "not joined again");
 }
 
-// spec/sync-opens.md §6 (Positions), spec/sync-judgement.md §3 (`known`): what a source
+// spec/sync-opens.md §6 (Positions), spec/sync-judgement.md §4 (`known`): what a source
 // showed of S lasts while S is a member there or its stop is kept. Closed keeping its stop, S
 // keeps it and, opened again, rejoins from where it stood (not from the start); closed keeping
 // nothing, it goes; a kept stop goes once its connection ends (at the next tick).
@@ -989,7 +989,7 @@ fn a_start_forgets_a_stop_a_crash_left() {
 }
 
 // spec/sync-opens.md §3 (A record keeps),
-// spec/sync-judgement.md §3 (Deletes: judged from `known` alone, connected or not): whether a
+// spec/sync-judgement.md §4 (Deletes: judged from `known` alone, connected or not): whether a
 // source keeps S unread, as it last joined S, lasts with what its stream showed: past its leaving
 // and a restart, moved by a join in the other class, gone with what it showed.
 #[test]
@@ -1142,8 +1142,8 @@ fn a_body_taken_before_is_not_fetched_again() {
 }
 
 // spec/sync-streams.md §4 (Bodies: nor a record or list blob it counts), spec/sync-judgement.md
-// §3 (`known`: what a source shows of one it counts is kept): b counts x (a record blob it opened
-// and dropped, losing to another, spec/permissions.md §4 Logging certificates), so a listing of x and y fetches y
+// §4 (`known`: what a source shows of one it counts is kept): b counts x (a record blob it opened
+// and dropped, losing to another, spec/sync-judgement.md §2 Logging certificates), so a listing of x and y fetches y
 // alone, keeps a's showing of x (x counts while a shows it) and is caught up.
 #[test]
 fn a_counted_record_blob_is_not_fetched_again() {
@@ -1159,7 +1159,7 @@ fn a_counted_record_blob_is_not_fetched_again() {
     assert!(p.b.streams.caught_up(C, &s));
 }
 
-// spec/permissions.md §4 (Logging certificates: a record blob counts while a source shows it, a
+// spec/sync-judgement.md §2 (Logging certificates: a record blob counts while a source shows it, a
 // message showing it in hand included): a message in hand showing x, which b counts and does not
 // fetch, and y, its body owed, shows both before it applies (`Known::shown`), so b's count of x
 // holds while the message waits on y; dropped unapplied (the connection ends), it shows neither.
@@ -1262,7 +1262,7 @@ fn an_owed_body_settles_only_once_taken_under_its_unit() {
     assert!(p.b.store.entry(&s, &x).unwrap().is_some(), "x under S is offered again and taken");
 }
 
-// spec/sync-judgement.md §3 (Asked by ID), spec/sync-streams.md §4 (Want), spec/wire.md §11.2
+// spec/sync-judgement.md §4 (Asked by ID), spec/sync-streams.md §4 (Want), spec/wire.md §11.2
 // (Want): a body held at a peer whose stream shows no entry of it is asked for by commit
 // ID and taken as a fetched entry, recorded as no showing of the peer's; one the peer lacks is
 // answered none and asked no more. Work is per body asked: one ask and one lookup at the peer per
@@ -1853,7 +1853,7 @@ fn a_moved_head_pulls_nothing_anew_over_a_tombstone_refusal() {
     assert_eq!(anew, 0, "a tombstone refusal is no reason to pull S again");
 }
 
-// spec/sync-streams.md §4 (Refused), spec/sync-judgement.md §3: an entry shown again is taken
+// spec/sync-streams.md §4 (Refused), spec/sync-judgement.md §4: an entry shown again is taken
 // unjudged only as held (its wrap and stamp); the same stamp under another wrap is judged and
 // refused, and the held entry stays as it was.
 #[test]
@@ -1898,7 +1898,7 @@ fn a_flood_of_pending_commits_is_bounded_per_peer() {
     assert!(p.a.store.entry(&s, &theirs).unwrap().is_some(), "the other peer's carrier stays");
 }
 
-// spec/sync-judgement.md §3 (Own store: a held blob goes on verbatim), spec/sync-store.md §5 (Peer
+// spec/sync-judgement.md §4 (Own store: a held blob goes on verbatim), spec/sync-store.md §5 (Peer
 // budget: an entry giving nothing held is charged unless stamped): a reader keeps each pulled body
 // opening to a held commit as it came; one that brought something is charged to no one, but
 // unstamped duplicates of what it holds (a peer's fresh encryptions) fill that peer's budget
@@ -2282,7 +2282,7 @@ fn a_lying_source_leaves_nothing_held() {
     assert!((0..50u8).all(|i| p.b.streams.known().refusal(src, &s, &BlobId([i; 32])).is_none()));
 }
 
-// spec/sync-judgement.md §3 (`known`: only of entries held or tombstoned here), hostile source:
+// spec/sync-judgement.md §4 (`known`: only of entries held or tombstoned here), hostile source:
 // one listing n or 10n bodies it never gives, then deleting and refusing them as tombstoned,
 // leaves this side's state the same size: no presence, no deletion seen, no row more in either
 // part (a connection's source rows are the memory part's).

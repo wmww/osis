@@ -37,7 +37,7 @@ pub struct Follow {
     /// peer entry of a blob naming no commit, waits for S).
     awaited: Option<Awaited>,
     /// The units pulled anew (`Store::anew_feed`): a pull anew fetches what is not held, so
-    /// what is held and parked opens again here (spec/sync-judgement.md §3 Dropped bodies: it
+    /// what is held and parked opens again here (spec/sync-judgement.md §4 Dropped bodies: it
     /// opens again each entry its store still holds).
     anew: Option<Feed<Unit>>,
     /// The units read here.
@@ -193,7 +193,7 @@ pub(crate) fn open_entry(engine: &mut Engine, store: &Store, s: &Unit, b: &BlobI
 
 /// `open_entry` of held entry `b` of S opened again: one opening bad now (a blob opened before
 /// its header lists resolved, its prefix then refused; a part checked once its record came) is no
-/// blob of its commit and is not kept (spec/commits.md §4; spec/sync-judgement.md §3 Own store),
+/// blob of its commit and is not kept (spec/commits.md §4; spec/sync-judgement.md §4 Own store),
 /// as a pulled one opening bad never is: it leaves the store with no tombstone.
 fn open_held(engine: &mut Engine, store: &mut Store, s: &Unit, b: &BlobId, wrap: &crate::types::Wrap, bytes: &[u8]) -> Result<Opened> {
     let o = open_entry(engine, store, s, b, wrap, bytes)?;
@@ -327,7 +327,7 @@ impl Carriers {
         // something now takes its entries off their peers' budgets; one that gives nothing any
         // more charges them to the peers that brought them, unless stamped (spec/sync-store.md §5
         // Peer budget), its own entries leaving with no tombstone as a body judged invalid does
-        // (spec/sync-judgement.md §3 Own store), and is let go once none is kept (`release`)
+        // (spec/sync-judgement.md §4 Own store), and is let go once none is kept (`release`)
         match self.gives.as_mut() {
             Some(f) => {
                 for c in f.added() {
@@ -663,7 +663,7 @@ fn open_parked(engine: &mut Engine, store: &mut Store, parked: &mut Parked, cred
 }
 
 /// Opens again every parked entry of S, whatever it awaits (S pulled anew, spec/sync-judgement.md
-/// §3 Dropped bodies: a strong newly reaching a thing whose record is not held, so a held blob's
+/// §4 Dropped bodies: a strong newly reaching a thing whose record is not held, so a held blob's
 /// section of it may give the record now, §1 Sealed sections).
 fn open_parked_of(engine: &mut Engine, store: &mut Store, parked: &mut Parked, creds: &mut Effects<Awaits, Keys>, s: Unit) -> Result<bool> {
     let lo = (s, BlobId([0; 32]));

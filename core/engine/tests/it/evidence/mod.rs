@@ -1,5 +1,5 @@
 //! The evidence derivation (`osis_engine::evidence`, notes/evidence-derivation.md;
-//! spec/permissions.md §4 Evidence of a unit) against held-model `evidence` (`World::req` under `Rule::fixed` less
+//! spec/sync-judgement.md §2 Evidence of a unit) against held-model `evidence` (`World::req` under `Rule::fixed` less
 //! chain stubs: every grant write on a stated path's grants), the oracle: at every step of a
 //! world, for every node's held set and every unit's held entries, under every unit, the
 //! copies the derivation keeps incrementally and computes from scratch equal the model's required
@@ -54,7 +54,7 @@ fn copies_of(w: &World, h: &Set) -> BTreeMap<CopyId<Id, Thing>, Vec<Id>> {
 /// `h` holds some parts of a commit on a thing and not others. The model writes each part of a
 /// commit as an event of its own; no node holds such a set: a commit's grant writes on a thing are
 /// one `roles.0` delta (spec/crdt.md §2: one delta per tid and aspect), and a copy is held whole or
-/// not at all (spec/permissions.md §4 Copies). Not compared.
+/// not at all (spec/sync-judgement.md §2 Copies). Not compared.
 fn splits_a_copy(w: &World, h: &Set) -> bool {
     copies_of(w, h).iter().any(|(c, held)| w.w.part_ids(c.0).filter(|&p| w.on(p) == c.1).count() != held.len())
 }
@@ -105,7 +105,7 @@ impl Driver {
     }
 }
 
-/// The model's evidence of `s`'s bodies over `h` (`rule` less chain stubs: spec/permissions.md §4
+/// The model's evidence of `s`'s bodies over `h` (`rule` less chain stubs: spec/sync-judgement.md §2
 /// Evidence of a unit is its bodies' alone; the engine adds the stubs a unit carries, each
 /// closed over the derivation, in `per_unit/certs.rs`): its parts on things outside the unit, by
 /// (commit, thing).

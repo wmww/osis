@@ -1,4 +1,4 @@
-//! Fall marks (spec/sync-judgement.md §4 Logged again once): per aspect, how many times a held
+//! Fall marks (spec/sync-judgement.md §5 Logged again once): per aspect, how many times a held
 //! part on it has fallen here (turned invalid), durable, so a stand of "logged again once" compares
 //! the mark it was taken at with the mark now and a restart is no change of ground.
 

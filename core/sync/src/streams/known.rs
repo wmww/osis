@@ -1,4 +1,4 @@
-//! What each source holds (spec/sync-judgement.md §3 `known`: its stream showed it, or its
+//! What each source holds (spec/sync-judgement.md §4 `known`: its stream showed it, or its
 //! Applied reported a message carrying it), with what else a source told on its stream: its head
 //! per unit, full, and the refusals it sent (spec/sync-streams.md §4 Full, Refused).
 //!
@@ -215,7 +215,7 @@ impl Known {
     }
 
     /// Whether some source shows `b` present under S: `present`, or a message in hand showing it
-    /// (spec/permissions.md §4 Logging certificates: a record blob counts while one is; a body
+    /// (spec/sync-judgement.md §2 Logging certificates: a record blob counts while one is; a body
     /// taken for it is opened before the message applies).
     pub fn shown(&self, s: &Unit, b: &BlobId) -> bool {
         self.stamps.read(&(*s, *b));

@@ -70,12 +70,8 @@ TABLE = [
     ("spec/permissions.md", "7", "spec/links.md", "2", ["First contact", "Redeem", "redeem", "redeeming", "redeemer", "A redeemer", "A redeemer not joined", "link has ended", "The link has ended", "link's end", "A link's end", "keeps the seed", "writes no other", "A rotation of K", "joined"]),
     ("spec/permissions.md", "7", "spec/links.md", "3", ["Joiner's leave", "joiner's leave", "A joiner's leave", "leave"]),
     ("spec/permissions.md", "7", "spec/links.md", "4", ["Finalized", "finalized", "link finalized", "finalization", "removed node's links", "removed only together", "A removal from S", "seed thing goes", "the seed thing goes", "A joiner that may still hold the seed"]),
-    ("spec/sync-set.md", "4", "spec/links.md", "5", ["Redeeming a locator", "locator", "a locator", "reaches", "Redeeming: a locator", "Redeeming: once the node closure holds a locator"]),
-    ("spec/sync-set.md", "4", "spec/links.md", "2", ["Redeeming", "join", "strongs", "joiner"]),
-    ("spec/sync-set.md", "4", "spec/sync-set.md", "2", ["Nothing else", "nothing else makes a node hold"]),
     # piece 5b: permissions §4 (evidence of a commit) and §5, crypto §4 Foreign, to spec/validity.md
     ("spec/permissions.md", "4", "spec/validity.md", "3", ["Evidence of a commit", "evidence of the commit", "Unjudgeable"]),
-    ("spec/permissions.md", "4", "spec/permissions.md", "4", None),
     ("spec/permissions.md", "5", "spec/validity.md", "1", None),
     ("spec/permissions.md", "5.1", "spec/validity.md", "1.1", ["Lowering", "Rests on", "Grant as restored", "grant as restored", "takes h down", "An end", "grant-class parts"]),
     ("spec/permissions.md", "5.1", "spec/validity.md", "1.2", ["step 1", "Order"]),
@@ -120,6 +116,18 @@ TABLE = [
     ("spec/permissions.md", "3", "spec/keys.md", "10", ["Departures and covering"]),
     ("spec/permissions.md", "3", "spec/keys.md", "11", ["Blocked"]),
     ("spec/permissions.md", "3", "spec/keys.md", "17", ["Passing on"]),
+    # piece 7: permissions §4 into the sync files; sync-judgement §5 (destruction) folded into
+    # spec/history.md §11 and its §2-§4 renumbered after the new §2; sync-set §4 (moved) gone
+    ("spec/permissions.md", "4", "spec/sync-judgement.md", "2", ["Evidence", "evidence of a unit", "evidence of S", "Copies", "copy", "copies", "excerpt", "Logging certificates", "Logging", "certificate", "certificates", "record blob", "record blobs", "Public key record", "public key record", "Current key commits", "current key commits", "key commits", "walk's excerpt"]),
+    ("spec/permissions.md", "4", "spec/sync-set.md", "2", ["Stub", "Stubs", "stub", "Role entries", "role entries", "A hop's removal", "hop's removal"]),
+    ("spec/permissions.md", "4", "spec/sync-status.md", "4", ["Stranded", "stranded", "holder keys", "Holder keys", "authority chain"]),
+    ("spec/sync-judgement.md", "1", "spec/sync-judgement.md", "2", ["Certificate blobs", "certificate blobs", "Readable end", "readable end"]),
+    ("spec/sync-judgement.md", "1", "spec/sync-judgement.md", "1", None),
+    ("spec/sync-judgement.md", "2", "spec/sync-judgement.md", "3", None),
+    ("spec/sync-judgement.md", "3", "spec/sync-judgement.md", "4", None),
+    ("spec/sync-judgement.md", "4", "spec/sync-judgement.md", "5", None),
+    ("spec/sync-judgement.md", "5", "spec/history.md", "11", None),
+    ("spec/sync-set.md", "5", "spec/sync-set.md", "4", None),
 ]
 
 # doc_refs_test.py cites a planted spec file

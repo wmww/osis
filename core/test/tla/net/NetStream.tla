@@ -21,7 +21,7 @@ CONSTANTS
     IncCheck,                       \* a cursor is honoured only on this store's own history
     KeepHistory,                    \* the first append after a start records the incarnation before it, so a restart honours earlier cursors
     ListingDels,                    \* a from-the-start reply carries the deletion events the log still holds
-    Infer,                          \* "literal" (issue) | "knew" (spec/sync-judgement.md §2) | "none" (proposed)
+    Infer,                          \* "literal" (issue) | "knew" (spec/sync-judgement.md §3) | "none" (proposed)
     JoinDurable,                    \* an unfinished join keeps its own position until its last page
     JoinAnswer,                     \* a join of what the server does not share is answered, not an empty
                                     \* success: the member closes keeping nothing (re-found by Join)
@@ -36,7 +36,7 @@ CONSTANTS
     PresReplace,                    \* "whole" | "trimmed": which completed listings replace presence
     ServeHalf,                      \* caught up's serving half: "apply" (the peer pulled to the end and
                                     \* Applied it), "serve" (served to the end, Applied not awaited), "none"
-    Echo                            \* how a server learns what its requester holds (spec/sync-judgement.md §3
+    Echo                            \* how a server learns what its requester holds (spec/sync-judgement.md §4
                                     \* `known`): "stream" (only the requester's own stream shows it: a requester
                                     \* streams back what it took), "applied" (also each Added it sent that the
                                     \* requester reported applied and did not tell refused; a server lists no
@@ -526,7 +526,7 @@ DeletionsArrive ==
          /\ st[y].rec.srv[l] /\ ~inflight[x].on)
         => \A ev \in Dels(st[y]) : EL[ev.e] = l => ev.e \notin st[x].held
 
-\* Presence (spec/sync-judgement.md §3 `known`): caught up with a source, nothing this node holds
+\* Presence (spec/sync-judgement.md §4 `known`): caught up with a source, nothing this node holds
 \* as present there is missing there (the direction that would count a body held elsewhere that
 \* is not). The other direction is a limit: an entry a restored source holds again (deleted at
 \* the original after the backup, its add event compacted away below a cursor read there later)

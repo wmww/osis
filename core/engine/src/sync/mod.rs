@@ -150,7 +150,7 @@ pub enum Opened {
     Bad,
 }
 
-/// One body under a unit (spec/permissions.md §4 Copies): a commit's sync unit body (`on`
+/// One body under a unit (spec/sync-judgement.md §2 Copies): a commit's sync unit body (`on`
 /// none: the shared blob, a per-unit copy, or a header alone), or one of its certificate
 /// copies on a thing outside the sync unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -159,7 +159,7 @@ pub struct BodyId {
     pub on: Option<CopyOf>,
 }
 
-/// A certificate copy of a commit under a unit (spec/permissions.md §4 Copies): its thing,
+/// A certificate copy of a commit under a unit (spec/sync-judgement.md §2 Copies): its thing,
 /// outside the sync unit, and its excerpt. `walk`: the parts a node keeping the unit's thing unread
 /// reads (`Certs::walk`), under the sync roles secret, in a thing unit alone; else S's excerpt where it
 /// holds a part the walk does not read, under a read roles secret (spec/crypto.md §4 Who wraps
@@ -235,7 +235,7 @@ pub struct BodyMeta {
     pub mints: BTreeSet<Tid>,
 }
 
-/// The facts the judgement of one body at one unit reads (spec/sync-judgement.md §2).
+/// The facts the judgement of one body at one unit reads (spec/sync-judgement.md §3).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BodyFacts {
     /// In S's required set.
@@ -248,7 +248,7 @@ pub struct BodyFacts {
     /// commit) or dropped as covered, one at least invalid; a role commit where it gives nothing
     /// held (`Engine::gives`); never one carrying a request in force
     /// (`purge::drops_nothing`). Its entries leave the own store with no tombstone and
-    /// are never deleted at a peer (spec/sync-judgement.md §3 Own store, Deletes).
+    /// are never deleted at a peer (spec/sync-judgement.md §4 Own store, Deletes).
     pub invalid: bool,
     /// A delta of it is kept (before its keep-at-least bound).
     pub kept: bool,
@@ -263,14 +263,14 @@ pub struct BodyFacts {
     pub lasting_header: bool,
 }
 
-/// A must-not-hold condition only the engine judges (spec/sync-judgement.md §2).
+/// A must-not-hold condition only the engine judges (spec/sync-judgement.md §3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MustNot {
     Purged,
 }
 
 /// How a held blob of a commit loses to another of it (`Engine::blob_loses`, spec/sync-judgement.md
-/// §2 Per blob).
+/// §3 Per blob).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Loss {
     /// Fewer unopened sections, or the same under a lower ID: it leaves the own log only.
@@ -312,12 +312,12 @@ pub struct ReadFacts {
     /// Written here by a repair (`Engine::relink`): the blobs it encrypted afresh, never repaired
     /// by way of it (spec/sync-store.md §1 Repair); empty for any other commit.
     pub repair_fresh: Arc<BTreeSet<BlobId>>,
-    /// A role commit or a purge request (spec/sync-judgement.md §3 Role entries first).
+    /// A role commit or a purge request (spec/sync-judgement.md §4 Role entries first).
     pub role: bool,
     /// Snapshots of its aspects stamped later than it that this node does not hold, each with
-    /// whether it was judged invalid (spec/sync-judgement.md §2 established uncovered).
+    /// whether it was judged invalid (spec/sync-judgement.md §3 established uncovered).
     pub later_unheld: Vec<(CommitId, bool)>,
-    /// It counts as never received again (spec/sync-judgement.md §3 Dropped bodies).
+    /// It counts as never received again (spec/sync-judgement.md §4 Dropped bodies).
     pub missing: bool,
 }
 
@@ -927,7 +927,7 @@ impl Engine {
     }
 
     /// Whether this node publishes a `dial.0` entry (a reader can pull from it,
-    /// spec/sync-judgement.md §3 Own store; `publish_dial`: its node root's list keeps it).
+    /// spec/sync-judgement.md §4 Own store; `publish_dial`: its node root's list keeps it).
     pub fn publishes_dial(&mut self) -> Result<bool> {
         let Some(root) = self.core.node_root else { return Ok(false) };
         Ok(self.get_typed(&root, &osis_schema::core_types::DIAL)?.is_some_and(|d| !d.is_empty()))
@@ -952,7 +952,7 @@ impl Engine {
     }
 
     /// Held commit `c`'s `ts` (spec/crdt.md §2.2): a node's own commits in the order it made them,
-    /// the order sync logs what it logs together (spec/sync-judgement.md §3 Own store).
+    /// the order sync logs what it logs together (spec/sync-judgement.md §4 Own store).
     pub fn commit_ts(&mut self, c: &CommitId) -> Option<osis_base::Ts> {
         self.header(c).map(|h| h.ts)
     }

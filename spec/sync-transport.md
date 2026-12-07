@@ -73,4 +73,4 @@ LAN discovery announces nothing stable across networks or meaningful to stranger
   - A client's secret is never sent on another transport.
   - A client whose connection ended dials again with its session id unchanged, sends Auth, and resends each write that had no answer, marking it (spec/wire.md §11.2). A node that no longer remembers it answers that its outcome is unknown.
 - **Client connection**: a connection a node or a local client dials to use another node's client port sends no Prove: it proves nothing, keeps no record and opens nothing (spec/sync-opens.md §2-§3), and its Notifies (kind 29) are the dialer's alone.
-- **Source**: a thing read and written through a node one is a client of: spec/sync-set.md §5.
+- **Source**: a thing read and written through a node one is a client of: spec/sync-set.md §4.

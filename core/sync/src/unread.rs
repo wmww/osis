@@ -57,7 +57,7 @@ impl PartialEq for UnreadCredentials {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Kept {
     /// Its head names no sync key a held secret derives (spec/sync-judgement.md §6; stranded,
-    /// spec/permissions.md §4 Stranded): it keeps no entry of S, and tests those bound to its head for its
+    /// spec/sync-status.md §4 Stranded): it keeps no entry of S, and tests those bound to its head for its
     /// claims.
     pub stranded: bool,
     /// `None` when it shows no sync proof.

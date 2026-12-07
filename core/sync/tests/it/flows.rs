@@ -52,7 +52,7 @@ fn a_removed_reader_asking_two_sources_at_two_heads_goes_quiet() {
     assert_eq!(w.engine(2).get(&t, &osis_base::Ak::new("u:w.0").unwrap()).ok().flatten(), None, "node 2 reads nothing written after its removal");
 }
 
-// spec/sync-judgement.md §3 (own store: what is logged together goes in `ts` order): node 0 writes
+// spec/sync-judgement.md §4 (own store: what is logged together goes in `ts` order): node 0 writes
 // an aspect of t, removes node 2's account from t, and writes other aspects of t (none covering
 // another), all before its sync steps: one sync logs them all under S, in the order made. Enough writes that their commit IDs
 // do not sort in that order (asserted), so logging in ID order fails this.

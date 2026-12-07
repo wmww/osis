@@ -47,7 +47,7 @@
 - Generated constant names: the AK's name segments joined by `_`, upper-cased, the first dropped when every key of the schema shares it, `_V<n>` appended for a version above 0 (`note:last_opened.0` -> `LAST_OPENED`); not injective (`a:b_c.0` and `a_b:c.0`, `x:y.1` and `x:y_v1.0`, keys differing only in tid or markers), so codegen refuses a schema whose names collide (also with `SCHEMA`).
 
 ## Core schema
-Not every node record is an aspect: a node's last sync is its own local record, and stranded reports go over connections (spec/permissions.md §4 Stranded), so neither has a core AK.
+Not every node record is an aspect: a node's last sync is its own local record, and stranded reports go over connections (spec/sync-status.md §4 Stranded), so neither has a core AK.
 
 ## Closures
 Nothing belongs anywhere by its mint admin: an app writes each strong (spec/sync-set.md §2 Minting a thing). A thing may sit in several closures (a spreadsheet cell under both its row and its column).

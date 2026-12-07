@@ -97,7 +97,7 @@ A write is judged by its own path: it falls with that path's removal unless name
 
 ## 2. Evidence in the sync unit
 **Rule: what a reader needs to judge a held commit is in the same unit, a function of what the unit holds now; nothing is logged for its own sake and nothing is kept for a write that left.**
-- **E1.** A unit's evidence is the least set holding, for every body under its unit, the records on its paths and every held grant write on its key hop and path grants, closed over those writes' own paths (spec/permissions.md §4 Evidence of a unit). It includes writes of any validity, so a hostile writer can grow it (spec/sync-judgement.md Evidence is not judged); a closure taking only what could apply leaves a write through an unjoined path pending for good.
+- **E1.** A unit's evidence is the least set holding, for every body under its unit, the records on its paths and every held grant write on its key hop and path grants, closed over those writes' own paths (spec/sync-judgement.md §2 Evidence of a unit). It includes writes of any validity, so a hostile writer can grow it (spec/sync-judgement.md Evidence is not judged); a closure taking only what could apply leaves a write through an unjoined path pending for good.
 - **E2. A function of holdings**, recomputed at every change of the node's holdings or of the unit, never placed once at logging: placed once, copies outlive what needed them, a removal no body needed never arrives, and a thing leaving the unit strands its readers. A commit leaving takes its evidence with it, no tombstone. A lowering is evidence of every commit its verdict reads, not only those it lists.
 - **E3.** A commit under several units has its evidence under each: one blob per distinct set of parts of a (commit, thing), wrapped per unit whose excerpt it is.
 - **E4. A removal's list is in the removal**, whole in every copy. So whoever holds a removal holds what it keeps, and a removal carried far judges as at home. Cost: 32 B per listed commit, carried wherever the removal is evidence. Rejected: per-thing list leaves under the removed-from thing's unit: the removal then arrives where its leaf does not, and every placement rule tried was either logged-once state or kept leaves for good.
@@ -107,8 +107,8 @@ A write is judged by its own path: it falls with that path's removal unless name
 No eager delivery: nothing logs a removal for its own sake.
 - **D1.** Where it is evidence: a node holding R and a body under U whose path uses R's hop logs R's copy under U; it leaves with the last such body.
 - **D2.** With the next key rotation: a rotating writer's keyset carries the lowerings it holds, whole (spec/keys.md §5 Carried lowerings).
-- **D3.** Role changes travel under the holder's own unit and those whose keys open it (spec/permissions.md §4 Evidence of a unit).
-- **D4.** A node that would log by D1 but cannot stamp U deposits the copy; a writer holding it logs its own, and readers judge only what is logged (spec/permissions.md §4 Logging certificates). Rejected: readers judging by unpromoted deposits, or the depositor depositing again while the body stays: each is a per-unit duty by another name.
+- **D3.** Role changes travel under the holder's own unit and those whose keys open it (spec/sync-judgement.md §2 Evidence of a unit).
+- **D4.** A node that would log by D1 but cannot stamp U deposits the copy; a writer holding it logs its own, and readers judge only what is logged (spec/sync-judgement.md §2 Logging certificates). Rejected: readers judging by unpromoted deposits, or the depositor depositing again while the body stays: each is a per-unit duty by another name.
 - **The gap**: a thing no remaining member writes, served only by stores no node holding the removal syncs, shows a removed key's later writes until such a node syncs it: issues/removed-key-writes-show-far.md. spec/overview.md, Threat model allows it (a removal binds the nodes that receive it).
 
 ### What follows

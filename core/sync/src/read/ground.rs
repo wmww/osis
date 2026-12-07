@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use super::Why;
 
-/// The engine's facts about one body at S (spec/sync-judgement.md §2-§3): the facade's
+/// The engine's facts about one body at S (spec/sync-judgement.md §3-§4): the facade's
 /// `BodyFacts` and what the judgement reads beside it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Facts {
@@ -30,13 +30,13 @@ pub struct Facts {
     /// An own commit a repair wrote: the blobs it encrypted afresh, never repaired by way of it
     /// (spec/sync-store.md §1 Repair); empty for any other commit.
     pub repair_fresh: Arc<BTreeSet<BlobId>>,
-    /// A role commit or request (spec/sync-judgement.md §3 Role entries first).
+    /// A role commit or request (spec/sync-judgement.md §4 Role entries first).
     pub role: bool,
     /// Snapshots of the body's aspects stamped later than it that this node does not hold
     /// (forgotten, dropped), each with whether this node judged it invalid (spec/sync-judgement.md
-    /// §2 established uncovered).
+    /// §3 established uncovered).
     pub later_unheld: Vec<(CommitId, bool)>,
-    /// The body counts as never received again (spec/sync-judgement.md §3 Dropped bodies).
+    /// The body counts as never received again (spec/sync-judgement.md §4 Dropped bodies).
     pub missing: bool,
 }
 
@@ -49,7 +49,7 @@ pub struct SrcView {
     pub store: bool,
     /// Its head for S, as its stream last named it.
     pub head: Option<SrcHead>,
-    /// Its stream shows a role commit this node does not hold (spec/sync-judgement.md §3 Role
+    /// Its stream shows a role commit this node does not hold (spec/sync-judgement.md §4 Role
     /// entries first: deletes toward it wait while it does).
     pub role_unheld: bool,
 }
@@ -83,7 +83,7 @@ pub trait Ground {
     /// Entries of a read S in the own store whose commit this node holds, since the last call (all
     /// of them at the first: a start): an entry added or changed, its blob coming to name a
     /// commit (opened or sealed here), or that commit coming to be held. Each is judged under S
-    /// whether or not S carries a body of it (spec/sync-judgement.md §2: one it carries none of is
+    /// whether or not S carries a body of it (spec/sync-judgement.md §3: one it carries none of is
     /// outside the required set). An entry of a commit not held (pending, parked) is not judged:
     /// unjudged blobs are kept within the pending bounds (§1 Unjudged blobs).
     fn entries_added(&mut self) -> Result<Vec<(Unit, BodyId)>>;
@@ -129,16 +129,16 @@ pub trait Ground {
     /// left unfollowed.
     fn holdings_moved(&mut self) -> Vec<Unit>;
     /// No thing of S's sync unit holds a part that may hold a strong as a header only
-    /// (spec/sync-judgement.md §2 outside the required set, §3 Header-only parts): until then
+    /// (spec/sync-judgement.md §3 outside the required set, §4 Header-only parts): until then
     /// nothing is judged outside it.
     fn unit_settled(&mut self, s: &Unit) -> Result<bool>;
     /// A reader can pull S from here: this node publishes a `dial.0` entry, or a connection shares S
-    /// (spec/sync-judgement.md §3 Own store).
+    /// (spec/sync-judgement.md §4 Own store).
     fn pullable(&mut self, s: &Unit) -> Result<bool>;
     /// S's first sync here ended (`Store::first_synced`, spec/sync-streams.md §5; a stamped read),
     /// or S's thing was minted here (nothing to sync first).
     fn first_synced(&mut self, s: &Unit) -> Result<bool>;
-    /// This node may log `c`'s body under S now (`Engine::may_log`, spec/sync-judgement.md §2
+    /// This node may log `c`'s body under S now (`Engine::may_log`, spec/sync-judgement.md §3
     /// Loggable): must-hold only while it may.
     fn may_log(&mut self, s: &Unit, c: &BodyId) -> Result<bool>;
     /// The time (not followed: `Read` follows it through its clock).
@@ -147,7 +147,7 @@ pub trait Ground {
     /// The entries of `c` in this node's own store of S.
     fn own(&mut self, s: &Unit, c: &BodyId) -> Result<Vec<Entry>>;
     /// Whether entry `e` of `c`'s body under S stands as this node's log of it
-    /// (spec/sync-judgement.md §3 Own store: stamped where it writes S): where it holds S's head
+    /// (spec/sync-judgement.md §4 Own store: stamped where it writes S): where it holds S's head
     /// write key, one stamped under that key, own or a peer's alike; anywhere else, any entry
     /// held.
     fn stands(&mut self, s: &Unit, c: &BodyId, e: &Entry) -> Result<bool> {
@@ -175,16 +175,16 @@ pub trait Ground {
     fn blob(&mut self, b: &BlobId) -> Result<Option<BlobInfo>>;
     /// Held blob `b` carries a part that strips here (purged, past its bounds, destroyed, dropped
     /// as covered by a snapshot reaching it; `Engine::strip_of`): must-not-hold wherever it is logged
-    /// (spec/sync-judgement.md §2 per blob), with what a delete of it at a peer waits for.
+    /// (spec/sync-judgement.md §3 per blob), with what a delete of it at a peer waits for.
     fn gone(&mut self, b: &BlobId) -> Option<Strip>;
     /// Held blob `b` loses to `o`, another held blob of its commit, under S (`Engine::blob_loses`,
-    /// spec/sync-judgement.md §2 Per blob); `stands`: whether each may stand as the body's log.
+    /// spec/sync-judgement.md §3 Per blob); `stands`: whether each may stand as the body's log.
     fn loses(&mut self, s: &Unit, b: &BlobId, o: &BlobId, stands: (bool, bool)) -> Result<Option<Loss>>;
     /// Blob `b`, as opened here, carries a part counting as never received here
     /// (`Engine::blob_gives_missing`): fetched, it gives that part.
     fn gives_missing(&mut self, b: &BlobId) -> bool;
     /// `there`, the blobs of `c` held at a place, carry what only a blob carries of its body and
-    /// no purge request reopens it (`Engine::neither`, spec/sync-judgement.md §3 Neither): a delete
+    /// no purge request reopens it (`Engine::neither`, spec/sync-judgement.md §4 Neither): a delete
     /// of it there stands, and nothing of it is relayed there.
     fn neither(&mut self, s: &Unit, c: &BodyId, there: &BTreeSet<BlobId>) -> Result<bool>;
 
@@ -232,7 +232,7 @@ pub trait Ground {
     fn ts(&mut self, c: &CommitId) -> Option<Ts>;
     /// Logs `c`'s body under S in the own store; its blob, or `None` when it cannot be logged here.
     /// Not `fresh`: a held blob of it not tombstoned under S, verbatim under a wrap for S, else a
-    /// fresh encryption. `fresh` (logged again once, spec/sync-judgement.md §4): always a fresh encryption. A fresh
+    /// fresh encryption. `fresh` (logged again once, spec/sync-judgement.md §5): always a fresh encryption. A fresh
     /// encryption is `Engine::seal_body`'s alone, given every held blob of the commit
     /// (spec/keys.md §17 Passing on: refused while it may not be made).
     /// `skip`: entries it replaces, never logged verbatim.
@@ -240,11 +240,11 @@ pub trait Ground {
     /// The entry leaves the own log, its tombstone noting `c`.
     fn drop_own(&mut self, s: &Unit, b: &BlobId, c: &BodyId) -> Result<()>;
     fn lift(&mut self, s: &Unit, b: &BlobId) -> Result<()>;
-    /// Entry `b` of S fetched on `conn` (streams' Fetch, spec/sync-judgement.md §3 Dropped
+    /// Entry `b` of S fetched on `conn` (streams' Fetch, spec/sync-judgement.md §4 Dropped
     /// bodies): a body counting missing again.
     fn fetch(&mut self, conn: ConnId, s: &Unit, b: &BlobId) -> Result<()>;
     /// Commit `c`'s body under S asked for by ID on `conn` (streams' Want, spec/sync-judgement.md
-    /// §3 Asked by ID): a body counting missing.
+    /// §4 Asked by ID): a body counting missing.
     fn want(&mut self, conn: ConnId, s: &Unit, c: &osis_base::CommitId) -> Result<()>;
     /// The Delete of commit blob `b` this node can sign for a source on `head` (`Live::delete_item`):
     /// by the head's write key. `None`: it holds none, and the entry stays there until a writer
@@ -252,7 +252,7 @@ pub trait Ground {
     fn delete_item(&mut self, s: &Unit, head: &SrcHead, b: &BlobId) -> Result<Option<osis_blob::DeleteItem>>;
     /// A Delete of `b` on `conn` (`delete_item`): the request, if one went.
     fn delete(&mut self, conn: ConnId, s: &Unit, head: &SrcHead, b: &BlobId) -> Result<Option<RequestId>>;
-    /// `c`'s body given to the source on `conn`, on `head` (spec/sync-judgement.md §3 At a
+    /// `c`'s body given to the source on `conn`, on `head` (spec/sync-judgement.md §4 At a
     /// source keeping S unread): entry `b` is pulled as it is where `head`'s write key verifies
     /// its stamp, else offered there as a Deposit item of itself (spec/sync-store.md §6 Taking a
     /// stamped entry), signed with `head`'s deposit key. `true`: offered on `conn`. An own deposit
@@ -260,14 +260,14 @@ pub trait Ground {
     fn deposit(&mut self, conn: ConnId, s: &Unit, c: &BodyId, head: &SrcHead, b: &BlobId) -> Result<bool>;
     fn set_stand(&mut self, at: &Source, s: &Unit, c: &BodyId, stand: &Stand) -> Result<()>;
 
-    /// The records S carries as certificates (spec/permissions.md §4 Logging certificates): what
+    /// The records S carries as certificates (spec/sync-judgement.md §2 Logging certificates): what
     /// decides its record blobs.
     fn certificate_records(&mut self, s: &Unit) -> Result<Arc<BTreeSet<Tid>>> {
         let _ = s;
         Ok(Arc::default())
     }
     /// What S carries as certificates that no certificate blob of its rank in the own store
-    /// carries, whoever logged it (spec/permissions.md §4 Logging certificates: the records
+    /// carries, whoever logged it (spec/sync-judgement.md §2 Logging certificates: the records
     /// missing, by rank), and what becomes of each such blob the engine noted under S.
     fn cert_blobs_missing(&mut self, s: &Unit) -> Result<CertBlobsMissing> {
         let _ = s;

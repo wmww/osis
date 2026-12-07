@@ -272,7 +272,7 @@ mod tests {
         let ki = h.aspects.iter().position(|x| x.ak.as_str() == "keys.0").unwrap();
         assert!(!lp.peers[3].engine.core.ix.commits.get(&id).unwrap().valid()[ki], "a may-grant grant's record is invalid");
     }
-    // spec/keys.md §4 Boxes (A `keys.0` delta needs write), spec/permissions.md §4 (Current key commits): a
+    // spec/keys.md §4 Boxes (A `keys.0` delta needs write), spec/sync-judgement.md §2 (Current key commits): a
     // `keys.0` delta's box records ride with the keysets of their roles: a writer recording boxes in `keys.0` without
     // rotating is judged as admin, so its records never become current and every holder
     // keys and public key record carrying the thing's keys stays at its rotations, whatever a
@@ -1199,7 +1199,7 @@ mod close_tests {
     }
 
     // spec/validity.md §3 (Evidence of a commit: every closing part on the holder of each grant
-    // of its path), spec/permissions.md §4 (Copies: S's excerpt, its grant-class parts): X's unit carries G's un-making, G
+    // of its path), spec/sync-judgement.md §2 (Copies: S's excerpt, its grant-class parts): X's unit carries G's un-making, G
     // holding write on X through H (no holder of X, so no public key record of it goes under X):
     // peer 2, reading X alone, judges the write through G after its close invalid. Failed when no
     // closing part was evidence, and when the evidence excerpt left it out.

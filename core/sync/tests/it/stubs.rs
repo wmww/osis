@@ -1,4 +1,4 @@
-//! Stubs in sync (spec/sync-set.md §2 Stubs; spec/permissions.md §4 Stub): a
+//! Stubs in sync (spec/sync-set.md §2 Stubs; spec/sync-set.md §2 Stub): a
 //! unit carries the stubs of what it references but does not carry whole and of the holders on its
 //! chains, logged under its unit by a node holding their role entries; a node reading the unit
 //! holds each stub and follows its role entries from the thing's own units. Node 0 makes every
@@ -119,7 +119,7 @@ fn a_public_thing_referenced_is_read_by_the_referrers_reader() {
 }
 
 // spec/sync-opens.md §4 (Admissible: every thing whose keysets the node holds is tested),
-// spec/permissions.md §4 (A hop's removal): U strongs X; X grants R read; R grants U read, and
+// spec/sync-set.md §2 (A hop's removal): U strongs X; X grants R read; R grants U read, and
 // node 1's account B read, told (node 1 holds R). Node 1 finds X by U and holds none of X's
 // roster, which alone names R: it tries R's claim key there, and reads X (fails with claimants
 // only the holders the role entries held name). R then removes B and U, and node 0 writes X
@@ -297,7 +297,7 @@ fn a_sync_chain_untold_is_kept_by_the_holders_claim() {
     assert_eq!(reads(&mut w, 1, &t0), None, "nothing of T0 read");
 }
 
-// spec/permissions.md §4 (Stub: every holder holds the thing's role entries), spec/sync-set.md §2
+// spec/sync-set.md §2 (Stub: every holder holds the thing's role entries), spec/sync-set.md §2
 // (Own things): node 0 tells node 1's account A of read on T1, strongs T1 from T0, then tells A of
 // sync on T0, which node 1 holds, and grants T1 read on T0, untold. Node 1, keeping T0 by its sync,
 // holds T0's role entries, so T1's grant counts there: it reads T0 through T1.
@@ -336,7 +336,7 @@ fn a_record_weaks_its_mint_admin_where_the_public_holds_a_role() {
 }
 
 // spec/crypto.md §4 (Who wraps under what: a certificate a node keeping the unit unread reads
-// under a sync epoch's roles secret, any other under a read epoch's), spec/permissions.md §4
+// under a sync epoch's roles secret, any other under a read epoch's), spec/sync-set.md §2
 // (Stub): U weaks X, which grants U read and Z write; node 1's account holds sync on U alone.
 // Node 1 keeps U unread and opens U's roster, but not X's stub: it never learns X's roster.
 // Fails where every certificate blob under U's unit is wrapped under the sync roles secret.
@@ -359,7 +359,7 @@ fn a_sync_holder_opens_the_units_roster_but_no_stub() {
 }
 
 // spec/crypto.md §4 (Who wraps under what: a certificate copy carrying any part a store reads
-// goes under a sync epoch's roles secret), spec/permissions.md §4 Public key record: U weaks X, which grants U
+// goes under a sync epoch's roles secret), spec/sync-judgement.md §2 Public key record: U weaks X, which grants U
 // read, and U grants X read, so X's key commit is in
 // U's stub of X and in X's public key record, which a store of U reads.
 // Node 1, holding sync on U alone, holds X's keys. Fails where a copy goes under a read epoch
@@ -381,7 +381,7 @@ fn a_sync_holder_opens_its_holders_key_records_a_stub_also_carries() {
     assert_eq!(w.engine(1).current_keys(&x).unwrap(), keys, "node 1 holds X's key record");
 }
 
-// spec/permissions.md §4 (Copies: no `secrets.0` part is in any excerpt): as above, X's key commit
+// spec/sync-judgement.md §2 (Copies: no `secrets.0` part is in any excerpt): as above, X's key commit
 // carries X's keys, which a store of U reads, and X's boxes. Node 1, holding sync on U alone,
 // holds X's keys but no `secrets.0` part of X. Fails where an excerpt carries a `secrets.0` part.
 #[test]

@@ -1841,7 +1841,7 @@ fn received(p: &mut Peer, bytes: &[u8], blobs: Vec<(osis_base::BlobId, Vec<u8>)>
 }
 
 /// Node `p` receives a package, as node-sync gives it: then each unit it pulled anew
-/// (spec/sync-judgement.md §3 Dropped bodies: a strong newly reaching a thing whose content it
+/// (spec/sync-judgement.md §4 Dropped bodies: a strong newly reaching a thing whose content it
 /// does not hold) or that joined its sync set (spec/sync-streams.md §4 Joining: from the start, a
 /// unit it stopped included, spec/sync-set.md §3 Stopping) lists again every entry its sources
 /// hold: here every pack of the history the node was given (`Peer::given`; later ones arrive in
@@ -1945,7 +1945,7 @@ fn node_checks(p: &mut Peer, played: &Played, o: &Oracle) -> Result<(), String> 
         if p.engine.perm_digest(false) != p.engine.perm_digest(true) {
             return Err(format!("{when}: the permission index differs from its walk from scratch"));
         }
-        // the engine side of the joint property (spec/permissions.md §4 Evidence of a unit)
+        // the engine side of the joint property (spec/sync-judgement.md §2 Evidence of a unit)
         if let Some(d) = p.engine.check_evidence().unwrap() {
             return Err(format!("{when}: evidence: {d}"));
         }
@@ -2837,7 +2837,7 @@ fn orders(played: &Played, held: &[usize], cfg: Cfg, rng: &mut Rng) -> Vec<Vec<u
     out
 }
 
-/// `held` as a first sync fetches it (spec/sync-judgement.md §2): what judging needs, then newest first.
+/// `held` as a first sync fetches it (spec/sync-judgement.md §3): what judging needs, then newest first.
 fn fill_order(played: &Played, held: &[usize]) -> Vec<usize> {
     let mut o = held.to_vec();
     let rank = |i: usize| osis_commit::CommitBlob::decode_stored(&played.packs[i].bytes).map_or(0, |b| osis_engine::per_unit::fetch_order(&b.header));
@@ -3870,7 +3870,7 @@ fn tree_ends_are_fresh_deliveries_plain() {
 
 // spec/overview.md Determinism (: a node's state and its judgment of every
 // write are functions of the data it holds, never of arrival order); spec/commits.md §4, spec/history.md §4 (keep at least), §3 (the setting; for a duration D after replaced), §8, §9; spec/crdt.md §4.6, §4.7, §4.8,
-// §5.7; spec/permissions.md §1, §2, spec/keys.md §13 Rotation duties, spec/permissions.md §4 Evidence of a unit, spec/validity.md §1, §1, §2.3 (addenda), spec/history.md §2: one generator
+// §5.7; spec/permissions.md §1, §2, spec/keys.md §13 Rotation duties, spec/sync-judgement.md §2 Evidence of a unit, spec/validity.md §1, §1, §2.3 (addenda), spec/history.md §2: one generator
 // (`generate`), every node in every order judged by `node_checks` against the node keeping
 // every body and against held-model.
 // At small size (a tenth of large; `OSIS_FULL=1` large).

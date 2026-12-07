@@ -369,7 +369,7 @@ fn a_removed_partys_grant_the_removal_does_not_list_falls_where_it_was_held() {
 }
 
 // spec/sync-set.md §3 Release, spec/history.md §12 A released thing, §10 Invalid,
-// spec/sync-judgement.md §3 Dropped bodies: `a`, past its backdated removal of `b`, mints Y with
+// spec/sync-judgement.md §4 Dropped bodies: `a`, past its backdated removal of `b`, mints Y with
 // admin `t` (the strong to Y on `t`'s `holds.0` and Y's record in one commit) and writes Y's content.
 // Peer 3, given `b`'s removal first, sides with `b`: `a`'s writes are invalid, the pass ends and Y,
 // out of the node closure, is released. Taking `a`'s side then makes the minting's part on `t`
@@ -416,7 +416,7 @@ fn a_thing_released_while_its_minting_was_invalid_comes_back_whole_with_the_side
 }
 
 // spec/commits.md §4 Outside the node closure, spec/history.md §12 What a held thing needs, spec/sync-judgement.md
-// §3 Dropped bodies: `a`, past its backdated removal of `b`, mints W with admin its own account (a
+// §4 Dropped bodies: `a`, past its backdated removal of `b`, mints W with admin its own account (a
 // record valid on either side) with `t`'s strong to it, then writes W's content apart (D). Peer 3,
 // on `b`'s side, holds the minting with its part on `t` dropped while invalid: W is outside its
 // node closure with its minting held, so at the pass end D counts as never received, and W,

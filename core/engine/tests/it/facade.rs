@@ -438,7 +438,7 @@ fn a_record_blob_of_another_prefix_is_bad() {
     assert!(matches!(lp.peers[1].engine.open_entry(&ds, &id, &wrap, &blob, &[], u64::MAX).unwrap(), osis_engine::sync::Opened::Records(_)));
 }
 
-// spec/wire.md §3 (creation record; Record blob), spec/permissions.md §4 Logging certificates;
+// spec/wire.md §3 (creation record; Record blob), spec/sync-judgement.md §2 Logging certificates;
 // spec/commits.md §4 (Pending storage): a record's tid is the hash of its encoding, records go raw
 // in a record blob. A reader of S framing a record blob cannot plant a false record for a thing it
 // names: a record altered to name another mint admin is a record of another tid, and the
@@ -497,7 +497,7 @@ fn a_held_strong_awaits_its_things_record() {
 }
 
 // spec/commits.md §4 (Records: a locator's target being redeemed awaits its record), spec/sync-set.md
-// §5: peer 1 redeems a locator of u, whose record reaches it only in a record blob: learned as the
+// §4: peer 1 redeems a locator of u, whose record reaches it only in a record blob: learned as the
 // blob opens while the locator is followed, and, the blob opened before, once it is followed.
 // Failed with the record kept loose (nothing awaiting it), so the redeemer never learned whose
 // role reaches u.
@@ -700,7 +700,7 @@ fn a_link_followed_enters_alone() {
     assert!(large <= small, "entered: {small} after 2 links, {large} after 20");
 }
 
-// spec/permissions.md §4 (Copies), notes/engine.md (Per-key rows: a follower moves after `follow`
+// spec/sync-judgement.md §2 (Copies), notes/engine.md (Per-key rows: a follower moves after `follow`
 // alone): a commit's bodies are a row refreshed by `Engine::follow`. A follower of a rotation's
 // bodies settled before D exists is due once D's grant makes it a copy under D's unit and
 // `follow` runs, with nothing asking the bodies meanwhile, and reads them as a fresh engine over

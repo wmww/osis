@@ -72,7 +72,7 @@ impl Kept {
 
 impl Engine {
     /// The evidence derivation over the held set, each opened unit a unit of it with its scope
-    /// (spec/permissions.md §4 Evidence of a unit), up to date.
+    /// (spec/sync-judgement.md §2 Evidence of a unit), up to date.
     pub(crate) fn kept_evidence(&mut self) -> Result<Arc<Ev>> {
         self.follow_rows()?;
         let k = &self.core.evidence;

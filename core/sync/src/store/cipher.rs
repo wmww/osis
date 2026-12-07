@@ -113,7 +113,7 @@ impl osis_store::CipherStore for Inner {
 
     /// The engine forgot blob `id`'s commit as never received (a release, lost access): its own
     /// tombstones end, so it is fetched again where present once needed (spec/sync-judgement.md
-    /// §3 Dropped bodies). A verified Delete's tombstone stays.
+    /// §4 Dropped bodies). A verified Delete's tombstone stays.
     fn unreceived(&mut self, id: &BlobId) -> Res<()> {
         let unreceived = |t: &mut Transaction<'_>, env: &mut super::Env<'_>| {
             for s in super::entries::tombed(t, id)? {
@@ -128,7 +128,7 @@ impl osis_store::CipherStore for Inner {
     }
 
     /// S is pulled anew from every source (`N/` marked as a raise is, over a mark of some sources
-    /// only), so the bodies it lacks are fetched again (spec/sync-judgement.md §3 Dropped bodies).
+    /// only), so the bodies it lacks are fetched again (spec/sync-judgement.md §4 Dropped bodies).
     fn refetch(&mut self, s: &crate::types::Unit) -> Res<()> {
         self.engine_tx(|t, env| {
             let mark = rows::anew_key(s);

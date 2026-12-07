@@ -68,7 +68,7 @@ A dispute is a fork of a thing; two sides may live side by side for good. A conc
 - Rejected: the plain rule (never delete on a fork-dependent write) keeps forever all of one side's churn; per field (no deletes on a field a fork-dependent write touched): a purge both sides accept never reaches peers; a neutral view, the parties' own writes only, log again once, one-side covers ungated: loops or loss.
 - Cost, permanent: a delete only one side accepts never reaches peers at these units while the fork lasts.
 - Several forks: k forks make 2^k sides; the rule stays a subset check if each fork-dependent write carries the set of fork picks its validity rests on. Not modelled.
-- Unheld writes: a judgment resting on a write the node does not hold (a strong reference keeping a thing in the sync unit) cannot be checked; it holds only because outside the required set is judged at the end of a complete pass (spec/sync-judgement.md §2), which takes in a strong already logged (Q in the model). A strong nobody logged yet reopens the loss (Q0).
+- Unheld writes: a judgment resting on a write the node does not hold (a strong reference keeping a thing in the sync unit) cannot be checked; it holds only because outside the required set is judged at the end of a complete pass (spec/sync-judgement.md §3), which takes in a strong already logged (Q in the model). A strong nobody logged yet reopens the loss (Q0).
 
 **The forked thing's own units**: issues/forks.md (Storage: every node acts by its own side's head). core/test/tla/sides models one branch per side at each peer over step chains, a store shape that no longer exists.
 - Stuck parts: a part sealed under an epoch a node can never open must not block the commit's other parts (spec/commits.md §4). Not modelled.

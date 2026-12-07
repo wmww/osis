@@ -33,7 +33,7 @@
 //! snapshot covers one part and is valid, a later one of a part covering every earlier one; every
 //! node is honest; the ground
 //! of a body part (its request or snapshot) travels under S with the deletes it causes
-//! (spec/sync-judgement.md §3 Role entries first) when `World::ground_under_s`.
+//! (spec/sync-judgement.md §4 Role entries first) when `World::ground_under_s`.
 use crate::gen::Rng;
 use std::collections::{BTreeMap, BTreeSet};
 

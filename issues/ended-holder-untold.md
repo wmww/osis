@@ -1,5 +1,5 @@
 # An ended holder is never told what ends it
-> Summary: Ends that reach no holder after readable ends (built: spec/sync-judgement.md §1 Readable end): a joined link whose every source refuses its claim is followed for good; and a removal whose givers a role snapshot covers past `ROLE_KEEP` lies under no epoch its holder holds.
+> Summary: Ends that reach no holder after readable ends (built: spec/sync-judgement.md §2 Readable end): a joined link whose every source refuses its claim is followed for good; and a removal whose givers a role snapshot covers past `ROLE_KEEP` lies under no epoch its holder holds.
 > Priority: normal
 > Tags: sync, keys, perm
 

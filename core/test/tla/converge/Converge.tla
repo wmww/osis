@@ -17,7 +17,7 @@
 \* CoverRecord: a body dropped under C stays covered while C is held, purged
 \* replacer or not (today's spec/history.md §5, spec/validity.md §2).
 \* RelogOnce: a reader logs b at s at most twice while b is absent there (the
-\* logged-again-once bound, spec/sync-judgement.md §4, made lenient; FALSE:
+\* logged-again-once bound, spec/sync-judgement.md §5, made lenient; FALSE:
 \* unbounded). InputsFirst: a Delete waits while s shows an input the deleter
 \* lacks (Role entries first, extended to every input the verdict reads).
 \* GroundInputs: any change of a reader's held inputs is a change of ground,

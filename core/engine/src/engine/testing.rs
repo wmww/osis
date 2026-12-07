@@ -47,7 +47,7 @@ impl Engine {
     }
 
     /// Tests only: rotates `roles` of `a` boxing every holder this node would but `skip`, as a
-    /// rotation that left them out (a holder left out of a rotation, spec/permissions.md §4
+    /// rotation that left them out (a holder left out of a rotation, spec/sync-status.md §4
     /// Stranded). The commit made.
     #[doc(hidden)]
     pub fn rotate_leaving_out(&mut self, a: &Tid, roles: &[osis_base::Role], skip: &[Tid]) -> Result<Option<CommitId>> {

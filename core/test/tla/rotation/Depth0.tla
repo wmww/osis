@@ -203,7 +203,7 @@ Judge == "own"
 \* (h's keysets go under l as evidence, wrapped under l's newest epoch); FALSE:
 \* learning is as Vis says
 Follow == FALSE
-\* spec/permissions.md \S 4 Stranded: a node stranded on l (no current epoch
+\* spec/sync-status.md \S 4 Stranded: a node stranded on l (no current epoch
 \* of l whose secret it holds) reading l through holder h reports it
 \* with h's current keysets (its keys.0 commits), so l's writers learn them
 \* (with Follow); FALSE: the report carries none
@@ -633,7 +633,7 @@ LearnPl(x, p) ==
 
 \* x logs dp under unit l: dp is a role entry of dp[2], a holder on l's
 \* chain, so in dp[2]'s stub in l's unit (spec/sync-set.md \S 2 Stubs;
-\* spec/sync-judgement.md \S 2 required set). The stub carries every role
+\* spec/sync-judgement.md \S 3 required set). The stub carries every role
 \* entry of dp[2]; the model logs only the removals of authors of epochs of l,
 \* the ones a judgement under l reads (the rest only add states)
 LogAtOK(x, dp, l) ==

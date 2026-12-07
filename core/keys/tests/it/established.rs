@@ -94,7 +94,7 @@ impl World {
     }
 }
 
-// spec/keys.md §9 Established and current (Established; History box): history boxes of established secrets only, notes/representation.md; interim (steps: a step waits on its rotations), spec/permissions.md §4 (Stranded), spec/keys.md §14 Re-seal; TLC R9: a1
+// spec/keys.md §9 Established and current (Established; History box): history boxes of established secrets only, notes/representation.md; interim (steps: a step waits on its rotations), spec/sync-status.md §4 (Stranded), spec/keys.md §14 Re-seal; TLC R9: a1
 // re-seals a2 at e1 before e1's commit reaches a2. a2 holds e1's secret but not the removal: it
 // boxes e1 nowhere (re-seal, grant, history box), so m1 opens nothing of e1 through a2's fork.
 #[test]

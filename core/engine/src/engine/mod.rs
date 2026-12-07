@@ -147,7 +147,7 @@ pub struct Dropped {
     /// that superseded it (the lane's carriers once its commit is forgotten). Never stored:
     /// memory commits are not.
     pub superseded_by: BTreeSet<CommitId>,
-    /// A part dropped as covered that its blobs drop too (spec/sync-judgement.md §2 Per blob,
+    /// A part dropped as covered that its blobs drop too (spec/sync-judgement.md §3 Per blob,
     /// `sync::bodies::strips`): set, for good, by the purge-on-replace re-judge of its aspect
     /// (`retention::replace::settle_none`) once a held valid snapshot reaches it by its tables
     /// while a setting purges on replace, or by a purge request standing on it
@@ -586,7 +586,7 @@ indexes! {
     /// The certificate blobs sealed here per unit, each with what it carries
     /// (`sync::certblobs`).
     pub cert_blobs: JMap<crate::sync::Unit, Arc<crate::sync::CertBlobs>>,
-    /// Fall marks per aspect (`sync::falls`, spec/sync-judgement.md §4): a count of events, not
+    /// Fall marks per aspect (`sync::falls`, spec/sync-judgement.md §5): a count of events, not
     /// derived from the commits held, so no rebuild compares it.
     pub falls: JMap<(Tid, Ak), u64>,
     /// Self-removals waiting to be held elsewhere (`sync::held`).
@@ -1644,7 +1644,7 @@ impl Core {
     /// held, and forgetting keeps that commit known while a part of it may still bring the thing
     /// in), nor is before the pass in flight ends (content waiting on it counts as never received
     /// once that pass ends, spec/commits.md §4 Outside the node closure) unless it is forgotten
-    /// sooner (a release, lost access), so `t` is `brought` until then (spec/sync-judgement.md §3
+    /// sooner (a release, lost access), so `t` is `brought` until then (spec/sync-judgement.md §4
     /// Dropped bodies). Not judged on the arriving commit: a minting needs no authority, and any
     /// writer may mint a held thing again; one held already brings nothing.
     pub(crate) fn note_brought(&mut self, t: Tid) {

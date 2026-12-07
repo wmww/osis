@@ -1,5 +1,5 @@
 //! The store per unit (spec/sync-store.md §5-§6, spec/sync-streams.md §3, spec/sync-deposits.md
-//! §2, spec/sync-judgement.md §4 stand state).
+//! §2, spec/sync-judgement.md §5 stand state).
 //!
 //! One store of ciphertext per node for every unit it holds, read and kept unread alike:
 //! entries (wrap or filler, stamp, deposited flag), tombstones, blob bytes once per node, the
@@ -75,7 +75,7 @@ pub(crate) const TOMB_OVERHEAD: u64 = 128;
 const PAGE: usize = 256;
 
 /// The record row tags this module owns: a source's stand of "logged again once", and the
-/// deletes seen there (spec/sync-judgement.md §4).
+/// deletes seen there (spec/sync-judgement.md §5).
 use rows::tag::{ROOM_AT, SEEN, STAND};
 
 /// The local policy the caps apply (`caps^.0`, spec/data-model.md §9; spec/sync-store.md §5-§6):
@@ -134,7 +134,7 @@ impl Policy {
     }
 }
 
-/// A source's stand of "logged again once" for one body (spec/sync-judgement.md §4): the
+/// A source's stand of "logged again once" for one body (spec/sync-judgement.md §5): the
 /// encryption logged again and the ground it was logged at: the source's head and the body's fall
 /// mark (`Engine::fall_mark`, summed over its aspects). Kept in the source's record,
 /// durably, until `at` is `TOMBSTONE_LIFETIME` old; toward a peer with no record, in memory
@@ -1091,7 +1091,7 @@ impl Store {
         })
     }
 
-    /// Drops entry `b` of S by this node's own judgement (spec/sync-judgement.md §3 Own store),
+    /// Drops entry `b` of S by this node's own judgement (spec/sync-judgement.md §4 Own store),
     /// leaving a tombstone with `note` (what the entry was). Whether it was held.
     pub fn drop_entry(&mut self, s: &Unit, b: &BlobId, note: Vec<u8>) -> Result<bool> {
         let mut g = self.lock();
@@ -1108,7 +1108,7 @@ impl Store {
         g.write_in(memory, |t, env| entries::remove(t, env, s, b, Removal::Untombed))
     }
 
-    /// Ends S's tombstone of `b` (spec/sync-judgement.md §4: a part counting missing again lifts
+    /// Ends S's tombstone of `b` (spec/sync-judgement.md §5: a part counting missing again lifts
     /// this node's own tombstones). Whether there was one.
     pub fn lift_tombstone(&mut self, s: &Unit, b: &BlobId) -> Result<bool> {
         let mut g = self.lock();
@@ -1750,7 +1750,7 @@ impl Store {
         Ok(())
     }
 
-    // What a source's record keeps for `read` (spec/sync-judgement.md §4)
+    // What a source's record keeps for `read` (spec/sync-judgement.md §5)
 
     /// Writes (or with `None` removes) the row `src` keeps of S in its own part, written at `at`:
     /// it ages out after `TOMBSTONE_LIFETIME` (`settle_at`).
@@ -1768,7 +1768,7 @@ impl Store {
         self.lock().read_in(source::home(src), |t, _| Ok(source::get(t, src, tag, s, key)?))
     }
 
-    /// The stand of "logged again once" for `body` at `src` (spec/sync-judgement.md §4).
+    /// The stand of "logged again once" for `body` at `src` (spec/sync-judgement.md §5).
     pub fn stand(&self, src: Source, s: &Unit, body: &[u8]) -> Result<Option<Stand>> {
         self.source_get(src, s, STAND, body)?.map(|v| Stand::decode(&v)).transpose()
     }
@@ -1777,7 +1777,7 @@ impl Store {
         self.source_put(src, s, STAND, body, stand.map(|x| (x.at, x.encode())))
     }
 
-    /// This node saw entry `b` of S deleted at `src`, now (spec/sync-judgement.md §3 Neither).
+    /// This node saw entry `b` of S deleted at `src`, now (spec/sync-judgement.md §4 Neither).
     pub fn saw_deleted(&mut self, src: Source, s: &Unit, b: &BlobId) -> Result<()> {
         let now = self.lock().now;
         self.source_put(src, s, SEEN, &b.0, Some((now, now.0.to_be_bytes().to_vec())))?;

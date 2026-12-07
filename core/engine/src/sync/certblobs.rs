@@ -3,7 +3,7 @@
 //! carries, each sealed as one blob of all the unit carries, and taken when one opens. Each one
 //! sealed here or opened from a peer is kept per unit with what it carries (`CERT_BLOBS` rows: one
 //! per blob), so read knows what its own store and its sources carry across
-//! a restart, whoever logged it (spec/permissions.md §4 Logging certificates: a record blob logged by any node counts).
+//! a restart, whoever logged it (spec/sync-judgement.md §2 Logging certificates: a record blob logged by any node counts).
 
 use crate::sync::Unit;
 use super::Wrap;
@@ -25,7 +25,7 @@ pub(crate) const CERT_BLOBS: &[u8] = b"cb/";
 pub struct CertBlob {
     pub tids: BTreeSet<Tid>,
     /// The epoch its wrap is under (sealed here: its certificate epoch; opened: the one a held secret opened
-    /// it by), whose certificate epoch's records it counts for (spec/permissions.md §4 Logging certificates).
+    /// it by), whose certificate epoch's records it counts for (spec/sync-judgement.md §2 Logging certificates).
     pub under: Option<osis_crypto::Epoch>,
 }
 
@@ -202,12 +202,12 @@ impl CertRecords {
 }
 
 impl Engine {
-    /// The records unit `s` carries as certificates (spec/permissions.md §4 Logging certificates): those its
+    /// The records unit `s` carries as certificates (spec/sync-judgement.md §2 Logging certificates): those its
     /// certificates name (`certified_records`) whose `created.0` no body there carries (only `s`'s
     /// thing's own, minted by no commit giving it epochs, `minted_unrotated`, at or above the
     /// seal floor, `minted_above_floor`, is so carried) or that its role entries' evidence names (`Certs::role_records`: a
     /// holder of the stub takes role entries alone), held here; of a kept unit, none its thing's
-    /// walk reads (its thing unit carries those, spec/permissions.md §4 Copies). A read of the
+    /// walk reads (its thing unit carries those, spec/sync-judgement.md §2 Copies). A read of the
     /// rows of `s` alone (and of a kept unit's thing unit's walk).
     pub fn certificate_records(&mut self, s: &Unit) -> Result<Arc<BTreeSet<Tid>>> {
         self.follow_cert_records()?;
@@ -224,7 +224,7 @@ impl Engine {
     }
 
     /// The records `s` carries as certificates (`certificate_records`) by certificate epoch (spec/crypto.md §4
-    /// Who wraps under what; spec/permissions.md §4 Logging certificates: one record blob per
+    /// Who wraps under what; spec/sync-judgement.md §2 Logging certificates: one record blob per
     /// certificate epoch), each at its certificate epoch at `s`'s thing as its
     /// record blob is wrapped there (`cert_wrap_under`: a sync epoch for one a node keeping the
     /// thing unread reads, else a read epoch), a record of no certificate epoch here (no epoch to wrap under)
@@ -341,7 +341,7 @@ impl Engine {
     /// Whether no held minting of `x` gives it epochs: its own-secrets rotation carrying its record
     /// (spec/keys.md §13 Rotation duties) is wrapped under the derived epoch it supersedes (spec/crypto.md
     /// §4), so it carries the record to that epoch's holders alone and counts as no carrier
-    /// (spec/permissions.md §4 Logging certificates).
+    /// (spec/sync-judgement.md §2 Logging certificates).
     fn minted_unrotated(&self, x: &Tid) -> bool {
         let Ok(secrets) = osis_base::Ak::new("secrets.0") else { return true };
         !self.core.mintings(x).any(|(c, _)| self.core.ix.commits.get(&c).is_some_and(|m| m.aspect(x, &secrets).is_some()))
@@ -360,7 +360,7 @@ impl Engine {
     }
 
     /// Whether `b` is a certificate blob noted under `s`: what it carries is known here, held in
-    /// the own store or shown at a source (spec/permissions.md §4 Logging certificates: it counts).
+    /// the own store or shown at a source (spec/sync-judgement.md §2 Logging certificates: it counts).
     pub fn cert_blob_noted(&self, s: &Unit, b: &BlobId) -> bool {
         self.core.ix.cert_blobs.get(s).is_some_and(|m| m.contains_key(b))
     }

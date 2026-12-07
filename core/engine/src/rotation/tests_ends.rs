@@ -1,4 +1,4 @@
-//! Readable ends (spec/sync-judgement.md §1 Certificate blobs; notes/convergence-design.md,
+//! Readable ends (spec/sync-judgement.md §2 Certificate blobs; notes/convergence-design.md,
 //! Routes): every write deciding a holder's grant goes under the holder's thing unit wrapped
 //! under an epoch the holder holds, as its body or as its readable end
 //! (`Engine::readable_end`).
@@ -113,7 +113,7 @@ fn unreached(seed: u64) -> (Vec<(usize, CommitId)>, usize) {
     (out, checked)
 }
 
-// Randomized differential (spec/sync-judgement.md §1 Certificate blobs, the readable end; the
+// Randomized differential (spec/sync-judgement.md §2 Certificate blobs, the readable end; the
 // invariant at `Engine::readable_end`): over random histories of grants, may-grant grants,
 // removals with their rotation and alone, rotations and partial syncs, peer 0, holding every
 // commit, wraps each write deciding a holder's grant (writing it, or the grant of a thing that
@@ -173,7 +173,7 @@ fn a_readable_end_logged_after_a_close_moves_the_ending_mark() {
     assert_ne!(lp.peers[0].engine.ending_marks(&s).unwrap(), all, "and what every ending mark reads");
 }
 
-// spec/sync-judgement.md §1 (Readable end: only where the body lies under an epoch its
+// spec/sync-judgement.md §2 (Readable end: only where the body lies under an epoch its
 // certificate epoch does not reach): peer 0 grants peer 1 read on `g`, then removes it with its
 // rotation, whose evidence holds the grant: the grant's certificate epoch becomes the removal's
 // wrap, newer than the epoch the grant lies under, which every holder of it holds. The grant

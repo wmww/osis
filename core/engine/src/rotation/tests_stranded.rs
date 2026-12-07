@@ -1,4 +1,4 @@
-//! Stranded reports at the receiver (spec/permissions.md §4 Stranded, spec/keys.md §14 Re-seal): the holder
+//! Stranded reports at the receiver (spec/sync-status.md §4 Stranded, spec/keys.md §14 Re-seal): the holder
 //! keys a report brings are taken along the holder's authority chain alone, and the re-seal it
 //! asks for writes only what differs.
 
@@ -31,7 +31,7 @@ fn ids_of(keys: &osis_blob::Certificates) -> Vec<CommitId> {
     keys.commits.iter().map(|v| osis_commit::CommitBlob::decode(&osis_base::encode(v)).unwrap().id()).collect()
 }
 
-// spec/permissions.md §4 (stranded), spec/keys.md §12 (Reported): the receiver takes the holder
+// spec/sync-status.md §4 (stranded), spec/keys.md §12 (Reported): the receiver takes the holder
 // keys as evidence; a node gone from the holder learns its keyset only so. T rotates
 // unseen by peer 0; the holder keys of T from peer 2 bring T's new keyset to peer 0.
 #[test]
@@ -45,7 +45,7 @@ fn holder_keys_bring_the_holders_new_keyset() {
     assert!(lp.peers[0].engine.current_keys(&t).unwrap().contains(&k), "T's new keyset taken");
 }
 
-// spec/permissions.md §4 (stranded), spec/wire.md §9 Holder keys: a receiver that knows nothing
+// spec/sync-status.md §4 (stranded), spec/wire.md §9 Holder keys: a receiver that knows nothing
 // of the holder takes its keys (a stranger granting from outside): the chain grows as each record
 // is learned, and the steps placing the keys a chain commit lists (its signer's) come with it.
 // Peer 1, apart from peer 0, takes the keys of a thing peer 0's node minted.
@@ -63,7 +63,7 @@ fn holder_keys_reach_a_receiver_knowing_nothing_of_the_chain() {
     assert_eq!(lp.peers[1].engine.current_keys(&t).unwrap(), lp.peers[0].engine.current_keys(&t).unwrap(), "T's keys taken");
 }
 
-// spec/permissions.md §4 (stranded): nothing off the holder's authority chain is taken (peer
+// spec/sync-status.md §4 (stranded): nothing off the holder's authority chain is taken (peer
 // input never causes unbounded storage, spec/sync.md §2 Bounded input). A report naming T that
 // carries the role commits and record of X (and the step of X's mint admin, on T's chain too), an independent thing of peer 2's peer 0 never saw, leaves peer 0
 // none of them; X's keys named under X itself are taken only as a holder's (X holds nothing).
@@ -81,7 +81,7 @@ fn holder_keys_take_nothing_off_the_chain() {
     assert!(!lp.peers[0].engine.knows(&x), "X's record not kept");
 }
 
-// spec/keys.md §14 (Re-seal), spec/permissions.md §4 (stranded): a re-seal a Stranded message asks for writes
+// spec/keys.md §14 (Re-seal), spec/sync-status.md §4 (stranded): a re-seal a Stranded message asks for writes
 // the holder's boxes at every current epoch held, unless each is as Seal gives it: the asked re-seal writes only where a box is missing or
 // differs from the one Seal gives now, so asking again changes nothing once met.
 #[test]
@@ -95,7 +95,7 @@ fn an_asked_reseal_writes_only_what_differs() {
     assert_eq!(ask(&mut lp), 0, "met: nothing more");
 }
 
-// spec/permissions.md §4 (stranded): no grant write of anything off the chain. Peer 0 knows X, a
+// spec/sync-status.md §4 (stranded): no grant write of anything off the chain. Peer 0 knows X, a
 // independent thing of peer 2's on no path to T; a report naming T that carries a later grant on X leaves
 // peer 0 without it.
 #[test]
@@ -124,7 +124,7 @@ fn report_and_pass(lp: &mut LocalPeer, g: Tid, m: Tid) {
     lp.peers[0].engine.reseal_run(&g).unwrap();
 }
 
-// spec/keys.md §14 (Re-seal: none to a holder whose grant it may finalize), spec/permissions.md §4 (stranded):
+// spec/keys.md §14 (Re-seal: none to a holder whose grant it may finalize), spec/sync-status.md §4 (stranded):
 // an ask of a holder whose grant ended goes with the finalize the pass end writes, unmet.
 #[test]
 fn an_ended_holders_ask_goes_with_its_finalize() {
@@ -135,7 +135,7 @@ fn an_ended_holders_ask_goes_with_its_finalize() {
     assert_eq!(asks(&mut lp, g), Vec::new(), "its ask gone");
 }
 
-// spec/permissions.md §4 (stranded): an ask met is kept while its holder is current (the same
+// spec/sync-status.md §4 (stranded): an ask met is kept while its holder is current (the same
 // report asks nothing more), and goes once the holder is removed: asks are bounded by the current
 // holders, not by every holder there was.
 #[test]

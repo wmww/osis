@@ -68,7 +68,7 @@ fn pull(lp: &mut LocalPeer) -> bool {
 }
 
 // spec/commits.md §4 Outside the node closure (carried while the node cannot judge the thing's
-// sync units), spec/sync-judgement.md §3: writer peer 2 (granted write on X by peer 0)
+// sync units), spec/sync-judgement.md §4: writer peer 2 (granted write on X by peer 0)
 // makes M (mints W with admin X and X's strong to it, content on W) and D (more content on W). Peer 1
 // takes M and D before peer 2's chain and grant: both pend whole (W's record unknown), kept across
 // a pass end, and apply whole once the grant comes.
@@ -119,7 +119,7 @@ fn a_minting_before_its_authors_grant_waits_whole_across_a_pass_end() {
     }
 }
 
-// spec/commits.md §4 Outside the node closure, spec/sync-judgement.md §3 Dropped bodies: M mints W
+// spec/commits.md §4 Outside the node closure, spec/sync-judgement.md §4 Dropped bodies: M mints W
 // with X's strong to it and content; D writes W. Peer 1 takes M without its part on X and D: W
 // stays outside, and with M held it judges W in no unit it syncs, so at the pass end both
 // contents count as never received. M's missing part keeps its header and W's record, so M
@@ -369,7 +369,7 @@ fn a_waiting_part_goes_at_its_expiry_ticked_or_not() {
     }
 }
 
-// spec/sync-set.md §5, spec/history.md §12 What a held thing needs: a locator's target and the
+// spec/sync-set.md §4, spec/history.md §12 What a held thing needs: a locator's target and the
 // chain it was found with are kept, and the target wanted, until the locator is let go. Peer 1 redeems a locator of D (minted with X),
 // found within X. X's record arrives and a pass ends: X stays, as does the target, though nothing
 // held needs either, and D is still wanted; the locator let go, both go at the next pass end.

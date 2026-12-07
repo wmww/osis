@@ -5,7 +5,7 @@
 Principle: a node seals to holder H only by reading a thing H holds a role on, whose unit carries H's keys and keeps them current. Keys handed over by hand (`Osis::keys`, `Osis::grant_keys`) are the one other channel, an explicit user act: pairing uses it, and a single-use link bootstraps the rest (redeeming it gives the redeemer a role on the link's thing, so each side then reads something the other holds a role on). Core knows no profile, account or contact.
 
 ### Carriage
-- T's unit carries the public key record of every holder on T's roster (spec/permissions.md §4 Public key record), with its evidence and carried lowerings. Only direct holders: B holding through K travels under K's unit, not T's.
+- T's unit carries the public key record of every holder on T's roster (spec/sync-judgement.md §2 Public key record), with its evidence and carried lowerings. Only direct holders: B holding through K travels under K's unit, not T's.
 - A node reading T that holds a holder's newer `keys.0` logs it under T. When holder M rotates, the rotator also re-keys what M holds write or admin on (spec/keys.md §11 Encrypting under).
 - **References decide what syncs, not roles**: a node with read on P but no reference to P in anything it syncs gets nothing, and `grant` refuses P's holders. A weak to P brings P's stub, whose unit the node follows, so P's holders' keys stay current there too.
 - Only an actor holds a role, and an actor publishes a KEM key in every keyset (spec/keys.md §1 Actors, Published KEM keys), so a granter can seal to any role of a holder whose keys it holds; a grant to a thing that is no actor is refused.
