@@ -150,12 +150,14 @@ instances=(
   "forkfilter rotation ForkFilter FF_nobox.cfg fail:NoTake"       # negative control: a grant not dropped for the keyset it boxes at: the other side re-seals the thief
   "forkfilter rotation ForkFilter FF_nobind.cfg fail:Readable"    # negative control: a write not dropped for the epoch it names: it counts where nobody reads it
   "forkfilter rotation ForkFilter FF_switch_own.cfg fail:NoLeak"  # negative control: a node's own epochs kept across a switch: its old side's writes go to the thief
-  "forkseed rotation ForkSeed FS_seeds_TRUE.cfg fail:NoLeak"   # notes/forks-principle.md: negative control: only the trust set's seeds excluded: an indirect fight's other side re-seals its holder into this side's epoch
-  "forkseed rotation ForkSeed FS_contested_TRUE.cfg fail:Shared" # negative control: side-dependent lowerings on any hop: a writer's pre-side epoch made knowing a race lowering vanishes
-  "forkseed rotation ForkSeed FS_unapplied_FALSE.cfg fail:Shared" # negative control: every unapplied lowering, no fight: the plain race excludes pre-side writes
-  "forkseed rotation ForkSeed FS_pernode_TRUE.cfg fail:NoLeak"  # finding: fights found per node (r2 no fight at side p): side p re-seals P into side z's epoch
-  "forkseed rotation ForkSeed FS_reader_TRUE.cfg fail:NoLeak"   # finding: spec carried lowerings (X a reader): a left-out cause the other side holds unapplied lets it re-seal Q
-  "forkseed rotation ForkSeed FS_open_TRUE.cfg fail:NoLeak"     # finding: a write under an excluded epoch is opened by its boxed holders and passed on
+  "forkseed rotation ForkSeed FS_pernode.cfg fail:NoLeak"       # notes/forks-principle.md: negative control: F by main's probes (r2 no fight at side p): side p re-seals P into side z's epoch
+  "forkseed rotation ForkSeed FS_reader.cfg fail:NoLeak"        # negative control: a left-out record stands only where its cause does: the other side re-seals Q
+  "forkseed rotation ForkSeed FS_post_norec.cfg fail:NoTake"    # negative control: a grant leaving X out records nothing: the other side re-seals the thief
+  "forkseed rotation ForkSeed FS_post_nostale.cfg fail:NoLeak"  # negative control: Stale ignores an excluded box: a write under the shared epoch reaches the removed party
+  "forkseed rotation ForkSeed FS_preout_noleft.cfg fail:NoLeak" # negative control: X left out with nothing recorded does not block: a re-seal into the shared epoch, history to the other side
+  "forkseed rotation ForkSeed FS_store_drop.cfg fail:Served"    # negative control: a no-order store drops what it excludes
+  "forkseed rotation ForkSeed FS_seeds.cfg fail:NoLeak"         # negative control: only the trust set's seeds excluded
+  "forkseed rotation ForkSeed FS_unapplied.cfg fail:Shared"     # negative control: every unapplied lowering, no fight: the plain race excludes pre-side writes
   "forkdepth rotation ForkDepth FD_fork_u.cfg pass"       # ... with an unprompted rotation of U per side
   "forkdepth rotation ForkDepth FD_fork_t.cfg pass"       # ... of T per side
   "forkdepth rotation ForkDepth FD_race_drop.cfg fail:NoLeak"     # negative control: a foreign keyset held invalid above (its list passes nothing on): the writer seals U at the removed party's keyset
