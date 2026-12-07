@@ -5,7 +5,7 @@
 - `davit-conv-incarnation-review`: review and gate of convergence piece 4 (979adcebec); restores fail 4 of 7 differential seeds with or without it: to explain.
 - `davit-integrity2`: fork piece 2's second half (causes as names; key access only with the boxes; one change). First half reviewed and landed. The fork proposal (notes/forks-principle.md) is with Tess; pieces 3+ wait on her go.
 - `davit-conv-ends3`: building readable ends (redesign 5c96eedee6; prototype branch `davit-conv-ends2`, delete once landed).
-- `davit-untested`: rules no test catches (issues/untested-rules.md), crates outside fork, keys left-out and convergence areas.
+- `davit-untested-review`: review and gate of the untested-rules sweep (tests added; bound checks deleted as redundant: verify each on every hostile path).
 - `davit-conv-routes`: convergence piece 5 (routes: any write ending a holder's grant served to it; closes issues/ended-holder-untold.md).
 
 ## Pending
