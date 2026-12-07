@@ -117,7 +117,7 @@ fn a_paired_node_enters_the_profile() {
     }
 }
 
-// spec/sync-set.md §4, spec/sync-store.md §5: a locator's redemption is durable, and the store is
+// spec/sync-set.md §4 Redeeming a locator, spec/sync-store.md §5: a locator's redemption is durable, and the store is
 // the truth after a crash. Alice grants Bob read on T and tells him; while Bob's node redeems the
 // locator it loses power at one of its next durable writes (its strong among them) and restarts
 // in place. It redeems on from what its store holds and reads T, whichever write the crash took.

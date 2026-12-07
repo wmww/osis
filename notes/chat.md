@@ -36,7 +36,7 @@ osis-chat holds only what every chat reader or writer must do alike for chat to 
 - `since`/`cursor`, `Cursor`: reading by arrival, which no osis listing orders by (the CLI's `read --after`, `watch --after`). A cursor is its reader's own, so this is a helper, not a shared rule, kept beside its sim tests.
 - `send`, `message_purge_by`: a message is purgeable as `chat:settings^.0` says; a writer skipping it would let others erase what the chat keeps, or keep what it lets them erase.
 - `schema::Message::reply`: a reply id another writer chose is no reply unless it names a commit.
-- `relay`: a node of another account carries a chat only with sync on the chat and on each working link's K together (a joiner redeems where K syncs, spec/permissions.md §7); one grant without the other leaves joiners unable to reach the chat. A link made later needs `relay` again.
+- `relay`: a node of another account carries a chat only with sync on the chat and on each working link's K together (a joiner redeems where K syncs, spec/permissions.md §7 Redeem); one grant without the other leaves joiners unable to reach the chat. A link made later needs `relay` again.
 Not here, on purpose: wrappers over one osis call (grant, `set_role`, `make_link`, `fire`, `on_fire`, `on_diagnostic`, delete, purge by author, `commit(id)`, `versions`, the timer, resend), chat copies of osis types, a list of chats (the query API, issues/api-deferred.md). Ids stay `string` in the schema, parsed as `CommitId` (a schema type for a commit id is a core change for one use); the name stays in `chat:settings^.0`, not `name.0`, as only admins rename.
 
 ## Left out

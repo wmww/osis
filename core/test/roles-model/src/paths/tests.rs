@@ -1871,7 +1871,7 @@ fn a_self_removal_lowers_in_every_component() {
     assert!(!timed(Kind::set(Z, Role::Read)));
 }
 
-/// spec/permissions.md §7, a link: L, timed with the flag, grants; its `until` passing and the
+/// spec/permissions.md §7 Finalized, a link: L, timed with the flag, grants; its `until` passing and the
 /// finalize audit nothing (the grantee's writes stand by their own keys); the next explicit
 /// removal of L audits against the grant as restored and drops the grants made by it it does not
 /// list.
@@ -2254,7 +2254,7 @@ fn a_commit_of_several_writes_is_judged_part_by_part_its_own_path_last() {
     assert!(own.iter().chain(&rec).all(|i| !rd.applied.contains(i)) && (rd.role(X, A), rd.role(B, A), rd.role(T1, D1)) == (Admin, Admin, Admin));
 }
 
-// ---- The single-use link redemption (spec/permissions.md §7; notes/perm-paths.md, Rejected) ----
+// ---- The single-use link redemption (spec/permissions.md §7 Single use; notes/perm-paths.md, Rejected) ----
 
 /// The link thing (minted with A, the sharer's account), its link key, two redeemers and a key
 /// the thief makes up.

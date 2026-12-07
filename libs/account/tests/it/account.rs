@@ -88,7 +88,7 @@ fn pairing_and_removing_a_node() {
     assert_eq!(a.remove_node(db, b.node(), SetRoleOpts::default()).unwrap(), [], "no node of the account: nothing to do");
 }
 
-// notes/key-holding.md, spec/permissions.md §2, §7: Bob redeems Alice's contact link: he reads
+// notes/key-holding.md, spec/permissions.md §2, §7 Redeem: Bob redeems Alice's contact link: he reads
 // her profile and records it, and its realm is her account. One redemption gives keys both ways:
 // each grants the other a thing, and the grantee, told of it (a locator), reads it. The link was
 // single use: it is listed no more.
@@ -138,7 +138,7 @@ fn a_removed_contact_is_granted_nothing() {
     assert!(matches!(bob.grant(t, who, Role::Read, GrantOpts::default()), Err(Error::UnknownKeys { .. })));
 }
 
-// spec/permissions.md §7, §8 Minting: a link made with the account as admin is the account's:
+// spec/permissions.md §7 Link, §8 Minting: a link made with the account as admin is the account's:
 // another node of it lists and ends it, and a node leaving its own grant on the target leaves
 // the link to the account, which stays its admin.
 #[test]

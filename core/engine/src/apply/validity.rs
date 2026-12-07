@@ -1578,7 +1578,7 @@ pub(crate) fn check_content_rules(core: &Core, h: &Header, parts: &[(usize, Deco
     if holders.len() > 1 {
         // the one exception for grant writes in a plain role commit: a single-use
         // redemption (a grant plus the author key's own self-removal, both on K,
-        // spec/permissions.md §7, spec/commits.md §2)
+        // spec/permissions.md §7 Single use, spec/commits.md §2)
         let redemption = holders.len() == 2 && holders.first().map(|m| m.0) == holders.last().map(|m| m.0) && changed.iter().any(|c| c.1 == me && c.2.is_none()) && changed.iter().any(|c| c.1 != me && c.2.is_some());
         // or a removal of several others' grants on one target under one rotation (a link joiner
         // with the link key, under one frontier; a finalize of several ended grants): no grant of

@@ -1,4 +1,4 @@
-//! A link's first contact over real connections (spec/permissions.md §7, spec/permissions.md §7):
+//! A link's first contact over real connections (spec/permissions.md §7 First contact):
 //! the redeemer dials the sharer node by the link's hints, opens K, pulls K and joins.
 
 use crate::harness::{World, grant, fixture, two_nodes};
@@ -261,7 +261,7 @@ fn a_joined_redeem_is_followed_past_the_follow_time_until_its_join_is_held() {
 }
 
 // spec/permissions.md §7 (Redeem: a redeemer keeps the seed until its grant is at a source and
-// SHOULD discard it then), spec/sync-set.md §4, spec/sync-store.md §2
+// SHOULD discard it then), spec/sync-set.md §4 Redeeming, spec/sync-store.md §2
 // (Unit: every holder of a role on an independent thing syncs it through that unit):
 // node 1 redeems node 0's single-use link; once node 0 holds the join, node 1 forgets the link (L
 // acted for no more) and syncs K read through D's strong to it: what node 0 writes
@@ -419,7 +419,7 @@ fn a_held_commits_sealed_part_opens_once_its_things_secrets_arrive() {
 }
 
 // spec/permissions.md §4 (Public key record: a holder's keys go under the unit of each thing
-// it holds a role on, its mint admin's by the record grant), §7: node 1 redeems node 0's link to
+// it holds a role on, its mint admin's by the record grant), §7 Redeem: node 1 redeems node 0's link to
 // its account's profile (which is not public); one redemption gives each the other's current
 // keys: node 1 reads the profile, whose mint admin is account 0, and node 0 reads K, which
 // account 1 now holds.

@@ -244,7 +244,7 @@ impl Sim {
         }
         // each pair of accounts is a contact pair (notes/key-holding.md): the first makes a
         // single-use read link to its profile, a node of the second follows it until the link's
-        // thing is here, then redeems it for its account (a join, spec/permissions.md §7): each
+        // thing is here, then redeems it for its account (a join, spec/permissions.md §7 Redeem): each
         // then holds the other's keys
         let mut pairs = Vec::new();
         for i in 0..s.nodes.len() {
@@ -448,7 +448,7 @@ impl Sim {
     }
 
     /// Node `i` stops following each locator whose target its node closure holds, the link
-    /// having reached it (spec/sync-set.md §4), as a node's redemption ends.
+    /// having reached it (spec/sync-set.md §4 Redeeming a locator), as a node's redemption ends.
     fn settle_told(&mut self, i: usize) -> Res<()> {
         let n = self.node(i)?;
         let e = &mut n.peer.engine;
@@ -805,7 +805,7 @@ impl Sim {
                 // a unit in the stub class carries its thing's role entries alone (interim (notes/dependence-proposal.md Build order): was Holding a stub)
                 let set = self.engine(b)?.sync_set().map_err(|e| self.fail(format!("node {b} sync set: {e}")))?;
                 // so does one it follows for a locator alone, not reaching its target (spec/sync-set.md
-                // §4: it opens the unit by claims its role, none, gives nothing)
+                // §4 Redeeming a locator: it opens the unit by claims its role, none, gives nothing)
                 let n = self.node(b)?;
                 let redeeming: BTreeSet<osis_base::Tid> = n.told.iter().filter(|l| !n.peer.engine.holds_by_strong(&l.followed())).map(|l| l.followed()).collect();
                 let stub = |(s, h): (&osis_engine::sync::Unit, &osis_engine::sync::Holding)| *h == osis_engine::sync::Holding::Stub || redeeming.contains(&s.tid);

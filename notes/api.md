@@ -97,7 +97,7 @@ The design and its properties: notes/listener-design.md.
 
 ## Sharing and roles
 Each call is one role commit made locally (spec/permissions.md §2), synchronous unless it waits on another node. Calls and options: `share.rs` rustdoc.
-- **The node root** (`node_root()`): what this node alone holds is `Write::hold(node_root(), t)`; nothing else makes a node hold a thing it is granted a role on (spec/sync-set.md §4).
+- **The node root** (`node_root()`): what this node alone holds is `Write::hold(node_root(), t)`; nothing else makes a node hold a thing it is granted a role on (spec/sync-set.md §4 Nothing else).
 - Every thing syncs under its own unit, its tid, from its minting (spec/sync-store.md §2); a share stops by removing its holders.
 - `grant(t, holder, role, GrantOpts)`, `set_role`, `leave`, `grants`, `holders`. `grant` never lowers: lowering takes `set_role`, which carries the rotation. `may_grant` is a flag up to the holder's own role, not a role of its own: to let someone add readers and no more, a thing holds read with the flag and the person holds the flag on that thing. `retain_copy` is `Invalid` without `until`: one field beside `until` reads simpler than an `until` struct. `grant` needs the holder's current keys (`UnknownKeys` otherwise; notes/key-holding.md); core tells the holder nothing, and `locator(t)` is what an app hands it.
 - `GrantOpts::reads` (`Kept` default, `FromNow`, `All`; spec/crypto.md §4 Floors): showing earlier writes is never a default (notes/api-design.md, Explicit where a wrong default is silent). Not "history": that word is the retention setting's.

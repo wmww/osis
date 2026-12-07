@@ -122,7 +122,7 @@ fn a_public_redeem_goes_on_across_a_restart() {
     assert!(!w.node(1).node.redeeming(&p), "nothing kept once redeemed");
 }
 
-// spec/wire.md §10, spec/sync-set.md §4, spec/sync-opens.md §4-§5: redeeming a locator writes
+// spec/wire.md §10, spec/sync-set.md §4 Redeeming a locator, spec/sync-opens.md §4-§5: redeeming a locator writes
 // a strong to its target. Node 1, holding no role of node 0's and nothing of P, redeems a locator
 // of P and reads it.
 #[test]
@@ -187,11 +187,11 @@ fn a_stranger_redeems_a_locator_after_a_rotation() {
     assert_eq!(reads(&mut w, 1, &p), Some(Value::Str("p1".into())), "read by the locator");
 }
 
-// spec/wire.md §10, spec/sync-set.md §4: the link text is untrusted. A crafted locator of D,
+// spec/wire.md §10, spec/sync-set.md §4 Redeeming a locator: the link text is untrusted. A crafted locator of D,
 // a dependent of X that the public does not read, names Y (another thing the public reads) as
 // D's independent with Y's unit: node 1 follows Y and opens it, but D's record says its
 // independent is X, whose public grant is never held, so it writes no strong to D (the link
-// reaches nothing: spec/sync-set.md §4) and reads nothing of it.
+// reaches nothing: spec/sync-set.md §4 Redeeming a locator) and reads nothing of it.
 #[test]
 #[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced since opens per sharing point"]
 fn a_locator_naming_another_independent_reads_nothing_of_its_target() {

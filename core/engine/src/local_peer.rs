@@ -778,7 +778,7 @@ impl LocalPeer {
     }
 
     /// Node `p` is told of `t` by peer `by` (a grantee handed `by`'s locator of `t`): it follows
-    /// the locator, so the units it syncs carry `t` (spec/sync-set.md §4).
+    /// the locator, so the units it syncs carry `t` (spec/sync-set.md §4 Redeeming a locator).
     #[allow(clippy::panic, clippy::indexing_slicing)] // test harness: a peer index past the net panics
     pub fn tell(&mut self, by: usize, p: &mut Peer, t: Tid) {
         let link = self.peers[by].engine.locator(&t, Vec::new()).ok().flatten().unwrap_or_else(|| panic!("no locator of {t:?} at peer {by}"));

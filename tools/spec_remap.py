@@ -58,6 +58,19 @@ TABLE = [
     ("spec/permissions.md", "6", "spec/history.md", "10", ["Invalid deltas", "Invalid"]),
     ("spec/permissions.md", "6", "spec/history.md", "11", ["Destruction", "created.0"]),
     ("spec/permissions.md", "6", "spec/history.md", "2", None),
+    # piece 5a: permissions §7 and sync-set §4 to spec/links.md; an `until` passing to Lost access;
+    # sync-set §5 renumbered
+    ("spec/permissions.md", "2", "spec/permissions.md", "3", ["An `until` passing", "an until passing", "until passing", "LOST_HEARD_WAIT_MS", "loss by an `until`", "lost by an `until`", "heard out", "drops anyway", "Meanwhile"]),
+    ("spec/permissions.md", "2", "spec/permissions.md", "2", ["`retain`: an `until` passing saying retain", "Finalize", "finalize", "`until` 0"]),
+    ("spec/permissions.md", "2", "spec/permissions.md", "2", None),
+    ("spec/permissions.md", "7", "spec/links.md", "1", ["link", "Link", "Link text", "link text", "Single use", "single use", "Bearer use", "bearer", "link key", "seed thing", "L holds boxes", "only admin", "retain default", "until on L", "the link's peers", "link's peers"]),
+    ("spec/permissions.md", "7", "spec/links.md", "2", ["First contact", "Redeem", "redeem", "redeeming", "redeemer", "A redeemer", "A redeemer not joined", "link has ended", "The link has ended", "link's end", "A link's end", "keeps the seed", "writes no other", "A rotation of K", "joined"]),
+    ("spec/permissions.md", "7", "spec/links.md", "3", ["Joiner's leave", "joiner's leave", "A joiner's leave", "leave"]),
+    ("spec/permissions.md", "7", "spec/links.md", "4", ["Finalized", "finalized", "link finalized", "finalization", "removed node's links", "removed only together", "A removal from S", "seed thing goes", "the seed thing goes", "A joiner that may still hold the seed"]),
+    ("spec/sync-set.md", "4", "spec/links.md", "5", ["Redeeming a locator", "locator", "a locator", "reaches", "Redeeming: a locator", "Redeeming: once the node closure holds a locator"]),
+    ("spec/sync-set.md", "4", "spec/links.md", "2", ["Redeeming", "join", "strongs", "joiner"]),
+    ("spec/sync-set.md", "4", "spec/sync-set.md", "2", ["Nothing else", "nothing else makes a node hold"]),
+    ("spec/sync-set.md", "5", "spec/sync-set.md", "4", None),
 ]
 
 # doc_refs_test.py cites a planted spec file
@@ -93,7 +106,7 @@ def choose(targets, after):
     """The one target the anchor text names, or None."""
     m = PAREN.match(after)
     paren = norm(m.group(1)) if m else None
-    follow = norm(after.lstrip(" ,"))
+    follow = norm(after.lstrip(" ,:"))
     def best(t):
         return max((len(norm(p)) for p in t[2] or [] if ((norm(p) in paren) if paren is not None else follow.startswith(norm(p)))), default=0)
     hits = [t for t in targets if best(t)]

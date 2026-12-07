@@ -35,7 +35,7 @@ A commit is of one kind; a commit spanning several is invalid.
 - **Content**: deltas on aspects that are not role-class.
 - **Role**: deltas only on role-class aspects (spec/data-model.md §9).
   - Role commits MUST NOT carry `expires`; their retention is fixed (spec/history.md §2), and no purge request names them.
-  - A writer changes at most one `roles.0` grant per role commit, except: a single-use link redemption (the grant and L's self-removal, spec/permissions.md §7); or a removal of several holders' grants on one target, each gone or saying retain (spec/permissions.md §2), none the author's own or a self-removal, with one rotation, either explicit with one frontier or a finalize of several ended grants (spec/permissions.md §2).
+  - A writer changes at most one `roles.0` grant per role commit, except: a single-use link redemption (the grant and L's self-removal, spec/permissions.md §7 Single use); or a removal of several holders' grants on one target, each gone or saying retain (spec/permissions.md §2), none the author's own or a self-removal, with one rotation, either explicit with one frontier or a finalize of several ended grants (spec/permissions.md §2).
   - A removal of another holder's grant with no frontier (a finalize) removes only grants past their `until` at its `ts`; an explicit removal always carries a frontier.
   - The two rules above bind the writer; a receiver judges each grant write on its own (spec/permissions.md §5.1).
   - A grant carries the grantee's `secrets.0` boxes; a lowering carries the rotation it requires where its author may rotate (spec/permissions.md §3). Other rotations, re-seals and `keys.0` writes change no grant; any of them may cover many things.

@@ -191,7 +191,7 @@ fn texts(db: &Osis, c: Tid) -> Vec<String> {
     since(db, c, None, 100).unwrap().messages.iter().map(|k| text(&k.at(c, MSG).unwrap().body)).collect()
 }
 
-// notes/dogfood.md (the shared node), spec/sync-set.md §2 Own things and §4, spec/permissions.md §7
+// notes/dogfood.md (the shared node), spec/sync-set.md §2 Own things and §4 Redeeming, spec/permissions.md §7
 // Redeem: a chat minted through the library is held by its mint admin's account, so it reaches
 // that account's other node. A node of its own account, granted sync on the chat and its link's K
 // by `relay` and told of both by locators, keeps both unread by holding them from its node root; a member joins

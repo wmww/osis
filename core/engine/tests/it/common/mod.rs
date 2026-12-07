@@ -329,7 +329,7 @@ pub fn grant_write(e: &mut Engine, thing: Tid, holder: Tid, grant: Option<ct::Gr
 }
 
 /// Peer `to` is told of `t` by peer `from`: it follows `from`'s locator of `t`, as a grantee
-/// handed one does (spec/sync-set.md §4).
+/// handed one does (spec/sync-set.md §4 Redeeming a locator).
 pub fn told(lp: &mut LocalPeer, from: usize, to: usize, t: Tid) {
     let link = lp.peers[from].engine.locator(&t, Vec::new()).unwrap().expect("a locator");
     lp.peers[to].engine.follow_locator(&link).unwrap();

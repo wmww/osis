@@ -1427,7 +1427,7 @@ pub(crate) fn check_whole(tx: &mut Tx<'_>) -> Result<()> {
 }
 
 /// Whether the node closure holds `t` by a strong written in a thing it holds read, not only by
-/// the follow of a link being redeemed (spec/sync-set.md §4: a join writes strongs to what only
+/// the follow of a link being redeemed (spec/sync-set.md §4 Redeeming: a join writes strongs to what only
 /// the link holds).
 pub(crate) fn held_by_strong(tx: &mut Tx<'_>, t: &Tid) -> Result<bool> {
     if !tx.core.ix.closure.holds(t) {

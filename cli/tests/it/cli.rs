@@ -469,7 +469,7 @@ fn sharing_commands_local_plan_cli_4() {
     assert_eq!(account, s.me(), "me: the account");
     assert_ne!(account, s.node(), "the account is not the node");
     assert_eq!(s.ok(&["node", "ls"]).line(), format!("{} admin", s.node()), "this node alone, an admin node");
-    // spec/permissions.md §7: `make_link` works on every node; the link names this node
+    // spec/permissions.md §7 Link: `make_link` works on every node; the link names this node
     let l = s.thing();
     let o = s.call(&["--timeout", "10ms", "link", "make", &l, "write", "--single-use"], "");
     assert_eq!(o.code, 0, "{}", o.err);
@@ -640,7 +640,7 @@ fn inspect_and_diag_plan_cli_4() {
 fn chat_commands_plan_cli() {
     let s = S::mem();
     let c = s.ok(&["chat", "create", "--name", "room"]).line().to_string();
-    // spec/permissions.md §7, notes/cli.md Delivering commands: with no peer to dial a chat link
+    // spec/permissions.md §7 Link, notes/cli.md Delivering commands: with no peer to dial a chat link
     // is made, waiting for no other node
     let o = s.call(&["--timeout", "10ms", "chat", "link", &c], "");
     assert!(o.code == 0 && o.line().starts_with("osis://link/"), "{}", o.err);

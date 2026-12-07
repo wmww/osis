@@ -805,7 +805,7 @@ impl Osis {
     }
 
     /// The links whose seed this node holds: on a thing minted with K's mint admin S as admin,
-    /// so held by S's readers alone (spec/permissions.md §7).
+    /// so held by S's readers alone (spec/permissions.md §7 Link).
     fn held_links(&self) -> Result<Vec<flows::HeldLink>> {
         Ok(self.engine(|e| e.held_links())?.to_vec())
     }
@@ -817,7 +817,7 @@ impl Osis {
 
     /// Whether `k` is the thing of a link to `target` this node may end, working or ended: its record
     /// names the target, and this node is an admin of it (by its mint admin, spec/permissions.md
-    /// §7). Invariant (security): only an admin of K removes L or a joiner from it
+    /// §7 Link). Invariant (security): only an admin of K removes L or a joiner from it
     /// (`finalize_link`, `remove_joiner`; any other node's removal is judged invalid wherever it
     /// lands): a reader of K's mint admin lists the link (`links`) and ends nothing.
     fn own_link(&self, k: Tid, target: Tid) -> bool {
@@ -844,7 +844,7 @@ impl Osis {
     }
 
     /// Removes `joiner` from the link's thing `k` and ends the link in the same commit, under one rotation
-    /// (spec/permissions.md §7: a joiner may keep the seed); the other joiners stay holders of K and
+    /// (spec/permissions.md §7 Finalized: a joiner may keep the seed); the other joiners stay holders of K and
     /// need a new link to add anyone.
     fn remove_joiner(&self, k: Tid, joiner: Tid, o: SetRoleOpts) -> Result<()> {
         let l = self.link_key(k)?;

@@ -884,7 +884,7 @@ fn redeem(w: &mut World, ts: u32, r: Thing) -> Vec<Id> {
     w.commit(L, ts, &[], LK, vec![Kind::set(r, Read), Kind::set(L, Gone)])
 }
 
-// spec/permissions.md §7: the single-use link redemption, once, twice concurrently, and a thief
+// spec/permissions.md §7 Single use: the single-use link redemption, once, twice concurrently, and a thief
 // with the link key after it.
 #[test]
 fn a_link_redemption_grants_once_and_ends_the_link() {

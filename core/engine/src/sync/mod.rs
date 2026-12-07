@@ -1060,7 +1060,7 @@ mod tests_clock {
     use crate::local_peer::LocalPeer;
     use osis_base::Time;
 
-    // `reached` (sync's deadlines, e.g. a link's follow time, spec/permissions.md §7): read before
+    // `reached` (sync's deadlines, e.g. a link's follow time, spec/permissions.md §7 Redeem): read before
     // `t`, it sets a wake at `t`, and holds once the clock is there.
     #[test]
     fn reached_wakes_at_its_time() {

@@ -1,5 +1,5 @@
 # A sync grantee's locator never reaches
-> Summary: A node told of a sync grant by a locator takes the claim's sync secret but never holds its role entries, so `Engine::reaches` stays false, the redemption gives up after its follow time and writes no strong (spec/sync-set.md §4 says it reaches once the node holds a role by its grants as held).
+> Summary: A node told of a sync grant by a locator takes the claim's sync secret but never holds its role entries, so `Engine::reaches` stays false, the redemption gives up after its follow time and writes no strong (spec/sync-set.md §4 Redeeming a locator says it reaches once the node holds a role by its grants as held).
 > Priority: normal
 > Tags: sync, engine
 

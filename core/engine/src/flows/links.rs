@@ -1,4 +1,4 @@
-//! Share links (spec/permissions.md §7, spec/wire.md §10): K an actor whose mint
+//! Share links (spec/permissions.md §7 Link, spec/wire.md §10): K an actor whose mint
 //! admin is the sharer's thing, a holder of the target with the link's role; L the link key, a
 //! thing minted with the key the link's seed derives, its secrets the seed's, with (r,
 //! may-grant) on K. Redeem (a
@@ -46,7 +46,7 @@ pub struct LinkSpec {
     pub role: Role,
     pub until: Option<Time>,
     pub peers: Vec<osis_blob::DialHint>,
-    /// The link's `flags` bit 0: its redemption removes L (spec/permissions.md §7).
+    /// The link's `flags` bit 0: its redemption removes L (spec/permissions.md §7 Single use).
     pub single_use: bool,
 }
 
@@ -58,7 +58,7 @@ impl Engine {
     /// keeping the seed. Returns the link and the seed thing.
     pub fn create_link(&mut self, sharer: &Tid, spec: &LinkSpec) -> Result<(ShareLink, Tid, Done)> {
         // redeeming reads K's unit as L (its roster shows K's grant on the target), which a
-        // role below read does not give (spec/permissions.md §7)
+        // role below read does not give (spec/permissions.md §7 Redeem)
         if spec.role < Role::Read {
             return Err(Error::Misuse("a link gives read or above: grant sync to the holder's account instead"));
         }
@@ -76,7 +76,7 @@ impl Engine {
     /// of `grantee` (this node's actor, or this node) to K with the link's role and K's boxes;
     /// `single_use` also removes L's own grant in the same commit. Deposited under K's unit
     /// unless the role is write or above. Leaves the seed held as it was: a caller holding it
-    /// keeps it (a redeemer proves L until its join is at a source, spec/permissions.md §7).
+    /// keeps it (a redeemer proves L until its join is at a source, spec/permissions.md §7 Redeem).
     pub fn redeem(&mut self, link: &ShareLink, grantee: &Tid, single_use: bool) -> Result<Done> {
         let l = crate::identity::link_key_tid(&link.seed, link.k);
         let held = self.core.link_keys.contains_key(&l);
@@ -113,7 +113,7 @@ impl Engine {
         }
         let grant = Grant { role: cur.role, until: None, may_grant: false, retain: false, floor: None };
         // L signs with its own role, so the grant deposits only below write; a redeem holds K
-        // and the target (spec/sync-set.md §4): strongs to both in the joiner's `holds.0`,
+        // and the target (spec/sync-set.md §4 Redeeming): strongs to both in the joiner's `holds.0`,
         // unless the node closure holds them
         let target = link.target;
         self.grant_signed_then(Some(l), k, grantee, &grant, single_use, History::All, move |tx| {
@@ -131,7 +131,7 @@ impl Engine {
         })
     }
 
-    /// Redeems a locator (spec/sync-set.md §4): a strong to its target in `joiner`'s
+    /// Redeems a locator (spec/sync-set.md §4 Redeeming a locator): a strong to its target in `joiner`'s
     /// `holds.0`, unless the node closure holds the target by a strong, and nothing else. Written once the
     /// link reaches the target here (`reaches`): the strong then brings the target into
     /// `joiner`'s sync unit (spec/sync-set.md §2 T's keys open). Who writes it: this node, for a
@@ -170,21 +170,21 @@ impl Engine {
         self.core.public_reads(t)
     }
 
-    /// Whether a locator of `t` reaches it here (spec/sync-set.md §4): the public's grant on
+    /// Whether a locator of `t` reaches it here (spec/sync-set.md §4 Redeeming a locator): the public's grant on
     /// `t` is held, or this node holds a role on it, the public's counting, by its grants as held.
     pub fn reaches(&self, t: &Tid) -> bool {
         self.public_reads(t) || self.core.exists(t) && crate::rotation::role_here(&self.core, t).is_some()
     }
 
     /// Whether the held role history shows `holder` put on `thing` and its grant over: removed, or
-    /// past `until` (spec/permissions.md §7). A holder not seen yet says nothing: its grant may be
+    /// past `until` (spec/permissions.md §7 Redeem). A holder not seen yet says nothing: its grant may be
     /// on its way.
     pub fn grant_gone(&mut self, thing: &Tid, holder: &Tid) -> bool {
         let ts = super::now_ts(&self.core);
         self.core.timelines().get(thing).is_some_and(|tl| tl.ended(thing, ts).contains_key(holder))
     }
 
-    /// Whether a link being redeemed has ended here (spec/permissions.md §7): the held role history
+    /// Whether a link being redeemed has ended here (spec/permissions.md §7 Redeem): the held role history
     /// shows L's grant on K, or K's on the target the link names, removed or past `until`. Reads
     /// the clock up to the next `until` or role commit of K's and the target's components, so an
     /// `until` passing moves it.
@@ -207,7 +207,7 @@ impl Engine {
     }
 
     /// Whether a joiner this node acts as holds link's thing `k` by a live grant (`joiner_of`): a
-    /// redeem of its link writes no other (spec/permissions.md §7). Reads the clock up to that
+    /// redeem of its link writes no other (spec/permissions.md §7 Redeem). Reads the clock up to that
     /// grant's `until`.
     pub fn joined_link(&mut self, k: &Tid) -> bool {
         self.joiner_of(k).is_some()
@@ -252,7 +252,7 @@ impl Engine {
         self.lower(k, &crate::flows::Lowering { holder, new: None, retain: None })
     }
 
-    /// Finalizes a link (spec/permissions.md §7): a sharer node's plain removal of L from K,
+    /// Finalizes a link (spec/permissions.md §7 Finalized): a sharer node's plain removal of L from K,
     /// an explicit lowering with the sharer's frontier, after `until` passed, after a single-use
     /// redemption (L's grant already gone: its entry is reset again, spec/permissions.md §2), or
     /// to end the link. K rotates before its next encryption (L's departure). The link ends
@@ -268,7 +268,7 @@ impl Engine {
     }
 
     /// The links whose seed this node holds (a `link:seed.0` on a thing minted with K's mint admin
-    /// as admin, spec/permissions.md §7; `Core::links`).
+    /// as admin, spec/permissions.md §7 Link; `Core::links`).
     pub fn held_links(&mut self) -> Result<Arc<Vec<HeldLink>>> {
         osis_base::memo::Memo::get_in(self, |e| &e.core.links, &(), Self::held_links_read)
     }
@@ -330,7 +330,7 @@ impl Engine {
         Ok(if self.passed_after(ids.iter(), since) { due } else { Vec::new() })
     }
 
-    /// Removes one joiner of a link (spec/permissions.md §7): removes the joiner and L (the
+    /// Removes one joiner of a link (spec/permissions.md §7 Finalized): removes the joiner and L (the
     /// joiner may still hold the seed) in one commit under one rotation of K (spec/commits.md
     /// §2); the remaining joiners need a new link. L unknown (the link ended, its seed gone) or
     /// already gone from K (a used single-use link): the joiner alone.
@@ -343,7 +343,7 @@ impl Engine {
         self.remove_signed_then(None, k, &d, std::slice::from_ref(l), move |tx| let_seeds_go(tx, &keeps))
     }
 
-    /// Bearer use (spec/permissions.md §7): act as L without writing anything; reads open
+    /// Bearer use (spec/permissions.md §7 Bearer use): act as L without writing anything; reads open
     /// through L's boxes once K's unit is downloaded. Returns L.
     pub fn bear(&mut self, link: &ShareLink) -> Result<Tid> {
         self.hold_link_key(link.seed.clone(), link.k)
@@ -351,7 +351,7 @@ impl Engine {
 }
 
 /// A link ends with L's removal from K: the things keeping its seed, which serve only a working
-/// link, lose their mint admin S's strong to them (spec/permissions.md §7), so each goes as any
+/// link, lose their mint admin S's strong to them (spec/permissions.md §7 Finalized), so each goes as any
 /// thing whose last reference goes (spec/sync-set.md §3).
 fn let_seeds_go(tx: &mut Tx<'_>, keeps: &[Tid]) -> Result<()> {
     let mut m = Mutation::new();
@@ -407,7 +407,7 @@ fn create_link_in(tx: &mut Tx<'_>, sharer: Tid, spec: &LinkSpec, krec: osis_base
     let mut m = Mutation::new();
     m.op(k, &ct::HOLDS, PathOp { path: Vec::new(), op: Op::Add(Value::Strong(spec.target)) })?;
     done.add(Engine::commit_tx(tx, m)?);
-    // the seed on a thing minted with K's mint admin S as admin (spec/permissions.md §7), held
+    // the seed on a thing minted with K's mint admin S as admin (spec/permissions.md §7 Link), held
     // with K by strongs from S's `holds.0`: every node holding S holds the seed, may finalize and
     // serves K's unit to redeemers
     let mut m = Mutation::new();

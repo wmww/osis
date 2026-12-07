@@ -107,7 +107,7 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Known references**, **backlinks**: the references a node knows, and those to one thing (spec/data-model.md §8).
 - **Lasting** commit: one whose header every unit holding its thing keeps for good (spec/history.md §8 Lasting).
 - **Leftover**: a body held without the gone writes it carried (spec/history.md §8 Effect).
-- **Link**, **link key**: a shareable grant (spec/permissions.md §7). A large value's **link**: what reads its chunk tree (spec/data-model.md §6).
+- **Link**, **link key**: a shareable grant (spec/permissions.md §7 Link). A large value's **link**: what reads its chunk tree (spec/data-model.md §6).
 - **Listed** part: one a commit listing shows (spec/history.md §13).
 - **Live write** of a body: one of its writes the node's state still holds (spec/history.md §1).
 - **Live**: a map entry or sequence element that shows (spec/crdt.md §1, §5.6, §5.7).

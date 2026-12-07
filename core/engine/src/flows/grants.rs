@@ -55,7 +55,7 @@ pub enum History {
 /// signing), with the grantee's boxes for every granted role at each current epoch
 /// (spec/crypto.md §4). An admin's grant, or a may-grant grant (spec/permissions.md §2) where
 /// `who`'s effective may-grant allows it and the holder has no current grant. `leave`: the signer's
-/// own grant removed in the same commit (a single-use redemption, spec/permissions.md §7).
+/// own grant removed in the same commit (a single-use redemption, spec/permissions.md §7 Single use).
 /// `frontier`: the one a grant that audits carries (`Engine::grant_signed_then`). `history`:
 /// what it hands the holder of what was written before it.
 #[allow(clippy::too_many_arguments)]

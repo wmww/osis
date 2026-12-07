@@ -1090,7 +1090,7 @@ fn read_link_followed() -> (LocalPeer, [Tid; 3], Tid, osis_blob::ShareLink) {
     (lp, ps, d, link)
 }
 
-// spec/permissions.md §7: a stranger redeems a read link: signing as L it grants its
+// spec/permissions.md §7 Redeem: a stranger redeems a read link: signing as L it grants its
 // own thing to K (deposited: read), single use removes L's grant in the same commit, so a
 // second redeemer finds no link; the redeemer reads the target through K.
 #[test]
@@ -1122,7 +1122,7 @@ fn link_redeem_single_use() {
     assert!(lp.peers[2].engine.redeem(&link, &ps2, true).is_err());
     assert_eq!(lp.peers[2].engine.role_on(&d), None);
     // the sharer finalizes the used link: a removal of the absent grant, with its frontier
-    // (spec/permissions.md §2, §7)
+    // (spec/permissions.md §2, §7 Finalized)
     let fin = lp.peers[0].engine.finalize_link(&link.k, &l).unwrap();
     assert!(lp.peers[0].engine.header(&fin.commits[0]).unwrap().frontier.is_some());
 }
@@ -1151,7 +1151,7 @@ fn a_link_regranted_by_may_grant_is_still_finalized() {
     assert_eq!(finalize_due_after_pass(&mut lp.peers[0].engine, &link.k), vec![]);
 }
 
-// spec/permissions.md §7, §5.1: a forged redemption by a second seed holder, stamped before the
+// spec/permissions.md §7 Finalized, §5.1: a forged redemption by a second seed holder, stamped before the
 // one the sharer saw, stands until the sharer finalizes; its frontier does not cover it.
 #[test]
 fn single_use_finalization_audits() {
@@ -1171,7 +1171,7 @@ fn single_use_finalization_audits() {
     }
 }
 
-// spec/permissions.md §7, §5.1, §3: the race flipped by the finalization. Peer 2 redeems first,
+// spec/permissions.md §7 Finalized, §5.1, §3: the race flipped by the finalization. Peer 2 redeems first,
 // peer 1 later; peer 1 sees both, loses by its view and drops K's and the target's secrets as
 // any loser of a void grant. The sharer saw only peer 1's redemption: its finalization drops
 // peer 2's and peer 1 is in, and reads the target again once it fetches what it dropped (the
@@ -1207,7 +1207,7 @@ fn single_use_loser_reads_again_once_finalized() {
     assert_eq!(sealed_write(&mut lp, 0, d, "after"), BTreeSet::from([1]), "the winner reads the target, the loser not");
 }
 
-// spec/permissions.md §7: bearer use reads without writing; `until` expires the link.
+// spec/permissions.md §7 Bearer use: bearer use reads without writing; `until` expires the link.
 #[test]
 fn link_bearer_and_until() {
     let (mut lp, ps) = people(2);
@@ -1320,7 +1320,7 @@ fn until_link_backdated_grant_void() {
         assert_eq!(finalize_due_after_pass(&mut lp.peers[i].engine, &link.k), vec![], "peer {i}: nothing left after both removals");
     }
     // sealed: the joiner reads the target, the forger not; the seed thing went with the link's
-    // end (spec/permissions.md §7)
+    // end (spec/permissions.md §7 Finalized)
     assert_eq!(sealed_write(&mut lp, 0, d, "after"), BTreeSet::from([1, 2]));
     for i in [0, 1] {
         assert!(!lp.peers[i].engine.closure_holds(&keep), "peer {i}: the seed thing goes");

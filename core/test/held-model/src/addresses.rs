@@ -617,7 +617,7 @@ impl Net {
             }
         }
         // A locator opens the thing it names at sync by claim keys at the head a Head answer
-        // names (spec/sync-set.md §4), before the node holds any of its role entries; the model
+        // names (spec/sync-set.md §4 Redeeming a locator), before the node holds any of its role entries; the model
         // takes the claim as accepted.
         for &(h, _) in &self.nodes[n].locators {
             if level == Role::Sync || v.roles.get(&h).is_some_and(|&r| r >= level) {

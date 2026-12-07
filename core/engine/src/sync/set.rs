@@ -66,7 +66,7 @@ impl Engine {
     }
 
     /// The things that may have come to be wanted since each feed's last read (spec/sync-set.md
-    /// §2: a strong's target or a roster holder whose record is not held; §4: a locator's
+    /// §2: a strong's target or a roster holder whose record is not held; §4 Redeeming a locator: a locator's
     /// target); `wants` tells which still are.
     pub fn wanted_feed(&self) -> [osis_base::memo::Feed<Tid>; 2] {
         [self.core.ix.closure.unknown_feed(), self.core.followed_links.locator_feed()]
