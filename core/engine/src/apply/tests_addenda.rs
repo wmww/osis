@@ -1671,3 +1671,31 @@ fn a_candidate_leaving_the_held_set_is_gathered_no_more() {
     lp.sync_all().unwrap();
     assert!(!listed(&lp), "gathered again without it");
 }
+
+// spec/crdt.md §4.8 (When: a write only writes ending sooner supersede has no death), spec/history.md
+// §4 Purge on replace: Bob writes 1, then 2 expiring in a minute. Alice removes him without
+// either and re-grants him write. At Bob both writes fall invalid and rise valid again; his 1
+// stays alive behind the expiring 2, so it is not replaced, and reads again once 2 expires
+// (fails where the held writes his expiring write keeps go with the last valid body).
+#[test]
+fn a_write_behind_an_expiring_one_lives_through_a_fall_and_rise() {
+    let (mut lp, t) = world(2, &[Role::Write]);
+    let mut m = Mutation::new();
+    let purge = ct::RetentionEntry { history: Some(osis_schema::History::PurgeOnReplace), ..Default::default() };
+    m.set(t, &ct::RETENTION, &ct::RetentionSetting { default: Some(purge), ..Default::default() }).unwrap();
+    lp.peers[0].commit(m).unwrap();
+    lp.sync_all().unwrap();
+    write(&mut lp, 1, t, "x:e.0", 1);
+    let mut m = Mutation::new();
+    m.set(t, &ak("x:e.0"), &Value::Int(2)).unwrap();
+    m.expires(t, &ak("x:e.0"), osis_base::Time(lp.peers[1].engine.now().0 + 60_000)).unwrap();
+    lp.peers[1].commit(m).unwrap().unwrap();
+    remove(&mut lp, 0, t, 1);
+    let bob = lp.peers[1].engine.tid();
+    lp.peers[0].engine.grant(&t, &bob, &grant(Role::Write)).unwrap();
+    lp.sync(0, 1).unwrap();
+    assert_eq!(reads(&mut lp, 1, t, "x:e.0"), Some(Value::Int(2)));
+    lp.advance(120_000);
+    lp.peers[1].tick().unwrap();
+    assert_eq!(reads(&mut lp, 1, t, "x:e.0"), Some(Value::Int(1)), "Bob's 1 once his 2 expires");
+}

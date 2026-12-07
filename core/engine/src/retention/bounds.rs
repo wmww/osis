@@ -520,8 +520,10 @@ pub(crate) fn settle_index(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
         }
         tx.core.dates_moved.extend(moved.into_iter().map(|x| (*tid, ak.clone(), x)));
     }
-    // the last body gone: nothing is kept, so an aspect holding no valid body costs no row
-    if left && index(tx, tid, ak, Shred::No)?.empty()? {
+    // the last body gone: nothing is kept, so an aspect holding no valid body costs no row; but
+    // while an expiring part is held, invalid or dropped as such, they stay (`follow`): valid
+    // again, its expiry must still tell whether a write of it superseded one held
+    if left && index(tx, tid, ak, Shred::No)?.empty()? && !expiring_held(tx.core, tid, ak) {
         return drop_index(tx, tid, ak);
     }
     tx.core.index_settled.insert(k, now);
@@ -550,7 +552,7 @@ const FOLLOWED: &[u8] = &[2];
 /// An expiring part of `(tid, ak)` is held: its held writes are kept from now on, built from the
 /// held bodies where none are (its first expiring part: O(the held bodies) once), so its expiry
 /// tells whether a write of it superseded one still held (`retention::make_leftover`). Kept until
-/// its last body leaves.
+/// its last body leaves while no part with an end is held (`settle_index`).
 pub(crate) fn follow(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
     if ak.signal() || tx.txn.is_memory() && !ak.ephemeral() || followed(tx, tid, ak)? {
         return Ok(());
@@ -567,6 +569,12 @@ pub(crate) fn follow(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
     let now = (tx.core.ix.commits.changes_len(), tx.core.bodies_rewritten.len(), tx.core.died.len(), tx.core.to_date.pushes());
     tx.core.index_settled.insert((*tid, ak.clone()), now);
     Ok(())
+}
+
+/// Whether a held commit has a part on `(tid, ak)` with an end, valid or not: what keeps its
+/// held writes (`follow`). O(the commits held there).
+fn expiring_held(core: &Core, tid: &Tid, ak: &Ak) -> bool {
+    core.ix.by_aspect.get(&(*tid, ak.clone())).into_iter().flatten().any(|x| core.ix.commits.get(&x.1).is_some_and(|m| m.header.expires.is_some()))
 }
 
 /// Whether the held writes of `(tid, ak)` are kept (`settle_index` follows them).
