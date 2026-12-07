@@ -62,6 +62,7 @@ A holder H whose grant or credential ended must stop and converge: drop what its
 | Differential: a caught-up reader lacking a must-hold body | likely an entry declined while its verdict was wrong; diagnose against rows first |
 | Differential: a stub dropping a record blob a role entry then awaits | dissolves with rows and re-judgement, the blob's verdict reading what awaits the records it carries (issues/differential-classes.md) |
 | Differential: a storm; a paired node with no role | not convergence-shaped as far as known |
+| Retention state of an aspect dropped with its last valid body (held writes, `bounds::settle_index`) | an instance: what retention derives from an aspect is a function of the commits held there, valid or not, so a body falling invalid and rising again finds it whole. Today `bounds::expiring_held` keeps the held writes while a commit with an end is held there; piece 2 folds it into keying by held commits |
 | Freed links, `role_unheld`, pieces under an old unit, deposits clearing (sync-unbuilt) | instances to build, no rules |
 | Two stamps on one entry; wraps (sync-unbuilt) | small determinism rules of the store, unchanged |
 

@@ -147,6 +147,30 @@ fn a_holder_named_only_by_the_roster_not_held_opens_it() {
     assert_ne!(reads(&mut w, 1, &x), Some(Value::Str("x2".into())), "nothing of X written since");
 }
 
+// spec/sync-set.md §2 (Stubs: without a sync secret of X, a role given later through a holder is
+// found by that holder's claim): U strongs X and grants it sync, so node 1, reading U, follows X
+// as a stub, holding no secret of X. Node 1 then reads R, told, and X grants R read: node 1 reads X.
+#[test]
+fn a_role_given_later_through_a_held_holder_opens_a_stub() {
+    let (mut x, mut r) = (Tid::PUBLIC, Tid::PUBLIC);
+    let (mut w, _) = redeemed(|w, u| {
+        x = make_actor(w, "x");
+        r = make(w, "r");
+        set_role(w, u, x, Some(Role::Sync));
+        refer(w, u, Value::Strong(x));
+    });
+    assert_eq!(holding(&mut w, 1, &x), Some(Holding::Stub), "X a stub");
+    let b = w.node(1).account.expect("an account");
+    tell(&mut w, r, b, Role::Read);
+    hold(&mut w, r);
+    w.run();
+    assert_eq!(reads(&mut w, 1, &r), Some(Value::Str("r".into())), "node 1 reads R, told");
+    assert_eq!(holding(&mut w, 1, &x), Some(Holding::Stub), "X still a stub");
+    set_role(&mut w, x, r, Some(Role::Read));
+    w.run();
+    assert_eq!(reads(&mut w, 1, &x), Some(Value::Str("x".into())), "node 1 reads X through R");
+}
+
 // spec/sync-opens.md §4 (Admissible): U strongs X; X grants R1 read, R1 grants R2 read,
 // R2 grants U and node 1's account B read. Node 1 is told of R2 and of R1 (it redeems each's
 // locator and holds both): it reads R1 by R2's claim key and X by R1's, neither roster held
