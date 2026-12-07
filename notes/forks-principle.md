@@ -125,7 +125,7 @@ Not modelled: the walk and its sides, switching, several nodes per side, depth p
 ## Build plan
 Each piece lands on its own and names the tests it deletes.
 1. **Clear the ground**: delete branch `Binnacle-filter-design` from GitHub, notes/forks-design.md and `ForkFilter.tla` with its instances (notes/forks-audit.md keeps the verdict).
-2. **Integrity completions** (no fork words; spec/crypto.md §4, engine keys): left-out causes as names, grants recording left-out, left-out-with-nothing-recorded blocking, key access only with the boxes. Deletes the Carried race text and issues/left-out-unrecorded.md.
+2. **Integrity completions** (no fork words; spec/crypto.md §4, engine keys): left-out causes as names, grants recording left-out, left-out-with-nothing-recorded blocking, key access only with the boxes. Deletes the Carried race text (the left-out issue went with the grant records).
 3. **Write-epoch header** (spec/wire.md, spec/commits.md §4).
 4. **Exclusion** (osis-perm wrapper: F, defeated; engine: excluded parts wait, own included; the Stale clause). Deletes Foreign keysets and box records (spec/crypto.md §4 Foreign, Box records, `sealed` in spec/wire.md §7, the engine's foreign paths), `ForkRot`, `ForkDepth` and `ForkCarry`, main's keep clause for parked other-side bodies, issues/forks.md.
 5. **Stores by every side** (the sides of a fight and the two store queries; spec/sync-store.md §3, §6). Deletes "Forks: every head epoch counts", notes/disputes.md's Storage under a fork with core/test/tla/sides, and the coherence rule's third item.
