@@ -19,6 +19,9 @@ TABLE = [
     ("spec/a.md", "6", "spec/c.md", "6", ["Seal"]),          # no default: an unmatched anchor is not placed
     ("spec/a.md", "7", "spec/a.md", "3", ["Lost"]),
     ("spec/a.md", "7", "spec/a.md", "7", None),              # stays: its later subsections stay too
+    ("spec/d.md", "2", "spec/d.md", "3", None),              # d renumbered: §2-§3 to §3-§4
+    ("spec/d.md", "3", "spec/d.md", "4", None),
+    ("spec/d.md", "5", "spec/e.md", "1", None),
 ]
 ROWS = spec_remap.index(TABLE)
 
@@ -72,6 +75,10 @@ check("attribute keeps the paragraph", "core/x.rs", "//! spec/z.md §1\n// spec/
       "//! spec/z.md §1\n// spec/a.md §1\n#[test]\n// spec/b.md §2\nfn t() {}")
 check("range far end not placed", "notes/n.md", "spec/a.md §4.1-4.2 and spec/a.md §1-2", "spec/a.md §4.1-4.2 and spec/a.md §1-2", ["spec/a.md §4.1"])
 check("range with an end that moves", "notes/n.md", "spec/a.md §3-§4", "spec/a.md §3-§4", ["spec/a.md §4"])
+check("range, both ends move", "notes/n.md", "spec/d.md §2-§3, x", "spec/d.md §3-§4, x")
+check("range, far end moves", "notes/n.md", "spec/d.md §1-§2", "spec/d.md §1-§3")
+check("range, ends to two files", "notes/n.md", "spec/d.md §3-§5", "spec/d.md §3-§5", ["spec/d.md §5"])
+check("range, a split end", "notes/n.md", "spec/a.md §4-§5", "spec/a.md §4-§5", ["spec/a.md §5"])
 
 got = spec_remap.remap("notes/n.md", "spec/a.md §4.1, §4.9 and spec/q.md §1", ROWS, {"spec/a.md": {"4", "4.1"}})
 if got != ("spec/b.md §2.1, spec/a.md §4.9 and spec/q.md §1", [(1, "spec/a.md §4.9", "no such section at HEAD"), (1, "spec/q.md §1", "no such section at HEAD")]):

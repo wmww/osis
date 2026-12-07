@@ -129,7 +129,7 @@ pub trait Ground {
     /// left unfollowed.
     fn holdings_moved(&mut self) -> Vec<Unit>;
     /// No thing of S's sync unit holds a part that may hold a strong as a header only
-    /// (spec/sync-judgement.md §3 outside the required set, §4 Header-only parts): until then
+    /// (spec/sync-judgement.md §3 outside the required set): until then
     /// nothing is judged outside it.
     fn unit_settled(&mut self, s: &Unit) -> Result<bool>;
     /// A reader can pull S from here: this node publishes a `dial.0` entry, or a connection shares S

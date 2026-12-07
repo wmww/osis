@@ -16,8 +16,9 @@ for one old section split it: each target names phrases, and the citation goes t
 whose phrase its anchor text holds, the longest phrase winning (the parenthesis right after the number, by
 its name before a `:` first, else the text that follows it, which must start with the phrase; both read on into the next lines, as a comment wraps).
 A target with phrases None takes what no other matches. Anything else is listed as not placed, and
-left as it was; so is a range whose far end has no § of its own (`§4.7-4.8`) when either end moves, and a range
-`§a-§b` whose either end moves.
+left as it was; so is a range whose far end has no § of its own (`§4.7-4.8`) when either end moves. A range
+`§a-§b` moves both ends where each is a whole section (no split) and both land in one file in order; else
+it is left whole and listed.
 
 A rewritten citation names its file whenever the file differs from the last one named in the new
 text of its paragraph, so a later bare `§` still reads as meant.
@@ -135,6 +136,8 @@ TAIL = re.compile(r"(spec/[\w-]+\.md)[ \t]*$")
 JOIN, OUTSIDE = spec_map.JOIN, spec_map.OUTSIDE
 # a range's far end written without its own § (`§4.7-4.8`)
 RANGE = re.compile(rf"[-–]({NUM})\b")
+# a range's far end with its own § (`§2-§3`)
+FAR = re.compile(rf"\s*[-–]\s*(?:§ ?|\\S )({NUM})")
 PAREN = re.compile(r"\s*\(([^()]*)\)")
 # a wrapped line's lead: comment markers and indentation
 LEAD = re.compile(r"^\s*(?://[/!]?|#+|\\?\*|-)?\s*")
@@ -230,6 +233,8 @@ def remap(path, text, rows, known=None):
         outside = n > 1 and bool(OUTSIDE.search(lines[n - 2]))
         # the last section read on this line: (its end, old file, new file); files None outside the spec
         prev = None
+        # a range's far end decided at its near end, by the far number's offset: its new (file, §), or None: not placed
+        far_ends = {}
         pieces, at = [], 0
         for m in TOKEN.finditer(line):
             named, mark, sec = m.group(1), m.group(2), m.group(3)
@@ -255,15 +260,27 @@ def remap(path, text, rows, known=None):
             if known is not None and sec not in known.get(old, ()):
                 missed.append((n, f"{old} §{sec}", "no such section at HEAD"))
                 new = (old, sec)
+            elif m.start(3) in far_ends:
+                new = far_ends[m.start(3)]
+                if new is None:
+                    missed.append((n, f"{old} §{sec}", "a range with an end that moves"))
+                    new = (old, sec)
             elif new is None:
                 missed.append((n, f"{old} §{sec}", "split: no one target's phrase in its anchor"))
                 new = (old, sec)
             elif far and (new != (old, sec) or lookup(rows, old, far.group(1), "") != (old, far.group(1))):
                 missed.append((n, f"{old} §{sec}", "a range whose far end has no § of its own"))
                 new = (old, sec)
-            elif prev and prev[1] and re.fullmatch(r"\s*[-–]\s*", line[prev[0]:m.start()]) and (new != (old, sec) or prev[3]):
-                missed.append((n, f"{old} §{sec}", "a range with an end that moves"))
-                new = (old, sec)
+            elif fm := FAR.match(line, m.end()):
+                fsec = fm.group(1)
+                fnew = lookup(rows, old, fsec, line[fm.end():] + " " + follow)
+                whole = lambda s: len(rows.get((old, s), ())) <= 1
+                order = lambda s: tuple(map(int, s.split(".")))
+                if fnew and new[0] == fnew[0] and whole(sec) and whole(fsec) and order(new[1]) <= order(fnew[1]):
+                    far_ends[fm.start(1)] = fnew
+                elif new != (old, sec) or fnew != (old, fsec):
+                    far_ends[fm.start(1)] = None
+                    new = (old, sec)
             if wrap and new[0] != wrap:
                 out[-1] = TAIL.sub(lambda t: t.group(0).replace(wrap, new[0]), out[-1])
             if new != (old, sec) or not (named or wrap or new[0] == base_new):

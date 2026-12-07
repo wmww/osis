@@ -189,7 +189,7 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Stamp**: a write's order, its timestamp and dot (spec/crdt.md §2.2); at a store, a writer's signature on an entry (spec/sync-store.md §6 Stamp).
 - **Standing admin**: an untimed admin grant on the thing itself (spec/permissions.md §1.6).
 - **Stranded**: a node unable to read a unit's current epoch by any key it holds (spec/sync-status.md §4).
-- **Stub**: a thing's role entries alone (spec/sync-set.md §2 Stub).
+- **Stub**: a thing's role entries alone (spec/sync-set.md §2 Stubs).
 - **Successor**: an AK with the same tid and name segments and a higher version (spec/data-model.md §2).
 - **Sync set**: the units a node syncs (spec/sync-set.md §2).
 - **Tag**: a thing with `holds.0` and `tag.0`, tagging what it holds (spec/data-model.md §8).

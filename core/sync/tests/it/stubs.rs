@@ -1,4 +1,4 @@
-//! Stubs in sync (spec/sync-set.md §2 Stubs; spec/sync-set.md §2 Stub): a
+//! Stubs in sync (spec/sync-set.md §2 Stubs): a
 //! unit carries the stubs of what it references but does not carry whole and of the holders on its
 //! chains, logged under its unit by a node holding their role entries; a node reading the unit
 //! holds each stub and follows its role entries from the thing's own units. Node 0 makes every
