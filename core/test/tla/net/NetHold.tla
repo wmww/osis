@@ -5,7 +5,7 @@
    Bodies: b, a write on aspect A authored by r2; c, r1's snapshot of A covering b; x, a role
    commit by r2 under which c is invalid. A blob ID is <<body, n>>: n > 0 is a fresh encryption
    logged again. r2, b's author, keeps b as local data under r1's cover (spec/sync-compaction.md
-   §1 Own bodies), but b's entries leave its log (§3 Own store): no stream from r2 lists them. K takes what it pulls from a reader's store unless tombstoned (code 6) and Deletes;
+   §1 Own bodies), but b's entries leave its log (spec/sync-judgement.md §3 Own store): no stream from r2 lists them. K takes what it pulls from a reader's store unless tombstoned (code 6) and Deletes;
    it judges nothing. A reader learns K's store only from K's stream (Sync: the stream read to
    its end). With KeepB, b is must-hold whatever covers it (a kept delta, a lasting header, or a
    delta on another aspect no snapshot covers). With XFall, x itself falls once (a later role

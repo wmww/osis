@@ -43,7 +43,7 @@ impl Fragment {
 
     /// Calls `f` on every value the fragment holds: register values, map keys, at any depth,
     /// in records live or not (a write into another's entry carries no creation and reads as
-    /// nothing alone, §5.6 Live; its values are still its).
+    /// nothing alone, spec/crdt.md §5.6 Live; its values are still its).
     pub fn values(&self, f: &mut dyn FnMut(&Value)) {
         self.values_with(crate::state::Values::All, f);
     }
@@ -57,7 +57,7 @@ impl Fragment {
     }
 
     /// The position at `path` as a read sees it: a struct field, the current case's payload, what
-    /// a map key reads as (its live entries joined, §5.6), a list element by index. Only that
+    /// a map key reads as (its live entries joined, spec/crdt.md §5.6), a list element by index. Only that
     /// position is copied; a key costs O(log n).
     pub fn at(&self, path: &[crate::ops::PathSeg]) -> Option<Fragment> {
         use crate::ops::PathSeg;

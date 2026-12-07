@@ -882,8 +882,8 @@ impl Engine {
     }
 
     /// From when any node may drop held part `(tid, ak)` of `c` under a held valid writer's
-    /// cover or its author's own whole replaces (spec/commits.md §5 Out of history, spec/sync.md
-    /// §7): its keep-at-least bound on this node's clock (`part_keep`; a local drop changes only
+    /// cover or its author's own whole replaces (spec/commits.md §5 Out of history, spec/sync-compaction.md
+    /// §1): its keep-at-least bound on this node's clock (`part_keep`; a local drop changes only
     /// this node's reads, which follow its clock; deleting it at peers waits `MAX_DRIFT` more,
     /// `Dropped::peer_delete_from`). Out of history nothing promises to keep it, so the cover's writer
     /// need not hold the purge right.
@@ -904,8 +904,8 @@ impl Engine {
     }
 
     /// Whether a write of `c`'s delta on `(tid, ak)` is still in this node's state (a dot it owns
-    /// survives there; unknown counts as live): what only a blob of `c` can carry (spec/sync.md
-    /// §6, §7). A delta without one needs no carrier before it leaves a unit (spec/sync-compaction.md §1);
+    /// survives there; unknown counts as live): what only a blob of `c` can carry (spec/sync-compaction.md
+    /// §1 No carrier). A delta without one needs no carrier before it leaves a unit (spec/sync-compaction.md §1);
     /// one with one goes only after its carrier (spec/commits.md §5). Writes the state does not
     /// hold count dead: superseded, purged or expired ones, and those of deltas invalid here or
     /// undone (stripped from the state; live again once a validity flip or a redo puts them

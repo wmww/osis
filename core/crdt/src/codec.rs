@@ -53,7 +53,7 @@ fn links_len(links: &[Link]) -> usize {
 /// closes, its link going to the link levels (`Levels`); at the end the top level's `[Link+]`.
 /// Holds the bytes of one page's elements (all of them while the array may still be plain) and
 /// per link level at most a target's links or one open group. The collecting pass keeps nothing
-/// (§3.3 rule 1 notes sources as elements are encoded).
+/// (spec/crdt.md §3.3 rule 1 notes sources as elements are encoded).
 pub(crate) struct Pager {
     map: bool,
     keep: bool,

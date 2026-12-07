@@ -285,8 +285,8 @@ fn may_supersede(q: &Fragment) -> bool {
     !matches!(q, Fragment::Seq(_) | Fragment::Bag(_)) && !q.has_any_reset()
 }
 
-/// Whether writes `q` of an author supersede its earlier writes `p` on one aspect (spec/sync.md
-/// §9): `p` expires (`p_exp`), `q` too and no earlier (`q_exp`), neither carries a reset, every write of `q` is
+/// Whether writes `q` of an author supersede its earlier writes `p` on one aspect (spec/sync-compaction.md
+/// §2 Superseded parts): `p` expires (`p_exp`), `q` too and no earlier (`q_exp`), neither carries a reset, every write of `q` is
 /// later than every write of `p` and none is into a record it did not create (it would be
 /// hidden with `p`'s), and `p` joined into `q` reads as `q` alone (a cursor's newer entry at
 /// its key, a register's newer write). While `q` is held nothing reads `p`, and `p` goes first.

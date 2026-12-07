@@ -1,4 +1,4 @@
-//! Death of a write (§4.8), the writes a state holds and covering (spec/commits.md §5), writes held without their value.
+//! Death of a write (spec/crdt.md §4.8), the writes a state holds and covering (spec/commits.md §5), writes held without their value.
 //! Each is stated over `writes::writes` (a fragment as the set of its writes) and join.
 use crate::stamp::{Source, Stamp};
 use crate::state::{drop_deleted_chars, Content, Frag};

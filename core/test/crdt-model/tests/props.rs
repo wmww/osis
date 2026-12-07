@@ -899,7 +899,7 @@ proptest! {
 
 /// Bootstrap convergence (§8, spec/commits.md §5 "covered"): a fresh node joins from a snapshot mid-way, everyone
 /// keeps editing, and the fresh node ends up reading what a full-history node does and holding a state below it
-/// (the snapshot dropped deleted chars, §3.3 rule 5: an undelete's copy fills the read, not the creation's copy).
+/// (the snapshot dropped deleted chars, spec/crdt.md §3.3 rule 5: an undelete's copy fills the read, not the creation's copy).
 fn converge_bootstrap(seed: u64, ty: &Ty, rounds: usize) {
     let mut r = Rng(seed | 1);
     let n = 3;

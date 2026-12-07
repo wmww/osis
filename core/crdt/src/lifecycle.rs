@@ -37,7 +37,7 @@ impl Fragment {
     /// struct (a snapshot's state; nothing for another shape): a writer's choice of what its
     /// snapshot carries (spec/crdt.md §8). A body writing one is then not covered by the snapshot
     /// (its join adds the record back, spec/commits.md §5), so it stays beside it, and is not
-    /// absorbed by it (§8). The origin dots of every write in the records left out.
+    /// absorbed by it (spec/crdt.md §8). The origin dots of every write in the records left out.
     pub fn leave_out(&mut self, field: u64, keys: &[osis_base::Value]) -> Vec<Dot> {
         let Fragment::Struct(st) = self else { return Vec::new() };
         let Some(Fragment::Map(m)) = st.fields.get_mut(&field) else { return Vec::new() };
@@ -286,7 +286,7 @@ impl Fragment {
     /// takes it all). An enum's payloads of a case not current are no such thing: any case write
     /// stamped between the enum's reset and theirs shows them. Not for role-class aspects (a
     /// removal there names its key). One commit's worth: at most `MAX_DELTA_BARE` content-less
-    /// elements (§3.3 rule 7), the first ones in state order; the writer sweeps again for the rest.
+    /// elements (spec/crdt.md §3.3 rule 7), the first ones in state order; the writer sweeps again for the rest.
     pub fn sweep(&self, r: &Stamp, reflected: &dyn Fn(&Dot) -> bool) -> Option<Fragment> {
         let mut left = osis_base::format::MAX_DELTA_BARE;
         self.sweep_at_most(r, reflected, &mut left)

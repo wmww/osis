@@ -1045,7 +1045,7 @@ pub(crate) enum Local {
 }
 
 /// What held commit `c` calls for in the engine: its parts covered now drop (spec/commits.md §5
-/// Covered, Own replaces; spec/sync-compaction.md §1), and it is forgotten (§5 Forgetting) once
+/// Covered, Own replaces; spec/sync-compaction.md §1), and it is forgotten (spec/commits.md §5 Forgetting) once
 /// the engine would forget it (`Ground::forgettable`) and no entry of a blob of it is known here
 /// under `at`, the bodies of it its units carry (dropped parts included: `Ground::bodies`), or
 /// any other body an entry or tombstone of one is held as (`Ground::known_under`: a body whose

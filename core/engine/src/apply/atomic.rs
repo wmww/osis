@@ -322,7 +322,7 @@ struct Joins {
 /// joining a delta a piece at a time, each piece's state pages written to the store and dropped
 /// from the cache before the next, leaves exactly the state,
 /// snapshot records and outcomes that joining it whole does. Pieces split a delta by
-/// element (§8), and what is judged of a whole delta is judged of its pieces: un-merging,
+/// element (spec/crdt.md §8), and what is judged of a whole delta is judged of its pieces: un-merging,
 /// vouching and gone writes per write, superseded writes per join.
 fn joins(tx: &mut Tx<'_>, h: &Header, id: &CommitId, blob: &CommitBlob, parts: &Parts, valid: &[bool]) -> Result<Joins> {
     let mut j = Joins::default();

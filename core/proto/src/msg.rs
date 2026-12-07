@@ -562,7 +562,7 @@ impl Msg {
     }
 
     /// Decodes a frame body, enforcing every layout rule and cap of spec/wire.md §11.2 and the
-    /// limits of §13. Memory: items are counted before they are built, so a message builds at
+    /// limits of §12. Memory: items are counted before they are built, so a message builds at
     /// most `MAX_MESSAGE_ITEMS` values in all beside its bytes.
     pub fn decode(body: &[u8]) -> Result<Msg, Rejected> {
         // a body that is not canonical CBOR may still show its kind and id

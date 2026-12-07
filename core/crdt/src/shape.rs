@@ -29,7 +29,7 @@ impl Fragment {
         self.reset().is_some()
     }
 
-    /// A map fragment holding only new keyed entries (puts, §5.6): no reset of the map or of any
+    /// A map fragment holding only new keyed entries (puts, spec/crdt.md §5.6): no reset of the map or of any
     /// entry, and every entry's dot is one this delta creates (`own`: its source and counter
     /// range), so no write goes into an existing entry. Checkable from the delta alone.
     pub fn is_put_only_map(&self, own: &dyn Fn(&Dot) -> bool) -> bool {
