@@ -446,6 +446,8 @@ def land(name, fixed):
         land_rc = shown(*cmd, cwd=w)
         git("fetch", "-q", "origin", "main", cwd=w)
         now = git("rev-parse", "origin/main", cwd=w)
+        # tools/land rebases itself onto a main moved by what owes no checks (notes and the like)
+        head = git("rev-parse", "HEAD", cwd=w)
         if now == head:
             break
         if not land_rc or now == main:

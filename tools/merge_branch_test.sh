@@ -231,6 +231,15 @@ check "moved before the push: y checked" "$(grep '^test' "$CARGO_LOG" | tr "\n" 
 rm -f "$CARGO_LOG" "$CARGO_LOG.policy-hooked"
 git fetch -q
 
+# main moves by notes before tools/land pushes: tools/land rebases itself and pushes; landed
+branch t17 core/x/f
+"$mb" gate t17 > /dev/null 2>&1
+POLICY_HOOK="cd $d/c && git pull -q && echo late > notes/late.md && git add notes/late.md && git commit -qm notes && git push -q origin HEAD:main" \
+    "$mb" land t17 > /dev/null 2> "$d/err" && rc=0 || rc=$?
+check "moved by notes before the push: landed" "$rc $(git --git-dir="$d/origin.git" log --format=%s -2 main | tr "\n" " ")" "0 t17 notes "
+rm -f "$CARGO_LOG" "$CARGO_LOG.policy-hooked"
+git fetch -q
+
 # a failing check after the land's rebase stops it; the rerun needs --fixed
 branch t6 core/x/f
 "$mb" gate t6 > /dev/null 2>&1
