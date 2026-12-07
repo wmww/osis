@@ -1,115 +1,54 @@
 # Engine: validity
-> Summary: How the engine keeps every delta's validity a function of the held set (spec/permissions.md §5): re-judging and its cost, un-merge, snapshot authority, flips against dropped data.
+> Summary: How the engine keeps every delta's validity a function of the held set (spec/permissions.md §5): re-judging and its cost, un-merge by one rebuild, snapshot authority and carried writes, uncovering and the chain of covers, flips against dropped data.
 
-Elsewhere: reasons and Tess's decisions (notes/removal.md Snapshots and history, Removal, Implementation), invalid bodies dropping (notes/engine-retention.md Invalid bodies).
+Elsewhere: why removal works as it does (notes/removal.md), invalid bodies dropping (notes/engine-retention.md Invalid bodies).
 
 ## Principle
-Validity is a function of the held set, never of arrival order: an invalid delta changes no value, and a node that held it reads as one that never did. So every judgment input is held or persisted with its commit, re-judging follows what changed, and every change of what counts goes through one rebuild from the held valid bodies.
+Validity is a function of the held set, never of arrival order: an invalid delta changes no value, and a node that held it reads as one that never did. So every judgement input is held or persisted with its commit, re-judging follows what changed, and every change of what counts goes through one rebuild from the held valid bodies.
 
 ## Re-judging
-### What is re-judged
-`Core::timelines_changed` turns the walk's `Changed` into what to judge again:
-- The held deltas the update reaches (`Changed.reached`: `Paths::reached`, those whose verdict or purge may have moved), into `stale_commits`. The walk reports only what moved, so a lowering costs nothing per delta it does not reach (notes/perm-paths.md, One definition).
-- Every commit with a grant write new or whose status moved (`Changed.ops`), all its parts: a removal's addenda are gathered again (`flows::addenda::note_changed`), and a may-grant grant's boxes rest on how it applies (`validity::Judge::by_path`).
-- Every delta on the things below a new record (`Core::stale_things`).
-- Commits whose void, required-role or overreach inputs changed (`stale_commits`).
-- Everything after a rebuild at open (`stale_all`).
-- Besides validity: the holders upstream of a changed grant and the things below its target (`Held::upstream`, `Held::reach`) feed purge rights (`stale_authors`, `stale_under`), compaction wakes and covers owed.
-
-No delta's validity depends on its thing's `retention^.0` setting: a setting is judged as an admin-only delta and only moves what history keeps (notes/engine-retention-history.md). A rollback restores validity flags with the journal.
-
-`rejudge_all` repeats while a rebuild left something stale (a part `retention::uncover` made missing); it ends, as `uncover` never turns parts back.
-
-Rejected: re-judging every held delta per role commit (O(held commits) each), or every commit on a changed grant (a long role history would re-judge all its holder's writes per arrival); a grant re-judges no content commit (`scale::grant_is_flat_in_content_commits`).
-
-### Cost per commit
-- A voided commit is re-judged alone.
-
-### Addenda by header
-An addendum's validity reads its header and the timeline, never its body: `ix.addenda` holds every held commit's `addenda.0` delta from its header (`validity::note_addenda`, also at open for a body not held), with its entries only while the body is held (`forget_addendum_body` on drop or strip, before its `node/addenda` row is rewritten). So the persisted row equals what a rebuild reads (`tests_addenda::a_bodiless_addendum_is_judged_by_its_header`).
-
-### Checks
-- Debug builds assert at each transaction's end that nothing stale is left, after each re-judge that no flag on the things it took changed outside the re-judged set, and at the end of the engine's history the same of every held commit (notes/test-harnesses.md, Verdict checks).
-- `Engine::misjudged` (in `Engine::check_index` and the order harness after a reopen) checks each flag is what judging gives. Judgment inputs from a body (rotation role, overreach) are persisted in the commit's `node/metas` row, so this holds with the body dropped.
-- Arrival order: engine it `apply_order`; perm `paths::single` (every arrival order of its hand worlds).
-
-### Possible holders (`Held::ever_admins`, `ever_writers`)
-The one helper for "could this author ever have held the role" where the answer must not depend on arrival (purge rights; spec/commits.md §4); a timeline read would. A least set grown from the thing through mint admins and grants signed by members, of any validity, so it only grows. One set over the thing and its members, not one per member thing (a member could name the holder on the thing anyway; per-thing sets took 20 s per call on a chain of 1000 nested holders).
+- `Core::timelines_changed` turns the walk's change report into what to judge again: the held deltas it reaches (the walk reports only what moved, so a lowering costs nothing per delta it does not reach: notes/perm-paths.md), every commit with a grant write new or moved, every delta below a new record, commits whose void, required-role or overreach inputs changed, everything after a rebuild at open. The same report feeds purge rights, compaction wakes and covers owed.
+- No delta's validity depends on its thing's `retention^.0` setting. A rollback restores flags with the journal.
+- Rejected: re-judging every held delta per role commit, or every commit on a changed grant (a long role history re-judged all its holder's writes per arrival). A grant re-judges no content commit.
+- **Addenda by header**: an addendum's validity reads its header and the timeline, never its body, so the persisted row equals what a rebuild reads with the body dropped. Likewise inputs from a body (rotation role, overreach) persist in the commit's `node/metas` row.
+- **Possible holders** (`Held::ever_admins`, `ever_writers`): the one helper for "could this author ever have held the role" where the answer must not depend on arrival (purge rights). A set grown from the thing through mint admins and grants of any validity, so it only grows; one set over the thing and its members (per-member sets took 20 s per call on a chain of 1000 nested holders).
+- Checks: debug builds assert nothing stale is left at each transaction's end and that no flag moved outside the re-judged set; `Engine::misjudged` checks each flag against a fresh judgement (notes/test-harnesses.md, Debug checks).
 
 ## Un-merge and the one rebuild path
-### Un-merge is skipping invalid bodies
-- Un-merge is by invalid delta, not by author (spec/crdt.md §4.6). Invalid bodies never travel, so a rule taking more than the delta's own writes would make reads depend on whom a node met first.
-- A non-snapshot delta carries no foreign stamps (spec/crdt.md §3.3; overlapping session ranges void both commits), so an invalid body holds only its own writes and a valid one none of an invalid delta's. So `rebuilt` joins every held valid body whole, leftovers included, and nothing of an invalid part.
-
-### One path
-- Every validity flip, valid body drop other than as covered, strip and re-arrival rebuilds the aspect (`apply::rebuild` → `rebuilt`). A drop as covered leaves the state's value as it is (the coverer carries the body's writes; notes/engine-retention-dating.md Invariant), so it only rewrites shredded the rows holding the body (`apply::shred_covered`, notes/engine-paged.md Writes); while the aspect's gone list changed in the transaction it rebuilds. No in-place un-merge: re-merging needs the bodies (a register's earlier value comes back only from them), and one path keeps every case alike.
-- An invalid part changes no state, so its arrival, its drop (`drop_invalid`, unless it uncovers a part) and a valid snapshot joining with copies of invalid writes rebuild nothing.
-- Mid-transaction, between an overlap voiding a held commit and the re-judge flipping it, the state still holds that commit's writes; the flip's rebuild takes them before the transaction ends.
-- The rebuild writes the state shredded.
-
-### Where a rebuild stops
-Newest body first, `rebuilt` stops once the state's root reset or register write is past the next body's `ts` (`Fragment::settled_above`; spec/crdt.md §7 One reset per position): older writes are pruned (spec/crdt.md §4.2). A debug build reads them all anyway and checks the skipped state equal. So a chat kick reads down to the winner only, flat in length.
-
-### Checks
-Debug builds check after every transaction that the state equals a rebuild (`apply::check_rebuilt`: every aspect changed other than by a valid join, and a sample of those). osis-crdt `crdt_equals_model` checks un-merge per author and per delta (`Fragment::remove_writes`) on random histories. The engine property `validity::unmerge_paged_matches_fresh_large` compares a node un-merging paged states with a fresh reader holding the thing (a node not holding it keeps no content, so reads nothing) and counts one rebuild per aspect the removed writer wrote: the receiver gets those writes in the millisecond it gets the removal, outside R's window, so it writes no addendum (an addendum would flip `addenda.0` and re-raise a vouched aspect: two more rebuilds).
-
-### Cost
-O(aspect history) per flip (`scale::validity_flip_is_linear_and_invalid_arrival_flat`: n + 1 body reads, commits re-judged flat). Accepted as rare (issues/long-aspect-cost.md). An invalid arrival reads no other body (the same test).
+- Un-merge is by invalid delta, not by author (spec/crdt.md §4.6): invalid bodies never travel, so a rule taking more than the delta's own writes would make reads depend on whom a node met first. A non-snapshot delta carries no foreign stamps, so `rebuilt` joins every held valid body whole, leftovers included, and nothing of an invalid part.
+- Every validity flip, valid body drop other than as covered, strip and re-arrival rebuilds the aspect (`apply::rebuild`). A drop as covered leaves the value as it is (notes/engine-retention-dating.md Invariant) and only rewrites the rows holding the body. No in-place un-merge: re-merging needs the bodies (a register's earlier value comes back only from them), and one path keeps every case alike. An invalid part changes no state, so its arrival and drop rebuild nothing.
+- **Where a rebuild stops**: newest body first, once the state's root reset or register write is past the next body's `ts` (spec/crdt.md §4.2 prunes older writes); debug builds read the rest and compare. So a chat kick reads down to the winner only.
+- Checks: after every transaction the state equals a rebuild (`apply::check_rebuilt`); osis-crdt checks un-merge against the model on random histories.
+- Cost: O(aspect history) per flip, rare by design (issues/long-aspect-cost.md); an invalid arrival reads no other body.
 
 ## Snapshot authority and carried writes
 ### Authority
-- A snapshot's part is judged along its stated path like any delta, by the role its aspect needs (`snapshot_role`, never the rotation role; `Paths::content` from `Judge::part`). A list naming it names the held commits it carries (notes/perm-paths.md, Snapshot carries).
-- An invalid snapshot gives nothing: its copies never join (on apply, late, or in `rebuilt`), it is left out of dating replaced bodies (`retention::bounds::form`), and it covers nothing (`covered` → `Some(false)`), so a lowerer lists the commits it would have covered.
-- Frontiers and `Absorbed` are no receipts (`validity::inflated_snapshot_claims_count_nothing`), so a lowering frontier does not depend on a snapshot's validity (`flipped_snapshot_leaves_frontier_alike`).
-- A commit whose part is away applies without it whatever snapshots are held (`part_listed_by_invalid_snapshot_applies_alike_in_any_order`).
-- A snapshot dropped other than as covered (`DropFor::Other`: bound or expiry; a purge never drops a snapshot) carries nothing: what it alone covered goes missing (Uncovering, below).
+- A snapshot's part is judged along its stated path like any delta, by the role its aspect needs. An invalid snapshot gives nothing: its copies never join, it dates nothing, it covers nothing, so a lowerer lists the commits it would have covered.
+- Frontiers and `Absorbed` are no receipts, so a lowering frontier does not depend on a snapshot's validity. A commit whose part is away applies without it whatever snapshots are held.
+- A snapshot dropped other than as covered carries nothing: what it alone covered goes missing (Uncovering).
 
 ### Carried writes
-A write's own delta is the one carrying its dot (`copies::any_delta`). A valid snapshot vouches for every write it carries; nothing is judged per claimed author.
-- **Copies join like any write** (spec/permissions.md §5.2 Copies): never compared with a held delta's, never stripped, nothing recorded. Differing copies settle by the copy order (`differing_copies_join_by_copy_order_alike`). Cost: one join, O(part).
-  - Rejected: stripping the delta's writes where a valid snapshot's copy differs. It acted on a writer's claim about others' history and cost a whole-state read per snapshot join and a rebuild per differing copy.
-- **Own delta invalid**: its body gives nothing; a held valid snapshot's copies stay. Dropping that snapshot rebuilds the aspect. A cover must carry a valid snapshot's copies too (`covered`), so it never drops a voucher's vouching.
-- **Own delta never received**: the write is in the state only through a held valid snapshot (nothing indexes which). When that snapshot falls or drops, the rebuild keeps the write only where another held valid body carries it, alike with a node that got the lowering first (`lowered_compactor_snapshot_by_frontier`, `invalidated_copy_of_shared_dot_goes_alike`).
-
-Tess's scenario (spec/permissions.md §5.3: edits a remaining writer had received are kept): a removed holder's unseen write compacted by an honest writer before it learned of the removal stays wherever that snapshot is held (`removed_holder_write_compacted_earlier_stays_alike`) until an admin's reset or revert.
+A write's own delta is the one carrying its dot. A valid snapshot vouches for every write it carries; nothing is judged per claimed author.
+- **Copies join like any write** (spec/permissions.md §5.2 Copies): never compared with a held delta's, never stripped. Differing copies settle by the copy order. Rejected: stripping a delta's writes where a valid snapshot's copy differs (acting on a writer's claim about others' history, at a whole-state read per join).
+- Own delta invalid: its body gives nothing; a held valid snapshot's copies stay, and a cover must carry them too.
+- Own delta never received: the write is in the state only through valid snapshots; when they fall the rebuild keeps it only where another held valid body carries it, alike with a node that got the lowering first.
+- So a removed holder's unseen write compacted by an honest writer before it learned of the removal stays wherever that snapshot is held (spec/permissions.md §5.3) until an admin's reset or revert.
 
 ## Uncovering
-### The test
-A body dropped as covered (`Dropped::as_cover`) stays dropped while the test that dropped it (`snapshot::covered`) passes on what is held now; bodies dropped by expiry or purge stay dropped. It passes with:
-- **a carrying snapshot**: a coverer held with its body and valid, or itself dropped as covered under covers that carry it (`retention::coverers` walks the chain);
-- **or two own replaces**: any two valid held own replaces later than the body (`snapshot::own_covers`), recorded as its covers or not, so the test is a function of what is held. With one, a node deletes at other nodes what a holder judges uncovered and logs again (`one_own_replace_left_covers_nothing`); with only those it dropped under, it goes missing where a holder judges it covered (`any_two_held_own_replaces_keep_a_drop`).
-
-### When it runs
-Whenever a cover on the aspect may stop carrying: it turns invalid, arrives again judged invalid, or drops or goes missing other than as covered (`drop_part_for`, `unstrip`). A part failing the test is set missing and the aspect rebuilt; sync fetches it from any holder. It joins as a late part when it arrives again.
-- A missing snapshot covers nothing until it arrives (`covered` → `None`): else any older valid snapshot would "cover" it and the compactor drop it for good.
-- A missing part dropped later (a purge) is no longer missing (`drop_part`).
-- Chains un-drop whole: a delta dropped under S1 and S1 under S2 both go missing when S2 falls; the delta's writes come back from S1's copies once S1 is fetched again.
-
-### The chain of covers
-- Only the chain records a cover. With the body gone, nothing else tells a snapshot carrying it from one that does not: tables reach no expiring delta and no delta whose writes died unseen (spec/crdt.md §8), and `covered` on a dropped body is too loose to keep writes by.
-- So a forgotten coverer keeps its covers while a held part names it (`retention::handed`, `Indexes::handed`, rows `cv/`): one row, what its parts dropped under; nothing naming it is rewritten. One no held part names is spliced out (each kept covers naming it takes its covers), so rows are bounded by the held parts dropped as covered and a chain under a lasting body stays one row per coverer those parts name (osis-sync `growth::` counts rows at n and 10n). Else a coverer forgotten before a body dropped under it breaks the chain, and every `uncover` fetches, flags and drops the body again (`forgotten_coverer_keeps_its_covers`, `forgotten_coverers_keep_the_chain_short`). Rejected: rewriting each part naming it to name its covers (a meta and record write per part, so each snapshot of a growing aspect rewrote and re-judged every earlier body).
-- `coverers` and `uncover` walk the chain through kept covers; `uncover` judges each commit on it once (`reached`), so chains shared by an aspect's parts cost their length once.
-- A part dropped as covered counts covered (`Engine::part_covered`) and its carriers are the held valid snapshots on its chain (`read_facts`): the chain is the record, and `uncover` makes it missing once nothing on it carries. So a new snapshot joins and judges only held bodies, not the ones its predecessors covered.
-- The chain is sound only because `covered` judges a held body by the join alone, not the frontier: a snapshot can carry writes past its own frontier (its writer held the body behind a session gap). By the frontier, a holder would call uncovered what a node that dropped the body calls covered, and re-place it every pass for the other to delete (`held_memory_body_past_a_snapshot_frontier_judged_by_the_join`).
-
-### Fetching it back
-- The body counts missing again (`facts.missing`), so read fetches it where a source's stream shows it and asks every reader peer for it by ID (spec/sync-judgement.md §3 Dropped bodies, Asked by ID; notes/sync-read.md Fetching again), relying on nobody's must-hold rule. A holder finds the body uncovered, so must-hold, and logs it again (`coverer_lowered_after_cover_drop_alike`, `covered_drop_coverer_and_remover_removed_alike`), which reaches nodes meeting only through stores.
-- With no copy anywhere the write is gone at every node alike (spec/permissions.md §5.2). Usually only a reader holds it then.
-- The order harness drops covered bodies at every sync step (`order.rs` `drop_covered`) and checks a reopen reads alike, so open-equals-rebuild covers un-drops.
+- A body dropped as covered stays dropped while the test that dropped it (`snapshot::covered`) passes on what is held now; one dropped by expiry or purge stays dropped. It passes with a carrying snapshot (held and valid, or itself dropped as covered under covers that carry it), or any two valid held own replaces later than the body, recorded as its covers or not, so the test is a function of what is held.
+- It runs whenever a cover may stop carrying: it turns invalid, arrives again invalid, or drops or goes missing other than as covered. A failing part is set missing and the aspect rebuilt; sync fetches it from any holder. A missing snapshot covers nothing until it arrives (else an older valid snapshot would "cover" it and the compactor drop it for good). Chains un-drop whole.
+- **The chain of covers**: with the body gone nothing else tells a snapshot carrying it from one that does not (tables reach no expiring delta and no write that died unseen), so a forgotten coverer keeps its covers while a held part names it (`retention::handed`, rows `cv/`); one no held part names is spliced out, so rows are bounded by the held parts dropped as covered. Rejected: rewriting each part naming a forgotten coverer to name its covers (each snapshot of a growing aspect rewrote and re-judged every earlier body). A part dropped as covered counts covered, its carriers the held valid snapshots on its chain.
+- The chain is sound only because `covered` judges a held body by the join, not the frontier: a snapshot can carry writes past its frontier, and by the frontier a holder would call uncovered what a node that dropped the body calls covered, re-placing it every pass for the other to delete.
+- **Fetching it back**: the body counts missing, so sync fetches it where a source shows it and asks reader peers by ID (spec/sync-judgement.md §3 Dropped bodies); a holder finds it uncovered, so must-hold, and logs it again. With no copy anywhere the write is gone at every node alike.
 
 ## Flips against dropped data
-The one class of honest-use read divergence: validity is a non-monotone function of the held set (an explicit lowering arriving late turns applied writes invalid, and un-merge is the join of every held body and residue minus the invalid writes), so a node that dropped a body it would need computes a different join than one that kept it. The class is (a validity flip) x (a non-vouching drop under the flipped write).
-- Every flip is an explicit lowering arriving late (a removal, a lowering, a removal of a snapshot's or cover's author); `until` and self-removals audit nothing and are judged at the write's own `ts`, so they never flip.
-- Compaction vouches (a valid snapshot vouches for what it carries), so it does not cause the class. Expiry and purge (and a pending part dropped at T) leave no effect anywhere (spec/crdt.md §4.7), so they do not either. The non-vouching drop left is a right-less drop breaking a required retention. In honest use the class needs an aspect with retention bounds written by a holder later lowered with a frontier not covering the write. Each new dropping mechanism re-opens a shape of it, so the fix is a rule, not per-case patches.
-- **The rule** (spec/overview.md, Convergence; spec/history.md §10, spec/sync-judgement.md §3 Dropped bodies; `retention::takes_late`): a body dropped other than as covered counts as never received, and a copy that arrives again joins and is judged again; a body dropped as covered whose cover turns invalid is the same rule (Uncovering, above). Memory parts stay final. So nodes holding the same bodies read alike; a node lacking a body gets it from any holder, a reader included (deposit, then promotion); with none it is gone alike. Expired and purged copies arrive stripped of their gone writes. A part pending at its expiry is dropped as never received, reading as at a node that applied it before T (`retention::pending_drops`, `strip_pending`).
-- **Rejected: removal rules.** No removal rule removes the class: convergence is decided by what the node dropped, not by the rule.
-  - Giving up retroactive invalidation: by arrival at the judging node breaks Deterministic outright; by arrival at a chosen peer is a sequencer; by the author's claimed `ts` is the rejected timestamp rule and still retroactive. Any rule in which a removal invalidates a write some node already applied is retroactive there, and the removed writer plus any reader would keep write power (deposit, promotion).
-  - Binding each write to its key epoch: an epoch's write secret proves only a lower bound on write time; a removed writer backdates into any epoch it held.
-  - Bounded reach-back by a first witness (a signed receipt frontier, or a log stamp under an epoch the author never held): deterministic but still retroactive; reduces loss, closes no divergence, adds a receipt frontier to every delta.
-  - A reach-back window on `ts` (backdated vandalism is what removal prevents); the lowerer compacting first (not needed with the rule).
+The one class of honest-use read divergence: validity is a non-monotone function of the held set (an explicit lowering arriving late turns applied writes invalid), so a node that dropped a body it would need computes a different join than one that kept it. The class is (a validity flip) x (a non-vouching drop under the flipped write).
+- Every flip is an explicit lowering arriving late; `until` and self-removals are judged at the write's own `ts`, so they never flip. Compaction vouches; expiry and purge leave no effect anywhere (spec/crdt.md §4.7). Each new dropping mechanism re-opens a shape of the class, so the fix is a rule, not per-case patches.
+- **The rule** (spec/history.md §10, spec/sync-judgement.md §3 Dropped bodies; `retention::takes_late`): a body dropped other than as covered counts as never received, and a copy arriving again joins and is judged again; an uncovered body is the same rule. Memory parts stay final. So nodes holding the same bodies read alike; a node lacking one gets it from any holder; with none it is gone alike.
+- **Rejected: removal rules.** Convergence is decided by what the node dropped, not by the removal rule. Giving up retroactive invalidation: by arrival breaks determinism, by a chosen peer is a sequencer, by claimed `ts` is still retroactive, and the removed writer would keep write power. Binding writes to key epochs: an epoch proves only a lower bound on write time. A first-witness receipt frontier on every delta: reduces loss, closes no divergence. A reach-back window on `ts`: backdated vandalism is what removal prevents.
 - **Holes left** (F forged by an authenticated writer, bounded; C clock or arrival, transient; L nodes alike but something lost):
-  - Drops in the role walk are never undone within it (L; spec/permissions.md §5.1 step 5).
-  - A valid snapshot's copy differing from a held delta's joins by the copy order wherever held (F, no divergence; notes/removal.md Snapshots and history). Equivocation by a valid writer whose first commit's writes are all dead: nodes that held the first void both, those that forgot it count the second (F; spec/history.md §12 Forgetting). A forged snapshot listing a part shows the commit partly until the part arrives (F; Authority, above).
-  - A keep-at-least bound or an `until` straddled by two clocks (C, seconds; notes/sync-convergence.md); a value read past its T until the next call or Tick, a relay-only signal twice after a restart (C).
-  - Session-sources double removal: a write left out of A's frontier because Y's snapshot covered it, then Y removed by a frontier not covering that snapshot: lost alike (L; a lowerer listing every commit avoids it).
-  - Writes the remover had not received: lost alike, a re-grant brings back only what some node still holds (the designed semantics). Every writer dropped what only a reader kept: lasts to the next write (spec/overview.md Determinism).
+  - Drops in the role walk are never undone within it (L; spec/permissions.md §5.1).
+  - Differing copies join by copy order (F, no divergence). Equivocation by a valid writer whose first commit's writes are all dead: nodes holding the first void both, those that forgot it count the second (F). A forged snapshot listing a part shows the commit partly until the part arrives (F).
+  - A keep bound or an `until` straddled by two clocks (C, seconds); a value read past its T until the next tick (C).
+  - **Session-sources double removal**: a write left out of A's frontier because Y's snapshot covered it, then Y removed by a frontier not covering that snapshot: lost alike (L; a lowerer listing every commit avoids it).
+  - Writes the remover had not received: lost alike; a re-grant brings back only what some node still holds (the designed semantics).
