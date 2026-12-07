@@ -4325,8 +4325,8 @@ fn a_source_showing_more_than_the_budget_is_fetched_in_rounds() {
 }
 
 // spec/sync-streams.md §4 (Sends counted: the requester tells each entry the messages it reports
-// carried that it does not hold, before the Applied), spec/sync-status.md §2 (held elsewhere by
-// `known`): b applies a push announcing x as its row while x's fetch is held back and reports it
+// carried that it does not hold, before the Applied), spec/sync-status.md §2 (By a source's
+// report): b applies a push announcing x as its row while x's fetch is held back and reports it
 // applied with y, which came inline; b tells x not held (14) before that Applied, so a counts b
 // holding y and never x, the body
 // b lacks (else a could count its own commit held elsewhere and drop its only copy). Once b takes
