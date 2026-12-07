@@ -1400,7 +1400,7 @@ mod tests {
         assert!(p.units.contains_key(&2), "a unit of a quarter of the cache");
     }
 
-    // spec/history.md §8 (a deleted unit leaves no copy), notes/local-store.md: a rollback to a
+    // spec/history.md §8: dropping destroys every local copy; notes/local-store.md: a rollback to a
     // savepoint keeps knowing that a slot's spilled row went stale before it, so deleting the slot
     // after deletes that row.
     #[test]
