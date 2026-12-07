@@ -1,14 +1,22 @@
 # Handoff
-> Summary: For the next coordinator: what is in flight, reviews owed, what waits on Tess. The route is notes/priorities.md (The work); standing rules are notes/agents/coordinator.md and notes/principles.md. Written by Cleat and Binnacle.
+> Summary: For the next coordinator: what is in flight, reviews owed, what waits on Tess. The route is notes/priorities.md (The work); standing rules are notes/agents/coordinator.md and notes/principles.md. Written by Binnacle.
 
 ## In flight
-The plan and its rules: notes/priorities.md. Tess away; stop and wait for her on serious trouble (a model-level trade-off). Running (Binnacle): `forks-build-13` (branch `forks-build`: default sides go when their fight closes; rebase; then re-review). Merged since: boxed roles, freeze fix, ended-cost, stub-names, stub-answers, paths-content model fix, untested-rules passes. Next after forks: the spec rewrite (issues/spec-rewrite.md), tooling step first. For Tess when back: issues/keeper-learns-past-promise.md, issues/roster-shown-past-promise.md (grew: stub coverage and Found keep serving once-covered things).
+Nothing running. The plan and its rules: notes/priorities.md; Tess's standing direction there: failures are indicators, not the oracle; green-but-broken is worse than red; every change is worker, fresh reviewer, gate, merge; about half the agents on workflow and cleanup; simplify freely at agent cost.
 
-**Forks filter not landed** (review `forks-final-review`, branch `Binnacle-filter-design` at 53cdc0615c, review commit on top): the gate found a NEW failure the branch causes (passes on the base): osis-engine `order::held_set_decides_exhaustive` and `_plain` at `OSIS_ORDER_SEED=574307737913` panic "the walk reads behind an input": a commit's walk inputs move with nothing marking it stale, so validity can be judged from an old reading. Shrunk (`OSIS_ORDER_LEN=40 OSIS_ORDER_SHRINK=1`) to 4 steps: `RemoveFlow { by: 2, t: 1, holder: 0, lower: true }`, `RemoveFlow { by: 0, t: 7, holder: 2, lower: false }`, `Lower { by: 0, t: 0, holder: 2, at: 2, to_read: true }`, `NestedItem { by: 2, other: 1, t: 7, k: 0, compact: true, also: true }`: two nodes removing each other, then a write. Likely a side or filter change not reaching the stale set. Also NEW-COST: roles-model 21.6 G against its line 11 (raise with a reason or slim). Fix both, then gate again. Not a blocker but open: the branch's issue fork-release-records-sides (letting go of filtered commits records sides and gone marks, so readings depend on release timing, beyond held-first).
+**Forks filter, not landed** (primary workstream; branch `Binnacle-filter-design`, head 53cdc0615c, one design commit rebased on main plus a review commit; `forks-build` is its superseded parent, delete it once this lands). Design: notes/forks-design.md, spec §5.4 on the branch. The final review's gate found:
+- NEW, blocking: osis-engine `order::held_set_decides_exhaustive` and `_plain` at `OSIS_ORDER_SEED=574307737913` panic "the walk reads behind an input": a commit's walk inputs move with nothing marking it stale. Shrunk (`OSIS_ORDER_LEN=40 OSIS_ORDER_SHRINK=1`) to 4 steps: `RemoveFlow { by: 2, t: 1, holder: 0, lower: true }`, `RemoveFlow { by: 0, t: 7, holder: 2, lower: false }`, `Lower { by: 0, t: 0, holder: 2, at: 2, to_read: true }`, `NestedItem { by: 2, other: 1, t: 7, k: 0, compact: true, also: true }`. Likely a side or filter change not reaching the stale set.
+- NEW-COST: roles-model tests 21.6 G against their line 11 (slim by value or raise with a reason).
+- Design points the reviewer raised (not blockers): the cycle-and-union rule likely stands in for a missing case (a lowering contesting its own commit: exclude it and let void handle it); issue fork-release-records-sides (letting go of filtered commits records sides and gone marks, so readings depend on release timing beyond held-first; spec §5.4 Sides vs What a node keeps contradict); one rule outside the subsystem (Stale reading own boxes; removable, notes say how).
+Fix the two NEW items (and preferably the cycle case), re-gate, land.
+
+**Next after forks**: the spec rewrite (issues/spec-rewrite.md: tooling step first — citation remap, section numbers out of test names — then nine pieces, each reviewed old against new without adding carve-outs back).
 
 ## Waiting on Tess
-- **Forks**: the proposal is issues/forks.md. Cleat's read: build only the keys half (other side's keys used for nothing, grants name the holder keyset, storage by own side); restate "one side per party" (notes/write-path.md F6) as "a write counts wherever its writer is valid unless it shows a side", which drops rule 6; part 4 (per-thing headers) is unrelated and goes to its own issue. Asked Tess; she said build a trial, unmerged.
-- issues/readers-see-readers.md: proposal; question: writers always see every reader?
+- issues/keeper-learns-past-promise.md: six issues break "a node keeping data unread learns only counts, sizes and timing"; keep the promise (and pay, e.g. a separate encryption per kept unit) or state a weaker one.
+- issues/roster-shown-past-promise.md: who sees the roster; grew with stub coverage and Found serving things a sharing point once covered (a narrower rule was judged infeasible at keepers).
+- issues/readers-see-readers.md: writers always see every reader?
+- issues/vision-inconsistencies.md: her vision edits.
 - Every other question is an issue tagged `tess-call`.
 
 ## Not to build
