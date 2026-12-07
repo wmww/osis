@@ -8,7 +8,7 @@ Its Convergence rows are faces of issues/diverged-while-held.md, and its Cost ro
 The module notes (notes/sync-*.md) point here.
 
 ## Convergence
-- **Stale copies** (spec/keys.md §15 Lost access: `open_entry` takes none, `Opened::NotOpen`) are opened again only when S's read secrets move, not when this node gets secrets of the part's thing (`Engine::take_wakes` names such waits; nothing in osis-sync takes them).
+- **Stale copies** (spec/keys.md §15 Copies: `open_entry` takes none, `Opened::NotOpen`) are opened again only when S's read secrets move, not when this node gets secrets of the part's thing (`Engine::take_wakes` names such waits; nothing in osis-sync takes them).
 - **Freed links** (spec/sync-compaction.md §1): a judgment waiting on a node blob not held (`Engine::freed_wants`) is not fetched; no start judgment of every freed row is built (`judge_freed` is the tests'), so a start judges no waiting row; freed deletes wait neither on Role entries first (spec/sync-judgement.md §4) nor for a complete pass after the freed judgment last turned (spec/commits.md §4 Acts on a verdict: a body still linking it may not have arrived); a row is judged once, so a later body reusing the blob neither stops deletes nor un-frees it here (the reuser's repair restores it).
 - `SrcView::role_unheld` is always false: deletes toward a source do not wait for a role commit it lacks (spec/sync-judgement.md §4 Role entries first).
 - **Pieces** (Retag, spec/sync-judgement.md §1): a thing leaving a sync unit leaves its pieces under the old unit; a non-writer's pieces reach a store source only as deposits, never relayed under the writer's stamp.

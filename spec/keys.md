@@ -1,5 +1,5 @@
 # Keys
-> Summary: A thing's role secrets and who holds them: epochs and keysets, holders for keys, derived and boxed roles, boxes, holders' keysets, names, history, floors, established and current epochs, departures and covering, blocked epochs, sealing; then the duties: rotation, re-seal, lost access, retain, passing on.
+> Summary: A thing's role secrets and who holds them: epochs and keysets, holders for keys, derived and boxed roles, boxes, holders' keysets, names, history, floors, established and current epochs, departures and covering, blocked epochs, sealing; then the duties: rotation, re-seal, taking and dropping secrets (lost access), retain, passing on.
 
 **Principle:** rotating needs only the role to rotate; a node encrypts only under an epoch that covers every departure it knows.
 
@@ -296,9 +296,23 @@ A node that may rotate a role boxes a current holder lacking a box at a current 
 - A re-seal a Stranded message asks for writes the holder's boxes at every current epoch held, unless each is already the box Seal gives now; a report again naming the same holder with the same current key commits asks nothing more.
 - **Overlooked**: a holder H of r is overlooked by an epoch e of r when e's rotation was made by a node that did not hold H's current grant, and that grant by a node that did not hold e's rotation: neither boxes H at e. H reads nothing sealed under e until a node that may rotate r, holding e's secret and that grant, re-seals H (at the end of its next complete pass of the thing's units), or a rotation boxing H supersedes e (an orphaned e is rotated, §13). So once every node holds every commit, H stays overlooked by e only while no running node that may rotate r holds e's secret and no node that may rotate r writes under the thing.
 
-## 15. Lost access
-A node that lost read access to a thing drops its secrets and the units it can no longer read, once the wait below shows the loss stands.
+## 15. Taking and dropping secrets
+A node takes a thing's role secrets only while its roles there give them, and drops them once a loss of read access stands.
 
+- **No secret taken back**: a node takes a role secret of a thing only while its roles on the thing give that role's secrets.
+  - Read or above gives every role's secrets; sync gives the sync secret; only grants with key access count (§2 Holds).
+  - It binds a secret from an applied `secrets.0` box, wherever and whenever the box opens (a holder's box among them), and one derived from the mint admin's (§3).
+  - A node derives so also while it holds no role commit of the thing.
+  - A box held before the node's roles give its secret gives it once they do (a rotation applied before the grant it follows).
+- **From a claim**: a box the node's own claim reached (spec/sync-store.md §3 Taking a claim: in a commit not yet applied, its evidence under the unit it opens) gives its secret by No secret taken back, and also when either holds:
+  - the node holds no grant on the thing of an own thing or of a thing it reads, alive or ended (a grantee or a link's redeemer opens the unit before it holds its grant);
+  - the box's epoch covers every departure from the thing, known here, of the holder the entry is for (an own thing, a thing it reads, the public; §10 Covers): a removed party takes from the public's claim what any other does, the superseded epoch a rotation commit is wrapped under included.
+  - Once role commits on the thing apply, No secret taken back alone judges it.
+- **History entries**: a history entry opened under a secret the node held before that entry's ingest gives the earlier epochs and roles secrets it carries (§7 Roles secrets), whatever the node's roles.
+  - One opened only under a secret the same ingest gave, which the node's roles do not keep (a box concurrent with its removal), gives nothing.
+- **Reading-only secrets** (§9) are taken by the same rules.
+- **Copies**: of a copy opened under a unit (spec/sync-judgement.md §1), a node takes no content part (not role-class, `addenda.0`, `created.0` or `retention^.0`, spec/data-model.md §9) on a thing the unit's thing may not read now.
+  - It keeps none of such a copy's bytes, and fetches the copy again once it holds read secrets of that thing.
 - **Lost access**: a node that learns it lost read access to a thing MUST drop those role secrets and every local unit it can no longer read by another path (the thing's own, spec/sync-set.md §2), except what it retains (§16). A commit of which it holds the header alone was read by no secret and stays.
   - A node holding sync on the thing keeps its sync secrets and its store of the thing's units: they become kept unread (spec/sync.md §3).
   - Its role there is its own things' role by the thing's grants as it holds them, the public's among them (spec/sync-set.md §2 The node's role): it drops exactly the secrets no such role covers, sync secrets below sync, every other below read.
@@ -307,14 +321,6 @@ A node that lost read access to a thing drops its secrets and the units it can n
 - **When it learns it**: a node syncing a unit of the thing keeps syncing it, and keeps the secrets, until a complete pass (spec/sync-status.md §1) of each such unit begun after it first judged the loss ends (a role commit arriving later does not move that bar; a loss that ends and comes again is judged afresh). Then it judges again and drops only if the loss still stands. A node syncing none drops at once. Own self-removals wait as Own self-removal says, losses by an `until` alone as An `until` passing says (below).
   - Reading-only secrets of the thing (or of one a role on which gives one on it) whose source commit is unjudged or pending (§9) are no loss of access while the node holds no other secret of it.
   - A held pending role commit signed by its author that boxes the node a read epoch newer than every one it held keeps its boxes through the drop. The node reads nothing from them before it applies. Boxes only at epochs it held are dropped.
-- **No secret taken back**: a node takes a role secret of a thing from an applied `secrets.0` box (wherever and whenever it opens, a holder's box among them), or derives one from its mint admin's (§3), only when its roles on the thing now give that role's secrets (read or above: every role's; sync: the sync secret; through grants with key access only, §2 Holds); deriving, also while it holds no role commit of the thing. A box held before its roles give them (a rotation applied before the grant it follows) gives them once they do.
-  - From a box its own claim reached (spec/sync-store.md §3 Taking a claim: in a commit not yet applied, its evidence under the unit it opens) likewise, unless:
-    - it holds no grant on the thing of an own thing or a thing it reads, alive or ended (a grantee or a link's redeemer opens the unit before it holds its grant: the box's secret opens the history that gives it the grant);
-    - or the box's epoch covers every departure from the thing of the holder the entry is for (an own thing, a thing it reads, the public) known here, as far as what the node holds tells (§10 Covers): the public's claim is alike for every party, so a removed party takes from it what any other does (redeeming a locator, the superseded epoch its rotation commit is wrapped under included).
-    - The thing is judged as above once role commits on it apply.
-  - A history entry is none of these. One opened under a secret the node held before that entry's ingest gives the earlier epochs and roles secrets it carries (§7 Roles secrets) whatever the node's roles: so a node holding only the epochs its claim gave, a redeemer's among them, reads the role commits under earlier ones that give it its role or show it the public's grant. One opened only under a secret the same ingest gave the node and its roles do not keep (a box concurrent with its removal) gives nothing.
-  - Reading-only secrets (§9) are as above.
-- Of a copy (spec/sync-judgement.md §1) opened under a unit, a node takes no content part (spec/data-model.md §9: not role-class, `addenda.0`, `created.0` or `retention^.0`) on a thing the unit's thing may not read now, and keeps none of the copy's bytes; it fetches the copy again once it holds read secrets of that thing.
 - **An `until` passing** is a loss the node judges by its own clock, with no role commit behind it. A node whose read access only an `until` ended (walked with every grant's time ahead, it has a role; a finalize counts as the `until` it finalizes) drops once, for each unit of the thing it reads, one of these holds:
   - it has a source, each of its own commits with an entry under the unit is held elsewhere by a source's report (spec/sync-status.md §2), and a complete pass begun since it found the role gone ended;
   - or no peer is to be waited for on it (spec/sync-set.md §3 To be waited for).

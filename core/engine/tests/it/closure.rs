@@ -972,7 +972,7 @@ fn a_strong_in_held_history_needs_its_target() {
     assert!(e0.core.created(&q).is_some(), "the strong in T's history keeps Q's chain");
 }
 
-// spec/sync-set.md §3 Release, spec/history.md §12 (any other commit keeps its header: a held leftover is a part): one
+// spec/sync-set.md §3 Release, spec/history.md §12 (every other commit keeps its header: a held leftover is a part): one
 // commit writes X's register and puts an element on held T's list, expiring; past its expiry
 // both parts are leftovers (T's list without the element). X leaves the node
 // closure and is released: the commit loses X's part only, so T reads as its held bodies give

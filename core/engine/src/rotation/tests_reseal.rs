@@ -529,7 +529,7 @@ fn cross_thing_copy_content_never_resealed() {
     let h = super::tests::sealable_actor(&mut lp, R);
     let v_tid = lp.peers[V].engine.tid();
     lp.peers[R].engine.grant(&h, &v_tid, &grant(Role::Admin)).unwrap();
-    // h's independent reads g, so h's unit may carry w as a copy (spec/keys.md §15 Lost access: a copy of
+    // h's independent reads g, so h's unit may carry w as a copy (spec/keys.md §15 Copies: a copy of
     // content its independent may not read is not taken)
     lp.peers[R].engine.grant(&g, &h, &grant(Role::Read)).unwrap();
     send_skipping(&mut lp, R, V, &w_commits.iter().copied().chain([w]).collect());
