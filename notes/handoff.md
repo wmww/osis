@@ -5,7 +5,7 @@
 - `davit-untested2`: untested-rules sweep of base, crdt, transport, store pager.
 - `davit-integrity2-review`: review and gate of fork piece 2 complete (fa3d8bf882: causes as names, waiting holders keep standing). The fork proposal (notes/forks-principle.md) is with Tess; pieces 3+ (header, exclusion, stores, switching) wait on her go.
 - `davit-conv-ends3-review`: review and gate of readable ends (53b6a9d6e2).
-- `davit-kept-logging`: a pass now waits for a connected peer to answer a newly named unit (two-logs bug fixed); issues/move-to-kept-logs-nothing.md: cause checked (spec gap), direction and open points in the issue, not built.
+- `davit-kept-logging-review`: review and gate of the two-logs fix (7bf0f2c83d; a pass waits for a peer's answer to a newly named unit). Move-to-kept: spec gap written up in its issue, not built.
 
 ## Pending
 - `wt` 0.7.0 (reasonable-rust-builds, wmww/agent-skills c8a46db) has the five fixes; installed at user scope, but sessions started before it (and their agents) still run 0.6.1 from PATH. `.claude/wt-mark` already exits early in core/test/fuzz (needed by 0.7.0). Once every running session uses 0.7.0 (a fresh coordinator session), drop: in tools/claim the key-change wipe in fuzz_target() (the cargo-fuzz release-profile removal may stay), the bisect reset, the "release still pruning, retry" hint, and holder()'s re-marking except for the worker-to-reviewer handoff of a still-claimed tree; in .claude/wt-mark the build-key shortcut (target/.wt-mark-key, touch -a: wt does it since 0.6.1); in notes/build.md (Worktrees, Release) the advice to wait for `wt list` to show a tree free.
