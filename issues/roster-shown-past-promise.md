@@ -11,8 +11,8 @@ What role data reaches a reader is decided by what a body names and how a commit
 ## Faces
 - **A writer shows its readers a roster giving no role**, by stating a path through grants it holds no role by (issues/cert-epoch-walks-per-change.md, Leak to a sync-only holder's readers; rule: spec/sync-hostile.md §2).
 - **A removed holder opens later grant writes** on its remover's path, through the certificate epoch (issues/cert-epoch-walks-per-change.md, Leak to a removed holder).
-- **A departed party reads later role parts** through the wrap under the superseded epoch (issues/removed-node-reads-later-grants.md; Tess: a violation, not to act on before shipping, the promise unchanged).
-- **A unit's readers learn the holders on its chains** from a sync-only cut (issues/unit-readers-learn-chain-holders.md).
+- **A departed party reads later role parts** (Removed party reads later role parts, below).
+- **A unit's readers learn the holders on its chains**: a reader of a unit whose chain to X runs through sync hops learns the holders on that chain from X's sync-only cut, never X's other grants. Either the promise allows its own chain's holders, or the chain needs another way to be found (notes/stubs.md, Rejected: testing the claim keys of every holder whose keys the node holds).
 - **A copy holding more than S's cut stays**, readable to S's later readers (issues/account-evidence-per-unit.md, Copies holding more than S's cut).
 - **A sharing point's peers keep learning a roster it left**: an open of P covers X in the stub class once a grant ever gave a thing P covers sync or above on X, whatever followed, so the lowering reaches a reader behind on it (spec/sync-opens.md §4 Covers); P's peers naming X are served X's later role entries too, and a Found of X answered by that coverage names its record chain (§4 Wanted). The holders judged grow with X's grant history, never shrinking (`stub_covering_now`). Narrower: serve each role entry of X only where P covered X just before it (per entry, as ending entries are judged); not small: serving would judge P's coverage of X as of each entry, through holders, and a node keeping X unread cannot.
 
@@ -23,5 +23,15 @@ What role data reaches a reader is decided by what a body names and how a commit
 - What a node keeping data unread learns: issues/keeper-learns-past-promise.md, another promise.
 
 ## What deciding needs
-- Tess: hold the promise as written, or weaken it, and to what. Each face is then a bug, or a case the weaker promise names.
+- Tess: hold the promise as written, or weaken it, and to what (for the departed party she called it a violation not to act on before shipping, fixed only if a way with no added complexity or trade-off comes up). Each face is then a bug, or a case the weaker promise names.
 - If held: for each face, whether evidence, certificate epochs, wraps and cuts can carry only what the reader's role allows while still letting every node judge and deliver; the issues name what each would touch.
+
+## Removed party reads later role parts
+Role parts of commits giving epoch e (spec/crypto.md §5, Who wraps under what, the exception) are wrapped under the epoch e supersedes, whose roles secret a party X removed at e still holds, until the rotation to e reaches the peers X uses. Smallest: X removed from S at the rotation minting e; Y grants Z read on S; X opens the grant's role parts (Z's name, the box keys; never a box or content). In practice a lag: any rotation moves a peer's head as it takes the rotation commit, and a peer at e serves X's older credential only that epoch's ending entries (spec/sync-opens.md §6), so it shows only through a peer whose head is behind e, or a grant made before the rotation spreads.
+
+The wrap exists because a recipient may hold only an older epoch. A recipient lacking e learns e only from its box, inside `secrets.0` inside the role section inside the blob the wrap keys, so the wrap and that section must open with something every such recipient holds and X does not: only their own KEM key. Candidates studied:
+- Plain rule plus sealed delivery: every rotation becomes one sealed delivery per holder, and core delivers nothing to a holder outside the thing (notes/key-holding.md).
+- Role parts under the new epoch, boxes outside (`secrets.0` under the superseded roles secret, `roles.0` and `keys.0` under the new one): hides who was granted and the keysets, not the box keys; a shrink, and a section class every reader and copy path must know.
+- Per-holder KEM wrap of the blob key outside the blob: by holder tid it shows X who was boxed; anonymous, it needs trial decapsulation by every recipient (O(holders²) per rotation).
+
+Any design where a recipient lacking e finds its box without X learning it was boxed needs anonymous per-holder delivery and trial decryption: judged too costly now.

@@ -26,8 +26,7 @@ The module notes (notes/sync-*.md) point here.
 ## Cost
 - **Coarse wake**: `Wake::Moved` (secrets of a thing, epoch, a path's grants) is woken by any change of the held role inputs, so k such pending commits (a peer's, within its budget) cost k examinations per role commit applied (spec/commits.md §4 Hostile input). Keying by the grant targets on a path needs the walk to say which things it read.
 - **Loose records in memory**: `waits::Loose` holds every loose record in RAM, bounded only by the carriers' peer budgets (64 MiB per peer by default, per connection for record-less peers): disk-bounded input becomes RAM of the same order. Fix: a durable record-to-carrier map in the store, the engine naming awaited records as a feed, sync reopening the carriers it names.
-- **Stamped entries that never open**: a reader keeps a current writer's stamped entry that does not open (an epoch it may get later) uncharged while the stamp verifies under the head; `charge_unvouched` charges only carriers of pending commits and loose records at a head move, so such junk is bounded only by the writer's writes until another writer deletes it or its removal moves the head. A store's side of the same filter: issues/store-stamp-revert-uncharged.md.
-- **Newer-head stamps stay charged**: an entry stamped under a head newer than the reader's is charged at arrival and stays charged after the reader's head catches up (until it gives something held).
+- **Stamp charging at a head move**: a reader's stamped entries that never open, and entries stamped under a newer head, stay uncharged or charged wrongly: issues/store-stamp-revert-uncharged.md.
 - **A write inside the loss check**: `Engine::lost_due` forgets the loss's cause place (`Cause::Lost`) and `lost_passed` records it, both inside the value `Life` settles (`lost_now`): a check that should only read writes a local row. Moving them out needs the cause place read as a stamped value the key follows.
 - **Unjudgeable bodies fetched again** (spec/commits.md §4, spec/sync-judgement.md §3 Dropped bodies): needs byte-less entries (`Streams::ask`, notes/sync-read.md); until then an awaiting entry keeps its bytes.
 - `Rank::Never` (a keyset without history) has no facade call; when built, an entry ranked never is neither held nor taken, so `pull::concerns` keeps no presence of it (spec/sync-judgement.md §3 `known` must count it).
@@ -37,4 +36,4 @@ The module notes (notes/sync-*.md) point here.
 - Diagnostics: an open refused (unit, code) is not reported.
 - Nothing calls `history_complete` (spec/sync-status.md §3) from the API (`CommitPage::complete` is always true, core/osis/src/commits.rs `listing_here`); the osis API sets caps by a plain write of `core::CAPS` (the node's entry on its account), with no typed reader beyond it.
 
-Larger gaps with their own issue: issues/sync-link-first-contact.md.
+Larger gaps with their own issue: issues/ended-holder-untold.md.

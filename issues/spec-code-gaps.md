@@ -20,7 +20,7 @@ Judgement in brackets. Line numbers drift; grep the quoted words.
 - §5.1 Sides, the counter-removal told beside its disputes: only roles-model builds it (`countered`); `Engine::disputes` lists none. [Medium: port the model's rule.]
 - §5.1 Sides, "cannot stand beside" and choosing R dropping the others: unbuilt (`sides.rs` comment); "Its own" records lazily, equivalent only while that is unbuilt. [Medium/large, together; notes/perm-paths.md Read short of the spec.]
 - §5.1 The list (leave out what moves `end(F)` earlier): unbuilt, the frontier lists everything; so the writer refuses a removed admin's counter-removal, a writer rule no spec states (the test needs `skip_writer_rules`). [Large.]
-- §7 a link ended once every route refused L's claim key: unbuilt (issues/sync-link-first-contact.md). [Medium.]
+- §7 a link ended once every route refused L's claim key: unbuilt (issues/ended-holder-untold.md). [Medium.]
 - §5.2 "A part on a core aspect is invalid" (ephemeral parts): no check; a core-form ephemeral AK may not be reachable. [Unsure: delete the clause if unreachable.]
 
 ## spec/crypto.md, spec/sync-compaction.md

@@ -539,7 +539,7 @@ impl Place {
 /// The place of the grant write on `holder`'s grant on `target` in a commit signed by `key` as
 /// `signer` stating `along` (marks `direct`) for `target`, `mint` holding the record chains it
 /// reads. Interim
-/// (issues/stated-path-wait-order.md): a grant on another thing's path counts as stated only
+/// (issues/stated-path-certificates.md, Wait order by one thing's path): a grant on another thing's path counts as stated only
 /// where it is on `target`'s, so a write on a record grant down to a thing the commit writes other
 /// than by grant writes may sit apart from the walk's place for it.
 #[allow(clippy::too_many_arguments)]

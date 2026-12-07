@@ -26,7 +26,7 @@ Each is bounded per connection, per input or per thing at most; the total grows 
 - **Memos and caches** (osis-base `memo::Memo`, perm memos): at most twice what is current plus what was asked since (`SWEEP`), so they grow with the state held; no node-wide budget. The store pager's unit cache is bounded (`unit_cache_bytes`).
 - **Deposits**: one deposit budget per unit (spec/sync-deposits.md §1), no node-wide total; ephemeral deposits are held in memory and grow with units held.
 - **The store's memory part** and per-entry module memory beyond it: below, Sync memory the caps do not count.
-- **Decode and write paths** that load a whole state: issues/durable-decode-bound.md; ephemeral decode ratio: issues/eph-node-cost-bounds.md.
+- **Decode and write paths** that load a whole state: issues/paged-state-loaded-whole.md; ephemeral decode ratio: issues/eph-node-cost-bounds.md.
 
 ## Sync memory the caps do not count
 osis-sync's memory caps count what an ephemeral entry and tombstone hold in the store's memory part (notes/sync-store.md Caps and policy, `entries::overhead`), not the node's memory per entry:

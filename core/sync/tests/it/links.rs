@@ -553,7 +553,7 @@ fn race_flipped() -> (World, ShareLink, osis_base::Tid, osis_base::Tid) {
 // reads K again (`race_flipped`). Ignored: the loser's must-hold join never reaches the readers
 // that dropped it, the quiet check failing in `race_flipped`.
 #[test]
-#[ignore = "issues/link-race-flip-untold.md"]
+#[ignore = "issues/ended-holder-untold.md"]
 fn a_single_use_race_flipped_by_the_finalization_reads_again_spec_permissions_7() {
     let (mut w, link, a1, a2) = race_flipped();
     for i in [0, 1] {
@@ -575,7 +575,7 @@ fn a_single_use_race_flipped_by_the_finalization_reads_again_spec_permissions_7(
 // loser holds the finalization that drops its join
 // (`race_flipped`), however long it stays connected.
 #[test]
-#[ignore = "issues/link-race-flip-untold.md"]
+#[ignore = "issues/ended-holder-untold.md"]
 fn a_single_use_race_flipped_by_the_finalization_reaches_its_loser_spec_permissions_7() {
     let (mut w, link, a1, a2) = race_flipped();
     w.advance(3_600_000);

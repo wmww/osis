@@ -13,10 +13,12 @@ A node fetches what it counts missing now. The keep and drop rules decide on tod
 - **A keyset carrying a dropped lowering**: never counts as arrived, so a removed party stays sealed to; the harm stays even once no copy is left (issues/role-commit-let-go-needed.md, A keyset carrying a dropped lowering).
 - **A late purge of a replacer**: the node that dropped A under a cover never counts it missing while a node given the purge first holds and reads it (issues/covered-drop-final.md, tess-call on which reading is right).
 - **A cover written before its commit**: arrival order decides whether a part is stripped; whether a copy stays elsewhere is unchecked (issues/covered-drop-final.md).
+- **A restore from backup with no cursor**: the acknowledged statement it lost is never sent again (issues/restore-without-cursor-never-relists.md).
 - **A sync grantee told by a locator**: never reaches the thing (issues/told-sync-grantee-never-reaches.md).
 - **A stamp fixed while its refused entry is in hand**: never taken (issues/restamp-in-hand-not-taken.md).
-- **Carriage left open by the dependent-things build** (notes/dependence-proposal.md Build order): a unit stops at once when a thing's class moves (issues/units-stop-at-once.md).
-- **Differential classes**: a caught-up reader lacking a must-hold body; store entries under a thing not held; a storm past the delivery cap (issues/differential-classes.md, undiagnosed).
+- **A thing moving from read to kept unread**: its own role commits are logged under neither unit (issues/kept-unit-not-its-own.md).
+- **An ended holder never served what ends it**: a link race's loser keeps its grant by its view (issues/ended-holder-untold.md).
+- **Differential classes**: a caught-up reader lacking a must-hold body; store entries under a thing not held; a storm past the delivery cap; a paired node with no role on its account (issues/differential-classes.md, undiagnosed).
 - **Unbuilt rules**: stale copies not reopened on new secrets of a thing, freed links, pieces left under an old unit, a source dropping S and keeping it again, two stamps on one entry, wraps, ephemeral refused for the cap, fill order (issues/sync-unbuilt.md, Convergence).
 
 ## Faces: gone everywhere alike (fine)

@@ -1,10 +1,9 @@
 # Client port: what is left
-> Summary: The `osis` API over the node-to-node connection (notes/client-port.md) is built: handle sources, the port, clients' things with bearer Auth, sync unit sources; every CLI command but `source` runs through a daemon. Left: the minimal query, a no-store build, a client cache, and the gaps below (thin clients' sharing calls and schemas, stall and deadline bounds, routed things through a daemon, read-behind after a move).
+> Summary: The `osis` API over the node-to-node connection (notes/client-port.md) is built: handle sources, the port, clients' things with bearer Auth, sync unit sources; every CLI command but `source` runs through a daemon. Left: a no-store build, a client cache, and the gaps below (thin clients' sharing calls and schemas, stall and deadline bounds, routed things through a daemon, read-behind after a move).
 > Priority: low
 > Tags: api, cli, proto, transport, security
 
 ## Not built
-- **`query-min`**: `query(in, with, order Time, page <= QUERY_PAGE) -> Live`, a local scan dirty only on changes in the container's closure, an incremental page per change, through the port as a Sub (`MAX_QUERY_SUBS`); CLI `ls`. Count the work at 10^4 items. Same item as issues/api-deferred.md, Queries.
 - **`thin-profile`** (Tess's decision: a default `store` feature on `osis`, outside notes/architecture.md §4's networking-only rule): `--no-default-features` keeps base, crypto, crdt, schema, commit, proto, transport and the port client; `connect`/`connect_socket` without a store; a gate step `cargo check -p osis --no-default-features`. `Inner` holds an engine, so the socket client's scratch store goes first and every API method's `Local` arm moves behind the feature.
 - **`client-cache`**: no need shown (a read is one round trip; `on_change` already carries each value). If built: cached values only for live-subscribed aspects, invalidated when the subscription lapses, no write-through.
 - Network clients ship only with a client listener key that does not rotate with reach.

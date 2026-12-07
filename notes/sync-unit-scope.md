@@ -37,4 +37,4 @@ A flat list at the root (every inner unit carries its own list, so the tree can 
 - The cost defects of many units: issues/many-units-cost.md.
 - Attaching a thing costs in the size of what it is attached to: issues/attach-pulls-unit-anew.md.
 - A reference from a thing holding only sync on its target should bring it: issues/sync-only-reference.md.
-- What a node keeping data unread may know (its account; that units share a writer): spec/sync-store.md §2 What a sync holder learns; issues/sync-units-linked-at-rest.md.
+- What a node keeping data unread may know (its account; that units share a writer): spec/sync-store.md §2 What a sync holder learns; issues/keeper-learns-past-promise.md.

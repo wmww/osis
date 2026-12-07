@@ -1,5 +1,5 @@
 # Sync differential: failing classes
-> Summary: Classes of histories where the sync differential (`differential::histories_hold_their_closure_plain`, oracle held-model `addresses::closure`) finds a node diverging from the model or the reference, all at full size: store entries under a thing not held, a caught-up reader lacking a must-hold body, a storm, writes gone alike under a cover that turned invalid, an engine Corrupt last seen at an older tree.
+> Summary: Classes of histories where the sync differential (`differential::histories_hold_their_closure_plain`, oracle held-model `addresses::closure`) finds a node diverging from the model or the reference, all at full size: store entries under a thing not held, a caught-up reader lacking a must-hold body, a storm, a paired node with no role on its account, writes gone alike under a cover that turned invalid, an engine Corrupt last seen at an older tree.
 > Priority: normal
 > Tags: sync, engine, tests
 
@@ -15,6 +15,7 @@ Seen with the oracle on the current design (every thing under its own address); 
 | A caught-up reader lacks a must-hold body at quiet | full size 13 (opens §6) |
 | A storm past the delivery cap | full size 52 |
 | Writes gone alike under a cover that turned invalid | none listed (a shrunk script from an older build) |
+| A paired node holding no role on its account | small size, `OSIS_SYNC_START=11232036507` |
 | An engine Corrupt at the end of a history | none now |
 
 ## The oracle's stub routes untested at small size
@@ -31,6 +32,9 @@ A grep over every message sent once (pushes and requests in osis-sync) for state
 
 ## Writes gone alike under a cover that turned invalid
 Its cause and shape: issues/covered-drop-final.md.
+
+## A paired node holding no role on its account
+`OSIS_SYNC_START=11232036507 OSIS_SYNC_SEEDS=1` fails "node 3, paired by node 0, holds no role on its account at quiet" (`OSIS_SYNC_SHRINK=1` shrinks it). Not traced; maybe issues/paired-node-grant-to-its-account.md.
 
 ## An engine Corrupt at the end of a history
 "end of history: Some(Corrupt(\"a verified delta failed to decode again\"))": the end-of-history check (`Engine` drop, `checked_states`) decoding a stored streamed delta again (`apply::atomic::stream_stored`) failed. No current seed reaches it; its last failing history (full-size seed 9 at 78d1462a33, store faults `Disk(3, 23, Crash)`, `Disk(4, 18, Fail)`, `Disk(2, 6, Fail)`) passes on main as a script. An engine invariant break until shown otherwise. To see it again: `tools/bin-at 78d1462a33 OUT -p osis-sync`, then seed 9 at full size from `core/sync`; print `r`'s error in `stream_stored` to learn which page or chunk failed.

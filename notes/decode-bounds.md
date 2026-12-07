@@ -39,9 +39,9 @@
 - **Filters.** A peer's filter is held as Golomb-Rice runs, as on the wire, with an index point every `STRIDE` (64) entries; a run at least as long as the one before merges into it (at most log2 n + 1 runs, each entry recoded at most log2 n times). An arriving generation builds its run page by page, and its row is the run's bytes. About 1.3 B an entry against 8; per connection at most `MAX_FILTER_ENTRIES` whole plus as many added. Test: `opens::a_peers_filter_is_held_as_sent_spec_wire_11_2` (osis-sync).
 
 ## Rejected
-- An item cap on large values read whole: an item count is not memory (a link holds five times an int), and the reader's own byte bound already caps it. Delta pages keep theirs (`MAX_PAGE_ITEMS`, Tess's decision B in issues/durable-decode-bound.md): a page is the unit a streamed apply decodes and joins.
+- An item cap on large values read whole: an item count is not memory (a link holds five times an int), and the reader's own byte bound already caps it. Delta pages keep theirs (`MAX_PAGE_ITEMS`): a page is the unit a streamed apply decodes and joins.
 - Holding linked lists as bytes: saves about 5x and leaves the count of commits sharing one list unbounded.
 
 ## Left
 - Total over connections: per-connection state grows with peers; no node-wide budget yet: issues/resource-limits.md.
-- `covered` holds a body paged below a map entry whole; tree roots read a nested paged state whole: issues/durable-decode-bound.md.
+- `covered` holds a body paged below a map entry whole; tree roots read a nested paged state whole: issues/paged-state-loaded-whole.md.

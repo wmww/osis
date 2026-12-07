@@ -11,9 +11,9 @@ Three kinds, mostly separate causes:
 
 ## Faces
 With history:
-- issues/perm-eval-cost.md: the path walk replays role history from the earliest key touched.
+- issues/perm-eval-cost.md: the path walk replays role history from the earliest key touched, over components that never split.
 - issues/cert-epoch-walks-per-change.md: every giver's evidence again each change, O(givers²) over a life.
-- issues/removal-cost-grows-with-rotations.md: unconfirmed.
+- A removal's state page loads grow with the thing's earlier rotations (unconfirmed: 218 with none, 391 after 8, 606 after 20, probing engine `scale::removing_a_node_spec_permissions_8` at 21 nodes; first a counting test at 0, k and 10k rotations, then a cpuprof).
 - issues/rotation-names-grow.md: every rotation names every lowering ever (rule).
 - issues/long-aspect-cost.md: removal list, validity flips and open on a long aspect.
 - issues/start-cost-grows-with-held.md: a start re-judges every held body.
@@ -24,16 +24,16 @@ With holders:
 - issues/chat-add-cost.md: a joiner judges every member's role commits first.
 
 Coarse reruns:
-- issues/grants-watch-wakes-on-every-role.md, issues/derived-state-recomputed.md, issues/read-rejudges-per-delivery.md, issues/status-lacking-count.md, issues/failed-addendum-retried-every-tx.md, issues/opens-hit-index-cost.md, issues/dispute-scan-cost.md, issues/sync-unbuilt.md (Coarse wake).
+- issues/derived-state-recomputed.md (engine memos, sync read, status, grants watches, failed addenda), issues/opens-hit-index-cost.md, issues/dispute-scan-cost.md, issues/sync-unbuilt.md (Coarse wake).
 
 With units and things:
 - issues/many-units-cost.md: work per unit held at a reconnect or first sync.
-- issues/many-things-cost.md: making one thing follows the account's whole certificate.
+- issues/many-things-cost.md: making one thing follows the account's whole certificate; a 2000-thing test runs by hand.
 - issues/actor-chain-depth-cost.md: a chain of d actors costs d³ to sync.
 - issues/attach-pulls-unit-anew.md: an attach costs the size of what it joins.
 
 Whole loads:
-- issues/node-sequences-not-paged.md, issues/snapshot-tables-partial-read.md, issues/durable-decode-bound.md, issues/crdt-seq-linearization-cost.md (O(n) fallbacks), issues/eph-parity.md (relisted each connection).
+- issues/paged-state-loaded-whole.md, issues/crdt-seq-linearization-cost.md (O(n) fallbacks), issues/eph-parity.md (relisted each connection).
 
 ## Not a problem (here)
 - Constant factors, Later: per-thing bytes (notes/slim-design.md, notes/thing-cost.md), issues/index-check-rebuild-cost.md (a debug check), issues/eph-node-cost-bounds.md.

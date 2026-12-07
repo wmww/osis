@@ -155,7 +155,7 @@ Each rule above that a model found carries a control: a flag whose removal fails
 
 ## Open
 - **Node settings**: built as each node's entry, keyed by its node thing, on the thing its root's `settings^.0` names (A, written by `make_account`; pairing writes it too): `caps^.0` is `map<weak, caps>`, A's admins write any node's, `Engine::caps` reads its own (engine `accounts::a_sibling_writes_a_nodes_settings_and_cannot_sign_as_it_*`). Not aspects on N: A's write grant on N closes a key cycle (N holds admin on A; the later grant is keyless, A's members read nothing of N). `clients^.0` stays on the node root, a tess-call in issues/settings.md: an entry makes the node sign as N for the thing it names.
-- The stub rewrite's open question: issues/unit-readers-learn-chain-holders.md.
+- The stub rewrite's open question: issues/roster-shown-past-promise.md.
 - Where the node thing's secrets live when its key store is copied or only the key survives (spec says the minting key store holds them; issues/recovery-design.md).
 
 ## Accepted costs

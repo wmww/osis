@@ -42,7 +42,7 @@ Evidence of a commit (E1), Evidence of a unit, records and witnesses with their 
 
 ## Cost findings touching evidence
 - **Actor chain** (issues/actor-chain-depth-cost.md). A commit on an actor at depth d, written along a descent of record grants, legitimately needs the d records of the descent. Each record that goes as evidence also brings its witness as a header-only copy with its evidence (spec/commits.md §5, A thing's mintings travel with its record). So a new actor's unit carries one record blob of d records (about 80 B each) and d header-only copies, each its own entry: at d = 64 about 5 KB of records and 64 entries, about 16 KB of rows per node [E]. This is O(d) per unit and O(d²) over a chain's sync. It is not the d^2.7 factor, which is memo reads carried up the chain. The peer applying again what it already holds (`certificates: a record's` 6 → 42) is engine work on immutable records and witnesses, and is fixable there. Lever, not designed: carry each record's witness header in the record blob, one entry per rank in place of d. Needs: how a purged witness replaces its blob (the beating rule already orders record blobs), and that header-only copies stay deletable on their own.
-- **Kept-unit gap** (issues/kept-unit-evidence-only-its-thing.md).
+- **Kept-unit gap** (issues/kept-unit-not-its-own.md).
 
 ## Risks
 - A kept unit without the walk's cut rests on keepers following T's thing unit as a stub. Today that rule exists to serve wanted things (notes/stubs.md). If it ever goes for cost, the bag needs its walk's cut back (spec/sync-set.md §2 Stubs says what rests on it).

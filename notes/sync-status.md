@@ -62,7 +62,7 @@ Kept in code only:
 - `wait(All)` is every S held; a wait whose scope holds a stranded S answers `Waiting::Stranded`, which the osis API fails `Stranded` naming the S's owners (notes/api-design.md).
 
 ## Costs
-A lacking count is taken again whole, O(S's stamped entries), at each change of what that source showed or of S's entries (issues/status-lacking-count.md).
+A lacking count is taken again whole, O(S's stamped entries), at each change of what that source showed or of S's entries (issues/derived-state-recomputed.md).
 
 ## Not built
 issues/sync-unbuilt.md (status): covered by a snapshot at a source (spec/sync-status.md §2: a body a source dropped under a snapshot before showing it never counts, an under-claim).

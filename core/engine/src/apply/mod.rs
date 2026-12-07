@@ -144,7 +144,7 @@ pub(crate) struct Waiting {
 }
 
 /// A part `examine` checked and keeps no content of: apply streams it again, one page at a
-/// time (issues/durable-decode-bound.md).
+/// time (issues/paged-state-loaded-whole.md).
 pub(crate) struct Streamed {
     pub ai: usize,
     /// Its thing's dedup secret (its hash, its pages' keys).

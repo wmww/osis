@@ -59,4 +59,4 @@ Store rows `S/` (whom each stranded report went to), `r/` (links being redeemed,
 deposits/mod.rs's module doc: the facade, the store and `deposits::Net`; each rule's decision a plain-value function the tests drive.
 
 ## Not built
-issues/sync-unbuilt.md (deposits): clearing at sources keeping S unread (needs streams' `known` to carry each entry's deposited flag and blob size). issues/sync-link-first-contact.md: K's commits do not apply at a redeemer.
+issues/sync-unbuilt.md (deposits): clearing at sources keeping S unread (needs streams' `known` to carry each entry's deposited flag and blob size). issues/ended-holder-untold.md: K's commits do not apply at a redeemer.

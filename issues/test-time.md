@@ -22,7 +22,7 @@ Measured on ostrich at 938d0584b2, gating an engine and osis-sync change (`--bas
 
 ## Levers, by evidence
 1. **Cheaper fixtures**: osis-sync's `world_of` (mostly `introduce`'s redeems over real sync, so lever 2) and the engine lib rotation setups; fewer distinct fixtures.
-2. **osis-sync per-delivery work** (issues/read-rejudges-per-delivery.md): `Read::settle` about 27-40% of a world test; `may_log` reads roles through `held::Timelines::role_now`, which stamps every holder's read, so any holder's role change moves every `may_log` under the unit.
+2. **osis-sync per-delivery work** (issues/derived-state-recomputed.md): `Read::settle` about 27-40% of a world test; `may_log` reads roles through `held::Timelines::role_now`, which stamps every holder's read, so any holder's role change moves every `may_log` under the unit.
 3. **Debug end checks with super-linear cost**: `checked_index`'s rebuild and sweep; `flows::addenda::missed` scans every held commit after each durable transaction; `check_walks(false)` rebuilds the whole blob-wait index per transaction. Check what a transaction touched, the whole at drop.
 4. **O(n) per rotation** (osis-sync `growth::rotations_keep_keysets_flat_spec_commits_5`, the longest default test): read's re-judgement of every role body as secrets and keysets move, `Core::unread_derived`, `head_keys_derived`. Each derivation rebuilt whole per rotation.
 5. **Held-writes dating** (`leaving::date_due`, 11-21% of rotation runs): per body joined; what is left is `PagedRows`' per-row cost (page `decode` per transaction, `encode` per page written).

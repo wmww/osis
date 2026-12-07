@@ -1,4 +1,4 @@
-//! Durable deltas decoded page by page (spec/crdt.md §3.3, §8; issues/durable-decode-bound.md).
+//! Durable deltas decoded page by page (spec/crdt.md §3.3, §8; issues/paged-state-loaded-whole.md).
 //!
 //! The root decodes into a skeleton: every paged collection reached from the root through
 //! `Step`s (struct fields, enum payloads, map entries) is left empty and streamed afterwards, one

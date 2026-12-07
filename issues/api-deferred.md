@@ -5,7 +5,7 @@
 
 No failing test: these are missing calls (the CLI's `op ... undelete` reports not built).
 
-- **Queries** (`query(in, with, order, page)`): need local rebuildable indexes per aspect (notes/local-store.md) and a live result over the dispatcher; a design pass first (which filters and indexes, live counts, text search; backlinks set the paged-and-live shape). Apps read a container's references plus each target meanwhile (O(items) per change); `Osis::created(t)` gives a sort time.
+- **Queries** (`query(in, with, order, page)`): need local rebuildable indexes per aspect (notes/local-store.md) and a live result over the dispatcher; a design pass first (which filters and indexes, live counts, text search; backlinks set the paged-and-live shape). Apps read a container's references plus each target meanwhile (O(items) per change); `Osis::created(t)` gives a sort time. A minimal first step: `query(in, with, order Time, page <= QUERY_PAGE) -> Live`, a local scan dirty only on changes in the container's closure, an incremental page per change, through the client port as a Sub (`MAX_QUERY_SUBS`); CLI `ls`; count the work at 10^4 items.
 - **`undelete` and text cut/paste**: a deleted text range is named by its elements' dots, which no visible range reaches, so an API needs an opaque clipboard handle remembered across edits (`cut(range) -> Clip`, `paste(clip, at)`: a move plus undelete when the clipboard still matches, notes/crdt.md; osis-crdt's `Op::Paste` exists). Workaround: undo.
 - **Bearer `open_link`**: read-only use of a link without an account; likewise the anonymous-writing conveniences.
 - **Typed path builders** from codegen, and a serde layer `Value <-> app types` as a convenience.
