@@ -15,7 +15,8 @@
 
 - `davit-spec-sync-review`: old-against-new review of spec piece 7 (sync files; sync-hostile folded).
 
-- `davit-removal-reach`: removals reaching readers served only by far stores (issues/removed-key-writes-show-far.md; the reader's deposit on sight, as a general rule if one exists).
+- `davit-group-write`: a node's write through a group refused though role_on reports write (issues/write-through-group-refused.md).
+- Owed: a reviewer for `davit-removal-reach` (cf594e1d6a: D4 is spec/sync-judgement.md §2 Logging certificates; held-model logs by default; worktree claimed).
 
 ## Waiting on Tess
 - Every other question is an issue tagged `tess-call`.
