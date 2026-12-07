@@ -4296,9 +4296,8 @@ fn a_head_move_judges_the_wants_it_moves_alone() {
     assert_eq!(count(30), (30, 0));
 }
 
-// spec/sync-judgement.md §4 (What a source holds: rows charged within the source's budget, past
-// it a mark owed once a charged row goes; a row of an entry held or a blob known charged no
-// more): a source showing far more entries than b's budget holds rows for leaves b fetching them
+// spec/sync-judgement.md §4 (Rows: charged to the source within its peer budget, past it a mark
+// owed once a charged row goes, a row of an entry held or a blob known charged no more): a source showing far more entries than b's budget holds rows for leaves b fetching them
 // a budget at a time, whether b keeps each as an entry or opens it to what no entry keeps (a
 // page); each pull from the start is owed by rows freed, so they are bounded by the entries, and
 // once all are taken nothing is pulled again. Fails with a taken blob's row left charged: the

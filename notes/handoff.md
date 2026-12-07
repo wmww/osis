@@ -8,7 +8,7 @@ Winding down at Tess's request: running jobs finish and get their reviews; nothi
 - `davit-stub-claim-review`: review and gate of 88500acbfe (a stub followed for Head and claims; re-ask Head on holder change; forget place when class rises from stub).
 - `davit-reader-boxing-build`: reader boxing and the Stranded relay as modelled (23bbee6f0f; the two limits on reader boxes are rule shape, decided by Davit).
 - `davit-snapshot-3`: snapshot reads piece 3 (persistent index state on imbl; journals and undo log deleted; memory per commit measured). Delete remote branch `davit-snapshot-reads` once it lands.
-- `davit-conv-rows-review`: review and gate of convergence piece 2's streams half (1bd0a91cfc), and whether issues/caught-up-source-lacks-blob.md is its regression.
+- `davit-conv-rows-review`: review and gate of convergence piece 2's streams half (1bd0a91cfc); the caught-up property follows messages applying as rows.
 
 ## Next, in order
 1. Convergence piece 2, engine half (notes/convergence-design.md Build order 2): one want per commit replacing the per-cause missing-again paths, `take_redeliver`, `take_wakes`, the let-go forget, the cover index, the missing set's forgetting, the remaining Removed spec clauses. Tess's purge question built as recommended (a fallen purge's data fetched back), isolated. Then piece 3 (inputs first).
