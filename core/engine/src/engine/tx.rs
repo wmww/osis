@@ -356,9 +356,9 @@ impl Tx<'_> {
         if !attached {
             return Ok(out);
         }
-        let mut work = 0;
+        let mut runs = pages::Runs::default();
         loop {
-            match self.with_pages(tid, ak, |txn, idx, f| pages::absorb(txn, tid, ak, idx, f, &mut work))?.flatten() {
+            match self.with_pages(tid, ak, |txn, idx, f| pages::absorb(txn, tid, ak, idx, f, &mut runs))?.flatten() {
                 Some(false) => break,
                 Some(true) => out = run(self),
                 None => {

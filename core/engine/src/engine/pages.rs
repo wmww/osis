@@ -526,15 +526,14 @@ fn prefetch(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, t: Table, set: &mut P
     // most (the join repeats the latest's), then the join drops the placement (laid out anew, a
     // whole pass)
     let budget = pl.len().max(1024);
-    let mut work = 0;
+    let mut runs = Runs::default();
     loop {
         pl.cover(cover_of(set));
         let Some(s) = f.at_steps(&at) else { break };
         s.dry_follow(d, &pl);
         let m = pl.misses();
-        let spent = work;
-        work += m.work;
-        if !m.any() || spent > budget {
+        runs.next(m.work);
+        if !m.any() || runs.past(budget) {
             break;
         }
         if !absorb_into(txn, t, pt, set, bound, f, &mut pl, &m)? {
@@ -1519,19 +1518,41 @@ pub(crate) fn attach_ops(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mu
     Ok(true)
 }
 
-/// Loads what the placements attached to the paged sequences missed since the last call, adding
-/// the run's work to `work` (its follows' and plans', at least one per sequence that missed).
+/// The work bound of paged runs (notes/engine-paged.md): their work, the latest's apart. Runs
+/// go on while those before the latest stay within `budget`, so all of them cost at most
+/// `budget` plus two runs (the one passing it and the latest), each at most the run on the whole
+/// state.
+#[derive(Default)]
+pub struct Runs {
+    before: usize,
+    latest: usize,
+}
+
+impl Runs {
+    /// Charges a new run `work`; the latest so far joins those before.
+    fn next(&mut self, work: usize) {
+        self.before += std::mem::replace(&mut self.latest, work);
+    }
+
+    /// Whether the runs before the latest passed `budget` (go whole).
+    fn past(&self, budget: usize) -> bool {
+        self.before > budget
+    }
+}
+
+/// Loads what the placements attached to the paged sequences missed since the last call,
+/// charging the run's work to `runs` (its follows' and plans', at least one per sequence that
+/// missed).
 /// `Some(true)`: something was (run again), `Some(false)`: nothing, `None`: give up (load whole):
 /// the runs so far looked at every record, or the runs before this one passed about one whole
 /// pass of the paged sequences in work (a run stops at its first miss, so ops touching many
 /// places take as many runs; a count of runs is no bound). The latest run's work is not
 /// counted: going whole runs the op again, at about that cost, after a whole pass.
-pub fn absorb(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mut StatePages, f: &mut Fragment, work: &mut usize) -> Result<Option<bool>> {
+pub fn absorb(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mut StatePages, f: &mut Fragment, runs: &mut Runs) -> Result<Option<bool>> {
     let t = table(txn, tid, ak)?;
     let mut any = false;
     let budget: usize = idx.sets.values().filter(|s| is_seq(s) && !s.whole).filter_map(|s| s.stored().map(|p| p.len().max(1024))).sum();
-    // the runs before this one (a run on the whole state repeats this one's work)
-    let spent = *work;
+    runs.next(0);
     for set in idx.sets.values_mut().filter(|s| is_seq(s) && !s.whole) {
         let Some(mut p) = set.stored().cloned() else { continue };
         let m = p.misses();
@@ -1539,8 +1560,8 @@ pub fn absorb(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mut StatePage
             continue;
         }
         any = true;
-        *work += m.work.max(1);
-        if spent > budget {
+        runs.latest += m.work.max(1);
+        if runs.past(budget) {
             let _s = osis_base::costs::span("paged op whole: runs");
             return Ok(None);
         }
@@ -2938,10 +2959,10 @@ mod tests {
     /// running again until it misses nothing (as `run_attached` does); `None` if the runs gave up
     /// (the engine then loads whole).
     fn run_ops<T>(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mut StatePages, f: &mut Fragment, run: impl Fn(&Fragment) -> T) -> Option<T> {
-        let mut work = 0;
+        let mut runs = Runs::default();
         loop {
             let got = run(f);
-            match absorb(txn, tid, ak, idx, f, &mut work).unwrap() {
+            match absorb(txn, tid, ak, idx, f, &mut runs).unwrap() {
                 Some(false) => return Some(got),
                 Some(true) => {}
                 None => return None,
@@ -3220,6 +3241,32 @@ mod tests {
         // concurrently, every other pair of the stretch: each record cuts at two row starts
         let (delta, _) = text_delta(&base, &at_text((0..19).map(|j| Op::Delete { at: 1_000 + 2 * j, len: 2 }).collect()), 4, 2, 1).unwrap();
         received_kept(&mut txn, &unit, &mut st, delta);
+    }
+
+    // notes/engine-paged.md (The work bound): however a hostile delta spreads its runs' work
+    // (many cheap runs, many just under the budget, one dearer than it, rising), the runs go
+    // whole after at most the budget plus two runs, and one dear run runs again.
+    #[test]
+    fn runs_bound_total_work() {
+        let budget = 1_000;
+        let total = |ws: &mut dyn Iterator<Item = usize>| {
+            let (mut runs, mut max) = (Runs::default(), 0);
+            for w in ws.take(10 * budget) {
+                runs.next(w);
+                max = max.max(w);
+                if runs.past(budget) {
+                    break;
+                }
+            }
+            (runs.before + runs.latest, max)
+        };
+        let shapes: [&mut dyn Iterator<Item = usize>; 5] = [&mut std::iter::repeat(1), &mut std::iter::repeat(budget - 1), &mut std::iter::repeat(budget), &mut (1..).map(|k| k * k), &mut std::iter::once(100 * budget).chain(std::iter::repeat(budget / 2))];
+        for ws in shapes {
+            let (t, max) = total(ws);
+            assert!(t <= budget + 2 * max, "{t} past {budget} + 2 * {max}");
+        }
+        let (t, _) = total(&mut [5 * budget, 1].into_iter());
+        assert_eq!(t, 5 * budget + 1, "a dear run runs again");
     }
 
     /// A text where a stretch was typed into (a char before each even position 1000..1114) and
