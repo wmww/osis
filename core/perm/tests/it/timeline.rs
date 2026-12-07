@@ -148,3 +148,18 @@ fn roles_now_hold_until_the_earliest_until() {
     assert_eq!((roles.get(&b), roles.get(&c)), (Some(&Role::Read), Some(&Role::Read)));
     assert_eq!(u, Some(Time(200)));
 }
+
+// spec: none (internal). `Changed::add`: an update reads the sum of a reading's walks (a
+// record's expiry, a trust change), each grant at its earliest history change and latest cut, as
+// either walk alone would reach the deltas through it.
+#[test]
+fn changes_add_to_the_widest_reach() {
+    use osis_perm::paths::{Changed, Key};
+    let e = (Holder::Thing(Tid::from_bytes([1; 15])), Tid::from_bytes([2; 15]));
+    let f = (Holder::Thing(Tid::from_bytes([3; 15])), Tid::from_bytes([2; 15]));
+    let k = |n| Key::start(ms(n));
+    let mut w = Changed { grants: [(e, k(5))].into(), cuts: [(e, k(5))].into(), ..Default::default() };
+    w.add(Changed { grants: [(e, k(2)), (f, k(3))].into(), cuts: [(e, k(9)), (f, k(3))].into(), ..Default::default() });
+    assert_eq!(w.grants, [(e, k(2)), (f, k(3))].into());
+    assert_eq!(w.cuts, [(e, k(9)), (f, k(3))].into());
+}

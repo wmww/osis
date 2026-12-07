@@ -300,6 +300,31 @@ pub struct Changed {
     pub closes: BTreeSet<Tid>,
 }
 
+impl Changed {
+    /// Adds what a second update of one reading changed to the first's (`Timeline::update`
+    /// reads the sum: `Paths::reached` goes through each grant's `grants` and `cuts` keys).
+    pub fn add(&mut self, o: Changed) {
+        let had = self.parts.clone();
+        self.parts.extend(o.parts);
+        for (e, k) in o.grants {
+            let at = self.grants.entry(e).or_insert(k);
+            *at = (*at).min(k);
+        }
+        for (e, k) in o.cuts {
+            let at = self.cuts.entry(e).or_insert(k);
+            *at = (*at).max(k);
+        }
+        self.regrant.extend(o.regrant);
+        self.named.extend(o.named);
+        self.carried.extend(o.carried);
+        self.carried.retain(|c| !self.named.contains(c));
+        self.purges.extend(o.purges);
+        self.closes.extend(o.closes);
+        // applied before the first update: the second's reading before is the first's after
+        self.was_applied.extend(o.was_applied.into_iter().filter(|p| !had.contains(p)));
+    }
+}
+
 /// The walk over a held set of commits, under a trust set, reading delta facts through `S`.
 #[derive(Clone)]
 pub struct Paths<S: Store = MemStore> {

@@ -1,6 +1,6 @@
-//! Delta shape checks for writers' rules on typed aspects (spec/permissions.md §3). A delta is
-//! never a `Slots` (a writer's refuses it; a snapshot's has two slots or more, of which at most
-//! one is a struct or map), so a `Slots` passes neither check.
+//! Delta shape checks for writers' rules on typed aspects (spec/permissions.md §3). A `Slots`
+//! passes neither check: a writer's delta holds none, and a snapshot's has two slots or more, so
+//! it writes more than a struct or a map alone.
 
 use crate::fragment::Fragment;
 use crate::stamp::Dot;

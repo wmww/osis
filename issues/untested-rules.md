@@ -39,7 +39,6 @@ Cost-only plants left (each changes work, never a result; no counter to see it b
 
 ## osis-perm
 Plants (timeline.rs, graph.rs, types.rs) that fail no osis-perm, osis-engine, osis-keys or osis test but the two already listed in tools/known_failures.txt:
-- `merge` (two updates of one reading): the grants' `min` planted as the second update's key. Two Changed meet only when a record's `expires` or the trust set moves in the update that changes the same grant; an expiry closes what a thing holds without moving the grant's key, so only a trust change (fork code) reaches it.
 - `edges_at`: `self.paths.closed_by_part(&g, at)` as `false` (a thing closed before `at` reads none there either way, unless a closing part that applied at `at` is voided later: not read through).
 - graph `set`: a record grant's explicit copy kept (`*e != RECORD_GRANT` as `true`): memory only, every read gives the record grant alike.
 

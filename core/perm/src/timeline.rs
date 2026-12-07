@@ -311,7 +311,7 @@ impl<S: Store> Timeline<S> {
         out.walk = self.paths.sync(&came, &went_things, &gone, &given, &carriers);
         if !expiries.is_empty() {
             let more = self.paths.expiries(&expiries);
-            merge(&mut out.walk, more);
+            out.walk.add(more);
         }
         // a trusted write that came or went: the walk's trust set names it by its part
         let named = |c: &CommitId| self.trusted.range(WriteId(*c, 0)..=WriteId(*c, u32::MAX)).next().is_some();
@@ -319,7 +319,7 @@ impl<S: Store> Timeline<S> {
             let trust: BTreeSet<WriteId> = self.trusted.iter().filter_map(|w| self.part_of(w)).collect();
             if trust != *self.paths.trust() {
                 let more = self.paths.set_trust(trust);
-                merge(&mut out.walk, more);
+                out.walk.add(more);
             }
         }
         // a record grant that came or went does so from the start
@@ -802,23 +802,4 @@ impl<S: Store> Timeline<S> {
         let grants = self.edges_at(at.point);
         View::at(&grants, at.ts).roles_from_without(node, skip)
     }
-}
-
-/// Adds what a second update of one reading changed to the first's (`cuts` is the walk's own,
-/// read by nothing past it, so left as the first's).
-fn merge(w: &mut paths::Changed, o: paths::Changed) {
-    let had = w.parts.clone();
-    w.parts.extend(o.parts);
-    for (e, k) in o.grants {
-        let at = w.grants.entry(e).or_insert(k);
-        *at = (*at).min(k);
-    }
-    w.regrant.extend(o.regrant);
-    w.named.extend(o.named);
-    w.carried.extend(o.carried);
-    w.carried.retain(|c| !w.named.contains(c));
-    w.purges.extend(o.purges);
-    w.closes.extend(o.closes);
-    // applied before the first update: the second's reading before is the first's after
-    w.was_applied.extend(o.was_applied.into_iter().filter(|p| !had.contains(p)));
 }
