@@ -2,7 +2,7 @@
 > Summary: For the next coordinator: what is in flight, what waits on Tess. The route is notes/priorities.md; standing rules notes/agents/coordinator.md. Written by Davit.
 
 ## In flight
-- `davit-conv-units`: convergence build piece 1 (units by thing). Design ready: notes/convergence-design.md Build order; its three questions to Tess (purge finality, replacer purge, per-entry rows) asked; pieces 2+ start after.
+- `davit-conv-units-review`: review and gate of convergence piece 1 (b38621ae08). Pieces 4 (incarnation) and 5 (routes) are independent of Tess's purge answer and go next; piece 2 waits on it.
 - `davit-forks-fable` (Fable, design only, Tess-approved): resolve the second review of notes/forks-principle.md (store under a fork R1/R2, Stale R3, grant meaning across sides R4), model, build plan.
 - `davit-testopt3`: rotation and departure properties cheaper (they set the gate's properties-stage wall time).
 - `davit-cleanup-review`: review and gate of the claim-key cache fix and memo dead-code removal.
