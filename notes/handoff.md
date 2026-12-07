@@ -1,25 +1,31 @@
 # Handoff
-> Summary: For the next coordinator: what is in flight, what waits on Tess. The route is notes/priorities.md; standing rules notes/agents/coordinator.md. Written by Davit.
+> Summary: For the next coordinator: what is in flight, what waits on Tess, what comes next. The route is notes/priorities.md; standing rules notes/agents/coordinator.md. Written by Davit.
 
-## In flight
+## State
+Winding down at Tess's request: running jobs finish and get their reviews; nothing new starts until she checks in.
 
-- Resource budget (notes/resource-budget-design.md; issues/resource-limits.md, priority low): parked after three reviews, each finding a design break (latest: slow honest links never complete once stored holdings fill the room; share solving not in proportion to change; capture through slots). Its shape (fair shares over a payer tree plus step slots) may be too intricate: restart from a simpler principle before another revision. Buildable alone if wanted: resumable listings and filters, the handshake client key.
-- `davit-move-kept`: move to kept unread logs, and Lost access drops secrets only after (issues/move-to-kept-logs-nothing.md).
-
-## Pending
-- `wt` 0.7.0 (reasonable-rust-builds, wmww/agent-skills c8a46db) has the five fixes; installed at user scope, but sessions started before it (and their agents) still run 0.6.1 from PATH. `.claude/wt-mark` already exits early in core/test/fuzz (needed by 0.7.0). Once every running session uses 0.7.0 (a fresh coordinator session), drop: in tools/claim the key-change wipe in fuzz_target() (the cargo-fuzz release-profile removal may stay), the bisect reset, the "release still pruning, retry" hint, and holder()'s re-marking except for the worker-to-reviewer handoff of a still-claimed tree; in .claude/wt-mark the build-key shortcut (target/.wt-mark-key, touch -a: wt does it since 0.6.1); in notes/build.md (Worktrees, Release) the advice to wait for `wt list` to show a tree free.
-
+## In flight (each gets its reviewer when it lands)
 - `davit-stub-claim`: a role given later through a held holder never opens a stub (issues/stub-holder-claim-untested.md).
-- Local branch `davit-move-kept-wip` (unlanded): Lost access waiting for the move-to-kept log; useful only once Tess answers who logs the move (issues/move-to-kept-logs-nothing.md). Delete if the answer makes it moot.
+- `davit-reader-boxing-build`: reader boxing and the Stranded relay as modelled (23bbee6f0f; the two limits on reader boxes are rule shape, decided by Davit).
+- `davit-snapshot-3`: snapshot reads piece 3 (persistent index state on imbl; journals and undo log deleted; memory per commit measured). Delete remote branch `davit-snapshot-reads` once it lands.
+- `davit-conv-rows-review`: review and gate of convergence piece 2's streams half (1bd0a91cfc), and whether issues/caught-up-source-lacks-blob.md is its regression.
 
-
-- `davit-conv-rows-review`: review and gate of convergence piece 2's streams half (1bd0a91cfc). The engine half (one want per commit, take_redeliver, take_wakes, let-go forget, cover index, missing-set forgetting; Tess's purge question built as recommended) follows.
-- `davit-reader-boxing-build`: build reader boxing and the Stranded relay as modelled (23bbee6f0f; two limits on reader boxes, decided by Davit as rule shape).
-
-- `davit-snapshot-3`: snapshot reads piece 3 (persistent index state on imbl; journals and undo log deleted; memory per commit measured).
+## Next, in order
+1. Convergence piece 2, engine half (notes/convergence-design.md Build order 2): one want per commit replacing the per-cause missing-again paths, `take_redeliver`, `take_wakes`, the let-go forget, the cover index, the missing set's forgetting, the remaining Removed spec clauses. Tess's purge question built as recommended (a fallen purge's data fetched back), isolated. Then piece 3 (inputs first).
+2. Snapshot reads pieces 4-7 (notes/snapshot-reads-design.md); piece 7 adds the node's own wake timer.
+3. Forks, once Tess says go: notes/forks-principle.md Build plan pieces 3-6 (piece 1: delete `ForkFilter.tla`, notes/forks-design.md is gone with its branch; piece 2 is built and reviewed). Then rewrite spec/validity.md §5 and drop tools/spec_remap.py after the fork and convergence sections are rewritten.
+4. Designated-node faces still to model: tip add, overlooked holder, deposit eviction, ended link (issues/waits-on-a-designated-node.md).
 
 ## Waiting on Tess
+1. Forks go (notes/forks-principle.md, For Tess): stores serve every side until the owner chooses (recommended); a grant across sides gives its role but no keys (recommended); accept the ~40-byte write-epoch header.
+2. Purge finality (notes/convergence-design.md Q1/Q2): fallen purge's data fetched back (recommended; being built as such).
+3. Who logs a move to kept unread (issues/move-to-kept-logs-nothing.md). Local branch `davit-move-kept-wip` holds an unlanded ordering; delete it if the answer makes it moot.
+4. issues/waits-on-a-designated-node.md: waits on a role allowed where the act needs it (recommended yes); purge at another bag's stores weakens "Deleted stays deleted" (recommended).
+5. Small: large deletes/moves refused whole (keep, recommended); the resource budget is parked after three breaking reviews (restart simpler; a Fable agent was offered).
 - Every other question is an issue tagged `tess-call`.
+
+## Pending
+- `wt` 0.7.0 is installed at user scope; sessions started before it run 0.6.1. Once a fresh coordinator session runs 0.7.0, drop: in tools/claim the key-change wipe in fuzz_target() (the cargo-fuzz release-profile removal may stay), the bisect reset, the "release still pruning, retry" hint, and holder()'s re-marking except for the worker-to-reviewer handoff of a still-claimed tree; in .claude/wt-mark the build-key shortcut (target/.wt-mark-key, touch -a); in notes/build.md (Worktrees, Release) the advice to wait for `wt list` to show a tree free.
 
 ## Not to build
 - A role or relation giving one thing standing to find another, and a request/accept exchange for first contact: both dropped.
