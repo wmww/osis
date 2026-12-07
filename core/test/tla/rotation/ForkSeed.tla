@@ -16,9 +16,9 @@
 \*   seeds only: none here), "contested" (side-dependent on any hop: lo too),
 \*  "unapplied" (every held lowering not applied).
 \* Carry: "cause" (the rule: a Y rotation leaving X out records its cause,
-\*   and the keyset is held only with it), "reader" (spec today: the record
-\*   stands only where its cause stands), "all" (a Y rotation carries every
-\*   lowering its rotator applies).
+\*   and the keyset is held only with it), "reader" (the record stands only
+\*   where its cause stands, the keyset held without it), "all" (a Y rotation
+\*   carries every lowering its rotator applies).
 \* Open: "est" (the rule: a write names its epoch; it counts only where that
 \*   epoch is not excluded), "held" (no header: a write counts wherever its
 \*   epoch's secret is held). Passing on always needs the epoch established
@@ -26,7 +26,7 @@
 \* Grant: "pre" (X holds read on Y, boxed in epoch 1), "preout" (X a holder
 \*   from the start, left out of epoch 1 with no cause), "post" (a node with a
 \*   side grants X once). GRec: a grant leaving X out records its cause (the
-\*   rule) or nothing (spec today). StaleEx: Stale reads boxes whose commit is
+\*   rule) or nothing. StaleEx: Stale reads boxes whose commit is
 \*   excluded (the rule) or not. LeftBlock: see Blocked (the rule) or not.
 \* Store: "none" (Y's epochs travel node to node), "pending" (only through a
 \*   store S that took both fight lowerings in one update and keeps what it

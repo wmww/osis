@@ -718,12 +718,15 @@ fn forged_keyset_invalid_where_removal_arrived() {
     assert_eq!(leaked(&mut lp, 0, &[m, a], d, start), Vec::<Tid>::new());
 }
 
-// spec/crypto.md §4 (Carried), model `Carry`: a node learning an epoch learns the keysets its boxes name with it: peer 0 seals A's holder M at m1's knowing keyset kk and places kk's
-// commit under A's unit with its rotation. W (peer 4, A's other admin) gets peer 0's commits
-// but not kk's (a peer withholding the carried commit): kk is no anchor there (not held), so W's
-// next rotation of A seals M at k0, which D opens (spec/crypto.md §4 Carried: a node holding a
-// box's keyset without its body seals at the older keyset it holds). Peer 0 finds that box stale and moves A back to kk; once kk's commit reaches W, W
-// seals at kk. D opens nothing a writer holding kk encrypts under.
+// spec/crypto.md §4 (Carried; Established and current), model `Carry`: a node learning an epoch
+// learns the keysets its boxes name with it: peer 0 seals A's holder M at m1's knowing keyset kk
+// and places kk's commit under A's unit with its rotation. W (peer 4, A's other admin) gets peer
+// 0's commits but not kk's (a peer withholding the carried commit): peer 0's epoch waits at W,
+// which keeps writing under the epoch before it and rotates beside it, sealing M at k0 as a node
+// not told of the removal does (failed: W took peer 0's epoch in, its rotation carried it, and D
+// opened what peer 0 wrote under it). Peer 0 re-keys the fork W made; once kk's commit reaches W,
+// peer 0's epoch is taken in there and W seals at kk. D opens nothing a writer holding kk
+// encrypts under.
 #[test]
 fn lacking_carried_keyset() {
     let read = BTreeSet::from([Role::Read]);
@@ -732,23 +735,25 @@ fn lacking_carried_keyset() {
     send_skipping(&mut lp, 1, 0, &BTreeSet::new());
     let (done, _) = lp.peers[0].engine.ensure_rotated(&a).unwrap();
     assert_eq!(sealed_at(&mut lp, 0, a, m), Some(kk));
+    let e0 = newest_read(&lp, 0, a).unwrap();
     let rot = *done.commits.last().unwrap();
     let with = lp.peers[0].engine.logged_with(&rot).unwrap();
     assert!(with.iter().any(|c| c_m.contains(c)), "kk's commit logged with the rotation: {with:?}");
     send_skipping(&mut lp, 0, 4, &c_m);
     assert!(!lp.peers[4].engine.core.ix.keysets.contains_key(&(m, Role::Read, kk)), "W lacks kk");
-    assert!(blocked_at(&mut lp, 4, a).is_empty(), "an unheld keyset is not stale");
+    assert!(lp.peers[4].engine.epochs(&a).unwrap().read.get(&e0).is_some_and(|i| i.waiting), "peer 0's epoch waits at W");
     lp.peers[4].clock.advance(60_000);
     rotate_leaving_out(&mut lp, 4, a, &read, &[]);
-    assert_eq!(sealed_at(&mut lp, 4, a, m), Some(k0), "W, lacking the anchor, seals at the keyset D opens");
-    assert_eq!(leaked(&mut lp, 4, &[m, a], d, start.clone()), vec![a], "W, lacking the carried keyset, seals where D reads: D reads W's epoch");
+    assert_eq!(sealed_at(&mut lp, 4, a, m), Some(k0), "W, not told of the removal, seals at k0");
+    let opened = super::tests::openable(&mut lp, 4, &[m, a], d, start.clone());
+    assert!(!opened.contains(&(a, Role::Read, e0)), "D opens peer 0's epoch from W's state");
     send_skipping(&mut lp, 4, 0, &BTreeSet::new());
-    assert!(blocked_at(&mut lp, 0, a).contains(&Role::Read), "W's box at k0 is stale where kk is held");
     lp.peers[0].engine.ensure_rotated(&a).unwrap();
     assert_eq!(sealed_at(&mut lp, 0, a, m), Some(kk));
     assert_eq!(leaked(&mut lp, 0, &[m, a], d, start.clone()), Vec::<Tid>::new());
     send_skipping(&mut lp, 0, 4, &BTreeSet::new());
     send_skipping(&mut lp, 1, 4, &BTreeSet::new());
+    assert!(lp.peers[4].engine.epochs(&a).unwrap().read.is_established(&e0), "taken in with kk");
     assert!(blocked_at(&mut lp, 4, a).is_empty());
     rotate_leaving_out(&mut lp, 4, a, &read, &[]);
     assert_eq!(sealed_at(&mut lp, 4, a, m), Some(kk), "with kk held, W seals at it");
@@ -1552,10 +1557,11 @@ fn co_writer_reseals_no_holder_left_out() {
     assert_ne!(sealed_at(&mut lp, 4, g, a), None);
 }
 
-// spec/crypto.md §4 (Seal; Left out), model `D0_above_g2_mark`: G {a1, W, A}, A {a1, E}. a1
-// removes E from A alone and rotates G leaving A out at A's keyset E opens; W, reading not A and
-// lacking the removal (so not judging A's keyset by order), does not re-seal A there. Once a1
-// rotates A, W re-seals A at that keyset.
+// spec/crypto.md §4 (Seal; Left out; Held keyset), model `D0_above_g2_mark`: G {a1, W, A}, A
+// {a1, E}. a1 removes E from A alone and rotates G leaving A out at A's keyset E opens; W, reading
+// not A and lacking the removal (so not judging A's keyset by order), holds that rotation waiting
+// for its cause and re-seals A into nothing a1 made. Once a1 rotates A, W re-seals A at its
+// knowing keyset.
 #[test]
 fn removal_alone_left_out_stays_out_at_co_writer() {
     let read = BTreeSet::from([Role::Read]);
@@ -1576,7 +1582,12 @@ fn removal_alone_left_out_stays_out_at_co_writer() {
     send_skipping(&mut lp, 0, 1, &removal);
     assert!(lp.peers[1].engine.departures(&a).unwrap().is_empty(), "W lacks the removal");
     assert!(lp.peers[1].engine.epochs(&a).is_none_or(|x| x.read.held().next().is_none()), "W holds none of A's secrets");
-    assert_eq!(lp.peers[1].engine.reseal_after_pass(&g).unwrap().commits.len(), 0, "W re-seals nothing");
+    // a1's rotation waits at W for its cause, so W re-seals into its own current epoch the boxes
+    // that rotation removed from G's state, but none into a1's epoch
+    let e1 = newest_read(&lp, 0, g).unwrap();
+    lp.peers[1].engine.reseal_after_pass(&g).unwrap();
+    let boxed = lp.peers[1].engine.run(|tx| super::members::boxed_keysets(tx, &g, Role::Read, &e1)).unwrap();
+    assert!(boxed.iter().all(|(h, _)| *h != a), "W re-seals A into a1's epoch: {boxed:?}");
     lp.sync_all().unwrap();
     assert_eq!(sealed_at(&mut lp, 1, g, a), None);
     assert!(!leaked(&mut lp, 0, &[a, g], e, start.clone()).contains(&g), "E opens nothing a1 writes under G");
@@ -2126,16 +2137,18 @@ fn boxing_at(lp: &mut LocalPeer, i: usize, a: Tid, m: Tid, k: Epoch) -> Vec<Epoc
         .collect()
 }
 
-// spec/crypto.md §4 (Carried: a keyset of A recording causes counts as not arrived until each
-// is held; Left out: a keyset M is left out at is blocked by a box), model `LO_voidunheld`: m0 removes D
-// from M alone; g0 alone gets the removal and leaves M out of G recording k0, the cause logged
-// with its rotation. W, G's other admin, reading no secret of M and lacking the removal, rotates
-// G beside it, sealing M at k0, which D opens (spec/crypto.md §4 Holders: until a keyset of
-// M made knowing the removal reaches W, W seals M at the keyset it holds). W then gets g0's rotation without the removal:
-// the record is not judged void for want of its cause, so W's own epoch, boxing M at k0, is
-// blocked by a box and W rotates G leaving M out, sealing nothing at k0 since; once the removal
-// arrives it stands, and W still does not. M's rotator re-keys (the recorded keyset is current),
-// and W then re-seals M at the fresh keyset.
+// spec/crypto.md §4 (Held keyset: a keyset of A is held only with the causes it records; Left
+// out: a keyset M is left out at is blocked by a box), model `names` (`LO_voidunheld` fails): m0
+// removes D from M alone; g0 alone gets the removal and leaves M out of G recording k0, the
+// cause logged with its rotation. W, G's other admin, reading no secret of M and lacking the
+// removal, rotates G beside it, sealing M at k0, which D opens (spec/crypto.md §4 Holders: until
+// a keyset of M made knowing the removal reaches W, W seals M at the keyset it holds). W then
+// gets g0's rotation without the removal: it waits there, its record judged by nobody lacking
+// its cause, so D opens nothing of it from W's state (failed: taken in, the record read void, W
+// re-sealed M at k0 into it). Once the removal arrives the epoch is taken in, W's own epoch
+// boxing M at k0 is blocked by a box and W rotates G leaving M out, sealing nothing at k0 since.
+// M's rotator re-keys (the recorded keyset is current), and W then re-seals M at the fresh
+// keyset.
 #[test]
 fn left_out_waits_for_a_withheld_cause() {
     let read = BTreeSet::from([Role::Read]);
@@ -2150,13 +2163,15 @@ fn left_out_waits_for_a_withheld_cause() {
     assert!(rm.iter().all(|c| with.contains(c)), "the cause is logged with the rotation: {with:?}");
     rotate_skipping(&mut lp, 3, g, &read, &[]);
     assert_eq!(sealed_at(&mut lp, 3, g, m), Some(k0), "W, knowing nothing of the removal, seals M at k0");
+    let e_g0 = newest_read(&lp, 0, g).unwrap();
     send_skipping(&mut lp, 0, 3, &rm);
     assert!(lp.peers[3].engine.departures(&m).unwrap().is_empty(), "W lacks the removal");
-    assert_eq!(lp.peers[3].engine.epochs(&g).unwrap().read.current().len(), 2, "G forks at W");
-    assert!(!lp.peers[3].engine.ensure_rotated(&g).unwrap().0.commits.is_empty(), "W's epoch boxing M at k0 is blocked: W rotates");
+    assert!(lp.peers[3].engine.epochs(&g).unwrap().read.get(&e_g0).is_some_and(|i| i.waiting), "g0's epoch waits at W for its cause");
     lp.peers[3].engine.reseal_after_pass(&g).unwrap();
-    assert_eq!(boxing_at(&mut lp, 3, g, m, k0), Vec::<Epoch>::new(), "W seals M at k0 nowhere");
+    assert!(!super::tests::openable(&mut lp, 3, &[m, g], d, start.clone()).contains(&(g, Role::Read, e_g0)), "D opens g0's epoch from W's state");
     send_skipping(&mut lp, 1, 3, &BTreeSet::new());
+    assert_eq!(lp.peers[3].engine.epochs(&g).unwrap().read.current().len(), 2, "taken in with its cause: G forks at W");
+    assert!(!lp.peers[3].engine.ensure_rotated(&g).unwrap().0.commits.is_empty(), "W's epoch boxing M at k0 is blocked: W rotates");
     lp.peers[3].engine.reseal_after_pass(&g).unwrap();
     assert_eq!(boxing_at(&mut lp, 3, g, m, k0), Vec::<Epoch>::new(), "the cause stands: W seals M at k0 nowhere");
     assert!(!leaked(&mut lp, 3, &[m, g], d, start.clone()).contains(&g), "D opens nothing of G's new epoch");
@@ -2230,12 +2245,13 @@ fn rotate_recording(lp: &mut LocalPeer, i: usize, a: Tid, m: Tid, q: Epoch, caus
         .unwrap();
 }
 
-// spec/crypto.md §4 (Left out: a false record), hostile writer H of A: M {a0, D removed with M's
-// rotation}, A {a0, H writer, M}. Each of H's rotations of A recording M's current keyset with a
-// standing cause (D's removal, which that keyset covers) or a commit nobody holds forces one
-// rotation of M at a0's next pass end, none after it, and A re-seals M at the fresh keyset;
-// recording a keyset not held valid, or with a cause that stands nowhere (the grant of M on A),
-// forces none. No rotation boxes D, who opens nothing.
+// spec/crypto.md §4 (Left out: a false record; Held keyset), hostile writer H of A: M {a0, D
+// removed with M's rotation}, A {a0, H writer, M}. H's rotation of A recording M's current keyset
+// with a standing cause (D's removal, which that keyset covers) forces one rotation of M at a0's
+// next pass end, none after it, and A re-seals M at the fresh keyset; recording a keyset not held
+// valid, or with a cause that stands nowhere (the grant of M on A), forces none, nor does one
+// citing a commit nobody holds: H's epoch waits for it for good. No rotation boxes D, who opens
+// nothing.
 #[test]
 fn hostile_record_forces_one_rotation_per_record() {
     let mut lp = synced(3);
@@ -2254,7 +2270,7 @@ fn hostile_record_forces_one_rotation_per_record() {
     let rm: Vec<CommitId> = commit_ids(&mut lp, 0).difference(&before).copied().collect();
     lp.sync_all().unwrap();
     settle(&mut lp, &[0], &[m, a]);
-    for (round, causes) in [rm.clone(), vec![CommitId([3; 32])]].into_iter().enumerate() {
+    for (round, causes) in [rm.clone()].into_iter().enumerate() {
         let k = newest_read(&lp, 0, m).unwrap();
         rotate_recording(&mut lp, 1, a, m, k, &causes);
         lp.sync_all().unwrap();
@@ -2266,7 +2282,7 @@ fn hostile_record_forces_one_rotation_per_record() {
         assert_eq!(sealed_at(&mut lp, 0, a, m), newest_read(&lp, 0, m), "round {round}: A re-seals M");
     }
     let current = newest_read(&lp, 0, m).unwrap();
-    for (q, causes) in [(Epoch::new(99, [9; 32]).unwrap(), rm.clone()), (current, grant)] {
+    for (q, causes) in [(Epoch::new(99, [9; 32]).unwrap(), rm.clone()), (current, grant), (current, vec![CommitId([3; 32])])] {
         rotate_recording(&mut lp, 1, a, m, q, &causes);
         lp.sync_all().unwrap();
         lp.peers[0].engine.reseal_after_pass(&a).unwrap();
@@ -2349,16 +2365,16 @@ fn a_record_with_no_cause_is_bad_input() {
     }
 }
 
-// spec/crypto.md §4 (Left out: a record with a cause not held counts; Held keyset), hostile
-// writer H of A removed: M {m0}, A {a0, H writer, M reader}, G {g0, A reader}. H rotates A
-// recording M's current keyset with a commit nobody holds, then a0 removes H from A; M's only
-// rotator m0 is away for good. Each rotation of A copies the record while M is left out, so a
-// keyset of A waiting for its causes would arrive nowhere, a0 included, and A would rotate again
-// at every pass. A's keysets arrive wherever their bodies do: A and G settle, G boxes A at A's
-// current keyset, and M stays out of A only at the recorded keyset until M re-keys (the stated
-// cost of a false record).
+// spec/crypto.md §4 (Held keyset: a keyset is held only with the causes it records; Left out: a
+// rotation copies only records taken in), model `names` (`LO_wait` is the wait with copies of
+// every record): hostile writer H of A removed: M {m0}, A {a0, H writer, M reader}, G {g0, A
+// reader}. H rotates A recording M's current keyset with a commit nobody holds, then a0 removes H
+// from A; M's only rotator m0 is away for good. H's epoch waits everywhere for good, so no
+// rotation copies its record and M is left out nowhere; A and G settle, G boxes A at A's current
+// keyset (failed with copies of a record not taken in: every keyset of A then waited, a0's
+// included, and A rotated at every pass).
 #[test]
-fn a_removed_writers_unheld_cause_keeps_no_keyset_from_arriving() {
+fn a_removed_writers_unheld_cause_keeps_only_its_epoch_waiting() {
     let mut lp = synced(4);
     let [_, h, _, _] = std::array::from_fn(|i| lp.peers[i].engine.tid());
     let m = sealable_actor(&mut lp, 3);
@@ -2394,7 +2410,7 @@ fn a_removed_writers_unheld_cause_keeps_no_keyset_from_arriving() {
     for i in [0, 2] {
         assert!(lp.peers[i].engine.core.keyset(&a, Role::Read, &e).is_some(), "peer {i}: A's current keyset arrived");
     }
-    assert_eq!(recorded(&lp, 0, a, m).into_keys().collect::<Vec<_>>(), vec![k], "M left out of A at k alone");
+    assert!(recorded(&lp, 0, a, m).is_empty(), "M left out of A nowhere");
     assert_eq!(sealed_at(&mut lp, 2, g, a), Some(e), "G seals A at its current keyset");
     assert!(all_boxed(&mut lp, 2, &[g]), "every holder of G boxed");
 }
@@ -2606,3 +2622,4 @@ fn a_hostile_record_on_a_rotation_ends_with_its_writers_removal() {
     assert_eq!(recorded(&lp, 0, a, m).keys().copied().collect::<Vec<_>>(), vec![k], "until A's next rotation, only the superseded keyset stays recorded");
     assert!(all_boxed(&mut lp, 0, &[m, a]));
 }
+

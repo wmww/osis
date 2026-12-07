@@ -882,6 +882,9 @@ pub struct Core {
     /// The holders lacking a box of each actor (`rotation::reseal_candidates`, `memo`): O(roster)
     /// a pass otherwise.
     pub(crate) reseal_scans: memo::Memo<Tid, Vec<(Tid, BTreeSet<osis_base::Role>)>>,
+    /// The holders of each actor sealed below their role for keys, with the cap
+    /// (`rotation::members::seal_role`, `memo`).
+    pub(crate) seal_caps: memo::Memo<Tid, BTreeMap<Tid, Option<osis_base::Role>>>,
     /// The store's row change count (`Store::row_changes`): what `rollback_to` drops the caches
     /// over the store for.
     pub(crate) store_rows: memo::Changes,
@@ -1455,7 +1458,7 @@ impl Core {
 
     /// The held valid keysets of actor `m`: (role, epoch, what is held of it) (`keyset`).
     pub(crate) fn keysets_of(&self, m: &Tid) -> impl Iterator<Item = (osis_base::Role, osis_crypto::Epoch, &HeldKeyset)> {
-        self.keysets_noted(m).filter(|(_, _, v)| self.carried_held(v))
+        self.keysets_noted(m).filter(|(_, _, v)| self.keyset_names_held(v))
     }
 
     /// Every keyset of actor `m` a valid body of which is noted (`Indexes::keysets`), held or not.
@@ -1497,18 +1500,39 @@ impl Core {
     }
 
     /// Held valid keyset `e` of role `r` of actor `m` (spec/crypto.md §4, Held keyset): a valid
-    /// body of it noted (`Indexes::keysets`), and the lowerings it carries held here (Carried
-    /// lowerings; not the left-out causes it records, which count unheld): until then it counts
-    /// as not arrived, so nothing seals to it, finds a box stale by it, or descends through it.
+    /// body of it noted (`Indexes::keysets`), with the lowerings it carries and the left-out
+    /// causes it records held here (`keyset_names_held`): until then it counts as not arrived, so
+    /// nothing seals to it, finds a box stale by it, or descends through it, and its own epoch
+    /// is not established (`rotation::members::set_waiting`).
     pub(crate) fn keyset(&self, m: &Tid, r: osis_base::Role, e: &osis_crypto::Epoch) -> Option<&HeldKeyset> {
         let k = (*m, r, *e);
-        self.ix.keysets.get(&k).filter(|v| self.carried_held(v))
+        self.ix.keysets.get(&k).filter(|v| self.keyset_names_held(v))
     }
 
-    /// Whether this node holds the lowerings keyset `v` carries: the grant writes of each commit
-    /// it carries (`HeldKeyset::lowerings`).
-    fn carried_held(&self, v: &HeldKeyset) -> bool {
-        v.lowerings.iter().all(|c| self.ix.held.grant_commit(c).is_some())
+    /// Whether this node holds what keyset `v` names (spec/crypto.md §4, Held keyset): the grant
+    /// writes of each commit it carries (`HeldKeyset::lowerings`), and each cause its left-out
+    /// records record (`cause_held`).
+    ///
+    /// Invariant: a keyset is taken in only with the commits its judgement rests on, so a node
+    /// never reads a record void for want of its cause, and a rotation copies only records whose
+    /// causes it holds (`members::records_at`). Who writes the inputs: the keyset's writers; a
+    /// cause or lowering nobody holds keeps only that keyset from arriving.
+    fn keyset_names_held(&self, v: &HeldKeyset) -> bool {
+        v.lowerings.iter().all(|c| self.ix.held.grant_commit(c).is_some()) && v.left_out.values().flat_map(|xs| xs.values()).flatten().all(|c| self.cause_held(c))
+    }
+
+    /// Whether keyset `k` of role `r` of holder `m`, named by a box of an actor, is
+    /// taken in here for what names it (spec/crypto.md §4, Held keyset): held valid, held
+    /// invalid (its box is stale), or newer than every keyset of `m` of role `r` held (no older
+    /// keyset here to seal `m` at in its place: a derived epoch, which no keyset writes, among
+    /// them).
+    ///
+    /// Invariant: a node holding a box naming a keyset of `m` it lacks never seals `m` at an older
+    /// keyset on its strength (spec/crypto.md §4 Carried): the part waits until the keyset
+    /// arrives. Who writes the inputs: the box's writer names the keyset; a
+    /// keyset that never comes stalls only that writer's part.
+    pub(crate) fn named_held(&self, m: &Tid, r: osis_base::Role, k: &osis_crypto::Epoch) -> bool {
+        self.keyset(m, r, k).is_some() || self.keyset_invalid(m, r, k) || !self.keysets_of(m).any(|(x, e, _)| x == r && e.n() < k.n())
     }
 
     /// Whether this node holds left-out cause `c` (spec/crypto.md §4, Left out; Carried): its
@@ -1919,6 +1943,7 @@ impl Core {
             blocked_roles: _,
             rotations_due: _,
             reseal_scans: _,
+            seal_caps: _,
             // decodes of commit records kept at each record's stamp (`decoded`): an undo
             // stamps the rows it restores
             decoded: _,
@@ -2158,6 +2183,7 @@ impl Core {
             blocked_roles: memo::Memo::new("blocked roles"),
             rotations_due: memo::Memo::new("rotation due"),
             reseal_scans: memo::Memo::new("reseal: scan"),
+            seal_caps: memo::Memo::new("seal caps"),
             place: 0,
             wrap_blocks: memo::Cutoff::new("wrap blocked"),
             read_facts: memo::Cutoff::new("sync: read facts"),

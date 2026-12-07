@@ -16,18 +16,25 @@
 \* knowing it then misses. Seal anchors at the keysets A's current boxes name,
 \* jointly where they fork. Any delivery order: a rotation of A arrives with the
 \* keysets it names (Carried), causes on their own.
-\* Rule: "cause" (the rule: a record names its causes; it counts while one
-\* stands or is not held, and blocks its keyset; any rotator of M holding a
-\* counting record of a current keyset rotates M; rotations of A copy records),
+\* Rule: "names" (the rule: a record names its causes, and A's epoch is taken
+\* in only with them held and with the held epochs it lists taken in: until
+\* then it is not current and supersedes nothing, so its records count nowhere
+\* and no rotation copies them; a record taken in counts while a cause stands
+\* and blocks its keyset; any rotator of M holding a counting record of a
+\* current keyset rotates M), "cause" (an alternative: A's epoch does not
+\* wait, and a record counts while a cause stands or is not held; it passes
+\* here, but a grant's record not counted void must then hold its standing
+\* without copies, which a keyset carrying the record already does),
 \* "old" (a record counts whatever its cause; Seal takes only a keyset past it;
 \* M's rotator rotates where no recorded keyset is current and nothing is past
-\* it: Left out for good), "voidunheld" (as cause, a record whose causes are not
-\* held counts nothing), "copyheld" (as cause, a copy keeps only the causes its
-\* rotator holds), "wait" (as cause, A's keyset counts as not arrived until its
-\* records' causes are held, and its holders rotate past it), "anyrec" (as cause, M
-\* rotated for a counting record whatever keyset it names), "noadd" (as cause, a
-\* keyset already recorded keeps only the causes recorded), "nofact" (no record),
-\* "nodue" (as cause, no rotation of M for a counting record).
+\* it: Left out for good), "voidunheld" (as names without the wait),
+\* "copyheld" (as cause, a copy keeps only the causes its rotator holds),
+\* "wait" (as cause, A's keyset counts as not arrived until its records'
+\* causes are held, yet supersedes and is copied, and its holders rotate past
+\* it), "anyrec" (as cause, M rotated for a counting record whatever keyset it
+\* names: under names no record of the hostile writer here counts), "noadd" (as names, a keyset already recorded keeps only the causes
+\* recorded), "nofact" (as names, no record), "nodue" (as names, no rotation
+\* of M for a counting record).
 EXTENDS Naturals, FiniteSets, Sequences
 
 CONSTANTS Rule, Kind, HasC, HasInv, Ignorant, RSec, Hostile, MaxA, MaxM, MaxH
@@ -71,7 +78,15 @@ StaleK(n, k) == \E j \in hm[n] : k \in mk[j].lists
 \* k covers c at n: by names where n holds M's secrets, else by order
 Covered(n, k) == ~CV(n) \/ IF n \in Secret THEN mk[k].knows ELSE mk[k].pos > CPos
 
-CurA(n) == {e \in ha[n] : ~\E j \in ha[n] : e \in ak[j].lists}
+\* "names": an epoch is taken in only with the causes its records name (the
+\* keysets they name travel with it, Carried) and the held epochs it lists
+\* taken in (its history hands them on)
+RECURSIVE In(_, _)
+Names == Rule \in {"names", "noadd", "nofact", "nodue"}
+In(n, e) == ~Names \/ (/\ \A q \in ak[e].rec : q.cz \subseteq hc[n]
+                                /\ \A j \in ak[e].lists \cap ha[n] : In(n, j))
+HA(n) == {e \in ha[n] : In(n, e)}
+CurA(n) == {e \in HA(n) : ~\E j \in HA(n) : e \in ak[j].lists}
 \* the records of A's current epochs, one per keyset, causes joined
 Raw(n) == UNION {ak[e].rec : e \in CurA(n)}
 Merge(R) == {[k |-> k,
@@ -83,7 +98,7 @@ Recs(n) == Merge(Raw(n))
 \* a held cause stands: c while valid ("grant") or while held ("rot"); g nowhere
 Stands(n, x) == x = "c" /\ (Kind = "rot" \/ "i" \notin hc[n])
 Counts(n, q) == CASE Rule = "old" -> TRUE
-                  [] Rule = "voidunheld" -> \E x \in q.cz : x \in hc[n] /\ Stands(n, x)
+                  [] Names \/ Rule = "voidunheld" -> \E x \in q.cz : x \in hc[n] /\ Stands(n, x)
                   [] OTHER -> \E x \in q.cz : x \notin hc[n] \/ Stands(n, x)
 RecBlocks(n, k) == Rule # "old" /\ \E q \in Recs(n) : q.k = k /\ Counts(n, q)
 \* a joint box as a whole: by a box when any keyset is, by c when every one is
@@ -167,7 +182,7 @@ LeftOutForGood == /\ \E q \in Recs("r") : q.k \in hm["r"]
                   /\ SealSet("r") = {}
 RotMDue == \/ \E k \in CurM("r") : ~Covered("r", k)
            \/ Rule = "old" /\ LeftOutForGood
-           \/ Rule \in {"cause", "voidunheld", "copyheld", "wait", "noadd"}
+           \/ Rule \in {"names", "cause", "voidunheld", "copyheld", "wait", "noadd"}
                 /\ \E q \in Recs("r") : q.k \in CurM("r") /\ Counts("r", q)
            \/ Rule = "anyrec" /\ \E q \in Recs("r") : Counts("r", q)
 RotMOK == RotMDue /\ Len(mk) <= MaxM + (IF ign THEN 1 ELSE 0)

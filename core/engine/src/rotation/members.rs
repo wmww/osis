@@ -229,6 +229,51 @@ pub(crate) fn set_foreign(core: &Core, a: &Tid, view: &mut osis_keys::ActorEpoch
     }
 }
 
+/// Marks the epochs of actor `a` in `view` whose keyset is not taken in here
+/// (`RoleEpochs::set_waiting`, spec/crypto.md §4 Established and current): a body of it is noted,
+/// but it is not held (`Core::keyset`: its lowerings and causes), a keyset of a holder its box
+/// records name is not taken in (`Core::named_held`), or an epoch it lists waits.
+///
+/// Invariant: an epoch is established only with what its keyset names, so a node never takes in
+/// a rotation that left a holder out or boxed it at a keyset it lacks while sealing that holder
+/// at an older one, never reads a record void for want of its cause (LeftOut.tla `names`;
+/// `LO_voidunheld` is the rule without the wait), and never seals a holder into an epoch whose
+/// history hands on one it has not taken in (`tests_left_out::left_out_holds`). The epoch waits
+/// as a part does: supersedes nothing, so the records before it keep counting until it arrives
+/// (its rotator holds all it names). Who writes the inputs: the keyset's writers; one naming what
+/// never comes stalls only that epoch and those listing it, which its holders' rotations pass by
+/// (a writer re-writing an honest keyset with such a name forces a rotation, as a re-write making
+/// it foreign does).
+pub(crate) fn set_waiting(core: &Core, a: &Tid, view: &mut osis_keys::ActorEpochs) {
+    for r in ROLES {
+        // ascending n: a keyset lists only epochs below its own, so each is judged after those
+        let mut epochs: Vec<Epoch> = view.role(r).epochs().map(|(e, _)| *e).collect();
+        epochs.sort_by_key(|e| (e.n(), *e));
+        let mut found: BTreeSet<Epoch> = BTreeSet::new();
+        for e in epochs {
+            // and one listing an epoch that waits here: its history hands that epoch on
+            let lists = core.ix.keysets.get(&(*a, r, e)).is_some_and(|v| v.lists.iter().any(|j| found.contains(j)));
+            if lists || waiting(core, a, r, &e) {
+                found.insert(e);
+            }
+        }
+        for e in found {
+            view.role_mut(r).set_waiting(&e);
+        }
+    }
+}
+
+/// Whether epoch `e` of role `r` of `a` waits for what its own keyset names (`set_waiting`).
+fn waiting(core: &Core, a: &Tid, r: Role, e: &Epoch) -> bool {
+    if !core.ix.keysets.contains_key(&(*a, r, *e)) {
+        return false;
+    }
+    if core.keyset(a, r, e).is_none() {
+        return true;
+    }
+    core.ix.sealed.get(&(*a, r, *e)).is_some_and(|s| s.keysets.iter().any(|(m, ks)| ks.iter().any(|k| !core.named_held(m, r, k))))
+}
+
 /// The holders of `a` for keys a box of role `r` to which goes past their key access: those
 /// whose grant on `a` is keyless (a box above their role for keys is a lowering's departure, not
 /// a key cycle). None in the usual case, with no cycle among the grants held.
@@ -270,19 +315,17 @@ fn anchors(tx: &mut Tx<'_>, a: &Tid, m: &Tid, r: Role) -> Result<BTreeSet<Epoch>
 }
 
 /// The keysets of holder `m` of role `r` that `a` leaves it out at (spec/crypto.md §4,
-/// Left out), each with its causes: those held valid that a keyset of a current epoch of `r` of
-/// `a` records for `m` with a cause that stands here (`stands`), or with a cause not held (judged
-/// once each is: a record is never read void for want of a cause that travels with it,
-/// spec/crypto.md §4 Carried; `a`'s keyset does not wait for it, so a cause nobody holds keeps
-/// no keyset of `a` from arriving). Each is blocked by a
-/// box (`box_blocked`, `seal_blocked`), so Seal leaves `m` out at it.
+/// Left out), each with its causes: those held valid that a record at a current epoch of `r` of
+/// `a` (`records_at`: taken in, so every cause is held) records for `m` with a cause that stands
+/// here (`stands`). Each is blocked by a box (`box_blocked`, `seal_blocked`), so Seal leaves `m`
+/// out at it.
 ///
 /// Invariant: a record is evidence, not a verdict. Its effect is re-derived here from the commits
 /// it names, so a record whose every cause this node holds and judges void (a departure ended by
 /// a regrant or its invalidity, a grant given key access) counts nothing; one standing on a
 /// rotation commit keeps `m` out until `m` re-keys (`stands`). Who writes it: any writer of `a`, naming any
 /// keyset and any commits; a false record counts only while a commit it names is a standing cause
-/// here (or is never held), so it can keep `m` out only at that keyset, until `m` rotates
+/// here, so it can keep `m` out only at that keyset, until `m` rotates
 /// (`rekey_due`) or leaves `a`.
 pub(crate) fn left_out_at(tx: &mut Tx<'_>, a: &Tid, m: &Tid, r: Role) -> Result<BTreeMap<Epoch, BTreeSet<CommitId>>> {
     let mut out = BTreeMap::new();
@@ -300,7 +343,7 @@ pub(crate) fn left_out_at(tx: &mut Tx<'_>, a: &Tid, m: &Tid, r: Role) -> Result<
     for (q, causes) in recs.into_iter().filter(|(q, _)| held.contains(q)) {
         let mut counts = false;
         for c in &causes {
-            if !tx.core.cause_held(c) || stands(tx, c)? {
+            if stands(tx, c)? {
                 counts = true;
                 break;
             }
@@ -372,7 +415,7 @@ pub(super) fn writes_keyset(core: &Core, c: &CommitId) -> bool {
 /// boxing `m`'s holders for keys and no one else, so it hands no party anything a rotation of `m`
 /// would not; a party removed from `m` holding its old keys gains nothing. A record is written
 /// by a writer of `a`: each of its rotations of `a` recording a current keyset of `m` with a
-/// standing (or never held) cause forces at most one rotation of `m` per rotator of `m`, after
+/// standing cause forces at most one rotation of `m` per rotator of `m`, after
 /// which that keyset is no longer current; a hostile writer's end with its removal from `a`.
 /// `m`'s keysets and `a`'s holders are read only where a record counts.
 pub(crate) fn rekey_due(tx: &mut Tx<'_>, a: &Tid, m: &Tid, r: Role) -> Result<bool> {
@@ -415,7 +458,83 @@ pub(crate) fn sealed(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, role: Role) -
     if !keyed(tx.core, a, m) {
         return Ok(Sealed::Out);
     }
+    let Some(role) = seal_role(tx, a, m, role)? else { return Ok(Sealed::Out) };
     sealed_granted(tx, who, a, m, role)
+}
+
+/// The role up to which this node seals holder `m` of `a`, holding `role` (spec/crypto.md §4 Key
+/// access, Standing for keys): `role`, but where `m`'s standing on `a` began with a grant write,
+/// at most what the newest write of it taken in gives (`write_taken`: the boxes and left-out
+/// records for `m` in its commit name only what is held here), none while no write of it is.
+///
+/// Invariant: nobody seals a holder on the strength of a grant write whose boxes name a keyset
+/// it lacks, or whose record it cannot judge: a node holding such a grant seals no older keyset
+/// of the holder in its place (spec/crypto.md §4 Carried), as a node without the grant seals
+/// nothing. The standing waits; it is no keyless grant and no departure (`keyed`, Holds read
+/// every applied write), so the holder's boxes stand and nothing re-keys for it. Who writes the
+/// inputs: the grant's writer, its boxes and records; a write naming what never comes caps the
+/// holder at what the writes before it give, so a hostile writer's write takes away nothing an
+/// earlier honest one gave.
+pub(crate) fn seal_role(tx: &mut Tx<'_>, a: &Tid, m: &Tid, role: Role) -> Result<Option<Role>> {
+    let caps = osis_base::memo::Memo::get_in(tx, |tx| &tx.core.seal_caps, a, |tx| seal_caps(tx, a))?;
+    Ok(match caps.get(m) {
+        Some(cap) => (*cap).min(Some(role)),
+        None => Some(role),
+    })
+}
+
+/// The holders of `a` this node seals below their role for keys (`seal_role`), each with what
+/// the newest write of its standing taken in gives. A memo (`Core::seal_caps`).
+fn seal_caps(tx: &mut Tx<'_>, a: &Tid) -> Result<BTreeMap<Tid, Option<Role>>> {
+    let mut out = BTreeMap::new();
+    let Some(on) = tx.core.timelines().on(a) else { return Ok(out) };
+    let since: BTreeMap<Tid, osis_perm::Point> = on.standing_since().into_iter().filter_map(|(h, p)| Some((h, p?))).collect();
+    let mut writes: BTreeMap<Tid, Vec<(osis_perm::Point, CommitId, Option<Role>)>> = BTreeMap::new();
+    for (w, mc, op) in on.held() {
+        let Some(h) = op.holder.thing() else { continue };
+        if since.get(&h).is_some_and(|p| mc.point() >= *p) && on.is_applied(&w) {
+            writes.entry(h).or_default().push((mc.point(), mc.id, super::departures::key_role(op.grant.as_ref())));
+        }
+    }
+    for (h, mut ws) in writes {
+        ws.sort();
+        let (mut taken, mut capped) = (None, false);
+        for (_, c, role) in ws {
+            if write_taken(tx, &c, a, &h)? {
+                (taken, capped) = (role, false);
+            } else {
+                capped = true;
+            }
+        }
+        if capped || taken.is_none() {
+            out.insert(h, taken);
+        }
+    }
+    Ok(out)
+}
+
+/// Whether commit `c`'s grant write on holder `m` of `a` is taken in for keys here
+/// (`seal_role`): each box to `m` its valid `secrets.0` part on `a` puts names keysets of `m`
+/// taken in (`Core::named_held`), and each left-out record for `m` its valid `keys.0` part puts
+/// is taken in (`record_taken`). A part not held names nothing here: a part with a box still in
+/// the state is kept (its write is live), so one dropped boxes nobody any more.
+fn write_taken(tx: &mut Tx<'_>, c: &CommitId, a: &Tid, m: &Tid) -> Result<bool> {
+    let Some(meta) = tx.core.ix.commits.get(c).cloned() else { return Ok(true) };
+    let held = |tx: &mut Tx<'_>, name: &str| -> Result<Option<osis_crdt::Fragment>> {
+        let Some(ai) = meta.aspect(a, &crate::flows::ak(name)?).filter(|ai| meta.valid_at(*ai)) else { return Ok(None) };
+        crate::apply::held_fragment(tx, c, ai)
+    };
+    if let Some(f) = held(tx, "secrets.0")?
+        && !crate::apply::keys::secrets_write(&f).boxes.iter().filter(|(k, _)| k.holder.0 == *m).all(|(k, b)| osis_keys::box_keysets(b).iter().all(|e| tx.core.named_held(m, k.role, e)))
+    {
+        return Ok(false);
+    }
+    if let Some(f) = held(tx, "keys.0")?
+        && !crate::apply::keys::out_records(&f).iter().filter(|(k, _)| k.holder.0 == *m).all(|(_, xs)| xs.values().all(|cz| record_taken(tx.core, cz)))
+    {
+        return Ok(false);
+    }
+    Ok(true)
 }
 
 /// `sealed` for a grant of `role` to `m` with key access (`grant_keyless` judged it): up to
@@ -589,10 +708,12 @@ pub(crate) fn unrecorded_out(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Re
     Ok(out.into_iter().filter(|m| keyed(tx.core, a, m) && !recs.contains_key(m)).collect())
 }
 
-/// The left-out records at `a`'s epoch `e` of role `r` (spec/crypto.md §4, Left out): per holder,
-/// the keysets of it recorded and their causes, from `e`'s keyset (held or not: one waiting for
-/// its carried lowerings counts its record) and from the grants recording at `e` (`keys.0`
-/// `out`, in `a`'s state), a keyset recorded more than once taking the union of its causes.
+/// The left-out records at `a`'s epoch `e` of role `r` (spec/crypto.md §4, Left out) taken in
+/// here: per holder, the keysets of it recorded and their causes, from `e`'s keyset (taken in
+/// wherever `e` is established, `set_waiting`) and from the grants recording at `e` (`keys.0`
+/// `out`, in `a`'s state) whose causes are held (`record_taken`; one not taken in
+/// holds back its grant's standing, `seal_role`), a keyset recorded more than once taking the
+/// union of its causes. So a rotation copies only records taken in.
 pub(crate) fn records_at(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Result<BTreeMap<Tid, BTreeMap<Epoch, BTreeSet<CommitId>>>> {
     let mut out: BTreeMap<Tid, BTreeMap<Epoch, BTreeSet<CommitId>>> = tx.core.ix.keysets.get(&(*a, r, *e)).map(|x| x.left_out.clone()).unwrap_or_default();
     let grants = tx.state(a, &crate::flows::ak("keys.0")?)?.map(crate::apply::keys::out_records).unwrap_or_default();
@@ -601,11 +722,18 @@ pub(crate) fn records_at(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Result
             continue;
         }
         let at = out.entry(k.holder.0).or_default();
-        for (q, c) in xs {
+        for (q, c) in xs.into_iter().filter(|(_, c)| record_taken(tx.core, c)) {
             at.entry(q).or_default().extend(c);
         }
     }
+    out.retain(|_, xs| !xs.is_empty());
     Ok(out)
+}
+
+/// Whether a left-out record with causes `causes` is taken in here (spec/crypto.md §4 Left out):
+/// every cause held (`Core::cause_held`).
+fn record_taken(core: &Core, causes: &BTreeSet<CommitId>) -> bool {
+    causes.iter().all(|c| core.cause_held(c))
 }
 
 /// The holders `a`'s epoch `e` of role `r` boxes, each with the keysets its box names (one,

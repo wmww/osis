@@ -1,7 +1,8 @@
-//! A holder left out with nothing recorded (spec/crypto.md §4 Left out, Encrypting under). X
-//! holds peer Q (read) under admin P; Y is Bob's, Dave an admin of it. P removes Q from X; Bob
-//! learns the removal but holds no keyset of X made since, so X's only keyset he holds is blocked
-//! at him; Dave learns nothing of it and holds X's old keyset, which Q opens.
+//! A holder left out, and parts that wait for what they name (spec/crypto.md §4 Left out,
+//! Encrypting under, Held keyset, Established and current, Key access). X holds peer Q (read)
+//! under admin P; Y is Bob's, Dave an admin of it. P removes Q from X; Bob learns the removal but
+//! holds no keyset of X made since, so X's only keyset he holds is blocked at him; Dave learns
+//! nothing of it and holds X's old keyset, which Q opens.
 //!
 //! Invariant: a write Bob makes knowing the removal is opened by Q through no box another node
 //! writes later, whatever that node was told (`NoLeak` in core/test/tla/rotation/ForkSeed.tla).
@@ -52,15 +53,20 @@ fn world(x_on_y: bool) -> World {
         lp.peers[P].engine.lower(&x, &Lowering { holder: q, new: None, retain: None }).unwrap();
         let rm = *lp.commit_ids(P).difference(&before).next().unwrap();
         // Bob: the removal's grant writes, not X's keyset it rotates
-        for pk in lp.packages_for(P, BOB).unwrap().into_iter().filter(|p| p.id == rm) {
-            let b = osis_commit::CommitBlob::decode(&pk.bytes).unwrap();
-            let cut = osis_commit::rewrite(&b, |ai| b.header.aspects.get(ai).is_some_and(|a| a.tid == x && a.ak.as_str() != "roles.0"));
-            lp.peers[BOB].receive(&cut.encode(), pk.blobs.clone()).unwrap();
-        }
+        removal_alone(&mut lp, BOB, x, rm);
         assert!(lp.peers[BOB].engine.core.role_now(&q, &x).is_none(), "Bob holds Q's removal");
         (lp, (x, y, q_keys, rm))
     });
     World { lp, x, y, q_keys, rm }
+}
+
+/// Peer `to` takes removal `rm` (P's) cut to its grant writes on `x`, without X's keyset it rotates.
+fn removal_alone(lp: &mut LocalPeer, to: usize, x: Tid, rm: CommitId) {
+    for pk in lp.packages_for(P, to).unwrap().into_iter().filter(|p| p.id == rm) {
+        let b = osis_commit::CommitBlob::decode(&pk.bytes).unwrap();
+        let cut = osis_commit::rewrite(&b, |ai| b.header.aspects.get(ai).is_some_and(|a| a.tid == x && a.ak.as_str() != "roles.0"));
+        lp.peers[to].receive(&cut.encode(), pk.blobs.clone()).unwrap();
+    }
 }
 
 /// Bob writes on Y; Dave, holding everything of Bob's but the removal, completes a pass of Y
@@ -134,6 +140,8 @@ enum Step {
     Bob,
     /// Bob takes X's keyset made knowing the removal.
     Keyset,
+    /// Dave takes everything of Bob's but the removal (X's keyset made knowing it) and rotates Y.
+    DaveRotates,
 }
 
 /// A random history in the world (X holding read on Y or not): no epoch Bob wrote under knowing
@@ -146,7 +154,7 @@ fn left_out_history(seed: u64) {
     let (mut granted, mut written) = (x_on_y, BTreeSet::new());
     let mut log = Vec::new();
     for _ in 0..8 {
-        let step = [Step::Grant, Step::Unrecorded, Step::Write, Step::Write, Step::Dave, Step::Bob, Step::Keyset][rng.next(7) as usize];
+        let step = [Step::Grant, Step::Unrecorded, Step::Write, Step::Write, Step::Dave, Step::Bob, Step::Keyset, Step::DaveRotates][rng.next(8) as usize];
         log.push(step);
         let lp = &mut w.lp;
         match step {
@@ -175,6 +183,10 @@ fn left_out_history(seed: u64) {
                 lp.peers[BOB].engine.reseal_after_pass(&w.y).unwrap();
             }
             Step::Keyset => send_skipping(lp, P, BOB, &BTreeSet::new()),
+            Step::DaveRotates => {
+                send_skipping(lp, BOB, DAVE, &BTreeSet::from([w.rm]));
+                super::tests::rotate_as(lp, DAVE, w.y, &BTreeSet::from([Role::Sync, Role::Read]), &[]).unwrap();
+            }
         }
         for i in [BOB, DAVE] {
             let o = openable(&mut w.lp, i, &[w.y], q, w.q_keys.clone());
@@ -184,12 +196,15 @@ fn left_out_history(seed: u64) {
     }
 }
 
-// spec/crypto.md §4 (Encrypting under): `left_out_history` over a few seeds (fails with an
-// unrecorded epoch blocking nothing; a grant recording nothing then only costs Bob a rotation,
+// spec/crypto.md §4 (Encrypting under; Held keyset; Established and current; Key access): the
+// randomized differential: `left_out_history` over a few seeds. Fails with an unrecorded epoch
+// blocking nothing, with a record read void for want of its cause, with a grant's standing or a
+// rotation counted while what its boxes name is not held, and with an epoch taken in while one
+// it lists waits (a grant recording nothing then only costs Bob a rotation,
 // `a_grant_leaving_its_holder_out_records_it`).
 #[test]
 fn left_out_holds() {
-    let seeds: Vec<u64> = (0..16).collect();
+    let seeds: Vec<u64> = (0..24).collect();
     osis_base::testenv::run_seeds("rotation::tests_left_out::left_out_holds", &seeds, false, |s| format!("seed {s}"), left_out_history);
 }
 
@@ -213,3 +228,72 @@ fn a_readers_may_grant_grant_leaving_its_holder_out_records_nothing() {
     });
     assert!(!recs.unwrap().contains_key(&x), "a reader records nothing");
 }
+
+
+/// Bob, holding X's keyset made knowing the removal, grants X read on Y (boxing it there) and
+/// writes; Dave holds the grant and the write but not that keyset. The grant's standing waits at
+/// Dave (spec/crypto.md §4 Key access, Standing for keys): his rotation of Y boxes X nowhere
+/// (failed: it boxed X at its old keyset, Q's, and its history handed Q what Bob wrote).
+#[test]
+fn a_grant_boxing_a_keyset_not_held_seals_its_holder_nowhere() {
+    let mut w = world(false);
+    let lp = &mut w.lp;
+    send_skipping(lp, P, BOB, &BTreeSet::new());
+    lp.peers[BOB].engine.grant(&w.y, &w.x, &grant(Role::Read)).unwrap();
+    lp.role_duties(BOB).unwrap();
+    put_on(lp, BOB, w.y, "k", 1);
+    let written = newest_read(lp, BOB, w.y).unwrap();
+    send_skipping(lp, BOB, DAVE, &BTreeSet::from([w.rm]));
+    let rot = BTreeSet::from([Role::Sync, Role::Read]);
+    let made = super::tests::rotate_as(lp, DAVE, w.y, &rot, &[]).unwrap();
+    let (x, y) = (w.x, w.y);
+    let boxed = lp.peers[DAVE].engine.run(|tx| made.iter().map(|e| super::members::boxed_keysets(tx, &y, Role::Read, e)).collect::<crate::Result<Vec<_>>>()).unwrap();
+    assert!(boxed.iter().flatten().all(|(m, _)| *m != x), "Dave seals X: {boxed:?}");
+    let q = lp.peers[Q].engine.tid();
+    assert!(!openable(lp, DAVE, &[y], q, w.q_keys.clone()).contains(&(y, Role::Read, written)), "Q opens what Bob wrote knowing its removal");
+}
+
+/// X holds read on Y; Bob takes X's keyset made knowing the removal, rotates Y (boxing X there)
+/// and writes; Dave holds that rotation and the write but not the keyset. Bob's epoch waits at
+/// Dave (spec/crypto.md §4 Established and current: the keysets its box records name), so Dave's
+/// rotation does not carry it (failed: it did, boxing X at its old keyset, Q's).
+#[test]
+fn a_rotation_boxing_a_keyset_not_held_waits() {
+    let mut w = world(true);
+    let lp = &mut w.lp;
+    send_skipping(lp, P, BOB, &BTreeSet::new());
+    lp.role_duties(BOB).unwrap();
+    put_on(lp, BOB, w.y, "k", 1);
+    let written = newest_read(lp, BOB, w.y).unwrap();
+    send_skipping(lp, BOB, DAVE, &BTreeSet::from([w.rm]));
+    let y = w.y;
+    assert!(lp.peers[DAVE].engine.epochs(&y).unwrap().read.get(&written).is_some_and(|i| i.waiting && i.established.is_none()), "Bob's epoch waits at Dave");
+    let rot = BTreeSet::from([Role::Sync, Role::Read]);
+    super::tests::rotate_as(lp, DAVE, y, &rot, &[]).unwrap();
+    let q = lp.peers[Q].engine.tid();
+    assert!(!openable(lp, DAVE, &[y], q, w.q_keys.clone()).contains(&(y, Role::Read, written)), "Q opens what Bob wrote knowing its removal");
+    // once the keyset comes, Bob's epoch is taken in
+    send_skipping(lp, P, DAVE, &BTreeSet::new());
+    assert!(lp.peers[DAVE].engine.epochs(&y).unwrap().read.is_established(&written), "taken in with the keyset");
+}
+
+/// X holds read on Y; Bob, knowing the removal but holding no keyset of X made since, rotates Y
+/// leaving X out, recorded with the removal for cause. Dave, lacking the removal, takes that epoch
+/// in only once he holds it (spec/crypto.md §4 Held keyset: a keyset is held only with the causes
+/// it records; failed: taken in at once, its record read void for want of its cause).
+#[test]
+fn a_rotation_recording_a_cause_not_held_waits() {
+    let mut w = world(true);
+    let lp = &mut w.lp;
+    lp.role_duties(BOB).unwrap();
+    let e = newest_read(lp, BOB, w.y).unwrap();
+    let (x, y) = (w.x, w.y);
+    let recs = lp.peers[BOB].engine.run(|tx| super::members::records_at(tx, &y, Role::Read, &e)).unwrap();
+    assert!(recs.get(&x).is_some_and(|ks| ks.values().any(|c| c.contains(&w.rm))), "Bob records X left out for the removal: {recs:?}");
+    send_skipping(lp, BOB, DAVE, &BTreeSet::from([w.rm]));
+    let at = |lp: &LocalPeer| lp.peers[DAVE].engine.epochs(&y).unwrap().read.get(&e).cloned().unwrap_or_default();
+    assert!(at(lp).waiting && at(lp).established.is_none(), "waits at Dave without the removal");
+    removal_alone(lp, DAVE, x, w.rm);
+    assert!(at(lp).established.is_some(), "taken in with the removal");
+}
+

@@ -246,7 +246,7 @@ const ATTACKS: [Attack; 5] = [Attack::Plain, Attack::Rogue, Attack::MadeUp, Atta
 /// W rotates `a`'s read and write as a party removed where it does not know it may: boxing every
 /// holder its engine would, holder `m` at `to` (its keyset) instead, signed past its own
 /// writer rules, stamped `ts` when given. The commit and the epochs it made.
-fn forged(s: &mut Shape, a: Tid, m: Tid, to: Option<(Epoch, osis_crypto::KemPublicKey)>, ts: Option<Ts>) -> (CommitId, BTreeSet<Key>) {
+fn forged(s: &mut Shape, a: Tid, m: Tid, to: Option<To>, ts: Option<Ts>) -> (CommitId, BTreeSet<Key>) {
     let w = s.node(W);
     let before = commit_ids(&mut s.lp, W);
     let made = s.lp.peers[W]
@@ -255,9 +255,9 @@ fn forged(s: &mut Shape, a: Tid, m: Tid, to: Option<(Epoch, osis_crypto::KemPubl
             let held = tx.core.epochs(&a).unwrap();
             let secrets = crate::flows::secrets_in(tx, &a)?;
             let mut holders = super::recipients(tx, &w, &a, &[])?.holders;
-            if let Some((k, kem)) = &to {
+            if let Some(to) = &to {
                 holders.retain(|h| h.holder != m);
-                holders.push(Recipient { holder: m, role: Role::Write, keys: HolderKeys { keysets: [Role::Read, Role::Write].into_iter().map(|r| (r, vec![(*k, kem.clone())])).collect(), own: Default::default() }, floor: 0 });
+                holders.push(Recipient { holder: m, role: Role::Write, keys: HolderKeys { keysets: to.iter().map(|(r, k, kem)| (*r, vec![(*k, kem.clone())])).collect(), own: Default::default() }, floor: 0 });
             }
             let names = super::departures::names(tx.core, &a, None);
             let roles = BTreeSet::from([Role::Read, Role::Write]);
@@ -278,12 +278,23 @@ fn forged(s: &mut Shape, a: Tid, m: Tid, to: Option<(Epoch, osis_crypto::KemPubl
     (*commit_ids(&mut s.lp, W).difference(&before).next().unwrap(), made)
 }
 
-/// X1's knowing keyset (B's newest read keyset of X1) and its KEM key, as B holds it.
-fn knowing(s: &mut Shape) -> (Epoch, osis_crypto::KemPublicKey) {
+/// Keysets of X1 a forged box seals it at, per role (read and write), with their KEM keys.
+type To = Vec<(Role, Epoch, osis_crypto::KemPublicKey)>;
+
+/// X1's newest keysets of read and write peer `i` holds, with their KEM keys.
+fn newest_of_x1(s: &mut Shape, i: usize) -> To {
     let x1 = s.x1();
-    let (r, e, _) = s.lp.peers[B].engine.core.keysets_of(&x1).filter(|x| x.0 == Role::Write).max_by_key(|x| x.1.n()).unwrap();
-    assert_eq!(r, Role::Write);
-    (e, s.lp.peers[B].engine.keyset_kem(&x1, r, &e).unwrap().unwrap())
+    let mut out = Vec::new();
+    for r in [Role::Read, Role::Write] {
+        let e = s.lp.peers[i].engine.core.keysets_of(&x1).filter(|x| x.0 == r).max_by_key(|x| x.1.n()).map(|x| x.1).unwrap();
+        out.push((r, e, s.lp.peers[i].engine.keyset_kem(&x1, r, &e).unwrap().unwrap()));
+    }
+    out
+}
+
+/// X1's knowing keysets (B's newest of X1), as B holds them.
+fn knowing(s: &mut Shape) -> To {
+    newest_of_x1(s, B)
 }
 
 /// W attacks as `how`; its commits reach A. Returns the secrets W holds, its own new epochs
@@ -301,15 +312,14 @@ fn attack(s: &mut Shape, how: Attack, rm: &Removal) -> BTreeSet<Key> {
             let (c, made) = forged(s, x1, s.xs.get(1).copied().unwrap_or(x1), None, None);
             known.extend(made);
             let ks = keys_part(&s.lp, W, &c, x1);
-            let e = s.lp.peers[W].engine.core.keysets_of(&x1).filter(|x| x.0 == Role::Write).max_by_key(|x| x.1.n()).map(|x| x.1).unwrap();
-            let k = (e, s.lp.peers[W].engine.keyset_kem(&x1, Role::Write, &e).unwrap().unwrap());
+            let k = newest_of_x1(s, W);
             assert!(!ks.is_empty());
             known.extend(forged(s, g, x1, Some(k), None).1);
         }
         Attack::MadeUp => {
             let sec = Secret32::from_bytes([77; 32]);
-            let e = Epoch::derive(&x1, Role::Write, 99, &sec).unwrap();
-            known.extend(forged(s, g, x1, Some((e, osis_crypto::role_kem(&sec).public().clone())), None).1);
+            let to = [Role::Read, Role::Write].into_iter().map(|r| (r, Epoch::derive(&x1, r, 99, &sec).unwrap(), osis_crypto::role_kem(&sec).public().clone())).collect();
+            known.extend(forged(s, g, x1, Some(to), None).1);
         }
         Attack::Backdated => {
             let at = s.lp.peers[B].engine.core.ix.commits.get(&rm.rm).unwrap().view.ts;
@@ -318,13 +328,13 @@ fn attack(s: &mut Shape, how: Attack, rm: &Removal) -> BTreeSet<Key> {
             known.extend(forged(s, g, x1, Some(k), Some(ts)).1);
         }
         Attack::Reseal => {
-            let (k, kem) = knowing(s);
+            let to = knowing(s);
             s.lp.peers[W]
                 .engine
                 .run(|tx| {
                     let held = tx.core.epochs(&g).unwrap();
                     let hist = super::history_boxes(tx, &tx.core.tid(), &g)?;
-                    let keys = HolderKeys { keysets: [Role::Read, Role::Write].into_iter().map(|r| (r, vec![(k, kem.clone())])).collect(), own: Default::default() };
+                    let keys = HolderKeys { keysets: to.iter().map(|(r, k, kem)| (*r, vec![(*k, kem.clone())])).collect(), own: Default::default() };
                     let rcpt = Recipient { holder: x1, role: Role::Write, keys, floor: 0 };
                     // (none where W holds no current epoch of G: B's cascade rotated G past it)
                     let Ok(Some(w)) = osis_keys::box_holder(&g, &held, &hist, &rcpt, &BTreeSet::from([Role::Read, Role::Write]), &mut *tx.rng) else { return Ok(()) };
@@ -376,19 +386,23 @@ fn removed_member_reads_nothing_after_the_knowing_keyset() {
 // holds the knowing keyset without the removal and counts W a writer of G. Then each way W acts
 // makes A write under an epoch W opens: the test above sees each leak. Not W's re-seal: the box
 // it replaces stays read (spec/crypto.md §4 Stale reads every box a held valid body puts at the
-// epoch), so A finds the epoch stale whether or not it knows W left.
+// epoch), so A finds the epoch stale whether or not it knows W left. Nor W's box at a made-up
+// keyset: W's epoch boxes X1 at a keyset A does not take in, above those it holds, so it waits
+// there (spec/crypto.md §4 Established and current; failed with the box records' keysets unread).
 #[test]
 fn keyset_carrying_nothing_leaks() {
-    for how in ATTACKS.into_iter().filter(|x| *x != Attack::Reseal) {
+    for how in ATTACKS.into_iter().filter(|x| ![Attack::Reseal, Attack::MadeUp].contains(x)) {
         let (mut s, rm) = shape_removed(2, W, Carry::Nothing);
         let w = s.node(W);
         assert_eq!(s.lp.peers[A].engine.core.role_now(&w, &s.g), Some(Role::Write), "A does not know W left");
         let known = attack(&mut s, how, &rm);
         assert!(a_writes_opened(&mut s, known), "{how:?}: the planted fault is seen");
     }
-    let (mut s, rm) = shape_removed(2, W, Carry::Nothing);
-    let known = attack(&mut s, Attack::Reseal, &rm);
-    assert!(!a_writes_opened(&mut s, known), "the replaced box keeps G's epoch stale");
+    for how in [Attack::Reseal, Attack::MadeUp] {
+        let (mut s, rm) = shape_removed(2, W, Carry::Nothing);
+        let known = attack(&mut s, how, &rm);
+        assert!(!a_writes_opened(&mut s, known), "{how:?}: W opens what A writes");
+    }
 }
 
 // spec/crypto.md §4 (Held keyset): a keyset is held only with the lowerings it carries. A holds
@@ -398,7 +412,7 @@ fn keyset_carrying_nothing_leaks() {
 fn keyset_held_only_with_its_lowerings() {
     let (mut s, rm) = shape_removed(2, W, Carry::Honest);
     let x1 = s.x1();
-    let k = knowing(&mut s).0;
+    let k = knowing(&mut s)[1].1;
     let held = |s: &Shape| s.lp.peers[A].engine.core.keyset(&x1, Role::Write, &k).is_some();
     assert!(held(&s), "with what travels");
     // a peer holding X1's rotation alone
@@ -581,7 +595,7 @@ fn removed_member_reads_nothing_randomized_plain() {
         let bare = rng.next(3) == 0;
         let mut s = shape(d);
         let rm = removed_with(&mut s, W, carry, again, (!bare).then_some(Some(&mut rng)));
-        let k = knowing(&mut s).0;
+        let k = knowing(&mut s)[1].1;
         let x1 = s.x1();
         let known = attack(&mut s, how, &rm);
         let held = s.lp.peers[A].engine.core.keyset(&x1, Role::Write, &k).is_some();
@@ -767,3 +781,4 @@ fn own_lowering_keyset_held_by_a_node_joining_after_compaction_plain() {
     },
     );
 }
+

@@ -129,6 +129,12 @@ pub struct EpochInfo {
     /// keyset's own epoch): current, due a rotation by a node that may rotate the role. Set on the
     /// view, never stored.
     pub junk: bool,
+    /// Its keyset is not taken in here (spec/crypto.md §4 Established and current): a body of it
+    /// is held, but not all it names (Held keyset; the keysets its box records name; the epochs it
+    /// lists). Its rotation
+    /// commit and snapshots then establish nothing: it waits as a part does, superseding nothing.
+    /// Set on the view (`RoleEpochs::set_waiting`) before `establish`, never stored.
+    pub waiting: bool,
 }
 
 /// What a rotation commit's keyset of an epoch lists (spec/crypto.md §4 Lists): the epochs (only
@@ -555,7 +561,7 @@ impl RoleEpochs {
     /// fixpoint over the set).
     fn established_by(&self, met: impl Fn(&EpochInfo) -> bool) -> BTreeMap<Epoch, Provenance> {
         let mut est: BTreeMap<Epoch, Provenance> = self.map.iter().filter_map(|(e, i)| i.established.filter(|p| p.sticky()).map(|p| (*e, p))).collect();
-        let base: Vec<Epoch> = self.map.iter().filter(|(e, i)| !est.contains_key(*e) && i.rotated() && met(i)).map(|(e, _)| *e).collect();
+        let base: Vec<Epoch> = self.map.iter().filter(|(e, i)| !est.contains_key(*e) && i.rotated() && !i.waiting && met(i)).map(|(e, _)| *e).collect();
         loop {
             let ready: Vec<Epoch> = base.iter().filter(|e| !est.contains_key(*e) && within_headroom(&est, e)).copied().collect();
             if ready.is_empty() {
@@ -752,6 +758,13 @@ impl RoleEpochs {
     /// The newest current epoch that is not foreign (spec/crypto.md §4, Newest).
     pub fn newest(&self) -> Option<Epoch> {
         self.current().into_iter().filter(|e| !self.is_foreign(e)).max_by_key(|e| self.by_order(e))
+    }
+
+    /// Marks `e` waiting at this node (`EpochInfo::waiting`; on the view, before `establish`).
+    pub fn set_waiting(&mut self, e: &Epoch) {
+        if let Some(i) = self.map.get_mut(e) {
+            i.waiting = true;
+        }
     }
 
     /// Marks `e` foreign at this node (spec/crypto.md §4 Holders, Foreign; on the view).
@@ -1111,6 +1124,7 @@ impl ActorEpochs {
                 i.unfrozen = false;
                 i.unkeyed = false;
                 i.junk = false;
+                i.waiting = false;
             }
         }
         self
