@@ -123,7 +123,6 @@ fn cost(n: usize) -> Cost {
 // the reader does not grow with the members: as many fetches and blobs at 5n members as at n.
 // (Bytes are not compared: which record blobs it fetches and drops, and their sizes, follow the
 // run's order.)
-#[ignore = "step 3 piece 4 (notes/representation.md Build order): untraced since randomize went (first.rs:124, the minting node fetched from the reader 1 times at n, 2 at 5n)"]
 #[test]
 fn a_new_reader_logs_no_copy_of_what_its_source_holds() {
     let (small, large) = (cost(N), cost(LARGE));

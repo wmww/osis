@@ -1432,11 +1432,33 @@ impl Opens {
                 return Ok(true);
             }
         }
+        if self.unanswered(s, &mut peer) {
+            return Ok(true);
+        }
         let Some(acks) = &self.acks else { return Ok(true) };
         let below = self.unit_changed(s);
         // a peer none of whose records reached `below`: every record of it is below
         let records = acks.by_pos.range(..(below, Named::default())).flat_map(|(_, a)| acks.by_claims.get(a).into_iter().flatten());
         Ok(records.filter_map(|(_, id)| acks.rec.get(id).map(|(_, n)| (self.conn_on(*id), n))).any(|(c, n)| peer(c, n) == Peer::MayHold))
+    }
+
+    /// Whether a peer the rosters say may hold S (`Peer::MayHold`), on a connection up, has an
+    /// open there within which this side may name S and has not answered its naming of S: the
+    /// open is being listed, or S's held-set log entry is past this side's found position there
+    /// (spec/sync-opens.md §4 Changes). Once answered, the peer shares S there or names it not.
+    /// Stamped per sharing point (`("f", P)`). O(connections and the sharing points covering S).
+    fn unanswered(&self, s: &Unit, peer: &mut impl FnMut(Option<ConnId>, &Named) -> Peer) -> bool {
+        let (Some(n), Some(at)) = (self.naming.get(s), self.log.at.get(s)) else { return false };
+        for p in covered_by(n) {
+            self.peers.read(&("f", p));
+            for (c, k) in &self.conns {
+                let Some(r) = k.rec.and_then(|id| self.records.get(&id)) else { continue };
+                if r.opens.get(&p).is_some_and(|o| o.found.is_none_or(|f| f < *at)) && peer(Some(*c), &r.named) == Peer::MayHold {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     /// The latest `changed_at` of the sharing points followed here that cover S: what a record
@@ -1703,6 +1725,9 @@ impl Opens {
         let src = if self.records.get(&rid).is_some_and(|r| r.kept) { Source::Record(rid) } else { Source::Conn(conn) };
         self.connected.wrote(&src, false);
         let Some(r) = self.records.get(&rid) else { return };
+        for p in r.opens.keys() {
+            self.peers.wrote(&("f", *p), true);
+        }
         for (s, m) in &r.members {
             self.member_stamps.wrote(&(conn, *s), false);
             self.peers.wrote(s, true);
@@ -2232,6 +2257,9 @@ impl Opens {
         }
         c.rec = Some(id);
         self.kept_touched.extend(kept_named(r));
+        for p in r.opens.keys() {
+            self.peers.wrote(&("f", *p), true);
+        }
         self.on.insert(id, conn);
         c.phase = Phase::Running;
         c.tested_pos = r.acked_pos;
@@ -2733,6 +2761,7 @@ impl Opens {
         if r.kept {
             self.dirty(rid).opens.insert(p);
         }
+        self.peers.wrote(&("f", p), true);
         if was.is_none() {
             self.pending.insert((rid, p));
         }
@@ -2748,6 +2777,7 @@ impl Opens {
         if r.kept {
             self.dirty(rid).opens.insert(p);
         }
+        self.peers.wrote(&("f", p), true);
         self.pending.insert((rid, p));
     }
 
@@ -3904,6 +3934,7 @@ impl Opens {
         if r.kept {
             self.dirty(rid).opens.insert(p);
         }
+        self.peers.wrote(&("f", p), true);
         self.hold_point(p, rid, true);
         self.state_open(ctx, conn, p);
         self.judge_open(ctx, rid, p, moved);
@@ -3925,6 +3956,7 @@ impl Opens {
         if kept {
             self.dirty(rid).opens.insert(p);
         }
+        self.peers.wrote(&("f", p), true);
         self.hold_point(p, rid, spent);
         let conn = self.conn_on(rid).filter(|c| self.agreed(*c));
         if let Some(c) = conn {
