@@ -1136,6 +1136,8 @@ mod tests {
         let cx = DeltaCtx { ts: ts(1, 0), own: own.clone(), range: CounterRange { lo: 1, hi: 2 }, kind: DeltaKind::Writer };
         let enc = Enc::new(&cx, None);
         assert_eq!(enc.dot_order(&Dot::new(own.clone(), 1), &Dot::new(other.clone(), 1)), Ordering::Less);
+        assert_eq!(enc.dot_order(&Dot::new(other.clone(), 1), &Dot::new(own.clone(), 1)), Ordering::Greater);
+        assert_eq!(enc.dot_order(&Dot::new(own.clone(), 2), &Dot::new(own.clone(), 1)), Ordering::Greater, "by counter within it");
         assert_eq!(enc.dot_order(&Dot::new(session, 1), &Dot::new(own, 1)), Ordering::Less);
     }
 }

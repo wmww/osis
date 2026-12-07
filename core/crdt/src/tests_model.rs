@@ -298,6 +298,9 @@ fn joins(r: &mut Rng, c: &Case) -> Option<MFrag> {
                 reach_holds_the_change(&before, &ours, &fd);
                 check_lin(&ours);
                 assert_eq!(ours, ostate(&model), "state after joining delta {k}");
+                if let Some(m) = &model {
+                    writes_are_the_models(&ours, m);
+                }
                 assert_eq!(ours.read(), mread(&model), "read after delta {k}");
                 read_at_is_read_then_walk(&ours);
                 read_references_are_the_reads(&ours);
@@ -626,6 +629,201 @@ fn crdt_equals_model_plain() {
 #[ignore = "property"]
 fn crdt_equals_model_large() {
     differential(Size::from_env());
+}
+
+/// `Fragment::writes`, `live_writes`, `holds_owned_write` and `write_ranges` against the
+/// model's writes (`crdt_model::writes`, spec/crdt.md §4.1): every stamp by its origin dot and
+/// `ts`, every element or entry identity, a tombstone's left out of the live ones (spec/history.md
+/// §1), an identity's `ts` its creation's where the record carries it.
+fn writes_are_the_models(ours: &Fragment, model: &MFrag) {
+    use crdt_model::state::{Content, Elem, Frag as F};
+    use crdt_model::writes::Step;
+    type Ts = osis_base::Ts;
+    let o = |d: &MDot| crate::testutil::dot(d).origin().clone();
+    // identities, with whether each is a live write and its creation's `ts` where carried
+    fn ids(f: &F, o: &dyn Fn(&MDot) -> Dot, out: &mut Vec<(Dot, bool, Option<Ts>)>) {
+        let ts = |s: &crdt_model::stamp::Stamp| crate::testutil::ts(s.ts);
+        let elems = |es: &BTreeMap<MDot, Elem>, out: &mut Vec<(Dot, bool, Option<Ts>)>| {
+            for (d, e) in es {
+                // a set or bag element's value register is written by its creation, its removal
+                // read as the creator's when its own (spec/crdt.md §5.5)
+                let at = match e.frag.as_deref() {
+                    Some(F::Register { write, .. }) => write.as_ref().filter(|w| w.0.dot.source == d.source).map(|w| ts(&w.0)),
+                    _ => e.gone.as_ref().filter(|g| g.stamp.dot.source == d.source).map(|g| ts(&g.stamp)),
+                };
+                out.push((o(d), e.frag.is_some() || e.gone.is_some(), at));
+                e.frag.iter().for_each(|x| ids(x, o, out));
+            }
+        };
+        match f {
+            F::Register { .. } => {}
+            F::Bag { elems: es, .. } | F::Set { elems: es, .. } => elems(es, out),
+            F::Struct { fields, .. } | F::Enum { payloads: fields, .. } => fields.values().for_each(|x| ids(x, o, out)),
+            F::Map { entries, .. } => entries.iter().for_each(|((d, _), e)| {
+                out.push((o(d), e.created.is_some(), e.created.as_ref().map(ts)));
+                e.frag.iter().for_each(|x| ids(x, o, out));
+            }),
+            F::Seq { elems: es, .. } => es.iter().for_each(|(d, e)| {
+                out.push((o(d), e.created.is_some(), e.created.as_ref().map(|c| ts(&c.0))));
+                if let Content::Frag(x) = &e.content {
+                    ids(x, o, out);
+                }
+            }),
+            F::Slots { reg, slots } => reg.iter().map(|x| &**x).chain(slots.values()).for_each(|x| ids(x, o, out)),
+        }
+    }
+    let mut stamps: BTreeSet<(Dot, Option<Ts>)> = BTreeSet::new();
+    for (name, _) in crdt_model::writes::writes(model) {
+        for s in name {
+            if let Step::Reset(s) | Step::Gone(s) | Step::W(s) | Step::Write(s) | Step::Case(s) | Step::Created(s) | Step::Pos(s) | Step::Flag(s) = s {
+                stamps.insert((o(&s.dot), Some(crate::testutil::ts(s.ts))));
+            }
+        }
+    }
+    let mut id = Vec::new();
+    ids(model, &o, &mut id);
+    let all: BTreeSet<(Dot, Option<Ts>)> = stamps.iter().cloned().chain(id.iter().map(|(d, _, t)| (d.clone(), *t))).collect();
+    let live: BTreeSet<(Dot, Option<Ts>)> = stamps.iter().cloned().chain(id.iter().filter(|x| x.1).map(|(d, _, t)| (d.clone(), *t))).collect();
+    let set = |w: Vec<(Dot, Option<Ts>)>| w.into_iter().collect::<BTreeSet<_>>();
+    assert_eq!(set(ours.writes()), all, "writes");
+    assert_eq!(set(ours.live_writes()), live, "live writes");
+    let mut ranges = BTreeSet::new();
+    ours.write_ranges(&mut |s, lo, hi| ranges.extend((lo..hi).map(|c| Dot::new(s.clone(), c))));
+    assert_eq!(ranges, all.iter().map(|x| x.0.clone()).collect(), "write ranges");
+    let live_dots: BTreeSet<Dot> = live.iter().map(|x| x.0.clone()).collect();
+    for d in all.iter().map(|x| &x.0) {
+        let held = ours.holds_owned_write(&|s, lo, hi| *s == d.src && lo <= d.ctr && d.ctr < hi);
+        assert_eq!(held, live_dots.contains(d), "holds_owned_write of {d:?}");
+    }
+}
+
+/// `writes_are_the_models` on every state a seed's deltas reach, joined in creation order.
+#[test]
+fn writes_are_the_models_writes() {
+    for k in 0..40 {
+        let (_, c) = case(k);
+        let mut model = None;
+        let mut ours = Fragment::default();
+        for (d, _) in &c.deltas {
+            mapply(&mut model, d.clone());
+            ours.join(frag(d));
+            if let Some(m) = &model {
+                writes_are_the_models(&ours, m);
+            }
+        }
+    }
+}
+
+/// Every slot of a fragment holding a write, each by a dot of its own (a hand-built state, so no
+/// write's dot is also another's): `writes_are_the_models` finds each one.
+#[test]
+fn every_write_slot_is_a_write() {
+    use crdt_model::state::{Anchor, Composite, Content, Elem, Entry, Removal, SeqElem};
+    use crdt_model::stamp::Stamp as MStamp;
+    use crdt_model::value::Value as MValue;
+    let mut k = 0u64;
+    let mut st = || {
+        k += 1;
+        MStamp { ts: k << 16, dot: MDot { source: MSource::session(k as u8, 0), ctr: k } }
+    };
+    let c = |reset: Option<MStamp>, w: Option<MStamp>| Composite { reset, w };
+    let reg = |reset: Option<MStamp>, w: MStamp| MFrag::Register { reset, write: Some((w, MValue::Int(1))) };
+    let (e1, e2) = (st(), st());
+    let set = MFrag::Set {
+        c: c(None, None),
+        elems: [
+            // a value removal alone, and a tombstone
+            (e1.dot.clone(), Elem { reset: Some(st()), frag: None, gone: Some(Removal { stamp: st(), value: MValue::Int(1), seen: vec![] }) }),
+            (e2.dot.clone(), Elem { reset: Some(st()), frag: None, gone: None }),
+        ]
+        .into(),
+    };
+    let (m1, m2) = (st(), st());
+    let map = MFrag::Map {
+        c: c(None, None),
+        entries: [
+            ((m1.dot.clone(), Some(MValue::Int(1))), Entry { reset: Some(st()), frag: Some(Box::new(reg(None, st()))), created: Some(m1.clone()) }),
+            // its creation pruned, others' writes in it held
+            ((m2.dot.clone(), Some(MValue::Int(2))), Entry { reset: None, frag: Some(Box::new(reg(None, st()))), created: None }),
+        ]
+        .into(),
+    };
+    let l = st();
+    let list = MFrag::Seq {
+        text: false,
+        c: c(None, None),
+        elems: [(l.dot.clone(), SeqElem { created: Some((l.clone(), Anchor::Head)), content: Content::Frag(Box::new(reg(None, st()))), pos: vec![(st(), Anchor::Head, None)], deleted: Some((st(), true)), undel: None })].into(),
+    };
+    let en = MFrag::Enum { c: c(Some(st()), Some(st())), case: Some((st(), 1)), payloads: [(1, reg(None, st()))].into() };
+    let slots = MFrag::Slots { reg: Some(Box::new(reg(Some(st()), st()))), slots: [(crate::Encoding::Struct.id(), MFrag::Struct { c: c(None, Some(st())), fields: Default::default() })].into() };
+    let whole = MFrag::Struct { c: c(Some(st()), Some(st())), fields: [(1, reg(Some(st()), st())), (2, en), (3, set), (4, map), (5, list), (6, slots)].into() };
+    writes_are_the_models(&frag(&whole), &whole);
+}
+
+/// A visitor answering `Next::NoContent` sees a record's reset but nothing in its content
+/// (`walk`): what `Fragment::origin_dots` skips under a deleted list element, whose content an
+/// undo does not write back.
+#[test]
+fn no_content_skips_a_records_content() {
+    use crate::walk::{Next, Rec, Visit, walk};
+    use crdt_model::state::{Anchor, Composite, Content, Entry, SeqElem};
+    use crdt_model::stamp::Stamp as MStamp;
+    use crdt_model::value::Value as MValue;
+    struct Shallow(Vec<crate::Stamp>);
+    impl Visit for Shallow {
+        fn stamp(&mut self, s: &crate::Stamp) -> bool {
+            self.0.push(s.clone());
+            false
+        }
+        fn rec(&mut self, _: Rec<'_>) -> Next {
+            Next::NoContent
+        }
+    }
+    let st = |n: u8| MStamp { ts: u64::from(n) << 16, dot: MDot { source: MSource::session(n, 0), ctr: 1 } };
+    let inner = |n: u8| Box::new(MFrag::Register { reset: None, write: Some((st(n), MValue::Int(1))) });
+    let map = MFrag::Map { c: Composite::default(), entries: [((st(1).dot, Some(MValue::Int(1))), Entry { reset: Some(st(2)), frag: Some(inner(3)), created: Some(st(1)) })].into() };
+    let list = MFrag::Seq { text: false, c: Composite::default(), elems: [(st(4).dot, SeqElem { created: Some((st(4), Anchor::Head)), content: Content::Frag(inner(5)), pos: vec![], deleted: Some((st(6), true)) , undel: None })].into() };
+    for (f, seen) in [(map, vec![crate::testutil::stamp(&st(2))]), (list, vec![])] {
+        let mut v = Shallow(Vec::new());
+        walk(&mut v, &frag(&f));
+        assert_eq!(v.0, seen, "{f:?}");
+    }
+    // a deleted list element's content: none of its dots
+    let mut out = BTreeSet::new();
+    frag(&MFrag::Seq { text: false, c: Composite::default(), elems: [(st(4).dot, SeqElem { created: Some((st(4), Anchor::Head)), content: Content::Frag(inner(5)), pos: vec![], deleted: Some((st(6), true)), undel: None })].into() }).origin_dots(&mut out);
+    assert!(!out.contains(&crate::testutil::dot(&st(5).dot)), "{out:?}");
+}
+
+/// `has_any_reset` sees every reset, an element's or entry's tombstone and a set's value removal
+/// included; `has_position_reset` only a position's, at any depth (inside an element or entry
+/// too).
+#[test]
+fn resets_anywhere_and_at_positions() {
+    use crdt_model::state::{Composite, Elem, Entry, Removal};
+    use crdt_model::stamp::Stamp as MStamp;
+    use crdt_model::value::Value as MValue;
+    let st = |n: u8| MStamp { ts: u64::from(n) << 16, dot: MDot { source: MSource::session(n, 0), ctr: 1 } };
+    let reg = |reset: bool| MFrag::Register { reset: reset.then(|| st(9)), write: Some((st(8), MValue::Int(1))) };
+    let field = |reset: bool| MFrag::Struct { c: Composite::default(), fields: [(1, reg(reset))].into() };
+    let set = |e: Elem| MFrag::Set { c: Composite::default(), elems: [(st(1).dot, e)].into() };
+    let map = |e: Entry| MFrag::Map { c: Composite::default(), entries: [((st(1).dot, Some(MValue::Int(1))), e)].into() };
+    let elem = |reset, gone: bool, inner| Elem { reset, frag: Some(Box::new(inner)), gone: gone.then(|| Removal { stamp: st(3), value: MValue::Int(1), seen: vec![] }) };
+    let entry = |reset, inner| Entry { reset, frag: Some(Box::new(inner)), created: Some(st(1)) };
+    let cases = [
+        (field(false), false, false),
+        (field(true), true, true),
+        (set(elem(None, false, reg(false))), false, false),
+        (set(elem(Some(st(2)), false, reg(false))), true, false),
+        (set(elem(None, true, reg(false))), true, false),
+        (set(elem(None, false, field(true))), true, true),
+        (map(entry(None, reg(false))), false, false),
+        (map(entry(Some(st(2)), reg(false))), true, false),
+        (map(entry(None, field(true))), true, true),
+    ];
+    for (f, any, position) in cases {
+        let f = frag(&f);
+        assert_eq!((f.has_any_reset(), f.has_position_reset()), (any, position), "{f:?}");
+    }
 }
 
 /// A map dot whose records' top-2 position writes push a text element's creation out of `pos` in

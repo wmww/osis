@@ -351,3 +351,160 @@ fn derived_register_write_rejected() {
     assert_eq!(accepts_snapshot(&snap(false)), (true, true), "stamped with the session");
     assert_eq!(accepts_snapshot(&snap(true)), (false, false), "stamped with the `Derived` source");
 }
+
+/// A run's grammar holds in a decode-only read too (`stream`: changed bytes fail rather than read
+/// as what no writer wrote; the full check's re-encode refuses them anyway): an undelete's chars
+/// one per element of its range, a list run's content one fragment per element, an element in
+/// one run, an own dot never in array form.
+#[test]
+fn run_lengths_hold_in_a_decode_only_read() {
+    let w = crdt_model::ops::Writer::new(MSource::session(1, 0), 3 << 16, 7);
+    let cx = writer_cx(&w);
+    let both = |b: &[u8]| {
+        let full = decode_delta(b, &cx, &mut Interner::new(), None).is_ok();
+        let only = crate::decode_checked(crate::Checked::verified(b), &cx, &mut Interner::new(), None).is_ok();
+        (full, only)
+    };
+    let text = |chars: &str| {
+        let flag = l(vec![int(0), int(1), int(0), Value::Bool(false), Value::Str(chars.into())]);
+        let run = l(vec![int(5), int(2), l(vec![]), l(vec![]), l(vec![]), l(vec![flag])]);
+        osis_base::encode(&l(vec![Value::Bytes(vec![7; 16]), l(vec![]), l(vec![]), l(vec![int(9), l(vec![]), l(vec![]), l(vec![run])])]))
+    };
+    assert_eq!(both(&text("ab")), (true, true), "an undelete of two elements with their chars");
+    assert_eq!(both(&text("a")), (false, false), "one char short");
+    assert_eq!(both(&text("abc")), (false, false), "one char over");
+    // a list run creating three elements, each with its register
+    let c = crate::testutil::history(&mut crate::testutil::rng(1), &[Ty::List(Box::new(Ty::Register))], 1, 2).remove(0);
+    let cx = writer_cx(&c.w);
+    let both = |b: &[u8]| (decode_delta(b, &cx, &mut Interner::new(), None).is_ok(), crate::decode_checked(crate::Checked::verified(b), &cx, &mut Interner::new(), None).is_ok());
+    let bytes = encode_delta(&Delta { nonce: [7; 16], fragment: frag(&c.delta) }, &cx, None).unwrap();
+    let top = osis_base::decode(&bytes, &osis_base::Limits::new(64, bytes.len())).unwrap();
+    let list = |n: usize| {
+        let mut v = top.clone();
+        let Value::List(t) = &mut v else { panic!() };
+        let Value::List(f) = &mut t[3] else { panic!() };
+        let Value::List(runs) = &mut f[3] else { panic!() };
+        let Value::List(run) = &mut runs[0] else { panic!() };
+        assert_eq!(run[1], int(3));
+        let Value::List(content) = &mut run[3] else { panic!() };
+        content.resize(n, content[0].clone());
+        osis_base::encode(&v)
+    };
+    assert_eq!(both(&list(3)), (true, true), "a fragment per element");
+    assert_eq!(both(&list(2)), (false, false), "one short");
+    assert_eq!(both(&list(4)), (false, false), "one over");
+    let mut twice = top.clone();
+    if let Value::List(t) = &mut twice
+        && let Value::List(f) = &mut t[3]
+        && let Value::List(runs) = &mut f[3]
+    {
+        runs.push(runs[0].clone());
+    }
+    assert_eq!(both(&osis_base::encode(&twice)), (false, false), "an element in two runs");
+    let mut arrayed = top.clone();
+    if let Value::List(t) = &mut arrayed
+        && let Value::List(f) = &mut t[3]
+        && let Value::List(runs) = &mut f[3]
+        && let Value::List(run) = &mut runs[0]
+    {
+        run[0] = l(vec![int(0), run[0].clone()]);
+    }
+    assert_eq!(both(&osis_base::encode(&arrayed)), (false, false), "an own dot in array form");
+}
+
+/// A run's elements without content of their own (deleted chars) decode as one record, so a
+/// run of `MAX_RUN` elements costs what its bytes do (notes/decode-bounds.md), not a record each.
+#[test]
+fn a_deleted_run_decodes_as_one_record() {
+    use crdt_model::state::{Anchor, Composite, Content, Frag as MF, SeqElem};
+    use crdt_model::stamp::{Dot as MD, Stamp as MS};
+    let st = |c: u64| MS { ts: 5 << 16, dot: MD { source: MSource::session(1, 0), ctr: c } };
+    let del = MS { ts: 6 << 16, dot: MD { source: MSource::session(2, 0), ctr: 1 } };
+    let n = crate::wire::MAX_RUN;
+    let at = |c: u64| if c == 1 { Anchor::Head } else { Anchor::Dot(st(c - 1).dot) };
+    let elems = (1..=n).map(|c| (st(c).dot, SeqElem { created: Some((st(c), at(c))), content: Content::None, pos: vec![(st(c), at(c), None)], deleted: Some((del.clone(), true)), undel: None })).collect();
+    let bytes = crate::testutil::snapshot_bytes(&frag(&MF::Seq { text: true, c: Composite::default(), elems }));
+    let before = crate::seq_wire::RUN_RECORDS.with(|c| c.get());
+    decode_snapshot(&bytes, &snap_cx(), &mut Interner::new(), None).unwrap();
+    assert_eq!(crate::seq_wire::RUN_RECORDS.with(|c| c.get()) - before, 1, "records for a run of {n} deleted chars");
+}
+
+// spec/crdt.md §3.3 rule 7: every write stamp of a writer's delta is its commit's, at its ts and
+// its source; a commit-table entry at the delta's counters but another ts, or of another source
+// at the delta's ts, stamps none (the re-encode writes either back as read).
+#[test]
+fn a_writers_stamps_are_its_commits() {
+    let w = crate::ops::Writer::new(crate::testutil::ts(3 << 16), crate::testutil::node(1), 7);
+    let cx = crate::testutil::ctx_of(&w);
+    let reg = |sources: Vec<Value>, commits: Vec<Value>, ci: i64| osis_base::encode(&l(vec![Value::Bytes(vec![7; 16]), l(sources), l(commits), l(vec![int(0), l(vec![]), int(ci), int(5)])]));
+    let ok = |b: &[u8]| decode_delta(b, &cx, &mut Interner::new(), None).is_ok();
+    assert!(ok(&reg(vec![], vec![], 0)), "its own stamp");
+    assert!(!ok(&reg(vec![], vec![l(vec![int(0), int(4), int(0), int(7)])], 1)), "its source at another ts");
+    assert!(!ok(&reg(vec![session(2)], vec![l(vec![int(1), int(3), int(0), int(7)])], 1)), "another source at its ts");
+}
+
+// spec/crdt.md §3.3 rule 1, §8: a snapshot's source table lists the sources its fragment uses,
+// then only frontier-only sessions: an unused commit-form source at its end is bad input.
+#[test]
+fn a_snapshots_unused_source_is_a_session() {
+    use crdt_model::state::{Anchor, Composite, Content, Frag as MF, SeqElem};
+    use crdt_model::stamp::{Dot as MD, Stamp as MS};
+    let st = |c: u64| MS { ts: 5 << 16, dot: MD { source: MSource::session(1, 0), ctr: c } };
+    let el = SeqElem { created: Some((st(1), Anchor::Head)), content: Content::Char('a'), pos: vec![(st(1), Anchor::Head, None)], deleted: None, undel: None };
+    let bytes = crate::testutil::snapshot_bytes(&frag(&MF::Seq { text: true, c: Composite::default(), elems: [(st(1).dot, el)].into() }));
+    assert!(decode_snapshot(&bytes, &snap_cx(), &mut Interner::new(), None).is_ok());
+    let mut v = osis_base::decode(&bytes, &osis_base::Limits::new(64, bytes.len())).unwrap();
+    if let Value::List(t) = &mut v
+        && let Value::List(srcs) = &mut t[1]
+    {
+        srcs.push(Value::Bytes(vec![5; 32]));
+    }
+    assert!(decode_snapshot(&osis_base::encode(&v), &snap_cx(), &mut Interner::new(), None).is_err());
+}
+
+/// Whether `b` is refused by the full check and by a decode-only read alike.
+fn refused_both(b: &[u8], cx: &crate::wire::DeltaCtx) -> (bool, bool) {
+    let full = match cx.kind {
+        crate::wire::DeltaKind::Snapshot => decode_snapshot(b, cx, &mut Interner::new(), None).is_err(),
+        _ => decode_delta(b, cx, &mut Interner::new(), None).is_err(),
+    };
+    (full, crate::decode_checked(crate::Checked::verified(b), cx, &mut Interner::new(), None).is_err())
+}
+
+// spec/crdt.md §3.2, §3.3 rule 1: the root tables' grammar holds in a decode-only read too:
+// commit entries by source then strictly by ts, no entry for the delta's own
+// commit, an own dot never in array form.
+#[test]
+fn table_grammar_holds_in_a_decode_only_read() {
+    let w = crate::ops::Writer::new(crate::testutil::ts(3 << 16), crate::testutil::node(1), 7);
+    let cx = crate::testutil::ctx_of(&w);
+    let delta = |sources: Vec<Value>, commits: Vec<Value>, ci: Value| osis_base::encode(&l(vec![Value::Bytes(vec![7; 16]), l(sources), l(commits), l(vec![int(0), l(vec![]), ci, int(5)])]));
+    assert_eq!(refused_both(&delta(vec![], vec![], int(0)), &cx), (false, false), "honest");
+    assert_eq!(refused_both(&delta(vec![], vec![l(vec![int(0), int(3), int(0), int(7)])], int(1)), &cx), (true, true), "its own commit in the table");
+    // a snapshot of a char of source 1 deleted by source 2, its tables as given
+    use crdt_model::state::{Anchor, Composite, Content, Frag as MF, SeqElem};
+    use crdt_model::stamp::{Dot as MD, Stamp as MS};
+    let st = |n: u8, t: u64| MS { ts: t << 16, dot: MD { source: MSource::session(n, 0), ctr: 1 } };
+    let el = SeqElem { created: Some((st(1, 5), Anchor::Head)), content: Content::None, pos: vec![(st(1, 5), Anchor::Head, None)], deleted: Some((st(2, 6), true)), undel: None };
+    let honest = osis_base::decode(&crate::testutil::snapshot_bytes(&frag(&MF::Seq { text: true, c: Composite::default(), elems: [(st(1, 5).dot, el)].into() })), &osis_base::Limits::new(64, 1 << 20)).unwrap();
+    let Value::List(top) = &honest else { panic!() };
+    let (s1, s2) = match &top[1] {
+        Value::List(x) => (x[0].clone(), x[1].clone()),
+        _ => panic!(),
+    };
+    let snap = |sources: Vec<Value>, commits: Vec<Value>| {
+        let mut t = top.clone();
+        let facts = vec![int(1); commits.len()];
+        (t[1], t[2], t[6]) = (l(sources), l(commits), l(facts));
+        osis_base::encode(&l(t))
+    };
+    let (c1, c2) = match &top[2] {
+        Value::List(x) => (x[0].clone(), x[1].clone()),
+        _ => panic!(),
+    };
+    let sx = snap_cx();
+    assert_eq!(refused_both(&snap(vec![s1.clone(), s2.clone()], vec![c1.clone(), c2.clone()]), &sx), (false, false), "honest snapshot");
+    assert_eq!(refused_both(&snap(vec![s1.clone(), s2.clone()], vec![c2.clone(), c1.clone()]), &sx), (true, true), "sources out of order");
+    let again = l(vec![int(2), int(0), int(0), int(1)]);
+    assert_eq!(refused_both(&snap(vec![s1.clone(), s2.clone()], vec![c1, c2, again]), &sx), (true, true), "one source's ts not ascending");
+}

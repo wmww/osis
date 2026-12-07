@@ -601,3 +601,25 @@ fn a_position_write_stamped_with_its_elements_dot_is_bad_input() {
         assert!(crdt_model::wire::decode_snapshot(&forged, &mut Ctx::new(1 << 40, MSource::session(250, 0), 1)).is_err(), "the model refuses it");
     }
 }
+
+// spec/crdt.md §3.3 rule 2: a commit-form commit's own source sorts first among commit sources,
+// so its writer encodes it before knowing its ID (a placeholder) and every receiver, its real
+// ID sorting anywhere, reads the same canonical bytes: a removal of another commit's entry
+// beside an own put decodes under an own ID sorting after that commit's.
+#[test]
+fn a_commit_form_delta_decodes_whatever_its_id() {
+    use crate::ops::{Op, PathOp, Writer};
+    use osis_base::CommitId;
+    let map = |ks: &[i64]| Value::Map(ks.iter().map(|k| (Value::Int(*k), Value::Int(*k))).collect());
+    let put = |v: Value| PathOp { path: vec![], op: Op::Set(v) };
+    // entries of two other commits, then a commit-form delta removing them and putting three
+    let mut st = crate::ops::create(&mut Writer::new(ts(1 << 16), Source::commit(CommitId([5; 32])), 1), &crate::view::AnyView, &map(&[1])).unwrap();
+    st.join(crate::testutil::build(&st, Writer::new(ts(1 << 16), Source::commit(CommitId([6; 32])), 1), &[put(map(&[1, 2]))], &crate::view::AnyView).unwrap().0);
+    let w = Writer::new(ts(2 << 16), Source::commit(CommitId([0; 32])), 1);
+    let (d, range) = crate::testutil::build(&st, w, &[put(map(&[3, 4, 5]))], &crate::view::AnyView).unwrap();
+    let cx = |own: u8| DeltaCtx { ts: ts(2 << 16), own: Source::commit(CommitId([own; 32])), range, kind: DeltaKind::Writer };
+    let bytes = encode_delta(&Delta { nonce: [0; 16], fragment: d }, &cx(0), None).unwrap();
+    for own in [0, 9] {
+        assert!(decode_delta(&bytes, &cx(own), &mut Interner::new(), None).is_ok(), "own ID {own}");
+    }
+}

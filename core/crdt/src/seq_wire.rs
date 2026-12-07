@@ -307,6 +307,12 @@ fn encode_run(text: bool, parts: &[Part], content: Option<(&[u8], usize)>, cx: &
     Ok(())
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Records the run decoder made on this thread before coalescing (`tests_decoder`).
+    pub(crate) static RUN_RECORDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn index(v: Item, n: u64) -> Result<u64, Error> {
     Some(as_uint(v)?).filter(|i| *i < n).ok_or(Error::Malformed("run index out of range"))
 }
@@ -541,6 +547,8 @@ pub(crate) fn decode_elems(s: &mut Seq, runs: List, cx: &mut Dec) -> Result<(), 
                 }
                 let undel = undels.and_then(|(from, u)| u.get((at - from) as usize).copied());
                 read.push(dot.clone());
+                #[cfg(test)]
+                RUN_RECORDS.with(|c| c.set(c.get() + 1));
                 s.elems_mut().insert(dot, SeqElem { created, content, pos, deleted: deleted.clone(), undel, span: len, each: None });
                 at += len;
             }

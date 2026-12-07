@@ -1454,7 +1454,7 @@ fn a_move_below_its_creation_dies_at_the_creation_though_a_delete_beats_it() {
 }
 
 /// §3.3 rule 7: a writer's encoder refuses a delta of more than `MAX_DELTA_BARE` content-less
-/// elements, however it was built, and encodes one at the bound.
+/// elements, however it was built, and encodes one at the bound; a snapshot's encoder any.
 #[test]
 fn encoder_refuses_more_bare_elements_than_the_bound() {
     let w = crate::ops::Writer::new(ts(2 << 16), node(2), 1);
@@ -1465,4 +1465,6 @@ fn encoder_refuses_more_bare_elements_than_the_bound() {
     let max = osis_base::format::MAX_DELTA_BARE;
     assert!(encode_delta(&deleted(max), &crate::testutil::ctx_of(&w), None).is_ok());
     assert!(encode_delta(&deleted(max + 1), &crate::testutil::ctx_of(&w), None).is_err());
+    // a snapshot holds any number (§8)
+    crate::testutil::snapshot_bytes(&deleted(max + 1).fragment);
 }
