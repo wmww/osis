@@ -52,3 +52,5 @@ They listen on every role change because `grants(thing)` shows a roster only to 
 A decide that waits (a thing outside the node closure, minting or keys not arrived) is stamped by its reads and decided again only when one moves (`decide`); a failure has no read to wait on. Fix: a failed decide waits for the next change to what it read, as a waiting one does. Not persisted: an open decides each followed removal once.
 
 Each change is checked by counted work (a step with nothing new derives no key, checks no signature, decodes no commit), never time.
+
+- **Blob stamp cleanup re-runs key indexes**: the store blob table's routine removal-stamp prune (every 65 removals) moves `index: secrets`, `index: boxed`, `timelines: into` and `timelines: held`, so judgements re-run though nothing they read changed (seen in `growth::a_declined_grant_returns_storage_to_a_fresh_worlds` round 10; the test now holds the prune off with `memo::prune_removals(false)`).
