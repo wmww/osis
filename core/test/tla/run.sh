@@ -153,6 +153,9 @@ instances=(
   "forkseed rotation ForkSeed FS_seeds_TRUE.cfg fail:NoLeak"   # notes/forks-principle.md: negative control: only the trust set's seeds excluded: an indirect fight's other side re-seals its holder into this side's epoch
   "forkseed rotation ForkSeed FS_contested_TRUE.cfg fail:Shared" # negative control: side-dependent lowerings on any hop: a writer's pre-side epoch made knowing a race lowering vanishes
   "forkseed rotation ForkSeed FS_unapplied_FALSE.cfg fail:Shared" # negative control: every unapplied lowering, no fight: the plain race excludes pre-side writes
+  "forkseed rotation ForkSeed FS_pernode_TRUE.cfg fail:NoLeak"  # finding: fights found per node (r2 no fight at side p): side p re-seals P into side z's epoch
+  "forkseed rotation ForkSeed FS_reader_TRUE.cfg fail:NoLeak"   # finding: spec carried lowerings (X a reader): a left-out cause the other side holds unapplied lets it re-seal Q
+  "forkseed rotation ForkSeed FS_open_TRUE.cfg fail:NoLeak"     # finding: a write under an excluded epoch is opened by its boxed holders and passed on
   "forkdepth rotation ForkDepth FD_fork_u.cfg pass"       # ... with an unprompted rotation of U per side
   "forkdepth rotation ForkDepth FD_fork_t.cfg pass"       # ... of T per side
   "forkdepth rotation ForkDepth FD_race_drop.cfg fail:NoLeak"     # negative control: a foreign keyset held invalid above (its list passes nothing on): the writer seals U at the removed party's keyset

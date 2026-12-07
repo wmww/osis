@@ -12,10 +12,17 @@
 \* Seed: "disputed" (the rule: lowerings on a hop some fight lowers that some
 \* side applies and this node does not), "contested" (side-dependent on any
 \* hop), "unapplied" (every held lowering not applied), "seeds" (only the
-\* trust set's seeds: none here).
+\* trust set's seeds: none here), "pernode" (the rule with fights found per
+\* node by main's probes: at side p, r2 is no fight, rp's seeds void it).
+\* Carry: "all" (a Y rotation carries every lowering its rotator applies),
+\* "reader" (spec Carried lowerings: X is a reader, so none; a rotation
+\* leaving X out records its cause, main's Left out), "cause" (as reader, and
+\* the cause counts as named: held only with it). Open: "est" (a write is
+\* opened and passed on only under an established epoch: the write-epoch
+\* header), "held" (under any epoch the node was boxed: reading-only secrets).
 EXTENDS Naturals, FiniteSets
 
-CONSTANTS Seed, Fight, MaxW, MaxR, QY
+CONSTANTS Seed, Fight, MaxW, MaxR, QY, Carry, Open
 
 YN == {"Bob", "Carol"}
 Lows == IF Fight THEN {"rp", "r2", "lo"} ELSE {"rp", "lo"}
@@ -34,16 +41,20 @@ App(n) == CASE side[n] = "p" -> {"rp"}
           [] side[n] = "z" -> {"r2"} \cup (hl[n] \cap {"lo"})
           [] OTHER -> hl[n] \cap {"lo"}
 Rej(n) == CASE Seed = "disputed" -> (FL \cap hl[n]) \ App(n)
+          [] Seed = "pernode" -> ((IF side[n] = "p" THEN {"rp"} ELSE FL) \cap hl[n]) \ App(n)
           [] Seed = "contested" -> ((IF Fight THEN Lows ELSE FL) \cap hl[n]) \ App(n)
           [] Seed = "unapplied" -> hl[n] \ App(n)
           [] OTHER -> {}
 KDrop(n, k) == KCar(k) \cap Rej(n) # {}
 RECURSIVE EDrop(_, _)
 EDrop(n, e) == ye[e].carries \cap Rej(n) # {} \/ KDrop(n, ye[e].xbox)
+               \/ (Carry = "cause" /\ ye[e].cause \cap Rej(n) # {})
                \/ \E j \in ye[e].lists : EDrop(n, j)
 ExE(n, e) == e \in hy[n] /\ ~EDrop(n, e)
 ExBox(n, r) == ExE(n, r.e) /\ r.k \in hk[n] /\ ~KDrop(n, r.k)
 ExW(n, c) == ExE(n, c.e)
+\* Open = "held": a node opens (and passes on) a write under any held epoch it was boxed (reading-only secrets)
+CanOpen(n, c) == IF Open = "held" THEN c.e \in hy[n] ELSE ExW(n, c)
 
 KOk(n, k) == CASE k = "x1" -> App(n) = {}
              [] k = "xw" -> k \in hk[n] /\ ~KDrop(n, k) /\ App(n) \subseteq {"lo"}
@@ -67,12 +78,15 @@ Learn(n, ls) ==
 
 Rot(n) ==
   /\ Due(n) /\ nr[n] < MaxR
-  /\ ye' = Ext(ye, [by |-> n, lists |-> Cur(n), xbox |-> SealK(n), carries |-> App(n)])
+  /\ ye' = Ext(ye, [by |-> n, lists |-> Cur(n), xbox |-> SealK(n),
+                    carries |-> IF Carry = "all" THEN App(n) ELSE {},
+                    cause |-> IF SealK(n) = "none" THEN App(n) ELSE {}])
   /\ hy' = [hy EXCEPT ![n] = @ \cup {Len(ye) + 1}]
   /\ nr' = [nr EXCEPT ![n] = @ + 1]
   /\ UNCHANGED <<re, hl, hk, side, wr, cp>>
+RecOut(n, e) == ye[e].cause \ hl[n] # {} \/ ye[e].cause \cap App(n) # {}
 Reseal(n) ==
-  /\ \E e \in Cur(n) : LeftOut(n, e) /\ SealK(n) # "none" /\
+  /\ \E e \in Cur(n) : LeftOut(n, e) /\ ~RecOut(n, e) /\ SealK(n) # "none" /\
        re' = re \cup {[e |-> e, k |-> SealK(n)]}
   /\ UNCHANGED <<ye, hy, hl, hk, side, wr, cp, nr>>
 Write(n) ==
@@ -82,14 +96,14 @@ Write(n) ==
   /\ UNCHANGED <<ye, re, hy, hl, hk, side, cp, nr>>
 Pass(n) ==
   /\ \E c \in wr, e \in Cur(n) :
-       /\ c.w # n /\ ExW(n, c) /\ ~Blocked(n, e) /\ e # c.e
+       /\ c.w # n /\ CanOpen(n, c) /\ ~Blocked(n, e) /\ e # c.e
        /\ [id |-> c.id, e |-> e] \notin cp
        /\ cp' = cp \cup {[id |-> c.id, e |-> e]}
   /\ UNCHANGED <<ye, re, hy, hl, hk, side, wr, nr>>
 DeliverY(n) == \E e \in (1..Len(ye)) \ hy[n] :
   /\ ye[e].lists \subseteq hy[n] /\ ye[e].xbox \in hk[n] \cup {"none"}
   /\ hy' = [hy EXCEPT ![n] = @ \cup {e}]
-  /\ Learn(n, ye[e].carries)
+  /\ Learn(n, ye[e].carries \cup (IF Carry = "cause" THEN ye[e].cause ELSE {}))
   /\ UNCHANGED <<ye, re, hk, wr, cp, nr>>
 DeliverK(n) == \E k \in Ks \ hk[n] :
   /\ hk' = [hk EXCEPT ![n] = @ \cup {k}]
@@ -101,7 +115,7 @@ DeliverL(n) == \E l \in FL \ hl[n] :
   /\ UNCHANGED <<ye, re, hy, hk, wr, cp, nr>>
 
 Init ==
-  /\ ye = [i \in {1} |-> [by |-> "0", lists |-> {}, carries |-> {}, xbox |-> "x1"]]
+  /\ ye = [i \in {1} |-> [by |-> "0", lists |-> {}, carries |-> {}, xbox |-> "x1", cause |-> {}]]
   /\ re = {} /\ hy = [n \in YN |-> {1}] /\ hl = [n \in YN |-> {}]
   /\ hk = [n \in YN |-> {"x1"}] /\ side = [n \in YN |-> "none"]
   /\ wr = {} /\ cp = {} /\ nr = [n \in YN |-> 0]
