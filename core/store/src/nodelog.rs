@@ -434,9 +434,6 @@ impl Transaction<'_> {
     /// at that position.
     pub fn log_position(&mut self, cursor: &[u8]) -> Result<Option<u64>, Error> {
         let Some(m) = self.log_meta()? else { return Ok(None) };
-        if cursor.len() != CURSOR_LEN {
-            return Ok(None);
-        }
         let Some((nonce, sealed)) = cursor.split_at_checked(NONCE_LEN) else { return Ok(None) };
         let Ok(nonce) = <[u8; NONCE_LEN]>::try_from(nonce) else { return Ok(None) };
         let Ok(plain) = aead::open(&m.key, &nonce, &[], sealed) else { return Ok(None) };
@@ -463,7 +460,8 @@ impl Transaction<'_> {
             let pos = R::new(k.get(2..).ok_or(Error::Corrupt("node log"))?).u64()?;
             events.push(LoggedEvent { pos, event: decode_event(&v)? });
         }
-        let at = if more { events.last().map_or(after, |e| e.pos) } else { end.max(after) };
+        // `after` is a position of the log (`log_position`), at most its end
+        let at = if more { events.last().map_or(after, |e| e.pos) } else { end };
         Ok((events, at, more))
     }
 
@@ -485,7 +483,7 @@ impl Transaction<'_> {
             events.push(LoggedEvent { pos, event: decode_event(&v)? });
         }
         let at = if more { events.last().map_or(0, |e| e.pos) } else { m.end };
-        let cursor = Some(self.seal_cursor(&m, at.max(after.unwrap_or(0)))?);
+        let cursor = Some(self.seal_cursor(&m, at)?);
         Ok(LogRead { events, cursor, whole: after.is_none(), more })
     }
 

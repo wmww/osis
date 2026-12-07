@@ -299,6 +299,12 @@ mod tests {
         torn[10] ^= 1;
         std::fs::write(&path, &torn).unwrap();
         assert_eq!(r.load().unwrap(), Some(rec(2, 0xb2)));
+        // a slot whose check fails is none, though its seq is the higher
+        let mut torn = raw.clone();
+        torn[8] ^= 0x80;
+        torn[30] ^= 1;
+        std::fs::write(&path, &torn).unwrap();
+        assert_eq!(r.load().unwrap(), Some(rec(2, 0xb2)));
         r.store(&rec(3, 0xc3)).unwrap();
         assert_eq!(FileRoot::new(path.clone()).load().unwrap(), Some(rec(3, 0xc3)));
         // Crash between the slot writes: the old key stays until repair.

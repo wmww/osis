@@ -352,5 +352,6 @@ mod tests {
         let k = [NOTE, &7u64.to_be_bytes()].concat();
         assert_eq!(decode_note(&k, &v).unwrap(), n);
         assert!(decode_note(&k, &v[..v.len() - 1]).is_err());
+        assert!(decode_note(&k, &[&v[..], &[0]].concat()).is_err(), "a trailing byte");
     }
 }

@@ -157,9 +157,6 @@ impl MemTxn<'_> {
 /// Merges two key-ordered pages, ascending or (`rev`) descending (memory wins on equal keys), up
 /// to `limit` entries.
 pub(crate) fn merge(mem: Vec<(Vec<u8>, Vec<u8>)>, durable: Vec<(Vec<u8>, Vec<u8>)>, limit: usize, rev: bool) -> Vec<(Vec<u8>, Vec<u8>)> {
-    if mem.is_empty() {
-        return durable;
-    }
     let mut out = Vec::with_capacity(limit.min(mem.len() + durable.len()));
     let (mut a, mut b) = (mem.into_iter().peekable(), durable.into_iter().peekable());
     while out.len() < limit {
@@ -190,4 +187,19 @@ pub(crate) fn range(m: Option<&Rows>, start: &[u8], end: Option<&[u8]>, limit: u
     let rows = m.range::<[u8], _>((Bound::Included(start), end.map_or(Bound::Unbounded, Bound::Excluded)));
     let pair = |(k, v): (&Vec<u8>, &Vec<u8>)| (k.clone(), v.clone());
     if rev { rows.rev().take(limit).map(pair).collect() } else { rows.take(limit).map(pair).collect() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // spec: none (the store's own). A key in both pages reads once, as memory holds it, either
+    // direction.
+    #[test]
+    fn memory_wins_a_key_both_hold() {
+        let kv = |k: u8, v: u8| (vec![k], vec![v]);
+        assert_eq!(merge(vec![kv(2, 9)], vec![kv(1, 0), kv(2, 0), kv(3, 0)], 10, false), [kv(1, 0), kv(2, 9), kv(3, 0)]);
+        assert_eq!(merge(vec![kv(2, 9)], vec![kv(3, 0), kv(2, 0), kv(1, 0)], 10, true), [kv(3, 0), kv(2, 9), kv(1, 0)]);
+        assert_eq!(merge(vec![], vec![kv(1, 0), kv(2, 0)], 1, false), [kv(1, 0)]);
+    }
 }

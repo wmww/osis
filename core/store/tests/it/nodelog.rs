@@ -282,6 +282,20 @@ fn deletion_events_last_the_tombstone_lifetime() {
     assert_eq!(events(&mut s, &mut rng).len(), 3, "the swept entry's slot went with its event, so a later deletion logs");
 }
 
+// the deletion horizon only rises: a later deletion stamped earlier (a clock stepped back) is
+// swept first, and the earlier one's position does not lower it
+#[test]
+fn the_horizon_never_falls() {
+    let (_d, mut rng, mut s) = fresh(cfg());
+    let mut t = s.transaction(&mut rng).unwrap();
+    t.log_deleted(l(1), b(1), 200).unwrap();
+    t.log_deleted(l(1), b(2), 100).unwrap();
+    let end = t.log_end().unwrap();
+    t.log_sweep(200 + TOMBSTONE_LIFETIME_MS).unwrap();
+    assert!(t.log_read(None, 10).unwrap().events.is_empty());
+    assert_eq!(t.log_horizon().unwrap(), end);
+}
+
 #[test]
 fn a_readded_entry_is_not_swept_as_its_old_deletion() {
     let (_d, mut rng, mut s) = fresh(cfg());

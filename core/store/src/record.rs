@@ -450,14 +450,12 @@ impl Transaction<'_> {
         while self.record_meta()?.0 > budget {
             let rows = self.cat_scan(USED, &from, PAGE)?;
             let n = rows.len();
-            let mut any = false;
             for (k, _) in rows {
                 let (seq, id) = (k.get(2..10).and_then(|x| x.try_into().ok()).map(u64::from_be_bytes).ok_or(Error::Corrupt("peer record key"))?, tail(&k)?);
                 from = [&seq.to_be_bytes()[..], &id, &[0]].concat();
                 if in_use.contains(&id) {
                     continue;
                 }
-                any = true;
                 if let Some(rec) = self.record(&id)? {
                     self.record_delete(rec)?;
                     evicted.push(id);
@@ -466,7 +464,8 @@ impl Transaction<'_> {
                     return Ok(evicted);
                 }
             }
-            if !any && n < PAGE {
+            // the last page read: every record left is in use
+            if n < PAGE {
                 break;
             }
         }
