@@ -48,7 +48,7 @@ pub enum DropWhy {
     /// A waiting part past its expiry, or an unjoinable (parked) body expired or purged: it counts
     /// as never received (spec/history.md §10, spec/versioning.md §2).
     Gone,
-    /// Judged invalid, not the node's own (spec/history.md §2): missing from then on, so
+    /// Judged invalid, not the node's own (spec/history.md §10): missing from then on, so
     /// fetched again if it turns valid.
     Invalid,
     /// A signal body out of history (spec/history.md §7 Signals): no state needs it and no
@@ -365,7 +365,7 @@ fn join_held<'a>(h: &'a Held, parked: &BTreeSet<CommitId>, ov: &Overlap, dots: &
         let view: Vec<Commit> = live.iter().filter(|c| applied.contains(&c.id)).map(|c| without(c, &out)).collect();
         let grants = grant_writes(&view, &world);
         // a thing exists while a creation of it joins, or while it is known by its record alone,
-        // no held commit listing a creation of it (spec/history.md §1: a record is identity)
+        // no held commit listing a creation of it (spec/history.md §11: a record is identity)
         let listed: BTreeSet<ThingId> = live.iter().flat_map(|c| c.parts.iter()).filter(|p| p.aspect == Aspect::CREATED).map(|p| p.thing).collect();
         let exists: BTreeSet<ThingId> = view.iter().flat_map(|c| c.parts.iter()).filter(|p| creation(p).is_some()).map(|p| p.thing).chain(world.links().keys().copied().filter(|t| !listed.contains(t))).collect();
         let parts = || live.iter().flat_map(|c| c.parts.iter().enumerate().map(move |(i, p)| (c, i, p))).filter(|(_, _, p)| held(p));
@@ -957,8 +957,8 @@ fn judge(h: &Held, ov: &Overlap) -> (Outcome, Timeline) {
 }
 
 /// The wall ms before which a commit's bodies are must-hold at every node whatever the settings:
-/// a purge request's floor `wall(ts) + ROLE_KEEP` for a commit carrying one (spec/history.md §8
-/// Purge), else 0. History counts from the held set and the settings (`Outcome::out`).
+/// a purge request's floor `wall(ts) + ROLE_KEEP` for a commit carrying one (spec/history.md §4
+/// A request's commit), else 0. History counts from the held set and the settings (`Outcome::out`).
 pub fn kept_until(c: &Commit) -> u64 {
     if c.purge.is_empty() { 0 } else { wall(c.ts).saturating_add(ROLE_KEEP) }
 }
@@ -1006,7 +1006,7 @@ fn fate(
             return (Fate::Leftover(LeftoverWhy::PendingPurged), false);
         }
         // a waiting body keeps its body, copies of gone writes included, until its commit
-        // applies (spec/history.md §8, spec/crdt.md §4.7 Gone writes)
+        // applies (spec/history.md §4, spec/crdt.md §4.7 Gone writes)
         return (Fate::Keep(KeepWhy::Pending), false);
     }
     // a signal body is never covered (no state to snapshot): kept until its keep bound, then it

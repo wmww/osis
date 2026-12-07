@@ -626,7 +626,7 @@ fn path_listeners_one_write_one_call_n_reads() {
     assert!(large <= small + 1, "a path read loads its pages only: {small} -> {large}");
 }
 
-// notes/listener-design.md (step 5), spec/history.md §3, spec/history.md §9: an expiry and a purge change a value
+// notes/listener-design.md (step 5), spec/history.md §8, spec/history.md §9: an expiry and a purge change a value
 // with no new write to it: each calls the listener at the path it changed, and not the one beside
 // it.
 #[test]

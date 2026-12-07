@@ -1,5 +1,5 @@
 //! What an engine holds of each commit's part on an aspect (`Engine::held_parts`, under notes/api.md
-//! Commits) and purge by author (spec/wire.md §4, spec/history.md §2, spec/history.md §2): what
+//! Commits) and purge by author (spec/wire.md §4, spec/history.md §8, §2): what
 //! a part reads, which change each commit makes known, and order independence.
 
 use crate::common::*;
@@ -173,7 +173,7 @@ fn page_stops_at_its_byte_bound() {
     assert_eq!((rows.len(), more), (3, false));
 }
 
-// notes/api.md Commits, spec/history.md §2: another's invalid body is gone (its part marked
+// notes/api.md Commits, spec/history.md §10: another's invalid body is gone (its part marked
 // invalid stays); the node's own reads, marked, so its user may write it again.
 #[test]
 fn invalid_body_reads_marked() {
@@ -420,7 +420,7 @@ fn author_items_are_bounded() {
     }
 }
 
-// spec/history.md §2, spec/history.md §2: a purge by author drops exactly the author's deltas
+// spec/history.md §8, §2: a purge by author drops exactly the author's deltas
 // stamped before it, each only if the request holds the right over that delta at its own key. The
 // same in every arrival order of the delta, the setting
 // requiring its retention, the author's lowering and the request, a delta arriving after the
@@ -489,7 +489,7 @@ fn purge_by_author_any_order() {
     }
 }
 
-// spec/history.md §2: a request by author reaches the deltas stamped before it only: what the
+// spec/history.md §8: a request by author reaches the deltas stamped before it only: what the
 // author writes later stays, whichever arrives first.
 #[test]
 fn purge_by_author_spares_later_writes() {

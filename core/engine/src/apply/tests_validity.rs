@@ -854,7 +854,7 @@ mod keys_tests {
         }
     }
 
-    // spec/crypto.md §4 (Carried: a keyset's rotation commit; held keyset), spec/history.md §1:
+    // spec/crypto.md §4 (Carried: a keyset's rotation commit; held keyset), spec/history.md §8 Dropping a body:
     // admin P rotates read (removing R); the mint admin grants X at that epoch, compacts and drops P's
     // rotation bodies. The epoch's introducer stays P's rotation (not the later grant), at open and
     // after a rebuild; the keyset stays held.

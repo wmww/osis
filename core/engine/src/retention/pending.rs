@@ -179,7 +179,7 @@ fn strip_purged(tx: &mut Tx<'_>, id: &CommitId, blob: &mut osis_commit::CommitBl
     let Some(a) = h.aspects.get(ai) else { return Ok(()) };
     let Some(dedup) = tx.core.dedup(&a.tid) else { return Ok(()) };
     let Some(p) = blob.parts.iter_mut().find(|p| p.ai == ai && p.delta != emptied()) else { return Ok(()) };
-    // done: stripped and emptied; else it goes (spec/history.md §1; parked: spec/versioning.md §2)
+    // done: stripped and emptied; else it goes (spec/history.md §8 Waiting parts; parked: spec/versioning.md §2)
     let done = match verify_waiting(tx, id, p, h, &dedup) {
         Ok(Some(Decoded::Delta(mut d))) => {
             d.fragment.remove_gone(&|x| o.iter().any(|y| y.owns(x)));

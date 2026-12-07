@@ -13,7 +13,7 @@ A commit is a signed header listing one delta per aspect it touches. Encoding: s
 - Fields:
   - format version (spec/versioning.md §1);
   - the **signer**: the tid of the thing the commit is signed as, its **author**, and the signing key where it is not the one that thing's creation record holds (spec/permissions.md §1);
-  - the **paths**: for each thing it writes, the path it is written along, and its one purge author (spec/history.md §2). One path in the clear where every thing's is read off it, else the split form: the purge author in the clear and each thing's path sealed to the nodes that judge that thing (spec/wire.md §4 field 2). One commit may write things its author reaches through different holders;
+  - the **paths**: for each thing it writes, the path it is written along, and its one purge author (spec/history.md §2). One path in the clear where every thing's is read off it, else the split form: the purge author in the clear and each thing's path sealed to the nodes that judge that thing (spec/wire.md §4 field 2). A write is never refused or split for its paths: one commit may write things its author reaches through different holders;
   - kind, content or role (§2), and the compaction-snapshot marker;
   - `ts` (spec/crdt.md §2.2) and the dot form, commit or session (§3);
   - optional `expires` (spec/history.md §9);
@@ -28,7 +28,7 @@ A commit is a signed header listing one delta per aspect it touches. Encoding: s
 - **Commit ID** = BLAKE3 of the canonical header without the signature; the signature is over the commit ID (spec/crypto.md §2).
 - **Delta** bytes: spec/crdt.md §3. **Delta hash** = `kdf("delta", dedup secret of tid, delta bytes)` (spec/crypto.md §6).
 - A commit may touch any things, of any reader sets.
-- **Size**: a commit is one blob (spec/sync-judgement.md §1). A delta pages (spec/crdt.md §8), but a relay-only commit's never do; each header list is at most `MAX_LIST_BYTES`; the whole commit, its paged deltas' roots included, fits `MAX_BLOB` (spec/data-model.md §6), or the writer refuses it.
+- **Size**: a commit is one blob (spec/sync-judgement.md §1). A delta pages (spec/crdt.md §8; a relay-only commit's never do, §2); each header list is at most `MAX_LIST_BYTES`; the whole commit, its paged deltas' roots included, fits `MAX_BLOB` (spec/data-model.md §6), or the writer refuses it.
 
 ## 2. Kinds
 A commit is of one kind; a commit spanning several is invalid.
@@ -48,9 +48,9 @@ A commit is of one kind; a commit spanning several is invalid.
 - **Relay-only commit**: a commit with the relay marker, writing ephemeral signal (`+~`) aspects in commit form, as snapshot deltas with empty tables. Its deltas never page (each must fit a blob alone; one linking a page is bad input), and it carries no `expires` and no `undoes`.
 - Both ephemeral forms:
   - carry no creation record: their things' records come in durable commits, and a part on a thing whose record is not held waits for it (§4);
-  - give every delta purge-by `writer`, carry no purge request and no list by link; their large values are chunk trees and their deltas page as a durable commit's (spec/data-model.md §6, spec/crdt.md §8);
-  - are held in memory only, never joining durable state (spec/sync-compaction.md §2 Holding);
-  - are verified, judged and applied as the durable commit of their kind (§4); a relay-only one is delivered and never held (spec/sync-compaction.md §2 Relay-only commits).
+  - give every delta purge-by `writer`, carry no purge request and no list by link; their large values are chunk trees (spec/data-model.md §6), and an ephemeral commit's deltas page as a durable commit's (spec/crdt.md §8);
+  - never join durable state: an ephemeral commit is held in memory only (spec/sync-compaction.md §2 Holding), a relay-only one is delivered and never held (spec/sync-compaction.md §2 Relay-only commits);
+  - are verified, judged and applied as the durable commit of their kind (§4).
 - **Storage class**: an aspect's storage class is given by its AK's markers (spec/data-model.md §2), alike at every node. A part is on the wrong class when it is on:
   - an AK that is not an ephemeral aspect (`+` and `.`) in an ephemeral commit that is not relay-only;
   - an AK that is not an ephemeral signal (`+` and `~`) in a relay-only commit;
@@ -70,14 +70,14 @@ A node verifies a commit's header once, then judges, holds and applies each delt
 
 ### Verification
 - A commit's signature MUST verify under its signing key (the signer field's key, else its author's record's key). Receivers dedup by commit ID.
-- Each **delta** is judged on its own, along the path its commit states for its thing (spec/permissions.md §1 Path, spec/history.md §1). An invalid delta is un-merged alone (spec/crdt.md §4.6); the commit's other deltas stand.
+- Each **delta** is judged on its own, along the path its commit states for its thing (spec/permissions.md §1 Path, spec/permissions.md §5.2). An invalid delta is un-merged alone (spec/crdt.md §4.6); the commit's other deltas stand.
 - Two commits of one session whose counter ranges on one aspect overlap are both invalid, but for their `created.0` deltas.
 - A commit blob whose clear prefix disagrees with its header (its expiry, spec/sync-store.md §1) is bad input.
 
 ### Judged alone
 A fault of the header or signature refuses the commit, in any copy; each delta is judged by itself, from the signed header, its bytes and held data, and its fault never refuses another delta.
 - Bytes that do not match the header's delta hash, or a part index naming no aspect, are not that delta: dropped, and any copy matching the hash is taken as if they never came. A blob holding nothing else is bad input.
-- A part on the wrong storage class (§2) is dropped.
+- A part on the wrong storage class (§2) is dropped as bytes not matching their header entry.
 - A delta that matches and is **bad by itself** never applies; nothing marks it, so it is judged again if it comes again. Bad by itself means:
   - it does not decode;
   - a `created.0` delta that is not one minting of its record, or whose commit does not expire at its record's `expires` (spec/history.md §11);
@@ -108,7 +108,7 @@ A pending commit, or a held part that waits, is kept only while something the no
   - an entry under a unit in the node's store whose blob opened as the commit; it goes when it leaves the store;
   - a stranded report taken from a Stranded message (spec/wire.md §11.2), the newest per unit, while the holder it names is a current holder of the unit's thing and the node holds that thing, whose holder keys carry the commit (spec/permissions.md §4). It goes when a newer one on its unit is taken, or its holder or that thing goes.
 - The storage transaction in which its last carrier goes, or that took it from no carrier, leaves the commit as never received, until a carrier brings it again.
-- **Unvouched input**: entries that give the node nothing held (unopened, parked, unjudgeable, their commit pending, or known only for a part dropped as invalid) count against its local bounds per unit and source, unless their stamp verifies under S's head write key (spec/sync-store.md §5). Past them the node keeps neither the entry nor what pends from it, and reports that to the app. What a writer stamped is charged to the peer that brought it once the write key is not the head's.
+- **Unvouched input**: entries that give the node nothing held (unopened, parked, unjudgeable, their commit pending, or known only for a part dropped as invalid) count against its local bounds per unit and source, unless their stamp verifies under S's head write key (spec/sync-store.md §5). Past them the node keeps neither the entry, nor what pends from it, nor what it knows of its commit, and reports that to the app. What a writer stamped is charged to the peer that brought it once the write key is not the head's.
 - **Records**: a record a record blob carries (spec/wire.md §3) is learned only while something awaits it (a commit or part pending for it, a strong to it from a thing of the node closure, spec/sync-set.md §2, or a locator being redeemed naming it, spec/sync-set.md §5), or while it is on the record chain of one learned so. A record blob's other records pend with the entry as their carrier.
 
 ### Unjudgeable
@@ -123,7 +123,7 @@ Content applies only on things the node holds whole.
 - A node holds a thing **whole** when it holds it read in the node closure, or is leaving it (spec/sync-set.md §2-§3), or holds a retained copy (spec/permissions.md §3 Retain); not kept unread, nor as a stub.
 - On a thing not held whole only evidence and stubs apply (spec/history.md §12 What a held thing needs). Content on a thing the node does not read applies nothing, whatever opened it.
 - A received part of any other aspect on such a thing is unjudgeable until the node holds the thing whole: it waits under Pending storage, counted as not received, and applies once it does.
-- It is carried only while a unit the node syncs may require it as the node judges that set (spec/sync-judgement.md §2 must-hold). Once the node holds the thing's minting, a thing not held whole is in the scope of no unit it reads, so the part counts as never received once the sync pass that brought it, or that minting, ends (spec/history.md §12 Judged at the end of the pass). Until then the part waits while carried.
+- It is carried only while a unit the node syncs may require it as the node judges that set (spec/sync-judgement.md §2 must-hold). Once the node holds the thing's minting, a thing not held whole is in the scope of no unit it reads, so the part counts as never received once the sync pass that brought it, or that minting, ends, whatever entry or report still carries it (spec/history.md §12 Judged at the end of the pass). Until then the part waits while carried.
 - Within a storage transaction the node closure is judged as the transaction leaves it: what comes to be held whole wakes its waiting parts, examined again in that transaction until nothing more enters.
 - A node's own commits apply at once: one writing outside the node closure as the transaction leaves it refuses the transaction (spec/sync-set.md §2 Writing).
 

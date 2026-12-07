@@ -973,7 +973,7 @@ pub(crate) fn retain_default(core: &Core, tid: &Tid) -> bool {
 
 /// The valid `retention^.0` bodies held on `tid`, ordered by the setting write each carries (a
 /// snapshot's by its own: `note_settings`); the last is the current setting (spec/history.md §3
-/// In force; `retention::history`).
+/// Current setting; `retention::history`).
 /// Judged by the parts' validity flags (`Meta::valid`, set by every re-judge), from the views
 /// alone: no header is decoded.
 pub(crate) fn settings(core: &Core, tid: &Tid) -> Arc<Settings> {

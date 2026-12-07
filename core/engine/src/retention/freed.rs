@@ -482,7 +482,7 @@ mod tests {
         let want: BTreeSet<BlobId> = trees[0].iter().filter(|b| !trees[1].contains(b) && !trees[2].contains(b)).copied().collect();
         assert!(!want.is_empty() && want.len() < trees[0].len(), "an edit leaves some pieces, shares the rest");
         assert_eq!(j.freed.iter().map(|f| f.link.blob).collect::<BTreeSet<_>>(), want, "freed: the dropped body's pieces nothing held links");
-        // judged in the drop's transaction: no key of a freed piece stays (spec/history.md §1)
+        // judged in the drop's transaction: no key of a freed piece stays (spec/history.md §8 Dropping a body)
         assert!(e.freed_links().unwrap().iter().all(|f| f.judged && f.link.key == [0; 32]), "freed links keep no key");
         assert_eq!(e.freed_wants().count(), 0);
         assert!(want.iter().all(|b| e.is_freed(b).unwrap()), "freed as judged (`Engine::freed`)");

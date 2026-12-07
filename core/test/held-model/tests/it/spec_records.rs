@@ -98,7 +98,7 @@ fn purged_creation_destroys_the_thing() {
     assert_eq!(read(&other, REG), int(1));
 }
 
-// spec/history.md §11 (Destruction), spec/history.md §11: any admin at the request may destroy a thing,
+// spec/history.md §11 (Destruction): any admin at the request may destroy a thing,
 // and the verdict reads the grants the destruction keeps: a removal arriving after the destruction makes it
 // fall, and a stale creation copy is destroyed again
 #[test]

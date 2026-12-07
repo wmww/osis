@@ -121,7 +121,7 @@ pub enum DropFor {
     Destroyed,
 }
 
-/// What a dropped part keeps in its commit record (spec/history.md §1).
+/// What a dropped part keeps in its commit record (spec/history.md §8).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Dropped {
     /// The held valid snapshots that covered its body when it dropped (a forgotten one carries

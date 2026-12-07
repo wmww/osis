@@ -96,7 +96,7 @@ fn settle(mut h: Held, full: Option<&Held>, seed: u64, seen: &mut Seen) -> Held 
         }
         if let Some(full) = full {
             // a body dropped as invalid is missing from then on, so fetched again once it turns
-            // valid (spec/history.md §2), and one thrown out as unknown once it is known
+            // valid (spec/history.md §10), and one thrown out as unknown once it is known
             // (notes/expiry-creation-design.md §3): a part `full` holds of any held commit, unless
             // held it would go again (invalid, expired, purged past its bound, covered, still
             // unknown), judged with its body put back (a role part's validity is its grant's, and a
@@ -229,7 +229,7 @@ fn optional_drops_keep_reads(mut h: Held, seed: u64) {
 }
 
 /// What a node has seen across settles: the aspects of parts that went at their expiry while
-/// waiting (`DropWhy::Gone`), never fetched again (spec/history.md §8); the commits it threw out
+/// waiting (`DropWhy::Gone`), never fetched again (spec/history.md §9); the commits it threw out
 /// whole, to fetch again.
 #[derive(Default)]
 struct Seen {

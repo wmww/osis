@@ -374,7 +374,7 @@ fn file(name: &str) -> (String, String) {
         "models" => ("spec/permissions.md §5", models(), false),
         "rules" => ("spec/permissions.md §3, §5, spec/history.md §3, spec/crdt.md §4", rules(), false),
         "grants" => ("spec/permissions.md §2, §5, §7", grants().into_iter().chain(may_grants()).collect(), false),
-        "bounds" => ("spec/permissions.md §5, spec/history.md §3, spec/crdt.md §4", remerges().into_iter().chain(bounds()).collect(), false),
+        "bounds" => ("spec/permissions.md §5, spec/history.md §4, spec/crdt.md §4", remerges().into_iter().chain(bounds()).collect(), false),
         "units" => ("spec/commits.md §4, spec/sync-judgement.md §1", unit_tids(), true),
         "blobs" => ("spec/commits.md §4, spec/crdt.md §8, spec/permissions.md §5.1", blobs(), false),
         _ => unreachable!("no judgment file {name}"),
@@ -792,21 +792,21 @@ fn bounds() -> Vec<Scenario> {
     vec![
         Scenario {
             name: "purge-on-replace snapshot of an undone write",
-            spec: "spec/history.md §5",
+            spec: "spec/history.md §4",
             source: "order harness, shrunk: B's purge-on-replace snapshot carries A's write that A's undo (lower `ts`) killed",
             steps: vec![Write { by: 0, t: 1, op: 18, k: 1, v: 6 }, Send { from: 0, to: 1, back: 0 }, Undo { by: 0, back: 0 }, Compact { by: 1, t: 0, op: 18 }, Write { by: 0, t: 0, op: 18, k: 0, v: 5 }],
             orders: None,
         },
         Scenario {
             name: "purge-on-replace writes of one ts",
-            spec: "spec/history.md §8, spec/crdt.md §4.8",
+            spec: "spec/history.md §4, spec/crdt.md §4.8",
             source: "order harness, shrunk: two purge-on-replace writes with one `ts`, the later by commit ID wins; its author lowered",
             steps: vec![Write { by: 2, t: 4, op: 18, k: 2, v: 4 }, Write { by: 1, t: 6, op: 18, k: 1, v: 4 }, Lower { by: 0, t: 4, holder: 2, at: 3, to_read: false }],
             orders: None,
         },
         Scenario {
             name: "purge-on-replace body whose own write turns invalid",
-            spec: "spec/history.md §8",
+            spec: "spec/history.md §4",
             source: "order harness, shrunk: a purge-on-replace body (bound 30 min) whose own write turns invalid, the bound passed",
             steps: vec![Lower { by: 0, t: 7, holder: 1, at: 5, to_read: true }, Write { by: 1, t: 5, op: 17, k: 0, v: 1 }, Write { by: 0, t: 5, op: 17, k: 0, v: 5 }, Advance { who: None, ms: 5183786 }],
             orders: None,

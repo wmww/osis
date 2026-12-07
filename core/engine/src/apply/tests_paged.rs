@@ -704,7 +704,7 @@ fn heard_on(w: &mut World, a: &Ak) -> std::collections::BTreeSet<CommitId> {
 /// Node 0 puts key `k` in `big`, then a second entry of `k` beside it (a concurrent put's
 /// shape); node 1, holding only the first, removes `k`: a removal of the first entry alone. Node
 /// 3 gets all three, joined in pieces or whole: the first is told leaving history an hour after
-/// the removal, the second never (it still wins, spec/history.md §3), though the removal's join
+/// the removal, the second never (it still wins, spec/history.md §1), though the removal's join
 /// took the first entry's keyed record, and with it key `k`, out of the records it reaches
 /// (`Fragment::reach_after`).
 #[test]
@@ -736,7 +736,7 @@ fn removal_of_one_entry_of_a_key_kills_it_alone() {
 
 /// Node 3 holds node 0's entry; node 1 overwrites it, ten minutes later node 2, holding that,
 /// overwrites it again; node 3 gets the two overwrites in either order. The entry was replaced
-/// by node 1's write (spec/history.md §3), so in either order it is judged replaced then and is
+/// by node 1's write (spec/history.md §1 Replaced at), so in either order it is judged replaced then and is
 /// told leaving history an hour after it, never earlier and alike in either order (its row is
 /// its replaced-at: notes/engine-retention-dating.md Rows).
 #[test]

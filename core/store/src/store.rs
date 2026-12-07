@@ -16,7 +16,7 @@ use osis_base::{Ak, BlobId, CommitId, Tid};
 use osis_crypto::CryptoRngCore;
 
 /// Whether an overwrite or removal must make the previous bytes unrecoverable once committed
-/// (spec/history.md §5). `Yes` rotates the key path to a fresh root at commit.
+/// (spec/history.md §8 Dropping a body). `Yes` rotates the key path to a fresh root at commit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shred {
     No,

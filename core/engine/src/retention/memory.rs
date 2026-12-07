@@ -190,7 +190,7 @@ pub(crate) fn drop_covered(tx: &mut Tx<'_>, aspects: &BTreeSet<(Tid, Ak)>, keep:
                     if !super::snapshot::drops_under(tx, s, &c, tid, ak)? {
                         continue;
                     }
-                    // kept history stays to its keep bound (spec/history.md §3)
+                    // kept history stays to its keep bound (spec/history.md §4)
                     if super::bounds::part_keep(tx, &c, tid, ak)? > tx.now().0 {
                         break;
                     }
@@ -230,7 +230,7 @@ fn plain_memory(m: &crate::engine::Meta) -> bool {
 }
 
 /// Whether held part `ai` of plain memory commit `c` expires, keeps no history (a keep bound
-/// only limits drops, spec/history.md §1), carries no reset and is superseded by a valid held part
+/// only limits drops, spec/history.md §4), carries no reset and is superseded by a valid held part
 /// of another plain memory commit of its author on the aspect (`supersedes`): that superseder.
 /// Judged by the two parts alone, whatever else either commit holds.
 fn superseder(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<CommitId>> {

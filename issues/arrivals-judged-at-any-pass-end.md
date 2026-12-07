@@ -1,5 +1,5 @@
 # Arrivals are judged at any complete pass's end, not the one that brought them
-> Summary: `Engine::settle_needs` judges every arrival noted since the last pass end (`Core::pass_due`, one set) whenever any complete pass ends, while spec/history.md §10 judges an arrival when the pass that brought it ends. A unit's pass ending at once (no source to wait for, spec/sync-status.md §1) mid-stream drops what a later message of that stream would have made needed or whole: content waiting Outside a thing whose grant comes next is dropped as never received and fetched again.
+> Summary: `Engine::settle_needs` judges every arrival noted since the last pass end (`Core::pass_due`, one set) whenever any complete pass ends, while spec/history.md §12 judges an arrival when the pass that brought it ends. A unit's pass ending at once (no source to wait for, spec/sync-status.md §1) mid-stream drops what a later message of that stream would have made needed or whole: content waiting Outside a thing whose grant comes next is dropped as never received and fetched again.
 > Priority: low
 > Tags: engine, sync
 

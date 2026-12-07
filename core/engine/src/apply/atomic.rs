@@ -50,7 +50,7 @@ pub(crate) fn note_carried(core: &mut Core, tid: &Tid, ak: &Ak, id: &CommitId, c
 }
 
 /// Forgets snapshot `id` of `(tid, ak)` when its body drops: its index entry is derived from
-/// the body (spec/history.md §5), which a rebuild cannot read.
+/// the body (spec/history.md §8), which a rebuild cannot read.
 pub(crate) fn forget_snapshot(core: &mut Core, tid: &Tid, ak: &Ak, id: &CommitId) {
     let k = (*tid, ak.clone());
     if let Some(mut v) = core.ix.snapshots.get(&k).cloned()

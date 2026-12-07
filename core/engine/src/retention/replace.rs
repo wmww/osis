@@ -113,7 +113,7 @@ fn replaced_read(tx: &mut Tx<'_>, c: &CommitId, ai: usize, tid: &Tid, ak: &Ak) -
 
 /// Judges the purge-on-replace bodies of the aspects marked this transaction (`Core::none_due`):
 /// a writer covers what is replaced and uncovered (one snapshot per aspect), then every covered
-/// one drops (spec/history.md §5). Either class: an ephemeral aspect's cover is a memory snapshot,
+/// one drops (spec/history.md §4). Either class: an ephemeral aspect's cover is a memory snapshot,
 /// and its replaced bodies drop under any writer's cover, their author's own included (no
 /// promise keeps them; notes/ephemeral.md (Own bodies under own covers) is for bodies nothing
 /// purges), a commit so spent forgotten (`memory::forget_if_spent`).
@@ -218,7 +218,7 @@ pub(crate) fn settle_none(tx: &mut Tx<'_>) -> Result<()> {
                 continue;
             }
             // kept while in history (a dated replacement ahead of the clock too), and a commit
-            // carrying a purge request keeps its blobs to the floor (spec/history.md §3): judged
+            // carrying a purge request keeps its blobs to the floor (spec/history.md §4): judged
             // again then; out of history any writer's cover drops it (as `Engine::drop_from`)
             let now = tx.now().0;
             let floor = super::bounds::part_keep(tx, &c, &tid, &ak)?;

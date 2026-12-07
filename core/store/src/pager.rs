@@ -1430,7 +1430,7 @@ mod tests {
         assert!(!found.iter().any(|f| f.plain.windows(11).any(|w| w == b"MARK-secret")));
     }
 
-    // spec/history.md §1; notes/local-store.md, Key tree: a unit spilled, written again and
+    // spec/history.md §8 Dropping a body; notes/local-store.md, Key tree: a unit spilled, written again and
     // deleted leaves no row at commit.
     #[test]
     fn spilled_rewritten_deleted_unit_leaves_no_row() {

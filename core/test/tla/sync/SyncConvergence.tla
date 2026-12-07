@@ -258,7 +258,7 @@ AdvReplay(b) == /\ b \in stamped /\ b \notin atStore /\ b \notin tomb /\ ~Expire
 \* Snapshot writes are optional (unfair) except when due: spec/sync-compaction.md §1 "a right
 \* holder that must delete a body with live writes and finds no such entry
 \* logs a covering snapshot first when it may write the aspect" (none while
-\* it holds a blob that will carry them, its rewrite); spec/history.md §5
+\* it holds a blob that will carry them, its rewrite); spec/history.md §4
 \* purge on replace: a writer holding a replaced body under it with no cover owes one;
 \* "A writer that, after applying [a purge], holds no covering snapshot of the
 \* aspect under a unit it writes re-snapshots there".

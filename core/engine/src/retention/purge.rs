@@ -661,7 +661,7 @@ pub(crate) fn rejudge_carried(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, changed: &mut
 
 /// Applies request `pc` to held delta `(c, ai)` if it stands: its writes go, its body and
 /// every held body carrying them are held as their leftovers (node-sync re-snapshots where no
-/// covering snapshot is left, spec/history.md §5, `apply_request`). Whether it stood.
+/// covering snapshot is left, spec/history.md §8, `apply_request`). Whether it stood.
 pub(super) fn purge_one(tx: &mut Tx<'_>, pc: &CommitId, c: &CommitId, ai: usize, changed: &mut BTreeSet<(Tid, Ak)>) -> Result<bool> {
     let (Some(p), Some(m)) = (tx.core.ix.commits.get(pc), tx.core.ix.commits.get(c)) else { return Ok(false) };
     let Some(a) = m.header.aspects.get(ai) else { return Ok(false) };
@@ -677,7 +677,7 @@ pub(super) fn purge_one(tx: &mut Tx<'_>, pc: &CommitId, c: &CommitId, ai: usize,
         tx.txn.put_local(&records::named_permanent_key(pc, &a.tid), &[], Shred::No)?;
     }
     // every held body carrying the purged values, snapshots included, is stripped of them by the
-    // rebuild this runs (`apply::rebuild`, spec/history.md §5)
+    // rebuild this runs (`apply::rebuild`, spec/history.md §8)
     hold_gone(tx, c, ai, true, changed)?;
     // one dropped as covered, its blobs keeping it, has them as local copies: they drop it too
     // (spec/history.md §8 Dropping a body), for good (`Dropped::strips`)

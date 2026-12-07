@@ -2199,7 +2199,7 @@ fn settle(played: &Played, p: &mut Peer, drops: Option<&std::cell::RefCell<crate
 
 /// A delivery's end (`each` after each step): a late-parts delivery reexamines, then what is due
 /// runs and the pass ends (`Engine::settle_needs`), as a node runs it before every read (a purge request's floor passing judges its
-/// purge-on-replace bodies again, spec/history.md §8). Then the wakes have missed nothing a full
+/// purge-on-replace bodies again, spec/history.md §4). Then the wakes have missed nothing a full
 /// scan of the pending commits would apply: checked once a delivery, at its end, where a wake lost
 /// on the way shows unless a later wake made it up (a scan after every ingest cost a quarter of
 /// `held_set_decides_plain`).

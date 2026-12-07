@@ -434,7 +434,7 @@ pub fn history(seed: u64, n: usize) -> Held {
         let content = c.kind == CommitKind::Content;
         commits.push(c);
         // a writer applying a kill of a purge-on-replace body it holds covers it in that transaction
-        // (spec/history.md §5): the author does so most of the time (a lapse leaves it to others)
+        // (spec/history.md §4): the author does so most of the time (a lapse leaves it to others)
         if content && r.chance(80) {
             let h = Held { now: w, me: author, records: RECORDS.to_vec(), commits: commits.clone(), dots: vec![] };
             let o = evaluate(&h);

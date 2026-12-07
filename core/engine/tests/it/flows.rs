@@ -1832,7 +1832,7 @@ fn frontier_lists_commit_ids() {
     assert!(!e.is_empty() && e.iter().all(|c| f.commits.contains(c)), "by ID: {f:?}");
 }
 
-// spec/permissions.md §5.1 (frontier; a commit is listed whether a still holds its body, dropped it or compacted it), spec/history.md §2 (each replaced one kept `ROLE_KEEP` after replaced): M leaves t twice
+// spec/permissions.md §5.1 (frontier; a commit is listed whether a still holds its body, dropped it or compacted it), spec/history.md §2 (each replaced one with a keep at least (§4) of `ROLE_KEEP` after replaced): M leaves t twice
 // by self-removal, and admin X rotates t after each. Alice snapshots `secrets.0` and `keys.0`,
 // covering both rotations. Removing X, she lists X's first rotation (its keysets replaced inside
 // `ROLE_KEEP`), so it stays valid; the second, live and covered, is left out.
@@ -2686,7 +2686,7 @@ fn move_by_grant_then_remove() {
     assert_eq!(sealed_write(&mut lp, 1, t, "shared"), BTreeSet::from([0]));
 }
 
-// spec/history.md §1: a request names earlier deltas: one stamped before the named commit, as a
+// spec/history.md §8: a request names earlier deltas: one stamped before the named commit, as a
 // removed admin's backdated request would be, drops nothing and shows no purge.
 #[test]
 fn a_purge_stamped_before_the_named_commit_names_nothing() {

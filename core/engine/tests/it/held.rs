@@ -856,7 +856,7 @@ pub(crate) fn compare(e: &mut Engine, hist: &History, cov: &mut Coverage, drops:
                 continue;
             }
             // purge on replace promises the content gone once a right holder's snapshot covers
-            // it (spec/history.md §5), a held body nothing reads, like P3's: the model's forced
+            // it (spec/history.md §4), a held body nothing reads, like P3's: the model's forced
             // fate (it names a right holder's cover when one covers)
             if matches!(p.body, hm::Body::Held(_)) && o.under_purge.contains(&(c.id, i)) && matches!(o.fates.get(&(c.id, i)), Some(hm::Fate::MustDrop(hm::DropWhy::Covered { .. }))) {
                 diffs.push(("holds a covered purge-on-replace body".into(), differ(format!("commit {id:?} (#{}) on {t:?} {}: the node holds its body, a held right holder's snapshot covers it", c.id, a.as_str()), &[p.thing])));

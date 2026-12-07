@@ -469,7 +469,7 @@ fn purge_of_a_waiting_part_reads_alike() {
     assert!(reads.iter().all(|r| *r == reads[0]), "{reads:?}");
 }
 
-// spec/history.md §2, spec/overview.md (Determinism): commit `c` writes `t` (reg, list) and `t2`;
+// spec/history.md §8, spec/overview.md (Determinism): commit `c` writes `t` (reg, list) and `t2`;
 // node 1 gets `c` as two copies (one without the list part, one of it alone, as blobs of two purge-by
 // classes would bring it), each applying at once. A purge request naming the reg part, in every
 // order: the node holds `t` as its author does. (A part waiting aside when its purge
@@ -572,7 +572,7 @@ fn stripped_delta_goes_with_its_part_past_expiry() {
     assert!(!recoverable(&mut lp.peers[1], b"SECRET-R5b"));
 }
 
-// spec/commits.md §4, spec/history.md §9, spec/history.md §9, spec/crdt.md §4.7: a commit past its expiry, every part of it (one
+// spec/commits.md §4, spec/history.md §9, spec/crdt.md §4.7: a commit past its expiry, every part of it (one
 // expiry per commit), given with a true part and a relay's junk (a stripped slot) and without its
 // third part: nothing waits for it, so it applies at once, and the true part is gone: the older value reads, as at a
 // node that held the commit before T.

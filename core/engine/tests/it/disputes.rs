@@ -368,7 +368,7 @@ fn a_removed_partys_grant_the_removal_does_not_list_falls_where_it_was_held() {
     assert_eq!(roles(&lp, 0), roles(&lp, 2), "H, having received L's grant from W, reads alike");
 }
 
-// spec/sync-set.md §3 Release, spec/history.md §12 A released thing and Invalid,
+// spec/sync-set.md §3 Release, spec/history.md §12 A released thing, §10 Invalid,
 // spec/sync-judgement.md §3 Dropped bodies: `a`, past its backdated removal of `b`, mints Y with
 // admin `t` (the strong to Y on `t`'s `holds.0` and Y's record in one commit) and writes Y's content.
 // Peer 3, given `b`'s removal first, sides with `b`: `a`'s writes are invalid, the pass ends and Y,
@@ -489,7 +489,7 @@ fn content_dropped_as_not_carried_comes_back_with_a_minting_valid_again() {
     assert_eq!(e3.get(&y, &ak("t:tags.0")).unwrap(), Some(tags), "D");
 }
 
-// spec/history.md §10 Invalid, What a held thing needs: a part dropped while invalid and made
+// spec/history.md §10 Invalid, §12 What a held thing needs: a part dropped while invalid and made
 // valid again (missing, to fetch) that turns invalid again before it arrives is dropped as
 // invalid, as one held throughout: neither held nor missing. `a`, past its backdated removal of
 // `b`, mints Y with the strong on `t`'s `holds.0`. Peer 3 takes `a`'s side, then `b`'s again
@@ -525,7 +525,7 @@ fn a_part_missing_again_that_turns_invalid_drops_as_invalid() {
     assert_eq!(f.lp.peers[3].engine.roster(&y), f.lp.peers[2].engine.roster(&y));
 }
 
-// spec/history.md §10 Invalid, spec/history.md §10 Invalid deltas: a part never received that a
+// spec/history.md §10 Invalid: a part never received that a
 // node judges invalid is dropped as invalid with no body, not fetched; valid again (the other side
 // taken) it counts as never received, is fetched and applies. `a`, past its backdated removal of
 // `b`, writes two aspects of `t` in one commit; peer 3, on `b`'s side, receives one part only;
