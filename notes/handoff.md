@@ -5,7 +5,6 @@
 Winding down at Tess's request: running jobs finish and get their reviews; nothing new starts until she checks in.
 
 ## In flight (each gets its reviewer when it lands)
-- `davit-stub-claim-review`: review and gate of 88500acbfe (a stub followed for Head and claims; re-ask Head on holder change; forget place when class rises from stub).
 - `davit-reader-boxing-build`: reader boxing and the Stranded relay as modelled (23bbee6f0f; the two limits on reader boxes are rule shape, decided by Davit).
 - `davit-snapshot-3`: snapshot reads piece 3 (persistent index state on imbl; journals and undo log deleted; memory per commit measured). Delete remote branch `davit-snapshot-reads` once it lands.
 - `davit-conv-rows-review`: streams half reviewed and landed (0d4ca06592); follow-up running: a row-only entry must be told not held (event 4) so held-elsewhere never counts a body the peer lacks. New issues: class-change-keeps-old-class-position, first-sync-lost-mid-fetch.
