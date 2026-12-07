@@ -232,6 +232,24 @@ fn quiet_waits_out_a_pass_begun_while_it_waits() {
     assert!(!w.passes_under_way(), "a pass under way at quiet");
 }
 
+// spec/permissions.md §4 (Public key record: every holder on a thing's roster goes under its
+// unit), spec/sync-set.md §2 (Node closure; Stubs): node 0 makes things 0 and 1, gives thing 1
+// sync on thing 0 and the public sync on thing 0, and node 2's account sync on thing 1, telling
+// no one; node 2 holds both by strongs. Keeping thing 0 unread, it takes thing 1's record as a
+// holder's, so its strong and grant make it keep thing 1 unread. The oracle gives an account the
+// record of each holder on the roster of what it reads or keeps unread (failed: it knew thing 1's
+// record only by a want's answer, none here, and counted node 2's entries under thing 1 as held
+// for nothing).
+#[test]
+fn a_holder_on_a_kept_things_roster_is_known_by_its_record() {
+    use crate::harness::script::*;
+    let script = [New(0), New(0), Rotate(0, 1), Give(0, 0, Holder::Thing(1), Syncs), Give(0, 0, Holder::Public, Syncs), Give(0, 1, Holder::Node(2), Syncs), Strong(2, None, 0), Strong(2, None, 1)];
+    let mut w = holds_on(0, 3, 3, &script, String::new(), false);
+    let t = w.history.things[1].0;
+    let set = w.engine(2).sync_set().expect("sync set");
+    assert_eq!(set.ids.get(&osis_engine::sync::Unit::kept(t)), Some(&osis_engine::sync::Holding::Unread), "node 2 keeps thing 1 unread");
+}
+
 // spec: none (test harness: a write's outcome is unknown only when its store fails): node 3,
 // paired to node 0's account, removes node 2 before it holds the account's roles: the removal is
 // refused, and node 2 is of the account still (`history::unpair`), reading what node 3 makes.
