@@ -15,4 +15,3 @@ osis-sync/first::what_a_reader_fetches_and_drops_does_not_grow - issues/kept-uni
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=390855387599,OSIS_SYNC_SEEDS=1 issues/differential-classes.md sync set holds thing \d+ as None, the model Some\(Stub\)
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=11232036507,OSIS_SYNC_SEEDS=1 issues/differential-classes.md paired by node \d+, holds no role on its account at quiet
 osis-sync/deposits::a_store_on_a_fork_is_moved_past_its_removal - issues/fork-removal-unserved.md removed, node 1 holds nothing of S
-osis-cli/cli::watch_initial_not_counted_plan_cli_4 - issues/cli-watch-timeout-races-initial.md left: 0\s+right: 2
