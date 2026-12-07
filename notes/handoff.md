@@ -4,7 +4,7 @@
 ## In flight
 - `davit-known`: main's known failures, by cause (fork causes skipped).
 - `davit-forks-principle`: fork design from first principles → a note `forks-principle` (not landed yet).
-- `davit-spec-tools-review`: review and gate of spec rewrite piece 0 (landed: remap tool, test-name tails stripped).
+- `davit-spec-skeleton`: spec rewrite piece 1 (TLA shorthand citations, overview, empty new files, terms trimmed; forks a placeholder).
 - `davit-testopt`: gate and default suite cheaper (fork tests left alone).
 
 ## Pending
