@@ -1,4 +1,4 @@
-//! The rotation property (spec/crypto.md §4, spec/permissions.md §2-§3), on one generator: no
+//! The rotation property (spec/crypto.md §4 Rotation duties, spec/permissions.md §2-§3), on one generator: no
 //! departed holder reads later content, and every holder ends reading everything. A history
 //! mixes forks (rotations on stale states, leaving holders out), departures (removals,
 //! lowerings, `until`s finalized, self-removals forging what a writer can), vandals (a rotation
@@ -330,7 +330,7 @@ impl Run {
                         // self-removal): rule 1 judges who encrypts under it after
                         let below: BTreeSet<usize> = (0..N).filter(|d| *d != i && !access_at(self, i, *d, t, r, after) && !via.iter().any(|(m, _)| access_at(self, i, *d, *m, r, after))).collect();
                         // a rotator lacking the secret of the keyset it seals a boxed thing at
-                        // judges it by order alone (spec/crypto.md §4, the limit for an epoch whose
+                        // judges it by order alone (spec/crypto.md §4 Blocked, the limit for an epoch whose
                         // secret the node lacks): a departed peer may open the epoch by that box
                         // where order allows it (`excused`)
                         let blind: BTreeSet<(Tid, Epoch)> = via.iter().copied().filter(|(m, k)| !self.ever[i].contains(&(*m, r, *k))).collect();
@@ -368,7 +368,7 @@ impl Run {
 
     /// Whether a box to holder `m` at keyset `k` of role `r`, sealed by a rotator lacking
     /// `k`'s secret and holding the commits `held`, is one departed peer `d` may open by spec/crypto.md
-    /// §4, read from the history at `o`. Seal leaves `m` out where `k`'s
+    /// §4 Sealing, read from the history at `o`. Seal leaves `m` out where `k`'s
     /// rotation boxes a keyset of a holder of `m` that a keyset the rotator held
     /// supersedes (Stale), so a departure below `m` reaches the box only until such a keyset
     /// does (Holders: a departure from a holder of M reaches M's sealing only by
@@ -811,7 +811,7 @@ fn check(run: &mut Run, seed: u64, rotated: bool) {
             // every holder at r agrees on the current epochs, each established by the mint admin;
             // a node holding none of r's secrets reads supersession from keysets alone, without
             // the history boxes (spec/crypto.md §4, Supersedes), so may count more
-            // a holder of only sync reads nothing, so holds no secret (spec/permissions.md §3)
+            // a holder of only sync reads nothing, so holds no secret (spec/permissions.md §3 Lost access)
             let holds = r.max(Role::Read);
             for &(p, _) in direct.iter().filter(|x| x.1 >= holds) {
                 assert!(at_o.iter().all(|x| ep(o).is_established(x)), "seed {seed}: {t:?} {r:?}: the mint admin counts current {at_o:?}, not all established there");
@@ -1076,7 +1076,7 @@ fn replay(s: u64) -> String {
     format!("OSIS_ROTATION_START={s} OSIS_ROTATION_SEEDS=1 cargo test -p osis-engine --lib -- --ignored --exact rotation::tests_property::rotation_holds_large")
 }
 
-// spec/crypto.md §4, spec/permissions.md §2-§3: no departed holder reads later content, every
+// spec/crypto.md §4 Blocked, spec/permissions.md §2-§3: no departed holder reads later content, every
 // holder ends reading everything (module doc). The quick size (a property): seeds 0..8 (every emphasis twice), no
 // environment, a covering set (every shape).
 #[test]

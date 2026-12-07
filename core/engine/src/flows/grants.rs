@@ -1,4 +1,4 @@
-//! Grant writes (spec/permissions.md §2, §3, spec/validity.md §1.7 Frontier, §1.8 The list): grants with the grantee's boxes, changes,
+//! Grant writes (spec/permissions.md §2, §3 Sealing, spec/validity.md §1.7 Frontier, §1.8 The list): grants with the grantee's boxes, changes,
 //! removals and lowerings carrying the target's rotation, may-grant grants and self-removals,
 //! the frontier (spec/crypto.md §5).
 
@@ -53,7 +53,7 @@ pub enum History {
 
 /// A grant or a raise of `holder`'s grant on `target` by `who` (its node thing, or a held link key
 /// signing), with the grantee's boxes for every granted role at each current epoch
-/// (spec/crypto.md §4). An admin's grant, or a may-grant grant (spec/permissions.md §2.3) where
+/// (spec/crypto.md §4 Sealing). An admin's grant, or a may-grant grant (spec/permissions.md §2.3) where
 /// `who`'s effective may-grant allows it and the holder has no current grant. `leave`: the signer's
 /// own grant removed in the same commit (a single-use redemption, spec/links.md §1 Single use).
 /// `frontier`: the one a grant that audits carries (`Engine::grant_signed_then`). `history`:
@@ -78,7 +78,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
     let may_grant = tx.core.timelines().get(&target).and_then(|tl| tl.may_grant(&who, &target, At::now(ts)));
     // below the holder's grant for keys (one past its `until` included, still in the state) a
     // grant would be the holder's departure, whose rotation it does not carry (spec/permissions.md
-    // §3): a lowering makes it
+    // §3 Rotation duties): a lowering makes it
     let below = tx.core.timelines().get(&target).is_some_and(|tl| rotation::key_role(tl.edges_at(None).get(&holder, &target)) > Some(grant.role));
     if admin && below {
         return Err(Error::Misuse("a grant below the holder's grant lowers it (use lower)"));
@@ -120,7 +120,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
     rotation::ensure_rotated_but(tx, who, target, &[holder], &BTreeSet::new(), &mut done)?;
     let epochs = tx.core.epochs(&target).ok_or(Error::Misuse("no secrets held for the target"))?;
     let keyless = rotation::grant_keyless(tx.core, &target, &holder);
-    // a holder is boxed at the keyset Seal gives, per role (spec/crypto.md §4); one whose
+    // a holder is boxed at the keyset Seal gives, per role (spec/crypto.md §4 Sealing); one whose
     // grant would close a key cycle is keyless and boxed nothing; one this node can seal to no
     // keyset is left out, and re-sealed once its keys are reported (spec/crypto.md §4 Reported)
     let rcpt = match keyless {
@@ -134,7 +134,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
     };
     // the roles it leaves the holder out of record why, as a rotation's keysets do
     // (spec/crypto.md §4 Left out): the holder's keysets blocked here, with their causes. A
-    // record needs write (spec/permissions.md §3): a may-grant grant by a reader records nothing,
+    // record needs write (spec/permissions.md §3 Sealing): a may-grant grant by a reader records nothing,
     // and its epochs, leaving the holder out unrecorded, are blocked where a departure is known
     let mut out = osis_keys::LeftOut::new();
     if !keyless && !holder.is_public() && role >= Some(Role::Write) {
@@ -288,7 +288,7 @@ pub(crate) fn removal(tx: &Tx<'_>, m: &mut Mutation, target: Tid, holder: impl I
 
 /// A removal or lowering (or a self-removal) of `d.holder` on `target` by `who`: an explicit
 /// lowering carries the frontier and the target's rotation of the roles the holder left in the
-/// same commit (spec/permissions.md §3), after the cascade on the target, where `who` may rotate
+/// same commit (spec/permissions.md §3 Rotation duties), after the cascade on the target, where `who` may rotate
 /// those roles, else goes alone (its departure uncovered, the rotation due); no secret of the
 /// target is needed
 /// (the rotation supersedes every current epoch, held or not; a holder of one it lacks adds it
@@ -344,7 +344,7 @@ pub(crate) fn lower_in(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, d: &Lo
     let mut roles = BTreeSet::new();
     let mut departs = rotation::Departs::No;
     let mut skip = Vec::new();
-    // departures for keys: roles with `until` disregarded (spec/crypto.md §4), so a removal of an
+    // departures for keys: roles with `until` disregarded (spec/crypto.md §4 Departures and covering), so a removal of an
     // grant past its `until` is the departure and rotates
     let new_role = rotation::key_role(new_p.as_ref());
     let mut left: BTreeSet<Role> = BTreeSet::new();
@@ -362,7 +362,7 @@ pub(crate) fn lower_in(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, d: &Lo
             pending.push(dep);
         }
     }
-    // the mint admin's departure (spec/permissions.md §3): derived epochs of the roles it left stop
+    // the mint admin's departure (spec/permissions.md §3 Derived and boxed roles): derived epochs of the roles it left stop
     // being current, and the roles it left rotate random
     if removing.iter().any(|x| tx.core.mint_admin(&target) == Some(*x)) {
         tx.random.push(target);
@@ -614,7 +614,7 @@ impl Engine {
 
     /// The role for keys of `holder`'s grant on `target` in the state (one past its `until`
     /// included): a grant below it would be the holder's departure, which only a lowering makes
-    /// (spec/permissions.md §3).
+    /// (spec/permissions.md §3 Rotation duties).
     pub fn key_role(&self, target: &Tid, holder: &Tid) -> Option<Role> {
         rotation::key_role(self.core.timelines().get(target)?.edges_at(None).get(holder, target))
     }
@@ -649,7 +649,7 @@ impl Engine {
         Ok((Some(osis_perm::Frontier::new(f.commits)), named.into_iter().collect()))
     }
 
-    /// Lowers or removes `d.holder`'s grant on `target` (spec/permissions.md §2, §3, spec/validity.md §1): an
+    /// Lowers or removes `d.holder`'s grant on `target` (spec/permissions.md §2, §3 Rotation duties, spec/validity.md §1): an
     /// explicit lowering by an admin (with the frontier of what this node had received of the
     /// lowered nodes), or a
     /// self-removal. The rotation of the roles the holder left goes in the same commit (while Seal

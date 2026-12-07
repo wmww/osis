@@ -1,4 +1,4 @@
-//! Holders (spec/crypto.md §4): the keyset a box to a holder is sealed to (Seal),
+//! Holders (spec/crypto.md §4 Sealing): the keyset a box to a holder is sealed to (Seal),
 //! when such a box is stale (Stale), and key access over grants for keys (no key cycles; tainted
 //! keysets and the knowing re-key). Pure functions of what a node holds; the engine gathers
 //! their inputs. Nothing here looks at departures from a holder or below it: those reach

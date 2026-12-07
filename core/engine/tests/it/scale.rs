@@ -576,7 +576,7 @@ fn roster_removal(n: usize) -> (u64, usize, u64) {
     (total, r.secrets.boxes.len(), w.io.written_bytes)
 }
 
-// notes/test-scale.md, Scale: direct rosters hold thousands of holders; spec/crypto.md §4: a
+// notes/test-scale.md, Scale: direct rosters hold thousands of holders; spec/crypto.md §4 Sealing: a
 // rotation boxes each remaining role secret to each holder. A removal from a roster of n and
 // 10n writers (read and write rotated): the rotation commit is linear in holders, at most
 // 3000 B per remaining holder past a fixed 4 KiB (notes/chat.md: 2.7 KB); one more `secrets.0` entry afterwards

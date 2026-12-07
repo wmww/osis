@@ -1,4 +1,4 @@
-//! Rotations (spec/permissions.md §3, spec/crypto.md §4): when one is due (`rotation_due`:
+//! Rotations (spec/permissions.md §3 Rotation duties, spec/crypto.md §4 Rotation duties): when one is due (`rotation_due`:
 //! departures from the thing not covered, by any current epoch; stale
 //! boxes to holders; holders boxed through a keyless grant; an epoch no rotator can
 //! re-seal), the cascade
@@ -98,7 +98,7 @@ pub fn blocked_roles_of(tx: &mut Tx<'_>, who: &Tid, a: &Tid, walk: Walk) -> Resu
 /// rotators learn of the staleness. Only epochs whose secret this node holds are
 /// walked past (it reads that thing's units, so it learns the thing's next keyset and re-seals
 /// it), and only other parties' departures count (`others`); an epoch whose secret it lacks is
-/// judged by order and its stale boxes alone, its boxes not followed (spec/crypto.md §4).
+/// judged by order and its stale boxes alone, its boxes not followed (spec/crypto.md §4 Blocked).
 ///
 /// A joint box (several keysets) is judged as a whole: blocked by a departure only when every
 /// keyset it names is (it opens only for a holder of every one, so for no party, alone or pooled
@@ -319,7 +319,7 @@ pub(crate) enum Due {
 /// and `who` withdraws it, when a current read epoch's floor is below a holder's
 /// (`floors::low_floor_due`), or when the pass's thing leaves holder `a` out at a current
 /// keyset of `a` (`members::rekey_due`). A fork alone is due nothing else: it stands until the role next
-/// rotates (spec/crypto.md §4). No secret of the role is needed; the commit must be
+/// rotates (spec/crypto.md §4 Boxes). No secret of the role is needed; the commit must be
 /// `wrappable`, else the rotation waits for a re-seal. A memo (`Core::rotations_due`): every
 /// cascade (`rotate_below`) asks it of each thing below the one it enters, so a chain of n
 /// things made one by one would judge n² of them afresh.
@@ -339,7 +339,7 @@ fn rotation_due_now(tx: &mut Tx<'_>, who: &Tid, a: &Tid, mode: Due, kept: &BTree
     let mut out = BTreeSet::new();
     // a derived epoch the record grant no longer stands at (the mint admin's departure from the
     // role, spec/crypto.md §4 Covers): not current, and nothing covers it; the role rotates
-    // random (spec/permissions.md §3)
+    // random (spec/permissions.md §3 Derived and boxed roles)
     let lapsed = |r: Role| !epochs.role(r).lapsed().is_empty();
     // a derived role is due nothing (spec/crypto.md §4 Derived epochs): every holder holds it
     // through M, so a departure from it makes it boxed or is M's, and its epochs move with M's
@@ -394,7 +394,7 @@ fn rotation_due_now(tx: &mut Tx<'_>, who: &Tid, a: &Tid, mode: Due, kept: &BTree
 }
 
 /// Whether current epoch `e` of role `r` of `a`, whose secret this node lacks, is orphaned
-/// (spec/crypto.md §4): it boxes no holder of `a` that may rotate `r`, so no node
+/// (spec/crypto.md §4 Rotation duties): it boxes no holder of `a` that may rotate `r`, so no node
 /// can re-seal a holder it leaves out (a re-seal needs both). Judged from the state.
 fn orphaned(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &osis_crypto::Epoch) -> Result<bool> {
     let secrets = secrets_in(tx, a)?;
@@ -571,7 +571,7 @@ fn given(core: &Core, a: &Tid, r: Role) -> bool {
     core.boxes_role(a, r) || core.ix.secrets.get(a).is_some_and(|e| e.role(r).epochs().any(|(_, i)| i.rotations.values().any(|l| l.frozen.is_none()) || !i.snapshots.is_empty()))
 }
 
-/// Records a rotation this node made (spec/crypto.md §4: its own epochs are established).
+/// Records a rotation this node made (spec/crypto.md §4 Established and current: its own epochs are established).
 pub(crate) fn record(tx: &mut Tx<'_>, a: Tid, rot: &Rotation) -> Result<()> {
     tx.core.touch();
     // derived epochs from its mint admin's, with what an invalid rotation gave it for reading
@@ -579,7 +579,7 @@ pub(crate) fn record(tx: &mut Tx<'_>, a: Tid, rot: &Rotation) -> Result<()> {
     tx.core.ix.secrets.insert(a, base.into_record());
     let e = tx.core.ix.secrets.entry_or_default(a);
     rot.record(e);
-    // the history boxes the new secrets open (spec/crypto.md §4), as a rebuild reads them
+    // the history boxes the new secrets open (spec/crypto.md §4 History), as a rebuild reads them
     crate::apply::observe_state(tx, &a, &flows::ak("secrets.0")?)?;
     Ok(())
 }
@@ -647,7 +647,7 @@ pub(crate) fn above(core: &Core, a: &Tid) -> Vec<Tid> {
 }
 
 /// Performs the rotations due on `a` before `who` (its node thing, or a link key it signs as)
-/// encrypts under its secrets (spec/permissions.md §3): first, depth-first, those of the holders
+/// encrypts under its secrets (spec/permissions.md §3 Sealing): first, depth-first, those of the holders
 /// of `a` with key access that `who` may rotate (boxing `a` to one is encrypting under
 /// its epoch, so its rotation due goes first and `a`'s boxes then name its new keyset), each
 /// once, then `a`'s (`rotation_due`). Each of those things first gets the finalize `who` may
@@ -822,7 +822,7 @@ pub(crate) fn set_actor(tx: &mut Tx<'_>, t: Tid, actor: bool, done: &mut Done) -
     Ok(())
 }
 
-/// Mints the thing of `rec` an actor (spec/permissions.md §3): its record goes in the rotation
+/// Mints the thing of `rec` an actor (spec/permissions.md §3 Epochs and keysets): its record goes in the rotation
 /// commit making it one, held here ahead of it. A thing minted with a key is minted so, its
 /// rotation from none signed by that key as it, its secrets random or, for a link key, `seed`'s
 /// (spec/crypto.md §3). Its tid.
@@ -850,7 +850,7 @@ fn actor_rot(tx: &mut Tx<'_>, t: Tid, rec: Option<osis_base::CreationRecord>, se
         crate::apply::atomic::learn_record(tx, r.clone())?;
     }
     // a thing minted with a key: its minting is its rotation from none, signed by the key as it
-    // (spec/permissions.md §3); it has no mint admin, nothing it derives from, nothing due
+    // (spec/permissions.md §3 Epochs and keysets); it has no mint admin, nothing it derives from, nothing due
     let key = rec.as_ref().and_then(osis_base::CreationRecord::key).is_some();
     let who = if key { t } else { tx.core.tid() };
     if !key && tx.core.role_now(&who, &t) != Some(Role::Admin) {
@@ -883,7 +883,7 @@ fn actor_rot(tx: &mut Tx<'_>, t: Tid, rec: Option<osis_base::CreationRecord>, se
     Ok((c, rot))
 }
 
-/// The re-seal trigger for `a` (spec/permissions.md §3): current holders for keys lacking a box
+/// The re-seal trigger for `a` (spec/permissions.md §3 Re-seal): current holders for keys lacking a box
 /// at a current epoch of a role this node may rotate, as `members::sealed` boxes them (none for
 /// a thing without key access or one Seal leaves out, until a keyset exists).
 ///
@@ -922,7 +922,7 @@ fn reseal_scan(tx: &mut Tx<'_>, a: &Tid) -> Result<Vec<(Tid, BTreeSet<Role>)>> {
         // holding the secret of an epoch the holder lacks a box at (`box_holder` boxes just
         // those held; a node may lack a fork's). Every re-seal adds a box until the forks end,
         // so the trigger settles.
-        // and only at an epoch the holder's floor allows (spec/crypto.md §4, the boxing rule)
+        // and only at an epoch the holder's floor allows (spec/crypto.md §4 Floors, the boxing rule)
         // and none at a derived epoch (spec/crypto.md §4 Derived epochs, Boxed: `reseal_missing`)
         let floor = floors::holder_floor(tx.core, a, &m);
         let mut keep: BTreeSet<Role> = roles.into_iter().filter(|r| may.contains(r) && osis_keys::reseal_missing(a, &secrets, &epochs, &m, *r).iter().any(|e| epochs.role(*r).secret(e).is_some() && epochs.role(*r).allows(e, floor))).collect();
@@ -953,13 +953,13 @@ pub(crate) enum Reseal {
     /// The trigger's (`pass_end`): at the current epochs the holder has no box at, whose
     /// secret this node holds; it replaces no box (`osis_keys::reseal_holder`).
     Missing,
-    /// A stranded report's ask (spec/permissions.md §3, §4): at every current epoch held,
+    /// A stranded report's ask (spec/permissions.md §3 Re-seal, §4): at every current epoch held,
     /// replacing the holder's boxes there, written only when a box differs from the one Seal
     /// gives now or is missing, so asking again changes nothing once met.
     Asked,
 }
 
-/// A re-seal of `holder` for `roles` of `a` (spec/permissions.md §3): its boxes at the current
+/// A re-seal of `holder` for `roles` of `a` (spec/permissions.md §3 Re-seal): its boxes at the current
 /// epochs `which` names, with history boxes, placed under the thing's units like any role commit (later removals reset its box entries: every
 /// node must hold them, or the removal waits for good), with the keyset commits it names.
 pub(crate) fn reseal_one(tx: &mut Tx<'_>, a: Tid, holder: Tid, roles: &BTreeSet<Role>, which: Reseal) -> Result<Done> {
@@ -1158,7 +1158,7 @@ fn opened_from(epochs: &ThingEpochs, secrets: &osis_schema::core_types::Secrets,
 
 impl Engine {
     /// Rotations due before this node next encrypts under `thing`'s secrets (spec/permissions.md
-    /// §3), performed now: unit_tids calls it before wrapping, stamping or boxing under the thing
+    /// §3 Rotation duties), performed now: unit_tids calls it before wrapping, stamping or boxing under the thing
     /// (or eagerly). Returns the commits written and the roles it still may not encrypt under.
     pub fn ensure_rotated(&mut self, thing: &Tid) -> Result<(Done, BTreeSet<Role>)> {
         let a = *thing;
@@ -1275,7 +1275,7 @@ impl Engine {
     /// commit on it received from elsewhere (`note_complete_pass`); nothing otherwise: the
     /// rotations of `thing` nothing waits for
     /// (`pass_end_rotations`: withdraws), the re-seals of
-    /// the holders the trigger names, the history its current epochs lack (spec/permissions.md §3,
+    /// the holders the trigger names, the history its current epochs lack (spec/permissions.md §3 Re-seal,
     /// spec/crypto.md §4 History box) and the snapshots a cut owes (spec/crypto.md §4, State at
     /// a cut).
     pub fn pass_end(&mut self, thing: &Tid) -> Result<Done> {

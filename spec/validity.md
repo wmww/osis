@@ -13,7 +13,7 @@
 The walk orders every held grant-class part, applies each where its path allows it, and lets a lowering drop the earlier parts resting on its hop that its list does not name.
 
 ### 1.1 Terms
-- **Grant-class parts**: grant writes (spec/permissions.md §2) and closing parts (spec/permissions.md §1.5 Close). The walk is one computation over every thing's grant-class parts. Every other role-class part (`secrets.0`, `keys.0`) is judged as content (§2), by the role its aspect needs (spec/permissions.md §1.1, §3).
+- **Grant-class parts**: grant writes (spec/permissions.md §2) and closing parts (spec/permissions.md §1.5 Close). The walk is one computation over every thing's grant-class parts. Every other role-class part (`secrets.0`, `keys.0`) is judged as content (§2), by the role its aspect needs (spec/permissions.md §1.1, §3 Boxes).
 - A grant write is **on** the grant (holder, target) it writes, a thing's or a key's: its **hop**.
 - A value **gives** at a `ts` its role, or none where its `until` is at or before that `ts`. It **lets grant** what it gives where that is admin or the value carries the may-grant flag, else nothing (spec/permissions.md §2.3 Path's may-grant).
 - **Rests on**: a grant-class part rests on each grant of its stated path, the key hop first (spec/permissions.md §1.4); a self-removal also on the hop it lowers.

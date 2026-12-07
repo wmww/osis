@@ -269,7 +269,7 @@ Opens(S) == LET T == S \cup UNION {ak[e].lists : e \in S} IN IF T = S THEN S ELS
 BoxedAll(e) == {S \in {ak[e].box} \cup {s.ks : s \in {s2 \in rs : s2.e = e}} : S # {}}
 XOpensVia(P(_)) == Opens({e \in 1..Len(ak) : \E S \in BoxedAll(e) : \A k \in S : ~mk[k].knows /\ P(k)})
 
-\* NoLeak (spec/crypto.md \S 4: the departed party opens A's epochs so sealed
+\* NoLeak (spec/crypto.md \S 4 Sealing: the departed party opens A's epochs so sealed
 \* only through a keyset of M made after c without knowing it): content written
 \* knowing c is opened by x through no box at keysets made before c, while c
 \* is valid; content under an epoch h holds (made without knowing its removal)

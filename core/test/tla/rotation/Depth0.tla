@@ -145,7 +145,7 @@ GNow(dn) == GAll \ {<<dp[2], dp[1]>> : dp \in {q \in dn : ActDep(q)}}
 \* from it may open; FALSE: they come along
 Late == FALSE
 \* pf: the keysets a rotation seals each holder at, read only by the
-\* rejected AsOf rule below (Stale reads boxes alone, spec/crypto.md \S 4)
+\* rejected AsOf rule below (Stale reads boxes alone, spec/crypto.md \S 4 Holders' keysets)
 \* a writer through holders whose proofs are not judged (under the
 \* rejected Possession rule, a keyset the node holds no valid body of before
 \* the commit shows its holder there): Bogus {<<node, thing, how>>} (Eager

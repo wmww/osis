@@ -1,4 +1,4 @@
-//! `secrets.0` boxes and history boxes (spec/crypto.md §4, spec/wire.md §7).
+//! `secrets.0` boxes and history boxes (spec/crypto.md §4 Boxes, spec/wire.md §7).
 //! The `box` value itself (spec/data-model.md §9) is osis-keys'; this module builds the AD
 //! tuples and seals, wraps and opens the payloads.
 
@@ -28,7 +28,7 @@ impl Epoch {
         Ok(Epoch { n: i64::try_from(n).map_err(|_| Error::TooLarge)?, nonce })
     }
 
-    /// The epoch secret `s` of `thing`'s `role` names at `n` (spec/crypto.md §4, the nonce
+    /// The epoch secret `s` of `thing`'s `role` names at `n` (spec/crypto.md §4 Epochs and keysets, the nonce
     /// rule): the one its roles secret names (`derive_roles`).
     pub fn derive(thing: &Tid, role: Role, n: u64, s: &Secret32) -> Result<Epoch, Error> {
         Epoch::derive_roles(thing, role, n, &roles_secret(s))
@@ -129,7 +129,7 @@ pub struct BoxItem {
 
 /// Sealed form, payload `[role, n, secret]`, to `recipient` (the KEM key of keyset `keyset`,
 /// none for a box sealed outside any keyset) under suite 1. Returns the raw sealed box. The item's epoch must be the
-/// one its secret names (spec/crypto.md §4); at a `secrets.0` slot, its key's (role, epoch).
+/// one its secret names (spec/crypto.md §4 Boxes); at a `secrets.0` slot, its key's (role, epoch).
 pub fn seal_box(recipient: &KemPublicKey, slot: &BoxSlot, keyset: Option<Epoch>, item: &BoxItem, rng: &mut dyn CryptoRngCore) -> Result<Vec<u8>, Error> {
     let payload = box_payload(slot, item)?;
     let ad = slot.ad(BoxForm::Sealed { keyset, suite: u64::from(SUITE_1) })?;
@@ -138,7 +138,7 @@ pub fn seal_box(recipient: &KemPublicKey, slot: &BoxSlot, keyset: Option<Epoch>,
 
 /// Opens a sealed-form box at `slot` with the form fields read beside it. The AD is built here,
 /// so a box opens only under its own slot and form. An unknown suite parks before decryption.
-/// The item's epoch is the one its secret names (spec/crypto.md §4); a `secrets.0` box whose
+/// The item's epoch is the one its secret names (spec/crypto.md §4 Boxes); a `secrets.0` box whose
 /// item is not its key's (role, epoch) is `Malformed`.
 pub fn open_box(kem: &KemSecret, slot: &BoxSlot, form: BoxForm, sealed: &[u8]) -> Result<BoxItem, Error> {
     sealed_form(form, "not the sealed form")?;
@@ -249,7 +249,7 @@ pub fn wrap_symmetric_box(s: &Secret32, slot: &BoxSlot, epoch_s: Epoch, secret: 
 }
 
 /// Opens a symmetric box; a secret that does not name the key's epoch is
-/// `Malformed` (spec/crypto.md §4).
+/// `Malformed` (spec/crypto.md §4 Boxes).
 pub fn open_symmetric_box(s: &Secret32, slot: &BoxSlot, epoch_s: Epoch, wrap: &[u8]) -> Result<Secret32, Error> {
     let ad = slot.ad(BoxForm::Symmetric { epoch_s })?;
     let secret = aead::open_suite_key(kdf(kdf::BOX, s.expose(), b"").expose(), &ad_nonce(&ad), &ad, wrap)?;
@@ -276,7 +276,7 @@ pub fn roles_secret(s: &Secret32) -> Secret32 {
     kdf(kdf::ROLES, s.expose(), b"")
 }
 
-/// What one history box entry holds (spec/crypto.md §4): the earlier secrets it carries, the
+/// What one history box entry holds (spec/crypto.md §4 History): the earlier secrets it carries, the
 /// rotation's names value (osis-keys encodes it), the epoch's floor (0 at every role but read),
 /// and the roles secrets of earlier epochs it carries apart from their secrets.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -289,7 +289,7 @@ pub struct HistoryEntry {
 
 /// History box (role, epoch) of `thing`: AEAD under `kdf("history", secret)`, nonce zero,
 /// AD `[thing, role, n, nonce]`, plaintext `[[[n, secret]*], names, floor, [[n, roles secret]*]]`,
-/// each list ascending by the epochs it names (spec/crypto.md §4, spec/wire.md §7). Repeated
+/// each list ascending by the epochs it names (spec/crypto.md §4 History, spec/wire.md §7). Repeated
 /// pairs collapse, as does a roles secret of an epoch whose secret the entry carries; an epoch its
 /// secret does not name, or whose n is not below `epoch`'s, is `Malformed`.
 pub fn seal_history(secret: &Secret32, thing: &Tid, role: Role, epoch: &Epoch, entry: &HistoryEntry) -> Result<Vec<u8>, Error> {
@@ -313,7 +313,7 @@ pub fn seal_history(secret: &Secret32, thing: &Tid, role: Role, epoch: &Epoch, e
     aead::seal(kdf(kdf::HISTORY, secret.expose(), b"").expose(), &ZERO_NONCE, &history_ad(thing, role, epoch), &pt)
 }
 
-/// Opens a history box: each secret at the epoch it names (spec/crypto.md §4), the names value as
+/// Opens a history box: each secret at the epoch it names (spec/crypto.md §4 History), the names value as
 /// written, the floor and the roles secrets; an entry out of order, or whose n is not below
 /// `epoch`'s, is `Malformed`.
 pub fn open_history(secret: &Secret32, thing: &Tid, role: Role, epoch: &Epoch, ct: &[u8]) -> Result<HistoryEntry, Error> {
@@ -412,7 +412,7 @@ mod tests {
         BoxSlot { thing: thing(a), holder: thing(holder), role, epoch }
     }
 
-    // spec/crypto.md §4: the nonce rule binds the secret (through its roles secret), thing, role
+    // spec/crypto.md §4 Derivations: the nonce rule binds the secret (through its roles secret), thing, role
     // and n.
     #[test]
     fn nonce_rule() {
@@ -498,7 +498,7 @@ mod tests {
         assert_eq!(seal_box(kem.public(), &at, None, &other, &mut rng), Err(Error::Malformed("box carries no secret of its key")));
     }
 
-    // spec/crypto.md §4: a box whose item names another epoch than its key's is refused on
+    // spec/crypto.md §4 Boxes: a box whose item names another epoch than its key's is refused on
     // open (built by hand: the payload names n, the reader recomputes the epoch).
     #[test]
     fn lying_box_refused() {
@@ -562,7 +562,7 @@ mod tests {
         HistoryEntry { earlier: earlier.to_vec(), names: names(), floor: 0, roles: Vec::new() }
     }
 
-    // spec/crypto.md §4: a history box under the new secret opens every distinct earlier one,
+    // spec/crypto.md §4 History: a history box under the new secret opens every distinct earlier one,
     // sorted, each at the epoch it names, and the roles secrets it carries apart; another role or
     // epoch does not open it.
     #[test]
@@ -592,7 +592,7 @@ mod tests {
         assert!(e2.names_roles(&a, Role::Read, &roles_secret(&sec(2))) && !e2.names_roles(&a, Role::Read, &sec(2)));
     }
 
-    // spec/crypto.md §4: a history box lists only earlier epochs, each the one its secret names.
+    // spec/crypto.md §4 History: a history box lists only earlier epochs, each the one its secret names.
     #[test]
     fn history_rejections() {
         let s = sec(1);

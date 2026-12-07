@@ -1,4 +1,4 @@
-//! Pairing and removing a node of an account (notes/accounts.md; spec/permissions.md §2, §3, spec/links.md §5): the ordinary grant handed
+//! Pairing and removing a node of an account (notes/accounts.md; spec/permissions.md §2, §3 Rotation duties, spec/links.md §5): the ordinary grant handed
 //! over a channel as an offer, the ordinary removal with A's rotation; notes/accounts.md
 //! §2's stolen node.
 

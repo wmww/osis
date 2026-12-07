@@ -1,4 +1,4 @@
-//! Departures from a thing (spec/permissions.md §3, spec/crypto.md §4): the ones this node
+//! Departures from a thing (spec/permissions.md §3 Rotation duties, spec/crypto.md §4 Departures and covering): the ones this node
 //! knows of, read from the role timeline (each holder's grant on the thing as this node holds
 //! it, `GrantLog`: a holder holding less now than its grant gave it) and from the `secrets.0`
 //! state (box holders at a current epoch that hold less than that role now), and the rotators of
@@ -34,7 +34,7 @@ fn grant_writes<'t>(tl: &'t Timeline, t: &'t Tid) -> impl Iterator<Item = (&'t R
     tl.applied_on(t)
 }
 
-/// The role a grant value gives for keys (spec/crypto.md §4): its role, its `until`
+/// The role a grant value gives for keys (spec/crypto.md §4 Holders for keys): its role, its `until`
 /// disregarded; none for a removal's value saying retain (`until` 0, spec/permissions.md §2.2).
 pub(crate) fn key_role(e: Option<&osis_perm::Grant>) -> Option<Role> {
     e.filter(|e| !e.says_retain()).map(|e| e.role)
@@ -106,7 +106,7 @@ pub(crate) fn grant_logs<'t>(core: &Core, on: &On<'t>, a: &Tid) -> BTreeMap<Tid,
         .collect()
 }
 
-/// The names a rotation of `a` writes (spec/crypto.md §4), from this node's own timeline of `a`:
+/// The names a rotation of `a` writes (spec/crypto.md §4 Names), from this node's own timeline of `a`:
 /// per holder's grant (`grant_logs`), each applied write lowering it and each write applying
 /// nothing that counts and gives a role (`GrantLog::names`). They are what an epoch covers
 /// (`osis_keys::pins`), read from the same grants as the departures this node knows, so its own
@@ -146,7 +146,7 @@ pub(crate) fn carried(core: &Core, a: &Tid) -> BTreeSet<osis_base::CommitId> {
     out
 }
 
-/// Departures from `a` itself (spec/crypto.md §4): each holder whose grant (`grant_logs`) gave it
+/// Departures from `a` itself (spec/crypto.md §4 Departures and covering): each holder whose grant (`grant_logs`) gave it
 /// more than the grant holds it at now and than it holds now (`Core::key_holders`), shown by that
 /// grant (a destroyed holder's grant stands, and its departure is its box's); and, shown by nothing (no
 /// epoch covers them until a rotation supersedes the epoch), each holder with a box of the
@@ -268,7 +268,7 @@ pub fn may_rotate(core: &Core, who: &Tid, a: &Tid) -> BTreeSet<Role> {
 
 /// The known departures of `a`, each with the commit that made it when that is this node's
 /// own self-removal (`own_leaving`): node-sync's cover check ignores such a departure until the
-/// commit is logged (spec/crypto.md §4).
+/// commit is logged (spec/crypto.md §4 Lost access).
 pub fn departures_with_own(tx: &mut Tx<'_>, a: &Tid) -> Result<Vec<(Departure, Option<osis_base::CommitId>)>> {
     Ok(departures(tx, a)?.into_iter().map(|d| { let c = own_leaving(tx.core, a, &d); (d, c) }).collect())
 }

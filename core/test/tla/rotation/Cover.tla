@@ -142,7 +142,7 @@ Holds(n, p) == Role(n, p) >= READ
 AuthHolds(n, p) == Holds(n, p) \/ (KeylessHolds /\ p = "L")
 Departed(n) == {h \in Members : Role(n, h) = NONE}
 
-\* Covers (spec/crypto.md §4): the departure of h at n by epoch e: a met bound entry pins it; an
+\* Covers (spec/crypto.md §4 Departures and covering): the departure of h at n by epoch e: a met bound entry pins it; an
 \* epoch whose secret n lacks covers nothing (its history box is closed to it)
 Covers(n, e, h) ==
   LET ep == Ep(e)

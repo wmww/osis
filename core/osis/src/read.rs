@@ -356,7 +356,7 @@ impl Reader<'_> {
 
     /// Whether `thing`'s roster is shown here: to a reader of it, or of the target of a link's thing
     /// (its joiners are the target's). A node holds grant writes of things it does not
-    /// read (its holders' chains, the lowerings their keysets carry, spec/crypto.md §4), which are
+    /// read (its holders' chains, the lowerings their keysets carry, spec/crypto.md §4 Holders' keysets), which are
     /// not its to show.
     pub(crate) fn shows_roster(&self, thing: Tid) -> bool {
         if self.hidden(thing) {
@@ -371,7 +371,7 @@ impl Reader<'_> {
 
     /// This node's effective role on `tid` now (`None`: no access); the acting thing's when
     /// there is one. A write or admin role reads as read until this node holds the thing's delete
-    /// keys (spec/crypto.md §4): until then a write is `Permission`.
+    /// keys (spec/crypto.md §4 Established and current): until then a write is `Permission`.
     pub fn role_on(&mut self, tid: Tid) -> Result<Option<Role>> {
         let role = match self.acting {
             Some(a) => self.e.acting_role(&a, &tid).filter(|_| !self.hidden(tid)),

@@ -488,7 +488,7 @@ impl Read {
             }
             // what is logged together goes in its commits' `ts` order, so the own ones in the order
             // they were made (spec/sync-judgement.md §3 Own store: a removal before what was
-            // written after it, spec/permissions.md §3)
+            // written after it, spec/permissions.md §3 Rotation duties)
             let mut judged: Vec<_> = judged.into_iter().collect();
             judged.sort_by_cached_key(|((s, c), _)| (g.ts(&c.commit), *s, *c));
             let moved: Vec<(Unit, BodyId)> = judged.iter().map(|(k, _)| *k).take(4).collect();

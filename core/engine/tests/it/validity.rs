@@ -4872,14 +4872,14 @@ fn lost_secrets_paths(lp: &mut LocalPeer, d: Tid, p: Tid, reader: Tid) {
     assert_eq!(state(lp), (None, Some(true), true), "D's entry waits after a reopen");
 }
 
-// spec/wire.md §4 `Split`, spec/permissions.md §3: `lost_secrets_paths`, Carol reading D itself.
+// spec/wire.md §4 `Split`, spec/permissions.md §3 Lost access: `lost_secrets_paths`, Carol reading D itself.
 #[test]
 fn a_path_opened_by_read_secrets_waits_once_they_are_lost() {
     let (mut lp, _, d, p) = two_paths_world();
     lost_secrets_paths(&mut lp, d, p, d);
 }
 
-// spec/wire.md §4 `Split`, spec/permissions.md §3: `lost_secrets_paths`, Carol reading D's mint
+// spec/wire.md §4 `Split`, spec/permissions.md §3 Lost access: `lost_secrets_paths`, Carol reading D's mint
 // admin A, whose secrets D's derive from.
 #[test]
 fn a_path_opened_by_a_mint_admins_read_secrets_waits_once_they_are_lost() {

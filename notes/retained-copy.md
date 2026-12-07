@@ -1,5 +1,5 @@
 # Retained copy
-> Summary: Why a removed holder's copy is kept or erased by `retain` in `retention^.0` and the removal's stated value (spec/permissions.md §3).
+> Summary: Why a removed holder's copy is kept or erased by `retain` in `retention^.0` and the removal's stated value (spec/permissions.md §3 Retain).
 
 Principle (Tess: keep the rules simple and consistent, state rare corners): **the write states the value**; a plain reset is erase, reset plus a grant with `until` 0 is retain, and a timed grant carries what its `until` passing says (`retain`); only the writer reads the thing's current default.
 

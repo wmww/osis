@@ -1386,7 +1386,7 @@ fn expire_stored(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
 
 /// `blob` with the parts the stored pending copy of `id` holds: a slot keeps its first copy, and the
 /// commit its first signature, until they can be checked (`examine`). A differing copy goes, its bytes
-/// still in its unit entry; only its boxes are read now (spec/crypto.md §4): the keys in them may open
+/// still in its unit entry; only its boxes are read now (spec/crypto.md §4 Established and current): the keys in them may open
 /// what the commit waits for, and nothing checks whose they are until then. With it, the verdict
 /// on the merged copy's signatures kept with the stored copy or reached here, if any (`signature`).
 fn with_pending(tx: &mut Tx<'_>, id: &CommitId, mut blob: CommitBlob) -> Result<(CommitBlob, Option<osis_commit::Signed>)> {

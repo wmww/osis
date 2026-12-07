@@ -3870,7 +3870,7 @@ fn tree_ends_are_fresh_deliveries_plain() {
 
 // spec/overview.md Determinism (: a node's state and its judgment of every
 // write are functions of the data it holds, never of arrival order); spec/commits.md §4, spec/history.md §4 (keep at least), §3 (the setting; for a duration D after replaced), §8, §9; spec/crdt.md §4.6, §4.7, §4.8,
-// §5.7; spec/permissions.md §1, §2, §3, §4, spec/validity.md §1, §1, §2.3 (addenda), spec/history.md §2: one generator
+// §5.7; spec/permissions.md §1, §2, §3 Rotation duties, §4, spec/validity.md §1, §1, §2.3 (addenda), spec/history.md §2: one generator
 // (`generate`), every node in every order judged by `node_checks` against the node keeping
 // every body and against held-model.
 // At small size (a tenth of large; `OSIS_FULL=1` large).

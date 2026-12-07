@@ -339,7 +339,7 @@ impl Engine {
     }
 
     /// Whether no held minting of `x` gives it epochs: its own-secrets rotation carrying its record
-    /// (spec/permissions.md §3) is wrapped under the derived epoch it supersedes (spec/crypto.md
+    /// (spec/permissions.md §3 Rotation duties) is wrapped under the derived epoch it supersedes (spec/crypto.md
     /// §5), so it carries the record to that epoch's holders alone and counts as no carrier
     /// (spec/permissions.md §4 Logging certificates).
     fn minted_unrotated(&self, x: &Tid) -> bool {

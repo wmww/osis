@@ -34,7 +34,7 @@ impl Grant {
     pub fn new(role: Role) -> Grant {
         Grant { role, until: None, may_grant: false, retain: false, floor: None }
     }
-    /// The value a removal saying retain writes (spec/permissions.md §3): `until` 0, gone at every
+    /// The value a removal saying retain writes (spec/permissions.md §3 Retain): `until` 0, gone at every
     /// clock.
     pub fn kept_end() -> Grant {
         Grant { until: Some(osis_base::Time(0)), ..Grant::new(osis_base::Role::Read) }

@@ -243,7 +243,7 @@ impl Mutation {
     }
 }
 
-/// The role a write of `ak` needs (spec/permissions.md §1.1, §3, spec/validity.md §2): admin for grants,
+/// The role a write of `ak` needs (spec/permissions.md §1.1, §3 Boxes, spec/validity.md §2): admin for grants,
 /// `actor.0` and admin-only (`^`) aspects; write for rotations
 /// (`secrets.0`, `keys.0`) and other content.
 pub(crate) fn required_role(ak: &str) -> Role {
@@ -1114,7 +1114,7 @@ impl Engine {
     }
 
     /// Commits `m` as one commit, each thing it mints as an actor in a rotation commit of its own
-    /// ahead of it (spec/permissions.md §3); `None` when it changes nothing. `Clash` when its
+    /// ahead of it (spec/permissions.md §3 Epochs and keysets); `None` when it changes nothing. `Clash` when its
     /// deltas cannot share one (spec/history.md §3, spec/history.md §9).
     pub fn commit(&mut self, m: Mutation) -> Result<Option<CommitId>> {
         self.run(|tx| commit_in(tx, m))
@@ -1242,7 +1242,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
                 am.expires = am.expires.or_else(|| tx.core.ix.commits.get(&o).and_then(|m| m.header.expires));
                 // the original's floor (the floor of the epoch it was opened or written under): a
                 // node granted without history after it lists the edit nowhere, as it holds no
-                // version of the original (spec/history.md §7 Signals, spec/crypto.md §4)
+                // version of the original (spec/history.md §7 Signals, spec/crypto.md §4 Passing on)
                 am.original_floor = match tx.core.ix.commits.get(&o).and_then(|m| m.aspect(&tid, &ak)) {
                     Some(oai) => crate::per_unit::opened::part_floor(tx, &o, oai, &tid)?.unwrap_or(0),
                     None => 0,

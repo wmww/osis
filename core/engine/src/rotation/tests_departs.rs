@@ -1,7 +1,7 @@
 //! What covers a departure (spec/crypto.md §4, Covers): a rotation commit's own names (bound to
 //! it by the digest its keyset publishes) and the departures it makes itself, while its author
 //! holds the role. A writer leaving by self-removal (which carries no rotation,
-//! spec/permissions.md §3) holds the current epochs' secrets and may put history entries there,
+//! spec/permissions.md §3 Rotation duties) holds the current epochs' secrets and may put history entries there,
 //! backdate commits (it was a writer then) and rotate; none of it may cover its own departure,
 //! or no node rotates and it keeps reading new content. Also which write takes a departed holder
 //! down (spec/crypto.md §4, Covers) and the self-removal reading (spec/permissions.md §2.3).
@@ -170,7 +170,7 @@ fn leaver_uncovered(role: Role, how: Forge) {
 // - spec/crypto.md §4 (covers: a rotation commit counts while its author holds the role): after
 //   it W backdates a rotation commit (valid: a writer then) whose names list the self-removal.
 //   Its own commit, bound to its own entry; W holds nothing now.
-// - spec/permissions.md §3 (a `secrets.0` delta needs; at least write): a reader's backdated
+// - spec/permissions.md §3 Boxes (a `secrets.0` delta needs; at least write): a reader's backdated
 //   entry listing its self-removal writes nothing there.
 #[test]
 fn self_removal_uncovered() {
@@ -354,7 +354,7 @@ fn a_mint_admins_removal_of_its_holder_is_a_self_removal() {
     }
 }
 
-/// What `x`'s epochs of each role are established and superseded by (spec/crypto.md §4): per
+/// What `x`'s epochs of each role are established and superseded by (spec/crypto.md §4 Established and current): per
 /// epoch, its live history entries' names and what it supersedes; and the role's current epochs.
 type Inputs = Vec<(Role, Vec<(Epoch, BTreeSet<Names>, BTreeSet<Epoch>)>, Vec<Epoch>)>;
 
@@ -365,7 +365,7 @@ fn inputs(x: &osis_keys::ThingEpochs) -> Inputs {
     osis_keys::ROLES.into_iter().map(|r| (r, x.role(r).epochs().filter(|(e, _)| own(r, e)).map(|(e, i)| (*e, i.names.clone(), i.superseded_epochs().into_iter().filter(|s| own(r, s)).collect())).collect(), x.role(r).current())).collect()
 }
 
-// spec/crypto.md §4 (Established: some *live* entry; Supersedes: what its history box lists):
+// spec/crypto.md §4 Established and current (Established: some *live* entry; Supersedes: what its history box lists):
 // W puts a history entry with names of its own at the current read epoch, unaware A is removing
 // it, so the entry's commit is invalid once the removal is held. X applies it before the removal
 // (the entry joins, then is stripped), A after (it never joins). Holding the same commits, both

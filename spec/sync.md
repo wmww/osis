@@ -11,7 +11,7 @@
 - **Sharing point**: a thing minted with a key, or ever given a grant other than its record grant, as the role entries a node holds show it (spec/sync-opens.md §4): once one, always one, so a removal leaving it no other holder is served within its own open. A function of role entries, not a state. A thing a node follows without holding its record counts as one there, each side judging on what it holds now (spec/sync-opens.md, Principle): without the record it cannot find the first sharing point up the thing's chain, and the open costs one the peer refuses where the thing is none (a link's K is opened so before K's record arrives).
 - **Peer**: another node a node has a connection to. An **open** of a sharing point P on a connection, at sync or at read, lets the two sides share the units P covers there (spec/sync-opens.md §4). A **source** of unit S at a node: a peer sharing S on a connection up now. Connections, peers and sources are the only network roles; no node is of a kind.
 - **Node closure**: what a node holds, walked from its node root by strongs (spec/sync-set.md §2); its **sync set** is the units it syncs.
-- **Read secret** of a thing: its read-role secret at some epoch (spec/crypto.md §4). **Sync secret**: its sync-role secret, held by every holder of sync or above (spec/permissions.md §1).
+- **Read secret** of a thing: its read-role secret at some epoch (spec/crypto.md §4 Epochs and keysets). **Sync secret**: its sync-role secret, held by every holder of sync or above (spec/permissions.md §1).
 - **Writer** of T's kept unit: a holder of a current write epoch of T; it **stamps** entries there. A non-writer **deposits** (spec/sync-deposits.md §1). Thing units carry no stamps.
 
 ## 2. One kind of node

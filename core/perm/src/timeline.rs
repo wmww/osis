@@ -84,7 +84,7 @@ impl At {
     }
     /// The current state at the end of time: only grants without `until` count.
     pub const END: At = At { point: None, ts: None };
-    /// The current state as keys see it (spec/crypto.md §4): every `until` disregarded, a
+    /// The current state as keys see it (spec/crypto.md §4 Holders for keys): every `until` disregarded, a
     /// removal's retain value (`until` 0, spec/permissions.md §2.2) counting as no grant.
     pub const KEYS: At = At { point: None, ts: Some(Ts::ZERO) };
 }

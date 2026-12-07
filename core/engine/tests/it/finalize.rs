@@ -1,4 +1,4 @@
-//! Finalizing timed grants (spec/permissions.md §2.3 Finalize, spec/validity.md §1; spec/crypto.md §4): a grant
+//! Finalizing timed grants (spec/permissions.md §2.3 Finalize, spec/validity.md §1; spec/crypto.md §4 Holders for keys): a grant
 //! past its `until` is no departure for keys until a node with write (an admin for an admin grant)
 //! removes it with no frontier, a finalize, carrying the rotation. Peers: 0 is mint admin of `t` (account A),
 //! 1 and 3 write on it (W, W2), 2 is the timed guest G, whose clock lags: it reads on as long as
@@ -55,7 +55,7 @@ fn holds(lp: &LocalPeer, i: usize, t: Tid, m: Tid) -> bool {
     lp.peers[i].engine.core.key_holders(&t).iter().any(|(x, _)| *x == m)
 }
 
-/// Re-seal rounds by the mint admin and the writers (spec/permissions.md §3), spread after each.
+/// Re-seal rounds by the mint admin and the writers (spec/permissions.md §3 Re-seal), spread after each.
 fn reseal(lp: &mut LocalPeer, t: Tid) {
     for _ in 0..2 {
         for i in [0, 1, 3] {
@@ -65,7 +65,7 @@ fn reseal(lp: &mut LocalPeer, t: Tid) {
     }
 }
 
-// spec/permissions.md §2.3 (finalize), §3; spec/crypto.md §4: a writer about to write after a
+// spec/permissions.md §2.3 (finalize), §3 Rotation duties; spec/crypto.md §4 Blocked: a writer about to write after a
 // reader's `until` finalizes the grant: its removal, with no frontier, rotates, so the guest
 // reads nothing written after it, even holding its old secrets and a clock before `until`. Every
 // node applies the finalize from its stamp and held writes alone (the guest's own clock lags), and

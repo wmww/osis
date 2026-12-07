@@ -136,7 +136,7 @@ fn keys_digest(keys: &BTreeSet<CommitId>) -> [u8; 32] {
 
 impl Engine {
     /// Whether this node is stranded on read unit `s` as its keys tell (spec/permissions.md §4,
-    /// spec/crypto.md §4: a node holding no current read secret of the thing): a current read
+    /// spec/crypto.md §4 Boxes: a node holding no current read secret of the thing): a current read
     /// epoch of S's thing is known here and none is held. `None` otherwise, or for a unit not
     /// read here. Whether a complete pass came first is sync's (it reads this at a heard-out S).
     pub fn stranded(&mut self, s: &Unit) -> Result<Option<Stranding>> {

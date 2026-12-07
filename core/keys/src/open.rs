@@ -1,4 +1,4 @@
-//! Opening `secrets.0` (spec/crypto.md §4): a holder's boxes with any key it holds, then older
+//! Opening `secrets.0` (spec/crypto.md §4 Boxes): a holder's boxes with any key it holds, then older
 //! epochs through history boxes.
 
 use crate::aspects::{from_schema, observe_secrets};
@@ -106,16 +106,16 @@ fn open_one(thing: &Tid, k: &BoxKey, b: &SecretBox, opener: &Opener) -> Result<O
 }
 
 /// Ciphertexts of the live entries of a history key that holds several (puts by different
-/// writers): readers try each, not only the merged read (spec/crypto.md §4).
+/// writers): readers try each, not only the merged read (spec/crypto.md §4 History).
 pub type HistoryAlts = BTreeMap<HistoryKey, Vec<Vec<u8>>>;
 
 /// Opens the history boxes of every epoch whose secret `epochs` holds, repeatedly. Every live
 /// entry of a key (`alts`: each live entry of keys with several) is tried, since any writer of
-/// the key may put one (spec/crypto.md §4); each secret an entry lists names its own epoch
+/// the key may put one (spec/crypto.md §4 History); each secret an entry lists names its own epoch
 /// (osis-crypto recomputes it), so a lying entry only names an epoch of its own. What the live
 /// entries of a key opened with a secret not reading-only list and name replaces what its epoch
 /// had (`RoleEpochs::set_history`: superseded once it is established, established once some
-/// entry's names are met, spec/crypto.md §4), so `secrets` must hold every live entry of each
+/// entry's names are met, spec/crypto.md §4 Names), so `secrets` must hold every live entry of each
 /// history key it holds. A key not opened so leaves its epoch's record alone: the caller first
 /// clears the epochs of the keys its read stands for (`clear_history`).
 /// `from`: the source when `secrets` is a pending commit's: what its history boxes list is
@@ -193,11 +193,11 @@ pub fn open_histories(thing: &Tid, secrets: &Secrets, alts: &HistoryAlts, epochs
 }
 
 /// Everything a node learns from `thing`'s `secrets.0`: the epochs named, its boxes' secrets,
-/// then older ones by history. Establishes nothing (spec/crypto.md §4): the caller records
+/// then older ones by history. Establishes nothing (spec/crypto.md §4 Established and current): the caller records
 /// `SecretsWrite::rotated` per held valid rotation commit and `snapshot_keyed` per held snapshot,
 /// and its view establishes (`ThingEpochs::establish`).
 /// `unchecked`: `None` when `secrets` is the applied valid state; the source for boxes of a
-/// pending commit, whose secrets are kept for reading only (spec/crypto.md §4). Returns what
+/// pending commit, whose secrets are kept for reading only (spec/crypto.md §4 Established and current). Returns what
 /// could not be opened.
 pub fn ingest(thing: &Tid, secrets: &Secrets, opener: &Opener, epochs: &mut ThingEpochs, unchecked: Option<Unchecked>) -> Result<Vec<Error>, Error> {
     ingest_with(thing, secrets, &HistoryAlts::new(), opener, epochs, unchecked)
@@ -222,11 +222,11 @@ pub fn ingest_with(thing: &Tid, secrets: &Secrets, alts: &HistoryAlts, opener: &
     // Invariant: a box at an epoch whose checked secret `epochs` holds, naming it, is not opened.
     // Opening it could only set that same secret again, a no-op: a `secrets.0` box opens only to
     // a secret naming its key's (role, epoch) (osis-crypto checks the item, or for the symmetric
-    // form the secret, against the key, spec/crypto.md §4), and the epoch's nonce is a 32-byte
+    // form the secret, against the key, spec/crypto.md §4 Epochs and keysets), and the epoch's nonce is a 32-byte
     // KDF of that secret's roles secret, so a second secret naming it is a KDF collision; given
     // the same secret, `set_secret` keeps it and `set_reading_secret` returns at a checked one.
     // The held secret is checked against the epoch here rather than trusted. What is lost: the open error of a malformed box at such an epoch,
-    // which reads nothing (spec/crypto.md §4: a box proves itself by what it opens).
+    // which reads nothing (spec/crypto.md §4 Established and current: a box proves itself by what it opens).
     // Likewise a box at an epoch whose reading-only secret is already known from this same source
     // (a pending commit's boxes, read again at each retry): `set_reading_secret` would only add
     // that source again, and the box opened when it was first recorded.

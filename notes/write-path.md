@@ -93,7 +93,7 @@ Rejected (each fails a model property): exempting the writes R's path rests on f
 
 So a node that holds every honest lowering first (or made or chose it) reads safety, liveness and the remover's own path; any other is shown each honest lowering it does not apply. A thief heard first keeps the nodes that heard it until their users choose (notes/disputes.md); meanwhile a cover such a node makes carries the removed party's late writes for good (the accepted window, as for a writer not yet holding a removal). Rejected: trusting every removal from the moment it applies (every component then walks with a trust set, and a new node still has no order); counting both-at-once as first held (a thief's lowering arriving with the honest write it leaves out would get a side).
 
-A write is judged by its own path: it falls with that path's removal unless named, vouched for or re-granted, though another path would have held, and its writer's node may write it again along a current path. **Keys do not follow paths**: who reads, whom a rotation boxes and what a departure forces to rotate stay on effective role over every grant (spec/permissions.md §3).
+A write is judged by its own path: it falls with that path's removal unless named, vouched for or re-granted, though another path would have held, and its writer's node may write it again along a current path. **Keys do not follow paths**: who reads, whom a rotation boxes and what a departure forces to rotate stay on effective role over every grant (spec/permissions.md §3 Holders for keys).
 
 ## 2. Evidence in the sync unit
 **Rule: what a reader needs to judge a held commit is in the same unit, a function of what the unit holds now; nothing is logged for its own sake and nothing is kept for a write that left.**

@@ -133,7 +133,7 @@ A purge request drops the deltas it names that its author may purge, at every no
   - The duty outlives a restart (on an ephemeral aspect it goes with the aspect's held data). It ends with that snapshot, once a held valid snapshot not held as a leftover covers those deltas, or once the node may no longer write there.
   - A request that drops nothing here, or names only dead writes, asks for no snapshot.
 - **Dropping a body** destroys every local copy, its delta nonce and every local index entry derived from it. A leftover destroys every copy of the gone writes the same way; it is a local body, never logged, deleted at peers as a dropped one. A leftover is a body like a whole one for keep bounds and covering, and goes for a copy whose writes are no longer gone.
-  - What a part was judged stays: its validity, the role its writes needed, and for a `secrets.0` or `keys.0` delta the epochs it boxed or keyed and the sealed names of its boxes (spec/crypto.md §4).
+  - What a part was judged stays: its validity, the role its writes needed, and for a `secrets.0` or `keys.0` delta the epochs it boxed or keyed and the sealed names of its boxes (spec/crypto.md §4 Boxes).
   - A dropped body cannot be undone (§14).
 - **Purging drops bodies, never headers**: a node keeps the header of every durable commit it applied until it forgets it (§12). Purging keeps the commit as a blob without the purged deltas: the same header and commit ID, a new blob, held and logged as any body; with none left, the header alone.
 - A **header-only blob** goes under a unit only as a lasting header or as a certificate copy of a thing's witness or of a request destroying it (§11). Its prefix has no expiry and no commitments.

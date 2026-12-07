@@ -1,5 +1,5 @@
 //! Holders across rotations, wrap epochs, supersession read from the commits alone
-//! (spec/crypto.md §4, §5; spec/permissions.md §3).
+//! (spec/crypto.md §4 Rotation duties, §5; spec/permissions.md §3 Rotation duties).
 
 use crate::common::*;
 use osis_base::Role;
@@ -9,7 +9,7 @@ use osis_keys::{ThingEpochs, Holder, Opener, Recipient, SecretsWrite, box_holder
 use osis_schema::core_types::Secrets;
 use std::collections::BTreeSet;
 
-// spec/permissions.md §3: a grant raced by a read-only rotation (made unaware of it) keeps its
+// spec/permissions.md §3 Re-seal: a grant raced by a read-only rotation (made unaware of it) keeps its
 // box at the superseded read epoch only: the re-seal trigger asks for the new one.
 #[test]
 fn grant_raced_by_read_rotation() {
@@ -34,7 +34,7 @@ fn grant_raced_by_read_rotation() {
     assert!(kv.read.secret(&er2).is_some());
 }
 
-// spec/crypto.md §4: a rotation of admin lowering a holder to write removes its admin box
+// spec/crypto.md §4 Sealing: a rotation of admin lowering a holder to write removes its admin box
 // only; its read and write boxes stay.
 #[test]
 fn lowered_keeps_lower_roles() {
@@ -101,7 +101,7 @@ fn wrap_without_current_secret() {
     assert_eq!(rot.preview(&view).unwrap().read.current(), vec![rot.role(Role::Read).unwrap().epoch]);
 }
 
-// spec/crypto.md §4: what a rotation supersedes is read from its commit alone, so every node
+// spec/crypto.md §4 Epochs and keysets: what a rotation supersedes is read from its commit alone, so every node
 // holding the same commits agrees on the current epochs, in whatever order they arrived. X and
 // Y fork read; Z rotates read unaware of Y. A non-holder applying them in any order counts Y and
 // Z current, as do the rotators.
@@ -138,7 +138,7 @@ fn supersession_independent_of_arrival_order() {
     assert_eq!(vz.read.current(), want);
 }
 
-// spec/crypto.md §4: an epoch first seen in a commit is not established until its rotation commit
+// spec/crypto.md §4 Established and current: an epoch first seen in a commit is not established until its rotation commit
 // is applied (`Chain`); a grant re-writing a history box establishes nothing; joining writes, a
 // later removal wins over an earlier put.
 #[test]
@@ -181,7 +181,7 @@ fn boxes_by_role(rot: &osis_keys::Rotation) -> std::collections::BTreeMap<Role, 
     out
 }
 
-// spec/permissions.md §3, spec/crypto.md §4 (a rotation writes new boxes for every current holder): counted, not timed: with n readers and n holders of
+// spec/permissions.md §3 Sealing, spec/crypto.md §4 (a rotation writes new boxes for every current holder): counted, not timed: with n readers and n holders of
 // only sync besides the admin, removing a sync holder rotates only sync, one box per holder
 // (2n + 1); removing a reader rotates sync and read, the sync secret's share every holder's box
 // (2n + 1) beside the readers' read boxes (n + 1). At 10n each count is 10x the holders' part:

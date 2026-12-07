@@ -21,7 +21,7 @@ fn alice_knows_bob() -> (osis::Osis, osis::Osis) {
 // spec/permissions.md §2.2, §3 Retain: a timed grant carries what its `until` passing says, the
 // thing's default when written unless told; a later default leaves it as written; `set_role`
 // moving its role keeps it. `retain_copy` without an `until` is refused.
-// spec: spec/permissions.md §3
+// spec: spec/permissions.md §3 Sealing
 #[test]
 fn a_timed_grant_keeps_the_retain_it_was_written_with() {
     let (alice, bob) = alice_knows_bob();
@@ -78,7 +78,7 @@ fn grant_never_lowers_and_set_role_writes_only_changes() {
 
 // spec/permissions.md §3 Retain: only a grant at read or above retains, so removing a sync
 // holder (a relay, `chat relay`) is a plain removal, whatever it or the thing's default says.
-// spec: spec/permissions.md §3
+// spec: spec/permissions.md §3 Sealing
 #[test]
 fn a_sync_holder_is_removed_whatever_retain_says() {
     let (alice, bob) = alice_knows_bob();

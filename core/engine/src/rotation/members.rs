@@ -114,7 +114,7 @@ pub(crate) fn keyed(core: &Core, a: &Tid, h: &Tid) -> bool {
     !key_access(core).contains(&(*a, *h))
 }
 
-/// Whether a grant of `holder` on `target` written now would be keyless (spec/crypto.md §4): a
+/// Whether a grant of `holder` on `target` written now would be keyless (spec/crypto.md §4 Holders for keys): a
 /// standing grant on `target` (`grant_holders`) keeps its standing's judgement, a new one comes
 /// after every grant held.
 pub(crate) fn grant_keyless(core: &mut Core, target: &Tid, holder: &Tid) -> bool {
@@ -129,7 +129,7 @@ pub(crate) fn grant_keyless(core: &mut Core, target: &Tid, holder: &Tid) -> bool
     osis_keys::key_access(gs).contains(&(*target, *holder))
 }
 
-/// The held keysets of role `r` of thing `m` (spec/crypto.md §4): the valid ones from `keysets`
+/// The held keysets of role `r` of thing `m` (spec/crypto.md §4 Holders' keysets): the valid ones from `keysets`
 /// (a foreign one among them: its list keeps what it lists stale, Foreign), and `k`, when it is
 /// none of those, if held invalid.
 pub(crate) fn keysets_of(tx: &mut Tx<'_>, m: &Tid, r: Role, k: Option<&Epoch>) -> Result<Keysets> {
@@ -301,7 +301,7 @@ fn tainted(tx: &mut Tx<'_>, a: &Tid, r: Role) -> Result<BTreeSet<Epoch>> {
     Ok(osis_keys::boxing_keyless(boxes, |h| none.contains(h)))
 }
 
-/// The anchors of holder `m` for role `r` of `a` (spec/crypto.md §4): the epochs of `m`
+/// The anchors of holder `m` for role `r` of `a` (spec/crypto.md §4 Holders' keysets): the epochs of `m`
 /// the boxes to it of role `r` at `a`'s current epochs name.
 fn anchors(tx: &mut Tx<'_>, a: &Tid, m: &Tid, r: Role) -> Result<BTreeSet<Epoch>> {
     let Some(epochs) = tx.core.epochs(a) else { return Ok(BTreeSet::new()) };
@@ -391,7 +391,7 @@ fn stands(tx: &mut Tx<'_>, c: &CommitId) -> Result<bool> {
     Ok(false)
 }
 
-/// The commit that wrote keyset `e` of role `r` of `x` (a left-out cause, spec/crypto.md §4):
+/// The commit that wrote keyset `e` of role `r` of `x` (a left-out cause, spec/crypto.md §4 Sealing):
 /// its rotation commit (`Indexes::epoch_intro`), else the earliest held valid body writing it (a
 /// compaction snapshot's, `HeldKeyset::since`).
 pub(crate) fn keyset_commit(core: &Core, x: &Tid, r: Role, e: &Epoch) -> Option<CommitId> {
@@ -447,7 +447,7 @@ pub(crate) enum Sealed {
 }
 
 /// Holder `m` of `a`, holding `role`, as a rotation, grant or re-seal of `a` by `who` (this node,
-/// or a link key it signs as) boxes it (spec/crypto.md §4), up to `role`, none without key
+/// or a link key it signs as) boxes it (spec/crypto.md §4 Sealing), up to `role`, none without key
 /// access (`keyed`): per role, at the keysets Seal gives
 /// (`osis_keys::seal_keyset`): one, symmetric where this node holds that
 /// established epoch's secret, or several jointly; cut at the first role with none or whose box
@@ -829,7 +829,7 @@ fn stale_unwritten(core: &Core, m: &Tid, r: Role, k: &Epoch, held: &Keysets) -> 
 }
 
 /// Whether `a`'s epoch `e` of role `r` boxes a holder past its key access to `a`, by a box of
-/// its `secrets.0` state (spec/crypto.md §4, rule 4: a node that may rotate `a` re-keys while a
+/// its `secrets.0` state (spec/crypto.md §4 Rotation duties, rule 4: a node that may rotate `a` re-keys while a
 /// current epoch does), with the causes (Left out: the keyless grants' grant writes); `None`
 /// when it does not.
 pub(crate) fn keyless_at(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Result<Option<BTreeSet<CommitId>>> {

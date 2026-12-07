@@ -136,7 +136,7 @@ impl Engine {
     }
 }
 
-/// Mints the things of `recs` as actors (spec/permissions.md §3), in order, each one's record in
+/// Mints the things of `recs` as actors (spec/permissions.md §3 Epochs and keysets), in order, each one's record in
 /// the rotation making it one, ahead of the commits the transaction writes for them.
 pub(crate) fn mint_actors_in(tx: &mut Tx<'_>, recs: Vec<osis_base::CreationRecord>, done: &mut Done) -> Result<()> {
     for rec in recs {

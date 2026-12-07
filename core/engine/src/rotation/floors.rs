@@ -219,7 +219,7 @@ fn stateful(ak: &osis_base::Ak) -> bool {
     osis_schema::core_types::is_content(ak.as_str()) && crate::retention::snapshot::compacted(ak)
 }
 
-/// State at a cut (spec/crypto.md §4): where the floor of the epoch this node seals `a`'s
+/// State at a cut (spec/crypto.md §4 Passing on): where the floor of the epoch this node seals `a`'s
 /// content under (`Core::seal_epoch`) rose past what it last owed for, it owes a snapshot
 /// (`retention::purge::owe_resnapshot`) of every content aspect of a thing whose read secrets are
 /// `a`'s or derived from them (`sealed_as`) holding a body written below its floor (or of unknown floor): the snapshot, sealed under

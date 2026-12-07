@@ -275,7 +275,7 @@ impl Loose {
 /// the most a peer's input can keep; a restart loses them all and fetches again.
 const MAX_REMEMBERED: usize = 4096;
 
-/// Pending commits whose boxes a reading-only cap refused (spec/crypto.md §4), each under the caps
+/// Pending commits whose boxes a reading-only cap refused (spec/crypto.md §4 Established and current), each under the caps
 /// that refused it: as a cap's room frees, that many of its commits are read again in commit-id
 /// order (`wake`), the order the open's sweep reads every pending commit in (`flows::reopen_all`),
 /// so the live node reads what an open of its store does. In memory: the open's sweep notes

@@ -1,4 +1,4 @@
-//! Per-role epochs of one thing as a node holds them (spec/crypto.md §4): forks kept,
+//! Per-role epochs of one thing as a node holds them (spec/crypto.md §4 Epochs and keysets): forks kept,
 //! established (fixed, derived, or a held rotation commit or snapshot with its names met), current =
 //! established and not superseded by an established rotation, newest = greatest order n, ties by
 //! lowest nonce.
@@ -29,7 +29,7 @@ pub fn newest_of<'a>(epochs: impl IntoIterator<Item = &'a Epoch>) -> Option<Epoc
     epochs.into_iter().max_by_key(|e| by_n(e)).copied()
 }
 
-/// How an epoch got established at this node (spec/crypto.md §4). `Fixed` and `Derived` are set
+/// How an epoch got established at this node (spec/crypto.md §4 Established and current). `Fixed` and `Derived` are set
 /// directly; `Rotated` is computed by `RoleEpochs::establish`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Provenance {
@@ -68,17 +68,17 @@ pub struct EpochInfo {
     /// others.
     pub snapshots: BTreeSet<CommitId>,
     /// The names of each live entry of its history box opened under its secret (spec/crypto.md
-    /// §4), set with `supersedes`.
+    /// §4 Epochs and keysets), set with `supersedes`.
     pub names: BTreeSet<Names>,
     /// The greatest floor a live entry of its history box opened under its secret writes
     /// (spec/crypto.md §4, Floors), set with `supersedes`; none opened: `None`.
     pub floor: Option<u64>,
-    /// Established (spec/crypto.md §4): `Fixed` and `Derived` set and persisted; `Rotated`
+    /// Established (spec/crypto.md §4 Established and current): `Fixed` and `Derived` set and persisted; `Rotated`
     /// computed from the held state (`RoleEpochs::establish`), never persisted. Unestablished
     /// epochs are kept for reading only: never current, supersede nothing, never encrypted
     /// under, never put in a history box.
     pub established: Option<Provenance>,
-    /// Its secret: the one it names (spec/crypto.md §4, every source is checked by the nonce
+    /// Its secret: the one it names (spec/crypto.md §4 Epochs and keysets, every source is checked by the nonce
     /// rule before it gets here), held with its KEM key pair.
     pub secret: Option<RoleSecret>,
     /// Its roles secret (spec/crypto.md §4, Roles secrets) when known apart from its secret: from
@@ -92,13 +92,13 @@ pub struct EpochInfo {
     /// The pending commits the secret is known from, when known only from such (their boxes, or
     /// history boxes opened with a secret so known): non-empty, the secret is kept for reading,
     /// never encrypted under, until an applied valid box or a history box opened with a secret
-    /// not so known carries it (spec/crypto.md §4). Such epochs are bounded per role
+    /// not so known carries it (spec/crypto.md §4 Established and current). Such epochs are bounded per role
     /// (`MAX_READING`, `MAX_READING_PER_AUTHOR`); dropped with their last source commit
     /// (`drop_reading_from`).
     pub reading: BTreeSet<Unchecked>,
     /// A derived epoch's order n where it differs from its n: the base epoch's (past the cap,
     /// `derived_n`). `RoleEpochs` orders by it (`newest`), so derived epochs order as the
-    /// mint admin's (spec/crypto.md §3, §4).
+    /// mint admin's (spec/crypto.md §3, §4 Derived and boxed roles).
     pub order: Option<u64>,
     /// Foreign at this node (spec/validity.md §5.4 Foreign): its rotation commit boxes
     /// a holder at a keyset held invalid or foreign here. Set on the view
@@ -154,7 +154,7 @@ impl From<BTreeSet<Epoch>> for Listed {
 }
 
 impl EpochInfo {
-    /// What it supersedes (spec/crypto.md §4): the epochs its valid rotation commits' keysets
+    /// What it supersedes (spec/crypto.md §4 Epochs and keysets): the epochs its valid rotation commits' keysets
     /// list, and those the live entries of its history box list. A function of the held rotation
     /// commits and live entries, so one found invalid leaves nothing behind.
     pub fn superseded_epochs(&self) -> BTreeSet<Epoch> {
@@ -217,7 +217,7 @@ impl EpochInfo {
     }
 
     /// A valid rotation commit of it or a `secrets.0` snapshot keying it is held (spec/crypto.md
-    /// §4): the base of `Rotated`, before headroom and names.
+    /// §4 Established and current): the base of `Rotated`, before headroom and names.
     pub fn rotated(&self) -> bool {
         !self.rotations.is_empty() || !self.snapshots.is_empty()
     }
@@ -272,11 +272,11 @@ pub enum Cap {
 }
 
 /// The greatest n an epoch established by a rotation commit or snapshot may have without an established
-/// epoch at n-1 or above (spec/crypto.md §4): leaves 2^62 rotations before n+1 overflows the
+/// epoch at n-1 or above (spec/crypto.md §4 Established and current): leaves 2^62 rotations before n+1 overflows the
 /// int range, far above any genuine first n (derived epochs are capped below it).
 pub const MAX_FREE_N: u64 = 1 << 62;
 
-/// Whether `e` may be established by a rotation commit or snapshot (spec/crypto.md §4), `est` the epochs
+/// Whether `e` may be established by a rotation commit or snapshot (spec/crypto.md §4 Established and current), `est` the epochs
 /// established so far: n at most `MAX_FREE_N`, or an established epoch other than `e` has n at
 /// least n-1. Every established n is so at most `MAX_FREE_N` plus the number of rotations, so
 /// n+1 never overflows.
@@ -319,7 +319,7 @@ impl RoleEpochs {
         self.map.entry(e).or_default()
     }
 
-    /// Sets what `e`'s history box says (spec/crypto.md §4): the names of its live entries, the
+    /// Sets what `e`'s history box says (spec/crypto.md §4 History): the names of its live entries, the
     /// epochs they list (only those below `e`'s n count) and the greatest floor they write,
     /// replacing what it said before.
     pub fn set_history(&mut self, e: Epoch, names: BTreeSet<Names>, listed: impl IntoIterator<Item = Epoch>, floor: Option<u64>) {
@@ -398,12 +398,12 @@ impl RoleEpochs {
     }
 
     /// The roles secret of every epoch whose secret (not reading-only) or roles secret is held,
-    /// ascending: what a history entry carries of the epochs below its own (spec/crypto.md §4).
+    /// ascending: what a history entry carries of the epochs below its own (spec/crypto.md §4 History).
     pub fn held_roles(&self) -> Vec<(Epoch, Secret32)> {
         self.map.iter().filter_map(|(e, i)| i.checked_roles().map(|r| (*e, r))).collect()
     }
 
-    /// Records a secret known only from pending commit `from` (spec/crypto.md §4): reading-only.
+    /// Records a secret known only from pending commit `from` (spec/crypto.md §4 Established and current): reading-only.
     /// A new such epoch is refused once the role holds `MAX_READING` of them or `from`'s author
     /// `MAX_READING_PER_AUTHOR` (the chainless authors one budget between them), each source
     /// counted by its author as the view holds it now, whatever it held when the source came.
@@ -538,7 +538,7 @@ impl RoleEpochs {
         self.observe(e).snapshots.insert(commit)
     }
 
-    /// Computes `Rotated` establishment (spec/crypto.md §4) from the held state: a valid rotation
+    /// Computes `Rotated` establishment (spec/crypto.md §4 Established and current) from the held state: a valid rotation
     /// commit or a `secrets.0` snapshot keying it held (`EpochInfo::rotated`), within headroom
     /// (`within_headroom`, a fixpoint over the established set), and its names met under `held`
     /// where its secret is held (`EpochInfo::names_met`). Sticky provenances stay. Returns
@@ -571,7 +571,7 @@ impl RoleEpochs {
         }
     }
 
-    /// Unsuperseded epochs (spec/crypto.md §4): those current with the names condition of
+    /// Unsuperseded epochs (spec/crypto.md §4 Established and current): those current with the names condition of
     /// establishment dropped, as a node holding none of the role's secrets counts them (but for
     /// what the history boxes it opens list), ascending. One unsuperseded and not current here
     /// has names this node does not meet, yet is current wherever its secret is not held: a
@@ -582,7 +582,7 @@ impl RoleEpochs {
         est.into_keys().filter(|e| !superseded.contains(e) && !self.map.get(e).is_some_and(|i| i.lapsed || i.unfrozen)).collect()
     }
 
-    /// The epochs established with the names condition dropped (spec/crypto.md §4): what a node
+    /// The epochs established with the names condition dropped (spec/crypto.md §4 Established and current): what a node
     /// holding none of the role's secrets counts established, and what a `secrets.0` compaction
     /// snapshot may key (`unvouched`).
     pub fn established_names_aside(&self) -> BTreeMap<Epoch, Provenance> {
@@ -683,12 +683,12 @@ impl RoleEpochs {
         self.floors.as_ref().is_none_or(|f| self.floor(e) >= f.own)
     }
 
-    /// The boxing rule (spec/crypto.md §4): a holder of floor `holder` may be boxed at `e`.
+    /// The boxing rule (spec/crypto.md §4 Floors): a holder of floor `holder` may be boxed at `e`.
     pub fn allows(&self, e: &Epoch, holder: u64) -> bool {
         self.floors.is_none() || self.floor(e) >= holder
     }
 
-    /// The carry rule (spec/crypto.md §4): an entry at epoch `e` may carry `f`'s secret: `f`'s
+    /// The carry rule (spec/crypto.md §4 Floors): an entry at epoch `e` may carry `f`'s secret: `f`'s
     /// floor is at least `e`'s and at least the floor of `e`'s rotator. Never where `e`'s floor or
     /// its rotator's is unknown here.
     pub fn carries(&self, e: &Epoch, f: &Epoch) -> bool {
@@ -720,13 +720,13 @@ impl RoleEpochs {
         self.floors.is_none() || self.floor(f) >= floor
     }
 
-    /// `e`'s order n (spec/crypto.md §4): a derived epoch's is the base epoch's, any other's
+    /// `e`'s order n (spec/crypto.md §4 Derived and boxed roles): a derived epoch's is the base epoch's, any other's
     /// its n.
     pub fn order(&self, e: &Epoch) -> u64 {
         self.map.get(e).and_then(|i| i.order).unwrap_or(e.n())
     }
 
-    /// Sorts as `e` by age (spec/crypto.md §4): greater order n, then `by_n`, is newer. One order
+    /// Sorts as `e` by age (spec/crypto.md §4 Established and current): greater order n, then `by_n`, is newer. One order
     /// n holds one n among established epochs (a derived map's n is a function of its order n);
     /// the n tie-break only orders reading-only epochs of an invalid rotation kept beside derived
     /// ones (a reader's try order).
@@ -739,7 +739,7 @@ impl RoleEpochs {
         held.max_by_key(|(e, _)| self.by_order(e))
     }
 
-    /// What the epochs `given` supersede (spec/crypto.md §4), together; `None` when one of them is
+    /// What the epochs `given` supersede (spec/crypto.md §4 Epochs and keysets), together; `None` when one of them is
     /// not held to tell.
     pub fn superseded_by<'a>(&self, given: impl IntoIterator<Item = &'a Epoch>) -> Option<BTreeSet<Epoch>> {
         given.into_iter().try_fold(BTreeSet::new(), |mut out, e| {
@@ -780,7 +780,7 @@ impl RoleEpochs {
     }
 
     /// Whether the secret of every current epoch is held, and there is one (what a holder reaches
-    /// once every history add has settled; a rotation needs none of them, spec/crypto.md §4).
+    /// once every history add has settled; a rotation needs none of them, spec/crypto.md §4 Boxes).
     pub fn holds_current(&self) -> bool {
         let cur = self.current();
         !cur.is_empty() && cur.iter().all(|e| self.secret(e).is_some())
@@ -810,7 +810,7 @@ impl RoleEpochs {
     }
 
     /// Held established secrets, ascending by epoch: what a history box carries (spec/crypto.md
-    /// §4).
+    /// §4 History).
     pub fn held_established(&self) -> impl Iterator<Item = (Epoch, &RoleSecret)> {
         self.held().filter(|(e, _)| self.is_established(e))
     }
@@ -1468,7 +1468,7 @@ mod tests {
         assert_eq!(d.read.current().len(), 1);
     }
 
-    // spec/crypto.md §4: a secret known only from pending commits is reading-only, one per
+    // spec/crypto.md §4 Established and current: a secret known only from pending commits is reading-only, one per
     // epoch with every source; it goes with its last source; a checked one replaces it.
     #[test]
     fn reading_only_sources() {

@@ -1,4 +1,4 @@
-//! What establishment (spec/crypto.md §4) is computed from: a held valid role commit's
+//! What establishment (spec/crypto.md §4 Established and current) is computed from: a held valid role commit's
 //! `secrets.0` write is recorded with its `keys.0` write (`SecretsWrite::rotated`); a held
 //! `secrets.0` compaction snapshot keys its epochs (`snapshot_keyed`); a commit later found
 //! invalid no longer counts, valid again is recorded again. `Core::epochs` establishes from
@@ -702,7 +702,7 @@ pub(crate) fn before_join(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &su
         }
         let Decoded::Delta(d) = d else { continue };
         note_boxes_to(tx.core, &a.tid, &d.fragment);
-        // an invalid commit's epochs count for nothing (spec/crypto.md §4)
+        // an invalid commit's epochs count for nothing (spec/crypto.md §4 Established and current)
         if !valid.get(*ai).copied().unwrap_or(false) {
             continue;
         }
@@ -864,14 +864,14 @@ fn read_for_reading(tx: &mut Tx<'_>, thing: &Tid, s: &ct::Secrets, from: osis_ke
     false
 }
 
-/// What a `secrets.0` compaction snapshot carries (spec/crypto.md §4): `state` less every entry
+/// What a `secrets.0` compaction snapshot carries (spec/crypto.md §4 Established and current): `state` less every entry
 /// at an epoch not established here, names aside (`osis_keys::unvouched`), so the snapshot bases
 /// only what this node verified; the commits writing those stay beside it, uncovered. Those
 /// commits, which the snapshot must not list in `Absorbed` (spec/crdt.md §8: else a node holding
 /// the snapshot but not such a body judges it covered and never fetches what was left out).
 /// A state that does not read as `secrets.0` is refused, never carried whole.
 pub(crate) fn vouched_only(core: &Core, thing: &Tid, state: &mut Fragment) -> Result<std::collections::BTreeSet<CommitId>> {
-    const UNREAD: crate::Error = crate::Error::Misuse("secrets.0 state does not read (spec/crypto.md §4)");
+    const UNREAD: crate::Error = crate::Error::Misuse("secrets.0 state does not read (spec/crypto.md §4 Boxes)");
     let s = state.read().and_then(|v| crate::engine::secrets::secrets_value(&v)).ok_or(UNREAD)?;
     let e = core.epochs(thing).unwrap_or_default();
     let out = osis_keys::unvouched(&s, &e).map_err(|_| UNREAD)?;
@@ -954,11 +954,11 @@ pub(crate) fn sealed_key(c: &CommitId, a: &Tid) -> Vec<u8> {
 }
 
 /// Opens, read-only, the boxes of a pending role commit addressed to this node or a thing
-/// it holds (spec/crypto.md §4: such secrets are "kept for
+/// it holds (spec/crypto.md §4 Established and current: such secrets are "kept for
 /// reading"): the epochs are recorded unestablished, so a grantee whose grant waits for the
 /// target's `created.0` and chain can open the target's unit and download them. Parts are
 /// decoded unverified, so what they yield is reading-only: never encrypted under, and replaced
-/// by an applied valid box (spec/crypto.md §4).
+/// by an applied valid box (spec/crypto.md §4 Established and current).
 /// Its openers noted (`Indexes::pend_opened`), so it is read again whenever one learns secrets
 /// (`reread_pending`).
 pub(crate) fn read_pending_boxes(tx: &mut Tx<'_>, blob: &osis_commit::CommitBlob, id: &CommitId) -> Result<()> {
@@ -1054,7 +1054,7 @@ pub(crate) fn pending_boxes(tx: &mut Tx<'_>, blob: &osis_commit::CommitBlob, id:
 }
 
 /// Drops the reading-only secrets commit `id` gave: it applied (its boxes are checked now), was
-/// dropped or forgotten (spec/crypto.md §4). Those of a thing its held `secrets.0` part on is
+/// dropped or forgotten (spec/crypto.md §4 Established and current). Those of a thing its held `secrets.0` part on is
 /// invalid stay (`read_invalid`). A thing they were the only secrets of is left to the
 /// lost-access trigger, which drops them with what they read.
 pub(crate) fn forget_unchecked(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
@@ -1370,7 +1370,7 @@ fn refused_boxes_read_when_a_grant_applies() {
         assert!(i.is_none_or(|i| i.secret.is_none() && i.checked_roles().is_none()), "{i:?}");
     }
 
-    // spec/crypto.md §4 (`keys.0` vouches for no secret): a writer
+    // spec/crypto.md §4 Epochs and keysets (`keys.0` vouches for no secret): a writer
     // re-publishing the current read epoch with another epoch's keys, applied at a late joiner
     // before or after the grant that boxes it that epoch, drops nothing: the joiner holds and
     // wraps under the genuine secret.
@@ -1446,7 +1446,7 @@ fn refused_boxes_read_when_a_grant_applies() {
         blob.parts.iter().any(|p| blob.header.aspects.get(p.ai).is_some_and(|a| a.tid == t && a.ak.as_str() == "secrets.0"))
     }
 
-    // spec/permissions.md §3: a re-grant held pending past the removal and outside the wait (here
+    // spec/permissions.md §3 Lost access: a re-grant held pending past the removal and outside the wait (here
     // ahead of the removed node's clock) keeps its boxes through the forgetting the removal
     // triggers, so once it applies the node holds the role and its secrets.
     #[test]
@@ -1630,7 +1630,7 @@ fn refused_boxes_read_when_a_grant_applies() {
         assert!(ys.iter().all(|c| sources(&lp, &t).contains(c)), "Y's read in the pool");
     }
 
-    // spec/crypto.md §4, spec/permissions.md §2: with the unknown-author pool full, a genuine
+    // spec/crypto.md §4 Established and current, spec/permissions.md §2: with the unknown-author pool full, a genuine
     // pending grant adds no candidate (it claims a grant as cheaply as a bogus commit could); the
     // holder reads once the granter's chain arrives and the grant applies.
     #[test]
@@ -1653,7 +1653,7 @@ fn refused_boxes_read_when_a_grant_applies() {
         assert_eq!(lp.peers[1].engine.get(&t, &osis_base::Ak::new("x:a.0").unwrap()).unwrap(), Some(Value::Int(1)));
     }
 
-    // spec/crypto.md §4, spec/permissions.md §3: a pending commit that applies or is dropped
+    // spec/crypto.md §4 Established and current, spec/permissions.md §3 Lost access: a pending commit that applies or is dropped
     // takes its reading-only candidates; a thing they were the only secrets of is handed to
     // the lost-access trigger, which forgets it.
     #[test]

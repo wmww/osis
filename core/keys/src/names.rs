@@ -1,4 +1,4 @@
-//! A rotation's names (spec/crypto.md §4): the grant writes on the thing its rotator held that
+//! A rotation's names (spec/crypto.md §4 Names): the grant writes on the thing its rotator held that
 //! pin a holder below a role (each applied write lowering a holder, and each write giving a
 //! holder a role that applied nothing there, marked void), read from its own role timeline and
 //! carried in every history box the rotation writes; the keyset commits to them by their digest,
@@ -117,13 +117,13 @@ impl Names {
         *blake3::hash(&osis_base::encode(&self.to_value())).as_bytes()
     }
 
-    /// Every name and the departs mark met under `held` (spec/crypto.md §4).
+    /// Every name and the departs mark met under `held` (spec/crypto.md §4 Names).
     pub fn met(&self, held: &dyn Held) -> bool {
         self.list.iter().all(|x| held.met(x)) && self.departs.is_none_or(|o| held.departed(&o))
     }
 }
 
-/// What a node holds for judging names (spec/crypto.md §4), for one thing.
+/// What a node holds for judging names (spec/crypto.md §4 Names), for one thing.
 pub trait Held {
     /// `n`'s commit is applied here with its `roles.0` part on the thing, every entry its grant
     /// writes reset known, and its write on `n.holder`'s grant judged as the rotator judged it:

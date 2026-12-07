@@ -121,7 +121,7 @@ The core aspects form the core schema, evolving under spec/versioning.md. `schem
 | `holds.0`, `tag.0` | §8 |
 | `roles.0`, `signers.0` | read as the role timeline's roster and key grants (spec/permissions.md §1, §2, spec/validity.md §1), not as the join of their deltas |
 | `addenda.0` | spec/validity.md §2.3 Addenda; read per delta, never as state, and never compacted |
-| `keys.0`, `secrets.0`, `actor.0` | spec/crypto.md §3, §4; spec/sync-store.md §2; box layouts spec/wire.md §7 |
+| `keys.0`, `secrets.0`, `actor.0` | spec/crypto.md §3, §4 Epochs and keysets; spec/sync-store.md §2; box layouts spec/wire.md §7 |
 | `dial.0` | each node's dial entry by node thing, each node writing its own (spec/sync-set.md §1, spec/sync-opens.md §1) |
 | `settings^.0`, `dial_on^.0` | on the node root (spec/sync-set.md §1) |
 | `clients^.0` | on the node root: the clients it serves, by client thing, each an actor (spec/crypto.md §3 Actors) acting by its roles (spec/sync-transport.md §6) |

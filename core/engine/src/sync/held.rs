@@ -304,7 +304,7 @@ impl Engine {
         // after the newest role commit on S's thing from elsewhere: what the
         // re-seal trigger waits on (`complete_pass`); after the loss of its thing was judged:
         // what the lost-access drop waits on (`lost_passed`); a stranded report's re-seal ask
-        // (spec/permissions.md §3, §4): met at a pass's end; an open setting wait on a thing S
+        // (spec/permissions.md §3 Re-seal, §4): met at a pass's end; an open setting wait on a thing S
         // carries (spec/history.md §3); a link of S's thing owed its finalization
         // (`link_finalize_due`)
         let mut since = self.setting_wants()?.get(s).copied().unwrap_or(0);
@@ -329,7 +329,7 @@ impl Engine {
     }
 
     /// The place the newest role commit on `thing` (`roles.0`, `secrets.0`, `keys.0`) applied
-    /// here from elsewhere arrived at (spec/permissions.md §3: a Pull sent before it ends no pass
+    /// here from elsewhere arrived at (spec/permissions.md §3 Re-seal: a Pull sent before it ends no pass
     /// after it).
     pub(crate) fn role_arrival(&self, thing: &Tid) -> Option<u64> {
         self.core.ix.role_arrivals.get(thing).copied()

@@ -1,5 +1,5 @@
-//! Departures from a thing and the covers rule (spec/crypto.md §4), rotations due (a current epoch that
-//! does not cover), re-seal triggers (spec/permissions.md §3). A departure is
+//! Departures from a thing and the covers rule (spec/crypto.md §4 Departures and covering), rotations due (a current epoch that
+//! does not cover), re-seal triggers (spec/permissions.md §3 Re-seal). A departure is
 //! from the thing itself: what departs inside a holder reaches the thing only as that
 //! holder's new keyset (`members`).
 
@@ -12,7 +12,7 @@ use osis_crypto::Epoch;
 use osis_schema::core_types::Secrets;
 use std::collections::BTreeSet;
 
-/// A departure from a thing A (spec/crypto.md §4): `holder` left roles `from` up to `upto` of A.
+/// A departure from a thing A (spec/crypto.md §4 Departures and covering): `holder` left roles `from` up to `upto` of A.
 /// `grant`: its grant on A as this node holds it, when that grant shows the departure; `None` for
 /// a box holder or rotator the grant does not show departed, which no epoch covers.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -164,7 +164,7 @@ pub fn pins(n: &Names, r: Role, d: &Departure, held: &dyn Held) -> bool {
     below && tail.iter().filter(|w| w.role >= Some(r) && w.counts).all(|w| n.list.contains(&Name::void(w.key, d.holder)))
 }
 
-/// The covers rule (spec/crypto.md §4): epoch `e` of role `r` of `thing` covers `d` when `d`
+/// The covers rule (spec/crypto.md §4 Departures and covering): epoch `e` of role `r` of `thing` covers `d` when `d`
 /// does not concern `r`, or a history entry of `e` bound to a held valid keyset of `e` by an
 /// author holding `r`, its names met (`EpochInfo::covering_names`), pins `d`'s holder below `r`
 /// (`pins`). Boxes decide nothing: an epoch is relied on only for what its rotator held.
@@ -194,7 +194,7 @@ pub struct Holder {
     pub role: Role,
 }
 
-/// Re-seal trigger (spec/permissions.md §3): holders lacking a box at a current epoch of a role
+/// Re-seal trigger (spec/permissions.md §3 Re-seal): holders lacking a box at a current epoch of a role
 /// they hold, with the roles to re-seal (`box_holder`). The caller decides after a sync pass of
 /// the thing's units that fetched everything, and only for roles it may rotate.
 pub fn reseal_needed(thing: &Tid, secrets: &Secrets, epochs: &ThingEpochs, holders: &[Holder]) -> Vec<(Tid, BTreeSet<Role>)> {
@@ -226,7 +226,7 @@ pub fn boxed_to(epochs: &ThingEpochs, r: Role, e: &Epoch) -> bool {
 mod tests {
     use super::*;
 
-    // spec/crypto.md §4: a departure is a removal or a lowering below r; it concerns the roles it left.
+    // spec/crypto.md §4 Departures and covering: a departure is a removal or a lowering below r; it concerns the roles it left.
     #[test]
     fn departures() {
         let m = Tid::from_bytes([1; 15]);

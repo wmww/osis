@@ -1,4 +1,4 @@
-//! Forgetting what this node lost read access to (spec/permissions.md §3: a node that learns it
+//! Forgetting what this node lost read access to (spec/permissions.md §3 Lost access: a node that learns it
 //! lost read access to a thing drops every local unit it can no longer read by another path;
 //! spec/crypto.md, Deleted stays deleted). Runs in the transaction that drops the lost
 //! secrets, so it is done whole or not at all.

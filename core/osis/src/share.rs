@@ -335,7 +335,7 @@ fn grant(e: &osis_engine::Engine, t: &Tid, role: Role, o: GrantOpts) -> Result<c
 
 /// Whether an admin's grant of `role` to `h` on `t` would lower `h`'s grant still in the state (a
 /// present one, or one past its `until` not yet removed): `h`'s departure, whose rotation only a
-/// lowering carries (spec/permissions.md §3), so it takes `set_role`.
+/// lowering carries (spec/permissions.md §3 Rotation duties), so it takes `set_role`.
 fn below_held(e: &osis_engine::Engine, t: &Tid, h: &Tid, role: Role) -> bool {
     e.role_on(t) == Some(Role::Admin) && e.key_role(t, h).is_some_and(|r| role < r)
 }
@@ -570,7 +570,7 @@ impl Osis {
     }
 
     /// Lowers or removes the grant of `m` on `t`: the lowering with this node's frontier and the
-    /// target's rotation, in one commit (spec/permissions.md §2, §3, spec/validity.md §1.7 Frontier).
+    /// target's rotation, in one commit (spec/permissions.md §2, §3 Rotation duties, spec/validity.md §1.7 Frontier).
     fn lower(&self, t: Tid, m: Tid, role: Option<Role>, o: SetRoleOpts) -> Result<()> {
         let new = self.lowered_grant(t, m, role)?;
         let fd = flows::Lowering { holder: m, new, retain: o.retain_copy };

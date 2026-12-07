@@ -35,7 +35,7 @@ fn shown(db: &Osis, c: Tid, id: CommitId) -> (String, bool) {
 }
 
 // notes/chat.md Create, spec/history.md §9 (a write is one commit), spec/history.md §3 (The
-// setting), spec/permissions.md §3: a chat is one commit holding its record, its settings, its
+// setting), spec/permissions.md §3 Epochs and keysets: a chat is one commit holding its record, its settings, its
 // `retention^.0` (messages kept for good, the disappearing expiry, replacements refused when
 // editing is off, the retain default) and its holder's strong; dependent, minted with its holder, until its
 // first grant gives it its keys; this account its admin.

@@ -20,7 +20,7 @@ pub(crate) struct Boxing {
     boxes: BTreeMap<Tid, Vec<(Role, Epoch, Option<To>)>>,
 }
 
-/// The keyset of the holder a box is to (spec/crypto.md §4): a sealed box's keyset (a joint
+/// The keyset of the holder a box is to (spec/crypto.md §4 Boxes): a sealed box's keyset (a joint
 /// box's last), or a symmetric box's epoch, whose KEM key the writer derives from the secret.
 #[derive(Clone, Copy)]
 enum To {

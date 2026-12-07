@@ -1,5 +1,5 @@
 # Engine: lost access and forgetting
-> Summary: How a node drops what it lost read access to (spec/permissions.md §3): when a thing counts as lost, nothing taken back, owed role commits, the pass-gated drop, losses by time, what forgetting erases and keeps, kept copies, self-removal drops.
+> Summary: How a node drops what it lost read access to (spec/permissions.md §3 Lost access): when a thing counts as lost, nothing taken back, owed role commits, the pass-gated drop, losses by time, what forgetting erases and keeps, kept copies, self-removal drops.
 
 ## Principle
 A node holds no secret of a thing it cannot read. Whether a thing is lost is a value of the held state (no list fed by arrivals), dropped only once sync has had its chance to bring the role back; the one place secrets are taken enforces the rule for whatever arrives later.

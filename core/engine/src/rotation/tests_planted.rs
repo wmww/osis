@@ -178,7 +178,7 @@ fn granted_before_rotation(lp: &mut LocalPeer, g: Tid, n: Tid, role: Role, put: 
     (e, gr)
 }
 
-// spec/crypto.md §4, spec/history.md §5: a grant boxing N at e reaching admin C before e's
+// spec/crypto.md §4 Sealing, spec/history.md §5: a grant boxing N at e reaching admin C before e's
 // rotation commit R. C compacts: e is not verified there, so the grant's entries stay beside the
 // snapshot, and nothing is lost at the nodes where e is current (N keeps its box and reads under
 // e). Once R arrives, C's next snapshot carries them and covers the grant.
@@ -236,7 +236,7 @@ fn mixed_commit_not_absorbed() {
     }
 }
 
-// spec/crypto.md §4 (Established and current), spec/permissions.md §3: Y is minted with admin g,
+// spec/crypto.md §4 (Established and current), spec/permissions.md §3 Derived and boxed roles: Y is minted with admin g,
 // its epochs derived from g's (no keyset). W (peer 1), a writer of g, writes a `secrets.0` part on
 // Y boxing reader R (peer 2) at a read epoch of its choosing, with no `keys.0`. No keyset
 // establishes that epoch, so no node takes it current: R's writes on Y reach A (peer 0), and A's

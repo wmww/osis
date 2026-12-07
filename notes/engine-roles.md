@@ -1,5 +1,5 @@
 # Engine: role commits, keys and rotation
-> Summary: How the engine reads and writes role-class data: grant writes, addenda, `secrets.0` and established epochs, the role flows and the rotation cascade, own self-removals. Rules: spec/permissions.md, spec/crypto.md §4; why: notes/keys.md.
+> Summary: How the engine reads and writes role-class data: grant writes, addenda, `secrets.0` and established epochs, the role flows and the rotation cascade, own self-removals. Rules: spec/permissions.md, spec/crypto.md §4 Established and current; why: notes/keys.md.
 
 ## Principle
 Role-class data is held data like any other: perm reads `roles.0` as grant writes from the held set, epochs are established only from held valid role commits, and everything the node owes because of roles (addenda, finalizes, rotations, re-seals) is derived from what it holds, never queued by arrival. Every encrypting path runs the rotation cascade first, so nothing is encrypted to a holder the timeline has removed.
@@ -36,7 +36,7 @@ Role-class data is held data like any other: perm reads `roles.0` as grant write
 - Boxes are written as remove + put, so a grant re-writing them unchanged still carries them and one live entry per key stays.
 - Re-seal is a pull hook for sync at a complete pass's end (`pass_end`), which makes due rotations and finalizes first: a list read before them named holders a re-seal could no longer seal. Heads are the thing's current covering epochs, moved by any rotation.
 
-## Own self-removals in the cover check (spec/crypto.md §4)
+## Own self-removals in the cover check (spec/crypto.md §4 Lost access)
 - The node's own departures (its account's, its node's) block nothing. One whose newest grant write is its own self-removal of another holder (a thing it administers, a link key) blocks nothing while that commit is not out (spec/permissions.md §3 Own self-removal), so the leaver can still seal its removal under the units it leaves; counted, the removal blocked its own logging. Derived from stored commits, so a restart keeps it. The lost-access trigger waits for it (notes/engine-lost-access.md Self-removal drops).
 - Other departures (a removal the node did not know of) hold back what it logs.
 - A reading-only secret finds a head's epoch but never yields the write key (stamps and deletes are encrypting under).

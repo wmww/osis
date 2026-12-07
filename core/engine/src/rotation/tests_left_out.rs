@@ -209,7 +209,7 @@ fn left_out_holds() {
 }
 
 /// A grant by a reader with may-grant, leaving its holder out, records nothing (a left-out record
-/// needs write, spec/permissions.md §3) and is written all the same: Bob, a reader of Z with
+/// needs write, spec/permissions.md §3 Boxes) and is written all the same: Bob, a reader of Z with
 /// may-grant, grants X read on Z while X's only keyset he holds is blocked at him (failed: the
 /// record's write refused the grant).
 #[test]

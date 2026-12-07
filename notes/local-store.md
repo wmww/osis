@@ -21,7 +21,7 @@ What a node holds and the unit each lives in:
   - Drops: a covered drop rewrites shredded only the pages holding the body (notes/engine-paged.md, Writes); a purge or an expiry rewrites the whole paged state shredded (Whole rewrites there); a whole-thing purge drops the units.
 - The node's persisted index (`node/*` tables, `node/perm`: notes/engine-store.md): rebuildable, tagged with a hash of the engine's and its osis dependencies' sources (`core/engine/build.rs`), dropped (shredded) and rebuilt from the commit records when the tag differs, a forget changed the records, or a row fails to decode.
 - Decrypted chunk and tree-node caches, search and query indexes: units per aspect, or dropped and rebuilt. An index spanning aspects must be rebuildable and is dropped and rebuilt on a purge of anything it covers, or sharded per aspect.
-- Role and unit secrets: units per thing; rotation on removal drops the old unit once nothing needs it (lazy rotation keeps old read secrets until then, by design). A node removed from a thing drops that thing's units and the content units only it opened (spec/permissions.md §3).
+- Role and unit secrets: units per thing; rotation on removal drops the old unit once nothing needs it (lazy rotation keeps old read secrets until then, by design). A node removed from a thing drops that thing's units and the content units only it opened (spec/permissions.md §3 Lost access).
 - Cursor logs, the IDs-gained list, diagnostics: blob IDs only, harmless; stored in the store anyway for uniformity.
 - Memory, swap, core dumps, OS page cache: out of scope; mlock what is practical.
 

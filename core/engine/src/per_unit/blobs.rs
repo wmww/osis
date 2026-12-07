@@ -166,7 +166,7 @@ impl BodyCtx {
 /// The role keys this node holds for a head (spec/sync-store.md §2, spec/sync-store.md §6).
 #[derive(Clone, Default)]
 pub struct HeadKeys {
-    /// Opens (any held secret, spec/crypto.md §4: opening is not encrypting under).
+    /// Opens (any held secret, spec/crypto.md §4 Blocked: opening is not encrypting under).
     pub sync: Option<SigningSecret>,
     /// Stamps and deletes (an established epoch).
     pub write: Option<SigningSecret>,
@@ -196,7 +196,7 @@ impl std::fmt::Debug for HeadKeys {
 }
 
 /// The held epoch of role key `l`'s role whose key is `pk` (`keys`: `key_epochs` of `e`), with
-/// that key and whether that secret may be encrypted under (not reading-only, spec/crypto.md §4).
+/// that key and whether that secret may be encrypted under (not reading-only, spec/crypto.md §4 Established and current).
 fn matching(keys: &BTreeMap<[u8; 32], Epoch>, e: &ThingEpochs, l: RoleKey, pk: &osis_crypto::VerifyingKey) -> Option<(Epoch, SigningSecret, bool)> {
     let ep = *keys.get(&pk.to_bytes())?;
     let r = e.role(l.role());
@@ -645,7 +645,7 @@ impl Engine {
     /// (spec/sync-judgement.md §1: a unit carries the parts its thing may read, and certificate
     /// copies of role-class parts on any thing): content (`is_content`) on a thing `g` may not
     /// read now, left by a
-    /// removal since the per-unit copy was logged (spec/permissions.md §3). With any,
+    /// removal since the per-unit copy was logged (spec/permissions.md §3 Lost access). With any,
     /// `open_entry` takes none of the copy (`Opened::NotOpen`): those parts come from a body under
     /// their own thing's unit, which read fetches as missing once this node may hold it.
     /// Invariant: no part taken from a copy gives a node anything of a thing it cannot read now.
@@ -1112,7 +1112,7 @@ impl Engine {
 
     /// The keys this node holds for `head` of a unit of `g` (spec/sync-store.md §2, §6): per
     /// role, of the first head key whose secret is held here; any held secret opens and deposits,
-    /// stamps and deletes need an established epoch (spec/crypto.md §4).
+    /// stamps and deletes need an established epoch (spec/crypto.md §4 Established and current).
     pub fn head_keys(&mut self, g: &Tid, head: &Head) -> Result<HeadKeys> {
         Memo::get_in(self, |e| &e.core.head_keys, &(*g, head.id()), |e| e.head_keys_derived(g, head))
     }
@@ -1155,7 +1155,7 @@ impl Engine {
         Some((ep, (checked && self.established(g, e, Role::Write, &ep)).then_some(s)))
     }
 
-    /// Whether `ep` of role `r` is established for `g` (spec/crypto.md §4), derived ones included.
+    /// Whether `ep` of role `r` is established for `g` (spec/crypto.md §4 Established and current), derived ones included.
     fn established(&self, _g: &Tid, e: &ThingEpochs, r: Role, ep: &Epoch) -> bool {
         e.role(r).is_established(ep)
     }
@@ -1338,7 +1338,7 @@ mod tests {
         assert!(e.core.opens_on.iter().all(|(t, a)| *t != d && *a != d), "nothing indexes D's rows");
     }
 
-    // spec/crypto.md §4: a secret learned only from a pending or invalid commit is never
+    // spec/crypto.md §4 Established and current: a secret learned only from a pending or invalid commit is never
     // encrypted under; signing a stamp or delete is. A reading-only write or admin secret still
     // finds the head's epoch (opening, walking) but is not offered for signing.
     #[test]

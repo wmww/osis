@@ -1,5 +1,5 @@
-//! The covers rule (by names) and re-seal trigger scenarios (spec/crypto.md §3, §4;
-//! spec/permissions.md §3).
+//! The covers rule (by names) and re-seal trigger scenarios (spec/crypto.md §3, §4 Departures and covering;
+//! spec/permissions.md §3 Re-seal).
 
 use crate::common::*;
 use osis_base::{Role, Tid};
@@ -29,7 +29,7 @@ fn naming(n: Name) -> Names {
     Names { list: [n].into(), departs: None }
 }
 
-// spec/permissions.md §3: a grant raced by a rotation leaves the grantee without a box at the
+// spec/permissions.md §3 Re-seal: a grant raced by a rotation leaves the grantee without a box at the
 // current epoch; the re-seal trigger finds it, and the re-seal clears it.
 #[test]
 fn grant_raced_by_rotation() {
@@ -54,7 +54,7 @@ fn grant_raced_by_rotation() {
     assert!(gv.read.secret(&v.read.newest().unwrap()).is_some());
 }
 
-// spec/crypto.md §4 (merge), spec/permissions.md §3: a node holding an eager rotation that boxes
+// spec/crypto.md §4 Rotation duties (merge), spec/permissions.md §3 Rotation duties: a node holding an eager rotation that boxes
 // M, but not yet the removal of M (which travels with its own rotation, forking), may encrypt
 // under it; once the removal arrives the eager epoch does not cover it, and the node rotates
 // while it stays current, newest or not, past both forks, excluding M.

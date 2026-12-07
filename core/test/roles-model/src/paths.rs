@@ -2210,7 +2210,7 @@ pub fn evidence(w: &World, unit: &Set, avail: &Set) -> Set {
     s
 }
 
-// ---- The keys layer: A's epochs under a standing dispute (spec/crypto.md §4) ----
+// ---- The keys layer: A's epochs under a standing dispute (spec/crypto.md §4 Established and current) ----
 
 /// What one node's reading gives the keys layer: A's admins and the departures it knows.
 #[derive(Clone, Debug, PartialEq)]
@@ -2232,7 +2232,7 @@ impl Side {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Withdraw {
-    /// spec/crypto.md §4 as written: a valid rotation is current whatever it covers; the
+    /// spec/crypto.md §4 Established and current as written: a valid rotation is current whatever it covers; the
     /// knowing re-key answers a current epoch not covering a known departure; a node withdraws
     /// an epoch not current whose rotator may not rotate.
     AsWritten,

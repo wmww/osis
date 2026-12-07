@@ -53,7 +53,7 @@ pub const CREATION_NONCE: &str = "creation nonce";
 pub const BOX: &str = "box";
 /// History box key.
 pub const HISTORY: &str = "history";
-/// Epoch nonce from its roles secret (spec/crypto.md §4).
+/// Epoch nonce from its roles secret (spec/crypto.md §4 Derivations).
 pub const EPOCH: &str = "epoch";
 /// A read epoch's roles secret from its secret (spec/crypto.md §4, Roles secrets).
 pub const ROLES: &str = "roles";

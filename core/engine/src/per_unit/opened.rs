@@ -144,7 +144,7 @@ impl Core {
         Some((ep, e.read.floor(&ep)))
     }
 
-    /// Whether read epoch `ep` of thing `t` is established here (spec/crypto.md §4).
+    /// Whether read epoch `ep` of thing `t` is established here (spec/crypto.md §4 Established and current).
     fn read_established(&self, t: &Tid, ep: &Epoch) -> bool {
         self.epochs(t).is_some_and(|e| e.read.is_established(ep))
     }

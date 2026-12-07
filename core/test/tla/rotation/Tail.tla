@@ -33,7 +33,7 @@
 (* write Z applies void) and "takes" (met only where it takes: fails Live), *)
 (* PinStands (a write standing at Z pins). Live: a view holding X's, it and *)
 (* X judging no held write void by its author, meets X's names. Written from*)
-(* spec/crypto.md §4.                                                       *)
+(* spec/crypto.md §4 Departures and covering.                                                       *)
 EXTENDS Integers, FiniteSets
 
 CONSTANTS N, Vals, Timed, Fins, Invs, Inv2, Readers, Starts0, Rule, AnchorAny, NoVoid, NoMark, FromAnchor, MetHeld, MetBy, PinStands

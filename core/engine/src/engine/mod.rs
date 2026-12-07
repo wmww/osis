@@ -141,7 +141,7 @@ pub struct Dropped {
     pub overreach: bool,
     /// The keysets a `keys.0` body wrote (`apply::keys::keysets_of`): a role commit's are
     /// `epoch_intro` candidates; every valid one's are held keysets (`keysets`, spec/crypto.md
-    /// §4), and an invalid one's held invalid.
+    /// §4 Holders' keysets), and an invalid one's held invalid.
     pub keysets: Vec<KeysetRec>,
     /// A memory part vanished as superseded (spec/sync-compaction.md §2): the later parts of its author's
     /// that superseded it (the lane's carriers once its commit is forgotten). Never stored:
@@ -180,7 +180,7 @@ pub struct KeysetRec {
     pub epoch: osis_crypto::Epoch,
     pub lists: Vec<osis_crypto::Epoch>,
     pub kem: Option<osis_crypto::KemPublicKey>,
-    /// The digest of the rotation's names it publishes (spec/crypto.md §4).
+    /// The digest of the rotation's names it publishes (spec/crypto.md §4 Names).
     pub names: osis_keys::NamesDigest,
     /// The keysets of holders it records its rotation left them out at, each with its
     /// causes' commits (spec/crypto.md §4, Left out).
@@ -201,7 +201,7 @@ pub struct KeysetRec {
 /// the same), the key of its
 /// earliest body (the order rule reads it), the names digests they
 /// publish, each with its body's author (what binds a history entry to a rotator,
-/// spec/crypto.md §4: a forger's body binds entries to the forger), the left-out keysets they
+/// spec/crypto.md §4 Sealing: a forger's body binds entries to the forger), the left-out keysets they
 /// record with their causes, joined (spec/crypto.md §4, Left out: read at the thing's current
 /// epochs), and the lowerings they carry, joined (Carried lowerings: its rotation commit among
 /// them where it lowers). Held only once those lowerings are (`Core::keyset`).

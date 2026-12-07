@@ -5,7 +5,7 @@
 
 Rules, each a constant (TRUE in the design; FALSE is the control):
 - `ReboxHead`: a box of D at a derived epoch (re-box, grant, rotation) names M's epoch it derives from; a node holding D only moves D's head by it. It names no departure from M.
-- `NamedByM`: a commit of D naming an epoch of M is invalid unless its writer holds M (spec/permissions.md §3: `steps` and `derived` entries only along a path through the mint admin).
+- `NamedByM`: a commit of D naming an epoch of M is invalid unless its writer holds M (spec/permissions.md §3 Boxes: `steps` and `derived` entries only along a path through the mint admin).
 - `ReboxFirst`: a node takes a write at a derived epoch only once it holds a box of D at that epoch or M's epoch itself; the writer logs one (its re-box) first.
 - `PubKey`: M's public key record brings M's rotations to D's holders, in no order (the re-box design: no head moves by it, `HeadByKeys`; `Boxed`: it makes frozen epochs stale, used by the `f1` instances).
 - `Claims`: a head claim (a box at a current epoch to a holder the peer acts for) opens whole; `SyncClaim`: a holder's sync secret gives its claim key.

@@ -64,7 +64,7 @@ pub fn admin_rcpt(p: Tid, pe: &ThingEpochs) -> Recipient {
 }
 
 /// `view` after the rotator applies its own rotation commit `rot` under ID `[id; 32]`: what a
-/// later rotation by it lists (spec/crypto.md §4) names the ID other nodes hold the commit by,
+/// later rotation by it lists (spec/crypto.md §4 Names) names the ID other nodes hold the commit by,
 /// which `Rotation::preview`'s placeholder does not.
 pub fn applied(rot: &osis_keys::Rotation, view: &ThingEpochs, id: u8) -> ThingEpochs {
     let mut a = view.clone();

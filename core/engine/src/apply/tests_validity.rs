@@ -105,7 +105,7 @@ mod tests {
         let ai = h.aspects.iter().position(|a| a.ak.as_str() == "secrets.0").unwrap();
         assert!(lp.peers[0].engine.core.ix.overreach.contains(&(id, ai)));
     }
-    // spec/permissions.md §2.3, §3: a may-grant holder's grant boxing its grantee and, beside it, a
+    // spec/permissions.md §2.3, §3 Boxes: a may-grant holder's grant boxing its grantee and, beside it, a
     // junk box keyed to the admin: the commit's `secrets.0` delta is judged whole, so the junk is
     // an overreach that voids the grantee's box with it (fails with a delta judged per holder's
     // boxes: the grantee's standing alone).
@@ -272,7 +272,7 @@ mod tests {
         let ki = h.aspects.iter().position(|x| x.ak.as_str() == "keys.0").unwrap();
         assert!(!lp.peers[3].engine.core.ix.commits.get(&id).unwrap().valid()[ki], "a may-grant grant's record is invalid");
     }
-    // spec/permissions.md §3 (A `keys.0` delta needs write), §4 (Current key commits): a
+    // spec/permissions.md §3 Boxes (A `keys.0` delta needs write), §4 (Current key commits): a
     // `keys.0` delta's box records ride with the keysets of their roles: a writer recording boxes in `keys.0` without
     // rotating is judged as admin, so its records never become current and every holder
     // keys and public key record carrying the thing's keys stays at its rotations, whatever a
@@ -307,7 +307,7 @@ mod tests {
         }
         assert_eq!(lp.peers[0].engine.current_keys(&t).unwrap(), before, "the current keys stay at the rotations");
     }
-    // spec/permissions.md §3 (A `keys.0` delta writing frozen keysets and `steps` puts alone):
+    // spec/permissions.md §3 Boxes (A `keys.0` delta writing frozen keysets and `steps` puts alone):
     // r for a frozen keyset of r, read for a step entry. A sync holder's frozen sync keyset is
     // valid (so a sync holder with may-grant freezes), its frozen read keyset or step entry is
     // not; a reader's step entry is; one beside the admin keyset needs admin. Failed when frozen
@@ -683,7 +683,7 @@ mod keys_tests {
     use osis_schema::core_types as ct;
     use osis_schema::Codec;
 
-    // spec/permissions.md §1.1 (role-class by admins), §3: a `keys.0` field other than the read,
+    // spec/permissions.md §1.1 (role-class by admins), §3 Boxes: a `keys.0` field other than the read,
     // write and sync keysets and box records is an admin's to write. A writer's write of the admin keyset is invalid.
     #[test]
     fn writer_cannot_write_admin_keys_fields() {
@@ -704,7 +704,7 @@ mod keys_tests {
         lp.peers[1].engine.core.skip_writer_rules = false;
         lp.sync_all().unwrap();
         assert_eq!(lp.peers[0].engine.get_typed(&t, &ct::KEYS).unwrap().unwrap(), before);
-        // spec/permissions.md §3: a writer rotates read and write only; an admin history box is
+        // spec/permissions.md §3 Holders for keys: a writer rotates read and write only; an admin history box is
         // an admin's write
         let e = lp.peers[0].engine.epochs(&t).unwrap().admin.newest().unwrap();
         let hk = ct::HistoryKey { role: Role::Admin, epoch: osis_keys::aspects::to_schema(&e) };
@@ -807,7 +807,7 @@ mod keys_tests {
         assert_eq!(lp.peers[0].engine.get_typed(&t, &ct::KEYS).unwrap().unwrap(), before);
     }
 
-    // spec/permissions.md §3, spec/crdt.md §5.6: writers W1 and W2 both remove read box X; the
+    // spec/permissions.md §3 Boxes, spec/crdt.md §5.6: writers W1 and W2 both remove read box X; the
     // admin compacts after W1, drops X's creation and W1's body, then gets W2. A removal carries
     // X's key, so W2 needs the read role wherever it is judged: valid at open, after a rebuild
     // and at every node.
@@ -895,7 +895,7 @@ mod keys_tests {
         assert!(lp.peers[0].engine.core.ix.keysets.contains_key(&(t, Role::Read, ep)), "held keyset kept");
     }
 
-    // spec/permissions.md §3, spec/crypto.md §4: a writer rotates read and write only. A removal
+    // spec/permissions.md §3 Holders for keys, spec/crypto.md §4 Boxes: a writer rotates read and write only. A removal
     // carries its entry's key and acts only on the entry of that key (spec/crdt.md §5.6), so it
     // needs the role its key names: a writer's removal of admin boxes and admin history boxes is
     // invalid; its removal of a read box is valid, also where it arrives before the box, which
@@ -944,7 +944,7 @@ mod keys_tests {
         }
     }
 
-    // spec/permissions.md §3, spec/crdt.md §5.6: a `secrets.0` removal's role is its record's
+    // spec/permissions.md §3 Boxes, spec/crdt.md §5.6: a `secrets.0` removal's role is its record's
     // key's, whatever entry holds its dot (an equivocated or forged key acts only on the entry
     // of that key); a key-erased removal resets every record of its dot: admin
     #[test]
@@ -997,7 +997,7 @@ mod keys_tests {
         assert_eq!(lp.peers[0].engine.get_typed(&t, &ct::SECRETS).unwrap().unwrap(), secrets);
     }
 
-    // spec/permissions.md §3: a writer judges its own `keys.0` and `secrets.0` deltas by the
+    // spec/permissions.md §3 Boxes: a writer judges its own `keys.0` and `secrets.0` deltas by the
     // role its receivers judge them by (`rotation_required`), refused before anything applies,
     // naming that role
     #[test]

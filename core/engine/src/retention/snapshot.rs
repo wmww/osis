@@ -511,7 +511,7 @@ pub(crate) fn expiring_copies(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<BTr
     Ok(out)
 }
 
-/// State at a cut (spec/crypto.md §4), beside the snapshot from this node's whole state
+/// State at a cut (spec/crypto.md §4 Passing on), beside the snapshot from this node's whole state
 /// (`snapshot_state`): for each expiry still ahead of a body of `owed` with live writes, a
 /// snapshot expiring then carrying the writes the bodies ending then give (`expiring_carriers`)
 /// as this node's state reads just before then (spec/crdt.md §8 Values): the join of the held

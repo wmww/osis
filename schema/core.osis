@@ -87,7 +87,7 @@ type grant = struct {
     /// §3, Retain).
     retain 3: bool,
     /// Granted without earlier history: the holder reads from this change of secrets on
-    /// (spec/crypto.md §4).
+    /// (spec/crypto.md §4 Boxes).
     floor 4: option<int>,
 };
 
@@ -128,7 +128,7 @@ type epoch = struct {
     nonce 1: blob,
 };
 
-/// The public keys of one role's secret at one epoch (spec/crypto.md §4). `kem_key`: only where
+/// The public keys of one role's secret at one epoch (spec/crypto.md §4 Epochs and keysets). `kem_key`: only where
 /// something may seal to it (spec/crypto.md §3, Published KEM keys).
 type keyset = struct {
     epoch 0: epoch,
@@ -214,7 +214,7 @@ type history_key = struct {
     epoch 1: epoch,
 };
 
-/// A thing's secrets, encrypted for each holder (spec/crypto.md §4). `history`: each epoch's
+/// A thing's secrets, encrypted for each holder (spec/crypto.md §4 Boxes). `history`: each epoch's
 /// box of the earlier secrets, so a new holder can read what was shared before.
 aspect secrets.0: struct {
     boxes 0: map<box_key, box>,
@@ -305,7 +305,7 @@ type retention_entry = struct {
 type retention_setting = struct {
     /// By AK.
     rules 0: map<string, retention_entry>,
-    /// Whether someone whose access is removed may keep a copy, by default (spec/permissions.md §3).
+    /// Whether someone whose access is removed may keep a copy, by default (spec/permissions.md §3 Retain).
     retain 1: bool,
     /// For every AK not in `rules`.
     default 2: option<retention_entry>,

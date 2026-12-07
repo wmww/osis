@@ -159,7 +159,7 @@ codec_struct! {
     /// A keyset: epoch, KEM key, suite ID of the epoch, the epochs its rotation
     /// supersedes, names digest, the keysets of each holder its rotation left out at, and
     /// the lowerings it carries: other commits', and whether its own commit is one, a write
-    /// keyset's write key (`key`), and a frozen keyset's epoch of the mint admin (spec/crypto.md §3, §4;
+    /// keyset's write key (`key`), and a frozen keyset's epoch of the mint admin (spec/crypto.md §3, §4 Derived and boxed roles;
     /// spec/wire.md §7; spec/sync-store.md §3).
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct Keyset { 0 epoch: Epoch, 1 kem_key: Option<KemKey>, 2 suite: u64, 3 supersedes: BTreeSet<Epoch>, 4 names: [u8; 32], 5 left_out: BTreeMap<Weak, BTreeMap<Epoch, BTreeSet<CommitId>>>, 6 lowerings: BTreeSet<CommitId>, 7 lowers: bool, 12 key: Option<SigningKey>, 14 frozen: Option<Epoch> }
@@ -190,7 +190,7 @@ codec_struct! {
 
 codec_enum! {
     /// `box = enum { sealed 0 (..), symmetric 1 (..), joint 2 (..), open 3 (blob) }` (spec/crypto.md
-    /// §4): `Open` the payload in clear, the public's form.
+    /// §4 Boxes): `Open` the payload in clear, the public's form.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub enum SecretBox { 0 Sealed(b: SealedBox), 1 Symmetric(b: SymmetricBox), 2 Joint(b: JointBox), 3 Open(b: Vec<u8>) }
 }

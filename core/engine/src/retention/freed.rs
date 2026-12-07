@@ -734,7 +734,7 @@ mod tests {
         (tree1.iter().filter(|b| e.has_blob(b)).count(), tree2.iter().all(|b| e.has_blob(b)))
     }
 
-    // spec/permissions.md §3, spec/sync-compaction.md §1 freed links (lost access drops the pieces the
+    // spec/permissions.md §3 Lost access, spec/sync-compaction.md §1 freed links (lost access drops the pieces the
     // forgotten parts reach that no remaining source links), with no node-sync: a reader removed
     // from t1 drops t1's own tree
     #[test]

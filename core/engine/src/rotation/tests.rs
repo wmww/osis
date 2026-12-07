@@ -1,4 +1,4 @@
-//! Rotation tests (spec/permissions.md §3, spec/crypto.md §4).
+//! Rotation tests (spec/permissions.md §3 Rotation duties, spec/crypto.md §4 Rotation duties).
 
 #![allow(clippy::unwrap_used)]
 use crate::Mutation;
@@ -1654,7 +1654,7 @@ fn removal_with(bad: &[&str], leave_out: bool) -> Vec<String> {
     out
 }
 
-// spec/commits.md §4, spec/permissions.md §3: a part of a role commit that hashes and does not decode
+// spec/commits.md §4, spec/permissions.md §3 Rotation duties: a part of a role commit that hashes and does not decode
 // is as one that never came: the removal in it stands, nothing is stuck, and any other admin's rotation
 // gives what the hostile one's did not.
 #[test]
@@ -1812,7 +1812,7 @@ fn boxes_of(lp: &mut LocalPeer, i: usize, t: Tid, x: Tid) -> BTreeSet<ct::BoxKey
     s.boxes.keys().filter(|k| k.holder == osis_base::Weak(x)).cloned().collect()
 }
 
-// spec/permissions.md §3 (a grant or re-seal boxes the holder at the current epochs held; after the rotations the node may make), spec/crypto.md §4: as
+// spec/permissions.md §3 (a grant or re-seal boxes the holder at the current epochs held; after the rotations the node may make), spec/crypto.md §4 Blocked: as
 // `forks_unboxed_with_departure_rotate_lacking_secrets_*`, B and D admins, both blocked by A's
 // removal of X (their forks, each rotated twice, one n past A's). B grants fresh Z read: B
 // rotates first (lacking D's fork, superseding it), Z gets B's new epoch, and the removed X gets
@@ -2714,7 +2714,7 @@ fn a_left_thing_stays_without_secrets_when_rebuilt() {
     e.check_index();
 }
 
-// spec/permissions.md §3 (Lost access), spec/crypto.md §4: what this node serves of a thing's
+// spec/permissions.md §3 (Lost access), spec/crypto.md §4 Boxes: what this node serves of a thing's
 // `secrets.0` is the state it holds, whatever route a held commit comes again by. Writer W (1),
 // restarted (its rows present with no stamp of their own), reads its secrets of `g`, leaves `g`
 // (a self-removal), drops them once A holds it (`removal_done`: forgetting rebuilds the state

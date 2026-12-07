@@ -701,7 +701,7 @@ pub(crate) fn resolved(core: &Core, h: &Header, id: &CommitId, ai: usize, es: &[
     h.aspects.get(ai).is_none_or(|a| Grants::of(a.ak.as_str()).is_none_or(|g| grant_ops(core, &a.tid, g, es, Owned::of(h, id, ai).as_ref()).1))
 }
 
-/// The role a `keys.0` or `secrets.0` delta needs (spec/permissions.md §3). `keys.0`: frozen
+/// The role a `keys.0` or `secrets.0` delta needs (spec/permissions.md §3 Boxes). `keys.0`: frozen
 /// keysets and step entries alone need r for a frozen keyset of r and read for a step entry
 /// (`frozen_only`); a writer rotates sync, read and
 /// write, only an admin the admin role; a box record needs the role its key names, as its box
@@ -766,14 +766,14 @@ pub(crate) fn frozen_only(f: &Fragment) -> Option<Role> {
     w.keysets.keys().copied().max().max(steps)
 }
 
-/// The role a `secrets.0` delta needs (spec/permissions.md §3, spec/crypto.md §4): at least
+/// The role a `secrets.0` delta needs (spec/permissions.md §3 Boxes, spec/crypto.md §4 Boxes): at least
 /// write, and for each entry record (a put, a write into an entry, a removal) the role its key
 /// names; a record acts only on the entry of its key (spec/crdt.md §5.6), so this is judged
 /// from the delta alone. A key-erased record, a key that is no box or history key, or a write
 /// or reset of the whole value or of a field: admin.
 pub(super) fn secrets_role(f: &Fragment) -> Role {
     let Some(maps) = entry_maps(f) else { return Role::Admin };
-    // a delta putting history boxes only (a history add, spec/crypto.md §4) needs the role its
+    // a delta putting history boxes only (a history add, spec/crypto.md §4 Rotation duties) needs the role its
     // keys name: any holder of the epoch may add; anything else needs at least write
     let history_only = maps.iter().all(|(id, m)| m.entries().all(|(_, r, _, f)| *id == 1 && r.is_none() && f.is_some()));
     let mut top = if history_only { Role::Sync } else { Role::Write };
@@ -971,7 +971,7 @@ pub(crate) fn parts_valid(core: &Core, h: &Header, view: &crate::engine::View, i
 }
 
 /// Whether a removal from `tid` retains by default: the `retain` of its current setting
-/// (spec/permissions.md §3; none: it erases).
+/// (spec/permissions.md §3 Retain; none: it erases).
 pub(crate) fn retain_default(core: &Core, tid: &Tid) -> bool {
     setting_now(core, tid).is_some_and(|s| s.retain)
 }

@@ -54,10 +54,10 @@ pub(crate) fn ak(s: &str) -> Result<Ak> {
 
 /// Writes a `secrets.0` write into `m`: removed boxes reset; boxes and history boxes as remove +
 /// put, so a re-seal or grant re-writing an entry is a new entry there, not a write into one the
-/// holder never got or nothing for an unchanged value (spec/crypto.md §4), and one live entry
+/// holder never got or nothing for an unchanged value (spec/crypto.md §4 Boxes), and one live entry
 /// per key stays. `new_only`: fresh puts only (`Op::Put`), resetting nothing, a second live entry
 /// where the key is live (a may-grant grant's shape, spec/permissions.md §2.3; a history add,
-/// spec/crypto.md §4).
+/// spec/crypto.md §4 Rotation duties).
 pub(crate) fn put_secrets(m: &mut Mutation, thing: Tid, w: &SecretsWrite, new_only: bool) -> Result<()> {
     let put = |m: &mut Mutation, field: u64, k: Value, v: Value| -> Result<()> {
         if new_only {
@@ -89,7 +89,7 @@ pub(crate) const STEPS: u64 = 9;
 /// `keys.0`'s field of a grant's left-out records (spec/crypto.md §4 Left out; spec/wire.md §7).
 pub(crate) const OUT: u64 = 10;
 
-/// The `keys.0` fields a writer writes (spec/crypto.md §3, spec/permissions.md §3): the read,
+/// The `keys.0` fields a writer writes (spec/crypto.md §3, spec/permissions.md §3 Boxes): the read,
 /// write and sync keysets it rotates, box records and left-out records; every other is an
 /// admin's (the admin keyset and any field this list does not name).
 pub(crate) const WRITER_FIELDS: [u64; 6] = [osis_keys::aspects::keyset_field(Role::Read), osis_keys::aspects::keyset_field(Role::Write), osis_keys::aspects::keyset_field(Role::Sync), SEALED, STEPS, OUT];
@@ -202,7 +202,7 @@ impl Core {
         }
     }
 
-    /// The holders of `thing` for keys (spec/crypto.md §4): every holder of a grant on it by
+    /// The holders of `thing` for keys (spec/crypto.md §4 Holders for keys): every holder of a grant on it by
     /// `rotation::key_role` (its record grant included while it stands), every held applied
     /// write in effect and `until` disregarded: keys read no clock, so a grant past its `until`
     /// stays until it is finalized (spec/permissions.md §2.3). A destroyed thing is none: it holds
