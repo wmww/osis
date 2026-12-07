@@ -45,11 +45,27 @@ check("split subsection not placed", "notes/n.md", "spec/a.md §6.1 Holders", "s
 check("bare after explicit", "notes/n.md", "spec/a.md §1, §4 and §3", "spec/a.md §1, spec/b.md §2 and spec/a.md §3")
 check("bare follows the new file", "notes/n.md", "spec/a.md §4.1 and §4.2", "spec/b.md §2.1 and §2.2")
 check("paragraph ends the file", "notes/n.md", "spec/a.md §1\n\nsee §4", "spec/a.md §1\n\nsee §4")
-check("spec file default", "spec/a.md", "# A\nas §4 says; spec/z.md §1, §4", "# A\nas spec/b.md §2 says; spec/z.md §1, §4")
+# in a spec file a bare § is its own, but where it continues a list
+check("spec file default", "spec/a.md", "# A\nas §4 says; spec/z.md §1 (x), §4", "# A\nas spec/b.md §2 says; spec/z.md §1 (x), spec/b.md §2")
+check("spec file list", "spec/b.md", "spec/a.md §4 and §1; spec/z.md §1-§4", "spec/b.md §2 and spec/a.md §1; spec/z.md §1-§4")
 check("rust header default", "core/x.rs", "//! spec/a.md §1\n\n// §4 (anchor)\n#[test]\nfn t() {}\n// §4",
       "//! spec/a.md §1\n\n// spec/b.md §2 (anchor)\n#[test]\nfn t() {}\n// spec/b.md §2")
 check("outside sections", "notes/n.md", "RFC 8949 §4 and notes/x.md §4", "RFC 8949 §4 and notes/x.md §4")
+check("outside lists", "core/x.rs", "//! spec/a.md §1 and notes/x.md §2, §4; draft-x-03 §4", "//! spec/a.md §1 and notes/x.md §2, §4; draft-x-03 §4")
+check("wrapped path", "core/x.rs", "//! spec/z.md §1\n\n/// as (spec/a.md\n/// §4.1): x\n/// §3",
+      "//! spec/z.md §1\n\n/// as (spec/b.md\n/// §2.1): x\n/// spec/a.md §3")
+check("wrapped path kept", "notes/n.md", "as spec/a.md\n§1 and §4", "as spec/a.md\n§1 and spec/b.md §2")
+check("wrapped split anchor", "notes/n.md", "as spec/a.md\n§5 (a long anchor,\nmore of it,\nFloors at last)",
+      "as spec/c.md\n§4 (a long anchor,\nmore of it,\nFloors at last)")
+check("attribute keeps the paragraph", "core/x.rs", "//! spec/z.md §1\n// spec/a.md §1\n#[test]\n// §4\nfn t() {}",
+      "//! spec/z.md §1\n// spec/a.md §1\n#[test]\n// spec/b.md §2\nfn t() {}")
+check("range far end not placed", "notes/n.md", "spec/a.md §4.1-4.2 and spec/a.md §1-2", "spec/a.md §4.1-4.2 and spec/a.md §1-2", ["spec/a.md §4.1"])
 check("range", "notes/n.md", "spec/a.md §3-§4", "spec/a.md §3-spec/b.md §2")
+
+got = spec_remap.remap("notes/n.md", "spec/a.md §4.1, §4.9 and spec/q.md §1", ROWS, {"spec/a.md": {"4", "4.1"}})
+if got != ("spec/b.md §2.1, spec/a.md §4.9 and spec/q.md §1", [(1, "spec/a.md §4.9", "no such section at HEAD"), (1, "spec/q.md §1", "no such section at HEAD")]):
+    failed += 1
+    print(f"FAIL a section not at HEAD: {got}")
 
 if spec_remap.remap("notes/n.md", "spec/a.md §4", {})[0] != "spec/a.md §4":
     failed += 1

@@ -9,7 +9,7 @@ import ignores
 
 SRC = '''#[test]
 #[ignore = "sync rewrite: copies"]
-fn a_spec_x_1() {}
+fn a_x() {}
     #[test]
     #[ignore = "sync rewrite: keys"]
     #[allow(unused)]
@@ -19,16 +19,16 @@ fn c() {}
 '''
 ok = True
 got = [(m.group(1), m.group(2)) for m in ignores.IGNORE.finditer(SRC)]
-if got != [("sync rewrite: copies", "a_spec_x_1"), ("sync rewrite: keys", "b"), ("by hand: slow", "c")]:
+if got != [("sync rewrite: copies", "a_x"), ("sync rewrite: keys", "b"), ("by hand: slow", "c")]:
     print(f"FAIL pattern: {got}")
     ok = False
-LOG = """test m::a_spec_x_1 ... ok
+LOG = """test m::a_x ... ok
 test n::b ... FAILED
 test n::b_large ... ok
 test result: FAILED. 2 passed; 1 failed
 """
-got = ignores.verdicts(LOG, {"a_spec_x_1", "b", "d"})
-if got != ({"a_spec_x_1": "ok", "b": "FAILED", "d": "missing"}, ["n::b_large ok"]):
+got = ignores.verdicts(LOG, {"a_x", "b", "d"})
+if got != ({"a_x": "ok", "b": "FAILED", "d": "missing"}, ["n::b_large ok"]):
     print(f"FAIL verdicts: {got}")
     ok = False
 # the tree's own: every find names a crate and a fn

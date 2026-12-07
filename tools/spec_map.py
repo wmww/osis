@@ -41,16 +41,19 @@ SHOWN = 8
 HEADING = re.compile(r"^#{2,4}\s+(\d+(?:\.\d+)*)\.?\s+(.*)")
 
 
-# A section of an outside standard ("RFC 8949 §4.2.1") or of a note (a §N right after a notes/ path), not of a
-# spec file.
-OUTSIDE = re.compile(r"(?:RFC\s*\d+|(?<![\w/])(?!spec/)[\w-]+/[\w/-]*\.md)\s*\(?\s*$")
+# A section of an outside standard ("RFC 8949 §4.2.1", "draft-irtf-cfrg-xchacha-03 §2.2") or of a note
+# (a §N right after a notes/ path), not of a spec file; nor are the sections listed after it (`, §5`).
+OUTSIDE = re.compile(r"(?:RFC\s*\d+|draft-[\w-]+|(?<![\w/])(?!spec/)[\w-]+/[\w/-]*\.md)\s*\(?\s*$")
+JOIN = re.compile(r"\s*(?:,|and|or|to|[-–])\s*")
 
 
 def citations(text, default_file=None):
-    out, cur = [], default_file
+    out, cur, outside = [], default_file, None
     for m in CITE.finditer(text):
-        if OUTSIDE.search(text, 0, m.start()):
+        if OUTSIDE.search(text, 0, m.start()) or (outside is not None and not m.group(1) and JOIN.fullmatch(text, outside, m.start())):
+            outside = m.end()
             continue
+        outside = None
         if m.group(1):
             cur = m.group(1)
         if cur:
@@ -86,7 +89,7 @@ def rust_tests():
                     above.append(lines[j])
                     j -= 1
                 comment = " ".join(l.strip().lstrip("/!") for l in reversed(above))
-                own = citations(comment + " " + name.replace("_", " "), header_file)
+                own = citations(comment, header_file)
                 exempt = "spec: none" in comment or rel.startswith(MODELS) or (not own and "spec: none" in header)
                 tests.append({"id": f"{rel}::{name}", "cites": own or header_cites, "inherited": not own, "exempt": exempt})
     return tests

@@ -44,8 +44,8 @@ got = spec_map.stray_anchors([{"id": "t", "cites": [("spec/sync-store.md", "6", 
 if len(got) != 1 or ": `floor` is no text of §6" not in got[0] or "`relay-only`" in got[0]:
     print(f"FAIL stray message {got}")
     fails = 1
-# A section of a note is no spec citation, nor is one of an outside standard.
-for text, want in [("notes/x.md §3 (y)", []), ("RFC 8949 §4.2", []), ("spec/crdt.md §2, notes/x.md §3 (y), §4 (z)", [("spec/crdt.md", "2", None), ("spec/crdt.md", "4", "z")])]:
+# A section of a note is no spec citation, nor is one of an outside standard, nor one listed after them.
+for text, want in [("notes/x.md §3 (y)", []), ("RFC 8949 §4.2", []), ("draft-irtf-cfrg-xchacha-03 §2.2", []), ("notes/x.md §1, §6 and §8; §2", [("spec/commits.md", "2", None)]), ("spec/crdt.md §2, notes/x.md §3 (y), §4 (z)", [("spec/crdt.md", "2", None), ("spec/crdt.md", "4", "z")])]:
     got = spec_map.citations(text, "spec/commits.md")
     if got != want:
         print(f"FAIL citations({text!r}) = {got}")
