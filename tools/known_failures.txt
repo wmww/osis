@@ -11,8 +11,10 @@ osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=100902736157,OSIS
 osis-engine/order::a_commit_pends_again_when_its_every_part_turns_unjudgeable - issues/order-plain-fails-on-main.md letting go of role commits giving nothing \(\d+\) moved a read
 osis-engine/order::an_own_commit_turning_unjudgeable_stays_at_its_node - issues/order-plain-fails-on-main.md #\d+: no part valid at its author
 osis-sync/first::what_a_reader_fetches_and_drops_does_not_grow - issues/two-logs-of-one-body.md fetched and not kept
-osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=390855387599,OSIS_SYNC_SEEDS=1 issues/differential-classes.md sync set holds thing \d+ as None, the model Some\(Stub\)
-osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=11232036507,OSIS_SYNC_SEEDS=1 issues/differential-classes.md paired by node \d+, holds no role on its account at quiet
-osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=953623020577,OSIS_SYNC_SEEDS=1 issues/differential-classes.md must-hold bodies a caught-up reader lacks at quiet
-osis-sync/deposits::a_store_on_a_fork_is_moved_past_its_removal - issues/fork-removal-unserved.md removed, node 1 holds nothing of S
 osis-engine/engine::pages::tests::seq_cold_edits_keep_placement_plain rate:OSIS_SEQ_COLD_START=947323210937,OSIS_SEQ_COLD_SEEDS=1 issues/seq-cold-gives-up-off-cycle.md gave up on the pages off a broken cycle
+osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=167,OSIS_SYNC_SEEDS=1 issues/differential-classes.md paired by node \d+, holds no role on its account at quiet
+osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=216,OSIS_SYNC_SEEDS=1 issues/differential-classes.md must-hold bodies a caught-up reader lacks at quiet
+osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=52,OSIS_SYNC_SEEDS=1 issues/differential-classes.md reads thing \d+: .*, the model does not
+osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=225,OSIS_SYNC_SEEDS=1 issues/differential-classes.md sync set holds thing \d+ as Some\(Stub\), the model None
+osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=247,OSIS_SYNC_SEEDS=1 issues/differential-classes.md reads thing \d+ unlike the reference
+osis-sync/deposits::a_store_on_a_fork_is_moved_past_its_removal rate:OSIS_SYNC_SALT=1 issues/fork-removal-unserved.md removed, node 1 holds nothing of S

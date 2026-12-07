@@ -590,6 +590,8 @@ pub struct World {
     pub crashes: u64,
     /// The differential's state: things minted, values written, commits handed to the reference.
     pub history: history::Made,
+    /// Each node's backup a script took (`Step::Backup`), for its `Step::Restore`.
+    backups: BTreeMap<usize, Backup>,
     /// The fixture this world is a copy of, live in this test.
     fixture: Option<String>,
     /// The per-node trace (`OSIS_SYNC_TRACE`, `trace`); none when off.
@@ -656,6 +658,7 @@ impl World {
             record: false,
             crashes: 0,
             history: history::Made::default(),
+            backups: BTreeMap::new(),
             fixture: None,
             tracer: trace::Tracer::from_env().map(Box::new),
             id: next_world(),
@@ -1700,6 +1703,7 @@ impl World {
             record: self.record,
             crashes: 0,
             history: self.history.clone(),
+            backups: osis_base::copying::copying(|| self.backups.iter().map(|(i, b)| (*i, Backup(b.0.test_copy()))).collect()),
             fixture: None,
             tracer: self.tracer.clone(),
             id: next_world(),
@@ -1806,6 +1810,10 @@ pub enum Step {
     Cut(usize, usize),
     PowerOff(usize),
     PowerOn(usize),
+    /// A backup of a node's device as it stands (`World::backup`).
+    Backup(usize),
+    /// A node restored from its backup and powered on again (`World::restore`).
+    Restore(usize),
     /// The network's faults from now on.
     Lossy(Loss),
     /// A node's clock runs this many ms ahead of the world's (behind when negative).
@@ -1906,7 +1914,7 @@ fn step_of(w: &mut World, s: &Step) -> String {
     // a node a shrunk script no longer makes (its `Pair` dropped) is skipped, as history steps are
     let named = match s {
         Step::Partition(a, b) | Step::Cut(a, b) => vec![*a, *b],
-        Step::PowerOff(i) | Step::PowerOn(i) | Step::Skew(i, _) | Step::Disk(i, ..) | Step::Lies(i, _) | Step::Truth(i) => vec![*i],
+        Step::PowerOff(i) | Step::PowerOn(i) | Step::Backup(i) | Step::Restore(i) | Step::Skew(i, _) | Step::Disk(i, ..) | Step::Lies(i, _) | Step::Truth(i) => vec![*i],
         _ => Vec::new(),
     };
     if named.iter().any(|i| *i >= w.len()) {
@@ -1923,6 +1931,17 @@ fn step_of(w: &mut World, s: &Step) -> String {
         Step::Cut(a, b) => w.cut(*a, *b),
         Step::PowerOff(i) => w.power_off(*i),
         Step::PowerOn(i) => w.power_on(*i),
+        Step::Backup(i) => {
+            let b = w.backup(*i);
+            w.backups.insert(*i, b);
+            history::backed_up(w, *i);
+        }
+        Step::Restore(i) => {
+            let Some(b) = w.backups.remove(i) else { return "skipped: no backup".into() };
+            w.restore(*i, &b);
+            history::restored(w, *i);
+            w.power_on(*i);
+        }
         Step::Lossy(l) => w.net.loss = *l,
         Step::Skew(i, ms) => w.skew(*i, *ms),
         Step::Disk(i, n, f) => w.disk_fault(*i, *n, *f),

@@ -306,6 +306,8 @@ fn a_history_is_a_function_of_its_seed() {
         ("public", drawn(&|s| matches!(s, Step::Give(_, _, crate::harness::history::Holder::Public, _)))),
         ("redeem", drawn(&|s| matches!(s, Step::Redeem(..)))),
         ("fault", drawn(&|s| matches!(s, Step::Lossy(..) | Step::Disk(..) | Step::PowerOff(..)))),
+        // rare at small size: among the first 100 seeds
+        ("restore", (0..100).any(|seed| history(seed, n, accounts, len, seed % 2 == 1).iter().any(|s| matches!(s, Step::Restore(..))))),
     ] {
         assert!(has, "no {name} step");
     }

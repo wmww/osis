@@ -4043,7 +4043,8 @@ fn a_member_gone_or_shredded_while_away_joins_anew() {
 // pulls S from the start there, its listing replacing what it counted the source holding.
 #[test]
 fn a_source_holding_s_again_is_pulled_from_the_start() {
-    let (mut p, s, _) = Pair::read_one();
+    let (mut p, s, x) = Pair::read_one();
+    assert!(knows(&p.b, p.b.src(), s, x));
     let rec = p.b.open.record.unwrap();
     p.a.streams.closed(C);
     p.b.streams.closed(C);
@@ -4058,6 +4059,32 @@ fn a_source_holding_s_again_is_pulled_from_the_start() {
     p.run();
     assert!(p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(s.name(), None)])), "S pulled from the start at the source");
     assert!(knows(&p.b, p.b.src(), s, y));
+    assert!(!knows(&p.b, p.b.src(), s, x), "the old incarnation's entry is not counted held there");
+}
+
+// spec/sync-opens.md §6 (Incarnations: of S's log at the source: a began event read outside a
+// listing of S from the start), spec/sync-streams.md §4 (Applying): a began event within a
+// listing of S from the start moves nothing, so a source sending one there (it never should)
+// gets no pull of S from the start again.
+#[test]
+fn a_began_event_in_a_listing_from_the_start_pulls_nothing_again() {
+    let s = sid(1);
+    let mut p = Pair::new();
+    let x = p.a.log(s, 100);
+    p.shared_read(s);
+    p.run_with(|ab, m| ab && m.kind() == 42);
+    let from_start = |p: &Pair| p.sent_by_b(41).iter().filter(|m| matches!(m, Msg::Pull(q) if q.cursor.is_none() || q.joins.contains(&(s.name(), None)))).count();
+    let pulls = from_start(&p);
+    let held = std::mem::take(&mut p.held);
+    assert!(!held.is_empty(), "the listing held back");
+    for (_, f) in held {
+        let (Frame::Ans(id, _), Msg::PullReply(mut r)) = (f.clone(), f.msg()) else { panic!("a PullReply: {f:?}") };
+        r.events.insert(0, (s.name(), Event::Began));
+        p.b.with(p.now, |st, c| st.message(c, C, Incoming::Reply(To::Streams, id, Msg::PullReply(r))));
+    }
+    p.run();
+    assert!(knows(&p.b, p.b.src(), s, x));
+    assert_eq!(from_start(&p), pulls, "S pulled from the start again");
 }
 
 // spec/sync-streams.md §4 (Applying: a listing from the start read to its end replaces what the

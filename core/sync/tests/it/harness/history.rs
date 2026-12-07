@@ -135,6 +135,8 @@ pub struct Made {
     /// account next took a strong away or lowered a role (a step that may release its thing):
     /// what a release after it could still lose (`lost_writes`).
     froze: BTreeMap<usize, BTreeSet<usize>>,
+    /// Per node backed up (`Step::Backup`), what it surely received then (`know`).
+    backups: BTreeMap<usize, BTreeSet<usize>>,
     /// Hand commits to the reference; off, a step only writes.
     pub harvest: bool,
     /// Things held by no node at some quiet run (`ran`): gone for everyone, a strong to one
@@ -493,6 +495,23 @@ pub fn step(w: &mut World, s: &Step) -> String {
             note
         }
         Err(e) => format!("refused: {e}"),
+    }
+}
+
+/// Node `i`'s device was backed up (`Step::Backup`): what it surely received then (`know`).
+pub fn backed_up(w: &mut World, i: usize) {
+    let h = &mut w.history;
+    let know = h.know.get(i).cloned().unwrap_or_default();
+    h.backups.insert(i, know);
+}
+
+/// Node `i` was restored from its backup: it surely received only what it had then. It wrote
+/// nothing since (`history` draws no step by a node backed up), so the restore loses only what
+/// it received, which its peers still hold.
+pub fn restored(w: &mut World, i: usize) {
+    let h = &mut w.history;
+    if let (Some(know), Some(k)) = (h.backups.remove(&i), h.know.get_mut(i)) {
+        *k = know;
     }
 }
 
@@ -1483,6 +1502,9 @@ pub fn history(seed: u64, n: usize, accounts: usize, len: usize, faults: bool) -
     let mut things: Vec<Sketch> = Vec::new();
     let mut strongs: Vec<(Option<usize>, usize, usize)> = Vec::new();
     let mut off: BTreeSet<usize> = BTreeSet::new();
+    // nodes backed up and not yet restored: they act in no step until restored, so a restore
+    // loses only what they received (`restored`)
+    let mut backed: BTreeSet<usize> = BTreeSet::new();
     // nodes removed from their accounts (`Step::Unpair`), and the one set aside to be (on half the
     // seeds, the last of the setup's paired nodes): they write nothing (`unpair`)
     let mut gone: BTreeSet<usize> = BTreeSet::new();
@@ -1492,14 +1514,19 @@ pub fn history(seed: u64, n: usize, accounts: usize, len: usize, faults: bool) -
     while out.len() < len {
         let roll = pick(100);
         let k = pick(things.len());
-        let on: Vec<usize> = (0..acct.len()).filter(|i| !off.contains(i) && !gone.contains(i)).collect();
+        let powered: Vec<usize> = (0..acct.len()).filter(|i| !off.contains(i) && !gone.contains(i)).collect();
+        let on: Vec<usize> = powered.iter().copied().filter(|i| !backed.contains(i)).collect();
+        if on.is_empty() {
+            out.push(Step::Run);
+            continue;
+        }
         let node = on[pick(on.len())];
         // the nodes that may write thing k: its mint admin account's and each given write
         let writers = |things: &[Sketch], k: usize| -> Vec<usize> {
             let t = &things[k];
-            (0..acct.len()).filter(|i| !off.contains(i) && !gone.contains(i)).filter(|i| acct[*i] == t.account || t.given.get(&Holder::Node(acct[*i])) == Some(&Gives::Writes)).collect()
+            (0..acct.len()).filter(|i| !off.contains(i) && !gone.contains(i) && !backed.contains(i)).filter(|i| acct[*i] == t.account || t.given.get(&Holder::Node(acct[*i])) == Some(&Gives::Writes)).collect()
         };
-        let admins = |things: &[Sketch], k: usize| -> Vec<usize> { (0..acct.len()).filter(|i| !off.contains(i) && !gone.contains(i) && acct[*i] == things[k].account).collect() };
+        let admins = |things: &[Sketch], k: usize| -> Vec<usize> { (0..acct.len()).filter(|i| !off.contains(i) && !gone.contains(i) && !backed.contains(i) && acct[*i] == things[k].account).collect() };
         let s = match roll {
             _ if things.is_empty() || (roll < 10 && things.len() < 5) => {
                 let ws = if things.is_empty() { Vec::new() } else { writers(&things, k) };
@@ -1621,7 +1648,13 @@ pub fn history(seed: u64, n: usize, accounts: usize, len: usize, faults: bool) -
                     _ => Step::Run,
                 }
             }
-            80..=99 if faults => match pick(7) {
+            80..=99 if faults => match pick(9) {
+                f if f < 4 && backed.iter().any(|j| powered.contains(j)) => {
+                    let ready: Vec<usize> = backed.iter().copied().filter(|j| powered.contains(j)).collect();
+                    let j = ready[pick(ready.len())];
+                    backed.remove(&j);
+                    Step::Restore(j)
+                }
                 0 if on.len() > 1 => {
                     off.insert(node);
                     Step::PowerOff(node)
@@ -1635,6 +1668,11 @@ pub fn history(seed: u64, n: usize, accounts: usize, len: usize, faults: bool) -
                 3 => Step::Heal,
                 4 => Step::Lossy(Loss { drop: [0, 20, 100][pick(3)], dup: [0, 50][pick(2)], delay: [0, 200][pick(2)], delay_ms: 5_000 }),
                 5 => Step::Disk(node, pick(30) as u64, [DiskFault::Fail, DiskFault::Unsynced, DiskFault::Crash][pick(3)]),
+                // a node backed up, restored at a later fault draw (half of them while one waits)
+                7 | 8 => {
+                    backed.insert(node);
+                    Step::Backup(node)
+                }
                 _ => Step::Skew(node, [-90_000i64, 0, 90_000][pick(3)]),
             },
             _ => Step::Run,
