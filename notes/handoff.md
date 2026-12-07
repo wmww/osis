@@ -4,7 +4,7 @@
 ## In flight
 
 - `davit-untested3`: untested-rules sweep 3 (rest of crdt and transport, memo, perm survivors, store pager).
-- `davit-resources-adversary`: adversarial review of notes/resource-budget-design.md (four Tess questions in it, after its review).
+- `davit-resources-revise`: resource budget revised for its review (tree by who made the node hold the peer; minimum progress; re-pull loop; record unloading), modelled.
 - `davit-move-kept`: move to kept unread logs, and Lost access drops secrets only after (issues/move-to-kept-logs-nothing.md).
 
 ## Pending
