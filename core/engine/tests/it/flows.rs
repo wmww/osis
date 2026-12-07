@@ -2653,7 +2653,7 @@ fn mint_admin_record_grant_removed_by_its_node() {
     assert_eq!(lp.peers[0].engine.role_on(&o), None);
 }
 
-// spec/permissions.md §1 (mint admin removable), notes/moves.md: a move is a grant then a
+// spec/permissions.md §1 (mint admin removable), notes/permissions.md, Moving a thing: a move is a grant then a
 // removal. T minted in a content commit with admin account A; A grants holder B admin
 // on T, then B's admin removes A's record grant: T keeps its tid and content, B's nodes read and
 // write it, A's node opens nothing written since (the removal rotated T) and cannot write it.

@@ -16,10 +16,15 @@ Other permission notes: removal and frontiers: notes/removal.md; addenda: notes/
 - **Role `sync`** (below read): a role with its own secret and epochs like the others; the unit's sync key derives from it, so a holder of only sync opens, holds and serves a thing's units and reads nothing. The roles are a total order, so grants, may-grant (a reader with the flag grants read or sync), departures (a reader's leaves sync too), rotation (a writer rotates sync, read and write) and boxes are the same rules over one more level. A node left holding only sync keeps the sync secret and drops the rest (`rotation::lost::over_held`). Cost: every rotation of read also rotates sync, one more box per holder (about 1.2 KB). Readers could instead derive the sync secret from the read secret's history (cheaper, but removing a sync holder would then need a read rotation).
 
 ## Sharing
-- Sharing never changes a tid or mint admin. Moving a thing is a grant then a removal (notes/moves.md).
+- Sharing never changes a tid or mint admin, and nothing moves a thing (Moving a thing, below).
 - One note: a grant on N, boxes of N's epochs to the grantee. A set: a thing with holders, strongly referencing each thing and granted read on each (one grant per thing, one commit). A set meant to be shared as a unit is better minted with one common admin.
 - A strong grants no roles: a grant does not extend to what its thing references.
 - Rejected: a separate holder thing per thing at creation (doubles thing count); a grant-set thing listing shared tids (a verifier could only check N's writes after syncing the set); per-thing derived content keys plus an encrypted hint per blob (loses crypto-shredding and add-a-wrap sharing).
+
+## Moving a thing
+- **Grant then remove**: grant the new party admin, remove the old one. The tid stays; a large set moves by handing over one shared thing (notes/principles.md, Core permits).
+- **Plain copy** (needs nothing in the protocol): the mover mints M with the new party as admin and writes T's current values as its own writes; T stays. Loses original authorship, edit history and others' purge rights over the copied values.
+- **Rejected: a copy with imported history.** An import commit re-sourcing another thing's writes onto M (with `was.0`/`moved.0` links resolving references at read time) interacts with purge, retention, validity and arrival order everywhere, while nothing first-party moves. If an app ever needs it: give imported writes a source kind of their own and one origin per import commit; that removes the hardest rules (imported dots sharing `Commit(C)` with a commit-form C's own dots, multi-origin imports). The earlier design is in git: `git log -S 'Import commit' -- spec/permissions.md`.
 
 ## Patterns
 - **Grant on a thing**: ad-hoc share of one or a few things (about 2.6 KB of boxes per holder, and a random rotation of the shared roles after each rotation of the mint admin, so not per note in a folder).

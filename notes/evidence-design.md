@@ -33,7 +33,7 @@ Evidence of a commit (E1), Evidence of a unit, records and witnesses with their 
 - **Per content commit:** no copies. Evidence costs atoms per path hop (notes/evidence-derivation.md Counts). Unchanged.
 - **Per role commit on A that units' evidence takes:** one blob per distinct cut, plus one entry per carrying unit at each node holding that unit (about 250 B at rest, a 57 B wrap on the wire). Unchanged in thing units. In bags, minus the walk's cut entries.
 - **At rest, per thing:** a thing minted with an account carries 4 copies with one writing node and 42 with 21 writing nodes (notes/thing-cost.md, Evidence per unit; measured before bags dropped the walk's cut, which repeated A's key record copies and the minting node's path, about 4 to 7 entries, 1 to 2 KB per bag per holder [E]).
-- **Per-unit entries for writers' paths** grow as writing nodes × things (2 per writer: its node thing's minting as a `sync.0` copy and its grant on A). They are inherent to per-unit wraps. The lever is the store's layout, not evidence: about 190 B of each entry row is bookkeeping (key, stamp, `M/`) that a copy entry might not need.
+- **Per-unit entries for writers' paths** grow as writing nodes × things (2 per writer: its node thing's minting as a copy and its grant on A). They are inherent to per-unit wraps. The lever is the store's layout, not evidence: about 190 B of each entry row is bookkeeping (key, stamp, `M/`) that a copy entry might not need.
 
 ## Privacy
 - **A keeper learns no structure.** It sees T's role-entry evidence and T's holders' key records, as today. It never needs the addresses of closure things, which is why the bag keeps copies of its own and cannot borrow D's thing unit.

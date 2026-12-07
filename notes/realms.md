@@ -1,7 +1,7 @@
 # Realms
 > Summary: A realm is a thing marked `realm:realm^.0` with no core rule: members are its holders, contents what it references; every account is one. osis-account's `Realm`.
 
-## Tess's brief
+## The aim
 Not chat-specific: "to actors what tags are to groups". User-visible, user-managed collections of permissions; actors stay an app tool nontechnical users never see. Joining gives access to what is in the realm: chats, documents, calendars, anything. Nesting, overlap, things in several realms and per-account roles must not be special features: they fall out of what osis has. Core judges none of it: a realm is an arrangement of ordinary things the schema describes and apps make; nothing stops a tag being a mint admin, a realm holding both nodes and accounts, or any other arrangement.
 
 ## The shape (built: schema/realm.osis, osis-account `Realm`)
@@ -23,10 +23,10 @@ Not chat-specific: "to actors what tags are to groups". User-visible, user-manag
 | per-account permissions | the member's role on R caps everything reached through R; finer splits are a sub-realm or a direct grant |
 | no admin left | members keep reading and writing as granted |
 
-## Decisions
-- **Realm and tag are two markers**, not one aspect used two ways (Tess leaned to one concept unless a clear distinction exists). The distinction: a realm administers (a thing in it is minted with it as admin; it holds grants for its members), a tag collects (strongs in its `holds.0`, administers nothing, a grant per thing when shared). That is exactly what an app does differently when a thing is minted "in" it, so one aspect would need a field saying which. One thing may carry both; converting changes the marker and what an app does next, never the things already there (a mint admin is fixed in the tid). Whether users see one word for both is UX.
-- **No account aspect.** Tess allowed "possibly an empty struct": nothing only accounts have needs one yet. A node's account is what its node root's `settings^.0` names while its node thing holds write or admin on it (`settings_thing`, `Account::of`; a removed node acts for none and may make another); its members are node things. Add one when an account-only setting appears.
-- **Details admin-only, name by writers** (open questions 1, 2): the marker (and colour) is `^`, so a writer cannot un-realm or recolour it; the name is `name.0`, which every tool reads and writes, so writers rename as on a shared tag. An admin-only name would be a second name aspect: only if Tess asks.
+## Why the details are so
+- **Realm and tag are two markers**, not one aspect used two ways. The distinction: a realm administers (a thing in it is minted with it as admin; it holds grants for its members), a tag collects (strongs in its `holds.0`, administers nothing, a grant per thing when shared). That is exactly what an app does differently when a thing is minted "in" it, so one aspect would need a field saying which. One thing may carry both; converting changes the marker and what an app does next, never the things already there (a mint admin is fixed in the tid). Whether users see one word for both is UX.
+- **No account aspect**: nothing only accounts have needs one yet. A node's account is what its node root's `settings^.0` names while its node thing holds write or admin on it (`settings_thing`, `Account::of`; a removed node acts for none and may make another); its members are node things. Add one when an account-only setting appears.
+- **Details admin-only, name by writers**: the marker (and colour) is `^`, so a writer cannot un-realm or recolour it; the name is `name.0`, which every tool reads and writes, so writers rename as on a shared tag. An admin-only name would be a second name aspect.
 - **Default role on joining: write** (taking part needs write); read for "viewer" invites. App UX: links and grants take the role.
 - **Keep on removal** by default (R's setting `retain_copies`): an honest client cannot force erasure, and silent erasure of someone's own messages reads as data loss. Admins choose erase per removal. An account's node removal erases (`Account::remove_node`).
 - **Serving**: a node that cannot read a realm keeps its unit as any other (spec/sync.md): nothing realm-specific.

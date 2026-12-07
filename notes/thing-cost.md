@@ -82,7 +82,7 @@ Current per-family figures for a thing alone, a 1-byte change and an actor over 
 
 - **Per entry, per unit a blob is under** (spec/wire.md §5, §11.2): blob ID, wrap and stamp travel and are stored beside every blob in every stream (entry rows, `E/`, about 850 B for a thing alone: notes/slim-design.md, Today). Candidates: notes/slim-design.md, Left (C, F); one stamp over many entries does not pay (notes/slim-design.md, Ruled out).
 
-- **Tess, for the slimming work**:
+- **Principles for the slimming work**:
   - A small commit should be one signed chunk of bytes per sync unit. Today it is one blob (header, the commit's signature, sections) plus an entry with a second signature, the stamp. The two serve different readers: the commit's signature is inside the ciphertext for readers; the stamp is for nodes keeping the unit unread, which must not learn who wrote. Neither one signature for both nor one stamp a batch works (notes/slim-design.md, Ruled out).
   - **Where the data is smaller than what points at it, embed the data**: a copy in every place beats the pointer however many places there are. Seen so far: a state row of 66-70 B naming the commit that holds a 28 B value (States stored as their body, below, wins only above that size); a 32 B delta hash in the header for a delta shorter than a hash; two reference rows of about 89 B for a 15 B tid; a 57 B wrap for a 32 B key.
 
