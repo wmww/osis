@@ -75,7 +75,6 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Covers**: an epoch covers a departure when its rotation names the writes that took the holder down (spec/keys.md §10 Covers).
 - **Creation record**: what a thing's tid hashes: its mint admin or key, a nonce (spec/data-model.md §1).
 - **Current**, **established** epoch: the epochs a node uses for a role (spec/keys.md §9 Established and current).
-- **Cut** (keys): a grant without history, a read rotation carrying no earlier secret (spec/keys.md §8 Cut).
 - **Cut**: a lowering taking a hop of a delta's path below the role the delta needs (spec/validity.md §2.1).
 - **Dead write**: one superseded by writes lasting at least as long (spec/crdt.md §4.8).
 - **Dedup secret**: a thing's key for keyed content hashes (spec/data-model.md §7, spec/crypto.md §5).
@@ -92,6 +91,7 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Ephemeral** and **relay-only** commits (spec/commits.md §2).
 - **Epoch**: one generation of a role's secret (spec/keys.md §1 Epochs).
 - **Evidence**: the role commits a node needs to judge a commit's path (spec/validity.md §3 Evidence of a commit).
+- **Excerpt**: the parts of one commit on one thing a certificate copy holds: S's excerpt, the walk's excerpt, an excerpt to keys (spec/permissions.md §4 Copies).
 - **Expiry**: the time after which a commit's content is gone everywhere (spec/history.md §9).
 - **Fire**: a write of a signal (spec/data-model.md §2).
 - **Floor** of an AK: the `ts` below which replaced bodies are under purge on replace, whatever the current setting says (spec/history.md §3 Floor).
@@ -188,6 +188,7 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Valid**, **applied**: a delta a node's judgement counts, and a grant-class part the timeline takes (spec/validity.md §1.3, §2.1).
 - **Virtual anchor**: an anchor naming a dot with no record held (spec/crdt.md §6.1).
 - **Waits**: a held part lacking a page or parked, joining alone when it can (spec/commits.md §4 Apply).
+- **Without history**: a grant whose commit rotates read with no earlier secret, so its holder reads only the current state (spec/keys.md §8 Without history, §17 Granted without history).
 - **Whole replace**: a commit resetting an aspect at its root (spec/history.md §6 Own replaces).
 - **Write**: the smallest unit of authorship, carrying a stamp (spec/crdt.md §1).
 - **Writer's delta**: a delta of a commit not marked snapshot (spec/crdt.md §3).

@@ -58,7 +58,7 @@
 - **Taking a claim**: a node holding a claim key at a head finds its claim by that key in the blocks of S's entries it pulls (a paged block's in its pages), and in those it holds unopened when it comes to hold the key, opens W with its KEM secret, and opens the commit's role parts by the blob and section keys, judged as spec/keys.md §15 No secret taken back says of a claim; the public's as M's own: every node holding S that does not read it looks for the public's claim in the blocks bound to its head, since anyone computes the public's claim key. A W that does not open, or opens to keys that open nothing, gives nothing.
 
 ## 4. Keys in use
-- **Role keys in use**: a node acts at a peer keeping S unread with the head keys of that peer, as far as it knows them (its head events, spec/sync-streams.md §4, a Head answer, else its own head); it derives them from the matching epochs it holds. Every holder of a key in use holds the older secrets through the history boxes, except a holder granted without history, which reads only from its grant's cut on.
+- **Role keys in use**: a node acts at a peer keeping S unread with the head keys of that peer, as far as it knows them (its head events, spec/sync-streams.md §4, a Head answer, else its own head); it derives them from the matching epochs it holds. Every holder of a key in use holds the older secrets through the history boxes, except a holder granted without history, which reads only from its grant on.
 - A node holds no key of T beyond its head and the epochs it holds: nothing records past keys, so a key leaves use with the rotation superseding its epoch.
 
 ## 5. The store per unit
