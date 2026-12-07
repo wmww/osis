@@ -3,7 +3,6 @@
 
 ## In flight
 
-- `davit-snapshot-revise`: snapshot reads design revised for its review (cutoff rows, the clock, stamp-keyed caches, tracked reads, unbounded map values). Probe branch `davit-snapshot-reads` (not for landing).
 - Resource budget (notes/resource-budget-design.md; issues/resource-limits.md, priority low): parked after three reviews, each finding a design break (latest: slow honest links never complete once stored holdings fill the room; share solving not in proportion to change; capture through slots). Its shape (fair shares over a payer tree plus step slots) may be too intricate: restart from a simpler principle before another revision. Buildable alone if wanted: resumable listings and filters, the handshake client key.
 - `davit-move-kept`: move to kept unread logs, and Lost access drops secrets only after (issues/move-to-kept-logs-nothing.md).
 
@@ -16,7 +15,8 @@
 - `davit-spec-sync-review`: old-against-new review of spec piece 7 (sync files; sync-hostile folded).
 
 - `davit-group-write`: a node's write through a group refused though role_on reports write (issues/write-through-group-refused.md).
-- Owed: a reviewer for `davit-removal-reach` (cf594e1d6a: D4 is spec/sync-judgement.md §2 Logging certificates; held-model logs by default; worktree claimed).
+- `davit-removal-reach-review`: review and gate of cf594e1d6a.
+- Owed: a second adversarial review of notes/snapshot-reads-design.md (revised 13c82bb1a5), then build.
 
 ## Waiting on Tess
 - Every other question is an issue tagged `tess-call`.
