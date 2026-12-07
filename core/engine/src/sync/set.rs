@@ -303,6 +303,12 @@ impl Engine {
         if heard.is_empty() {
             c.heard_from = c.claim_keys.len();
         }
+        // holding no secret of S's thing and no head claim keys, only claims at a head it is yet
+        // to hear may open S: where it is to read it (reached as a stub, or its record not held)
+        let to_read = thing.is_some_and(|t| self.core.created(&t).is_none() || self.core.ix.closure.reached_stub(&t));
+        if to_read && at.is_empty() && c.held.is_empty() && c.read.is_empty() {
+            c.claimants = Some(self.claimants(thing).digest());
+        }
         Ok(Some(Arc::new(c)))
     }
 
@@ -329,12 +335,16 @@ impl Engine {
         let mut keys: Vec<osis_crypto::RoleSecret> = Vec::new();
         let mut public = false;
         let mut public_at_head = false;
+        let mut by: BTreeSet<Tid> = BTreeSet::new();
         for t in thing.iter() {
             public_at_head |= self.kept_unread(t) || self.core.ix.closure.stub_only(t) || self.core.found.by.contains_key(t);
             public |= self.core.key_holders(t).iter().any(|(m, _)| m.is_public());
             match self.core.followed_links.link_of(t) {
                 Some(None) => public = true,
-                Some(Some(l)) => keys.extend(l.link_read().cloned()),
+                Some(Some(l)) => {
+                    keys.extend(l.link_read().cloned());
+                    by.extend(l.link_read().map(|_| *t));
+                }
                 None => {}
             }
         }
@@ -355,10 +365,11 @@ impl Engine {
             for (_, x) in e.role(Role::Read).held_newest_first().into_iter().chain(e.role(Role::Sync).held_newest_first()) {
                 if !keys.iter().any(|y| y.kem().public() == x.kem().public()) {
                     keys.push(x.clone());
+                    by.insert(m);
                 }
             }
         }
-        super::Claimants { keys, public, public_at_head }
+        super::Claimants { keys, by, public, public_at_head }
     }
 
     /// The write key this node stamps entries of `s` with: its head's, held established

@@ -626,9 +626,10 @@ struct Conn {
     /// It lost its record to this connection (spec/sync-opens.md §1 One connection per pair):
     /// it closes, and acts on nothing meanwhile.
     lost_to: Option<ConnId>,
-    /// Per P, the `changed_at` position at which this side last asked the peer Head: asked once
-    /// per change of P, and again after the peer's HeadMoved of P (spec/sync-opens.md §5 Testing).
-    asked_head: BTreeMap<Tid, u64>,
+    /// Per P, the `changed_at` position and claimants (`Creds::claimants`) at which this side
+    /// last asked the peer Head: asked once per change of P, and again after the peer's
+    /// HeadMoved of P (spec/sync-opens.md §5 Testing).
+    asked_head: BTreeMap<Tid, (u64, Option<[u8; 32]>)>,
     /// Per P, the head the peer's last Head answer gave: claim keys are computed at each
     /// source's head (spec/sync-opens.md §4 Admissible, tests), so two sources at two heads
     /// each keep theirs, and a connection going takes its source's head away.
@@ -2483,12 +2484,13 @@ impl Opens {
     /// and once per HeadMoved of P there.
     fn ask_head(&mut self, ctx: &mut Ctx, conn: ConnId, p: Tid) {
         let at = self.changed.pos(&p);
+        let claimants = self.changed.at.get(&p).and_then(|(_, _, c)| c.claimants);
         let Some(c) = self.conns.get_mut(&conn) else { return };
-        if c.asked_head.get(&p).is_some_and(|x| *x >= at) {
+        if c.asked_head.get(&p).is_some_and(|(x, k)| *x >= at && *k == claimants) {
             return;
         }
         osis_base::costs::count("opens: Head asked", 1);
-        c.asked_head.insert(p, at);
+        c.asked_head.insert(p, (at, claimants));
         let id = ctx.wire.request(conn, Msg::Head { id: 0, unit_tid: p });
         if let Some(c) = self.conns.get_mut(&conn) {
             c.reqs.insert(id, Req::Head { p });
@@ -3369,18 +3371,26 @@ impl Opens {
                     None => {}
                 }
             }
-            // a raise from stub is pulled from the start at every source by the store's mark
-            // (`Store::set_holdings`), not here
-            (Some(a), Some(b)) if (a.class, a.own) != (b.class, b.own) => match conn {
-                Some(c) => {
-                    self.left_conn(c, s, &a, Leaving::Kept, moved);
-                    self.joined(c, s, moved);
+            // a raise of the holding from stub is pulled from the start at every source by the
+            // store's mark (`Store::set_holdings`); the class declared here may rise from stub
+            // later (a stub's open covering it until another covers it read): where it stood
+            // here was served role entries alone, so it goes (spec/sync-opens.md §6 Of the class)
+            (Some(a), Some(b)) if (a.class, a.own) != (b.class, b.own) => {
+                let raised = a.own == SourceClass::Stub && b.own != SourceClass::Stub;
+                match conn {
+                    Some(c) => {
+                        self.left_conn(c, s, &a, if raised { Leaving::Forgot } else { Leaving::Kept }, moved);
+                        self.joined(c, s, moved);
+                    }
+                    None => {
+                        self.member_changed(rid, &s);
+                        if raised && kept {
+                            moved.push(Moved::Gone(rid, s));
+                        }
+                        self.untold(rid);
+                    }
                 }
-                None => {
-                    self.member_changed(rid, &s);
-                    self.untold(rid);
-                }
-            },
+            }
             (Some(a), Some(b)) => {
                 self.member_changed(rid, &s);
                 // ended, a credential replaced widens what it is served (the holder its claim key

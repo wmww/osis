@@ -183,7 +183,7 @@ impl Table {
 /// A unit's naming as `covering` gives it: covered for a stub peer by those at sync or above.
 fn naming(holding: Holding, covering: BTreeMap<Tid, osis_base::Role>) -> Naming {
     let stub_covering = Arc::new(covering.keys().copied().collect());
-    Naming { holding, covering: Arc::new(covering), stub_covering, public: false }
+    Naming { holding, covering: Arc::new(covering), stub_covering, public: false, point: false }
 }
 
 impl Holds for Table {

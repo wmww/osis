@@ -440,6 +440,12 @@ impl Closure {
         (!ks.is_empty()).then_some(Class::Stub)
     }
 
+    /// Whether the walk reaches `t` by a strong and holds it as a stub (spec/sync-set.md §2 Node
+    /// closure: its record held, the node's role below what reading or keeping it needs).
+    pub(crate) fn reached_stub(&self, t: &Tid) -> bool {
+        self.tree.held.get(t).is_some_and(|ks| ks.contains(&Kind::Reach)) && self.class(t) == Some(Class::Stub)
+    }
+
     /// Whether the node closure holds `t`: read or kept unread.
     pub(crate) fn holds(&self, t: &Tid) -> bool {
         matches!(self.class(t), Some(Class::Read | Class::Kept))
@@ -817,6 +823,21 @@ impl Core {
             out.insert(*x, Role::Admin);
         }
         out
+    }
+
+    /// Whether `x` is followed as a sharing point (spec/sync.md §1): one by the role parts held,
+    /// or one this node cannot tell is none: its record not held (a link's K before its record
+    /// arrives, spec/links.md §2 Redeem), or reached by a strong and held as a stub with no
+    /// secret of `x`, so its role entries, which say whether a grant made it one, are unopened:
+    /// a role given it later through a holder is found by that holder's claim at `x`'s head
+    /// (spec/sync-set.md §2 Stubs). The last is followed for its credentials alone: what covers
+    /// `x` stays what its role parts held say (`covering_now`). A stub followed only to judge
+    /// roles (a record chain's, a roster's holder) is never read here, so no claim is tried
+    /// there. Invariant (security): this only makes the node ask Head and try its own claims;
+    /// a peer answers Head and accepts a claim only by its own rosters. Who writes it: `x`'s
+    /// minting and admins, the strongs the walk reads and the secrets this node holds.
+    pub(crate) fn opened_as_point(&self, x: &Tid) -> bool {
+        self.created(x).is_none() || self.sharing_point(x) || (self.ix.closure.reached_stub(x) && self.epochs(x).is_none_or(|e| e.opening().is_empty()))
     }
 
     /// `Engine::stub_covering` of thing `x` (sync being the lowest role, "sync or above" is any

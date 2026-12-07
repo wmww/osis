@@ -171,6 +171,101 @@ fn a_role_given_later_through_a_held_holder_opens_a_stub() {
     assert_eq!(reads(&mut w, 1, &x), Some(Value::Str("x".into())), "node 1 reads X through R");
 }
 
+// spec/sync-set.md §2 (Stubs: a role given later through a holder is found by that holder's
+// claim), spec/sync.md §1 (Sharing point: a stub reached by a strong with no secret of it is
+// followed as one) (randomized differential): U strongs X and grants it sync, so X's record reaches node 1 with U
+// and node 1 holds no secret of X. X grants R1 read; R1 reaches node 1's account B directly (told)
+// or through R2 (each hop told and held). In any order of those writes and of node 1 redeeming U,
+// node 1 ends reading X; where X grants a decoy D instead, never (failed while such a stub was
+// not followed as a sharing point: nothing tested a claim at X's head).
+#[test]
+fn a_stubs_role_through_held_holders_is_found_in_any_order() {
+    #[derive(Clone, Copy, Debug)]
+    enum Step {
+        Enter,
+        GrantX,
+        Hop,
+        ToldLast,
+        TellFirst,
+        HoldFirst,
+        HoldLast,
+    }
+    for seed in 0..6u64 {
+        let mut z = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+        let mut next = || {
+            z ^= z << 13;
+            z ^= z >> 7;
+            z ^= z << 17;
+            z
+        };
+        let (two, decoy) = (seed % 2 == 1, seed % 3 == 2);
+        let mut w = crate::harness::contacts();
+        let b = w.node(1).account.expect("an account");
+        let u = make(&mut w, "u");
+        set_role(&mut w, u, Tid::PUBLIC, Some(Role::Read));
+        let x = make_actor(&mut w, "x");
+        set_role(&mut w, u, x, Some(Role::Sync));
+        refer(&mut w, u, Value::Strong(x));
+        let r1 = make(&mut w, "r1");
+        let last = if two { make(&mut w, "r2") } else { r1 };
+        let d = make(&mut w, "d");
+        let mut steps = vec![Step::Enter, Step::GrantX, Step::ToldLast, Step::HoldLast];
+        if two {
+            steps.extend([Step::Hop, Step::TellFirst, Step::HoldFirst]);
+        }
+        for i in (1..steps.len()).rev() {
+            steps.swap(i, (next() % (i as u64 + 1)) as usize);
+        }
+        for step in &steps {
+            match step {
+                Step::Enter => {
+                    let link = w.locator(0, u).expect("U is public");
+                    w.redeem_any(1, &link);
+                }
+                Step::GrantX => set_role(&mut w, x, if decoy { d } else { r1 }, Some(Role::Read)),
+                Step::Hop => set_role(&mut w, r1, last, Some(Role::Read)),
+                Step::ToldLast => tell(&mut w, last, b, Role::Read),
+                Step::TellFirst => w.tell(0, r1, b),
+                Step::HoldFirst => hold(&mut w, r1),
+                Step::HoldLast => hold(&mut w, last),
+            }
+            w.run();
+        }
+        let why = format!("seed {seed}: two holders {two}, decoy {decoy}, steps {steps:?}");
+        assert_eq!(reads(&mut w, 1, &last), Some(Value::Str(if two { "r2" } else { "r1" }.into())), "{why}: node 1 reads the last holder");
+        assert_eq!(reads(&mut w, 1, &x), (!decoy).then(|| Value::Str("x".into())), "{why}: node 1 reads X through its holders alone");
+    }
+}
+
+// spec/sync-opens.md §5 (Testing: holding no secret, a change of the things whose claims it tests
+// asks Head again): U strongs X and grants it sync; X grants R1
+// read, so node 1, reading U, holds R1's record with X's role entries. Node 1 is told of R1 and
+// holds it as a stub with no role there, so node 0 refuses it Head of R1. R1 then grants R2 read
+// and R2 grants node 1's account B read, told, which moves nothing of R1's head at node 0: node 1,
+// holding R2's keysets now, asks Head of R1 again and reads it by R2's claim.
+#[test]
+fn a_holder_refused_head_asks_again_once_it_holds_new_keys() {
+    let (mut x, mut r1, mut r2) = (Tid::PUBLIC, Tid::PUBLIC, Tid::PUBLIC);
+    let (mut w, _) = redeemed(|w, u| {
+        x = make_actor(w, "x");
+        r1 = make(w, "r1");
+        r2 = make(w, "r2");
+        set_role(w, u, x, Some(Role::Sync));
+        refer(w, u, Value::Strong(x));
+        set_role(w, x, r1, Some(Role::Read));
+    });
+    let b = w.node(1).account.expect("an account");
+    w.tell(0, r1, b);
+    hold(&mut w, r1);
+    w.run();
+    assert_eq!(holding(&mut w, 1, &r1), Some(Holding::Stub), "R1 a stub");
+    set_role(&mut w, r1, r2, Some(Role::Read));
+    tell(&mut w, r2, b, Role::Read);
+    hold(&mut w, r2);
+    w.run();
+    assert_eq!(reads(&mut w, 1, &r1), Some(Value::Str("r1".into())), "node 1 reads R1 through R2");
+}
+
 // spec/sync-opens.md §4 (Admissible): U strongs X; X grants R1 read, R1 grants R2 read,
 // R2 grants U and node 1's account B read. Node 1 is told of R2 and of R1 (it redeems each's
 // locator and holds both): it reads R1 by R2's claim key and X by R1's, neither roster held

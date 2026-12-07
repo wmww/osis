@@ -508,6 +508,11 @@ pub struct ReadCredentials {
     pub claim_keys: Vec<(Option<[u8; 32]>, SigningSecret)>,
     /// Where in `claim_keys` those of heard heads alone begin: what a start cannot compute again.
     pub heard_from: usize,
+    /// Holding no secret of S's thing and no head sync key to claim at, a digest of whose claims
+    /// it would test at a head (`Engine::claimants`): those claim keys are its tested credentials
+    /// once a Head answer gives the head, so a change of them asks Head again (spec/sync-opens.md
+    /// §5 Testing): a holder refused Head before it held the keys a role reaches it through.
+    pub claimants: Option<[u8; 32]>,
     /// The read proof of each read secret of S's thing held here, newest first, each with whether
     /// its epoch is current (spec/sync-opens.md §4 Admissible: a current one shown, all tested).
     pub read: Vec<HeldRead>,
@@ -572,6 +577,8 @@ impl KeptScopes {
 #[derive(Clone, Default)]
 pub(crate) struct Claimants {
     pub(crate) keys: Vec<osis_crypto::RoleSecret>,
+    /// The things `keys` are of (a link's target for a link's key).
+    pub(crate) by: BTreeSet<Tid>,
     pub(crate) public: bool,
     /// S held without reading it (kept unread, or its thing as a stub): the public's claim at its
     /// head is its one word of the public's role (spec/sync-store.md §3 Taking a claim).
@@ -579,6 +586,18 @@ pub(crate) struct Claimants {
 }
 
 impl Claimants {
+    /// Whose claims are tried: the holders and whether the public's is. A holder's new keyset
+    /// is left out: it gives the holder no new role, and a grant made since moves the head's
+    /// claim keys, which a peer answering Head tells (spec/sync-opens.md §5 HeadMoved).
+    pub(crate) fn digest(&self) -> [u8; 32] {
+        let mut h = osis_base::hash::Hasher::new();
+        h.update(&[self.public as u8, self.public_at_head as u8]);
+        for t in &self.by {
+            h.update(t.as_bytes());
+        }
+        h.finalize()
+    }
+
     /// The claim keys at each of `step_keys` of `s` (spec/sync-store.md §3 Claim key), per step
     /// key: each holder's with its role secret (none where its DH is non-contributory; derived
     /// once while asked, `ClaimKeys`), then the public's (`None`) where it is one.
@@ -919,11 +938,9 @@ impl Engine {
         osis_base::memo::Memo::get_in(self, |e| &e.core.stub_covering, s, |e| Ok(Arc::new(e.core.stub_covering_now(&s.tid))))
     }
 
-    /// Whether `t` is opened as a sharing point (spec/sync.md §1), by the role parts held: one
-    /// whose record is not held yet counts, since nothing here says it is not (a link's K before
-    /// its record arrives, spec/links.md §2 Redeem).
+    /// Whether `t` is followed as a sharing point (`Core::opened_as_point`).
     pub fn is_sharing_point(&mut self, t: &Tid) -> bool {
-        self.core.created(t).is_none() || self.core.sharing_point(t)
+        self.core.opened_as_point(t)
     }
 
     /// Whether this node publishes a `dial.0` entry (a reader can pull from it,

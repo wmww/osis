@@ -32,6 +32,9 @@ pub struct Naming {
     pub covering: Arc<BTreeMap<Tid, Role>>,
     pub stub_covering: Arc<BTreeSet<Tid>>,
     pub public: bool,
+    /// S's thing is followed as a sharing point (`Engine::is_sharing_point`): its credentials,
+    /// Head and claims (spec/sync.md §1).
+    pub point: bool,
 }
 
 impl Naming {
@@ -52,7 +55,7 @@ impl Naming {
     /// which moves no log entry (it changes nothing named within an open) but answers asks.
     pub fn settled(&self) -> [u8; 32] {
         let mut h = osis_base::hash::Hasher::new();
-        h.update(&self.digest()).update(&[u8::from(self.public)]);
+        h.update(&self.digest()).update(&[u8::from(self.public), u8::from(self.point)]);
         h.finalize()
     }
 }
@@ -87,6 +90,10 @@ pub struct Creds {
     pub head: Option<[u8; 32]>,
     /// The read proofs of its current read epochs: one of another read epoch opens ended.
     pub read_head: Vec<[u8; 32]>,
+    /// Holding no secret of P's thing and no head claim keys, whose claims it would test at a
+    /// head (`ReadCredentials::claimants`): a change asks Head again, moving no `changed_at`
+    /// (not in `digest`), so no peer waits on it.
+    pub claimants: Option<[u8; 32]>,
     /// What every ending mark of P's thing reads (`Engine::ending_marks`): its opens ended are
     /// judged again where it moves. Not in `digest`: it shows the peer nothing.
     pub ending: [u8; 32],
@@ -140,6 +147,7 @@ impl Creds {
         let own = c.tests.len();
         c.tests.extend(rc.claim_keys.iter().skip(rc.heard_from).filter_map(claim));
         c.heard = c.tests.len() - own;
+        c.claimants = rc.claimants;
         c
     }
 
@@ -166,10 +174,14 @@ impl Creds {
         h.finalize()
     }
 
-    /// `digest`, the tests of heard heads and the ending marks: what a settle compares.
+    /// `digest`, the tests of heard heads, the claimants and the ending marks: what a settle
+    /// compares.
     pub fn settled(&self) -> [u8; 32] {
         let mut h = osis_base::hash::Hasher::new();
         h.update(&self.digest()).update(&self.ending);
+        if let Some(c) = &self.claimants {
+            h.update(b"c").update(c);
+        }
         for c in self.tests.iter().skip(self.tests.len().saturating_sub(self.heard)) {
             h.update(b"t").update(&c.matched());
         }
@@ -280,7 +292,8 @@ fn node_naming(cx: &mut Cx, s: &Unit) -> Option<Naming> {
     let stub_covering = if s.is_kept() { Arc::default() } else { cx.engine.stub_covering(s).unwrap_or_default() };
     // a failed read answers nothing
     let public = s.kind == osis_blob::UnitKind::Thing && cx.engine.answers_head(s, &[]).unwrap_or(false);
-    Some(Naming { holding, covering, stub_covering, public })
+    let point = cx.engine.is_sharing_point(&s.tid);
+    Some(Naming { holding, covering, stub_covering, public, point })
 }
 
 /// S's credentials as the engine (read) or `unread` (kept unread) gives them.
@@ -350,9 +363,9 @@ impl Holds for NodeHolds<'_, '_> {
                 touched.insert(s);
             }
         }
-        // a unit whose thing is a sharing point (it covers itself) makes the point followed
+        // a unit whose thing is a sharing point makes the point followed
         for s in touched {
-            let is_point = self.fx.naming.current(&s).flatten().is_some() && node_naming(self.cx, &s).is_some_and(|n| n.covering.contains_key(&s.tid));
+            let is_point = self.fx.naming.current(&s).flatten().is_some() && node_naming(self.cx, &s).is_some_and(|n| n.point);
             let set = self.fx.points.entry(s.tid).or_default();
             let was = !set.is_empty();
             if is_point {
