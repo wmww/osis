@@ -16,16 +16,23 @@
 \* commit is forgotten with its row (today's permissions.md §5.1 keep rule).
 \* CoverRecord: a body dropped under C stays covered while C is held, purged
 \* replacer or not (today's spec/history.md §5, permissions.md §5.2).
-EXTENDS FiniteSets
+\* RelogOnce: a reader logs b at s at most twice while b is absent there (the
+\* logged-again-once bound, spec/sync-judgement.md §4, made lenient; FALSE:
+\* unbounded). InputsFirst: a Delete waits while s shows an input the deleter
+\* lacks (Role entries first, extended to every input the verdict reads).
+\* GroundInputs: any change of a reader's held inputs is a change of ground,
+\* allowing it one more logging again (today: only a held part falling).
+EXTENDS FiniteSets, Naturals
 
-CONSTANTS Face, RowRule, LetGo, ForgetLetGo, CoverRecord
+CONSTANTS Face, RowRule, LetGo, ForgetLetGo, CoverRecord, RelogOnce, InputsFirst,
+          GroundInputs
 
 Readers == {"r1", "r2"}
 Inputs == IF Face = "flip" THEN {"L", "V"} ELSE {"C", "P"}
 Commits == {"b"} \cup Inputs
 
-VARIABLES held, took, seen, slog, given, sgiven, dropped
-vars == <<held, took, seen, slog, given, sgiven, dropped>>
+VARIABLES held, took, seen, slog, given, sgiven, dropped, logs
+vars == <<held, took, seen, slog, given, sgiven, dropped, logs>>
 
 \* The one judgement: does reader r, holding h, want c? A pure function of what
 \* it holds (and, under CoverRecord only, of its record of a past drop).
@@ -45,6 +52,9 @@ Settle(r, h) ==
   /\ took' = [took EXCEPT ![r] = took[r] \cup k]
   /\ dropped' = [dropped EXCEPT ![r] =
        IF "b" \in k THEN FALSE ELSE dropped[r] \/ ("b" \in h)]
+  /\ logs' = [logs EXCEPT ![r] =
+       IF GroundInputs /\ logs[r] >= 2 /\ k \cap Inputs # held[r] \cap Inputs
+       THEN 1 ELSE logs[r]]
 
 Row(r, e) ==
   /\ e \in seen[r]
@@ -59,6 +69,7 @@ Init ==
   /\ given = [r \in Readers |-> {}]
   /\ sgiven = {}
   /\ dropped = [r \in Readers |-> FALSE]
+  /\ logs = [r \in Readers |-> 0]
 
 \* The outside node hands r an input, once.
 Inject(r, c) ==
@@ -72,12 +83,17 @@ Log(c) ==
   /\ c \in Inputs \ sgiven
   /\ sgiven' = sgiven \cup {c}
   /\ slog' = slog \cup {c}
-  /\ UNCHANGED <<held, took, seen, given, dropped>>
+  /\ UNCHANGED <<held, took, seen, given, dropped, logs>>
 
-\* r gives s what it holds (everything held is wanted: its must-hold).
+\* r gives s what it holds (everything held is wanted: its must-hold), b at
+\* most twice under RelogOnce.
+Pushable(r) ==
+  IF RelogOnce /\ logs[r] >= 2 THEN held[r] \ {"b"} ELSE held[r]
 Push(r) ==
-  /\ ~(held[r] \subseteq slog)
-  /\ slog' = slog \cup held[r]
+  /\ ~(Pushable(r) \subseteq slog)
+  /\ slog' = slog \cup Pushable(r)
+  /\ logs' = [logs EXCEPT ![r] =
+       IF RelogOnce /\ "b" \in Pushable(r) \ slog THEN logs[r] + 1 ELSE logs[r]]
   /\ UNCHANGED <<held, took, seen, given, sgiven, dropped>>
 
 \* r's stream from s shows what it has not shown; r takes what it wants.
@@ -103,9 +119,10 @@ Delete(r) ==
   /\ "b" \in slog
   /\ "C" \in slog
   /\ "C" \in held[r] /\ "P" \notin held[r]
+  /\ (InputsFirst => slog \cap Inputs \subseteq held[r])
   /\ slog' = slog \ {"b"}
   /\ seen' = [x \in Readers |-> seen[x] \ {"b"}]
-  /\ UNCHANGED <<held, took, given, sgiven, dropped>>
+  /\ UNCHANGED <<held, took, given, sgiven, dropped, logs>>
 
 Next ==
   \/ \E r \in Readers, c \in Inputs : Inject(r, c)

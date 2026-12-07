@@ -285,6 +285,10 @@ instances=(
   "converge converge Converge CVC_declined.cfg fail:temporal" # today: no row for an entry declined on arrival, never fetched once valid
   "converge converge Converge CVC_letgo.cfg fail:temporal"    # today: a role commit let go as giving nothing is forgotten, never fetched once it gives
   "converge converge Converge CVC_record.cfg fail:temporal"   # today: a drop under a cover stays while the cover is held, purged replacer or not
+  "converge converge Converge CVC_relog.cfg fail:temporal"    # adversary: logging again bounded, a Delete on stale inputs: the deleter turns take with no row and no route
+  "converge converge Converge CVC_relog_first.cfg fail:temporal" # ... even with every input a Delete reads first at the source: the holder spent its logging before the input reached it
+  "converge converge Converge CV_relog_ground.cfg pass"       # ... with that, and any input moving at the holder a change of ground
+  "converge converge Converge CVC_relog_groundonly.cfg fail:temporal" # ... the ground rule without inputs first
   "heads heads Heads H_epoch.cfg pass"        # the head as current write epochs, no admin step (notes/write-authority.md): a writer's lowering, junk keys, forgeries
   "heads heads Heads H_fork.cfg pass"         # ... two writers, concurrent rotations
   "heads heads Heads HC_step.cfg fail:NoStale"     # today's rule: only an admin's step moves the head, admin offline
