@@ -93,7 +93,7 @@ Each to decide during the rewrite of its area. Where the candidate changes behav
 17. **Floors** (spec/crypto.md §4 Floors): a grant without history is a fresh read epoch whose history carries nothing; a history box never carries an epoch below the new epoch's floor; the new epoch's floor is the greatest of the holders it boxes. Check that Low floor, Dropped, the tip add and Re-added without history then follow or go.
 18. **Lost access timing** (ordinary loss, `until` passing, own self-removal: three waits with different rules): one wait: a complete pass of each unit begun after the loss was judged, or `LOST_HEARD_WAIT_MS`.
 19. **Retain** (spec/permissions.md §3 Retain: ways, a least fixpoint over holders, client reads through mint admins): retain only through the node's own grant or a holder it reads directly (**Tess**: a promised property).
-20. **A forgotten commit's name** (spec/commits.md §5 Forgetting; issues/purge-by-id-forgetting.md): a purge names a delta by its stamp only; the writer resolves an ID to a stamp before writing.
+20. **A forgotten commit's name** (spec/commits.md §5 Forgetting): a purge names a delta by its stamp only; the writer resolves an ID to a stamp before writing.
 21. **Two own replaces** (spec/commits.md §5 Own replaces: a commit drops once two own replaces are held): one own replace covers as a snapshot does, once past its keep bounds.
 22. **Could hold the right** (spec/commits.md §4: a separate authority notion, used by forgetting): use the request's validity as judged.
 23. **The witness** (spec/commits.md §5 Destruction: standing order over mintings): destruction is the earliest of the record's `expires` and the first held request on `created.0` holding the right; what travels is the record and those requests.

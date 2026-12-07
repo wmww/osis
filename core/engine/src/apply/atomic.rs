@@ -476,6 +476,26 @@ impl OwnedSet {
     }
 }
 
+/// Whether the state of `(tid, ak)` holds a write of `owned`: a live write of theirs (spec/commits.md
+/// §5 Bodies and deaths). With `at`, a body holding every write of theirs, only the state's part
+/// at its positions is read (a paged state loads the pages a join of it meets: O(the body));
+/// else the state piece by piece, stopping at the first.
+pub(crate) fn state_holds_any(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: Option<&Fragment>, owned: &[Owned]) -> Result<bool> {
+    if owned.is_empty() {
+        return Ok(false);
+    }
+    let set = OwnedSet::of(owned);
+    if let Some(at) = at {
+        return Ok(tx.state_part_at(tid, ak, at)?.is_some_and(|f| set.held_in(&f)));
+    }
+    let mut holds = false;
+    tx.each_piece(tid, ak, false, &mut |f| {
+        holds = set.held_in(f);
+        Ok(holds)
+    })?;
+    Ok(holds)
+}
+
 /// Whether held part `ai` of `c` holds a write of `owned` (`rebuild`'s invariant).
 pub(crate) fn carries_any(tx: &mut Tx<'_>, c: &CommitId, ai: usize, owned: &[Owned]) -> Result<bool> {
     let set = OwnedSet::of(owned);

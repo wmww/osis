@@ -89,14 +89,9 @@ fn snapshot_and_request_alone_take_the_copy() {
     }
 }
 
-// spec/commits.md §5 Covered, spec/crdt.md §8 Facts: a snapshot stating wider facts for a carried
-// commit than an earlier snapshot does never covers it, so a writer's lie cannot drop the honest
-// statement and widen a purge where the header is not held. Writer 3 states `writer` for
-// writer 1's `admin` write and purges it by stamp: the reader, holding both snapshots and the
-// request but never the commit, still reads it.
-#[test]
-fn a_wider_fact_never_covers() {
-    let (mut lp, t) = LocalPeer::cached("retention::tests_carried::four", || {
+/// Admin 0, writers 1 and 3 and reader 2 on a thing of 0.
+fn four() -> (LocalPeer, Tid) {
+    LocalPeer::cached("retention::tests_carried::four", || {
         let mut lp = LocalPeer::fresh(4, T0);
         lp.sync_all().unwrap();
         let me = |lp: &LocalPeer, i: usize| lp.peers[i].engine.tid();
@@ -113,7 +108,17 @@ fn a_wider_fact_never_covers() {
         lp.sync_all().unwrap();
         lp.advance(60_000);
         (lp, t)
-    });
+    })
+}
+
+// spec/commits.md §5 Covered, spec/crdt.md §8 Facts: a snapshot stating wider facts for a carried
+// commit than an earlier snapshot does never covers it, so a writer's lie cannot drop the honest
+// statement and widen a purge where the header is not held. Writer 3 states `writer` for
+// writer 1's `admin` write and purges it by stamp: the reader, holding both snapshots and the
+// request but never the commit, still reads it.
+#[test]
+fn a_wider_fact_never_covers() {
+    let (mut lp, t) = four();
     let (c, s1) = written(&mut lp, t, PurgeBy::Admin);
     lp.sync(1, 3).unwrap();
     let item = lp.peers[1].engine.purge_item(&c, t, reg()).unwrap();
@@ -286,6 +291,102 @@ fn a_dead_write_keeps_no_name() {
     assert_eq!(names_on(&lp, 1, t, &reg()), 1, "only the live write's");
 }
 
+fn owes_resnapshot(lp: &LocalPeer, i: usize, t: Tid, ak: &Ak) -> bool {
+    lp.peers[i].engine.core.ix.resnapshots_owed.get(&t).is_some_and(|m| m.get(ak).is_some())
+}
+
+// spec/commits.md §5 Purge (the re-snapshot duty), Own replaces: a purge of a write its node
+// dropped under its author's own replaces, no cover carrying any write of it, changes nothing,
+// so no writer owes a snapshot. One written would cover the write the latest replaced, so a
+// later purge of the latest could no longer bring it back, as it does at a node that forgot
+// the first write and so could not purge it.
+#[test]
+fn purging_a_write_its_own_replaces_dropped_owes_no_snapshot() {
+    let (mut lp, t) = world();
+    let mut ids = Vec::new();
+    for v in 4..7 {
+        let mut m = Mutation::new();
+        m.set(t, &reg(), &Value::Int(v)).unwrap();
+        ids.push(lp.peers[1].commit(m).unwrap().unwrap());
+        lp.advance(1_000);
+    }
+    lp.sync_all().unwrap();
+    let settle = |lp: &mut LocalPeer| {
+        lp.sync_all().unwrap();
+        for i in 0..3 {
+            compact_maybe_forget(lp, i, t, &reg(), false);
+        }
+    };
+    settle(&mut lp);
+    purge_by_id(&mut lp, 0, t, &reg(), ids[0]).unwrap().unwrap();
+    lp.sync_all().unwrap();
+    for i in 0..2 {
+        assert!(!owes_resnapshot(&lp, i, t, &reg()), "node {i} owes a snapshot for a purge changing nothing");
+        lp.peers[i].engine.purge_resnapshots().unwrap();
+    }
+    settle(&mut lp);
+    purge_by_id(&mut lp, 0, t, &reg(), ids[2]).unwrap().unwrap();
+    for i in 0..2 {
+        lp.sync_all().unwrap();
+        lp.peers[i].engine.purge_resnapshots().unwrap();
+    }
+    settle(&mut lp);
+    for i in 0..3 {
+        assert_eq!(lp.peers[i].engine.get(&t, &reg()).unwrap(), Some(Value::Int(5)), "node {i}");
+    }
+}
+
+// spec/commits.md §5 Purge (the re-snapshot duty): a purge by ID of a write dead in the state,
+// a copy of it carried by an older snapshot, changes no read, so no writer owes a snapshot:
+// judged by its header, or through its name once its node forgot it.
+#[test]
+fn purging_a_dead_carried_write_owes_no_snapshot() {
+    for forget in [false, true] {
+        let (mut lp, t) = world();
+        let (c, _) = written(&mut lp, t, PurgeBy::Admin);
+        lp.sync_all().unwrap();
+        for i in 0..3 {
+            compact_maybe_forget(&mut lp, i, t, &reg(), forget);
+        }
+        assert_eq!(names_on(&lp, 0, t, &reg()), usize::from(forget), "forget {forget}: named");
+        let mut m = Mutation::new();
+        m.set(t, &reg(), &Value::Str("v2".into())).unwrap();
+        lp.peers[1].commit(m).unwrap();
+        lp.advance(1_000);
+        lp.sync_all().unwrap();
+        purge_by_id(&mut lp, 0, t, &reg(), c).unwrap().unwrap();
+        lp.sync_all().unwrap();
+        for i in 0..2 {
+            assert!(!owes_resnapshot(&lp, i, t, &reg()), "forget {forget}: node {i} owes a snapshot");
+            assert_eq!(lp.peers[i].engine.get(&t, &reg()).unwrap(), Some(Value::Str("v2".into())), "forget {forget}: node {i}");
+        }
+    }
+}
+
+// spec/commits.md §5 Purge (the re-snapshot duty, whichever came first): a write arriving
+// after the request naming it, dead in the state on arrival, owes no snapshot, as where it
+// arrived first (`purging_a_dead_carried_write_owes_no_snapshot`).
+#[test]
+fn a_dead_write_arriving_after_its_purge_owes_no_snapshot() {
+    let (mut lp, t) = four();
+    let mut ids = Vec::new();
+    for v in 1..3 {
+        let mut m = Mutation::new();
+        m.set(t, &reg(), &Value::Int(v)).unwrap();
+        ids.push(lp.peers[1].commit(m).unwrap().unwrap());
+        lp.advance(1_000);
+    }
+    lp.sync(1, 0).unwrap();
+    let p = purge_by_id(&mut lp, 0, t, &reg(), ids[0]).unwrap().unwrap();
+    for (from, id) in [(1, ids[1]), (0, p), (1, ids[0])] {
+        let pk = lp.peers[from].engine.package(&id).unwrap().unwrap();
+        lp.deliver(3, &pk).unwrap();
+    }
+    assert!(lp.peers[3].engine.commit_ids().contains(&ids[0]), "the purged write arrived");
+    assert!(!owes_resnapshot(&lp, 3, t, &reg()), "the late dead write owes a snapshot");
+    assert_eq!(lp.peers[3].engine.get(&t, &reg()).unwrap(), Some(Value::Int(2)));
+}
+
 // Security invariant (spec/commits.md §5 Purge, Final): a purge naming a
 // write by ID reaches its value wherever held, and only that write's, whether or not its node
 // forgot the commit. Differential: two runs of the same random writes, compactions and purges by
@@ -317,9 +418,15 @@ fn purge_by_id_reads_alike_forgotten_or_not_plain() {
         // per write: its commit in each run (IDs differ: each run draws its own blinds)
         let mut written: Vec<([CommitId; 2], usize, i64)> = Vec::new();
         let mut purged: Vec<i64> = Vec::new();
-        for step in 0..14i64 {
-            let (op, who, a) = (next(4), next(2) as usize, next(aks.len() as u64) as usize);
-            let pick = (!written.is_empty()).then(|| written[next(written.len() as u64) as usize]);
+        for step in 0..16i64 {
+            let (mut op, mut who, mut a) = (next(4), next(2) as usize, next(aks.len() as u64) as usize);
+            let mut pick = (!written.is_empty()).then(|| written[next(written.len() as u64) as usize]);
+            // every seed first purges through a name: the writer writes and compacts, every node
+            // forgets the write (its name kept), then the admin purges it by ID
+            if step < 3 {
+                (op, who, a) = ([0, 2, 3][step as usize], [1, 1, 0][step as usize], 0);
+                pick = written.first().copied();
+            }
             let mut ids = [CommitId([0; 32]); 2];
             for (r, lp) in runs.iter_mut().enumerate() {
                 match op {
@@ -372,8 +479,8 @@ fn purge_by_id_reads_alike_forgotten_or_not_plain() {
         }
         by_name
     });
-    // a seed may purge nothing through a name (about 1 per seed on average)
-    osis_base::testenv::reach_floor("purges through a name", by_name, 1, 4);
+    // each seed's first purge goes through a name
+    osis_base::testenv::reach_floor("purges through a name", by_name, 1, 1);
 }
 
 // spec/commits.md §5 Purge: a purge that expires reaches only deltas expiring no later, so one

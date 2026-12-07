@@ -5,9 +5,6 @@
 # `rate:VAR=VAL,...` or `rate:SEED` REPRO and reports one passing, STALE-RATE); ISSUE: its issues/
 # file; PATTERN: a regex every failing unit of NAME (each seed line of its panic, or its whole
 # panic) must match (tools/gate_failures.py).
-osis-engine/retention::tests_carried::purge_by_id_reads_alike_forgotten_or_not_plain rate:OSIS_PURGE_BY_ID_START=679952827408 issues/purge-by-id-forgetting.md forgetting vs not
-osis-engine/retention::tests_carried::purge_by_id_reads_alike_forgotten_or_not_plain rate:OSIS_PURGE_BY_ID_START=347698118767 issues/purge-by-id-forgetting.md purges through a name: 0 over \d+ seeds
-osis-engine/retention::tests_carried::purge_by_id_reads_alike_forgotten_or_not_plain rate:OSIS_PURGE_BY_ID_START=532945376426 issues/purge-by-id-forgetting.md purges through a name: 1 over \d+ seeds
 held-model/props::late_commit_converges_after_repair_large rate:OSIS_HELD_START=527365123558,OSIS_HELD_SEEDS=1 issues/covered-drop-final.md seed \d+: late Commit
 osis-engine/engine::pages::tests::seq_cold_edits_keep_placement_plain rate:OSIS_SEQ_COLD_START=551368494830 issues/seq-cold-paged-delta.md same delta as on the whole state
 osis-crdt/tests_seq_ops::partial_placement_skew_piles_and_joins_plain rate:OSIS_CRDT_START=100902736140,OSIS_CRDT_SEEDS=1 issues/seq-skew-whole-pass-floor.md \d of 6 runs by a whole pass
