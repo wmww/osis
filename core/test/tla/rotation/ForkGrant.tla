@@ -11,7 +11,7 @@
 \* StaleRule: "rule" (a box at a keyset that waits is stale), "text" (the
 \*   draft before this model: an excluded keyset counts as not held, and a box
 \*   at a keyset with no held body is not stale: review finding R3).
-\* Seal: "keyless" (the rule: a grant whose key part waits gives no key access
+\* Seal: "keyless" (the rule: a grant whose boxes wait gives no key access
 \*   there, so nobody there boxes its holder), "reseal" (the review's wording
 \*   for R4: the other side seals its own keysets of X for the role).
 EXTENDS Naturals, FiniteSets
