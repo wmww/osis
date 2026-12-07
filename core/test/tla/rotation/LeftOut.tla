@@ -35,9 +35,13 @@
 \* names: under names no record of the hostile writer here counts), "noadd" (as names, a keyset already recorded keeps only the causes
 \* recorded), "nofact" (as names, no record), "nodue" (as names, no rotation
 \* of M for a counting record).
+\* Keep: "named" (the rule: a void cause is kept while a held epoch's record
+\* names it, spec/permissions.md \S 5.1 What a node keeps), "valid" (the
+\* negative control: a void cause gives nothing and is let go, so an epoch
+\* naming it waits for good: Taken fails).
 EXTENDS Naturals, FiniteSets, Sequences
 
-CONSTANTS Rule, Kind, HasC, HasInv, Ignorant, RSec, Hostile, MaxA, MaxM, MaxH
+CONSTANTS Rule, Keep, Kind, HasC, HasInv, Ignorant, RSec, Hostile, MaxA, MaxM, MaxH
 
 Sealers == {"w", "c"}
 Nodes == Sealers \cup {"r"}
@@ -69,6 +73,11 @@ Events == (IF HasC THEN {"c"} ELSE {}) \cup (IF HasInv THEN {"i"} ELSE {})
           \cup (IF hrm THEN {"hr"} ELSE {}) \cup Start
 
 CV(n) == "c" \in hc[n] /\ "i" \notin hc[n]
+\* the causes n holds: a void one (c with i held: it gives nothing) is let go,
+\* unless ("named") a held epoch's record names it (then it is fetched again
+\* where let go: it travels with that epoch, Carried)
+Named(n, x) == \E e \in ha[n] : \E q \in ak[e].rec : x \in q.cz
+HC(n) == {x \in hc[n] : ~(x = "c" /\ "i" \in hc[n]) \/ (Keep = "named" /\ Named(n, x))}
 
 RECURSIVE Anc(_, _)
 Anc(n, k) == LET l == mk[k].lists \cap hm[n] IN l \cup UNION {Anc(n, q) : q \in l}
@@ -83,7 +92,7 @@ Covered(n, k) == ~CV(n) \/ IF n \in Secret THEN mk[k].knows ELSE mk[k].pos > CPo
 \* taken in (its history hands them on)
 RECURSIVE In(_, _)
 Names == Rule \in {"names", "noadd", "nofact", "nodue"}
-In(n, e) == ~Names \/ (/\ \A q \in ak[e].rec : q.cz \subseteq hc[n]
+In(n, e) == ~Names \/ (/\ \A q \in ak[e].rec : q.cz \subseteq HC(n)
                                 /\ \A j \in ak[e].lists \cap ha[n] : In(n, j))
 HA(n) == {e \in ha[n] : In(n, e)}
 CurA(n) == {e \in HA(n) : ~\E j \in HA(n) : e \in ak[j].lists}
@@ -98,8 +107,8 @@ Recs(n) == Merge(Raw(n))
 \* a held cause stands: c while valid ("grant") or while held ("rot"); g nowhere
 Stands(n, x) == x = "c" /\ (Kind = "rot" \/ "i" \notin hc[n])
 Counts(n, q) == CASE Rule = "old" -> TRUE
-                  [] Names \/ Rule = "voidunheld" -> \E x \in q.cz : x \in hc[n] /\ Stands(n, x)
-                  [] OTHER -> \E x \in q.cz : x \notin hc[n] \/ Stands(n, x)
+                  [] Names \/ Rule = "voidunheld" -> \E x \in q.cz : x \in HC(n) /\ Stands(n, x)
+                  [] OTHER -> \E x \in q.cz : x \notin HC(n) \/ Stands(n, x)
 RecBlocks(n, k) == Rule # "old" /\ \E q \in Recs(n) : q.k = k /\ Counts(n, q)
 \* a joint box as a whole: by a box when any keyset is, by c when every one is
 BlockedS(n, S) == (\E k \in S : StaleK(n, k) \/ RecBlocks(n, k)) \/ \A k \in S : ~Covered(n, k)
@@ -128,7 +137,7 @@ SealOK(n) == SealSet(n) # {} /\ ~BlockedS(n, SealSet(n))
 \* h held the secret of every epoch made without knowing its removal
 EncBlocked(n, e) == (\E S \in Boxes(n, e) : BlockedS(n, S)) \/ ("hr" \in hc[n] /\ ~ak[e].khr)
 \* "wait": an epoch whose records' causes n lacks has not arrived there
-Arrived(n, e) == Rule # "wait" \/ \A q \in ak[e].rec : q.cz \subseteq hc[n]
+Arrived(n, e) == Rule # "wait" \/ \A q \in ak[e].rec : q.cz \subseteq HC(n)
 
 RotADue(n) == \/ \E e \in CurA(n) : EncBlocked(n, e)
               \/ \E e \in CurA(n) : ak[e].by = "s" /\ ~Arrived(n, e)
@@ -136,7 +145,7 @@ RotAOK(n) == RotADue(n) /\ Len(ak) <= MaxA
 RotA(n) ==
   LET out == ~SealOK(n)
       new == {k \in SealSet(n) : ~Covered(n, k) /\ (Rule = "noadd" => ~\E q \in Recs(n) : q.k = k)}
-      cp == IF Rule = "copyheld" THEN {[q EXCEPT !.cz = q.cz \cap hc[n]] : q \in Recs(n)} ELSE Recs(n)
+      cp == IF Rule = "copyheld" THEN {[q EXCEPT !.cz = q.cz \cap HC(n)] : q \in Recs(n)} ELSE Recs(n)
   IN /\ RotAOK(n)
      /\ ak' = Append(ak, [lists |-> CurA(n),
                           box |-> IF out THEN {} ELSE SealSet(n),
@@ -275,6 +284,11 @@ AllHeld == /\ \A n \in Nodes : hc[n] = Events /\ hm[n] = 1..Len(mk) /\ ha[n] = 1
 Due == \E n \in Sealers : RotADue(n) \/ ResealOK(n) \/ RotMDue
 Good == \A n \in Sealers : \A e \in CurA(n) : Boxes(n, e) # {} /\ ~EncBlocked(n, e)
 Live == (AllHeld /\ ~Due) => Good
+
+\* Taken: once everything is held, every epoch of A is taken in at every node:
+\* no honest epoch waits for good on a cause it names (checked without Hostile,
+\* whose f is held nowhere)
+Taken == (AllHeld /\ ~Hostile) => \A n \in Nodes : HA(n) = ha[n]
 
 \* NoUndo: while c is valid, no re-seal boxes M at a keyset an epoch's rotator
 \* left it out at (its rotator would rotate A again: one rotation of A per

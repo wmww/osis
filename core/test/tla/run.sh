@@ -118,6 +118,7 @@ instances=(
   "leftout rotation LeftOut LO_rot.cfg pass"       # ... a rotation cause stands while held: an invalidated one costs a re-key
   "leftout rotation LeftOut LO_hostile.cfg pass"   # a hostile writer's records: one re-key per keyset named, none once removed and re-keyed past
   "leftout rotation LeftOut LO_cause.cfg pass"     # the alternative without the wait passes here too (its gap is a grant's record: notes/keys-holders.md, Left out)
+  "leftout rotation LeftOut LO_inv_drop.cfg fail:Taken"   # negative control: a void cause let go though an epoch's record names it: that epoch waits for good (spec/permissions.md §5.1 What a node keeps)
   "leftout rotation LeftOut LO_inv_old.cfg fail:Live"   # negative control: a record counting whatever its cause keeps M out once the cause is void
   "leftout rotation LeftOut LO_ign_old.cfg fail:Live"   # ... with M rotated only where no recorded keyset is current: a rotator judging by order never re-keys
   "leftout rotation LeftOut LO_voidunheld.cfg fail:NoLeak" # negative control: the rule without the wait: a record whose cause is not held counts nothing, a co-writer re-seals a keyset made before the cause

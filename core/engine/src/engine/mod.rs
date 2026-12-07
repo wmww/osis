@@ -641,6 +641,12 @@ indexes! {
     pub reads_from: JSetMap<CommitId, CommitId>,
     /// `reads_from` the other way: per held role commit, those reading through its entries.
     pub read_by: JSetMap<CommitId, CommitId>,
+    /// Per actor, the commits named by its held valid keysets (`keysets`: each carried lowering
+    /// and left-out cause) and by the left-out records of its held valid `keys.0` parts (a
+    /// grant's causes): what the keep rule keeps while named (`Core::judge_gives`). Persisted.
+    pub names_on: JSetMap<Tid, CommitId>,
+    /// `names_on` the other way: per commit, the actors naming it.
+    pub named_on: JSetMap<CommitId, Tid>,
     /// Role commits whose removed keys are not known yet.
     pub unresolved: JSet<CommitId>,
     /// Roles `secrets.0` and `keys.0` deltas need (by commit and part index).
@@ -1189,6 +1195,9 @@ pub struct Core {
     /// Commits with a part judged invalid this transaction (`Core::index_validity`): dropped at
     /// its end where held (`retention::drop_invalid`).
     pub drop_due: BTreeSet<CommitId>,
+    /// Commits named by some actor or by none since the last `Core::judge_names` (`Core::name`,
+    /// `Core::unname`): judged again by the keep rule there.
+    pub names_moved: BTreeSet<CommitId>,
     /// Parts on counted aspects whose hold, validity or body moved (`Core::note_kept`): their
     /// history's strongs judged at the next closure settle (`refs::kept::settle`).
     pub kept_due: BTreeSet<(Tid, Ak, CommitId, usize)>,
@@ -1356,22 +1365,28 @@ impl Core {
         run_of(&self.ix.by_thing, *t).flat_map(|(_, s)| s.iter().copied())
     }
 
-    /// Sets whether the held commits `ids`, and what they read through, give by their grant
-    /// writes (`Meta::gives`): the walk applies one, one is the contested write of a dispute told
-    /// here (`sides`), kept on either side so the node can list the dispute and offer the choice
-    /// (spec/permissions.md §5.1 Sides), or a held role commit that gives reads its grant writes
-    /// through an entry it created (`Indexes::read_by`). Every other grant write of the other side
-    /// gives nothing here.
+    /// Sets whether the held commits `ids`, and what they read through, are kept beside what
+    /// their other parts give (`Meta::gives`): the walk applies a grant write of one, one is the
+    /// contested write of a dispute told here (`sides`), kept on either side so the node can list
+    /// the dispute and offer the choice (spec/permissions.md §5.1 Sides), a held valid keyset or
+    /// left-out record names one (`Indexes::named_on`: a carried lowering or a cause, whatever its
+    /// own verdict), or a held role commit kept reads its grant writes through an entry it
+    /// created (`Indexes::read_by`). Every other grant write of the other side gives nothing here.
     ///
     /// Invariant: what a node keeps is the least set closed under what its kept grant writes are
-    /// read through, so letting go of a commit giving nothing moves no grant write held
-    /// (spec/permissions.md §5.1 What a node keeps), and reads naming each other keep nothing of
-    /// themselves (a session writer can reset an entry of its own it has yet to write). Another's
-    /// role commit giving nothing is held only while a store entry of it is, charged to its
-    /// bringer (sync's `release`), so what anyone brings that no side here applies is bounded by
-    /// its budget. Its inputs: the walk over held signed commits, the entries held role commits
-    /// create and reset, and the sides, local and carried by nothing on the wire. Its cost: what
-    /// `ids` read through, transitively, and their readers.
+    /// read through and what its held keysets and left-out records name, so letting go of a
+    /// commit giving nothing moves no grant write held and leaves nothing taken in waiting on a
+    /// name for good (spec/permissions.md §5.1 What a node keeps; spec/crypto.md §4 Held keyset,
+    /// Standing for keys), and reads naming each other keep nothing of themselves (a session
+    /// writer can reset an entry of its own it has yet to write). Another's role commit giving
+    /// nothing is held only while a store entry of it is, charged to its bringer (sync's
+    /// `release`), so what anyone brings that no side here applies is bounded by its budget. A
+    /// name keeps a commit only while a valid body naming it is held: what a writer of a thing
+    /// pins so is charged to its own valid bodies, and keeping never makes a name count as held
+    /// that is not. Its inputs: the walk over held signed commits, the entries held role commits
+    /// create and reset, the names of held valid `keys.0` bodies, and the sides, local and
+    /// carried by nothing on the wire. Its cost: what `ids` read through, transitively, and their
+    /// readers.
     pub(crate) fn judge_gives(&mut self, ids: impl IntoIterator<Item = CommitId>) {
         // only a commit `ids` read through can move with them: a reader outside stays as it is
         let mut down = BTreeSet::new();
@@ -1381,7 +1396,7 @@ impl Core {
                 todo.extend(self.ix.reads_from.get(&c).into_iter().flatten().copied());
             }
         }
-        let own = |core: &Core, c: &CommitId| core.sides.names(c) || core.timelines.role_commit(c).is_some_and(|rc| (0..rc.ops.len()).any(|i| core.timelines.is_applied(&osis_perm::WriteId(*c, i as u32))));
+        let own = |core: &Core, c: &CommitId| core.sides.names(c) || core.ix.named_on.contains_key(c) || core.timelines.role_commit(c).is_some_and(|rc| (0..rc.ops.len()).any(|i| core.timelines.is_applied(&osis_perm::WriteId(*c, i as u32))));
         let readers = |core: &Core, c: &CommitId| core.ix.read_by.get(c).into_iter().flatten().copied().collect::<Vec<_>>();
         let outside = |core: &Core, y: &CommitId| !down.contains(y) && core.ix.commits.get(y).is_some_and(|m| m.gives());
         // the least fixed point over `down`, from what gives there by itself or by a reader outside
@@ -1394,8 +1409,38 @@ impl Core {
         }
         for c in &down {
             let g = own(self, c) || readers(self, c).iter().any(|y| gives.contains(y) || outside(self, y));
-            self.ix.commits.update(c, |m| m.set_grants_give(g));
+            self.ix.commits.update(c, |m| m.set_kept(g));
         }
+    }
+
+    /// Notes that actor `a` names commit `c` (`Indexes::names_on`), judged again at
+    /// `judge_names` if no actor named it.
+    pub(crate) fn name(&mut self, a: Tid, c: CommitId) {
+        if self.ix.names_on.insert(a, c) {
+            if !self.ix.named_on.contains_key(&c) {
+                self.names_moved.insert(c);
+            }
+            self.ix.named_on.insert(c, a);
+        }
+    }
+
+    /// Forgets every commit actor `a` names (`apply::keys::rebuild_keysets` notes them again);
+    /// one no actor names any more is judged again at `judge_names`.
+    pub(crate) fn unname(&mut self, a: &Tid) {
+        let cs: Vec<CommitId> = self.ix.names_on.get(a).into_iter().flatten().copied().collect();
+        for c in cs {
+            self.ix.names_on.remove(a, &c);
+            self.ix.named_on.remove(&c, a);
+            if !self.ix.named_on.contains_key(&c) {
+                self.names_moved.insert(c);
+            }
+        }
+    }
+
+    /// Judges again by the keep rule the commits whose naming moved (`judge_gives`).
+    pub(crate) fn judge_names(&mut self) {
+        let moved = std::mem::take(&mut self.names_moved);
+        self.judge_gives(moved);
     }
 
     /// Notes what a timeline update changed (`osis_perm::Changed`): a role at any point moves
@@ -1961,6 +2006,7 @@ impl Core {
             // costs a weighing at most
             compaction: _,
             drop_due: _,
+            names_moved: _,
             kept_due: _,
             kept_things_due: _,
             freed_due: _,
@@ -2313,6 +2359,7 @@ impl Core {
             setting_waits_due: BTreeSet::new(),
             setting_waits_judging: false,
             drop_due: BTreeSet::new(),
+            names_moved: BTreeSet::new(),
             kept_due: BTreeSet::new(),
             kept_things_due: BTreeSet::new(),
             freed_due: BTreeSet::new(),
@@ -2445,10 +2492,15 @@ impl Core {
     /// Sets `id`'s meta: every change to what a part holds goes through here or `take_meta`, so
     /// the indexes derived from it stay exact.
     pub(crate) fn put_meta(&mut self, id: CommitId, mut m: Meta) {
-        // whether a grant write of it applies is the walk's (`timelines_changed`)
-        if let Some(o) = self.ix.commits.get(&id) {
-            m.set_grants_give(o.grants_give());
-        }
+        // whether it is kept is the keep rule's (`judge_gives`): a commit new here is judged
+        // below where named
+        let new = match self.ix.commits.get(&id) {
+            Some(o) => {
+                m.set_kept(o.kept());
+                false
+            }
+            None => true,
+        };
         self.note_kept(&id, &m);
         // scale checks: each call walks every part of the commit
         osis_base::costs::count("meta: parts indexed", m.view.aspects.len() as u64);
@@ -2482,6 +2534,9 @@ impl Core {
         // what it reads through gives with it (`judge_gives`), its parts' verdicts among the reasons
         let parts_moved = self.ix.commits.get(&id).map_or(m.parts_give(), |o| o.parts_give() != m.parts_give());
         self.ix.commits.insert(id, m);
+        if new && self.ix.named_on.contains_key(&id) {
+            self.judge_gives([id]);
+        }
         if parts_moved {
             let from: Vec<CommitId> = self.ix.reads_from.get(&id).into_iter().flatten().copied().collect();
             self.judge_gives(from);

@@ -230,6 +230,10 @@ pub(crate) fn note_keysets(core: &mut Core, h: &Header, id: &CommitId, actor: &T
             held.left_out.entry(*m).or_default().entry(*x).or_default().extend(causes.iter().copied());
         }
         held.lowerings.extend(k.lowerings.iter().copied());
+        // what it names is kept while it is noted (`Core::judge_gives`)
+        for c in k.left_out.iter().flat_map(|x| x.2.iter()).chain(&k.lowerings) {
+            core.name(*actor, *c);
+        }
         if held != before || !core.ix.keysets.contains_key(&key) {
             core.ix.keysets.insert(key, held);
             core.touch();
@@ -249,6 +253,15 @@ pub(crate) fn keyset_kem(tx: &mut Tx<'_>, m: &Tid, r: Role, e: &osis_crypto::Epo
         return Ok(Some(k));
     }
     Ok(super::held_part(tx, &id, ai)?.and_then(|d| pick(&KeysBody::of(d.fragment()).recs)))
+}
+
+/// Notes the causes the left-out records of a held valid `keys.0` part of `actor` record (a
+/// grant's, spec/crypto.md §4 Left out): kept while it is held (`Core::judge_gives`), as a part
+/// not held names nothing (`rotation::members::write_taken`).
+fn note_out_names(core: &mut Core, actor: &Tid, w: &KeysWrite) {
+    for c in w.out.values().flat_map(|xs| xs.values()).flatten() {
+        core.name(*actor, *c);
+    }
 }
 
 /// Notes the box records a valid `keys.0` body of `actor` puts (`KeysBody::sealed`): what
@@ -312,7 +325,7 @@ fn note_invalid(core: &mut Core, id: &CommitId, actor: &Tid, keysets: &[KeysetRe
     }
 }
 
-/// Re-derives `epoch_intro`, `keysets`, `sealed` and `boxed` of `actors` from their valid
+/// Re-derives `epoch_intro`, `keysets`, `names_on`, `sealed` and `boxed` of `actors` from their valid
 /// `keys.0` and `secrets.0` parts (after validity flips, drops, and at load once validity is
 /// judged): an invalid write (a removed admin's backdated rotation) never introduces an epoch,
 /// makes one held, or puts a box Stale reads.
@@ -343,6 +356,7 @@ pub(crate) fn rebuild_keysets(tx: &mut Tx<'_>, actors: &std::collections::BTreeS
         for (r, e) in invalid {
             tx.core.ix.keysets_invalid.remove(&(*a, r, e));
         }
+        tx.core.unname(a);
     }
     let ak = osis_base::Ak::new("keys.0").map_err(|_| crate::Error::Misuse("ak"))?;
     for a in actors {
@@ -365,6 +379,7 @@ pub(crate) fn rebuild_keysets(tx: &mut Tx<'_>, actors: &std::collections::BTreeS
             if let Some(d) = super::held_part(tx, &id, ai)? {
                 let body = KeysBody::of(d.fragment());
                 note_keysets(tx.core, &m.header, &id, a, &body.recs);
+                note_out_names(tx.core, a, &body.write);
                 note_sealed(tx.core, a, &body.sealed);
                 note_steps(tx.core, a, &body.steps);
             }
@@ -381,6 +396,7 @@ pub(crate) fn rebuild_keysets(tx: &mut Tx<'_>, actors: &std::collections::BTreeS
             }
         }
     }
+    tx.core.judge_names();
     Ok(())
 }
 
@@ -659,12 +675,14 @@ pub(crate) fn before_join(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &su
         let (Some(a), Some(k)) = (h.aspects.get(*ai), parts.keys(i)) else { continue };
         if valid.get(*ai).copied().unwrap_or(false) {
             note_keysets(tx.core, h, id, &a.tid, &k.recs);
+            note_out_names(tx.core, &a.tid, &k.write);
             note_sealed(tx.core, &a.tid, &k.sealed);
             note_steps(tx.core, &a.tid, &k.steps);
         } else {
             note_invalid(tx.core, id, &a.tid, &k.recs);
         }
     }
+    tx.core.judge_names();
     // the boxes every valid `secrets.0` part puts, a snapshot's included (`Indexes::boxed`)
     for (ai, d) in parts.all() {
         if let Some(a) = h.aspects.get(*ai).filter(|a| a.ak.as_str() == "secrets.0")

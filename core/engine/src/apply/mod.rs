@@ -1963,7 +1963,7 @@ impl Engine {
     /// No entry in the sync store names a blob of commit `id` any more (sync's
     /// `store::follow::release`, or a test standing in for it): that carrier goes, and with its
     /// last carrier its pending copy (`carriers`). Another's held role commit giving nothing held
-    /// (`Meta::gives`, `Core::judge_gives`: none of its grant writes kept)
+    /// (`Meta::gives`, `Core::judge_gives`: not kept)
     /// goes as never received, fetched again where present once needed, so what one peer brings
     /// of it is bounded by that peer's budget alone, at a reader as at a store
     /// (spec/permissions.md §5.1 What a node keeps). Whether it went.
@@ -2467,6 +2467,8 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
         let _s = osis_base::costs::span("open: walks");
         crate::engine::index::update_timelines_loaded(tx)?;
     }
+    // what the loaded names keep (`Core::judge_gives`; a rebuild's are judged as noted)
+    tx.core.judge_names();
     crate::rotation::load_lost(tx)?;
     crate::rotation::claimed::load(tx)?;
     crate::rotation::load_kept(tx)?;

@@ -10,7 +10,7 @@ A node fetches what it counts missing now. The keep and drop rules decide on tod
 
 ## Faces: missing while a copy exists (the problem)
 - **A grant write let go, later valid**: no void lowering or late grant brings it back (issues/role-commit-let-go-needed.md, A grant write that later gives).
-- **A keyset carrying a dropped lowering**: never counts as arrived, so a removed party stays sealed to; the harm stays even once no copy is left (issues/role-commit-let-go-needed.md, A keyset carrying a dropped lowering).
+- **A keyset carrying a lowering let go before it arrived**: never counts as arrived, so a removed party stays sealed to (issues/role-commit-let-go-needed.md, A name arriving after the named was let go).
 - **A late purge of a replacer**: the node that dropped A under a cover never counts it missing while a node given the purge first holds and reads it (issues/covered-drop-final.md, tess-call on which reading is right).
 - **A cover written before its commit**: arrival order decides whether a part is stripped; whether a copy stays elsewhere is unchecked (issues/covered-drop-final.md).
 - **A sync grantee told by a locator**: never reaches the thing (issues/told-sync-grantee-never-reaches.md).
