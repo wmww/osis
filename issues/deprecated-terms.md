@@ -54,7 +54,7 @@ Each line: the retired sense, what stands in its place, where it lives. A word m
 - **genesis seed**, **genesis step** (refused): none.
 - **Owner** of a sync ID, the **Owner rule** (refused): none; every holder and store judges the head from the thing's role entries (spec/sync-store.md §3).
 - **ticket** (the reference kind, `ticket@~0`): grants belong to the thing granted and sync with it. TLS session tickets are another sense.
-- **removal notice** (`removal@~0`), a remover's **errand**, eager delivery of removals: none; a removal is **evidence** where a held write's path uses it (spec/permissions.md §4) and reaches a far thing with its next rotation.
+- **removal notice** (`removal@~0`), a remover's **errand**, eager delivery of removals: none; a removal is **evidence** where a held write's path uses it (spec/permissions.md §4 Evidence of a unit) and reaches a far thing with its next rotation.
 - **chain certificate**, the **author's chain**, "closed under authors": a commit states its path and is judged along it (notes/evidence-derivation.md).
 - **sole certificate**: a certificate copy is judged as any entry (spec/sync-judgement.md §2).
 - **taken** grants, **accepting** or **taking up** a grant: none; a node's role is by the grants of what it syncs (spec/sync-set.md §2).
@@ -71,7 +71,7 @@ Each line: the retired sense, what stands in its place, where it lives. A word m
 - **edge** for a role grant (refused: "edge write", "record edge", "edge-class", "edge departure", "admin edge", "direct edge", `EdgeWrite`, `EdgeOp`, `EdgeLog`, `Reason::Edge`): **grant**, **grant write**, **record grant**, **grant-class**, **grant departure** (notes/terms.md, Grant).
 - **key part**, **edge pieces**, **public pieces**, **held for keys**, **sealed copy** (refused): a unit carries what it references and its chain holders' stubs (spec/sync-set.md §2 Stubs).
 - **Following by the public entry** (`follows_public`, `by_public`, refused): X's stub carries the public's grant.
-- **Keys-open travel** (refused): chain-holder stubs carry a hop's removal (spec/permissions.md §4).
+- **Keys-open travel** (refused): chain-holder stubs carry a hop's removal (spec/permissions.md §4 Stubs).
 - The **keys** source class: the **stub** class (spec/sync-opens.md §4).
 - **sync alone** (refused): the sync-only excerpt of a stub; "holding only sync".
 - **maker**, **minter**, **making commit** (refused): **minted**, **minting**, the **minting node**; an epoch's **rotator**, a link's **sharer**, a fire's **sender**, a commit's **author**, an app's **developer** (notes/terms.md, Who did it).

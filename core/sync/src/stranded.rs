@@ -12,7 +12,7 @@
 //! at the next proof of a connection.
 //!
 //! A node keeping S unread sends none: it judges no peer's role and holds no roster of S's
-//! thing, so it knows no recipient (spec/permissions.md §4 "as the node judges it"); its way
+//! thing, so it knows no recipient (spec/permissions.md §4 Stranded "as the node judges it"); its way
 //! back is a grant's boxes (spec/sync-judgement.md §6).
 //!
 //! Work follows change: status's strandings are read whole through one `Effects` key (moved

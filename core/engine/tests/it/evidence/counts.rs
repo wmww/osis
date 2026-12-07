@@ -1,4 +1,4 @@
-//! Count tests (spec/permissions.md §4; notes/evidence-derivation.md, Incremental): the work each change does, at n and
+//! Count tests (spec/permissions.md §4 Evidence of a unit; notes/evidence-derivation.md, Incremental): the work each change does, at n and
 //! 10n, on the derivation alone. K writes D along a path of k holder things H1..Hk outside D's
 //! unit (X mints them and D; X grants K on H1, each Hj on the next, Hk on D).
 use osis_engine::evidence::{Counts, Edge, Evidence, Kind, Part, Write};

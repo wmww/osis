@@ -672,7 +672,7 @@ impl Engine {
 
     /// The parts of `h` a unit of `ctx`'s sync unit carries in its bodies (spec/sync-judgement.md
     /// §1): those on things of the sync unit its thing may read. A part on any other thing that
-    /// evidence needs goes there as a certificate copy (spec/permissions.md §4).
+    /// evidence needs goes there as a certificate copy (spec/permissions.md §4 Copies).
     pub fn body_carried(&mut self, ctx: &BodyCtx, h: &osis_commit::Header) -> std::collections::BTreeSet<usize> {
         h.aspects.iter().enumerate().filter(|(_, a)| ctx.holds(&a.tid) && self.reads(ctx, &a.tid)).map(|(i, _)| i).collect()
     }

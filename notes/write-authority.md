@@ -15,7 +15,7 @@
 - **Follows roles**: lowering a writer rotates write; the rotation moves the head (§2); the lowered party's key stops at each store that holds the rotation.
 - **Costs and residues**:
   - A purger of D that is not a writer of T does not delete at T's stores itself. Until a writer of T passes, the ciphertext stays there (issues/purge-not-prompt-at-carrying-bags.md); readers do not fetch it (must-not-hold).
-  - A malicious current writer of T can delete any entry at T's stores. Availability only, within "authenticated malicious writers are bounded" (spec/overview.md): honest holders log the body again once per change of ground, a fresh encryption under a new blob ID where a tombstone stands; a writer can already push others' entries out by stamping to the cap; its power ends at its lowering's rotation (spec/sync-hostile.md §2).
+  - A malicious current writer of T can delete any entry at T's stores. Availability only, within "authenticated malicious writers are bounded" (spec/overview.md): honest holders log the body again once per change of ground, a fresh encryption under a new blob ID where a tombstone stands; a writer can already push others' entries out by stamping to the cap; its power ends at its lowering's rotation (spec/sync-store.md Writers at stores).
   - A thing's admin who only reads S does not delete at S's stores itself; its purge reaches them through S's writers.
 
 ## 2. The head: current covering epochs
@@ -108,7 +108,7 @@ An additive point shift with a proof does escape, because the store never transf
 - What it leaves: the window, delete-time linkage to a lineage, voids within a lineage (a thing leaving it) revealing t·B at delete time, O(blobs) for a thing leaving a lineage if its old blobs are to keep direct deletes, a lineage history kept at stores and readers, and a new proof system in the spec. Level 2 (the author's right on D ending while its key lives on) needs per-(author, thing) voids the same way.
 
 ### Spec rules
-- **(a)** (built): spec/sync-store.md §6 Delete (one signature by T's current covering write key); spec/history.md §2's store paragraph (a purge reaches another bag's keepers through its writers); spec/sync-hostile.md §2 (a malicious current writer deletes any entry of its bag until its lowering's rotation). Purge-by, purge authors and purge requests are all judged by readers.
+- **(a)** (built): spec/sync-store.md §6 Delete (one signature by T's current covering write key); spec/history.md §2's store paragraph (a purge reaches another bag's keepers through its writers); spec/sync-store.md Writers at stores (a malicious current writer deletes any entry of its bag until its lowering's rotation). Purge-by, purge authors and purge requests are all judged by readers.
 - **(c)**: per-blob keys return, rebased on D's own epochs. Without: delete bases, the record-chain search, steps (replaced by permanent past keys). Adds: additive admin delete keys, epoch names in headers, admin epochs in the store's head (for the admins' fallback).
 - **(d)**: per-blob keys with levels, header lists, commitments, blinds and signatures. Without: Checked keys, First steps, Page links, miskeyed states, steps. Adds: additive admin delete keys; the store rule becomes levels with a credential of T, or T's write key.
 - **(e)**: (d), plus re-commitment messages and their store rule.

@@ -256,7 +256,7 @@ pub(crate) fn uncovered(tx: &mut Tx<'_>, x: &Tid, r: Role, k: &osis_crypto::Epoc
 /// established; else by order: an epoch covers no departure ordered after its minting rotation
 /// (its rotator held none of them), read from the earliest held valid body of the keyset
 /// (`HeldKeyset::since`). A departure no keyset of `x` held is known to cover leaves `x` out
-/// until one is (a stranded report carries it, spec/permissions.md §4).
+/// until one is (a stranded report carries it, spec/permissions.md §4 Stranded).
 pub(crate) fn uncovered_by<'d>(tx: &mut Tx<'_>, x: &Tid, r: Role, k: &osis_crypto::Epoch, deps: &'d [Departure]) -> Result<Vec<&'d Departure>> {
     let point = |k: osis_keys::Key| osis_base::Ts::from_u64(k.ts).map(|ts| osis_perm::Point { ts, node: k.node, commit: k.commit });
     let core = &*tx.core;
@@ -416,7 +416,7 @@ fn boxes_rotator(tx: &mut Tx<'_>, who: &Tid, a: &Tid, r: Role) -> Result<bool> {
 /// Whether a rotation of `roles` can be wrapped (spec/crypto.md §4): rotating read, its commit
 /// wraps under the newest established read secret held (current or not); otherwise under the
 /// newest current read secret held, as any commit. A node holding neither is stranded
-/// (spec/permissions.md §4): it waits for a re-seal.
+/// (spec/permissions.md §4 Stranded): it waits for a re-seal.
 fn wrappable(epochs: &ThingEpochs, roles: &BTreeSet<Role>) -> bool {
     if roles.contains(&Role::Read) { epochs.read.newest_secret().is_some() } else { epochs.read.newest_held().is_some() }
 }
@@ -953,7 +953,7 @@ pub(crate) enum Reseal {
     /// The trigger's (`pass_end`): at the current epochs the holder has no box at, whose
     /// secret this node holds; it replaces no box (`osis_keys::reseal_holder`).
     Missing,
-    /// A stranded report's ask (spec/keys.md §14 Re-seal, spec/permissions.md §4): at every current epoch held,
+    /// A stranded report's ask (spec/keys.md §14 Re-seal, spec/permissions.md §4 Stranded): at every current epoch held,
     /// replacing the holder's boxes there, written only when a box differs from the one Seal
     /// gives now or is missing, so asking again changes nothing once met.
     Asked,
@@ -1307,7 +1307,7 @@ impl Engine {
             for (m, roles) in due {
                 done.extend(reseal_one(tx, a, m, &roles, Reseal::Missing)?);
             }
-            // the re-seals stranded reports asked for (spec/permissions.md §4), each judged now:
+            // the re-seals stranded reports asked for (spec/permissions.md §4 Stranded), each judged now:
             // an ask of a holder no longer current goes, met or not; one refused (nothing to seal
             // to, the grant ended, a rewrite Authority refuses: issues/asked-reseal-refused.md)
             // stays asked, tried again at the thing's next pass end, the rest of this one standing

@@ -163,7 +163,7 @@ fn again(fetches: &Fetches) -> Vec<(&BlobId, &Vec<Option<Holding>>)> {
 // signal as the root's stub first, and what the stub's sources showed goes with that member, so
 // a record blob it fetched and dropped as a stub it may fetch again as a reader. A blob the node
 // drops is fetched again where another unit announces it after the drop (its store lacks it; a
-// copy counts only while held, spec/permissions.md §4): what the minting node fetches back and
+// copy counts only while held, spec/permissions.md §4 Logging certificates): what the minting node fetches back and
 // drops is the next tests' and `a_new_reader_logs_no_copy_of_what_its_source_holds_*`.
 #[test]
 fn a_blob_is_fetched_once_per_holding_whatever_units_carry_it() {

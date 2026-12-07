@@ -60,7 +60,7 @@ impl Ask {
     }
 }
 
-/// This node stranded on a unit it reads (spec/permissions.md §4): what its report names.
+/// This node stranded on a unit it reads (spec/permissions.md §4 Stranded): what its report names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stranding {
     /// The unit's thing.
@@ -135,7 +135,7 @@ fn keys_digest(keys: &BTreeSet<CommitId>) -> [u8; 32] {
 }
 
 impl Engine {
-    /// Whether this node is stranded on read unit `s` as its keys tell (spec/permissions.md §4,
+    /// Whether this node is stranded on read unit `s` as its keys tell (spec/permissions.md §4 Stranded,
     /// spec/keys.md §4 Boxes: a node holding no current read secret of the thing): a current read
     /// epoch of S's thing is known here and none is held. `None` otherwise, or for a unit not
     /// read here. Whether a complete pass came first is sync's (it reads this at a heard-out S).
@@ -161,7 +161,7 @@ impl Engine {
         Ok(Some(Stranding { thing, holder, step, keys: self.current_keys(&holder)? }))
     }
 
-    /// The holder of `a` this node reads it through, as it judges it (spec/permissions.md §4):
+    /// The holder of `a` this node reads it through, as it judges it (spec/permissions.md §4 Stranded):
     /// its node thing when that holds `a`, else a holder of `a` that its node thing holds a role
     /// on (an organization); its node thing when it judges none.
     fn own_holder(&self, a: &Tid) -> Tid {
@@ -201,7 +201,7 @@ impl Engine {
     }
 
     /// A stranded report (a Stranded message): `holder` is stranded on `s`. Judged from what this node holds alone (spec/permissions.md
-    /// §4): only for a unit read here whose thing `holder` is a current holder of and that this
+    /// §4 Stranded): only for a unit read here whose thing `holder` is a current holder of and that this
     /// node may rotate a role of at or below the holder's; then the keys are taken
     /// (`take_holder_keys`) and the re-seal asked for, met at the end of the thing's next complete
     /// pass (`pass_end`). Returns whether the ask is new.
@@ -252,7 +252,7 @@ impl Engine {
         crate::rotation::may_rotate(&self.core, &me, a).iter().any(|r| *r <= role)
     }
 
-    /// Takes a report's holder keys of `holder` (spec/permissions.md §4, spec/wire.md §11.2): only
+    /// Takes a report's holder keys of `holder` (spec/permissions.md §4 Stranded, spec/wire.md §11.2): only
     /// what is on the holder's authority chain as judged while taking them (the holder, then
     /// each one's mint admin and current holders, transitively, judged again as what is taken
     /// extends it): records of chain things, `keys.0` deltas on the holder and on chain things
@@ -327,7 +327,7 @@ impl Engine {
         }
     }
 
-    /// The authority chain of `holder` (spec/permissions.md §4): the holder, then each one's
+    /// The authority chain of `holder` (spec/permissions.md §4 Stranded): the holder, then each one's
     /// mint admin and current holders, transitively, as held here.
     fn authority_chain(&self, holder: &Tid) -> BTreeSet<Tid> {
         let mut out = BTreeSet::from([*holder]);

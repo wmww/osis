@@ -666,7 +666,7 @@ impl Ground for Live<'_, '_> {
         }
         // the own store converges on the winner of every counted blob: one it lacks is fetched
         // where shown, and a held blob leaves only for a held one beating it, so a source showing
-        // a winner it never serves leaves the own store no poorer (spec/permissions.md §4)
+        // a winner it never serves leaves the own store no poorer (spec/permissions.md §4 Logging certificates)
         let wins = |b: &BlobId, mut among: &mut dyn Iterator<Item = &BlobId>| !at(b).is_empty() && !Iterator::any(&mut among, |o| beats(o, b));
         let mut whole = BTreeSet::new();
         for (b, e) in &held {

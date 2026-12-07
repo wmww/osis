@@ -1675,7 +1675,7 @@ impl Engine {
     }
 
     /// `ingest` of a commit taken only for what it proves here (a fire's carried commit, a
-    /// stranded report's holder keys, spec/permissions.md §4), carried by `from` while it pends
+    /// stranded report's holder keys, spec/permissions.md §4 Stranded), carried by `from` while it pends
     /// (`carriers`; `None`: by nothing, so nothing of it pends past this transaction): one that
     /// applies with a part it brings judged invalid or a grant write not applied
     /// (`judged_valid`) keeps nothing, as if never received (`None`), and so does one this build
@@ -1771,7 +1771,7 @@ impl Engine {
         r.map(Some)
     }
 
-    /// Receives raw creation records (a record blob, spec/permissions.md §4):
+    /// Receives raw creation records (a record blob, spec/permissions.md §4 Logging certificates):
     /// a record proves itself by its hash, so it needs no commit. Returns how many were new; what
     /// awaited them is judged again.
     pub fn learn_records(&mut self, records: Vec<CreationRecord>) -> Result<usize> {

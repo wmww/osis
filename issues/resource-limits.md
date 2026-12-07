@@ -1,5 +1,5 @@
 # Resource limits: one node-wide budget system
-> Summary: osis has no coherent memory budget: memory is bounded per connection and per input, never node-wide, so spec/sync-hostile.md §1 ("no peer input causes unbounded allocation") is not met for memory. Wanted: node configuration data sets budgets, one node-wide view of memory and storage and what each subsystem uses, subsystems ask the budget and shed by a fair rule. Lists every place with no real total limit today. Design: notes/resource-budget-design.md (proposal, not built).
+> Summary: osis has no coherent memory budget: memory is bounded per connection and per input, never node-wide, so spec/sync.md §2 Bounded input ("no peer input causes unbounded allocation") is not met for memory. Wanted: node configuration data sets budgets, one node-wide view of memory and storage and what each subsystem uses, subsystems ask the budget and shed by a fair rule. Lists every place with no real total limit today. Design: notes/resource-budget-design.md (proposal, not built).
 > Priority: low
 > Tags: security, sync, engine, tess-call
 

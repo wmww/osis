@@ -2460,7 +2460,7 @@ mod tests {
         assert_eq!(mism, 0);
     }
     // spec: none (local store paging, for notes/test-scale.md, Scale: a change costs O(change) at any
-    // depth; and spec/sync-hostile.md §1: no peer input causes unbounded work); notes/local-store.md (Units): a state with large collections inside map
+    // depth; and spec/sync.md §2 Bounded input: no peer input causes unbounded work); notes/local-store.md (Units): a state with large collections inside map
     // entries pages each of them. Random edits, each made in a fresh session that loads only the
     // pages the edit touches (or everything where it does not fit), written page by page: a
     // whole load from the store always gives the reference state back, and reads by key in a

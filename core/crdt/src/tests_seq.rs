@@ -715,7 +715,7 @@ fn text_pages() {
     assert_eq!(got.fragment.read(), st.read());
 }
 
-// ---- range records (spec/sync-hostile.md §1: input never causes unbounded allocation)
+// ---- range records (spec/sync.md §2 Bounded input: input never causes unbounded allocation)
 
 fn st(t: u64, b: u8, c: u64) -> Stamp {
     Stamp::new(ts(t << 16), node(b), c)

@@ -130,7 +130,7 @@ pub trait Ground {
         false
     }
     /// Whether what blob `b` carries under S is known here with no entry needed: a record or
-    /// list blob opened before (spec/permissions.md §4: it counts while held here or shown at a
+    /// list blob opened before (spec/permissions.md §4 Logging certificates: it counts while held here or shown at a
     /// source), which a fetch would only open again. Not fetched; a source's showing of it is
     /// kept (`known`), so it counts while shown.
     fn counted(&mut self, s: &Unit, b: &BlobId) -> bool {

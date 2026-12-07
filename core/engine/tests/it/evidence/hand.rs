@@ -1,4 +1,4 @@
-//! Hand worlds (spec/permissions.md §4): each held-model `evidence` hand test that names a rule or finding, as a
+//! Hand worlds (spec/permissions.md §4 Evidence of a unit): each held-model `evidence` hand test that names a rule or finding, as a
 //! differential at every step (`assert_agrees`) plus the copy the rule decides (its reason where only that rule brings it);
 //! and the derivation's own (a path entry waiting to open).
 use super::*;
@@ -56,7 +56,7 @@ const V: Thing = 32;
 
 /// Finding 11 (b): K states [M1, M2, A] for its write on D, M2 holding nothing on A: the path's
 /// grants bring their writes whatever joins them, so V's grant of M1 on M2 is a copy under D at U
-/// (the roster leak spec/sync-hostile.md §2 states).
+/// (the roster leak spec/sync-judgement.md Evidence is not judged states).
 #[test]
 fn f11_an_unjoined_path_still_brings_its_grants_writes() {
     let pw = paths::World::new(&[(X, A), (Y, D), (V, M1), (V, M2)]);
@@ -72,7 +72,7 @@ fn f11_an_unjoined_path_still_brings_its_grants_writes() {
 }
 
 /// Q writes D through [A] where (Q, A) holds only K's junk grant: the junk is a copy (finding 11,
-/// spec/sync-hostile.md §2), and with it its own evidence, X's grant to K on the junk's path.
+/// spec/sync-judgement.md Evidence is not judged), and with it its own evidence, X's grant to K on the junk's path.
 #[test]
 fn junk_on_a_path_grant_is_a_copy() {
     let pw = paths::World::new(&[(X, A), (Y, D)]);

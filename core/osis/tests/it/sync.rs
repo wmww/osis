@@ -389,7 +389,7 @@ fn the_publics_grant_round_trip() {
     assert_eq!(client.at(t, osis::core::NAME).get().unwrap(), None, "private again");
 }
 
-// spec/permissions.md §2, §4, spec/links.md §2 Redeem: a holder's keys travel under the unit of each thing it holds
+// spec/permissions.md §2, §4 Public key record, spec/links.md §2 Redeem: a holder's keys travel under the unit of each thing it holds
 // a role on, and a joiner holds a role on K. A stranger is no grantee (`UnknownKeys`); B redeeming A's link makes B's node a holder of K,
 // which A administers, so A grants it; once B leaves K and the target, A reads nothing B holds a
 // role on and refuses a grant to it, whatever keys of B it still holds; keys shown by hand

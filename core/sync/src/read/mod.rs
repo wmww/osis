@@ -92,7 +92,7 @@ pub struct Read {
     mints: Stamped<(Unit, CommitId, Tid), judge::Mint>,
     toward: Effects<(Unit, BodyId, Source), Toward>,
     /// Per S, the records S carries as certificates that no own certificate blob carries
-    /// (spec/permissions.md §4, spec/sync-judgement.md §1): one record blob of them is logged as
+    /// (spec/permissions.md §4 Logging certificates, spec/sync-judgement.md §1): one record blob of them is logged as
     /// they move.
     cert_blobs: Effects<Unit, Arc<CertBlobsMissing>>,
     /// Per S, the records S carries as certificates (`Ground::certificate_records`): what decides
@@ -315,7 +315,7 @@ impl Read {
         }
         let mut acted = false;
         // the records each S carries, as one record blob per rank of those its own store lacks, while a
-        // reader can pull it (spec/permissions.md §4, spec/sync-judgement.md §3 Own store)
+        // reader can pull it (spec/permissions.md §4 Logging certificates, spec/sync-judgement.md §3 Own store)
         let mut unread = BTreeSet::new();
         // dated first, so a log they hold back is held back in the same settle
         for s in self.cert_records.due() {
@@ -355,7 +355,7 @@ impl Read {
                 g.forget_cert_blobs(&s, &now.gone)?;
                 acted = true;
             }
-            // a winner the own store lacks, fetched where shown (spec/permissions.md §4)
+            // a winner the own store lacks, fetched where shown (spec/permissions.md §4 Logging certificates)
             let before = was.as_ref().map(|w| w.fetch.clone()).unwrap_or_default();
             for (at, blob) in before.difference(&now.fetch) {
                 self.owed.remove(&(s, None, Act::Fetch { at: *at, blob: *blob }));

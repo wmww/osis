@@ -277,7 +277,7 @@ impl Engine {
         Ok(out)
     }
 
-    /// The opened units whose certificates name commit `c` (spec/permissions.md §4): a read of
+    /// The opened units whose certificates name commit `c` (spec/permissions.md §4 Evidence of a unit): a read of
     /// `c`'s row alone.
     pub(crate) fn certified(&mut self, c: &CommitId) -> Result<Arc<BTreeSet<Unit>>> {
         self.follow_certificates()?;

@@ -4,5 +4,5 @@
 > Tags: security, sync, spec
 
 - **Cause** (by reading, not run): caught up (spec/sync-status.md §1) needs both streams at their ends, and heard out every source caught up; a peer controls whether its own stream ever ends and whether it pulls this side's to the end, while answering everything owed. The stall rule's other-bytes clause moves the clock, bounded by bytes since its last own move, never by time.
-- Stated as a limit in spec/sync-hostile.md §2. A hostile peer pays bytes for it, and reconnecting costs it nothing more.
+- Stated as a limit in spec/sync-streams.md Stalling peers. A hostile peer pays bytes for it, and reconnecting costs it nothing more.
 - **Wanted**: a rule by which a source that keeps a stream from its end stops counting for heard out, without letting an honest slow first sync (a large unit over a slow link) be judged so: a bound in work per position reached, not in time.

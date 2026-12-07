@@ -104,7 +104,7 @@ fn peak_mib() -> Option<u64> {
     s.lines().find(|l| l.starts_with("VmHWM"))?.split_whitespace().nth(1)?.parse::<u64>().ok().map(|k| k / 1024)
 }
 
-// spec/sync-hostile.md §1, peer input never costs unbounded memory: a list of the wrong shape is refused
+// spec/sync.md §2 Bounded input, peer input never costs unbounded memory: a list of the wrong shape is refused
 // before its items are built. 8 MiB of one-entry maps peak at 6.5 GB as a whole-value decode. VmHWM
 // (no counting allocator, unsafe is forbidden) is the process's, and another test beside this one could
 // fail it or hide a rise, so the check runs in a process of its own.

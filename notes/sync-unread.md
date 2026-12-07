@@ -25,7 +25,7 @@ Nothing durable of its own: secrets are the engine's (`Engine::kept_sync_secrets
 - Which units a connection opens and client addresses; which things dial it (a dialer proves the things it acts for to every key it dials, spec/sync-opens.md §2), a node key only between nodes of one account.
 - The padded roster bucket of each boxing commit's claim block and of a rotation; which claim keys open S toward it, and when.
 - Header-only lasting blobs: one small stamped entry near a deletion it already sees (notes/sync-convergence.md, Purge).
-- To a peer proving a role on S's thing: that it keeps S, its path and head moves (Head, HeadMoved; spec/sync-hostile.md §2). A peer knowing only S learns nothing.
+- To a peer proving a role on S's thing: that it keeps S, its path and head moves (Head, HeadMoved; spec/sync-opens.md What a peer learns). A peer knowing only S learns nothing.
 
 It does not learn AKs, tids beyond those, thing or aspect counts, authors, grants, rosters, another account's node identities or retention bounds. What it deleted it forgets: its store shreds every removal (notes/local-store.md).
 

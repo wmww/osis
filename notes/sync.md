@@ -53,7 +53,7 @@ A thing held as a stub has its thing unit in the sync set as `Holding::Stub` (`E
 | spec/sync-deposits.md | `deposits` |
 | spec/sync-streams.md | `streams`, `session` (window, pushes) |
 | spec/sync-status.md | `status`; engine `sync/held.rs` (passes, held elsewhere) |
-| spec/sync-hostile.md | bounds in each module: `session` (per connection), `store` (caps, peer budget, deposits), `opens` (records, filters) |
+| spec/sync.md §2 Bounded input | bounds in each module: `session` (per connection), `store` (caps, peer budget, deposits), `opens` (records, filters) |
 | spec/sync-transport.md | osis-transport, `driver/links.rs` |
 | spec/wire.md §11 | osis-proto `msg`, `session` |
 

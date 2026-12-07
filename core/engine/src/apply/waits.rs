@@ -713,7 +713,7 @@ mod tests {
         assert!(r.caps.is_empty() && r.of.is_empty() && r.signed.is_empty());
     }
 
-    // spec/sync-hostile.md §1, no unbounded storage from peer input, spec/commits.md §4: what is remembered of unjudgeable
+    // spec/sync.md §2 Bounded input, no unbounded storage from peer input, spec/commits.md §4: what is remembered of unjudgeable
     // headers stays under its bound however many come.
     #[test]
     fn remembered_headers_are_bounded() {

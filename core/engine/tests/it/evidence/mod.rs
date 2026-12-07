@@ -1,5 +1,5 @@
 //! The evidence derivation (`osis_engine::evidence`, notes/evidence-derivation.md;
-//! spec/permissions.md §4) against held-model `evidence` (`World::req` under `Rule::fixed` less
+//! spec/permissions.md §4 Evidence of a unit) against held-model `evidence` (`World::req` under `Rule::fixed` less
 //! chain stubs: every grant write on a stated path's grants), the oracle: at every step of a
 //! world, for every node's held set and every unit's held entries, under every unit, the
 //! copies the derivation keeps incrementally and computes from scratch equal the model's required

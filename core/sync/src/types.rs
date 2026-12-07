@@ -155,7 +155,7 @@ pub enum Scope {
 pub enum Waiting {
     Done,
     Pending,
-    /// These units in scope are stranded here (spec/permissions.md §4): it fails, though a
+    /// These units in scope are stranded here (spec/permissions.md §4 Stranded): it fails, though a
     /// re-seal may still come.
     Stranded(Vec<Unit>),
     /// It can never end, and why.

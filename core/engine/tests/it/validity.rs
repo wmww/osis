@@ -437,7 +437,7 @@ fn commit_form_order() {
     }
 }
 
-// spec/wire.md §4, spec/permissions.md §4: every write is attributable and verifiable. A node cannot
+// spec/wire.md §4, spec/permissions.md §4 Evidence of a unit: every write is attributable and verifiable. A node cannot
 // sign a write claiming a thing whose write secret it does not hold.
 #[test]
 fn foreign_actor_claim_refused() {
@@ -968,7 +968,7 @@ fn write_reg(lp: &mut LocalPeer, i: usize, t: Tid, v: &str) -> osis_engine::Resu
     lp.peers[i].commit(m)
 }
 
-// spec/permissions.md §1.7 (a path climbs role grants, record grants included), §4: n0 is mint
+// spec/permissions.md §1.7 (a path climbs role grants, record grants included), §4 Evidence of a unit: n0 is mint
 // admin of A, A writes B, B admin of C (n1 mint admin of B and C). n0's write on C applies at n0 and a receiver; a
 // node with no path may not write C. A fresh reader of C given n0's certificates for C but A's
 // raw record (the record-link step) holds nothing of the write until that record arrives.
@@ -1018,7 +1018,7 @@ fn record_then_grant_chain_applies() {
     assert_eq!(fresh.peers[0].engine.get(&c, &ak("t:reg.0")).unwrap(), Some(s("n0")));
 }
 
-// spec/permissions.md §1, §4: n0 reaches C only through grants n0 -> G1 -> G2 -> C while it is
+// spec/permissions.md §1, §4 Evidence of a unit: n0 reaches C only through grants n0 -> G1 -> G2 -> C while it is
 // mint admin of thousands of things that are mint admins of more (more than any walk-size cap): its write on C
 // applies (the chain search goes backward from C, never through the things below n0).
 #[test]

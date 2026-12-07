@@ -102,7 +102,7 @@ impl Engine {
     }
 
     /// Whether this node holds `holder`'s current keys to seal a grant to it (spec/permissions.md
-    /// §2.5 Granting to a thing, §4: a holder's keys travel under the unit of each thing it holds
+    /// §2.5 Granting to a thing, §4 Public key record: a holder's keys travel under the unit of each thing it holds
     /// a role on): `holder` is the public, a thing this node reads, or a current holder of one.
     /// Keys held otherwise (of a thing this node read once) may be stale, so they do not count.
     pub fn keys_current(&self, holder: &Tid) -> bool {

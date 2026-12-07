@@ -378,7 +378,7 @@ fn opened(parts: &[usize], sealed: &[u8]) -> Judged {
     Judged { parts: parts.iter().copied().collect(), sealed: sealed.iter().map(|b| [*b; 32]).collect() }
 }
 
-// spec/sync-deposits.md §2 (promotion; by its bytes alone), spec/sync-hostile.md §2 (promotes
+// spec/sync-deposits.md §2 (promotion; by its bytes alone), spec/sync-deposits.md Junk sections (promotes
 // one more deposit of the commit by its bytes alone): a deposit adds a delta by a part S must hold
 // that no stamped entry of the commit holds, or, while none stands so, by sealed bytes no stamped
 // entry holds. A forger stamping junk where B's section goes (it cannot open B), then depositing

@@ -1,5 +1,5 @@
 //! The derivation over the engine's held set (`osis_engine::evidence::held`; notes/evidence-
-//! derivation.md, The engine's input): the engine side of the joint property (spec/permissions.md §4)
+//! derivation.md, The engine's input): the engine side of the joint property (spec/permissions.md §4 Evidence of a unit)
 //! (`Engine::check_evidence`: per thing, a reader holding its bodies plus exactly the copies the
 //! derivation requires judges them under osis-perm `paths` as the node holding everything), and
 //! hand tests reading the engine's own commits (finding 9; steps under role compaction).
@@ -7,7 +7,7 @@
 /// Every node of the representative role-paths world (grants through one and three holders,
 /// removals with rotations, self-removals, may-grant, `until`, finalize, links, addenda, a descent
 /// of two steps): the derivation agrees with itself and a reader per thing judges as the node.
-// spec/permissions.md §4
+// spec/permissions.md §4 Evidence of a unit
 #[test]
 fn every_node_of_the_role_paths_world_passes_the_evidence_check() {
     let mut w = crate::role_paths::world();

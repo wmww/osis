@@ -1,5 +1,5 @@
 # Permissions
-> Summary: Who holds roles on a thing and how a commit acts on it: roles and holders (things, signing keys, the public), mint admins and record grants, paths, close, admins, effective role, and the grant writes that change roles (their entries, values and four kinds). Still here until its piece moves it: evidence of a unit, copies, certificates and stranding (§4); secrets and rotation are spec/keys.md's.
+> Summary: Who holds roles on a thing and how a commit acts on it: roles and holders (things, signing keys, the public), mint admins and record grants, paths, close, admins, effective role, and the grant writes that change roles (their entries, values and four kinds). Secrets and rotation are spec/keys.md's.
 
 **Principle:** a role reaches only along stated paths of grants.
 

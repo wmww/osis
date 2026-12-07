@@ -127,7 +127,7 @@ pub struct Rule {
 }
 
 impl Rule {
-    /// The spec's rule (spec/permissions.md §4; notes/evidence-derivation.md, The rule: E1): every held
+    /// The spec's rule (spec/permissions.md §4 Evidence of a unit; notes/evidence-derivation.md, The rule: E1): every held
     /// grant write on a stated path's grants and on the grants its commit sets, lazy delivery, chain
     /// stubs, lists whole.
     pub fn fixed() -> Rule {

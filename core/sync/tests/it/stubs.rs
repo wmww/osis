@@ -359,7 +359,7 @@ fn a_sync_holder_opens_the_units_roster_but_no_stub() {
 }
 
 // spec/crypto.md §4 (Who wraps under what: a certificate copy carrying any part a store reads
-// goes under a sync epoch's roles secret), spec/permissions.md §4: U weaks X, which grants U
+// goes under a sync epoch's roles secret), spec/permissions.md §4 Public key record: U weaks X, which grants U
 // read, and U grants X read, so X's key commit is in
 // U's stub of X and in X's public key record, which a store of U reads.
 // Node 1, holding sync on U alone, holds X's keys. Fails where a copy goes under a read epoch

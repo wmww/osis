@@ -1449,7 +1449,7 @@ pub(crate) enum Written {
     Held(Tid),
     /// Made with its role entries alone: in the node closure, or a holder with a role now on a
     /// thing in it, held as any holder of what the node syncs (its record and public key record
-    /// go under that thing's unit, spec/permissions.md §4).
+    /// go under that thing's unit, spec/permissions.md §4 Public key record).
     Holder(Tid),
 }
 

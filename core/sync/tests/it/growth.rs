@@ -1272,7 +1272,7 @@ fn record_blobs_at_a_store_stay_flat_across_rotations() {
 
 /// Node 1's first sync of `k` things of node 0's account, granted it read; `held`: node 2's
 /// account holds read on each as well, so each unit carries account 2's public key record
-/// (spec/permissions.md §4). (bytes every other node sent it, distinct blobs fetched, fetches.)
+/// (spec/permissions.md §4 Public key record). (bytes every other node sent it, distinct blobs fetched, fetches.)
 fn key_record_wire(k: usize, held: bool) -> (u64, u64, u64) {
     let mut w = world_of(0, 3, 3);
     let mut steps = Vec::new();

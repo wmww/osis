@@ -1,7 +1,7 @@
 //! Connection proofs (spec/sync-opens.md §2): what this node proves (`Engine::proving`), how a
 //! peer's proofs are judged (`Engine::proven`), and what the proven roles decide: who a
 //! peer may be (spec/sync-set.md §3 To be waited for), whom a Stranded message goes to
-//! (spec/permissions.md §4), and whether some other node may hold a unit
+//! (spec/permissions.md §4 Stranded), and whether some other node may hold a unit
 //! (spec/sync-status.md §3).
 //!
 //! Who writes each input a verifier reads, and why it cannot lift a peer above what this node's
@@ -250,7 +250,7 @@ impl Engine {
     }
 
     /// The proven thing among `proven` whose proven role on read unit `s`'s thing is write or
-    /// above (spec/permissions.md §4: whom a Stranded message goes to).
+    /// above (spec/permissions.md §4 Stranded: whom a Stranded message goes to).
     pub fn writer_of(&mut self, s: &Unit, proven: &[ProvenThing]) -> Result<Option<Tid>> {
         if self.read_head(s)?.is_none() {
             return Ok(None);

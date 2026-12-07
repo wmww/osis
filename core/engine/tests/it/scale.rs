@@ -2164,7 +2164,7 @@ fn evidence_per_unit() {
 
 /// What `k` things T_i, each minted independent with admin A (an account of `n` nodes, peer 0
 /// minting), carry of A under their units (`Engine::certificates` at peer 0): per unit, the
-/// copies on A (A's public key record and its evidence on A: spec/permissions.md §4) and their
+/// copies on A (A's public key record and its evidence on A: spec/permissions.md §4 Public key record) and their
 /// bytes; over all units, the distinct (commit, parts) among them, each one blob however many
 /// units log it (spec/permissions.md §4 Copies: one blob per distinct excerpt), and its bytes. After
 /// the pairings (`account_nodes`), then after peer 0 removes the last node (A rotates; the role

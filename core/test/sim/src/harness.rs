@@ -100,7 +100,7 @@ pub struct Node {
     pub peer: Peer,
     /// The account it acts for (notes/accounts.md), made at its start.
     pub account: Tid,
-    /// Its account's profile: its readers hold the account's keys (spec/permissions.md §4).
+    /// Its account's profile: its readers hold the account's keys (spec/permissions.md §4 Public key record).
     pub profile: Tid,
     pub faults: Faults,
     pub clock: ClockSpec,

@@ -64,7 +64,7 @@ fn holder_keys_reach_a_receiver_knowing_nothing_of_the_chain() {
 }
 
 // spec/permissions.md §4 (stranded): nothing off the holder's authority chain is taken (peer
-// input never causes unbounded storage, spec/sync-hostile.md §1). A report naming T that
+// input never causes unbounded storage, spec/sync.md §2 Bounded input). A report naming T that
 // carries the role commits and record of X (and the step of X's mint admin, on T's chain too), an independent thing of peer 2's peer 0 never saw, leaves peer 0
 // none of them; X's keys named under X itself are taken only as a holder's (X holds nothing).
 #[test]

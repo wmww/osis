@@ -1,4 +1,4 @@
-//! Certificates (spec/permissions.md §4; spec/sync-judgement.md §1): what a read thing's units
+//! Certificates (spec/permissions.md §4 Evidence of a unit; spec/sync-judgement.md §1): what a read thing's units
 //! carry beside bodies, as (commit, parts) to log, from the evidence derivation over the held
 //! set (`evidence::held`); partial bodies of a commit and the blobs its parts link.
 
@@ -25,7 +25,7 @@ pub(crate) enum Excerpt {
     Keys,
 }
 
-/// Chain material a verifier needs (spec/permissions.md §4): parts of commits to copy, commits
+/// Chain material a verifier needs (spec/permissions.md §4 Evidence of a unit): parts of commits to copy, commits
 /// to copy as headers alone (the requests destroying things whose records go), the held
 /// mintings of things whose records go (each with those things: a header-only copy of each is
 /// judged by its standing, spec/history.md §11), and raw creation records (a record blob's),
@@ -182,7 +182,7 @@ impl Engine {
             return out;
         }
         let g = &g.tid;
-        // the public key records of `g`'s holders (spec/permissions.md §4): every admin can seal
+        // the public key records of `g`'s holders (spec/permissions.md §4 Public key record): every admin can seal
         // to and list them; a link key's redeemer, holding its seed alone, learns its record and
         // keysets from `g`'s unit; its mint admin among them by its record grant while that
         // stands: a removed holder's keys go nowhere
@@ -301,7 +301,7 @@ impl Engine {
         }
     }
 
-    /// What any node logs under `g` beside its evidence (spec/permissions.md §4): the records up
+    /// What any node logs under `g` beside its evidence (spec/permissions.md §4 Logging certificates): the records up
     /// its thing's record chain and the destroyed things its closure needs with their frozen
     /// permission history. Nothing here depends on which node asks. Added to `out`.
     fn shared_certificates(&mut self, ev: &Ev, g: &Unit, out: &mut Certs) {
@@ -309,7 +309,7 @@ impl Engine {
         // the destroyed things the unit's closure needs told destroyed: on an authority path into it,
         // or listed or referenced there; their records and frozen permission history, which no
         // body under the unit carries once their destruction dropped their own (spec/permissions.md
-        // §4, spec/history.md §11 Destruction)
+        // §4 Logging certificates, spec/history.md §11 Destruction)
         let needed = self.destroyed_upstream(ev, g);
         for e in needed {
             out.records.insert(e);
@@ -417,7 +417,7 @@ impl Engine {
         crate::retention::destroy::mintings(&self.core, t)
     }
 
-    /// `t`'s current key commits (spec/permissions.md §4): every held commit whose `keys.0` or
+    /// `t`'s current key commits (spec/permissions.md §4 Current key commits): every held commit whose `keys.0` or
     /// `actor.0` body on `t` has a write live in `t`'s state, a compaction snapshot among them. So
     /// they rebuild both states whole: the newest keyset per role (forks included) with its box
     /// records, and whichever commits last wrote the other fields and `actor.0`.
@@ -426,9 +426,9 @@ impl Engine {
         self.read(|tx| current_keys_in(tx, &t))
     }
 
-    /// `t`'s public key record (spec/permissions.md §4): its record and current key commits
+    /// `t`'s public key record (spec/permissions.md §4 Public key record): its record and current key commits
     /// excerpted to keys, each a certificate copy with its evidence (a reader judges it) and the lowerings its keysets carry
-    /// (spec/permissions.md §4), added to `out`.
+    /// (spec/permissions.md §4 Public key record), added to `out`.
     fn public_key_record_into(&mut self, ev: &Ev, t: &Tid, out: &mut Certs) {
         out.records.insert(*t);
         let mut seeds = BTreeSet::new();
@@ -501,7 +501,7 @@ impl Engine {
 
 }
 
-/// The aspects a thing's current key commits rebuild (spec/permissions.md §4).
+/// The aspects a thing's current key commits rebuild (spec/permissions.md §4 Current key commits).
 pub(crate) const KEY_AKS: [&str; 2] = ["keys.0", "actor.0"];
 
 /// `Engine::current_keys` in `tx`.

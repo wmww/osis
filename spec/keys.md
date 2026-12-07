@@ -109,7 +109,7 @@ A holder's keysets, which A's boxes name, are judged from the bodies of the hold
   - The list is bounded by M's history, not by its rotations: at most every explicit lowering of a writer or admin of M or below it that does not hold the role again (a party lowered, re-granted and lowered again carries both; a re-grant drops them all).
   - The commits a keyset carries are those listed, and its rotation commit where `lowers`: the commit its write names (spec/crdt.md §2.1; a compaction snapshot's copy by its stamps), so the keyset is held whether or not that commit's `keys.0` part is.
   - So a node holding a keyset of M made knowing a lowering of a writer or admin of M or below it holds that lowering: the lowered party's later commits on M and on what M holds a role on are invalid there (spec/validity.md §2), its keysets of M held invalid and its rotations of those things establishing nothing.
-  - Whoever places a keyset under a unit (§12 Carried, Reported; spec/permissions.md §4) places with it the `roles.0` deltas of the commits it carries, with their evidence.
+  - Whoever places a keyset under a unit (§12 Carried, Reported; spec/permissions.md §4 Copies) places with it the `roles.0` deltas of the commits it carries, with their evidence.
 
 ## 6. Names
 A rotation names the grant writes that took holders down; a node meeting an epoch's names holds every departure its rotator knew.
@@ -217,7 +217,7 @@ A node encrypts only under an epoch not blocked at it: one that covers every dep
 - e is blocked **by a box** where it is blocked by a stale box, by a box past key access, as a keyset its holder is left out at, or through a box to M at an epoch of M so blocked; **by a departure** otherwise.
 - Logging a commit as a certificate, or the node's own role commit, under A's units (spec/sync-judgement.md §3) is held back by a box only through things (A included) whose r the node may rotate, and by a stale box only at an epoch of such a thing: a node that may not still logs the keysets and removals that tell their rotators.
 - The wrap and sections of a commit giving epochs (spec/crypto.md §4 Who wraps under what) are judged as encrypting under the newest current epoch of their role the node holds (a rotation's own, once applied), not the superseded epoch they go under.
-- An own self-removal not yet out is judged as not applied by a node that may not rotate r, here, in §9 and in spec/permissions.md §4 (§15 Own self-removal).
+- An own self-removal not yet out is judged as not applied by a node that may not rotate r, here, in §9 and in spec/permissions.md §4 Stranded (§15 Own self-removal).
 - A grant or re-seal writing the history box of an epoch blocked at its writer writes only what the live entries carry, roles secrets alike.
 
 ## 12. Sealing
@@ -247,7 +247,7 @@ Every current holder of a role is boxed at each of its current epochs, at the ne
     - for a taint or a box past key access: the grant write of the grant without key access;
     - for a record: its causes.
     - A keyset's rotation commit, where the node does not hold it, is the commit of its earliest held valid body (a compaction snapshot).
-- **Carried**: a rotation, grant or re-seal of A logs with its commit, under A's units, as certificate copies (spec/permissions.md §4) each excerpted to keys (spec/permissions.md §4 Copies): the held rotation commits of the keysets its boxes to holders and its left-out records name, with the lowerings those keysets carry (§5), and the causes its left-out records name, each with its parts on the thing it was judged on.
+- **Carried**: a rotation, grant or re-seal of A logs with its commit, under A's units, as certificate copies (spec/permissions.md §4 Copies) each excerpted to keys (spec/permissions.md §4 Copies): the held rotation commits of the keysets its boxes to holders and its left-out records name, with the lowerings those keysets carry (§5), and the causes its left-out records name, each with its parts on the thing it was judged on.
 - **Reported**: a node that left M out learns M's next keyset as M's readers log it under A's units or, where they cannot (left out, they hold no current epoch of A to wrap it under), from their Stranded messages (spec/permissions.md §4 Stranded), which carry M's current key commits. So a node no longer following M still re-seals M once it meets a node of M.
 - What a node seals under, it judges from what it holds:
   - A keyset of M written without knowledge of a removal from M (a concurrent rotation of M, or one the removed party forged, the removal or the forgery not yet arrived) is sealed to as any other: the removed party opens A's epochs so sealed until a keyset of M made knowing the removal reaches A's writers, with the lowering (§5 Carried lowerings) that makes the removed party's later keysets of M and rotations of A invalid there; a reader's removal, which travels nowhere, by staleness alone.
@@ -338,7 +338,7 @@ A node that lost read access to a thing keeps a read-only copy of it where one o
 - **The copy** is what the node held when it dropped: state, bodies and their timers.
   - Its secrets and `secrets.0` go as in §15, and so does what it held of the things' units: it syncs none of them, logs and serves nothing of it, and cannot write it.
   - Its pending parts on the things' content go. A later part on it is not joined, so a purge request arriving later reaches the copy only in a commit the node takes for another part, and need not.
-  - Evidence stays and updates as on any thing outside the node closure (spec/permissions.md §4). Validity still follows what the node holds (spec/validity.md §2).
+  - Evidence stays and updates as on any thing outside the node closure (spec/permissions.md §4 Evidence of a unit). Validity still follows what the node holds (spec/validity.md §2).
   - Expiry and retention (spec/history.md §1) run as on any held body. No body of a copy is must-hold, or known to anyone (spec/sync-judgement.md §2).
   - A thing the node acts as for a client (spec/sync-transport.md §6) reads the copy while it is a holder the copy hangs on, or holds a role now both on its mint admin and on such a holder, a holder that is itself a copy counting by its own holders. It writes nothing there.
 - The node records per copy the holders it retains through, durably.

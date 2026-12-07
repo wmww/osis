@@ -1,7 +1,7 @@
 ------------------------------- MODULE Rotation -------------------------------
 (* Read-role rotation, removals, grants, unit registration steps, claims and *)
 (* re-seal for one thing whose unit sits at one store (spec/crypto.md §3-§4, spec/keys.md, *)
-(* spec/sync-store.md §2, spec/sync-store.md §6, spec/permissions.md §4, spec/commits.md §2).      *)
+(* spec/sync-store.md §2, spec/sync-store.md §6, spec/permissions.md §4 Stranded, spec/commits.md §2).      *)
 (* Crypto is access: sec[x] is the set of epochs whose secret x holds; a box   *)
 (* is a holder in ep[e].ob or a grant or re-seal commit in bx; a wrap is the  *)
 (* epoch a blob is under.                                                     *)
@@ -324,7 +324,7 @@ Plant(x, e) ==
   /\ UNCHANGED <<ep, made, kn, sec, dep, hld, removed, granted, storeRot, before, bx, rd, steps,
                  sealed, sealedRot, via, stranded, enc, leakP, online>>
 
-\* spec/permissions.md §4: MUST send a stranded report when it cannot read the
+\* spec/permissions.md §4 Stranded: MUST send a stranded report when it cannot read the
 \* current epoch: it reached the head and after a complete pass there cannot
 \* open the epoch it registers, or it cannot open at all. Admins hold it at
 \* once (a Stranded message to a connected writer), made under the newest

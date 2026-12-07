@@ -1,5 +1,5 @@
 # Certificates and evidence
-> Summary: Why signed role commits are the certificates and why evidence and copies (spec/permissions.md §4) are shaped as they are: what each party needs, what travels and leaks, the per-unit excerpt, how long a node keeps certificates, costs, privacy, rejected alternatives. The derivation as built: notes/evidence-derivation.md.
+> Summary: Why signed role commits are the certificates and why evidence and copies (spec/permissions.md §4 Evidence of a unit) are shaped as they are: what each party needs, what travels and leaks, the per-unit excerpt, how long a node keeps certificates, costs, privacy, rejected alternatives. The derivation as built: notes/evidence-derivation.md.
 
 Principle: **signed role commits are the certificates** and travel under the units where they are needed: checking a write on N needs the role grants of N's record chain and of the things the author acts through, which only holders can read. No verify role, no certificate format, no extra key.
 

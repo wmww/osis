@@ -1,5 +1,5 @@
 # The engine reads less of a commit's stated paths than the spec
-> Summary: spec/permissions.md §4 makes every listed thing of each stated path part of a commit's evidence (its record needed while the commit is held); the engine needs only the commit's purge author (where not its author), so a node may forget a record a held commit's path names, and a role commit naming any purge author but its author is refused, which spec/wire.md does not list. Likewise the engine places a commit's grant writes by the path stated for each write's own thing alone, where spec/validity.md §1 places them by every thing the commit writes. Both stand in for reading the commit's whole stated paths.
+> Summary: spec/permissions.md §4 Evidence of a unit makes every listed thing of each stated path part of a commit's evidence (its record needed while the commit is held); the engine needs only the commit's purge author (where not its author), so a node may forget a record a held commit's path names, and a role commit naming any purge author but its author is refused, which spec/wire.md does not list. Likewise the engine places a commit's grant writes by the path stated for each write's own thing alone, where spec/validity.md §1 places them by every thing the commit writes. Both stand in for reading the commit's whole stated paths.
 > Priority: normal
 > Tags: engine, perm
 
