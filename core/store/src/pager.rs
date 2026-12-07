@@ -1400,6 +1400,100 @@ mod tests {
         assert!(p.units.contains_key(&2), "a unit of a quarter of the cache");
     }
 
+    // spec/history.md §8 (a deleted unit leaves no copy), notes/local-store.md: a rollback to a
+    // savepoint keeps knowing that a slot's spilled row went stale before it, so deleting the slot
+    // after deletes that row.
+    #[test]
+    fn a_rollback_keeps_a_stale_spill_known() {
+        let (mut p, b, _r, mut rng) = fresh(StoreConfig { spill_bytes: 20, ..small() });
+        let mut d = p.begin().unwrap();
+        let slot = p.alloc(&mut d).unwrap();
+        p.txn_write(&mut d, slot, vec![1; 40], false, &mut rng).unwrap();
+        assert!(d.spills > 0, "spilled");
+        p.txn_write(&mut d, slot, vec![2; 2], false, &mut rng).unwrap();
+        let m = d.mark();
+        p.txn_write(&mut d, slot, vec![3; 2], false, &mut rng).unwrap();
+        d.rollback_to(m);
+        p.txn_delete(&mut d, slot, false);
+        p.commit(d, &mut rng).unwrap();
+        assert_eq!(rows(&b, b'u'), 0, "a unit row left");
+    }
+
+    // spec: none (internal). notes/local-store.md: a lost store's recovery waits double after
+    // each failed attempt, up to `RETRY_MAX`.
+    #[test]
+    fn recovery_waits_double_up_to_a_bound() {
+        let mut r = Retry { at: Instant::now(), wait: RETRY_FIRST };
+        let mut waits = Vec::new();
+        for _ in 0..10 {
+            r.failed();
+            waits.push(r.wait.as_secs());
+        }
+        assert_eq!(waits, [2, 4, 8, 16, 32, 60, 60, 60, 60, 60]);
+    }
+
+    // spec: none (internal). notes/local-store.md: once a write's outcome is unknown (its sync
+    // failed) every call fails `Broken` until a `begin` recovers.
+    #[test]
+    fn a_lost_store_reads_nothing_until_it_recovers() {
+        let faults = crate::Faults::new();
+        let (b, r) = (MemoryBackend::with_faults(faults.clone()), MemoryRoot::with_faults(faults.clone()));
+        let mut rng = SeededRng::from_u64(0);
+        let mut p = Pager::create(Box::new(b), Box::new(r), small(), b"catalog".to_vec(), &mut rng).unwrap();
+        let mut d = p.begin().unwrap();
+        p.txn_write(&mut d, 0, b"again".to_vec(), false, &mut rng).unwrap();
+        faults.at(0, crate::Fault::Unsynced);
+        assert!(p.commit(d, &mut rng).is_err());
+        assert!(matches!(p.read(0), Err(Error::Broken)));
+    }
+
+    // spec: none (internal). notes/local-store.md: a transaction whose commit failed after it
+    // spilled rows leaves its version behind: the store recovers in place and the next commit
+    // writes under a version of its own, so no row name is ever written twice.
+    #[test]
+    fn a_failed_commits_version_is_not_reused() {
+        let faults = crate::Faults::new();
+        let (b, r) = (MemoryBackend::with_faults(faults.clone()), MemoryRoot::with_faults(faults.clone()));
+        let mut rng = SeededRng::from_u64(0);
+        let cfg = StoreConfig { spill_bytes: 1, ..small() };
+        let mut p = Pager::create(Box::new(b.clone()), Box::new(r.clone()), cfg, Vec::new(), &mut rng).unwrap();
+        b.record_history();
+        let mut d = p.begin().unwrap();
+        let slot = p.alloc(&mut d).unwrap();
+        p.txn_write(&mut d, slot, vec![1; 40], false, &mut rng).unwrap();
+        assert!(d.spills > 0, "spilled");
+        faults.at(0, crate::Fault::Fail);
+        assert!(p.commit(d, &mut rng).is_err());
+        let mut d = p.begin().unwrap();
+        let slot = p.alloc(&mut d).unwrap();
+        p.txn_write(&mut d, slot, vec![2; 40], false, &mut rng).unwrap();
+        p.commit(d, &mut rng).unwrap();
+        let names: Vec<Vec<u8>> = b.history().into_iter().map(|(k, _)| k).filter(|k| matches!(k.first(), Some(b'u' | b'n'))).collect();
+        let distinct: BTreeSet<&Vec<u8>> = names.iter().collect();
+        assert!(!names.is_empty() && distinct.len() == names.len(), "a row name written twice: {names:?}");
+    }
+
+    // spec: none (internal). notes/local-store.md, Key tree: the node cache holds at most
+    // `node_cache` decrypted nodes, emptied when full, however many a read walks.
+    #[test]
+    fn the_node_cache_holds_within_its_count() {
+        let cfg = StoreConfig { node_cache: 3, ..small() };
+        let (mut p, b, r, mut rng) = fresh(cfg);
+        let mut d = p.begin().unwrap();
+        let slots: Vec<u64> = (0..200).map(|_| p.alloc(&mut d).unwrap()).collect();
+        for &s in &slots {
+            p.txn_write(&mut d, s, vec![1; 4], false, &mut rng).unwrap();
+        }
+        p.commit(d, &mut rng).unwrap();
+        let mut p = Pager::open(Box::new(b), Box::new(r), cfg).unwrap();
+        let mut most = 0;
+        for &s in &slots {
+            assert!(p.read(s).unwrap().is_some());
+            most = most.max(p.nodes.len());
+        }
+        assert_eq!(most, 3, "nodes held");
+    }
+
     // spec/history.md §8: dropping destroys every local copy; notes/local-store.md, Key tree: a shredded rewrite or delete rotates the path and the root
     // (one root write per transaction); others keep the root; old rows are deleted.
     #[test]

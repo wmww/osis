@@ -669,10 +669,13 @@ fn relay_limits() {
         assert_eq!(read_n(&mut ra2, 19).await[0], 0);
         let (_fb, mut gb) = cb.accept_stream().await.unwrap();
         assert_eq!(read_n(&mut gb, 1).await, [2]);
-        // 50 kB at 10 kB/s with a one-second burst: at least four seconds
+        // 50 kB at 10 kB/s with a one-second burst: at least four seconds, a kilobyte at a time
+        // (each charged to the one bucket a's connection keeps)
         let t0 = net.now();
-        ta.write_all(&vec![7u8; 50_000]).await.unwrap();
-        let _ = read_n(&mut gb, 50_000).await;
+        for _ in 0..50 {
+            ta.write_all(&[7u8; 1000]).await.unwrap();
+            let _ = read_n(&mut gb, 1000).await;
+        }
         let took = net.now() - t0;
         assert!((4000..6000).contains(&took), "{took} ms");
         // connections: b and a hold two of three; a second from a fills the cap

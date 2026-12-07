@@ -13,10 +13,13 @@ Plants that fail no osis-crdt lib test, properties included (but `_large`; osis-
 Not yet swept: held, lifecycle, linearize, ops, seq, seq_diff, seq_lin, seq_ops, seq_place, seq_span, stamp, state, touch, undo, view, winners (about 1,000 plants at about 10 s each).
 
 ## osis-transport
-Swept about 100 of 270 plants (lan, lib, link, manage, mem, multi); fail no osis-transport default test:
+Every file swept; plants that fail no osis-transport default test:
 - `lan.rs` socket paths, seen only by the by-hand networking tests (not tried): the multicast destination check (`to == multicast(..)`), the fallback send when no scope sent (`!sent && !scopes.is_empty()`), the send errors skipped (`EMSGSIZE`, refused/reset kinds).
 - `listen_all`: a listener kept by `relisten` (planted `false`: every URL listened afresh); `link.rs`: the writer pump stopping at a failed write (`r.is_err()`), `serve`'s exit once no session lives.
-- `manage.rs` `Backoff`'s jitter (`min(d / 2)`, `d / 2 + 1`); `mem.rs` test net: stream closing, `fin`, the opener, an empty read; `multi.rs` a listen URL of another scheme.
+- `p2p.rs`: a relayed stream's end (`self.fin`, `self.gate.is_closed()`, an empty read, `r.read(..)? > 0`), a relay's registrations dropped with their connection (`r.0 != i`) and its buckets kept only for a source with a connection (`*s == src` flipped: equivalent while another source holds one), the bucket's rounding (`b.units < 0` as `<=`, its `+ 1`), a dial item with neither addresses nor relays, a parked direct connection (`!r.gate.is_closed()`), the punch loop (`i > 0`, `ended.is_closed()`, `sock.has_v6()`), an unspecified address as a destination, the ALPN match.
+- `quic.rs`: `verify_sig`'s Ed25519-only scheme check (rustls refuses a scheme the verifier did not offer, and the raw key is Ed25519, so redundant twice over: kept as the stated rule), a URL's host checks (`host.is_empty()`, `hp.contains('/')`), `relisten`'s same-address check, an IPv6 bind.
+- `unix.rs`: the peer's uid against our own (a test cannot run a listener as another uid), a socket file's removal on drop, `WouldBlock` on a probe; `sched.rs` the step cap's `>=`; `util.rs` `*i != id`.
+- `manage.rs` `Backoff`'s jitter (`min(d / 2)`, `d / 2 + 1`); `mem.rs` and `nat.rs` (the test net and its NAT model: about 25 plants of stream closing, mappings and filters, multicast); `multi.rs` a listen URL of another scheme.
 
 ## osis-base
 Cost-only plants left (each changes work, never a result; no counter to see it by):
@@ -24,15 +27,14 @@ Cost-only plants left (each changes work, never a result; no counter to see it b
 - `PageCutter::feed` stops hashing once the content condition held (`if self.hit` planted away).
 - `Tid::parse`'s length check before decoding; `ValueMap::insert`/`ValueSet::insert`'s append when the new key sorts last.
 - `promise`: `self.promised > self.buf.len()` planted as `>=` is equivalent (every promised item takes a byte, and the top item is promised by none).
-- `memo/`: about 100 plants survive osis-base's own tests (debug checks, `costs` counters, prune thresholds, `read_log`'s fast path, the clock's horizon); not yet run against osis-engine's, osis-sync's and osis's tests (about 700 CPU-s a plant), nor read.
+- `memo/`: 98 plants survive osis-base's own tests (debug checks, `costs` counters, prune thresholds, `read_log`'s fast path, the clock's horizon, the cutoff's skips). Against osis-engine's and osis's tests (osis-sync's: too slow under plants, its binary past 7 minutes) a run is under way; of the first 9 one fails a test (`cutoff` `unrecorded(..)` as `false`: `apply::tests_addenda::answered_removals_hold_no_role_rows`), the rest only the known order failures.
 - `loop_guard` (debug diagnostic): re-deriving the bound one round early or late.
 
 ## osis-store
-`pager.rs` and `store.rs` plants that fail no osis-store test (not yet read; osis-engine's tests not tried), by function:
-- `Pager::recover_in_place`: `self.next_ver.max(meta.next_ver)` as `min` (versions reused after a failed write: wants a fault-injected write, then a commit whose rows must not collide); `Retry::failed`'s `min(RETRY_MAX)` as `max`; `begin`'s `Instant::now() < r.at` as `<=`; `check`'s `self.lost.is_some()` dropped.
-- `Dirty::rollback_to`: the `dead` spill flag restored (`dead` as `false`), the undo log cleared when no savepoint is left; `Dirty::is_empty`'s `self.spills == 0`; `commit`'s refusal of a page left out for change (`DirtyUnit::Taken`).
-- Key tree: `ensure`/`node` at the top (`level == self.top_level()`, `idx == 0` as `true`), the node cache's clear (`self.nodes.len() >= self.cfg.node_cache` as `>` or `false`: an unbounded cache), the commit's tree growth (`entry.is_none()`, `grows`, `level < old_top`, `old.is_some()`, `self.ensure(level, idx)?`), the erase walk (`!self.ensure(..)`, `level > 0`); `spill_if_due`'s `>` as `>=`.
-- `store.rs`: the memory overlay's table bit (`t.0 & MEM_TABLE != 0` dropped in five places), its row and blob removals (`gone`, `self.mem.blob_remove(id)`), savepoint and undo guards (`open_savepoints() > 0`, `!self.mem.undo.is_empty()`, `!self.d.is_empty()`), `*v == val`, `durable`, the row counts' `+ 1`, `n < PAGE`, a unit state's `u32` length check, a range's empty end (`start >= e`), the catalog's `catalog == u64::MAX`, the blob kind's index, the key display (`*b == b'/'`, `min`s).
+`pager.rs` and `store.rs` plants that fail no osis-store test (osis-engine's tests: a run under way), by function:
+- `Pager`: `begin`'s `Instant::now() < r.at` as `<=`; `Dirty::rollback_to`'s undo log cleared when no savepoint is left (memory within a transaction); `Dirty::is_empty`'s `self.spills == 0`; `commit`'s early refusal of a page left out for change (`DirtyUnit::Taken`: without it the commit fails later, as a failed write recovering in place); `spill_if_due`'s and the unit cache's `>` as `>=`.
+- Key tree: `ensure`/`node` at the top (`level == self.top_level()`, `idx == 0` as `true`: no caller asks above the top), the commit's tree growth (`entry.is_none()`, `grows`, `level < old_top`, `old.is_some()`, `self.ensure(level, idx)?`), the erase walk (`!self.ensure(..)`, `level > 0`).
+- `store.rs`: the memory overlay's table bit (`t.0 & MEM_TABLE != 0` dropped in five places: likely cost-only, a durable lookup of a memory table finds nothing), its row and blob removals (`gone`, `self.mem.blob_remove(id)`), savepoint and undo guards (`open_savepoints() > 0`, `!self.mem.undo.is_empty()`, `!self.d.is_empty()`), `*v == val`, `durable`, the row counts' `+ 1`, `n < PAGE`, a unit state's `u32` length check, a range's empty end (`start >= e`), the catalog's `catalog == u64::MAX`, the blob kind's index, the key display (`*b == b'/'`, `min`s).
 - Forensic support (the shredding tests' attacker): `forensic_unit_slot`, `forensic_clear_row` and the padding check of a row it opens: weakening the attacker passes every test, so the oracle wants a test that it recovers each kind of row.
 
 ## osis-perm
@@ -42,7 +44,7 @@ Plants (timeline.rs, graph.rs, types.rs) that fail no osis-perm, osis-engine, os
 - graph `set`: a record grant's explicit copy kept (`*e != RECORD_GRANT` as `true`): memory only, every read gives the record grant alike.
 
 ## Covered so far
-Swept this way, survivors fixed or listed above: osis-commit (validate, verify, header, path, tree, lists), osis-proto, osis-blob, osis-store (btree, overlay, record, nodelog, cipher, root, file, pager, store.rs), osis-perm's timeline, graph and types (the survivors: perm `timeline::` tests over a hand-built held set), osis-base (but `memo/`: osis-base's tests only), osis-crdt's walk, shape, seq_wire, wire and fragment. Plants were generated by a script over every comparison (boundary and flip), `if` condition (never true), `&&`/`||` clause (dropped), `+ 1`/`- 1` and `min`/`max`. Partly swept: osis-crdt and osis-transport (sections above).
+Swept this way, survivors fixed or listed above: osis-commit (validate, verify, header, path, tree, lists), osis-proto, osis-blob, osis-store (btree, overlay, record, nodelog, cipher, root, file, pager, store.rs), osis-perm's timeline, graph and types (the survivors: perm `timeline::` tests over a hand-built held set), osis-base (but `memo/`: osis-base's tests only), osis-crdt's walk, shape, seq_wire, wire and fragment, osis-transport. Plants were generated by a script over every comparison (boundary and flip), `if` condition (never true), `&&`/`||` clause (dropped), `+ 1`/`- 1` and `min`/`max`. Partly swept: osis-crdt (section above).
 
 ## osis-sync
 - **`Engine::blob_awaits_secrets`** parks an entry under every thing whose section of its blob did not open, held part or not; planting the old clause back (only parts counting missing, `body_missing`) fails no sync test nor 6 differential seeds. Its case: a part held from another blob (a certificate copy) goes missing with no move of the entry (dropped as access is lost), and the thing's secrets come back later: only the parking reopens the entry. A test builds that by hand.
