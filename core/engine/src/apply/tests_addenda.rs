@@ -1636,3 +1636,38 @@ fn a_lowerings_scope_holds_what_a_commit_just_applied_writes() {
     let scope = crate::apply::receipt::scope_of(&lp.peers[0].engine.core, &[(bob.into(), t)]);
     assert!(scope.content.get(&bob).is_some_and(|s| s.contains(&u)), "{scope:?}");
 }
+
+// spec/permissions.md §5.2 (Addenda; Writing: the candidates are held commits): Carol (a reader
+// of `t`, so she writes no addendum on `u` that would keep it needed) gathers Bob's write on `u`,
+// where `t` holds write, for his removal from `t`, then releases `u`: the write leaves her held
+// set, so the removal is gathered again without it (debug builds check every kept gathering
+// against a fresh one after each transaction, `flows::addenda::missed`).
+#[test]
+fn a_candidate_leaving_the_held_set_is_gathered_no_more() {
+    let (mut lp, t) = world(3, &[Role::Write, Role::Read]);
+    let mut m = Mutation::new();
+    let me = lp.peers[0].engine.tid();
+    let u = lp.peers[0].engine.new_thing(&mut m, me);
+    m.set(u, &ak("x:a.0"), &Value::Int(0)).unwrap();
+    lp.peers[0].commit(m).unwrap();
+    lp.peers[0].engine.grant(&u, &t, &grant(Role::Write)).unwrap();
+    lp.sync_all().unwrap();
+    lp.hold(u);
+    lp.sync_all().unwrap();
+    lp.advance(1000);
+    let e = write(&mut lp, 1, u, "x:e.0", 7);
+    lp.sync(1, 2).unwrap();
+    let r = remove(&mut lp, 0, t, 1);
+    lp.sync_all().unwrap();
+    let listed = |lp: &LocalPeer| lp.peers[2].engine.core.ix.addenda_candidates.contains(&(e, r));
+    assert!(listed(&lp), "Carol gathers Bob's write");
+    let e2 = &mut lp.peers[2].engine;
+    e2.unhold(osis_base::Strong(u)).unwrap();
+    let left = e2.left_closure();
+    assert!(left.contains(&u), "u left Carol's node closure");
+    e2.released(&left).unwrap();
+    assert!(!lp.peers[2].engine.core.ix.commits.contains_key(&e), "the write left Carol's held set");
+    assert!(lp.peers[2].engine.core.ix.addenda_due.contains(&r), "the removal is due to gather again");
+    lp.sync_all().unwrap();
+    assert!(!listed(&lp), "gathered again without it");
+}

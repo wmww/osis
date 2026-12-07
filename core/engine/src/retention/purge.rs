@@ -580,10 +580,10 @@ struct Carried {
 /// its copies' writes are gone (`Owned::Dots`, the only such entries on a list: a held
 /// delta's writes go on by its own range). Judged whole again on each call, so one no request
 /// takes any more leaves the list, its carriers kept as their leftovers as on any fall
-/// (`rejudge_purges`). Where it lists more that the state held (`may_bring_back`), a writer owes
-/// a re-snapshot (`owe_resnapshot`). Cost: the
-/// aspect's requests and its held snapshots, read whole; a lookup alone where it holds no
-/// snapshot and lists no such copy, or has no request.
+/// (`rejudge_purges`). Where it lists copies the state held (`state_holds_any`), a writer owes a
+/// re-snapshot (`owe_resnapshot`). Cost: the aspect's requests and its held snapshots, read
+/// whole, and where it lists more the state, piece by piece up to the first copy held; a lookup
+/// alone where it holds no snapshot and lists no such copy, or has no request.
 pub(crate) fn rejudge_carried(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, changed: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
     let k = (*tid, ak.clone());
     let had: Vec<Owned> = tx.core.ix.gone.get(&k).into_iter().flatten().filter(|o| matches!(o, Owned::Dots { .. })).cloned().collect();

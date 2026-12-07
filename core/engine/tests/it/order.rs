@@ -5223,18 +5223,6 @@ fn a_leftover_short_of_a_fallen_purge_is_fetched_in_the_exchange() {
 // invalid, no valid write places the step, and every part of the grant is unjudgeable. A node
 // given the grant before the removal applies it, then must pend it again, as one given the
 // removal first does.
-// spec/permissions.md §5.2 Addenda (Writing: the candidates are held commits): 0 lowers 1 on
-// t0, and a node holding 1's write gathers it for an addendum; at a pass's end it forgets the
-// write as never received (`retention::needed`, a release). The removal is gathered again
-// (`flows::addenda::note_leaving`), as a fresh gathering finds no candidate: a kept gathering
-// listing a commit no longer held is a missed wake (`addenda::missed`).
-#[test]
-fn a_candidate_leaving_the_held_set_gathers_its_removal_again() {
-    use Step::*;
-    let h = vec![Write { by: 1, t: 0, op: 0, k: 0, v: 0 }, Sync { from: 1, to: 2 }, Advance { who: None, ms: 1000 }, Lower { by: 0, t: 0, holder: 1, at: 0, to_read: false }, Aim(Box::new(Lower { by: 2, t: 5, holder: 2, at: 0, to_read: false })), Aim(Box::new(New { by: 0, admin: 4, write: true })), Aim(Box::new(Message { by: 0, t: 2, v: 8 })), Sync { from: 0, to: 2 }];
-    check(23, &h, Cfg { addenda: true, ..NAMED }).unwrap();
-}
-
 #[test]
 fn a_commit_pends_again_when_its_every_part_turns_unjudgeable() {
     use Step::*;
