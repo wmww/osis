@@ -137,7 +137,7 @@ Wire is minting node to second node (back in brackets); stored is logical, engin
   - **Roles sharing a key while their holders coincide**: up to 3.6 KB for a thing with one level of holder; a split when a lower holder first appears. The likeliest to add states.
   - Not wanted: one ML-KEM key per thing with an X25519 key per role. It saves about 3.5 KB and leaves the separation of roles inside the thing resting on the classical key alone: a wrinkle in the security posture for bytes.
 
-- **Per entry, per unit a blob is under** (spec/wire.md §5, §11.2): blob ID, wrap and stamp travel and are stored beside every blob in every stream (measured in the Survey: the `E/` row is 177 B, the entry in a frame about 260 B). Candidates: notes/slim-design.md, Candidates (C, F); one stamp over many entries does not pay (notes/slim-design.md, Ruled out).
+- **Per entry, per unit a blob is under** (spec/wire.md §5, §11.2): blob ID, wrap and stamp travel and are stored beside every blob in every stream (measured in the Survey: the `E/` row is 177 B, the entry in a frame about 260 B). Candidates: notes/slim-design.md, Left (C, F); one stamp over many entries does not pay (notes/slim-design.md, Ruled out).
 
 - **Tess, for the slimming work**:
   - A small commit should be one signed chunk of bytes per sync unit. Today it is one blob (header, the commit's signature, sections) plus an entry with a second signature, the stamp. The two serve different readers: the commit's signature is inside the ciphertext for readers; the stamp is for nodes keeping the unit unread, which must not learn who wrote. Neither one signature for both nor one stamp a batch works (notes/slim-design.md, Ruled out).
