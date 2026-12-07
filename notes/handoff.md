@@ -4,7 +4,7 @@
 ## In flight
 - `davit-convergence-revise`: convergence design revised for its review (principle holds; relog/ground rules, row budget marks, incarnation and routes modelled), with a build plan.
 - `davit-forks-revise`: fork proposal revised for its adversarial findings (one general naming rule; excluded kept as pending), remodelled; a second adversarial review follows.
-- `davit-notes`: notes/ made true, findable and short (forks, convergence, handoff, priorities left alone).
+- `davit-notes-engine`: large engine, keys, retention and test notes consolidated and cut.
 - `davit-cleanup`: claim-key cache bounded by live state (issues/claim-key-cache-outlives-unit.md), then a code-volume cleanup outside forks and sync refetch.
 
 ## Pending
