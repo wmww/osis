@@ -545,6 +545,8 @@ struct Listing {
     /// once it is found, the peer's statements there are those of the round (spec/sync-opens.md
     /// §4 Listing), and any other goes.
     seen: BTreeSet<UnitName>,
+    /// The peer lists the round under way and its list has not ended: it owes it.
+    awaits_list: bool,
 }
 
 impl Listing {
@@ -554,6 +556,14 @@ impl Listing {
         self.own = None;
         self.peer = None;
         self.found_at = None;
+        self.awaits_list = false;
+    }
+
+    /// Whether the peer owes this side's round its part: its list, or its size of the round
+    /// (this side's sent and not answered) where its open stands (`open`: one with none keeps
+    /// only the round's number).
+    fn owed(&self, open: bool) -> bool {
+        self.awaits_list || (open && self.own.is_some())
     }
 }
 
@@ -632,6 +642,9 @@ struct Conn {
     /// Ended members streams reported served out (`Reported::Served`), until what they are
     /// served moves.
     served: BTreeSet<Unit>,
+    /// What the peer owes of statements answered so far: a page's answer, its size of a round
+    /// this side's size waits on, its list's end (`owed`).
+    answered: u64,
 }
 
 /// The held-set log in memory (`Opens::log`).
@@ -1453,7 +1466,8 @@ impl Opens {
     /// open is being listed, or S's held-set log entry is past this side's found position there
     /// (spec/sync-opens.md §4 Changes). Once answered, the peer shares S there or names it not.
     /// Stamped per sharing point (`("f", P)`), and per unit for a found position's rise
-    /// (`("f", P, S)`). O(connections and the sharing points covering S).
+    /// (`("f", P, S)`). O(connections and the sharing points covering S). The answer is owed
+    /// (`owed`), so a peer that never gives it holds this only to its stall.
     fn unanswered(&self, s: &Unit, peer: &mut impl FnMut(Option<ConnId>, &Named) -> Peer) -> bool {
         let (Some(n), Some(at)) = (self.naming.get(s), self.log.at.get(s)) else { return false };
         for p in covered_by(n) {
@@ -1823,6 +1837,16 @@ impl Opens {
         c.phase == Phase::Running && c.lost_to.is_none() && self.members(conn).is_empty() && c.reqs.is_empty() && c.gen_out.is_none() && c.peer_gen.is_none() && !c.test_due && c.offer.is_none() && !c.first && c.listing.values().all(|l| l.own.is_none()) && c.pages.values().all(VecDeque::is_empty)
     }
 
+    /// What the peer owes this side of statements on `conn` (spec/sync-streams.md §1 Stall): an
+    /// answer to each statement page out, its size of a round this side began where its open
+    /// stands, its list of a round it lists. Some count of those answered so far while any is
+    /// owed; none else. O(opens on the connection).
+    pub fn owed(&self, conn: ConnId) -> Option<u64> {
+        let c = self.conns.get(&conn)?;
+        let open = |p: &Tid| self.record_on(conn).is_some_and(|r| r.peer_opens.contains_key(p));
+        (c.pages.values().any(|q| !q.is_empty()) || c.listing.iter().any(|(p, l)| l.owed(open(p)))).then_some(c.answered)
+    }
+
     /// Settles: each sharing point whose credentials moved advances `changed_at`, re-judges its
     /// opens and makes filters and tests due; each unit whose holding or covering moved re-judges
     /// its members and is named where an open now covers it; then each connection's due work runs.
@@ -2143,6 +2167,7 @@ impl Opens {
             tested_ix: None,
             retest: BTreeSet::new(),
             served: BTreeSet::new(),
+            answered: 0,
         };
         if bind.dialer {
             if !c.named.is_empty() {
@@ -2865,6 +2890,7 @@ impl Opens {
         l.own = Some(own);
         l.start = start;
         l.found_at = None;
+        l.awaits_list = false;
         l.reached = 0;
         l.seen.clear();
         self.maybe_list(ctx, conn, p);
@@ -2882,6 +2908,7 @@ impl Opens {
         let round = l.round;
         let Some(own) = l.own.take() else { return };
         if !lists {
+            l.awaits_list = true;
             return;
         }
         let units: Vec<(Unit, Option<SourceClass>)> = own.into_iter().map(|(s, c)| (s, Some(c))).collect();
@@ -2932,6 +2959,10 @@ impl Opens {
             return;
         }
         l.found_at = Some(l.start);
+        l.awaits_list = false;
+        if let Some(c) = self.conns.get_mut(&conn) {
+            c.answered += 1;
+        }
         self.page_answered(ctx, conn, p, &Out::default(), moved);
     }
 
@@ -3058,15 +3089,20 @@ impl Opens {
                 // with no open here the round's statements go unkept: only its number counts, and
                 // this side begins the next round once it opens (`start_find`)
                 if level.is_none() {
-                    (l.round, l.own, l.peer) = (round, None, None);
+                    (l.round, l.own, l.peer, l.awaits_list) = (round, None, None, false);
                     return;
                 }
+                // the peer's size of the round this side's size began answers it
+                let answers = round == l.round && l.own.is_some();
                 let new = round > l.round;
                 if new {
                     l.round = round;
                     l.own = None;
                 }
                 l.peer = Some(n);
+                if answers {
+                    c.answered += 1;
+                }
                 if new && level.is_some() {
                     self.size_at(ctx, conn, p, round);
                 } else {
@@ -3098,9 +3134,11 @@ impl Opens {
                 }
             }
             UnitsKind::Answer => {
-                let Some(page) = self.conns.get_mut(&conn).and_then(|c| c.pages.get_mut(&p)).and_then(VecDeque::pop_front) else {
+                let Some(c) = self.conns.get_mut(&conn) else { return };
+                let Some(page) = c.pages.get_mut(&p).and_then(VecDeque::pop_front) else {
                     return ctx.wire.close(conn, "Units answer to no page");
                 };
+                c.answered += 1;
                 if let Some(at) = at {
                     self.peer_gave(rid, at);
                 }

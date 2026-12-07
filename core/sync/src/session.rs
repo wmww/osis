@@ -25,11 +25,10 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 /// A request's id on its connection (spec/wire.md §11.2).
 pub type RequestId = osis_proto::msg::Id;
 
-/// How long the oldest request sent and not answered may stand without moving, and a connection
-/// may wait for the peer's Hello, before it closes (spec/sync-streams.md §1 Stall,
-/// spec/sync-transport.md §1). Local policy: "minutes". At 0 every connection with a request out
-/// closes at once; at infinity a peer that answers nothing holds the connection, and what it
-/// was asked, for good.
+/// How long the oldest answer the peer owes may stand without moving, and a connection may wait
+/// for the peer's Hello, before it closes (spec/sync-streams.md §1 Stall, spec/sync-transport.md
+/// §1). Local policy: "minutes". At 0 every connection with an answer owed closes at once; at
+/// infinity a peer that answers nothing holds the connection, and every wait on it, for good.
 pub const STALL_TIMEOUT_MS: u64 = 2 * 60 * 1000;
 
 /// How long a dial may take to come up, whatever steps the transport takes, before it closes as
@@ -90,6 +89,28 @@ pub enum Incoming {
     /// as answered with none of its IDs.
     Reply(To, RequestId, Msg),
     Push(Msg),
+}
+
+/// What a module waits on the peer for beside replies (spec/sync-streams.md §1 Stall: what the
+/// peer owes): each its own place in the stall clock's order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Owes {
+    /// Answers to this side's statement pages, its size of a round this side began, its list
+    /// (spec/sync-opens.md §3 Statements, §4 Listing).
+    Statements,
+    /// An Applied reporting each message asking `report`, or a Pull ending it
+    /// (spec/sync-streams.md §4 Reports).
+    Reports,
+    /// Its next Pull while this side's stream to it is not followed with a member shared
+    /// (spec/sync-streams.md §4 Pushes, Joining).
+    Pull,
+}
+
+/// One thing the peer owes, in the stall clock's order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Due {
+    Reply(RequestId),
+    Owed(Owes),
 }
 
 /// The module a received message goes to.
@@ -228,13 +249,17 @@ pub struct Session {
     reqs: BTreeMap<RequestId, Req>,
     /// Requests made and not sent yet, for the window, in the order made, with their frames.
     waiting: VecDeque<(RequestId, Vec<u8>)>,
-    /// Requests sent and not answered, by send order.
-    order: BTreeMap<u64, RequestId>,
+    /// What the peer owes (requests sent and not answered, and `owed`), by when it came to be
+    /// owed: the stall clock follows the first.
+    order: BTreeMap<u64, Due>,
+    /// What modules wait on the peer for, each with its progress (a new value: the oldest of it
+    /// was answered) and its place in `order`.
+    owed: BTreeMap<Owes, (u64, Sent)>,
     /// Pulls and Fetches sent and not answered, oldest first: answered in order.
     ordered: VecDeque<RequestId>,
     seq: u64,
     in_flight: u64,
-    /// When the oldest request out last moved, and other bytes received since it last moved by
+    /// When the oldest answer owed last moved, and other bytes received since it last moved by
     /// its own events.
     moved: Mono,
     other: u64,
@@ -312,6 +337,7 @@ impl Session {
             reqs: BTreeMap::new(),
             waiting: VecDeque::new(),
             order: BTreeMap::new(),
+            owed: BTreeMap::new(),
             ordered: VecDeque::new(),
             seq: 0,
             in_flight: 0,
@@ -502,16 +528,20 @@ impl Session {
             self.last_taken = self.mono;
         }
         self.taken = self.taken.max(total.min(self.written));
-        let Some(oldest) = self.oldest() else { return };
         let taken = self.taken;
-        if let Some(s) = self.reqs.get_mut(&oldest).and_then(|r| r.sent.as_mut()).filter(|s| !s.taken && s.end <= taken) {
+        let sent = match self.order.first_key_value().map(|(_, d)| *d) {
+            Some(Due::Reply(id)) => self.reqs.get_mut(&id).and_then(|r| r.sent.as_mut()),
+            Some(Due::Owed(o)) => self.owed.get_mut(&o).map(|(_, s)| s),
+            None => None,
+        };
+        if let Some(s) = sent.filter(|s| !s.taken && s.end <= taken) {
             s.taken = true;
             self.moved();
         }
     }
 
     /// When this connection closes unless it moves: waiting for the peer's Hello, or for the
-    /// oldest request out.
+    /// oldest answer it owes.
     pub fn deadline(&self) -> Option<Mono> {
         let from = if self.binding.is_none() {
             self.up_at
@@ -552,11 +582,42 @@ impl Session {
         !self.blocked && h.saturating_add(add) <= self.room && (h.saturating_add(add) <= self.share || h == 0)
     }
 
+    /// The oldest request out, where it is the oldest answer owed.
     fn oldest(&self) -> Option<RequestId> {
-        self.order.first_key_value().map(|(_, id)| *id)
+        match self.order.first_key_value() {
+            Some((_, Due::Reply(id))) => Some(*id),
+            _ => None,
+        }
     }
 
-    /// The oldest request out moved by its own events.
+    /// What module `by` waits on the peer for now: `progress` some value that changes each time
+    /// the peer answers the oldest of it (none: nothing). It is owed from when it began, or from
+    /// the last change of `progress`, in the stall clock's order with the requests out
+    /// (spec/sync-streams.md §1 Stall).
+    pub fn owe(&mut self, by: Owes, progress: Option<u64>) {
+        let was = self.owed.get(&by).map(|(p, _)| *p);
+        if was == progress {
+            return;
+        }
+        if let Some((_, s)) = self.owed.remove(&by) {
+            let was_oldest = self.order.first_key_value().is_some_and(|(q, _)| *q == s.seq);
+            self.order.remove(&s.seq);
+            if was_oldest {
+                self.moved();
+            }
+        }
+        let Some(p) = progress else { return };
+        if self.order.is_empty() {
+            self.moved();
+        }
+        self.seq += 1;
+        // what it answers was written by now; once taken already, taking moves nothing more
+        let s = Sent { seq: self.seq, end: self.written, taken: self.taken >= self.written };
+        self.order.insert(s.seq, Due::Owed(by));
+        self.owed.insert(by, (p, s));
+    }
+
+    /// The oldest answer owed moved by its own events.
     fn moved(&mut self) {
         self.moved = self.mono;
         self.other = 0;
@@ -626,7 +687,7 @@ impl Session {
             if matches!(r.kind, 19 | 41) {
                 self.ordered.push_back(id);
             }
-            self.order.insert(seq, id);
+            self.order.insert(seq, Due::Reply(id));
         }
     }
 
@@ -1078,6 +1139,18 @@ impl Sessions {
         self.out_total -= s.counted.0;
         self.in_total -= s.counted.1;
         Some(s)
+    }
+
+    /// The driver's: what module `by` waits on `conn`'s peer for now (`Session::owe`).
+    pub fn owe(&mut self, conn: ConnId, by: Owes, progress: Option<u64>) {
+        if let Some(s) = self.get_mut(conn) {
+            s.owe(by, progress);
+        }
+    }
+
+    /// The sessions this step reached so far.
+    pub(crate) fn touched(&self) -> impl Iterator<Item = ConnId> + '_ {
+        self.touched.iter().copied()
     }
 
     /// The driver's: the transport took `total` bytes of `conn`'s so far.

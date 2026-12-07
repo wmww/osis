@@ -774,6 +774,19 @@ impl Streams {
         Ok(acted)
     }
 
+    /// What the peer owes this side's stream on `conn` (spec/sync-streams.md §1 Stall): an
+    /// Applied, or a Pull ending it, for each message asking a report not reported (by the oldest
+    /// one's number); and its next Pull while a member is shared and the stream is not followed,
+    /// or a member is not joined or has its join left to read on (by the Pulls answered so far).
+    pub fn owed(&self, shared: &dyn super::Shared, conn: ConnId) -> (Option<u64>, Option<u64>) {
+        let members = shared.members(conn);
+        // no Pull came yet: its first is owed once a member is shared
+        let Some(x) = self.serve.get(&conn) else { return (None, (!members.is_empty()).then_some(0)) };
+        let shared = |s: &Unit| members.contains_key(s);
+        let pull = !members.is_empty() && (x.follow.is_none() || x.unjoined.iter().any(shared) || x.joins_left.iter().any(shared));
+        (x.asked.front().map(|a| a.n), pull.then_some(x.pulls))
+    }
+
     /// The connection's part of the peer having pulled this side's stream to its end
     /// (spec/sync-status.md §1): its last Pull was answered to the end and is followed.
     pub(super) fn followed(&self, conn: ConnId) -> bool {

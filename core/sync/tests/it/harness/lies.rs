@@ -18,6 +18,11 @@ use std::collections::{BTreeMap, BTreeSet};
 pub enum Lie {
     /// Holds every request open: sends no reply (a request it gets is never answered).
     Hold,
+    /// Answers every request and states its own naming, but sends no answer page (spec/wire.md
+    /// §11.2 Units): it never answers a naming.
+    Unanswering,
+    /// Sends no Applied: it never reports what it is served, though it pulls on.
+    Unreporting,
     /// Lies in its own log by omission: its stream and pull replies show no added entry.
     Withhold,
     /// Lies in its own log: shows each entry it adds as deleted.
@@ -109,6 +114,7 @@ impl Liar {
     fn told(&mut self, m: Msg) -> Vec<Msg> {
         match (self.lie, m) {
             (Lie::Hold, m) if flow(m.kind()) == Some(Flow::Reply) => Vec::new(),
+            (Lie::Unanswering, Msg::Units { kind: osis_proto::UnitsKind::Answer, .. }) | (Lie::Unreporting, Msg::Applied { .. }) => Vec::new(),
             (Lie::Withhold | Lie::Forget, Msg::Stream(mut s)) => {
                 s.events = self.log(s.events);
                 vec![Msg::Stream(s)]

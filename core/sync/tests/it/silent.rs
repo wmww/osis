@@ -1,0 +1,89 @@
+//! Silent peers (spec/sync-streams.md §1 Stall): a peer that stays connected but never gives
+//! what it owes (a report of what it is served, an answer to a statement) holds no wait past the
+//! stall bound, and a slow honest one is not cut. World: deletes.rs's `four` (node 0 admin,
+//! node 1 keeping thing 0 unread, nodes 2 and 3 writers).
+
+use crate::deletes::four;
+use crate::harness::lies::Lie;
+use crate::harness::{Loss, Seen, World};
+use osis_base::{Ak, Tid, Value};
+use osis_engine::Mutation;
+use osis_sync::session::STALL_TIMEOUT_MS;
+use osis_sync::types::{Scope, Waiting};
+
+/// Node `i` writes a value of thing `t`.
+fn write(w: &mut World, i: usize, t: Tid) {
+    w.write(i, |e| {
+        let mut m = Mutation::new();
+        m.set(t, &Ak::new("u:n.0").unwrap(), &Value::Str(format!("by {i}"))).unwrap();
+        e.commit(m).unwrap().unwrap();
+    });
+}
+
+/// Steps the world one input at a time until node `i`'s wait on thing `t` is done, for at most
+/// `ms`: the time it took, none if it never was.
+fn synced_within(w: &mut World, i: usize, t: Tid, ms: u64) -> Option<u64> {
+    let start = w.now().0;
+    loop {
+        if w.wait(i, Scope::Thing(t)) == Waiting::Done {
+            return Some(w.now().0 - start);
+        }
+        if w.now().0 - start > ms || !w.step_or_wake() {
+            return None;
+        }
+    }
+}
+
+// spec/sync-streams.md §1 (Stall: the peer owes a report of each message asking one),
+// spec/sync-status.md §1 (caught up; heard out), §3 (`wait_synced`): writer 3 stays connected
+// and pulls on but never reports what writer 2 serves it, so it is never caught up as writer
+// 2's source and writer 2's wait on thing 0 never ends while it stays. The report it owes stops
+// moving, so writer 2 closes the connection within the stall bound and the wait ends. Fails with
+// the stall clock following requests alone.
+#[test]
+fn a_source_that_never_reports_holds_a_wait_to_the_stall_bound() {
+    let (mut w, t, _) = four();
+    w.lie(3, Some(Lie::Unreporting));
+    write(&mut w, 2, t);
+    let took = synced_within(&mut w, 2, t, 4 * STALL_TIMEOUT_MS);
+    assert!(took.is_some_and(|ms| ms <= 2 * STALL_TIMEOUT_MS), "writer 2 synced within the stall bound: {took:?}");
+}
+
+// spec/sync-streams.md §1 (Stall: the peer owes an answer to each statement page),
+// spec/sync-set.md §3 (To be waited for: a naming unanswered on a connection up): writer 3
+// answers every request and states its own naming but answers none of writer 2's, so writer 2's
+// naming of a thing both now hold is never answered there; writer 2 closes the connection once
+// the answer it owes stops moving (writer 3, answered, owes it nothing to close for).
+// Fails with the stall clock following requests alone (the connection stays up, the naming
+// waited on, for good).
+#[test]
+fn a_peer_that_never_answers_a_naming_is_closed_at_the_stall_bound() {
+    let (mut w, _, _) = four();
+    w.lie(3, Some(Lie::Unanswering));
+    w.trace = true;
+    let between = |w: &World, i: usize, j: usize| w.links_of(i).into_iter().filter(|(_, k)| *k == j).map(|(c, _)| c).collect::<Vec<_>>();
+    let to3 = |w: &World| between(w, 2, 3);
+    let before = to3(&w);
+    let at3 = between(&w, 3, 2);
+    assert!(!before.is_empty(), "writers 2 and 3 are connected");
+    // a new thing writer 2 and 3 both hold: each names it to the other
+    let _ = crate::harness::play(&mut w, &[crate::harness::Step::New(0), crate::harness::Step::Grant(0, 1, 2, crate::harness::history::Gives::Writes), crate::harness::Step::Grant(0, 1, 3, crate::harness::history::Gives::Writes)], String::new());
+    w.advance(2 * STALL_TIMEOUT_MS);
+    assert!(before.iter().all(|c| !to3(&w).contains(c)), "the connection closed");
+    assert!(w.seen.iter().any(|s| matches!(s, Seen::Closed { node: 3, conn } if at3.contains(conn))), "writer 2 closed it");
+}
+
+// spec/sync-streams.md §1 (Stall: what is owed moves), spec/overview.md Convergence: every send
+// held back 40 s, a third of the stall bound, so each answer comes most of a stall bound after
+// what it answers; writer 2's write still syncs and no connection closes.
+#[test]
+fn a_slow_honest_peer_is_not_cut() {
+    let (mut w, t, _) = four();
+    w.trace = true;
+    w.net.loss = Loss { delay: 1000, delay_ms: STALL_TIMEOUT_MS / 3, ..Loss::NONE };
+    let links = w.links_of(2);
+    write(&mut w, 2, t);
+    assert!(synced_within(&mut w, 2, t, 4 * STALL_TIMEOUT_MS).is_some(), "writer 2 synced");
+    assert!(!w.seen.iter().any(|s| matches!(s, Seen::Closed { .. } | Seen::Down { .. })), "nothing closed");
+    assert_eq!(w.links_of(2), links, "the same connections");
+}

@@ -26,7 +26,7 @@ use crate::redeem::Redemptions;
 use crate::stranded::Reports;
 use crate::opens::{Moved, Opens, Reported};
 use crate::read::Read;
-use crate::session::{Incoming, Session, Sessions, To};
+use crate::session::{Incoming, Owes, Session, Sessions, To};
 use crate::status::{NetView, Status, SyncStatus};
 use crate::store::Store;
 use crate::streams::Streams;
@@ -110,6 +110,9 @@ struct Driver {
     /// number.
     clients: std::collections::BTreeSet<ConnId>,
     next_client: u64,
+    /// Connections whose peer owed this side something beside replies at the last step's end
+    /// (`owe`).
+    owing: std::collections::BTreeSet<ConnId>,
 }
 
 /// The client port as the node's owner sees it (spec/wire.md §11.2 kinds 24-29): sync carries
@@ -283,6 +286,7 @@ impl Node {
         }
         // a write of this step whose outcome was unknown: the engine reads its store again
         self.engine_reloaded(&mut out);
+        self.owe();
         self.dial(&mut out);
         self.keep_or_close(&mut out);
         for c in self.driver.sessions.closing() {
@@ -617,6 +621,30 @@ impl Node {
     /// opened: any one landing ends a store failure's stretch.
     fn committed(&self) -> u64 {
         self.store.committed().saturating_add(self.engine.store_writes().committed)
+    }
+
+    /// What each peer owes beside replies, told to its session's stall clock (spec/sync-streams.md
+    /// §1 Stall), for the sessions this step reached and those whose peer owed before: what a
+    /// module waits on a peer for only changes by a step reaching its session, or ends.
+    fn owe(&mut self) {
+        // Invariant (security): a connected peer is waited for beyond what its record shows (a
+        // source caught up, a naming answered) only for what it owes, and each module tells all
+        // it waits on the peer for here, so a peer that stops answering is closed at its stall
+        // and then counts by its record alone (spec/sync-streams.md §1 Stall). Only the peer's own
+        // answers move it: what it owes is judged from this side's state, never its word.
+        let conns: std::collections::BTreeSet<ConnId> = self.driver.sessions.touched().chain(self.driver.owing.iter().copied()).collect();
+        for c in conns {
+            let statements = self.opens.owed(c);
+            let (reports, pull) = self.streams.owed(&self.opens, c);
+            let owes = self.driver.sessions.get(c).is_some() && (statements.is_some() || reports.is_some() || pull.is_some());
+            for (by, progress) in [(Owes::Statements, statements), (Owes::Reports, reports), (Owes::Pull, pull)] {
+                self.driver.sessions.owe(c, by, progress);
+            }
+            match owes {
+                true => self.driver.owing.insert(c),
+                false => self.driver.owing.remove(&c),
+            };
+        }
     }
 
     /// Keep or close (spec/sync-opens.md §1), for the connections this node dialed (it never

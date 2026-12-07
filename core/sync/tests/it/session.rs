@@ -10,7 +10,7 @@ use osis_engine::Engine;
 use osis_proto::limits::{MAX_MESSAGE, NO_RECORD_ID, REPLY_BUDGET, SMALL_REPLY, TOP_BIT};
 use osis_proto::{Code, FrameDecoder, Hello, Msg, OFFSET_DIAGNOSTIC_MS, Prover, Pull, PullReply, encode_frame};
 use osis_store::{MemoryBackend, MemoryRoot};
-use osis_sync::session::{Close, Incoming, IN_BOUND, OUT_BOUND, PINGS, STALL_TIMEOUT_MS, DIAL_TIMEOUT_MS, Session, Sessions, To};
+use osis_sync::session::{Close, Incoming, IN_BOUND, OUT_BOUND, PINGS, STALL_TIMEOUT_MS, DIAL_TIMEOUT_MS, Owes, Session, Sessions, To};
 use osis_sync::types::Cx;
 use osis_sync::{ConnId, NodeKey, Out, Store};
 use std::sync::Arc;
@@ -789,4 +789,28 @@ fn a_wait_for_room_closes_the_holders_at_half_the_stall_time() {
     assert!(ss.tick(Mono(wake.0 - 1)).is_empty(), "not yet");
     let closed: Vec<ConnId> = ss.tick(wake).into_iter().map(|(c, _)| c).collect();
     assert!(!closed.is_empty() && !closed.contains(&took), "closed {closed:?}");
+}
+
+// spec/sync-streams.md §1 (Stall: what the peer owes): an answer a module waits on the peer for
+// takes its place in the stall clock's order: owed while a request is out, it moves the clock
+// when that request is answered; the same progress moves nothing, a new one (its oldest
+// answered) moves it; nothing owed, no deadline.
+#[test]
+fn owed_answers_join_the_stall_clock() {
+    let mut p = quiet_pair();
+    let stall = |at: u64| Some(Mono(T0.0 + at + STALL_TIMEOUT_MS));
+    let a = p.ds.request(To::Streams, pull(SMALL_REPLY as u64));
+    p.ds.owe(Owes::Statements, Some(0));
+    assert_eq!(p.ds.deadline(), stall(0), "the request first");
+    p.d.now = Time(T0.0 + 10);
+    p.ds.receive(&frame(&pull_reply(a)), &mut p.d.cx()).expect("kept");
+    assert_eq!(p.ds.deadline(), stall(10), "the request before it answered");
+    p.d.now = Time(T0.0 + 20);
+    p.ds.receive(&[], &mut p.d.cx()).expect("kept");
+    p.ds.owe(Owes::Statements, Some(0));
+    assert_eq!(p.ds.deadline(), stall(10), "the same progress");
+    p.ds.owe(Owes::Statements, Some(1));
+    assert_eq!(p.ds.deadline(), stall(20), "its oldest answered");
+    p.ds.owe(Owes::Statements, None);
+    assert_eq!(p.ds.deadline(), None, "nothing owed");
 }

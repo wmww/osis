@@ -4239,3 +4239,23 @@ fn a_standing_members_join_moves_not_its_place() {
     p.run();
     assert!(xs.iter().chain(&ends).all(|x| knows(&p.b, p.b.src(), s, *x)), "whole again, b joins from where it stood");
 }
+
+// spec/sync-streams.md §1 (Stall: what the peer owes), §4 (Pushes; Reports): what `a`'s stream
+// waits on `b` for. With a member shared and no Pull of `b`'s come, its first Pull; with its
+// Applied lost, a report of each message asking one (by the oldest's number); neither once `b`
+// pulled to the end and reported.
+#[test]
+fn what_a_peer_owes_a_stream() {
+    let mut p = Pair::new();
+    let s = sid(1);
+    p.a.log(s, 100);
+    p.shared_read(s);
+    let owed = |p: &Pair| p.a.streams.owed(&p.a.open, C);
+    assert_eq!(owed(&p), (None, Some(0)), "a member shared, no Pull yet");
+    p.run_with(|ab, m| !ab && matches!(m, Msg::Applied { .. }));
+    assert!(matches!(owed(&p), (Some(_), None)), "pulled to the end, its report lost: {:?}", owed(&p));
+    p.held.clear();
+    p.a.log(s, 101);
+    p.run();
+    assert_eq!(owed(&p), (None, None), "pulled to the end and reported");
+}
