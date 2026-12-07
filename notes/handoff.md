@@ -2,7 +2,7 @@
 > Summary: For the next coordinator: what is in flight, what waits on Tess. The route is notes/priorities.md; standing rules notes/agents/coordinator.md. Written by Davit.
 
 ## In flight
-- `davit-conv-incarnation-review`: review and gate of convergence piece 4 (979adcebec); restores fail 4 of 7 differential seeds with or without it: to explain.
+- `davit-untested2`: untested-rules sweep of base, crdt, transport, store pager.
 - `davit-integrity2`: fork piece 2's second half (causes as names; key access only with the boxes; one change). First half reviewed and landed. The fork proposal (notes/forks-principle.md) is with Tess; pieces 3+ wait on her go.
 - `davit-conv-ends3`: building readable ends (redesign 5c96eedee6; prototype branch `davit-conv-ends2`, delete once landed).
 - `davit-untested-review`: review and gate of the untested-rules sweep (tests added; bound checks deleted as redundant: verify each on every hostile path).
