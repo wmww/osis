@@ -9,7 +9,7 @@ osis-account/it 59
 osis-account/osis_account 0.0013
 osis-app/it 270
 osis-base/cbor 25
-osis-base/osis_base 3.9
+osis-base/osis_base 6.0
 osis-bench/it 6.1
 osis-blob/osis_blob 1.7
 osis-chat/it 3.5

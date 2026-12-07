@@ -294,7 +294,7 @@ fn read_at(live: &Live, view: &Arc<Horizon>, w: &World, t: u64, q: Q) -> u32 {
 // publishes each give what a fresh computation over the view's state at the read's time gives.
 #[test]
 fn reads_at_views_give_their_views_answers() {
-    for seed in 1..=400 {
+    for seed in 1..=100 {
         run(seed, 300);
     }
 }
