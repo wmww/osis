@@ -14,7 +14,7 @@
 
 
 - `davit-spec-wire-review`: old-against-new review of spec piece 8 (wire layouts exact against the code).
-- `davit-carried-drop`: landed, under review (a thing naming a commit needs the things it is on, `Need::Named`; the reach test un-ignored).
+- `davit-carried-drop-review`: review and gate of ae3d851d73 (`Need::Named`: a thing naming a commit keeps the things it is on).
 
 - `davit-snapshot-1-review`: review and gate of snapshot reads piece 1 (memo time as intervals), plus known-failure labels in crate test runs. Piece 2 (memo views) next.
 
