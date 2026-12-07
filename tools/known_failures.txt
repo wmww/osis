@@ -13,4 +13,5 @@ osis-engine/order::an_own_commit_turning_unjudgeable_stays_at_its_node - issues/
 osis-sync/first::what_a_reader_fetches_and_drops_does_not_grow - issues/kept-unit-not-its-own.md fetched and not kept
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=390855387599,OSIS_SYNC_SEEDS=1 issues/differential-classes.md sync set holds thing \d+ as None, the model Some\(Stub\)
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=11232036507,OSIS_SYNC_SEEDS=1 issues/differential-classes.md paired by node \d+, holds no role on its account at quiet
+osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=953623020577,OSIS_SYNC_SEEDS=1 issues/differential-classes.md must-hold bodies a caught-up reader lacks at quiet
 osis-sync/deposits::a_store_on_a_fork_is_moved_past_its_removal - issues/fork-removal-unserved.md removed, node 1 holds nothing of S

@@ -12,7 +12,7 @@ Seen with the oracle on the current design (every thing under its own address); 
 | Class | Seeds failing |
 |---|---|
 | Store entries under a thing the node does not hold | full size 66 (oracle, guessed) |
-| A caught-up reader lacks a must-hold body at quiet | full size 13 (spec/sync-opens.md §6) |
+| A caught-up reader lacks a must-hold body at quiet | full size 13 (spec/sync-opens.md §6); small size, `OSIS_SYNC_START=953623020577` |
 | A storm past the delivery cap | full size 52 |
 | Writes gone alike under a cover that turned invalid | none listed (a shrunk script from an older build) |
 | A paired node holding no role on its account | small size, `OSIS_SYNC_START=11232036507` |
