@@ -13,7 +13,7 @@
 - Local branch `davit-move-kept-wip` (unlanded): Lost access waiting for the move-to-kept log; useful only once Tess answers who logs the move (issues/move-to-kept-logs-nothing.md). Delete if the answer makes it moot.
 
 
-- `davit-conv-rows`: convergence piece 2 (rows and re-judgement), building Tess's open purge and row-cost questions as recommended (a fallen purge's data fetched back; the per-entry row accepted), isolated to change if she decides otherwise. tools/spec_remap.py stays until the fork and convergence sections land.
+- `davit-conv-rows-review`: review and gate of convergence piece 2's streams half (1bd0a91cfc). The engine half (one want per commit, take_redeliver, take_wakes, let-go forget, cover index, missing-set forgetting; Tess's purge question built as recommended) follows.
 - `davit-reader-boxing-build`: build reader boxing and the Stranded relay as modelled (23bbee6f0f; two limits on reader boxes, decided by Davit as rule shape).
 
 - `davit-snapshot-2-review`: review and gate of snapshot piece 2 (memo views); adversarial view-vs-recompute harness. Piece 3 (persistent index state) next.
