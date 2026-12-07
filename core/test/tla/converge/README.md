@@ -1,7 +1,7 @@
 # Convergence models (TLA+)
 > Summary: TLC models of notes/convergence-design.md. `Converge.tla`: two readers meeting only through a store, one body and two judgement inputs in any order; rows of every shown entry plus re-judgement converge, today's three finalities diverge, bounded logging again needs Deletes to wait for every input the store shows and any input move to count as ground, and a row lost past the budget needs a mark. `Incarnation.tla`: the incarnation rule (record restored with no cursor in play, a unit shredded and kept again, a stub widening). `Routes.tla`: the routes rule (every write ending a holder's grant or credential served to it, judged per entry now).
 
-Files: `Converge.tla`, `Incarnation.tla`, `Routes.tla`, one `.cfg` per instance (`CV_*`, `IN_*`, `RT_*` pass; `CVC_*`, `INC_*`, `RTC_*` must fail). Run: `../run.sh converge`.
+Files: `Converge.tla`, `Incarnation.tla`, `Routes.tla`, one `.cfg` per instance (`CV_*`, `IN_*`, `RT_*` pass; `CVC_*`, `INC_*`, `RTC_*` must fail). Run: `../run.sh converge`, `../run.sh incarnation`, `../run.sh routes` (each under a minute).
 
 ## What is modelled
 - Readers r1 and r2 and a store s keeping the unit unread. The readers never meet: s is their only route. s takes what readers give it and deletes only on a covering reader's Delete, never for invalidity.
@@ -27,16 +27,16 @@ Files: `Converge.tla`, `Incarnation.tla`, `Routes.tla`, one `.cfg` per instance 
 | CVC_relog_first | ... and Deletes wait for every input s shows | fails `Agree`: P reaches r1 directly after it logged again; r2 deletes before s holds P |
 | CVC_relog_groundonly | ... any input moving at a holder a change of ground, no inputs first | fails `Agree` |
 | CV_relog_ground | bounded logging, inputs first and the ground rule | pass, 14,771 |
-| CV_budget | CV_flip, a declined entry's row lost past the budget, the source marked | pass |
+| CV_budget | CV_flip, a declined entry's row lost past the budget, the source marked | pass, 29,547 |
 | CVC_budget | ... no mark | fails `Agree`: r2 declines b under L, loses its row, V arrives, nothing names b |
-| CV_budget_cover | CV_relog_ground with the budget and the mark | pass |
+| CV_budget_cover | CV_relog_ground with the budget and the mark | pass, 32,593 |
 
 ## Incarnation.tla
 Server A, requester B, one unit. Face `record`: B states its naming of S (two versions) and A acknowledges with a record position; A writes its record for other reasons, restarts, and is restored once from a backup taken at any instant, with no cursor in play. `Tag` "inc": a new record incarnation at the first write after a start, the end of the one before recorded (as the node log's cursor); "counter": a plain write counter; "none": no check. Face `unit`: A shreds S (its log forgets S's events, no deletion) and keeps any part of it again; `UnitInInc`: a position counts only under S's log incarnation at A. Face `class`: B joins as a stub and widens to reader; `ClassInInc`: the class is part of it. Properties: `Agree` (liveness: A comes to hold B's naming; B's view of what A shows of S comes to equal it), `Cheap` (only a restore makes B state from the start).
 
 | cfg | result |
 |---|---|
-| IN_record | pass, `Agree` and `Cheap` |
+| IN_record | pass, `Agree` and `Cheap`, 2,176 |
 | INC_record | fails `Agree`: B's acknowledged statement lost in the restore is never stated again |
 | INC_counter | fails `Agree`: A writes once after the restore, reaching the lost position again |
 | IN_unit, IN_class | pass |

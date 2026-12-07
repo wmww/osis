@@ -81,7 +81,7 @@ What convergence requires of fork exclusion, whatever form it takes: an excluded
 3. **Rows charged to sources.** A node keeps a small row per entry a source shows that it does not hold (a large unit read in part, a covered history). Recommended: accept; without them convergence through stores fails for any entry declined on arrival.
 
 ## Model
-core/test/tla/converge (README there), all run by `../run.sh converge`:
+core/test/tla/converge (README there), run by `../run.sh converge`, `incarnation`, `routes`:
 - `Converge`: two readers meeting only through a store, one body and two inputs in any order. Rows plus re-judgement converge (`CV_flip`, `CV_cover`); today's three finalities diverge (`CVC_declined`, `CVC_letgo`, `CVC_record`); bounded logging again needs both halves of point 3 (`CV_relog_ground`; `CVC_relog`, `CVC_relog_first`, `CVC_relog_groundonly` fail); a row lost past the budget needs the mark (`CV_budget`, `CV_budget_cover`; `CVC_budget` fails).
 - `Incarnation`: a record restored with no cursor in play (`IN_record`; a cursor-only check and a plain write counter fail), a unit shredded and kept again (`IN_unit`), a stub widening (`IN_class`), each control failing.
 - `Routes`: a frontier drop, a derived base rotating, an entry ending only after it was logged, each served (`RT_*`); today's rotations-only ending entries, ending judged at logging, and a spent credential standing on rotations alone each fail (`RTC_*`).

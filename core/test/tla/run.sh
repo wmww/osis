@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: sync, sides, rotation, reseal, joint, jointrule, depth0, lockout, cut, finalize, cover, tail, withdrawn, leftout, forkrot, forkdepth, forkcarry, forkfilter, forkseed, planted, kemkeys, stepkeys, entry, derive, depjoint, depcarry, freeze, rotboxed, steps, heads, converge, netstream, netshared, netopen, netmember, nethold, netkeep
+#   <module>: sync, sides, rotation, reseal, joint, jointrule, depth0, lockout, cut, finalize, cover, tail, withdrawn, leftout, forkrot, forkdepth, forkcarry, forkfilter, forkseed, planted, kemkeys, stepkeys, entry, derive, depjoint, depcarry, freeze, rotboxed, steps, heads, converge, incarnation, routes, netstream, netshared, netopen, netmember, nethold, netkeep
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker, but depth0: 10-20 min); with cfg names: those instances instead
 #   (the larger ones in the module's README, by hand), judged only if listed
@@ -294,20 +294,20 @@ instances=(
   "converge converge Converge CV_budget.cfg pass"             # a row not kept past the budget marks the source; the next input move pulls it from the start
   "converge converge Converge CVC_budget.cfg fail:temporal"   # ... no mark: the declined entry's row is gone and its verdict turning take fetches nothing
   "converge converge Converge CV_budget_cover.cfg pass"       # the mark beside bounded logging, inputs first and the ground rule
-  "converge converge Incarnation IN_record.cfg pass"          # incarnation rule: an acknowledged statement counts only against the record incarnation it was taken under; a restore with no cursor in play states again; a restart never does (Cheap)
-  "converge converge Incarnation INC_record.cfg fail:temporal" # today: detection by cursor alone, none in play: the lost statement is never sent again
-  "converge converge Incarnation INC_counter.cfg fail:temporal" # negative control: a plain record write counter: a write after the restore reaches the lost position
-  "converge converge Incarnation IN_unit.cfg pass"            # a source that drops S and keeps it again: a position of another unit-log incarnation lists from the start
-  "converge converge Incarnation INC_unit.cfg fail:temporal"  # negative control: resumed from the stored position, the view keeps what the source no longer shows
-  "converge converge Incarnation IN_class.cfg pass"           # a stub widening to reader: the class is part of what a position counts against
-  "converge converge Incarnation INC_class.cfg fail:temporal" # negative control: kept position, the entries a stub was not served are never shown
-  "converge converge Routes RT_frontier.cfg pass"             # routes rule: a frontier drop (no rotation) ending a holder's grant is served to it
-  "converge converge Routes RTC_frontier.cfg fail:temporal"   # today: only rotations of S's thing are ending entries
-  "converge converge Routes RT_derived.cfg pass"              # ... a derived epoch's base rotating
-  "converge converge Routes RTC_derived.cfg fail:temporal"    # today: no entry of S's units, served nothing
-  "converge converge Routes RT_grows.cfg pass"                # ... an entry that becomes ending after it was logged
-  "converge converge Routes RTC_grows.cfg fail:temporal"      # negative control: ending judged when logged
-  "converge converge Routes RTC_spent.cfg fail:temporal"      # negative control: a spent credential stands on the rotations alone: a frontier drop after the close never reopens
+  "incarnation converge Incarnation IN_record.cfg pass"          # incarnation rule: an acknowledged statement counts only against the record incarnation it was taken under; a restore with no cursor in play states again; a restart never does (Cheap)
+  "incarnation converge Incarnation INC_record.cfg fail:temporal" # today: detection by cursor alone, none in play: the lost statement is never sent again
+  "incarnation converge Incarnation INC_counter.cfg fail:temporal" # negative control: a plain record write counter: a write after the restore reaches the lost position
+  "incarnation converge Incarnation IN_unit.cfg pass"            # a source that drops S and keeps it again: a position of another unit-log incarnation lists from the start
+  "incarnation converge Incarnation INC_unit.cfg fail:temporal"  # negative control: resumed from the stored position, the view keeps what the source no longer shows
+  "incarnation converge Incarnation IN_class.cfg pass"           # a stub widening to reader: the class is part of what a position counts against
+  "incarnation converge Incarnation INC_class.cfg fail:temporal" # negative control: kept position, the entries a stub was not served are never shown
+  "routes converge Routes RT_frontier.cfg pass"             # routes rule: a frontier drop (no rotation) ending a holder's grant is served to it
+  "routes converge Routes RTC_frontier.cfg fail:temporal"   # today: only rotations of S's thing are ending entries
+  "routes converge Routes RT_derived.cfg pass"              # ... a derived epoch's base rotating
+  "routes converge Routes RTC_derived.cfg fail:temporal"    # today: no entry of S's units, served nothing
+  "routes converge Routes RT_grows.cfg pass"                # ... an entry that becomes ending after it was logged
+  "routes converge Routes RTC_grows.cfg fail:temporal"      # negative control: ending judged when logged
+  "routes converge Routes RTC_spent.cfg fail:temporal"      # negative control: a spent credential stands on the rotations alone: a frontier drop after the close never reopens
   "heads heads Heads H_epoch.cfg pass"        # the head as current write epochs, no admin step (notes/write-authority.md): a writer's lowering, junk keys, forgeries
   "heads heads Heads H_fork.cfg pass"         # ... two writers, concurrent rotations
   "heads heads Heads HC_step.cfg fail:NoStale"     # today's rule: only an admin's step moves the head, admin offline
@@ -449,7 +449,7 @@ for line in "${instances[@]}"; do
   [ "$m" = "$module" ] && dir=$d tla=$t
 done
 if [ -z "$dir" ]; then
-  echo "usage: $0 sync|sides|rotation|reseal|joint|jointrule|depth0|lockout|cut|finalize|cover|tail|withdrawn|leftout|forkrot|forkdepth|planted|firekey|kemkeys|entry|derive|depjoint|depcarry|steps|heads|converge|netstream|netshared|netopen|netmember|nethold|netkeep [cfg...]" >&2
+  echo "usage: $0 sync|sides|rotation|reseal|joint|jointrule|depth0|lockout|cut|finalize|cover|tail|withdrawn|leftout|forkrot|forkdepth|planted|firekey|kemkeys|entry|derive|depjoint|depcarry|steps|heads|converge|incarnation|routes|netstream|netshared|netopen|netmember|nethold|netkeep [cfg...]" >&2
   exit 2
 fi
 
