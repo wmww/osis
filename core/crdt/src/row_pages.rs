@@ -645,6 +645,17 @@ mod tests {
         assert!(pack(&repeating).len() < 200, "{} B", pack(&repeating).len());
     }
 
+    /// spec: none (internal). A page's rows decode only in strictly rising key order: one out of
+    /// order or repeated is corrupt, not a row dropped or overwritten.
+    #[test]
+    fn page_rows_out_of_order_are_corrupt() {
+        let row = |shared: u16, tail: &[u8]| [&shared.to_be_bytes()[..], &(tail.len() as u16).to_be_bytes(), tail, &0u32.to_be_bytes()].concat();
+        assert_eq!(decode(&pack(&[row(0, b"a"), row(0, b"b")].concat())).unwrap().len(), 2);
+        assert!(decode(&pack(&[row(0, b"b"), row(0, b"a")].concat())).is_err());
+        assert!(decode(&pack(&[row(0, b"ab"), row(1, b"b")].concat())).is_err());
+        assert!(decode(&pack(&[row(0, b"ab"), row(1, b"")].concat())).is_err());
+    }
+
     /// `MemRows` counting its reads, and its rows and bytes written.
     #[derive(Default)]
     struct Counted(MemRows, usize, usize, usize);
@@ -676,8 +687,8 @@ mod tests {
 
     /// spec: none (internal: how a node stores an index's rows). Random puts, deletes and scans
     /// both ways read as an unpaged store's, through one page cache kept across `PagedRows`
-    /// (as a transaction keeps it) or a fresh one, with keys sharing prefixes of up to three
-    /// pages' chunks; pages stay under the bound (but a lone row over it), no page is left once
+    /// (as a transaction keeps it) or a fresh one, a change sometimes dropped unflushed, with
+    /// keys sharing prefixes of up to three pages' chunks; pages stay under the bound (but a lone row over it), no page is left once
     /// every row is gone, and once every page is read a read goes to no stored page.
     #[test]
     fn paged_rows_read_as_plain_rows() {
@@ -687,6 +698,7 @@ mod tests {
         let key_max = LEVEL + 3;
         let mut paged = PagedRows::with_cache(Counted::default(), key_max, &mut cache);
         let mut plain = MemRows::default();
+        let mut flushed = MemRows::default();
         let key = |r: &mut crate::testutil::SeedRng| {
             let n = 1 + r.below(8);
             let mut k: Vec<u8> = (0..n).map(|_| r.below(3) as u8).collect();
@@ -715,7 +727,13 @@ mod tests {
             }
             assert_eq!(paged.get(&k).unwrap(), plain.get(&k).unwrap(), "step {step}");
             if r.chance(1, 7) {
-                paged.flush().unwrap();
+                // a change dropped unflushed leaves the store, and the cache's reads, as flushed
+                if r.chance(1, 3) {
+                    plain = flushed.clone();
+                } else {
+                    paged.flush().unwrap();
+                    flushed = plain.clone();
+                }
                 let inner = std::mem::take(&mut paged.inner);
                 drop(paged);
                 if r.chance(1, 4) {
