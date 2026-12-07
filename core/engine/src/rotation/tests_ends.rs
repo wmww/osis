@@ -192,3 +192,33 @@ fn a_body_under_an_epoch_its_certificate_epoch_supersedes_gets_no_copy() {
         assert!(lp.peers[0].engine.readable_end(&g, c).unwrap().is_none(), "the grant {c:?} has a readable end");
     }
 }
+
+// spec/crypto.md §5 (Who wraps under what), issues/ended-holder-untold.md (Certificate epochs
+// after a role snapshot): peer 0 grants peer 1 read on `g`, then removes it with its rotation;
+// peer 0 rotates again, snapshots `keys.0` and `secrets.0` and drops what they cover past
+// `ROLE_KEEP`. Every giver holding the removal in its
+// evidence is gone, so the removal and the grant lie under no epoch peer 1 holds, as body or
+// readable end: an ended holder away past `ROLE_KEEP` is never told.
+#[test]
+#[ignore = "issues/ended-holder-untold.md"]
+fn repro_a_removal_past_role_keep_reaches_its_holder() {
+    let mut lp = synced(2);
+    let h = lp.peers[1].engine.tid();
+    let g = target_thing(&mut lp, 0);
+    lp.peers[0].engine.grant(&g, &h, &grant(Role::Read)).unwrap();
+    lp.sync(0, 1).unwrap();
+    lp.peers[0].engine.lower(&g, &crate::flows::Lowering { holder: h, new: None, retain: None }).unwrap();
+    lp.advance(1000);
+    rotate_leaving_out(&mut lp, 0, g, &BTreeSet::from([Role::Read, Role::Sync]), &[]);
+    lp.advance(1000);
+    for ak in ["keys.0", "secrets.0"] {
+        lp.peers[0].engine.snapshot(&g, &osis_base::Ak::new(ak).unwrap()).unwrap();
+    }
+    lp.advance(osis_base::format::ROLE_KEEP_MS + 1);
+    assert!(super::tests::drop_covered(&mut lp, 0, g) > 0, "the covered bodies drop");
+    let ds = deciders(&mut lp, 0, g, h);
+    assert!(!ds.is_empty());
+    for c in &ds {
+        assert!(reaches(&mut lp, 0, g, c, 1), "{c:?} lies under no epoch peer 1 holds");
+    }
+}
