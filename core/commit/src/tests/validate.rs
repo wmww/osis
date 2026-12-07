@@ -23,9 +23,32 @@ fn validate_layout() {
     assert!(matches!(invalid(&x), Error::Malformed(_)), "aspects unsorted");
     x.aspects.reverse();
     x.validate().unwrap();
+    // two entries of one [tid, ak]: sorted, not distinct
+    let mut x = h.clone();
+    x.aspects.push(x.aspects[0].clone());
+    assert!(invalid(&x).to_string().contains("aspects not sorted and distinct"), "{}", invalid(&x));
+    let mut x = h.clone();
+    x.aspects.clear();
+    assert!(invalid(&x).to_string().contains("no aspects"), "{}", invalid(&x));
     let mut x = h.clone();
     x.aspects[0].lo = 2;
     assert!(invalid(&x).to_string().contains("counter range"));
+    // counters start at 1 (spec/crdt.md §2.3)
+    let mut x = h.clone();
+    x.aspects[0].lo = 0;
+    assert!(invalid(&x).to_string().contains("counter range"), "{}", invalid(&x));
+    let mut x = h.clone();
+    x.aspects[0].hi = FOREVER + 1;
+    assert!(invalid(&x).to_string().contains("2^63"), "{}", invalid(&x));
+    x.aspects[0].hi = FOREVER;
+    x.validate().unwrap();
+    // purge items in descending order
+    let mut x = h.clone();
+    x.purge = vec![PurgeItem::Aspect { tid: t(3), ak: Ak::new("app:title.0").unwrap() }, PurgeItem::Aspect { tid: t(2), ak: Ak::new("app:title.0").unwrap() }];
+    x.purge.sort_by_key(|p| std::cmp::Reverse(crate::header::purge_bytes(p)));
+    assert!(invalid(&x).to_string().contains("purge not sorted and distinct"), "{}", invalid(&x));
+    x.purge.reverse();
+    x.validate().unwrap();
 }
 
 // spec/commits.md §2: kinds and aspect classes; snapshots have empty ranges.
@@ -34,7 +57,13 @@ fn validate_kinds() {
     let h = sample_header();
     let mut x = h.clone();
     x.kind = Kind::Role;
-    assert!(matches!(invalid(&x), Error::Invalid(_)), "content aspect in a role commit");
+    x.form = Form::Commit;
+    x.expires = None;
+    x.path = Paths::default();
+    assert!(invalid(&x).to_string().contains("wrong class"), "content aspect in a role commit: {}", invalid(&x));
+    let mut x = role_header("roles.0");
+    x.kind = Kind::Content;
+    assert!(invalid(&x).to_string().contains("wrong class"), "role-class aspect in a content commit: {}", invalid(&x));
     let mut x = h.clone();
     x.kind = Kind::ContentSnapshot;
     x.form = Form::Commit;
@@ -124,7 +153,18 @@ fn validate_role_commit() {
     assert!(invalid(&x).to_string().contains("a path this commit may not state"));
     let mut x = h.clone();
     x.expires = Some(9_999_999_999);
-    assert!(invalid(&x).to_string().contains("expires"));
+    assert!(invalid(&x).to_string().contains("expires on a role commit"), "{}", invalid(&x));
+    // the role rules, not retention's: a role commit minting a thing (`created.0` alone, no
+    // fixed retention) neither expires nor purges
+    let mut x = h.clone();
+    x.aspects[0].ak = Ak::new(crate::retention::CREATED).unwrap();
+    x.aspects[0].purge_by = PurgeBy::Admin;
+    x.validate().unwrap();
+    x.expires = Some(9_999_999_999);
+    assert!(invalid(&x).to_string().contains("expires on a role commit"), "{}", invalid(&x));
+    x.expires = None;
+    x.purge.push(PurgeItem::Aspect { tid: t(3), ak: Ak::new("app:title.0").unwrap() });
+    assert!(invalid(&x).to_string().contains("purge request on a role commit"), "{}", invalid(&x));
     let mut x = h.clone();
     x.aspects[0].purge_by = PurgeBy::Writer;
     assert!(matches!(invalid(&x), Error::Malformed(_) | Error::Invalid(_)));
@@ -222,6 +262,20 @@ fn validate_purge_created_whole_only() {
     let by_author = with(PurgeItem::Author { tid: t(3), ak: created, author: t(4) });
     assert!(invalid(&by_author).to_string().contains("created.0"));
     with(PurgeItem::Author { tid: t(3), ak: Ak::new("app:title.0").unwrap(), author: t(4) }).validate().unwrap();
+}
+
+// spec/history.md §8: at most MAX_AUTHOR_ITEMS purge items by author in one commit.
+#[test]
+fn purge_author_items_bounded() {
+    let with = |n: u8| {
+        let mut x = sample_header();
+        x.purge = (0..n).map(|i| PurgeItem::Author { tid: t(3), ak: Ak::new("app:title.0").unwrap(), author: t(10 + i) }).collect();
+        x.purge.sort_by_key(crate::header::purge_bytes);
+        x
+    };
+    let max = osis_base::format::MAX_AUTHOR_ITEMS as u8;
+    with(max).validate().unwrap();
+    assert!(invalid(&with(max + 1)).to_string().contains("too many purge items by author"));
 }
 
 // spec/wire.md §4: a part's purge-by is its class alone: every class round-trips; an unknown class, or
@@ -331,6 +385,11 @@ fn ephemeral_shape() {
     assert!(invalid(&x).to_string().contains("neither a content commit"), "{}", invalid(&x));
     x.ephemeral = None;
     x.validate().unwrap();
+    // a thing is minted by a durable commit (spec/commits.md §2)
+    let mut x = h.clone();
+    x.expires = None;
+    x.aspects[0].ak = Ak::new(crate::retention::CREATED).unwrap();
+    assert!(invalid(&x).to_string().contains("created.0 in a commit without own writes or an ephemeral one"), "{}", invalid(&x));
 }
 
 // spec/commits.md §3 (session form), spec/wire.md §4: session form `[1, nonce]` round-trips; the

@@ -195,6 +195,22 @@ fn keyed_map_removal_only_in_role_class_aspects() {
     assert!(check(&mut b, true, "roles.0").is_ok());
 }
 
+// spec/commits.md §4, spec/data-model.md §6: a core aspect's delta fits the core type; an app
+// aspect's is judged by no type here
+#[test]
+fn core_aspect_value_fits_its_type() {
+    let (mut b, _) = one_commit();
+    let check = |b: &mut CommitBlob, ak: &str| {
+        b.header.aspects[0].ak = osis_base::Ak::new(ak).unwrap();
+        verify_part(&b.header, &b.id(), &b.parts[0], &sec(0xd0, &t(3)), &mut Interner::new(), None)
+    };
+    // the delta writes a string
+    assert!(check(&mut b, "name.0").is_ok());
+    assert!(check(&mut b, "app:title.0").is_ok());
+    let e = check(&mut b, "settings^.0").unwrap_err();
+    assert!(e.to_string().contains("core type does not take"), "{e}");
+}
+
 // spec/data-model.md §6, spec/commits.md §4: a value that must be chunked, held unchunked, is bad
 // by itself, judged without its type; only durable content answers to this.
 #[test]
