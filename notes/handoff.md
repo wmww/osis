@@ -3,7 +3,7 @@
 
 ## In flight
 - `davit-conv-units`: convergence build piece 1 (units by thing). Design ready: notes/convergence-design.md Build order; its three questions to Tess (purge finality, replacer purge, per-entry rows) asked; pieces 2+ start after.
-- `davit-forks-adversary2`: second adversarial review of the revised fork proposal (three outside rules). If it finds problems, Tess allows a Fable agent for the design fixes (design only).
+- `davit-forks-fable` (Fable, design only, Tess-approved): resolve the second review of notes/forks-principle.md (store under a fork R1/R2, Stale R3, grant meaning across sides R4), model, build plan.
 - `davit-testopt3`: rotation and departure properties cheaper (they set the gate's properties-stage wall time).
 - `davit-cleanup-review`: review and gate of the claim-key cache fix and memo dead-code removal.
 
