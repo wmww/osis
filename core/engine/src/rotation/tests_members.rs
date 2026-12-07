@@ -78,7 +78,7 @@ fn removal(lp: &mut LocalPeer, i: usize, t: Tid, d: Tid) -> Vec<osis_base::Commi
 // but each level's box to the one below is stale once that one rotates, so the cascade rotates
 // every level, bottom-up, and the removed node holds none of it.
 #[test]
-fn removal_twelve_deep_rotates_every_level_spec_crypto_4() {
+fn removal_twelve_deep_rotates_every_level() {
     let mut lp = synced(2);
     let d = lp.peers[1].engine.tid();
     let gs: Vec<Tid> = (0..12).map(|_| sealable_actor(&mut lp, 0)).collect();
@@ -109,7 +109,7 @@ fn removal_twelve_deep_rotates_every_level_spec_crypto_4() {
 // from Z rotates X, Y and A once each, by staleness. A lattice 4 wide and 10 deep (4^9 chains
 // from the top to the bottom actor) rotates each actor above the bottom once.
 #[test]
-fn diamond_and_lattice_rotate_once_spec_crypto_4() {
+fn diamond_and_lattice_rotate_once() {
     let mut lp = synced(2);
     let d = lp.peers[1].engine.tid();
     let [a, x, y, z] = [0; 4].map(|_| sealable_actor(&mut lp, 0));
@@ -162,7 +162,7 @@ fn cycle(lp: &mut LocalPeer, len: usize) -> Vec<Tid> {
 // leaves no epoch a writer encrypts under (after the rotations due) that D opens; the cycle
 // settles with every holder with key access boxed, and N, still a reader, reads it all.
 #[test]
-fn removal_in_cycle_spec_crypto_4() {
+fn removal_in_cycle() {
     for len in [2, 3] {
         let mut lp = synced(3);
         let d = lp.peers[1].engine.tid();
@@ -190,7 +190,7 @@ fn removal_in_cycle_spec_crypto_4() {
 // then P holds Q: keyless). A removal from Q rotates P (its box to Q stale), then B; P is never
 // re-sealed on Q, and nothing churns.
 #[test]
-fn keyless_holder_never_resealed_spec_crypto_4() {
+fn keyless_holder_never_resealed() {
     let mut lp = synced(2);
     let d = lp.peers[1].engine.tid();
     let [b, p, q] = [0; 3].map(|_| sealable_actor(&mut lp, 0));
@@ -214,7 +214,7 @@ fn keyless_holder_never_resealed_spec_crypto_4() {
 // Another admin of T removes X's record grant: T's grant is the only link left, it gains key
 // access, and X's admin re-seals T; nothing leaks to X's side meanwhile and nobody is locked out.
 #[test]
-fn grant_on_mint_admin_keyless_until_record_grant_goes_spec_crypto_4() {
+fn grant_on_mint_admin_keyless_until_record_grant_goes() {
     let mut lp = synced(2);
     let d = lp.peers[1].engine.tid();
     let x = sealable_actor(&mut lp, 0);
@@ -255,7 +255,7 @@ fn grant_on_mint_admin_keyless_until_record_grant_goes_spec_crypto_4() {
 // each once (Y in the same step as X, `rotate_above`), nothing is re-sealed, and D opens no epoch
 // a writer encrypts under.
 #[test]
-fn departure_below_cycle_spec_crypto_4() {
+fn departure_below_cycle() {
     let mut lp = synced(2);
     let d = lp.peers[1].engine.tid();
     let [x, y, z] = [0; 3].map(|_| sealable_actor(&mut lp, 0));
@@ -284,7 +284,7 @@ fn departure_below_cycle_spec_crypto_4() {
 // Y reads both. Peer 2 removes D: Y rotates. Peer 0, once it holds that, finds X's box to Y stale
 // and rotates X. D opens neither, at either peer; the cycle settles.
 #[test]
-fn cycle_with_disjoint_admins_converges_spec_permissions_3() {
+fn cycle_with_disjoint_admins_converges() {
     let mut lp = synced(3);
     let d = lp.peers[1].engine.tid();
     let x = sealable_actor(&mut lp, 0);
@@ -321,7 +321,7 @@ fn cycle_with_disjoint_admins_converges_spec_permissions_3() {
 // holder with key access boxed, N of X and M of Y read what they hold roles on) and neither D
 // nor E opens a newest epoch.
 #[test]
-fn cycle_concurrent_departures_spec_crypto_4() {
+fn cycle_concurrent_departures() {
     let mut lp = synced(5);
     let [d, e, n] = [1, 3, 4].map(|i| lp.peers[i].engine.tid());
     let m = n;
@@ -428,7 +428,7 @@ fn member_world(d_role: Role) -> MemberWorld {
 // never at F2, so D opens no epoch of A made since its removal, not even by a history box. m1
 // merges (F2 current and missing D's departure): A's box at kk is stale, A moves to the merge.
 #[test]
-fn ignorant_fork_anchored_until_merge_spec_crypto_4() {
+fn ignorant_fork_anchored_until_merge() {
     let read = BTreeSet::from([Role::Read]);
     let (mut lp, a, m, c_m, _, kk, start) = member_world(Role::Read);
     let d = lp.peers[2].engine.tid();
@@ -471,7 +471,7 @@ fn ignorant_fork_anchored_until_merge_spec_crypto_4() {
 // is current and misses D's departure; A's box at F is then stale and A moves: D opens nothing
 // new. Without merge F stays current, A anchored on it never moves.
 #[test]
-fn merge_moves_off_losing_ignorant_fork_spec_crypto_4() {
+fn merge_moves_off_losing_ignorant_fork() {
     let read = BTreeSet::from([Role::Read]);
     let (mut lp, a, m, c_m, _, _, start) = member_world(Role::Read);
     let d = lp.peers[2].engine.tid();
@@ -536,7 +536,7 @@ fn forked_anchors() -> (LocalPeer, Tid, Tid, Epoch, Epoch) {
 // ordered after k2 (`late`), k2 misses a departure a1 knows; k3 covers it, so a1 seals M jointly at
 // k2 and k3 all the same, and m2 reads A with no rotation of M (M's admins may all be gone).
 #[test]
-fn forked_anchors_seal_jointly_spec_crypto_4() {
+fn forked_anchors_seal_jointly() {
     let none = BTreeSet::new();
     for late in [false, true] {
         let (mut lp, m, a, _, k2) = forked_anchors();
@@ -570,7 +570,7 @@ fn forked_anchors_seal_jointly_spec_crypto_4() {
 // rotation, M sealed jointly at both forks; nothing is left due, so a1 writes under A. a2 opens
 // nothing of the new epoch; reader D of M, boxed at both forks, reads it.
 #[test]
-fn forked_holder_with_its_admins_gone_rotates_spec_permissions_3() {
+fn forked_holder_with_its_admins_gone_rotates() {
     let (mut lp, m, a, k1, k2) = forked_anchors();
     let (d, a2) = (lp.peers[1].engine.tid(), lp.peers[4].engine.tid());
     let start = held_by(&lp, 4, &[m, a]);
@@ -590,12 +590,12 @@ fn forked_holder_with_its_admins_gone_rotates_spec_permissions_3() {
 }
 
 // spec/crypto.md §4 (Encrypting under; a joint box only when every epoch it names is): the box clause: as
-// `forked_anchors_seal_jointly_spec_crypto_4` with the removal late, a1's epoch w boxes M jointly at k2
+// `forked_anchors_seal_jointly` with the removal late, a1's epoch w boxes M jointly at k2
 // and k3. m2 (lacking k3) makes N with a1 a reader; a1 grants N on A (w boxes N), then m2 grants M
 // on N, sealed at k2 alone. D opens k2, so N's epoch, so w: a1 may not encrypt under w though the
 // joint box to M at k2 is not blocked.
 #[test]
-fn keyset_in_joint_box_reached_alone_blocks_spec_crypto_4() {
+fn keyset_in_joint_box_reached_alone_blocks() {
     let none = BTreeSet::new();
     let (mut lp, m, a, _, _) = forked_anchors();
     let (d, a1) = (lp.peers[1].engine.tid(), lp.peers[3].engine.tid());
@@ -622,7 +622,7 @@ fn keyset_in_joint_box_reached_alone_blocks_spec_crypto_4() {
 // removal. D1 opens k4 and D2 k3, so pooled they would open a joint box at k3 and k4: a1 leaves
 // M out of A until a rotator of M re-keys it knowing both.
 #[test]
-fn each_fork_missing_a_different_removal_leaves_holder_out_spec_crypto_4() {
+fn each_fork_missing_a_different_removal_leaves_holder_out() {
     let roles = BTreeSet::from([Role::Sync, Role::Read]);
     let none = BTreeSet::new();
     let mut lp = synced(6);
@@ -672,7 +672,7 @@ fn each_fork_missing_a_different_removal_leaves_holder_out_spec_crypto_4() {
 // there, so R's box at it is stale and W rotates before encrypting, never sealing at X_d. Once
 // the removal reaches R, X_d leaves R's held keysets and R rotates too.
 #[test]
-fn forged_keyset_invalid_where_removal_arrived_spec_crypto_4() {
+fn forged_keyset_invalid_where_removal_arrived() {
     let read = BTreeSet::from([Role::Read]);
     let (mut lp, a, m, c_m, k0, kk, start) = member_world(Role::Admin);
     let d = lp.peers[2].engine.tid();
@@ -725,7 +725,7 @@ fn forged_keyset_invalid_where_removal_arrived_spec_crypto_4() {
 // box's keyset without its body seals at the older keyset it holds). Peer 0 finds that box stale and moves A back to kk; once kk's commit reaches W, W
 // seals at kk. D opens nothing a writer holding kk encrypts under.
 #[test]
-fn lacking_carried_keyset_spec_crypto_4() {
+fn lacking_carried_keyset() {
     let read = BTreeSet::from([Role::Read]);
     let (mut lp, a, m, c_m, k0, kk, start) = member_world(Role::Read);
     let d = lp.peers[2].engine.tid();
@@ -766,7 +766,7 @@ fn lacking_carried_keyset_spec_crypto_4() {
 // thing). M's admin, granting, rotates M first (sealing to it is encrypting under its epoch): D
 // never reads T.
 #[test]
-fn grant_to_unrotated_holder_seals_until_the_knowing_keyset_spec_permissions_3() {
+fn grant_to_unrotated_holder_seals_until_the_knowing_keyset() {
     // granter: 0 T's admin reading M, 2 M's admin and T's mint admin, 0 by a may-grant on T whose mint admin is 3; whether
     // the granter has learned D's departure
     for (g, first, knows) in [(0, 0, false), (0, 0, true), (2, 2, true), (0, 3, false), (0, 3, true)] {
@@ -812,7 +812,7 @@ fn grant_to_unrotated_holder_seals_until_the_knowing_keyset_spec_permissions_3()
 // opens none of X's new epochs, though it opens Y's tainted one through X's old keyset. Once the
 // grant reaches peer 2, it re-keys Y without X, and X is re-sealed to Y: no lockout.
 #[test]
-fn hidden_grant_tainted_keyset_spec_crypto_4() {
+fn hidden_grant_tainted_keyset() {
     let mut lp = synced(3);
     let d = lp.peers[1].engine.tid();
     let x = sealable_actor(&mut lp, 0);
@@ -856,7 +856,7 @@ fn hidden_grant_tainted_keyset_spec_crypto_4() {
 // grant): peer 2 boxes Y to X, a key cycle, with nothing departed and no keyset stale. Once the
 // earlier grant reaches peer 2, its grant is keyless there and peer 2 re-keys Y without X.
 #[test]
-fn knowing_rekey_after_hidden_grant_spec_crypto_4() {
+fn knowing_rekey_after_hidden_grant() {
     let mut lp = synced(3);
     let x = sealable_actor(&mut lp, 0);
     let y = sealable_actor(&mut lp, 2);
@@ -881,7 +881,7 @@ fn knowing_rekey_after_hidden_grant_spec_crypto_4() {
 // rotates nothing for it, so X's member reads Y until something else rotates Y's read
 // (issues/keys-strict-model-leaks.md, A lowered admin's void re-grant).
 #[test]
-fn invalid_grant_box_judges_nothing_spec_crypto_4() {
+fn invalid_grant_box_judges_nothing() {
     let mut lp = synced(3);
     let (d, p2) = (lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
     let y = sealable_actor(&mut lp, 0);
@@ -908,7 +908,7 @@ fn invalid_grant_box_judges_nothing_spec_crypto_4() {
 // lacks, then raises D on M, a writer of G, to write: D writes G through M again and opens e1 by
 // G's box to M. Removing M from G rotates write to e2, which D opens no way.
 #[test]
-fn access_regained_through_a_holder_reads_what_the_departure_rotated_spec_crypto_4() {
+fn access_regained_through_a_holder_reads_what_the_departure_rotated() {
     let mut lp = synced(2);
     let d = lp.peers[1].engine.tid();
     let g = sealable_actor(&mut lp, 0);
@@ -942,7 +942,7 @@ fn access_regained_through_a_holder_reads_what_the_departure_rotated_spec_crypto
 // boxing e1. Settled, the grant is invalid and D a reader. D opens e1 (A held it and handed it
 // on: a secret once shared cannot be un-shared) but not e2, which every writer encrypts under.
 #[test]
-fn invalid_regrant_hands_on_only_what_its_author_held_spec_crypto_4() {
+fn invalid_regrant_hands_on_only_what_its_author_held() {
     let mut lp = synced(3);
     let (a, d) = (lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
     let g = sealable_actor(&mut lp, 0);
@@ -980,7 +980,7 @@ fn invalid_regrant_hands_on_only_what_its_author_held_spec_crypto_4() {
 // grants D admin of M, boxing k. Settled, the grant is invalid and D a reader of G. D opens e1
 // (through k, which A held and handed on, as A opens it) but nothing made since A's removal.
 #[test]
-fn invalid_grant_on_a_holder_hands_on_what_its_keyset_opens_spec_crypto_4() {
+fn invalid_grant_on_a_holder_hands_on_what_its_keyset_opens() {
     let mut lp = synced(3);
     let (a, d) = (lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
     let g = sealable_actor(&mut lp, 0);
@@ -1020,7 +1020,7 @@ fn invalid_grant_on_a_holder_hands_on_what_its_keyset_opens_spec_crypto_4() {
 // counts no departure from them and rotates nothing: a reader cannot make G rotate per commit,
 // and a rotation would buy nothing against it (R holds the new epoch too).
 #[test]
-fn reader_junk_boxes_force_no_rotation_spec_crypto_4() {
+fn reader_junk_boxes_force_no_rotation() {
     let mut lp = synced(3);
     let (r, p) = (lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
     let g = sealable_actor(&mut lp, 0);
@@ -1061,7 +1061,7 @@ fn reader_junk_boxes_force_no_rotation_spec_crypto_4() {
 // ignorant fork F). Peer 0 holding both seals X at kk or F as rule 1 gives; once y1 merges F,
 // peer 0's box is stale and it moves: D opens no newest epoch, nothing locks out.
 #[test]
-fn second_admin_ignorant_fork_in_cycle_spec_crypto_4() {
+fn second_admin_ignorant_fork_in_cycle() {
     let read = BTreeSet::from([Role::Read]);
     let mut lp = synced(4);
     let [d, y2] = [1, 3].map(|i| lp.peers[i].engine.tid());
@@ -1104,7 +1104,7 @@ fn second_admin_ignorant_fork_in_cycle_spec_crypto_4() {
 // so P rotates read and write, superseding it unread, wrapped under the read secret it holds;
 // A's mint admin, holding it, adds it to P's epoch's history.
 #[test]
-fn rotator_lacking_read_rotates_read_too_spec_permissions_3() {
+fn rotator_lacking_read_rotates_read_too() {
     let mut lp = synced(5);
     let [p, e] = [1, 4].map(|i| lp.peers[i].engine.tid());
     let a = sealable_actor(&mut lp, 0);
@@ -1138,7 +1138,7 @@ fn rotator_lacking_read_rotates_read_too_spec_permissions_3() {
     assert!(still.is_empty(), "{still:?}");
 }
 
-/// The write-lacking shape of `rotator_lacking_read_rotates_read_too_spec_permissions_3`: P is A's
+/// The write-lacking shape of `rotator_lacking_read_rotates_read_too`: P is A's
 /// admin only through holder M (mint admin: peer 2), and A's mint admin rotates A's write leaving
 /// M out, so P holds A's read and admin but no current write; F (5) is an admin of A. Returns
 /// the peers and A, M.
@@ -1170,7 +1170,7 @@ fn lacking_write() -> (LocalPeer, Tid, Tid) {
 // of A, leaves by itself. P rotates all three roles of A, the write epoch it lacks superseded
 // unread; A's mint admin, holding it, adds it to P's write epoch's history.
 #[test]
-fn rotator_lacking_write_rotates_history_added_spec_permissions_3() {
+fn rotator_lacking_write_rotates_history_added() {
     let (mut lp, a, m) = lacking_write();
     let f = lp.peers[5].engine.tid();
     removal(&mut lp, 5, a, f);
@@ -1196,7 +1196,7 @@ fn rotator_lacking_write_rotates_history_added_spec_permissions_3() {
 // (spec/crypto.md §4: rotating needs no secret): F is out and the removal's epoch alone is
 // current.
 #[test]
-fn removal_lacking_rotated_secret_rotates_spec_permissions_3() {
+fn removal_lacking_rotated_secret_rotates() {
     let (mut lp, a, _) = lacking_write();
     let f = lp.peers[5].engine.tid();
     let lacked = lp.peers[1].engine.epochs(&a).unwrap().write.current()[0];
@@ -1212,7 +1212,7 @@ fn removal_lacking_rotated_secret_rotates_spec_permissions_3() {
 // so P holds M's new keyset but not its secret. P's removal of F carries A's rotation all the
 // same, sealing M to that keyset's KEM key: valid at every node, the departure covered.
 #[test]
-fn removal_through_a_holder_it_cannot_open_rotates_spec_crypto_4() {
+fn removal_through_a_holder_it_cannot_open_rotates() {
     let mut lp = synced(6);
     let [p, f] = [1, 5].map(|i| lp.peers[i].engine.tid());
     let a = sealable_actor(&mut lp, 0);
@@ -1254,7 +1254,7 @@ fn deliver_grants_only(lp: &mut LocalPeer, from: usize, to: usize, x: Tid, ids: 
 // there: B reads it, E opens nothing of it. (C counting its own departure left T out of X until T's
 // members' stranded reports carried T's next keyset to it.)
 #[test]
-fn own_removal_from_holder_keeps_sealing_it_spec_crypto_4() {
+fn own_removal_from_holder_keeps_sealing_it() {
     let mut lp = synced(4);
     let [_, b, c, e] = std::array::from_fn(|i| lp.peers[i].engine.tid());
     let t = sealable_actor(&mut lp, 0);
@@ -1297,7 +1297,7 @@ fn own_removal_from_holder_keeps_sealing_it_spec_crypto_4() {
 // cannot cover it: X's next rotation of A leaves M out (E opens nothing of it). Once M's rotation
 // for the departure reaches X, X seals M there again, and E opens nothing of A's new epochs.
 #[test]
-fn departure_from_an_unread_holder_is_judged_by_order_spec_crypto_4() {
+fn departure_from_an_unread_holder_is_judged_by_order() {
     let mut lp = synced(3);
     let e = lp.peers[2].engine.tid();
     let m = sealable_actor(&mut lp, 1);
@@ -1328,7 +1328,7 @@ fn departure_from_an_unread_holder_is_judged_by_order_spec_crypto_4() {
 // keyset E opens, so R rotates G leaving A out and E opens nothing R writes under G; once a1
 // moves A onto M's new keyset, R seals A again.
 #[test]
-fn box_walk_passes_actors_the_node_may_not_rotate_spec_crypto_4() {
+fn box_walk_passes_actors_the_node_may_not_rotate() {
     let mut lp = synced(4);
     let [r, _, _, e] = std::array::from_fn(|i| lp.peers[i].engine.tid());
     let g = sealable_actor(&mut lp, 0);
@@ -1362,7 +1362,7 @@ fn box_walk_passes_actors_the_node_may_not_rotate_spec_crypto_4() {
 // holds the current write epoch and an earlier write secret its history lists not. It adds no
 // write history (that needs write): its re-seal pass writes nothing there, and fails nothing.
 #[test]
-fn lowered_holder_adds_no_history_above_its_role_spec_crypto_4() {
+fn lowered_holder_adds_no_history_above_its_role() {
     let mut lp = synced(2);
     let [x, w] = std::array::from_fn(|i| lp.peers[i].engine.tid());
     let g = sealable_actor(&mut lp, 0);
@@ -1387,7 +1387,7 @@ fn lowered_holder_adds_no_history_above_its_role_spec_crypto_4() {
 // for it; re-granted, P has departed nothing, and no further pass rotates M (bounded: the
 // rotator's departure ends with its epoch, superseded).
 #[test]
-fn lowered_rotator_rotates_once_spec_crypto_4() {
+fn lowered_rotator_rotates_once() {
     let mut lp = synced(2);
     let p = lp.peers[1].engine.tid();
     let t = sealable_actor(&mut lp, 0);
@@ -1423,7 +1423,7 @@ fn lowered_rotator_rotates_once_spec_crypto_4() {
 // (`rotate_above`), so T's other admins, judging after, find nothing due: T moves one epoch,
 // unforked, where each admin rotating T for the stale box forked it three ways.
 #[test]
-fn holder_rotation_rotates_above_at_once_spec_crypto_4() {
+fn holder_rotation_rotates_above_at_once() {
     let mut lp = synced(4);
     let [_, b, c, d] = std::array::from_fn(|i| lp.peers[i].engine.tid());
     let g = sealable_actor(&mut lp, 0);
@@ -1465,7 +1465,7 @@ fn r_rotates_once_w_reseals_nothing(lp: &mut LocalPeer, g: Tid) {
 // too rather than re-sealing it (each re-seal made G's epoch blocked at R, which rotated again,
 // for good while A's rotation never came).
 #[test]
-fn co_writer_seals_no_keyset_with_a_stale_box_spec_crypto_4() {
+fn co_writer_seals_no_keyset_with_a_stale_box() {
     let (mut lp, m, a, g) = co_writer_world();
     let e = lp.peers[3].engine.tid();
     let start = held_by(&lp, 3, &[m, a, g]);
@@ -1484,7 +1484,7 @@ fn co_writer_seals_no_keyset_with_a_stale_box_spec_crypto_4() {
 // boxing A at it (E opens it through A). W's due rotation (before writing), and one W makes
 // unasked (the seal rule alone), leave A out of G's new epoch: E opens none of it.
 #[test]
-fn writer_leaves_out_at_a_stale_box_below_spec_crypto_4() {
+fn writer_leaves_out_at_a_stale_box_below() {
     for due in [true, false] {
         let (mut lp, m, a, g) = co_writer_world();
         let e = lp.peers[3].engine.tid();
@@ -1526,7 +1526,7 @@ fn removal_alone(lp: &mut LocalPeer, i: usize, t: Tid, d: Tid) {
 // G's epoch blocked at R, which rotated again, for as long as M did not rotate). Once M and A
 // rotate, both re-seal A at A's knowing keyset, which descends from the one recorded.
 #[test]
-fn co_writer_reseals_no_holder_left_out_spec_crypto_4() {
+fn co_writer_reseals_no_holder_left_out() {
     let (mut lp, m, a, g) = co_writer_world();
     let e = lp.peers[3].engine.tid();
     let start = held_by(&lp, 3, &[m, a, g]);
@@ -1557,7 +1557,7 @@ fn co_writer_reseals_no_holder_left_out_spec_crypto_4() {
 // lacking the removal (so not judging A's keyset by order), does not re-seal A there. Once a1
 // rotates A, W re-seals A at that keyset.
 #[test]
-fn removal_alone_left_out_stays_out_at_co_writer_spec_crypto_4() {
+fn removal_alone_left_out_stays_out_at_co_writer() {
     let read = BTreeSet::from([Role::Read]);
     let mut lp = synced(3);
     let [_, w, e] = std::array::from_fn(|i| lp.peers[i].engine.tid());
@@ -1595,7 +1595,7 @@ fn removal_alone_left_out_stays_out_at_co_writer_spec_crypto_4() {
 // on M comes first and carries M's rotation (sealing H to its keyset's KEM key), so the pass
 // re-seals M at that new keyset, never at the one Y reads.
 #[test]
-fn reseal_candidates_follow_the_finalize_before_them_spec_permissions_3() {
+fn reseal_candidates_follow_the_finalize_before_them() {
     let mut lp = synced(3);
     let [_, x, y] = std::array::from_fn(|i| lp.peers[i].engine.tid());
     let (g, m, h) = (sealable_actor(&mut lp, 0), sealable_actor(&mut lp, 0), sealable_actor(&mut lp, 0));
@@ -1627,7 +1627,7 @@ fn reseal_candidates_follow_the_finalize_before_them_spec_permissions_3() {
 // departure due and no candidate: the clock alone moves the candidates (`reseal_candidates` is a
 // memo, its time read up to the component's horizon), at that very millisecond.
 #[test]
-fn reseal_candidates_follow_the_clock_spec_permissions_2() {
+fn reseal_candidates_follow_the_clock() {
     let mut lp = synced(1);
     let (g, m) = (sealable_actor(&mut lp, 0), sealable_actor(&mut lp, 0));
     let until = Time(lp.peers[0].engine.core.now().0 + 1_000);
@@ -1646,7 +1646,7 @@ fn reseal_candidates_follow_the_clock_spec_permissions_2() {
 // (Who rotates): P writes A directly and is admin of A only through M, whose grant on A is
 // keyless (A held M first), so P's rotations of A box M nothing. P's rotation of read is valid.
 #[test]
-fn rotation_through_a_keyless_grant_is_valid_spec_crypto_4() {
+fn rotation_through_a_keyless_grant_is_valid() {
     let mut lp = synced(2);
     let p = lp.peers[1].engine.tid();
     let a = sealable_actor(&mut lp, 0);
@@ -1671,7 +1671,7 @@ fn rotation_through_a_keyless_grant_is_valid_spec_crypto_4() {
 // new secret, the epoch boxes no holder that may rotate read (X's rotation would be invalid):
 // orphaned, so W rotates it.
 #[test]
-fn keyless_route_is_no_rotator_spec_crypto_4() {
+fn keyless_route_is_no_rotator() {
     let mut lp = synced(3);
     let (o, x, w) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
     let (g, m, h) = (sealable_actor(&mut lp, 0), sealable_actor(&mut lp, 0), sealable_actor(&mut lp, 0));
@@ -1734,7 +1734,7 @@ const T0: Time = Time(1_700_000_000_000);
 // a removal not saying retain (spec/permissions.md §3 Lost access). Nobody holds D, T's
 // dependent, for keys
 #[test]
-fn destroying_a_holder_ends_access_through_it_spec_crypto_4() {
+fn destroying_a_holder_ends_access_through_it() {
     let (mut lp, t, x, g, d) = destroyed_world();
     let (n0, n1, n3) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid(), lp.peers[3].engine.tid());
     let k = osis_base::Ak::new("x:a.0").unwrap();
@@ -1785,7 +1785,7 @@ fn destroying_a_holder_ends_access_through_it_spec_crypto_4() {
 // T holds X again for keys and is re-sealed, so peer 3 (through G and T) reads X's newest epoch,
 // and peer 1, removed from T, opens nothing of it
 #[test]
-fn a_destruction_that_falls_gives_access_through_it_back_spec_crypto_4() {
+fn a_destruction_that_falls_gives_access_through_it_back() {
     let (mut lp, t, x, g, _) = destroyed_world();
     let (n1, n2) = (lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
     lp.peers[0].know(&[n2]).unwrap();
@@ -1833,7 +1833,7 @@ fn boxes_at(lp: &mut LocalPeer, i: usize, a: Tid, h: Tid, e: Epoch) -> bool {
 // commits: every held commit whose `keys.0` or `actor.0` body has a live write): grants on A write nothing in
 // A's `keys.0`, so A's current key commits are the same after 2 and after 20 holders granted.
 #[test]
-fn grants_leave_the_current_keys_as_they_were_spec_permissions_4() {
+fn grants_leave_the_current_keys_as_they_were() {
     let current = |n: usize| {
         let mut lp = synced(1);
         let a = sealable_actor(&mut lp, 0);
@@ -1878,13 +1878,13 @@ pub(super) fn driver_duties(lp: &mut LocalPeer, i: usize) {
 
 // spec/crypto.md §4 (Encrypting under: a stale box blocks, a node that may rotate the actor
 // rotates before encrypting), spec/permissions.md §3 (Required rotation): as
-// `writer_rotates_past_a_stale_box_below_before_writing_spec_crypto_4`, but with only what
+// `writer_rotates_past_a_stale_box_below_before_writing`, but with only what
 // osis-sync's driver runs (the role duties and pass ends), not `ensure_rotated` by hand. M's
 // rotation is a role commit on M alone, so nothing lists G (nor A) for the duties, and no pass
 // of G's units is wanted (no role commit on G arrived): the derived duty (`role_duty_due`, per
 // held actor) is what rotates A and G, else every write under them waits for good.
 #[test]
-fn the_driver_rotates_past_a_stale_box_below_spec_crypto_4() {
+fn the_driver_rotates_past_a_stale_box_below() {
     let (mut lp, m, a, g) = co_writer_world();
     let e = lp.peers[3].engine.tid();
     // every unit read had its complete pass: nothing is owed before the removal
@@ -1912,7 +1912,7 @@ fn the_driver_rotates_past_a_stale_box_below_spec_crypto_4() {
 // from elsewhere, so the derived duty on A rotates it, else A's epoch would stay blocked at its
 // only rotator for good.
 #[test]
-fn the_removers_duties_rotate_above_its_own_removal_spec_crypto_4() {
+fn the_removers_duties_rotate_above_its_own_removal() {
     let mut lp = synced(2);
     let r = lp.peers[1].engine.tid();
     let m = sealable_actor(&mut lp, 0);
@@ -1936,7 +1936,7 @@ fn the_removers_duties_rotate_above_its_own_removal_spec_crypto_4() {
 // naming what it lists), so M's rotator re-keys M once and every holder of G with key access ends
 // boxed at G's current epochs (model `LO_rot`; `LO_inv_old` fails `Live`).
 #[test]
-fn left_out_on_an_invalidated_rotation_ends_with_one_rekey_spec_crypto_4() {
+fn left_out_on_an_invalidated_rotation_ends_with_one_rekey() {
     let mut lp = synced(5);
     let [_, p, _, _, w] = std::array::from_fn(|i| lp.peers[i].engine.tid());
     let n = sealable_actor(&mut lp, 3);
@@ -1971,7 +1971,7 @@ fn left_out_on_an_invalidated_rotation_ends_with_one_rekey_spec_crypto_4() {
 // never left; it stands all the same as the rotation it also is, and M re-keys once. Fails with
 // the cause judged by its grant writes first (an invalid departure voiding the record).
 #[test]
-fn left_out_on_an_invalidated_removal_rotation_stands_as_a_rotation_spec_crypto_4() {
+fn left_out_on_an_invalidated_removal_rotation_stands_as_a_rotation() {
     let mut lp = synced(5);
     let [z, p, _, _, w] = std::array::from_fn(|i| lp.peers[i].engine.tid());
     let n = sealable_actor(&mut lp, 3);
@@ -2061,7 +2061,7 @@ fn g0_leaves_m_out(lp: &mut LocalPeer, i: usize, m: Tid, g: Tid, k0: Epoch) -> B
 // the removal is invalid, D never left, and the record counts nothing: M ends boxed at G at
 // every admin, M never rotated.
 #[test]
-fn left_out_ends_with_a_departure_by_a_concurrently_lowered_admin_spec_crypto_4() {
+fn left_out_ends_with_a_departure_by_a_concurrently_lowered_admin() {
     let (mut lp, m, g, k0) = left_out_world();
     let q = lp.peers[4].engine.tid();
     lp.peers[1]
@@ -2090,7 +2090,7 @@ fn left_out_ends_with_a_departure_by_a_concurrently_lowered_admin_spec_crypto_4(
 // from M alone; g0 leaves M out of G recording k0 with the removal. m0 grants D read again: the
 // departure is gone, so the record counts nothing and M is re-sealed at k0, nothing rotated.
 #[test]
-fn left_out_ends_with_a_regrant_spec_crypto_4() {
+fn left_out_ends_with_a_regrant() {
     let (mut lp, m, g, k0) = left_out_world();
     let d = lp.peers[2].engine.tid();
     g0_leaves_m_out(&mut lp, 1, m, g, k0);
@@ -2137,7 +2137,7 @@ fn boxing_at(lp: &mut LocalPeer, i: usize, a: Tid, m: Tid, k: Epoch) -> Vec<Epoc
 // arrives it stands, and W still does not. M's rotator re-keys (the recorded keyset is current),
 // and W then re-seals M at the fresh keyset.
 #[test]
-fn left_out_waits_for_a_withheld_cause_spec_crypto_4() {
+fn left_out_waits_for_a_withheld_cause() {
     let read = BTreeSet::from([Role::Read]);
     let (mut lp, m, g, k0) = left_out_world();
     let d = lp.peers[2].engine.tid();
@@ -2175,7 +2175,7 @@ fn left_out_waits_for_a_withheld_cause_spec_crypto_4() {
 // m0 re-keys M (ki is current and recorded with a standing cause), once; g0 re-seals M at the
 // fresh keyset, which D opens nothing of.
 #[test]
-fn rotator_judging_by_order_rekeys_a_recorded_keyset_spec_crypto_4() {
+fn rotator_judging_by_order_rekeys_a_recorded_keyset() {
     let read = BTreeSet::from([Role::Read]);
     let mut lp = synced(4);
     let [g0, m0, z, d] = std::array::from_fn(|i| lp.peers[i].engine.tid());
@@ -2237,7 +2237,7 @@ fn rotate_recording(lp: &mut LocalPeer, i: usize, a: Tid, m: Tid, q: Epoch, caus
 // recording a keyset not held valid, or with a cause that stands nowhere (the grant of M on A),
 // forces none. No rotation boxes D, who opens nothing.
 #[test]
-fn hostile_record_forces_one_rotation_per_record_spec_crypto_4() {
+fn hostile_record_forces_one_rotation_per_record() {
     let mut lp = synced(3);
     let [_, h, d] = std::array::from_fn(|i| lp.peers[i].engine.tid());
     let m = sealable_actor(&mut lp, 0);
@@ -2283,7 +2283,7 @@ fn hostile_record_forces_one_rotation_per_record_spec_crypto_4() {
 // read one) records nothing of M: its keyset of A arrives at a reader, recording no keyset of M,
 // and M is still left out of that rotation.
 #[test]
-fn a_keyset_with_no_cause_is_never_recorded_spec_crypto_4() {
+fn a_keyset_with_no_cause_is_never_recorded() {
     let mut lp = synced(2);
     let h = lp.peers[1].engine.tid();
     let m = sealable_actor(&mut lp, 0);
@@ -2308,7 +2308,7 @@ fn a_keyset_with_no_cause_is_never_recorded_spec_crypto_4() {
 // (its only other delta, `secrets.0`, needs it): the keyset is held nowhere but H. Control: the
 // same rotation recording one cause (a commit nobody holds) arrives.
 #[test]
-fn a_record_with_no_cause_is_bad_input_spec_crypto_4() {
+fn a_record_with_no_cause_is_bad_input() {
     let mut lp = synced(2);
     let h = lp.peers[1].engine.tid();
     let m = sealable_actor(&mut lp, 0);
@@ -2358,7 +2358,7 @@ fn a_record_with_no_cause_is_bad_input_spec_crypto_4() {
 // current keyset, and M stays out of A only at the recorded keyset until M re-keys (the stated
 // cost of a false record).
 #[test]
-fn a_removed_writers_unheld_cause_keeps_no_keyset_from_arriving_spec_crypto_4() {
+fn a_removed_writers_unheld_cause_keeps_no_keyset_from_arriving() {
     let mut lp = synced(4);
     let [_, h, _, _] = std::array::from_fn(|i| lp.peers[i].engine.tid());
     let m = sealable_actor(&mut lp, 3);
@@ -2425,7 +2425,7 @@ fn rotate_boxing(lp: &mut LocalPeer, i: usize, a: Tid, z: Tid) -> CommitId {
 // rotation; g0, judging k1 by order, finds the record standing and seals M at k1 nowhere (else W
 // would rotate G again for each such re-seal). m0's knowing re-key ends it; Z opens nothing.
 #[test]
-fn a_box_departure_is_recorded_with_its_epochs_rotation_spec_crypto_4() {
+fn a_box_departure_is_recorded_with_its_epochs_rotation() {
     let read = BTreeSet::from([Role::Read]);
     let mut lp = synced(5);
     let [_, _, q, w, z] = std::array::from_fn(|i| lp.peers[i].engine.tid());
@@ -2462,7 +2462,7 @@ fn a_box_departure_is_recorded_with_its_epochs_rotation_spec_crypto_4() {
 // secret of; where P's own grant shows it leaving, that grant's newest needed write instead (a
 // regrant ends it, and the record with it).
 #[test]
-fn a_rotator_departures_cause_is_its_rotation_spec_crypto_4() {
+fn a_rotator_departures_cause_is_its_rotation() {
     let read = BTreeSet::from([Role::Read]);
     let mut lp = synced(2);
     let p = lp.peers[1].engine.tid();
@@ -2491,7 +2491,7 @@ fn a_rotator_departures_cause_is_its_rotation_spec_crypto_4() {
 // kn. Once the lowering is held kn is held invalid, so M's box to N is stale: W leaves M out of G
 // recording M's keyset with P's rotation, and G ends boxing M once m0 re-keys.
 #[test]
-fn a_box_naming_an_invalid_keyset_is_recorded_with_its_rotation_spec_crypto_4() {
+fn a_box_naming_an_invalid_keyset_is_recorded_with_its_rotation() {
     let read = BTreeSet::from([Role::Read]);
     let mut lp = synced(5);
     let [_, p, _, _, w] = std::array::from_fn(|i| lp.peers[i].engine.tid());
@@ -2532,7 +2532,7 @@ fn a_box_naming_an_invalid_keyset_is_recorded_with_its_rotation_spec_crypto_4() 
 // stale). g0, reading no secret of M, seals M at kP nowhere; m0's re-key ends it and P opens
 // nothing written after. (A removal alone, with an empty frontier, would cut P's rotation.)
 #[test]
-fn a_rotator_departure_alone_is_recorded_with_its_rotation_spec_crypto_4() {
+fn a_rotator_departure_alone_is_recorded_with_its_rotation() {
     let read = BTreeSet::from([Role::Read]);
     let mut lp = synced(5);
     let [_, p, _, w, _] = std::array::from_fn(|i| lp.peers[i].engine.tid());
@@ -2581,7 +2581,7 @@ fn a_rotator_departure_alone_is_recorded_with_its_rotation_spec_crypto_4() {
 // removal's rotation of A still leaves M out, copying the record, and one re-key of M ends it;
 // no later pass rotates M again.
 #[test]
-fn a_hostile_record_on_a_rotation_ends_with_its_writers_removal_spec_crypto_4() {
+fn a_hostile_record_on_a_rotation_ends_with_its_writers_removal() {
     let mut lp = synced(2);
     let h = lp.peers[1].engine.tid();
     let m = sealable_actor(&mut lp, 0);

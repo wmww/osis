@@ -9,7 +9,7 @@
 /// of two steps): the derivation agrees with itself and a reader per thing judges as the node.
 // spec/permissions.md §4
 #[test]
-fn every_node_of_the_role_paths_world_passes_the_evidence_check_spec_permissions_4() {
+fn every_node_of_the_role_paths_world_passes_the_evidence_check() {
     let mut w = crate::role_paths::world();
     for (i, p) in w.lp.peers.iter_mut().enumerate() {
         let copies = p.engine.evidence_copies().unwrap();
@@ -28,7 +28,7 @@ fn every_node_of_the_role_paths_world_passes_the_evidence_check_spec_permissions
 // follow derive the same read things' certificates whether the node reads 3 such things or 30,
 // at the writer and at a reader; and what each keeps is what deriving every read thing's gives.
 #[test]
-fn a_write_in_one_of_n_read_things_costs_the_certificate_follow_the_same_at_n_and_10n_spec_permissions_4() {
+fn a_write_in_one_of_n_read_things_costs_the_certificate_follow_the_same_at_n_and_10n() {
     let cost = |n: usize| {
         let (mut lp, ps) = people(2);
         let ts: Vec<Tid> = (0..n).map(|_| thing_of(&mut lp, 0, ps[0])).collect();
@@ -108,7 +108,7 @@ fn hand(lp: &mut LocalPeer, from: usize, to: usize, ids: &[CommitId]) {
 // writes and exactly those copies judges both of K's writes as X; one given them less X's grant to
 // Q holds the removal unresolved, applies none of it and takes K's later write as valid.
 #[test]
-fn f9_a_removal_of_two_holders_waits_for_both_creations_at_a_reader_spec_permissions_2() {
+fn f9_a_removal_of_two_holders_waits_for_both_creations_at_a_reader() {
     let (mut lp, ps) = people(5);
     let (px, pk, pq) = (ps[0], ps[1], ps[2]);
     let a = thing_of(&mut lp, 0, px);
@@ -169,7 +169,7 @@ fn f9_a_removal_of_two_holders_waits_for_both_creations_at_a_reader_spec_permiss
 // keeps the commits it moved, the same after 10 and 100 held writes, at the writer and at a reader
 // it reaches; and what each keeps is the derivation from nothing.
 #[test]
-fn a_write_costs_the_kept_derivation_what_it_moved_at_n_and_10n_spec_permissions_4() {
+fn a_write_costs_the_kept_derivation_what_it_moved_at_n_and_10n() {
     let cost = |n: usize| {
         let (mut lp, ps) = people(2);
         let t = thing_of(&mut lp, 0, ps[0]);

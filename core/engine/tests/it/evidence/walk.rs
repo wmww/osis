@@ -227,7 +227,7 @@ fn valid() -> String {
 /// holding D's bodies and the required copies judges every body of D as the writer; less any one
 /// of the copies a verdict reads, it does not.
 #[test]
-fn a_reader_holding_the_bodies_and_the_required_copies_judges_as_the_writer_spec_permissions_4() {
+fn a_reader_holding_the_bodies_and_the_required_copies_judges_as_the_writer() {
     let mut w = World::new(&[(X, A), (Y, D)]);
     w.set(1, Y, D, A, Some(Role::Write), &[]);
     let gk = w.set(1, X, A, K, Some(Role::Admin), &[]);
@@ -260,7 +260,7 @@ fn a_reader_holding_the_bodies_and_the_required_copies_judges_as_the_writer_spec
 /// the same write and holding D's bodies and the copies judges D as the writer; the copies are the
 /// same as with no trust set.
 #[test]
-fn a_trust_set_moves_no_evidence_and_the_reader_under_it_judges_as_the_writer_spec_permissions_4() {
+fn a_trust_set_moves_no_evidence_and_the_reader_under_it_judges_as_the_writer() {
     let mut w = World::new(&[(X, A), (Y, D)]);
     w.set(1, Y, D, A, Some(Role::Write), &[]);
     w.set(1, X, A, K, Some(Role::Admin), &[]);
@@ -277,7 +277,7 @@ fn a_trust_set_moves_no_evidence_and_the_reader_under_it_judges_as_the_writer_sp
 /// D (to read) and grants it write again, X removes B on A and grants it again, between Z's writes:
 /// the writes on A's and B's grants are required, and the reader judges as the writer.
 #[test]
-fn a_longer_path_with_churn_on_each_grant_spec_permissions_4() {
+fn a_longer_path_with_churn_on_each_grant() {
     let mut w = World::new(&[(X, A), (Y, D), (X, B)]);
     w.set(1, Y, D, A, Some(Role::Write), &[]);
     w.set(1, X, A, B, Some(Role::Write), &[]);
@@ -302,7 +302,7 @@ fn a_longer_path_with_churn_on_each_grant_spec_permissions_4() {
 /// and A's copies, never anything on B or the E part, and judges as the writer; E's reader the
 /// reverse.
 #[test]
-fn a_split_commits_part_on_another_thing_is_neither_held_nor_required_spec_permissions_4() {
+fn a_split_commits_part_on_another_thing_is_neither_held_nor_required() {
     let mut w = World::new(&[(X, A), (Y, D), (Y, B), (X, E)]);
     w.set(1, Y, D, A, Some(Role::Write), &[]);
     w.set(1, X, E, B, Some(Role::Write), &[]);
@@ -324,7 +324,7 @@ fn a_split_commits_part_on_another_thing_is_neither_held_nor_required_spec_permi
 /// its validity), with its own evidence (X's grant to Z), and the reader holding them, trusting it
 /// too, judges as the writer: trust never reaches evidence.
 #[test]
-fn a_trusted_void_write_on_a_path_grant_is_a_copy_and_moves_no_verdict_spec_permissions_4() {
+fn a_trusted_void_write_on_a_path_grant_is_a_copy_and_moves_no_verdict() {
     let mut w = World::new(&[(X, A), (Y, D)]);
     w.set(1, Y, D, A, Some(Role::Write), &[]);
     let gk = w.set(1, X, A, K, Some(Role::Write), &[]);
@@ -343,9 +343,9 @@ fn a_trusted_void_write_on_a_path_grant_is_a_copy_and_moves_no_verdict_spec_perm
 /// of Q's entry its other part resets among them (X's grant to Q, on no stated path); the reader holding them judges as the writer. The wait
 /// itself (a removal applies only once each reset entry's creation is held, spec/permissions.md §2)
 /// is the engine's (`apply::validity`), not the walk's: its engine test is
-/// `f9_a_removal_of_two_holders_waits_for_both_creations_at_a_reader_spec_permissions_2`.
+/// `f9_a_removal_of_two_holders_waits_for_both_creations_at_a_reader`.
 #[test]
-fn f9_a_removal_of_two_holders_brings_both_creations_under_the_walk_spec_permissions_2() {
+fn f9_a_removal_of_two_holders_brings_both_creations_under_the_walk() {
     let mut w = World::new(&[(X, A), (Y, D)]);
     w.set(1, Y, D, A, Some(Role::Write), &[]);
     let gk = w.set(1, X, A, K, Some(Role::Write), &[]);

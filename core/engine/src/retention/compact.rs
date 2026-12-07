@@ -914,7 +914,7 @@ mod tests {
     // arrives, though it adds nothing of its own and no write follows, they count and the writer
     // compacts them, so what it holds stays within `FACTOR` times a snapshot and one body.
     #[test]
-    fn bodies_behind_a_gap_count_once_a_snapshot_passes_it_spec_sync_7() {
+    fn bodies_behind_a_gap_count_once_a_snapshot_passes_it() {
         let (mut lp, snap, bodies) = restarted(8, true, None);
         let e = &mut lp.peers[0].engine;
         let mut weighed = 0;
@@ -942,7 +942,7 @@ mod tests {
     // at every other counter, filling the gaps one by one counts each body once: the trigger
     // weighs about once per snapshot's worth of bodies passed, not at each fill, at n and 10n.
     #[test]
-    fn a_gap_filled_by_its_body_counts_what_it_passes_spec_sync_7() {
+    fn a_gap_filled_by_its_body_counts_what_it_passes() {
         let (mut lp, _, bodies) = restarted(3, false, None);
         let e = &mut lp.peers[0].engine;
         for b in &bodies[1..] {
@@ -974,7 +974,7 @@ mod tests {
     // spec/sync-compaction.md §1 (trigger): one failed write (the device stays up) at any write of
     // a step leaves what it had to weigh due: the aspect is compacted once, at that step or the next
     #[test]
-    fn a_failed_write_in_a_step_leaves_its_aspects_due_spec_sync_7() {
+    fn a_failed_write_in_a_step_leaves_its_aspects_due() {
         let x = Ak::new("x:m.0").unwrap();
         for n in 0.. {
             let mut lp = LocalPeer::fresh(1, osis_base::Time(1_700_000_000_000));
@@ -1012,7 +1012,7 @@ mod tests {
     // after the failure cost about log2 n weighings (each a state encode), at n and 10n; once
     // it may write, it compacts at the next weighing
     #[test]
-    fn a_failing_snapshot_leaves_the_other_aspects_compacted_spec_sync_7() {
+    fn a_failing_snapshot_leaves_the_other_aspects_compacted() {
         let (x, y) = (Ak::new("x:m.0").unwrap(), Ak::new("y:m.0").unwrap());
         let mut lp = LocalPeer::fresh(1, osis_base::Time(1_700_000_000_000));
         let p = &mut lp.peers[0];
@@ -1075,7 +1075,7 @@ mod tests {
     // spec/sync-compaction.md §1 (trigger): where the setting keeps live bodies, those that left history
     // behind a gap count once their missing body fills it, as they would had they left after.
     #[test]
-    fn out_of_history_bodies_behind_a_gap_count_once_it_fills_spec_sync_7() {
+    fn out_of_history_bodies_behind_a_gap_count_once_it_fills() {
         let (mut lp, _, bodies) = restarted(12, false, Some(osis_schema::History::Keep { until: None, after: Some(2_000) }));
         for b in &bodies[1..] {
             take(&mut lp.peers[0].engine, b);
@@ -1095,7 +1095,7 @@ mod tests {
     // alike with the third writing nothing or five bodies a round, each about once per own
     // write (no snapshot sets the other off), at n and 4n rounds.
     #[test]
-    fn two_writers_with_a_gap_held_open_weigh_per_write_spec_sync_7() {
+    fn two_writers_with_a_gap_held_open_weigh_per_write() {
         use osis_base::Role;
         use osis_schema::core_types as ct;
         let run = |rounds: usize, held_back: usize| {
@@ -1159,7 +1159,7 @@ mod tests {
     // uncovered by the frontier, the body's author placed it again at every pass for the others
     // to delete.
     #[test]
-    fn held_memory_body_past_a_snapshot_frontier_judged_by_the_join_spec_permissions_5_2() {
+    fn held_memory_body_past_a_snapshot_frontier_judged_by_the_join() {
         use osis_base::Role;
         use osis_schema::core_types as ct;
         let mut lp = LocalPeer::fresh(2, osis_base::Time(1_700_000_000_000));
@@ -1224,7 +1224,7 @@ mod tests {
     // spec/sync-compaction.md §1 (trigger): a snapshot costs its encoded state, a large value its root link
     // alone (it lists none of its tree): durable or ephemeral, the same at n and 10n chunks.
     #[test]
-    fn a_snapshot_costs_its_values_roots_alone_spec_sync_7() {
+    fn a_snapshot_costs_its_values_roots_alone() {
         let mut at = Vec::new();
         for n in [3, 30] {
             let (mut lp, t, tree) = linked(n);
@@ -1240,7 +1240,7 @@ mod tests {
     // the aspect owed: another aspect of the thing, weighed while Bob could write, weighs nothing
     // (after the restart it is owed too: an open owes every aspect of a thing it may not write).
     #[test]
-    fn writer_compacts_once_it_may_write_again_spec_sync_7() {
+    fn writer_compacts_once_it_may_write_again() {
         use osis_base::Role;
         use osis_schema::core_types as ct;
         for restart in [false, true] {

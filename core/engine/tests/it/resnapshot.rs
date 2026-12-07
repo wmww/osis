@@ -97,7 +97,7 @@ fn own_snapshots(lp: &LocalPeer, t: Tid) -> usize {
 // spec/commits.md §5 Purge: a writer that stops after applying a purge request, before writing the
 // re-snapshot it owes, writes it once open again, once only
 #[test]
-fn owed_resnapshot_survives_a_stop_spec_commits_5() {
+fn owed_resnapshot_survives_a_stop() {
     let (mut lp, t) = world();
     purged(&mut lp, t, Secret::First);
     assert_eq!(own_snapshots(&lp, t), 0, "not written yet");
@@ -113,7 +113,7 @@ fn owed_resnapshot_survives_a_stop_spec_commits_5() {
 // spec/commits.md §5 Purge, §4 Order independence: a writer owes the re-snapshot whichever of the
 // request and the delta it names came first: the request dropped something here either way
 #[test]
-fn owed_resnapshot_whichever_comes_first_spec_commits_5() {
+fn owed_resnapshot_whichever_comes_first() {
     for secret in [Secret::First, Secret::LateBody, Secret::LateHeader] {
         let (mut lp, t) = world();
         purged(&mut lp, t, secret);
@@ -127,7 +127,7 @@ fn owed_resnapshot_whichever_comes_first_spec_commits_5() {
 // first (a writer given only the secret's header reads as one that held and removed it), also
 // after exchanging their re-snapshots
 #[test]
-fn purged_secret_reads_what_it_replaced_whatever_reaches_first_spec_commits_5() {
+fn purged_secret_reads_what_it_replaced_whatever_reaches_first() {
     for secret in [Secret::First, Secret::LateBody, Secret::LateHeader] {
         let (mut lp, t) = world();
         purged(&mut lp, t, secret);
@@ -147,7 +147,7 @@ fn purged_secret_reads_what_it_replaced_whatever_reaches_first_spec_commits_5() 
 // a snapshot carrying the purged write) cannot read it again from bodies, which it takes no copy
 // of, even from a writer holding them; it reads it again once that writer re-snapshots
 #[test]
-fn a_compacted_node_reads_what_a_purge_brought_back_once_a_writer_resnapshots_spec_commits_5() {
+fn a_compacted_node_reads_what_a_purge_brought_back_once_a_writer_resnapshots() {
     let (mut lp, t) = world();
     let mut ids = Vec::new();
     for v in ["old", "SECRET"] {

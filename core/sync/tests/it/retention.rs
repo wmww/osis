@@ -59,7 +59,7 @@ fn entries_of(w: &mut World, i: usize, s: &osis_engine::sync::Unit, c: &CommitId
 // a snapshot covering it, is still held at the writer, a reader and the node keeping S unread
 // half an hour on.
 #[test]
-fn a_covered_body_in_history_stays_everywhere_spec_commits_5() {
+fn a_covered_body_in_history_stays_everywhere() {
     let (mut w, t, s, one) = covered_in_history();
     w.advance(HOUR_MS / 2);
     w.run();
@@ -74,7 +74,7 @@ fn a_covered_body_in_history_stays_everywhere_spec_commits_5() {
 // history) and within the margin, node 1 still holds it, while the writer and the reader, whose
 // own entries follow the keep bound alone, dropped theirs.
 #[test]
-fn a_body_out_of_history_stays_at_a_node_keeping_it_unread_for_the_margin_spec_commits_5() {
+fn a_body_out_of_history_stays_at_a_node_keeping_it_unread_for_the_margin() {
     let (mut w, _, s, one) = covered_in_history();
     w.advance(HOUR_MS + MAX_DRIFT_MS / 2);
     w.run();
@@ -88,7 +88,7 @@ fn a_body_out_of_history_stays_at_a_node_keeping_it_unread_for_the_margin_spec_c
 // a covered body leaves the stores once out of history and past the margin, by time alone: no
 // later write moves it.
 #[test]
-fn a_covered_body_leaves_by_time_alone_spec_commits_5() {
+fn a_covered_body_leaves_by_time_alone() {
     let (mut w, _, s, one) = covered_in_history();
     w.advance(HOUR_MS + MAX_DRIFT_MS + 60_000);
     w.run();
@@ -104,7 +104,7 @@ fn a_covered_body_leaves_by_time_alone_spec_commits_5() {
 // holds u, carries u's `keys.0` write under u's unit only, never under t's, so the quiet
 // check (a caught-up reader of t's unit lacks no body a holder there must hold) passes.
 #[test]
-fn a_released_things_unit_write_stays_off_its_mint_admins_unit_spec_sync_store_2() {
+fn a_released_things_unit_write_stays_off_its_mint_admins_unit() {
     let mut w = world_of(0, 2, 2);
     let _ = play(&mut w, &[New(0), Rotate(0, 0), Grant(0, 0, 1, Gives::Reads), NewIn(0, 0), Run, Strong(1, None, 1), Grant(0, 1, 1, Gives::Syncs), Run], String::new());
     let (t, u) = (w.history.things[0].0, w.history.things[1].0);

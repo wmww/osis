@@ -236,7 +236,7 @@ impl T {
 // spec/sync-deposits.md §1 (sending): one unanswered Deposit item per connection; the next goes when
 // it is answered.
 #[test]
-fn one_deposit_item_unanswered_per_connection_spec_sync_deposits_1() {
+fn one_deposit_item_unanswered_per_connection() {
     let mut t = T::new();
     t.hold(&[(unit_tid(100), Holding::Read)]);
     for i in 0..3 {
@@ -253,7 +253,7 @@ fn one_deposit_item_unanswered_per_connection_spec_sync_deposits_1() {
 // after a back-off, never at once; one taken at that peer ends the back-off of the others of
 // its unit there.
 #[test]
-fn refused_for_now_backs_off_spec_sync_deposits_1() {
+fn refused_for_now_backs_off() {
     let mut t = T::new();
     t.hold(&[(unit_tid(100), Holding::Read)]);
     for i in 0..2 {
@@ -280,7 +280,7 @@ fn refused_for_now_backs_off_spec_sync_deposits_1() {
 // off for now the connection is kept; one taken, or refused (14) until the next filter, keeps
 // nothing.
 #[test]
-fn a_deposit_that_may_land_keeps_its_connection_spec_sync_opens_1() {
+fn a_deposit_that_may_land_keeps_its_connection() {
     for (code, may) in [(Code::RATE_LIMITED, true), (Code::DECLINED, false), (Code::OK, false)] {
         let mut t = T::new();
         t.hold(&[(unit_tid(100), Holding::Read)]);
@@ -298,7 +298,7 @@ fn a_deposit_that_may_land_keeps_its_connection_spec_sync_opens_1() {
 // signature (the deposit key moved), else not on that connection until the receiver's next
 // filter arrives.
 #[test]
-fn refused_waits_for_filter_or_new_key_spec_sync_deposits_1() {
+fn refused_waits_for_filter_or_new_key() {
     let mut t = T::new();
     t.hold(&[(unit_tid(100), Holding::Read)]);
     t.deposit(unit_tid(100), 1, Target::Stores);
@@ -322,7 +322,7 @@ fn refused_waits_for_filter_or_new_key_spec_sync_deposits_1() {
 // pull it); scenario eph-revert-reads: a body only a reader holds, deposited by it, reaches a node
 // keeping S unread.
 #[test]
-fn own_deposit_offered_to_store_sources_only_spec_sync_deposits_1() {
+fn own_deposit_offered_to_store_sources_only() {
     let mut t = T::new();
     let s = unit_tid(1);
     t.hold(&[(s, Holding::Read)]);
@@ -346,7 +346,7 @@ fn own_deposit_offered_to_store_sources_only_spec_sync_deposits_1() {
 // goes there alone, signed with the step's deposit key, stays through a refusal for now, and is
 // done there once taken; a connection ending lets it go.
 #[test]
-fn an_entry_offered_on_a_connection_goes_there_alone_spec_sync_deposits_1() {
+fn an_entry_offered_on_a_connection_goes_there_alone() {
     let mut t = T::new();
     let s = unit_tid(1);
     t.hold(&[(s, Holding::Read)]);
@@ -383,7 +383,7 @@ fn opened(parts: &[usize], sealed: &[u8]) -> Judged {
 // deposit holds the same checked part and B's section by bytes it does not hold stamped, so it is
 // no duplicate and is promoted beside the forgery; one byte-identical to a stamped entry's is not.
 #[test]
-fn genuine_deposit_promoted_beside_stamped_forgery_spec_sync_deposits_2() {
+fn genuine_deposit_promoted_beside_stamped_forgery() {
     let need: BTreeSet<usize> = [0, 1].into();
     let forgery = opened(&[0], &[9]);
     assert!(adds_delta(&need, &opened(&[0], &[1]), std::slice::from_ref(&forgery)), "the genuine deposit");
@@ -399,7 +399,7 @@ fn genuine_deposit_promoted_beside_stamped_forgery_spec_sync_deposits_2() {
 // the rest stay deposits. A writer that opens B judges the genuine deposit by its part 1, which
 // no stamped variant holds, and promotes it: the slot starves it only until such a writer acts.
 #[test]
-fn forger_variants_hold_one_slot_until_an_opener_promotes_spec_sync_hostile_2() {
+fn forger_variants_hold_one_slot_until_an_opener_promotes() {
     let need: BTreeSet<usize> = [0, 1].into();
     // as a writer that cannot open B judges them: the forgery stamped first, one variant
     // promoted, every later one (the genuine deposit too) waits
@@ -423,7 +423,7 @@ fn forger_variants_hold_one_slot_until_an_opener_promotes_spec_sync_hostile_2() 
 // deposited: a deposit adds a delta only by a part S must hold that no stamped entry of the
 // commit holds.
 #[test]
-fn one_stamped_copy_per_delta_spec_sync_deposits_2() {
+fn one_stamped_copy_per_delta() {
     let need: BTreeSet<usize> = [0, 1].into();
     let stamped = [opened(&[0], &[])];
     assert!(!adds_delta(&need, &opened(&[0], &[]), &stamped), "a second copy of part 0");
@@ -441,7 +441,7 @@ fn one_stamped_copy_per_delta_spec_sync_deposits_2() {
 // deposit (what readers pull). §2 Clearing: junk deposits past the bounds in node 0's store,
 // expiring after the deposit, are cleared, never the one it opened as a commit it promotes.
 #[test]
-fn a_writer_promotes_a_deposit_spec_sync_deposits_2() {
+fn a_writer_promotes_a_deposit() {
     use crate::harness::history::{Gives, three, value_ak};
     use osis_base::format::DEPOSITS_WAITING;
     use osis_base::{Role, Value};
@@ -569,7 +569,7 @@ fn deposit_items_to_a_peer_back(removed: bool) -> u64 {
 // node keeping S unread goes there as it is back; written after that node's role ended while it
 // was away, it goes nowhere.
 #[test]
-fn a_deposit_after_a_removal_while_away_goes_nowhere_spec_sync_deposits_1() {
+fn a_deposit_after_a_removal_while_away_goes_nowhere() {
     assert!(deposit_items_to_a_peer_back(false) >= 1, "owed: it goes as the peer is back");
     assert_eq!(deposit_items_to_a_peer_back(true), 0, "removed while away: nothing goes");
 }
@@ -579,7 +579,7 @@ fn a_deposit_after_a_removal_while_away_goes_nowhere_spec_sync_deposits_1() {
 // `DEPOSITS_WAITING` entries and `DEPOSITS_WAITING_BYTES` bytes, whatever the flood's size: those
 // with no expiry go first, then earliest to expire; under the bounds nothing goes.
 #[test]
-fn a_deposit_flood_leaves_the_bounds_spec_sync_deposits_2() {
+fn a_deposit_flood_leaves_the_bounds() {
     use osis_base::format::{DEPOSITS_WAITING, DEPOSITS_WAITING_BYTES};
     let blob_of = |i: usize| {
         let mut b = [0u8; 32];
@@ -610,7 +610,7 @@ fn a_deposit_flood_leaves_the_bounds_spec_sync_deposits_2() {
 // may have lost it since (a restart, S shredded and synced again), and nothing it shows says so.
 // Refused for now, it is backed off on that connection, and goes at once on the next.
 #[test]
-fn an_offer_goes_once_agreed_on_each_connection_until_moot_spec_sync_deposits_1() {
+fn an_offer_goes_once_agreed_on_each_connection_until_moot() {
     let mut t = T::new();
     let s = unit_tid(1);
     let r = [7; 16];
@@ -652,7 +652,7 @@ fn an_offer_goes_once_agreed_on_each_connection_until_moot_spec_sync_deposits_1(
 // proportion to change): a peer that never answers costs one item out per connection and holds
 // nothing across its reconnects: at n and 10n own deposits alike.
 #[test]
-fn a_peer_never_answering_holds_nothing_across_reconnects_spec_sync_deposits_1() {
+fn a_peer_never_answering_holds_nothing_across_reconnects() {
     for n in [3u64, 30] {
         let mut t = T::new();
         let s = unit_tid(1);
@@ -675,7 +675,7 @@ fn a_peer_never_answering_holds_nothing_across_reconnects_spec_sync_deposits_1()
 // node 2 then removes node 1 on its own fork. Healed, the readers judge one head, and node 1,
 // served the removal, holds nothing of S.
 #[test]
-fn a_store_on_a_fork_is_moved_past_its_removal_spec_sync_store_6() {
+fn a_store_on_a_fork_is_moved_past_its_removal() {
     use osis_base::Role;
 
     let (mut w, (t, s)) = sibling_world();
@@ -723,7 +723,7 @@ fn sibling_world() -> (crate::harness::World, (osis_base::Tid, Unit)) {
 // logged past the removal. Node 1, ended there, is still served what that step waits on: it
 // judges its removal and holds nothing of S.
 #[test]
-fn a_removed_store_is_moved_past_a_step_rotating_more_than_its_removal_spec_sync_opens_6() {
+fn a_removed_store_is_moved_past_a_step_rotating_more_than_its_removal() {
     let (mut w, (t, s)) = sibling_world();
     let removal = osis_engine::flows::grants::Lowering { holder: w.node(1).account.unwrap(), new: None, retain: None };
     w.write(0, |e| {
@@ -743,7 +743,7 @@ fn a_removed_store_is_moved_past_a_step_rotating_more_than_its_removal_spec_sync
 // Without the removal (the control), node 1 is moved to node 2's head.
 #[ignore = "by hand: passes; 23 s alone, over a default test's limit (notes/time-limits.md)"]
 #[test]
-fn a_removed_admins_rotation_moves_no_store_holding_the_removal_spec_sync_store_6() {
+fn a_removed_admins_rotation_moves_no_store_holding_the_removal() {
     use crate::harness::history::world_of;
     use crate::harness::script::{Grant, New, Run, Syncs, Write, Writes};
     use osis_base::Role;
@@ -789,7 +789,7 @@ fn a_removed_admins_rotation_moves_no_store_holding_the_removal_spec_sync_store_
 // S; node 1 is moved. The one reader off, node 2 back: node 1 moves it to the new step (fails where a source serves an older-step store nothing recording
 // the later steps, or a store takes role entries on a stamp alone).
 #[test]
-fn a_store_behind_is_moved_by_another_store_with_no_reader_online_spec_sync_store_6() {
+fn a_store_behind_is_moved_by_another_store_with_no_reader_online() {
     use crate::harness::history::world_of;
     use crate::harness::script::{Grant, New, Run, Syncs, Write};
     use osis_base::Role;
@@ -827,7 +827,7 @@ fn a_store_behind_is_moved_by_another_store_with_no_reader_online_spec_sync_stor
 // giving anything held on a stamp the head moved past.
 #[test]
 #[ignore = "by hand: passes; 19 CPU-s alone, over a default test's limit (notes/time-limits.md)"]
-fn invalid_role_entries_fill_only_their_bringers_budget_at_a_store_spec_sync_store_5() {
+fn invalid_role_entries_fill_only_their_bringers_budget_at_a_store() {
     use crate::harness::history::world_of;
     use crate::harness::script::{Grant, New, Run, Syncs, Write, Writes};
     use osis_base::{Role, Value, Weak};
@@ -907,7 +907,7 @@ fn invalid_role_entries_fill_only_their_bringers_budget_at_a_store_spec_sync_sto
 // Fails where a reader keeps every role commit it opened whatever its validity, or keeps its own
 // entries of one that stopped giving anything.
 #[test]
-fn a_flood_of_role_commits_no_side_applies_fills_only_its_bringers_budget_at_a_reader_spec_permissions_5_1() {
+fn a_flood_of_role_commits_no_side_applies_fills_only_its_bringers_budget_at_a_reader() {
     use crate::harness::history::world_of;
     use crate::harness::script::{Grant, New, Reads, Run, Write, Writes};
     use osis_base::{Role, Value, Weak};
@@ -968,7 +968,7 @@ fn a_flood_of_role_commits_no_side_applies_fills_only_its_bringers_budget_at_a_r
 // Node 2 meets node 1 again: its copy, stamped under the superseded write key, goes there as a
 // deposit.
 #[test]
-fn a_reader_deposits_its_copy_under_a_superseded_stamp_spec_sync_judgement_3() {
+fn a_reader_deposits_its_copy_under_a_superseded_stamp() {
     use crate::harness::history::{Gives, three};
     use osis_base::{Ak, Role, Value};
     use osis_engine::Mutation;

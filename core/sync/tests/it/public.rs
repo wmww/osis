@@ -81,7 +81,7 @@ fn reaching_public() -> (World, Tid, Tid, Tid) {
 // reaches node 2 and P leaves T's unit there as at node 0 (model control `WhileRead`: without the
 // removal it would keep P in the unit).
 #[test]
-fn removing_the_public_ends_what_a_reader_of_the_referrer_reads_spec_sync_set_2() {
+fn removing_the_public_ends_what_a_reader_of_the_referrer_reads() {
     let (mut w, t, p, _) = reaching_public();
     w.write(0, |e| e.lower(&p, &osis_engine::flows::Lowering { holder: Tid::PUBLIC, new: None, retain: None })).unwrap();
     set(&mut w, 0, p, "p2");
@@ -98,7 +98,7 @@ fn removing_the_public_ends_what_a_reader_of_the_referrer_reads_spec_sync_set_2(
 // redeems a locator of P while node 0 is unreachable and restarts: the redeem goes on from its
 // kept row (as a share link's), and once node 0 is back node 1 reads P.
 #[test]
-fn a_public_redeem_goes_on_across_a_restart_spec_permissions_7() {
+fn a_public_redeem_goes_on_across_a_restart() {
     let mut w = two_nodes();
     let a = w.node(0).account.unwrap();
     let p = make(&mut w, 0, a, "p1");
@@ -126,7 +126,7 @@ fn a_public_redeem_goes_on_across_a_restart_spec_permissions_7() {
 // a strong to its target. Node 1, holding no role of node 0's and nothing of P, redeems a locator
 // of P and reads it.
 #[test]
-fn a_stranger_opens_a_public_thing_by_a_locator_spec_wire_10() {
+fn a_stranger_opens_a_public_thing_by_a_locator() {
     let mut w = two_nodes();
     let a = w.node(0).account.unwrap();
     let p = make(&mut w, 0, a, "p1");
@@ -147,7 +147,7 @@ fn a_stranger_opens_a_public_thing_by_a_locator_spec_wire_10() {
 // it opens X by the public's claims and wants D, so it reads D and keeps receiving D's writes;
 // once the public is removed it reads nothing written since.
 #[test]
-fn a_stranger_redeems_a_locator_naming_the_sharing_point_and_follows_it_spec_sync_set_2() {
+fn a_stranger_redeems_a_locator_naming_the_sharing_point_and_follows_it() {
     let mut w = two_nodes();
     let a = w.node(0).account.unwrap();
     let x = make_actor(&mut w, 0, a, "x1");
@@ -172,7 +172,7 @@ fn a_stranger_redeems_a_locator_naming_the_sharing_point_and_follows_it_spec_syn
 // grant, so the grant's commit is wrapped under an epoch older than the current one. A stranger redeeming a locator of X opens it by the roles secrets the history of the
 // box's epoch carries, holding no role yet, and reads X.
 #[test]
-fn a_stranger_redeems_a_locator_after_a_rotation_spec_crypto_4() {
+fn a_stranger_redeems_a_locator_after_a_rotation() {
     let mut w = two_nodes();
     let a = w.node(0).account.unwrap();
     let p = make(&mut w, 0, a, "p1");
@@ -194,7 +194,7 @@ fn a_stranger_redeems_a_locator_after_a_rotation_spec_crypto_4() {
 // reaches nothing: spec/sync-set.md §4) and reads nothing of it.
 #[test]
 #[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced since opens per sharing point"]
-fn a_locator_naming_another_independent_reads_nothing_of_its_target_spec_wire_10() {
+fn a_locator_naming_another_independent_reads_nothing_of_its_target() {
     let mut w = two_nodes();
     let a = w.node(0).account.unwrap();
     let x = make_actor(&mut w, 0, a, "x1");
@@ -246,7 +246,7 @@ fn holding(w: &mut World, t: &Tid) -> Option<osis_engine::sync::Holding> {
 // public's grant). Node 1's account holds sync on X and strongs it: node 1 reads X by the
 // public's claim at the new head.
 #[test]
-fn a_node_keeping_a_thing_unread_reads_it_by_the_publics_claim_past_a_rotation_spec_sync_store_3() {
+fn a_node_keeping_a_thing_unread_reads_it_by_the_publics_claim_past_a_rotation() {
     let mut w = crate::harness::contacts();
     let a = w.node(0).account.unwrap();
     let x = make(&mut w, 0, a, "x");
@@ -265,7 +265,7 @@ fn a_node_keeping_a_thing_unread_reads_it_by_the_publics_claim_past_a_rotation_s
 // from both, P's removal written while node 1's redemption of it is in flight: node 1 reads P no
 // more, Q still.
 #[test]
-fn the_publics_removal_ends_what_it_alone_gave_spec_permissions_3() {
+fn the_publics_removal_ends_what_it_alone_gave() {
     let mut w = crate::harness::contacts();
     let a = w.node(0).account.unwrap();
     let [p, q] = ["p", "q"].map(|v| make(&mut w, 0, a, v));
@@ -289,7 +289,7 @@ fn the_publics_removal_ends_what_it_alone_gave_spec_permissions_3() {
 // public reads. The public's read is removed and granted again: node 1 reads P again by the new
 // grant's epoch, and what is written since.
 #[test]
-fn the_public_granted_again_is_read_again_spec_permissions_3() {
+fn the_public_granted_again_is_read_again() {
     let mut w = crate::harness::contacts();
     let a = w.node(0).account.unwrap();
     let [u, p] = ["u", "p"].map(|v| make(&mut w, 0, a, v));
@@ -318,7 +318,7 @@ fn the_public_granted_again_is_read_again_spec_permissions_3() {
 // nothing from the public's claim at the older step. Node 0 grants the public read again: node 1
 // takes the public's claim at X's head and reads X.
 #[test]
-fn a_node_keeping_a_thing_unread_takes_the_publics_claim_at_its_head_spec_sync_store_3() {
+fn a_node_keeping_a_thing_unread_takes_the_publics_claim_at_its_head() {
     let mut w = crate::harness::contacts();
     let a = w.node(0).account.unwrap();
     let x = make(&mut w, 0, a, "x");
@@ -341,7 +341,7 @@ fn a_node_keeping_a_thing_unread_takes_the_publics_claim_at_its_head_spec_sync_s
 // it with X, so it reads D (fails with the locator's target not wanted, and with D's record, which
 // comes in a record blob, kept loose: spec/commits.md §4 Records).
 #[test]
-fn a_locator_naming_no_sharing_point_finds_its_target_by_wanting_it_spec_sync_set_4() {
+fn a_locator_naming_no_sharing_point_finds_its_target_by_wanting_it() {
     let mut w = two_nodes();
     let a = w.node(0).account.unwrap();
     let x = make_actor(&mut w, 0, a, "x1");
@@ -370,7 +370,7 @@ fn a_locator_naming_no_sharing_point_finds_its_target_by_wanting_it_spec_sync_se
 // naming no sharing point).
 #[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced: a storm past the delivery cap once node 1 redeems"]
 #[test]
-fn a_locator_opens_the_sharing_point_it_names_by_the_redeemers_role_spec_sync_set_4() {
+fn a_locator_opens_the_sharing_point_it_names_by_the_redeemers_role() {
     let mut w = contacts();
     let (a, a1) = (w.node(0).account.unwrap(), w.node(1).account.unwrap());
     let x = make_actor(&mut w, 0, a, "x1");

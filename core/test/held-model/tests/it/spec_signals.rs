@@ -13,7 +13,7 @@ fn shown(h: &Held) -> Vec<CommitId> {
 // spec/data-model.md §2, spec/commits.md §5 (Signals): never in state, never merged; every write
 // is history from its own `ts`
 #[test]
-fn signal_writes_never_join_and_are_history_at_once_spec_commits_5() {
+fn signal_writes_never_join_and_are_history_at_once() {
     let r = PurgeBy::AuthorOrAdmin;
     let h = held(3, vec![setting(5, 0, SIG, KEPT), reg(10, MINT_ADMIN, 1, SIG, r, 7), reg(11, MINT_ADMIN, 1, SIG, r, 8)]);
     let o = evaluate(&h);
@@ -27,7 +27,7 @@ fn signal_writes_never_join_and_are_history_at_once_spec_commits_5() {
 // spec/commits.md §5 (Signals): kept while in history (D after written, until T), then a node
 // may drop it and no read shows it; for good under forever; with no entry, never history
 #[test]
-fn signal_kept_while_in_history_spec_commits_5() {
+fn signal_kept_while_in_history() {
     for (opt, last) in [(keep_after(2), 2), (keep_until(4), 3)] {
         let h = |now| held(now, vec![setting(5, 0, SIG, opt), reg(10, MINT_ADMIN, 1, SIG, PurgeBy::AuthorOrAdmin, 7)]);
         assert_eq!(shown(&h(last)), vec![10]);
@@ -51,7 +51,7 @@ fn signal_kept_while_in_history_spec_commits_5() {
 // spec/commits.md §5 (signals; purge), §6: purge and expiry act per write; the leftover may go
 // once out of history
 #[test]
-fn signal_purge_and_expiry_per_write_spec_commits_5() {
+fn signal_purge_and_expiry_per_write() {
     let r = PurgeBy::AuthorOrAdmin;
     let mut exp = reg(11, MINT_ADMIN, 1, SIG, r, 8);
     exp.expires = Some(at(2));
@@ -68,7 +68,7 @@ fn signal_purge_and_expiry_per_write_spec_commits_5() {
 // spec/permissions.md §5.2, §6: validity decides which writes show; a kick hides its target's
 // writes from then on and a re-grant shows them again, the reads unchanged
 #[test]
-fn signal_kick_rejudges_history_spec_perm_5_2() {
+fn signal_kick_rejudges_history() {
     let r = PurgeBy::AuthorOrAdmin;
     let granted = grant(5, MINT_ADMIN, 0, 1, Some(Role::Write), None);
     let msg = reg(10, 1, 1, SIG, r, 7);
@@ -84,7 +84,7 @@ fn signal_kick_rejudges_history_spec_perm_5_2() {
 // spec/commits.md §5 (Signals), spec/permissions.md §6: the node's own fire held invalid stays
 // while in history and may go once out; the moment it leaves is a deadline like a valid fire's
 #[test]
-fn own_invalid_fire_leaves_history_at_a_deadline_spec_commits_5() {
+fn own_invalid_fire_leaves_history_at_a_deadline() {
     let granted = grant(5, MINT_ADMIN, 0, 1, Some(Role::Write), None);
     let kick = grant(20, MINT_ADMIN, 2, 1, None, Some(vec![]));
     let h = |now| Held { me: 1, ..held(now, vec![setting(6, 0, SIG, keep_after(3)), granted.clone(), reg(10, 1, 1, SIG, PurgeBy::AuthorOrAdmin, 7), kick.clone()]) };

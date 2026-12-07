@@ -1312,7 +1312,7 @@ mod tests {
 
     // spec/commits.md §4: a thing's possible admins are a function of what is held, in any order; more held only adds; what a signer outside them writes adds nothing, a chain of forgeries included.
     #[test]
-    fn possible_admins_least_and_order_free_spec_commits_4() {
+    fn possible_admins_least_and_order_free() {
         let mut r = 0x9E37_79B9_7F4A_7C15u64;
         let mut rng = move |n: u64| {
             r ^= r << 13;

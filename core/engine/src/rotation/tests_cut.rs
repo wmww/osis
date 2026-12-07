@@ -85,7 +85,7 @@ fn cut_world(before: usize) -> (LocalPeer, Tid, Vec<Tid>, Epoch) {
 // before it, after every co-holder's adds and re-seals; P, a holder with history, still opens
 // every epoch; both read what A writes after.
 #[test]
-fn cut_grant_opens_nothing_before_it_spec_crypto_4() {
+fn cut_grant_opens_nothing_before_it() {
     let (mut lp, g, tids, cut) = cut_world(2);
     let n = reaches(&mut lp, 0, g, tids[2]);
     assert!(n.contains(&cut), "N lacks the cut");
@@ -126,7 +126,7 @@ fn reaches_nothing_before(lp: &mut LocalPeer, g: Tid, x: Tid, cut: &Epoch, besid
 // beside it; P adds history, A merges. N gets neither an epoch before its cut nor B's fork (its
 // history opens the past), and reads the merge.
 #[test]
-fn fork_beside_the_cut_never_reaches_the_newcomer_spec_crypto_4() {
+fn fork_beside_the_cut_never_reaches_the_newcomer() {
     let (mut lp, g, tids) = two_admins(5);
     let cut = cut_for(&mut lp, 0, g, tids[3], Role::Read);
     // Q, granted with history by A, never boxed at B's fork (B holds neither grant): its fork
@@ -154,7 +154,7 @@ fn fork_beside_the_cut_never_reaches_the_newcomer_spec_crypto_4() {
 // it again, N wraps it as A did (what a holder of the superseded epoch opens) or not at all,
 // never under N's own epoch, which a holder still catching up through that rotation lacks.
 #[test]
-fn a_rotation_before_the_cut_wraps_under_what_it_supersedes_or_not_at_all_spec_crypto_5() {
+fn a_rotation_before_the_cut_wraps_under_what_it_supersedes_or_not_at_all() {
     let (mut lp, g, _, cut) = cut_world(2);
     let at_a = lp.peers[0].engine.epochs(&g).unwrap();
     // the rotations before the cut (the derived epochs before them were no rotation's)
@@ -176,7 +176,7 @@ fn a_rotation_before_the_cut_wraps_under_what_it_supersedes_or_not_at_all_spec_c
 // N at no epoch below N's floor, and N counts none current; B rotates over it instead (a low
 // floor), boxing N.
 #[test]
-fn holder_lacking_the_rotation_before_the_cut_reseals_nothing_below_it_spec_crypto_4() {
+fn holder_lacking_the_rotation_before_the_cut_reseals_nothing_below_it() {
     let (mut lp, g, tids) = granted(4, &[(1, Role::Admin)]);
     let before = super::tests::commit_ids(&mut lp, 0);
     rot(&mut lp, 0, g);
@@ -214,7 +214,7 @@ fn holder_lacking_the_rotation_before_the_cut_reseals_nothing_below_it_spec_cryp
 // B, granted without history, grants R with history: R's floor is B's (a party hands no history
 // it was not given), so R opens nothing before B's cut. N still none before its own.
 #[test]
-fn grants_with_history_after_a_cut_open_everything_spec_crypto_4() {
+fn grants_with_history_after_a_cut_open_everything() {
     let (mut lp, g, tids) = granted(6, &[(2, Role::Read)]);
     rot(&mut lp, 0, g);
     lp.sync_all().unwrap();
@@ -281,7 +281,7 @@ fn hostile_rotation(lp: &mut LocalPeer, i: usize, g: Tid, lists: &BTreeSet<Epoch
 // holding that epoch add no history at H's epoch: H's floor is its cut's n. H reaches nothing
 // before its cut.
 #[test]
-fn hostile_low_floor_epoch_takes_no_earlier_secret_spec_crypto_4() {
+fn hostile_low_floor_epoch_takes_no_earlier_secret() {
     let (mut lp, g, tids) = two_admins(4);
     let before = newest(&lp, 0, g);
     let cut = cut_for(&mut lp, 0, g, tids[3], Role::Write);
@@ -297,7 +297,7 @@ fn hostile_low_floor_epoch_takes_no_earlier_secret_spec_crypto_4() {
 // history, rotates writing a floor far above its n; A rotates over it, then cuts for N, then
 // rotates again. A's last rotation carries no epoch before the cut to N.
 #[test]
-fn floor_above_n_carries_nothing_past_a_later_cut_spec_crypto_4() {
+fn floor_above_n_carries_nothing_past_a_later_cut() {
     let (mut lp, g, tids) = granted(4, &[(1, Role::Write)]);
     let cur: BTreeSet<Epoch> = lp.peers[1].engine.epochs(&g).unwrap().read.current().into_iter().collect();
     hostile_rotation(&mut lp, 1, g, &cur, 1000);
@@ -318,7 +318,7 @@ fn floor_above_n_carries_nothing_past_a_later_cut_spec_crypto_4() {
 // boxed there (a writer may leave anyone out), reaches nothing before its cut, and reads A's
 // next epoch, which carries neither W's epoch nor anything before the cut.
 #[test]
-fn low_floor_over_the_cut_hands_the_newcomer_nothing_before_it_spec_crypto_4() {
+fn low_floor_over_the_cut_hands_the_newcomer_nothing_before_it() {
     let (mut lp, g, tids) = granted(4, &[(1, Role::Write)]);
     let cut = cut_for(&mut lp, 0, g, tids[3], Role::Read);
     lp.sync_all().unwrap();
@@ -346,8 +346,8 @@ fn try_hostile(lp: &mut LocalPeer, i: usize, g: Tid, lists: &BTreeSet<Epoch>, fl
 // boxing rule off.
 #[test]
 #[ignore = "property"]
-fn nothing_before_a_cut_reaches_its_holder_plain_spec_crypto_4() {
-    osis_base::testenv::run_seeds("rotation::tests_cut::nothing_before_a_cut_reaches_its_holder_plain_spec_crypto_4", &NOTHING_BEFORE_SEEDS, false, cut_replay("nothing_before_a_cut_reaches_its_holder_large_spec_crypto_4"), nothing_before_a_cut);
+fn nothing_before_a_cut_reaches_its_holder_plain() {
+    osis_base::testenv::run_seeds("rotation::tests_cut::nothing_before_a_cut_reaches_its_holder_plain", &NOTHING_BEFORE_SEEDS, false, cut_replay("nothing_before_a_cut_reaches_its_holder_large"), nothing_before_a_cut);
 }
 
 /// The `_plain` property's seeds, a covering set: with the boxing or the carry rule off, every one of
@@ -359,9 +359,9 @@ const NOTHING_BEFORE_SEEDS: [u64; 3] = [1, 2, 3];
 /// OSIS_CUT_SEEDS.
 #[test]
 #[ignore = "property"]
-fn nothing_before_a_cut_reaches_its_holder_large_spec_crypto_4() {
+fn nothing_before_a_cut_reaches_its_holder_large() {
     let s = osis_base::testenv::Seeds::from_env("OSIS_CUT_START", "OSIS_CUT_SEEDS", osis_base::testenv::large(1..201));
-    s.run("rotation::tests_cut::nothing_before_a_cut_reaches_its_holder_large_spec_crypto_4", cut_replay("nothing_before_a_cut_reaches_its_holder_large_spec_crypto_4"), nothing_before_a_cut);
+    s.run("rotation::tests_cut::nothing_before_a_cut_reaches_its_holder_large", cut_replay("nothing_before_a_cut_reaches_its_holder_large"), nothing_before_a_cut);
 }
 
 /// The replay line of `test`'s seed `s` (a `_large` twin of this module).
@@ -369,7 +369,7 @@ fn cut_replay(test: &'static str) -> impl Fn(u64) -> String + Sync {
     move |s| format!("OSIS_CUT_START={s} OSIS_CUT_SEEDS=1 cargo test -p osis-engine --lib -- --ignored --exact rotation::tests_cut::{test}")
 }
 
-/// One seed of `nothing_before_a_cut_reaches_its_holder_plain_spec_crypto_4`.
+/// One seed of `nothing_before_a_cut_reaches_its_holder_plain`.
 fn nothing_before_a_cut(seed: u64) {
     let read = BTreeSet::from(READ);
     let mut rng = super::tests::Rng(seed.wrapping_mul(0x9e37_79b9).wrapping_add(7));
@@ -503,7 +503,7 @@ fn readd_holds(lp: &mut LocalPeer, g: Tid, m: Tid, read: &BTreeSet<Epoch>, gone:
 // M opens what M read before its removal, never an epoch made knowing it (R's, A's next, B's),
 // and M's current epochs are the re-add's and after.
 #[test]
-fn readd_without_history_opens_what_it_read_before_spec_crypto_4() {
+fn readd_without_history_opens_what_it_read_before() {
     let (mut lp, g, tids, read, mut gone) = removed_member(false);
     let cut = cut_for(&mut lp, 0, g, tids[2], Role::Read);
     // the re-add's own boxes, before any tip add
@@ -521,7 +521,7 @@ fn readd_without_history_opens_what_it_read_before_spec_crypto_4() {
 // removal, re-adds M without history; B holds none of what M read before, so A, holding it,
 // boxes it to M (the tip add).
 #[test]
-fn readd_by_a_history_less_admin_opens_what_it_read_before_spec_crypto_4() {
+fn readd_by_a_history_less_admin_opens_what_it_read_before() {
     let (mut lp, g, tids, read, gone) = removed_member(true);
     lp.peers[1].engine.grant_with(&g, &tids[2], &grant(Role::Read), History::None).unwrap();
     lp.sync_all().unwrap();
@@ -534,7 +534,7 @@ fn readd_by_a_history_less_admin_opens_what_it_read_before_spec_crypto_4() {
 // later, holds the earlier epochs by the snapshots alone: it still comes to open every epoch,
 // and N still none before its cut.
 #[test]
-fn compacted_cut_keeps_its_floors_spec_crypto_4() {
+fn compacted_cut_keeps_its_floors() {
     let (mut lp, g, tids) = granted(4, &[(1, Role::Read)]);
     rot(&mut lp, 0, g);
     let cut = cut_for(&mut lp, 0, g, tids[2], Role::Read);
@@ -578,7 +578,7 @@ fn reaches_via(lp: &mut LocalPeer, i: usize, actors: &[Tid], g: Tid, x: Tid) -> 
 // `g` directly with history too, M's floor is the least over its paths: its own nodes count every
 // epoch current and it comes to open them all.
 #[test]
-fn cut_through_a_holder_spec_crypto_4() {
+fn cut_through_a_holder() {
     let (mut lp, g, tids) = granted(4, &[(1, Role::Read)]);
     let t = sealable_actor(&mut lp, 2);
     lp.peers[2].engine.grant(&t, &tids[3], &grant(Role::Read)).unwrap();
@@ -612,7 +612,7 @@ fn cut_through_a_holder_spec_crypto_4() {
 // then reads the fork's floor as raised, so none carries it (its history opens the past) into
 // an epoch N reads.
 #[test]
-fn forged_floor_on_a_fork_beside_the_cut_carries_nothing_spec_crypto_4() {
+fn forged_floor_on_a_fork_beside_the_cut_carries_nothing() {
     let (mut lp, g, tids) = two_admins(5);
     let cut = cut_for(&mut lp, 0, g, tids[3], Role::Read);
     lp.peers[0].engine.grant_with(&g, &tids[4], &grant(Role::Write), History::None).unwrap();
@@ -670,7 +670,7 @@ fn content(lp: &mut LocalPeer, i: usize, g: Tid) -> BTreeSet<String> {
 // the epoch before the removal is current at B with a floor below N's. B rotates over it only once
 // it holds the removal: its rotation would box M at an epoch made knowing M's removal.
 #[test]
-fn low_floor_waits_for_the_names_spec_crypto_4() {
+fn low_floor_waits_for_the_names() {
     let (mut lp, g, tids) = granted(4, &[(1, Role::Admin), (2, Role::Read)]);
     let read = read_epochs(&lp, g);
     let before = super::tests::commit_ids(&mut lp, 0);
@@ -700,7 +700,7 @@ fn edits_on(lp: &LocalPeer, i: usize, g: Tid) -> BTreeSet<osis_base::CommitId> {
 // T's commit from before it is neither wrapped nor sealed again there, and A owes T's state a
 // snapshot as `g`'s own.
 #[test]
-fn derived_thing_below_a_cut_keeps_its_floor_spec_crypto_4() {
+fn derived_thing_below_a_cut_keeps_its_floor() {
     let (mut lp, g, tids) = granted(2, &[]);
     let n = tids[1];
     let t = {
@@ -728,7 +728,7 @@ fn derived_thing_below_a_cut_keeps_its_floor_spec_crypto_4() {
 // 8 aspects, each written 3 or 30 times over (its state the same), costs the same commits and
 // bytes at the cut; one snapshot per aspect holding state, none for a signal.
 #[test]
-fn cut_state_cost_does_not_grow_with_history_spec_crypto_4() {
+fn cut_state_cost_does_not_grow_with_history() {
     let cost = |rounds: usize| {
         let (mut lp, g, tids) = granted(2, &[]);
         let n = tids[1];
@@ -766,7 +766,7 @@ fn own_snapshots(lp: &LocalPeer, i: usize) -> usize {
 // cut's snapshots, so it owes no snapshot of its own: it writes none, however its fetch is cut
 // into steps (the test writes owed snapshots after each, as a pass end would).
 #[test]
-fn late_bodies_a_cut_covers_owe_no_snapshot_spec_crypto_4() {
+fn late_bodies_a_cut_covers_owe_no_snapshot() {
     let (mut lp, g, tids) = granted(3, &[]);
     let mut logged = Logged::default();
     for r in 0..3 {
@@ -814,7 +814,7 @@ fn late_bodies_a_cut_covers_owe_no_snapshot_spec_crypto_4() {
 // before a cut reaches its holder through the cut's snapshot, which links the value's chunk
 // tree as written: the snapshot is a few hundred bytes and no chunk is encrypted again.
 #[test]
-fn cut_snapshot_of_a_large_value_reuses_its_chunks_spec_crypto_4() {
+fn cut_snapshot_of_a_large_value_reuses_its_chunks() {
     let (mut lp, g, tids) = granted(2, &[]);
     let n = tids[1];
     let ak = osis_base::Ak::new("x:b.0").unwrap();
@@ -843,7 +843,7 @@ static BIG: osis_schema::StaticSchema = osis_schema::StaticSchema::new("cutbig.o
 // value's tree reaches a lost chunk, so the floor clause does not hold it back; a chunk only a
 // replaced version reaches (history, kept) is never passed on, under the cut's epoch or any.
 #[test]
-fn a_repair_after_a_cut_passes_on_live_state_alone_spec_sync_store_1() {
+fn a_repair_after_a_cut_passes_on_live_state_alone() {
     let (mut lp, g, tids) = granted(2, &[]);
     let n = tids[1];
     let key: osis_schema::Aspect<osis_base::Value> = osis_schema::Aspect::new("k:b.0", &BIG);
@@ -910,7 +910,7 @@ fn keys(v: &[&str]) -> BTreeSet<String> {
 // delta covered by it, so past that expiry B still reads "x": a forged expiry drops no value
 // early at an honest node holding the value's own delta. Fails with expiring snapshots covering.
 #[test]
-fn forged_expiring_snapshot_ends_no_lasting_value_spec_commits_5() {
+fn forged_expiring_snapshot_ends_no_lasting_value() {
     let (mut lp, g, _) = granted(3, &[(1, Role::Write), (2, Role::Read)]);
     put(&mut lp, 0, g, "x");
     lp.sync_all().unwrap();
@@ -944,7 +944,7 @@ fn forged_expiring_snapshot_ends_no_lasting_value_spec_commits_5() {
 // cover lasts as long as what it covers, spec/commits.md §5 Covered). Fails with expiring snapshots covering nothing (the
 // cuts' snapshots pile up until "e" ends).
 #[test]
-fn each_cut_replaces_the_last_cuts_expiring_snapshots_spec_commits_5() {
+fn each_cut_replaces_the_last_cuts_expiring_snapshots() {
     let (mut lp, g, tids) = granted(3, &[]);
     let ak = osis_base::Ak::new("x:m.0").unwrap();
     let t = lp.peers[0].engine.now().0 + 100_000;
@@ -992,7 +992,7 @@ fn read_now(lp: &mut LocalPeer, i: usize, g: Tid) -> Option<osis_base::Value> {
 // T2. Fails with each snapshot cut from the state as it reads now (past T1 N reads neither "k"
 // nor "v").
 #[test]
-fn cut_holder_reads_what_expiring_writes_superseded_once_they_end_spec_crdt_8() {
+fn cut_holder_reads_what_expiring_writes_superseded_once_they_end() {
     use osis_base::Value as V;
     use osis_crdt::Op;
     let (mut lp, g, tids) = granted(3, &[(1, Role::Read)]);
@@ -1041,7 +1041,7 @@ fn cut_holder_reads_what_expiring_writes_superseded_once_they_end_spec_crdt_8() 
 // valued in R2's own snapshot, and with an expiring snapshot's values kept past its expiry.
 #[test]
 #[ignore = "property"]
-fn expiring_snapshots_read_alike_whatever_arrives_and_is_covered_plain_spec_crdt_8() {
+fn expiring_snapshots_read_alike_whatever_arrives_and_is_covered_plain() {
     let (m_ak, r_ak) = (osis_base::Ak::new("x:m.0").unwrap(), osis_base::Ak::new("x:r.0").unwrap());
     let (mut compared, mut dropped, mut ended) = (0, 0, 0);
     for seed in 1..=10u64 {

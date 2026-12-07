@@ -632,7 +632,7 @@ fn crdt_equals_model_large() {
 /// the record holding the creation: its snapshot implies that position write again (§3.3 rule 5),
 /// and both decoders take it back to the state, the creation held (§5.6, §5.7).
 #[test]
-fn implied_creation_pos_decodes_back_spec_3_3() {
+fn implied_creation_pos_decodes_back() {
     use crate::fragment::{Eid, Entry, Map, Meta};
     use crate::seq::{Anchor, Seq, SeqElem};
     use crate::stamp::Stamp;
@@ -672,7 +672,7 @@ fn implied_creation_pos_decodes_back_spec_3_3() {
 /// element's top-2 when the join cuts the creation as a losing copy's, an order-dependent join)
 /// is bad input to both decoders; stamped otherwise it decodes.
 #[test]
-fn a_write_stamped_with_its_embedded_chars_register_dot_is_bad_input_spec_3_3() {
+fn a_write_stamped_with_its_embedded_chars_register_dot_is_bad_input() {
     use crdt_model::state::{Anchor as MAnchor, Composite, Content, SeqElem as MSeqElem};
     use crdt_model::stamp::Stamp as MStamp;
     let d = MDot { source: MSource::session(1, 0), ctr: 3 };
@@ -764,7 +764,7 @@ fn chain_case(ty: &Ty, upto: u64, interleaved: bool) -> Case {
 /// delete, a move and a reset between their creations, for a text and lists of registers and
 /// structs, all or the first few expiring.
 #[test]
-fn value_less_ranges_equal_model_spec_5_7() {
+fn value_less_ranges_equal_model() {
     for (i, ty) in [Ty::Text, Ty::List(Box::new(Ty::Register)), Ty::List(Box::new(inner()))].iter().enumerate() {
         for upto in [3, u64::MAX] {
             for interleaved in [false, true] {

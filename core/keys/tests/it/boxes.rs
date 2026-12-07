@@ -294,7 +294,7 @@ fn reading_only_through_history() {
 // may-grant holder, pending or applied) is ignored on sight, before or after the genuine box: the
 // genuine secret is held either way.
 #[test]
-fn lying_box_ignored_in_either_order_spec_crypto_4() {
+fn lying_box_ignored_in_either_order() {
     let mut f = forked();
     let (g, ge) = (tid(5), fixed_epochs(0x50));
     let kem = osis_crypto::role_kem(ge.read.secret(&ep(1, 0x50)).unwrap());
@@ -320,7 +320,7 @@ fn lying_box_ignored_in_either_order_spec_crypto_4() {
 // `MAX_READING_PER_AUTHOR` per author and `MAX_READING` per role; a second source of one adds
 // no epoch; a source commit that applies or is dropped takes its secrets with it.
 #[test]
-fn reading_epochs_bounded_spec_crypto_4() {
+fn reading_epochs_bounded() {
     let a = osis_base::Tid::from_bytes([1; 15]);
     let at = |n: u64, b: u8| {
         let s = Secret32::from_bytes([b; 32]);
@@ -356,7 +356,7 @@ fn reading_epochs_bounded_spec_crypto_4() {
 // spec/crypto.md §4: authors whose chain the node does not hold share one budget (throwaway
 // identities gain nothing); a source counts by its author as the view holds it now.
 #[test]
-fn chainless_authors_share_one_budget_spec_crypto_4() {
+fn chainless_authors_share_one_budget() {
     let a = osis_base::Tid::from_bytes([1; 15]);
     let by = |author: u8, n: u8| osis_keys::Unchecked { author: osis_base::Tid::from_bytes([author; 15]), commit: osis_base::CommitId([n; 32]) };
     let add = |v: &mut ActorEpochs, from: osis_keys::Unchecked, n: u8| {
@@ -382,7 +382,7 @@ fn chainless_authors_share_one_budget_spec_crypto_4() {
 // may-grant holder's put next to the genuine one); a newer garbage entry wins the merged read, so
 // readers try each entry and still open the older epochs.
 #[test]
-fn history_alternatives_tried_spec_crypto_4() {
+fn history_alternatives_tried() {
     let mut f = forked();
     let (g, ge, s) = f.grant_reader();
     let older: Vec<_> = f.view.read.held().map(|x| x.0).filter(|e| !f.forks.contains(e)).collect();
@@ -427,7 +427,7 @@ fn poisoned(f: &mut Forked) -> (osis_base::Tid, ActorEpochs, Secrets, osis_keys:
 // secret whatever the order of arrival or of the entries; what the lie lists is a planted
 // epoch: never established, so never encrypted under or put in a history box.
 #[test]
-fn history_box_poison_refused_spec_crypto_4() {
+fn history_box_poison_refused() {
     let mut f = forked();
     let (g, ge, s, alts, older, planted) = poisoned(&mut f);
     let opener = Opener { holder: g, epochs: &ge };
@@ -468,7 +468,7 @@ fn decaps(f: impl FnOnce()) -> u64 {
 // again at each retry); a box at an epoch not held, or held for reading from another source or
 // none, is, and one that does not open there is reported.
 #[test]
-fn a_held_epochs_box_is_not_opened_again_spec_crypto_4() {
+fn a_held_epochs_box_is_not_opened_again() {
     let mut f = forked();
     let (g, ge, s) = f.grant_reader();
     let opener = Opener { holder: g, epochs: &ge };
@@ -511,7 +511,7 @@ fn a_held_epochs_box_is_not_opened_again_spec_crypto_4() {
 // opening every box of G three times derives one key pair per keyset they are sealed to, at
 // the first open
 #[test]
-fn opens_derive_each_held_key_pair_once_spec_crypto_3() {
+fn opens_derive_each_held_key_pair_once() {
     let mut f = forked();
     let (g, granted, s) = f.grant_reader();
     // G's secrets held afresh: the grant derived the key pairs of `granted`'s

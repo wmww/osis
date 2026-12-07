@@ -125,7 +125,7 @@ fn cost(n: usize) -> Cost {
 // run's order.)
 #[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): untraced since randomize went (first.rs:124, the minting node fetched from the reader 1 times at n, 2 at 5n)"]
 #[test]
-fn a_new_reader_logs_no_copy_of_what_its_source_holds_spec_sync_judgement_3() {
+fn a_new_reader_logs_no_copy_of_what_its_source_holds() {
     let (small, large) = (cost(N), cost(LARGE));
     let (asked, answered) = ((small.sent(0, 2, "Fetch"), large.sent(0, 2, "Fetch")), (small.fetched.get(&(2, 0)).map_or(0, |m| m.len()), large.fetched.get(&(2, 0)).map_or(0, |m| m.len())));
     assert!(asked.1.0 <= asked.0.0, "the minting node fetched from the reader {} times at n, {} at 5n", asked.0.0, asked.1.0);
@@ -142,7 +142,7 @@ fn a_new_reader_logs_no_copy_of_what_its_source_holds_spec_sync_judgement_3() {
 // and the first sync takes two Fetch round trips fewer (133 deliveries).
 #[test]
 #[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): 122 deliveries at 2 members, 178 at 5 (first.rs:140; the spec's Joining gives one Offer and one Pull for the members): per member about 6 Heads (Error answers: asked of peers not holding the unit), 27 Units frames, 4 Wants and a Found, 2.7 Pulls, as each member's unit comes to be held one at a time (wanted, found, then read)"]
-fn a_first_sync_of_n_units_takes_the_same_round_trips_spec_sync_streams_4() {
+fn a_first_sync_of_n_units_takes_the_same_round_trips() {
     const MEMBERS: u64 = (LARGE - 2) as u64;
     let (small, large) = (cost(2), cost(LARGE));
     assert!(large.deliveries <= small.deliveries + 2 * MEMBERS, "{} deliveries at 2 members, {} at {LARGE}", small.deliveries, large.deliveries);
@@ -167,7 +167,7 @@ fn again(fetches: &Fetches) -> Vec<(&BlobId, &Vec<Option<Holding>>)> {
 // copy counts only while held, spec/permissions.md §4): what the minting node fetches back and
 // drops is the next tests' and `a_new_reader_logs_no_copy_of_what_its_source_holds_*`.
 #[test]
-fn a_blob_is_fetched_once_per_holding_whatever_units_carry_it_spec_sync_streams_4() {
+fn a_blob_is_fetched_once_per_holding_whatever_units_carry_it() {
     let large = cost(LARGE);
     for ((a, b), blobs) in &large.fetched {
         let again: Vec<_> = again(blobs).into_iter().filter(|(x, _)| large.carriers.contains_key(&(*b, **x))).collect();
@@ -185,7 +185,7 @@ fn a_blob_is_fetched_once_per_holding_whatever_units_carry_it_spec_sync_streams_
 // (spec/sync-judgement.md §6 Read and unread move: a raise pulls S anew) and as many at 5n members
 // as at n.
 #[test]
-fn what_a_reader_fetches_and_drops_does_not_grow_spec_permissions_4() {
+fn what_a_reader_fetches_and_drops_does_not_grow() {
     let (small, large) = (cost(N), cost(LARGE));
     let count = |c: &Cost| c.unkept.values().flatten().filter(|b| !c.lost.contains(b)).count();
     assert!(count(&large) <= count(&small), "fetched and not kept: {:?} at n, {:?} at 5n", small.unkept, large.unkept);
@@ -202,7 +202,7 @@ fn what_a_reader_fetches_and_drops_does_not_grow_spec_permissions_4() {
 // held back for one (streams::ephemeral_entries_wait_for_a_log_position builds that case on a
 // bare store): the minting node, the node keeping the closure unread and the new reader alike.
 #[test]
-fn a_node_holding_an_entry_of_s_has_its_head_logged_spec_sync_streams_4() {
+fn a_node_holding_an_entry_of_s_has_its_head_logged() {
     let c = cost(N);
     for (i, (held, missing)) in c.heads.iter().enumerate() {
         assert!(*held > 0, "node {i} holds entries");
@@ -252,7 +252,7 @@ fn must_hold_logged(w: &mut World, s: &osis_engine::sync::Unit) -> bool {
 // `PASS_WAIT_MS`, is reached (as at a pass begun late in a run, after a failed step restarted the
 // node); quiet waits it out, so every must-hold body is logged (`World::run`'s quiet check).
 #[test]
-fn a_log_waits_out_its_pass_spec_sync_judgement_3() {
+fn a_log_waits_out_its_pass() {
     let (mut w, t) = cut_off();
     let s = named_then_cut(&mut w, t);
     w.horizon_ms = osis_proto::limits::PASS_WAIT_MS / 2;
@@ -266,7 +266,7 @@ fn a_log_waits_out_its_pass_spec_sync_judgement_3() {
 // every quarter of `PASS_WAIT_MS`; the pass ends `PASS_WAIT_MS` after it first began all the same,
 // and the bodies are logged. Fails with a pass's wait counted from each start.
 #[test]
-fn restarts_hold_no_pass_past_its_wait_spec_sync_status_1() {
+fn restarts_hold_no_pass_past_its_wait() {
     use osis_proto::limits::PASS_WAIT_MS;
     let (mut w, t) = cut_off();
     let s = named_then_cut(&mut w, t);

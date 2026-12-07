@@ -23,24 +23,24 @@ Default tests against Scale and Cost goals above: each runs one operation at a s
 - A collection of two or more elements pages above 3 KB of its own (notes/engine-paged.md): a check keeps n and 10n on one side of that (or both paged), or a count that is zero unpaged fails `linear` at 10n.
 - Engine checks (core/engine/tests/it/scale.rs) run on `osis_engine::local_peer`: a few peers, packages delivered by hand, a peer's `restart` for a new session. Their wall time is mostly debug checks (O(state) each, uncounted); cut a check's cost by its n, never by its 10x.
 
-Engine checks live in core/engine/tests/it/scale.rs (`scale::*`), one per property, named for its shape (`_is_flat`, `_is_linear`, `_spec_*` for the rule): map and set edits, text by index, roster removal (a rotation commit about 2.9 KB per remaining holder, budget 3000 B), purge on replace, late deltas and deaths, validity flips, snapshots, addenda, the path wait, purge requests, grants and open, long aspects, role history, history settings, expiry, chunk drops, an account's pairing, node removal and per-unit evidence (`account_nodes`: n and 10n nodes; notes/thing-cost.md, Accounts at n and 10n nodes). Elsewhere:
+Engine checks live in core/engine/tests/it/scale.rs (`scale::*`), one per property, named for its shape (`_is_flat`, `_is_linear`, or the rule): map and set edits, text by index, roster removal (a rotation commit about 2.9 KB per remaining holder, budget 3000 B), purge on replace, late deltas and deaths, validity flips, snapshots, addenda, the path wait, purge requests, grants and open, long aspects, role history, history settings, expiry, chunk drops, an account's pairing, node removal and per-unit evidence (`account_nodes`: n and 10n nodes; notes/thing-cost.md, Accounts at n and 10n nodes). Elsewhere:
 
 | property | test |
 |---|---|
-| `covered` per body | engine `decoded::tests::cover_judgments_read_the_bodys_pages_spec_commits_5` |
-| large value edits | engine `write::large_edit_reuses_chunks_spec_sync_1` |
+| `covered` per body | engine `decoded::tests::cover_judgments_read_the_bodys_pages` |
+| large value edits | engine `write::large_edit_reuses_chunks` |
 | the walk | perm `paths::counts` (notes/perm-paths.md, Cost shapes; left: issues/perm-eval-cost.md) |
 | map edit in store tables | store `paged::table_edit_is_flat` |
 | paged snapshot rewrite | bench `scale::big_map_snapshot_rewrite` |
 | held-writes edit below a deep path | crdt `row_pages::tests::deep_edit_is_flat` |
-| text joins at the crdt | crdt `small_joins_follow_cached_placement_spec_6` |
+| text joins at the crdt | crdt `small_joins_follow_cached_placement` |
 | large value read | osis `scale::large_value_read_work_is_linear` |
 | one commit on many things | osis `commits::changes_on_as_many_things` |
 
 `scale::text_edits_are_flat` is by hand (minutes in a debug build).
 
 ## Sync scale checks
-osis-sync's checks (core/sync/tests/it) count module work (`Work` counters, store rows) at n and 10n: `driver::dial_work_follows_change_spec_sync_opens_1`; `opens::a_credential_change_costs_the_same_at_n_and_10n_spec_sync_opens_6`, `a_credential_change_costs_per_connection_not_per_unit_spec_sync_opens_6`, `a_reconnect_costs_the_same_at_n_and_10n_spec_sync_opens_3`; `read::work_follows_change`, `work_follows_sources`; `status::work_follows_change`; `store::log_reads_cost_what_they_return_spec_sync_streams_3`, `removal_and_expiry_cost_alike_at_any_size_spec_sync_store_5`; `streams::push_work_follows_the_events_not_the_log_spec_sync_streams_4`, `a_reconnect_after_a_restart_costs_the_same_at_10n_spec_sync_streams_4`.
+osis-sync's checks (core/sync/tests/it) count module work (`Work` counters, store rows) at n and 10n: `driver::dial_work_follows_change`; `opens::a_credential_change_costs_the_same_at_n_and_10n`, `a_credential_change_costs_per_connection_not_per_unit`, `a_reconnect_costs_the_same_at_n_and_10n`; `read::work_follows_change`, `work_follows_sources`; `status::work_follows_change`; `store::log_reads_cost_what_they_return`, `removal_and_expiry_cost_alike_at_any_size`; `streams::push_work_follows_the_events_not_the_log`, `a_reconnect_after_a_restart_costs_the_same_at_10n`.
 
 **Checks to restore**: sync-shaped counts with no test yet (issues/sync-tests-owed.md; drop an item when its test lands):
 - a write's judgement flat in history at writer and reader, whatever the sources;

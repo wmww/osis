@@ -23,7 +23,7 @@ fn alice_knows_bob() -> (osis::Osis, osis::Osis) {
 // moving its role keeps it. `retain_copy` without an `until` is refused.
 // spec: spec/permissions.md §3
 #[test]
-fn a_timed_grant_keeps_the_retain_it_was_written_with_spec_permissions_3() {
+fn a_timed_grant_keeps_the_retain_it_was_written_with() {
     let (alice, bob) = alice_knows_bob();
     let b = bob.author();
     let g = alice.commit_with(|w| w.create_held()).unwrap();
@@ -80,7 +80,7 @@ fn grant_never_lowers_and_set_role_writes_only_changes() {
 // holder (a relay, `chat relay`) is a plain removal, whatever it or the thing's default says.
 // spec: spec/permissions.md §3
 #[test]
-fn a_sync_holder_is_removed_whatever_retain_says_spec_permissions_3() {
+fn a_sync_holder_is_removed_whatever_retain_says() {
     let (alice, bob) = alice_knows_bob();
     let b = bob.author();
     let g = alice.commit_with(|w| w.create_held()).unwrap();
@@ -162,7 +162,7 @@ fn leave_ends_only_own_ways_and_refuses_before_writing() {
 // (admins only) a writer purges none, not even its own; one written `author_or_admin` it purges.
 // A superseded write forgotten is an unknown commit (`Invalid`), as one never received.
 #[test]
-fn purge_without_the_right_is_refused_spec_permissions_6() {
+fn purge_without_the_right_is_refused() {
     let (alice, bob) = alice_knows_bob();
     let g = alice.commit_with(|w| w.create_held()).unwrap();
     crate::common::grant_shown(&alice, g, bob.author(), Role::Write, Default::default()).unwrap();
@@ -202,7 +202,7 @@ fn purge_without_the_right_is_refused_spec_permissions_6() {
 // the sides are read from the one told. A dispute's id reads back from its text; a side of
 // another kind is `Invalid`.
 #[test]
-fn disputes_listed_told_and_chosen_spec_permissions_5_1() {
+fn disputes_listed_told_and_chosen() {
     let (a, b, c) = (db(1), db(2), db(3));
     deliver(&b, &a);
     deliver(&c, &a);
@@ -251,7 +251,7 @@ fn disputes_listed_told_and_chosen_spec_permissions_5_1() {
 // which he reaches through organization H, and his own thing O, and mints a thing with admin G. Carol, who reads
 // both G and O, and Alice, who reads G alone, each read what that commit wrote on what they read.
 #[test]
-fn the_owners_rule_one_write_through_different_actors_is_one_commit_spec_wire_4() {
+fn the_owners_rule_one_write_through_different_actors_is_one_commit() {
     let (alice, bob, carol) = (db(1), db(2), db(3));
     let all = [&alice, &bob, &carol];
     mesh(&all);
@@ -299,7 +299,7 @@ fn the_owners_rule_one_write_through_different_actors_is_one_commit_spec_wire_4(
 // minting rotates nothing of G, and a thing nobody shared stores nothing for keys: no role commit
 // and no `keys.0` or `secrets.0` from n mints to 10n.
 #[test]
-fn minting_under_a_thing_rotates_it_not_spec_crypto_4() {
+fn minting_under_a_thing_rotates_it_not() {
     use osis::internals::schema::core_types as ct;
     let (alice, bob) = (db(1), db(2));
     mesh(&[&alice, &bob]);
@@ -339,7 +339,7 @@ fn mesh(dbs: &[&osis::Osis]) {
 // G's, and M's to Bob. Once Carol reads M her watch on M's grants hears its roster, and hears it
 // hidden once she reads it no more.
 #[test]
-fn a_parents_reader_sees_no_roster_of_its_member_org_spec_crypto_4() {
+fn a_parents_reader_sees_no_roster_of_its_member_org() {
     let (alice, bob, carol, erin) = (db(1), db(2), db(3), db(4));
     let all = [&alice, &bob, &carol, &erin];
     mesh(&all);
@@ -396,7 +396,7 @@ fn a_parents_reader_sees_no_roster_of_its_member_org_spec_crypto_4() {
 // removal, lowering, leave or `until` is `LeavesNoAdmin`, naming the thing, and changes nothing;
 // the same call with `leave_adminless` goes through, and the thing then has no admin.
 #[test]
-fn the_last_admin_is_refused_unless_meant_spec_perm_1() {
+fn the_last_admin_is_refused_unless_meant() {
     let alice = db(1);
     let mut w = alice.write();
     let t = w.create_held().unwrap();

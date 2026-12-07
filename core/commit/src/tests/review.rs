@@ -9,7 +9,7 @@ use std::mem::size_of;
 use osis_crypto::{link_hash, link_tree_hash};
 use osis_schema::{AspectDefaults, PurgeBy};
 
-// spec/wire.md §6, through `read_list` (tree.rs `reader_bounds_spec_wire_6` has the reader's
+// spec/wire.md §6, through `read_list` (tree.rs `reader_bounds` has the reader's
 // own bounds): a short chunk repeated (so not final) is bad input, one of CHUNK_MIN is not;
 // the output bound is exact.
 #[test]
@@ -41,7 +41,7 @@ fn list_reader_bounds() {
 // spec/commits.md §5 Destruction, §6: `created.0` is `admin` and no fixed retention, so its
 // commit may expire (with its record).
 #[test]
-fn created_may_expire_spec_commits_6() {
+fn created_may_expire() {
     let mut h = sample_header();
     h.aspects[0].ak = Ak::new("created.0").unwrap();
     h.aspects[0].purge_by = PurgeBy::Admin;
@@ -52,7 +52,7 @@ fn created_may_expire_spec_commits_6() {
 // spec/commits.md §2: a snapshot never carries `created.0` (one minting); `retention^.0` is
 // snapshotted like any aspect.
 #[test]
-fn snapshot_never_carries_record_spec_commits_2() {
+fn snapshot_never_carries_record() {
     let mut h = sample_header();
     let a = &mut h.aspects[0];
     a.ak = Ak::new("created.0").unwrap();
@@ -229,7 +229,7 @@ fn list_items_ascend_and_frontier_shape() {
 // spec/wire.md §4 field 12: an inline frontier is exactly `{0: set<32-byte ID>}` too; any other
 // value there is bad input (never a lowering without a frontier).
 #[test]
-fn an_inline_frontier_is_exact_spec_wire_4() {
+fn an_inline_frontier_is_exact() {
     let mut h = role_header("roles.0");
     h.frontier = Some(std::sync::Arc::from([CommitId([3; 32])]));
     let good = h.encode();

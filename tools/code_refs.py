@@ -8,7 +8,7 @@ Checked, in each inline backtick span (fenced blocks are sketches, not citations
       capitalised word (`Payloads`): the word occurs in code (Rust outside its comments, its
       literals included; any other repo file outside docs/ that is not Markdown, and spec/), is a
       repo file's name without its extension (a TLA model's .cfg), or is a test's name less its
-      `_spec_...` tail or its `_plain`/`_large`/`_exhaustive` size. A name only a comment keeps
+      `_plain`/`_large`/`_exhaustive` size. A name only a comment keeps
       fails. Skipped: a name starting or ending in `_`, shorter than 3, or beside `*`, `<`, `>`,
       `{`, `}`, `$`, `-`, `/` (a pattern, placeholder, flag or alternative); `a_{b,c}` names `a_b`
       and `a_c`.
@@ -49,8 +49,6 @@ PATHLIKE = re.compile(r"^(?:\./)?[A-Za-z0-9_-][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_.-]+
 # beside these a word is a pattern, a placeholder or a flag (`foo_*`, `<name>`, `--no-lan`, `X/Y`)
 GLOB = set("*<>{}$-/")
 BRACES = re.compile(r"(\w*)\{(\w+(?:,\w+)+)\}")
-# a test's name ends in the spec section it covers (tools/spec_map.py); a note may leave it out
-SPEC_TAIL = re.compile(r"_spec_\w*$")
 # a property runs as `_plain`, `_large` or `_exhaustive` tests (notes/testing.md); a note may name them at once
 SIZE_TAIL = re.compile(r"_(?:plain|large|exhaustive)$")
 OWNER = re.compile(r"\b([A-Z]\w*)::$")
@@ -272,7 +270,6 @@ def code_names(root, files):
                     n = max(doc)
                     docs[rel] = "\n".join(doc.get(i, "") for i in range(1, n + 1))
             words.update(WORD.findall(text))
-    words |= {SPEC_TAIL.sub("", w) for w in words if "_spec_" in w}
     words |= {SIZE_TAIL.sub("", w) for w in words if w.endswith(("_plain", "_large", "_exhaustive"))}
     # a file's name without its extension (a TLA model's .cfg, a script) is a name too
     words.update(os.path.splitext(os.path.basename(r))[0] for r in files)

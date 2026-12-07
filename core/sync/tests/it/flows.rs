@@ -16,7 +16,7 @@ use osis_engine::flows::Lowering;
 // ask, either alone enough), so node 2 reads a write under it.
 #[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): node 2 is never re-sealed at node 1's rotation (nodes 0 and 1 hold read epochs 1-4, current 4; node 2 holds 1-3), so it reads the write before"]
 #[test]
-fn a_raced_grant_is_resealed_at_a_complete_passs_end_spec_perm_3() {
+fn a_raced_grant_is_resealed_at_a_complete_passs_end() {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, check, world_of};
     let mut w = world_of(0, 4, 4);
@@ -37,7 +37,7 @@ fn a_raced_grant_is_resealed_at_a_complete_passs_end_spec_perm_3() {
 // quiet (fails, a storm, with one heard head per unit that each answer replaces: its claim keys
 // move at every answer, re-marking t on both connections).
 #[test]
-fn a_removed_reader_asking_two_sources_at_two_heads_goes_quiet_spec_sync_opens_4() {
+fn a_removed_reader_asking_two_sources_at_two_heads_goes_quiet() {
     use crate::harness::history::{Gives, three};
     let (mut w, t, _) = three(Gives::Reads, 1);
     let a2 = w.node(2).account.unwrap();
@@ -57,7 +57,7 @@ fn a_removed_reader_asking_two_sources_at_two_heads_goes_quiet_spec_sync_opens_4
 // another), all before its sync steps: one sync logs them all under S, in the order made. Enough writes that their commit IDs
 // do not sort in that order (asserted), so logging in ID order fails this.
 #[test]
-fn a_removal_is_logged_before_what_was_written_after_it_spec_sync_judgement_3() {
+fn a_removal_is_logged_before_what_was_written_after_it() {
     use crate::harness::history::{Gives, three};
     let (mut w, t, s) = three(Gives::Reads, 1);
     let s = Unit::kept(s);
@@ -92,7 +92,7 @@ fn a_removal_is_logged_before_what_was_written_after_it_spec_sync_judgement_3() 
 // (pairing): the third node is on D's roster and joins (`paired`), reading the rotation that
 // added the second.
 #[test]
-fn a_paired_node_pairs_another_spec_permissions_8() {
+fn a_paired_node_pairs_another() {
     let mut w = crate::harness::siblings();
     let n = w.pair(2);
     w.run();
@@ -104,7 +104,7 @@ fn a_paired_node_pairs_another_spec_permissions_8() {
 // history (told by a locator); node 1 holds t. Through only sync it reads t's current value, holds no body carrying
 // an earlier write of it, and reads what node 0 writes next.
 #[test]
-fn a_from_now_grantee_reads_the_current_state_and_no_earlier_write_spec_crypto_4() {
+fn a_from_now_grantee_reads_the_current_state_and_no_earlier_write() {
     use crate::harness::Step::*;
     use crate::harness::history::{value_ak, world_of};
     let mut w = world_of(0, 2, 2);
@@ -143,7 +143,7 @@ fn a_from_now_grantee_reads_the_current_state_and_no_earlier_write_spec_crypto_4
 // commit as they do (the reference), reading t.
 #[ignore = "untraced since delete keys went (flows.rs, history.rs:1388): node 1's sync set holds thing 0 as Some(Stub), the model None"]
 #[test]
-fn a_reader_joining_after_role_compaction_judges_alike_spec_commits_5() {
+fn a_reader_joining_after_role_compaction_judges_alike() {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, check, value_ak, world_of};
     let mut w = world_of(0, 4, 4);

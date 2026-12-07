@@ -58,7 +58,7 @@ fn dependent_of_d(lp: &mut LocalPeer) -> Tid {
 // t, held from D, destroyed, keeps its record and the request past the purge's floor while held;
 // its strong removed and released beside a live thing x, it keeps what x keeps.
 #[test]
-fn a_destroyed_thing_is_held_and_released_as_any_thing_spec_commits_5() {
+fn a_destroyed_thing_is_held_and_released_as_any_thing() {
     let (mut lp, _) = people(1);
     let (t, x) = (dependent_of_d(&mut lp), dependent_of_d(&mut lp));
     let q = purge(&mut lp, t);
@@ -85,7 +85,7 @@ fn a_destroyed_thing_is_held_and_released_as_any_thing_spec_commits_5() {
 // while u lives; u destroyed and released too, t keeps nothing once the pass ends (it lost its
 // last need), its chain topping at the node.
 #[test]
-fn a_thing_relying_on_a_destroyed_thing_keeps_its_record_spec_commits_5() {
+fn a_thing_relying_on_a_destroyed_thing_keeps_its_record() {
     let (mut lp, ps) = people(1);
     let t = actor_of(&mut lp, 0, ps[0]);
     let u = thing_of(&mut lp, 0, t);
@@ -115,7 +115,7 @@ fn a_thing_relying_on_a_destroyed_thing_keeps_its_record_spec_commits_5() {
 // its own `ts`, none held), then destroyed: the destruction drops no part there, yet the aspect
 // is forgotten and no row of it stays (`Engine::check_index`: the rows as the held set dates them).
 #[test]
-fn a_destruction_after_a_purge_by_author_leaves_no_row_spec_commits_5() {
+fn a_destruction_after_a_purge_by_author_leaves_no_row() {
     let (mut lp, ps) = people(1);
     let t = thing_of(&mut lp, 0, ps[0]);
     let e = &mut lp.peers[0].engine;

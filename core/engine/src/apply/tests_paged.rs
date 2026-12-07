@@ -391,7 +391,7 @@ fn differential(seed: u64, steps: u64, stored_each: bool) -> BTreeMap<&'static s
 
 #[test]
 #[ignore = "property"]
-fn paged_apply_matches_whole_plain_spec_crdt_8() {
+fn paged_apply_matches_whole_plain() {
     let c = differential(0, 14, false);
     // the history reached what it is for: paged deltas streamed, a reset joined by pages, a
     // commit waiting for its pages
@@ -400,10 +400,10 @@ fn paged_apply_matches_whole_plain_spec_crdt_8() {
 
 #[test]
 #[ignore = "property"]
-fn paged_apply_matches_whole_large_spec_crdt_8() {
+fn paged_apply_matches_whole_large() {
     let seeds = osis_base::testenv::Seeds::from_env("OSIS_PAGED_APPLY_START", "OSIS_PAGED_APPLY_SEEDS", osis_base::testenv::large(1..25));
-    let replay = |s: u64| format!("OSIS_PAGED_APPLY_START={s} OSIS_PAGED_APPLY_SEEDS=1 cargo test -p osis-engine --lib -- --ignored --exact apply::tests_paged::paged_apply_matches_whole_large_spec_crdt_8");
-    seeds.run("apply::tests_paged::paged_apply_matches_whole_large_spec_crdt_8", replay, |seed| differential(seed, 30, true));
+    let replay = |s: u64| format!("OSIS_PAGED_APPLY_START={s} OSIS_PAGED_APPLY_SEEDS=1 cargo test -p osis-engine --lib -- --ignored --exact apply::tests_paged::paged_apply_matches_whole_large");
+    seeds.run("apply::tests_paged::paged_apply_matches_whole_large", replay, |seed| differential(seed, 30, true));
 }
 
 /// Runs `script` in a world applying page by page and in one applying whole, then compares
@@ -464,7 +464,7 @@ fn packages(w: &mut World, from: usize, ids: &[CommitId]) -> Vec<Package> {
 /// replaces the map (a root reset) and snapshots it; node 3 gets the snapshot alone: its
 /// skeleton's reset prunes the paged state a page at a time, the old writes dying there.
 #[test]
-fn snapshot_root_reset_prunes_pages_spec_crdt_8() {
+fn snapshot_root_reset_prunes_pages() {
     let (c, _) = both(|w| {
         let (t, a) = (w.t, aks()[0].clone());
         let fill = w.commit(0, |m| { m.set(t, &a, &fat_map(ENTRIES, 0)).unwrap(); });
@@ -509,7 +509,7 @@ fn wire_depth(w: &mut World, n: usize, c: &CommitId, ai: usize) -> usize {
 /// 0 and delivered alone to node 3, which applies it page by page as the whole world does (the
 /// same states, outcomes and judgments), and reads it whole and at single entries as node 0 does.
 #[test]
-fn deep_link_tree_compacts_syncs_and_reads_spec_crdt_8() {
+fn deep_link_tree_compacts_syncs_and_reads() {
     let small = osis_crdt::PageParams { target: 400, cut: osis_base::ChunkParams { min: 32, max: 160, mask_bits: 5 }, fanout: 3, ..osis_crdt::PageParams::FORMAT };
     let _pages = osis_crdt::PageParams::set_test(Some(small));
     let a = aks()[0].clone();
@@ -544,7 +544,7 @@ fn deep_link_tree_compacts_syncs_and_reads_spec_crdt_8() {
 /// getting the snapshot alone (its table pages reached by sync's walk like any page), applies it
 /// and reads what node 0 reads.
 #[test]
-fn paged_root_tables_compact_sync_and_read_spec_crdt_8() {
+fn paged_root_tables_compact_sync_and_read() {
     let small = osis_crdt::PageParams { target: 400, cut: osis_base::ChunkParams { min: 32, max: 160, mask_bits: 5 }, fanout: 3, ..osis_crdt::PageParams::FORMAT };
     let _pages = osis_crdt::PageParams::set_test(Some(small));
     let (lp, t) = build(0);
@@ -568,7 +568,7 @@ fn paged_root_tables_compact_sync_and_read_spec_crdt_8() {
 /// replaced fill leaves history, and the snapshot's apply judged what it killed as a whole join
 /// does, so the same is told whether the reset joined by pages or whole (notes/engine-paged.md).
 #[test]
-fn leaving_told_alike_paged_or_whole_spec_commits_5() {
+fn leaving_told_alike_paged_or_whole() {
     let told = |whole: bool| {
         let mut w = world(whole);
         let (t, a) = (w.t, aks()[0].clone());
@@ -596,7 +596,7 @@ fn leaving_told_alike_paged_or_whole_spec_commits_5() {
 /// in another (past the last entry): the fill is told leaving at the same time whether the
 /// snapshot joined in pieces or whole, though the piece killing it does not reach the later write.
 #[test]
-fn leaving_told_alike_paged_or_whole_later_write_elsewhere_spec_commits_5() {
+fn leaving_told_alike_paged_or_whole_later_write_elsewhere() {
     let entry = |k: u64, g: u64| PathOp { path: vec![PathSeg::Key(Value::Int(k as i64))], op: Op::Set(fat(k, g)) };
     let told = |whole: bool| {
         let mut w = world(whole);
@@ -641,7 +641,7 @@ fn leaving_told_alike_paged_or_whole_later_write_elsewhere_spec_commits_5() {
 /// later entry, which a whole join's reach takes in (the records of key `big`) and a piece's
 /// does not.
 #[test]
-fn rekill_dated_by_its_superseder_paged_or_whole_spec_commits_5() {
+fn rekill_dated_by_its_superseder_paged_or_whole() {
     let told = |whole: bool| {
         let mut w = world(whole);
         let (t, a) = (w.t, aks()[1].clone());
@@ -708,7 +708,7 @@ fn heard_on(w: &mut World, a: &Ak) -> std::collections::BTreeSet<CommitId> {
 /// took the first entry's keyed record, and with it key `k`, out of the records it reaches
 /// (`Fragment::reach_after`).
 #[test]
-fn removal_of_one_entry_of_a_key_kills_it_alone_spec_commits_5() {
+fn removal_of_one_entry_of_a_key_kills_it_alone() {
     let key = || Value::Str("k".into());
     for whole in [false, true] {
         let mut w = world(whole);
@@ -740,7 +740,7 @@ fn removal_of_one_entry_of_a_key_kills_it_alone_spec_commits_5() {
 /// told leaving history an hour after it, never earlier and alike in either order (its row is
 /// its replaced-at: notes/engine-retention-dating.md Rows).
 #[test]
-fn overwrites_in_either_order_never_tell_early_spec_commits_5() {
+fn overwrites_in_either_order_never_tell_early() {
     let at = |first_later: bool| {
         let mut w = world(false);
         let (t, a) = (w.t, aks()[0].clone());
@@ -788,7 +788,7 @@ fn overwrites_in_either_order_never_tell_early_spec_commits_5() {
 /// after replaced) until an hour after the overwrite, joined in pieces or whole: a kill dates
 /// by what superseded the dying write, never by the writes the snapshot only carries.
 #[test]
-fn killed_fill_leaves_an_hour_after_its_overwrite_spec_commits_5() {
+fn killed_fill_leaves_an_hour_after_its_overwrite() {
     for whole in [false, true] {
         let mut w = world(whole);
         let (t, a) = (w.t, aks()[0].clone());
@@ -815,7 +815,7 @@ fn killed_fill_leaves_an_hour_after_its_overwrite_spec_commits_5() {
 /// into a node holding that map paged: the second wire page joins state pages the first
 /// loaded, wrote and dropped.
 #[test]
-fn paged_and_unpaged_parts_spec_crdt_8() {
+fn paged_and_unpaged_parts() {
     let (c, _) = both(|w| {
         let (t, aks) = (w.t, aks());
         let first = w.commit(1, |m| { m.set(t, &aks[1], &fixed_fill(1, 0)).unwrap(); });
@@ -834,7 +834,7 @@ fn paged_and_unpaged_parts_spec_crdt_8() {
 /// 1's session to its counter 2. Applied whole, the part must stand as an own replace too: each
 /// world makes every decision of a part's apply but the join itself in one place (`join_part`).
 #[test]
-fn own_replace_passes_hole_whole_or_paged_spec_crdt_8() {
+fn own_replace_passes_hole_whole_or_paged() {
     let script = |w: &mut World| {
         let (t, reg) = (w.t, aks()[3].clone());
         w.commit(3, |m| { m.set(t, &reg, &Value::Int(0)).unwrap(); });
@@ -863,7 +863,7 @@ fn own_replace_passes_hole_whole_or_paged_spec_crdt_8() {
 /// cache does (`seen` reloads), applied by pieces and whole: the fill paged itself (its pages
 /// carry the creation), and small as a replace (a root reset: `join_reset`).
 #[test]
-fn entry_creation_after_its_paged_content_spec_crdt_5_6() {
+fn entry_creation_after_its_paged_content() {
     for replace in [false, true] {
         let (c, _) = both(|w| {
             let (t, a) = (w.t, aks()[1].clone());
@@ -1009,7 +1009,7 @@ impl osis_crdt::PageSink for Reframing<'_> {
 /// its pages expire or are ephemeral while the commit neither expires nor is; framed for the
 /// delta it applies. Who writes each input: the snapshot's writer, its pages and their links.
 #[test]
-fn page_not_framed_for_its_delta_is_bad_spec_commits_4() {
+fn page_not_framed_for_its_delta_is_bad() {
     use osis_commit::{Form, Kind, writer_ctx};
     let a = aks()[0].clone();
     let expiry = |f: &mut osis_blob::Framing| f.expiry = Some(osis_base::Time(u64::MAX >> 2));
@@ -1104,7 +1104,7 @@ fn unknown_encoding(p: &mut Vec<u8>) {
 /// `MAX_PAGE_ITEMS` items as a durable one's does: a received memory snapshot whose page holds
 /// more (a string of that many bytes) is bad input at the engine, refused before it is decoded.
 #[test]
-fn ephemeral_page_past_items_refused_spec_crdt_8() {
+fn ephemeral_page_past_items_refused() {
     let mut w = world(false);
     let ak = Ak::new("t:big+.0").unwrap();
     // after the writer's grant: a snapshot stamped at its ms is ordered before it and waits
@@ -1127,7 +1127,7 @@ fn ephemeral_page_past_items_refused_spec_crdt_8() {
 /// its walk reaches (pages, value roots) only once its author's signature checks: a false one is bad input at
 /// once, nothing kept waiting (charged against the unit's cap); a true one waits undecoded.
 #[test]
-fn memory_commit_waits_only_signed_spec_sync_9() {
+fn memory_commit_waits_only_signed() {
     let mut w = world(false);
     let ak = Ak::new("t:big+.0").unwrap();
     let now = osis_base::Ts::make(w.lp.peers[0].engine.now(), 0).unwrap();
@@ -1150,7 +1150,7 @@ fn memory_commit_waits_only_signed_spec_sync_9() {
 /// refused, parked or pend exactly as when decoded whole, with the same error; a sound one
 /// applies the same.
 #[test]
-fn hostile_paged_snapshots_match_whole_spec_crdt_8() {
+fn hostile_paged_snapshots_match_whole() {
     let a = aks()[0].clone();
     let none: &dyn Fn(usize, &mut Vec<u8>) = &|_, _| {};
     let last_page: &dyn Fn(usize, &mut Vec<u8>) = &|i, p| {
@@ -1197,7 +1197,7 @@ fn hostile_paged_snapshots_match_whole_spec_crdt_8() {
 /// exactly as whole (the copy order, spec/crdt.md §4.1, deaths; nothing compared with the held
 /// delta, so no rebuild), with a carried write stamped late refused the same.
 #[test]
-fn paged_snapshot_differing_copies_match_whole_spec_perm_5_2() {
+fn paged_snapshot_differing_copies_match_whole() {
     let a = aks()[0].clone();
     // (name, how many of node 1's entries the snapshot changes from the end, a late write)
     for (name, changed, late) in [("faithful", 0u64, false), ("differs in the last entries", 5, false), ("differs, late", 5, true)] {
@@ -1238,7 +1238,7 @@ fn paged_snapshot_differing_copies_match_whole_spec_perm_5_2() {
 /// gets the three in several orders, the fill invalid on arrival joining and un-merging a page
 /// at a time (earlier pages already written and dropped) or turning invalid once applied.
 #[test]
-fn invalid_paged_delta_unmerges_per_piece_spec_perm_5_2() {
+fn invalid_paged_delta_unmerges_per_piece() {
     let mix = aks()[1].clone();
     // applied, then turned invalid (the in-place un-merge of a state whose pages were dropped);
     // invalid on arrival
@@ -1268,7 +1268,7 @@ fn invalid_paged_delta_unmerges_per_piece_spec_perm_5_2() {
 /// nothing: the state reads as before, a reopen finds the backend's rows as before, and the
 /// commit applies afterwards as on a node that never failed.
 #[test]
-fn failed_streamed_apply_leaves_nothing_spec_commits_4() {
+fn failed_streamed_apply_leaves_nothing() {
     let (big, set) = (aks()[0].clone(), aks()[2].clone());
     let mut w = world(false);
     let t = w.t;
@@ -1320,7 +1320,7 @@ fn failed_streamed_apply_leaves_nothing_spec_commits_4() {
 /// loaded for it still give the entry's creation, kept in the set's path only (node 1 commits
 /// it, node 3 applies it; every node then holds one state, stored as cached).
 #[test]
-fn elementless_write_keeps_entry_creation_spec_crdt_5_6() {
+fn elementless_write_keeps_entry_creation() {
     both(|w| {
         let (t, a) = (w.t, aks()[1].clone());
         let fill = w.commit(0, |m| { m.set(t, &a, &fixed_fill(1, 0)).unwrap(); });
@@ -1346,7 +1346,7 @@ fn elementless_write_keeps_entry_creation_spec_crdt_5_6() {
 /// write of it, then a register write replaces the map. Each write died once, at the reset: the
 /// snapshot is replaced there, as its fill delta is, not at the register write.
 #[test]
-fn death_on_many_pages_dated_once_spec_commits_5() {
+fn death_on_many_pages_dated_once() {
     let mut w = world(false);
     let (t, a) = (w.t, aks()[1].clone());
     let big = fat_map(ENTRIES, 0);
@@ -1383,7 +1383,7 @@ fn death_on_many_pages_dated_once_spec_commits_5() {
 /// old `big` collection without a position, so the store must keep none of it, as a whole
 /// layout would (seed 262014 of the large differential).
 #[test]
-fn reset_drops_dead_paged_collection_spec_crdt_8() {
+fn reset_drops_dead_paged_collection() {
     let (c, _) = both(|w| {
         let (t, a) = (w.t, aks()[1].clone());
         let fill = w.commit(1, |m| { m.set(t, &a, &fixed_fill(1, 0)).unwrap(); });
@@ -1398,7 +1398,7 @@ fn reset_drops_dead_paged_collection_spec_crdt_8() {
 /// the rebuild leaves the state absent, page by page as whole (seed 262094: the old in-place
 /// un-merge kept an empty set while the set was not noted loaded whole).
 #[test]
-fn unmerge_emptying_every_page_leaves_none_spec_perm_5_2() {
+fn unmerge_emptying_every_page_leaves_none() {
     let (c, _) = both(|w| {
         let (t, set) = (w.t, aks()[2].clone());
         let fill = w.commit(ROGUE, |m| { m.set(t, &set, &fixed_fill(2, 0)).unwrap(); });
@@ -1415,7 +1415,7 @@ fn unmerge_emptying_every_page_leaves_none_spec_perm_5_2() {
 /// arrival: un-merged a piece at a time, the state is what a rebuild gives once the last piece
 /// un-merged, not before (seed 262035: checked after each piece).
 #[test]
-fn invalid_fill_after_nested_rewrite_spec_perm_5_2() {
+fn invalid_fill_after_nested_rewrite() {
     let (c, _) = both(|w| {
         let (t, big) = (w.t, aks()[0].clone());
         let fill = w.commit(ROGUE, |m| { m.set(t, &big, &fixed_fill(0, 0)).unwrap(); });
@@ -1437,7 +1437,7 @@ fn invalid_fill_after_nested_rewrite_spec_perm_5_2() {
 /// that un-merge empties every other page and must leave the state absent, which only the
 /// first page, not loaded, can tell.
 #[test]
-fn unmerge_leaving_empty_first_page_leaves_none_spec_perm_5_2() {
+fn unmerge_leaving_empty_first_page_leaves_none() {
     let (c, _) = both(|w| {
         let (t, set) = (w.t, aks()[2].clone());
         let mut ws = [1usize, 2, 3];
@@ -1468,7 +1468,7 @@ fn unmerge_leaving_empty_first_page_leaves_none_spec_perm_5_2() {
 /// the three, then the rogue's removal: the un-merge takes the `big` entry with every page below it, node 1's too
 /// (seed 131013).
 #[test]
-fn unmerge_takes_paged_collection_below_invalid_entry_spec_perm_5_2() {
+fn unmerge_takes_paged_collection_below_invalid_entry() {
     let (c, _) = both(|w| {
         let (t, mix) = (w.t, aks()[1].clone());
         let fill = w.commit(ROGUE, |m| { m.set(t, &mix, &fixed_fill(1, 0)).unwrap(); });
@@ -1500,7 +1500,7 @@ fn unmerge_takes_paged_collection_below_invalid_entry_spec_perm_5_2() {
 /// key `y`; node 3 gets both, reopens (only the skeleton cached), then the rogue's removal: the
 /// un-merge empties all that is loaded, and the state must keep `big` from its pages.
 #[test]
-fn unmerge_emptying_skeleton_keeps_paged_entry_spec_perm_5_2() {
+fn unmerge_emptying_skeleton_keeps_paged_entry() {
     let (c, _) = both(|w| {
         let (t, mix) = (w.t, aks()[1].clone());
         let fill = w.commit(1, |m| {
@@ -1529,7 +1529,7 @@ fn unmerge_emptying_skeleton_keeps_paged_entry_spec_perm_5_2() {
 /// pieces. By pieces and whole alike, the streamed readers checked against the whole ones on
 /// the way (`retention::oracle`: `covered`, `live`).
 #[test]
-fn covered_paged_fill_purged_spec_commits_5() {
+fn covered_paged_fill_purged() {
     let a = aks()[1].clone();
     let mut seen = Vec::new();
     for whole in [false, true] {
@@ -1567,7 +1567,7 @@ fn covered_paged_fill_purged_spec_commits_5() {
 // a time (the roots as the whole read's), and judging a paged body covered holds a group of its
 // pages about the two parts' root bytes: both flat in the size, never the whole.
 #[test]
-fn internal_reads_hold_a_piece_at_a_time_spec_wire_12() {
+fn internal_reads_hold_a_piece_at_a_time() {
     let a = aks()[0].clone();
     let peaks = |n: u64| {
         let mut w = world(false);
@@ -1611,7 +1611,7 @@ fn internal_reads_hold_a_piece_at_a_time_spec_wire_12() {
 /// set's reach takes the references the state's copies at the forged dots name (the reference
 /// index moves off the replaced ones), and nothing fails.
 #[test]
-fn forged_copies_in_a_paged_nested_set_apply_as_whole_spec_crdt_4_1() {
+fn forged_copies_in_a_paged_nested_set_apply_as_whole() {
     let small = osis_crdt::PageParams { target: 400, cut: osis_base::ChunkParams { min: 32, max: 160, mask_bits: 5 }, fanout: 3, ..osis_crdt::PageParams::FORMAT };
     let _pages = osis_crdt::PageParams::set_test(Some(small));
     let ((c, outs), _) = both_in(|whole| { let (lp, t) = build(0); of(lp, t, whole) }, |w| {
@@ -1707,7 +1707,7 @@ fn fetch_rounds(w: &mut World, pk: &Package, a: &Ak) -> (usize, usize, Option<Va
 /// page), and with the decoder stopping at a missing page (the level-2 shape is left waiting for
 /// pages the walk no longer fetches).
 #[test]
-fn hostile_link_trees_cost_rounds_by_pages_spec_wire_6() {
+fn hostile_link_trees_cost_rounds_by_pages() {
     let a = aks()[0].clone();
     let fan = |fanout| osis_crdt::PageParams { target: 400, cut: osis_base::ChunkParams { min: 32, max: 160, mask_bits: 5 }, fanout, ..osis_crdt::PageParams::FORMAT };
     // leaf pages larger than a link: a few fit the root list
@@ -1845,12 +1845,12 @@ fn walk_fill(w: &mut World, pk: &Package, one: bool) -> (usize, bool) {
 /// paged map (the walk takes a list of links for a position's tree; their blobs are tree roots).
 #[test]
 #[ignore = "property"]
-fn honest_values_sync_through_the_fetch_walk_plain_spec_wire_6() {
+fn honest_values_sync_through_the_fetch_walk_plain() {
     use crdt_model::r#gen::{Rng as MRng, bulk_value, kitchen_sink};
     let params = small_pages();
     let a = aks()[1].clone();
     let big = |i: u64| Value::Str(format!("{:x}", i % 16).repeat(osis_base::format::CHUNK_THRESHOLD + 1 + i as usize));
-    let name = "apply::tests_paged::honest_values_sync_through_the_fetch_walk_plain_spec_wire_6";
+    let name = "apply::tests_paged::honest_values_sync_through_the_fetch_walk_plain";
     let seeds = osis_base::testenv::Seeds::from_env("OSIS_HONEST_PAGES_START", "OSIS_HONEST_PAGES_SEEDS", 0..8);
     let replay = |s: u64| format!("OSIS_HONEST_PAGES_START={s} OSIS_HONEST_PAGES_SEEDS=1 cargo test -p osis-engine --lib -- --ignored --exact {name}");
     seeds.run(name, replay, |seed| {
@@ -1888,7 +1888,7 @@ fn honest_values_sync_through_the_fetch_walk_plain_spec_wire_6() {
 /// at least) and applies; one level deeper the writer refuses it. Fails with the walk's nesting
 /// cut below `MAX_VALUE_DEPTH` (the commit left waiting for pages nobody fetches).
 #[test]
-fn deepest_nested_pages_sync_through_the_fetch_walk_spec_wire_6() {
+fn deepest_nested_pages_sync_through_the_fetch_walk() {
     let params = small_pages();
     let _pages = osis_crdt::PageParams::set_test(Some(params));
     let a = aks()[1].clone();
@@ -2012,7 +2012,7 @@ fn fill_costs(n: u64, how: Deliver) -> (usize, u64, u64, u64, u64) {
 /// checked) once, not once per page. Fails with every waiting commit
 /// examined at each blob stored (quadratic one page at a time).
 #[test]
-fn a_trickled_fill_reads_each_page_a_bounded_number_of_times_spec_commits_4() {
+fn a_trickled_fill_reads_each_page_a_bounded_number_of_times() {
     let mut out = Vec::new();
     for how in [Deliver::Rounds, Deliver::One, Deliver::Reverse, Deliver::Forward, Deliver::Interleaved] {
         for n in [60u64, 600] {
@@ -2038,7 +2038,7 @@ fn a_trickled_fill_reads_each_page_a_bounded_number_of_times_spec_commits_4() {
 /// wants takes exactly that one's walk on (examining nothing while it still lacks pages). Fails
 /// with every waiting commit examined at each blob stored.
 #[test]
-fn a_blob_costs_only_the_waits_that_want_it_spec_commits_4() {
+fn a_blob_costs_only_the_waits_that_want_it() {
     let params = small_pages();
     let _pages = osis_crdt::PageParams::set_test(Some(params));
     let [_, mix, _, _] = aks();
@@ -2074,7 +2074,7 @@ fn a_blob_costs_only_the_waits_that_want_it_spec_commits_4() {
 /// commit's links) are both woken by each page, each walk placing it once; both apply. The
 /// same page delivered twice brings nothing the second time.
 #[test]
-fn commits_sharing_pages_are_each_woken_once_per_page_spec_commits_4() {
+fn commits_sharing_pages_are_each_woken_once_per_page() {
     let params = small_pages();
     let _pages = osis_crdt::PageParams::set_test(Some(params));
     let a = aks()[1].clone();
@@ -2128,7 +2128,7 @@ fn commits_sharing_pages_are_each_woken_once_per_page_spec_commits_4() {
 /// never sent, keep W frontiers: walk memory O(W + L), at W and 10W, never O(W × L) (each walk
 /// keeping the tree it reached).
 #[test]
-fn commits_over_one_held_tree_keep_only_what_they_lack_spec_commits_4() {
+fn commits_over_one_held_tree_keep_only_what_they_lack() {
     // room in a root list for more than one link
     let params = osis_crdt::PageParams { target: 1000, ..small_pages() };
     let _pages = osis_crdt::PageParams::set_test(Some(params));
@@ -2183,7 +2183,7 @@ fn commits_over_one_held_tree_keep_only_what_they_lack_spec_commits_4() {
 /// good, or trickled as the walk asks; the commit examined at most twice. The shape: an honest root list's first
 /// link, then a link page whose first link is a one-link page (off its level's end).
 #[test]
-fn a_refusing_page_refuses_as_it_is_held_spec_wire_6() {
+fn a_refusing_page_refuses_as_it_is_held() {
     let a = aks()[0].clone();
     let roomy = osis_crdt::PageParams { target: 1000, ..small_pages() };
     let _roomy = osis_crdt::PageParams::set_test(Some(roomy));
@@ -2242,7 +2242,7 @@ fn a_refusing_page_refuses_as_it_is_held_spec_wire_6() {
 /// page at a time as node-sync would ask, and the commit applies. Fails with a blob wait lost
 /// when its walk goes (nothing names the pages again).
 #[test]
-fn a_fill_goes_on_past_failed_writes_and_reloads_spec_commits_4() {
+fn a_fill_goes_on_past_failed_writes_and_reloads() {
     let params = small_pages();
     let _pages = osis_crdt::PageParams::set_test(Some(params));
     let [_, mix, _, _] = aks();
@@ -2330,7 +2330,7 @@ fn a_fill_goes_on_past_failed_writes_and_reloads_spec_commits_4() {
 /// spec/commits.md §4) is woken by that write, nothing delivered. Fails with an own
 /// write's holds not noted.
 #[test]
-fn an_own_write_holding_a_wanted_page_ends_the_wait_spec_commits_4() {
+fn an_own_write_holding_a_wanted_page_ends_the_wait() {
     let params = small_pages();
     let _pages = osis_crdt::PageParams::set_test(Some(params));
     let a = aks()[1].clone();
@@ -2379,7 +2379,7 @@ fn an_own_write_holding_a_wanted_page_ends_the_wait_spec_commits_4() {
 /// the part afresh), and the commit applies when it comes. Fails with the walk taking the page as
 /// held for good (the commit left waiting, nothing wanted).
 #[test]
-fn a_placed_page_released_is_wanted_again_spec_commits_4() {
+fn a_placed_page_released_is_wanted_again() {
     let params = small_pages();
     let _pages = osis_crdt::PageParams::set_test(Some(params));
     let mix = aks()[1].clone();
@@ -2422,7 +2422,7 @@ fn a_placed_page_released_is_wanted_again_spec_commits_4() {
 /// wanted (the commit waits for pages its verdict does not need, and a walk derived afresh,
 /// reaching the refusal first, lacks nothing while the judging still finds them missing).
 #[test]
-fn a_refusal_beside_a_leaf_of_nested_positions_ends_alike_in_every_order_spec_wire_6() {
+fn a_refusal_beside_a_leaf_of_nested_positions_ends_alike_in_every_order() {
     let a = aks()[1].clone();
     let roomy = osis_crdt::PageParams { target: 1000, ..small_pages() };
     let _roomy = osis_crdt::PageParams::set_test(Some(roomy));
@@ -2471,7 +2471,7 @@ fn a_refusal_beside_a_leaf_of_nested_positions_ends_alike_in_every_order_spec_wi
 /// every page and none of the value's tree (a peer that applied it without fetching them), it
 /// applies. Fails with the part's wait keyed on the value's root as well.
 #[test]
-fn a_paged_part_waits_for_pages_not_value_roots_spec_sync_streams_5() {
+fn a_paged_part_waits_for_pages_not_value_roots() {
     let params = small_pages();
     let _pages = osis_crdt::PageParams::set_test(Some(params));
     let mix = aks()[1].clone();

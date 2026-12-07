@@ -1073,7 +1073,7 @@ fn tally(runs: &[Reached]) {
 }
 
 fn replay(s: u64) -> String {
-    format!("OSIS_ROTATION_START={s} OSIS_ROTATION_SEEDS=1 cargo test -p osis-engine --lib -- --ignored --exact rotation::tests_property::rotation_holds_large_spec_crypto_4")
+    format!("OSIS_ROTATION_START={s} OSIS_ROTATION_SEEDS=1 cargo test -p osis-engine --lib -- --ignored --exact rotation::tests_property::rotation_holds_large")
 }
 
 // spec/crypto.md §4, spec/permissions.md §2-§3: no departed holder reads later content, every
@@ -1081,8 +1081,8 @@ fn replay(s: u64) -> String {
 // environment, a covering set (every shape).
 #[test]
 #[ignore = "property"]
-fn rotation_holds_plain_spec_crypto_4() {
-    let runs = osis_base::testenv::run_seeds("rotation::tests_property::rotation_holds_plain_spec_crypto_4", &(0..8).collect::<Vec<u64>>(), false, replay, rotation_history);
+fn rotation_holds_plain() {
+    let runs = osis_base::testenv::run_seeds("rotation::tests_property::rotation_holds_plain", &(0..8).collect::<Vec<u64>>(), false, replay, rotation_history);
     // a covering set: its fixed seeds reach every shape
     for (name, f, ..) in SHAPES {
         assert!(runs.iter().any(f), "no run of the covering seeds reached {name}");
@@ -1093,9 +1093,9 @@ fn rotation_holds_plain_spec_crypto_4() {
 /// OSIS_ROTATION_SEEDS.
 #[test]
 #[ignore = "property"]
-fn rotation_holds_large_spec_crypto_4() {
+fn rotation_holds_large() {
     let s = osis_base::testenv::Seeds::from_env("OSIS_ROTATION_START", "OSIS_ROTATION_SEEDS", osis_base::testenv::large(0..1_000));
-    tally(&s.run("rotation::tests_property::rotation_holds_large_spec_crypto_4", replay, rotation_history));
+    tally(&s.run("rotation::tests_property::rotation_holds_large", replay, rotation_history));
 }
 
 /// Peer `i` acts (`f`), logged, its new epochs recorded and the states noted, as a generated step
@@ -1115,7 +1115,7 @@ fn step(run: &mut Run, i: usize, f: impl FnOnce(&mut Run)) {
 // box to M at k. The grant settles invalid. A holds k, so opens that box though its node never
 // received it: e1 is handed on, not leaked (`Run::grant` counts every box at a handed keyset).
 #[test]
-fn handed_keyset_opens_boxes_its_author_never_received_spec_crypto_4() {
+fn handed_keyset_opens_boxes_its_author_never_received() {
     let mut lp = synced(N);
     let (a, d) = (lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
     let g = sealable_actor(&mut lp, 0);
@@ -1174,7 +1174,7 @@ fn removal_rotates_once(run: &mut Run, g: Tid, role: Role, holder: Tid, at: u64,
 // sync, leaving M out. A cascade rotation first would seal M at k, then the removal's rotation
 // drop that box, D opening the cascade's epoch by it.
 #[test]
-fn a_removal_boxes_none_it_removes_spec_permissions_3() {
+fn a_removal_boxes_none_it_removes() {
     let mut lp = synced(N);
     let (d, a) = (lp.peers[2].engine.tid(), lp.peers[3].engine.tid());
     let g = sealable_actor(&mut lp, 0);
@@ -1210,7 +1210,7 @@ fn a_removal_boxes_none_it_removes_spec_permissions_3() {
 // from G: the cascade rotates H, making G's and Y's boxes to H stale; following that upward,
 // directly or through Y's cascade below, must not rotate G's read before the removal (boxing M).
 #[test]
-fn a_removal_boxes_none_it_removes_through_the_upward_cascade_spec_permissions_3() {
+fn a_removal_boxes_none_it_removes_through_the_upward_cascade() {
     let mut lp = synced(N);
     let (x, m) = (lp.peers[2].engine.tid(), lp.peers[3].engine.tid());
     let g = sealable_actor(&mut lp, 0);
@@ -1240,7 +1240,7 @@ fn a_removal_boxes_none_it_removes_through_the_upward_cascade_spec_permissions_3
 // of read, which the removal's rotation makes next (naming E's departure), so M opens no epoch of
 // G the act made.
 #[test]
-fn a_removal_boxes_none_it_removes_through_a_finalize_first_spec_permissions_3() {
+fn a_removal_boxes_none_it_removes_through_a_finalize_first() {
     let mut lp = synced(N);
     let (e, m) = (lp.peers[2].engine.tid(), lp.peers[3].engine.tid());
     let g = sealable_actor(&mut lp, 0);
@@ -1265,7 +1265,7 @@ fn a_removal_boxes_none_it_removes_through_a_finalize_first_spec_permissions_3()
 // current, so it opens e2 through M rightly (`holder_at`), and keeps it once peer 0 removes it
 // from M; with `after`, the grant is ordered after e2's rotation commit.
 #[test]
-fn a_grant_concurrent_with_a_rotation_entitles_its_grantee_spec_crypto_4() {
+fn a_grant_concurrent_with_a_rotation_entitles_its_grantee() {
     for after in [false, true] {
         let mut lp = synced(N);
         let (w, d) = (lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
@@ -1319,7 +1319,7 @@ fn a_grant_concurrent_with_a_rotation_entitles_its_grantee_spec_crypto_4() {
 // read: a lowered admin's void grant forces no rotation (issues/keys-strict-model-leaks.md, A
 // lowered admin's void re-grant), so the oracle allows it (`left_reading`).
 #[test]
-fn a_grant_by_a_lowered_admin_leaves_its_grantee_reading_spec_crypto_4() {
+fn a_grant_by_a_lowered_admin_leaves_its_grantee_reading() {
     let (mut run, g, m, x) = lowered_granter(false);
     let read = |run: &Run, t: Tid| run.lp.peers[0].engine.epochs(&t).and_then(|e| e.role(Role::Read).newest_held().map(|x| x.0)).unwrap();
     assert_eq!(run.key_role(0, &m, 1), Some(Role::Read), "A still reads M");
@@ -1331,7 +1331,7 @@ fn a_grant_by_a_lowered_admin_leaves_its_grantee_reading_spec_crypto_4() {
 // The same with A's grant ordered before its lowering, which audits it: the grant counts, so is
 // named void, and M's read rotates; X opens no epoch of G peer 0 encrypts under.
 #[test]
-fn a_grant_audited_by_its_authors_lowering_rotates_spec_crypto_4() {
+fn a_grant_audited_by_its_authors_lowering_rotates() {
     let (mut run, g, m, x) = lowered_granter(true);
     let read = |run: &Run, t: Tid| run.lp.peers[0].engine.epochs(&t).and_then(|e| e.role(Role::Read).newest_held().map(|x| x.0)).unwrap();
     assert!(!run.ever[2].contains(&(m, Role::Read, read(&run, m))), "M's read rotated past X");
@@ -1339,7 +1339,7 @@ fn a_grant_audited_by_its_authors_lowering_rotates_spec_crypto_4() {
     check(&mut run, 1, true);
 }
 
-/// `a_grant_by_a_lowered_admin_leaves_its_grantee_reading_spec_crypto_4`'s history, A's grant
+/// `a_grant_by_a_lowered_admin_leaves_its_grantee_reading`'s history, A's grant
 /// before its lowering (`first`) or after, settled: the run, G, M and X.
 /// Built once per order, a copy each call.
 fn lowered_granter(first: bool) -> (Run, Tid, Tid, Tid) {
@@ -1375,7 +1375,7 @@ fn lowered_granter_built(first: bool) -> (Run, Tid, Tid, Tid) {
 // the excuse ends with the role's rotation, the author's departure counted even once it reads
 // again (else a missing rotation there would read as the limit).
 #[test]
-fn the_lowered_granters_removal_shuts_its_grantee_out_spec_crypto_4() {
+fn the_lowered_granters_removal_shuts_its_grantee_out() {
     for readd in [false, true] {
         let (mut run, g, m, x) = lowered_granter(false);
         let a = run.tids[1];

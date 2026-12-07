@@ -41,7 +41,7 @@ fn reorder(h: &Held, seed: u64) -> Held {
 /// (a) Every order of every held set judges alike. Control: the overlap judged as each commit
 /// arrives and kept (`sticky`) differs by order.
 #[test]
-fn overlap_verdicts_are_a_function_of_the_held_set_spec_commits_4() {
+fn overlap_verdicts_are_a_function_of_the_held_set() {
     let mut sets = 0;
     let mut sticky_differs = 0;
     for (k, w) in worlds(SEEDS).iter().enumerate() {
@@ -99,7 +99,7 @@ fn junk_moves(h: &Held, x: CommitId, ov: &Overlap) -> bool {
 /// (b) No commit invalid for another reason changes another's verdict. Control: `Held`, where
 /// a removed node's or a stranger's junk voids honest writes.
 #[test]
-fn junk_voids_nothing_spec_commits_4() {
+fn junk_voids_nothing() {
     let (mut checked, mut held_moved) = (0, 0);
     for w in worlds(SEEDS) {
         for h in held_sets(&w) {
@@ -117,7 +117,7 @@ fn junk_voids_nothing_spec_commits_4() {
 /// (b) by hand: the removed node's and the stranger's junk; a commit made to count by a later
 /// addendum then voids its partner, at every node alike (every order).
 #[test]
-fn junk_and_late_vouches_by_hand_spec_commits_4() {
+fn junk_and_late_vouches_by_hand() {
     let valid = |w: &World, mask: u64, c: CommitId, ov: &Overlap| {
         let h = w.held(mask, ADMIN);
         (0..3).all(|s| evaluate_with(&reorder(&h, s), ov).valid[&(c, 0)]) as u8 + (0..3).all(|s| !evaluate_with(&reorder(&h, s), ov).valid[&(c, 0)]) as u8 * 2
@@ -138,7 +138,7 @@ fn junk_and_late_vouches_by_hand_spec_commits_4() {
 /// (c) An honest writer's sequential commits never overlap: no void in an honest world, under
 /// either rule. Control: the hostile worlds void some.
 #[test]
-fn honest_sessions_never_overlap_spec_commits_4() {
+fn honest_sessions_never_overlap() {
     let (mut hostile, mut sets) = (0, 0);
     for s in 0..SEEDS {
         let w = world(s, true, true);
@@ -158,7 +158,7 @@ fn honest_sessions_never_overlap_spec_commits_4() {
 /// commit of another session that is plain content and no rule input changes no verdict of X's.
 /// Counted: held sets where X voids its own valid commit while holding write (the hole kept).
 #[test]
-fn a_writer_voids_only_its_own_session_spec_commits_4() {
+fn a_writer_voids_only_its_own_session() {
     let mut own = 0;
     for s in 0..SEEDS {
         let w = world(s, false, false);
@@ -181,7 +181,7 @@ fn a_writer_voids_only_its_own_session_spec_commits_4() {
 /// verdict a rule reading verdicts settles on is `Valid`'s. Control (and the failure): worlds
 /// with addenda and settings in session form have held sets with no consistent verdict.
 #[test]
-fn no_verdict_reads_itself_without_rule_inputs_spec_commits_4() {
+fn no_verdict_reads_itself_without_rule_inputs() {
     let (mut sets, mut circular) = (0, 0);
     for w in worlds(SEEDS) {
         for h in held_sets(&w) {
@@ -201,7 +201,7 @@ fn no_verdict_reads_itself_without_rule_inputs_spec_commits_4() {
 /// The smallest world where the verdict reads itself: an addendum in a session-form commit
 /// (vouching, through a witness, for the commit sharing its counters). No void set is consistent.
 #[test]
-fn no_verdict_where_a_void_commit_carries_a_rule_input_spec_commits_4() {
+fn no_verdict_where_a_void_commit_carries_a_rule_input() {
     let w = liar_addenda();
     let h = w.held(w.all(), ADMIN);
     assert!(consistent(&h).is_empty(), "{}", w.name);
@@ -213,7 +213,7 @@ fn no_verdict_where_a_void_commit_carries_a_rule_input_spec_commits_4() {
 /// alone (§2.4) and the dot has two owners: by the order of the ranges, J's char joins as H1's
 /// or H1's goes as J's; H1's own char never reads. `Held` voids both: nothing reads.
 #[test]
-fn shared_dot_has_no_owner_spec_commits_4() {
+fn shared_dot_has_no_owner() {
     use crdt_model::state::{Anchor, Content, SeqElem};
     let text = gen::TEXT;
     let d = Dot { source: session(X, 0), ctr: 1 };

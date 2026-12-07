@@ -475,7 +475,7 @@ fn knows(side: &Side, from: Source, s: Unit, b: BlobId) -> bool {
 // spec/sync-opens.md §4 (shared set): a side keeping no shared set on a connection yet answers
 // its shared-set requests 14 (spec/wire.md §11.2 Shared-set request ids: Pull, Fetch, Want).
 #[test]
-fn no_shared_set_yet_answers_pull_fetch_want_14_spec_sync_opens_4() {
+fn no_shared_set_yet_answers_pull_fetch_want_14() {
     let mut side = Side::new(1);
     let s = sid(1);
     side.hold(s, Holding::Read);
@@ -561,7 +561,7 @@ impl OnSide for Sid {
 // bodies taken (inline while it has one source), then each later run pushed as a Stream; the
 // requester knows what the source holds and is caught up.
 #[test]
-fn listed_then_pushed_spec_sync_streams_4() {
+fn listed_then_pushed() {
     let mut p = Pair::new();
     let s = sid(1);
     let x: Vec<BlobId> = (0..3).map(|i| p.a.log(s, 100 + i)).collect();
@@ -584,7 +584,7 @@ fn listed_then_pushed_spec_sync_streams_4() {
 // spec/sync-streams.md §4 (Stream: both sides pull), SN_bothpull: whoever dialed, each side pulls
 // the other.
 #[test]
-fn both_sides_pull_spec_sync_streams_4() {
+fn both_sides_pull() {
     let mut p = Pair::new();
     let s = sid(1);
     let x = p.a.log(s, 100);
@@ -600,7 +600,7 @@ fn both_sides_pull_spec_sync_streams_4() {
 // covers), SN_cursor: a body announced without bytes holds the message (and its Applied) until it
 // is fetched; the source's reported position moves only then.
 #[test]
-fn cursor_stored_once_bodies_held_spec_sync_streams_4() {
+fn cursor_stored_once_bodies_held() {
     let mut p = Pair::new();
     let s = sid(1);
     let big = p.a.log(s, 40_000);
@@ -629,7 +629,7 @@ fn cursor_stored_once_bodies_held_spec_sync_streams_4() {
 // noticed by the next Stream's seq; the requester applies none after it, is not caught up, and
 // reads again from its stored cursor, ephemeral entries listed again.
 #[test]
-fn lost_push_read_again_by_seq_spec_sync_streams_4() {
+fn lost_push_read_again_by_seq() {
     let s = sid(1);
     let mut p = Pair::sharing(&[s]);
     p.run();
@@ -664,7 +664,7 @@ fn lost_push_read_again_by_seq_spec_sync_streams_4() {
 // spec/sync-streams.md §4 (Reading: filtered by the connection's shared set), SN_gate: a member the
 // server no longer shares gets no later event.
 #[test]
-fn served_by_the_shared_set_now_spec_sync_streams_4() {
+fn served_by_the_shared_set_now() {
     let (s, t) = (sid(1), sid(2));
     let mut p = Pair::sharing(&[s, t]);
     p.run();
@@ -680,7 +680,7 @@ fn served_by_the_shared_set_now_spec_sync_streams_4() {
 // spec/sync-streams.md §3 (Cursor: one naming no position of this history), SN_inc, SN_copies:
 // a cursor from another store's log is no cursor: every member from the start, whole.
 #[test]
-fn a_cursor_of_another_history_lists_whole_spec_sync_streams_3() {
+fn a_cursor_of_another_history_lists_whole() {
     let mut a = Side::new(1);
     let mut other = Side::new(3);
     let s = sid(1);
@@ -701,7 +701,7 @@ fn a_cursor_of_another_history_lists_whole_spec_sync_streams_3() {
 // spec/sync-streams.md §3 (Cursor: a restart keeps the incarnations before it), SN_history: after
 // a store restart, a cursor from before it resumes; no listing from the start.
 #[test]
-fn a_restart_honours_earlier_cursors_spec_sync_streams_3() {
+fn a_restart_honours_earlier_cursors() {
     let mut a = Side::new(1);
     let s = sid(1);
     a.hold(s, Holding::Read);
@@ -719,7 +719,7 @@ fn a_restart_honours_earlier_cursors_spec_sync_streams_3() {
 // the live set and recent deletions), SN_listdels: a whole reply carries the deletion events the
 // log holds, so a requester that knew the entry learns it left.
 #[test]
-fn a_whole_listing_carries_deletions_spec_sync_streams_3() {
+fn a_whole_listing_carries_deletions() {
     let mut a = Side::new(1);
     let s = sid(1);
     a.hold(s, Holding::Read);
@@ -735,7 +735,7 @@ fn a_whole_listing_carries_deletions_spec_sync_streams_3() {
 // one from the start read to its end), SN_infer_lit, SN_infer_knew: a trimmed whole listing
 // replaces what the source holds as present, and leaves the requester's own store alone.
 #[test]
-fn absence_is_no_deletion_but_from_the_start_spec_sync_streams_4() {
+fn absence_is_no_deletion_but_from_the_start() {
     let mut p = Pair::new();
     let s = sid(1);
     let x = p.a.log(s, 100);
@@ -769,7 +769,7 @@ fn absence_is_no_deletion_but_from_the_start_spec_sync_streams_4() {
 // never received, so an ended member there closed at once with a Lost and b never got it). Once b
 // opens S too it joins, and S stands where that join is read to.
 #[test]
-fn a_first_pull_crossing_an_open_names_no_position_for_it_spec_sync_opens_6() {
+fn a_first_pull_crossing_an_open_names_no_position_for_it() {
     const C2: ConnId = ConnId(2);
     let mut p = Pair::new();
     let (s, t) = (sid(1), sid(2));
@@ -800,7 +800,7 @@ fn a_first_pull_crossing_an_open_names_no_position_for_it_spec_sync_opens_6() {
 // spec/sync-streams.md §4 (Reports: a join's own until the message merging it is
 // covered), SN_lostolder.
 #[test]
-fn a_join_in_pages_keeps_its_position_spec_sync_streams_4() {
+fn a_join_in_pages_keeps_its_position() {
     let mut a = Side::new(1);
     let (s, t) = (sid(1), sid(2));
     a.hold(s, Holding::Read);
@@ -849,7 +849,7 @@ fn a_join_in_pages_keeps_its_position_spec_sync_streams_4() {
 // the peer had not stored). A merging reply asking no report is covered by the next message that
 // asks one.
 #[test]
-fn a_merge_is_covered_by_its_own_message_not_an_earlier_one_spec_sync_opens_6() {
+fn a_merge_is_covered_by_its_own_message_not_an_earlier_one() {
     let applied = |a: &mut Side, c: &[u8]| a.with(1, |st, cx| st.message(cx, C, Incoming::Push(Msg::Applied { cursor: osis_proto::Cursor::new(c.to_vec()).unwrap(), stored: true, anchor: None })));
     let mut a = Side::new(1);
     let (s, t, u) = (sid(1), sid(2), sid(3));
@@ -894,7 +894,7 @@ fn a_merge_is_covered_by_its_own_message_not_an_earlier_one_spec_sync_opens_6() 
 // the stream, not T, whose join is still owed. That join's Pull is lost with the connection, and
 // the reconnect joins T from the start: a's entry under T is listed.
 #[test]
-fn a_member_joined_while_a_whole_listing_is_out_joins_from_the_start_spec_sync_streams_4() {
+fn a_member_joined_while_a_whole_listing_is_out_joins_from_the_start() {
     let mut p = Pair::new();
     let (s, t) = (sid(1), sid(2));
     for side in [&mut p.a, &mut p.b] {
@@ -924,7 +924,7 @@ fn a_member_joined_while_a_whole_listing_is_out_joins_from_the_start_spec_sync_s
 // spec/sync-streams.md §4 (joining): a join of a member the server does not share is answered so,
 // and the requester acts on nothing of it: nothing joins it again on its own, SN_joinans.
 #[test]
-fn a_refused_join_is_acted_on_in_nothing_spec_sync_streams_4() {
+fn a_refused_join_is_acted_on_in_nothing() {
     let mut p = Pair::new();
     let (s, t) = (sid(1), sid(2));
     // a log with a position: b's stream holds a cursor, so its join is a join (not a listing)
@@ -949,7 +949,7 @@ fn a_refused_join_is_acted_on_in_nothing_spec_sync_streams_4() {
 // keeps it and, opened again, rejoins from where it stood (not from the start); closed keeping
 // nothing, it goes; a kept stop goes once its connection ends (at the next tick).
 #[test]
-fn what_a_source_showed_lasts_with_its_stop_spec_sync_opens_6() {
+fn what_a_source_showed_lasts_with_its_stop() {
     let (mut p, s, x) = Pair::read_one();
     let src = p.b.src();
     assert!(knows(&p.b, src, s, x));
@@ -979,7 +979,7 @@ fn what_a_source_showed_lasts_with_its_stop_spec_sync_opens_6() {
 // spec/sync-opens.md §6 (Positions: a restart included): a stop kept when the node went
 // down (no connection end handled) goes at its start, with what the source showed.
 #[test]
-fn a_start_forgets_a_stop_a_crash_left_spec_sync_opens_6() {
+fn a_start_forgets_a_stop_a_crash_left() {
     let (mut p, s, x) = Pair::read_one();
     let src = p.b.src();
     p.b.leave_as(p.now, s, Leaving::Kept);
@@ -993,7 +993,7 @@ fn a_start_forgets_a_stop_a_crash_left_spec_sync_opens_6() {
 // source keeps S unread, as it last joined S, lasts with what its stream showed: past its leaving
 // and a restart, moved by a join in the other class, gone with what it showed.
 #[test]
-fn the_class_a_source_joined_lasts_with_what_it_showed_spec_sync_opens_3() {
+fn the_class_a_source_joined_lasts_with_what_it_showed() {
     let s = sid(1);
     let mut p = Pair::sharing(&[s]);
     let src = p.b.src();
@@ -1022,7 +1022,7 @@ fn the_class_a_source_joined_lasts_with_what_it_showed_spec_sync_opens_3() {
 // it stood is pulled anew (kept again after its copy dropped) before it is shared again: the
 // rejoin is from the start.
 #[test]
-fn a_pull_anew_while_away_rejoins_from_the_start_spec_sync_opens_6() {
+fn a_pull_anew_while_away_rejoins_from_the_start() {
     let (mut p, k) = Pair::kept();
     let x = k.stamped(&mut p.a, 3000, true);
     p.join(k.id);
@@ -1042,7 +1042,7 @@ fn a_pull_anew_while_away_rejoins_from_the_start_spec_sync_opens_6() {
 // spec/sync-streams.md §4 (Applying: a Deleted says only that the source no longer holds the
 // entry, never acted on as a delete).
 #[test]
-fn a_deletion_is_never_a_delete_here_spec_sync_streams_4() {
+fn a_deletion_is_never_a_delete_here() {
     let (mut p, s, x) = Pair::read_one();
     let e = p.b.store.entry(&s, &x).unwrap();
     assert!(e.is_none());
@@ -1057,7 +1057,7 @@ fn a_deletion_is_never_a_delete_here_spec_sync_streams_4() {
 // spec/sync-streams.md §4 (Bodies: from one source at a time, `inline_limit` 0 with another
 // source, the next source only when one fails).
 #[test]
-fn bodies_one_source_at_a_time_spec_sync_streams_4() {
+fn bodies_one_source_at_a_time() {
     let mut p = Pair::new();
     let s = sid(1);
     let x = p.a.log(s, 100);
@@ -1084,7 +1084,7 @@ fn bodies_one_source_at_a_time_spec_sync_streams_4() {
 // the connection never caught up again), or with w's settle outliving the listing owing it again
 // (w never fetched).
 #[test]
-fn a_body_dropped_from_the_queue_as_no_longer_wanted_is_settled_spec_sync_streams_4() {
+fn a_body_dropped_from_the_queue_as_no_longer_wanted_is_settled() {
     let mut p = Pair::new();
     let (s, t) = (sid(1), sid(2));
     let (y, w, z) = (p.a.log(s, 40_001), p.a.log(s, 40_003), p.a.log(t, 40_002));
@@ -1107,7 +1107,7 @@ fn a_body_dropped_from_the_queue_as_no_longer_wanted_is_settled_spec_sync_stream
 // spec/sync-streams.md §4 (Fill order, §5 First sync: order 0 goes before anything else is asked;
 // a node holding a keyset without history fetches no body it can never open).
 #[test]
-fn order_zero_first_never_not_fetched_spec_sync_streams_5() {
+fn order_zero_first_never_not_fetched() {
     let mut p = Pair::new();
     let s = sid(1);
     let (z, h, n, u) = (p.a.log(s, 40_001), p.a.log(s, 40_002), p.a.log(s, 40_003), p.a.log(s, 40_004));
@@ -1127,7 +1127,7 @@ fn order_zero_first_never_not_fetched_spec_sync_streams_5() {
 // an entry it took before (kept as it came) fetches only the other body announced, and is caught
 // up.
 #[test]
-fn a_body_taken_before_is_not_fetched_again_spec_sync_streams_4() {
+fn a_body_taken_before_is_not_fetched_again() {
     let mut p = Pair::new();
     let s = sid(1);
     let (x, y) = (p.a.log(s, 40_001), p.a.log(s, 40_002));
@@ -1146,7 +1146,7 @@ fn a_body_taken_before_is_not_fetched_again_spec_sync_streams_4() {
 // and dropped, losing to another, spec/permissions.md §4), so a listing of x and y fetches y
 // alone, keeps a's showing of x (x counts while a shows it) and is caught up.
 #[test]
-fn a_counted_record_blob_is_not_fetched_again_spec_sync_streams_4() {
+fn a_counted_record_blob_is_not_fetched_again() {
     let mut p = Pair::new();
     let s = sid(1);
     let (x, y) = (p.a.log(s, 40_001), p.a.log(s, 40_002));
@@ -1165,7 +1165,7 @@ fn a_counted_record_blob_is_not_fetched_again_spec_sync_streams_4() {
 // holds while the message waits on y; dropped unapplied (the connection ends), it shows neither.
 // Fails with only owed bodies shown in hand: b's judgement forgets x before a's showing is kept.
 #[test]
-fn a_message_in_hand_shows_each_entry_it_lists_spec_permissions_4() {
+fn a_message_in_hand_shows_each_entry_it_lists() {
     let mut p = Pair::new();
     let s = sid(1);
     let (x, y) = (p.a.log(s, 40_001), p.a.log(s, 40_002));
@@ -1188,7 +1188,7 @@ fn a_message_in_hand_shows_each_entry_it_lists_spec_permissions_4() {
 // unit. Under u, which a holds and does not share with b, the blob a holds is answered as a
 // made-up one is: none, telling nothing of what a holds there; so is w, held under t, asked under s.
 #[test]
-fn one_fetch_asks_the_bodies_of_several_sync_store_spec_wire_11_2() {
+fn one_fetch_asks_the_bodies_of_several_sync_store() {
     let mut p = Pair::new();
     let (s, t, u) = (sid(1), sid(2), sid(3));
     let (x, y, z) = (p.a.log(s, 40_001), p.a.log(t, 40_002), p.a.log(u, 40_003));
@@ -1214,7 +1214,7 @@ fn one_fetch_asks_the_bodies_of_several_sync_store_spec_wire_11_2() {
 // one blob wrapped under each unit needing it, spec/sync-judgement.md §1) takes the entry
 // announced under S with them, under the source's wrap for S, and fetches nothing.
 #[test]
-fn a_body_held_under_another_unit_is_taken_spec_sync_streams_4() {
+fn a_body_held_under_another_unit_is_taken() {
     let mut p = Pair::new();
     let (s, other) = (sid(1), sid(2));
     let x = p.a.log(s, 40_001);
@@ -1240,7 +1240,7 @@ fn a_body_held_under_another_unit_is_taken_spec_sync_streams_4() {
 // entry under S only once it is taken there, so a failure taking it stores no cursor past it and
 // the source's stream offers it again after a restart.
 #[test]
-fn an_owed_body_settles_only_once_taken_under_its_unit_spec_sync_streams_4() {
+fn an_owed_body_settles_only_once_taken_under_its_unit() {
     let mut p = Pair::new();
     let (s, other) = (sid(1), sid(2));
     let x = p.a.log(s, 40_000);
@@ -1269,7 +1269,7 @@ fn an_owed_body_settles_only_once_taken_under_its_unit_spec_sync_streams_4() {
 // body, flat in the peer's history (h and 10h entries). Fails without the Want (a holder showing
 // nothing is never reached).
 #[test]
-fn a_body_no_stream_shows_comes_when_asked_by_id_spec_sync_judgement_3() {
+fn a_body_no_stream_shows_comes_when_asked_by_id() {
     let run = |h: usize, k: usize| {
         let mut p = Pair::new();
         let s = sid(1);
@@ -1311,7 +1311,7 @@ fn a_body_no_stream_shows_comes_when_asked_by_id_spec_sync_judgement_3() {
 // restart while full changes nothing: the wait is durable, `full` is told again on the new
 // connection, and room growing after it still pulls S anew.
 #[test]
-fn full_told_then_room_again_spec_sync_streams_4() {
+fn full_told_then_room_again() {
     for restart in [false, true] {
         let (mut p, k) = Pair::kept();
         let x = k.stamped(&mut p.a, 3000, true);
@@ -1351,7 +1351,7 @@ fn full_told_then_room_again_spec_sync_streams_4() {
 // there): S shredded while told full says `full` false on each connection still sharing it (here
 // kept again at once, never leaving the connection), so no peer keeps it full.
 #[test]
-fn a_shredded_full_s_untells_full_spec_sync_streams_4() {
+fn a_shredded_full_s_untells_full() {
     let (mut p, k) = Pair::kept();
     k.stamped(&mut p.a, 3000, true);
     k.stamped(&mut p.a, 3001, true);
@@ -1371,7 +1371,7 @@ fn a_shredded_full_s_untells_full_spec_sync_streams_4() {
 // refused): steps with nothing moving judge no room; a cap rise too small for the entry refused
 // keeps S full and pulls nothing; one with room for it ends the wait and pulls S anew once.
 #[test]
-fn full_ends_only_with_room_for_what_it_refused_spec_sync_streams_4() {
+fn full_ends_only_with_room_for_what_it_refused() {
     let (mut p, k) = Pair::kept();
     let x = k.stamped(&mut p.a, 3000, true);
     let y = k.stamped(&mut p.a, 3001, true);
@@ -1406,7 +1406,7 @@ fn full_ends_only_with_room_for_what_it_refused_spec_sync_streams_4() {
 // pull anew finds nothing left to refuse. One entry larger than S's whole cap likewise: full
 // while it exists at the source, never once it left.
 #[test]
-fn full_ends_once_what_it_refused_left_its_source_spec_sync_streams_4() {
+fn full_ends_once_what_it_refused_left_its_source() {
     for oversized in [false, true] {
         let (mut p, k) = Pair::kept();
         let x = k.stamped(&mut p.a, 3000, true);
@@ -1444,7 +1444,7 @@ fn full_ends_once_what_it_refused_left_its_source_spec_sync_streams_4() {
 // that listing, yet full ends with it. A listing that still holds the refused entry ends full
 // and refuses it again, full once more.
 #[test]
-fn a_listing_from_the_start_shows_what_it_refused_left_spec_sync_streams_4() {
+fn a_listing_from_the_start_shows_what_it_refused_left() {
     for deleted in [false, true] {
         let (mut p, k) = Pair::kept();
         p.b.open.record = None;
@@ -1472,7 +1472,7 @@ fn a_listing_from_the_start_shows_what_it_refused_left_spec_sync_streams_4() {
 // pulls S from the start at that source alone and refetches what it refused there: n deletions,
 // n listings and n fetches at that source, none at the others, S full throughout.
 #[test]
-fn a_sign_at_one_source_pulls_anew_there_alone_spec_sync_streams_4() {
+fn a_sign_at_one_source_pulls_anew_there_alone() {
     const D: ConnId = ConnId(2);
     const E: ConnId = ConnId(3);
     for n in [1usize, 10] {
@@ -1522,7 +1522,7 @@ fn a_sign_at_one_source_pulls_anew_there_alone_spec_sync_streams_4() {
 // owed): a refused entry this connection settled while a message is still in hand is judged
 // again by the listing from the start, not counted settled: room grown, it is fetched and taken.
 #[test]
-fn a_listing_from_the_start_judges_again_what_a_message_in_hand_refused_spec_sync_streams_4() {
+fn a_listing_from_the_start_judges_again_what_a_message_in_hand_refused() {
     const D: ConnId = ConnId(2);
     let (mut p, k) = Pair::kept();
     let x = k.stamped(&mut p.a, 3000, true);
@@ -1567,7 +1567,7 @@ fn a_listing_from_the_start_judges_again_what_a_message_in_hand_refused_spec_syn
 // the store's total is full for S until the total's room grows (here the cap rises; S's own usage
 // never moves), across a restart.
 #[test]
-fn a_total_cap_refusal_ends_when_the_total_grows_spec_sync_streams_4() {
+fn a_total_cap_refusal_ends_when_the_total_grows() {
     let (mut p, k) = Pair::kept();
     let total = |n: u64| caps(&[("total_bytes", n)]);
     p.b.store.set_caps(&total(3000));
@@ -1592,7 +1592,7 @@ fn a_total_cap_refusal_ends_when_the_total_grows_spec_sync_streams_4() {
 // a head move while S's copy is dropped pulls nothing and keeps the drop's mark, so after a
 // restart S is still to be judged again, and judged back within its keys it is fetched anew.
 #[test]
-fn a_head_move_while_dropped_keeps_the_fetch_anew_spec_sync_judgement_6() {
+fn a_head_move_while_dropped_keeps_the_fetch_anew() {
     let (mut p, k) = Pair::kept();
     let x = k.stamped(&mut p.a, 3000, true);
     p.join(k.id);
@@ -1617,7 +1617,7 @@ fn a_head_move_while_dropped_keeps_the_fetch_anew_spec_sync_judgement_6() {
 // back within them: it pulls S again from the start and holds what it dropped. Moving past its
 // keys alone pulls nothing.
 #[test]
-fn kept_again_fetches_anew_spec_sync_judgement_6() {
+fn kept_again_fetches_anew() {
     let (mut p, k) = Pair::kept();
     let x = k.stamped(&mut p.a, 3000, true);
     p.join(k.id);
@@ -1640,7 +1640,7 @@ fn kept_again_fetches_anew_spec_sync_judgement_6() {
 // rather than from its stored place, and once it has, a further restart pulls from the stored
 // place again.
 #[test]
-fn a_raise_to_read_fetches_anew_after_a_restart_spec_sync_judgement_6() {
+fn a_raise_to_read_fetches_anew_after_a_restart() {
     let (mut p, k) = Pair::kept();
     k.stamped(&mut p.a, 3000, true);
     p.join(k.id);
@@ -1670,7 +1670,7 @@ fn a_raise_to_read_fetches_anew_after_a_restart_spec_sync_judgement_6() {
 // spec/sync-streams.md §4 (Refused): an entry refused for anything but room is told with its code;
 // the peer keeps the refusal, and counts code 6 as deleted there.
 #[test]
-fn refusals_told_and_kept_spec_sync_streams_4() {
+fn refusals_told_and_kept() {
     let (mut p, k) = Pair::kept();
     let bad = k.stamped(&mut p.a, 500, false);
     let good = k.stamped(&mut p.a, 501, true);
@@ -1688,7 +1688,7 @@ fn refusals_told_and_kept_spec_sync_streams_4() {
 // the peer's only source: each ground going ends the refusal, and the peer is then caught up
 // with it (status waits on it again: spec/sync-status.md §1).
 #[test]
-fn a_refusal_ends_with_its_ground_spec_sync_streams_4() {
+fn a_refusal_ends_with_its_ground() {
     let refused = |p: &Pair, k: &Sid| p.a.streams.known().refusing(p.a.src(), &k.id);
     // the head b's stream names moves (b's own pull anew held back: it would refuse again)
     let (mut p, k) = Pair::kept();
@@ -1733,7 +1733,7 @@ fn a_refusal_ends_with_its_ground_spec_sync_streams_4() {
 // spec/wire.md §11.2; an ephemeral entry's restart) ends the refusal, durable or ephemeral, across
 // a restart. Here b's clock is past the entry's expiry (7) before a's is.
 #[test]
-fn a_refusal_ends_when_its_entry_leaves_unannounced_spec_sync_streams_4() {
+fn a_refusal_ends_when_its_entry_leaves_unannounced() {
     for class in [Class::Durable, Class::Ephemeral] {
         for restart in [false, true] {
             let (mut p, k) = Pair::kept();
@@ -1772,7 +1772,7 @@ fn a_refusal_ends_when_its_entry_leaves_unannounced_spec_sync_streams_4() {
 // and takes the entry with no other trigger. A restart between the head move and the pull changes
 // nothing; a head move with no refusal told under the head before it pulls nothing.
 #[test]
-fn a_moved_head_shows_a_refused_entry_again_spec_sync_streams_4() {
+fn a_moved_head_shows_a_refused_entry_again() {
     let (mut p, k) = Pair::kept();
     let x = k.stamped(&mut p.a, 500, false);
     p.join(k.id);
@@ -1830,7 +1830,7 @@ fn places_after_head_moves(n: u8) -> usize {
 }
 
 #[test]
-fn a_head_move_holds_no_place_of_an_unconnected_peer_spec_sync_streams_4() {
+fn a_head_move_holds_no_place_of_an_unconnected_peer() {
     assert_eq!(places_after_head_moves(3), 0);
     assert_eq!(places_after_head_moves(30), 0);
 }
@@ -1838,7 +1838,7 @@ fn a_head_move_holds_no_place_of_an_unconnected_peer_spec_sync_streams_4() {
 // spec/sync-streams.md §4 (Refused): only a code 1 refusal turns on the refusing node's head: a
 // tombstone refusal (6) told, its head moving pulls nothing from the start.
 #[test]
-fn a_moved_head_pulls_nothing_anew_over_a_tombstone_refusal_spec_sync_streams_4() {
+fn a_moved_head_pulls_nothing_anew_over_a_tombstone_refusal() {
     let (mut p, k) = Pair::kept();
     let gone = k.stamped(&mut p.a, 501, true);
     p.b.store.drop_entry(&k.id, &gone, Vec::new()).unwrap();
@@ -1857,7 +1857,7 @@ fn a_moved_head_pulls_nothing_anew_over_a_tombstone_refusal_spec_sync_streams_4(
 // unjudged only as held (its wrap and stamp); the same stamp under another wrap is judged and
 // refused, and the held entry stays as it was.
 #[test]
-fn a_held_stamp_under_another_wrap_is_judged_spec_sync_streams_4() {
+fn a_held_stamp_under_another_wrap_is_judged() {
     let mut p = Pair::new();
     let k = Sid::kept(10);
     k.keep(&mut p.b);
@@ -1877,7 +1877,7 @@ fn a_held_stamp_under_another_wrap_is_judged_spec_sync_streams_4() {
 // charged to that peer, until the peer's budget is spent; past it the body is not kept and what
 // pends from it is let go (`unkept`). Another peer's carrier, charged to it, stays.
 #[test]
-fn a_flood_of_pending_commits_is_bounded_per_peer_spec_commits_4() {
+fn a_flood_of_pending_commits_is_bounded_per_peer() {
     let mut p = Pair::new();
     let s = sid(1);
     let budget = 5 * 400;
@@ -1904,7 +1904,7 @@ fn a_flood_of_pending_commits_is_bounded_per_peer_spec_commits_4() {
 // unstamped duplicates of what it holds (a peer's fresh encryptions) fill that peer's budget
 // alone: past it they are not kept.
 #[test]
-fn duplicates_of_held_commits_are_bounded_per_peer_spec_sync_store_5() {
+fn duplicates_of_held_commits_are_bounded_per_peer() {
     for gave in [true, false] {
         let mut p = Pair::new();
         let s = sid(1);
@@ -1925,7 +1925,7 @@ fn duplicates_of_held_commits_are_bounded_per_peer_spec_sync_store_5() {
 // spec/sync-streams.md §4 (with its live ephemeral entries listed): at the first Pull and with every join: the
 // memory part goes with its bytes; known through the connection alone, gone with it.
 #[test]
-fn ephemeral_listed_and_gone_with_the_connection_spec_sync_streams_4() {
+fn ephemeral_listed_and_gone_with_the_connection() {
     let mut p = Pair::new();
     let s = sid(1);
     p.a.hold(s, Holding::Read);
@@ -1956,7 +1956,7 @@ fn set_ended(p: &mut Pair, s: Unit, ended: bool) {
 // the rotation in a's log; and the change is told by an event 5 in a Stream asking a report
 // (failed under the position ceiling: everything up to the rotation's position went).
 #[test]
-fn an_ended_member_is_served_its_ending_entries_alone_spec_sync_opens_6() {
+fn an_ended_member_is_served_its_ending_entries_alone() {
     let mut p = Pair::new();
     let s = sid(1);
     p.a.log(s, 100);
@@ -1982,7 +1982,7 @@ fn an_ended_member_is_served_its_ending_entries_alone_spec_sync_opens_6() {
 // stood and takes what was logged meanwhile, though its stream moved on (failed while b's place
 // followed the stream: the entries passed over were skipped for good).
 #[test]
-fn an_ended_member_stands_and_goes_on_from_there_spec_sync_streams_4() {
+fn an_ended_member_stands_and_goes_on_from_there() {
     let (s, t) = (sid(1), sid(2));
     let mut p = Pair::sharing(&[s, t]);
     p.a.log(s, 100);
@@ -2011,7 +2011,7 @@ fn an_ended_member_stands_and_goes_on_from_there_spec_sync_streams_4() {
 // its join's start and, whole again, joins again and takes the late entry (failed while a merged
 // join untold followed the stream past the entry).
 #[test]
-fn a_join_merged_while_ended_is_told_it_spec_sync_streams_4() {
+fn a_join_merged_while_ended_is_told_it() {
     let (s, t) = (sid(1), sid(2));
     let mut p = Pair::sharing(&[t]);
     p.a.hold(s, Holding::Read);
@@ -2037,7 +2037,7 @@ fn a_join_merged_while_ended_is_told_it_spec_sync_streams_4() {
 // below b's stream cursor (failed while a member told ended dropped its join: a removed node
 // that reconnected was never served its removal).
 #[test]
-fn a_member_told_ended_before_its_join_is_joined_spec_sync_streams_4() {
+fn a_member_told_ended_before_its_join_is_joined() {
     let (s, t, u) = (sid(1), sid(2), sid(3));
     let mut p = Pair::sharing(&[t]);
     for x in [s, u] {
@@ -2066,7 +2066,7 @@ fn a_member_told_ended_before_its_join_is_joined_spec_sync_streams_4() {
 // tells S ended again and b takes it by joining again from where it stands, its stored position
 // standing still (failed while a told ended again was taken as nothing new).
 #[test]
-fn an_ended_member_served_more_joins_again_spec_sync_streams_4() {
+fn an_ended_member_served_more_joins_again() {
     let (s, t) = (sid(1), sid(2));
     let mut p = Pair::sharing(&[s, t]);
     p.a.log(s, 100);
@@ -2101,7 +2101,7 @@ fn an_ended_member_served_more_joins_again_spec_sync_streams_4() {
 // join from where it stands is held back, only once it merged (failed while served out ignored
 // the join due: the open closed before b took the entry).
 #[test]
-fn an_ended_member_is_served_out_once_applied_spec_sync_opens_6() {
+fn an_ended_member_is_served_out_once_applied() {
     let (s, t) = (sid(1), sid(2));
     for keeps in [false, true] {
         let mut p = Pair::sharing(&[s, t]);
@@ -2141,7 +2141,7 @@ fn an_ended_member_is_served_out_once_applied_spec_sync_opens_6() {
 // applied): a reply holding only a prefix leaves the rest asked and owed, so the message stays in
 // hand (no Applied, not caught up) until the rest comes.
 #[test]
-fn the_rest_of_a_fetch_is_asked_before_applying_spec_sync_streams_4() {
+fn the_rest_of_a_fetch_is_asked_before_applying() {
     let mut p = Pair::new();
     let s = sid(1);
     let x: Vec<BlobId> = (0..3).map(|i| p.a.log(s, 40_000 + i)).collect();
@@ -2171,7 +2171,7 @@ fn the_rest_of_a_fetch_is_asked_before_applying_spec_sync_streams_4() {
 // only when one fails): a source that lists a body and answers its Fetch with none hands it to the
 // next source, which alone is asked then.
 #[test]
-fn the_next_source_takes_over_when_one_fails_spec_sync_streams_4() {
+fn the_next_source_takes_over_when_one_fails() {
     const D: ConnId = ConnId(2);
     let mut p = Pair::new();
     let s = sid(1);
@@ -2215,7 +2215,7 @@ fn the_next_source_takes_over_when_one_fails_spec_sync_streams_4() {
 // x and leaves z for later. x stays failed under s1 there when the same blob is announced under s2
 // and taken there while both messages are in hand, so s1's message applies once s3's does.
 #[test]
-fn a_failed_body_stays_failed_when_announced_under_another_unit_spec_sync_streams_4() {
+fn a_failed_body_stays_failed_when_announced_under_another_unit() {
     let mut p = Pair::new();
     let (s1, s2, s3) = (sid(1), sid(2), sid(3));
     // b joins s3 first: its listing, owing z, is in hand before s1's, owing x
@@ -2257,7 +2257,7 @@ fn a_failed_body_stays_failed_when_announced_under_another_unit_spec_sync_stream
 // telling refusals of entries this side never held, leaves nothing kept here once its messages
 // are applied.
 #[test]
-fn a_lying_source_leaves_nothing_held_spec_sync_streams_4() {
+fn a_lying_source_leaves_nothing_held() {
     let mut p = Pair::new();
     let s = sid(1);
     let x: Vec<BlobId> = (0..5).map(|i| p.a.log(s, 40_000 + i)).collect();
@@ -2287,7 +2287,7 @@ fn a_lying_source_leaves_nothing_held_spec_sync_streams_4() {
 // leaves this side's state the same size: no presence, no deletion seen, no row more in either
 // part (a connection's source rows are the memory part's).
 #[test]
-fn a_source_listing_what_it_never_gives_grows_nothing_spec_sync_judgement_3() {
+fn a_source_listing_what_it_never_gives_grows_nothing() {
     let flood = |n: usize| {
         let mut p = Pair::new();
         let s = sid(1);
@@ -2324,7 +2324,7 @@ fn a_source_listing_what_it_never_gives_grows_nothing_spec_sync_judgement_3() {
 // spec/sync-streams.md §4 (Bodies: no body inline that the requester's stream showed present):
 // a body b took inline from a, and logged, goes back to a without its bytes.
 #[test]
-fn a_body_is_not_sent_back_to_the_peer_that_showed_it_spec_sync_streams_4() {
+fn a_body_is_not_sent_back_to_the_peer_that_showed_it() {
     let mut p = Pair::new();
     let s = sid(1);
     p.b.table.held = Some(true);
@@ -2348,7 +2348,7 @@ fn a_body_is_not_sent_back_to_the_peer_that_showed_it_spec_sync_streams_4() {
 // spec/sync-streams.md §4 (Bodies), spec/wire.md §11.2 Pull: a blob the requester holds under one
 // unit goes inline under no other: its entry there is taken with the bytes held.
 #[test]
-fn a_blob_held_under_one_unit_goes_inline_under_no_other_spec_sync_streams_4() {
+fn a_blob_held_under_one_unit_goes_inline_under_no_other() {
     let (s1, s2) = (sid(1), sid(2));
     let mut p = Pair::sharing(&[s1, s2]);
     p.b.table.held = Some(true);
@@ -2384,7 +2384,7 @@ fn adds_of(m: &Msg, x: BlobId) -> Vec<(UnitName, bool, [u8; WRAP_LEN])> {
 // spec/sync-streams.md §4 (Bodies): bytes are shared between units, wraps are not: the entry
 // taken under the second unit with the bytes held under the first keeps its own wrap.
 #[test]
-fn a_blob_taken_with_bytes_held_elsewhere_keeps_its_own_wrap_spec_sync_streams_4() {
+fn a_blob_taken_with_bytes_held_elsewhere_keeps_its_own_wrap() {
     let (s1, s2) = (sid(1), sid(2));
     let mut p = Pair::sharing(&[s1, s2]);
     p.b.table.held = Some(true);
@@ -2402,7 +2402,7 @@ fn a_blob_taken_with_bytes_held_elsewhere_keeps_its_own_wrap_spec_sync_streams_4
 // spec/sync-streams.md §4 (Bodies): the requester's copy gone by the time an entry of the blob
 // arrives without bytes (a's view of b's stream still shows it): b fetches it, nothing lost.
 #[test]
-fn a_blob_dropped_under_one_unit_before_another_announces_it_is_fetched_spec_sync_streams_4() {
+fn a_blob_dropped_under_one_unit_before_another_announces_it_is_fetched() {
     let (s1, s2) = (sid(1), sid(2));
     let mut p = Pair::sharing(&[s1, s2]);
     p.b.table.held = Some(true);
@@ -2421,7 +2421,7 @@ fn a_blob_dropped_under_one_unit_before_another_announces_it_is_fetched_spec_syn
 // spec/wire.md §11.2 Pull: bytes sent inline in a message lost with its connection were not
 // sent there: the next connection sends them inline again.
 #[test]
-fn a_blob_inlined_in_a_lost_message_goes_inline_on_the_next_connection_spec_sync_streams_4() {
+fn a_blob_inlined_in_a_lost_message_goes_inline_on_the_next_connection() {
     let (s1, s2) = (sid(1), sid(2));
     let mut p = Pair::sharing(&[s1, s2]);
     p.b.table.held = Some(true);
@@ -2445,7 +2445,7 @@ fn a_blob_inlined_in_a_lost_message_goes_inline_on_the_next_connection_spec_sync
 // spec/sync-streams.md §4 (Costs): a push costs the events since the cursor, whatever the log
 // holds: one new event read at n and at 10n entries.
 #[test]
-fn push_work_follows_the_events_not_the_log_spec_sync_streams_4() {
+fn push_work_follows_the_events_not_the_log() {
     let served = |n: usize| {
         let mut p = Pair::new();
         let s = sid(1);
@@ -2467,7 +2467,7 @@ fn push_work_follows_the_events_not_the_log_spec_sync_streams_4() {
 // write pushes the memory part of the unit it moved alone: as many members listed at n as at
 // 10n members shared.
 #[test]
-fn an_ephemeral_push_lists_only_what_moved_spec_sync_streams_4() {
+fn an_ephemeral_push_lists_only_what_moved() {
     let listed = |n: u8| {
         let mut p = Pair::new();
         for i in 1..=n {
@@ -2490,7 +2490,7 @@ fn an_ephemeral_push_lists_only_what_moved_spec_sync_streams_4() {
 // reply listing it is applied; its listing ends with it, so b reports a's later push of S applied
 // and a holds b caught up on S. Control: T kept, its listing read to its end.
 #[test]
-fn a_member_gone_mid_listing_holds_back_no_applied_spec_sync_streams_4() {
+fn a_member_gone_mid_listing_holds_back_no_applied() {
     for gone in [true, false] {
         let (s, t) = (sid(1), sid(2));
         let mut p = Pair::sharing(&[s]);
@@ -2519,7 +2519,7 @@ fn a_member_gone_mid_listing_holds_back_no_applied_spec_sync_streams_4() {
 // the end and it reported every message served to it applied: an Applied lost on the way denies
 // it until a later one covers it.
 #[test]
-fn caught_up_needs_the_peers_applied_spec_sync_status_1() {
+fn caught_up_needs_the_peers_applied() {
     let s = sid(1);
     let mut p = Pair::sharing(&[s]);
     p.run();
@@ -2539,7 +2539,7 @@ fn caught_up_needs_the_peers_applied_spec_sync_status_1() {
 // moves nothing of S's): a push of T not reported applied leaves S caught up at the server, and
 // at the requester one of T in hand awaiting its body leaves S caught up there.
 #[test]
-fn another_units_traffic_leaves_s_caught_up_spec_sync_status_1() {
+fn another_units_traffic_leaves_s_caught_up() {
     let (s, t) = (sid(1), sid(2));
     let mut p = Pair::sharing(&[s, t]);
     p.run();
@@ -2567,7 +2567,7 @@ fn last_cursor_from_a(p: &Pair) -> Vec<u8> {
 // spec/sync-status.md §1 (no join of S by the source is left in pages): a join of S the server left
 // in pages keeps S from caught up there, whatever the stream part says.
 #[test]
-fn a_join_left_in_pages_keeps_s_busy_spec_sync_status_1() {
+fn a_join_left_in_pages_keeps_s_busy() {
     let mut p = Pair::new();
     let s = sid(1);
     for i in 0..300 {
@@ -2590,7 +2590,7 @@ fn a_join_left_in_pages_keeps_s_busy_spec_sync_status_1() {
 // `full` on no join. Fails with a refused entry logged as held, its room mark dropped for a
 // reader, or a reader telling full.
 #[test]
-fn a_reader_fetches_an_entry_refused_for_room_once_room_comes_spec_sync_compaction_2() {
+fn a_reader_fetches_an_entry_refused_for_room_once_room_comes() {
     let s = sid(1);
     let mut p = Pair::sharing(&[s]);
     p.b.table.held = Some(true);
@@ -2627,14 +2627,14 @@ fn a_reader_fetches_an_entry_refused_for_room_once_room_comes_spec_sync_compacti
 // S full. Once the cap rises it is fetched again and reads. Fails with the refused entry kept as
 // held, never fetched again.
 #[test]
-fn a_waiting_ephemeral_commit_refused_for_room_is_fetched_again_spec_sync_compaction_2() {
+fn a_waiting_ephemeral_commit_refused_for_room_is_fetched_again() {
     refused_waiting(false);
 }
 
 // As above, node 2 apart from both peers when it is refused: no place passes the entry, so S is
 // not full (no room mark stands); met again with room, it is fetched again.
 #[test]
-fn a_waiting_ephemeral_commit_refused_apart_is_fetched_again_spec_sync_compaction_2() {
+fn a_waiting_ephemeral_commit_refused_apart_is_fetched_again() {
     refused_waiting(true);
 }
 
@@ -2692,7 +2692,7 @@ fn refused_waiting(apart: bool) {
 // spec/sync-status.md §1 (every ephemeral event of S in its memory part listed): an ephemeral
 // write not yet pushed (no room) keeps S from caught up.
 #[test]
-fn an_ephemeral_write_not_listed_keeps_s_busy_spec_sync_status_1() {
+fn an_ephemeral_write_not_listed_keeps_s_busy() {
     let s = sid(1);
     let mut p = Pair::sharing(&[s]);
     p.a.log(s, 100);
@@ -2710,7 +2710,7 @@ fn an_ephemeral_write_not_listed_keeps_s_busy_spec_sync_status_1() {
 // with `stored` false (T's join from the start under way, so its cursor is not stored); the next
 // reply asks a report though it carries no event, and its Applied reports the position b stored.
 #[test]
-fn a_later_report_covers_what_was_served_spec_sync_status_1() {
+fn a_later_report_covers_what_was_served() {
     let (s, t) = (sid(1), sid(2));
     let mut p = Pair::sharing(&[s, t]);
     p.a.log(s, 100);
@@ -2728,7 +2728,7 @@ fn a_later_report_covers_what_was_served_spec_sync_status_1() {
 // member made whole again makes the events it was not served the peer's to be pushed, so S is
 // busy before they are, though the log was read past them while it was ended.
 #[test]
-fn whole_again_makes_s_busy_spec_sync_status_1() {
+fn whole_again_makes_s_busy() {
     let (s, t) = (sid(1), sid(2));
     let mut p = Pair::sharing(&[s, t]);
     p.a.log(s, 100);
@@ -2750,7 +2750,7 @@ fn whole_again_makes_s_busy_spec_sync_status_1() {
 // a reply reading it for the source): a member joined after the source's last Pull was answered
 // is not caught up until the source's join of it is answered, though the stream is followed.
 #[test]
-fn a_member_joined_after_the_pull_waits_for_its_join_spec_sync_status_1() {
+fn a_member_joined_after_the_pull_waits_for_its_join() {
     let mut p = Pair::new();
     let (s, t) = (sid(1), sid(2));
     p.a.hold(s, Holding::Read);
@@ -2776,7 +2776,7 @@ fn a_member_joined_after_the_pull_waits_for_its_join_spec_sync_status_1() {
 // opens after it. S's place is no longer the stream's: b joins S from where it stood, takes what a
 // logged meanwhile, and a counts it caught up.
 #[test]
-fn a_member_at_the_stream_opened_after_the_first_pull_joins_spec_sync_streams_4() {
+fn a_member_at_the_stream_opened_after_the_first_pull_joins() {
     let (s, t) = (sid(1), sid(2));
     let mut p = Pair::sharing(&[s, t]);
     p.a.log(s, 100);
@@ -2808,7 +2808,7 @@ fn a_member_at_the_stream_opened_after_the_first_pull_joins_spec_sync_streams_4(
 // more than the window of entries; a pushes the window and waits. Once they arrive, in order, a
 // pushes the rest and counts b caught up (failed: a pushed on and forgot the oldest cursors).
 #[test]
-fn pushes_wait_while_the_report_window_is_full_spec_sync_streams_4() {
+fn pushes_wait_while_the_report_window_is_full() {
     let s = sid(1);
     let mut p = Pair::sharing(&[s]);
     p.b.table.held = Some(true);
@@ -2832,7 +2832,7 @@ fn pushes_wait_while_the_report_window_is_full_spec_sync_streams_4() {
 // (fast by construction): sealing a message's cursor afresh and reading the Applied naming it
 // cost the server as many store rows per message at n and 10n messages served.
 #[test]
-fn a_fresh_cursor_per_message_costs_the_same_at_n_and_10n_spec_sync_streams_4() {
+fn a_fresh_cursor_per_message_costs_the_same_at_n_and_10n() {
     let per_message = |n: usize| {
         let s = sid(1);
         let mut p = Pair::sharing(&[s]);
@@ -2858,7 +2858,7 @@ fn a_fresh_cursor_per_message_costs_the_same_at_n_and_10n_spec_sync_streams_4() 
 // on from, not what the requester stored: a requester holding a push of S that awaits its body
 // pulls (its join of T), and the server still counts S busy until the Applied answering the push.
 #[test]
-fn a_pull_while_a_body_is_owed_reports_nothing_applied_spec_sync_status_1() {
+fn a_pull_while_a_body_is_owed_reports_nothing_applied() {
     let (s, t) = (sid(1), sid(2));
     let mut p = Pair::sharing(&[s]);
     p.run();
@@ -2883,7 +2883,7 @@ fn a_pull_while_a_body_is_owed_reports_nothing_applied_spec_sync_status_1() {
 // applied): a push carrying only an ephemeral entry of S, at the log position the source already
 // reported, counts as applied only by the Applied answering it.
 #[test]
-fn an_ephemeral_push_waits_for_its_applied_spec_sync_status_1() {
+fn an_ephemeral_push_waits_for_its_applied() {
     let s = sid(1);
     let mut p = Pair::sharing(&[s]);
     p.a.log(s, 100);
@@ -2905,7 +2905,7 @@ fn an_ephemeral_push_waits_for_its_applied_spec_sync_status_1() {
 // §1 (caught up): an Applied naming a message of an earlier connection (the same connection ID, the same log
 // position) reports nothing on this one: a push of S whose own Applied is held back keeps S busy.
 #[test]
-fn an_applied_of_an_earlier_connection_reports_nothing_spec_sync_streams_4() {
+fn an_applied_of_an_earlier_connection_reports_nothing() {
     let s = sid(1);
     let mut p = Pair::sharing(&[s]);
     p.a.log(s, 100);
@@ -2938,7 +2938,7 @@ fn an_applied_of_an_earlier_connection_reports_nothing_spec_sync_streams_4() {
 // reading it for the source): S leaves and opens again on one connection while a push of S is unreported;
 // a never says b caught up on S while b lacks what the push carried, and does once quiet.
 #[test]
-fn a_member_left_and_rejoined_with_a_push_unreported_spec_sync_status_1() {
+fn a_member_left_and_rejoined_with_a_push_unreported() {
     let (s, t) = (sid(1), sid(2));
     let mut p = Pair::sharing(&[s, t]);
     p.a.log(s, 100);
@@ -2965,7 +2965,7 @@ fn a_member_left_and_rejoined_with_a_push_unreported_spec_sync_status_1() {
 // carries only ephemeral entries (no log position moves on either side) is caught up both ways
 // once quiet.
 #[test]
-fn ephemeral_only_traffic_both_ways_reaches_caught_up_spec_sync_status_1() {
+fn ephemeral_only_traffic_both_ways_reaches_caught_up() {
     let s = sid(1);
     let mut p = Pair::sharing(&[s]);
     p.a.log(s, 100);
@@ -2983,7 +2983,7 @@ fn ephemeral_only_traffic_both_ways_reaches_caught_up_spec_sync_status_1() {
 // §11.2: a source whose log names no position yet sends its ephemeral entries in no message
 // (never a malformed Stream), S busy there, and sends them once its log has a position.
 #[test]
-fn ephemeral_entries_wait_for_a_log_position_spec_sync_status_1() {
+fn ephemeral_entries_wait_for_a_log_position() {
     let mut p = Pair::new();
     let s = sid(1);
     p.a.hold(s, Holding::Read);
@@ -3007,7 +3007,7 @@ fn ephemeral_entries_wait_for_a_log_position_spec_sync_status_1() {
 // for a log position cost a tick no more than a quiet connection's: they are read again when the
 // log moves, not at every tick.
 #[test]
-fn ephemeral_entries_held_back_are_not_read_at_every_tick_spec_sync_streams_4() {
+fn ephemeral_entries_held_back_are_not_read_at_every_tick() {
     let ticks = |held_back: bool| {
         let mut p = Pair::new();
         let s = sid(1);
@@ -3035,7 +3035,7 @@ fn ephemeral_entries_held_back_are_not_read_at_every_tick_spec_sync_streams_4() 
 // in later replies or Streams), spec/sync-status.md §1: a listing cut by a reply's budget follows
 // in Streams, and S is not caught up until it has.
 #[test]
-fn an_ephemeral_listing_cut_by_a_reply_follows_spec_sync_status_1() {
+fn an_ephemeral_listing_cut_by_a_reply_follows() {
     let s = sid(1);
     let mut p = Pair::sharing(&[s]);
     p.a.log(s, 100);
@@ -3062,7 +3062,7 @@ fn an_ephemeral_listing_cut_by_a_reply_follows_spec_sync_status_1() {
 // says which Pull it rests on (its place, `pull_seq`): one from before the pass counts for
 // nothing, whatever the clock reads.
 #[test]
-fn caught_since_moves_with_a_fresh_pull_spec_sync_status_1() {
+fn caught_since_moves_with_a_fresh_pull() {
     let s = sid(1);
     let mut p = Pair::sharing(&[s]);
     p.run();
@@ -3192,8 +3192,8 @@ fn deliver(to: &mut Side, now: u64, f: Frame) {
 // property: `OSIS_CAUGHT_START`/`OSIS_CAUGHT_SEEDS` (100 seeds at small size, 1000 under `OSIS_FULL=1`).
 #[test]
 #[ignore = "property"]
-fn caught_up_matches_what_each_side_holds_plain_spec_sync_status_1() {
-    let name = "caught_up_matches_what_each_side_holds_plain_spec_sync_status_1";
+fn caught_up_matches_what_each_side_holds_plain() {
+    let name = "caught_up_matches_what_each_side_holds_plain";
     let seeds = osis_base::testenv::Seeds::from_env("OSIS_CAUGHT_START", "OSIS_CAUGHT_SEEDS", osis_base::testenv::large(0..1000));
     let said = seeds.run(name, |s| format!("OSIS_CAUGHT_START={s} OSIS_CAUGHT_SEEDS=1"), |seed| caught_up_history(seed, 6));
     osis_base::testenv::reach_floor("caught up said", said, 100, 1);
@@ -3206,7 +3206,7 @@ fn caught_up_matches_what_each_side_holds_plain_spec_sync_status_1() {
 // lost after the first page stores no cursor of the listing, so the next connection lists from
 // the start again, to its end, and the entry the source lost is no longer known there.
 #[test]
-fn a_listing_cut_short_is_read_again_from_the_start_spec_sync_streams_4() {
+fn a_listing_cut_short_is_read_again_from_the_start() {
     let mut p = Pair::new();
     let s = sid(1);
     let x = p.a.log(s, 100);
@@ -3252,7 +3252,7 @@ fn a_listing_cut_short_is_read_again_from_the_start_spec_sync_streams_4() {
 // spec/sync-streams.md §4 (Applying; Joining: a join from the start is S's listing): a join of S
 // from the start read to its end replaces what the source holds of S as present.
 #[test]
-fn a_join_from_the_start_replaces_presence_spec_sync_streams_4() {
+fn a_join_from_the_start_replaces_presence() {
     let mut p = Pair::new();
     let (s, t) = (sid(1), sid(2));
     let x = p.a.log(s, 100);
@@ -3284,7 +3284,7 @@ fn a_join_from_the_start_replaces_presence_spec_sync_streams_4() {
 // and nothing told it not held, and is served no Added of it back), NetStream S_echo: an entry b takes from a is counted held at a from b's Applied, and b's
 // stream never carries it back, at n and 10n; what b does not keep it tells, and a counts it not.
 #[test]
-fn an_entry_taken_is_counted_held_and_never_streamed_back_spec_sync_streams_4() {
+fn an_entry_taken_is_counted_held_and_never_streamed_back() {
     let back = |n: usize, keep: bool| {
         let mut p = Pair::new();
         p.b.table.held = keep.then_some(true);
@@ -3317,7 +3317,7 @@ fn an_entry_taken_is_counted_held_and_never_streamed_back_spec_sync_streams_4() 
 // lacks: b answers from the start, and its listing read to its end leaves x counted held there
 // no more. a's replies to b are lost meanwhile, so b does not take x again.
 #[test]
-fn a_restored_store_is_not_counted_holding_what_it_took_after_the_backup_spec_sync_streams_4() {
+fn a_restored_store_is_not_counted_holding_what_it_took_after_the_backup() {
     let mut p = Pair::new();
     p.b.table.held = Some(true);
     let s = sid(1);
@@ -3348,7 +3348,7 @@ fn a_restored_store_is_not_counted_holding_what_it_took_after_the_backup_spec_sy
 // position of the restored history, comes before any reply checked the one a holds, so it waits;
 // a's Pull names the held one, b answers from the start, and y is counted held there no more.
 #[test]
-fn a_newer_anchor_waits_for_the_held_one_to_be_checked_spec_sync_streams_4() {
+fn a_newer_anchor_waits_for_the_held_one_to_be_checked() {
     let mut p = Pair::new();
     p.b.table.held = Some(true);
     let s = sid(1);
@@ -3395,7 +3395,7 @@ fn a_newer_anchor_waits_for_the_held_one_to_be_checked_spec_sync_streams_4() {
 // from between the two. The next Pull names x's anchor, which the restored store has: a counts b
 // holding x and not y, which it lacks (failed: the waiting anchor was kept and promoted there).
 #[test]
-fn a_count_waiting_on_an_unchecked_anchor_ends_with_its_connection_spec_sync_streams_4() {
+fn a_count_waiting_on_an_unchecked_anchor_ends_with_its_connection() {
     let mut p = Pair::new();
     p.b.table.held = Some(true);
     let s = sid(1);
@@ -3431,7 +3431,7 @@ fn a_count_waiting_on_an_unchecked_anchor_ends_with_its_connection_spec_sync_str
 // it held from a's Applied, which carries a's anchor (failed: sent only for an entry held as
 // sent, so that count stood on none).
 #[test]
-fn an_applied_counting_an_entry_held_otherwise_carries_the_anchor_spec_sync_streams_4() {
+fn an_applied_counting_an_entry_held_otherwise_carries_the_anchor() {
     let mut p = Pair::new();
     p.b.table.held = Some(true);
     let s = sid(1);
@@ -3466,7 +3466,7 @@ fn an_applied_counting_an_entry_held_otherwise_carries_the_anchor_spec_sync_stre
 // Applied reporting x with no anchor counts nothing at a, though b took x (failed: counted on
 // no position of b's log, so a restore of b went unseen).
 #[test]
-fn an_applied_with_no_anchor_counts_nothing_spec_sync_streams_4() {
+fn an_applied_with_no_anchor_counts_nothing() {
     let mut p = Pair::new();
     p.b.table.held = Some(true);
     let s = sid(1);
@@ -3491,7 +3491,7 @@ fn an_applied_with_no_anchor_counts_nothing_spec_sync_streams_4() {
 // b in a gap; its next Pull reads both entries again. a counts b holding exactly what b holds,
 // and b keeps nothing for what it passed over.
 #[test]
-fn a_gap_is_counted_from_the_reply_that_reads_it_again_spec_sync_streams_4() {
+fn a_gap_is_counted_from_the_reply_that_reads_it_again() {
     for keep in [Some(true), None] {
         let mut p = Pair::new();
         p.b.table.held = keep;
@@ -3525,7 +3525,7 @@ fn a_gap_is_counted_from_the_reply_that_reads_it_again_spec_sync_streams_4() {
 // entry b took (failed: a kept only the newest pages' cursors and counted their sends alone,
 // while b counted them all and never streamed them back).
 #[test]
-fn a_long_listing_is_counted_held_whole_spec_sync_streams_4() {
+fn a_long_listing_is_counted_held_whole() {
     let s = sid(1);
     let mut p = Pair::new();
     p.b.table.held = Some(true);
@@ -3555,7 +3555,7 @@ fn a_long_listing_is_counted_held_whole_spec_sync_streams_4() {
 // (code 1) as it comes. y's body comes and both pushes apply before one Applied: b tells nothing
 // more of x (failed: b forgot its refusal at y's apply, and told x not held, 14, at x's).
 #[test]
-fn a_refusal_told_before_an_earlier_apply_stands_for_the_report_spec_sync_streams_4() {
+fn a_refusal_told_before_an_earlier_apply_stands_for_the_report() {
     let (mut p, k) = Pair::kept();
     p.join(k.id);
     p.run();
@@ -3582,7 +3582,7 @@ fn a_refusal_told_before_an_earlier_apply_stands_for_the_report_spec_sync_stream
 // asking a report, then refused (spec/sync-streams.md §4 Reports: no message asking a report past
 // the window), however long it goes on.
 #[test]
-fn a_requester_never_reporting_is_refused_past_the_window_spec_sync_streams_4() {
+fn a_requester_never_reporting_is_refused_past_the_window() {
     let s = sid(1);
     let mut p = Pair::sharing(&[s]);
     p.a.log(s, 100);
@@ -3619,7 +3619,7 @@ fn a_requester_never_reporting_is_refused_past_the_window_spec_sync_streams_4() 
 // until it goes, so what b reports at once stays what one step applied (failed: y applied
 // behind it, the next Applied covering both).
 #[test]
-fn nothing_applies_while_an_applied_waits_spec_sync_streams_4() {
+fn nothing_applies_while_an_applied_waits() {
     let s = sid(1);
     let mut p = Pair::sharing(&[s]);
     p.b.table.held = Some(true);
@@ -3642,7 +3642,7 @@ fn nothing_applies_while_an_applied_waits_spec_sync_streams_4() {
 // hostile requester: refusals told of entries a never sent it grow nothing at a, the same at 2
 // floods as at 20 (what an Applied is judged against is only what a sent).
 #[test]
-fn refusals_of_entries_never_sent_grow_nothing_spec_sync_streams_4() {
+fn refusals_of_entries_never_sent_grow_nothing() {
     let flood = |n: u8| {
         let s = sid(1);
         let mut p = Pair::sharing(&[s]);
@@ -3661,7 +3661,7 @@ fn refusals_of_entries_never_sent_grow_nothing_spec_sync_streams_4() {
 // hostile source: Streams b passes over in a gap, each with made-up IDs, leave it holding the same
 // at 2 as at 20 (failed: each one's entries were kept for the next Applied to report).
 #[test]
-fn streams_passed_over_grow_nothing_spec_sync_streams_4() {
+fn streams_passed_over_grow_nothing() {
     let flood = |n: u8| {
         let s = sid(1);
         let mut p = Pair::sharing(&[s]);
@@ -3688,7 +3688,7 @@ fn junk_id(k: u8, i: u8) -> BlobId {
 // a requester restarted (streams started from its store) reconnecting to its source pulls from
 // its stored cursor: no listing from the start, and what the source showed is still known.
 #[test]
-fn a_restart_pulls_from_the_stored_cursor_spec_sync_streams_3() {
+fn a_restart_pulls_from_the_stored_cursor() {
     let (mut p, s, x) = Pair::read_one();
     p.b.restart_all(7);
     p.a.streams.closed(C);
@@ -3738,7 +3738,7 @@ fn fault_while_pulling(fault: osis_store::Fault, crash: u64) -> bool {
 // and the reconnect reads from the stored cursor, never from the start; so does one write
 // failing alone (later ones work: a body not taken is no body applied).
 #[test]
-fn a_restart_at_any_write_of_a_pull_loses_nothing_spec_sync_streams_3() {
+fn a_restart_at_any_write_of_a_pull_loses_nothing() {
     for fault in [osis_store::Fault::Crash, osis_store::Fault::Fail] {
         let mut n = 0;
         while fault_while_pulling(fault, n) {
@@ -3776,7 +3776,7 @@ fn restart_reconnect_streams(n: u8) -> (usize, usize, u64) {
 // (but for the widths of the integers they name). The session's Hello and proofs cost the same
 // whatever is shared.
 #[test]
-fn a_reconnect_after_a_restart_costs_the_same_at_10n_spec_sync_streams_4() {
+fn a_reconnect_after_a_restart_costs_the_same_at_10n() {
     let at = |n| {
         let (streams, pulls, commits) = restart_reconnect_streams(n);
         assert!(pulls <= 2, "at n = {n}: {pulls} Pulls");
@@ -3828,7 +3828,7 @@ fn relayed(side: &Side, c: ConnId, b: BlobId) -> usize {
 // S unread passes a relay-only entry on to every other peer sharing S, never back to the one it
 // came from, and drops a repeat; one past its expiry it drops.
 #[test]
-fn a_relay_only_entry_is_passed_on_once_to_the_other_peers_spec_sync_store_6() {
+fn a_relay_only_entry_is_passed_on_once_to_the_other_peers() {
     let x = Sid::kept(0x60);
     let (mut a, d) = relay_side(&x, Holding::Unread);
     let (b, st) = relay_stream(&x, 40, 61_000, Some(&x.write));
@@ -3846,7 +3846,7 @@ fn a_relay_only_entry_is_passed_on_once_to_the_other_peers_spec_sync_store_6() {
 // stamped under its head's write key, so only S's writers make it pass anything on: one
 // unstamped or stamped under another key goes no further; a writer's does.
 #[test]
-fn a_node_keeping_s_unread_passes_on_only_a_writers_relay_spec_sync_store_6() {
+fn a_node_keeping_s_unread_passes_on_only_a_writers_relay() {
     let x = Sid::kept(0x60);
     let other = Secret32::from_bytes([0xee; 32]);
     for (n, stamp, passed) in [(40, None, 0), (41, Some(&other), 0), (42, Some(&x.write), 1)] {
@@ -3860,7 +3860,7 @@ fn a_node_keeping_s_unread_passes_on_only_a_writers_relay_spec_sync_store_6() {
 // spec/sync-compaction.md §2 (Passing on): a node that reads S passes on a relay-only entry only
 // when it verified it new; one delivered before, or that does not open, goes no further.
 #[test]
-fn a_reader_passes_on_only_a_verified_new_relay_only_entry_spec_sync_compaction_2() {
+fn a_reader_passes_on_only_a_verified_new_relay_only_entry() {
     use osis_engine::sync::RelayOpened;
     let x = Sid::new(0x60);
     for (opened, n, passed) in [(RelayOpened::New, 40, 1), (RelayOpened::Old, 41, 0), (RelayOpened::Bad, 42, 0)] {
@@ -3877,7 +3877,7 @@ fn a_reader_passes_on_only_a_verified_new_relay_only_entry_spec_sync_compaction_
 // its member at the stream, moves no stored position: its side commits only the new connection's
 // reply (the stream's cursor), no row of the member.
 #[test]
-fn a_rejoin_from_where_it_stood_writes_no_place_spec_sync_streams_4() {
+fn a_rejoin_from_where_it_stood_writes_no_place() {
     let mut p = Pair::new();
     let s = sid(1);
     p.a.log(s, 100);
@@ -3897,7 +3897,7 @@ fn a_rejoin_from_where_it_stood_writes_no_place_spec_sync_streams_4() {
 // stored as at it, is stored at that cursor once the stream moves on without it: after a restart
 // it rejoins from there and takes what came since.
 #[test]
-fn a_member_left_at_the_stream_rejoins_from_there_after_the_cursor_moved_spec_sync_streams_4() {
+fn a_member_left_at_the_stream_rejoins_from_there_after_the_cursor_moved() {
     let mut p = Pair::new();
     let (s1, s2) = (sid(1), sid(2));
     p.a.log(s1, 100);
@@ -3925,7 +3925,7 @@ fn a_member_left_at_the_stream_rejoins_from_there_after_the_cursor_moved_spec_sy
 // away; on the next connection t is pulled with no join, s joins from where it stopped and gets
 // what was logged meanwhile.
 #[test]
-fn only_a_member_stopped_at_the_cursor_rejoins_with_no_join_spec_sync_streams_4() {
+fn only_a_member_stopped_at_the_cursor_rejoins_with_no_join() {
     let (s, t) = (sid(1), sid(2));
     let mut p = Pair::sharing(&[s, t]);
     p.a.log(s, 100);
@@ -3954,7 +3954,7 @@ fn only_a_member_stopped_at_the_cursor_rejoins_with_no_join_spec_sync_streams_4(
 // to read while its source is away, its record's place held in memory: the record's next take
 // joins S from the start there.
 #[test]
-fn a_pull_anew_while_away_reaches_the_place_held_spec_sync_streams_4() {
+fn a_pull_anew_while_away_reaches_the_place_held() {
     let (mut p, k) = Pair::kept();
     let x = k.stamped(&mut p.a, 3000, true);
     p.join(k.id);
@@ -3978,7 +3978,7 @@ fn a_pull_anew_while_away_reaches_the_place_held_spec_sync_streams_4() {
 // and was raised to read (pulled anew there); S's next join is from the start, so what b refused
 // kept unread is shown again.
 #[test]
-fn a_reply_after_its_member_left_moves_nothing_of_it_spec_sync_streams_4() {
+fn a_reply_after_its_member_left_moves_nothing_of_it() {
     let (mut p, k, _) = reply_held_past_a_leave();
     p.release();
     let pulls = p.sent_by_b(41).len();
@@ -3992,7 +3992,7 @@ fn a_reply_after_its_member_left_moves_nothing_of_it_spec_sync_streams_4() {
 // taken again, its place saying every member at the stream, is caught up on the new connection
 // only once that connection's first Pull is answered.
 #[test]
-fn a_taken_record_is_caught_up_only_once_answered_spec_sync_status_1() {
+fn a_taken_record_is_caught_up_only_once_answered() {
     let s = sid(1);
     let mut p = Pair::sharing(&[s]);
     p.run();
@@ -4013,7 +4013,7 @@ fn a_taken_record_is_caught_up_only_once_answered_spec_sync_status_1() {
 // released its record moves nothing of the record's place: the record's next connection pulls
 // what that push carried.
 #[test]
-fn a_push_after_the_release_moves_no_cursor_spec_sync_opens_1() {
+fn a_push_after_the_release_moves_no_cursor() {
     let s = sid(1);
     let mut p = Pair::sharing(&[s]);
     p.run();
@@ -4044,7 +4044,7 @@ fn a_push_after_the_release_moves_no_cursor_spec_sync_opens_1() {
 // the new connection before the next tick: the stop the old connection kept going at that tick
 // leaves S's place on the new one as it stands.
 #[test]
-fn a_stop_reopened_before_its_tick_stays_spec_sync_opens_6() {
+fn a_stop_reopened_before_its_tick_stays() {
     let (mut p, s, x) = Pair::read_one();
     let rec = p.b.open.record.unwrap();
     p.b.leave_as(p.now, s, Leaving::Kept);
@@ -4065,7 +4065,7 @@ fn a_stop_reopened_before_its_tick_stays_spec_sync_opens_6() {
 // record's place held in memory (with what its source showed, for the close): at the record's
 // next take S joins from the start.
 #[test]
-fn a_member_gone_or_shredded_while_away_joins_anew_spec_sync_opens_6() {
+fn a_member_gone_or_shredded_while_away_joins_anew() {
     for shred in [false, true] {
         let (mut p, s, x) = Pair::read_one();
         let rec = p.b.open.record.unwrap();
@@ -4094,7 +4094,7 @@ fn a_member_gone_or_shredded_while_away_joins_anew_spec_sync_opens_6() {
 // gives, leaves this side holding the same at 2 pages as at 20 (what the listing keeps is only
 // what its end could replace).
 #[test]
-fn a_listing_of_made_up_ids_grows_nothing_spec_sync_streams_4() {
+fn a_listing_of_made_up_ids_grows_nothing() {
     let flood = |pages: u8| {
         let s = sid(1);
         let mut p = Pair::sharing(&[s]);
@@ -4139,7 +4139,7 @@ fn reply_held_past_a_leave() -> (Pair, Sid, Vec<u8>) {
 // start) before the old join's reply lands, and leaves again before the new join's reply; S's
 // next join is from the start.
 #[test]
-fn a_reply_after_its_member_opened_again_moves_nothing_of_it_spec_sync_streams_4() {
+fn a_reply_after_its_member_opened_again_moves_nothing_of_it() {
     let (mut p, k, _) = reply_held_past_a_leave();
     p.b.join(p.now, k.id);
     p.release();
@@ -4160,7 +4160,7 @@ fn a_reply_after_its_member_opened_again_moves_nothing_of_it_spec_sync_streams_4
 // joined S again from the start, a listing of what an ended member is served, which took a's
 // entries of S out of what b counted it holding).
 #[test]
-fn a_join_in_pages_when_told_ended_goes_on_spec_sync_streams_4() {
+fn a_join_in_pages_when_told_ended_goes_on() {
     let (s, t) = (sid(1), sid(2));
     let mut p = Pair::sharing(&[t]);
     p.a.hold(s, Holding::Read);
@@ -4201,7 +4201,7 @@ fn a_join_in_pages_when_told_ended_goes_on_spec_sync_streams_4() {
 // from where it stood and takes the entries it was not served (failed while a reply answering
 // the join moved S's stored place: b joined from where the join had read to, skipping them).
 #[test]
-fn a_standing_members_join_moves_not_its_place_spec_sync_streams_4() {
+fn a_standing_members_join_moves_not_its_place() {
     let (s, t) = (sid(1), sid(2));
     let mut p = Pair::sharing(&[s, t]);
     p.a.log(s, 100);

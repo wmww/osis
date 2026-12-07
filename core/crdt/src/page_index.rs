@@ -303,7 +303,7 @@ mod tests {
     // (a `Derived` dot right after the dot it derives from, spec/crdt.md §2.2), does not hide that
     // run: a read at a dot the run covers names its page (and the later one, harmless).
     #[test]
-    fn a_run_reaching_past_the_next_pages_first_names_its_page_spec_crdt_8() {
+    fn a_run_reaching_past_the_next_pages_first_names_its_page() {
         let s = Source::session(Session { node: osis_base::Tid::from_bytes([1; 15]), nonce: [0; crate::stamp::SESSION_NONCE_LEN] });
         let derived = Source::derived(Dot::new(s.clone(), 5)).unwrap();
         let rec = |span| SeqElem { created: None, content: SeqContent::None, pos: Vec::new(), deleted: None, undel: None, span, each: None };

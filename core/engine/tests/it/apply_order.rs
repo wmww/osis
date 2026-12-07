@@ -218,7 +218,7 @@ fn sample(shape: Shape) -> usize {
 // actor in a commit of its own, so one more commit and five times the orders); a lowering by an admin other than the
 // mint admin; a commit naming a former leaf; B's last write at the lowering's `ts` (§5.2, Position).
 #[test]
-fn validity_alike_in_every_arrival_order_spec_permissions_5_2() {
+fn validity_alike_in_every_arrival_order() {
     let cases = [(1, 0, 0, 1, 0, false), (1, 1, 2, 1, 0, false), (2, 1, 2, 2, 0, false), (2, 1, 0, 0, 0, false), (1, 0, 2, 0, 3, false), (2, 2, 2, 2, 0, true)];
     for (writes, at, by, sub, tail, tie) in cases {
         assert_eq!(sample(Shape { writes, at, by, sub, tail, tie }), if sub > 0 { 120 } else { 24 });

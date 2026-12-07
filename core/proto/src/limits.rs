@@ -91,7 +91,7 @@ mod tests {
 
     // spec/wire.md §2 (protocol version 1 limits): the derived limits are the spec's numbers
     #[test]
-    fn derived_limits_spec_wire_2() {
+    fn derived_limits() {
         assert_eq!(MAX_MESSAGE, 9_437_184);
         assert_eq!(REPLY_BUDGET, 9_437_184 - 65_536);
         assert_eq!(MAX_RESUME_TAGS, 277_562);

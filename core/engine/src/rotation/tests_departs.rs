@@ -173,7 +173,7 @@ fn leaver_uncovered(role: Role, how: Forge) {
 // - spec/permissions.md §3 (a `secrets.0` delta needs; at least write): a reader's backdated
 //   entry listing its self-removal writes nothing there.
 #[test]
-fn self_removal_uncovered_spec_crypto_4() {
+fn self_removal_uncovered() {
     for how in [Forge::None, Forge::Mark, Forge::Listed, Forge::Rotating, Forge::Backdated] {
         leaver_uncovered(Role::Write, how);
     }
@@ -186,7 +186,7 @@ fn self_removal_uncovered_spec_crypto_4() {
 // holds read on G through H, but keyless: it reads nothing through it, so its rotation covers
 // nothing and it left the epochs it made: A and X rotate before encrypting.
 #[test]
-fn leaver_through_keyless_grant_spec_crypto_4() {
+fn leaver_through_keyless_grant() {
     let mut lp = synced(3);
     let tids: Vec<Tid> = (0..3).map(|i| lp.peers[i].engine.tid()).collect();
     let g = sealable_actor(&mut lp, A);
@@ -217,7 +217,7 @@ fn leaver_through_keyless_grant_spec_crypto_4() {
 // G through H, whose grant closes a cycle (keyless). That role counts for validity, not for keys:
 // W adds nothing to the history.
 #[test]
-fn no_history_add_through_a_keyless_grant_spec_crypto_4() {
+fn no_history_add_through_a_keyless_grant() {
     let mut lp = synced(3);
     let tids: Vec<Tid> = (0..3).map(|i| lp.peers[i].engine.tid()).collect();
     let g = sealable_actor(&mut lp, A);
@@ -248,7 +248,7 @@ fn no_history_add_through_a_keyless_grant_spec_crypto_4() {
 // Q holds K and D but not S: P1 is admin again there, and Q's rotation for P4 boxes P1, naming D.
 // At the mint admin P1's departure is S's, which Q's epochs do not name: the mint admin rotates.
 #[test]
-fn dropped_lowering_takes_nothing_spec_crypto_4() {
+fn dropped_lowering_takes_nothing() {
     let (o, p1, p4, q) = (0, 1, 2, 3);
     let none = BTreeSet::new();
     let mut lp = synced(4);
@@ -293,7 +293,7 @@ fn dropped_lowering_takes_nothing_spec_crypto_4() {
 // commit carrying a frontier and a rotation of admin and read (boxing M). It applies as a self-removal; P1 made the new admin secret and holds only
 // write after, so the mint admin rotates admin again.
 #[test]
-fn holder_lowered_by_its_own_admin_spec_crypto_4() {
+fn holder_lowered_by_its_own_admin() {
     let mut lp = synced(3);
     let p2 = lp.peers[2].engine.tid();
     let a = sealable_actor(&mut lp, 0);
@@ -334,7 +334,7 @@ fn holder_lowered_by_its_own_admin_spec_crypto_4() {
 // no rotation) is a self-removal at every node: it applies. Likewise node N of account U removing
 // U's admin grant on A (U's only path to A); N has admin on U and no other authority on A.
 #[test]
-fn a_mint_admins_removal_of_its_holder_is_a_self_removal_spec_permissions_2() {
+fn a_mint_admins_removal_of_its_holder_is_a_self_removal() {
     for account in [false, true] {
         let mut lp = synced(2);
         let a = sealable_actor(&mut lp, 0);
@@ -371,7 +371,7 @@ fn inputs(x: &osis_keys::ActorEpochs) -> Inputs {
 // (the entry joins, then is stripped), A after (it never joins). Holding the same commits, both
 // read the epochs alike: the stripped entry names and supersedes nothing at X.
 #[test]
-fn stripped_history_entry_leaves_nothing_spec_crypto_4() {
+fn stripped_history_entry_leaves_nothing() {
     let (mut lp, g, tids) = shape(Role::Write);
     let removal = lp.peers[A].engine.lower(&g, &Lowering { holder: tids[W], new: None, retain: None }).unwrap().commits;
     assert!(!removal.is_empty());
@@ -407,7 +407,7 @@ fn stripped_history_entry_leaves_nothing_spec_crypto_4() {
 // frontier and nothing named. Stated as an explicit removal through [H] (H's write grant), it
 // would need admin there and apply in no pass of the walk by path, where today's walk applies it.
 #[test]
-fn a_removal_of_ones_own_absent_grant_states_the_empty_path_spec_permissions_2() {
+fn a_removal_of_ones_own_absent_grant_states_the_empty_path() {
     let mut lp = synced(3);
     let tids: Vec<Tid> = (0..3).map(|i| lp.peers[i].engine.tid()).collect();
     let g = sealable_actor(&mut lp, A);
@@ -435,7 +435,7 @@ fn a_removal_of_ones_own_absent_grant_states_the_empty_path_spec_permissions_2()
 // and sync's judgement loop never settled. With a keyless grant held (`members::key_skip`, the
 // walk skipping it) and with none.
 #[test]
-fn who_may_rotate_moves_at_a_grants_until_alone_spec_permissions_3() {
+fn who_may_rotate_moves_at_a_grants_until_alone() {
     for keyless in [false, true] {
         let mut lp = synced(2);
         let w = lp.peers[W].engine.tid();

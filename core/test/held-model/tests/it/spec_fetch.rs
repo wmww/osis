@@ -45,7 +45,7 @@ fn reads(lib: &Library, reading_only: bool) -> Option<Value> {
 // neither T's record nor its unit's key; the grant's box, read from the commit it could not
 // judge, opens the unit holding T's record, and the grant then applies
 #[test]
-fn grant_opens_the_unit_holding_its_record_spec_crypto() {
+fn grant_opens_the_unit_holding_its_record() {
     let lib = granted(L);
     assert_eq!(reads(&lib, true), int(5));
     let f = settle(&lib, &mut |_| {}, true);
@@ -55,13 +55,13 @@ fn grant_opens_the_unit_holding_its_record_spec_crypto() {
 
 // the same world, the box thrown out with the part: deadlock. Why the boxes stay.
 #[test]
-fn discarding_boxes_deadlocks_spec_crypto() {
+fn discarding_boxes_deadlocks() {
     assert_eq!(reads(&granted(L), false), None);
 }
 
 // spec/crypto.md: a box that opens nothing changes nothing
 #[test]
-fn forged_box_changes_no_read_spec_crypto() {
+fn forged_box_changes_no_read() {
     let lib = granted(NO_UNIT);
     assert_eq!(reads(&lib, true), None);
     let f = settle(&lib, &mut |_| {}, true);
@@ -70,7 +70,7 @@ fn forged_box_changes_no_read_spec_crypto() {
 
 // sibling under another unit: the commit's whole copy under a unit the node holds, parts judged the same
 #[test]
-fn other_unit_sibling_copy_opens_the_unit_spec_crypto() {
+fn other_unit_sibling_copy_opens_the_unit() {
     let mut lib = granted(L);
     // the content write copied under MINE too: it may arrive before the record
     lib.copies.insert(40, BTreeSet::from([MINE]));
@@ -149,7 +149,7 @@ fn world(seed: u64) -> Library {
 // unit reads as if everything reachable had arrived creation-first; forged boxes change no read.
 // Every arrival order.
 #[test]
-fn settled_reads_like_creation_first_spec_commits_4() {
+fn settled_reads_like_creation_first() {
     let mut grants = 0;
     for seed in 0..300 {
         let lib = world(seed);
@@ -168,7 +168,7 @@ fn settled_reads_like_creation_first_spec_commits_4() {
 
 // a forged box's only reach is what it names: a fabricated key changes nothing
 #[test]
-fn forged_boxes_change_no_read_at_any_size_spec_crypto() {
+fn forged_boxes_change_no_read_at_any_size() {
     for seed in 0..100 {
         let lib = world(seed);
         let mut honest = lib.clone();
@@ -184,7 +184,7 @@ fn forged_boxes_change_no_read_at_any_size_spec_crypto() {
 // a part fetched before its record arrives is judged again and joins (the wake); the discard
 // keeps no bytes
 #[test]
-fn woken_part_joins_spec_commits_4() {
+fn woken_part_joins() {
     let w = reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 1);
     let mut lib = Library { now: at(5), me: ME, keys: BTreeSet::from([L]), records: vec![Record { id: MINT_ADMIN, link: RecordLink::Key }], ..Default::default() };
     lib.unit_tids.insert(T, BTreeSet::from([L]));
@@ -210,7 +210,7 @@ fn covered(c: Commit) -> (Held, Commit) {
 // notes/expiry-creation-design.md §3: a delete decided while a content commit awaits judgement
 // reads as if the commit had come first
 #[test]
-fn delete_during_a_content_wait_reads_alike_spec_sync_6() {
+fn delete_during_a_content_wait_reads_alike() {
     let c = reg(30, MINT_ADMIN, 2, Aspect::plain(5), PurgeBy::AuthorOrAdmin, 9);
     let (h, c) = covered(c);
     let o = evaluate(&h);
@@ -226,7 +226,7 @@ fn delete_during_a_content_wait_reads_alike_spec_sync_6() {
 // away: the body is gone until fetched again (`Outcome::uncovered`), as for any such commit that had
 // not arrived at all. Not specific to a wait: the node could not tell before it came.
 #[test]
-fn delete_during_a_lowering_wait_counts_as_never_received_spec_sync_6() {
+fn delete_during_a_lowering_wait_counts_as_never_received() {
     let c = grant(6, MINT_ADMIN, 2, 1, None, Some(vec![10]));
     let (h, c) = covered(c);
     let o = evaluate(&h);

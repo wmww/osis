@@ -631,7 +631,7 @@ mod tests {
     // spec/commits.md §4 (applies in one storage transaction): undoing the journal restores the
     // indexes as they were before the transaction, whatever mix of changes it made.
     #[test]
-    fn rollback_restores_spec_commits_4() {
+    fn rollback_restores() {
         let mut m: JMap<u8, Vec<u8>> = JMap::default();
         m.insert(1, vec![1]);
         m.commit();

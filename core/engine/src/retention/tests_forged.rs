@@ -71,7 +71,7 @@ fn settle_alike(lp: &mut LocalPeer, t: Tid) {
 // forger's own apply included, the write dying nowhere (one write, whichever copy wins), and
 // all read the forged value. Fails with a set element's write keyed by what its copy holds.
 #[test]
-fn a_forged_copy_of_a_set_element_fails_no_node_spec_crdt_4_1() {
+fn a_forged_copy_of_a_set_element_fails_no_node() {
     let (mut lp, t) = world();
     let mut m = Mutation::new();
     m.op(t, &ak(), osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Int(5)) }).unwrap();
@@ -134,7 +134,7 @@ fn mdot(ctr: u64) -> crdt_model::stamp::Dot {
 // one write, whichever wins; the element the losing copy hid shows again, the one the winning
 // copy hides dies at the removal. Fails with a removal keyed by its reference and parts.
 #[test]
-fn forged_copies_of_a_value_removal_fail_no_node_spec_crdt_5_5() {
+fn forged_copies_of_a_value_removal_fail_no_node() {
     use crdt_model::state::{Composite, Elem as MElem, Removal};
     use crdt_model::value::Value as MValue;
     let (wa, wb) = (MValue::Weak([1; 15]), MValue::Weak([2; 15]));
@@ -151,7 +151,7 @@ fn forged_copies_of_a_value_removal_fail_no_node_spec_crdt_5_5() {
 // aspect root (another encoding): the write implies the reset, so nothing dies. Fails without
 // a register write standing for the reset of its stamp.
 #[test]
-fn a_forged_reset_copy_of_a_register_write_fails_no_node_spec_crdt_5_1() {
+fn a_forged_reset_copy_of_a_register_write_fails_no_node() {
     use crdt_model::state::Composite;
     let write = MFrag::Register { reset: None, write: Some((mstamp(5, 3), crdt_model::value::Value::Int(2))) };
     let reset = MFrag::Seq { text: true, c: Composite { reset: Some(mstamp(5, 3)), w: None }, elems: Default::default() };
@@ -162,7 +162,7 @@ fn a_forged_reset_copy_of_a_register_write_fails_no_node_spec_crdt_5_1() {
 // stamp): the delete wins the tie, so the element's creation dies at that stamp. Fails with a
 // creation dying only by a delete stamped after the latest undelete.
 #[test]
-fn a_forged_delete_copy_of_an_undelete_fails_no_node_spec_crdt_4_8() {
+fn a_forged_delete_copy_of_an_undelete_fails_no_node() {
     use crdt_model::state::{Anchor as MAnchor, Composite, Content, SeqElem as MSeqElem};
     let text = |e: MSeqElem| MFrag::Seq { text: true, c: Composite::default(), elems: [(mdot(1), e)].into_iter().collect() };
     let mut undeleted = MSeqElem::new(mstamp(4, 1), MAnchor::Head, Content::Char('d'));
@@ -177,7 +177,7 @@ fn a_forged_delete_copy_of_an_undelete_fails_no_node_spec_crdt_4_8() {
 // char's creation beats there that the register write's reset does not prune) have no wire form:
 // no node receives either. Fails with the decoders letting them in.
 #[test]
-fn a_write_forged_on_an_embedded_char_at_its_register_dot_has_no_wire_form_spec_crdt_3_3() {
+fn a_write_forged_on_an_embedded_char_at_its_register_dot_has_no_wire_form() {
     use crdt_model::state::{Anchor as MAnchor, Composite, Content, SeqElem as MSeqElem};
     let s = mstamp(5, 3);
     let second = crdt_model::stamp::Dot { source: MSource::Derived(Box::new(mdot(3))), ctr: 2 };
@@ -215,7 +215,7 @@ fn membedded(s: &crdt_model::stamp::Stamp, cs: &str) -> std::collections::BTreeM
 // "a". Fails with an embedded char's creation counted as a write of its own (a dead write with
 // no superseder: Corrupt on receive).
 #[test]
-fn a_forged_copy_of_an_embedding_fails_no_node_spec_crdt_7() {
+fn a_forged_copy_of_an_embedding_fails_no_node() {
     use crdt_model::state::Composite;
     let s = mstamp(5, 3);
     let text = MFrag::Seq { text: true, c: Composite { reset: Some(s.clone()), w: None }, elems: membedded(&s, "abc") };
@@ -228,7 +228,7 @@ fn a_forged_copy_of_an_embedding_fails_no_node_spec_crdt_7() {
 // one write, no death: no node fails, all read alike. Fails with an embedded char's creation
 // counted as a write of its own.
 #[test]
-fn an_embedding_losing_by_copy_order_fails_no_node_spec_crdt_4_1() {
+fn an_embedding_losing_by_copy_order_fails_no_node() {
     use crdt_model::state::{Anchor as MAnchor, Composite, Content, SeqElem as MSeqElem};
     let s = mstamp(5, 3);
     let mut elems = membedded(&s, "ab");
@@ -245,7 +245,7 @@ fn an_embedding_losing_by_copy_order_fails_no_node_spec_crdt_4_1() {
 // on close) and reads alike. Fails with a register slot a join adds not reported as a change
 // (the joined state never stored).
 #[test]
-fn a_register_write_joining_a_text_holding_its_embedding_is_stored_spec_crdt_7() {
+fn a_register_write_joining_a_text_holding_its_embedding_is_stored() {
     use crdt_model::state::{Anchor as MAnchor, Composite, Content, SeqElem as MSeqElem};
     let s = mstamp(5, 3);
     let first = MFrag::Seq { text: true, c: Composite::default(), elems: [(mdot(1), MSeqElem::new(mstamp(7, 1), MAnchor::Head, Content::Char('q')))].into_iter().collect() };
@@ -332,7 +332,7 @@ fn forged_copies_fail_no_node_large() {
 // t15 holding the removal, t29 holding the reset alone, not replaced holding neither. Fails with
 // the removals hiding a write read from the state as joined (a pruned write hidden by none).
 #[test]
-fn a_removal_dates_a_write_a_later_reset_prunes_spec_crdt_4_8() {
+fn a_removal_dates_a_write_a_later_reset_prunes() {
     use crdt_model::state::{Composite, Elem as MElem, Removal};
     let strong = crdt_model::value::Value::Strong([2; 15]);
     let set = |e: MElem| MFrag::Set { c: Composite::default(), elems: [(if e.gone.is_some() { mdot(7) } else { mdot(1) }, e)].into_iter().collect() };
@@ -368,7 +368,7 @@ fn a_removal_dates_a_write_a_later_reset_prunes_spec_crdt_4_8() {
 // (the kept period) after the removal, never after the reset. Fails with the hiders of the
 // apply not noted from the state before the join (the pruned write's value not read).
 #[test]
-fn a_kill_by_a_removal_and_a_reset_in_one_body_is_told_at_the_removal_spec_commits_5() {
+fn a_kill_by_a_removal_and_a_reset_in_one_body_is_told_at_the_removal() {
     use crdt_model::state::{Composite, Elem as MElem, Removal};
     const HOUR: u64 = 3_600_000;
     let strong = crdt_model::value::Value::Strong([2; 15]);

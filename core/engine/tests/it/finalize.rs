@@ -71,7 +71,7 @@ fn reseal(lp: &mut LocalPeer, t: Tid) {
 // node applies the finalize from its stamp and held writes alone (the guest's own clock lags), and
 // no re-seal brings the guest back.
 #[test]
-fn a_writer_finalizes_an_ended_reader_grant_spec_permissions_2() {
+fn a_writer_finalizes_an_ended_reader_grant() {
     let (mut lp, t, ps, until) = shared(Role::Read);
     past(&mut lp, until, 1_000);
     assert!(lp.peers[1].engine.departures(&t).unwrap().is_empty(), "keys read no clock");
@@ -93,7 +93,7 @@ fn a_writer_finalizes_an_ended_reader_grant_spec_permissions_2() {
 // `until` at the removal's stamp applies nothing, though every receiver's clock is past `until`
 // when it arrives: the guest stays, and keeps reading once re-sealed.
 #[test]
-fn a_finalize_of_an_unended_grant_does_nothing_spec_permissions_2() {
+fn a_finalize_of_an_unended_grant_does_nothing() {
     let (mut lp, t, ps, until) = shared(Role::Read);
     raw_finalize(&mut lp, 1, t, ps[2]);
     past(&mut lp, until, 1_000);
@@ -112,7 +112,7 @@ fn a_finalize_of_an_unended_grant_does_nothing_spec_permissions_2() {
 // spec/permissions.md §2: a void finalize resets the guest's entry in the state while its grant
 // stands on the timeline; an explicit removal after it still removes the grant.
 #[test]
-fn an_explicit_removal_after_a_void_finalize_removes_spec_permissions_2() {
+fn an_explicit_removal_after_a_void_finalize_removes() {
     let (mut lp, t, ps, _) = shared(Role::Read);
     raw_finalize(&mut lp, 1, t, ps[2]);
     spread(&mut lp);
@@ -128,7 +128,7 @@ fn an_explicit_removal_after_a_void_finalize_removes_spec_permissions_2() {
 // spec/permissions.md §2 (Finalize): an ended admin grant needs an admin: a writer neither
 // finalizes it nor has a finalize of it apply; the mint admin's does.
 #[test]
-fn a_writer_cannot_finalize_an_ended_admin_grant_spec_permissions_2() {
+fn a_writer_cannot_finalize_an_ended_admin_grant() {
     let (mut lp, t, ps, until) = shared(Role::Admin);
     past(&mut lp, until, 1_000);
     let (w, _) = lp.peers[1].engine.ensure_rotated(&t).unwrap();
@@ -150,7 +150,7 @@ fn a_writer_cannot_finalize_an_ended_admin_grant_spec_permissions_2() {
 // wins: the finalize, made not knowing it, applies nothing, its rotation left the guest out, and
 // the re-seal brings it back.
 #[test]
-fn a_renewal_before_the_finalize_wins_spec_permissions_2() {
+fn a_renewal_before_the_finalize_wins() {
     let (mut lp, t, ps, until) = shared(Role::Read);
     past(&mut lp, until, 1_000);
     let renewed = lp.peers[0].engine.grant(&t, &ps[2], &ct::Grant { until: Some(Time(until.0 + 3_600_000)), ..grant_of(Role::Read) }).unwrap();
@@ -169,7 +169,7 @@ fn a_renewal_before_the_finalize_wins_spec_permissions_2() {
 // ended grant at once fork the rotation; once their commits and re-seals spread, every node reads
 // the same roster and current epochs, and the guest reads nothing new.
 #[test]
-fn concurrent_finalizes_converge_spec_permissions_2() {
+fn concurrent_finalizes_converge() {
     let (mut lp, t, ps, until) = shared(Role::Read);
     past(&mut lp, until, 1_000);
     lp.peers[3].clock.set(Time(until.0 + 1_500));
@@ -199,7 +199,7 @@ fn concurrent_finalizes_converge_spec_permissions_2() {
 // the `until` it finalizes at the guest: arriving while the guest hears its units out, it drops
 // nothing at once; an explicit removal would.
 #[test]
-fn a_finalize_lets_the_guest_hear_out_spec_permissions_2() {
+fn a_finalize_lets_the_guest_hear_out() {
     use osis_engine::rotation::LostScope;
     let (mut lp, t, _, until) = shared(Role::Write);
     past(&mut lp, until, 1_000);
@@ -217,7 +217,7 @@ fn a_finalize_lets_the_guest_hear_out_spec_permissions_2() {
 // another's grant with no frontier unless the grant is past its `until`: that would be a void
 // finalize, a removal by an admin that cuts off nobody.
 #[test]
-fn a_frontierless_removal_of_an_unended_grant_is_refused_spec_commits_2() {
+fn a_frontierless_removal_of_an_unended_grant_is_refused() {
     let (mut lp, t, ps, _) = shared(Role::Read);
     let mut m = Mutation::new();
     m.op(t, &ct::ROLES, PathOp { path: Vec::new(), op: Op::Remove(Value::Weak(ps[2])) }).unwrap();

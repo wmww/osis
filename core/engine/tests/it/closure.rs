@@ -51,7 +51,7 @@ fn make_actor(e: &mut Engine, admin: Tid, from: Tid) -> Tid {
 // account as admin and referenced from it is held in its sync unit; removing the strong takes it out and
 // notes it as left with the sync unit it was in.
 #[test]
-fn the_node_closure_follows_strongs_spec_sync_set_2() {
+fn the_node_closure_follows_strongs() {
     let (mut lp, ps) = crate::flows::accounts(1);
     let e = &mut lp.peers[0].engine;
     let (root, d) = (e.node_root().unwrap(), ps[0]);
@@ -85,7 +85,7 @@ fn work(n: usize, setup: impl Fn(&mut Engine, Tid, usize) -> (Tid, Tid)) -> u64 
 // outside, a tree grant whose target has a shallow alternative over a subtree of n, and one whose
 // alternative is n deep: each the same at both sizes. A subtree of n released: n.
 #[test]
-fn removal_costs_what_it_held_spec_sync_set_2() {
+fn removal_costs_what_it_held() {
     // D -> x1..xn, each xi -> t: the tree grant of t is x1's, made first
     let fan = |e: &mut Engine, d: Tid, n: usize| {
         let xs: Vec<Tid> = (0..n).map(|_| make_own(e, d)).collect();
@@ -149,7 +149,7 @@ fn removal_costs_what_it_held_spec_sync_set_2() {
 // written strongs and in the whole list; a strong to a held thing is not. So is the node root's
 // strong to a thing never got: the local part holds only dependent things the node opens.
 #[test]
-fn a_strong_nothing_carries_is_named_spec_sync_set_2() {
+fn a_strong_nothing_carries_is_named() {
     let (mut lp, _) = people(1);
     let e = &mut lp.peers[0].engine;
     let (root, d) = (e.node_root().unwrap(), e.node_root().unwrap());
@@ -205,7 +205,7 @@ fn cut_work(n: usize, m: usize, edit: impl Fn(&mut Engine, Tid, Tid)) -> u64 {
 // costs what is below A (n and 10n), not the rest of the node closure. The sync set leaves A and
 // what is below it only, and takes them back.
 #[test]
-fn a_sourced_thing_costs_what_is_below_it_spec_sync_set_5() {
+fn a_sourced_thing_costs_what_is_below_it() {
     let (n, m) = (6, 60);
     let enter = |e: &mut Engine, d: Tid, _: Tid| {
         make_own(e, d);
@@ -261,12 +261,12 @@ fn a_sourced_thing_costs_what_is_below_it_spec_sync_set_5() {
 // `addresses`' on the world rebuilt from the edits.
 #[test]
 #[ignore = "property"]
-fn kept_unit_scopes_are_the_models_plain_spec_sync_set_2() {
+fn kept_unit_scopes_are_the_models_plain() {
     use held_model::addresses as ha;
     use osis_base::Role;
     osis_base::testenv::Seeds::from_env("OSIS_UNITS_START", "OSIS_UNITS_SEEDS", 1..4).run(
-        "closure::kept_unit_scopes_are_the_models_plain_spec_sync_set_2",
-        |s| format!("OSIS_UNITS_START={s} OSIS_UNITS_SEEDS=1 cargo test -p osis-engine --test it -- --ignored --exact closure::kept_unit_scopes_are_the_models_plain_spec_sync_set_2"),
+        "closure::kept_unit_scopes_are_the_models_plain",
+        |s| format!("OSIS_UNITS_START={s} OSIS_UNITS_SEEDS=1 cargo test -p osis-engine --test it -- --ignored --exact closure::kept_unit_scopes_are_the_models_plain"),
         |seed| {
         let mut rng = crate::order::Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
         let (mut lp, _) = people(1);
@@ -378,7 +378,7 @@ fn try_make(e: &mut Engine, admin: Tid, from: Option<Tid>) -> osis_engine::Resul
 // nothing; a link is made, its link key held by no strong, as K's holder (made with its role
 // entries alone).
 #[test]
-fn a_thing_is_made_only_where_it_is_held_spec_sync_set_2() {
+fn a_thing_is_made_only_where_it_is_held() {
     let (mut lp, _) = people(1);
     let e = &mut lp.peers[0].engine;
     let (d, p) = (e.node_root().unwrap(), e.tid());
@@ -408,7 +408,7 @@ fn a_thing_is_made_only_where_it_is_held_spec_sync_set_2() {
 // and X -> Y -> B with B dependent on Y. A reader of X (account 1, holding X by a strong) holds Y and
 // B in X's sync unit, and has Y's unit in its sync set.
 #[test]
-fn nested_sharing_holds_what_the_shared_thing_reads_spec_sync_set_2() {
+fn nested_sharing_holds_what_the_shared_thing_reads() {
     let (mut lp, ps) = people(2);
     let e = &mut lp.peers[0].engine;
     let (d, p) = (e.node_root().unwrap(), e.tid());
@@ -432,7 +432,7 @@ fn nested_sharing_holds_what_the_shared_thing_reads_spec_sync_set_2() {
 // root holds (n and 10n things beside it), and a cycle cut off from the node closure is released
 // whole.
 #[test]
-fn adding_costs_what_it_adds_and_a_cycle_goes_whole_spec_sync_set_2() {
+fn adding_costs_what_it_adds_and_a_cycle_goes_whole() {
     let add = |n: usize| {
         let (mut lp, d) = alone();
         let e = &mut lp.peers[0].engine;
@@ -458,7 +458,7 @@ fn adding_costs_what_it_adds_and_a_cycle_goes_whole_spec_sync_set_2() {
 // released is dropped with its writes, durable and ephemeral, and reads as not held; one back in
 // the node closure before its release is kept as it was, and its release drops nothing.
 #[test]
-fn a_released_thing_goes_with_its_writes_spec_sync_set_3() {
+fn a_released_thing_goes_with_its_writes() {
     let (mut lp, d) = alone();
     let e = &mut lp.peers[0].engine;
     let reg = crate::common::REG;
@@ -488,7 +488,7 @@ fn a_released_thing_goes_with_its_writes_spec_sync_set_3() {
 // set, nothing noted as left), and what is written after, sealed as units carry it, opens
 // nothing there.
 #[test]
-fn lowered_to_sync_a_thing_is_kept_unread_spec_sync_set_3() {
+fn lowered_to_sync_a_thing_is_kept_unread() {
     let (mut lp, ps) = people(2);
     let e = &mut lp.peers[0].engine;
     let (d, p) = (e.node_root().unwrap(), e.tid());
@@ -535,7 +535,7 @@ fn lowered_to_sync_a_thing_is_kept_unread_spec_sync_set_3() {
 // rotations' keysets), so its head names the write key the granter's does (failed: only the
 // sync role was kept, no write epoch was known, and the head named no write key).
 #[test]
-fn lowered_to_sync_the_head_keeps_its_write_keys_spec_sync_store_3() {
+fn lowered_to_sync_the_head_keeps_its_write_keys() {
     let (mut lp, ps) = people(2);
     let e = &mut lp.peers[0].engine;
     let (d, p) = (e.node_root().unwrap(), e.tid());
@@ -563,7 +563,7 @@ fn lowered_to_sync_the_head_keeps_its_write_keys_spec_sync_store_3() {
 // link cost what the new opener can open, never the node closure or every held actor: counted
 // (`closure:` and `reopen:`) with n and 10n independent things held.
 #[test]
-fn a_take_up_costs_what_the_opener_opens_spec_sync_set_2() {
+fn a_take_up_costs_what_the_opener_opens() {
     let work = |n: usize| {
         let (mut lp, _) = people(1);
         let e = &mut lp.peers[0].engine;
@@ -597,7 +597,7 @@ fn a_take_up_costs_what_the_opener_opens_spec_sync_set_2() {
 // it; Q ends the grant (which keeps T's stub until then, released after): either way, at the
 // pass's end nothing held needs Q's chain or that write, and peer 0 holds the same.
 #[test]
-fn what_nothing_needs_goes_whatever_the_arrival_order_spec_commits_5() {
+fn what_nothing_needs_goes_whatever_the_arrival_order() {
     let mut lp = LocalPeer::new_apart(2, 0, crate::common::T0).unwrap();
     let p0 = osis_engine::local_peer::make_account(&mut lp.peers[0].engine).unwrap().thing;
     let qa = osis_engine::local_peer::make_account(&mut lp.peers[1].engine).unwrap();
@@ -658,7 +658,7 @@ fn what_nothing_needs_goes_whatever_the_arrival_order_spec_commits_5() {
 // pass's end U stays (the commit waits for that part, which may reference U), so the part, fetched
 // again as counted missing, shows G's strong to U and U's record.
 #[test]
-fn a_commit_waiting_for_a_part_keeps_what_it_is_on_spec_commits_5() {
+fn a_commit_waiting_for_a_part_keeps_what_it_is_on() {
     let mut lp = crate::common::net(1, 0);
     let g = crate::common::new_actor_thing(&mut lp, 0);
     let mut r = crate::common::reader(&mut lp, 0, g, 1);
@@ -698,7 +698,7 @@ fn held_minted_with_d() -> (LocalPeer, Tid) {
 // node closure. D, kept at peer 1 for X alone, holds a strong to B; at the pass's end B goes, as
 // would everything D holds.
 #[test]
-fn a_strong_from_outside_the_node_closure_needs_nothing_spec_commits_5() {
+fn a_strong_from_outside_the_node_closure_needs_nothing() {
     let (mut lp, d) = held_minted_with_d();
     let b = make(&mut lp.peers[0].engine, d, d);
     lp.sync(0, 1).unwrap();
@@ -711,7 +711,7 @@ fn a_strong_from_outside_the_node_closure_needs_nothing_spec_commits_5() {
 // it in one commit; peer 1, holding D outside its node closure, gets the commit without its part
 // on D: at the pass's end T goes.
 #[test]
-fn a_part_missing_outside_the_node_closure_keeps_nothing_spec_commits_5() {
+fn a_part_missing_outside_the_node_closure_keeps_nothing() {
     let (mut lp, d) = held_minted_with_d();
     let t = make(&mut lp.peers[0].engine, d, d);
     let c = *lp.peers[0].engine.commit_ids().last().unwrap();
@@ -731,7 +731,7 @@ fn a_part_missing_outside_the_node_closure_keeps_nothing_spec_commits_5() {
 // node closure, holding no role on X: the commit pends at peer 1 until T's chain is known;
 // nothing else needs T there, and its record stays past the pass's end with the commit.
 #[test]
-fn a_commit_needs_the_thing_it_acts_as_spec_commits_5() {
+fn a_commit_needs_the_thing_it_acts_as() {
     let mut lp = crate::common::net(2, 0);
     let d = lp.peers[0].engine.node_root().unwrap();
     let x = crate::common::new_shared(&mut lp, 0);
@@ -753,7 +753,7 @@ fn a_commit_needs_the_thing_it_acts_as_spec_commits_5() {
 // T and holding its commits, writes it unaccepted: refused, nothing applies. Accepting T and
 // writing it in one commit passes: what it writes is held at the transaction's end.
 #[test]
-fn a_node_writes_only_what_it_holds_spec_sync_set_2() {
+fn a_node_writes_only_what_it_holds() {
     let (mut lp, ps) = people(2);
     let e0 = &mut lp.peers[0].engine;
     let d0 = e0.node_root().unwrap();
@@ -781,7 +781,7 @@ fn a_node_writes_only_what_it_holds_spec_sync_set_2() {
 // with the node root as admin, each written and then released, keep no
 // record, secret or part here: their record chains topping at this node keep nothing of them.
 #[test]
-fn own_things_are_released_whole_spec_sync_set_3() {
+fn own_things_are_released_whole() {
     let (mut lp, _) = people(1);
     let e = &mut lp.peers[0].engine;
     let root = e.node_root().unwrap();
@@ -812,7 +812,7 @@ fn own_things_are_released_whole_spec_sync_set_3() {
 // D's strong removed, X stays iff the flag is set, and goes once the body does (purged; covered
 // past the bound: a fire is never covered) or the flag is turned off.
 #[test]
-fn a_strong_in_held_history_holds_its_target_while_the_body_is_held_spec_data_model_8() {
+fn a_strong_in_held_history_holds_its_target_while_the_body_is_held() {
     #[derive(Clone, Copy, Debug, PartialEq)]
     enum End {
         FlagOff,
@@ -887,7 +887,7 @@ fn a_strong_in_held_history_holds_its_target_while_the_body_is_held_spec_data_mo
 // durable one does, and going loses that need alike. Peer 0 keeps account Q (peer 1) by such a
 // strong on its node root alone; the aspect removed, Q's chain goes at the pass's end.
 #[test]
-fn an_ephemeral_strong_going_lets_its_target_go_spec_commits_5() {
+fn an_ephemeral_strong_going_lets_its_target_go() {
     let mut lp = LocalPeer::new_apart(2, 0, crate::common::T0).unwrap();
     let q = lp.peers[1].engine.tid();
     let theirs: Vec<_> = lp.peers[1].engine.commit_ids();
@@ -914,7 +914,7 @@ fn an_ephemeral_strong_going_lets_its_target_go_spec_commits_5() {
 // holding the value, gives it back (as a connected peer's join lists its live ephemeral
 // entries); once both have restarted with nobody holding it, X is released at both.
 #[test]
-fn an_ephemeral_strong_holds_while_a_peer_holds_its_value_spec_data_model_8() {
+fn an_ephemeral_strong_holds_while_a_peer_holds_its_value() {
     let mut lp = crate::common::net_one(2);
     let d = crate::common::account_of(&mut lp);
     let a = osis_base::Ak::new("t:keep+.0").unwrap();
@@ -953,7 +953,7 @@ fn an_ephemeral_strong_holds_while_a_peer_holds_its_value_spec_data_model_8() {
 // targets; its strong to account Q (peer 1, never entered) removed, Q's chain stays while the
 // adding body is held.
 #[test]
-fn a_strong_in_held_history_needs_its_target_spec_commits_5() {
+fn a_strong_in_held_history_needs_its_target() {
     let mut lp = LocalPeer::new_apart(2, 0, crate::common::T0).unwrap();
     let q = lp.peers[1].engine.tid();
     let theirs: Vec<_> = lp.peers[1].engine.commit_ids();
@@ -979,7 +979,7 @@ fn a_strong_in_held_history_needs_its_target_spec_commits_5() {
 // (the debug rebuild check of the release's transaction). Fails when a commit whose blob keeps
 // no part is forgotten whole (a leftover is held outside the blob's parts).
 #[test]
-fn a_release_keeps_the_leftover_of_a_commit_on_a_thing_still_held_spec_sync_set_3() {
+fn a_release_keeps_the_leftover_of_a_commit_on_a_thing_still_held() {
     let (mut lp, _) = people(1);
     let d = lp.peers[0].engine.node_root().unwrap();
     let (x, t) = (make_own(&mut lp.peers[0].engine, d), make_own(&mut lp.peers[0].engine, d));
@@ -1005,7 +1005,7 @@ fn a_release_keeps_the_leftover_of_a_commit_on_a_thing_still_held_spec_sync_set_
 // which it retains), X leaves its node closure and is released; at the pass's end X and Y still
 // read as they did.
 #[test]
-fn a_retained_copy_stays_once_released_spec_commits_5() {
+fn a_retained_copy_stays_once_released() {
     let (mut lp, ps) = people(2);
     let x = crate::flows::actor_of(&mut lp, 0, ps[0]);
     let e0 = &mut lp.peers[0].engine;
@@ -1037,7 +1037,7 @@ fn a_retained_copy_stays_once_released_spec_commits_5() {
 // back) is judged though others went first. Failed reading the walk behind the held set (an
 // engine assert).
 #[test]
-fn a_release_judges_every_commit_on_the_held_set_before_it_spec_sync_set_3() {
+fn a_release_judges_every_commit_on_the_held_set_before_it() {
     let (mut lp, ps) = people(2);
     let x = crate::flows::thing_of(&mut lp, 0, ps[0]);
     let y = crate::flows::thing_of(&mut lp, 0, ps[0]);
@@ -1082,7 +1082,7 @@ fn a_release_judges_every_commit_on_the_held_set_before_it_spec_sync_set_3() {
 // holds peer 0's X, leaves it and stops holding it; X is released before the leave is held
 // elsewhere. At the pass's end peer 1 still holds the leave, and peer 0 applies it once it arrives.
 #[test]
-fn a_release_keeps_an_own_leave_still_waiting_spec_commits_5() {
+fn a_release_keeps_an_own_leave_still_waiting() {
     let (mut lp, ps) = people(2);
     let x = crate::flows::thing_of(&mut lp, 0, ps[0]);
     lp.peers[0].engine.grant(&x, &ps[1], &crate::flows::grant_of(osis_base::Role::Read)).unwrap();
@@ -1208,7 +1208,7 @@ fn minted_with_y(n: usize, y_too: bool) -> (LocalPeer, Tid, Tid) {
 // node closure): Y, outside peer 1's node closure and needed as X's mint admin, shows and holds the
 // same whether peer 1 held it for a while first or never: its record and role commits, no content.
 #[test]
-fn a_thing_once_in_the_node_closure_holds_as_one_never_in_it_spec_commits_5() {
+fn a_thing_once_in_the_node_closure_holds_as_one_never_in_it() {
     let reg = crate::common::ak("t:reg.0");
     let (mut never, _, y) = minted_with_y(0, false);
     let (mut once, _, _) = minted_with_y(0, true);
@@ -1233,7 +1233,7 @@ fn a_thing_once_in_the_node_closure_holds_as_one_never_in_it_spec_commits_5() {
 // admin, is released to its certificates. Peer 0 adds the strong back: no unit joins (Y's
 // bodies go under X's), so X's units are pulled anew, and Y reads again.
 #[test]
-fn a_thing_entering_again_with_its_record_held_is_pulled_anew_spec_sync_judgement_3() {
+fn a_thing_entering_again_with_its_record_held_is_pulled_anew() {
     let reg = crate::common::ak("t:reg.0");
     let (mut lp, ps) = people(2);
     let e0 = &mut lp.peers[0].engine;
@@ -1282,7 +1282,7 @@ fn a_thing_entering_again_with_its_record_held_is_pulled_anew_spec_sync_judgemen
 // held nothing of that commit, but held Y's first minting while Y's content went: Y is pulled anew
 // and its content comes back. Fails where any commit held nothing of exempts the things it mints.
 #[test]
-fn a_thing_minted_again_with_the_strong_back_is_pulled_anew_spec_sync_judgement_3() {
+fn a_thing_minted_again_with_the_strong_back_is_pulled_anew() {
     let reg = crate::common::ak("t:reg.0");
     let (mut lp, ps) = people(2);
     let e0 = &mut lp.peers[0].engine;
@@ -1341,7 +1341,7 @@ fn a_thing_minted_again_with_the_strong_back_is_pulled_anew_spec_sync_judgement_
 // back: Y's unit is pulled anew and its content comes back. Fails where the exemption outlives a
 // release within the pass.
 #[test]
-fn a_thing_released_in_the_pass_that_brought_it_is_pulled_anew_spec_sync_judgement_3() {
+fn a_thing_released_in_the_pass_that_brought_it_is_pulled_anew() {
     let reg = crate::common::ak("t:reg.0");
     let (mut lp, x) = x_read_at_1();
     let since = |lp: &LocalPeer, seen: &[osis_base::CommitId]| -> Vec<osis_base::CommitId> { lp.peers[0].engine.commit_ids().into_iter().filter(|c| !seen.contains(c)).collect() };
@@ -1387,7 +1387,7 @@ fn a_thing_released_in_the_pass_that_brought_it_is_pulled_anew_spec_sync_judgeme
 // is pulled anew, and D's write on W comes back. Fails where only the released things leave the
 // exemption.
 #[test]
-fn a_part_waiting_on_a_thing_that_goes_with_its_commit_is_pulled_anew_spec_sync_judgement_3() {
+fn a_part_waiting_on_a_thing_that_goes_with_its_commit_is_pulled_anew() {
     let reg = crate::common::ak("t:reg.0");
     let (mut lp, x) = x_read_at_1();
     let (v, mv) = crate::common::mint_from(&mut lp.peers[0].engine, x, x, &[(&crate::common::REG, "v")]);
@@ -1433,7 +1433,7 @@ fn a_part_waiting_on_a_thing_that_goes_with_its_commit_is_pulled_anew_spec_sync_
 // not carried and counts as never received. The whole copy then applies its part on X; the part
 // on Y waits again and goes again.
 #[test]
-fn a_part_outside_the_node_closure_waits_beside_one_in_it_spec_commits_4() {
+fn a_part_outside_the_node_closure_waits_beside_one_in_it() {
     let reg = crate::common::ak("t:reg.0");
     let (mut lp, x, y) = minted_with_y(0, false);
     let mut m = Mutation::new();
@@ -1465,7 +1465,7 @@ fn a_part_outside_the_node_closure_waits_beside_one_in_it_spec_commits_4() {
 // releases it; a second write on Y then waits until the pass end, which judges Y in no sync unit
 // peer 1 syncs (it holds Y's minting commit): not carried, it goes. Each step counts the same work.
 #[test]
-fn waiting_and_pulling_anew_cost_the_thing_not_the_node_closure_spec_commits_5() {
+fn waiting_and_pulling_anew_cost_the_thing_not_the_node_closure() {
     let work = |n: usize| {
         let (mut lp, _, y) = minted_with_y(n, false);
         let d1 = lp.peers[1].engine.node_root().unwrap();
@@ -1599,7 +1599,7 @@ fn record_with_strong(orders: &[&[&str]]) -> Vec<End> {
 // no sync unit it syncs: D stays across the pass end, and C, bringing W's record again with the
 // strong in one transaction and pulling nothing, finds it (the last order).
 #[test]
-fn a_record_arriving_with_the_strong_pulls_nothing_and_ends_alike_spec_sync_judgement_3() {
+fn a_record_arriving_with_the_strong_pulls_nothing_and_ends_alike() {
     let ends = record_with_strong(&[
         &["C", "D"],
         &["C on W", "C on X", "D"],
@@ -1635,7 +1635,7 @@ fn a_record_arriving_with_the_strong_pulls_nothing_and_ends_alike_spec_sync_judg
 // sync store's budget per source, osis-sync `a_flood_of_pending_commits_is_bounded_per_peer`).
 // The one still carried applies once its C comes.
 #[test]
-fn a_commit_awaiting_its_record_is_kept_while_carried_and_no_longer_spec_commits_5() {
+fn a_commit_awaiting_its_record_is_kept_while_carried_and_no_longer() {
     let n = 20;
     // what X's units carry: nothing else waits there (spec/commits.md §4 Outside the node closure)
     let (mut lp, x) = x_read_at_1();
@@ -1681,7 +1681,7 @@ fn a_commit_awaiting_its_record_is_kept_while_carried_and_no_longer_spec_commits
 // peer 0's account D, kept at peer 1 as X's mint admin outside its node closure, keeps its
 // role-class parts (`keys.0`) and none of its content (`holds.0`).
 #[test]
-fn a_needed_account_keeps_its_role_class_parts_alone_spec_commits_5() {
+fn a_needed_account_keeps_its_role_class_parts_alone() {
     let (mut lp, d) = held_minted_with_d();
     let [keys, holds] = ["keys.0", "holds.0"].map(|a| osis_base::Ak::new(a).unwrap());
     let theirs = lp.peers[0].engine.get(&d, &keys).unwrap();
@@ -1697,7 +1697,7 @@ fn a_needed_account_keeps_its_role_class_parts_alone_spec_commits_5() {
 // that transaction, so C applies whole before any pass end, nothing of it pending, examined once
 // more.
 #[test]
-fn a_commit_minting_with_the_strong_applies_whole_in_its_transaction_spec_commits_4() {
+fn a_commit_minting_with_the_strong_applies_whole_in_its_transaction() {
     let (mut lp, x) = x_read_at_1();
     let (w, c) = crate::common::mint_from(&mut lp.peers[0].engine, x, x, &[(&crate::common::REG, "w")]);
     let pk = lp.peers[0].engine.package(&c).unwrap().unwrap();
@@ -1715,7 +1715,7 @@ fn a_commit_minting_with_the_strong_applies_whole_in_its_transaction_spec_commit
 // between steps and a restart after the first, ends as C then D: W shows C and D, the same parts held
 // (`record_with_strong`). Orders with no step between: `a_record_arriving_with_the_strong_*`.
 #[test]
-fn every_order_of_a_commit_its_record_and_its_minting_ends_alike_spec_commits_4() {
+fn every_order_of_a_commit_its_record_and_its_minting_ends_alike() {
     let cs: [&[&str]; 2] = [&["C"], &["C on W", "C on X"]];
     let mut orders: Vec<Vec<&str>> = vec![vec!["C", "D"]];
     for c in cs {
@@ -1749,7 +1749,7 @@ fn every_order_of_a_commit_its_record_and_its_minting_ends_alike_spec_commits_4(
 // `entry_a_signal_then_a_reference_outlives_the_signal`). Fails with the log kept nowhere: T
 // leaves with the signal.
 #[test]
-fn a_signal_then_a_reference_outlives_the_signal_spec_sync_set_2() {
+fn a_signal_then_a_reference_outlives_the_signal() {
     let mut lp = LocalPeer::fresh(2, crate::common::T0);
     lp.sync_all().unwrap();
     let me = lp.peers[0].engine.tid();
@@ -1781,7 +1781,7 @@ fn a_signal_then_a_reference_outlives_the_signal_spec_sync_set_2() {
 // it (fails with the stub class judged by the grants standing alone). The public, granted, is
 // none of them.
 #[test]
-fn a_removed_holders_open_still_covers_the_thing_as_a_stub_spec_sync_opens_4() {
+fn a_removed_holders_open_still_covers_the_thing_as_a_stub() {
     use osis_base::Role;
     let (mut lp, acc) = crate::scale::account_nodes(2);
     let node = lp.peers[0].engine.tid();
@@ -1806,7 +1806,7 @@ fn a_removed_holders_open_still_covers_the_thing_as_a_stub_spec_sync_opens_4() {
 // T, who never held a grant on X (an admin's raw write: no client writes it so), leaves T's open
 // covering X in no class (fails with the removal counted as a grant ever given).
 #[test]
-fn a_removal_saying_retain_alone_covers_nothing_in_the_stub_class_spec_sync_opens_4() {
+fn a_removal_saying_retain_alone_covers_nothing_in_the_stub_class() {
     use osis_base::Role;
     let (mut lp, acc) = crate::scale::account_nodes(1);
     let node = lp.peers[0].engine.tid();

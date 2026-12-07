@@ -11,9 +11,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import code_refs
 
 WORDS = {"Engine", "tick", "held_set", "LocalPeer", "MAX_PROOFS", "admin_only_x", "admin_only_y",
-         "rotation_holds_spec_crypto_4", "mod", "rs", "Kind", "Plain", "Handle", "Open", "Other", "default", "Std",
+         "mod", "rs", "Kind", "Plain", "Handle", "Open", "Other", "default", "Std",
          "push"}
-WORDS |= {code_refs.SPEC_TAIL.sub("", w) for w in WORDS if "_spec_" in w}
 MEMBERS = {"Engine": {"tick"}, "Kind": {"Plain"}, "Open": {"$"}, "Handle": {"Deref=Engine"}, "Std": {"len"}}
 ENDS = {"core/engine/src/apply/mod.rs", "engine/src/apply/mod.rs", "src/apply/mod.rs", "apply/mod.rs", "mod.rs"}
 
@@ -28,7 +27,6 @@ CASES = [
     ("`LocalPier`", True),                        # CamelCase with an inner capital
     ("`MAX_PROOFS`", False),
     ("`MAX_PROOF`", True),
-    ("`rotation_holds`", False),                  # a test less its spec tail
     ("`admin_only_{x,y}`", False),
     ("`admin_only_{x,z}`", True),
     ("`apply/mod.rs`", False),

@@ -60,7 +60,7 @@ fn rotation_commit_to(lp: &mut LocalPeer, a: Tid, seed: u64, roles: BTreeSet<Rol
 // the rotation before it) is not current (nor established) at a node holding its secret until
 // that commit is applied; establishment is recomputed after a restart.
 #[test]
-fn rotation_out_of_order_spec_crypto_4() {
+fn rotation_out_of_order() {
     let mut lp = net(2, 0);
     lp.sync_all().unwrap();
     let a = new_thing(&mut lp, 0);
@@ -102,7 +102,7 @@ fn rotation_out_of_order_spec_crypto_4() {
 // history boxes the actor's `secrets.0` already holds (written by rotations that did not box it):
 // the delta's box, then the chain of held history entries, without reading every box.
 #[test]
-fn history_chain_from_state_spec_crypto_4() {
+fn history_chain_from_state() {
     let mut lp = net(2, 0);
     lp.sync_all().unwrap();
     let a = new_thing(&mut lp, 0);
@@ -140,7 +140,7 @@ fn history_chain_from_state_spec_crypto_4() {
 // thing the node mints with admin N derives from those secrets, and a box N's node writes to N
 // is symmetric under them.
 #[test]
-fn a_node_things_secrets_are_its_nodes_alone_spec_permissions_3() {
+fn a_node_things_secrets_are_its_nodes_alone() {
     let mut lp = net(2, 0);
     lp.sync_all().unwrap();
     let n0 = lp.peers[0].engine.tid();
@@ -167,7 +167,7 @@ fn a_node_things_secrets_are_its_nodes_alone_spec_permissions_3() {
 // spec/permissions.md §7, spec/crypto.md §3, spec/sync-store.md §3: a link key's first secrets
 // are its seed's: its published read keyset is the one the seed derives.
 #[test]
-fn a_link_keys_keysets_are_its_seeds_spec_permissions_7() {
+fn a_link_keys_keysets_are_its_seeds() {
     let mut lp = net(1, 0);
     let me = lp.peers[0].engine.tid();
     let target = new_thing(&mut lp, 0);
@@ -189,7 +189,7 @@ fn a_link_keys_keysets_are_its_seeds_spec_permissions_7() {
 // however deep the chain of holders (each box opens with the secrets of the holder below
 // it). Tids descend along the chain, so a bare sweep over actors in tid order opens one level per sweep.
 #[test]
-fn link_key_opens_deep_holder_chain_spec_crypto_4() {
+fn link_key_opens_deep_holder_chain() {
     let mut lp = net(2, 0);
     lp.sync_all().unwrap();
     let mut chain: Vec<Tid> = (0..12).map(|_| new_thing(&mut lp, 0)).collect();
@@ -219,7 +219,7 @@ fn link_key_opens_deep_holder_chain_spec_crypto_4() {
 // applies the role commit; the `keys.0` part joining later establishes the epoch as a
 // whole arrival does (a certificate copy of some parts may come first).
 #[test]
-fn late_keys_part_establishes_rotation_spec_crypto_4() {
+fn late_keys_part_establishes_rotation() {
     let mut lp = net(2, 0);
     lp.sync_all().unwrap();
     let a = new_thing(&mut lp, 0);

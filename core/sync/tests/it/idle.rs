@@ -93,7 +93,7 @@ fn sum(costs: &[(&'static str, u64)], named: &[&str]) -> u64 {
 // node handles, not per unit (about 15 each: `Store::next_wake`'s scans 8, the driver's store
 // step 5, flush 1), and an idle reconnect at 10n handles about as many inputs as at n.
 #[test]
-fn an_idle_reconnect_sends_reads_and_judges_the_same_at_10n_spec_sync_streams_4() {
+fn an_idle_reconnect_sends_reads_and_judges_the_same_at_10n() {
     const READER: &[&str] = &["opens: members judged", "status: stranded", "opens standing", "perm: roles walked", "read: certificate blobs", "sync set: entered", "status: members moved", "deposits: members moved", "deposits: offer judged"];
     const STORE: &[&str] = &["opens: members judged", "status: stranded", "opens standing", "perm: roles walked", "read: certificate blobs", "status: lacking", "status: members moved", "deposits: members moved", "deposits: offer judged"];
     const NAMING: &[&str] = &["opens naming", "sync: covering", "sync: stub covering"];
@@ -162,7 +162,7 @@ fn commit(w: &mut World, named: &[&str]) -> u64 {
 // commits and blobs a small commit moves (held, pending, noted, each way: `follow::Awaited`),
 // as many at n as at 10n held things.
 #[test]
-fn a_commit_judges_one_stranding_and_time_passing_no_duty_per_thing_spec_sync_status_1() {
+fn a_commit_judges_one_stranding_and_time_passing_no_duty_per_thing() {
     let at = |n| {
         let mut w = shared(n);
         let stranded = commit(&mut w, &["status: stranded"]);
@@ -203,7 +203,7 @@ fn probe_counts() {
 // sessions' timers) run no engine transaction, nothing of the engines' being due (fails with
 // every wake ticking the engine).
 #[test]
-fn wakes_run_no_engine_transaction_until_it_is_due_spec_sync_2() {
+fn wakes_run_no_engine_transaction_until_it_is_due() {
     let mut w = shared(N);
     for _ in 0..4 {
         let (.., costs) = reconnect(&mut w, 0, 1);

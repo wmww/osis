@@ -3,5 +3,5 @@
 > Priority: low
 > Tags: sync, engine
 
-- Counted: engine `scale::a_node_things_stub_covering_is_flat_in_unshared_things_*` (3 things judged at 10 and 100 unshared things). Not counted against many shared things.
+- Counted: engine `scale::a_node_things_stub_covering_is_flat_in_unshared_things` (3 things judged at 10 and 100 unshared things). Not counted against many shared things.
 - What a fix needs: the sharing points on which a thing holds sync or above, kept per thing and moved only where a grant on the way moves; a recursive memo cannot do it (grants form cycles: a cutoff's row read while that cutoff judges panics).

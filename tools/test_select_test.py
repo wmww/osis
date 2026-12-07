@@ -79,7 +79,7 @@ for path, (name, deps) in CRATES.items():
     write(f"{path}/Cargo.toml", f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2021"\n[lib]\npath = "src/lib.rs"\n[dependencies]\n{deps}')
 write("core/base/src/lib.rs", PROP.format("base_prop_large") + '#[test] #[ignore] fn base_inline_large() {}\n#[test]\n#[ignore]\n// fn decoy_large names nothing\nfn base_after_comment_large() {}\n')
 # a size word in the middle, a repro, a by-hand run, an example, a networking test: none are properties
-write("core/mid/src/lib.rs", "#[cfg(test)]\n// helpers\nmod t;\n#[cfg(test)] pub(crate) mod t2;\n#[cfg(any(test, feature = \"x\"))]\nmod t3;\n" + PROP.format("mid_prop_plain_spec_crdt_4") + PROP.format("mid_by_hand_spec_crdt_4") + PROP.format("quic_large_transfer") + PROP.format("repro_big_large") + "#[test]\nfn mid_quick() {}\n")
+write("core/mid/src/lib.rs", "#[cfg(test)]\n// helpers\nmod t;\n#[cfg(test)] pub(crate) mod t2;\n#[cfg(any(test, feature = \"x\"))]\nmod t3;\n" + PROP.format("mid_prop_plain") + PROP.format("mid_by_hand") + PROP.format("quic_large_transfer") + PROP.format("repro_big_large") + "#[test]\nfn mid_quick() {}\n")
 write("core/mid/tests/it/main.rs", PROP.format("mid_it_plain") + PROP.format("mid_it_plain_over_quic"))
 # reaching the dev dependency: naming it, through a module that does (not std's of that name, not
 # another target's), as a child of a module that does
@@ -134,7 +134,7 @@ t = out("--paths", "notes/a.md")
 check("notes only", t, "selects nothing: notes/a.md", "crates selected: 0 of 10", "default tests: none", "GUI tests: none", "nothing to run", absent=["cargo test"])
 
 t = out("--paths", "core/mid/src/lib.rs")
-check("dependents", t, "crates selected: 4 of 10", "default tests: osis-mid, osis-sim, osis-top\n", "GUI tests: osis-app\n", "mid_it_plain ", "mid_prop_plain_spec_crdt_4", "mid_std_large", "mid_other_target_large", "osis-top: top_exhaustive", "every scenario, 15 seeds from 7", "cargo test --locked --no-fail-fast", absent=["osis-base:", "quic_large_transfer ", "held-model:", "repro_big_large ", "mid_by_hand"])
+check("dependents", t, "crates selected: 4 of 10", "default tests: osis-mid, osis-sim, osis-top\n", "GUI tests: osis-app\n", "mid_it_plain ", "mid_prop_plain", "mid_std_large", "mid_other_target_large", "osis-top: top_exhaustive", "every scenario, 15 seeds from 7", "cargo test --locked --no-fail-fast", absent=["osis-base:", "quic_large_transfer ", "held-model:", "repro_big_large ", "mid_by_hand"])
 check("replay line", t, "offset: 7 (replay this selection: tools/test_select.py --offset 7 --paths core/mid/src/lib.rs)")
 check("substring filter", t, "--skip mid_it_plain_over_quic")
 check("env", t, "OSIS_ORDER_START=7", "OSIS_CRDT_SEED=7", absent=["OSIS_ORDER_SEED=", "OSIS_ORDER_SEEDS="])
@@ -146,10 +146,10 @@ check("dev edge selects and stops", t, "crates selected: 4 of 10", "default test
 # test-only edits select their own crate's properties in the same place (tests/ or src/), no dependent
 t = out("--paths", "core/mid/tests/it/via.rs")
 check("tests/ edit", t, "crates selected: 1 of 10: osis-mid", "default tests: osis-mid\n", "test-only edits: the properties under its tests/", "mid_it_plain ", "mid_helper_large", "mid_single_large",
-      absent=["mid_prop_plain_spec_crdt_4", "mid_cfg_test_large", "top_exhaustive", "every scenario"])
+      absent=["mid_prop_plain", "mid_cfg_test_large", "top_exhaustive", "every scenario"])
 for f in ("core/mid/src/t.rs", "core/mid/src/t/inner.rs", "core/mid/src/t2.rs"):
     t = out("--paths", f)
-    check(f"cfg(test) edit {f}", t, "crates selected: 1 of 10: osis-mid", "under its src/", "mid_cfg_test_large", "mid_prop_plain_spec_crdt_4", "mid_other_target_large", absent=["mid_it_plain ", "top_exhaustive", "every scenario"])
+    check(f"cfg(test) edit {f}", t, "crates selected: 1 of 10: osis-mid", "under its src/", "mid_cfg_test_large", "mid_prop_plain", "mid_other_target_large", absent=["mid_it_plain ", "top_exhaustive", "every scenario"])
 t = out("--paths", "core/mid/src/t.rs", "core/mid/tests/it/via.rs")
 check("both targets", t, "under its src/ and tests/", "mid_cfg_test_large", "mid_it_plain ", absent=["top_exhaustive"])
 for f, why in (("core/mid/src/t3.rs", "cfg(any(test, ..))"), ("core/mid/tests/it/read.rs", "read as text by a dependent"), ("core/mid/src/gone.rs", "not in the tree"),

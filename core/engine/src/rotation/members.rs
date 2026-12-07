@@ -169,12 +169,12 @@ fn invalid_writers(core: &Core, m: &Tid, r: Role, k: &Epoch) -> BTreeSet<CommitI
 /// box and lists it nowhere (`osis_keys::rotate_leaving_out`). To what holds a role on x, a
 /// foreign keyset's list keeps what it lists stale, so a party removed below a knowing keyset
 /// made foreign by an honest race is kept out above it
-/// (`a_box_naming_an_invalid_keyset_is_recorded_with_its_rotation_spec_crypto_4`), but it anchors
+/// (`a_box_naming_an_invalid_keyset_is_recorded_with_its_rotation`), but it anchors
 /// nothing and is sealed to nowhere (`sealing_at`; a stale keyset Seal then gives is blocked,
 /// `seal_blocked`): counted as any keyset there, or listed by rotations, a fork below x makes
 /// each side's keysets of x stale above x at the other, which leaves x out and re-keys it in
 /// turn for good (ForkDepth `FD_fork_builder`, `FD_fork_list`;
-/// `fork_two_below_one_side_first_stops_rotating_spec_crypto_4`). Who writes the inputs: a box record
+/// `fork_two_below_one_side_first_stops_rotating`). Who writes the inputs: a box record
 /// is written by the writer of `x`'s rotation commit (a party on the other side of a fork on a
 /// holder among them); a keyset is held invalid by this node's own walk (a removed party's
 /// forgery, the other side's rotations, a keyset planted at some nodes only). A writer of `x`

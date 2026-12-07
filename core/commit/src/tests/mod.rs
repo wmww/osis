@@ -57,7 +57,7 @@ pub(crate) fn sample_header() -> Header {
 // spec/wire.md §4: a stored header (verified on arrival) reads back as `decode` reads it,
 // without the delete keys' point checks
 #[test]
-fn stored_header_reads_alike_spec_wire_4() {
+fn stored_header_reads_alike() {
     let h = sample_header();
     let b = h.encode();
     assert_eq!(Header::decode_stored(&b).unwrap(), Header::decode(&b).unwrap());
@@ -68,7 +68,7 @@ fn stored_header_reads_alike_spec_wire_4() {
 // commit ID, and anything else in that place (another arity, a key of another case or length)
 // is malformed
 #[test]
-fn second_signer_form_round_trips_spec_wire_4() {
+fn second_signer_form_round_trips() {
     let h = Header { key: Some(osis_base::SignKey([7; 32])), ..sample_header() };
     let b = h.encode();
     assert_eq!(Header::decode(&b).unwrap(), h);

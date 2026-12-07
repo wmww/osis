@@ -696,7 +696,7 @@ mod tests {
     // the budget its signer has now: the chainless authors' while no chain of it is held, its own
     // once one is, and back once it goes; a cap gives its room to its lowest commits first.
     #[test]
-    fn refusals_follow_the_signers_chain_spec_crypto_4() {
+    fn refusals_follow_the_signers_chain() {
         use osis_keys::Cap;
         let (a, x) = (Tid::from_bytes([1; 15]), Tid::from_bytes([2; 15]));
         let (c, d) = (CommitId([3; 32]), CommitId([4; 32]));
@@ -716,7 +716,7 @@ mod tests {
     // spec/sync-hostile.md §1, no unbounded storage from peer input, spec/commits.md §4: what is remembered of unjudgeable
     // headers stays under its bound however many come.
     #[test]
-    fn remembered_headers_are_bounded_spec_commits_4() {
+    fn remembered_headers_are_bounded() {
         let mut w = Waits::default();
         for i in 0..MAX_REMEMBERED + 10 {
             let mut c = [0u8; 32];

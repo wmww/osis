@@ -86,7 +86,7 @@ fn v(x: &str) -> Option<Value> {
 // spec/commits.md §4: a part whose chain is away waits alone and the rest applies; a chain arriving later ends in-order's state.
 // Three things: only the chainless part waits.
 #[test]
-fn chainless_part_waits_alone_spec_commits_4() {
+fn chainless_part_waits_alone() {
     let hs = histories();
     let (content, three) = (&hs[0], &hs[2]);
     let grant = content.base + 1;
@@ -103,7 +103,7 @@ fn chainless_part_waits_alone_spec_commits_4() {
 // once (whether its thing has a held chain is an input of that reading), not at a later
 // re-judge: the walk reads every held commit as the index says.
 #[test]
-fn a_chain_arriving_late_reaches_the_walk_of_the_part_below_it_spec_commits_4() {
+fn a_chain_arriving_late_reaches_the_walk_of_the_part_below_it() {
     let hs = histories();
     let three = &hs[2];
     let mut order = in_order(three, &[three.base + 2]);
@@ -116,7 +116,7 @@ fn a_chain_arriving_late_reaches_the_walk_of_the_part_below_it_spec_commits_4() 
 // spec/commits.md §4: a commit's parts wait alone, so what a role commit does to one thing's
 // roster reads alike however the other part came.
 #[test]
-fn role_part_applies_spec_commits_4() {
+fn role_part_applies() {
     let hs = histories();
     let role = &hs[1];
     let g = role.things[0];
@@ -160,7 +160,7 @@ fn on_blob(b: &CommitBlob, t: Tid) -> Vec<u8> {
 // spec/commits.md §4, spec/crdt.md §8: a paged part whose pages are away waits alone, in either
 // order, and it joins when they come.
 #[test]
-fn part_missing_pages_waits_alone_spec_commits_4() {
+fn part_missing_pages_waits_alone() {
     use crate::common::*;
     let map: osis_base::ValueMap = (0..2000).map(|i| (Value::Str(format!("key {i:05}")), Value::Str("v".repeat(60)))).collect();
     let big = Value::Map(map);
@@ -190,7 +190,7 @@ fn part_missing_pages_waits_alone_spec_commits_4() {
 // spec/versioning.md §2, spec/commits.md §4: a parked part waits alone, together or
 // split, either order, and is kept to relay.
 #[test]
-fn parked_part_waits_alone_spec_versioning_2() {
+fn parked_part_waits_alone() {
     use crate::common::*;
     use osis_commit::{AspectWrite, CommitBuilder, Kind};
     let mut lp = net_one(2);
@@ -232,7 +232,7 @@ fn parked_part_waits_alone_spec_versioning_2() {
 // spec/commits.md §4, spec/crypto.md §4: a part waiting alone is pending like a whole commit: its
 // boxes are read, in either order, since they may open what it waits for.
 #[test]
-fn waiting_parts_boxes_are_read_in_either_order_spec_crypto_4() {
+fn waiting_parts_boxes_are_read_in_either_order() {
     use crate::common::*;
     use osis_commit::{AspectWrite, CommitBuilder, Form, Kind, writer_ctx};
     use osis_crdt::{Delta, Source, Writer, create, encode_delta};
@@ -302,7 +302,7 @@ fn waiting_parts_boxes_are_read_in_either_order_spec_crypto_4() {
 // spec/commits.md §4: an applied commit holds nothing back: a late part joins whether or not
 // another part has a wait or is missing.
 #[test]
-fn late_part_of_applied_commit_joins_alone_spec_commits_4() {
+fn late_part_of_applied_commit_joins_alone() {
     let hs = histories();
     let three = &hs[2];
     let (g, c) = (three.things[0], three.things[2]);
@@ -322,7 +322,7 @@ fn late_part_of_applied_commit_joins_alone_spec_commits_4() {
 // comes, in every order, ending as from the whole blob; the bad part alone, or a junk
 // copy of its slot, is refused and keeps nothing.
 #[test]
-fn bad_part_beside_good_ones_holds_nothing_back_spec_commits_4() {
+fn bad_part_beside_good_ones_holds_nothing_back() {
     use crate::common::*;
     use osis_commit::{AspectWrite, CommitBuilder, Kind};
     let mut lp = net(2, 0);
@@ -420,7 +420,7 @@ fn cuts(played: &Played, i: usize) -> Vec<Vec<u8>> {
 // spec/commits.md §4: the differential's histories play through a write that changes nothing (no
 // commit): the same values written twice. `play` panics on it.
 #[test]
-fn history_plays_past_a_no_op_write_spec_commits_4() {
+fn history_plays_past_a_no_op_write() {
     use Step::*;
     let write = || Three { by: 0, a: 0, b: 1, c: 2, v: 1 };
     play(0, &[NewTop { by: 0 }, NewTop { by: 0 }, write(), write()]);
@@ -429,7 +429,7 @@ fn history_plays_past_a_no_op_write_spec_commits_4() {
 // spec/commits.md §4: a commit on two synced things, the H part expired with its pages away. It holds
 // nothing back, in either order.
 #[test]
-fn expired_part_with_pages_away_order_spec_commits_4() {
+fn expired_part_with_pages_away_order() {
     use crate::common::*;
     let map: osis_base::ValueMap = (0..2000).map(|i| (Value::Str(format!("key {i:05}")), Value::Str("v".repeat(60)))).collect();
     let big = Value::Map(map);
@@ -474,7 +474,7 @@ fn shapes(played: &Played, i: usize) -> Vec<Vec<Vec<u8>>> {
 // a role commit: in every shape of delivery the node reads alike, the good parts stand
 // and nothing waits for the bad one.
 #[test]
-fn bad_part_every_shape_reads_alike_spec_commits_4() {
+fn bad_part_every_shape_reads_alike() {
     use Step::*;
     for how in 0..2u8 {
         let tick = || Advance { who: None, ms: 1000 };
@@ -521,7 +521,7 @@ fn with_delta(blob: &[u8], fill: u8, len: usize) -> Vec<u8> {
 // spec/commits.md §4: a part of a role commit that does not hash holds no delta: the commit is not
 // held as any part of it is, nothing of it applied.
 #[test]
-fn role_commit_of_junk_holds_nothing_spec_commits_4() {
+fn role_commit_of_junk_holds_nothing() {
     let hs = histories();
     let role = &hs[1];
     let last = role.packs.len() - 1;
@@ -542,7 +542,7 @@ fn role_commit_of_junk_holds_nothing_spec_commits_4() {
 // delta on an aspect of the wrong storage class is never applied, by anyone:
 // the rest applies whether the part came or not.
 #[test]
-fn wrong_class_delta_is_not_waited_for_spec_commits_4() {
+fn wrong_class_delta_is_not_waited_for() {
     use crate::common::*;
     let (mut lp, g, _, _) = two_things(|m, g, _| { m.set(g, &REG, &s("first")).unwrap(); });
     let key = ak("t:tags+.0");
@@ -602,7 +602,7 @@ fn commit_forged_returns_its_own_commit_beside_its_cover() {
 // record is unknown and one bad, once judged, pends for the record (its bad part gone), and
 // applies when the record comes.
 #[test]
-fn pending_commit_judged_unjudgeable_awaits_its_record_spec_commits_4() {
+fn pending_commit_judged_unjudgeable_awaits_its_record() {
     use crate::common::*;
     use osis_base::format::MAX_DRIFT_MS;
     let mut lp = net(2, 0);
@@ -632,7 +632,7 @@ fn pending_commit_judged_unjudgeable_awaits_its_record_spec_commits_4() {
 // record is unknown, pends for the record once the pages resolve its header, and applies when
 // the record comes.
 #[test]
-fn pending_for_pages_then_unjudgeable_awaits_its_record_spec_commits_4() {
+fn pending_for_pages_then_unjudgeable_awaits_its_record() {
     use crate::common::*;
     let mut lp = net_one(2);
     for pk in packages_for(&mut lp, 0, 1) {
@@ -682,7 +682,7 @@ fn false_signature_refused_before_linked_lists() {
 // spec/commits.md §4: a bad part on a synced thing beside a part waiting alone: dropped, the commit
 // pending on the other part, whichever came first or came together.
 #[test]
-fn bad_part_beside_a_waiting_part_alike_spec_commits_4() {
+fn bad_part_beside_a_waiting_part_alike() {
     use Step::*;
     let played = play(0, &[New { by: 0, admin: 0, write: true }, New { by: 0, admin: 0, write: true }, Advance { who: None, ms: 1000 }, BadPart { by: 0, a: 1, b: 2, how: 0 }]);
     let (hidden, last) = (played.base, played.packs.len() - 1);
@@ -709,7 +709,7 @@ fn bad_part_beside_a_waiting_part_alike_spec_commits_4() {
 // spec/commits.md §4 (copies): a true `created.0` proves itself under a header whose aspect list goes by
 // link too: the stored copy's header reads empty until its list is resolved.
 #[test]
-fn true_record_replaces_junk_under_a_linked_header_spec_commits_4() {
+fn true_record_replaces_junk_under_a_linked_header() {
     use crate::common::*;
     let mut lp = net_one(2);
     let known = packages_for(&mut lp, 0, 1);
@@ -827,7 +827,7 @@ fn cut(b: &CommitBlob, things: &[Tid]) -> Vec<u8> {
 // other pending part: past T when it came, or parked before T, alone or beside a part that applied, by
 // its timer or at the next look. Its commit's other parts expire with it (one expiry per commit).
 #[test]
-fn parked_part_goes_at_its_expiry_spec_commits_5() {
+fn parked_part_goes_at_its_expiry() {
     let mut f = forge_setup();
     let (x, y, z) = (f.x, f.y, f.z);
     let b = forge(&mut f, &[(x, "t:future.0", Made::Parked, Some(1000)), (y, "t:reg.0", Made::Good, Some(1000)), (z, "t:reg.0", Made::Good, None)]);
@@ -872,7 +872,7 @@ fn parked_part_goes_at_its_expiry_spec_commits_5() {
 // first (as a node holds it after a destruction dropped the part and fell): the write it names reads
 // alike, and the part waits under the applied commit.
 #[test]
-fn purge_whose_only_part_is_parked_applies_spec_commits_4() {
+fn purge_whose_only_part_is_parked_applies() {
     use crate::common::*;
     for header_first in [false, true] {
         let mut f = forge_setup();
@@ -907,7 +907,7 @@ fn purge_whose_only_part_is_parked_applies_spec_commits_4() {
 // It cannot be decoded, so it goes, whichever came first: no copy of its bytes is left on the device,
 // its writes having no effect anywhere (spec/crdt.md §4.7).
 #[test]
-fn parked_part_goes_at_its_purge_spec_commits_5() {
+fn parked_part_goes_at_its_purge() {
     use crate::common::*;
     for parked_first in [true, false] {
         let mut f = forge_setup();
@@ -951,14 +951,14 @@ fn parked_part_goes_at_its_purge_spec_commits_5() {
 // node reads alike. The `_plain` property takes every seventh of the 120 orders; the exhaustive one all.
 #[test]
 #[ignore = "property"]
-fn forged_parts_beside_a_part_past_expiry_alike_plain_spec_commits_4() {
+fn forged_parts_beside_a_part_past_expiry_alike_plain() {
     forged_parts_beside_a_part_past_expiry(7);
 }
 
 // As above, in every order.
 #[test]
 #[ignore = "property"]
-fn forged_parts_beside_a_part_past_expiry_alike_in_every_order_exhaustive_spec_commits_4() {
+fn forged_parts_beside_a_part_past_expiry_alike_in_every_order_exhaustive() {
     forged_parts_beside_a_part_past_expiry(1);
 }
 

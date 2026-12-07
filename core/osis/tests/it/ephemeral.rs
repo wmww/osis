@@ -37,7 +37,7 @@ fn field(id: u64) -> osis::Path {
 // notes/ephemeral.md Model, Local engine: ephemeral aspects (typed, with path ops) are written,
 // read and watched with no durable commit and no store write. spec/data-model.md §2
 #[test]
-fn write_and_watch_without_commit_spec_data_model_2() {
+fn write_and_watch_without_commit() {
     let (db, _c) = setup(0);
     let state = db.aspect_key("win:state+.0").unwrap();
     let made = commit_with(&db, |w| w.create_held_with_admin(crate::common::home(&db)).map(drop));
@@ -84,7 +84,7 @@ fn write_and_watch_without_commit_spec_data_model_2() {
 // lives in memory)
 // spec/data-model.md §1
 #[test]
-fn restart_forgets_ephemeral_spec_sync_compaction_2() {
+fn restart_forgets_ephemeral() {
     let dir = std::env::temp_dir().join(format!("osis-eph-{}-{:?}", std::process::id(), std::thread::current().id()).replace(['(', ')'], ""));
     let _ = std::fs::remove_dir_all(&dir);
     let c = clock();
@@ -123,7 +123,7 @@ fn restart_forgets_ephemeral_spec_sync_compaction_2() {
 // notes/ephemeral.md Roles: a node with no write on a thing can neither mint one with it as admin
 // nor write ephemeral data on it; a new thing's role is its mint admin's. spec/permissions.md §1
 #[test]
-fn rights_through_mint_admin_spec_permissions_1() {
+fn rights_through_mint_admin() {
     let (a, _c) = setup(3);
     let (b, _c2) = setup(4);
     let mut w = a.write();
@@ -162,7 +162,7 @@ fn rights_through_mint_admin_spec_permissions_1() {
 // notes/ephemeral.md Expiry: an expiring ephemeral write (explicit, or the key's default) goes
 // at T in memory, without a commit; watches see `Derived(Expiry)`. spec/crdt.md §4.7
 #[test]
-fn ephemeral_expiry_spec_crdt_4_7() {
+fn ephemeral_expiry() {
     let (db, c) = setup(0);
     let typing = db.aspect_key("win:typing+.0").unwrap();
     let note = ak("app:note+.0");
@@ -207,7 +207,7 @@ fn ephemeral_expiry_spec_crdt_4_7() {
 // aspect's history listener once, as it was fired, and nothing else: no page shows it (nobody holds
 // it), reads and value watches stay absent; any other op is Invalid
 #[test]
-fn ephemeral_signal_fires_reach_history_listener_once_spec_data_model_2() {
+fn ephemeral_signal_fires_reach_history_listener_once() {
     let (db, _c) = setup(0);
     let ring = db.aspect_key("win:ring+~0").unwrap();
     let mut w = db.write();
@@ -262,7 +262,7 @@ fn ephemeral_signal_fires_reach_history_listener_once_spec_data_model_2() {
 // write is a commit kept in history (the thing's setting keeps it), heard through `on_fire` alone
 // (`on_change` sees nothing); a revert writes nothing back for it
 #[test]
-fn signal_without_ephemeral_is_history_spec_commits_5() {
+fn signal_without_ephemeral_is_history() {
     let (db, _c) = setup(0);
     db.register_schema("log.osis", "revision 1;\nsignal app:log~0: string;\n").unwrap();
     let log = db.aspect_key("app:log~0").unwrap();
@@ -299,7 +299,7 @@ fn signal_without_ephemeral_is_history_spec_commits_5() {
 // only at run time: a write of the other kind (a value write on a signal, a fire on a value aspect)
 // fails `commit` with `Invalid` and writes nothing, a read of the other kind finds nothing
 #[test]
-fn dynamic_key_crossing_kinds_spec_data_model_2() {
+fn dynamic_key_crossing_kinds() {
     let (db, _c) = setup(0);
     db.register_schema("k.osis", "revision 1;\nsignal app:log~0: string;\naspect app:n.0: string;\n").unwrap();
     let (log, n) = (db.aspect_key("app:log~0").unwrap(), db.aspect_key("app:n.0").unwrap());

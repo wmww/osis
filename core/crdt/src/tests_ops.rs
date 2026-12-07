@@ -16,7 +16,7 @@ proptest! {
     /// §9: the structural diff equals the model's write for write (same dots, same stamps) and
     /// reaches the value; creation likewise.
     #[test]
-    fn diff_matches_model_spec_9(seed in any::<u64>()) {
+    fn diff_matches_model(seed in any::<u64>()) {
         let ty = sink_no_seq();
         let mut r = crate::testutil::rng(seed | 1);
         let commits = history(&mut r, std::slice::from_ref(&ty), 2, 3);
@@ -47,7 +47,7 @@ proptest! {
 
     /// §4.5: the path ops of one commit reads like the same ops committed one by one.
     #[test]
-    fn batch_is_net_effect_spec_4_5(seed in any::<u64>()) {
+    fn batch_is_net_effect(seed in any::<u64>()) {
         let ty = sink_no_seq();
         let view = TyView(ty.clone());
         let mut r = crate::testutil::rng(seed | 1);
@@ -86,7 +86,7 @@ proptest! {
 
     /// §4.6: undoing a single writer's last commit restores the previous read.
     #[test]
-    fn undo_restores_spec_4_6(seed in any::<u64>()) {
+    fn undo_restores(seed in any::<u64>()) {
         let ty = sink_no_seq();
         let mut r = crate::testutil::rng(seed | 1);
         let commits = history(&mut r, std::slice::from_ref(&ty), 1, 3);
@@ -120,7 +120,7 @@ proptest! {
     /// notes/api.md `edit`: the value diff applied to the base reaches the new value, and a
     /// concurrent change to a field the edit did not touch survives.
     #[test]
-    fn diff_values_spec_9(seed in any::<u64>()) {
+    fn diff_values_reach_the_new_value(seed in any::<u64>()) {
         let ty = sink_no_seq();
         let view = TyView(ty.clone());
         let mut r = crate::testutil::rng(seed | 1);
@@ -170,7 +170,7 @@ fn random_path_ops(r: &mut Rng, ty: &Ty, n: usize) -> Vec<PathOp> {
 
 /// §4.5: an element created and removed in one commit is omitted from the delta.
 #[test]
-fn created_and_removed_is_omitted_spec_4_5() {
+fn created_and_removed_is_omitted() {
     let state = Fragment::default();
     let node = node(2);
     let view = AnyView;
@@ -191,7 +191,7 @@ fn created_and_removed_is_omitted_spec_4_5() {
 /// §4.5: a register written twice in one commit carries the last value; a later replace drops
 /// earlier writes of the commit.
 #[test]
-fn last_write_and_replace_win_spec_4_5() {
+fn last_write_and_replace_win() {
     let state = Fragment::default();
     let node = node(2);
     let view = AnyView;
@@ -210,7 +210,7 @@ fn last_write_and_replace_win_spec_4_5() {
 /// §5.1: a replace at a nested register (a new or live map key, a struct field) writes no `R`
 /// there, so its delta decodes (a nested register with a reset is malformed) and reads the value.
 #[test]
-fn nested_register_replace_decodes_spec_5_1() {
+fn nested_register_replace_decodes() {
     use crate::codec::{decode_delta, encode_delta};
     use crate::wire::{Delta, DeltaCtx, DeltaKind};
     let node = node(2);
@@ -242,7 +242,7 @@ fn nested_register_replace_decodes_spec_5_1() {
 /// element stays deleted and z's insert stays; key 1 reads `30`, not y's overwritten `20`. A
 /// remove resets every live record.
 #[test]
-fn key_writes_follow_what_they_touch_spec_5_6() {
+fn key_writes_follow_what_they_touch() {
     let view = AnyView;
     let src = |i: u8| node(i);
     let list = |xs: &[i64]| Value::List(xs.iter().map(|x| Value::Int(*x)).collect());
@@ -273,7 +273,7 @@ fn key_writes_follow_what_they_touch_spec_5_6() {
 /// end. A remover that saw only x's put takes `a` and leaves `dZ`; one that saw only y's leaves
 /// `aZ`; both, stamped above z's writes, take the key. Every rotation of the joins agrees.
 #[test]
-fn text_key_writes_follow_what_they_touch_spec_5_6() {
+fn text_key_writes_follow_what_they_touch() {
     let view = TyView(Ty::Map(Box::new(Ty::Register), Box::new(Ty::Text)));
     let at = |path: Vec<PathSeg>, op: Op| PathOp { path, op };
     let write = |st: &Fragment, s: u8, t: u64, op: PathOp| wrote(st, s, t, &[op], &view);
@@ -303,7 +303,7 @@ fn text_key_writes_follow_what_they_touch_spec_5_6() {
 /// writers doing so concurrently make two entries that read as one joined value; an op that
 /// writes nothing creates nothing.
 #[test]
-fn path_op_into_absent_key_spec_5_6() {
+fn path_op_into_absent_key() {
     let view = AnyView;
     let st = Fragment::default();
     let add = |src: u8, v: i64| wrote(&st, src, 1, &[PathOp { path: vec![PathSeg::Key(Value::Int(0))], op: Op::Add(Value::Int(v)) }], &view);
@@ -321,7 +321,7 @@ fn path_op_into_absent_key_spec_5_6() {
 /// no entry and consumes no counter; one going on through a struct field is refused (it would
 /// create a partial struct).
 #[test]
-fn absent_key_typed_spec_5_6() {
+fn absent_key_typed() {
     let inner = Ty::Struct([(1, Ty::Register), (2, Ty::Set(Box::new(Ty::Register)))].into_iter().collect());
     let sets = TyView(Ty::Map(Box::new(Ty::Register), Box::new(Ty::Set(Box::new(Ty::Register)))));
     let structs = TyView(Ty::Map(Box::new(Ty::Register), Box::new(inner)));
@@ -345,7 +345,7 @@ fn absent_key_typed_spec_5_6() {
 /// of one content (other blob and key) are one set element, one map key, an unchanged register;
 /// the read shows the lowest live dot's link (spec/crdt.md §5.5, §5.6).
 #[test]
-fn large_values_equal_by_hash_spec_5_5() {
+fn large_values_equal_by_hash() {
     use osis_base::{BlobId, Link};
     let view = AnyView;
     let link = |blob: u8| Value::link(Link { hash: [9; 32], blob: BlobId([blob; 32]), suite: 1, key: [blob; 32], salt: [0; 16] });
@@ -390,7 +390,7 @@ fn large_values_equal_by_hash_spec_5_5() {
 /// spec/crdt.md §5.6, §3.3: a remove and a put of one live map key in one delta (flows rewrite a
 /// history box as remove + put) encodes canonically.
 #[test]
-fn remove_then_put_same_key_round_trips_spec_5_6() {
+fn remove_then_put_same_key_round_trips() {
     use crate::codec::{decode_delta, encode_delta};
     use crate::stamp::Interner;
     use crate::wire::{Delta, DeltaCtx, DeltaKind};
@@ -418,7 +418,7 @@ fn remove_then_put_same_key_round_trips_spec_5_6() {
 /// as absent, so the diff writes it again; a field whose value is still live is matched and not
 /// rewritten (it keeps its expiry).
 #[test]
-fn diff_rewrites_value_less_field_spec_9() {
+fn diff_rewrites_value_less_field() {
     let ty = Ty::Struct([(0, Ty::Register), (1, Ty::Register)].into_iter().collect());
     let view = TyView(ty);
     let v = |a: i64, b: Option<i64>| Value::Map([(Value::Int(0), Value::Int(a))].into_iter().chain(b.map(|b| (Value::Int(1), Value::Int(b)))).collect());
@@ -446,7 +446,7 @@ proptest! {
     /// §5.6: the local key index finds a key's live entries as a scan of the joined map does,
     /// after any sequence of joins (several writers, removals, resets).
     #[test]
-    fn key_index_matches_scan_spec_5_6(seed in any::<u64>()) {
+    fn key_index_matches_scan(seed in any::<u64>()) {
         let ty = sink_no_seq();
         let mut r = crate::testutil::rng(seed | 1);
         let commits = history(&mut r, std::slice::from_ref(&ty), 3, 4);
@@ -469,7 +469,7 @@ proptest! {
 /// too) and resetting nothing; the key reads as the join of its live entries. A set into a live
 /// key is no put (its entry is not the delta's own).
 #[test]
-fn map_put_new_spec_5_6() {
+fn map_put_new() {
     let view = AnyView;
     let a = node(1);
     let one = |v: i64| Value::Map([(Value::Int(0), Value::Int(v))].into_iter().collect());
@@ -499,7 +499,7 @@ fn map_put_new_spec_5_6() {
 /// §5.6 `put_new` away from a map key: a register is written again; a composite (it would merge
 /// with what is there) is refused.
 #[test]
-fn put_new_register_only_spec_5_6() {
+fn put_new_register_only() {
     let view = AnyView;
     let a = node(1);
     let st = Fragment::default();
@@ -552,7 +552,7 @@ fn commit_and_undo(view: &TyView, s: &Fragment, op: PathOp) -> (Fragment, Fragme
 /// §4.6: removing a key two writers put concurrently and undoing it re-adds the key as one
 /// entry holding the joined value, in either join order.
 #[test]
-fn undo_remove_of_concurrent_key_spec_4_6() {
+fn undo_remove_of_concurrent_key() {
     for (view, s, both) in concurrent_key() {
         let (s1, ud, s2) = commit_and_undo(&view, &s, PathOp { path: vec![], op: Op::Remove(Value::Str("k".into())) });
         assert_eq!(s1.read(), Some(Value::Map(Default::default())));
@@ -565,7 +565,7 @@ fn undo_remove_of_concurrent_key_spec_4_6() {
 /// §4.6, §5.6: an edit into a key with two live entries goes into those it touches; undoing it
 /// restores what the key read before (the join of its entries), in either join order.
 #[test]
-fn undo_edit_of_concurrent_key_spec_4_6() {
+fn undo_edit_of_concurrent_key() {
     for (view, s, both) in concurrent_key() {
         for field in [1, 2] {
             let path = vec![PathSeg::Key(Value::Str("k".into())), PathSeg::Field(field)];
@@ -580,7 +580,7 @@ fn undo_edit_of_concurrent_key_spec_4_6() {
 /// in both; deleting it writes into both, and undoing the delete re-inserts it once (one undo of
 /// the key's joined writes, not one per record).
 #[test]
-fn undo_into_a_key_of_two_records_spec_4_6() {
+fn undo_into_a_key_of_two_records() {
     let view = TyView(Ty::Map(Box::new(Ty::Register), Box::new(Ty::List(Box::new(Ty::Register)))));
     let key = Value::Int(0);
     let set = |v: Value| PathOp { path: vec![PathSeg::Key(key.clone())], op: Op::Set(v) };
@@ -630,7 +630,7 @@ fn absent_spot_ops() -> Vec<(&'static str, PathOp)> {
 /// §4.6 (read as it did just before that commit): undoing the first write into a spot that did not exist makes
 /// it absent again (a set, an enum payload's field, a list, a text, a counter).
 #[test]
-fn undo_makes_absent_again_spec_4_6() {
+fn undo_makes_absent_again() {
     let (view, s) = absent_spots();
     for (name, op) in absent_spot_ops() {
         let (s1, ud, s2) = commit_and_undo(&view, &s, op);
@@ -643,7 +643,7 @@ fn undo_makes_absent_again_spec_4_6() {
 /// the undone commit made it (absent before), held when undoing, blocks the reset: only the undone
 /// write goes.
 #[test]
-fn undo_absent_keeps_seen_other_write_spec_4_6() {
+fn undo_absent_keeps_seen_other_write() {
     let (view, s) = absent_spots();
     let (node, other) = (node(1), node(2));
     for (name, op) in absent_spot_ops() {
@@ -831,7 +831,7 @@ proptest! {
 /// them: stored keys and elements visited at n and 10n, rewriting every value and replacing
 /// half of the items; the diff reaches the value.
 #[test]
-fn whole_collection_diff_is_linear_spec_9() {
+fn whole_collection_diff_is_linear() {
     let run = |n: i64| {
         let node = node(7);
         let map = |x: i64| Value::Map((0..n).map(|i| (Value::Int(i), Value::Int(i * x))).collect());
@@ -860,7 +860,7 @@ fn whole_collection_diff_is_linear_spec_9() {
 /// every live record of a stored key whose projection the value lacks; an opaque key is left
 /// alone.
 #[test]
-fn diff_writes_every_stored_key_of_a_projected_key_spec_9() {
+fn diff_writes_every_stored_key_of_a_projected_key() {
     /// Ints halved; 5 opaque.
     #[derive(Clone, Copy)]
     struct Halves;
@@ -923,7 +923,7 @@ fn diff_writes_every_stored_key_of_a_projected_key_spec_9() {
 /// only, in any join order; an add it never saw, and one after it, shows. Undoing it adds the tid
 /// back. Another value names no part.
 #[test]
-fn tid_removal_covers_what_the_remover_saw_spec_5_5() {
+fn tid_removal_covers_what_the_remover_saw() {
     use crate::stamp::DotRange;
     let view = TyView(Ty::Set(Box::new(Ty::Register)));
     let t = Value::Weak(Tid::from_bytes([7; 15]));
@@ -966,7 +966,7 @@ fn tid_removal_covers_what_the_remover_saw_spec_5_5() {
 /// spec/crdt.md §5.2, §5.6 Live: `values` names every value a fragment holds, a bag's numbers and
 /// the key of a record written into without its creation included; `each_value` names neither.
 #[test]
-fn values_and_each_value_differ_in_bags_and_uncreated_keys_spec_5_6() {
+fn values_and_each_value_differ_in_bags_and_uncreated_keys() {
     let ty = Ty::Struct([(1, Ty::Counter), (2, Ty::Map(Box::new(Ty::Register), Box::new(Ty::Register)))].into_iter().collect());
     let view = TyView(ty);
     let (k, x, y) = (Value::Str("k".into()), Value::Str("x".into()), Value::Str("y".into()));
@@ -993,7 +993,7 @@ fn values_and_each_value_differ_in_bags_and_uncreated_keys_spec_5_6() {
 /// spec/crdt.md §5.4 (payload of a case that is not current): a path op into the payload of a case other
 /// than the current one is refused at the writer; into the current case's it applies.
 #[test]
-fn a_path_into_a_case_not_current_is_refused_spec_crdt_5_4() {
+fn a_path_into_a_case_not_current_is_refused() {
     let inner = || Ty::Struct([(1, Ty::Register)].into_iter().collect());
     let view = TyView(Ty::Enum([(1, Some(inner())), (2, Some(inner()))].into_iter().collect()));
     let payload = Value::Map([(Value::Int(1), Value::Str("p".into()))].into_iter().collect());

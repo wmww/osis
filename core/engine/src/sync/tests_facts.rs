@@ -50,7 +50,7 @@ fn two_nodes() -> (LocalPeer, Tid) {
 // prefix expiry is not the commit's): a blob of an expiring commit framed again under a later
 // expiry, or none, is refused; framed again under the commit's own it opens.
 #[test]
-fn a_blob_under_another_expiry_is_refused_spec_sync_store_1() {
+fn a_blob_under_another_expiry_is_refused() {
     let mut lp = LocalPeer::new(1, 0, T0).unwrap();
     let d = lp.peers[0].engine.tid();
     let e = &mut lp.peers[0].engine;
@@ -85,7 +85,7 @@ fn a_blob_under_another_expiry_is_refused_spec_sync_store_1() {
 // with X's record under D's unit (spec/commits.md §5, A thing's mintings travel with its
 // record).
 #[test]
-fn a_header_alone_holds_a_header_only_body_of_either_kind_spec_sync_judgement_1() {
+fn a_header_alone_holds_a_header_only_body_of_either_kind() {
     let mut lp = LocalPeer::new(2, 0, T0).unwrap();
     let me = lp.peers[0].engine.tid();
     let mut m = Mutation::new();
@@ -152,7 +152,7 @@ fn framed_entry(lp: &mut LocalPeer, d: Tid, c: &CommitId, junk: bool) -> (BlobId
 // Fails if the blob is never opened again (it stays the commit's blob, kept and served as its
 // body).
 #[test]
-fn a_blob_opened_before_its_lists_resolve_is_checked_once_they_do_spec_commits_4() {
+fn a_blob_opened_before_its_lists_resolve_is_checked_once_they_do() {
     for junk in [true, false] {
         let (mut lp, d) = two_nodes();
         let (t, c) = wide_commit(&mut lp, d, 3000);
@@ -189,7 +189,7 @@ fn a_blob_opened_before_its_lists_resolve_is_checked_once_they_do_spec_commits_4
 // other lacks: spare, unless the other lacks a part this one holds. A part only a blob carries
 // that the other adds: needed, and not once that part is overwritten.
 #[test]
-fn a_blob_loses_to_another_by_what_each_carries_spec_sync_judgement_2() {
+fn a_blob_loses_to_another_by_what_each_carries() {
     use super::Loss::{Needed, Spare};
     let (mut lp, d) = two_nodes();
     let (t, c) = wide_commit(&mut lp, d, 2);
@@ -224,7 +224,7 @@ fn a_blob_loses_to_another_by_what_each_carries_spec_sync_judgement_2() {
 // other than its actor; peer 0 holds D's kept unit, D strongs T), a shared blob of the same parts beside the copy is its duplicate whatever
 // its ID, and leaves the own log as spare; the copy never loses to it.
 #[test]
-fn a_shared_blob_beside_a_copy_is_its_duplicate_spec_sync_compaction_1() {
+fn a_shared_blob_beside_a_copy_is_its_duplicate() {
     use super::Loss::Spare;
     let (mut lp, d) = two_nodes();
     let (t, _) = wide_commit(&mut lp, d, 1);
@@ -256,7 +256,7 @@ fn a_shared_blob_beside_a_copy_is_its_duplicate_spec_sync_compaction_1() {
 // going, whether the body is a copy or not; blobs with sections of different kinds are not, but
 // for a shared blob beside a copy where the body is a copy.
 #[test]
-fn a_header_alone_is_a_duplicate_of_either_kind_spec_sync_compaction_1() {
+fn a_header_alone_is_a_duplicate_of_either_kind() {
     use super::{Dup, SealedSet};
     let (none, some): (PartSet, PartSet) = (PartSet::new(), [0].into());
     let sealed = SealedSet::new();
@@ -277,7 +277,7 @@ fn a_header_alone_is_a_duplicate_of_either_kind_spec_sync_compaction_1() {
 // carrier there, and each part it strips as covered has a snapshot reaching it there (`covers`).
 // A purged part strips with no cover; a part replaced under purge on replace strips covered.
 #[test]
-fn a_strip_names_its_live_parts_and_covers_spec_sync_judgement_2() {
+fn a_strip_names_its_live_parts_and_covers() {
     let (mut lp, d) = two_nodes();
     let (t, c) = wide_commit(&mut lp, d, 2);
     let e = &mut lp.peers[0].engine;
@@ -320,7 +320,7 @@ fn a_strip_names_its_live_parts_and_covers_spec_sync_judgement_2() {
 // snapshot, dropped (node-sync's compaction): its blob keeps it. Failed when a covered part
 // stripped under any history.
 #[test]
-fn a_covered_part_kept_in_history_does_not_strip_spec_sync_judgement_2() {
+fn a_covered_part_kept_in_history_does_not_strip() {
     let (mut lp, d) = two_nodes();
     let e = &mut lp.peers[0].engine;
     let mut m = Mutation::new();
@@ -346,7 +346,7 @@ fn a_covered_part_kept_in_history_does_not_strip_spec_sync_judgement_2() {
 // missing; a blob of the purged part alone gives nothing. Fails if a stripping blob counts as
 // giving nothing whatever it carries (its body's only copies stripping here, missing for good).
 #[test]
-fn a_stripping_blob_carrying_a_missing_part_gives_it_spec_sync_judgement_3() {
+fn a_stripping_blob_carrying_a_missing_part_gives_it() {
     let (mut lp, d) = two_nodes();
     let (t, c) = wide_commit(&mut lp, d, 2);
     let e = &mut lp.peers[0].engine;

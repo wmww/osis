@@ -168,7 +168,7 @@ fn a_replayed_open_box_is_resealed_over_once() {
 // reads g. Holders by may-grant remove no other grant: W cannot take the public's grant away; past
 // its `until` a writer finalizes it, and the admin (0) removes W's grant made again.
 #[test]
-fn a_may_grant_holder_makes_a_thing_public_spec_permissions_2() {
+fn a_may_grant_holder_makes_a_thing_public() {
     let (mut lp, g, tids) = granted(3, &[]);
     lp.peers[0].engine.grant(&g, &tids[1], &ct::Grant { may_grant: true, ..grant(Role::Write) }).unwrap();
     put_on(&mut lp, 0, g, "open", 1);
@@ -211,7 +211,7 @@ fn a_may_grant_holder_makes_a_thing_public_spec_permissions_2() {
 // records too (`check_index`). Fails when the role kept skips the read's clearing: the live
 // index keeps the derived history, which a rebuild never records.
 #[test]
-fn an_epochs_history_is_its_states_whatever_the_roles_spec_crypto_4() {
+fn an_epochs_history_is_its_states_whatever_the_roles() {
     let mut lp = super::tests::synced(2);
     let p = super::tests::target_thing(&mut lp, 0);
     let all = [Role::Sync, Role::Read, Role::Write, Role::Admin];
@@ -252,7 +252,7 @@ fn an_epochs_history_is_its_states_whatever_the_roles_spec_crypto_4() {
 // party's grant, so S's too), by a locator. Once the admin (0) removes the public's grant and S
 // holds the removal, S sees it lost g: the drop sync carries out is due.
 #[test]
-fn the_publics_removal_is_a_loss_to_a_node_reading_through_it_spec_permissions_3() {
+fn the_publics_removal_is_a_loss_to_a_node_reading_through_it() {
     let (mut lp, g, tids) = granted(2, &[]);
     lp.peers[0].engine.grant(&g, &Tid::PUBLIC, &grant(Role::Read)).unwrap();
     put_on(&mut lp, 0, g, "open", 1);

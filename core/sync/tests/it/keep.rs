@@ -19,7 +19,7 @@ use osis_engine::sync::Holding;
 // a report, not on a message): at quiet neither node counts the other a source of S on a
 // connection where S is no member (`World::run` checks every node).
 #[test]
-fn a_reader_moves_a_removed_store_past_its_keys_spec_sync_opens_6() {
+fn a_reader_moves_a_removed_store_past_its_keys() {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, Holder, three};
     let (mut w, _, s) = three(Gives::Reads, 2);
@@ -43,7 +43,7 @@ fn a_reader_moves_a_removed_store_past_its_keys_spec_sync_opens_6() {
 // showing every recorded step lets node 1's Hit on its step open S there to be moved past its
 // keys.
 #[test]
-fn a_reader_moves_a_removed_store_it_never_showed_its_step_spec_sync_opens_6() {
+fn a_reader_moves_a_removed_store_it_never_showed_its_step() {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, Holder, world_of};
     let mut w = world_of(0, 3, 3);
@@ -66,7 +66,7 @@ fn a_reader_moves_a_removed_store_it_never_showed_its_step_spec_sync_opens_6() {
 // removal. Its Hit on that step's sync proof, which node 0's filter shows, opens S ended at node
 // 0, which serves it the steps past its keys, and node 1 drops its copy.
 #[test]
-fn a_reader_moves_a_store_departed_before_it_kept_s_unread_spec_sync_opens_6() {
+fn a_reader_moves_a_store_departed_before_it_kept_s_unread() {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, Holder, world_of};
     let mut w = world_of(0, 2, 2);
@@ -100,7 +100,7 @@ fn widest_epoch(w: &mut World, s: &osis_blob::Unit, i: usize) -> (Option<osis_cr
 // holds it. Built so the writer's is the highest and reader 2's the lowest: the writer and reader
 // 1 each take another's in place of their own. None logs another of its own.
 #[test]
-fn readers_logging_the_same_records_settle_on_one_record_blob_spec_permissions_4() {
+fn readers_logging_the_same_records_settle_on_one_record_blob() {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, world_of};
     let mut w = world_of(0, 3, 3);
@@ -190,7 +190,7 @@ fn reader_holding_a_loser() -> (World, osis_blob::Unit, Option<osis_crypto::Epoc
 // holds a loser of its own; the winner, shown at the writer, beats it there, and the reader
 // fetches the winner and keeps it in place of its own.
 #[test]
-fn a_reader_fetches_a_winning_record_blob_it_let_go_spec_permissions_4() {
+fn a_reader_fetches_a_winning_record_blob_it_let_go() {
     let (mut w, s, under, won, _) = reader_holding_a_loser();
     let noted = |w: &mut World, i: usize| record_blobs(w, &s, i, under);
     w.power_off(1);
@@ -205,7 +205,7 @@ fn a_reader_fetches_a_winning_record_blob_it_let_go_spec_permissions_4() {
 // while the winner is shown only at the writer, which is unreachable. It keeps its own until it
 // holds the winner: a source showing a blob it never serves leaves no reader without one.
 #[test]
-fn a_reader_keeps_a_losing_record_blob_until_it_holds_the_winner_spec_permissions_4() {
+fn a_reader_keeps_a_losing_record_blob_until_it_holds_the_winner() {
     let (mut w, s, under, won, own) = reader_holding_a_loser();
     let noted = |w: &mut World, i: usize| record_blobs(w, &s, i, under);
     w.power_off(0);
@@ -223,7 +223,7 @@ fn a_reader_keeps_a_losing_record_blob_until_it_holds_the_winner_spec_permission
 // node 1 (keeping S unread) is apart from every reader, its record held by no connection; once
 // they meet again node 1's head moves to node 0's, with nothing else moving.
 #[test]
-fn a_rotation_while_a_store_is_away_moves_its_head_when_back_spec_sync_store_3() {
+fn a_rotation_while_a_store_is_away_moves_its_head_when_back() {
     use crate::harness::history::{Gives, three};
     let (mut w, t, s) = three(Gives::Reads, 2);
     let s = osis_blob::Unit::kept(s);
@@ -248,7 +248,7 @@ fn a_rotation_while_a_store_is_away_moves_its_head_when_back_spec_sync_store_3()
 // (keeping S unread): node 1's store serves a head naming no key, not the one before. Fails with
 // a head blocked whole left as it stood (the store kept taking node 2's stamps).
 #[test]
-fn a_head_blocked_whole_is_served_spec_sync_store_3() {
+fn a_head_blocked_whole_is_served() {
     use crate::harness::history::{Gives, three};
     use osis_engine::flows::grants::Lowering;
     let (mut w, t, s) = three(Gives::Writes, 2);
@@ -272,7 +272,7 @@ fn a_head_blocked_whole_is_served_spec_sync_store_3() {
 // unread and is removed; node 0 writes t after: node 1's store takes no entry of that write and
 // node 1 holds no sync secret its removal's rotation made.
 #[test]
-fn a_removed_sync_holder_gets_nothing_past_its_removal_spec_sync_opens_4() {
+fn a_removed_sync_holder_gets_nothing_past_its_removal() {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, Holder, three, value_ak};
     let (mut w, t, s) = three(Gives::Reads, 2);
@@ -297,7 +297,7 @@ fn a_removed_sync_holder_gets_nothing_past_its_removal_spec_sync_opens_4() {
 // proof): node 2 reads t and is away while node 0 rotates t and writes it; back, it reads the
 // write, and every member of S it has open is open whole (no `until`).
 #[test]
-fn a_reader_behind_catches_up_by_its_older_proof_then_opens_whole_spec_sync_opens_6() {
+fn a_reader_behind_catches_up_by_its_older_proof_then_opens_whole() {
     use crate::harness::history::{Gives, three, value_ak};
     let (mut w, t, s) = three(Gives::Reads, 2);
     let s = osis_blob::Unit::thing(s);
@@ -341,7 +341,7 @@ fn commits_of(w: &mut World, i: usize, blobs: impl IntoIterator<Item = osis_base
 // strong's commit alone, and node 1 takes every body of X under T's kept unit, whatever `k`
 // (fails with a kept unit carrying only its own thing's commits: node 1 takes the strong alone).
 #[test]
-fn an_attach_costs_its_size_only_toward_keepers_of_the_enclosing_bag_spec_sync_set_2() {
+fn an_attach_costs_its_size_only_toward_keepers_of_the_enclosing_bag() {
     use crate::harness::script::*;
     for k in [1, 4] {
         let mut w = crate::harness::history::world_of(0, 3, 3);
@@ -383,7 +383,7 @@ fn an_attach_costs_its_size_only_toward_keepers_of_the_enclosing_bag_spec_sync_s
 // or record (fails with a kept unit carrying the walk's copies, its header-only copies or its
 // records).
 #[test]
-fn a_keeper_judges_role_entries_by_the_thing_units_walk_alone_spec_permissions_4() {
+fn a_keeper_judges_role_entries_by_the_thing_units_walk_alone() {
     use crate::harness::script::*;
     let (mut w, t, _) = crate::harness::history::three(Reads, 2);
     w.cap = crate::harness::WIDE_CAP;
@@ -407,7 +407,7 @@ fn a_keeper_judges_role_entries_by_the_thing_units_walk_alone_spec_permissions_4
 // evidence (node 4's record and its account's grant to it) and reads it.
 #[ignore = "issues/kept-unit-not-its-own.md"]
 #[test]
-fn a_reader_served_by_a_keeper_alone_judges_a_closure_things_other_writers_spec_permissions_4() {
+fn a_reader_served_by_a_keeper_alone_judges_a_closure_things_other_writers() {
     use crate::harness::script::*;
     let mut w = crate::harness::history::world_of(0, 4, 4);
     w.cap = crate::harness::WIDE_CAP;
@@ -424,7 +424,7 @@ fn a_reader_served_by_a_keeper_alone_judges_a_closure_things_other_writers_spec_
 // rotates it again, so node 1's head moves twice. Node 2 comes back with its older sync proof:
 // node 1 serves it its epoch's ending entries and never the write.
 #[test]
-fn a_keeper_serves_a_removed_holder_what_ends_its_epoch_alone_spec_sync_opens_6() {
+fn a_keeper_serves_a_removed_holder_what_ends_its_epoch_alone() {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, Holder, value_ak, world_of};
     let mut w = world_of(0, 3, 3);
@@ -479,7 +479,7 @@ fn served_ended(w: &mut World, at: usize, to: usize, s: osis_blob::Unit, after: 
 // those copies and never the write (failed under the position ceiling: an end logged after the
 // write let it through).
 #[test]
-fn an_end_logged_late_lets_nothing_else_through_spec_sync_opens_6() {
+fn an_end_logged_late_lets_nothing_else_through() {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, Holder, value_ak, world_of};
     let mut w = world_of(0, 3, 3);

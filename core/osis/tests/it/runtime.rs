@@ -175,7 +175,7 @@ fn close_returns_once_the_driver_is_gone() {
 // fits `sun_path`, one per store however its path is spelled; a runtime directory too deep for a
 // socket fails `Storage`, which a daemon survives.
 #[test]
-fn socket_dir_rules_spec_sync_transport_6() {
+fn socket_dir_rules() {
     use osis::internals::{own_uid, socket_dir, socket_path_under, SOCKET_MAX_PATH};
     use std::os::unix::fs::PermissionsExt;
     let uid = own_uid().unwrap();
@@ -212,7 +212,7 @@ fn socket_dir_rules_spec_sync_transport_6() {
 // any; its client socket is added beside it, and listening at a URL after (as `osis serve` does)
 // works on both nodes.
 #[test]
-fn two_nodes_of_one_host_listen_spec_sync_transport_3() {
+fn two_nodes_of_one_host_listen() {
     let dirs = [Dir::new("listen-a"), Dir::new("listen-b")];
     let dbs: Vec<Osis> = dirs
         .iter()

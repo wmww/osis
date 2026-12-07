@@ -90,7 +90,7 @@ fn forged_laws(seed: u64, types: &[Ty]) {
 proptest! {
     /// §4.1 copy order, every encoding, sequences included.
     #[test]
-    fn forged_copies_join_alike_spec_4_1(seed in any::<u64>()) {
+    fn forged_copies_join_alike(seed in any::<u64>()) {
         let list = Ty::List(Box::new(Ty::Register));
         let mut r = crate::testutil::rng(seed);
         let all = [Ty::Text, list, sink_no_seq()];
@@ -101,7 +101,7 @@ proptest! {
     /// §4.1 copy order across encodings at one position (§7: a text slot holds the register's
     /// embedding, and only the winning copy's; composites created empty meet with each slot's `W`).
     #[test]
-    fn forged_copies_across_encodings_spec_7(seed in any::<u64>()) {
+    fn forged_copies_across_encodings(seed in any::<u64>()) {
         let reg = || Box::new(Ty::Register);
         let mut r = crate::testutil::rng(seed);
         let all = [Ty::Register, Ty::Text, Ty::Counter, Ty::Set(reg()), Ty::Map(reg(), reg()), Ty::List(reg()), sink_no_seq()];
@@ -111,7 +111,7 @@ proptest! {
 
     /// §5.6: forged copies in maps of texts and lists.
     #[test]
-    fn forged_copies_map_of_text_spec_5_6(seed in any::<u64>()) {
+    fn forged_copies_map_of_text(seed in any::<u64>()) {
         forged_laws(seed, &crate::tests_seq::map_of_text());
     }
 }
@@ -287,7 +287,7 @@ mod entry_copies {
     /// an outer entry under keys `b` and `a`, holding copies of one inner entry under `q` and `z`.
     /// Everything sits under the greatest outer key, as the join of the copies (inner key `z`).
     #[test]
-    fn nested_entry_copies_sit_under_the_greatest_key_spec_5_6() {
+    fn nested_entry_copies_sit_under_the_greatest_key() {
         let w = Frag::Register { reset: None, write: Some((st(2, 5), str("x"))) };
         let one = |k: &str, i: Frag, d: u64| {
             let e = Entry { reset: None, frag: Some(Box::new(i)), created: Some(st(1, d)) };
@@ -305,15 +305,15 @@ mod entry_copies {
     /// seed picks which (every shape in any four seeds).
     #[test]
     #[ignore = "property"]
-    fn forged_entry_copies_join_and_expire_alike_plain_spec_5_6() {
-        crate::testutil::crdt_seeds("tests_laws::entry_copies::forged_entry_copies_join_and_expire_alike_plain_spec_5_6", 0..400, |seed| check(seed, (seed % 4 / 2) as u32, seed % 2 == 1));
+    fn forged_entry_copies_join_and_expire_alike_plain() {
+        crate::testutil::crdt_seeds("tests_laws::entry_copies::forged_entry_copies_join_and_expire_alike_plain", 0..400, |seed| check(seed, (seed % 4 / 2) as u32, seed % 2 == 1));
     }
 
     /// §5.7 with §4.7: no creation prunes a flag. A forged embedded char's creation `a` above a
     /// delete `b` of its element beats it, and `b` stays held; expiry takes `a` whole and leaves
     /// `b`, and the read before expiry shows `a`'s char.
     #[test]
-    fn creation_above_a_flag_holds_it_through_expiry_spec_5_7() {
+    fn creation_above_a_flag_holds_it_through_expiry() {
         let x = Dot { source: Source::session(1, 0), ctr: 5 };
         let d = Dot { source: Source::Derived(Box::new(x)), ctr: 1 };
         let one = |el: SeqElem| Frag::Seq { text: true, c: Default::default(), elems: BTreeMap::from([(d.clone(), el)]) };
@@ -334,7 +334,7 @@ mod entry_copies {
     /// chars never carried), 3-4 beat the delete and carry theirs, held whole or as range
     /// records (chars gone). The snapshot encodes as the model's and decodes back.
     #[test]
-    fn creation_run_straddling_its_flag_round_trips_spec_5_7() {
+    fn creation_run_straddling_its_flag_round_trips() {
         let src = Source::session(1, 0);
         let dot = |c: u64| Dot { source: src.clone(), ctr: c };
         let flag = Some((st(1, 2), true));
@@ -364,7 +364,7 @@ mod entry_copies {
     /// the flag write (one range record) arrive apart, in either order, and the joined state
     /// encodes as the model's (`seq::flag_cut`: a record on one side of its flag).
     #[test]
-    fn creation_run_meeting_its_flag_in_a_join_encodes_as_the_model_spec_5_7() {
+    fn creation_run_meeting_its_flag_in_a_join_encodes_as_the_model() {
         let src = Source::session(1, 0);
         let dot = |c: u64| Dot { source: src.clone(), ctr: c };
         let seq = |f: &dyn Fn(u64) -> SeqElem| Frag::Seq { text: true, c: Default::default(), elems: (1..=4u64).map(|c| (dot(c), f(c))).collect() };
@@ -391,7 +391,7 @@ mod entry_copies {
     /// (§7): a forged counter contribution copying `w` with a greater value (§4.1 copy order)
     /// goes, joined with `w` at one position or in two records of one entry.
     #[test]
-    fn slot_copy_of_the_register_write_is_its_embedding_spec_7() {
+    fn slot_copy_of_the_register_write_is_its_embedding() {
         let d = Dot { source: Source::session(1, 0), ctr: 1 };
         let w = Frag::Register { reset: None, write: Some((st(1, 5), Value::Int(1))) };
         let reg = Frag::Register { reset: None, write: Some((st(1, 5), Value::Int(7))) };
@@ -407,7 +407,7 @@ mod entry_copies {
     /// outlives a greater register write `g` that beats `s` in every arrival order (fitting it
     /// to `s` would drop it only where `s` came before `g`).
     #[test]
-    fn slot_copies_of_the_register_write_are_told_by_stamp_spec_7() {
+    fn slot_copies_of_the_register_write_are_told_by_stamp() {
         let s = Frag::Register { reset: None, write: Some((st(1, 5), str("a"))) };
         let g = Frag::Register { reset: None, write: Some((st_at(2, 2, 6), Value::Int(2))) };
         let bag = Frag::Bag { kind: BagKind::Counter, c: Default::default(), elems: BTreeMap::from([(Dot { source: Source::session(1, 0), ctr: 5 }, Elem { reset: None, frag: Some(Box::new(Frag::Register { reset: None, write: Some((st_at(4, 1, 5), Value::Int(7))) })), gone: None })]) };
@@ -426,7 +426,7 @@ mod entry_copies {
     /// its embedded reset does not stay in `a`'s enum slot (as a reset of its own it outlived the
     /// expiry of writer 2's case, which moves the case and leaves `w` alone).
     #[test]
-    fn slot_embedding_sits_with_its_register_write_spec_7() {
+    fn slot_embedding_sits_with_its_register_write() {
         let d = Dot { source: Source::session(1, 0), ctr: 1 };
         let w = Frag::Register { reset: None, write: Some((st(1, 5), str("x"))) };
         let case = Frag::Enum { c: Default::default(), case: Some((st(2, 25), 1)), payloads: BTreeMap::new() };

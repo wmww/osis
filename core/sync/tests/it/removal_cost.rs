@@ -84,7 +84,7 @@ fn first_read(w: &mut World) -> (u64, u64) {
 // sealed as a copy, measured here. Printed: the first read's bytes at two sizes, each copy's size.
 #[test]
 #[ignore = "by hand: prints counts (about a minute: six nodes)"]
-fn a_reader_of_one_document_holds_every_writer_removal_on_its_hub_today_spec_crypto_4() {
+fn a_reader_of_one_document_holds_every_writer_removal_on_its_hub_today() {
     let (r1, r2) = (1, 4);
     let (mut a, ga, ra) = org(r1);
     let (mut b, _, rb) = org(r2);

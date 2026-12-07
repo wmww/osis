@@ -1,5 +1,5 @@
 # A store on a fork keeps S after its removal on the other fork
-> Summary: osis-sync `deposits::a_store_on_a_fork_is_moved_past_its_removal_spec_sync_store_6` fails at seed 0 and every other draws tried (seed 0 passed vacuously before stubs were named only within covering opens, which moved its draws): node 1 still holds S's entries and its Sync entry after the heal: its head stays on node 0's fork and the removal on node 2's never reaches it.
+> Summary: osis-sync `deposits::a_store_on_a_fork_is_moved_past_its_removal` fails at seed 0 and every other draws tried (seed 0 passed vacuously before stubs were named only within covering opens, which moved its draws): node 1 still holds S's entries and its Sync entry after the heal: its head stays on node 0's fork and the removal on node 2's never reaches it.
 > Priority: normal
 > Tags: sync, tests
 

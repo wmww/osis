@@ -82,7 +82,7 @@ fn drop_covered_by(e: &mut Engine, s: &CommitId, t: &Tid, a: &Ak) {
 // every earlier launch's body and an earlier snapshot listing fewer; the older snapshot covers
 // nothing newer. Once the covered bodies drop, a snapshot lists only the session with a write left.
 #[test]
-fn snapshot_lists_the_held_commits_sessions_spec_crdt_8() {
+fn snapshot_lists_the_held_commits_sessions() {
     let mut lp = net(1, 0);
     let t = new_thing(&mut lp, 0);
     let reg = ak("t:reg.0");
@@ -133,7 +133,7 @@ fn snapshot_lists_the_held_commits_sessions_spec_crdt_8() {
 // dead register write is covered (holders must not keep logging it for a right holder to delete,
 // `purge::snapshot_right`), and the live tag is not.
 #[test]
-fn frontier_gap_covers_what_joins_unchanged_spec_commits_5() {
+fn frontier_gap_covers_what_joins_unchanged() {
     let (mut lp, t) = writers(2, false, &[1]);
     let old = set(&mut lp, 0, t, &REG, "old");
     let old_tag = tag(&mut lp, 0, t, "x");
@@ -167,7 +167,7 @@ fn frontier_gap_covers_what_joins_unchanged_spec_commits_5() {
 // A's session only through A's snapshot; its own lists it from there (B applied A's write through
 // it), so each writer's latest snapshot does not stay beside the others' for good.
 #[test]
-fn snapshot_covers_one_reaching_further_spec_commits_5() {
+fn snapshot_covers_one_reaching_further() {
     let (mut lp, t) = writers(2, false, &[1]);
     let tags = ak("t:tags.0");
     let c = tag(&mut lp, 0, t, "a");
@@ -194,7 +194,7 @@ fn snapshot_covers_one_reaching_further_spec_commits_5() {
 // tags, written without c: c applies at B (the register shows), and its tags part joins when it
 // comes, the snapshot holding nothing of its session.
 #[test]
-fn untraced_session_part_joins_late_spec_commits_4() {
+fn untraced_session_part_joins_late() {
     let (mut lp, t) = writers(3, true, &[2]);
     tag(&mut lp, 2, t, "w");
     lp.advance(1_000);
@@ -289,7 +289,7 @@ fn steady_aspect_holds_steady_across_sessions() {
 // for a session with no write in the fragment (a held commit's), after the fragment's sources, is
 // taken; one missing for a source the fragment holds is bad input at ingest.
 #[test]
-fn frontier_entries_are_the_tables_sessions_spec_crdt_8() {
+fn frontier_entries_are_the_tables_sessions() {
     let mut lp = net(2, 0);
     lp.sync_all().unwrap();
     let t = new_shared(&mut lp, 0);
@@ -330,7 +330,7 @@ fn frontier_entries_are_the_tables_sessions_spec_crdt_8() {
 // counts c's missing part as held, so Z1 stamped before c must not cover it away: both holders of
 // Z2 apply c alike.
 #[test]
-fn snapshot_not_covered_by_an_earlier_equal_spec_commits_4() {
+fn snapshot_not_covered_by_an_earlier_equal() {
     let (mut lp, t) = writers(5, true, &[2, 3]);
     let tags = ak("t:tags.0");
     tag(&mut lp, 2, t, "w");
@@ -370,7 +370,7 @@ fn snapshot_not_covered_by_an_earlier_equal_spec_commits_4() {
 // the higher commit ID goes, as covered, and the lower counts for all it did (a commit stamped
 // before both, its missing part held under either).
 #[test]
-fn equal_stamped_snapshots_cover_each_other_spec_sync_7() {
+fn equal_stamped_snapshots_cover_each_other() {
     let (mut lp, t) = writers(5, true, &[2, 3]);
     let tags = ak("t:tags.0");
     tag(&mut lp, 2, t, "w");
@@ -407,7 +407,7 @@ fn equal_stamped_snapshots_cover_each_other_spec_sync_7() {
 // and one given it first read alike. A later snapshot holding less than an earlier one (a lagging
 // writer's) stays the same way.
 #[test]
-fn invalid_or_lagging_later_snapshot_stays_and_stands_in_spec_commits_5() {
+fn invalid_or_lagging_later_snapshot_stays_and_stands_in() {
     let (mut lp, t) = writers(4, true, &[2, 3]);
     let y = lp.peers[3].engine.tid();
     let tags = ak("t:tags.0");

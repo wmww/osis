@@ -1,4 +1,4 @@
-//! held-model tests: one per spec rule (named `_spec_<file>_<section>`), and properties over random histories.
+//! held-model tests: one per spec rule, and properties over random histories.
 mod util;
 mod reconcile;
 mod spec_addresses;

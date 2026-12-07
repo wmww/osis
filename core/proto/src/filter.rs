@@ -351,7 +351,7 @@ mod tests {
 
     // spec/wire.md §11.2 Beacons: encodes and decodes every shape, duplicates included
     #[test]
-    fn gcs_round_trips_with_duplicates_spec_wire_11_2() {
+    fn gcs_round_trips_with_duplicates() {
         for values in [vec![], vec![5u64], vec![0, 0, 1, 1000, 1000, 1001], (0..500u64).map(|x| x * 257).collect()] {
             let hi = 1 << 20;
             assert_eq!(decode_gcs(&encode_gcs(&values, 0), 0, hi).unwrap(), values);
@@ -362,7 +362,7 @@ mod tests {
 
     // spec/wire.md §11.2 Beacons: a page is refused for a value past its range and for trailing bytes
     #[test]
-    fn gcs_rejects_out_of_range_and_trailing_bytes_spec_wire_11_2() {
+    fn gcs_rejects_out_of_range_and_trailing_bytes() {
         assert!(decode_gcs(&encode_gcs(&[5, 900], 0), 0, 500).is_err());
         let mut b = encode_gcs(&[1, 2], 0);
         b.push(0xff);
@@ -372,7 +372,7 @@ mod tests {
     // spec/wire.md §11.2 Beacons: a split keeps every page's values inside its range, an equal pair
     // that falls at a boundary included (a filter is a multiset), and the pages decode back whole
     #[test]
-    fn pages_cover_the_space_and_keep_equal_values_together_spec_wire_11_2() {
+    fn pages_cover_the_space_and_keep_equal_values_together() {
         let f = 20u8;
         let mut values: Vec<u64> = (0..4000u64).map(|x| x * 251).collect();
         for at in [333usize, 334, 1000, 2600] {
@@ -398,7 +398,7 @@ mod tests {
 
     // spec/wire.md §11.2 Beacons: a page's padding is fewer than 8 zero bits; the count agrees
     #[test]
-    fn gcs_padding_and_count_spec_wire_11_2() {
+    fn gcs_padding_and_count() {
         let b = encode_gcs(&[1, 2, 3], 0);
         assert_eq!(count_gcs(&b, 0, 500), Ok(3));
         let mut one = b.clone();

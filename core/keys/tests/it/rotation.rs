@@ -187,7 +187,7 @@ fn boxes_by_role(rot: &osis_keys::Rotation) -> std::collections::BTreeMap<Role, 
 // (2n + 1) beside the readers' read boxes (n + 1). At 10n each count is 10x the holders' part:
 // linear in the holders, about 1.2 KB a sealed box.
 #[test]
-fn rotation_boxes_per_role_at_n_and_10n_spec_permissions_3() {
+fn rotation_boxes_per_role_at_n_and_10n() {
     let mut seen = Vec::new();
     for n in [4usize, 40] {
         let rg = &mut rng(n as u64);
@@ -224,7 +224,7 @@ fn rotation_boxes_per_role_at_n_and_10n_spec_permissions_3() {
 // thing lists none of them and supersedes every one, those at epochs of the mint admin made
 // after it included.
 #[test]
-fn a_rotation_supersedes_every_derived_epoch_spec_crypto_4() {
+fn a_rotation_supersedes_every_derived_epoch() {
     use osis_keys::{AllHeld, Provenance, open_histories, rotate};
     let (d, m1, m2) = (tid(9), Epoch::new(3, [1; 32]).unwrap(), Epoch::new(4, [2; 32]).unwrap());
     let (s1, s2) = (osis_crypto::Secret32::from_bytes([1; 32]), osis_crypto::Secret32::from_bytes([2; 32]));

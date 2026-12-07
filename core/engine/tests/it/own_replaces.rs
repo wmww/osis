@@ -40,7 +40,7 @@ fn replaces(lp: &mut LocalPeer, t: Tid, a: &Ak, vs: std::ops::Range<i64>) -> Vec
 // whatever the replaces wrote (it may be a set add or map put); once it arrives the join
 // decides, and once dropped it is covered.
 #[test]
-fn missing_part_is_not_established_spec_commits_5() {
+fn missing_part_is_not_established() {
     let (mut lp, t) = thing();
     let (a, b) = (ak("x:a.0"), ak("x:b.0"));
     lp.advance(1000);
@@ -74,7 +74,7 @@ fn missing_part_is_not_established_spec_commits_5() {
 // spec/commits.md §5 Own replaces: which own replaces cover a commit depends on what is held,
 // never on how many newer commits of the author came after (any later whole replace counts).
 #[test]
-fn every_later_own_replace_covers_spec_commits_5() {
+fn every_later_own_replace_covers() {
     let (mut lp, t) = thing();
     let a = ak("x:a.0");
     let c = replaces(&mut lp, t, &a, 0..1)[0];
@@ -92,7 +92,7 @@ fn every_later_own_replace_covers_spec_commits_5() {
 // register writes expiring with C cover nothing, as applied or loaded afresh (the end-of-history
 // index check reads every part's `whole` again).
 #[test]
-fn expiring_writes_are_no_own_replaces_spec_commits_5() {
+fn expiring_writes_are_no_own_replaces() {
     let (mut lp, t) = thing();
     let a = ak("x:a.0");
     let end = osis_base::Time(lp.peers[0].engine.now().0 + 60_000);
@@ -114,7 +114,7 @@ fn expiring_writes_are_no_own_replaces_spec_commits_5() {
 // they never stand in for its durable ones: two durable whole replaces still cover C with two
 // expiring writes after them, as applied and loaded afresh.
 #[test]
-fn expiring_writes_hide_no_own_replace_spec_commits_5() {
+fn expiring_writes_hide_no_own_replace() {
     let (mut lp, t) = thing();
     let a = ak("x:a.0");
     let qs = replaces(&mut lp, t, &a, 0..3);
@@ -139,7 +139,7 @@ fn expiring_writes_hide_no_own_replace_spec_commits_5() {
 // spec/commits.md §5 Forgetting, §7: what a forgotten durable commit stands for (`ix.forgotten`,
 // read by `undo::replaced_kept`) is the same after a restart and after an index rebuild.
 #[test]
-fn forgotten_survives_restart_spec_commits_5() {
+fn forgotten_survives_restart() {
     let (mut lp, t) = thing();
     let a = ak("x:a.0");
     let c = replaces(&mut lp, t, &a, 0..1)[0];
@@ -159,7 +159,7 @@ fn forgotten_survives_restart_spec_commits_5() {
 // spec/commits.md §5 Forgetting: what a node keeps of a forgotten commit goes with its thing, as
 // at a node that never held it (no row per destroyed thing).
 #[test]
-fn forgotten_goes_with_its_thing_spec_commits_5() {
+fn forgotten_goes_with_its_thing() {
     let mut lp = LocalPeer::fresh(1, T0);
     let e = &mut lp.peers[0].engine;
     let me = e.tid();
@@ -243,7 +243,7 @@ fn missing_at_eve(lp: &LocalPeer, t: Tid, c: &CommitId) -> bool {
 // reads as one that never dropped it. Bob writes C, then two replaces only the reader Eve gets;
 // Alice removes Bob without having received them.
 #[test]
-fn invalid_own_replaces_give_back_what_they_covered_spec_commits_5() {
+fn invalid_own_replaces_give_back_what_they_covered() {
     let (mut lp, t, c, _) = bob_replaces(0, 2);
     let a = ak("x:a.0");
     assert_eq!(lp.peers[2].engine.get(&t, &a).unwrap(), Some(Value::Int(7)));
@@ -261,7 +261,7 @@ fn invalid_own_replaces_give_back_what_they_covered_spec_commits_5() {
 // second replace only the reader Eve gets; Alice removes Bob without having received it. Eve
 // keeping C dropped would delete at peers what Alice, holding C uncovered, logs.
 #[test]
-fn one_own_replace_left_covers_nothing_spec_commits_5() {
+fn one_own_replace_left_covers_nothing() {
     let (mut lp, t, c, qs) = bob_replaces(1, 1);
     let a = ak("x:a.0");
     remove_bob(&mut lp, t);
@@ -275,7 +275,7 @@ fn one_own_replace_left_covers_nothing_spec_commits_5() {
 // liveness is its own writes', whatever its commit's other deltas hold: C writes x:a and x:b in
 // one body; once x:a is replaced, C's x:a delta has no live write while its x:b delta still has.
 #[test]
-fn delta_live_is_the_deltas_own_spec_sync_7() {
+fn delta_live_is_the_deltas_own() {
     let (mut lp, t) = thing();
     let (a, b) = (ak("x:a.0"), ak("x:b.0"));
     lp.advance(1000);
@@ -297,7 +297,7 @@ fn delta_live_is_the_deltas_own_spec_sync_7() {
 // newest; Alice removes Bob without the third. Two valid later replaces are still held at Eve,
 // so C stays dropped there, as Alice, holding C, judges it covered.
 #[test]
-fn any_two_held_own_replaces_keep_a_drop_spec_commits_5() {
+fn any_two_held_own_replaces_keep_a_drop() {
     let (mut lp, t, c, qs) = bob_replaces(2, 1);
     let a = ak("x:a.0");
     remove_bob(&mut lp, t);

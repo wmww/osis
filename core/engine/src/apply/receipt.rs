@@ -155,7 +155,7 @@ mod tests {
     // spec/permissions.md §5.1: over the bound the requests received last go first, never another
     // listed commit; with none left it stays over, for `build` to refuse.
     #[test]
-    fn frontier_over_the_bound_leaves_out_requests_spec_perm_5_1() {
+    fn frontier_over_the_bound_leaves_out_requests() {
         let id = |i: u32| {
             let mut b = [0u8; 32];
             b[..4].copy_from_slice(&i.to_be_bytes());

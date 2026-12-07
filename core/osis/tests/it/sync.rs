@@ -20,7 +20,7 @@ fn on(net: &ManualNet, seed: u64, clock: &Arc<ManualClock>) -> Osis {
 // spec/sync-transport.md §5 (One key): a node listens under its one key; with no network it
 // cannot, and a store in memory has no client socket.
 #[test]
-fn listening_needs_a_network_and_a_socket_a_directory_spec_sync_transport_5() {
+fn listening_needs_a_network_and_a_socket_a_directory() {
     let db = db(4);
     let url: osis::Url = "quic://127.0.0.1:4040".parse().unwrap();
     assert!(matches!(db.listen(&[url]), Err(Error::Network(_))));
@@ -43,7 +43,7 @@ fn listening_needs_a_network_and_a_socket_a_directory_spec_sync_transport_5() {
 // the node's entry there at once, listening publishes it under its key, its global addresses only;
 // a new key replaces its entry.
 #[test]
-fn listening_publishes_where_the_node_is_dialed_spec_sync_transport_3() {
+fn listening_publishes_where_the_node_is_dialed() {
     use osis::internals::Internals;
     use osis::internals::schema::core_types as ct;
     let c = clock();
@@ -68,7 +68,7 @@ fn listening_publishes_where_the_node_is_dialed_spec_sync_transport_3() {
 // spec/sync-opens.md §1 (where to dial): a configured address is dialed; the connection comes up
 // at both ends, and once it shares nothing it closes.
 #[test]
-fn a_dial_address_is_dialed_spec_sync_opens_1() {
+fn a_dial_address_is_dialed() {
     let c = clock();
     let net = ManualNet::new(c.clone());
     let b = on(&net, 6, &c);
@@ -86,7 +86,7 @@ fn a_dial_address_is_dialed_spec_sync_opens_1() {
 // spec/sync-set.md §2 (Not held): a write of a strong to a thing nothing here carries is no
 // error; it is reported at once, naming both. A strong to a held thing is not.
 #[test]
-fn a_strong_nothing_carries_is_reported_spec_sync_set_2() {
+fn a_strong_nothing_carries_is_reported() {
     let db = db(1);
     let (x, held) = {
         let mut w = db.write();
@@ -113,7 +113,7 @@ fn a_strong_nothing_carries_is_reported_spec_sync_set_2() {
 // spec/sync-status.md §3: a wait on a thing that never arrives runs on, and status lists
 // nothing for it meanwhile.
 #[test]
-fn a_wait_on_a_thing_never_arrived_runs_on_unlisted_spec_sync_status_3() {
+fn a_wait_on_a_thing_never_arrived_runs_on_unlisted() {
     let c = clock();
     let net = ManualNet::new(c.clone());
     let a = on(&net, 6, &c);
@@ -181,7 +181,7 @@ fn osis_key() -> String {
 // spec/wire.md §10 (the target tid): a link names its target, K and the sharer node's dialable key; it
 // gives read or above.
 #[test]
-fn a_link_names_its_target_and_this_node_spec_wire_10() {
+fn a_link_names_its_target_and_this_node() {
     let c = clock();
     let net = ManualNet::new(c.clone());
     let a = on(&net, 10, &c);
@@ -241,7 +241,7 @@ fn port_node() -> (Osis, osis::Tid, osis::Tid, [u8; 32]) {
 // spec/wire.md §11.2 (Auth): a main session on the unix transport sends no secret, and then
 // reads as the node itself.
 #[test]
-fn a_main_session_authenticates_without_a_secret_spec_wire_11() {
+fn a_main_session_authenticates_without_a_secret() {
     let (db, t, _, _) = port_node();
     let r = osis::internals::port_answers(&db, 1, true, vec![auth(None), get(t, "x:v.0")]);
     assert!(ok_reply(&r[0]), "{r:?}");
@@ -252,7 +252,7 @@ fn a_main_session_authenticates_without_a_secret_spec_wire_11() {
 // on the unix transport, a secret matching no entry, a second Auth of a client session;
 // and a Call before an Auth answered by Reply is Error 1.
 #[test]
-fn other_auths_and_calls_before_auth_are_refused_spec_wire_11() {
+fn other_auths_and_calls_before_auth_are_refused() {
     let (db, t, _, secret) = port_node();
     assert!(refused(&osis::internals::port_answers(&db, 1, false, vec![get(t, "x:v.0")])[0]));
     assert!(refused(&osis::internals::port_answers(&db, 2, false, vec![auth(None)])[0]));
@@ -266,7 +266,7 @@ fn other_auths_and_calls_before_auth_are_refused_spec_wire_11() {
 // thing the node does not know (a GET of an unknown tid reads absent); an unknown method is
 // `[1, 11, text]`.
 #[test]
-fn a_clients_thing_reads_only_what_it_may_spec_wire_11() {
+fn a_clients_thing_reads_only_what_it_may() {
     let (db, t, client, secret) = port_node();
     let unknown = osis::Tid::from_bytes([3; 15]);
     let r = osis::internals::port_answers(&db, 1, false, vec![auth(Some(secret)), get(t, "x:v.0"), get(unknown, "x:v.0"), Msg::Call { id: 3, max_reply: 4096, method: 999, args: vec![] }]);
@@ -281,7 +281,7 @@ fn a_clients_thing_reads_only_what_it_may_spec_wire_11() {
 // spec/wire.md §11.2 (Auth): past `MAX_CONNS_PER_CLIENT` authenticated sessions of one client,
 // Error 4.
 #[test]
-fn a_client_has_a_bounded_number_of_sessions_spec_wire_11() {
+fn a_client_has_a_bounded_number_of_sessions() {
     let (db, _, _, secret) = port_node();
     let max = osis::internals::proto::limits::MAX_CONNS_PER_CLIENT as u64;
     for c in 0..max {
@@ -308,7 +308,7 @@ fn drive<T>(net: &ManualNet, f: impl std::future::Future<Output = T>) -> T {
 // choosing), notes/api-design.md (a wait sure never to finish fails): with the sharer away the
 // whole follow time, `redeem` fails `Network` at it, and nothing is held.
 #[test]
-fn a_redeem_whose_sharer_never_answers_fails_at_the_follow_time_spec_permissions_7() {
+fn a_redeem_whose_sharer_never_answers_fails_at_the_follow_time() {
     use osis::internals::FOLLOW_LINK_MS;
     let c = clock();
     let net = ManualNet::new(c.clone());
@@ -334,7 +334,7 @@ fn a_redeem_whose_sharer_never_answers_fails_at_the_follow_time_spec_permissions
 // ending it again changes nothing; its joiner keeps its role until set_role removes it,
 // through the link's thing.
 #[test]
-fn an_ended_links_joiner_stays_until_removed_spec_permissions_7() {
+fn an_ended_links_joiner_stays_until_removed() {
     let c = clock();
     let net = ManualNet::new(c.clone());
     let a = on(&net, 46, &c);
@@ -361,7 +361,7 @@ fn an_ended_links_joiner_stays_until_removed_spec_permissions_7() {
 // granted nothing, and a stranger node by a locator, which a private thing has none of. The
 // public holds read at most, and removing its grant makes the thing private again.
 #[test]
-fn the_publics_grant_round_trip_spec_permissions_1() {
+fn the_publics_grant_round_trip() {
     use osis::{GrantOpts, HolderKind, Tid};
     let c = clock();
     let net = ManualNet::new(c.clone());
@@ -395,7 +395,7 @@ fn the_publics_grant_round_trip_spec_permissions_1() {
 // role on and refuses a grant to it, whatever keys of B it still holds; keys shown by hand
 // (`grant_keys`) grant it.
 #[test]
-fn a_grant_needs_the_holders_current_keys_spec_permissions_2() {
+fn a_grant_needs_the_holders_current_keys() {
     use osis::{GrantOpts, SetRoleOpts};
     let c = clock();
     let net = ManualNet::new(c.clone());

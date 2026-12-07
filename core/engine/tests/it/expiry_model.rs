@@ -236,7 +236,7 @@ fn run(h: &Holder, e1: Option<u64>, c2: Option<Option<u64>>) {
 // order, at a node holding a snapshot in place of commit 1, and through compaction before and
 // after the expiry.
 #[test]
-fn expiry_takes_its_commits_writes_spec_crdt_4_7() {
+fn expiry_takes_its_commits_writes() {
     for h in &holders() {
         for (e1, c2) in [(Some(HOUR), None), (Some(HOUR), Some(None)), (Some(HOUR), Some(Some(2 * HOUR))), (None, Some(Some(HOUR))), (Some(2 * HOUR), Some(Some(HOUR)))] {
             run(h, e1, c2);
@@ -297,7 +297,7 @@ fn big() -> Ak {
 // the write does not touch, go at its expiry at every holder, also after a restart (debug
 // builds: the state equals a rebuild).
 #[test]
-fn forged_copy_of_expiring_write_goes_at_expiry_spec_crdt_4_7() {
+fn forged_copy_of_expiring_write_goes_at_expiry() {
     let mut lp = net(3, 0);
     let t = new_thing(&mut lp, 0);
     let copy = s("zzz secret");
@@ -327,7 +327,7 @@ fn forged_copy_of_expiring_write_goes_at_expiry_spec_crdt_4_7() {
 // expiring write linking a thing count as references until the write expires; then backlinks no
 // longer list the aspect, at every holder, also after a restart.
 #[test]
-fn forged_copy_linking_a_thing_leaves_backlinks_at_expiry_spec_crdt_4_7() {
+fn forged_copy_linking_a_thing_leaves_backlinks_at_expiry() {
     let mut lp = net(3, 0);
     let t = new_thing(&mut lp, 0);
     let target = new_thing(&mut lp, 0);

@@ -50,7 +50,7 @@ fn validate_kinds() {
 // own cover, on a durable content snapshot only (a header without flags keeps its bytes); a
 // flags of 0 or a reserved bit is bad.
 #[test]
-fn own_cover_flag_spec_wire_4() {
+fn own_cover_flag() {
     let mut x = sample_header();
     x.own_cover = true;
     assert!(invalid(&x).to_string().contains("own cover"), "on a content commit");
@@ -79,7 +79,7 @@ fn own_cover_flag_spec_wire_4() {
 
 // spec/wire.md §4 (header flags): field 17 bit 1, the adminless mark, on a role commit only, one byte.
 #[test]
-fn adminless_flag_spec_wire_4() {
+fn adminless_flag() {
     let mut x = role_header("roles.0");
     x.validate().unwrap();
     let plain = x.encode();
@@ -209,7 +209,7 @@ fn validate_expiry_purge_retention() {
 // (Destruction: an item on `created.0` names every minting): only the whole-aspect item is valid
 // there; by commit or by author is bad input.
 #[test]
-fn validate_purge_created_whole_only_spec_wire_4() {
+fn validate_purge_created_whole_only() {
     let created = Ak::new(crate::retention::CREATED).unwrap();
     let with = |item: PurgeItem| {
         let mut x = sample_header();
@@ -227,7 +227,7 @@ fn validate_purge_created_whole_only_spec_wire_4() {
 // spec/wire.md §4: a part's purge-by is its class alone: every class round-trips; an unknown class, or
 // one as a list, is malformed.
 #[test]
-fn purge_by_encoding_spec_wire_4() {
+fn purge_by_encoding() {
     let h = sample_header();
     for by in PurgeBy::ALL {
         let mut x = h.clone();
@@ -275,7 +275,7 @@ fn purge_by_rules() {
 // form and as a commit-form snapshot alike; it may undo a commit. A relay-only commit is a content
 // snapshot and undoes nothing.
 #[test]
-fn ephemeral_purge_by_writer_spec_commits_2() {
+fn ephemeral_purge_by_writer() {
     let mut session = sample_header();
     session.undoes = None;
     session.ephemeral = Some(EphClass::Plain);
@@ -308,7 +308,7 @@ fn ephemeral_purge_by_writer_spec_commits_2() {
 // spec/commits.md §2 (ephemeral): an ephemeral commit carries no purge request and no list by
 // link, and is a content commit or a content snapshot.
 #[test]
-fn ephemeral_shape_spec_commits_2() {
+fn ephemeral_shape() {
     let mut h = sample_header();
     h.undoes = None;
     h.ephemeral = Some(EphClass::Plain);
@@ -337,7 +337,7 @@ fn ephemeral_shape_spec_commits_2() {
 // form rule is one for durable and ephemeral commits: an ephemeral content commit may be in
 // commit form (a shared link key's) and a snapshot in session form is bad input either way.
 #[test]
-fn session_form_spec_commits_3() {
+fn session_form() {
     let mut h = sample_header();
     h.undoes = None;
     h.form = Form::Session([6; 16]);

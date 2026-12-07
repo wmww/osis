@@ -113,7 +113,7 @@ pub(crate) fn worlds(name: &str, steps_of: impl Fn(u64) -> Vec<Step> + Sync) {
 // to drop at quiet (failed: it took every claim's secret and the trigger dropped it again, 5
 // times here; at full size, dropped and given back by each pull, a storm).
 #[test]
-fn an_older_claim_gives_no_sync_secret_its_removal_left_behind_spec_permissions_3() {
+fn an_older_claim_gives_no_sync_secret_its_removal_left_behind() {
     use crate::harness::history::{Gives, Holder};
     let script = [Step::New(0), Step::Give(0, 0, Holder::Node(1), Gives::Syncs), Step::Strong(1, None, 0), Step::Run, Step::Give(0, 0, Holder::Node(1), Gives::Reads), Step::Run, Step::Remove(0, 0, Holder::Node(1)), Step::Run, Step::Give(0, 0, Holder::Node(1), Gives::Syncs), Step::Run];
     osis_base::costs::take();
@@ -132,7 +132,7 @@ fn an_older_claim_gives_no_sync_secret_its_removal_left_behind_spec_permissions_
 // waits for what it awaits now (failed: parked only when its own entries moved, it still waited
 // for its unit's secrets, which open nothing).
 #[test]
-fn an_entry_whose_commit_another_unit_holds_is_parked_for_what_it_awaits_now_spec_sync_judgement_6() {
+fn an_entry_whose_commit_another_unit_holds_is_parked_for_what_it_awaits_now() {
     use crate::harness::history::{Gives, Holder};
     let script = [Step::New(0), Step::Rotate(0, 0), Step::NewIn(0, 0), Step::Give(0, 1, Holder::Node(1), Gives::Reads), Step::Give(0, 0, Holder::Node(1), Gives::Syncs), Step::Strong(1, None, 0), Step::Run, Step::Unstrong(1, None, 0), Step::Strong(1, None, 1)];
     holds_on(0, 2, 3, &script, String::new(), false);
@@ -147,7 +147,7 @@ fn an_entry_whose_commit_another_unit_holds_is_parked_for_what_it_awaits_now_spe
 // box (failed: synced under no unit until a read secret was held, node 0 never got the box,
 // reading nothing at quiet).
 #[test]
-fn a_thing_a_unit_holds_whole_is_synced_before_its_box_arrives_spec_sync_set_2() {
+fn a_thing_a_unit_holds_whole_is_synced_before_its_box_arrives() {
     use crate::harness::script::*;
     let mut w = holds_on(0, 2, 3, &[New(1), Grant(1, 0, 0, Writes), Lower(1, 0, Holder::Node(0), Reads)], String::new(), false);
     let t = w.history.things[0].0;
@@ -167,7 +167,7 @@ fn a_thing_a_unit_holds_whole_is_synced_before_its_box_arrives_spec_sync_set_2()
 // oracle counts the minting lost: a run gives a node a value write only where its account's node
 // closure holds the thing then (`history::ran`).
 #[test]
-fn a_minting_released_before_a_grantee_held_it_is_lost_spec_sync_set_3() {
+fn a_minting_released_before_a_grantee_held_it_is_lost() {
     use crate::harness::script::*;
     let mut w = holds_on(0, 2, 3, &[New(1), Give(1, 0, Holder::Node(0), Reads), Run, Strong(2, None, 0), Partition(1, 0), Partition(1, 2), Unstrong(1, None, 0)], String::new(), false);
     assert!(crate::harness::history::lost(&mut w).contains(&Lost::Minting(0)), "the minting counted lost");
@@ -178,7 +178,7 @@ fn a_minting_released_before_a_grantee_held_it_is_lost_spec_sync_set_3() {
 // account reaching it as an offer. The oracle counts the public's grant lost as it counts a value
 // write (`history::freeze`), so the reference holds the roster node 0 can learn of.
 #[test]
-fn a_grant_released_before_anyone_received_it_is_lost_spec_sync_set_3() {
+fn a_grant_released_before_anyone_received_it_is_lost() {
     use crate::harness::script::*;
     let mut w = holds_on(0, 2, 2, &[New(1), Give(1, 0, Holder::Public, Syncs), Give(1, 0, Holder::Node(0), Reads), Unstrong(1, None, 0), Strong(0, None, 0)], String::new(), false);
     assert!(crate::harness::history::lost(&mut w).contains(&Lost::Change(0)), "the public's grant counted lost");
@@ -190,7 +190,7 @@ fn a_grant_released_before_anyone_received_it_is_lost_spec_sync_set_3() {
 // after. The writes and the snapshot carrying them are at no node: the oracle counts the snapshot
 // lost with them, by its signer, the writing node (`history::snapshots_lost`).
 #[test]
-fn a_snapshot_released_with_the_writes_it_carries_is_lost_spec_sync_set_3() {
+fn a_snapshot_released_with_the_writes_it_carries_is_lost() {
     use crate::harness::script::*;
     let script = [New(1), Give(1, 0, Holder::Node(0), Reads), Run, Write(1, 0), Write(1, 0), Partition(1, 0), Unstrong(1, None, 0), Run, Heal, Strong(0, None, 0)];
     let mut w = holds_on(0, 2, 2, &script, String::new(), false);
@@ -203,7 +203,7 @@ fn a_snapshot_released_with_the_writes_it_carries_is_lost_spec_sync_set_3() {
 // so node 0 holds nothing of the thing at quiet (failed: the oracle judged reaching by the end
 // state alone and kept the thing a stub of node 0's).
 #[test]
-fn a_locator_done_at_once_is_followed_no_more_spec_sync_set_4() {
+fn a_locator_done_at_once_is_followed_no_more() {
     use crate::harness::script::*;
     let w = holds_on(0, 3, 4, &[New(0), Partition(0, 1), Give(0, 0, Holder::Public, Reads), Strong(2, None, 0), Redeem(0, 0), Run, Unstrong(0, None, 0)], String::new(), false);
     assert!(w.history.told.is_empty(), "the locator counted followed");
@@ -218,7 +218,7 @@ fn a_locator_done_at_once_is_followed_no_more_spec_sync_set_4() {
 // second begun while it waited, and waits that one out too (`World::run`), ending with no pass
 // under way.
 #[test]
-fn quiet_waits_out_a_pass_begun_while_it_waits_spec_sync_status_1() {
+fn quiet_waits_out_a_pass_begun_while_it_waits() {
     use crate::harness::script::*;
     let mut w = world_of(0, 1, 3);
     w.horizon_ms = 10 * 60 * 1000;
@@ -262,7 +262,7 @@ fn a_store_granted_again_two_steps_past_its_head_reenters() {
 // synced was in memory alone, so the restart found rows of a unit neither synced nor keyed,
 // judged them a deposit's and kept them for good).
 #[test]
-fn a_unit_whose_stop_a_crash_cut_stops_after_the_restart_spec_sync_set_3() {
+fn a_unit_whose_stop_a_crash_cut_stops_after_the_restart() {
     use crate::harness::script::*;
     let w = holds_on(0, 2, 2, &[New(0), Strong(1, None, 0), Give(0, 0, Holder::Public, Syncs), Run, Unstrong(1, None, 0), Disk(1, 0, Crash)], String::new(), false);
     assert_eq!(w.crashes, 1, "node 1 crashed");
@@ -318,7 +318,7 @@ fn a_history_is_a_function_of_its_seed() {
 // a role on the thing, and node 2 reads it (failed: asks were answered only when an open or how
 // the node holds the thing moved, so the ask waited for good).
 #[test]
-fn an_ask_is_answered_once_the_public_comes_to_hold_a_role_spec_sync_opens_4() {
+fn an_ask_is_answered_once_the_public_comes_to_hold_a_role() {
     use crate::harness::script::*;
     let mut w = holds_on(0, 3, 3, &[New(0), Run, Strong(2, None, 0), Give(0, 0, Holder::Node(2), Syncs), Run, Give(0, 0, Holder::Public, Reads)], String::new(), false);
     let t = w.history.things[0].0;
@@ -333,7 +333,7 @@ fn an_ask_is_answered_once_the_public_comes_to_hold_a_role_spec_sync_opens_4() {
 // node 4 gets the record and the role entries and keeps the thing unread too (failed: node 2
 // synced no thing unit of it, so node 4 followed it as a stub that nothing served, for good).
 #[test]
-fn a_wanted_thing_is_served_as_a_stub_by_a_node_keeping_it_unread_spec_sync_set_2() {
+fn a_wanted_thing_is_served_as_a_stub_by_a_node_keeping_it_unread() {
     use crate::harness::script::*;
     let mut w = holds_on(0, 3, 4, &[New(3), Run, Give(0, 0, Holder::Public, Reads), Run, Pair(2), Lower(3, 0, Holder::Public, Syncs), Run, Strong(4, None, 0)], String::new(), false);
     let t = w.history.things[0].0;
@@ -346,7 +346,7 @@ fn a_wanted_thing_is_served_as_a_stub_by_a_node_keeping_it_unread_spec_sync_set_
 // 0's thing unit, and keeps the thing at its readers' head (failed: node 1 synced the kept unit
 // alone, took the new epoch's secret and never established it, its head left one epoch behind).
 #[test]
-fn a_keeper_follows_a_rotation_to_its_readers_head_spec_sync_set_2() {
+fn a_keeper_follows_a_rotation_to_its_readers_head() {
     use crate::harness::script::*;
     let mut w = holds_on(0, 3, 4, &[New(2), Give(2, 0, Holder::Public, Reads), Strong(1, None, 0), Lower(2, 0, Holder::Public, Syncs), Rotate(2, 0)], String::new(), false);
     let t = w.history.things[0].0;
@@ -366,7 +366,7 @@ fn a_keeper_follows_a_rotation_to_its_readers_head_spec_sync_set_2() {
 // the claim and took nothing, never holding its grant; 3 seeds in 4, the default one among them).
 // Seeds: OSIS_SYNC_START, OSIS_SYNC_SEEDS (default 1..2).
 #[test]
-fn a_grantee_meeting_rotations_past_its_grant_takes_its_claims_secrets_spec_permissions_3() {
+fn a_grantee_meeting_rotations_past_its_grant_takes_its_claims_secrets() {
     use crate::harness::history::{Gives, Holder};
     use osis_crypto::{RngCore, SeededRng};
     let seeds = Seeds::from_env("OSIS_SYNC_START", "OSIS_SYNC_SEEDS", 1..2);

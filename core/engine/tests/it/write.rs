@@ -22,7 +22,7 @@ fn peer(seed: u64) -> Peer {
 // key and independent from its minting: `created.0` holding the key, `keys.0` with a keyset per
 // role and a unit; its node root, minted with admin N, holds a strong to N.
 #[test]
-fn node_identity_spec_dm_1() {
+fn node_identity() {
     let mut p = peer(0);
     let me = p.engine.tid();
     let rec = p.engine.get_typed(&me, &ct::CREATED).unwrap().unwrap();
@@ -41,7 +41,7 @@ fn node_identity_spec_dm_1() {
 // spec/crdt.md §4.5, §9; spec/commits.md §1: ops become one commit, applied locally, with an
 // event naming the changed aspects (notes/api.md: listeners fire for local writes too).
 #[test]
-fn write_and_read_spec_crdt_4_5() {
+fn write_and_read() {
     let mut p = peer(0);
     let me = p.engine.tid();
     p.drain_events();
@@ -77,7 +77,7 @@ fn write_and_read_spec_crdt_4_5() {
 
 // spec/crdt.md §2.1, §2.3: session-form counters per (aspect, session) are contiguous from 1.
 #[test]
-fn counters_contiguous_spec_crdt_2_3() {
+fn counters_contiguous() {
     let mut p = peer(0);
     let me = p.engine.tid();
     let mut m = Mutation::new();
@@ -98,7 +98,7 @@ fn counters_contiguous_spec_crdt_2_3() {
 
 // spec/commits.md §3: commit-form dots carry the commit ID as their source.
 #[test]
-fn commit_form_spec_commits_3() {
+fn commit_form() {
     let mut p = peer(0);
     let me = p.engine.tid();
     let mut m = Mutation::new();
@@ -112,7 +112,7 @@ fn commit_form_spec_commits_3() {
 
 // spec/permissions.md §1: writing a thing needs write on it; an unknown thing is refused.
 #[test]
-fn authority_checked_before_signing_spec_perm_1() {
+fn authority_checked_before_signing() {
     let mut a = peer(0);
     let mut b = peer(1);
     let ta = {
@@ -285,7 +285,7 @@ fn new_chunk_bytes(old: &[u8], new: &[u8]) -> usize {
 // (a chunk reused by a later delta keeps its blob and prefix): editing a value of many chunks
 // writes, and logs, only the chunks the edit changed plus the tree's root node.
 #[test]
-fn large_edit_reuses_chunks_spec_sync_1() {
+fn large_edit_reuses_chunks() {
     let mut p = peer(0);
     let me = p.engine.tid();
     let a = ak("app:file.0");
@@ -327,7 +327,7 @@ fn large_edit_reuses_chunks_spec_sync_1() {
 
 // spec/data-model.md §6: a list item above CHUNK_THRESHOLD is chunked when inserted, as when set.
 #[test]
-fn large_list_insert_chunked_spec_dm_6() {
+fn large_list_insert_chunked() {
     let mut p = peer(0);
     let me = p.engine.tid();
     let (key, a) = (&common::LIST, ak("t:list.0"));
@@ -363,7 +363,7 @@ const WIDE_AK: osis_schema::Aspect<Value> = osis_schema::Aspect::new("w:wide.0",
 // registers (no field chunked) outgrows one blob, so its field map is paged: the write commits,
 // syncs as pages and reads back whole.
 #[test]
-fn wide_struct_paged_fits_spec_commits_1() {
+fn wide_struct_paged_fits() {
     use osis_base::format::{CHUNK_THRESHOLD, MAX_BLOB};
     let mut p = peer(0);
     let me = p.engine.tid();
@@ -386,7 +386,7 @@ fn wide_struct_paged_fits_spec_commits_1() {
 // match the list's links by content hash (so the edit lands in place), and an item the list
 // holds already keeps its tree (nothing of it is written again).
 #[test]
-fn large_list_edit_chunked_spec_dm_6() {
+fn large_list_edit_chunked() {
     let mut p = peer(0);
     let me = p.engine.tid();
     let (key, a) = (&common::LIST, ak("t:list.0"));
@@ -430,7 +430,7 @@ fn large_list_edit_chunked_spec_dm_6() {
 // each edit, make the same commits. Edits against the current read load a few pages and never
 // load whole; against a stale read they load whole and still agree.
 #[test]
-fn paged_list_edits_match_whole_spec_crdt_5_7() {
+fn paged_list_edits_match_whole() {
     for with_large in [true, false] {
         list_edits_match_whole(with_large);
     }
@@ -515,7 +515,7 @@ fn list_edits_match_whole(with_large: bool) {
 // spec/data-model.md §6: an edit replacing a large item the list no longer holds (deleted
 // concurrently) changes nothing there; the commit links no tree written for the replacement.
 #[test]
-fn edit_of_gone_item_links_nothing_spec_dm_6() {
+fn edit_of_gone_item_links_nothing() {
     let mut p = peer(0);
     let me = p.engine.tid();
     let (key, a) = (&common::LIST, ak("t:list.0"));
@@ -547,7 +547,7 @@ fn op_at(p: &mut Peer, t: osis_base::Tid, a: &Ak, path: Vec<PathSeg>, op: Op) ->
 // spec/crdt.md §5.5 (add v; remove v): add of a live value writes nothing; remove resets its elements, §5.6 (writes into a key): remove and put by key, spec/data-model.md §6 (set element or map key whose canonical encoding exceeds `CHUNK_THRESHOLD`; equality of a large value is equality of its keyed content hash): by value over 128 KiB, in small
 // and paged states, in the session that wrote it and in new ones.
 #[test]
-fn large_values_by_value_spec_crdt_5_5() {
+fn large_values_by_value() {
     let large = |c: &str| Value::Str(c.repeat(osis_base::format::CHUNK_THRESHOLD + 10));
     let links = |v: &Value| match v {
         Value::Set(s) => s.iter().filter(|x| matches!(x, Value::Link(_))).count(),
@@ -601,7 +601,7 @@ const TEXT_AK: osis_schema::Aspect<Value> = osis_schema::Aspect::new("w:text.0",
 // restore the text; reads by index and whole reads agree with a plain-string model throughout,
 // and edits by index go on after the undos.
 #[test]
-fn paged_text_edits_by_index_and_undo_spec_crdt_6_1() {
+fn paged_text_edits_by_index_and_undo() {
     let mut p = peer(0);
     let me = p.engine.tid();
     let a = ak("w:text.0");
@@ -678,7 +678,7 @@ fn paged_text_edits_by_index_and_undo_spec_crdt_6_1() {
 // with a plain-string model and with a whole read; after `remove_aspect` it reads absent, and a
 // new text over the twice-reset anchors edits and reads alike.
 #[test]
-fn paged_text_reset_then_edits_by_index_spec_crdt_5_7() {
+fn paged_text_reset_then_edits_by_index() {
     let mut p = peer(0);
     let me = p.engine.tid();
     let a = ak("w:text.0");
@@ -757,7 +757,7 @@ fn paged_text_reset_then_edits_by_index_spec_crdt_5_7() {
 // many more entries follow, so the field is paged. In a new session the undo of the first commit
 // removes its entries only: the field reads the others, though the delta touches only its pages.
 #[test]
-fn undo_into_paged_field_keeps_later_entries_spec_crdt_4_6() {
+fn undo_into_paged_field_keeps_later_entries() {
     let mut p = peer(0);
     let me = p.engine.tid();
     let (key, a) = (&common::BOOK, ak("t:book.0"));

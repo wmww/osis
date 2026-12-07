@@ -43,7 +43,7 @@ fn configured(mut w: World) -> World {
 // dialer (spec/sync-transport.md §5: the listener closes none for sharing nothing); the peer is
 // not dialed again by time alone.
 #[test]
-fn a_configured_address_is_dialed_and_closes_sharing_nothing_spec_sync_opens_1() {
+fn a_configured_address_is_dialed_and_closes_sharing_nothing() {
     let mut w = configured(two_nodes());
     w.trace = true;
     w.run();
@@ -57,7 +57,7 @@ fn a_configured_address_is_dialed_and_closes_sharing_nothing_spec_sync_opens_1()
 
 // spec/sync-opens.md §1 (own key): a node never dials its own key, whatever lists it.
 #[test]
-fn a_node_never_dials_its_own_key_spec_sync_opens_1() {
+fn a_node_never_dials_its_own_key() {
     let mut w = two_nodes();
     let own = w.address(0);
     w.configure(0, |c| c.dial = vec![own]);
@@ -69,7 +69,7 @@ fn a_node_never_dials_its_own_key_spec_sync_opens_1() {
 
 // spec/sync-opens.md §1 (where to dial): a node discovery finds is dialed.
 #[test]
-fn a_discovered_node_is_dialed_spec_sync_opens_1() {
+fn a_discovered_node_is_dialed() {
     let mut w = two_nodes();
     w.discover(0, 1);
     w.run();
@@ -84,7 +84,7 @@ const JUMP: i64 = 3_600_000;
 // route answers, the redial connects. spec/sync-streams.md §1 (Waits): on time with the wall
 // clock moved either way while the dial waits.
 #[test]
-fn a_silent_dial_times_out_and_redials_spec_sync_opens_1() {
+fn a_silent_dial_times_out_and_redials() {
     for jump in [0, JUMP, -JUMP] {
         let mut w = two_nodes();
         w.net.hang.insert(1);
@@ -108,7 +108,7 @@ fn a_silent_dial_times_out_and_redials_spec_sync_opens_1() {
 // is the node's to keep whatever its wall clock does: with both nodes' clocks gone back an hour
 // while each waits to redial the other, they connect within a pause of the heal, not an hour on.
 #[test]
-fn a_clock_gone_back_delays_no_redial_spec_sync_opens_1() {
+fn a_clock_gone_back_delays_no_redial() {
     let mut w = contacts();
     w.partition(0, 1);
     w.advance(REDIAL_MS + 5_000);
@@ -145,12 +145,12 @@ fn expires_by_the_wall_clock(jump: i64) {
 }
 
 #[test]
-fn an_expiry_comes_at_the_next_step_after_the_clock_jumps_past_it_spec_sync_streams_1() {
+fn an_expiry_comes_at_the_next_step_after_the_clock_jumps_past_it() {
     expires_by_the_wall_clock(JUMP);
 }
 
 #[test]
-fn an_expiry_comes_later_after_the_clock_goes_back_spec_sync_streams_1() {
+fn an_expiry_comes_later_after_the_clock_goes_back() {
     expires_by_the_wall_clock(-JUMP);
 }
 
@@ -158,7 +158,7 @@ fn an_expiry_comes_later_after_the_clock_goes_back_spec_sync_streams_1() {
 // without a change; a new address for the peer is a change: dialed at once.
 // spec/sync-streams.md §1 (Waits): on time with the wall clock moved either way while it waits.
 #[test]
-fn a_failed_dial_waits_one_pause_spec_sync_opens_1() {
+fn a_failed_dial_waits_one_pause() {
     for jump in [0, JUMP, -JUMP] {
         let mut w = two_nodes();
         w.power_off(1);
@@ -185,7 +185,7 @@ fn a_failed_dial_waits_one_pause_spec_sync_opens_1() {
 // spec/sync-opens.md §1 (whom to dial): within `max_peers`, which counts connections sharing
 // something and dials in flight, never candidates.
 #[test]
-fn max_peers_bounds_dials_in_flight_spec_sync_opens_1() {
+fn max_peers_bounds_dials_in_flight() {
     let mut w = World::new(0);
     for _ in 0..3 {
         w.add_node();
@@ -204,7 +204,7 @@ fn max_peers_bounds_dials_in_flight_spec_sync_opens_1() {
 // came to act for an actor it did not prove there (a link key held), closes and its dialer dials
 // again.
 #[test]
-fn acting_for_a_new_actor_redials_spec_sync_opens_1() {
+fn acting_for_a_new_actor_redials() {
     let mut w = configured(two_nodes());
     // the dial up to node 0's proofs done, the connection live
     let proved = |w: &World| w.links_of(0).iter().any(|(c, _)| w.node(0).node.session(*c).is_some_and(|s| s.acted_for().is_some()));
@@ -275,7 +275,7 @@ fn a_store_failure_restarts_in_place_once_per_stretch() {
 // node's steps go on and it takes what comes after (else each step failed at that commit, and
 // restarted, for good).
 #[test]
-fn a_commit_faulting_on_apply_is_set_aside_and_sync_goes_on_spec_commits_4() {
+fn a_commit_faulting_on_apply_is_set_aside_and_sync_goes_on() {
     use crate::harness::history::{Gives, three, value_ak};
     use osis_base::{Ak, Value};
     use osis_engine::{DiagnosticKind, Event, Mutation, Reason};
@@ -361,7 +361,7 @@ const T0: Mono = Mono(1_000_000);
 // spec/sync-opens.md §1 (where to dial): addresses are priorities: the dial peers of a unit it
 // syncs first, then configured, then discovered; a reason withdrawn forgets the candidate.
 #[test]
-fn candidates_dial_by_priority_spec_sync_opens_1() {
+fn candidates_dial_by_priority() {
     let mut d = Dials::default();
     let mut t = Table::default();
     d.offer(Why::Discovered, addr(1), T0);
@@ -380,7 +380,7 @@ fn candidates_dial_by_priority_spec_sync_opens_1() {
 // spec/sync-opens.md §1 (whom to dial): `max_peers` counts connections sharing something and dials
 // in flight; a connection up and sharing nothing frees its slot, one sharing holds it.
 #[test]
-fn max_peers_counts_sharing_connections_spec_sync_opens_1() {
+fn max_peers_counts_sharing_connections() {
     let mut d = Dials::default();
     d.configure(&[addr(1), addr(2), addr(3)], T0);
     let first = d.dial(T0, 1);
@@ -399,7 +399,7 @@ fn max_peers_counts_sharing_connections_spec_sync_opens_1() {
 // still no sooner than `REDIAL_MS` after its last dial, so changes on every step dial it at most
 // once per `REDIAL_MS`.
 #[test]
-fn a_quiet_candidate_waits_for_a_change_spec_sync_opens_1() {
+fn a_quiet_candidate_waits_for_a_change() {
     let at = |ms: u64| Mono(T0.0 + ms);
     let mut d = Dials::default();
     d.configure(&[addr(1), addr(2)], T0);
@@ -431,7 +431,7 @@ fn a_quiet_candidate_waits_for_a_change_spec_sync_opens_1() {
 // spec/sync-opens.md §1 (whom to dial; redial): due dials go by priority, then the longest
 // undialed first: silent candidates that time out together never keep the others from a slot.
 #[test]
-fn due_dials_take_turns_spec_sync_opens_1() {
+fn due_dials_take_turns() {
     let mut d = Dials::default();
     d.configure(&[addr(1), addr(2), addr(3)], T0);
     let mut seen = Vec::new();
@@ -450,7 +450,7 @@ fn due_dials_take_turns_spec_sync_opens_1() {
 // spec/sync-opens.md §1 (one connection per pair): a dialer whose connection closed losing its
 // pair does not dial that peer while the winner lasts, whatever changes; then it may again.
 #[test]
-fn a_lost_dial_waits_for_the_winner_spec_sync_opens_1() {
+fn a_lost_dial_waits_for_the_winner() {
     let mut d = Dials::default();
     d.configure(&[addr(1)], T0);
     let (c, _) = d.dial(T0, MAX_PEERS)[0].clone();
@@ -468,7 +468,7 @@ fn a_lost_dial_waits_for_the_winner_spec_sync_opens_1() {
 // spec/sync-transport.md §4 (dialing): what a node remembers of its discoveries is bounded: past
 // `DISCOVERED_KEEP` the oldest is forgotten.
 #[test]
-fn discoveries_kept_are_bounded_spec_sync_transport_4() {
+fn discoveries_kept_are_bounded() {
     let mut d = Dials::default();
     for i in 0..=DISCOVERED_KEEP as u32 {
         d.offer(Why::Discovered, addr(i), T0);
@@ -514,7 +514,7 @@ fn work_at(n: u32) -> (u64, u64) {
 // candidate; one unit's dial peers moving touches that unit's candidates only (the same at
 // n and 10n).
 #[test]
-fn dial_work_follows_change_spec_sync_opens_1() {
+fn dial_work_follows_change() {
     let (idle_n, one_n) = work_at(400);
     let (idle_10n, one_10n) = work_at(4_000);
     assert_eq!((idle_n, idle_10n), (0, 0));
@@ -581,7 +581,7 @@ async fn dial_up<T: osis_transport::Transport>(ta: T, tb: T, url: &str) {
 // closed when `listen` returns), over real QUIC and `peer://` sockets on loopback; another set
 // keeps its port meanwhile.
 #[test]
-fn a_listener_set_listens_again_at_its_own_port_spec_sync_transport_5() {
+fn a_listener_set_listens_again_at_its_own_port() {
     use osis_sync::Listening;
     use osis_transport::StaticSecret;
     async fn again<T: osis_transport::Transport>(new: impl Fn() -> T, url: &str) {
@@ -609,7 +609,7 @@ fn a_listener_set_listens_again_at_its_own_port_spec_sync_transport_5() {
 // listener keeps its socket; under the same key its session goes on, under a new key the session
 // taken under the old one closes at both ends.
 #[test]
-fn a_listener_set_with_a_live_connection_listens_again_spec_sync_transport_5() {
+fn a_listener_set_with_a_live_connection_listens_again() {
     use osis_sync::{Input, Listening};
     use osis_transport::StaticSecret;
     async fn again<T: osis_transport::Transport>(new: impl Fn() -> T, url: &str) {
@@ -685,7 +685,7 @@ fn quic_loopback_smoke() {
 // node known at a dial list's address and a configured one dials the first, and when that dial
 // fails the configured one at once; it stays at an address that came up.
 #[test]
-fn a_failed_address_gives_way_to_the_next_spec_sync_opens_1() {
+fn a_failed_address_gives_way_to_the_next() {
     let mut d = Dials::default();
     let mut t = Table::default();
     let stale = addr(1);
@@ -712,7 +712,7 @@ fn a_failed_address_gives_way_to_the_next_spec_sync_opens_1() {
 // first, the others at once after each failure, then nothing until `REDIAL_MS` after the turn's
 // last dial: published addresses add no dials past one per address per pause.
 #[test]
-fn dead_addresses_take_turns_at_the_redial_pace_spec_sync_opens_1() {
+fn dead_addresses_take_turns_at_the_redial_pace() {
     let mut d = Dials::default();
     let mut t = Table::default();
     let synced = addr(1);

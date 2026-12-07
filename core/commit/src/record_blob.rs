@@ -45,7 +45,7 @@ mod tests {
     // spec/wire.md §3 (record blob): records round-trip sorted and distinct; an empty blob, a
     // record out of order or twice, or a malformed record is bad input
     #[test]
-    fn record_blob_round_trips_spec_wire_3() {
+    fn record_blob_round_trips() {
         let (a, b) = (rec(1), rec(2));
         let blob = encode_record_blob(&[b.clone(), a.clone(), b.clone()]);
         let mut want = vec![a.clone(), b.clone()];

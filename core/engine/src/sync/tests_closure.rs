@@ -28,7 +28,7 @@ fn writing(lp: &LocalPeer, i: usize, t: Tid) -> Vec<CommitId> {
 // at sync: with no record of H, H is wanted, not followed as a stub; once H's record arrives it
 // is followed as a stub and wanted no more.
 #[test]
-fn a_roster_holder_whose_record_is_not_held_is_wanted_spec_sync_set_2() {
+fn a_roster_holder_whose_record_is_not_held_is_wanted() {
     let mut lp = LocalPeer::new(2, 0, T0).unwrap();
     let (p0, p1) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid());
     lp.sync_all().unwrap();

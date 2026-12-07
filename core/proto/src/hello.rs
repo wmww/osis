@@ -132,7 +132,7 @@ mod tests {
 
     // spec/wire.md §11.1: a Hello frame is at most 256 bytes, its length included
     #[test]
-    fn hello_frame_cap_spec_wire_11_1() {
+    fn hello_frame_cap() {
         let at = |n: usize| Value::List(vec![Value::Str("osis".into()), Value::List(vec![Value::uint(1)]), Value::uint(5), Value::Bytes(vec![0; n])]);
         // a body of exactly 252 bytes: a valid layout but for its challenge length, refused as such
         let body = cbor::encode(&at(252 - 11));

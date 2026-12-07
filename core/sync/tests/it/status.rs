@@ -397,7 +397,7 @@ fn lacking_counted_by_what_a_source_pulls() {
 // taking it count nothing again; S leaving the record (also while no connection holds it), or the
 // record going, lets it go.
 #[test]
-fn lacking_is_kept_per_record_across_connections_spec_sync_status_1() {
+fn lacking_is_kept_per_record_across_connections() {
     let mut t = T::new(&[(S, Holding::Read)]);
     t.g.stamped.insert(S, vec![blob(1), blob(2)]);
     t.join(S, B, store(RB));
@@ -492,7 +492,7 @@ fn store_source_counts_by_its_stream() {
 // spec/sync-status.md §2: an ended member is served part of S alone, so its reported position
 // counts for nothing; only its stream does (`known`).
 #[test]
-fn an_ended_members_position_counts_for_nothing_spec_sync_status_2() {
+fn an_ended_members_position_counts_for_nothing() {
     let mut t = T::new(&[(S, Holding::Read)]);
     t.join(S, A, reader(RA, 1));
     t.caught(A, S, 0);
@@ -523,7 +523,7 @@ fn nothing_to_hold_is_held() {
 // position and a report below where the log first held it record nothing; a reader's report at
 // or past it, or a stream showing it, does.
 #[test]
-fn may_hold_commit_recorded_only_by_a_source_holding_it_spec_sync_status_2() {
+fn may_hold_commit_recorded_only_by_a_source_holding_it() {
     for v in [Verdict::May, Verdict::MustNot(osis_sync::read::Why::OutsideRequired)] {
         let mut t = T::new(&[(S, Holding::Read)]);
         t.join(S, A, reader(RA, 1));
@@ -587,7 +587,7 @@ fn complete_pass_needs_fresh_pulls_and_recorded_peers() {
 // begun before the leave still waits for a recorded peer that is not connected (it would hold
 // the leave for PASS_WAIT_MS, then for another pass after it).
 #[test]
-fn a_leave_waits_for_the_connected_sources_only_spec_sync_set_3() {
+fn a_leave_waits_for_the_connected_sources_only() {
     let mut t = T::new(&[(S, Holding::Read)]);
     t.join(S, A, reader(RA, 1));
     t.caught(A, S, 0);
@@ -671,7 +671,7 @@ fn complete_pass_gives_up_on_away_peer() {
 // at the stop again from when it began, so it ends PASS_WAIT_MS after that, and its row goes.
 // Fails with a pass's deadline counted from each start.
 #[test]
-fn a_pass_under_way_at_a_restart_ends_by_its_first_start_spec_sync_status_1() {
+fn a_pass_under_way_at_a_restart_ends_by_its_first_start() {
     let mut t = away_pass(None);
     assert_eq!(t.g.begun, [(S, Time(10))].into(), "its start is kept");
     for k in 1..4 {
@@ -689,7 +689,7 @@ fn a_pass_under_way_at_a_restart_ends_by_its_first_start_spec_sync_status_1() {
 // spec/sync-status.md §1 (PASS_WAIT_MS: a pass's start is dated durably): a unit leaving the
 // sync set takes its pass under way and its start row with it, at once (none left: no row left).
 #[test]
-fn a_unit_leaving_takes_its_pass_and_row_spec_sync_status_1() {
+fn a_unit_leaving_takes_its_pass_and_row() {
     let mut t = away_pass(None);
     assert!(t.st.of(&S, &t.g).unwrap().pass_waits.is_some());
     t.g.set.insert((), Arc::new(SyncSet::default()));
@@ -705,7 +705,7 @@ fn a_unit_leaving_takes_its_pass_and_row_spec_sync_status_1() {
 // credited adds up, and the run after the restart crediting 3/4 of PASS_WAIT_MS ends the pass.
 // Each run waits at most PASS_WAIT_MS on the monotonic clock. Fails with the row not rewritten.
 #[test]
-fn a_wall_clock_set_back_at_each_restart_still_ends_a_pass_spec_sync_status_1() {
+fn a_wall_clock_set_back_at_each_restart_still_ends_a_pass() {
     const Q: u64 = PASS_WAIT_MS / 4;
     let w0 = 10 * PASS_WAIT_MS;
     let mut t = away_pass(Some(w0));
@@ -770,7 +770,7 @@ fn pass_begun_before_the_moment_counts_for_nothing() {
 // reports past it and counts nothing; a staying reader's report does. Roles-model leave, control
 // `-any-source`.
 #[test]
-fn a_leave_reported_only_by_a_leaving_peer_is_not_held_elsewhere_spec_sync_status_2() {
+fn a_leave_reported_only_by_a_leaving_peer_is_not_held_elsewhere() {
     let mut t = T::new(&[(S, Holding::Read)]);
     t.g.leaving.insert((cid(1), tid(1)));
     t.join(S, A, reader(RA, 1));
@@ -788,7 +788,7 @@ fn a_leave_reported_only_by_a_leaving_peer_is_not_held_elsewhere_spec_sync_statu
 // spec/sync-status.md §3 (wait): `wait` ends when every unit in scope is heard out with its own
 // commits held elsewhere, or shared by no peer; never while one a peer shares is unconnected.
 #[test]
-fn wait_all_follows_every_unit_spec_sync_status_3() {
+fn wait_all_follows_every_unit() {
     let mut t = T::new(&[(S, Holding::Read), (kid(3), Holding::Unread)]);
     let wait = |t: &T| t.st.wait(&t.g, Scope::All, |_| unreachable!(), |s| t.g.shared.contains(s));
     assert_eq!(wait(&t), Waiting::Done, "nobody else holds either: nothing to wait for");
@@ -808,7 +808,7 @@ fn wait_all_follows_every_unit_spec_sync_status_3() {
 // included; a wait whose scope holds a stranded unit fails naming it; one on a thing carried
 // elsewhere only does not.
 #[test]
-fn a_wait_on_a_stranded_unit_fails_spec_sync_status_3() {
+fn a_wait_on_a_stranded_unit_fails() {
     let u = sid(2);
     let mut t = T::new(&[(K, Holding::Unread), (u, Holding::Read)]);
     t.g.stranded.insert(K);
@@ -896,7 +896,7 @@ fn removal_under(ids: &[Unit], c: CommitId) -> T {
 // spec/permissions.md §3 (Own self-removal): a self-removal waits only while a peer shares it; with no
 // peer sharing S, the engine is told at once, whatever is held elsewhere.
 #[test]
-fn self_removal_no_peer_shares_done_at_once_spec_perm_3() {
+fn self_removal_no_peer_shares_done_at_once() {
     let mut t = removal_under(&[S], cid(1));
     t.settle();
     assert!(!t.st.held(&cid(1)), "held nowhere");
@@ -906,7 +906,7 @@ fn self_removal_no_peer_shares_done_at_once_spec_perm_3() {
 // spec/permissions.md §3 (Own self-removal): a self-removal with a body under
 // no read unit here is done at once: nothing here could hand it to a peer.
 #[test]
-fn self_removal_under_no_unit_done_at_once_spec_perm_3() {
+fn self_removal_under_no_unit_done_at_once() {
     let mut t = T::new(&[(S, Holding::Read)]);
     t.g.shared.insert(S);
     t.g.removals.insert((), Arc::new([cid(1)].into()));
@@ -917,7 +917,7 @@ fn self_removal_under_no_unit_done_at_once_spec_perm_3() {
 // spec/permissions.md §3 (Own self-removal): a kept record of another
 // account holding S keeps the self-removal waiting until that peer takes it, or the record goes.
 #[test]
-fn self_removal_waits_while_a_peer_shares_spec_perm_3() {
+fn self_removal_waits_while_a_peer_shares() {
     // the peer connects and takes it
     let mut t = removal_under(&[S], cid(1));
     t.g.shared.insert(S);
@@ -943,7 +943,7 @@ fn self_removal_waits_while_a_peer_shares_spec_perm_3() {
 // shows it holding it, held elsewhere by a staying reader or not: no staying holder shares S with
 // it once it holds the removal.
 #[test]
-fn self_removal_waits_for_a_leaving_peer_to_hold_it_spec_perm_3() {
+fn self_removal_waits_for_a_leaving_peer_to_hold_it() {
     let mut t = removal_under(&[S], cid(1));
     t.g.leaving.insert((cid(1), tid(1)));
     t.g.leavers.insert(S, [A].into());
@@ -963,7 +963,7 @@ fn self_removal_waits_for_a_leaving_peer_to_hold_it_spec_perm_3() {
 // unstamped one) holds it once its stream shows that entry; a report past this node's log
 // position stands for no entry this node does not hold, and nothing is recorded on it.
 #[test]
-fn a_self_removal_held_in_another_entry_is_held_elsewhere_spec_sync_status_2() {
+fn a_self_removal_held_in_another_entry_is_held_elsewhere() {
     let mut t = removal_under(&[S], cid(1));
     t.g.shared.insert(S);
     t.g.others.insert((S, cid(1)), vec![blob(2)]);
@@ -981,7 +981,7 @@ fn a_self_removal_held_in_another_entry_is_held_elsewhere_spec_sync_status_2() {
 // spec/permissions.md §3 (Own self-removal): done once, under each, it is
 // held elsewhere or no peer shares that unit; one shared and not held keeps it waiting.
 #[test]
-fn self_removal_judged_per_unit_spec_perm_3() {
+fn self_removal_judged_per_unit() {
     let u = sid(2);
     let mut t = removal_under(&[S, u], cid(1));
     t.g.shared.insert(S);
@@ -1021,7 +1021,7 @@ fn stranding() -> Arc<Stranding> {
 // there), and a wait on it fails so; a secret arriving ends it, and a kept-unread S is never
 // judged so, nor is a stub (it holds no read secret by design), heard out.
 #[test]
-fn a_read_unit_is_stranded_once_heard_out_spec_permissions_4() {
+fn a_read_unit_is_stranded_once_heard_out() {
     let (u, stub) = (kid(2), sid(3));
     let mut t = T::new(&[(S, Holding::Read), (u, Holding::Unread), (stub, Holding::Stub)]);
     t.g.strandings.insert(S, stranding());
@@ -1071,7 +1071,7 @@ fn reconnect_of(n: u32) -> (u64, u64) {
 // taking it makes each a source on that connection by one fact (the record's connection), moving
 // no member and counting no lacking again, at n and 10n units.
 #[test]
-fn a_reconnect_moves_no_member_spec_sync_status_1() {
+fn a_reconnect_moves_no_member() {
     assert_eq!(reconnect_of(3), (0, 0));
     assert_eq!(reconnect_of(30), (0, 0));
 }
@@ -1080,7 +1080,7 @@ fn a_reconnect_moves_no_member_spec_sync_status_1() {
 // connection: a record taken by a new connection is no source caught up until that connection's
 // stream says so, whatever the last one did.
 #[test]
-fn a_taken_record_is_caught_up_per_connection_spec_sync_status_1() {
+fn a_taken_record_is_caught_up_per_connection() {
     let mut t = T::new(&[(S, Holding::Read)]);
     t.join(S, B, reader(RB, 1));
     t.caught(B, S, 0);
@@ -1097,7 +1097,7 @@ fn a_taken_record_is_caught_up_per_connection_spec_sync_status_1() {
 // its peer stood as it closed (its report and close come in one step); a connection letting the
 // record go keeps nothing of its reports: the next connection's Pull reports again.
 #[test]
-fn a_release_keeps_no_report_spec_sync_status_2() {
+fn a_release_keeps_no_report() {
     let mut t = T::new(&[(S, Holding::Read)]);
     t.join(S, A, reader(RA, 1));
     t.own(S, cid(1), blob(1), 5);

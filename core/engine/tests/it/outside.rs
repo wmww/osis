@@ -73,7 +73,7 @@ fn pull(lp: &mut LocalPeer) -> bool {
 // takes M and D before peer 2's chain and grant: both pend whole (W's record unknown), kept across
 // a pass end, and apply whole once the grant comes.
 #[test]
-fn a_minting_before_its_authors_grant_waits_whole_across_a_pass_end_spec_commits_4() {
+fn a_minting_before_its_authors_grant_waits_whole_across_a_pass_end() {
     let reg = crate::common::ak("t:reg.0");
     let tags = crate::common::ak("t:tags.0");
     let tagv = Value::Set([Value::Str("d".into())].into_iter().collect());
@@ -125,7 +125,7 @@ fn a_minting_before_its_authors_grant_waits_whole_across_a_pass_end_spec_commits
 // contents count as never received. M's missing part keeps its header and W's record, so M
 // coming whole (its part fetched) brings W in with its record held: pulled anew, D comes back.
 #[test]
-fn content_dropped_as_not_carried_comes_back_when_the_minting_strong_does_spec_sync_judgement_3() {
+fn content_dropped_as_not_carried_comes_back_when_the_minting_strong_does() {
     let reg = crate::common::ak("t:reg.0");
     let (mut lp, x) = base();
     let e0 = &mut lp.peers[0].engine;
@@ -161,7 +161,7 @@ fn content_dropped_as_not_carried_comes_back_when_the_minting_strong_does_spec_s
 // reach, W's content for W to enter), then the grant in the same pass.
 #[test]
 #[ignore = "issues/node-root-in-shared-commits.md: what pends at peer 1 is a commit Outside(peer 0's node thing) and one on a missing chain, nothing Outside(W) (outside.rs:191)"]
-fn a_grant_making_a_strong_valid_wakes_what_waits_on_its_target_spec_commits_4() {
+fn a_grant_making_a_strong_valid_wakes_what_waits_on_its_target() {
     let reg = crate::common::ak("t:reg.0");
     let ((mut lp, x), ps) = base_n(3);
     let e0 = &mut lp.peers[0].engine;
@@ -255,7 +255,7 @@ fn outside_rows(n: usize) -> (Rows, Rows) {
 // on a thing outside the node closure leave nothing once not carried (minting commit held) or once
 // their carriers go, the same rows at n and 10n.
 #[test]
-fn writes_outside_the_node_closure_store_nothing_once_not_carried_spec_commits_4() {
+fn writes_outside_the_node_closure_store_nothing_once_not_carried() {
     let (s, l) = (outside_rows(3), outside_rows(30));
     assert_eq!(s, l, "the same rows at n and 10n");
     assert!(s.1.is_empty(), "nothing left once their carriers go: {:?}", s.1);
@@ -321,7 +321,7 @@ fn enter(lp: &mut LocalPeer, w: Tid) {
 // peer 0's request purging its `t:reg.0` part comes: once W enters the part is gone, as at its
 // author, nothing waiting, the value nowhere.
 #[test]
-fn a_part_waiting_aside_is_purged_where_it_waits_spec_commits_5() {
+fn a_part_waiting_aside_is_purged_where_it_waits() {
     let reg = crate::common::ak("t:reg.0");
     let (mut lp, x, w, c, _) = waiting_on_w(false, true);
     let mut m = Mutation::new();
@@ -346,7 +346,7 @@ fn a_part_waiting_aside_is_purged_where_it_waits_spec_commits_5() {
 // `c` pending whole, every part expiring at T. Ticked past T or not, W then enters: the value is
 // nowhere and the node reads alike either way.
 #[test]
-fn a_waiting_part_goes_at_its_expiry_ticked_or_not_spec_commits_5() {
+fn a_waiting_part_goes_at_its_expiry_ticked_or_not() {
     let (reg, list) = (crate::common::ak("t:reg.0"), crate::common::ak("t:list.0"));
     for aside in [true, false] {
         let (mut base, _, w, c, exp) = waiting_on_w(true, aside);
@@ -376,7 +376,7 @@ fn a_waiting_part_goes_at_its_expiry_ticked_or_not_spec_commits_5() {
 // Failed with X dropped at the first pass end (nothing rooted a locator's target or its found
 // chain), and with D wanted only while its record is not held.
 #[test]
-fn a_locators_found_chain_stays_while_it_is_redeemed_spec_sync_set_5() {
+fn a_locators_found_chain_stays_while_it_is_redeemed() {
     let (mut lp, ps) = crate::flows::accounts(2);
     let e0 = &mut lp.peers[0].engine;
     let mut m = Mutation::new();

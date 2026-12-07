@@ -22,7 +22,7 @@ fn write_all(m: &mut Mutation, t: osis_base::Tid, n: i64, tag: &str) {
 // spec/crdt.md §1, §4.1, §5: two writers' concurrent commits on every encoding converge,
 // whatever the delivery order; reads agree.
 #[test]
-fn every_encoding_converges_spec_crdt_5() {
+fn every_encoding_converges() {
     let mut lp = net(2, 0);
     let t = new_thing(&mut lp, 0);
     let b = lp.peers[1].engine.tid();
@@ -63,7 +63,7 @@ fn every_encoding_converges_spec_crdt_5() {
 
 // spec/crdt.md §5.7: lists and texts through the write path; concurrent inserts converge.
 #[test]
-fn sequences_converge_spec_crdt_5_7() {
+fn sequences_converge() {
     let mut lp = net(2, 0);
     let t = new_thing(&mut lp, 0);
     let b = lp.peers[1].engine.tid();
@@ -95,7 +95,7 @@ fn sequences_converge_spec_crdt_5_7() {
 // one commit (over 8 MiB of content) split into runs that page within blobs; the commit applies,
 // travels and reads back.
 #[test]
-fn big_list_insert_fits_blobs_spec_crdt_3_3() {
+fn big_list_insert_fits_blobs() {
     let mut lp = net(2, 0);
     let t = new_thing(&mut lp, 0);
     share(&mut lp, 0, t);
@@ -112,7 +112,7 @@ fn big_list_insert_fits_blobs_spec_crdt_3_3() {
 // spec/data-model.md §6: a large atomic value is a link to a chunk tree; its chunks travel as
 // blobs and read back whole; an equal rewrite changes nothing.
 #[test]
-fn large_value_spec_dm_6() {
+fn large_value() {
     let mut lp = net(2, 0);
     let t = new_thing(&mut lp, 0);
     share(&mut lp, 0, t);
@@ -134,7 +134,7 @@ fn large_value_spec_dm_6() {
 // (`Fragment::holds_unchunked`) passes what a writer writes, in every position: text is not
 // chunked, a register's string, a set element and a map key are.
 #[test]
-fn large_values_of_a_writer_pass_the_reader_spec_dm_6() {
+fn large_values_of_a_writer_pass_the_reader() {
     let mut lp = net(2, 0);
     let t = new_thing(&mut lp, 0);
     share(&mut lp, 0, t);
@@ -208,7 +208,7 @@ fn paged_struct_field_converges() {
 // it covers is rewritten, so the state survives a restart.
 #[test]
 #[ignore = "by hand: ~20 s"]
-fn range_delta_rewrites_its_pages_spec_crdt_8() {
+fn range_delta_rewrites_its_pages() {
     let mut lp = net(2, 0);
     let t = new_thing(&mut lp, 0);
     let b = lp.peers[1].engine.tid();
@@ -242,7 +242,7 @@ fn range_delta_rewrites_its_pages_spec_crdt_8() {
 // read holds there, clamped to the length, loading a few pages; absent or not a sequence reads
 // `None`.
 #[test]
-fn range_reads_by_index_spec_crdt_5_7() {
+fn range_reads_by_index() {
     let mut lp = net(2, 0);
     let t = new_thing(&mut lp, 0);
     let b = lp.peers[1].engine.tid();
@@ -295,7 +295,7 @@ fn range_reads_by_index_spec_crdt_5_7() {
 // spec/crdt.md §5.7 (the linearization): Read by index: a reversed range reads empty, from the whole sequence and
 // through a paged one's stored placement in a new session.
 #[test]
-fn reversed_range_reads_empty_spec_crdt_5_7() {
+fn reversed_range_reads_empty() {
     let mut lp = net(1, 0);
     let t = new_thing(&mut lp, 0);
     let items: Vec<Value> = (0..2500).map(|i| s(&format!("item-{i:06}-padding-padding"))).collect();
@@ -311,7 +311,7 @@ fn reversed_range_reads_empty_spec_crdt_5_7() {
 // spec/crdt.md §5.6 (a removal prunes the creation): a removed key reads absent, §5.7: a range read under a removed map key
 // holding a paged text reads absent, as a read at that key does, in the session and a new one.
 #[test]
-fn range_under_removed_key_absent_spec_crdt_5_6() {
+fn range_under_removed_key_absent() {
     let mut lp = net(1, 0);
     let t = new_thing(&mut lp, 0);
     // just past the stored state's page size (3 KiB)

@@ -2798,7 +2798,7 @@ mod tests {
     // second form naming the record's key, or a first form on a record holding none, is invalid
     // whole (two encodings of one signing, or none)
     #[test]
-    fn a_signer_form_names_one_key_spec_wire_4() {
+    fn a_signer_form_names_one_key() {
         use osis_base::{CreationRecord, SignKey, Tid};
         let keyed = CreationRecord::with_key(osis_base::SignKey([3; 32]), [0; 32]);
         let minted = CreationRecord::with_admin(Tid::from_bytes([1; 15]), [0; 32]);
@@ -2821,7 +2821,7 @@ mod tests {
     // only; a received commit breaking them is applied and judged by perm per grant write, so
     // delivery order cannot change the held set.
     #[test]
-    fn content_rules_writer_side_only_spec_perm_5_1() {
+    fn content_rules_writer_side_only() {
         let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let p0 = &mut lp.peers[0];
@@ -2856,7 +2856,7 @@ mod tests {
     // commit; the commit is valid wherever applied. It gets no admin on them by doing so, and with
     // a mint admin it may not write the same minting fails the local check.
     #[test]
-    fn things_minted_in_one_commit_spec_perm_1() {
+    fn things_minted_in_one_commit() {
         let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let (a0, a1) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid());
@@ -2916,7 +2916,7 @@ mod tests {
     // with forged signature bytes after the genuine one, and the genuine bytes under another key,
     // are refused.
     #[test]
-    fn a_commit_signature_is_checked_once_per_node_spec_crypto_2() {
+    fn a_commit_signature_is_checked_once_per_node() {
         let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let me = lp.peers[0].engine.tid();
@@ -2972,7 +2972,7 @@ mod tests {
     // restart keeps it as well. A copy with forged signature bytes is checked anew and replaces
     // nothing.
     #[test]
-    fn a_pending_commits_signature_is_checked_once_spec_crypto_2() {
+    fn a_pending_commits_signature_is_checked_once() {
         use osis_commit::CommitBlob;
         let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));
         lp.sync_all().unwrap();

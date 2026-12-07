@@ -372,8 +372,8 @@ fn case(seed: u64) -> Result<Tally, String> {
 /// nothing: `reach_floor`).
 #[test]
 #[ignore = "property"]
-fn stream_check_matches_whole_large_spec_8() {
-    let out = crate::testutil::crdt_seeds("tests_stream::stream_check_matches_whole_large_spec_8", 0..600, |seed| case(seed).unwrap_or_else(|e| panic!("seed {seed}: {e}")));
+fn stream_check_matches_whole_large() {
+    let out = crate::testutil::crdt_seeds("tests_stream::stream_check_matches_whole_large", 0..600, |seed| case(seed).unwrap_or_else(|e| panic!("seed {seed}: {e}")));
     use osis_base::testenv::reach_floor as f;
     // a seed may reach none of any: an unpaged one (seed / 3 % 3 == 0) pages nothing
     f("accepted", out.iter().map(|x| x.accepted), 1, 2);
@@ -386,7 +386,7 @@ fn stream_check_matches_whole_large_spec_8() {
 /// §8: leaf links swapped, a leaf dropped or repeated, a page's run split at a seam: rejected
 /// by both (pages ascend across seams; runs stay maximal across them).
 #[test]
-fn stream_seams_spec_8() {
+fn stream_seams() {
     let st = crate::tests_life::big_set(400, 5);
     let s = snapshot(&st);
     let mut pages = Blobs::new(SMALL);
@@ -465,7 +465,7 @@ fn page_bytes(map: bool, items: Vec<osis_base::Value>) -> Vec<u8> {
 /// §3.3 rule 1: a `Commits` entry no stamp uses is refused, whatever its `base` (the check's
 /// "none seen" mark, `u64::MAX`, lies above every counter a `Value` holds).
 #[test]
-fn unused_commit_entry_refused_spec_3_3() {
+fn unused_commit_entry_refused() {
     use osis_base::Value as V;
     let mut n = 0;
     for seed in 0..6 {
@@ -492,7 +492,7 @@ fn unused_commit_entry_refused_spec_3_3() {
 /// source first in the second chunk's content precedes one first in the first chunk's position
 /// writes. The model's bytes, accepted by both decoders.
 #[test]
-fn sources_order_ignores_chunk_cut_spec_3_3() {
+fn sources_order_ignores_chunk_cut() {
     chunk_cut_case(false);
     chunk_cut_case(true);
 }
@@ -687,7 +687,7 @@ fn stream_memory_big_map() {
 /// whole-delta oracle rejects however the pages cut, and accepts the reset below the content;
 /// for each, some filler count puts a seam between the two records.
 #[test]
-fn map_dot_prunes_across_pages_spec_3_3() {
+fn map_dot_prunes_across_pages() {
     use crate::fragment::{Eid, Entry, Map, Meta, RegWrite, Register};
     use crate::stamp::{Dot, Stamp};
     use osis_base::Value;

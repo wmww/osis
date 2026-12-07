@@ -159,24 +159,24 @@ fn deep_history(seed: u64) {
 }
 
 fn replay(s: u64) -> String {
-    format!("OSIS_DEEP_START={s} OSIS_DEEP_SEEDS=1 cargo test -p osis-engine --lib -- --ignored --exact rotation::tests_deep::deep_departure_holds_large_spec_crypto_4")
+    format!("OSIS_DEEP_START={s} OSIS_DEEP_SEEDS=1 cargo test -p osis-engine --lib -- --ignored --exact rotation::tests_deep::deep_departure_holds_large")
 }
 
 // spec/crypto.md §4 (encrypting under; holders: stale), spec/permissions.md, No taking back: module doc. The quick size (a property): seeds
 // 0..4.
 #[test]
 #[ignore = "property"]
-fn deep_departure_holds_plain_spec_crypto_4() {
-    osis_base::testenv::run_seeds("rotation::tests_deep::deep_departure_holds_plain_spec_crypto_4", &(0..4).collect::<Vec<u64>>(), false, replay, deep_history);
+fn deep_departure_holds_plain() {
+    osis_base::testenv::run_seeds("rotation::tests_deep::deep_departure_holds_plain", &(0..4).collect::<Vec<u64>>(), false, replay, deep_history);
 }
 
 /// Small size (a tenth of large) or large under `OSIS_FULL=1`; seeds: OSIS_DEEP_START,
 /// OSIS_DEEP_SEEDS.
 #[test]
 #[ignore = "property"]
-fn deep_departure_holds_large_spec_crypto_4() {
+fn deep_departure_holds_large() {
     let s = osis_base::testenv::Seeds::from_env("OSIS_DEEP_START", "OSIS_DEEP_SEEDS", osis_base::testenv::large(0..1_000));
-    s.run("rotation::tests_deep::deep_departure_holds_large_spec_crypto_4", replay, deep_history);
+    s.run("rotation::tests_deep::deep_departure_holds_large", replay, deep_history);
 }
 
 // spec/crypto.md §4 (Encrypting under: a stale box at any epoch the walk follows): churn below
@@ -186,7 +186,7 @@ fn deep_departure_holds_large_spec_crypto_4() {
 // `lag` changes (never at 0: A left out of G once, for good). G rotates at most once per rotation
 // below (M's or A's), and not at all once nothing below moves.
 #[test]
-fn churn_below_rotates_g_once_per_rotation_below_spec_crypto_4() {
+fn churn_below_rotates_g_once_per_rotation_below() {
     for lag in [0, 2] {
         let (mut lp, (tids, [g, a, m])) = LocalPeer::cached("rotation::tests_deep::churn", || {
             let mut lp = synced(6);

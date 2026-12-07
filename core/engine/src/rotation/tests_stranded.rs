@@ -35,7 +35,7 @@ fn ids_of(keys: &osis_blob::Certificates) -> Vec<CommitId> {
 // keys as evidence; a node gone from the holder learns its keyset only so. T rotates
 // unseen by peer 0; the holder keys of T from peer 2 bring T's new keyset to peer 0.
 #[test]
-fn holder_keys_bring_the_holders_new_keyset_spec_permissions_4() {
+fn holder_keys_bring_the_holders_new_keyset() {
     let (mut lp, _, t) = holder_on_g();
     let k = lp.peers[2].engine.rotate_leaving_out(&t, &[Role::Read], &[]).unwrap().unwrap();
     assert!(lp.peers[0].engine.header(&k).is_none(), "peer 0 lacks T's new keyset");
@@ -50,7 +50,7 @@ fn holder_keys_bring_the_holders_new_keyset_spec_permissions_4() {
 // is learned, and the steps placing the keys a chain commit lists (its signer's) come with it.
 // Peer 1, apart from peer 0, takes the keys of a thing peer 0's node minted.
 #[test]
-fn holder_keys_reach_a_receiver_knowing_nothing_of_the_chain_spec_permissions_4() {
+fn holder_keys_reach_a_receiver_knowing_nothing_of_the_chain() {
     let mut lp = crate::local_peer::LocalPeer::new_apart(2, 0, super::tests::T0).unwrap();
     let me = lp.peers[0].engine.tid();
     let mut m = crate::Mutation::new();
@@ -68,7 +68,7 @@ fn holder_keys_reach_a_receiver_knowing_nothing_of_the_chain_spec_permissions_4(
 // carries the role commits and record of X (and the step of X's mint admin, on T's chain too), an independent thing of peer 2's peer 0 never saw, leaves peer 0
 // none of them; X's keys named under X itself are taken only as a holder's (X holds nothing).
 #[test]
-fn holder_keys_take_nothing_off_the_chain_spec_permissions_4() {
+fn holder_keys_take_nothing_off_the_chain() {
     let (mut lp, _, t) = holder_on_g();
     let x = sealable_actor(&mut lp, 2);
     let keys = lp.peers[2].engine.holder_keys(&x).unwrap();
@@ -85,7 +85,7 @@ fn holder_keys_take_nothing_off_the_chain_spec_permissions_4() {
 // the holder's boxes at every current epoch held, unless each is as Seal gives it: the asked re-seal writes only where a box is missing or
 // differs from the one Seal gives now, so asking again changes nothing once met.
 #[test]
-fn an_asked_reseal_writes_only_what_differs_spec_permissions_3() {
+fn an_asked_reseal_writes_only_what_differs() {
     let (mut lp, g, tids) = granted(2, &[(1, Role::Read)]);
     let m = tids[1];
     let ask = |lp: &mut LocalPeer| lp.peers[0].engine.run(|tx| super::reseal_one(tx, g, m, &BTreeSet::from([Role::Read]), Reseal::Asked)).unwrap().commits.len();
@@ -99,7 +99,7 @@ fn an_asked_reseal_writes_only_what_differs_spec_permissions_3() {
 // independent thing of peer 2's on no path to T; a report naming T that carries a later grant on X leaves
 // peer 0 without it.
 #[test]
-fn holder_keys_take_no_grant_write_off_the_chain_spec_permissions_4() {
+fn holder_keys_take_no_grant_write_off_the_chain() {
     let (mut lp, _, t) = holder_on_g();
     let x = sealable_actor(&mut lp, 2);
     lp.sync_all().unwrap();
@@ -127,7 +127,7 @@ fn report_and_pass(lp: &mut LocalPeer, g: Tid, m: Tid) {
 // spec/permissions.md §3 (Re-seal: none to a holder whose grant it may finalize), §4 (stranded):
 // an ask of a holder whose grant ended goes with the finalize the pass end writes, unmet.
 #[test]
-fn an_ended_holders_ask_goes_with_its_finalize_spec_permissions_4() {
+fn an_ended_holders_ask_goes_with_its_finalize() {
     let (mut lp, g, tids) = until_granted();
     lp.peers[0].clock.advance(2_000);
     report_and_pass(&mut lp, g, tids[1]);
@@ -139,7 +139,7 @@ fn an_ended_holders_ask_goes_with_its_finalize_spec_permissions_4() {
 // report asks nothing more), and goes once the holder is removed: asks are bounded by the current
 // holders, not by every holder there was.
 #[test]
-fn a_met_ask_goes_with_its_holder_spec_permissions_4() {
+fn a_met_ask_goes_with_its_holder() {
     let (mut lp, g, tids) = granted(2, &[(1, Role::Read)]);
     report_and_pass(&mut lp, g, tids[1]);
     assert_eq!(asks(&mut lp, g), vec![(tids[1], true)], "met");
@@ -167,7 +167,7 @@ fn until_granted() -> (LocalPeer, Tid, Vec<Tid>) {
 // S reads the clock with a wake at the grant's `until`, so a reader following it is due then with
 // nothing else moving, and judges it unwrappable until the finalize is written.
 #[test]
-fn whether_a_body_wraps_moves_at_a_grants_until_spec_crypto_4() {
+fn whether_a_body_wraps_moves_at_a_grants_until() {
     let (mut lp, g, _) = until_granted();
     let mut m = crate::Mutation::new();
     m.set(g, &osis_base::Ak::new("x:m.0").unwrap(), &osis_base::Value::Int(1)).unwrap();
@@ -206,7 +206,7 @@ fn on_unknown(lp: &mut LocalPeer, v: &str) -> (Tid, CommitId, Vec<u8>) {
 // report on G's unit carrying none of them forgets D1 and un-roots its W1, D2 staying for its
 // entry; D3, carried again by the newer report, goes once M is no holder of G.
 #[test]
-fn a_report_letting_go_forgets_what_only_it_carries_spec_commits_4() {
+fn a_report_letting_go_forgets_what_only_it_carries() {
     use crate::apply::carriers::Carrier;
     let (mut lp, g, tids) = granted(2, &[(1, Role::Read)]);
     let m = tids[1];

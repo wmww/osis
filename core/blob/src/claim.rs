@@ -267,7 +267,7 @@ mod tests {
 
     // spec/sync-store.md §3: a block pads to a power of two with at least one dummy
     #[test]
-    fn a_block_pads_to_a_power_of_two_with_a_dummy_spec_sync_store_3() {
+    fn a_block_pads_to_a_power_of_two_with_a_dummy() {
         assert_eq!([0, 1, 2, 3, 4, 7, 8].map(padded_count), [2, 2, 4, 4, 8, 8, 16]);
         let mut rng = SeededRng::from_u64(0);
         let k = SigningSecret::from_seed(&Secret32::from_bytes([1; 32]));
@@ -295,7 +295,7 @@ mod tests {
     // spec/wire.md §5 Claim pages: padded claims above a page go as pages of a page each, each
     // page a blob carrying one block under its own salt; the block names them in order
     #[test]
-    fn claims_above_a_page_go_as_pages_spec_wire_5() {
+    fn claims_above_a_page_go_as_pages() {
         const { assert!(CLAIM_PAGE * CLAIM_LEN <= osis_base::format::PAGE_TARGET && 2 * CLAIM_PAGE * CLAIM_LEN > osis_base::format::PAGE_TARGET) };
         let mut rng = SeededRng::from_u64(0);
         let k = SigningSecret::from_seed(&Secret32::from_bytes([1; 32]));

@@ -109,7 +109,7 @@ mod tests {
     // verifies only as that side's, so a signature sent to a peer is no signature of the peer's
     // (on a connection whose challenges the peer copied, model `ON_side`).
     #[test]
-    fn an_open_signature_binds_its_signing_side_spec_wire_11_2() {
+    fn an_open_signature_binds_its_signing_side() {
         let k = role_key(RoleKey::Sync, &Secret32::from_bytes([1; 32]));
         let pk = k.verifying_key();
         let (l, c, s) = (Tid::from_bytes([1; 15]), [2; 32], [3; 32]);

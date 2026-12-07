@@ -226,7 +226,7 @@ mod tests {
     // spec/sync-compaction.md §2 (Relay-only commits; Dropped unopened; Replay): a relay-only commit is delivered once; one
     // at or below its author's floor, or at or past its expiry, is dropped unopened.
     #[test]
-    fn a_relay_only_commit_is_delivered_once_in_its_window_spec_sync_compaction_2() {
+    fn a_relay_only_commit_is_delivered_once_in_its_window() {
         let (mut lp, t) = world();
         let a = lp.peers[0].engine.tid();
         let first = fire(&mut lp, t, 1);
@@ -249,7 +249,7 @@ mod tests {
     // spec/sync-compaction.md §2 (Replay), notes/ephemeral.md Bounds: past `MAX_DELIVERED` remembered the
     // oldest is forgotten and its `ts` becomes its author's floor.
     #[test]
-    fn past_max_delivered_the_oldest_becomes_its_authors_floor_spec_sync_compaction_2() {
+    fn past_max_delivered_the_oldest_becomes_its_authors_floor() {
         let (mut lp, t) = world();
         let blob = fire(&mut lp, t, 1);
         let e = &mut lp.peers[1].engine;

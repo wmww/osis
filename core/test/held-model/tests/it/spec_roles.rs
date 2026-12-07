@@ -11,7 +11,7 @@ fn timed(holder: NodeId, role: Role, until_h: u64) -> GrantWrite {
 // spec/permissions.md §2 (Self-removal): a holder removes its own grant with no authority on the
 // target; it audits nothing
 #[test]
-fn self_removal_needs_no_authority_and_audits_nothing_spec_permissions_2() {
+fn self_removal_needs_no_authority_and_audits_nothing() {
     let hd = held(5, vec![
         grant(5, MINT_ADMIN, 0, 1, Some(Role::Write), None),
         reg(10, 1, 1, REG, PurgeBy::AuthorOrAdmin, 1),
@@ -27,7 +27,7 @@ fn self_removal_needs_no_authority_and_audits_nothing_spec_permissions_2() {
 // spec/permissions.md §2 (`until`; finalize): a timed grant ends at its `until`; a frontier-less
 // removal applies only past it
 #[test]
-fn until_ends_an_grant_and_finalize_applies_only_past_it_spec_permissions_2() {
+fn until_ends_an_grant_and_finalize_applies_only_past_it() {
     let cs = |fin_h: u64| {
         vec![
             grant_on(5, MINT_ADMIN, 0, T, timed(1, Role::Write, 3), None),
@@ -46,7 +46,7 @@ fn until_ends_an_grant_and_finalize_applies_only_past_it_spec_permissions_2() {
 // spec/permissions.md §2 (May-grant grant): a holder whose grant carries the flag adds a holder
 // up to its grant's role
 #[test]
-fn may_grant_grant_up_to_the_grants_role_spec_permissions_2() {
+fn may_grant_grant_up_to_the_grants_role() {
     let inv = GrantWrite { holder: 1, role: Some(Role::Write), may_grant: true, until: None };
     let cs = |role: Role| {
         vec![
@@ -65,7 +65,7 @@ fn may_grant_grant_up_to_the_grants_role_spec_permissions_2() {
 // removes its own grant; the joiner writes along [K]; the sharer's explicit removal of L drops the
 // redemption its frontier leaves out
 #[test]
-fn link_redeem_and_finalize_spec_permissions_7() {
+fn link_redeem_and_finalize() {
     let l = GrantWrite { holder: LINK_L, role: Some(Role::Write), may_grant: true, until: None };
     let redeem = {
         let mut c = grant_on(7, LINK_L, 1, LINK_K, GrantWrite::role(3, Some(Role::Write)), None);
@@ -96,7 +96,7 @@ fn link_redeem_and_finalize_spec_permissions_7() {
 // spec/permissions.md §1 (mint admin; Path), §5.2: a path through an account's record grant; an
 // admin of the account writes along [account], and loses that with an explicit lowering
 #[test]
-fn record_grant_through_an_account_spec_permissions_1() {
+fn record_grant_through_an_account() {
     let on12 = |id, author, h| Commit { parts: vec![Part { thing: 12, ..part(REG, PurgeBy::AuthorOrAdmin, vec![set(h, id, 1)]) }], ..content(id, author, h, vec![]) };
     let cs = |lower: bool| {
         let mut v = vec![on12(10, 2, 1), grant_on(5, 2, 1, ACCOUNT, GrantWrite::role(3, Some(Role::Admin)), None), on12(11, 3, 2).along(&[ACCOUNT])];
@@ -114,7 +114,7 @@ fn record_grant_through_an_account_spec_permissions_1() {
 // removes the account's record grant on 12 along the path [account], which ends at the holder: a
 // self-removal, not a finalize
 #[test]
-fn record_grant_removed_by_an_admin_of_the_mint_admin_spec_permissions_2() {
+fn record_grant_removed_by_an_admin_of_the_mint_admin() {
     let on12 = |id, author, h| Commit { parts: vec![Part { thing: 12, ..part(REG, PurgeBy::AuthorOrAdmin, vec![set(h, id, 1)]) }], ..content(id, author, h, vec![]) };
     let o = evaluate(&held(5, vec![on12(10, 2, 1), grant_on(6, 2, 2, 12, GrantWrite::role(ACCOUNT, None), None).along(&[ACCOUNT]), on12(11, 2, 3)]));
     assert!(o.valid[&(6, 0)], "the removal applies");
@@ -123,7 +123,7 @@ fn record_grant_removed_by_an_admin_of_the_mint_admin_spec_permissions_2() {
 
 // spec/permissions.md §1: the mint admin's record grant is a grant like any
 #[test]
-fn mint_admin_is_an_grant_spec_permissions_1() {
+fn mint_admin_is_an_grant() {
     let on13 = |id, author, h| Commit { parts: vec![Part { thing: 13, ..part(REG, PurgeBy::AuthorOrAdmin, vec![set(h, id, 1)]) }], ..content(id, author, h, vec![]) };
     let cs = |remove: bool| {
         let mut v = vec![grant_on(5, 3, 0, 13, GrantWrite::role(1, Some(Role::Admin)), None), on13(10, 3, 2)];
@@ -141,7 +141,7 @@ fn mint_admin_is_an_grant_spec_permissions_1() {
 // account, the account its purge author, is valid only where every grant of that path gives write;
 // it waits while a grant of the path is neither a record grant nor set by a held grant
 #[test]
-fn a_delta_along_an_account_rests_on_its_signers_grant_there_spec_permissions_5_2() {
+fn a_delta_along_an_account_rests_on_its_signers_grant_there() {
     let as_account = |id, author, h| Commit { author: ACCOUNT, parts: vec![Part { thing: 12, ..part(REG, PurgeBy::AuthorOrAdmin, vec![set(h, id, 1)]) }], ..content(id, author, h, vec![]) }.along(&[ACCOUNT]);
     let o = evaluate(&held(5, vec![as_account(10, 2, 1), as_account(11, 1, 1)]));
     assert!(o.valid[&(10, 0)]);
@@ -154,7 +154,7 @@ fn a_delta_along_an_account_rests_on_its_signers_grant_there_spec_permissions_5_
 // write on T by its own grant and through K; a write stated along [K] falls with K's grant though
 // 1's own grant stands, and one stating no thing falls with 1's own grant though K's stands
 #[test]
-fn only_the_stated_path_judges_a_delta_spec_permissions_1() {
+fn only_the_stated_path_judges_a_delta() {
     let cs = |removed: NodeId| {
         held(5, vec![
             grant_on(5, MINT_ADMIN, 0, T, GrantWrite::role(LINK_K, Some(Role::Write)), None),
@@ -176,7 +176,7 @@ fn only_the_stated_path_judges_a_delta_spec_permissions_1() {
 // node 2, a writer of K, purges it along [K]; node 3, a writer of T by its own grant, does not,
 // but takes a delta purgeable by `writer`
 #[test]
-fn the_author_right_needs_the_purge_author_on_the_requests_path_spec_permissions_6() {
+fn the_author_right_needs_the_purge_author_on_the_requests_path() {
     let cs = |by: PurgeBy, requester: NodeId, path: &[ThingId]| {
         let mut v = vec![
             grant_on(5, MINT_ADMIN, 0, T, GrantWrite::role(LINK_K, Some(Role::Write)), None),

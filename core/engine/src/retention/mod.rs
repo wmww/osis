@@ -1471,7 +1471,7 @@ impl Engine {
     /// request (else each write another writer compacts, and each snapshot under a later one,
     /// would leave a header for good: `growth::several_writers_grow_nothing`; and a writer,
     /// removed or not, could pile up invalid headers for good:
-    /// `tests_addenda::a_removed_writers_invalid_commits_are_forgotten_spec_commits_5`; a memory
+    /// `tests_addenda::a_removed_writers_invalid_commits_are_forgotten`; a memory
     /// one all covered went at once, `forget_if_spent`); or one kept only for its purged parts
     /// (`kept_purged`, either class) once none of its purged parts is listed
     /// (`purged_unlisted`): its gone writes read nothing. One
@@ -1655,7 +1655,7 @@ mod tests {
     // was leaving, and an idle node ends no pass: with none in flight the open's judgement runs at
     // once and the content goes (failed: it waited for a pass end, and the content stayed read).
     #[test]
-    fn a_thing_leaving_at_a_restart_goes_with_no_pass_in_flight_spec_sync_set_3() {
+    fn a_thing_leaving_at_a_restart_goes_with_no_pass_in_flight() {
         let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let me = lp.peers[0].engine.tid();
@@ -1678,7 +1678,7 @@ mod tests {
     // goes with the last of them: storage as a node's that never held the forgotten commit
     // (`apply::settle_forgotten`; sync `growth::releasing_own_things_*`).
     #[test]
-    fn a_forgotten_mark_goes_with_the_last_revertible_body_spec_commits_5() {
+    fn a_forgotten_mark_goes_with_the_last_revertible_body() {
         let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
         let me = lp.peers[0].engine.tid();
         let x = Ak::new("x:a.0").unwrap();
@@ -1711,7 +1711,7 @@ mod tests {
     // the fill and a snapshot of it walking each held part a few times for its winners, never
     // once per death: the same count for 10 times the writes.
     #[test]
-    fn reset_judged_walks_parts_once_spec_commits_5() {
+    fn reset_judged_walks_parts_once() {
         let walks = |n: usize| {
             let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
             let (t, x) = kept_on(&mut lp);
@@ -1740,7 +1740,7 @@ mod tests {
     // after writes on another aspect, or after a write on its aspect superseding another body's
     // writes, it judges nothing; the body that write replaces is judged again.
     #[test]
-    fn replaced_bound_judged_once_per_change_of_its_aspect_spec_commits_5() {
+    fn replaced_bound_judged_once_per_change_of_its_aspect() {
         let (mut lp, t, x) = kept_register(954);
         let y = Ak::new("x:n.0").unwrap();
         let first = write_x(&mut lp, t, &x, 1);
@@ -1990,7 +1990,7 @@ mod tests {
     // write made invalid (its author's removal by an admin that had not received it) counts
     // dead; a re-grant that makes it valid again counts it live again.
     #[test]
-    fn delta_live_follows_validity_spec_sync_7() {
+    fn delta_live_follows_validity() {
         let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let (a, w, x) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
@@ -2030,7 +2030,7 @@ mod tests {
     // C's reset of it (invalid too), so field 1's entry, under the same stamp, is live here at a
     // position the snapshot does not hold.
     #[test]
-    fn invalid_snapshot_is_live_by_dot_spec_commits_5() {
+    fn invalid_snapshot_is_live_by_dot() {
         static TS: osis_schema::StaticSchema = osis_schema::StaticSchema::new("t.osis", "revision 1; aspect k:s.0: struct { a 0: int, m 1: map<string, int> };\n");
         let key: osis_schema::Aspect<Value> = osis_schema::Aspect::new("k:s.0", &TS);
         let ak = Ak::new("k:s.0").unwrap();
@@ -2068,7 +2068,7 @@ mod tests {
     // transaction): it reads the value the gone write replaced, "old", whose body is held (no
     // snapshot covers it: none carries the expiring write that superseded it).
     #[test]
-    fn gone_write_reads_what_it_replaced_spec_crdt_4_7() {
+    fn gone_write_reads_what_it_replaced() {
         let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
         let a = lp.peers[0].engine.tid();
         let (reg, other) = (Ak::new("x:a.0").unwrap(), Ak::new("x:b.0").unwrap());
@@ -2105,7 +2105,7 @@ mod tests {
     // so no own replace, through a fall (missing: never received) and a rise of its purge
     // (dropped again); `check_index` compares the index with a load from the commit records.
     #[test]
-    fn purged_whole_replace_is_no_own_replace_through_a_fall_and_rise_spec_commits_5() {
+    fn purged_whole_replace_is_no_own_replace_through_a_fall_and_rise() {
         let (mut lp, t, x, w, reg, other) = purger_and_writer();
         lp.advance(10);
         let mut m = Mutation::new();
@@ -2177,7 +2177,7 @@ mod tests {
     // the fall. W writes C0, then whole replaces C2, C3; C0 is dropped as covered; the admin X
     // purges C2; the owner removes X before hearing of it, so the purge falls and C2 is missing.
     #[test]
-    fn purged_own_replace_uncovers_spec_commits_5() {
+    fn purged_own_replace_uncovers() {
         let (mut lp, t, x, _, reg, other) = purger_and_writer();
         let cs: Vec<CommitId> = (0..3)
             .map(|v| {
@@ -2219,7 +2219,7 @@ mod tests {
     // A's removal of W, written before C2, reaches R last: C2 turns invalid and C1's date moves
     // back to none (live again), its row with it.
     #[test]
-    fn a_superseder_judged_invalid_later_moves_its_victims_date_back_spec_commits_5() {
+    fn a_superseder_judged_invalid_later_moves_its_victims_date_back() {
         let reg = Ak::new("x:a.0").unwrap();
         let (mut lp, t) = admin_writer_reader(Some(ct::RetentionSetting::of(reg.clone(), osis_schema::History::Keep { until: None, after: Some(3_600_000) })));
         let w = lp.peers[1].engine.tid();
@@ -2258,7 +2258,7 @@ mod tests {
     // snapshot falls invalid at R (A removed W not having heard of it): C stays dropped,
     // nothing is fetched.
     #[test]
-    fn forgotten_coverer_keeps_its_covers_spec_permissions_5_2() {
+    fn forgotten_coverer_keeps_its_covers() {
         let reg = Ak::new("x:a.0").unwrap();
         let (mut lp, t) = admin_writer_reader(None);
         lp.sync_all().unwrap();
@@ -2308,7 +2308,7 @@ mod tests {
     // kept covers (`retention::handed`: the first S's, then that row spliced past each next),
     // O(1) whatever is dropped under it, and the chain reaches the newest, at n and 10n.
     #[test]
-    fn forgotten_coverers_keep_the_chain_short_spec_permissions_5_2() {
+    fn forgotten_coverers_keep_the_chain_short() {
         let work = |n: i64| {
             let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
             let e = &mut lp.peers[0].engine;
@@ -2351,7 +2351,7 @@ mod tests {
     // covers. D forgotten: S2 goes and S1 names S3, so C is still carried by S3. C forgotten:
     // nothing is kept, before and after a restart.
     #[test]
-    fn a_forgotten_coverers_covers_go_with_what_names_it_spec_permissions_5_2() {
+    fn a_forgotten_coverers_covers_go_with_what_names_it() {
         let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
         let reg = Ak::new("x:a.0").unwrap();
         let e = &mut lp.peers[0].engine;
@@ -2397,7 +2397,7 @@ mod tests {
     // whether a purged commit is forgettable is read on the memo clock, with a wake at its expiry,
     // so a reader following it is due then with nothing else moving.
     #[test]
-    fn a_purged_commit_wakes_its_reader_at_its_expiry_spec_commits_5() {
+    fn a_purged_commit_wakes_its_reader_at_its_expiry() {
         let mut lp = LocalPeer::new(1, 955, Time(1_700_000_000_000)).unwrap();
         let a = lp.peers[0].engine.tid();
         let x = Ak::new("x:m.0").unwrap();
@@ -2425,7 +2425,7 @@ mod tests {
     // a purged write has no effect on the read, so its commit, kept only for its purged part, may
     // be forgotten at once, the read unchanged: the write it replaced.
     #[test]
-    fn a_purged_commit_goes_at_once_spec_commits_5() {
+    fn a_purged_commit_goes_at_once() {
         let mut lp = LocalPeer::new(1, 956, Time(1_700_000_000_000)).unwrap();
         let a = lp.peers[0].engine.tid();
         let x = Ak::new("x:m.0").unwrap();
@@ -2493,7 +2493,7 @@ mod tests {
     // forgetting it changes no read, survives a restart, and a copy arriving again is dropped and
     // forgettable again; after a re-grant the copy is held and read.
     #[test]
-    fn a_commit_judged_invalid_is_forgettable_and_comes_back_valid_spec_commits_5() {
+    fn a_commit_judged_invalid_is_forgettable_and_comes_back_valid() {
         let (mut lp, t, _, r) = lowered_writer();
         let x = Ak::new("x:m.0").unwrap();
         let mut m = Mutation::new();
@@ -2525,7 +2525,7 @@ mod tests {
     // holds the lowering, stays held across a restart (judging at open knows its account), so it
     // is never forgettable there and a re-grant gives it back from its author.
     #[test]
-    fn an_own_invalid_write_stays_held_across_a_restart_spec_perm_6() {
+    fn an_own_invalid_write_stays_held_across_a_restart() {
         let (mut lp, t, _, _) = lowered_writer();
         let x = Ak::new("x:m.0").unwrap();
         let mut m = Mutation::new();
@@ -2548,7 +2548,7 @@ mod tests {
     // there) is forgettable; one purging its write on `u`, where it is still admin, drops that
     // write and is kept, also past a lowering on `u` whose frontier lists it.
     #[test]
-    fn an_invalid_commits_request_is_forgotten_only_where_it_drops_nothing_spec_commits_5() {
+    fn an_invalid_commits_request_is_forgotten_only_where_it_drops_nothing() {
         let (mut lp, t, u, r) = lowered_writer();
         let (x, y, z) = (Ak::new("x:m.0").unwrap(), Ak::new("x:y.0").unwrap(), Ak::new("x:z.0").unwrap());
         // `x` keeps history for good at peer 0: a drop as invalid leaves no lasting header (an
@@ -2594,7 +2594,7 @@ mod tests {
     // stays dropped as invalid, not missing (no honest node logs it while invalid, so missing it
     // was kept for good): both are forgettable and forgetting them changes no read.
     #[test]
-    fn an_invalid_write_whose_purge_falls_stays_dropped_as_invalid_spec_perm_6() {
+    fn an_invalid_write_whose_purge_falls_stays_dropped_as_invalid() {
         let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let a = lp.peers[0].engine.tid();

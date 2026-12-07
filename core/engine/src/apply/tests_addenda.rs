@@ -115,7 +115,7 @@ fn addenda(lp: &LocalPeer, peer: usize, t: Tid) -> Vec<(Tid, CommitId)> {
 // Received before the removal by a writer (Carol), the edit stays everywhere: her addendum lists
 // it. Received by a reader (Eve) alone it is undone everywhere: readers vouch for nothing.
 #[test]
-fn unsynced_removal_witnessed_by_a_writer_spec_perm_5_2() {
+fn unsynced_removal_witnessed_by_a_writer() {
     for carol_saw in [true, false] {
         let (mut lp, t) = world(4, &[Role::Write, Role::Write, Role::Read]);
         let e = write(&mut lp, 1, t, "x:e.0", 7);
@@ -138,7 +138,7 @@ fn unsynced_removal_witnessed_by_a_writer_spec_perm_5_2() {
 // received only after the removal's `ts` is not vouched for; nor one received after the removal
 // itself, though before its `ts` (Alice's clock runs ahead, so the removal reaches Carol early).
 #[test]
-fn received_after_the_removal_is_not_vouched_for_spec_perm_5_2() {
+fn received_after_the_removal_is_not_vouched_for() {
     for early in [false, true] {
         let (mut lp, t) = world(3, &[Role::Write, Role::Write]);
         let e = write(&mut lp, 1, t, "x:e.0", 7);
@@ -171,7 +171,7 @@ fn received_after_the_removal_is_not_vouched_for_spec_perm_5_2() {
 // Carol's addendum, so it falls and the edit with it; Dave, a writer who received Carol's addendum
 // before her removal, vouches for the addendum in turn, and the edit is back everywhere.
 #[test]
-fn a_fallen_addendum_is_vouched_for_in_turn_spec_perm_5_2() {
+fn a_fallen_addendum_is_vouched_for_in_turn() {
     let (mut lp, t) = world(4, &[Role::Write, Role::Write, Role::Write]);
     let e = write(&mut lp, 1, t, "x:e.0", 7);
     lp.sync(1, 2).unwrap();
@@ -196,7 +196,7 @@ fn a_fallen_addendum_is_vouched_for_in_turn_spec_perm_5_2() {
 // spec/permissions.md §5.2 (addenda; gives write just before a's key): a reader's addendum vouches for nothing, however it
 // got written.
 #[test]
-fn a_readers_addendum_counts_for_nothing_spec_perm_5_2() {
+fn a_readers_addendum_counts_for_nothing() {
     let (mut lp, t) = world(3, &[Role::Write, Role::Read]);
     let e = write(&mut lp, 1, t, "x:e.0", 7);
     lp.sync(1, 2).unwrap();
@@ -221,7 +221,7 @@ fn a_readers_addendum_counts_for_nothing_spec_perm_5_2() {
 // lists what fits its list bound; the rest it lists in its own addenda, so a kick keeps every
 // edit it received whatever their number.
 #[test]
-fn a_long_frontier_overflows_into_the_removers_addenda_spec_perm_5_1() {
+fn a_long_frontier_overflows_into_the_removers_addenda() {
     let (mut lp, t) = world(3, &[Role::Write, Role::Write]);
     let es: Vec<(String, CommitId)> = (0..6).map(|i| { let a = format!("x:e{i}.0"); let id = write(&mut lp, 1, t, &a, i); (a, id) }).collect();
     lp.sync(1, 0).unwrap();
@@ -244,7 +244,7 @@ fn a_long_frontier_overflows_into_the_removers_addenda_spec_perm_5_1() {
 // spec/permissions.md §5.2 (re-grant): an edit no writer saw is undone at every node that
 // applied the removal; a re-grant makes it valid again everywhere, from the bodies kept.
 #[test]
-fn regrant_restores_what_no_writer_saw_spec_perm_5_2() {
+fn regrant_restores_what_no_writer_saw() {
     let (mut lp, t) = world(3, &[Role::Write, Role::Write]);
     let e = write(&mut lp, 1, t, "x:e.0", 7);
     remove(&mut lp, 0, t, 1);
@@ -335,7 +335,7 @@ fn build_holder() -> (LocalPeer, Tid, Tid, CommitId, CommitId) {
 // writes on a thing it writes, attributed to it: receipt time is unprovable, and it could write
 // that content itself (notes/addenda.md).
 #[test]
-fn lying_writer_vouches_for_a_removed_holders_write_spec_perm_5_2() {
+fn lying_writer_vouches_for_a_removed_holders_write() {
     let (mut lp, n, _, r, e) = holder_world();
     lp.sync(1, 2).unwrap();
     lp.sync(0, 2).unwrap();
@@ -352,7 +352,7 @@ fn lying_writer_vouches_for_a_removed_holders_write_spec_perm_5_2() {
 // one delta keys entries by two commits that are no removal around R's, each listing Bob's write;
 // R's entry vouches for it, wherever it falls among them.
 #[test]
-fn every_entry_of_an_addenda_delta_vouches_spec_perm_5_2() {
+fn every_entry_of_an_addenda_delta_vouches() {
     let (mut lp, n, _, r, e) = holder_world();
     lp.sync(1, 2).unwrap();
     lp.sync(0, 2).unwrap();
@@ -368,7 +368,7 @@ fn every_entry_of_an_addenda_delta_vouches_spec_perm_5_2() {
 // commit: no addendum lists it, and it falls with the removal while its delta, vouched for,
 // stays (what it covered is fetched again, spec/permissions.md §5.2 Compaction snapshot).
 #[test]
-fn a_removed_writers_snapshot_is_not_vouched_for_spec_perm_5_2() {
+fn a_removed_writers_snapshot_is_not_vouched_for() {
     let (mut lp, t) = world(3, &[Role::Write, Role::Write]);
     let e = write(&mut lp, 1, t, "x:e.0", 7);
     let snap = lp.peers[1].engine.snapshot(&t, &ak("x:e.0")).unwrap().unwrap();
@@ -388,7 +388,7 @@ fn a_removed_writers_snapshot_is_not_vouched_for_spec_perm_5_2() {
 // Carol's answer to the removal (an entry at the same key) when he answers: his addendum is a new
 // entry beside hers, counts, and is written once, however many transactions follow.
 #[test]
-fn a_second_writer_answers_beside_the_first_once_spec_perm_5_2() {
+fn a_second_writer_answers_beside_the_first_once() {
     let (mut lp, t) = world(4, &[Role::Write, Role::Write, Role::Write]);
     let e = write(&mut lp, 1, t, "x:e.0", 7);
     lp.sync(1, 2).unwrap();
@@ -423,7 +423,7 @@ fn a_second_writer_answers_beside_the_first_once_spec_perm_5_2() {
 // it alike. Its body, fetched again, then
 // lists Bob's edit, which turns valid.
 #[test]
-fn a_bodiless_addendum_is_judged_by_its_header_spec_perm_5_2() {
+fn a_bodiless_addendum_is_judged_by_its_header() {
     let (mut lp, t) = world(4, &[Role::Write, Role::Admin, Role::Read]);
     let e = write(&mut lp, 1, t, "x:e.0", 7);
     lp.sync(1, 2).unwrap();
@@ -464,7 +464,7 @@ fn a_bodiless_addendum_is_judged_by_its_header_spec_perm_5_2() {
 // spec/permissions.md §5.2 (Addenda): an addendum dropped while invalid lists nothing and judges
 // nothing, kept or forgotten.
 #[test]
-fn an_invalid_addendum_is_forgettable_spec_commits_5() {
+fn an_invalid_addendum_is_forgettable() {
     let (mut lp, t) = world(3, &[Role::Write, Role::Read]);
     let e = write(&mut lp, 1, t, "x:e.0", 7);
     lp.sync(1, 2).unwrap();
@@ -506,7 +506,7 @@ fn removed_writer_writes(n: usize) -> (LocalPeer, Tid, Vec<CommitId>, Census) {
 // notes/test-scale.md Scale: a removed writer's invalid commits leave Alice nothing, the same
 // rows at 3 and 30 of them; a re-grant brings them back from Bob, judged valid.
 #[test]
-fn a_removed_writers_invalid_commits_are_forgotten_spec_commits_5() {
+fn a_removed_writers_invalid_commits_are_forgotten() {
     let (_, _, _, a) = removed_writer_writes(3);
     let (mut lp, t, edits, b) = removed_writer_writes(30);
     let bytes = |c: &Census| c.values().map(|v| v.1).sum::<usize>();
@@ -525,7 +525,7 @@ fn a_removed_writers_invalid_commits_are_forgotten_spec_commits_5() {
 // Alice forgets them; a re-grant still brings them back from Bob, who keeps his own invalid
 // commits (his user is told the write was refused), judged valid at Alice.
 #[test]
-fn a_regrant_after_everyone_judged_them_invalid_brings_them_back_spec_perm_6() {
+fn a_regrant_after_everyone_judged_them_invalid_brings_them_back() {
     let (mut lp, t, edits, _) = removed_writer_writes(3);
     lp.sync(0, 1).unwrap();
     let last = *edits.last().unwrap();
@@ -540,7 +540,7 @@ fn a_regrant_after_everyone_judged_them_invalid_brings_them_back_spec_perm_6() {
 }
 
 /// One of the removed writer's writes in
-/// `a_removed_writers_writes_read_alike_plain_spec_perm_5_2`: its `ts`,
+/// `a_removed_writers_writes_read_alike_plain`: its `ts`,
 /// whether the remover and the witness had it before the removal.
 struct BobWrite {
     ts: osis_base::Ts,
@@ -557,8 +557,8 @@ struct BobWrite {
 // received before it by Alice (her frontier) or Carol (her addendum), whatever the tids.
 #[test]
 #[ignore = "property"]
-fn a_removed_writers_writes_read_alike_plain_spec_perm_5_2() {
-    let cases = osis_base::testenv::run_seeds("apply::tests_addenda::a_removed_writers_writes_read_alike_plain_spec_perm_5_2", &REMOVED_WRITER_SEEDS, false, removed_writer_replay, removed_writers_writes);
+fn a_removed_writers_writes_read_alike_plain() {
+    let cases = osis_base::testenv::run_seeds("apply::tests_addenda::a_removed_writers_writes_read_alike_plain", &REMOVED_WRITER_SEEDS, false, removed_writer_replay, removed_writers_writes);
     assert!((0..3).all(|t| cases.iter().any(|c| c.0 == t)), "every tie case ran: {cases:?}");
     assert!([false, true].iter().all(|r| cases.iter().any(|c| c.1 == *r)), "with and without a re-grant: {cases:?}");
 }
@@ -573,16 +573,16 @@ const REMOVED_WRITER_SEEDS: [u64; 7] = [0, 3, 4, 9, 13, 16, 21];
 /// OSIS_ADDENDA_SEEDS.
 #[test]
 #[ignore = "property"]
-fn a_removed_writers_writes_read_alike_large_spec_perm_5_2() {
+fn a_removed_writers_writes_read_alike_large() {
     let s = osis_base::testenv::Seeds::from_env("OSIS_ADDENDA_START", "OSIS_ADDENDA_SEEDS", osis_base::testenv::large(0..400));
-    s.run("apply::tests_addenda::a_removed_writers_writes_read_alike_large_spec_perm_5_2", removed_writer_replay, removed_writers_writes);
+    s.run("apply::tests_addenda::a_removed_writers_writes_read_alike_large", removed_writer_replay, removed_writers_writes);
 }
 
 fn removed_writer_replay(s: u64) -> String {
-    format!("OSIS_ADDENDA_START={s} OSIS_ADDENDA_SEEDS=1 cargo test -p osis-engine --lib -- --ignored --exact apply::tests_addenda::a_removed_writers_writes_read_alike_large_spec_perm_5_2")
+    format!("OSIS_ADDENDA_START={s} OSIS_ADDENDA_SEEDS=1 cargo test -p osis-engine --lib -- --ignored --exact apply::tests_addenda::a_removed_writers_writes_read_alike_large")
 }
 
-/// One seed of `a_removed_writers_writes_read_alike_plain_spec_perm_5_2`:
+/// One seed of `a_removed_writers_writes_read_alike_plain`:
 /// its tie case, and whether Bob was granted again.
 fn removed_writers_writes(seed: u64) -> (usize, bool) {
     let mut rng = (seed + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
@@ -703,7 +703,7 @@ fn removed_writers_writes(seed: u64) -> (usize, bool) {
 // commit in either order read alike: Bob's write stands by Carol's addendum when she had it, and
 // Bob's own snapshot never stands, whatever the tids (both orders of the tied pair's).
 #[test]
-fn a_compaction_around_a_write_at_its_removals_ts_reads_alike_spec_perm_5_2() {
+fn a_compaction_around_a_write_at_its_removals_ts_reads_alike() {
     for [a, b, c] in [[0, 1, 2], [1, 0, 2]] {
         for bob_compacts in [false, true] {
             let mut lp = LocalPeer::fresh(3, T0);
@@ -779,7 +779,7 @@ fn a_compaction_around_a_write_at_its_removals_ts_reads_alike_spec_perm_5_2() {
 // grant whatever the tids, it is invalid at both though Bob holds write for good; his next
 // write, after the grant, stands.
 #[test]
-fn a_write_at_its_authors_grants_ts_is_before_the_grant_spec_perm_5_2() {
+fn a_write_at_its_authors_grants_ts_is_before_the_grant() {
     for [a, b] in [[0, 1], [1, 0]] {
         let mut lp = LocalPeer::fresh(2, T0);
         lp.sync_all().unwrap();
@@ -824,7 +824,7 @@ fn a_write_at_its_authors_grants_ts_is_before_the_grant_spec_perm_5_2() {
 // of her addendum's `ts`, and Dave, who received it in time, vouches for it: it counts, and Bob's
 // edit with it, at every peer whatever the tids.
 #[test]
-fn an_addendum_at_its_authors_removals_ts_counts_when_vouched_for_spec_perm_5_2() {
+fn an_addendum_at_its_authors_removals_ts_counts_when_vouched_for() {
     for [a, b, c, d] in [[0, 1, 2, 3], [2, 1, 0, 3]] {
         let mut lp = LocalPeer::fresh(4, T0);
         lp.sync_all().unwrap();
@@ -869,7 +869,7 @@ fn an_addendum_at_its_authors_removals_ts_counts_when_vouched_for_spec_perm_5_2(
 // removal is held, so it drops nothing there and nothing becomes forgettable; a remaining
 // writer's snapshot of the same state does drop the body.
 #[test]
-fn a_removed_writers_later_snapshot_drops_nothing_spec_commits_5() {
+fn a_removed_writers_later_snapshot_drops_nothing() {
     let (mut lp, t) = world(3, &[Role::Write, Role::Write]);
     let e = write(&mut lp, 1, t, "x:e.0", 7);
     lp.sync_all().unwrap();
@@ -915,7 +915,7 @@ fn forget_under_own_snapshot(lp: &mut LocalPeer, p: usize, author: usize, t: Tid
 // it still holds, kept history or not, and writes no own cover for them: the common case costs
 // IDs only.
 #[test]
-fn removal_lists_what_it_holds_spec_perm_5_1() {
+fn removal_lists_what_it_holds() {
     for keep in [false, true] {
         let (mut lp, t) = world(3, &[Role::Write, Role::Write]);
         if keep {
@@ -941,7 +941,7 @@ fn removal_lists_what_it_holds_spec_perm_5_1() {
 // Alice's removal of Bob cannot list the forgotten edit; it names her own fresh snapshot, which
 // carries it from her state: it stays everywhere.
 #[test]
-fn own_cover_outlives_another_writers_falling_cover_spec_perm_5_1() {
+fn own_cover_outlives_another_writers_falling_cover() {
     let (mut lp, t) = world(4, &[Role::Write, Role::Admin, Role::Write]);
     let e = write(&mut lp, 1, t, "x:e.0", 7);
     lp.sync(1, 3).unwrap();
@@ -978,7 +978,7 @@ fn own_cover_outlives_another_writers_falling_cover_spec_perm_5_1() {
 // lists the removal (it applies) and neither snapshot. The own cover counts all the same as the
 // removal's word, so Bob's edit it alone carries stays; the earlier snapshot falls.
 #[test]
-fn own_cover_stands_with_its_removal_spec_perm_5_1() {
+fn own_cover_stands_with_its_removal() {
     let (mut lp, t) = world(3, &[Role::Write, Role::Admin]);
     let a = ak("x:e.0");
     write(&mut lp, 1, t, "x:e.0", 7);
@@ -1006,7 +1006,7 @@ fn own_cover_stands_with_its_removal_spec_perm_5_1() {
 // Carol, never holding the removal, removes Alice: the removal falls, its own cover with it, and
 // Dave and Carol read the edit from Dave's copy, Bob gone.
 #[test]
-fn a_voided_removal_leaves_holders_as_they_were_spec_perm_5_1() {
+fn a_voided_removal_leaves_holders_as_they_were() {
     let (mut lp, t) = world(4, &[Role::Write, Role::Admin, Role::Write]);
     let a = ak("x:e.0");
     let e = write(&mut lp, 1, t, "x:e.0", 7);
@@ -1048,7 +1048,7 @@ fn a_voided_removal_leaves_holders_as_they_were_spec_perm_5_1() {
 // (their keep bound is still ahead), and Carol's undo of her write made after it brings Bob's edit
 // back from that cover everywhere.
 #[test]
-fn undo_across_a_removal_on_kept_history_spec_commits_7() {
+fn undo_across_a_removal_on_kept_history() {
     for forgot in [false, true] {
         let (mut lp, t) = world(3, &[Role::Write, Role::Admin]);
         let a = ak("x:e.0");
@@ -1098,7 +1098,7 @@ fn new_bytes(lp: &mut LocalPeer, peer: usize, c: &CommitId, known: &std::collect
 // aspect. A chunked large value's own cover links the value's pieces, which every holder already
 // has, so it adds its commit and no piece, however large the value.
 #[test]
-fn own_cover_cost_counts_spec_perm_5_1() {
+fn own_cover_cost_counts() {
     // a 1 MiB value, then a one-byte edit of it: the edit reuses all but the changed chunk
     for forget in [false, true] {
         let (mut lp, t) = world(2, &[Role::Write]);
@@ -1165,7 +1165,7 @@ fn own_cover_cost_counts_spec_perm_5_1() {
 // holding the removal, removes Alice: the own cover falls, and Dave's snapshot still carries the
 // edit at Dave and Carol.
 #[test]
-fn purge_on_replace_keeps_what_an_own_cover_covers_spec_perm_5_1() {
+fn purge_on_replace_keeps_what_an_own_cover_covers() {
     for ahead in [true, false] {
         let (mut lp, t) = world(4, &[Role::Write, Role::Admin, Role::Write]);
         let a = ak("x:e.0");
@@ -1218,7 +1218,7 @@ fn purge_on_replace_keeps_what_an_own_cover_covers_spec_perm_5_1() {
 // Carol writes her addendum then, by the state rule (answering once, as Carol applied the removal
 // without the role, loses the edit), and the edit stands at every node.
 #[test]
-fn a_witness_granted_write_after_the_removal_writes_its_addendum_then_spec_perm_5_2() {
+fn a_witness_granted_write_after_the_removal_writes_its_addendum_then() {
     let (mut lp, t) = world(3, &[Role::Write, Role::Read]);
     let e = write(&mut lp, 1, t, "x:e.0", 7);
     lp.sync(1, 2).unwrap();
@@ -1253,7 +1253,7 @@ fn lower_to(lp: &mut LocalPeer, t: Tid, to: Option<Role>) -> CommitId {
 // to write, without it. Carol, an admin who received it, writes her addendum by the state rule
 // and it keeps Bob's write at every node; Dave, a writer who received it too, owes none.
 #[test]
-fn admin_only_content_is_kept_by_an_admin_witness_spec_perm_5_2() {
+fn admin_only_content_is_kept_by_an_admin_witness() {
     for to in [None, Some(Role::Write)] {
         let (mut lp, t) = world(4, &[Role::Admin, Role::Admin, Role::Write]);
         let e = write(&mut lp, 1, t, "x:p^.0", 7);
@@ -1277,7 +1277,7 @@ fn admin_only_content_is_kept_by_an_admin_witness_spec_perm_5_2() {
 // delta needs admin): as above, but only Dave, a writer, received Bob's admin-only write; his
 // addendum listing it (written by hand: the state rule writes none) keeps nothing.
 #[test]
-fn admin_only_content_is_not_kept_by_a_writers_addendum_spec_perm_5_2() {
+fn admin_only_content_is_not_kept_by_a_writers_addendum() {
     let (mut lp, t) = world(4, &[Role::Admin, Role::Admin, Role::Write]);
     for p in &mut lp.peers {
         p.engine.write_addenda(false);
@@ -1305,7 +1305,7 @@ fn admin_only_content_is_not_kept_by_a_writers_addendum_spec_perm_5_2() {
 // removal with no candidate; once the creation arrives the edit applies, received before the
 // removal, and she writes her addendum on t2 then.
 #[test]
-fn an_edit_received_in_time_that_applies_late_is_vouched_for_spec_perm_5_2() {
+fn an_edit_received_in_time_that_applies_late_is_vouched_for() {
     let (mut lp, t) = world(3, &[Role::Write, Role::Write]);
     let mut m = Mutation::new();
     let t2 = lp.peers[1].engine.new_thing(&mut m, t);
@@ -1336,7 +1336,7 @@ fn an_edit_received_in_time_that_applies_late_is_vouched_for_spec_perm_5_2() {
 // catches up both apply in one round, the edit as plain content moving nothing else. Received
 // before the removal, it is a candidate there and then: Carol vouches for it and it stands.
 #[test]
-fn an_edit_applying_in_its_removals_round_is_vouched_for_spec_perm_5_2() {
+fn an_edit_applying_in_its_removals_round_is_vouched_for() {
     use crate::apply::{Ingested, Reason};
     let (mut lp, t) = world(3, &[Role::Write, Role::Write]);
     let ahead = 2 * osis_base::format::MAX_DRIFT_MS;
@@ -1367,7 +1367,7 @@ fn an_edit_applying_in_its_removals_round_is_vouched_for_spec_perm_5_2() {
 // is outside her node closure and the addendum owed there waits; her addendum on t makes the
 // strong count again and brings t2 back in, and she writes the one on t2 in the same transaction.
 #[test]
-fn a_thing_an_addendum_brings_into_the_closure_gets_its_addendum_then_spec_perm_5_2() {
+fn a_thing_an_addendum_brings_into_the_closure_gets_its_addendum_then() {
     let (mut lp, t) = world(3, &[Role::Write, Role::Write]);
     let (t2, _) = lp.peers[1].engine.create_with_admin(&t).unwrap();
     lp.advance(1000);
@@ -1391,7 +1391,7 @@ fn a_thing_an_addendum_brings_into_the_closure_gets_its_addendum_then_spec_perm_
 // removal and Bob's edit but writes nothing (writing off); after a restart, her next transaction
 // writes the addendum she owes, and the edit stands at every node.
 #[test]
-fn an_addendum_owed_across_a_restart_is_written_spec_perm_5_2() {
+fn an_addendum_owed_across_a_restart_is_written() {
     let (mut lp, t) = world(3, &[Role::Write, Role::Write]);
     let e = write(&mut lp, 1, t, "x:e.0", 7);
     lp.sync(1, 2).unwrap();
@@ -1444,7 +1444,7 @@ fn elsewhere_cost(n: usize) -> (u64, u64) {
 // standing in the walk, a commit before it, this node's roles), so another party's role change
 // in its component judges it not and scans none of the removed node's commits.
 #[test]
-fn a_role_change_elsewhere_rescans_no_candidates_spec_perm_5_2() {
+fn a_role_change_elsewhere_rescans_no_candidates() {
     let (small, big) = (elsewhere_cost(5), elsewhere_cost(50));
     println!("addenda: (judged, commits scanned) by a role change elsewhere: {small:?} at n = 5, {big:?} at n = 50");
     assert_eq!((small, big), ((0, 0), (0, 0)));
@@ -1507,7 +1507,7 @@ fn answered_removals_hold_no_role_rows() {
 // judges a part). R1 then reaches her, ordered before R, and she owes nothing more. e stands at
 // every node.
 #[test]
-fn a_cut_of_the_stated_path_owes_an_addendum_whatever_another_path_gives_spec_perm_5_2() {
+fn a_cut_of_the_stated_path_owes_an_addendum_whatever_another_path_gives() {
     let (mut lp, t) = world(4, &[Role::Write, Role::Write, Role::Admin]);
     let (bob, dave) = (lp.peers[1].engine.tid(), lp.peers[3].engine.tid());
     let mut m = Mutation::new();
@@ -1555,7 +1555,7 @@ fn a_cut_of_the_stated_path_owes_an_addendum_whatever_another_path_gives_spec_pe
 // Yan falls below write at R, and Carol owes an addendum for e, though R1 names neither X nor
 // Alice and Yan is filed nowhere. e stands at every node.
 #[test]
-fn a_late_removal_of_a_members_other_holder_makes_an_addendum_owed_spec_perm_5_2() {
+fn a_late_removal_of_a_members_other_holder_makes_an_addendum_owed() {
     let (mut lp, t) = world(4, &[Role::Read, Role::Write, Role::Admin]);
     let yan = lp.peers[1].engine.tid();
     let mut holders = Vec::new();
@@ -1616,7 +1616,7 @@ fn a_late_removal_of_a_members_other_holder_makes_an_addendum_owed_spec_perm_5_2
 // the transaction that applies it at Alice, the scope of lowering Bob on `t` holds `u`, which
 // no other route reaches (the walk is read only once it holds what the transaction applied).
 #[test]
-fn a_lowerings_scope_holds_what_a_commit_just_applied_writes_spec_perm_5_1() {
+fn a_lowerings_scope_holds_what_a_commit_just_applied_writes() {
     let (mut lp, t) = world(2, &[Role::Write]);
     let (alice, bob) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid());
     let mut m = Mutation::new();

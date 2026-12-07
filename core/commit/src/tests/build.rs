@@ -101,7 +101,7 @@ fn build_role_commit_and_refusals() {
 // `created.0` is inline, whatever its size (a reader resolves a linked list by that record): too
 // large to be inline, it is refused; another thing's creation goes by link as any.
 #[test]
-fn a_signers_creation_keeps_its_aspect_list_inline_spec_wire_4() {
+fn a_signers_creation_keeps_its_aspect_list_inline() {
     for (on, refused) in [(t(1), true), (t(9), false)] {
         let mut b = content(2000);
         let mut a = AspectWrite::new(on, Ak::new("created.0").unwrap(), 1, 2, register_delta(t(1), ts(1_000_000), 1, "r"));
@@ -183,7 +183,7 @@ fn list_over_the_bound_refused_at_the_signer() {
 // so another commit naming its tree resolves nothing: a node holds a commit's lists only as its signer
 // delivered them, never one shared list per small commit (each would hold it whole again)
 #[test]
-fn a_linked_list_serves_its_own_commit_only_spec_wire_4() {
+fn a_linked_list_serves_its_own_commit_only() {
     let mut b = role();
     b.frontier = Some(big_frontier());
     let mut sink = MemoryBlobs::default();
@@ -389,7 +389,7 @@ impl osis_crdt::View for Wide {
 // not and is refused. A small blob bound and page parameters stand in for the format's (65
 // fields, MAX_BLOB / 64 each).
 #[test]
-fn wide_struct_delta_fits_spec_commits_1() {
+fn wide_struct_delta_fits() {
     use osis_crdt::{MemoryPages, PageParams};
     let at = ts(1_000_000);
     let max_blob = 64 << 10;
@@ -417,7 +417,7 @@ fn wide_struct_delta_fits_spec_commits_1() {
 // spec/commits.md §2: a relay-only commit's deltas never page, so one linking a page is bad
 // input whatever pages its reader holds (no one holds a relay-only commit's blobs).
 #[test]
-fn relay_only_delta_never_pages_spec_commits_2() {
+fn relay_only_delta_never_pages() {
     use osis_crdt::{MemoryPages, PageParams, Snapshot};
     let at = ts(1_000_000);
     let v = Value::Map((0..65).map(|i| (Value::Int(i), Value::Str("w".repeat(1000)))).collect());

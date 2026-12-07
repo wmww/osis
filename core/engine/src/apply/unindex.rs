@@ -278,7 +278,7 @@ mod tests {
     // are void at the node they reach. Forgotten, each takes its `void` row with it: the
     // persisted index opens as a rebuild computes it.
     #[test]
-    fn forgotten_void_commit_leaves_no_void_row_spec_commits_4() {
+    fn forgotten_void_commit_leaves_no_void_row() {
         let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
         let me = lp.peers[0].engine.tid();
         let mut m = Mutation::new();
@@ -313,7 +313,7 @@ mod tests {
     // spec/commits.md §6: an HLC ahead of the clock (a peer's fast clock read, here the clock set
     // back) has passed a short expiry: the write goes through, expiring just after its `ts`.
     #[test]
-    fn short_expiry_behind_hlc_is_raised_spec_commits_6() {
+    fn short_expiry_behind_hlc_is_raised() {
         let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
         let e = &mut lp.peers[0].engine;
         let me = e.tid();
@@ -341,7 +341,7 @@ mod tests {
     // commit's live part on another aspect stays held, and goes at its expiry, nothing of it held
     // (spec/crdt.md §4.7).
     #[test]
-    fn memory_purge_on_replace_drops_the_replaced_part_spec_commits_5() {
+    fn memory_purge_on_replace_drops_the_replaced_part() {
         let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
         let e = &mut lp.peers[0].engine;
         let me = e.tid();

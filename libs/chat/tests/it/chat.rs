@@ -40,7 +40,7 @@ fn shown(db: &Osis, c: Tid, id: CommitId) -> (String, bool) {
 // editing is off, the retain default) and its holder's strong; dependent, minted with its holder, until its
 // first grant gives it its keys; this account its admin.
 #[test]
-fn create_is_one_whole_commit_spec_commits_2() {
+fn create_is_one_whole_commit() {
     let db = node(1, &clock());
     let day = std::time::Duration::from_secs(86_400);
     let n = commits(&db);
@@ -69,7 +69,7 @@ fn create_is_one_whole_commit_spec_commits_2() {
 // newest text, marked edited; by default (`EditMode::Purge`) the old text is purged in the same
 // commit, under `Keep` it stays as a version; with editing off the edit is `Invalid`.
 #[test]
-fn edit_modes_spec_permissions_5_2() {
+fn edit_modes() {
     let db = node(1, &clock());
     for mode in [Some(EditMode::Purge), Some(EditMode::Keep), None] {
         let c = create(&db, &Options { edit: mode.clone(), ..Options::default() }, db.node()).unwrap();
@@ -100,7 +100,7 @@ fn edit_modes_spec_permissions_5_2() {
 // and the old text stays; where it does (author or admin), the old text goes. Bob's node is
 // Alice's chat's writer, commits carried by hand.
 #[test]
-fn edit_is_own_and_purges_as_the_set_lets_spec_permissions_6() {
+fn edit_is_own_and_purges_as_the_set_lets() {
     let c0 = clock();
     let (alice, bob) = (node(1, &c0), node(2, &c0));
     deliver(&bob, &alice);
@@ -198,7 +198,7 @@ fn texts(db: &Osis, c: Tid) -> Vec<String> {
 // by the link and syncs both ways with the admin through that node alone, the two never meeting.
 #[test]
 #[ignore = "issues/deprecated-terms.md: the relay host enters by locators, which find no holder to answer"]
-fn a_member_joins_and_syncs_through_a_relay_holding_from_its_node_root_spec_sync_set_2() {
+fn a_member_joins_and_syncs_through_a_relay_holding_from_its_node_root() {
     let c0 = clock();
     let net = ManualNet::new(c0.clone());
     let host = on(&net, 30, &c0);

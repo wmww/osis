@@ -894,7 +894,7 @@ mod tests {
 
     // spec/sync-transport.md §2 (port 4040 when absent, an IPv6 address in brackets), length cap
     #[test]
-    fn url_forms_spec_sync_10() {
+    fn url_forms() {
         assert_eq!(host_port("quic://example.org:4433").unwrap(), "example.org:4433");
         assert_eq!(host_port("quic://[::1]:4433").unwrap(), "[::1]:4433");
         assert!(host_port("quic://::1:4433").is_err());

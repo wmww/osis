@@ -107,7 +107,7 @@ fn detected(lp: &LocalPeer, i: usize) -> Vec<(Tid, Tid, bool)> {
 // told); one that got the backdated removal first stays with it, warned the same way, with no
 // side recorded (No order).
 #[test]
-fn backdated_removal_loses_where_the_honest_one_was_first_spec_permissions_5_1() {
+fn backdated_removal_loses_where_the_honest_one_was_first() {
     let mut f = fight(4);
     let (w, r) = (f.w.clone(), f.r.clone());
     // peer 2: b's removal first, then a's backdated one
@@ -142,7 +142,7 @@ fn backdated_removal_loses_where_the_honest_one_was_first_spec_permissions_5_1()
 // choice survives a restart as the default does. A node on neither side of a fight reads the
 // things the fight cannot reach alike whichever side it takes, and switching does not touch them.
 #[test]
-fn choose_switches_sides_and_persists_spec_permissions_5_1() {
+fn choose_switches_sides_and_persists() {
     let mut f = fight(3);
     let (w, r) = (f.w.clone(), f.r.clone());
     let c = f.lp.peers[2].engine.tid();
@@ -181,7 +181,7 @@ fn choose_switches_sides_and_persists_spec_permissions_5_1() {
 // comes again. `a` writes, ordered between the two removals; peer 2, on b's side by default, drops the write, then takes a's side; peer 3 stood there
 // from the start.
 #[test]
-fn late_choice_brings_back_what_the_default_dropped_spec_permissions_5_1() {
+fn late_choice_brings_back_what_the_default_dropped() {
     let mut f = fight(4);
     let (w, r) = (f.w.clone(), f.r.clone());
     let mut m = osis_engine::Mutation::new();
@@ -213,7 +213,7 @@ fn late_choice_brings_back_what_the_default_dropped_spec_permissions_5_1() {
 // Fails where a node keeps the other side's writes beyond the contested one (a dropped seed
 // giving), drops the contested write, or switching fetches nothing.
 #[test]
-fn of_the_other_side_only_the_contested_write_is_kept_and_switching_fetches_the_rest_spec_permissions_5_1() {
+fn of_the_other_side_only_the_contested_write_is_kept_and_switching_fetches_the_rest() {
     let mut f = fight(4);
     let (w, r) = (f.w.clone(), f.r.clone());
     let k = f.lp.peers[3].engine.tid();
@@ -250,7 +250,7 @@ fn of_the_other_side_only_the_contested_write_is_kept_and_switching_fetches_the_
 // applies only while g is held. g gives with it and is not let go: letting it go would leave k removed live and back
 // at a reopen. Fails where `gives` judges g alone.
 #[test]
-fn a_creation_a_kept_removal_waits_for_is_kept_spec_permissions_5_1() {
+fn a_creation_a_kept_removal_waits_for_is_kept() {
     let mut f = fight(5);
     let (w, r) = (f.w.clone(), f.r.clone());
     let k = f.lp.peers[4].engine.tid();
@@ -281,7 +281,7 @@ fn a_creation_a_kept_removal_waits_for_is_kept_spec_permissions_5_1() {
 // never held g: waiting for g's entry, as a reopen reads it. Fails where the commits reading
 // through what goes are not read again.
 #[test]
-fn letting_go_a_creation_rereads_what_waits_for_it_spec_permissions_5_1() {
+fn letting_go_a_creation_rereads_what_waits_for_it() {
     let mut f = fight(5);
     let (w, r) = (f.w.clone(), f.r.clone());
     let k = f.lp.peers[4].engine.tid();
@@ -308,7 +308,7 @@ fn letting_go_a_creation_rereads_what_waits_for_it_spec_permissions_5_1() {
 // `b` waiting at peer 2 on an entry only `a` holds; `b`'s removal of `a` (stamped earlier)
 // applies there; `a` then releases the entry: peer 2 keeps `b`.
 #[test]
-fn planted_removal_counts_from_when_it_applies_spec_permissions_5_1() {
+fn planted_removal_counts_from_when_it_applies() {
     let (mut lp, ps) = people(3);
     let (a, b, c) = (ps[0], ps[1], ps[2]);
     let t = crate::flows::actor_of(&mut lp, 2, c);
@@ -342,7 +342,7 @@ fn planted_removal_counts_from_when_it_applies_spec_permissions_5_1() {
 // then L (peer 4) write, which W alone receives; H removes X. At W, which held both grants before
 // the removal: K's, listed, stands, and L's, unlisted, falls, as at H.
 #[test]
-fn a_removed_partys_grant_the_removal_does_not_list_falls_where_it_was_held_spec_perm_5_1() {
+fn a_removed_partys_grant_the_removal_does_not_list_falls_where_it_was_held() {
     let (mut lp, ps) = people(5);
     let (h, x, w, k, l) = (ps[0], ps[1], ps[2], ps[3], ps[4]);
     let t = thing_of(&mut lp, 0, h);
@@ -379,7 +379,7 @@ fn a_removed_partys_grant_the_removal_does_not_list_falls_where_it_was_held_spec
 // while invalid (nothing left to fetch), or where a record arriving again counts as new (a strong
 // reaching a thing whose record its transaction brought pulls nothing anew).
 #[test]
-fn a_thing_released_while_its_minting_was_invalid_comes_back_whole_with_the_side_taken_spec_sync_set_3() {
+fn a_thing_released_while_its_minting_was_invalid_comes_back_whole_with_the_side_taken() {
     use crate::common::{ak, s, REG};
     let mut f = fight(4);
     let (w, r) = (f.w.clone(), f.r.clone());
@@ -425,7 +425,7 @@ fn a_thing_released_while_its_minting_was_invalid_comes_back_whole_with_the_side
 // commit held nothing of, W's record counted learned with the strong, and nothing pulls D again)
 // or where W's record in the minting's late part counts as learned.
 #[test]
-fn content_dropped_as_not_carried_comes_back_with_a_minting_valid_again_spec_sync_judgement_3() {
+fn content_dropped_as_not_carried_comes_back_with_a_minting_valid_again() {
     use crate::common::{ak, s, REG, TAGS};
     let mut f = fight(4);
     let (w, r, t, a) = (f.w.clone(), f.r.clone(), f.t, f.a);

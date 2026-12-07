@@ -172,7 +172,7 @@ fn punch_in(mut w: World, a: MemUdp, b: MemUdp, b_at: &str, seen: &str) -> (bool
 // its stream does not end that connection (the caller would see a dial that failed): it stays
 // relayed and carries the session.
 #[test]
-fn punch_before_stream_open_stays_relayed_spec_sync_10() {
+fn punch_before_stream_open_stays_relayed() {
     let mut w = world(0, anyone());
     let b = host(&w.net, "10.0.0.2", "203.0.113.2", Some(Nat::CONE));
     let lb = listen_via(&mut w, b, "10.0.0.2", 2);
@@ -199,7 +199,7 @@ fn punch_before_stream_open_stays_relayed_spec_sync_10() {
 // punched pair; relayed where a mapping depends on the remote (address-dependent, symmetric) or
 // where only the target could open a path (the target never dials back).
 #[test]
-fn punch_by_nat_type_spec_sync_10() {
+fn punch_by_nat_type() {
     let full = Nat { mapping: Dep::Endpoint, filtering: Dep::Endpoint };
     let restricted = Nat { mapping: Dep::Endpoint, filtering: Dep::Address };
     let cases: &[(Option<Nat>, Option<Nat>, bool)] = &[
@@ -231,9 +231,9 @@ fn punch_by_nat_type_spec_sync_10() {
 // spec/sync-transport.md §3 (hole punching): a relayed connection makes the target send one punch
 // datagram to the dialer's address, and none to an address the dialer may not have it punch:
 // here a dialer at a private address seen through a global relay (as one that lied in the
-// exchange), which stays relayed. Which addresses: `punchable_addresses_spec_sync_10`.
+// exchange), which stays relayed. Which addresses: `punchable_addresses`.
 #[test]
-fn one_punch_and_none_to_a_refused_address_spec_sync_10() {
+fn one_punch_and_none_to_a_refused_address() {
     let (_, sent) = punch_counted(0, Some(Nat::CONE), Some(Nat::CONE));
     assert_eq!(sent, 1, "one datagram per relayed connection");
     let mut w = world(0, anyone());
@@ -257,7 +257,7 @@ fn one_punch_and_none_to_a_refused_address_spec_sync_10() {
 // spec/sync-transport.md §3 (hole punching): a punch or a direct dial goes only to a unicast address with
 // a port, global unless the relay is not.
 #[test]
-fn punchable_addresses_spec_sync_10() {
+fn punchable_addresses() {
     let global = sa("198.51.100.1:4040");
     for (to, via, want) in [
         ("203.0.113.1:5000", global, true),
@@ -289,7 +289,7 @@ fn punchable_addresses_spec_sync_10() {
 // spec/sync-transport.md §3: `nat::punch_opens`, the rule the sims apply, is what the packet machine does
 // for every mapping and filtering on either side, not only the table above.
 #[test]
-fn punch_rule_matches_the_packet_machine_spec_sync_10() {
+fn punch_rule_matches_the_packet_machine() {
     let deps = [Dep::Endpoint, Dep::Address, Dep::AddressPort];
     let kinds: Vec<Option<Nat>> = std::iter::once(None).chain(deps.iter().flat_map(|m| deps.iter().map(|f| Some(Nat { mapping: *m, filtering: *f })))).collect();
     for na in &kinds {
@@ -304,7 +304,7 @@ fn punch_rule_matches_the_packet_machine_spec_sync_10() {
 // address, so the punch stays on the LAN and goes direct whatever the NAT does (what
 // `osis_sim::reach` models as `Route::Punch` for a relay on a segment).
 #[test]
-fn punch_over_a_relay_on_the_pairs_lan_is_direct_spec_sync_10() {
+fn punch_over_a_relay_on_the_pairs_lan_is_direct() {
     let deps = [Dep::Endpoint, Dep::Address, Dep::AddressPort];
     for nat in deps.iter().flat_map(|m| deps.iter().map(|f| Nat { mapping: *m, filtering: *f })) {
         let public = ip("203.0.113.9");
@@ -323,7 +323,7 @@ fn punch_over_a_relay_on_the_pairs_lan_is_direct_spec_sync_10() {
 // spec/sync-transport.md §1 (node key check): direct socket addresses in the URL are dialed as they are; the key is pinned
 // (another key: KeyMismatch); nothing listening there and no relay: Unreachable.
 #[test]
-fn direct_items_spec_sync_10() {
+fn direct_items() {
     let mut w = world(0, anyone());
     let b = P2p::new(host(&w.net, "192.0.2.7", "", None));
     let lb = w.sched.block_on(async move { b.listen(ListenConfig { url: "peer://192.0.2.7:7000".into(), secret: secret(3) }).await.unwrap() }).unwrap();
@@ -350,7 +350,7 @@ fn direct_items_spec_sync_10() {
 // forwarded stream) and the target sees the dialer's key, fresh per dial; a key nobody registered
 // is unreachable. Both ends rank it relayed (§1 (route rank)).
 #[test]
-fn relayed_keys_spec_sync_10() {
+fn relayed_keys() {
     let mut w = world(0, anyone());
     let b = host(&w.net, "10.0.0.2", "203.0.113.2", Some(Nat::SYMMETRIC));
     let mut lb = listen_via(&mut w, b, "10.0.0.2", 2);
@@ -379,7 +379,7 @@ fn relayed_keys_spec_sync_10() {
 // keeps its socket and the connections it took, and registers at its relay under the new key:
 // a dial through the relay reaches it under the new key, none under the old.
 #[test]
-fn a_relayed_listener_relistens_under_a_new_key_spec_sync_transport_5() {
+fn a_relayed_listener_relistens_under_a_new_key() {
     let mut w = world(0, anyone());
     let b = host(&w.net, "10.0.0.2", "203.0.113.2", Some(Nat::SYMMETRIC));
     let mut lb = listen_via(&mut w, b, "10.0.0.2", 2);
@@ -424,7 +424,7 @@ fn a_relayed_listener_relistens_under_a_new_key_spec_sync_transport_5() {
 // spec/sync-transport.md §5 (Key change), §3 (relays): listening again ends the old key's
 // registrations: after 10n relistens as many tasks wait (target and relay alike) as after n.
 #[test]
-fn relistens_leave_no_registrations_behind_spec_sync_transport_5() {
+fn relistens_leave_no_registrations_behind() {
     fn tasks_after(n: u8) -> usize {
         let mut w = world(0, anyone());
         let b = host(&w.net, "10.0.0.2", "203.0.113.2", Some(Nat::SYMMETRIC));
@@ -491,7 +491,7 @@ fn relay_dial_grants_relay_no_streams() {
 // forwarding the stream to another node Z (registered at an honest relay) cannot pass Z off as
 // K: the dialer pins K end to end and gets KeyMismatch.
 #[test]
-fn relay_cannot_impersonate_spec_sync_10() {
+fn relay_cannot_impersonate() {
     let mut w = world(0, anyone());
     let relay = w.relay.clone();
     let z = host(&w.net, "192.0.2.3", "", None);
@@ -577,7 +577,7 @@ fn wire_addr(a: SocketAddr) -> Vec<u8> {
 // never the target's; the target gets a stream starting with the byte 2, never the dialer's
 // address; then bytes pass unchanged both ways, ends included. Unknown key: 2. A key the relay does not allow: 1.
 #[test]
-fn relay_wire_spec_sync_10() {
+fn relay_wire() {
     let allowed = secret(2).public_key();
     let mut w = world(0, RelayConfig::new(Arc::new(move |k| *k == allowed)));
     let relay = w.relay.clone();
@@ -620,7 +620,7 @@ fn relay_wire_spec_sync_10() {
 // spec/sync-transport.md §3 (relaying): a newer registration of a key replaces the older one,
 // and the older one's end leaves it: a dial then reaches the newer.
 #[test]
-fn a_replaced_registration_ending_leaves_the_newer_spec_sync_10() {
+fn a_replaced_registration_ending_leaves_the_newer() {
     let mut w = world(0, anyone());
     let relay = w.relay.clone();
     let b = host(&w.net, "192.0.2.2", "", None);
@@ -650,7 +650,7 @@ fn a_replaced_registration_ending_leaves_the_newer_spec_sync_10() {
 // spec/sync-transport.md §3 (relaying): relay limits: forwarding is held to the per-source rate (virtual time), and
 // past the connection cap the source holding the most gives one up, else the newcomer is refused.
 #[test]
-fn relay_limits_spec_sync_10() {
+fn relay_limits() {
     let mut cfg = anyone();
     cfg.rate = 10_000;
     cfg.max_conns = 3;
@@ -697,7 +697,7 @@ fn relay_limits_spec_sync_10() {
 // spec/sync-transport.md §3: a listener whose relay refuses its key stays unregistered (no observed
 // address) and retries with backoff; dials through that relay find nobody.
 #[test]
-fn registration_refused_spec_sync_10() {
+fn registration_refused() {
     let mut w = world(0, RelayConfig::new(Arc::new(|_| false)));
     w.sched.set_max_steps(200);
     let b = host(&w.net, "192.0.2.2", "", None);
@@ -825,7 +825,7 @@ async fn session<C: Connection>(c: &C) -> Result<(), Error> {
 // key pinned.
 #[test]
 #[ignore = "by hand: real sockets"]
-fn quic_relay_loopback_spec_sync_10() {
+fn quic_relay_loopback() {
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
     rt.block_on(async {
         let (r, _lr, relay) = quic_relay(anyone(), "127.0.0.1:0", 1).await;
@@ -856,7 +856,7 @@ fn quic_relay_loopback_spec_sync_10() {
 // goes on and a new dial still connects.
 #[test]
 #[ignore = "by hand: real sockets"]
-fn quic_relay_unread_sessions_spec_sync_10() {
+fn quic_relay_unread_sessions() {
     const UNREAD: usize = 6;
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
     rt.block_on(async {
@@ -935,7 +935,7 @@ async fn raw_dials(m: &MemUdp, relay: &Relay, key: [u8; 32], n: usize) -> (Vec<u
 // the target ends the oldest it has not handed to `accept` past MAX_FORWARDED, so an honest
 // dial after a flood of silent ones still connects, and the oldest silent ones see their end.
 #[test]
-fn silent_dials_do_not_block_spec_sync_10() {
+fn silent_dials_do_not_block() {
     let mut w = world(0, anyone());
     let b = host(&w.net, "10.0.0.2", "203.0.113.2", Some(Nat::SYMMETRIC));
     let lb = listen_via(&mut w, b, "10.0.0.2", 2);
@@ -965,7 +965,7 @@ fn silent_dials_do_not_block_spec_sync_10() {
 // dial it cannot open a stream for at once is answered busy (3). A registration that accepts no
 // streams fills after REG_STREAMS dials.
 #[test]
-fn relay_busy_spec_sync_10() {
+fn relay_busy() {
     let mut w = world(0, anyone());
     let b = host(&w.net, "192.0.2.2", "", None);
     let m = host(&w.net, "192.0.2.66", "", None);
@@ -988,7 +988,7 @@ fn relay_busy_spec_sync_10() {
 // to, an unspecified IP standing for the routes' local addresses of the families it serves,
 // then its relays; local, loopback and carrier-NAT addresses are not listed.
 #[test]
-fn peer_url_items_global_addresses_spec_sync_10() {
+fn peer_url_items_global_addresses() {
     use osis_transport::p2p::peer_url_items;
     let relay = Relay { key: [7; 32], addr: sa("192.0.2.1:4040") }.item();
     let routes = [ip("192.168.1.5"), ip("2001:db8::5")];
@@ -1005,7 +1005,7 @@ fn peer_url_items_global_addresses_spec_sync_10() {
 // spec/sync-transport.md §3 (relaying): a key the relay stops allowing loses its registration at its next
 // dial (answered as unknown) or when the relay rechecks.
 #[test]
-fn allow_rechecked_spec_sync_10() {
+fn allow_rechecked() {
     use std::sync::atomic::{AtomicBool, Ordering};
     let ok = Arc::new(AtomicBool::new(true));
     let o2 = ok.clone();
@@ -1032,7 +1032,7 @@ fn allow_rechecked_spec_sync_10() {
 // endpoint answers a punch with nothing and still accepts connections after it.
 #[test]
 #[ignore = "by hand: real sockets"]
-fn quic_punch_is_one_unanswered_datagram_spec_sync_10() {
+fn quic_punch_is_one_unanswered_datagram() {
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
     rt.block_on(async {
         let raw = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -1057,7 +1057,7 @@ fn quic_punch_is_one_unanswered_datagram_spec_sync_10() {
 // relay reaches it.
 #[test]
 #[ignore = "by hand: real sockets"]
-fn quic_relay_dual_stack_spec_sync_10() {
+fn quic_relay_dual_stack() {
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
     rt.block_on(async {
         let mut relays = Vec::new();
@@ -1088,7 +1088,7 @@ fn quic_relay_dual_stack_spec_sync_10() {
 // connects.
 #[test]
 #[ignore = "by hand: real sockets"]
-fn quic_dial_mixed_families_spec_sync_10() {
+fn quic_dial_mixed_families() {
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
     rt.block_on(async {
         let other = P2p::new(QuicUdp::new());
@@ -1136,7 +1136,7 @@ fn peer_addr(items: &[String], s: u8) -> Address {
 // spec/sync-transport.md §3: a dial with no route fails, whoever listens with the key: an empty URL, an
 // address the dialer cannot reach (another NAT's inside), a relay the target is not at.
 #[test]
-fn peer_no_route_fails_spec_sync_10() {
+fn peer_no_route_fails() {
     let mut w = world(0, anyone());
     let b = P2p::new(host(&w.net, "10.0.0.2", B_PUBLIC, Some(Nat::SYMMETRIC)));
     let lb = listen_at(&mut w, b, "peer://10.0.0.2:7000".into(), 2);
@@ -1153,7 +1153,7 @@ fn peer_no_route_fails_spec_sync_10() {
 // direct item; a relay the target registered at, with no direct item; two hosts behind one NAT
 // at their LAN addresses.
 #[test]
-fn peer_routes_connect_spec_sync_10() {
+fn peer_routes_connect() {
     for case in ["direct", "relay", "lan"] {
         let mut w = world(0, anyone());
         let item = w.relay.item();
@@ -1178,7 +1178,7 @@ fn peer_routes_connect_spec_sync_10() {
 // `osis` (rank 1), and both ends see the same choice; a relay dial to a LAN listener fails.
 #[test]
 #[ignore = "by hand: real sockets"]
-fn quic_session_protocol_ranks_alike_spec_sync_10() {
+fn quic_session_protocol_ranks_alike() {
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
     rt.block_on(async {
         let u = QuicUdp::new();
@@ -1199,7 +1199,7 @@ fn quic_session_protocol_ranks_alike_spec_sync_10() {
 // spec/sync-transport.md §3: a `peer://` URL's items are socket addresses or relays (a key of 64
 // lowercase hex digits); other items are skipped, and items past the 16th.
 #[test]
-fn peer_url_items_skip_other_forms_and_past_the_16th_spec_sync_transport_3() {
+fn peer_url_items_skip_other_forms_and_past_the_16th() {
     let key = "ab".repeat(32);
     let url = format!("peer://1.2.3.4:5 {key}@6.7.8.9:10 {}@6.7.8.9:11 {key}@6.7.8.9 x:1 ab@1.1.1.1:1", key.to_uppercase());
     let got = p2p::items(&url).unwrap();

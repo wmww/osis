@@ -203,7 +203,7 @@ fn role_on_hears_roles_and_compares() {
 // with no commit (a reader cannot finalize it); a tracked `role_on` and `holders` hear it then (the
 // node wakes at the `until`), with no grants watch anywhere, and nothing before it.
 #[test]
-fn an_until_passing_tells_tracked_role_reads_spec_permissions_2() {
+fn an_until_passing_tells_tracked_role_reads() {
     let c = clock();
     let net = osis::internals::ManualNet::new(c.clone());
     let mut o = cfg(2, MemStore::new(), &c);

@@ -71,7 +71,7 @@ fn entries(w: &World, i: usize, s: &Unit) -> BTreeSet<BlobId> {
 // of it, its bytes dropped. Healed, node 0 purges its large write; its pieces leave every store
 // and the engine's.
 #[test]
-fn a_large_value_reads_whole_through_a_node_keeping_it_unread_and_a_purge_deletes_its_pieces_spec_sync_judgement_1() {
+fn a_large_value_reads_whole_through_a_node_keeping_it_unread_and_a_purge_deletes_its_pieces() {
     let (mut w, t, s) = three(Gives::Reads);
     w.partition(0, 2);
     let v = big(1);
@@ -97,7 +97,7 @@ fn a_large_value_reads_whole_through_a_node_keeping_it_unread_and_a_purge_delete
 // deletes them at node 1. Node 2 comes back, finds the reused chunks deleted at every source, and
 // writes the value again with them re-encrypted; node 0, reaching only node 1, reads it whole.
 #[test]
-fn a_reused_chunk_a_purger_deleted_is_repaired_spec_sync_store_1() {
+fn a_reused_chunk_a_purger_deleted_is_repaired() {
     let (mut w, t, s) = three(Gives::Writes);
     let mut v = big(3);
     let c = write_big(&mut w, 0, t, v.clone());
@@ -200,7 +200,7 @@ fn one_write_entries(gives: Gives) -> Vec<[usize; 4]> {
 // write as its own store's entry and makes none of its own, so a node keeping S unread stores one
 // blob of the write, not one per reader; a reader that writes too likewise.
 #[test]
-fn a_write_is_one_blob_however_many_read_it_spec_sync_judgement_3() {
+fn a_write_is_one_blob_however_many_read_it() {
     for gives in [Gives::Reads, Gives::Writes] {
         let got = one_write_entries(gives);
         assert_eq!(got, vec![[1; 4]], "{gives:?}: the write's blobs at the store, the writer's of them, at the reader, the writer's of them");
@@ -216,7 +216,7 @@ fn a_write_is_one_blob_however_many_read_it_spec_sync_judgement_3() {
 // blob. Fails if a blob opened before its lists resolve is never opened again (the reader reads
 // nothing of the commit, and keeps the framed blob as one of it).
 #[test]
-fn a_blob_framed_under_another_prefix_is_dropped_once_its_lists_resolve_spec_commits_4() {
+fn a_blob_framed_under_another_prefix_is_dropped_once_its_lists_resolve() {
     let mut w = world_of(0, 2, 2);
     let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Run], String::new());
     let t = w.history.things[0].0;

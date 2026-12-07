@@ -130,7 +130,7 @@ fn quic_framed_session() {
 // holds at most `link::CONN_MEMORY`; read again, the rest goes through
 #[test]
 #[ignore = "by hand: real sockets"]
-fn quic_unread_sessions_hold_one_window_spec_sync_10() {
+fn quic_unread_sessions_hold_one_window() {
     const STREAMS: usize = 4;
     const PIECE: usize = 4096;
     rt().block_on(async {

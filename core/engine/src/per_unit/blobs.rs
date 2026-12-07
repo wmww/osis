@@ -1181,7 +1181,7 @@ mod tests {
     // node, nothing of T rotated: T's epochs derive from O's random ones under the zero salt; a
     // section on T lists that hop, one on O (random) nothing.
     #[test]
-    fn derives_through_a_mint_admin_spec_crypto_3() {
+    fn derives_through_a_mint_admin() {
         use crate::Mutation;
         let mut lp = crate::local_peer::LocalPeer::fresh(1, Time(1_700_000_000_000));
         let e = &mut lp.peers[0].engine;
@@ -1205,7 +1205,7 @@ mod tests {
     // epoch it supersedes) and a key grant (`signers.0`, a grant-class part the walk reads). Fails while
     // role parts go under a read epoch, or a key grant goes in a read section.
     #[test]
-    fn role_parts_open_by_the_sync_secret_alone_spec_crypto_4() {
+    fn role_parts_open_by_the_sync_secret_alone() {
         use crate::Mutation;
         let mut lp = crate::local_peer::LocalPeer::fresh(1, Time(1_700_000_000_000));
         let e = &mut lp.peers[0].engine;
@@ -1278,7 +1278,7 @@ mod tests {
     // encrypted under; signing a stamp or delete is. A reading-only write or admin secret still
     // finds the head's epoch (opening, walking) but is not offered for signing.
     #[test]
-    fn reading_only_head_secret_never_signs_spec_crypto_4() {
+    fn reading_only_head_secret_never_signs() {
         let e = Epoch::new(2, [2; 32]).unwrap();
         let s = Secret32::from_bytes([5; 32]);
         let mut a = ActorEpochs::default();

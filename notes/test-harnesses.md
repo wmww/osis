@@ -10,7 +10,7 @@
 - Engine lib harnesses: `cargo test -p osis-engine --lib <path> -- --ignored --exact`; a copied binary from `tools/bin-at REV OUT --lib osis-engine` runs from `core/engine`.
 
 Crate-wide seeds:
-- **osis-crdt**: every `testutil::rng(seed)` samples other runs with `OSIS_CRDT_SEED=<n>`; a panicking test prints the effective seed. Properties take `OSIS_CRDT_START`/`_SEEDS` and draw from `testutil::fixed`, so the printed replay line is the whole replay. `OSIS_SHRINK=<seed> cargo test -p osis-crdt --lib -- --ignored shrink_script` shrinks a failing `fuzz_seq::tests::random_scripts_replay_plain_spec_5_7` script; `OSIS_CRDT_SHRINK=1` on a `crdt_equals_model` replay line shrinks its deltas (keeping to the failure's kind, as the sync harness's shrink).
+- **osis-crdt**: every `testutil::rng(seed)` samples other runs with `OSIS_CRDT_SEED=<n>`; a panicking test prints the effective seed. Properties take `OSIS_CRDT_START`/`_SEEDS` and draw from `testutil::fixed`, so the printed replay line is the whole replay. `OSIS_SHRINK=<seed> cargo test -p osis-crdt --lib -- --ignored shrink_script` shrinks a failing `fuzz_seq::tests::random_scripts_replay_plain` script; `OSIS_CRDT_SHRINK=1` on a `crdt_equals_model` replay line shrinks its deltas (keeping to the failure's kind, as the sync harness's shrink).
 - **osis-perm**: `differential`, `queries`, `incremental` sample other histories with `OSIS_PERM_SEED=<n>`; each run is 16 shards seeded `seed ^ i << 40` (the panic names the shard's seed).
 - **order harness** (`held_set_decides`): `OSIS_ORDER_START`, `_SEEDS`, `_SEED` (one seed), `_LEN`, `_CLOCK`.
   - `OSIS_ORDER_SHRINK=1` shrinks each failure (`order::shrink`) and prints the history as Rust a scripted test compiles (`rust_of`). A candidate counts only when it fails as the original did (`failure_class` on its error text, which has no panic site); `OSIS_SHRINK_MATCH=<text>` keeps to failures containing the text, `OSIS_SHRINK_ANY=1` to any.
@@ -118,7 +118,7 @@ Each binary's budget is its line in tools/test_cost.txt (notes/gate.md, The summ
 - Measured not to help: the order harness's oracle starting from a kept copy (1.4%), every binary at once, harness inner threads at 1, opt-level 2 for workspace crates (edits build 15-20% slower), selecting default-test crates by the diff.
 - Patterns that keep a new test cheap:
   - Shared setups copied per case (Copied worlds; `local_peer::Peer::fork`, `apply_order::each_order`, `order::after_setup`, osis-store `FileDevice::copy`).
-  - A size bound checked at its real constant with a fixture the bound counts cheaply (a text string counts one item per byte: osis-crdt `page_items_cap_spec_8`), or reached by records instead of commits (`hostile_moves_join_bounded_spec_6`), checked at its count and one past it.
+  - A size bound checked at its real constant with a fixture the bound counts cheaply (a text string counts one item per byte: osis-crdt `page_items_cap`), or reached by records instead of commits (`hostile_moves_join_bounded`), checked at its count and one past it.
   - A rare case drawn on purpose, then histories run until a coverage tally is met (osis-crdt `snapshot_then_edit`); tally the path the test's name claims.
   - Debug checks that compare, never recompute (`Checks`, `memo::check_effects`, `engine/decoded.rs`).
   - Smaller data where the property is relative; independent pieces as separate tests or on the process's permits (`order::check`).

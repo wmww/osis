@@ -201,7 +201,7 @@ mod tests {
     // spec/sync-transport.md §1: the URL scheme picks the transport; any other scheme is unknown
     // (parked); unix:// is dialed only by a local client.
     #[test]
-    fn dispatch_by_scheme_spec_sync_10() {
+    fn dispatch_by_scheme() {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         rt.block_on(async {
             let key = [5; 32];

@@ -4,7 +4,7 @@
 # line) and `logrun: exit N (LOG)`, exiting with CMD's status. The unpiped way to read a build or
 # test run: a `| grep` or `| tail` reports the pipe's exit and can cut the panic (notes/build.md, Footguns).
 # A `cargo test ... -- FILTER...` that ran no test, or an `--exact` name that ran in no binary (a
-# name missing its `_spec_*` suffix), exits 1 though cargo exits 0: libtest reports neither.
+# misspelled name), exits 1 though cargo exits 0: libtest reports neither.
 [ $# -ge 2 ] || { echo "usage: tools/logrun LOG CMD..." >&2; exit 2; }
 log=$1; shift
 mkdir -p "$(dirname "$log")"

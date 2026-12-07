@@ -62,7 +62,7 @@ fn sets(db: &Osis, t: osis::Tid, name: &str, vs: &[i64]) -> osis::CommitId {
 // its body held, by `undo_target`, `undo` and `revert` alike, nothing written; the same by
 // `revert` from a second node holding the commits, and after a reopen; ephemeral writes alike.
 #[test]
-fn no_history_no_undo_spec_commits_7() {
+fn no_history_no_undo() {
     let c = clock();
     let store = MemStore::new();
     let db = osis::internals::create(cfg(1, store.clone(), &c)).unwrap();
@@ -104,7 +104,7 @@ fn no_history_no_undo_spec_commits_7() {
 // its author's: the other node's writes are not its to undo); past the keep bound of the value it
 // replaced (the undone set itself kept while live) it is `NotUndoable` by age.
 #[test]
-fn register_with_history_undoes_anywhere_spec_crdt_4_6() {
+fn register_with_history_undoes_anywhere() {
     let c = clock();
     let store = MemStore::new();
     let db = osis::internals::create(cfg(1, store.clone(), &c)).unwrap();
@@ -139,7 +139,7 @@ fn register_with_history_undoes_anywhere_spec_crdt_4_6() {
 // spec/commits.md §7: a redo writes the undone write back, so it needs that write kept: on an
 // aspect the thing's setting keeps, a map entry's creation undoes and redoes.
 #[test]
-fn redo_follows_undone_write_spec_commits_7() {
+fn redo_follows_undone_write() {
     let db = setup(0);
     let m = key(&db, "app:km.0");
     let t = kept_thing(&db);
@@ -158,7 +158,7 @@ fn scope_of(t: osis::Tid) -> Scope {
 // a snapshot before it: with history kept the value comes back either way (the replaced body is
 // kept while live), with none the undo is `NotUndoable` either way.
 #[test]
-fn undo_alike_held_or_compacted_spec_crdt_4_6() {
+fn undo_alike_held_or_compacted() {
     for name in ["app:k.0", "app:n.0"] {
         let outcome = |compact: bool| {
             let db = setup(0);
@@ -190,7 +190,7 @@ fn undo_alike_held_or_compacted_spec_crdt_4_6() {
 // held or dropped as covered since: the setting decides, never compaction. With history a first register set undoes to absent and
 // redoes.
 #[test]
-fn takings_undo_while_kept_spec_commits_7() {
+fn takings_undo_while_kept() {
     let c = clock();
     let db = osis::internals::create(cfg(0, MemStore::new(), &c)).unwrap();
     db.register_schema("undo.osis", SCHEMA).unwrap();
@@ -231,7 +231,7 @@ fn takings_undo_while_kept_spec_commits_7() {
 // `NotUndoable` without; each write and revert is an ephemeral commit, listed like any, and
 // nothing reaches the store.
 #[test]
-fn ephemeral_undo_from_kept_history_spec_crdt_4_6() {
+fn ephemeral_undo_from_kept_history() {
     let db = setup(5);
     let t = kept_thing(&db);
     let marks = || db.engine(|e| (e.commit_ids().len(), e.store_writes().committed));
@@ -271,7 +271,7 @@ fn ephemeral_undo_from_kept_history_spec_crdt_4_6() {
 // replaced: two expiring sets keeping no history, then a setting keeping the aspect (the second
 // set now kept while live): undoing it is `NotUndoable`, never the field emptied.
 #[test]
-fn undo_over_forgotten_ephemeral_part_not_undoable_spec_commits_7() {
+fn undo_over_forgotten_ephemeral_part_not_undoable() {
     let db = osis::internals::create(cfg(0, MemStore::new(), &clock())).unwrap();
     db.register_schema("x.osis", "revision 1;\nexpires(1h) ephemeral aspect app:xe+.0: int;").unwrap();
     let t = kept_thing(&db);

@@ -20,7 +20,7 @@ fn task() -> example::Task {
 }
 
 #[test]
-fn generated_types_round_trip_through_keys_spec_versioning_5() {
+fn generated_types_round_trip_through_keys() {
     let tasks = vec![task()];
     let v = example::TASKS.encode(&tasks);
     example::TASKS.validate(&v).unwrap();
@@ -54,7 +54,7 @@ fn generated_types_round_trip_through_keys_spec_versioning_5() {
 }
 
 #[test]
-fn generated_meta_reads_schema_values_spec_data_model_10() {
+fn generated_meta_reads_schema_values() {
     // The schema of schemas, generated, reads every schema value (recursive type_expr boxed).
     let v = core_schema().to_value();
     let s = meta::Schema::try_from(&v).unwrap();

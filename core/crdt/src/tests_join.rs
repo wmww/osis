@@ -43,7 +43,7 @@ fn settled(seed: u64, types: &[Ty]) {
 
 proptest! {
     #[test]
-    fn settled_reset_keeps_above_any_encoding_spec_7(seed in any::<u64>()) {
+    fn settled_reset_keeps_above_any_encoding(seed in any::<u64>()) {
         let set = Ty::Set(Box::new(Ty::Register));
         let map = Ty::Map(Box::new(Ty::Register), Box::new(Ty::Register));
         let list = Ty::List(Box::new(Ty::Register));
@@ -92,7 +92,7 @@ mod direct {
     /// whatever order the contributions arrived in; ints sum exactly, clamped to i64; a bag holding
     /// both reads as the float sum plus the int sum.
     #[test]
-    fn counter_sums_in_dot_order_spec_5_2() {
+    fn counter_sums_in_dot_order() {
         let vs = [f(1e16), f(1.0), f(-1e16)];
         let whole = bag(BagKind::Counter, &vs);
         assert_eq!(bits(whole.read()), bits(Some(f(0.0))));
@@ -115,7 +115,7 @@ mod direct {
     /// §5.2: max and min compare ints by value and anything involving a float by IEEE totalOrder
     /// (-0.0 < 0.0, NaN greatest); equal extremes give the lowest dot's contribution.
     #[test]
-    fn max_min_total_order_spec_5_2() {
+    fn max_min_total_order() {
         let max = |vs: &[Value]| bits(bag(BagKind::Max, vs).read());
         let min = |vs: &[Value]| bits(bag(BagKind::Min, vs).read());
         assert_eq!(max(&[f(-0.0), f(0.0)]), bits(Some(f(0.0))));
@@ -135,7 +135,7 @@ mod direct {
     /// §4.3: an explicit `W` makes an empty set present; a set emptied by a removal stays present
     /// (the element reset is a write inside it); a reset with nothing after makes it absent.
     #[test]
-    fn presence_spec_4_3() {
+    fn presence() {
         let set = |meta: Meta, elems: Vec<(Dot, Elem)>| Fragment::Set(Set::new(meta, elems.into_iter().collect()));
         let empty = Value::Set(Default::default());
         assert_eq!(set(Meta { reset: None, w: Some(st(1, 1)) }, vec![]).read(), Some(empty.clone()));
@@ -149,7 +149,7 @@ mod direct {
     /// §5.3: a struct reads every present field, unknown field IDs included; a replace (reset and
     /// content at one stamp) drops every older field; a replace by an empty struct is present.
     #[test]
-    fn struct_fields_and_replace_spec_5_3() {
+    fn struct_fields_and_replace() {
         let fields = |m: Meta, f: Vec<(u64, Fragment)>| Fragment::Struct(Struct { meta: m, fields: f.into_iter().collect() });
         let mut s = fields(Meta::default(), vec![(1, reg(st(1, 1), Value::Int(1))), (900, reg(st(1, 1), Value::Int(9)))]);
         assert_eq!(s.read(), Some(Value::Map([(Value::Int(1), Value::Int(1)), (Value::Int(900), Value::Int(9))].into_iter().collect())));
@@ -163,7 +163,7 @@ mod direct {
     /// (a newer edit of the old case's payload does not flip the value back); a case change drops
     /// every older payload write; no case write reads absent whatever payloads exist.
     #[test]
-    fn enum_payloads_per_case_spec_5_4() {
+    fn enum_payloads_per_case() {
         let en = |m: Meta, case: Option<(Stamp, u64)>, p: Vec<(u64, Fragment)>| Fragment::Enum(Enum { meta: m, case: case.map(|(stamp, c)| CaseWrite { stamp, case: c }), payloads: p.into_iter().collect() });
         let mut e = en(Meta::default(), Some((st(1, 1), 1)), vec![(1, reg(st(1, 1), Value::Int(10)))]);
         assert_eq!(e.read(), Some(Value::Enum(1, Some(Box::new(Value::Int(10))))));

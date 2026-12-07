@@ -161,7 +161,7 @@ fn quiet_pair() -> Pair {
 // the other's; nothing else goes before the peer's Hello; both sides then agree on the challenges
 // and the listener's static key.
 #[test]
-fn hello_first_spec_wire_11_1() {
+fn hello_first() {
     let mut p = Pair::new();
     let (h, rest) = frames(&p.ds.take_bytes(), true);
     assert!(h.is_some_and(|h| h.versions == [1] && h.wall_ms == T0.0));
@@ -179,7 +179,7 @@ fn hello_first_spec_wire_11_1() {
 // so neither side proves anything; its client-port requests and their answers, and Notifies,
 // go to the port.
 #[test]
-fn a_client_connection_proves_nothing_spec_sync_transport_6() {
+fn a_client_connection_proves_nothing() {
     let mut p = Pair::new();
     p.ds.client();
     p.flow();
@@ -198,7 +198,7 @@ fn a_client_connection_proves_nothing_spec_sync_transport_6() {
 // spec/wire.md §11.1 (versions): with no version in common both close; the greatest common one is
 // used.
 #[test]
-fn no_common_version_closes_spec_wire_11_1() {
+fn no_common_version_closes() {
     let (_, mut l) = ends();
     let mut ls = Session::new(ConnId(ConnId::ACCEPTED | 1), EPH, false, 1, LISTEN, &mut l.cx());
     let h = Hello { versions: vec![2, 5], wall_ms: 0, challenge: [1; 32] };
@@ -212,7 +212,7 @@ fn no_common_version_closes_spec_wire_11_1() {
 // cap) is answered Error 2 with id 0 and closes the connection, as does a Hello that does not
 // decode.
 #[test]
-fn broken_frames_close_spec_wire_11_1() {
+fn broken_frames_close() {
     let (_, mut l) = ends();
     for bytes in [vec![0, 0, 0, 0], ((MAX_MESSAGE + 1) as u32).to_be_bytes().to_vec(), 300u32.to_be_bytes().to_vec(), encode_frame(&[0x80])] {
         let mut ls = Session::new(ConnId(ConnId::ACCEPTED | 1), EPH, false, 1, LISTEN, &mut l.cx());
@@ -230,7 +230,7 @@ fn broken_frames_close_spec_wire_11_1() {
 // with its id, a request of unknown kind Error 11, a frame whose id cannot be read Error 2 with id
 // 0; a malformed reply or push, and a reply naming no request out, are dropped. None closes.
 #[test]
-fn malformed_messages_spec_wire_11_1() {
+fn malformed_messages() {
     let (_, mut l, mut ls, _) = listener_with_scripted_dialer();
     ls.take_bytes();
     let cbor = |v: osis_base::Value| encode_frame(&osis_base::cbor::encode(&v));
@@ -255,7 +255,7 @@ fn malformed_messages_spec_wire_11_1() {
 // after the listener's Hello, and the listener answers with its own proofs, to a dialer it holds
 // nothing of too; both report Proved, each having judged the other's node.
 #[test]
-fn strangers_prove_to_each_other_spec_sync_opens_2() {
+fn strangers_prove_to_each_other() {
     let mut p = Pair::new();
     p.flow();
     assert!(matches!(p.l_in.as_slice(), [Incoming::Proved]), "{:?}", p.l_in);
@@ -269,7 +269,7 @@ fn strangers_prove_to_each_other_spec_sync_opens_2() {
 // spec/wire.md §11.2 (Prove): a verifier checks proofs in order and stops at the first that does
 // not verify: those before it stand, whether this node knows their things or not.
 #[test]
-fn proofs_stop_at_the_first_bad_spec_wire_11_2() {
+fn proofs_stop_at_the_first_bad() {
     let (_, mut l, mut ls, _) = listener_with_scripted_dialer();
     let b = *ls.binding().expect("binding");
     let good = link_key(1).sign(false, &b.listener_challenge, &LISTEN.0);
@@ -286,7 +286,7 @@ fn proofs_stop_at_the_first_bad_spec_wire_11_2() {
 // spec/wire.md §11.2 (Prove): at most one per connection, dialer to listener: a second Prove, or
 // one from the listener, is answered Error 2.
 #[test]
-fn one_prove_from_the_dialer_spec_wire_11_2() {
+fn one_prove_from_the_dialer() {
     let (_, mut l, mut ls, _) = listener_with_scripted_dialer();
     ls.receive(&frame(&Msg::Prove { id: 4, proofs: Vec::new(), copies: Default::default() }), &mut l.cx()).expect("kept");
     ls.take_bytes();
@@ -302,7 +302,7 @@ fn one_prove_from_the_dialer_spec_wire_11_2() {
 // spec/wire.md §11.1-§11.2 (ids): requests get nonzero ids not in use; the shared set's and the
 // stream's requests have the top bit set, NoRecord exactly 2^31, others not.
 #[test]
-fn request_ids_spec_wire_11_2() {
+fn request_ids() {
     let mut p = quiet_pair();
     let a = p.ds.request(To::Streams, pull(SMALL_REPLY as u64));
     let b = p.ds.request(To::Streams, Msg::Fetch { id: 0, max_reply: SMALL_REPLY as u64, ids: vec![(osis_blob::UnitName([1; 33]), vec![osis_base::BlobId([2; 32])])] });
@@ -319,7 +319,7 @@ fn request_ids_spec_wire_11_2() {
 // spec/sync-streams.md §1 (flow control): at most `WINDOW` in flight, a request counting its frame and
 // its reply allowance; the next goes once one is answered, in the order made; one always goes.
 #[test]
-fn window_spec_sync_streams_1() {
+fn window() {
     let mut p = quiet_pair();
     let ids: Vec<u32> = (0..3).map(|_| p.ds.request(To::Streams, pull(REPLY_BUDGET as u64))).collect();
     let (_, ms) = frames(&p.ds.take_bytes(), false);
@@ -333,7 +333,7 @@ fn window_spec_sync_streams_1() {
 // spec/wire.md §11.2 (Pull): Pulls and top-bit Fetches are answered in the order they arrive; one
 // still out when a later one's answer arrives is skipped: a Pull refused, a Fetch answered with none.
 #[test]
-fn skipped_pulls_and_fetches_spec_wire_11_2() {
+fn skipped_pulls_and_fetches() {
     let mut p = quiet_pair();
     let a = p.ds.request(To::Streams, pull(SMALL_REPLY as u64));
     let f = p.ds.request(To::Streams, Msg::Fetch { id: 0, max_reply: SMALL_REPLY as u64, ids: vec![(osis_blob::UnitName([1; 33]), vec![osis_base::BlobId([2; 32])])] });
@@ -353,7 +353,7 @@ fn skipped_pulls_and_fetches_spec_wire_11_2() {
 // spec/wire.md §11.2 (replies): a reply goes to the module that sent the request; one of a kind that
 // does not answer it is dropped and leaves the request out.
 #[test]
-fn replies_go_to_their_sender_spec_wire_11_2() {
+fn replies_go_to_their_sender() {
     let mut p = quiet_pair();
     let d = p.ds.request(To::Read, Msg::Delete { id: 0, unit: osis_blob::UnitName([1; 33]), items: Vec::new() });
     p.ds.take_bytes();
@@ -388,7 +388,7 @@ fn routing_by_kind() {
 // pass `WINDOW + 2 × MAX_MESSAGE + 4` (frames plus allowances) is closed, without running the one
 // that passes it; answering makes room again.
 #[test]
-fn flooding_peer_closes_spec_sync_streams_1() {
+fn flooding_peer_closes() {
     let (_, mut l, mut ls, _) = listener_with_scripted_dialer();
     let big = |id: u32| {
         let mut m = pull(REPLY_BUDGET as u64);
@@ -407,7 +407,7 @@ fn flooding_peer_closes_spec_sync_streams_1() {
 // spec/wire.md §11.1 (not reused while its request is outstanding): a request reusing the id of one not answered yet is answered Error 2
 // and closes the connection.
 #[test]
-fn reused_request_id_closes_spec_wire_11_1() {
+fn reused_request_id_closes() {
     let (_, mut l, mut ls, _) = listener_with_scripted_dialer();
     let m = Msg::Fetch { id: TOP_BIT | 3, max_reply: SMALL_REPLY as u64, ids: vec![(osis_blob::UnitName([1; 33]), vec![osis_base::BlobId([2; 32])])] };
     assert!(ls.receive(&frame(&m), &mut l.cx()).is_ok());
@@ -419,7 +419,7 @@ fn reused_request_id_closes_spec_wire_11_1() {
 // spec/sync-streams.md §2 (a node sends a push): a push goes while the bytes not taken by the transport, it
 // included, stay within `REPLY_BUDGET`, or none are; else it waits until the transport takes them.
 #[test]
-fn pushes_wait_for_room_spec_sync_streams_2() {
+fn pushes_wait_for_room() {
     let mut p = quiet_pair();
     let digest = Msg::HeadMoved { unit_tid: osis_base::Tid::from_bytes([1; 15]) };
     let name = osis_blob::Unit::thing(osis_base::Tid::from_bytes([2; 15])).name();
@@ -441,7 +441,7 @@ fn pushes_wait_for_room_spec_sync_streams_2() {
 // whole, when bytes of a reply to it arrive (a partial frame too), and when the one before it is
 // answered; a reply to another request moves nothing.
 #[test]
-fn stall_clock_spec_sync_streams_1() {
+fn stall_clock() {
     let mut p = quiet_pair();
     let stall = |at: u64| Some(Mono(T0.0 + at + STALL_TIMEOUT_MS));
     let a = p.ds.request(To::Streams, pull(SMALL_REPLY as u64));
@@ -467,7 +467,7 @@ fn stall_clock_spec_sync_streams_1() {
 // sends no Hello closes `STALL_TIMEOUT_MS` after it came up; a dial not up `DIAL_TIMEOUT_MS` after
 // it started closes as failed.
 #[test]
-fn hello_and_dial_deadlines_spec_sync_opens_1() {
+fn hello_and_dial_deadlines() {
     let mut s = Sessions::default();
     s.set_now(T0, Mono(T0.0));
     s.dialing(ConnId(5));
@@ -484,7 +484,7 @@ fn hello_and_dial_deadlines_spec_sync_opens_1() {
 // peer's clock offset from the round trips; the listener pings nothing. An offset past
 // `OFFSET_DIAGNOSTIC_MS` is reported once, as a clock skew diagnostic; one within it is not.
 #[test]
-fn clock_offset_from_pings_spec_sync_streams_1() {
+fn clock_offset_from_pings() {
     for (ahead, reported) in [(7_000u64, 1), (OFFSET_DIAGNOSTIC_MS, 0)] {
         let mut p = Pair::new();
         let events = p.d.engine.subscribe();
@@ -527,7 +527,7 @@ fn frames_after_hello(bytes: &[u8]) -> Vec<Msg> {
 // spec/sync-opens.md §2, spec/sync-streams.md §1: two world nodes that connect run Hello, proofs and
 // pings and go quiet: no deadline left, a handful of deliveries.
 #[test]
-fn a_connection_goes_quiet_spec_sync_opens_2() {
+fn a_connection_goes_quiet() {
     let mut w = bare_pair();
     let to = w.address(1);
     w.apply_as(0, vec![Out::Dial(ConnId(1), to)]);
@@ -548,7 +548,7 @@ fn big_push(n: usize) -> Msg {
 // the unwritten bytes stay within `WINDOW + 2 × (MAX_MESSAGE + 4)` plus this side's own in flight,
 // and closed past it; the transport taking them makes room.
 #[test]
-fn peer_that_reads_nothing_closes_spec_sync_streams_1() {
+fn peer_that_reads_nothing_closes() {
     let (_, mut l, mut ls, _) = listener_with_scripted_dialer();
     let blob = vec![0u8; 8 << 20];
     let mut kept = None;
@@ -574,7 +574,7 @@ fn peer_that_reads_nothing_closes_spec_sync_streams_1() {
 // request, move nothing (a push counts once its frame is whole); and other bytes stop moving it
 // past their bound, until it moves by its own events again.
 #[test]
-fn trickled_and_other_bytes_spec_sync_streams_1() {
+fn trickled_and_other_bytes() {
     let mut p = quiet_pair();
     let stall = |at: u64| Some(Mono(T0.0 + at + STALL_TIMEOUT_MS));
     let a = p.ds.request(To::Streams, pull(SMALL_REPLY as u64));
@@ -616,7 +616,7 @@ fn trickled_and_other_bytes_spec_sync_streams_1() {
 // sends no Hello (mute), or never answers its Prove (deaf), closes the connection at its tick
 // `STALL_TIMEOUT_MS` after it came up, not before; the close reaches the peer.
 #[test]
-fn silent_peers_close_at_the_tick_spec_sync_streams_1() {
+fn silent_peers_close_at_the_tick() {
     for deaf in [false, true] {
         let mut w = bare_pair();
         if deaf {
@@ -639,7 +639,7 @@ fn silent_peers_close_at_the_tick_spec_sync_streams_1() {
 // dialer had nothing under way comes back with no other frame before it: whatever the peer sent
 // before reading it (a test's Offer after a filter) has arrived. A frame between makes it ask again.
 #[test]
-fn a_quiet_peer_answers_the_probe_first_spec_sync_opens_1() {
+fn a_quiet_peer_answers_the_probe_first() {
     let mut p = quiet_pair();
     assert!(!p.ds.quiet(), "not known yet: a probe goes");
     assert!(!p.ds.quiet(), "one probe at a time");
@@ -711,7 +711,7 @@ fn answer_all(ss: &mut Sessions, c: ConnId, ins: Vec<Incoming>) -> usize {
 // waiting connection; once a transport takes bytes the first waiting goes. Fails if each
 // connection is bounded alone (every request answered: memory grows with the connections).
 #[test]
-fn served_connections_hold_out_within_the_bound_spec_sync_transport_5() {
+fn served_connections_hold_out_within_the_bound() {
     let n = 40;
     let (mut l, mut ss) = served(n);
     let conns: Vec<ConnId> = ss.conns().collect();
@@ -746,7 +746,7 @@ fn served_connections_hold_out_within_the_bound_spec_sync_transport_5() {
 // connection, partial frames included, past the node's bound: the connection holding the most
 // is named to close. Fails if each connection is bounded alone.
 #[test]
-fn served_connections_hold_received_within_the_bound_spec_sync_transport_5() {
+fn served_connections_hold_received_within_the_bound() {
     let (mut l, mut ss) = served(40);
     let conns: Vec<ConnId> = ss.conns().collect();
     // a frame that claims the largest body and never ends
@@ -771,7 +771,7 @@ fn served_connections_hold_received_within_the_bound_spec_sync_transport_5() {
 // half the requester's stall time the node closes connections until it fits, first those whose
 // bytes the transport took none of while it waited, the one holding the most first.
 #[test]
-fn a_wait_for_room_closes_the_holders_at_half_the_stall_time_spec_sync_transport_5() {
+fn a_wait_for_room_closes_the_holders_at_half_the_stall_time() {
     let (mut l, mut ss) = served(40);
     let conns: Vec<ConnId> = ss.conns().collect();
     for (k, c) in conns.iter().enumerate() {

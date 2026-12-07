@@ -284,7 +284,7 @@ mod tests {
     // spec/versioning.md §5 (reports the path as a diagnostic): a flood of one local
     // kind leaves the others reported; a peer's flood is capped across kinds
     #[test]
-    fn local_rate_limit_per_kind_spec_versioning_5() {
+    fn local_rate_limit_per_kind() {
         let mut ev = Events::default();
         let rx = ev.subscribe();
         let now = Mono(1);

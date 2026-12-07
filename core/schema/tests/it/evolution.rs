@@ -30,7 +30,7 @@ fn rules(from: &str, to: &str) -> Vec<Rule> {
 }
 
 #[test]
-fn value_form_round_trips_spec_data_model_10() {
+fn value_form_round_trips() {
     for s in [core_schema().clone(), parse("example.osis", include_str!("../example.osis")).unwrap(), meta_schema().clone()] {
         let bytes = s.canonical_bytes();
         let v = osis_base::decode(&bytes, &Limits::DEFAULT).unwrap();
@@ -39,7 +39,7 @@ fn value_form_round_trips_spec_data_model_10() {
 }
 
 #[test]
-fn schema_value_is_typed_by_meta_schema_spec_data_model_10() {
+fn schema_value_is_typed_by_meta_schema() {
     // The schema of schemas describes itself.
     let m = meta_schema();
     assert!(m.types.contains_key("schema"));
@@ -66,7 +66,7 @@ fn from_value_rejects_bad_forms() {
 }
 
 #[test]
-fn additive_changes_pass_spec_versioning_4() {
+fn additive_changes_pass() {
     for (from, to) in [
         ("reserved 5 }", "reserved 5, d 3: int = 0, o 4: option<string> }"),
         ("reserved 7 }", "reserved 7, z 2 (string) }"),
@@ -89,7 +89,7 @@ fn additive_changes_pass_spec_versioning_4() {
 
 // spec/versioning.md §4 (additive version)
 #[test]
-fn each_rule_is_enforced_spec_versioning_4() {
+fn each_rule_is_enforced() {
     use Rule::*;
     for (from, to, want) in [
         ("reserved 5 }", "r 5: int = 0 }", vec![IdReused]),
@@ -124,7 +124,7 @@ fn each_rule_is_enforced_spec_versioning_4() {
 }
 
 #[test]
-fn revision_rules_spec_versioning_4() {
+fn revision_rules() {
     let old = schema(3, BASE);
     let changed = schema(3, &format!("{BASE}aspect n:z.0: int;"));
     assert_eq!(check(&old, &changed).iter().map(|v| v.rule).collect::<Vec<_>>(), vec![Rule::RevisionNotBumped]);
@@ -155,7 +155,7 @@ fn parametric_types_compare_positionally() {
 /// of the value form or codegen cannot change either unnoticed. Update both when the fixture, the
 /// form (spec/data-model.md §10) or codegen changes on purpose.
 #[test]
-fn value_form_and_codegen_bytes_pinned_spec_data_model_10() {
+fn value_form_and_codegen_bytes_pinned() {
     let hex = |b: &[u8]| osis_base::hash::hash(b)[..8].iter().map(|x| format!("{x:02x}")).collect::<String>();
     let src = include_str!("../example.osis");
     let s = parse("example.osis", src).unwrap();

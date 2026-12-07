@@ -477,7 +477,7 @@ fn nodes(v: &Value) -> usize {
 // what `Msg::decode` accepts, on every example and its mutations, and an accepted body
 // re-encodes to its bytes
 #[test]
-fn decoder_agrees_with_the_spec_layouts_spec_wire_11_2() {
+fn decoder_agrees_with_the_spec_layouts() {
     let ms = messages();
     let cases = osis_base::testenv::large_n(200_000);
     let mut r = Rng(0x9e37_79b9_7f4a_7c15);

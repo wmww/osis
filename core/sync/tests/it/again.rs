@@ -78,7 +78,7 @@ fn restart(w: &mut World, i: usize) {
 // logging again waits; node 0 restarts, then node 1 tells it is full for S, which ends the
 // wait: node 0 logs the write there again once.
 #[test]
-fn a_delete_seen_before_a_restart_is_logged_again_once_after_spec_sync_judgement_4() {
+fn a_delete_seen_before_a_restart_is_logged_again_once_after() {
     let (mut w, t, s, c) = setup();
     let before = encryptions(&mut w, &c);
     w.lie(0, Some(Lie::Hold));
@@ -104,7 +104,7 @@ fn a_delete_seen_before_a_restart_is_logged_again_once_after_spec_sync_judgement
 // the time node 0 is back and sees the deletes, one expires within `MAX_DRIFT` and is not
 // logged again, the other is, once.
 #[test]
-fn a_body_expiring_within_max_drift_is_not_logged_again_spec_sync_judgement_3() {
+fn a_body_expiring_within_max_drift_is_not_logged_again() {
     use osis_base::format::MAX_DRIFT_MS;
     let (mut w, t, s, _) = setup();
     grant_reader(&mut w, t);
@@ -138,7 +138,7 @@ fn a_body_expiring_within_max_drift_is_not_logged_again_spec_sync_judgement_3() 
 // past node 1's delete, node 1 deleted that too, and node 0 restarted: the restart allows nothing,
 // and S's head moving there afterwards (a reader removed) allows exactly one more.
 #[test]
-fn a_head_move_after_a_restart_logs_again_once_more_spec_sync_judgement_4() {
+fn a_head_move_after_a_restart_logs_again_once_more() {
     let (mut w, t, s, c) = setup();
     let x = grant_reader(&mut w, t);
     w.run();

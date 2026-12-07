@@ -360,7 +360,7 @@ fn a_writes_opened(s: &mut Shape, known: BTreeSet<Key>) -> bool {
 // from Xd unknown to it, acts on G after X1's knowing keyset reached A (plain, rotating X1 past the
 // knowing keyset, a made-up keyset, a backdated rotation), A writes nothing W opens. Depth 1 and 3.
 #[test]
-fn removed_member_reads_nothing_after_the_knowing_keyset_spec_crypto_4() {
+fn removed_member_reads_nothing_after_the_knowing_keyset() {
     for d in [1, 3] {
         for how in ATTACKS {
             let (mut s, rm) = shape_removed(d, W, Carry::Honest);
@@ -378,7 +378,7 @@ fn removed_member_reads_nothing_after_the_knowing_keyset_spec_crypto_4() {
 // it replaces stays read (spec/crypto.md §4 Stale reads every box a held valid body puts at the
 // epoch), so A finds the epoch stale whether or not it knows W left.
 #[test]
-fn keyset_carrying_nothing_leaks_spec_crypto_4() {
+fn keyset_carrying_nothing_leaks() {
     for how in ATTACKS.into_iter().filter(|x| *x != Attack::Reseal) {
         let (mut s, rm) = shape_removed(2, W, Carry::Nothing);
         let w = s.node(W);
@@ -395,7 +395,7 @@ fn keyset_carrying_nothing_leaks_spec_crypto_4() {
 // X1's knowing rotation without the removal it lists: X1's new keyset is not held there (no
 // anchor, nothing stale by it), and is once the removal arrives, whatever the order.
 #[test]
-fn keyset_held_only_with_its_lowerings_spec_crypto_4() {
+fn keyset_held_only_with_its_lowerings() {
     let (mut s, rm) = shape_removed(2, W, Carry::Honest);
     let x1 = s.x1();
     let k = knowing(&mut s).0;
@@ -423,7 +423,7 @@ fn keyset_held_only_with_its_lowerings_spec_crypto_4() {
 // holds X1's keysets made knowing R's removal, but not the removal: R still reads Xd as A sees
 // it, X1's keysets carry nothing, and A holds no grant write of Xd it did not hold before.
 #[test]
-fn reader_removal_stays_below_spec_crypto_4() {
+fn reader_removal_stays_below() {
     let mut s = shape(2);
     let (r, xd, x1) = (s.node(R), s.xd(), s.x1());
     let before: BTreeSet<CommitId> = s.lp.peers[A].engine.core.ix.held.commits_on(&xd).iter().map(|c| c.id).collect();
@@ -462,7 +462,7 @@ fn route_shape() -> (LocalPeer, Tid, Tid, Tid) {
 // certificates only, seals M at f's keyset. Once m1, who knows S left, rotates M (listing f's
 // keyset), a1 seals M there and nothing a1 writes on A after is under an epoch f opens.
 #[test]
-fn rotation_removing_its_own_route_leaks_nothing_spec_crypto_4() {
+fn rotation_removing_its_own_route_leaks_nothing() {
     let (mut lp, a, m, s) = route_shape();
     let mut known = held_by(&lp, 2, &[a, m]);
     let made = lp.peers[2]
@@ -503,7 +503,7 @@ fn rotation_removing_its_own_route_leaks_nothing_spec_crypto_4() {
 // write rotation of G (sealing X1's write at its new keyset, which W cannot open) is invalid at
 // A, and A writes under no write epoch W opens.
 #[test]
-fn lowered_member_writes_nothing_after_the_knowing_keyset_spec_crypto_4() {
+fn lowered_member_writes_nothing_after_the_knowing_keyset() {
     let mut s = shape(2);
     let (w, g, x1, xd, b) = (s.node(W), s.g, s.x1(), s.xd(), s.node(B));
     let mut known = held_by(&s.lp, W, &s.all());
@@ -571,7 +571,7 @@ fn newcomer(s: &mut Shape, from: usize, t: Tid, seed: u64, order: Option<&mut su
 // nothing (the fix disabled), some case leaks.
 #[test]
 #[ignore = "property"]
-fn removed_member_reads_nothing_randomized_plain_spec_crypto_4() {
+fn removed_member_reads_nothing_randomized_plain() {
     // whether A held X1's newest keyset (made knowing) when it wrote, and W opened what it wrote
     let run = |seed: u64, carry: Carry| -> (bool, bool) {
         let mut rng = super::tests::Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
@@ -603,7 +603,7 @@ fn removed_member_reads_nothing_randomized_plain_spec_crypto_4() {
 // rotations, which aspects are compacted, the clock, restarts and arrival order.
 #[test]
 #[ignore = "property"]
-fn rotation_judged_alike_by_a_node_joining_after_compaction_plain_spec_crypto_4() {
+fn rotation_judged_alike_by_a_node_joining_after_compaction_plain() {
     let mut keys_dropped = 0;
     for seed in 0..8u64 {
         let mut rng = super::tests::Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0x2545_f491_4f6c_dd1d);
@@ -663,7 +663,7 @@ fn rotation_judged_alike_by_a_node_joining_after_compaction_plain_spec_crypto_4(
 // snapshot's copies name the removal by their writes' stamps, so a node granted X1 afterwards,
 // fed what B holds, holds those keysets as B does.
 #[test]
-fn own_lowering_keyset_held_from_a_snapshot_after_read_rotated_spec_crypto_4() {
+fn own_lowering_keyset_held_from_a_snapshot_after_read_rotated() {
     let (mut s, rm) = w_removed_from_x1();
     let (x1, b) = (s.x1(), s.node(B));
     // the removal's keysets still current after read rotates: all but read's (`keys.0` holds the
@@ -693,7 +693,7 @@ fn own_lowering_keyset_held_from_a_snapshot_after_read_rotated_spec_crypto_4() {
 // `roles.0` part (a node may hold a commit's parts at different times) does not hold the
 // keysets (W's removal unknown there), and does once the rest arrives.
 #[test]
-fn own_lowering_keyset_held_only_with_its_own_grant_writes_spec_crypto_4() {
+fn own_lowering_keyset_held_only_with_its_own_grant_writes() {
     let (mut s, rm) = w_removed_from_x1();
     let x1 = s.x1();
     let (r, e, _) = s.lp.peers[B].engine.core.keysets_of(&x1).find(|x| x.0 == Role::Write && x.2.since.is_some_and(|p| p.commit == rm)).unwrap();
@@ -727,10 +727,10 @@ fn own_lowering_keyset_held_only_with_its_own_grant_writes_spec_crypto_4() {
 // only) as B does.
 #[test]
 #[ignore = "property"]
-fn own_lowering_keyset_held_by_a_node_joining_after_compaction_plain_spec_crypto_4() {
+fn own_lowering_keyset_held_by_a_node_joining_after_compaction_plain() {
     osis_base::testenv::Seeds::from_env("OSIS_OWN_LOWERING_START", "OSIS_OWN_LOWERING_SEEDS", 0..4).run(
-        "rotation::tests_carried::own_lowering_keyset_held_by_a_node_joining_after_compaction_plain_spec_crypto_4",
-        |s| format!("OSIS_OWN_LOWERING_START={s} OSIS_OWN_LOWERING_SEEDS=1 cargo test -p osis-engine --lib -- --ignored --exact rotation::tests_carried::own_lowering_keyset_held_by_a_node_joining_after_compaction_plain_spec_crypto_4"),
+        "rotation::tests_carried::own_lowering_keyset_held_by_a_node_joining_after_compaction_plain",
+        |s| format!("OSIS_OWN_LOWERING_START={s} OSIS_OWN_LOWERING_SEEDS=1 cargo test -p osis-engine --lib -- --ignored --exact rotation::tests_carried::own_lowering_keyset_held_by_a_node_joining_after_compaction_plain"),
         |seed| {
         let mut rng = super::tests::Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
         let (mut s, rm) = w_removed_from_x1();

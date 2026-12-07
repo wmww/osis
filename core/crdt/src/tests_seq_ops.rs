@@ -184,7 +184,7 @@ proptest! {
     /// string; the layered view of the state under the delta is checked against state + net
     /// effect after every op (debug assertion in `DeltaBuilder`).
     #[test]
-    fn text_batch_over_history_spec_4_5(seed in any::<u64>()) {
+    fn text_batch_over_history(seed in any::<u64>()) {
         let mut r = crate::testutil::rng(seed | 1);
         let mut reps: Vec<Replica> = (1..=2).map(Replica::new).collect();
         reps[0].commit(1, &[op(Op::Set(s("the quick brown fox")))], &text_view());
@@ -221,7 +221,7 @@ proptest! {
 
     /// §4.6, §5.7 Undo: list insert, delete (re-insert), move and nested edits undo.
     #[test]
-    fn list_undo_restores_spec_4_6(seed in any::<u64>()) {
+    fn list_undo_restores(seed in any::<u64>()) {
         let ty = list_ty();
         let view = TyView(ty.clone());
         let mut r = crate::testutil::rng(seed | 1);
@@ -247,7 +247,7 @@ proptest! {
 
     /// §9: the structural diff reaches the value, text and list, from random states.
     #[test]
-    fn seq_diff_reaches_value_spec_9(seed in any::<u64>()) {
+    fn seq_diff_reaches_value(seed in any::<u64>()) {
         let mut r = crate::testutil::rng(seed | 1);
         for ty in [Ty::Text, list_ty()] {
             let commits = crate::testutil::history(&mut r, std::slice::from_ref(&ty), 2, 4);
@@ -272,7 +272,7 @@ proptest! {
     /// notes/api.md `edit`: with no concurrent change the edit reaches the new value; with a
     /// concurrent remote edit outside the edited ranges, the remote content survives.
     #[test]
-    fn text_edit_rebases_spec_9(seed in any::<u64>()) {
+    fn text_edit_rebases(seed in any::<u64>()) {
         let mut r = crate::testutil::rng(seed | 1);
         let mut a = Replica::new(1);
         let base = "alpha beta gamma delta";
@@ -293,7 +293,7 @@ proptest! {
     /// notes/api.md `edit` on a list: changed elements are edited in place (nested), so a
     /// concurrent edit to another field of the same element survives.
     #[test]
-    fn list_edit_rebases_spec_9(seed in any::<u64>()) {
+    fn list_edit_rebases(seed in any::<u64>()) {
         let ty = list_ty();
         let view = TyView(ty.clone());
         let mut r = crate::testutil::rng(seed | 1);
@@ -345,7 +345,7 @@ fn hostile_moves(base: &Fragment, sibs: usize, moves: usize) -> (Fragment, Fragm
 /// places follow the cached placement: no whole pass, and `follow`'s work units grow far below
 /// linearly from n to 10n runs (counted: about √n, the block walk).
 #[test]
-fn small_joins_follow_cached_placement_spec_6() {
+fn small_joins_follow_cached_placement() {
     let work = |runs: u64| {
         let mut r = crate::testutil::rng(0);
         let mut a = Replica::new(1);
@@ -385,7 +385,7 @@ fn small_joins_follow_cached_placement_spec_6() {
 /// chars; forward or back), as a text session's edit then move writes, joins by following the
 /// cached placement: no whole pass, and the placement is a whole pass's.
 #[test]
-fn new_element_moved_in_its_delta_follows_spec_6_1() {
+fn new_element_moved_in_its_delta_follows() {
     let mut a = Replica::new(1);
     for k in 0..3u64 {
         a.commit(k + 1, &[op(Op::Insert { at: 0, items: vec![s("abcdefghij")] })], &text_view());
@@ -409,7 +409,7 @@ fn new_element_moved_in_its_delta_follows_spec_6_1() {
 /// register embeds (a slot not held adds nothing to the embedding), indexing what the position
 /// reads.
 #[test]
-fn text_op_over_register_spec_7() {
+fn text_op_over_register() {
     let mut mw = MWriter::new(crdt_model::stamp::Source::session(5, 0), 3 << 16, 1);
     let reg = crdt_model::ops::create(&mut mw, &Ty::Register, &crdt_model::value::Value::Str("ab".into()));
     let mut st = Fragment::default();
@@ -423,7 +423,7 @@ fn text_op_over_register_spec_7() {
 /// insert anchored inside the old text sits at its virtual anchor, after the new content, as at a
 /// node that never held the old text (worked example "Reset against a newer insert").
 #[test]
-fn reset_drops_old_records_spec_4_2() {
+fn reset_drops_old_records() {
     let mut a = Replica::new(1);
     for k in 0..20u64 {
         a.commit(k + 1, &[op(Op::Insert { at: 5 * k as usize, items: vec![s("abcde")] })], &text_view());
@@ -449,7 +449,7 @@ fn reset_drops_old_records_spec_4_2() {
 /// §4.2: replacing a text whole keeps only the latest value's records: the state after 10n
 /// replaces holds as many as after n (records whose writes a reset pruned go).
 #[test]
-fn replaces_keep_state_flat_spec_4_2() {
+fn replaces_keep_state_flat() {
     let records = |n: u64| {
         let mut a = Replica::new(1);
         for k in 0..n {
@@ -467,7 +467,7 @@ fn replaces_keep_state_flat_spec_4_2() {
 /// one range record over several state records), keeps the cached placement (no whole pass),
 /// equal to a whole pass after every join, with or without a read in between.
 #[test]
-fn cached_placement_follows_typing_spec_6() {
+fn cached_placement_follows_typing() {
     let mut r = crate::testutil::rng(0);
     let mut a = Replica::new(1);
     let mut b = Replica::new(2);
@@ -567,7 +567,7 @@ fn text_batch(a: &mut Replica, r: &mut Rng, fixed: Vec<Op>, each: usize, least: 
 // and edits after it. Tallied: every random op kind is drawn, and all but a typo deleted again
 // (its element omitted: the view goes) keep the view.
 #[test]
-fn large_text_batch_is_net_effect_spec_4_5() {
+fn large_text_batch_is_net_effect() {
     let mut r = crate::testutil::rng(0);
     let mut a = Replica::new(1);
     for k in 0..10u64 {
@@ -620,7 +620,7 @@ fn large_text_batch_is_net_effect_spec_4_5() {
 // spec/crdt.md §6: the cached placement's dot map is shared between copies of a state; a join
 // into one copy clones only the chunks it writes (notes/crdt.md, placement cache).
 #[test]
-fn placement_dot_map_shared_by_copies_spec_6() {
+fn placement_dot_map_shared_by_copies() {
     let mut r = crate::testutil::rng(0);
     let mut a = Replica::new(1);
     let run = "abcdefghij".repeat(10);
@@ -645,7 +645,7 @@ fn placement_dot_map_shared_by_copies_spec_6() {
 /// lands next to the other's, older ones below newer siblings and their subtrees) keep the
 /// cached placement of a third replica receiving both, equal to a whole pass.
 #[test]
-fn cached_placement_follows_concurrent_typing_spec_6() {
+fn cached_placement_follows_concurrent_typing() {
     let mut r = crate::testutil::rng(0);
     let mut a = Replica::new(1);
     a.commit(1, &[op(Op::Set(s(&"base text ".repeat(20))))], &text_view());
@@ -678,7 +678,7 @@ fn cached_placement_follows_concurrent_typing_spec_6() {
 /// notes/api.md `edit`: a base element changed concurrently (and a remote insert beside it) is
 /// never deleted or edited through a guessed pairing.
 #[test]
-fn list_edit_never_deletes_through_a_pair_spec_9() {
+fn list_edit_never_deletes_through_a_pair() {
     let view = TyView(list_ty());
     let base = Value::List(vec![item(1, 1)]);
     for new in [Value::List(vec![]), Value::List(vec![item(2, 1)])] {
@@ -697,7 +697,7 @@ fn list_edit_never_deletes_through_a_pair_spec_9() {
 
 /// §5.7 paste: the clipboard no longer matches when visible text lies inside its range.
 #[test]
-fn paste_refuses_a_range_with_visible_text_spec_5_7() {
+fn paste_refuses_a_range_with_visible_text() {
     let mut a = Replica::new(1);
     a.commit(1, &[op(Op::Set(s("abcdef")))], &text_view());
     let dots = crate::cut_dots(&a.state, 1, 3).unwrap(); // "bcd"
@@ -716,7 +716,7 @@ fn paste_refuses_a_range_with_visible_text_spec_5_7() {
 /// §9 identity rule: a list diff keeps the dot of an element it edits (paired in order), so a
 /// concurrent nested write into that element survives.
 #[test]
-fn list_diff_keeps_dots_spec_9() {
+fn list_diff_keeps_dots() {
     let view = TyView(list_ty());
     let mut a = Replica::new(1);
     a.commit(1, &[op(Op::Set(Value::List(vec![item(1, 1), item(2, 2)])))], &view);
@@ -730,7 +730,7 @@ fn list_diff_keeps_dots_spec_9() {
 /// §4.6, §5.7 Undo, Live: undoing a list delete brings back only what read before it. A deleted
 /// element holding a newer nested write (hidden, §5.7) inside the deleted range stays deleted.
 #[test]
-fn list_undo_delete_skips_hidden_element_spec_4_6() {
+fn list_undo_delete_skips_hidden_element() {
     let view = TyView(list_ty());
     let mut a = Replica::new(1);
     a.commit(1, &[op(Op::Set(Value::List(vec![item(1, 1), item(2, 2), item(3, 3)])))], &view);
@@ -751,7 +751,7 @@ fn list_undo_delete_skips_hidden_element_spec_4_6() {
 
 /// §5.7 Undo: a move undoes by writing the old anchors back (notes/crdt.md, Sibling keys).
 #[test]
-fn move_undo_spec_5_7() {
+fn move_undo() {
     let mut a = Replica::new(1);
     a.commit(1, &[op(Op::Set(s("FOOBAR")))], &text_view());
     let before = a.state.clone();
@@ -782,7 +782,7 @@ fn move_undo_spec_5_7() {
 /// not happened. A receiver joins the undo through the wire (keys naming earlier commits) and its
 /// cached placement follows it.
 #[test]
-fn move_undo_keeps_sibling_order_spec_5_7() {
+fn move_undo_keeps_sibling_order() {
     let mut a = Replica::new(1);
     a.commit(1, &[op(Op::Set(s("ab")))], &text_view());
     a.commit(2, &[op(Op::Insert { at: 0, items: vec![s("e")] })], &text_view());
@@ -835,7 +835,7 @@ fn random_list_op(r: &mut Rng, st: &Fragment, ty: &Ty) -> PathOp {
 
 /// §5.7 Ops: create equals the model's write for write; move and insert likewise.
 #[test]
-fn ops_match_model_spec_5_7() {
+fn ops_match_model() {
     let mut r = crate::testutil::rng(0);
     for _ in 0..20 {
         let mut mw = MWriter::new(crdt_model::stamp::Source::session(1, 0), 1 << 16, 1);
@@ -869,7 +869,7 @@ fn ops_match_model_spec_5_7() {
 /// §5.7 move: on states from random concurrent histories (content-less anchors, outside subtrees,
 /// several roots, earlier moves) a move writes what the model's does, write for write.
 #[test]
-fn move_matches_model_over_histories_spec_5_7() {
+fn move_matches_model_over_histories() {
     let mut r = crate::testutil::rng(0);
     let mut checked = 0;
     for _ in 0..60 {
@@ -906,7 +906,7 @@ fn move_matches_model_over_histories_spec_5_7() {
 /// write for write, and leaves the model's state, including moves that re-place the cycle's
 /// elements and so read unlike the same move on plain text.
 #[test]
-fn move_beside_broken_cycle_matches_model_spec_6_2() {
+fn move_beside_broken_cycle_matches_model() {
     let mw = |n: u8, t: u64| MWriter::new(crdt_model::stamp::Source::session(n, 0), t << 16, 1);
     let mut base = mops::seq_insert(&mut mw(1, 1), None, true, 0, "acb".chars().map(Content::Char).collect());
     base.prune(None);
@@ -942,7 +942,7 @@ fn move_beside_broken_cycle_matches_model_spec_6_2() {
 /// §5.7 cut, paste: a paste of cut text moves the original elements back and undeletes them; one
 /// whose clipboard the state does not hold fails.
 #[test]
-fn cut_and_paste_keeps_identity_spec_5_7() {
+fn cut_and_paste_keeps_identity() {
     let mut a = Replica::new(1);
     a.commit(1, &[op(Op::Set(s("one two three")))], &text_view());
     let dots = crate::cut_dots(&a.state, 4, 4).unwrap(); // "two "
@@ -965,7 +965,7 @@ fn cut_and_paste_keeps_identity_spec_5_7() {
 /// every node and the write stays hidden (the stale writer reads it until the delete arrives); an
 /// older nested write is dropped.
 #[test]
-fn list_delete_vs_concurrent_nested_write_spec_5_7() {
+fn list_delete_vs_concurrent_nested_write() {
     let view = TyView(list_ty());
     let mut a = Replica::new(1);
     a.commit(1, &[op(Op::Set(Value::List(vec![item(1, 2)])))], &view);
@@ -997,7 +997,7 @@ fn list_delete_vs_concurrent_nested_write_spec_5_7() {
 /// §7, §4.7, §6.1: an insert anchored at an embedded character sits at its virtual anchor after
 /// the register write expires, as at a node that never held the register.
 #[test]
-fn derived_anchor_outlives_its_register_spec_7() {
+fn derived_anchor_outlives_its_register() {
     let reg_w = || {
         let mut w = Writer::new(ts(1 << 16), node(1), 1);
         create(&mut w, &crate::AnyView, &s("ab")).unwrap()
@@ -1027,7 +1027,7 @@ fn derived_anchor_outlives_its_register_spec_7() {
 /// move's undo puts it back where the first move left it, so the first move's undo writes the
 /// anchor before it.
 #[test]
-fn move_undo_chain_spec_4_6() {
+fn move_undo_chain() {
     let mut a = Replica::new(1);
     a.commit(1, &[op(Op::Set(s("FOOBAR")))], &text_view());
     let s0 = a.state.clone();
@@ -1053,8 +1053,8 @@ fn move_undo_chain_spec_4_6() {
 /// join; all converge.
 #[test]
 #[ignore = "property"]
-fn cached_placement_follows_moves_plain_spec_6_2() {
-    let out = crate::testutil::crdt_seeds("tests_seq_ops::cached_placement_follows_moves_plain_spec_6_2", 0..12, follows_moves_case);
+fn cached_placement_follows_moves_plain() {
+    let out = crate::testutil::crdt_seeds("tests_seq_ops::cached_placement_follows_moves_plain", 0..12, follows_moves_case);
     osis_base::testenv::reach_floor("move joins", out.iter().map(|x| x.1), 1, 1);
     // most moves close no cycle: followed, in every seed (the fewest seen about 56%)
     for (seed, (kept, moves)) in out.iter().enumerate() {
@@ -1136,7 +1136,7 @@ fn follows_moves_case(seed: u64) -> (usize, usize) {
 /// Either way at most one pass, and the units charged stay under the budget plus a
 /// per-placement charge and one step's overshoot.
 #[test]
-fn hostile_moves_join_bounded_spec_6() {
+fn hostile_moves_join_bounded() {
     let mut a = Replica::new(1);
     for k in 0..4u64 {
         a.commit(1 + k, &[op(Op::Insert { at: 0, items: vec![s(&"x".repeat(1000))] })], &text_view());
@@ -1180,7 +1180,7 @@ fn hostile_moves_join_bounded_spec_6() {
 /// or a thousand, the work stays within the budget plus one cut (the count cap is the runs' and
 /// moves', not the cuts').
 #[test]
-fn hostile_cuts_join_bounded_spec_6() {
+fn hostile_cuts_join_bounded() {
     use crate::seq::{Anchor, Seq, SeqContent, SeqElem};
     use crate::stamp::{Dot, Stamp};
     let (a, b, c) = (node(1), node(2), node(3));
@@ -1224,7 +1224,7 @@ fn hostile_cuts_join_bounded_spec_6() {
 /// thousands of rows, and a run landing between a newer and an older one already there all keep
 /// the cached placement, equal to a whole pass.
 #[test]
-fn cached_placement_follows_siblings_spec_6_1() {
+fn cached_placement_follows_siblings() {
     let mut base = Replica::new(1);
     base.commit(1, &[op(Op::Set(s("ab")))], &text_view());
     let fork = |n: u8| base.fork(n);
@@ -1258,7 +1258,7 @@ fn cached_placement_follows_siblings_spec_6_1() {
 /// then `R` after `P`): `R` is `P`'s newer child, ahead of `Q`, so `P` ends its run there. A cached
 /// placement, whole or held in part, follows it to a whole pass's order.
 #[test]
-fn cached_placement_follows_an_insert_into_its_own_run_spec_6_1() {
+fn cached_placement_follows_an_insert_into_its_own_run() {
     let mut w = Replica::new(1);
     w.commit(1, &[op(Op::Set(s("ab")))], &text_view());
     let mut d = w.fork(2);
@@ -1279,7 +1279,7 @@ fn cached_placement_follows_an_insert_into_its_own_run_spec_6_1() {
 /// concurrent delta into the same spot, and with moves: a cached placement equals a whole pass;
 /// an insert-only one is followed, whole and held in part.
 #[test]
-fn cached_placement_follows_nested_inserts_in_one_delta_spec_6_1() {
+fn cached_placement_follows_nested_inserts_in_one_delta() {
     for seed in 0..120u64 {
         let mut r = Rng(seed);
         let moves = seed % 3 == 2;
@@ -1326,7 +1326,7 @@ fn cached_placement_follows_nested_inserts_in_one_delta_spec_6_1() {
 /// writers, the newer child earlier in dot order (it continues `P`'s run) and the older one the
 /// newest run start of the delta: the older still goes after the newer.
 #[test]
-fn cached_placement_follows_children_of_a_new_element_by_two_writers_spec_6_1() {
+fn cached_placement_follows_children_of_a_new_element_by_two_writers() {
     for (q, r) in [(2, 3), (3, 2)] {
         let mut w = Replica::new(1);
         w.commit(1, &[op(Op::Set(s("ab")))], &text_view());
@@ -1349,7 +1349,7 @@ fn cached_placement_follows_children_of_a_new_element_by_two_writers_spec_6_1() 
 /// §4.5 (net effect): `DeltaBuilder`'s sequence ops at one position resolve against a kept view of it once the
 /// delta has written there; an op elsewhere drops it; the result equals one-by-one commits.
 #[test]
-fn delta_keeps_sequence_view_spec_4_5() {
+fn delta_keeps_sequence_view() {
     let ty = Ty::Struct([(1, Ty::Text), (2, Ty::Register)].into_iter().collect());
     let view = TyView(ty);
     let mut a = Replica::new(1);
@@ -1373,7 +1373,7 @@ fn delta_keeps_sequence_view_spec_4_5() {
 // placement holds the visible elements of a whole pass in order, and reads by index
 // (`visible_range`, `read_elems`) read what the whole read does.
 #[test]
-fn placement_read_by_index_spec_6() {
+fn placement_read_by_index() {
     let mut a = Replica::new(1);
     let text: String = (0..3000).map(|i| char::from(b'a' + (i % 26) as u8)).collect();
     a.commit(1, &[op(Op::Set(s(&text)))], &text_view());
@@ -1429,7 +1429,7 @@ fn resolved_pair(r: &mut Rng, order: &[(crate::Dot, bool)], insert: bool, items:
 /// placement order (a new insert has the greatest stamp there), and a delete changes no element's
 /// place, only its visibility. What a node keeping the placement apart relies on.
 #[test]
-fn resolved_insert_delete_match_index_ops_spec_6_1() {
+fn resolved_insert_delete_match_index_ops() {
     let mut r = crate::testutil::rng(0);
     let (mut inserts, mut deletes) = (0, 0);
     for round in 0..80 {
@@ -1478,7 +1478,7 @@ fn resolved_insert_delete_match_index_ops_spec_6_1() {
 /// landing right after the anchor: a sibling there stamped above the writer's `ts` (which §2.2
 /// and §8 rule out for a node's own commits) still gets the same delta, but places first.
 #[test]
-fn resolved_ops_on_embedded_text_and_skew_spec_6_1() {
+fn resolved_ops_on_embedded_text_and_skew() {
     let tv = TyView(Ty::Text);
     let mut st = crate::ops::leaf(&mut Writer::new(ts(100 << 16), node(8), 1), None, &TyView(Ty::Register), &Op::Set(s("hello wide world of embedded chars")), true).unwrap().unwrap();
     let mut r = crate::testutil::rng(0);
@@ -1528,7 +1528,7 @@ fn resolved_ops_on_embedded_text_and_skew_spec_6_1() {
 /// the whole state, loading part of it; so do an edit and a `Set`, and a read held in part
 /// reads the whole one once what it missed is loaded.
 #[test]
-fn index_ops_on_partial_placement_match_whole_spec_5_7() {
+fn index_ops_on_partial_placement_match_whole() {
     let mut r = crate::testutil::rng(0);
     let (mut runs, mut moves, mut multi, mut loaded, mut total, mut edits, mut sets, mut wholes) = (0, 0, 0, 0, 0, 0, 0, 0);
     for round in 0..80 {
@@ -1607,7 +1607,7 @@ fn index_ops_on_partial_placement_match_whole_spec_5_7() {
 /// blocks of hidden rows (skipped by their visible counts when its indices are found) loads the
 /// blocks its range covers, never the blocks after it.
 #[test]
-fn delete_across_hidden_blocks_loads_its_range_spec_5_7() {
+fn delete_across_hidden_blocks_loads_its_range() {
     let view = text_view();
     let mut st = Fragment::default();
     let text: String = (0..4_000).map(|i| (b'a' + (i % 26) as u8) as char).collect();
@@ -1627,7 +1627,7 @@ fn delete_across_hidden_blocks_loads_its_range_spec_5_7() {
 /// last node's loaded by an earlier op) misses that chunk, not the rows from the start to its last
 /// node: it loads a few blocks, and writes what it writes on the whole state.
 #[test]
-fn delete_from_unloaded_chunk_loads_its_range_spec_5_7() {
+fn delete_from_unloaded_chunk_loads_its_range() {
     let view = text_view();
     let mut st = Fragment::default();
     let text: String = (0..4_000).map(|i| (b'a' + (i % 26) as u8) as char).collect();
@@ -1652,7 +1652,7 @@ fn delete_from_unloaded_chunk_loads_its_range_spec_5_7() {
 /// row keeps none (stored rows keep none), or misses, so a `Set` there writes what it writes on
 /// the whole, alone and after an insert in the same commit (fuzz: seq_ops).
 #[test]
-fn set_on_partial_text_matches_whole_spec_5_7() {
+fn set_on_partial_text_matches_whole() {
     let view = text_view();
     for ops in [vec![Op::Set(s(""))], vec![Op::Insert { at: 0, items: vec![s("x")] }, Op::Set(s(""))], vec![Op::Insert { at: 1, items: vec![s("bc")] }, Op::Set(s("bd"))]] {
         let mut st = Fragment::default();
@@ -1668,7 +1668,7 @@ fn set_on_partial_text_matches_whole_spec_5_7() {
 /// (a list or a text, records in pages of one) writes what it writes on the whole, for every
 /// value one item away from the read after the first op (fuzz-style, exhaustive on short ones).
 #[test]
-fn set_after_op_on_partial_matches_whole_spec_5_7() {
+fn set_after_op_on_partial_matches_whole() {
     let mut r = crate::testutil::rng(0);
     let mut runs = 0;
     for text in [false, true] {
@@ -1761,15 +1761,15 @@ fn edited(r: &mut Rng, base: &Value, ty: &Ty) -> Value {
 }
 
 /// §5.7 Ops, §6.1, §8 (pages are joined independently), `seq_place`: larger random histories than
-/// `index_ops_on_partial_placement_match_whole_spec_5_7` (many blocks), ops by index whose
+/// `index_ops_on_partial_placement_match_whole` (many blocks), ops by index whose
 /// commit ts is often below stamps already at their anchor (clock skew, a carried write), piles
 /// of concurrent inserts from many writers at one index (more siblings than a block), and the
 /// joins of held-back commits and of those piles: on a sequence held in part, ops write what
 /// they write on the whole state, and a followed join is a whole pass (`partial_follow`).
 #[test]
 #[ignore = "property"]
-fn partial_placement_skew_piles_and_joins_plain_spec_6_1() {
-    let out = crate::testutil::crdt_seeds("tests_seq_ops::partial_placement_skew_piles_and_joins_plain_spec_6_1", 0..48, skew_piles_case);
+fn partial_placement_skew_piles_and_joins_plain() {
+    let out = crate::testutil::crdt_seeds("tests_seq_ops::partial_placement_skew_piles_and_joins_plain", 0..48, skew_piles_case);
     use osis_base::testenv::reach_floor as f;
     f("skewed", out.iter().map(|x| x[1]), 1, 2);
     f("piles", out.iter().map(|x| x[2]), 1, 2);
@@ -1860,7 +1860,7 @@ fn skew_piles_case(round: u64) -> [usize; 6] {
 /// around its change and writes what it writes on the whole state; one against a stale read (a
 /// concurrent change elsewhere) or of the whole text matches whole, also equal.
 #[test]
-fn edit_on_partial_placement_loads_its_window_spec_5_7() {
+fn edit_on_partial_placement_loads_its_window() {
     let mut r = crate::testutil::rng(0);
     let view = TyView(Ty::Text);
     let mut w = Writer::new(ts(1 << 16), node(1), 1);
@@ -1908,7 +1908,7 @@ fn edit_on_partial_placement_loads_its_window_spec_5_7() {
 /// records: on a text held in part whose chars have children from another writer, such joins
 /// follow as a whole pass would and load fewer pages than without the bound, never more.
 #[test]
-fn newest_stamp_skips_children_records_spec_6_1() {
+fn newest_stamp_skips_children_records() {
     let mut r = crate::testutil::rng(0);
     let view = text_view();
     let mut w = Writer::new(ts(1 << 16), node(1), 1);
@@ -1937,7 +1937,7 @@ fn newest_stamp_skips_children_records_spec_6_1() {
 /// before the moved element; joined into a placed copy (whole and held in part) it follows
 /// as a whole pass does, though the move is newer than everything before the commit.
 #[test]
-fn newest_move_onto_new_element_spec_6_1() {
+fn newest_move_onto_new_element() {
     let view = text_view();
     let mut w = Writer::new(ts(1 << 16), node(1), 1);
     let text: String = (0..300).map(|i| (b'a' + (i % 26) as u8) as char).collect();
@@ -1959,13 +1959,13 @@ fn newest_move_onto_new_element_spec_6_1() {
 }
 
 /// §5.7 Ops, §8 (pages are joined independently), `seq_place`, notes/api.md `edit`: the list form of
-/// `edit_on_partial_placement_loads_its_window_spec_5_7`: on a list of many blocks held in part,
+/// `edit_on_partial_placement_loads_its_window`: on a list of many blocks held in part,
 /// an edit against the current read loads only the blocks and records around its change
 /// (`edit_window`'s stretch, where a node reads the links it lends) and writes what it writes on
 /// the whole list, never by a whole pass; one against a stale read of another length, or whose
 /// stretch repeats in base, matches whole, also equal.
 #[test]
-fn list_edit_on_partial_placement_loads_its_window_spec_5_7() {
+fn list_edit_on_partial_placement_loads_its_window() {
     let mut r = crate::testutil::rng(0);
     let ty = list_ty();
     let view = TyView(ty.clone());
@@ -2022,8 +2022,8 @@ fn list_edit_on_partial_placement_loads_its_window_spec_5_7() {
 /// lost or moved; the window's is the app's).
 #[test]
 #[ignore = "property"]
-fn edit_window_matches_whole_plain_spec_5_7() {
-    let out = crate::testutil::crdt_seeds("tests_seq_ops::edit_window_matches_whole_plain_spec_5_7", 0..3000, edit_window_case);
+fn edit_window_matches_whole_plain() {
+    let out = crate::testutil::crdt_seeds("tests_seq_ops::edit_window_matches_whole_plain", 0..3000, edit_window_case);
     use osis_base::testenv::reach_floor as f;
     // some edits resolved at their window (about 1 in 18), mostly alike
     f("at their window", out.iter().map(|x| usize::from(x.0)), 1, 60);
@@ -2166,8 +2166,8 @@ fn ranged_text(r: &mut Rng) -> (Fragment, u64) {
 /// effect's omissions are checked after every op (debug assertions).
 #[test]
 #[ignore = "property"]
-fn long_text_batch_is_net_effect_plain_spec_4_5() {
-    crate::testutil::crdt_seeds("tests_seq_ops::long_text_batch_is_net_effect_plain_spec_4_5", 0..32, long_text_batch_case);
+fn long_text_batch_is_net_effect_plain() {
+    crate::testutil::crdt_seeds("tests_seq_ops::long_text_batch_is_net_effect_plain", 0..32, long_text_batch_case);
 }
 
 /// One seed of `long_text_batch_is_net_effect_plain`.
@@ -2236,7 +2236,7 @@ fn long_text_batch_case(seed: u64) {
 /// with it, whichever of the expiry and the nested write comes first: as at a node that only
 /// holds the nested write (and as un-merging its creator, §4.6).
 #[test]
-fn expired_list_element_takes_others_values_spec_5_7() {
+fn expired_list_element_takes_others_values() {
     let view = TyView(list_ty());
     let mut a = Replica::new(1);
     a.commit(1, &[op(Op::Set(Value::List(vec![item(1, 2)])))], &view);
@@ -2259,7 +2259,7 @@ fn expired_list_element_takes_others_values_spec_5_7() {
 /// below the creation and lose to it); it reads hidden at the writer, at a receiver and through
 /// a snapshot of either.
 #[test]
-fn removed_anchor_goes_charless_spec_4_5() {
+fn removed_anchor_goes_charless() {
     let view = text_view();
     let mut a = Replica::new(1);
     a.commit(1, &[op(Op::Set(s("hello")))], &view);
@@ -2290,7 +2290,7 @@ fn removed_anchor_goes_charless_spec_4_5() {
 /// into a replica whose placement is cached, with or without another writer's concurrent move:
 /// the cached placement equals a whole pass and both orders join alike.
 #[test]
-fn forged_edge_copy_cached_placement_spec_6() {
+fn forged_edge_copy_cached_placement() {
     let mut base = Replica::new(1);
     base.commit(1, &[op(Op::Insert { at: 0, items: vec![s("abcde")] })], &text_view());
     for at in 0..5 {
@@ -2331,7 +2331,7 @@ fn forged_edge_copy_cached_placement_spec_6() {
 /// Once each holds everything they read alike, and undoing both moves restores the read from
 /// before them, whichever move is newer.
 #[test]
-fn move_unplaced_record_converges_spec_5_7() {
+fn move_unplaced_record_converges() {
     let view = text_view();
     let ins = |at: usize, x: &str| op(Op::Insert { at, items: vec![s(x)] });
     for later in [false, true] {
@@ -2380,7 +2380,7 @@ fn move_unplaced_record_converges_spec_5_7() {
 /// (the caller inserts), so a paste reads as the clipboard's text. Here a paste re-anchors `d`
 /// (below `x`, outside the pasted slice) at `f`, before `q`.
 #[test]
-fn paste_out_of_clipboard_order_fails_spec_5_7() {
+fn paste_out_of_clipboard_order_fails() {
     let view = text_view();
     let mut a = Replica::new(1);
     a.commit(1, &[op(Op::Insert { at: 0, items: vec![s("xd")] })], &view);
@@ -2406,7 +2406,7 @@ fn paste_out_of_clipboard_order_fails_spec_5_7() {
 /// one, at the writer (compacted) and decoded from its snapshot, about what the snapshot encodes
 /// at most, for a list of registers and one of structs, one writer appending or two taking turns.
 #[test]
-fn deleted_elements_cost_a_ts_and_anchor_each_spec_5_7() {
+fn deleted_elements_cost_a_ts_and_anchor_each() {
     for (ty, item) in [(Ty::List(Box::new(Ty::Register)), (|c: usize| s(&c.to_string())) as fn(usize) -> Value), (list_ty(), |c: usize| item(c as i64, 1))] {
         let view = TyView(ty);
         for writers in [1u8, 2] {
@@ -2438,7 +2438,7 @@ fn deleted_elements_cost_a_ts_and_anchor_each_spec_5_7() {
 /// reset at 2.5 keeps the same creations (the second's alone) whether or not the state was
 /// compacted first.
 #[test]
-fn compact_never_ranges_falling_creations_spec_4_7() {
+fn compact_never_ranges_falling_creations() {
     use crate::fragment::Meta;
     use crate::seq::{Anchor, Seq, SeqContent, SeqElem};
     use crate::stamp::{Dot, Stamp};

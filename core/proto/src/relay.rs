@@ -157,7 +157,7 @@ mod tests {
     // spec/sync-store.md §6 (relay-only): a replay within the window is pushed once; expiry,
     // size and rate bound what one replayer can make a node push
     #[test]
-    fn replay_pushed_once_and_bounded_spec_sync_store_6() {
+    fn replay_pushed_once_and_bounded() {
         let mut g = RelayGate::new(RelayLimits { count: 3, bytes: 1 << 20, window_ms: 60_000 });
         let l = UnitName([1; 33]);
         let t = Some(NOW + MAX_DRIFT_MS);
@@ -183,7 +183,7 @@ mod tests {
     // spec/sync-store.md §6 (taken once): the memory is bounded; past it the earliest-expiring pair
     // goes and its expiry becomes the unit's floor, at or below which its blobs are dropped
     #[test]
-    fn remembered_pairs_bounded_by_a_floor_spec_sync_store_6() {
+    fn remembered_pairs_bounded_by_a_floor() {
         let mut g = RelayGate::new(RelayLimits { count: u32::MAX, bytes: u64::MAX, window_ms: 60_000 });
         let l = UnitName([1; 33]);
         for n in 0..(MAX_RELAY_SEEN as u32 + 10) {
@@ -200,7 +200,7 @@ mod tests {
     // spec/sync-store.md §6 (Relay-only): each source takes at most an equal share of S's rate, so
     // one flooding source leaves the others theirs
     #[test]
-    fn a_flooding_source_leaves_the_others_their_share_spec_sync_store_6() {
+    fn a_flooding_source_leaves_the_others_their_share() {
         let mut g = RelayGate::new(RelayLimits { count: 10, bytes: 1 << 20, window_ms: 60_000 });
         let l = UnitName([1; 33]);
         let t = Some(NOW + MAX_DRIFT_MS);

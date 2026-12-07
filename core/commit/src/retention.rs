@@ -188,7 +188,7 @@ mod floor_tests {
     // spec/commits.md §5 One way: a writer replacing purge on replace stamps the floor; every
     // later setting carries it, an AK losing its own entry on the default
     #[test]
-    fn floors_carried_spec_commits_5() {
+    fn floors_carried() {
         let keep = RetentionEntry { history: Some(History::FOREVER), ..Default::default() };
         let p = RetentionSetting::of(ak("x.0"), History::PurgeOnReplace);
         let mut k = RetentionSetting::from_iter([(ak("x.0"), keep)]);
@@ -215,7 +215,7 @@ mod floor_tests {
     // carries no floor, yet a node holding both joins one at the keep's stamp, whichever order it
     // holds them in; a setting written holding both carries it, and then the older add nothing
     #[test]
-    fn floors_join_over_concurrent_settings_spec_commits_5() {
+    fn floors_join_over_concurrent_settings() {
         let keep = RetentionEntry { history: Some(History::FOREVER), ..Default::default() };
         let p = RetentionSetting::of(ak("x.0"), History::PurgeOnReplace);
         let mut k = RetentionSetting::from_iter([(ak("x.0"), keep)]);
@@ -239,7 +239,7 @@ mod floor_tests {
     // holds the purge and a later setting carrying that floor, but not the keep, joins the keep's
     // `ts`, not the later setting's
     #[test]
-    fn floors_order_settings_within_one_ms_spec_commits_5() {
+    fn floors_order_settings_within_one_ms() {
         let keep = RetentionEntry { history: Some(History::FOREVER), ..Default::default() };
         let ms = |w: u64, l: u64| Ts::make(osis_base::Time(w), l).unwrap();
         let p = RetentionSetting::of(ak("x.0"), History::PurgeOnReplace);

@@ -17,7 +17,7 @@ use std::collections::BTreeSet;
 // sync keys, of the sync secrets held): of the node thing D's unit, its tid, its head of D's
 // current epochs.
 #[test]
-fn read_credentials_spec_sync_opens_4() {
+fn read_credentials() {
     let (mut lp, _) = people(1);
     let e = &mut lp.peers[0].engine;
     let d = e.tid();
@@ -39,7 +39,7 @@ fn read_credentials_spec_sync_opens_4() {
 // spec/data-model.md §9 (`caps^.0`: each node's entry, on the thing its node root's
 // `settings^.0` names), spec/sync-store.md §5 (caps).
 #[test]
-fn caps_read_from_the_nodes_entry_spec_sync_store_5() {
+fn caps_read_from_the_nodes_entry() {
     use osis_schema::Codec;
     let (mut lp, _) = people(1);
     let e = &mut lp.peers[0].engine;
@@ -68,7 +68,7 @@ fn caps_read_from_the_nodes_entry_spec_sync_store_5() {
 // the writer and at the admin, with no admin acting; a removal's rotation moves its sync key.
 // Fails with the head moved only by an admin's word.
 #[test]
-fn any_rotation_moves_the_head_spec_sync_store_3() {
+fn any_rotation_moves_the_head() {
     let (mut lp, ps) = people(3);
     let t = thing_of(&mut lp, 0, ps[0]);
     lp.peers[0].engine.grant(&t, &ps[1], &grant_of(Role::Write)).unwrap();
@@ -110,7 +110,7 @@ fn siblings_granted() -> (LocalPeer, Tid, Tid) {
 // for sync as the writer does (through a restart and the lost-access trigger), then drops; the
 // other account's node waits on nothing.
 #[test]
-fn a_siblings_self_removal_waits_and_drops_alike_spec_perm_3() {
+fn a_siblings_self_removal_waits_and_drops_alike() {
     let (mut lp, a, t) = siblings_granted();
     let c = lp.peers[0].engine.lower(&t, &Lowering { holder: a, new: None, retain: None }).unwrap().commits[0];
     spread(&mut lp);
@@ -129,7 +129,7 @@ fn a_siblings_self_removal_waits_and_drops_alike_spec_perm_3() {
 // spec/permissions.md §3 (Lost access): each lost actor drops once the own self-removals behind
 // it are done; one still waiting holds back nothing else.
 #[test]
-fn a_self_removal_done_drops_its_own_loss_alone_spec_perm_3() {
+fn a_self_removal_done_drops_its_own_loss_alone() {
     let (mut lp, ps) = people(2);
     let (t1, t2) = (thing_of(&mut lp, 0, ps[0]), thing_of(&mut lp, 0, ps[0]));
     for t in [t1, t2] {
@@ -151,7 +151,7 @@ fn a_self_removal_done_drops_its_own_loss_alone_spec_perm_3() {
 // peer 1 leaves a thing it still reads through a holder, then is removed from the holder; the
 // lost-access trigger drops the thing.
 #[test]
-fn a_loss_behind_a_done_self_removal_drops_at_the_trigger_spec_perm_3() {
+fn a_loss_behind_a_done_self_removal_drops_at_the_trigger() {
     let (mut lp, ps) = people(2);
     let (g, t) = (thing_of(&mut lp, 0, ps[0]), thing_of(&mut lp, 0, ps[0]));
     let e = &mut lp.peers[0].engine;
@@ -191,7 +191,7 @@ fn all_done(lp: &mut LocalPeer, i: usize) {
 // holds): another account's removal of this account is no wait of its; an own removal that
 // leaves a path drops nothing when done; a done told for a commit not waited on drops nothing.
 #[test]
-fn only_an_own_self_removal_waits_and_done_drops_only_the_lost_spec_perm_3() {
+fn only_an_own_self_removal_waits_and_done_drops_only_the_lost() {
     let (mut lp, a, t) = siblings_granted();
     let b = lp.peers[2].engine.tid();
     let g = thing_of(&mut lp, 2, b);
@@ -220,7 +220,7 @@ fn only_an_own_self_removal_waits_and_done_drops_only_the_lost_spec_perm_3() {
 // spec/permissions.md §3 (Lost access): both siblings remove their account from a thing while
 // apart; once each holds both removals and sync is done with what it waits on, each drops.
 #[test]
-fn siblings_removing_at_once_both_drop_spec_perm_3() {
+fn siblings_removing_at_once_both_drop() {
     let (mut lp, a, t) = siblings_granted();
     for i in [0, 1] {
         lp.peers[i].engine.lower(&t, &Lowering { holder: a, new: None, retain: None }).unwrap();
@@ -238,7 +238,7 @@ fn siblings_removing_at_once_both_drop_spec_perm_3() {
 // spec/permissions.md §3 (Lost access): a re-grant applied while a sibling's removal waits
 // keeps the secrets when the removal is done.
 #[test]
-fn a_regrant_during_the_wait_keeps_the_secrets_spec_perm_3() {
+fn a_regrant_during_the_wait_keeps_the_secrets() {
     let (mut lp, a, t) = siblings_granted();
     let c = lp.peers[0].engine.lower(&t, &Lowering { holder: a, new: None, retain: None }).unwrap().commits[0];
     spread(&mut lp);
@@ -256,7 +256,7 @@ fn a_regrant_during_the_wait_keeps_the_secrets_spec_perm_3() {
 // spec/permissions.md §3 (Lost access): a crash after the drop and before the removal leaves
 // the wait (`removal_done`'s order) finds it waiting after a restart; done again clears it.
 #[test]
-fn a_crash_between_drop_and_clear_is_done_again_spec_perm_3() {
+fn a_crash_between_drop_and_clear_is_done_again() {
     let (mut lp, a, t) = siblings_granted();
     let c = lp.peers[0].engine.lower(&t, &Lowering { holder: a, new: None, retain: None }).unwrap().commits[0];
     spread(&mut lp);
@@ -280,7 +280,7 @@ fn link_keys_held(e: &mut osis_engine::Engine) -> BTreeSet<Tid> {
 // spec/permissions.md §2 (`until` 0 for nothing else): a grant, or a lowering to a grant, with
 // `until` 0 is refused: it says retain, which only a removal says; nothing is written.
 #[test]
-fn until_zero_is_only_a_removals_spec_permissions_2() {
+fn until_zero_is_only_a_removals() {
     let (mut lp, ps) = people(2);
     let t = thing_of(&mut lp, 0, ps[0]);
     let e = &mut lp.peers[0].engine;
@@ -296,7 +296,7 @@ fn until_zero_is_only_a_removals_spec_permissions_2() {
 // default then in force into L's grant on K, and K's setting says so; with no default, or no
 // `until`, neither retains.
 #[test]
-fn a_link_takes_its_targets_retain_default_spec_permissions_7() {
+fn a_link_takes_its_targets_retain_default() {
     let retention = Ak::new("retention^.0").unwrap();
     for (default, until) in [(true, true), (false, true), (true, false)] {
         let (mut lp, ps) = people(1);
@@ -322,7 +322,7 @@ fn a_link_takes_its_targets_retain_default_spec_permissions_7() {
 // across a reload; it goes with the link. A key held by `hold_link_key` stays when the link
 // naming it goes.
 #[test]
-fn a_link_key_goes_with_its_followed_link_spec_permissions_7() {
+fn a_link_key_goes_with_its_followed_link() {
     let (mut lp, ps) = people(2);
     let target = thing_of(&mut lp, 0, ps[0]);
     let spec = osis_engine::flows::LinkSpec { target, role: Role::Read, until: None, peers: Vec::new(), single_use: false };
@@ -351,7 +351,7 @@ fn a_link_key_goes_with_its_followed_link_spec_permissions_7() {
 // spec/permissions.md §7 (First contact): following a link again under another seed holds the new
 // key and lets the old go (no other link names it), across a reload; letting the link go holds none.
 #[test]
-fn following_a_link_again_under_another_seed_lets_its_old_key_go_spec_permissions_7() {
+fn following_a_link_again_under_another_seed_lets_its_old_key_go() {
     let (mut lp, ps) = people(2);
     let target = thing_of(&mut lp, 0, ps[0]);
     let spec = osis_engine::flows::LinkSpec { target, role: Role::Read, until: None, peers: Vec::new(), single_use: false };
@@ -375,7 +375,7 @@ fn following_a_link_again_under_another_seed_lets_its_old_key_go_spec_permission
 // a fresh node wants one pass of its node thing D's unit, whenever begun; history is complete
 // once it is noted.
 #[test]
-fn history_completes_with_a_pass_spec_sync_status_3() {
+fn history_completes_with_a_pass() {
     let (mut lp, _) = people(1);
     let e = &mut lp.peers[0].engine;
     let d = e.tid();
@@ -391,7 +391,7 @@ fn history_completes_with_a_pass_spec_sync_status_3() {
 // below a role, and what it names travels with it: a removal's rotation logs with it the earlier
 // removal it names.
 #[test]
-fn a_rotation_logs_with_it_the_commits_it_names_spec_crypto_4() {
+fn a_rotation_logs_with_it_the_commits_it_names() {
     let (mut lp, ps) = people(3);
     let t = thing_of(&mut lp, 0, ps[0]);
     let e = &mut lp.peers[0].engine;
@@ -425,7 +425,7 @@ fn record_blob_framed(lp: &mut LocalPeer, i: usize, t: &Tid, records: &[osis_bas
 // spec/wire.md §3 (Record blob): a record blob whose prefix has an expiry or is not durable is bad
 // input, whatever it carries.
 #[test]
-fn a_record_blob_of_another_prefix_is_bad_spec_wire_3() {
+fn a_record_blob_of_another_prefix_is_bad() {
     let (mut lp, d) = crate::flows::account_two_nodes();
     let ds = Unit::thing(d);
     let a = lp.peers[0].engine.tid();
@@ -446,7 +446,7 @@ fn a_record_blob_of_another_prefix_is_bad_spec_wire_3() {
 // receiver learns nothing of the thing; the genuine record, sealed by its holder, is kept loose
 // until a commit here awaits it, then learned as it is.
 #[test]
-fn a_forged_record_in_a_record_blob_names_no_other_thing_spec_wire_3() {
+fn a_forged_record_in_a_record_blob_names_no_other_thing() {
     let (mut lp, d) = crate::flows::account_two_nodes();
     let ds = Unit::thing(d);
     let u = unshared_thing(&mut lp, d);
@@ -485,7 +485,7 @@ fn unshared_thing(lp: &mut LocalPeer, admin: Tid) -> Tid {
 // a strong to u, whose record reaches it only in a record blob, never in u's minting: it learns
 // the record as the blob opens, and so holds u.
 #[test]
-fn a_held_strong_awaits_its_things_record_spec_commits_4() {
+fn a_held_strong_awaits_its_things_record() {
     let (mut lp, d) = crate::flows::account_two_nodes();
     let ds = Unit::thing(d);
     let u = unshared_thing(&mut lp, d);
@@ -503,7 +503,7 @@ fn a_held_strong_awaits_its_things_record_spec_commits_4() {
 // Failed with the record kept loose (nothing awaiting it), so the redeemer never learned whose
 // role reaches u.
 #[test]
-fn a_locators_target_awaits_its_record_spec_commits_4() {
+fn a_locators_target_awaits_its_record() {
     for before in [false, true] {
         let (mut lp, d) = crate::flows::account_two_nodes();
         let ds = Unit::thing(d);
@@ -561,7 +561,7 @@ fn junk_records(n: usize) -> (usize, usize, usize, bool) {
 // while their carrier is (its entry charged to the peer that brought it): n and 10n junk records
 // are never learned and go with their blob's entry, and they evict nothing another blob carries.
 #[test]
-fn junk_records_go_with_their_carrier_spec_commits_4() {
+fn junk_records_go_with_their_carrier() {
     for n in [20, 200] {
         let (carried, learned, left, genuine) = junk_records(n);
         assert_eq!(carried, n + 1, "kept loose while carried");
@@ -574,7 +574,7 @@ fn junk_records_go_with_their_carrier_spec_commits_4() {
 // spec/commits.md §4 (Records: learned once something awaits it): a loose record is learned when
 // a commit by its actor arrives, the author's record being what that commit awaits.
 #[test]
-fn a_loose_author_record_is_learned_when_its_commit_comes_spec_commits_4() {
+fn a_loose_author_record_is_learned_when_its_commit_comes() {
     let mut lp = crate::common::net(1, 5);
     // the author: a node peer 0 never met
     let mut p = osis_engine::local_peer::Peer::new(77, lp.peers[0].engine.now()).unwrap();
@@ -600,7 +600,7 @@ fn a_loose_author_record_is_learned_when_its_commit_comes_spec_commits_4() {
 // commit that, examined again for one record arriving, comes to await a second record kept
 // loose learns that one too, in the same `reexamine`, whichever record it awaits first.
 #[test]
-fn a_loose_record_awaited_after_another_arrives_is_learned_spec_commits_4() {
+fn a_loose_record_awaited_after_another_arrives_is_learned() {
     for loose_author in [false, true] {
         let mut lp = crate::common::net(2, 5);
         let a = lp.peers[0].engine.tid();
@@ -636,7 +636,7 @@ fn a_loose_record_awaited_after_another_arrives_is_learned_spec_commits_4() {
 // epochs are derived, made an actor or granted write outside its mint admin, rotates random:
 // the first commit with a `secrets.0` part on it writes its keysets, which its head is judged by.
 #[test]
-fn random_secrets_come_with_their_keysets_spec_crypto_4() {
+fn random_secrets_come_with_their_keysets() {
     for by_grant in [false, true] {
         let (mut lp, ps) = people(2);
         let admin = lp.peers[0].engine.tid();
@@ -654,7 +654,7 @@ fn random_secrets_come_with_their_keysets_spec_crypto_4() {
 // there. Peer 0 grants a reader with an `until`, destroys t and the `until` passes: the derived
 // duty owes nothing on t, its secrets still held, past the purge's floor too.
 #[test]
-fn a_destroyed_thing_owes_no_role_commit_spec_commits_5() {
+fn a_destroyed_thing_owes_no_role_commit() {
     let (mut lp, ps) = people(2);
     let t = thing_of(&mut lp, 0, ps[0]);
     let until = osis_base::Time(lp.peers[0].engine.now().0 + 100);
@@ -696,7 +696,7 @@ fn entered_by_one_more_link(n: usize) -> u64 {
 // spec/sync-set.md §2 (Cost: work in proportion to what entered): a link followed enters the
 // sync set alone, however many other links are followed: the same at n and 10n.
 #[test]
-fn a_link_followed_enters_alone_spec_sync_set_2() {
+fn a_link_followed_enters_alone() {
     let (small, large) = (entered_by_one_more_link(2), entered_by_one_more_link(20));
     assert!(large <= small, "entered: {small} after 2 links, {large} after 20");
 }
@@ -707,7 +707,7 @@ fn a_link_followed_enters_alone_spec_sync_set_2() {
 // `follow` runs, with nothing asking the bodies meanwhile, and reads them as a fresh engine over
 // the same state does.
 #[test]
-fn a_follower_of_a_commits_bodies_moves_after_follow_alone_spec_permissions_4() {
+fn a_follower_of_a_commits_bodies_moves_after_follow_alone() {
     let (mut lp, ps) = people(2);
     let g = actor_of(&mut lp, 0, ps[0]);
     lp.peers[0].engine.set_actor(&g, true).unwrap();

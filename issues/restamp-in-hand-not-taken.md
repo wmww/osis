@@ -5,7 +5,7 @@
 
 A face of issues/diverged-while-held.md.
 
-Found writing `streams::a_refusal_told_before_an_earlier_apply_stands_for_the_report_spec_sync_streams_4`, not tested yet.
+Found writing `streams::a_refusal_told_before_an_earlier_apply_stands_for_the_report`, not tested yet.
 
 Steps (core/sync/tests/it/streams.rs, `Pair::kept()`): b holds a's push of y in hand (b's Fetch of y held back); a sends x under a bad stamp (b refuses it at `stage`, code 1, and `Pulling::settled` takes (S, x)); a stamps x well (`Store::take_stamp`), and its push announces x without bytes (inlined once already). `fetch` drops x from the queue as settled, the push's owed x counts ready, and once y comes all three apply. b never holds x; a's refusal ended with the new offer, so a waits on nothing either.
 

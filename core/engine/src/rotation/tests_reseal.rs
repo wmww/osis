@@ -94,7 +94,7 @@ fn v_reseals_to_m(lp: &mut LocalPeer, g: Tid, w: CommitId) -> (bool, bool) {
 // established there. Its fresh encryption of R's write, opened from R's entry, does not go
 // under V's own epoch (which M holds); once W arrives V seals it again, and M reads it never.
 #[test]
-fn reseal_without_the_removal_leaks_nothing_spec_crypto_5() {
+fn reseal_without_the_removal_leaks_nothing() {
     let (mut lp, g, w_commits, e_r, w, entry) = shape_at_v();
     lp.deliver_sealed(V, &entry).unwrap();
     assert!(reads(&mut lp, V, g, "w"), "V reads w by e_R's box");
@@ -124,7 +124,7 @@ fn reseal_without_the_removal_leaks_nothing_spec_crypto_5() {
 // spec/crypto.md §5 (Passing on), spec/sync-compaction.md §1: V's snapshot of the aspect holding
 // R's write is V's own commit, under V's epoch: it waits while e_R is not established at V.
 #[test]
-fn snapshot_without_the_removal_leaks_nothing_spec_crypto_5() {
+fn snapshot_without_the_removal_leaks_nothing() {
     let (mut lp, g, w_commits, e_r, _, entry) = shape_at_v();
     lp.deliver_sealed(V, &entry).unwrap();
     let s = lp.peers[V].engine.snapshot(&g, &x());
@@ -144,7 +144,7 @@ fn snapshot_without_the_removal_leaks_nothing_spec_crypto_5() {
 // an unseen re-grant of a2 makes W apply, M was removed. Also when V had established e_R and
 // opened the write before D arrived (establishment is judged when V encrypts, not when it read).
 #[test]
-fn withdrawn_epoch_content_never_resealed_spec_crypto_5() {
+fn withdrawn_epoch_content_never_resealed() {
     for d_first in [true, false] {
         let (mut lp, g, _, e_r, w, entry) = shape(true);
         let not_w = BTreeSet::from([w]);
@@ -187,7 +187,7 @@ fn forged(lp: &mut LocalPeer, g: Tid, w: CommitId, junk: CommitId) -> crate::per
 // R's entry reaches V. The opening carries no genuine delta of the write, so V still never seals
 // it under its own epoch.
 #[test]
-fn forged_section_unlocks_no_reseal_spec_crypto_5() {
+fn forged_section_unlocks_no_reseal() {
     let (mut lp, g, w_commits, _, w, entry) = shape(false);
     let junk = put(&mut lp, A, g, "junk");
     send_skipping(&mut lp, R, V, &w_commits.iter().copied().chain([w]).collect());
@@ -209,7 +209,7 @@ fn forged_section_unlocks_no_reseal_spec_crypto_5() {
 // which M never held; and once V holds W without D, V seals the write.
 #[test]
 #[ignore = "property"]
-fn reseal_never_hands_m_the_write_randomized_plain_spec_crypto_5() {
+fn reseal_never_hands_m_the_write_randomized_plain() {
     let mut live = 0;
     for seed in 0..8u64 {
         let mut s = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
@@ -293,7 +293,7 @@ fn m_opens(lp: &mut LocalPeer, g: Tid, w: CommitId, sealed: &crate::per_unit::Se
 // from R's own section (verbatim) and a per-unit copy of it. The wrap gates the header (and all
 // of a copy): V wraps neither under its epoch, so M opens neither, not even the header.
 #[test]
-fn wrap_of_others_write_withheld_spec_crypto_5() {
+fn wrap_of_others_write_withheld() {
     let (mut lp, g, w_commits, e_r, w, entry) = shape_at_v();
     lp.deliver_sealed(V, &entry).unwrap();
     let e = &entry.iter().find(|p| p.id == w).unwrap().entries[0];
@@ -318,7 +318,7 @@ fn wrap_of_others_write_withheld_spec_crypto_5() {
 // under its own (M's) epoch nor wraps a copy of it so. Once W arrives it does, also after a
 // restart (the openings were written with the entry's ingest).
 #[test]
-fn opened_after_plain_arrival_counts_spec_crypto_5() {
+fn opened_after_plain_arrival_counts() {
     let (mut lp, g, w_commits, e_r, w, entry) = shape(false);
     send_skipping(&mut lp, R, V, &w_commits);
     assert!(reads(&mut lp, V, g, "w"), "V holds w, plainly delivered");
@@ -340,7 +340,7 @@ fn opened_after_plain_arrival_counts_spec_crypto_5() {
 // not established at V. A blob of it carrying no part (a header-only blob, a lasting header)
 // is wrapped under no epoch of V's choosing either, so M opens not even its header.
 #[test]
-fn header_only_wrap_withheld_spec_crypto_5() {
+fn header_only_wrap_withheld() {
     let (mut lp, g, w_commits, e_r, w, entry) = shape_at_v();
     lp.deliver_sealed(V, &entry).unwrap();
     let body = lp.peers[V].engine.body(&w).unwrap().unwrap();
@@ -355,7 +355,7 @@ fn header_only_wrap_withheld_spec_crypto_5() {
 // openings were written with the pending copy, so once it applies V still seals it under no
 // epoch of its own choosing.
 #[test]
-fn openings_of_a_pending_write_survive_a_restart_spec_crypto_5() {
+fn openings_of_a_pending_write_survive_a_restart() {
     let (mut lp, g, _, e_r, _, _) = shape_at_v();
     lp.peers[R].clock.advance(2 * osis_base::format::MAX_DRIFT_MS);
     let w2 = put(&mut lp, R, g, "w2");
@@ -415,7 +415,7 @@ fn w_arrives(lp: &mut LocalPeer, g: Tid, w_commits: &BTreeSet<CommitId>, e_r: &o
 // is refused, so nothing of w goes under V's newest current epoch, which M holds. Once W arrives
 // V seals it, and M still opens nothing of it.
 #[test]
-fn facade_fresh_encryption_withheld_without_the_removal_spec_crypto_5() {
+fn facade_fresh_encryption_withheld_without_the_removal() {
     let (mut lp, g, w_commits, e_r, w, entry) = shape_at_v();
     let (s, held) = r_held(g, w, &entry);
     v_takes(&mut lp, &s, w, &held);
@@ -437,7 +437,7 @@ fn facade_fresh_encryption_withheld_without_the_removal_spec_crypto_5() {
 // §3 (Own store: a held blob verbatim under a wrap for S): V, lacking W, wraps R's held entry of
 // w for no unit (`rewrap`); once W arrives it does, under an epoch M lacks.
 #[test]
-fn facade_verbatim_wrap_withheld_without_the_removal_spec_crypto_5() {
+fn facade_verbatim_wrap_withheld_without_the_removal() {
     let (mut lp, g, w_commits, e_r, w, entry) = shape_at_v();
     let (s, held) = r_held(g, w, &entry);
     v_takes(&mut lp, &s, w, &held);
@@ -457,7 +457,7 @@ fn facade_verbatim_wrap_withheld_without_the_removal_spec_crypto_5() {
 // (`note_unwrapped`), so V wraps the header for no unit, under no epoch of its choosing,
 // until W arrives; then M still opens nothing.
 #[test]
-fn facade_header_only_wrap_withheld_without_the_removal_spec_crypto_5() {
+fn facade_header_only_wrap_withheld_without_the_removal() {
     let (mut lp, g, w_commits, e_r, w, _) = shape_at_v();
     let r = &mut lp.peers[R].engine;
     let mut body = r.body(&w).unwrap().unwrap();
@@ -497,7 +497,7 @@ fn r_copy(lp: &mut LocalPeer, under: Tid, unit_tid: Tid, w: CommitId, seed: u64)
 // encryption of w is wrapped for no unit, and V's snapshot of the aspect waits, until W
 // arrives; then M opens nothing of either.
 #[test]
-fn facade_copy_read_content_withheld_without_the_removal_spec_crypto_5() {
+fn facade_copy_read_content_withheld_without_the_removal() {
     let (mut lp, g, w_commits, e_r, w, _) = shape_at_v();
     let s = g;
     let held = r_copy(&mut lp, g, s, w, 24);
@@ -524,7 +524,7 @@ fn facade_copy_read_content_withheld_without_the_removal_spec_crypto_5() {
 // w for g's unit nor snapshots it under its own epoch of g, which M holds; not even once W
 // arrives. Once V opens R's entry of w under e_R, established, it does, and M reads nothing.
 #[test]
-fn cross_thing_copy_content_never_resealed_spec_crypto_5() {
+fn cross_thing_copy_content_never_resealed() {
     let (mut lp, g, w_commits, e_r, w, entry) = shape(false);
     let h = super::tests::sealable_actor(&mut lp, R);
     let v_tid = lp.peers[V].engine.tid();
@@ -566,7 +566,7 @@ fn cross_thing_copy_content_never_resealed_spec_crypto_5() {
 // e_R, not established. V's fresh encryption of w0 is made (A's section verbatim when given,
 // else sealed: e0 is established at V), and M reads w0 through it as it read A's own entry.
 #[test]
-fn old_epoch_section_sealed_while_newest_unestablished_spec_crypto_5() {
+fn old_epoch_section_sealed_while_newest_unestablished() {
     let (mut lp, g, _, e_r, _, _) = shape_at_v();
     assert!(!lp.peers[V].engine.epochs(&g).unwrap().read.is_established(&e_r));
     let w0 = put(&mut lp, A, g, "w0");
@@ -591,7 +591,7 @@ fn old_epoch_section_sealed_while_newest_unestablished_spec_crypto_5() {
 // through the facade before R's entry: the forged copy's opening carries no genuine delta of w,
 // so V still neither seals w for g's unit nor snapshots it under its own epoch.
 #[test]
-fn planted_copy_unlocks_no_reseal_spec_crypto_5() {
+fn planted_copy_unlocks_no_reseal() {
     let (mut lp, g, w_commits, _, w, entry) = shape(false);
     let junk = put(&mut lp, A, g, "junk");
     send_skipping(&mut lp, R, V, &w_commits.iter().copied().chain([w]).collect());
@@ -624,7 +624,7 @@ fn planted_copy_unlocks_no_reseal_spec_crypto_5() {
 // The copy's opening was written with the pending commit, so once w2 applies V still seals it
 // under no epoch of its own choosing, nor snapshots it.
 #[test]
-fn copy_opening_of_a_pending_write_survives_a_restart_spec_crypto_5() {
+fn copy_opening_of_a_pending_write_survives_a_restart() {
     let (mut lp, g, _, e_r, _, _) = shape_at_v();
     lp.peers[R].clock.advance(2 * osis_base::format::MAX_DRIFT_MS);
     let w2 = put(&mut lp, R, g, "w2");
@@ -648,7 +648,7 @@ fn copy_opening_of_a_pending_write_survives_a_restart_spec_crypto_5() {
 // copy's opening keeps e0's floor, so P's fresh encryption of w0, given the copy or A's own
 // entry, goes under no epoch N opens, and N reads nothing of it.
 #[test]
-fn copy_read_below_a_cut_keeps_its_floor_spec_crypto_5() {
+fn copy_read_below_a_cut_keeps_its_floor() {
     let mut lp = super::tests::synced(3);
     let tids: Vec<Tid> = (0..3).map(|i| lp.peers[i].engine.tid()).collect();
     let (a, p, n) = (0, 1, 2);
@@ -688,7 +688,7 @@ fn copy_read_below_a_cut_keeps_its_floor_spec_crypto_5() {
 // holding e_R's box but not W, repairs the reused chunks only once W makes e_R established, and M
 // reads none of R's edit through the repair.
 #[test]
-fn relink_without_the_removal_leaks_nothing_spec_crypto_5() {
+fn relink_without_the_removal_leaks_nothing() {
     let big_ak = Ak::new("x:big.0").unwrap();
     let (mut lp, g, tids) = granted(5, &[(A2, Role::Admin), (M, Role::Read), (R, Role::Admin), (V, Role::Admin)]);
     let mut v = vec![0u8; 256 << 10];
@@ -741,7 +741,7 @@ fn relink_without_the_removal_leaks_nothing_spec_crypto_5() {
 // writer W holding the removal but not its rotation (the removal's `secrets.0` part) holds the read epoch M holds as its newest,
 // blocked: W wraps nothing of g under it, A's earlier write included, until the rotation arrives
 #[test]
-fn a_wrap_waits_for_a_rotation_covering_a_known_removal_spec_crypto_4() {
+fn a_wrap_waits_for_a_rotation_covering_a_known_removal() {
     let (mut lp, g, tids) = granted(3, &[(1, Role::Write), (2, Role::Read)]);
     let c0 = put(&mut lp, 0, g, "before");
     lp.sync(0, 1).unwrap();
@@ -760,7 +760,7 @@ fn a_wrap_waits_for_a_rotation_covering_a_known_removal_spec_crypto_4() {
 // (the gate refuses); the duties finalize with the rotation, and the write then wraps under the
 // new epoch, which the departed reader is not boxed at
 #[test]
-fn a_write_after_a_passed_until_waits_for_the_finalize_spec_permissions_2() {
+fn a_write_after_a_passed_until_waits_for_the_finalize() {
     let (mut lp, g, tids) = granted(2, &[]);
     let until = osis_base::Time(lp.peers[0].engine.core.now().0 + 100);
     lp.peers[0].engine.grant(&g, &tids[1], &osis_schema::core_types::Grant { until: Some(until), ..grant(Role::Read) }).unwrap();
@@ -781,7 +781,7 @@ fn a_write_after_a_passed_until_waits_for_the_finalize_spec_permissions_2() {
 // of either is due when the clock passes it, with nothing else moving, and reads the role gone.
 // So is a follower of the roster holding it (`roster`, read alone).
 #[test]
-fn roles_at_now_move_at_an_until_spec_permissions_2() {
+fn roles_at_now_move_at_an_until() {
     let (mut lp, g, tids) = granted(2, &[]);
     let until = osis_base::Time(lp.peers[0].engine.core.now().0 + 1_000);
     lp.peers[0].engine.grant(&g, &tids[1], &osis_schema::core_types::Grant { until: Some(until), ..grant(Role::Read) }).unwrap();
@@ -815,7 +815,7 @@ fn roles_at_now_move_at_an_until_spec_permissions_2() {
 // a time) falls due when the clock passes that `until`, nothing else moving: a follower of g's
 // duty alone is due then.
 #[test]
-fn a_duty_down_a_holder_chain_is_due_at_its_until_spec_permissions_2() {
+fn a_duty_down_a_holder_chain_is_due_at_its_until() {
     let (mut lp, g, tids) = granted(2, &[]);
     let m1 = super::tests::sealable_actor(&mut lp, 0);
     let m2 = super::tests::sealable_actor(&mut lp, 0);
@@ -843,7 +843,7 @@ fn a_duty_down_a_holder_chain_is_due_at_its_until_spec_permissions_2() {
 // follower of its lost access alone is due when the clock passes it, nothing else moving, and
 // reads a loss by the `until` alone (`lost_timed`, not `lost_due`).
 #[test]
-fn access_down_a_holder_chain_is_lost_at_its_until_spec_permissions_2() {
+fn access_down_a_holder_chain_is_lost_at_its_until() {
     let (mut lp, g, tids) = granted(2, &[]);
     let m1 = super::tests::sealable_actor(&mut lp, 0);
     let m2 = super::tests::sealable_actor(&mut lp, 0);

@@ -28,7 +28,7 @@ fn carry_roles(lp: &mut LocalPeer, from: usize, to: usize, ids: &[CommitId], x: 
 // Alice's removal of Carol reaches him: Carol's removal is judged invalid, Bob's grant stands
 // again and he reads X by it, with no new write from anyone.
 #[test]
-fn a_grant_standing_again_by_an_invalid_removal_gives_its_role_again_spec_sync_set_2() {
+fn a_grant_standing_again_by_an_invalid_removal_gives_its_role_again() {
     let (mut lp, ps) = people(3);
     let x = crate::flows::thing_of(&mut lp, 0, ps[0]);
     lp.peers[0].engine.grant(&x, &ps[2], &grant_of(Role::Admin)).unwrap();
@@ -54,7 +54,7 @@ fn a_grant_standing_again_by_an_invalid_removal_gives_its_role_again_spec_sync_s
 // strongly references X: X is held, and the same commits give him read, X's secrets and X.
 // Fails with a role read from every held grant write.
 #[test]
-fn a_held_grant_counts_only_where_its_thing_is_held_spec_sync_set_2() {
+fn a_held_grant_counts_only_where_its_thing_is_held() {
     let (mut lp, ps) = people(2);
     lp.hold_tells(true);
     let before: std::collections::BTreeSet<CommitId> = lp.peers[0].engine.commit_ids().into_iter().collect();

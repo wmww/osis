@@ -51,7 +51,7 @@ fn granted() -> (World, Tid) {
 // spec/sync-set.md §2: Alice grants Bob read on T and tells him; Bob holds T by a strong
 // in his account, syncs T's unit over real connections and reads T.
 #[test]
-fn a_granted_thing_held_by_a_strong_syncs_spec_sync_set_2() {
+fn a_granted_thing_held_by_a_strong_syncs() {
     let (mut w, t) = granted();
     root_strong(&mut w, 1, t, true);
     assert_eq!(w.engine(1).get(&t, &ak()).unwrap(), Some(Value::Str("hi".into())), "Bob reads T");
@@ -102,7 +102,7 @@ fn debug_dumps_name_units_commits_and_rounds() {
 // secrets its account's boxes give read the profile as derived from the account until the
 // profile's keyset arrives: it holds the profile and syncs its unit, across a restart.
 #[test]
-fn a_paired_node_enters_the_profile_spec_sync_set_1() {
+fn a_paired_node_enters_the_profile() {
     let mut w = crate::harness::siblings();
     let p = w.node(1).profile.unwrap();
     let s = Unit::thing(p);
@@ -122,7 +122,7 @@ fn a_paired_node_enters_the_profile_spec_sync_set_1() {
 // locator it loses power at one of its next durable writes (its strong among them) and restarts
 // in place. It redeems on from what its store holds and reads T, whichever write the crash took.
 #[test]
-fn a_crash_while_redeeming_still_enters_the_thing_spec_sync_set_4() {
+fn a_crash_while_redeeming_still_enters_the_thing() {
     let (base, t) = {
         let mut w = contacts();
         let t = make(&mut w, 0, "hi");
@@ -170,7 +170,7 @@ fn root_strong(w: &mut World, i: usize, t: Tid, on: bool) {
 // him to sync), then grants him read again and tells him; Bob, his strong kept, reads her next
 // write: the role commits he holds give read again.
 #[test]
-fn a_reader_granted_again_reads_again_spec_sync_set_2() {
+fn a_reader_granted_again_reads_again() {
     for lowered in [false, true] {
         let (mut w, t) = held(Role::Read);
         let bob = w.node(1).account.unwrap();
@@ -206,7 +206,7 @@ fn granted_told(tell: bool) -> (World, Tid) {
 // gives its holder's nodes nothing: Bob, holding T by a strong, reads nothing of it; told (a
 // locator), he enters T at Alice's node and reads it.
 #[test]
-fn an_untold_grant_holds_nothing_spec_sync_set_2() {
+fn an_untold_grant_holds_nothing() {
     for tell in [false, true] {
         let (mut w, t) = granted_told(tell);
         root_strong(&mut w, 1, t, true);
@@ -222,7 +222,7 @@ fn an_untold_grant_holds_nothing_spec_sync_set_2() {
 // off. Bob asks Carol's node Head, opens T's unit there by his claim key, finds his claim in the
 // grant's blob and reads T: no reader of T online.
 #[test]
-fn a_grantee_gets_in_at_a_store_with_no_reader_online_spec_sync_store_3() {
+fn a_grantee_gets_in_at_a_store_with_no_reader_online() {
     let mut w = crate::harness::history::world_of(0, 3, 3);
     let t = make(&mut w, 0, "hi");
     let (carol, bob) = (w.node(1).account.unwrap(), w.node(2).account.unwrap());
@@ -254,7 +254,7 @@ fn a_grantee_gets_in_at_a_store_with_no_reader_online_spec_sync_store_3() {
 // Carol's node takes the new sync secret by its sync claim in a page.
 #[test]
 #[ignore = "by hand: passes; 12 CPU-s alone, over a default test's limit (notes/time-limits.md)"]
-fn a_rotation_boxing_more_holders_than_a_page_lets_each_in_at_a_store_spec_wire_5() {
+fn a_rotation_boxing_more_holders_than_a_page_lets_each_in_at_a_store() {
     let mut w = crate::harness::history::world_of(0, 4, 4);
     let t = make(&mut w, 0, "before");
     let [carol, bob, dave] = [1, 2, 3].map(|i| w.node(i).account.unwrap());
@@ -305,7 +305,7 @@ fn a_rotation_boxing_more_holders_than_a_page_lets_each_in_at_a_store_spec_wire_
 // linearly with the holders, and the grantee's own work not at all.
 #[test]
 #[ignore = "by hand: passes; 18 CPU-s alone, over a default test's limit (notes/time-limits.md)"]
-fn an_open_at_a_store_costs_at_most_linear_in_holders_spec_sync_store_3() {
+fn an_open_at_a_store_costs_at_most_linear_in_holders() {
     let measure = |n: usize| {
         let mut w = crate::harness::history::world_of(0, 3, 3);
         let t = make(&mut w, 0, "hi");
@@ -368,7 +368,7 @@ fn an_open_at_a_store_costs_at_most_linear_in_holders_spec_sync_store_3() {
 // and connected only to node 0, learns node 2's account from the record blob node 0 logs beside
 // the write, and reads the write.
 #[test]
-fn a_link_joiners_write_reaches_another_reader_spec_commits_4() {
+fn a_link_joiners_write_reaches_another_reader() {
     let mut w = contacts();
     w.add_node();
     let t = make(&mut w, 0, "hi");
@@ -423,7 +423,7 @@ fn bobs_holding(w: &mut World, t: Tid) -> Option<Holding> {
 // comes by the grant's claim alone, which no step his `keys.0` (of his reading) records bears: he
 // keeps T unread, and never drops the claim's secret for lost access.
 #[test]
-fn a_reader_removed_then_granted_sync_keeps_it_unread_spec_sync_store_4() {
+fn a_reader_removed_then_granted_sync_keeps_it_unread() {
     let (mut w, t) = granted();
     osis_base::costs::take();
     remove_bob(&mut w, t);
@@ -439,7 +439,7 @@ fn a_reader_removed_then_granted_sync_keeps_it_unread_spec_sync_store_4() {
 // grants him read, removes him and grants him sync again; Bob holds T by a strong and is told. Losing
 // read he keeps the newest sync epoch, the last grant's claim's: he keeps T unread at its head.
 #[test]
-fn a_removed_reader_given_sync_again_keeps_the_epoch_its_claim_gave_spec_permissions_3() {
+fn a_removed_reader_given_sync_again_keeps_the_epoch_its_claim_gave() {
     let mut w = contacts();
     let t = make(&mut w, 0, "hi");
     for role in [Some(Role::Sync), None, Some(Role::Read), None, Some(Role::Sync)] {
@@ -461,7 +461,7 @@ fn a_removed_reader_given_sync_again_keeps_the_epoch_its_claim_gave_spec_permiss
 // claim opens. The transaction taking that claim's secret opens them too: every transaction of
 // Bob's equals a fresh load of his store (`Engine::check_every_tx`), not only an input's end.
 #[test]
-fn a_claims_sync_secret_opens_the_boxes_it_unlocks_in_its_own_transaction_spec_sync_store_3() {
+fn a_claims_sync_secret_opens_the_boxes_it_unlocks_in_its_own_transaction() {
     let mut w = contacts();
     w.engine(1).check_every_tx(true);
     let t = make(&mut w, 0, "hi");
@@ -482,7 +482,7 @@ fn a_claims_sync_secret_opens_the_boxes_it_unlocks_in_its_own_transaction_spec_s
 // readers open its minting from T0. Alice, holding T1 as a stub until her grant applies, shown its
 // role entries alone, judges them by the record blob carrying T1's record, and reads T1.
 #[test]
-fn a_grantee_judges_a_thing_minted_in_another_by_its_record_blob_spec_permissions_4() {
+fn a_grantee_judges_a_thing_minted_in_another_by_its_record_blob() {
     let mut w = contacts();
     let t0 = make_actor(&mut w, 1, "t0");
     let t1 = w.write(1, |e| {
@@ -514,7 +514,7 @@ fn a_grantee_judges_a_thing_minted_in_another_by_its_record_blob_spec_permission
 // by its grants as held): Alice grants Bob sync on T and tells him. His redemption takes the claim's
 // sync secret, then reaches T by his sync grant: it writes his strong, and he keeps T unread.
 #[test]
-fn a_told_sync_grantee_keeps_the_thing_unread_spec_sync_set_4() {
+fn a_told_sync_grantee_keeps_the_thing_unread() {
     let mut w = contacts();
     let t = make(&mut w, 0, "hi");
     give_bob(&mut w, t, Role::Sync);
@@ -575,7 +575,7 @@ fn newest_read(w: &mut World, i: usize, t: &Tid) -> osis_crypto::Epoch {
 // with the removal, rotates T before she writes and boxes Bob at the new keyset: Bob reads
 // what she writes, node 3 holds none of T's epochs since, and Bob is never stranded.
 #[test]
-fn a_removal_from_a_reader_reaches_the_writer_with_its_new_keyset_spec_permissions_3() {
+fn a_removal_from_a_reader_reaches_the_writer_with_its_new_keyset() {
     let (mut w, (t, bob, n3)) = reader_account();
     let before = newest_read(&mut w, 0, &t);
     let node3 = w.engine(n3).tid();
@@ -601,7 +601,7 @@ fn a_removal_from_a_reader_reaches_the_writer_with_its_new_keyset_spec_permissio
 // Node 1 rotates Bob's account and logs the keyset under T; Alice takes it and re-keys T: Bob
 // reads what she writes, under an epoch node 3 never held, and is never stranded.
 #[test]
-fn a_self_removal_from_a_reader_reaches_the_writer_as_its_new_keyset_spec_permissions_3() {
+fn a_self_removal_from_a_reader_reaches_the_writer_as_its_new_keyset() {
     let (mut w, (t, bob, n3)) = reader_account();
     let before = newest_read(&mut w, 0, &t);
     w.partition(2, n3);

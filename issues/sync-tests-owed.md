@@ -8,7 +8,7 @@ Test conventions: notes/sync-test-harness.md (one harness, one fast test per spe
 ## Reference graph properties with no sync world test
 Each needs a sync world (three nodes, contacts or siblings, deposits) unless it says otherwise.
 - Security on a recording world (`w.record`; the old metadata and shred modules are in git at e499872aa^ core/sync/tests/it): a node keeping S unread holds in clear, live or overwritten, no value, map key, content or core AK, role secret, or writer's node tid or signing key, and every blob it keeps has a Padmé length (by hand: what an attack on its whole device decrypts holds none of them but the core AKs its own things carry); a purge reaching a reader while away, and a dropped blob's wraps and key row (one unit or several), leave nothing the forensic attack recovers; a crash at every write of sync's forget (notes/test-security.md).
-- Across a node removal: a reader outside the account keeps reading its writes, and the removed node's deposit under the account's unit is refused once the removal's rotation moves the head there (engine `flows::a_removed_reader_deposits_under_no_head_past_its_removal_*`).
+- Across a node removal: a reader outside the account keeps reading its writes, and the removed node's deposit under the account's unit is refused once the removal's rotation moves the head there (engine `flows::a_removed_reader_deposits_under_no_head_past_its_removal`).
 
 ## Scenarios from the old sync's issues
 Each readable with `git show e1bafb8ca^:issues/<name>.md` (`refused-memory-entry-holds-label-unsettled` for the one named by unit).
@@ -39,13 +39,13 @@ Each readable with `git show e1bafb8ca^:issues/<name>.md` (`refused-memory-entry
 - The differential's "a fresh reader that syncs only through a node keeping S unread reads alike" as an oracle clause (notes/sync-test-harness.md): today only the simulation `sims::a_reader_through_a_node_keeping_it_unread_plain`.
 - Whether a node keeping the target unread needs its own grant's grant write for the lost-access rule.
 - A new node syncing a unit catching up from the stub it carries.
-- Provisional verdicts (spec/commits.md §4): no world or differential where a delete or promotion on partial evidence (a lowering not yet arrived) would lose a write; `read::a_delete_resting_on_a_verdict_waits_*` and `read::a_deposit_is_promoted_only_past_a_complete_pass_*` test the wait on a fake ground.
+- Provisional verdicts (spec/commits.md §4): no world or differential where a delete or promotion on partial evidence (a lowering not yet arrived) would lose a write; `read::a_delete_resting_on_a_verdict_waits_*` and `read::a_deposit_is_promoted_only_past_a_complete_pass` test the wait on a fake ground.
 
 - **Syncing a thing again after its release**: `growth::` checks that releasing everything returns a node's storage to a fresh node's (notes/node-closure.md, Storage owners), not that a node reached again by a strong after its release reads (values, roles, disputes and their sides) what a node of the same account syncing the thing for the first time reads, per arm (`two_as_fresh` worlds). A side recorded before the release goes with its removal (spec/permissions.md §5.1), so the re-synced node judges it afresh.
 
 ## Paths no test runs
 - **Wanted-blob handover**: `Engine::take_wanted` and `store::Follow::settle` hand a blob sync's store holds unopened to a commit that comes to want it (a header list's chunk fetched before the node above it); without it the commit pends `WaitBlobs` for good. No default test reaches it by construction: the chunk-first order came only at some salts of the `three` fixture (`OSIS_SYNC_SALT`), where the quiet check (`wanted_blobs_in_reach`) catches the handover undone. Wanted: a constructed test reaching the order (a `Follow` over a fake ground, or a scripted peer serving the chunk first), asserting the commit applies, checked to fail with the `take_wanted` loop removed.
-- Redelivery: `store::follow` opens every entry naming a blob of a commit `take_redeliver` names (the engine side: `receive::junk_first_while_a_record_is_away_goes_once_it_comes_spec_commits_4`); the harness has no lie sending a junk copy.
+- Redelivery: `store::follow` opens every entry naming a blob of a commit `take_redeliver` names (the engine side: `receive::junk_first_while_a_record_is_away_goes_once_it_comes`); the harness has no lie sending a junk copy.
 - `rewrap` refusing a per-unit copy as a certificate of the same parts elsewhere: no fixture has two bodies holding the same parts.
 - By line coverage (default tests of osis-sync, osis-engine, osis): a followed link's end and forgetting (`redeem.rs` `forget`, the ended branches of its settle); the engine-held memory blob paths of `store/cipher.rs`.
 

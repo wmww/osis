@@ -1132,7 +1132,7 @@ mod tests {
     // A genuine grant past the cap reads its boxes once an applied one frees a place, or it waits
     // for good on the unit those secrets open.
     #[test]
-fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
+fn refused_boxes_read_when_a_grant_applies() {
         let (mut lp, ps) = LocalPeer::accounts(2, 0, Time(1_700_000_000_000)).unwrap();
         let (me, b) = (ps[0], ps[1]);
         let thing = |lp: &mut LocalPeer| {
@@ -1183,7 +1183,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
     // changing (computed from applied commits and roles) wakes no wait, so reading the boxes again
     // must give nothing new: no derived establishment from `u`.
     #[test]
-    fn pending_boxes_read_no_chain_spec_crypto_4() {
+    fn pending_boxes_read_no_chain() {
         let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let me = lp.peers[0].engine.tid();
@@ -1314,7 +1314,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
     // under a secret it holds carries (else it reads the role parts of later commits wrapped
     // under that epoch).
     #[test]
-    fn a_removed_node_takes_no_roles_secret_from_a_concurrent_box_spec_permissions_3() {
+    fn a_removed_node_takes_no_roles_secret_from_a_concurrent_box() {
         let (mut lp, t) = removed_reader();
         let (a, b, c) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
         lp.sync(2, 0).unwrap();
@@ -1342,7 +1342,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
     // before or after the grant that boxes it that epoch, drops nothing: the joiner holds and
     // wraps under the genuine secret.
     #[test]
-    fn bogus_keyset_drops_no_secret_spec_crypto_4() {
+    fn bogus_keyset_drops_no_secret() {
         use osis_crdt::{Op, PathOp, PathSeg};
         for junk_first in [true, false] {
             let mut lp = LocalPeer::fresh(4, Time(1_700_000_000_000));
@@ -1397,7 +1397,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
     // no role to grant on the thing, keeps nothing: it is held until it applies, so it would
     // keep the secrets for good.
     #[test]
-    fn strangers_pending_box_keeps_no_lost_secrets_spec_perm_3() {
+    fn strangers_pending_box_keeps_no_lost_secrets() {
         let (mut lp, t) = removed_reader();
         forged_grant(&mut lp, 2, t);
         remove(&mut lp, t);
@@ -1417,7 +1417,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
     // ahead of the removed node's clock) keeps its boxes through the forgetting the removal
     // triggers, so once it applies the node holds the role and its secrets.
     #[test]
-    fn late_regrant_keeps_its_boxes_spec_perm_3() {
+    fn late_regrant_keeps_its_boxes() {
         let (mut lp, t) = grantee_world(2);
         let b = lp.peers[1].engine.tid();
         let grant = ct::Grant { role: Role::Read, until: None, may_grant: false, retain: false, floor: None };
@@ -1454,7 +1454,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
     // bogus pending commits from throwaway authors leaves at most the shared unknown-author
     // pool (`MAX_READING_PER_AUTHOR`), within the role's `MAX_READING`.
     #[test]
-    fn bogus_flood_bounded_by_caps_spec_crypto_4() {
+    fn bogus_flood_bounded_by_caps() {
         let (mut lp, t) = grantee_world(5);
         let n = lp.peers.len();
         let sent = flood(&mut lp, t, 2..n, 30).len();
@@ -1472,7 +1472,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
     // read once X's chain frees it, as the open's sweep reads them: the debug index check, the
     // live index the store opened afresh).
     #[test]
-    fn author_budget_follows_held_chain_spec_crypto_4() {
+    fn author_budget_follows_held_chain() {
         let per = osis_keys::MAX_READING_PER_AUTHOR + 4;
         // X's chain synced after `at` of the two floods
         let run = |at: usize| {
@@ -1498,7 +1498,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
     // pool's list (re-examined on its chain, they would read anyway), so a slot freed there reads
     // Z's lowest refused alone.
     #[test]
-    fn a_chain_gives_its_authors_refused_their_own_budget_spec_crypto_4() {
+    fn a_chain_gives_its_authors_refused_their_own_budget() {
         let per = osis_keys::MAX_READING_PER_AUTHOR;
         let (mut lp, t) = grantee_world(5);
         let ys = flood(&mut lp, t, 3..4, per);
@@ -1527,7 +1527,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
     // reads in its place. Reading again costs the room freed, never the commits refused. Then
     // X's chain, X refused nothing: its sources leave the pool, and Y's rest read.
     #[test]
-    fn budget_freed_by_a_source_or_its_authors_chain_reads_the_refused_spec_crypto_4() {
+    fn budget_freed_by_a_source_or_its_authors_chain_reads_the_refused() {
         let per = osis_keys::MAX_READING_PER_AUTHOR;
         let run = |refused: usize| {
             let (mut lp, t) = grantee_world(4);
@@ -1557,7 +1557,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
     // of peer 0's grant to peer 1, which then applies; a slot freed in the pool reads that one
     // (taking nothing), then Y's other. Failed when a cap was looked at only when its room moved.
     #[test]
-    fn a_refused_read_taking_no_room_reads_the_next_spec_crypto_4() {
+    fn a_refused_read_taking_no_room_reads_the_next() {
         let per = osis_keys::MAX_READING_PER_AUTHOR;
         let (mut lp, t) = grantee_world(4);
         let xs = flood(&mut lp, t, 2..3, per);
@@ -1587,7 +1587,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
     // X's chain moves X's sources to its own budget and Y's read in the pool. Failed when the
     // open rebuilt no source's author (`waits::load_reading`).
     #[test]
-    fn a_source_authors_chain_after_an_open_frees_the_pool_spec_crypto_4() {
+    fn a_source_authors_chain_after_an_open_frees_the_pool() {
         let (mut lp, t) = grantee_world(4);
         flood(&mut lp, t, 2..3, osis_keys::MAX_READING_PER_AUTHOR);
         let ys = flood(&mut lp, t, 3..4, 2);
@@ -1601,7 +1601,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
     // pending grant adds no candidate (it claims a grant as cheaply as a bogus commit could); the
     // holder reads once the granter's chain arrives and the grant applies.
     #[test]
-    fn genuine_grant_applies_after_flood_spec_crypto_4() {
+    fn genuine_grant_applies_after_flood() {
         let (mut lp, t) = grantee_world(4);
         let b = lp.peers[1].engine.tid();
         let grant = ct::Grant { role: Role::Read, until: None, may_grant: false, retain: false, floor: None };
@@ -1624,7 +1624,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
     // takes its reading-only candidates; an actor they were the only secrets of is handed to
     // the lost-access trigger, which forgets it.
     #[test]
-    fn applied_commit_hands_reading_only_actor_to_lost_trigger_spec_crypto_4() {
+    fn applied_commit_hands_reading_only_actor_to_lost_trigger() {
         let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
         let (x, c) = (Tid::from_bytes([9; 15]), CommitId([9; 32]));
         lp.peers[0].engine.index_poked = true;
@@ -1641,7 +1641,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
     // A's rotation is invalid on arrival there, yet W's write, sealed as a unit carries it,
     // opens and reads by value at both.
     #[test]
-    fn a_write_under_an_invalid_rotations_epoch_reads_spec_crypto_4() {
+    fn a_write_under_an_invalid_rotations_epoch_reads() {
         let mut lp = LocalPeer::fresh(4, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let (o, a, w, r) = (0, 1, 2, 3);
@@ -1679,7 +1679,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
     // H come first; its store opened afresh says the same (`check_index`). Fails when a pending
     // commit's boxes are read only at its arrival and at each reexamine.
     #[test]
-    fn a_pending_box_opens_once_its_opener_is_held_spec_crypto_4() {
+    fn a_pending_box_opens_once_its_opener_is_held() {
         let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let (o, n) = (0, 1);
@@ -1725,7 +1725,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
     // for reading, as the open's sweep reads it (`check_index`). Fails when parking stores a
     // commit without reading its boxes.
     #[test]
-    fn a_parked_commits_box_opens_once_its_opener_is_held_spec_crypto_4() {
+    fn a_parked_commits_box_opens_once_its_opener_is_held() {
         let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let (o, n) = (0, 1);
@@ -1789,7 +1789,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
     // that commit and the boxes keyed to T elsewhere, not T's own applied history boxes: the live
     // index lacks the lowest, which a rebuild (reading the state after) opens.
     #[test]
-    fn a_reading_only_secret_opens_the_applied_history_spec_crypto_4() {
+    fn a_reading_only_secret_opens_the_applied_history() {
         let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let (o, a, n) = (0, 1, 2);
@@ -1831,7 +1831,7 @@ fn refused_boxes_read_when_a_grant_applies_spec_crypto_4() {
     // (its rotation names C's self-removal, not held); once C's commit arrives, e1 and the
     // derived epoch are established, though nothing of T arrived again.
     #[test]
-    fn derived_epoch_follows_base_establishment_spec_crypto_4() {
+    fn derived_epoch_follows_base_establishment() {
         let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let tid = |lp: &mut LocalPeer, i: usize| lp.peers[i].engine.tid();

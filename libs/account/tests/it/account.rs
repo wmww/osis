@@ -23,7 +23,7 @@ fn make(db: &Osis, a: &Account, name: &str) -> Tid {
 // its settings and dial entry on it; its profile names it and carries the entry too, not public; a
 // node makes one account at most, and a node that made none acts for none.
 #[test]
-fn minting_an_account_spec_permissions_8() {
+fn minting_an_account() {
     let c = clock();
     let net = ManualNet::new(c.clone());
     let (db, a, _) = person(&net, 1, &c);
@@ -54,7 +54,7 @@ fn minting_an_account_spec_permissions_8() {
 // makes for the account reaches the other both ways; a removed node is its node no more, its dial
 // entries gone. A request to another offer pairs nothing.
 #[test]
-fn pairing_and_removing_a_node_spec_permissions_8() {
+fn pairing_and_removing_a_node() {
     let (net, c, first, b) = paired();
     let (db, a, _) = &first;
     assert_eq!(Account::of(&b).unwrap(), Some(*a));
@@ -93,7 +93,7 @@ fn pairing_and_removing_a_node_spec_permissions_8() {
 // each grants the other a thing, and the grantee, told of it (a locator), reads it. The link was
 // single use: it is listed no more.
 #[test]
-fn a_contact_link_lets_both_grant_each_other_spec_permissions_2() {
+fn a_contact_link_lets_both_grant_each_other() {
     let c = clock();
     let net = ManualNet::new(c.clone());
     let (alice, aa, _) = person(&net, 1, &c);
@@ -123,7 +123,7 @@ fn a_contact_link_lets_both_grant_each_other_spec_permissions_2() {
 // link's thing and the profile, so he reads nothing Alice holds a role on, and a grant to her
 // fails `UnknownKeys` though he still holds keys of hers.
 #[test]
-fn a_removed_contact_is_granted_nothing_spec_permissions_2() {
+fn a_removed_contact_is_granted_nothing() {
     let c = clock();
     let net = ManualNet::new(c.clone());
     let (alice, aa, _) = person(&net, 1, &c);
@@ -142,7 +142,7 @@ fn a_removed_contact_is_granted_nothing_spec_permissions_2() {
 // another node of it lists and ends it, and a node leaving its own grant on the target leaves
 // the link to the account, which stays its admin.
 #[test]
-fn links_are_the_accounts_spec_permissions_7() {
+fn links_are_the_accounts() {
     let (net, _, first, b) = paired();
     let (db, a, _) = &first;
     let t = make(db, a, "linked");
@@ -179,7 +179,7 @@ fn a_realm_made_in_the_account() {
 // spec/permissions.md §8 Removing: a node removing itself drops its own dial entries while it may
 // still write the account, then its role (retaining a copy, read here).
 #[test]
-fn a_node_removing_itself_drops_its_entries_spec_permissions_8() {
+fn a_node_removing_itself_drops_its_entries() {
     let (net, _, first, b) = paired();
     let (db, a, _) = &first;
     drive(&net, b.wait_synced(SyncScope::All)).unwrap();
@@ -195,7 +195,7 @@ fn a_node_removing_itself_drops_its_entries_spec_permissions_8() {
 // Minting the thing writes its keys and steps, so naming the account takes administering it: a
 // node lowered to writing the account is told so up front (`Permission` on the account).
 #[test]
-fn a_removed_node_no_longer_acts_through_its_client_spec_permissions_8() {
+fn a_removed_node_no_longer_acts_through_its_client() {
     let (net, _, first, b) = paired();
     let (db, a, _) = &first;
     let t = make(&b, a, "before");
@@ -228,7 +228,7 @@ fn a_removed_node_no_longer_acts_through_its_client_spec_permissions_8() {
 // removed (erasing), it acts for none, at a client of it alike, live and after a restart, and it
 // makes an account of its own.
 #[test]
-fn a_removed_node_acts_for_no_account_spec_permissions_8() {
+fn a_removed_node_acts_for_no_account() {
     let c = clock();
     let net = ManualNet::new(c.clone());
     let first = person(&net, 1, &c);
@@ -276,7 +276,7 @@ fn a_removed_node_acts_for_no_account_spec_permissions_8() {
 // write or admin, as `nodes` counts it: from pairing on (before it syncs), until a timed grant's
 // `until` passes, or until it is lowered to read.
 #[test]
-fn a_node_acts_for_the_account_while_it_may_write_spec_permissions_8() {
+fn a_node_acts_for_the_account_while_it_may_write() {
     let c = clock();
     let net = ManualNet::new(c.clone());
     let first = person(&net, 1, &c);

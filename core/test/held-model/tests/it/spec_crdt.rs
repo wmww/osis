@@ -13,7 +13,7 @@ fn lowered(mut cs: Vec<Commit>, lower: bool) -> Held {
 
 // spec/crdt.md §4.6 (Un-merge): an invalid write is removed; what it beat shows again
 #[test]
-fn unmerge_removes_invalid_register_write_spec_crdt_4_6() {
+fn unmerge_removes_invalid_register_write() {
     let cs = vec![reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 1), reg(11, 1, 2, REG, PurgeBy::AuthorOrAdmin, 2)];
     assert_eq!(read(&lowered(cs.clone(), false), REG), int(2));
     assert_eq!(read(&lowered(cs, true), REG), int(1));
@@ -22,7 +22,7 @@ fn unmerge_removes_invalid_register_write_spec_crdt_4_6() {
 // spec/crdt.md §4.6 (Removed): others' writes nested in a record the invalid delta created stay;
 // the aspect reads as where the invalid delta was never held
 #[test]
-fn unmerge_keeps_writes_nested_in_invalid_entry_spec_crdt_4_6() {
+fn unmerge_keeps_writes_nested_in_invalid_entry() {
     let cs = vec![
         content(10, 1, 1, vec![part(MAP, PurgeBy::AuthorOrAdmin, vec![
             created(1, 10, 3), put(1, 10, 10, 3, 4)
@@ -37,7 +37,7 @@ fn unmerge_keeps_writes_nested_in_invalid_entry_spec_crdt_4_6() {
 // spec/crdt.md §4.6 (Seq elements), §6.1: an invalid creation leaves nothing; what anchors at it is placed at its
 // virtual anchor on END
 #[test]
-fn unmerged_text_creation_places_nothing_spec_crdt_4_6() {
+fn unmerged_text_creation_places_nothing() {
     let a = (10, 1);
     let cs = vec![
         content(10, 1, 1, vec![part(TEXT, PurgeBy::AuthorOrAdmin, vec![ins(1, 10, 1, None, Some(1))])]),
@@ -49,7 +49,7 @@ fn unmerged_text_creation_places_nothing_spec_crdt_4_6() {
 
 // spec/crdt.md §4.8, spec/commits.md §5: a body whose write a valid write superseded is replaced; the winner's is not
 #[test]
-fn superseded_write_is_replaced_spec_crdt_4_8() {
+fn superseded_write_is_replaced() {
     let cs = vec![
         reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 1),
         reg(11, MINT_ADMIN, 3, REG, PurgeBy::AuthorOrAdmin, 2),
@@ -62,7 +62,7 @@ fn superseded_write_is_replaced_spec_crdt_4_8() {
 
 // spec/crdt.md §4.8 (Revival): an invalid superseder supersedes nothing
 #[test]
-fn invalid_superseder_kills_nothing_spec_crdt_4_8() {
+fn invalid_superseder_kills_nothing() {
     let cs = vec![reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 1), reg(11, 1, 2, REG, PurgeBy::AuthorOrAdmin, 2)];
     assert!(evaluate(&lowered(cs.clone(), false)).replaced.contains(&(10, 0)));
     assert!(!evaluate(&lowered(cs, true)).replaced.contains(&(10, 0)));
@@ -72,7 +72,7 @@ fn invalid_superseder_kills_nothing_spec_crdt_4_8() {
 // write of the commit anchors at it, comes as its creation without its char; the delta is
 // received whole, so what anchors at it reads
 #[test]
-fn charless_creation_deleted_in_its_commit_is_received_spec_crdt_4_5() {
+fn charless_creation_deleted_in_its_commit_is_received() {
     let a = (11, 1);
     let cs = vec![
         content(10, MINT_ADMIN, 1, vec![part(TEXT, PurgeBy::AuthorOrAdmin, vec![ins(1, 10, 1, None, Some(1))])]),

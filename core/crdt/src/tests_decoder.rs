@@ -239,7 +239,7 @@ fn accepts_snapshot(b: &[u8]) -> (bool, bool) {
 // one past `hi` is out of range even when the run's first dot is not (shrunk from seed
 // 2814254534854219504: the model checked only a run's first dot).
 #[test]
-fn run_past_counter_range_rejected_spec_2_3() {
+fn run_past_counter_range_rejected() {
     // a text delta deleting own elements first..first+n-1 at the delta stamp
     let delta = |first: i64, n: i64| {
         let flag = l(vec![int(0), int(n - 1), int(0), Value::Bool(true)]);
@@ -255,7 +255,7 @@ fn run_past_counter_range_rejected_spec_2_3() {
 // write of another commit (`prev`, the creation being `cur`, when below): rejected below the
 // reset, accepted above it.
 #[test]
-fn snapshot_write_below_own_reset_rejected_spec_3_3() {
+fn snapshot_write_below_own_reset_rejected() {
     // commit 1: source 1 at wall 2 (the reset and the creation of element 2); commit 2: source
     // 2 at wall `w` (a position write on it, to HEAD)
     let snap = |w: i64| {
@@ -287,7 +287,7 @@ fn snapshot_write_below_own_reset_rejected_spec_3_3() {
 // its fragment (prune would drop it, though no write). The entry is an own earlier one (dot 5,
 // below `lo`), so the record carries no implied creation.
 #[test]
-fn record_without_write_rejected_spec_3_3() {
+fn record_without_write_rejected() {
     let delta = |f: Value| osis_base::encode(&l(vec![Value::Bytes(vec![7; 16]), l(vec![]), l(vec![]), f]));
     let written = l(vec![int(0), l(vec![]), int(0), Value::Str("v".into())]);
     let unwritten = l(vec![int(0), l(vec![])]);
@@ -306,7 +306,7 @@ fn record_without_write_rejected_spec_3_3() {
 // a write held in several of them in one only; a delta holding it in two is not prune-stable,
 // though the write itself survives.
 #[test]
-fn write_copied_across_records_rejected_spec_3_3() {
+fn write_copied_across_records_rejected() {
     let record = |k: &str| l(vec![int(5), l(vec![]), Value::Str(k.into()), l(vec![l(vec![int(0), l(vec![]), int(0), Value::Str("v".into())])])]);
     let delta = |recs: Vec<Value>| osis_base::encode(&l(vec![Value::Bytes(vec![7; 16]), l(vec![]), l(vec![]), l(vec![int(7), l(vec![]), l(vec![]), l(recs)])]));
     assert_eq!(accepts_delta(&delta(vec![record("a")])), (true, true), "the write in one record");
@@ -324,10 +324,10 @@ fn per() -> usize {
 /// position (snapshot `Slots`, §7); mutated.
 #[test]
 #[ignore = "property"]
-fn decoder_matches_model_plain_spec_3_3() {
+fn decoder_matches_model_plain() {
     let inner = Ty::Struct([(1, Ty::Register), (2, Ty::Set(Box::new(Ty::Register)))].into_iter().collect());
     let (seq, sink) = ([Ty::Text, Ty::List(Box::new(inner))].to_vec(), [kitchen_sink(), Ty::Register, Ty::Text].to_vec());
-    crate::testutil::crdt_seeds("tests_decoder::decoder_matches_model_plain_spec_3_3", 0..64, |seed| {
+    crate::testutil::crdt_seeds("tests_decoder::decoder_matches_model_plain", 0..64, |seed| {
         if let Err(e) = differential(seed, if seed % 2 == 0 { &seq } else { &sink }, per()) {
             panic!("{e}");
         }
@@ -338,7 +338,7 @@ fn decoder_matches_model_plain_spec_3_3() {
 // write, is stamped with a `Derived` source (an embedded character); a snapshot's register write
 // stamped with one is rejected. Sources: session 1, then `Derived` of its dot 2.
 #[test]
-fn derived_register_write_rejected_spec_3_3() {
+fn derived_register_write_rejected() {
     // the register written by commit 1 at wall 2: of session 1 at counter 2, or of `Derived` at 1
     let snap = |derived: bool| {
         let (sources, src, ctr) = if derived { (vec![session(1), l(vec![int(1), int(2)])], 2, 1) } else { (vec![session(1)], 1, 2) };

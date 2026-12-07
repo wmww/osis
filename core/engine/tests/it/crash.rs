@@ -211,7 +211,7 @@ fn a_failed_sync_at_any_write_of_a_purging_commit_needs_no_restart() {
 // beside the original) write the same aspect concurrently; neither commit is void and both
 // copies read alike once exchanged.
 #[test]
-fn two_live_copies_of_one_store_converge_spec_crdt_2_1() {
+fn two_live_copies_of_one_store_converge() {
     let dev = Dev::new();
     let mut e = dev.create();
     let mut m = Mutation::new();

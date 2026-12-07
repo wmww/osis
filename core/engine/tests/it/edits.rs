@@ -97,7 +97,7 @@ fn body(v: &str) -> PartBody {
 // spec/commits.md §5 Signals: reads as its newest version, in the original's place and order; the
 // versions are not listed of their own; another's fire keeps its place
 #[test]
-fn an_edit_reads_in_the_originals_place_spec_commits_5() {
+fn an_edit_reads_in_the_originals_place() {
     let (mut lp, d, _) = setup();
     let r = purgeable();
     let o = fire(&mut lp, 0, d, r, "one");
@@ -118,7 +118,7 @@ fn an_edit_reads_in_the_originals_place_spec_commits_5() {
 // spec/commits.md §5 Signals: a function of the held commits: every order of arrival reads alike,
 // a version waiting for its original standing alone until it comes
 #[test]
-fn every_arrival_order_reads_alike_spec_commits_5() {
+fn every_arrival_order_reads_alike() {
     for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
         let (mut lp, d, _) = net_with(3);
         let r = purgeable();
@@ -138,7 +138,7 @@ fn every_arrival_order_reads_alike_spec_commits_5() {
 // spec/commits.md §5 Signals: a claim on another actor's fire, on a version (no chains), or on
 // nothing is a fire of its own at its own place
 #[test]
-fn forged_claims_stand_alone_spec_commits_5() {
+fn forged_claims_stand_alone() {
     let (mut lp, d, _) = setup();
     let r = purgeable();
     let o = fire(&mut lp, 0, d, r, "one");
@@ -157,7 +157,7 @@ fn forged_claims_stand_alone_spec_commits_5() {
 // spec/commits.md §5 Signals: an edit turned invalid is not honored, the previous version shows;
 // removal rebuilds nothing else
 #[test]
-fn an_edit_after_a_kick_is_not_honored_spec_commits_5() {
+fn an_edit_after_a_kick_is_not_honored() {
     let (mut lp, d, ids) = setup();
     let r = purgeable();
     let bob = 1;
@@ -176,7 +176,7 @@ fn an_edit_after_a_kick_is_not_honored_spec_commits_5() {
 
 // spec/commits.md §5 Signals: a valid edit of an invalid original stands alone at its own place
 #[test]
-fn a_valid_edit_of_an_invalid_original_stands_alone_spec_commits_5() {
+fn a_valid_edit_of_an_invalid_original_stands_alone() {
     let mut lp = net(2, 0);
     let ids = [0, 1].map(|i| lp.peers[i].engine.tid());
     let mut m = Mutation::new();
@@ -205,7 +205,7 @@ fn a_valid_edit_of_an_invalid_original_stands_alone_spec_commits_5() {
 // spec/commits.md §5 Signals: versions fall with their original and fold under it again when both
 // return (the kicker's kick falls, and the kicker, removed, reads D no more)
 #[test]
-fn versions_return_folded_with_their_original_spec_commits_5() {
+fn versions_return_folded_with_their_original() {
     let (mut lp, d, ids) = net_with(3);
     let r = purgeable();
     let (bob, carol) = (1, 2);
@@ -247,7 +247,7 @@ fn named(lp: &LocalPeer, d: Tid, c: CommitId) -> PurgeItem {
 // spec/commits.md §5 Signals, What a held thing needs: a released thing goes whole, its versions'
 // claims with its commits, so the index an open builds agrees.
 #[test]
-fn a_released_things_claims_go_with_it_spec_commits_5() {
+fn a_released_things_claims_go_with_it() {
     let (mut lp, d, _) = setup();
     let o = fire(&mut lp, 0, d, purgeable(), "one");
     edit(&mut lp, 0, d, purgeable(), "two", o);
@@ -264,7 +264,7 @@ fn a_released_things_claims_go_with_it_spec_commits_5() {
 // spec/commits.md §5 Signals, Purge: a purge takes only what it names; a purged newest version
 // keeps older ones from showing, an edit purging its predecessors in its own commit stays honored
 #[test]
-fn a_purge_takes_only_what_it_names_spec_commits_5() {
+fn a_purge_takes_only_what_it_names() {
     let (mut lp, d, _) = setup();
     let r = purgeable();
     let o = fire(&mut lp, 0, d, r, "one");
@@ -302,7 +302,7 @@ fn a_purge_takes_only_what_it_names_spec_commits_5() {
 // spec/commits.md §5 Signals: an edit expired shows the previous; an over-long one stands alone
 // once its original is gone
 #[test]
-fn expiry_shows_the_previous_or_stands_alone_spec_commits_5() {
+fn expiry_shows_the_previous_or_stands_alone() {
     let (mut lp, d, _) = setup();
     let r = purgeable();
     let t = lp.peers[0].engine.now().0;
@@ -329,7 +329,7 @@ fn expiry_shows_the_previous_or_stands_alone_spec_commits_5() {
 
 // spec/commits.md §5 Signals: a writer gives an edit its original's expiry; it ends with it
 #[test]
-fn an_edit_takes_its_originals_expiry_spec_commits_5() {
+fn an_edit_takes_its_originals_expiry() {
     let (mut lp, d, _) = setup();
     let r = purgeable();
     let t = lp.peers[0].engine.now().0;
@@ -348,7 +348,7 @@ fn an_edit_takes_its_originals_expiry_spec_commits_5() {
 // spec/commits.md §5 Signals: an original past its window leaves the listing, its versions (each
 // in the same window from its own `ts`) then stand alone at their own places
 #[test]
-fn an_original_past_its_keep_frees_its_versions_spec_commits_5() {
+fn an_original_past_its_keep_frees_its_versions() {
     let (mut lp, d, _) = setup();
     set_setting(&mut lp, 0, d, &setting(&[(log().as_str(), History::Keep { until: None, after: Some(2 * HOUR) })]));
     lp.advance(1_000);
@@ -365,7 +365,7 @@ fn an_original_past_its_keep_frees_its_versions_spec_commits_5() {
 // spec/commits.md §5 Signals: `final` on the setting's entry is a writer default: the writer
 // refuses an edit, and one written anyway is honored (no validity rule)
 #[test]
-fn final_is_a_writer_default_spec_commits_5() {
+fn final_is_a_writer_default() {
     let (mut lp, d, _) = setup();
     let r = purgeable();
     let o = fire(&mut lp, 0, d, r, "one");
@@ -390,7 +390,7 @@ fn final_is_a_writer_default_spec_commits_5() {
 
 // spec/commits.md §5 Purge: a request that expires reaches only deltas expiring no later
 #[test]
-fn an_expiring_request_reaches_only_earlier_expiries_spec_commits_5() {
+fn an_expiring_request_reaches_only_earlier_expiries() {
     let (mut lp, d, _) = setup();
     let r = purgeable();
     let t = lp.peers[0].engine.now().0;
@@ -430,7 +430,7 @@ fn an_expiring_request_reaches_only_earlier_expiries_spec_commits_5() {
 // spec/commits.md §5 Signals: listeners hear an edit under the original's place; a version waiting
 // for its original under its own, then gone when it comes
 #[test]
-fn listeners_hear_the_original_spec_commits_5() {
+fn listeners_hear_the_original() {
     let (mut lp, d, _) = setup();
     let r = purgeable();
     let o = fire(&mut lp, 0, d, r, "one");
@@ -453,7 +453,7 @@ fn listeners_hear_the_original_spec_commits_5() {
 // before or after; a purge of the fire with its versions, and an expiry ending the fire with them, are
 // each one change of the fire
 #[test]
-fn a_folded_version_ending_with_its_fire_is_not_told_spec_commits_5() {
+fn a_folded_version_ending_with_its_fire_is_not_told() {
     let told = |rx: &std::sync::mpsc::Receiver<Event>, d: Tid| -> Vec<CommitId> { rx.try_iter().filter_map(|e| if let Event::Commits(ch) = e { Some(ch.iter().filter(|x| x.tid == d && x.ak == log()).map(|x| x.id).collect::<Vec<_>>()) } else { None }).flatten().collect() };
     let (mut lp, d, _) = setup();
     let r = purgeable();
@@ -498,7 +498,7 @@ fn a_folded_version_ending_with_its_fire_is_not_told_spec_commits_5() {
 
 // spec/commits.md §5 Signals: the fold survives a restart
 #[test]
-fn the_fold_survives_a_restart_spec_commits_5() {
+fn the_fold_survives_a_restart() {
     let (mut lp, d, _) = setup();
     let r = purgeable();
     let o = fire(&mut lp, 0, d, r, "one");
@@ -512,7 +512,7 @@ fn the_fold_survives_a_restart_spec_commits_5() {
 // spec/commits.md §5 Signals: a page and a quote read one body per entry, whatever the size of the
 // signal and the number of versions of a message
 #[test]
-fn bodies_read_are_flat_in_n_spec_commits_5() {
+fn bodies_read_are_flat_in_n() {
     fn count(n: usize) -> (u64, u64, u64) {
         let (mut lp, d, _) = setup();
         let r = purgeable();
@@ -547,7 +547,7 @@ fn bodies_read_are_flat_in_n_spec_commits_5() {
 // spec/commits.md §2: `replaces` off a durable signal is a bad part, never applied; a writer
 // refuses it
 #[test]
-fn replaces_off_a_durable_signal_is_a_bad_part_spec_commits_2() {
+fn replaces_off_a_durable_signal_is_a_bad_part() {
     let (mut lp, d, _) = setup();
     let o = fire(&mut lp, 0, d, purgeable(), "one");
     let claim = || {
@@ -582,7 +582,7 @@ impl Mix {
 // first and body later, reads the same listing, its listener told of each change of what it lists
 #[test]
 #[ignore = "property"]
-fn incremental_equals_rebuilt_and_every_order_reads_alike_plain_spec_commits_5() {
+fn incremental_equals_rebuilt_and_every_order_reads_alike_plain() {
     let (mut folded, mut out_writes) = (0, 0);
     for seed in 0..10u64 {
         let mut g = Mix(seed);
@@ -710,7 +710,7 @@ fn incremental_equals_rebuilt_and_every_order_reads_alike_plain_spec_commits_5()
 // spec/commits.md §7: an undo of a signal's part writes nothing back, so undoing an edit leaves
 // the original reading as the edit; to restore text, replace again
 #[test]
-fn an_undo_of_an_edit_changes_no_reading_spec_commits_7() {
+fn an_undo_of_an_edit_changes_no_reading() {
     let (mut lp, d, _) = setup();
     let r = purgeable();
     let o = fire(&mut lp, 0, d, r, "one");

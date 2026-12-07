@@ -18,7 +18,7 @@ fn creation_of(lp: &mut osis_engine::local_peer::LocalPeer, pks: &[osis_engine::
 // nothing stored.
 // spec/commits.md §4 (signature)
 #[test]
-fn bad_signature_rejected_spec_commits_4() {
+fn bad_signature_rejected() {
     let mut lp = net(2, 0);
     let t = new_thing(&mut lp, 0);
     let pks = packages_to(&mut lp, 0, 1);
@@ -39,7 +39,7 @@ fn bad_signature_rejected_spec_commits_4() {
 
 // spec/commits.md §4: receivers dedup by commit ID; remote applies fire events with origin.
 #[test]
-fn dedup_and_events_spec_commits_4() {
+fn dedup_and_events() {
     let mut lp = net(2, 0);
     // peer 1 reads t, then is sent a commit on it it lacks
     let t = new_shared(&mut lp, 0);
@@ -70,7 +70,7 @@ fn dedup_and_events_spec_commits_4() {
 // spec/commits.md §4 (Unjudgeable; Pending storage): unknown `created.0` of the author or a
 // touched thing: the commit pends, kept across a restart, and applies once the record comes.
 #[test]
-fn pending_until_created_spec_commits_4() {
+fn pending_until_created() {
     let mut lp = net_apart(2, 0);
     let r = lp.peers[1].engine.tid();
     // 1 reads t; it holds nothing of 0's; 0 keeps 1, to grant it
@@ -128,7 +128,7 @@ fn pending_until_created_spec_commits_4() {
 // it states to u is 0's own grant on u, which no write set: the record grant from t to u is no grant
 // of it, §1 Path), the grant changing neither. Both rosters stay as 1 wrote them.
 #[test]
-fn a_removal_ordered_before_a_part_is_evidence_spec_commits_4() {
+fn a_removal_ordered_before_a_part_is_evidence() {
     use osis_crdt::{Op, PathOp, PathSeg};
     use osis_schema::Codec;
     use osis_schema::core_types::{Grant, ROLES};
@@ -185,7 +185,7 @@ fn a_removal_ordered_before_a_part_is_evidence_spec_commits_4() {
 // pends, whatever else leads from 0 to x. 0's grant of write on x to o, stamped after the write,
 // is no write ordered before it: it still pends.
 #[test]
-fn a_part_waits_for_the_grants_of_its_stated_path_spec_commits_4() {
+fn a_part_waits_for_the_grants_of_its_stated_path() {
     let mut lp = net(2, 0);
     let x = new_shared(&mut lp, 0);
     let o = new_thing(&mut lp, 0);
@@ -211,7 +211,7 @@ fn a_part_waits_for_the_grants_of_its_stated_path_spec_commits_4() {
 // it comes; meanwhile commits applied in between judge none of them again
 // (notes/test-scale.md, Scale: a first sync is O(commits), not O(commits × awaiting)).
 #[test]
-fn pending_not_reexamined_while_unchanged_spec_commits_4() {
+fn pending_not_reexamined_while_unchanged() {
     // 1 a node of 0's account
     let mut lp = net_one(2);
     let u = new_thing(&mut lp, 0);
@@ -252,7 +252,7 @@ fn pending_not_reexamined_while_unchanged_spec_commits_4() {
 // spec/crdt.md §2.2: a commit more than MAX_DRIFT ahead is parked until local time catches
 // up; then it applies and advances the clock.
 #[test]
-fn drift_parks_spec_crdt_2_2() {
+fn drift_parks() {
     let mut lp = net(2, 0);
     let t = new_shared(&mut lp, 0);
     sync(&mut lp, 0, 1);
@@ -288,7 +288,7 @@ fn without_parts(bytes: &[u8], keep: impl Fn(&str) -> bool, h: &osis_commit::Hea
 // spec/commits.md §4: a node applies the parts it holds and never waits for one, on one thing or
 // across things; a delta of an applied commit arriving later is joined on arrival.
 #[test]
-fn applies_what_is_held_and_late_delta_spec_commits_4() {
+fn applies_what_is_held_and_late_delta() {
     // the parts on two things, then both on one
     for same in [false, true] {
         let mut lp = net(2, 0);
@@ -317,7 +317,7 @@ fn applies_what_is_held_and_late_delta_spec_commits_4() {
 // is relayed and re-examined (after an upgrade), never rejected; others still apply.
 // spec/versioning.md §2 (park unknown)
 #[test]
-fn parked_spec_versioning_2() {
+fn parked() {
     let mut lp = net(2, 0);
     let t = new_thing(&mut lp, 0);
     share(&mut lp, 0, t);
@@ -358,7 +358,7 @@ fn parked_spec_versioning_2() {
 // goes (its carrier left), so the evidence of b's path is judged: the other, still pending on t,
 // keeps it, and applies once the grant comes, b's evidence not sent again.
 #[test]
-fn a_pending_commit_keeps_its_evidence_spec_commits_5() {
+fn a_pending_commit_keeps_its_evidence() {
     let mut lp = net(3, 0);
     let t = new_thing(&mut lp, 0);
     let r = lp.peers[2].engine.tid();
@@ -397,7 +397,7 @@ fn a_pending_commit_keeps_its_evidence_spec_commits_5() {
 // spec/commits.md §2, §4: role before content: a grantee's write arriving before its
 // grant waits for the chain and applies after.
 #[test]
-fn grantee_waits_for_grant_spec_commits_4() {
+fn grantee_waits_for_grant() {
     let mut lp = net(3, 0);
     let t = new_thing(&mut lp, 0);
     // peer 2 reads t first
@@ -427,7 +427,7 @@ fn grantee_waits_for_grant_spec_commits_4() {
 // creation pend, kept with their bytes; the creation coming last applies them all in one
 // re-examination, and nothing fetches them again.
 #[test]
-fn role_commits_before_their_creation_pend_then_apply_spec_commits_4() {
+fn role_commits_before_their_creation_pend_then_apply() {
     let (mut lp, ps) = crate::flows::people(3);
     let t = crate::flows::thing_of(&mut lp, 0, ps[0]);
     lp.peers[0].engine.set_actor(&t, true).unwrap();
@@ -463,7 +463,7 @@ fn role_commits_before_their_creation_pend_then_apply_spec_commits_4() {
 // to bring again (sync opens every entry naming it again, `store::follow`); the true copy then
 // gives the write.
 #[test]
-fn junk_first_while_a_record_is_away_goes_once_it_comes_spec_commits_4() {
+fn junk_first_while_a_record_is_away_goes_once_it_comes() {
     // 1 a node of 0's account
     let mut lp = net_one(2);
     let t = new_thing(&mut lp, 0);

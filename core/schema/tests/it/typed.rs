@@ -41,7 +41,7 @@ fn tasks(s: &Schema) -> Type {
 }
 
 #[test]
-fn old_reads_new_open_structs_spec_versioning_5() {
+fn old_reads_new_open_structs() {
     let (v1, v2) = (schema(1, V1), schema(2, V2));
     let t = st(&[(1, s("a")), (2, Value::Bool(false)), (3, some(Value::Enum(0, None))), (4, Value::float(2.0))]);
     validate_write(&v2, &Value::List(vec![t.clone()]), &tasks(&v2)).unwrap();
@@ -51,7 +51,7 @@ fn old_reads_new_open_structs_spec_versioning_5() {
 }
 
 #[test]
-fn new_reads_old_with_reader_defaults_spec_versioning_5() {
+fn new_reads_old_with_reader_defaults() {
     let v2 = schema(2, V2);
     let old = Value::List(vec![st(&[(1, s("a")), (2, Value::Bool(true))])]);
     let r = typed_read(&v2, &old, &tasks(&v2)).unwrap();
@@ -61,7 +61,7 @@ fn new_reads_old_with_reader_defaults_spec_versioning_5() {
 
 // spec/versioning.md §5 (mistyped reads absent): the decoder refuses, with the path
 #[test]
-fn typed_read_errors_carry_paths_spec_versioning_5() {
+fn typed_read_errors_carry_paths() {
     let (v1, v2) = (schema(1, V1), schema(2, V2));
     let good = st(&[(1, s("a")), (2, Value::Bool(true))]);
     // Unknown enum case (newer data) deep inside: parked class, with the path.
@@ -92,7 +92,7 @@ fn typed_read_errors_carry_paths_spec_versioning_5() {
 }
 
 #[test]
-fn writes_need_every_declared_field_spec_versioning_5() {
+fn writes_need_every_declared_field() {
     let v2 = schema(2, V2);
     let partial = st(&[(1, s("a")), (2, Value::Bool(true))]);
     let e = validate_write(&v2, &partial, &Type::named("task")).unwrap_err();
@@ -107,7 +107,7 @@ fn writes_need_every_declared_field_spec_versioning_5() {
 }
 
 #[test]
-fn any_reads_back_struct_as_map_spec_data_model_3() {
+fn any_reads_back_struct_as_map() {
     let s1 = schema(1, "aspect n:a.0: any;");
     let v = st(&[(0, s("x"))]);
     assert_eq!(typed_read(&s1, &v, &Type::Any).unwrap(), v);
@@ -117,7 +117,7 @@ fn any_reads_back_struct_as_map_spec_data_model_3() {
 }
 
 #[test]
-fn view_projects_onto_writer_schema_spec_crdt_9() {
+fn view_projects_onto_writer_schema() {
     let (v1, v2) = (schema(1, V1), schema(2, V2));
     let view = v1.view("n:tasks.0").unwrap();
     assert_eq!(view.encoding(), Some(Encoding::List));
@@ -160,7 +160,7 @@ fn view_projects_onto_writer_schema_spec_crdt_9() {
 
 // spec/data-model.md §6 (chunk threshold)
 #[test]
-fn large_atomic_positions_spec_data_model_6() {
+fn large_atomic_positions() {
     let sc = schema(1, "aspect n:a.0: struct { b 0: blob, t 1: text, s 2: set<string>, m 3: map<blob, string>, x 4: any };");
     let big = "x".repeat(CHUNK_THRESHOLD);
     let bigb = vec![7u8; CHUNK_THRESHOLD];
@@ -273,7 +273,7 @@ fn every_core_aspect_round_trips() {
 // type mismatch, judged from the value and the type alone; `misplaced_link` agrees with the
 // typed read and the view's projection (the receiver's check on core aspects).
 #[test]
-fn link_only_where_the_type_takes_one_spec_dm_6() {
+fn link_only_where_the_type_takes_one() {
     let sc = schema(
         1,
         "type role = enum { read 0, write 1 };
@@ -314,7 +314,7 @@ aspect n:a.0: struct { tids 0: set<weak>, ints 1: set<int>, roles 2: set<role>, 
 // projects there, each enum case write names a declared case; undeclared struct fields are not
 // looked into, and `any` takes every encoding.
 #[test]
-fn fragment_fits_its_type_spec_crdt_3_3() {
+fn fragment_fits_its_type() {
     use osis_crdt::{AnyView, Source, Writer, create};
     let sc = schema(
         1,
@@ -351,7 +351,7 @@ aspect n:a.0: struct { tids 0: set<weak>, r 1: role, free 2: any, n 3: counter<i
 // Dropping unknown fields can reorder a set or map and make elements equal; what is read stays
 // sorted and unique, the first of equal set elements kept and the later of equal map keys' values.
 #[test]
-fn projection_reorders_and_merges_spec_versioning_5() {
+fn projection_reorders_and_merges() {
     let sc = schema(1, "type e = struct { a 1: int };\naspect n:s.0: set<e>;\naspect n:m.0: map<e, int>;");
     let e = |a: i64| st(&[(1, Value::Int(a))]);
     let more = |a: i64| st(&[(1, Value::Int(a)), (2, Value::Int(0))]);

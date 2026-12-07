@@ -11,7 +11,7 @@ use osis_schema::core_types as ct;
 // from its root) and reads both, the profile in A's sync unit, with admin on it by A's record
 // grant.
 #[test]
-fn minting_an_account_spec_permissions_8() {
+fn minting_an_account() {
     let mut p = Peer::new(1, T0).unwrap();
     let acc = osis_engine::local_peer::make_account(&mut p.engine).unwrap();
     let e = &mut p.engine;
@@ -31,7 +31,7 @@ fn minting_an_account_spec_permissions_8() {
 // (`caps^.0` is admin-only: its commit, sent past its own rules, is invalid at the node); and no
 // sibling signs as the node: only a key holding a grant on the node thing does.
 #[test]
-fn a_sibling_writes_a_nodes_settings_and_cannot_sign_as_it_spec_sync_set_1() {
+fn a_sibling_writes_a_nodes_settings_and_cannot_sign_as_it() {
     use crate::common::grant;
     use osis_schema::Codec;
     let mut lp = crate::common::net(3, 0);

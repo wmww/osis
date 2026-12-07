@@ -259,7 +259,7 @@ mod tests {
     // spec/permissions.md §4 (stranded), spec/wire.md §11.2: a peer counts as told only on its Ok
     // answer; one answering otherwise (a store failure there) or closed first is told again.
     #[test]
-    fn a_peer_is_told_only_on_its_ok_spec_permissions_4() {
+    fn a_peer_is_told_only_on_its_ok() {
         let (s, key, acct) = (Unit::thing(Tid::from_bytes([1; 15])), [2; 32], Tid::from_bytes([3; 15]));
         let mut r = Reports::default();
         r.sent.insert(s, Sent { key, to: BTreeSet::new() });

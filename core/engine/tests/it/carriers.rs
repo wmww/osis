@@ -63,7 +63,7 @@ fn carrier_rows(lp: &mut LocalPeer) -> usize {
 // transaction), §5 What a held thing needs: D on W, whose record peer 1 lacks, taken with no
 // carrier (`ingest_valid(_, None)`) neither pends nor roots W, across pass ends and a restart.
 #[test]
-fn a_commit_taken_from_no_carrier_is_not_kept_spec_commits_4() {
+fn a_commit_taken_from_no_carrier_is_not_kept() {
     let (mut lp, x) = base();
     let (w, _, d_bytes, d) = minted(&mut lp, x, "d");
     let e1 = &mut lp.peers[1].engine;
@@ -82,7 +82,7 @@ fn a_commit_taken_from_no_carrier_is_not_kept_spec_commits_4() {
 // brings it again): D, carried by an entry alone, goes with what it rooted once its entry goes. An
 // entry brings it again: it pends as before, and goes with that entry.
 #[test]
-fn a_commit_let_go_and_brought_again_pends_by_its_carriers_spec_commits_4() {
+fn a_commit_let_go_and_brought_again_pends_by_its_carriers() {
     let (mut lp, x) = base();
     let (w, _, b, d) = minted(&mut lp, x, "d");
     lp.peers[1].receive(&b, Vec::new()).unwrap();
@@ -105,7 +105,7 @@ fn a_commit_let_go_and_brought_again_pends_by_its_carriers_spec_commits_4() {
 // pends for W's record a while; once C brings it D applies, received when it first came: a
 // frontier as of a time between its arrival and its apply lists it, one before its arrival does not.
 #[test]
-fn a_commit_that_waited_for_its_record_was_received_when_it_came_spec_commits_4() {
+fn a_commit_that_waited_for_its_record_was_received_when_it_came() {
     let (mut lp, x) = base();
     let (w, c, b, d) = minted(&mut lp, x, "d");
     let before = lp.peers[1].engine.now();
@@ -148,7 +148,7 @@ fn work(f: impl FnOnce()) -> [u64; 4] {
 // other part is judged and takes it, after which the whole copy handed again costs a lookup too.
 // Once C comes, D applies with both parts, received when it first came.
 #[test]
-fn a_pending_commit_handed_again_costs_a_lookup_unless_it_brings_something_spec_commits_4() {
+fn a_pending_commit_handed_again_costs_a_lookup_unless_it_brings_something() {
     let (mut lp, x) = base();
     let (w, c, b, d) = minted_with(&mut lp, x, &[(&REG, "d"), (&crate::common::GONE, "g")]);
     let first = osis_commit::CommitBlob::decode(&b).unwrap().parts[0].ai;
@@ -219,7 +219,7 @@ fn a_pending_commit_handed_again_costs_a_lookup_unless_it_brings_something_spec_
 // examination would apply it: a copy bringing nothing is a lookup only while nothing of its wait
 // is due.
 #[test]
-fn a_pending_commit_handed_again_once_its_drift_passed_applies_spec_commits_4() {
+fn a_pending_commit_handed_again_once_its_drift_passed_applies() {
     let (mut lp, x) = base();
     let ahead = 3 * osis_base::format::MAX_DRIFT_MS;
     lp.peers[0].clock.advance(ahead);

@@ -155,7 +155,7 @@ pub(crate) fn newest_read(lp: &LocalPeer, i: usize, t: Tid) -> Option<osis_crypt
 // commit; the removed holder holds no secret of the new epoch and drops what it lost.
 // spec/crypto.md §4 (Departure): removed holder, spec/permissions.md §3 (drop lost secrets)
 #[test]
-fn removal_rotates_spec_perm_3() {
+fn removal_rotates() {
     let (mut lp, ps, d) = granted(3, &[(1, Role::Write), (2, Role::Read)]);
     let pb = ps[1];
     let e0 = newest_read(&lp, 0, d).unwrap();
@@ -187,7 +187,7 @@ fn removal_rotates_spec_perm_3() {
 // where a rotation's own wrap is never held back, or where a giving commit is judged by the
 // epochs it gives or goes under (her first rotation and the grant would wait for good).
 #[test]
-fn a_giving_commit_is_judged_at_the_newest_epoch_spec_crypto_4() {
+fn a_giving_commit_is_judged_at_the_newest_epoch() {
     let (mut lp, ps, d) = granted(4, &[(1, Role::Admin), (2, Role::Read), (3, Role::Read)]);
     let r1 = lp.peers[0].engine.lower(&d, &Lowering { holder: ps[2], new: None, retain: None }).unwrap().commits;
     let other = lp.peers[1].engine.lower(&d, &Lowering { holder: ps[3], new: None, retain: None }).unwrap().commits;
@@ -250,7 +250,7 @@ const SEALED_MARK: &str = "SEALED-MARK-9c41";
 // opens x's section and takes y's record alone, never y's value, and no disk of hers ever holds
 // it. Fails if a node opens the sections of a thing it merely has the secret for.
 #[test]
-fn a_section_of_a_thing_not_held_leaves_nothing_on_disk_spec_sync_judgement_1() {
+fn a_section_of_a_thing_not_held_leaves_nothing_on_disk() {
     let mut lp = LocalPeer::of(vec![forensic_peer(0, &osis_store::Faults::new()), forensic_peer(1, &osis_store::Faults::new())], 0).unwrap();
     let pa = lp.peers[0].engine.tid();
     spread(&mut lp);
@@ -387,7 +387,7 @@ fn assert_forgotten(x: &mut Lost) {
 // Deleted stays deleted: a node that lost access to data yields nothing it can no longer read.
 // spec/permissions.md §3 (drop lost secrets)
 #[test]
-fn removal_erases_lost_content_spec_perm_3() {
+fn removal_erases_lost_content() {
     let mut x = lost_setup();
     // the attack finds the lost content while it is held, and after a restart
     assert!(recoverable(&mut x.lp.peers[1], D_MARK.as_bytes()));
@@ -413,7 +413,7 @@ fn removal_erases_lost_content_spec_perm_3() {
 // not at all: a crash at any write of the drop leaves bob, reopened, before it (dropping again
 // forgets) or after it, never between
 #[test]
-fn removal_erasure_crash_safe_spec_perm_3() {
+fn removal_erasure_crash_safe() {
     for n in 0.. {
         let mut x = lost_setup();
         x.faults.at(n, osis_store::Fault::Crash);
@@ -444,7 +444,7 @@ fn removal_erasure_crash_safe_spec_perm_3() {
 // removal's apply leaves the trigger its work, which forgets d and f (not e) with no call by hand
 // (node-sync runs it every step), and the attack recovers neither lost marker.
 #[test]
-fn applied_removal_triggers_forgetting_spec_perm_3() {
+fn applied_removal_triggers_forgetting() {
     let mut x = lost_setup();
     assert!(x.lp.peers[1].engine.role_duties_due().unwrap());
     let lost: BTreeSet<Tid> = x.lp.peers[1].engine.role_duties().unwrap().into_iter().collect();
@@ -464,7 +464,7 @@ fn applied_removal_triggers_forgetting_spec_perm_3() {
 // ending after it drops nothing; one begun after does. Fails where the drop does not wait, or
 // counts a pass already in flight.
 #[test]
-fn a_lost_read_drops_after_a_pass_begun_after_the_loss_spec_perm_3() {
+fn a_lost_read_drops_after_a_pass_begun_after_the_loss() {
     let mut lp = LocalPeer::of(vec![forensic_peer(0, &osis_store::Faults::new()), forensic_peer(1, &osis_store::Faults::new())], 0).unwrap();
     let pa = lp.peers[0].engine.tid();
     let pb = lp.peers[1].engine.tid();
@@ -509,7 +509,7 @@ fn a_lost_read_drops_after_a_pass_begun_after_the_loss_spec_perm_3() {
 // spec/permissions.md §3 (drop lost secrets): the drop is derived from what is held, so a
 // restart between the removal's apply and the drop still forgets.
 #[test]
-fn lost_access_trigger_survives_restart_spec_perm_3() {
+fn lost_access_trigger_survives_restart() {
     let mut x = lost_setup();
     reopen(&mut x.lp, 1).unwrap();
     assert!(x.lp.peers[1].engine.role_duties_due().unwrap());
@@ -536,7 +536,7 @@ fn content(lp: &mut LocalPeer, i: usize, keys: &[(Tid, osis_base::Ak)]) -> Vec<O
 // commit on d and on e (still read) keeps its e part; granted d again, bob reads every value he
 // read before, the d part of that commit joining late.
 #[test]
-fn a_regrant_brings_back_what_a_drop_forgot_spec_perm_3() {
+fn a_regrant_brings_back_what_a_drop_forgot() {
     let (mut lp, ps) = people(2);
     let (pa, pb) = (ps[0], ps[1]);
     let d = thing_of(&mut lp, 0, pa);
@@ -576,7 +576,7 @@ fn a_regrant_brings_back_what_a_drop_forgot_spec_perm_3() {
 // spec/permissions.md §3: only units the node "can no longer read by another path" go: bob,
 // removed from e, still reads e through d and keeps everything.
 #[test]
-fn removal_with_another_path_keeps_all_spec_perm_3() {
+fn removal_with_another_path_keeps_all() {
     let mut x = lost_setup_from(true);
     assert_eq!(x.lp.peers[1].engine.role_on(&x.e), Some(Role::Read));
     assert!(x.lp.peers[1].engine.role_duties().unwrap().is_empty());
@@ -591,7 +591,7 @@ fn removal_with_another_path_keeps_all_spec_perm_3() {
 // spec/permissions.md §3: a planted grant (bad signature, unjudgeable while its author is
 // unknown) yields reading-only secrets; once it proves bad and is dropped, they go.
 #[test]
-fn dropped_pending_grant_drops_reading_secrets_spec_crypto_4() {
+fn dropped_pending_grant_drops_reading_secrets() {
     // bob never met alice: her node thing, the grant's signer, is unknown to him
     let peer = |seed| osis_engine::local_peer::Peer::new(seed, crate::common::T0).unwrap();
     let mut lp = LocalPeer::apart(vec![peer(1), peer(2)], 0);
@@ -629,7 +629,7 @@ fn dropped_pending_grant_drops_reading_secrets_spec_crypto_4() {
 // sweep reads every pending commit's boxes), give the secret the same sources: one per pending
 // commit, so a store opened afresh equals the live node.
 #[test]
-fn a_pending_grant_read_before_and_after_its_signer_is_known_is_one_source_spec_crypto_4() {
+fn a_pending_grant_read_before_and_after_its_signer_is_known_is_one_source() {
     let mut lp = LocalPeer::new(2, 0, crate::common::T0).unwrap();
     let pa = lp.peers[0].engine.tid();
     let pb = lp.peers[1].engine.tid();
@@ -657,7 +657,7 @@ fn a_pending_grant_read_before_and_after_its_signer_is_known_is_one_source_spec_
 // to its own role, and cannot change or remove anyone else; a holder leaves by self-removal.
 // spec/permissions.md §2 (may-grant scope)
 #[test]
-fn may_grant_power_spec_perm_2() {
+fn may_grant_power() {
     let (mut lp, ps) = people(3);
     let (pa, pb, pc) = (ps[0], ps[1], ps[2]);
     let d = thing_of(&mut lp, 0, pa);
@@ -692,7 +692,7 @@ fn may_grant_power_spec_perm_2() {
 // it never saw (made before) and those made after.
 // spec/permissions.md §5.1 (frontier received)
 #[test]
-fn lowering_frontier_spec_perm_5_1() {
+fn lowering_frontier() {
     const DAY: u64 = 86_400_000;
     let (mut lp, ps, d) = granted(2, &[(1, Role::Write)]);
     let pb = ps[1];
@@ -717,7 +717,7 @@ fn lowering_frontier_spec_perm_5_1() {
 // keeps its own side (notes/disputes.md, Detection and sides).
 // spec/permissions.md §5.1
 #[test]
-fn mutual_removal_spec_perm_5_1() {
+fn mutual_removal() {
     let (mut lp, ps) = people(3);
     let (pa, pb, pc) = (ps[0], ps[1], ps[2]);
     let t = thing_of(&mut lp, 2, pc);
@@ -744,7 +744,7 @@ fn mutual_removal_spec_perm_5_1() {
 // counters are not contiguous at Bob); Bob removes C: his own grant stays covered, so the
 // removal stands, while C's grant of D drops.
 #[test]
-fn remover_lists_its_own_path_writes_spec_perm_5_1() {
+fn remover_lists_its_own_path_writes() {
     let (mut lp, ps, t) = granted(4, &[(2, Role::Admin)]);
     let (pb, pc, pd) = (ps[1], ps[2], ps[3]);
     let before: BTreeSet<CommitId> = lp.peers[2].engine.commit_ids().into_iter().collect();
@@ -788,7 +788,7 @@ fn frontier_ids(lp: &mut LocalPeer, i: usize, c: &CommitId) -> BTreeSet<CommitId
 // grant with an `until` stamped before the removal. Bob's frontier lists his grant but not the
 // forgery: it drops, Bob keeps admin and C stays removed.
 #[test]
-fn grantor_cannot_backdate_removers_grant_spec_perm_5_1() {
+fn grantor_cannot_backdate_removers_grant() {
     let (mut lp, ps, t) = granted(3, &[(2, Role::Admin)]);
     let (pb, pc) = (ps[1], ps[2]);
     let before = ids(&lp, 2);
@@ -822,7 +822,7 @@ fn grantor_cannot_backdate_removers_grant_spec_perm_5_1() {
 // ahead of everyone's clock (within MAX_DRIFT) after granting it; Bob then removes C. His
 // frontier lists both writes on his chain, so the removal stands either way.
 #[test]
-fn future_stamped_setter_spec_perm_5_1() {
+fn future_stamped_setter() {
     let (mut lp, ps, t) = granted(4, &[(2, Role::Admin)]);
     let (pb, pc, pd) = (ps[1], ps[2], ps[3]);
     // C grants D (Bob never gets it), then Bob: C's counters at Bob have a gap
@@ -859,7 +859,7 @@ fn future_stamped_setter_spec_perm_5_1() {
 // of E; Bob removes C: W1 is listed, so Y keeps admin, Bob's grant and the removal stand; C's
 // grant of E drops.
 #[test]
-fn intermediate_grantor_covered_spec_perm_5_1() {
+fn intermediate_grantor_covered() {
     let (mut lp, ps, t) = granted(5, &[(2, Role::Admin)]);
     let (pb, pc, py, pe) = (ps[1], ps[2], ps[3], ps[4]);
     lp.peers[2].engine.grant(&t, &pe, &grant_of(Role::Write)).unwrap();
@@ -897,7 +897,7 @@ fn intermediate_grantor_covered_spec_perm_5_1() {
 // judges its deltas invalid, but her snapshots vouch for its writes: she, Bob and fresh nodes
 // agree, M stays removed.
 #[test]
-fn late_joiner_after_compaction_agrees_spec_crdt_8() {
+fn late_joiner_after_compaction_agrees() {
     let (mut lp, ps) = people(4);
     let (pa, pb, px, pm) = (ps[0], ps[1], ps[2], ps[3]);
     let t = thing_of(&mut lp, 0, pa);
@@ -975,7 +975,7 @@ fn head_of(lp: &mut LocalPeer, k: usize, a: &Tid) -> std::sync::Arc<osis_blob::H
 // P's other node encrypts under U it rotates T (its box to P stale), then U (its box to T
 // stale); d1 holds neither new secret.
 #[test]
-fn cascade_two_hops_spec_perm_3() {
+fn cascade_two_hops() {
     let (mut lp, p, pa, _) = nodes_and_alice();
     let d1 = lp.peers[0].engine.tid();
     let t = thing_of(&mut lp, 2, pa);
@@ -1017,7 +1017,7 @@ fn link_spec(target: Tid, role: Role, until: Option<osis_base::Time>) -> osis_en
 // entries); its deltas must encode canonically whichever way L's and the sharer's tids sort (the
 // writer once encoded own writes under the signer's own source, out of the reader's order).
 #[test]
-fn commit_form_redemption_canonical_spec_crdt_3_2() {
+fn commit_form_redemption_canonical() {
     for l_first in [false, true] {
         let (mut lp, ps) = people(2);
         let (pa, ps1) = (ps[0], ps[1]);
@@ -1042,7 +1042,7 @@ fn commit_form_redemption_canonical_spec_crdt_3_2() {
 // whose clock went back two hours after it saw the sharer's commits redeems: the join, signed by
 // the link key, is stamped by its HLC, two hours ahead of its wall clock.
 #[test]
-fn redeem_with_the_clock_set_back_spec_crdt_2() {
+fn redeem_with_the_clock_set_back() {
     let (mut lp, ps) = people(2);
     let (pa, ps1) = (ps[0], ps[1]);
     let d = thing_of(&mut lp, 0, pa);
@@ -1060,7 +1060,7 @@ fn redeem_with_the_clock_set_back_spec_crdt_2() {
 // target is the text's word, unsigned) is not redeemable and its redeem refuses; the true
 // target redeems.
 #[test]
-fn a_link_naming_another_target_grants_nothing_spec_permissions_7() {
+fn a_link_naming_another_target_grants_nothing() {
     let (mut lp, ps) = people(2);
     let (pa, ps1) = (ps[0], ps[1]);
     let d = thing_of(&mut lp, 0, pa);
@@ -1094,7 +1094,7 @@ fn read_link_followed() -> (LocalPeer, [Tid; 3], Tid, osis_blob::ShareLink) {
 // own thing to K (deposited: read), single use removes L's grant in the same commit, so a
 // second redeemer finds no link; the redeemer reads the target through K.
 #[test]
-fn link_redeem_single_use_spec_perm_7() {
+fn link_redeem_single_use() {
     let (mut lp, ps) = people(3);
     let (pa, ps1, ps2) = (ps[0], ps[1], ps[2]);
     let d = thing_of(&mut lp, 0, pa);
@@ -1130,7 +1130,7 @@ fn link_redeem_single_use_spec_perm_7() {
 // spec/permissions.md §7 (Finalized): a holder of K by may-grant granting L anew after its self-removal writes
 // nothing explicit, so L stays due, else any flagged joiner keeps a used link working unaudited.
 #[test]
-fn a_link_regranted_by_may_grant_is_still_finalized_spec_perm_7() {
+fn a_link_regranted_by_may_grant_is_still_finalized() {
     let (mut lp, ps) = people(2);
     let (pa, ps1) = (ps[0], ps[1]);
     let d = thing_of(&mut lp, 0, pa);
@@ -1154,7 +1154,7 @@ fn a_link_regranted_by_may_grant_is_still_finalized_spec_perm_7() {
 // spec/permissions.md §7, §5.1: a forged redemption by a second seed holder, stamped before the
 // one the sharer saw, stands until the sharer finalizes; its frontier does not cover it.
 #[test]
-fn single_use_finalization_audits_spec_perm_7() {
+fn single_use_finalization_audits() {
     let (mut lp, [_, ps1, ps2], _, link) = read_link_followed();
     let l = osis_engine::identity::link_key_tid(&link.seed, link.k);
     // the forger redeems first (earlier ts) but the sharer never hears of it before finalizing
@@ -1177,7 +1177,7 @@ fn single_use_finalization_audits_spec_perm_7() {
 // peer 2's and peer 1 is in, and reads the target again once it fetches what it dropped (the
 // boxes its redemption holds give once its roles do). Peer 2 drops them then.
 #[test]
-fn single_use_loser_reads_again_once_finalized_spec_perm_7() {
+fn single_use_loser_reads_again_once_finalized() {
     let (mut lp, [_, ps1, ps2], d, link) = read_link_followed();
     let l = osis_engine::identity::link_key_tid(&link.seed, link.k);
     let early = lp.peers[2].engine.redeem(&link, &ps2, true).unwrap().commits;
@@ -1209,7 +1209,7 @@ fn single_use_loser_reads_again_once_finalized_spec_perm_7() {
 
 // spec/permissions.md §7: bearer use reads without writing; `until` expires the link.
 #[test]
-fn link_bearer_and_until_spec_perm_7() {
+fn link_bearer_and_until() {
     let (mut lp, ps) = people(2);
     let (pa, ps1) = (ps[0], ps[1]);
     let d = thing_of(&mut lp, 0, pa);
@@ -1260,7 +1260,7 @@ fn finalize_due_after_pass(e: &mut osis_engine::Engine, k: &Tid) -> Vec<Tid> {
 // after the removals (until they arrive it stands: the window the removal closes); the joiner
 // that redeemed while the link worked stays.
 #[test]
-fn until_link_backdated_grant_void_spec_perm_7() {
+fn until_link_backdated_grant_void() {
     let (mut lp, p) = account_two_nodes();
     let mut more = net(3, 1);
     lp.peers.append(&mut more.peers);
@@ -1331,7 +1331,7 @@ fn until_link_backdated_grant_void_spec_perm_7() {
 // `until` is no departure by itself; the node about to encrypt finalizes it, a removal with no
 // frontier carrying the rotation, which is then the departure and covered.
 #[test]
-fn an_ended_grant_departs_by_its_finalize_spec_crypto_4() {
+fn an_ended_grant_departs_by_its_finalize() {
     let (mut lp, ps) = people(2);
     let (pa, pb) = (ps[0], ps[1]);
     let t = thing_of(&mut lp, 0, pa);
@@ -1407,7 +1407,7 @@ fn spread_hiding(lp: &mut LocalPeer, to: usize, hidden: Tid) {
 // after alice removes o0 from K1 and rotates K1 and C, a writer of C that never read K1 knows no
 // departure from C and finds C's box to K1 at K1's newest keyset: it rotates nothing.
 #[test]
-fn unheld_holder_judged_by_keyset_spec_crypto_4() {
+fn unheld_holder_judged_by_keyset() {
     let (mut lp, c, k1, po) = two_links(false);
     lp.peers[0].engine.lower(&k1, &Lowering { holder: po, new: None, retain: None }).unwrap();
     let (rot, still) = lp.peers[0].engine.ensure_rotated(&c).unwrap();
@@ -1427,7 +1427,7 @@ fn unheld_holder_judged_by_keyset_spec_crypto_4() {
 // K1's write secret, so it judges K1's write keyset by order, made before o0's departure. Alice
 // rotates K1 (C, boxing no K1, has no stale box), and re-seals K1 to C.
 #[test]
-fn inside_member_departure_leaves_holder_out_spec_perm_3() {
+fn inside_member_departure_leaves_holder_out() {
     let (mut lp, c, k1, po) = two_links(true);
     lp.peers[1].engine.lower(&k1, &Lowering { holder: po, new: None, retain: None }).unwrap();
     spread(&mut lp);
@@ -1456,7 +1456,7 @@ fn inside_member_departure_leaves_holder_out_spec_perm_3() {
 // epoch was orphaned at that writer, whose rotation was orphaned at the admin: they rotated it
 // back and forth for good.
 #[test]
-fn dependent_mint_admin_gets_secrets_before_its_thing_spec_perm_3() {
+fn dependent_mint_admin_gets_secrets_before_its_thing() {
     let (mut lp, ps) = people(3);
     let h = actor_of(&mut lp, 0, ps[0]);
     lp.peers[0].engine.grant(&h, &ps[1], &grant_of(Role::Write)).unwrap();
@@ -1481,7 +1481,7 @@ fn dependent_mint_admin_gets_secrets_before_its_thing_spec_perm_3() {
 // X's public key record (its `keys.0`, spec/permissions.md §4) and no key that signs a deposit
 // under X's unit; X's own reader holds one.
 #[test]
-fn reading_what_a_thing_holds_gives_no_deposit_key_spec_sync_store_2() {
+fn reading_what_a_thing_holds_gives_no_deposit_key() {
     let (mut lp, ps) = people(3);
     let x = thing_of(&mut lp, 0, ps[0]);
     let y = thing_of(&mut lp, 0, ps[0]);
@@ -1499,7 +1499,7 @@ fn reading_what_a_thing_holds_gives_no_deposit_key_spec_sync_store_2() {
 // spec/sync-store.md §2 (deposit key; removing a sync holder), §3 (Head): a removed reader holds
 // no deposit key of the head its removal's rotation moves to.
 #[test]
-fn a_removed_reader_deposits_under_no_head_past_its_removal_spec_sync_store_2() {
+fn a_removed_reader_deposits_under_no_head_past_its_removal() {
     let (mut lp, ps) = people(2);
     let t = thing_of(&mut lp, 0, ps[0]);
     lp.peers[0].engine.grant(&t, &ps[1], &grant_of(Role::Read)).unwrap();
@@ -1517,7 +1517,7 @@ fn a_removed_reader_deposits_under_no_head_past_its_removal_spec_sync_store_2() 
 // epoch; each fork boxes a holder the other removed, so the next node to encrypt under it
 // rotates again, and that epoch covers both departures; both admins converge on it.
 #[test]
-fn fork_from_concurrent_rotations_spec_crypto_4() {
+fn fork_from_concurrent_rotations() {
     let (mut lp, ps, t) = granted(4, &[(1, Role::Admin), (2, Role::Read), (3, Role::Read)]);
     let (pc, pd) = (ps[2], ps[3]);
     lp.advance(1000);
@@ -1550,7 +1550,7 @@ fn aks_of(lp: &LocalPeer, i: usize, c: &CommitId) -> BTreeSet<String> {
 // leaver drops what it lost; the next node that may rotate does, and the leaver's old secrets
 // open nothing new.
 #[test]
-fn writer_leaves_spec_perm_3() {
+fn writer_leaves() {
     let (mut lp, ps, d) = granted(2, &[(1, Role::Write)]);
     let pb = ps[1];
     let done = lp.peers[1].engine.lower(&d, &Lowering { holder: pb, new: None, retain: None }).unwrap();
@@ -1573,7 +1573,7 @@ fn writer_leaves_spec_perm_3() {
 // spec/permissions.md §2, §3: a node removing its account from an organization (its only authority
 // there comes through the account) is a self-removal; the organization's admin rotates later.
 #[test]
-fn node_removes_account_from_an_org_spec_perm_3() {
+fn node_removes_account_from_an_org() {
     let (mut lp, p, pa, _) = nodes_and_alice();
     let t = thing_of(&mut lp, 2, pa);
     lp.peers[2].engine.grant(&t, &p, &grant_of(Role::Write)).unwrap();
@@ -1597,7 +1597,7 @@ fn node_removes_account_from_an_org_spec_perm_3() {
 // it (d1's backdated forgery, in effect): every reader drops it and P keeps its role. Had d2
 // received it first, its frontier covers it and the leave stands.
 #[test]
-fn removed_node_backdated_leave_dropped_spec_perm_5_1() {
+fn removed_node_backdated_leave_dropped() {
     for seen in [false, true] {
         let (mut lp, p, pa, _) = nodes_and_alice();
         let d1 = lp.peers[0].engine.tid();
@@ -1621,7 +1621,7 @@ fn removed_node_backdated_leave_dropped_spec_perm_5_1() {
 // spec/crypto.md §4: departures are also read from state (a box at a current epoch its holder no
 // longer may hold): after a reader's self-removal, the next node that may rotate does.
 #[test]
-fn reader_leaves_then_rotation_spec_crypto_4() {
+fn reader_leaves_then_rotation() {
     let (mut lp, ps, t) = granted(3, &[(1, Role::Admin), (2, Role::Read)]);
     let pc = ps[2];
     lp.peers[2].engine.lower(&t, &Lowering { holder: pc, new: None, retain: None }).unwrap();
@@ -1638,7 +1638,7 @@ fn reader_leaves_then_rotation_spec_crypto_4() {
 // spec/permissions.md §3 (who rotates): a write-link redemption boxes K under the cascade run
 // with L's authority: L rotates away a joiner's departure, signing as L.
 #[test]
-fn write_link_rotates_as_signer_spec_perm_3() {
+fn write_link_rotates_as_signer() {
     let (mut lp, ps) = people(3);
     let (pa, ps1, ps2) = (ps[0], ps[1], ps[2]);
     let d = thing_of(&mut lp, 0, pa);
@@ -1669,7 +1669,7 @@ fn write_link_rotates_as_signer_spec_perm_3() {
 // keeps its box at the current read epoch. Once `until` passes, the next writer finalizes the
 // grant before encrypting, rotating read, and the node thing holds none of it.
 #[test]
-fn raced_grant_read_box_after_until_spec_crypto_4() {
+fn raced_grant_read_box_after_until() {
     let (mut lp, ps) = people(4);
     let (pa, pb, pc) = (ps[0], ps[1], ps[2]);
     let n3 = lp.peers[3].engine.tid();
@@ -1696,7 +1696,7 @@ fn raced_grant_read_box_after_until_spec_crypto_4() {
 // spec/commits.md §3 (shared key commit form): a link key, usable from several nodes, signs
 // its redemption in commit form.
 #[test]
-fn link_key_writes_commit_form_spec_commits_3() {
+fn link_key_writes_commit_form() {
     let (mut lp, ps) = people(2);
     let (pa, ps1) = (ps[0], ps[1]);
     let d = thing_of(&mut lp, 0, pa);
@@ -1717,7 +1717,7 @@ fn link_key_writes_commit_form_spec_commits_3() {
 // lowered writer's covered writes by it (valid, not dropped as by an empty frontier), holding
 // one copy of its IDs.
 #[test]
-fn linked_frontier_spec_perm_5_1() {
+fn linked_frontier() {
     let mut lp = net(3, 0);
     let t = new_shared(&mut lp, 0);
     let x = lp.peers[1].engine.tid();
@@ -1780,7 +1780,7 @@ fn stranger_secrets(lp: &mut LocalPeer, t: Tid, secrets: &ct::Secrets) -> Vec<u8
 // epoch records nor stops her removing bob (the removal's rotation counts up from her own
 // established epoch), across a restart.
 #[test]
-fn planted_epoch_blocks_no_removal_spec_crypto_4() {
+fn planted_epoch_blocks_no_removal() {
     let (mut lp, ps, d) = granted(2, &[(1, Role::Read)]);
     let (pa, pb) = (ps[0], ps[1]);
     let before = lp.peers[0].engine.epochs(&d).unwrap();
@@ -1819,7 +1819,7 @@ fn planted_epoch_blocks_no_removal_spec_crypto_4() {
 // spec/permissions.md §5.1 Frontier (commit IDs only, never counters): a lowerer lists C's held
 // edit by its commit ID, whatever thing it is under.
 #[test]
-fn frontier_lists_commit_ids_spec_perm_5_1() {
+fn frontier_lists_commit_ids() {
     let (mut lp, _, t) = granted(3, &[(2, Role::Write)]);
     let before = ids(&lp, 2);
     add_tag(&mut lp, 2, t, "c");
@@ -1837,7 +1837,7 @@ fn frontier_lists_commit_ids_spec_perm_5_1() {
 // covering both rotations. Removing X, she lists X's first rotation (its keysets replaced inside
 // `ROLE_KEEP`), so it stays valid; the second, live and covered, is left out.
 #[test]
-fn rotation_within_role_keep_listed_spec_perm_5_1() {
+fn rotation_within_role_keep_listed() {
     let (mut lp, ps) = people(3);
     let (pa, px, pm) = (ps[0], ps[1], ps[2]);
     let t = thing_of(&mut lp, 0, pa);
@@ -1923,7 +1923,7 @@ fn recovered(lp: &mut LocalPeer, d: Tid, holder: Tid) -> osis_crypto::Epoch {
 // epoch, superseding it unread, and carries the epoch before in its history box. The other
 // member reads and writes again and the vandal reads nothing new.
 #[test]
-fn writer_rotating_to_itself_recovered_spec_perm_3() {
+fn writer_rotating_to_itself_recovered() {
     let (mut lp, ps, d, e0, rv) = lockout(3, 3, 1);
     // units carry the rotation wrapped under e0: everyone opens it
     spread_sealed(&mut lp);
@@ -1953,7 +1953,7 @@ fn writer_rotating_to_itself_recovered_spec_perm_3() {
 // through holder H and its own thing O in one commit while account 1 has rotated D boxing itself
 // alone. The commit states the split form, D's entry under the newest roles secret account 2 holds.
 #[test]
-fn a_writer_left_unboxed_writes_through_different_actors_in_one_commit_spec_crypto_5() {
+fn a_writer_left_unboxed_writes_through_different_actors_in_one_commit() {
     let (mut lp, ps) = people(3);
     let (d, h) = (thing_of(&mut lp, 0, ps[0]), thing_of(&mut lp, 0, ps[0]));
     let o = thing_of(&mut lp, 2, ps[2]);
@@ -1981,7 +1981,7 @@ fn a_writer_left_unboxed_writes_through_different_actors_in_one_commit_spec_cryp
 // both forks, boxing the kept writer; removing the second rotates again. Either order; neither
 // vandal reads the last epoch.
 #[test]
-fn two_writer_lockout_recovered_spec_perm_3() {
+fn two_writer_lockout_recovered() {
     for (first, second) in [(1, 2), (2, 1)] {
         let (mut lp, ps, d, e0, _) = lockout(4, 4, 0);
         let rv: Vec<CommitId> = [1, 2].iter().map(|&i| lp.peers[i].engine.rotate_boxing_only(&[d], &[Role::Read, Role::Write], &[ps[i]]).unwrap().unwrap()).collect();
@@ -2023,7 +2023,7 @@ fn two_writer_lockout_recovered_spec_perm_3() {
 // admin, lacking every current secret, finds its departure uncovered and rotates before its
 // next write, superseding the vandal's epoch unread. Nobody else need act.
 #[test]
-fn vandal_that_left_recovered_by_due_rotation_spec_crypto_4() {
+fn vandal_that_left_recovered_by_due_rotation() {
     let (mut lp, ps, d, _, _) = lockout(4, 4, 1);
     spread_sealed(&mut lp);
     let ev = lp.peers[0].engine.epochs(&d).unwrap().read.current()[0];
@@ -2051,7 +2051,7 @@ fn vandal_that_left_recovered_by_due_rotation_spec_crypto_4() {
 // writer, boxed, adds its epoch to the re-key's history after a pass, so the admin and the
 // member read what went under it.
 #[test]
-fn lockout_beside_kept_writer_superseded_history_added_spec_crypto_4() {
+fn lockout_beside_kept_writer_superseded_history_added() {
     let (mut lp, ps, d, _, _) = lockout(4, 4, 0);
     let rv = lp.peers[1].engine.rotate_boxing_only(&[d], &[Role::Read, Role::Write], &[ps[1]]).unwrap().unwrap();
     let rh = lp.peers[2].engine.rotate_boxing_only(&[d], &[Role::Read, Role::Write], &[ps[1], ps[2], ps[3]]).unwrap().unwrap();
@@ -2085,7 +2085,7 @@ fn lockout_beside_kept_writer_superseded_history_added_spec_crypto_4() {
 // spec/permissions.md §3, spec/crypto.md §4: a vandal rotating twice (the second from its own
 // epoch): the re-key lists the second, which supersedes the first.
 #[test]
-fn vandal_rotating_twice_recovered_spec_perm_3() {
+fn vandal_rotating_twice_recovered() {
     let (mut lp, ps, d, e0, rv) = lockout(3, 3, 2);
     spread(&mut lp);
     let e1 = recovered(&mut lp, d, ps[1]);
@@ -2102,7 +2102,7 @@ fn vandal_rotating_twice_recovered_spec_perm_3() {
 // both list the vandal's epoch and fork with one n; every remaining holder agrees on the
 // current epochs and holds them all once a merge or re-seal settles.
 #[test]
-fn concurrent_rekeys_fork_spec_perm_3() {
+fn concurrent_rekeys_fork() {
     let (mut lp, ps, d, _, _) = lockout(4, 3, 0);
     lp.peers[0].engine.grant(&d, &ps[3], &grant_of(Role::Admin)).unwrap();
     spread(&mut lp);
@@ -2131,7 +2131,7 @@ fn concurrent_rekeys_fork_spec_perm_3() {
 // write on `d` through its own thing `t`. Removing `t` rotates over the vandal's epoch but boxes
 // the vandal, a writer still; removing the vandal rotates again, and it reads nothing after.
 #[test]
-fn vandal_with_second_path_recovered_spec_perm_3() {
+fn vandal_with_second_path_recovered() {
     let (mut lp, ps) = people(3);
     let d = thing_of(&mut lp, 0, ps[0]);
     let t = thing_of(&mut lp, 1, ps[1]);
@@ -2159,7 +2159,7 @@ fn vandal_with_second_path_recovered_spec_perm_3() {
 // read on `d` is locked out with the rest; the re-key's rotation seals it again, so the
 // holder's mint admin reads the new epoch through it.
 #[test]
-fn rekey_reseals_holder_spec_perm_3() {
+fn rekey_reseals_holder() {
     let (mut lp, ps) = people(4);
     let t = thing_of(&mut lp, 3, ps[3]);
     lp.peers[3].engine.set_actor(&t, true).unwrap();
@@ -2183,7 +2183,7 @@ fn rekey_reseals_holder_spec_perm_3() {
 // set): a member that receives the re-key before the vandal's rotation, one that held the
 // rotation first and the admin end on the same current epochs.
 #[test]
-fn rekey_alike_in_either_order_spec_perm_3() {
+fn rekey_alike_in_either_order() {
     let (mut lp, ps, d, _, _) = lockout(4, 4, 0);
     let rv = lp.peers[1].engine.rotate_boxing_only(&[d], &[Role::Read, Role::Write], &[ps[1]]).unwrap().unwrap();
     let pv = lp.peers[1].engine.package(&rv).unwrap().unwrap();
@@ -2211,7 +2211,7 @@ fn rekey_alike_in_either_order_spec_perm_3() {
 // spec/permissions.md §3: the vandal's lockout commit also rotates a thing of its own; the
 // removal leaves it in place and the re-key does not wait on it.
 #[test]
-fn lockout_bundled_with_own_rotation_recovered_spec_perm_3() {
+fn lockout_bundled_with_own_rotation_recovered() {
     let (mut lp, ps) = people(3);
     let t = thing_of(&mut lp, 1, ps[1]);
     lp.peers[1].engine.set_actor(&t, true).unwrap();
@@ -2231,7 +2231,7 @@ fn lockout_bundled_with_own_rotation_recovered_spec_perm_3() {
 // received by the admin) is unlisted, so invalid wherever the removal is held: the re-key's
 // epoch stays the only current one.
 #[test]
-fn racing_vandal_rotation_invalid_spec_perm_3() {
+fn racing_vandal_rotation_invalid() {
     let (mut lp, ps, d, _, rv) = lockout(3, 3, 1);
     spread(&mut lp);
     let late = lp.peers[1].engine.rotate_boxing_only(&[d], &[Role::Read, Role::Write], &[ps[1]]).unwrap().unwrap();
@@ -2250,7 +2250,7 @@ fn racing_vandal_rotation_invalid_spec_perm_3() {
 // member's content under it stays valid, the member keeps reading it, and a joiner granted after
 // reads it once the member adds that epoch to the re-key epoch's history.
 #[test]
-fn rotation_missing_admin_recovered_spec_perm_3() {
+fn rotation_missing_admin_recovered() {
     let (mut lp, ps, d, _, _) = lockout(4, 3, 0);
     let rv = lp.peers[1].engine.rotate_boxing_only(&[d], &[Role::Read, Role::Write], &[ps[1], ps[2]]).unwrap().unwrap();
     spread_sealed(&mut lp);
@@ -2275,7 +2275,7 @@ fn rotation_missing_admin_recovered_spec_perm_3() {
 // to `d` at the vandal's keyset is then stale, so the admin rotates `t` before encrypting under
 // it, lacking its current secret: the member reads both.
 #[test]
-fn rekey_reaches_thing_below_spec_perm_3() {
+fn rekey_reaches_thing_below() {
     let (mut lp, ps, d, _, _) = lockout(3, 3, 0);
     let t = thing_of(&mut lp, 0, ps[0]);
     lp.peers[0].engine.set_actor(&d, true).unwrap();
@@ -2304,7 +2304,7 @@ fn rekey_reaches_thing_below_spec_perm_3() {
 // spec/permissions.md §5.1, §6: an admin lowerer lists every received commit of the lowered
 // writer, whatever its purge-by and whoever's snapshot covers it; each stays valid.
 #[test]
-fn frontier_lists_covered_deltas_of_every_purge_by_spec_perm_5_1() {
+fn frontier_lists_covered_deltas_of_every_purge_by() {
     use osis_schema::PurgeBy;
     let reg = ak("t:reg.0");
     for (by, snapper, listed) in [(PurgeBy::Admin, 0, true), (PurgeBy::Writer, 0, true), (PurgeBy::AuthorOrAdmin, 0, true), (PurgeBy::AuthorOrAdmin, 2, true)] {
@@ -2344,7 +2344,7 @@ fn frontier_lists_covered_deltas_of_every_purge_by_spec_perm_5_1() {
 // O to itself; the remaining admin recovers. O's admin grants on a thing below O through its record
 // chain.
 #[test]
-fn chat_by_record_spec_perm_1() {
+fn chat_by_record() {
     let (mut lp, ps) = accounts(4);
     let (o, done) = lp.peers[0].engine.create_with_admin(&ps[0]).unwrap();
     lp.hold(o);
@@ -2411,7 +2411,7 @@ fn chat_by_record_spec_perm_1() {
 // entry of the removal's own delta: it ends the grant at every node in any arrival order (the
 // commits that made the thing and the second admin before it, or the removal first).
 #[test]
-fn record_grant_removal_any_order_spec_perm_2() {
+fn record_grant_removal_any_order() {
     let (mut lp, ps) = people(4);
     let (o, _) = lp.peers[0].engine.create_with_admin(&ps[0]).unwrap();
     lp.hold_at(1, o);
@@ -2443,7 +2443,7 @@ fn record_grant_removal_any_order_spec_perm_2() {
 // before the grant, history carrying the derived epochs), and once the mint admin is removed it
 // opens nothing written since.
 #[test]
-fn first_grant_on_dependent_thing_rotates_first_spec_perm_3() {
+fn first_grant_on_dependent_thing_rotates_first() {
     let (mut lp, ps) = people(3);
     let d = lp.peers[0].engine.tid();
     let (o, _) = lp.peers[0].engine.create_with_admin(&d).unwrap();
@@ -2486,7 +2486,7 @@ fn timed_admin(lp: &LocalPeer, i: usize) -> ct::Grant {
 // dependent one (minted with the node thing) alike: a removal (here the admin's own),
 // a lowering below admin, an `until` by a lowering or by a grant. Refused, nothing is written.
 #[test]
-fn the_last_standing_admin_is_kept_spec_perm_1() {
+fn the_last_standing_admin_is_kept() {
     let (mut lp, ps) = people(1);
     let p = ps[0];
     let t = thing_of(&mut lp, 0, p);
@@ -2512,7 +2512,7 @@ fn the_last_standing_admin_is_kept_spec_perm_1() {
 // leaving while the other admin's grant has an `until` is refused; with the other's `until`
 // dropped, the same leave goes through.
 #[test]
-fn a_timed_admin_is_no_remaining_admin_spec_perm_1() {
+fn a_timed_admin_is_no_remaining_admin() {
     let (mut lp, ps) = people(2);
     let t = thing_of(&mut lp, 0, ps[0]);
     let timed = timed_admin(&lp, 0);
@@ -2528,7 +2528,7 @@ fn a_timed_admin_is_no_remaining_admin_spec_perm_1() {
 // granted; nobody grants on it or destroys it by request; the mark is the header's and a
 // reader judges the commit as it would without it.
 #[test]
-fn the_mark_lets_a_thing_go_adminless_spec_perm_1() {
+fn the_mark_lets_a_thing_go_adminless() {
     let (mut lp, ps) = people(2);
     let t = thing_of(&mut lp, 0, ps[0]);
     // a grant write in the scope that leaves an admin goes unmarked
@@ -2563,7 +2563,7 @@ fn the_mark_lets_a_thing_go_adminless_spec_perm_1() {
 // the last admin grant of a dependent thing goes; the thing stays dependent, its mint admin's
 // node still reads it by derivation, and nobody writes it.
 #[test]
-fn a_dependent_thing_marked_adminless_stays_dependent_spec_perm_1() {
+fn a_dependent_thing_marked_adminless_stays_dependent() {
     let (mut lp, _) = people(2);
     let n = lp.peers[0].engine.tid();
     let (o, _) = lp.peers[0].engine.create_with_admin(&n).unwrap();
@@ -2589,7 +2589,7 @@ fn a_dependent_thing_marked_adminless_stays_dependent_spec_perm_1() {
 // reads what it read. Two admins removing each other at once instead leave one (the earlier
 // removal applies; the later one's author has no authority then, spec/permissions.md §5.1).
 #[test]
-fn concurrent_leaves_leave_no_admin_spec_perm_1() {
+fn concurrent_leaves_leave_no_admin() {
     let (mut lp, ps, t) = granted(2, &[(1, Role::Admin)]);
     lp.peers[0].engine.lower(&t, &remove(ps[0])).unwrap();
     lp.peers[1].engine.lower(&t, &remove(ps[1])).unwrap();
@@ -2614,7 +2614,7 @@ fn concurrent_leaves_leave_no_admin_spec_perm_1() {
 // grant on T. P removing Y from G audits Y's grant writes, T's included, but P's frontier lists
 // every write of Y's it holds, so at P they stand: the removal goes through and T keeps Z.
 #[test]
-fn a_removal_by_audit_keeps_what_its_writer_holds_spec_perm_1() {
+fn a_removal_by_audit_keeps_what_its_writer_holds() {
     let (mut lp, ps) = people(3);
     let (p, y, z) = (ps[0], ps[1], ps[2]);
     let g = actor_of(&mut lp, 0, p);
@@ -2638,7 +2638,7 @@ fn a_removal_by_audit_keeps_what_its_writer_holds_spec_perm_1() {
 // stays). Its only authority there came through P, so it is a self-removal: no rotation, and
 // it applies at every node.
 #[test]
-fn mint_admin_record_grant_removed_by_its_node_spec_permissions_2() {
+fn mint_admin_record_grant_removed_by_its_node() {
     let (mut lp, ps) = people(2);
     let (o, _) = lp.peers[0].engine.create_with_admin(&ps[0]).unwrap();
     lp.hold(o);
@@ -2658,7 +2658,7 @@ fn mint_admin_record_grant_removed_by_its_node_spec_permissions_2() {
 // on T, then B's admin removes A's record grant: T keeps its tid and content, B's nodes read and
 // write it, A's node opens nothing written since (the removal rotated T) and cannot write it.
 #[test]
-fn move_by_grant_then_remove_spec_perm_1() {
+fn move_by_grant_then_remove() {
     let (mut lp, ps) = people(3);
     let (a, b) = (ps[0], ps[1]);
     let t = thing_of(&mut lp, 0, a);
@@ -2689,7 +2689,7 @@ fn move_by_grant_then_remove_spec_perm_1() {
 // spec/commits.md §5: a request names earlier deltas: one stamped before the named commit, as a
 // removed admin's backdated request would be, drops nothing and shows no purge.
 #[test]
-fn a_purge_stamped_before_the_named_commit_names_nothing_spec_commits_5() {
+fn a_purge_stamped_before_the_named_commit_names_nothing() {
     let (mut lp, _, t) = granted(3, &[(1, Role::Admin), (2, Role::Write)]);
     let k = osis_base::Ak::new("t:reg.0").unwrap();
     lp.peers[2].clock.advance(10_000);
@@ -2712,7 +2712,7 @@ fn a_purge_stamped_before_the_named_commit_names_nothing_spec_commits_5() {
 // epochs; nothing rotates for the fork (they share an author: both rotating for it would fork
 // again on every round, without end), so it ends quiet with both forks current alike.
 #[test]
-fn a_fork_by_two_siblings_ends_quiet_spec_crypto_4() {
+fn a_fork_by_two_siblings_ends_quiet() {
     let (mut lp, _) = account_two_nodes();
     let mut more = net(2, 1);
     lp.peers.append(&mut more.peers);
@@ -2748,7 +2748,7 @@ fn a_fork_by_two_siblings_ends_quiet_spec_crypto_4() {
 // reaches D, as a node that held D first does (the engine's index check, at its end, compares it
 // with its store opened afresh).
 #[test]
-fn a_strong_after_the_grant_arrived_enters_spec_sync_set_2() {
+fn a_strong_after_the_grant_arrived_enters() {
     let mut lp = net(1, 0);
     let a = lp.peers[0].engine.tid();
     let mut m = Mutation::new();

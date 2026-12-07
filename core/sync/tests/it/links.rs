@@ -40,7 +40,7 @@ fn three_nodes() -> World {
 // spec/sync-set.md §2 (Sync set: a link's unit while its redeemer redeems it): the link text is untrusted. A link
 // naming a thing node 1 syncs as K changes nothing of how node 1 syncs it.
 #[test]
-fn a_link_text_never_moves_another_things_unit_spec_sync_set_2() {
+fn a_link_text_never_moves_another_things_unit() {
     let mut w = two_nodes();
     let real = w.make_link(0, w.node(0).profile.unwrap(), Role::Read);
     let set = w.engine(1).sync_set().unwrap();
@@ -59,7 +59,7 @@ fn a_link_text_never_moves_another_things_unit_spec_sync_set_2() {
 // role history shows L's grant removed): a link finalized before it is redeemed answers `Never`
 // and keeps nothing.
 #[test]
-fn an_ended_link_is_not_redeemed_spec_permissions_7() {
+fn an_ended_link_is_not_redeemed() {
     let mut w = two_nodes();
     let p0 = w.node(0).profile.unwrap();
     let link = w.make_link(0, p0, Role::Read);
@@ -75,7 +75,7 @@ fn an_ended_link_is_not_redeemed_spec_permissions_7() {
 // mid-stream and L's grant (roster) arrives before K1's keyset (fetched last: wrapped under the
 // epoch it supersedes); the join waits for the keyset, never fails for want of it.
 #[test]
-fn a_third_redeemer_sharing_another_link_joins_spec_permissions_7() {
+fn a_third_redeemer_sharing_another_link_joins() {
     let mut w = three_nodes();
     let links: Vec<ShareLink> = (0..3).map(|i| {
         let p = w.node(i).profile.unwrap();
@@ -94,7 +94,7 @@ fn a_third_redeemer_sharing_another_link_joins_spec_permissions_7() {
 // once it holds K's grant on the link's target removed: node 0 takes K off its profile; node 1's
 // account leaves K, at node 1 and at node 0.
 #[test]
-fn a_joiner_leaves_k_once_k_left_the_target_spec_permissions_7() {
+fn a_joiner_leaves_k_once_k_left_the_target() {
     let (mut w, link) = redeemed();
     let a1 = w.node(1).account.unwrap();
     assert!(w.engine(1).roster(&link.k).contains_key(&a1), "joined");
@@ -110,7 +110,7 @@ fn a_joiner_leaves_k_once_k_left_the_target_spec_permissions_7() {
 // grant on its profile an `until` a minute ahead; once it passes, by time alone, node 1's account
 // leaves K.
 #[test]
-fn a_joiner_leaves_k_once_its_grant_on_the_target_expired_spec_permissions_7() {
+fn a_joiner_leaves_k_once_its_grant_on_the_target_expired() {
     let (mut w, link) = redeemed();
     let a1 = w.node(1).account.unwrap();
     let until = osis_base::Time(w.now().0 + 60_000);
@@ -128,7 +128,7 @@ fn a_joiner_leaves_k_once_its_grant_on_the_target_expired_spec_permissions_7() {
 // healed node 1 holds K's grant alive and its account stays in K (a hostile ordering of the
 // removal and the re-grant removes no live join).
 #[test]
-fn a_joiner_stays_when_k_was_granted_again_before_it_heard_spec_permissions_7() {
+fn a_joiner_stays_when_k_was_granted_again_before_it_heard() {
     let (mut w, link) = redeemed();
     let a1 = w.node(1).account.unwrap();
     w.partition(0, 1);
@@ -146,7 +146,7 @@ fn a_joiner_stays_when_k_was_granted_again_before_it_heard_spec_permissions_7() 
 // node's own clock): as above, but node 1 is cut off from node 0 once it holds the grant, so
 // nothing arrives: the `until` passing alone makes node 1's account leave K there.
 #[test]
-fn a_joiner_leaves_k_by_its_clock_alone_spec_permissions_7() {
+fn a_joiner_leaves_k_by_its_clock_alone() {
     let (mut w, link) = redeemed();
     let a1 = w.node(1).account.unwrap();
     let until = osis_base::Time(w.now().0 + 60_000);
@@ -164,7 +164,7 @@ fn a_joiner_leaves_k_by_its_clock_alone_spec_permissions_7() {
 // joins K by node 0's read link, then node 1 redeems it: L's grant to node 1's account is
 // deposited and promoted. It verifies at node 2, which does not hold node 1's node thing.
 #[test]
-fn a_link_keys_promoted_grant_verifies_where_the_redeemers_node_is_not_held_spec_sync_judgement_2() {
+fn a_link_keys_promoted_grant_verifies_where_the_redeemers_node_is_not_held() {
     let mut w = three_nodes();
     let p0 = w.node(0).profile.unwrap();
     let link = w.make_link(0, p0, Role::Read);
@@ -187,7 +187,7 @@ fn a_link_keys_promoted_grant_verifies_where_the_redeemers_node_is_not_held_spec
 // the redeem and its start; at the follow time the redeem is given up: not redeemed, K's unit
 // no longer followed, nothing kept across a restart, and node 0 no longer dialed.
 #[test]
-fn a_link_whose_sharer_never_answers_is_given_up_spec_permissions_7() {
+fn a_link_whose_sharer_never_answers_is_given_up() {
     use osis_sync::types::FOLLOW_LINK_MS;
     let (mut w, link) = redeeming(true);
     // the restart off the redial pace's grid (`REDIAL_MS` from each dial), so only the follow
@@ -223,7 +223,7 @@ fn a_link_whose_sharer_never_answers_is_given_up_spec_permissions_7() {
 // spec/permissions.md §7 (First contact): a sharer that answers within the follow time is joined
 // as ever: node 0 back just before it, node 1 joins.
 #[test]
-fn a_sharer_answering_before_the_follow_time_is_joined_spec_permissions_7() {
+fn a_sharer_answering_before_the_follow_time_is_joined() {
     use osis_sync::types::FOLLOW_LINK_MS;
     let (mut w, link) = redeeming(true);
     w.advance(FOLLOW_LINK_MS - 60_000);
@@ -240,7 +240,7 @@ fn a_sharer_answering_before_the_follow_time_is_joined_spec_permissions_7() {
 // past it (given up, the join could never reach a source, and redeeming again joins nothing);
 // with node 0 back, the join is held there and the link forgotten.
 #[test]
-fn a_joined_redeem_is_followed_past_the_follow_time_until_its_join_is_held_spec_permissions_7() {
+fn a_joined_redeem_is_followed_past_the_follow_time_until_its_join_is_held() {
     use osis_sync::types::FOLLOW_LINK_MS;
     let (mut w, link) = redeeming(true);
     w.advance(FOLLOW_LINK_MS - 60_000);
@@ -268,7 +268,7 @@ fn a_joined_redeem_is_followed_past_the_follow_time_until_its_join_is_held_spec_
 // on K after reaches it. Redeeming the link again, L long gone, is done and writes no second join.
 #[test]
 #[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced since opens per sharing point"]
-fn a_held_join_forgets_the_link_and_k_stays_synced_spec_permissions_7() {
+fn a_held_join_forgets_the_link_and_k_stays_synced() {
     let mut w = two_nodes();
     let (p0, a0, a1) = (w.node(0).profile.unwrap(), w.node(0).account.unwrap(), w.node(1).account.unwrap());
     let peers = osis_blob::link_peers(w.node(0).key.0, &w.net.map.items(0), &[]);
@@ -299,7 +299,7 @@ fn a_held_join_forgets_the_link_and_k_stays_synced_spec_permissions_7() {
 // link forgotten, node 0 stays a dial hint there, across a restart, until node 1's account
 // leaves K (K taken off the target), when it goes.
 #[test]
-fn a_joined_links_peers_stay_dial_hints_while_it_holds_k_spec_permissions_7() {
+fn a_joined_links_peers_stay_dial_hints_while_it_holds_k() {
     use osis_sync::driver::dials::Why;
     let (mut w, link) = redeemed();
     let sharer = w.node(0).key.0;
@@ -321,7 +321,7 @@ fn a_joined_links_peers_stay_dial_hints_while_it_holds_k_spec_permissions_7() {
 // restarts before it has met node 0: it still dials node 0 by the peers pairing handed over and
 // syncs the account; across a later restart it dials node 0 as a dial peer of the account.
 #[test]
-fn a_paired_node_restarted_before_first_contact_still_dials_the_pairer_spec_permissions_8() {
+fn a_paired_node_restarted_before_first_contact_still_dials_the_pairer() {
     use osis_sync::driver::dials::Why;
     let mut w = World::new(0);
     w.add_node();
@@ -354,7 +354,7 @@ fn a_paired_node_restarted_before_first_contact_still_dials_the_pairer_spec_perm
 // its nodes are reached (failed: the hint went with the locator, and a paired node whose
 // connection reset in that window dialed nobody, for good).
 #[test]
-fn a_held_locators_peers_stay_dial_hints_spec_sync_set_4() {
+fn a_held_locators_peers_stay_dial_hints() {
     use osis_sync::driver::dials::Why;
     let mut w = World::new(0);
     w.add_node();
@@ -378,7 +378,7 @@ fn a_held_locators_peers_stay_dial_hints_spec_sync_set_4() {
 // redeem's follow time before it meets node 0; back on, it still enters its account. Failed with
 // the follow time ending the pairing's locator: the node gave it up at its start and never entered.
 #[test]
-fn a_paired_node_off_past_the_follow_time_still_enters_its_account_spec_permissions_7() {
+fn a_paired_node_off_past_the_follow_time_still_enters_its_account() {
     let mut w = World::new(0);
     w.add_node();
     w.run();
@@ -401,7 +401,7 @@ fn a_paired_node_off_past_the_follow_time_still_enters_its_account_spec_permissi
 // its section with the target's `created.0` sealed; once the secrets arrive it opens, the record
 // lets K1's grant on the target apply, and the join is written.
 #[test]
-fn a_held_commits_sealed_part_opens_once_its_things_secrets_arrive_spec_sync_streams_4() {
+fn a_held_commits_sealed_part_opens_once_its_things_secrets_arrive() {
     let mut w = three_nodes();
     let links: Vec<ShareLink> = (0..2).map(|i| {
         let p = w.node(i).profile.unwrap();
@@ -424,7 +424,7 @@ fn a_held_commits_sealed_part_opens_once_its_things_secrets_arrive_spec_sync_str
 // keys: node 1 reads the profile, whose mint admin is account 0, and node 0 reads K, which
 // account 1 now holds.
 #[test]
-fn a_link_redeemer_and_its_sharer_hold_each_others_keys_spec_permissions_4() {
+fn a_link_redeemer_and_its_sharer_hold_each_others_keys() {
     let mut w = two_nodes();
     let (p0, a0, a1) = (w.node(0).profile.unwrap(), w.node(0).account.unwrap(), w.node(1).account.unwrap());
     assert!(w.engine(1).current_keys(&a0).unwrap().is_empty(), "no keys of account 0 at node 1 before");
@@ -446,7 +446,7 @@ fn a_link_redeemer_and_its_sharer_hold_each_others_keys_spec_permissions_4() {
 // node 1 only, and reads T.
 #[ignore = "step 3 piece 3 (notes/dependence-proposal.md Build order): fails with kept units at readers (store heads moved, storms, a link at a keeper; untraced)"]
 #[test]
-fn a_link_is_redeemed_at_a_node_keeping_t_and_k_unread_spec_permissions_7() {
+fn a_link_is_redeemed_at_a_node_keeping_t_and_k_unread() {
     use crate::harness::history::{Gives, world_of, value_ak};
     use osis_crdt::{Op, PathOp};
     use crate::harness::script::*;
@@ -478,7 +478,7 @@ fn a_link_is_redeemed_at_a_node_keeping_t_and_k_unread_spec_permissions_7() {
 // of K's units ended after `until`): node 0's link expires; with nothing else moving, node 0
 // finalizes it at its `until` (the memo clock's wake), and node 1, the joiner, holds the removal.
 #[test]
-fn an_expired_link_is_finalized_by_its_sharer_spec_permissions_7() {
+fn an_expired_link_is_finalized_by_its_sharer() {
     let mut w = two_nodes();
     let (p0, a0, a1) = (w.node(0).profile.unwrap(), w.node(0).account.unwrap(), w.node(1).account.unwrap());
     let peers = osis_blob::link_peers(w.node(0).key.0, &w.net.map.items(0), &[]);
@@ -554,7 +554,7 @@ fn race_flipped() -> (World, ShareLink, osis_base::Tid, osis_base::Tid) {
 // that dropped it, the quiet check failing in `race_flipped`.
 #[test]
 #[ignore = "issues/ended-holder-untold.md"]
-fn a_single_use_race_flipped_by_the_finalization_reads_again_spec_permissions_7() {
+fn a_single_use_race_flipped_by_the_finalization_reads_again() {
     let (mut w, link, a1, a2) = race_flipped();
     for i in [0, 1] {
         let r = w.engine(i).roster(&link.k);
@@ -576,7 +576,7 @@ fn a_single_use_race_flipped_by_the_finalization_reads_again_spec_permissions_7(
 // (`race_flipped`), however long it stays connected.
 #[test]
 #[ignore = "issues/ended-holder-untold.md"]
-fn a_single_use_race_flipped_by_the_finalization_reaches_its_loser_spec_permissions_7() {
+fn a_single_use_race_flipped_by_the_finalization_reaches_its_loser() {
     let (mut w, link, a1, a2) = race_flipped();
     w.advance(3_600_000);
     let r = w.engine(2).roster(&link.k);

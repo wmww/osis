@@ -120,7 +120,7 @@ mod tests {
     // spec/sync-store.md §3: a writer holding the step secret and the holder holding its KEM key derive
     // the same claim key; another unit, step key or holder another; a non-contributory DH none
     #[test]
-    fn a_claim_key_agrees_at_both_sides_spec_sync_store_3() {
+    fn a_claim_key_agrees_at_both_sides() {
         let ss = step_secret(&Secret32::from_bytes([1; 32]), &roles_secret(&Secret32::from_bytes([2; 32])));
         let step_key = ss.public();
         let m = KemSecret::derive(&Secret32::from_bytes([6; 32]));
@@ -141,7 +141,7 @@ mod tests {
     // spec/wire.md §5: W opens only for its holder, under its unit and claim key; the public's
     // only as its payload followed by zeros
     #[test]
-    fn w_opens_only_for_its_holder_spec_wire_5() {
+    fn w_opens_only_for_its_holder() {
         let mut rng = SeededRng::from_u64(0);
         let m = KemSecret::derive(&Secret32::from_bytes([6; 32]));
         let (s, c) = (Tid::from_bytes([7; 15]), [3; 32]);
@@ -161,7 +161,7 @@ mod tests {
 
     // spec/wire.md §5: a claim block verifies only under its unit, salt and sync key
     #[test]
-    fn a_block_verifies_only_under_its_unit_and_key_spec_wire_5() {
+    fn a_block_verifies_only_under_its_unit_and_key() {
         let k = SigningSecret::from_seed(&Secret32::from_bytes([1; 32]));
         let (s, salt, bytes) = (Tid::from_bytes([7; 15]), [2; 16], b"block".as_slice());
         let sig = sign_claim_block(&k, &s, &salt, bytes);

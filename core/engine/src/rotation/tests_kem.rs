@@ -46,7 +46,7 @@ fn read_epoch(lp: &mut LocalPeer, i: usize, t: Tid) -> ct::Epoch {
 // spec/crypto.md §3 Published KEM keys: an actor (made one, holding nothing) publishes a KEM key
 // in every keyset, as a node thing (minted with a key) does.
 #[test]
-fn an_actor_publishes_every_kem_key_spec_crypto_3() {
+fn an_actor_publishes_every_kem_key() {
     let mut lp = synced(1);
     let h = plain(&mut lp, 0, &[0]);
     assert_eq!(kem_roles(&mut lp, 0, h), ROLES.into_iter().collect());
@@ -59,7 +59,7 @@ fn an_actor_publishes_every_kem_key_spec_crypto_3() {
 // H is boxed at write there, nothing of H rotated and nothing left out. Fails with KEM keys only
 // up to the role held: H's write keyset is bare and H is left out of write.
 #[test]
-fn a_holder_holding_only_read_is_boxed_at_write_spec_crypto_3() {
+fn a_holder_holding_only_read_is_boxed_at_write() {
     let mut lp = synced(2);
     let p1 = lp.peers[1].engine.tid();
     let h = plain(&mut lp, 0, &[0, 1]);

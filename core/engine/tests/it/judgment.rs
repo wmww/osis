@@ -883,42 +883,42 @@ fn vectors(name: &str) {
 // spec/permissions.md §5.1, §5.2: the judgment vectors (core/test/vectors/README.md,
 // `judgment/`) of models.vec, the roles model's reference scenarios (`vectors`).
 #[test]
-fn judgment_vectors_models_spec_permissions_5_2() {
+fn judgment_vectors_models() {
     vectors("models");
 }
 
 // spec/permissions.md §3, §5.1, §5.2, spec/commits.md §5, spec/crdt.md §4.6: the judgment
 // vectors of rules.vec, one scenario per rule family (`vectors`).
 #[test]
-fn judgment_vectors_rules_spec_permissions_5_2() {
+fn judgment_vectors_rules() {
     vectors("rules");
 }
 
 // spec/permissions.md §2, §5.1, §5.2, §7: the judgment vectors of grants.vec, a grant's `until`
 // and may-grant (`vectors`).
 #[test]
-fn judgment_vectors_grants_spec_permissions_5_1() {
+fn judgment_vectors_grants() {
     vectors("grants");
 }
 
 // spec/permissions.md §5.2, spec/commits.md §5, spec/crdt.md §4.6, §4.7, §4.8: the judgment
 // vectors of bounds.vec, a re-merge, keep bounds and expiry (`vectors`).
 #[test]
-fn judgment_vectors_bounds_spec_commits_5() {
+fn judgment_vectors_bounds() {
     vectors("bounds");
 }
 
 // spec/commits.md §4, spec/sync-judgement.md §1, spec/permissions.md §5.1: the judgment vectors
 // of units.vec, commits with bodies under two units (`vectors`).
 #[test]
-fn judgment_vectors_sync_store_spec_commits_4() {
+fn judgment_vectors_sync_store() {
     vectors("units");
 }
 
 // spec/commits.md §4, spec/crdt.md §8, spec/data-model.md §6, spec/wire.md §4, spec/permissions.md
 // §5.1: the judgment vectors of blobs.vec, blobs a commit references (`vectors`).
 #[test]
-fn judgment_vectors_blobs_spec_commits_4() {
+fn judgment_vectors_blobs() {
     vectors("blobs");
 }
 
@@ -927,7 +927,7 @@ fn judgment_vectors_blobs_spec_commits_4() {
 // the H part waiting alone either way and G's write standing; 2 (admin on G, a write grant on H)
 // sets 1's grant on G and H, either order changing G's roster. The node shows the same in both.
 #[test]
-fn chainless_part_order_spec_commits_4() {
+fn chainless_part_order() {
     use Step::*;
     let tick = Advance { who: None, ms: 1000 };
     for (by, last) in [(1, Two { by: 1, a: 0, b: 1, v: 1 }), (2, TwoGrants { by: 2, a: 0, b: 1, holder: 1, role: Role::Read })] {

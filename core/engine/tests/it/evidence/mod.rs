@@ -191,7 +191,7 @@ fn assert_agrees_run(name: &str, w: &World) -> Run {
 /// six unit crossings.
 #[test]
 #[ignore = "property"]
-fn the_derivation_agrees_with_the_model_plain_spec_permissions_4() {
+fn the_derivation_agrees_with_the_model_plain() {
     let mut r = Run::default();
     for i in (0..hm::FAMILY).step_by(97 * 3) {
         r.add(assert_agrees_run(&format!("{:?}", Shape::nth(i)), &hm::family(Shape::nth(i))));
@@ -265,7 +265,7 @@ fn search(family_step: usize, random_worlds: u64, story: u64) {
 /// gate's a tenth of the seeds and every 97th family world.
 #[test]
 #[ignore = "property"]
-fn the_derivation_agrees_with_the_model_large_spec_permissions_4() {
+fn the_derivation_agrees_with_the_model_large() {
     let full = osis_base::testenv::u64_var("OSIS_FULL") == Some(1);
     search(if full { 17 } else { 97 }, osis_base::testenv::large_n(1500), osis_base::testenv::large_n(60));
 }

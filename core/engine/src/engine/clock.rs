@@ -67,7 +67,7 @@ mod tests {
 
     // spec/crdt.md §2.2: ts = max(wall, last seen), logical incremented on equal wall_ms.
     #[test]
-    fn hlc_rules_spec_2_2() {
+    fn hlc_rules() {
         let c = Arc::new(ManualClock::new(Time(1000)));
         let mut h = Hlc::new(c.clone(), Ts::default());
         let a = h.next();
@@ -83,7 +83,7 @@ mod tests {
 
     // spec/crdt.md §2.2: 16 logical bits; exhausting them moves to the next millisecond.
     #[test]
-    fn hlc_logical_exhaustion_spec_2_2() {
+    fn hlc_logical_exhaustion() {
         let c = Arc::new(ManualClock::new(Time(1000)));
         let mut h = Hlc::new(c, Ts::make(Time(1000), 0xffff).unwrap());
         assert_eq!(h.next(), Ts::make(Time(1001), 0).unwrap());

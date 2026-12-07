@@ -134,7 +134,7 @@ fn hop(e: &osis_engine::Engine, p: Tid, q: Tid, marked: bool, point: Point) -> O
 // for a rotation), admin up to the holder for a self-removal, the granted role as
 // may-grant on the last grant for a may-grant grant. Every kind the table names is met.
 #[test]
-fn every_stated_role_path_is_a_chain_of_held_grants_spec_wire_4() {
+fn every_stated_role_path_is_a_chain_of_held_grants() {
     let w = world();
     let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
     let mut lens: BTreeMap<usize, usize> = BTreeMap::new();
@@ -322,7 +322,7 @@ fn one_path(h: &osis_commit::Header) -> Vec<Tid> {
 // With a direct admin grant of its own on T, the same removal is explicit: the empty path, a
 // frontier, and B's own grant the last grant.
 #[test]
-fn removing_the_holder_one_acts_through_is_a_self_removal_spec_permissions_2() {
+fn removing_the_holder_one_acts_through_is_a_self_removal() {
     for direct in [false, true] {
         let (mut lp, ps) = people(2);
         let (pa, pb) = (ps[0], ps[1]);
@@ -356,7 +356,7 @@ fn removing_the_holder_one_acts_through_is_a_self_removal_spec_permissions_2() {
 // judges T1's grant write on its own. Fails where the writer asserts one path for every role
 // commit, shape rules skipped or not.
 #[test]
-fn a_hostile_role_commit_on_things_reached_apart_is_written_spec_commits_2() {
+fn a_hostile_role_commit_on_things_reached_apart_is_written() {
     let (mut lp, ps) = people(3);
     let (pa, pb, pc) = (ps[0], ps[1], ps[2]);
     let t1 = thing_of(&mut lp, 0, pa);
@@ -381,7 +381,7 @@ fn a_hostile_role_commit_on_things_reached_apart_is_written_spec_commits_2() {
 // may-grant flag; its grant of read to C states the admin path [H], not its own flag's (the empty
 // path), and applies as an explicit grant, not a may-grant grant.
 #[test]
-fn an_admin_holding_the_may_grant_flag_grants_by_its_admin_path_spec_permissions_2() {
+fn an_admin_holding_the_may_grant_flag_grants_by_its_admin_path() {
     let (mut lp, ps) = people(3);
     let (pa, pb, pc) = (ps[0], ps[1], ps[2]);
     let t = thing_of(&mut lp, 0, pa);
@@ -403,7 +403,7 @@ fn an_admin_holding_the_may_grant_flag_grants_by_its_admin_path_spec_permissions
 // independent); B writes H without the flag, C with it. B's grant on T is refused, though H
 // administers T; C's applies as a may-grant grant stating [H].
 #[test]
-fn a_flagless_writer_grants_nothing_through_an_admin_holder_spec_permissions_2() {
+fn a_flagless_writer_grants_nothing_through_an_admin_holder() {
     let (mut lp, ps) = people(4);
     let (pa, pb, pc, pd) = (ps[0], ps[1], ps[2], ps[3]);
     let t = thing_of(&mut lp, 0, pa);
@@ -426,7 +426,7 @@ fn a_flagless_writer_grants_nothing_through_an_admin_holder_spec_permissions_2()
 // writes H directly without the flag, and through G (C admin of G, G a writer of H with the flag).
 // C's grant on T states the path whose every hop lets grant, [G, H], not the shorter [H].
 #[test]
-fn a_may_grant_grant_by_a_record_grant_states_a_path_letting_grant_spec_permissions_2() {
+fn a_may_grant_grant_by_a_record_grant_states_a_path_letting_grant() {
     let (mut lp, ps) = people(3);
     let (pa, pc, pd) = (ps[0], ps[1], ps[2]);
     let h = actor_of(&mut lp, 0, pa);
@@ -453,7 +453,7 @@ fn a_may_grant_grant_by_a_record_grant_states_a_path_letting_grant_spec_permissi
 // may-grant grant's path (`Need::MayGrant`: the role on every grant, each giving admin or
 // carrying the flag) walks the things reaching its target, as many at 10n unrelated role commits held as at n.
 #[test]
-fn finding_a_may_grant_grants_path_does_not_grow_with_history_spec_wire_4() {
+fn finding_a_may_grant_grants_path_does_not_grow_with_history() {
     let walked = |n: usize| {
         let (mut lp, ps) = people(3);
         let (pa, pb, pc) = (ps[0], ps[1], ps[2]);
@@ -487,7 +487,7 @@ fn finding_a_may_grant_grants_path_does_not_grow_with_history_spec_wire_4() {
 // descent, unmarked; once it holds the grant, the marked hop (the fewest grants), before the detach
 // too.
 #[test]
-fn a_detached_things_owner_states_a_marked_hop_spec_wire_4() {
+fn a_detached_things_owner_states_a_marked_hop() {
     let (mut lp, ps) = people(2);
     let g = actor_of(&mut lp, 0, ps[0]);
     let t = thing_of(&mut lp, 0, g);
@@ -533,7 +533,7 @@ fn a_detached_things_owner_states_a_marked_hop_spec_wire_4() {
 // a detached thing's path (A's direct grant, marked) walks the things reaching it, as many at 10n
 // unrelated role commits held as at n.
 #[test]
-fn finding_a_marked_path_does_not_grow_with_history_spec_wire_4() {
+fn finding_a_marked_path_does_not_grow_with_history() {
     let walked = |n: usize| {
         let (mut lp, ps) = people(2);
         let g = actor_of(&mut lp, 0, ps[0]);

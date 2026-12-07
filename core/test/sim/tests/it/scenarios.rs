@@ -40,7 +40,7 @@ fn crash_and_restart() {
 // spec/commits.md §4: a commit on two things, one unknown at node 2, which syncs neither: its part
 // there waits alone, the rest applies. Node 2's relay leaves node 1 without that part until a whole copy comes.
 #[test]
-fn partial_relay_gets_its_rest_spec_commits_4() {
+fn partial_relay_gets_its_rest() {
     // what the units `to` syncs carry as `from` sees them, and certificates (as a sync sends)
     fn carry(sim: &mut Sim, from: usize, to: usize, ids: &[CommitId]) {
         for id in ids {

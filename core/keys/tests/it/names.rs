@@ -307,7 +307,7 @@ fn forged_entry_by_a_holder_is_accepted() {
 // spec/wire.md §7 (names): an applied and a void name of one write decode back, are other names
 // with other digests, and the canonical order puts the applied one first.
 #[test]
-fn void_names_round_trip_apart_from_applied_ones_spec_wire_7() {
+fn void_names_round_trip_apart_from_applied_ones() {
     let applied = Name::applied(key(0), Tid::from_bytes([9; 15]));
     let void = Name::void(key(0), Tid::from_bytes([9; 15]));
     let n = Names { list: [void, applied].into(), departs: None };
@@ -320,7 +320,7 @@ fn void_names_round_trip_apart_from_applied_ones_spec_wire_7() {
 // strictly ascending, each exactly `[ts, author, commit, holder, void]` at its lengths, at most
 // one departs mark.
 #[test]
-fn names_decode_strictly_spec_wire_7() {
+fn names_decode_strictly() {
     use osis_base::Value;
     let h = Tid::from_bytes([9; 15]);
     let n = Names { list: [Name::applied(key(0), h), Name::void(key(0), h), Name::applied(key(1), h)].into(), departs: None };

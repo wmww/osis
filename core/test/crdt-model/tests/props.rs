@@ -277,14 +277,14 @@ proptest! {
     #![proptest_config(ProptestConfig { cases: std::env::var("PROPTEST_CASES").ok().and_then(|v| v.parse().ok()).unwrap_or(64), .. ProptestConfig::default() })]
 
     #[test]
-    fn pruned_commit_leaves_nothing_spec_4_2(seed in any::<u64>()) {
+    fn pruned_commits_leave_nothing(seed in any::<u64>()) {
         let tys = [Ty::Text, Ty::List(Box::new(Ty::Struct([(1, Ty::Register), (2, Ty::Text)].into_iter().collect()))), Ty::Map(Box::new(Ty::Register), Box::new(Ty::Text)), kitchen_sink()];
         pruned_commit_leaves_nothing(seed, &tys[(seed % 4) as usize]);
     }
 
     /// The dot rule's statement (`crdt_model::writes`) is sound: a fragment is the join of its writes.
     #[test]
-    fn fragment_is_join_of_its_writes_spec_4_1(seed in any::<u64>()) {
+    fn fragment_is_join_of_its_writes(seed in any::<u64>()) {
         for ty in [if seed % 2 == 0 { kitchen_sink() } else { Ty::Text }] {
             if let Some(f) = converge(seed, &ty, 3, 6, true, true) {
                 let mut j = crdt_model::writes::join_all(crdt_model::writes::writes(&f).into_iter().map(|w| w.1)).unwrap_or_else(|| Frag::empty(f.enc()));
@@ -296,7 +296,7 @@ proptest! {
 
     /// spec/commits.md §5 (live write; covered): a state holds each of its writes and covers each alone.
     #[test]
-    fn state_holds_and_covers_its_writes_spec_commits_5(seed in any::<u64>()) {
+    fn state_holds_and_covers_its_writes(seed in any::<u64>()) {
         for ty in [if seed % 2 == 0 { kitchen_sink() } else { Ty::Text }] {
             if let Some(f) = converge(seed, &ty, 3, 6, true, true) {
                 let held = death::keys(&f);
@@ -310,7 +310,7 @@ proptest! {
 
     /// §4.7: with nothing expired, a state holds no value-less write (removals and deleted chars are none).
     #[test]
-    fn no_valueless_write_without_expiry_spec_4_7(seed in any::<u64>()) {
+    fn no_valueless_write_without_expiry(seed in any::<u64>()) {
         for ty in [if seed % 2 == 0 { kitchen_sink() } else { Ty::Text }] {
             if let Some(f) = converge(seed, &ty, 3, 6, true, false) {
                 prop_assert!(death::valueless(&f).is_empty(), "{:?}", death::valueless(&f));
@@ -320,7 +320,7 @@ proptest! {
 
     /// §4.8: death is monotone in the join: a write another supersedes alone is dead in a join holding both.
     #[test]
-    fn superseded_write_is_dead_in_the_join_spec_4_8(seed in any::<u64>()) {
+    fn superseded_write_is_dead_in_the_join(seed in any::<u64>()) {
         for ty in [if seed % 2 == 0 { kitchen_sink() } else { Ty::Text }] {
             // two parts of one history: its writes split by a seeded coin
             let Some(f) = converge(seed, &ty, 3, 4, true, true) else { continue };
@@ -536,7 +536,7 @@ proptest! {
 /// §4.6: an invalid delta loses only its own writes. A valid write nested in an entry the invalid delta created stays,
 /// so the held bodies un-merged join to what a node that never held the invalid delta holds.
 #[test]
-fn unmerge_keeps_others_nested_writes_spec_4_6() {
+fn unmerge_keeps_others_nested_writes() {
     use crdt_model::stamp::Stamp;
     use crdt_model::state::{Composite, Entry};
     let (good, bad) = (Source::session(1, 0), Source::session(2, 0));
@@ -1201,7 +1201,7 @@ fn decoder_rejects_rule_7_strict() {
 /// spec §3.2 (set elements), §5.5: a set element of a struct type is one register holding the
 /// whole value; the decoder rejects a set or bag element whose fragment is not a register.
 #[test]
-fn set_element_is_a_register_spec_3_2() {
+fn set_element_is_a_register() {
     use crdt_model::state::{Composite, Elem};
     use std::collections::BTreeMap;
     let own = Source::session(1, 0);
@@ -1248,7 +1248,7 @@ fn snapshot_creations_and_sessions_round_trip() {
     }
 }
 
-/// One container for `element_rule_spec_4_7`: creates its one element holding `v`, and edits it to `v`.
+/// One container for `element_rule`: creates its one element holding `v`, and edits it to `v`.
 struct Holder {
     ty: Ty,
     create: fn(&mut Writer, &Ty, &Value) -> Frag,
@@ -1258,7 +1258,7 @@ struct Holder {
 }
 
 #[test]
-fn element_rule_spec_4_7() {
+fn element_rule() {
     // §4.7, §5.6, §5.7 Live: an element shows while its creation is held and not removed, its content present; X's
     // expiry takes the element, Y's writes in it included, as at a node that never held X. Commit X creates the
     // element holding {10}; Y edits it.
@@ -1325,7 +1325,7 @@ fn element_rule_spec_4_7() {
 }
 
 #[test]
-fn text_in_an_element_expires_by_writer_spec_4_7() {
+fn text_in_an_element_expires_by_writer() {
     // §4.7, §5.6, §5.7 Live: X creates an entry (a map entry, a list element) holding text "ab"; Y adds "cd" to
     // it. Y's expiry takes its chars alone; X's takes the element, Y's chars with it.
     let txt = |v: &str| Value::Str(v.into());
@@ -1357,7 +1357,7 @@ fn text_in_an_element_expires_by_writer_spec_4_7() {
 }
 
 #[test]
-fn map_dot_records_one_entry_spec_5_6() {
+fn map_dot_records_one_entry() {
     // §5.6: one creation under two keys (forged) with equal payloads: the copy carrying the greater key, in either order
     let mk = |k: i64| ops::map_put(&mut Writer::new(Source::session(3, 0), 1 << 16, 1), None, &Ty::Register, &Value::Int(k), &Value::Int(9)).unwrap();
     for (a, b) in [(mk(1), mk(2)), (mk(2), mk(1))] {
@@ -1480,7 +1480,7 @@ proptest! {
     /// spec/crdt.md §8 Values, spec/crypto.md §4 State at a cut (`cut_reads_as_history`): snapshots cut as each
     /// reads just before it ends give the holder granted without history what the history gives, at every clock.
     #[test]
-    fn cut_reads_as_history_spec_8(seed in any::<u64>()) {
+    fn cuts_read_as_history(seed in any::<u64>()) {
         let tys = cut_types();
         let h = timed_history(seed, &tys[(seed % 4) as usize]);
         let r = cut_reads_as_history(&h, Cut::AsItEnds, &mut Rng(seed ^ 7));
@@ -1488,7 +1488,7 @@ proptest! {
     }
 }
 
-/// Negative control of `cut_reads_as_history_spec_8`: snapshots cut from the state as it reads now lose what an
+/// Negative control of `cuts_read_as_history`: snapshots cut from the state as it reads now lose what an
 /// expiring write superseded, in every type.
 #[test]
 fn cut_from_the_state_now_misses_revived_writes() {

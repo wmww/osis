@@ -337,7 +337,7 @@ mod tests {
     // before H's: it records nothing, the dispute told with no side, and reads the walk's side.
     // As roles-model `a_remover_sides_with_its_own_removal`.
     #[test]
-    fn a_remover_sides_with_its_own_counter_removal_spec_permissions_5_1() {
+    fn a_remover_sides_with_its_own_counter_removal() {
         let (mut lp, g, tids) = removed_h();
         assert!(!lp.peers[1].engine.roster(&g).contains_key(&tids[1]), "H removed at H");
         lp.advance(1_000);
@@ -368,7 +368,7 @@ mod tests {
     // dispute, neither keeps the other once that ends. Fails where a commit gives while a reader
     // gives, judged one at a time.
     #[test]
-    fn reads_naming_each_other_keep_nothing_of_themselves_spec_permissions_5_1() {
+    fn reads_naming_each_other_keep_nothing_of_themselves() {
         let (mut lp, g, tids) = removed_h();
         // removed, H grants two things of its own anyway (no boxes): peer 0 applies neither
         lp.advance(1_000);

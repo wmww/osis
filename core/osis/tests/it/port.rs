@@ -81,7 +81,7 @@ fn changes(db: &Osis, t: Tid) -> (osis::Subscription, Receiver<osis::Change<Valu
 // spec/wire.md §11.2 (A client's roles): a thing the client's thing may not read answers every
 // method as a thing the node does not know, writes included.
 #[test]
-fn a_hidden_thing_reads_as_unknown_through_a_thin_client_spec_wire_11() {
+fn a_hidden_thing_reads_as_unknown_through_a_thin_client() {
     let w = world(None);
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
     let never = Tid::from_bytes([9; 15]);
@@ -98,7 +98,7 @@ fn a_hidden_thing_reads_as_unknown_through_a_thin_client_spec_wire_11() {
 
 // spec/wire.md §11.2 (A client's roles): a write the client's thing may not make is code 3.
 #[test]
-fn a_reader_writes_nothing_spec_wire_11() {
+fn a_reader_writes_nothing() {
     let w = world(Some(Role::Read));
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
     assert_eq!(cl.at(w.t, v()).get().unwrap(), Some(Value::Int(5)));
@@ -128,7 +128,7 @@ fn a_thin_client_creates_under_a_thing_it_writes_notes_client_port() {
 // spec/wire.md §11.2 row 32 (A client's roles): a client leaves its own thing's role, and
 // only that: another holder's is `Permission`.
 #[test]
-fn a_thin_client_leaves_its_own_role_spec_wire_11() {
+fn a_thin_client_leaves_its_own_role() {
     let w = world(Some(Role::Read));
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
     assert_eq!(cl.at(w.t, v()).get().unwrap(), Some(Value::Int(5)));
@@ -163,7 +163,7 @@ fn a_write_through_a_node_is_bounded_notes_client_port() {
 // once, then each change wherever made; once dropped it hears nothing and the node's
 // subscription goes at its next change.
 #[test]
-fn a_watch_through_a_thin_client_spec_sync_transport_6() {
+fn a_watch_through_a_thin_client() {
     use osis::internals::Internals as _;
     let w = world(Some(Role::Write));
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
@@ -196,7 +196,7 @@ fn a_watch_through_a_thin_client_spec_sync_transport_6() {
 // spec/wire.md §11.2 (End of a client session): removing the client ends its session:
 // every later call is refused, and its watches hear nothing more.
 #[test]
-fn a_removed_client_is_refused_spec_wire_11() {
+fn a_removed_client_is_refused() {
     let w = world(Some(Role::Write));
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
     let (_sub, rx) = changes(&cl, w.t);
@@ -276,7 +276,7 @@ fn error_code(m: &Msg) -> Option<u64> {
 // the session's next new write; a resend at or below the highest nonce run and not remembered
 // is code 12; above it, it runs.
 #[test]
-fn write_nonces_spec_wire_11() {
+fn write_nonces() {
     let w = world(None);
     let (a, t, me) = (&w.a, w.t, w.a.author());
     let r = osis::internals::port_answers(a, 1, true, vec![auth_as(None, 1), write_call(1, me, t, 10), write_call(1 | RESENT, me, t, 11)]);
@@ -314,7 +314,7 @@ fn made_id(m: &Msg) -> [u8; 32] {
 // authenticated one, so it holds no place under `max_clients`; a client that can no longer
 // authenticate (removed, or past its `until`) keeps no write outcomes at the node.
 #[test]
-fn ended_sessions_hold_nothing_spec_wire_11() {
+fn ended_sessions_hold_nothing() {
     let w = world(Some(Role::Write));
     let until = osis::Time(w.a.now().unwrap().0 + 60_000);
     let mut clients: Vec<(Tid, ClientSecret)> = (0..7).map(|_| w.a.add_client(w.a.node(), None).unwrap()).collect();
@@ -344,7 +344,7 @@ fn ended_sessions_hold_nothing_spec_wire_11() {
 // spec/wire.md §11.2 (Auth): past `max_clients` (64) authenticated client sessions of all
 // clients, Error 4.
 #[test]
-fn clients_together_are_bounded_spec_wire_11() {
+fn clients_together_are_bounded() {
     let w = world(None);
     let secrets: Vec<ClientSecret> = (0..9).map(|_| w.a.add_client(w.a.node(), None).unwrap().1).collect();
     let mut conn = 100;
@@ -363,7 +363,7 @@ fn clients_together_are_bounded_spec_wire_11() {
 // connection, Error 4 past it; a Sub reusing a live subscription's id is Error 2
 // (spec/wire.md §11.1).
 #[test]
-fn subscriptions_per_connection_are_bounded_spec_wire_11() {
+fn subscriptions_per_connection_are_bounded() {
     let w = world(None);
     let filter = Value::List(vec![Value::uint(0), Value::bytes(w.t.as_bytes()), Value::Str("x:v.0".into()), Value::List(vec![])]);
     let sub = |id: u32| Msg::Sub { id, max_reply: 1 << 16, filter: filter.clone() };
@@ -380,7 +380,7 @@ fn subscriptions_per_connection_are_bounded_spec_wire_11() {
 // spec/sync-transport.md §6 (Client session): a client's secret goes over a keyed
 // transport only: `connect` refuses a socket address.
 #[test]
-fn a_secret_never_goes_to_a_socket_spec_sync_transport_6() {
+fn a_secret_never_goes_to_a_socket() {
     let w = world(None);
     let sock: osis::Address = format!("unix:///tmp/x.sock#{}", w.addr.to_string().split('#').nth(1).unwrap()).parse().unwrap();
     assert!(matches!(connect(&w.net, &w.c, &sock, &w.secret), Err(Error::Invalid(_))));
@@ -390,7 +390,7 @@ fn a_secret_never_goes_to_a_socket_spec_sync_transport_6() {
 // lost connection is `Network` to calls and to watches; once the node is back, a call dials
 // again, and the watch hears the value again.
 #[test]
-fn a_lost_connection_comes_back_spec_sync_transport_6() {
+fn a_lost_connection_comes_back() {
     let w = world(Some(Role::Write));
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
     let (_sub, rx) = changes(&cl, w.t);
@@ -423,7 +423,7 @@ fn login(w: &World) -> NodeLogin {
 // node's client's thing; this node's own identity and process-wide calls stay its own; a read
 // this port does not carry is `Unsupported`; moved back, it reads this node's copy again.
 #[test]
-fn a_group_read_at_another_node_spec_sync_set_5() {
+fn a_group_read_at_another_node() {
     let w = world(Some(Role::Write));
     let (b, _) = node(&w.net, 2, &w.c);
     assert!(matches!(ready(b.unit_source(w.t, UnitSource::Node(w.addr.clone()))), Err(Error::Invalid(_))), "not connected");
@@ -453,7 +453,7 @@ fn a_group_read_at_another_node_spec_sync_set_5() {
 // spec/sync-set.md §5: the node thing always syncs here: never sourced at another node, even
 // one connected.
 #[test]
-fn the_node_thing_is_never_sourced_away_spec_sync_set_5() {
+fn the_node_thing_is_never_sourced_away() {
     let w = world(Some(Role::Write));
     let (b, _) = node(&w.net, 2, &w.c);
     ready(b.connect_node(&login(&w))).unwrap();
@@ -464,7 +464,7 @@ fn the_node_thing_is_never_sourced_away_spec_sync_set_5() {
 // spec/sync-set.md §5 (a write on a sourced thing): a thing B made in its own `g`, then read at
 // another node, is still carried by a sync unit that syncs here: split, a write on it is refused.
 #[test]
-fn a_write_on_a_split_thing_is_refused_spec_sync_set_5() {
+fn a_write_on_a_split_thing_is_refused() {
     let w = world(Some(Role::Write));
     let (b, _) = node(&w.net, 2, &w.c);
     ready(b.connect_node(&login(&w))).unwrap();
@@ -508,7 +508,7 @@ fn unit_sources_are_kept_notes_client_port() {
 // whose answer was lost is sent again, marked, once the connection is back, and the node
 // answers it with its first outcome: it applied once.
 #[test]
-fn a_write_whose_answer_was_lost_applies_once_spec_sync_transport_6() {
+fn a_write_whose_answer_was_lost_applies_once() {
     let w = world(Some(Role::Write));
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
     let listed = || w.a.writes(&osis::Scope::Thing(w.t), &osis::CommitQuery::default()).unwrap().commits.into_iter().map(|c| c.stamp.id).collect::<Vec<_>>();
@@ -526,7 +526,7 @@ fn a_write_whose_answer_was_lost_applies_once_spec_sync_transport_6() {
 // of a node on its own runtime reads, writes and watches as the node itself, and a watch hears
 // a change made at the node.
 #[test]
-fn a_socket_client_over_a_real_socket_spec_sync_transport_6() {
+fn a_socket_client_over_a_real_socket() {
     let dir = Dir::new("port-real-socket");
     let mut o = osis::internals::Opening::at(osis::Store::Dir(dir.0.clone()));
     o.runtime = osis::Runtime::Own;
@@ -606,7 +606,7 @@ fn every_op_reads_alike_through_a_thin_client_notes_client_port() {
 // connection cap (the node's: `max_clients`, 64), least recently used going; a resend of
 // what it forgot is code 12, never run again.
 #[test]
-fn write_outcomes_are_bounded_spec_wire_11() {
+fn write_outcomes_are_bounded() {
     let w = world(None);
     let (a, t, me) = (&w.a, w.t, w.a.author());
     let mut msgs = vec![auth_as(None, 1)];
@@ -634,7 +634,7 @@ fn write_outcomes_are_bounded_spec_wire_11() {
 // revert through a thin client run at the node as its thing, each a write row under a nonce;
 // what it would undo reads alike; a commit it did not make is not its to undo.
 #[test]
-fn undo_through_a_thin_client_spec_wire_11() {
+fn undo_through_a_thin_client() {
     let w = world(Some(Role::Write));
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
     crate::common::keep_day(&w.a, w.t, &["x:v.0"]);
@@ -658,7 +658,7 @@ fn undo_through_a_thin_client_spec_wire_11() {
 // spec/wire.md §11.2 (Write nonces): undo, redo and revert are write rows: a resend gets the
 // first outcome and runs nothing again (a second undo would undo the next commit back).
 #[test]
-fn undo_resends_run_once_spec_wire_11() {
+fn undo_resends_run_once() {
     let w = world(Some(Role::Write));
     crate::common::keep_day(&w.a, w.t, &["x:v.0"]);
     let scope = Value::List(vec![Value::uint(0), Value::bytes(w.t.as_bytes())]);
@@ -695,7 +695,7 @@ fn thing_changes(db: &Osis, t: Tid) -> (osis::Subscription, Receiver<osis::Chang
 // first value, then each change; one on a thing the client's thing may not read hears what one on a
 // never-known thing hears: nothing when the thing changes.
 #[test]
-fn a_hidden_thing_notifies_nothing_spec_wire_11() {
+fn a_hidden_thing_notifies_nothing() {
     let w = world(None);
     let mut x = w.a.write();
     let seen = x.create_held().unwrap();
@@ -744,7 +744,7 @@ fn a_hidden_thing_notifies_nothing_spec_wire_11() {
 // `on_grants_change` through a thin client hears the grants, then each change; one on a thing
 // the client's thing may not read hears what one on a never-known thing hears: the empty grants, once.
 #[test]
-fn a_grants_watch_through_a_thin_client_spec_wire_11() {
+fn a_grants_watch_through_a_thin_client() {
     let w = world(Some(Role::Read));
     let mut x = w.a.write();
     let hidden = x.create_held().unwrap();
@@ -933,7 +933,7 @@ fn diagnostics_through_a_socket_notes_client_port() {
 // spec/wire.md §11.2 (node root: main only), spec/sync-set.md §1 (Node root): a main session
 // acts as its node, so it holds and lets go of things by its node's root.
 #[test]
-fn a_main_session_holds_by_its_nodes_root_spec_wire_11() {
+fn a_main_session_holds_by_its_nodes_root() {
     let c = clock();
     let net = ManualNet::new(c.clone());
     let (_dir, a, cl) = daemon(&net, &c, 1, "port-root");
@@ -953,7 +953,7 @@ fn a_main_session_holds_by_its_nodes_root_spec_wire_11() {
 // answered as the node answers it in process: backlinks and holds and their watch, sharing,
 // keys, links, clients, disputes and their watch, the node's addresses.
 #[test]
-fn a_main_session_makes_the_nodes_calls_spec_wire_11() {
+fn a_main_session_makes_the_nodes_calls() {
     let c = clock();
     let net = ManualNet::new(c.clone());
     let (_dir, a, cl) = daemon(&net, &c, 1, "port-main");
@@ -1001,7 +1001,7 @@ fn a_main_session_makes_the_nodes_calls_spec_wire_11() {
 // spec/wire.md §11.2 (A client's roles), notes/client-port.md §3: a client's thing's backlinks
 // list only sources it may read, whoever may read the target.
 #[test]
-fn a_clients_backlinks_list_what_it_reads_spec_wire_11() {
+fn a_clients_backlinks_list_what_it_reads() {
     let w = world(Some(Role::Read));
     let (seen, hidden) = w.a.commit_with(|x| Ok((x.create_held()?, x.create_held()?))).unwrap();
     w.a.commit_with(|x| {

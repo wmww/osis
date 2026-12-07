@@ -34,11 +34,11 @@ fn base() -> (World, [usize; 4]) {
     (w, n)
 }
 
-/// Finding 9 (`f9_a_removal_of_two_holders_waits_for_each_creation_spec_permissions_2`): X removes K and Q from A in
+/// Finding 9 (`f9_a_removal_of_two_holders_waits_for_each_creation`): X removes K and Q from A in
 /// one commit C; K writes D after it. C is on K's grant; the creation of Q's entry (X's grant to Q),
 /// on no stated path, is in D's evidence: a copy brings every grant write on the grants it writes.
 #[test]
-fn f9_the_creation_a_reset_names_is_evidence_spec_permissions_2() {
+fn f9_the_creation_a_reset_names_is_evidence() {
     let (mut w, [x, _, _, _]) = base();
     let kn = w.node(true, &[A]);
     let gq = w.write(x, |p| p.grant(X, 1, &[], A, Q, Role::Write, &[]));
@@ -58,7 +58,7 @@ const V: Thing = 32;
 /// grants bring their writes whatever joins them, so V's grant of M1 on M2 is a copy under D at U
 /// (the roster leak spec/sync-hostile.md §2 states).
 #[test]
-fn f11_an_unjoined_path_still_brings_its_grants_writes_spec_permissions_4() {
+fn f11_an_unjoined_path_still_brings_its_grants_writes() {
     let pw = paths::World::new(&[(X, A), (Y, D), (V, M1), (V, M2)]);
     let mut w = World::new(pw, &[A, D, M1, M2]);
     let (y, v, u, k) = (w.node(true, &[D]), w.node(true, &[M1, M2]), w.node(true, &[M2, D]), w.node(false, &[]));
@@ -74,7 +74,7 @@ fn f11_an_unjoined_path_still_brings_its_grants_writes_spec_permissions_4() {
 /// Q writes D through [A] where (Q, A) holds only K's junk grant: the junk is a copy (finding 11,
 /// spec/sync-hostile.md §2), and with it its own evidence, X's grant to K on the junk's path.
 #[test]
-fn junk_on_a_path_grant_is_a_copy_spec_permissions_4() {
+fn junk_on_a_path_grant_is_a_copy() {
     let pw = paths::World::new(&[(X, A), (Y, D)]);
     let mut w = World::new(pw, &[A, D]);
     let [x, y, k, q] = [w.node(true, &[A]), w.node(true, &[D]), w.node(false, &[A]), w.node(true, &[A])];
@@ -90,7 +90,7 @@ fn junk_on_a_path_grant_is_a_copy_spec_permissions_4() {
 /// Q's grant to K (g1), dropped by X's removal of Q: D's evidence holds it (the re-grant reads it,
 /// spec/permissions.md §5.2), on the grant K's write uses.
 #[test]
-fn a_dropped_grant_is_evidence_spec_permissions_4() {
+fn a_dropped_grant_is_evidence() {
     let pw = paths::World::new(&[(X, A), (Y, D)]);
     let mut w = World::new(pw, &[A, D]);
     let (x, y, q, k) = (w.node(true, &[A]), w.node(true, &[D]), w.node(true, &[A]), w.node(true, &[A]));
@@ -106,11 +106,11 @@ fn a_dropped_grant_is_evidence_spec_permissions_4() {
     assert!(req.contains_key(&(rg, A)));
 }
 
-/// Finding 15 (`every_grant_write_on_a_used_grant_is_a_copy_spec_permissions_4`): a writer's
+/// Finding 15 (`every_grant_write_on_a_used_grant_is_a_copy`): a writer's
 /// finalizes on a used grant are each a copy (27 more for 27 more); a may-grant holder's grants
 /// likewise; a non-admin's junk too, and an admin's writes.
 #[test]
-fn f15_what_a_non_admin_and_an_admin_force_on_a_used_grant_spec_permissions_4() {
+fn f15_what_a_non_admin_and_an_admin_force_on_a_used_grant() {
     let copies = |w: &World| reader_of(w, D).len();
     let finalizes = |n: u32| {
         let (mut w, [x, _, k, q]) = base();
@@ -159,7 +159,7 @@ fn f15_what_a_non_admin_and_an_admin_force_on_a_used_grant_spec_permissions_4() 
 /// The split form (`split_a_part_on_another_thing_adds_no_evidence_requirement`, finding 8): K
 /// writes T1 along [A] and T2 along [B] in one commit; T1's evidence holds nothing of B.
 #[test]
-fn split_a_part_on_another_thing_brings_nothing_spec_permissions_4() {
+fn split_a_part_on_another_thing_brings_nothing() {
     const T1: Thing = 30;
     const T2: Thing = 31;
     const B: Thing = 32;
@@ -183,7 +183,7 @@ fn split_a_part_on_another_thing_brings_nothing_spec_permissions_4() {
 /// [A]; forgetting the first keeps X's grant to Q, forgetting the second takes it out of D's
 /// evidence, incrementally as from scratch, as the model.
 #[test]
-fn p4_a_copy_leaves_with_the_last_body_that_needed_it_spec_permissions_4() {
+fn p4_a_copy_leaves_with_the_last_body_that_needed_it() {
     let (mut w, [x, _, _, q]) = base();
     let gq = w.write(x, |p| p.grant(X, 1, &[], A, Q, Role::Write, &[]));
     let c0 = w.write(q, |p| p.content(Q, 2, &[A], D));
@@ -206,7 +206,7 @@ fn p4_a_copy_leaves_with_the_last_body_that_needed_it_spec_permissions_4() {
 /// K's path, leaves R's unit after K's write: A's grant on O, a body of R before, is a copy of R
 /// after, derived again at the retag.
 #[test]
-fn f2_a_retag_turns_what_bodies_still_need_into_copies_spec_permissions_4() {
+fn f2_a_retag_turns_what_bodies_still_need_into_copies() {
     let mut sh = Shape::nth(0);
     (sh.via_org, sh.units, sh.listed) = (true, 4, true);
     let mut w = hm::family(sh);
@@ -225,7 +225,7 @@ fn f2_a_retag_turns_what_bodies_still_need_into_copies_spec_permissions_4() {
 /// The model's other hand worlds (findings 1 to 6 and 12, risk 3, P2, the addendum, P6's cost
 /// worlds): the derivation agrees at every step.
 #[test]
-fn the_models_other_hand_worlds_agree_spec_permissions_4() {
+fn the_models_other_hand_worlds_agree() {
     let org_apart = Shape { via_org: true, units: 0, listed: false, thief: false, regrant: false, addendum: false, raised: false, q_d: false, q_r: false, y_a: false, org_apart: true, grant: false, mint: 0 };
     assert_agrees("f1", &hm::family(org_apart));
     let mut sh = Shape::nth(0);
@@ -290,7 +290,7 @@ fn d_unit() -> E {
 /// here brings nothing; its opening brings the path's grants' writes, whatever their order. Each
 /// step incremental equals from scratch.
 #[test]
-fn a_body_whose_path_waits_brings_nothing_until_it_opens_spec_permissions_4() {
+fn a_body_whose_path_waits_brings_nothing_until_it_opens() {
     let mut ev = d_unit();
     // Y grants A write on D (a body); K writes D along [A], its path waiting; X grants K on A
     ev.add((1, D), vec![Part::new(write(A), Some(vec![(Y, D)]))]);
@@ -311,7 +311,7 @@ fn a_body_whose_path_waits_brings_nothing_until_it_opens_spec_permissions_4() {
 /// on A removes K and Q; K's write on D through [A] brings it, and with it X's grant to Q (the
 /// entry it resets), arriving before or after.
 #[test]
-fn a_member_brings_the_writes_on_the_grants_it_writes_spec_permissions_4() {
+fn a_member_brings_the_writes_on_the_grants_it_writes() {
     let mut ev = d_unit();
     ev.add((3, D), vec![Part::new(Kind::Content, Some(vec![(K, A), (A, D)]))]);
     ev.add((5, A), vec![Part::new(write(K), Some(vec![(X, A)])), Part::new(write(Q), Some(vec![(X, A)]))]);
@@ -325,7 +325,7 @@ fn a_member_brings_the_writes_on_the_grants_it_writes_spec_permissions_4() {
 /// D (Y's grant). With no body of D resting on K's grant, D requires nothing of A; K's write on D
 /// through [A] brings the removal and the grant it ends.
 #[test]
-fn a_removal_is_evidence_only_where_a_body_rests_on_its_grant_spec_permissions_4() {
+fn a_removal_is_evidence_only_where_a_body_rests_on_its_grant() {
     let w = |holder: Thing, _grant: bool| Kind::Write(Write { holder });
     let mut ev = d_unit();
     ev.add((1, D), vec![Part::new(w(A, true), Some(vec![(Y, D)]))]);
@@ -340,7 +340,7 @@ fn a_removal_is_evidence_only_where_a_body_rests_on_its_grant_spec_permissions_4
 /// the stolen K writes R through [A, O], A holding only read on O. The path's grants bring
 /// their writes whatever they give: X's grant to K and W's read grant are both copies.
 #[test]
-fn f23_a_read_hop_brings_its_writes_spec_permissions_4() {
+fn f23_a_read_hop_brings_its_writes() {
     let pw = paths::World::new(&[(X, A), (W, O), (Y, R)]);
     let mut w = World::new(pw, &[A, O, R]);
     let (x, wn, y, k) = (w.node(true, &[A]), w.node(true, &[O]), w.node(true, &[R]), w.node(false, &[]));

@@ -473,7 +473,7 @@ mod tests {
     // are freed (the walk follows its unshared nodes and stops at shared ones); none a held
     // body or the live state links is; and each is judged by the delete keys of its link.
     #[test]
-    fn dropped_body_frees_exactly_its_unlinked_pieces_spec_sync_7() {
+    fn dropped_body_frees_exactly_its_unlinked_pieces() {
         let (mut lp, t, a, cs) = three_replaces();
         let e = &mut lp.peers[0].engine;
         let trees: Vec<BTreeSet<BlobId>> = cs.iter().map(|c| tree(e, &t, c)).collect();
@@ -505,7 +505,7 @@ mod tests {
     // per node read what opens its links: no `Link` (about 210 B) per entry, at any value size
     // (about 360 B per counted link here, 800 with a `Link` in each).
     #[test]
-    fn a_counted_reach_holds_little_per_chunk_spec_sync_7() {
+    fn a_counted_reach_holds_little_per_chunk() {
         let per_chunk = |n: usize| {
             let (mut lp, t, _, cs) = replaces_of(n);
             let e = &mut lp.peers[0].engine;
@@ -526,7 +526,7 @@ mod tests {
     // trees): a held body's tree node not held blocks its thing's judgments, which ask for it;
     // once it is held, the next judgment of anything judges them.
     #[test]
-    fn a_held_sources_missing_node_waits_spec_sync_7() {
+    fn a_held_sources_missing_node_waits() {
         let (mut lp, t, a, cs) = three_replaces();
         let e = &mut lp.peers[0].engine;
         let root = e.run(|tx| part_links(tx, &cs[1], 0)).unwrap()[0];
@@ -547,7 +547,7 @@ mod tests {
     // step, then a transaction, that held such a node, counted the tree under it and failed
     // leaves it missing: what was counted from the node goes with it.
     #[test]
-    fn a_failed_step_forgets_what_it_counted_below_a_node_it_held_spec_sync_7() {
+    fn a_failed_step_forgets_what_it_counted_below_a_node_it_held() {
         let (mut lp, t, _, cs) = three_replaces();
         let e = &mut lp.peers[0].engine;
         let root = e.run(|tx| part_links(tx, &cs[1], 0)).unwrap()[0];
@@ -577,7 +577,7 @@ mod tests {
     // comes, as one judged anew: its entries are judged again under their own unit, whichever
     // pass woke it, so its delete at peers is not stranded.
     #[test]
-    fn a_judged_link_woken_from_a_wait_is_handed_on_spec_sync_7() {
+    fn a_judged_link_woken_from_a_wait_is_handed_on() {
         let (mut lp, t, a, cs) = three_replaces();
         let e = &mut lp.peers[0].engine;
         e.drop_body(&cs[0], &t, &a).unwrap();
@@ -632,7 +632,7 @@ mod tests {
     // under its own thing; a held blob not salted as that thing's is no piece of it): t2's link
     // copied verbatim
     #[test]
-    fn a_link_copied_from_another_thing_frees_nothing_spec_sync_7() {
+    fn a_link_copied_from_another_thing_frees_nothing() {
         copy_into_t1(|l, _, _| *l);
     }
 
@@ -640,7 +640,7 @@ mod tests {
     // t1's dedup secret, so the link checks as t1's by everything it carries; the blob's own salt
     // still marks it t2's
     #[test]
-    fn a_link_forged_as_this_things_frees_nothing_of_another_spec_sync_7() {
+    fn a_link_forged_as_this_things_frees_nothing_of_another() {
         copy_into_t1(|l, d1, pt| {
             let (level, kids) = osis_blob::tree::parse_node(pt).unwrap();
             Link { hash: osis_blob::tree::node_hash(d1, level, &kids), salt: osis_crypto::piece_salt(d1, &l.key), ..*l }
@@ -652,7 +652,7 @@ mod tests {
     // whichever link to that blob is counted first (here the wrong one: its aspect sorts first,
     // counted afresh as at open).
     #[test]
-    fn a_wrong_key_link_to_a_live_node_keeps_its_tree_spec_sync_7() {
+    fn a_wrong_key_link_to_a_live_node_keeps_its_tree() {
         let (mut lp, t, a, _) = three_replaces();
         let e = &mut lp.peers[0].engine;
         let Some(Value::Link(l)) = e.get(&t, &a).unwrap() else { panic!("t holds a large value") };
@@ -672,7 +672,7 @@ mod tests {
     // scaling): dropping an edited version of a value frees what the edit replaced, flat in the
     // value's size; the freed set holds no more.
     #[test]
-    fn an_edits_drop_frees_flat_in_value_size_spec_sync_7() {
+    fn an_edits_drop_frees_flat_in_value_size() {
         let freed = |n: usize| {
             let (mut lp, t, a, cs) = replaces_of(n);
             let e = &mut lp.peers[0].engine;
@@ -738,7 +738,7 @@ mod tests {
     // forgotten parts reach that no remaining source links), with no node-sync: a reader removed
     // from t1 drops t1's own tree
     #[test]
-    fn lost_access_drops_the_things_tree_spec_permissions_3() {
+    fn lost_access_drops_the_things_tree() {
         let mut y = vec![0u8; 1 << 20];
         osis_crypto::RngCore::fill_bytes(&mut osis_crypto::SeededRng::from_u64(2), &mut y);
         let (t1, t2) = lose_t1(|_| Value::Bytes(y.clone()));
@@ -750,7 +750,7 @@ mod tests {
     // spec/crypto.md §6 piece salt, with no node-sync: t1's value is t2's link copied verbatim; a reader removed from t1
     // drops nothing of t2, though no source of t1 links it any more
     #[test]
-    fn lost_access_keeps_another_things_piece_it_linked_spec_sync_7() {
+    fn lost_access_keeps_another_things_piece_it_linked() {
         let (_, t2) = lose_t1(|l| Value::Link(Box::new(*l)));
         assert!(t2, "t2's tree kept whole");
     }

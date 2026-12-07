@@ -40,13 +40,13 @@ const COVER_ID: CommitId = 5_000_000;
 // spec/commits.md §4 (Order independence), spec/permissions.md §5: a function of the held set
 #[test]
 #[ignore = "property"]
-fn output_is_a_function_of_the_held_set_plain_spec_commits_4() {
+fn output_is_a_function_of_the_held_set_plain() {
     output_is_a_function_of_the_held_set(covering(SEEDS, false));
 }
 
 #[test]
 #[ignore = "property"]
-fn output_is_a_function_of_the_held_set_large_spec_commits_4() {
+fn output_is_a_function_of_the_held_set_large() {
     output_is_a_function_of_the_held_set(large());
 }
 
@@ -158,13 +158,13 @@ fn right_now(h: &Held, c: &Commit, i: usize) -> bool {
 // history(): a covered body, and a signal's out of history, read alike held or not.
 #[test]
 #[ignore = "property"]
-fn settled_histories_keep_their_laws_plain_spec_commits_5() {
+fn settled_histories_keep_their_laws_plain() {
     settled_histories_keep_their_laws(covering(SEEDS, false));
 }
 
 #[test]
 #[ignore = "property"]
-fn settled_histories_keep_their_laws_large_spec_commits_5() {
+fn settled_histories_keep_their_laws_large() {
     settled_histories_keep_their_laws(large());
 }
 
@@ -253,13 +253,13 @@ fn signal_history(h: &Held, gone: &BTreeSet<(ThingId, Aspect)>) -> BTreeMap<(Thi
 // whose cover or purge fell is fetched again; a part gone at its expiry while waiting excepted
 #[test]
 #[ignore = "property"]
-fn late_commit_converges_after_repair_plain_spec_commits_5() {
+fn late_commit_converges_after_repair_plain() {
     late_commit_converges_after_repair(covering(SEEDS, true));
 }
 
 #[test]
 #[ignore = "property"]
-fn late_commit_converges_after_repair_large_spec_commits_5() {
+fn late_commit_converges_after_repair_large() {
     late_commit_converges_after_repair(large());
 }
 
@@ -288,13 +288,13 @@ fn late_commit_converges_after_repair(seeds: Vec<u64>) {
 // are fetched again; aspects where a part went at its expiry while waiting excepted
 #[test]
 #[ignore = "property"]
-fn arrival_orders_read_alike_after_repair_plain_spec_commits_5() {
+fn arrival_orders_read_alike_after_repair_plain() {
     arrival_orders_read_alike_after_repair(covering(SEEDS / 3, false));
 }
 
 #[test]
 #[ignore = "property"]
-fn arrival_orders_read_alike_after_repair_large_spec_commits_5() {
+fn arrival_orders_read_alike_after_repair_large() {
     let seeds = large();
     arrival_orders_read_alike_after_repair(seeds[..seeds.len().div_ceil(3)].to_vec());
 }
@@ -336,13 +336,13 @@ fn arrival_orders_read_alike_after_repair(seeds: Vec<u64>) {
 // joins, as one given the creations first
 #[test]
 #[ignore = "property"]
-fn creations_last_read_like_creations_first_plain_spec_commits_4() {
+fn creations_last_read_like_creations_first_plain() {
     creations_last_read_like_creations_first(covering(SEEDS / 3, false));
 }
 
 #[test]
 #[ignore = "property"]
-fn creations_last_read_like_creations_first_large_spec_commits_4() {
+fn creations_last_read_like_creations_first_large() {
     let seeds = large();
     creations_last_read_like_creations_first(seeds[..seeds.len().div_ceil(3)].to_vec());
 }

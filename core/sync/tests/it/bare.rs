@@ -120,7 +120,7 @@ fn elicit(w: &mut World, i: usize, s: Tid, n: u64) -> Vec<Msg> {
 // Delete, a Deposit, a Fetch, a Want and a Pull joining T: every answer is the one a
 // random tid gets. Once the public holds a role on T, its Head is answered, and nothing else.
 #[test]
-fn a_bare_name_learns_what_a_random_tid_learns_spec_sync_opens_4() {
+fn a_bare_name_learns_what_a_random_tid_learns() {
     let (mut w, s) = held();
     let random = Tid::from_bytes([0x9d; 15]);
     // a unit is named on the wire by its kind and its thing's address

@@ -948,7 +948,7 @@ mod tests {
     // header held, only the snapshot's reach excuses it), and is `NotKept` once the removal
     // replaced all of the snapshot.
     #[test]
-    fn unkept_snapshot_without_its_writers_spec_commits_7() {
+    fn unkept_snapshot_without_its_writers() {
         for (live, headers) in [(true, true), (true, false), (false, true), (false, false)] {
             let (mut lp, t, _, keep) = two();
             let x = Ak::new("x:n.0").unwrap();
@@ -984,7 +984,7 @@ mod tests {
     // reader of the thing, writes `x` past its rules; A drops it invalid, forgets it, and still
     // undoes its removal of `k`.
     #[test]
-    fn invalid_commit_blocks_no_undo_spec_crdt_4_6() {
+    fn invalid_commit_blocks_no_undo() {
         let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let a = lp.peers[0].engine.tid();
@@ -1063,7 +1063,7 @@ mod tests {
     // every node. T writes `x` on P and `y` on Q; B holds T's part on Q as missing. A's undo
     // reverts both; B's is `NotKept`, never an undo of `x` alone, until the part arrives.
     #[test]
-    fn undo_needs_every_part_held_spec_commits_7() {
+    fn undo_needs_every_part_held() {
         let (mut lp, ts, x, y) = writable(2);
         let (p, q) = (ts[0], ts[1]);
         let mut m = Mutation::new();
@@ -1088,7 +1088,7 @@ mod tests {
     // C's put is out of history: the undo writes `k` back from the snapshot only where `k` does
     // not expire.
     #[test]
-    fn snapshot_excuses_no_expiring_part_spec_commits_7() {
+    fn snapshot_excuses_no_expiring_part() {
         for expiring in [false, true] {
             let (mut lp, t, _, keep) = two();
             let x = Ak::new("x:n.0").unwrap();

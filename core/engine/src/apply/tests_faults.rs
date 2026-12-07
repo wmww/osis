@@ -51,7 +51,7 @@ fn faults_told(rx: &std::sync::mpsc::Receiver<Event>) -> Vec<Option<CommitId>> {
 // does not read); the commits after it apply; the app is told once; a copy arriving again brings
 // no error; an open of a build where it applies applies it.
 #[test]
-fn a_commit_faulting_on_arrival_is_set_aside_and_the_node_goes_on_spec_commits_4() {
+fn a_commit_faulting_on_arrival_is_set_aside_and_the_node_goes_on() {
     let (mut lp, (t, c2, c3)) = world();
     lp.peers[1].clock.advance(3 * MAX_DRIFT_MS);
     let pk2 = lp.peers[0].engine.package(&c2).unwrap().unwrap();
@@ -78,7 +78,7 @@ fn a_commit_faulting_on_arrival_is_set_aside_and_the_node_goes_on_spec_commits_4
 // the round's other commit applies, the app is told, nothing owes a reload (each tick reloading,
 // the round failing again: a loop), and an open applies it.
 #[test]
-fn a_commit_faulting_in_a_round_is_set_aside_alone_spec_commits_4() {
+fn a_commit_faulting_in_a_round_is_set_aside_alone() {
     for end in [false, true] {
         let (mut lp, (t, c2, c3)) = world();
         for c in [c2, c3] {
@@ -108,7 +108,7 @@ fn a_commit_faulting_in_a_round_is_set_aside_alone_spec_commits_4() {
 // the app is told, the next timer is not left at now (a driver ticking at once, failing again),
 // and an open runs it.
 #[test]
-fn a_timer_faulting_at_a_tick_is_set_aside_alone_spec_commits_4() {
+fn a_timer_faulting_at_a_tick_is_set_aside_alone() {
     let mut lp = LocalPeer::fresh(1, T0);
     let me = lp.peers[0].engine.tid();
     let mut m = Mutation::new();
@@ -142,7 +142,7 @@ fn a_timer_faulting_at_a_tick_is_set_aside_alone_spec_commits_4() {
 // aside until the next open: the tick returns, nothing is left due (a driver ticking at once,
 // faulting again: a spin), the app is told once, and an open finds and runs the timer.
 #[test]
-fn a_tick_whose_finding_faults_sets_it_aside_spec_commits_4() {
+fn a_tick_whose_finding_faults_sets_it_aside() {
     let mut lp = LocalPeer::fresh(1, T0);
     let me = lp.peers[0].engine.tid();
     let mut m = Mutation::new();
@@ -171,7 +171,7 @@ fn a_tick_whose_finding_faults_sets_it_aside_spec_commits_4() {
 // commit, in the transaction setting it aside): the commit is set aside, the record left
 // unlearned, both told; the node goes on, and an open applies the commit.
 #[test]
-fn an_arrival_whose_setting_aside_faults_on_a_record_is_set_aside_alone_spec_commits_4() {
+fn an_arrival_whose_setting_aside_faults_on_a_record_is_set_aside_alone() {
     let (mut lp, (t, c2, c3)) = world();
     let me = lp.peers[0].engine.tid();
     let mut m = Mutation::new();
@@ -197,7 +197,7 @@ fn an_arrival_whose_setting_aside_faults_on_a_record_is_set_aside_alone_spec_com
 // A commit set aside on arrival keeps the blobs it came with: an open of a build where it applies
 // applies it, nothing delivered again (sync's path would fetch them for no commit).
 #[test]
-fn a_commit_set_aside_on_arrival_keeps_its_blobs_spec_commits_4() {
+fn a_commit_set_aside_on_arrival_keeps_its_blobs() {
     let (mut lp, (t, _, _)) = world();
     let mut m = Mutation::new();
     m.set(t, &ak("x:c.0"), &Value::Bytes(vec![7; 200_000])).unwrap();
@@ -221,7 +221,7 @@ fn a_commit_set_aside_on_arrival_keeps_its_blobs_spec_commits_4() {
 // set aside alone, its own unit, never failing the application of the other (spec/commits.md §4
 // No local error from peer bytes).
 #[test]
-fn a_commit_woken_by_an_arrival_faults_alone_spec_commits_4() {
+fn a_commit_woken_by_an_arrival_faults_alone() {
     let (mut lp, (t, _, _)) = world();
     lp.peers[1].clock.advance(3 * MAX_DRIFT_MS);
     let d0 = lp.peers[0].engine.node_root().unwrap();

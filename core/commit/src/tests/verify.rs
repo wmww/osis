@@ -99,7 +99,7 @@ fn commit_decoders_accept_only_canonical_bytes() {
 
 // spec/commits.md §2: an ephemeral commit holds no `created.0` aspect.
 #[test]
-fn ephemeral_commit_holds_no_record_spec_commits_2() {
+fn ephemeral_commit_holds_no_record() {
     let (mut b, _) = one_commit();
     b.header.undoes = None;
     b.header.form = Form::Session([6; 16]);
@@ -160,7 +160,7 @@ fn verify_deltas() {
 // spec/crdt.md §8 `MAX_PAGE_ITEMS`: a signed commit whose delta's root fragment holds too many
 // tiny items is bad input at verification, before the delta is decoded.
 #[test]
-fn verify_refuses_page_items_spec_crdt_8() {
+fn verify_refuses_page_items() {
     let (mut b, key) = one_commit();
     let n = osis_base::format::MAX_PAGE_ITEMS;
     let frag = Value::List(vec![Value::Int(0), Value::List(vec![]), Value::Int(0), Value::List(vec![Value::Int(0); n])]);
@@ -177,7 +177,7 @@ fn verify_refuses_page_items_spec_crdt_8() {
 // spec/crdt.md §5.6: a keyed map removal is malformed outside the role-class aspects; the
 // keyless form is fine anywhere
 #[test]
-fn keyed_map_removal_only_in_role_class_aspects_spec_crdt_5_6() {
+fn keyed_map_removal_only_in_role_class_aspects() {
     let (mut b, _) = one_commit();
     let (signer, at) = (b.header.signer, b.header.ts);
     let dot = osis_crdt::Dot::new(SESSION.own_source(t(9), CommitId([0; 32])), 4);
@@ -198,7 +198,7 @@ fn keyed_map_removal_only_in_role_class_aspects_spec_crdt_5_6() {
 // spec/data-model.md §6, spec/commits.md §4: a value that must be chunked, held unchunked, is bad
 // by itself, judged without its type; only durable content answers to this.
 #[test]
-fn unchunked_large_value_is_bad_input_spec_dm_6() {
+fn unchunked_large_value_is_bad_input() {
     use osis_base::format::CHUNK_THRESHOLD;
     let (mut b, _) = one_commit();
     let (signer, at) = (b.header.signer, b.header.ts);

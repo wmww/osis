@@ -25,8 +25,8 @@ one crate and stops, since a dev dependency is linked only into that crate's own
 crate reached only so, only the properties in files that can call the dependency (`reaching`); its
 default tests all run.
 
-A property test is an `#[ignore]` test whose name ends in a size word (SIZE_WORD), before any
-`_spec_*` suffix. Nothing else names one: a new property test is picked up by its name alone.
+A property test is an `#[ignore]` test whose name ends in a size word (SIZE_WORD).
+Nothing else names one: a new property test is picked up by its name alone.
 
 A name the scan finds can still be in no built target (a file no target compiles): libtest's
 filters would then run nothing and pass. So the gate lists each selection's tests with the built
@@ -44,7 +44,7 @@ import json, os, random, re, shlex, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gate_failures, gate_paths
 
-SIZE_WORD = re.compile(r"_(large|plain|exhaustive)(_spec_\w*)?$")
+SIZE_WORD = re.compile(r"_(large|plain|exhaustive)$")
 IGNORE = re.compile(r"^(?!\s*//).*#\[(ignore\b|cfg_attr\(.*\bignore\b)")
 FN = re.compile(r"^(?!\s*//).*?\bfn\s+(\$?\w+)")
 # How far past `#[ignore]` the test's `fn` can be: only other attributes and comments sit between.

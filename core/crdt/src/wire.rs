@@ -1052,7 +1052,7 @@ mod tests {
     /// §3.2, §3.3 rule 1: tables in order of first appearance, commits grouped by `Src` then
     /// `ts` with delta-coded wall times and bases; bare forms where possible; decoding inverts.
     #[test]
-    fn tables_round_trip_spec_3_2() {
+    fn tables_round_trip() {
         let own = sess(1);
         let a = sess(9);
         let b = Source::commit(CommitId([7; 32]));
@@ -1108,7 +1108,7 @@ mod tests {
     /// §2.3, §3.3 rule 7: writer deltas carry own write stamps in `[lo, hi)` and own dots below
     /// `hi`; the commit table serves only sibling keys.
     #[test]
-    fn writer_rejections_spec_3_3() {
+    fn writer_rejections() {
         let own = sess(1);
         let cx = DeltaCtx { ts: ts(100, 0), own, range: CounterRange { lo: 5, hi: 7 }, kind: DeltaKind::Writer };
         let mut interner = Interner::new();
@@ -1129,7 +1129,7 @@ mod tests {
 
     /// §3.3 rule 2 clarification: the own commit-form source sorts below other commits.
     #[test]
-    fn own_commit_sorts_first_spec_3_3() {
+    fn own_commit_sorts_first() {
         let own = Source::commit(CommitId([0xff; 32]));
         let other = Source::commit(CommitId([1; 32]));
         let session = sess(1);

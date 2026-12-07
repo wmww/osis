@@ -46,7 +46,7 @@ fn setup_built() -> (LocalPeer, Tid, Tid, Tid) {
 // the removal and Y after it are both invalid wherever the removal is held; his edit Alice had
 // received stays (the frontier covers it); Bob's own node un-merges both.
 #[test]
-fn bob_removal_spec_perm_5_2() {
+fn bob_removal() {
     let (mut lp, d, b, _) = setup();
     add_tag(&mut lp, 1, d, "mon");
     sync(&mut lp, 1, 0);
@@ -82,7 +82,7 @@ fn bob_removal_spec_perm_5_2() {
 // before the removal; once she holds the removal she vouches for X (spec/permissions.md §5.2,
 // Addenda), so X stays everywhere, her own edit too.
 #[test]
-fn carol_variant_spec_perm_5_2() {
+fn carol_variant() {
     let (mut lp, d, b, _) = setup();
     let obs = reader(&mut lp, 0, d, 0x5e2);
     lp.advance(DAY);
@@ -119,7 +119,7 @@ fn carol_variant_spec_perm_5_2() {
 // spec/permissions.md §5.1: a register value a removed writer overwrote comes back on
 // un-merge (re-join of the held bodies, spec/crdt.md §4.6).
 #[test]
-fn unmerge_restores_register_spec_crdt_4_6() {
+fn unmerge_restores_register() {
     let (mut lp, d, b, _) = setup();
     // an un-merge study: nobody vouches (Carol would, spec/permissions.md §5.2)
     for p in &mut lp.peers {
@@ -141,7 +141,7 @@ fn unmerge_restores_register_spec_crdt_4_6() {
 // are both invalid.
 // spec/permissions.md §5.2 (dot reuse)
 #[test]
-fn overlapping_counters_spec_commits_4() {
+fn overlapping_counters() {
     let (mut lp, d, _, _) = setup();
     let other = ak("x:other.0");
     let first = put(&mut lp, 1, d, &other, &s("first"));
@@ -160,7 +160,7 @@ fn overlapping_counters_spec_commits_4() {
 // commit of her session reusing its counters on T's register; Bob drops the register's value,
 // and the minting still counts as T's creation.
 #[test]
-fn a_void_minting_still_creates_spec_commits_4() {
+fn a_void_minting_still_creates() {
     let mut lp = net(2, 0);
     lp.sync_all().unwrap();
     let t = new_shared(&mut lp, 0);
@@ -230,7 +230,7 @@ fn of(b: Tid, d: Tid) -> LoweringScope {
 // (one dot, one write).
 // spec/permissions.md §5.2 (dot reuse)
 #[test]
-fn removed_writer_forging_into_covered_counters_spec_perm_5_1() {
+fn removed_writer_forging_into_covered_counters() {
     let (mut lp, d, b, _) = setup();
     let obs = reader(&mut lp, 0, d, 0x5e1);
     let reg = ak("t:reg.0");
@@ -267,7 +267,7 @@ fn removed_writer_forging_into_covered_counters_spec_perm_5_1() {
 // Was issue equivocation-after-snapshot (closed): the forgery's write stayed because a valid snapshot
 // held a write under its dot, and the in-place un-merge differed from a rebuild.
 #[test]
-fn equivocation_under_snapshot_dot_reads_snapshot_copy_spec_perm_5_2() {
+fn equivocation_under_snapshot_dot_reads_snapshot_copy() {
     for remove in [false, true] {
         let (mut lp, d, b, _) = setup();
         let reg = ak("t:reg.0");
@@ -296,7 +296,7 @@ fn equivocation_under_snapshot_dot_reads_snapshot_copy_spec_perm_5_2() {
 // uncompacted register write: her frontier lists both, compacted or not; both stay, at Alice
 // and at a fresh node that never gets the compacted commit (the snapshot vouches for it).
 #[test]
-fn frontier_lists_compacted_too_snapshot_vouches_at_fresh_node_spec_perm_5_1() {
+fn frontier_lists_compacted_too_snapshot_vouches_at_fresh_node() {
     let (mut lp, d, b, _) = setup();
     let tags_ak = ak("t:tags.0");
     let tag = put_op(&mut lp, 1, d, &TAGS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(s("mon")) });
@@ -327,7 +327,7 @@ fn frontier_lists_compacted_too_snapshot_vouches_at_fresh_node_spec_perm_5_1() {
 // now lists both writes), so after the backdated removal the snapshot and "2" are invalid and
 // "1", covered by the snapshot, stays.
 #[test]
-fn backdated_frontier_lists_by_cutoff_spec_perm_5_1() {
+fn backdated_frontier_lists_by_cutoff() {
     let (mut lp, d, b, _) = setup();
     let reg = ak("t:reg.0");
     let one = put(&mut lp, 1, d, &REG, &s("1"));
@@ -352,7 +352,7 @@ fn backdated_frontier_lists_by_cutoff_spec_perm_5_1() {
 // is bad input, so a node cannot void its own grant by later reusing its counters (overlapping
 // session ranges void both commits): Bob keeps the grant Alice gave him.
 #[test]
-fn reused_counters_never_void_a_grant_spec_commits_4() {
+fn reused_counters_never_void_a_grant() {
     use osis_commit::{AspectWrite, CommitBuilder, Form, Kind, writer_ctx};
     use osis_crdt::{AnyView, DeltaBuilder, Delta, Op, PathOp, PathSeg, Writer, encode_delta};
     let mut lp = net(3, 0);
@@ -388,7 +388,7 @@ fn reused_counters_never_void_a_grant_spec_commits_4() {
 // spec/commits.md §2: a role commit changes at most
 // one grant; a frontier needs a lowering. A writer refuses such a commit before it leaves.
 #[test]
-fn role_content_rules_spec_commits_2() {
+fn role_content_rules() {
     let (mut lp, d, b, c) = setup();
     let put = |x: Tid, r: Role| osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(Value::Weak(x))], op: osis_crdt::Op::Set(grant(r).to_value()) };
     let mut m = Mutation::new();
@@ -413,7 +413,7 @@ fn role_content_rules_spec_commits_2() {
 // every other commit), so a commit-form removal of entries another node wrote encodes
 // canonically whichever node tid sorts first (the remover and the writer swapped).
 #[test]
-fn commit_form_order_spec_crdt_3_3() {
+fn commit_form_order() {
     for [a, w] in [[0, 1], [1, 0]] {
         let mut lp = net(2, 0);
         let d = new_thing(&mut lp, a);
@@ -440,7 +440,7 @@ fn commit_form_order_spec_crdt_3_3() {
 // spec/wire.md §4, spec/permissions.md §4: every write is attributable and verifiable. A node cannot
 // sign a write claiming an actor whose write secret it does not hold.
 #[test]
-fn foreign_actor_claim_refused_spec_wire_4() {
+fn foreign_actor_claim_refused() {
     let mut lp = net(3, 0);
     lp.sync_all().unwrap();
     let t = new_thing(&mut lp, 0);
@@ -465,7 +465,7 @@ fn forge_acting(lp: &mut LocalPeer, d: Tid, actor: Tid, v: &str) -> Vec<u8> {
 // of its path, so receivers cannot judge it; it pends and never reads as Carol's. The same write
 // stated as Bob himself is valid.
 #[test]
-fn a_write_stated_through_an_ungranted_actor_pends_spec_commits_4() {
+fn a_write_stated_through_an_ungranted_actor_pends() {
     let (mut lp, d, b, c) = setup();
     lp.advance(1_000);
     let forged = forge_acting(&mut lp, d, c, "as carol");
@@ -486,7 +486,7 @@ fn a_write_stated_through_an_ungranted_actor_pends_spec_commits_4() {
 // could rely on. Once 0 grants q write on x, the same forgery through o2 and a write as q after
 // both apply, the write valid: the forgery after the grant stalls nothing.
 #[test]
-fn an_unjudgeable_grant_write_is_no_evidence_spec_commits_4() {
+fn an_unjudgeable_grant_write_is_no_evidence() {
     let mut lp = net(2, 0);
     let x = new_shared(&mut lp, 0);
     let (o, o2, q) = (new_thing(&mut lp, 0), new_thing(&mut lp, 0), new_thing(&mut lp, 0));
@@ -546,7 +546,7 @@ pub(crate) fn forge_by(lp: &mut LocalPeer, by: usize, t: Tid, ak: &osis_base::Ak
 // durable or ephemeral; one forged past that is invalid at every node, its author's included;
 // the same write once its author holds admin applies everywhere
 #[test]
-fn admin_only_aspect_needs_admin_spec_perm_5_2() {
+fn admin_only_aspect_needs_admin() {
     let (mut lp, d, b, _) = setup();
     let key = ak("t:settings^.0");
     let write = |v: &str| {
@@ -586,7 +586,7 @@ fn admin_only_aspect_needs_admin_spec_perm_5_2() {
 // admin's `^` write the lowerer had received stays valid when it lowers that admin to write;
 // one it had not received goes
 #[test]
-fn admin_only_write_covered_by_lowering_frontier_spec_perm_5_1() {
+fn admin_only_write_covered_by_lowering_frontier() {
     let (mut lp, d, b, _) = setup();
     set_grant(&mut lp.peers[0].engine, d, b, Some(grant(Role::Admin)), None);
     lp.sync_all().unwrap();
@@ -607,7 +607,7 @@ fn admin_only_write_covered_by_lowering_frontier_spec_perm_5_1() {
 // spec/permissions.md §5.2 (admin-only): a writer's compaction snapshot of a `^` aspect is
 // invalid, so it vouches for nothing it carries; the same snapshot of an unmarked aspect is valid
 #[test]
-fn admin_only_snapshot_by_writer_invalid_spec_perm_5_2() {
+fn admin_only_snapshot_by_writer_invalid() {
     let (mut lp, d, _, _) = setup();
     for (k, valid) in [("t:conf^.0", false), ("t:conf.0", true)] {
         let key = ak(k);
@@ -633,7 +633,7 @@ fn admin_only_snapshot_by_writer_invalid_spec_perm_5_2() {
 // the snapshot) keep both, whether the removal arrives after the snapshot or before it, across a
 // restart and a re-grant.
 #[test]
-fn snapshot_vouches_for_its_writes_spec_perm_5_2() {
+fn snapshot_vouches_for_its_writes() {
     for removal_first in [false, true] {
         let (mut lp, d, b, _) = setup();
         push_reader(&mut lp, d, 4700);
@@ -696,7 +696,7 @@ fn frontier_of(src: &osis_crdt::Source, ctr: u64) -> osis_crdt::Frontiers {
 // copying a dot of Bob's held commit under another key and an older `ts` loses its creation to
 // Bob's, so only Bob's entry shows.
 #[test]
-fn writer_snapshot_vouches_spec_perm_5_2() {
+fn writer_snapshot_vouches() {
     let (mut lp, d, _, _) = setup();
     let m_ak = ak("x:m.0");
     let real = put(&mut lp, 1, d, &m_ak, &Value::Map(osis_base::ValueMap::from([(s("k"), s("bob"))])));
@@ -730,7 +730,7 @@ fn writer_snapshot_vouches_spec_perm_5_2() {
 // spec/crdt.md §8, §2.2: a snapshot carrying a write stamped after the snapshot's own `ts` is bad
 // input (so a node's next stamp exceeds every stamp it holds); one stamped at it applies.
 #[test]
-fn snapshot_future_stamp_refused_spec_crdt_8() {
+fn snapshot_future_stamp_refused() {
     let (mut lp, d, _, _) = setup();
     let m_ak = ak("x:m.0");
     lp.advance(1_000);
@@ -749,7 +749,7 @@ fn snapshot_future_stamp_refused_spec_crdt_8() {
 // write shows at once, its index persisted equals a rebuild from the commit records, and it
 // stays once the grant arrives, across a restart.
 #[test]
-fn snapshot_before_grant_counts_spec_perm_5_2() {
+fn snapshot_before_grant_counts() {
     let mut lp = net(2, 0);
     lp.peers.push(osis_engine::local_peer::Peer::new(5700, T0).unwrap());
     lp.sync_all().unwrap();
@@ -793,7 +793,7 @@ fn snapshot_before_grant_counts_spec_perm_5_2() {
 // fresh node receiving everything reads what Alice reads (Carol's snapshot gives nothing; the
 // writes come from their own commits).
 #[test]
-fn lowered_compactor_fresh_node_spec_perm_5_2() {
+fn lowered_compactor_fresh_node() {
     let (mut lp, d, _, c) = setup();
     let fresh = reader(&mut lp, 0, d, 5900);
     lp.peers.push(fresh);
@@ -852,7 +852,7 @@ fn put_at(lp: &mut LocalPeer, i: usize, t: Tid, path: &[&str], v: Value) {
 // (function of the held set), spec/permissions.md §5.1: alike with Dave receiving Carol's write
 // inside "late" before her snapshot (dated after it, as spec/crdt.md §8 requires).
 #[test]
-fn entry_created_after_lowering_spec_perm_5_2() {
+fn entry_created_after_lowering_is_kept() {
     for snapshot_first in [true, false] {
         entry_created_after_lowering(snapshot_first);
     }
@@ -908,7 +908,7 @@ fn entry_created_after_lowering(snapshot_first: bool) {
 // creation under another key ("evil"). The snapshot holds Bob's dot, so "late" keeps Carol's
 // write, but no creation under "late" is left: only the snapshot's key shows, in every order.
 #[test]
-fn differing_key_copy_shows_only_its_key_spec_crdt_4_6() {
+fn differing_key_copy_shows_only_its_key() {
     let (mut lp, d, b, _) = setup();
     let fresh = reader(&mut lp, 0, d, 6500);
     lp.peers.push(fresh);
@@ -943,7 +943,7 @@ fn differing_key_copy_shows_only_its_key_spec_crdt_4_6() {
 // spec/permissions.md §5.2: commit-form writes a valid snapshot carries count: nothing judges
 // them per author.
 #[test]
-fn commit_form_carried_writes_vouched_spec_perm_5_2() {
+fn commit_form_carried_writes_vouched() {
     let (mut lp, d, _, _) = setup();
     let m_ak = ak("x:m.0");
     lp.advance(1_000);
@@ -974,7 +974,7 @@ fn write_reg(lp: &mut LocalPeer, i: usize, t: Tid, v: &str) -> osis_engine::Resu
 // raw record (the record-link step) holds nothing of the write until that record arrives.
 #[test]
 #[ignore = "issues/writes-on-unheld-things-tests.md"]
-fn record_then_grant_chain_applies_spec_perm_1() {
+fn record_then_grant_chain_applies() {
     let mut lp = net(3, 0);
     lp.sync_all().unwrap();
     let a = new_thing(&mut lp, 0);
@@ -1023,7 +1023,7 @@ fn record_then_grant_chain_applies_spec_perm_1() {
 // applies (the chain search goes backward from C, never through the things below n0).
 #[test]
 #[ignore = "by hand"]
-fn chain_found_past_owned_flood_spec_perm_4() {
+fn chain_found_past_owned_flood() {
     let mut lp = net(2, 0);
     lp.sync_all().unwrap();
     let n0 = lp.peers[0].engine.tid();
@@ -1058,7 +1058,7 @@ fn index_of(e: &osis_engine::Engine) -> osis_engine::engine::IndexDigest {
 // the role, left an admin grant with no `until`); written as remove + put, each change is the
 // whole grant.
 #[test]
-fn grant_change_is_remove_and_put_spec_perm_2() {
+fn grant_change_is_remove_and_put() {
     let mut lp = net(2, 0);
     lp.sync_all().unwrap();
     let d = new_thing(&mut lp, 0);
@@ -1122,7 +1122,7 @@ fn churn_resets(k: usize) -> (usize, usize) {
 // spec/permissions.md §2: a grant write resets the holder's current entry alone, so a holder's
 // k-th grant and removal carry as many resets at 2 and at 20 rounds of churn.
 #[test]
-fn holder_churn_resets_are_flat_spec_perm_2() {
+fn holder_churn_resets_are_flat() {
     let (small, big) = (churn_resets(2), churn_resets(20));
     assert_eq!(small, (0, 1), "a grant after a removal resets nothing; a removal its grant's entry");
     assert_eq!(small, big);
@@ -1138,7 +1138,7 @@ fn holder_churn_resets_are_flat_spec_perm_2() {
 // element under the rebuild check); the engine's `tests_paged` un-merge paged collections in the default tests.
 #[test]
 #[ignore = "property"]
-fn unmerge_paged_matches_fresh_large_spec_crdt_4_6() {
+fn unmerge_paged_matches_fresh_large() {
     use osis_crdt::{Op, PathOp, PathSeg};
     {
         // each aspect's state far above a page, so it pages
@@ -1245,7 +1245,7 @@ fn unmerge_paged_matches_fresh_large_spec_crdt_4_6() {
 // Bob's commit whole before Carol's; a node never getting the rest agrees with itself in either
 // order.
 #[test]
-fn late_invalid_part_unmerges_alike_spec_crdt_4_6() {
+fn late_invalid_part_unmerges_alike() {
     let (mut lp, d, b, _) = setup();
     // Bob's independent thing (its own secrets: he grants read on it)
     let bob = lp.peers[1].engine.tid();
@@ -1362,7 +1362,7 @@ fn late_invalid_part_unmerges_alike_spec_crdt_4_6() {
 // (its author, its ID). Carol's removal with a frontier not listing the snapshot restores
 // "real" where C is held and the earlier value where it is not.
 #[test]
-fn differing_copies_join_by_copy_order_alike_spec_perm_5_2() {
+fn differing_copies_join_by_copy_order_alike() {
     use osis_crdt::{Writer, create};
     let (mut lp, d, b, c) = setup();
     let mut obs = reader(&mut lp, 0, d, 0x5fc1);
@@ -1456,7 +1456,7 @@ fn differing_copies_join_by_copy_order_alike_spec_perm_5_2() {
 // late changes nothing. A reader's snapshot copying C's `x:m.0` write with another value counts
 // for nothing where C's delta is held, the delta arriving after the snapshot included.
 #[test]
-fn snapshot_copy_of_a_delta_never_held_counts_spec_perm_5_2() {
+fn snapshot_copy_of_a_delta_never_held_counts() {
     let mut lp = net(3, 0);
     lp.sync_all().unwrap();
     let t = new_thing(&mut lp, 0);
@@ -1521,7 +1521,7 @@ fn snapshot_copy_of_a_delta_never_held_counts_spec_perm_5_2() {
 // another value covers neither that write's body nor the honest snapshot carrying it, whichever
 // copy wins; the honest snapshot, stamped earlier, never covers it.
 #[test]
-fn snapshot_differing_copy_never_covers_body_spec_commits_5() {
+fn snapshot_differing_copy_never_covers_body() {
     for (forged_value, wins) in [("zzz forged", true), ("aaa", false)] {
         let mut lp = net(2, 0);
         lp.sync_all().unwrap();
@@ -1554,7 +1554,7 @@ fn snapshot_differing_copy_never_covers_body_spec_commits_5() {
 // MAX_DRIFT) with a greater value. It wins the copy order, but X's body is not covered by it,
 // and is kept; once W is removed with a frontier not listing the snapshot, X's write reads again.
 #[test]
-fn greater_forged_copy_keeps_original_body_spec_commits_5() {
+fn greater_forged_copy_keeps_original_body() {
     let (mut lp, d, x, w) = setup();
     let kept = ak("t:kept.0");
     let c = put(&mut lp, 1, d, &KEPT, &s("real"));
@@ -1614,7 +1614,7 @@ fn commit_form_tag_compacted(lp: &mut LocalPeer, t: Tid) -> (osis_base::CommitId
 // lowering (frontier not listing it) or the snapshot arrived first (was issue
 // snapshot-copy-residue (closed): one held set, two states).
 #[test]
-fn dropped_commit_dot_copy_by_reader_or_lowered_writer_changes_nothing_spec_perm_5_2() {
+fn dropped_commit_dot_copy_by_reader_or_lowered_writer_changes_nothing() {
     for role in [Role::Read, Role::Write] {
         let mut lp = net(4, 0);
         lp.sync_all().unwrap();
@@ -1658,7 +1658,7 @@ fn dropped_commit_dot_copy_by_reader_or_lowered_writer_changes_nothing_spec_perm
 // earlier commit created (the body repeats the entry's record without its creation, which the
 // snapshot holds: that record is no write of the body's), and a body this node holds no delta of.
 #[test]
-fn snapshot_covers_write_inside_earlier_entry_spec_commits_5() {
+fn snapshot_covers_write_inside_earlier_entry() {
     use osis_crdt::{Op, PathOp, PathSeg};
     let mut lp = net(1, 0);
     let t = new_thing(&mut lp, 0);
@@ -1678,7 +1678,7 @@ fn snapshot_covers_write_inside_earlier_entry_spec_commits_5() {
 // `ts` of C's entry creation, another key; a register write under a counter the mint admin never
 // used; the reader's state plus an entry at such a counter, stamped now.
 #[test]
-fn a_readers_snapshot_changes_nothing_spec_perm_5_2() {
+fn a_readers_snapshot_changes_nothing() {
     use osis_crdt::{Writer, create};
     let mut lp = net(4, 0);
     let t = new_thing(&mut lp, 0);
@@ -1739,7 +1739,7 @@ fn a_readers_snapshot_changes_nothing_spec_perm_5_2() {
 // snapshot is stripped like Carol's other writes and Bob's tag goes at Dave (Alice, holding Bob's
 // commit, keeps it), whichever of the snapshot and the lowering Dave gets first, across a restart.
 #[test]
-fn lowered_compactor_snapshot_by_frontier_spec_perm_5_2() {
+fn lowered_compactor_snapshot_by_frontier() {
     for (covered, lower_first) in [(true, false), (true, true), (false, false), (false, true)] {
         let (mut lp, d, b, c) = setup();
         add_tag(&mut lp, 0, d, "alice");
@@ -1782,7 +1782,7 @@ fn lowered_compactor_snapshot_by_frontier_spec_perm_5_2() {
 // copying it (invalid, so giving none of its writes) is held too, in either order: one carrier's
 // copy never voids another's.
 #[test]
-fn reader_copy_voids_no_valid_carrier_spec_perm_5_2() {
+fn reader_copy_voids_no_valid_carrier() {
     for forged_first in [false, true] {
         let mut lp = net(3, 0);
         lp.sync_all().unwrap();
@@ -1821,7 +1821,7 @@ fn reader_copy_voids_no_valid_carrier_spec_perm_5_2() {
 // body as covered leaves S2's copy and R's invalid one, which voids nothing: the write stays
 // whether R arrived before or after the drop.
 #[test]
-fn valid_carrier_dropped_alike_either_order_spec_perm_5_2() {
+fn valid_carrier_dropped_alike_either_order() {
     let mut lp = net(3, 0);
     lp.sync_all().unwrap();
     let d = new_thing(&mut lp, 0);
@@ -1867,7 +1867,7 @@ fn valid_carrier_dropped_alike_either_order_spec_perm_5_2() {
 // rebuild of the aspect, an honest snapshot without it and a restart, as at a node that never
 // held C.
 #[test]
-fn snapshot_extra_dot_of_dropped_delta_joins_alike_spec_perm_5_2() {
+fn snapshot_extra_dot_of_dropped_delta_joins_alike() {
     let mut lp = net(3, 0);
     lp.sync_all().unwrap();
     let w = lp.peers[1].engine.tid();
@@ -1934,7 +1934,7 @@ fn snapshot_extra_dot_of_dropped_delta_joins_alike_spec_perm_5_2() {
 // and at nodes holding Bob's commits too, in every order of the snapshot, the removal and "x"
 // and "y" themselves, and after a rebuild of the state and a restart.
 #[test]
-fn removed_holder_write_compacted_earlier_stays_alike_spec_perm_5_2() {
+fn removed_holder_write_compacted_earlier_stays_alike() {
     let (mut lp, d, b, _) = setup();
     let id_of = |lp: &mut LocalPeer, i: usize| lp.peers[i].engine.commit_ids().into_iter().filter(|c| lp.peers[i].engine.header(c).is_some_and(|h| h.signer == b && h.aspects.iter().any(|a| a.ak.as_str() == "t:tags.0"))).max_by_key(|c| lp.peers[i].engine.header(c).unwrap().ts).unwrap();
     add_tag(&mut lp, 1, d, "mon");
@@ -2002,7 +2002,7 @@ fn removed_holder_write_compacted_earlier_stays_alike_spec_perm_5_2() {
 // gives nothing until it arrives again; another gets the removals first (S2 invalid, S1 kept).
 // Once the first has S1 again, both read Bob's tag, also after a rebuild and a restart.
 #[test]
-fn coverer_lowered_after_cover_drop_alike_spec_perm_5_2() {
+fn coverer_lowered_after_cover_drop_alike() {
     for bob_held in [false, true] {
         let (mut lp, d, b, c) = setup();
         let mut obs = reader(&mut lp, 0, d, 0x5fa1);
@@ -2070,7 +2070,7 @@ fn coverer_lowered_after_cover_drop_alike_spec_perm_5_2() {
 // Whether Carol's copy came first (valid) or after the removal, the state ends alike: Alice's copy
 // (turned invalid it gives nothing, its copies of shared dots included).
 #[test]
-fn invalidated_copy_of_shared_dot_goes_alike_spec_perm_5_2() {
+fn invalidated_copy_of_shared_dot_goes_alike() {
     use osis_crdt::{DeltaBuilder, Op, PathOp, Writer};
     let (mut lp, d, b, c) = setup();
     let mut obs = reader(&mut lp, 0, d, 0x5fb1);
@@ -2184,7 +2184,7 @@ fn take_removal_and_role_removals(lp: &mut LocalPeer, i: usize, d: Tid, removal_
 // the removal while valid and one that got the role removal first both read the element: the rebuild
 // takes it again from S's copy, the dropped delta giving nothing (sim work_sets).
 #[test]
-fn covered_drop_restored_after_remover_removed_alike_spec_perm_5_2() {
+fn covered_drop_restored_after_remover_removed_alike() {
     let (mut lp, d, b, _) = setup();
     let mut obs = reader(&mut lp, 0, d, 0x5f8b);
     add_tag(&mut lp, 0, d, "ash");
@@ -2214,7 +2214,7 @@ fn covered_drop_restored_after_remover_removed_alike_spec_perm_5_2() {
 // voided; with the delta fetched again, it reads what a node that got the role removals first (and
 // held the delta throughout) reads.
 #[test]
-fn covered_drop_coverer_and_remover_removed_alike_spec_perm_5_2() {
+fn covered_drop_coverer_and_remover_removed_alike() {
     let (mut lp, d, b, c) = setup();
     let mut obs = reader(&mut lp, 0, d, 0x5fc1);
     add_tag(&mut lp, 0, d, "ash");
@@ -2265,7 +2265,7 @@ fn covered_drop_coverer_and_remover_removed_alike_spec_perm_5_2() {
 // with the cover chained: Alice's delta dropped under her snapshot S1, S1 dropped under her S2.
 // S2's copy is the delta's write in the rebuild after Bob's removal turns invalid.
 #[test]
-fn chained_cover_drop_restored_after_remover_removed_alike_spec_perm_5_2() {
+fn chained_cover_drop_restored_after_remover_removed_alike() {
     let (mut lp, d, b, _) = setup();
     // a covering study, not a witness one: nobody vouches
     for p in &mut lp.peers {
@@ -2324,7 +2324,7 @@ fn deliver_stripped(lp: &mut LocalPeer, from: usize, i: usize, ids: &BTreeSet<os
 // again) and what went missing is fetched, it reads what nodes that never dropped S1 read,
 // whichever removal they got first.
 #[test]
-fn cover_drop_coverer_flips_back_alike_spec_perm_5_2() {
+fn cover_drop_coverer_flips_back_alike() {
     let (mut lp, d, b, c) = setup();
     set_grant(&mut lp.peers[0].engine, d, b, Some(grant(Role::Admin)), None);
     let mut obs = reader(&mut lp, 0, d, 0x5fe1);
@@ -2407,7 +2407,7 @@ fn cover_drop_coverer_flips_back_alike_spec_perm_5_2() {
 // body S0 covers: a compactor judging it against S0 keeps it, so once fetched again it gives
 // Bob's tag as at a node that never dropped it.
 #[test]
-fn missing_snapshot_not_covered_by_older_spec_perm_5_2() {
+fn missing_snapshot_not_covered_by_older() {
     let (mut lp, d, b, c) = setup();
     let mut obs = reader(&mut lp, 0, d, 0x6001);
     let tags_ak = ak("t:tags.0");
@@ -2454,7 +2454,7 @@ fn missing_snapshot_not_covered_by_older_spec_perm_5_2() {
 // (valid, then invalid) or after the removal, the fresh node's frontier for Bob lists exactly
 // his received commits, also after a restart.
 #[test]
-fn flipped_snapshot_leaves_frontier_alike_spec_perm_5_2() {
+fn flipped_snapshot_leaves_frontier_alike() {
     let (mut lp, d, b, c) = setup();
     add_tag(&mut lp, 1, d, "bob");
     sync(&mut lp, 1, 2);
@@ -2563,7 +2563,7 @@ fn listed_part_peer(lp: &mut LocalPeer, d: Tid, held: &BTreeSet<osis_base::Commi
 // does not, also after a restart; at a node that got the removal first, the part joins once it
 // arrives.
 #[test]
-fn part_listed_by_invalid_snapshot_applies_alike_in_any_order_spec_commits_4() {
+fn part_listed_by_invalid_snapshot_applies_alike_in_any_order() {
     for commit_form in [false, true] {
         let (mut lp, d, held, ids) = listed_part_setup(commit_form);
         let [x, snap, rv] = ids;
@@ -2596,7 +2596,7 @@ fn part_listed_by_invalid_snapshot_applies_alike_in_any_order_spec_commits_4() {
 // reaching the node only through it, his header held) is not in a frontier backdated to before
 // it came.
 #[test]
-fn late_snapshot_part_received_when_it_came_spec_perm_5_1() {
+fn late_snapshot_part_received_when_it_came() {
     let (mut lp, d, b, _) = setup();
     add_tag(&mut lp, 1, d, "bob");
     sync(&mut lp, 1, 2);
@@ -2645,7 +2645,7 @@ fn late_snapshot_part_received_when_it_came_spec_perm_5_1() {
 // claims, is invalid at Alice and at fresh nodes getting it before or after the removal, and its
 // header alone shows nothing of it.
 #[test]
-fn inflated_snapshot_claims_count_nothing_spec_crdt_8() {
+fn inflated_snapshot_claims_count_nothing() {
     let tags_ak = ak("t:tags.0");
     for (n, snap_first) in [true, false].into_iter().enumerate() {
         let (mut lp, d, b, _) = setup();
@@ -2760,7 +2760,7 @@ fn destroy(lp: &mut LocalPeer, x: Tid) -> osis_base::CommitId {
 // before T and after it: each is refused, and x is gone at T and stays gone. A minting expiring
 // at T applies and changes nothing.
 #[test]
-fn a_minting_never_extends_an_expiring_thing_spec_commits_5() {
+fn a_minting_never_extends_an_expiring_thing() {
     use osis_base::PurgeBy::Admin;
     let (mut lp, d, _, _) = setup();
     let t = lp.peers[0].engine.now().0 + 10_000;
@@ -2796,7 +2796,7 @@ fn a_minting_never_extends_an_expiring_thing_spec_commits_5() {
 // x is destroyed at every node in both orders, and a minting arriving while it is destroyed waits
 // as a part on an unknown thing, never applied.
 #[test]
-fn a_minting_never_restores_a_destroyed_thing_spec_commits_5() {
+fn a_minting_never_restores_a_destroyed_thing() {
     use osis_base::PurgeBy;
     for first in [false, true] {
         let (mut lp, d, _, _) = setup();
@@ -2835,7 +2835,7 @@ fn a_minting_never_restores_a_destroyed_thing_spec_commits_5() {
 // held set). Carol, given both in either order, reads d live, and with its value once synced, as
 // Alice does: the removal is read for the destruction's right whatever its stamp.
 #[test]
-fn a_destruction_falls_with_a_later_removal_on_its_thing_in_either_order_spec_permissions_6() {
+fn a_destruction_falls_with_a_later_removal_on_its_thing_in_either_order() {
     for first in [false, true] {
         let (mut lp, d, b, _) = setup();
         set_grant(&mut lp.peers[0].engine, d, b, Some(grant(Role::Admin)), None);
@@ -2874,7 +2874,7 @@ fn a_destruction_falls_with_a_later_removal_on_its_thing_in_either_order_spec_pe
 // creating commit (another minting of the same record, as two nodes persisting one ephemeral
 // thing carry) joins it; no snapshot of `created.0` is written.
 #[test]
-fn padded_durable_created_refused_spec_commits_2() {
+fn padded_durable_created_refused() {
     use osis_crdt::{Op, PathOp};
     let (mut lp, d, b, _) = setup();
     // Bob makes things in d: granted by the flow (its keys), his node holds it
@@ -2914,7 +2914,7 @@ fn padded_durable_created_refused_spec_commits_2() {
 // them; Alice and Carol, still holding Bob's commits, judge them invalid, but S keeps the tags at
 // every node, fresh ones in either order included.
 #[test]
-fn late_joiner_after_compaction_keeps_writes_spec_crdt_8() {
+fn late_joiner_after_compaction_keeps_writes() {
     let mut lp = net(4, 0);
     lp.sync_all().unwrap();
     let d = new_thing(&mut lp, 0);
@@ -2974,7 +2974,7 @@ fn late_joiner_after_compaction_keeps_writes_spec_crdt_8() {
 // superseded "one" stays valid where held; a new node never given it reads alike. Past the
 // keep-at-least window both are still listed.
 #[test]
-fn frontier_lists_kept_writes_compacted_or_not_spec_perm_5_1() {
+fn frontier_lists_kept_writes_compacted_or_not() {
     let (mut lp, d, b, _) = setup();
     let kept = ak("t:kept.0");
     let write = |lp: &mut LocalPeer, v: &str| {
@@ -3015,7 +3015,7 @@ fn frontier_lists_kept_writes_compacted_or_not_spec_perm_5_1() {
 // Bob's one commit writes D and his own thing E; Alice gets only its D part, which Carol's
 // snapshot covers.
 #[test]
-fn frontier_lists_commit_with_unheld_part_spec_perm_5_1() {
+fn frontier_lists_commit_with_unheld_part() {
     let (mut lp, d, b, _) = setup();
     let reg = ak("t:reg.0");
     let e = new_thing(&mut lp, 1);
@@ -3080,7 +3080,7 @@ fn forge_parts(lp: &mut LocalPeer, by: usize, holder: usize, parts: &[ForgedPart
 // later changes nothing: an undo of it sent header only, a later change sent header only, an undo
 // of it validly writing only the stranger's own thing.
 #[test]
-fn stranger_undo_listing_moves_no_step_back_spec_crdt_4_6() {
+fn stranger_undo_listing_moves_no_step_back() {
     for variant in ["none", "undo header only", "change header only", "undo valid elsewhere"] {
         let mut lp = net(2, 0);
         lp.sync_all().unwrap();
@@ -3121,7 +3121,7 @@ fn stranger_undo_listing_moves_no_step_back_spec_crdt_4_6() {
 // valid. Its undo of the write is `Permission`, nothing applied; peer 0, an admin, may undo it
 // (restoring the read before it, from the kept history it holds: not its own commit).
 #[test]
-fn undo_needs_write_spec_crdt_4_6() {
+fn undo_needs_write() {
     let mut lp = net(2, 0);
     lp.sync_all().unwrap();
     let t = new_thing_keeping(&mut lp, 0, &[("t:reg.0", crate::common::DAY)]);
@@ -3151,7 +3151,7 @@ fn undo_needs_write_spec_crdt_4_6() {
 // spec/sync-store.md §1 (repair): a reused chunk a peer deleted is written again with the reusing delta's purge-by and expiry: an invalid commit linking the value (a reader's, expiring soon) lends
 // the rewrite nothing.
 #[test]
-fn invalid_reuse_lends_relink_no_expiry_spec_sync_1() {
+fn invalid_reuse_lends_relink_no_expiry() {
     let mut lp = net(2, 0);
     lp.sync_all().unwrap();
     let t = new_thing(&mut lp, 0);
@@ -3178,7 +3178,7 @@ fn invalid_reuse_lends_relink_no_expiry_spec_sync_1() {
 // spec/sync-store.md §1 (repair: judged holding no commit pending, not parked, on the aspect):
 // a write of a co-writer pending here for drift on the aspect holds back the rewrite.
 #[test]
-fn relink_waits_for_a_commit_pending_on_the_aspect_spec_sync_1() {
+fn relink_waits_for_a_commit_pending_on_the_aspect() {
     let mut lp = net(2, 0);
     lp.sync_all().unwrap();
     let t = new_thing(&mut lp, 0);
@@ -3203,7 +3203,7 @@ fn relink_waits_for_a_commit_pending_on_the_aspect_spec_sync_1() {
 // every write of the holder's), as is a frontier on a write whose `until` is alive (it audits
 // nothing); `Engine::needs_frontier` says which.
 #[test]
-fn frontier_iff_the_write_audits_spec_wire_4() {
+fn frontier_iff_the_write_audits() {
     use osis_crdt::{Op, PathOp, PathSeg};
     use osis_schema::core_types as ct;
     let (mut lp, d, b, _) = setup();
@@ -3299,7 +3299,7 @@ fn kick_reads_bodies_down_to_its_winner() {
 // first y. A node holding Bob's commit reads as a node that never got it (y and z at X's place,
 // at the end; the list absent), whether it arrived invalid or flipped (Carol's node).
 #[test]
-fn invalid_insert_leaves_no_trace_in_order_spec_crdt_6_1() {
+fn invalid_insert_leaves_no_trace_in_order() {
     use osis_crdt::{Op, PathOp, PathSeg};
     let (mut lp, d, b, _) = setup();
     let op = |lp: &mut LocalPeer, i: usize, a: &osis_schema::Aspect<Value>, path: Vec<PathSeg>, at: usize, v: &str| {
@@ -3363,7 +3363,7 @@ static ANCHOR_STR: osis_schema::StaticSchema = osis_schema::StaticSchema::new("a
 // anchor, so a rebuild settled at the register reads no older body and Carol's insert shows after
 // a kick rebuilt the aspect as before it.
 #[test]
-fn rebuild_past_a_register_places_older_anchors_spec_crdt_4_2() {
+fn rebuild_past_a_register_places_older_anchors() {
     let (mut lp, d, b, _) = setup();
     let text = osis_schema::Aspect::<Value>::new("k:t.0", &ANCHOR_TEXT);
     let reg = osis_schema::Aspect::<Value>::new("k:t.0", &ANCHOR_STR);
@@ -3391,7 +3391,7 @@ fn rebuild_past_a_register_places_older_anchors_spec_crdt_4_2() {
 // spec/crdt.md §5.7: a reopen forgets a deleted text element's char; the delete falling (its
 // author lowered with nothing listed) brings it back from its creation's body
 #[test]
-fn delete_falls_after_reopen_reads_text_spec_crdt_5_7() {
+fn delete_falls_after_reopen_reads_text() {
     for reopen in [false, true] {
         let mut lp = net(3, 0);
         let ids: Vec<Tid> = (0..3).map(|i| lp.peers[i].engine.tid()).collect();
@@ -3429,7 +3429,7 @@ fn delete_falls_after_reopen_reads_text_spec_crdt_5_7() {
 // either order of Alice's and Bob's tids (the tied pair; the addenda property draws every
 // assignment). Ordering v5 after the removal by tid made the outcome depend on whose tid was lower.
 #[test]
-fn a_removed_writers_write_at_the_removals_ts_reads_alike_whatever_the_tids_spec_perm_5_2() {
+fn a_removed_writers_write_at_the_removals_ts_reads_alike_whatever_the_tids() {
     for [a, b, c] in [[0, 1, 2], [1, 0, 2]] {
         for carol_first in [true, false] {
             let mut lp = net(3, 0);
@@ -3491,7 +3491,7 @@ fn a_removed_writers_write_at_the_removals_ts_reads_alike_whatever_the_tids_spec
 // tie orders it before the removal, so it needs an addendum, and no writer received it by the
 // removal's `ts`: it is lost everywhere, whatever the tids (both orders of the tied pair's).
 #[test]
-fn a_removed_writers_write_forged_at_the_removals_ts_is_lost_everywhere_spec_perm_5_2() {
+fn a_removed_writers_write_forged_at_the_removals_ts_is_lost_everywhere() {
     for [a, b, c] in [[0, 1, 2], [1, 0, 2]] {
         let mut lp = net(3, 0);
         lp.sync_all().unwrap();
@@ -3532,7 +3532,7 @@ fn a_removed_writers_write_forged_at_the_removals_ts_is_lost_everywhere_spec_per
 // the tids, the grant is no part of the removal's frontier: Carol's role is what Alice gave her at
 // every node, whatever the tids (both orders of the tied pair's).
 #[test]
-fn a_removed_admins_grant_forged_at_the_removals_ts_counts_nowhere_spec_perm_5_1() {
+fn a_removed_admins_grant_forged_at_the_removals_ts_counts_nowhere() {
     for [a, b, c] in [[0, 1, 2], [1, 0, 2]] {
         let mut lp = net(3, 0);
         lp.sync_all().unwrap();
@@ -3668,7 +3668,7 @@ fn paths_stated(c: &osis_commit::CommitBlob) -> Vec<(Tid, Vec<Tid>)> {
 // through H and P directly, and the commit states each thing's own path, sealed. Alice reads both;
 // Carol, who opens P's section alone, reads P as Alice does; every node's index is its store's.
 #[test]
-fn a_write_through_different_actors_is_one_split_commit_spec_wire_4() {
+fn a_write_through_different_actors_is_one_split_commit() {
     let (mut lp, h, d, p) = two_paths_world();
     let (id, c) = bob_writes_both(&mut lp, d, p);
     assert!(c.header.is_split(), "{:?}", c.header.path);
@@ -3693,7 +3693,7 @@ fn a_write_through_different_actors_is_one_split_commit_spec_wire_4() {
 // holds, so it ends where the whole commit takes it however the parts come (whole, header first,
 // one thing's copy before the other's), its live index what its store loads.
 #[test]
-fn split_paths_judge_alike_however_parts_come_spec_wire_4() {
+fn split_paths_judge_alike_however_parts_come() {
     let (_, (d, p, id, c)) = split_world();
     assert!(c.header.is_split());
     let only = |keep: Option<Tid>| osis_commit::rewrite(&c, |ai| Some(c.header.aspects[ai].tid) != keep).encode();
@@ -3717,7 +3717,7 @@ fn split_paths_judge_alike_however_parts_come_spec_wire_4() {
 // holding no secret of D, opens P's section: she holds P's path key alone and judges P from it,
 // while D's path opens nowhere at her and waits; Alice opens both sections and decides both.
 #[test]
-fn a_sealed_split_commit_gives_each_reader_its_own_things_keys_spec_wire_4() {
+fn a_sealed_split_commit_gives_each_reader_its_own_things_keys() {
     let (mut lp, (d, p, id, _)) = split_world();
     let pks = lp.sealed(1, &[id]).unwrap();
     assert_eq!(pks.len(), 1);
@@ -3788,7 +3788,7 @@ fn opened_sections(f: &osis_commit::CommitBlob, c: &osis_commit::CommitBlob, pla
 // the thing's section, opens for every reader of that section (what a writer holding no roles
 // secret seals, `engine::write::path_secret`).
 #[test]
-fn hostile_split_commits_harm_only_their_forged_things_alike_everywhere_spec_wire_4() {
+fn hostile_split_commits_harm_only_their_forged_things_alike_everywhere() {
     let (mut lp, (d, p, _, c)) = split_world();
     let h = *paths_stated(&c).iter().find(|(t, _)| *t == d).unwrap().1.first().unwrap();
     let bob = lp.peers[1].engine.tid();
@@ -4016,7 +4016,7 @@ fn entry_under_two_keys(k1: &[u8; 32], k2: &[u8; 32]) -> Vec<u8> {
 // leaves D's path unopened, in either order, before and after a reopen. Without the commitment,
 // `other` after `one` would replace D's key (one key per (commit, thing)).
 #[test]
-fn an_entry_opening_under_two_keys_judges_alike_in_any_order_spec_wire_4() {
+fn an_entry_opening_under_two_keys_judges_alike_in_any_order() {
     let (mut lp, (d, p, _, c)) = split_world();
     let (id_, ip, mut es) = (place(&c, d), place(&c, p), entries(&c));
     let (k1, k2) = ([11u8; 32], [22u8; 32]);
@@ -4073,7 +4073,7 @@ fn an_entry_opening_under_two_keys_judges_alike_in_any_order_spec_wire_4() {
 // its path opened (made-up things, so it waits unjudged). Every durable step checks that no waiting entry opens to a fresh attempt
 // (debug builds, `apply::paths::missed`).
 #[test]
-fn a_roles_secret_opens_an_entry_only_as_its_committed_key_spec_wire_4() {
+fn a_roles_secret_opens_an_entry_only_as_its_committed_key() {
     let (mut lp, (d, p, _, c)) = split_world();
     let (id_, ip, mut es) = (place(&c, d), place(&c, p), entries(&c));
     let (mine, roles) = ([33u8; 32], c.keys[&id_]);
@@ -4167,7 +4167,7 @@ fn section_under_two_secrets(e1: &osis_crypto::Secret32, e2: &osis_crypto::Secre
 // is free, so it opens to no contents under either: a reader holding e1, e2, or both in either
 // order reads the encryption as bad input alike; one holding neither keeps it sealed.
 #[test]
-fn a_section_opening_under_two_epochs_reads_alike_spec_wire_4() {
+fn a_section_opening_under_two_epochs_reads_alike() {
     let (_, (d, _, _, c)) = split_world();
     let id = c.id();
     let (e1, e2, e3) = (osis_crypto::Secret32::from_bytes([0xe1; 32]), osis_crypto::Secret32::from_bytes([0xe2; 32]), osis_crypto::Secret32::from_bytes([0xe3; 32]));
@@ -4188,7 +4188,7 @@ fn a_section_opening_under_two_epochs_reads_alike_spec_wire_4() {
 // nothing), Q listed on D's entry (invalid), a made-up author (never applies). Each reader ends as
 // its stated paths give.
 #[test]
-fn a_stated_purge_author_acts_no_wider_than_its_stated_paths_spec_permissions_5_2() {
+fn a_stated_purge_author_acts_no_wider_than_its_stated_paths() {
     use osis_commit::{Path, Paths, Split};
     let (mut lp, h, d, p) = two_paths_world();
     let q = new_thing(&mut lp, 0);
@@ -4242,7 +4242,7 @@ fn a_stated_purge_author_acts_no_wider_than_its_stated_paths_spec_permissions_5_
 // opening nothing, holds nothing): X is unknown there, nothing on it applies; D's strong to X and
 // P's write stand, as any write naming a thing never made.
 #[test]
-fn a_creation_under_a_forged_entry_makes_nothing_spec_wire_4() {
+fn a_creation_under_a_forged_entry_makes_nothing() {
     let (mut lp, _, d, p) = two_paths_world();
     let mut m = Mutation::new();
     let x = lp.peers[1].engine.new_thing(&mut m, d);
@@ -4270,7 +4270,7 @@ fn a_creation_under_a_forged_entry_makes_nothing_spec_wire_4() {
 // whole and purges his part on P; P's path stays known, live and after a reopen, and D's write
 // stands.
 #[test]
-fn a_split_commits_path_outlives_its_parts_spec_wire_4() {
+fn a_split_commits_path_outlives_its_parts() {
     let (mut lp, _, d, p) = two_paths_world();
     let (id, _) = bob_writes_both(&mut lp, d, p);
     lp.sync_all().unwrap();
@@ -4298,7 +4298,7 @@ fn a_split_commits_path_outlives_its_parts_spec_wire_4() {
 // aspects past a list's threshold and one of D; Alice, given the commit without its list blobs, holds nothing of it
 // and P stays as it was; given the blobs, both apply.
 #[test]
-fn a_split_commit_with_its_aspect_list_by_link_waits_for_it_spec_commits_4() {
+fn a_split_commit_with_its_aspect_list_by_link_waits_for_it() {
     let (mut lp, _, d, p) = two_paths_world();
     let mut m = Mutation::new();
     let first = link_aspects(&mut m, p);
@@ -4326,7 +4326,7 @@ fn a_split_commit_with_its_aspect_list_by_link_waits_for_it_spec_commits_4() {
 // of P (split). At every node the outcome is the same in either form: his write goes; Alice's
 // write on P, which he has no right to purge, he cannot request gone in either form.
 #[test]
-fn a_purge_request_is_judged_alike_in_both_path_forms_spec_permissions_6() {
+fn a_purge_request_is_judged_alike_in_both_path_forms() {
     let mut outcomes = Vec::new();
     for beside in [false, true] {
         let (mut lp, _, d, p) = two_paths_world();
@@ -4368,7 +4368,7 @@ fn a_purge_request_is_judged_alike_in_both_path_forms_spec_permissions_6() {
 // grant alone delivered, no part of the commit), she opens D's entry from D's roles secret at once,
 // with no restart; so too after a transaction of hers that changed something rolled back between.
 #[test]
-fn a_path_waiting_opens_when_its_roles_secret_comes_spec_commits_4() {
+fn a_path_waiting_opens_when_its_roles_secret_comes() {
     for rolled_back in [false, true] {
         let (mut lp, _, d, p) = two_paths_world();
         let (id, c) = bob_writes_both(&mut lp, d, p);
@@ -4406,7 +4406,7 @@ fn a_path_waiting_opens_when_its_roles_secret_comes_spec_commits_4() {
 // split commit without D's part; Alice's grant of D comes from her clock far ahead, so it pends
 // for drift, yet its box gives Carol D's roles secret (reading): D's entry opens at once.
 #[test]
-fn a_path_waiting_opens_when_a_pending_commit_gives_its_roles_secret_spec_commits_4() {
+fn a_path_waiting_opens_when_a_pending_commit_gives_its_roles_secret() {
     let (mut lp, _, d, p) = two_paths_world();
     let (id, c) = bob_writes_both(&mut lp, d, p);
     let ip = place(&c, p);
@@ -4432,7 +4432,7 @@ fn a_path_waiting_opens_when_a_pending_commit_gives_its_roles_secret_spec_commit
 // with D's entry opening nowhere, held at Alice, cost an unrelated write of hers nothing, at k = 1
 // and k = 10.
 #[test]
-fn split_commits_waiting_on_a_path_cost_an_unrelated_write_nothing_spec_commits_4() {
+fn split_commits_waiting_on_a_path_cost_an_unrelated_write_nothing() {
     let work = |k: usize| {
         let (mut lp, _, d, p) = two_paths_world();
         let mine = new_thing(&mut lp, 0);
@@ -4466,7 +4466,7 @@ fn split_commits_waiting_on_a_path_cost_an_unrelated_write_nothing_spec_commits_
 // admin) reads each new thing from that commit; Carol, a reader of P, reads Z from it; granted D
 // after, she reads X from what she then syncs.
 #[test]
-fn a_write_making_things_beside_writes_reached_another_way_is_one_commit_spec_wire_4() {
+fn a_write_making_things_beside_writes_reached_another_way_is_one_commit() {
     let (mut lp, _, d, p) = two_paths_world();
     let root = lp.peers[1].engine.tid();
     let mut made = Vec::new();
@@ -4507,7 +4507,7 @@ fn a_write_making_things_beside_writes_reached_another_way_is_one_commit_spec_wi
 // secret); X is then granted to Carol, which makes X independent: she holds X's own epochs and its
 // derived ones by history, never D's, and reads X from the sections sync seals.
 #[test]
-fn a_reader_holding_only_later_epochs_opens_the_path_from_its_section_spec_crypto_5() {
+fn a_reader_holding_only_later_epochs_opens_the_path_from_its_section() {
     let (mut lp, _, d, p) = two_paths_world();
     let mut m = Mutation::new();
     let x = lp.peers[1].engine.new_thing(&mut m, d);
@@ -4533,7 +4533,7 @@ fn a_reader_holding_only_later_epochs_opens_the_path_from_its_section_spec_crypt
 // secret of O): she needs O's destruction and takes it as the header-only copy carries it (no
 // part, O's path key alone), judging O destroyed.
 #[test]
-fn a_destruction_beside_a_write_through_another_actor_reaches_a_dependents_holder_spec_wire_4() {
+fn a_destruction_beside_a_write_through_another_actor_reaches_a_dependents_holder() {
     let (mut lp, _, d, _) = two_paths_world();
     let me = lp.peers[1].engine.tid();
     let o = crate::flows::actor_of(&mut lp, 1, me);
@@ -4567,7 +4567,7 @@ fn a_destruction_beside_a_write_through_another_actor_reaches_a_dependents_holde
 // grants, holders and creations, every part's path read off what each commit Alice holds states is
 // a real chain: each hop a grant or a record descent held, from the signer to the thing.
 #[test]
-fn every_stated_path_is_a_chain_of_held_grants_spec_wire_4() {
+fn every_stated_path_is_a_chain_of_held_grants() {
     let (mut lp, _, d, p) = two_paths_world();
     bob_writes_both(&mut lp, d, p);
     put(&mut lp, 1, d, &REG, &s("d alone"));
@@ -4632,7 +4632,7 @@ fn holders_world(n: usize) -> (LocalPeer, Vec<Tid>, Tid, Tid) {
 // thing reached through three; every node applies it as before (Interim, spec/permissions.md
 // §5.2). Where the things' paths differ the commit states the split form (notes/path-form.md).
 #[test]
-fn a_write_states_the_holders_it_goes_through_spec_wire_4() {
+fn a_write_states_the_holders_it_goes_through() {
     let (mut lp, chain, t, d) = holders_world(3);
     let mut m = Mutation::new();
     m.set(t, &REG, &s("on t")).unwrap();
@@ -4664,7 +4664,7 @@ fn a_write_states_the_holders_it_goes_through_spec_wire_4() {
 // refused, naming the limit.
 #[test]
 #[ignore = "by hand: 66 role commits, about 10 s"]
-fn a_path_holds_at_most_max_path_things_spec_wire_2() {
+fn a_path_holds_at_most_max_path_things() {
     let (mut lp, chain, t, _) = holders_world(osis_base::format::MAX_PATH_THINGS + 1);
     let last = *chain.last().unwrap();
     let mut m = Mutation::new();
@@ -4681,7 +4681,7 @@ fn a_path_holds_at_most_max_path_things_spec_wire_2() {
 // writes, once per role change: as many at 10n role commits held elsewhere as at n, and none for
 // a second write while the roles stand; a content write steps the role walk through no part.
 #[test]
-fn finding_a_path_does_not_grow_with_history_spec_wire_4() {
+fn finding_a_path_does_not_grow_with_history() {
     let walked = |n: usize| {
         let (mut lp, _, t, _) = holders_world(1);
         let b = lp.peers[1].engine.tid();
@@ -4708,7 +4708,7 @@ fn finding_a_path_does_not_grow_with_history_spec_wire_4() {
 // shortest on the grants alive at its `ts`: a direct grant ending with no grant write since, the
 // path goes through the holder; a shorter one granted, it is taken; removed, the holder again.
 #[test]
-fn a_writes_path_follows_its_grants_and_their_ends_spec_wire_4() {
+fn a_writes_path_follows_its_grants_and_their_ends() {
     let (mut lp, chain, t, _) = holders_world(1);
     let b = lp.peers[1].engine.tid();
     let until = Time(lp.peers[0].engine.now().0 + 5_000);
@@ -4734,7 +4734,7 @@ fn a_writes_path_follows_its_grants_and_their_ends_spec_wire_4() {
 // spec/permissions.md §1 Path: among paths as short, the writer's choice is a function
 // of the grants it holds, not of the order they came in: Bob reaches T through H1 or H2.
 #[test]
-fn a_writes_path_is_a_function_of_the_held_grants_spec_wire_4() {
+fn a_writes_path_is_a_function_of_the_held_grants() {
     let chosen = |first: usize| {
         let mut lp = net(2, 0);
         lp.sync_all().unwrap();
@@ -4764,7 +4764,7 @@ fn a_writes_path_is_a_function_of_the_held_grants_spec_wire_4() {
 // but `[H]` would show D's readers that H holds P (and P's that H holds D): split. D and X, made
 // under D through H, state `[H, D]` in the clear: X derives from D, so D's readers read X whole.
 #[test]
-fn one_path_in_the_clear_only_where_it_shows_no_reader_another_roster_spec_wire_4() {
+fn one_path_in_the_clear_only_where_it_shows_no_reader_another_roster() {
     let mut lp = net(3, 0);
     lp.sync_all().unwrap();
     let (h, d, p) = (new_thing(&mut lp, 0), crate::common::new_actor_thing(&mut lp, 0), new_thing(&mut lp, 0));
@@ -4803,7 +4803,7 @@ fn one_path_in_the_clear_only_where_it_shows_no_reader_another_roster_spec_wire_
 // spec/permissions.md §1 Path (nothing but the stated path judges a part): a write acting as D on
 // E, which D holds no role on, is refused: no path through D gives the role.
 #[test]
-fn the_engine_states_one_path_for_a_creation_spec_wire_4() {
+fn the_engine_states_one_path_for_a_creation() {
     let path_bytes = |h: &osis_commit::Header| {
         let all = h.encode();
         let l = osis_base::cbor::Item::parse(&all, &osis_base::Limits::new(512, 1 << 24)).unwrap().as_list().unwrap();
@@ -4874,7 +4874,7 @@ fn lost_secrets_paths(lp: &mut LocalPeer, d: Tid, p: Tid, reader: Tid) {
 
 // spec/wire.md §4 `Split`, spec/permissions.md §3: `lost_secrets_paths`, Carol reading D itself.
 #[test]
-fn a_path_opened_by_read_secrets_waits_once_they_are_lost_spec_wire_4() {
+fn a_path_opened_by_read_secrets_waits_once_they_are_lost() {
     let (mut lp, _, d, p) = two_paths_world();
     lost_secrets_paths(&mut lp, d, p, d);
 }
@@ -4882,7 +4882,7 @@ fn a_path_opened_by_read_secrets_waits_once_they_are_lost_spec_wire_4() {
 // spec/wire.md §4 `Split`, spec/permissions.md §3: `lost_secrets_paths`, Carol reading D's mint
 // admin A, whose secrets D's derive from.
 #[test]
-fn a_path_opened_by_a_mint_admins_read_secrets_waits_once_they_are_lost_spec_wire_4() {
+fn a_path_opened_by_a_mint_admins_read_secrets_waits_once_they_are_lost() {
     let (mut lp, _, _, p) = two_paths_world();
     let a = crate::common::new_actor_thing(&mut lp, 0);
     let b = lp.peers[1].engine.tid();

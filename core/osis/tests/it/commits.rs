@@ -13,7 +13,7 @@ use osis::{CommitQuery, NotUndoableReason, Error, MemStore, Osis, Scope, Value};
 // register edited twice undoes twice (spec/crdt.md §4.6: each undo restores the read before its
 // commit), then redoes twice.
 #[test]
-fn undo_redo_cycle_spec_commits_7() {
+fn undo_redo_cycle() {
     let db = db(0);
     typed_any(&db, &["t:a.0", "t:b.0", "t:other.0", "t:x.0"]);
     let k = ak("t:x.0");
@@ -61,7 +61,7 @@ fn undo_redo_cycle_spec_commits_7() {
 
 // notes/api.md Commits (decided): a new change clears the redo stack.
 #[test]
-fn new_commit_clears_redo_spec_commits_7() {
+fn new_commit_clears_redo() {
     let db = db(0);
     typed_any(&db, &["t:a.0", "t:b.0"]);
     let (a, b) = (ak("t:a.0"), ak("t:b.0"));
@@ -85,7 +85,7 @@ fn new_commit_clears_redo_spec_commits_7() {
 // spec/commits.md §7: when the newest commit's body was dropped (as covered by a snapshot), undo
 // is refused and never undoes an older change instead.
 #[test]
-fn undo_blocked_by_dropped_body_spec_commits_7() {
+fn undo_blocked_by_dropped_body() {
     let db = db(0);
     let (a, b) = (ak("t:a.0"), ak("t:b.0"));
     let mut w = db.write();
@@ -121,7 +121,7 @@ fn field(id: u64) -> osis::Step {
 // exist (a struct field's set, a set in an enum payload, a list) makes it absent again, so the
 // read equals the read before; another's write into it already held when undoing stays.
 #[test]
-fn exact_undo_spec_crdt_4_6() {
+fn exact_undo() {
     let (a, b, _) = shared();
     for d in [&a, &b] {
         d.register_schema("doc.osis", DOC_SCHEMA).unwrap();
@@ -214,7 +214,7 @@ fn one_moment_many_commits_lose_none_api_commits() {
 // its expiry and not after, a purged permanent one for good; undo reads kept history alone, so its
 // answer is the same either side of the expiry
 #[test]
-fn purged_part_lists_until_its_expiry_spec_commits_7() {
+fn purged_part_lists_until_its_expiry() {
     let c = clock();
     let db = osis::internals::create(cfg(0, MemStore::new(), &c)).unwrap();
     typed_any(&db, &["t:x.0"]);

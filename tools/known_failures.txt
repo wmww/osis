@@ -5,20 +5,20 @@
 # `rate:VAR=VAL,...` or `rate:SEED` REPRO and reports one passing, STALE-RATE); ISSUE: its issues/
 # file; PATTERN: a regex every failing unit of NAME (each seed line of its panic, or its whole
 # panic) must match (tools/gate_failures.py).
-osis-engine/retention::tests_carried::purge_by_id_reads_alike_forgotten_or_not_plain_spec_commits_5 rate:OSIS_PURGE_BY_ID_START=679952827408 issues/purge-by-id-forgetting.md forgetting vs not
-osis-engine/retention::tests_carried::purge_by_id_reads_alike_forgotten_or_not_plain_spec_commits_5 rate:OSIS_PURGE_BY_ID_START=347698118767 issues/purge-by-id-forgetting.md purges through a name: 0 over \d+ seeds
-osis-engine/retention::tests_carried::purge_by_id_reads_alike_forgotten_or_not_plain_spec_commits_5 rate:OSIS_PURGE_BY_ID_START=532945376426 issues/purge-by-id-forgetting.md purges through a name: 1 over \d+ seeds
-held-model/props::late_commit_converges_after_repair_large_spec_commits_5 rate:OSIS_HELD_START=527365123558,OSIS_HELD_SEEDS=1 issues/covered-drop-final.md seed \d+: late Commit
-osis-engine/engine::pages::tests::seq_cold_edits_keep_placement_plain_spec_crdt_6_1 rate:OSIS_SEQ_COLD_START=551368494830 issues/seq-cold-paged-delta.md same delta as on the whole state
-osis-crdt/tests_seq_ops::partial_placement_skew_piles_and_joins_plain_spec_6_1 rate:OSIS_CRDT_START=100902736140,OSIS_CRDT_SEEDS=1 issues/seq-skew-whole-pass-floor.md \d of 6 runs by a whole pass
+osis-engine/retention::tests_carried::purge_by_id_reads_alike_forgotten_or_not_plain rate:OSIS_PURGE_BY_ID_START=679952827408 issues/purge-by-id-forgetting.md forgetting vs not
+osis-engine/retention::tests_carried::purge_by_id_reads_alike_forgotten_or_not_plain rate:OSIS_PURGE_BY_ID_START=347698118767 issues/purge-by-id-forgetting.md purges through a name: 0 over \d+ seeds
+osis-engine/retention::tests_carried::purge_by_id_reads_alike_forgotten_or_not_plain rate:OSIS_PURGE_BY_ID_START=532945376426 issues/purge-by-id-forgetting.md purges through a name: 1 over \d+ seeds
+held-model/props::late_commit_converges_after_repair_large rate:OSIS_HELD_START=527365123558,OSIS_HELD_SEEDS=1 issues/covered-drop-final.md seed \d+: late Commit
+osis-engine/engine::pages::tests::seq_cold_edits_keep_placement_plain rate:OSIS_SEQ_COLD_START=551368494830 issues/seq-cold-paged-delta.md same delta as on the whole state
+osis-crdt/tests_seq_ops::partial_placement_skew_piles_and_joins_plain rate:OSIS_CRDT_START=100902736140,OSIS_CRDT_SEEDS=1 issues/seq-skew-whole-pass-floor.md \d of 6 runs by a whole pass
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=100902736133,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md letting go of role commits giving nothing \(\d+\) moved a read
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=100902736157,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md seed 100902736157, PartsAway
-osis-engine/waits::every_part_given_once_joins_in_any_order_plain_spec_commits_4 - issues/order-plain-fails-on-main.md failed: seed \d+
+osis-engine/waits::every_part_given_once_joins_in_any_order_plain - issues/order-plain-fails-on-main.md failed: seed \d+
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=751915677375,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md an addenda trigger missed
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=131017979318,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md Settled .*panicked: called `Option::unwrap\(\)` on a `None` value
-osis-engine/order::a_commit_pends_again_when_its_every_part_turns_unjudgeable_spec_commits_4 - issues/order-plain-fails-on-main.md letting go of role commits giving nothing \(\d+\) moved a read
-osis-engine/order::an_own_commit_turning_unjudgeable_stays_at_its_node_spec_commits_4 - issues/order-plain-fails-on-main.md #\d+: no part valid at its author
-osis-sync/first::what_a_reader_fetches_and_drops_does_not_grow_spec_permissions_4 - issues/kept-unit-not-its-own.md fetched and not kept
+osis-engine/order::a_commit_pends_again_when_its_every_part_turns_unjudgeable - issues/order-plain-fails-on-main.md letting go of role commits giving nothing \(\d+\) moved a read
+osis-engine/order::an_own_commit_turning_unjudgeable_stays_at_its_node - issues/order-plain-fails-on-main.md #\d+: no part valid at its author
+osis-sync/first::what_a_reader_fetches_and_drops_does_not_grow - issues/kept-unit-not-its-own.md fetched and not kept
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=390855387599,OSIS_SYNC_SEEDS=1 issues/differential-classes.md sync set holds thing \d+ as None, the model Some\(Stub\)
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=11232036507,OSIS_SYNC_SEEDS=1 issues/differential-classes.md paired by node \d+, holds no role on its account at quiet
-osis-sync/deposits::a_store_on_a_fork_is_moved_past_its_removal_spec_sync_store_6 - issues/fork-removal-unserved.md removed, node 1 holds nothing of S
+osis-sync/deposits::a_store_on_a_fork_is_moved_past_its_removal - issues/fork-removal-unserved.md removed, node 1 holds nothing of S

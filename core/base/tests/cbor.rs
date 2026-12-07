@@ -758,7 +758,7 @@ fn array_of(n: usize, bytes: &[u8]) -> Vec<u8> {
 // unknown tags, one-byte items, empty containers, enums, links) and honest ones alike. `check`
 // refuses exactly where `decode` does.
 #[test]
-fn decode_allocates_within_its_bound_spec_wire_12() {
+fn decode_allocates_within_its_bound() {
     let link = encode(&Value::link(Link { hash: [1; 32], blob: BlobId([2; 32]), suite: 1, key: [3; 32], salt: [4; 16] }));
     let mut map = Vec::new();
     osis_base::cbor::put_map(&mut map, 20);

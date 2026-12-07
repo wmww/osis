@@ -11,7 +11,7 @@ fn writer_history() -> Vec<Commit> {
 
 // spec/permissions.md §5.2: a lowering's frontier keeps exactly the writes it lists
 #[test]
-fn lowering_frontier_keeps_listed_writes_spec_permissions_5_2() {
+fn lowering_frontier_keeps_listed_writes() {
     let mut cs = writer_history();
     cs.push(grant(20, MINT_ADMIN, 3, 1, None, Some(vec![10])));
     let o = evaluate(&held(4, cs));
@@ -23,7 +23,7 @@ fn lowering_frontier_keeps_listed_writes_spec_permissions_5_2() {
 // snapshot; 0 then removes 1 listing that removal but not the snapshot. The snapshot stands on
 // the removal only when marked as an own cover; unmarked it falls with 1's other writes
 #[test]
-fn only_a_marked_own_cover_stands_on_its_removal_spec_permissions_5_2() {
+fn only_a_marked_own_cover_stands_on_its_removal() {
     let cs = |own_cover: bool| {
         vec![
             grant(5, MINT_ADMIN, 0, 1, Some(Role::Admin), None),
@@ -43,7 +43,7 @@ fn only_a_marked_own_cover_stands_on_its_removal_spec_permissions_5_2() {
 // spec/permissions.md §5.2: a lowering from admin to write takes the admin-only writes before it
 // and leaves the dependent ones: each need judged by its own lowerings
 #[test]
-fn lowering_to_write_takes_only_admin_writes_spec_permissions_5_2() {
+fn lowering_to_write_takes_only_admin_writes() {
     let cs = vec![
         grant(5, MINT_ADMIN, 0, 1, Some(Role::Admin), None),
         reg(10, 1, 1, REG, PurgeBy::AuthorOrAdmin, 1),
@@ -57,7 +57,7 @@ fn lowering_to_write_takes_only_admin_writes_spec_permissions_5_2() {
 
 // spec/permissions.md §5.2: re-grant revives the writes since the first point it held the role
 #[test]
-fn regrant_revives_writes_spec_permissions_5_2() {
+fn regrant_revives_writes() {
     let mut cs = writer_history();
     cs.push(grant(20, MINT_ADMIN, 3, 1, None, Some(vec![])));
     cs.push(grant(30, MINT_ADMIN, 4, 1, Some(Role::Write), None));
@@ -68,7 +68,7 @@ fn regrant_revives_writes_spec_permissions_5_2() {
 
 // spec/permissions.md §5.1 step 3 (puts in question, drops): an admin's removal drops the grant writes resting on its grant that the frontier leaves out
 #[test]
-fn lowering_audits_grant_admin_grants_spec_permissions_5_1() {
+fn lowering_audits_grant_admin_grants() {
     let cs = |f: Vec<CommitId>| {
         vec![
             grant(5, MINT_ADMIN, 0, 2, Some(Role::Admin), None),
@@ -92,7 +92,7 @@ fn lowering_audits_grant_admin_grants_spec_permissions_5_1() {
 // on 41 (#6), both resting on its grant on 40. Node 1's commit #7 lowers node 0 to read on both, listing nothing: its write on 40
 // would drop #5, the grant it rests on; its write on 41 states a path that gives nothing.
 #[test]
-fn a_lowering_whose_drops_take_its_authority_drops_nothing_spec_permissions_5_1() {
+fn a_lowering_whose_drops_take_its_authority_drops_nothing() {
     let mint = |t, link, k| held_model::gen::creation(t, link, MINT_ADMIN, ts(0) - 10 + k, PurgeBy::Admin, None);
     for things in [[40, 41], [41, 40]] {
         let r = Commit {
@@ -113,7 +113,7 @@ fn a_lowering_whose_drops_take_its_authority_drops_nothing_spec_permissions_5_1(
 
 // spec/permissions.md §5.2: an admin-only aspect needs admin
 #[test]
-fn admin_only_aspect_needs_admin_spec_permissions_5_2() {
+fn admin_only_aspect_needs_admin() {
     let w = vec![grant(5, MINT_ADMIN, 0, 1, Some(Role::Write), None), reg(10, 1, 1, ADM, PurgeBy::AuthorOrAdmin, 1)];
     assert_eq!(evaluate(&held(2, w)).valid[&(10, 0)], false);
     let a = vec![grant(5, MINT_ADMIN, 0, 1, Some(Role::Admin), None), reg(10, 1, 1, ADM, PurgeBy::AuthorOrAdmin, 1)];
@@ -122,7 +122,7 @@ fn admin_only_aspect_needs_admin_spec_permissions_5_2() {
 
 // spec/permissions.md §6: a lowering not listing the request takes the purge right, however early
 #[test]
-fn lowering_takes_the_purge_right_spec_permissions_6() {
+fn lowering_takes_the_purge_right() {
     let cs = |f: Vec<CommitId>| {
         vec![
             grant(5, MINT_ADMIN, 0, 1, Some(Role::Write), None),
@@ -140,7 +140,7 @@ fn lowering_takes_the_purge_right_spec_permissions_6() {
 
 // spec/permissions.md §6: the right is judged at the request's time, not the delta's
 #[test]
-fn purge_right_judged_at_the_request_spec_permissions_6() {
+fn purge_right_judged_at_the_request() {
     let cs = |grant_h: u64| {
         vec![
             reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 7),
@@ -158,7 +158,7 @@ fn purge_right_judged_at_the_request_spec_permissions_6() {
 // the cover turning invalid (a lowering of its author) leaves the body never received, to be
 // fetched again, and until then the node reads less than one that kept it
 #[test]
-fn cover_turning_invalid_uncovers_the_dropped_body_spec_permissions_5_2() {
+fn cover_turning_invalid_uncovers_the_dropped_body() {
     let w = set(1, 10, 7);
     let mk = |lowered: bool| {
         let mut own = reg(10, MINT_ADMIN, 1, REG, PurgeBy::Writer, 7);
@@ -185,7 +185,7 @@ fn cover_turning_invalid_uncovers_the_dropped_body_spec_permissions_5_2() {
 // removal's frontier lists stands against a later cut of its path, after a re-grant, only where
 // that cut's list names it too
 #[test]
-fn a_later_cut_needs_its_own_answer_spec_permissions_5_2() {
+fn a_later_cut_needs_its_own_answer() {
     let cs = |second: Vec<CommitId>| {
         let mut cs = writer_history();
         cs.push(grant(20, MINT_ADMIN, 3, 1, None, Some(vec![10])));
@@ -213,7 +213,7 @@ fn addendum(id: CommitId, author: NodeId, h: u64, removal: CommitId, lists: Vec<
 // plain content it lists; a reader's, one before the removal, or one listing an admin-only
 // delta does not
 #[test]
-fn addendum_vouches_for_listed_plain_content_spec_permissions_5_2() {
+fn addendum_vouches_for_listed_plain_content() {
     let base = |witness: Role| {
         vec![
             grant(5, MINT_ADMIN, 0, 1, Some(Role::Admin), None),
@@ -242,7 +242,7 @@ fn addendum_vouches_for_listed_plain_content_spec_permissions_5_2() {
 // spec/permissions.md §5.2 (Addenda): an addendum valid only through another one counts (the
 // least fixpoint); a stripped body lists nothing
 #[test]
-fn addendum_vouched_by_another_counts_spec_permissions_5_2() {
+fn addendum_vouched_by_another_counts() {
     let cs = |listed: bool| {
         let mut v = vec![
             grant(5, MINT_ADMIN, 0, 1, Some(Role::Write), None),

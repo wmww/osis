@@ -814,7 +814,7 @@ fn must_hold_is_logged_once_and_pulled() {
 // commits held at once, the one made
 // later with the smaller commit ID, are logged in the order made under each unit.
 #[test]
-fn what_is_logged_together_goes_in_the_order_made_spec_sync_judgement_3() {
+fn what_is_logged_together_goes_in_the_order_made() {
     let mut w = W::new();
     for (c, ts) in [(cid(2), 1u64 << 16), (cid(1), 2 << 16)] {
         for s in [S, S2] {
@@ -857,7 +857,7 @@ fn verdicts_follow_the_facts() {
 // entry whose blob holds a part purged here leaves the own store while the body stays
 // must-hold, and the rest of the body is logged again as a fresh encryption without it.
 #[test]
-fn entry_holding_a_purged_part_leaves_spec_sync_judgement_2() {
+fn entry_holding_a_purged_part_leaves() {
     let mut w = W::new();
     w.hold(cid(1), &[S], uncovered());
     w.exchange();
@@ -876,7 +876,7 @@ fn entry_holding_a_purged_part_leaves_spec_sync_judgement_2() {
 // stripped carrying it, each part it strips as covered has a snapshot reaching it there, and
 // `MAX_DRIFT` passed its keep bound. Each step lacks one of the three.
 #[test]
-fn a_strip_deletes_at_k_once_k_carries_the_rest_spec_sync_judgement_2() {
+fn a_strip_deletes_at_k_once_k_carries_the_rest() {
     let mut w = W::new();
     w.pulls = false;
     w.hold(cid(1), &[S], uncovered());
@@ -941,7 +941,7 @@ fn delete_waits_for_carrier_in_known() {
 // spec/commits.md §5 (unread delete margin): a body covered and dropped is deleted at K only `MAX_DRIFT`
 // past its keep-at-least bound, on this node's clock; the own log drops it at once.
 #[test]
-fn covered_delete_waits_max_drift_spec_commits_5() {
+fn covered_delete_waits_max_drift() {
     let (mut w, _) = two_shown();
     let mut f = covered(cid(2));
     f.body.peer_delete_from = 5_000;
@@ -961,7 +961,7 @@ fn covered_delete_waits_max_drift_spec_commits_5() {
 // no more as the reconnects add up; one answered is never sent again. Fails with acts keyed by
 // connection (each reconnect resends what was answered) or with nothing carried to the next one.
 #[test]
-fn an_act_owed_goes_on_each_connection_until_answered_spec_sync_judgement_3() {
+fn an_act_owed_goes_on_each_connection_until_answered() {
     let (mut w, b1) = two_shown();
     w.g.conns.remove(&K);
     w.judge(S, cid(1), covered(cid(2)));
@@ -1015,7 +1015,7 @@ fn k_on(w: &mut W, c: ConnId) -> Vec<Sent> {
 // on the connection after. Fails with an act kept owed once the judgement no longer holds it
 // (`Read::react`), which deletes a must-hold body at K.
 #[test]
-fn a_delete_owed_while_away_goes_nowhere_once_the_body_is_must_hold_again_spec_sync_judgement_3() {
+fn a_delete_owed_while_away_goes_nowhere_once_the_body_is_must_hold_again() {
     let (mut w, b1) = two_shown();
     w.g.conns.remove(&K);
     w.settle();
@@ -1040,7 +1040,7 @@ fn a_delete_owed_while_away_goes_nowhere_once_the_body_is_must_hold_again_spec_s
 // source of S while away (its member closed: its role ended, or the Members exchange closed it):
 // its next connection gets nothing of S. Fails with acts owed past the source's membership.
 #[test]
-fn nothing_goes_to_a_source_no_longer_a_member_spec_sync_opens_4() {
+fn nothing_goes_to_a_source_no_longer_a_member() {
     let (mut w, _) = two_shown();
     w.g.conns.remove(&K);
     w.settle();
@@ -1060,7 +1060,7 @@ fn nothing_goes_to_a_source_no_longer_a_member_spec_sync_opens_4() {
 // a Delete K refuses is not sent again on that connection and goes again on the next; one K takes
 // is done. Fails with a refused Delete marked done (K keeps the entry until this node restarts).
 #[test]
-fn a_refused_delete_goes_again_on_the_next_connection_spec_sync_judgement_3() {
+fn a_refused_delete_goes_again_on_the_next_connection() {
     let (mut w, b1) = two_shown();
     w.judge(S, cid(1), covered(cid(2)));
     assert_eq!(w.deletes(), 1);
@@ -1077,7 +1077,7 @@ fn a_refused_delete_goes_again_on_the_next_connection_spec_sync_judgement_3() {
 // settles, and once more on each new one. Fails with a Fetch resent at each settle (a loop) or
 // marked done (a Fetch whose answer was lost with its connection never goes again).
 #[test]
-fn a_missing_body_is_fetched_once_per_connection_spec_sync_judgement_3() {
+fn a_missing_body_is_fetched_once_per_connection() {
     let (mut w, b1) = two_shown();
     w.g.own.insert((S, cid(1)), Vec::new());
     let mut f = uncovered();
@@ -1100,7 +1100,7 @@ fn a_missing_body_is_fetched_once_per_connection_spec_sync_judgement_3() {
 // answer by ID), and no more once it stops counting missing. Fails without the ask (a holder
 // whose own judgement logged nothing is never reached) or with it sent at each settle (a loop).
 #[test]
-fn a_missing_body_is_asked_for_by_id_once_per_connection_spec_sync_judgement_3() {
+fn a_missing_body_is_asked_for_by_id_once_per_connection() {
     let (mut w, _) = two_shown();
     let r = Source::Conn(ConnId(300));
     w.source(S, r, ConnId(300), false);
@@ -1132,7 +1132,7 @@ fn a_missing_body_is_asked_for_by_id_once_per_connection_spec_sync_judgement_3()
 // judgement reads no connection. Fails with the judgement reading `full` of a connection (it
 // re-judges at each reconnect) or with the act sent whatever K told.
 #[test]
-fn a_delete_owed_only_while_full_goes_where_told_full_spec_sync_judgement_3() {
+fn a_delete_owed_only_while_full_goes_where_told_full() {
     let mut w = W::new();
     w.pulls = false;
     w.hold(cid(1), &[S], uncovered());
@@ -1331,7 +1331,7 @@ fn role_entries_first() {
 // before it deletes (drop-rejoin: a node without the removal deletes a body logged again).
 // Fails with own role commits alone waited for.
 #[test]
-fn a_logging_again_waits_for_every_role_commit_held_spec_sync_judgement_3() {
+fn a_logging_again_waits_for_every_role_commit_held() {
     let mut w = W::new();
     let mut f = uncovered();
     f.role = true;
@@ -1471,7 +1471,7 @@ fn missing_body_is_fetched_where_present() {
 // from its own store, and fetches only the entries of it it lacks. Fails without `Act::Take`
 // (the held blob is never fetched: its bytes are here).
 #[test]
-fn missing_body_held_here_is_taken_again_spec_sync_judgement_3() {
+fn missing_body_held_here_is_taken_again() {
     let mut w = W::new();
     w.source(S, Source::Conn(RC), RC, false);
     w.hold(cid(1), &[S], uncovered());
@@ -1491,7 +1491,7 @@ fn missing_body_held_here_is_taken_again_spec_sync_judgement_3() {
 // at a writer of S's head one not stamped under it is stamped in place (same blob), and of two
 // such duplicates only one.
 #[test]
-fn a_peers_entry_stands_as_the_log_spec_sync_judgement_3() {
+fn a_peers_entry_stands_as_the_log() {
     let peer = |b: u8, stamped: bool| Entry { blob: BlobId([b; 32]), wrap: [0; osis_crypto::WRAP_LEN], stamp: stamped.then_some(stamp_at(0)), deposited: !stamped, own: false, role: false, class: Class::Durable, expires: None };
     for (writer, stamped, restamps) in [(true, true, 0), (false, false, 0), (true, false, 1)] {
         let mut w = W::new();
@@ -1513,7 +1513,7 @@ fn a_peers_entry_stands_as_the_log_spec_sync_judgement_3() {
 // delta), not promoted yet holding the body back from a log of its own, never promoted leaving
 // the body to be logged as any.
 #[test]
-fn a_deposit_is_stamped_only_as_promoted_spec_sync_deposits_2() {
+fn a_deposit_is_stamped_only_as_promoted() {
     let deposit = |b: u8| Entry { blob: BlobId([b; 32]), wrap: [0; osis_crypto::WRAP_LEN], stamp: None, deposited: true, own: false, role: false, class: Class::Durable, expires: None };
     let standing = Entry { stamp: Some(stamp_at(0)), deposited: false, ..deposit(65) };
     for (promotion, beside, restamps, logs) in [(Promotion::Yes, true, 1, 0), (Promotion::Yes, false, 1, 0), (Promotion::Wait, false, 0, 0), (Promotion::No, false, 0, 1), (Promotion::No, true, 0, 0)] {
@@ -1549,7 +1549,7 @@ fn a_deposit_is_stamped_only_as_promoted_spec_sync_deposits_2() {
 // Provisional: a deposit the promotion rule passes waits for such a pass (status runs one: read
 // wants it); a pass begun before its grounds moved again counts not.
 #[test]
-fn a_deposit_is_promoted_only_past_a_complete_pass_spec_sync_deposits_2() {
+fn a_deposit_is_promoted_only_past_a_complete_pass() {
     let deposit = Entry { blob: BlobId([66; 32]), wrap: [0; osis_crypto::WRAP_LEN], stamp: None, deposited: true, own: false, role: false, class: Class::Durable, expires: None };
     let mut w = W::new();
     w.g.done.insert(S, 0);
@@ -1576,7 +1576,7 @@ fn a_deposit_is_promoted_only_past_a_complete_pass_spec_sync_deposits_2() {
 // Provisional: a body coming to be covered (its snapshot judged valid) is deleted at K only past
 // such a pass, as is one purged; a duplicate rests on no verdict and goes at once.
 #[test]
-fn a_delete_resting_on_a_verdict_waits_for_a_complete_pass_spec_sync_judgement_3() {
+fn a_delete_resting_on_a_verdict_waits_for_a_complete_pass() {
     for purged in [false, true] {
         let mut w = W::new();
         w.pulls = false;
@@ -1608,7 +1608,7 @@ fn a_delete_resting_on_a_verdict_waits_for_a_complete_pass_spec_sync_judgement_3
 // pass only after a complete pass ended (its author's write came) waits for another, begun after
 // that.
 #[test]
-fn a_deposit_coming_to_pass_promotion_waits_for_a_pass_begun_after_spec_sync_deposits_2() {
+fn a_deposit_coming_to_pass_promotion_waits_for_a_pass_begun_after() {
     let blob = BlobId([66; 32]);
     let deposit = Entry { blob, wrap: [0; osis_crypto::WRAP_LEN], stamp: None, deposited: true, own: false, role: false, class: Class::Durable, expires: None };
     let mut w = W::new();
@@ -1632,7 +1632,7 @@ fn a_deposit_coming_to_pass_promotion_waits_for_a_pass_begun_after_spec_sync_dep
 // spec/commits.md §4 Provisional: what moves no verdict a delete rests on (a later snapshot judged
 // invalid, which a hostile peer can send at will) holds the delete back for no pass.
 #[test]
-fn a_delete_resting_on_a_verdict_waits_for_no_move_turning_none_spec_sync_judgement_3() {
+fn a_delete_resting_on_a_verdict_waits_for_no_move_turning_none() {
     let mut w = W::new();
     w.pulls = false;
     w.g.done.insert(S, 0);
@@ -1672,7 +1672,7 @@ fn head_moved(n: u8) -> W {
 // body in place once (no fresh encryption, nothing deposited), judging each body once more and
 // no more, at n and 10n bodies; the next head move does it again.
 #[test]
-fn a_head_move_restamps_each_own_entry_once_spec_sync_judgement_3() {
+fn a_head_move_restamps_each_own_entry_once() {
     let mut judged = Vec::new();
     for n in [10u8, 100] {
         let mut w = head_moved(n);
@@ -1738,7 +1738,7 @@ fn deleted_while_unjudged_is_logged_again_once_must_hold() {
 // earlier step of its recorded path), notes/dependence-proposal.md; interim: a non-writer whose `sync.0`
 // records step 1 gives K, standing at step 0, nothing until K stands at step 1.
 #[test]
-fn a_non_writer_deposits_nothing_at_a_source_behind_its_head_spec_sync_judgement_3() {
+fn a_non_writer_deposits_nothing_at_a_source_behind_its_head() {
     let mut w = W::new();
     w.pulls = false;
     w.g.creds.insert(S, creds(1, false));
@@ -1755,7 +1755,7 @@ fn a_non_writer_deposits_nothing_at_a_source_behind_its_head_spec_sync_judgement
 // non-writer at step 1 gives K, standing at step 0, a role commit it holds unstamped, so the
 // registration it waits on can pass.
 #[test]
-fn a_non_writer_deposits_a_role_commit_at_a_source_behind_its_head_spec_sync_store_6() {
+fn a_non_writer_deposits_a_role_commit_at_a_source_behind_its_head() {
     let mut w = W::new();
     w.pulls = false;
     w.g.creds.insert(S, creds(1, false));
@@ -1829,7 +1829,7 @@ fn work_follows_change() {
 // this node may not log now is may-hold, kept as it is (a may-hold body that is not loggable is
 // kept if it arrives), and is must-hold again once it may.
 #[test]
-fn an_unloggable_certificate_is_kept_not_covered_and_dropped_spec_sync_judgement_2() {
+fn an_unloggable_certificate_is_kept_not_covered_and_dropped() {
     let mut w = W::new();
     w.hold(cid(2), &[S], uncovered());
     let mut f = covered(cid(2));
@@ -1920,7 +1920,7 @@ fn a_pull_flip_judges_only_what_is_to_log() {
 // reads it, so it moves then), it is must-hold, logged once and given. spec/sync-judgement.md §3
 // (giving a body): a must-hold body K lacks is given as a held entry (deposited).
 #[test]
-fn a_body_this_node_may_not_log_is_may_hold_until_it_may_spec_sync_judgement_2() {
+fn a_body_this_node_may_not_log_is_may_hold_until_it_may() {
     let mut w = W::new();
     w.pulls = false;
     w.g.creds.insert(S, creds(0, false));
@@ -1945,7 +1945,7 @@ fn a_body_this_node_may_not_log_is_may_hold_until_it_may_spec_sync_judgement_2()
 // and S's missing records judged while S is not yet held read (the engine's sync set lists S
 // before the store's holdings do) are logged once S comes to be read, with no restart.
 #[test]
-fn what_s_carries_is_logged_once_s_comes_to_be_read_spec_sync_judgement_3() {
+fn what_s_carries_is_logged_once_s_comes_to_be_read() {
     let mut w = W::new();
     let r1 = osis_base::Tid::from_bytes([1; 15]);
     w.g.set_reads(S, false);
@@ -1988,7 +1988,7 @@ fn missing_records_are_logged_once_a_reader_can_pull() {
 // losing at K owes no Delete there, so none waits on K's reconnects. Fails with the delete owed
 // whatever this node writes.
 #[test]
-fn a_reader_owes_no_certificate_blob_delete_spec_sync_judgement_3() {
+fn a_reader_owes_no_certificate_blob_delete() {
     let owed = |writer: bool, losing: bool| {
         let mut w = W::new();
         w.pulls = false;
@@ -2263,7 +2263,7 @@ fn sent_of(w: &W, f: impl Fn(&Sent) -> bool) -> usize {
 // each held piece of a must-hold body is logged once; one tombstoned under S never again; none of
 // a body that is not must-hold.
 #[test]
-fn pieces_of_a_must_hold_body_are_logged_once_spec_sync_judgement_1() {
+fn pieces_of_a_must_hold_body_are_logged_once() {
     let mut w = W::new();
     w.g.piece_at.insert((S, bid(12)), PieceAt::Tombstoned);
     // cid(1) links node 10 over chunks 11 and 12; cid(2) links chunk 20
@@ -2284,7 +2284,7 @@ fn pieces_of_a_must_hold_body_are_logged_once_spec_sync_judgement_1() {
 // spec/sync-judgement.md §1 (chunk and tree-node blobs): a missing piece a
 // peer's entry here holds is taken from it; one a source shows is fetched there.
 #[test]
-fn a_missing_piece_is_taken_or_fetched_spec_sync_judgement_1() {
+fn a_missing_piece_is_taken_or_fetched() {
     let mut w = W::new();
     w.g.piece_at.insert((S, bid(10)), PieceAt::Peer);
     w.g.piece_seen.insert((K, S, bid(11)), (true, false));
@@ -2299,7 +2299,7 @@ fn a_missing_piece_is_taken_or_fetched_spec_sync_judgement_1() {
 // (none present) is repaired once, judged with S's sources heard out; not while one shows it
 // present (a body not this node's own: `a_lost_piece_an_own_body_comes_to_link_is_repaired`).
 #[test]
-fn a_piece_every_source_deleted_is_repaired_once_spec_sync_store_1() {
+fn a_piece_every_source_deleted_is_repaired_once() {
     let mut w = with_pieces(&[10], &[]);
     w.g.heard.insert(S, true);
     w.source(S, Source::Conn(RC), RC, false);
@@ -2322,7 +2322,7 @@ fn a_piece_every_source_deleted_is_repaired_once_spec_sync_store_1() {
 // re-encryption makes this node write one repair per piece its other own commits link, not one
 // per refusal; a chunk the repair reused is repaired through it like any own commit's.
 #[test]
-fn a_repair_repairs_what_it_reused_not_what_it_wrote_afresh_spec_sync_store_1() {
+fn a_repair_repairs_what_it_reused_not_what_it_wrote_afresh() {
     let mut w = with_pieces(&[10, 11], &[]);
     let mut f = uncovered();
     f.repair_fresh = Arc::new([bid(10)].into());
@@ -2383,7 +2383,7 @@ fn an_edit_judges_its_new_pieces_alone() {
 // S: once it is no longer must-hold, a piece it alone linked is not fetched where a source
 // comes to show it.
 #[test]
-fn pieces_are_followed_only_while_a_must_hold_body_links_them_spec_sync_judgement_1() {
+fn pieces_are_followed_only_while_a_must_hold_body_links_them() {
     let mut w = with_pieces(&[], &[10]);
     w.judge(S, cid(1), covered(cid(9)));
     w.g.piece_seen.insert((K, S, bid(10)), (true, false));
@@ -2395,7 +2395,7 @@ fn pieces_are_followed_only_while_a_must_hold_body_links_them_spec_sync_judgemen
 // calls for nothing (its own entry gone, it is not logged); once a body links its node again,
 // it and what lies below the node act again, as they stand.
 #[test]
-fn a_piece_no_must_hold_body_links_acts_again_once_linked_spec_sync_judgement_1() {
+fn a_piece_no_must_hold_body_links_acts_again_once_linked() {
     let mut w = W::new();
     w.g.below.insert(pl(30, false), Arc::new(vec![pl(31, true)]));
     w.g.below.insert(pl(31, true), Arc::default());
@@ -2415,7 +2415,7 @@ fn a_piece_no_must_hold_body_links_acts_again_once_linked_spec_sync_judgement_1(
 // spec/sync-store.md §1 (Repair): a piece already lost when an own body comes to link it is
 // repaired in that body.
 #[test]
-fn a_lost_piece_an_own_body_comes_to_link_is_repaired_spec_sync_store_1() {
+fn a_lost_piece_an_own_body_comes_to_link_is_repaired() {
     let mut w = W::new();
     w.g.below.insert(pl(10, true), Arc::default());
     w.g.below.insert(pl(30, false), Arc::new(vec![pl(10, true)]));
@@ -2464,7 +2464,7 @@ fn followed_after_replacements(k: u8, release: bool) -> usize {
 // each replaced leaves the live tree's pieces followed, at k and 10k bodies; with the replaced
 // ones held (history), one per held piece.
 #[test]
-fn replaced_bodies_leave_no_pieces_followed_once_released_spec_sync_judgement_1() {
+fn replaced_bodies_leave_no_pieces_followed_once_released() {
     assert_eq!(followed_after_replacements(3, true), 11);
     assert_eq!(followed_after_replacements(30, true), 11);
     assert_eq!(followed_after_replacements(3, false), 33, "dormant while held");
@@ -2474,7 +2474,7 @@ fn replaced_bodies_leave_no_pieces_followed_once_released_spec_sync_judgement_1(
 // source keeping S unread that shows it (not at a reader source), and it leaves the set once no
 // entry of it is known here.
 #[test]
-fn a_freed_link_is_dropped_deleted_at_stores_then_done_spec_sync_compaction_1() {
+fn a_freed_link_is_dropped_deleted_at_stores_then_done() {
     let mut w = W::new();
     let t = Tid::from_bytes([7; 15]);
     w.source(S, Source::Conn(RC), RC, false);
@@ -2530,7 +2530,7 @@ impl W {
 // two durable mintings of T tie; one held there keeps the witness (the lower commit ID) unlogged
 // and both are kept; once it leaves, the witness is logged.
 #[test]
-fn a_tie_held_keeps_the_witness_unlogged_spec_commits_5() {
+fn a_tie_held_keeps_the_witness_unlogged() {
     let mut w = W::new();
     w.g.own.insert((S, cid(2)), vec![peer_entry(12)]);
     w.mintings(&[minting(1, true, End::Never), minting(2, true, End::Never)]);
@@ -2549,7 +2549,7 @@ fn a_tie_held_keeps_the_witness_unlogged_spec_commits_5() {
 // witness a node logged before and that went is logged again while the unit needs the thing):
 // T destroyed (its one minting gone), its witness's own entry gone, is logged again.
 #[test]
-fn a_destroyed_things_witness_that_went_is_logged_again_spec_commits_5() {
+fn a_destroyed_things_witness_that_went_is_logged_again() {
     let mut w = W::new();
     w.mintings(&[minting(1, false, End::At(50, None))]);
     assert_eq!(w.read.verdict(&S, &cid(1)), Some(Verdict::Must));
@@ -2564,7 +2564,7 @@ fn a_destroyed_things_witness_that_went_is_logged_again_spec_commits_5() {
 // its header-only copy is in S's required set as one: a copy leaving it (T's record no longer
 // goes under S) leaves nothing ranked, and with none left the thing is no longer followed.
 #[test]
-fn a_minting_copy_leaving_the_required_set_leaves_nothing_ranked_spec_commits_5() {
+fn a_minting_copy_leaving_the_required_set_leaves_nothing_ranked() {
     let mut w = W::new();
     w.mintings(&[minting(1, true, End::Never), minting(2, true, End::Never)]);
     assert_eq!(w.read.mintings_ranked(), 2);
@@ -2584,7 +2584,7 @@ type CertLogs = Vec<(Unit, BTreeSet<Tid>)>;
 // kept while an own entry, an own tombstone or a source showing an entry of it is known under a
 // unit carrying it, and forgotten once none is, once.
 #[test]
-fn a_covered_commit_is_forgotten_once_no_entry_of_it_is_known_spec_commits_5() {
+fn a_covered_commit_is_forgotten_once_no_entry_of_it_is_known() {
     let mut w = W::new();
     let c = cid(3);
     let b = BlobId([3; 32]);
@@ -2608,7 +2608,7 @@ fn a_covered_commit_is_forgotten_once_no_entry_of_it_is_known_spec_commits_5() {
 // tombstone under a unit that no longer carries a body of the commit (its body moved to S2)
 // keeps it until the tombstone ends.
 #[test]
-fn a_tombstone_where_the_body_no_longer_goes_keeps_the_commit_spec_commits_5() {
+fn a_tombstone_where_the_body_no_longer_goes_keeps_the_commit() {
     let mut w = W::new();
     let c = cid(3);
     w.g.tombs.insert((S, c), vec![BlobId([3; 32])]);
@@ -2647,7 +2647,7 @@ impl W {
 // same, but finally only past a complete pass of S begun after it came (status runs one: read
 // wants it); then it leaves the own store with no tombstone.
 #[test]
-fn a_pulled_entry_outside_the_required_set_leaves_after_a_pass_spec_sync_judgement_2() {
+fn a_pulled_entry_outside_the_required_set_leaves_after_a_pass() {
     let mut w = W::new();
     w.g.done.insert(S, 0);
     let c = cid(40);
@@ -2668,7 +2668,7 @@ fn a_pulled_entry_outside_the_required_set_leaves_after_a_pass_spec_sync_judgeme
 // not settled an entry is unjudged and wants no pass; settled, it waits a pass after what its
 // bodies read last moved: a move during the wait (its commit coming under S) keeps it.
 #[test]
-fn an_unjudgeable_entry_is_kept_then_judged_spec_sync_judgement_1() {
+fn an_unjudgeable_entry_is_kept_then_judged() {
     let mut w = W::new();
     w.g.done.insert(S, 0);
     w.g.unsettled.insert(S, ());
@@ -2696,7 +2696,7 @@ fn an_unjudgeable_entry_is_kept_then_judged_spec_sync_judgement_1() {
 // bodies counted as a move: a node cut off from S's other holders, whose wait ends only at
 // `PASS_WAIT_MS`, then waits a pass more each time its bodies are read again.
 #[test]
-fn a_body_read_again_unchanged_holds_back_no_log_spec_sync_judgement_3() {
+fn a_body_read_again_unchanged_holds_back_no_log() {
     let mut w = W::new();
     w.g.first_syncing.insert(S, ());
     w.g.done.insert(S, 0);
@@ -2724,7 +2724,7 @@ fn a_body_read_again_unchanged_holds_back_no_log_spec_sync_judgement_3() {
 // a record blob of the records it has learned so far, which loses to its source's once the rest
 // arrive.
 #[test]
-fn a_record_blob_waits_a_pass_after_the_records_last_moved_spec_sync_judgement_3() {
+fn a_record_blob_waits_a_pass_after_the_records_last_moved() {
     let mut w = W::new();
     let (r1, r2) = (osis_base::Tid::from_bytes([1; 15]), osis_base::Tid::from_bytes([2; 15]));
     w.g.first_syncing.insert(S, ());
@@ -2750,7 +2750,7 @@ fn a_record_blob_waits_a_pass_after_the_records_last_moved_spec_sync_judgement_3
 // with nothing the record blobs read moving then. The pass wanted is one begun after 7.
 // Fails with the places read outside the record blobs' value: it keeps waiting from 5.
 #[test]
-fn a_records_move_dated_late_moves_the_record_blobs_wait_spec_sync_judgement_3() {
+fn a_records_move_dated_late_moves_the_record_blobs_wait() {
     let mut w = W::new();
     let (r1, r2) = (osis_base::Tid::from_bytes([1; 15]), osis_base::Tid::from_bytes([2; 15]));
     w.g.first_syncing.insert(S, ());
@@ -2770,7 +2770,7 @@ fn a_records_move_dated_late_moves_the_record_blobs_wait_spec_sync_judgement_3()
 // settled and a pass ended, then a later arrival puts it under S), the entry left untombed, so
 // the node logs the body again under S once S carries it.
 #[test]
-fn an_entry_judged_outside_then_listed_is_held_again_spec_sync_judgement_2() {
+fn an_entry_judged_outside_then_listed_is_held_again() {
     let mut w = W::new();
     w.g.done.insert(S, 0);
     let c = cid(42);
@@ -2787,7 +2787,7 @@ fn an_entry_judged_outside_then_listed_is_held_again_spec_sync_judgement_2() {
 // spec/sync-judgement.md §2: one pulled entry outside S costs the same judgements whatever else is
 // held (n and 10n bodies under S).
 #[test]
-fn a_pulled_entry_outside_s_costs_the_same_at_n_and_10n_spec_sync_judgement_2() {
+fn a_pulled_entry_outside_s_costs_the_same_at_n_and_10n() {
     let mut costs = Vec::new();
     for n in [20u8, 200] {
         let mut w = W::new();
@@ -2814,7 +2814,7 @@ fn a_pulled_entry_outside_s_costs_the_same_at_n_and_10n_spec_sync_judgement_2() 
 // unit moving decides nothing under S, so S's wait stands (a commit on k things moving one body
 // judges that one again, not k): a pass begun after the entry came and before the move ends it.
 #[test]
-fn a_move_of_another_units_body_leaves_the_wait_spec_sync_judgement_2() {
+fn a_move_of_another_units_body_leaves_the_wait() {
     let mut w = W::new();
     w.g.done.insert(S, 0);
     let c = cid(43);
@@ -2887,7 +2887,7 @@ fn starts(n: usize) -> Vec<Start> {
 // the session left unlogged; it commits the same at n and 10n things shared with a reader and a
 // node keeping them unread; a start with nothing new after it commits nothing.
 #[test]
-fn a_start_after_a_session_finds_nothing_owed_at_n_and_10n_spec_sync_judgement_3() {
+fn a_start_after_a_session_finds_nothing_owed_at_n_and_10n() {
     let (a, b) = (starts(1), starts(10));
     for (i, (_, new, _)) in a.iter().chain(&b).enumerate() {
         assert!(new.is_empty(), "node {}: bodies a start logged that the session did not: {new:?}", i % 3);
@@ -2908,7 +2908,7 @@ fn a_start_after_a_session_finds_nothing_owed_at_n_and_10n_spec_sync_judgement_3
 // copy is logged in its place, and the old copy is deleted at K only once K holds another entry
 // of it (never neither there).
 #[test]
-fn a_copy_holding_no_named_delta_leaves_for_a_header_copy_spec_sync_judgement_2() {
+fn a_copy_holding_no_named_delta_leaves_for_a_header_copy() {
     let mut w = W::new();
     w.g.done.insert(S, 0);
     let c = cid(44);

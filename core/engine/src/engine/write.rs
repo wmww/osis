@@ -588,7 +588,7 @@ fn through(core: &Core, node: Tid, records: Records<'_>, m: Tid, need: Need, ts:
 
 #[cfg(test)]
 thread_local! {
-    /// Lib tests (`apply::tests_validity::split_and_clear_forms_apply_alike_spec_wire_4`): every
+    /// Lib tests (`apply::tests_validity::split_and_clear_forms_apply_alike`): every
     /// commit writing two things or more states the split form, so a suite checks it behaves as the
     /// clear form for the same write. No build outside the lib's tests has it.
     pub(crate) static FORCE_SPLIT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };

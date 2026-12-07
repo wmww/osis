@@ -1,5 +1,5 @@
 # Some edits of long texts still cost a whole placement pass
-> Summary: Most edits of a long text or list join and place in proportion to the edit (osis-crdt `small_joins_follow_cached_placement_spec_6`), but a set of cases still fall back to a whole placement pass (O(n)), and a received delete of the whole sequence costs O(n) by nature.
+> Summary: Most edits of a long text or list join and place in proportion to the edit (osis-crdt `small_joins_follow_cached_placement`), but a set of cases still fall back to a whole placement pass (O(n)), and a received delete of the whole sequence costs O(n) by nature.
 > Priority: low
 > Tags: performance, crdt
 

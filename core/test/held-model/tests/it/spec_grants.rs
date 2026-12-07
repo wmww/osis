@@ -26,7 +26,7 @@ fn base() -> (World, [usize; 4]) {
 /// nowhere). 27 more of each are 27 more copies; every property holds. A non-admin's junk alike
 /// (`spec_evidence::f11_*`).
 #[test]
-fn every_grant_write_on_a_used_grant_is_a_copy_spec_permissions_4() {
+fn every_grant_write_on_a_used_grant_is_a_copy() {
     let copies = |n: u32, write: &dyn Fn(&mut World, [usize; 4], u32)| {
         let (mut w, nodes) = base();
         w.write(nodes[0], |p| p.push(X, 1, &[], A, paths::Kind::set(K, Role::Write).may_grant()));
@@ -75,7 +75,7 @@ fn cost_copies_follow_role_churn_on_used_grants_never_writes() {
 /// write invalid, as the node holding everything. The control (C's own parts alone) leaves D's
 /// reader with C waiting, and K's write valid there (P1).
 #[test]
-fn f9_a_removal_of_two_holders_waits_for_each_creation_spec_permissions_2() {
+fn f9_a_removal_of_two_holders_waits_for_each_creation() {
     let (mut w, [x, _, _, _]) = base();
     let kn = w.node(true, &[A]);
     let g = w.write(x, |p| p.grant(X, 1, &[], A, Q, Role::Read, &[]));
@@ -93,7 +93,7 @@ fn f9_a_removal_of_two_holders_waits_for_each_creation_spec_permissions_2() {
 /// second removal finds no grant in force: it resets an entry of its own (none named), as does a
 /// removal of a holder never granted and of a record grant.
 #[test]
-fn a_reset_names_the_entry_its_writers_walk_has_in_force_spec_permissions_2() {
+fn a_reset_names_the_entry_its_writers_walk_has_in_force() {
     let (mut w, [x, _, k, _]) = base();
     let g1 = w.write(x, |p| p.grant(X, 1, &[], A, Q, Role::Read, &[]));
     let g2 = w.write(x, |p| p.grant(X, 2, &[], A, Q, Role::Write, &[]));
@@ -111,7 +111,7 @@ fn a_reset_names_the_entry_its_writers_walk_has_in_force_spec_permissions_2() {
 /// key hop, so D's reader holds the key's grant as a copy beside it and judges Q's write as the
 /// node holding everything does (finding 42).
 #[test]
-fn f42_the_grant_writes_on_a_writes_key_hop_are_evidence_spec_permissions_4() {
+fn f42_the_grant_writes_on_a_writes_key_hop_are_evidence() {
     const KEY: Thing = paths::KEYS | 0x40;
     let (mut w, [x, _, _, q]) = base();
     let grant = w.write(x, |p| p.grant(X, 2, &[], A, KEY, Role::Admin, &[]));
@@ -130,7 +130,7 @@ fn f42_the_grant_writes_on_a_writes_key_hop_are_evidence_spec_permissions_4() {
 /// resting on it, pend (judged on missing evidence, never invalid for it); with X's grant both are
 /// valid.
 #[test]
-fn f43_a_key_hop_no_write_puts_pends_until_one_is_held_spec_commits_4() {
+fn f43_a_key_hop_no_write_puts_pends_until_one_is_held() {
     use held_model::evidence::Verdict::{Pending, Valid};
     const KEY: Thing = paths::KEYS | 0x40;
     let (mut w, [x, _, _, q]) = base();
@@ -150,7 +150,7 @@ fn f43_a_key_hop_no_write_puts_pends_until_one_is_held_spec_commits_4() {
 /// not, X's grant to K, ordered before both, being evidence. A grant ordered after a part is none:
 /// K's write before X's grant to Q pends.
 #[test]
-fn a_write_that_pends_stalls_no_later_part_spec_commits_4() {
+fn a_write_that_pends_stalls_no_later_part() {
     let (mut w, [x, _, k, q]) = base();
     let forged = w.write(q, |p| p.grant(Q, 3, &[], A, K, Role::Admin, &[]));
     let honest = w.write(k, |p| p.content(K, 4, &[], A));

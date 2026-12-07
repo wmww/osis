@@ -42,7 +42,7 @@ fn granted() -> (LocalPeer, Tid, SignKey) {
 // write on T names that key and holds its role by the grant alone (peer 1's node reads T only);
 // the grant reads back as T's `signers.0` beside T's roster
 #[test]
-fn a_key_granted_on_a_thing_signs_as_it_spec_permissions_1() {
+fn a_key_granted_on_a_thing_signs_as_it() {
     let (mut lp, t, k) = granted();
     let c = write_as(&mut lp, t, "by key");
     let h = lp.peers[1].engine.header(&c).unwrap();
@@ -59,7 +59,7 @@ fn a_key_granted_on_a_thing_signs_as_it_spec_permissions_1() {
 // frontier naming what its writer received; a commit the key signed as T that the removal did not
 // list falls, one it listed stands
 #[test]
-fn a_keys_removed_grant_holds_up_only_what_its_remover_received_spec_permissions_2() {
+fn a_keys_removed_grant_holds_up_only_what_its_remover_received() {
     let (mut lp, t, k) = granted();
     write_as(&mut lp, t, "seen");
     lp.advance(1000);
@@ -82,7 +82,7 @@ fn a_keys_removed_grant_holds_up_only_what_its_remover_received_spec_permissions
 
 // spec/permissions.md §1 Key hop: the key hop gives what its grant gives and no more
 #[test]
-fn a_key_granted_read_writes_nothing_spec_permissions_1() {
+fn a_key_granted_read_writes_nothing() {
     let (mut lp, ps) = people(2);
     let t = thing_of(&mut lp, 0, ps[0]);
     lp.peers[0].engine.grant(&t, &ps[1], &grant_of(Role::Read)).unwrap();
@@ -105,7 +105,7 @@ fn a_key_granted_read_writes_nothing_spec_permissions_1() {
 // spec/permissions.md §2 Key grants: a key's grant is written by T's admins alone; a reader of T
 // may not grant a key on it
 #[test]
-fn only_an_admin_grants_a_key_spec_permissions_2() {
+fn only_an_admin_grants_a_key() {
     let (mut lp, t, k) = granted();
     let other = SignKey([9; 32]);
     let e = lp.peers[1].engine.grant_key(&t, &other, Some(&grant_of(Role::Read)));
@@ -119,7 +119,7 @@ fn only_an_admin_grants_a_key_spec_permissions_2() {
 // its signature verified with. A copy of a key-signed commit naming another key granted on T (one
 // holding admin there) carries a signature that key never made: refused whole
 #[test]
-fn a_header_naming_a_key_it_was_not_signed_by_is_refused_spec_wire_4() {
+fn a_header_naming_a_key_it_was_not_signed_by_is_refused() {
     let (mut lp, t, k) = granted();
     let admin_key = SignKey([7; 32]);
     lp.peers[0].engine.grant_key(&t, &admin_key, Some(&grant_of(Role::Admin))).unwrap();
@@ -139,7 +139,7 @@ fn a_header_naming_a_key_it_was_not_signed_by_is_refused_spec_wire_4() {
 // spec/data-model.md §9 `signers.0`: a key grant carrying a `floor` (or `retain`, or `until` 0)
 // is bad by itself; a reader applies none of it
 #[test]
-fn a_key_grant_holding_a_floor_grants_nothing_spec_data_model_9() {
+fn a_key_grant_holding_a_floor_grants_nothing() {
     let (mut lp, ps) = people(2);
     let t = thing_of(&mut lp, 0, ps[0]);
     lp.peers[0].engine.grant(&t, &ps[1], &grant_of(Role::Read)).unwrap();
@@ -164,7 +164,7 @@ fn a_key_grant_holding_a_floor_grants_nothing_spec_data_model_9() {
 // commit wherever it is held, here a unit whose unit is D alone (D minted with T as admin, written
 // as T by the key, so T's grant to the key is outside the unit)
 #[test]
-fn a_key_hops_grant_is_evidence_of_what_the_key_signs_spec_permissions_4() {
+fn a_key_hops_grant_is_evidence_of_what_the_key_signs() {
     use osis_engine::evidence::Reason;
     let (mut lp, ps) = people(2);
     let t = actor_of(&mut lp, 0, ps[0]);

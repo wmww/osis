@@ -31,7 +31,7 @@ proptest! {
     /// §5.7 undelete: random deleted chars undeleted with their content reach a node that only
     /// holds the snapshot (deleted chars not carried) and read the same there.
     #[test]
-    fn random_undelete_spec_5_7(seed in any::<u64>()) {
+    fn random_undelete(seed in any::<u64>()) {
         let mut r = crate::testutil::rng(seed | 1);
         let commits = history_with(&mut r, &[Ty::Text], vec![MSource::session(1, 0), MSource::session(2, 0)], 6);
         let mut full = Fragment::default();
@@ -64,7 +64,7 @@ proptest! {
     /// elements own (`holds_owned` answers as `writes`, spec/commits.md §5), `Derived` dots
     /// included (random histories, every uniform stretch coalesced).
     #[test]
-    fn ranges_act_like_their_elements_spec_6(seed in any::<u64>()) {
+    fn ranges_act_like_their_elements(seed in any::<u64>()) {
         let mut r = crate::testutil::rng(seed | 1);
         // text slots: embedded chars (`Derived` dots) beside range records
         let types: &[Ty] = if seed % 2 == 0 { &[Ty::Text, struct_list()] } else { &[Ty::Register, Ty::Text] };
@@ -106,7 +106,7 @@ proptest! {
 /// §6.2: cycle breaking is linear. Adversarial graph: a chain of 20,000 plus 20,000 mutual-`cur`
 /// pairs whose `prev` is the chain's tail (each victim's new edge walks into the chain).
 #[test]
-fn cycle_breaking_is_linear_spec_6_2() {
+fn cycle_breaking_is_linear() {
     let (len, k) = (20_000u64, 20_000u64);
     let mut elems = chain(len);
     let a = node(1);
@@ -278,7 +278,7 @@ pub(crate) fn snapshot_then_edit(mut r: crate::testutil::SeedRng, upgraded: bool
 
 /// §6 (a deterministic function of state), `seq_lin`: writes splitting a range record of a
 /// snapshot-bootstrapped text, or anchoring inside one, are followed by the cached placement, not
-/// rebuilt (each kind of split alone: `ranges_split_where_writes_land_spec_6`). §6.1, §7
+/// rebuilt (each kind of split alone: `ranges_split_where_writes_land`). §6.1, §7
 /// (embedding), `seq_lin`: writes on embedded characters (`Derived` dots) of an upgraded text, and
 /// inserts anchored at them, are followed too. §6, §8 (pages are joined independently),
 /// `seq_place`: a placement held in part (a node's stored one: blocks and dot-map chunks loaded on
@@ -286,7 +286,7 @@ pub(crate) fn snapshot_then_edit(mut r: crate::testutil::SeedRng, upgraded: bool
 /// follows, and what it writes back reads as a whole pass. Histories plain and upgraded in turn
 /// until both rare kinds (splits, `Derived` dots) were met a few times.
 #[test]
-fn snapshot_edits_follow_cache_spec_6() {
+fn snapshot_edits_follow_cache() {
     let mut t = Follows::default();
     let mut runs = 0;
     while (t.split < 3 || t.derived < 3) && runs < 60 {
@@ -338,7 +338,7 @@ fn text_slot(f: &MFrag) -> MFrag {
 /// may send) shows nothing there, as on a node with the full history, and the state re-encodes
 /// and decodes.
 #[test]
-fn bootstrapped_undelete_of_embedded_char_spec_4_6() {
+fn bootstrapped_undelete_of_embedded_char() {
     use crdt_model::value::Value as MValue;
     let mut m = None;
     mapply(&mut m, mops::create(&mut mw(1, 50), &Ty::Text, &MValue::Str("xy".into())));
@@ -377,7 +377,7 @@ fn bootstrapped_undelete_of_embedded_char_spec_4_6() {
 /// follow. Every seed joins on slots.
 #[test]
 #[ignore = "property"]
-fn slots_join_follows_cache_plain_spec_7() {
+fn slots_join_follows_cache_plain() {
     use crdt_model::value::Value as MValue;
     // whether the join followed the cached placement: no whole pass, still cached
     let put = |d: MFrag, m: &mut Option<MFrag>, ours: &mut Fragment| {
@@ -394,7 +394,7 @@ fn slots_join_follows_cache_plain_spec_7() {
         assert_eq!(ours.read(), m.as_ref().and_then(|x| x.read()).map(|v| crate::testutil::value(&v)));
         followed
     };
-    let out = crate::testutil::crdt_seeds("tests_seq::slots_join_follows_cache_plain_spec_7", 0..6, |seed| {
+    let out = crate::testutil::crdt_seeds("tests_seq::slots_join_follows_cache_plain", 0..6, |seed| {
         let (mut joins, mut kept) = (0, 0);
         let mut r = crate::testutil::fixed(2 * seed + 1);
         let (mut m, mut ours) = (None, Fragment::default());
@@ -452,7 +452,7 @@ fn accepts(f: Value, cx: &DeltaCtx) -> Fragment {
 
 /// §3.2 Run: creations, flag writes, position writes and undeletes carrying their chars decode.
 #[test]
-fn accepts_valid_runs_spec_3_2() {
+fn accepts_valid_runs() {
     let f = accepts(text_with(vec![run(i(3), 3, created(3), s("abc"), vec![], vec![])]), &wcx());
     assert_eq!(f.read(), Some(s("abc")));
     // a flag write on earlier elements, a position write, an undelete carrying its chars
@@ -466,7 +466,7 @@ fn accepts_valid_runs_spec_3_2() {
 /// §3.3 rule 7: every malformed run is bad input; where a rule has a bound (`MAX_DELTA_BARE`, a
 /// segment's source, `Derived` creations) the run just inside it decodes.
 #[test]
-fn rejects_bad_runs_spec_3_3() {
+fn rejects_bad_runs() {
     let bad = |f: Value| rejects(&delta(vec![], vec![], f), &wcx(), ErrorClass::BadInput);
     // n = 0 and n > 2^16
     bad(text_with(vec![run(i(1), 0, l(vec![]), l(vec![]), vec![], vec![l(vec![i(0), i(0), i(0), Value::Bool(true)])])]));
@@ -697,7 +697,7 @@ fn unknown_anchor_spec_example() {
 
 /// §8: a text with many runs pages and re-joins to itself.
 #[test]
-fn text_pages_spec_8() {
+fn text_pages() {
     use crate::page::{MemoryPages, PageParams};
     let params = PageParams { target: 2000, cut: osis_base::ChunkParams { min: 128, max: 1024, mask_bits: 6 }, fanout: 8, ..PageParams::FORMAT };
     let text: String = (0..1500).map(|k| (b'a' + (k % 26) as u8) as char).collect();
@@ -777,7 +777,7 @@ fn alike(a: &Fragment, b: &Fragment) {
 /// bytes and decodes to one record, not one per element. A reset text holds no record, and a run
 /// carrying no write (`[Dot, n, [], [], [], []]`) is rejected in a snapshot too (§3.3 rule 7).
 #[test]
-fn snapshot_runs_decode_to_ranges_spec_3_2() {
+fn snapshot_runs_decode_to_ranges() {
     let reset = joined(&long_text(crate::MAX_RUN - 1), &seq_of(BTreeMap::new(), Some(st(2, 2, 1))));
     assert_eq!(records(&reset), 0, "a reset leaves no record");
     let deleted = deleted_text();
@@ -807,7 +807,7 @@ fn snapshot_runs_decode_to_ranges_spec_3_2() {
 /// give the same state, read and order as the per-element state; the cached placement follows
 /// each split (`seq_lin`: no whole pass), the reset aside.
 #[test]
-fn ranges_split_where_writes_land_spec_6() {
+fn ranges_split_where_writes_land() {
     let ranged = via_snapshot(&deleted_text());
     assert_eq!(records(&ranged), 1);
     let flat = expanded(&ranged);
@@ -853,7 +853,7 @@ fn apply_op(f: &Fragment, op: crate::ops::Op) -> (Fragment, Fragment) {
 /// their anchors' dots, so moving a selection of them moves each; a state from a snapshot and one
 /// built element by element give the same writes and read.
 #[test]
-fn move_over_virtual_anchors_spec_5_7() {
+fn move_over_virtual_anchors() {
     let mut elems = chain(5);
     for (k, c) in "hello".chars().enumerate() {
         elems.get_mut(&Dot::new(node(1), k as u64 + 1)).unwrap().content = SeqContent::Char(c);
@@ -873,7 +873,7 @@ fn move_over_virtual_anchors_spec_5_7() {
 /// §6.1 sibling order: two children of one anchor whose chosen position writes carry one sibling
 /// key (copies of one write, §4.1) go by dot ascending, whichever arrived first.
 #[test]
-fn equal_sibling_keys_go_by_dot_spec_6_1() {
+fn equal_sibling_keys_go_by_dot() {
     let key = st(3, 9, 1);
     let el = |b: u8, c: char| {
         let d = Dot::new(node(b), 1);
@@ -904,7 +904,7 @@ fn derived_dot() -> Dot {
 /// §2.2, §7: a `Derived(S, 5)` record sorts between `(S, 5)` and `(S, 6)`: joining one splits a
 /// range of `S` there (`split_at`), and a range delta over it is cut there (`join_elems`).
 #[test]
-fn derived_keys_split_ranges_spec_7() {
+fn derived_keys_split_ranges() {
     let (mut a, mut b) = flagged_ten();
     let emb = one(derived_dot(), char_at(derived_dot(), 4, Anchor::Head, 'q'));
     let flag = one(Dot::new(node(2), 1), SeqElem { deleted: Some((st(5, 5, 1), true)), span: 10, ..SeqElem::bare() });
@@ -921,7 +921,7 @@ fn derived_keys_split_ranges_spec_7() {
 /// virtual anchor between `(S, 5)` and `(S, 6)` on END; a range of `S` places around it like
 /// its elements do (hidden order included).
 #[test]
-fn virtual_derived_anchor_inside_range_spec_6_1() {
+fn virtual_derived_anchor_inside_range() {
     let (mut a, mut b) = flagged_ten();
     let y = one(Dot::new(node(3), 1), char_at(Dot::new(node(3), 1), 4, Anchor::Dot(derived_dot()), 'y'));
     let z = one(Dot::new(node(3), 2), char_at(Dot::new(node(3), 2), 4, Anchor::Dot(Dot::new(node(2), 10)), 'z'));
@@ -940,7 +940,7 @@ fn virtual_derived_anchor_inside_range_spec_6_1() {
 /// §6.2: a creation chain whose first element anchors inside its own run is a cycle; as one
 /// range record it breaks like its elements.
 #[test]
-fn chain_anchored_into_itself_spec_6_2() {
+fn chain_anchored_into_itself() {
     let s0 = st(1, 1, 1);
     let at = Anchor::Dot(Dot::new(node(1), 3));
     let e = SeqElem { created: Some((s0.clone(), at.clone())), pos: vec![(s0, at, None)], deleted: Some((st(2, 2, 1), true)), span: 5, ..SeqElem::bare() };
@@ -952,7 +952,7 @@ fn chain_anchored_into_itself_spec_6_2() {
 // spec/crdt.md §6.2: a received insert anchored at its own dot is a cycle of one, demoted to END
 // and shown there; the cached placement used to hide it (fuzz: seq_follow).
 #[test]
-fn self_anchored_insert_placed_spec_6_2() {
+fn self_anchored_insert_placed() {
     use crate::fuzzing::{seq_follow_cx, seq_follow_state};
     let hex = "002700845001010101010101010101010101010101808084098080818601028201818200026261628080";
     let data: Vec<u8> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
@@ -970,7 +970,7 @@ fn self_anchored_insert_placed_spec_6_2() {
 /// records, stored and loaded in part, lists its dot map's first chunk, so a join's misses name
 /// only chunks the stored form holds (the whole map had none; fuzz: seq_ops).
 #[test]
-fn empty_placement_held_in_part_follows_spec_6() {
+fn empty_placement_held_in_part_follows() {
     let (Fragment::Seq(d), _) = apply_op(&Fragment::default(), crate::ops::Op::Insert { at: 0, items: vec![s("ab")] }) else { panic!("a text delta") };
     let empty = Seq::empty(true);
     assert!(Pager::new(&empty, 1).whole.chunk(None).is_some(), "the first chunk is stored");
@@ -982,7 +982,7 @@ fn empty_placement_held_in_part_follows_spec_6() {
 /// Z) and Y onto p, Y first, where X's writes after the join name p with a key below K (`second`:
 /// a forged copy of X's chosen write, or an undo's restoring write): X sits by K until re-placed.
 #[test]
-fn moved_row_keeps_key_spec_6_1() {
+fn moved_row_keeps_key() {
     type Pos = Vec<(Stamp, Anchor, Option<Stamp>)>;
     let pa = Anchor::Dot(Dot::new(node(1), 1));
     let (c1, w5, w6) = (st(1, 1, 2), st(5, 3, 0), st(6, 3, 1));
@@ -1025,7 +1025,7 @@ fn joins_as_flat(base: Fragment, d: Fragment) {
 /// by one sibling key (X's write carries N's creation stamp as its key, as a forged copy may)
 /// orders them by dot, N's below X's, though N is placed first.
 #[test]
-fn equal_keys_in_one_delta_go_by_dot_spec_6_1() {
+fn equal_keys_in_one_delta_go_by_dot() {
     let (p, n, x) = (Dot::new(node(1), 1), Dot::new(node(2), 1), Dot::new(node(3), 1));
     let at_p = Anchor::Dot(p.clone());
     let base = seq_of(BTreeMap::from([(p.clone(), char_at(p, 1, Anchor::Head, 'p')), (x.clone(), char_at(x.clone(), 2, Anchor::Head, 'x'))]), None);
@@ -1040,7 +1040,7 @@ fn equal_keys_in_one_delta_go_by_dot_spec_6_1() {
 /// §4.2, §6, `seq_lin`: a range record over held records with a gap between them (elements
 /// the state lacks) is partly new: the placement places the new elements too.
 #[test]
-fn range_over_a_gap_places_the_gap_spec_6() {
+fn range_over_a_gap_places_the_gap() {
     let range = |c: u64, at: Anchor, span: u64| {
         let s = Stamp { ts: ts(1 << 16), dot: Dot::new(node(1), c) };
         SeqElem { created: Some((s.clone(), at.clone())), pos: vec![(s, at, None)], deleted: Some((st(2, 2, 1), true)), span, ..SeqElem::bare() }
@@ -1053,7 +1053,7 @@ fn range_over_a_gap_places_the_gap_spec_6() {
 /// §2.2, §7, `seq_lin`: a new `Derived(S, 5)` record splits a range of `S` there; the cached
 /// placement takes it as a whole pass does.
 #[test]
-fn derived_record_inside_a_range_places_spec_7() {
+fn derived_record_inside_a_range_places() {
     let d = Dot::new(crate::stamp::Source::derived(Dot::new(node(1), 5)).unwrap(), 1);
     let emb = one(d.clone(), char_at(d, 4, Anchor::Head, 'q'));
     let ten = joined(&long_text(10), &one(Dot::new(node(1), 1), SeqElem { deleted: Some((st(2, 2, 1), true)), span: 10, ..SeqElem::bare() }));
@@ -1091,7 +1091,7 @@ pub(crate) fn part_judges_as_whole(st: &Fragment, d: &Fragment, r: &mut crdt_mod
 /// range records of more than `MAX_RUN`) encode byte-identically with the model and round trip,
 /// and a reset above them all leaves nothing.
 #[test]
-fn long_runs_match_model_spec_3_3() {
+fn long_runs_match_model() {
     use crdt_model::stamp::{Dot as MDot, Stamp as MStamp};
     use crdt_model::state::{Anchor as MAnchor, Composite, SeqElem as MElem};
     let src = MSource::session(1, 0);
@@ -1129,7 +1129,7 @@ fn long_runs_match_model_spec_3_3() {
 /// §4.6, §4.7: an undelete's char is its own writer's value: un-merging the element's creator
 /// keeps it with the undelete (`holds_owned` still sees the record).
 #[test]
-fn unmerge_keeps_undelete_char_spec_4_7() {
+fn unmerge_keeps_undelete_char() {
     let flag = Stamp { ts: ts(9), dot: Dot { src: node(2), ctr: 1 } };
     let el = SeqElem { deleted: Some((flag.clone(), false)), undel: Some('x'), ..SeqElem::bare() };
     let mut f = one(Dot { src: node(1), ctr: 5 }, el);
@@ -1339,7 +1339,7 @@ mod valid_order {
 /// the creation; the record stays for the delete flag, which is node 2's live write, and holds
 /// none of node 1's.
 #[test]
-fn a_record_without_its_creation_holds_no_live_write_of_its_creator_spec_commits_5() {
+fn a_record_without_its_creation_holds_no_live_write_of_its_creator() {
     let d = Dot::new(node(1), 1);
     let mut f = one(d.clone(), char_at(d.clone(), 1, Anchor::Head, 'a'));
     f.join(one(d.clone(), SeqElem { deleted: Some((st(3, 2, 1), true)), ..SeqElem::bare() }));
@@ -1360,7 +1360,7 @@ fn a_record_without_its_creation_holds_no_live_write_of_its_creator_spec_commits
 /// is `Corrupt`). Each element of a three-element range, a text and a list, alone, in a struct
 /// and in a map entry.
 #[test]
-fn a_join_splitting_a_range_record_supersedes_at_its_reach_what_it_does_whole_spec_4_8() {
+fn a_join_splitting_a_range_record_supersedes_at_its_reach_what_it_does_whole() {
     use crdt_model::value::Value as MValue;
     let wrap = |how: usize, f: Fragment| match how {
         0 => f,
@@ -1405,7 +1405,7 @@ fn a_join_splitting_a_range_record_supersedes_at_its_reach_what_it_does_whole_sp
 /// another element of the same range record the wider reach after a split takes in: a range
 /// delete at t5, then its first element deleted again at t9, then its last at t12.
 #[test]
-fn each_element_of_a_split_range_record_dies_at_its_own_delete_spec_commits_5() {
+fn each_element_of_a_split_range_record_dies_at_its_own_delete() {
     use crdt_model::value::Value as MValue;
     let mut m0 = mops::create(&mut mw(1, 1), &Ty::Text, &MValue::Str("abc".into()));
     m0.prune(None);
@@ -1434,7 +1434,7 @@ fn each_element_of_a_split_range_record_dies_at_its_own_delete_spec_commits_5() 
 /// kills it, the creation superseding it though it wins nowhere (the delete beats it). Its death
 /// is dated by the creation, the earliest write held that supersedes it, never by the delete.
 #[test]
-fn a_move_below_its_creation_dies_at_the_creation_though_a_delete_beats_it_spec_4_8() {
+fn a_move_below_its_creation_dies_at_the_creation_though_a_delete_beats_it() {
     let d = Dot::new(node(1), 1);
     let mv = SeqElem { pos: vec![(st(5, 2, 1), Anchor::Head, None)], ..SeqElem::bare() };
     let state = one(d.clone(), mv);

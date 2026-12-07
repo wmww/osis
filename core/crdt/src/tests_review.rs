@@ -24,7 +24,7 @@ fn reg(s: Stamp, v: i64) -> Register {
 /// §7: a `Slots` that arrives without the register's embedding (a snapshot) is embedded on join,
 /// whatever the receiver held.
 #[test]
-fn unembedded_slots_are_embedded_spec_7() {
+fn unembedded_slots_are_embedded() {
     let c = st(20, 2, 1);
     let counter = Fragment::Bag(Bag {
         kind: BagKind::Counter,
@@ -73,7 +73,7 @@ impl View for OldKeys {
 /// §5.6, §9: a diff through a view that projects keys writes the stored (immutable) key, into
 /// every stored key the view merges.
 #[test]
-fn map_diff_keeps_stored_keys_spec_5_6() {
+fn map_diff_keeps_stored_keys() {
     let key = |b: i64| Value::Map([(Value::Int(1), Value::Int(1)), (Value::Int(2), Value::Int(b))].into_iter().collect());
     let short = Value::Map([(Value::Int(1), Value::Int(1))].into_iter().collect());
     let node = node(1);
@@ -91,7 +91,7 @@ fn map_diff_keeps_stored_keys_spec_5_6() {
 
 /// §4.6: redo (undo of an undo) of a counter contribution re-adds it.
 #[test]
-fn bag_redo_spec_4_6() {
+fn bag_redo() {
     let view = TyView(Ty::Counter);
     let node = node(1);
     let mut w = Writer::new(ts(10 << 16), node.clone(), 1);
@@ -136,7 +136,7 @@ fn element(i: i64) -> Value {
 }
 
 #[test]
-fn paging_rejections_spec_8() {
+fn paging_rejections() {
     let mut pages = MemoryPages::with_params(SMALL);
     let page = pages.put(&osis_base::encode(&Value::List(vec![element(1)]))).unwrap();
     // a paged array below the threshold
@@ -182,7 +182,7 @@ impl crate::page::PageSource for Counting<'_> {
 /// before its level's last at that page, a page reached twice (a diamond) at the second link to
 /// it, a right spine of single-link pages under a full left page at the left page's leaves.
 #[test]
-fn hostile_link_trees_are_bounded_by_their_pages_spec_8() {
+fn hostile_link_trees_are_bounded_by_their_pages() {
     let mut pages = MemoryPages::with_params(SMALL);
     let leaf = |pages: &mut MemoryPages, i: i64| pages.put(&osis_base::encode(&Value::List(vec![element(i)]))).unwrap();
     let link_page = |pages: &mut MemoryPages, ls: &[Link]| pages.put(&osis_base::encode(&Value::List(ls.iter().copied().map(Value::link).collect()))).unwrap();
@@ -242,7 +242,7 @@ fn hostile_link_trees_are_bounded_by_their_pages_spec_8() {
 /// refused that tree) is refused, not left waiting for pages nobody fetches; a decode-only read
 /// stops at the missing page.
 #[test]
-fn a_refused_page_past_a_missing_one_refuses_the_tree_spec_wire_6() {
+fn a_refused_page_past_a_missing_one_refuses_the_tree() {
     let mut pages = MemoryPages::with_params(SMALL);
     let missing = MemoryPages::with_params(SMALL).put(&osis_base::encode(&Value::List(vec![element(1)]))).unwrap();
     let a = pages.put(&osis_base::encode(&Value::List(vec![element(2)]))).unwrap();
@@ -259,7 +259,7 @@ fn a_refused_page_past_a_missing_one_refuses_the_tree_spec_wire_6() {
 
 /// A valid paged snapshot still decodes after the expansion limits.
 #[test]
-fn paging_limits_accept_valid_spec_8() {
+fn paging_limits_accept_valid() {
     let mut s = Fragment::default();
     for i in 0..400u64 {
         let mut w = Writer::new(ts(1 << 16), node(1), 1 + i);
@@ -276,7 +276,7 @@ fn paging_limits_accept_valid_spec_8() {
 /// first writes the value before it; redo steps forward again. Another writer's value in
 /// between stops the chain (the register no longer reads what the first write wrote).
 #[test]
-fn register_undo_chain_spec_4_6() {
+fn register_undo_chain() {
     let view = TyView(Ty::Register);
     let me = node(1);
     let write = |t: u64, n: u8, lo: u64, v: i64| {
@@ -331,7 +331,7 @@ fn register_undo_chain_spec_4_6() {
 /// is its own value, compared first, so equal payloads show one key), the greater char; a forged
 /// copy of another's write inside a snapshot (ephemeral security review M3) the greater value.
 #[test]
-fn same_stamp_copies_converge_spec_4_1() {
+fn same_stamp_copies_converge() {
     let src = node(3);
     let mk = |v: Value| create(&mut Writer::new(ts(1 << 16), src.clone(), 1), &AnyView, &v).unwrap();
     let m = |k: i64| Value::Map([(Value::Int(k), Value::Int(9))].into_iter().collect());
@@ -363,7 +363,7 @@ fn same_stamp_copies_converge_spec_4_1() {
 /// a map slot's entry creation keeps that creation for the join (the slot is not judged below
 /// the register's embedding while it holds a creation another body's content needs).
 #[test]
-fn slots_unmerge_keeps_slot_creation_spec_7() {
+fn slots_unmerge_keeps_slot_creation() {
     use crate::fragment::{Entry, Map};
     let (a, b) = (st(2, 1, 1), st(3, 2, 1));
     let k = Value::Str("k".into());
@@ -393,7 +393,7 @@ fn slots_unmerge_keeps_slot_creation_spec_7() {
 /// alike: the undelete's 'y', whatever creation char is held; a reset that prunes the lesser
 /// creation first changes nothing.
 #[test]
-fn forged_creation_ts_undelete_char_spec_5_7() {
+fn forged_creation_ts_undelete_char() {
     use crate::seq::{Anchor, Seq, SeqContent, SeqElem};
     let d = Dot::new(node(5), 1);
     let s1 = Stamp { ts: ts(1 << 16), dot: d.clone() };
@@ -420,7 +420,7 @@ fn forged_creation_ts_undelete_char_spec_5_7() {
 /// greater wins whole and the lesser is no position write, so a cycle through the element breaks
 /// alike at a node holding both and at one bootstrapped from a snapshot (which carries one).
 #[test]
-fn forged_creation_ts_snapshot_round_trip_spec_5_7() {
+fn forged_creation_ts_snapshot_round_trip() {
     use crate::seq::{Anchor, Seq, SeqContent, SeqElem};
     let n = |c: u64| Dot::new(node(5), c);
     let (x, y, z) = (n(1), n(2), n(3));
@@ -501,7 +501,7 @@ fn all_orders(parts: &[Fragment], want: Option<Value>) {
 /// keys with two values (an equivocating writer) is one write: its greater copy shows (§4.1), and a
 /// removal of either key removes it.
 #[test]
-fn map_removal_reaches_its_dot_spec_5_6() {
+fn map_removal_reaches_its_dot() {
     let (a, b) = (Value::Str("a".into()), Value::Str("b".into()));
     let map = |kv: &[(&Value, i64)]| Some(Value::Map(kv.iter().map(|(k, v)| ((*k).clone(), Value::Int(*v))).collect()));
     let c = st(1, 1, 1);
@@ -526,7 +526,7 @@ fn map_removal_reaches_its_dot_spec_5_6() {
 /// a run carrying `Content` chars without a `Creation` is rejected, and a record holding one in
 /// memory joins as if it held none: folded into a held creation it would read by arrival order.
 #[test]
-fn creationless_text_char_spec_5_7() {
+fn creationless_text_char() {
     use crate::seq::{Anchor, Seq, SeqContent, SeqElem};
     let d = Dot::new(node(5), 1);
     let s1 = Stamp { ts: ts(1 << 16), dot: d.clone() };
@@ -546,7 +546,7 @@ fn creationless_text_char_spec_5_7() {
 /// flag but not the creation read alike, whichever chars they dropped (§5.7 State). The honest
 /// order (the delete above the creation) reads as before: deleted, its char never carried.
 #[test]
-fn text_flag_below_creation_loses_spec_5_7() {
+fn text_flag_below_creation_loses() {
     use crate::seq::{Anchor, Seq, SeqContent, SeqElem};
     let text = |reset: Option<Stamp>, elems: Vec<(Dot, SeqElem)>| Fragment::Seq(Seq::new(true, Meta { reset, ..Meta::default() }, elems.into_iter().collect()));
     let check = |c: Stamp, del: Stamp, r: Stamp, want: &str| {
@@ -589,7 +589,7 @@ fn nested_rec(d: Dot, k: &Value, f: Fragment) -> Fragment {
 /// key under a dot nothing created, kept alive by a `W` alone)
 /// shows nothing.
 #[test]
-fn removed_entry_hides_newer_write_spec_5_6() {
+fn removed_entry_hides_newer_write() {
     let k = Value::Str("k".into());
     let c = st(1, 1, 1);
     let rm = st(3, 2, 1);
@@ -618,7 +618,7 @@ fn removed_entry_hides_newer_write_spec_5_6() {
 /// `[Dot, Ci, R, key, []]`, paged or not, stays through a join and a prune, counts toward `written`
 /// and reads as nothing. Its content rejoining finds the entry live.
 #[test]
-fn lone_creation_on_the_wire_spec_5_6() {
+fn lone_creation_on_the_wire() {
     let k = |i: u64| Value::Str(format!("key{i:05}"));
     let shells = |n: u64| {
         use crate::fragment::{Eid, Entry, Map};
@@ -646,7 +646,7 @@ fn lone_creation_on_the_wire_spec_5_6() {
 /// the delete wins again, at a node holding X's body (the creation's char) and one bootstrapped
 /// from a snapshot taken after the delete (a deleted char is never on the wire) alike.
 #[test]
-fn expired_undelete_hides_alike_spec_5_7() {
+fn expired_undelete_hides_alike() {
     use crate::seq::{Anchor, Seq, SeqContent, SeqElem};
     let (x, y, z) = (node(1), node(2), node(3));
     let c = Stamp { ts: ts(1), dot: Dot::new(x, 1) };
@@ -721,7 +721,7 @@ fn many_commits(n: u64) -> crate::Snapshot {
 /// Who writes the input: any writer of a snapshot of an aspect it may write; its pages come
 /// from whichever holder serves them.
 #[test]
-fn root_tables_page_and_the_root_stays_bounded_spec_8() {
+fn root_tables_page_and_the_root_stays_bounded() {
     let s = many_commits(1000);
     let mut pages = MemoryPages::with_params(SMALL);
     let root = encode_snapshot(&s, &scx(), Some(&mut pages)).unwrap();
@@ -746,7 +746,7 @@ fn root_tables_page_and_the_root_stays_bounded_spec_8() {
 /// §8 Absorbed: sorted by commit ID, each once: a table out of order, or naming one twice, is bad
 /// input, decoded or streamed.
 #[test]
-fn absorbed_sorted_each_once_spec_8() {
+fn absorbed_sorted_each_once() {
     let root = encode_snapshot(&many_commits(2), &scx(), None).unwrap();
     let Value::List(items) = osis_base::decode(&root, &osis_base::Limits::DEFAULT).unwrap() else { panic!() };
     let Value::List(absorbed) = &items[5] else { panic!() };
@@ -769,7 +769,7 @@ fn absorbed_sorted_each_once_spec_8() {
 /// §8, spec/wire.md §6: a root table pages by the rule element arrays do: one paged below the
 /// target, or one of its pages linked again by another table, is bad input.
 #[test]
-fn root_table_paging_rejections_spec_8() {
+fn root_table_paging_rejections() {
     let mut pages = MemoryPages::with_params(SMALL);
     let plain = snapshot_with(Value::List(vec![element(1)]));
     decode_snapshot(&plain, &scx(), &mut Interner::new(), Some(&mut pages)).unwrap();

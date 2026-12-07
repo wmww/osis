@@ -12,7 +12,7 @@ fn tid(n: u8) -> Tid {
 }
 
 #[test]
-fn fixed_lengths_and_unknown_cases_spec_wire_3() {
+fn fixed_lengths_and_unknown_cases() {
     // A KEM key of the wrong length is malformed.
     let short = Value::Enum(1, Some(Box::new(Value::Bytes(vec![0; 10]))));
     let e = KemKey::from_value(&short).unwrap_err();
@@ -45,7 +45,7 @@ fn fixed_lengths_and_unknown_cases_spec_wire_3() {
 }
 
 #[test]
-fn key_defaults_and_identity_spec_commits_5() {
+fn key_defaults_and_identity() {
     let m = ROLES.defaults();
     assert_eq!((m.purge_by, m.expires), (PurgeBy::Admin, None));
     for ak in ROLE_CLASS {

@@ -134,7 +134,7 @@ fn faults_replay_from_the_seed_and_script() {
 // spec/sync-streams.md §1 (Waits): a node's wall clock runs by its skew, its monotonic clock does
 // not: a wake asked 5 s ahead comes 5 s of the world's time later, whatever the skew.
 #[test]
-fn a_skewed_node_ticks_on_its_monotonic_clock_spec_sync_streams_1() {
+fn a_skewed_node_ticks_on_its_monotonic_clock() {
     for skew in [90_000i64, -90_000] {
         let mut w = two_nodes();
         w.skew(1, skew);

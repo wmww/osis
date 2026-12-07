@@ -3031,7 +3031,7 @@ impl Seen {
             ("a move of an earlier clock changing a state or a body", open.moved > 0 || open.clocked < 300),
             ("purged or expired deltas judged", open.judged[1] > 0),
             // most seeds of every emphasis reach it, no seed by construction (an order's early
-            // clock may park the write until its cover arrives): `live_body_dropped_as_covered_is_judged_spec_commits_5`
+            // clock may park the write until its cover arrives): `live_body_dropped_as_covered_is_judged`
             ("held-model judging a live body dropped as covered", open.model.reached.get("live drops judged").is_some_and(|n| *n > 0)),
             ("a reopen after every ingest", open.reopened > 0),
             ("an order with late parts", open.twins.2 > 0),
@@ -3879,7 +3879,7 @@ fn held_set_decides_exhaustive() {
 // gave 1's text creations (1's put not held); stripping them leaves no record of them, as at a
 // node that never joined the snapshot.
 #[test]
-fn seq_stripped_copies_leave_no_records_spec_crdt_4_6() {
+fn seq_stripped_copies_leave_no_records() {
     use Step::*;
     let h = vec![Nested { by: 1, other: 2, t: 0, k: 1, text: true, compact: true, also: false }, SetGrant { by: 0, t: 0, holder: 2, role: Some(Role::Read) }];
     let played = play(0, &h);
@@ -3899,7 +3899,7 @@ fn seq_stripped_copies_leave_no_records_spec_crdt_4_6() {
 // lists the snapshot and not the write. A node holding everything holds 2's write valid, by the
 // snapshot the removal's list names, in whichever order the three arrive.
 #[test]
-fn a_list_naming_a_snapshot_keeps_the_write_it_carries_spec_permissions_5_2() {
+fn a_list_naming_a_snapshot_keeps_the_write_it_carries() {
     use Step::*;
     let h = vec![Typed { by: 2, t: 0, op: 0, k: 0, v: 9 }, Compact { by: 2, t: 0, op: 0 }, Send { from: 2, to: 0, back: 0 }, Lower { by: 0, t: 0, holder: 2, at: u8::MAX, to_read: false }];
     let played = play(0, &h);
@@ -3918,7 +3918,7 @@ fn a_list_naming_a_snapshot_keeps_the_write_it_carries_spec_permissions_5_2() {
 // spec/crdt.md §4.8, spec/commits.md §5: a kept text's insert dies at its delete's `ts` whether
 // the delete is held after it or before it.
 #[test]
-fn seq_death_delete_first_spec_crdt_4_8() {
+fn seq_death_delete_first() {
     use Step::*;
     // on an empty text the first inserts (`fit`), the second deletes it
     let h = vec![Typed { by: 0, t: 0, op: 24, k: 0, v: 6 }, Typed { by: 0, t: 0, op: 24, k: 0, v: 9 }];
@@ -3933,7 +3933,7 @@ fn seq_death_delete_first_spec_crdt_4_8() {
 // spec/commits.md §4: not only hostile, not only chains: one commit on G and H, at a node lacking
 // H's creation record. Whichever part comes first, H's waits alone and G's applies.
 #[test]
-fn chainless_part_creation_missing_spec_commits_4() {
+fn chainless_part_creation_missing() {
     use Step::*;
     let h = vec![New { by: 0, admin: 0, write: true }, Two { by: 0, a: 0, b: 1, v: 7 }];
     let played = play(0, &h);
@@ -4026,7 +4026,7 @@ fn settling(mut played: Played, steps: &[Step]) -> Played {
 // round of the wake for things entering its node closure, each round applying commits pending
 // when the wake began: the rounds stay within that bound (`Engine::run`'s loop guard).
 #[test]
-fn wake_for_a_chain_entering_the_node_closure_stays_in_bound_spec_commits_4() {
+fn wake_for_a_chain_entering_the_node_closure_stays_in_bound() {
     use Step::*;
     let aim = |x: Step| Aim(Box::new(x));
     let h = settled(vec![aim(New { by: 0, admin: 5, write: false }), aim(RecordOnly { by: 0, admin: Some(0) }), aim(New { by: 0, admin: 2, write: false }), aim(New { by: 0, admin: 7, write: true })]);
@@ -4040,7 +4040,7 @@ fn wake_for_a_chain_entering_the_node_closure_stays_in_bound_spec_commits_4() {
 // and before its grant keeps it waiting (spec/commits.md §4 Unjudgeable: the lowering, ordered
 // after it, is no evidence) and reads it once the grant comes, never dropping it.
 #[test]
-fn settled_check_spares_aspects_no_writer_compacted_spec_commits_5() {
+fn settled_check_spares_aspects_no_writer_compacted() {
     use Step::*;
     let h = vec![Write { by: 1, t: 0, op: 0, k: 0, v: 1 }, Sync { from: 1, to: 0 }, Lower { by: 0, t: 0, holder: 1, at: 9, to_read: true }, Lower { by: 0, t: 0, holder: 2, at: 9, to_read: false }, Lower { by: 0, t: 0, holder: 0, at: 9, to_read: true }];
     let h = settled(h);
@@ -4074,7 +4074,7 @@ fn an_aimed_undo_commits_or_is_unaimed() {
 // compacts (its snapshot has no char for the `5`), 0 undoes the delete. Held, the snapshot and the
 // undelete: both orders read `v5`.
 #[test]
-fn undelete_with_snapshot_of_deleted_spec_crdt_5_7() {
+fn undelete_with_snapshot_of_deleted() {
     use Step::*;
     let tick = Advance { who: None, ms: 1 };
     let h = vec![Typed { by: 0, t: 0, op: 23, k: 0, v: 5 }, tick.clone(), Typed { by: 0, t: 0, op: 24, k: 0, v: 1 }, Sync { from: 0, to: 1 }, tick.clone(), Compact { by: 1, t: 0, op: 24 }, tick, Undo { by: 0, back: 0 }];
@@ -4089,7 +4089,7 @@ fn undelete_with_snapshot_of_deleted_spec_crdt_5_7() {
 // a kept register (kept after replaced, `base_setting`), X < Y < Z; X is
 // replaced at Y and Y at Z, delivered in order or Z first.
 #[test]
-fn replaced_alike_in_any_order_spec_commits_5() {
+fn replaced_alike_in_any_order() {
     use Step::*;
     let h: Vec<Step> = (0..3).flat_map(|by| [Write { by, t: 0, op: 16, k: 0, v: [1, 2, 4][by] }, Advance { who: None, ms: 1000 }]).collect();
     let played = play(0, &h);
@@ -4108,7 +4108,7 @@ fn replaced_alike_in_any_order_spec_commits_5() {
 // spec/commits.md §5: one body under purge on replace with two keys, one replaced: the other stays
 // read, as at the node keeping every body. The generator rarely reaches this.
 #[test]
-fn live_write_outlives_its_body_at_the_bound_spec_commits_5() {
+fn live_write_outlives_its_body_at_the_bound() {
     use Step::*;
     let w = |k, v| Aim(Box::new(Typed { by: 0, t: 0, op: 19, k, v }));
     check(0, &[w(0, 0), w(0, 1)], NAMED).unwrap();
@@ -4117,7 +4117,7 @@ fn live_write_outlives_its_body_at_the_bound_spec_commits_5() {
 // spec/crdt.md §4.7-4.8 (Revival): a purged register write is gone and supersedes nothing, so the
 // write before it dies at the next valid write, not at the purged one.
 #[test]
-fn register_death_skips_a_purged_killer_spec_crdt_4_8() {
+fn register_death_skips_a_purged_killer() {
     let mut lp = local_peer_off(1, 0, T0);
     let me = lp.peers[0].engine.tid();
     let mut m = Mutation::new();
@@ -4158,7 +4158,7 @@ fn register_death_skips_a_purged_killer_spec_crdt_4_8() {
 // delete after its latest undelete): a kept text inserted, deleted, the delete undone and the
 // text deleted again. The insert's body is replaced at the second delete.
 #[test]
-fn text_redelete_replaced_at_delete_after_undelete_spec_commits_5() {
+fn text_redelete_replaced_at_delete_after_undelete() {
     use Step::*;
     let tick = Advance { who: None, ms: 1 };
     let h = vec![Typed { by: 0, t: 0, op: 23, k: 0, v: 0 }, tick.clone(), Typed { by: 0, t: 0, op: 24, k: 0, v: 0 }, tick.clone(), Undo { by: 0, back: 0 }, tick, Typed { by: 0, t: 0, op: 24, k: 0, v: 0 }];
@@ -4179,7 +4179,7 @@ fn text_redelete_replaced_at_delete_after_undelete_spec_commits_5() {
 // put's field dead at C's write while holding the snapshot, which never carried it: the snapshot
 // is not replaced (was: credited from its frontier, taken after the put and before the date).
 #[test]
-fn snapshot_after_late_dated_death_not_credited_spec_commits_5() {
+fn snapshot_after_late_dated_death_not_credited() {
     use Step::*;
     let tick = Advance { who: None, ms: 1 };
     // the map kept for D after replaced (the thing's setting); k1 stays
@@ -4205,7 +4205,7 @@ fn snapshot_after_late_dated_death_not_credited_spec_commits_5() {
 // B's lowering, which makes it invalid; the snapshot dropped there leaves the snapshot indexes
 // until a copy arrives again and joins.
 #[test]
-fn snapshot_dropped_before_flip_joins_again_spec_commits_5() {
+fn snapshot_dropped_before_flip_joins_again() {
     use Step::*;
     let h = vec![Write { by: 0, t: 3, op: 18, k: 0, v: 2 }, Compact { by: 0, t: 4, op: 18 }, SetGrant { by: 0, t: 6, holder: 1, role: Some(Role::Admin) }, Write { by: 1, t: 7, op: 15, k: 2, v: 7 }, Nested { by: 0, other: 2, t: 4, k: 0, text: false, compact: true, also: true }, Lower { by: 0, t: 0, holder: 1, at: 4, to_read: false }, SetGrant { by: 2, t: 2, holder: 2, role: Some(Role::Admin) }, Write { by: 2, t: 4, op: 0, k: 1, v: 8 }, Lower { by: 0, t: 4, holder: 2, at: 1, to_read: true }, Write { by: 1, t: 0, op: 18, k: 2, v: 5 }];
     let played = play(0, &h);
@@ -4229,7 +4229,7 @@ fn snapshot_dropped_before_flip_joins_again_spec_commits_5() {
 // dropped (keeping its frontiers); with the lowering first, it stays. A drop before a flip,
 // though the invalid killer is stamped before the snapshot (`flip` counts such killers).
 #[test]
-fn snapshot_dropped_by_earlier_stamped_kill_joins_again_spec_commits_5() {
+fn snapshot_dropped_by_earlier_stamped_kill_joins_again() {
     use Step::*;
     let h = vec![Write { by: 1, t: 1, op: 19, k: 0, v: 1 }, Sync { from: 1, to: 0 }, Compact { by: 1, t: 4, op: 0 }, Undo { by: 1, back: 1 }, Advance { who: None, ms: 6766743 }, Compact { by: 0, t: 0, op: 20 }, Lower { by: 0, t: 6, holder: 1, at: 1, to_read: false }];
     let played = play(0, &h);
@@ -4244,7 +4244,7 @@ fn snapshot_dropped_by_earlier_stamped_kill_joins_again_spec_commits_5() {
 // superseded it and is un-merged changes nothing of that: the older write the cover never held
 // reads in either order of the lowering and the rest.
 #[test]
-fn purged_covered_write_reads_alike_through_unmerge_spec_crdt_4_6() {
+fn purged_covered_write_reads_alike_through_unmerge() {
     let mut lp = local_peer_off(3, 0, T0);
     lp.sync_all().unwrap();
     let ids: Vec<Tid> = (0..3).map(|i| lp.peers[i].engine.tid()).collect();
@@ -4334,7 +4334,7 @@ fn purged_covered_write_reads_alike_through_unmerge_spec_crdt_4_6() {
 // as covered is gone from the coverer's copies; when the coverer turns invalid nothing of it comes
 // back: "old", which it replaced, reads alike at once, after a rebuild and after a restart.
 #[test]
-fn purged_covered_write_stays_gone_when_its_cover_falls_spec_perm_5_2() {
+fn purged_covered_write_stays_gone_when_its_cover_falls() {
     let mut lp = local_peer_off(3, 0, T0);
     lp.sync_all().unwrap();
     let ids: Vec<Tid> = (0..3).map(|i| lp.peers[i].engine.tid()).collect();
@@ -4407,7 +4407,7 @@ fn purged_covered_write_stays_gone_when_its_cover_falls_spec_perm_5_2() {
 // rest of its commit (dropped at expiry while missing), reads as the whole commit does: gone, so
 // "old" reads.
 #[test]
-fn expired_late_part_reads_alike_spec_crdt_4_7() {
+fn expired_late_part_reads_alike() {
     let mut lp = local_peer_off(2, 0, T0);
     lp.sync_all().unwrap();
     let ids: Vec<Tid> = (0..2).map(|i| lp.peers[i].engine.tid()).collect();
@@ -4460,7 +4460,7 @@ fn expired_late_part_reads_alike_spec_crdt_4_7() {
 // author removed) its copies go though their own delta is held, so the
 // state is the keyed record alone, as when the snapshot was invalid on arrival.
 #[test]
-fn invalid_snapshot_key_erased_copies_go_spec_permissions_5_2() {
+fn invalid_snapshot_key_erased_copies_go() {
     use Step::*;
     let old = |x: Step| Old(Box::new(x));
     let h = vec![Lower { by: 0, t: 0, holder: 2, at: 3, to_read: true }, Lower { by: 2, t: 3, holder: 2, at: 0, to_read: false }, Write { by: 1, t: 3, op: 28, k: 1, v: 0 }, Sync { from: 1, to: 0 }, old(Nested { by: 0, other: 1, t: 0, k: 1, text: false, compact: true, also: true }), Compact { by: 1, t: 4, op: 5 }, old(Write { by: 0, t: 2, op: 7, k: 1, v: 9 }), old(Nested { by: 0, other: 2, t: 7, k: 2, text: false, compact: true, also: true }), SetGrant { by: 0, t: 4, holder: 2, role: Some(Role::Write) }, old(Write { by: 0, t: 3, op: 1, k: 0, v: 4 }), SetGrant { by: 0, t: 7, holder: 1, role: Some(Role::Write) }, old(Write { by: 0, t: 7, op: 5, k: 2, v: 3 }), SetGrant { by: 0, t: 0, holder: 1, role: None }];
@@ -4483,7 +4483,7 @@ fn invalid_snapshot_key_erased_copies_go_spec_permissions_5_2() {
 // that held all of it before the expiry and one given it after read alike once both are past
 // it. Only the put's writes go: 1's write stays held, hidden (its entry has no creation).
 #[test]
-fn key_erased_copy_keeps_record_before_expiry_spec_crdt_4_6() {
+fn key_erased_copy_keeps_record_before_expiry() {
     use Step::*;
     let h = vec![
         Write { by: 2, t: 0, op: 28, k: 0, v: 0 },
@@ -4519,7 +4519,7 @@ fn key_erased_copy_keeps_record_before_expiry_spec_crdt_4_6() {
 // holds alike: a writer's purge of an admin's delta, without the right, drops nothing; an
 // admin's purge of a writer's delta drops it. Also a default-test run of the adapter.
 #[test]
-fn held_model_agrees_on_purge_rights_spec_commits_5() {
+fn held_model_agrees_on_purge_rights() {
     use Step::*;
     let h = vec![
         Write { by: 2, t: 0, op: 0, k: 0, v: 1 },
@@ -4538,7 +4538,7 @@ fn held_model_agrees_on_purge_rights_spec_commits_5() {
 // goes (spec/commits.md §5, spec/crdt.md §4.7: nothing of a purged delta is held) and the
 // request's write reads.
 #[test]
-fn kill_and_purge_in_one_commit_drops_the_body_spec_commits_5() {
+fn kill_and_purge_in_one_commit_drops_the_body() {
     use Step::*;
     // 1 writes before the setting reaches it: it owes no cover of its own; a moment after the
     // setting's register write, so its own write wins until the request's kills it
@@ -4570,7 +4570,7 @@ fn kill_and_purge_in_one_commit_drops_the_body_spec_commits_5() {
 // write are no further deaths. Held-model's date bounds every node's keep in the named orders
 // (`held::keep_for_d`).
 #[test]
-fn kept_snapshot_replaced_at_latest_death_any_order_spec_commits_5() {
+fn kept_snapshot_replaced_at_latest_death_any_order() {
     use Step::*;
     let a = |ms| Advance { who: None, ms };
     let h = vec![
@@ -4600,7 +4600,7 @@ fn kept_snapshot_replaced_at_latest_death_any_order_spec_commits_5() {
 // concurrently) is replaced at B's re-delete, as held-model dates it, not at A's later insert
 // (`held::keep_for_d`'s count dated later).
 #[test]
-fn kept_text_snapshot_replaced_at_the_re_delete_spec_commits_5() {
+fn kept_text_snapshot_replaced_at_the_re_delete() {
     use Step::*;
     let a = |s: Step| Aim(Box::new(s));
     let h = vec![a(Typed { by: 2, t: 0, op: 35, k: 0, v: 1 }), a(Typed { by: 1, t: 0, op: 24, k: 1, v: 1 }), Sync { from: 1, to: 2 }, a(Compact { by: 0, t: 0, op: 35 }), a(Typed { by: 2, t: 0, op: 24, k: 1, v: 0 }), a(Typed { by: 1, t: 1, op: 22, k: 1, v: 1 }), a(Typed { by: 1, t: 0, op: 24, k: 1, v: 7 }), a(Typed { by: 2, t: 0, op: 22, k: 0, v: 5 }), Advance { who: Some(0), ms: 1220 }, a(Typed { by: 0, t: 0, op: 24, k: 1, v: 1 }), a(Compact { by: 2, t: 0, op: 24 })];
@@ -4631,7 +4631,7 @@ fn keep_for_d_named(h: &[Step]) -> (usize, usize) {
 // the walk's side; held-model has no trust set, so every delivery takes the walk's side before
 // each judgment, held-model's after every ingest included.
 #[test]
-fn judged_under_the_walks_side_after_every_ingest_spec_permissions_5_1() {
+fn judged_under_the_walks_side_after_every_ingest() {
     use Step::*;
     let h = vec![RemoveFlow { by: 2, t: 0, holder: 0, lower: false }, Lower { by: 0, t: 0, holder: 2, at: 4, to_read: true }];
     let played = play(0, &h);
@@ -4651,7 +4651,7 @@ fn judged_under_the_walks_side_after_every_ingest_spec_permissions_5_1() {
 // first two, in history (kept 30 min after replaced), dropped by hand in one step are flagged,
 // each judged with the other already gone too.
 #[test]
-fn harness_flags_a_covered_drop_in_history_spec_commits_5() {
+fn harness_flags_a_covered_drop_in_history() {
     use Step::*;
     let tick = Advance { who: None, ms: 10 };
     let w = |v| Typed { by: 0, t: 0, op: 16, k: 0, v };
@@ -4680,7 +4680,7 @@ fn harness_flags_a_covered_drop_in_history_spec_commits_5() {
 // arrive outside a delivery, so node-sync's
 // covered drops (`drop_covered`) do not run first.
 #[test]
-fn harness_flags_a_live_drop_before_its_live_bound_spec_commits_5() {
+fn harness_flags_a_live_drop_before_its_live_bound() {
     use Step::*;
     let h = vec![Typed { by: 0, t: 0, op: 16, k: 0, v: 1 }, Typed { by: 0, t: 0, op: 0, k: 0, v: 1 }, Advance { who: None, ms: 10 }, Compact { by: 0, t: 0, op: 16 }, Compact { by: 0, t: 0, op: 0 }];
     let played = play(0, &h);
@@ -4712,7 +4712,7 @@ fn harness_flags_a_live_drop_before_its_live_bound_spec_commits_5() {
 // dropped). Generated histories reach it only where an order's early clock leaves the write
 // applied before its cover arrives.
 #[test]
-fn live_body_dropped_as_covered_is_judged_spec_commits_5() {
+fn live_body_dropped_as_covered_is_judged() {
     use Step::*;
     let h = vec![Typed { by: 0, t: 0, op: 0, k: 0, v: 1 }, Advance { who: None, ms: 10 }, Compact { by: 0, t: 0, op: 0 }];
     let played = play(0, &h);
@@ -4734,7 +4734,7 @@ fn live_body_dropped_as_covered_is_judged_spec_commits_5() {
 // dropped by hand: the first, out of history, is judged and spared; the second, replaced by 1's
 // just now, is in history and flagged.
 #[test]
-fn harness_judges_a_drop_of_a_body_seen_out_of_scope_spec_commits_5() {
+fn harness_judges_a_drop_of_a_body_seen_out_of_scope() {
     use Step::*;
     let w = |by, v| Typed { by, t: 0, op: 16, k: 0, v };
     let h = vec![w(0, 1), Advance { who: None, ms: 10 }, w(0, 2), Advance { who: None, ms: HOUR }, w(1, 3), Compact { by: 0, t: 0, op: 16 }];
@@ -4787,7 +4787,7 @@ fn removals_judged_whatever_else_waits() {
 // reads "g" until it fetches them again; given the grant before the compactions it reads 1's
 // value, as the node keeping every body does. So a settled history delivers its compactions last.
 #[test]
-fn compaction_dropped_while_invalid_repairs_nothing_spec_commits_5() {
+fn compaction_dropped_while_invalid_repairs_nothing() {
     use Step::*;
     let h = settled(vec![
         Lower { by: 0, t: 0, holder: 1, at: 9, to_read: true },
@@ -4821,7 +4821,7 @@ fn compaction_dropped_while_invalid_repairs_nothing_spec_commits_5() {
 // T applies, until a writer compacts G's `holds.0` (`settled` compacts holds before content): a
 // node given the compactions last reads T as the node keeping every body does.
 #[test]
-fn strong_dropped_while_invalid_comes_back_by_a_holds_compaction_spec_commits_5() {
+fn strong_dropped_while_invalid_comes_back_by_a_holds_compaction() {
     use Step::*;
     let h = settled(vec![SetGrant { by: 0, t: 0, holder: 2, role: Some(Role::Read) }, SetGrant { by: 0, t: 0, holder: 2, role: Some(Role::Write) }, New { by: 2, admin: 0, write: false }, Typed { by: 2, t: 1, op: 26, k: 2, v: 4 }]);
     let played = settling(play(0, &h), &h);
@@ -4848,7 +4848,7 @@ fn strong_dropped_while_invalid_comes_back_by_a_holds_compaction_spec_commits_5(
 // evidence for it, so the strong waits for the grant, never judged on the lowering alone nor
 // dropped, and that node reads T as the node keeping every body does, before the compactions too.
 #[test]
-fn a_strong_after_a_lowering_waits_for_its_grant_spec_commits_4() {
+fn a_strong_after_a_lowering_waits_for_its_grant() {
     use Step::*;
     let h = settled(vec![New { by: 2, admin: 0, write: false }, Typed { by: 2, t: 1, op: 26, k: 2, v: 4 }, SetGrant { by: 0, t: 0, holder: 2, role: Some(Role::Write) }]);
     let played = settling(play(0, &h), &h);
@@ -4877,7 +4877,7 @@ fn a_strong_after_a_lowering_waits_for_its_grant_spec_commits_4() {
 // never takes them. So a pass end runs the lost-access drop (`pass_end`): then both read T as
 // the node holding every commit does, as absent.
 #[test]
-fn secrets_of_a_removed_grant_drop_at_the_pass_end_spec_permissions_3() {
+fn secrets_of_a_removed_grant_drop_at_the_pass_end() {
     use Step::*;
     let h = vec![
         New { by: 0, admin: 0, write: false },
@@ -4907,7 +4907,7 @@ fn secrets_of_a_removed_grant_drop_at_the_pass_end_spec_permissions_3() {
 // `ts` past `MAX_DRIFT` ahead). When the clock catches up the creation applies, its record
 // arrives, and the write is fetched again: the node reads what the node given both on time does.
 #[test]
-fn record_from_drift_parked_creation_wakes_thrown_out_write_spec_commits_4() {
+fn record_from_drift_parked_creation_wakes_thrown_out_write() {
     use Step::*;
     let played = play(0, &[NewTop { by: 0 }, Write { by: 0, t: 1, op: 0, k: 0, v: 1 }]);
     let (creation, write) = (&played.packs[played.base], &played.packs[played.base + 1]);
@@ -4957,7 +4957,7 @@ fn caught_up(h: &[Step], first: usize, then: usize, late: bool) {
 // When the clock catches up the creation applies first (by `ts`) and the commit after it in the same
 // pass, the record already held: the thrown-out part is fetched again all the same.
 #[test]
-fn record_held_when_a_waiting_commit_applies_fetches_its_thrown_out_part_spec_commits_4() {
+fn record_held_when_a_waiting_commit_applies_fetches_its_thrown_out_part() {
     use Step::*;
     caught_up(&[NewTop { by: 0 }, Two { by: 0, a: 0, b: 1, v: 3 }], 1, 0, false);
 }
@@ -4966,7 +4966,7 @@ fn record_held_when_a_waiting_commit_applies_fetches_its_thrown_out_part_spec_co
 // a pass applies before the creation: its part on the thing waits as a slot, and the creation's
 // record wakes it.
 #[test]
-fn record_after_a_waiting_role_commit_applies_fetches_its_thrown_out_part_spec_commits_4() {
+fn record_after_a_waiting_role_commit_applies_fetches_its_thrown_out_part() {
     use Step::*;
     caught_up(&[NewTop { by: 0 }, TwoGrants { by: 0, a: 0, b: 1, holder: 1, role: Role::Write }], 1, 0, false);
 }
@@ -4988,7 +4988,7 @@ fn covered_away_judged_on_the_walks_side() {
 // part out, and once the record comes the part counts as never received; a node given the record
 // first holds the part until it expires. Both read "n".
 #[test]
-fn expired_part_given_before_its_record_reads_what_came_before_spec_crdt_4_7() {
+fn expired_part_given_before_its_record_reads_what_came_before() {
     use Step::*;
     let h = vec![New { by: 0, admin: 0, write: true }, Forged { by: 0, a: 1, b: 0, how: 1, op: 27, k: 2, v: 4 }, Advance { who: None, ms: 2_000 }];
     let played = play(0, &h);
@@ -5011,7 +5011,7 @@ fn expired_part_given_before_its_record_reads_what_came_before_spec_crdt_4_7() {
 // it missing when purged; given m8 last, valid under the purge, it holds m8 and removes its
 // writes. Both read m4, the value m8 replaced.
 #[test]
-fn a_purged_write_reads_as_never_held_whatever_reaches_first_spec_crdt_4_7() {
+fn a_purged_write_reads_as_never_held_whatever_reaches_first() {
     use Step::*;
     let h = vec![Message { by: 0, t: 0, v: 4 }, Advance { who: None, ms: 1000 }, Message { by: 1, t: 0, v: 8 }, Advance { who: None, ms: 1000 }, Lower { by: 0, t: 0, holder: 1, at: 0, to_read: false }, SetGrant { by: 0, t: 0, holder: 1, role: Some(Role::Write) }, Advance { who: None, ms: 1000 }, PurgeAuthor { by: 2, t: 0, of: 1 }];
     let played = play(0, &h);
@@ -5039,7 +5039,7 @@ fn a_purged_write_reads_as_never_held_whatever_reaches_first_spec_crdt_4_7() {
 // write, and the new timeline walks its row only once the transaction has dated it so (the
 // leaving debug check fails on a row left early).
 #[test]
-fn a_superseder_turning_invalid_dates_its_victim_before_the_timeline_walks_spec_commits_5() {
+fn a_superseder_turning_invalid_dates_its_victim_before_the_timeline_walks() {
     use Step::*;
     let h = vec![
         Setting { by: 0, t: 0, op: 16, rule: 3 },
@@ -5065,7 +5065,7 @@ fn a_superseder_turning_invalid_dates_its_victim_before_the_timeline_walks_spec_
 // writes the register: at the node applying the setting the register turns dated in the same
 // transaction its earlier body is replaced, and that body is dated (the rows debug check).
 #[test]
-fn a_register_turning_dated_beside_its_replacing_write_dates_its_bodies_spec_commits_5() {
+fn a_register_turning_dated_beside_its_replacing_write_dates_its_bodies() {
     use Step::*;
     let a = |s| Aim(Box::new(s));
     let h = vec![a(PurgeSet { by: 0, t: 1, op: 11, v: 1, fits: false }), a(Setting { by: 2, t: 1, op: 22, rule: 3 })];
@@ -5077,7 +5077,7 @@ fn a_register_turning_dated_beside_its_replacing_write_dates_its_bodies_spec_com
 // (dated at the end's first pass) and drops it under purge on replace before its last pass,
 // which dates it again from what the first pass dated (the rows debug check).
 #[test]
-fn a_part_held_and_dropped_in_one_transaction_is_dated_out_spec_commits_5() {
+fn a_part_held_and_dropped_in_one_transaction_is_dated_out() {
     use Step::*;
     let h = vec![Setting { by: 0, t: 0, op: 30, rule: 3 }, PurgeSet { by: 1, t: 0, op: 30, v: 1, fits: false }, Aim(Box::new(Typed { by: 1, t: 1, op: 26, k: 1, v: 6 }))];
     check(301049014002, &h, Cfg { reopens: 0, random: 0, partial: 0, all_up_to: 0, clock: 0, ..ORDERS }).unwrap();
@@ -5087,7 +5087,7 @@ fn a_part_held_and_dropped_in_one_transaction_is_dated_out_spec_commits_5() {
 // applied without its part on the thing: the record wakes the part, fetched again from the copy the
 // node kept of the commit (node-sync keeps its entry, `reopen_undropped`).
 #[test]
-fn record_after_a_waiting_commit_applied_fetches_its_thrown_out_part_spec_commits_4() {
+fn record_after_a_waiting_commit_applied_fetches_its_thrown_out_part() {
     use Step::*;
     caught_up(&[NewTop { by: 0 }, Two { by: 0, a: 0, b: 1, v: 3 }], 1, 0, true);
     caught_up(&[NewTop { by: 0 }, TwoGrants { by: 0, a: 0, b: 1, holder: 1, role: Role::Write }], 1, 0, true);
@@ -5098,7 +5098,7 @@ fn record_after_a_waiting_commit_applied_fetches_its_thrown_out_part_spec_commit
 // removed 0) turns it valid and 2's purge of it standing at once, so it is missing when purged:
 // never received, not fetched again. It reads 1's m4, as a node that held m8 and removed it does.
 #[test]
-fn purge_of_a_part_dropped_while_invalid_reads_alike_spec_commits_5() {
+fn purge_of_a_part_dropped_while_invalid_reads_alike() {
     use Step::*;
     let h = vec![Message { by: 1, t: 0, v: 4 }, Lower { by: 0, t: 0, holder: 2, at: 0, to_read: true }, RemoveFlow { by: 2, t: 0, holder: 0, lower: false }, Message { by: 2, t: 0, v: 8 }, PurgeNamed { by: 2, t: 0, of: 2, back: 0, v: 1 }];
     let played = play(0, &h);
@@ -5112,9 +5112,9 @@ fn purge_of_a_part_dropped_while_invalid_reads_alike_spec_commits_5() {
 // and u. The removal, ordered before the forgery, is a held write on G's grant on t2: the forgery's
 // part on t2 is judged there, invalid, and no write is held on the grant of its path to u, so that
 // part waits; every node alike, as held-model says
-// (`receive::a_removal_ordered_before_a_part_is_evidence_spec_commits_4`).
+// (`receive::a_removal_ordered_before_a_part_is_evidence`).
 #[test]
-fn a_removal_ordered_before_a_forgery_is_evidence_on_two_record_linked_things_spec_commits_4() {
+fn a_removal_ordered_before_a_forgery_is_evidence_on_two_record_linked_things() {
     use Step::*;
     let a = |s| Aim(Box::new(s));
     let h = vec![RecordOnly { by: 0, admin: None }, RecordOnly { by: 2, admin: None }, a(RemoveFlow { by: 2, t: 2, holder: 3, lower: false }), Sync { from: 2, to: 0 }, a(New { by: 2, admin: 5, write: false }), Forged { by: 0, a: 6, b: 7, how: 2, op: 19, k: 1, v: 5 }];
@@ -5127,7 +5127,7 @@ fn a_removal_ordered_before_a_forgery_is_evidence_on_two_record_linked_things_sp
 // not by a record chain), so the grant and the lowering go to D and t reads its record grant
 // alone, as held-model (and roles-model's joint walk) judge it.
 #[test]
-fn a_removal_from_an_actor_audits_what_the_actors_grants_reach_spec_permissions_5_1() {
+fn a_removal_from_an_actor_audits_what_the_actors_grants_reach() {
     use Step::*;
     let a = |s| Aim(Box::new(s));
     let h = vec![RecordOnly { by: 0, admin: None }, GrantFlow { by: 0, t: 1, holder: 2, role: Role::Admin }, RemoveFlow { by: 0, t: 1, holder: 0, lower: false }, NewTop { by: 0 }, a(GrantFlow { by: 0, t: 3, holder: 3, role: Role::Admin }), a(RemoveFlow { by: 0, t: 3, holder: 0, lower: true }), a(NestedItem { by: 0, other: 1, t: 4, k: 1, compact: false, also: false }), Sync { from: 1, to: 2 }, a(RemoveFlow { by: 2, t: 5, holder: 0, lower: false }), RecordOnly { by: 1, admin: None }, Removals { by: 1, other: 0, v: 9 }];
@@ -5140,7 +5140,7 @@ fn a_removal_from_an_actor_audits_what_the_actors_grants_reach_spec_permissions_
 // at the reset and, out of history hours later, a node drops it under a writer's snapshot; held-model
 // agrees it is no live body.
 #[test]
-fn a_creation_pruned_under_a_later_delete_is_replaced_spec_commits_5() {
+fn a_creation_pruned_under_a_later_delete_is_replaced() {
     use Step::*;
     let a = |s| Aim(Box::new(s));
     let h = vec![a(Typed { by: 2, t: 1, op: 11, k: 1, v: 0 }), a(Undo { by: 2, back: 1 }), a(Undo { by: 2, back: 1 }), Advance { who: None, ms: 5500918 }, a(Compact { by: 0, t: 0, op: 23 })];
@@ -5156,7 +5156,7 @@ fn a_creation_pruned_under_a_later_delete_is_replaced_spec_commits_5() {
 // so both read alike (the thing not held). Fails when a pass's end keeps what left the node
 // closure (the harness's nodes then read as their arrival order went).
 #[test]
-fn a_thing_held_for_a_while_reads_as_one_never_held_once_the_pass_ends_spec_sync_set_3() {
+fn a_thing_held_for_a_while_reads_as_one_never_held_once_the_pass_ends() {
     use Step::*;
     let h = vec![New { by: 2, admin: 0, write: true }, SetGrant { by: 0, t: 0, holder: 2, role: None }];
     check(0, &h, NAMED).unwrap();
@@ -5170,7 +5170,7 @@ fn a_thing_held_for_a_while_reads_as_one_never_held_once_the_pass_ends_spec_sync
 // (a death with no superseder is `Corrupt`, refusing the commit at that node for good). Reversed:
 // the undo, then the delete of "v" and "v", then the inserts.
 #[test]
-fn a_delete_splitting_a_held_range_delete_kills_nothing_of_its_other_elements_spec_crdt_4_8() {
+fn a_delete_splitting_a_held_range_delete_kills_nothing_of_its_other_elements() {
     use Step::*;
     let h = vec![Typed { by: 0, t: 0, op: 10, k: 0, v: 0 }, Typed { by: 0, t: 0, op: 10, k: 0, v: 1 }, Typed { by: 0, t: 0, op: 11, k: 0, v: 0 }, Undo { by: 0, back: 1 }];
     check(0, &h, NAMED).unwrap();
@@ -5185,7 +5185,7 @@ fn a_delete_splitting_a_held_range_delete_kills_nothing_of_its_other_elements_sp
 // other's entry up that thing's record chain, then releases that thing with its record. Its entry
 // opens nowhere then, so its path waits, live as after a reload.
 #[test]
-fn a_path_opened_up_a_released_things_record_chain_waits_spec_wire_4() {
+fn a_path_opened_up_a_released_things_record_chain_waits() {
     use Step::*;
     let h = vec![Aim(Box::new(SetGrant { by: 0, t: 6, holder: 2, role: None })), Aim(Box::new(RecordOnly { by: 2, admin: Some(0) })), Aim(Box::new(New { by: 0, admin: 1, write: false })), Forged { by: 1, a: 1, b: 2, how: 1, op: 28, k: 2, v: 5 }, Sync { from: 1, to: 0 }];
     check(0, &h, Cfg { away: true, ..NAMED }).unwrap();
@@ -5198,7 +5198,7 @@ fn a_path_opened_up_a_released_things_record_chain_waits_spec_wire_4() {
 // sync exchange fetches the snapshot again and it reads "beside". Failed while the harness's
 // exchange fetched missing parts alone.
 #[test]
-fn a_leftover_short_of_a_fallen_purge_is_fetched_in_the_exchange_spec_permissions_6() {
+fn a_leftover_short_of_a_fallen_purge_is_fetched_in_the_exchange() {
     use Step::*;
     let h = vec![Setting { by: 0, t: 0, op: 16, rule: 3 }, Setting { by: 2, t: 0, op: 16, rule: 2 }, Aim(Box::new(Purge { by: 2, t: 1, of: 1, back: 3, v: 7 })), Aim(Box::new(Lower { by: 0, t: 0, holder: 2, at: 2, to_read: false }))];
     // the case is a partial held set's (a node that took the purge): six of them (`held_sets`)
@@ -5212,18 +5212,18 @@ fn a_leftover_short_of_a_fallen_purge_is_fetched_in_the_exchange_spec_permission
 // given the grant before the removal applies it, then must pend it again, as one given the
 // removal first does.
 #[test]
-fn a_commit_pends_again_when_its_every_part_turns_unjudgeable_spec_commits_4() {
+fn a_commit_pends_again_when_its_every_part_turns_unjudgeable() {
     use Step::*;
     let h = vec![Lower { by: 0, t: 0, holder: 1, at: 0, to_read: false }, Aim(Box::new(Typed { by: 0, t: 1, op: 26, k: 0, v: 2 })), Mixed { by: 1, t: 0, op: 18, k: 2, v: 9 }, Aim(Box::new(Lower { by: 0, t: 5, holder: 2, at: 1, to_read: false })), Aim(Box::new(RemoveFlow { by: 0, t: 7, holder: 1, lower: false })), Aim(Box::new(GrantFlow { by: 1, t: 6, holder: 2, role: Role::Admin })), Aim(Box::new(New { by: 0, admin: 0, write: true })), Forged { by: 2, a: 7, b: 7, how: 0, op: 25, k: 1, v: 1 }, Aim(Box::new(GrantFlow { by: 2, t: 7, holder: 2, role: Role::Write }))];
     check(0, &h, Cfg { model: true, addenda: true, ..NAMED }).unwrap();
 }
 
 // spec/commits.md §4 Unjudgeable (a node's own applied commit does not pend): the history of
-// `a_commit_pends_again_when_its_every_part_turns_unjudgeable_spec_commits_4` at 2, the grant's
+// `a_commit_pends_again_when_its_every_part_turns_unjudgeable` at 2, the grant's
 // author, given every commit: the grant every other node pends stays held there, its parts
 // invalid, as an own invalid part is kept (spec/permissions.md §6).
 #[test]
-fn an_own_commit_turning_unjudgeable_stays_at_its_node_spec_commits_4() {
+fn an_own_commit_turning_unjudgeable_stays_at_its_node() {
     use Step::*;
     let h = vec![Lower { by: 0, t: 0, holder: 1, at: 0, to_read: false }, Aim(Box::new(Typed { by: 0, t: 1, op: 26, k: 0, v: 2 })), Mixed { by: 1, t: 0, op: 18, k: 2, v: 9 }, Aim(Box::new(Lower { by: 0, t: 5, holder: 2, at: 1, to_read: false })), Aim(Box::new(RemoveFlow { by: 0, t: 7, holder: 1, lower: false })), Aim(Box::new(GrantFlow { by: 1, t: 6, holder: 2, role: Role::Admin })), Aim(Box::new(New { by: 0, admin: 0, write: true })), Forged { by: 2, a: 7, b: 7, how: 0, op: 25, k: 1, v: 1 }, Aim(Box::new(GrantFlow { by: 2, t: 7, holder: 2, role: Role::Write }))];
     let played = play_with(0, &h, true);

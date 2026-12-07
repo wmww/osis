@@ -118,7 +118,7 @@ fn grows_nothing(gives: Gives, by: &[usize]) {
 // one register 3 and 30 more times stores the same rows and blobs at the writer, a reader and a node
 // keeping S unread once tombstones have aged out.
 #[test]
-fn single_writer_replace_grows_nothing_spec_commits_5() {
+fn single_writer_replace_grows_nothing() {
     grows_nothing(Gives::Reads, &[0]);
 }
 
@@ -126,7 +126,7 @@ fn single_writer_replace_grows_nothing_spec_commits_5() {
 // replacing one register in turn store the same at 3 and 30 more writes (automatic compaction covers
 // the other's writes).
 #[test]
-fn several_writers_grow_nothing_spec_commits_5() {
+fn several_writers_grow_nothing() {
     grows_nothing(Gives::Writes, &[0, 2]);
 }
 
@@ -176,7 +176,7 @@ fn head_reads(w: &mut World, s: &Unit) -> Vec<u64> {
 // much at 10n as at n: the store keeps S's head parsed and the engine its head, each changed
 // where what it reads moves.
 #[test]
-fn rotations_keep_keysets_flat_spec_commits_5() {
+fn rotations_keep_keysets_flat() {
     let (mut w, _) = setup(Gives::Reads);
     keysets_after_rotations(&mut w, 1);
     let (n, reads) = keysets_after_rotations(&mut w, 1);
@@ -189,7 +189,7 @@ fn rotations_keep_keysets_flat_spec_commits_5() {
 // once at first contact, yet each pair keeps one connection, so each write crosses each pair on one
 // stream: deliveries per write are the same at n and 10n writes, all on one connection per pair.
 #[test]
-fn each_write_crosses_each_pair_on_one_connection_spec_sync_opens_1() {
+fn each_write_crosses_each_pair_on_one_connection() {
     let (mut w, _) = setup(Gives::Writes);
     for i in 0..3 {
         let mut peers: Vec<usize> = w.links_of(i).into_iter().map(|(_, j)| j).collect();
@@ -301,7 +301,7 @@ fn lowered_writes(n: usize) -> (World, Tid, Vec<CommitId>, Vec<Held>) {
 // again and every node reads its last write. Fails if a node keeps its entry of a body judged
 // invalid, the author included, or the engine keeps a commit known only for invalid parts.
 #[test]
-fn a_lowered_writers_invalid_writes_leave_nothing_and_return_on_regrant_spec_commits_5() {
+fn a_lowered_writers_invalid_writes_leave_nothing_and_return_on_regrant() {
     let (_, _, _, few) = lowered_writes(10);
     let (mut w, t, bad, many) = lowered_writes(20);
     // the author keeps its own commits for its user: its engine is not compared
@@ -333,7 +333,7 @@ fn a_lowered_writers_invalid_writes_leave_nothing_and_return_on_regrant_spec_com
 // away: node 2 reads the write from node 3, which keeps S unread and holds it. Fails if node 2
 // forgets the write while node 3 shows it and nothing brings it back.
 #[test]
-fn a_write_valid_again_before_its_author_hears_comes_from_a_store_spec_permissions_6() {
+fn a_write_valid_again_before_its_author_hears_comes_from_a_store() {
     let mut w = world_of(0, 4, 4);
     w.cap = crate::harness::WIDE_CAP;
     let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Reads), Grant(0, 0, 3, Gives::Syncs), Run], String::new());
@@ -376,7 +376,7 @@ fn a_write_valid_again_before_its_author_hears_comes_from_a_store_spec_permissio
 // void, and forgets it; a re-grant of write on thing 1 alone gives the request force while the
 // commit's part on thing 0 stays invalid: every node reads the purge.
 #[test]
-fn a_request_given_force_again_reaches_a_node_that_forgot_it_spec_perm_6() {
+fn a_request_given_force_again_reaches_a_node_that_forgot_it() {
     let mut w = world_of(0, 2, 2);
     let _ = play(&mut w, &[New(0), New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 1, 1, Gives::Writes), Run], String::new());
     let (t, u) = (w.history.things[0].0, w.history.things[1].0);
@@ -661,7 +661,7 @@ fn fresh_node() -> (World, Held) {
 // A mismatch prints the rows a fresh node lacks and why each thing they name is kept (`leaked`:
 // notes/test-harnesses.md, Why kept and row dumps).
 #[test]
-fn releasing_own_things_returns_storage_to_a_fresh_nodes_spec_sync_set_3() {
+fn releasing_own_things_returns_storage_to_a_fresh_nodes() {
     let (mut wf, fresh) = fresh_node();
     let [(mut wa, a), (mut wb, b)] = one_and_ten(world_of(0, 1, 1), |w, _| own_round(w), aged);
     as_fresh(&a, &fresh, 4, "1 round", &mut |f| leaked(&mut wa, 0, &mut wf, 0, f));
@@ -697,7 +697,7 @@ fn expiry_round(w: &mut World) {
 // as a fresh node's of the same account, at 1 and 10 rounds, the expired strongs in D's snapshot
 // included (gone with their adds, spec/crdt.md §4.7).
 #[test]
-fn expired_things_return_storage_to_a_fresh_nodes_spec_commits_5() {
+fn expired_things_return_storage_to_a_fresh_nodes() {
     let (mut wf, fresh) = fresh_node();
     let [(mut wa, a), (mut wb, b)] = one_and_ten(world_of(0, 1, 1), |w, _| expiry_round(w), aged);
     as_fresh(&a, &fresh, 0, "1 round", &mut |f| leaked(&mut wa, 0, &mut wf, 0, f));
@@ -758,7 +758,7 @@ fn history_round(w: &mut World) {
 // held, leaves its rows and blobs as a fresh node's, at 1 and 10 rounds: but the root's set
 // tombstones (one removal a round).
 #[test]
-fn releasing_held_history_returns_storage_to_a_fresh_nodes_spec_data_model_8() {
+fn releasing_held_history_returns_storage_to_a_fresh_nodes() {
     let (mut wf, fresh) = fresh_node();
     let [(mut wa, a), (mut wb, b)] = one_and_ten(world_of(0, 1, 1), |w, _| history_round(w), aged);
     as_fresh(&a, &fresh, 1, "1 round", &mut |f| leaked(&mut wa, 0, &mut wf, 0, f));
@@ -997,28 +997,28 @@ fn declined_grants_count_alike_beside_neighbours() {
             out
         },
         &named![
-            a_declined_grant_returns_storage_to_a_fresh_worlds_spec_sync_set_3,
-            a_make_keeps_no_commit_blob_bytes_once_its_holds_part_is_covered_spec_sync_store_5,
-            a_dependent_thing_leaving_goes_while_its_unit_stays_spec_sync_set_3,
-            a_lowered_writers_invalid_writes_leave_nothing_and_return_on_regrant_spec_commits_5,
-            a_node_restored_from_a_backup_is_counted_holding_nothing_it_lacks_spec_sync_streams_4,
-            a_released_things_forgotten_commits_leave_no_own_entry_spec_sync_judgement_3,
-            a_request_given_force_again_reaches_a_node_that_forgot_it_spec_perm_6,
-            a_thing_another_node_makes_pulls_nothing_anew_spec_sync_judgement_3,
-            a_write_valid_again_before_its_author_hears_comes_from_a_store_spec_permissions_6,
-            an_actor_another_node_makes_pulls_nothing_anew_spec_sync_judgement_3,
-            each_write_crosses_each_pair_on_one_connection_spec_sync_opens_1,
-            expired_things_return_storage_to_a_fresh_nodes_spec_commits_5,
-            granted_and_redeemed_things_return_storage_to_a_fresh_worlds_spec_sync_set_3,
-            record_blobs_at_a_store_stay_flat_spec_sync_store_6,
-            releasing_a_disputed_thing_returns_storage_to_a_fresh_worlds_spec_permissions_3,
-            releasing_a_purged_thing_returns_storage_to_a_fresh_worlds_spec_commits_5,
-            releasing_a_retained_copy_returns_storage_to_a_fresh_worlds_spec_permissions_3,
-            releasing_held_history_returns_storage_to_a_fresh_nodes_spec_data_model_8,
-            releasing_own_things_returns_storage_to_a_fresh_nodes_spec_sync_set_3,
-            rotations_keep_keysets_flat_spec_commits_5,
-            several_writers_grow_nothing_spec_commits_5,
-            single_writer_replace_grows_nothing_spec_commits_5,
+            a_declined_grant_returns_storage_to_a_fresh_worlds,
+            a_make_keeps_no_commit_blob_bytes_once_its_holds_part_is_covered,
+            a_dependent_thing_leaving_goes_while_its_unit_stays,
+            a_lowered_writers_invalid_writes_leave_nothing_and_return_on_regrant,
+            a_node_restored_from_a_backup_is_counted_holding_nothing_it_lacks,
+            a_released_things_forgotten_commits_leave_no_own_entry,
+            a_request_given_force_again_reaches_a_node_that_forgot_it,
+            a_thing_another_node_makes_pulls_nothing_anew,
+            a_write_valid_again_before_its_author_hears_comes_from_a_store,
+            an_actor_another_node_makes_pulls_nothing_anew,
+            each_write_crosses_each_pair_on_one_connection,
+            expired_things_return_storage_to_a_fresh_nodes,
+            granted_and_redeemed_things_return_storage_to_a_fresh_worlds,
+            record_blobs_at_a_store_stay_flat,
+            releasing_a_disputed_thing_returns_storage_to_a_fresh_worlds,
+            releasing_a_purged_thing_returns_storage_to_a_fresh_worlds,
+            releasing_a_retained_copy_returns_storage_to_a_fresh_worlds,
+            releasing_held_history_returns_storage_to_a_fresh_nodes,
+            releasing_own_things_returns_storage_to_a_fresh_nodes,
+            rotations_keep_keysets_flat,
+            several_writers_grow_nothing,
+            single_writer_replace_grows_nothing,
         ],
     );
 }
@@ -1030,7 +1030,7 @@ fn declined_grants_count_alike_beside_neighbours() {
 // as the rounds' units add up (`flat_work`, judgements; the rows it reads:
 // issues/many-units-cost.md).
 #[test]
-fn a_declined_grant_returns_storage_to_a_fresh_worlds_spec_sync_set_3() {
+fn a_declined_grant_returns_storage_to_a_fresh_worlds() {
     let work = grants_as_fresh(false, false, 4);
     flat_work(&work, "declined", &[0, 2]);
 }
@@ -1043,7 +1043,7 @@ fn a_declined_grant_returns_storage_to_a_fresh_worlds_spec_sync_set_3() {
 // redeem and nine grants).
 #[test]
 #[ignore = "issues/told-grantee-storage.md: its holds.0 snapshot records keep more than a fresh node's"]
-fn granted_and_redeemed_things_return_storage_to_a_fresh_worlds_spec_sync_set_3() {
+fn granted_and_redeemed_things_return_storage_to_a_fresh_worlds() {
     grants_as_fresh(true, true, 4);
 }
 
@@ -1067,7 +1067,7 @@ fn two_as_fresh(mut w: World, removals: usize, what: &str) {
 // both let it go: each node as a fresh world's, the purge request gone with its thing.
 #[test]
 #[ignore = "issues/told-grantee-storage.md: its holds.0 snapshot records keep more than a fresh node's"]
-fn releasing_a_purged_thing_returns_storage_to_a_fresh_worlds_spec_commits_5() {
+fn releasing_a_purged_thing_returns_storage_to_a_fresh_worlds() {
     use osis_schema::core_types as ct;
     let mut w = world_of(0, 2, 2);
     let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Run], String::new());
@@ -1096,7 +1096,7 @@ fn releasing_a_purged_thing_returns_storage_to_a_fresh_worlds_spec_commits_5() {
 // both let it go: each node as a fresh world's, whichever side it is on.
 #[test]
 #[ignore = "issues/told-grantee-storage.md: its holds.0 snapshot records keep more than a fresh node's"]
-fn releasing_a_disputed_thing_returns_storage_to_a_fresh_worlds_spec_permissions_3() {
+fn releasing_a_disputed_thing_returns_storage_to_a_fresh_worlds() {
     let mut w = world_of(0, 2, 2);
     let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Run], String::new());
     let t = w.history.things[0].0;
@@ -1115,7 +1115,7 @@ fn releasing_a_disputed_thing_returns_storage_to_a_fresh_worlds_spec_permissions
 // fresh world's.
 #[test]
 #[ignore = "issues/told-grantee-storage.md: the erased copy's thing stays held"]
-fn releasing_a_retained_copy_returns_storage_to_a_fresh_worlds_spec_permissions_3() {
+fn releasing_a_retained_copy_returns_storage_to_a_fresh_worlds() {
     let mut w = world_of(0, 2, 2);
     let _ = play(&mut w, &[New(0), Write(0, 0), Grant(0, 0, 1, Gives::Reads), Run], String::new());
     let t = w.history.things[0].0;
@@ -1136,7 +1136,7 @@ fn releasing_a_retained_copy_returns_storage_to_a_fresh_worlds_spec_permissions_
 // thing 0's unit stays; then both let thing 0 go, each node as a fresh world's.
 #[test]
 #[ignore = "issues/told-grantee-storage.md: its holds.0 snapshot records keep more than a fresh node's"]
-fn a_dependent_thing_leaving_goes_while_its_unit_stays_spec_sync_set_3() {
+fn a_dependent_thing_leaving_goes_while_its_unit_stays() {
     let mut w = world_of(0, 2, 2);
     let _ = play(&mut w, &[New(0), Rotate(0, 0), Grant(0, 0, 1, Gives::Reads), NewIn(0, 0), Write(0, 1), Run], String::new());
     let (t, u) = (w.history.things[0].0, w.history.things[1].0);
@@ -1159,7 +1159,7 @@ fn a_dependent_thing_leaving_goes_while_its_unit_stays_spec_sync_set_3() {
 // forgotten, and no own entry of one stays under any unit; the minting, with its part on D's
 // `holds.0`, stays held.
 #[test]
-fn a_released_things_forgotten_commits_leave_no_own_entry_spec_sync_judgement_3() {
+fn a_released_things_forgotten_commits_leave_no_own_entry() {
     use osis_schema::core_types::HOLDS;
     let mut w = world_of(0, 1, 1);
     let d = w.node(0).account.unwrap();
@@ -1211,7 +1211,7 @@ fn a_released_things_forgotten_commits_leave_no_own_entry_spec_sync_judgement_3(
 // another's).
 #[test]
 #[ignore = "by hand: passes; 17 CPU-s alone, over a default test's limit (notes/time-limits.md)"]
-fn record_blobs_at_a_store_stay_flat_spec_sync_store_6() {
+fn record_blobs_at_a_store_stay_flat() {
     let (mut w, t, _) = crate::deletes::four();
     let s = Unit::thing(t);
     let records: std::collections::BTreeSet<Tid> = w.engine(0).certificate_records(&s).unwrap().iter().copied().collect();
@@ -1247,7 +1247,7 @@ fn record_blobs_at_a_store_stay_flat_spec_sync_store_6() {
 // one of its certificate epoch: the store keeps one per rotation).
 #[test]
 #[ignore = "by hand: passes; 13 CPU-s alone, over a default test's limit (notes/time-limits.md)"]
-fn record_blobs_at_a_store_stay_flat_across_rotations_spec_permissions_4() {
+fn record_blobs_at_a_store_stay_flat_across_rotations() {
     let mut w = world_of(0, 3, 3);
     w.cap = crate::harness::WIDE_CAP;
     let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Run], String::new());
@@ -1305,7 +1305,7 @@ fn key_record_wire(k: usize, held: bool) -> (u64, u64, u64) {
 // the holder, at 1 and 4 things.
 #[test]
 #[ignore = "by hand: prints counts (four worlds, about 10 s)"]
-fn a_holders_key_record_crosses_the_wire_once_spec_permissions_4() {
+fn a_holders_key_record_crosses_the_wire_once() {
     for k in [1, 4] {
         let (with, without) = (key_record_wire(k, true), key_record_wire(k, false));
         eprintln!("{k} things: (bytes, distinct blobs, fetches) to the reader: {with:?} with the holder, {without:?} without");
@@ -1359,7 +1359,7 @@ const FALSE_POSITIVE_KINDS: [&str; 4] = ["Head", "HeadReply", "Offer", "Shared"]
 // among them; but what filter false positives add), at n and 10n. Fails with A's unit pulled anew at the strong. (A's `holds.0` grows
 // a strong a make: its compaction snapshot grows with it, so bytes are not compared.)
 #[test]
-fn a_thing_another_node_makes_pulls_nothing_anew_spec_sync_judgement_3() {
+fn a_thing_another_node_makes_pulls_nothing_anew() {
     let mut w = World::new(0);
     w.add_node();
     w.pair(0);
@@ -1395,7 +1395,7 @@ fn same_frames_per_make((n, fp): (&Frames, u64), (n10, fp10): (&Frames, u64)) {
 // world passes without the anchor too (being caught up waits for node 1 to have pulled node 0's
 // stream to its end); the anchor's own case: streams::a_restored_store_is_not_counted_*.
 #[test]
-fn a_node_restored_from_a_backup_is_counted_holding_nothing_it_lacks_spec_sync_streams_4() {
+fn a_node_restored_from_a_backup_is_counted_holding_nothing_it_lacks() {
     let mut w = World::new(0);
     w.add_node();
     w.pair(0);
@@ -1431,7 +1431,7 @@ fn a_node_restored_from_a_backup_is_counted_holding_nothing_it_lacks_spec_sync_s
 // role entries (the other node's node thing), which the node cannot open, are kept as bytes and
 // left out.
 #[test]
-fn a_make_keeps_no_commit_blob_bytes_once_its_holds_part_is_covered_spec_sync_store_5() {
+fn a_make_keeps_no_commit_blob_bytes_once_its_holds_part_is_covered() {
     let mut w = World::new(0);
     w.add_node();
     w.pair(0);
@@ -1555,7 +1555,7 @@ fn today_table() {
 // PullReply bytes per make (the actor's unit's first sync) are the same at n and 10n.
 #[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): untraced since randomize went (growth.rs:1549, frames per make differ)"]
 #[test]
-fn an_actor_another_node_makes_pulls_nothing_anew_spec_sync_judgement_3() {
+fn an_actor_another_node_makes_pulls_nothing_anew() {
     let mut w = World::new(0);
     w.add_node();
     w.pair(0);
@@ -1592,7 +1592,7 @@ fn filter_after_minting(n: usize) -> u64 {
 // and granted nothing else are no sharing points: they show no credential, so a node's filter is
 // as large at 10n such things as at n. Fails if each thing shows its own.
 #[test]
-fn unshared_things_show_no_credential_spec_sync_opens_4() {
+fn unshared_things_show_no_credential() {
     let few = filter_after_minting(10);
     assert!(few > 0, "node 0 shows its account's and node root's credentials");
     assert_eq!(filter_after_minting(100), few);

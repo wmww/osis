@@ -80,7 +80,7 @@ fn held_valid(lp: &LocalPeer, i: usize, m: Tid, k: Epoch) -> bool {
 // supersedes nothing there and makes nothing due there. As built (every valid rotation
 // superseding, a box naming a keyset held invalid due), the sides rotate A in turn for good.
 #[test]
-fn fork_on_a_holder_stops_rotating_spec_crypto_4() {
+fn fork_on_a_holder_stops_rotating() {
     let (mut lp, m, a, kp, kq) = fork_on_m();
     assert!(held_valid(&lp, P, m, kp) && !held_valid(&lp, P, m, kq), "P holds kQ invalid");
     assert!(held_valid(&lp, Q, m, kq) && !held_valid(&lp, Q, m, kp), "Q holds kP invalid");
@@ -128,7 +128,7 @@ fn concurrent_epochs() -> (LocalPeer, Tid, Tid, Epoch, Epoch) {
 // Q, boxes M at kP, held invalid at Q: a stale box, which would make Q's knowing re-key due; eP
 // is foreign at Q, so nothing is due there, and alike at P for eQ.
 #[test]
-fn foreign_epoch_makes_nothing_due_spec_crypto_4() {
+fn foreign_epoch_makes_nothing_due() {
     let (mut lp, _, a, ep, eq) = concurrent_epochs();
     for (i, theirs) in [(Q, ep), (P, eq)] {
         let cur = lp.peers[i].engine.epochs(&a).unwrap().read.current();
@@ -142,7 +142,7 @@ fn foreign_epoch_makes_nothing_due_spec_crypto_4() {
 // eP2 is foreign and supersedes nothing: eQ stays current there, Q's newest, and nothing is due;
 // superseding, it would leave Q only foreign epochs to write under, a rotation due at once.
 #[test]
-fn foreign_rotation_supersedes_nothing_spec_crypto_4() {
+fn foreign_rotation_supersedes_nothing() {
     let (mut lp, _, a, _, eq) = concurrent_epochs();
     lp.advance(1000);
     rotate_leaving_out(&mut lp, P, a, &[Role::Read].into(), &[]);
@@ -161,7 +161,7 @@ fn foreign_rotation_supersedes_nothing_spec_crypto_4() {
 // next rotation's history box carries it (its keyset does not list it: ForkDepth `FD_fork_list`),
 // so its content stays readable to Q's later holders.
 #[test]
-fn foreign_epoch_blocks_and_stays_current_spec_crypto_4() {
+fn foreign_epoch_blocks_and_stays_current() {
     let (mut lp, _, a, ep, _) = concurrent_epochs();
     let blocked = lp.peers[Q].engine.run(|tx| {
         let deps = super::departures(tx, &a)?;
@@ -188,7 +188,7 @@ fn foreign_epoch_blocks_and_stays_current_spec_crypto_4() {
 // stale (a re-seal's box makes its epoch stale, not foreign: eS was not built on it), so P
 // rotates once, then nothing is due anywhere.
 #[test]
-fn reseal_into_a_shared_epoch_costs_one_rotation_spec_crypto_4() {
+fn reseal_into_a_shared_epoch_costs_one_rotation() {
     let (mut lp, m, a, _, kq) = fork_on_m();
     rotate_as(&mut lp, P, a, &[Role::Read].into(), &[(m, None)]).unwrap();
     let es = newest_read(&lp, P, a).unwrap();
@@ -244,7 +244,7 @@ fn fork_below_g() -> (LocalPeer, Tid, Tid, Tid) {
 // boxes A at P's epoch of A, foreign at Q: P's epoch of G is foreign at Q in turn, so the
 // rotations of G stop as A's do (judged one level only, the sides rotate G in turn for good).
 #[test]
-fn fork_two_below_stops_rotating_spec_crypto_4() {
+fn fork_two_below_stops_rotating() {
     let (mut lp, _m, a, g) = fork_below_g();
     let mut out = Vec::new();
     for _ in 0..10 {
@@ -272,7 +272,7 @@ fn fork_two_below_stops_rotating_spec_crypto_4() {
     }
 }
 
-/// Rounds over `things` (in order) as `fork_two_below_stops_rotating_spec_crypto_4`'s: each of P
+/// Rounds over `things` (in order) as `fork_two_below_stops_rotating`'s: each of P
 /// and Q rotating what is due and re-sealing, then exchanging, until a round makes nothing or
 /// `max` rounds. The commits of each round.
 fn rounds_over(lp: &mut LocalPeer, things: &[Tid], max: usize) -> Vec<usize> {
@@ -304,7 +304,7 @@ fn rounds_over(lp: &mut LocalPeer, things: &[Tid], max: usize) -> Vec<usize> {
 // the other side's stale in turn, for good. Rotations stop, and each side writes G under an epoch
 // of its own boxing A.
 #[test]
-fn fork_two_below_one_side_first_stops_rotating_spec_crypto_4() {
+fn fork_two_below_one_side_first_stops_rotating() {
     let (mut lp, _m, a, g) = fork_below_g();
     for x in [a, g] {
         lp.peers[P].engine.ensure_rotated(&x).unwrap();
@@ -367,7 +367,7 @@ fn fork_with_one_role_rotators() -> (LocalPeer, Tid, Tid, Tid, Epoch) {
 // keyset of A there and the record no longer leaves A out: five more pass ends of G, W
 // re-sealing and nobody rotating G, rotate A no more.
 #[test]
-fn a_foreign_keyset_left_out_is_rekeyed_once_spec_crypto_4() {
+fn a_foreign_keyset_left_out_is_rekeyed_once() {
     let (mut lp, _m, a, g, eq) = fork_with_one_role_rotators();
     assert!(lp.peers[R].engine.epochs(&a).unwrap().read.is_foreign(&eq), "eQ foreign at R");
     lp.advance(1000);

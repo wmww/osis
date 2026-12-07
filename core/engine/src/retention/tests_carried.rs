@@ -58,7 +58,7 @@ fn request(lp: &mut LocalPeer, by: usize, t: Tid, item: PurgeItem) -> CommitId {
 // author's under `author_or_admin`. Its author's under `admin` takes nothing, there as where the
 // header is held: the snapshot states the class.
 #[test]
-fn snapshot_and_request_alone_take_the_copy_spec_commits_5() {
+fn snapshot_and_request_alone_take_the_copy() {
     let cases = [(0, PurgeBy::Admin, true), (1, PurgeBy::AuthorOrAdmin, true), (1, PurgeBy::Admin, false)];
     for (by, class, takes) in cases {
         for author in [false, true] {
@@ -95,7 +95,7 @@ fn snapshot_and_request_alone_take_the_copy_spec_commits_5() {
 // writer 1's `admin` write and purges it by stamp: the reader, holding both snapshots and the
 // request but never the commit, still reads it.
 #[test]
-fn a_wider_fact_never_covers_spec_commits_5() {
+fn a_wider_fact_never_covers() {
     let (mut lp, t) = LocalPeer::cached("retention::tests_carried::four", || {
         let mut lp = LocalPeer::fresh(4, T0);
         lp.sync_all().unwrap();
@@ -173,7 +173,7 @@ fn names_on(lp: &LocalPeer, i: usize, t: Tid, ak: &Ak) -> usize {
 // the writer, and a late joiner holding only the snapshot and the request. Only that write: the
 // other aspect, written and forgotten alike, reads on.
 #[test]
-fn purge_by_id_reaches_a_forgotten_write_spec_commits_5() {
+fn purge_by_id_reaches_a_forgotten_write() {
     let other = Ak::new("x:b.0").unwrap();
     for restart in [false, true] {
         let (mut lp, t) = world();
@@ -222,7 +222,7 @@ fn purge_by_id_reaches_a_forgotten_write_spec_commits_5() {
 // reset carrying no value, so no purge can act on it and its commit keeps no name; the adding
 // commit keeps one while its other element lives, and none once that is removed too.
 #[test]
-fn a_set_removal_keeps_no_name_spec_commits_5() {
+fn a_set_removal_keeps_no_name() {
     let (mut lp, t) = world();
     let set = Ak::new("x:s.0").unwrap();
     let op = |m: &mut Mutation, v: i64, add: bool| {
@@ -253,7 +253,7 @@ fn a_set_removal_keeps_no_name_spec_commits_5() {
 // write of it: overwritten and compacted again it goes, so a register overwritten n times holds
 // at most one name, in the index and in the store, the same after a restart.
 #[test]
-fn a_dead_write_keeps_no_name_spec_commits_5() {
+fn a_dead_write_keeps_no_name() {
     let (mut lp, t) = world();
     for n in 0..12 {
         let mut m = Mutation::new();
@@ -293,9 +293,9 @@ fn a_dead_write_keeps_no_name_spec_commits_5() {
 // forgetting nothing, read alike at every node, and no node reads a purged value.
 #[test]
 #[ignore = "property"]
-fn purge_by_id_reads_alike_forgotten_or_not_plain_spec_commits_5() {
+fn purge_by_id_reads_alike_forgotten_or_not_plain() {
     let aks: Vec<Ak> = ["x:a.0", "x:b.0", "x:c.0"].into_iter().map(|a| Ak::new(a).unwrap()).collect();
-    let name = "retention::tests_carried::purge_by_id_reads_alike_forgotten_or_not_plain_spec_commits_5";
+    let name = "retention::tests_carried::purge_by_id_reads_alike_forgotten_or_not_plain";
     let seeds = osis_base::testenv::Seeds::from_env("OSIS_PURGE_BY_ID_START", "OSIS_PURGE_BY_ID_SEEDS", 0..8);
     let replay = |s: u64| format!("OSIS_PURGE_BY_ID_START={s} OSIS_PURGE_BY_ID_SEEDS=1 cargo test -p osis-engine --lib -- --ignored --exact {name}");
     // per seed: its purges by ID of a commit the purger forgot
@@ -380,7 +380,7 @@ fn purge_by_id_reads_alike_forgotten_or_not_plain_spec_commits_5() {
 // naming a write that never expires is refused, never written to drop less than it says: by its
 // name as by its header.
 #[test]
-fn an_expiring_purge_of_a_forgotten_write_is_refused_spec_commits_5() {
+fn an_expiring_purge_of_a_forgotten_write_is_refused() {
     for forget in [false, true] {
         let (mut lp, t) = world();
         let (c, _) = written(&mut lp, t, PurgeBy::Admin);
@@ -448,7 +448,7 @@ fn reads_after(lp: &mut LocalPeer, t: Tid, c: CommitId, ids: &[(usize, CommitId)
 // request by author X and kept against one by author writer 1. Fails with a fact naming the
 // snapshot's signer or the carried commit's.
 #[test]
-fn a_snapshot_states_each_carried_writes_own_purge_author_spec_crdt_8() {
+fn a_snapshot_states_each_carried_writes_own_purge_author() {
     for (by_x, takes) in [(true, true), (false, false)] {
         let (mut lp, t) = world();
         let (x, c, s) = written_as_x(&mut lp, t);
@@ -466,7 +466,7 @@ fn a_snapshot_states_each_carried_writes_own_purge_author_spec_crdt_8() {
 // (today's behaviour, the owner's question); holding writer 1's honest snapshot too, the two
 // disagree and the request takes nothing.
 #[test]
-fn a_misnamed_purge_author_misleads_only_a_node_holding_no_honest_snapshot_spec_commits_5() {
+fn a_misnamed_purge_author_misleads_only_a_node_holding_no_honest_snapshot() {
     for honest_too in [false, true] {
         let (mut lp, t) = world();
         let me = lp.peers[1].engine.tid();
@@ -496,7 +496,7 @@ fn a_misnamed_purge_author_misleads_only_a_node_holding_no_honest_snapshot_spec_
 // original (its facts disagree with the header, spec/commits.md §5 Covered), so honest holders
 // keep logging it. Today's behaviour, the owner's question (the issue).
 #[test]
-fn a_writers_misnamed_fact_lets_it_erase_an_admins_write_at_a_snapshot_only_node_spec_commits_5() {
+fn a_writers_misnamed_fact_lets_it_erase_an_admins_write_at_a_snapshot_only_node() {
     let (mut lp, t) = world();
     let mut m = Mutation::new();
     m.purge_by(t, &reg(), PurgeBy::AuthorOrAdmin).unwrap();
@@ -533,7 +533,7 @@ fn a_writers_misnamed_fact_lets_it_erase_an_admins_write_at_a_snapshot_only_node
 // tables reach it without carrying it, does not cover it: given again it reads `SECRET`, as the
 // admin that had the lowering first does.
 #[test]
-fn a_fallen_purge_brings_back_a_write_its_snapshot_left_out_spec_commits_5() {
+fn a_fallen_purge_brings_back_a_write_its_snapshot_left_out() {
     let (mut lp, t) = world();
     let w = lp.peers[1].engine.tid();
     let g = |role| ct::Grant { role, until: None, may_grant: false, retain: false, floor: None };

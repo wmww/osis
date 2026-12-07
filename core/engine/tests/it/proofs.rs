@@ -26,7 +26,7 @@ fn role_of(proven: &[ProvenThing], t: &Tid) -> Option<Role> {
 // peer 3 holds with no side recorded, r leaves w no role and a is t's admin again. Taken in, peer
 // 3 sides with w (held first); the guard denies it too. And the trial keeps nothing.
 #[test]
-fn a_removed_nodes_counter_removal_proves_nothing_spec_sync_opens_2() {
+fn a_removed_nodes_counter_removal_proves_nothing() {
     let mut f = fight(4);
     let (t, a, w, r) = (f.t, f.a, f.w.clone(), f.r.clone());
     send_carried(&mut f.lp, 1, 3, &w);
@@ -63,7 +63,7 @@ fn contact(on_t: Role) -> (LocalPeer, Tid, Tid) {
 // grants; peer 0 proves its node thing claiming [t] with copies of its grant on t, and proves t at
 // the role the grant gives. With no copies it proves t nothing.
 #[test]
-fn honest_copies_prove_a_path_the_verifier_lacks_spec_sync_opens_2() {
+fn honest_copies_prove_a_path_the_verifier_lacks() {
     let (mut lp, t, _) = contact(Role::Write);
     let pr = lp.peers[0].engine.proving().unwrap();
     // the node thing claims the thing it holds a grant on (beside its account, by tid order)
@@ -77,7 +77,7 @@ fn honest_copies_prove_a_path_the_verifier_lacks_spec_sync_opens_2() {
 // spec/permissions.md §4 (Stranded): peer 0 holds read on t and t
 // write on s. Peer 0 proving [t] is s's reader, never its writer, though t writes s.
 #[test]
-fn the_proven_role_is_capped_by_the_path_spec_sync_opens_2() {
+fn the_proven_role_is_capped_by_the_path() {
     let (mut lp, t, s) = contact(Role::Read);
     let pr = lp.peers[0].engine.proving().unwrap();
     let c = pr.provers.iter().find(|p| p.path == vec![t]).expect("a claim of t").claim();
@@ -102,7 +102,7 @@ fn remove(lp: &mut LocalPeer, i: usize, t: Tid, holder: Tid) -> Vec<osis_base::C
 // again, which nothing will ever bring peer 4 to read (the copy is kept with the connection
 // alone). It undoes a lowering peer 4's reading applies: it proves nothing.
 #[test]
-fn a_cherry_picked_removal_of_the_remover_proves_nothing_spec_sync_opens_2() {
+fn a_cherry_picked_removal_of_the_remover_proves_nothing() {
     let (mut lp, ps) = people(5);
     let (a, b, d, c) = (ps[0], ps[1], ps[2], ps[3]);
     let t = thing_of(&mut lp, 3, c);
@@ -131,7 +131,7 @@ fn a_cherry_picked_removal_of_the_remover_proves_nothing_spec_sync_opens_2() {
 // Taken in, peer 3 would side with w (held first), so w stays applied and e's read stands; judged
 // under the trust set as it stands, r voids w, the guard sees w undone, and e proves nothing.
 #[test]
-fn copies_are_judged_with_the_sides_their_receipt_records_spec_sync_opens_2() {
+fn copies_are_judged_with_the_sides_their_receipt_records() {
     let mut f = fight(5);
     let (t, a, w, r) = (f.t, f.a, f.w.clone(), f.r.clone());
     send_carried(&mut f.lp, 1, 3, &w);

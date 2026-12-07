@@ -133,7 +133,7 @@ mod tests {
     /// spec/crdt.md §8: equal structs written in one commit page into equal field-map pages;
     /// the local state round-trips (each put is its own blob, never one blob linked twice).
     #[test]
-    fn equal_pages_round_trip_spec_8() {
+    fn equal_pages_round_trip() {
         let s = Value::Map((0..4).map(|i| (Value::Int(i), Value::Str("x".repeat(30_000)))).collect());
         let v = Value::Map((0..2).map(|k| (Value::Int(k), s.clone())).collect());
         let mut w = Writer::new(Ts::from_u64(1 << 16).unwrap(), Source::session(osis_crdt::Session { node: Tid::from_bytes([1; 15]), nonce: [0; osis_crdt::SESSION_NONCE_LEN] }), 1);

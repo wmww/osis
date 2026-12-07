@@ -13,7 +13,7 @@ fn two_parts(expires: Option<u64>) -> Commit {
 
 // spec/commits.md §4 (Apply): nothing waits for a part; a missing delta is absent
 #[test]
-fn missing_part_is_absent_and_the_commit_applies_spec_commits_4() {
+fn missing_part_is_absent_and_the_commit_applies() {
     let h = held(2, vec![missing(two_parts(None), 1)]);
     let o = evaluate(&h);
     assert!(o.applied.contains(&10));
@@ -24,7 +24,7 @@ fn missing_part_is_absent_and_the_commit_applies_spec_commits_4() {
 
 // spec/commits.md §4 (Pending): a commit with no part held applies as its header alone
 #[test]
-fn commit_with_no_part_held_applies_as_its_header_spec_commits_4() {
+fn commit_with_no_part_held_applies_as_its_header() {
     let h = held(2, vec![missing(missing(two_parts(None), 0), 1)]);
     assert!(evaluate(&h).applied.contains(&10));
     assert_eq!(read(&h, REG), None);
@@ -33,7 +33,7 @@ fn commit_with_no_part_held_applies_as_its_header_spec_commits_4() {
 // spec/commits.md §4, spec/permissions.md §5.2: a missing delta of an applied commit is judged all
 // the same (its validity decides its fall and what a late copy gives)
 #[test]
-fn missing_part_of_lowered_author_is_judged_spec_commits_4() {
+fn missing_part_of_lowered_author_is_judged() {
     let cs = vec![
         grant(5, MINT_ADMIN, 0, 1, Some(Role::Write), None),
         missing(reg(10, 1, 1, REG, PurgeBy::AuthorOrAdmin, 7), 0),
@@ -46,7 +46,7 @@ fn missing_part_of_lowered_author_is_judged_spec_commits_4() {
 
 // spec/commits.md §5 (Purge)
 #[test]
-fn author_purge_leaves_a_leftover_and_no_value_spec_commits_5() {
+fn author_purge_leaves_a_leftover_and_no_value() {
     let cs = vec![
         grant(5, MINT_ADMIN, 0, 1, Some(Role::Write), None),
         reg(10, 1, 1, REG, PurgeBy::AuthorOrAdmin, 7),
@@ -65,7 +65,7 @@ fn author_purge_leaves_a_leftover_and_no_value_spec_commits_5() {
 // spec/commits.md §5 (Purge), spec/wire.md §4: a request by commit names that commit's delta on
 // one aspect, not its other deltas
 #[test]
-fn purge_by_commit_names_one_aspect_spec_commits_5() {
+fn purge_by_commit_names_one_aspect() {
     let h = held(3, vec![two_parts(None), purge(20, MINT_ADMIN, 2, PurgeItem::Commit { commit: 10, thing: T, aspect: REG })]);
     assert_eq!(read(&h, REG), None);
     assert_eq!(read(&h, OTHER), int(8));
@@ -73,7 +73,7 @@ fn purge_by_commit_names_one_aspect_spec_commits_5() {
 
 // spec/commits.md §5 (Purge), spec/permissions.md §6: an author may not purge an `admin` delta
 #[test]
-fn purge_without_the_right_drops_nothing_spec_commits_5() {
+fn purge_without_the_right_drops_nothing() {
     let cs = vec![
         grant(5, MINT_ADMIN, 0, 1, Some(Role::Write), None),
         reg(10, 1, 1, REG, PurgeBy::Admin, 7),
@@ -87,7 +87,7 @@ fn purge_without_the_right_drops_nothing_spec_commits_5() {
 // spec/commits.md §5 (The setting): the setting has ordinary retention: an admin's purge of it
 // takes it, and with it what it keeps
 #[test]
-fn a_purged_setting_keeps_nothing_spec_commits_5() {
+fn a_purged_setting_keeps_nothing() {
     let cs = |p: bool| {
         let mut v = vec![setting(5, 0, REG, KEPT), reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 7), reg(11, MINT_ADMIN, 2, REG, PurgeBy::AuthorOrAdmin, 8)];
         v.extend(p.then(|| purge(20, MINT_ADMIN, 3, PurgeItem::Aspect { thing: T, aspect: Aspect::RETENTION })));
@@ -101,7 +101,7 @@ fn a_purged_setting_keeps_nothing_spec_commits_5() {
 
 // spec/commits.md §5 (Purge), spec/crdt.md §4.7 (Gone writes)
 #[test]
-fn snapshot_copy_of_a_purged_value_is_a_leftover_spec_commits_5() {
+fn snapshot_copy_of_a_purged_value_is_a_leftover() {
     let cs = vec![
         reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 7),
         snap(15, MINT_ADMIN, 2, REG, PurgeBy::Writer, vec![set(1, 10, 7)]),
@@ -120,7 +120,7 @@ fn snapshot_copy_of_a_purged_value_is_a_leftover_spec_commits_5() {
 // a valid cover with the right is held the body must go, at every node; a node without the right
 // owes nothing and keeps it until such a cover comes
 #[test]
-fn none_body_is_owed_a_cover_at_the_kill_and_drops_covered_spec_commits_5() {
+fn none_body_is_owed_a_cover_at_the_kill_and_drops_covered() {
     let por = setting(5, 0, REG, Opt::Purge);
     let cs = vec![por.clone(), reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 1), reg(11, MINT_ADMIN, 2, REG, PurgeBy::AuthorOrAdmin, 2)];
     let o = evaluate(&held(1, cs[..2].to_vec()));
@@ -159,7 +159,7 @@ fn none_body_is_owed_a_cover_at_the_kill_and_drops_covered_spec_commits_5() {
 // §5.1) drops a held body only at that writer. A replaced purge-on-replace body it covers stays
 // at a reader (no other cover held) and goes at the writer (order seed 148495092593)
 #[test]
-fn own_cover_drops_a_held_body_only_at_its_writer_spec_commits_5() {
+fn own_cover_drops_a_held_body_only_at_its_writer() {
     let own = Commit { own_cover: true, ..snap(12, MINT_ADMIN, 3, REG, PurgeBy::Writer, vec![set(2, 11, 2)]) };
     let cs = vec![setting(5, 0, REG, Opt::Purge), reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 1), reg(11, MINT_ADMIN, 2, REG, PurgeBy::AuthorOrAdmin, 2), own];
     let mut reader = held(3, cs.clone());
@@ -171,7 +171,7 @@ fn own_cover_drops_a_held_body_only_at_its_writer_spec_commits_5() {
 // spec/commits.md §5 (Purge): a commit carrying a purge request keeps its blobs until wall(ts) +
 // ROLE_KEEP, whatever the setting says (seed 9450000)
 #[test]
-fn purge_request_floor_beats_none_spec_commits_5() {
+fn purge_request_floor_beats_none() {
     let mut a = reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 1);
     a.purge = vec![PurgeItem::Commit { commit: 3, thing: T, aspect: OTHER }];
     let cs = vec![setting(5, 0, REG, Opt::Purge), a, reg(11, MINT_ADMIN, 2, REG, PurgeBy::AuthorOrAdmin, 2), snap(12, MINT_ADMIN, 3, REG, PurgeBy::Writer, vec![set(2, 11, 2)])];
@@ -185,7 +185,7 @@ fn purge_request_floor_beats_none_spec_commits_5() {
 // spec/commits.md §5 (Purge on replace): a body partly replaced (its entry creation live, its
 // value dead) is covered by the snapshot of the whole state, which carries the live creation
 #[test]
-fn none_body_partly_replaced_is_covered_by_the_state_snapshot_spec_commits_5() {
+fn none_body_partly_replaced_is_covered_by_the_state_snapshot() {
     let a = content(10, MINT_ADMIN, 1, vec![part(MAP, PurgeBy::AuthorOrAdmin, new_entry(1, 10, 1, 5))]);
     let b = content(11, MINT_ADMIN, 2, vec![part(MAP, PurgeBy::AuthorOrAdmin, vec![put(2, 11, 10, 1, 6)])]);
     let h = held(2, vec![setting(5, 0, MAP, Opt::Purge), a, b]);
@@ -203,7 +203,7 @@ fn none_body_partly_replaced_is_covered_by_the_state_snapshot_spec_commits_5() {
 // spec/commits.md §5 (The setting): a snapshot is judged by the setting like any body: carrying
 // a write live, then replaced under purge on replace, a right holder's cover drops it everywhere
 #[test]
-fn snapshot_under_purge_on_replace_drops_covered_spec_commits_5() {
+fn snapshot_under_purge_on_replace_drops_covered() {
     let cs = vec![
         setting(5, 0, REG, Opt::Purge),
         reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 1),
@@ -223,7 +223,7 @@ fn snapshot_under_purge_on_replace_drops_covered_spec_commits_5() {
 // replaced: a cover carries it, settles (owes nothing more) and it reads again once the other expires;
 // a lasting overwrite, or an expiring one outlasted, still replaces
 #[test]
-fn a_write_beaten_only_by_a_shorter_one_lives_spec_crdt_4_8() {
+fn a_write_beaten_only_by_a_shorter_one_lives() {
     let mut e = reg(11, MINT_ADMIN, 2, REG, PurgeBy::AuthorOrAdmin, 2);
     e.expires = Some(at(5));
     let cs = vec![setting(5, 0, REG, Opt::Purge), reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 1), e.clone()];
@@ -254,7 +254,7 @@ fn a_write_beaten_only_by_a_shorter_one_lives_spec_crdt_4_8() {
 // ends with it, carrying the state it died in, so it drops at once and nothing more is owed. A
 // lasting cover carries neither expiring write and covers nothing (the chase, its control).
 #[test]
-fn an_outlasted_expiring_write_drops_under_a_cover_ending_with_it_spec_commits_5() {
+fn an_outlasted_expiring_write_drops_under_a_cover_ending_with_it() {
     let mut x1 = reg(11, MINT_ADMIN, 2, REG, PurgeBy::AuthorOrAdmin, 2);
     x1.expires = Some(at(5));
     let mut x2 = reg(12, MINT_ADMIN, 3, REG, PurgeBy::AuthorOrAdmin, 3);
@@ -282,7 +282,7 @@ fn an_outlasted_expiring_write_drops_under_a_cover_ending_with_it_spec_commits_5
 // spec/sync-compaction.md §1 (covered-equal): of two snapshots at one `ts` covering each other, only the lower
 // commit ID covers: the higher goes, the lower stays
 #[test]
-fn covered_equal_snapshots_lower_id_covers_spec_sync_7() {
+fn covered_equal_snapshots_lower_id_covers() {
     let cs = vec![
         reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 1),
         snap(12, MINT_ADMIN, 2, REG, PurgeBy::Writer, vec![set(1, 10, 1)]),
@@ -296,7 +296,7 @@ fn covered_equal_snapshots_lower_id_covers_spec_sync_7() {
 // spec/commits.md §5 (the setting; until a time T): never compacted before T, droppable after; the
 // replaced write shows in history() until T
 #[test]
-fn keep_until_blocks_compaction_spec_commits_5() {
+fn keep_until_blocks_compaction() {
     let cs = vec![
         setting(5, 0, REG, keep_until(5)),
         reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 1),
@@ -317,7 +317,7 @@ fn keep_until_blocks_compaction_spec_commits_5() {
 // spec/commits.md §5 (Kept while live): a live delta is kept while the current setting would keep
 // it replaced (a D: for good; a T alone: to T); elsewhere a cover drops it at once
 #[test]
-fn live_delta_kept_to_its_live_bound_spec_commits_5() {
+fn live_delta_kept_to_its_live_bound() {
     let live = |settings: Vec<Commit>, now: u64| {
         let mut cs = settings;
         cs.push(reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 1));
@@ -349,7 +349,7 @@ fn live_delta_kept_to_its_live_bound_spec_commits_5() {
 // after the earliest valid replacing write it holds, by its signed ts, and history() shows the
 // replaced write until then; readers and writers holding the same data judge alike
 #[test]
-fn keep_after_replaced_limits_the_compactor_spec_commits_5() {
+fn keep_after_replaced_limits_the_compactor() {
     let r = PurgeBy::AuthorOrAdmin;
     let cs = vec![
         setting(5, 0, REG, keep_after(5)),
@@ -382,7 +382,7 @@ fn keep_after_replaced_limits_the_compactor_spec_commits_5() {
 // under any valid writer's cover, the right or not; under purge on replace only a right holder's
 // cover forces the drop, and a right holder owes one until it is held
 #[test]
-fn out_of_history_drops_under_any_writers_cover_spec_commits_5() {
+fn out_of_history_drops_under_any_writers_cover() {
     let admin = PurgeBy::Admin;
     let base = vec![grant(5, MINT_ADMIN, 0, 1, Some(Role::Write), None), reg(10, MINT_ADMIN, 1, REG, admin, 1), reg(11, MINT_ADMIN, 2, REG, PurgeBy::AuthorOrAdmin, 2)];
     let by_writer = snap(12, 1, 3, REG, PurgeBy::Writer, vec![set(2, 11, 2)]);
@@ -400,7 +400,7 @@ fn out_of_history_drops_under_any_writers_cover_spec_commits_5() {
 
 // spec/commits.md §6: at T every value-carrying write dies; the body is held as its leftover
 #[test]
-fn expired_delta_is_a_leftover_and_reads_absent_spec_commits_6() {
+fn expired_delta_is_a_leftover_and_reads_absent() {
     let mut c = reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 7);
     c.expires = Some(at(2));
     let h = held(1, vec![c.clone()]);
@@ -415,7 +415,7 @@ fn expired_delta_is_a_leftover_and_reads_absent_spec_commits_6() {
 // spec/crdt.md §4.7, §5.6: another delta's write inside an entry goes from the read with the entry
 // creation's expiry, as at a node that never held the creation; its body stays held whole
 #[test]
-fn other_write_goes_with_an_expired_entry_spec_crdt_4_7() {
+fn other_write_goes_with_an_expired_entry() {
     let mut c = content(10, MINT_ADMIN, 1, vec![part(MAP, PurgeBy::AuthorOrAdmin, vec![
         created(1, 10, 3), put(1, 10, 10, 3, 4)
     ])]);
@@ -432,7 +432,7 @@ fn other_write_goes_with_an_expired_entry_spec_crdt_4_7() {
 // spec/permissions.md §6 (Judgment): a leftover (a body without its own writes) with no request
 // dropping it counts as never received
 #[test]
-fn leftover_without_reason_is_never_received_spec_commits_5() {
+fn leftover_without_reason_is_never_received() {
     let mut c = reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 7);
     c.parts[0].body = Body::Held(Delta::Writes(Frag::Register { reset: None, write: None }));
     c.parts[0].stripped.insert(10);
@@ -444,7 +444,7 @@ fn leftover_without_reason_is_never_received_spec_commits_5() {
 // spec/permissions.md §6: a body judged invalid goes, owing no cover, and dropping it changes no
 // read; the node's own invalid write stays (its user may write it again)
 #[test]
-fn invalid_body_drops_unless_own_spec_permissions_6() {
+fn invalid_body_drops_unless_own() {
     let cs = vec![setting(6, 0, REG, Opt::Purge), grant(5, MINT_ADMIN, 0, 1, Some(Role::Write), None), reg(10, 1, 1, REG, PurgeBy::AuthorOrAdmin, 1), grant(20, MINT_ADMIN, 3, 1, None, Some(vec![]))];
     let h = held(3, cs);
     let o = evaluate(&h);
@@ -460,7 +460,7 @@ fn invalid_body_drops_unless_own_spec_permissions_6() {
 
 // spec/crdt.md §2.2 (Parking)
 #[test]
-fn far_future_commit_is_parked_spec_commits_4() {
+fn far_future_commit_is_parked() {
     let h = held(3, vec![reg(10, MINT_ADMIN, 5, REG, PurgeBy::AuthorOrAdmin, 7)]);
     let o = evaluate(&h);
     assert!(o.parked.contains(&10));
@@ -471,7 +471,7 @@ fn far_future_commit_is_parked_spec_commits_4() {
 // spec/crdt.md §4.6 (Seq elements), §6.1, spec/permissions.md §6: an invalid text body whose
 // element another insert anchors on goes; the anchored insert reads alike before and after
 #[test]
-fn invalid_text_body_drops_anchored_insert_reads_spec_permissions_6() {
+fn invalid_text_body_drops_anchored_insert_reads() {
     use held_model::gen::TEXT;
     let a = (10, 1);
     let cs = vec![
@@ -492,7 +492,7 @@ fn invalid_text_body_drops_anchored_insert_reads_spec_permissions_6() {
 // spec/commits.md §5 (Dropping a body): a body held as its leftover only for a copy it carries is
 // a body like a whole one: judged stripped, a later snapshot covers it
 #[test]
-fn copy_leftover_drops_as_covered_spec_commits_5() {
+fn copy_leftover_drops_as_covered() {
     let cs = vec![
         reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 7),
         snap(15, MINT_ADMIN, 2, REG, PurgeBy::Writer, vec![set(1, 10, 7)]),
@@ -508,7 +508,7 @@ fn copy_leftover_drops_as_covered_spec_commits_5() {
 // spec/permissions.md §6, spec/crdt.md §4.7: a snapshot stripped of a write for a purge that no longer
 // stands stays held as its leftover, without it, until the write's own body joins
 #[test]
-fn stripped_copy_of_a_fallen_purge_stays_held_spec_permissions_6() {
+fn stripped_copy_of_a_fallen_purge_stays_held() {
     let mut s = snap(15, MINT_ADMIN, 2, REG, PurgeBy::Writer, vec![Frag::Register { reset: None, write: None }]);
     s.parts[0].stripped.insert(10);
     let h = held(3, vec![missing(reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 7), 0), s.clone()]);
@@ -523,7 +523,7 @@ fn stripped_copy_of_a_fallen_purge_stays_held_spec_permissions_6() {
 // writes no later snapshot carries. 12 carries entries 1 (10) and 2 (11); 13 overwrites 1 at 3;
 // 14 carries 2 live; 15 overwrites 2 at 5. 14 keeps 2's history, so 12 is replaced at 3, 14 at 5.
 #[test]
-fn snapshot_replaced_at_last_death_no_later_snapshot_carries_spec_commits_5() {
+fn snapshot_replaced_at_last_death_no_later_snapshot_carries() {
     let r = PurgeBy::Writer;
     let mk = new_entry;
     let (one, two) = (mk(1, 10, 1, 5), mk(1, 11, 2, 6));
@@ -542,7 +542,7 @@ fn snapshot_replaced_at_last_death_no_later_snapshot_carries_spec_commits_5() {
 // spec/commits.md §5 (The setting): a snapshot is judged by the setting like any body, from its
 // replacement: carrying a write live, it keeps that write's history for D after it is replaced
 #[test]
-fn snapshot_kept_like_any_body_spec_commits_5() {
+fn snapshot_kept_like_any_body() {
     let cs = vec![
         setting(5, 0, REG, keep_after(5)),
         reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 1),
@@ -562,7 +562,7 @@ fn snapshot_kept_like_any_body_spec_commits_5() {
 // carries 12's dead write, so 12 is not dated by it (nothing else of it died): 13 is replaced at 4
 // and shows 1's history until 9, and 12 may go under 13's cover
 #[test]
-fn a_later_snapshot_carrying_a_dead_write_holds_its_history_spec_commits_5() {
+fn a_later_snapshot_carrying_a_dead_write_holds_its_history() {
     let r = PurgeBy::Writer;
     let mk = new_entry;
     let (one, two) = (mk(1, 10, 1, 5), mk(2, 11, 2, 6));
@@ -584,7 +584,7 @@ fn a_later_snapshot_carrying_a_dead_write_holds_its_history_spec_commits_5() {
 // hides is replaced at the delete's `ts`, though the state still holds the element's record (its
 // creation under a winning delete is dead); so it is no live delta kept to the aspect's live bound
 #[test]
-fn text_body_replaced_by_a_delete_spec_commits_5() {
+fn text_body_replaced_by_a_delete() {
     let cs = vec![
         setting(1, 0, TEXT, keep_after(5)),
         content(10, MINT_ADMIN, 2, vec![part(TEXT, PurgeBy::AuthorOrAdmin, vec![ins(2, 10, 1, None, Some(1))])]),

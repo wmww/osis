@@ -120,7 +120,7 @@ fn fresh(d: Tid, base: &Base, order: &[&Package], at: Time) -> Peer {
 // spec/commits.md §5 The setting: `retention^.0` has ordinary retention (`admin` by default),
 // is snapshotted like any aspect, is written whole and never undone
 #[test]
-fn setting_itself_ordinary_spec_commits_5() {
+fn setting_itself_ordinary() {
     assert_eq!(fixed_purge_by("retention^.0"), None);
     let (mut lp, d) = setup();
     let c = set(&mut lp, 0, d, &setting(&[(A, History::FOREVER)]));
@@ -142,7 +142,7 @@ fn setting_itself_ordinary_spec_commits_5() {
 // spec/permissions.md §5.2, §6: a writer's setting is invalid: it goes at every node but its
 // author's and keeps nothing in history; no other delta's validity depends on a setting
 #[test]
-fn writers_setting_keeps_nothing_spec_perm_6() {
+fn writers_setting_keeps_nothing() {
     let (mut lp, d) = setup();
     let x = setting(&[(A, History::FOREVER)]);
     let mut m = Mutation::new();
@@ -167,7 +167,7 @@ fn writers_setting_keeps_nothing_spec_perm_6() {
 // spec/commits.md §5 The setting: past `MAX_RETENTION_ENTRIES` or with a key that is no AK a
 // delta is no setting, and a writer refuses it
 #[test]
-fn setting_over_its_bounds_is_none_spec_commits_5() {
+fn setting_over_its_bounds_is_none() {
     let n = osis_base::format::MAX_RETENTION_ENTRIES;
     let entry = ct::RetentionEntry { history: Some(History::FOREVER), ..Default::default() };
     let many: ct::RetentionSetting = (0..=n).map(|i| (ak(&format!("t:n{i}.0")), entry)).collect();
@@ -195,7 +195,7 @@ fn setting_over_its_bounds_is_none_spec_commits_5() {
 
 // spec/commits.md §5 In force: the timeline (`ix.retention`) survives an open and a rebuild
 #[test]
-fn setting_after_reopen_spec_commits_5() {
+fn setting_after_reopen() {
     let (mut lp, d) = setup();
     set(&mut lp, 0, d, &setting(&[(A, keep(HOUR))]));
     let v1 = put(&mut lp, 1, d, "one");
@@ -214,7 +214,7 @@ fn setting_after_reopen_spec_commits_5() {
 // spec/commits.md §5 The setting, Dropped stays dropped: a shortening hides what it ends at once,
 // and a later extension reaches what each node still holds, never what it dropped
 #[test]
-fn shortening_hides_and_extension_reaches_only_what_is_held_spec_commits_5() {
+fn shortening_hides_and_extension_reaches_only_what_is_held() {
     let (mut lp, d) = setup();
     set(&mut lp, 0, d, &setting(&[(A, keep(10 * HOUR))]));
     let v1 = put(&mut lp, 1, d, "one");
@@ -247,7 +247,7 @@ fn shortening_hides_and_extension_reaches_only_what_is_held_spec_commits_5() {
 // does not fetch it again when a late setting (stamped earlier) puts it in history, nor take a
 // copy a node still holding it (and listing it) offers
 #[test]
-fn dropped_before_a_late_extension_is_not_fetched_spec_commits_5() {
+fn dropped_before_a_late_extension_is_not_fetched() {
     let (mut lp, d) = setup();
     // Carol's setting, stamped before the writes, reaches the others late
     let x = set(&mut lp, 2, d, &setting(&[(A, History::FOREVER)]));
@@ -281,7 +281,7 @@ fn dropped_before_a_late_extension_is_not_fetched_spec_commits_5() {
 // writer holding a body it puts under purge on replace makes the writer cover it (one snapshot),
 // and the body goes
 #[test]
-fn late_purge_on_replace_setting_makes_holders_cover_spec_commits_5() {
+fn late_purge_on_replace_setting_makes_holders_cover() {
     let (mut lp, d) = setup();
     let x = set(&mut lp, 2, d, &setting(&[(A, History::PurgeOnReplace)]));
     let px = pack(&mut lp, 2, &x);
@@ -302,7 +302,7 @@ fn late_purge_on_replace_setting_makes_holders_cover_spec_commits_5() {
 // other; after an open every held purge-on-replace aspect is judged), and the value reads again
 // once the expiring one ends
 #[test]
-fn value_beaten_only_by_an_expiring_one_lives_spec_crdt_4_8() {
+fn value_beaten_only_by_an_expiring_one_lives() {
     let (mut lp, d) = setup();
     set(&mut lp, 2, d, &setting(&[(A, History::PurgeOnReplace)]));
     lp.sync_all().unwrap();
@@ -345,7 +345,7 @@ fn value_beaten_only_by_an_expiring_one_lives_spec_crdt_4_8() {
 // it with one snapshot ending with it, carrying the state it died in, and it goes everywhere; no
 // later judgment owes another, and reads follow both expiries, live and reloaded
 #[test]
-fn an_outlasted_expiring_write_drops_under_a_cover_ending_with_it_spec_commits_5() {
+fn an_outlasted_expiring_write_drops_under_a_cover_ending_with_it() {
     let (mut lp, d) = setup();
     set(&mut lp, 2, d, &setting(&[(A, History::PurgeOnReplace)]));
     lp.sync_all().unwrap();
@@ -407,7 +407,7 @@ fn an_outlasted_expiring_write_drops_under_a_cover_ending_with_it_spec_commits_5
 // node reads what the history reads by its own clock (live, and loaded fresh hourly), and every replaced
 // body is gone at every node (no write lasting at least as long supersedes it: kept)
 #[test]
-fn covers_settle_over_mixed_lifetimes_and_skewed_clocks_spec_commits_5() {
+fn covers_settle_over_mixed_lifetimes_and_skewed_clocks() {
     const REC: &str = "t:rec.0";
     let (mut lp, d) = setup();
     set(&mut lp, 0, d, &setting(&[(REC, History::PurgeOnReplace)]));
@@ -515,7 +515,7 @@ fn covers_settle_over_mixed_lifetimes_and_skewed_clocks_spec_commits_5() {
 // what was written before it is under purge on replace when replaced, at every node; what is
 // written after it is kept
 #[test]
-fn purge_then_keep_keeps_what_is_written_after_spec_commits_5() {
+fn purge_then_keep_keeps_what_is_written_after() {
     let (mut lp, d) = setup();
     set(&mut lp, 0, d, &setting(&[(A, History::PurgeOnReplace)]));
     let v0 = put(&mut lp, 0, d, "zero");
@@ -537,7 +537,7 @@ fn purge_then_keep_keeps_what_is_written_after_spec_commits_5() {
 // spec/commits.md §5 One way: the floor is the keep's whole `ts`, so content written in the
 // same ms as the keep, before it, is under the floor too, at every node
 #[test]
-fn written_in_the_keeps_own_ms_before_it_is_floored_spec_commits_5() {
+fn written_in_the_keeps_own_ms_before_it_is_floored() {
     let (mut lp, d) = setup();
     set(&mut lp, 0, d, &setting(&[(A, History::PurgeOnReplace)]));
     let mut m = Mutation::new();
@@ -559,7 +559,7 @@ fn written_in_the_keeps_own_ms_before_it_is_floored_spec_commits_5() {
 // keep alone it would be); what is written after the keep is. Carol, once she holds Alice's,
 // writes the join into her next setting.
 #[test]
-fn concurrent_admins_lose_no_purge_floor_spec_commits_5() {
+fn concurrent_admins_lose_no_purge_floor() {
     let (mut lp, d) = setup();
     let base = base(&mut lp);
     let p = set(&mut lp, 0, d, &setting(&[(A, History::PurgeOnReplace)]));
@@ -592,7 +592,7 @@ fn concurrent_admins_lose_no_purge_floor_spec_commits_5() {
 // spec/commits.md §5 Purge on replace: content replaced under purge on replace is never listed,
 // even when its replacing write is stamped ahead of the node's clock (within drift)
 #[test]
-fn purge_on_replace_never_listed_ahead_of_the_clock_spec_commits_5() {
+fn purge_on_replace_never_listed_ahead_of_the_clock() {
     let (mut lp, d) = setup();
     let base = base(&mut lp);
     // a keep before it: the timeline dates its bodies
@@ -612,7 +612,7 @@ fn purge_on_replace_never_listed_ahead_of_the_clock_spec_commits_5() {
 // replacement until the clock reaches it; a value reading the bound is due again then, by time
 // alone.
 #[test]
-fn a_replacement_ahead_of_the_clock_bounds_until_reached_spec_commits_5() {
+fn a_replacement_ahead_of_the_clock_bounds_until_reached() {
     let (mut lp, d) = setup();
     let base = base(&mut lp);
     // v1 written under purge on replace, replaced after the keep: under its floor, out at its
@@ -646,7 +646,7 @@ fn a_replacement_ahead_of_the_clock_bounds_until_reached_spec_commits_5() {
 // parts: the unkept part is not listed (current by its own writes only). Replacing the kept part
 // then keeps that part an hour from its own replacement, and the other part none.
 #[test]
-fn a_part_keeps_by_its_own_aspect_spec_commits_5() {
+fn a_part_keeps_by_its_own_aspect() {
     for (kept, other) in [("t:b.0", "t:a.0"), ("t:a.0", "t:b.0")] {
         let (mut lp, d) = setup();
         set(&mut lp, 0, d, &setting(&[(kept, keep(HOUR))]));
@@ -686,7 +686,7 @@ fn a_part_keeps_by_its_own_aspect_spec_commits_5() {
 // body; replacing both, the writer covers the purge-on-replace part and it goes at once at every
 // node holding it, while the kept part stays an hour from its own replacement.
 #[test]
-fn purge_on_replace_part_goes_whatever_its_commit_keeps_spec_commits_5() {
+fn purge_on_replace_part_goes_whatever_its_commit_keeps() {
     let (kept, gone) = ("t:a.0", "t:b.0");
     let (mut lp, d) = setup();
     set(&mut lp, 0, d, &setting(&[(kept, keep(HOUR)), (gone, History::PurgeOnReplace)]));
@@ -716,7 +716,7 @@ fn purge_on_replace_part_goes_whatever_its_commit_keeps_spec_commits_5() {
 // spec/commits.md §5 In force: two admins' settings at one wall ms are ordered by key, whatever
 // order they arrive in: the later by key is in force, the other for no time at all
 #[test]
-fn two_admins_at_one_stamp_ordered_by_key_spec_commits_5() {
+fn two_admins_at_one_stamp_ordered_by_key() {
     let mut seen = Vec::new();
     for keeper in [0, 2] {
         let (mut lp, d) = setup();
@@ -746,7 +746,7 @@ fn two_admins_at_one_stamp_ordered_by_key_spec_commits_5() {
 // taken later carries x2, and x2's body drops under it: x1 still dies at x2's stamp, so its
 // listing and keep stay (dated at the snapshot, x1 was listed again)
 #[test]
-fn a_covered_drop_redates_nothing_spec_commits_5() {
+fn a_covered_drop_redates_nothing() {
     let (mut lp, d) = setup();
     set(&mut lp, 0, d, &setting(&[(A, keep(10 * 60_000))]));
     let x1 = put(&mut lp, 0, d, "one");
@@ -771,7 +771,7 @@ fn a_covered_drop_redates_nothing_spec_commits_5() {
 // it: what it replaced dies at the next held superseder (`osis_crdt::Held::leave` moving the
 // deaths its writes gave; a row left at the dropped one is early).
 #[test]
-fn a_body_leaving_redates_what_it_replaced_spec_commits_5() {
+fn a_body_leaving_redates_what_it_replaced() {
     let (mut lp, d) = setup();
     set(&mut lp, 0, d, &setting(&[(A, keep(10 * 60_000))]));
     let x1 = put(&mut lp, 0, d, "one");
@@ -821,7 +821,7 @@ fn drop_allowed(p: &mut Peer, d: Tid, a: &str, s: CommitId, order: &[CommitId], 
 // field 1 dated, never shows again whatever drops first (B dated at its first death dropped
 // early, and W redated to X)
 #[test]
-fn a_body_dies_at_its_latest_death_spec_commits_5() {
+fn a_body_dies_at_its_latest_death() {
     const REC: &str = "t:rec.0";
     for first in [true, false] {
         let (mut lp, d) = setup();
@@ -856,7 +856,7 @@ fn a_body_dies_at_its_latest_death_spec_commits_5() {
 // covered) puts nothing back in history (dated at the first delete, the insert came back into
 // history once that body went)
 #[test]
-fn text_creation_dies_at_delete_after_undelete_spec_crdt_4_8() {
+fn text_creation_dies_at_delete_after_undelete() {
     const TX: &str = "t:text.0";
     let (mut lp, d) = setup();
     set(&mut lp, 0, d, &setting(&[(TX, keep(10 * 60_000))]));
@@ -887,7 +887,7 @@ fn text_creation_dies_at_delete_after_undelete_spec_crdt_4_8() {
 // own stamp. Ten minutes on W is out of history; snapshot S covers B (no dead write: it drops at
 // once) and carries X again, so with B dropped W still dies at X: no covered drop moves a listing.
 #[test]
-fn vouched_copy_dates_at_its_write_spec_crdt_4_8() {
+fn vouched_copy_dates_at_its_write() {
     let (mut lp, d) = setup();
     set(&mut lp, 0, d, &setting(&[(A, keep(10 * 60_000))]));
     let w = put(&mut lp, 0, d, "one");
@@ -1028,23 +1028,23 @@ fn covered_drops_history(seed: u64) -> usize {
 // or replaced-at of a held body in history.
 #[test]
 #[ignore = "property"]
-fn covered_drops_move_nothing_plain_spec_commits_5() {
+fn covered_drops_move_nothing_plain() {
     let seeds: Vec<u64> = (0..10).collect();
-    let dropped = osis_base::testenv::run_seeds("setting::covered_drops_move_nothing_plain_spec_commits_5", &seeds, false, covered_drops_replay, covered_drops_history);
+    let dropped = osis_base::testenv::run_seeds("setting::covered_drops_move_nothing_plain", &seeds, false, covered_drops_replay, covered_drops_history);
     osis_base::testenv::reach_floor("seeds dropping a covered body", dropped.into_iter().map(|n| usize::from(n > 0)), 1, 2);
 }
 
 /// Seeds: OSIS_COVERED_START, OSIS_COVERED_SEEDS (default 0..1000, a tenth at small size).
 #[test]
 #[ignore = "property"]
-fn covered_drops_move_nothing_large_spec_commits_5() {
+fn covered_drops_move_nothing_large() {
     let range = osis_base::testenv::Seeds::from_env("OSIS_COVERED_START", "OSIS_COVERED_SEEDS", osis_base::testenv::large(0..1000));
-    let dropped = range.run("setting::covered_drops_move_nothing_large_spec_commits_5", covered_drops_replay, covered_drops_history);
+    let dropped = range.run("setting::covered_drops_move_nothing_large", covered_drops_replay, covered_drops_history);
     osis_base::testenv::reach_floor("seeds dropping a covered body", dropped.into_iter().map(|n| usize::from(n > 0)), 1, 2);
 }
 
 fn covered_drops_replay(s: u64) -> String {
-    format!("OSIS_COVERED_START={s} OSIS_COVERED_SEEDS=1 cargo test -p osis-engine --test it -- --ignored --exact setting::covered_drops_move_nothing_large_spec_commits_5")
+    format!("OSIS_COVERED_START={s} OSIS_COVERED_SEEDS=1 cargo test -p osis-engine --test it -- --ignored --exact setting::covered_drops_move_nothing_large")
 }
 
 // spec/commits.md §5 Dated only where history is kept (notes/engine-retention-dating.md
@@ -1054,7 +1054,7 @@ fn covered_drops_replay(s: u64) -> String {
 // snapshot and moves none of W's bounds. Dated across the commit, W was out by B's date and came
 // back into history at E's.
 #[test]
-fn an_unkept_part_dates_no_other_part_spec_commits_5() {
+fn an_unkept_part_dates_no_other_part() {
     let (kept, other) = ("t:b.0", "t:a.0");
     let (mut lp, d) = setup();
     set(&mut lp, 0, d, &setting(&[(kept, keep(10 * 60_000))]));
@@ -1104,7 +1104,7 @@ fn told(p: &mut Peer, d: Tid) -> Vec<CommitId> {
 // replaced, then not; the body leaving history as its window passes is told to a commit
 // listener, and nothing that stays is told
 #[test]
-fn history_follows_the_setting_and_leaving_is_told_in_any_order_spec_commits_5() {
+fn history_follows_the_setting_and_leaving_is_told_in_any_order() {
     let (mut lp, d) = setup();
     let base = base(&mut lp);
     let x = set(&mut lp, 0, d, &setting(&[(A, keep(HOUR))]));
@@ -1138,7 +1138,7 @@ fn history_follows_the_setting_and_leaving_is_told_in_any_order_spec_commits_5()
 // still in history, brings back a body that left meanwhile where it is still held: listed and told
 // again; a later shortening by its stamp takes it out again, told
 #[test]
-fn late_setting_brings_back_and_is_told_spec_commits_5() {
+fn late_setting_brings_back_and_is_told() {
     let (mut lp, d) = setup();
     set(&mut lp, 0, d, &setting(&[(A, keep(HOUR))]));
     let v1 = put(&mut lp, 1, d, "one");
@@ -1164,7 +1164,7 @@ fn late_setting_brings_back_and_is_told_spec_commits_5() {
 // spec/commits.md §5 The setting: the first setting keeping an aspect, arriving after bodies
 // replaced since its stamp, shows the held ones and tells them
 #[test]
-fn first_keeping_setting_arriving_late_shows_and_tells_spec_commits_5() {
+fn first_keeping_setting_arriving_late_shows_and_tells() {
     let (mut lp, d) = setup();
     let late = set(&mut lp, 2, d, &setting(&[(A, keep(10 * HOUR))]));
     let pk = pack(&mut lp, 2, &late);
@@ -1187,7 +1187,7 @@ fn first_keeping_setting_arriving_late_shows_and_tells_spec_commits_5() {
 // notes/engine-retention-history.md Leaving history, notes/api.md Commits (listeners): a snapshot whose
 // carried write a later write kills leaves the listing at its keep bound, and is told then.
 #[test]
-fn a_snapshot_is_told_leaving_history_spec_commits_5() {
+fn a_snapshot_is_told_leaving_history() {
     let (mut lp, d) = setup();
     set(&mut lp, 0, d, &setting(&[(A, keep(10 * 60_000))]));
     let x1 = put(&mut lp, 0, d, "one");
@@ -1216,7 +1216,7 @@ fn a_snapshot_is_told_leaving_history_spec_commits_5() {
 // write before Bob's: Alice's write is dated at Bob's stamp whatever the order (its row is its
 // replaced-at), in history until the clock passes 10 min after it, and told once out.
 #[test]
-fn a_late_row_leaves_no_earlier_than_replaced_spec_commits_5() {
+fn a_late_row_leaves_no_earlier_than_replaced() {
     let (mut lp, d) = setup();
     let base = base(&mut lp);
     let early = lp.peers[0].engine.now();
@@ -1245,7 +1245,7 @@ fn a_late_row_leaves_no_earlier_than_replaced_spec_commits_5() {
 // one is live (needs a carrier) at every node, live or loaded fresh, and reads again at every node
 // once that one ends, its removal in place included
 #[test]
-fn value_beaten_only_by_an_expiring_one_reads_again_kept_spec_crdt_4_8() {
+fn value_beaten_only_by_an_expiring_one_reads_again_kept() {
     let (mut lp, d) = setup();
     set(&mut lp, 2, d, &setting(&[(A, keep(10 * HOUR))]));
     let v1 = put(&mut lp, 1, d, "one");
@@ -1272,7 +1272,7 @@ fn value_beaten_only_by_an_expiring_one_reads_again_kept_spec_crdt_4_8() {
 // fast by construction: judging an aspect's purge-on-replace bodies beside an expiring write
 // reads each body's deaths from the held writes, never a state without the expiring writes
 #[test]
-fn judging_beside_an_expiring_write_reads_no_judging_state_spec_crdt_4_8() {
+fn judging_beside_an_expiring_write_reads_no_judging_state() {
     const L: &str = "t:list.0";
     let (mut lp, d) = setup();
     set(&mut lp, 2, d, &setting(&[(L, History::PurgeOnReplace)]));
@@ -1301,7 +1301,7 @@ fn judging_beside_an_expiring_write_reads_no_judging_state_spec_crdt_4_8() {
 // node, live or loaded fresh; undoing the expiring write reads it; once a lasting write
 // overwrites it, it is dated there
 #[test]
-fn a_value_overwritten_only_by_an_expiring_one_is_not_replaced_spec_crdt_4_8() {
+fn a_value_overwritten_only_by_an_expiring_one_is_not_replaced() {
     let (mut lp, d) = setup();
     set(&mut lp, 2, d, &setting(&[(A, keep(10 * HOUR))]));
     let v1 = put(&mut lp, 1, d, "one");
@@ -1333,7 +1333,7 @@ fn a_value_overwritten_only_by_an_expiring_one_is_not_replaced_spec_crdt_4_8() {
 // value overwritten only by another's expiring one has no dead write: it is live and kept under
 // others' covers; a lasting overwrite makes it droppable under them
 #[test]
-fn an_own_value_overwritten_only_by_an_expiring_one_is_kept_under_others_covers_spec_sync_compaction_1() {
+fn an_own_value_overwritten_only_by_an_expiring_one_is_kept_under_others_covers() {
     let (mut lp, d) = setup();
     let v1 = put(&mut lp, 0, d, "one");
     let mut m = Mutation::new();
@@ -1357,7 +1357,7 @@ fn an_own_value_overwritten_only_by_an_expiring_one_is_kept_under_others_covers_
 // like any other: only another's expiring write over it, it is not dead and stays under others'
 // covers; a lasting one implies a later reset, so it is dead and drops under them
 #[test]
-fn an_own_root_reset_is_kept_under_others_covers_while_only_an_expiring_write_follows_spec_sync_compaction_1() {
+fn an_own_root_reset_is_kept_under_others_covers_while_only_an_expiring_write_follows() {
     let (mut lp, d) = setup();
     put(&mut lp, 1, d, "one");
     let mut m = Mutation::new();

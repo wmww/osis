@@ -238,7 +238,7 @@ mod tests {
     // was applied and read into memory per write of its record: a judgment's work, the first of
     // a session too, is flat in the snapshot's size. The index holds one entry per page.
     #[test]
-    fn cover_judgments_read_the_bodys_pages_spec_commits_5() {
+    fn cover_judgments_read_the_bodys_pages() {
         use osis_crdt::{Op, PathOp, PathSeg};
         const BODIES: i64 = 100;
         // per size: (bytes streamed by the first judgment after the decoded parts are dropped, by

@@ -295,7 +295,7 @@ mod tests {
     }
 
     #[test]
-    fn stamp_order_spec_2_2() {
+    fn stamp_order() {
         let sess = |n: u8, nonce: u8| Source::session(Session { node: tid(n), nonce: [nonce; SESSION_NONCE_LEN] });
         let (s1, s2) = (sess(1, 0), sess(2, 0));
         let c = Source::commit(CommitId([0; 32]));
@@ -321,7 +321,7 @@ mod tests {
     }
 
     #[test]
-    fn interner_shares_spec_2_1() {
+    fn interner_shares() {
         let mut i = Interner::new();
         let s = Session { node: tid(3), nonce: [0; SESSION_NONCE_LEN] };
         let a = i.session(s);

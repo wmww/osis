@@ -174,7 +174,7 @@ fn kept_part_is_told_leaving_at_its_bound_api_commits() {
 // naming it then lists nothing again, by commit or by author; a live part written before the
 // bound is not listed purged either, one written within it is.
 #[test]
-fn a_purge_lists_no_part_that_had_left_the_listing_spec_commits_7() {
+fn a_purge_lists_no_part_that_had_left_the_listing() {
     let c = clock();
     let db = osis::internals::create(cfg(0, osis::MemStore::new(), &c)).unwrap();
     typed_any(&db, &["t:kept.0"]);
@@ -236,7 +236,7 @@ fn a_commit_shows_every_part_api_commits() {
 // request is not listed at the aspect it purges (a writer may add a snapshot there); the listener
 // tells it.
 #[test]
-fn purge_commit_is_delete_for_everyone_spec_commits_5() {
+fn purge_commit_is_delete_for_everyone() {
     let db = db(0);
     let t = thing(&db);
     let a = say(&db, t, "secret");
@@ -284,7 +284,7 @@ fn purge_commit_is_delete_for_everyone_spec_commits_5() {
 // compacted and its commit forgotten (header and ID gone), is still purged by its ID: the snapshot
 // carrying it holds it no more.
 #[test]
-fn purge_commit_reaches_a_forgotten_write_spec_commits_5() {
+fn purge_commit_reaches_a_forgotten_write() {
     let db = db_at(0);
     let t = thing(&db);
     let k = ak("t:reg.0");
@@ -340,7 +340,7 @@ fn page_bound_counts_large_values() {
 // parts); a request beside a write of the thing goes under that write, with its expiry (an edit
 // purging old text).
 #[test]
-fn purge_takes_no_setting_expiry_spec_commits_5() {
+fn purge_takes_no_setting_expiry() {
     use osis::core::{RetentionEntry, RetentionSetting};
     let db = db(0);
     let t = thing(&db);
@@ -415,7 +415,7 @@ fn settings_are_one_aspect_under_both_keys() {
 // that drops less than it says; and a write that turns out to write nothing on the thing still
 // places the request there (`purge.0`), never only under another thing's units.
 #[test]
-fn purge_goes_under_its_thing_and_reaches_what_it_names_spec_commits_5() {
+fn purge_goes_under_its_thing_and_reaches_what_it_names() {
     let db = db(0);
     let t = thing(&db);
     let a = say(&db, t, "secret");
@@ -443,7 +443,7 @@ fn purge_goes_under_its_thing_and_reaches_what_it_names_spec_commits_5() {
 // the sync facts and fates and dates of the bodies it replaces, not of every body kept there: the
 // same work after 8 and after 80 kept writes.
 #[test]
-fn a_kept_write_rederives_only_what_it_replaces_spec_sync_2() {
+fn a_kept_write_rederives_only_what_it_replaces() {
     let per_write = |aspect: &str, n: usize| {
         let db = db(0);
         let t = thing(&db);

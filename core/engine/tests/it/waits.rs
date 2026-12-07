@@ -63,7 +63,7 @@ fn reg_only(p: &osis_engine::local_peer::Package) -> Vec<u8> {
 // gains nothing by it: the part held applies invalid, as does a later write. No setting governs
 // fixed retention: a role-class part is never under purge on replace.
 #[test]
-fn forged_purge_on_replace_class_gives_no_rights_spec_commits_4() {
+fn forged_purge_on_replace_class_gives_no_rights() {
     let mut lp = net(3, 0);
     let t = new_shared(&mut lp, 0);
     let w = lp.peers[2].engine.tid();
@@ -152,7 +152,7 @@ fn writer(lp: &mut LocalPeer, t: Tid, to: usize) {
 // a live expiring part this node never received, carrying none of its value, as a holder's does:
 // the part stays to join when it comes, before its T.
 #[test]
-fn expiring_part_stays_to_join_past_snapshot_spec_commits_5() {
+fn expiring_part_stays_to_join_past_snapshot() {
     let far = T0.0 + 3_600_000;
     let put = move |k: &'static str, reg: bool, exp: bool| -> Mutate {
         Box::new(move |m, t| {
@@ -207,7 +207,7 @@ fn expiring_part_stays_to_join_past_snapshot_spec_commits_5() {
 // writer's later lasting put on its key (a put on a live key writes into the entry), whatever the
 // arrival order, under purge on replace: the put reads as at a node that never held the entry.
 #[test]
-fn expired_entry_takes_nested_write_alike_spec_crdt_4_7() {
+fn expired_entry_takes_nested_write_alike() {
     let map = ak("t:gonemap.0");
     let r = by_writer().unwrap();
     let mut lp = net(4, 0);
@@ -246,7 +246,7 @@ fn expired_entry_takes_nested_write_alike_spec_crdt_4_7() {
 
 // spec/commits.md §4: a creation record applies alone: the thing's next commit shows, and the part away holds only its own commit.
 #[test]
-fn creation_record_applies_alone_spec_commits_4() {
+fn creation_record_applies_alone() {
     let mut lp = net(2, 0);
     let mut m = Mutation::new();
     let me = lp.peers[0].engine.tid();
@@ -282,7 +282,7 @@ fn creation_record_applies_alone_spec_commits_4() {
 // spec/commits.md §4: a creation record applied alone, then the thing's other part, then the rest
 // of the commit: each joins as it comes, the commit's other thing synced or not.
 #[test]
-fn creation_record_then_the_rest_join_spec_commits_4() {
+fn creation_record_then_the_rest_join() {
     let mut lp = net(2, 0);
     let u = new_shared(&mut lp, 0);
     let mut m = Mutation::new();
@@ -316,7 +316,7 @@ fn creation_record_then_the_rest_join_spec_commits_4() {
 // other part, synced or not. spec/crdt.md §8, spec/commits.md §1: a delta above PAGE_TARGET pages;
 // its pages travel as blobs its delta links and the receiver applies it identically.
 #[test]
-fn pages_away_hold_back_only_their_part_spec_commits_4() {
+fn pages_away_hold_back_only_their_part() {
     let map: osis_base::ValueMap = (0..2000).map(|i| (Value::Str(format!("key {i:05}")), Value::Str("v".repeat(60)))).collect();
     for synced in [false, true] {
         let mut lp = net_one(2); // 1 a node of 0's account
@@ -347,7 +347,7 @@ fn pages_away_hold_back_only_their_part_spec_commits_4() {
 // spec/commits.md §4: a commit across things, one thing's part away: the other part shows; the
 // part away joins when it comes.
 #[test]
-fn cross_thing_part_shows_spec_commits_4() {
+fn cross_thing_part_shows() {
     let read = || {
         let mut lp = net(2, 0);
         let (t, u) = (new_shared(&mut lp, 0), new_shared(&mut lp, 0));
@@ -371,7 +371,7 @@ fn cross_thing_part_shows_spec_commits_4() {
 // whole goes past T, that write with it (no creation, no live element), rebuilt and at a late node
 // holding a snapshot alike.
 #[test]
-fn list_element_overwritten_goes_past_expiry_spec_crdt_5_7() {
+fn list_element_overwritten_goes_past_expiry() {
     let k = ak("t:list.0");
     let mut lp = net(2, 0);
     let t = new_shared(&mut lp, 0);
@@ -404,7 +404,7 @@ fn list_element_overwritten_goes_past_expiry_spec_crdt_5_7() {
 // spec/crdt.md §4.7: a snapshot written before T carries no write of the expiring delta: a holder
 // of the body reads it until T, whichever came first, and past T the list goes.
 #[test]
-fn list_element_stays_beside_snapshot_before_expiry_spec_crdt_4_7() {
+fn list_element_stays_beside_snapshot_before_expiry() {
     let k = ak("t:list.0");
     let (mut lp, t) = hello_synced();
     lp.advance(10);
@@ -425,7 +425,7 @@ fn list_element_stays_beside_snapshot_before_expiry_spec_crdt_4_7() {
 // writer's edit in it stays held but shows nothing, whichever of the request, the creation and the
 // edit arrives first.
 #[test]
-fn purged_list_element_takes_edit_in_any_order_spec_crdt_4_7() {
+fn purged_list_element_takes_edit_in_any_order() {
     let k = ak("t:list.0");
     let mut lp = net(3, 0);
     let t = new_shared(&mut lp, 0);
@@ -470,7 +470,7 @@ fn purged_list_element_takes_edit_in_any_order_spec_crdt_4_7() {
 // spec/crdt.md §4.6, §4.7, §5.7 Live: an un-merge past T rebuilds the state from the bodies held
 // without the gone writes: the expired elements stay gone, the one another writer edited too.
 #[test]
-fn expired_list_element_stays_gone_through_unmerge_spec_crdt_4_6() {
+fn expired_list_element_stays_gone_through_unmerge() {
     let k = ak("t:list.0");
     let mut lp = net(3, 0);
     let t = new_thing(&mut lp, 0);
@@ -508,7 +508,7 @@ fn expired_list_element_stays_gone_through_unmerge_spec_crdt_4_6() {
 // expired one, joins at a node before T still holding the expiring body: the expiring element reads
 // there beside it until its own T, then the lasting one alone.
 #[test]
-fn snapshot_past_expiry_beside_body_spec_crdt_4_7() {
+fn snapshot_past_expiry_beside_body() {
     let k = ak("t:list.0");
     let (mut lp, t) = hello_synced();
     let mut m = Mutation::new();
@@ -533,7 +533,7 @@ fn snapshot_past_expiry_beside_body_spec_crdt_4_7() {
 // writer's edit in it arriving first or last, before or after T, reads and holds alike, and goes
 // from the read with it past T.
 #[test]
-fn list_element_expiry_in_any_order_spec_crdt_5_7() {
+fn list_element_expiry_in_any_order() {
     let k = ak("t:list.0");
     let (mut lp, t) = one_writer(2);
     let put = put_expiring(&mut lp, t, &LIST, &["hello"]);
@@ -576,7 +576,7 @@ fn list_element_expiry_in_any_order_spec_crdt_5_7() {
 // value nor the key, reads are unchanged, and its body goes under purge on replace while kept
 // history keeps it.
 #[test]
-fn hidden_write_goes_at_compaction_spec_sync_7() {
+fn hidden_write_goes_at_compaction() {
     for (aspect, replace) in [(GONEMAP, false), (GONEMAP, true), (KEPTMAP, true)] {
         let k = aspect.name();
         let (mut lp, t) = one_writer(2);
@@ -619,7 +619,7 @@ fn hidden_write_goes_at_compaction_spec_sync_7() {
 // node that never received the entry's creation, holding a snapshot past it and an edit into it,
 // sweeps the edit; without the snapshot it keeps it (the creation may arrive).
 #[test]
-fn sweep_by_a_snapshots_frontier_spec_sync_7() {
+fn sweep_by_a_snapshots_frontier() {
     let k = GONEMAP.name();
     for with_snapshot in [false, true] {
         let (mut lp, t) = one_writer(3);
@@ -668,7 +668,7 @@ fn sweep_by_a_snapshots_frontier_spec_sync_7() {
 // spec/sync-compaction.md §1: a sweep's lookups are per hidden record (the creating delta of each record
 // lacking its creation), none for live ones; its walk is the state's, as the snapshot's.
 #[test]
-fn sweep_counts_hidden_records_spec_sync_7() {
+fn sweep_counts_hidden_records() {
     let k = ak("t:big.0");
     let counts = |n: usize| {
         let (mut lp, t) = one_writer(2);
@@ -712,7 +712,7 @@ fn sweep_counts_hidden_records_spec_sync_7() {
 
 // spec/sync-compaction.md §1, spec/crdt.md §4.7: a purge of an edit hidden in a removed entry leaves no key.
 #[test]
-fn purged_hidden_edit_leaves_no_key_spec_sync_7() {
+fn purged_hidden_edit_leaves_no_key() {
     let (mut lp, t) = one_writer(2);
     let carries = |lp: &mut LocalPeer, k: &osis_base::Ak, what: &[u8]| {
         let c = lp.peers[0].engine.snapshot(&t, k).unwrap().unwrap();
@@ -745,7 +745,7 @@ fn purged_hidden_edit_leaves_no_key_spec_sync_7() {
 // spec/sync-compaction.md §1: a sweep comes once for an edit hidden in a removed entry of text and not at all
 // for the removal alone: a compaction does not write forever.
 #[test]
-fn sweep_of_removed_text_entry_ends_spec_sync_7() {
+fn sweep_of_removed_text_entry_ends() {
     let k = ak("t:docs.0");
     let (mut lp, t) = one_writer(2);
     let key = || vec![osis_crdt::PathSeg::Key(s("k"))];
@@ -782,7 +782,7 @@ fn sweep_of_removed_text_entry_ends_spec_sync_7() {
 // snapshot finds nothing more. The same at the crdt level, fast: `sweep_is_bounded_and_finishes`.
 #[test]
 #[ignore = "by hand: 2^18 hidden chars, about 35 s"]
-fn sweep_past_the_bare_cap_spec_sync_7() {
+fn sweep_past_the_bare_cap() {
     let k = ak("t:text.0");
     let (mut lp, t) = one_writer(2);
     let cap = osis_base::format::MAX_DELTA_BARE as usize;
@@ -832,7 +832,7 @@ fn sweep_past_the_bare_cap_spec_sync_7() {
 // spec/sync-compaction.md §1: a record merely lacking its creation is no hidden one: a snapshot before the
 // creation arrives leaves it, and the entry reads with the edit in it once it does.
 #[test]
-fn partial_receipt_survives_compaction_spec_sync_7() {
+fn partial_receipt_survives_compaction() {
     let k = ak("t:big.0");
     let mut lp = net(3, 0);
     let t = new_thing(&mut lp, 0);
@@ -862,7 +862,7 @@ fn partial_receipt_survives_compaction_spec_sync_7() {
 // spec/crdt.md §4.2, §5.6: a removed or reset text entry's records go with their writes, so a
 // snapshot never carries the removed key (a removal, a map `replace`, `remove_aspect`).
 #[test]
-fn removed_text_entry_key_goes_spec_crdt_5_6() {
+fn removed_text_entry_key_goes() {
     for reset in [None, Some(osis_crdt::Op::Replace(Value::Map(Default::default()))), Some(osis_crdt::Op::RemoveAspect)] {
         let k = ak("t:docs.0");
         let mut lp = net(1, 0);
@@ -885,7 +885,7 @@ fn removed_text_entry_key_goes_spec_crdt_5_6() {
 // so a node holding only it, past T and with no way to get the expired commit, reads as a node that
 // held the commit: others' writes in the element are held at both and show at neither.
 #[test]
-fn list_element_in_snapshot_before_expiry_reads_alike_spec_crdt_5_7() {
+fn list_element_in_snapshot_before_expiry_reads_alike() {
     let k = ak("t:listtext.0");
     let (mut lp, t) = one_writer(3);
     let c = put_expiring(&mut lp, t, &LISTTEXT, &["abc"]);
@@ -948,7 +948,7 @@ fn drift_work(n: usize) -> (u64, u64, usize) {
 // pending for its `ts` is examined by no arrival but the clock reaching it, so n and 10n of them
 // cost an unrelated arrival nothing, and each is examined once when its time comes.
 #[test]
-fn pending_commits_wake_only_for_what_they_await_spec_commits_4() {
+fn pending_commits_wake_only_for_what_they_await() {
     for n in [3, 30] {
         let (unrelated, due, left) = drift_work(n);
         assert_eq!(unrelated, 0, "an unrelated arrival examines none of {n}");
@@ -961,7 +961,7 @@ fn pending_commits_wake_only_for_what_they_await_spec_commits_4() {
 // it), spec/commits.md §6 (`expires: T`: at T every value-carrying write dies): the engine's next
 // timer is the earliest of every kind, a pending `ts` and an expiry either side of it.
 #[test]
-fn the_next_timer_is_the_earliest_of_every_kind_spec_commits_4() {
+fn the_next_timer_is_the_earliest_of_every_kind() {
     let mut lp = net(3, 0);
     let mine = new_shared(&mut lp, 1);
     let t2 = new_shared(&mut lp, 2);
@@ -1015,7 +1015,7 @@ fn record_work(n: usize) -> (u64, usize) {
 // spec/commits.md §4 (Unjudgeable), notes/sync-facade.md (Pending): a record arriving examines
 // only the commits parked under it, never those awaiting another.
 #[test]
-fn a_record_examines_only_what_awaits_it_spec_commits_4() {
+fn a_record_examines_only_what_awaits_it() {
     for n in [3, 30] {
         let (examined, left) = record_work(n);
         assert!(examined as usize >= n && examined as usize <= 2 * n, "{examined} examinations for {n} awaiting the record, {n} awaiting another");
@@ -1091,7 +1091,7 @@ fn record_and_reach(x_below: bool) -> (Reason, Tid, Option<Value>) {
 // its thing's record and another a reach, is examined again when the reach comes, whichever its
 // first reason names: the reachable part applies, the other waits for its record.
 #[test]
-fn a_reach_wakes_a_commit_awaiting_a_record_too_spec_commits_4() {
+fn a_reach_wakes_a_commit_awaiting_a_record_too() {
     let mut firsts = std::collections::BTreeSet::new();
     for x_below in [false, true] {
         let (r, x, got) = record_and_reach(x_below);
@@ -1105,7 +1105,7 @@ fn a_reach_wakes_a_commit_awaiting_a_record_too_spec_commits_4() {
 // whose expiry passes is examined then, once; past it the clock wakes it no more, so no timer is
 // due for good.
 #[test]
-fn an_expiry_passed_while_pending_sets_no_timer_spec_commits_4() {
+fn an_expiry_passed_while_pending_sets_no_timer() {
     let mut lp = net(2, 0);
     // 1 reads t, its record away
     let t = new_shared(&mut lp, 0);
@@ -1229,7 +1229,7 @@ fn record_away() -> (LocalPeer, (Tid, Tid, osis_base::CommitId, osis_engine::loc
 // carrier kept) and joins when the record comes, the commit not given again; the facade names it
 // then (`unpended_feed`), so sync takes its carriers off their peers' budgets.
 #[test]
-fn an_applied_commits_part_joins_when_its_record_comes_spec_commits_4() {
+fn an_applied_commits_part_joins_when_its_record_comes() {
     let (mut lp, (u, x, c, cp, xc)) = record_away();
     let e = &mut lp.peers[1].engine;
     assert_eq!(e.ingest(&cp.bytes, Vec::new()).unwrap(), Ingested::Applied(c));
@@ -1248,7 +1248,7 @@ fn an_applied_commits_part_joins_when_its_record_comes_spec_commits_4() {
 // spec/commits.md §4 (Unjudgeable; Examined again): an applied commit with parts on two things
 // whose records are away: each part joins when its own record comes, whichever comes first.
 #[test]
-fn each_waiting_part_joins_at_its_own_record_spec_commits_4() {
+fn each_waiting_part_joins_at_its_own_record() {
     for first in [0, 1] {
         let mut lp = net_one(2); // 1 a node of 0's account
         let u = new_thing(&mut lp, 0);
@@ -1281,7 +1281,7 @@ fn each_waiting_part_joins_at_its_own_record_spec_commits_4() {
 // pages: none of its held pages read), and the pages coming join theirs. Fails with the paged
 // part decoded at each examination.
 #[test]
-fn a_record_joins_its_part_beside_a_part_waiting_for_pages_spec_commits_4() {
+fn a_record_joins_its_part_beside_a_part_waiting_for_pages() {
     let map: osis_base::ValueMap = (0..2000).map(|i| (Value::Str(format!("key {i:05}")), Value::Str("v".repeat(60)))).collect();
     let mut lp = net_one(2); // 1 a node of 0's account
     let u = new_thing(&mut lp, 0);
@@ -1320,7 +1320,7 @@ fn a_record_joins_its_part_beside_a_part_waiting_for_pages_spec_commits_4() {
 // spec/commits.md §4 (Pending storage): the waiting part is kept only while a carrier is; with
 // its last carrier gone it counts as never received, and a copy brings it again.
 #[test]
-fn an_applied_commits_waiting_part_goes_with_its_carrier_spec_commits_4() {
+fn an_applied_commits_waiting_part_goes_with_its_carrier() {
     let (mut lp, (_, x, c, cp, xc)) = record_away();
     let e = &mut lp.peers[1].engine;
     e.ingest(&cp.bytes, Vec::new()).unwrap();
@@ -1338,8 +1338,8 @@ fn an_applied_commits_waiting_part_goes_with_its_carrier_spec_commits_4() {
 // the writer reads (record chains away included). The quick size (a property): seeds 0..24.
 #[test]
 #[ignore = "property"]
-fn every_part_given_once_joins_in_any_order_plain_spec_commits_4() {
-    let name = "waits::every_part_given_once_joins_in_any_order_plain_spec_commits_4";
+fn every_part_given_once_joins_in_any_order_plain() {
+    let name = "waits::every_part_given_once_joins_in_any_order_plain";
     let replay = |_: u64| format!("cargo test -p osis-engine --test it -- --ignored --exact {name}");
     osis_base::testenv::run_seeds(name, &(0..24).collect::<Vec<u64>>(), false, replay, |seed| {
         let (want, got, left) = once_each(seed, 4, 3);
@@ -1353,7 +1353,7 @@ fn every_part_given_once_joins_in_any_order_plain_spec_commits_4() {
 // write of the arrival letting a pending commit be judged leaves that commit to be judged, as an
 // open of the store judges every pending commit: at the next tick, or when a copy comes again
 #[test]
-fn a_failed_write_in_a_waking_arrival_leaves_the_wait_due_spec_commits_4() {
+fn a_failed_write_in_a_waking_arrival_leaves_the_wait_due() {
     for again in [true, false] {
         for n in 0.. {
             let mut lp = net(3, 0);

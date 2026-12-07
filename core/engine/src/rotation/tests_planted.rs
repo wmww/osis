@@ -76,7 +76,7 @@ fn based(lp: &LocalPeer, i: usize, g: Tid, e: &Epoch) -> bool {
 // refused every compaction once the state keyed a planted epoch.
 #[test]
 #[ignore = "property"]
-fn planted_epoch_never_blocks_compaction_plain_spec_crypto_4() {
+fn planted_epoch_never_blocks_compaction_plain() {
     let mut dropped = 0;
     for seed in 0..6u64 {
         let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0x2545_f491_4f6c_dd1d);
@@ -183,7 +183,7 @@ fn granted_before_rotation(lp: &mut LocalPeer, g: Tid, n: Tid, role: Role, put: 
 // snapshot, and nothing is lost at the nodes where e is current (N keeps its box and reads under
 // e). Once R arrives, C's next snapshot carries them and covers the grant.
 #[test]
-fn unverified_genuine_entry_kept_beside_spec_crypto_4() {
+fn unverified_genuine_entry_kept_beside() {
     let (mut lp, g, tids) = granted(5, &[(3, Role::Admin)]);
     let (e, gr) = granted_before_rotation(&mut lp, g, tids[4], Role::Read, Some("w"));
     lp.peers[3].engine.snapshot(&g, &secrets_ak()).unwrap().unwrap();
@@ -219,7 +219,7 @@ fn unverified_genuine_entry_kept_beside_spec_crypto_4() {
 // covered (else it never fetches it, and N's box at e is lost there). Fails without the fix: the
 // snapshot listed the grant in `Absorbed`, so F judged the unheld body covered.
 #[test]
-fn mixed_commit_not_absorbed_spec_crdt_8() {
+fn mixed_commit_not_absorbed() {
     let (mut lp, g, tids) = granted(6, &[(3, Role::Admin), (5, Role::Read)]);
     let (_, gr) = granted_before_rotation(&mut lp, g, tids[4], Role::Write, None);
     let s = lp.peers[3].engine.snapshot(&g, &secrets_ak()).unwrap().unwrap();
@@ -242,7 +242,7 @@ fn mixed_commit_not_absorbed_spec_crdt_8() {
 // establishes that epoch, so no node takes it current: R's writes on Y reach A (peer 0), and A's
 // later writes reach R.
 #[test]
-fn a_box_with_no_keyset_splits_nobody_spec_sync_set_2() {
+fn a_box_with_no_keyset_splits_nobody() {
     let (mut lp, g, tids) = granted(3, &[(1, Role::Write), (2, Role::Write)]);
     let y = {
         let mut m = Mutation::new();

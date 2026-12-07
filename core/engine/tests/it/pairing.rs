@@ -19,7 +19,7 @@ fn write(lp: &mut LocalPeer, i: usize, t: Tid, v: &str) -> osis_base::CommitId {
 // and names it in `settings^.0`; it enters A and its profile by sync, reads A at the role
 // granted, and the two nodes see each other's writes on A.
 #[test]
-fn a_paired_node_holds_and_writes_the_account_spec_permissions_8() {
+fn a_paired_node_holds_and_writes_the_account() {
     let mut lp = crate::common::net_one(2);
     let a = crate::common::account_of(&mut lp);
     let n1 = lp.peers[1].engine.tid();
@@ -40,7 +40,7 @@ fn a_paired_node_holds_and_writes_the_account_spec_permissions_8() {
 // spec/permissions.md §8 Pairing: only a node holding admin on A pairs. A node paired at write
 // is refused, and nothing is granted.
 #[test]
-fn only_an_admin_of_the_account_pairs_spec_permissions_8() {
+fn only_an_admin_of_the_account_pairs() {
     let mut lp = LocalPeer::apart(vec![Peer::new(0, T0).unwrap()], 0);
     osis_engine::local_peer::make_account(&mut lp.peers[0].engine).unwrap();
     let a = crate::common::account_of(&mut lp);
@@ -62,7 +62,7 @@ fn only_an_admin_of_the_account_pairs_spec_permissions_8() {
 // (erase), its `dial.0` entries on A and its `caps^.0` entry. The removed node loses A once the
 // removal reaches it, and opens nothing written on A after.
 #[test]
-fn removing_a_node_rotates_the_account_and_drops_its_entries_spec_permissions_8() {
+fn removing_a_node_rotates_the_account_and_drops_its_entries() {
     let mut lp = crate::common::net_one(2);
     let a = crate::common::account_of(&mut lp);
     let n1 = lp.peers[1].engine.tid();
@@ -103,7 +103,7 @@ fn removing_a_node_rotates_the_account_and_drops_its_entries_spec_permissions_8(
 // writes after, on A and on a thing A writes, and its rotation of A boxing itself, are invalid
 // wherever the removal is held; X opens no epoch of A made after it.
 #[test]
-fn a_stolen_node_removed_writes_nothing_valid_after_spec_permissions_8() {
+fn a_stolen_node_removed_writes_nothing_valid_after() {
     let mut lp = crate::common::net_one(2);
     let a = crate::common::account_of(&mut lp);
     let x = lp.peers[1].engine.tid();
@@ -144,7 +144,7 @@ fn a_stolen_node_removed_writes_nothing_valid_after_spec_permissions_8() {
 // its leave holds back its encrypting there, so it rotates T before writing, and A's other node,
 // holding T through A alone, opens nothing written after the leave.
 #[test]
-fn a_node_that_may_rotate_rotates_before_writing_after_its_account_leaves_spec_crypto_4() {
+fn a_node_that_may_rotate_rotates_before_writing_after_its_account_leaves() {
     let mut lp = crate::common::net_one(2);
     let a = crate::common::account_of(&mut lp);
     let (_, b) = lp.add_account(2).unwrap();

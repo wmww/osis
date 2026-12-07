@@ -3953,7 +3953,7 @@ mod tests {
     // fails leaves every journaled index (`Indexes`) and the timelines as they were, for local
     // commits and for received ones, applied or pending.
     #[test]
-    fn failed_transaction_restores_indexes_spec_commits_4() {
+    fn failed_transaction_restores_indexes() {
         let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let (a, b, c) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
@@ -4004,7 +4004,7 @@ mod tests {
     // spec/commits.md §4, §5: the same for compaction, purge-on-replace covers and expiry by `tick`,
     // and a commit received a part at a time.
     #[test]
-    fn failed_transaction_restores_indexes_retention_spec_commits_4() {
+    fn failed_transaction_restores_indexes_retention() {
         use osis_schema::{PurgeBy};
         let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
         lp.sync_all().unwrap();

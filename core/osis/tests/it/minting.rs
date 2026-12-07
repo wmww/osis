@@ -68,7 +68,7 @@ fn grown(small: &BTreeMap<&'static str, u64>, big: &BTreeMap<&'static str, u64>)
 // strongs leaving the unit, not its every thing (`read`), and status takes the one own commit
 // it made, not the account's every one (`status: own commits taken`).
 #[test]
-fn minting_a_thing_with_admin_home_costs_what_it_changed_spec_sync_set_2() {
+fn minting_a_thing_with_admin_home_costs_what_it_changed() {
     let (small, big) = (next(80, true), next(400, true));
     assert_eq!(grown(&small, &big), [], "work of the next thing minted with admin home grew with the things held");
 }
@@ -76,7 +76,7 @@ fn minting_a_thing_with_admin_home_costs_what_it_changed_spec_sync_set_2() {
 // spec/sync-set.md §2 (Cost; Minting a thing): one more thing minted with the account moves no other unit's dial peers, lost access,
 // role duty, wrap or judgements: every counted kind flat from 4 to 40 such things.
 #[test]
-fn minting_a_thing_with_the_account_costs_what_it_changed_spec_sync_set_2() {
+fn minting_a_thing_with_the_account_costs_what_it_changed() {
     let (small, big) = (next(4, false), next(40, false));
     assert_eq!(grown(&small, &big), [], "work of the next thing minted with the account grew with the things held");
 }

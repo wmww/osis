@@ -25,7 +25,7 @@ mod tests {
     // reads ends with the same values and the same verdicts on the parts of the things it reads
     // (a split entry it cannot open leaves that thing's parts unjudged there); reopened, the same.
     #[test]
-    fn split_and_clear_forms_apply_alike_spec_wire_4() {
+    fn split_and_clear_forms_apply_alike() {
         let run = |split: bool| {
             let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
             lp.sync_all().unwrap();
@@ -79,7 +79,7 @@ mod tests {
     // may-grant grants, which "carry the grantee's boxes for those roles". A grant's `secrets.0` part
     // that writes another holder's box is not the grantee's: it gets no may-grant exemption.
     #[test]
-    fn may_grant_grant_secrets_limited_to_grantee_spec_perm_2() {
+    fn may_grant_grant_secrets_limited_to_grantee() {
         let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let me = lp.peers[0].engine.tid();
@@ -110,7 +110,7 @@ mod tests {
     // an overreach that voids the grantee's box with it (fails with a delta judged per holder's
     // boxes: the grantee's standing alone).
     #[test]
-    fn a_junk_box_voids_its_commits_whole_secrets_delta_spec_permissions_3() {
+    fn a_junk_box_voids_its_commits_whole_secrets_delta() {
         let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let (a, b, c) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
@@ -139,7 +139,7 @@ mod tests {
     // judged by the join with the snapshot's body, not its tables. Every node keeps the grant and
     // c's box, through a day's ticks and a restart.
     #[test]
-    fn a_snapshot_over_claiming_covers_nothing_spec_commits_5() {
+    fn a_snapshot_over_claiming_covers_nothing() {
         let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let (a, b, c) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
@@ -187,7 +187,7 @@ mod tests {
     // rotation: its boxes need write, and so does its keyset. Were it counted, the reader's epoch
     // would supersede the one every holder reads under.
     #[test]
-    fn a_readers_rotation_rotates_nothing_spec_permissions_3() {
+    fn a_readers_rotation_rotates_nothing() {
         let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let (a, b, c) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
@@ -236,7 +236,7 @@ mod tests {
     // One also recording its grantee's box there gets no may-grant exemption: a record needs at
     // least write, which a reader lacks.
     #[test]
-    fn may_grant_grant_writes_no_keys_spec_perm_2() {
+    fn may_grant_grant_writes_no_keys() {
         let mut lp = LocalPeer::fresh(4, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let (a, b, c) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
@@ -278,7 +278,7 @@ mod tests {
     // keys and public key record carrying the thing's keys stays at its rotations, whatever a
     // writer writes. Failed when a bare record needed write: each one a current commit more.
     #[test]
-    fn bare_box_records_need_admin_and_stay_out_of_the_current_keys_spec_perm_3() {
+    fn bare_box_records_need_admin_and_stay_out_of_the_current_keys() {
         let mut lp = LocalPeer::fresh(4, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let (a, b) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid());
@@ -313,7 +313,7 @@ mod tests {
     // not; a reader's step entry is; one beside the admin keyset needs admin. Failed when frozen
     // keysets alone needed read, and when they needed write as any keyset.
     #[test]
-    fn frozen_keysets_and_steps_alone_need_their_role_spec_perm_3() {
+    fn frozen_keysets_and_steps_alone_need_their_role() {
         let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let (a, b, c) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
@@ -362,7 +362,7 @@ mod tests {
     // §3 Actors: an `actor.0` write by a writer is invalid and makes nothing an actor; an
     // admin's is valid. Failed when `actor.0` needed write, as other aspects do.
     #[test]
-    fn actor_writes_need_admin_spec_perm_1() {
+    fn actor_writes_need_admin() {
         let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let (a, b) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid());
@@ -388,7 +388,7 @@ mod tests {
     // spec/permissions.md §2 (writing inside an entry it does not create is bad input; a new entry holding the whole grant): a received `roles.0` delta
     // writing inside an entry it did not create is bad input, whoever signed it.
     #[test]
-    fn nested_holders_write_is_bad_input_spec_perm_2() {
+    fn nested_holders_write_is_bad_input() {
         let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let (a, b) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid());
@@ -411,7 +411,7 @@ mod tests {
     // `secrets.0` part boxes beyond its grantee is invalid whatever the arrival order; here the
     // `roles.0` part arrives first and the overreaching `secrets.0` part joins late.
     #[test]
-    fn overreaching_grant_late_secrets_invalid_spec_perm_2() {
+    fn overreaching_grant_late_secrets_invalid() {
         let mut lp = LocalPeer::fresh(4, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let tid = |lp: &mut LocalPeer, i: usize| lp.peers[i].engine.tid();
@@ -446,7 +446,7 @@ mod tests {
     // or a history box is un-merged at every node whatever the arrival order: validity depends on
     // the delta alone.
     #[test]
-    fn may_grant_grant_resets_unmerged_any_order_spec_perm_2() {
+    fn may_grant_grant_resets_unmerged_any_order() {
         use osis_crdt::{Op, PathOp, PathSeg};
         use osis_schema::Codec;
         let mut lp = LocalPeer::fresh(6, Time(1_700_000_000_000));
@@ -490,7 +490,7 @@ mod tests {
     // may-grant grant unapplied, its boxes with no exemption: judged again though its author's roles
     // did not move, as where they came in the other order.
     #[test]
-    fn may_grant_grant_overtaken_on_its_grant_any_order_spec_perm_2() {
+    fn may_grant_grant_overtaken_on_its_grant_any_order() {
         let mut lp = LocalPeer::fresh(5, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         // 0 admin, 1 may-grant holder, 2 grantee, 3 and 4 receivers
@@ -521,7 +521,7 @@ mod tests {
     // (restores what the holder gave up, lowers): the grant's value is the same, the holder's
     // write falls, as where the grant came first.
     #[test]
-    fn may_grant_grant_turned_audited_any_order_spec_perm_5_1() {
+    fn may_grant_grant_turned_audited_any_order() {
         let mut lp = LocalPeer::fresh(5, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         // 0 admin, 1 may-grant holder, 2 holder, 3 and 4 readers receiving
@@ -584,7 +584,7 @@ mod tests {
     // delta. A record claiming the grantee's key at another holder's entry dot would merge into
     // that entry (the stored key wins), overwriting its box: not a put, no may-grant exemption.
     #[test]
-    fn may_grant_grant_foreign_entry_dot_rejected_spec_perm_2() {
+    fn may_grant_grant_foreign_entry_dot_rejected() {
         use osis_crdt::{DeltaBuilder, Dot, Encoding, SlotRef, Op, PathOp, PathSeg, Source, Writer};
         use osis_schema::Codec;
         fn box_entries(f: &osis_crdt::Fragment) -> Vec<(Dot, Option<Value>)> {
@@ -626,7 +626,7 @@ mod tests {
     // exemption: its boxes for the failed grantee and its history boxes are judged as its own
     // `secrets.0` write (admin), invalid. A redemption-shaped grant by an may-grant holder stays valid.
     #[test]
-    fn self_removal_beside_failing_grant_no_exemption_spec_perm_2() {
+    fn self_removal_beside_failing_grant_no_exemption() {
         use osis_base::Tid;
         use osis_crdt::{Op, PathOp};
         let mut lp = LocalPeer::fresh(4, Time(1_700_000_000_000));
@@ -686,7 +686,7 @@ mod keys_tests {
     // spec/permissions.md §1 (role-class by admins), §3: a `keys.0` field other than the read,
     // write and sync keysets and box records is an admin's to write. A writer's write of the admin keyset is invalid.
     #[test]
-    fn writer_cannot_write_admin_keys_fields_spec_crypto_3() {
+    fn writer_cannot_write_admin_keys_fields() {
         let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let me = lp.peers[0].engine.tid();
@@ -732,7 +732,7 @@ mod keys_tests {
     // spec/crypto.md §3: a write or reset of the whole `keys.0` or `secrets.0` value replaces the
     // admin fields and every box: an admin's write, invalid from a writer
     #[test]
-    fn writer_cannot_replace_keys_or_secrets_spec_perm_3() {
+    fn writer_cannot_replace_keys_or_secrets() {
         let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let me = lp.peers[0].engine.tid();
@@ -763,7 +763,7 @@ mod keys_tests {
     // forged admin keyset under a dot nobody holds joined at every receiver, and later admin
     // secrets were sealed to the writer.
     #[test]
-    fn writer_snapshot_of_keys_invalid_spec_perm_5_2() {
+    fn writer_snapshot_of_keys_invalid() {
         use osis_crdt::{DeltaBuilder, Source, Writer};
         let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
@@ -859,7 +859,7 @@ mod keys_tests {
     // rotation bodies. The epoch's introducer stays P's rotation (not the later grant), at open and
     // after a rebuild; the keyset stays held.
     #[test]
-    fn dropped_rotation_keeps_its_epoch_intro_spec_crypto_4() {
+    fn dropped_rotation_keeps_its_epoch_intro() {
         let mut lp = LocalPeer::fresh(4, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let tid = |lp: &mut LocalPeer, i: usize| lp.peers[i].engine.tid();
@@ -901,7 +901,7 @@ mod keys_tests {
     // invalid; its removal of a read box is valid, also where it arrives before the box, which
     // it then removes on arrival.
     #[test]
-    fn writer_cannot_remove_admin_boxes_spec_perm_3() {
+    fn writer_cannot_remove_admin_boxes() {
         let mut lp = LocalPeer::fresh(4, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let tid = |lp: &mut LocalPeer, i: usize| lp.peers[i].engine.tid();
@@ -948,7 +948,7 @@ mod keys_tests {
     // key's, whatever entry holds its dot (an equivocated or forged key acts only on the entry
     // of that key); a key-erased removal resets every record of its dot: admin
     #[test]
-    fn secrets_removal_role_from_its_key_spec_perm_3() {
+    fn secrets_removal_role_from_its_key() {
         let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let me = lp.peers[0].engine.tid();
@@ -980,7 +980,7 @@ mod keys_tests {
     // spec/permissions.md §2: a may-grant grant carries the grantee's boxes only; a write of the
     // whole `secrets.0` value is no grantee's box
     #[test]
-    fn may_grant_grant_cannot_replace_secrets_spec_perm_2() {
+    fn may_grant_grant_cannot_replace_secrets() {
         let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let me = lp.peers[0].engine.tid();
@@ -1001,7 +1001,7 @@ mod keys_tests {
     // role its receivers judge them by (`rotation_required`), refused before anything applies,
     // naming that role
     #[test]
-    fn writer_refuses_rotation_receivers_hold_invalid_spec_perm_3() {
+    fn writer_refuses_rotation_receivers_hold_invalid() {
         let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let me = lp.peers[0].engine.tid();
@@ -1087,7 +1087,7 @@ mod close_tests {
     // write through it stamped after the close is invalid at every node, one stamped before stands,
     // and the un-making applies. Failed when the walk read no `actor.0` part as a closing part.
     #[test]
-    fn a_write_through_an_unmade_holder_after_its_close_is_invalid_spec_perm_1() {
+    fn a_write_through_an_unmade_holder_after_its_close_is_invalid() {
         let (lp, _, g, [before, unmaking, after]) = writes_around_close(false, unmake);
         for i in 0..3 {
             assert!(valid(&lp, i, &before), "peer {i}: the write before the close stands");
@@ -1103,7 +1103,7 @@ mod close_tests {
     // destroyed G (`send_certificates`: the harness's sync sends the request as G's commit, which
     // peer 2, holding G outside its node closure, does not keep).
     #[test]
-    fn a_write_through_a_destroyed_holder_after_its_close_is_invalid_spec_perm_1() {
+    fn a_write_through_a_destroyed_holder_after_its_close_is_invalid() {
         let (mut lp, x, g, [before, _, after]) = writes_around_close(false, |lp, g| {
             let e = &mut lp.peers[0].engine;
             let mut m = Mutation::new();
@@ -1126,7 +1126,7 @@ mod close_tests {
     // G; just before the write after it, and now, it holds nothing. Failed when the grants at a
     // point left out a thing closed later.
     #[test]
-    fn roles_before_a_close_keep_the_closed_holders_grants_spec_perm_1() {
+    fn roles_before_a_close_keep_the_closed_holders_grants() {
         let (lp, x, _, [before, _, after]) = writes_around_close(false, unmake);
         let core = &lp.peers[0].engine.core;
         let b = lp.peers[1].engine.tid();
@@ -1141,7 +1141,7 @@ mod close_tests {
     // thing is no actor whatever its `actor.0` says): un-making is final. Failed when the writer
     // made a closed thing an actor again and readers took its `actor.0` alone.
     #[test]
-    fn unmaking_is_final_spec_crypto_3() {
+    fn unmaking_is_final() {
         let (mut lp, _, g, _) = writes_around_close(false, unmake);
         assert!(lp.peers[0].engine.set_actor(&g, true).is_err(), "the writer refuses to make a closed thing an actor");
         // a node skipping the writer's rule: its `actor.0` true applies, and G stays closed
@@ -1161,7 +1161,7 @@ mod close_tests {
     // (dropped there till then); peer 0's later `actor.0` true keeps G's `actor.0` true at peer 2, so when the grant
     // arrives the close alone moves. Failed when the walk's closes stamped nothing (`Timelines`' closed reads).
     #[test]
-    fn a_close_applying_alone_moves_what_read_it_spec_perm_1() {
+    fn a_close_applying_alone_moves_what_read_it() {
         let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let (a, b) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid());
@@ -1204,7 +1204,7 @@ mod close_tests {
     // peer 2, reading X alone, judges the write through G after its close invalid. Failed when no
     // closing part was evidence, and when the evidence cut left it out.
     #[test]
-    fn evidence_carries_a_holders_closing_parts_spec_perm_4() {
+    fn evidence_carries_a_holders_closing_parts() {
         let (mut lp, x, g, [before, unmaking, after]) = writes_around_close(true, unmake);
         let ev = lp.peers[0].engine.evidence(&[(x, vec![x])]).unwrap();
         assert!(ev.required(&x).unwrap().contains_key(&(unmaking, g)), "the un-making of G is evidence of X's unit");

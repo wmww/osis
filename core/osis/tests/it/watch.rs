@@ -229,7 +229,7 @@ fn two_nodes_remote_watch() {
 // wakes at the `until`), and a watched roster no `until` ends meanwhile is neither called nor
 // read again, nor one no longer watched.
 #[test]
-fn an_until_passing_tells_a_roster_watcher_spec_permissions_2() {
+fn an_until_passing_tells_a_roster_watcher() {
     let c = clock();
     let net = osis::internals::ManualNet::new(c.clone());
     let mut o = cfg(3, MemStore::new(), &c);
@@ -485,7 +485,7 @@ fn pump_dispatcher_runs_callbacks_in_settle() {
 // hears so once (`Diagnostic::Parked`, naming the commit): an update may read it. Receiving it again
 // tells nothing new.
 #[test]
-fn a_parked_commit_is_told_once_spec_versioning_2() {
+fn a_parked_commit_is_told_once() {
     use osis::internals::schema::osis_base::{self as base, Value as V};
     let (a, b) = (db(1), db(2));
     let t = thing(&a);

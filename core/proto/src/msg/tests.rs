@@ -18,7 +18,7 @@ fn rejected(v: Value) -> Rejected {
 
 // spec/wire.md §11.2: one example of every kind decodes to itself and re-encodes to its bytes
 #[test]
-fn every_kind_round_trips_spec_wire_11_2() {
+fn every_kind_round_trips() {
     let mut kinds = BTreeSet::new();
     for (name, m) in messages() {
         let body = m.encode();
@@ -32,7 +32,7 @@ fn every_kind_round_trips_spec_wire_11_2() {
 // spec/wire.md §11.2: every kind has a rejection of a canonical-form or layout rule, answered 2
 // when it is a request and dropped otherwise
 #[test]
-fn every_kind_has_a_canonical_rejection_spec_wire_11_2() {
+fn every_kind_has_a_canonical_rejection() {
     let mut kinds = BTreeSet::new();
     for (name, rule, body) in rejections() {
         let r = Msg::decode(&body).expect_err(name);
@@ -48,7 +48,7 @@ fn every_kind_has_a_canonical_rejection_spec_wire_11_2() {
 // spec/wire.md §1 (an array with exactly those positions): a message of every kind takes exactly its layout's
 // fields: one more or one fewer is malformed
 #[test]
-fn exact_arity_spec_wire_11_2() {
+fn exact_arity() {
     for (name, m) in messages() {
         let Value::List(items) = m.to_value() else { unreachable!() };
         let mut more = items.clone();
@@ -65,7 +65,7 @@ fn exact_arity_spec_wire_11_2() {
 // answering a frame whose id cannot be read; spec/wire.md §11.2: the shared set's and the
 // stream's requests and answers (every Fetch and Want) have the top bit set, NoRecord exactly 2^31
 #[test]
-fn ids_spec_wire_11_1() {
+fn ids() {
     for (name, m) in messages() {
         let (kind, id) = (m.kind(), m.id());
         match flow(kind) {
@@ -97,7 +97,7 @@ fn ids_spec_wire_11_1() {
 // spec/wire.md §11.2: a kind version 1 does not name is unknown: a request of it is answered
 // Error 11 with its id
 #[test]
-fn unknown_kinds_spec_wire_11_2() {
+fn unknown_kinds() {
     for kind in (0..64).filter(|k| !KINDS.contains(k)).chain([99, 1 << 40]) {
         for n in 2..=8 {
             let mut items = vec![Value::uint(kind), Value::Int(7)];
@@ -129,7 +129,7 @@ fn grown(m: &Msg, pos: usize, inner: Option<(usize, usize)>, n: usize) -> Value 
 // spec/wire.md §11.2 (per-message caps): Offer, Units, Prove (proofs and copies), Head,
 // Resume, Fetch, Want: every list cap takes its cap and refuses one more
 #[test]
-fn list_caps_spec_wire_11_2() {
+fn list_caps() {
     use crate::limits::*;
     let ms: std::collections::BTreeMap<_, _> = messages().into_iter().collect();
     type Case<'a> = (&'a str, usize, Option<(usize, usize)>, usize);
@@ -176,7 +176,7 @@ fn list_caps_spec_wire_11_2() {
 // spec/wire.md §11.2 (Offer: a Deposit item's blob at most `MAX_BLOB`; Pull: a cursor at most
 // 256 bytes); spec/wire.md §12 (blob `MAX_BLOB`)
 #[test]
-fn byte_caps_spec_wire_12() {
+fn byte_caps() {
     let m = messages().into_iter().find(|(n, _)| *n == "offer with a deposit").unwrap().1;
     let Msg::Offer { id, mut items } = m else { unreachable!() };
     let OfferItem::Deposit(d) = &mut items[0] else { unreachable!() };
@@ -193,7 +193,7 @@ fn byte_caps_spec_wire_12() {
 // spec/wire.md §11.2 (Pull): `stream_event_len` is the exact size of an event in a reply, so a
 // server pages by it
 #[test]
-fn stream_event_len_is_exact_spec_wire_11_2() {
+fn stream_event_len_is_exact() {
     for (name, m) in messages() {
         let events = match m {
             Msg::PullReply(r) => r.events,
@@ -211,7 +211,7 @@ fn stream_event_len_is_exact_spec_wire_11_2() {
 
 // spec/wire.md §11.1: the kind and id of a frame still arriving
 #[test]
-fn peek_head_reads_a_partial_frame_spec_wire_11_1() {
+fn peek_head_reads_a_partial_frame() {
     for (name, m) in messages() {
         let body = m.encode();
         assert_eq!(peek_head(&body[..body.len().min(12)]), Some((m.kind(), m.id())), "{name}");
@@ -223,7 +223,7 @@ proptest! {
     // spec/wire.md §12: decoders never panic on arbitrary or mutated bytes, and whatever decodes
     // is canonical: it re-encodes to the bytes it came from
     #[test]
-    fn decode_never_panics_and_accepts_only_canonical_spec_wire_12(bytes in proptest::collection::vec(any::<u8>(), 0..200), which in any::<usize>(), pos in any::<usize>(), byte in any::<u8>()) {
+    fn decode_never_panics_and_accepts_only_canonical(bytes in proptest::collection::vec(any::<u8>(), 0..200), which in any::<usize>(), pos in any::<usize>(), byte in any::<u8>()) {
         if let Ok(m) = Msg::decode(&bytes) {
             prop_assert_eq!(m.encode(), bytes);
         }
@@ -240,7 +240,7 @@ proptest! {
 // spec/wire.md §12 (a message at most 2^20 CBOR data items): a frame of one-byte items is
 // refused before its value tree is built, while a frame densely full of valid events decodes
 #[test]
-fn item_cap_spec_wire_12() {
+fn item_cap() {
     let n = MAX_MESSAGE - 16;
     let mut body = vec![0x83, 0x0b, 0x01, 0x9a];
     body.extend_from_slice(&(n as u32).to_be_bytes());
@@ -256,7 +256,7 @@ fn item_cap_spec_wire_12() {
 
 // spec/wire.md §11.1 (`id` is 0 in a push): a request's or reply's id can be set; a push keeps 0
 #[test]
-fn set_id_spec_wire_11_1() {
+fn set_id() {
     for (name, mut m) in messages() {
         m.set_id(9);
         assert_eq!(m.id(), if m.flow() == Flow::Push { 0 } else { 9 }, "{name}");
@@ -265,7 +265,7 @@ fn set_id_spec_wire_11_1() {
 
 // spec/wire.md §11.2: each request kind's answer kinds, an Error answering any
 #[test]
-fn answers_spec_wire_11_2() {
+fn each_request_kind_has_its_answers() {
     let pairs = [(2, 3), (7, 1), (14, 11), (19, 20), (24, 26), (25, 26), (27, 26), (28, 1), (30, 1), (31, 1), (32, 33), (53, 1), (54, 1), (34, 35), (36, 39), (37, 39), (38, 55), (40, 39), (41, 42), (47, 48), (49, 50)];
     for req in KINDS.into_iter().filter(|k| flow(*k) == Some(Flow::Request)) {
         assert!(answers(req, 0), "{req}");

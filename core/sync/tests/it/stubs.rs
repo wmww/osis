@@ -108,7 +108,7 @@ fn redeemed(arrange: impl FnOnce(&mut World, Tid)) -> (World, Tid) {
 // spec/sync-set.md §2 (T's keys open: the public's grant read from X's role entries, which U's
 // unit carries): U strongs X, which node 0 made public: node 1, reading U, reads X.
 #[test]
-fn a_public_thing_referenced_is_read_by_the_referrers_reader_spec_sync_set_2() {
+fn a_public_thing_referenced_is_read_by_the_referrers_reader() {
     let mut x = Tid::PUBLIC;
     let (mut w, _) = redeemed(|w, u| {
         x = make(w, "x");
@@ -125,7 +125,7 @@ fn a_public_thing_referenced_is_read_by_the_referrers_reader_spec_sync_set_2() {
 // only the holders the role entries held name). R then removes B and U, and node 0 writes X
 // again: node 1 reads nothing written since.
 #[test]
-fn a_holder_named_only_by_the_roster_not_held_opens_it_spec_sync_opens_4() {
+fn a_holder_named_only_by_the_roster_not_held_opens_it() {
     let (mut x, mut r) = (Tid::PUBLIC, Tid::PUBLIC);
     let (mut w, u) = redeemed(|w, u| {
         x = make(w, "x1");
@@ -152,7 +152,7 @@ fn a_holder_named_only_by_the_roster_not_held_opens_it_spec_sync_opens_4() {
 // locator and holds both): it reads R1 by R2's claim key and X by R1's, neither roster held
 // before.
 #[test]
-fn a_chain_each_hop_told_is_read_through_its_far_holders_spec_sync_opens_4() {
+fn a_chain_each_hop_told_is_read_through_its_far_holders() {
     let (mut x, mut r1, mut r2) = (Tid::PUBLIC, Tid::PUBLIC, Tid::PUBLIC);
     let (mut w, _) = redeemed(|w, u| {
         x = make(w, "x");
@@ -176,7 +176,7 @@ fn a_chain_each_hop_told_is_read_through_its_far_holders_spec_sync_opens_4() {
 // U strongs X, which grants U read and H sync; H grants U read. Node 1 reads X directly and
 // follows H as a stub, holding none of H's content, though U's keys open H.
 #[test]
-fn a_roster_holder_is_followed_as_a_stub_alone_spec_sync_set_2() {
+fn a_roster_holder_is_followed_as_a_stub_alone() {
     let (mut x, mut h) = (Tid::PUBLIC, Tid::PUBLIC);
     let (mut w, _) = redeemed(|w, u| {
         x = make(w, "x");
@@ -197,7 +197,7 @@ fn a_roster_holder_is_followed_as_a_stub_alone_spec_sync_set_2() {
 // following H as a stub, holds the blob of H's grant to G and its wait on all ends (fails with H's
 // stub covered only as H's content is).
 #[test]
-fn a_holder_stub_is_served_within_the_open_of_what_it_holds_spec_sync_opens_4() {
+fn a_holder_stub_is_served_within_the_open_of_what_it_holds() {
     let (mut x, mut h) = (Tid::PUBLIC, Tid::PUBLIC);
     let mut gc = osis_engine::flows::Done::default();
     let (mut w, _) = redeemed(|w, u| {
@@ -219,7 +219,7 @@ fn a_holder_stub_is_served_within_the_open_of_what_it_holds_spec_sync_opens_4() 
 // spec/sync-set.md §2 (Stubs: a weak brings no stub and nothing else): U weaks X, which grants U
 // read. Node 1, reading U, holds nothing of X (fails with a weak bringing X's stub).
 #[test]
-fn a_weak_brings_nothing_spec_sync_set_2() {
+fn a_weak_brings_nothing() {
     let mut x = Tid::PUBLIC;
     let (mut w, _) = redeemed(|w, u| {
         x = make(w, "x");
@@ -233,7 +233,7 @@ fn a_weak_brings_nothing_spec_sync_set_2() {
 // holds sync; Node closure: kept unread): U strongs X, which grants U sync. Node 1 keeps X unread
 // (it stores X's unit) and reads none of it.
 #[test]
-fn a_reference_at_sync_keeps_the_thing_unread_spec_sync_set_2() {
+fn a_reference_at_sync_keeps_the_thing_unread() {
     let mut x = Tid::PUBLIC;
     let (mut w, _) = redeemed(|w, u| {
         x = make(w, "x");
@@ -248,7 +248,7 @@ fn a_reference_at_sync_keeps_the_thing_unread_spec_sync_set_2() {
 // unread): U strongs X, which grants the public sync. Node 1, reading U and holding nothing else
 // of X, keeps X unread.
 #[test]
-fn a_strong_where_the_public_syncs_keeps_the_thing_unread_spec_sync_set_2() {
+fn a_strong_where_the_public_syncs_keeps_the_thing_unread() {
     let mut x = Tid::PUBLIC;
     let (mut w, _) = redeemed(|w, u| {
         x = make(w, "x");
@@ -264,7 +264,7 @@ fn a_strong_where_the_public_syncs_keeps_the_thing_unread_spec_sync_set_2() {
 // no signal: it holds nothing of X, and X's unit is not in its sync set (control:
 // `a_public_thing_referenced_is_read_by_the_referrers_reader_*`, the reference carried by U).
 #[test]
-fn an_unsignalled_grant_holds_nothing_spec_sync_set_2() {
+fn an_unsignalled_grant_holds_nothing() {
     let mut x = Tid::PUBLIC;
     let (mut w, _) = redeemed(|w, _| x = make(w, "x"));
     let b = w.node(1).account.expect("an account");
@@ -280,7 +280,7 @@ fn an_unsignalled_grant_holds_nothing_spec_sync_set_2() {
 // sync, untold, and removes A. Node 1 holds no roster of T0 naming T1, but holds T1's sync
 // keyset: it tries T1's claim key at T0's head and keeps T0 unread through T1.
 #[test]
-fn a_sync_chain_untold_is_kept_by_the_holders_claim_spec_sync_opens_4() {
+fn a_sync_chain_untold_is_kept_by_the_holders_claim() {
     let mut w = crate::harness::contacts();
     let a = w.node(1).account.expect("an account");
     let (t1, t0) = (make(&mut w, "t1"), make(&mut w, "t0"));
@@ -302,7 +302,7 @@ fn a_sync_chain_untold_is_kept_by_the_holders_claim_spec_sync_opens_4() {
 // sync on T0, which node 1 holds, and grants T1 read on T0, untold. Node 1, keeping T0 by its sync,
 // holds T0's role entries, so T1's grant counts there: it reads T0 through T1.
 #[test]
-fn a_store_reads_through_a_holder_its_role_entries_name_spec_permissions_4() {
+fn a_store_reads_through_a_holder_its_role_entries_name() {
     let mut w = crate::harness::contacts();
     let a = w.node(1).account.expect("an account");
     let (t0, t1) = (make(&mut w, "t0"), make(&mut w, "t1"));
@@ -322,7 +322,7 @@ fn a_store_reads_through_a_holder_its_role_entries_name_spec_permissions_4() {
 // with X as admin; it tells node 1's account read on U, which node 1 holds. U's record weaks X:
 // node 1 holds X as a stub (fails with the public's sync counted for no stub: nothing of X held).
 #[test]
-fn a_record_weaks_its_mint_admin_where_the_public_holds_a_role_spec_sync_set_2() {
+fn a_record_weaks_its_mint_admin_where_the_public_holds_a_role() {
     let mut w = crate::harness::contacts();
     let a = w.node(1).account.expect("an account");
     let x = make_actor(&mut w, "x");
@@ -341,7 +341,7 @@ fn a_record_weaks_its_mint_admin_where_the_public_holds_a_role_spec_sync_set_2()
 // Node 1 keeps U unread and opens U's roster, but not X's stub: it never learns X's roster.
 // Fails where every certificate blob under U's unit is wrapped under the sync roles secret.
 #[test]
-fn a_sync_holder_opens_the_units_roster_but_no_stub_spec_crypto_5() {
+fn a_sync_holder_opens_the_units_roster_but_no_stub() {
     let mut w = crate::harness::contacts();
     let u = make(&mut w, "u");
     let x = make(&mut w, "x");
@@ -365,7 +365,7 @@ fn a_sync_holder_opens_the_units_roster_but_no_stub_spec_crypto_5() {
 // Node 1, holding sync on U alone, holds X's keys. Fails where a copy goes under a read epoch
 // when the stub adds parts to what the store reads.
 #[test]
-fn a_sync_holder_opens_its_holders_key_records_a_stub_also_carries_spec_crypto_5() {
+fn a_sync_holder_opens_its_holders_key_records_a_stub_also_carries() {
     let mut w = crate::harness::contacts();
     let u = make(&mut w, "u");
     let x = make(&mut w, "x");
@@ -385,7 +385,7 @@ fn a_sync_holder_opens_its_holders_key_records_a_stub_also_carries_spec_crypto_5
 // carries X's keys, which a store of U reads, and X's boxes. Node 1, holding sync on U alone,
 // holds X's keys but no `secrets.0` part of X. Fails where a cut carries a `secrets.0` part.
 #[test]
-fn a_sync_holder_opens_no_box_of_a_holder_whose_keys_it_reads_spec_permissions_4() {
+fn a_sync_holder_opens_no_box_of_a_holder_whose_keys_it_reads() {
     let mut w = crate::harness::contacts();
     let u = make(&mut w, "u");
     let x = make(&mut w, "x");
@@ -414,7 +414,7 @@ fn a_sync_holder_opens_no_box_of_a_holder_whose_keys_it_reads_spec_permissions_4
 // node 1 follows: node 1 settles once removed (fails with the older
 // epochs forgotten: each reading of R's `secrets.0` gave them back, and the drop ran again).
 #[test]
-fn a_holder_removed_from_a_shared_holder_settles_spec_permissions_3() {
+fn a_holder_removed_from_a_shared_holder_settles() {
     let (mut x, mut r) = (Tid::PUBLIC, Tid::PUBLIC);
     let (mut w, u) = redeemed(|w, u| {
         x = make(w, "x1");

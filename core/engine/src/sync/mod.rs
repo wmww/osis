@@ -1061,7 +1061,7 @@ mod tests_clock {
     // `reached` (sync's deadlines, e.g. a link's follow time, spec/permissions.md §7): read before
     // `t`, it sets a wake at `t`, and holds once the clock is there.
     #[test]
-    fn reached_wakes_at_its_time_spec_permissions_7() {
+    fn reached_wakes_at_its_time() {
         let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
         let e = &mut lp.peers[0].engine;
         let now = e.now();

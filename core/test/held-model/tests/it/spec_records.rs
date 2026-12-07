@@ -22,7 +22,7 @@ fn without(mut h: Held, id: CommitId) -> Held {
 // it the write is not held and its commit is thrown out, to be fetched again; once the creation
 // comes the commit reads as if both came together
 #[test]
-fn creation_after_writes_reads_like_creation_first_spec_commits_4() {
+fn creation_after_writes_reads_like_creation_first() {
     let both = held(5, vec![made(None), reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 1)]);
     assert_eq!(read(&both, REG), int(1));
     let early = without(both.clone(), CREATION_ID + T);
@@ -41,7 +41,7 @@ fn creation_after_writes_reads_like_creation_first_spec_commits_4() {
 // spec/commits.md §6: a thing's creation expiring destroys it: every part on it goes, the read is
 // absent from T on, and what the node holds next says the same
 #[test]
-fn expired_creation_destroys_the_thing_spec_commits_6() {
+fn expired_creation_destroys_the_thing() {
     let h = |now| held(now, vec![made(Some(3)), reg(10, MINT_ADMIN, 1, REG, PurgeBy::Admin, 1)]);
     let o = evaluate(&h(2));
     assert!(o.destroyed.is_empty());
@@ -63,7 +63,7 @@ fn expired_creation_destroys_the_thing_spec_commits_6() {
 // write on T along [K], made before K expired, reads on once the node has dropped what K's
 // destruction drops
 #[test]
-fn authority_through_an_expired_thing_stands_spec_commits_5() {
+fn authority_through_an_expired_thing_stands() {
     let k = creation(LINK_K, RecordLink::Admin(MINT_ADMIN), MINT_ADMIN, ts(0), PurgeBy::Admin, Some(at(3)));
     let h = held(5, vec![
         k,
@@ -85,7 +85,7 @@ fn authority_through_an_expired_thing_stands_spec_commits_5() {
 // spec/commits.md §5 (Purge): a purge of the creation by a right holder destroys the thing; one by a
 // node without the right does not
 #[test]
-fn purged_creation_destroys_the_thing_spec_commits_5() {
+fn purged_creation_destroys_the_thing() {
     let item = PurgeItem::Aspect { thing: T, aspect: Aspect::CREATED };
     let w = reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 1);
     let hd = held(5, vec![made(None), w.clone(), purge(20, MINT_ADMIN, 2, item)]);
@@ -102,7 +102,7 @@ fn purged_creation_destroys_the_thing_spec_commits_5() {
 // and the verdict reads the grants the destruction keeps: a removal arriving after the destruction makes it
 // fall, and a stale creation copy is destroyed again
 #[test]
-fn destruction_is_judged_from_the_grants_it_keeps_spec_permissions_6() {
+fn destruction_is_judged_from_the_grants_it_keeps() {
     let item = PurgeItem::Aspect { thing: T, aspect: Aspect::CREATED };
     let w = reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 1);
     let granted = grant(5, MINT_ADMIN, 0, 2, Some(Role::Admin), None);
@@ -136,7 +136,7 @@ fn destruction_is_judged_from_the_grants_it_keeps_spec_permissions_6() {
 // notes/expiry-creation-design.md §3 (Destruction): a write after the destruction is a write to an unknown
 // thing: never read, whether the expired creation is held or not
 #[test]
-fn write_after_the_destruction_is_ignored_spec_commits_6() {
+fn write_after_the_destruction_is_ignored() {
     let late = reg(10, MINT_ADMIN, 4, REG, PurgeBy::AuthorOrAdmin, 2);
     let hd = held(5, vec![made(Some(3)), late]);
     let o = evaluate(&hd);
@@ -155,7 +155,7 @@ fn write_after_the_destruction_is_ignored_spec_commits_6() {
 // what relies on a destroyed thing lives on: thing 12, whose mint admin is the account, reads on
 // after the account's creation expires, its chain proved by the account's raw record
 #[test]
-fn things_a_destroyed_thing_created_live_on_spec_permissions_1() {
+fn things_a_destroyed_thing_created_live_on() {
     let acc = creation(ACCOUNT, RecordLink::Admin(2), 2, ts(0), PurgeBy::Admin, Some(at(3)));
     let w = Commit { parts: vec![Part { thing: 12, ..part(REG, PurgeBy::AuthorOrAdmin, vec![set(1, 10, 7)]) }], ..reg(10, 2, 1, REG, PurgeBy::AuthorOrAdmin, 7) };
     let hd = held(5, vec![acc, w]);
@@ -168,7 +168,7 @@ fn things_a_destroyed_thing_created_live_on_spec_permissions_1() {
 // notes/expiry-creation-design.md §3 (Destruction: purge is per part): purging one creation of a
 // commit minting two things destroys that thing alone
 #[test]
-fn purging_one_creation_leaves_the_others_of_its_commit_spec_commits_5() {
+fn purging_one_creation_leaves_the_others_of_its_commit() {
     const OTHER: ThingId = 14;
     let w = |id, thing, v: i64| Commit { parts: vec![Part { thing, ..part(REG, PurgeBy::AuthorOrAdmin, vec![set(1, id, v)]) }], ..reg(id, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, v) };
     let mut c = made(None);
@@ -187,7 +187,7 @@ fn purging_one_creation_leaves_the_others_of_its_commit_spec_commits_5() {
 // notes/expiry-creation-design.md §3 (Things relying on a destroyed thing): a thing kept only as a chain proof is not
 // back: a write on the destroyed account goes while its raw record is held
 #[test]
-fn a_kept_record_does_not_bring_a_destroyed_thing_back_spec_permissions_1() {
+fn a_kept_record_does_not_bring_a_destroyed_thing_back() {
     let acc = creation(ACCOUNT, RecordLink::Admin(2), 2, ts(0), PurgeBy::Admin, Some(at(3)));
     let w = |id, h: u64| Commit { parts: vec![Part { thing: ACCOUNT, ..part(REG, PurgeBy::AuthorOrAdmin, vec![set(h, id, 7)]) }], ..reg(id, 2, h, REG, PurgeBy::AuthorOrAdmin, 7) };
     let hd = held(5, vec![acc, w(10, 1)]);

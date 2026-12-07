@@ -330,7 +330,7 @@ mod tests {
     // written by each; at every step every node's list and record rows equal their derivation
     // whole, and a reader holds what its write rests on.
     #[test]
-    fn rows_follow_the_certificates_spec_permissions_4() {
+    fn rows_follow_the_certificates() {
         let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let me = lp.peers[0].engine.tid();

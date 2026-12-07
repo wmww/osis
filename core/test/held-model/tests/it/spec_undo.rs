@@ -13,7 +13,7 @@ fn undo_at(hd: &Held, target: CommitId, id: CommitId, h: u64) -> Option<Commit> 
 
 // spec/crdt.md §4.6 (read as it did just before that commit): the undo writes the previous value back; redo restores
 #[test]
-fn undo_writes_previous_register_value_and_redo_restores_spec_crdt_4_6() {
+fn undo_writes_previous_register_value_and_redo_restores() {
     let mut hd = held(5, vec![reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 1), reg(11, MINT_ADMIN, 2, REG, PurgeBy::AuthorOrAdmin, 2)]);
     let u = undo_at(&hd, 11, 20, 3).unwrap();
     assert_eq!(u.undoes, Some(11));
@@ -26,14 +26,14 @@ fn undo_writes_previous_register_value_and_redo_restores_spec_crdt_4_6() {
 
 // spec/crdt.md §4.6 (read as it did just before that commit): no write once the register no longer reads the undone write
 #[test]
-fn undo_of_a_beaten_write_writes_nothing_spec_crdt_4_6() {
+fn undo_of_a_beaten_write_writes_nothing() {
     let hd = held(5, vec![reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 1), reg(11, MINT_ADMIN, 2, REG, PurgeBy::AuthorOrAdmin, 2), reg(12, MINT_ADMIN, 3, REG, PurgeBy::AuthorOrAdmin, 3)]);
     assert_eq!(undo_at(&hd, 11, 20, 4), None);
 }
 
 // spec/crdt.md §4.6 (read as it did just before that commit): undoing the write that made the aspect present resets it
 #[test]
-fn undo_of_first_write_resets_the_aspect_spec_crdt_4_6() {
+fn undo_of_first_write_resets_the_aspect() {
     let mut hd = held(5, vec![reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 1)]);
     let u = undo_at(&hd, 10, 20, 2).unwrap();
     assert_eq!(u.parts[0].body, Body::Held(Delta::Writes(reset(2, 20))));
@@ -43,7 +43,7 @@ fn undo_of_first_write_resets_the_aspect_spec_crdt_4_6() {
 
 // spec/crdt.md §4.6 (read as it did just before that commit): undoing a remove_aspect re-inserts the value with fresh dots
 #[test]
-fn undo_of_a_map_reset_reinserts_the_value_spec_crdt_4_6() {
+fn undo_of_a_map_reset_reinserts_the_value() {
     let put = content(10, MINT_ADMIN, 1, vec![part(MAP, PurgeBy::AuthorOrAdmin, vec![
         created(1, 10, 3), put(1, 10, 10, 3, 4)
     ])]);
@@ -56,7 +56,7 @@ fn undo_of_a_map_reset_reinserts_the_value_spec_crdt_4_6() {
 
 // spec/crdt.md §4.6 (read as it did just before that commit): undoing a text delete shows the char again
 #[test]
-fn undo_of_a_text_delete_shows_the_char_again_spec_crdt_4_6() {
+fn undo_of_a_text_delete_shows_the_char_again() {
     let ins = content(10, MINT_ADMIN, 1, vec![part(TEXT, PurgeBy::AuthorOrAdmin, vec![ins(1, 10, 1, None, Some(7))])]);
     let del = content(11, MINT_ADMIN, 2, vec![part(TEXT, PurgeBy::AuthorOrAdmin, vec![del(2, 11, 10)])]);
     let mut hd = held(5, vec![ins, del]);
@@ -68,7 +68,7 @@ fn undo_of_a_text_delete_shows_the_char_again_spec_crdt_4_6() {
 // spec/crdt.md §4.6 (an expiry no later than; must not write back content of writes gone there): an undo expires with the delta it copies, and a copy already
 // value-less by its time is not written back (here the text was then absent before: a reset)
 #[test]
-fn undo_takes_the_expiry_of_what_it_copies_spec_crdt_4_6() {
+fn undo_takes_the_expiry_of_what_it_copies() {
     let mut i = content(10, MINT_ADMIN, 1, vec![part(TEXT, PurgeBy::AuthorOrAdmin, vec![ins(1, 10, 1, None, Some(7))])]);
     i.expires = Some(at(5));
     let del = content(11, MINT_ADMIN, 2, vec![part(TEXT, PurgeBy::AuthorOrAdmin, vec![del(2, 11, 10)])]);
@@ -80,7 +80,7 @@ fn undo_takes_the_expiry_of_what_it_copies_spec_crdt_4_6() {
 
 // spec/crdt.md §4.6: writes of deltas the node judges invalid are not undone
 #[test]
-fn invalid_writes_are_not_undone_spec_crdt_4_6() {
+fn invalid_writes_are_not_undone() {
     let hd = held(5, vec![
         grant(5, MINT_ADMIN, 0, 1, Some(Role::Write), None),
         reg(10, 1, 1, REG, PurgeBy::AuthorOrAdmin, 1),
@@ -92,7 +92,7 @@ fn invalid_writes_are_not_undone_spec_crdt_4_6() {
 // spec/crdt.md §4.7, §5.7: an undelete's char is its own value: it shows while the element's creation is
 // held, and goes with the creation when that is un-merged or purged
 #[test]
-fn undelete_char_goes_with_its_creation_spec_crdt_4_7() {
+fn undelete_char_goes_with_its_creation() {
     let undel = || {
         Commit { undoes: Some(11), ..content(20, MINT_ADMIN, 3, vec![part(TEXT, PurgeBy::AuthorOrAdmin, vec![undel(3, 20, 10, 7)])]) }
     };
@@ -118,7 +118,7 @@ fn undelete_char_goes_with_its_creation_spec_crdt_4_7() {
 
 // spec/commits.md §7: a commit whose body was dropped cannot be undone
 #[test]
-fn dropped_body_cannot_be_undone_spec_commits_7() {
+fn dropped_body_cannot_be_undone() {
     let mut c = reg(11, MINT_ADMIN, 2, REG, PurgeBy::AuthorOrAdmin, 2);
     c.parts[0].body = Body::Dropped(12);
     let hd = held(5, vec![reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 1), c, snap(12, MINT_ADMIN, 3, REG, PurgeBy::Writer, vec![set(2, 11, 2)])]);

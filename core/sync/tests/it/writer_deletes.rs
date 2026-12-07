@@ -50,7 +50,7 @@ fn held(w: &World, s: &Unit, b: &BlobId) -> bool {
 // the new head write key takes it. Fails with a store taking a write key its head no longer
 // holds.
 #[test]
-fn a_lowered_writers_delete_is_refused_where_its_lowering_is_held_spec_sync_store_6() {
+fn a_lowered_writers_delete_is_refused_where_its_lowering_is_held() {
     let (mut w, t, s) = three(Gives::Writes, 2);
     let s = Unit::kept(s);
     let c = write(&mut w, 2, t, "u:a.0", PurgeBy::AuthorOrAdmin);

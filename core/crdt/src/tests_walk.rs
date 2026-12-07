@@ -254,15 +254,15 @@ fn states(seed: u64) -> Vec<Fragment> {
 /// and where they are cut, nested or not. A seed runner, so a property.
 #[test]
 #[ignore = "property"]
-fn paged_snapshot_encodes_as_whole_plain_spec_8() {
-    paged_cases("tests_walk::paged_snapshot_encodes_as_whole_plain_spec_8", 0..24);
+fn paged_snapshot_encodes_as_whole_plain() {
+    paged_cases("tests_walk::paged_snapshot_encodes_as_whole_plain", 0..24);
 }
 
-/// `paged_snapshot_encodes_as_whole_plain_spec_8` over more seeds.
+/// `paged_snapshot_encodes_as_whole_plain` over more seeds.
 #[test]
 #[ignore = "property"]
-fn paged_snapshot_encodes_as_whole_large_spec_8() {
-    paged_cases("tests_walk::paged_snapshot_encodes_as_whole_large_spec_8", 0..600);
+fn paged_snapshot_encodes_as_whole_large() {
+    paged_cases("tests_walk::paged_snapshot_encodes_as_whole_large", 0..600);
 }
 
 fn paged_cases(name: &str, seeds: std::ops::Range<u64>) {
@@ -299,7 +299,7 @@ fn paged_cases(name: &str, seeds: std::ops::Range<u64>) {
 /// writes the whole state's bytes (the hardest seams: a sequence's runs and every record on a
 /// page of its own).
 #[test]
-fn single_element_pages_encode_as_whole_spec_8() {
+fn single_element_pages_encode_as_whole() {
     for seed in 0..12 {
         let mut r = crate::testutil::fixed(seed);
         for st in states(seed) {
@@ -346,7 +346,7 @@ fn one_dot_many_keys(n: usize, m: usize, per: usize) -> Kept {
 /// node's page index holds as much per collection): never an element per record, nor a page per
 /// key (4.6 KB a key with an element each, 3.2 KB pages).
 #[test]
-fn one_dot_many_keys_holds_a_page_at_a_time_spec_8() {
+fn one_dot_many_keys_holds_a_page_at_a_time() {
     let held = |n: usize, strip: bool| {
         let mut k = one_dot_many_keys(n, 40, 4);
         let outer: std::collections::BTreeSet<Dot> = match &k.whole {
@@ -374,7 +374,7 @@ fn one_dot_many_keys_holds_a_page_at_a_time_spec_8() {
 /// alone): read a page at a time, the entry reads live (`View` grafts its paged map in) and the
 /// sweep reaches the hidden edit as the whole state's does.
 #[test]
-fn sweep_reaches_below_an_entry_holding_only_paged_content_spec_sync_7() {
+fn sweep_reaches_below_an_entry_holding_only_paged_content() {
     use crate::ops::{Op, PathOp, PathSeg};
     use crate::testutil::{joined, s, wrote};
     let any = crate::view::AnyView;
@@ -419,7 +419,7 @@ fn joins_by_page(k: &Kept, over: &Fragment, pre: &dyn Fn(&Dot) -> bool) -> bool 
 /// `retention::snapshot::superseded`); and, the joined state kept as pages at random cuts, read a
 /// page at a time with that joined in (`Joined`) it encodes as that state whole.
 #[test]
-fn joined_pages_read_as_the_bodies_without_writes_that_end_spec_8() {
+fn joined_pages_read_as_the_bodies_without_writes_that_end() {
     let mut paged = 0;
     for seed in 0..16u64 {
         let mut r = crate::testutil::fixed(seed ^ 0x101d);

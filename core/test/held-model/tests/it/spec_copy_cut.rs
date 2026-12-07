@@ -32,7 +32,7 @@ fn failures(rule: Rule) -> Vec<(u64, &'static str)> {
 }
 
 #[test]
-fn a_cut_copy_judges_as_the_whole_copy_spec_permissions_4() {
+fn a_cut_copy_judges_as_the_whole_copy() {
     let fails = failures(Rule::Spec);
     assert!(fails.is_empty(), "{} of {SEEDS} worlds read otherwise, first {:?}", fails.len(), fails.first());
     // the cut leaves every box out, and what it keeps decides something
@@ -75,7 +75,7 @@ fn hand(admin_rotates: bool) -> World {
 }
 
 #[test]
-fn the_hand_worlds_read_as_whole_copies_spec_permissions_4() {
+fn the_hand_worlds_read_as_whole_copies() {
     for w in [hand(false), hand(true)] {
         assert_eq!(judge(&w, &w.whole()), judge(&w, &w.cut(Rule::Spec)));
     }
@@ -87,7 +87,7 @@ fn the_hand_worlds_read_as_whole_copies_spec_permissions_4() {
 /// Evidence closed over grant-class parts only: a `keys.0` part whose author's grant
 /// no other part needs is unjudgeable, so its keyset is not sealed to.
 #[test]
-fn a_keyset_without_its_evidence_reads_otherwise_spec_permissions_4() {
+fn a_keyset_without_its_evidence_reads_otherwise() {
     let w = hand(true);
     assert_eq!(differs(&judge(&w, &w.whole()), &judge(&w, &w.cut(Rule::NoPartEvidence))), Some("a_newest"));
     assert!(!failures(Rule::NoPartEvidence).is_empty(), "the control never reads otherwise at random");

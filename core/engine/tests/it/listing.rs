@@ -196,7 +196,7 @@ fn invalid_body_reads_marked() {
 // notes/api.md Commits, spec/crdt.md §5.6 Live: an edit of a held key reads as written, though
 // alone it holds no creation and a read of the same bytes as a state shows nothing.
 #[test]
-fn edit_of_held_key_reads_as_written_spec_crdt_5_6() {
+fn edit_of_held_key_reads_as_written() {
     let mut lp = net(1, 0);
     let t = new_thing(&mut lp, 0);
     let k = ak("t:big.0");
@@ -216,7 +216,7 @@ fn edit_of_held_key_reads_as_written_spec_crdt_5_6() {
 // the earliest request, or dropped at its expiry (at once past it, before any tick); its part
 // stays where it was, with its author and time.
 #[test]
-fn purged_and_dropped_parts_read_as_such_spec_commits_5() {
+fn purged_and_dropped_parts_read_as_such() {
     let (mut lp, d, ids) = setup();
     let r = PurgeBy::default();
     let a = write(&mut lp, 1, d, r, "a");
@@ -251,7 +251,7 @@ fn purged_and_dropped_parts_read_as_such_spec_commits_5() {
 
 // spec/commits.md §5, notes/api.md Commits: a dropped body that a request then names reads purged.
 #[test]
-fn expired_then_purged_tells_the_watch_spec_commits_5() {
+fn expired_then_purged_tells_the_watch() {
     let (mut lp, d, _) = setup();
     let mut m = Mutation::new();
     m.set(d, &reg(), &s("gone soon")).unwrap();
@@ -381,7 +381,7 @@ fn events_per_commit_exact() {
 // spec/commits.md §5 (fixed retention): `purge.0` keeps its purge-by through a compaction; the
 // requests stand, and a receiver takes the snapshot.
 #[test]
-fn purge_aspect_compacts_spec_commits_5() {
+fn purge_aspect_compacts() {
     let (mut lp, d, ids) = setup();
     let a = write(&mut lp, 1, d, PurgeBy::default(), "one");
     lp.sync_all().unwrap();
@@ -402,7 +402,7 @@ fn purge_aspect_compacts_spec_commits_5() {
 // spec/wire.md §2, §4 (`MAX_AUTHOR_ITEMS`): one commit names so many authors at most, its author's
 // node stopping it and a receiver refusing it: each walks the aspect.
 #[test]
-fn author_items_are_bounded_spec_wire_4() {
+fn author_items_are_bounded() {
     let (mut lp, d, _) = setup();
     let items = |n: usize, m: &mut Mutation| {
         for i in 0..n {
@@ -426,7 +426,7 @@ fn author_items_are_bounded_spec_wire_4() {
 // requiring its retention, the author's lowering and the request, a delta arriving after the
 // request falling under it; what another wrote and what the author writes later stay.
 #[test]
-fn purge_by_author_any_order_spec_perm_6() {
+fn purge_by_author_any_order() {
     for by in PurgeBy::ALL {
         // requester: 0 the mint admin, 2 an admin, 1 the author itself, 3 another writer
         for who in [0, 1, 3] {
@@ -492,7 +492,7 @@ fn purge_by_author_any_order_spec_perm_6() {
 // spec/permissions.md §6: a request by author reaches the deltas stamped before it only: what the
 // author writes later stays, whichever arrives first.
 #[test]
-fn purge_by_author_spares_later_writes_spec_perm_6() {
+fn purge_by_author_spares_later_writes() {
     let (mut lp, d, ids) = setup();
     let r = PurgeBy::default();
     let before = write(&mut lp, 1, d, r, "before");
@@ -512,7 +512,7 @@ fn purge_by_author_spares_later_writes_spec_perm_6() {
 // does), which takes nothing of it (it has no values of its own): it stays held, and another's
 // value it carried stays in every node's read.
 #[test]
-fn purge_by_author_of_a_snapshot_keeps_anothers_value_spec_commits_5() {
+fn purge_by_author_of_a_snapshot_keeps_anothers_value() {
     let (mut lp, d, ids) = setup();
     let r = PurgeBy::default();
     let dan = write(&mut lp, 3, d, r, "dan's");
@@ -533,7 +533,7 @@ fn purge_by_author_of_a_snapshot_keeps_anothers_value_spec_commits_5() {
 // retention: under purge on replace the writer's cover does not drop it early; past the floor it
 // goes (`T_FLOOR`).
 #[test]
-fn purge_request_floor_holds_purge_on_replace_spec_commits_5() {
+fn purge_request_floor_holds_purge_on_replace() {
     let (mut lp, d, _) = setup();
     let w = write(&mut lp, 0, d, PurgeBy::Writer, "v");
     let mut m = Mutation::new();
@@ -556,7 +556,7 @@ fn purge_request_floor_holds_purge_on_replace_spec_commits_5() {
 // would replace it, so it is `NotKept` until the part arrives, never the field emptied;
 // then it undoes back to Alice's value.
 #[test]
-fn undo_over_not_fetched_kept_part_waits_spec_commits_7() {
+fn undo_over_not_fetched_kept_part_waits() {
     let (mut lp, d, _) = setup();
     let mut m = Mutation::new();
     keep_in(&mut m, d, &setting(&[("t:reg.0", DAY)]));
@@ -586,7 +586,7 @@ fn undo_over_not_fetched_kept_part_waits_spec_commits_7() {
 // below the undo's reset: both nodes read absent alike (the SHOULD's concurrent writes arriving
 // later are wiped).
 #[test]
-fn first_set_undo_with_concurrent_set_spec_commits_7() {
+fn first_set_undo_with_concurrent_set() {
     let none = || PurgeBy::Writer;
     let kept = |lp: &mut LocalPeer, d: Tid| {
         crate::common::set_setting(lp, 0, d, &crate::common::setting(&[("t:reg.0", crate::common::DAY)]));
@@ -619,7 +619,7 @@ fn first_set_undo_with_concurrent_set_spec_commits_7() {
 // replaced on an aspect no setting keeps, is listed to the commit's purge floor and told leaving
 // the listing then, to a listener added after the replacement too.
 #[test]
-fn purge_floor_part_told_at_its_floor_spec_commits_5() {
+fn purge_floor_part_told_at_its_floor() {
     let (mut lp, d, _) = setup();
     let other = write(&mut lp, 0, d, PurgeBy::AuthorOrAdmin, "other");
     let mut m = Mutation::new();

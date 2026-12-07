@@ -514,7 +514,7 @@ mod tests {
     // spec/sync-transport.md §4: IPv6 announcements go to the all-nodes group on every link the machine is
     // on, each send naming its interface; with no interface known, out the default one.
     #[test]
-    fn v6_targets_per_interface_spec_sync_10() {
+    fn v6_targets_per_interface() {
         let proc = "00000000000000000000000000000001 01 80 10 80       lo\n\
                     20010db8000000000000000000000005 02 40 00 00     eth0\n\
                     fe800000000000000000000000000001 02 40 20 80     eth0\n\
@@ -540,7 +540,7 @@ mod tests {
 
     // spec/sync-transport.md §4: only addresses that can be on the LAN are heard.
     #[test]
-    fn local_sources_spec_sync_10() {
+    fn local_sources() {
         for ip in ["127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.0.9", "169.254.1.1", "::1", "fd00::1", "fe80::1"] {
             assert!(is_local(ip.parse().unwrap()), "{ip}");
         }
@@ -552,7 +552,7 @@ mod tests {
     // spec/sync-transport.md §4: an announcement sent over UDP is heard (by hand: localhost socket).
     #[tokio::test]
     #[ignore = "by hand: real sockets"]
-    async fn announce_over_udp_spec_sync_10() {
+    async fn announce_over_udp() {
         let rx = Lan::bind(0).await.unwrap();
         let tx = Lan::bind(0).await.unwrap();
         let a = Announce { key: [4; 32], port: 9 };
@@ -573,7 +573,7 @@ mod tests {
     // a broadcast to it (by hand: real sockets).
     #[tokio::test]
     #[ignore = "by hand: real sockets"]
-    async fn two_nodes_share_the_port_spec_sync_10() {
+    async fn two_nodes_share_the_port() {
         let a = Lan::bind(0).await.unwrap();
         let b = Lan::bind(a.port()).await.unwrap();
         let tx = Lan::bind(0).await.unwrap();
@@ -593,7 +593,7 @@ mod tests {
     // node listens on; run it through tools/heavy with the networking check (notes/testing.md, By hand).
     #[tokio::test]
     #[ignore = "by hand: the real network, under tools/heavy"]
-    async fn announce_v6_every_interface_spec_sync_10() {
+    async fn announce_v6_every_interface() {
         let rx = Lan::bind(0).await.unwrap();
         let tx = Lan::bind(0).await.unwrap();
         let scopes = v6_scopes().await;
@@ -621,7 +621,7 @@ mod tests {
     // (by hand: real sockets).
     #[tokio::test]
     #[ignore = "by hand: real sockets"]
-    async fn net_watch_starts_spec_sync_10() {
+    async fn net_watch_starts() {
         let l = Lan::bind(0).await.unwrap();
         // nothing changes here within a short wait
         assert!(tokio::time::timeout(std::time::Duration::from_millis(200), l.changed()).await.is_err());

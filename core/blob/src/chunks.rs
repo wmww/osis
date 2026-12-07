@@ -157,7 +157,7 @@ mod tests {
     // head, which gives the payload length once enough bytes are in; any other head is bad
     // input. A text value round-trips through its tree.
     #[test]
-    fn string_head_spec_data_model_6() {
+    fn string_head_gives_the_length() {
         let head = |v: &Value| string_head(&encode(v)).unwrap().unwrap();
         assert_eq!(head(&Value::Bytes(vec![1; 5])), (MAJOR_BYTES, 5, 1));
         assert_eq!(head(&Value::Bytes(vec![1; 300])), (MAJOR_BYTES, 300, 3));
@@ -178,7 +178,7 @@ mod tests {
     // spec/data-model.md §5 (Depth): a large value reads only
     // within the levels left where its link sits; deeper, it is bad input (read as unreadable).
     #[test]
-    fn a_large_value_reads_within_its_room_spec_data_model_5() {
+    fn a_large_value_reads_within_its_room() {
         let f = framing();
         let mut store = MemoryBlobs::default();
         let mut rng = SeededRng::from_u64(0);
@@ -193,7 +193,7 @@ mod tests {
     // another root hash than the honest tree of the same bytes (never equal as a value); a
     // reader rejects it, and an honest rewrite reuses its chunks but none of its nodes.
     #[test]
-    fn lying_lengths_spec_wire_6() {
+    fn lying_lengths() {
         struct Liar<'a, 'b>(&'a mut BlobWriter<'b>);
         impl TreeSink for Liar<'_, '_> {
             fn chunk(&mut self, b: &[u8]) -> Result<Link, osis_commit::Error> {
@@ -228,7 +228,7 @@ mod tests {
     // decode most per byte) fits the byte bound four times over but would decode to about 36
     // times its bytes, so it is too large; an honest blob of the same bytes reads within it
     #[test]
-    fn a_value_read_whole_holds_at_most_its_bound_spec_wire_12() {
+    fn a_value_read_whole_holds_at_most_its_bound() {
         let f = framing();
         let mut store = MemoryBlobs::default();
         let mut rng = SeededRng::from_u64(0);

@@ -95,7 +95,7 @@ fn events_of(st: &Store, s: &Unit) -> Vec<NodeEvent> {
 // under a superseded write key (9), an expired blob (7), an oversized blob, and takes a good one
 // with wrap and stamp (a tombstoned blob ID, 6: `tombstones_end_after_their_lifetime`).
 #[test]
-fn stamped_entries_refused_and_taken_spec_sync_store_6() {
+fn stamped_entries_refused_and_taken() {
     let (_dev, mut s, mut st) = one_unread();
     let (b, bytes) = blob(100, Class::Durable, None);
     let old = stamped(&s, b, false);
@@ -123,7 +123,7 @@ fn stamped_entries_refused_and_taken_spec_sync_store_6() {
 // as with no head; back at a head it holds, it takes again. A node not told the head is past
 // its keys keeps and takes (the unheld mark is what stops it).
 #[test]
-fn a_head_past_its_keys_drops_the_copy_and_takes_nothing_spec_sync_judgement_6() {
+fn a_head_past_its_keys_drops_the_copy_and_takes_nothing() {
     let (_dev, s, mut st) = one_unread();
     let (b, bytes) = blob(100, Class::Durable, None);
     let (e, ebytes) = blob(101, Class::Ephemeral, Some(10_000));
@@ -148,7 +148,7 @@ fn a_head_past_its_keys_drops_the_copy_and_takes_nothing_spec_sync_judgement_6()
 // a restart between changing nothing: the drop's mark is durable: reopened after a crash, S
 // still takes nothing, and leaving the mark tells streams to fetch S anew (`anew_feed`).
 #[test]
-fn a_dropped_copy_is_fetched_anew_after_a_restart_spec_sync_judgement_6() {
+fn a_dropped_copy_is_fetched_anew_after_a_restart() {
     let (dev, s, mut st) = one_unread();
     st.set_unheld(&s.id, true).unwrap();
     drop(st);
@@ -167,7 +167,7 @@ fn a_dropped_copy_is_fetched_anew_after_a_restart_spec_sync_judgement_6() {
 // more, so S raised from kept unread to read is fetched anew (`anew_feed`); a first holding, a
 // lowering or a unit read from the start is not.
 #[test]
-fn a_raise_to_read_fetches_s_anew_spec_sync_judgement_6() {
+fn a_raise_to_read_fetches_s_anew() {
     let dev = Dev::new();
     let (s, r) = (Sid::kept(10), Sid::new(11));
     let mut st = unread(&dev, &s);
@@ -184,7 +184,7 @@ fn a_raise_to_read_fetches_s_anew_spec_sync_judgement_6() {
 // replaces its wrap and stamp and clears the flag; a stamped entry's wrap and stamp never change
 // after: taking it again changes nothing and logs no event.
 #[test]
-fn a_stamp_replaces_a_deposit_once_spec_sync_store_6() {
+fn a_stamp_replaces_a_deposit_once() {
     let (_dev, s, mut st) = one_unread();
     let (b, bytes) = blob(100, Class::Durable, None);
     assert_eq!(st.take_deposit(&deposit(&s, &bytes, false), None).unwrap(), Code::OK);
@@ -208,7 +208,7 @@ fn a_stamp_replaces_a_deposit_once_spec_sync_store_6() {
 // no bound of its own, deposited within the deposit budget; other entries past the caps are
 // refused for room (12).
 #[test]
-fn role_entries_pass_the_caps_spec_sync_store_6() {
+fn role_entries_pass_the_caps() {
     let (_dev, s, mut st) = one_unread();
     st.set_caps(&caps(&[("entries", 1)]));
     let (b1, x1) = blob(100, Class::Durable, None);
@@ -228,7 +228,7 @@ fn role_entries_pass_the_caps_spec_sync_store_6() {
 // deposit-key holder may sign any blob as one; doing so gains no room past S's caps beyond the
 // one deposit budget, which plain and role-domain deposits share.
 #[test]
-fn role_domain_deposits_share_the_one_deposit_budget_spec_sync_store_6() {
+fn role_domain_deposits_share_the_one_deposit_budget() {
     let (_dev, s, mut st) = one_unread();
     st.set_caps(&caps(&[("entries", 0)]));
     // no head claim keys: 64 entries
@@ -247,7 +247,7 @@ fn role_domain_deposits_share_the_one_deposit_budget_spec_sync_store_6() {
 // room for the entry it refused; here tombstones (which no give-way removes) leaving at their
 // lifetime make it, with no cap moving. Room judged by what moved, not per call.
 #[test]
-fn a_total_refusal_ends_as_room_for_it_frees_spec_sync_streams_4() {
+fn a_total_refusal_ends_as_room_for_it_frees() {
     let (_dev, s, mut st) = one_unread();
     for n in 0..3 {
         let (b, x) = blob(200 + n, Class::Durable, None);
@@ -280,7 +280,7 @@ fn a_total_refusal_ends_as_room_for_it_frees_spec_sync_streams_4() {
 // entry larger than it ends its wait once the total rises past it, whatever other units
 // hold in memory.
 #[test]
-fn a_total_counts_give_way_as_room_spec_sync_streams_4() {
+fn a_total_counts_give_way_as_room() {
     let dev = Dev::new();
     let (s, o) = (Sid::kept(10), Sid::kept(11));
     let mut st = unread(&dev, &s);
@@ -338,7 +338,7 @@ fn a_total_counts_give_way_as_room_spec_sync_streams_4() {
 // past the latest one a wake (`next_wake`), across a restart; an entry refused with no expiry
 // keeps it full.
 #[test]
-fn full_ends_once_what_it_refused_expired_spec_sync_streams_4() {
+fn full_ends_once_what_it_refused_expired() {
     for (restart, forever) in [(false, false), (true, false), (false, true)] {
         let (dev, s, mut st) = one_unread();
         let from = [record(&mut st, 1)];
@@ -371,7 +371,7 @@ fn full_ends_once_what_it_refused_expired_spec_sync_streams_4() {
 // mark shows nothing; a listing from the start drops that source's mark, a connection's goes with
 // it (and at a restart), a record's with the record, and S with no mark left is full no longer.
 #[test]
-fn full_is_marked_per_source_spec_sync_streams_4() {
+fn full_is_marked_per_source() {
     for restart in [false, true] {
         let (dev, s, mut st) = one_unread();
         let (r1, r2, r3, c) = (record(&mut st, 1), record(&mut st, 2), record(&mut st, 3), Source::Conn(ConnId(5)));
@@ -419,7 +419,7 @@ fn full_is_marked_per_source_spec_sync_streams_4() {
 // spec/sync-streams.md §4 (Full): a full S whose room marks were all connections' is full no
 // longer after a restart (its connections ended with it).
 #[test]
-fn full_by_connections_alone_ends_at_a_restart_spec_sync_streams_4() {
+fn full_by_connections_alone_ends_at_a_restart() {
     let (dev, s, mut st) = one_unread();
     let used = st.usage(&s.id).unwrap().0.bytes;
     st.set_caps(&caps(&[("bytes", used + 100)]));
@@ -436,7 +436,7 @@ fn full_by_connections_alone_ends_at_a_restart_spec_sync_streams_4() {
 // nothing); 4 for a unit the node will hold but holds no head of yet; 5 past the budget; 12
 // past a cap; 14 for a bad signature, a relay-only blob, an unknown unit; never the head.
 #[test]
-fn deposit_answers_spec_sync_deposits_1() {
+fn deposit_answers() {
     let dev = Dev::new();
     let s = Sid::kept(10);
     let mut st = dev.open();
@@ -464,7 +464,7 @@ fn deposit_answers_spec_sync_deposits_1() {
 // deposits alike, at least `64 + 4 ×` the head claim keys' count entries; past it, 5. An entry
 // leaves the budget when stamped or deleted.
 #[test]
-fn deposit_budget_spec_sync_deposits_1() {
+fn deposit_budget() {
     let (_dev, s, mut st) = one_unread();
     // no head claim keys: 64 entries
     let mut taken = Vec::new();
@@ -485,7 +485,7 @@ fn deposit_budget_spec_sync_deposits_1() {
 // taken by its signature and the budgets alone, whoever offers it: a peer with a record, a
 // connection without one, or none.
 #[test]
-fn deposits_from_anyone_spec_sync_deposits_1() {
+fn deposits_from_anyone() {
     let (_dev, s, mut st) = one_unread();
     for (i, from) in [None, Some(Source::Conn(ConnId(3))), Some(Source::Record([4; 16]))].into_iter().enumerate() {
         let (b, x) = blob(100 + i, Class::Durable, None);
@@ -498,7 +498,7 @@ fn deposits_from_anyone_spec_sync_deposits_1() {
 // spec/sync-store.md §5 (Peer budget): a record evicted past `RECORD_BUDGET` takes what was charged
 // to it in the same transaction: a failed eviction leaves both, a landed one neither.
 #[test]
-fn an_evicted_record_takes_its_charges_at_once_spec_sync_opens_3() {
+fn an_evicted_record_takes_its_charges_at_once() {
     let (dev, s, mut st) = one_unread();
     let rec = st.with_tx(|t| t.record_create([1; 32], &osis_store::Named::default())).unwrap();
     let (b, x) = blob(1003, Class::Durable, None);
@@ -519,7 +519,7 @@ fn an_evicted_record_takes_its_charges_at_once_spec_sync_opens_3() {
 // stream passed it and would not bring it again; likewise an eviction and a recordless
 // connection closing. A record that showed nothing, or one without room, takes nothing.
 #[test]
-fn a_gone_sources_charges_pass_to_a_record_that_showed_them_spec_sync_store_5() {
+fn a_gone_sources_charges_pass_to_a_record_that_showed_them() {
     // the record row of what a source's stream showed present (osis-sync's `rows::tag::PRESENT`)
     const PRESENT: u8 = b'k';
     let (_dev, s, mut st) = one_unread();
@@ -566,7 +566,7 @@ fn a_gone_sources_charges_pass_to_a_record_that_showed_them_spec_sync_store_5() 
 // peer that brought them, within a bound; past it they are not kept. A peer with no record is
 // charged per connection, and what it brought goes when the connection closes.
 #[test]
-fn peer_budget_spec_sync_store_5() {
+fn peer_budget() {
     let (_dev, s, mut st) = one_unread();
     st.set_caps(&caps(&[("peer_bytes", 1500)]));
     let c = Source::Conn(ConnId(1));
@@ -608,7 +608,7 @@ fn peer_budget_spec_sync_store_5() {
 // connection where S is open by a credential other than the public's claim key at its head
 // (which anyone computes), else refused whole (8).
 #[test]
-fn delete_needs_a_store_credential_spec_sync_store_6() {
+fn delete_needs_a_store_credential() {
     let (_dev, s, mut st) = one_unread();
     let (b, x) = blob(100, Class::Durable, None);
     st.take_stamped(&s.id, &stamped(&s, b, false), x, &[]).unwrap();
@@ -627,7 +627,7 @@ fn delete_needs_a_store_credential_spec_sync_store_6() {
 // delete key 0 where a tombstone of the blob exists (a repeat), else 1; by levels 1. So a peer
 // adds no row for a blob this node does not hold.
 #[test]
-fn delete_of_an_entry_not_held_changes_nothing_spec_wire_11_2() {
+fn delete_of_an_entry_not_held_changes_nothing() {
     let (_dev, s, mut st) = one_unread();
     let (b, x) = blob(100, Class::Durable, None);
     let (never, _) = blob(101, Class::Durable, None);
@@ -643,7 +643,7 @@ fn delete_of_an_entry_not_held_changes_nothing_spec_wire_11_2() {
 // spec/sync-store.md §6 (Delete): checking a Delete reads nothing of the blob: one signature by
 // a head write key over the unit and blob ID (counted at n and 10n).
 #[test]
-fn delete_reads_no_blob_bytes_spec_sync_store_6() {
+fn delete_reads_no_blob_bytes() {
     let read = |n: usize| {
         let (_dev, s, mut st) = one_unread();
         let (b, x) = blob(n, Class::Durable, None);
@@ -658,7 +658,7 @@ fn delete_reads_no_blob_bytes_spec_sync_store_6() {
 // spec/sync-store.md §6 (Expiry): at the prefix's expiry every node deletes the entry outright: no
 // tombstone, and no event in the log (spec/wire.md §11.2: expiry produces no event).
 #[test]
-fn expiry_leaves_no_tombstone_spec_sync_store_6() {
+fn expiry_leaves_no_tombstone() {
     let (_dev, s, mut st) = one_unread();
     let (b, x) = blob(100, Class::Durable, Some(1000));
     st.take_stamped(&s.id, &stamped(&s, b, false), x, &[]).unwrap();
@@ -674,7 +674,7 @@ fn expiry_leaves_no_tombstone_spec_sync_store_6() {
 // reads only what is due: entries expiring later and tombstones younger than their lifetime cost
 // it nothing, at n as at 10n of them.
 #[test]
-fn settling_the_time_reads_only_what_is_due_spec_sync_store_6() {
+fn settling_the_time_reads_only_what_is_due() {
     let rows = |n: usize| {
         let (_dev, s, mut st) = one_unread();
         for i in 0..n {
@@ -695,7 +695,7 @@ fn settling_the_time_reads_only_what_is_due_spec_sync_store_6() {
 // spec/sync-store.md §5 (Tombstones), spec/sync-store.md §6 (stamp refusals): a tombstone is kept
 // `TOMBSTONE_LIFETIME` (taking the blob again is refused, 6), then the blob ID may come back.
 #[test]
-fn tombstones_end_after_their_lifetime_spec_sync_store_5() {
+fn tombstones_end_after_their_lifetime() {
     let (_dev, s, mut st) = one_unread();
     let (b, x) = blob(100, Class::Durable, None);
     let e = stamped(&s, b, false);
@@ -711,7 +711,7 @@ fn tombstones_end_after_their_lifetime_spec_sync_store_5() {
 // unit references them (nor the engine); a blob fetched under one unit is taken under every
 // other held unit whose entries name it.
 #[test]
-fn bytes_once_per_node_spec_sync_store_5() {
+fn bytes_once_per_node() {
     let dev = Dev::new();
     let (s1, s2) = (Sid::new(10), Sid::new(40));
     let mut st = dev.open();
@@ -849,7 +849,7 @@ fn a_stamp_verdict_answers_as_a_check_across_head_moves() {
 // only and lost at a restart; relay-only blobs are never held. Ephemeral tombstones last
 // `MAX_DRIFT`.
 #[test]
-fn ephemeral_entries_live_in_memory_spec_sync_store_5() {
+fn ephemeral_entries_live_in_memory() {
     let (dev, s, mut st) = one_unread();
     let (d, dx) = blob(90, Class::Durable, None);
     assert_eq!(st.take_stamped(&s.id, &stamped(&s, d, false), dx.clone(), &[]).unwrap(), Code::OK);
@@ -914,7 +914,7 @@ fn ephemeral_entries_live_in_memory_spec_sync_store_5() {
 // (`Store::memory_held`): exactly, each one, from n to 10n; and all of them at n and at 10n
 // within a quarter, but for S's usage rows, which S keeps whatever it holds.
 #[test]
-fn memory_caps_count_what_memory_holds_spec_sync_store_6() {
+fn memory_caps_count_what_memory_holds() {
     let s = Sid::kept(10);
     let at = |n: usize| {
         let mut st = unread(&Dev::new(), &s);
@@ -950,7 +950,7 @@ const N_ENTRIES: usize = 20;
 // kept unread; an ephemeral entry past S's memory cap is refused (12); at the total cap the sync
 // ID using most gives way, its oldest entries deleted with no tombstone.
 #[test]
-fn caps_govern_unread_and_the_largest_gives_way_spec_sync_store_6() {
+fn caps_govern_unread_and_the_largest_gives_way() {
     let dev = Dev::new();
     let (s1, s2, r) = (Sid::kept(10), Sid::kept(40), Sid::new(70));
     let mut st = dev.open();
@@ -988,7 +988,7 @@ fn caps_govern_unread_and_the_largest_gives_way_spec_sync_store_6() {
 // node counts at what it takes held under every unit an entry of it is under, an entry logged
 // before the charge and one logged after alike; the charge goes with the last entry naming it.
 #[test]
-fn a_held_ephemeral_body_counts_its_charge_under_each_unit_spec_sync_compaction_2() {
+fn a_held_ephemeral_body_counts_its_charge_under_each_unit() {
     let dev = Dev::new();
     let (r1, r2) = (Sid::new(10), Sid::new(40));
     let mut st = dev.open();
@@ -1013,7 +1013,7 @@ fn a_held_ephemeral_body_counts_its_charge_under_each_unit_spec_sync_compaction_
 // spec/sync-streams.md §3 (Node log): one log over every unit; a read of members skips the
 // others; a join reads one unit alone.
 #[test]
-fn log_reads_by_member_spec_sync_streams_3() {
+fn log_reads_by_member() {
     let dev = Dev::new();
     let (s1, s2) = (Sid::kept(10), Sid::kept(40));
     let mut st = dev.open();
@@ -1042,7 +1042,7 @@ fn log_reads_by_member_spec_sync_streams_3() {
 // live in its record, durably, until `TOMBSTONE_LIFETIME`; toward a peer with no record they last
 // the connection.
 #[test]
-fn stands_live_in_the_record_spec_sync_judgement_4() {
+fn stands_live_in_the_record() {
     let (dev, s, mut st) = one_unread();
     let rec = st.with_tx(|t| t.record_create([1; 32], &osis_store::Named::default())).unwrap();
     let stand = Stand { at: Time(5), logged: BlobId([2; 32]), head: s.head().id(), fall: 3 };
@@ -1073,7 +1073,7 @@ fn stands_live_in_the_record_spec_sync_judgement_4() {
 // entries' wraps, tombstones, path, log events) and S from every record, and frees bytes no other
 // unit names.
 #[test]
-fn shred_drops_everything_of_s_spec_sync_set_3() {
+fn shred_drops_everything_of_s() {
     let (_dev, s, mut st) = one_unread();
     let (b, x) = blob(100, Class::Durable, None);
     st.take_stamped(&s.id, &stamped(&s, b, false), x, &[]).unwrap();
@@ -1171,7 +1171,7 @@ fn observe(st: &Store, s: &Sid, rec: RecordId, n: usize) -> String {
 // ciphertext): a crash at any durable write of an operation leaves the store as before it or as
 // after it, never between (an entry without its event, a removal without its tombstone).
 #[test]
-fn crash_at_every_write_is_before_or_after_spec_sync_streams_3() {
+fn crash_at_every_write_is_before_or_after() {
     let s = Sid::kept(10);
     let child = {
         let mut s2 = Sid::kept(10);
@@ -1263,7 +1263,7 @@ fn filled(n: usize, k: usize) -> (Store, Sid, Option<Vec<u8>>) {
 // it, and a join from the start costs S's own events: neither grows with what the rest of the
 // log holds (counted at n and 10n).
 #[test]
-fn log_reads_cost_what_they_return_spec_sync_streams_3() {
+fn log_reads_cost_what_they_return() {
     let (small, s, c) = filled(20, 5);
     let (large, _, c10) = filled(200, 5);
     let m = BTreeSet::from([s.id]);
@@ -1279,7 +1279,7 @@ fn log_reads_cost_what_they_return_spec_sync_streams_3() {
 // spec/sync-store.md §5 (deleted when no unit references them; tombstones), §6 (expiry): removing an entry, and expiring one, costs the same however many
 // entries the store holds (counted at n and 10n).
 #[test]
-fn removal_and_expiry_cost_alike_at_any_size_spec_sync_store_5() {
+fn removal_and_expiry_cost_alike_at_any_size() {
     let (mut small, s, _) = filled(20, 3);
     let (mut large, _, _) = filled(200, 3);
     let del = |st: &mut Store| {
@@ -1397,7 +1397,7 @@ fn reader(s: &Sid, peer_bytes: u64) -> Store {
 // whose stamp does not verify under the head is charged as unstamped, so a forged stamp floods
 // no reader past the peer's bound; one under the head is charged to nobody.
 #[test]
-fn a_forged_stamp_is_charged_as_unstamped_spec_sync_store_5() {
+fn a_forged_stamp_is_charged_as_unstamped() {
     let s = Sid::new(60);
     let mut st = reader(&s, 1500);
     let c = Source::Conn(ConnId(5));
@@ -1416,7 +1416,7 @@ fn a_forged_stamp_is_charged_as_unstamped_spec_sync_store_5() {
 // stream showed it; once the head moves past its stamp it is charged to that record and kept,
 // and goes with it.
 #[test]
-fn a_gone_bringer_passes_its_vouched_entries_on_spec_sync_store_5() {
+fn a_gone_bringer_passes_its_vouched_entries_on() {
     const PRESENT: u8 = b'k';
     let mut s = Sid::new(70);
     let (b, x) = blob(100, Class::Durable, None);
@@ -1437,7 +1437,7 @@ fn a_gone_bringer_passes_its_vouched_entries_on_spec_sync_store_5() {
 // the bringer of what one brought vouched is a record that showed it, or none, never the next
 // connection given the same number.
 #[test]
-fn a_start_passes_on_what_connections_brought_spec_sync_store_5() {
+fn a_start_passes_on_what_connections_brought() {
     const PRESENT: u8 = b'k';
     let mut s = Sid::new(70);
     let dev = Dev::new();
@@ -1513,7 +1513,7 @@ fn old_key_carriers(n: usize, budget: Option<u64>) -> (usize, bool, usize) {
 // so what stays does not grow with what was stamped. One whose peer went is not kept; one stamped
 // under the new head stays uncharged.
 #[test]
-fn a_stamp_vouches_only_under_the_head_spec_sync_store_5() {
+fn a_stamp_vouches_only_under_the_head() {
     for n in [3usize, 30] {
         let (kept, went, left) = old_key_carriers(n, Some(1 << 20));
         assert_eq!((kept, went, left), (n, false, 1), "within budget, at {n}: all charged, gone with their peer; the new head's stays");
@@ -1526,7 +1526,7 @@ fn a_stamp_vouches_only_under_the_head_spec_sync_store_5() {
 // units holding a tombstone of a blob are known by the blob, from the drop until the tombstone
 // is lifted or ends.
 #[test]
-fn a_blobs_tombstones_are_known_by_the_blob_until_they_end_spec_commits_5() {
+fn a_blobs_tombstones_are_known_by_the_blob_until_they_end() {
     let dev = Dev::new();
     let (s1, s2) = (Sid::new(1), Sid::new(2));
     let mut st = dev.open();
@@ -1553,7 +1553,7 @@ fn a_blobs_tombstones_are_known_by_the_blob_until_they_end_spec_commits_5() {
 // a page carries nothing of it (failed while any blob a block named as a page counted as that
 // entry's: whoever wrote one entry carrying a removed holder's claim key had any entry served it).
 #[test]
-fn only_an_entry_and_its_pages_carry_its_claim_keys_spec_sync_opens_6() {
+fn only_an_entry_and_its_pages_carry_its_claim_keys() {
     use osis_blob::{Claim, ClaimBlock, CLAIM_LEN};
     use osis_crypto::SigningSecret;
     let (_dev, s, mut st) = one_unread();

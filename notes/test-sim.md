@@ -20,4 +20,4 @@
 - Scenarios: `two_nodes`, `three_random`, `crash_restart`, `drift_parks` (a commit pends with `Drift` until the receiver's clock catches up), `remove_while_writing`.
 
 ## Sim tests
-`core/test/sim/tests/it` holds only what the sweeps do not: a scenario's faults happening (`two_nodes_converge`, `three_nodes_random_delivery`, `drift_parks_until_clock_catches_up`; by hand `crash_and_restart`) and hand-written examples (`partial_relay_gets_its_rest_spec_commits_4`). No test replays a scenario at a seed for its own sake.
+`core/test/sim/tests/it` holds only what the sweeps do not: a scenario's faults happening (`two_nodes_converge`, `three_nodes_random_delivery`, `drift_parks_until_clock_catches_up`; by hand `crash_and_restart`) and hand-written examples (`partial_relay_gets_its_rest`). No test replays a scenario at a seed for its own sake.

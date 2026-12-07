@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 proptest! {
     /// §3.3 rule 7: the decoder never panics on arbitrary input.
     #[test]
-    fn decoder_never_panics_spec_3_3(bytes in proptest::collection::vec(any::<u8>(), 0..300)) {
+    fn decoder_never_panics(bytes in proptest::collection::vec(any::<u8>(), 0..300)) {
         let _ = decode_delta(&bytes, &wcx(), &mut Interner::new(), None);
         let _ = decode_snapshot(&bytes, &snap_cx(), &mut Interner::new(), None);
     }
@@ -71,7 +71,7 @@ fn decoded(b: &[u8]) -> Result<Fragment, (ErrorClass, String)> {
 // commit-level write off the delta stamp (only creations and position writes take counters
 // above `lo`), a write without its value; an unknown encoding parks (§3.1; spec/versioning.md §2 (park unknown)).
 #[test]
-fn writer_delta_rejections_spec_3_3() {
+fn writer_delta_rejections() {
     let ok = decoded(&delta(vec![], vec![], set_with(vec![elem(i(3), 1), elem(i(4), 2)]))).unwrap();
     let mut s = Fragment::default();
     s.join(ok);
@@ -135,7 +135,7 @@ fn writer_delta_rejections_spec_3_3() {
 /// write in one record, §3.3 rule 7 Prune; one record of the dot carries content, its counter
 /// claimed once).
 #[test]
-fn keyed_tombstones_spec_3_3() {
+fn keyed_tombstones() {
     let tomb = |k: Option<i64>| l([vec![i(1), l(vec![i(0)])], k.map(i).into_iter().collect(), vec![l(vec![])]].concat());
     let rec = |k: i64| l(vec![i(1), l(vec![]), i(k), l(vec![l(vec![i(4), l(vec![]), l(vec![]), Value::Map([(i(k), l(vec![i(0), l(vec![]), i(0), i(1)]))].into_iter().collect())])])]);
     let map = |es: Vec<Value>| delta(vec![], vec![], l(vec![i(7), l(vec![]), l(vec![]), l(es)]));
@@ -149,7 +149,7 @@ fn keyed_tombstones_spec_3_3() {
 }
 
 #[test]
-fn rejects_bad_slots_spec_3_3() {
+fn rejects_bad_slots() {
     let reg = l(vec![i(0), l(vec![]), i(0), i(1)]);
     let set = set_with(vec![elem(i(3), 1)]);
     // any slots in a writer's delta
@@ -176,7 +176,7 @@ fn rejects_bad_slots_spec_3_3() {
 // a session of the table without an entry, an entry for a commit source, or a source with no
 // write out of that order or not a session is bad input.
 #[test]
-fn snapshot_frontiers_spec_8() {
+fn snapshot_frontiers() {
     let scx = DeltaCtx { ts: ts(9 << 16), own: Source::commit(osis_base::CommitId([0; 32])), range: CounterRange::EMPTY, kind: DeltaKind::Snapshot };
     let session = crate::Session { node: tid(5), nonce: [1; crate::SESSION_NONCE_LEN] };
     // a set with elements of two sessions of one node and a commit source
@@ -229,7 +229,7 @@ fn snapshot_frontiers_spec_8() {
 /// register holding the whole value, byte-identical with the model; a set element that is a
 /// nested fragment is bad input; a link fits only a register position.
 #[test]
-fn set_element_is_a_register_spec_3_2() {
+fn set_element_is_a_register() {
     use crate::fragment::{Elem, Fragment, Meta, Set};
     use crate::ops::{Writer, create};
     use crate::testutil::{TyView, writer};
@@ -265,7 +265,7 @@ fn set_element_is_a_register_spec_3_2() {
 /// another commit (the only use of a writer's commit table), its `ts` below its stamp's; a write
 /// stamp naming a table commit is foreign. Model and implementation agree on each.
 #[test]
-fn position_write_sibling_keys_spec_3_3() {
+fn position_write_sibling_keys() {
     let n2 = sess_value(tid(2));
     // node 2's commit at wall 1, base counter 7 (Ci 1)
     let table = || vec![l(vec![i(1), i(1), i(0), i(7)])];
@@ -324,7 +324,7 @@ fn snap_ok(b: &[u8], cx: &DeltaCtx) -> bool {
 /// §8 Facts: a fact's purge author is never its commit's signer (node 1's session here); another
 /// tid is one.
 #[test]
-fn a_fact_naming_its_signer_as_purge_author_is_bad_input_spec_8() {
+fn a_fact_naming_its_signer_as_purge_author_is_bad_input() {
     let reg = l(vec![i(0), l(vec![i(1)]), i(1), i(7)]);
     let fact = |a: Tid| Some(l(vec![l(vec![i(1), Value::Bytes(a.as_bytes().to_vec())])]));
     let (b, cx) = snap_facts(vec![], vec![], reg.clone(), fact(tid(7)));
@@ -336,7 +336,7 @@ fn a_fact_naming_its_signer_as_purge_author_is_bad_input_spec_8() {
 /// §3.3 rules 5, 7, §4.2, §5.1: a delta carries no write its own resets prune: a register's reset
 /// below its write, a child below its struct's reset, a set element below the set's reset.
 #[test]
-fn rejects_writes_own_resets_prune_spec_3_3() {
+fn rejects_writes_own_resets_prune() {
     let reg = |r: Value, s: Value| l(vec![i(0), l(vec![r]), s, i(7)]);
     let (b, cx) = snap(vec![], vec![], reg(i(1), i(1)));
     assert!(snap_ok(&b, &cx), "a replace: reset and write share a stamp");
@@ -356,7 +356,7 @@ fn rejects_writes_own_resets_prune_spec_3_3() {
 /// §3.3 rule 7, §5.5: a set or bag element's value register is written only by its creation, so
 /// by its dot's source.
 #[test]
-fn rejects_set_value_of_another_source_spec_5_5() {
+fn rejects_set_value_of_another_source() {
     let set = |ci: i64| l(vec![i(6), l(vec![]), l(vec![]), l(vec![l(vec![l(vec![i(1), i(3)]), l(vec![]), l(vec![l(vec![i(0), l(vec![]), i(ci), i(1)])])])])]);
     let (b, cx) = snap(vec![], vec![], set(1));
     assert!(snap_ok(&b, &cx));
@@ -372,7 +372,7 @@ fn rejects_set_value_of_another_source_spec_5_5() {
 /// §3.3 rule 7, spec/data-model.md §5: a fragment reads at most 64 deep from the aspect root: a
 /// struct field adds one level, an enum payload two.
 #[test]
-fn rejects_fragments_reading_too_deep_spec_3_3() {
+fn rejects_fragments_reading_too_deep() {
     let nested = |n: usize| (0..n).fold(i(1), |v, _| l(vec![v]));
     let reg = |n: usize| l(vec![i(0), l(vec![]), i(0), nested(n)]);
     let ok = |f: Value| decode_delta(&delta(vec![], vec![], f), &wcx(), &mut Interner::new(), None).is_ok();
@@ -389,7 +389,7 @@ fn rejects_fragments_reading_too_deep_spec_3_3() {
 /// spec/data-model.md §5, spec/crdt.md §3.3 rule 7: a writer refuses what a reader would reject: a case step
 /// counts two levels, a list item one below its list; an enum case above 2^63 - 1.
 #[test]
-fn writer_refuses_out_of_profile_values_spec_3_3() {
+fn writer_refuses_out_of_profile_values() {
     use crate::delta::DeltaBuilder;
     use crate::ops::{Op, PathOp, PathSeg, Writer};
     use crate::view::AnyView;
@@ -413,7 +413,7 @@ fn writer_refuses_out_of_profile_values_spec_3_3() {
 /// deep, and what it writes decodes (a text's chars read at the text's depth, a list's items one
 /// below).
 #[test]
-fn writer_and_reader_depth_agree_spec_3_3() {
+fn writer_and_reader_depth_agree() {
     use crate::delta::DeltaBuilder;
     use crate::ops::{Op, PathOp, PathSeg, Writer};
     use crate::testutil::TyView;
@@ -457,7 +457,7 @@ fn writer_and_reader_depth_agree_spec_3_3() {
 /// `Value` order (links by content hash): of two copies of one write the bytewise greater wins,
 /// and two map keys of one dot differing only in link bytes are two records in byte order.
 #[test]
-fn links_compare_by_bytes_spec_3_3() {
+fn links_compare_by_bytes() {
     use crate::fragment::{Eid, Entry, Fragment, Key, Map, Meta, RegWrite, Register};
     use crate::stamp::{Dot, Stamp};
     use std::cmp::Ordering;
@@ -492,7 +492,7 @@ fn links_compare_by_bytes_spec_3_3() {
 /// §3.2, §5.6: a map dot's keyless record holds its removal alone (every other write carries
 /// the key): one carrying a creation or a fragment is bad input at both decoders and the model.
 #[test]
-fn a_keyless_record_holds_its_removal_alone_spec_5_6() {
+fn a_keyless_record_holds_its_removal_alone() {
     use crdt_model::stamp::{Dot as MDot, Stamp as MStamp};
     use crdt_model::state::{Composite, Entry as MEntry, Frag as MFrag};
     let d = MDot { source: MSource::session(1, 0), ctr: 1 };
@@ -516,7 +516,7 @@ fn a_keyless_record_holds_its_removal_alone_spec_5_6() {
 /// §2.4, §8: a snapshot commit carries only foreign writes and consumes no counters: a write of
 /// this commit (`Ci` 0) is bad input there, while the same fragment is a writer's delta.
 #[test]
-fn snapshot_carries_no_own_writes_spec_2_4() {
+fn snapshot_carries_no_own_writes() {
     let f = l(vec![i(0), l(vec![]), i(0), i(1)]);
     assert!(decode_delta(&delta(vec![], vec![], f.clone()), &wcx(), &mut Interner::new(), None).is_ok());
     let scx = DeltaCtx { ts: ts(5 << 16), own: sess(tid(1)), range: CounterRange::EMPTY, kind: DeltaKind::Snapshot };
@@ -529,7 +529,7 @@ fn snapshot_carries_no_own_writes_spec_2_4() {
 /// part, parts out of order, touching or empty, a record with no write, or a removal in a bag is
 /// bad input. Model and implementation agree on each.
 #[test]
-fn value_removal_form_spec_3_2() {
+fn value_removal_form() {
     use crate::fragment::Removal;
     use crate::stamp::DotRange;
     let mw = crdt_model::ops::Writer::new(MSource::session(1, 0), 1 << 16, 1);
@@ -565,7 +565,7 @@ fn value_removal_form_spec_3_2() {
 /// node holds such a write (winners take that stamp as the creation's own). The bytes are a
 /// carried move under counter 9 with the counter set to the element's (no encoder writes one).
 #[test]
-fn a_position_write_stamped_with_its_elements_dot_is_bad_input_spec_3_2() {
+fn a_position_write_stamped_with_its_elements_dot_is_bad_input() {
     use crdt_model::stamp::{Dot as MDot, Stamp as MStamp};
     use crdt_model::state::{Anchor as MAnchor, Composite, Content, Frag as MFrag, SeqElem as MElem};
     let src = MSource::session(1, 0);

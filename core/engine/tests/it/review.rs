@@ -25,7 +25,7 @@ fn strip_parts(pk: &Package, keep: impl Fn(&str) -> bool, h: &osis_commit::Heade
 // spec/crdt.md §4.6, spec/permissions.md §5.2: another writer's nested write into a map entry an
 // invalid delta created goes with it, whether it arrived before or after the removal.
 #[test]
-fn nested_write_under_invalid_entry_spec_crdt_4_6() {
+fn nested_write_under_invalid_entry() {
     let mut lp = net_off(3, 0);
     lp.sync_all().unwrap();
     let t = new_thing(&mut lp, 0);
@@ -64,7 +64,7 @@ fn nested_write_under_invalid_entry_spec_crdt_4_6() {
 // spec/commits.md §4, §6: an expiring commit with a delta missing applies what is held at once; at
 // the commit's expiry its held part goes and what it replaced reads again.
 #[test]
-fn expiring_commit_applies_without_missing_delta_spec_commits_4() {
+fn expiring_commit_applies_without_missing_delta() {
     let mut lp = net(2, 0);
     let t = new_shared(&mut lp, 0);
     sync(&mut lp, 0, 1);
@@ -93,7 +93,7 @@ fn expiring_commit_applies_without_missing_delta_spec_commits_4() {
 // spec/commits.md §4: a part that does not hash to its header entry is dropped alone; the
 // commit applies without that delta and takes the good copy later.
 #[test]
-fn bad_part_dropped_alone_spec_commits_4() {
+fn bad_part_dropped_alone() {
     let mut lp = net(2, 0);
     let t = new_shared(&mut lp, 0);
     sync(&mut lp, 0, 1);
@@ -114,7 +114,7 @@ fn bad_part_dropped_alone_spec_commits_4() {
 
 // spec/commits.md §5: a purge drops every body carrying the purged values, snapshots included.
 #[test]
-fn purge_drops_snapshots_spec_commits_5() {
+fn purge_drops_snapshots() {
     let mut lp = net(1, 0);
     let t = new_thing(&mut lp, 0);
     let secret = set(&mut lp, 0, t, &REG, "secret");
@@ -139,7 +139,7 @@ fn purge_drops_snapshots_spec_commits_5() {
 // arrival order: a snapshot arriving after the request and the named delta, or the named delta
 // arriving after the request and the snapshot.
 #[test]
-fn purge_drops_late_snapshot_spec_commits_5() {
+fn purge_drops_late_snapshot() {
     let mut lp = net(2, 0);
     let t = new_shared(&mut lp, 0);
     let reg = ak("t:reg.0");
@@ -196,7 +196,7 @@ fn purge_drops_late_snapshot_spec_commits_5() {
 // spec/crdt.md §4.7 Gone writes, spec/commits.md §5 Purge: a snapshot copying a write gone
 // here (purged, nothing written over it), arriving alone after the purge, brings no value back
 #[test]
-fn late_snapshot_of_purged_value_reads_nothing_spec_crdt_4_7() {
+fn late_snapshot_of_purged_value_reads_nothing() {
     let mut lp = net(2, 0);
     let t = new_shared(&mut lp, 0);
     let reg = ak("t:reg.0");
@@ -227,7 +227,7 @@ fn late_snapshot_of_purged_value_reads_nothing_spec_crdt_4_7() {
 
 // spec/crdt.md §8: snapshot frontiers cover only writes the state reflects (valid ones).
 #[test]
-fn snapshot_frontier_valid_only_spec_crdt_8() {
+fn snapshot_frontier_valid_only() {
     let mut lp = net(2, 0);
     lp.sync_all().unwrap();
     let t = new_shared(&mut lp, 0);
@@ -261,7 +261,7 @@ fn snapshot_frontier_valid_only_spec_crdt_8() {
 // own aspect changes (a stale cached answer gave a delete at peers with no carrier, or a carrier for
 // nothing). The node keeps every body, so nothing covers the body away.
 #[test]
-fn delta_live_per_part_spec_commits_5() {
+fn delta_live_per_part() {
     let mut lp = net(1, 0);
     lp.peers[0].engine.keep_bodies(true);
     let t = new_thing(&mut lp, 0);

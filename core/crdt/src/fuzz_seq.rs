@@ -729,7 +729,7 @@ impl World {
 mod tests {
     use super::*;
 
-    /// The script of a seed of `random_scripts_replay_plain_spec_5_7`: a `moves_script` one
+    /// The script of a seed of `random_scripts_replay_plain`: a `moves_script` one
     /// seed in four, else a `random_script`.
     fn script(seed: u64) -> Script {
         let mut r = crate::testutil::fixed(2 * seed + 1);
@@ -741,8 +741,8 @@ mod tests {
     /// seeds reach each kind of step (`reach_floor`).
     #[test]
     #[ignore = "property"]
-    fn random_scripts_replay_plain_spec_5_7() {
-        let out = crate::testutil::crdt_seeds("fuzz_seq::tests::random_scripts_replay_plain_spec_5_7", 0..32, |seed| replay(&script(seed)));
+    fn random_scripts_replay_plain() {
+        let out = crate::testutil::crdt_seeds("fuzz_seq::tests::random_scripts_replay_plain", 0..32, |seed| replay(&script(seed)));
         use osis_base::testenv::reach_floor as f;
         // every seed commits and joins; the rest one per two seeds (a seed may take none)
         f("commits", out.iter().map(|x| x.commits), 1, 1);
@@ -756,7 +756,7 @@ mod tests {
         f("merged", out.iter().map(|x| x.merged), 1, 2);
     }
 
-    /// Shrinks the failing script of `OSIS_SHRINK=<seed>` (as `random_scripts_replay_plain_spec_5_7`
+    /// Shrinks the failing script of `OSIS_SHRINK=<seed>` (as `random_scripts_replay_plain`
     /// makes it) by dropping steps and ops while it still panics; prints the result.
     #[test]
     #[ignore = "by hand: shrinks OSIS_SHRINK"]

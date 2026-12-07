@@ -161,7 +161,7 @@ fn marking() -> impl osis_keys::Held {
 // lacked L or by the rotation commit's own mark; voided by its author's lowering here, it pins
 // nothing (a node holding that lowering but not L holds M a reader).
 #[test]
-fn pins_hold_the_tail_spec_crypto_4() {
+fn pins_hold_the_tail() {
     let m = tid(3);
     let (l, g) = (Name::applied(key(1), m), Name::void(key(2), m));
     let names = |ns: &[Name]| Names { list: ns.iter().copied().collect(), departs: None };

@@ -495,7 +495,7 @@ fn changes_check(bodies: &[Fragment], r: &mut crate::testutil::SeedRng) {
 proptest! {
     /// §4.8: `winners` against the pairwise definition, maps, structs, registers and bags.
     #[test]
-    fn winners_from_scratch_spec_4_8(seed in any::<u64>()) {
+    fn winners_from_scratch(seed in any::<u64>()) {
         winners_check(seed, &[sink_no_seq()], seed % 2 == 0);
     }
 
@@ -503,7 +503,7 @@ proptest! {
     /// (the last: composites created empty, so several slots' `W`s meet without a reset). The seed
     /// picks the type and honesty, so each takes a tenth of the cases.
     #[test]
-    fn seq_winners_from_scratch_spec_4_8(seed in any::<u64>()) {
+    fn seq_winners_from_scratch(seed in any::<u64>()) {
         let r = || Box::new(Ty::Register);
         let types = [
             vec![Ty::Text],
@@ -539,7 +539,7 @@ fn dead(a: &Fragment, b: &Fragment) -> Vec<(Kind, Stamp)> {
 /// writes die there); the delete leaving, its chars die at the reset; each step's index is the
 /// one built from nothing.
 #[test]
-fn a_run_is_held_by_bucket_and_dated_by_element_spec_4_8() {
+fn a_run_is_held_by_bucket_and_dated_by_element() {
     let empty = Fragment::Seq(Seq::new(true, Meta::default(), BTreeMap::new()));
     let text = edit(&empty, 3, 1, vec![Op::Insert { at: 0, items: vec![s(&"abcdefghij".repeat(100))] }]);
     let del = edit(&text, 5, 2000, vec![Op::Delete { at: 300, len: 10 }]);
@@ -576,7 +576,7 @@ fn a_run_is_held_by_bucket_and_dated_by_element_spec_4_8() {
 /// §4.1, §4.8: a register beaten by a greater stamp dies, a late older write dies on arrival,
 /// a reset kills the writes below it.
 #[test]
-fn beaten_and_pruned_die_spec_4_8() {
+fn beaten_and_pruned_die() {
     use crate::fragment::{RegWrite, Register, Struct};
     let st = |t: u64, c: u64| Stamp::new(ts(t), x(), c);
     let reg = |s: Stamp, v: i64| Fragment::Register(Register { reset: None, write: Some(RegWrite { stamp: s, value: Value::Int(v) }) });
@@ -594,7 +594,7 @@ fn beaten_and_pruned_die_spec_4_8() {
 /// with one stamp; a later move of one of them kills that element's position write alone,
 /// though its record keeps it.
 #[test]
-fn move_beaten_as_cur_dies_kept_as_prev_spec_4_8() {
+fn move_beaten_as_cur_dies_kept_as_prev() {
     let ins = edit(&Fragment::default(), 1, 1, vec![Op::Insert { at: 0, items: vec![s("abc")] }]);
     let mv = edit(&ins, 2, 10, vec![Op::Move { at: 0, len: 2, to: 1 }]);
     let a = joined(&ins, &mv);
@@ -613,7 +613,7 @@ fn move_beaten_as_cur_dies_kept_as_prev_spec_4_8() {
 /// §4.8, §5.7: a flag write below its element's creation (forged) is beaten by it and held, as
 /// `prev` is: it dies when the creation arrives, and the creation wins with its char.
 #[test]
-fn text_flag_below_creation_dies_kept_in_record_spec_4_8() {
+fn text_flag_below_creation_dies_kept_in_record() {
     let d = Dot::new(x(), 5);
     let c = Stamp::new(ts(4), x(), 5);
     let del = Stamp::new(ts(2), node(2), 9);
@@ -630,7 +630,7 @@ fn text_flag_below_creation_dies_kept_in_record_spec_4_8() {
 /// §4.8 (its element deleted or tombstoned): deleting one char of an insert kills that element's creation
 /// alone, though its record keeps it.
 #[test]
-fn text_creation_dies_at_delete_kept_in_record_spec_4_8() {
+fn text_creation_dies_at_delete_kept_in_record() {
     let a = edit(&Fragment::default(), 1, 1, vec![Op::Insert { at: 0, items: vec![s("abc")] }]);
     let del = edit(&a, 2, 10, vec![Op::Delete { at: 1, len: 1 }]);
     let ab = joined(&a, &del);
@@ -684,7 +684,7 @@ fn killed(st: &Fragment, y: &Fragment) -> Vec<(Won, Option<Ts>)> {
 /// nothing dies (a forged copy, as a snapshot carries it; a node finding a death with no
 /// superseder there failed the join with a local error).
 #[test]
-fn set_element_copies_are_one_write_whatever_they_hold_spec_4_1() {
+fn set_element_copies_are_one_write_whatever_they_hold() {
     let (d, s) = (Dot::new(x(), 1), Stamp::new(ts(5), x(), 1));
     let (strong, weak) = (Value::Strong(Tid::from_bytes([0; 15])), Value::Weak(Tid::from_bytes([2; 15])));
     for (a, b) in [(Value::Int(5), strong.clone()), (strong, weak)] {
@@ -700,7 +700,7 @@ fn set_element_copies_are_one_write_whatever_they_hold_spec_4_1() {
 /// naming other references are one write: the element the losing copy hid shows again (no
 /// death), the one the winning copy hides dies at it.
 #[test]
-fn a_copy_hidden_by_a_removal_dies_at_it_spec_4_8() {
+fn a_copy_hidden_by_a_removal_dies_at_it() {
     let (t_a, t_b) = (Value::Strong(Tid::from_bytes([1; 15])), Value::Strong(Tid::from_bytes([2; 15])));
     let (d, s) = (Dot::new(x(), 1), Stamp::new(ts(5), x(), 1));
     let (ra, rb) = (Dot::new(x(), 7), Dot::new(x(), 8));
@@ -727,7 +727,7 @@ fn a_copy_hidden_by_a_removal_dies_at_it_spec_4_8() {
 /// superseder, whether the reset arrives with it, after it or before the write (a node holding
 /// more dates no later, spec/commits.md §5).
 #[test]
-fn a_removal_hides_a_write_a_later_reset_prunes_spec_4_8() {
+fn a_removal_hides_a_write_a_later_reset_prunes() {
     let b = Value::Strong(Tid::from_bytes([2; 15]));
     let (d, s) = (Dot::new(x(), 1), Stamp::new(ts(3), x(), 1));
     let w = set_of(vec![(d.clone(), elem_at(&s, b.clone()))]);
@@ -820,7 +820,7 @@ fn held_set_dates(bodies: &[Fragment], w: &Won, want: &[Option<Option<Ts>>], mon
 /// reset (t29), and one hidden by two removals (t10, t20): every held set dates it alike in any
 /// arrival order, holding more no later, by the earliest superseder held.
 #[test]
-fn hiding_dates_by_the_held_set_in_any_order_spec_4_8() {
+fn hiding_dates_by_the_held_set_in_any_order() {
     let b = Value::Strong(Tid::from_bytes([2; 15]));
     let (d, s) = (Dot::new(x(), 1), Stamp::new(ts(3), x(), 1));
     let won = Won { path: vec![Place::Elem(d.clone()), Place::In], kind: Kind::Value, stamp: s.clone() };
@@ -841,7 +841,7 @@ fn hiding_dates_by_the_held_set_in_any_order_spec_4_8() {
 /// node holding the forged copy too dates later (t29, by the reset) or not at all: a forged copy
 /// un-hides, so holding more dates later here (issues/forged-copy-undetected.md).
 #[test]
-fn removal_copies_covering_the_dot_in_one_date_by_the_joined_copy_spec_4_8() {
+fn removal_copies_covering_the_dot_in_one_date_by_the_joined_copy() {
     let b = Value::Strong(Tid::from_bytes([2; 15]));
     let (d, s) = (Dot::new(x(), 1), Stamp::new(ts(3), x(), 1));
     let won = Won { path: vec![Place::Elem(d.clone()), Place::In], kind: Kind::Value, stamp: s.clone() };
@@ -861,7 +861,7 @@ fn removal_copies_covering_the_dot_in_one_date_by_the_joined_copy_spec_4_8() {
 /// the removal's parts and it is stamped below the removal: at each boundary but the last (one
 /// above), the write dies by the later reset alone (t29), never at the removal.
 #[test]
-fn a_removal_dates_only_writes_it_hides_spec_5_5() {
+fn a_removal_dates_only_writes_it_hides() {
     let (b, c) = (Value::Strong(Tid::from_bytes([2; 15])), Value::Strong(Tid::from_bytes([3; 15])));
     let (d, s) = (Dot::new(x(), 1), Stamp::new(ts(3), x(), 1));
     let won = Won { path: vec![Place::Elem(d.clone()), Place::In], kind: Kind::Value, stamp: s.clone() };
@@ -894,7 +894,7 @@ fn a_removal_dates_only_writes_it_hides_spec_5_5() {
 /// (t17) dies by the element's creation stamped above it (t19), though a delete (t38) beats the
 /// creation: a held write that wins nowhere still supersedes. (A from-scratch seed's case.)
 #[test]
-fn a_move_dies_by_a_deleted_creation_above_it_spec_4_8() {
+fn a_move_dies_by_a_deleted_creation_above_it() {
     let d = Dot::new(x(), 3);
     let mv = Stamp::new(ts(17), node(4), 1);
     let (c, del) = (Stamp::new(ts(19), x(), 3), Stamp::new(ts(38), node(4), 6));
@@ -912,7 +912,7 @@ fn a_move_dies_by_a_deleted_creation_above_it_spec_4_8() {
 /// other a register write at the position: the write implies the reset, so it stands for it and
 /// nothing dies, in either order.
 #[test]
-fn a_register_write_stands_for_a_reset_copy_of_its_stamp_spec_5_1() {
+fn a_register_write_stands_for_a_reset_copy_of_its_stamp() {
     use crate::fragment::{RegWrite, Register};
     let s = Stamp::new(ts(5), x(), 3);
     let reset = Fragment::Seq(Seq::new(true, Meta { reset: Some(s.clone()), ..Meta::default() }, BTreeMap::new()));
@@ -925,7 +925,7 @@ fn a_register_write_stands_for_a_reset_copy_of_its_stamp_spec_5_1() {
 /// stamp): the delete wins the tie, so the element's creation dies, at that stamp, as does the
 /// undelete.
 #[test]
-fn a_delete_copy_of_an_undelete_kills_the_creation_at_its_stamp_spec_4_8() {
+fn a_delete_copy_of_an_undelete_kills_the_creation_at_its_stamp() {
     let d = Dot::new(x(), 1);
     let (c, f) = (Stamp::new(ts(4), x(), 1), Stamp::new(ts(25), x(), 7));
     let one = |el: SeqElem| Fragment::Seq(Seq::new(true, Meta::default(), BTreeMap::from([(d.clone(), el)])));
@@ -963,7 +963,7 @@ fn embedded_text_under(s: &Stamp, ts: Ts, chars: &[(u64, char)], reset: Option<S
 /// Fails with the copy taken without its reset (the join keeps the older char, the held writes
 /// date it at `s`).
 #[test]
-fn an_embedding_copy_carries_its_register_writes_reset_spec_7() {
+fn an_embedding_copy_carries_its_register_writes_reset() {
     use crate::codec::{decode_snapshot, encode_snapshot};
     use crate::wire::Snapshot;
     let st = Stamp::new(ts(5), x(), 3);
@@ -995,7 +995,7 @@ fn an_embedding_copy_carries_its_register_writes_reset_spec_7() {
 /// snapshot holding both as slots is refused by both decoders (prune would change it). Fails
 /// with each slot keeping its own `W` (the join keeps the map's, the held writes date it).
 #[test]
-fn a_slots_presence_write_beats_a_lower_one_in_another_slot_spec_7() {
+fn a_slots_presence_write_beats_a_lower_one_in_another_slot() {
     use crate::codec::{decode_snapshot, encode_snapshot};
     use crate::fragment::{Map, Slots};
     use crate::wire::Snapshot;
@@ -1023,7 +1023,7 @@ fn a_slots_presence_write_beats_a_lower_one_in_another_slot_spec_7() {
 /// that slot, so the join leaves the text alone; its reach is the whole position, before and
 /// after, or the text's chars, outside the delta's footprint, would read as dying at the reach.
 #[test]
-fn a_presence_write_reaches_the_whole_slots_position_spec_7() {
+fn a_presence_write_reaches_the_whole_slots_position() {
     let w = |t: u64| Meta { w: Some(Stamp::new(ts(t), x(), t)), ..Meta::default() };
     let list = Fragment::Seq(Seq::new(false, w(1), BTreeMap::new()));
     let before = joined(&list, &edit(&Fragment::default(), 3, 10, vec![Op::Insert { at: 0, items: vec![s("ac")] }]));
@@ -1045,7 +1045,7 @@ fn string_reg(s: &Stamp, v: &str) -> Fragment {
 /// nothing dies, in either order; `s` dies once, at a later register write (t9), whichever copies
 /// hold it. Fails with an embedded char's creation counted as a write of its own.
 #[test]
-fn an_embedding_copy_cut_to_the_winning_copy_is_no_death_spec_7() {
+fn an_embedding_copy_cut_to_the_winning_copy_is_no_death() {
     let st = Stamp::new(ts(5), x(), 3);
     let reg = string_reg(&st, "a");
     let text = embedded_text(&st, ts(5), &[(1, 'a'), (2, 'b'), (3, 'c')]);
@@ -1066,7 +1066,7 @@ fn an_embedding_copy_cut_to_the_winning_copy_is_no_death_spec_7() {
 /// one write, no death, in either order; so with a list copy winning, which embeds no char.
 /// Fails with an embedded char's creation counted as a write of its own.
 #[test]
-fn an_embedding_losing_by_copy_order_is_no_death_spec_4_1() {
+fn an_embedding_losing_by_copy_order_is_no_death() {
     let st = Stamp::new(ts(5), x(), 3);
     let ab = string_reg(&st, "ab");
     let ins = edit(&ab, 6, 10, vec![Op::Insert { at: 2, items: vec![s("z")] }]);
@@ -1089,7 +1089,7 @@ fn an_embedding_losing_by_copy_order_is_no_death_spec_4_1() {
 /// later creation is a copy of register write `(t7, s.dot)`, which beats `s` at its position, so
 /// `s` dies at t7; with `s` held as a register write it wins there, and nothing dies.
 #[test]
-fn an_embedded_char_created_later_beats_the_copy_as_a_register_write_spec_7() {
+fn an_embedded_char_created_later_beats_the_copy_as_a_register_write() {
     let st = Stamp::new(ts(5), x(), 3);
     let (copy, late) = (embedded_text(&st, ts(5), &[(1, 'a')]), embedded_text(&st, ts(7), &[(1, 'q')]));
     let k: Vec<(Kind, Stamp, Option<Ts>)> = killed(&copy, &late).into_iter().map(|(w, t)| (w.kind, w.stamp, t)).collect();
@@ -1107,7 +1107,7 @@ fn an_embedded_char_created_later_beats_the_copy_as_a_register_write_spec_7() {
 /// as in the whole state (a copy's join reads the whole text). Fails with the reach of a copy
 /// read at its own records alone.
 #[test]
-fn an_embedding_copy_beaten_on_one_char_lives_on_another_spec_7() {
+fn an_embedding_copy_beaten_on_one_char_lives_on_another() {
     let st = Stamp::new(ts(5), x(), 3);
     let (copy, late) = (embedded_text(&st, ts(5), &[(1, 'a'), (2, 'b')]), embedded_text(&st, ts(7), &[(2, 'q')]));
     let Fragment::Seq(l) = &late else { unreachable!() };
@@ -1159,7 +1159,7 @@ impl<R: crate::held::Rows> crate::held::Rows for Counting<R> {
 /// per write, not a walk of every ancestor and kind per write (60 per write that way). The
 /// index after it is the one built from every body at once.
 #[test]
-fn a_join_reads_rows_by_what_it_changes_spec_4_8() {
+fn a_join_reads_rows_by_what_it_changes() {
     use crate::ops::PathSeg;
     let view = crate::testutil::TyView(Ty::Map(Box::new(Ty::Register), Box::new(Ty::Struct([(1, Ty::Register), (2, Ty::Struct([(1, Ty::Register), (2, Ty::Register)].into_iter().collect()))].into_iter().collect()))));
     let entry = |v: i64| Value::Map([(Value::Int(1), Value::Int(v)), (Value::Int(2), Value::Map([(Value::Int(1), Value::Int(v)), (Value::Int(2), Value::Int(-v))].into_iter().collect()))].into_iter().collect());
@@ -1212,7 +1212,7 @@ fn a_join_reads_rows_by_what_it_changes_spec_4_8() {
 /// revives it (the state holds it again). With a lasting `c` over it too, `a` dies at `c` and
 /// `b` leaving revives nothing. `b` held also by a lasting snapshot lasts: `a` dies at `b`.
 #[test]
-fn a_write_only_a_sooner_ending_one_supersedes_lives_and_reads_again_spec_4_8() {
+fn a_write_only_a_sooner_ending_one_supersedes_lives_and_reads_again() {
     let (sa, sb, sc) = (Stamp::new(ts(1 << 16), x(), 1), Stamp::new(ts(2 << 16), x(), 2), Stamp::new(ts(3 << 16), x(), 3));
     let (a, b, c) = (string_reg(&sa, "a"), string_reg(&sb, "b"), string_reg(&sc, "c"));
     let at = |i: usize, ends: Option<u64>| Body { ends, ..body(i) };

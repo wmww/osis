@@ -13,7 +13,7 @@ Three kinds, mostly separate causes:
 With history:
 - issues/perm-eval-cost.md: the path walk replays role history from the earliest key touched, over components that never split.
 - issues/cert-epoch-walks-per-change.md: every giver's evidence again each change, O(givers²) over a life.
-- A removal's state page loads grow with the thing's earlier rotations (unconfirmed: 218 with none, 391 after 8, 606 after 20, probing engine `scale::removing_a_node_spec_permissions_8` at 21 nodes; first a counting test at 0, k and 10k rotations, then a cpuprof).
+- A removal's state page loads grow with the thing's earlier rotations (unconfirmed: 218 with none, 391 after 8, 606 after 20, probing engine `scale::removing_a_node` at 21 nodes; first a counting test at 0, k and 10k rotations, then a cpuprof).
 - issues/rotation-names-grow.md: every rotation names every lowering ever (rule).
 - issues/long-aspect-cost.md: removal list, validity flips and open on a long aspect.
 - issues/start-cost-grows-with-held.md: a start re-judges every held body.

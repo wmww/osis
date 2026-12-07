@@ -139,7 +139,7 @@ fn settled() -> (Fake, Leave) {
 // synced until a complete pass begun after it left ends; then its thing is released and its store
 // shredded, read or kept unread (nothing to release). With no source it stops at once.
 #[test]
-fn a_left_unit_stops_after_the_pass_in_flight_spec_sync_set_3() {
+fn a_left_unit_stops_after_the_pass_in_flight() {
     let (mut g, mut l) = settled();
     g.passing.insert(sid(1));
     g.passing.insert(sid(3));
@@ -161,7 +161,7 @@ fn a_left_unit_stops_after_the_pass_in_flight_spec_sync_set_3() {
 // out): a unit that left with an own self-removal waiting under it stays
 // synced, with no source or after its pass, until the wait ends; then it stops.
 #[test]
-fn a_left_unit_stops_once_no_own_self_removal_waits_under_it_spec_sync_set_3() {
+fn a_left_unit_stops_once_no_own_self_removal_waits_under_it() {
     let (mut g, mut l) = settled();
     g.unsourced.insert(sid(1));
     g.removals.insert(sid(1));
@@ -179,7 +179,7 @@ fn a_left_unit_stops_once_no_own_self_removal_waits_under_it_spec_sync_set_3() {
 // pass begun after it left ended for each unit that carried it, at once for one with no
 // source; one that left the local part (no sync unit) at once.
 #[test]
-fn a_thing_is_released_after_the_pass_in_flight_spec_sync_set_3() {
+fn a_thing_is_released_after_the_pass_in_flight() {
     let (mut g, mut l) = settled();
     g.passing.insert(sid(1));
     g.passing.insert(sid(2));
@@ -201,7 +201,7 @@ fn a_thing_is_released_after_the_pass_in_flight_spec_sync_set_3() {
 // spec/sync-set.md §3 (Release: R back in the node closure before then is kept as it was): a leaving unit listed
 // again is neither forgotten nor shredded.
 #[test]
-fn synced_again_before_it_stops_keeps_it_spec_sync_set_3() {
+fn synced_again_before_it_stops_keeps_it() {
     let (mut g, mut l) = settled();
     g.passing.insert(sid(1));
     g.closure(&[2, 3]);
@@ -220,7 +220,7 @@ fn synced_again_before_it_stops_keeps_it_spec_sync_set_3() {
 // by another holds no secret of the thing: a read unit that left with no secret of its thing
 // held is shredded at once, nothing forgotten; lowered to kept unread it is not shredded.
 #[test]
-fn removed_stops_at_once_lowered_is_no_leaving_spec_sync_set_3() {
+fn removed_stops_at_once_lowered_is_no_leaving() {
     let (mut g, mut l) = settled();
     g.holders.remove(&sid(1));
     g.holders.insert(sid(2), Holding::Unread);
@@ -235,7 +235,7 @@ fn removed_stops_at_once_lowered_is_no_leaving_spec_sync_set_3() {
 // as any leaving one, read or kept unread; another's rows (a unit this node only deposits to: no key
 // of it held) are left alone.
 #[test]
-fn a_start_finds_what_left_while_down_spec_sync_set_3() {
+fn a_start_finds_what_left_while_down() {
     let mut g = Fake::default();
     g.closure(&[2]);
     for (i, h) in [(1, Holding::Read), (2, Holding::Read), (8, Holding::Unread)] {
@@ -256,7 +256,7 @@ fn a_start_finds_what_left_while_down_spec_sync_set_3() {
 // commit on its thing uncounted for want of its lists) waits only for the pass in flight, then
 // stops, nothing released; with no source, at once. A holder back before then keeps it.
 #[test]
-fn a_lost_holder_waits_only_for_the_pass_in_flight_spec_sync_set_3() {
+fn a_lost_holder_waits_only_for_the_pass_in_flight() {
     for case in ["pass", "no source", "back"] {
         let (mut g, mut l) = settled();
         g.passing.insert(sid(1));

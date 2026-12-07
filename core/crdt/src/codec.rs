@@ -1615,7 +1615,7 @@ mod tests_levels {
     /// (4, 5 and 6 page levels at these parameters, leaves included) the most held is the levels
     /// times the larger of the two, and the levels grow by one per tenfold.
     #[test]
-    fn link_levels_hold_a_page_per_level_spec_8() {
+    fn link_levels_hold_a_page_per_level() {
         let params = PageParams { target: 1500, fanout: 8, ..PageParams::FORMAT };
         let per_level = params.fanout.max(params.target / 100);
         let mut depths = Vec::new();
@@ -1645,7 +1645,7 @@ mod tests_levels {
     /// (at 2^16 leaf pages, 1 GiB at least, 8), and link pages number about the leaves (each a
     /// few hundred bytes against a leaf page's 16 KiB at least).
     #[test]
-    fn a_grinding_writer_gets_a_binary_tree_spec_wire_6() {
+    fn a_grinding_writer_gets_a_binary_tree() {
         let params = PageParams::FORMAT;
         let one = links_len(&[Sink(0).put(&[]).unwrap()]) - head_len(1);
         let root = params.target / one;
@@ -1736,7 +1736,7 @@ mod tests_levels {
     /// of one link, of two), and targets holding no link up to several: the same root and the same
     /// pages.
     #[test]
-    fn levels_group_as_the_whole_oracle_spec_wire_6() {
+    fn levels_group_as_the_whole_oracle() {
         let one = links_len(&[Sink(0).put(&[]).unwrap()]) - head_len(1);
         let mut deepest = 0;
         for zero in [0.0, 0.25, 0.5, 1.0] {
@@ -1798,7 +1798,7 @@ mod tests_levels {
     /// groups closing by hash and by count, trees to 6 levels or more, random arrival orders, some
     /// held whole and some with random subtrees never delivered.
     #[test]
-    fn honest_trees_pass_in_any_order_and_subset_spec_wire_6() {
+    fn honest_trees_pass_in_any_order_and_subset() {
         let one = links_len(&[Sink(0).put(&[]).unwrap()]) - head_len(1);
         let mut r = crdt_model::r#gen::Rng(7);
         let (mut deepest, mut partial) = (0, 0);
@@ -1862,7 +1862,7 @@ mod tests_levels {
     /// spec/wire.md §6, page by page: each clause of `LinkTree` at its bound, accepted on one side
     /// and refused one step past it (fan-out 4; `c` a link closing a group, `o` one that does not).
     #[test]
-    fn link_tree_clauses_at_their_bounds_spec_wire_6() {
+    fn link_tree_clauses_at_their_bounds() {
         let params = PageParams { fanout: 4, ..PageParams::FORMAT };
         let link = |closes: bool, i: u8| {
             let mut hash = [i; 32];

@@ -21,7 +21,7 @@ fn task(title: &str) -> Task {
 // validates writes; unknown AKs stay untyped.
 // spec: none (API surface, notes/api.md)
 #[test]
-fn registered_schema_key_spec_api_keys() {
+fn registered_schema_key() {
     let db = db(0);
     db.register_schema("example.osis", example::SCHEMA.source()).unwrap();
     assert!(db.register_schema("bad.osis", "schema nonsense").is_err());
@@ -59,7 +59,7 @@ fn titles(db: &Osis, t: osis::Tid) -> Vec<String> {
 // rotations, addenda, the creation record) nor a synthetic aspect: each is refused at the
 // op, as `Invalid` naming it, before anything is written.
 #[test]
-fn ops_never_write_engine_aspects_spec_data_model_9() {
+fn ops_never_write_engine_aspects() {
     let db = common::db(0);
     let t = db.commit_with(|w| w.create_held()).unwrap();
     for ak in ["roles.0", "keys.0", "addenda.0", "created.0", "aspects.0"] {
@@ -72,7 +72,7 @@ fn ops_never_write_engine_aspects_spec_data_model_9() {
 // notes/api.md Writes: whole-value ops and every path op.
 // spec: none (API surface, notes/api.md)
 #[test]
-fn write_ops_spec_api_writes() {
+fn write_ops() {
     let db = db(0);
     let mut w = db.write();
     let t = w.create_held().unwrap();
@@ -146,7 +146,7 @@ fn write_ops_spec_api_writes() {
 // after the app read `base`; `set` of the same edited value writes that field back.
 // spec: none (API surface, notes/api.md)
 #[test]
-fn edit_keeps_concurrent_change_set_clobbers_spec_api_footguns() {
+fn edit_keeps_concurrent_change_set_clobbers() {
     let db = db(0);
     let k = ak("t:form.0");
     let form = |a: &str, b: &str| Value::Map(osis_base::ValueMap::from([(Value::Int(0), s(a)), (Value::Int(1), s(b))]));
@@ -178,7 +178,7 @@ fn edit_keeps_concurrent_change_set_clobbers_spec_api_footguns() {
 // (chunked or not); a path read of a small position of the same aspect works.
 // spec/data-model.md §6
 #[test]
-fn materialization_bound_spec_data_model_6() {
+fn materialization_bound() {
     let c = clock();
     let mut cf = cfg(0, MemStore::new(), &c);
     cf.app.read_limit = 64 * 1024;
@@ -199,7 +199,7 @@ fn materialization_bound_spec_data_model_6() {
 // notes/api.md Reads, Large values: listing a thing's aspects that would hold an unpaged state
 // above the read limit fails TooLarge, as a read of it does. spec/data-model.md §6
 #[test]
-fn aspects_past_the_bound_are_too_large_spec_data_model_6() {
+fn aspects_past_the_bound_are_too_large() {
     let c = clock();
     let mut cf = cfg(0, MemStore::new(), &c);
     cf.app.read_limit = 1000;
@@ -218,7 +218,7 @@ fn aspects_past_the_bound_are_too_large_spec_data_model_6() {
 // unkept content `NotUndoable`, a blob storage failure `Storage`; nothing else is one of these.
 // spec: none (API surface, notes/api.md)
 #[test]
-fn engine_errors_map_to_their_api_error_spec_api_errors() {
+fn engine_errors_map_to_their_api_error() {
     use osis::internals::{blob::Error as Data, engine::Error as E, RawCommitId};
     let raw = RawCommitId([7; 32]);
     assert_eq!(Error::from(E::PastBound { bound: 1000 }), Error::TooLarge { limit: 1000 });
@@ -231,7 +231,7 @@ fn engine_errors_map_to_their_api_error_spec_api_errors() {
 // aspect whose state is far above the read limit is refused having loaded about the limit of the
 // state, at any size of it, and leaves none of it loaded; a path read into it still works.
 #[test]
-fn a_whole_read_loads_at_most_its_bound_spec_wire_12() {
+fn a_whole_read_loads_at_most_its_bound() {
     let limit = 256 * 1024;
     let pages_read = |n: i64| -> (u64, u64) {
         let c = clock();
@@ -272,7 +272,7 @@ fn a_whole_read_loads_at_most_its_bound_spec_wire_12() {
 // is written and read back, a link counting as the value it reads as (no levels for a string or
 // blob); a large map key that would read too deep is refused, though its link alone would fit.
 #[test]
-fn depth_counts_a_large_value_as_read_spec_data_model_5() {
+fn depth_counts_a_large_value_as_read() {
     use osis::internals::schema::osis_base::format::{CHUNK_THRESHOLD, MAX_VALUE_DEPTH};
     let nest = |mut v: Value, n: usize| {
         for _ in 0..n {
@@ -304,7 +304,7 @@ fn depth_counts_a_large_value_as_read_spec_data_model_5() {
 
 // spec/data-model.md §6: a chunked large value reads back whole within the bound.
 #[test]
-fn large_value_round_trip_spec_data_model_6() {
+fn large_value_round_trip() {
     let db = db(0);
     let k = ak("t:blob.0");
     let big = Value::Bytes((0..osis::internals::schema::osis_base::format::CHUNK_THRESHOLD * 2).map(|i| (i % 251) as u8).collect());
@@ -318,7 +318,7 @@ fn large_value_round_trip_spec_data_model_6() {
 // spec/data-model.md §6 (unreadable link): a node holding a commit but not the blobs of its link
 // reads that position absent, the rest of the value as written, and reports `Unreadable`.
 #[test]
-fn an_unreadable_link_fails_only_its_position_spec_data_model_6() {
+fn an_unreadable_link_fails_only_its_position() {
     let (a, b, _) = shared();
     let k = untyped("t:doc.0");
     let big = Value::Bytes(vec![7u8; osis::internals::schema::osis_base::format::CHUNK_THRESHOLD + 1000]);
@@ -345,7 +345,7 @@ fn an_unreadable_link_fails_only_its_position_spec_data_model_6() {
 // a node without write on a thing gets Permission; an unknown thing UnknownThing; nothing is
 // committed.
 #[test]
-fn local_rights_check_spec_permissions_1() {
+fn local_rights_check() {
     let a = db(1);
     let b = db(2);
     let mut w = a.write();
@@ -383,7 +383,7 @@ fn local_rights_check_spec_permissions_1() {
 // all three reads them. A thing minted with admin one the writer may not write is still refused.
 #[ignore = "untraced since actors: the commit mints y with admin x, which is no actor, refused as NotActor (api.rs:395; spec/crypto.md §3 Actors)"]
 #[test]
-fn tree_in_one_commit_spec_permissions_1() {
+fn tree_in_one_commit() {
     let a = db(1);
     let b = db(2);
     let mut w = a.write();
@@ -422,7 +422,7 @@ fn tree_in_one_commit_spec_permissions_1() {
 // spec/crdt.md §4.7: expiry is a hard bound however late the driver's Tick: from T on, no call
 // sees the write, durable or ephemeral, with no tick run
 #[test]
-fn expired_unseen_before_tick_spec_crdt_4_7() {
+fn expired_unseen_before_tick() {
     let c = clock();
     let db = osis::internals::create(cfg(0, MemStore::new(), &c)).unwrap();
     let (k, e) = (ak("t:msg.0"), ak("t:typing+.0"));
@@ -445,7 +445,7 @@ fn expired_unseen_before_tick_spec_crdt_4_7() {
 // spec/commits.md §6, §5: per-write expiry kills the value at T; purge-by per write; purge
 // drops the history and removes the aspect.
 #[test]
-fn expiry_purge_by_and_purge_spec_commits_5_6() {
+fn expiry_purge_by_and_purge() {
     let c = clock();
     let db = osis::internals::create(cfg(0, MemStore::new(), &c)).unwrap();
     let (k, r) = (ak("t:msg.0"), ak("t:keep.0"));
@@ -476,7 +476,7 @@ fn expiry_purge_by_and_purge_spec_commits_5_6() {
 // notes/api.md Writes: `act_as` changes the thing the header's path acts on; the default is `author()`.
 // spec/commits.md §1
 #[test]
-fn act_as_spec_commits_1() {
+fn act_as() {
     let db = db(0);
     let mut w = db.write();
     let t = w.create_held().unwrap();
@@ -495,7 +495,7 @@ fn act_as_spec_commits_1() {
 // spec/data-model.md §9: `created.0` is typed by its exclusivity rule (admin or key), not the
 // missing-field rule, so a run-time core key (`Osis::key`, the CLI's) reads it.
 #[test]
-fn created_reads_through_run_time_key_spec_data_model_9() {
+fn created_reads_through_run_time_key() {
     let db = osis::internals::create(osis::internals::Opening::memory()).unwrap();
     let mut w = db.write();
     let t = w.create_held().unwrap();
@@ -507,7 +507,7 @@ fn created_reads_through_run_time_key_spec_data_model_9() {
 // notes/api.md Large values, spec/data-model.md §6: a blob above the bound is read by stream
 // (`Read + Seek`) and its length known without materializing it; `set_stream` writes one.
 #[test]
-fn stream_len_set_stream_spec_data_model_6() {
+fn stream_len_set_stream() {
     use std::io::{Read, Seek, SeekFrom};
     let c = clock();
     let mut cf = cfg(0, MemStore::new(), &c);
@@ -559,7 +559,7 @@ fn stream_len_set_stream_spec_data_model_6() {
 // dispatcher that runs it); from the app it returns once the node is closed.
 // spec: none (API surface, notes/api.md)
 #[test]
-fn close_spec_api_handle() {
+fn close() {
     let db = db(0);
     let (tx, rx) = std::sync::mpsc::channel();
     let k = ak("t:x.0");
@@ -581,7 +581,7 @@ fn close_spec_api_handle() {
 // node is closed; a callback that kept a clone of its handle: StillOpen.
 // spec: none (API surface, notes/api.md)
 #[test]
-fn close_waits_or_names_holders_spec_api_handle() {
+fn close_waits_or_names_holders() {
     use std::sync::{Arc, Mutex};
     let db = db(0);
     let other = db.clone();
@@ -651,7 +651,7 @@ fn values_past_limits(string: usize, map: i64) {
 // spec/data-model.md §5 (Depth: writers refuse deeper values); notes/api.md Errors: values past the limits
 // fail with an error, never a panic: deep nesting, a large string (chunked), a large map (paged)
 #[test]
-fn values_past_limits_error_spec_data_model() {
+fn values_past_limits_error() {
     values_past_limits(1 << 20, 20_000);
 }
 
@@ -659,7 +659,7 @@ fn values_past_limits_error_spec_data_model() {
 // (over 20 s in debug).
 #[test]
 #[ignore = "by hand"]
-fn values_past_limits_huge_spec_data_model() {
+fn values_past_limits_huge() {
     values_past_limits(8 << 20, 200_000);
 }
 
@@ -667,7 +667,7 @@ fn values_past_limits_huge_spec_data_model() {
 // notes/api.md Reads (`created`): a later compaction snapshot does not replace the creating
 // commit; a node holding the snapshot without that commit reports none.
 #[test]
-fn created_not_a_snapshot_spec_commits_2() {
+fn created_not_a_snapshot() {
     let (a, b, c) = shared();
     let mut w = a.write();
     // plain: its creation is the write's own commit

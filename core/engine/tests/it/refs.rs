@@ -16,7 +16,7 @@ fn rows(lp: &mut LocalPeer, i: usize, target: &Tid) -> Vec<(Tid, String, RefKind
 // spec/data-model.md §8 What counts: a strong and a weak to one target in one value are two rows,
 // each with its kind; a core aspect's names are weaks
 #[test]
-fn rows_carry_the_kind_spec_data_model_8() {
+fn rows_carry_the_kind() {
     let mut lp = net(1, 0);
     let me = lp.peers[0].engine.tid();
     let mut m = Mutation::new();
@@ -34,7 +34,7 @@ fn rows_carry_the_kind_spec_data_model_8() {
 // holding a strong added again, and a map key's set put again, whose records' sets join), and
 // a removal of the value takes its row. Unpaged and paged (the map past a page).
 #[test]
-fn equal_set_values_count_once_spec_data_model_8() {
+fn equal_set_values_count_once() {
     use osis_crdt::{Op, PathOp, PathSeg};
     let (mut lp, things) = r2_world();
     let (t, x) = (things[0], things[1]);
@@ -81,7 +81,7 @@ fn equal_set_values_count_once_spec_data_model_8() {
 // the chunked one's reference once they arrive, and then holds X and reads it. Removing the
 // element takes the reference at both.
 #[test]
-fn a_reference_in_a_chunked_element_counts_as_one_inline_spec_data_model_6() {
+fn a_reference_in_a_chunked_element_counts_as_one_inline() {
     use osis_crdt::{Op, PathOp};
     let a = ak("x:a.0");
     for over in [false, true] {
@@ -145,7 +145,7 @@ fn a_reference_in_a_chunked_element_counts_as_one_inline_spec_data_model_6() {
 // the writer; a reader given both commits without the element's chunks holds it once they
 // arrive; the flag off lets X go at both.
 #[test]
-fn a_strong_in_a_chunked_element_of_held_history_holds_its_target_spec_data_model_8() {
+fn a_strong_in_a_chunked_element_of_held_history_holds_its_target() {
     use osis_crdt::{Op, PathOp};
     let a = ak("x:a.0");
     let mut lp = net(2, 0);
@@ -199,7 +199,7 @@ fn a_strong_in_a_chunked_element_of_held_history_holds_its_target_spec_data_mode
 // read and never again, by the state and held history alike: adding one to a set of n chunked
 // elements reads that one, removing one reads none, at n and 10n.
 #[test]
-fn a_chunked_elements_references_are_read_once_spec_data_model_6() {
+fn a_chunked_elements_references_are_read_once() {
     use osis_crdt::{Op, PathOp};
     let a = ak("x:a.0");
     let reads = || osis_base::costs::take().into_iter().filter(|(k, _, _)| *k == "refs: large value read").map(|(_, _, c)| c).sum::<u64>();
@@ -388,11 +388,11 @@ fn r2_world() -> (LocalPeer, Vec<Tid>) {
 // arrive before or after the grants and removals judging them (valid, then invalid, or back).
 #[test]
 #[ignore = "property"]
-fn known_references_are_a_scan_of_held_values_plain_spec_data_model_8() {
+fn known_references_are_a_scan_of_held_values_plain() {
     use osis_base::Role;
     osis_base::testenv::Seeds::from_env("OSIS_KNOWN_REFS_START", "OSIS_KNOWN_REFS_SEEDS", 1..3).run(
-        "refs::known_references_are_a_scan_of_held_values_plain_spec_data_model_8",
-        |s| format!("OSIS_KNOWN_REFS_START={s} OSIS_KNOWN_REFS_SEEDS=1 cargo test -p osis-engine --test it -- --ignored --exact refs::known_references_are_a_scan_of_held_values_plain_spec_data_model_8"),
+        "refs::known_references_are_a_scan_of_held_values_plain",
+        |s| format!("OSIS_KNOWN_REFS_START={s} OSIS_KNOWN_REFS_SEEDS=1 cargo test -p osis-engine --test it -- --ignored --exact refs::known_references_are_a_scan_of_held_values_plain"),
         |seed| {
         let mut rng = crate::order::Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
         let (mut lp, things) = r2_world();
@@ -587,7 +587,7 @@ fn known_references_are_a_scan_of_held_values_plain_spec_data_model_8() {
 // removing the strong to X takes X out of the node closure though Y's `created.0` names it, and G
 // is held by none though X's roster and boxes name it.
 #[test]
-fn core_aspects_hold_nothing_spec_data_model_8() {
+fn core_aspects_hold_nothing() {
     let mut lp = net(1, 0);
     let e = &mut lp.peers[0].engine;
     let d = e.node_root().unwrap();
@@ -621,7 +621,7 @@ fn core_aspects_hold_nothing_spec_data_model_8() {
 // spec/data-model.md §8 What counts: a value of another shape set over an untyped aspect (a map
 // over a list, a set or a reference) reads as the new value alone, and so do its references.
 #[test]
-fn a_value_of_another_shape_leaves_no_references_spec_data_model_8() {
+fn a_value_of_another_shape_leaves_no_references() {
     let x = Value::Weak(Tid::from_bytes([3; 15]));
     for first in [Value::List(vec![x.clone()]), Value::Set([x.clone()].into_iter().collect()), x.clone()] {
         let mut lp = net(1, 0);
@@ -640,7 +640,7 @@ fn a_value_of_another_shape_leaves_no_references_spec_data_model_8() {
 // spec/data-model.md §8 Known references: a fire's references go when it expires (held as its
 // own-gone leftover, with no state to strip)
 #[test]
-fn an_expired_fires_references_go_spec_data_model_8() {
+fn an_expired_fires_references_go() {
     let mut lp = net(1, 0);
     let t = new_thing(&mut lp, 0);
     set_setting(&mut lp, 0, t, &r2_setting(false));
@@ -660,7 +660,7 @@ fn an_expired_fires_references_go_spec_data_model_8() {
 // reset; inside a list element deleted concurrently) holds no reference. Node 0 hides the position, node 1 writes a strong inside it unseen,
 // node 0 takes it: the value reads without it, so no row names T (`Fragment::each_read_value`).
 #[test]
-fn a_hidden_write_holds_no_reference_spec_data_model_8() {
+fn a_hidden_write_holds_no_reference() {
     use osis_crdt::{Op, PathOp, PathSeg};
     let mut lp = net(2, 0);
     let t = new_thing(&mut lp, 0);

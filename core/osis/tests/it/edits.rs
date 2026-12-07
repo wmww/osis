@@ -75,7 +75,7 @@ fn heard(db: &Osis, t: Tid, rx: &Receiver<CommitEvent>) -> Vec<(CommitId, Option
 // id, reading its newest text, and the replacement is never listed of its own; `commit` reads it
 // the same way; `versions` lists the fire and its replacements, each as written
 #[test]
-fn a_replaced_fire_reads_in_its_place_spec_commits_5() {
+fn a_replaced_fire_reads_in_its_place() {
     let db = db(0);
     let t = thing(&db);
     let o = fire(&db, t, "one");
@@ -99,7 +99,7 @@ fn a_replaced_fire_reads_in_its_place_spec_commits_5() {
 // listener hears an edit once, as a change of the fire, never the replacement's own id; a delete
 // once too
 #[test]
-fn a_listener_hears_an_edit_once_under_the_fire_spec_commits_5() {
+fn a_listener_hears_an_edit_once_under_the_fire() {
     let db = db(0);
     let t = thing(&db);
     let (_sub, rx) = watch(&db, t);
@@ -116,7 +116,7 @@ fn a_listener_hears_an_edit_once_under_the_fire_spec_commits_5() {
 // held here, so no edit shows after a delete; purging the fire in the same write as a replacement
 // drops the earlier text and keeps the new
 #[test]
-fn a_purge_of_a_fire_takes_its_versions_spec_commits_5() {
+fn a_purge_of_a_fire_takes_its_versions() {
     let db = db(0);
     let t = thing(&db);
     let o = fire(&db, t, "one");
@@ -138,7 +138,7 @@ fn a_purge_of_a_fire_takes_its_versions_spec_commits_5() {
 // the same however many messages and edits there are: bodies read and versions judged are flat
 // in n and in the edits of each message
 #[test]
-fn a_page_and_a_quote_are_flat_in_edits_spec_commits_5() {
+fn a_page_and_a_quote_are_flat_in_edits() {
     fn count(n: usize, edits: usize) -> Vec<(&'static str, u64)> {
         let db = db(0);
         let t = thing(&db);
@@ -174,7 +174,7 @@ fn a_page_and_a_quote_are_flat_in_edits_spec_commits_5() {
 // On a thing with no setting for the signal a fire is refused and nothing is written; on one
 // keeping it, the same fire is listed.
 #[test]
-fn a_fire_no_setting_keeps_is_refused_spec_commits_5() {
+fn a_fire_no_setting_keeps_is_refused() {
     let db = db(0);
     let bare = db.commit_with(|w| w.create_held()).unwrap();
     let mut w = db.write();

@@ -111,7 +111,7 @@ fn text_two_sessions_keep_both_texts() {
 // text, `markdown` or an alias of it, is text as core expands it: two sessions keep both texts, and
 // `set_stream` writes a string, not a blob.
 #[test]
-fn text_named_types_are_text_spec_data_model_3() {
+fn text_named_types_are_text() {
     for ty in ["markdown", "note"] {
         let db = db(0);
         db.register_schema("t.osis", &format!("revision 1;\ntype note = markdown;\naspect n:body.0: {ty};\naspect n:title.0: string;\n")).unwrap();

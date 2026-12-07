@@ -438,7 +438,7 @@ mod tests {
     // an empty or short chunk before the last is bad input; repeated links (legal, notes/crdt.md: identical
     // chunks share a blob) cost at most max_len / min + 1 chunk fetches.
     #[test]
-    fn reader_bounds_spec_wire_6() {
+    fn reader_bounds() {
         let d = Secret32::from_bytes([7; 32]);
         let mut src = ByHash::default();
         let node = |src: &mut ByHash, level: u64, child: Kid| put_node(src, &d, level, &vec![child; TREE_FANOUT]);
@@ -464,7 +464,7 @@ mod tests {
     // longer than its claim, or a node whose lengths do not sum to its parent's claim, is bad
     // input; a node with a length count other than its link count does not parse.
     #[test]
-    fn lengths_checked_spec_wire_6() {
+    fn lengths_checked() {
         let d = Secret32::from_bytes([7; 32]);
         let mut src = ByHash::default();
         let a = vec![1u8; 20];
@@ -492,7 +492,7 @@ mod tests {
     // spec/wire.md §6: a seek fetches the root and the nodes on the path to the target chunk,
     // and that chunk only; the bytes from there on equal a full read's.
     #[test]
-    fn seek_fetches_the_path_spec_wire_6() {
+    fn seek_fetches_the_path() {
         let d = Secret32::from_bytes([7; 32]);
         let p = ChunkParams { min: 16, max: 32, mask_bits: 63 };
         let bytes = data(32 * 3000, 0);
@@ -534,7 +534,7 @@ mod tests {
     // zero-length children (passed without a fetch; reading through one before the last is
     // still bad input).
     #[test]
-    fn seek_edges_spec_wire_6() {
+    fn seek_edges() {
         let d = Secret32::from_bytes([7; 32]);
         let mut src = ByHash::default();
         let empty = write_tree(&mut src, SMALL, b"").unwrap();

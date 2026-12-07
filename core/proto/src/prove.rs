@@ -93,7 +93,7 @@ mod tests {
     // spec/wire.md §11.2 Prove: a proof verifies only with the challenge and listener key it
     // was signed over, under the key it names
     #[test]
-    fn proof_binds_challenge_listener_and_key_spec_wire_11_2() {
+    fn proof_binds_challenge_listener_and_key() {
         let (c, l) = ([1; 32], [2; 32]);
         let p = prover(9).sign(false, &c, &l);
         assert!(p.verify(false, &c, &l), "the proof it was made for");
@@ -108,7 +108,7 @@ mod tests {
     // spec/wire.md §11.2 Prove: checking stops at the first proof that does not verify: the ones
     // before it stand, it and the ones after it prove nothing
     #[test]
-    fn checking_stops_at_the_first_bad_proof_spec_wire_11_2() {
+    fn checking_stops_at_the_first_bad_proof() {
         let (c, l) = ([1; 32], [2; 32]);
         let good = prover(9).sign(false, &c, &l);
         let also = prover(8).sign(false, &c, &l);
@@ -119,7 +119,7 @@ mod tests {
 
     // spec/wire.md §11.2 Prove: a path naming the proven thing or a thing twice is malformed
     #[test]
-    fn a_path_is_a_paths_list_spec_wire_11_2() {
+    fn a_path_is_a_paths_list() {
         let mut p = prover(9).sign(false, &[1; 32], &[2; 32]);
         p.path = vec![p.thing()];
         assert!(Proof::from_value(p.to_value()).is_err(), "the proven thing");
@@ -131,14 +131,14 @@ mod tests {
 
     // spec/wire.md §11.2 Prove: `MAX_PROOFS` proofs fit a frame
     #[test]
-    fn caps_fit_a_frame_spec_wire_11_2() {
+    fn caps_fit_a_frame() {
         let proofs = vec![prover(8).sign(false, &[1; 32], &[2; 32]); crate::limits::MAX_PROOFS];
         assert!(crate::encode_frame(&crate::Msg::Prove { id: 1, proofs, copies: Default::default() }.encode()).len() <= osis_base::format::MAX_MESSAGE);
     }
 
     // spec/wire.md §11.2 Prove: encodes and decodes
     #[test]
-    fn proof_round_trips_spec_wire_11_2() {
+    fn proof_round_trips() {
         let p = prover(9).sign(false, &[1; 32], &[2; 32]);
         assert_eq!(Proof::from_value(p.to_value()), Ok(p));
     }

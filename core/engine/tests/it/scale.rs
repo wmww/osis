@@ -756,7 +756,7 @@ fn all_linear(what: &str, small: &Work, big: &Work) {
 // commit judged: in an unbounded set, a keep-at-least one, and that one compacted. Every counted
 // phase (death walks, replaced reads among them) is flat.
 #[test]
-fn late_delta_deaths_are_flat_spec_crdt_4_8() {
+fn late_delta_deaths_are_flat() {
     use crate::common::{KEPTSET, TAGS};
     for (name, asp, compact) in [("unbounded set", &TAGS, false), ("keep-at-least set", &KEPTSET, false), ("compacted keep-at-least set", &KEPTSET, true)] {
         let (a, b) = (late_deltas(30, asp, compact), late_deltas(300, asp, compact));
@@ -866,7 +866,7 @@ fn snapshot_first(n: usize) -> Work {
 // its other counted work linear at most; an invalid add arriving takes nothing and reads no held
 // body.
 #[test]
-fn validity_flip_is_linear_and_invalid_arrival_flat_spec_permissions_5_2() {
+fn validity_flip_is_linear_and_invalid_arrival_flat() {
     let (a, b) = (validity_flip(12), validity_flip(120));
     all_linear("a removal flipping an add", &a[0], &b[0]);
     flat("a removal flipping an add: commits re-judged", a[0].n("rejudge: a commit"), b[0].n("rejudge: a commit"));
@@ -878,7 +878,7 @@ fn validity_flip_is_linear_and_invalid_arrival_flat_spec_permissions_5_2() {
 // admin's snapshot of them (a snapshot is O(state): linear), then one ordinary delta (flat), in an
 // unbounded and a keep-at-least set.
 #[test]
-fn snapshot_join_is_flat_spec_permissions_5_2() {
+fn snapshot_join_is_flat() {
     use crate::common::{KEPTSET, TAGS};
     for asp in [&TAGS, &KEPTSET] {
         let (a, b) = (snapshot_join(80, asp), snapshot_join(800, asp));
@@ -890,7 +890,7 @@ fn snapshot_join_is_flat_spec_permissions_5_2() {
 // spec/permissions.md §5.2 (copies; never compared with it); notes/test-scale.md, Scale: a fresh node holding the snapshot of n and 10n one-element
 // commits, then getting the commits, does linear work, not quadratic.
 #[test]
-fn commits_after_their_snapshot_are_linear_spec_permissions_5_2() {
+fn commits_after_their_snapshot_are_linear() {
     all_linear("commits after their snapshot", &snapshot_first(12), &snapshot_first(120));
 }
 
@@ -927,7 +927,7 @@ fn first_sync(n: usize) -> (Work, u64) {
 // pending commit is examined again a fixed number of times, as what it waits on arrives, not after every
 // commit applied.
 #[test]
-fn a_first_sync_is_linear_spec_commits_4() {
+fn a_first_sync_is_linear() {
     let ((a, ea), (b, eb)) = (first_sync(40), first_sync(400));
     assert!(ea >= 40 && eb >= 400, "the content commits pended: {ea}, {eb} examined again");
     assert!(eb <= 2 * 400 + 40, "each pending commit examined again a few times: {eb} for 400");
@@ -980,7 +980,7 @@ fn addenda_rejudge(n: usize, with: bool) -> Work {
 // a holder of a thing of n and 10n commits re-judges nothing per commit without an addendum,
 // and at most linearly with one held.
 #[test]
-fn addenda_rejudge_spec_permissions_5_2() {
+fn addenda_rejudge_at_most_linearly() {
     all_flat("a member joining a holder, no addendum", &addenda_rejudge(20, false), &addenda_rejudge(200, false));
     all_linear("a member joining a holder, an addendum held", &addenda_rejudge(20, true), &addenda_rejudge(200, true));
 }
@@ -1029,7 +1029,7 @@ fn addenda_wake(k: usize) -> Work {
 // woken by what the commits name (their grants and stated paths), never by the removed party's
 // reach.
 #[test]
-fn addenda_wake_is_flat_in_the_removed_partys_reach_spec_permissions_5_2() {
+fn addenda_wake_is_flat_in_the_removed_partys_reach() {
     all_flat("a removed party's backdated commits", &addenda_wake(10), &addenda_wake(100));
 }
 
@@ -1090,7 +1090,7 @@ fn kept_snapshots(edits: usize) -> (usize, Work) {
 // the snapshots of its D window, not all; judging them reads each whole, O(the set's state),
 // and walks flat (death walks, replaced reads).
 #[test]
-fn kept_snapshots_stay_within_their_window_spec_commits_5() {
+fn kept_snapshots_stay_within_their_window() {
     let ((s1, w1), (s2, w2)) = (kept_snapshots(8), kept_snapshots(80));
     flat("snapshots held", s1 as u64, s2 as u64);
     all_linear("judging the held snapshots", &w1, &w2);
@@ -1116,7 +1116,7 @@ fn kept_set_changes(n: usize) -> [Work; 2] {
 // each note or forget that body's writes alone in the aspect's held writes (no copy of them, no
 // body read anew) and date again only what its writes may move.
 #[test]
-fn a_body_joining_or_leaving_dates_only_what_it_moves_spec_commits_5() {
+fn a_body_joining_or_leaving_dates_only_what_it_moves() {
     let (a, b) = (kept_set_changes(20), kept_set_changes(200));
     for (what, a, b) in [("an element added", &a[0], &b[0]), ("a covered body dropped", &a[1], &b[1])] {
         for k in ["deaths: a body", "held writes", "replaced at"] {
@@ -1146,7 +1146,7 @@ fn judge_every_body(n: usize) -> (u64, Work) {
 // Scale: judging every held body of an aspect of n and 10n bodies, a judgment reads about one
 // held body for the deaths it dates (`deaths: a body`), not the bodies after it.
 #[test]
-fn judging_every_body_reads_each_once_spec_commits_5() {
+fn judging_every_body_reads_each_once() {
     let ((j1, w1), (j2, w2)) = (judge_every_body(20), judge_every_body(200));
     flat("bodies read for deaths per judgment", w1.n("deaths: a body") / j1, w2.n("deaths: a body") / j2);
     flat("replaced reads per judgment", w1.n("replaced reads") / j1, w2.n("replaced reads") / j2);
@@ -1193,7 +1193,7 @@ fn purge_rejudge(n: usize) -> [Work; 3] {
 // request), and every counted phase (bodies read by that rebuild, commits re-judged, store
 // bytes) grows at most linearly.
 #[test]
-fn purge_rejudge_is_linear_in_requests_spec_permissions_6() {
+fn purge_rejudge_is_linear_in_requests() {
     let (a, b) = (purge_rejudge(30), purge_rejudge(300));
     all_flat("a join", &a[0], &b[0]);
     for (k, what) in [(1, "the requests falling"), (2, "the requests rising")] {
@@ -1232,7 +1232,7 @@ fn dropped_frontier(k: usize) -> (usize, usize) {
 // a node holding a writer's work only through k and 10k dropped snapshots lists each in its
 // lowering frontier by ID: linear, at most 40 B per snapshot.
 #[test]
-fn dropped_snapshot_frontier_is_linear_spec_commits_5() {
+fn dropped_snapshot_frontier_is_linear() {
     let ((c1, b1), (c2, b2)) = (dropped_frontier(6), dropped_frontier(60));
     assert!(c1 >= 6 && c2 >= 60, "{c1}, {c2} commits listed");
     linear("frontier commits", c1 as u64, c2 as u64);
@@ -1426,7 +1426,7 @@ fn history_moves(n: usize) -> [Work; 3] {
 // moving a constant number out, read no body and walk no commit that stays listed: every counted phase, the commits
 // told the listener, and the store rows read and written are flat in the history held.
 #[test]
-fn setting_change_and_window_passing_are_flat_spec_commits_5() {
+fn setting_change_and_window_passing_are_flat() {
     let (a, b) = (history_moves(20), history_moves(200));
     for (what, i) in [("a setting change", 0), ("a window passing", 1), ("a shortening", 2)] {
         all_flat(what, &a[i], &b[i]);
@@ -1457,7 +1457,7 @@ fn kept_overwrite(n: usize) -> Work {
 // at n and 10n. n past where the held writes page (about 20 bodies): from one page to two levels
 // the pages written per overwrite go 1-2 to 3-5, the depth (log n), and stay so at 600.
 #[test]
-fn kept_overwrite_dates_what_it_replaces_spec_commits_5() {
+fn kept_overwrite_dates_what_it_replaces() {
     let (a, b) = (kept_overwrite(40), kept_overwrite(400));
     assert_eq!((a.n("deaths: a body"), b.n("deaths: a body")), (1, 1), "its own body noted");
     assert_eq!((a.n("replaced at"), b.n("replaced at")), (2, 2), "two bodies dated");
@@ -1518,7 +1518,7 @@ fn expiries(n: usize) -> ([Work; 2], Vec<usize>) {
 // rebuild (`check_rebuilt`). The bound each holder keeps of what the snapshot carries valued
 // (`retention::snapshot::Carried`) is one entry per source: one, at n and 10n valued writes.
 #[test]
-fn expiry_is_flat_spec_crdt_4_7() {
+fn expiry_is_flat() {
     let ((small, sb), (big, bb)) = (expiries(40), expiries(400));
     assert_eq!((sb, bb), (vec![1, 1], vec![1, 1]), "the snapshot's bound at each peer, at n and 10n");
     for i in 0..2 {
@@ -1747,7 +1747,7 @@ fn kept_backlog(n: usize) -> Work {
 // part's date inside it, and a read asks whether the transaction changed the aspect in one lookup: the
 // transaction's change log is read a fixed number of times, not once per date read.
 #[test]
-fn a_dated_read_in_a_transaction_reads_no_change_log_spec_commits_5() {
+fn a_dated_read_in_a_transaction_reads_no_change_log() {
     let (a, b) = (kept_backlog(30), kept_backlog(300));
     let (ra, rb) = (a.n("replaced reads"), b.n("replaced reads"));
     // each woken part but the live one: a live write's listing reads its state, no keep bound
@@ -1778,7 +1778,7 @@ fn whole_text_writes(n: usize) -> Work {
 // whole n and 10n times, a write dates again the bodies it newly replaces, not every earlier
 // one (each already replaced by the write before it).
 #[test]
-fn a_whole_write_redates_only_what_it_replaces_spec_commits_5() {
+fn a_whole_write_redates_only_what_it_replaces() {
     let (a, b) = (whole_text_writes(20), whole_text_writes(200));
     flat("bodies dated (replaced at)", a.n("replaced at"), b.n("replaced at"));
 }
@@ -1850,7 +1850,7 @@ fn forged_layers(n: usize) -> u64 {
 // on a grant once per part judged, however many writes' paths share that grant: linear in the
 // writes held, n forged writes on each layer.
 #[test]
-fn the_path_wait_reads_each_write_once_spec_commits_4() {
+fn the_path_wait_reads_each_write_once() {
     linear("path wait: writes read", forged_layers(3), forged_layers(30));
 }
 
@@ -2005,7 +2005,7 @@ const PER_COMPONENT: [&str; 6] = ["keys: grants judged for key access", "perm: r
 // sync brings A's history, linear in it but for the counts that judge each role commit against
 // the whole component (`PER_COMPONENT`), quadratic.
 #[test]
-fn pairing_a_node_spec_permissions_8() {
+fn pairing_a_node() {
     let [small, big] = NODES.map(pairing);
     flat("pairing: commits", small.commits, big.commits);
     flat("pairing: commit bytes", small.bytes, big.bytes);
@@ -2070,7 +2070,7 @@ const REMOVAL_NODES: [usize; 2] = [4, 22];
 // once, by the remover's role duty, whatever the account's size; the sibling taking those
 // rotations re-keys nothing.
 #[test]
-fn removing_a_node_spec_permissions_8() {
+fn removing_a_node() {
     let [small, big] = REMOVAL_NODES.map(removal);
     flat("removal: commits", small.commits, big.commits);
     linear("removal: commit bytes", small.bytes, big.bytes);
@@ -2152,7 +2152,7 @@ fn unit_evidence(n: usize) -> [[u64; 3]; 2] {
 // writes (spec/crypto.md §4 Box records: a rotation's alone). So one writer's unit is flat in A's
 // nodes; with every node writing, linear in the writers.
 #[test]
-fn evidence_per_unit_spec_permissions_4() {
+fn evidence_per_unit() {
     let [small, big] = NODES.map(unit_evidence);
     println!("unit certificates (copies, records, copy bytes), one writer then every node: {small:?} at n, {big:?} at 10n");
     flat("one writer: copies", small[0][0], big[0][0]);
@@ -2236,7 +2236,7 @@ fn key_record_parts(n: usize, k: usize, removed: bool) -> (KeyRecord, Vec<(Strin
 // rotation (its records, one per box), and every unit carries the same cuts: the distinct blobs
 // stay those of one unit however many things A holds a role on.
 #[test]
-fn an_accounts_key_record_per_unit_spec_permissions_4() {
+fn an_accounts_key_record_per_unit() {
     for removed in [false, true] {
         let what = if removed { "after a removal" } else { "after the pairings" };
         let [one, ten] = [1, 10].map(|k| key_record(NODES[0], k, removed));
@@ -2269,7 +2269,7 @@ fn an_accounts_key_record_table() {
 // written, then one element's liveness and date read. Every counted phase is flat, and no state
 // without the expiring writes is built (the held writes date by lifetime).
 #[test]
-fn judging_beside_an_expiring_write_is_flat_spec_crdt_4_8() {
+fn judging_beside_an_expiring_write_is_flat() {
     use crate::common::KEPTSET;
     let run = |n: usize| -> Work {
         let (mut lp, t) = shared_thing(2, &[Role::Write]);
@@ -2353,7 +2353,7 @@ fn stub_covering_with_things(k: usize) -> Work {
 // stub covering, read again after a thing of its account is shared, judges the things its account
 // shares, not those minted with it and shared with nobody.
 #[test]
-fn a_node_things_stub_covering_is_flat_in_unshared_things_spec_sync_opens_4() {
+fn a_node_things_stub_covering_is_flat_in_unshared_things() {
     let [small, big] = [10, 100].map(stub_covering_with_things);
     flat("stub covering", small.n("sync: stub covering things judged"), big.n("sync: stub covering things judged"));
     assert!(small.n("sync: stub covering things judged") > 0, "the stub covering was judged again");
@@ -2365,7 +2365,7 @@ fn a_node_things_stub_covering_is_flat_in_unshared_things_spec_sync_opens_4() {
 // none of them for re-reading or for a re-seal trigger naming A (spec/permissions.md §3
 // Complete pass).
 #[test]
-fn removing_a_node_is_flat_in_unshared_things_spec_sync_set_2() {
+fn removing_a_node_is_flat_in_unshared_things() {
     let [small, big] = [10, 100].map(removal_with_things);
     all_flat("removal with things: the remover", &small[0], &big[0]);
     all_flat("removal with things: a sibling", &small[1], &big[1]);

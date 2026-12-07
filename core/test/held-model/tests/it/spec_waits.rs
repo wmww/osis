@@ -16,7 +16,7 @@ fn on(thing: ThingId, mut c: Commit) -> Commit {
 // spec/commits.md §4 (Pending), notes/expiry-creation-design.md §3: the author's record unknown,
 // the commit is thrown out whole, to be fetched again
 #[test]
-fn unknown_author_record_throws_the_commit_out_spec_commits_4() {
+fn unknown_author_record_throws_the_commit_out() {
     let mut hd = held(5, vec![grant(5, MINT_ADMIN, 0, 1, Some(Role::Write), None), reg(10, 1, 1, REG, PurgeBy::AuthorOrAdmin, 1)]);
     assert!(evaluate(&hd).applied.contains(&10));
     hd.records.retain(|t| t.id != 1);
@@ -29,7 +29,7 @@ fn unknown_author_record_throws_the_commit_out_spec_commits_4() {
 // spec/commits.md §4 (unjudgeable), notes/expiry-creation-design.md §3: a part on a
 // thing with no creation held is not held, alone; a commit holding only such parts is thrown out
 #[test]
-fn part_on_unknown_thing_is_not_held_spec_commits_4() {
+fn part_on_unknown_thing_is_not_held() {
     let mut c = reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 1);
     c.parts.push(on(UNKNOWN, reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 2)).parts.remove(0));
     let hd = held(5, vec![c.clone()]);
@@ -58,7 +58,7 @@ fn part_on_unknown_thing_is_not_held_spec_commits_4() {
 // spec/commits.md §4 (A held part waits), notes/expiry-creation-design.md §3: a record up the
 // thing's chain unknown: the part is not held
 #[test]
-fn unknown_record_up_the_chain_throws_the_part_out_spec_commits_4() {
+fn unknown_record_up_the_chain_throws_the_part_out() {
     let w = Commit { parts: vec![Part { thing: 12, ..part(REG, PurgeBy::AuthorOrAdmin, vec![set(1, 10, 7)]) }], ..reg(10, 2, 1, REG, PurgeBy::AuthorOrAdmin, 7) };
     let mut hd = held(5, vec![w]);
     assert!(evaluate(&hd).applied.contains(&10));
@@ -72,7 +72,7 @@ fn unknown_record_up_the_chain_throws_the_part_out_spec_commits_4() {
 // spec/commits.md §4 (Unjudgeable): a part waits until a grant write on each grant of its stated
 // path is held ordered before it: a grant ordered after it is no evidence its writer relied on
 #[test]
-fn author_with_no_way_to_the_thing_waits_spec_commits_4() {
+fn author_with_no_way_to_the_thing_waits() {
     let w = reg(10, 2, 2, REG, PurgeBy::AuthorOrAdmin, 1);
     let o = evaluate(&held(5, vec![w.clone()]));
     assert!(!o.applied.contains(&10));
@@ -89,7 +89,7 @@ fn author_with_no_way_to_the_thing_waits_spec_commits_4() {
 // forged grant to 3 by 2 (holding nothing on T) waits, and does not release 3's write after it;
 // an honest grant to 3 ordered after the forgery does
 #[test]
-fn an_unjudgeable_grant_write_is_no_evidence_spec_commits_4() {
+fn an_unjudgeable_grant_write_is_no_evidence() {
     let forged = grant(5, 2, 1, 3, Some(Role::Write), None);
     let w = reg(10, 3, 3, REG, PurgeBy::AuthorOrAdmin, 1);
     let o = evaluate(&held(5, vec![forged.clone(), w.clone()]));
@@ -100,7 +100,7 @@ fn an_unjudgeable_grant_write_is_no_evidence_spec_commits_4() {
 
 // spec/commits.md §4 (A held part waits), spec/versioning.md §2: a parked part waits alone
 #[test]
-fn parked_part_waits_alone_spec_commits_4() {
+fn parked_part_waits_alone() {
     let mut c = reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 1);
     c.parts.push(part(Aspect::plain(5), PurgeBy::AuthorOrAdmin, vec![]));
     c.parts[1].body = Body::Parked;
@@ -113,7 +113,7 @@ fn parked_part_waits_alone_spec_commits_4() {
 
 // spec/commits.md §4 (Unjudgeable): a role commit's part on an unknown thing goes alone
 #[test]
-fn role_commit_part_on_unknown_thing_goes_alone_spec_commits_4() {
+fn role_commit_part_on_unknown_thing_goes_alone() {
     let mut c = grant(5, MINT_ADMIN, 0, 1, Some(Role::Write), None);
     c.parts.push(on(UNKNOWN, grant(5, MINT_ADMIN, 0, 2, Some(Role::Write), None)).parts.remove(0));
     let o = evaluate(&held(5, vec![c, reg(10, 1, 1, REG, PurgeBy::AuthorOrAdmin, 1)]));
@@ -129,7 +129,7 @@ const AWAY: ThingId = 11;
 // spec/commits.md §5 (A waiting part past its expiry), §4: a parked part goes and decides
 // nothing; the commit applies without it
 #[test]
-fn waiting_part_past_expiry_goes_spec_commits_5() {
+fn waiting_part_past_expiry_goes() {
     let mut c = reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 1);
     c.parts.push(part(Aspect::plain(5), PurgeBy::AuthorOrAdmin, vec![]));
     c.parts[1].body = Body::Parked;
@@ -145,7 +145,7 @@ fn waiting_part_past_expiry_goes_spec_commits_5() {
 // notes/expiry-creation-design.md §3 (Unjudgeable): a part nothing leads to from its author is
 // not held, whether or not it has expired; the commit holding only it is thrown out
 #[test]
-fn part_no_way_to_the_thing_is_not_held_spec_commits_4() {
+fn part_no_way_to_the_thing_is_not_held() {
     let mut c = reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 1);
     c.parts.push(on(AWAY, reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 2)).parts.remove(0));
     c.expires = Some(at(3));
@@ -159,7 +159,7 @@ fn part_no_way_to_the_thing_is_not_held_spec_commits_4() {
 // notes/expiry-creation-design.md §3: a commit whose only part cannot be judged is thrown out,
 // before and after its expiry alike: nothing of it is held to go at its expiry
 #[test]
-fn only_part_unjudgeable_is_thrown_out_spec_commits_4() {
+fn only_part_unjudgeable_is_thrown_out() {
     let mut c = on(AWAY, reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 2));
     c.expires = Some(at(3));
     for now in [2, 3] {
@@ -175,7 +175,7 @@ fn only_part_unjudgeable_is_thrown_out_spec_commits_4() {
 // and then falls before the part is fetched again (held-model seed 428367310133 against the
 // whole history at once), and when a header-only copy comes before the blob.
 #[test]
-fn purge_whose_only_part_waits_applies_spec_commits_4() {
+fn purge_whose_only_part_waits_applies() {
     let mut p = purge(20, MINT_ADMIN, 2, PurgeItem::Author { thing: T, aspect: REG, author: MINT_ADMIN });
     p.parts[0].body = Body::Parked;
     let w = reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 7);

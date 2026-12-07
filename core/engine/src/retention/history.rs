@@ -165,7 +165,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn kept_by_the_current_setting_spec_commits_5() {
+    fn kept_by_the_current_setting() {
         let ts = |w: u64, l: u64| Ts::make(osis_base::Time(w), l).unwrap();
         let z = Ts::ZERO;
         // a role-class body is kept `ROLE_KEEP` after replaced, whatever the settings

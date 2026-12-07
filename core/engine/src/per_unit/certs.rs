@@ -564,7 +564,7 @@ mod tests {
     // is invalid and never stands for the newest commit on the aspect: admins would otherwise
     // delete the real one as superseded.
     #[test]
-    fn invalid_later_write_never_newest_spec_permissions_4() {
+    fn invalid_later_write_never_newest() {
         let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let me = lp.peers[0].engine.tid();
@@ -637,7 +637,7 @@ mod tests {
     // evidence. Fails with no evidence closed over the keys copies (the rotation unjudgeable: A
     // boxed at the older keyset).
     #[test]
-    fn a_cut_holder_keyset_is_sealed_to_as_whole_spec_permissions_4() {
+    fn a_cut_holder_keyset_is_sealed_to_as_whole() {
         use crate::rotation::tests::grant;
         use std::collections::BTreeSet;
         let (mut lp, a, t, k, _) = under_a_rotated_by_another();
@@ -671,7 +671,7 @@ mod tests {
     // T's certificates carry none of A's keys. Fails with the mint admin's record carried
     // whatever its grant.
     #[test]
-    fn a_removed_mint_admins_keys_leave_the_certificates_spec_permissions_4() {
+    fn a_removed_mint_admins_keys_leave_the_certificates() {
         use crate::rotation::tests::grant;
         let (mut lp, a, t, _, rot) = under_a_rotated_by_another();
         assert!(carries_keys_of(&mut lp, 0, &t, &a, &rot), "A's keys under T, no grant write on T");

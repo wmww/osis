@@ -53,7 +53,7 @@ proptest! {
     /// then editing converges with the source node; frontiers cover every commit. (Un-merge and
     /// expiry against the model: `tests_model`.)
     #[test]
-    fn rejoin_and_bootstrap_spec_8(seed in any::<u64>()) {
+    fn rejoin_and_bootstrap(seed in any::<u64>()) {
         for ty in &law_types() {
             let mut r = crate::testutil::rng(seed | 1);
             let commits = history(&mut r, std::slice::from_ref(ty), 3, 4);
@@ -207,7 +207,7 @@ fn unpage(bytes: &[u8], pages: &mut dyn crate::page::PageSource) -> Result<Fragm
 /// equal states give equal pages. The paging is canonical: pages cut by other
 /// parameters, missing pages and an unpaged fragment where paging is mandatory are rejected.
 #[test]
-fn paging_spec_8() {
+fn paging() {
     let links = |p: &[u8]| matches!(osis_base::decode(p, &osis_base::Limits::DEFAULT), Ok(Value::List(i)) if i.iter().all(|x| matches!(x, Value::Link(_))));
     for n in [3usize, 100, 600] {
         let st = big_set(n, 1);
@@ -255,7 +255,7 @@ fn paging_spec_8() {
 /// these fan-outs every group does, at the format's (512 against a 1/256 hash cut) about one in
 /// seven. (The encoder's memory per level: codec `tests_levels`.)
 #[test]
-fn page_levels_scale_spec_8() {
+fn page_levels_scale() {
     use crate::stream::{Checked, stream_checked, stream_checked_some};
     let params = PageParams { target: 1500, cut: ChunkParams { min: 16, max: 512, mask_bits: 6 }, fanout: 8, ..PageParams::FORMAT };
     let mut seen = Vec::new();
@@ -322,7 +322,7 @@ fn page_levels_scale_spec_8() {
 /// down to the leaves holding them, each once (paths sharing a prefix share its pages), no leaf
 /// holding none of them, and every element asked for is read.
 #[test]
-fn partial_reads_fetch_the_paths_to_their_leaves_spec_8() {
+fn partial_reads_fetch_the_paths_to_their_leaves() {
     use crate::stream::{Checked, stream_checked, stream_checked_some};
     let three = PageParams { target: 1500, cut: ChunkParams { min: 16, max: 512, mask_bits: 6 }, fanout: 8, ..PageParams::FORMAT };
     let four = PageParams { target: 400, cut: ChunkParams { min: 16, max: 256, mask_bits: 5 }, fanout: 3, ..PageParams::FORMAT };
@@ -428,7 +428,7 @@ fn with_root(bytes: &[u8], top: &[osis_base::Link]) -> Vec<u8> {
 /// extra level of single-link pages below or above, a level missing (a root list above the
 /// target), the root list the leaves themselves, and leaves at two depths.
 #[test]
-fn every_other_link_tree_is_refused_spec_8() {
+fn every_other_link_tree_is_refused() {
     use crate::stream::stream_snapshot;
     let params = PageParams { target: 1500, cut: ChunkParams { min: 16, max: 512, mask_bits: 6 }, fanout: 8, ..PageParams::FORMAT };
     let st = big_set(1000, 1);
@@ -504,7 +504,7 @@ fn first_link(v: &Value) -> Option<osis_base::Link> {
 /// target it encodes inline and decodes only as unpaged; a paged one is bad input there.
 /// `MAX_PAGE_ITEMS`, honest writers: each page and root counts at most its bytes.
 #[test]
-fn paging_format_size_spec_8() {
+fn paging_format_size() {
     let st = big_set(3000, 6);
     let mut rec = MemoryPages::with_params(PageParams::FORMAT);
     let bytes = encode_snapshot(&snapshot(&st), &snap_cx(), Some(&mut rec)).unwrap();
@@ -547,7 +547,7 @@ fn is_cap(e: &crate::Error) -> bool {
 /// input at every durable reader, found from the heads before anything is decoded; at the cap
 /// the count passes. Ephemeral (unpaged) deltas are not counted.
 #[test]
-fn page_items_cap_spec_8() {
+fn page_items_cap() {
     use osis_base::format::MAX_PAGE_ITEMS;
     let none = || Value::List(Vec::new());
     // a register whose value holds `n` items, or a text string of `n` bytes
@@ -592,9 +592,9 @@ fn page_items_cap_spec_8() {
 /// §8 `MAX_PAGE_ITEMS`, honest writers: a paged text (text bytes count as items), as a writer's
 /// delta and a snapshot, pages far below the cap (each page and root counts at most its bytes,
 /// whatever the page target) and decodes; its runs hold at most `MAX_RUN` elements. (A set and a
-/// map paged at the format's target: `paging_format_size_spec_8`.)
+/// map paged at the format's target: `paging_format_size`.)
 #[test]
-fn page_items_honest_spec_8() {
+fn page_items_honest() {
     // runs of `MAX_RUN` and a shorter one, paged at a small target
     let chars = 2 * crate::MAX_RUN + 808;
     let text = Value::Str((0..chars).map(|i| char::from(b'a' + (i % 26) as u8)).collect());
@@ -639,7 +639,7 @@ fn wide_struct(n: u64, len: usize) -> (Fragment, DeltaCtx) {
 /// of whole consecutive fields, the delta stays at the target whatever the field count, and it
 /// round-trips; below the target nothing pages.
 #[test]
-fn struct_field_paging_spec_8() {
+fn struct_field_paging() {
     for (n, paged) in [(3u64, false), (200, true)] {
         let (d, cx) = wide_struct(n, 100);
         let mut rec = MemoryPages::with_params(SMALL);
@@ -670,7 +670,7 @@ fn struct_field_paging_spec_8() {
 /// §8: a field map unpaged above the target, a page that is not a map, an empty page, fields
 /// out of order across pages: rejected.
 #[test]
-fn struct_field_paging_rejections_spec_8() {
+fn struct_field_paging_rejections() {
     let (d, cx) = wide_struct(200, 100);
     let mut rec = MemoryPages::with_params(SMALL);
     let bytes = encode_delta(&Delta { nonce: [0; 16], fragment: d.clone() }, &cx, Some(&mut rec)).unwrap();
@@ -699,7 +699,7 @@ fn struct_field_paging_rejections_spec_8() {
 
 #[test]
 #[ignore = "property"]
-fn paging_large_spec_8() {
+fn paging_large() {
     let st = big_set(100_000, 7);
     let mut pages = MemoryPages::new();
     let bytes = encode_snapshot(&snapshot(&st), &snap_cx(), Some(&mut pages)).unwrap();
@@ -720,7 +720,7 @@ fn big_list(n: usize, pad: usize) -> (crdt_model::state::Frag, DeltaCtx, Delta) 
 /// 128 KiB inserted at once make several runs: the model's bytes unpaged, and paged every page
 /// within `CHUNK_MAX` plus one element; it round-trips.
 #[test]
-fn list_run_closes_at_chunk_max_spec_3_3() {
+fn list_run_closes_at_chunk_max() {
     let (delta, cx, d) = big_list(65, 16);
     let mbytes = crdt_model::wire::encode_delta(&delta, [7; 16], &mut crdt_model::wire::Ctx::new(5 << 16, MSource::session(1, 0), 1));
     let mut flat = MemoryPages::with_params(PageParams { target: usize::MAX, ..PageParams::FORMAT });
@@ -740,7 +740,7 @@ fn list_run_closes_at_chunk_max_spec_3_3() {
 
 /// §3.3 rule 7: a list run whose content goes on past `CHUNK_MAX` bytes is rejected.
 #[test]
-fn rejects_list_run_past_chunk_max_spec_3_3() {
+fn rejects_list_run_past_chunk_max() {
     let (_, cx, d) = big_list(6, 0);
     let mut flat = MemoryPages::with_params(PageParams { target: usize::MAX, ..PageParams::FORMAT });
     let bytes = encode_delta(&d, &cx, Some(&mut flat)).unwrap();
@@ -777,7 +777,7 @@ fn kmap(v: Value) -> Value {
 /// creation stamp whether the delta joined before or after (it once pruned the entry with the
 /// creation: one held set, two states). Alone it joins nothing.
 #[test]
-fn stripped_entry_keeps_others_creation_spec_perm_5_2() {
+fn stripped_entry_keeps_others_creation() {
     let w1 = create(&mut Writer::new(ts(1), node(1), 1), &AnyView, &kmap(Value::Int(1))).unwrap();
     let mut builder = DeltaBuilder::new(&w1, Writer::new(ts(2), node(2), 1));
     builder.apply(&PathOp { path: vec![crate::PathSeg::Key(s("k"))], op: Op::Set(Value::Int(2)) }, &AnyView).unwrap();
@@ -798,7 +798,7 @@ fn stripped_entry_keeps_others_creation_spec_perm_5_2() {
 /// spec/commits.md §5 (an element's or entry's tombstone is not one of its creator's): a removed
 /// map entry's tombstone, keyed by its dot, holds the remover's reset, not the creator's write.
 #[test]
-fn entry_tombstone_is_no_live_write_spec_commits_5() {
+fn entry_tombstone_is_no_live_write() {
     let mut st = create(&mut Writer::new(ts(1), node(1), 1), &AnyView, &kmap(Value::Int(1))).unwrap();
     let owned = |s: &Source, lo: u64, _: u64| *s == node(1) && lo <= 1;
     assert!(st.holds_owned_write(&owned));
@@ -811,7 +811,7 @@ fn entry_tombstone_is_no_live_write_spec_commits_5() {
 
 /// §4.3, §4.7: a list whose commit expired reads absent.
 #[test]
-fn expired_list_reads_absent_spec_crdt_4_3() {
+fn expired_list_reads_absent() {
     let f = create(&mut Writer::new(ts(5), node(1), 1), &AnyView, &Value::List(vec![Value::Int(1), Value::Int(2)])).unwrap();
     let f = stripped(&f, &|d| d.src == node(1));
     assert!(!f.present());
@@ -827,7 +827,7 @@ fn map_list() -> TyView {
 /// repeated key; never a record merely lacking its creation (one expired here), a live
 /// one or an empty tombstone.
 #[test]
-fn sweep_takes_only_what_is_hidden_spec_sync_7() {
+fn sweep_takes_only_what_is_hidden() {
     let (x, y) = (node(1), node(2));
     let r = Writer::new(ts(20), y.clone(), 5).delta_stamp();
     let none = |f: &Fragment, why: &str| assert_eq!(f.sweep(&r, &|_| false), None, "{why}");
@@ -889,7 +889,7 @@ fn sweep_takes_only_what_is_hidden_spec_sync_7() {
 /// stays, and so does an enum's payload of a case not current, which a concurrent case write may
 /// show.
 #[test]
-fn sweep_takes_what_a_parent_reset_hid_spec_sync_7() {
+fn sweep_takes_what_a_parent_reset_hid() {
     let (x, y, z) = (node(1), node(2), node(3));
     let zw = Writer::new(ts(20), z.clone(), 9);
     let r = zw.delta_stamp();
@@ -962,7 +962,7 @@ fn bare(f: &Fragment) -> u64 {
 /// spec/sync-compaction.md §1: a sweep takes at most `MAX_DELTA_BARE` content-less elements, so it
 /// is a valid writer delta whatever is hidden; sweeps again take the rest until none is left.
 #[test]
-fn sweep_is_bounded_and_finishes_spec_sync_7() {
+fn sweep_is_bounded_and_finishes() {
     let (x, y, z) = (node(1), node(2), node(3));
     // x wrote a text, y undeletes all of it, z replaces it concurrently: every char is hidden
     let cap = osis_base::format::MAX_DELTA_BARE;
@@ -1062,7 +1062,7 @@ fn sweep_laws(seed: u64, ty: &Ty) -> usize {
 }
 
 #[test]
-fn sweep_laws_spec_sync_7() {
+fn sweeps_keep_their_laws() {
     let reg = || Box::new(Ty::Register);
     let pair = || Ty::Struct([(1, Ty::Register), (2, Ty::Text)].into_iter().collect());
     let types = [
@@ -1092,7 +1092,7 @@ fn sweep_laws_spec_sync_7() {
 /// forged copy of Y's write under "b"; each names one key, their join sits Y's write under "b"
 /// and the creation under "a", and the joining node's own snapshot carries both and decodes.
 #[test]
-fn one_dot_under_two_keys_by_join_spec_5_6() {
+fn one_dot_under_two_keys_by_join() {
     use crate::fragment::{Eid, Entry, Map, Meta, RegWrite, Register};
     use crate::stamp::Stamp;
     use std::collections::BTreeMap;

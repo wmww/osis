@@ -11,7 +11,7 @@ const EXAMPLE: &str = include_str!("../example.osis");
 
 
 #[test]
-fn core_schema_parses_spec_data_model_9() {
+fn core_schema_parses() {
     let s = core_schema();
     parse(CORE.file(), CORE.source()).unwrap();
     assert!(s.declares_core());
@@ -32,7 +32,7 @@ fn core_schema_parses_spec_data_model_9() {
 }
 
 #[test]
-fn example_schema_parses_items_spec_data_model_2() {
+fn example_schema_parses_items() {
     let s = parse("example.osis", EXAMPLE).unwrap();
     assert_eq!(s.revision, 4);
     assert_eq!(s.doc.as_deref(), Some("Test fixture, not a real schema: covers the DSL's features for osis-schema's own tests."));
@@ -55,7 +55,7 @@ fn example_schema_parses_items_spec_data_model_2() {
 }
 
 #[test]
-fn encoding_per_type_spec_crdt_3_1() {
+fn encoding_per_type() {
     let s = parse("example.osis", EXAMPLE).unwrap();
     let enc = |src: &str| {
         let s2 = app(&format!("type x = {src};")).unwrap();
@@ -142,7 +142,7 @@ fn errors_carry_line_and_column() {
 }
 
 #[test]
-fn validation_rules_spec_data_model_3() {
+fn validation_rules() {
     for (src, needle) in [
         ("type x = set<counter<int>>;", "not allowed in set elements"),
         ("type x = map<text, int>;", "not allowed in set elements"),
@@ -308,7 +308,7 @@ fn field_and_case_syntax() {
 }
 
 #[test]
-fn markers_not_part_of_name_spec_data_model_2() {
+fn markers_not_part_of_name() {
     for (a, b) in [("x:a.0", "x:a+.0"), ("x:a.0", "x:a^.0"), ("x:a+.0", "x:a+~0"), ("x:a^.0", "x:a+^.0"), (":AAAAAAAAAAAAAAAAAAAA:x:a.0", ":AAAAAAAAAAAAAAAAAAAA:x:a+~0")] {
         let kw = |k: &str| {
             let m = osis_base::Ak::markers_of(k);
@@ -357,7 +357,7 @@ proptest::proptest! {
 // round trips them; the default is
 // `admin`, which is unnamed.
 #[test]
-fn purge_classes_spec_commits_5() {
+fn purge_classes() {
     for by in [PurgeBy::Admin, PurgeBy::AuthorOrAdmin, PurgeBy::Writer] {
         let src = match by {
             PurgeBy::Admin => "revision 1; aspect x:a.0: int;".to_string(),

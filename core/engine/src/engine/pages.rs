@@ -2230,7 +2230,7 @@ mod tests {
     // index rows of a removed key's entry go (shredded) when the bodies holding it are dropped;
     // the other keys' rows stay; rows are keyed hashes (another salt finds nothing).
     #[test]
-    fn dropped_body_unindexed_spec_commits_5() {
+    fn dropped_body_unindexed() {
         let (mut store, mut rng) = store();
         let (tid, ak) = (Tid::from_bytes([5; 15]), osis_base::Ak::new("app:keys.0").unwrap());
         let node = sess(1);
@@ -2265,7 +2265,7 @@ mod tests {
     // (source 2), dot (3, 1) records under keys 1 and 250 (a forged copy), each key's first record
     // on an early page: key-erased removals of key 0's first record and of dot (3, 1).
     #[test]
-    fn map_join_loads_its_reach_spec_crdt_5_6() {
+    fn map_join_loads_its_reach() {
         let (mut store, mut rng) = store();
         let (tid, ak) = (Tid::from_bytes([7; 15]), osis_base::Ak::new("app:map.0").unwrap());
         let ts = |n: u64| Ts::from_u64(n << 16).unwrap();
@@ -2309,7 +2309,7 @@ mod tests {
     // a paged set's value index finds a value's elements, a link by its hash alone; the rows of
     // a removed value go with the bodies holding it.
     #[test]
-    fn set_value_index_spec_crdt_5_5() {
+    fn set_value_index() {
         let (mut store, mut rng) = store();
         let (tid, ak) = (Tid::from_bytes([6; 15]), osis_base::Ak::new("app:set.0").unwrap());
         let node = sess(1);
@@ -2356,7 +2356,7 @@ mod tests {
     // over the whole state, for floats, links (alone and nested), enums, empty values, with a
     // concurrent writer's elements joined in.
     #[test]
-    fn set_index_differential_spec_crdt_5_5() {
+    fn set_index_differential() {
         use osis_base::Float;
         let (mut store, mut rng) = store();
         let (tid, ak) = (Tid::from_bytes([3; 15]), osis_base::Ak::new("app:s.0").unwrap());
@@ -2530,7 +2530,7 @@ mod tests {
     // (`op_paths`, `ensure_path` not below), each writes what it writes over the whole state, at
     // the root, at an entry holding a paged collection, at a paged map's key and at a plain key.
     #[test]
-    fn whole_position_writes_read_no_page_below_spec_crdt_8() {
+    fn whole_position_writes_read_no_page_below() {
         let (mut store, mut rng) = store();
         let (tid, ak) = (Tid::from_bytes([4; 15]), osis_base::Ak::new("app:whole.0").unwrap());
         let node = sess(1);
@@ -2654,21 +2654,21 @@ mod tests {
     // whole, and a read by index in a fresh session loads a few pages and reads what the whole
     // state reads.
     #[test]
-    fn seq_placement_differential_text_spec_crdt_6() {
+    fn seq_placement_differential_text() {
         seq_placement_run(true, 3_000);
     }
 
-    // spec/crdt.md §5.7, §6, §8: as `seq_placement_differential_text_spec_crdt_6`, for a list.
+    // spec/crdt.md §5.7, §6, §8: as `seq_placement_differential_text`, for a list.
     #[test]
-    fn seq_placement_differential_list_spec_crdt_6() {
+    fn seq_placement_differential_list() {
         seq_placement_run(false, 1_000);
     }
 
     // spec/crdt.md §4.2, §5.7 (`replace`: the old records go), §6, §8: as
-    // `seq_placement_differential_text_spec_crdt_6` over a text replaced before the edits, with
+    // `seq_placement_differential_text` over a text replaced before the edits, with
     // long received inserts (strips of them leave runs that span pages).
     #[test]
-    fn seq_placement_differential_after_reset_spec_crdt_6() {
+    fn seq_placement_differential_after_reset() {
         seq_placement_run_with(true, 3_000, true);
     }
 
@@ -2982,7 +2982,7 @@ mod tests {
     // blocks split as they grow. 48 steps built on purpose: each kind of op at spread positions, a
     // received delta every third step, two ops every fourth.
     #[test]
-    fn seq_cold_edits_keep_placement_spec_crdt_6_1() {
+    fn seq_cold_edits_keep_placement() {
         // the kinds in turn, every op kind in each run of 12
         const KINDS: [u64; 12] = [0, 3, 4, 6, 2, 3, 6, 5, 1, 3, 6, 4];
         let mut ops = 0u64;
@@ -3081,7 +3081,7 @@ mod tests {
     // in the text, each dry run stopping at its first miss, so it takes many dry runs of little
     // work each; the join follows the stored placement and keeps it.
     #[test]
-    fn seq_received_move_and_insert_keeps_placement_spec_crdt_6_1() {
+    fn seq_received_move_and_insert_keeps_placement() {
         let (mut store, mut rng) = store();
         let mut txn = store.transaction(&mut rng).unwrap();
         let (mut st, _) = text();
@@ -3096,7 +3096,7 @@ mod tests {
     // (and where the new elements go) is loaded before the first run, so one run writes what the
     // whole state gives, through the stored placement, which the join keeps.
     #[test]
-    fn seq_insert_and_move_loaded_ahead_spec_crdt_6_1() {
+    fn seq_insert_and_move_loaded_ahead() {
         let (mut store, mut rng) = store();
         let mut txn = store.transaction(&mut rng).unwrap();
         let (mut st, ctr) = text();
@@ -3112,7 +3112,7 @@ mod tests {
     // each repeating every placement before it: within the runs' budget, the join keeps the
     // placement and the commit writes what it writes on the whole state.
     #[test]
-    fn seq_far_apart_misses_found_together_spec_crdt_6_1() {
+    fn seq_far_apart_misses_found_together() {
         let (mut store, mut rng) = store();
         let mut txn = store.transaction(&mut rng).unwrap();
         let (mut st, ctr) = text();
@@ -3176,7 +3176,7 @@ mod tests {
     // every op reads by index, and where its new elements go, is taken back to the stored
     // sequence and loaded before the first run: one run, the delta the whole state gives.
     #[test]
-    fn seq_far_apart_ops_of_one_commit_spec_crdt_6_1() {
+    fn seq_far_apart_ops_of_one_commit() {
         let (mut store, mut rng) = store();
         let mut txn = store.transaction(&mut rng).unwrap();
         let (mut st, ctr) = text();
@@ -3201,7 +3201,7 @@ mod tests {
     // only where a row already starts, many times: each cut costs the rows it looks at, not a
     // walk of the blocks, so the join follows the stored placement and keeps it.
     #[test]
-    fn seq_cuts_where_rows_start_keep_placement_spec_crdt_6_1() {
+    fn seq_cuts_where_rows_start_keep_placement() {
         let (mut store, mut rng) = store();
         let mut txn = store.transaction(&mut rng).unwrap();
         let (mut st, ctr) = text();
@@ -3225,7 +3225,7 @@ mod tests {
     // costs the rows it looks at, within a whole pass's budget: the join follows the stored
     // placement and keeps it.
     #[test]
-    fn seq_concurrent_delete_cutting_a_range_keeps_placement_spec_crdt_6_1() {
+    fn seq_concurrent_delete_cutting_a_range_keeps_placement() {
         let (mut store, mut rng) = store();
         let mut txn = store.transaction(&mut rng).unwrap();
         let (mut st, ctr) = text();
@@ -3248,9 +3248,9 @@ mod tests {
     // fewest steps failing with its failure's own check (`seq_cold_seed`).
     #[test]
     #[ignore = "property"]
-    fn seq_cold_edits_keep_placement_plain_spec_crdt_6_1() {
+    fn seq_cold_edits_keep_placement_plain() {
         use osis_base::testenv::{Seeds, large, reach_floor};
-        let name = "engine::pages::tests::seq_cold_edits_keep_placement_plain_spec_crdt_6_1";
+        let name = "engine::pages::tests::seq_cold_edits_keep_placement_plain";
         let seeds = Seeds::from_env("OSIS_SEQ_COLD_START", "OSIS_SEQ_COLD_SEEDS", large(0..20));
         let replay = |s: u64| format!("OSIS_SEQ_COLD_START={s} OSIS_SEQ_COLD_SEEDS=1 cargo test -p osis-engine --lib -- --ignored --exact {name}");
         let tallies = seeds.run(name, replay, |seed| seq_cold_seed(seed, &replay(seed)));
@@ -3441,7 +3441,7 @@ mod tests {
     // stored placement, not the list: what it reads and writes equals the whole state's, and the
     // placement is kept.
     #[test]
-    fn seq_index_segment_on_pages_spec_crdt_5_7() {
+    fn seq_index_segment_on_pages() {
         let (mut store, mut rng) = store();
         let (tid, ak) = text_at();
         let node = sess(1);
@@ -3509,7 +3509,7 @@ mod tests {
     // one pass of follow work at most, then the placement is dropped (laid out anew on the next
     // read) or followed, and either way is never wrong.
     #[test]
-    fn seq_whole_session_and_hostile_delta_spec_crdt_6_2() {
+    fn seq_whole_session_and_hostile_delta() {
         let (mut store, mut rng) = store();
         let (tid, ak) = text_at();
         let me = sess(1);
@@ -3596,7 +3596,7 @@ mod tests {
     // sequence's stored placement is rebuildable: a damaged or missing summary or block row reads as damaged, and laid out anew
     // from the whole sequence it reads by index again.
     #[test]
-    fn seq_placement_rebuilt_spec_crdt_6() {
+    fn seq_placement_rebuilt() {
         let (mut store, mut rng) = store();
         let (tid, ak) = (Tid::from_bytes([8; 15]), osis_base::Ak::new("app:seq.0").unwrap());
         let mut w = Writer::new(Ts::from_u64(1 << 16).unwrap(), sess(1), 1);
@@ -3645,7 +3645,7 @@ mod tests {
     // keeps the state exact, and the next read by index reads the whole pass's order (laid out
     // anew if needed).
     #[test]
-    fn seq_placement_damaged_rows_spec_crdt_6() {
+    fn seq_placement_damaged_rows() {
         let (mut store, mut rng) = store();
         let (tid, ak) = (Tid::from_bytes([7; 15]), osis_base::Ak::new("app:seq.0").unwrap());
         let me = sess(1);
