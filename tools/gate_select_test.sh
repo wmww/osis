@@ -65,6 +65,10 @@ case_ "new comment-only file" "core=1 gui=0 unify=0 select=diff" "echo '// x' > 
 case_ "comment and a manifest" "core=1 gui=0 unify=1 select=diff" "echo '// x' >> core/osis/a.rs; echo x >> Cargo.toml"
 case_ "doc comment, no cargo metadata" "core=1 gui=0 unify=0 select=diff" "echo '/// x' >> core/osis/a.rs"
 case_ "gate itself" "core=1 gui=0 unify=0 select=diff tooling=1" "echo '#' >> tools/gate.sh"
+# the tools' own files take the docs steps; a list goes by its lines (tools/test_select.py)
+case_ "a tool of its own" "core=docs gui=0 unify=0 select=none tooling=1" "echo x > tools/policy.py; echo x > tools/heavy_test.py"
+case_ "a list" "core=1 gui=0 unify=0 select=diff tooling=1" "echo x > tools/known_failures.txt"
+case_ "a tool and notes" "core=docs gui=0 unify=0 select=none tooling=1" "echo x > tools/policy.py; echo x >> notes/n.md"
 case_ "kit and core" "core=1 gui=1 unify=0 select=diff" "echo x >> libs/kit/src/a.rs; echo x >> core/osis/a.rs"
 case_ "core deleted" "core=1 gui=0 unify=0 select=diff" "git rm -q core/osis/a.rs"
 case_ "kit, core and a manifest: not everything" "core=1 gui=1 unify=1 select=diff" "echo x >> libs/kit/src/a.rs; echo x >> Cargo.toml"

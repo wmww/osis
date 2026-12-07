@@ -16,8 +16,12 @@ measured by the gate.
 The set: the crates the paths touch and their dependents (the Cargo graph): each one's default tests
 (the GUI's, `gui PKGS`, before the hold) and its property tests at small size, and every sim
 scenario if osis-sim is one of those; `--all` selects every crate. A path outside every crate
-selects every crate (WHOLE: the workspace's build config, tools/, schema/, anything unclassified)
-unless OUTSIDE names it as read by no test. A file in PINNED (run-time data whose meaning an
+selects every crate (WHOLE: the workspace's build config, the gate's runners, schema/, anything
+unclassified) unless OUTSIDE names it as read by no test. No test reads tools/: of it only the
+runners (the files the gate's test stages execute) select every crate; a line changed in a list
+(LISTS: tools/known_failures.txt, tools/test_cost.txt) selects the crate it names (a `sim-sweep:`
+line osis-sim) alone, every test of it (under `--paths`, with no diff to read, every crate); any
+other file selects nothing (the gate runs the tools' own tests). A file in PINNED (run-time data whose meaning an
 instant check fixes) selects nothing, nor in a diff does a .toml file whose changed lines are all
 blank or comments (gate_paths.toml_quiet).
 A dependent is reached through normal and build edges; a dev (or cfg(fuzzing)) edge selects that
@@ -58,9 +62,11 @@ XOR_SEEDS = ("OSIS_CRDT_SEED", "OSIS_PERM_SEED")
 # Paths outside every crate that select every crate, and why: what every test is built or run with.
 WHOLE = (
     (("Cargo.toml", "Cargo.lock", ".cargo/", "rust-toolchain"), "workspace build config"),
-    (("tools/",), "the gate's own runners and lists"),
     (("schema/",), "the schemas the crates build from"),
 )
+# The gate's runners (each selects every crate) and its lists (gate_paths: RUNNERS, LISTS).
+RUNNERS, LISTS = gate_paths.RUNNERS, gate_paths.LISTS
+
 # Paths outside every crate that no test reads, with what covers them instead. Anything else outside
 # a crate selects every crate. A Rust line reading spec/, notes/ or issues/ (gate_paths.readers) makes
 # those every crate too.
@@ -71,6 +77,7 @@ OUTSIDE = (
     ("clippy.toml", "the gate's lints"), ("deny.toml", "the gate's cargo deny"),
     ("README.md", "no code reads it"), ("AGENTS.md", "no code reads it"), ("CLAUDE.md", "no code reads it"),
     ("LICENSE", "no code reads it"), (".gitignore", "no code reads it"), (".gitattributes", "the tools' own tests"),
+    ("tools/", "the tools' own tests"),
     (".claude/", "agent settings"),
 )
 READ = ("spec/", "notes/", "issues/")
@@ -111,11 +118,22 @@ def metadata():
 
 def changed(base):
     """The paths changed from base (default: the merge base with origin/main) to the working tree,
-    and {path: why it selects nothing} of the .toml ones changed in comments or blank lines only."""
+    {path: why it selects nothing} of the .toml ones changed in comments or blank lines only, and
+    the crates the changed lines of LISTS name."""
     if base is None:
         base = run("git", "merge-base", "HEAD", "refs/remotes/origin/main").strip()
     paths = sorted(gate_paths.changed(base, None))
-    return paths, {p: "TOML comments or blank lines only" for p in gate_paths.toml_quiet(base, None, paths)}
+    return paths, {p: "TOML comments or blank lines only" for p in gate_paths.toml_quiet(base, None, paths)}, listed_crates(base, [p for p in paths if p in LISTS])
+
+
+def listed_crates(base, lists):
+    """The crates the lines of `lists` changed from base to the working tree name (LISTS)."""
+    crates = set()
+    for f in lists:
+        for line in run("git", "diff", "--no-ext-diff", "--unified=0", base, "--", f).split("\n"):
+            if line[:1] in "+-" and not line.startswith(("+++", "---")) and (word := line[1:].split()[:1]) and not word[0].startswith("#"):
+                crates.add("osis-sim" if word[0].startswith("sim-sweep:") else word[0].partition("/")[0])
+    return crates
 
 
 def owner(path, dirs):
@@ -124,15 +142,21 @@ def owner(path, dirs):
     return max(found)[1] if found else None
 
 
-def classify(paths, dirs):
+def classify(paths, dirs, lists=None):
     """(crates touched, why every crate is or None, {path: why it selects nothing}, {crate: the target
     directories of its test-only files}). A crate whose every touched file is test-only code
-    (`test_only`) is in the last only."""
+    (`test_only`) is in the last only. `lists`: whether the changed lines of LISTS were read (else
+    a list selects every crate)."""
     touched, whole, nothing, local = set(), None, {}, {}
     for p in paths:
         c = owner(p, dirs)
         pinned = next((why for f, why in PINNED if p == f), None)
-        if pinned:
+        if p in LISTS:
+            if lists:
+                pass
+            else:
+                whole = whole or f"{p}: a list, its changed lines unread"
+        elif pinned:
             nothing[p] = pinned
         elif c:
             t = test_only(p, dirs[c])
@@ -140,7 +164,7 @@ def classify(paths, dirs):
                 local.setdefault(c, set()).add(t)
             else:
                 touched.add(c)
-        elif w := next((why for prefixes, why in WHOLE if p.startswith(prefixes)), None):
+        elif w := next((why for prefixes, why in WHOLE if p.startswith(prefixes)), None) or (p in RUNNERS and "the gate's runners"):
             whole = whole or f"{p}: {w}"
         elif (o := next((why for prefix, why in OUTSIDE if p.startswith(prefix)), None)) and not (p.startswith(READ) and gate_paths.readers()):
             nothing[p] = o
@@ -393,17 +417,20 @@ def main():
             sys.exit(__doc__)
     os.chdir(run("git", "rev-parse", "--show-toplevel").strip())
     given = paths is not None
-    quiet = {}
+    quiet, named = {}, None
     if paths is None:
-        paths, quiet = ([], {}) if every else changed(base)
+        paths, quiet, named = ([], {}, None) if every else changed(base)
     if offset is None:
         offset = random.randrange(10**12)
 
     dirs, users, defaults = metadata()
-    touched, whole, nothing, local = classify([p for p in paths if p not in quiet], dirs)
+    touched, whole, nothing, local = classify([p for p in paths if p not in quiet], dirs, named is not None)
     nothing.update(quiet)
     whole = "--all" if every else whole
     selected = dict.fromkeys(dirs) if whole else closure(touched, users)
+    # a crate a list's line names: its every test, nothing it reaches
+    for c in sorted((named or set()) & set(dirs)):
+        selected[c] = None
     local = {} if whole else {c: t for c, t in local.items() if selected.get(c, 0) is not None}
     props, others, unread = properties(selected, dirs, local)
     sim = "osis-sim" in selected
@@ -449,6 +476,8 @@ def main():
     print(f"paths: {'every crate (--all)' if every else len(paths)}")
     for p, why in sorted(nothing.items()):
         print(f"  selects nothing: {p} ({why})")
+    if named:
+        print(f"crates named by changed list lines (every test of each, nothing it reaches): {', '.join(sorted(named))}")
     print(f"crates touched: {', '.join(sorted(touched | set(local))) or 'none'}{f' (every crate: {whole})' if whole and not every else ''}")
     # more than half: the graph says so, and trimming it by hand would hide a real dependent
     note = " (nearly everything: expected for a crate this far down the graph)" if not whole and len(chosen) * 2 > len(dirs) else ""

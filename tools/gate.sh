@@ -237,7 +237,7 @@ instant() {
 if [ -n "$tooling" ]; then limited gate.checks instant; fi
 if [ "$core" = docs ]; then
   if [ -n "$gui" ]; then gui_only "docs and GUI change"; fi
-  passed 0 ", docs-only change: builds, tests, lints and deny skipped"
+  passed 0 ", docs or tools-own change: builds, tests, lints and deny skipped"
   exit 0
 fi
 # comments only: no test reads one; clippy catches a comment that broke the code, the doctests a

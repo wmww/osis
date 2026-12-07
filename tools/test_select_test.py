@@ -175,10 +175,13 @@ t = out("--paths", "Cargo.lock")
 check("workspace config", t, "crates selected: 10 of 10", "every crate: Cargo.lock: workspace build config", "every crate", "leaf_large", "model_large", "not read: core/leaf/src/lib.rs:5")
 
 # outside every crate: every crate, unless known to be read by no test
-for f, why in (("tools/x.sh", "the gate's own runners"), ("schema/orphan.osis", "the schemas"), ("schema/README.md", "the schemas"), ("weird.txt", "outside every crate")):
+for f, why in (("tools/prop_run.py", "the gate's runners"), ("schema/orphan.osis", "the schemas"), ("schema/README.md", "the schemas"), ("weird.txt", "outside every crate")):
     check(f"every crate: {f}", out("--paths", f), f"(every crate: {f}: {why}", "crates selected: 10 of 10", "GUI tests: osis-app")
-t = out("--paths", "core/test/tla/x.tla", "core/test/fuzz/x.rs", "clippy.toml", "README.md")
-check("outside any crate, read by no test", t, "(core/test/tla/run.sh", "core/test/fuzz/x.rs (the gate's fuzz check)", "clippy.toml (the gate's lints)", "README.md (no code reads it)", "nothing to run")
+t = out("--paths", "core/test/tla/x.tla", "core/test/fuzz/x.rs", "clippy.toml", "README.md", "tools/x.sh", "tools/heavy_test.py")
+check("outside any crate, read by no test", t, "(core/test/tla/run.sh", "core/test/fuzz/x.rs (the gate's fuzz check)", "clippy.toml (the gate's lints)", "README.md (no code reads it)",
+      "tools/x.sh (the tools' own tests)", "tools/heavy_test.py (the tools' own tests)", "nothing to run")
+# a list with no diff to read: every crate
+check("a list under --paths", out("--paths", "tools/known_failures.txt"), "(every crate: tools/known_failures.txt: a list, its changed lines unread", "crates selected: 10 of 10")
 # a source reading notes/: a notes path selects every crate
 write("core/leaf/src/r.rs", 'const S: &str = include_str!("../../../notes/a.md");\n')
 git("add", "-A")
@@ -206,6 +209,19 @@ with open("core/mid/Cargo.toml", "a") as f:
     f.write("[features]\n")
 check("a manifest change", out(), "crates touched: osis-leaf, osis-mid, osis-top")
 git("checkout", "--", "Cargo.toml", "core/mid/Cargo.toml")
+# a list's changed lines (added or removed, comments not) select the crates they name alone, every
+# test of each (osis-leaf's dependents not); a `sim-sweep:` line osis-sim
+os.remove("core/top/new.rs")
+write("core/leaf/src/lib.rs", PROP.format("leaf_large"))
+write("tools/known_failures.txt", "# a comment naming osis-top/x\nosis-mid/m::gone 1 issues/i.md p\n")
+write("tools/test_cost.txt", "osis-mid/it 5\n")
+git("add", "-A")
+git("commit", "-qm", "lists")
+git("branch", "-f", "main")
+write("tools/known_failures.txt", "# another comment naming osis-top/y\nosis-leaf/leaf_large 1 issues/i.md p\nsim-sweep:two_nodes 9 issues/i.md p\n")
+check("list lines", out(), "crates named by changed list lines (every test of each, nothing it reaches): osis-leaf, osis-mid, osis-sim", "crates selected: 3 of 10", "leaf_large",
+      absent=["every crate", "osis-top", "osis-app"])
+git("checkout", "--", "tools/known_failures.txt")
 
 # --emit FILE: the gate's `build`, `check` and `run` lines appended to FILE, builds first, with the same
 # packages and offset; the report still printed

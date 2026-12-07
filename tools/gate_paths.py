@@ -10,7 +10,7 @@ left out first (`toml_quiet`); a diff of only such files is `core=docs`.
 gui=1: a path under libs/kit/ or app/. unify=1: a Cargo.toml, Cargo.lock or .cargo/ path.
 tooling=1: a path under tools/, .gitattributes, notes/time-limits.md or core/test/tla/run.sh (the tools' own tests run).
 core: '' when every path is the GUI's; `docs` when the rest is Markdown under spec/, notes/ or
-issues/; `comments` when the rest is that Markdown and .rs files whose every changed line, removed
+issues/ or the tools' own files (`tools_own`: under tools/, neither a runner nor a list); `comments` when the rest is that Markdown and .rs files whose every changed line, removed
 or added, is a whole-line `//` comment (below); else 1. Under docs or comments, a Rust line that
 reads or includes a file under spec/, notes/ or issues/ (a one-line call `git grep` finds) makes
 core 1 and is named on stderr.
@@ -40,6 +40,18 @@ from rustsrc import lex, sanitize
 
 GUI = ("libs/kit/", "app/")
 DOCS = re.compile(r"(spec|notes|issues)/.*\.md")
+# No test reads tools/: the gate's runners (the files its test stages execute) take the full gate,
+# as do the lists it judges runs by (test_select.py: a changed line selects the crate it names);
+# any other file there is the tools' own (`tooling`), a docs path to the steps.
+RUNNERS = tuple(f"tools/{f}" for f in ("gate.sh", "test_select.py", "gate_paths.py", "rustsrc.py", "targets.py", "test_watch.py", "prop_run.py",
+                                       "test_count.sh", "icount", "icount.c", "cargo_env.sh", "gate_failures.py", "gate_base.py", "bin-at",
+                                       "src-at", "heavy", "limits.py", "baseunit.c"))
+LISTS = ("tools/known_failures.txt", "tools/test_cost.txt")
+
+
+def tools_own(p):
+    """Whether `p` is a tools/ file the gate's test stages neither run nor read."""
+    return p.startswith("tools/") and p not in RUNNERS and p not in LISTS
 # what the tools' own tests read: the tools, the union lists' attributes, the time-limit tables
 TOOLING = re.compile(r"tools/|\.gitattributes$|notes/time-limits\.md$|core/test/tla/run\.sh$")
 UNIFY = re.compile(r"(.*/)?Cargo\.toml|Cargo\.lock|\.cargo/.*", re.S)
@@ -276,7 +288,7 @@ def classify(base, rev=None, verbose=False):
     res = dict(core="1" if rest else "", gui="1" if len(rest) < len(paths) else "",
                unify="1" if any(UNIFY.fullmatch(p) for p in paths) else "", doc="",
                tooling="1" if any(TOOLING.match(p) for p in paths) else "")
-    rs = [p for p in rest if not DOCS.fullmatch(p)]
+    rs = [p for p in rest if not DOCS.fullmatch(p) and not tools_own(p)]
     if not rest or any(not p.endswith(".rs") for p in rs):
         return res
     why, crates = [], []
