@@ -15,3 +15,4 @@ osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=11232036507,OSIS_SYNC_SEEDS=1 issues/differential-classes.md paired by node \d+, holds no role on its account at quiet
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=953623020577,OSIS_SYNC_SEEDS=1 issues/differential-classes.md must-hold bodies a caught-up reader lacks at quiet
 osis-sync/deposits::a_store_on_a_fork_is_moved_past_its_removal - issues/fork-removal-unserved.md removed, node 1 holds nothing of S
+osis-engine/engine::pages::tests::seq_cold_edits_keep_placement_plain rate:OSIS_SEQ_COLD_START=947323210937,OSIS_SEQ_COLD_SEEDS=1 issues/seq-cold-gives-up-off-cycle.md gave up on the pages off a broken cycle
