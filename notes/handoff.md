@@ -3,6 +3,7 @@
 
 ## In flight
 - `davit-mutate-tools`: mutate.py per-binary timeout, plant generator in tools/, heavy lock over-limit holders (complaint davit-untested2).
+- `davit-untested3`: untested-rules sweep 3 (rest of crdt and transport, memo, perm survivors, store pager).
 - `davit-resources`: design for a node-wide resource budget (issues/resource-limits.md) → notes/resource-budget-design.md. The fork proposal (notes/forks-principle.md) is with Tess; pieces 3+ wait on her go.
 - `davit-move-kept`: move to kept unread logs, and Lost access drops secrets only after (issues/move-to-kept-logs-nothing.md).
 
