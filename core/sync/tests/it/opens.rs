@@ -2415,6 +2415,43 @@ fn first_contact_names_the_smaller_set() {
     assert_eq!((small, large), (10, 10));
 }
 
+// spec/sync-streams.md §1 (Stall: the peer owes its list of a round it lists): each page of a
+// long list, within the peer's size, is an answer, so a list longer than the stall clock's byte
+// bound for other frames still moves it page by page; the list's end ends what is owed. Fails
+// with only the list's end counting (an honest lister of many units on a slow link is closed
+// mid-list, and lists again from the start at the next connection).
+#[test]
+fn each_page_of_a_list_owed_is_an_answer() {
+    let n = osis_proto::limits::MAX_UNITS as u32 + 1;
+    let (mut a, mut b) = (Side::new(1), Side::new(2));
+    holds_under_p(&mut a, 0..n + 1);
+    holds_under_p(&mut b, 0..n);
+    a.settle();
+    b.settle();
+    let mut p = Pair::new(a, b, account(1), account(2));
+    let mut owed = Vec::new();
+    loop {
+        let (fa, fb) = (p.a.sent(), p.b.sent());
+        if fa.is_empty() && fb.is_empty() {
+            break;
+        }
+        for (_, m) in fa {
+            p.b.take(p.cb, incoming(m));
+        }
+        for (_, m) in fb {
+            let list = matches!(m, Msg::Units { kind: osis_proto::UnitsKind::List, .. });
+            if list && owed.is_empty() {
+                owed.push(p.a.opens.owed(p.ca));
+            }
+            p.a.take(p.ca, incoming(m));
+            if list {
+                owed.push(p.a.opens.owed(p.ca));
+            }
+        }
+    }
+    assert!(matches!(owed[..], [Some(before), Some(first), None] if before != first), "b lists in two pages, the first an answer, the last ending what is owed: {owed:?}");
+}
+
 /// Two sides holding `n` units under P met and parted; then `a` comes to hold `k` more units,
 /// `b` too, and `b` drops none. The units named and the units listed at the reconnect.
 fn reconnect_after(n: u32, k: u32) -> (usize, u64) {

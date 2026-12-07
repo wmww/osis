@@ -439,18 +439,13 @@ fn pushes_wait_for_room() {
 // spec/sync-streams.md §1 (Stall): the oldest request out closes the connection `STALL_TIMEOUT_MS`
 // after it last moved; it moves when sent with none other out, when the transport takes its frame
 // whole, when bytes of a reply to it arrive (a partial frame too), and when the one before it is
-// answered; a reply to another request moves nothing.
+// answered.
 #[test]
 fn stall_clock() {
     let mut p = quiet_pair();
     let stall = |at: u64| Some(Mono(T0.0 + at + STALL_TIMEOUT_MS));
     let a = p.ds.request(To::Streams, pull(SMALL_REPLY as u64));
-    let b = p.ds.request(To::Deposits, Msg::Ping { id: 0, wall_ms: 0 });
     assert_eq!(p.ds.deadline(), stall(0), "sent with none other out");
-    p.d.now = Time(T0.0 + 10);
-    let ins = p.ds.receive(&frame(&Msg::Pong { id: b, wall_ms: 0 }), &mut p.d.cx()).expect("kept");
-    assert_eq!(ins.len(), 1);
-    assert_eq!(p.ds.deadline(), stall(0), "a reply to another request moves nothing");
     p.ds.taken(u64::MAX, Mono(T0.0 + 20));
     assert_eq!(p.ds.deadline(), stall(20), "the transport took its frame");
     p.ds.taken(u64::MAX, Mono(T0.0 + 25));
@@ -568,11 +563,11 @@ fn peer_that_reads_nothing_closes() {
     assert!(ls.receive(&ping, &mut l.cx()).is_ok(), "32 MiB unwritten: kept");
 }
 
-// spec/sync-streams.md §1 (Stall): other bytes received (pushes, the peer's requests) move the
-// stall clock too, within their bound. A frame trickled byte by byte moves it only when it
-// is a reply to the oldest request out: the partial bytes of a push, or of a reply to another
-// request, move nothing (a push counts once its frame is whole); and other bytes stop moving it
-// past their bound, until it moves by its own events again.
+// spec/sync-streams.md §1 (Stall): other bytes received (pushes, the peer's requests, replies to
+// other requests; partial frames too) or taken by the transport move the stall clock too, within
+// their bound; past it they stop moving it, until it moves by its own events again. An honest
+// peer's answer may come behind as much (fails with partial frames, replies to other requests or
+// bytes taken moving nothing: a slow link closes with the answer on its way).
 #[test]
 fn trickled_and_other_bytes() {
     let mut p = quiet_pair();
@@ -580,6 +575,7 @@ fn trickled_and_other_bytes() {
     let a = p.ds.request(To::Streams, pull(SMALL_REPLY as u64));
     let b = p.ds.request(To::Deposits, Msg::Ping { id: 0, wall_ms: 0 });
     p.ds.take_bytes();
+    p.ds.taken(u64::MAX, Mono(T0.0));
     assert_eq!(p.ds.deadline(), stall(0));
     // one byte a millisecond
     let trickle = |p: &mut Pair, bytes: &[u8]| {
@@ -590,12 +586,17 @@ fn trickled_and_other_bytes() {
         p.d.now.0 - T0.0
     };
     let push = frame(&Msg::HeadMoved { unit_tid: osis_base::Tid::from_bytes([3; 15]) });
-    trickle(&mut p, &push[..push.len() - 1]);
-    assert_eq!(p.ds.deadline(), stall(0), "a push's partial bytes move nothing");
-    let moved = trickle(&mut p, &push[push.len() - 1..]);
-    assert_eq!(p.ds.deadline(), stall(moved), "a whole push does");
-    trickle(&mut p, &frame(&Msg::Pong { id: b, wall_ms: 0 }));
-    assert_eq!(p.ds.deadline(), stall(moved), "nor does a reply to another request, partial or whole");
+    let moved = trickle(&mut p, &push[..push.len() - 1]);
+    assert_eq!(p.ds.deadline(), stall(moved), "a push's partial bytes");
+    trickle(&mut p, &push[push.len() - 1..]);
+    let pong = frame(&Msg::Pong { id: b, wall_ms: 0 });
+    let moved = trickle(&mut p, &pong[..3]);
+    assert_eq!(p.ds.deadline(), stall(moved), "a reply to another request");
+    trickle(&mut p, &pong[3..]);
+    p.d.now = Time(T0.0 + 500);
+    p.ds.push(Msg::HeadMoved { unit_tid: osis_base::Tid::from_bytes([3; 15]) });
+    p.ds.taken(u64::MAX, Mono(T0.0 + 500));
+    assert_eq!(p.ds.deadline(), stall(500), "bytes taken");
     // other bytes past `WINDOW + 2 × (MAX_MESSAGE + 4) + WINDOW + 2 × MAX_MESSAGE + 4` (about 68 MiB)
     let big = frame(&big_push(8_000_000));
     let mut moves = 0;
@@ -813,4 +814,10 @@ fn owed_answers_join_the_stall_clock() {
     assert_eq!(p.ds.deadline(), stall(20), "its oldest answered");
     p.ds.owe(Owes::Statements, None);
     assert_eq!(p.ds.deadline(), None, "nothing owed");
+    // the peer's answer may come behind its replies to later requests: their bytes move it
+    p.ds.owe(Owes::Statements, Some(2));
+    let b = p.ds.request(To::Streams, pull(SMALL_REPLY as u64));
+    p.d.now = Time(T0.0 + 30);
+    p.ds.receive(&frame(&pull_reply(b))[..6], &mut p.d.cx()).expect("kept");
+    assert_eq!(p.ds.deadline(), stall(30), "a later request's reply arriving");
 }

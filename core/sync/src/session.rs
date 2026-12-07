@@ -47,8 +47,8 @@ const CLOSING: u64 = (WINDOW + 2 * (MAX_MESSAGE + 4)) as u64;
 /// What the requests a peer receives before it answers any may come to (spec/sync-streams.md §1
 /// Unanswered requests).
 const UNANSWERED: u64 = (WINDOW + 2 * MAX_MESSAGE + 4) as u64;
-/// Other bytes received that still move the stall clock since it last moved by its own events
-/// (spec/sync-streams.md §1 Stall).
+/// Other bytes received or taken that still move the stall clock since it last moved by its own
+/// events (spec/sync-streams.md §1 Stall).
 const OTHER_BYTES: u64 = CLOSING + UNANSWERED;
 
 /// What a node holds out for every connection together (spec/sync-transport.md §5 Served
@@ -216,16 +216,6 @@ struct Sent {
     taken: bool,
 }
 
-/// How a frame received moves the stall clock (spec/sync-streams.md §1 Stall).
-enum Moves {
-    /// A reply to the oldest request out: its own event.
-    Own,
-    /// A reply to another request (or a reply dropped).
-    Nothing,
-    /// Other bytes: a push, a request, a frame that is no message.
-    Other(u64),
-}
-
 /// One connection's session.
 #[derive(Clone, Debug)]
 pub struct Session {
@@ -259,8 +249,8 @@ pub struct Session {
     ordered: VecDeque<RequestId>,
     seq: u64,
     in_flight: u64,
-    /// When the oldest answer owed last moved, and other bytes received since it last moved by
-    /// its own events.
+    /// When the oldest answer owed last moved, and other bytes received or taken since it last
+    /// moved by its own events.
     moved: Mono,
     other: u64,
     /// The peer's requests not answered yet, with their costs and frame lengths.
@@ -387,7 +377,7 @@ impl Session {
         (self.now, self.mono) = (cx.now, cx.mono);
         self.frames.push(bytes);
         let mut ins = Vec::new();
-        let (mut own, mut other) = (false, 0u64);
+        let mut own = false;
         loop {
             // a request waiting for room: read no further until it goes
             if let Some(h) = &self.held {
@@ -411,11 +401,7 @@ impl Session {
                 self.hello(&body, cx)?;
             } else {
                 self.frames_in += 1;
-                match self.frame(body, cx, &mut ins)? {
-                    Moves::Own => own = true,
-                    Moves::Nothing => {}
-                    Moves::Other(n) => other += n,
-                }
+                own |= self.frame(body, cx, &mut ins)?;
             }
         }
         // bytes of a reply to the oldest request still arriving
@@ -424,11 +410,8 @@ impl Session {
         }
         if own {
             self.moved();
-        } else if other > 0 {
-            self.other = self.other.saturating_add(other);
-            if self.other <= OTHER_BYTES {
-                self.moved = self.mono;
-            }
+        } else {
+            self.other_moved(bytes.len() as u64);
         }
         if self.unwritten() > CLOSING + self.in_flight {
             return Err(Close("the peer reads nothing"));
@@ -524,6 +507,7 @@ impl Session {
     /// `Sessions`).
     pub fn taken(&mut self, total: u64, mono: Mono) {
         self.mono = self.mono.max(mono);
+        let was = self.taken;
         if total.min(self.written) > self.taken {
             self.last_taken = self.mono;
         }
@@ -537,6 +521,8 @@ impl Session {
         if let Some(s) = sent.filter(|s| !s.taken && s.end <= taken) {
             s.taken = true;
             self.moved();
+        } else {
+            self.other_moved(taken - was);
         }
     }
 
@@ -615,6 +601,18 @@ impl Session {
         let s = Sent { seq: self.seq, end: self.written, taken: self.taken >= self.written };
         self.order.insert(s.seq, Due::Owed(by));
         self.owed.insert(by, (p, s));
+    }
+
+    /// Other bytes moved on the connection, received or taken: they move the stall clock while
+    /// within `OTHER_BYTES` since it last moved by its own events (spec/sync-streams.md §1 Stall).
+    fn other_moved(&mut self, n: u64) {
+        if n == 0 {
+            return;
+        }
+        self.other = self.other.saturating_add(n);
+        if self.other <= OTHER_BYTES {
+            self.moved = self.mono;
+        }
     }
 
     /// The oldest answer owed moved by its own events.
@@ -755,8 +753,9 @@ impl Session {
         Proven { named: Named { claims }, copies }
     }
 
-    /// One frame after Hello, and how it moves the stall clock.
-    fn frame(&mut self, body: Vec<u8>, cx: &mut Cx, ins: &mut Vec<Incoming>) -> Result<Moves, Close> {
+    /// One frame after Hello: whether it is a reply to the oldest request out, the stall clock's
+    /// own event.
+    fn frame(&mut self, body: Vec<u8>, cx: &mut Cx, ins: &mut Vec<Incoming>) -> Result<bool, Close> {
         let len = body.len() as u64 + 4;
         let m = match Msg::decode(&body) {
             Ok(m) => m,
@@ -764,15 +763,15 @@ impl Session {
                 if r.answered() {
                     self.error(if r.read { r.id } else { 0 }, r.code());
                 }
-                return Ok(Moves::Other(len));
+                return Ok(false);
             }
         };
         match m.flow() {
-            Flow::Request => self.on_request(m, len, cx, ins).map(|()| Moves::Other(len)),
-            Flow::Reply => self.on_reply(m, cx, ins).map(|oldest| if oldest { Moves::Own } else { Moves::Nothing }),
+            Flow::Request => self.on_request(m, len, cx, ins).map(|()| false),
+            Flow::Reply => self.on_reply(m, cx, ins),
             Flow::Push => {
                 ins.push(Incoming::Push(m));
-                Ok(Moves::Other(len))
+                Ok(false)
             }
         }
     }

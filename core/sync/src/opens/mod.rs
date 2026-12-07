@@ -545,8 +545,9 @@ struct Listing {
     /// once it is found, the peer's statements there are those of the round (spec/sync-opens.md
     /// §4 Listing), and any other goes.
     seen: BTreeSet<UnitName>,
-    /// The peer lists the round under way and its list has not ended: it owes it.
-    awaits_list: bool,
+    /// The peer lists the round under way and its list has not ended: it owes it. The units of
+    /// its size not listed yet: each page within them is an answer (`owed`).
+    awaits_list: Option<u64>,
 }
 
 impl Listing {
@@ -556,14 +557,14 @@ impl Listing {
         self.own = None;
         self.peer = None;
         self.found_at = None;
-        self.awaits_list = false;
+        self.awaits_list = None;
     }
 
     /// Whether the peer owes this side's round its part: its list, or its size of the round
     /// (this side's sent and not answered) where its open stands (`open`: one with none keeps
     /// only the round's number).
     fn owed(&self, open: bool) -> bool {
-        self.awaits_list || (open && self.own.is_some())
+        self.awaits_list.is_some() || (open && self.own.is_some())
     }
 }
 
@@ -2890,7 +2891,7 @@ impl Opens {
         l.own = Some(own);
         l.start = start;
         l.found_at = None;
-        l.awaits_list = false;
+        l.awaits_list = None;
         l.reached = 0;
         l.seen.clear();
         self.maybe_list(ctx, conn, p);
@@ -2908,7 +2909,7 @@ impl Opens {
         let round = l.round;
         let Some(own) = l.own.take() else { return };
         if !lists {
-            l.awaits_list = true;
+            l.awaits_list = Some(peer);
             return;
         }
         let units: Vec<(Unit, Option<SourceClass>)> = own.into_iter().map(|(s, c)| (s, Some(c))).collect();
@@ -2959,7 +2960,7 @@ impl Opens {
             return;
         }
         l.found_at = Some(l.start);
-        l.awaits_list = false;
+        l.awaits_list = None;
         if let Some(c) = self.conns.get_mut(&conn) {
             c.answered += 1;
         }
@@ -3089,7 +3090,7 @@ impl Opens {
                 // with no open here the round's statements go unkept: only its number counts, and
                 // this side begins the next round once it opens (`start_find`)
                 if level.is_none() {
-                    (l.round, l.own, l.peer, l.awaits_list) = (round, None, None, false);
+                    (l.round, l.own, l.peer, l.awaits_list) = (round, None, None, None);
                     return;
                 }
                 // the peer's size of the round this side's size began answers it
@@ -3110,6 +3111,16 @@ impl Opens {
                 }
             }
             UnitsKind::List | UnitsKind::Name => {
+                // a page of the list this side awaits, within the peer's size: an answer it owed
+                if kind == UnitsKind::List
+                    && more
+                    && let Some(c) = self.conns.get_mut(&conn)
+                    && let Some(l) = c.listing.get_mut(&p).filter(|l| l.round == round)
+                    && let Some(left) = l.awaits_list.and_then(|left| left.checked_sub(units.len() as u64)).filter(|_| !units.is_empty())
+                {
+                    l.awaits_list = Some(left);
+                    c.answered += 1;
+                }
                 let mut answer = Vec::new();
                 for (name, class) in units.into_iter().filter(|_| level.is_some()) {
                     // a round under way here: the peer's statements of it
