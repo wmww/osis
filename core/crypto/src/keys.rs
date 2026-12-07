@@ -62,7 +62,7 @@ impl RoleSecret {
     }
     /// This holder's claim key at each of `step_keys` of unit `unit_tid` (`claim_key` with its
     /// X25519 key; none where the DH is non-contributory). Each is derived once while asked:
-    /// a unit keeps those of its last two asks, so what is kept is bounded by what is asked.
+    /// a unit keeps those of its last two asks (units are never dropped: issues/claim-key-cache-outlives-unit.md).
     pub fn claim_keys(&self, unit_tid: &Tid, step_keys: &[[u8; 32]]) -> Vec<Option<SigningSecret>> {
         let mut claims = self.0.claims.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let a = claims.entry(*unit_tid).or_default();
