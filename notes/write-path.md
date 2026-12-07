@@ -104,12 +104,12 @@ A write is judged by its own path: it falls with that path's removal unless name
 - Rejected: evidence for every thing that could write: an entry under every unit a holder reaches per roster change.
 
 ### How a removal reaches a far thing
-No eager delivery: nothing logs a removal for its own sake.
-- **D1.** Where it is evidence: a node holding R and a body under U whose path uses R's hop logs R's copy under U; it leaves with the last such body.
+No eager delivery: nothing logs a removal for its own sake. A node logs under each unit it syncs what that unit's required set takes over its holdings, whatever its role there: stamped where it writes the unit, else deposited for a writer to promote (spec/sync-judgement.md §2 Logging certificates). So a removal R reaches unit U wherever an honest node syncing U holds R and holds what makes R required there:
+- **D1.** Where it is evidence: a body under U whose path uses R's hop; R leaves with the last such body.
 - **D2.** With the next key rotation: a rotating writer's keyset carries the lowerings it holds, whole (spec/keys.md §5 Carried lowerings).
 - **D3.** Role changes travel under the holder's own unit and those whose keys open it (spec/sync-judgement.md §2 Evidence of a unit).
-- **D4.** A node that would log by D1 but cannot stamp U deposits the copy; a writer holding it logs its own, and readers judge only what is logged (spec/sync-judgement.md §2 Logging certificates). Rejected: readers judging by unpromoted deposits, or the depositor depositing again while the body stays: each is a per-unit duty by another name.
-- **The gap**: a thing no remaining member writes, served only by stores no node holding the removal syncs, shows a removed key's later writes until such a node syncs it: issues/removed-key-writes-show-far.md. spec/overview.md, Threat model allows it (a removal binds the nodes that receive it).
+- Why logging is not a writer's: the stamp only vouches for an entry under U; what U carries is a function of holdings. A reader holding R and a write it cuts that waited for a writer holding R would leave U's other readers showing the write: the reader's deposit on sight is no rule of its own but this one (held-model, finding 41).
+- **The gap**: where no honest node syncing U holds R, U's readers show a removed key's later writes until one does: issues/removed-key-writes-show-far.md. spec/overview.md, Threat model allows it (a removal binds the nodes that receive it).
 
 ### What follows
 - A part pends while a hop of its path has no held write or a record is missing, never invalid for it (spec/commits.md §4 Unjudgeable). No rule over the held set tells partial from complete evidence, so verdicts are final for a unit only after a complete pass (spec/sync-status.md §1): promotion and deletes at a store wait for one.

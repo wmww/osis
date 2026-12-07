@@ -45,11 +45,11 @@
 //!   a rotation's keyset is a body on its thing carrying the lowerings its writer holds, each whole;
 //!   with `Rule::keysets` they are in the required set of every unit holding the keyset, and a
 //!   keyset pends at a node lacking one of them (spec/keys.md §5, Held keyset).
-//! - **Stamping and D4** (`Node::stamps`, `Rule::deposit`): a node logs under a unit only where
-//!   it can stamp it (a writer; by default every unit it syncs). With `Rule::deposit` (D4, off by
-//!   default) a node syncing S that cannot stamp it deposits there the copies of the removals S's
-//!   required set takes over its holdings (a deposit is an entry readers judge by; it is
-//!   recomputed each round, so it leaves with the bodies it judges).
+//! - **Stamping and deposits** (`Node::stamps`, `Rule::deposit`): an honest node logs under each
+//!   unit it syncs what its view requires there, stamped where it can stamp the unit (a writer;
+//!   by default every unit it syncs), else deposited (spec/sync-judgement.md §2 Logging
+//!   certificates; a deposit is an entry readers judge by, recomputed each round, so it leaves
+//!   with the bodies it judges). The control (`deposit` false) logs only where it stamps.
 //! - **Readers.** A reader holding one unit holds its entries and trusts what the world trusts
 //!   that it holds. A lowering's list is in the lowering (notes/write-path.md §2, E4): every
 //!   copy carries it whole, so whoever holds a lowering reads its whole list (`Lists::Whole`; the
@@ -59,8 +59,7 @@
 //!   is dropped at once (spec/history.md §10 Invalid): no act waits for it.
 //!
 //! Left out: records (static, `paths::World::records`), keys and sealing (a keyset is a body that
-//! carries lowerings, no more), `@` signals, covers, deposits other than D4's and their promotion
-//! as a step of its own, multi-thing role commits, how units are computed
+//! carries lowerings, no more), `@` signals, covers, promotion as a step of its own, multi-thing role commits, how units are computed
 //! (an input: `closure` checks the walk).
 
 use roles_model::paths::{self, Grant, Id, Kind, Rules, Set, Thing, Things, View};
@@ -121,8 +120,9 @@ pub struct Rule {
     /// The carried-lowering seed (issues/engine-evidence-trails-model.md): a held keyset's carried
     /// lowerings are in the required set of each unit holding it. False: the control.
     pub keysets: bool,
-    /// D4, the reader's deposit on sight (notes/write-path.md §2): a node syncing S that
-    /// cannot stamp it deposits the removal copies S's required set takes over its holdings.
+    /// A node syncing S that cannot stamp it deposits what S's required set takes over its
+    /// holdings (spec/sync-judgement.md §2 Logging certificates). False: the control, logging only
+    /// where it stamps.
     pub deposit: bool,
 }
 
@@ -131,7 +131,7 @@ impl Rule {
     /// grant write on a stated path's grants and on the grants its commit sets, lazy delivery, chain
     /// stubs, lists whole.
     pub fn fixed() -> Rule {
-        Rule { placement: Placement::Function, chain_stubs: true, commit_grants: true, records: true, lists: Lists::Whole, keysets: true, deposit: false }
+        Rule { placement: Placement::Function, chain_stubs: true, commit_grants: true, records: true, lists: Lists::Whole, keysets: true, deposit: true }
     }
     /// The control of chain stubs: a unit carries its bodies' evidence alone.
     pub fn bodies_only() -> Rule {
@@ -629,13 +629,12 @@ impl World {
                 held = keep;
             };
             for &s in &sy {
+                // what its view requires there, stamped where it can stamp S, else deposited
+                // (spec/sync-judgement.md §2 Logging certificates); the control logs only where it stamps
                 let logs = if !self.nodes[n].honest {
                     self.thief_logs(rule, s, &st.units, &held, &own)
-                } else if self.stamps(n, s) {
+                } else if rule.deposit || self.stamps(n, s) {
                     self.req_with(rule, s, &st.units, &held, &reads)
-                } else if rule.deposit {
-                    // D4: the removal copies its view requires there, deposited
-                    self.req_with(rule, s, &st.units, &held, &reads).into_iter().filter(|&i| self.takes_away(i) && !st.units[&s].contains(&self.on(i))).collect()
                 } else {
                     Set::new()
                 };
@@ -744,7 +743,7 @@ impl World {
     /// what lazy delivery has not brought S (notes/write-path.md §2, D1 to D3: evidence
     /// reaches S where a node holding it can log under S; a removal, and alike a grant a thief
     /// withholds that only nodes not syncing S hold, finding 23). A source is an honest node
-    /// syncing S that can stamp it, or with `Rule::deposit` (D4) any honest node syncing it.
+    /// syncing S (one that can stamp it, under the control without `Rule::deposit`).
     pub fn undelivered(&self, rule: &Rule, st: &State, s: Sid) -> Set {
         let sources: Vec<usize> = (0..self.nodes.len()).filter(|&n| self.nodes[n].honest && self.syncs(n, &st.units).contains(&s) && (rule.deposit || self.stamps(n, s))).collect();
         st.written.iter().copied().filter(|&i| !st.forgotten.contains(&i) && self.w.grant_class(i) && !st.entries[&s].contains(&i) && !sources.iter().any(|&n| st.held[n].contains(&i))).collect()

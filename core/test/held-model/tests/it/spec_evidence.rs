@@ -331,7 +331,7 @@ fn p6_copies_are_shared_by_the_writes_along_a_path() {
 /// `GAP` when it does).
 #[test]
 fn p1_to_p8_hold_on_a_slice_of_the_family() {
-    const GAP: usize = 10;
+    const GAP: usize = 4;
     let mut gap = 0;
     for i in (0..FAMILY).step_by(97 * 3) {
         let sh = Shape::nth(i);
@@ -395,7 +395,7 @@ fn one_unit_reader_judges_as_everything_large() {
 
 fn variants() -> Vec<(&'static str, Rule)> {
     let d = Rule::fixed();
-    vec![("fixed", d), ("atlog", Rule { placement: Placement::AtLog, ..d }), ("unit-lists", Rule { lists: Lists::Unit, ..d })]
+    vec![("fixed", d), ("atlog", Rule { placement: Placement::AtLog, ..d }), ("unit-lists", Rule { lists: Lists::Unit, ..d }), ("stamped-only", stamped_only())]
 }
 
 /// Every check at every step of `w` under `rule`: failures by property.
@@ -539,14 +539,14 @@ pub fn show(w: &World, rule: &Rule) {
 }
 
 
-/// D4's deposits no stamping source of their unit logs as well: (step, unit, removal) where
-/// only nodes that cannot stamp S keep the copy there, so it is never promoted and would expire
-/// while the body it judges stays (notes/write-path.md §2, D4).
+/// Copies no stamping source of their unit logs as well: (step, unit, copy) where only nodes that
+/// cannot stamp S keep it there (deposited), so it is never promoted and would be cleared while
+/// the body it judges stays (spec/sync-deposits.md §2).
 fn unpromoted(w: &World, rule: &Rule, st: &State) -> Vec<(usize, Sid, Id)> {
     let mut out = vec![];
     for &s in &w.sids {
         let stampers: Vec<usize> = (0..w.nodes.len()).filter(|&n| w.nodes[n].honest && w.stamps(n, s) && w.syncs(n, &st.units).contains(&s)).collect();
-        for &r in st.entries[&s].iter().filter(|&&r| w.takes_away(r) && !st.units[&s].contains(&w.on(r))) {
+        for &r in st.entries[&s].iter().filter(|&&r| !st.units[&s].contains(&w.on(r))) {
             if !stampers.iter().any(|&n| w.req(rule, s, &st.units, &st.held[n]).contains(&r)) && w.nodes[w.by[r]].honest {
                 out.push((st.step, s, r));
             }
@@ -555,37 +555,68 @@ fn unpromoted(w: &World, rule: &Rule, st: &State) -> Vec<(usize, Sid, Id)> {
     out
 }
 
-/// D4, the reader's deposit on sight (notes/write-path.md §2): D in R's unit; X removes K
-/// from A; Y raises A to write on D; the stolen K writes D. Q (a member of A, syncing A and R, so
-/// D) holds the removal but stamps neither R nor D (A only read D when Q joined); Y stamps D and R
-/// but does not hold it. Without D4 D's and R's readers show K's write: the gap. With D4 Q
-/// deposits the removal's copy under both; Y, syncing them, then holds it and logs it (the
-/// deposits promoted), closing both.
+/// The control of logging by every node syncing a unit (spec/sync-judgement.md §2 Logging
+/// certificates): only nodes that can stamp it log.
+fn stamped_only() -> Rule {
+    Rule { deposit: false, ..Rule::fixed() }
+}
+
+/// A reader's deposit (notes/write-path.md §2, D1): D in R's unit; X removes K from A; Y raises
+/// A to write on D; the stolen K writes D. Q (a member of A, syncing A and R, so D) holds the
+/// removal but stamps neither R nor D (A only read D when Q joined); Y stamps D and R but does
+/// not hold it. Logging only where it stamps, D's and R's readers show K's write: the gap. Under
+/// the spec Q deposits the removal's copy under both; Y, syncing them, then holds it and logs it
+/// (the deposits promoted), closing both.
 #[test]
-fn d4_a_reader_holding_the_removal_deposits_it_and_a_writer_promotes_it() {
+fn a_reader_holding_the_removal_deposits_it_and_a_writer_promotes_it() {
     let mut sh = Shape::nth(0);
     (sh.units, sh.thief, sh.q_r, sh.raised) = (1, true, true, true);
     let w = family(sh);
-    let d1 = Rule::fixed();
-    let d4 = Rule { deposit: true, ..d1 };
-    assert_eq!(fails(&w, &d1), vec![]);
-    let g = gaps(&w, &d1);
+    let (spec, control) = (Rule::fixed(), stamped_only());
+    assert_eq!(fails(&w, &control), vec![]);
+    let g = gaps(&w, &control);
     assert!([D, R].iter().all(|&s| g.iter().any(|f| f.sid == s && f.reader == Some(Verdict::Valid) && f.full == Some(Verdict::Invalid))), "{g:?}");
-    assert_eq!((fails(&w, &d4), gaps(&w, &d4)), (vec![], vec![]));
+    assert_eq!((fails(&w, &spec), gaps(&w, &spec)), (vec![], vec![]));
     let mut left = vec![];
-    w.run(&d4, |st| left.extend(unpromoted(&w, &d4, st)));
+    w.run(&spec, |st| left.extend(unpromoted(&w, &spec, st)));
     assert_eq!(left, vec![]);
 }
 
-/// D4 over every `OSIS_D4_STEP`th family world (1: all) and `OSIS_D4_RANDOM` random worlds (by
-/// hand): worlds with the gap under D1 to D3 and with D4, worlds failing under D4, worlds where a
-/// deposit is never promoted (only nodes that cannot stamp keep it), and of the worlds D4 takes out
-/// of the gap those where every deposit is promoted.
+/// Deposits over a slice of the family and random worlds: none fails under the spec, its gap
+/// is never wider than the control's in any world, and the control has the gap in worlds where
+/// the spec has none (it fails with the deposits off).
+#[test]
+fn deposits_only_narrow_the_gap() {
+    let mut worlds: Vec<(String, Box<dyn Fn() -> World + Sync>)> = vec![];
+    for i in (0..FAMILY).step_by(97 * 7) {
+        worlds.push((format!("{:?}", Shape::nth(i)), Box::new(move || family(Shape::nth(i)))));
+    }
+    for seed in 0..8u64 {
+        worlds.push((format!("random {seed}"), Box::new(move || random(seed, 14))));
+    }
+    let (spec, control) = (Rule::fixed(), stamped_only());
+    let runs = crate::util::par_map(&worlds, |(name, f)| {
+        let w = f();
+        (name.clone(), fails(&w, &spec), gaps(&w, &spec).len(), gaps(&w, &control).len())
+    });
+    let mut closed = 0;
+    for (name, bad, g, gc) in runs {
+        assert_eq!(bad, vec![], "{name}");
+        assert!(g <= gc, "{name}: the gap {g} under the spec, {gc} logging only where it stamps");
+        closed += usize::from(g == 0 && gc > 0);
+    }
+    assert!(closed > 0, "no world where deposits close the gap");
+}
+
+/// Deposits over every `OSIS_DEPOSITS_STEP`th family world (1: all) and `OSIS_DEPOSITS_RANDOM` random worlds
+/// (by hand): worlds with the gap logging only where a node stamps and under the spec, worlds
+/// failing under the spec, worlds where a deposit is never promoted (only nodes that cannot stamp
+/// keep it), and of the worlds deposits take out of the gap those where every deposit is promoted.
 #[test]
 #[ignore = "by hand"]
-fn d4_explore() {
+fn deposits_explore() {
     use crate::util::env;
-    let (step, n) = (env("OSIS_D4_STEP", 1), env("OSIS_D4_RANDOM", 0));
+    let (step, n) = (env("OSIS_DEPOSITS_STEP", 1), env("OSIS_DEPOSITS_RANDOM", 0));
     let mut worlds: Vec<(String, Box<dyn Fn() -> World + Sync>)> = vec![];
     for i in (0..FAMILY).step_by(step) {
         worlds.push((format!("{:?}", Shape::nth(i)), Box::new(move || family(Shape::nth(i)))));
@@ -593,13 +624,12 @@ fn d4_explore() {
     for seed in 0..n as u64 {
         worlds.push((format!("random {seed}"), Box::new(move || random(seed, 14))));
     }
-    let d1 = Rule::fixed();
-    let d4 = Rule { deposit: true, ..d1 };
+    let (spec, control) = (Rule::fixed(), stamped_only());
     let runs = crate::util::par_map(&worlds, |(name, f)| {
         let w = f();
         let mut left = vec![];
-        w.run(&d4, |st| left.extend(unpromoted(&w, &d4, st)));
-        (name, !gaps(&w, &d1).is_empty(), !gaps(&w, &d4).is_empty(), fails(&w, &d4), left)
+        w.run(&spec, |st| left.extend(unpromoted(&w, &spec, st)));
+        (name, !gaps(&w, &control).is_empty(), !gaps(&w, &spec).is_empty(), fails(&w, &spec), left)
     });
     let mut t = (0usize, 0usize, 0usize, 0usize, Vec::<String>::new(), 0usize, 0usize);
     for (name, g1, g4, bad, left) in runs {
@@ -613,7 +643,7 @@ fn d4_explore() {
             t.4.push(format!("{name}: {:?} unpromoted {left:?}", bad.first()));
         }
     }
-    eprintln!("{} worlds: the gap under D1 to D3 {}, with D4 {}; failing with D4 {}; a deposit never promoted {}; out of the gap by D4 with every deposit promoted {}, with one never promoted {}", worlds.len(), t.0, t.1, t.2, t.3, t.5, t.6);
+    eprintln!("{} worlds: the gap logging only where stamped {}, under the spec {}; failing under the spec {}; a deposit never promoted {}; out of the gap by deposits with every deposit promoted {}, with one never promoted {}", worlds.len(), t.0, t.1, t.2, t.3, t.5, t.6);
     for l in t.4 {
         eprintln!("  {l}");
     }

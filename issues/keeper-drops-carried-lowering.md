@@ -1,0 +1,12 @@
+# A store drops a removal a reader logs in the walk's excerpt, and the writer behind it shows the stolen write
+> Summary: A removal on a write's path whose holder is not on T's roster reaches T only in T's walk's excerpt, which a kept unit leaves out (its keepers take it as T's stub); Carol, keeping T unread, fetches Eve's logged copy and deletes it at once, so Alice, meeting only Carol, never holds the removal and shows the stolen key's later write.
+> Priority: normal
+> Tags: security, sync, engine, tests
+
+**Failing test.** osis-sync `reach::a_reader_holding_a_removal_on_the_path_logs_it_in_the_unit` (ignored on this issue) fails at "deep true: node 1 holds the removal" (core/sync/tests/it/reach.rs). The world: X's group O writes T, X's group A writes O, K's account writes A; Eve reads A and T; Carol keeps T unread; Alice (T's admin) meets only Carol. X removes K from A (meeting only Eve) and rotates O; K writes T through [A, O].
+
+**Checked** (probes, seed 1 of the old 5-account world): Eve holds the removal R and K's write (dropped invalid); her derivation names R in T's evidence (K's grant on A, an edge K's write uses) and in T's walk (`Certs::walk`), so she logs R's walk copy under T's thing unit (unstamped) and none under T's kept unit (`bodies_for`: a kept unit carries nothing the walk reads). Carol fetches that entry from Eve together with O's new key commit's blob and her stream shows both deleted in the same step. At quiet Carol and Alice hold O's new key commit (`keys.0` body) but not R, and neither's certificates for T name R. Alice reads K's write.
+
+**Guessed cause.** Either R is in Eve's walk only as the lowering O's new keyset carries (spec/keys.md §5 Carried lowerings) and Carol, judging the stub, does not take a carried lowering whose header she lacks (`carried_lowerings` skips a carried commit with no header, so nothing names R once she drops it); or Eve's walk names R wrongly (R is evidence of a content body, which the walk's excerpt should not hold), and the kept unit should carry its S's excerpt copy, which Eve would deposit at Carol. Find which first: the walk's excerpt is "the evidence of its role entries and the public key records of its holders" (spec/sync-judgement.md §2 Copies). A held keyset wanting its carried lowerings is convergence's want by dependency (notes/convergence-design.md, Faces).
+
+The same world with A on T's roster passes (`reach::a_reader_holding_a_removal_of_a_holder_logs_it_in_the_unit`): R is then A's current key commit, which Carol keeps as A's public key record.
