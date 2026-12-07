@@ -29,6 +29,8 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 mod cutoff;
 mod effects;
+#[cfg(test)]
+mod view_sim;
 pub use cutoff::Cutoff;
 pub use effects::{Effects, Feed, HeldReads, Removals};
 

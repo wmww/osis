@@ -1,0 +1,300 @@
+//! A random differential of the view rule (notes/snapshot-reads-design.md, Derived values at a
+//! view): writer writes, clock moves (back too), refreshes, publishes and reads interleaved with
+//! reads at the last few views at times of their own; every answer is compared with a fresh
+//! computation over the state it reads (the view's copy at the read's time, or the live state at
+//! the writer's). Values are small, so a key often changes and changes back; rows read the time
+//! from a value-set point on, so refreshes narrow them in place; prefixes are first read at random
+//! points, by the writer or a view.
+
+#![allow(clippy::unwrap_used)]
+
+use super::{Clock, Cutoff, Due, Horizon, Memo, Stamped, Stamps};
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+const N: u8 = 4;
+const BYTE_KEYS: [&[u8]; 5] = [b"a", b"ab", b"abc", b"b", b"ba"];
+const PREFIXES: [&[u8]; 4] = [b"a", b"ab", b"b", b""];
+
+/// The state a read sees: the writer's live state, or a view's copy.
+#[derive(Clone, Default)]
+struct World {
+    m: BTreeMap<u8, u8>,
+    b: BTreeMap<Vec<u8>, u8>,
+}
+
+impl World {
+    fn v(&self, k: u8) -> u32 {
+        u32::from(self.m.get(&(k % N)).copied().unwrap_or(0))
+    }
+}
+
+thread_local! {
+    /// The view's copy while a read at it runs: its values, the live containers' stamps.
+    static AT: RefCell<Option<World>> = const { RefCell::new(None) };
+}
+
+/// Every derived value, by its pure definition over a state and a time.
+mod fresh {
+    use super::World;
+    pub fn row(w: &World, t: u64, k: u8) -> u32 {
+        let (v, x) = (w.v(k), w.v(k + 1));
+        let reached = t >= 100 + 20 * u64::from(x);
+        let alive = v == 1 && t < 150 + 20 * u64::from(x);
+        u32::from(v >= 2) * 4 + u32::from(reached) * 2 + u32::from(alive)
+    }
+    pub fn pair(w: &World, k: u8) -> u32 {
+        w.v(k) * 10 + w.v(k + 2)
+    }
+    pub fn rows(w: &World, t: u64, k: u8) -> u32 {
+        row(w, t, k) * 8 + row(w, t, k + 1)
+    }
+    pub fn sum(w: &World, t: u64) -> u32 {
+        (0..super::N).map(|k| pair(w, k)).sum::<u32>() + rows(w, t, 0) * 1000
+    }
+    pub fn scan(w: &World, p: &[u8]) -> u32 {
+        w.b.iter().filter(|(k, _)| k.starts_with(p)).map(|(_, v)| u32::from(*v) + 1).sum()
+    }
+    pub fn timed(w: &World, t: u64, k: u8) -> u32 {
+        u32::from(t < 120 + 30 * u64::from(w.v(k)))
+    }
+    pub fn double(w: &World, k: u8) -> u32 {
+        w.v(k) * 2
+    }
+}
+
+/// The live containers and every derived value over them.
+struct Live {
+    m: Stamped<u8, u8>,
+    b: BTreeMap<Vec<u8>, u8>,
+    bs: Stamps,
+    clock: Clock,
+    row: Cutoff<u8, u32>,
+    pair: Memo<u8, u32>,
+    rows: Memo<u8, u32>,
+    sum: Memo<(), u32>,
+    scan: Memo<u8, u32>,
+    timed: Memo<u8, u32>,
+    double: Memo<u8, u32>,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Q {
+    Row(u8),
+    Pair(u8),
+    Rows(u8),
+    Sum,
+    Scan(u8),
+    Timed(u8),
+    Double(u8),
+}
+
+impl Live {
+    fn new() -> Live {
+        Live {
+            m: Stamped::named("sim m"),
+            b: BTreeMap::new(),
+            bs: Stamps::named("sim b"),
+            clock: Clock::default(),
+            row: Cutoff::new("sim row"),
+            pair: Memo::new("sim pair"),
+            rows: Memo::new("sim rows"),
+            sum: Memo::new("sim sum"),
+            scan: Memo::new("sim scan"),
+            timed: Memo::new("sim timed"),
+            double: Memo::new("sim double"),
+        }
+    }
+
+    /// Key `k`'s value: its stamp read live, its value the view's at a view.
+    fn get(&self, k: u8) -> u32 {
+        let live = u32::from(self.m.get(&(k % N)).copied().unwrap_or(0));
+        AT.with(|a| a.borrow().as_ref().map(|w| w.v(k))).unwrap_or(live)
+    }
+
+    fn row_of(&self, k: u8) -> u32 {
+        let (v, x) = (self.get(k), self.get(k + 1));
+        let reached = self.clock.reached(100 + 20 * u64::from(x));
+        // only some rows read the time from now on: the others' starts move with the data
+        let end = 150 + 20 * u64::from(x);
+        let alive = v == 1 && self.clock.at(|now| (now < end, Some(end)));
+        u32::from(v >= 2) * 4 + u32::from(reached) * 2 + u32::from(alive)
+    }
+
+    fn row(&self, k: u8) -> u32 {
+        let mut me = self;
+        Cutoff::get_in(&mut me, |l| &l.row, &(k % N), |l, k| Ok::<u32, ()>(l.row_of(*k))).unwrap()
+    }
+
+    fn pair(&self, k: u8) -> u32 {
+        self.pair.get(&k, || self.get(k) * 10 + self.get(k + 2))
+    }
+
+    fn rows(&self, k: u8) -> u32 {
+        self.rows.get(&k, || self.row(k) * 8 + self.row(k + 1))
+    }
+
+    fn sum(&self) -> u32 {
+        self.sum.get(&(), || (0..N).map(|k| self.pair(k)).sum::<u32>() + self.rows(0) * 1000)
+    }
+
+    fn scan(&self, i: u8) -> u32 {
+        self.scan.get(&i, || {
+            let p = PREFIXES[usize::from(i)];
+            self.bs.read_prefix(p);
+            let live = fresh::scan(&World { m: BTreeMap::new(), b: self.b.clone() }, p);
+            AT.with(|a| a.borrow().as_ref().map(|w| fresh::scan(w, p))).unwrap_or(live)
+        })
+    }
+
+    fn timed(&self, k: u8) -> u32 {
+        self.timed.get(&k, || {
+            let end = 120 + 30 * u64::from(self.get(k));
+            self.clock.at(|now| (u32::from(now < end), Some(end)))
+        })
+    }
+
+    fn double(&self, k: u8) -> u32 {
+        self.double.get(&k, || self.get(k) * 2)
+    }
+
+    fn ask(&self, q: Q) -> u32 {
+        match q {
+            Q::Row(k) => self.row(k),
+            Q::Pair(k) => self.pair(k),
+            Q::Rows(k) => self.rows(k),
+            Q::Sum => self.sum(),
+            Q::Scan(i) => self.scan(i),
+            Q::Timed(k) => self.timed(k),
+            Q::Double(k) => self.double(k),
+        }
+    }
+
+    fn world(&self) -> World {
+        World { m: self.m.map.clone(), b: self.b.clone() }
+    }
+}
+
+fn fresh(w: &World, t: u64, q: Q) -> u32 {
+    match q {
+        Q::Row(k) => fresh::row(w, t, k),
+        Q::Pair(k) => fresh::pair(w, k),
+        Q::Rows(k) => fresh::rows(w, t, k),
+        Q::Sum => fresh::sum(w, t),
+        Q::Scan(i) => fresh::scan(w, PREFIXES[usize::from(i)]),
+        Q::Timed(k) => fresh::timed(w, t, k),
+        Q::Double(k) => fresh::double(w, k),
+    }
+}
+
+/// One seed's run: `steps` random steps.
+fn run(seed: u64, steps: usize) {
+    let mut rng = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    let mut next = |n: u64| {
+        rng ^= rng << 13;
+        rng ^= rng >> 7;
+        rng ^= rng << 17;
+        rng % n
+    };
+    let mut live = Live::new();
+    let mut now = 100u64;
+    live.clock.set(now);
+    let mut views: Vec<(Arc<Horizon>, World)> = Vec::new();
+    for step in 0..steps {
+        let k = next(u64::from(N)) as u8;
+        let q = match next(7) {
+            0 => Q::Row(k),
+            1 => Q::Pair(k),
+            2 => Q::Rows(k),
+            3 => Q::Sum,
+            4 => Q::Scan(next(PREFIXES.len() as u64) as u8),
+            5 => Q::Timed(k),
+            _ => Q::Double(k),
+        };
+        let at = format!("seed {seed} step {step}");
+        match next(16) {
+            0..=2 => {
+                live.m.insert(k, next(3) as u8);
+            }
+            3 => {
+                let key = BYTE_KEYS[next(BYTE_KEYS.len() as u64) as usize].to_vec();
+                match next(3) {
+                    0 => {
+                        if live.b.remove(&key).is_some() {
+                            live.bs.wrote_bytes(&key, false);
+                        }
+                    }
+                    _ => {
+                        let v = next(2) as u8;
+                        if live.b.insert(key.clone(), v) != Some(v) {
+                            live.bs.wrote_bytes(&key, true);
+                        }
+                    }
+                }
+            }
+            4 => {
+                // forward mostly, back at times
+                now = match next(4) {
+                    0 => now.saturating_sub(next(60)),
+                    _ => now + next(40),
+                };
+                live.clock.set(now);
+            }
+            5 => {
+                let mut me = &live;
+                Cutoff::refresh_in(&mut me, |l| &l.row, |l, k| Ok::<u32, ()>(l.row_of(*k))).unwrap();
+            }
+            6 => {
+                let mut due = Due::default();
+                live.row.freeze(&mut due);
+                views.push((Horizon::publish(due), live.world()));
+                if views.len() > 3 {
+                    views.remove(0);
+                }
+            }
+            7 | 8 => {
+                assert_eq!(live.ask(q), fresh(&live.world(), now, q), "{at}: writer {q:?} at {now}");
+            }
+            9 => {
+                // a writer that patches what it held: `double` amended across a write of its key
+                if let Some((_, g)) = live.double.held(&k) {
+                    let v = next(3) as u8;
+                    live.m.insert(k, v);
+                    if next(2) == 0
+                        && let Some((view, w)) = views.last()
+                    {
+                        let got = read_at(&live, view, w, now, Q::Double(k));
+                        assert_eq!(got, fresh::double(w, k), "{at}: view double between held and amend");
+                    }
+                    live.double.amend(&k, g, u32::from(v) * 2);
+                }
+            }
+            _ => {
+                let Some(i) = (!views.is_empty()).then(|| next(views.len() as u64) as usize) else { continue };
+                let (view, w) = &views[i];
+                let t = (now + next(120)).saturating_sub(60);
+                assert_eq!(read_at(&live, view, w, t, q), fresh(w, t, q), "{at}: view {i} of {} {q:?} at {t} (writer at {now})", views.len());
+            }
+        }
+    }
+}
+
+/// `q` read at `view`, whose state is `w`, judging at `t`.
+fn read_at(live: &Live, view: &Arc<Horizon>, w: &World, t: u64, q: Q) -> u32 {
+    let _j = live.clock.judging(t);
+    AT.with(|a| *a.borrow_mut() = Some(w.clone()));
+    let got = view.read(|| live.ask(q));
+    AT.with(|a| *a.borrow_mut() = None);
+    got
+}
+
+// spec: none (internal: notes/snapshot-reads-design.md, Derived values at a view). Reads at
+// views interleaved at random with the writer's writes, clock moves, refreshes, amends and
+// publishes each give what a fresh computation over the view's state at the read's time gives.
+#[test]
+fn reads_at_views_give_their_views_answers() {
+    for seed in 1..=400 {
+        run(seed, 300);
+    }
+}
