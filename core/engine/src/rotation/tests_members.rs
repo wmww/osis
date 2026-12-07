@@ -2792,17 +2792,10 @@ fn keysets_unheld(lp: &LocalPeer, i: usize) -> Vec<(Tid, Role, Epoch)> {
     core.ix.keysets.keys_held().copied().filter(|(m, r, e)| core.keyset(m, *r, e).is_none()).collect()
 }
 
-/// X (peer 1) admins A and O, A writing O, and grants writers 2 and 3 write on A, who hold A, O
-/// and T; T's admin (peer 0) grants O write on T and peer 4 sync on T, which 4 keeps unread. X
-/// lowers and re-grants writers of A and A on O, rotating O (its keysets carrying the lowerings
-/// on A), while peers pass what they hold (to 4 at times without O's role commits, as before
-/// it follows O's stub: it holds O's keysets by T's certificates alone), rotate and let go, in
-/// any order. After each pass every keyset the receiver has a body of is held: a lowering O's
-/// keyset carries stays with A's certificates, whether or not anything else needs A
-/// (spec/history.md §12 What a held thing needs; spec/validity.md §4 What a node keeps).
-fn carried_on_a_far_thing_history(seed: u64) {
-    let mut rng = super::tests::Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
-    let (mut lp, (a, o, on_o)) = LocalPeer::cached("rotation::tests_members::carried_far", || {
+/// The world of `carried_on_a_far_thing_history`: A, O, T, and O's role commits (sent to 4 by
+/// none).
+fn carried_far_world() -> (LocalPeer, (Tid, Tid, Tid, BTreeSet<CommitId>)) {
+    LocalPeer::cached("rotation::tests_members::carried_far", || {
         let mut lp = synced(5);
         let a = actor_held_by(&mut lp, 1);
         for w in [2, 3] {
@@ -2838,8 +2831,21 @@ fn carried_on_a_far_thing_history(seed: u64) {
         }
         lp.settle_needs().unwrap();
         lp.hold_at(4, t);
-        (lp, (a, o, on_o))
-    });
+        (lp, (a, o, t, on_o))
+    })
+}
+
+/// X (peer 1) admins A and O, A writing O, and grants writers 2 and 3 write on A, who hold A, O
+/// and T; T's admin (peer 0) grants O write on T and peer 4 sync on T, which 4 keeps unread. X
+/// lowers and re-grants writers of A and A on O, rotating O (its keysets carrying the lowerings
+/// on A), while peers pass what they hold (to 4 at times without O's role commits, as before
+/// it follows O's stub: it holds O's keysets by T's certificates alone), rotate and let go, in
+/// any order. After each pass every keyset the receiver has a body of is held: a lowering O's
+/// keyset carries stays with A's certificates, whether or not anything else needs A
+/// (spec/history.md §12 What a held thing needs; spec/validity.md §4 What a node keeps).
+fn carried_on_a_far_thing_history(seed: u64) {
+    let mut rng = super::tests::Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
+    let (mut lp, (a, o, _, on_o)) = carried_far_world();
     let mut on_o = on_o;
     let mut log = Vec::new();
     let mut writes = [true; 2];
@@ -2919,4 +2925,34 @@ fn carried_lowerings_on_a_far_thing_stay() {
     for seed in 0..3 {
         carried_on_a_far_thing_history(seed);
     }
+}
+
+// spec/history.md §12 (What a held thing needs: a thing naming a commit on it; one that lost a need
+// is judged): peer 4 holds O's keysets by T's certificates alone, and A's certificates only for
+// the lowering on A they carry, which A's own keyset names too. Once 4 lets T go, O goes and its
+// names with it, so A goes too (failed with a need lost only when no thing named the commit: A's
+// own name held, and A stayed, needed by nothing and judged by nothing).
+#[test]
+fn a_named_things_certificates_go_with_the_name() {
+    let (mut lp, (a, o, t, on_o)) = carried_far_world();
+    let k = lp.peers[2].engine.tid();
+    lp.peers[1].engine.lower(&a, &Lowering { holder: k, new: None, retain: None }).unwrap();
+    lp.role_duties(1).unwrap();
+    send_skipping(&mut lp, 1, 4, &on_o);
+    lp.settle_needs().unwrap();
+    assert!(keysets_unheld(&lp, 4).is_empty());
+    let core = &lp.peers[4].engine.core;
+    assert!(core.on_thing(&a).next().is_some(), "control: 4 holds the lowering on A");
+    assert!(core.ix.held.named_on(&a).next().is_none(), "control: nothing names A holder at 4");
+    let e = &mut lp.peers[4].engine;
+    e.unfollow_locator(&t);
+    e.unhold(osis_base::Strong(t)).unwrap();
+    let left = e.left_closure();
+    e.released(&left).unwrap();
+    // a pass end drops O; A, losing its need there, at the next settle
+    lp.settle_needs().unwrap();
+    lp.peers[4].engine.settle_lost().unwrap();
+    let core = &lp.peers[4].engine.core;
+    assert!(core.on_thing(&o).next().is_none(), "O went");
+    assert!(core.on_thing(&a).next().is_none(), "A went with O's names");
 }

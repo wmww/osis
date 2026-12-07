@@ -1197,6 +1197,9 @@ pub struct Core {
     /// Commits named by some thing or by none since the last `Core::judge_names` (`Core::name`,
     /// `Core::unname`): judged again by the keep rule there.
     pub names_moved: BTreeSet<CommitId>,
+    /// Namings taken since the last `Core::judge_names` (`Core::unname`): where one is not noted
+    /// again by then, the things its commit is on lost a need there (`needed::Need::Named`).
+    pub names_left: BTreeSet<(Tid, CommitId)>,
     /// Parts on counted aspects whose hold, validity or body moved (`Core::note_kept`): their
     /// history's strongs judged at the next closure settle (`refs::kept::settle`).
     pub kept_due: BTreeSet<(Tid, Ak, CommitId, usize)>,
@@ -1427,12 +1430,14 @@ impl Core {
     }
 
     /// Forgets every commit thing `a` names (`apply::keys::rebuild_keysets` notes them again);
-    /// one no thing names any more is judged again at `judge_names`.
+    /// one no thing names any more is judged again at `judge_names`, and the things one `a` no
+    /// longer names is on are judged as having lost a need.
     pub(crate) fn unname(&mut self, a: &Tid) {
         let cs: Vec<CommitId> = self.ix.names_on.get(a).into_iter().flatten().copied().collect();
         for c in cs {
             self.ix.names_on.remove(a, &c);
             self.ix.named_on.remove(&c, a);
+            self.names_left.insert((*a, c));
             if !self.ix.named_on.contains_key(&c) {
                 self.names_moved.insert(c);
             }
@@ -1442,10 +1447,11 @@ impl Core {
     /// Judges again by the keep rule the commits whose naming moved (`judge_gives`).
     pub(crate) fn judge_names(&mut self) {
         let moved = std::mem::take(&mut self.names_moved);
-        // the things one no longer named is on lost a need (`needed::Need::Named`)
-        for c in &moved {
-            if !self.ix.named_on.contains_key(c) {
-                let on: Vec<Tid> = self.ix.commits.get(c).map(|m| m.view.aspects.iter().map(|x| x.tid).collect()).unwrap_or_default();
+        // the things a naming taken is on lost a need by its namer (`needed::Need::Named`), though
+        // another thing may still name it
+        for (a, c) in std::mem::take(&mut self.names_left) {
+            if !self.ix.names_on.contains(&a, &c) {
+                let on: Vec<Tid> = self.ix.commits.get(&c).map(|m| m.view.aspects.iter().map(|x| x.tid).collect()).unwrap_or_default();
                 for t in on {
                     self.note_lost(t);
                 }
@@ -2018,6 +2024,7 @@ impl Core {
             compaction: _,
             drop_due: _,
             names_moved: _,
+            names_left: _,
             kept_due: _,
             kept_things_due: _,
             freed_due: _,
@@ -2372,6 +2379,7 @@ impl Core {
             setting_waits_judging: false,
             drop_due: BTreeSet::new(),
             names_moved: BTreeSet::new(),
+            names_left: BTreeSet::new(),
             kept_due: BTreeSet::new(),
             kept_things_due: BTreeSet::new(),
             freed_due: BTreeSet::new(),
