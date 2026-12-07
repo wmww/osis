@@ -351,6 +351,16 @@ mod tests {
         }
     }
 
+    // spec/wire.md §6, pages: a page closes at an element's end once it holds `max` bytes, not
+    // past them (content cuts all but impossible here).
+    #[test]
+    fn page_of_exactly_max_closes() {
+        let p = ChunkParams { min: 64, max: 1024, mask_bits: 40 };
+        let d = data(0, 2048);
+        assert_eq!(cut_pages(&d, &[256; 8], 100, p), [1024, 1024]);
+        assert_eq!(pages_reference(&d, &[256; 8], p), [1024, 1024]);
+    }
+
     // spec/wire.md §6: format parameters give chunks of about CHUNK_MIN + 64 KiB.
     #[test]
     fn format_average() {

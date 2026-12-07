@@ -524,9 +524,7 @@ impl<'a> List<'a> {
 impl<'a> Iterator for List<'a> {
     type Item = Item<'a>;
     fn next(&mut self) -> Option<Item<'a>> {
-        if self.len == 0 {
-            return None;
-        }
+        // `rest` ends with the last item (an `Item`'s bytes are exactly its value)
         let n = checked_len(self.rest)?;
         let (item, rest) = self.rest.split_at_checked(n)?;
         self.rest = rest;
@@ -751,7 +749,7 @@ struct Decoder<'a> {
     max_alloc: usize,
     /// Links read so far.
     links_read: usize,
-    /// A map or set of more than one key or element holding a link was read.
+    /// A map key or set element holding a link was read (only `check` asks: `check_whole`).
     link_keys: bool,
 }
 
@@ -897,11 +895,12 @@ impl<'a> Decoder<'a> {
     }
 
     /// `err` unless the item read since `start` sorts strictly after `prev` by canonical bytes
-    /// (`prev` empty before the first: every item is at least one byte); it becomes `prev`.
+    /// (`prev` empty before the first: every item is at least one byte, so sorts after it); it
+    /// becomes `prev`.
     #[inline]
     fn in_order(&self, start: usize, prev: &mut &'a [u8], err: DecodeError) -> Result<(), DecodeError> {
         let raw = self.buf.get(start..self.pos).unwrap_or(&[]);
-        if !prev.is_empty() && raw <= *prev {
+        if raw <= *prev {
             return Err(err);
         }
         *prev = raw;
@@ -967,7 +966,7 @@ impl<'a> Decoder<'a> {
             self.pos = at;
             return Ok(None);
         }
-        self.enter(depth + 1)?;
+        // the tag and its array
         self.enter(depth + 2)?;
         Ok(Some(self.link_content()?))
     }
@@ -1074,17 +1073,14 @@ impl<'a> Decoder<'a> {
                 let n = self.open(ib, depth + 1, 2)?;
                 let mut m = Vec::with_capacity(if M::BUILD { n } else { 0 });
                 let mut prev: &[u8] = &[];
-                let mut keys = false;
                 for _ in 0..n {
                     let (start, links) = (self.pos, self.links_read);
                     let k = self.item::<M>(depth + 1)?;
                     self.in_order(start, &mut prev, DecodeError::MapKeyOrder)?;
-                    // only `check` asks (`check_whole`)
-                    keys |= !M::BUILD && self.links_read != links;
+                    self.link_keys |= self.links_read != links;
                     let v = self.item::<M>(depth + 1)?;
                     M::pair(&mut m, k, v);
                 }
-                self.link_keys |= keys && n > 1;
                 // Distinct bytes, one value: links with one content hash.
                 M::make(|| ValueMap::from_decoded(m).map(Value::Map).ok_or(DecodeError::EqualLinks))
             }
@@ -1136,7 +1132,7 @@ impl<'a> Decoder<'a> {
                     }
                     self.in_order(start, &mut prev, DecodeError::SetOrder)?;
                 }
-                self.link_keys |= !M::BUILD && self.links_read != links && n > 1;
+                self.link_keys |= self.links_read != links;
                 M::make(|| ValueSet::from_decoded(s).map(Value::Set).ok_or(DecodeError::EqualLinks))
             }
             TAG_STRONG => {

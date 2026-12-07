@@ -320,11 +320,14 @@ const fn parse(s: &[u8]) -> Option<Parsed> {
         rest = r;
         names = TID_TEXT_LEN + 2;
     }
+    // name segments: two or more after a tid segment (one alone is the core schema's)
+    let mut segments = 0;
     loop {
         match rest {
             [c, r @ ..] if name_start(*c) => rest = r,
             _ => return None,
         }
+        segments += 1;
         while let [c, r @ ..] = rest {
             if !(name_start(*c) || c.is_ascii_digit()) {
                 break;
@@ -335,6 +338,9 @@ const fn parse(s: &[u8]) -> Option<Parsed> {
             [b':', r @ ..] => rest = r,
             _ => break,
         }
+    }
+    if names != 0 && segments < 2 {
+        return None;
     }
     let end = s.len() - rest.len();
     let mut ephemeral = false;
@@ -447,10 +453,7 @@ impl Ak {
     /// else in one). For keys held as text (`RawKey::ak`).
     pub fn markers_of(s: &str) -> Markers {
         let b = s.as_bytes();
-        let mut i = b.len();
-        while i > 0 && b.get(i - 1).is_some_and(u8::is_ascii_digit) {
-            i -= 1;
-        }
+        let i = b.len() - b.iter().rev().take_while(|c| c.is_ascii_digit()).count();
         let signal = b.get(i.wrapping_sub(1)) == Some(&b'~');
         let i = i.saturating_sub(1);
         let admin_only = b.get(i.wrapping_sub(1)) == Some(&b'^');
@@ -620,6 +623,7 @@ mod tests {
         let all = Tid::from_bytes([0xff; 15]);
         assert_eq!(all.to_string(), "____________________");
         assert_eq!(Tid::parse("____________________"), Ok(all));
+        assert!(Tid::PUBLIC.is_public() && !all.is_public());
     }
 
     // spec/data-model.md §1: anything but 20 base64url chars is rejected.
@@ -671,6 +675,7 @@ mod tests {
         };
         assert!(field(&k, Value::Int(5)).is_none(), "expires beside key");
         assert!(field(&r, Value::Int(-1)).is_none(), "negative expires");
+        assert_eq!(field(&r, Value::Int(0)).and_then(|c| c.expires()), Some(0));
         assert!(field(&r, Value::Bool(true)).is_none(), "expires no uint");
         let kb = hex(&format!("a2 01 d90651 82 01 5820{} 02 5820{}", "09".repeat(32), "01".repeat(32)));
         for (rec, bytes) in [(r, rb), (k, kb)] {
@@ -707,6 +712,27 @@ mod tests {
         assert_eq!(with(&|m| { m.insert(Value::Int(4), Value::Int(0)); }), None);
     }
 
+    // spec/wire.md §1: each enum's structure value names it, and no other value names one.
+    #[test]
+    fn ids_name_their_enums() {
+        for r in Role::ALL {
+            assert_eq!(Role::from_id(r.id().into()), Some(r));
+        }
+        for p in PurgeBy::ALL {
+            assert_eq!(PurgeBy::from_id(p as u64), Some(p));
+            assert_eq!(p.writer(), p == PurgeBy::Writer);
+        }
+        for k in crate::RefKind::ALL {
+            assert_eq!(crate::RefKind::from_id(k.id().into()), Some(k));
+        }
+        // and nothing else names one
+        for n in 0..8 {
+            assert!(Role::from_id(n).is_none_or(|r| u64::from(r.id()) == n));
+            assert!(PurgeBy::from_id(n).is_none_or(|p| p as u64 == n));
+            assert!(crate::RefKind::from_id(n).is_none_or(|k| u64::from(k.id()) == n));
+        }
+    }
+
     // spec/data-model.md §2: the AK grammar and its accessors.
     #[test]
     fn ak_rules() {
@@ -720,6 +746,9 @@ mod tests {
         assert_eq!(b.segments().collect::<Vec<_>>(), ["a_1", "b"]);
         assert_eq!((b.version(), b.tid(), markers(&b)), (12, Some(t), m(true, true, false)));
         assert_eq!(Ak::new("roles.0").unwrap().segments().count(), 1);
+        assert!(Ak::new("roles.0").unwrap().core() && !a.core());
+        // no tid segment: none, whatever its name's first 20 characters
+        assert_eq!(Ak::new(format!("{}.0", "a".repeat(24))).unwrap().tid(), None);
         // every marker combination, each marker independent
         for e in [false, true] {
             for ad in [false, true] {
@@ -746,11 +775,11 @@ mod tests {
         for bad in [
             "", "x", "x.", "x~", "x+", "x+~", ".0", "~0", "/x.0", "x.00", "x.01", "x~01", "x.-1", "X.0", "1x.0", "x:.0", ":x.0", "x::y.0", "x-y.0", "x^+.0", "x++.0",
             "x^^.0", "x.~0", "x~.0", "x+^", "x.0^", "x.0~", "x.0*", "x*0", "x.^", "x.0^0", "x+.0+", "x.0 ", "x.0.0", "x.18446744073709551616", "x:Y.0",
-            ":AAAAAAAAAAAAAAAAAAAA.0", ":AAAAAAAAAAAAAAAAAAA:x.0", ":AAAAAAAAAAAAAAAAAAA=:x.0",
+            ":AAAAAAAAAAAAAAAAAAAA.0", ":AAAAAAAAAAAAAAAAAAAA:x.0", ":AAAAAAAAAAAAAAAAAAA:x.0", ":AAAAAAAAAAAAAAAAAAA=:x.0",
         ] {
             assert_eq!(Ak::new(bad), Err(AkError), "{bad}");
         }
-        assert!(Ak::new(":AAAAAAAAAAAAAAAAAAAA:x.0").is_ok());
+        assert!(Ak::new(":AAAAAAAAAAAAAAAAAAAA:x:y.0").is_ok());
         assert!(Ak::new(format!("{}.0", "a".repeat(MAX_AK_BYTES - 2))).is_ok());
         assert!(Ak::new(format!("{}.0", "a".repeat(MAX_AK_BYTES - 1))).is_err());
         assert_eq!(Ak::MIN.segments().count(), 0);

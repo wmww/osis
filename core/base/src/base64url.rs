@@ -70,6 +70,8 @@ mod tests {
         assert!(decode("Zg==").is_none());
         assert!(decode("Zh").is_none());
         assert!(decode("Z").is_none());
+        // a lone last character holds no byte, whatever its bits
+        assert!(decode("A").is_none() && decode("Zm9vA").is_none());
         assert!(decode("Zm+v").is_none());
     }
 

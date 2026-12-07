@@ -9,9 +9,6 @@ pub fn encode(b: &[u8]) -> String {
 /// character.
 pub fn decode(s: &str) -> Option<Vec<u8>> {
     let digits: Vec<u32> = s.bytes().filter(|c| !c.is_ascii_whitespace()).map(|c| char::from(c).to_digit(16)).collect::<Option<_>>()?;
-    if !digits.len().is_multiple_of(2) {
-        return None;
-    }
     digits
         .chunks(2)
         .map(|p| match p {

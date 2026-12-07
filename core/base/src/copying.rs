@@ -97,5 +97,12 @@ mod tests {
         assert_eq!(*x.lock().unwrap_or_else(|e| e.into_inner()), 1);
         let z = remap(&a, |_| std::sync::Mutex::new(2));
         assert!(!Arc::ptr_eq(&z, &x) && !in_copy());
+        // a nested copy joins the outer one, which runs on after it
+        let fresh = || std::sync::Mutex::new(0);
+        copying(|| {
+            let x = remap(&a, |_| fresh());
+            assert!(Arc::ptr_eq(&copying(|| remap(&a, |_| fresh())), &x));
+            assert!(in_copy() && Arc::ptr_eq(&remap(&a, |_| fresh()), &x));
+        });
     }
 }

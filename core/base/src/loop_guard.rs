@@ -69,5 +69,14 @@ mod tests {
         let e = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| g.round(6, || (size.get(), format!("size {}", size.get()))))).expect_err("past its bound");
         let msg = e.downcast_ref::<String>().cloned().unwrap_or_default();
         assert!(msg.starts_with("probe loop: 7 rounds, past its bound of 6 (size 6)") && msg.ends_with("[3, 4, 5, 6]"), "{msg}");
+        // a loop may take exactly its bound, checked from its second round
+        for b in [1, 2] {
+            let mut g = LoopGuard::new("probe loop");
+            for r in 0..b {
+                g.round(r, || (b, String::new()));
+            }
+            let past = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| g.round(b, || (b, String::new()))));
+            assert!(past.is_err(), "bound {b}");
+        }
     }
 }

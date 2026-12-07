@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)] // test code
 
 use osis_base::format::{TAG_ENUM, TAG_LINK, TAG_SET, TAG_STRONG, TAG_STRUCT_RESERVED, TAG_WEAK};
-use osis_base::cbor::{Item, check};
+use osis_base::cbor::{Item, Reader, check, has_link, visit_items, visit_link_sites};
 use osis_base::{BlobId, CanonicalBytes, DecodeError, Float, Limits, Link, Tid, Unknown, Value, decode, decode_prefix, encode, item_prefix};
 use proptest::prelude::*;
 
@@ -31,6 +31,8 @@ fn reads_as(i: Item, v: &Value) -> Result<(), TestCaseError> {
     match (i.as_list(), v) {
         (Some(l), Value::List(w)) => {
             prop_assert_eq!(l.len(), w.len());
+            prop_assert_eq!(l.is_empty(), w.is_empty());
+            prop_assert_eq!(l.tuple::<2>().is_some(), w.len() == 2);
             prop_assert_eq!(l.iter().count(), w.len());
             for (a, b) in l.iter().zip(w) {
                 reads_as(a, b)?;
@@ -164,6 +166,15 @@ proptest! {
         prop_assert_eq!(c.to_value(), Ok(v.clone()));
         prop_assert_eq!(CanonicalBytes::from_value(&v), c);
         reads_as(Item::parse(&b, &Limits::DEFAULT).unwrap(), &v)?;
+        // one byte more: trailing for every reader of a whole value
+        let more = [b.as_slice(), &[0]].concat();
+        let trailing = Err(DecodeError::Trailing);
+        prop_assert_eq!(d(&more), Err(DecodeError::Trailing));
+        prop_assert_eq!(visit_items(&more, &Limits::DEFAULT, &mut |_, _, _| {}), trailing);
+        prop_assert_eq!(visit_link_sites(&more, &Limits::DEFAULT, &mut |_| {}), trailing);
+        let mut r = Reader::new(&more);
+        r.item().unwrap();
+        prop_assert_eq!(r.end(), trailing);
     }
 
     // §5: map keys and set elements sort by canonical bytes; Value's Ord is that order for values
@@ -202,6 +213,26 @@ proptest! {
         prop_assert!(dl(&b, &lim(v.depth())).is_ok());
         if v.depth() > 0 {
             prop_assert_eq!(dl(&b, &lim(v.depth() - 1)), Err(DecodeError::TooDeep));
+        }
+        // every walk by heads alike
+        let walks = |l: &Limits| {
+            [
+                check(&b, l),
+                item_prefix(&b, l).map(drop),
+                visit_items(&b, l, &mut |_, _, _| {}),
+                visit_link_sites(&b, l, &mut |_| {}),
+            ]
+        };
+        prop_assert_eq!(walks(&lim(v.depth())), [Ok(()), Ok(()), Ok(()), Ok(())]);
+        if v.depth() > 0 {
+            let deep = Err(DecodeError::TooDeep);
+            prop_assert_eq!(walks(&lim(v.depth() - 1)), [deep; 4]);
+        }
+        // `deeper_than` is depth but for links (leaves there)
+        if !has_link(&v) {
+            for max in 0..=v.depth() + 1 {
+                prop_assert_eq!(v.deeper_than(max), v.depth() > max, "max {}", max);
+            }
         }
         // and at every size limit up to its own
         for max_bytes in [0, b.len() / 2, b.len().saturating_sub(1), b.len()] {
@@ -274,8 +305,8 @@ fn links_equal_by_hash() {
 fn links_sort_by_bytes() {
     let la = Value::link(Link { hash: [1; 32], blob: BlobId([9; 32]), suite: 1, key: [0; 32], salt: [0; 16] });
     let lb = Value::link(Link { hash: [1; 32], blob: BlobId([2; 32]), suite: 1, key: [0; 32], salt: [0; 16] });
-    let x = Value::List(vec![la, Value::Int(3)]);
-    let y = Value::List(vec![lb, Value::Int(5)]);
+    let x = Value::List(vec![la.clone(), Value::Int(3)]);
+    let y = Value::List(vec![lb.clone(), Value::Int(5)]);
     assert_eq!(x.cmp(&y), std::cmp::Ordering::Less);
     assert!(encode(&x) > encode(&y));
     let s = Value::Set([x.clone(), y.clone()].into_iter().collect());
@@ -295,6 +326,15 @@ fn links_sort_by_bytes() {
     want.push(0x01);
     assert_eq!(mb, want);
     assert_eq!(d(&mb).map(|v| encode(&v)), Ok(mb));
+    // links as a map's keys or values inside the elements: alike
+    for (x, y) in [
+        (Value::Map([(la.clone(), Value::Int(3))].into_iter().collect()), Value::Map([(lb.clone(), Value::Int(5))].into_iter().collect())),
+        (Value::Map([(Value::Int(0), la.clone()), (Value::Int(1), Value::Int(3))].into_iter().collect()), Value::Map([(Value::Int(0), lb.clone()), (Value::Int(1), Value::Int(5))].into_iter().collect())),
+    ] {
+        assert!(x < y && encode(&x) > encode(&y));
+        let b = encode(&Value::Set([x.clone(), y.clone()].into_iter().collect()));
+        assert_eq!(b, [hex(&tag_head(TAG_SET)), vec![0x82], encode(&y), encode(&x)].concat());
+    }
     // Nested: the set inside a list still sorts by bytes.
     let l = Value::List(vec![s]);
     assert_eq!(d(&encode(&l)).map(|v| encode(&v)), Ok(encode(&l)));
@@ -361,6 +401,7 @@ fn rejections() {
         (format!("{en} 83 00 00 00"), TagContent(TAG_ENUM)),
         (format!("{en} 81 20"), TagContent(TAG_ENUM)),
         (format!("{en} 01"), TagContent(TAG_ENUM)),
+        (format!("{en} 81 1b8000000000000000"), IntOutOfRange),
         (format!("{ln} 82 5820{} 5820{}", "00".repeat(32), "00".repeat(32)), TagContent(TAG_LINK)),
         (format!("{ln} 83 5820{} 5820{} 5820{}", "00".repeat(32), "00".repeat(32), "00".repeat(32)), TagContent(TAG_LINK)),
         // a link of three items, of five, or with a short salt
@@ -378,6 +419,8 @@ fn rejections() {
     for (h, e) in cases {
         assert_eq!(d(&hex(&h)), Err(e), "{h}");
     }
+    // a reader by shape alike
+    assert_eq!(Reader::new(&hex("1b8000000000000000")).uint(), Err(IntOutOfRange));
 }
 
 // Decoder limits: size cap, and depth cap without recursion blowup on deep input.
@@ -784,5 +827,50 @@ fn decode_allocates_within_its_bound() {
         let tight = Limits::DEFAULT.alloc(spent);
         assert_eq!(dl(&b, &tight), Ok(v), "{name}: at its charge");
         assert_eq!(dl(&b, &tight.alloc(spent - 1)), Err(DecodeError::TooLarge), "{name}: below it");
+    }
+}
+
+// A walk by heads names where each item sits (an array's index, nothing in a map) and hands a
+// non-empty array of links only over whole, any other link alone.
+#[test]
+fn walks_name_places_and_link_sites() {
+    use osis_base::{LinkSite, Place};
+    let mut places = Vec::new();
+    let v = Value::List(vec![Value::Int(1), Value::Map([(Value::Int(2), Value::Int(3))].into_iter().collect())]);
+    visit_items(&encode(&v), &Limits::DEFAULT, &mut |p, _, _| places.push(p)).unwrap();
+    let at = |index| Place::InArray { len: 2, index };
+    assert_eq!(places, [Place::Other, at(0), at(1), Place::Other, Place::Other]);
+    let l = |b| Link { hash: [b; 32], blob: BlobId([b; 32]), suite: 1, key: [0; 32], salt: [0; 16] };
+    let sites = |v: Value| {
+        let mut out = Vec::new();
+        visit_link_sites(&encode(&v), &Limits::DEFAULT, &mut |s| out.push(s)).unwrap();
+        out
+    };
+    let list = |ls: &[u8]| Value::List(ls.iter().map(|b| Value::link(l(*b))).collect());
+    assert_eq!(sites(list(&[1, 2])), [LinkSite::List { links: vec![l(1), l(2)], top: true }]);
+    assert_eq!(sites(Value::List(vec![list(&[1])])), [LinkSite::List { links: vec![l(1)], top: false }]);
+    assert_eq!(sites(list(&[])), []);
+    assert_eq!(sites(Value::List(vec![Value::link(l(1)), Value::Int(0), Value::link(l(2))])), [LinkSite::Lone(l(1)), LinkSite::Lone(l(2))]);
+    assert_eq!(sites(Value::Map([(Value::Int(0), Value::link(l(1)))].into_iter().collect())), [LinkSite::Lone(l(1))]);
+    assert_eq!(sites(Value::Map([(Value::link(l(1)), Value::link(l(2)))].into_iter().collect())), [LinkSite::Lone(l(1)), LinkSite::Lone(l(2))]);
+}
+
+// spec/data-model.md §6: a value is large above `CHUNK_THRESHOLD` encoded bytes, not at it.
+#[test]
+fn chunk_threshold_is_exclusive() {
+    let t = osis_base::format::CHUNK_THRESHOLD;
+    let at = Value::Bytes(vec![0; t - 5]);
+    assert_eq!(osis_base::cbor::encoded_len(&at), t);
+    assert!(!at.above_chunk_threshold() && Value::Bytes(vec![0; t - 4]).above_chunk_threshold());
+}
+
+// spec/data-model.md §5: a map nests as deep as its deepest key or value.
+#[test]
+fn a_map_is_as_deep_as_its_keys_and_values() {
+    let deep = Value::List(vec![Value::List(vec![])]);
+    for m in [[(deep.clone(), Value::Int(0))], [(Value::Int(0), deep.clone())]] {
+        let m = Value::Map(m.into_iter().collect());
+        assert_eq!(m.depth(), 3);
+        assert!(m.deeper_than(2) && !m.deeper_than(3));
     }
 }

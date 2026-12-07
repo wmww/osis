@@ -131,7 +131,7 @@ mod tests {
         assert_eq!((t.wall_ms(), t.logical()), (Time(5), 3));
         assert!(Ts::make(Time(1 << 47), 0).is_none());
         assert!(Ts::make(Time(0), 1 << 16).is_none());
-        assert!(Ts::from_u64(u64::MAX).is_none());
+        assert!(Ts::from_u64(u64::MAX).is_none() && Ts::from_u64(1 << 63).is_none());
         assert_eq!(Ts::from_u64((1 << 63) - 1).map(Ts::wall_ms), Some(Time((1 << 47) - 1)));
         assert!(Ts::make(Time(1), 0).unwrap() > Ts::make(Time(0), 0xffff).unwrap());
     }
