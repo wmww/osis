@@ -56,7 +56,7 @@ fn delivery_with_no_honest_node_between_the_removal_is_the_gap_at_d() {
     }
     for (name, rule) in deliveries() {
         let g = gaps_under(&w, &rule);
-        assert!(g.iter().any(|f| f.sid == D && f.reader == Some(Verdict::Valid) && f.full == Some(Verdict::Invalid)), "{name}: {g:?}");
+        assert!(g.iter().any(|f| f.unit == D && f.reader == Some(Verdict::Valid) && f.full == Some(Verdict::Invalid)), "{name}: {g:?}");
     }
 }
 
@@ -83,7 +83,7 @@ fn delivery_a_removed_writers_other_route_is_the_gap_at_r() {
     }
     for (name, rule) in deliveries() {
         let g = gaps_under(&w, &rule);
-        assert!(g.iter().any(|f| f.sid == R && f.id == late && f.reader == Some(Verdict::Valid) && f.full == Some(Verdict::Invalid)), "{name}: {g:?}");
+        assert!(g.iter().any(|f| f.unit == R && f.id == late && f.reader == Some(Verdict::Valid) && f.full == Some(Verdict::Invalid)), "{name}: {g:?}");
     }
 }
 
@@ -129,7 +129,7 @@ fn delivery_a_chain_stub_carries_a_removal_to_the_units_reading_through_it() {
                 assert_eq!(p, Vec::<&str>::new(), "{name}");
             }
             for (name, rule) in deliveries() {
-                let gap = gaps_under(&w, &rule).iter().any(|f| f.sid == R && f.id == late && f.reader == Some(Verdict::Valid) && f.full == Some(Verdict::Invalid));
+                let gap = gaps_under(&w, &rule).iter().any(|f| f.unit == R && f.id == late && f.reader == Some(Verdict::Valid) && f.full == Some(Verdict::Invalid));
                 assert_eq!(gap, !(wider && rule.chain_stubs), "{name} record {record} wider {wider}");
             }
         }
@@ -142,7 +142,7 @@ fn delivery_a_chain_stub_carries_a_removal_to_the_units_reading_through_it() {
 fn records_chains_climb_a_mint_admins_record_grant() {
     let (w, late) = finding_19(true, true);
     let rule = Rule { records: false, ..Rule::fixed() };
-    assert!(gaps_under(&w, &rule).iter().any(|f| f.sid == R && f.id == late));
+    assert!(gaps_under(&w, &rule).iter().any(|f| f.unit == R && f.id == late));
 }
 
 /// A record grant on the other route: finding 18's world with D minted by A in place of Y granting A write on D. X grants K
@@ -164,7 +164,7 @@ fn records_a_removed_writers_other_route_through_a_record_grant() {
         assert_eq!(p, Vec::<&str>::new(), "{name}");
     }
     for (name, rule) in deliveries() {
-        assert!(gaps_under(&w, &rule).iter().any(|f| f.sid == R), "{name}");
+        assert!(gaps_under(&w, &rule).iter().any(|f| f.unit == R), "{name}");
     }
 }
 

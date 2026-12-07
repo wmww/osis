@@ -69,10 +69,10 @@ struct Driver {
 impl Driver {
     fn new(w: &World) -> Driver {
         let mut ev = Ev::new();
-        for &s in &w.sids {
-            ev.add_sid(s);
+        for &s in &w.unit_tids {
+            ev.add_unit(s);
         }
-        Driver { ev, held: BTreeMap::new(), units: w.sids.iter().map(|&s| (s, Things::new())).collect() }
+        Driver { ev, held: BTreeMap::new(), units: w.unit_tids.iter().map(|&s| (s, Things::new())).collect() }
     }
 
     /// Moves the derivation to held set `h` and units `units`: new copies, forgotten copies,
@@ -139,7 +139,7 @@ fn differ(w: &World) -> Run {
     let rule = e1(&mut w);
     let w = &w;
     let mut nodes: Vec<Driver> = (0..w.nodes.len()).map(|_| Driver::new(w)).collect();
-    let mut readers: BTreeMap<Thing, Driver> = w.sids.iter().map(|&s| (s, Driver::new(w))).collect();
+    let mut readers: BTreeMap<Thing, Driver> = w.unit_tids.iter().map(|&s| (s, Driver::new(w))).collect();
     w.run(&rule, |st| {
         let mut held: Vec<(String, &Set, &mut Driver)> = vec![];
         for (n, d) in nodes.iter_mut().enumerate() {
@@ -159,12 +159,12 @@ fn differ(w: &World) -> Run {
             if split {
                 continue;
             }
-            for &s in &w.sids {
+            for &s in &w.unit_tids {
                 let model = model_copies(w, &rule, s, &st.units, h);
                 let inc = d.required(s);
                 out.copies += usize::from(!model.is_empty());
                 if inc != model {
-                    out.differ.push(format!("step {} {who} sid {s}: model {model:?} derivation {inc:?}", st.step));
+                    out.differ.push(format!("step {} {who} unit {s}: model {model:?} derivation {inc:?}", st.step));
                 }
             }
         }

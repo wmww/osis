@@ -72,7 +72,7 @@ Rec0 == [rid |-> 0, cur |-> NoCur, mem |-> [l \in Ls |-> Mem0], srv |-> [l \in L
 \* anc: the anchor, a position of the peer's log covering every send of this node it counts the peer
 \* holding; anew: a newer one waiting for a reply on the connection to check anc, apend the counts
 \* it carries; ancOk: one has. rep (control "window"): what a listing's pages took, unreported.
-Store0(sid, inc) == [log |-> {}, end |-> 0, held |-> {}, tomb |-> {}, lid |-> sid, inc |-> inc, sid |-> sid, draws |-> 0,
+Store0(seed, inc) == [log |-> {}, end |-> 0, held |-> {}, tomb |-> {}, lid |-> seed, inc |-> inc, seed |-> seed, draws |-> 0,
                      pend |-> FALSE, hist |-> {[inc |-> inc, end |-> Inf]}, rec |-> Rec0, hz |-> 0]
 NoReply == [on |-> FALSE, items |-> {}, whole |-> FALSE, listing |-> FALSE, more |-> FALSE, cur |-> NoCur, refused |-> {}, stale |-> FALSE, asked |-> {},
             lfrom |-> {}, ltrim |-> {}, snap |-> {}, acks |-> [took |-> {}, gone |-> {}, anc |-> NoCur]]
@@ -108,7 +108,7 @@ Drop_e(lg, e) == {ev \in lg : ev.e # e}
 \* The first append after a start draws the new incarnation and ends the one before.
 Drawn(s) ==
     IF ~s.pend THEN s
-    ELSE LET i == 10 * s.sid + s.draws + 1 IN
+    ELSE LET i == 10 * s.seed + s.draws + 1 IN
          [s EXCEPT !.inc = i, !.draws = @ + 1, !.pend = FALSE,
                    !.hist = IF KeepHistory
                             THEN {IF h.inc = s.inc THEN [inc |-> h.inc, end |-> s.end] ELSE h : h \in @}
@@ -429,7 +429,7 @@ Clone ==
     /\ "c" \in Stores
     /\ cnt.clone < MaxClone
     /\ ~cloned
-    /\ st' = [st EXCEPT !["c"] = [st["b"] EXCEPT !.sid = 3]]
+    /\ st' = [st EXCEPT !["c"] = [st["b"] EXCEPT !.seed = 3]]
     /\ cloned' = TRUE
     /\ cnt' = [cnt EXCEPT !.clone = @ + 1]
     /\ UNCHANGED <<link, dialer, inflight, active, cu, dirty, ever, written, roles, unforced, lostW, badServe, dig, ctd>>

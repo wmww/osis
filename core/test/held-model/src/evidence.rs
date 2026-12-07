@@ -11,10 +11,10 @@
 //!   removing a holder resets an entry whose creation (`creation`, named by the reset: the entry in
 //!   force in its writer's walk) is not held (spec/permissions.md §2.1). A pending grant write applies
 //!   nothing.
-//! - **Units and units.** Signers have no unit; every other thing in `sids` has its own, and
-//!   a unit per unit: the thing and the members `Ev::Join`/`Ev::Leave` give it. Which things a
+//! - **Units.** Signers have no unit; every other thing in `unit_tids` has its own: the thing
+//!   and the members `Ev::Join`/`Ev::Leave` give it. Which things a
 //!   unit holds is the node closure's question (`addresses`), so here it is an input in time.
-//!   A thing outside `sids` (a dependent thing) is carried only in the units holding it.
+//!   A thing outside `unit_tids` (a dependent thing) is carried only in the units holding it.
 //! - **Bodies.** A commit's body is under every unit whose unit holds the thing it writes
 //!   (roles-model commits write one thing: a copy per (commit, thing) is per commit here).
 //! - **The required set** of unit S over a held set H (`World::req`): the evidence closure
@@ -66,7 +66,7 @@ use roles_model::paths::{self, Grant, Id, Kind, Rules, Set, Thing, Things, View}
 use roles_model::Role;
 use std::collections::{BTreeMap, BTreeSet};
 
-pub type Sid = Thing;
+pub type UnitTid = Thing;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Verdict {
@@ -168,17 +168,17 @@ pub enum Ev {
     /// The commit is written by its node (`World::by`).
     Write(Id),
     /// The thing joins the unit's unit (a strong added), or leaves it.
-    Join(Thing, Sid),
-    Leave(Thing, Sid),
+    Join(Thing, UnitTid),
+    Leave(Thing, UnitTid),
 }
 
 #[derive(Clone, Debug)]
 pub struct World {
     pub w: paths::World,
     pub rules: Rules,
-    pub sids: Things,
+    pub unit_tids: Things,
     /// The units before the first event (a unit's own thing is always in its unit).
-    pub units: BTreeMap<Sid, Things>,
+    pub units: BTreeMap<UnitTid, Things>,
     pub events: Vec<Ev>,
     pub nodes: Vec<Node>,
     /// The node writing each commit.
@@ -203,12 +203,12 @@ pub struct State {
     pub written: Set,
     /// Commits released or covered at every node (`World::forget`).
     pub forgotten: Set,
-    pub units: BTreeMap<Sid, Things>,
-    pub entries: BTreeMap<Sid, Set>,
+    pub units: BTreeMap<UnitTid, Things>,
+    pub entries: BTreeMap<UnitTid, Set>,
     /// Per node what it holds (`Placement::Function`: kept while a unit it syncs requires it).
     pub held: Vec<Set>,
     /// `Placement::AtLog`: per (unit, copy), the commits it was placed for.
-    pub placed: BTreeMap<(Sid, Id), Set>,
+    pub placed: BTreeMap<(UnitTid, Id), Set>,
     /// A settle that did not reach a fixpoint.
     pub unsettled: bool,
     /// Logging rounds over all settles (cost).
@@ -218,21 +218,21 @@ pub struct State {
 const ROUNDS: usize = 40;
 
 impl World {
-    pub fn new(w: paths::World, sids: &[Thing]) -> World {
-        let sids: Things = sids.iter().copied().collect();
-        let units = sids.iter().map(|&s| (s, Things::from([s]))).collect();
-        World { w, rules: Rules::fixed(), sids, units, events: vec![], nodes: vec![], by: vec![], trust: Set::new(), creation_memo: Default::default(), opens: BTreeMap::new(), keysets: BTreeMap::new() }
+    pub fn new(w: paths::World, unit_tids: &[Thing]) -> World {
+        let unit_tids: Things = unit_tids.iter().copied().collect();
+        let units = unit_tids.iter().map(|&s| (s, Things::from([s]))).collect();
+        World { w, rules: Rules::fixed(), unit_tids, units, events: vec![], nodes: vec![], by: vec![], trust: Set::new(), creation_memo: Default::default(), opens: BTreeMap::new(), keysets: BTreeMap::new() }
     }
     pub fn node(&mut self, honest: bool, syncs: &[Thing]) -> usize {
         self.nodes.push(Node { honest, syncs: syncs.iter().copied().collect(), stamps: None });
         self.nodes.len() - 1
     }
-    /// Node `n` stamps only `sids` (and what it writes from here on).
-    pub fn stamps_only(&mut self, n: usize, sids: &[Thing]) {
-        self.nodes[n].stamps = Some(sids.iter().copied().collect());
+    /// Node `n` stamps only `unit_tids` (and what it writes from here on).
+    pub fn stamps_only(&mut self, n: usize, unit_tids: &[Thing]) {
+        self.nodes[n].stamps = Some(unit_tids.iter().copied().collect());
     }
     /// Node `n` can stamp unit `s` (log under it).
-    pub fn stamps(&self, n: usize, s: Sid) -> bool {
+    pub fn stamps(&self, n: usize, s: UnitTid) -> bool {
         self.nodes[n].stamps.as_ref().is_none_or(|t| t.contains(&s))
     }
     /// A commit written now by node `n` (`f` pushes it to the paths world).
@@ -247,7 +247,7 @@ impl World {
             assert_eq!(i, self.by.len(), "parts in order");
             // a node writes only what it holds: it syncs the thing written and its path's things
             let c = &self.w.commits[i];
-            let mine: Vec<Thing> = c.path.iter().copied().chain([c.on]).filter(|x| self.sids.contains(x)).collect();
+            let mine: Vec<Thing> = c.path.iter().copied().chain([c.on]).filter(|x| self.unit_tids.contains(x)).collect();
             self.nodes[n].syncs.extend(mine);
             let on = c.on;
             if let Some(t) = self.nodes[n].stamps.as_mut() {
@@ -266,14 +266,14 @@ impl World {
         self.keysets.insert(k, carried.iter().copied().collect());
         k
     }
-    pub fn join(&mut self, x: Thing, s: Sid) {
+    pub fn join(&mut self, x: Thing, s: UnitTid) {
         self.events.push(Ev::Join(x, s));
     }
-    pub fn leave(&mut self, x: Thing, s: Sid) {
+    pub fn leave(&mut self, x: Thing, s: UnitTid) {
         self.events.push(Ev::Leave(x, s));
     }
     /// In the unit from the start.
-    pub fn member(&mut self, x: Thing, s: Sid) {
+    pub fn member(&mut self, x: Thing, s: UnitTid) {
         self.units.get_mut(&s).unwrap().insert(x);
     }
     pub fn on(&self, i: Id) -> Thing {
@@ -317,7 +317,7 @@ impl World {
 
     /// The seeds of S's required set over `h`, its unit `unit`: the bodies, and under
     /// `chain_stubs` the grant writes on the grants of a chain from S's thing to a thing of the unit.
-    fn seeds(&self, rule: &Rule, s: Sid, unit: &Things, h: &Set, reads: &BTreeSet<Grant>) -> Set {
+    fn seeds(&self, rule: &Rule, s: UnitTid, unit: &Things, h: &Set, reads: &BTreeSet<Grant>) -> Set {
         let chain = if rule.chain_stubs { self.chain_grants(rule, s, unit, reads) } else { BTreeSet::new() };
         let mut seed: Set = h.iter().copied().filter(|&i| unit.contains(&self.on(i)) || self.holder(i).is_some_and(|hd| chain.contains(&(hd, self.on(i))))).collect();
         if rule.keysets {
@@ -328,12 +328,12 @@ impl World {
         seed
     }
     /// S's required set over held set `h` with units `units`: bodies and copies.
-    pub fn req(&self, rule: &Rule, s: Sid, units: &BTreeMap<Sid, Things>, h: &Set) -> Set {
+    pub fn req(&self, rule: &Rule, s: UnitTid, units: &BTreeMap<UnitTid, Things>, h: &Set) -> Set {
         self.req_with(rule, s, units, h, &self.read_grants(h))
     }
     /// `req` with `h`'s read graph grants (`read_grants`) given: judged once per held set, not per
     /// unit.
-    fn req_with(&self, rule: &Rule, s: Sid, units: &BTreeMap<Sid, Things>, h: &Set, reads: &BTreeSet<Grant>) -> Set {
+    fn req_with(&self, rule: &Rule, s: UnitTid, units: &BTreeMap<UnitTid, Things>, h: &Set, reads: &BTreeSet<Grant>) -> Set {
         self.closure(rule, &self.seeds(rule, s, &units[&s], h, reads), h)
     }
     /// The grants of the chains by which S's keys open a thing of `unit`: read graph grants `reads`
@@ -343,7 +343,7 @@ impl World {
     /// dependent's secrets derive from its mint admin's), standing since the thing's creation,
     /// ordered before every write (spec/keys.md §2 Key access), and read at any time as grants
     /// are: a record grant removed later still opens (as a grant removed later does).
-    fn chain_grants(&self, rule: &Rule, s: Sid, unit: &Things, reads: &BTreeSet<Grant>) -> BTreeSet<Grant> {
+    fn chain_grants(&self, rule: &Rule, s: UnitTid, unit: &Things, reads: &BTreeSet<Grant>) -> BTreeSet<Grant> {
         let grants: BTreeSet<Grant> = self.w.records.iter().copied().filter(|_| rule.records).chain(reads.iter().copied()).collect();
         let reach = |from: Things, fwd: bool| {
             let mut seen = from;
@@ -486,21 +486,21 @@ impl World {
         }
     }
     /// The bodies S carries of `h`.
-    pub fn bodies(&self, s: Sid, units: &BTreeMap<Sid, Things>, h: &Set) -> Set {
+    pub fn bodies(&self, s: UnitTid, units: &BTreeMap<UnitTid, Things>, h: &Set) -> Set {
         h.iter().copied().filter(|&i| units[&s].contains(&self.on(i))).collect()
     }
     /// The copies among S's entries: commits on things outside its unit.
-    pub fn copies(&self, st: &State, s: Sid) -> Set {
+    pub fn copies(&self, st: &State, s: UnitTid) -> Set {
         st.entries[&s].iter().copied().filter(|&i| !st.units[&s].contains(&self.on(i))).collect()
     }
 
     // ---- Delivery ----
 
     /// The units node `n` syncs: its own, and the unit of every thing in a unit it syncs.
-    pub fn syncs(&self, n: usize, units: &BTreeMap<Sid, Things>) -> Things {
-        let mut sy: Things = self.nodes[n].syncs.iter().copied().filter(|s| self.sids.contains(s)).collect();
+    pub fn syncs(&self, n: usize, units: &BTreeMap<UnitTid, Things>) -> Things {
+        let mut sy: Things = self.nodes[n].syncs.iter().copied().filter(|s| self.unit_tids.contains(s)).collect();
         loop {
-            let more: Vec<Thing> = sy.iter().flat_map(|s| units[s].iter().copied()).filter(|x| self.sids.contains(x) && !sy.contains(x)).collect();
+            let more: Vec<Thing> = sy.iter().flat_map(|s| units[s].iter().copied()).filter(|x| self.unit_tids.contains(x) && !sy.contains(x)).collect();
             if more.is_empty() {
                 return sy;
             }
@@ -514,7 +514,7 @@ impl World {
     /// what it withholds were never written: every grant write but its own that gives below write
     /// (`removes`) or takes something away (`takes_away`). Nothing only a withheld write brings is
     /// logged, such as the creation of an entry it resets, or what a withheld read grant rests on.
-    fn thief_logs(&self, rule: &Rule, s: Sid, units: &BTreeMap<Sid, Things>, held: &Set, own: &Set) -> Set {
+    fn thief_logs(&self, rule: &Rule, s: UnitTid, units: &BTreeMap<UnitTid, Things>, held: &Set, own: &Set) -> Set {
         let mine: Set = own.iter().copied().filter(|&i| units[&s].contains(&self.on(i))).collect();
         let withheld = |i: Id| !own.contains(&i) && (self.takes_away(i) || self.removes(i).is_some());
         // it knows its own paths, opened or not
@@ -523,7 +523,7 @@ impl World {
     }
     /// The state before any event.
     pub fn start(&self) -> State {
-        let entries = self.sids.iter().map(|&s| (s, Set::new())).collect();
+        let entries = self.unit_tids.iter().map(|&s| (s, Set::new())).collect();
         State { units: self.units.clone(), entries, held: vec![Set::new(); self.nodes.len()], ..State::default() }
     }
     /// Applies event `k`, then lets the nodes log until nothing moves.
@@ -546,7 +546,7 @@ impl World {
         self.settle(rule, st);
     }
     /// `AtLog`: removes S's bodies matching `gone` and every copy left placed for nothing.
-    fn unplace(&self, st: &mut State, s: Sid, gone: impl Fn(Id) -> bool) {
+    fn unplace(&self, st: &mut State, s: UnitTid, gone: impl Fn(Id) -> bool) {
         let bodies: Vec<Id> = st.entries[&s].iter().copied().filter(|&i| gone(i) && !st.placed.contains_key(&(s, i))).collect();
         let e = st.entries.get_mut(&s).unwrap();
         for b in &bodies {
@@ -588,7 +588,7 @@ impl World {
             h.remove(&i);
         }
         if rule.placement == Placement::AtLog {
-            for s in self.sids.clone() {
+            for s in self.unit_tids.clone() {
                 self.unplace(st, s, |c| c == i);
             }
         } else {
@@ -614,7 +614,7 @@ impl World {
     }
     fn round_function(&self, rule: &Rule, st: &mut State) {
         // nothing is kept for its past: an entry stays while a holder's view requires it
-        let mut new: BTreeMap<Sid, Set> = self.sids.iter().map(|&s| (s, Set::new())).collect();
+        let mut new: BTreeMap<UnitTid, Set> = self.unit_tids.iter().map(|&s| (s, Set::new())).collect();
         for n in 0..self.nodes.len() {
             let sy = self.syncs(n, &st.units);
             let own = self.own(st, n);
@@ -721,7 +721,7 @@ impl World {
             .collect()
     }
     /// What a reader holding unit `s` alone judges from (its held set minus `without`).
-    pub fn reader(&self, rule: &Rule, st: &State, s: Sid, without: &Set) -> Seen {
+    pub fn reader(&self, rule: &Rule, st: &State, s: UnitTid, without: &Set) -> Seen {
         let held: Set = st.entries[&s].difference(without).copied().collect();
         self.reader_of(rule, &st.units[&s], held)
     }
@@ -744,13 +744,13 @@ impl World {
     /// reaches S where a node holding it can log under S; a removal, and alike a grant a thief
     /// withholds that only nodes not syncing S hold, finding 23). A source is an honest node
     /// syncing S (one that can stamp it, under the control without `Rule::deposit`).
-    pub fn undelivered(&self, rule: &Rule, st: &State, s: Sid) -> Set {
+    pub fn undelivered(&self, rule: &Rule, st: &State, s: UnitTid) -> Set {
         let sources: Vec<usize> = (0..self.nodes.len()).filter(|&n| self.nodes[n].honest && self.syncs(n, &st.units).contains(&s) && (rule.deposit || self.stamps(n, s))).collect();
         st.written.iter().copied().filter(|&i| !st.forgotten.contains(&i) && self.w.grant_class(i) && !st.entries[&s].contains(&i) && !sources.iter().any(|&n| st.held[n].contains(&i))).collect()
     }
     /// What a reader of S is judged against (without `without`): the node holding everything
     /// written but what lazy delivery has not brought S (`undelivered`).
-    pub fn reference(&self, rule: &Rule, st: &State, s: Sid, without: &Set) -> Seen {
+    pub fn reference(&self, rule: &Rule, st: &State, s: UnitTid, without: &Set) -> Seen {
         self.full(st, &without.union(&self.undelivered(rule, st, s)).copied().collect())
     }
     /// The gap (notes/write-path.md §2, The gap; issues/removed-key-writes-show-far.md):
@@ -759,7 +759,7 @@ impl World {
     pub fn gap(&self, rule: &Rule, st: &State) -> Vec<Fail> {
         let fv = self.verdicts(&self.full(st, &Set::new()), &st.written);
         let mut out = vec![];
-        for &s in &self.sids {
+        for &s in &self.unit_tids {
             let un = self.undelivered(rule, st, s);
             if un.is_empty() {
                 continue;
@@ -767,14 +767,14 @@ impl World {
             let owed: Set = self.owed_bodies(st, s).into_iter().filter(|&i| self.nodes[self.by[i]].honest || st.entries[&s].contains(&i)).collect();
             for (i, v) in self.verdicts(&self.full(st, &un), &owed) {
                 if v != fv[&i] {
-                    out.push(Fail { prop: "gap", step: st.step, sid: s, id: i, reader: Some(v), full: Some(fv[&i]) });
+                    out.push(Fail { prop: "gap", step: st.step, unit: s, id: i, reader: Some(v), full: Some(fv[&i]) });
                 }
             }
         }
         out
     }
     /// What S should carry as bodies: every written commit on its unit's things.
-    pub fn owed_bodies(&self, st: &State, s: Sid) -> Set {
+    pub fn owed_bodies(&self, st: &State, s: UnitTid) -> Set {
         self.bodies(s, &st.units, &self.full(st, &Set::new()).v.held)
     }
 }
@@ -785,7 +785,7 @@ impl World {
 pub struct Fail {
     pub prop: &'static str,
     pub step: usize,
-    pub sid: Sid,
+    pub unit: UnitTid,
     pub id: Id,
     pub reader: Option<Verdict>,
     pub full: Option<Verdict>,
@@ -809,7 +809,7 @@ impl World {
             s
         };
         let mut out = vec![];
-        for &s in &self.sids {
+        for &s in &self.unit_tids {
             let owed = self.owed_bodies(st, s);
             let fv = self.verdicts(&trusting(self.reference(rule, st, s, &Set::new())), &owed);
             let v = trusting(self.reader(rule, st, s, &Set::new()));
@@ -821,7 +821,7 @@ impl World {
                     continue;
                 }
                 if r != Some(fv[&i]) {
-                    out.push(Fail { prop: if r.is_none() { "P1-carried" } else { prop }, step: st.step, sid: s, id: i, reader: r, full: Some(fv[&i]) });
+                    out.push(Fail { prop: if r.is_none() { "P1-carried" } else { prop }, step: st.step, unit: s, id: i, reader: r, full: Some(fv[&i]) });
                 }
             }
         }
@@ -837,19 +837,19 @@ impl World {
             for &c in self.keysets.get(&k).into_iter().flatten() {
                 let n = self.by[k];
                 if !st.held[n].contains(&c) && self.by[c] != n {
-                    out.push(Fail { prop: "P11-held", step: st.step, sid: self.on(k), id: c, reader: None, full: None });
+                    out.push(Fail { prop: "P11-held", step: st.step, unit: self.on(k), id: c, reader: None, full: None });
                 }
             }
         }
         if !self.keysets.keys().any(|k| st.written.contains(k)) {
             return out;
         }
-        for &s in &self.sids {
+        for &s in &self.unit_tids {
             let held = &st.entries[&s];
             let req = self.req(rule, s, &st.units, held);
             for c in held.iter().filter_map(|k| self.keysets.get(k)).flatten() {
                 if !st.forgotten.contains(c) && !(held.contains(c) && req.contains(c)) {
-                    out.push(Fail { prop: "P11", step: st.step, sid: s, id: *c, reader: None, full: None });
+                    out.push(Fail { prop: "P11", step: st.step, unit: s, id: *c, reader: None, full: None });
                 }
             }
         }
@@ -860,19 +860,19 @@ impl World {
     /// body changes no other verdict at the reader and leaves nothing only it needed.
     pub fn p4(&self, rule: &Rule, st: &State, forget_each: bool) -> Vec<Fail> {
         let mut out = vec![];
-        for &s in &self.sids {
+        for &s in &self.unit_tids {
             let held = &st.entries[&s];
             let req = self.req(rule, s, &st.units, held);
             for &i in held.difference(&req) {
                 if self.nodes[self.by[i]].honest {
-                    out.push(Fail { prop: "P4-held", step: st.step, sid: s, id: i, reader: None, full: None });
+                    out.push(Fail { prop: "P4-held", step: st.step, unit: s, id: i, reader: None, full: None });
                 }
             }
         }
         if !forget_each {
             return out;
         }
-        for &s in &self.sids {
+        for &s in &self.unit_tids {
             let before_v = self.reader(rule, st, s, &Set::new());
             // (an opener of a late path entry is a key, not a body anyone forgets)
             let content: Vec<Id> = self.bodies(s, &st.units, &st.entries[&s]).into_iter().filter(|&i| matches!(self.w.commits[i].kind, Kind::Content) && !self.opens.values().any(|&o| o == i)).collect();
@@ -884,7 +884,7 @@ impl World {
                 let (a, b) = (self.verdicts(&before_v, &rest), self.verdicts(&after_v, &rest));
                 for j in &rest {
                     if a[j] != b[j] {
-                        out.push(Fail { prop: "P4-forget", step: st.step, sid: s, id: *j, reader: Some(b[j]), full: Some(a[j]) });
+                        out.push(Fail { prop: "P4-forget", step: st.step, unit: s, id: *j, reader: Some(b[j]), full: Some(a[j]) });
                     }
                 }
                 let needed_only_by_i = |c: Id| {
@@ -893,7 +893,7 @@ impl World {
                 };
                 for &c in st2.entries[&s].iter() {
                     if !st2.units[&s].contains(&self.on(c)) && needed_only_by_i(c) && self.nodes[self.by[c]].honest {
-                        out.push(Fail { prop: "P4-grow", step: st.step, sid: s, id: c, reader: None, full: None });
+                        out.push(Fail { prop: "P4-grow", step: st.step, unit: s, id: c, reader: None, full: None });
                     }
                 }
             }
@@ -907,7 +907,7 @@ impl World {
     pub fn p5_order(&self, rule: &Rule, st: &State, cap: usize) -> (Vec<Fail>, usize) {
         let mut out = vec![];
         let mut provisional = 0;
-        for &s in &self.sids {
+        for &s in &self.unit_tids {
             let held = st.entries[&s].clone();
             let bodies = self.bodies(s, &st.units, &held);
             for &i in &bodies {
@@ -918,7 +918,7 @@ impl World {
                     let r = self.verdicts(&self.reader(rule, st, s, &y), &Set::from([i]))[&i];
                     let f = self.verdicts(&self.reference(rule, st, s, &y), &Set::from([i]))[&i];
                     if r != f {
-                        out.push(Fail { prop: "P5-order", step: st.step, sid: s, id: i, reader: Some(r), full: Some(f) });
+                        out.push(Fail { prop: "P5-order", step: st.step, unit: s, id: i, reader: Some(r), full: Some(f) });
                     }
                     let early = y.iter().any(|&j| self.w.commits[j].ts <= self.w.commits[i].ts);
                     if r != Verdict::Pending && r != fin && early {
@@ -939,16 +939,16 @@ impl World {
     /// whole entries; `WhenNothingPends` (the control) also on every arrival order of each body's
     /// evidence (P5's subsets, `cap` parts) where the body does not pend.
     pub fn p8_promotions(&self, rule: &Rule, st: &State, when: PromoteWhen, cap: usize) -> Vec<Fail> {
-        let refs: BTreeMap<Sid, BTreeMap<Id, Verdict>> = self.sids.iter().map(|&s| (s, self.verdicts(&self.reference(rule, st, s, &Set::new()), &st.written))).collect();
+        let refs: BTreeMap<UnitTid, BTreeMap<Id, Verdict>> = self.unit_tids.iter().map(|&s| (s, self.verdicts(&self.reference(rule, st, s, &Set::new()), &st.written))).collect();
         let mut out = vec![];
-        let mut check = |s: Sid, promoted: Vec<Id>| {
+        let mut check = |s: UnitTid, promoted: Vec<Id>| {
             for i in promoted {
                 if refs[&s][&i] != Verdict::Valid {
-                    out.push(Fail { prop: "P8-promote", step: st.step, sid: s, id: i, reader: Some(Verdict::Valid), full: Some(refs[&s][&i]) });
+                    out.push(Fail { prop: "P8-promote", step: st.step, unit: s, id: i, reader: Some(Verdict::Valid), full: Some(refs[&s][&i]) });
                 }
             }
         };
-        for &s in &self.sids {
+        for &s in &self.unit_tids {
             let seen = self.reader(rule, st, s, &Set::new());
             let bodies = self.bodies(s, &st.units, &seen.v.held);
             check(s, self.promotions(&seen, &bodies));
@@ -992,7 +992,7 @@ pub enum Joint {
 impl World {
     /// The things signing a written commit that have no unit: what a node acts as.
     pub fn signers(&self, st: &State) -> Things {
-        st.written.iter().map(|&i| self.w.commits[i].signer).filter(|a| !self.sids.contains(a)).collect()
+        st.written.iter().map(|&i| self.w.commits[i].signer).filter(|a| !self.unit_tids.contains(a)).collect()
     }
     /// The grants a reading gives a role on (records included): the read graph paths run over.
     fn role_grants(&self, rd: &paths::Reading) -> BTreeSet<Grant> {
@@ -1029,7 +1029,7 @@ impl World {
     }
     /// What a node acting as `a` and syncing `s` holds: S's entries, and under `j` the stubs of
     /// the holders on the paths of `grants` and its own role entries.
-    pub fn joint_held(&self, rule: &Rule, st: &State, s: Sid, a: Thing, grants: &BTreeSet<Grant>, j: Joint) -> Set {
+    pub fn joint_held(&self, rule: &Rule, st: &State, s: UnitTid, a: Thing, grants: &BTreeSet<Grant>, j: Joint) -> Set {
         let mut held = st.entries[&s].clone();
         if j != Joint::Unit {
             let holders = Self::path_holders(grants, a, &st.units[&s]);
@@ -1077,7 +1077,7 @@ impl World {
             Seen { v: View { held, leaves: None, trust } }
         };
         let mut out = vec![];
-        for &s in &self.sids {
+        for &s in &self.unit_tids {
             let owed = self.owed_bodies(st, s);
             let refv = self.verdicts(&self.reference(rule, st, s, &Set::new()), &owed);
             for a in self.signers(st) {
@@ -1096,7 +1096,7 @@ impl World {
                 };
                 for (i, v) in self.verdicts(&seen(held.clone()), &owed.intersection(&held).copied().collect()) {
                     if v != fv[&i] && v != refv[&i] {
-                        out.push(Fail { prop: "J-judge", step: st.step, sid: s, id: i, reader: Some(v), full: Some(fv[&i]) });
+                        out.push(Fail { prop: "J-judge", step: st.step, unit: s, id: i, reader: Some(v), full: Some(fv[&i]) });
                     }
                 }
                 for &t in &st.units[&s] {
@@ -1108,14 +1108,14 @@ impl World {
                         let all: Set = full.v.held.iter().copied().chain([i]).collect();
                         let f = w2.verdicts(&seen(all), &Set::from([i]))[&i];
                         if (jv == Verdict::Valid) != (f == Verdict::Valid) {
-                            out.push(Fail { prop: "J-act", step: st.step, sid: s, id: i, reader: Some(jv), full: Some(f) });
+                            out.push(Fail { prop: "J-act", step: st.step, unit: s, id: i, reader: Some(jv), full: Some(f) });
                         }
                         if jv == Verdict::Valid {
                             let view = if j == Joint::UnitLog { st.entries[&s].iter().copied().chain([i]).collect() } else { mine.clone() };
                             let logged: Set = st.entries[&s].union(&w2.req(rule, s, &st.units, &view)).copied().collect();
                             let r = w2.verdicts(&w2.reader_of(rule, &st.units[&s], logged), &Set::from([i]))[&i];
                             if r != f {
-                                out.push(Fail { prop: "J-logged", step: st.step, sid: s, id: i, reader: Some(r), full: Some(f) });
+                                out.push(Fail { prop: "J-logged", step: st.step, unit: s, id: i, reader: Some(r), full: Some(f) });
                             }
                         }
                     }
@@ -1737,17 +1737,17 @@ pub fn cost_with(n: usize, k: usize, outside: usize, churn: usize, carried: usiz
     let mut recs: Vec<Grant> = hs.iter().chain(&rs).map(|&h| (X, h)).collect();
     recs.push((X, D));
     let pw = paths::World::new(&recs);
-    let mut sids = hs.clone();
-    sids.push(D);
-    sids.extend(&rs);
-    let mut w = World::new(pw, &sids);
+    let mut unit_tids = hs.clone();
+    unit_tids.push(D);
+    unit_tids.extend(&rs);
+    let mut w = World::new(pw, &unit_tids);
     for &h in &hs[outside..] {
         w.member(h, D);
     }
     for &r in &rs {
         w.member(D, r);
     }
-    let x = w.node(true, &sids);
+    let x = w.node(true, &unit_tids);
     if let Some(&h0) = hs.first() {
         for c in 0..=churn {
             w.write(x, |p| p.grant(X, 1 + c as u32, &[], h0, K, Role::Write, &[]));
@@ -1791,7 +1791,7 @@ pub fn story_world(sim: &paths::Sim, units: usize) -> World {
     w.member(D1, T1);
     let mut node: BTreeMap<Thing, usize> = BTreeMap::new();
     for (&n, things) in &sim.sync {
-        let syncs: Vec<Thing> = things.iter().copied().filter(|t| w.sids.contains(t)).collect();
+        let syncs: Vec<Thing> = things.iter().copied().filter(|t| w.unit_tids.contains(t)).collect();
         node.insert(n, w.node(n != X, &syncs));
     }
     w.trust = sim.removals().into_iter().collect();
@@ -1832,7 +1832,7 @@ pub fn story_world(sim: &paths::Sim, units: usize) -> World {
             w.nodes.push(Node { honest: signer != X, syncs: Things::new(), stamps: None });
             w.nodes.len() - 1
         });
-        let mine: Vec<Thing> = c.path.iter().copied().chain([c.on]).filter(|x| w.sids.contains(x)).collect();
+        let mine: Vec<Thing> = c.path.iter().copied().chain([c.on]).filter(|x| w.unit_tids.contains(x)).collect();
         w.nodes[n].syncs.extend(mine);
         w.by[i] = n;
         w.events.push(Ev::Write(i));

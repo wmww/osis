@@ -120,11 +120,11 @@ pub(crate) fn copy_parts(tx: &mut Tx<'_>, id: &CommitId) -> Result<CopyParts> {
     Ok(parts)
 }
 
-/// The derivation over `copies`, with units `sids` (unit, its unit's things).
-pub fn derive(copies: &Copies, sids: &[(Unit, Vec<Tid>)]) -> Ev {
+/// The derivation over `copies`, with `units` (each unit and its things).
+pub fn derive(copies: &Copies, units: &[(Unit, Vec<Tid>)]) -> Ev {
     let mut ev = Ev::new();
-    for (s, unit) in sids {
-        ev.add_sid(*s);
+    for (s, unit) in units {
+        ev.add_unit(*s);
         for t in unit {
             ev.join(s, *t);
         }
@@ -142,11 +142,11 @@ impl crate::Engine {
         osis_base::costs::paused(|| osis_perm::uncounted(|| osis_base::memo::unrecorded(|| self.read(copies))))
     }
 
-    /// The derivation over the held set with units `sids` (tests).
+    /// The derivation over the held set with `units` (tests).
     #[doc(hidden)]
-    pub fn evidence(&mut self, sids: &[(Unit, Vec<Tid>)]) -> Result<Ev> {
+    pub fn evidence(&mut self, units: &[(Unit, Vec<Tid>)]) -> Result<Ev> {
         let copies = self.evidence_copies()?;
-        Ok(derive(&copies, sids))
+        Ok(derive(&copies, units))
     }
 
     /// The work the kept derivation (`evidence::kept`) has done, brought up to date, and the
@@ -187,8 +187,8 @@ impl crate::Engine {
             core.ix.commits.keys().filter_map(|id| crate::apply::validity::reading(core, id)).map(|h| h.commit()).collect()
         };
         let things: BTreeSet<Tid> = copies.keys().map(|c| c.1).collect();
-        let sids: Vec<(Unit, Vec<Tid>)> = things.iter().map(|t| (Unit::thing(*t), vec![*t])).collect();
-        let ev = derive(&copies, &sids);
+        let units: Vec<(Unit, Vec<Tid>)> = things.iter().map(|t| (Unit::thing(*t), vec![*t])).collect();
+        let ev = derive(&copies, &units);
         if let Err(e) = ev.check() {
             return Ok(Some(format!("incremental against from scratch: {e}")));
         }
@@ -197,8 +197,8 @@ impl crate::Engine {
         for (c, ps) in copies.iter().rev() {
             back.add(*c, ps.clone());
         }
-        for (s, unit) in &sids {
-            back.add_sid(*s);
+        for (s, unit) in &units {
+            back.add_unit(*s);
             for t in unit {
                 back.join(s, *t);
             }

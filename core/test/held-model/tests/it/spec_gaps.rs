@@ -291,7 +291,7 @@ fn gaps_a_removal_on_a_path_through_a_read_hop_is_the_gap_once_it_decides() {
     let (w, _, c) = base(true);
     for (name, rule) in deliveries() {
         assert_eq!(gap_fails(&w, &rule, &[]), vec![], "{name}");
-        assert!(gaps_under(&w, &rule).iter().any(|f| f.sid == O && f.id == c && f.reader == Some(Verdict::Valid)), "{name}");
+        assert!(gaps_under(&w, &rule).iter().any(|f| f.unit == O && f.id == c && f.reader == Some(Verdict::Valid)), "{name}");
     }
 }
 
@@ -359,7 +359,7 @@ fn gaps_a_write_through_a_read_hop_pends_at_a_reader_no_source_brings_the_read_g
     for (name, rule) in deliveries() {
         assert_eq!(fails_under(&w, &rule, None), vec![], "{name}");
         let g = gaps_under(&w, &rule);
-        assert!(g.iter().any(|f| f.sid == R && f.id == c && f.reader == Some(Verdict::Pending) && f.full == Some(Verdict::Invalid)), "{name}: {g:?}");
+        assert!(g.iter().any(|f| f.unit == R && f.id == c && f.reader == Some(Verdict::Pending) && f.full == Some(Verdict::Invalid)), "{name}: {g:?}");
     }
 }
 

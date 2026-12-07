@@ -281,7 +281,7 @@ fn write(holder: Thing) -> Kind<Thing> {
 /// A unit D with D in its unit.
 fn d_unit() -> E {
     let mut ev = E::new();
-    ev.add_sid(D);
+    ev.add_unit(D);
     ev.join(&D, D);
     ev
 }

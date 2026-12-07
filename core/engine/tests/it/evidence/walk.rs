@@ -125,7 +125,7 @@ impl Node {
     fn new(w: &World, held: &[Commit], trust: BTreeSet<WriteId>, unit: &[u8]) -> Node {
         let paths = Paths::evaluate(&w.holders(), trust, held);
         let mut ev = Evidence::new();
-        ev.add_sid(tid(D));
+        ev.add_unit(tid(D));
         for &t in unit {
             ev.join(&tid(D), tid(t));
         }

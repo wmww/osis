@@ -43,7 +43,7 @@ fn p8_promoting_before_a_complete_pass_is_reversed_by_what_it_lacked() {
     let st = w.run(&Rule::fixed(), |_| {});
     assert_eq!(w.p8_promotions(&Rule::fixed(), &st, PromoteWhen::AfterPass, 5), vec![]);
     let f = w.p8_promotions(&Rule::fixed(), &st, PromoteWhen::WhenNothingPends, 5);
-    assert!(f.iter().any(|f| f.sid == D && f.reader == Some(Verdict::Valid) && f.full == Some(Verdict::Invalid)), "{f:?}");
+    assert!(f.iter().any(|f| f.unit == D && f.reader == Some(Verdict::Valid) && f.full == Some(Verdict::Invalid)), "{f:?}");
 }
 
 /// P8: a promotion taken after a complete pass is reversed by a write made later (the node
@@ -170,7 +170,7 @@ fn gap_a_removal_no_node_holding_it_brings_leaves_the_write_showing() {
     for (name, w, s) in [("f1", org_apart(), D), ("f3", family(raised), D), ("risk3", risk3, R)] {
         assert_eq!(fails(&w, &Rule::fixed()), vec![], "{name}");
         let g = gaps(&w, &Rule::fixed());
-        assert!(g.iter().any(|f| f.sid == s && f.reader == Some(Verdict::Valid) && f.full == Some(Verdict::Invalid)), "{name}: {g:?}");
+        assert!(g.iter().any(|f| f.unit == s && f.reader == Some(Verdict::Valid) && f.full == Some(Verdict::Invalid)), "{name}: {g:?}");
     }
     let mut closed = raised;
     closed.y_a = true;
@@ -199,7 +199,7 @@ fn f2_copies_placed_at_logging_leave_a_unit_short_when_a_unit_changes() {
     let w = family(sh);
     let atlog = Rule { placement: Placement::AtLog, ..Rule::fixed() };
     let f = fails(&w, &atlog);
-    assert!(f.iter().any(|f| f.prop == "P1" && f.sid == R && f.reader == Some(Verdict::Pending) && f.full == Some(Verdict::Valid)), "{f:?}");
+    assert!(f.iter().any(|f| f.prop == "P1" && f.unit == R && f.reader == Some(Verdict::Pending) && f.full == Some(Verdict::Valid)), "{f:?}");
     assert_eq!(fails(&w, &Rule::fixed()), vec![]);
 }
 
@@ -228,8 +228,8 @@ fn keysets_a_rotation_carries_the_lowerings_its_writer_holds() {
     let v = w.verdicts(&w.reader(&rule, &st, D, &Set::new()), &Set::from([ks, late]));
     assert_eq!((v[&ks], v[&late]), (Verdict::Valid, Verdict::Invalid));
     let f = fails(&w, &Rule { keysets: false, ..rule });
-    assert!(f.iter().any(|f| f.prop == "P11" && f.sid == D && f.id == r), "{f:?}");
-    assert!(f.iter().any(|f| f.prop == "P1" && f.sid == D && f.id == ks && f.reader == Some(Verdict::Pending) && f.full == Some(Verdict::Valid)), "{f:?}");
+    assert!(f.iter().any(|f| f.prop == "P11" && f.unit == D && f.id == r), "{f:?}");
+    assert!(f.iter().any(|f| f.prop == "P1" && f.unit == D && f.id == ks && f.reader == Some(Verdict::Pending) && f.full == Some(Verdict::Valid)), "{f:?}");
 }
 
 /// Finding 4, the list whole (notes/write-path.md §2, E4): K (admin of A) grants Z on A; Z
@@ -247,7 +247,7 @@ fn f4_a_reader_needs_the_leaf_of_each_evidence_copy() {
     let zc = w.write(z, |p| p.content(Z, 3, &[A], D));
     w.write(x, |p| p.grant(X, 6, &[], A, K, Role::None, &[gz]));
     let f = fails(&w, &Rule { lists: Lists::Unit, ..Rule::fixed() });
-    assert!(f.iter().any(|f| f.prop == "P1" && f.sid == D && f.id == zc && f.reader == Some(Verdict::Invalid)), "{f:?}");
+    assert!(f.iter().any(|f| f.prop == "P1" && f.unit == D && f.id == zc && f.reader == Some(Verdict::Invalid)), "{f:?}");
     assert_eq!(fails(&w, &Rule::fixed()), vec![]);
 }
 
@@ -530,10 +530,10 @@ pub fn show(w: &World, rule: &Rule) {
     eprintln!("full {fv:?}");
     for (n, h) in st.held.iter().enumerate() {
         for &s in &w.syncs(n, &st.units) {
-            eprintln!("node {n} sid {s} req {:?}", w.req(rule, s, &st.units, h));
+            eprintln!("node {n} unit {s} req {:?}", w.req(rule, s, &st.units, h));
         }
     }
-    for &s in &w.sids {
+    for &s in &w.unit_tids {
         eprintln!("reader {s} req {:?}", w.req(rule, s, &st.units, &st.entries[&s]));
     }
 }
@@ -542,9 +542,9 @@ pub fn show(w: &World, rule: &Rule) {
 /// Copies no stamping source of their unit logs as well: (step, unit, copy) where only nodes that
 /// cannot stamp S keep it there (deposited), so it is never promoted and would be cleared while
 /// the body it judges stays (spec/sync-deposits.md §2).
-fn unpromoted(w: &World, rule: &Rule, st: &State) -> Vec<(usize, Sid, Id)> {
+fn unpromoted(w: &World, rule: &Rule, st: &State) -> Vec<(usize, UnitTid, Id)> {
     let mut out = vec![];
-    for &s in &w.sids {
+    for &s in &w.unit_tids {
         let stampers: Vec<usize> = (0..w.nodes.len()).filter(|&n| w.nodes[n].honest && w.stamps(n, s) && w.syncs(n, &st.units).contains(&s)).collect();
         for &r in st.entries[&s].iter().filter(|&&r| !st.units[&s].contains(&w.on(r))) {
             if !stampers.iter().any(|&n| w.req(rule, s, &st.units, &st.held[n]).contains(&r)) && w.nodes[w.by[r]].honest {
@@ -575,7 +575,7 @@ fn a_reader_holding_the_removal_deposits_it_and_a_writer_promotes_it() {
     let (spec, control) = (Rule::fixed(), stamped_only());
     assert_eq!(fails(&w, &control), vec![]);
     let g = gaps(&w, &control);
-    assert!([D, R].iter().all(|&s| g.iter().any(|f| f.sid == s && f.reader == Some(Verdict::Valid) && f.full == Some(Verdict::Invalid))), "{g:?}");
+    assert!([D, R].iter().all(|&s| g.iter().any(|f| f.unit == s && f.reader == Some(Verdict::Valid) && f.full == Some(Verdict::Invalid))), "{g:?}");
     assert_eq!((fails(&w, &spec), gaps(&w, &spec)), (vec![], vec![]));
     let mut left = vec![];
     w.run(&spec, |st| left.extend(unpromoted(&w, &spec, st)));

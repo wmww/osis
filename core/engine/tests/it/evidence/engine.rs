@@ -16,8 +16,8 @@ fn every_node_of_the_role_paths_world_passes_the_evidence_check() {
         assert!(copies.values().flatten().any(|x| matches!(x.kind, osis_engine::evidence::Kind::Write(_))), "node {i} holds grant writes");
         assert_eq!(p.engine.check_evidence().unwrap(), None, "node {i}");
         let things: std::collections::BTreeSet<_> = copies.keys().map(|c| c.1).collect();
-        let sids: Vec<_> = things.iter().map(|t| (osis_engine::sync::Unit::thing(*t), vec![*t])).collect();
-        let ev = p.engine.evidence(&sids).unwrap();
+        let units: Vec<_> = things.iter().map(|t| (osis_engine::sync::Unit::thing(*t), vec![*t])).collect();
+        let ev = p.engine.evidence(&units).unwrap();
         let with = things.iter().filter(|t| ev.required(&osis_engine::sync::Unit::thing(**t)).is_some_and(|r| !r.is_empty())).count();
         assert!(with >= 3, "node {i}: {with} things require copies");
     }

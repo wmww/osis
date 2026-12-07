@@ -222,10 +222,10 @@ impl Engine {
     pub fn certificates(&mut self, g: &Unit) -> Result<Certs> {
         let mut ev = self.kept_evidence()?;
         // a unit this node does not open: with its scope, on a copy
-        if !ev.sids().any(|s| s == *g) {
+        if !ev.units().any(|s| s == *g) {
             let unit = self.scope(g)?;
             let e = Arc::make_mut(&mut ev);
-            e.add_sid(*g);
+            e.add_unit(*g);
             for x in unit.iter() {
                 e.join(g, *x);
             }

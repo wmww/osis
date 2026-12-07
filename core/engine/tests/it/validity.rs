@@ -2666,8 +2666,8 @@ fn inflated_snapshot_claims_count_nothing() {
         lp.advance(DAY);
         let of_bob = of(b, d);
         let f = frontier_now(&mut lp, 0, &of_bob);
-        let sid = osis_commit::CommitBlob::decode(&forged).unwrap().id();
-        assert!(f.commits.contains(&sid), "snap first {snap_first}");
+        let snap_id = osis_commit::CommitBlob::decode(&forged).unwrap().id();
+        assert!(f.commits.contains(&snap_id), "snap first {snap_first}");
         assert!(!f.commits.contains(&ghost), "snap first {snap_first}: a claim is no receipt");
         remove(&mut lp, 0, d, b);
         let rv = latest_of(&mut lp, 0);

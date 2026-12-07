@@ -82,10 +82,10 @@ fn the_proven_role_is_capped_by_the_path() {
     let pr = lp.peers[0].engine.proving().unwrap();
     let c = pr.provers.iter().find(|p| p.path == vec![t]).expect("a claim of t").claim();
     let e = &mut lp.peers[3].engine;
-    let sid = osis_engine::sync::Unit::thing(s);
+    let unit = osis_engine::sync::Unit::thing(s);
     let p = e.proven(&[c], &pr.copies).unwrap();
     assert_eq!(role_of(&p, &t), Some(Role::Read));
-    assert_eq!(e.writer_of(&sid, &p).unwrap(), None, "read on t: no writer of s");
+    assert_eq!(e.writer_of(&unit, &p).unwrap(), None, "read on t: no writer of s");
 }
 
 /// Peer `i` removes `holder` from `t`; the commits it made.

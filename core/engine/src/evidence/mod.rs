@@ -2,9 +2,9 @@
 //! of a commit, Evidence of a unit). The engine keeps one over its held
 //! set (`kept`), which `sync/certified.rs` reads.
 //!
-//! A function of the copies (commit, thing) a node holds and of each unit's unit: the least set
+//! A function of the copies (commit, thing) a node holds and of each unit's things: the least set
 //! the closure rules give over them. Changes come in by call (`add`, `forget`, `open_path`, `join`,
-//! `leave`, `add_sid`, `remove_sid`); each extends the closure from what it adds, or closes again from the unit's seeds
+//! `leave`, `add_unit`, `remove_unit`); each extends the closure from what it adds, or closes again from the unit's seeds
 //! where it can shrink it. `from_scratch` is the same closure from nothing. Generic over the thing
 //! (`T`) and commit (`C`) types so it runs over held-model's worlds as over the engine's.
 //!
@@ -122,7 +122,7 @@ struct Ix<C, T, H, S> {
     /// The stamps of what a closure looks up (`Row`), and of each unit's closure: a derived
     /// value that read the derivation moves with the rows it read (`osis_base::memo`).
     stamps: Stamps,
-    sid: std::marker::PhantomData<S>,
+    unit: std::marker::PhantomData<S>,
 }
 
 /// What a reader of the derivation depends on, as its stamps name it: one closure lookup (a
@@ -132,7 +132,7 @@ struct Ix<C, T, H, S> {
 enum Row<'a, C, T, H, S> {
     Copy(&'a CopyId<C, T>),
     Edge(&'a Edge<T, H>),
-    Sid(&'a S),
+    Unit(&'a S),
 }
 
 impl<C: Hash, T: Hash, H: Hash, S: Hash> Ix<C, T, H, S> {
@@ -170,8 +170,8 @@ impl<T, H> Default for Atoms<T, H> {
 }
 
 #[derive(Clone, Debug)]
-struct Sid<C, T, H> {
-    unit: BTreeSet<T>,
+struct UnitState<C, T, H> {
+    things: BTreeSet<T>,
     atoms: Atoms<T, H>,
     closure: Closure<C, T, H>,
 }
@@ -194,8 +194,8 @@ impl<C, T, H, S> Default for Todo<C, T, H, S> {
 }
 
 impl<C, T, H, S: Ord + Clone> Todo<C, T, H, S> {
-    fn push(&mut self, sid: &S, item: Item<C, T, H>) {
-        self.work.entry(sid.clone()).or_default().push(item);
+    fn push(&mut self, unit: &S, item: Item<C, T, H>) {
+        self.work.entry(unit.clone()).or_default().push(item);
     }
 }
 
@@ -203,10 +203,10 @@ impl<C, T, H, S: Ord + Clone> Todo<C, T, H, S> {
 #[derive(Clone, Debug)]
 pub struct Evidence<C, T, H = T, S = T> {
     ix: Ix<C, T, H, S>,
-    sids: BTreeMap<S, Sid<C, T, H>>,
-    edge_sids: BTreeMap<Edge<T, H>, BTreeSet<S>>,
-    member_sids: BTreeMap<CopyId<C, T>, BTreeSet<S>>,
-    thing_sids: BTreeMap<T, BTreeSet<S>>,
+    units: BTreeMap<S, UnitState<C, T, H>>,
+    edge_units: BTreeMap<Edge<T, H>, BTreeSet<S>>,
+    member_units: BTreeMap<CopyId<C, T>, BTreeSet<S>>,
+    thing_units: BTreeMap<T, BTreeSet<S>>,
     counts: Counts,
 }
 
@@ -257,9 +257,9 @@ where
             on_thing: BTreeMap::new(),
             on_edge: BTreeMap::new(),
             stamps: Stamps::named("evidence"),
-            sid: std::marker::PhantomData,
+            unit: std::marker::PhantomData,
         };
-        Evidence { ix, sids: BTreeMap::new(), edge_sids: BTreeMap::new(), member_sids: BTreeMap::new(), thing_sids: BTreeMap::new(), counts: Counts::default() }
+        Evidence { ix, units: BTreeMap::new(), edge_units: BTreeMap::new(), member_units: BTreeMap::new(), thing_units: BTreeMap::new(), counts: Counts::default() }
     }
 
     pub fn counts(&self) -> Counts {
@@ -272,47 +272,47 @@ where
     }
 
     /// The copies S's evidence holds (things outside its unit), each with a reason.
-    pub fn required(&self, sid: &S) -> Option<&Required<C, T, H>> {
-        self.ix.read(Row::Sid(sid));
-        self.sids.get(sid).map(|s| &s.closure.members)
+    pub fn required(&self, unit: &S) -> Option<&Required<C, T, H>> {
+        self.ix.read(Row::Unit(unit));
+        self.units.get(unit).map(|s| &s.closure.members)
     }
 
     /// The edges S's evidence uses.
-    pub fn edges(&self, sid: &S) -> Option<&BTreeSet<Edge<T, H>>> {
-        self.ix.read(Row::Sid(sid));
-        self.sids.get(sid).map(|s| &s.closure.edges)
+    pub fn edges(&self, unit: &S) -> Option<&BTreeSet<Edge<T, H>>> {
+        self.ix.read(Row::Unit(unit));
+        self.units.get(unit).map(|s| &s.closure.edges)
     }
 
     /// The edges S's bodies bring and how many bring each.
-    pub fn atoms(&self, sid: &S) -> Option<&BTreeMap<Edge<T, H>, usize>> {
+    pub fn atoms(&self, unit: &S) -> Option<&BTreeMap<Edge<T, H>, usize>> {
         self.read_all();
-        self.sids.get(sid).map(|s| &s.atoms.edges)
+        self.units.get(unit).map(|s| &s.atoms.edges)
     }
 
     /// S's evidence computed from nothing over the held copies (the same closure).
-    pub fn from_scratch(&self, sid: &S) -> Option<Required<C, T, H>> {
-        self.from_scratch_counted(sid).map(|r| r.0)
+    pub fn from_scratch(&self, unit: &S) -> Option<Required<C, T, H>> {
+        self.from_scratch_counted(unit).map(|r| r.0)
     }
 
     /// `from_scratch` with the work it did.
-    pub fn from_scratch_counted(&self, sid: &S) -> Option<(Required<C, T, H>, Counts)> {
+    pub fn from_scratch_counted(&self, unit: &S) -> Option<(Required<C, T, H>, Counts)> {
         let mut counts = Counts::default();
-        let cl = self.closed_counted(sid, &mut counts)?;
+        let cl = self.closed_counted(unit, &mut counts)?;
         Some((cl.members, counts))
     }
 
     /// S's closure from nothing.
-    fn closed_from_scratch(&self, sid: &S) -> Option<Closure<C, T, H>> {
-        self.closed_counted(sid, &mut Counts::default())
+    fn closed_from_scratch(&self, unit: &S) -> Option<Closure<C, T, H>> {
+        self.closed_counted(unit, &mut Counts::default())
     }
 
-    fn closed_counted(&self, sid: &S, counts: &mut Counts) -> Option<Closure<C, T, H>> {
+    fn closed_counted(&self, unit: &S, counts: &mut Counts) -> Option<Closure<C, T, H>> {
         self.read_all();
-        let s = self.sids.get(sid)?;
-        let atoms = self.atoms_of(&s.unit, counts);
+        let s = self.units.get(unit)?;
+        let atoms = self.atoms_of(&s.things, counts);
         let work: Vec<Item<C, T, H>> = atoms.edges.keys().map(|e| Item::Edge(*e)).collect();
         let mut cl = Closure::default();
-        close(&self.ix, &s.unit, &mut cl, work, counts);
+        close(&self.ix, &s.things, &mut cl, work, counts);
         Some(cl)
     }
 
@@ -352,73 +352,73 @@ where
     /// (edge, member, thing → units) hold exactly what the units do.
     pub fn check(&self) -> Result<(), String> {
         self.read_all();
-        let mut edge_sids: BTreeMap<Edge<T, H>, BTreeSet<S>> = BTreeMap::new();
-        let mut member_sids: BTreeMap<CopyId<C, T>, BTreeSet<S>> = BTreeMap::new();
-        let mut thing_sids: BTreeMap<T, BTreeSet<S>> = BTreeMap::new();
-        for (sid, s) in &self.sids {
+        let mut edge_units: BTreeMap<Edge<T, H>, BTreeSet<S>> = BTreeMap::new();
+        let mut member_units: BTreeMap<CopyId<C, T>, BTreeSet<S>> = BTreeMap::new();
+        let mut thing_units: BTreeMap<T, BTreeSet<S>> = BTreeMap::new();
+        for (unit, s) in &self.units {
             // the same copies (each with the first reason found, which may differ)
-            let scratch = self.closed_from_scratch(sid).map(|c| c.members).unwrap_or_default();
+            let scratch = self.closed_from_scratch(unit).map(|c| c.members).unwrap_or_default();
             if scratch.keys().ne(s.closure.members.keys()) {
-                return Err(format!("sid {sid:?}: incremental {:?} from scratch {scratch:?}", s.closure.members));
+                return Err(format!("unit {unit:?}: incremental {:?} from scratch {scratch:?}", s.closure.members));
             }
-            let atoms = self.atoms_of(&s.unit, &mut Counts::default());
+            let atoms = self.atoms_of(&s.things, &mut Counts::default());
             if atoms != s.atoms {
-                return Err(format!("sid {sid:?}: atoms {:?}, counted {atoms:?}", s.atoms));
+                return Err(format!("unit {unit:?}: atoms {:?}, counted {atoms:?}", s.atoms));
             }
             for e in &s.closure.edges {
-                edge_sids.entry(*e).or_default().insert(*sid);
+                edge_units.entry(*e).or_default().insert(*unit);
             }
             for m in s.closure.members.keys() {
-                member_sids.entry(*m).or_default().insert(*sid);
+                member_units.entry(*m).or_default().insert(*unit);
             }
-            for t in &s.unit {
-                thing_sids.entry(*t).or_default().insert(*sid);
+            for t in &s.things {
+                thing_units.entry(*t).or_default().insert(*unit);
             }
         }
         // `leave` may leave a thing's set empty
-        let things: BTreeMap<T, BTreeSet<S>> = self.thing_sids.iter().filter(|(_, s)| !s.is_empty()).map(|(k, v)| (*k, v.clone())).collect();
-        if edge_sids != self.edge_sids || member_sids != self.member_sids || thing_sids != things {
+        let things: BTreeMap<T, BTreeSet<S>> = self.thing_units.iter().filter(|(_, s)| !s.is_empty()).map(|(k, v)| (*k, v.clone())).collect();
+        if edge_units != self.edge_units || member_units != self.member_units || thing_units != things {
             return Err("a reverse index (edge, member, thing → units) is stale".into());
         }
         Ok(())
     }
 
-    /// Registers unit `sid` with an empty unit.
-    pub fn add_sid(&mut self, sid: S) {
-        if self.sids.contains_key(&sid) {
+    /// Registers `unit` with no things.
+    pub fn add_unit(&mut self, unit: S) {
+        if self.units.contains_key(&unit) {
             return;
         }
         self.ix.stamps.moved();
-        self.ix.wrote(Row::Sid(&sid));
-        self.sids.insert(sid, Sid { unit: BTreeSet::new(), atoms: Atoms::default(), closure: Closure::default() });
+        self.ix.wrote(Row::Unit(&unit));
+        self.units.insert(unit, UnitState { things: BTreeSet::new(), atoms: Atoms::default(), closure: Closure::default() });
     }
 
-    /// Unit `sid` registered no more: its unit and closure go, in proportion to them.
-    pub fn remove_sid(&mut self, sid: &S) {
-        let Some(s) = self.sids.remove(sid) else { return };
+    /// `unit` registered no more: its things and closure go, in proportion to them.
+    pub fn remove_unit(&mut self, unit: &S) {
+        let Some(s) = self.units.remove(unit) else { return };
         self.ix.stamps.moved();
-        self.ix.wrote(Row::Sid(sid));
+        self.ix.wrote(Row::Unit(unit));
         for e in &s.closure.edges {
-            remove_from(&mut self.edge_sids, e, sid);
+            remove_from(&mut self.edge_units, e, unit);
         }
         for m in s.closure.members.keys() {
-            remove_from(&mut self.member_sids, m, sid);
+            remove_from(&mut self.member_units, m, unit);
         }
-        for t in &s.unit {
-            remove_from(&mut self.thing_sids, t, sid);
+        for t in &s.things {
+            remove_from(&mut self.thing_units, t, unit);
         }
     }
 
     /// The units registered.
-    pub fn sids(&self) -> impl Iterator<Item = S> + '_ {
+    pub fn units(&self) -> impl Iterator<Item = S> + '_ {
         self.read_all();
-        self.sids.keys().copied()
+        self.units.keys().copied()
     }
 
-    /// Unit `sid`'s things as registered (`join`).
-    pub fn unit_of(&self, sid: &S) -> Option<&BTreeSet<T>> {
-        self.ix.read(Row::Sid(sid));
-        self.sids.get(sid).map(|s| &s.unit)
+    /// `unit`'s things as registered (`join`).
+    pub fn unit_of(&self, unit: &S) -> Option<&BTreeSet<T>> {
+        self.ix.read(Row::Unit(unit));
+        self.units.get(unit).map(|s| &s.things)
     }
 
     /// The held copies with their parts.
@@ -428,37 +428,37 @@ where
     }
 
     /// `t` joins S's unit.
-    pub fn join(&mut self, sid: &S, t: T) {
-        self.retag(sid, t, true);
+    pub fn join(&mut self, unit: &S, t: T) {
+        self.retag(unit, t, true);
     }
 
     /// `t` leaves S's unit.
-    pub fn leave(&mut self, sid: &S, t: T) {
-        self.retag(sid, t, false);
+    pub fn leave(&mut self, unit: &S, t: T) {
+        self.retag(unit, t, false);
     }
 
     /// `t` joins S's unit (`joins`) or leaves it: copies on t become bodies, or what the bodies on
     /// t still need becomes copies.
-    fn retag(&mut self, sid: &S, t: T, joins: bool) {
-        let Some(s) = self.sids.get_mut(sid) else { return };
-        let moved = if joins { s.unit.insert(t) } else { s.unit.remove(&t) };
+    fn retag(&mut self, unit: &S, t: T, joins: bool) {
+        let Some(s) = self.units.get_mut(unit) else { return };
+        let moved = if joins { s.things.insert(t) } else { s.things.remove(&t) };
         if !moved {
             return;
         }
         self.ix.stamps.moved();
-        self.ix.wrote(Row::Sid(sid));
+        self.ix.wrote(Row::Unit(unit));
         let had = s.closure.members.keys().any(|c| c.1 == t);
         if joins {
-            self.thing_sids.entry(t).or_default().insert(*sid);
-        } else if let Some(x) = self.thing_sids.get_mut(&t) {
-            x.remove(sid);
+            self.thing_units.entry(t).or_default().insert(*unit);
+        } else if let Some(x) = self.thing_units.get_mut(&t) {
+            x.remove(unit);
         }
         let mut todo = Todo::default();
         for c in self.ix.on_thing.get(&t).cloned().unwrap_or_default() {
-            self.body_move(sid, &(c, t), joins, &mut todo);
+            self.body_move(unit, &(c, t), joins, &mut todo);
         }
         if had || !joins {
-            todo.dirty.insert(*sid);
+            todo.dirty.insert(*unit);
         }
         self.settle(todo);
     }
@@ -476,13 +476,13 @@ where
             let Some(e) = found_by(p, c.1) else { continue };
             self.ix.wrote(Row::Edge(&e));
             self.ix.on_edge.entry(e).or_default().insert(c);
-            for sid in self.edge_sids.get(&e).cloned().unwrap_or_default() {
-                todo.push(&sid, Item::Copy(c, Reason::Grant(e)));
+            for unit in self.edge_units.get(&e).cloned().unwrap_or_default() {
+                todo.push(&unit, Item::Copy(c, Reason::Grant(e)));
             }
         }
         self.ix.copies.insert(c, parts);
-        for sid in self.thing_sids.get(&c.1).cloned().unwrap_or_default() {
-            self.body_move(&sid, &c, true, &mut todo);
+        for unit in self.thing_units.get(&c.1).cloned().unwrap_or_default() {
+            self.body_move(&unit, &c, true, &mut todo);
         }
         self.settle(todo);
     }
@@ -507,11 +507,11 @@ where
         if !self.ix.copies.contains_key(c) {
             return;
         }
-        for sid in self.thing_sids.get(&c.1).cloned().unwrap_or_default() {
-            self.body_move(&sid, c, false, todo);
+        for unit in self.thing_units.get(&c.1).cloned().unwrap_or_default() {
+            self.body_move(&unit, c, false, todo);
         }
-        for sid in self.member_sids.get(c).cloned().unwrap_or_default() {
-            todo.dirty.insert(sid);
+        for unit in self.member_units.get(c).cloned().unwrap_or_default() {
+            todo.dirty.insert(unit);
         }
         let parts = self.ix.copies.remove(c).unwrap_or_default();
         self.ix.stamps.moved();
@@ -534,13 +534,13 @@ where
         self.ix.stamps.moved();
         self.ix.wrote(Row::Copy(c));
         let mut todo = Todo::default();
-        for sid in self.thing_sids.get(&c.1).cloned().unwrap_or_default() {
+        for unit in self.thing_units.get(&c.1).cloned().unwrap_or_default() {
             self.counts.bodies += 1;
-            self.atoms_move(&sid, hops.iter().copied(), true, &mut todo);
+            self.atoms_move(&unit, hops.iter().copied(), true, &mut todo);
         }
-        for sid in self.member_sids.get(c).cloned().unwrap_or_default() {
+        for unit in self.member_units.get(c).cloned().unwrap_or_default() {
             for e in &hops {
-                todo.push(&sid, Item::Edge(*e));
+                todo.push(&unit, Item::Edge(*e));
             }
         }
         self.settle(todo);
@@ -555,21 +555,21 @@ where
     }
 
     /// Body `c` enters S (`add`) or leaves it.
-    fn body_move(&mut self, sid: &S, c: &CopyId<C, T>, add: bool, todo: &mut Todo<C, T, H, S>) {
+    fn body_move(&mut self, unit: &S, c: &CopyId<C, T>, add: bool, todo: &mut Todo<C, T, H, S>) {
         self.counts.bodies += 1;
         let edges = self.body_atoms(c);
-        self.atoms_move(sid, edges.into_iter(), add, todo);
+        self.atoms_move(unit, edges.into_iter(), add, todo);
     }
 
-    fn atoms_move(&mut self, sid: &S, edges: impl Iterator<Item = Edge<T, H>>, add: bool, todo: &mut Todo<C, T, H, S>) {
-        let Some(s) = self.sids.get_mut(sid) else { return };
+    fn atoms_move(&mut self, unit: &S, edges: impl Iterator<Item = Edge<T, H>>, add: bool, todo: &mut Todo<C, T, H, S>) {
+        let Some(s) = self.units.get_mut(unit) else { return };
         for e in edges {
             self.counts.atoms += 1;
             if count(&mut s.atoms.edges, e, add) {
                 if add {
-                    todo.push(sid, Item::Edge(e));
+                    todo.push(unit, Item::Edge(e));
                 } else {
-                    todo.dirty.insert(*sid);
+                    todo.dirty.insert(*unit);
                 }
             }
         }
@@ -578,47 +578,47 @@ where
     // ---- settling ----
 
     fn settle(&mut self, mut todo: Todo<C, T, H, S>) {
-        for sid in std::mem::take(&mut todo.dirty) {
-            todo.work.remove(&sid);
-            self.reclose(&sid);
+        for unit in std::mem::take(&mut todo.dirty) {
+            todo.work.remove(&unit);
+            self.reclose(&unit);
         }
-        for (sid, work) in std::mem::take(&mut todo.work) {
-            self.extend(&sid, work);
+        for (unit, work) in std::mem::take(&mut todo.work) {
+            self.extend(&unit, work);
         }
     }
 
     /// Extends S's closure by `work` and indexes what it added.
-    fn extend(&mut self, sid: &S, work: Vec<Item<C, T, H>>) {
-        let Some(s) = self.sids.get_mut(sid) else { return };
-        let added = close(&self.ix, &s.unit, &mut s.closure, work, &mut self.counts);
+    fn extend(&mut self, unit: &S, work: Vec<Item<C, T, H>>) {
+        let Some(s) = self.units.get_mut(unit) else { return };
+        let added = close(&self.ix, &s.things, &mut s.closure, work, &mut self.counts);
         if !added.edges.is_empty() || !added.members.is_empty() {
-            self.ix.wrote(Row::Sid(sid));
+            self.ix.wrote(Row::Unit(unit));
         }
         for e in added.edges {
-            self.edge_sids.entry(e).or_default().insert(*sid);
+            self.edge_units.entry(e).or_default().insert(*unit);
         }
         for m in added.members {
-            self.member_sids.entry(m).or_default().insert(*sid);
+            self.member_units.entry(m).or_default().insert(*unit);
         }
     }
 
     /// Closes S again from its atoms.
-    fn reclose(&mut self, sid: &S) {
-        let Some(s) = self.sids.get_mut(sid) else { return };
+    fn reclose(&mut self, unit: &S) {
+        let Some(s) = self.units.get_mut(unit) else { return };
         self.counts.closes += 1;
         let old = std::mem::take(&mut s.closure);
         for e in &old.edges {
-            remove_from(&mut self.edge_sids, e, sid);
+            remove_from(&mut self.edge_units, e, unit);
         }
         for m in old.members.keys() {
-            remove_from(&mut self.member_sids, m, sid);
+            remove_from(&mut self.member_units, m, unit);
         }
-        let Some(s) = self.sids.get(sid) else { return };
+        let Some(s) = self.units.get(unit) else { return };
         let work: Vec<Item<C, T, H>> = s.atoms.edges.keys().map(|e| Item::Edge(*e)).collect();
-        self.extend(sid, work);
+        self.extend(unit, work);
         // `extend` stamped what it added: a closure that only shrank is stamped here
-        if self.sids.get(sid).is_some_and(|s| s.closure != old) {
-            self.ix.wrote(Row::Sid(sid));
+        if self.units.get(unit).is_some_and(|s| s.closure != old) {
+            self.ix.wrote(Row::Unit(unit));
         }
     }
 }

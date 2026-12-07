@@ -35,7 +35,7 @@ impl World {
     fn new(k: usize, n: usize) -> World {
         let mut ev = E::new();
         for s in [D, D2] {
-            ev.add_sid(s);
+            ev.add_unit(s);
             ev.join(&s, s);
         }
         let hs: Vec<u16> = (0..k as u16).map(|j| 10 + j).collect();
@@ -125,7 +125,7 @@ fn a_role_commit_on_a_used_edge_reaches_its_units_by_the_edge_index() {
 fn a_thing_entering_a_unit_reads_its_bodies_once() {
     let at = |b: usize| {
         let mut w = World::new(2, b);
-        w.ev.add_sid(200);
+        w.ev.add_unit(200);
         w.work(|w| w.ev.join(&200, D))
     };
     // the b writes and Hk's grant on D, each write's 3 path edges and the grant's record grant
@@ -161,7 +161,7 @@ fn a_forgotten_body_closes_again_only_when_it_was_the_last_on_an_edge() {
     const A: u16 = 50;
     let at = |m: u16| {
         let mut ev = E::new();
-        ev.add_sid(D);
+        ev.add_unit(D);
         ev.join(&D, D);
         let mut next = 1u32;
         let mut add = |ev: &mut E, on: u16, kind: Kind<u16>, hops: Vec<Edge<u16>>| {
@@ -205,7 +205,7 @@ fn a_forgotten_body_closes_again_only_when_it_was_the_last_on_an_edge() {
 fn a_compaction_forgetting_many_bodies_closes_once() {
     const A: u16 = 50;
     let mut ev = E::new();
-    ev.add_sid(D);
+    ev.add_unit(D);
     ev.join(&D, D);
     ev.add((1, D), vec![Part::new(write(A), Some(vec![rec(X, D)]))]);
     let mut bodies = vec![];
@@ -232,10 +232,10 @@ fn a_unit_taken_back_leaves_nothing_and_comes_again_as_new() {
     let mut w = World::new(3, 10);
     let (d, d2) = (w.ev.required(&D).unwrap().clone(), w.ev.required(&D2).unwrap().clone());
     assert!(!d.is_empty(), "D requires its path's grants");
-    w.ev.remove_sid(&D);
+    w.ev.remove_unit(&D);
     w.ev.check().unwrap();
     assert!(w.ev.required(&D).is_none() && w.ev.required(&D2) == Some(&d2), "D is gone, D2 as it was");
-    w.ev.add_sid(D);
+    w.ev.add_unit(D);
     w.ev.join(&D, D);
     w.ev.check().unwrap();
     assert_eq!(w.ev.required(&D), Some(&d), "D again");
