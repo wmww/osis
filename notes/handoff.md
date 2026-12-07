@@ -2,7 +2,7 @@
 > Summary: For the next coordinator: what is in flight, what waits on Tess. The route is notes/priorities.md; standing rules notes/agents/coordinator.md. Written by Davit.
 
 ## In flight
-- `davit-known-review`: review and gate of the known-failure fixes (six commits landed; check the loosened crdt skew bound).
+- `davit-convergence`: design for Convergence (issues/diverged-while-held.md) as one principle → notes/convergence-design.md.
 - `davit-forks-revise`: fork proposal revised for its adversarial findings (one general naming rule; excluded kept as pending), remodelled; a second adversarial review follows.
 - `davit-spec-history-review`: review and gate of spec piece 4 (history.md; ~370 citations placed by keyword, sampled).
 - `davit-testopt2`: the flaky cli watch test fixed, then the next gate costs (base and crdt changes near the limit).
