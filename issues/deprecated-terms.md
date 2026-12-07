@@ -73,7 +73,7 @@ Each line: the retired sense, what stands in its place, where it lives. A word m
 - **Following by the public entry** (`follows_public`, `by_public`, refused): X's stub carries the public's grant.
 - **Keys-open travel** (refused): chain-holder stubs carry a hop's removal (spec/permissions.md §4).
 - The **keys** source class: the **stub** class (spec/sync-opens.md §4).
-- **sync alone** (refused): the sync-only cut of a stub; "holding only sync".
+- **sync alone** (refused): the sync-only excerpt of a stub; "holding only sync".
 - **maker**, **minter**, **making commit** (refused): **minted**, **minting**, the **minting node**; an epoch's **rotator**, a link's **sharer**, a fire's **sender**, a commit's **author**, an app's **developer** (notes/terms.md, Who did it).
 - `WallMs` (refused): `osis_base::Time`.
 - **way in** (refused) for a claim or a holder's grants: its **claim**; its grants.
