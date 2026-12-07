@@ -223,7 +223,7 @@ notes/forks-principle.md, not built. X: P removes Q (rp, keyset xp, read by P); 
 
 | cfg | setting | result | distinct states |
 |---|---|---|---|
-| `FS_rule` | the rule, X a holder from the start | no violation (unfinished: stopped at 19.7M distinct states, 4.8M queued, 20 min at 14 workers) | 19,711,706+ |
+| `FS_rule` | the rule, X a holder from the start | no violation (unfinished: stopped at 21.9M distinct states, depth 20, 4.5M queued, 37 min at 14 workers, loaded) | 21,864,601+ |
 | `FS_rule_nofight` | the rule, no fight (the race alone) | pass | 1,298,192 |
 | `FS_post` | ... a grant to X after the fight | pass | 304,268 |
 | `FS_preout` | ... X left out of epoch 1 with nothing recorded, re-sealed by sided nodes | no violation (unfinished: stopped at 20.3M distinct states, 4.7M queued, 20 min at 14 workers) | 20,349,763+ |
