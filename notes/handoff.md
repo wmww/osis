@@ -4,7 +4,7 @@
 ## In flight
 - `davit-known`: main's known failures, by cause (fork causes skipped).
 - `davit-forks-adversary`: adversarial review of the fork proposal (notes/forks-principle.md), findings appended there.
-- `davit-spec-skeleton`: spec rewrite piece 1 (TLA shorthand citations, overview, empty new files, terms trimmed; forks a placeholder).
+- `davit-spec-datamodel`: spec rewrite piece 2 (data-model, versioning); an old-against-new reviewer follows.
 - `davit-testopt-review`: review and gate of the test-cost job (landed). Gate still 900-1,010 s when roles-model is selected: two `paths` fork properties (`small_family_holds_large`, `random_worlds_hold_large`), which the fork rebuild replaces.
 
 ## Pending
