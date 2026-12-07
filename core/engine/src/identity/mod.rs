@@ -37,7 +37,7 @@ impl Identity {
     }
 
     /// The link key of a link's seed `seed`, holding a grant on the link's thing `k`
-    /// (spec/permissions.md §7 Link).
+    /// (spec/links.md §1 Link).
     pub fn link_key(seed: Secret32, k: Tid) -> Identity {
         let signing = signing_key(&seed);
         let record = link_key_record(&seed, k);
@@ -87,7 +87,7 @@ pub fn link_key_tid(seed: &Secret32, k: Tid) -> Tid {
     link_key_record(seed, k).tid()
 }
 
-/// A fresh record for a link's thing K of `admin`, made for `target` (spec/permissions.md §7 Link).
+/// A fresh record for a link's thing K of `admin`, made for `target` (spec/links.md §1 Link).
 pub fn link_record(admin: Tid, target: Tid, rng: &mut dyn CryptoRngCore) -> CreationRecord {
     CreationRecord { link: Some(target), ..thing_record(admin, None, rng) }
 }

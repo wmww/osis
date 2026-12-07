@@ -17,6 +17,8 @@ TABLE = [
     ("spec/a.md", "5", "spec/a.md", "2", None),              # what no phrase names stays in a
     ("spec/a.md", "6", "spec/b.md", "5", ["Holders"]),
     ("spec/a.md", "6", "spec/c.md", "6", ["Seal"]),          # no default: an unmatched anchor is not placed
+    ("spec/a.md", "7", "spec/a.md", "3", ["Lost"]),
+    ("spec/a.md", "7", "spec/a.md", "7", None),              # stays: its later subsections stay too
 ]
 ROWS = spec_remap.index(TABLE)
 
@@ -68,6 +70,8 @@ got = spec_remap.remap("notes/n.md", "spec/a.md §4.1, §4.9 and spec/q.md §1",
 if got != ("spec/b.md §2.1, spec/a.md §4.9 and spec/q.md §1", [(1, "spec/a.md §4.9", "no such section at HEAD"), (1, "spec/q.md §1", "no such section at HEAD")]):
     failed += 1
     print(f"FAIL a section not at HEAD: {got}")
+
+check("staying split keeps subsections", "notes/n.md", "spec/a.md §7.2 and spec/a.md §6.1", "spec/a.md §7.2 and spec/a.md §6.1", ["spec/a.md §6.1"])
 
 if spec_remap.remap("notes/n.md", "spec/a.md §4", {})[0] != "spec/a.md §4":
     failed += 1

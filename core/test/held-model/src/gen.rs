@@ -83,7 +83,7 @@ pub fn set(ts: u64, id: CommitId, v: i64) -> Frag {
 
 /// The node things 0 to 3, each minted with its node's key (spec/sync-set.md §1).
 pub const NODES: u64 = 4;
-/// An account (spec/permissions.md §8): minted with node 2's node thing as mint admin, the mint
+/// An account (notes/accounts.md): minted with node 2's node thing as mint admin, the mint
 /// admin of thing 12; pairing is a grant to a node thing on it, removal the ordinary removal.
 pub const ACCOUNT: ThingId = 20;
 /// A link: K (minted with node 0 as mint admin, with a grant on thing 10) and L (its link key,

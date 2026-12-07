@@ -66,7 +66,7 @@ impl Engine {
     }
 
     /// The things that may have come to be wanted since each feed's last read (spec/sync-set.md
-    /// §2: a strong's target or a roster holder whose record is not held; §4 Redeeming a locator: a locator's
+    /// §2: a strong's target or a roster holder whose record is not held; spec/links.md §5 Redeeming a locator: a locator's
     /// target); `wants` tells which still are.
     pub fn wanted_feed(&self) -> [osis_base::memo::Feed<Tid>; 2] {
         [self.core.ix.closure.unknown_feed(), self.core.followed_links.locator_feed()]
@@ -526,7 +526,7 @@ impl Engine {
     }
 
     /// The thing this node's root's `settings^.0` names, whatever this node holds of it: where a
-    /// node paired to an account keeps its settings before it enters it (spec/permissions.md §8).
+    /// node paired to an account keeps its settings before it enters it (notes/accounts.md).
     pub fn settings_named(&mut self) -> Result<Option<Tid>> {
         let Some(root) = self.core.node_root else { return Ok(None) };
         Ok(self.get_typed(&root, &ct::SETTINGS)?.map(|w| w.0))

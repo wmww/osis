@@ -961,7 +961,7 @@ impl ActorEpochs {
 
     /// Link key `tid`'s first epochs (spec/crypto.md §3): its minting commit's rotation from
     /// none, each role's secret `kdf("role <role>", seed)` at n 1 by the nonce rule. What the
-    /// seed alone opens, from a store holding nothing else (spec/permissions.md §7 Link).
+    /// seed alone opens, from a store holding nothing else (spec/links.md §1 Link).
     pub fn link_key(tid: &Tid, seed: &Secret32) -> ActorEpochs {
         let mut a = ActorEpochs::default();
         for r in ROLES {

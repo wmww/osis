@@ -197,7 +197,7 @@ fn a_snapshot_released_with_the_writes_it_carries_is_lost() {
     assert!(crate::harness::history::lost(&mut w).contains(&Lost::Snapshot(0)), "the snapshot counted lost");
 }
 
-// spec/sync-set.md §4 (Redeeming: a locator is followed until the link reaches its target and
+// spec/links.md §5 (Redeeming: a locator is followed until the link reaches its target and
 // the node closure holds it): node 0 redeems a locator of its own thing, held, so the redemption is done
 // at once; it then lets go of the thing. The oracle follows no locator a redeem ended at once,
 // so node 0 holds nothing of the thing at quiet (failed: the oracle judged reaching by the end

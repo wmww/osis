@@ -7,7 +7,7 @@ and issues citing its anchor; then gaps (sections nothing cites, MUSTs and rules
 and uncited tests.
 
 Anchors: a citation `spec/<file>.md §N (anchor)` names one rule of §N. Every MUST sentence must
-match a RULES entry (by a substring of the sentence), else it is listed as unanchored. A rule is
+match a RULES entry of its section or an enclosing one (by a substring of the sentence), else it is listed as unanchored. A rule is
 tested when a test cites its anchor, issued when an issue in issues/ does. A test's anchor must
 name its rule: be a RULES anchor of §N, or appear in the text of §N or its subsections (ignoring
 case and markup), else `--gaps` reports it as stray, so moving or rewording a rule cannot silently
@@ -158,9 +158,9 @@ RULES = [
     ("spec/permissions.md", "5.1", "frontier received", "frontier MUST NOT list a commit A had not received"),
     ("spec/permissions.md", "5.2", "admin-only", "A writer that does not hold admin on N MUST NOT write one"),
     ("spec/permissions.md", "5.2", "dot reuse", "One dot names one write"),
-    ("spec/permissions.md", "7", "removed node's links", "MUST tell whoever removes a holder of S"),
-    ("spec/permissions.md", "7", "link finalized", "MUST write it once L's grant expired or was self-removed"),
-    ("spec/permissions.md", "7", "joiner's leave", "A node acting as it MUST write it once it holds that history"),
+    ("spec/links.md", "4", "removed node's links", "MUST tell whoever removes a holder of S"),
+    ("spec/links.md", "4", "link finalized", "MUST write it once L's grant expired or was self-removed"),
+    ("spec/links.md", "3", "joiner's leave", "A node acting as it MUST write it once it holds that history"),
     ("spec/sync-store.md", "6", "delete opened", "taken at a node keeping S unread only on a connection where S is open"),
     ("spec/sync-store.md", "6", "stamp refusals", "Refused: a bad stamp"),
     ("spec/sync-deposits.md", "1", "deposit refusals", "Answers: 0 taken"),
@@ -213,12 +213,17 @@ def spec_sentences():
     return out
 
 
+def within(n, sec):
+    """Whether section n is sec or one of its subsections: a RULES entry of §N names a rule there."""
+    return n == sec or n.startswith(sec + ".")
+
+
 def rules():
     """The checklist: MUST sentences and RULES entries, with problems (unanchored, stale)."""
     sents = spec_sentences()
     items, problems = {}, []
     for f, sec, a, sub in RULES:
-        hit = [s for g, n, s in sents if g == f and n == sec and sub in s]
+        hit = [s for g, n, s in sents if g == f and within(n, sec) and sub in s]
         if not hit:
             problems.append(f"stale rule: {f} §{sec} ({a}): `{sub}` not found")
             continue
@@ -226,7 +231,7 @@ def rules():
         it["musts"] += [s for s in hit if re.search(r"\bMUST\b", s)]
     for f, sec, s in sents:
         if re.search(r"\bMUST\b", s) and not any(n in s for n in NOT_RULES):
-            if not any(g == f and n == sec and sub in s for g, n, _, sub in RULES):
+            if not any(g == f and within(sec, n) and sub in s for g, n, _, sub in RULES):
                 problems.append(f"unanchored MUST: {f} §{sec}: {s[:120]}")
     shoulds = [(f, sec, s) for f, sec, s in sents if re.search(r"\bSHOULD\b", s) and not any(n in s for n in NOT_RULES)]
     return items, problems, shoulds

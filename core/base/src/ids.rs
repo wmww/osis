@@ -137,7 +137,7 @@ pub struct CreationRecord {
     /// 32 bytes: random, a link key's from its seed (spec/crypto.md §3).
     pub nonce: [u8; 32],
     /// Beside a mint admin: it is a link's thing K, minted for this target; beside a key: it is
-    /// a link key, holding a grant on this K (spec/permissions.md §7 Link).
+    /// a link key, holding a grant on this K (spec/links.md §1 Link).
     pub link: Option<Tid>,
     /// Beside a mint admin only: the wall ms the thing ends at, whatever any minting of it says
     /// (spec/history.md §11 Destruction).
@@ -225,7 +225,7 @@ impl CreationRecord {
         }
         Tid(b)
     }
-    /// Whether this is a link's thing K (spec/permissions.md §7 Link).
+    /// Whether this is a link's thing K (spec/links.md §1 Link).
     pub fn is_link(&self) -> bool {
         self.link_target().is_some()
     }
@@ -234,11 +234,11 @@ impl CreationRecord {
     pub fn expires(&self) -> Option<u64> {
         self.expires
     }
-    /// The target a link's thing K was minted for, as its creator says (spec/permissions.md §7 Link).
+    /// The target a link's thing K was minted for, as its creator says (spec/links.md §1 Link).
     pub fn link_target(&self) -> Option<Tid> {
         self.mint_admin().and(self.link)
     }
-    /// The K a link key holds a grant on (spec/permissions.md §7 Link).
+    /// The K a link key holds a grant on (spec/links.md §1 Link).
     pub fn link_key_of(&self) -> Option<Tid> {
         self.key().and(self.link)
     }

@@ -472,7 +472,7 @@ impl Engine {
         Ok(t)
     }
 
-    /// Follows a link being redeemed (spec/sync-set.md §5, spec/permissions.md §7 Redeem): holds its key
+    /// Follows a link being redeemed (spec/sync-set.md §5, spec/links.md §2 Redeem): holds its key
     /// L while a followed link names it, and holds K and the link's target as the node closure
     /// holds what its node root reaches (`sync::units`), each thing unit in the sync set, until
     /// `unfollow_link`. Returns L.
@@ -489,7 +489,7 @@ impl Engine {
         Ok(l)
     }
 
-    /// Follows a locator being redeemed (spec/sync-set.md §4 Redeeming a locator, §5): keeps the sharing point it
+    /// Follows a locator being redeemed (spec/links.md §5 Redeeming a locator, spec/sync-set.md §5): keeps the sharing point it
     /// names (`Locator::followed`) in the sync set, opened by the public's claims, and wants its
     /// target (`wants`), keeping it for itself (`retention::needed::Root::Located`), until
     /// `unfollow_locator`. Following counts the target's grants here
@@ -511,7 +511,7 @@ impl Engine {
     }
 
     /// Stops following link K (its join is held elsewhere); a share link's key goes with the
-    /// last link naming it (spec/permissions.md §7 Redeem).
+    /// last link naming it (spec/links.md §2 Redeem).
     pub fn unfollow_link(&mut self, k: &Tid) {
         let (l, target) = self.core.followed_links.remove(k);
         if let Some(l) = l {

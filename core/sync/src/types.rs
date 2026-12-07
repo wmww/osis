@@ -264,7 +264,7 @@ impl Default for SyncConfig {
     }
 }
 
-/// How long a redeem not joined yet is followed (spec/permissions.md §7 Redeem, local policy;
+/// How long a redeem not joined yet is followed (spec/links.md §2 Redeem, local policy;
 /// minor consequence): an hour, long enough for a sharer's sleeping device to wake, short enough
 /// not to dial a gone one forever. At 0 a redeem gives up at once; at infinity a sharer that never
 /// answers is followed and dialed forever. Past it the user redeems the link again.
@@ -300,7 +300,7 @@ impl Policy {
     }
 
     /// How long, from its start, a redeem not joined yet is followed before this node gives it up
-    /// (spec/permissions.md §7 Redeem): `FOLLOW_LINK_MS`.
+    /// (spec/links.md §2 Redeem): `FOLLOW_LINK_MS`.
     pub fn follow_link_ms(&self) -> u64 {
         FOLLOW_LINK_MS
     }

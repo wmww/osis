@@ -25,7 +25,7 @@ Today: 19 files, 640 KB, about 2,500 `§` cross-references and 3,600 parentheses
 
 **Out of order.** Terms are used before they are defined, across files.
 - spec/crypto.md §4 opens with "Terms in this section depend on each other": Established needs Names, Names needs the walk, Current needs Floors, Floors needs Holders, Holders needs Encrypting under.
-- spec/permissions.md §1 Concepts leans on the timeline, frontiers and Close before §5 defines them; key secrets (crypto) and key duties (permissions §3) sit in two files that cite each other on every line.
+- spec/permissions.md §1 leans on the timeline, frontiers and Close before §5 defines them; key secrets (crypto) and key duties (permissions §3) sit in two files that cite each other on every line.
 - spec/commits.md §1 lists header fields defined in permissions (frontier, adminless mark, own-cover mark) and crypto (blind).
 - spec/wire.md holds rules, not just bytes ("a writer MUST use this form then", spec/wire.md §4), and its messages section (§11.2, 28 KB) restates what spec/sync-streams.md and spec/sync-opens.md say the messages do.
 
@@ -55,16 +55,16 @@ Today: 19 files, 640 KB, about 2,500 `§` cross-references and 3,600 parentheses
 | crdt | one merge rule: later stamp wins, resets prune; join is a lattice (stamps, grammar, join, prune, presence, read, encodings, slots, paging, diff, gone and dead writes) | spec/crdt.md minus undo duties | 73 → 55 |
 | commits | a commit is one signed, atomic set of deltas; each delta judged alone (header, kinds, dot forms, verification, pending, apply, order independence) | spec/commits.md §1-§4 | 30 → 22 |
 | history (new) | a body drops only as covered, by expiry, by purge or as invalid (setting, bodies and deaths, covered, own replaces, forgetting, keep bounds, signals, purge, destruction, expiry, undo, listing) | commits sections 5-7, permissions section 6 (purge rights) | 65 → 32 (done: 48) |
-| permissions | a role reaches only along stated paths of grants (roles, holders, keys and the public, paths, mint admin, close, grant writes, effective role) | spec/permissions.md §1-§2 | 22 → 16 |
+| permissions | a role reaches only along stated paths of grants (roles, holders, keys and the public, paths, mint admin, close, grant writes, effective role) | spec/permissions.md §1-§2 | 22 → 16 (done: 20) |
 | validity (new) | validity is a function of the held commits: the walk orders grant writes, a lowering's list keeps what it names (the walk, content, addenda, re-grant, evidence of a commit, invalid deltas) | spec/permissions.md §4 (evidence of a commit), §5 | 39 → 26 |
 | keys (new) | rotating needs only the role to rotate; a node encrypts only under an epoch that covers every departure it knows (epochs, derived and boxed roles, boxes, history, floors, names, established and current, departures, blocked, holders and seal, rotation duties, re-seal, lost access, retain, passing on) | spec/crypto.md §3-§4, §5 Passing on; spec/permissions.md §3 | 88 → 45 |
 | crypto | suite 1 and its derivations (primitives, signatures, kdf table, wraps, sections, path entries, hashes, links, agility) | spec/crypto.md §1-§2, §5-§7 | 18 → 12 |
-| links | a link is an actor K granted on the target and a link key L holding a role on K; redeeming is a may-grant grant by L (link, redeem, joiner's leave, finalize, locators) | spec/permissions.md §7, spec/sync-set.md §4-§5 (redeeming) | 10 → 7 |
+| links | a link is an actor K granted on the target and a link key L holding a role on K; redeeming is a may-grant grant by L (link, redeem, joiner's leave, finalize, locators) | permissions §7, sync-set §4 | 8 → 7 (done: 9.4) |
 | sync | the one kind of node; holdings; each area's principle | spec/sync.md | 10 → 8 |
 | sync-set, sync-store, sync-opens, sync-judgement, sync-compaction, sync-deposits, sync-streams, sync-status, sync-transport | as today's area principles (spec/sync.md §4) | the same files; logging certificates, copies, stubs and Stranded from spec/permissions.md §4 go to sync-judgement and sync-store | 186 → 140 |
 | wire | byte layouts and constants only | spec/wire.md minus rules and message semantics | 71 → 52 |
 
-Total about 640 → 445 KB from deduplication, citations at first use and reasons moved out; replacing the carve-outs of §3 should take it under 400. Accounts (spec/permissions.md §8) is an arrangement no node judges: it moves whole to notes/accounts.md. spec/sync-hostile.md goes: its bounds live in the areas that bound, its "what a hostile peer can do" becomes weaker properties in overview and the areas.
+Total about 640 → 445 KB from deduplication, citations at first use and reasons moved out; replacing the carve-outs of §3 should take it under 400. Accounts, an arrangement no node judges, went whole to notes/accounts.md (The arrangement). spec/sync-hostile.md goes: its bounds live in the areas that bound, its "what a hostile peer can do" becomes weaker properties in overview and the areas.
 
 **Glossary.** The spec stays self-contained: each spec term is defined once, where its rule lives. spec/overview.md gets a glossary index: one line per term, a few words and the defining section. notes/terms.md keeps only what the spec does not: which words never to use and why, words of the API and apps, and how to write; it points to the spec glossary instead of restating definitions. tools/policy.py `dead_words` stays the enforcement.
 
@@ -110,7 +110,7 @@ Each to decide during the rewrite of its area. Where the candidate changes behav
 2. **data-model and versioning**: done.
 3. **crdt** (reviewer knows core/test/crdt-model): done.
 4. **commits and history**: done (spec/commits.md §1-§4 23 → 20 KB, history 65 → 48 KB). Left for later pieces: spec/sync-compaction.md §2 restates ephemeral forgetting and holding, spec/sync-judgement.md §5 restates destruction; What a held thing needs and A released thing (spec/history.md §12) are node-closure rules that may read better in spec/sync-set.md. Still dense, several rules to a bullet: spec/history.md §3 Floor, §8 Without the header, Falling and Re-snapshot, §11 Witness, §12 A released thing; §5 and §10 both use the label Never received; the Determined property claims arrival-order independence for every rule, though waiting for the setting and forgetting depend on sync passes.
-5. **permissions, validity, links**: two sessions, concepts and grant writes first, then the walk and content.
+5. **permissions, validity, links**: two sessions, concepts and grant writes first, then the walk and content. First session done: spec/permissions.md §1-§2 rewritten under subsections §1.1-§1.7 and §2.1-§2.5 (21.7 → 20.1 KB; citations of §1 and §2 still read, no remap needed), An `until` passing moved to §3 beside Lost access, links to spec/links.md (with redeeming a locator from the old sync-set §4; sync-set §5 is now §4). Carve-outs 1-5 and 11 change behaviour or the wire: left as design jobs. Second session: §4 (evidence of a commit) and §5 to spec/validity.md, §3 waits for piece 6; tools/spec_map.py RULES now match a rule anywhere in its section's subsections.
 6. **keys and crypto**: the largest; prose first, stating today's rules simply; spec/commits.md §3's key candidates (11-18) follow as design jobs, each modelled (roles-model, held-model, core/test/tla) before its spec and code change.
 7. **sync files**, with spec/sync-hostile.md folded away and the evidence parts from piece 5 placed.
 8. **wire** last: layouts named as the other files now name them; rules moved out.

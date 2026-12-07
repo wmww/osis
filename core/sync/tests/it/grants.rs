@@ -117,7 +117,7 @@ fn a_paired_node_enters_the_profile() {
     }
 }
 
-// spec/sync-set.md §4 Redeeming a locator, spec/sync-store.md §5: a locator's redemption is durable, and the store is
+// spec/links.md §5 Redeeming a locator, spec/sync-store.md §5: a locator's redemption is durable, and the store is
 // the truth after a crash. Alice grants Bob read on T and tells him; while Bob's node redeems the
 // locator it loses power at one of its next durable writes (its strong among them) and restarts
 // in place. It redeems on from what its store holds and reads T, whichever write the crash took.
@@ -510,7 +510,7 @@ fn a_grantee_judges_a_thing_minted_in_another_by_its_record_blob() {
     assert_eq!(w.engine(0).get(&t1, &ak()).unwrap(), Some(Value::Str("t1".into())), "Alice reads T1 by her grant");
 }
 
-// spec/sync-set.md §4 (Redeeming: a locator reaches its target once the node holds a role on it
+// spec/links.md §5 (Redeeming: a locator reaches its target once the node holds a role on it
 // by its grants as held): Alice grants Bob sync on T and tells him. His redemption takes the claim's
 // sync secret, then reaches T by his sync grant: it writes his strong, and he keeps T unread.
 #[test]

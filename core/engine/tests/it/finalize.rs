@@ -195,7 +195,7 @@ fn concurrent_finalizes_converge() {
     }
 }
 
-// spec/permissions.md §2 (an `until` passing; finalize), §3 (Lost access): a finalize counts as
+// spec/permissions.md §3 (an `until` passing; finalize), §3 (Lost access): a finalize counts as
 // the `until` it finalizes at the guest: arriving while the guest hears its units out, it drops
 // nothing at once; an explicit removal would.
 #[test]

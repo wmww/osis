@@ -10,7 +10,8 @@ header (as tools/spec_map.py reads them). A section of an outside standard or a 
 a note's `§2`) is no citation.
 
 Lookup: rows for the exact (file, §) first; else the nearest enclosing section's rows, when it moves
-whole (one row), take its subsections along (`§4.2` under `§4 -> §7` becomes `§7.2`). Several rows
+whole (one row), take its subsections along (`§4.2` under `§4 -> §7` becomes `§7.2`); a split section
+whose catch-all row keeps it in place keeps its subsections. Several rows
 for one old section split it: each target names phrases, and the citation goes to the one target
 whose phrase its anchor text holds, the longest phrase winning (the parenthesis right after the number, else the text that
 follows it, which must start with the phrase; both read on into the next lines, as a comment wraps).
@@ -58,8 +59,7 @@ TABLE = [
     ("spec/permissions.md", "6", "spec/history.md", "10", ["Invalid deltas", "Invalid"]),
     ("spec/permissions.md", "6", "spec/history.md", "11", ["Destruction", "created.0"]),
     ("spec/permissions.md", "6", "spec/history.md", "2", None),
-    # piece 5a: permissions §7 and sync-set §4 to spec/links.md; an `until` passing to Lost access;
-    # sync-set §5 renumbered
+    # piece 5a: permissions §7 and sync-set §4 to spec/links.md; an `until` passing to Lost access
     ("spec/permissions.md", "2", "spec/permissions.md", "3", ["An `until` passing", "an until passing", "until passing", "LOST_HEARD_WAIT_MS", "loss by an `until`", "lost by an `until`", "heard out", "drops anyway", "Meanwhile"]),
     ("spec/permissions.md", "2", "spec/permissions.md", "2", ["`retain`: an `until` passing saying retain", "Finalize", "finalize", "`until` 0"]),
     ("spec/permissions.md", "2", "spec/permissions.md", "2", None),
@@ -70,7 +70,6 @@ TABLE = [
     ("spec/sync-set.md", "4", "spec/links.md", "5", ["Redeeming a locator", "locator", "a locator", "reaches", "Redeeming: a locator", "Redeeming: once the node closure holds a locator"]),
     ("spec/sync-set.md", "4", "spec/links.md", "2", ["Redeeming", "join", "strongs", "joiner"]),
     ("spec/sync-set.md", "4", "spec/sync-set.md", "2", ["Nothing else", "nothing else makes a node hold"]),
-    ("spec/sync-set.md", "5", "spec/sync-set.md", "4", None),
 ]
 
 # doc_refs_test.py cites a planted spec file
@@ -127,9 +126,13 @@ def lookup(rows, f, sec, after):
         return (hit[0], hit[1]) if hit else None
     parts = sec.split(".")
     for i in range(len(parts) - 1, 0, -1):
-        t = rows.get((f, ".".join(parts[:i])))
+        up = ".".join(parts[:i])
+        t = rows.get((f, up))
         if t:
-            return (t[0][0], ".".join([t[0][1]] + parts[i:])) if len(t) == 1 else None
+            if len(t) == 1:
+                return (t[0][0], ".".join([t[0][1]] + parts[i:]))
+            # a split section that stays (its catch-all row keeps it) keeps its subsections
+            return (f, sec) if any(r[2] is None and r[:2] == (f, up) for r in t) else None
     return (f, sec)
 
 

@@ -1,4 +1,4 @@
-//! Minting an account (spec/permissions.md §8): A minted with the node thing as mint admin and
+//! Minting an account (notes/accounts.md; spec/permissions.md §1.3 Record grant, spec/sync-set.md §1): A minted with the node thing as mint admin and
 //! independent at once, its profile minted with admin A, the node entering both.
 
 use crate::common::T0;
@@ -6,7 +6,7 @@ use osis_base::Role;
 use osis_engine::local_peer::Peer;
 use osis_schema::core_types as ct;
 
-// spec/permissions.md §8 Minting: A is minted with the node thing as mint admin, independent; its
+// notes/accounts.md Minting: A is minted with the node thing as mint admin, independent; its
 // profile is minted with admin A, independent, held by a strong from A; the node holds A (a strong
 // from its root) and reads both, the profile in A's sync unit, with admin on it by A's record
 // grant.
@@ -25,7 +25,7 @@ fn minting_an_account() {
     e.check_closure();
 }
 
-// spec/sync-set.md §1, spec/permissions.md §8 Minting: a node's settings are its node thing's
+// spec/sync-set.md §1, notes/accounts.md Minting: a node's settings are its node thing's
 // entries on the thing its root's `settings^.0` names, A from its minting. A sibling holding admin
 // on A writes the node's caps entry there and the node applies it; one holding write on A cannot
 // (`caps^.0` is admin-only: its commit, sent past its own rules, is invalid at the node); and no

@@ -1,5 +1,5 @@
 //! spec/permissions.md §1 (mint admin), §2 (self-removal, `until`, finalize, may-grant), §5.2 (content),
-//! §7 (links).
+//! spec/links.md §1 (links).
 use crate::util::*;
 use held_model::gen::{ACCOUNT, LINK_K, LINK_L, REG};
 use held_model::*;
@@ -61,7 +61,7 @@ fn may_grant_grant_up_to_the_grants_role() {
     assert!(!o.valid[&(6, 0)]);
 }
 
-// spec/permissions.md §7 (redeem; single use; finalized): L adds a node on K by may-grant and
+// spec/links.md §1 (single use), §2 (redeem), §4 (finalized): L adds a node on K by may-grant and
 // removes its own grant; the joiner writes along [K]; the sharer's explicit removal of L drops the
 // redemption its frontier leaves out
 #[test]

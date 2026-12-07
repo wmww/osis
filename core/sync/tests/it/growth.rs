@@ -893,7 +893,7 @@ fn flat_work(work: &[Work], who: &str, measures: &[usize]) {
 /// `grant_rounds`' first holding round, by a link: node 0 makes thing 0, writes it and makes a
 /// read link to it, which node 1 redeems; node 0 writes again, ends the link (its seed thing goes
 /// with it) and takes K off the thing (node 1's account leaves K), and both let everything go:
-/// node 0 the thing and K, node 1 the strongs its redeem wrote to both (spec/sync-set.md §4 Redeeming:
+/// node 0 the thing and K, node 1 the strongs its redeem wrote to both (spec/links.md §2 Redeeming:
 /// a redeem writes them).
 fn redeem_round(w: &mut World) {
     use osis_schema::core_types::HOLDS;
@@ -1023,7 +1023,7 @@ fn declined_grants_count_alike_beside_neighbours() {
     );
 }
 
-// Its decline arm (spec/sync-set.md §4: nothing else makes a node hold a thing it is granted a
+// Its decline arm (spec/sync-set.md §2: nothing else makes a node hold a thing it is granted a
 // role on; spec/permissions.md §2): as the grant and redeem arm's grant rounds, the grant never
 // held from the grantee's account: the stranded report it sent goes with its unit being read.
 // And notes/test-scale.md Scale, spec/sync-judgement.md §2: read judges no more bodies per round
@@ -1035,7 +1035,7 @@ fn a_declined_grant_returns_storage_to_a_fresh_worlds() {
     flat_work(&work, "declined", &[0, 2]);
 }
 
-// Releasing everything, its grant and redeem arm (spec/sync-set.md §3, §4 Redeeming, spec/permissions.md §2):
+// Releasing everything, its grant and redeem arm (spec/sync-set.md §3, spec/links.md §2 Redeeming, spec/permissions.md §2):
 // the first round grants by a link, redeemed and ended (`redeem_round`: the link's seed thing goes
 // with its end); each later round a thing granted to another account, held there, written, the
 // grantee removed and both sides letting it go. Each node is as a fresh world's once the role

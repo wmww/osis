@@ -373,7 +373,7 @@ fn file(name: &str) -> (String, String) {
     let (spec, scenarios, second) = match name {
         "models" => ("spec/permissions.md §5", models(), false),
         "rules" => ("spec/permissions.md §3, §5, spec/history.md §3, spec/crdt.md §4", rules(), false),
-        "grants" => ("spec/permissions.md §2, §5, §7 Finalized", grants().into_iter().chain(may_grants()).collect(), false),
+        "grants" => ("spec/permissions.md §2, §5, spec/links.md §4 Finalized", grants().into_iter().chain(may_grants()).collect(), false),
         "bounds" => ("spec/permissions.md §5, spec/history.md §4, spec/crdt.md §4", remerges().into_iter().chain(bounds()).collect(), false),
         "units" => ("spec/commits.md §4, spec/sync-judgement.md §1", unit_tids(), true),
         "blobs" => ("spec/commits.md §4, spec/crdt.md §8, spec/permissions.md §5.1", blobs(), false),
@@ -584,14 +584,14 @@ fn may_grants() -> Vec<Scenario> {
         // spec/permissions.md §5.1 step 3: a lowering clearing the flag puts the grants made by it in question
         Scenario {
             name: "may-grant grant unseen by the granter's removal",
-            spec: "spec/permissions.md §5.1, §7 Finalized",
+            spec: "spec/permissions.md §5.1, spec/links.md §4 Finalized",
             source: "hand-picked: 1 (write, may-grant) grants 2 write, unseen by 0; 0 removes 1 with its frontier: the grant goes to D",
             steps: then(start(Role::Write), vec![Hostile { by: 1, t: 0, holder: 2, role: Some(Role::Write), may_grant: false }, tick.clone(), Lower { by: 0, t: 0, holder: 1, at: 9, to_read: false }]),
             orders: None,
         },
         Scenario {
             name: "may-grant grant seen by the granter's removal",
-            spec: "spec/permissions.md §5.1, §7 Finalized",
+            spec: "spec/permissions.md §5.1, spec/links.md §4 Finalized",
             source: "hand-picked: 1 (write, may-grant) grants 2 write and 0 receives it; 0 removes 1 with its frontier: the grant stands",
             steps: then(start(Role::Write), vec![Hostile { by: 1, t: 0, holder: 2, role: Some(Role::Write), may_grant: false }, Sync { from: 1, to: 0 }, tick.clone(), Lower { by: 0, t: 0, holder: 1, at: 9, to_read: false }]),
             orders: None,
@@ -894,7 +894,7 @@ fn judgment_vectors_rules() {
     vectors("rules");
 }
 
-// spec/permissions.md §2, §5.1, §5.2, §7 Finalized: the judgment vectors of grants.vec, a grant's `until`
+// spec/permissions.md §2, §5.1, §5.2, spec/links.md §4 Finalized: the judgment vectors of grants.vec, a grant's `until`
 // and may-grant (`vectors`).
 #[test]
 fn judgment_vectors_grants() {

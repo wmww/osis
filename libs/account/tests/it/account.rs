@@ -19,7 +19,7 @@ fn make(db: &Osis, a: &Account, name: &str) -> Tid {
     t
 }
 
-// spec/permissions.md §8 Minting: the account is a thing of its own, the node its admin, keeping
+// notes/accounts.md Minting: the account is a thing of its own, the node its admin, keeping
 // its settings and dial entry on it; its profile names it and carries the entry too, not public; a
 // node makes one account at most, and a node that made none acts for none.
 #[test]
@@ -49,7 +49,7 @@ fn minting_an_account() {
     assert_eq!(Account::of(&bare).unwrap(), None);
 }
 
-// spec/permissions.md §8 Pairing and Removing: a paired node, configured to dial nothing, reaches
+// notes/accounts.md Pairing and Removing: a paired node, configured to dial nothing, reaches
 // the pairer by the offer's dial hints; it acts for the account, both are its admin nodes, what one
 // makes for the account reaches the other both ways; a removed node is its node no more, its dial
 // entries gone. A request to another offer pairs nothing.
@@ -88,7 +88,7 @@ fn pairing_and_removing_a_node() {
     assert_eq!(a.remove_node(db, b.node(), SetRoleOpts::default()).unwrap(), [], "no node of the account: nothing to do");
 }
 
-// notes/key-holding.md, spec/permissions.md §2, §7 Redeem: Bob redeems Alice's contact link: he reads
+// notes/key-holding.md, spec/permissions.md §2, spec/links.md §2 Redeem: Bob redeems Alice's contact link: he reads
 // her profile and records it, and its realm is her account. One redemption gives keys both ways:
 // each grants the other a thing, and the grantee, told of it (a locator), reads it. The link was
 // single use: it is listed no more.
@@ -138,7 +138,7 @@ fn a_removed_contact_is_granted_nothing() {
     assert!(matches!(bob.grant(t, who, Role::Read, GrantOpts::default()), Err(Error::UnknownKeys { .. })));
 }
 
-// spec/permissions.md §7 Link, §8 Minting: a link made with the account as admin is the account's:
+// spec/links.md §1 Link, notes/accounts.md Minting: a link made with the account as admin is the account's:
 // another node of it lists and ends it, and a node leaving its own grant on the target leaves
 // the link to the account, which stays its admin.
 #[test]
@@ -176,7 +176,7 @@ fn a_realm_made_in_the_account() {
     assert!(db.at(r, osis::core::RETENTION).get().unwrap().unwrap().retain_copies);
 }
 
-// spec/permissions.md §8 Removing: a node removing itself drops its own dial entries while it may
+// notes/accounts.md Removing: a node removing itself drops its own dial entries while it may
 // still write the account, then its role (retaining a copy, read here).
 #[test]
 fn a_node_removing_itself_drops_its_entries() {
@@ -189,7 +189,7 @@ fn a_node_removing_itself_drops_its_entries() {
     assert_eq!(dials(&b, a.thing()), [Weak(db.node())], "its entry gone");
 }
 
-// spec/permissions.md §8 Removing, notes/client-port.md §3: a client's thing is the account's
+// notes/accounts.md Removing, notes/client-port.md §3: a client's thing is the account's
 // (`add_client` with the account as admin), so a removed node no longer acts for the account
 // through its client: what it writes as the client after the removal holds at no other node.
 // Minting the thing writes its keys and steps, so naming the account takes administering it: a
@@ -224,7 +224,7 @@ fn a_removed_node_no_longer_acts_through_its_client() {
     assert_eq!(db.at(t, osis::core::NAME).get().unwrap().as_deref(), Some("by the client"), "the removed node's write as the client holds nowhere else");
 }
 
-// spec/permissions.md §8 Removing: a node acts for the account its node thing holds a grant on;
+// notes/accounts.md Removing: a node acts for the account its node thing holds a grant on;
 // removed (erasing), it acts for none, at a client of it alike, live and after a restart, and it
 // makes an account of its own.
 #[test]
@@ -272,7 +272,7 @@ fn a_removed_node_acts_for_no_account() {
     assert_eq!(mine.nodes(&b).unwrap(), [AccountNode { node: b.node(), role: Role::Admin }]);
 }
 
-// spec/permissions.md §8: a node acts for the account while its node thing's grant on it gives
+// notes/accounts.md: a node acts for the account while its node thing's grant on it gives
 // write or admin, as `nodes` counts it: from pairing on (before it syncs), until a timed grant's
 // `until` passes, or until it is lowered to read.
 #[test]

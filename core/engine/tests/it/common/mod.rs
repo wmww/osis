@@ -210,7 +210,7 @@ fn mint_as(e: &mut Engine, admin: Tid, from: Tid, writes: &[(&Aspect<Value>, &st
 }
 
 /// A new dependent thing of peer `i`: its mint admin the account the peer acts for
-/// (`settings_thing`: made for the account, so its other nodes read it, spec/permissions.md §8),
+/// (`settings_thing`: made for the account, so its other nodes read it, notes/accounts.md),
 /// else `Engine::me`; held where it lives and by every other peer (`LocalPeer::hold`), which
 /// keeps it once granted a role (`set_grant`).
 pub fn new_thing(lp: &mut LocalPeer, i: usize) -> Tid {
@@ -329,7 +329,7 @@ pub fn grant_write(e: &mut Engine, thing: Tid, holder: Tid, grant: Option<ct::Gr
 }
 
 /// Peer `to` is told of `t` by peer `from`: it follows `from`'s locator of `t`, as a grantee
-/// handed one does (spec/sync-set.md §4 Redeeming a locator).
+/// handed one does (spec/links.md §5 Redeeming a locator).
 pub fn told(lp: &mut LocalPeer, from: usize, to: usize, t: Tid) {
     let link = lp.peers[from].engine.locator(&t, Vec::new()).unwrap().expect("a locator");
     lp.peers[to].engine.follow_locator(&link).unwrap();

@@ -884,7 +884,7 @@ impl Engine {
 
     /// Whether `t` is opened as a sharing point (spec/sync.md §1), by the role entries held: one
     /// whose record is not held yet counts, since nothing here says it is not (a link's K before
-    /// its record arrives, spec/permissions.md §7 Redeem).
+    /// its record arrives, spec/links.md §2 Redeem).
     pub fn is_sharing_point(&mut self, t: &Tid) -> bool {
         self.core.created(t).is_none() || self.core.sharing_point(t)
     }
@@ -1060,7 +1060,7 @@ mod tests_clock {
     use crate::local_peer::LocalPeer;
     use osis_base::Time;
 
-    // `reached` (sync's deadlines, e.g. a link's follow time, spec/permissions.md §7 Redeem): read before
+    // `reached` (sync's deadlines, e.g. a link's follow time, spec/links.md §2 Redeem): read before
     // `t`, it sets a wake at `t`, and holds once the clock is there.
     #[test]
     fn reached_wakes_at_its_time() {

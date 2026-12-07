@@ -304,7 +304,7 @@ fn drive<T>(net: &ManualNet, f: impl std::future::Future<Output = T>) -> T {
     panic!("did not resolve");
 }
 
-// spec/permissions.md §7 (First contact: a node may stop following a link after a time of its
+// spec/links.md §2 (First contact: a node may stop following a link after a time of its
 // choosing), notes/api-design.md (a wait sure never to finish fails): with the sharer away the
 // whole follow time, `redeem` fails `Network` at it, and nothing is held.
 #[test]
@@ -330,7 +330,7 @@ fn a_redeem_whose_sharer_never_answers_fails_at_the_follow_time() {
     assert!(!matches!(b.role_on(t), Ok(Some(_))), "joined nothing");
 }
 
-// spec/permissions.md §7 (Finalized; the seed thing goes): an ended link is listed no more and
+// spec/links.md §4 (Finalized; the seed thing goes): an ended link is listed no more and
 // ending it again changes nothing; its joiner keeps its role until set_role removes it,
 // through the link's thing.
 #[test]
@@ -349,7 +349,7 @@ fn an_ended_links_joiner_stays_until_removed() {
     a.end_link(id).unwrap();
     assert!(a.links().unwrap().is_empty(), "ended");
     a.end_link(id).unwrap();
-    // the joiner: b's node thing, as it named (spec/permissions.md §7 Redeem)
+    // the joiner: b's node thing, as it named (spec/links.md §2 Redeem)
     let joiner = b.node();
     let joined = |a: &Osis| a.holders(t).unwrap().into_iter().any(|h| h.thing == joiner);
     assert!(joined(&a), "the joiner keeps its role");
@@ -389,7 +389,7 @@ fn the_publics_grant_round_trip() {
     assert_eq!(client.at(t, osis::core::NAME).get().unwrap(), None, "private again");
 }
 
-// spec/permissions.md §2, §4, §7 Redeem: a holder's keys travel under the unit of each thing it holds
+// spec/permissions.md §2, §4, spec/links.md §2 Redeem: a holder's keys travel under the unit of each thing it holds
 // a role on, and a joiner holds a role on K. A stranger is no grantee (`UnknownKeys`); B redeeming A's link makes B's node a holder of K,
 // which A administers, so A grants it; once B leaves K and the target, A reads nothing B holds a
 // role on and refuses a grant to it, whatever keys of B it still holds; keys shown by hand

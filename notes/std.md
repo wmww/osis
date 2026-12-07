@@ -21,7 +21,7 @@ Four kinds, three types:
 ## Contact (schema/contact.osis)
 The schema says what each aspect holds; the reasons:
 - Many small aspects, so a thing with only emails is a contact.
-- A **profile** is the same aspects on the account's profile thing (osis-account's `Realm::profile`, schema/realm.osis: the target of a contact link), so every contact that redeemed a link to it reads it and keeps receiving changes (spec/sync-set.md §4 Redeeming). Contacts are recorded on the account that added them (`realm:contacts.0`). The override is field by field.
+- A **profile** is the same aspects on the account's profile thing (osis-account's `Realm::profile`, schema/realm.osis: the target of a contact link), so every contact that redeemed a link to it reads it and keeps receiving changes (spec/links.md §2 Redeeming). Contacts are recorded on the account that added them (`realm:contacts.0`). The override is field by field.
 - Entries are keyed maps, not lists: concurrent additions merge and one entry's label is editable alone.
 - Left out of vCard on purpose: photo (a file type later), gender, language, timezone, geo, keys, sound, logo, categories (tags), and UID and revision bookkeeping, which belongs to the importing app.
 

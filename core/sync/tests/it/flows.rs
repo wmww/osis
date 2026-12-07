@@ -88,7 +88,7 @@ fn a_removal_is_logged_before_what_was_written_after_it() {
     assert!(logged.windows(2).all(|p| p[0] < p[1]), "logged in the order made: {logged:?}");
 }
 
-// spec/permissions.md §8, §1: a node paired to an account pairs another
+// notes/accounts.md, spec/permissions.md §1: a node paired to an account pairs another
 // (pairing): the third node is on D's roster and joins (`paired`), reading the rotation that
 // added the second.
 #[test]

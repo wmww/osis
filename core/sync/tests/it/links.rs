@@ -1,4 +1,4 @@
-//! A link's first contact over real connections (spec/permissions.md §7 First contact):
+//! A link's first contact over real connections (spec/links.md §2 First contact):
 //! the redeemer dials the sharer node by the link's hints, opens K, pulls K and joins.
 
 use crate::harness::{World, grant, fixture, two_nodes};
@@ -55,7 +55,7 @@ fn a_link_text_never_moves_another_things_unit() {
     assert_eq!(*w.engine(1).sync_set().unwrap(), *set, "the sync set is as before");
 }
 
-// spec/permissions.md §7 (Redeem: the link has ended, and the redeemer stops there, when a held
+// spec/links.md §2 (Redeem: the link has ended, and the redeemer stops there, when a held
 // role history shows L's grant removed): a link finalized before it is redeemed answers `Never`
 // and keeps nothing.
 #[test]
@@ -69,7 +69,7 @@ fn an_ended_link_is_not_redeemed() {
     assert!(matches!(w.redeem(0, &link), Waiting::Never(_)));
 }
 
-// spec/permissions.md §7 (Redeem: the join waits for K's history, then seals K's secrets to the
+// spec/links.md §2 (Redeem: the join waits for K's history, then seals K's secrets to the
 // redeemer): accounts 1 and 2 join K0 by node 0's link, account 0 joins K1 by node 1's link; node
 // 2 then redeems node 1's link. Node 2 already shares a stream with node 1, so K1 joins it
 // mid-stream and L's grant (roster) arrives before K1's keyset (fetched last: wrapped under the
@@ -90,7 +90,7 @@ fn a_third_redeemer_sharing_another_link_joins() {
     }
 }
 
-// spec/permissions.md §7 (joiner's leave): a node of the joining account writes its leave of K
+// spec/links.md §3 (joiner's leave): a node of the joining account writes its leave of K
 // once it holds K's grant on the link's target removed: node 0 takes K off its profile; node 1's
 // account leaves K, at node 1 and at node 0.
 #[test]
@@ -106,7 +106,7 @@ fn a_joiner_leaves_k_once_k_left_the_target() {
     }
 }
 
-// spec/permissions.md §7 (joiner's leave: K's grant on the target past `until`): node 0 gives K's
+// spec/links.md §3 (joiner's leave: K's grant on the target past `until`): node 0 gives K's
 // grant on its profile an `until` a minute ahead; once it passes, by time alone, node 1's account
 // leaves K.
 #[test]
@@ -123,7 +123,7 @@ fn a_joiner_leaves_k_once_its_grant_on_the_target_expired() {
     }
 }
 
-// spec/permissions.md §7 (Joiner's leave): the held role history read as it shows K's grant on the
+// spec/links.md §3 (Joiner's leave): the held role history read as it shows K's grant on the
 // target now: node 0, cut off from node 1, takes K off its profile and grants it again; once
 // healed node 1 holds K's grant alive and its account stays in K (a hostile ordering of the
 // removal and the re-grant removes no live join).
@@ -142,7 +142,7 @@ fn a_joiner_stays_when_k_was_granted_again_before_it_heard() {
     }
 }
 
-// spec/permissions.md §7 (joiner's leave: K's grant on the target past `until`, judged by the
+// spec/links.md §3 (joiner's leave: K's grant on the target past `until`, judged by the
 // node's own clock): as above, but node 1 is cut off from node 0 once it holds the grant, so
 // nothing arrives: the `until` passing alone makes node 1's account leave K there.
 #[test]
@@ -160,7 +160,7 @@ fn a_joiner_leaves_k_by_its_clock_alone() {
 }
 
 // spec/sync-judgement.md §2 (required set: certificates the same at every node),
-// spec/permissions.md §7 (Redeem): a reader through a link key alone logs nothing of its own under K. Node 2
+// spec/links.md §2 (Redeem): a reader through a link key alone logs nothing of its own under K. Node 2
 // joins K by node 0's read link, then node 1 redeems it: L's grant to node 1's account is
 // deposited and promoted. It verifies at node 2, which does not hold node 1's node thing.
 #[test]
@@ -182,7 +182,7 @@ fn a_link_keys_promoted_grant_verifies_where_the_redeemers_node_is_not_held() {
     assert!(!w.engine(2).closure_holds(&n1), "node 1's node thing is not held at node 2");
 }
 
-// spec/permissions.md §7 (First contact: a node may stop following a link after a time of its
+// spec/links.md §2 (First contact: a node may stop following a link after a time of its
 // choosing): node 1 redeems node 0's link while node 0 is unreachable; a restart halfway keeps
 // the redeem and its start; at the follow time the redeem is given up: not redeemed, K's unit
 // no longer followed, nothing kept across a restart, and node 0 no longer dialed.
@@ -220,7 +220,7 @@ fn a_link_whose_sharer_never_answers_is_given_up() {
     assert_eq!(w.redeem(1, &link), Waiting::Done, "joined once redeemed again");
 }
 
-// spec/permissions.md §7 (First contact): a sharer that answers within the follow time is joined
+// spec/links.md §2 (First contact): a sharer that answers within the follow time is joined
 // as ever: node 0 back just before it, node 1 joins.
 #[test]
 fn a_sharer_answering_before_the_follow_time_is_joined() {
@@ -234,8 +234,8 @@ fn a_sharer_answering_before_the_follow_time_is_joined() {
     assert!(w.engine(0).roster(&link.k).contains_key(&a1), "the join held at the sharer");
 }
 
-// spec/permissions.md §7 (Redeem: a redeemer keeps the seed until its grant is at a source),
-// spec/permissions.md §7 (A redeemer not joined: only it stops at its node's follow time): a join
+// spec/links.md §2 (Redeem: a redeemer keeps the seed until its grant is at a source),
+// spec/links.md §2 (A redeemer not joined: only it stops at its node's follow time): a join
 // written just before the follow time, its sharer gone before taking it, keeps the link followed
 // past it (given up, the join could never reach a source, and redeeming again joins nothing);
 // with node 0 back, the join is held there and the link forgotten.
@@ -260,8 +260,8 @@ fn a_joined_redeem_is_followed_past_the_follow_time_until_its_join_is_held() {
     assert!(!w.node(1).node.redeeming(&link.k), "forgotten once held");
 }
 
-// spec/permissions.md §7 (Redeem: a redeemer keeps the seed until its grant is at a source and
-// SHOULD discard it then), spec/sync-set.md §4 Redeeming, spec/sync-store.md §2
+// spec/links.md §2 (Redeem: a redeemer keeps the seed until its grant is at a source and
+// SHOULD discard it then), spec/links.md §2 Redeeming, spec/sync-store.md §2
 // (Unit: every holder of a role on an independent thing syncs it through that unit):
 // node 1 redeems node 0's single-use link; once node 0 holds the join, node 1 forgets the link (L
 // acted for no more) and syncs K read through D's strong to it: what node 0 writes
@@ -294,7 +294,7 @@ fn a_held_join_forgets_the_link_and_k_stays_synced() {
     assert_eq!(w.engine(1).get(&link.k, &ak).unwrap(), Some(osis_base::Value::Int(7)), "K synced after the link");
 }
 
-// spec/permissions.md §7 (First contact: once its join is held a redeemer keeps the link's peers,
+// spec/links.md §2 (First contact: once its join is held a redeemer keeps the link's peers,
 // not the seed, as addresses to dial while its account holds a role on the target): node 1's
 // link forgotten, node 0 stays a dial hint there, across a restart, until node 1's account
 // leaves K (K taken off the target), when it goes.
@@ -316,7 +316,7 @@ fn a_joined_links_peers_stay_dial_hints_while_it_holds_k() {
     assert!(!hinted(&w), "the peer dropped with the join");
 }
 
-// spec/permissions.md §8 (Pairing), spec/sync-set.md §4 (Redeeming: a locator is kept until
+// notes/accounts.md (Pairing), spec/links.md §5 (Redeeming: a locator is kept until
 // its target is held): node 1, paired to node 0's account and configured to dial nothing,
 // restarts before it has met node 0: it still dials node 0 by the peers pairing handed over and
 // syncs the account; across a later restart it dials node 0 as a dial peer of the account.
@@ -347,7 +347,7 @@ fn a_paired_node_restarted_before_first_contact_still_dials_the_pairer() {
     assert!(w.dials(1).why(&pairer).contains(&Why::Sync(s)), "the pairer dialed as the account's");
 }
 
-// spec/sync-set.md §4 (Redeeming: once the node closure holds a locator's target it keeps the
+// spec/links.md §5 (Redeeming: once the node closure holds a locator's target it keeps the
 // locator's peers as addresses to dial while an own thing holds a role on it by a grant): node 1,
 // paired to node 0's account, enters it; the locator forgotten, node 0 stays a dial hint there,
 // across a restart. A paired node may hold its account before the `dial.0` entries naming where
@@ -372,9 +372,9 @@ fn a_held_locators_peers_stay_dial_hints() {
     assert!(hinted(&w), "kept across a restart");
 }
 
-// spec/permissions.md §7 (A redeemer not joined within a time of its node's choosing: a locator to
+// spec/links.md §2 (A redeemer not joined within a time of its node's choosing: a locator to
 // the thing its node root's settings name is followed until held),
-// spec/permissions.md §8 (Pairing): node 1, paired to node 0's account, is off for longer than a
+// notes/accounts.md (Pairing): node 1, paired to node 0's account, is off for longer than a
 // redeem's follow time before it meets node 0; back on, it still enters its account. Failed with
 // the follow time ending the pairing's locator: the node gave it up at its start and never entered.
 #[test]
@@ -394,7 +394,7 @@ fn a_paired_node_off_past_the_follow_time_still_enters_its_account() {
 
 // spec/sync-streams.md §4 (Fill order: an entry opening with a section it cannot open, holding a
 // part that counts missing, opens again as that part's thing's read secrets gain an epoch),
-// spec/permissions.md §7 (Redeem: wait for K's grant on the target): accounts 1 and 2 join node
+// spec/links.md §2 (Redeem: wait for K's grant on the target): accounts 1 and 2 join node
 // 0's link, so node 0 holds account 1's creation commit from a certificate copy (its keys only)
 // and shares K0 with two sources (its pulls fetch every body, none inline). Node 0 then redeems
 // node 1's link: the creation commit's blob under K1 opens before the target's secrets are held,
@@ -419,7 +419,7 @@ fn a_held_commits_sealed_part_opens_once_its_things_secrets_arrive() {
 }
 
 // spec/permissions.md §4 (Public key record: a holder's keys go under the unit of each thing
-// it holds a role on, its mint admin's by the record grant), §7 Redeem: node 1 redeems node 0's link to
+// it holds a role on, its mint admin's by the record grant), spec/links.md §2 Redeem: node 1 redeems node 0's link to
 // its account's profile (which is not public); one redemption gives each the other's current
 // keys: node 1 reads the profile, whose mint admin is account 0, and node 0 reads K, which
 // account 1 now holds.
@@ -439,7 +439,7 @@ fn a_link_redeemer_and_its_sharer_hold_each_others_keys() {
     }
 }
 
-// spec/permissions.md §7 (Redeem: at any node holding K's unit), spec/sync-set.md §2 (the node's
+// spec/links.md §2 (Redeem: at any node holding K's unit), spec/sync-set.md §2 (the node's
 // role: its own things' effective role, through the holders on the way): node 0 makes T and a link
 // to it; node 1's account is granted sync on T and on K, and node 1 holds K from its node root (as
 // `chat relay` and its host's `osis hold`), so it keeps K unread; node 2 redeems while it reaches
@@ -474,7 +474,7 @@ fn a_link_is_redeemed_at_a_node_keeping_t_and_k_unread() {
     assert_eq!(w.engine(2).get(&t, &value_ak()).unwrap(), want, "node 2 reads T through node 1");
 }
 
-// spec/permissions.md §7 (Finalized: a sharer node finalizes an expired link once a complete pass
+// spec/links.md §4 (Finalized: a sharer node finalizes an expired link once a complete pass
 // of K's units ended after `until`): node 0's link expires; with nothing else moving, node 0
 // finalizes it at its `until` (the memo clock's wake), and node 1, the joiner, holds the removal.
 #[test]
@@ -499,8 +499,8 @@ fn an_expired_link_is_finalized_by_its_sharer() {
     }
 }
 
-/// The race flipped by the sharer's finalization (spec/permissions.md §7 Single use, Finalized;
-/// §5.1): node 0 has a sibling node 3, which holds the link and goes off. Node 2 redeems node 0's
+/// The race flipped by the sharer's finalization (spec/links.md §1 Single use, Finalized;
+/// spec/permissions.md §5.1): node 0 has a sibling node 3, which holds the link and goes off. Node 2 redeems node 0's
 /// single-use link first, cut off from node 0; node 1 later, its join reaching node 0. Node 0
 /// owes the finalization but waits for a complete pass of K's unit, which waits for node 3 (a peer
 /// whose record holds it) up to `PASS_WAIT_MS`. Meanwhile node 1, cut off from node 0, hears node
@@ -547,7 +547,7 @@ fn race_flipped() -> (World, ShareLink, osis_base::Tid, osis_base::Tid) {
     (w, link, a1, a2)
 }
 
-// spec/permissions.md §7 (Single use; First contact), §5.1, §3 (No secret taken back): the
+// spec/links.md §1 (Single use), §2 (First contact), spec/permissions.md §5.1, §3 (No secret taken back): the
 // flipped race's winner, which dropped K's secrets and units as a void grant's holder, kept the
 // link's peers, so the finalization reaches it; it holds its grant, fetches what it dropped and
 // reads K again (`race_flipped`). Ignored: the loser's must-hold join never reaches the readers
@@ -571,7 +571,7 @@ fn a_single_use_race_flipped_by_the_finalization_reads_again() {
     assert_eq!(w.engine(2).get(&link.k, &ak).unwrap(), None, "the loser does not");
 }
 
-// spec/permissions.md §7 (Single use), spec/sync-opens.md §6: the flipped race's
+// spec/links.md §1 (Single use), spec/sync-opens.md §6: the flipped race's
 // loser holds the finalization that drops its join
 // (`race_flipped`), however long it stays connected.
 #[test]

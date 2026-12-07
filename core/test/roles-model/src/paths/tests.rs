@@ -1871,7 +1871,7 @@ fn a_self_removal_lowers_in_every_component() {
     assert!(!timed(Kind::set(Z, Role::Read)));
 }
 
-/// spec/permissions.md §7 Finalized, a link: L, timed with the flag, grants; its `until` passing and the
+/// spec/links.md §4 Finalized, a link: L, timed with the flag, grants; its `until` passing and the
 /// finalize audit nothing (the grantee's writes stand by their own keys); the next explicit
 /// removal of L audits against the grant as restored and drops the grants made by it it does not
 /// list.
@@ -2254,7 +2254,7 @@ fn a_commit_of_several_writes_is_judged_part_by_part_its_own_path_last() {
     assert!(own.iter().chain(&rec).all(|i| !rd.applied.contains(i)) && (rd.role(X, A), rd.role(B, A), rd.role(T1, D1)) == (Admin, Admin, Admin));
 }
 
-// ---- The single-use link redemption (spec/permissions.md §7 Single use; notes/perm-paths.md, Rejected) ----
+// ---- The single-use link redemption (spec/links.md §1 Single use; notes/perm-paths.md, Rejected) ----
 
 /// The link thing (minted with A, the sharer's account), its link key, two redeemers and a key
 /// the thief makes up.
@@ -2326,8 +2326,8 @@ fn a_link_redeemed_twice_concurrently_grants_once() {
 
 /// A thief holding the link key after the redemption: its grant stamped after it finds L's grant
 /// gone and applies nowhere; one backdated before it applies by L's flag then, until the
-/// sharer's explicit removal of L, listing the redemption it received, drops it (spec/permissions.md
-/// §7, Finalized). Trusted or not, R1 keeps LK and the thief's keys hold nothing.
+/// sharer's explicit removal of L, listing the redemption it received, drops it (spec/links.md
+/// §4, Finalized). Trusted or not, R1 keeps LK and the thief's keys hold nothing.
 #[test]
 fn a_thief_with_the_link_key_after_redemption_keeps_nothing_past_the_sharers_removal() {
     let (z1, z2) = (34, 35);
@@ -2345,7 +2345,7 @@ fn a_thief_with_the_link_key_after_redemption_keeps_nothing_past_the_sharers_rem
         tiny_gates(&w, t);
     }
     // the backdated grant received by the sharer before its removal of L is listed and stands, as
-    // today (spec/permissions.md §7 Finalized: one received before it stands): the link's seed is
+    // today (spec/links.md §4 Finalized: one received before it stands): the link's seed is
     // a bearer credential until that removal
     let mut w = link();
     let red = redeem(&mut w, 3, R1);

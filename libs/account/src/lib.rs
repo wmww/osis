@@ -1,6 +1,6 @@
 //! Realms and accounts over osis (schema/realm.osis): arrangements of ordinary things, read by no
 //! rule of core. A realm is a thing whose holders are its members (`Realm`); what is made in it is
-//! minted with it as admin and held from its `holds.0`. A person's account (spec/permissions.md §8)
+//! minted with it as admin and held from its `holds.0`. A person's account (notes/accounts.md)
 //! is a realm its nodes hold admin (pair, remove) or write on, each writing as its own node thing
 //! through it: the person's home. It holds its profile (what its contacts read about the person;
 //! not public unless the app grants the public read on it). Contacts are made by links
@@ -9,7 +9,7 @@
 //! (`Account::thing`); a node itself is its node thing (`Osis::node`).
 //!
 //! Pairing a new node is transport-agnostic: the app carries three texts between the nodes (a QR
-//! code, the clipboard, a local socket), the pairing channel of spec/permissions.md §8: the offer
+//! code, the clipboard, a local socket), the pairing channel of notes/accounts.md: the offer
 //! (the account, its profile and a one-time secret), the new node's request (its node thing's
 //! public key record) and the existing node's reply (the account's locator: the account, its
 //! unit and where to reach the offering node), the last two authenticated by the offer's secret.
@@ -135,7 +135,7 @@ impl Realm {
     }
 }
 
-/// A person's account (spec/permissions.md §8): a realm, the person's home.
+/// A person's account (notes/accounts.md): a realm, the person's home.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Account {
     thing: Tid,
@@ -160,7 +160,7 @@ impl Account {
         }
         let root = db.node_root()?;
         // A and its profile, held: A by the node root, naming A its settings thing, the profile
-        // by A, in one transaction (spec/permissions.md §8 Minting)
+        // by A, in one transaction (notes/accounts.md Minting)
         let mut w = db.write();
         // with their keys: a node paired in or a contact learns of each with its role entries
         let a = w.create_actor(db.node())?;
@@ -202,7 +202,7 @@ impl Account {
         Ok(direct.map(|h| AccountNode { node: h.thing, role: h.role }).collect())
     }
 
-    /// Removes a node from the account (spec/permissions.md §8 Removing): its role removed with
+    /// Removes a node from the account (notes/accounts.md Removing): its role removed with
     /// the account's rotation, erasing unless `o.retain_copy` says retain, and its dial and settings
     /// entries on the account and its profile dropped. It returns what is easy to forget: the
     /// account's links still working. The removed node keeps their keys, so whoever holds it can

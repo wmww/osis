@@ -1,5 +1,5 @@
 //! Stated paths, accounts as ordinary things (notes/write-path.md §1-§3,
-//! spec/permissions.md §1, §5, §8): an oracle of those notes,
+//! spec/permissions.md §1, §5, notes/accounts.md): an oracle of those notes,
 //! greenfield, sharing nothing with `joint` (whose authority is a maximum over every path).
 //! Findings: notes/reference-models.md (roles-model paths). README.md, Paths: what is assumed where the notes are
 //! open, sizes, how to run.

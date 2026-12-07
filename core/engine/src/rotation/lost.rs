@@ -12,7 +12,7 @@ use osis_schema::core_types::BoxKey;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Actors lost by an `until` passing alone (`lost_by_time`), left to node-sync to hear their
-/// units out first (spec/permissions.md §2 An `until` passing): `T/` + actor; value: when first judged (engine
+/// units out first (spec/permissions.md §3 An `until` passing): `T/` + actor; value: when first judged (engine
 /// ms, u64 BE), from which `LOST_HEARD_WAIT_MS` runs. Goes with the actor's drop, or when it
 /// reads the actor again.
 const TIMED_LOST: &[u8] = b"T/";
@@ -298,7 +298,7 @@ fn covers_all(tx: &mut Tx<'_>, a: &Tid, k: &osis_crypto::Epoch, own: &[super::De
 
 /// Whether all that ended the node's (or a held link key's) role on `a` is an `until` passing:
 /// walked with every grant's time ahead and every finalize undone (it counts as the `until` it
-/// finalizes, spec/permissions.md §2 An `until` passing), a role giving what it holds is there. A removal saying
+/// finalizes, spec/permissions.md §3 An `until` passing), a role giving what it holds is there. A removal saying
 /// its own retain is written with `until` 0, gone at every clock, so it never counts.
 pub(super) fn lost_by_time(core: &Core, a: &Tid) -> bool {
     let ts = osis_base::Ts::default();
@@ -330,7 +330,7 @@ fn timed_loss(core: &Core, a: &Tid) -> bool {
 }
 
 /// How long an actor lost by the time alone waits for node-sync to hear its units out before
-/// it is dropped anyway (spec/permissions.md §2 An `until` passing): a peer dead or hostile for good holds no
+/// it is dropped anyway (spec/permissions.md §3 An `until` passing): a peer dead or hostile for good holds no
 /// erasure off beyond it. `ROLE_KEEP_MS`, past which a node offline does not sync cleanly
 /// anyway. Minor consequence: a node out of reach that long loses its unsent writes on what a
 /// renewal it has not heard would have kept, and comes back by a re-seal; a later erase before
@@ -848,7 +848,7 @@ impl Engine {
     }
 
     /// Held actor `a` lost by an `until` passing alone, no own self-removal behind it
-    /// (spec/permissions.md §2 An `until` passing, `Leaving::timed`): when it drops anyway (`LOST_HEARD_WAIT_MS`
+    /// (spec/permissions.md §3 An `until` passing, `Leaving::timed`): when it drops anyway (`LOST_HEARD_WAIT_MS`
     /// after its loss was first judged, the `T/` record), and per unit of it read here whether
     /// a complete pass begun after that ended (`lost_passed`'s place, whose pass this wants).
     /// A value of the state read with the memo clock up to the next `until` on the actors

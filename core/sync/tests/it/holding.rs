@@ -797,7 +797,7 @@ fn a_mint_admins_readers_read_a_thing_again_once_granted_again() {
     assert_eq!(value(&mut w, 0, &t2), Some(Value::Str("t2".into())), "Alice reads T2 again");
 }
 
-// spec/permissions.md §2 (Granting), §8 (Pairing: a paired node acts for the account at admin):
+// spec/permissions.md §2 (Granting), notes/accounts.md (Pairing: a paired node acts for the account at admin):
 // Bob's node 1 mints T0 with admin his account and T with admin T0; his paired node 2 grants his
 // account admin on T: the grant stands (T's roster lists it), as it does when node 1 writes it.
 // Fails: node 2's grant is valid at both nodes but left out of T's roster.

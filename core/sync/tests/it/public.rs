@@ -94,7 +94,7 @@ fn removing_the_public_ends_what_a_reader_of_the_referrer_reads() {
     assert_ne!(reads(&mut w, 2, &p), Some(Value::Str("p2".into())), "nothing written since the removal");
 }
 
-// spec/permissions.md §7 (First contact): node 1
+// spec/links.md §2 (First contact): node 1
 // redeems a locator of P while node 0 is unreachable and restarts: the redeem goes on from its
 // kept row (as a share link's), and once node 0 is back node 1 reads P.
 #[test]
@@ -122,7 +122,7 @@ fn a_public_redeem_goes_on_across_a_restart() {
     assert!(!w.node(1).node.redeeming(&p), "nothing kept once redeemed");
 }
 
-// spec/wire.md §10, spec/sync-set.md §4 Redeeming a locator, spec/sync-opens.md §4-§5: redeeming a locator writes
+// spec/wire.md §10, spec/links.md §5 Redeeming a locator, spec/sync-opens.md §4-§5: redeeming a locator writes
 // a strong to its target. Node 1, holding no role of node 0's and nothing of P, redeems a locator
 // of P and reads it.
 #[test]
@@ -142,7 +142,7 @@ fn a_stranger_opens_a_public_thing_by_a_locator() {
 }
 
 
-// spec/sync-set.md §4 (Redeeming a locator), spec/wire.md §10: node 0 makes X public and mints D
+// spec/links.md §5 (Redeeming a locator), spec/wire.md §10: node 0 makes X public and mints D
 // with X, so D's sharing point is X, which D's locator names. Node 1, a stranger, redeems it:
 // it opens X by the public's claims and wants D, so it reads D and keeps receiving D's writes;
 // once the public is removed it reads nothing written since.
@@ -187,11 +187,11 @@ fn a_stranger_redeems_a_locator_after_a_rotation() {
     assert_eq!(reads(&mut w, 1, &p), Some(Value::Str("p1".into())), "read by the locator");
 }
 
-// spec/wire.md §10, spec/sync-set.md §4 Redeeming a locator: the link text is untrusted. A crafted locator of D,
+// spec/wire.md §10, spec/links.md §5 Redeeming a locator: the link text is untrusted. A crafted locator of D,
 // a dependent of X that the public does not read, names Y (another thing the public reads) as
 // D's independent with Y's unit: node 1 follows Y and opens it, but D's record says its
 // independent is X, whose public grant is never held, so it writes no strong to D (the link
-// reaches nothing: spec/sync-set.md §4 Redeeming a locator) and reads nothing of it.
+// reaches nothing: spec/links.md §5 Redeeming a locator) and reads nothing of it.
 #[test]
 #[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced since opens per sharing point"]
 fn a_locator_naming_another_independent_reads_nothing_of_its_target() {
@@ -335,7 +335,7 @@ fn a_node_keeping_a_thing_unread_takes_the_publics_claim_at_its_head() {
 }
 
 
-// spec/sync-set.md §4 (Redeeming a locator: wants the target), spec/sync-opens.md §4 Wanted: a
+// spec/links.md §5 (Redeeming a locator: wants the target), spec/sync-opens.md §4 Wanted: a
 // locator of D, minted with public X and held by node 0's account alone, naming no sharing point.
 // Node 1 opens D by the public's claims at no head (D is no sharing point), wants D, and is found
 // it with X, so it reads D (fails with the locator's target not wanted, and with D's record, which
@@ -363,7 +363,7 @@ fn a_locator_naming_no_sharing_point_finds_its_target_by_wanting_it() {
     assert_eq!(reads(&mut w, 1, &d), Some(Value::Str("d1".into())), "read by the locator");
 }
 
-// spec/sync-set.md §4 (Redeeming a locator: opens the sharing point it names by its own things'
+// spec/links.md §5 (Redeeming a locator: opens the sharing point it names by its own things'
 // claims), spec/wire.md §10: node 0 grants node 1's account read on X without telling it, X
 // strongs D. Node 1 redeems D's locator, which names X: it opens X by its account's claim and
 // reads D. No open covers D before that, so nothing finds the wanted D (fails with the locator

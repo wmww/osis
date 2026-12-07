@@ -1056,7 +1056,7 @@ fn redeem_with_the_clock_set_back() {
     assert_eq!(lp.peers[0].engine.roster(&link.k).get(&ps1).map(|e| e.role), Some(Role::Read));
 }
 
-// spec/permissions.md §7 (Redeem): a link whose text names a thing K holds no grant on (the
+// spec/links.md §2 (Redeem): a link whose text names a thing K holds no grant on (the
 // target is the text's word, unsigned) is not redeemable and its redeem refuses; the true
 // target redeems.
 #[test]
@@ -1090,7 +1090,7 @@ fn read_link_followed() -> (LocalPeer, [Tid; 3], Tid, osis_blob::ShareLink) {
     (lp, ps, d, link)
 }
 
-// spec/permissions.md §7 Redeem: a stranger redeems a read link: signing as L it grants its
+// spec/links.md §2 Redeem: a stranger redeems a read link: signing as L it grants its
 // own thing to K (deposited: read), single use removes L's grant in the same commit, so a
 // second redeemer finds no link; the redeemer reads the target through K.
 #[test]
@@ -1122,12 +1122,12 @@ fn link_redeem_single_use() {
     assert!(lp.peers[2].engine.redeem(&link, &ps2, true).is_err());
     assert_eq!(lp.peers[2].engine.role_on(&d), None);
     // the sharer finalizes the used link: a removal of the absent grant, with its frontier
-    // (spec/permissions.md §2, §7 Finalized)
+    // (spec/permissions.md §2, spec/links.md §4 Finalized)
     let fin = lp.peers[0].engine.finalize_link(&link.k, &l).unwrap();
     assert!(lp.peers[0].engine.header(&fin.commits[0]).unwrap().frontier.is_some());
 }
 
-// spec/permissions.md §7 (Finalized): a holder of K by may-grant granting L anew after its self-removal writes
+// spec/links.md §4 (Finalized): a holder of K by may-grant granting L anew after its self-removal writes
 // nothing explicit, so L stays due, else any flagged joiner keeps a used link working unaudited.
 #[test]
 fn a_link_regranted_by_may_grant_is_still_finalized() {
@@ -1151,7 +1151,7 @@ fn a_link_regranted_by_may_grant_is_still_finalized() {
     assert_eq!(finalize_due_after_pass(&mut lp.peers[0].engine, &link.k), vec![]);
 }
 
-// spec/permissions.md §7 Finalized, §5.1: a forged redemption by a second seed holder, stamped before the
+// spec/links.md §4 Finalized, spec/permissions.md §5.1: a forged redemption by a second seed holder, stamped before the
 // one the sharer saw, stands until the sharer finalizes; its frontier does not cover it.
 #[test]
 fn single_use_finalization_audits() {
@@ -1171,7 +1171,7 @@ fn single_use_finalization_audits() {
     }
 }
 
-// spec/permissions.md §7 Finalized, §5.1, §3: the race flipped by the finalization. Peer 2 redeems first,
+// spec/links.md §4 Finalized, spec/permissions.md §5.1, §3: the race flipped by the finalization. Peer 2 redeems first,
 // peer 1 later; peer 1 sees both, loses by its view and drops K's and the target's secrets as
 // any loser of a void grant. The sharer saw only peer 1's redemption: its finalization drops
 // peer 2's and peer 1 is in, and reads the target again once it fetches what it dropped (the
@@ -1207,7 +1207,7 @@ fn single_use_loser_reads_again_once_finalized() {
     assert_eq!(sealed_write(&mut lp, 0, d, "after"), BTreeSet::from([1]), "the winner reads the target, the loser not");
 }
 
-// spec/permissions.md §7 Bearer use: bearer use reads without writing; `until` expires the link.
+// spec/links.md §1 Bearer use: bearer use reads without writing; `until` expires the link.
 #[test]
 fn link_bearer_and_until() {
     let (mut lp, ps) = people(2);
@@ -1253,7 +1253,7 @@ fn finalize_due_after_pass(e: &mut osis_engine::Engine, k: &Tid) -> Vec<Tid> {
     e.link_finalize_due(k).unwrap()
 }
 
-// spec/permissions.md §7 (link finalized), §5.1: an expired link is due for finalization on both of the sharer's
+// spec/links.md §4 (link finalized), spec/permissions.md §5.1: an expired link is due for finalization on both of the sharer's
 // nodes (the seed thing is the account's); both finalize concurrently without conflict. A seed
 // holder whose clock lags signs a grant by its may-grant as L dated before `until`, after both removals:
 // their frontiers do not cover it, so it is void at every peer, whether it arrives before or
@@ -1320,7 +1320,7 @@ fn until_link_backdated_grant_void() {
         assert_eq!(finalize_due_after_pass(&mut lp.peers[i].engine, &link.k), vec![], "peer {i}: nothing left after both removals");
     }
     // sealed: the joiner reads the target, the forger not; the seed thing went with the link's
-    // end (spec/permissions.md §7 Finalized)
+    // end (spec/links.md §4 Finalized)
     assert_eq!(sealed_write(&mut lp, 0, d, "after"), BTreeSet::from([1, 2]));
     for i in [0, 1] {
         assert!(!lp.peers[i].engine.closure_holds(&keep), "peer {i}: the seed thing goes");
@@ -2523,7 +2523,7 @@ fn a_timed_admin_is_no_remaining_admin() {
     assert_eq!(lp.peers[0].engine.roster(&t).keys().copied().collect::<Vec<_>>(), vec![ps[1]]);
 }
 
-// spec/permissions.md §1 (The last admin), §2 (Adminless mark): with the mark the last admin
+// spec/permissions.md §1.6 (The last admin; adminless mark): with the mark the last admin
 // leaves; the thing then has no admin at any node. Its writer still reads and writes it as
 // granted; nobody grants on it or destroys it by request; the mark is the header's and a
 // reader judges the commit as it would without it.

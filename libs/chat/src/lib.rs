@@ -76,8 +76,8 @@ pub fn create(db: &Osis, o: &Options, holder: Tid) -> Result<Tid> {
 }
 
 /// Makes `account`'s nodes able to relay chat `c` without reading it: sync on `c` and on the K of
-/// each of `c`'s links that works (a joiner redeems a link at a node sharing K, spec/permissions.md
-/// §7 Redeem), each skipped where `account` holds a role already. `account` keeps them unread once it
+/// each of `c`'s links that works (a joiner redeems a link at a node sharing K, spec/links.md
+/// §2 Redeem), each skipped where `account` holds a role already. `account` keeps them unread once it
 /// holds a strong to each; a link made later needs `relay` again.
 /// Returns the things granted.
 pub fn relay(db: &Osis, c: Tid, account: Tid) -> Result<Vec<Tid>> {

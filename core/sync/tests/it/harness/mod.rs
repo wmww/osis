@@ -138,7 +138,7 @@ pub struct WNode {
     pub store: Store,
     clock: Arc<NodeClock>,
     pub key: NodeKey,
-    /// Its account (spec/permissions.md §8): the thing it acts for, signing as its node thing.
+    /// Its account (notes/accounts.md): the thing it acts for, signing as its node thing.
     pub account: Option<Tid>,
     /// Its account's profile thing.
     pub profile: Option<Tid>,
@@ -702,7 +702,7 @@ impl World {
         i
     }
 
-    /// A new node paired at admin as a node of node `i`'s account (spec/permissions.md §8
+    /// A new node paired at admin as a node of node `i`'s account (notes/accounts.md
     /// Pairing, as osis-account's `Account::offer_pairing`/`Offering::accept`): it shows its node
     /// thing's public key record, node `i` grants it and hands back A's locator, which it
     /// redeems for its node root; then it publishes where it is dialed.
@@ -733,7 +733,7 @@ impl World {
     }
 
     /// At quiet, each paired node whose pairer it could reach this run (both on, no partition
-    /// between them, no loss, no liar) holds its account at a role (spec/permissions.md §8
+    /// between them, no loss, no liar) holds its account at a role (notes/accounts.md
     /// Pairing): it entered by the account's locator.
     fn pairs_entered(&mut self) {
         let clean = self.net.loss.none() && self.liars.is_empty();
@@ -1822,7 +1822,7 @@ pub enum Step {
     /// `Grant`, a rule test's shorthand: gives node j's account the role and node j holds the
     /// thing from its account; lowers a holder to a role; removes a holder (`Remove`); rotates thing k's secrets; adds or removes a strong from its
     /// account (`None`) or from a thing to thing k; pairs a new node to its account (the next
-    /// index); removes node j from its account (`Unpair`: erasing, spec/permissions.md §8
+    /// index); removes node j from its account (`Unpair`: erasing, notes/accounts.md
     /// Removing; node j acts for no account from then on).
     New(usize),
     NewIn(usize, usize),

@@ -626,7 +626,7 @@ pub(crate) fn holding(pk: &Package, b: &CommitBlob, parts: &BTreeSet<usize>) -> 
     out
 }
 
-/// An account as the account library arranges it (spec/permissions.md §8): no rule of core reads
+/// An account as the account library arranges it (notes/accounts.md): no rule of core reads
 /// it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Account {
@@ -702,7 +702,7 @@ impl LocalPeer {
         Ok((lp, ps))
     }
 
-    /// `n` nodes of one account (spec/permissions.md §8): peer 0 makes it, each other is paired
+    /// `n` nodes of one account (notes/accounts.md): peer 0 makes it, each other is paired
     /// in at admin by peer 0 (`pair_into`), then all sync: the peers and the account.
     #[allow(clippy::indexing_slicing)] // peer 0 of n ≥ 1
     pub fn one_account(n: usize, seed: u64, t: Time) -> Result<(LocalPeer, Account)> {
@@ -745,7 +745,7 @@ impl LocalPeer {
         Ok((n, acc))
     }
 
-    /// Pairs fresh node `p` into peer `by`'s account at admin (spec/permissions.md §8 Pairing):
+    /// Pairs fresh node `p` into peer `by`'s account at admin (notes/accounts.md Pairing):
     /// `p` shows its node thing's public key record, `by` writes the grant and hands over A's
     /// locator, which `p` redeems (following A) as it takes the pairing. The account's things reach `p` by sync after.
     #[allow(clippy::indexing_slicing)] // test harness: a peer index past the net panics
@@ -778,7 +778,7 @@ impl LocalPeer {
     }
 
     /// Node `p` is told of `t` by peer `by` (a grantee handed `by`'s locator of `t`): it follows
-    /// the locator, so the units it syncs carry `t` (spec/sync-set.md §4 Redeeming a locator).
+    /// the locator, so the units it syncs carry `t` (spec/links.md §5 Redeeming a locator).
     #[allow(clippy::panic, clippy::indexing_slicing)] // test harness: a peer index past the net panics
     pub fn tell(&mut self, by: usize, p: &mut Peer, t: Tid) {
         let link = self.peers[by].engine.locator(&t, Vec::new()).ok().flatten().unwrap_or_else(|| panic!("no locator of {t:?} at peer {by}"));
@@ -1377,7 +1377,7 @@ impl LocalPeer {
     }
 }
 
-/// An account's pairing and removal as osis-account arranges them (spec/permissions.md §8), on
+/// An account's pairing and removal as osis-account arranges them (notes/accounts.md), on
 /// the engine, for the harnesses: the library makes the same writes through the `osis` API.
 impl Engine {
     /// What a new node shows the pairing node: its node thing's public key record.

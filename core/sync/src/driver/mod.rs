@@ -476,10 +476,10 @@ impl Node {
         }
     }
 
-    /// Redeems a link (spec/permissions.md §7 Redeem) for `joiner` (an own thing or a thing its own
-    /// things administer, such as the node's account, spec/permissions.md §7 Redeem): a share link's
+    /// Redeems a link (spec/links.md §2 Redeem) for `joiner` (an own thing or a thing its own
+    /// things administer, such as the node's account, spec/links.md §2 Redeem): a share link's
     /// first contact, kept until the join is held elsewhere, `Done` once the join is written; a
-    /// locator's, `Done` once the node closure holds its target (spec/sync-set.md §4 Redeeming a locator).
+    /// locator's, `Done` once the node closure holds its target (spec/links.md §5 Redeeming a locator).
     pub fn redeem(&mut self, link: &osis_blob::Link, joiner: osis_base::Tid) -> Waiting {
         // its follow time runs from now (`Policy::follow_link_ms`)
         self.read_clocks();

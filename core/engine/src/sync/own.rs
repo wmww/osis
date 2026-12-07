@@ -90,7 +90,7 @@ impl OwnCommits {
 impl Engine {
 
     /// `s`'s scope: the sync units of the things reading it and the authors this node writes as
-    /// (its account, itself, the link key of a link it follows: a join, spec/permissions.md §7 Redeem).
+    /// (its account, itself, the link key of a link it follows: a join, spec/links.md §2 Redeem).
     fn own_scope(&mut self, s: &Unit) -> Result<Option<Scope>> {
         let Some(thing) = self.read_thing(s)? else { return Ok(None) };
         let members = self.scope(s)?.iter().copied().collect();

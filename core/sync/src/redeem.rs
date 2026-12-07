@@ -1,4 +1,4 @@
-//! First contact through a link (spec/permissions.md §7 First contact), on the redeemer's side.
+//! First contact through a link (spec/links.md §2 First contact), on the redeemer's side.
 //!
 //! `redeem` keeps the link durably (store rows `r/`, shredded: they hold the seed) and follows
 //! it in the engine for this start (`Engine::follow_link`: L held, K's unit read in the sync
@@ -9,7 +9,7 @@
 //! both sync by the sync set from then on, link or not), once; the link is kept, and L held at
 //! every start, until the join is held at a source of K's unit (status's view, spec/sync-status.md
 //! §2: the join is an own commit while L is followed, `Engine::own_commits`); then it
-//! is unfollowed and L forgotten (spec/permissions.md §7 Redeem), its peers kept as dial hints (rows
+//! is unfollowed and L forgotten (spec/links.md §2 Redeem), its peers kept as dial hints (rows
 //! `p/`, no seed) while the account holds K by a grant (`Engine::joined_link`; so too for a
 //! link forgotten because a sibling joined), which is while the account reads the target through
 //! K, or while its join may still come to stand (`Engine::join_unsettled`: a single-use race lost
@@ -23,16 +23,16 @@
 //! the same way, and redeeming it again answers `Never`. So is a link not joined within the node's
 //! follow time (`Policy::follow_link_ms`, from the redeem's start kept in its row, judged on the
 //! engine's clock, whose wake comes through `Engine::clock_next`): a sharer that never answers is
-//! followed no longer (spec/permissions.md §7 Redeem); the user may redeem it again. A joined link has no
+//! followed no longer (spec/links.md §2 Redeem); the user may redeem it again. A joined link has no
 //! follow time: its join is an own write waiting for a source like any other, and the seed is its
-//! only way there (spec/permissions.md §7 Redeem). Limit: a node stopping between the join's write and
+//! only way there (spec/links.md §2 Redeem). Limit: a node stopping between the join's write and
 //! its row's forgets the link at its next start (the join is the account's), so that join waits
 //! for a source through D's strong to K alone. Not built: the other end, every route refusing L's static
 //! entry (a link ended before its join was taken is followed until then).
 //!
 //! Finalize is the sharer's engine's, on a complete pass of K's unit (status tells it).
 //!
-//! A locator (spec/sync-set.md §4 Redeeming a locator) has no join: `redeem_locator` follows it in the engine
+//! A locator (spec/links.md §5 Redeeming a locator) has no join: `redeem_locator` follows it in the engine
 //! (`Engine::follow_locator`: the sharing point it names opened by the public's claims, the
 //! target wanted); once the locator reaches its target (`Engine::reaches`) it writes the strong
 //! to the target in the joiner's `holds.0` (`Engine::redeem_locator`), and forgets it once the
@@ -41,7 +41,7 @@
 //! goes on with it. Its follow time is a share link's, except that a locator to the thing the node
 //! root's `settings^.0` names (pairing) is followed until held: no time ends it.
 //!
-//! Pairing (spec/permissions.md §8) hands over the account's locator: redeemed like any, so a
+//! Pairing (notes/accounts.md) hands over the account's locator: redeemed like any, so a
 //! node paired and restarted before it entered the account still dials the pairer.
 
 use crate::types::{Cx, Here, Result, Unit, Waiting};
@@ -61,7 +61,7 @@ struct Pending {
     link: ShareLink,
     /// When this node started redeeming it (node clock): its follow time runs from here.
     since: Time,
-    /// Whom the join grants K (spec/permissions.md §7 Redeem: an own thing or a thing its own
+    /// Whom the join grants K (spec/links.md §2 Redeem: an own thing or a thing its own
     /// things administer, such as the node's account).
     joiner: Tid,
     joined: Option<CommitId>,
@@ -171,7 +171,7 @@ pub struct Redemptions {
     /// Links forgotten while the account holds K by a grant, locators whose target is held, and
     /// offers taken: their peers stay
     /// dial hints (rows `p/`) while a joiner this node acts as holds the thing by a grant
-    /// (`Engine::joiner_of`, spec/permissions.md §7 First contact), or its join may still come
+    /// (`Engine::joiner_of`, spec/links.md §2 First contact), or its join may still come
     /// to stand (`Engine::join_unsettled`).
     kept: Effects<Tid, bool>,
 }
@@ -206,9 +206,9 @@ impl Redemptions {
         Ok(self.step(h)? | started)
     }
 
-    /// First contact through a link (spec/permissions.md §7 First contact): a share link durable until the join
+    /// First contact through a link (spec/links.md §2 First contact): a share link durable until the join
     /// is held elsewhere, `Done` once the join is written; a locator durable until the strong
-    /// to its target is written (`Done` once the node closure holds it, spec/sync-set.md §4 Redeeming a locator).
+    /// to its target is written (`Done` once the node closure holds it, spec/links.md §5 Redeeming a locator).
     pub fn redeem(&mut self, cx: &mut Cx, link: &Link, joiner: Tid) -> Waiting {
         let h = &mut Here::of(cx, None);
         match link {
@@ -384,7 +384,7 @@ impl Redemptions {
                 self.held.unwant(&k);
                 continue;
             };
-            // at a source of K's unit (spec/permissions.md §7 Redeem), whatever else it is under (D,
+            // at a source of K's unit (spec/links.md §2 Redeem), whatever else it is under (D,
             // which files K, has no source while the account has one node)
             let status = h.status;
             let Some((_, true)) = self.held.settle(&k, || status.is_some_and(|st| st.held_under(&Unit::thing(s), &c))) else { continue };
@@ -403,7 +403,7 @@ impl Redemptions {
         Ok(acted)
     }
 
-    /// Stops redeeming link K: unfollowed, L and the kept link forgotten (spec/permissions.md §7 Redeem).
+    /// Stops redeeming link K: unfollowed, L and the kept link forgotten (spec/links.md §2 Redeem).
     /// Its peers stay dial hints while the account holds K by a grant or its join may still come
     /// to stand (`kept`), else go.
     fn forget(&mut self, h: &mut Here<'_>, k: &Tid) -> Result<()> {

@@ -1936,7 +1936,7 @@ fn bytes_of(lp: &mut LocalPeer, i: usize, cs: &[osis_base::CommitId]) -> (Vec<os
     (pks, b)
 }
 
-/// An account of `n` nodes (spec/permissions.md §8): peer 0 makes it and pairs each other in at
+/// An account of `n` nodes (notes/accounts.md): peer 0 makes it and pairs each other in at
 /// admin (`LocalPeer::pair_into`), then peer 1 and peer 0 sync both ways. The other nodes hold
 /// their offers alone: what they would write after syncing (nothing, in the engine's harness)
 /// does not change what A's admins and siblings hold. `one_account`'s world without its O(n²)
@@ -1998,7 +1998,7 @@ fn pairing(n: usize) -> Pairing {
 /// (issues/perm-eval-cost.md: `standing_since_all` per update; held writes rewritten per death).
 const PER_COMPONENT: [&str; 6] = ["keys: grants judged for key access", "perm: roles walked", "held writes: pages written", "state page load", "state page write", "reexamine"];
 
-// spec/permissions.md §8 Pairing; notes/test-scale.md Scale: pairing a node into an account of n
+// notes/accounts.md Pairing, spec/permissions.md §2; notes/test-scale.md Scale: pairing a node into an account of n
 // and 10n other nodes. What the pairer writes (the grant's commit) and what the new node does
 // taking it are flat in the account's nodes; the pairer's
 // grant and a sibling taking it judge A's roster, linear in its holders; the new node's first
@@ -2062,7 +2062,7 @@ fn removal(n: usize) -> Removal {
 /// would grow 19-fold.
 const REMOVAL_NODES: [usize; 2] = [4, 22];
 
-// spec/permissions.md §8 Removing a node, §3 (rotation); notes/test-scale.md Scale: removing a
+// notes/accounts.md Removing, spec/permissions.md §3 (rotation); notes/test-scale.md Scale: removing a
 // node from an account where n and 10n other nodes stay beside the remover. The removal and A's
 // rotation box A's new secrets to each node left, one KEM encapsulation a role to each but the
 // remover (it boxes itself symmetrically): linear in them; a sibling opens its own boxes, flat,

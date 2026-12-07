@@ -1,4 +1,4 @@
-//! Pairing and removing a node of an account (spec/permissions.md §8): the ordinary grant handed
+//! Pairing and removing a node of an account (notes/accounts.md; spec/permissions.md §2, §3, spec/links.md §5): the ordinary grant handed
 //! over a channel as an offer, the ordinary removal with A's rotation; notes/accounts.md
 //! §2's stolen node.
 
@@ -15,7 +15,7 @@ fn write(lp: &mut LocalPeer, i: usize, t: Tid, v: &str) -> osis_base::CommitId {
     lp.peers[i].commit(m).unwrap().unwrap()
 }
 
-// spec/permissions.md §8 Pairing, interim (notes/dependence-proposal.md Build order): was First entry: the new node strongs A from its root
+// notes/accounts.md Pairing, interim (notes/dependence-proposal.md Build order): was First entry: the new node strongs A from its root
 // and names it in `settings^.0`; it enters A and its profile by sync, reads A at the role
 // granted, and the two nodes see each other's writes on A.
 #[test]
@@ -37,7 +37,7 @@ fn a_paired_node_holds_and_writes_the_account() {
     lp.peers[1].engine.check_closure();
 }
 
-// spec/permissions.md §8 Pairing: only a node holding admin on A pairs. A node paired at write
+// notes/accounts.md Pairing: only a node holding admin on A pairs. A node paired at write
 // is refused, and nothing is granted.
 #[test]
 fn only_an_admin_of_the_account_pairs() {
@@ -58,7 +58,7 @@ fn only_an_admin_of_the_account_pairs() {
     assert!(!lp.peers[1].engine.roster(&a).contains_key(&n2));
 }
 
-// spec/permissions.md §8 Removing: the remover removes the node's grant on A with A's rotation
+// notes/accounts.md Removing: the remover removes the node's grant on A with A's rotation
 // (erase), its `dial.0` entries on A and its `caps^.0` entry. The removed node loses A once the
 // removal reaches it, and opens nothing written on A after.
 #[test]

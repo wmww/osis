@@ -838,7 +838,7 @@ fn a_duty_down_a_holder_chain_is_due_at_its_until() {
     assert_eq!(fx.settle(&(), || e0.role_duty_due(&g).unwrap()), Some((Some(false), true)));
 }
 
-// spec/permissions.md §2 (An `until` passing), spec/sync.md §2: a reader
+// spec/permissions.md §3 (An `until` passing), spec/sync.md §2: a reader
 // holding g only through a chain of holders whose far end has an `until` loses g at it: a
 // follower of its lost access alone is due when the clock passes it, nothing else moving, and
 // reads a loss by the `until` alone (`lost_timed`, not `lost_due`).

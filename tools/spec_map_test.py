@@ -50,5 +50,10 @@ for text, want in [("notes/x.md §3 (y)", []), ("RFC 8949 §4.2", []), ("draft-i
     if got != want:
         print(f"FAIL citations({text!r}) = {got}")
         fails = 1
+# A RULES entry of §N names a rule in §N or a subsection, never in a sibling or a prefix look-alike.
+for n, sec, want in [("1", "1", True), ("1.6", "1", True), ("1.6.2", "1", True), ("10", "1", False), ("1", "1.6", False)]:
+    if spec_map.within(n, sec) != want:
+        print(f"FAIL within({n!r}, {sec!r})")
+        fails = 1
 print("spec_map_test: " + ("FAILED" if fails else "ok"))
 sys.exit(fails)

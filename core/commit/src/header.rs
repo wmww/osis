@@ -296,7 +296,7 @@ pub struct Header {
     /// Own cover; spec/wire.md §4 field 13): only its writer drops a body under it.
     pub own_cover: bool,
     /// A role commit its signer means to leave a thing with no standing admin (spec/wire.md §4
-    /// field 13, bit 1; spec/permissions.md §2 Adminless mark): read only by the writer's check.
+    /// field 13, bit 1; spec/permissions.md §1.6 The last admin): read only by the writer's check.
     pub adminless: bool,
 }
 

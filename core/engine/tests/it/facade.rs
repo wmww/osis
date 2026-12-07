@@ -292,7 +292,7 @@ fn until_zero_is_only_a_removals() {
     assert_eq!(e.roster(&t).get(&ps[1]).map(|g| g.role), Some(Role::Write));
 }
 
-// spec/permissions.md §7 (link): a link with an `until` writes the target's `retain`
+// spec/links.md §1 (link): a link with an `until` writes the target's `retain`
 // default then in force into L's grant on K, and K's setting says so; with no default, or no
 // `until`, neither retains.
 #[test]
@@ -317,7 +317,7 @@ fn a_link_takes_its_targets_retain_default() {
     }
 }
 
-// spec/permissions.md §7 (First contact: the redeemer proves L until its join is held, then keeps
+// spec/links.md §2 (First contact: the redeemer proves L until its join is held, then keeps
 // the link's peers, not the seed): a link key is held exactly while its followed link names it,
 // across a reload; it goes with the link. A key held by `hold_link_key` stays when the link
 // naming it goes.
@@ -348,7 +348,7 @@ fn a_link_key_goes_with_its_followed_link() {
     e.check_index();
 }
 
-// spec/permissions.md §7 (First contact): following a link again under another seed holds the new
+// spec/links.md §2 (First contact): following a link again under another seed holds the new
 // key and lets the old go (no other link names it), across a reload; letting the link go holds none.
 #[test]
 fn following_a_link_again_under_another_seed_lets_its_old_key_go() {

@@ -1,4 +1,4 @@
-//! Links (spec/wire.md §10, spec/permissions.md §7 Link): the canonical layout, caps and the text
+//! Links (spec/wire.md §10, spec/links.md §1 Link): the canonical layout, caps and the text
 //! form `osis://link/` + unpadded base64url. A link's peers are dial hints (`DialHint`).
 
 use osis_base::base64url;
@@ -58,7 +58,7 @@ pub struct ShareLink {
     pub k: Tid,
     /// The nodes to dial for first contact (spec/wire.md §10 `peer`).
     pub peers: Vec<DialHint>,
-    /// `flags` bit 0: the redemption removes L's own grant (spec/permissions.md §7 Single use).
+    /// `flags` bit 0: the redemption removes L's own grant (spec/links.md §1 Single use).
     pub single_use: bool,
 }
 
@@ -178,7 +178,7 @@ impl Link {
 
 /// `Link := [2, target, [peer*], ? point]` (spec/wire.md §10): a thing the public reads and
 /// the nodes to dial; no secret; `point` the sharing point whose open covers the target, where
-/// the target is none (spec/sync-set.md §4 Redeeming a locator).
+/// the target is none (spec/links.md §5 Redeeming a locator).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Locator {
     pub target: Tid,

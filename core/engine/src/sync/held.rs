@@ -34,7 +34,7 @@ const ARRIVALS: &[u8] = b"ra/";
 /// `jc/` + cause: the place this node first judged it at (u64 BE).
 const CAUSES: &[u8] = b"jc/";
 
-/// A cause a rule waits a complete pass after (spec/permissions.md §3 Lost access, §7 Finalized).
+/// A cause a rule waits a complete pass after (spec/permissions.md §3 Lost access, spec/links.md §4 Finalized).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Cause {
     /// Read access to the actor lost by every path (`lost_due`).

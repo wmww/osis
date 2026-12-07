@@ -11,7 +11,7 @@
 
 ## 1. Things and tids
 - A **thing** holds aspects and nothing else.
-- A thing's **creation record** names either its mint admin (spec/permissions.md §1 Mint admin) or a signing key that is admin in its place (spec/permissions.md §1 Key grant), a 32-byte random nonce, and optionally a link target (spec/permissions.md §7 Link) and an `expires` (spec/history.md §11 Destruction). Layout: spec/wire.md §3; a link key's nonce: spec/crypto.md §3.
+- A thing's **creation record** names either its mint admin (spec/permissions.md §1 Mint admin) or a signing key that is admin in its place (spec/permissions.md §1 Key grant), a 32-byte random nonce, and optionally a link target (spec/links.md §1 Link) and an `expires` (spec/history.md §11 Destruction). Layout: spec/wire.md §3; a link key's nonce: spec/crypto.md §3.
 - A **tid** is the first 120 bits of BLAKE3 over the canonical encoding of the creation record. Text form: 20 characters of unpadded base64url, prefixed `osis://` where ambiguous or user-visible.
 - A node checks a record by hashing it when it receives the thing's data. A received record hashing to a tid whose different record the node holds is bad input: the node keeps the held one, ignores the new one and reports a diagnostic, never panicking.
 - A thing never changes its record; its admins change by grants. It exists while minted (spec/history.md §11 Destruction).

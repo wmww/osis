@@ -542,7 +542,7 @@ fn holder_tid(w: &World, h: Holder) -> Option<Tid> {
     }
 }
 
-/// Node `i` redeems a locator of thing `k` for its account (spec/sync-set.md §4 Redeeming a locator): the link
+/// Node `i` redeems a locator of thing `k` for its account (spec/links.md §5 Redeeming a locator): the link
 /// made at an online node where the public reads `k`, its minting node first. It writes the strong once
 /// the public's grant is held here, else gives up after its follow time (`Node::redeem`).
 fn redeem(w: &mut World, i: usize, k: usize) -> Result<String, String> {
@@ -556,7 +556,7 @@ fn redeem(w: &mut World, i: usize, k: usize) -> Result<String, String> {
 
 /// Node `i` redeems `link`, a locator of `t`, for its account; the history keeps it as followed
 /// (`Made::told`) unless it is done at once: it reached `t`, held, and is followed no more
-/// (spec/sync-set.md §4 Redeeming a locator), whatever later lets go of `t`.
+/// (spec/links.md §5 Redeeming a locator), whatever later lets go of `t`.
 fn redeem_locator(w: &mut World, i: usize, t: Tid, link: &osis_blob::Link) -> osis_sync::types::Waiting {
     let done = w.redeem_any(i, link);
     if let Some(a) = w.node(i).account
@@ -860,7 +860,7 @@ pub struct Model {
     /// Per account, its node and the records it holds (`Made::records`, and what it finds).
     nodes: Vec<(ha::At, ha::Set)>,
     /// The locators of `Made::told` that reach their targets: the node closure holds the target
-    /// with a role (spec/sync-set.md §4 Redeeming a locator), read or kept unread.
+    /// with a role (spec/links.md §5 Redeeming a locator), read or kept unread.
     reached: BTreeSet<(Tid, Tid)>,
 }
 
@@ -971,7 +971,7 @@ impl Model {
             r.extend(first + things.len()..parent.len());
         }
         let world = ha::World { parent, grants, keyless, strongs, records: ha::Set::new() };
-        // the locators followed (spec/sync-set.md §4 Redeeming a locator: until the link reaches its target), each
+        // the locators followed (spec/links.md §5 Redeeming a locator: until the link reaches its target), each
         // for its node's account
         let mut m = Model { accounts, world, nodes, reached: BTreeSet::new() };
         let told: Vec<(usize, usize, (Tid, Tid))> = w.history.told.iter().filter_map(|e| Some((m.account(&e.0)?, first + things.iter().position(|x| *x == e.1)?, *e))).collect();
