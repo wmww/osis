@@ -46,4 +46,4 @@ Rejected: workspace `opt-level` 2 or 3 for dependencies (a few percent); fake or
 - Main moving under a low crate rebuilds every dependent's test binaries after a rebase (up to `build`'s limit).
 
 ## Method
-Per test or module: `tools/pertest.py` (`top`, `compare`, `run --modules`). Whole binaries: `tools/icount <bin> -q` under `tools/heavy`. Profile: `tools/cpuprof OUT <bin> -q`, or callgrind. Why a judgement re-ran: `osis_base::costs::take()` (notes/engine.md, Why a key went due). Compare instructions, not CPU seconds (they move 20-40% between identical runs). Test-writing patterns that keep cost down: notes/test-design.md, notes/test-harnesses.md.
+Per test or module: `tools/pertest.py` (`top`, `compare`, `run --modules`). Whole binaries: `tools/icount <bin> -q` under `tools/heavy`. Profile: `tools/cpuprof OUT <bin> -q`, or callgrind. Why a judgement re-ran: `osis_base::costs::take()` (notes/engine.md, Why a key went due). Compare instructions, not CPU seconds (they move 20-40% between identical runs). Test-writing patterns that keep cost down: notes/testing.md, notes/test-harnesses.md.

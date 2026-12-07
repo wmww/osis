@@ -3,7 +3,7 @@
 
 Principle: **one conflict rule: every state element is a write carrying a stamp and its author's dot, later wins, and removal is a reset**. The state is the join of the writes held, so every read is a function of the valid writes held, in any arrival order and whatever is copied, stripped or un-merged.
 
-Property (notes/test-design.md): what osis-crdt computes (join, read, wire, strip, un-merge) equals the reference model's, whose join is lawful (`tests_model::crdt_equals_model_plain`, `_large`).
+Property (notes/testing.md): what osis-crdt computes (join, read, wire, strip, un-merge) equals the reference model's, whose join is lawful (`tests_model::crdt_equals_model_plain`, `_large`).
 
 The spec states the rules; this note gives their reasons. Each file's module doc (`//!`) describes that file and is not repeated here.
 
