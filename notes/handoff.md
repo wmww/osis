@@ -9,7 +9,7 @@
 ## Pending
 - `wt` 0.7.0 (reasonable-rust-builds, wmww/agent-skills c8a46db) has the five fixes; installed at user scope, but sessions started before it (and their agents) still run 0.6.1 from PATH. `.claude/wt-mark` already exits early in core/test/fuzz (needed by 0.7.0). Once every running session uses 0.7.0 (a fresh coordinator session), drop: in tools/claim the key-change wipe in fuzz_target() (the cargo-fuzz release-profile removal may stay), the bisect reset, the "release still pruning, retry" hint, and holder()'s re-marking except for the worker-to-reviewer handoff of a still-claimed tree; in .claude/wt-mark the build-key shortcut (target/.wt-mark-key, touch -a: wt does it since 0.6.1); in notes/build.md (Worktrees, Release) the advice to wait for `wt list` to show a tree free.
 
-- `davit-stub-entry`: the order Addenda seed (the stub-entry issue was no fault: a stub opens role entries only under a sync secret of its thing).
+- `davit-stub-entry-review`: review and gate of dbd7f432d0 (stub roster: not a bug, spec clarified) and 73008c0f81 (expiring-part record kept through a fall and rise).
 - Local branch `davit-move-kept-wip` (unlanded): Lost access waiting for the move-to-kept log; useful only once Tess answers who logs the move (issues/move-to-kept-logs-nothing.md). Delete if the answer makes it moot.
 
 
