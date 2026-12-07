@@ -2412,10 +2412,10 @@ impl Core {
         core
     }
 
-    /// The time. Inside a memo or `Effects` settle computing, the memo clock's (`Clock::now`:
-    /// bounded by the `until` the judgement read, else a read of it whole), so a judgement
-    /// moves when the time passes what it judged by; elsewhere the wall clock, which the memo
-    /// clock follows (set at each transaction and read).
+    /// The time. Inside a memo or `Effects` settle computing, the memo clock's judging time
+    /// (`Clock::now`: bounded by the `until` the judgement read, else that time alone), so a
+    /// judgement holds only over the times it judged for; elsewhere the wall clock, which each
+    /// writer step sets the memo clock to and each read judges at.
     pub fn now(&self) -> Time {
         if osis_base::memo::computing() {
             return Time(self.time.now());
@@ -3132,10 +3132,10 @@ impl Engine {
         Ok(out)
     }
 
-    /// Brings the blobs and the memo clock to now (the wall clock), as each read, transaction
-    /// and outside memo or follow does first: what it judges is judged at one time, which no
-    /// read inside moves. The time.
-    pub(crate) fn bring_to_now(&mut self) -> Result<u64> {
+    /// A writer step begins (a transaction, a follow, a timer): the blobs settled if a commit
+    /// of unknown outcome left them so, and the writer's time set to the wall clock, at which
+    /// everything the step judges is judged. The time.
+    pub(crate) fn step_to_now(&mut self) -> Result<u64> {
         if self.blobs_unsettled {
             memo::unrecorded(|| self.settle_blobs())?;
         }
@@ -3144,17 +3144,26 @@ impl Engine {
         Ok(now)
     }
 
-    /// `f`'s answer for `k`, kept in `memo` while everything it read stands (`osis_base::memo`):
-    /// how a caller outside the engine keeps what it read of it. Outside a memo's computation the
-    /// memo clock and the blobs are brought to now first, as a read does, so a kept answer never
-    /// outlives an expiry or `until` it read.
-    pub fn memo<K: std::hash::Hash + Eq + Clone, V: Clone + PartialEq + std::fmt::Debug>(&mut self, kept: &Kept<K, V>, k: &K, f: impl Fn(&mut Engine) -> Result<V>) -> Result<V> {
-        if !memo::computing() {
-            self.bring_to_now()?;
+    /// `f` judged at the wall clock (`memo::Clock::judging`), as a read is: the writer's time and
+    /// wakes stay as they are.
+    pub(crate) fn judging_now<T>(&mut self, f: impl FnOnce(&mut Engine) -> T) -> T {
+        if memo::computing() {
+            return f(self);
         }
-        let k = (self.instance, k.clone());
-        let mut at = (self, kept);
-        memo::Memo::get_in(&mut at, |c| &c.1.0, &k, |c| f(&mut *c.0))
+        let _j = self.core.time.judging(self.core.hlc.wall().0);
+        f(self)
+    }
+
+    /// `f`'s answer for `k`, kept in `memo` while everything it read stands (`osis_base::memo`):
+    /// how a caller outside the engine keeps what it read of it. Outside a memo's computation it
+    /// is judged at the wall clock, as a read is, so a kept answer never outlives an expiry or
+    /// `until` it read.
+    pub fn memo<K: std::hash::Hash + Eq + Clone, V: Clone + PartialEq + std::fmt::Debug>(&mut self, kept: &Kept<K, V>, k: &K, f: impl Fn(&mut Engine) -> Result<V>) -> Result<V> {
+        self.judging_now(|e| {
+            let k = (e.instance, k.clone());
+            let mut at = (e, kept);
+            memo::Memo::get_in(&mut at, |c| &c.1.0, &k, |c| f(&mut *c.0))
+        })
     }
 
     /// The engine of node `id` over `store`, its indexes empty (`create` writes them, `open`
@@ -3372,8 +3381,12 @@ impl Engine {
     /// should keep: a change (a lazy take-up) would be undone, dropping every cache, at each call,
     /// so a debug build panics at one that changed anything it undoes, the store or blobs.
     pub(crate) fn read<T>(&mut self, f: impl FnOnce(&mut Tx<'_>) -> Result<T>) -> Result<T> {
+        self.judging_now(|e| e.read_now(f))
+    }
+
+    /// `read` at the time this thread judges at.
+    fn read_now<T>(&mut self, f: impl FnOnce(&mut Tx<'_>) -> Result<T>) -> Result<T> {
         let _s = osis_base::costs::span("read");
-        self.bring_to_now()?;
         let start = self.core.mark();
         let txn = self.store.transaction(&mut self.store_rng)?;
         let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps, self.blob_seq), core: &mut self.core, rng: &mut *self.rng, bound: None, held_pages: Default::default(), publishing: Vec::new(), random: Vec::new() };
@@ -3426,7 +3439,7 @@ impl Engine {
             self.core.events.queue(crate::events::Event::Reloaded);
             self.core.events.flush();
         }
-        let now = self.bring_to_now()?;
+        let now = self.step_to_now()?;
         let _after;
         // changes made outside a transaction are not this one's to undo
         self.core.commit_journal();

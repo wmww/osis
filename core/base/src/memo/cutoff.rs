@@ -1,7 +1,7 @@
 //! Early cutoff per key (`Cutoff`): a value derived per key whose readers move only when it
 //! does, not when what it read moved to the same value.
 
-use super::{Effects, Ids, Lazy, Quiet, Stamped, Unrecorded, lock, recorded_frame, writes};
+use super::{Effects, Ids, Lazy, Quiet, Stamped, Unrecorded, depend_spans, lock, recorded_frame, writes};
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::hash::Hash;
@@ -16,7 +16,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 /// whose key is due here counts as moved however the reader is checked, and its rerun's
 /// `get_in` refreshes it. A refresh before the readers are checked (an `Effects` owner's `due`:
 /// sync's modules, through `Engine::follow`) only keeps the cutoff: a row that moved to the same
-/// value moves none of them.
+/// value moves none of them. A row holds over the times its derivation does (`Clock`): a read
+/// of it holds over them too, and a refresh to the same value over another end writes the row
+/// (`spans_moved`).
 pub struct Cutoff<K, V> {
     fx: Arc<Shared<K, V>>,
     rows: RefCell<Stamped<K, V>>,
@@ -125,12 +127,20 @@ impl<K: Hash + Eq + Ord + Clone + std::fmt::Debug + Send + 'static, V: Clone + P
             }
             let mut run = || recorded_frame(|| f(ctx, &k));
             let (out, frame) = if checking { crate::costs::paused(run) } else { run() };
-            match me(ctx).fx().settled(&k, out, frame) {
-                Ok(Some((_, now))) => {
+            let settled = me(ctx).fx().settled_spans(&k, out, frame);
+            match settled {
+                Ok((Some((_, now)), _)) => {
                     me(ctx).rows.borrow_mut().insert(k, now);
                     moved = true;
                 }
-                Ok(None) => {}
+                Ok((None, true)) => {
+                    let mut rows = me(ctx).rows.borrow_mut();
+                    if let Some(v) = rows.map.get(&k).cloned() {
+                        rows.replace(k, v);
+                        moved = true;
+                    }
+                }
+                Ok((None, false)) => {}
                 Err(e) => failed = failed.or(Some(e)),
             }
         }
@@ -142,7 +152,7 @@ impl<K: Hash + Eq + Ord + Clone + std::fmt::Debug + Send + 'static, V: Clone + P
 
     /// Key `k`'s row after a refresh that failed with `failed`.
     fn row<C, E>(ctx: &mut C, me: &impl Fn(&C) -> &Self, k: &K, failed: Option<E>) -> Result<V, E> {
-        let row = me(ctx).rows.borrow().get(k).cloned();
+        let row = me(ctx).row_of(k);
         match row {
             // a key just followed whose derivation failed has no row: its failure is the answer
             Some(v) if me(ctx).fx().settled_value(k) => Ok(v),
@@ -189,10 +199,13 @@ impl<K: Hash + Eq + Ord + Clone + std::fmt::Debug + Send + 'static, V: Clone + P
         keys
     }
 
-    /// Key `k`'s row as it stands, read (a derivation's read of it holds while the row does):
-    /// for a reader that cannot hold the context `get_in` takes, after a `get_in` of `k`.
+    /// Key `k`'s row as it stands, read (a derivation's read of it holds while the row does, and
+    /// over the times the row does): for a reader that cannot hold the context `get_in` takes,
+    /// after a `get_in` of `k`.
     pub fn row_of(&self, k: &K) -> Option<V> {
-        self.rows.borrow().get(k).cloned()
+        let row = self.rows.borrow().get(k).cloned();
+        depend_spans(&lock(&self.fx.0).fx.spans_of(k));
+        row
     }
 
     /// Key `k`'s value, up to date (`refresh_in`, `k` followed from now on): a read of its row
@@ -215,7 +228,7 @@ impl<K: Hash + Eq + Ord + Clone + std::fmt::Debug + Send + 'static, V: Clone + P
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Memo, Stamped};
+    use super::super::{Clock, Memo, Stamped};
     use super::*;
     use std::cell::Cell;
 
@@ -290,6 +303,36 @@ mod tests {
         assert_eq!(e.settle(&1, || row(&m)), None);
         assert_eq!(e.settle(&2, || unreachable!("its read holds again")), None);
         assert!(e.due().is_empty());
+    }
+
+    // spec: none (internal: notes/snapshot-reads-design.md, Derived values at a view). A row
+    // holds over the times its derivation does, and its readers with it: past its end they
+    // derive again with nothing written, and refreshed to the same value with an earlier end it
+    // moves them, so none answers past that end.
+    #[test]
+    fn a_row_refreshed_to_an_earlier_end_moves_its_readers() {
+        let mut clock = Clock::default();
+        clock.set(100);
+        let mut m: Stamped<u8, u64> = Stamped::default();
+        m.insert(1, 200);
+        let c: Cutoff<u8, bool> = Cutoff::new("test cutoff");
+        let alive = |(m, clock): &mut (&Stamped<u8, u64>, &Clock), k: &u8| -> Result<bool, ()> {
+            let end = *m.get(k).ok_or(())?;
+            Ok(clock.at(|now| (now < end, Some(end))))
+        };
+        let memo: Memo<u8, bool> = Memo::new("test reader memo");
+        let ask = |m: &Stamped<u8, u64>, clock: &Clock| memo.get(&1, || Cutoff::get_in(&mut (m, clock), |_| &c, &1, alive).unwrap());
+        assert!(ask(&m, &clock));
+        m.insert(1, 150);
+        assert!(Cutoff::refresh_in(&mut (&m, &clock), |_| &c, alive).unwrap(), "the same value to an earlier end: the row moves");
+        clock.set(160);
+        assert!(!ask(&m, &clock), "past the new end");
+        // nothing written: the reader holds no further than the row
+        m.insert(2, 300);
+        let other = |m: &Stamped<u8, u64>, clock: &Clock| memo.get(&2, || Cutoff::get_in(&mut (m, clock), |_| &c, &2, alive).unwrap());
+        assert!(other(&m, &clock));
+        clock.set(300);
+        assert!(!other(&m, &clock), "past the row's end, with no write");
     }
 
     // spec: none (internal): a refresh at its fixed point (`Quiet`) returns at once, yet a key

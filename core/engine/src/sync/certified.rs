@@ -169,9 +169,9 @@ impl Engine {
     /// Brings `Certified` up to date. Read by no caller: what a caller reads is the rows
     /// (`certified`, `certified_records`). Whether a row moved.
     pub(crate) fn follow_certificates(&mut self) -> Result<bool> {
-        // judged at now: a derivation's read moving the clock would leave those before it stale
+        // a writer step, judged at now
         if !osis_base::memo::computing() {
-            self.bring_to_now()?;
+            self.step_to_now()?;
         }
         if self.certificates_quiet()? {
             return Ok(false);

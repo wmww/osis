@@ -1071,19 +1071,19 @@ impl Engine {
 
     // Timers and config
 
-    /// When the memo clock next moves a value read with an `until` (`memo::Clock::next`): the
-    /// driver folds it into the node's wake.
+    /// When the writer's time next leaves the interval of a value a follower settled
+    /// (`memo::Clock::next`): the driver folds it into the node's wake.
     pub fn clock_next(&self) -> Option<Time> {
         self.core.time.next().map(Time)
     }
 
-    /// Whether the memo clock reached `t`, read up to `t`: a value judged by it moves when `t`
-    /// passes, and `clock_next` wakes the driver then.
+    /// Whether the memo clock reached `t`: a value judged by it holds on that side of `t`, and a
+    /// follower's wakes the driver when `t` passes (`clock_next`).
     pub fn reached(&self, t: Time) -> bool {
         self.core.time.reached(t.0)
     }
 
-    /// Moves the memo clock to `now`.
+    /// The writer's time is `now` (`memo::Clock::set`).
     pub fn set_now(&mut self, now: Time) {
         self.core.time.set(now.0);
     }
@@ -1095,8 +1095,8 @@ mod tests_clock {
     use crate::local_peer::LocalPeer;
     use osis_base::Time;
 
-    // `reached` (sync's deadlines, e.g. a link's follow time, spec/links.md §2 Redeem): read before
-    // `t`, it sets a wake at `t`, and holds once the clock is there.
+    // `reached` (sync's deadlines, e.g. a link's follow time, spec/links.md §2 Redeem): settled
+    // by a follower before `t`, it sets a wake at `t`, and holds once the clock is there.
     #[test]
     fn reached_wakes_at_its_time() {
         let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
@@ -1104,9 +1104,13 @@ mod tests_clock {
         let now = e.now();
         e.set_now(now);
         let t = Time(now.0 + 10_000);
-        assert!(!e.reached(t));
+        let mut fx: osis_base::memo::Effects<u8, bool> = osis_base::memo::Effects::new("test follower");
+        fx.want(1);
+        fx.due();
+        assert_eq!(fx.settle(&1, || e.reached(t)), Some((None, false)));
         assert_eq!(e.clock_next(), Some(t), "a wake at t");
         e.set_now(t);
+        assert_eq!(fx.due(), [1]);
         assert!(e.reached(t));
     }
 }

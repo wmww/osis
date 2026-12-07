@@ -9,6 +9,9 @@
 //! the whole container (any change of it moves the memo), `get` and `contains` as a read of one
 //! key, a scan as a read of a prefix (`Stamps::read_prefix`).
 //!
+//! Time is read through a `Clock`, never stamped: a derivation keeps the interval of times its
+//! answer holds over, and a hit needs the time this thread judges at inside it.
+//!
 //! What a memo's function reads elsewhere (a field in no such container) must be immutable;
 //! debug builds compare a hit with a fresh run to find a read that was missed (`Checks`).
 //!
@@ -839,6 +842,8 @@ pub(crate) struct Frame {
     /// `Clock` bounds held over this frame (`Clock::bound`, `Clock::at`): while one is, the
     /// time it reads is that bound's (`Clock::now`).
     bounded: u32,
+    /// The times its answer holds over, one span per clock read (`Clock`).
+    spans: Vec<Span>,
 }
 
 /// The hasher of the memo's own maps keyed by ids already spread (a table's address, a key's
@@ -882,6 +887,18 @@ impl Hasher for IdHasher {
 }
 
 impl Frame {
+    /// The answer holds only over `s` too: intersected with what it holds over on that clock.
+    fn narrow(&mut self, s: Span) {
+        match self.spans.iter_mut().find(|x| x.same_clock(&s)) {
+            Some(x) => {
+                x.from = x.from.max(s.from);
+                x.to = x.to.min(s.to).max(x.from);
+                x.whole |= s.whole;
+            }
+            None => self.spans.push(s),
+        }
+    }
+
     /// A read of `id`; `dep` makes its dep when it is the first.
     fn note(&mut self, id: (usize, Option<u64>), dep: impl FnOnce() -> Dep) {
         if let std::collections::hash_map::Entry::Vacant(v) = self.seen.entry(id) {
@@ -1107,10 +1124,10 @@ impl Unrecorded {
     }
 }
 
-/// Runs `f` and returns what it read.
-fn recorded<T>(f: impl FnOnce() -> T) -> (T, Arc<[Dep]>) {
+/// Runs `f` and returns what it read and the times its answer holds over.
+fn recorded<T>(f: impl FnOnce() -> T) -> (T, Arc<[Dep]>, Box<[Span]>) {
     let (out, frame) = recorded_frame(f);
-    (out, frame.deps.into())
+    (out, frame.deps.into(), frame.spans.into())
 }
 
 /// Runs `f` and returns its frame.
@@ -1129,8 +1146,10 @@ pub fn unrecorded<T>(f: impl FnOnce() -> T) -> T {
     f()
 }
 
-/// The memo computing on this thread, if any, depends on `deps` too (it read a memo's answer).
-fn depend(deps: &[Dep]) {
+/// The memo computing on this thread, if any, depends on `deps` too and holds only over `spans`
+/// (it read a memo's answer).
+fn depend(deps: &[Dep], spans: &[Span]) {
+    depend_spans(spans);
     if RECORDING.load(Ordering::Relaxed) == 0 {
         return;
     }
@@ -1149,6 +1168,8 @@ struct Entry<V> {
     /// What the answer read, those of one container side by side (`Entry::new`).
     deps: Arc<[Dep]>,
     groups: Box<[Group]>,
+    /// The times it holds over: a hit needs this thread's judging time inside.
+    spans: Box<[Span]>,
     #[cfg(debug_assertions)]
     checks: Checks,
 }
@@ -1165,7 +1186,7 @@ struct Group {
 }
 
 impl<V> Entry<V> {
-    fn new(value: V, deps: Arc<[Dep]>) -> Entry<V> {
+    fn new(value: V, deps: Arc<[Dep]>, spans: Box<[Span]>) -> Entry<V> {
         let mut deps = deps.to_vec();
         deps.sort_by_key(|d| Arc::as_ptr(&d.table) as usize);
         let deps: Arc<[Dep]> = deps.into();
@@ -1176,7 +1197,13 @@ impl<V> Entry<V> {
             checks: Checks::new(&deps, &groups),
             groups,
             deps,
+            spans,
         }
+    }
+
+    /// Whether it answers here: its reads hold and this thread judges inside its spans.
+    fn hits(&self) -> bool {
+        self.holds() && spans_hold(&self.spans)
     }
 
     /// Whether every read still has the stamp it saw.
@@ -1289,6 +1316,15 @@ pub struct Memo<K, V> {
     checking_kept: Cell<usize>,
 }
 
+/// A kept answer that hits (`Memo::kept`): what it read, the times it holds over, and whether
+/// to compare it with a fresh run.
+struct Hit<V> {
+    value: V,
+    deps: Arc<[Dep]>,
+    spans: Box<[Span]>,
+    check: bool,
+}
+
 /// A memo checks every entry and drops those that no longer hold when it has grown to `SWEEP`
 /// times what the last check kept. Performance switch: at 1 every new entry checks them all;
 /// at infinity an answer nobody asks for again is never dropped.
@@ -1310,10 +1346,10 @@ impl<K: Hash + Eq + Clone, V: Clone + PartialEq + std::fmt::Debug> Memo<K, V> {
     /// `get` for a function that needs all of `ctx` and may fail (one running a transaction of
     /// the engine holding this memo, which `memo` finds in `ctx`). A failure is not kept.
     pub fn get_in<C, E>(ctx: &mut C, memo: impl Fn(&C) -> &Self, k: &K, f: impl Fn(&mut C) -> Result<V, E>) -> Result<V, E> {
-        if let Some((value, deps, check)) = memo(ctx).kept(k) {
-            Self::compare(ctx, &memo, check, &value, &f, "a read no stamp covers");
-            depend(&deps);
-            return Ok(value);
+        if let Some(h) = memo(ctx).kept(k) {
+            Self::compare(ctx, &memo, h.check, &h.value, &f, "a read no stamp covers");
+            depend(&h.deps, &h.spans);
+            return Ok(h.value);
         }
         Self::run(ctx, &memo, k, &f)
     }
@@ -1335,11 +1371,11 @@ impl<K: Hash + Eq + Clone, V: Clone + PartialEq + std::fmt::Debug> Memo<K, V> {
     /// check's schedule.
     fn run<C, E>(ctx: &mut C, memo: &impl Fn(&C) -> &Self, k: &K, f: &impl Fn(&mut C) -> Result<V, E>) -> Result<V, E> {
         let _s = crate::costs::span(memo(ctx).name);
-        let (value, deps) = recorded(|| f(ctx));
+        let (value, deps, spans) = recorded(|| f(ctx));
         // what a failure read is read by whoever asked, too
-        depend(&deps);
+        depend(&deps, &spans);
         let value = value?;
-        memo(ctx).keep(k, &value, deps);
+        memo(ctx).keep(k, &value, deps, spans);
         Ok(value)
     }
 
@@ -1347,16 +1383,23 @@ impl<K: Hash + Eq + Clone, V: Clone + PartialEq + std::fmt::Debug> Memo<K, V> {
     /// read by a writer about to change what it was read from (`amend`) or to order its own
     /// computations: nothing computing depends on it.
     pub fn held(&self, k: &K) -> Option<V> {
-        let kept = |m: &RefCell<HashMap<K, Entry<V>>>| m.borrow().get(k).filter(|e| e.holds()).map(|e| e.value.clone());
+        let kept = |m: &RefCell<HashMap<K, Entry<V>>>| m.borrow().get(k).filter(|e| e.hits()).map(|e| e.value.clone());
         kept(&self.entries).or_else(|| kept(&self.checking).filter(|_| crate::costs::pausing()))
     }
 
     /// Keeps `value` as `k`'s answer at the stamps of now. For a writer that held `k`'s answer
     /// (`held`), changed what it was read from and knows what a fresh run gives after that
     /// (a state decoded once and patched by each join costs the join, not the state). Nothing
-    /// is kept if `k` has no entry. Debug builds compare it with a fresh run like any hit.
+    /// is kept if `k` has no entry. An entry holding over a time interval goes instead: the
+    /// interval a fresh run would hold over is not known. Debug builds compare it with a fresh
+    /// run like any hit.
     pub fn amend(&self, k: &K, value: V) {
-        if let Some(e) = self.entries.borrow_mut().get_mut(k) {
+        let mut entries = self.entries.borrow_mut();
+        if entries.get(k).is_some_and(|e| !e.spans.is_empty()) {
+            entries.remove(k);
+            return;
+        }
+        if let Some(e) = entries.get_mut(k) {
             e.value = value;
             e.deps = e.deps.iter().map(|d| Dep { seen: lock(&d.table).stamp(d.key()), ..d.clone() }).collect();
             e.groups = groups(&e.deps);
@@ -1365,27 +1408,29 @@ impl<K: Hash + Eq + Clone, V: Clone + PartialEq + std::fmt::Debug> Memo<K, V> {
 
     /// The answer kept for `k` if it still holds, what it read, and whether to compare it with
     /// a fresh run (debug builds, `Checks`).
-    fn kept(&self, k: &K) -> Option<(V, Arc<[Dep]>, bool)> {
+    fn kept(&self, k: &K) -> Option<Hit<V>> {
         let mut entries = self.entries.borrow_mut();
-        let Some(e) = entries.get_mut(k).filter(|e| e.holds()) else {
+        let Some(e) = entries.get_mut(k).filter(|e| e.hits()) else {
             let checking = self.checking.borrow();
-            let e = checking.get(k).filter(|e| crate::costs::pausing() && e.holds())?;
-            return Some((e.value.clone(), e.deps.clone(), false));
+            let e = checking.get(k).filter(|e| crate::costs::pausing() && e.hits())?;
+            return Some(Hit { value: e.value.clone(), deps: e.deps.clone(), spans: e.spans.clone(), check: false });
         };
         #[cfg(debug_assertions)]
         let check = e.checks.hit(&e.deps, &e.groups);
         #[cfg(not(debug_assertions))]
         let check = false;
-        Some((e.value.clone(), e.deps.clone(), check))
+        Some(Hit { value: e.value.clone(), deps: e.deps.clone(), spans: e.spans.clone(), check })
     }
 
-    fn keep(&self, k: &K, value: &V, deps: Arc<[Dep]>) {
+    /// Keeps `value` for `k`. A sweep drops entries whose reads moved, whatever the time: one
+    /// holding over another interval may serve another judging time.
+    fn keep(&self, k: &K, value: &V, deps: Arc<[Dep]>, spans: Box<[Span]>) {
         let (entries, kept) = match crate::costs::pausing() {
             true => (&self.checking, &self.checking_kept),
             false => (&self.entries, &self.kept),
         };
         let mut entries = entries.borrow_mut();
-        entries.insert(k.clone(), Entry::new(value.clone(), deps));
+        entries.insert(k.clone(), Entry::new(value.clone(), deps, spans));
         if entries.len() >= SWEEP.saturating_mul(kept.get().max(1)) {
             entries.retain(|_, e| e.holds());
             kept.set(entries.len());
@@ -1405,7 +1450,7 @@ impl<K: Hash + Eq + Clone, V: Clone + PartialEq + std::fmt::Debug> Memo<K, V> {
 impl<K: Hash + Eq + Clone, V: Clone> Clone for Memo<K, V> {
     fn clone(&self) -> Self {
         let entries = match crate::copying::in_copy() {
-            true => self.entries.borrow().iter().map(|(k, e)| (k.clone(), Entry { deps: e.deps.iter().map(|d| Dep { table: copied(&d.table), ..d.clone() }).collect(), ..e.clone() })).collect(),
+            true => self.entries.borrow().iter().map(|(k, e)| (k.clone(), Entry { deps: e.deps.iter().map(|d| Dep { table: copied(&d.table), ..d.clone() }).collect(), spans: e.spans.iter().map(Span::copied).collect(), ..e.clone() })).collect(),
             false => HashMap::new(),
         };
         let kept = if crate::copying::in_copy() { self.kept.get() } else { 0 };
@@ -1539,94 +1584,239 @@ impl<K: Ord + Hash + Clone + Send + Sync + 'static, V> Stamped<K, V> {
     }
 }
 
-/// A clock outside the journal (node-sync's time) whose readers say how long their answer
-/// holds: `get` is a read of the time itself (any move of it moves the reader), `until(t)` of
-/// the time only as far as `t` (the reader's answer holds while the clock is before `t`). A move
-/// back moves every reader: an answer judged later need not hold earlier.
-#[derive(Clone, Debug)]
-pub struct Clock {
-    now: u64,
-    stamps: Stamps,
-    /// The `until` times read and not passed yet.
-    ahead: RefCell<std::collections::BTreeSet<u64>>,
+/// A time base (the engine's wall time, sync's monotonic clock) whose readers say how long their
+/// answer holds. It holds the writer's time, which only the writer sets (`set`); a read judges
+/// at a time of its own over it (`judging`), seen by every read of the clock on its thread. A
+/// derivation keeps the interval of times its answer holds over (`Span`), and a hit needs the
+/// judging time inside it: `reached(t)` holds on its side of `t`; a time read bounded until `t`
+/// (`until`, `at`, `bound`) from the time read to `t`; one read whole (`now`) at that time alone.
+/// So nothing is stamped as time passes, nothing a read does writes the clock, and a time set
+/// back needs no case of its own.
+pub struct Clock(Arc<ClockCell>);
+
+/// A `Clock`'s state, shared with the spans of what read it.
+struct ClockCell {
+    /// The writer's time.
+    now: AtomicU64,
+    /// The interval ends ahead of followed keys (`Effects` settles): when the writer's time
+    /// next moves something it acts on (`next`).
+    wakes: Mutex<std::collections::BTreeSet<u64>>,
+}
+
+impl ClockCell {
+    fn new(now: u64, wakes: std::collections::BTreeSet<u64>) -> ClockCell {
+        ClockCell { now: AtomicU64::new(now), wakes: Mutex::new(wakes) }
+    }
+}
+
+thread_local! {
+    /// The judging times scoped on this thread (`Clock::judging`), by clock address, innermost
+    /// last.
+    static JUDGING: RefCell<Vec<(usize, u64)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The time clock `c` is judged at on this thread: a scoped time, else the writer's.
+fn judged(c: &Arc<ClockCell>) -> u64 {
+    let p = Arc::as_ptr(c) as usize;
+    JUDGING.with(|j| j.borrow().iter().rev().find(|(x, _)| *x == p).map(|(_, t)| *t)).unwrap_or_else(|| c.now.load(Ordering::Acquire))
+}
+
+/// A clock of the world being copied (`crate::copying`), as `copied` gives a table.
+fn copied_clock(c: &Arc<ClockCell>) -> Arc<ClockCell> {
+    match crate::copying::in_copy() {
+        true => crate::copying::remap(c, |c| ClockCell::new(c.now.load(Ordering::Acquire), lock(&c.wakes).clone())),
+        false => c.clone(),
+    }
+}
+
+/// The times a derivation's answer holds over on one clock it read: `from <= t < end()`.
+#[derive(Clone)]
+struct Span {
+    clock: Arc<ClockCell>,
+    from: u64,
+    /// The earliest deadline it read (`until`, `reached`): where a follower's wake goes.
+    to: u64,
+    /// It read the time whole (`Clock::now`): it holds at `from` alone, and any move of the
+    /// time is due without a wake, as it was before intervals.
+    whole: bool,
+}
+
+impl Span {
+    /// The end of the times it holds over.
+    fn end(&self) -> u64 {
+        match self.whole {
+            true => self.to.min(self.from.saturating_add(1)),
+            false => self.to,
+        }
+    }
+
+    /// Whether the time this thread judges the clock at is inside.
+    fn holds(&self) -> bool {
+        let t = judged(&self.clock);
+        self.from <= t && t < self.end()
+    }
+
+    fn same_clock(&self, o: &Span) -> bool {
+        Arc::ptr_eq(&self.clock, &o.clock)
+    }
+
+    /// The span as a copy holds it (`copied_clock`).
+    fn copied(&self) -> Span {
+        Span { clock: copied_clock(&self.clock), ..self.clone() }
+    }
+}
+
+/// Whether every span holds at this thread's judging times.
+fn spans_hold(s: &[Span]) -> bool {
+    s.iter().all(Span::holds)
+}
+
+/// Whether readers of a row that read `old` must move for `now`: `now` does not hold at every
+/// time `old` did (on a clock `old` did not read, at every time). A reader holds over the row's
+/// interval at its read, so one judging at a time `now` leaves out would answer for it.
+fn spans_moved(old: &[Span], now: &[Span]) -> bool {
+    let covers = |n: &Span, from: u64, to: u64| n.from <= from && n.end() >= to;
+    let old_left = old.iter().any(|o| now.iter().find(|n| n.same_clock(o)).is_some_and(|n| !covers(n, o.from, o.end())));
+    let new_bounded = now.iter().any(|n| !old.iter().any(|o| o.same_clock(n)) && !covers(n, 0, u64::MAX));
+    old_left || new_bounded
+}
+
+/// The memo computing on this thread, if any, holds only from `from` to `to` on clock `c`
+/// (`whole`: at `from` alone).
+fn record_span(c: &Arc<ClockCell>, from: u64, to: u64, whole: bool) {
+    if RECORDING.load(Ordering::Relaxed) == 0 {
+        return;
+    }
+    let s = Span { clock: c.clone(), from, to, whole };
+    FRAMES.with(|f| {
+        if let Some(top) = f.borrow_mut().last_mut() {
+            top.narrow(s);
+        }
+    });
+}
+
+/// The memo computing on this thread, if any, holds only over `spans` too (it read an answer
+/// holding over them).
+fn depend_spans(spans: &[Span]) {
+    if spans.is_empty() || RECORDING.load(Ordering::Relaxed) == 0 {
+        return;
+    }
+    FRAMES.with(|f| {
+        if let Some(top) = f.borrow_mut().last_mut() {
+            for s in spans {
+                top.narrow(s.clone());
+            }
+        }
+    });
 }
 
 impl Default for Clock {
     fn default() -> Clock {
-        Clock { now: 0, stamps: Stamps::of::<Clock>(), ahead: RefCell::default() }
+        Clock(Arc::new(ClockCell::new(0, Default::default())))
+    }
+}
+
+/// A clock of its own at the same time; inside a world copy, the copy's one clock for it, so
+/// the copied memos' spans read the copy's time.
+impl Clone for Clock {
+    fn clone(&self) -> Clock {
+        match crate::copying::in_copy() {
+            true => Clock(copied_clock(&self.0)),
+            false => Clock(Arc::new(ClockCell::new(self.0.now.load(Ordering::Acquire), lock(&self.0.wakes).clone()))),
+        }
+    }
+}
+
+impl std::fmt::Debug for Clock {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Clock").field("now", &self.0.now.load(Ordering::Acquire)).finish()
     }
 }
 
 impl Clock {
-    /// The time, for a reader whose answer holds until `t` (`None`: at every later time). A `t`
-    /// already reached is no wake: the answer holds until the clock goes back.
+    /// Judges this clock at `t` on this thread while the guard lives: a read's own time, which
+    /// nothing it does moves.
+    pub fn judging(&self, t: u64) -> Judging {
+        JUDGING.with(|j| j.borrow_mut().push((Arc::as_ptr(&self.0) as usize, t)));
+        Judging(std::marker::PhantomData)
+    }
+
+    /// The judging time, for a reader whose answer holds until `t` (`None`: at every later
+    /// time). A `t` already reached bounds nothing.
     pub fn until(&self, t: Option<u64>) -> u64 {
-        let k = t.unwrap_or(u64::MAX);
-        self.stamps.read(&k);
-        if t.is_some() && k > self.now {
-            self.ahead.borrow_mut().insert(k);
-        }
-        self.now
+        let now = judged(&self.0);
+        let to = t.filter(|t| *t > now).unwrap_or(u64::MAX);
+        record_span(&self.0, now, to, false);
+        now
     }
 
-    /// Whether the clock is at or past `t`, for a reader whose answer turns there (`until`).
+    /// Whether the judging time is at or past `t`, for a reader whose answer turns there: it
+    /// holds on that side of `t`, at every time.
     pub fn reached(&self, t: u64) -> bool {
-        self.until(Some(t)) >= t
+        let now = judged(&self.0);
+        match now >= t {
+            true => record_span(&self.0, t, u64::MAX, false),
+            false => record_span(&self.0, 0, t, false),
+        }
+        now >= t
     }
 
-    /// The time, for a reader that judges by it: inside a memo or `Effects` settle computing
-    /// (`computing`), the time as a bound held over its frame reads it (`bound`, `at`: the
-    /// answer holds until that deadline), else a read of the time whole: an answer that
-    /// bounds nothing moves at every move of the clock, never stays past what it judged by. A
-    /// memo computing inside a bound opens a frame of its own, bounded by nothing.
+    /// The judging time, for a reader that judges by it: inside a memo or `Effects` settle
+    /// computing (`computing`), the time as a bound held over its frame reads it (`bound`,
+    /// `at`: the answer holds until that deadline), else a read of that time alone: an answer
+    /// that bounds nothing holds at no other time. A memo computing inside a bound opens a
+    /// frame of its own, bounded by nothing.
     pub fn now(&self) -> u64 {
+        let now = judged(&self.0);
         if computing() && !FRAMES.with(|fr| fr.borrow().last().is_some_and(|f| f.bounded > 0)) {
-            self.stamps.read_all();
+            record_span(&self.0, now, u64::MAX, true);
         }
-        self.now
+        now
     }
 
     /// Reads the clock up to the deadline `f` gives from the time (`until`) and, while the
     /// guard lives, has the frame computing read the time as holding until then (`now`): for a
     /// judgement whose every time-relative read holds until that deadline.
     pub fn bound(&self, f: impl FnOnce(u64) -> Option<u64>) -> Bound {
-        self.until(f(self.now));
+        self.until(f(judged(&self.0)));
         Bound::hold()
     }
 
     /// `f`'s answer at the time, for a reader whose answer holds until the time `f` gives with
-    /// it (`None`: at every later time): `until` of that, so the reader moves when the clock
-    /// reaches it; the time `f` reads inside (`now`) is the one it is given.
+    /// it (`None`: at every later time): `until` of that; the time `f` reads inside (`now`) is
+    /// the one it is given.
     pub fn at<T>(&self, f: impl FnOnce(u64) -> (T, Option<u64>)) -> T {
         let held = Bound::hold();
-        let (out, t) = f(self.now);
+        let (out, t) = f(judged(&self.0));
         drop(held);
         self.until(t);
         out
     }
 
-    /// The earliest time an `until` reader's answer stops holding, if any is ahead: when a driver
-    /// next sets the clock to move something. A reader gone since leaves a wake that moves nothing.
+    /// The earliest interval end of a followed key ahead of the writer's time (`Effects`
+    /// registers them as it settles; a memo registers none): when a driver next sets the
+    /// clock to move something. A key re-settled or unfollowed since leaves a wake that moves
+    /// nothing.
     pub fn next(&self) -> Option<u64> {
-        self.ahead.borrow().first().copied()
+        let now = self.0.now.load(Ordering::Acquire);
+        lock(&self.0.wakes).range(now.saturating_add(1)..).next().copied()
     }
 
+    /// The writer's time is `now`. Wakes passed go.
     pub fn set(&mut self, now: u64) {
-        if now == self.now {
-            return;
-        }
-        if now < self.now {
-            self.stamps.wrote_all();
-            self.ahead.get_mut().clear();
-        } else {
-            let later = self.ahead.get_mut().split_off(&now.saturating_add(1));
-            for t in std::mem::replace(self.ahead.get_mut(), later) {
-                self.stamps.wrote(&t, true);
-            }
-            // the time itself moved (`get`), and every `until` at or before `now` passed
-            self.stamps.moved();
-        }
-        self.now = now;
+        self.0.now.store(now, Ordering::Release);
+        let mut w = lock(&self.0.wakes);
+        let later = w.split_off(&now.saturating_add(1));
+        *w = later;
+    }
+}
+
+/// A judging time scoped on this thread (`Clock::judging`), until dropped.
+pub struct Judging(std::marker::PhantomData<*const ()>);
+
+impl Drop for Judging {
+    fn drop(&mut self) {
+        JUDGING.with(|j| j.borrow_mut().pop());
     }
 }
 
@@ -1992,9 +2182,9 @@ mod tests {
         assert_eq!(ask(&between), None);
     }
 
-    // spec: none (internal). A clock read whole moves its reader at every move; read until `t`,
-    // only when it reaches `t` (not a millisecond before); a move back moves every reader. A
-    // forward move keeps no stamp of its own (a long run keeps no entry per time set).
+    // spec: none (internal). A clock read whole holds its reader at that time alone; read until
+    // `t`, from the time read up to `t` (not a millisecond before), so a move back before that
+    // time moves it. A memo's reads register no wake.
     #[test]
     fn the_clock_moves_readers_whole_or_at_their_horizon() {
         let mut clock = Clock::default();
@@ -2011,49 +2201,56 @@ mod tests {
         assert_eq!(ask(&clock), (200, 1, 1), "at its horizon it moves");
         assert_eq!(ran(), [1, 1, 0]);
         clock.set(150);
-        assert_eq!(ask(&clock), (150, 0, 1), "a move back moves every reader");
-        assert_eq!(ran(), [1, 1, 1]);
-        for t in 151..1000 {
-            clock.set(t);
-        }
-        assert!(lock(&clock.stamps.0).keys.len() <= 1, "keys kept: {}", lock(&clock.stamps.0).keys.len());
+        assert_eq!(ask(&clock), (150, 0, 1), "a move back moves the readers it leaves out");
+        assert_eq!(ran(), [1, 1, 0]);
+        assert_eq!(clock.next(), None, "memos register no wake");
     }
 
-    // spec: none (internal). A horizon already reached is no wake: `next` names only one ahead,
-    // so a driver woken for it is never woken again at the same time.
+    // spec: none (internal: notes/snapshot-reads-design.md, Time is an input). A read judges at
+    // its own time (`judging`) and writes nothing: an answer judged before an `until` misses
+    // after it with no clock write, the writer's time and wakes stay as they were, and one
+    // judged at an earlier time than the writer's sees that time.
     #[test]
-    fn a_reached_horizon_is_no_wake() {
+    fn a_scoped_read_judges_at_its_own_time_and_writes_nothing() {
         let mut clock = Clock::default();
         clock.set(100);
-        assert!(clock.until(Some(100)) >= 100 && clock.until(Some(50)) >= 50);
-        assert_eq!(clock.next(), None);
-        clock.until(Some(150));
-        assert_eq!(clock.next(), Some(150));
+        let until: Memo<(), bool> = Memo::new("test scoped until");
+        let ask = |c: &Clock| until.get(&(), || c.until(Some(200)) >= 200);
+        crate::costs::take();
+        {
+            let _j = clock.judging(150);
+            assert!(!ask(&clock));
+        }
+        {
+            let _j = clock.judging(250);
+            assert!(ask(&clock), "past its `until`: a miss, though nothing was written");
+        }
+        assert_eq!(costs_of(["test scoped until"]), [2]);
+        assert!(!ask(&clock), "the writer's time, still 100, judges before it");
+        assert_eq!((clock.0.now.load(Ordering::Acquire), clock.next()), (100, None), "nothing written");
+        let _j = clock.judging(50);
+        assert!(!ask(&clock), "an earlier time");
     }
 
-    // spec: none (internal). A reader of a horizon already reached (one exactly now included)
-    // keeps its answer as the clock moves on and moves when the clock goes back past it; read
-    // again then, its horizon is ahead and wakes it when reached again.
+    // spec: none (internal). A reader of a horizon already reached keeps its answer as the clock
+    // moves on and moves when the clock goes back past it.
     #[test]
     fn a_reached_horizon_reader_moves_when_the_clock_goes_back() {
         let mut clock = Clock::default();
         clock.set(100);
         let (past, now): (Memo<(), u64>, Memo<(), u64>) = (Memo::new("test past"), Memo::new("test now"));
-        let ask = |c: &Clock| (past.get(&(), || u64::from(c.until(Some(50)) >= 50)), now.get(&(), || u64::from(c.until(Some(100)) >= 100)));
+        let ask = |c: &Clock| (past.get(&(), || u64::from(c.reached(50))), now.get(&(), || u64::from(c.until(Some(100)) >= 100)));
         let ran = || costs_of(["test past", "test now"]);
         crate::costs::take();
         assert_eq!(ask(&clock), (1, 1));
-        assert_eq!(clock.next(), None);
         clock.set(300);
         assert_eq!(ask(&clock), (1, 1), "a forward move keeps a reached answer");
         assert_eq!(ran(), [1, 1]);
         clock.set(40);
         assert_eq!(ask(&clock), (0, 0), "a move back moves it");
         assert_eq!(ran(), [1, 1]);
-        assert_eq!(clock.next(), Some(50));
         clock.set(50);
-        assert_eq!(ask(&clock), (1, 0), "its horizon, ahead again, wakes it");
-        assert_eq!(clock.next(), Some(100));
+        assert_eq!(ask(&clock), (1, 0));
         clock.set(100);
         assert_eq!(ask(&clock), (1, 1));
         assert_eq!(ran(), [1, 1]);

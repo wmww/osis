@@ -305,6 +305,10 @@ impl Engine {
     /// frontier covers the joins that reached K's sources while the link worked. Idempotent
     /// across nodes: any one's finalization is that explicit write.
     pub fn link_finalize_due(&mut self, k: &Tid) -> Result<Vec<Tid>> {
+        // a writer step (it notes the cause it judged), judged at now
+        if !osis_base::memo::computing() {
+            self.step_to_now()?;
+        }
         let me = self.core.tid();
         let ls: Vec<Tid> = self.held_links()?.iter().filter(|h| h.k == *k).map(|h| h.l).collect();
         let due: Vec<Tid> = match self.core.timelines().get(k) {

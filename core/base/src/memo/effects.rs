@@ -5,11 +5,14 @@
 
 #[cfg(debug_assertions)]
 use super::at_power;
-use super::{Dep, Ids, Logged, Table, bucket, copied, lazy_of, lock, recorded_frame};
+use super::{ClockCell, Dep, Ids, Logged, Span, Table, bucket, copied, judged, lazy_of, lock, recorded_frame, spans_hold, spans_moved};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::hash::Hash;
 use std::marker::PhantomData;
 use std::sync::{Arc, Mutex};
+
+/// A settle's report: the value acted on before and the new one, when they differ (`settle`).
+type Moved<V> = Option<(Option<V>, V)>;
 
 /// What following one key keeps (`Effects::held_reads`).
 #[derive(Debug)]
@@ -27,8 +30,9 @@ pub struct HeldReads {
 /// `settle(k, f)` runs `f` recording its reads (a memo's answer read inside counts as what that
 /// memo read) and indexes each (container, key) read to `k`; `due()` reads the logs of the
 /// containers read since its last call and gives the followed keys whose last value read a stamp
-/// written since. So `due` costs the writes since the last call times their readers here, never
-/// the keys followed; a container nobody follows logs nothing.
+/// written since, or holds over an interval the judging time left (`Clock`). So `due` costs the
+/// writes since the last call times their readers here, plus the keys the time moved, never the
+/// keys followed; a container nobody follows logs nothing.
 pub struct Effects<K, V> {
     name: &'static str,
     /// The followed keys by `seq`, each held here alone.
@@ -44,8 +48,36 @@ pub struct Effects<K, V> {
     pending: HashSet<u64, Ids>,
     /// What the followed keys' last values read, per container (`Arc::as_ptr` of its table).
     tables: HashMap<usize, Indexed, Ids>,
+    /// The followed keys' intervals, per clock read (`Arc::as_ptr` of it).
+    clocks: HashMap<usize, Timed, Ids>,
     #[cfg(debug_assertions)]
     checks: Checks,
+}
+
+/// The followed keys (by `seq`) whose last values hold over an interval of one clock, by its
+/// ends and starts: a key is due once the judging time is at or past its end, or before its
+/// start (settled at a later judging time, or the clock set back).
+#[derive(Clone)]
+struct Timed {
+    clock: Arc<ClockCell>,
+    ends: BTreeSet<(u64, u64)>,
+    starts: BTreeSet<(u64, u64)>,
+}
+
+impl Timed {
+    /// The keys whose intervals the judging time is out of now.
+    fn left(&self) -> Vec<u64> {
+        let t = judged(&self.clock);
+        let ended = self.ends.range(..=(t, u64::MAX)).map(|(_, n)| *n);
+        let early = self.starts.range((t.saturating_add(1), 0)..).map(|(_, n)| *n);
+        ended.chain(early).collect()
+    }
+
+    /// Whether some key's interval the judging time is out of.
+    fn any_left(&self) -> bool {
+        let t = judged(&self.clock);
+        self.ends.first().is_some_and(|(e, _)| *e <= t) || self.starts.last().is_some_and(|(s, _)| *s > t)
+    }
 }
 
 /// Debug builds, on a thread that turned them on (`memo::check_effects`): keys `due` gives
@@ -76,6 +108,8 @@ struct Followed<K, V> {
     /// The value last settled (`None`: never since it was wanted).
     value: Option<V>,
     deps: Vec<Dep>,
+    /// The times it holds over.
+    spans: Box<[Span]>,
     /// Debug builds: `due` calls that found a container it read written, its own reads not
     /// (`Checks`).
     #[cfg(debug_assertions)]
@@ -89,6 +123,7 @@ impl<K, V> Followed<K, V> {
             seq,
             value,
             deps,
+            spans: Box::default(),
             #[cfg(debug_assertions)]
             moved: 0,
         }
@@ -133,6 +168,7 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
             seqs: BTreeSet::new(),
             pending: HashSet::default(),
             tables: HashMap::default(),
+            clocks: HashMap::default(),
             #[cfg(debug_assertions)]
             checks: Checks::default(),
         }
@@ -155,6 +191,7 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
         let Some(n) = self.seq_of(k) else { return };
         if let Some(f) = self.followed.remove(&n) {
             self.unindex(n, &f.deps);
+            self.unindex_spans(n, &f.spans);
         }
         self.seqs.remove(&(key_hash(k), n));
         self.pending.remove(&n);
@@ -203,10 +240,15 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
     }
 
     /// Whether no key is known due (wanted and never settled, given by `due` and not settled
-    /// since, or moved while its settle read): with nothing written since its last `due`, the
-    /// next is empty.
+    /// since, or moved while its settle read) and the judging time is inside every key's
+    /// interval: with nothing written since its last `due`, the next is empty.
     pub fn idle(&self) -> bool {
-        self.pending.is_empty()
+        self.pending.is_empty() && !self.clocks.values().any(Timed::any_left)
+    }
+
+    /// The times `k`'s value holds over (none: followed with no time read, or not followed).
+    pub(super) fn spans_of(&self, k: &K) -> Box<[Span]> {
+        self.get(k).map(|f| f.spans.clone()).unwrap_or_default()
     }
 
     /// Whether `k` is followed.
@@ -218,7 +260,7 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
     /// nothing it read written since (each read's stamp checked, no log read). `None`: settle it.
     pub fn current(&self, k: &K) -> Option<V> {
         let f = self.get(k)?;
-        if self.pending.contains(&f.seq) || !f.deps.iter().all(Dep::holds) {
+        if self.pending.contains(&f.seq) || !f.deps.iter().all(Dep::holds) || !spans_hold(&f.spans) {
             return None;
         }
         f.value.clone()
@@ -229,8 +271,8 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
         self.get(k).is_some_and(|f| f.value.is_some())
     }
 
-    /// The followed keys whose last value read a stamp written since, and those never settled,
-    /// in want order. A key stays due until it is settled. Debug builds add, after them, keys
+    /// The followed keys whose last value read a stamp written since or holds over an interval
+    /// the judging time left, and those never settled, in want order. A key stays due until it is settled. Debug builds add, after them, keys
     /// whose settle compares with the value kept (`Checks`).
     pub fn due(&mut self) -> Vec<K> {
         let due = self.find_due(true);
@@ -256,16 +298,23 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
     }
 
     /// `due` for a cutoff's link (`Lazy`): brings `pending` up to date with the logs, giving
-    /// nothing, counting nothing and scheduling no comparison.
+    /// nothing, counting nothing and scheduling no comparison. Stamps alone: what it finds is
+    /// shared by readers judging at other times, each of which checks intervals at its own.
     pub(super) fn find_pending(&mut self) {
         self.find_due(false);
     }
 
-    /// The keys now due, by `seq` in want order, put in `pending`; `full`: a `due`, which counts
-    /// causes and, in debug builds, leaves in `checks.found` the keys to compare.
+    /// The keys now due, by `seq` in want order, put in `pending`; `full`: a `due`, which also
+    /// gives the keys whose intervals the judging time left, counts causes and, in debug builds,
+    /// leaves in `checks.found` the keys to compare.
     fn find_due(&mut self, full: bool) -> Vec<u64> {
         let given = std::mem::take(&mut self.pending);
         let mut maybe: HashSet<u64, Ids> = HashSet::default();
+        if full {
+            for t in self.clocks.values() {
+                maybe.extend(t.left());
+            }
+        }
         // per container a prune moved buckets of since the marks (and nothing moved whole), the
         // keys written, removed or pruned (by hash)
         let mut pruned: HashMap<usize, HashSet<u64, Ids>, Ids> = HashMap::default();
@@ -339,7 +388,7 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
         let mut due: Vec<u64> = Vec::new();
         for (n, was_given) in given.iter().map(|n| (*n, true)).chain(maybe.into_iter().map(|n| (n, false))) {
             let Some(f) = self.followed.get_mut(&n) else { continue };
-            let (mut moved, mut stale) = (f.value.is_none(), false);
+            let (mut moved, mut stale) = (f.value.is_none() || full && !spans_hold(&f.spans), false);
             for d in f.deps.iter() {
                 if moved {
                     break;
@@ -379,7 +428,7 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
     pub fn checking(&self, k: &K) -> bool {
         #[cfg(debug_assertions)]
         {
-            self.get(k).is_some_and(|f| self.checks.keys.contains(&f.seq) && f.value.is_some() && f.deps.iter().all(Dep::holds))
+            self.get(k).is_some_and(|f| self.checks.keys.contains(&f.seq) && f.value.is_some() && f.deps.iter().all(Dep::holds) && spans_hold(&f.spans))
         }
         #[cfg(not(debug_assertions))]
         {
@@ -426,7 +475,7 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
     /// moved it came back: after one reader's read refreshed a cutoff, its other readers.
     pub(super) fn holds_again(&mut self, k: &K) -> bool {
         let Some(f) = self.get(k) else { return false };
-        if !self.pending.contains(&f.seq) || f.value.is_none() || !f.deps.iter().all(Dep::holds) {
+        if !self.pending.contains(&f.seq) || f.value.is_none() || !f.deps.iter().all(Dep::holds) || !spans_hold(&f.spans) {
             return false;
         }
         let n = f.seq;
@@ -459,17 +508,24 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
     /// for an owner inside what the function reads (`Cutoff::refresh_in`, which runs a
     /// comparison's function with costs paused, `checking`).
     pub(super) fn settled<E>(&mut self, k: &K, out: Result<V, E>, frame: super::Frame) -> Result<Option<(Option<V>, V)>, E> {
+        Ok(self.settled_spans(k, out, frame)?.0)
+    }
+
+    /// `settled`, and whether the times the value holds over left out some its last value held
+    /// over (`spans_moved`): a cutoff writes its row then, as when its value moved.
+    pub(super) fn settled_spans<E>(&mut self, k: &K, out: Result<V, E>, frame: super::Frame) -> Result<(Moved<V>, bool), E> {
         let checking = self.checking(k);
         match out {
             Ok(now) => {
                 self.compared(k, checking, &now);
-                Ok(self.record(k, now, frame, checking))
+                Ok(self.record_spans(k, now, frame, checking))
             }
             Err(e) => {
                 if let Some(old) = self.get_mut(k) {
                     old.value = None;
-                    let (n, deps) = (old.seq, std::mem::take(&mut old.deps));
+                    let (n, deps, spans) = (old.seq, std::mem::take(&mut old.deps), std::mem::take(&mut old.spans));
                     self.unindex(n, &deps);
+                    self.unindex_spans(n, &spans);
                     self.pending.insert(n);
                 }
                 Err(e)
@@ -478,12 +534,19 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
     }
 
     fn record(&mut self, k: &K, now: V, frame: super::Frame, checking: bool) -> Option<(Option<V>, V)> {
+        self.record_spans(k, now, frame, checking).0
+    }
+
+    fn record_spans(&mut self, k: &K, now: V, frame: super::Frame, checking: bool) -> (Moved<V>, bool) {
         if !checking && crate::costs::on() {
             self.count_unchanged(k, &now);
         }
-        let Some(old) = self.get_mut(k) else { return Some((None, now)) };
+        let Some(old) = self.get_mut(k) else { return (Some((None, now)), false) };
         let n = old.seq;
         let was = old.value.replace(now.clone());
+        let spans: Box<[Span]> = frame.spans.into();
+        let old_spans = std::mem::replace(&mut old.spans, spans.clone());
+        let spans_moved = spans_moved(&old_spans, &spans);
         let old_deps = std::mem::replace(&mut old.deps, frame.deps.clone());
         if old_deps.len() == frame.deps.len() && old_deps.iter().zip(&frame.deps).all(|(a, b)| a.id() == b.id()) {
             // the same reads again: the index holds `k` under each already
@@ -499,12 +562,41 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
             self.reindex_buckets(&kept);
             self.index(n, &came);
         }
+        self.unindex_spans(n, &old_spans);
+        self.index_spans(n, &spans);
         self.pending.remove(&n);
         // a write between a read and its index here is in no log this reader reads
         if !frame.deps.iter().all(Dep::holds) {
             self.pending.insert(n);
         }
-        (was.as_ref() != Some(&now)).then_some((was, now))
+        ((was.as_ref() != Some(&now)).then_some((was, now)), spans_moved)
+    }
+
+    /// Indexes key `k`'s spans by their ends and starts, and wakes each end's clock then (the
+    /// writer acts on the key when the time leaves it).
+    fn index_spans(&mut self, k: u64, spans: &[Span]) {
+        for s in spans {
+            let t = self.clocks.entry(Arc::as_ptr(&s.clock) as usize).or_insert_with(|| Timed { clock: s.clock.clone(), ends: BTreeSet::new(), starts: BTreeSet::new() });
+            t.ends.insert((s.end(), k));
+            if s.from > 0 {
+                t.starts.insert((s.from, k));
+            }
+            if s.to < u64::MAX {
+                lock(&s.clock.wakes).insert(s.to);
+            }
+        }
+    }
+
+    fn unindex_spans(&mut self, k: u64, spans: &[Span]) {
+        for s in spans {
+            let p = Arc::as_ptr(&s.clock) as usize;
+            let Some(t) = self.clocks.get_mut(&p) else { continue };
+            t.ends.remove(&(s.end(), k));
+            t.starts.remove(&(s.from, k));
+            if t.ends.is_empty() {
+                self.clocks.remove(&p);
+            }
+        }
     }
 
     fn index(&mut self, k: u64, deps: &[Dep]) {
@@ -587,6 +679,10 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
                 crate::costs::count_by(self.name, t.cause(d.whole), 1);
                 moved = true;
             }
+            if !spans_hold(&f.spans) {
+                crate::costs::count_by(self.name, "time", 1);
+                moved = true;
+            }
             if !moved {
                 // given by an earlier `due` and not settled since
                 crate::costs::count_by(self.name, "given before", 1);
@@ -605,6 +701,10 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
         for d in f.deps.iter().filter(|d| !d.holds()) {
             let t = lock(&d.table);
             crate::costs::count_by(name, t.cause(d.whole), 1);
+            moved = true;
+        }
+        if !spans_hold(&f.spans) {
+            crate::costs::count_by(name, "time", 1);
             moved = true;
         }
         if !moved {
@@ -648,7 +748,7 @@ fn cloned_table(t: &Arc<Mutex<Table>>, at: u64) -> Arc<Mutex<Table>> {
 impl<K: Hash + Eq + Clone, V: Clone> Clone for Effects<K, V> {
     fn clone(&self) -> Self {
         let dep = |d: &Dep| Dep { table: if crate::copying::in_copy() { copied(&d.table) } else { d.table.clone() }, ..d.clone() };
-        let followed = self.followed.iter().map(|(n, f)| (*n, Followed { key: f.key.clone(), seq: f.seq, value: f.value.clone(), deps: f.deps.iter().map(dep).collect(), #[cfg(debug_assertions)] moved: f.moved })).collect();
+        let followed = self.followed.iter().map(|(n, f)| (*n, Followed { key: f.key.clone(), seq: f.seq, value: f.value.clone(), deps: f.deps.iter().map(dep).collect(), spans: f.spans.iter().map(Span::copied).collect(), #[cfg(debug_assertions)] moved: f.moved })).collect();
         let tables = self
             .tables
             .values()
@@ -664,6 +764,14 @@ impl<K: Hash + Eq + Clone, V: Clone> Clone for Effects<K, V> {
             seqs: self.seqs.clone(),
             pending: self.pending.clone(),
             tables,
+            clocks: self
+                .clocks
+                .values()
+                .map(|t| {
+                    let clock = super::copied_clock(&t.clock);
+                    (Arc::as_ptr(&clock) as usize, Timed { clock, ..t.clone() })
+                })
+                .collect(),
             #[cfg(debug_assertions)]
             checks: self.checks.clone(),
         }
@@ -1258,29 +1366,44 @@ mod tests {
         assert_eq!(g.added(), [7]);
     }
 
-    // spec: none (internal). The clock's next wake is the earliest `until` read and not passed,
-    // and a value read until then is due when the clock reaches it, not before.
+    // spec: none (internal: notes/snapshot-reads-design.md, Time is an input). A settled key's
+    // interval end ahead is a wake of its clock, and the key is due when the writer's time
+    // reaches it, not before, idle no longer once it has; a clock set back makes due a key judged
+    // later, as does a key settled at a later scoped time at an earlier one. A time read whole
+    // is due at any move, with no wake.
     #[test]
-    fn the_clock_wakes_at_its_earliest_horizon() {
+    fn a_key_is_due_when_the_time_leaves_its_interval() {
         let mut c = Clock::default();
         c.set(10);
         assert_eq!(c.next(), None);
         let mut e: Effects<u8, bool> = Effects::new("test timed");
         settle_once(&mut e, || c.until(Some(30)) >= 30);
-        c.until(Some(50));
-        c.until(None);
-        assert_eq!(c.next(), Some(30));
+        assert_eq!(c.next(), Some(30), "its interval's end, ahead");
         c.set(29);
+        assert!(e.idle());
         assert_eq!(e.due(), Vec::<u8>::new());
         c.set(30);
+        assert!(!e.idle(), "its end passed: work owed with nothing written");
         assert_eq!(e.due(), [1], "its horizon reached");
         assert_eq!(e.settle(&1, || c.until(None) >= 30), Some((Some(false), true)));
-        assert_eq!(c.next(), Some(50));
-        c.set(60);
         assert_eq!(c.next(), None);
+        c.set(60);
         assert_eq!(e.due(), Vec::<u8>::new());
-        c.set(40);
-        assert_eq!(e.due(), [1], "the clock went back: every reader");
+        c.set(20);
+        assert_eq!(e.due(), [1], "the clock went back before its start");
+        e.settle(&1, || c.until(Some(50)) >= 50);
+        let mut l: Effects<u8, u64> = Effects::new("test later");
+        {
+            let _j = c.judging(45);
+            assert_eq!(e.due(), Vec::<u8>::new());
+            settle_once(&mut l, || c.until(None));
+        }
+        assert_eq!(l.due(), [1], "settled at a later time: due at the writer's");
+        let mut w: Effects<u8, u64> = Effects::new("test whole");
+        settle_once(&mut w, || c.now());
+        assert_eq!(c.next(), Some(50), "a time read whole wakes nothing");
+        c.set(21);
+        assert_eq!(w.due(), [1], "yet any move makes it due");
     }
 
     // spec: none (internal). The time a judgement reads (`Clock::now`) holds only as far as the

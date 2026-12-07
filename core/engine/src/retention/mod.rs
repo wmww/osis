@@ -2394,8 +2394,8 @@ mod tests {
     }
 
     // spec/history.md §12 (Forgetting: parts dropped for a purge request, not past its `expires`):
-    // whether a purged commit is forgettable is read on the memo clock, with a wake at its expiry,
-    // so a reader following it is due then with nothing else moving.
+    // whether a purged commit is forgettable is read on the memo clock, with a wake at its expiry
+    // for a follower, so a follower is due then with nothing else moving.
     #[test]
     fn a_purged_commit_wakes_its_reader_at_its_expiry() {
         let mut lp = LocalPeer::new(1, 955, Time(1_700_000_000_000)).unwrap();
@@ -2417,7 +2417,10 @@ mod tests {
         m.set(t, &x, &Value::Int(2)).unwrap();
         lp.peers[0].commit(m).unwrap();
         let e = &mut lp.peers[0].engine;
-        assert!(e.kept_purged(&w), "kept only for its purged part");
+        let mut fx: osis_base::memo::Effects<u8, bool> = osis_base::memo::Effects::new("test follower");
+        fx.want(1);
+        fx.due();
+        assert_eq!(fx.settle(&1, || e.kept_purged(&w)), Some((None, true)), "kept only for its purged part");
         assert_eq!(e.core.time.next(), Some(expires), "a wake at its expiry");
     }
 
