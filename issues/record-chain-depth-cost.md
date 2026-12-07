@@ -1,9 +1,9 @@
-# Work grows with an actor chain's depth
-> Summary: Syncing a chain of d actors, each minted with the one above, costs about d^2.7 (debug instructions 6.5 G at d 16, 25 G at 32, 163 G at 64), and one more actor at its foot about d²: memo answers carry every read up the chain (no early cutoff), so a change anywhere on it reruns every `Core::epochs` view, `is_foreign` and `grants_count` there; and the evidence of a commit at depth d brings d records the peer applies again.
+# Work grows with a record chain's depth
+> Summary: Syncing a record chain of d actors (each minted with the one above) costs about d^2.7 (debug instructions 6.5 G at d 16, 25 G at 32, 163 G at 64), and one more actor at its foot about d²: memo answers carry every read up the chain (no early cutoff), so a change anywhere on it reruns every `Core::epochs` view, `is_foreign` and `grants_count` there; and the evidence of a commit at depth d brings d records the peer applies again.
 > Priority: normal
 > Tags: engine, keys, performance
 
-`scale::repro_a_change_under_an_actor_chain_is_flat` (ignored) counts one actor minted at the foot of d actors and synced, at d 4 and 40: apply 7 → 43, `epochs: view` 24 → 1119, `perm: roles walked` 38 → 1028, `foreign` 80 → 3557, `grants count` 18 → 864. Each should be flat.
+`scale::repro_a_change_under_a_record_chain_is_flat` (ignored) counts one actor minted at the foot of d actors and synced, at d 4 and 40: apply 7 → 43, `epochs: view` 24 → 1119, `perm: roles walked` 38 → 1028, `foreign` 80 → 3557, `grants count` 18 → 864. Each should be flat.
 
 ## What is left, by factor
 - **Reads carried up the chain** (checked: the `epochs` memo's misses name keyed reads of `index: keysets`, `index: sealed`, `timelines: into`, `index: closure held`; a trace of views at a receiving node reran every ancestor at each arrival). A memo read inside another passes on all it read (`osis_base::memo`), so `epochs(t)` holds the reads of every `epochs`, `is_foreign` and `grants_count` up and down t's chain: O(d) reads to record and check per answer, and a change at any depth reruns every answer that reached it, whatever the value. `grants_count` walks down from a thing to a synced one, so an arrival at the foot moves every ancestor's answer though it stays true. Lever: early cutoff (`memo::Cutoff`) for `epochs`, `grants_count` and `is_foreign`, so a reader depends on the row alone. Blocked on `Cutoff` taking a read of its own rows while it derives one (a nested `get_in` refreshes again inside the refresh: unsupported today).

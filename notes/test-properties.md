@@ -24,7 +24,7 @@ No departed holder reads later content; every holder ends reading everything (sp
 - **Oracle**: nothing blocked, every holder with key access boxed and holding what its role's holders hold. Leaks: a peer without access at the end opens neither the epoch a remaining writer encrypts under nor any epoch whose rotator held its departure. The one excuse is spec/keys.md §4 Boxes (an invalid delta's box still opens for its holder until the role's next rotation).
 - **Deep departure** (`rotation::tests_deep`): a writer above a departure from a nested holder, holding the whole chain, writes under no epoch the removed party opens; after settling nothing stays blocked (Depth0 `NoLeakKnowing`).
 - **Void grants** (`rotation::tests_derived::void_grants_*`): grants on a derived role racing their granter's lowering leave no current epoch boxing a party with no role (model rotboxed).
-- **Cut and addenda differentials** (`rotation::tests_cut`, `apply::tests_addenda`): covering seed sets chosen by planted faults and checked against plants not used to choose them.
+- **Without-history and addenda differentials** (`rotation::tests_without_history`, `apply::tests_addenda`): covering seed sets chosen by planted faults and checked against plants not used to choose them.
 
 ## Reference-graph differential and sims (osis-sync `differential::`, `sims::`)
 `differential::histories_hold_their_closure_plain` and five `sims::*_plain`, harness `history.rs`; run at the gate when osis-sync or a crate below changes. Open classes: issues/differential-classes.md.

@@ -15,7 +15,7 @@ Each spec term is defined once, where its rule lives; spec/overview.md, Glossary
 - **Key**: a value, never a thing: it has no tid or aspects, and nothing is sealed to it. An admin key is one admin among the others. No key is a "recovery key" (issues/recovery-design.md).
 - **Signed as**: a key signs, a thing is signed as. Never "signer" in prose for a thing or a path member (`signer` is only the header field).
 - **Key hop**: a grant like any; say so rather than treating it as special.
-- **Path**: what a commit states per thing it writes. Never "actor chain".
+- **Path**: what a commit states per thing it writes; vision names it by a retired word (issues/vision-inconsistencies.md).
 - **Grant**: never "edge" for a grant, a grant write or a departure (not a word for a permission). **Edge** only for a graph's, where code or a model treats things as nodes: never in the spec or the API.
 - **May-grant** has no levels: a lower level is an arrangement (a thing holding the lower role with the flag).
 - **Lowering** and **end** are distinct: an end leaves an admin grant with an `until` and is no lowering.

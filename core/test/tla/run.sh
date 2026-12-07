@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: sync, sides, rotation, reseal, joint, jointrule, depth0, lockout, cut, finalize, cover, tail, withdrawn, leftout, forkrot, forkdepth, forkcarry, forkfilter, forkseed, forkstore, forkwalk, forkgrant, planted, kemkeys, stepkeys, entry, derive, depjoint, depcarry, freeze, rotboxed, steps, heads, converge, incarnation, routes, netstream, netshared, netopen, netmember, nethold, netkeep
+#   <module>: sync, sides, rotation, reseal, joint, jointrule, depth0, lockout, nohist, finalize, cover, tail, withdrawn, leftout, forkrot, forkdepth, forkcarry, forkfilter, forkseed, forkstore, forkwalk, forkgrant, planted, kemkeys, stepkeys, entry, derive, depjoint, depcarry, freeze, rotboxed, steps, heads, converge, incarnation, routes, netstream, netshared, netopen, netmember, nethold, netkeep
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker, but depth0: 10-20 min); with cfg names: those instances instead
 #   (the larger ones in the module's README, by hand), judged only if listed
@@ -77,23 +77,23 @@ instances=(
   "depth0 rotation Depth0MC D0_destroyed_off.cfg fail:NoLeakDestroyed" # negative control: a destroyed holder boxed as any other keeps reading through it
   "lockout rotation Lockout L_rogue.cfg pass"    # notes/keys.md (Lockouts)
   "lockout rotation Lockout L_none.cfg fail"     # negative control: no re-key
-  "cut rotation Cut X_names.cfg pass"            # history cuts (notes/history-less-grant.md)
-  "cut rotation Cut X_race.cfg pass"             # ... and with them it does (Roster)
-  "cut rotation Cut X_cut_old.cfg fail"          # negative control: no floor
-  "cut rotation Cut X_cut_oldadd.cfg fail"       # negative control: the History add without the carry rule
-  "cut rotation Cut X_cut_nocarry.cfg fail"      # negative control: carry rule off
-  "cut rotation Cut X_cut_nofloor.cfg fail"      # negative control: boxing rule off
-  "cut rotation Cut X_names_noroles.cfg fail"    # negative control: entries carry no roles secrets
-  "cut rotation Cut X_race_noroles.cfg fail"     # negative control: a grant beside a cut with no rotation never reaches the newcomer without roles secrets
-  "cut rotation Cut X_hostile.cfg pass"             # a hostile history-less writer rotating with any floor or listing
-  "cut rotation Cut X_gone.cfg pass"
-  "cut rotation Cut X_hostile_norotator.cfg fail"     # negative control: the carry rule blind to e's rotator
-  "cut rotation Cut X_acc_nogfloor.cfg fail"     # negative control: a history-less admin grants history
-  "cut rotation Cut X_cap_nocap.cfg fail"        # negative control: a floor above n
-  "cut rotation Cut X_hostile2_all.cfg fail"        # accepted lockout: a hostile writer's low-floor epoch after the cut misses the newcomer
-  "cut rotation Cut X_readd_fresh.cfg pass"      # a re-added member's new node opens what it read before its removal
-  "cut rotation Cut X_readd_fresh_noreadd.cfg fail" # negative control: the re-add boxes m only at the cut
-  "cut rotation Cut X_two_strict.cfg fail"       # accepted: two history-less adds at once each read content beside the other's
+  "nohist rotation NoHistory X_names.cfg pass"            # grants without history (notes/history-less-grant.md)
+  "nohist rotation NoHistory X_race.cfg pass"             # ... and with them it does (Roster)
+  "nohist rotation NoHistory X_nohist_old.cfg fail"          # negative control: no floor
+  "nohist rotation NoHistory X_nohist_oldadd.cfg fail"       # negative control: the History add without the carry rule
+  "nohist rotation NoHistory X_nohist_nocarry.cfg fail"      # negative control: carry rule off
+  "nohist rotation NoHistory X_nohist_nofloor.cfg fail"      # negative control: boxing rule off
+  "nohist rotation NoHistory X_names_noroles.cfg fail"    # negative control: entries carry no roles secrets
+  "nohist rotation NoHistory X_race_noroles.cfg fail"     # negative control: a grant beside one without history and no rotation never reaches the newcomer without roles secrets
+  "nohist rotation NoHistory X_hostile.cfg pass"             # a hostile history-less writer rotating with any floor or listing
+  "nohist rotation NoHistory X_gone.cfg pass"
+  "nohist rotation NoHistory X_hostile_norotator.cfg fail"     # negative control: the carry rule blind to e's rotator
+  "nohist rotation NoHistory X_acc_nogfloor.cfg fail"     # negative control: a history-less admin grants history
+  "nohist rotation NoHistory X_cap_nocap.cfg fail"        # negative control: a floor above n
+  "nohist rotation NoHistory X_hostile2_all.cfg fail"        # accepted lockout: a hostile writer's low-floor epoch after the grant misses the newcomer
+  "nohist rotation NoHistory X_readd_fresh.cfg pass"      # a re-added member's new node opens what it read before its removal
+  "nohist rotation NoHistory X_readd_fresh_noreadd.cfg fail" # negative control: the re-add boxes m only at the grant
+  "nohist rotation NoHistory X_two_strict.cfg fail"       # accepted: two history-less adds at once each read content beside the other's
   "finalize rotation Finalize F_named_bogus.cfg pass" # notes/timed-ends.md
   "finalize rotation Finalize F_old_seed3.cfg fail"   # negative control: a name met by its commit alone
   "cover rotation Cover C_drop.cfg pass"         # notes/keys-establishment.md (Coverage)
@@ -301,7 +301,7 @@ instances=(
   "freeze freeze Freeze E_refreeze.cfg fail:HeldNoWriter"    # negative control: a grant boxes a derivation no frozen keyset names without writing one
   "rotboxed rotboxed RotBoxed S_box.cfg pass"                # what makes a derived role boxed: a box or a rotation, whatever became of its grant
   "rotboxed rotboxed RotBoxed E_rot.cfg fail:Gone"           # negative control: a rotation alone; a void freeze leaves its grantee the derived epoch
-  "rotboxed rotboxed RotBoxed E_grant.cfg fail:Gone"         # negative control: a grant alone; a void cut's grantee keeps the cut
+  "rotboxed rotboxed RotBoxed E_grant.cfg fail:Gone"         # negative control: a grant alone; a void grant without history leaves its grantee its epoch
   "converge converge Converge CV_flip.cfg pass"            # re-judgement over standing offers (notes/convergence-design.md): a validity flip, a let-go voider fetched back
   "converge converge Converge CV_cover.cfg pass"           # ... a cover that stops covering (a purged replacer): fetched back from a holder
   "converge converge Converge CVC_declined.cfg fail:temporal" # today: no row for an entry declined on arrival, never fetched once valid
@@ -471,7 +471,7 @@ for line in "${instances[@]}"; do
   [ "$m" = "$module" ] && dir=$d tla=$t
 done
 if [ -z "$dir" ]; then
-  echo "usage: $0 sync|sides|rotation|reseal|joint|jointrule|depth0|lockout|cut|finalize|cover|tail|withdrawn|leftout|forkrot|forkdepth|forkseed|forkstore|forkwalk|forkgrant|planted|firekey|kemkeys|entry|derive|depjoint|depcarry|steps|heads|converge|incarnation|routes|netstream|netshared|netopen|netmember|nethold|netkeep [cfg...]" >&2
+  echo "usage: $0 sync|sides|rotation|reseal|joint|jointrule|depth0|lockout|nohist|finalize|cover|tail|withdrawn|leftout|forkrot|forkdepth|forkseed|forkstore|forkwalk|forkgrant|planted|firekey|kemkeys|entry|derive|depjoint|depcarry|steps|heads|converge|incarnation|routes|netstream|netshared|netopen|netmember|nethold|netkeep [cfg...]" >&2
   exit 2
 fi
 

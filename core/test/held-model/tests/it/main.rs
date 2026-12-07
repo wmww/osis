@@ -4,7 +4,7 @@ mod reconcile;
 mod spec_addresses;
 mod spec_strong_tree;
 mod spec_connlived;
-mod spec_copy_cut;
+mod spec_excerpt;
 mod spec_commits;
 mod spec_fetch;
 mod spec_freed;

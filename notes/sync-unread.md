@@ -3,7 +3,7 @@
 
 Spec: spec/sync-judgement.md §6, spec/sync-set.md §3, spec/sync-opens.md §4, spec/sync.md §3, spec/sync-store.md §2 What a sync holder learns. Model: core/test/tla/net/NetKeep.tla.
 
-**Principle:** a node keeping S unread holds S's sync secrets, S's role entries and S's head (its engine's judgement of those role entries), nothing else of what S carries; it keeps S while a held secret derives a head sync key.
+**Principle:** a node keeping S unread holds S's sync secrets, S's role entries and S's head (its engine's judgement of their role parts), nothing else of what S carries; it keeps S while a held secret derives a head sync key.
 
 ## The rule (`unread::judge`)
 - **Keep** while a held sync secret derives a head sync key. Credentials: every held secret's key and proof (the head's first), the head's deposit keys and claim keys. Every eligible secret, not the newest alone: a box at a self-made epoch would otherwise hide the grant's key.

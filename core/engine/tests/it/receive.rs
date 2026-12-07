@@ -103,7 +103,7 @@ fn pending_until_created() {
     for p in &pks[c + 1..pks.len() - 1] {
         lp.deliver(1, p).unwrap();
     }
-    // the grant's signal, then the creation
+    // the grant told, then the creation
     lp.hold_tells(false);
     lp.deliver(1, &pks[c]).unwrap();
     assert!(lp.peers[1].engine.pending().is_empty());
@@ -446,7 +446,7 @@ fn role_commits_before_their_creation_pend_then_apply() {
     }
     assert_eq!(lp.peers[2].engine.pending().len(), roles.len(), "each kept pending");
     lp.peers[2].receive(&pks[c].bytes, pks[c].blobs.clone()).unwrap();
-    // the grant's signal: 2 follows t
+    // told of the grant: 2 follows t
     lp.tell_unless_held(2).unwrap();
     let e = &mut lp.peers[2].engine;
     assert!(e.pending().is_empty(), "{:?}", e.pending());

@@ -7,7 +7,7 @@
 pub mod addresses;
 pub mod strong_tree;
 pub mod connlived;
-pub mod copy_cut;
+pub mod excerpt;
 pub mod edits;
 pub mod evidence;
 pub mod fetch;

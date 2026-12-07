@@ -528,6 +528,14 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
     "secret actor": r"(?i)\bsecret[ _-]actors?\b|\bunit'?s actor\b|\(actor, (role|epoch|walk|holder)\b",
     "proven actor": r"(?i)\bprov(en|ed|ing) (an? |no )?actors?\b",
     "ActorEpochs": r"ActorEpochs|held_actors|forget_actor\b|MAX_READING_ACTORS|\bby_actor\b|\bactor_(run|role)\b|per_unit::actors|\b(drop|boxed)_actors\b",
+    # a thing on a path, or a thing whose secrets are meant (notes/terms.md, Actor, Path)
+    "path actor": r"(?i)\b(through|via) (an? |another |the |its )?(ungranted |foreign )?actors?\b|\bforeign[ _-]actors?\b|\breading[ _-]only[ _-]actors?\b",
+    "actor chain": r"(?i)\bactor[ _-]?chains?\b",
+    # a grant without history (spec/keys.md §8) and a copy's excerpt (spec/sync-judgement.md §2
+    # Copies); "cut" keeps its validity sense (spec/validity.md §2.1)
+    "cut grant": r"\btests_cut\b|\bCut(To|Granted|Of)\b|\bCut\.tla\b|OSIS_CUT_|\bX_cut|\bcopy_cut\b|\bcut[ _-]cop(y|ies)\b|\bwalk'?s cut\b|\bcut to keys\b",
+    # a thing's role-class data is its role parts; a role entry is a store's (spec/sync-store.md §6)
+    "role entry data": r"(?i)\brole[ _-]entr(y|ies) (alone )?(gives?|giving|standing|deciding)\b|\bminted with its role entr",
     # keys through holding (notes/keys-holders.md) and steps under the tid (spec/sync-store.md §2)
     "contact card": r"(?i)\bcontact[ _-]?cards?\b",
     "externally grantable": r"(?i)\bexternally[ _-]grantable\b",
@@ -549,7 +557,7 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
 }.items()}
 # Files a DEAD_WORDS word stays in until the change its row in issues/deprecated-terms.md (Still in the
 # repo) names lands.
-DEAD_WORDS_OK = {"grant signal": ("notes/dogfood.md",)}
+DEAD_WORDS_OK = {"grant signal": ("notes/dogfood.md",), "actor chain": ("issues/vision-inconsistencies.md",)}
 # Tess's files (CLAUDE.md, Ownership): agents never edit them, so no word check reads them.
 HUMAN_OWNED = ("README.md", "CLAUDE.md", "AGENTS.md", "vision/")
 

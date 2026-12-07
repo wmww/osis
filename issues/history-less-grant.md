@@ -12,7 +12,7 @@ A newcomer N granted on G without history must read every thing G holds a role o
 3. **The rotation** staleness forces is then a rotation without history on T whenever it seals such a keyset; G's earlier keysets keep their boxes at T's earlier epochs, so G's members with history still read T's past.
 4. **Transitive**: T's rotation gives T a history-less keyset, so each thing T holds a role on rotates likewise.
 - Cost to settle in the model: each such rotation is without history (a snapshot per aspect of T per history-less join on G), and each leaves a dropped epoch on T, so a later grant with history writes one box per such rotation.
-- Before building: extend Cut.tla with one holder (keysets, staleness rotation, a forged flag) and check NoPast for N on T, PriorKeep for G's members with history.
+- Before building: extend NoHistory.tla with one holder (keysets, staleness rotation, a forged flag) and check NoPast for N on T, PriorKeep for G's members with history.
 
 ## Engine
 - **Certificate copies before the grant**: a newcomer judges a write from before the grant by the evidence S carries, but a certificate copy of a role commit on a thing outside S's unit is wrapped under the read epoch it was logged at (`Engine::wrap_secret`), so the newcomer opens none from before its grant (hidden in tests where the author is a contact). Fix: certificate copies under the roles secret too (check that a copy carries nothing a newcomer must not read), or log again what a newcomer lacks. The same for the `roles.0` copies a keyset's carried lowerings bring.

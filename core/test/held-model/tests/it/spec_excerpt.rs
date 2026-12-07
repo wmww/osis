@@ -1,8 +1,8 @@
-//! Certificate copies excerpted per unit (held_model::copy_cut; spec/sync-judgement.md §2 Copies): a
+//! Certificate copies excerpted per unit (held_model::excerpt; spec/sync-judgement.md §2 Copies): a
 //! reader of S holding S's excerpt of each copy judges everything it reads or does exactly as with
 //! whole copies; each clause of the excerpt is needed (a control without it judges otherwise).
 //! Findings: issues/account-evidence-per-unit.md.
-use held_model::copy_cut::*;
+use held_model::excerpt::*;
 
 const SEEDS: u64 = 3000;
 
@@ -32,7 +32,7 @@ fn failures(rule: Rule) -> Vec<(u64, &'static str)> {
 }
 
 #[test]
-fn a_cut_copy_judges_as_the_whole_copy() {
+fn an_excerpted_copy_judges_as_the_whole_copy() {
     let fails = failures(Rule::Spec);
     assert!(fails.is_empty(), "{} of {SEEDS} worlds read otherwise, first {:?}", fails.len(), fails.first());
     // the excerpt leaves every box out, and what it keeps decides something

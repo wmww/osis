@@ -440,7 +440,7 @@ fn commit_form_order() {
 // spec/wire.md §4, spec/sync-judgement.md §2 Evidence of a unit: every write is attributable and verifiable. A node cannot
 // sign a write claiming a thing whose write secret it does not hold.
 #[test]
-fn foreign_actor_claim_refused() {
+fn a_write_through_a_thing_not_acted_for_is_refused() {
     let mut lp = net(3, 0);
     lp.sync_all().unwrap();
     let t = new_thing(&mut lp, 0);
@@ -465,7 +465,7 @@ fn forge_acting(lp: &mut LocalPeer, d: Tid, acts_for: Tid, v: &str) -> Vec<u8> {
 // of its path, so receivers cannot judge it; it pends and never reads as Carol's. The same write
 // stated as Bob himself is valid.
 #[test]
-fn a_write_stated_through_an_ungranted_actor_pends() {
+fn a_write_stated_through_an_ungranted_thing_pends() {
     let (mut lp, d, b, c) = setup();
     lp.advance(1_000);
     let forged = forge_acting(&mut lp, d, c, "as carol");
@@ -4533,7 +4533,7 @@ fn a_reader_holding_only_later_epochs_opens_the_path_from_its_section() {
 // secret of O): she needs O's destruction and takes it as the header-only copy carries it (no
 // part, O's path key alone), judging O destroyed.
 #[test]
-fn a_destruction_beside_a_write_through_another_actor_reaches_a_dependents_holder() {
+fn a_destruction_beside_a_write_through_another_thing_reaches_a_dependents_holder() {
     let (mut lp, _, d, _) = two_paths_world();
     let me = lp.peers[1].engine.tid();
     let o = crate::flows::actor_of(&mut lp, 1, me);

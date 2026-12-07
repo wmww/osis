@@ -1741,15 +1741,13 @@ fn every_order_of_a_commit_its_record_and_its_minting_ends_alike() {
     }
 }
 
-// interim (notes/representation.md Build order), was (The local part's log; First entry): a signal then a reference. Peer 0
+// interim (notes/representation.md Build order), was (The local part's log; First entry): a grant then a reference. Peer 0
 // makes T and grants peer 1's node thing read; peer 1 holds T's stub by the grant, then its node
 // root strongs T: the local part carries T, logged there while the grant gave T's role entries.
-// Time passes (past the role keep): T stays held,
-// the log carrying it, and stays so across a restart (held-model
-// `entry_a_signal_then_a_reference_outlives_the_signal`). Fails with the log kept nowhere: T
-// leaves with the signal.
+// Time passes (past the role keep): T stays held, the log carrying it, and stays so across a
+// restart. Fails with the log kept nowhere.
 #[test]
-fn a_signal_then_a_reference_outlives_the_signal() {
+fn a_grant_then_a_reference_outlives_the_role_keep() {
     let mut lp = LocalPeer::fresh(2, crate::common::T0);
     lp.sync_all().unwrap();
     let me = lp.peers[0].engine.tid();
@@ -1761,14 +1759,14 @@ fn a_signal_then_a_reference_outlives_the_signal() {
     let who = lp.peers[1].engine.tid();
     lp.peers[0].engine.grant(&t, &who, &crate::common::grant(osis_base::Role::Read)).unwrap();
     lp.sync_all().unwrap();
-    assert!(!lp.peers[1].engine.closure_holds(&t), "the signal alone: a stub");
+    assert!(!lp.peers[1].engine.closure_holds(&t), "the grant alone: a stub");
     lp.hold_at(1, t);
     lp.sync_all().unwrap();
-    assert!(lp.peers[1].engine.closure_holds(&t), "the signal and the reference: T");
+    assert!(lp.peers[1].engine.closure_holds(&t), "the grant and the reference: T");
     lp.advance(osis_base::format::ROLE_KEEP_MS + 3_600_000);
     lp.peers[1].tick().unwrap();
     lp.sync_all().unwrap();
-    assert!(lp.peers[1].engine.closure_holds(&t), "the signal gone: T held, logged");
+    assert!(lp.peers[1].engine.closure_holds(&t), "past the role keep: T held, logged");
     lp.peers[1].restart(7).unwrap();
     lp.peers[1].engine.check_closure();
     assert!(lp.peers[1].engine.closure_holds(&t), "and after a restart");

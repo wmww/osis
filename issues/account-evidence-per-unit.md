@@ -1,5 +1,5 @@
 # What an account's nodes add to every unit
-> Summary: Copies of certificates are excerpted per unit (spec/sync-judgement.md §2 Copies; notes/certificates.md The excerpt). Left: a held copy holding more than S's excerpt stays (storage and exposure); a rotation boxing thousands of holders is unchecked against `MAX_BLOB`; a removal's box records add about 526 B a node to every unit; the engine is not checked against held-model `copy_cut`'s hand worlds.
+> Summary: Copies of certificates are excerpted per unit (spec/sync-judgement.md §2 Copies; notes/certificates.md The excerpt). Left: a held copy holding more than S's excerpt stays (storage and exposure); a rotation boxing thousands of holders is unchecked against `MAX_BLOB`; a removal's box records add about 526 B a node to every unit; the engine is not checked against held-model `excerpt`'s hand worlds.
 > Priority: normal
 > Tags: engine, perm, keys, performance
 
@@ -15,4 +15,4 @@ After a removal each unit carries the removal's rotation excerpted to `keys.0`, 
 
 ## Other gaps
 - **Large rotations**: a rotation's `secrets.0` is one delta, which pages as any (spec/crdt.md §8); no test checks one boxing thousands of holders fits `MAX_BLOB`.
-- **Models**: the engine against held-model `copy_cut`'s hand worlds: not ported.
+- **Models**: the engine against held-model `excerpt`'s hand worlds: not ported.

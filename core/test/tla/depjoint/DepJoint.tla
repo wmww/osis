@@ -16,7 +16,7 @@
 \*   x   direct reader of D; m1 or admin h may grant it write, remove it;
 \*       it may leave by itself (no rotation)
 \* Admin h may lower the record grant to LowerTo (0 none, 1 read).
-\* Acting nodes m1, h; the store s keeps D's bag and reads M's role entries
+\* Acting nodes m1, h; the store s keeps D's bag and reads M's role parts
 \* (it computes derived write keys from M's keyset). Delivery is causal.
 \* Crypto as access over every box ever written (as EpochDerive): a party
 \* derives every salt at every epoch of M it holds; a random epoch sealed to M

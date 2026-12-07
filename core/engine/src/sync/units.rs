@@ -96,19 +96,19 @@ impl Journaled for Tree {
 }
 
 /// The grants a tree follows: the held vertices' out-lists, a grant on a vertex of a thing of
-/// `cut` leading nowhere.
+/// `away` leading nowhere.
 #[derive(Clone, Copy)]
 struct Grants<'a> {
     out: &'a JSetMap<Vx, Vx>,
     inn: &'a JSetMap<Vx, Vx>,
-    cut: Option<&'a JSet<Tid>>,
+    away: Option<&'a JSet<Tid>>,
     root: Vx,
 }
 
 impl Grants<'_> {
     /// Whether a grant on `v` leads to it.
     fn admits(&self, v: &Vx) -> bool {
-        *v == self.root || self.cut.is_none_or(|c| !c.contains(&v.1))
+        *v == self.root || self.away.is_none_or(|c| !c.contains(&v.1))
     }
 }
 
@@ -119,7 +119,7 @@ impl Grants<'_> {
 pub struct Closure {
     /// The node closure's tree.
     tree: Tree,
-    /// The sync set's tree (`settle_synced`): what the walk reaches through no thing of `cut`.
+    /// The sync set's tree (`settle_synced`): what the walk reaches through no thing of `away`.
     synced: Tree,
     /// Each held vertex's out-list as last settled.
     out: JSetMap<Vx, Vx>,
@@ -150,7 +150,7 @@ pub struct Closure {
     left: JMap<Tid, Class>,
     /// The things sourced at another node whose paths the sync set's walk takes not
     /// (`Engine::set_sourced`, spec/sync-set.md §4).
-    cut: JSet<Tid>,
+    away: JSet<Tid>,
     /// Per out-list grant (vertex, given vertex), the targets of the vertex's references giving it
     /// (`given_by`): several references may give one vertex (a record chain's stub by several
     /// things whose record chains pass through it), which goes with the last of them.
@@ -220,12 +220,12 @@ impl Journaled for Closure {
         self.class.commit();
         self.read.commit();
         self.left.commit();
-        self.cut.commit();
+        self.away.commit();
         self.by.commit();
         self.gave.commit();
     }
     fn mark(&mut self) -> Self::Mark {
-        (self.tree.mark(), self.synced.mark(), [self.out.mark(), self.inn.mark(), self.moved.mark(), self.rows.mark(), self.class.mark(), self.left.mark(), self.cut.mark(), self.unknown.mark(), self.targeted.mark(), self.by.mark(), self.gave.mark(), self.read.mark(), self.wanted_holders.mark()])
+        (self.tree.mark(), self.synced.mark(), [self.out.mark(), self.inn.mark(), self.moved.mark(), self.rows.mark(), self.class.mark(), self.left.mark(), self.away.mark(), self.unknown.mark(), self.targeted.mark(), self.by.mark(), self.gave.mark(), self.read.mark(), self.wanted_holders.mark()])
     }
     fn rollback_to(&mut self, (t, s, m): Self::Mark) {
         self.tree.rollback_to(t);
@@ -236,7 +236,7 @@ impl Journaled for Closure {
         self.rows.rollback_to(m[3]);
         self.class.rollback_to(m[4]);
         self.left.rollback_to(m[5]);
-        self.cut.rollback_to(m[6]);
+        self.away.rollback_to(m[6]);
         self.unknown.rollback_to(m[7]);
         self.targeted.rollback_to(m[8]);
         self.by.rollback_to(m[9]);
@@ -250,7 +250,7 @@ impl Journaled for Closure {
         self.class.name("index: closure class");
         self.read.name("index: closure read");
         self.left.name("index: closure left");
-        self.cut.name("index: closure cut");
+        self.away.name("index: closure sourced away");
         self.targeted.name("index: closure targeted");
         self.unknown.name("index: closure unknown");
     }
@@ -422,7 +422,7 @@ impl Grow for GrowSynced<'_> {
     }
     fn out(&mut self, x: Vx) -> Result<Vec<Vx>> {
         let cl = &*self.0;
-        let g = Grants { out: &cl.out, inn: &cl.inn, cut: Some(&cl.cut), root: self.1 };
+        let g = Grants { out: &cl.out, inn: &cl.inn, away: Some(&cl.away), root: self.1 };
         let out: Vec<Vx> = cl.out.get(&x).into_iter().flatten().filter(|y| g.admits(y)).copied().collect();
         osis_base::costs::count("closure: synced grants", out.len() as u64);
         Ok(out)
@@ -597,8 +597,8 @@ impl Closure {
     }
 
     /// The things the sync set's walk takes no path through.
-    pub(crate) fn cut(&self) -> &JSet<Tid> {
-        &self.cut
+    pub(crate) fn away(&self) -> &JSet<Tid> {
+        &self.away
     }
 
     /// The things that left and are not released yet, each with the class it left at (a stamped
@@ -731,7 +731,7 @@ impl Closure {
     /// The node closure's tree grant on `w` went (`Tree::detach`); the vertices dropped, each
     /// with the class it was held at.
     fn detach(&mut self, rv: Vx, w: Vx) -> Vec<(Vx, Class)> {
-        let g = Grants { out: &self.out, inn: &self.inn, cut: None, root: rv };
+        let g = Grants { out: &self.out, inn: &self.inn, away: None, root: rv };
         let rest = self.tree.detach(g, w);
         rest.into_iter().map(|x| (x, self.dropped(x))).collect()
     }
@@ -746,35 +746,35 @@ impl Closure {
         }
         for (v, w) in &moved {
             if self.synced.parent.get(w) == Some(v) && !self.out.get(v).is_some_and(|o| o.contains(w)) {
-                let g = Grants { out: &self.out, inn: &self.inn, cut: Some(&self.cut), root: rv };
+                let g = Grants { out: &self.out, inn: &self.inn, away: Some(&self.away), root: rv };
                 self.synced.detach(g, *w);
             }
         }
         if self.tree.is_held(&rv) && !self.synced.is_held(&rv) {
             self.synced.hold(rv, None);
         }
-        let g = Grants { out: &self.out, inn: &self.inn, cut: Some(&self.cut), root: rv };
+        let g = Grants { out: &self.out, inn: &self.inn, away: Some(&self.away), root: rv };
         let fresh: Vec<(Vx, Vx)> = moved.into_iter().filter(|(v, w)| self.synced.is_held(v) && !self.synced.is_held(w) && g.admits(w) && self.out.get(v).is_some_and(|o| o.contains(w))).map(|(v, w)| (w, v)).collect();
         spread(&mut GrowSynced(self, rv), fresh)
     }
 
     /// Sets the things the sync set's walk takes no path through (spec/sync-set.md §4 Sourced
-    /// away), between transactions: each thing cut detaches its vertices from the sync set's tree
-    /// (work in proportion to what is below it), each uncut one spreads from its held referrers.
-    pub(crate) fn set_cut(&mut self, root: Option<Tid>, cut: BTreeSet<Tid>) -> Result<()> {
-        let gone: Vec<Tid> = self.cut.iter().filter(|t| !cut.contains(*t)).copied().collect();
-        let new: Vec<Tid> = cut.iter().filter(|t| !self.cut.contains(*t)).copied().collect();
+    /// away), between transactions: each thing sourced away detaches its vertices from the sync set's tree
+    /// (work in proportion to what is below it), each one back spreads from its held referrers.
+    pub(crate) fn set_away(&mut self, root: Option<Tid>, away: BTreeSet<Tid>) -> Result<()> {
+        let gone: Vec<Tid> = self.away.iter().filter(|t| !away.contains(*t)).copied().collect();
+        let new: Vec<Tid> = away.iter().filter(|t| !self.away.contains(*t)).copied().collect();
         for t in &gone {
-            self.cut.remove(t);
+            self.away.remove(t);
         }
-        self.cut.extend(new.iter().copied());
+        self.away.extend(new.iter().copied());
         let Some(root) = root else { return Ok(()) };
         let rv = (Kind::Reach, root);
         for t in &new {
             for c in self.synced.held.get(t).cloned().unwrap_or_default() {
                 let w = (c, *t);
                 if w != rv && self.synced.is_held(&w) {
-                    let g = Grants { out: &self.out, inn: &self.inn, cut: Some(&self.cut), root: rv };
+                    let g = Grants { out: &self.out, inn: &self.inn, away: Some(&self.away), root: rv };
                     self.synced.detach(g, w);
                 }
             }
@@ -1386,17 +1386,17 @@ pub fn strongs_in(v: &osis_base::Value, out: &mut BTreeSet<Tid>) {
 
 /// Debug: the node closure as followed equals one walked afresh from the node root by
 /// `class_of` and `given_by` over every reference, and so does the sync set's tree, walked so
-/// with every grant on a thing of the cut leading nowhere; each tree hangs every held vertex
+/// with every grant on a thing sourced away leading nowhere; each tree hangs every held vertex
 /// from a held referrer (`Engine::check_index`, `Engine::check_closure`).
 pub(crate) fn check_whole(tx: &mut Tx<'_>) -> Result<()> {
     let Some(root) = tx.core.node_root else { return Ok(()) };
     let rv = (Kind::Reach, root);
-    let cut: BTreeSet<Tid> = tx.core.ix.closure.cut.iter().copied().collect();
+    let away: BTreeSet<Tid> = tx.core.ix.closure.away.iter().copied().collect();
     for v in tx.core.ix.closure.vertices().into_iter().filter(|v| v.0 == Kind::Reach) {
         let c = class_of(tx.core, &v.1);
         assert_eq!(tx.core.ix.closure.class.get(&v.1), Some(&c), "the class of {} differs from one judged afresh", v.1);
     }
-    for (name, cut) in [("the node closure", None), ("the sync set's walk", Some(&cut))] {
+    for (name, away) in [("the node closure", None), ("the sync set's walk", Some(&away))] {
         let mut seen = BTreeSet::from([rv]);
         let mut stack = vec![rv];
         while let Some(v) = stack.pop() {
@@ -1406,14 +1406,14 @@ pub(crate) fn check_whole(tx: &mut Tx<'_>) -> Result<()> {
             }
             for (y, strong) in refs {
                 for w in given_by(tx.core, v, y, strong) {
-                    if cut.is_none_or(|c| !c.contains(&w.1)) && seen.insert(w) {
+                    if away.is_none_or(|c| !c.contains(&w.1)) && seen.insert(w) {
                         stack.push(w);
                     }
                 }
             }
         }
         let cl = &tx.core.ix.closure;
-        let tree = if cut.is_some() { &cl.synced } else { &cl.tree };
+        let tree = if away.is_some() { &cl.synced } else { &cl.tree };
         let held: BTreeSet<Vx> = tree.vx.iter().copied().collect();
         assert_eq!(held, seen, "{name} differs from one walked afresh");
         for v in &held {

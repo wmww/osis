@@ -24,7 +24,7 @@ Who may see A's grant writes on hop (N, A) is the readers of every thing a body 
 - **Outsiders judge by order**: a reader outside A holds A's keysets and none of its boxes, so judges A's epochs by keyset lists and order (notes/keys-holders.md, Foreign keysets).
 - **Two excerpts in thing units, one blob per distinct set of parts**: the walk's excerpt under a sync roles secret, S's excerpt where it holds more under a read one. One copy of both under sync would hand stores parts only readers read. A kept unit carries S's excerpt alone, only where it holds more than the thing unit's walk's excerpt: its keepers follow the thing unit as a stub (notes/stubs.md; if that rule ever goes, the bag needs its walk's excerpt back).
 - Rejected: a subject's role entries as its own stub unit readable by those who need them (A's admins would box to every reader below A: the transitive verify role); under a key derived from its tid (anyone knowing A's tid reads A's whole role history, and tids travel in references); one excerpt for every unit (a `keys.0` part's box records name A's holders, shown to units meeting A only deeper); one copy per part (a header per part, about 290 B more per grant); a transitive "verify" role (outside collaborators learn full rosters; every rotation re-wraps to everyone below); per-commit certificate chains (hundreds of bytes per commit).
-- Model: held-model `copy_cut` (whole copies and the excerpt agree on 3000 worlds; control: no evidence for a `keys.0` part).
+- Model: held-model `excerpt` (whole copies and the excerpt agree on 3000 worlds; control: no evidence for a `keys.0` part).
 - **Kept unread**: `Core::unread(X)` is the one derivation of what a node keeping X unread holds, from its applied role commits' sync secrets, kept only where X's head bears the sync key; X's record alone is no such word.
 
 ## Kept while needed (spec/history.md §12; `retention/needed.rs`)
@@ -40,7 +40,7 @@ Certificates a node took (records, `keys.0` commits, rotations) stay while a hel
 - A thing minted with an account carries 4 copies with one writing node, 42 with 21 (notes/thing-cost.md). Per-unit entries for writers' paths grow as writing nodes × things; the lever is the store's entry layout (about 190 B of each row is bookkeeping), not evidence.
 
 ## Cost findings
-- **Record chain** (issues/actor-chain-depth-cost.md): a commit on an actor at depth d needs the d records of its descent, each bringing its witness as a header-only copy: at d = 64 about 5 KB of records and 64 entries per unit, O(d²) over a chain's sync. Lever, not designed: carry each record's witness header in the record blob.
+- **Record chain** (issues/record-chain-depth-cost.md): a commit on an actor at depth d needs the d records of its descent, each bringing its witness as a header-only copy: at d = 64 about 5 KB of records and 64 entries per unit, O(d²) over a chain's sync. Lever, not designed: carry each record's witness header in the record blob.
 
 ## Privacy
 - A keeper learns no structure beyond T's role-entry evidence and holders' key records; it never needs closure things' addresses, which is why the bag keeps copies of its own.

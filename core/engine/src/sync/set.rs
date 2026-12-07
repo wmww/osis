@@ -63,11 +63,11 @@ impl Engine {
 
     /// Sets the sync units the handle reads and writes at another node (spec/sync-set.md §4):
     /// `elsewhere`, of which those also in `moving_back` (moving back, catching up) sync here; the
-    /// others `sync_things` walks no path through, the node root aside: it is never cut. A
+    /// others `sync_things` walks no path through, the node root aside: it is never away. A
     /// client of this node reads nothing of any of them (`readable_by`). Between transactions.
     pub fn set_sourced(&mut self, elsewhere: BTreeSet<Tid>, moving_back: &BTreeSet<Tid>) -> Result<()> {
-        let cut: BTreeSet<Tid> = elsewhere.difference(moving_back).filter(|g| Some(**g) != self.core.node_root).copied().collect();
-        self.core.ix.closure.set_cut(self.core.node_root, cut)?;
+        let away: BTreeSet<Tid> = elsewhere.difference(moving_back).filter(|g| Some(**g) != self.core.node_root).copied().collect();
+        self.core.ix.closure.set_away(self.core.node_root, away)?;
         self.core.sourced_elsewhere = elsewhere;
         Ok(())
     }

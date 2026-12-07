@@ -29,7 +29,7 @@ Coarse reruns:
 With units and things:
 - issues/many-units-cost.md: work per unit held at a reconnect or first sync.
 - issues/many-things-cost.md: making one thing follows the account's whole certificate; a 2000-thing test runs by hand.
-- issues/actor-chain-depth-cost.md: a chain of d actors costs d³ to sync.
+- issues/record-chain-depth-cost.md: a chain of d actors costs d³ to sync.
 - issues/attach-pulls-unit-anew.md: an attach costs the size of what it joins.
 
 Whole loads:

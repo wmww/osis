@@ -3660,8 +3660,8 @@ impl Engine {
             fresh.unchecked_states = std::mem::take(&mut self.core.unchecked_states);
             fresh.unchecked_rows.extend(std::mem::take(&mut self.core.unchecked_rows));
         }
-        // and so is what the sync set's walk takes no path through: the fresh closure is built cut
-        fresh.ix.closure.set_cut(None, self.core.ix.closure.cut().iter().copied().collect())?;
+        // and so is what the sync set's walk takes no path through: the fresh closure is built with the same things away
+        fresh.ix.closure.set_away(None, self.core.ix.closure.away().iter().copied().collect())?;
         self.core = fresh;
         let r = {
             let txn = self.store.transaction(&mut self.store_rng)?;

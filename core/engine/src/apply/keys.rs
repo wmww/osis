@@ -1797,7 +1797,7 @@ fn refused_boxes_read_when_a_grant_applies() {
     // takes its reading-only candidates; a thing they were the only secrets of is handed to
     // the lost-access trigger, which forgets it.
     #[test]
-    fn applied_commit_hands_reading_only_actor_to_lost_trigger() {
+    fn applied_commit_hands_reading_only_thing_to_lost_trigger() {
         let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
         let (x, c) = (Tid::from_bytes([9; 15]), CommitId([9; 32]));
         lp.peers[0].engine.index_poked = true;
@@ -1881,7 +1881,7 @@ fn refused_boxes_read_when_a_grant_applies() {
         let before = ids(&lp);
         lp.peers[o].engine.grant(&h, &tids[n], &grant(Role::Read)).unwrap();
         let on_h: Vec<CommitId> = ids(&lp).difference(&before).copied().collect();
-        // the grant on H tells N by its signal (interim (notes/representation.md Build order): was First entry)
+        // N is told of the grant on H, as a grantee is handed a locator
         lp.hold_tells(false);
         lp.tell_unless_held(n).unwrap();
         send(&mut lp, o, n, &on_h_first);
@@ -1941,7 +1941,7 @@ fn refused_boxes_read_when_a_grant_applies() {
         let before = ids(&lp);
         lp.peers[o].engine.grant(&h, &tids[n], &grant(Role::Read)).unwrap();
         let on_h: Vec<CommitId> = ids(&lp).difference(&before).copied().collect();
-        // the grant on H tells N by its signal (interim (notes/representation.md Build order): was First entry)
+        // N is told of the grant on H, as a grantee is handed a locator
         lp.hold_tells(false);
         lp.tell_unless_held(n).unwrap();
         send(&mut lp, o, n, &on_h_first);

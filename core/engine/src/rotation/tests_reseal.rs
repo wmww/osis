@@ -648,7 +648,7 @@ fn copy_opening_of_a_pending_write_survives_a_restart() {
 // copy's opening keeps e0's floor, so P's fresh encryption of w0, given the copy or A's own
 // entry, goes under no epoch N opens, and N reads nothing of it.
 #[test]
-fn copy_read_below_a_cut_keeps_its_floor() {
+fn copy_read_below_a_grant_without_history_keeps_its_floor() {
     let mut lp = super::tests::synced(3);
     let tids: Vec<Tid> = (0..3).map(|i| lp.peers[i].engine.tid()).collect();
     let (a, p, n) = (0, 1, 2);

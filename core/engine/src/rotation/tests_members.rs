@@ -1332,7 +1332,7 @@ fn departure_from_an_unread_holder_is_judged_by_order() {
 // keyset E opens, so R rotates G leaving A out and E opens nothing R writes under G; once a1
 // moves A onto M's new keyset, R seals A again.
 #[test]
-fn box_walk_passes_actors_the_node_may_not_rotate() {
+fn box_walk_passes_holders_the_node_may_not_rotate() {
     let mut lp = synced(4);
     let [r, _, _, e] = std::array::from_fn(|i| lp.peers[i].engine.tid());
     let g = sealable_actor(&mut lp, 0);

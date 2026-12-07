@@ -1,12 +1,12 @@
---------------------------------- MODULE Cut ---------------------------------
+------------------------------ MODULE NoHistory ------------------------------
 (* Grants without history (notes/history-less-grant.md): such a grant is a  *)
 (* read rotation at the grant whose history box carries no earlier         *)
 (* secret. One thing, one key role. Admins rotate, grant, re-seal, remove    *)
 (* and rotate where a current epoch's floor is below a holder's (Merge);    *)
-(* readers only add history. CutTo are                                       *)
+(* readers only add history. NoHistTo are                                    *)
 (* granted without history (m: removed, then re-added without history),     *)
-(* HistTo with history (one in CutTo too: showing history later).           *)
-(* The rule (Rule = "cut"): each history entry at e writes a floor; a node   *)
+(* HistTo with history (one in NoHistTo too: showing history later).        *)
+(* The rule (Rule = "full"): each history entry at e writes a floor; a node  *)
 (* reads e's floor as the greatest the entries at e it opens write, at most *)
 (* e's n (only a holder of e's secret writes one); none opened: unknown (0  *)
 (* for boxing and Current, no carry into e). Such a grant's floor is its n; *)
@@ -50,17 +50,17 @@
 (* opens from the live state.                                               *)
 EXTENDS Naturals, FiniteSets
 
-CONSTANTS Rule, Roles, Admins, Readers, CutTo, HistTo, RemoveM, MaxRot, MaxMerge, MaxDue, MaxC,
+CONSTANTS Rule, Roles, Admins, Readers, NoHistTo, HistTo, RemoveM, MaxRot, MaxMerge, MaxDue, MaxC,
           Hostile, Accomp, MaxHostile, MaxHostileF, HiF
 
 M == "m"
 InitH == Admins \cup Readers \cup (IF RemoveM THEN {M} ELSE {})
-Parties == InitH \cup CutTo \cup HistTo
+Parties == InitH \cup NoHistTo \cup HistTo
 Honest == Parties \ (Hostile \cup Accomp)
 \* the rule, or one of its parts off that adds to the floor rules (the rest are older controls)
-RuleOn == Rule \in {"cut", "norotator", "nogfloor", "anyfloor", "nocap", "noreadd"}
+RuleOn == Rule \in {"full", "norotator", "nogfloor", "anyfloor", "nocap", "noreadd"}
 
-Base == [ep |-> FALSE, n |-> 0, floor |-> 0, cut |-> FALSE, by |-> "a", lists |-> {},
+Base == [ep |-> FALSE, n |-> 0, floor |-> 0, nohist |-> FALSE, by |-> "a", lists |-> {},
          ents |-> {}, boxes |-> {}, unbox |-> {}, names |-> {}, knows |-> {}, rm |-> "",
          gr |-> "", hist |-> FALSE, wraps |-> {}]
 \* an entry: <<epoch it is at, the secrets it carries, the floor it writes, the roles secrets it carries>>
@@ -102,8 +102,8 @@ Departed(v) == {x \in Parties : RmHeld(v, x)} \ Holders(v)
 GrantsOf(v, x) == {i \in held[v] : C[i].gr = x}
 \* a grant's floor: without history, its n; with history, its author's floor (one level: authors are granted
 \* without history or not at all)
-AuthFloor(v, y) == LET gs == GrantsOf(v, y) IN IF gs = {} THEN 0 ELSE Min({IF C[i].cut THEN C[i].n ELSE 0 : i \in gs})
-GFloor(v, i) == IF C[i].cut THEN C[i].n ELSE IF Rule = "nogfloor" THEN 0 ELSE AuthFloor(v, C[i].by)
+AuthFloor(v, y) == LET gs == GrantsOf(v, y) IN IF gs = {} THEN 0 ELSE Min({IF C[i].nohist THEN C[i].n ELSE 0 : i \in gs})
+GFloor(v, i) == IF C[i].nohist THEN C[i].n ELSE IF Rule = "nogfloor" THEN 0 ELSE AuthFloor(v, C[i].by)
 \* x's floor at v: its newest grant's (here the least: a party is granted without history once, and with
 \* history at most once, after)
 FloorOf(v, x) ==
@@ -168,16 +168,16 @@ Add(c) == LET id == Cardinality(Ids)
           IN /\ C' = [i \in Ids \cup {id} |-> IF i = id THEN c ELSE C[i]]
              /\ held' = [held EXCEPT ![c.by] = @ \cup {id}]
 
-\* a rotation by v listing ls, of n and floor fl; cut: a grant to gr without history; rm: a removal
-Rot(v, ls, n, fl, cut, gr, rm) ==
+\* a rotation by v listing ls, of n and floor fl; nh: a grant to gr without history; rm: a removal
+Rot(v, ls, n, fl, nh, gr, rm) ==
   LET id == Cardinality(Ids)
-      carry == IF cut THEN {} ELSE {f \in Mine(v) : CarryNew(v, f, fl, FloorOf(v, v))}
+      carry == IF nh THEN {} ELSE {f \in Mine(v) : CarryNew(v, f, fl, FloorOf(v, v))}
       hs == ((Holders(v) \ {rm}) \cup (IF gr = "" THEN {} ELSE {gr}))
       boxed == {x \in hs : x = gr \/ x = v \/ Allowed(v, x, fl)}
       names == {i \in held[v] : C[i].rm # ""}
       \* m's re-add: a box at each epoch its removal's rotation (held whole) listed that v opens
       readd == IF gr = M /\ Rule # "noreadd" THEN UNION {C[i].lists \cap Sec(v) : i \in {j \in held[v] : C[j].rm = M}} ELSE {}
-  IN [Base EXCEPT !.ep = TRUE, !.n = n, !.floor = fl, !.cut = cut, !.by = v, !.lists = ls,
+  IN [Base EXCEPT !.ep = TRUE, !.n = n, !.floor = fl, !.nohist = nh, !.by = v, !.lists = ls,
         !.ents = {<<id, carry, fl, RolesBelow(v, n)>>}, !.boxes = {<<x, id>> : x \in boxed} \cup {<<M, e>> : e \in readd},
         \* the boxes it holds at the epochs it carries
         !.unbox = UNION {{<<b[1], b[2], i>> : b \in {bb \in C[i].boxes : bb[2] \in carry}} : i \in held[v]},
@@ -186,16 +186,16 @@ Rot(v, ls, n, fl, cut, gr, rm) ==
         !.wraps = ls \cap Sec(v)]
 \* an honest rotation's floor: a grant without history's n; else the greatest floor among its rotator and the holders it
 \* boxes, at most n
-NewRot(v, cut, gr, rm) ==
+NewRot(v, nh, gr, rm) ==
   LET ls == Cur(v) \cup Unsup(v)
       n == Max({C[e].n : e \in ls}) + 1
       fl == Max({FloorOf(v, x) : x \in {v} \cup (Holders(v) \ {rm})})
-  IN Rot(v, ls, n, IF cut THEN n ELSE IF fl < n THEN fl ELSE n, cut, gr, rm)
+  IN Rot(v, ls, n, IF nh THEN n ELSE IF fl < n THEN fl ELSE n, nh, gr, rm)
 
 MayRotate(v) == v \in Admins /\ v \in Holders(v) /\ Sec(v) # {}
 Granted(x) == \E i \in Ids : C[i].gr = x
 HistGranted(x) == \E i \in Ids : C[i].gr = x /\ C[i].hist
-CutGranted(x) == \E i \in Ids : C[i].gr = x /\ C[i].cut
+NoHistGranted(x) == \E i \in Ids : C[i].gr = x /\ C[i].nohist
 
 \* ---- actions ----------------------------------------------------------------
 Rotate(v) == /\ MayRotate(v) /\ nrot < MaxRot
@@ -211,8 +211,8 @@ Merge(v) == /\ LowDue(v) /\ nmerge < MaxMerge
 DueRot(v) == /\ MayRotate(v) /\ Due(v) /\ ndue < MaxDue
              /\ Add(NewRot(v, FALSE, "", "")) /\ ndue' = ndue + 1 /\ UNCHANGED <<nrot, nmerge, nhostile, nhostilef>>
 \* a grant without history (m: its re-add, by a node holding its removal)
-CutGrant(v, x) ==
-  /\ MayRotate(v) /\ x \in CutTo /\ ~CutGranted(x)
+NoHistGrant(v, x) ==
+  /\ MayRotate(v) /\ x \in NoHistTo /\ ~NoHistGranted(x)
   /\ IF x = M THEN RmHeld(v, M) /\ M \notin Holders(v) ELSE x \notin Holders(v)
   /\ Add(NewRot(v, TRUE, x, "")) /\ UNCHANGED <<nrot, nmerge, ndue, nhostile, nhostilef>>
 \* a grant with history: boxes at the current epochs v holds (with their superset entries) and
@@ -221,7 +221,7 @@ CutGrant(v, x) ==
 HistGrant(v, x) ==
   /\ x \in HistTo /\ ~HistGranted(x)
   /\ IF x \in Accomp THEN v \in Hostile /\ v \in Holders(v) /\ Sec(v) # {} ELSE MayRotate(v)
-  /\ (x \in CutTo => GrHeld(v, x))
+  /\ (x \in NoHistTo => GrHeld(v, x))
   /\ LET cur == Cur(v) \cap Sec(v)
          at == cur \cup (IF RuleOn THEN Dropped(v) ELSE {})
      IN Add([Base EXCEPT !.by = v, !.gr = x, !.hist = TRUE, !.boxes = {<<x, e>> : e \in at},
@@ -283,7 +283,7 @@ Init == /\ C = [i \in {0} |-> E0]
         /\ nrot = 0 /\ nmerge = 0 /\ ndue = 0 /\ nhostile = 0 /\ nhostilef = 0
 
 Next == \/ \E v \in Admins : Rotate(v) \/ Merge(v) \/ DueRot(v) \/ Remove(v)
-                             \/ (\E x \in CutTo : CutGrant(v, x)) \/ (\E x \in HistTo : HistGrant(v, x))
+                             \/ (\E x \in NoHistTo : NoHistGrant(v, x)) \/ (\E x \in HistTo : HistGrant(v, x))
                              \/ (\E x \in Parties, e \in EIds : Reseal(v, x, e))
         \/ \E h \in Hostile : HostileRot(h) \/ HostileFloor(h) \/ \E x \in Accomp : HistGrant(h, x)
         \/ \E v \in Parties, e \in EIds : HistAdd(v, e)
@@ -300,7 +300,7 @@ AncC(S, k) == LET T == S \cup UNION {C[f].lists : f \in S} IN IF T = S \/ k = 0 
 \* the epochs in e's causal past (its rotator held them: it listed them or what superseded them)
 Anc(e) == AncC(C[e].lists, K)
 Desc(e) == {f \in EIds : e \in Anc(f)}
-CutOf(x) == CHOOSE i \in Ids : C[i].gr = x /\ C[i].cut
+NoHistOf(x) == CHOOSE i \in Ids : C[i].gr = x /\ C[i].nohist
 RmC == CHOOSE i \in Ids : C[i].rm = M
 HasRm == \E i \in Ids : C[i].rm = M
 \* what the hostile parties obtain (what they may hand anyone)
@@ -309,24 +309,24 @@ HKnow == UNION {Know(y) : y \in Hostile \cup Accomp}
 \* a holder granted without history (and never with) obtains no secret of an epoch in its grant's
 \* causal past, by any path: none at all for a hostile one and what it grants with history; for an
 \* honest one, none but what a hostile party holds (it may box anyone with that)
-NoPast == /\ \A x \in (CutTo \ InitH) : CutGranted(x) /\ ~HistGranted(x) =>
-               Know(x) \cap Anc(CutOf(x)) \subseteq (IF x \in Hostile THEN {} ELSE HKnow)
-          /\ \A h \in Hostile \cap CutTo : CutGranted(h) /\ ~HistGranted(h) =>
-               \A q \in Accomp : Know(q) \cap Anc(CutOf(h)) = {}
+NoPast == /\ \A x \in (NoHistTo \ InitH) : NoHistGranted(x) /\ ~HistGranted(x) =>
+               Know(x) \cap Anc(NoHistOf(x)) \subseteq (IF x \in Hostile THEN {} ELSE HKnow)
+          /\ \A h \in Hostile \cap NoHistTo : NoHistGranted(h) /\ ~HistGranted(h) =>
+               \A q \in Accomp : Know(q) \cap Anc(NoHistOf(h)) = {}
 \* what honest writes alone hand x: boxes and entries in honest parties' commits
 HonestIds == {i \in Ids : C[i].by \notin Hostile \cup Accomp}
 KnowHonest(x) == Close(BoxesIn(x, HonestIds), EntsIn(HonestIds), K)
 \* no honest box or entry hands a holder granted without history a secret of its grant's causal past,
 \* whatever floors hostile parties write (the invariant floors.rs states)
-HonestPast == \A x \in (CutTo \ InitH) : CutGranted(x) /\ ~HistGranted(x) => KnowHonest(x) \cap Anc(CutOf(x)) = {}
+HonestPast == \A x \in (NoHistTo \ InitH) : NoHistGranted(x) /\ ~HistGranted(x) => KnowHonest(x) \cap Anc(NoHistOf(x)) = {}
 \* m obtains no epoch made knowing its removal (the removal's own included), before its re-add (the
 \* re-add's causal past); a new node of m opens a subset (Fresh is within Know)
 NoAbsence == RemoveM /\ HasRm =>
-  Know(M) \cap ({RmC} \cup Desc(RmC)) \cap (IF CutGranted(M) THEN Anc(CutOf(M)) ELSE EIds) = {}
+  Know(M) \cap ({RmC} \cup Desc(RmC)) \cap (IF NoHistGranted(M) THEN Anc(NoHistOf(M)) ELSE EIds) = {}
 \* probe: nothing but the grant and what descends from it (fails where a concurrent grant's fork is
 \* carried: content written beside the grant, not before it)
-StrictNoPast == \A x \in (CutTo \ InitH) : CutGranted(x) /\ ~HistGranted(x) =>
-                  Know(x) \subseteq {CutOf(x)} \cup Desc(CutOf(x))
+StrictNoPast == \A x \in (NoHistTo \ InitH) : NoHistGranted(x) /\ ~HistGranted(x) =>
+                  Know(x) \subseteq {NoHistOf(x)} \cup Desc(NoHistOf(x))
 
 \* settled: nothing an honest party would do is left (hostile parties may do nothing)
 Settled == /\ \A v \in Honest : \A i \in Ids \ held[v] : ~Readable(v, i)
@@ -340,7 +340,7 @@ Settled == /\ \A v \in Honest : \A i \in Ids \ held[v] : ~Readable(v, i)
 
 \* honest holders by every commit
 Final == ({x \in InitH : ~(x = M /\ HasRm) \/ Granted(x)} \cup {x \in Parties \ InitH : Granted(x)}) \ (Hostile \cup Accomp)
-Full == {x \in Final : ~(x \in CutTo /\ CutGranted(x)) \/ HistGranted(x)}
+Full == {x \in Final : ~(x \in NoHistTo /\ NoHistGranted(x)) \/ HistGranted(x)}
 
 \* settled: a holder with history (prior holders included) opens every epoch from the live state
 PriorKeep == Settled => \A x \in Full : EIds \subseteq Fresh(x)
@@ -349,10 +349,10 @@ PriorKeep == Settled => \A x \in Full : EIds \subseteq Fresh(x)
 \* (beside it, though listing what descends from the grant: its history may open the past) or by a
 \* hostile writer (accepted: a holder is never boxed below its floor; content written there never
 \* reaches it)
-Lowered(x) == {e \in EIds : \E y \in C[e].ents : y[1] = e /\ y[3] < C[CutOf(x)].n}
-NewReads == Settled => \A x \in Final \ Full : ({CutOf(x)} \cup Desc(CutOf(x))) \ Lowered(x) \subseteq Fresh(x)
+Lowered(x) == {e \in EIds : \E y \in C[e].ents : y[1] = e /\ y[3] < C[NoHistOf(x)].n}
+NewReads == Settled => \A x \in Final \ Full : ({NoHistOf(x)} \cup Desc(NoHistOf(x))) \ Lowered(x) \subseteq Fresh(x)
 \* probe: NewReads without the hostile exception (fails: the accepted lockout)
-NewReadsAll == Settled => \A x \in Final \ Full : {CutOf(x)} \cup Desc(CutOf(x)) \subseteq Fresh(x)
+NewReadsAll == Settled => \A x \in Final \ Full : {NoHistOf(x)} \cup Desc(NoHistOf(x)) \subseteq Fresh(x)
 \* settled: every holder holds every current epoch, established, and all alike, but epochs hostile
 \* parties made (a hostile rotation commit wrapped where a holder cannot open it leaves its epoch
 \* unestablished there: a lockout any writer may cause, notes/keys.md Lockouts)
@@ -364,8 +364,8 @@ Alike == Settled => \A v, w \in Final : Cur(v) \ HostileEpochs = Cur(w) \ Hostil
 \* hostile author's may be wrapped where nobody opens it
 Roster == Settled => \A v \in Final : \A i \in Ids : (C[i].rm # "" \/ C[i].gr # "") /\ C[i].by \notin Hostile \cup Accomp /\ Valid(v, i) => i \in held[v]
 \* settled: a re-added m's new node opens every epoch its removal's rotator held
-ReaddFresh == Settled /\ RemoveM /\ CutGranted(M) => Anc(RmC) \subseteq Fresh(M)
+ReaddFresh == Settled /\ RemoveM /\ NoHistGranted(M) => Anc(RmC) \subseteq Fresh(M)
 \* vacuity probe (must fail): no settled state follows every step the bounds allow
 NoFullRun == ~(/\ Settled /\ nrot = MaxRot /\ nmerge = MaxMerge /\ nhostile = MaxHostile /\ nhostilef = MaxHostileF
-               /\ \A x \in CutTo \cup HistTo : Granted(x) /\ (RemoveM => HasRm))
+               /\ \A x \in NoHistTo \cup HistTo : Granted(x) /\ (RemoveM => HasRm))
 ===============================================================================

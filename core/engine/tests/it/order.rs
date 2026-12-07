@@ -5139,7 +5139,7 @@ fn a_removal_ordered_before_a_forgery_is_evidence_on_two_record_linked_things() 
 // not by a record chain), so the grant and the lowering go to D and t reads its record grant
 // alone, as held-model (and roles-model's joint walk) judge it.
 #[test]
-fn a_removal_from_an_actor_audits_what_the_actors_grants_reach() {
+fn a_removal_from_a_holder_audits_what_the_holders_grants_reach() {
     use Step::*;
     let a = |s| Aim(Box::new(s));
     let h = vec![RecordOnly { by: 0, admin: None }, GrantFlow { by: 0, t: 1, holder: 2, role: Role::Admin }, RemoveFlow { by: 0, t: 1, holder: 0, lower: false }, NewTop { by: 0 }, a(GrantFlow { by: 0, t: 3, holder: 3, role: Role::Admin }), a(RemoveFlow { by: 0, t: 3, holder: 0, lower: true }), a(NestedItem { by: 0, other: 1, t: 4, k: 1, compact: false, also: false }), Sync { from: 1, to: 2 }, a(RemoveFlow { by: 2, t: 5, holder: 0, lower: false }), RecordOnly { by: 1, admin: None }, Removals { by: 1, other: 0, v: 9 }];

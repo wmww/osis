@@ -127,9 +127,9 @@ Spec == Init /\ [][Next]_vars
 \* K holds content only of steps G boxed it at: never what a removal cut it from.
 OnlyBoxedContent == store \subseteq Boxed
 \* K removed (and not re-granted), its head past the removal: it holds nothing and opens S nowhere.
-Cut == removedAt # None /\ regrantAt = None /\ head >= removedAt
-RemovedHoldsNothing == Cut => store = {}
-RemovedClosed == Cut => ~Opens
+Removed == removedAt # None /\ regrantAt = None /\ head >= removedAt
+RemovedHoldsNothing == Removed => store = {}
+RemovedClosed == Removed => ~Opens
 \* no loop: K drops its copy a bounded number of times (each needs its head to move forward)
 FewStops == stops < MaxStops
 \* quiet: no rotation, box or Register left to come, nothing K could pull

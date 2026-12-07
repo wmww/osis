@@ -2398,10 +2398,10 @@ fn chain_then_one(d: usize) -> Work {
 
 // spec/keys.md §3 Derived epochs (composed down a record chain): a change under a chain of actors
 // costs what it changes, whatever the chain's depth: an actor minted at the foot of d actors and
-// synced, at d 4 and 40. Fails: issues/actor-chain-depth-cost.md.
+// synced, at d 4 and 40. Fails: issues/record-chain-depth-cost.md.
 #[test]
-#[ignore = "issues/actor-chain-depth-cost.md"]
-fn repro_a_change_under_an_actor_chain_is_flat() {
+#[ignore = "issues/record-chain-depth-cost.md"]
+fn repro_a_change_under_a_record_chain_is_flat() {
     let (small, big) = (chain_then_one(4), chain_then_one(40));
     let grown: Vec<String> = ["apply", "epochs: view", "perm: roles walked", "foreign", "grants count"]
         .into_iter()

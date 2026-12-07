@@ -14,7 +14,7 @@
 
 
 - `davit-conv-rows`: convergence piece 2 (rows and re-judgement), building Tess's open purge and row-cost questions as recommended (a fallen purge's data fetched back; the per-entry row accepted), isolated to change if she decides otherwise. tools/spec_remap.py stays until the fork and convergence sections land.
-- `davit-terms`: retired senses (cut, role entry, actor chain) finished and guarded by dead_words; deprecated-terms registry swept.
+- `davit-terms`: retired senses (cut, role entry, path) finished and guarded by dead_words; deprecated-terms registry swept.
 
 - `davit-snapshot-2`: snapshot reads piece 2 (memo views: stamp sequence, exact basis, view rule, per-view slot).
 

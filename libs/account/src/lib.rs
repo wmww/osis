@@ -162,7 +162,7 @@ impl Account {
         // A and its profile, held: A by the node root, naming A its settings thing, the profile
         // by A, in one transaction (notes/accounts.md Minting)
         let mut w = db.write();
-        // with their keys: a node paired in or a contact learns of each with its role entries
+        // with their keys: a node paired in or a contact learns of each from its role parts
         let a = w.create_actor(db.node())?;
         let profile = w.create_actor(a)?;
         w.hold(root, a)?;

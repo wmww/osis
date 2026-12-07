@@ -634,7 +634,7 @@ mod tests {
         certs.commits.get(rot).is_some_and(|ps| ps.contains(&ai))
     }
 
-    // held-model copy_cut `hand(true)` (spec/sync-judgement.md §2 Copies: keys and the evidence of
+    // held-model excerpt `hand(true)` (spec/sync-judgement.md §2 Copies: keys and the evidence of
     // their parts): peer 1, granted admin on A by peer 0, rotates A to keyset k. T, minted with
     // admin A, made an actor, is granted write to peer 2, which reads nothing of A and holds
     // only T's bodies and T's certificates (each copy excerpted). Peer 2 rotates T and boxes A at k, as

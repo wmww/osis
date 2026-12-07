@@ -28,11 +28,11 @@ vars == <<commits, know, nid, hands>>
 Init == commits = {} /\ know = [n \in Nodes |-> {}] /\ nid = 1 /\ hands = 0
 
 K(n) == {c \in commits : c.id \in know[n]}
-Grants(n) == {c \in K(n) : c.kind \in {"cut", "freeze"}}
+Grants(n) == {c \in K(n) : c.kind \in {"nohist", "freeze"}}
 Lowering(n) == {c \in K(n) : c.kind = "lower"}
 XValid(n) == \E g \in Grants(n) : \A l \in Lowering(n) : g.id \in l.needs
 PAdmin(n) == Lowering(n) = {}
-Rots(n) == {c \in K(n) : c.kind \in {"cut", "rot"}}
+Rots(n) == {c \in K(n) : c.kind \in {"nohist", "rot"}}
 Boxed(n) == XValid(n) \/ (Rule = "rot" /\ Rots(n) # {})
             \/ (Rule = "box" /\ \E c \in K(n) : c.box # {})
 \* the derived epoch: current while no rotation is known (each supersedes it),
@@ -56,8 +56,8 @@ Grant(kind) ==
   /\ PAdmin("p") /\ Grants("p") = {}
   /\ kind = "freeze" => Cur("p") = {0}
   /\ Add("p", [id |-> nid, kind |-> kind, needs |-> know["p"],
-               sup |-> IF kind = "cut" THEN Cur("p") \cup {0} ELSE {},
-               box |-> {<<q, IF kind = "cut" THEN nid ELSE 0>> : q \in {"M", "x"}}])
+               sup |-> IF kind = "nohist" THEN Cur("p") \cup {0} ELSE {},
+               box |-> {<<q, IF kind = "nohist" THEN nid ELSE 0>> : q \in {"M", "x"}}])
   /\ UNCHANGED hands
 
 Lower ==
@@ -83,7 +83,7 @@ Deliver(n) ==
                         /\ know' = [know EXCEPT ![n] = @ \cup {c.id}]
   /\ UNCHANGED <<commits, nid, hands>>
 
-Next == Grant("cut") \/ Grant("freeze") \/ Lower \/ \E n \in Nodes : Rotate(n) \/ Reseal(n) \/ Deliver(n)
+Next == Grant("nohist") \/ Grant("freeze") \/ Lower \/ \E n \in Nodes : Rotate(n) \/ Reseal(n) \/ Deliver(n)
 Spec == Init /\ [][Next]_vars
 
 \* every commit delivered everywhere, nothing due, nobody to re-seal

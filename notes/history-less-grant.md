@@ -1,5 +1,5 @@
 # Grants without history (from now)
-> Summary: A grant that hands no earlier history (`GrantOpts::reads`, `grant --reads`): what a newcomer gets, why each rule, how the engine builds it, the Cut.tla model.
+> Summary: A grant that hands no earlier history (`GrantOpts::reads`, `grant --reads`): what a newcomer gets, why each rule, how the engine builds it, the NoHistory.tla model.
 
 ## What a newcomer gets
 - **The current state, never a commit from before**: no earlier version and no past signal fire. A document shows its finished text; a chat no past message but its settings and name. Hiding existing content while showing new additions is not a mode.
@@ -16,7 +16,7 @@ Principle: a box or history entry hands a secret only to a party entitled to it;
 - **A rotation's floor** is the greatest of its rotator's and the holders it boxes, not of what it lists: a lister may hold no listed secret.
 - **A party's floor** is its newest grant's (a party hands no history it was not given), the least over its paths, read by the newest grant, never at a rotation's point (a re-added member may stamp a rotation before its removal). A self-rewrite lowering a floor is no lowering, else a history-less admin of a holder hands it history by self-removal.
 - **The carry rule judges the rotator too**: the rotator holds e by writing its rotation, which no box rule screens (`X_hostile_norotator`).
-- **The boxing rule** is needed beside it: a fork made beside the grant by a rotator not knowing the grant carries the past, and re-sealing the newcomer there hands it over (`X_cut_nofloor`). A holder's own nodes count no epoch below their floor as current (`X_readd`).
+- **The boxing rule** is needed beside it: a fork made beside the grant by a rotator not knowing the grant carries the past, and re-sealing the newcomer there hands it over (`X_nohist_nofloor`). A holder's own nodes count no epoch below their floor as current (`X_readd`).
 - **Only read has floors**: write, admin and sync history hands no content.
 - **Roles secrets**: a history-less holder must hold the role commits holders keep, to judge as they do (the roster, named commits, the disputes; no projection of the role history is enough). So role parts go under a sync epoch's roles secret (spec/keys.md §7 Roles secrets): sync has no floors. Without it n never meets the names of its grant's rotation (`X_names_noroles`).
 - **Low floor**: a current epoch whose floor is below a holder's bars its re-seal there, so read is rotated; not while the node holds an unsuperseded epoch whose names it does not meet, since it may lack a removal (`X_rmrace`).
@@ -30,12 +30,12 @@ Principle: a box or history entry hands a secret only to a party entitled to it;
 - **Records before the grant**: a minting from before the grant is under an epoch the newcomer never opens, so it counts as no carrier and the record goes in a record blob (`Engine::minted_above_floor`). Rejected: the grant's snapshot carrying the record (a second minting is a remint).
 - **Edits** carry their original's floor, so an edit after the grant of a message from before shows nothing. Rejected: "an edit whose original is not held lists nowhere" (a chat's default edit purges the original).
 - **The setting** is written again under the grant's new read epoch, in the same local transaction as the grant (which is wrapped under the epoch that rotation supersedes); a newcomer holding the grant but not yet the setting reads none until it arrives.
-- Tests: osis-engine `rotation::tests_cut` (one per model shape plus a planted fault per rule); osis `api::from_now_grant_is_kept_until_a_grant_shows_everything`; osis-sync `flows::a_from_now_grantee_reads_the_current_state_and_no_earlier_write`.
+- Tests: osis-engine `rotation::tests_without_history` (one per model shape plus a planted fault per rule); osis `api::from_now_grant_is_kept_until_a_grant_shows_everything`; osis-sync `flows::a_from_now_grantee_reads_the_current_state_and_no_earlier_write`.
 
 ## Costs
 One integer per history entry and a roles secret per earlier epoch in it; nothing placed again per grant without history. A grant with history writes one box per dropped epoch; a re-add one per epoch its removal listed. Granted without history: one snapshot per aspect holding state (about 0.5 KB plus the state), flat in history, linear in aspects.
 
-## Model (Cut.tla)
+## Model (NoHistory.tla)
 One thing, one key role, honest admins and hostile parties rotating with any listing and floor; properties `NoPast`, `HonestPast`, `PriorKeep`, `NoAbsence`, `NewReads`, `Unlocked`, `Alike`, `Roster`, `ReaddFresh`. Every negative control named above fails; details and sizes: core/test/tla/rotation/README.md (Grants without history). Probes failing on accepted cases: `X_hostile2_all` (a writer's floor-0 epoch after the grant never reaches the newcomer), `X_two_strict` (two concurrent adds).
 
 Gaps the model leaves (argued, not modelled):
