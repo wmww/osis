@@ -1014,7 +1014,7 @@ impl Engine {
                 }
             }
         }
-        let actors: BTreeSet<Tid> = h.aspects.iter().filter(|a| a.ak.as_str() == "secrets.0").map(|a| a.tid).collect();
+        let actors: BTreeSet<Tid> = h.aspects.iter().filter(|a| matches!(a.ak.as_str(), "secrets.0" | "keys.0")).map(|a| a.tid).collect();
         for a in actors {
             let (si, ki) = (h.aspect_index(&a, "secrets.0"), h.aspect_index(&a, "keys.0"));
             let (w, k) = self.read(|tx| {
@@ -1028,9 +1028,7 @@ impl Engine {
                 };
                 Ok((w, k))
             })?;
-            if let Some(w) = w {
-                out.extend(crate::rotation::members::carried(&self.core, &w, k.as_ref()));
-            }
+            out.extend(crate::rotation::members::carried(&self.core, w.as_ref(), k.as_ref()));
         }
         out.sort();
         out.dedup();

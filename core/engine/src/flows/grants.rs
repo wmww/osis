@@ -132,6 +132,15 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
             rotation::Sealed::Out => None,
         },
     };
+    // the roles it leaves the holder out of record why, as a rotation's keysets do
+    // (spec/crypto.md §4 Left out): the holder's keysets blocked here, with their causes
+    let mut out = osis_keys::LeftOut::new();
+    if !keyless && !holder.is_public() {
+        let boxed = rcpt.as_ref().map(|r| r.role);
+        if boxed < Some(grant.role) {
+            rotation::members::left_out(tx, &who, &target, &holder, grant.role, boxed, &mut out)?;
+        }
+    }
     let mut m = Mutation::new();
     reset_current(tx, &mut m, target, holder)?;
     // a grant without history: the cut, a read rotation boxing every current holder and the
@@ -145,6 +154,9 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
             }
             let mut boxing = rotation::recipients(tx, &who, &target, &[])?;
             boxing.holders.extend(rcpt.clone());
+            if let Some(o) = out.remove(&Role::Read) {
+                boxing.left_out.entry(Role::Read).or_default().extend(o);
+            }
             if !rotation::may_rotate(tx.core, &who, &target).contains(&Role::Read) {
                 return Err(Error::Misuse("this node may not rotate the target's read role now"));
             }
@@ -190,6 +202,15 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
     if let Some((_, (w, k))) = &freeze {
         put_secrets(&mut m, target, w, !admin)?;
         keys = k.clone();
+    }
+    // its left-out records, at each current epoch of each role it leaves the holder out of
+    for (r, ms) in &out {
+        for (h, ks) in ms {
+            for e in epochs.role(*r).current() {
+                let k = ct::BoxKey { holder: osis_base::Weak(*h), role: *r, epoch: osis_keys::aspects::to_schema(&e) };
+                keys.out.insert(k, ks.clone());
+            }
+        }
     }
     // the step entries its claims go under, where none this node derives is held
     if boxes.is_some() || freeze.is_some() {

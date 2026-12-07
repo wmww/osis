@@ -575,6 +575,7 @@ pub(crate) fn keys_write(delta: &Fragment) -> KeysWrite {
             w.keysets.insert(r, ks);
         }
     }
+    w.out = out_records(delta);
     if let Some(m) = map(field(delta, crate::flows::STEPS)) {
         for (_, _, k, f) in m.entries() {
             let (Some(k), Some(v)) = (k.and_then(|k| typed(k, "step_key")).and_then(|t| ct::StepKey::from_value(&t).ok()), f.and_then(Fragment::read)) else { continue };
@@ -585,6 +586,20 @@ pub(crate) fn keys_write(delta: &Fragment) -> KeysWrite {
         }
     }
     w
+}
+
+/// The left-out records of a grant a `keys.0` delta or state puts (spec/crypto.md §4 Left out):
+/// per box key, the holder's keysets with their causes.
+pub(crate) fn out_records(f: &Fragment) -> std::collections::BTreeMap<BoxKey, std::collections::BTreeMap<osis_crypto::Epoch, std::collections::BTreeSet<CommitId>>> {
+    let mut out = std::collections::BTreeMap::new();
+    let Some(m) = map(field(f, crate::flows::OUT)) else { return out };
+    let ty = Type::Map(Box::new(Type::Named("epoch".into(), Vec::new())), Box::new(Type::Set(Box::new(Type::Blob))));
+    for (_, _, k, f) in m.entries() {
+        let (Some(k), Some(v)) = (k.and_then(|k| typed(k, "box_key")).and_then(|t| BoxKey::from_value(&t).ok()), f.and_then(Fragment::read)) else { continue };
+        let Some(xs) = typed_read(osis_schema::core_schema(), &v, &ty).ok().and_then(|v| std::collections::BTreeMap::<ct::Epoch, std::collections::BTreeSet<CommitId>>::from_value(&v).ok()) else { continue };
+        out.insert(k, xs.into_iter().filter_map(|(x, c)| Some((osis_keys::aspects::from_schema(&x).ok()?, c))).collect());
+    }
+    out
 }
 
 /// A `keys.0` delta writing a keyset that records a holder left out at a keyset with no
@@ -598,7 +613,7 @@ pub(crate) fn check_keysets(h: &Header, (ai, d): &(usize, Decoded)) -> Result<()
         return Ok(());
     }
     let w = keys_write(d.fragment());
-    if w.keysets.values().any(|ks| ks.left_out.values().any(|xs| xs.values().any(std::collections::BTreeSet::is_empty))) {
+    if w.keysets.values().any(|ks| ks.left_out.values().any(|xs| xs.values().any(std::collections::BTreeSet::is_empty))) || w.out.values().any(|xs| xs.is_empty() || xs.values().any(std::collections::BTreeSet::is_empty)) {
         return Err(crate::error::Error::BadInput("a keyset recording a keyset left out with no cause"));
     }
     if w.keysets.iter().any(|(r, ks)| ks.frozen.is_some() && (*r > Role::Read || ks.kem_key.is_some() || !ks.supersedes.is_empty() || !ks.left_out.is_empty())) {

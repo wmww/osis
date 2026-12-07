@@ -287,13 +287,10 @@ fn anchors(tx: &mut Tx<'_>, a: &Tid, m: &Tid, r: Role) -> Result<BTreeSet<Epoch>
 pub(crate) fn left_out_at(tx: &mut Tx<'_>, a: &Tid, m: &Tid, r: Role) -> Result<BTreeMap<Epoch, BTreeSet<CommitId>>> {
     let mut out = BTreeMap::new();
     let Some(epochs) = tx.core.epochs(a) else { return Ok(out) };
-    // the noted keysets, held or not (one waiting for its carried lowerings counts its record)
     let mut recs: BTreeMap<Epoch, BTreeSet<CommitId>> = BTreeMap::new();
     for e in epochs.role(r).current() {
-        if let Some(ks) = tx.core.ix.keysets.get(&(*a, r, e)).and_then(|x| x.left_out.get(m)) {
-            for (q, c) in ks {
-                recs.entry(*q).or_default().extend(c.iter().copied());
-            }
+        for (q, c) in records_at(tx, a, r, &e)?.remove(m).unwrap_or_default() {
+            recs.entry(q).or_default().extend(c);
         }
     }
     if recs.is_empty() {
@@ -542,8 +539,8 @@ pub(crate) fn left_out(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, role: Role,
         let mut ks: BTreeMap<Epoch, BTreeSet<CommitId>> = BTreeMap::new();
         if let Some(epochs) = tx.core.epochs(a) {
             for e in epochs.role(r).current() {
-                for (q, c) in tx.core.ix.keysets.get(&(*a, r, e)).and_then(|x| x.left_out.get(m)).into_iter().flatten() {
-                    ks.entry(*q).or_default().extend(c.iter().copied());
+                for (q, c) in records_at(tx, a, r, &e)?.remove(m).unwrap_or_default() {
+                    ks.entry(q).or_default().extend(c);
                 }
             }
         }
@@ -564,6 +561,51 @@ pub(crate) fn left_out(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, role: Role,
         out.entry(r).or_default().insert(*m, frontier);
     }
     Ok(())
+}
+
+/// The holders of `a` epoch `e` of role `r` leaves out with nothing recorded (spec/crypto.md §4,
+/// Encrypting under): holding `r` or more for keys with key access, boxed nothing at `e` by a
+/// held valid body, and
+/// named in no left-out record at `e`. None at an epoch of a derived role, which boxes no holder.
+///
+/// Invariant: `e` covers no departure below such a holder that this node knows of, so the walk
+/// judges `e` as boxing it at each of its held keysets (`super::walk_from`): a node told of no
+/// departure re-seals it at an older one, which the departed party opens, so a node knowing one
+/// writes nothing under `e`. Who writes the inputs: boxes and records by `a`'s writers; the
+/// holders by the walk. A box or record that does not reach this node only blocks more.
+pub(crate) fn unrecorded_out(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Result<Vec<Tid>> {
+    if super::role_boxed(tx.core, a, r).is_none() {
+        return Ok(Vec::new());
+    }
+    // every box a held valid body put at `e`, as Stale reads them (a rotation foreign here removes
+    // boxes at epochs it does not supersede here), and the open-form boxes of the state
+    let mut boxed: BTreeSet<Tid> = boxed_keysets(tx, a, r, e)?.into_iter().map(|x| x.0).collect();
+    boxed.extend(tx.core.ix.boxed.get(&(*a, r, *e)).into_iter().flat_map(|x| x.keysets.keys().copied()));
+    let out: Vec<Tid> = tx.core.key_holders(a).into_iter().filter(|(m, role)| *role >= r && !m.is_public() && !boxed.contains(m)).map(|x| x.0).collect();
+    if out.is_empty() {
+        return Ok(out);
+    }
+    let recs = records_at(tx, a, r, e)?;
+    Ok(out.into_iter().filter(|m| keyed(tx.core, a, m) && !recs.contains_key(m)).collect())
+}
+
+/// The left-out records at `a`'s epoch `e` of role `r` (spec/crypto.md §4, Left out): per holder,
+/// the keysets of it recorded and their causes, from `e`'s keyset (held or not: one waiting for
+/// its carried lowerings counts its record) and from the grants recording at `e` (`keys.0`
+/// `out`, in `a`'s state), a keyset recorded more than once taking the union of its causes.
+pub(crate) fn records_at(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Result<BTreeMap<Tid, BTreeMap<Epoch, BTreeSet<CommitId>>>> {
+    let mut out: BTreeMap<Tid, BTreeMap<Epoch, BTreeSet<CommitId>>> = tx.core.ix.keysets.get(&(*a, r, *e)).map(|x| x.left_out.clone()).unwrap_or_default();
+    let grants = tx.state(a, &crate::flows::ak("keys.0")?)?.map(crate::apply::keys::out_records).unwrap_or_default();
+    for (k, xs) in grants {
+        if k.role != r || osis_keys::aspects::from_schema(&k.epoch).ok() != Some(*e) {
+            continue;
+        }
+        let at = out.entry(k.holder.0).or_default();
+        for (q, c) in xs {
+            at.entry(q).or_default().extend(c);
+        }
+    }
+    Ok(out)
 }
 
 /// The holders `a`'s epoch `e` of role `r` boxes, each with the keysets its box names (one,
@@ -683,13 +725,17 @@ fn keyless_causes(core: &Core, a: &Tid) -> BTreeSet<CommitId> {
 /// the keysets `keys` writes record holders were left out at (spec/crypto.md §4, Carried),
 /// with the lowerings each of those carries (Carried lowerings), and the held causes those
 /// keysets record (Left out): logged under `a`'s units with the commit carrying `w`.
-pub(crate) fn carried(core: &Core, w: &osis_keys::SecretsWrite, keys: Option<&osis_keys::KeysWrite>) -> Vec<osis_base::CommitId> {
-    let boxed = w.boxes.iter().flat_map(|(k, b)| osis_keys::box_keysets(b).into_iter().map(|e| (k.holder, k.role, e)));
+pub(crate) fn carried(core: &Core, w: Option<&osis_keys::SecretsWrite>, keys: Option<&osis_keys::KeysWrite>) -> Vec<osis_base::CommitId> {
+    let boxed = w.into_iter().flat_map(|w| w.boxes.iter()).flat_map(|(k, b)| osis_keys::box_keysets(b).into_iter().map(|e| (k.holder, k.role, e)));
     let out = keys.into_iter().flat_map(|k| k.keysets.iter()).flat_map(|(r, ks)| ks.left_out.iter().flat_map(move |(m, xs)| xs.keys().filter_map(move |x| Some((*m, *r, osis_keys::aspects::from_schema(x).ok()?)))));
-    // the causes the keysets record (Left out), each held
-    let causes: Vec<CommitId> = keys.into_iter().flat_map(|k| k.keysets.values()).flat_map(|ks| ks.left_out.values().flat_map(|xs| xs.values().flatten().copied())).filter(|c| core.cause_held(c)).collect();
+    // and those a grant's left-out records name
+    let granted = keys.into_iter().flat_map(|k| k.out.iter()).flat_map(|(b, xs)| xs.keys().map(move |x| (b.holder, b.role, *x)));
+    // the causes the keysets and records record (Left out), each held
+    let recs = keys.into_iter().flat_map(|k| k.keysets.values()).flat_map(|ks| ks.left_out.values().flat_map(|xs| xs.values().flatten().copied()));
+    let causes: Vec<CommitId> = recs.chain(keys.into_iter().flat_map(|k| k.out.values()).flat_map(|xs| xs.values().flatten().copied())).filter(|c| core.cause_held(c)).collect();
     let mut out: Vec<osis_base::CommitId> = boxed
         .chain(out)
+        .chain(granted)
         .flat_map(|(m, r, e)| {
             let carries = core.keyset(&m.0, r, &e).into_iter().flat_map(|x| x.lowerings.iter().copied());
             core.ix.epoch_intro.get(&(m.0, r, e)).map(|x| x.1).into_iter().chain(carries).collect::<Vec<_>>()

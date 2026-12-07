@@ -168,6 +168,10 @@ aspect keys.0: struct {
     /// Per sync epoch and 32-byte public step key, its claim epoch: the read epoch whose roles
     /// secret its step secret takes, put by a reader whose claims use it (spec/sync-store.md §3).
     steps 9: map<step_key, epoch> = {},
+    /// Per box a grant leaves out of the thing's secrets, keyed as that box would be, the
+    /// keysets of the holder it is left out at, each with the 32-byte IDs of its causes'
+    /// commits (spec/crypto.md §4, Left out).
+    out 10: map<box_key, map<epoch, set<blob>>> = {},
 };
 
 type step_key = struct {

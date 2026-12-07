@@ -226,6 +226,9 @@ pub struct KeysWrite {
     /// Step entries put (spec/sync-store.md §3 Step key): per sync epoch and step key, its claim
     /// epoch.
     pub steps: BTreeMap<(Epoch, [u8; 32]), Epoch>,
+    /// A grant's left-out records (spec/crypto.md §4 Left out): per box it leaves out, keyed as
+    /// that box would be, the holder's keysets it is left out at, each with its causes.
+    pub out: BTreeMap<BoxKey, BTreeMap<Epoch, BTreeSet<CommitId>>>,
 }
 
 impl KeysWrite {

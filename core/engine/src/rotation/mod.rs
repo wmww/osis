@@ -200,6 +200,16 @@ fn walk_from(tx: &mut Tx<'_>, who: &Tid, a: &Tid, r: Role, root: (Tid, osis_cryp
         if !rotator && walk == Walk::Log {
             continue;
         }
+        // a holder left out with nothing recorded counts as boxed at each of its held keysets
+        if walk == Walk::Encrypt {
+            for m in members::unrecorded_out(tx, &x, r, &k)? {
+                for j in members::keysets_of(tx, &m, r, None)?.valid.into_keys() {
+                    if seen.insert((m, j)) {
+                        todo.push((m, j));
+                    }
+                }
+            }
+        }
         for (m, js) in members::boxed_keysets(tx, &x, r, &k)? {
             if let [j] = js.as_slice() {
                 if seen.insert((m, *j)) {
@@ -1369,3 +1379,5 @@ mod tests_public;
 mod tests_kem;
 #[cfg(test)]
 mod tests_derived;
+#[cfg(test)]
+mod tests_left_out;

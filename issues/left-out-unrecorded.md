@@ -1,8 +1,0 @@
-# A holder left out with nothing recorded is re-sealed by a node not told of a removal
-> Summary: A rotation records why it leaves a holder out (spec/crypto.md §4 Left out), but a grant that leaves its holder out records nothing, nor does an epoch made while the holder had no keyset to seal at. A node not told of a removal below that holder then re-seals it at the keyset the writer knew was blocked, into epochs written under while knowing the removal. Fix proposed in notes/forks-principle.md (The integrity rule): a grant records as a rotation does, and an unrecorded left-out blocks where its keysets are blocked.
-> Priority: normal
-> Tags: keys, security
-
-- Guessed by reading, no fork needed: P removes Q from X (X reads Y); Bob, told of it and holding no keyset of X made since, grants X read on Y. Seal gives only X's old keyset, blocked at Bob, so the grant boxes nothing (spec/crypto.md §4 Seal) and records nothing (Box records: "a grant and a re-seal record nothing"; Left out records only in a rotation's keyset). Bob writes under Y's epoch. Dave, not told of the removal, holds the grant and X's old keyset: X is left out with no record, so Dave re-seals it there, and Q reads Bob's writes.
-- Same through an epoch: X a holder of Y, left out of epoch e with nothing recorded (no keyset of X when e was made); Bob, told of the removal, writes under e or re-seals X into it; Dave re-seals at the old keyset, or a rotation carries e in its history to Q's side.
-- Under a fork the same gaps let the other side take the grant (core/test/tla/rotation ForkSeed `FS_post_norec`, `FS_preout_noleft`). Not modelled without a fork.

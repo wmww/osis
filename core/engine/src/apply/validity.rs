@@ -725,15 +725,19 @@ pub(crate) fn rotation_required(ak: &str, f: &Fragment) -> Option<Role> {
     if st.field_ids().any(|id| !crate::flows::WRITER_FIELDS.contains(&id)) {
         return Some(Role::Admin);
     }
-    let Some(field) = st.field(crate::flows::SEALED) else { return Some(Role::Write) };
-    let Some(osis_crdt::SlotRef::Frag(Fragment::Map(m))) = field.slot(osis_crdt::Encoding::Map).filter(|_| !field.has_reset()) else { return Some(Role::Admin) };
-    // a record rides with the keyset of its role, a rotation's (spec/crypto.md §4 Box records):
-    // one beside none is no rotation, admin (else a writer's bare records, each live, grow the
-    // current key commits without bound)
     let mut top = Role::Write;
-    for (_, _, k, _) in m.entries() {
-        let role = k.and_then(|k| typed(k, "box_key")).and_then(|k| ct::BoxKey::from_value(&k).ok()).map(|k| k.role);
-        top = top.max(role.filter(|r| st.field(osis_keys::aspects::keyset_field(*r)).is_some()).unwrap_or(Role::Admin));
+    // a box record or left-out record needs the role its key names, as the box (spec/wire.md §7)
+    for (f, beside) in [(crate::flows::SEALED, true), (crate::flows::OUT, false)] {
+        let Some(field) = st.field(f) else { continue };
+        let Some(osis_crdt::SlotRef::Frag(Fragment::Map(m))) = field.slot(osis_crdt::Encoding::Map).filter(|_| !field.has_reset()) else { return Some(Role::Admin) };
+        for (_, _, k, _) in m.entries() {
+            let role = k.and_then(|k| typed(k, "box_key")).and_then(|k| ct::BoxKey::from_value(&k).ok()).map(|k| k.role);
+            // a box record rides with the keyset of its role, a rotation's (spec/crypto.md §4 Box
+            // records): one beside none is no rotation, admin (else a writer's bare records, each
+            // live, grow the current key commits without bound); a grant's left-out record rides
+            // with no keyset, and a rotation of its role removes it
+            top = top.max(role.filter(|r| !beside || st.field(osis_keys::aspects::keyset_field(*r)).is_some()).unwrap_or(Role::Admin));
+        }
     }
     Some(top)
 }

@@ -182,34 +182,28 @@ fn foreign_epoch_blocks_and_stays_current() {
     assert!(!read.current().contains(&ep), "superseded at Q");
 }
 
-// spec/crypto.md §4 (Foreign; Stale), model `FR_m` (`Quiet`: each shared epoch the other side
-// re-seals M into costs a side one rotation): P rotates A leaving M out (eS: its own box records
-// name nothing, so it is foreign nowhere). Q re-seals M into eS at kQ; at P that re-seal's box is
-// stale (a re-seal's box makes its epoch stale, not foreign: eS was not built on it), so P
-// rotates once, then nothing is due anywhere.
+// spec/crypto.md §4 (Encrypting under: a holder left out with nothing recorded), model ForkSeed
+// `FS_preout` (`Quiet`): P rotates A leaving M out with nothing recorded (eS). P and Q each know a
+// departure below M, so eS is blocked at both, and neither re-seals M into it: each rotates A
+// once, boxing M at its own keyset, then nothing is due.
 #[test]
-fn reseal_into_a_shared_epoch_costs_one_rotation() {
-    let (mut lp, m, a, _, kq) = fork_on_m();
+fn an_unrecorded_shared_epoch_costs_a_rotation() {
+    let (mut lp, m, a, _, _) = fork_on_m();
     rotate_as(&mut lp, P, a, &[Role::Read].into(), &[(m, None)]).unwrap();
     let es = newest_read(&lp, P, a).unwrap();
     assert_eq!(boxed_at(&mut lp, P, a, es, m), None, "eS leaves M out");
     exchange(&mut lp);
-    assert!(!is_foreign(&lp, Q, a, es) && !is_foreign(&lp, P, a, es), "foreign nowhere");
-    lp.peers[Q].engine.reseal_after_pass(&a).unwrap();
-    assert_eq!(boxed_at(&mut lp, Q, a, es, m), Some(kq), "Q re-seals M into eS");
-    exchange(&mut lp);
-    assert!(!is_foreign(&lp, P, a, es), "the re-seal makes eS stale at P, not foreign");
-    assert_eq!(due_now(&mut lp, P, a), 1, "one rotation at P");
-    exchange(&mut lp);
-    // P's rotation removed the boxes at eS, current still at Q (eP is foreign there): Q
-    // re-seals its holders into it, once
     for i in [P, Q] {
-        assert_eq!(due_now(&mut lp, i, a), 0, "peer {i}: no rotation due");
+        let blocked = lp.peers[i].engine.run(|tx| {
+            let deps = super::departures(tx, &a)?;
+            super::blocked_epoch(tx, &tx.core.tid(), &a, Role::Read, &es, &deps, super::Walk::Encrypt)
+        });
+        assert!(blocked.unwrap(), "peer {i}: eS blocked");
     }
     lp.peers[Q].engine.reseal_after_pass(&a).unwrap();
-    exchange(&mut lp);
+    assert_eq!(boxed_at(&mut lp, Q, a, es, m), None, "Q re-seals nothing into eS");
     let r = rounds(&mut lp, a, 10);
-    assert_eq!(r, vec![0], "then none");
+    assert!(r.len() <= 3 && r.last() == Some(&0), "settles: {r:?}");
 }
 
 /// `fork_on_m` with G above A: P and Q admins of G, A a reader of G (C's), and the fight on M.
