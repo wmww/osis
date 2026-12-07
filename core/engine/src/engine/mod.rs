@@ -1523,7 +1523,7 @@ impl Core {
 
     /// Whether keyset `k` of role `r` of holder `m`, named by a box of an actor, is
     /// taken in here for what names it (spec/crypto.md §4, Held keyset): held valid, held
-    /// invalid (its box is stale), or newer than every keyset of `m` of role `r` held (no older
+    /// invalid (its box is stale), or newer than no keyset of `m` of role `r` held (no older
     /// keyset here to seal `m` at in its place: a derived epoch, which no keyset writes, among
     /// them).
     ///
