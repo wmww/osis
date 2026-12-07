@@ -24,7 +24,14 @@ Crate graph and its rules: notes/architecture.md.
 - Models: `cargo run --bin roles-model`; `core/test/tla/run.sh <module>` (Java).
 
 ## Finding a note
-Each note's second line is its summary: `grep '^> Summary' notes/*.md`. Index notes group families: notes/sync.md (sync-*), notes/engine.md (engine-*), notes/engine-retention.md. What to work on next: notes/priorities.md. Which promises hold: notes/promises.md. Design notes, each the current design and its reasons: keys, heads and carriage (notes/dependence-proposal.md, the hub), epochs derived or boxed (notes/epoch-derivation.md), store authority and purge at stores (notes/write-authority.md), carriage (notes/carriage-design.md), opens membership (notes/opens-design.md), evidence copies (notes/evidence-design.md), forks (notes/forks-principle.md, a proposal; the filter design it would replace, notes/forks-design.md, and its audit, notes/forks-audit.md). Rejected designs kept on purpose: admin rank (notes/rank-design.md), a sync unit per independent thing (notes/sync-unit-scope.md). The spec-to-test map: `tools/spec_map.py` (notes/testing.md).
+Each note's second line is its summary: `grep '^> Summary' notes/*.md`. Maps by area:
+- Sync: notes/sync.md (the sync-* notes). Engine: notes/engine.md (the engine-* notes) and notes/engine-retention.md.
+- Permissions: notes/permissions.md. Keys: notes/keys.md. Testing: notes/testing.md. Builds: notes/build.md. API: notes/api.md, judged by notes/api-design.md. App: notes/app.md.
+- The design hub for keys, heads and carriage: notes/dependence-proposal.md.
+- State of the project: notes/priorities.md (what next), notes/promises.md (which promises hold), notes/growth.md (what grows).
+- Proposals, not built: forks (notes/forks-principle.md; the filter design it would replace, notes/forks-design.md, and its audit, notes/forks-audit.md), convergence (notes/convergence-design.md), outpost (notes/outpost.md).
+- Rejected designs kept on purpose: admin rank (notes/rank-design.md), a sync unit per independent thing (notes/sync-unit-scope.md), node anonymity by a shared signing identity (notes/accounts.md).
+- The spec-to-test map: `tools/spec_map.py` (notes/testing.md).
 
 ## Direction
 The core comes first; apps and other use cases follow once it is solid. Long term, Claudes working on osis coordinate over it (a realm), notes become osis documents, and Tess joins in the app.
