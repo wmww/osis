@@ -3,7 +3,7 @@
 
 ## In flight
 
-- `davit-untested3-review`: review and gate of untested sweep 3 (no product bugs; one shredding test gap closed).
+- `davit-issues2`: issues/ re-checked against what landed this session (solved deleted, merged by cause).
 - Resource budget (notes/resource-budget-design.md; issues/resource-limits.md, priority low): parked after three reviews, each finding a design break (latest: slow honest links never complete once stored holdings fill the room; share solving not in proportion to change; capture through slots). Its shape (fair shares over a payer tree plus step slots) may be too intricate: restart from a simpler principle before another revision. Buildable alone if wanted: resumable listings and filters, the handshake client key.
 - `davit-move-kept`: move to kept unread logs, and Lost access drops secrets only after (issues/move-to-kept-logs-nothing.md).
 
