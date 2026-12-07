@@ -16,3 +16,4 @@ osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=216,OSIS_SYNC_SEEDS=1 issues/differential-classes.md must-hold bodies a caught-up reader lacks at quiet
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=225,OSIS_SYNC_SEEDS=1 issues/differential-classes.md sync set holds thing \d+ as Some\(Stub\), the model None
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=499555672371,OSIS_SYNC_SEEDS=1 issues/differential-classes.md keeps \d+ store entries under thing \d+'s unit, which it does not hold
+osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=696682297340,OSIS_SYNC_SEEDS=1 issues/differential-classes.md node \d+ reads thing \d+ unlike the reference

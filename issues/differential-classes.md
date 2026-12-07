@@ -15,7 +15,7 @@ At dbd0c813b1 full size fails 7 of 100 seeds and small size (backups and restore
 | A stub never judges a role entry: the signer's record blob dropped as unneeded | full 14 | sync/engine bug, cause checked; a convergence face (below) |
 | A sync set holding a stub where the model holds none | small 225, 257 | oracle gap, cause checked (below) |
 | A storm past the delivery cap | full 79 | not traced |
-| A node reads a thing unlike the reference | full 88 | not traced |
+| A node reads a thing unlike the reference | full 88; small 696682297340 | not traced |
 | A paired node holding no role on its account | small 167 | not traced |
 | An engine Corrupt at the end of a history | none now | below |
 
