@@ -15,7 +15,7 @@
 //! whose connection closed sharing nothing (keep or close) is **quiet**: due only after a change
 //! this node knows of that could make a peer share something (opens' `changed_at` moved), and
 //! still no sooner than `REDIAL_MS` after its last dial, so a stream of changes dials each peer at
-//! most once per `REDIAL_MS`. A new address, or acting for an actor a connection did not prove,
+//! most once per `REDIAL_MS`. A new address, or acting for a thing a connection did not prove,
 //! dials at once. Dials go out while fewer than `max_peers` connections share something or are
 //! being dialed, by priority, then the longest undialed first (no candidate starves the others of
 //! slots). A dialer whose connection lost the pair rule to another connection (`Opens::lost_to`)
@@ -496,7 +496,7 @@ impl Dials {
     }
 
     /// The candidate a dialed connection is to, and its candidate dialed again at once: it came
-    /// to act for an actor it did not prove there (spec/sync-opens.md §1).
+    /// to act for a thing it did not prove there (spec/sync-opens.md §1).
     pub fn redial_now(&mut self, conn: ConnId) {
         if let Some(c) = self.conns.get(&conn).and_then(|k| self.cands.get_mut(k)) {
             c.last = None;

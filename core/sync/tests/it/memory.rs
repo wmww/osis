@@ -115,7 +115,7 @@ fn write_values(w: &mut World, t: Tid, from: u64, n: u64) {
 // spec: none (measurement: notes/test-scale.md Scale; issues/memory-per-commit.md).
 /// What a held commit's followers keep is its own facts: per commit, a node's rows and sync
 /// read hold the reads of that commit's bodies, facts and judgements, each reading one row per
-/// thing for what is the thing's (how it syncs, its secret actor, whether its keys open it, the
+/// thing for what is the thing's (how it syncs, its independent, whether its keys open it, the
 /// read floor), never that derivation's reads copied in. Counted at 10, 40 and 100 commits: the
 /// same reads per commit in both stretches, under what a copy of the per-thing derivations makes.
 #[test]

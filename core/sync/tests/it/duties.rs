@@ -18,8 +18,8 @@ fn things(w: &mut World, n: usize) {
     w.run();
 }
 
-/// The role duties node 0 judges (one per held actor, `Life`'s settles) in a quiet run and in the
-/// run after a restart, and the actors it holds.
+/// The role duties node 0 judges (one per held thing, `Life`'s settles) in a quiet run and in the
+/// run after a restart, and the things it holds.
 fn role_duties_judged(mut w: World) -> (u64, u64, u64) {
     let held = w.engine(0).held_actors().len() as u64;
     let judged = || osis_base::costs::take().into_iter().filter(|(k, ..)| *k == "life: role duty owed").map(|(.., n)| n).sum::<u64>();
@@ -34,10 +34,10 @@ fn role_duties_judged(mut w: World) -> (u64, u64, u64) {
 }
 
 // spec/permissions.md §3 (Required rotation), notes/engine-lost-access.md (Owed role commits):
-// what a node owes is judged once per held actor at a start (no transaction: `role_duty_due`)
-// and not again while nothing it read moves, at n and 10n actors held.
+// what a node owes is judged once per held thing at a start (no transaction: `role_duty_due`)
+// and not again while nothing it read moves, at n and 10n things held.
 #[test]
-fn role_duties_are_judged_once_per_held_actor_at_a_start() {
+fn role_duties_are_judged_once_per_held_thing_at_a_start() {
     let mut w = World::new(0);
     w.add_node();
     w.run();

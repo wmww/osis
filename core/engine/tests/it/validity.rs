@@ -3668,7 +3668,7 @@ fn paths_stated(c: &osis_commit::CommitBlob) -> Vec<(Tid, Vec<Tid>)> {
 // through H and P directly, and the commit states each thing's own path, sealed. Alice reads both;
 // Carol, who opens P's section alone, reads P as Alice does; every node's index is its store's.
 #[test]
-fn a_write_through_different_actors_is_one_split_commit() {
+fn a_write_through_different_holders_is_one_split_commit() {
     let (mut lp, h, d, p) = two_paths_world();
     let (id, c) = bob_writes_both(&mut lp, d, p);
     assert!(c.header.is_split(), "{:?}", c.header.path);

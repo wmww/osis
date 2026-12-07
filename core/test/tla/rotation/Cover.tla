@@ -1,6 +1,6 @@
 -------------------------------- MODULE Cover --------------------------------
 (* Which epochs cover a departure (spec/crypto.md §4 Names, Covers: the     *)
-(* pin). One actor, read role. Mint admin O and admin P are honest; L is *)
+(* pin). One thing, read role. Mint admin O and admin P are honest; L is *)
 (* an admin that leaves by self-removal (S) and may forge: a history entry at *)
 (* an epoch it holds listing S, a backdated rotation (valid: it was admin at  *)
 (* that ts) listing S, or a rotation in S itself. With Audit, the audit-drop *)
@@ -22,7 +22,7 @@
 (* at its current epochs (P acts so even when not a writer, from what it     *)
 (* holds: PKnows at the start); both are ordered after Dp, so they apply     *)
 (* nothing where Dp is held (invalid, not audited). Else: Dp takes P's role *)
-(* through a holder, so no rotation of this actor names it, and honest *)
+(* through a holder, so no rotation of this thing names it, and honest *)
 (* writers re-seal holders they see unboxed at a current epoch they hold.    *)
 (* KeylessHolds (negative control): L, gone, still counts as holding the     *)
 (* role (spec/crypto.md §4 Holds counting a keyless grant's path).          *)

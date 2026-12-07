@@ -43,7 +43,7 @@ pub type Parts = BTreeSet<P>;
 #[derive(Clone, Debug)]
 pub struct World {
     pub parts: usize,
-    /// S's body: the parts S's actor reads. Every reader of S opens them.
+    /// S's body: the parts S's thing reads. Every reader of S opens them.
     pub body: Parts,
     /// The parts that go for good (purged, past their bounds).
     pub gone: Parts,

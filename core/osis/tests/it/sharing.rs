@@ -251,7 +251,7 @@ fn disputes_listed_told_and_chosen() {
 // which he reaches through organization H, and his own thing O, and mints a thing with admin G. Carol, who reads
 // both G and O, and Alice, who reads G alone, each read what that commit wrote on what they read.
 #[test]
-fn the_owners_rule_one_write_through_different_actors_is_one_commit() {
+fn the_owners_rule_one_write_through_different_holders_is_one_commit() {
     let (alice, bob, carol) = (db(1), db(2), db(3));
     let all = [&alice, &bob, &carol];
     mesh(&all);

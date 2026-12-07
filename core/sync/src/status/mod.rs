@@ -240,7 +240,7 @@ pub trait Ground: Net {
     /// Tells the engine sync is done waiting for a self-removal (it drops the secrets).
     fn removal_done(&mut self, c: &CommitId) -> Result<()>;
     /// Whether the engine wants a complete pass of S, and the pass place the pass must begin
-    /// after (spec/permissions.md §3 Complete pass: the newest role commit of one of S's actors
+    /// after (spec/permissions.md §3 Complete pass: the newest role commit of one of S's things
     /// from elsewhere it applied; spec/sync-status.md §3).
     fn pass_wanted(&mut self, s: &Unit) -> Result<Option<u64>>;
     /// Begins a pass: the next pass place (`Engine::begin_pass`), one count with role arrivals and

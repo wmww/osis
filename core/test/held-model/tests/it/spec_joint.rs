@@ -82,7 +82,7 @@ fn joint_holds_on_a_slice() {
 /// paths' stubs, does not act along the removed hop. Holding stubs without their removals, it
 /// does.
 #[test]
-fn joint_a_removed_hop_reaches_the_actor_through_the_stub() {
+fn joint_a_stub_carries_a_removal_with_the_hop_it_removes() {
     use held_model::evidence::names::*;
     use roles_model::Role;
     let pw = roles_model::paths::World::new(&[(X, A), (W, O), (Y, D), (W, H)]);

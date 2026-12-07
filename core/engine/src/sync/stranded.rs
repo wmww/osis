@@ -95,11 +95,11 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
 
 /// The holders of `a` with an unmet ask.
 pub(crate) fn asked(tx: &Tx<'_>, a: &Tid) -> Vec<Tid> {
-    of_actor(tx, a).filter(|(_, k)| !k.met).map(|(m, _)| m).collect()
+    of_thing(tx, a).filter(|(_, k)| !k.met).map(|(m, _)| m).collect()
 }
 
 /// `a`'s asks, by holder.
-fn of_actor<'a>(tx: &'a Tx<'_>, a: &Tid) -> impl Iterator<Item = (Tid, Ask)> + 'a {
+fn of_thing<'a>(tx: &'a Tx<'_>, a: &Tid) -> impl Iterator<Item = (Tid, Ask)> + 'a {
     let a = *a;
     tx.core.ix.reseal_asks.iter().filter(move |((x, _), _)| *x == a).map(|((_, m), k)| (*m, *k))
 }
@@ -118,7 +118,7 @@ pub(crate) fn meet(tx: &mut Tx<'_>, a: &Tid, m: &Tid) -> Result<()> {
 pub(crate) fn drop_asks(tx: &mut Tx<'_>, a: &Tid, keep: impl Fn(&Tid) -> bool) -> Result<()> {
     // the reports naming them carry nothing more (spec/commits.md §4 Pending storage)
     crate::apply::carriers::reports_gone(tx, a, &keep)?;
-    let gone: Vec<Tid> = of_actor(tx, a).map(|(m, _)| m).filter(|m| !keep(m)).collect();
+    let gone: Vec<Tid> = of_thing(tx, a).map(|(m, _)| m).filter(|m| !keep(m)).collect();
     for m in gone {
         tx.txn.remove_local(&ask_key(a, &m), Shred::No)?;
         tx.core.ix.reseal_asks.remove(&(*a, m));

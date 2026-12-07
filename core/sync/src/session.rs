@@ -348,7 +348,7 @@ impl Session {
     }
 
     /// Makes this a client connection (spec/sync-transport.md §6): the owner's own, to use a
-    /// node's client port. Its dialer sends no Prove, so it proves no actor, keeps no record and
+    /// node's client port. Its dialer sends no Prove, so it proves no thing, keeps no record and
     /// opens nothing (spec/sync-opens.md §2-§3): no pair rule closes it beside a sync connection
     /// to the same node. Set before the peer's Hello.
     pub fn client(&mut self) {

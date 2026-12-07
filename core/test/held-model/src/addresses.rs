@@ -56,7 +56,7 @@ pub enum Role {
     Admin,
 }
 
-/// The public: an actor whose role counts as every node's (through holders), never a thing held.
+/// The public: a holder whose role counts as every node's (through holders), never a thing held.
 pub const PUBLIC: T = 0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,6 +1,6 @@
 ------------------------------- MODULE Rotation -------------------------------
 (* Read-role rotation, removals, grants, unit registration steps, claims and *)
-(* re-seal for one actor whose unit sits at one store (spec/crypto.md §3-§5,  *)
+(* re-seal for one thing whose unit sits at one store (spec/crypto.md §3-§5,  *)
 (* spec/sync-store.md §2, spec/sync-store.md §6, spec/permissions.md §3-§4, spec/commits.md §2).      *)
 (* Crypto is access: sec[x] is the set of epochs whose secret x holds; a box   *)
 (* is a holder in ep[e].ob or a grant or re-seal commit in bx; a wrap is the  *)
@@ -70,7 +70,7 @@ Enc(x) == sec[x]
 \* and, if x holds its secret, its names are met: x holds every removal its
 \* rotator held (ep[i].nm, rotation commits; the commit itself carries its own:
 \* the departs mark). Own rotations are in kn at once; no rotation commit is
-\* invalid; the actor has no secrets.0 snapshots (ASSUMPTIONS.md). Epoch 0
+\* invalid; the thing has no secrets.0 snapshots (ASSUMPTIONS.md). Epoch 0
 \* is the derived epoch.
 Est(x) == {0} \cup {i \in kn[x] : i \notin Enc(x) \/ ep[i].nm \subseteq kn[x]}
 \* spec/crypto.md §4: current = established, and no established rotation supersedes it.
@@ -82,7 +82,7 @@ HeldCur(x) == Cur(x) \cap Enc(x)
 EncEp(x) == NewestOf(IF HeldCur(x) # {} THEN HeldCur(x) ELSE Enc(x) \cap Est(x))
 \* The boxes x knows of: those of the rotation commits it applied and of the
 \* grant and re-seal commits it read (spec/permissions.md §3: a re-seal goes under
-\* the actor's units, so every node learns its boxes).
+\* the thing's units, so every node learns its boxes).
 Holders(x, e) == (IF e \in kn[x] THEN ep[e].ob ELSE {})
                  \cup {b.m : b \in {c \in rd[x] : e \in c.eps}}
 \* Frozen coverage (notes/keys-establishment.md, Coverage): e covers exactly
@@ -127,7 +127,7 @@ FromStore(x, k) == /\ CanOpen(x) /\ k \in storeRot /\ Readable(x, k)
 FromPeer(x, y, k) == ~InOrder /\ y # x /\ online[y] /\ k \in kn[y] /\ Readable(x, k)
 
 \* spec/permissions.md §3: re-seal is decided "at the end of a complete sync pass of
-\* the actor's units (one that read the log of every store and peer it
+\* the thing's units (one that read the log of every store and peer it
 \* syncs them with to its end)": the store, and every co-reader peer the node
 \* has synced with (received from) that is online (R8).
 StoreDone(a) == /\ CanOpen(a)
@@ -205,7 +205,7 @@ RotateForced(a) ==
      \/ \E m \in Nodes : ResealWanted(a, m) /\ \E e \in ResealE(a, m) \cup {EncEp(a)} : ~Covers(a, e)
   /\ Rotate(a)
 
-\* spec/sync-judgement.md §3: first log the actor's role commits it holds that the
+\* spec/sync-judgement.md §3: first log the thing's role commits it holds that the
 \* store lacks (LogRot), then register.
 Register(a) ==
   /\ online[a] /\ NeedsReg(a) /\ kn[a] \ {0} \subseteq storeRot
@@ -293,7 +293,7 @@ TakeSealedRot(x, k) ==
 Recv(x, k) == RecvStore(x, k) \/ \E y \in Nodes : RecvPeer(x, y, k)
 
 \* spec/permissions.md §3: SHOULD re-seal (treated as done: fair), with the epochs'
-\* history boxes, its blob key sealed to the holder, and logged under the actor's units like
+\* history boxes, its blob key sealed to the holder, and logged under the thing's units like
 \* any role commit (wrapped under the newest epoch); boxing and that
 \* wrap are encrypting under, so only at epochs covering every departure the
 \* re-sealer knows.

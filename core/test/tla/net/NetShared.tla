@@ -327,7 +327,7 @@ Grant(n) ==
     /\ cnt' = [cnt EXCEPT !.grant = @ + 1]
     /\ UNCHANGED <<epoch, link, q, active, cloned>>
 
-\* A removal of n's actor from L's role. The peer learns it by LearnView.
+\* A removal of n's thing from L's role. The peer learns it by LearnView.
 Remove(n) ==
     /\ n \in active
     /\ cnt.remove < MaxRemove

@@ -9,7 +9,7 @@ use osis_engine::flows::Lowering;
 
 
 // spec/permissions.md §3 (Re-seal: a node that may rotate re-seals a current holder without a box
-// at a current epoch; Complete pass: it decides at the end of a complete pass of the actor's sync
+// at a current epoch; Complete pass: it decides at the end of a complete pass of the thing's sync
 // IDs): node 0 grants node 2 read while node 1, an admin cut off from it, removes node 3 (a
 // rotation); once healed node 2 has no box at node 1's epoch, and an admin re-seals it at the end
 // of the complete pass a role commit from elsewhere began (by the trigger or by node 2's stranded

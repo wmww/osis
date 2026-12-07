@@ -1953,7 +1953,7 @@ fn writer_rotating_to_itself_recovered() {
 // through holder H and its own thing O in one commit while account 1 has rotated D boxing itself
 // alone. The commit states the split form, D's entry under the newest roles secret account 2 holds.
 #[test]
-fn a_writer_left_unboxed_writes_through_different_actors_in_one_commit() {
+fn a_writer_left_unboxed_writes_through_different_holders_in_one_commit() {
     let (mut lp, ps) = people(3);
     let (d, h) = (thing_of(&mut lp, 0, ps[0]), thing_of(&mut lp, 0, ps[0]));
     let o = thing_of(&mut lp, 2, ps[2]);

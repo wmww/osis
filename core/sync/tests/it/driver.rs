@@ -201,7 +201,7 @@ fn max_peers_bounds_dials_in_flight() {
 }
 
 // spec/sync-opens.md §1 (proves once): a connection where this node proved its own, after the node
-// came to act for an actor it did not prove there (a link key held), closes and its dialer dials
+// came to act for a thing it did not prove there (a link key held), closes and its dialer dials
 // again.
 #[test]
 fn acting_for_a_new_actor_redials() {

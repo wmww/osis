@@ -270,7 +270,7 @@ impl Default for SyncConfig {
 /// answers is followed and dialed forever. Past it the user redeems the link again.
 pub const FOLLOW_LINK_MS: u64 = 60 * 60 * 1000;
 
-/// Which nodes this node dials, proves its actors to and syncs with (spec/sync-opens.md §1
+/// Which nodes this node dials, syncs with and proves the things it acts for to (spec/sync-opens.md §1
 /// Policy): its account's choice, overridable per node. The one seam such a choice goes through:
 /// the dial candidates (`dial`), the session's proofs (`identify`), whether a proven peer is
 /// kept (`sync_with`) and how long a link's sharer is followed (`follow_link_ms`). Only the
@@ -286,7 +286,7 @@ impl Policy {
         true
     }
 
-    /// Whether this node proves its actors on a connection: as the dialer before anything is
+    /// Whether this node proves the things it acts for on a connection: as the dialer before anything is
     /// proven (`peer` `None`), as the listener once the dialer's proofs are judged. Else it proves
     /// none there, and keeps no record of the peer (spec/sync-opens.md §3).
     pub fn identify(&self, _peer: Option<&crate::session::Proven>) -> bool {

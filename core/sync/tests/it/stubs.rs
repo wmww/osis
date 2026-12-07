@@ -118,7 +118,7 @@ fn a_public_thing_referenced_is_read_by_the_referrers_reader() {
     assert_eq!(reads(&mut w, 1, &x), Some(Value::Str("x".into())));
 }
 
-// spec/sync-opens.md §4 (Admissible: every actor whose keysets the node holds is tested),
+// spec/sync-opens.md §4 (Admissible: every thing whose keysets the node holds is tested),
 // spec/permissions.md §4 (A hop's removal): U strongs X; X grants R read; R grants U read, and
 // node 1's account B read, told (node 1 holds R). Node 1 finds X by U and holds none of X's
 // roster, which alone names R: it tries R's claim key there, and reads X (fails with claimants
@@ -275,7 +275,7 @@ fn an_unsignalled_grant_holds_nothing() {
     assert_eq!(holding(&mut w, 1, &x), None, "X's unit not synced");
 }
 
-// spec/sync-opens.md §4 (Admissible: every actor whose keysets the node holds is tested): node 0
+// spec/sync-opens.md §4 (Admissible: every thing whose keysets the node holds is tested): node 0
 // grants node 1's account A sync on T1 and on T0 and tells it; node 1 holds both; T0 grants T1
 // sync, untold, and removes A. Node 1 holds no roster of T0 naming T1, but holds T1's sync
 // keyset: it tries T1's claim key at T0's head and keeps T0 unread through T1.

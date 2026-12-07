@@ -1319,7 +1319,7 @@ pub fn decode_snapshot(bytes: &[u8], cx: &mut Ctx) -> Result<(Frag, Vec<(Source,
         (Item::Bytes(n), sources, commits, f, fr) if n.len() == 16 => {
             cx.load_sources(sources)?;
             cx.load_commits(commits)?;
-            // one per commit entry: a class, with an actor where not the author (not modeled)
+            // one per commit entry: a class, with a purge author where not the signer (not modeled)
             let class = |x: &Item| x.uint().is_ok_and(|c| (1..=3).contains(&c)); // spec/wire.md §1
             let fact = |x: &Item| match x {
                 Item::Array(v) => matches!(v.as_slice(), [c, Item::Bytes(b)] if class(c) && b.len() == 15),

@@ -31,7 +31,7 @@ EXTENDS Naturals, FiniteSets
 CONSTANTS HeadRule, Del, StoreSide, WSide, MaxE, MaxN
 
 Sides == {"p", "z"}
-Actors == {"P", "L", "W"}
+Parties == {"P", "L", "W"}
 SideOf(a) == CASE a = "P" -> "p" [] a = "L" -> "z" [] OTHER -> WSide
 
 VARIABLES ye, en
@@ -85,7 +85,7 @@ Delete(a) ==
   /\ UNCHANGED ye
 
 Init == ye = [i \in {1} |-> [by |-> "0", lists |-> {}]] /\ en = {}
-Next == \E a \in Actors : Rot(a) \/ Stamp(a) \/ Delete(a)
+Next == \E a \in Parties : Rot(a) \/ Stamp(a) \/ Delete(a)
 Spec == Init /\ [][Next]_vars
 
 \* Served (R1): the store takes what each side stamps under its own head

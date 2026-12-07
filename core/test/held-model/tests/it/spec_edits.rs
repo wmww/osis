@@ -61,7 +61,7 @@ fn ids(s: &[Commit]) -> Vec<CommitId> {
 fn without(s: &[Commit], gone: &[CommitId]) -> Vec<Commit> {
     s.iter().filter(|c| !gone.contains(&c.id)).cloned().collect()
 }
-/// The shape every property reasons about: same-actor versions on one original.
+/// The shape every property reasons about: same-sender versions on one original.
 fn u_edits() -> Vec<Commit> {
     vec![fire(10, A, 1), edit(11, A, 2, 10), edit(12, A, 3, 10)]
 }
@@ -92,7 +92,7 @@ fn alike(u: &[Commit], nows: &[u64]) {
 // every claim shape that is not honored, forged or dangling
 fn u_forged() -> Vec<Commit> {
     let mut u = u_edits();
-    u.push(edit(30, B, 4, 10)); // another actor's claim
+    u.push(edit(30, B, 4, 10)); // another sender's claim
     u.push(Commit { author: A, ..edit(31, B, 4, 10) }); // a purge author that is no member of its path: invalid
     u.push(edit(32, A, 4, 11)); // names a version (chain)
     u.push(Commit { ts: ts(0) + 1, ..edit(33, A, 0, 10) }); // sorts before it (just after the grants: a write at their `ts` is concurrent with them)
@@ -277,7 +277,7 @@ fn a_purge_takes_only_what_it_names() {
     // naming the version too takes it
     let both = [fire(10, A, 1), edit(11, A, 3, 10), purge_of(50, X, 4, 10), purge_of(51, X, 4, 11)];
     assert_eq!(shown(&world(9, &both)), vec![(10, 11, Shows::Purged)]);
-    // another actor's claim on it stays that actor's own message
+    // another sender's claim on it stays that sender's own message
     let forged = [fire(10, A, 1), purge_of(50, X, 2, 10), edit(30, B, 3, 10)];
     assert_eq!(shown(&world(9, &forged)), vec![(10, 10, Shows::Purged), (30, 30, val(30))]);
 }

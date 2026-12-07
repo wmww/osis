@@ -1,6 +1,6 @@
 ------------------------------- MODULE Lockout --------------------------------
 (* Rotating needs only the role to rotate (notes/keys.md, Rotating needs   *)
-(* no secret). One actor, one key role (read and write rotate together),     *)
+(* no secret). One thing, one key role (read and write rotate together),     *)
 (* nodes a (admin), h (honest writer), the rogue writers Rogues and j        *)
 (* (granted by a's first removal). Each rogue rotates boxing itself and WBox *)
 (* only, so that a and h hold no current secret; a removes each rogue once,  *)

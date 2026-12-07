@@ -2,17 +2,17 @@
 //! it due (notes/sync-driver.md, Duties).
 //!
 //! - **Role duties** (spec/permissions.md §2 Finalize, §3 Required rotation and Lost access):
-//!   per actor this node holds secrets of, one `Effects` key over `Engine::role_duty_due` (a
+//!   per thing this node holds secrets of, one `Effects` key over `Engine::role_duty_due` (a
 //!   value derived from the state: the finalize or rotation this node owes before it next
 //!   encrypts there, whatever made it due, own commits included, and the memo clock up to the
 //!   next `until`): `Engine::ensure_rotated` writes it when it settles true. Then, on a second
-//!   key per held actor, the lost-access drop (spec/permissions.md §3 Lost access): once
+//!   key per held thing, the lost-access drop (spec/permissions.md §3 Lost access): once
 //!   `Engine::lost_due` (lost by every path, no own self-removal waiting, not by an `until`
 //!   alone; the clock read to the next `until`) and `Engine::lost_passed` (a complete pass of its
 //!   units begun after the newest role commit that could have caused it: it keeps syncing until
 //!   then, and what that pass brings may give it back) both hold, `Engine::drop_lost` judges
 //!   and drops it. A loss by an `until` alone (`Engine::lost_timed`, spec/permissions.md §3 An `until` passing) on
-//!   the same key drops once each unit of the actor read here is heard out for it
+//!   the same key drops once each unit of the thing read here is heard out for it
 //!   (`Hears::timed_heard`: with a source, a complete pass begun after the loss ended and what
 //!   this node logged itself there is elsewhere; or no peer to be waited for on it), or at its
 //!   wait's end (`LOST_HEARD_WAIT_MS`, read on the memo clock). One key over `Engine::copies_due` judges the kept copies again
@@ -32,7 +32,7 @@
 //! of what the value read. A thing named a holder no more is followed no more.
 //!
 //! State: one value per thing named a holder here (unwanted when its last holder goes) and per
-//! held actor. A restart settles every key afresh.
+//! held thing. A restart settles every key afresh.
 
 use crate::types::Result;
 use crate::types::Unit;
@@ -52,12 +52,12 @@ pub trait Hears {
 pub struct Life {
     /// `Engine::copies_due`, as last settled.
     copies: Effects<(), bool>,
-    /// Per actor held, whether its drop is due and its pass done (`lost_due`, `lost_passed`).
+    /// Per thing held, whether its drop is due and its pass done (`lost_due`, `lost_passed`).
     lost: Effects<Tid, bool>,
-    /// The actors whose secrets the engine comes to hold (`None` before the first settle: every
+    /// The things whose secrets the engine comes to hold (`None` before the first settle: every
     /// one held then is wanted).
-    actors: Option<Feed<Tid>>,
-    /// Per actor held, `Engine::role_duty_due` as last settled.
+    held: Option<Feed<Tid>>,
+    /// Per thing held, `Engine::role_duty_due` as last settled.
     owed: Effects<Tid, bool>,
     /// The (holder, thing) pairs named since the last settle (`Engine::role_things`); `None`
     /// before the first.
@@ -76,7 +76,7 @@ impl Default for Life {
         copies.want(());
         let mut links = Effects::new("life: held links");
         links.want(());
-        Life { copies, lost: Effects::new("life: lost access"), actors: None, owed: Effects::new("life: role duty owed"), pairs: None, leaves: Effects::new("life: joiner's leave"), links, finals: Effects::new("life: link finalization") }
+        Life { copies, lost: Effects::new("life: lost access"), held: None, owed: Effects::new("life: role duty owed"), pairs: None, leaves: Effects::new("life: joiner's leave"), links, finals: Effects::new("life: link finalization") }
     }
 }
 
@@ -147,13 +147,13 @@ impl Life {
         Ok(acted)
     }
 
-    /// Writes the role commits this node owes on each held actor whose `role_duty_due` moved
-    /// and settles true; whether any ran. O(actors added and keys moved).
+    /// Writes the role commits this node owes on each held thing whose `role_duty_due` moved
+    /// and settles true; whether any ran. O(things added and keys moved).
     fn owe(&mut self, engine: &mut Engine) -> Result<bool> {
-        let added = match &mut self.actors {
+        let added = match &mut self.held {
             Some(f) => f.added(),
             None => {
-                self.actors = Some(engine.held_actors_feed());
+                self.held = Some(engine.held_actors_feed());
                 engine.held_actors()
             }
         };
@@ -162,8 +162,8 @@ impl Life {
             self.lost.want(a);
         }
         let mut ran = false;
-        // one actor's error is its own: a store failure fails the step, any other parks that
-        // actor's key (settled, judged again when what it read moves) and the others go on
+        // one thing's error is its own: a store failure fails the step, any other parks that
+        // thing's key (settled, judged again when what it read moves) and the others go on
         for a in self.owed.due() {
             match self.owed.try_settle(&a, || isolate(engine.role_duty_due(&a)).map(|v| v.unwrap_or(false)))? {
                 Some((_, true)) => match isolate(engine.ensure_rotated(&a)) {
@@ -183,10 +183,10 @@ impl Life {
         Ok(ran)
     }
 
-    /// Drops each held actor whose drop settles due (`lost_now`: `lost_due` and `lost_passed`, or
+    /// Drops each held thing whose drop settles due (`lost_now`: `lost_due` and `lost_passed`, or
     /// a loss by an `until` alone heard out or past its wait; `Engine::drop_lost`); whether one
     /// dropped (the engine's rows moved: the next round settles them).
-    /// O(actors added and keys moved).
+    /// O(things added and keys moved).
     fn drop_lost(&mut self, engine: &mut Engine, hears: &mut impl Hears) -> Result<bool> {
         for a in self.lost.due() {
             match self.lost.try_settle(&a, || lost_now(engine, hears, &a))? {
@@ -240,9 +240,9 @@ impl Life {
     }
 }
 
-/// Held actor `a`'s drop is due (`Life::drop_lost`): lost, its complete pass done; or lost by an
+/// Held thing `a`'s drop is due (`Life::drop_lost`): lost, its complete pass done; or lost by an
 /// `until` alone (spec/permissions.md §3 An `until` passing) and past its wait or each unit of it heard out. An
-/// engine error but a store failure is this actor's alone (`isolate`: not due).
+/// engine error but a store failure is this thing's alone (`isolate`: not due).
 fn lost_now(engine: &mut Engine, hears: &mut impl Hears, a: &Tid) -> Result<bool> {
     if isolate(engine.lost_due(a))? == Some(true) {
         return Ok(isolate(engine.lost_passed(a))?.unwrap_or(false));
@@ -290,7 +290,7 @@ mod tests {
     #[test]
     fn a_duty_error_is_its_own_unless_the_store_failed() {
         assert_eq!(isolate(Ok::<u8, osis_engine::Error>(1)).unwrap(), Some(1));
-        assert_eq!(isolate(Err::<u8, _>(osis_engine::Error::Misuse("one actor"))).unwrap(), None);
+        assert_eq!(isolate(Err::<u8, _>(osis_engine::Error::Misuse("one thing"))).unwrap(), None);
         assert!(isolate(Err::<u8, _>(osis_engine::Error::Store(osis_store::Error::Corrupt("disk")))).is_err());
     }
 }

@@ -28,7 +28,7 @@ fn link() -> impl Strategy<Value = Link> {
 
 prop_compose! {
     fn header()(
-        signer in tid(), actor in tid(), split in proptest::option::of((proptest::option::of(tid()), proptest::collection::vec((0usize..3, any::<u8>()), 2..4))), kind in 0u64..4, wall in 0u64..1 << 46, form in any::<bool>(), expires in proptest::option::of(0u64..1 << 50),
+        signer in tid(), acts_for in tid(), split in proptest::option::of((proptest::option::of(tid()), proptest::collection::vec((0usize..3, any::<u8>()), 2..4))), kind in 0u64..4, wall in 0u64..1 << 46, form in any::<bool>(), expires in proptest::option::of(0u64..1 << 50),
         aspects in proptest::collection::vec(aspect(), 0..4),
         purge in proptest::collection::vec((proptest::option::of(any::<[u8; 32]>()), tid()), 0..3),
         undoes in proptest::option::of(any::<[u8; 32]>()),
@@ -47,8 +47,8 @@ prop_compose! {
             // the empty path or one through another thing in the clear
             path: match split {
                 Some((author, es)) => Paths::Split(Split { author: author.filter(|a| *a != signer), entries: es.into_iter().enumerate().map(|(i, (c, b))| [vec![i as u8], vec![b; entry_len(ENTRY_CLASSES[c]).unwrap() - 1]].concat()).collect() }),
-                None if actor == signer => Paths::default(),
-                None => Paths::One(Path::through(actor)),
+                None if acts_for == signer => Paths::default(),
+                None => Paths::One(Path::through(acts_for)),
             },
             kind: Kind::from_id(kind).unwrap(), ts: ts(wall).max(ts(0)),
             form: if form { Form::Commit } else { SESSION },

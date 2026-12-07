@@ -1012,7 +1012,7 @@ fn self_removal_judged_only_on_change() {
 }
 
 fn stranding() -> Arc<Stranding> {
-    Arc::new(Stranding { actor: tid(5), holder: tid(6), step: [7; 32], keys: BTreeSet::new() })
+    Arc::new(Stranding { thing: tid(5), holder: tid(6), step: [7; 32], keys: BTreeSet::new() })
 }
 
 // spec/permissions.md §4 (stranded): after a complete pass

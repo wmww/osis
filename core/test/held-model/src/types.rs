@@ -8,7 +8,7 @@ pub use crate::thing_history::{Opt, NEVER};
 use std::collections::BTreeMap;
 
 pub type CommitId = u32;
-/// Things, actors and nodes share one id space (spec/permissions.md §1: a holder is a thing; a
+/// Things and nodes share one id space (spec/permissions.md §1: a holder is a thing; a
 /// node signs as its node thing, minted with its key). `NodeId` names a signer, `ThingId` a target.
 pub type NodeId = u32;
 pub type ThingId = u32;

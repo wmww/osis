@@ -41,7 +41,7 @@ CONSTANTS MaxM, MaxD, MaxW, MaxRot, LowerTo,
 
 NONE == 999
 Roles == {"r", "w"}
-Actors == {"m1", "h"}
+Rotators == {"m1", "h"}
 Nodes == {"m1", "h", "s"}
 Outsiders == {"h", "x"}
 
@@ -280,7 +280,7 @@ Write(n) ==
   /\ UNCHANGED <<commits, boxes, hbox, know, nid>>
 
 Next ==
-  \/ \E n \in Actors : \/ \E r \in Roles : Rot(n, r)
+  \/ \E n \in Rotators : \/ \E r \in Roles : Rot(n, r)
                        \/ RemX(n) \/ Rebox(n) \/ Write(n)
                        \/ \E who \in {"h", "x"} : Grant(n, who)
   \/ SelfX \/ Lower
@@ -302,7 +302,7 @@ Accept == {s \in UNION {Conc(L, "w", "s") : L \in CurL("s", "w")} :
 NoStale == \A p \in GoneW("s") : Held(p) \cap Accept = {}
 \* no designated node: whoever may remove x or grant write outside M makes
 \* every rotation that needs with what it holds
-Live == \A n \in Actors :
+Live == \A n \in Rotators :
   /\ ("remx" \in Acts /\ Admin(n) /\ ~XGone(n)) =>
        \A r \in {"r"} \cup (IF XW(n) THEN {"w"} ELSE {}) :
          Opts(n, r, OutAfter(n, r, "x"), RSAfter(n, r, "x"), RBoxedAfter(n, r, "x")) # {}
@@ -310,7 +310,7 @@ Live == \A n \in Actors :
        Opts(n, "w", OutAfter(n, "w", "gx"), RSAfter(n, "w", "gx"), RBoxedAfter(n, "w", "gx")) # {}
 \* every writer has an epoch of each role to use, or may make a rotation
 \* giving one (departures from M, self-removal: D's writers rotate when due)
-NoStuck == \A n \in Actors, r \in Roles :
+NoStuck == \A n \in Rotators, r \in Roles :
   Admin(n) => (Usable(n, r) # {} \/ Opts(n, r, Out(n, r), RecStands(n, r), RBoxed(n, r)) # {})
 \* probes (must fail)
 ProbeKnowing == ~\E wr \in writes : wr.gone # {}

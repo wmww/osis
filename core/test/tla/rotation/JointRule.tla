@@ -45,7 +45,7 @@ Opens(d, f) == d \in Boxes(f) \/ \E h \in Acts \cap Boxes(f) : d \in Members(f, 
 Legit == ({"x"} \ rmM) \cup UNION {mem[h] \ rmA[h] : h \in Acts \ rmM}
 Departed == Devs \ Legit
 
-\* departures fork f misses: <<party, actor it left>>
+\* departures fork f misses: <<party, thing it left>>
 Miss(f) == {<<h, "M">> : h \in rmM \cap Boxes(f)}
            \cup UNION {{<<d, h>> : d \in rmA[h] \cap Members(f, h)} : h \in Acts \cap Boxes(f)}
 Party(f) == {e[1] : e \in Miss(f)}

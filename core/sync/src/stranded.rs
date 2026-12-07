@@ -12,7 +12,7 @@
 //! at the next proof of a connection.
 //!
 //! A node keeping S unread sends none: it judges no peer's role and holds no roster of S's
-//! actor, so it knows no recipient (spec/permissions.md §4 "as the node judges it"); its way
+//! thing, so it knows no recipient (spec/permissions.md §4 "as the node judges it"); its way
 //! back is a grant's boxes (spec/sync-judgement.md §6).
 //!
 //! Work follows change: status's strandings are read whole through one `Effects` key (moved
@@ -150,8 +150,8 @@ impl Reports {
     pub fn on_message(&mut self, cx: &mut Cx, sessions: &mut Sessions, conn: ConnId, m: Incoming) {
         match m {
             Incoming::Request(id, Msg::Stranded { unit_tid, holder, keys, .. }) => {
-                // judged by this node alone (`Engine::take_stranded`: only a current holder of an
-                // actor it may re-seal, keys only along the holder's chain, one ask per holder and
+                // judged by this node alone (`Engine::take_stranded`: only a current holder of a
+                // thing it may re-seal, keys only along the holder's chain, one ask per holder and
                 // keys); answered Ok whatever it judges (spec/wire.md §11.2). A store failure
                 // answers refused: the reporter counts this peer told only on Ok and sends again
                 // at its next connection.

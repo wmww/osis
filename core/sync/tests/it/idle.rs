@@ -154,7 +154,7 @@ fn commit(w: &mut World, named: &[&str]) -> u64 {
 // shared units.
 //
 // spec/sync.md §2 (Work in proportion to change: No rule re-derives a whole unit, store or
-// connection on a timer): time passing re-judges no held actor's duties (a role commit owed, a
+// connection on a timer): time passing re-judges no held thing's duties (a role commit owed, a
 // lost access to drop) unless a grant's `until` or a role commit's `ts` falls due on what reaches
 // it: a small commit after an hour with nothing due judges as many at n as at 10n things.
 //

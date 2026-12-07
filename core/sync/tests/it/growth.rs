@@ -942,7 +942,7 @@ fn redeem_round(w: &mut World) {
 /// `grant_rounds` at 1 and 10 rounds: each node as a fresh world's (`as_fresh`: `world_of(0, 2, 2)`
 /// `settled` at 0 rounds, the same for every arm, built once per process), each round's set
 /// removals at most `removals` a node, and nothing listed for `flows::retake` beyond what a fresh
-/// node lists (an in-memory row owned by its actor's `secrets.0` state).
+/// node lists (an in-memory row owned by its thing's `secrets.0` state).
 fn grants_as_fresh(held: bool, redeem: bool, removals: usize) -> Vec<Work> {
     let (mut wf, fresh) = fixture_with("growth grants fresh", || {
         let mut w = world_of(0, 2, 2);
@@ -957,7 +957,7 @@ fn grants_as_fresh(held: bool, redeem: bool, removals: usize) -> Vec<Work> {
         as_fresh(&b[i], &fresh[i], 10 * removals + extra, &format!("{who}, 10 rounds"), &mut |f| leaked(&mut wb, i, &mut wf, i, f));
         assert_eq!(a[i].0.get("cv/"), b[i].0.get("cv/"), "{who}: cv/ flat");
         let listed = wf.engine(i).retake_listed();
-        assert_eq!((wa.engine(i).retake_listed(), wb.engine(i).retake_listed()), (listed, listed), "{who}: actors listed for retake, 1 and 10 rounds");
+        assert_eq!((wa.engine(i).retake_listed(), wb.engine(i).retake_listed()), (listed, listed), "{who}: things listed for retake, 1 and 10 rounds");
     }
     work
 }
@@ -1058,7 +1058,7 @@ fn two_as_fresh(mut w: World, removals: usize, what: &str) {
     let held = settled(&mut w);
     for (i, who) in ["the minting node", "the other"].iter().enumerate() {
         as_fresh(&held[i], &fresh[i], removals, &format!("{what}: {who}"), &mut |f| leaked(&mut w, i, &mut wf, i, f));
-        assert_eq!(w.engine(i).retake_listed(), wf.engine(i).retake_listed(), "{what}: {who}: actors listed for retake");
+        assert_eq!(w.engine(i).retake_listed(), wf.engine(i).retake_listed(), "{what}: {who}: things listed for retake");
     }
 }
 

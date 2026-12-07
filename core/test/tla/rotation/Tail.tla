@@ -1,6 +1,6 @@
 -------------------------------- MODULE Tail --------------------------------
 (* The pin (spec/crypto.md §4 Covers; notes/keys-establishment.md, Coverage), checked over *)
-(* every small history of one holder M's grant on an actor, read role.     *)
+(* every small history of one holder M's grant on a thing, read role.      *)
 (* A world: M's start (its grant before any write, maybe timed) and N grant  *)
 (* writes in key order, each a set (a value, maybe timed: past an `until`)  *)
 (* or a finalize of the write whose entry it resets (`ends`, 0 the start:   *)

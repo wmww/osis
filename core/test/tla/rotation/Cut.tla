@@ -1,7 +1,7 @@
 --------------------------------- MODULE Cut ---------------------------------
 (* History cuts (notes/history-less-grant.md): a grant without history is a *)
 (* read rotation at the grant (the cut) whose history box carries no earlier *)
-(* secret. One actor, one key role. Admins rotate, grant, re-seal, remove    *)
+(* secret. One thing, one key role. Admins rotate, grant, re-seal, remove    *)
 (* and rotate where a current epoch's floor is below a holder's (Merge);    *)
 (* readers only add history. CutTo are                                       *)
 (* granted without history (m: removed, then re-added without history),     *)

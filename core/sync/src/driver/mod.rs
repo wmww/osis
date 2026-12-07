@@ -93,7 +93,7 @@ struct Driver {
     fx: dials::PeersFx,
     /// Opens' `changed_end` the dials last followed.
     changed: u64,
-    /// The actors this node proves for, each with the key it proves with, as of the last
+    /// The things this node proves for, each with the key it proves with, as of the last
     /// owner's write.
     proving: Vec<osis_store::Claim>,
     /// A store failure's stretch, while no commit of the store has landed since it began.
