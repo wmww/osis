@@ -22,7 +22,7 @@ osis-crypto/osis_crypto 3.7
 osis-engine/it 1800
 osis-engine/osis_engine 1700
 osis-keys/it 4.2
-osis-keys/osis_keys 2.4
+osis-keys/osis_keys 0.95
 osis-kit/it 240
 osis-perm/it 49
 osis-proto/it 6.5
