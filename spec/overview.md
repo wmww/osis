@@ -1,42 +1,128 @@
 # osis specification
-> Summary: Index of the spec, the properties every node has (threat model, no coordinator, own verification, determinism, convergence, commits, clocks) and the notation. The spec holds what a compatible implementation needs; rationale, rejected options and open questions live in notes/.
+> Summary: Entry point of the spec: what every node guarantees (threat model, no coordinator, own verification, determinism, convergence, commits, clocks), how to read the spec, the file map in reading order, and the glossary index (each term, a few words, where it is defined).
 
-osis (Open Structured Information System) is a decentralized, reactive data layer: typed data on things, merged by CRDTs, synced as encrypted blobs between nodes, including nodes that cannot read them.
-
-## Documents
-- spec/data-model.md: things, tids, aspects, types, values and their canonical CBOR encoding, large values, references, `holds.0` and tags, core aspects.
-- spec/versioning.md: format version, extension points, the parking rule, schemas as local knowledge, evolution rules.
-- spec/crdt.md: merge encodings: state, delta grammar, join, read, ops, slots, paging, structural diff.
-- spec/commits.md: commits: header, kinds, dot forms, verification and apply, retention, purge, expiry, undo.
-- spec/crypto.md: primitives, key derivations, sealed boxes, wraps, links, agility.
-- spec/permissions.md: actors, role grants, mint admins, rotation, evidence, the validity rules, purge rights, links.
-- spec/wire.md: byte layouts of everything on the wire, constants, the node-to-node protocol, decoder limits.
-- spec/sync.md: overview of sync: its words, the one kind of node, the two holdings of a unit (read, kept unread), each area's principle and the sync file map.
-- spec/sync-set.md: the node thing, node root and dial list, the node closure, thing units and kept units, stubs, the sync set, release, redeeming, sources.
-- spec/sync-store.md: blobs, units and role keys, the head and claims, keys in use, the store per unit and the operations on it.
-- spec/sync-opens.md: connections, connection proofs, records and agreement, the shared set, filters, Offer, ending opens.
-- spec/sync-judgement.md: what goes under a unit, the required set and judgement, acting on it, logged again once, destruction and emptying, kept unread.
-- spec/sync-compaction.md: compaction and deletion, ephemeral and relay-only commits.
-- spec/sync-deposits.md: deposits, promotion and clearing.
-- spec/sync-streams.md: framing, clock and flow control, pushes, the node log and cursor, the stream, first sync.
-- spec/sync-status.md: sources and caught up, held elsewhere, status and waits.
-- spec/sync-hostile.md: bounds on hostile peers and what they can still do.
-- spec/sync-transport.md: byte streams and addresses, QUIC, `peer://` and relays, LAN discovery, listeners, local and client sessions.
+osis (Open Structured Information System) is a decentralized, reactive data layer: typed data on things, merged by CRDTs, synced as encrypted blobs between nodes, including nodes that cannot read them. The spec holds what a compatible implementation needs; reasons, rejected options and open questions live in notes/. Its concepts are the abstract model's (vision/abstract-model.md).
 
 ## Properties
-Every compatible node has these; the documents above give the rules that make them hold. The concepts are the abstract model's (vision/abstract-model.md).
-- **Threat model**: hostile admins are not defended against. Authenticated malicious writers are bounded, not prevented. Malicious readers can only waste storage. For data it cannot read a node is trusted for availability only: it can withhold, delay or lose what it holds, and honest nodes still converge through any other route. Deletion and removal bind the honest nodes that receive them; nothing recalls data or a key from a party that had it.
-- **No coordinator**: no central or trusted coordinator, consensus, sequencer or registry. Tids are minted offline and cannot be hijacked. Every operation completes with no other node online; only propagation waits. A node may be offline indefinitely and return, and its edits still merge.
-- **Own verification**: a node that can read data verifies identity and authorization itself, from what travels with the data, never on the word of the node it came from.
+Every compatible node has these; the files below give the rules that make them hold.
+- **Threat model**: hostile admins are not defended against. Authenticated malicious writers are bounded, not prevented. Malicious readers can only waste storage. For data it cannot read, a node is trusted for availability only: it can withhold, delay or lose what it holds, and honest nodes still converge through any other route. Deletion and removal bind the honest nodes that receive them; nothing recalls data or a key from a party that had it.
+- **No coordinator**: no central or trusted coordinator, consensus, sequencer or registry. Tids are minted offline and cannot be hijacked. Every operation completes with no other node online; only propagation waits. A node may be offline for any time and return, and its edits still merge.
+- **Own verification**: a node that can read data checks identity and authorization itself, from what travels with the data, never on the word of the node it came from.
 - **Determinism**: what a node reads and which writes it counts valid are functions of the data it holds and its trust set (spec/permissions.md §5.1). A node missing some data reads as if it never had it, until it arrives.
-- **Convergence**: nodes that exchange what they hold come to read alike, whatever the order, duplication or partial receipt, at the latest once a writer of that data has synced with them. Delivery need not be ordered. Ephemeral data converges like durable data.
-- **Commits**: a commit may touch thousands of things, of any readers, with values of any size; a write too large for one commit is refused whole, never split. A node applies all the parts of a commit it may read on things it holds at once, or none; a part on a thing it starts holding later joins then. Each part is authorized on its own thing: removing the author from one thing invalidates only that part.
+- **Convergence**: nodes that exchange what they hold come to read alike, whatever the order, duplication or partial receipt, at the latest once a writer of that data has synced with them. Ephemeral data converges like durable data.
+- **Commits**: a commit may touch thousands of things, of any readers, with values of any size; a write too large for one commit is refused whole. A node applies all the parts of a commit it may read on things it holds at once, or none; a part on a thing it starts holding later joins then. Each part is authorized on its own thing: removing the author from one thing invalidates only that part.
 - **Clocks**: a wrong local clock harms only that node's own writes.
 
-## Conventions
-- MUST, MUST NOT, SHOULD are normative. Everything not marked otherwise is normative.
+## Reading the spec
+- Each file opens with its **Principle** (one sentence: what the file owns) and its **Properties** (what a user, an app or another node relies on), then its rules, each term defined before it is used, in that file or one listed before it below. Within a file, rules judged from held data come before what a node does and when.
+- A rule lives in one place; other files cite it by file, section and name (`spec/commits.md §4 Pending`). A bare `§N` is a section of the same file.
+- MUST, MUST NOT, SHOULD are normative; so is everything not marked otherwise. A check only the writer makes, which no reader judges, says so.
 - **Pre-release**: until a stable release, formats change in place; the compatibility rules (spec/versioning.md) bind released formats only, and data written by an earlier pre-release build need not load.
-- Notation: `[a, b]` is a CBOR array, `{k: v}` a CBOR map, `Opt(X) := [] | [X]`. `||` is byte concatenation. `le64(i)` is i as 8 little-endian bytes. `kdf`, `derive_key`, `keyed_hash` are defined in spec/crypto.md.
-- "Node": a running osis instance. A node holds each unit it syncs either **read** (it holds the read secret) or **kept unread** (it holds only the sync secret), and serves it from its own store either way (spec/sync.md §3). "Holder" (or member): a thing with a role on a thing. "Writer" of a unit: a holder of its write key.
-- Constants: names in capitals are defined in spec/wire.md §2, with which ones the format version fixes.
+- Notation: `[a, b]` is a CBOR array, `{k: v}` a CBOR map, `Opt(X) := [] | [X]`. `||` is byte concatenation. `le64(i)` is i as 8 little-endian bytes. `kdf`, `derive_key` and `keyed_hash` are defined in spec/crypto.md.
+- Constants: names in capitals are defined in spec/wire.md §2, which says which ones the format version fixes.
 - Domain strings such as `"osis v1 commit"` are fixed byte strings; their `v1` is not a protocol version.
+
+## File map
+In reading order. The spec is being rewritten file by file (issues/spec-rewrite.md); a file marked *skeleton* has its headings only, and its rules are still where "now in" says, until its piece moves them.
+
+| file | principle (owns) | now in |
+|---|---|---|
+| spec/overview.md | properties every node has, how to read the spec, this map, the glossary index | |
+| spec/data-model.md | every datum is an aspect of a thing; values are canonical CBOR (things, tids, AKs, types, values, large values, hashing, references, the core schema) | itself |
+| spec/versioning.md | formats only grow; what a node cannot read it parks | itself |
+| spec/crdt.md | one merge rule: the later stamp wins and resets prune; join is a lattice (stamps, grammar, join, prune, presence, read, encodings, slots, paging, diff, dead writes) | itself; undo duties go to history |
+| spec/commits.md | a commit is one signed, atomic set of deltas, each judged alone (header, kinds, dot forms, verification, pending, apply) | spec/commits.md §1-§4 |
+| spec/history.md (*skeleton*) | a body drops only as covered, by expiry, by purge or as invalid | spec/commits.md §5-§7, spec/crdt.md §4.6 (undo duties), spec/permissions.md §6 |
+| spec/permissions.md | a role reaches only along stated paths of grants (roles, holders, keys and the public, paths, mint admin, close, grant writes, effective role) | spec/permissions.md §1-§2; §8 Accounts goes to notes/accounts.md |
+| spec/validity.md (*skeleton*) | validity is a function of the held commits: the walk orders grant writes, and a lowering's list keeps what it names | spec/permissions.md §4 (evidence of a commit), §5 |
+| spec/keys.md (*skeleton*) | rotating needs only the role to rotate; a node encrypts only under an epoch that covers every departure it knows | spec/crypto.md §3-§4 and §5 Passing on, spec/permissions.md §3 |
+| spec/crypto.md | suite 1 and its derivations (primitives, signatures, kdf table, wraps, sections, path entries, hashes, links, agility) | spec/crypto.md §1-§2, §5-§7 |
+| spec/links.md (*skeleton*) | a link is an actor K granted on the target and a link key L holding a role on K; redeeming is a may-grant grant by L | spec/permissions.md §7, spec/sync-set.md §4-§5 |
+| spec/sync.md | the one kind of node, how it holds a thing, each sync area's principle | itself |
+| spec/sync-set.md | a node holds exactly its node closure | itself |
+| spec/sync-store.md | a unit is synced under its name for its thing's life; its keys are its thing's current epochs | itself |
+| spec/sync-opens.md | a side opens a sharing point only on its own proof, judged on what it holds now | itself |
+| spec/sync-judgement.md | a reader's store holds what its own judgement says a unit needs; a body leaves it only for a reason every holder sees after one exchange | itself |
+| spec/sync-compaction.md | how covering snapshots are made and what they drop; ephemeral commits | itself |
+| spec/sync-deposits.md | a deposit is the one way a non-writer adds an entry | itself |
+| spec/sync-streams.md | each open unit is pulled from each peer by one stream; a gap is repaired by reading again | itself |
+| spec/sync-status.md | status says only what is true now, of the sources connected now | itself |
+| spec/sync-transport.md | sync needs only an ordered, confidential byte stream with an authenticated peer key | itself |
+| spec/wire.md | byte layouts and constants only | itself; rules and message meanings move to the files above |
+
+spec/sync-hostile.md goes in the sync piece: its bounds move to the files that bound, and what a hostile peer can still do becomes weaker properties here and in the sync files.
+
+## Glossary
+Each term with a few words and the section that defines it. A term's definition is there, not here.
+- **Actor**: a thing that may hold a role by a grant (spec/crypto.md §3 Actors).
+- **Address** of a thing: the name its units go by on the wire (spec/sync.md §1).
+- **Admin**: the highest role: write, change grants, purge, write admin-only aspects (spec/permissions.md §1 Admin).
+- **Aspect**, **AK**: one datum of a thing, named by its aspect key (spec/data-model.md §2).
+- **Author** of a commit: the thing it is signed as (spec/commits.md §1).
+- **Body**: a commit's blob, its held deltas each in its thing's section (spec/commits.md §5 Bodies and deaths).
+- **Box**: a role's epoch secret sealed to a holder's keyset (spec/crypto.md §4 Boxes).
+- **Certificate copy**: a commit's header and grant-class parts carried as evidence under a unit outside its thing (spec/permissions.md §4 Copies).
+- **Chain**: grants by which one thing reads another through holders (spec/sync-set.md §2).
+- **Claim**, **claim key**, **step key**: how a boxed holder finds and opens its boxes at a store (spec/sync-store.md §3).
+- **Close**: a thing's end, at its destruction or its un-making (spec/permissions.md §1 Close).
+- **Commit**: one signed, atomic set of deltas (spec/commits.md §1).
+- **Covered**: a body a valid compaction snapshot speaks for (spec/commits.md §5 Covered).
+- **Creation record**: what a thing's tid hashes: its mint admin or key, its type (spec/data-model.md §1).
+- **Current**, **established** epoch: the epochs a node uses for a role (spec/crypto.md §4 Established and current).
+- **Delta**: the change a commit makes to one aspect (spec/crdt.md §1).
+- **Departure**: a holder leaving a role, which requires a rotation (spec/crypto.md §4 Departures and covering).
+- **Deposit**: an entry a non-writer adds to a unit (spec/sync-deposits.md §1).
+- **Derived epoch**, **random epoch**: an epoch derived from the mint admin's, or random and boxed (spec/crypto.md §4 Derived epochs).
+- **Destruction**: the end of a thing and all its data (spec/commits.md §5 Destruction).
+- **Dot**: a write's identity: its source and counter (spec/crdt.md §2.1).
+- **Entry**: a blob held under a unit in a node's store (spec/sync.md §1).
+- **Epoch**: one generation of a role's secret (spec/crypto.md §4 Epochs).
+- **Evidence**: the role commits a node needs to judge a commit's path (spec/permissions.md §4 Evidence of a commit).
+- **Expiry**: the time after which a commit's content is gone everywhere (spec/commits.md §6).
+- **Follow** a unit: sync it without holding its thing in the node closure (spec/sync-set.md §2 Sync set).
+- **Frontier**, **list**: the commits resting on a hop that a lowering's writer had received (spec/permissions.md §5.1 Frontier).
+- **Grant**: a holder's role on a thing (spec/permissions.md §1 Role grant). **Grant write**: a write granting, changing or removing one (spec/permissions.md §2 Grant writes).
+- **Head**: the epochs a node holds a unit under now (spec/sync-store.md §3 Head).
+- **Holder**: a thing, key or the public holding a role on a thing (spec/permissions.md §1).
+- **Keep at least**: how long history keeps a body (spec/commits.md §5 Keep bounds).
+- **Kept unit**, **thing unit**: the two kinds of unit (spec/sync.md §1).
+- **Kept unread**: holding a unit with the sync secret only (spec/sync.md §3).
+- **Key** (signing key): a public key that signs as a thing by a grant it holds (spec/permissions.md §1 Signing key).
+- **Key hop**: a signing key and the thing it signs as, the first hop of a path (spec/permissions.md §1).
+- **Leftover**: a snapshot held without the purged writes it carried (spec/commits.md §5 Purge).
+- **Link**, **link key**: a shareable grant (spec/permissions.md §7).
+- **Locator**: a link holding no secret, naming a thing and where to find it (spec/wire.md §10).
+- **Log**: write an entry into one's own store under a unit (spec/sync.md §1 Entry).
+- **Lowering**, **end**: a grant write giving its hop less than it gave (spec/permissions.md §5.1 Lowering).
+- **May-grant**: a grant's flag letting its holder add holders up to its role (spec/permissions.md §2 May-grant grant).
+- **Mint admin**: the admin a thing's creation record names (spec/permissions.md §1 Mint admin).
+- **Node closure**: what a node holds, reached from its node root by strongs (spec/sync-set.md §2).
+- **Node**: a running osis instance with its own key and store (spec/sync.md §2).
+- **Open**: a sharing point opened on a connection, at sync or read (spec/sync-opens.md §4).
+- **Parked**: kept unjoined until it can be read (spec/crdt.md §2.2 Parking, spec/versioning.md §2).
+- **Path**: the things a commit writes a thing along, from the thing it is signed as (spec/permissions.md §1 Path).
+- **Peer**: another node a node has a connection to (spec/sync.md §1).
+- **Pending**: a commit waiting for what it needs to be judged (spec/commits.md §4).
+- **Purge request**, **purge right**, **right holder**: dropping a delta's body everywhere, and who may (spec/commits.md §5 Purge, spec/permissions.md §6).
+- **Read secret**, **sync secret**: a thing's read- and sync-role secrets (spec/sync.md §1).
+- **Record grant**: the admin grant a creation record gives the mint admin (spec/permissions.md §1).
+- **Reset**: a write that prunes older writes below it (spec/crdt.md §1).
+- **Role** (sync, read, write, admin), **role commit**: a holder's level on a thing, and a commit changing role data (spec/permissions.md §1).
+- **Role entries**: a thing's role-class data: roster, key grants, keysets, boxes, actor flag (spec/permissions.md §4 Role entries).
+- **Role timeline**, **roster**: the ordered grant writes on a thing, and who holds what (spec/permissions.md §1).
+- **Rotation**: a new epoch of a role (spec/crypto.md §4 Epochs).
+- **Scope** of a unit: the things whose bodies it holds (spec/sync.md §1).
+- **Setting**: a thing's retention rules (spec/commits.md §5 The setting).
+- **Sharing point**: a thing whose holders open it on connections (spec/sync.md §1).
+- **Signal**, **ephemeral**: aspect kinds (spec/data-model.md §2); **ephemeral** and **relay-only** commits (spec/commits.md §2).
+- **Signed as**: the thing a commit's key signs as (spec/permissions.md §1).
+- **Snapshot**: a delta standing for an aspect's state (spec/crdt.md §8); a compaction snapshot covers the bodies it carries (spec/commits.md §5 Covered).
+- **Source**: in a stamp, who wrote a dot (spec/crdt.md §2.1); in sync, a peer sharing a unit now (spec/sync.md §1 Peer).
+- **Stamp**: a write's order, its timestamp and dot (spec/crdt.md §2.2); at a store, a writer's signature on an entry (spec/sync-store.md §6 Stamp).
+- **Stub**: a thing's role entries alone (spec/permissions.md §4 Stub).
+- **Sync set**: the units a node syncs (spec/sync-set.md §2).
+- **Thing**, **tid**: anything with an identity, and its identifier (spec/data-model.md §1).
+- **Unit**: what nodes sync under one name (spec/sync.md §1).
+- **Valid**, **applied**: a part a node's judgement counts (spec/permissions.md §5.1).
+- **Whole replace**: a commit resetting an aspect at its root (spec/commits.md §5 Own replaces).
+- **Writer** of a unit: a holder of a current write epoch of its thing; it stamps entries (spec/sync.md §1).
