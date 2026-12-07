@@ -9,7 +9,7 @@ G holds sync on T (no read), G -> T strongly. Whoever syncs G should hold T kept
 ## What the spec gives (spec/sync-set.md §2)
 - A reader of G meeting the strong judges T by its own role there, sync through G: it keeps T's kept unit unread once it holds a sync secret of T (boxed to G).
 - A node keeping G unread reads none of G's strongs and stops at G: it never holds T. G's kept unit carries G's readable closure, and G's keys open T only at read or above.
-- The node closure asks only that a reference from something that cannot read its target does not keep the target (spec/sync.md §4); it promises nothing here, so this is a wish beyond the requirement.
+- The node closure asks only that a reference from something that cannot read its target does not keep the target (spec/sync-set.md §2 Node closure); it promises nothing here, so this is a wish beyond the requirement.
 
 ## In the way
 Carrying T under G's kept unit would make it hold what G cannot read and put a stamp of G's writers on T's blobs (they cannot write T). It needs a design step: G's own data telling a node keeping G unread which kept units to keep beside it, judged by G's readers from the grants it carries.

@@ -116,18 +116,11 @@ TABLE = [
     ("spec/permissions.md", "3", "spec/keys.md", "10", ["Departures and covering"]),
     ("spec/permissions.md", "3", "spec/keys.md", "11", ["Blocked"]),
     ("spec/permissions.md", "3", "spec/keys.md", "17", ["Passing on"]),
-    # piece 7: permissions §4 into the sync files; sync-judgement §5 (destruction) folded into
-    # spec/history.md §11 and its §2-§4 renumbered after the new §2; sync-set §4 (moved) gone
+    # piece 7: permissions §4 into the sync files. Its sync-judgement rows (§1 split, §2-§4 renumbered,
+    # §5 to spec/history.md §11) and sync-set §5 -> §4 ran once and are gone: a rerun would move them again
     ("spec/permissions.md", "4", "spec/sync-judgement.md", "2", ["Evidence", "evidence of a unit", "evidence of S", "Copies", "copy", "copies", "excerpt", "Logging certificates", "Logging", "certificate", "certificates", "record blob", "record blobs", "Public key record", "public key record", "Current key commits", "current key commits", "key commits", "walk's excerpt"]),
     ("spec/permissions.md", "4", "spec/sync-set.md", "2", ["Stub", "Stubs", "stub", "Role entries", "role entries", "A hop's removal", "hop's removal"]),
     ("spec/permissions.md", "4", "spec/sync-status.md", "4", ["Stranded", "stranded", "holder keys", "Holder keys", "authority chain"]),
-    ("spec/sync-judgement.md", "1", "spec/sync-judgement.md", "2", ["Certificate blobs", "certificate blobs", "Readable end", "readable end"]),
-    ("spec/sync-judgement.md", "1", "spec/sync-judgement.md", "1", None),
-    ("spec/sync-judgement.md", "2", "spec/sync-judgement.md", "3", None),
-    ("spec/sync-judgement.md", "3", "spec/sync-judgement.md", "4", None),
-    ("spec/sync-judgement.md", "4", "spec/sync-judgement.md", "5", None),
-    ("spec/sync-judgement.md", "5", "spec/history.md", "11", None),
-    ("spec/sync-set.md", "5", "spec/sync-set.md", "4", None),
 ]
 
 # doc_refs_test.py cites a planted spec file

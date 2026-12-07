@@ -85,7 +85,7 @@ fn content_part(path: &[u8], on: u8) -> PPart {
     PPart { on: tid(on), path: path.iter().map(|&t| tid(t)).collect(), direct: 0, kind: PartKind::Delta(delta) }
 }
 
-/// The grants joining path members (draft §1.4 Hops): record grants down a mint chain, else direct.
+/// The grants joining path members (the draft's Hops section): record grants down a mint chain, else direct.
 fn joins(records: &BTreeMap<Tid, Tid>, p: Tid, q: Tid) -> Vec<(Tid, Tid)> {
     let mut down = vec![];
     let mut t = q;

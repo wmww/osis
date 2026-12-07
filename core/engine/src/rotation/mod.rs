@@ -1218,8 +1218,8 @@ impl Engine {
     /// thing) runs `ensure_rotated` when it settles true; its reads are stamped, and the memo
     /// clock is read up to the earliest `until` ahead on `thing`, so its passing moves it.
     /// Nothing on a thing that does not exist here (`Core::exists`): a destroyed thing's secrets
-    /// are held for its destruction alone and nothing is written on it (spec/history.md §11,
-    /// spec/history.md §11); one whose record is not held yet is judged when it arrives.
+    /// are held for its destruction alone and nothing is written on it (spec/history.md §11);
+    /// one whose record is not held yet is judged when it arrives.
     pub fn role_duty_due(&mut self, thing: &Tid) -> Result<bool> {
         // a node writes only what it holds (spec/sync-set.md §2 Writing): secrets of a thing it
         // does not hold owe nothing until it does

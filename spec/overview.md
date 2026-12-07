@@ -5,7 +5,7 @@ osis (Open Structured Information System) is a decentralized, reactive data laye
 
 ## Properties
 Every compatible node has these; the files below give the rules that make them hold.
-- **Threat model**: hostile admins are not defended against. Authenticated malicious writers are bounded, not prevented. Malicious readers can only waste storage. For data it cannot read, a node is trusted for availability only: it can withhold, delay or lose what it holds, and honest nodes still converge through any other route. Deletion and removal bind the honest nodes that receive them; nothing recalls data or a key from a party that had it.
+- **Threat model**: hostile admins are not defended against. Authenticated malicious writers are bounded, not prevented. Malicious readers can only waste storage. For data it cannot read, a node is trusted for availability only: it can withhold, delay or lose what it holds, and honest nodes still converge through any other route. Deletion and removal bind the honest nodes that receive them; nothing recalls data or a key from a party that had it. What a hostile peer, writer or depositor can still do in sync is stated in spec/sync.md §2 and the sync files' properties.
 - **No coordinator**: no central or trusted coordinator, consensus, sequencer or registry. Tids are minted offline and cannot be hijacked. Every operation completes with no other node online; only propagation waits. A node may be offline for any time and return, and its edits still merge.
 - **Own verification**: a node that can read data checks identity and authorization itself, from what travels with the data, never on the word of the node it came from.
 - **Determinism**: what a node reads and which writes it counts valid are functions of the data it holds and its trust set (spec/validity.md §5.1 Trust set). A node missing some data reads as if it never had it, until it arrives.
@@ -33,24 +33,22 @@ In reading order. The spec is being rewritten file by file (issues/spec-rewrite.
 | spec/crdt.md | one merge rule: the later stamp wins and a reset prunes older writes; join is a lattice (stamps, grammar, join, prune, presence, un-merge, gone writes, death, encodings, linearization, slots, paging and snapshots, diff) | itself |
 | spec/commits.md | a commit is one signed, atomic set of deltas, each judged alone (header, kinds, dot forms, verification, pending, unjudgeable, apply) | itself |
 | spec/history.md | a body drops only as covered, by expiry, by purge or as invalid, or with its thing at release (bodies and deaths, purge-by and the right, setting, keep bounds, covered, own replaces, signals, purge, expiry, invalid, destruction, forgetting, listing, undo) | itself |
-| spec/permissions.md | a role reaches only along stated paths of grants (roles, holders, keys and the public, mint admin, paths, close, admins, effective role, grant writes) | spec/permissions.md §1-§2; spec/sync-judgement.md §2 Evidence of a unit goes to spec/sync-judgement.md and spec/sync-store.md in their piece |
+| spec/permissions.md | a role reaches only along stated paths of grants (roles, holders, keys and the public, mint admin, paths, close, admins, effective role, grant writes) | itself |
 | spec/validity.md | validity is a function of the held commits: the walk orders grant writes, and a lowering's list keeps what it names (the walk, frontier and list, content, addenda, re-grant, snapshots, evidence of a commit, invalid deltas, forks) | itself |
 | spec/keys.md | rotating needs only the role to rotate; a node encrypts only under an epoch that covers every departure it knows | itself |
 | spec/crypto.md | suite 1 and its derivations (primitives, signatures, kdf table, wraps, sections, path entries, hashes, links, agility) | itself |
 | spec/links.md | a link is an actor K granted on the target and a link key L holding a role on K; redeeming is a may-grant grant by L (link, redeem, a joiner's leave, ending a link, locators) | itself |
-| spec/sync.md | the one kind of node, how it holds a thing, each sync area's principle | itself |
+| spec/sync.md | the one kind of node: what every node guarantees in sync, what a peer can and cannot do, how it holds a thing | itself |
 | spec/sync-set.md | a node holds exactly its node closure | itself |
 | spec/sync-store.md | a unit is synced under its name for its thing's life; its keys are its thing's current epochs | itself |
 | spec/sync-opens.md | a side opens a sharing point only on its own proof, judged on what it holds now | itself |
-| spec/sync-judgement.md | a reader's store holds what its own judgement says a unit needs; a body leaves it only for a reason every holder sees after one exchange | itself |
+| spec/sync-judgement.md | a reader's store holds what its own judgement says a unit needs; a body leaves it only for a reason every holder sees after one exchange (what goes under a unit, evidence and certificates, the judgement, acting on it, logging again, kept unread) | itself |
 | spec/sync-compaction.md | how covering snapshots are made and what they drop; ephemeral commits | itself |
 | spec/sync-deposits.md | a deposit is the one way a non-writer adds an entry | itself |
 | spec/sync-streams.md | each open unit is pulled from each peer by one stream; a gap is repaired by reading again | itself |
-| spec/sync-status.md | status says only what is true now, of the sources connected now | itself |
+| spec/sync-status.md | status says only what is true now, of the sources connected now (caught up, complete passes, held elsewhere, waits, stranded) | itself |
 | spec/sync-transport.md | sync needs only an ordered, confidential byte stream with an authenticated peer key | itself |
 | spec/wire.md | byte layouts and constants only | itself; rules and message meanings move to the files above |
-
-spec/sync-hostile.md goes in the sync piece: its bounds move to the files that bound, and what a hostile peer can still do becomes weaker properties here and in the sync files.
 
 ## Glossary
 Each term with a few words and the section that defines it. A term's definition is there, not here.
@@ -65,21 +63,26 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Body**: a commit's blob, its held deltas each in its thing's section (spec/history.md §1 Bodies and deaths).
 - **Box**: a role's epoch secret sealed to a holder's keyset (spec/keys.md §4 Boxes).
 - **Carrier**: what keeps a pending commit stored: an entry or a stranded report (spec/commits.md §4 Pending storage).
+- **Caught up**, **heard out**: a source standing at both ends of its streams of a unit, and a unit whose every source but full or refusing ones is (spec/sync-status.md §1).
+- **Certificate blob**: a certificate copy, header-only copy or record blob under a unit (spec/sync-judgement.md §2 Certificate blobs).
 - **Certificate copy**: a commit's header and grant-class parts carried as evidence under a unit outside its thing (spec/sync-judgement.md §2 Copies).
 - **Chain**: grants by which one thing reads another through holders (spec/sync-set.md §2).
 - **Claim**, **claim key**, **step key**: how a boxed holder finds and opens its boxes at a store (spec/sync-store.md §3).
+- **Class** of a source: what its peer does with a unit: store, reader or stub (spec/sync-opens.md §4 Source).
 - **Close**: a thing's end, at its destruction or its un-making (spec/permissions.md §1.5).
 - **Commit**: one signed, atomic set of deltas (spec/commits.md §1).
+- **Complete pass**: a unit heard out by streams read after a moment, recorded peers waited for up to `PASS_WAIT_MS` (spec/sync-status.md §1).
 - **Core schema**: the core aspects, the AKs of one name segment (spec/data-model.md §9).
 - **Covered**: a body a valid compaction snapshot speaks for (spec/history.md §5 Covered).
 - **Covers**: an epoch covers a departure when its rotation names the writes that took the holder down (spec/keys.md §10 Covers).
 - **Creation record**: what a thing's tid hashes: its mint admin or key, a nonce (spec/data-model.md §1).
 - **Current**, **established** epoch: the epochs a node uses for a role (spec/keys.md §9 Established and current).
+- **Current key commits**: the held commits that rebuild a thing's keysets and actor flag (spec/sync-judgement.md §2).
 - **Cut**: a lowering taking a hop of a delta's path below the role the delta needs (spec/validity.md §2.1).
 - **Dead write**: one superseded by writes lasting at least as long (spec/crdt.md §4.8).
 - **Dedup secret**: a thing's key for keyed content hashes (spec/data-model.md §7, spec/crypto.md §5).
-- **Delta stamp**: the one stamp of a delta's commit-level writes (spec/crdt.md §2.3).
 - **Delta**: the change a commit makes to one aspect (spec/crdt.md §1).
+- **Delta stamp**: the one stamp of a delta's commit-level writes (spec/crdt.md §2.3).
 - **Departure**: a holder leaving a role, which requires a rotation (spec/keys.md §10 Departures and covering).
 - **Deposit**: an entry a non-writer adds to a unit (spec/sync-deposits.md §1).
 - **Derived epoch**, **random epoch**: an epoch derived from the mint admin's, or random and boxed (spec/keys.md §3 Derived epochs).
@@ -87,10 +90,12 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Dispute**, **side**, **trust set**: a lowering whose trust would change a node's reading, the lowerings a node sides with (spec/validity.md §5).
 - **Dot**: a write's identity: its source and counter (spec/crdt.md §2.1).
 - **Effective role**: the best role a thing holds on another along any path of grants (spec/permissions.md §1.7).
+- **Ended** open or member: one served only the entries ending its credential's epoch (spec/sync-opens.md §6).
 - **Entry**: a blob held under a unit in a node's store (spec/sync.md §1).
 - **Ephemeral** and **relay-only** commits (spec/commits.md §2).
 - **Epoch**: one generation of a role's secret (spec/keys.md §1 Epochs).
 - **Evidence**: the role commits a node needs to judge a commit's path (spec/validity.md §3 Evidence of a commit).
+- **Evidence of a unit**: the evidence of each body under a unit, carried there as certificates (spec/sync-judgement.md §2).
 - **Excerpt**: the parts of one commit on one thing a certificate copy holds: S's excerpt, the walk's excerpt, an excerpt to keys (spec/sync-judgement.md §2 Copies).
 - **Expiry**: the time after which a commit's content is gone everywhere (spec/history.md §9).
 - **Fire**: a write of a signal (spec/data-model.md §2).
@@ -106,35 +111,39 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Grant-class part**: a grant write or closing part, ordered by the walk (spec/validity.md §1.1).
 - **Head**: the epochs a node holds a unit under now (spec/sync-store.md §3 Head).
 - **Header-only blob**: a commit's header alone under a unit (spec/history.md §8).
+- **Held elsewhere**: an own commit a source holds by `known` (spec/sync-status.md §2).
 - **History box**: an epoch's entries handing on earlier secrets and its rotation's names (spec/keys.md §7).
 - **Holder**: a thing, key or the public holding a role on a thing (spec/permissions.md §1.1).
 - **Holder for keys**, **key access**: a holder as keys count it, and whether a grant carries keys (spec/keys.md §2).
 - **In history**, **out of history**: a replaced body the current setting keeps, or not (spec/history.md §3).
 - **Keep at least**: how long history keeps a body (spec/history.md §4).
 - **Kept history**: what is in history or kept while live, with the parts live in the state (spec/history.md §3).
-- **Kept unit**, **thing unit**: the two kinds of unit (spec/sync.md §1).
+- **Kept unit**, **thing unit**: the two kinds of unit (spec/sync-set.md §2 Units).
 - **Kept unread**: holding a unit with the sync secret only (spec/sync.md §3).
-- **Key hop**: a signing key and the thing it signs as, the first hop of a path (spec/permissions.md §1.2).
 - **Key** (signing key): a public key that signs as a thing by a grant it holds (spec/permissions.md §1.2 Signing key). **Key grant**: a key's grant (spec/permissions.md §1.2).
+- **Key hop**: a signing key and the thing it signs as, the first hop of a path (spec/permissions.md §1.2).
 - **Keyset**: a role's public keys at an epoch, in `keys.0` (spec/keys.md §1 Keyset).
+- **Known**: the entries a node knows a source holds (spec/sync-judgement.md §4 What a source holds).
 - **Known references**, **backlinks**: the references a node knows, and those to one thing (spec/data-model.md §8).
 - **Lasting** commit: one whose header every unit holding its thing keeps for good (spec/history.md §8 Lasting).
 - **Left out**: a holder a rotation or grant could not box, and its record (spec/keys.md §12 Left out).
 - **Leftover**: a body held without the gone writes it carried (spec/history.md §8 Effect).
 - **Link**, **link key**, **link's thing**: a shareable grant: K granted on the target, L holding a may-grant role on K (spec/links.md §1). **Joiner**, **redeem**: the thing a link's redeemer grants itself on K for, and how (spec/links.md §2). A large value's **link**: what reads its chunk tree (spec/data-model.md §6).
 - **Listed** part: one a commit listing shows (spec/history.md §13).
-- **Live write** of a body: one of its writes the node's state still holds (spec/history.md §1).
 - **Live**: a map entry or sequence element that shows (spec/crdt.md §1, §5.6, §5.7).
+- **Live write** of a body: one of its writes the node's state still holds (spec/history.md §1).
 - **Locator**: a link holding no secret, naming a thing and where to find it (spec/links.md §5).
 - **Log**: write an entry into one's own store under a unit (spec/sync.md §1 Entry).
+- **Logged again once**: the bound on logging a body again at a source after a delete (spec/sync-judgement.md §5).
 - **Lost access**, **retain**: dropping what a node can no longer read, and the read-only copy it may keep (spec/keys.md §15, §16).
 - **Lowering**, **end**: a grant write giving below admin at its `ts`; an explicit timed admin write, which is none (spec/validity.md §1.1).
 - **May-grant**: a grant's flag letting its holder add holders up to its role (spec/permissions.md §2.2, §2.3 May-grant grant).
 - **Mint admin**: the admin a thing's creation record names (spec/permissions.md §1.3).
 - **Minting**: a `created.0` delta; **witness**: the held minting that decides a thing's destruction (spec/history.md §11).
+- **Must-hold**, **may-hold**, **must-not-hold**, **required set**: a node's judgement of each body at a unit (spec/sync-judgement.md §3).
 - **Names**: the grant writes a rotation's rotator held that took holders down (spec/keys.md §6).
-- **Node closure**: what a node holds, reached from its node root by strongs (spec/sync-set.md §2).
 - **Node**: a running osis instance with its own key and store (spec/sync.md §2).
+- **Node closure**: what a node holds, reached from its node root by strongs (spec/sync-set.md §2).
 - **Open**: a sharing point opened on a connection, at sync or read (spec/sync-opens.md §4).
 - **Own cover**: a snapshot a lowering's writer makes so its list can name commits it forgot (spec/validity.md §1.7 Own cover).
 - **Own replace**: a later whole replace by the same author, covering an earlier commit (spec/history.md §6).
@@ -146,6 +155,7 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Pending**: a commit waiting for what it needs to be judged (spec/commits.md §4 Pending).
 - **Plain content**: a delta neither snapshot, purge request nor role-class (spec/validity.md §2.3).
 - **Public**: the holder standing for every party, named by the zero tid (spec/permissions.md §1.2).
+- **Public key record**: a thing's creation record and current key commits with their evidence (spec/sync-judgement.md §2).
 - **Purge author**: the one party a commit names for every delta's author right (spec/history.md §2).
 - **Purge on replace**: a replaced body dropped as soon as a valid snapshot covers it (spec/history.md §4 Purge on replace).
 - **Purge request**, **purge right**, **right holder**: dropping a delta's body everywhere, and who may (spec/history.md §8, §2 The right).
@@ -153,18 +163,21 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Re-grant**: a path granted again, restoring its writes since its first point (spec/validity.md §2.5).
 - **Re-seal**: boxing a current holder at the current epochs it lacks (spec/keys.md §14).
 - **Read secret**, **sync secret**: a thing's read- and sync-role secrets (spec/sync.md §1).
+- **Readable end**: a role commit's walk's excerpt on its own thing at its certificate epoch (spec/sync-judgement.md §2).
+- **Record** (of a pair): what a node keeps of a peer that proved a thing, found by their pair key (spec/sync-opens.md §3).
 - **Record grant**: the admin grant a creation record gives the mint admin; **record chain**: its mint admins up (spec/permissions.md §1.3).
 - **Reference** (**ref**), **strong**, **weak**: a tid inside a value; a strong brings its target into the closure (spec/data-model.md §8).
+- **Release**: dropping a thing that left the node closure, once the pass in flight ends (spec/sync-set.md §3).
 - **Replaced** body, **replaced at**: a body holding a dead write and adding nothing to the state, and when (spec/history.md §1).
 - **Reset**: a write that prunes older writes below it (spec/crdt.md §1).
 - **Rests on**: what a part depends on: each grant of its stated path (spec/validity.md §1.1).
+- **Role** (sync, read, write, admin), **role commit**: a holder's level on a thing, and a commit changing role data (spec/permissions.md §1.1).
 - **Role entries**: a thing's role-class data: roster, key grants, keysets, boxes, actor flag (spec/sync-set.md §2 Role entries).
 - **Role timeline**, **roster**: the settled walk over grant-class parts, and who holds what in its final state (spec/validity.md §1.6).
-- **Role** (sync, read, write, admin), **role commit**: a holder's level on a thing, and a commit changing role data (spec/permissions.md §1.1).
 - **Role-class aspects**: `roles.0`, `signers.0`, `keys.0`, `secrets.0`, `actor.0` (spec/data-model.md §9).
 - **Rotation**: a new epoch of a role (spec/keys.md §1 Epochs).
 - **Schema**, **revision**: what types a set of AKs, and its publish counter (spec/data-model.md §2, §10; spec/versioning.md §3).
-- **Scope** of a unit: the things whose bodies it holds (spec/sync.md §1).
+- **Scope** of a unit: the things whose bodies it holds (spec/sync-set.md §2 Units).
 - **Seal**, **stale**: which keyset of a holder a box goes to, and a box naming a superseded one (spec/keys.md §12 Seal, §5 Stale).
 - **Set aside**: a commit a node's own failure kept from applying, tried again at the next open (spec/commits.md §4 Apply).
 - **Setting**: a thing's retention rules (spec/history.md §3 The setting).
@@ -175,6 +188,7 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Source**: in a stamp, who wrote a dot (spec/crdt.md §2.1); in sync, a peer sharing a unit now (spec/sync.md §1 Peer).
 - **Stamp**: a write's order, its timestamp and dot (spec/crdt.md §2.2); at a store, a writer's signature on an entry (spec/sync-store.md §6 Stamp).
 - **Standing admin**: an untimed admin grant on the thing itself (spec/permissions.md §1.6).
+- **Stranded**: a node unable to read a unit's current epoch by any key it holds (spec/sync-status.md §4).
 - **Stub**: a thing's role entries alone (spec/sync-set.md §2 Stub).
 - **Successor**: an AK with the same tid and name segments and a higher version (spec/data-model.md §2).
 - **Sync set**: the units a node syncs (spec/sync-set.md §2).
@@ -188,8 +202,9 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Valid**, **applied**: a delta a node's judgement counts, and a grant-class part the timeline takes (spec/validity.md §1.3, §2.1).
 - **Virtual anchor**: an anchor naming a dot with no record held (spec/crdt.md §6.1).
 - **Waits**: a held part lacking a page or parked, joining alone when it can (spec/commits.md §4 Apply).
-- **Without history**: a grant whose commit rotates read with no earlier secret, so its holder reads only the current state (spec/keys.md §8 Without history, §17 Granted without history).
+- **Wanted**: a thing a node needs whose record it does not hold, named to peers (spec/sync-set.md §2, spec/sync-opens.md §4 Wanted).
 - **Whole replace**: a commit resetting an aspect at its root (spec/history.md §6 Own replaces).
+- **Without history**: a grant whose commit rotates read with no earlier secret, so its holder reads only the current state (spec/keys.md §8 Without history, §17 Granted without history).
 - **Write**: the smallest unit of authorship, carrying a stamp (spec/crdt.md §1).
-- **Writer's delta**: a delta of a commit not marked snapshot (spec/crdt.md §3).
 - **Writer** of a unit: a holder of a current write epoch of its thing; it stamps entries (spec/sync.md §1).
+- **Writer's delta**: a delta of a commit not marked snapshot (spec/crdt.md §3).

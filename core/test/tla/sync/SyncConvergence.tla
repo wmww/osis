@@ -167,7 +167,7 @@ Drop(n, b) ==
 
 \* spec/sync-judgement.md §4: a writer logs every must-hold body the unit lacks, as a fresh
 \* encryption if the old blob ID is tombstoned, and the store pulls it (one
-\* step here). Logging clears deposited (spec/history.md §11).
+\* step here). Logging clears deposited (spec/sync-store.md §6 Taking a stamped entry).
 Log(n, b) ==
   /\ online[n] /\ n \in Writers /\ b \in held[n] /\ NMustHold(n, b) /\ ~LHolds(n, b)
   /\ \E b2 \in Fresh(b) :

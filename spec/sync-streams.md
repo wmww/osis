@@ -1,7 +1,10 @@
 # Sync: streams and flow control
-> Summary: Area 6: framing, clock and flow control on a connection, the push rule, the node log and its cursors, the stream (Pull, joins, pushes with sequence numbers, bodies, full and refusing peers, reports), and the first sync of a unit.
+> Summary: Framing, clock and flow control on a connection, the push rule, the node log and its cursors, the stream (Pull, joins, pushes with sequence numbers, bodies, full and refusing peers, reports), and the first sync of a unit.
 
 **Principle:** every node pulls each open unit from each peer by one stream over that peer's node log; a push only continues a pull, and a gap is repaired by reading again, never by trusting order. A position is stored only once what it covers is applied, so a lost or replayed message costs a re-read, never a wrong view.
+
+## Properties
+- **Stalling peers**: a peer can refuse role entries, or leave unanswered what it owes (§1 Stall): what waits on it waits (deletes and logging again there; while it is a source, S heard out and what waits on that at every source) until the stall rule closes the connection, again at each connection it makes. One that keeps sending holds them while it stays connected: other bytes move its stall clock up to that rule's byte bound, at any rate, and a source that never reaches the end of a stream (pulling from the start again, answering Pulls with `more` without end) keeps S from heard out (issues/endless-source-holds-heard-out.md).
 
 ## 1. Framing, clock and flow control
 - **Framing**: framed messages over an ordered byte stream (spec/sync-transport.md §1); version negotiation, messages and limits: spec/wire.md §11. Every message has a fixed maximum size; every list is paged.

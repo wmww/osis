@@ -8,7 +8,7 @@ Principle: **a unit's evidence is a function of the copies the node holds and th
 - No validity, no order: E1 takes every held write whatever its validity. The one verdict read is `gives_read` (an invalid or pending write opens no keys).
 - Output: `required(sid)`, every copy on a thing outside the unit in S's evidence, with a reason each. Records are taken by `per_unit/certs.rs` from the paths, not output.
 
-## The rule (spec/sync-judgement.md §2 Evidence of a unit under E1)
+## The rule (spec/sync-judgement.md §2 Evidence of a unit; under E1)
 S's evidence is the least set of copies holding: seeds, the bodies' known path edges; closure, an edge brings every held copy with a grant write on it and its holder's close, and a member copy brings its parts' path edges and the edge each of its grant writes sets (a removal applies only once the creations of the entries it resets are held).
 - E1 takes every held grant write on a stated path's edges, whatever its validity, and a part pends on any. Taking only grants that could take effect along joined paths would leave writes through unjoined paths waiting for good. Its costs are what spec/sync-judgement.md Evidence is not judged states: the roster leak and junk copies.
 - Copies are keyed per thing, so a thing's record reaches a reader only by the record rule or an account's public record, never by a copy made for another reason.
