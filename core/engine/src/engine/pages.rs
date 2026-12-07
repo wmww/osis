@@ -3297,7 +3297,7 @@ mod tests {
     /// The edits of `seq_cold_edits_keep_placement`: `steps` steps, each choice `pick(choice,
     /// step, n)` (below `n`), on a store made with rng `seed`; a step `keep` refuses draws its
     /// choices and writes nothing (a shrink's candidate, `seq_cold_seed`). The received deltas,
-    /// moves and edits made, and the placements laid out anew (deltas writing on a broken cycle).
+    /// moves and edits made, and the placements laid out anew or ops run on the whole state (deltas writing on a broken cycle).
     fn seq_cold_edits(seed: u64, steps: u64, keep: &mut dyn FnMut(u64) -> bool, pick: &mut dyn FnMut(Pick, u64, u64) -> u64) -> (usize, usize, usize, usize) {
         let mut rng = osis_crypto::SeededRng::from_u64(seed);
         let mut store = Store::create(Box::new(MemoryBackend::new()), Box::new(MemoryRoot::new()), StoreConfig::default(), &mut rng).unwrap();
@@ -3361,7 +3361,20 @@ mod tests {
             let (mut f, mut idx) = open(&unit, &SALT).unwrap();
             if wi == 0 {
                 assert!(attach_ops(&mut txn, &tid, &ak, &mut idx, &mut f, &ops, &[], &Dot::new(nodes[wi].clone(), lo)).unwrap(), "step {step}: through the placement");
-                let got = run_ops(&mut txn, &tid, &ak, &mut idx, &mut f, run).flatten();
+                // an op writing on a node of a broken cycle chooses positions over the whole
+                // sequence (§6.2): it gives up on the pages and runs on the whole state, as
+                // `Tx::run_attached` does
+                let got = match run_ops(&mut txn, &tid, &ak, &mut idx, &mut f, run) {
+                    Some(got) => got,
+                    None => {
+                        assert!(on_cycle(&st, &delta), "step {step}: gave up on the pages off a broken cycle");
+                        relaid += 1;
+                        load_all(&mut txn, &tid, &ak, &mut idx, &mut f).unwrap();
+                        let got = run(&f);
+                        (f, idx) = open(&unit, &SALT).unwrap();
+                        got
+                    }
+                };
                 assert!(got == Some((delta.clone(), range)), "step {step}: same delta as on the whole state");
             } else {
                 received += 1;
