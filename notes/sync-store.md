@@ -3,19 +3,19 @@
 
 Spec: spec/sync-store.md §5-§6, spec/sync-streams.md §3, spec/sync-deposits.md §1 Deposits, spec/sync-judgement.md §4 (stand state). Code: the module docs of core/sync/src/store/mod.rs (what it owns, one transaction per operation, stamping), entries.rs (what differs by part), rows.rs (row layout), cipher.rs (the engine's door), follow.rs (what it follows, parking, carriers). Overview: notes/sync.md. The underlying store: notes/local-store.md. Why one shredding store: notes/sync-reasons.md, Nodes.
 
-**Principle:** one store of ciphertext per node, for every unit read or kept unread: it decrypts nothing and judges no open; every operation is one transaction (a crash keeps all of its rows or none) and every row change stamps, so memos and `Effects` may read it. What a peer makes it keep is charged to that peer.
+**Principle** (with the rest of the shape: mod.rs's doc): one store of ciphertext per node; every operation one transaction, every row change stamped. What a peer makes it keep is charged to that peer.
 
 ## What it owns, beyond mod.rs
 - Tombstones are indexed by blob too (`tombstoned_under`): read's forgetting asks whether a delete of a commit's blob is recent under any unit.
 - A repair's freshly encrypted blobs are linked only by the repair, so a source deleting one refuses it.
 - **Rows other modules keep** on a peer's record (`record_put_row`, `record_put_wide_row`), one tag per owning module (`store::rows::tag`); they go with the record, a unit's also with the unit. `with_tx` gives other modules a transaction (`with_tx_in` either part).
-- **A source's rows** (`store::source`): one mechanism for what a source keeps of S whatever the source. Durably, a record's rows (osis-store's index answers which records hold a row); in the memory part, any source's (`C/`, indexed `K/` by (S, tag, key)), gone with the source (`gone`; each owner may forget its own tags sooner, `source::forget_tags`: streams' `Known::forget_source`), S (`shred`) or a restart. A connection's live only in memory; a record's memory rows are those holding only while an ephemeral entry does. Users: streams' `Known` (what each source holds: its stream showed it or its Applied counted it), the store's stands and deletes seen (`Store::source_put`, in the source's own part), which age out after `TOMBSTONE_LIFETIME` by the one `w/` sweep, and the store's room marks (`ROOM_AT`, notes/sync-streams.md Full and room marks).
+- **A source's rows** (`store::source`): one mechanism for what a source keeps of S whatever the source: a record's durably in its rows, any source's in the memory part (gone with the source, S or a restart). Users: streams' `Known`, the stands and deletes seen (aging out after `TOMBSTONE_LIFETIME`), room marks (notes/sync-streams.md, Refusals, full and room marks).
 
 ## Two parts, one rule set (`Inner::ram`; entries.rs)
 `Inner::find` says which part holds an entry, the blob's class which part takes a new one. Beyond entries.rs:
 - An ephemeral entry's charge goes with its source, never to an `heir`; the caps differ (`make_room`: S's entries/bytes and the durable total, kept counted in `Env::total`; S's bytes and the memory total, summed); a durable entry may wait for its bytes, an ephemeral one is taken with them only.
 - Head rows, the node log, records and every other row are the durable store's alone, so a read of the head or a peer's durable charge (`source_charge`) always opens the durable store.
-- **Heads kept parsed** (`head::Heads`, in `Env`): each S's head parsed at its first read, then changed by `serve` and `erase`, staged in the transaction and taken at its commit; a read stamps `HeadOf` in `Memory::stamps`, a committed change moves it. The row keeps beside the head the write keys of the head served before it: what code 9 (a superseded key) is told by.
+- Heads are kept parsed (`head::Heads`); the row keeps beside the head the write keys of the head served before it: what code 9 (a superseded key) is told by.
 - Not the durable store's own memory overlay: the engine's suspended transaction (`CipherStore`) may hold no memory rows (`Transaction::suspend` refuses them), and in memory mode that store still writes its node log, records and `changed` rows durably.
 - The memory part's writes (log events, feeds, charges in `Memory`) are not undone when its transaction fails: nothing assumes a module's memory survived a store failure, which closes every connection and restarts the modules (notes/sync-driver.md, Failures).
 
@@ -49,7 +49,7 @@ The engine keeps a loose record only while a store entry names a blob carrying i
 ## Caps and policy
 - `Policy::from_caps` reads each value from `caps^.0`'s `policy` by field name; per-thing caps replace `entries` and `bytes`.
 - Caps apply to units kept unread only, but `memory_bytes`, which also bounds what a reader holds of S's ephemeral commits (`memory_room`; a held one's blob counts at `Engine::memory_charge`, at least its bytes, under every unit an entry of it is under, keyed by blob: `set_memory_charge`). Role entries count toward none.
-- A memory-part entry or tombstone counts what it holds there (`entries::overhead`, `tomb_overhead`: rows at their bytes and `osis_store::MEM_ROW_COST` each, its name in its blob's row or `X/` as one row, its blob's place, its log event, `memory::EVENT`/`REMOVAL`), so the memory caps bound what the memory part holds (`Store::memory_held`; at n and 10n by `store::memory_caps_count_what_memory_holds`). Durable ones count `ENTRY_OVERHEAD`/`TOMB_OVERHEAD`, an approximation of disk. Uncounted: issues/resource-limits.md (Sync memory the caps do not count).
+- A memory-part entry or tombstone counts everything it holds there (`entries::overhead`), so the memory caps bound what the memory part holds; durable ones count `ENTRY_OVERHEAD`, an approximation of disk. Uncounted: issues/resource-limits.md.
 - The deposit budget is the policy's raised to `osis_proto::limits::deposit_budget` for the head claim keys' count.
 
 ## What peers can make it keep
