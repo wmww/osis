@@ -1,4 +1,4 @@
-//! spec/commits.md §4 (pending, waits), §5 (a waiting part past its expiry, required retention);
+//! spec/commits.md §4 (pending, waits), spec/history.md §9 (a waiting part past its expiry, required retention);
 //! record waits as notes/expiry-creation-design.md §3 has them (thrown out, fetched again).
 use crate::util::*;
 use held_model::gen::{ACCOUNT, CREATION_ID, REG};
@@ -126,7 +126,7 @@ fn role_commit_part_on_unknown_thing_goes_alone() {
 /// A thing nothing leads to from node 0 (mint admin node 1): a part of node 0's on it waits.
 const AWAY: ThingId = 11;
 
-// spec/commits.md §5 (A waiting part past its expiry), §4: a parked part goes and decides
+// spec/history.md §9 (A waiting part past its expiry), spec/commits.md §4: a parked part goes and decides
 // nothing; the commit applies without it
 #[test]
 fn waiting_part_past_expiry_goes() {

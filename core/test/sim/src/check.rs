@@ -40,7 +40,7 @@ impl Checker {
         match origin {
             // spec/crdt.md §2.2: max(wall, last seen) with last seen within MAX_DRIFT; +1 ms for
             // a writer that exhausted `logical`; the commits of one split write share a `ts`
-            // (spec/commits.md §6)
+            // (spec/history.md §9)
             Origin::Local => {
                 if let Some(prev) = self.last_own.get(&i)
                     && ts < prev

@@ -1,5 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
-//! A thing's history setting (spec/commits.md §5 The setting, History, Purge on replace): what
+//! A thing's history setting (spec/history.md §3 The setting, History, Purge on replace): what
 //! is listed follows the held valid settings in any arrival order; a setting acts from its own
 //! stamp; the setting itself has fixed retention and binds nothing for a writer that is no admin.
 
@@ -117,7 +117,7 @@ fn fresh(d: Tid, base: &Base, order: &[&Package], at: Time) -> Peer {
     p
 }
 
-// spec/commits.md §5 The setting: `retention^.0` has ordinary retention (`admin` by default),
+// spec/history.md §3 The setting: `retention^.0` has ordinary retention (`admin` by default),
 // is snapshotted like any aspect, is written whole and never undone
 #[test]
 fn setting_itself_ordinary() {
@@ -139,7 +139,7 @@ fn setting_itself_ordinary() {
     }
 }
 
-// spec/permissions.md §5.2, §6: a writer's setting is invalid: it goes at every node but its
+// spec/permissions.md §5.2, spec/history.md §2: a writer's setting is invalid: it goes at every node but its
 // author's and keeps nothing in history; no other delta's validity depends on a setting
 #[test]
 fn writers_setting_keeps_nothing() {
@@ -164,7 +164,7 @@ fn writers_setting_keeps_nothing() {
     }
 }
 
-// spec/commits.md §5 The setting: past `MAX_RETENTION_ENTRIES` or with a key that is no AK a
+// spec/history.md §3 The setting: past `MAX_RETENTION_ENTRIES` or with a key that is no AK a
 // delta is no setting, and a writer refuses it
 #[test]
 fn setting_over_its_bounds_is_none() {
@@ -193,7 +193,7 @@ fn setting_over_its_bounds_is_none() {
     }
 }
 
-// spec/commits.md §5 In force: the timeline (`ix.retention`) survives an open and a rebuild
+// spec/history.md §3 Current setting: the timeline (`ix.retention`) survives an open and a rebuild
 #[test]
 fn setting_after_reopen() {
     let (mut lp, d) = setup();
@@ -211,7 +211,7 @@ fn setting_after_reopen() {
     assert!(listed(&mut lp.peers[2], &v1, d));
 }
 
-// spec/commits.md §5 The setting, Dropped stays dropped: a shortening hides what it ends at once,
+// spec/history.md §3 The setting, Dropped stays dropped: a shortening hides what it ends at once,
 // and a later extension reaches what each node still holds, never what it dropped
 #[test]
 fn shortening_hides_and_extension_reaches_only_what_is_held() {
@@ -243,7 +243,7 @@ fn shortening_hides_and_extension_reaches_only_what_is_held() {
     assert!(listed(&mut lp.peers[2], &v3, d));
 }
 
-// spec/commits.md §5 Dropped stays dropped: a node that rightly dropped a body out of history
+// spec/history.md §4 Dropped stays dropped: a node that rightly dropped a body out of history
 // does not fetch it again when a late setting (stamped earlier) puts it in history, nor take a
 // copy a node still holding it (and listing it) offers
 #[test]
@@ -277,7 +277,7 @@ fn dropped_before_a_late_extension_is_not_fetched() {
     assert!(!listed(&mut lp.peers[0], &v1, d));
 }
 
-// spec/commits.md §5 (purge on replace cover), §5 (purge on replace drop): a setting arriving late at a
+// spec/history.md §4 (purge on replace cover), §4 (purge on replace drop): a setting arriving late at a
 // writer holding a body it puts under purge on replace makes the writer cover it (one snapshot),
 // and the body goes
 #[test]
@@ -296,7 +296,7 @@ fn late_purge_on_replace_setting_makes_holders_cover() {
     assert!(!listed(&mut lp.peers[1], &v1, d));
 }
 
-// spec/crdt.md §4.8 (When), spec/commits.md §5 (Bodies and deaths): only a write lasting at least
+// spec/crdt.md §4.8 (When), spec/history.md §1 (Bodies and deaths): only a write lasting at least
 // as long supersedes. Under purge on replace a value overwritten only by an expiring one is not
 // replaced: no cover is owed for it, a later judgment owes none either (covers do not chase each
 // other; after an open every held purge-on-replace aspect is judged), and the value reads again
@@ -340,7 +340,7 @@ fn value_beaten_only_by_an_expiring_one_lives() {
     assert!(!lp.peers[1].engine.body_not_dropped(&v1, &d, &ak(A)), "a lasting overwrite: under purge on replace");
 }
 
-// spec/commits.md §5 (Covered; Purge on replace), spec/crdt.md §8: a cover lasts as long as what
+// spec/history.md §5 (Covered), §4 (Purge on replace), spec/crdt.md §8: a cover lasts as long as what
 // it covers. An expiring write outlasted by another expiring one is replaced: the writer covers
 // it with one snapshot ending with it, carrying the state it died in, and it goes everywhere; no
 // later judgment owes another, and reads follow both expiries, live and reloaded
@@ -399,7 +399,7 @@ fn an_outlasted_expiring_write_drops_under_a_cover_ending_with_it() {
     assert_eq!(snaps(&mut lp.peers[1]), after[1]);
 }
 
-// spec/commits.md §5 (Covered; Purge on replace), spec/crdt.md §4.8, §8: covers end with what
+// spec/history.md §5 (Covered), §4 (Purge on replace), spec/crdt.md §4.8, §8: covers end with what
 // they cover, whatever the shape. Three writers on clocks minutes apart write a record's two
 // fields with lasting and expiring writes of many lifetimes: writes partly overwritten, outlasted,
 // outlasting, concurrent, covers carrying writes later overwritten. After every write and
@@ -511,7 +511,7 @@ fn covers_settle_over_mixed_lifetimes_and_skewed_clocks() {
     }
 }
 
-// spec/commits.md §5 One way: a keep after purge on replace carries a floor at its own stamp, so
+// spec/history.md §3 Floor: a keep after purge on replace carries a floor at its own stamp, so
 // what was written before it is under purge on replace when replaced, at every node; what is
 // written after it is kept
 #[test]
@@ -534,7 +534,7 @@ fn purge_then_keep_keeps_what_is_written_after() {
     assert!(!lp.peers[0].engine.body_not_dropped(&v0, &d, &ak(A)), "the writer covered it");
 }
 
-// spec/commits.md §5 One way: the floor is the keep's whole `ts`, so content written in the
+// spec/history.md §3 Floor: the floor is the keep's whole `ts`, so content written in the
 // same ms as the keep, before it, is under the floor too, at every node
 #[test]
 fn written_in_the_keeps_own_ms_before_it_is_floored() {
@@ -553,7 +553,7 @@ fn written_in_the_keeps_own_ms_before_it_is_floored() {
     }
 }
 
-// spec/commits.md §5 One way: concurrent admins. Alice turns purge on replace on; Carol, not
+// spec/history.md §3 Floor: concurrent admins. Alice turns purge on replace on; Carol, not
 // holding it, writes a keep, which carries no floor. A node holding both joins the floor at the
 // keep's stamp, in either order, so content replaced under Alice's setting is not listed (by the
 // keep alone it would be); what is written after the keep is. Carol, once she holds Alice's,
@@ -589,7 +589,7 @@ fn concurrent_admins_lose_no_purge_floor() {
     assert!(!listed(&mut later, &v0, d) && listed(&mut later, &v2, d), "the carried join, alone");
 }
 
-// spec/commits.md §5 Purge on replace: content replaced under purge on replace is never listed,
+// spec/history.md §4 Purge on replace: content replaced under purge on replace is never listed,
 // even when its replacing write is stamped ahead of the node's clock (within drift)
 #[test]
 fn purge_on_replace_never_listed_ahead_of_the_clock() {
@@ -608,7 +608,7 @@ fn purge_on_replace_never_listed_ahead_of_the_clock() {
     assert!(!listed(&mut p, &v1, d), "never history");
 }
 
-// spec/commits.md §5 Keep bounds (a body leaves history no earlier than replaced): a part replaced ahead of a reader's clock is bounded by its
+// spec/history.md §4 Keep bounds (a body leaves history no earlier than replaced): a part replaced ahead of a reader's clock is bounded by its
 // replacement until the clock reaches it; a value reading the bound is due again then, by time
 // alone.
 #[test]
@@ -639,10 +639,10 @@ fn a_replacement_ahead_of_the_clock_bounds_until_reached() {
     assert!(after.iter().all(|b| *b < r), "{after:?}");
 }
 
-// spec/commits.md §5 Dated only where history is kept: each part of a body is dated by its own
+// spec/history.md §4 Dated per delta: each part of a body is dated by its own
 // writes and kept by its own aspect's setting alone. One commit writes the register (kept an
 // hour) and another aspect (no history). Replacing only the other aspect dates nothing: the kept
-// part is current, kept while live, and the unkept part has no bound; spec/commits.md §7 Listed
+// part is current, kept while live, and the unkept part has no bound; spec/history.md §13 Listed
 // parts: the unkept part is not listed (current by its own writes only). Replacing the kept part
 // then keeps that part an hour from its own replacement, and the other part none.
 #[test]
@@ -680,8 +680,8 @@ fn a_part_keeps_by_its_own_aspect() {
     }
 }
 
-// spec/commits.md §5 Purge on replace, spec/commits.md §5 (purge on replace drop): every node
-// holding it drops the body once it holds the cover; §5 Keep bounds (each delta kept by its
+// spec/history.md §4 Purge on replace, spec/history.md §4 (purge on replace drop): every node
+// holding it drops the body once it holds the cover; §4 Keep bounds (each delta kept by its
 // own aspect's setting alone): one commit writes a kept aspect and a purge-on-replace one in one
 // body; replacing both, the writer covers the purge-on-replace part and it goes at once at every
 // node holding it, while the kept part stays an hour from its own replacement.
@@ -713,7 +713,7 @@ fn purge_on_replace_part_goes_whatever_its_commit_keeps() {
     }
 }
 
-// spec/commits.md §5 In force: two admins' settings at one wall ms are ordered by key, whatever
+// spec/history.md §3 Current setting: two admins' settings at one wall ms are ordered by key, whatever
 // order they arrive in: the later by key is in force, the other for no time at all
 #[test]
 fn two_admins_at_one_stamp_ordered_by_key() {
@@ -766,7 +766,7 @@ fn a_covered_drop_redates_nothing() {
     assert!(!listed(&mut lp.peers[0], &x1, d), "x1 is not listed again");
 }
 
-// spec/commits.md §5 (when a body was replaced): a date is a function of the held bodies, so a
+// spec/history.md §1 (when a body was replaced): a date is a function of the held bodies, so a
 // body leaving before its bound (`Engine::drop_body` skips it) takes its superseding writes with
 // it: what it replaced dies at the next held superseder (`osis_crdt::Held::leave` moving the
 // deaths its writes gave; a row left at the dropped one is early).
@@ -814,7 +814,7 @@ fn drop_allowed(p: &mut Peer, d: Tid, a: &str, s: CommitId, order: &[CommitId], 
     dropped
 }
 
-// notes/engine-retention-dating.md When, spec/commits.md §5 Bodies and deaths: a body is replaced at
+// notes/engine-retention-dating.md When, spec/history.md §1 Bodies and deaths: a body is replaced at
 // the latest death among its writes. W sets field 1; B sets fields 0 and 1; C replaces B's field
 // 0 at once, X its field 1 twelve minutes later (kept 10 minutes). B stays in history from X's
 // stamp, so it drops only after every dead write it alone holds has left; W, which only B's
@@ -1022,7 +1022,7 @@ fn covered_drops_history(seed: u64) -> usize {
 }
 
 // notes/engine-retention-dating.md Invariant, spec/crdt.md §4.8 When,
-// spec/commits.md §5 Dated only where history is kept: random small histories on a kept and an
+// spec/history.md §4 Dated per delta: random small histories on a kept and an
 // unkept aspect, some commits writing both, every covered part past its
 // keep bound dropped in random order; no drop moves the listing, in-history status, keep bounds
 // or replaced-at of a held body in history.
@@ -1047,7 +1047,7 @@ fn covered_drops_replay(s: u64) -> String {
     format!("OSIS_COVERED_START={s} OSIS_COVERED_SEEDS=1 cargo test -p osis-engine --test it -- --ignored --exact setting::covered_drops_move_nothing_large")
 }
 
-// spec/commits.md §5 Dated only where history is kept (notes/engine-retention-dating.md
+// spec/history.md §4 Dated per delta (notes/engine-retention-dating.md
 // Invariant): W writes a kept aspect (10 minutes) and an unkept one in one
 // commit; B replaces the unkept write, E replaces B fifteen minutes later. W's unkept part is
 // dated by nothing (no history on its aspect), so B, also undated, drops at once under a
@@ -1099,7 +1099,7 @@ fn told(p: &mut Peer, d: Tid) -> Vec<CommitId> {
     out
 }
 
-// spec/commits.md §5 The setting, notes/api.md Commits: what is listed follows the setting,
+// spec/history.md §3 The setting, notes/api.md Commits: what is listed follows the setting,
 // whatever order the setting and the bodies arrive in, and across a restart: kept an hour after
 // replaced, then not; the body leaving history as its window passes is told to a commit
 // listener, and nothing that stays is told
@@ -1134,7 +1134,7 @@ fn history_follows_the_setting_and_leaving_is_told_in_any_order() {
     }
 }
 
-// spec/commits.md §5 The setting (notes/engine-retention-history.md Rules, 1): a setting arriving late, stamped while a body was
+// spec/history.md §3 The setting (notes/engine-retention-history.md Rules, 1): a setting arriving late, stamped while a body was
 // still in history, brings back a body that left meanwhile where it is still held: listed and told
 // again; a later shortening by its stamp takes it out again, told
 #[test]
@@ -1161,7 +1161,7 @@ fn late_setting_brings_back_and_is_told() {
     assert!(told(&mut lp.peers[0], d).contains(&v1), "told as it leaves");
 }
 
-// spec/commits.md §5 The setting: the first setting keeping an aspect, arriving after bodies
+// spec/history.md §3 The setting: the first setting keeping an aspect, arriving after bodies
 // replaced since its stamp, shows the held ones and tells them
 #[test]
 fn first_keeping_setting_arriving_late_shows_and_tells() {
@@ -1210,7 +1210,7 @@ fn a_snapshot_is_told_leaving_history() {
     }
 }
 
-// spec/commits.md §5 The setting: a body leaves history when the current setting stops keeping
+// spec/history.md §3 The setting: a body leaves history when the current setting stops keeping
 // it, never before it was replaced. Alice keeps the register 10 min after replaced and writes it;
 // Bob replaces it; Carol replaces it again. A node whose clock is behind all of it gets Carol's
 // write before Bob's: Alice's write is dated at Bob's stamp whatever the order (its row is its
@@ -1296,7 +1296,7 @@ fn judging_beside_an_expiring_write_reads_no_judging_state() {
     assert_eq!(reads, 0, "no judging state for the 21 live lasting bodies");
 }
 
-// spec/crdt.md §4.8, spec/commits.md §5 (Bodies and deaths), §7: on an aspect keeping history, a
+// spec/crdt.md §4.8, spec/history.md §1 (Bodies and deaths), §14: on an aspect keeping history, a
 // value overwritten only by an expiring one is live, not replaced: undated and listed at every
 // node, live or loaded fresh; undoing the expiring write reads it; once a lasting write
 // overwrites it, it is dated there

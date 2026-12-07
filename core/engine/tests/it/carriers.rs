@@ -1,5 +1,5 @@
 //! What carries a pending commit (spec/commits.md §4 Pending storage): a commit pends, and a thing
-//! it awaits is held for itself (spec/commits.md §5 What a held thing needs), only while an entry
+//! it awaits is held for itself (spec/history.md §12 What a held thing needs), only while an entry
 //! or a report carries it. Reports: rotation::tests_stranded.
 
 use crate::common::{ak, pass_end, REG};
@@ -60,7 +60,7 @@ fn carrier_rows(lp: &mut LocalPeer) -> usize {
 }
 
 // spec/commits.md §4 Pending storage (taken from no carrier, never received at the end of its
-// transaction), §5 What a held thing needs: D on W, whose record peer 1 lacks, taken with no
+// transaction), spec/history.md §12 What a held thing needs: D on W, whose record peer 1 lacks, taken with no
 // carrier (`ingest_valid(_, None)`) neither pends nor roots W, across pass ends and a restart.
 #[test]
 fn a_commit_taken_from_no_carrier_is_not_kept() {

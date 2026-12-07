@@ -3,7 +3,7 @@
 //! and the model at the views the model's test reads (`agree`: statuses, histories, roles, void
 //! trusted writes, every delta's validity, copies, purges, disputes), with the walk's own reason
 //! where the rule is named; then the walk's own worlds for spec sentences no model test reaches.
-//! spec/permissions.md §5.1, §5.2, §6.
+//! spec/permissions.md §5.1, §5.2, spec/history.md §2.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use super::{agree, agree_all, all, cid, commit, may_grant_world, model_cid, ms, paired, t, verdict, walk};
@@ -265,7 +265,7 @@ fn a_re_granted_writers_later_addendum_vouches() {
 
 // ---- Purge authors ----
 
-// spec/permissions.md §6: a request by author takes exactly the deltas naming that purge author.
+// spec/history.md §2: a request by author takes exactly the deltas naming that purge author.
 #[test]
 fn a_purge_by_author_takes_exactly_that_authors_deltas() {
     let (mut w, ..) = paired();
@@ -279,7 +279,7 @@ fn a_purge_by_author_takes_exactly_that_authors_deltas() {
     assert!(p.purged().contains(&inp.ids[&b_as_a]));
 }
 
-// spec/permissions.md §6: the author right is held only through the request's own chain.
+// spec/history.md §2: the author right is held only through the request's own chain.
 #[test]
 fn a_purge_holds_the_right_only_through_its_own_chain() {
     let mut w = may_grant_world();
@@ -291,7 +291,7 @@ fn a_purge_holds_the_right_only_through_its_own_chain() {
     agree_all(&w, &[]);
 }
 
-// spec/permissions.md §6: a removed signer's backdated purge through the cut grant takes nothing;
+// spec/history.md §2: a removed signer's backdated purge through the cut grant takes nothing;
 // listed by the removal it stands.
 #[test]
 fn a_removed_signers_backdated_purge_takes_nothing() {

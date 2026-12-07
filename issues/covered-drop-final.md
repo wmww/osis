@@ -1,5 +1,5 @@
 # A drop under a cover stays when the cover changes
-> Summary: A body dropped as covered is gone for good at the node that dropped it, but what the cover carries can change later (a purge of the write that replaced it, the cover turning invalid, a part the cover never listed arriving), and nothing gives the body back: reads then depend on arrival order (a late purge of a replacer), or valid writes are gone at every node alike. spec/commits.md §5 Covered states the drop as final ("once dropped, a purge that later falls ... restores nothing beyond those copies"). Drops a later validity flip undoes rejoin from any copy, but are tested only at subsystem boundaries.
+> Summary: A body dropped as covered is gone for good at the node that dropped it, but what the cover carries can change later (a purge of the write that replaced it, the cover turning invalid, a part the cover never listed arriving), and nothing gives the body back: reads then depend on arrival order (a late purge of a replacer), or valid writes are gone at every node alike. spec/history.md §5 Covered states the drop as final ("once dropped, a purge that later falls ... restores nothing beyond those copies"). Drops a later validity flip undoes rejoin from any copy, but are tested only at subsystem boundaries.
 > Priority: normal
 > Tags: retention, engine, sync, held-model, tests, tess-call
 

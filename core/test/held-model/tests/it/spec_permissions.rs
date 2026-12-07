@@ -120,7 +120,7 @@ fn admin_only_aspect_needs_admin() {
     assert_eq!(evaluate(&held(2, a)).valid[&(10, 0)], true);
 }
 
-// spec/permissions.md §6: a lowering not listing the request takes the purge right, however early
+// spec/history.md §2: a lowering not listing the request takes the purge right, however early
 #[test]
 fn lowering_takes_the_purge_right() {
     let cs = |f: Vec<CommitId>| {
@@ -138,7 +138,7 @@ fn lowering_takes_the_purge_right() {
     assert_eq!(read(&held(4, cs(vec![10])), REG), int(7));
 }
 
-// spec/permissions.md §6: the right is judged at the request's time, not the delta's
+// spec/history.md §2: the right is judged at the request's time, not the delta's
 #[test]
 fn purge_right_judged_at_the_request() {
     let cs = |grant_h: u64| {
@@ -154,7 +154,7 @@ fn purge_right_judged_at_the_request() {
     assert!(evaluate(&held(5, cs(4))).purged.is_empty(), "granted after the request");
 }
 
-// spec/permissions.md §5.2, spec/commits.md §5: a body dropped as covered reads through its cover;
+// spec/permissions.md §5.2, spec/history.md §5: a body dropped as covered reads through its cover;
 // the cover turning invalid (a lowering of its author) leaves the body never received, to be
 // fetched again, and until then the node reads less than one that kept it
 #[test]

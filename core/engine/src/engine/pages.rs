@@ -2226,7 +2226,7 @@ mod tests {
         Value::Map((0..n).map(|i| (Value::Int(i), Value::Int(i * x))).collect())
     }
 
-    // spec/commits.md §5 (every local index entry derived from it): the key
+    // spec/history.md §8 (every local index entry derived from it): the key
     // index rows of a removed key's entry go (shredded) when the bodies holding it are dropped;
     // the other keys' rows stay; rows are keyed hashes (another salt finds nothing).
     #[test]
@@ -2305,7 +2305,7 @@ mod tests {
         }
     }
 
-    // spec/crdt.md §5.5 (add v; remove v), spec/data-model.md §6 (two large values are equal iff their keyed content hashes are), spec/commits.md §5 (every local index entry derived from it):
+    // spec/crdt.md §5.5 (add v; remove v), spec/data-model.md §6 (two large values are equal iff their keyed content hashes are), spec/history.md §8 (every local index entry derived from it):
     // a paged set's value index finds a value's elements, a link by its hash alone; the rows of
     // a removed value go with the bodies holding it.
     #[test]

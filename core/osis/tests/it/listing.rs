@@ -89,7 +89,7 @@ fn page_and_listener() {
     assert!(none.commits.is_empty() && !none.more);
 }
 
-// spec/commits.md §7 (Listed parts), §5 Kept while live, spec/sync-compaction.md §1 trigger, notes/api.md
+// spec/history.md §13 (Listed parts), §3 Kept while live, spec/sync-compaction.md §1 trigger, notes/api.md
 // Commits: a register keeping no history lists only its live write, and once the trigger compacts
 // it (no setting keeps it while live) only the snapshot carrying it; one keeping history, declared
 // or per write, lists every write until its keep bound, then only the live one again; a signal key
@@ -126,7 +126,7 @@ fn listed_while_in_read_or_kept_api_commits() {
     assert!(db.at(t, key(plain.clone())).fired(&CommitQuery::default()).unwrap().commits.is_empty());
 }
 
-// spec/commits.md §7 (Listed parts), notes/api.md Commits (listeners): a replaced part leaving
+// spec/history.md §13 (Listed parts), notes/api.md Commits (listeners): a replaced part leaving
 // the listing at its keep bound is told, to a listener added before its replacement and to one
 // added after, once; the kept aspect has one timer whoever listens, and an aspect whose writes keep
 // no history has none.
@@ -162,14 +162,14 @@ fn kept_part_is_told_leaving_at_its_bound_api_commits() {
     assert_eq!(ids(&heard(&db, &rx2)), vec![(x, false)], "to a listener added after its replacement too");
     assert_eq!(bodies(&db, u, &k), vec![Body::Held(Some(s("b")))], "as a page reads");
     commit_with(&db, |w| w.at(u, kept(&db, &k)).set(&s("d")));
-    // its own replaces now cover it: dropped and forgotten (spec/commits.md §5 Own replaces,
+    // its own replaces now cover it: dropped and forgotten (spec/history.md §6 Own replaces,
     // Forgetting), each a change a listener may hear again, never as listed
     let after = ids(&heard(&db, &rx));
     assert!(after.iter().all(|x| x.0 != a || !x.1), "never listed again: {after:?}");
     assert_eq!(bodies(&db, u, &k), vec![Body::Held(Some(s("b"))), Body::Held(Some(s("d")))]);
 }
 
-// spec/commits.md §7 (Listed parts: a purged part is listed while a body of it replaced at its own
+// spec/history.md §13 (Listed parts: a purged part is listed while a body of it replaced at its own
 // `ts` would be in history): a replaced part past its keep bound has left the listing; a purge
 // naming it then lists nothing again, by commit or by author; a live part written before the
 // bound is not listed purged either, one written within it is.
@@ -230,7 +230,7 @@ fn a_commit_shows_every_part_api_commits() {
     assert!(rx.try_iter().any(|d| matches!(d, osis::Diagnostic::Mismatch { .. })), "a mismatch told");
 }
 
-// spec/commits.md §5, §7 Listed parts, notes/api.md Commits: delete for everyone: one commit's body
+// spec/history.md §3, spec/history.md §13 Listed parts, notes/api.md Commits: delete for everyone: one commit's body
 // goes for good and, its history kept, it stays listed as purged (with none kept it leaves no
 // trace); what the state reads does not change for a dead write; the
 // request is not listed at the aspect it purges (a writer may add a snapshot there); the listener
@@ -255,7 +255,7 @@ fn purge_commit_is_delete_for_everyone() {
     let evs = heard(&db, &rx);
     assert!(evs.iter().any(|e| matches!(e, CommitEvent::Commit { id, commit: Some(c) } if *id == a && matches!(part(c, t, &msg()).body, Body::Purged { .. }))), "{evs:?}");
     // a register's live write purged, no history kept: it leaves no trace, listed nowhere
-    // (spec/commits.md §7 Listed parts), and the register reads what it replaced
+    // (spec/history.md §13 Listed parts), and the register reads what it replaced
     let x = commit_with(&db, |w| w.at(t, key(ak("t:reg.0"))).set(&s("x")));
     assert_eq!(bodies(&db, t, &ak("t:reg.0")), vec![Body::Held(Some(s("x")))]);
     commit_with(&db, |w| w.at(t, key(ak("t:reg.0"))).purge(osis::Purge::Commit(x.stamp.id)));
@@ -280,7 +280,7 @@ fn purge_commit_is_delete_for_everyone() {
     assert_eq!(db.at(t, key(ak("t:m+.0"))).get().unwrap(), None);
 }
 
-// spec/commits.md §5 Forgetting (a forgotten commit's name), Purge: a write with no history kept,
+// spec/history.md §12 Forgetting (a forgotten commit's name), Purge: a write with no history kept,
 // compacted and its commit forgotten (header and ID gone), is still purged by its ID: the snapshot
 // carrying it holds it no more.
 #[test]
@@ -334,9 +334,9 @@ fn page_bound_counts_large_values() {
     assert_eq!(part(&huge.commits[0], t, &k).body, Body::TooLarge { limit: 3 << 20 });
 }
 
-// spec/commits.md §5 (fixed retention; which carries no `expires`): a setting with an
+// spec/history.md §8 (fixed retention; which carries no `expires`): a setting with an
 // expiry on every aspect reaches no `purge.0`, so delete for everyone still works in a
-// disappearing chat (its messages' history kept, so a purged one lists as purged, §7 Listed
+// disappearing chat (its messages' history kept, so a purged one lists as purged, §13 Listed
 // parts); a request beside a write of the thing goes under that write, with its expiry (an edit
 // purging old text).
 #[test]
@@ -410,7 +410,7 @@ fn settings_are_one_aspect_under_both_keys() {
     assert_eq!(db.at(t, osis::core::RETENTION).get().unwrap().unwrap().rules[&ak("app:c.0")].history, None);
 }
 
-// spec/commits.md §5 Purge: a request rides a delta on its thing. In a commit that expires it
+// spec/history.md §8 Purge: a request rides a delta on its thing. In a commit that expires it
 // reaches only what expires no later, so a writer refuses one naming more, never writing a purge
 // that drops less than it says; and a write that turns out to write nothing on the thing still
 // places the request there (`purge.0`), never only under another thing's units.

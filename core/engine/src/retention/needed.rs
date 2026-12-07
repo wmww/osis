@@ -1,4 +1,4 @@
-//! What the node holds of a thing outside its node closure (spec/commits.md §5 What a held thing
+//! What the node holds of a thing outside its node closure (spec/history.md §12 What a held thing
 //! needs, spec/permissions.md §4; `Holding`, the one rule a pass end and a release both judge
 //! by): its certificates alone (its record, its role-class parts, its secrets; all of a key
 //! actor) while something held needs it, never its content, whether or not it was ever in the
@@ -49,7 +49,7 @@ use std::collections::{BTreeMap, BTreeSet};
 impl Engine {
     /// A pass ended (sync: every connected peer's pass in flight; a test: a delivery batch): what
     /// arrived outside the node closure or lost a need since the last call and nothing held needs
-    /// goes (spec/commits.md §5 What a held thing needs), as at a release. The first call after an
+    /// goes (spec/history.md §12 What a held thing needs), as at a release. The first call after an
     /// open judges every held record and every record a pending commit awaits, as an open keeps
     /// no list of what arrived. O(what arrived). First this node's dial entry where missing
     /// (`refresh_dial`).
@@ -128,7 +128,7 @@ impl Engine {
     }
 }
 
-/// What the node holds of a thing (spec/commits.md §5 What a held thing needs): the one rule
+/// What the node holds of a thing (spec/history.md §12 What a held thing needs): the one rule
 /// both a pass end and a release judge by (`settle`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Holding {
@@ -175,7 +175,7 @@ pub(crate) fn whole(core: &Core, t: &Tid) -> bool {
 }
 
 /// Whether the node holds a part on `(t, ak)` once it arrives: `t`'s record is held and the part
-/// applies (`applies_on`). Such a part missing keeps its commit's header (spec/commits.md §5 A
+/// applies (`applies_on`). Such a part missing keeps its commit's header (spec/history.md §12 A
 /// released thing).
 pub(crate) fn takes_part(core: &Core, t: &Tid, ak: &osis_base::Ak) -> bool {
     core.created(t).is_some() && applies_on(core, t, ak)
@@ -284,7 +284,7 @@ pub(crate) fn needs(tx: &mut Tx<'_>, t: &Tid) -> Result<Vec<(Tid, Need)>> {
     // writes on (`Wake::Thing`), as if held
     let pending = core.ix.pend_by.get(t).into_iter().flatten().flat_map(|c| core.ix.pend_keys.get(c).into_iter().flat_map(|ws| ws.iter()).filter_map(move |w| if let crate::apply::Wake::Thing(x) = w { Some((*x, Need::Pending(*c))) } else { None }));
     // a held commit on it still waiting for a part (counted missing), by the things the node
-    // closure holds those parts are on (spec/commits.md §5: one the node fetches again): what
+    // closure holds those parts are on (spec/history.md §10: one the node fetches again): what
     // arrives there may reference it, and the commit stays whole for it
     let waiting = core.on_thing(t).flat_map(|c| core.ix.commits.get(&c).into_iter().flat_map(move |m| m.missing_parts().filter_map(move |ai| m.view.aspects.get(ai).map(|a| (a.tid, Need::Missing(c)))))).filter(|(x, _)| core.ix.closure.holds(x));
     // a held commit naming it as purge author (a member of its path, `apply::header_wait`), on the

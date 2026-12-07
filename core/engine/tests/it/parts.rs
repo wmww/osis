@@ -439,7 +439,7 @@ fn expired_part_with_pages_away_order() {
             m.set(g, &REG, &s("small")).unwrap();
             m.set(h, &BIG, &big).unwrap();
             m.expires(h, &BIG, osis_base::Time(1_700_000_001_000)).unwrap();
-            // one expiry per commit (spec/commits.md §6)
+            // one expiry per commit (spec/history.md §9)
             m.expires(g, &REG, osis_base::Time(1_700_000_001_000)).unwrap();
         });
         assert!(!pk.blobs.is_empty(), "paged");
@@ -783,7 +783,7 @@ enum Made {
 }
 
 /// Peer 0's signed commit of `parts` (thing, key, what, expiry in ms from now: one per commit,
-/// spec/commits.md §6), as no writer here makes it.
+/// spec/history.md §9), as no writer here makes it.
 fn forge(f: &mut Forge, parts: &[(Tid, &str, Made, Option<u64>)]) -> CommitBlob {
     forge_with(f, parts, Vec::new())
 }
@@ -823,7 +823,7 @@ fn cut(b: &CommitBlob, things: &[Tid]) -> Vec<u8> {
     x.encode()
 }
 
-// spec/versioning.md §2, spec/commits.md §5: a part this build cannot read goes at its expiry like any
+// spec/versioning.md §2, spec/history.md §9: a part this build cannot read goes at its expiry like any
 // other pending part: past T when it came, or parked before T, alone or beside a part that applied, by
 // its timer or at the next look. Its commit's other parts expire with it (one expiry per commit).
 #[test]
@@ -903,7 +903,7 @@ fn purge_whose_only_part_is_parked_applies() {
     }
 }
 
-// spec/versioning.md §2, spec/commits.md §5: a purge request applies to a part this build cannot read.
+// spec/versioning.md §2, spec/history.md §8: a purge request applies to a part this build cannot read.
 // It cannot be decoded, so it goes, whichever came first: no copy of its bytes is left on the device,
 // its writes having no effect anywhere (spec/crdt.md §4.7).
 #[test]
@@ -946,7 +946,7 @@ fn parked_part_goes_at_its_purge() {
     }
 }
 
-// spec/commits.md §4, §5: beside a part past its expiry, a part bad by itself or parked and a true one,
+// spec/commits.md §4, spec/history.md §9: beside a part past its expiry, a part bad by itself or parked and a true one,
 // with a relay's junk on two of the slots: in any order, each true copy delivered again at the end, the
 // node reads alike. The `_plain` property takes every seventh of the 120 orders; the exhaustive one all.
 #[test]

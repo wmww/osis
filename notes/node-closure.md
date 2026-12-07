@@ -10,7 +10,7 @@ Spec: spec/sync-set.md. Model: notes/reference-models.md (held-model `closure`).
 - **A thing goes when its last reference goes** (spec/sync-set.md §3). That is the intended result, never a risk to design around: nothing is kept because a release might be a mistake.
 - **Core holds only what cannot be built correctly on top of it.** Home (the account, a schema-level realm: notes/realms.md), which offers to act on, contact lists and "what is on my other nodes" are built above it.
 - **Lean on osis for storing data.** Node and account state are ordinary things and aspects. No aspect is exempt from sync; what is local is local by where it sits.
-- **A weak keeps nothing.** What a node keeps outside its closure is only what held things need (spec/commits.md §5 What a held thing needs). A contact is a strong to its profile.
+- **A weak keeps nothing.** What a node keeps outside its closure is only what held things need (spec/history.md §12 What a held thing needs). A contact is a strong to its profile.
 - **Nothing grows only.** No set of everything ever seen or granted. Every stored row has an owner (Storage owners, below).
 
 Why a sync unit stops where its root has no read access: a closure granted read on a large thing carries just what it references of it, so one row of a table syncs without the table and without keys per cell (no unit is synced whole). So Alice's A, admin of T, references T; Bob, a reader of A, adds a strong to T from his B; Alice removes hers: B never carried T (Bob reads T, B does not), so T is gone for both, unless Alice shared T with Bob or with B (sync `holding::a_strong_grants_nothing_and_its_removal_removes_nothing`).

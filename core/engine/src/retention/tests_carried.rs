@@ -1,4 +1,4 @@
-//! A purge of a commit this node holds no header of (spec/commits.md §5 Purge, Without the
+//! A purge of a commit this node holds no header of (spec/history.md §8 Purge, Without the
 //! header): judged by the facts the snapshots carrying its writes state (spec/crdt.md §8), so it
 //! takes every copy at a node that holds only a snapshot and the request.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
@@ -52,7 +52,7 @@ fn request(lp: &mut LocalPeer, by: usize, t: Tid, item: PurgeItem) -> CommitId {
     p
 }
 
-// spec/commits.md §5 Purge (Without the header), spec/crdt.md §4.7 Gone writes, §8 Facts: a node that
+// spec/history.md §8 Purge (Without the header), spec/crdt.md §4.7 Gone writes, §8 Facts: a node that
 // never received the purged commit, holding only a snapshot carrying it and the request, in
 // either order, removes its copy: by stamp or by author, an admin's request or its
 // author's under `author_or_admin`. Its author's under `admin` takes nothing, there as where the
@@ -111,7 +111,7 @@ fn four() -> (LocalPeer, Tid) {
     })
 }
 
-// spec/commits.md §5 Covered, spec/crdt.md §8 Facts: a snapshot stating wider facts for a carried
+// spec/history.md §5 Covered, spec/crdt.md §8 Facts: a snapshot stating wider facts for a carried
 // commit than an earlier snapshot does never covers it, so a writer's lie cannot drop the honest
 // statement and widen a purge where the header is not held. Writer 3 states `writer` for
 // writer 1's `admin` write and purges it by stamp: the reader, holding both snapshots and the
@@ -173,7 +173,7 @@ fn names_on(lp: &LocalPeer, i: usize, t: Tid, ak: &Ak) -> usize {
     lp.peers[i].engine.core.ix.forgotten_names.get(&(t, ak.clone())).map_or(0, |m| m.len())
 }
 
-// spec/commits.md §5 Forgetting, Purge: a purge by ID of a write its node forgot under a cover
+// spec/history.md §12 Forgetting, Purge: a purge by ID of a write its node forgot under a cover
 // (header and ID gone) still reaches its value at every node: the purger (after a restart too),
 // the writer, and a late joiner holding only the snapshot and the request. Only that write: the
 // other aspect, written and forgotten alike, reads on.
@@ -223,7 +223,7 @@ fn purge_by_id_reaches_a_forgotten_write() {
     }
 }
 
-// spec/commits.md §5 Forgetting, spec/crdt.md §5.5: a removal from a set leaves a tombstone, a
+// spec/history.md §12 Forgetting, spec/crdt.md §5.5: a removal from a set leaves a tombstone, a
 // reset carrying no value, so no purge can act on it and its commit keeps no name; the adding
 // commit keeps one while its other element lives, and none once that is removed too.
 #[test]
@@ -254,7 +254,7 @@ fn a_set_removal_keeps_no_name() {
     }
 }
 
-// spec/commits.md §5 Forgetting, notes/growth.md: a name lives while a held snapshot carries a
+// spec/history.md §12 Forgetting, notes/growth.md: a name lives while a held snapshot carries a
 // write of it: overwritten and compacted again it goes, so a register overwritten n times holds
 // at most one name, in the index and in the store, the same after a restart.
 #[test]
@@ -295,7 +295,7 @@ fn owes_resnapshot(lp: &LocalPeer, i: usize, t: Tid, ak: &Ak) -> bool {
     lp.peers[i].engine.core.ix.resnapshots_owed.get(&t).is_some_and(|m| m.get(ak).is_some())
 }
 
-// spec/commits.md §5 Purge (the re-snapshot duty), Own replaces: a purge of a write its node
+// spec/history.md §8 Purge (the re-snapshot duty), Own replaces: a purge of a write its node
 // dropped under its author's own replaces, no cover carrying any write of it, changes nothing,
 // so no writer owes a snapshot. One written would cover the write the latest replaced, so a
 // later purge of the latest could no longer bring it back, as it does at a node that forgot
@@ -336,7 +336,7 @@ fn purging_a_write_its_own_replaces_dropped_owes_no_snapshot() {
     }
 }
 
-// spec/commits.md §5 Purge (the re-snapshot duty): a purge by ID of a write dead in the state,
+// spec/history.md §8 Purge (the re-snapshot duty): a purge by ID of a write dead in the state,
 // a copy of it carried by an older snapshot, changes no read, so no writer owes a snapshot:
 // judged by its header, or through its name once its node forgot it.
 #[test]
@@ -363,7 +363,7 @@ fn purging_a_dead_carried_write_owes_no_snapshot() {
     }
 }
 
-// spec/commits.md §5 Purge (the re-snapshot duty, whichever came first): a write arriving
+// spec/history.md §8 Purge (the re-snapshot duty, whichever came first): a write arriving
 // after the request naming it, dead in the state on arrival, owes no snapshot, as where it
 // arrived first (`purging_a_dead_carried_write_owes_no_snapshot`).
 #[test]
@@ -387,7 +387,7 @@ fn a_dead_write_arriving_after_its_purge_owes_no_snapshot() {
     assert_eq!(lp.peers[3].engine.get(&t, &reg()).unwrap(), Some(Value::Int(2)));
 }
 
-// Security invariant (spec/commits.md §5 Purge, Final): a purge naming a
+// Security invariant (spec/history.md §8 Purge, Final): a purge naming a
 // write by ID reaches its value wherever held, and only that write's, whether or not its node
 // forgot the commit. Differential: two runs of the same random writes, compactions and purges by
 // ID, each dropping every covered body, one forgetting every covered commit at once and one
@@ -483,7 +483,7 @@ fn purge_by_id_reads_alike_forgotten_or_not_plain() {
     osis_base::testenv::reach_floor("purges through a name", by_name, 1, 1);
 }
 
-// spec/commits.md §5 Purge: a purge that expires reaches only deltas expiring no later, so one
+// spec/history.md §8 Purge: a purge that expires reaches only deltas expiring no later, so one
 // naming a write that never expires is refused, never written to drop less than it says: by its
 // name as by its header.
 #[test]
@@ -549,7 +549,7 @@ fn reads_after(lp: &mut LocalPeer, t: Tid, c: CommitId, ids: &[(usize, CommitId)
 }
 
 // spec/crdt.md §8 (Facts: its purge author where that is not its signer),
-// spec/commits.md §5 (Without the header): admin 0's snapshot states, for writer 1's write made as X, the
+// spec/history.md §8 (Without the header): admin 0's snapshot states, for writer 1's write made as X, the
 // purge author its own commit named: X, neither writer 1 (its signer) nor admin 0 (the
 // snapshot's). Reader 2, holding the snapshot and never the commit, has the copy taken by a
 // request by author X and kept against one by author writer 1. Fails with a fact naming the
@@ -564,7 +564,7 @@ fn a_snapshot_states_each_carried_writes_own_purge_author() {
     }
 }
 
-// spec/commits.md §5 (Without the header: dropped only if it stands by every held valid snapshot),
+// spec/history.md §8 (Without the header: dropped only if it stands by every held valid snapshot),
 // issues/forged-copy-undetected.md (a snapshot's word for a carried write is never compared with
 // the original): admin 0's snapshot
 // misnames writer 1's write made as X, stating its signer, writer 1, as its purge author
@@ -593,14 +593,14 @@ fn a_misnamed_purge_author_misleads_only_a_node_holding_no_honest_snapshot() {
     }
 }
 
-// spec/commits.md §5 (Without the header), spec/permissions.md §6 (author: the purge author with
+// spec/history.md §8 (Without the header), spec/history.md §2 (author: the purge author with
 // write on the thing), issues/forged-copy-undetected.md: a writer's snapshot misnaming the purge
 // author of an ADMIN's write as the writer itself lets the writer's own request by author take
 // that write at a node holding the snapshot and the request alone: a writer erases a write only
 // admins may purge (`author_or_admin`, the admin its author), there. Admin 0, holding the header,
 // still reads it; reader 2 reads it again once the commit reaches it (the header decides), so
 // the loss lasts only while no honest carrying body reaches it: the lie never covers the
-// original (its facts disagree with the header, spec/commits.md §5 Covered), so honest holders
+// original (its facts disagree with the header, spec/history.md §5 Covered), so honest holders
 // keep logging it. Today's behaviour, the owner's question (the issue).
 #[test]
 fn a_writers_misnamed_fact_lets_it_erase_an_admins_write_at_a_snapshot_only_node() {
@@ -632,7 +632,7 @@ fn a_writers_misnamed_fact_lets_it_erase_an_admins_write_at_a_snapshot_only_node
     assert!(secret(&mut lp, 2), "the header decides once it arrives");
 }
 
-// spec/commits.md §5 Covered, spec/crdt.md §8 Values, Frontiers: admin 1, lowered to
+// spec/history.md §5 Covered, spec/crdt.md §8 Values, Frontiers: admin 1, lowered to
 // write by 0 in a commit 1 has not seen, purges its own `SECRET` (purge-by `admin`) and compacts
 // the register without it, its frontier counting `SECRET` applied. A reader given the request,
 // the snapshot and the writes before the lowering drops `SECRET` for the request; the lowering

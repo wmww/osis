@@ -725,7 +725,7 @@ fn a_copy_hidden_by_a_removal_dies_at_it() {
 /// §4.8 When, §5.5: a value removal hiding a set element's write supersedes it whether or not a
 /// later reset of the element prunes it in the join: the write dies at the removal, the earliest
 /// superseder, whether the reset arrives with it, after it or before the write (a node holding
-/// more dates no later, spec/commits.md §5).
+/// more dates no later, spec/history.md §1).
 #[test]
 fn a_removal_hides_a_write_a_later_reset_prunes() {
     let b = Value::Strong(Tid::from_bytes([2; 15]));
@@ -770,7 +770,7 @@ fn perms(v: &[usize]) -> Vec<Vec<usize>> {
         .collect()
 }
 
-/// spec/commits.md §5 (nodes holding the same bodies judge alike; one holding more judges no later),
+/// spec/history.md §1 (nodes holding the same bodies judge alike; one holding more judges no later),
 /// spec/crdt.md §4.8 When: `w`, the write of `bodies[0]`, dated by every held set holding it, in every
 /// arrival order: `want` gives each set's date by mask over `bodies[1..]` (`None`: not dead), the
 /// same in every order the set's bodies are noted; an apply's kill (`killed`) in every order of
@@ -816,7 +816,7 @@ fn held_set_dates(bodies: &[Fragment], w: &Won, want: &[Option<Option<Ts>>], mon
     assert!(kills > 0, "some order kills {w:?}");
 }
 
-/// §4.8 When, §5.5, spec/commits.md §5: a write hidden by a removal (t15) and pruned by a later
+/// §4.8 When, §5.5, spec/history.md §1: a write hidden by a removal (t15) and pruned by a later
 /// reset (t29), and one hidden by two removals (t10, t20): every held set dates it alike in any
 /// arrival order, holding more no later, by the earliest superseder held.
 #[test]

@@ -47,7 +47,7 @@ fn unmerged_text_creation_places_nothing() {
     assert_eq!(read(&lowered(cs, true), TEXT), text(&[2]));
 }
 
-// spec/crdt.md §4.8, spec/commits.md §5: a body whose write a valid write superseded is replaced; the winner's is not
+// spec/crdt.md §4.8, spec/history.md §1: a body whose write a valid write superseded is replaced; the winner's is not
 #[test]
 fn superseded_write_is_replaced() {
     let cs = vec![

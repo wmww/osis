@@ -188,7 +188,7 @@ fn paged_state_edits_and_restart() {
     let mut smodel: osis_base::ValueSet = (0..300i64).map(|i| hexed(i as u64, 214)).collect();
     m.set(t, &am, &Value::Map(model.clone())).unwrap();
     m.set(t, &aset, &Value::Set(smodel.clone())).unwrap();
-    // kept: the undo below writes back an entry's value (spec/commits.md §7)
+    // kept: the undo below writes back an entry's value (spec/history.md §14)
     common::keep_in(&mut m, t, &common::setting(&[("app:big.0", common::DAY)]));
     p.commit(m).unwrap().unwrap();
     let mut r = 0x9e37_79b9_7f4a_7c15u64;
@@ -595,7 +595,7 @@ fn large_values_by_value() {
 static TEXTS: osis_schema::StaticSchema = osis_schema::StaticSchema::new("write-text.osis", "revision 1; aspect w:text.0: text;\n");
 const TEXT_AK: osis_schema::Aspect<Value> = osis_schema::Aspect::new("w:text.0", &TEXTS);
 
-// spec/crdt.md §5.7 (index paths never go on the wire): ops by index, §6.1 (greatest first), spec/commits.md §7
+// spec/crdt.md §5.7 (index paths never go on the wire): ops by index, §6.1 (greatest first), spec/history.md §14
 // (undo), spec/crdt.md §8: local inserts and deletes by index into a paged text, each in a new session, load a
 // few pages (resolved through the stored placement; an insert only its record's); undos of them, also in new sessions,
 // restore the text; reads by index and whole reads agree with a plain-string model throughout,
@@ -607,7 +607,7 @@ fn paged_text_edits_by_index_and_undo() {
     let a = ak("w:text.0");
     let mut m = Mutation::new();
     let t = p.engine.new_thing(&mut m, me);
-    // history kept: only kept writes are undone (spec/commits.md §7)
+    // history kept: only kept writes are undone (spec/history.md §14)
     crate::common::keep_in(&mut m, t, &crate::common::day_setting());
     // 4-byte chars: the text is far above a page, so it is paged
     let mut model: Vec<char> = (0..5_000u32).map(|i| char::from_u32(0x1F600 + i % 64).unwrap()).collect();
@@ -752,7 +752,7 @@ fn paged_text_reset_then_edits_by_index() {
     assert_eq!(p.engine.get(&t, &a).unwrap(), Some(Value::Str(model.iter().collect())), "after a restart");
 }
 
-// spec/commits.md §7 (read as it did just before that commit): never wipes others' writes it has seen: a struct
+// spec/history.md §14 (read as it did just before that commit): never wipes others' writes it has seen: a struct
 // aspect is present; one commit creates its map field (absent before) with entries sorting first;
 // many more entries follow, so the field is paged. In a new session the undo of the first commit
 // removes its entries only: the field reads the others, though the delta touches only its pages.

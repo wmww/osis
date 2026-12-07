@@ -12,7 +12,7 @@ use osis_crypto::Secret32;
 use std::collections::BTreeSet;
 
 /// One stated path `[i, A1, …, Ak, marks?]`: the purge-author index `purge` (0 names the signer, j
-/// the listed thing Aj, spec/permissions.md §6), the listed things in order, and the hops it marks
+/// the listed thing Aj, spec/history.md §2), the listed things in order, and the hops it marks
 /// direct (`direct`: bit j marks hop j, joining members j and j + 1; spec/permissions.md §1
 /// Path, Direct mark). The empty path naming the signer is `Path::default()`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -300,7 +300,7 @@ pub(crate) fn entries_ok(entries: &[Vec<u8>]) -> Result<(), Error> {
 }
 
 impl Paths {
-    /// Its one purge author (spec/permissions.md §6), `signer` where it names none.
+    /// Its one purge author (spec/history.md §2), `signer` where it names none.
     pub fn purge_author(&self, signer: Tid) -> Tid {
         match self {
             Paths::One(p) => p.purge_author(signer),

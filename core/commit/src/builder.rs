@@ -26,7 +26,7 @@ pub struct AspectWrite {
     /// Resolved purge-by ([`crate::retention`] helpers: fixed, override, schema default,
     /// untyped default; snapshot).
     pub purge_by: PurgeBy,
-    /// The fire this delta claims to replace (spec/commits.md §5 Signals).
+    /// The fire this delta claims to replace (spec/history.md §7 Signals).
     pub replaces: Option<CommitId>,
     /// That fire's floor as the writer read it (`AspectEntry::original_floor`).
     pub original_floor: u64,

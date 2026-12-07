@@ -1,4 +1,4 @@
-//! Builder, header-list links, sections, purge rewrite (spec/commits.md §1, §5; spec/wire.md
+//! Builder, header-list links, sections, purge rewrite (spec/commits.md §1, spec/history.md §8; spec/wire.md
 //! §4, §6; spec/sync-judgement.md §1).
 
 use crate::tests::{SESSION, t, ts};
@@ -53,7 +53,7 @@ fn build(b: CommitBuilder, sink: &mut MemoryBlobs) -> Result<Built, Error> {
     b.build(&key(), &TestSecrets, sink, &mut rng())
 }
 
-// spec/commits.md §1, §5, spec/wire.md §4: a built content commit verifies; its delete keys follow the
+// spec/commits.md §1, spec/history.md §2, spec/wire.md §4: a built content commit verifies; its delete keys follow the
 // untyped `admin` purge-by (level 1, one per thing).
 #[test]
 fn build_content() {
@@ -67,7 +67,7 @@ fn build_content() {
     assert_eq!(verify_blob(&back, &key().verifying_key(), &dedup, None).unwrap().len(), 3);
 }
 
-// spec/commits.md §2, §6: a role commit's `expires` is refused; so is `expires` beside a purge
+// spec/commits.md §2, spec/history.md §9: a role commit's `expires` is refused; so is `expires` beside a purge
 // request.
 #[test]
 fn build_role_commit_and_refusals() {
@@ -444,7 +444,7 @@ fn relay_only_delta_never_pages() {
     assert_eq!(osis_base::Classified::class(&err), osis_base::ErrorClass::BadInput, "{err}");
 }
 
-// spec/commits.md §5: a purge rewrite keeps header and commit ID, drops bodies, may be
+// spec/history.md §8: a purge rewrite keeps header and commit ID, drops bodies, may be
 // header-only; its prefix inputs follow the remaining parts.
 #[test]
 fn purge_rewrite() {

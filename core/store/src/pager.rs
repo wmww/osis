@@ -1296,7 +1296,7 @@ mod tests {
         }
     }
 
-    // spec/commits.md §5: dropping destroys every local copy; notes/local-store.md, Key tree: units round-trip and survive reopen; rows hold ciphertext.
+    // spec/history.md §8: dropping destroys every local copy; notes/local-store.md, Key tree: units round-trip and survive reopen; rows hold ciphertext.
     #[test]
     fn units_roundtrip_and_reopen() {
         let (mut p, b, r, mut rng) = fresh(small());
@@ -1319,7 +1319,7 @@ mod tests {
         assert_eq!(p.read(99).unwrap(), None);
     }
 
-    // spec/commits.md §5: dropping destroys every local copy; notes/local-store.md, Key tree: a shredded rewrite or delete rotates the path and the root
+    // spec/history.md §8: dropping destroys every local copy; notes/local-store.md, Key tree: a shredded rewrite or delete rotates the path and the root
     // (one root write per transaction); others keep the root; old rows are deleted.
     #[test]
     fn rotation() {
@@ -1352,7 +1352,7 @@ mod tests {
         assert_eq!(p.read(10).unwrap(), Some(vec![10; 10]));
     }
 
-    // spec/commits.md §5: dropping destroys every local copy; notes/local-store.md, Key tree: the
+    // spec/history.md §8: dropping destroys every local copy; notes/local-store.md, Key tree: the
     // tree has the levels its slots need; slots are never reused; empty nodes disappear.
     #[test]
     fn full_tree() {
@@ -1401,7 +1401,7 @@ mod tests {
         assert_eq!(p.read(40).unwrap(), None);
     }
 
-    // spec/commits.md §5: dropping destroys every local copy; notes/local-store.md, Key tree: a shredded delete in a
+    // spec/history.md §8: dropping destroys every local copy; notes/local-store.md, Key tree: a shredded delete in a
     // commit that adds two levels and leaves the old top empty still rotates the root, so the
     // deleted unit is unrecoverable from every byte the device was ever given.
     #[test]
@@ -1430,7 +1430,7 @@ mod tests {
         assert!(!found.iter().any(|f| f.plain.windows(11).any(|w| w == b"MARK-secret")));
     }
 
-    // spec/commits.md §5; notes/local-store.md, Key tree: a unit spilled, written again and
+    // spec/history.md §1; notes/local-store.md, Key tree: a unit spilled, written again and
     // deleted leaves no row at commit.
     #[test]
     fn spilled_rewritten_deleted_unit_leaves_no_row() {
@@ -1515,7 +1515,7 @@ mod tests {
         assert_eq!(p.txn_get_blob(&d, &BlobId([9; 32]), 0, 1).unwrap(), None);
     }
 
-    // spec/commits.md §5: dropping destroys every local copy; notes/local-store.md, Key tree: three levels of 256 cover 16M units. Same shape at arity 16:
+    // spec/history.md §8: dropping destroys every local copy; notes/local-store.md, Key tree: three levels of 256 cover 16M units. Same shape at arity 16:
     // a rotation rewrites exactly one node per level the slots need (5 for 200k).
     #[test]
     #[ignore = "by hand"]
@@ -1542,7 +1542,7 @@ mod tests {
         assert_eq!(p.read(7).unwrap(), Some(7u64.to_be_bytes().to_vec()));
     }
 
-    // spec/commits.md §5: dropping destroys every local copy, no fingerprint left; spec/wire.md §5:
+    // spec/history.md §8: dropping destroys every local copy, no fingerprint left; spec/wire.md §5:
     // Padmé; notes/local-store.md, Row padding: a row's length shows only its Padmé class, at least `UNIT_MIN` for units, and
     // the plaintext round-trips at every length around the class boundaries.
     #[test]
@@ -1629,7 +1629,7 @@ mod tests {
     }
 
     proptest::proptest! {
-        // spec/crypto.md, Deleted stays deleted; spec/commits.md §4, §5; notes/local-store.md, Key tree:
+        // spec/crypto.md, Deleted stays deleted; spec/commits.md §4, spec/history.md §5; notes/local-store.md, Key tree:
         // random commits over a binary key tree that grows a level every few commits, with
         // crashes at any durable write (and in the recovery after it), checked against a model:
         // the store holds exactly the committed state (before or after a crashed commit, never

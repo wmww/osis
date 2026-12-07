@@ -1,6 +1,6 @@
 ---------------------------- MODULE SyncConvergence ----------------------------
 (* Blob convergence of one unit at one store (spec/sync-store.md §6,         *)
-(* spec/commits.md §5, history modes). A scenario module (MC.tla) fixes the    *)
+(* spec/history.md §5, history modes). A scenario module (MC.tla) fixes the    *)
 (* commits. Every drop that is not purge or expiry is as covered by a valid    *)
 (* snapshot; a purge-on-replace body is dropped once covered, and a writer holding one   *)
 (* that is replaced owes the covering snapshot.                                *)
@@ -20,7 +20,7 @@ CONSTANTS
   PurgeKeep,           \* ROLE_KEEP: a purge commit is kept this long
   MaxT, Vs, Budget, AdvDrops, AdvReplays, Offs, Inf
 
-\* spec/commits.md §5: a commit carrying a purge request MUST NOT carry `expires`.
+\* spec/history.md §8: a commit carrying a purge request MUST NOT carry `expires`.
 ASSUME \A c \in Commits : Purges[c] # {} => Exp[c] = Inf
 
 Deltas == UNION {CD[c] : c \in Commits}
@@ -43,7 +43,7 @@ KillT(A, d) == LET K == {c \in A : d \in Kills[c]}
 DeathT(A, d) == Min({KillT(A, d), Exp[DC(d)]})
 Dead(A, d) == DeathT(A, d) <= now
 Purged(A, d) == \E p \in A : d \in Purges[p]
-\* spec/commits.md §5 keep-at-least: until T, and/or until D after the earliest
+\* spec/history.md §4 keep-at-least: until T, and/or until D after the earliest
 \* replacing write the judging node applied (its kill time; a body nothing
 \* applied kills is past it), the later; a commit carrying a purge request is
 \* kept at least until ts + ROLE_KEEP whatever its mode. Judged by the
@@ -55,12 +55,12 @@ AfterB(A, b) == IF KeepAfter[b.c] = 0 \/ Deaths(A, b) = {} THEN 0
 LeastB(A, b) == Max({KeepUntil[b.c], AfterB(A, b), PurgeB(b.c)})
 Expired(b) == Exp[b.c] <= now
 LiveIn(A, b) == \E d \in b.ds : ~Dead(A, d) /\ ~Purged(A, d)
-\* spec/commits.md §5: "A body holding no delta is covered."
+\* spec/history.md §5: "A body holding no delta is covered."
 CoveredBy(A, S, b) == \/ b.ds = {}
                       \/ \E s \in S : s.c \in Snaps /\ s.c # b.c /\ s.c \in A
                                      /\ b.ds \subseteq Covers[s.c]
 \* spec/sync-judgement.md §2 must-not-hold: purged, expired, a purge-on-replace body covered (past its
-\* keep-until, spec/commits.md §5: gone once replaced, at every node holding the
+\* keep-until, spec/history.md §4: gone once replaced, at every node holding the
 \* cover), or a strict subset of another held blob of the commit that is not
 \* itself must-not-hold ("outside the required set" is not modeled: one unit,
 \* everything in the closure). The recursion reduces to BaseNot: a strict
@@ -103,7 +103,7 @@ InBlob(n, b, d, S) == \E x \in S : x.c = b.c /\ d \in x.ds /\ x # b /\ ~NMustNot
                                  /\ ~(x.ds = b.ds /\ x.v > b.v)
 Carrier(n, b) == \A d \in LiveOf(applied[n], b) :
                    SnapAt(n, One(d)) \/ InBlob(n, b, d, atStore \cap seen[n])
-\* spec/commits.md §5 purge on replace: a writer holding a purge-on-replace body that is replaced
+\* spec/history.md §4 purge on replace: a writer holding a purge-on-replace body that is replaced
 \* (a write of it dead) and no covering snapshot owes the cover.
 Replaced(A, b) == \E d \in b.ds : Dead(A, d)
 OwesCover(n, b) ==
@@ -129,13 +129,13 @@ Tick == now < MaxT /\ now' = now + 1
         /\ UNCHANGED <<state, created, applied, held, seen, compacted, online,
                        atStore, dep, stamped, tomb, adv>>
 
-\* A write. spec/commits.md §5: a snapshot covers a body only if its frontier reaches
+\* A write. spec/history.md §5: a snapshot covers a body only if its frontier reaches
 \* the body's counters, so its author has applied every commit whose deltas
 \* it covers.
 Write(n, c) ==
   /\ online[n] /\ Author[c] = n /\ created[c] = Inf /\ Deps[c] \subseteq applied[n]
   /\ \A d \in Covers[c] : DC(d) \in applied[n]
-  /\ now < Exp[c]   \* spec/commits.md §6: T > ts
+  /\ now < Exp[c]   \* spec/history.md §9: T > ts
   /\ created' = [created EXCEPT ![c] = now]
   /\ applied' = [applied EXCEPT ![n] = @ \cup {c}]
   /\ state' = [state EXCEPT ![n] = @ \cup CD[c] \cup Covers[c]]
@@ -152,7 +152,7 @@ Recv(n, b) ==
   /\ UNCHANGED <<now, created, compacted, online, atStore, dep, stamped, tomb, adv>>
 
 \* Local drop of a must-not-hold body; "a node dropping a body for a purge
-\* keeps the commit as a blob without the purged deltas" (spec/commits.md §5). A body
+\* keeps the commit as a blob without the purged deltas" (spec/history.md §8). A body
 \* with live writes goes only as covered (PorGone) or purged (its rewrite
 \* carries them): nothing leaves the state uncarried.
 Drop(n, b) ==
@@ -212,7 +212,7 @@ Remove(B, tombed) ==
   /\ tomb' = IF tombed THEN tomb \cup B ELSE tomb
   /\ seen' = [m \in Nodes |-> seen[m] \ B]   \* re-adding is a new log event
 
-\* spec/sync-judgement.md §3/§7: delete key holders delete must-not-hold bodies; of two blobs with
+\* spec/sync-judgement.md §3: delete key holders delete must-not-hold bodies; of two blobs with
 \* the same delta set the higher ID goes; a body with live writes only while
 \* another entry under the unit carries them.
 DupHigher(b) == \E x \in atStore : SameBody(x, b) /\ x.v < b.v
@@ -258,7 +258,7 @@ AdvReplay(b) == /\ b \in stamped /\ b \notin atStore /\ b \notin tomb /\ ~Expire
 \* Snapshot writes are optional (unfair) except when due: spec/sync-compaction.md §1 "a right
 \* holder that must delete a body with live writes and finds no such entry
 \* logs a covering snapshot first when it may write the aspect" (none while
-\* it holds a blob that will carry them, its rewrite); spec/commits.md §5
+\* it holds a blob that will carry them, its rewrite); spec/history.md §5
 \* purge on replace: a writer holding a replaced body under it with no cover owes one;
 \* "A writer that, after applying [a purge], holds no covering snapshot of the
 \* aspect under a unit it writes re-snapshots there".
@@ -331,20 +331,20 @@ NoLiveLoss == \A d \in Deltas :
 \* construction: nothing evicts state).
 LiveKept == \A d \in Deltas :
   GLive(d) => (\E n \in Nodes : d \in state[n]) \/ Carried(atStore, GA, d)
-\* spec/crdt.md §4.6, spec/commits.md §5: a node's state is the join of the bodies it holds:
+\* spec/crdt.md §4.6, spec/history.md §1: a node's state is the join of the bodies it holds:
 \* every live write in its state is carried by a body or snapshot it holds,
 \* at all times (no drop leaves a write in the state alone).
 StateCarried == \A n \in Nodes, d \in Deltas :
   (d \in state[n] /\ DC(d) \in applied[n] /\ ~Dead(applied[n], d) /\ ~Purged(applied[n], d))
     => Carried(held[n], applied[n], d)
-\* spec/commits.md §5 keep-at-least: before its bound (judged on everything written)
+\* spec/history.md §4 keep-at-least: before its bound (judged on everything written)
 \* a body leaves a node or the store only by purge or expiry: a node that
 \* applied a kept commit holds a blob of it, and one that reached the store
 \* stays there.
 KeptUntil == \A c \in GA : now < LeastB(GA, CurBody(c)) /\ Exp[c] > now /\ CD[c] \cap UNION {Purges[p] : p \in GA} = {} =>
   /\ \A n \in Nodes : c \in applied[n] => \E b \in held[n] : b.c = c
   /\ (\E b \in stamped \cup dep : b.c = c) => \E b \in atStore : b.c = c
-\* spec/commits.md §5 purge on replace: no writer ends up holding a replaced
+\* spec/history.md §4 purge on replace: no writer ends up holding a replaced
 \* body uncovered.
 PorCovered == <>[](\A n \in Nodes : \A b \in held[n] : ~OwesCover(n, b))
 
@@ -352,13 +352,13 @@ PorCovered == <>[](\A n \in Nodes : \A b \in held[n] : ~OwesCover(n, b))
 Converge == <>[](\A c \in GA :
   MustHold(GA, {}, atStore, CurBody(c)) => GHolds(CurBody(c)))
 \* spec/sync-judgement.md §2: must-not-hold bodies (purged, expired, covered under purge on replace, strict
-\* subsets, §7 duplicates) do not persist at the store.
+\* subsets, spec/sync-compaction.md §1 Duplicates) do not persist at the store.
 Clean == <>[](\A b \in atStore : ~MustNot(GA, atStore, b) /\ ~DupHigher(b))
 \* No endless log/delete alternation: the store's entries settle.
 Quiesce == <>[][atStore' = atStore]_vars
 \* spec/sync-deposits.md §1: a deposited commit the unit must hold is eventually stamped.
 Promoted == <>[](\A b \in dep : ~MustHold(GA, {}, atStore, b))
-\* spec/commits.md §5 "Every node applying it drops ... every body carrying their
+\* spec/history.md §8 "Every node applying it drops ... every body carrying their
 \* values": every node eventually holds no purged body.
 PurgeReachesAll == <>[](\A n \in Nodes : \A b \in held[n] : \A d \in b.ds : ~Purged(GA, d))
 =============================================================================

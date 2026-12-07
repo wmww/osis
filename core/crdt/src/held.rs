@@ -35,7 +35,7 @@
 //!
 //! Lifetimes (§4.8: only a superseder lasting at least as long counts). A write lasts as long as
 //! the longest body holding it (`End`: its expiry, `None` lasting); each holder dates it at the
-//! holder's own end (a body is judged as lasting as long as it does, spec/commits.md §5). A
+//! holder's own end (a body is judged as lasting as long as it does, spec/history.md §1). A
 //! point's writes lie by kind, then end, then stamp, and its tops keep each kind's greatest per
 //! end, so the walks above read a class of writes lasting long enough as they read a kind: a
 //! lasting write's death reads only lasting writes, whatever expiring ones lie between.
@@ -654,7 +654,7 @@ impl Cell {
         self.deaths = lives.into_iter().map(|e| (e, self.death(e))).collect();
         new
     }
-    /// The holders it dates (spec/commits.md §5): those it wins in, a snapshot only when no
+    /// The holders it dates (spec/history.md §1): those it wins in, a snapshot only when no
     /// snapshot stamped later holds it winning (that one keeps its history).
     fn dated(&self) -> impl Iterator<Item = &Holder> {
         self.holders.iter().filter(|h| h.wins && !(h.body.snap && self.holders.iter().any(|o| o.wins && o.body.snap && o.body.ts > h.body.ts && o.body.c != h.body.c)))
@@ -999,7 +999,7 @@ impl<R: Rows> Held<R> {
         Ok(self.rows.scan(&[], &[2], 1)?.is_empty())
     }
 
-    /// When body `c` was replaced (spec/commits.md §5): the latest death among the writes it
+    /// When body `c` was replaced (spec/history.md §1): the latest death among the writes it
     /// dates; `None`: none of them is dead (or it is not joined).
     pub fn date(&mut self, c: &CommitId) -> Result<Option<Ts>, R::Err> {
         let from = date_key(c, None);
@@ -1009,7 +1009,7 @@ impl<R: Rows> Held<R> {
     }
 
     /// How many of the writes body `c` dates have not died (for its end): it holds a write live
-    /// where it is joined and this is not 0 (spec/commits.md §5 live writes, those winning in it).
+    /// where it is joined and this is not 0 (spec/history.md §1 live writes, those winning in it).
     pub fn alive(&mut self, c: &CommitId) -> Result<u64, R::Err> {
         match self.rows.get(&count_key(c, None))? {
             Some(b) => Ok(Rd(&b).u64()?),

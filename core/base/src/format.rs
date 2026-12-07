@@ -73,7 +73,7 @@ pub const MAX_RELAY_BLOB: usize = 64 * KIB;
 /// spec/crdt.md §2.2). fixed.
 pub const MAX_DRIFT_MS: u64 = HOUR_MS;
 /// Role-class deltas are kept at least this long after replaced (spec/wire.md §2,
-/// spec/commits.md §5). fixed.
+/// spec/history.md §2). fixed.
 pub const ROLE_KEEP_MS: u64 = 90 * DAY_MS;
 /// Deposits an admin leaves waiting under a unit per peer (spec/wire.md §2, spec/sync-deposits.md §2
 /// Clearing deposits): half the recommended minimum budget, so the rest stays free. Resource bound
@@ -108,7 +108,7 @@ pub const MAX_OBJECT_DEPTH: usize = 512;
 pub const MAX_VALUE_BYTES: usize = MAX_BLOB;
 /// Longest AK or signal kind in bytes (spec/wire.md §4, §12). fixed.
 pub const MAX_AK_BYTES: usize = 1024;
-/// Most entries in the `rules` of one `retention^.0` delta (spec/commits.md §5); past it the
+/// Most entries in the `rules` of one `retention^.0` delta (spec/history.md §3); past it the
 /// delta is no setting. Every node keeps what one says in memory, for every such delta. 0: no
 /// setting can name an aspect; unbounded: `MAX_VALUE_BYTES` of AKs in every node's memory per
 /// delta. fixed.

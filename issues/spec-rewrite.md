@@ -15,8 +15,8 @@ Today: 19 files, 640 KB, about 2,500 `§` cross-references and 3,600 parentheses
 - Inline citations repeat on every use of a term ("(spec/crypto.md §4 Encrypting under)" appears dozens of times). Rough count: the citation parentheticals alone are 50-60 KB.
 
 **Duplicated.** One rule is stated, restated and patched in several files:
-- Destruction and close: spec/commits.md §5 Destruction, spec/permissions.md §1 Close, spec/permissions.md §6 Destruction, spec/crypto.md §4 Holders (Closed), spec/sync-judgement.md §5.
-- Expiry: spec/commits.md §6, spec/sync-store.md §6.
+- Destruction and close: spec/history.md §11 (piece 4 merged the commits and permissions copies), spec/permissions.md §1 Close, spec/crypto.md §4 Holders (Closed), spec/sync-judgement.md §5.
+- Expiry: spec/history.md §9, spec/sync-store.md §6.
 - Ephemeral holding: spec/data-model.md §2, spec/commits.md §2, spec/sync-compaction.md §2.
 - Stubs: spec/sync.md §3, spec/sync-set.md §2 Stubs, spec/permissions.md §4 Stub.
 - Re-seal and rotation duties: spec/permissions.md §3 Re-seal and spec/crypto.md §4 Encrypting under and Holders.
@@ -54,7 +54,7 @@ Today: 19 files, 640 KB, about 2,500 `§` cross-references and 3,600 parentheses
 | versioning | formats only grow; what a node cannot read it parks | spec/versioning.md | 5 → 4 |
 | crdt | one merge rule: later stamp wins, resets prune; join is a lattice (stamps, grammar, join, prune, presence, read, encodings, slots, paging, diff, gone and dead writes) | spec/crdt.md minus undo duties | 73 → 55 |
 | commits | a commit is one signed, atomic set of deltas; each delta judged alone (header, kinds, dot forms, verification, pending, apply, order independence) | spec/commits.md §1-§4 | 30 → 22 |
-| history (new) | a body drops only as covered, by expiry, by purge or as invalid (setting, bodies and deaths, covered, own replaces, forgetting, keep bounds, signals, purge, destruction, expiry, undo, listing) | spec/commits.md §5-§7, spec/permissions.md §6 (purge rights) | 54 → 32 |
+| history (new) | a body drops only as covered, by expiry, by purge or as invalid (setting, bodies and deaths, covered, own replaces, forgetting, keep bounds, signals, purge, destruction, expiry, undo, listing) | commits sections 5-7, permissions section 6 (purge rights) | 65 → 32 (done: 48) |
 | permissions | a role reaches only along stated paths of grants (roles, holders, keys and the public, paths, mint admin, close, grant writes, effective role) | spec/permissions.md §1-§2 | 22 → 16 |
 | validity (new) | validity is a function of the held commits: the walk orders grant writes, a lowering's list keeps what it names (the walk, content, addenda, re-grant, evidence of a commit, invalid deltas) | spec/permissions.md §4 (evidence of a commit), §5 | 39 → 26 |
 | keys (new) | rotating needs only the role to rotate; a node encrypts only under an epoch that covers every departure it knows (epochs, derived and boxed roles, boxes, history, floors, names, established and current, departures, blocked, holders and seal, rotation duties, re-seal, lost access, retain, passing on) | spec/crypto.md §3-§4, §5 Passing on; spec/permissions.md §3 | 88 → 45 |
@@ -91,10 +91,10 @@ Each to decide during the rewrite of its area. Where the candidate changes behav
 17. **Floors** (spec/crypto.md §4 Floors): a grant without history is a fresh read epoch whose history carries nothing; a history box never carries an epoch below the new epoch's floor; the new epoch's floor is the greatest of the holders it boxes. Check that Low floor, Dropped, the tip add and Re-added without history then follow or go.
 18. **Lost access timing** (ordinary loss, `until` passing, own self-removal: three waits with different rules): one wait: a complete pass of each unit begun after the loss was judged, or `LOST_HEARD_WAIT_MS`.
 19. **Retain** (spec/permissions.md §3 Retain: ways, a least fixpoint over holders, client reads through mint admins): retain only through the node's own grant or a holder it reads directly (**Tess**: a promised property).
-20. **A forgotten commit's name** (spec/commits.md §5 Forgetting): a purge names a delta by its stamp only; the writer resolves an ID to a stamp before writing.
-21. **Two own replaces** (spec/commits.md §5 Own replaces: a commit drops once two own replaces are held): one own replace covers as a snapshot does, once past its keep bounds.
+20. **A forgotten commit's name** (spec/history.md §12 Forgetting): a purge names a delta by its stamp only; the writer resolves an ID to a stamp before writing.
+21. **Two own replaces** (spec/history.md §6 Own replaces: a commit drops once two own replaces are held): one own replace covers as a snapshot does, once past its keep bounds.
 22. **Could hold the right** (spec/commits.md §4: a separate authority notion, used by forgetting): use the request's validity as judged.
-23. **The witness** (spec/commits.md §5 Destruction: standing order over mintings): destruction is the earliest of the record's `expires` and the first held request on `created.0` holding the right; what travels is the record and those requests.
+23. **The witness** (spec/history.md §11 Destruction: standing order over mintings): destruction is the earliest of the record's `expires` and the first held request on `created.0` holding the right; what travels is the record and those requests.
 24. **Ephemeral superseded parts** (spec/sync-compaction.md §2 Superseded parts: a drop rule for plain ephemeral commits with `expires`): ordinary own replaces cover them; no rule driven by presence alone.
 25. **Logged again once** (spec/sync-judgement.md §4: per-source ground kept in peer records): check whether "a node never logs again what a peer deleted with a standing right" plus tombstones gives the bound.
 26. **Sharing point** (spec/sync.md §1: once one always one; a thing followed without its record counts as one): a sharing point is a thing whose roster holds a grant other than its record grant, judged on what is held now.
@@ -108,16 +108,15 @@ Each to decide during the rewrite of its area. Where the candidate changes behav
 0. **Tooling**: done. tools/spec_remap.py rewrites citations from its TABLE of old (file, §) to new (file, §), choosing among a split section's targets by anchor text and listing what it cannot place, a citation of a section the spec at HEAD lacks included. Every citation it should follow is in a form it reads: `spec/<file>.md §N`, or a bare `§N` after one in the same paragraph or under a Rust file's `//!` header citing one (a bare `§N` with neither is skipped silently, so write the file). Test names carry no `_spec_<file>_<n>` tail. The unlanded branch `Binnacle-filter-design` still has tailed names and shorthand: if it lands, strip them as main's were and run the remap tool on it.
 1. **Skeleton**: done. spec/overview.md holds the properties, how to read the spec, the file map (with where each skeleton file's rules are now) and the glossary index; spec/history.md, spec/validity.md, spec/keys.md and spec/links.md hold Summary, Principle and headings only (forks a placeholder heading, validity §7); notes/terms.md holds usage only. Each later piece fills its files, updates its map row and glossary lines, and drops *skeleton*. spec/sync-hostile.md §2 stays for piece 7, which turns it into weaker properties.
 2. **data-model and versioning**: done.
-3. **crdt** (reviewer knows core/test/crdt-model): done; undo moved whole to spec/commits.md §7, for piece 4 to carry into history.
-4. **commits and history**.
+3. **crdt** (reviewer knows core/test/crdt-model): done.
+4. **commits and history**: done (commits §1-§4 23 → 20 KB, history 65 → 48 KB). Left for later pieces: sync-compaction §2 restates ephemeral forgetting and holding, sync-judgement §5 restates destruction; What a held thing needs and A released thing (history §12) are node-closure rules that may read better in spec/sync-set.md.
 5. **permissions, validity, links**: two sessions, concepts and grant writes first, then the walk and content.
-6. **keys and crypto**: the largest; prose first, stating today's rules simply; §3's key candidates (11-18) follow as design jobs, each modelled (roles-model, held-model, core/test/tla) before its spec and code change.
+6. **keys and crypto**: the largest; prose first, stating today's rules simply; spec/commits.md §3's key candidates (11-18) follow as design jobs, each modelled (roles-model, held-model, core/test/tla) before its spec and code change.
 7. **sync files**, with spec/sync-hostile.md folded away and the evidence parts from piece 5 placed.
 8. **wire** last: layouts named as the other files now name them; rules moved out.
 9. **Read-through**: a fresh agent with no notes reads the whole spec once as an implementer and answers about 40 questions drawn from code citations (which rule decides X, where); each answer must be one place. Misses become fixes.
 
 **How to write** (from reviewing pieces 2 and 3: trimming alone leaves a file dense): each section opens with its rule in one sentence; one rule per bullet; parentheses only for pointers; no chains of "so", "but", "where"; each rule stated once (not again in Properties and a section). Rewrite from what the rules must guarantee, then check each old rule is stated or implied.
-**Owed by piece 3**: core/crdt/src/seq_ops.rs:98 and :231 still say "the caller splits" a long delete; no test covers the writer refusing a long delete or move.
 
 **Checks per piece.**
 - **Reviewer, old against new**: given the old sections (`git show <base>:spec/…`) and the new text. It lists each old rule the new text neither states nor implies, as: implied (fine), an intended change (must be in the piece's commit message and, for code, an issue), or lost (restore it as a simple rule, or raise the design question). It never asks for a carve-out back: an old exception the new rule does not produce is a candidate change, not a defect. It also checks one rule in one place (grep the new files for restatements) and principle and properties first.

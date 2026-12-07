@@ -434,7 +434,7 @@ fn reaches(w: &World, q: Id, d: Id, admin: bool, write: bool) -> bool {
             })
 }
 
-/// A store that cannot judge acts on a request that could hold the right (spec/commits.md §4
+/// A store that cannot judge acts on a request that could hold the right (spec/history.md §2
 /// Could hold the right): each grant of its path a record grant or set at `r` or above by some held
 /// grant write, whatever its validity.
 pub fn could_hold(w: &World, held: &Set, q: Id, r: Role) -> bool {
@@ -458,7 +458,7 @@ pub fn purge_check(m: &PWorld, rules: &Rules, st: &mut PStats) {
         let by = |r: Role| (r == Role::Admin, r >= Role::Write);
         // a destruction is a closing part, ordered among grant-class parts by (`ts`, signer): at
         // the `ts` of a write by a signer ordered before X (H's grant of X at 1, its removal at 6,
-        // B's cut at 3) it comes after that write (spec/permissions.md §5.1, §6 Destruction)
+        // B's cut at 3) it comes after that write (spec/permissions.md §5.1, spec/history.md §11 Destruction)
         let destroy = matches!(c.kind, Kind::Purge { names: Names::Destroy });
         let base = match (c.signer, c.path.as_slice()) {
             (H, _) => by(if m.rh.is_some_and(|rh| held.contains(&rh) && !w.in_frontier(rh, q)) { Role::None } else { Role::Admin }),
@@ -468,7 +468,7 @@ pub fn purge_check(m: &PWorld, rules: &Rules, st: &mut PStats) {
             // (X's grant on A2 is stamped 1: a request stamped 1 is ordered before it)
             (X, [A2]) => by(if c.ts > 1 { xa2 } else { Role::None }),
             // X along [ORG]: past B's cut of (ORG, T1) at 3 and M's of (X, ORG), each answered by
-            // its own list alone, after X's grant (stamped 1); a destruction alike (spec/permissions.md §6)
+            // its own list alone, after X's grant (stamped 1); a destruction alike (spec/history.md §2)
             (X, [ORG]) => by(if c.ts > 1 && !(destroy && c.ts <= 3) && m.rb.is_some_and(|rb| w.in_frontier(rb, q)) && m.rm.is_some_and(|rm| w.in_frontier(rm, q)) { Role::Admin } else { Role::None }),
             // X along [A]: before the removal, kept by H's list where X's grant on A (stamped 1)
             // gave it admin: a list answers its cut, never a role the path did not give

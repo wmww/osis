@@ -72,7 +72,7 @@ fn gone_at_unread(w: &mut World, s: &Unit, held: &[BlobId]) -> bool {
     held.iter().all(|b| w.store(1).entry(s, b).unwrap().is_none())
 }
 
-// spec/sync-store.md §6 (Delete), spec/permissions.md §6 (At stores): a writer's purge of its own
+// spec/sync-store.md §6 (Delete), spec/history.md §8 (At stores): a writer's purge of its own
 // write reaches a node keeping its thing's unit unread at once, with no admin connected: the
 // entry is deleted there by the writer's head write key, and stays deleted across restarts.
 #[test]
@@ -269,7 +269,7 @@ fn two_parts(w: &mut World, t: Tid, marker: &str) -> CommitId {
     })
 }
 
-// spec/sync-judgement.md §2 (per blob), spec/commits.md §5 (Purge: one delta of a commit): a
+// spec/sync-judgement.md §2 (per blob), spec/history.md §8 (Purge: one delta of a commit): a
 // purge of one part of a two-part commit leaves the commit's old blob in no store: every reader
 // logs the rewrite without it (one entry each, the same one), and the writer's delete takes the
 // old blob from the node keeping S unread once the rewrite is there; the other part still reads,
@@ -345,8 +345,8 @@ fn build_replaced() -> (World, (Tid, CommitId, String)) {
     (w, (t, c, marker))
 }
 
-// spec/commits.md §5 (Dropping a body; Purge on replace),
-// spec/commits.md §5 (Edits, not values), spec/crypto.md (Deleted stays deleted),
+// spec/history.md §8 (Dropping a body), §4 (Purge on replace),
+// spec/history.md §8 (Edits, not values), spec/crypto.md (Deleted stays deleted),
 // spec/sync-judgement.md §2 (Per blob): a part of a two-part commit purged, and one replaced under
 // purge on replace beside a part that stays (dropped as covered by the writer's snapshot, it
 // strips like a purged part), leave no copy an attacker holding either device recovers, sync
@@ -379,7 +379,7 @@ fn a_purged_or_replaced_part_is_unrecoverable_from_the_sync_store() {
     }
 }
 
-// spec/commits.md §5 (Dropping a body; Purge request): a part already dropped as covered on an
+// spec/history.md §8 (Dropping a body; Purge request): a part already dropped as covered on an
 // aspect that does not purge on replace, its blob kept as the commit's (it holds a part that
 // stays), is named by a purge request: every local copy goes, the blob's included, at both
 // nodes; the part beside it still reads. Fails if a blob keeps a purged part it carried while
@@ -433,7 +433,7 @@ fn a_purge_strips_a_part_dropped_as_covered_from_its_blobs() {
     }
 }
 
-// spec/commits.md §5 (Covered: a part not held that a held valid snapshot covers by its tables
+// spec/history.md §5 (Covered: a part not held that a held valid snapshot covers by its tables
 // drops as covered), spec/sync-judgement.md §2 (Per blob): a new node reading the account
 // after the strip receives the commit without its replaced part and the snapshot covering it;
 // it counts that part covered, not missing, so it reaches quiet with nothing to fetch (the
@@ -464,7 +464,7 @@ fn set_value(w: &mut World, i: usize, t: Tid, v: &str) {
 }
 
 // spec/sync-judgement.md §2 (Per blob: a delta dropped as covered strips only where its aspect
-// may be under purge on replace), spec/commits.md §5 (Covered): node 1 makes a thing with a value
+// may be under purge on replace), spec/history.md §5 (Covered): node 1 makes a thing with a value
 // (the minting commit also holds its record and the strong from its account), replaces the
 // value, and with its sibling node 2 replaces it again at once, after node 2 grants node 0's
 // account read (told by a locator); node 0 holds the thing. The minting commit's value part is dropped as covered, its cover
@@ -478,7 +478,7 @@ fn a_reader_receives_a_part_whose_cover_was_covered_whole() {
     covers_cover(false);
 }
 
-// spec/crdt.md §8 (or that the writer holds with a delta on the aspect), spec/commits.md
+// spec/crdt.md §8 (or that the writer holds with a delta on the aspect), spec/history.md
 // §5 (Covered), spec/sync-judgement.md §2 (Per blob): as above with the value under purge on
 // replace, so the minting commit's value part strips once dropped as covered. Its cover is covered
 // in turn by a snapshot no write of the minting commit is left in; that snapshot still lists the

@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: sync, engine, spec
 
-The promise: nodes that exchange what they hold come to read alike, at the latest once a writer of that data has synced with them. Its allowed loss: a delta dropped and later valid again "is fetched from any holder; with none it stays gone, at every node alike" (spec/permissions.md §6 Invalid deltas). So the worry is never that data is gone, only that it is gone at some nodes while others still hold it.
+The promise: nodes that exchange what they hold come to read alike, at the latest once a writer of that data has synced with them. Its allowed loss: a delta dropped and later valid again "is fetched from any holder; with none it stays gone, at every node alike" (spec/history.md §10 Invalid deltas). So the worry is never that data is gone, only that it is gone at some nodes while others still hold it.
 
 ## Root cause (as far as known)
 A node fetches what it counts missing now. The keep and drop rules decide on today's judgement (a verdict, a cover, the secrets held, a stamp), and several changes to those inputs raise no want for what they turn wanted again; other cases give the node no route at all to the secret or entry it needs. Whether the faces share one structural cause, or only this shape, is not known; several are undiagnosed.

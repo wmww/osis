@@ -170,7 +170,7 @@ fn mread(m: &Option<MFrag>) -> Option<osis_base::Value> {
 }
 
 /// What the crdt answers that the model has no counterpart for, on state `x` before joining
-/// delta `y` (spec/commits.md §5): the piece at `y`'s positions joins into `x` unchanged, so
+/// delta `y` (spec/history.md §1): the piece at `y`'s positions joins into `x` unchanged, so
 /// `contains` is sound (exact for a sequence); an honest holder of `y`'s writes holds them with
 /// `y`'s payloads (covering copies); `y`'s writes the piece supersedes are those the whole state
 /// does (the engine dates a body's deaths at its positions, `retention::bounds::deaths`).
@@ -245,7 +245,7 @@ fn read_references_are_the_reads(st: &Fragment) {
     assert_eq!(by_values, by_read, "the references read values name are the read's");
 }
 
-/// What a node dates a held body by (spec/commits.md §5, `retention::bounds::dated_replaced_at`):
+/// What a node dates a held body by (spec/history.md §1, `retention::bounds::dated_replaced_at`):
 /// each write of a body that the join of `bodies` supersedes dies by a write one of them holds,
 /// winning or not, or by a removal hiding it as their copies join (`Held`): every input,
 /// forged copies included, since a node that found none would fail its tick with a local error.

@@ -20,7 +20,7 @@ Local storage, indexes, the node-to-node protocol (which negotiates its own vers
 
 ## 2. Parking rule
 - A node MUST NOT discard, reject or crash on data it cannot interpret: an unknown format version, encoding ID, tag, field ID, enum case, AK, algorithm case or suite. It stores and relays the data, joins what it can, treats the rest as not yet received, and examines it again after an upgrade.
-- A parked delta is kept as bytes with its header entry and waits as a part (spec/commits.md §4; its body's keeping: spec/commits.md §5 Keep bounds); it is never covered for this node. A parked commit is pending (spec/commits.md §4). The node relays others' snapshots and deletions of such blobs as a node keeping them unread does.
+- A parked delta is kept as bytes with its header entry and waits as a part (spec/commits.md §4; its body's keeping: spec/history.md §4 Keep bounds); it is never covered for this node. A parked commit is pending (spec/commits.md §4). The node relays others' snapshots and deletions of such blobs as a node keeping them unread does.
 - A role-class value the node cannot type (an unknown role case) counts as not received; what depends on it stays pending.
 - Malformed data (non-canonical bytes, out-of-range indices, a violated grammar rule) is bad input and MUST be rejected, never parked.
 

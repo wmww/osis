@@ -227,7 +227,7 @@ impl Peer {
     }
 
     /// This node keeps the nodes `who` (a contact, a peer it will grant): a strong to each in its
-    /// node root's `holds.0`, so their records stay once received (spec/commits.md §5 What a held
+    /// node root's `holds.0`, so their records stay once received (spec/history.md §12 What a held
     /// thing needs; a strong to a thing it holds no role on enters nothing). One commit; none
     /// when it keeps each already. Whether it wrote.
     pub fn know(&mut self, who: &[osis_base::Tid]) -> Result<bool> {
@@ -388,7 +388,7 @@ impl Engine {
         })
     }
 
-    /// The certificate parts of held commit `id` (spec/commits.md §5 What a held thing needs:
+    /// The certificate parts of held commit `id` (spec/history.md §12 What a held thing needs:
     /// every part but content, `retention::forget::content`).
     pub fn certificate_parts(&self, id: &CommitId) -> BTreeSet<usize> {
         let Some(m) = self.core.ix.commits.get(id) else { return BTreeSet::new() };
@@ -1061,7 +1061,7 @@ impl LocalPeer {
     /// given content of a thing no unit it syncs carries, which would wait there
     /// (spec/commits.md §4 Outside the node closure). Certificates go to every node: they stand
     /// for the routes the harness does not play (links, pairing), and a node keeps of them only what it needs
-    /// (spec/commits.md §5 What a held thing needs).
+    /// (spec/history.md §12 What a held thing needs).
     pub fn packages_under(&mut self, from: usize, synced: &BTreeSet<crate::sync::Unit>) -> Result<Vec<Package>> {
         Ok(self.packages_hashed(from, synced)?.iter().map(|s| s.0.clone()).collect())
     }

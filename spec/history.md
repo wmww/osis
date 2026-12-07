@@ -1,30 +1,237 @@
 # History
-> Summary: Skeleton (issues/spec-rewrite.md piece 4): what history keeps of a replaced body and every way a body leaves: the setting, bodies and deaths, covered, own replaces, forgetting, keep bounds, signals, purge and purge rights, destruction, expiry, undo, listing. Rules still in spec/commits.md §5-§7 and spec/permissions.md §6.
+> Summary: What history keeps of a commit's body and every way a body leaves a node: bodies and deaths, purge-by and the right, the thing's setting, keep bounds, covered, own replaces, signals, purge, expiry, invalid and never received, destruction, forgetting, listing, undo.
 
-**Principle:** a body drops only as covered, by expiry, by purge or as invalid.
+**Principle:** a body drops only as covered, by expiry, by purge or as invalid, or with its thing at release.
 
 ## Properties
+- **Kept**: a body its thing's setting keeps in history stays at every honest node holding it until it leaves history, unless it is purged, expires or turns invalid.
+- **Prompt**: no honest node keeps purged content once it holds the purge and what judges it, nor expired content past its expiry: no batching and no bin.
+- **Final**: purged and expired content never returns while the purge stands. Content replaced under purge on replace never becomes history, whatever is set later, even if the replacing write turns invalid. An undo never brings back what another party purged.
+- **Reclaim leaves no trace**: dropping as covered, out of history or at release keeps no record of what went, and promises only that nothing builds up: a copy arriving later is judged again (notes/deletion.md).
+- **Determined**: every judgement here is a function of the commits held, the node's trust set and its clock, never of arrival order.
 
-## 1. The setting
+## 1. Bodies and deaths
+A body is a commit's blob as a node holds it; each of its deltas drops alone.
+- A **body** is the commit's blob (spec/sync-judgement.md §1): its held deltas, each in its thing's section. A delta dropping rewrites the body without it; the body leaves once every delta has.
+- A delta drops only: as covered (§5, §6), by expiry (§9), by purge (§8), as invalid (§10), as a fire out of history (§7), or with its thing at release (§12). A node drops nothing else on its own.
+- A write **dies** when a later write lasting at least as long supersedes it (spec/crdt.md §4.8).
+- The **live writes** of a body are the writes of its deltas that the node's state holds by dot, resets included, and each sequence element record of its deltas while the state holds the element's creation. An element's or entry's tombstone is not one of its creator's live writes, nor is a sequence record whose creation a reset pruned.
+- A held valid body is **replaced** when it holds a write dead in the node's state (spec/crdt.md §4.8 Which write) and joining it into the state leaves the state's canonical bytes unchanged (spec/crdt.md §3.3). It is judged against the state a snapshot ending with it would carry (spec/crdt.md §8), so only writes lasting as long count.
+- **Replaced at** (when a body was replaced): a delta's body is replaced at the latest death (spec/crdt.md §4.8 When) of its dead writes. A snapshot's body is replaced at the latest death among its dead writes that no held valid snapshot stamped later carries as a winning write; that later snapshot keeps their history. A fire is replaced at its own `ts` (§7).
+- Replaced-at is judged when asked, from the bodies held: nodes holding the same bodies judge alike, and one holding more judges no later. A drop as covered moves no replaced-at.
+- An expiry or a purge dates nothing: the delta's writes are gone (spec/crdt.md §4.7). A write of a delta invalid here does not die (spec/crdt.md §4.6).
 
-## 2. Bodies and deaths
+## 2. Purge-by and the right
+A delta's purge-by names who may purge it.
+- **Purge-by** is one of `admin` (the thing's admins), `author_or_admin` (also the delta's purge author), `writer` (every writer, so both too). Admins may always purge.
+- The writer fills purge-by from the schema's default for the AK (spec/data-model.md §2), or sets it per aspect; an AK no schema types defaults to `admin`. It never changes: to change it, purge and write again.
+- **Purge author**: a commit has one for every delta of it (spec/wire.md §4 field 2): a `Path`'s index (0 the thing signed as, j the listed thing Aj), a `Split`'s stated tid, else the thing signed as. It is a member of the path of every thing the commit writes (spec/permissions.md §1 Path); a split commit's path entry for a thing whose members leave it out holds nothing.
+- **Fixed retention**: these aspects take no setting (§3):
+  - role-class deltas and `addenda.0`: `admin`, no history promised, each replaced one kept `ROLE_KEEP` after replaced (§4);
+  - `purge.0`: `author_or_admin`, no history promised, its snapshots too;
+  - snapshots of role-class aspects, and certificate copies (spec/permissions.md §4 Copies), keep their commit's.
+- Every other compaction-snapshot delta is `writer`; a receiver checks this. No schema enters any bound; a snapshot names the schema of the last applied delta of the aspect in `(ts, ID)` order that names one, else none.
+- **The right**: a request holds, over a delta it names, each member of the delta's purge-by that it holds, judged at the request's key along its path for the delta's thing:
+  - **admin**: the request holds admin;
+  - **writer** (in `writer`): it holds write;
+  - **author** (in `author_or_admin` and `writer`): it holds write, and its path for the thing holds the delta's purge author, as the thing signed as or a listed thing.
+- **Holding a role**: a request holds role r exactly where a delta of its commit needing r, along its path, at its key would be valid (spec/permissions.md §5.2). A cut of its path takes the right as it takes an edit's validity: one whose list does not name the request takes it however early its `ts`; a re-grant gives it back to a request made in the gap. An addendum vouches for no request. No lowering drops a request: it is no grant-class part.
+- A **right holder** is a node that holds the right now.
+- **Could hold the right**: a request could hold the right over a delta when its path for the delta's thing could give it by any role any held grant write ever gave on each grant of that path, whatever that write's validity (a record grant and a record's key: admin), its key hop included: admin on every grant for `admin` and for a destruction; write on every grant for `writer`; for `author_or_admin` either, write only where the path holds the delta's purge author.
 
-## 3. Covered
+## 3. The setting
+A thing's `retention^.0` setting says how long history keeps each aspect's replaced bodies.
+- `retention^.0` (spec/data-model.md §9) is admin-only, on the thing it governs: `rules` maps AKs to **entries**, `default` is an optional entry, `retain` the default for removals (spec/permissions.md §2), and `history_holds_targets` whether a strong in a held body of the thing's history holds its target (spec/data-model.md §8 Held history).
+- An entry has a `history` (absent: no history promised; `keep` until a time T and/or for a duration D after replaced, at least one; or `purge_on_replace`), an optional `expires` duration (§9), `final` (§7) and an optional `purge_before` `ts` (Floor).
+- The entry **governing** an AK is its own in `rules`, else `default`; with neither, no history is promised.
+- The setting governs every aspect of the thing but those with fixed retention (§2), memory aspects and `retention^.0` included. `retention^.0` has ordinary retention, and each of its deltas is judged as an admin-only delta at its key (spec/permissions.md §5.2). No other delta's validity depends on a setting.
+- Each held valid `retention^.0` body whose writes are not gone is read alone as a whole setting. It is no setting if it does not read as the aspect's type, has a `rules` key that is not an AK (spec/data-model.md §2), or has more than `MAX_RETENTION_ENTRIES` entries in `rules`.
+- A writer writes a setting whole, never by path, within those bounds, with no entry a write could not follow, and never undoes one.
+- A grant without history is followed by its author's write of the current setting (spec/crypto.md §4 Floors) and by snapshots of the state written before it (spec/crypto.md §4 State at a cut).
+- **Current setting**: the setting read from the held valid `retention^.0` body whose newest write has the greatest `(ts, signer, commit ID)` (a snapshot's body by the newest write it carries); with none, the thing has no setting. It alone is in force, whatever a body's `ts`; the others count only for the floor.
+- **Floor**: purge on replace is one way: each AK has a floor F, joined over every held valid setting in `(ts, signer, commit ID)` order, whatever order they arrived in. F is the greatest of each setting's `purge_before` in its entry governing the AK, and, for each setting but the current whose governing entry is `purge_on_replace`, the `ts` of the next held setting, unless one of those `purge_before` is above its own `ts`; with none, 0.
+- A replaced body holding a dead write with `ts < F`, among those its replaced-at is the latest of, is under purge on replace (§4), whatever the current setting's `history` says.
+- A writer of a setting fills each entry's `purge_before` with at least the floor of its AKs over the settings it holds and the new one. The largest floor of the AKs a held setting names and the new one does not, and of the AKs none names, goes to `default` (one with no `history` if there is none). So a node holding the new setting joins nothing more from those its writer held.
+- While the floor of some AK is above the `purge_before` the current setting gives it, every held valid `retention^.0` body of the thing is in history.
+- **Keeps**: under a `keep` entry the current setting keeps a body replaced at r at time t while t < max(r + D, T), a missing bound counting as 0. Under no entry or under purge on replace it keeps none.
+- **In history**: a held valid replaced body the current setting keeps at the node's clock. A body is **out of history** at t when the setting keeps it neither at t nor at r. A changed setting may put a held body back in history or end it at once.
+- **Kept while live**: a held valid delta with no dead write, not a snapshot's and not a fire, is kept while a body of it replaced now would be: for good under a `keep` entry with a D, until T with only a T, and not at all where its own `ts` is below its AK's floor. A live role-class delta is kept for good. Elsewhere a live delta has no bound.
+- **Kept history** is what is in history or kept while live, with the parts live in the state (§13, §14).
+- **Waiting for the setting**: a writer holding no valid setting of a thing, while a held header lists a valid `retention^.0` part on it not received, writes no content on the thing until it holds a valid setting or until a complete pass (spec/sync-status.md §1) of every unit it reads carrying the thing, begun after it began waiting, ends without that part (it reads none: at once). Then it writes as the settings it holds say (none: the defaults).
 
-## 4. Own replaces
+## 4. Keep bounds
+A body in history leaves a node only by purge, expiry or as invalid.
+- **Keep at least**: until a body leaves history, on the node's clock, compaction MUST NOT drop it and own replaces do not; a body kept while live is bound alike. Right holders MUST NOT delete it at peers that keep it unread before `MAX_DRIFT` past that, on their clock. A node judges the bound alike whether it may write or not.
+- **Dated per delta**: each delta of a body is dated for these bounds by its own writes alone, and bound by its own aspect's setting alone, only where that setting keeps history; the body leaves when every delta may. A delta replaced at r later than the clock leaves before r only by purge, expiry or as invalid, under purge on replace too. Where no history is kept a delta adds no bound, so a covered body none of whose deltas is kept drops at once.
+- **A request's commit**: every body of a commit carrying a purge request is kept at least until `wall_ms(ts) + ROLE_KEEP` or its `expires`, the earlier: its **purge floor**.
+- A **waiting part** (spec/commits.md §4) keeps its body until it applies; before that only a purge (§8 Waiting parts) or its expiry (§9) acts on it.
+- **Out of history**, every node may drop a covered body (§5, §6) under any held valid writer's cover, whether or not that writer holds the right over it. A node takes no copy of a body out of history, fetches none and holds none as must-hold (spec/sync-judgement.md §2). Deleting it at peers that keep it unread stays a right holder's (spec/sync-compaction.md §1).
+- **Dropped stays dropped**: a body a node dropped as covered or out of history is not missing when a later setting puts it in history.
+- **Purge on replace**: a replaced body is under purge on replace when the entry governing its AK in the current setting is `purge_on_replace`, or it is under its AK's floor (§3). A fire never is: there the entry reads as no history.
+  - A node that may write the aspect and holds such a body that no held valid snapshot holding the right over it covers MUST write a compaction snapshot of the aspect from its whole state ending with the body, in the transaction in which it comes to hold one. That is when it applies the replacing write or the body, a validity changes, the setting changes, or it comes to may write (a role change, or the thing's minting arriving last). The snapshot has no expiry where the body's commit has none, else that commit's `expires` T, written as its state reads just before T (spec/crdt.md §8); none is written once its stamp would reach T.
+  - It writes none where its snapshot would not hold the right over the body either and a held valid snapshot covers it. Duplicates from several writers are harmless (spec/sync-compaction.md §1). No writer is invalid for not knowing the setting.
+  - Every node MUST drop a held purge-on-replace body that a held valid snapshot covers as soon as it holds both and, where the body is dated, its clock reaches the replaced-at.
+  - The snapshots' copies of it are judged by the setting as any body. If the replacing write later turns invalid, the valid snapshots carrying it vouch for it (spec/permissions.md §5.2): the replaced body does not come back.
 
-## 5. Forgetting
+## 5. Covered
+A body is covered by a held valid snapshot when joining the body into it changes nothing.
+- A body is **covered** by a valid snapshot the node holds (spec/permissions.md §5.2) when joining each of its deltas into the snapshot's fragment of that aspect leaves the fragment's canonical bytes unchanged (spec/crdt.md §3.3), whatever the snapshot's tables say.
+- A node MUST NOT count a body covered unless the snapshot holds each live write of the body with the body's payload; a copy held with another payload leaves it uncovered whichever wins the copy order (spec/crdt.md §4.1).
+- A snapshot body is covered only by a snapshot stamped no earlier.
+- A snapshot with an expiry T covers only a body whose commit expires no later than T; one without covers any. A snapshot without an expiry carries no write of a delta with one (spec/crdt.md §8), so covers such a delta only once none of its writes lives.
+- The snapshot must state, where it carries the commit's writes, the class and purge author the commit's header gives (spec/crdt.md §8 `Facts`), and of a snapshot body, the class and purge author that body states for each commit both carry. A snapshot's purge author for a commit is its fact's, else the commit's author.
+- A valid snapshot body's copies all count in the join. An invalid snapshot's copies of writes whose own delta the node holds valid are left out.
+- A body the node cannot join, a snapshot whose pages it has not fetched, or a snapshot body it has not received establishes nothing: the body is neither covered nor uncovered (spec/sync-judgement.md §2).
+- A body holding no delta is covered, unless it is session-form and the snapshot's frontier has an entry for its session short of its counters. A lasting header is must-hold all the same (spec/sync-judgement.md §2).
+- A delta the node dropped as covered stays covered while one of its covers carries it, whatever later snapshots' tables say. Once none does, it counts as never received (§10).
+- **Never received**: a valid delta of a held commit the node never received (spec/sync-judgement.md §2 Per blob) is covered by a held valid snapshot whose tables reach it (spec/crdt.md §8), unless a held purge request naming it, that could hold the right over it (§2), is stamped before the snapshot. Until then it counts as never received.
+- A cover drops a delta only once the delta is past its keep bounds (§4), live or replaced, durable or ephemeral alike.
+- **Own cover**: a snapshot marked as an own cover (spec/permissions.md §5.1 Own cover) drops a held body only at the node that wrote it. A delta never received drops under it at any node.
+- A snapshot cannot give back what it replaced. A dropped delta's writes live on as its cover's copies, which a purge naming it removes (§8); once dropped, a later judgement that would read the delta alone restores nothing beyond those copies.
 
-## 6. Keep bounds
+## 6. Own replaces
+An author's later whole replaces cover its earlier commit as a snapshot would.
+- A **whole replace** is a plain durable content commit on a content aspect, not a signal, with no expiry, whose delta resets the aspect at its root (a root reset or a root register write, spec/crdt.md §5.1).
+- An **own replace** of an earlier plain content commit C is a valid held whole replace by C's author with a later `ts`, that covers C by §5 with its delta in place of the snapshot's fragment.
+- C drops as covered once two own replaces of C are held valid, and once out of history, at every node, writer or not. Must-hold judges it covered by the same test (spec/sync-judgement.md §2).
+- A commit with several parts goes only whole: every part it holds is covered by own replaces, and it goes once the latest of their keep bounds passes.
+- A body not yet fetched is not established as covered; a dropped one is.
+- An own replace that turns invalid, is purged or drops other than as covered gives nothing: a commit dropped under own replaces stays dropped only while two of them, or a valid snapshot covering it, are held valid; otherwise it is missing again (spec/permissions.md §5.2).
+- A delta with an expiry is judged by the join: a later own whole replace covers it, expired or not.
 
 ## 7. Signals
+A durable fire is history from the moment it is written.
+- A delta on a signal without `+` (spec/data-model.md §2) is never joined into a state, and no snapshot carries or covers it. It is replaced at its own `ts`, under the entry governing its AK (§3); purge on replace reads as no history there.
+- A writer MUST NOT write a fire the setting it holds would not keep; one written anyway is out of history at once.
+- Keep bounds apply unchanged (§4), D counting from its own `ts`; a T of forever keeps it for good.
+- Out of history a node may drop it. It takes no copy, fetches none and holds none as must-hold (spec/sync-judgement.md §2); one dropped as invalid that turns valid, or gone for a purge that falls, stays dropped.
+- Expiry and purge apply to it per delta.
+- **`replaces`**: a delta may name a fire it replaces (spec/commits.md §1), with that fire's floor as its writer reads it (spec/crypto.md §4 Floors: the floor of the epoch it opened or wrote that fire under; 0 where none is known).
+- It is **honored**, judged from headers alone, when the named commit O is listed on the same `(t, ak)` and valid (a purge tombstone counts), carries no `replaces` on that aspect, has the same verified purge author on `t`, and sorts before the delta by `(ts, ID)`. Otherwise the delta is a fire of its own.
+- A node whose own floor on the thing (spec/crypto.md §4 Floors) is above the stated floor lists the delta nowhere, honored or not, unless it holds O's part opened or written under an epoch of floor at least its own.
+- A listed original reads as its newest listed honored version by `(ts, ID)` whose body the node holds or that is purged, valid versions only, else as itself; its stamp, place and order stay the original's. An honored version is not listed of its own. A node's own invalid part is marked and reads as itself.
+- A writer gives an edit O's `expires` and O's floor, and writes `replaces` only naming a fire it would honor now, under no `final` entry of the setting it holds. `final` binds the writer alone: an edit written anyway is honored.
 
 ## 8. Purge
+A purge request drops the deltas it names that its author may purge, at every node, for good.
+- A **purge request** is a header field (spec/wire.md §4 field 8) naming earlier deltas on an aspect of a thing:
+  - **by commit**: that one delta, by its stamp (`ts` and own source), stamped before the request;
+  - **by author** P: the deltas on the aspect stamped before it whose purge author is exactly P;
+  - **by whole aspect**: every delta on the aspect stamped before it.
+- **Edits, not values**: a purge drops single edits of an aspect, so part of a value's history can go; what stays visible is the fact, time, author and aspect of each edit where a header stays (Lasting).
+- It names only deltas with writes of their own, never a snapshot's. It MUST NOT name role-class deltas. An item on `created.0` is a destruction (§11).
+- A request is an edit: its commit's `purge.0` part, or another part on each thing it names, is content-class and judged along the path its commit states for that thing. A commit carrying a request has a delta on each thing it names; where no reset is wanted, that is a write of `purge.0` (spec/data-model.md §9), which carries no `expires`.
+- A request **drops** a named delta iff it holds a right over it (§2). Each named delta is judged alone, so one's class never widens another's. A node judges a named delta once it holds the request and that delta's header.
+- **Effect**: from then on the delta's writes are gone (spec/crdt.md §4.7). The node drops the delta's own body and holds every body carrying a copy of its writes as its **leftover**, without them, whatever order the request, the commit and the carrier arrive in. A snapshot is never named, so a purge never drops one or shows one as purged.
+- A delta arriving later that an applied request names falls under it as one held does.
+- A request naming a live write brings back what it replaced (spec/crdt.md §4.7); a writer wanting the aspect to read nothing resets it in the same commit.
+- A request with an `expires` reaches only deltas of commits whose `expires` is at most its own (a delta with none is beyond it); a writer refuses one naming anything else.
+- A node does not sign a purge request that would drop none of the held deltas it names.
+- **Without the header**: a delta whose header the node does not hold, whose writes a held valid snapshot carries, is judged as stamped with its copies' `ts` and source, with no expiry, by the class and purge author the snapshots' `Facts` state (spec/crdt.md §8). It drops only if the right stands by what every held valid snapshot carrying it states; one naming no author states nothing. Its writes are the copies stamped so; they are gone until the request no longer stands by them or the node holds the header, which then decides. A node keeping the commit's name (§12) judges by the name's facts as by the header.
+- **Falling**: judgement follows the role timeline the node holds, in any arrival order. A delta a request comes to drop is dropped then. A delta gone for a request that no held request drops any more is no longer gone and counts as never received (§10). A snapshot held as its leftover for carrying a purged write stays one without the write, which the write's own body gives back wherever it joins; a copy of the snapshot arriving replaces it, stripped of what is still gone, and until then it counts as never received for fetching (spec/sync-judgement.md §3 Dropped bodies). A body no node holds stays gone.
+- **Re-snapshot**: a writer of a named aspect where the request may bring something back here, that after applying it holds no valid snapshot of the aspect not held as a leftover, with floor at least its seal floor (spec/crypto.md §4 State at a cut: 0 on a thing never cut), covering every named delta it had applied, writes a compaction snapshot of the aspect from its whole state under each unit it writes there, once it may write there. The request may bring something back where its author may purge a named delta whose header the writer holds and a write of which its state holds or whose part it has not received, or copies its state holds of one whose header it does not hold.
+  - The duty outlives a restart (on an ephemeral aspect it goes with the aspect's held data). It ends with that snapshot, once a held valid snapshot not held as a leftover covers those deltas, or once the node may no longer write there.
+  - A request that drops nothing here, or names only dead writes, asks for no snapshot.
+- **Dropping a body** destroys every local copy, its delta nonce and every local index entry derived from it. A leftover destroys every copy of the gone writes the same way; it is a local body, never logged, deleted at peers as a dropped one. A leftover is a body like a whole one for keep bounds and covering, and goes for a copy whose writes are no longer gone.
+  - What a part was judged stays: its validity, the role its writes needed, and for a `secrets.0` or `keys.0` delta the epochs it boxed or keyed and the sealed names of its boxes (spec/crypto.md §4).
+  - A dropped body cannot be undone (§14).
+- **Purging drops bodies, never headers**: a node keeps the header of every durable commit it applied until it forgets it (§12). Purging keeps the commit as a blob without the purged deltas: the same header and commit ID, a new blob, held and logged as any body; with none left, the header alone.
+- A **header-only blob** goes under a unit only as a lasting header or as a certificate copy of a thing's witness or of a request destroying it (§11). Its prefix has no expiry and no commitments.
+- A delta is **permanent** when it is durable, has no fixed retention, its commit has no `expires`, and a body of it replaced at any time would never leave history (a forever entry, the delta not below its floor). Only a purge removes it.
+- **Lasting**: a commit is lasting on a thing t when a permanent delta of it on t is dropped other than as invalid, or its request has dropped a permanent delta on t at this node (a request that falls stays lasting there). A lasting commit's header is never forgotten, and every unit holding t whose thing may read t holds a blob of it for good (spec/sync-judgement.md §2): a body, else a header-only blob. The commit reads as held without the dropped body: its author, purge author, `ts` and purge-by stay. A purge of any other delta leaves nothing at a unit.
+- **Waiting parts**: a waiting part (spec/commits.md §4) that an applied request drops has its writes gone from then on. The node keeps no copy of its body; it waits and applies holding nothing. One with a page not held, or parked, goes at once with every local copy, counting as never received; if the request no longer drops it when its commit applies, it is fetched again. A waiting snapshot part carrying a gone write is held as its leftover, stripped once it can be read, at the latest when it joins. A commit whose header lists are not resolved is judged by no request until they are.
+- **At stores**: a writer of a unit's thing deletes at peers that keep the unit unread on its own judgement as a reader, after syncing, with no waiting time (spec/sync-judgement.md §3); nothing else deletes there (spec/sync-store.md §6). A writer lowered since loses that power at each store holding the rotation its lowering causes.
+- What the right promises is that honest nodes drop the body. Which nodes carry it follows the thing's units: a thing leaving a unit leaves its stores whatever its purge-by (spec/sync-judgement.md §2).
 
-## 9. Destruction
+## 9. Expiry
+A commit's `expires` ends every delta of it at every node at once.
+- `expires: T` is wall ms, one per commit, with `T > wall_ms(ts)` (else the commit is invalid). Every delta of the commit expires at T. A commit with a fixed-retention aspect, or a role commit, carries none (spec/commits.md §2).
+- A writer whose `ts` has reached the T it was given (its HLC ahead of its clock) writes `wall_ms(ts) + 1`.
+- The default per AK is a duration from the write: the governing entry's `expires` in the newest valid setting the writer holds, else the schema's (spec/data-model.md §2). A commit is valid with the expiry it carries, whatever a setting says.
+- A write is one commit: a writer refuses, before anything applies, a write whose deltas want different expiries, an expiry beside a fixed-retention aspect, or durable, ephemeral and relay-only writes together.
+- A content compaction snapshot with an expiry is an expiring snapshot (spec/crdt.md §8): its copies end at T.
+- At T the delta's writes are gone (spec/crdt.md §4.7): every node drops its body and holds every snapshot carrying a copy of them as its leftover, whatever its keep bounds.
+- A copy arriving after T joins nothing; a delta never received stays never received.
+- A waiting part past its expiry (spec/commits.md §4) goes at T, and one arriving past T goes if it waits, with every local copy; either counts as never received.
+- The blob prefix carries T (spec/sync-store.md §1); every node holding the blob deletes it at T unattended, with the chunks of its linked header lists (spec/sync-store.md §6). A node holding the header keeps its lists with it.
 
-## 10. Expiry
+## 10. Invalid deltas and never received
+A node keeps no delta it judges invalid, but its own and role commits'.
+- **Invalid**: a node drops a held delta it judges invalid at the end of the transaction that judged it, whatever its keep bounds, never as covered. A delta of an applied commit never received that it judges invalid drops so too, with no body, and is not fetched. An unjudgeable one (spec/commits.md §4) is not judged.
+- It keeps only:
+  - a delta of a role commit: the role timeline reads every held grant-class part, of any validity (spec/permissions.md §5.1), and a unit holds the commit whole. Another's role commit giving nothing held (spec/sync-store.md §5 Peer budget) is held only while an entry of it is in its store;
+  - a delta of its own commit: its user is told the write was refused and may write it again.
+- While a delta stays invalid and its commit is known (§12), a copy arriving again is not taken. Once valid it counts as never received and is fetched from any holder; with none it stays gone, at every node alike. Its writer and any node that held it valid log it again (spec/sync-judgement.md §3).
+- A commit with no part held left and a part dropped as invalid stays known only while an entry of it is (spec/commits.md §4 Pending storage).
+- No node deletes a delta at peers for being invalid (spec/sync-judgement.md §2), and no node's own store keeps an entry of a body it judges invalid (spec/sync-judgement.md §3 Own store).
+- **Never received**: a body dropped other than as covered, invalid or out of history (a part missing when purged, a part of a released thing) counts as never received from then on. The node does not fetch it on its own; a copy arriving joins as a late part and is judged again; its holders log it while it is must-hold (spec/sync-judgement.md §2).
 
-## 11. Undo
+## 11. Destruction
+A thing is destroyed once every minting of it is gone; nothing is written on it after.
+- A **minting** is a `created.0` delta, one minting of the thing's creation record (spec/commits.md §2); it needs no authority (spec/permissions.md §1). A thing is known by its creation record and parts on it are judged by it. A node writes to a thing only while it holds a minting of it.
+- `created.0` is purgeable by `admin` alone (a part of another purge-by is bad input) and never leaves history. A commit carrying a minting expires exactly at its record's `expires` (spec/wire.md §3), or not at all where the record has none.
+- A purge item on `created.0` names every minting of its thing, whatever its `ts`: the only such item is the whole aspect, and one by commit or by author is bad input (spec/wire.md §4). It is a closing part (spec/permissions.md §1 Close) and holds the `admin` right exactly where the role timeline applies it (spec/permissions.md §5.1), judged over every held grant write, those on the thing stamped after it included. So a lowering of a grant its path rests on drops it unless the lowering's list names it, however late the lowering's `ts`.
+- A thing whose every held minting is gone (spec/crdt.md §4.7) is **destroyed**.
+- **Witness**: a held minting's **end** is the earlier of its expiry and the earliest held request dropping it; none with neither. Ends are ordered: an expiry at T before a request whose `wall_ms(ts)` is at least T and after one stamped earlier; requests by `(ts, signer, commit ID)`; none last. Its **standing** is (valued, end): every minting not gone above every one that is, then by end. The **witness** is the held minting of highest standing, ties to the lowest commit ID.
+- The thing is destroyed iff its witness is gone, and its **destruction** is the witness's end. A node holding the witness, and the requests once destroyed, judges the thing live or destroyed as one holding every minting does; a header alone is no destruction.
+- **Nobody writes after the destruction**: a part on a destroyed thing whose commit is stamped after its destruction (`wall_ms(ts) >= T` for an expiry, `ts` greater than the request's for a request) is a part on an unknown thing, whatever its aspect, but a grant write, which is held and judged whatever its stamp.
+- **A minting never restores a thing**: while a thing is destroyed, a minting of it is a part on an unknown thing, whatever its `ts`. A copy of the creation arriving destroys it again.
+- In the transaction it becomes destroyed, the node drops its states and every part on it as a body (spec/sync-store.md §6 deletes them at peers that keep them unread), keeping only its gone `created.0` headers, its grant writes and, written before the destruction, its other role-class parts and the requests' `purge.0` parts.
+- What stays is held by the ordinary rules: while the thing is in the node closure or a held thing needs it (§12 What a held thing needs), and it goes as any released thing. A request destroying it is a commit carrying a purge request, kept and logged as any (§8 Lasting).
+- A destroyed thing is closed (spec/permissions.md §1 Close): it holds no role and no keys from its destruction, and nobody stands in its place (spec/crypto.md §4 Holders).
+- It reads as absent to every read and write, its held record and request included. Nothing is kept per destroyed thing beyond what the ordinary rules keep.
+- **A thing's mintings travel with its record**: wherever a thing's record goes as evidence (spec/permissions.md §4), so do its witness and, once destroyed, each held request dropping a minting, all as header-only copies with their evidence.
+  - A node logs a witness under a unit only where no entry there holds a minting of the same standing. One logged before that went is logged again while the unit needs the thing. Only a right holder adds a request.
+  - What a thing needing a destroyed thing needs of it travels with it: its units carry the record, the held `roles.0` history and the destruction (spec/permissions.md §4 Logging certificates), and its parts whose read secret derives from the destroyed thing's as per-unit copies (spec/sync-judgement.md §1). A node not holding the destroyed thing takes them as any released thing's evidence.
+  - These certificates are judged by the unit's things needing the destroyed thing, whatever the node kept: must-not-hold once the node's view is settled (spec/sync-judgement.md §2) and no live thing of the unit needs it, else may-hold.
+- A node not holding the thing judges a minting reaching it as one that never held it. A destruction that falls brings the thing back only where a copy is still held or fetchable.
 
-## 12. Listing
+## 12. Forgetting
+A node forgets a commit, header and ID included, only where forgetting changes no read.
+- A node forgets a content commit or content compaction snapshot once every part of it is dropped as covered, as invalid, or as a fire out of history or past its expiry, or is not held on a thing whose record is not held; no entry of a blob of it is known; and no delete of one of its own blobs is within `TOMBSTONE_LIFETIME`.
+- It forgets a content commit of either class once it holds of it only parts gone for a purge (one at least, none past its `expires`), none permanent, none `created.0`, none listed (§13), nothing of it waits, no entry of a blob of it is known and no delete of one is within its tombstone.
+- It forgets such a commit carrying a purge request, every part dropped as covered or as invalid and one at least as invalid, once the request could drop no delta it could name (no purge-by over any purge author its author could write gives it a right) and it is not lasting.
+- Otherwise kept: role commits, a thing's first commit (its `created.0` part never drops), a lasting commit, a commit carrying a request but as above, a snapshot not so covered.
+- An ephemeral commit goes whole, header included, once none of its parts is held and none waits (spec/sync-compaction.md §2); a purged one, or one with a part dropped as invalid, as a durable one.
+- Forgetting reads as never having received it: no list names it (spec/permissions.md §5.1), and its covers stand for it. A removal of its author names its writer's own cover instead (spec/permissions.md §5.1 Own cover). A forgotten commit arriving again applies and goes again by the same rules.
+- A part dropped as invalid that turns valid after its commit was forgotten comes back only as a copy arriving again (§10).
+- A cover that later counts for nothing (a removal of its author by a remover that had not received it, an addendum that falls, an own cover whose removal falls) cannot give a forgotten commit back. Its author's copy of a live write still held comes back while the author counts. A snapshot or own replace that reached a node before the removal's `ts` still counts for what it carries.
+- Forgetting may narrow what undo allows (§14), never widens it and never brings data back. Only the undoing node judges this.
+- **Last forgotten `ts`**: per aspect, but a signal, of a thing whose record it holds, a node keeps across restarts the newest `ts` of a commit it forgot with a part valid there (§14).
+- **A forgotten commit's name**: a node forgetting a commit with writes of its own keeps, per aspect where a held snapshot carries a write stamped with its `ts` and own source, its ID with that stamp and, from its header, its purge-by class there, its purge author there and its `expires`, across restarts. It keeps them until no held snapshot of the aspect carries such a write, it holds the header again, or the `expires` passes. A purge by commit ID resolves through the name to the stamp. Only the header binds an ID to a stamp: a node that never held it keeps no name and refuses a purge by that ID.
+- **A released thing** (spec/sync-set.md §3) keeps only what any thing outside the node closure keeps (What a held thing needs). In the transaction that releases it:
+  - every held commit whose every part is on it or marked forgotten goes, header and ID included, role commits included;
+  - one whose every other part is marked forgotten, not held on a thing whose record is not held, or dropped other than as covered or invalid goes too, as a commit unjudgeable for those records (spec/commits.md §4 Unjudgeable): its entries are not deleted at peers, and it is not fetched again until one of those records arrives;
+  - any other commit keeps its header, and its parts on the thing count as never received (§10) and are marked forgotten. A copy of a marked part arriving joins as any part never received, and the mark goes; a copy already held, before or after a restart, is no arrival, nor is a held entry of a commit that went. The marks are kept across restarts.
+  - A commit going takes every per-aspect row of a thing whose record is not held that no held part is on. Past what is kept as evidence and keys the thing is then unknown, as at a node that never held it. Its entries are forgotten as a body no longer held (spec/sync-judgement.md §3 Dropped bodies).
+- **What a held thing needs**: of a thing outside the node closure a node holds only its **evidence** (its record and the grant writes on it that some synced unit's evidence holds, spec/permissions.md §4), its **stubs** (its role entries while held as a stub, spec/sync-set.md §2 Stubs) and its **keys** (its key commits and the secrets the node holds of it, spec/permissions.md §4), and only while a held thing needs it; it goes whole, as never received, once nothing does. Never its content: a content part on it waits (spec/commits.md §4 Outside the node closure).
+  - A thing is needed by a thing in the node closure whose current values or held history (spec/data-model.md §8) holds a strong to it, whose record names it mint admin, on which a held grant write names it holder, or named holder by a held grant write on it.
+  - It is needed by the things a held commit writes on where its stated path lists it; by the things a pending commit writes on where it authored or acted in that commit or the commit awaits its record; and by the things in the node closure on which a held commit has a part missing that the node fetches again, while it does.
+  - It is held for itself while: in the node closure or not yet released from it; held as a stub; the target of a locator being redeemed or on the chain it was found with (spec/sync-set.md §5); a retained copy (spec/permissions.md §3 Retain); under an own self-removal not yet out (spec/permissions.md §3 Own self-removal); or awaited by a pending commit or part (its record, or its entry into the node closure while the node does not hold its minting). What awaits it stays while carried (spec/commits.md §4 Pending storage).
+  - Needs are followed transitively, cycles included. Another thing's public key record (spec/permissions.md §4 Public key record) goes with the last held thing holding a strong to it, holding a role on it or on which it is a holder; a fire's sender's once the pass bringing the fire ends.
+  - **Judged at the end of the pass**: a thing outside the node closure whose record or minting arrived, or that a pending commit came to await, is judged once the sync pass that brought it ends (spec/sync-status.md §1); one that lost a need once the passes in flight end, at once with none in flight; a released thing and what it is named holder on, in the transaction that releases it. What nothing needs then goes, its commits as at a release; what something needs keeps its evidence and keys alone. So what a node holds outside its closure at quiet is a function of the commits it holds and its node closure.
+  - Core keeps no list of known things: a node keeps a thing by holding something of it, such as a strong to its profile.
+
+## 13. Listing
+A node shows of an aspect's commits only what kept history holds, and its own invalid parts.
+- A **commit listing** of an aspect shows its **listed** parts: those in kept history (§3), and this node's own invalid parts, marked invalid. A commit is listed at an aspect while it has a listed part there.
+- A purged part is listed, as purged, while a body of it replaced at its own `ts` would be in history by the current setting and it is not past its expiry (nor, a fire, its keep bound), judged from its header and the setting alone. Where no history is kept it is listed nowhere.
+- Nothing else is listed, held or not: a body out of history, expired, dropped, or another node's invalid part.
+- **Listeners** hear a write only as a listed commit: at the end of each storage transaction, of every commit whose listed part reads otherwise after it (applied, joined late, turned valid or invalid, purged, dropped). A commit leaving the listing and showing again is told again. An honored version (§7) is told as its original's change, and as itself only when listed of its own.
+- A validity change rebuilds no state for a fire: it changes only which of its bodies are valid, and so its history.
+
+## 14. Undo
+An undo commit is an ordinary content commit; every rule here binds the undoing node only.
+- An **undo commit** sets `undoes` to the undone commit's ID. Its deltas are ordinary writes the undoing node chooses: a receiver judges it as any content commit (spec/permissions.md §5.2) and never derives its writes again. Redo is an undo of the undo commit. An ephemeral commit is undone by an ephemeral undo commit, from the kept history held in memory.
+- **What it writes**: an undo SHOULD make each aspect the undone commit wrote read as it did just before that commit, as kept history gives that state, where only undo commits changed it since. It writes nothing back for writes of deltas the node judges invalid, nor for a signal.
+- **Whole**: an undo reverts every part of the commit or there is none. A commit with a valid part neither in history nor kept while live (§3) by its thing's settings at the undo's `ts`, whether or not the node holds its body, or whose body is not held (purged, expired, not received yet), cannot be undone.
+  - Excepted: a fire, the creation record, a `retention^.0` part, a `purge.0` part, and parts on the things the commit created. The undo writes nothing on those things and needs no body of theirs; it reverts the commit's other parts, the strong it wrote among them, and a created thing leaves the node closure where nothing else holds it (spec/sync-set.md §3).
+- **Undo roles**: the undoing node MUST hold the roles any write of the same deltas needs, else there is no undo, redo or ephemeral undo.
+- **Undo revives nothing**: it MUST NOT write back content of writes gone at it (spec/crdt.md §4.7: expired by the undo's `wall_ms(ts)`, or named by a request it holds), of an ephemeral write it no longer holds, or from outside kept history.
+- **Undo expiry**: it MUST give the commit an expiry no later than that of any write whose content it writes back, and MUST NOT write back in one commit content of writes that expire at different times (no expiry counting as one); such an undo is refused until the sooner ones have expired.
+- **Kept history only**: an undo writes back content only from the held valid parts of the aspect ordered before the undone commit that have a write of their own in the aspect's current state, or whose body is in history.
+- **Undo needs kept history**: an undo MUST NOT undo a part whose inverse **restores** replaced content unless every part it may have replaced is kept.
+  - A part restores, judged by its writes alone, when it holds a register write, a case write, a reset, an element or record removal (a set's value removal included), a sequence position or flag write, or such a write nested in a record it did not create. Taking away its own creations restores nothing; such an undo needs only the undone part kept, and its redo the undo's parts.
+  - Kept means, for each held valid part of the aspect ordered before it, body held or not: it is in kept history now; or the aspect's bodies replaced at the undone part's `ts` are in history now (one check per aspect); or a part in kept history ordered before the undone part supersedes it: a delta stamped after it resetting the aspect's root or writing it as a register, or, if it has writes of its own and no `expires`, a snapshot whose `Frontiers` reach its counters or whose `Absorbed` lists it (spec/crdt.md §8).
+  - A forgotten commit (§12) counts, by a part on the aspect valid when it went, as a part not kept unless such a reset stamped after it is in kept history.
+  - So one part out of history on an aspect blocks such undos of every later part there until a part in kept history supersedes it.

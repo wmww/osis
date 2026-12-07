@@ -29,7 +29,7 @@
 //! writes apply, every known thing's roster (`roles.0` as read), reads, no forbidden value held
 //! (expired or purged), and no held body under purge on replace a right holder's held snapshot
 //! covers (the option's promise: the content is gone). History is the thing's `retention^.0`
-//! settings, fed as `Delta::Retention` (spec/commits.md §5 The setting). Which other bodies a node holds,
+//! settings, fed as `Delta::Retention` (spec/history.md §3 The setting). Which other bodies a node holds,
 //! and when it dates a death, are its own. Every difference is tallied by kind
 //! (`Coverage::differs`); the first is reported. The order harness also compares after every
 //! ingest of its clocked deliveries, between ticks, judging the drops since (`Drops`).
@@ -746,7 +746,7 @@ enum Seen {
 /// Converts what `e` holds, runs the model and compares (see the module doc); the first
 /// difference, with the model's answer and the node's. With `drops` (the caller judging after
 /// every ingest and tick): every body the node dropped as covered since is judged against the
-/// settings it holds now, those it dropped by (spec/commits.md §5 Keep bounds: a node never
+/// settings it holds now, those it dropped by (spec/history.md §4 Keep bounds: a node never
 /// drops a body the settings it holds keep in history, or a live one before its live bound, on
 /// its clock), dated as
 /// held-model dates it with the body as last seen held. A drop is judged once: a setting arriving
@@ -856,7 +856,7 @@ pub(crate) fn compare(e: &mut Engine, hist: &History, cov: &mut Coverage, drops:
                 continue;
             }
             // purge on replace promises the content gone once a right holder's snapshot covers
-            // it (spec/commits.md §5), a held body nothing reads, like P3's: the model's forced
+            // it (spec/history.md §5), a held body nothing reads, like P3's: the model's forced
             // fate (it names a right holder's cover when one covers)
             if matches!(p.body, hm::Body::Held(_)) && o.under_purge.contains(&(c.id, i)) && matches!(o.fates.get(&(c.id, i)), Some(hm::Fate::MustDrop(hm::DropWhy::Covered { .. }))) {
                 diffs.push(("holds a covered purge-on-replace body".into(), differ(format!("commit {id:?} (#{}) on {t:?} {}: the node holds its body, a held right holder's snapshot covers it", c.id, a.as_str()), &[p.thing])));
@@ -898,11 +898,11 @@ pub(crate) fn compare(e: &mut Engine, hist: &History, cov: &mut Coverage, drops:
     }
     // covered drops since the last judgment, each against the settings held now, the part as
     // last seen, with every fresh drop held: in history, or dated ahead of the clock where a
-    // setting keeps the aspect, it was kept (spec/commits.md §5 Keep bounds); live, before its
+    // setting keeps the aspect, it was kept (spec/history.md §4 Keep bounds); live, before its
     // aspect's live bound, it was kept too (Kept while live). A covered drop redates nothing in
     // history (notes/engine-retention-dating.md When), so the step's drops are judged
     // together. A leftover holding no value of its own writes is never dropped for keep bounds:
-    // past its expiry it drops as covered, purged it does not (spec/commits.md §5 Purge, Dropping
+    // past its expiry it drops as covered, purged it does not (spec/history.md §8 Purge, Dropping
     // a body); a body past its commit's expiry left by expiry, its leftover with it. A part last
     // seen missing or waiting, or on an aspect out of scope now, is not judged; one last seen
     // out of scope is judged by its body as read then (`unread_body`: the model is fed it empty)
@@ -950,7 +950,7 @@ pub(crate) fn compare(e: &mut Engine, hist: &History, cov: &mut Coverage, drops:
             let ob = hm::evaluate(&back);
             for &(ci, cid, i, id, thing, aspect) in &fresh {
                 let (t, a) = &by_part[&(thing, aspect)];
-                // a live delta is kept to its aspect's live bound (spec/commits.md §5 Kept while live)
+                // a live delta is kept to its aspect's live bound (spec/history.md §3 Kept while live)
                 if ob.live_delta(&back.commits[ci], i) {
                     reach_n(cov, "live drops judged", 1);
                     let live = ob.live_until(thing, aspect, hm::wall(back.commits[ci].ts));
@@ -986,7 +986,7 @@ pub(crate) fn compare(e: &mut Engine, hist: &History, cov: &mut Coverage, drops:
     diffs.into_iter().next().and_then(|(_, d)| d)
 }
 
-/// Keep for D (spec/commits.md §5), for the scripted examples of its dating rule only (the order
+/// Keep for D (spec/history.md §3), for the scripted examples of its dating rule only (the order
 /// oracle compares no death dates): on in-scope aspects, every applied content part of `e`
 /// replaced as held-model dates it, in history then, has a keep bound (`Engine::part_keeps`, what
 /// compaction drops by) no earlier than when the model's settings end it (`Outcome::out`). How

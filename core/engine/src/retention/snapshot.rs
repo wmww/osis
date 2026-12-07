@@ -1,4 +1,4 @@
-//! Compaction snapshots (spec/commits.md §2, §5, spec/crdt.md §8): writing one, the bounds it
+//! Compaction snapshots (spec/commits.md §2, spec/history.md §5, spec/crdt.md §8): writing one, the bounds it
 //! carries, and the covered test.
 
 use super::aspect_index;
@@ -565,7 +565,7 @@ pub(crate) fn write_expiring(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, owed: &BTreeSe
     let mut out = Vec::new();
     for (t, snap) in snaps {
         // stamped at or past its expiry (this node's clock ahead of its wall clock: a peer's
-        // fast clock read), a snapshot ending then is invalid (spec/commits.md §6) and its value
+        // fast clock read), a snapshot ending then is invalid (spec/history.md §9) and its value
         // has ended by the writer's clock: none is written, so its copy never outlives the value
         let ts = tx.core.hlc.next();
         if t <= ts.wall_ms().0 {
@@ -616,7 +616,7 @@ pub(crate) fn reaches((fr, abs): (&Frontiers, &[(CommitId, Tid)]), h: &Header, c
 /// they reflect (spec/crdt.md §8: up to the largest counter below which this node applied every
 /// write of the source on the aspect). Per source: from the held valid snapshots' frontiers on
 /// (their writes are in this state; the commits they covered may be forgotten with their
-/// counters, spec/commits.md §5 Forgetting), the held valid commits in counter order while they
+/// counters, spec/history.md §12 Forgetting), the held valid commits in counter order while they
 /// join without a hole. A held valid own whole replace of the source's author (`own_replace`)
 /// passes a hole below it: its reset drops every earlier write of the author's session on the
 /// aspect (spec/crdt.md §1), so those writes are applied as dead, whether held, forgotten under
@@ -805,7 +805,7 @@ pub(super) fn by_id(kind: Kind, form: Form) -> bool {
     form == Form::Commit && kind.has_own_writes()
 }
 
-/// Whether snapshot `s` may cover body `c` by their expiries (spec/commits.md §5 Covered): a
+/// Whether snapshot `s` may cover body `c` by their expiries (spec/history.md §5 Covered): a
 /// cover lasts as long as what it covers. A lasting one any; an expiring one, whose copies end
 /// at its expiry, only a body ending no later (so a forged expiry never drops a lasting body
 /// early).
@@ -821,7 +821,7 @@ pub(super) fn stamped_later(core: &Core, c: &CommitId, s: &CommitId) -> bool {
 }
 
 /// Whether `ak` is an aspect its author's own replaces may cover: content, neither ephemeral
-/// nor a signal (spec/commits.md §5 Own replaces).
+/// nor a signal (spec/history.md §6 Own replaces).
 pub(crate) fn own_aspect(ak: &Ak) -> bool {
     is_content(ak.as_str()) && !ak.ephemeral() && !ak.signal()
 }
@@ -833,7 +833,7 @@ pub(crate) fn replaces(f: &Fragment) -> bool {
 }
 
 /// Whether a part on `ak` of a commit with header `h` may stand as a whole replace
-/// (`Hold::Body::whole`, spec/commits.md §5 Own replaces): a plain durable content commit with
+/// (`Hold::Body::whole`, spec/history.md §6 Own replaces): a plain durable content commit with
 /// no expiry (its writes go at T, spec/crdt.md §4.7, so it covers nothing) on an own aspect. The
 /// one test of apply, a part held again and a load from the commit records.
 pub(crate) fn may_replace_whole(h: &Header, ak: &Ak) -> bool {
@@ -858,7 +858,7 @@ fn own_replaces<'c>(core: &'c Core, tid: &Tid, ak: &Ak, author: &Tid) -> impl Do
         .copied()
 }
 
-/// Whether held commit `s` stands as an own replace of `(tid, ak)` (spec/commits.md §5 Own
+/// Whether held commit `s` stands as an own replace of `(tid, ak)` (spec/history.md §6 Own
 /// replaces): a plain whole replace of its author, valid here.
 pub(crate) fn own_replace(core: &Core, s: &CommitId, tid: &Tid, ak: &Ak) -> bool {
     let Some(m) = core.ix.commits.get(s) else { return false };
@@ -887,7 +887,7 @@ pub(crate) fn drops_under(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &Tid
 }
 
 /// `Engine::covered` in `tx`: a plain commit `s` covers `c` only as its author's own replace
-/// (spec/commits.md §5, Own replaces), with a second own replace later than `c`, so what
+/// (spec/history.md §6, Own replaces), with a second own replace later than `c`, so what
 /// `c`'s author wrote before their last replace stays: a function of the commits held here,
 /// the same at every node holding them. A memo (`Core::covers`): sync's judgement of a body asks
 /// it per snapshot of its aspects at every rerun, and a join reads both bodies.
@@ -930,7 +930,7 @@ pub(crate) fn covered_join(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &Ti
     if !crate::apply::copies::snapshot_valid(tx.core, s, tid, ak) || !expiry_covers(tx.core, s, c) {
         return Ok(Some(false));
     }
-    // a snapshot body is covered only by one stamped no earlier (spec/commits.md §5 Covered)
+    // a snapshot body is covered only by one stamped no earlier (spec/history.md §5 Covered)
     if stamped_later(tx.core, c, s) {
         return Ok(Some(false));
     }
@@ -976,7 +976,7 @@ pub(crate) fn covered_join(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &Ti
     if let Some((fr, abs, facts)) = g {
         let h = &m.header;
         // the snapshot states what a purge judges the body's writes by as the body does
-        // (spec/commits.md §5 Covered): a cover never leaves another class or actor standing
+        // (spec/history.md §5 Covered): a cover never leaves another class or actor standing
         // for them where the header is not held. Judged on the commits both carry, each as
         // stated (a fact left out is the narrowest, the actor the author where it names none)
         let both: Vec<_> = if held { body.stamps.intersection(&body.part_stamps).cloned().collect() } else { Vec::new() };
@@ -1210,7 +1210,7 @@ pub(crate) fn write_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool) 
     snapshot_from_state(tx, tid, ak, memory, None, false)
 }
 
-/// A cover of `(tid, ak)` ending at `ends` (spec/commits.md §5 Purge on replace: a cover lasts as
+/// A cover of `(tid, ak)` ending at `ends` (spec/history.md §4 Purge on replace: a cover lasts as
 /// long as what it covers): `write_snapshot` for a lasting one, else an expiring snapshot from
 /// this node's whole state as it reads just before then (`snapshot_state`), its tables claiming
 /// nothing (spec/crdt.md §8). One ending by the stamp it would carry is none (`None`): what it
@@ -1248,7 +1248,7 @@ fn snapshot_from_state(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, ends: 
     if may_snapshot(tx, &tid, &ak, memory, ts)? != MayWrite::Yes {
         return Err(Error::Permission { tid, needs: osis_base::Role::Write });
     }
-    // stamped at or past its end, a snapshot is invalid (spec/commits.md §6)
+    // stamped at or past its end, a snapshot is invalid (spec/history.md §9)
     if ends.is_some_and(|t| t <= ts.wall_ms().0) {
         return Ok(None);
     }
@@ -1337,7 +1337,7 @@ pub(crate) fn compacted(ak: &Ak) -> bool {
 /// purge-on-replace covers for what moves that (`replace::await_cover`, `wake_covers`); else it is
 /// owed no more, and where this node may write it writes a snapshot from its whole state unless it
 /// holds a valid snapshot the purge left whole covering every named body it had applied
-/// (spec/commits.md §5 Purge). The write's error, if it failed (it then leaves nothing).
+/// (spec/history.md §8 Purge). The write's error, if it failed (it then leaves nothing).
 fn owed_resnapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Option<Error>> {
     let Some(held) = tx.core.ix.resnapshots_owed.get(tid).and_then(|m| m.get(ak)).cloned() else { return Ok(None) };
     let memory = ak.ephemeral();
@@ -1450,7 +1450,7 @@ impl Engine {
         })
     }
 
-    /// Is the body of `ak` in commit `c` covered by snapshot commit `s` (spec/commits.md §5):
+    /// Is the body of `ak` in commit `c` covered by snapshot commit `s` (spec/history.md §5):
     /// joining each of its deltas into the snapshot's fragment leaves its canonical bytes
     /// unchanged, whatever its tables say, and the snapshot holds each live write of the body
     /// with the body's payload where the body's write has one. A body not held here: covered, unless the snapshot's

@@ -25,5 +25,5 @@ Proposals:
 3. Rejected: **a later role commit compacting earlier lists**: two admins compacting differently give two readings (notes/principles.md, Forks are permanent).
 
 ## Left: work, not storage
-- A commit with a part no own replace covers (a part on an aspect another writer compacts, a part a setting keeps) stays whole until a snapshot covers that part too, and is judged again at each later own replace of its covered aspects (spec/commits.md §5 Own replaces): work per write grows with such commits held.
+- A commit with a part no own replace covers (a part on an aspect another writer compacts, a part a setting keeps) stays whole until a snapshot covers that part too, and is judged again at each later own replace of its covered aspects (spec/history.md §6 Own replaces): work per write grows with such commits held.
 - A snapshot rewrites the whole field, so each compaction of a very large field writes and logs it whole (no snapshot links existing pages).

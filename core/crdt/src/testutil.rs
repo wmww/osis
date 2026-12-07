@@ -95,7 +95,7 @@ pub fn value(v: &crdt_model::value::Value) -> Value {
 }
 
 /// Whether joining `y` into `x`'s part at `y`'s positions (`part_at`) changes nothing: how the
-/// engine judges a delta against a part of a state (spec/commits.md §5).
+/// engine judges a delta against a part of a state (spec/history.md §1).
 pub fn contains(x: &Fragment, y: &Fragment) -> bool {
     let part = x.part_at(y);
     let mut j = part.clone();

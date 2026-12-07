@@ -348,7 +348,7 @@ fn an_original_without_its_body_keeps_its_versions() {
     assert_eq!(shown(&world(9, &s)), vec![(10, 10, val(10))]);
 }
 
-// spec/commits.md §5 Purge: a request that expires reaches only deltas expiring no later than it
+// spec/history.md §8 Purge: a request that expires reaches only deltas expiring no later than it
 #[test]
 fn an_expiring_request_reaches_only_earlier_expiries() {
     let item = |c| PurgeItem::Commit { commit: c, thing: T, aspect: SIG };

@@ -5,8 +5,8 @@
 
 Judgement in brackets. Line numbers drift; grep the quoted words.
 
-## spec/commits.md
-- §5 the setting: `history` keep "until T and/or for D after replaced, at least one". `History::Keep { until: None, after: None }` decodes, fits and is written. [Small: refuse it at the writer, or drop "at least one".]
+## spec/history.md
+- §3 the setting: `history` keep "until T and/or for D after replaced, at least one". `History::Keep { until: None, after: None }` decodes, fits and is written. [Small: refuse it at the writer, or drop "at least one".]
 - Code only: a role commit's `Path` may name no purge author but the author (`path_allowed`); tracked in issues/stated-path-certificates.md. [Large.]
 
 ## spec/data-model.md

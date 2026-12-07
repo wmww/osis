@@ -3,7 +3,7 @@
 
 **Principle: a write states how it holds its role, and is judged by that statement alone; what a reader needs to check the statement is in the unit it reads, as a function of the writes that unit holds.** Core knows signing keys, things, roles, a write's stated path and its named purge author; it has no concept of an account, a profile or a home.
 
-The exact rules: spec/permissions.md §1-§2 (paths, grants), §4 (evidence), §5 (the walk, content), §6 (purge rights), spec/wire.md §4 (notes/path-form.md). Built in osis-perm `paths` (notes/perm-paths.md), `osis_engine::evidence` (notes/evidence-derivation.md) and engine `sides.rs` (notes/disputes.md). This note gives the reasons; code cites its clause labels. The models checking each rule, and the scenario behind each reason: notes/reference-models.md.
+The exact rules: spec/permissions.md §1-§2 (paths, grants), §4 (evidence), §5 (the walk, content), spec/history.md §2 (purge rights), spec/wire.md §4 (notes/path-form.md). Built in osis-perm `paths` (notes/perm-paths.md), `osis_engine::evidence` (notes/evidence-derivation.md) and engine `sides.rs` (notes/disputes.md). This note gives the reasons; code cites its clause labels. The models checking each rule, and the scenario behind each reason: notes/reference-models.md.
 
 ## Keys
 **Rule: a key signs as one thing, by a grant on it that is a grant like any.**
@@ -35,7 +35,7 @@ A grant's value is a role, an `until` and a may-grant flag. May-grant stays: wit
 - **G5.** A lowering takes its grant down in role or in the flag; clearing the flag puts in question the grants made by it. Judging only falls from admin let a removed writer's may-grant grant stand where nothing is trusted.
 
 ### The purge author
-Who may purge an edit is fixed when it is written (spec/commits.md §5), so the write names one of its path's things as purge author: an index into [S, A1, ..., Ak], always present, never defaulted on the wire. Core picks no position; a session's default is set by the layer that knows what it acts through.
+Who may purge an edit is fixed when it is written (spec/history.md §2), so the write names one of its path's things as purge author: an index into [S, A1, ..., Ak], always present, never defaulted on the wire. Core picks no position; a session's default is set by the layer that knows what it acts through.
 - A request holds the `author` right over a delta iff its own path for that thing contains the delta's purge author and gives write there. So an edit authored as an organization is purged by any member writing through it, one authored as a node root by that node alone.
 - "Purge everything by X" matches deltas whose purge author is exactly X, never every delta whose path contains X.
 

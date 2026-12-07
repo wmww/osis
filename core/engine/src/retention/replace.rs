@@ -1,4 +1,4 @@
-//! Purge on replace (spec/commits.md §5): no bound of its own, only the principle's one drop. A
+//! Purge on replace (spec/history.md §4): no bound of its own, only the principle's one drop. A
 //! held body out of history (a purge-on-replace body once replaced) that a held valid snapshot
 //! covers goes as covered at every node, the snapshot's writer holding the purge right over it or
 //! not; a writer holding a replaced purge-on-replace body that no snapshot holding the right
@@ -22,7 +22,7 @@ use osis_base::{Ak, CommitId, Tid, Ts};
 use std::collections::BTreeSet;
 
 /// The held valid snapshot of `(tid, ak)` that covers held body `c`, holding the right over it
-/// when `right`, latest first (spec/commits.md §5 Covered; of two covered-equal snapshots only the
+/// when `right`, latest first (spec/history.md §5 Covered; of two covered-equal snapshots only the
 /// lower ID covers, spec/sync-compaction.md §1), never another node's own cover at a removal
 /// (`others_own_cover`: only its writer drops under it).
 fn coverer(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak, right: bool) -> Result<Option<CommitId>> {
@@ -39,7 +39,7 @@ fn coverer(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak, right: bool) -> Re
     Ok(None)
 }
 
-/// Whether held valid body `c` on `(tid, ak)` (part `ai`) is replaced (spec/commits.md §5
+/// Whether held valid body `c` on `(tid, ak)` (part `ai`) is replaced (spec/history.md §1
 /// Bodies and deaths): a write of it is dead, superseded by a write lasting at least as long
 /// (`bounds::dead`: the held writes, O(part)), and joined into the state it changes nothing
 /// (spec/crdt.md §3.3: what it holds that the state lacks is dead, not un-merged with an invalid
@@ -113,7 +113,7 @@ fn replaced_read(tx: &mut Tx<'_>, c: &CommitId, ai: usize, tid: &Tid, ak: &Ak) -
 
 /// Judges the purge-on-replace bodies of the aspects marked this transaction (`Core::none_due`):
 /// a writer covers what is replaced and uncovered (one snapshot per aspect), then every covered
-/// one drops (spec/commits.md §5). Either class: an ephemeral aspect's cover is a memory snapshot,
+/// one drops (spec/history.md §5). Either class: an ephemeral aspect's cover is a memory snapshot,
 /// and its replaced bodies drop under any writer's cover, their author's own included (no
 /// promise keeps them; notes/ephemeral.md (Own bodies under own covers) is for bodies nothing
 /// purges), a commit so spent forgotten (`memory::forget_if_spent`).
@@ -152,10 +152,10 @@ pub(crate) fn settle_none(tx: &mut Tx<'_>) -> Result<()> {
             }
         }
         // a node that may write a snapshot (every writer holds the right over a `writer` body,
-        // spec/permissions.md §6), judged at the stamp it would carry; one that may later waits
+        // spec/history.md §2), judged at the stamp it would carry; one that may later waits
         // for what moves that (`wake_covers`). One whose snapshot would hold no right over a body
         // another held cover already drops here owes none for it: its own would add nothing
-        // (spec/commits.md §5 Purge on replace)
+        // (spec/history.md §4 Purge on replace)
         let ts = tx.core.hlc.peek();
         let may = if !uncovered.is_empty() { super::snapshot::may_snapshot(tx, &tid, &ak, memory, ts)? } else { MayWrite::No };
         match may {
@@ -166,7 +166,7 @@ pub(crate) fn settle_none(tx: &mut Tx<'_>) -> Result<()> {
             }
             _ => {}
         }
-        // a cover lasts as long as what it covers (spec/commits.md §5 Covered): one per end among
+        // a cover lasts as long as what it covers (spec/history.md §5 Covered): one per end among
         // the owed bodies, from the state a write ending then dies in (`snapshot::write_cover`),
         // so it covers every owed body ending then. Latest first, each only while a body ending
         // then is still uncovered: a later one covers an earlier body no write ending between
@@ -218,7 +218,7 @@ pub(crate) fn settle_none(tx: &mut Tx<'_>) -> Result<()> {
                 continue;
             }
             // kept while in history (a dated replacement ahead of the clock too), and a commit
-            // carrying a purge request keeps its blobs to the floor (spec/commits.md §5): judged
+            // carrying a purge request keeps its blobs to the floor (spec/history.md §3): judged
             // again then; out of history any writer's cover drops it (as `Engine::drop_from`)
             let now = tx.now().0;
             let floor = super::bounds::part_keep(tx, &c, &tid, &ak)?;
@@ -260,8 +260,8 @@ fn mark_strips(tx: &mut Tx<'_>, bodies: &[CommitId]) -> Result<()> {
     Ok(())
 }
 
-/// Whether held body `c` (part `ai`) of `(tid, ak)` is under purge on replace (spec/commits.md
-/// §5): replaced, and the current setting's entry purges on replace or its floor is past the
+/// Whether held body `c` (part `ai`) of `(tid, ak)` is under purge on replace (spec/history.md
+/// §3): replaced, and the current setting's entry purges on replace or its floor is past the
 /// body's oldest dead write (`bounds::written_of`).
 fn under_purge(tx: &mut Tx<'_>, c: &CommitId, ai: usize, tid: &Tid, ak: &Ak, kept: &super::history::Kept) -> Result<bool> {
     if !replaced(tx, c, ai, tid, ak)? {
@@ -296,7 +296,7 @@ fn end_wait(core: &mut Core, t: &Tid) {
 /// its purge-on-replace aspects due (`settle_none`) and the trigger's owed weighings woken
 /// (`compact::Trigger::wake`) and its owed re-snapshots due (`Indexes::resnapshots_owed`), so
 /// whether a writer covers is a function of the held set, whatever came last
-/// (spec/commits.md §5 Purge on replace).
+/// (spec/history.md §4 Purge on replace).
 pub(crate) fn wake_covers(tx: &mut Tx<'_>) -> Result<()> {
     let core = &*tx.core;
     let mut moved: BTreeSet<Tid> = core.ix.secrets.before().into_keys().copied().collect();

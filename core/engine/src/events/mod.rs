@@ -20,9 +20,9 @@ pub enum Origin {
 pub enum Cause {
     /// Validity changed (un-merge or re-merge, spec/permissions.md §5.2).
     Validity,
-    /// A delta reached its expiry (spec/commits.md §6).
+    /// A delta reached its expiry (spec/history.md §9).
     Expiry,
-    /// A purge request applied (spec/commits.md §5).
+    /// A purge request applied (spec/history.md §8).
     Purge,
     /// A late delta of an applied commit joined (spec/commits.md §4).
     LateDelta,
@@ -122,7 +122,7 @@ pub enum DiagnosticKind {
     /// could not be tightened (the `osis` file store).
     Storage,
     /// A commit of this node's turned invalid after it was written: a required retention it had
-    /// not seen (spec/commits.md §5), a lowering. Its writes no longer read, and nothing re-sends
+    /// not seen (spec/history.md §10), a lowering. Its writes no longer read, and nothing re-sends
     /// them (`commit`: it, `tids`: its things).
     OwnWriteInvalid,
     /// A read found a link whose value it cannot read: a blob of its tree not held (not fetched
@@ -130,7 +130,7 @@ pub enum DiagnosticKind {
     /// (spec/data-model.md §6; `tids`: the thing).
     Unreadable,
     /// This node could not make a write it makes on its own (its answer to a removal,
-    /// spec/permissions.md §5.2; a purge-on-replace cover, spec/commits.md
+    /// spec/permissions.md §5.2; a purge-on-replace cover, spec/history.md
     /// §5; a compaction snapshot, spec/sync-compaction.md §1): nothing of the attempt was kept; an
     /// answer stays due, tried again with the next transaction, a cover or compaction snapshot
     /// with the next change to its aspect (`commit`: the removal or rotation answered, `tids`: the

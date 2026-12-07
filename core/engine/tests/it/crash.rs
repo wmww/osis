@@ -70,7 +70,7 @@ fn purge(t: Tid, secret: osis_base::CommitId) -> Mutation {
     m
 }
 
-// spec/commits.md §4 (applies in one storage transaction): all or none, §5 (purge), spec/crdt.md §2.3 (counters): a crash at any
+// spec/commits.md §4 (applies in one storage transaction): all or none, spec/history.md §8 (purge), spec/crdt.md §2.3 (counters): a crash at any
 // write of a purging commit leaves the node, reopened, at the state before or after it, never
 // between; it then commits on, and a commit that did land keeps its counters
 #[test]

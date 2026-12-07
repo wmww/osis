@@ -239,7 +239,7 @@ pub(crate) fn fits_class(ak: &osis_base::Ak, memory: bool) -> bool {
 
 /// `fits_class` for a received part's header entry `a`; a signal's part is in no compaction
 /// snapshot; `replaces` only on a durable signal's part of a durable commit (spec/commits.md §2,
-/// §5 Signals).
+/// spec/history.md §7 Signals).
 fn fits_part(a: &osis_commit::AspectEntry, memory: bool, snapshot: bool) -> bool {
     fits_class(&a.ak, memory) && !(a.ak.signal() && snapshot) && (a.replaces.is_none() || (!memory && !snapshot && crate::engine::edits::durable_signal(&a.ak)))
 }
@@ -271,7 +271,7 @@ fn minted_record(h: &Header, id: &CommitId, p: &osis_commit::Part, tid: &Tid, in
     if !crate::engine::write::is_minting(&d.fragment, &rec) {
         return Err(Error::BadInput("created.0 is not one minting of its record"));
     }
-    // a minting never extends a thing: its commit ends with the record (spec/commits.md §5 Destruction)
+    // a minting never extends a thing: its commit ends with the record (spec/history.md §11 Destruction)
     if rec.expires() != h.expires {
         return Err(Error::BadInput("created.0 in a commit not expiring with its record"));
     }
@@ -1615,7 +1615,7 @@ impl Engine {
         self.run(|tx| crate::per_unit::opened::forget(tx, &id))
     }
 
-    /// Whether copy `copy` of commit `id` holds a part that went from the node (spec/commits.md §5:
+    /// Whether copy `copy` of commit `id` holds a part that went from the node (spec/history.md §8:
     /// dropped from the applied commit or held as its leftover while gone, held pending past
     /// its expiry, or gone while pending for a request, `retention::strip_purged`)
     /// and nothing a copy may still be needed for:
@@ -2148,7 +2148,7 @@ impl Engine {
         v.into_iter().map(|x| x.1).collect()
     }
 
-    /// The one purge author of held commit `id` (spec/permissions.md §6).
+    /// The one purge author of held commit `id` (spec/history.md §2).
     pub fn commit_purge_author(&self, id: &CommitId) -> Option<Tid> {
         self.core.ix.commits.get(id).map(|m| m.view.purge_author)
     }

@@ -616,7 +616,7 @@ fn a_loose_record_awaited_after_another_arrives_is_learned() {
         m.set(u, &REG, &s("later")).unwrap();
         let c = lp.peers[1].engine.commit(m).unwrap().unwrap();
         let cb = lp.peers[1].engine.commit_bytes(&c).unwrap().unwrap();
-        // 0's t names u holder, so u is needed here (spec/commits.md §5 What a held thing needs)
+        // 0's t names u holder, so u is needed here (spec/history.md §12 What a held thing needs)
         crate::common::grant_write(&mut lp.peers[0].engine, t, u, Some(grant_of(Role::Read)), None);
         // the commit first, awaiting `later`'s record (the loose one is not yet known here)
         lp.peers[0].engine.ingest(&cb, Vec::new()).unwrap();
@@ -650,7 +650,7 @@ fn random_secrets_come_with_their_keysets() {
     }
 }
 
-// spec/commits.md §5 Destruction: nobody writes a destroyed thing, so no role commit is owed
+// spec/history.md §11 Destruction: nobody writes a destroyed thing, so no role commit is owed
 // there. Peer 0 grants a reader with an `until`, destroys t and the `until` passes: the derived
 // duty owes nothing on t, its secrets still held, past the purge's floor too.
 #[test]

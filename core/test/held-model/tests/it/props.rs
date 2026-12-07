@@ -61,7 +61,7 @@ fn output_is_a_function_of_the_held_set(seeds: Vec<u64>) {
 }
 
 /// Carries out every forced fate until nothing changes: `act`, the covering snapshots `me` owes
-/// (spec/commits.md §5 Purge on replace), and, with `full`, the fetch again of bodies whose cover
+/// (spec/history.md §4 Purge on replace), and, with `full`, the fetch again of bodies whose cover
 /// or purge fell (`Outcome::uncovered`, `Fate::NeverReceived`) or that turned valid again after
 /// their drop as invalid (copies taken from `full`). Each
 /// round changes no read. Commits thrown out whole are fetched again from `full` each round
@@ -96,7 +96,7 @@ fn settle(mut h: Held, full: Option<&Held>, seed: u64, seen: &mut Seen) -> Held 
         }
         if let Some(full) = full {
             // a body dropped as invalid is missing from then on, so fetched again once it turns
-            // valid (spec/permissions.md §6), and one thrown out as unknown once it is known
+            // valid (spec/history.md §2), and one thrown out as unknown once it is known
             // (notes/expiry-creation-design.md §3): a part `full` holds of any held commit, unless
             // held it would go again (invalid, expired, purged past its bound, covered, still
             // unknown), judged with its body put back (a role part's validity is its grant's, and a
@@ -146,15 +146,15 @@ fn right_now(h: &Held, c: &Commit, i: usize) -> bool {
 }
 
 // One settled history per seed, four properties of it:
-// spec/commits.md §5 (never received; dropping a body), spec/crdt.md §4.7: dropping and stripping
+// spec/history.md §8 (never received; dropping a body), spec/crdt.md §4.7: dropping and stripping
 // what the fates say changes no read, and leaves no value of a purged or expired write.
-// spec/commits.md §5 (purge on replace; keep at least; the setting): once a node
+// spec/history.md §4 (purge on replace; keep at least; the setting): once a node
 // holding the right has acted, it holds no body under purge on replace (its covering snapshot
 // dropped it), no body is dropped before a purge request's floor but by purge, and history()
 // shows no body the node may drop.
-// spec/commits.md §5, §6, spec/crdt.md §2.2: the clock changes the output only at the deadlines it
+// spec/history.md §3, spec/history.md §9, spec/crdt.md §2.2: the clock changes the output only at the deadlines it
 // lists (unparking, expiry, a body leaving history), so an adapter checking at each sees every change.
-// spec/commits.md §5 (covered; signals): each drop a node may make changes no read and no
+// spec/history.md §5 (covered), §7 (signals): each drop a node may make changes no read and no
 // history(): a covered body, and a signal's out of history, read alike held or not.
 #[test]
 #[ignore = "property"]
@@ -229,7 +229,7 @@ fn optional_drops_keep_reads(mut h: Held, seed: u64) {
 }
 
 /// What a node has seen across settles: the aspects of parts that went at their expiry while
-/// waiting (`DropWhy::Gone`), never fetched again (spec/commits.md §5); the commits it threw out
+/// waiting (`DropWhy::Gone`), never fetched again (spec/history.md §8); the commits it threw out
 /// whole, to fetch again.
 #[derive(Default)]
 struct Seen {
@@ -243,12 +243,12 @@ fn reads_off(h: &Held, gone: &BTreeSet<(ThingId, Aspect)>) -> BTreeMap<(ThingId,
 }
 
 /// `history()` of the signals off the aspects in `gone`: what a signal shows instead of a
-/// read (spec/commits.md §5 Signals).
+/// read (spec/history.md §7 Signals).
 fn signal_history(h: &Held, gone: &BTreeSet<(ThingId, Aspect)>) -> BTreeMap<(ThingId, Aspect), BTreeSet<(Stamp, CommitId)>> {
     evaluate(h).history.into_iter().filter(|(k, _)| k.1.signal && !gone.contains(k)).collect()
 }
 
-// spec/overview.md (Determinism), spec/commits.md §5 (covered; signals), spec/permissions.md §5.2: a
+// spec/overview.md (Determinism), spec/history.md §5 (covered), §7 (signals), spec/permissions.md §5.2: a
 // commit arriving after the node acted on the rest reads as one held from the start, once a body
 // whose cover or purge fell is fetched again; a part gone at its expiry while waiting excepted
 #[test]
@@ -283,7 +283,7 @@ fn late_commit_converges_after_repair(seeds: Vec<u64>) {
     });
 }
 
-// spec/overview.md (Determinism), spec/commits.md §5 (Signals): nodes given the same commits one at a
+// spec/overview.md (Determinism), spec/history.md §7 (Signals): nodes given the same commits one at a
 // time in any order, each acting as they come, read alike once bodies whose cover or purge fell
 // are fetched again; aspects where a part went at its expiry while waiting excepted
 #[test]

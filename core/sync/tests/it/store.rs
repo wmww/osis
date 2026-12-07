@@ -1522,7 +1522,7 @@ fn a_stamp_vouches_only_under_the_head() {
     }
 }
 
-// spec/commits.md §5 (Forgetting: no delete of one of its blobs within `TOMBSTONE_LIFETIME`): the
+// spec/history.md §12 (Forgetting: no delete of one of its blobs within `TOMBSTONE_LIFETIME`): the
 // units holding a tombstone of a blob are known by the blob, from the drop until the tombstone
 // is lifted or ends.
 #[test]

@@ -1,4 +1,4 @@
-//! A forgotten commit's name (spec/commits.md §5 Forgetting, Purge): a commit forgotten here whose
+//! A forgotten commit's name (spec/history.md §12 Forgetting, Purge): a commit forgotten here whose
 //! writes a held snapshot still carries keeps, per such aspect, its stamp and purge facts from its
 //! header (`Name`), so a purge naming it by ID finds the copies (`Core::purge_item`) and a request
 //! naming its stamp is judged by its own facts, as by its header (`purge::rejudge_carried`,

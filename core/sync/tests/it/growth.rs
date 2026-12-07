@@ -114,7 +114,7 @@ fn grows_nothing(gives: Gives, by: &[usize]) {
     flat(&n, &n10);
 }
 
-// spec/commits.md §5 Own replaces and Forgetting, notes/test-scale.md Scale: one writer replacing
+// spec/history.md §6 Own replaces and Forgetting, notes/test-scale.md Scale: one writer replacing
 // one register 3 and 30 more times stores the same rows and blobs at the writer, a reader and a node
 // keeping S unread once tombstones have aged out.
 #[test]
@@ -122,7 +122,7 @@ fn single_writer_replace_grows_nothing() {
     grows_nothing(Gives::Reads, &[0]);
 }
 
-// spec/commits.md §5 Covered and Forgetting, spec/sync-compaction.md §1 (trigger): two writers
+// spec/history.md §5 Covered and Forgetting, spec/sync-compaction.md §1 (trigger): two writers
 // replacing one register in turn store the same at 3 and 30 more writes (automatic compaction covers
 // the other's writes).
 #[test]
@@ -168,7 +168,7 @@ fn head_reads(w: &mut World, s: &Unit) -> Vec<u64> {
     out
 }
 
-// spec/commits.md §5 Fixed retention and Covered, spec/sync-compaction.md §1 (trigger): thing 0
+// spec/history.md §2 Fixed retention and Covered, spec/sync-compaction.md §1 (trigger): thing 0
 // rotated 1 and 10 more times by its admin, synced by node 1 (kept unread) and read by node 2.
 // Each rotation replaces the keysets before it; the admin's `keys.0` snapshots cover them, and
 // past `ROLE_KEEP` every node drops them, so each holds as many `keys.0` bodies at 10n as at n.
@@ -291,9 +291,9 @@ fn lowered_writes(n: usize) -> (World, Tid, Vec<CommitId>, Vec<Held>) {
     (w, t, bad, held)
 }
 
-// spec/commits.md §5 (Forgetting: a commit judged invalid goes once no entry of it is known),
+// spec/history.md §12 (Forgetting: a commit judged invalid goes once no entry of it is known),
 // spec/sync-judgement.md §3 (Own store: a body judged invalid leaves it with no tombstone),
-// spec/permissions.md §6 (A purge request: an invalid one purges nothing): a lowered writer's invalid writes,
+// spec/history.md §8 (A purge request: an invalid one purges nothing): a lowered writer's invalid writes,
 // one carrying a purge request, leave no header at the other nodes, nor a store entry anywhere,
 // the author included (it keeps its own commits for its user): every node's store and the
 // others' engines hold the same at 10 and 20 such writes (both past what arms a compaction of the value), the purge took nothing, and nothing of
@@ -327,8 +327,8 @@ fn a_lowered_writers_invalid_writes_leave_nothing_and_return_on_regrant() {
     }
 }
 
-// spec/permissions.md §6 (Invalid deltas: valid again, fetched from any holder), spec/commits.md
-// §5 (Forgetting: no entry of a blob of it is known): node 2 judges a lowered writer's write invalid, its
+// spec/history.md §10 (Invalid deltas: valid again, fetched from any holder), spec/history.md
+// §12 (Forgetting: no entry of a blob of it is known): node 2 judges a lowered writer's write invalid, its
 // author never having heard of the lowering, and the re-grant reaches node 2 while the author is
 // away: node 2 reads the write from node 3, which keeps S unread and holds it. Fails if node 2
 // forgets the write while node 3 shows it and nothing brings it back.
@@ -369,8 +369,8 @@ fn a_write_valid_again_before_its_author_hears_comes_from_a_store() {
     assert_eq!(w.engine(2).get(&t, &key).unwrap(), Some(Value::Str("x".into())), "node 2 reads the write valid again, from node 3");
 }
 
-// spec/permissions.md §6 (Invalid deltas: valid again, received again from any holder),
-// spec/commits.md §5 (Forgetting: an invalid commit carrying a request goes only where the
+// spec/history.md §10 (Invalid deltas: valid again, received again from any holder),
+// spec/history.md §12 (Forgetting: an invalid commit carrying a request goes only where the
 // request holds the right over nothing): node 1's account, lowered to read on things 0 and 1,
 // writes on thing 0 and purges its own write on thing 1. Node 0 judges it invalid and its request
 // void, and forgets it; a re-grant of write on thing 1 alone gives the request force while the
@@ -690,9 +690,9 @@ fn expiry_round(w: &mut World) {
     assert!(!w.engine(0).knows(&t), "expired");
 }
 
-// S1, its expiry arm, spec/commits.md §5 (Destruction: a thing goes by ordinary expiry at its
-// record's; Forgetting: a part not held on a thing whose record is not held, a forgotten name
-// past its expiry), spec/commits.md §6, every node drops data at its expiry:
+// S1, its expiry arm, spec/history.md §11 (Destruction: a commit carrying a minting expires
+// exactly at its record's `expires`), §12 (Forgetting: a part not held on a thing whose record is
+// not held, a forgotten name past its expiry), §9, every node drops data at its expiry:
 // a thing minted to expire with its holding strong, written and expired, leaves its rows and blobs
 // as a fresh node's of the same account, at 1 and 10 rounds, the expired strongs in D's snapshot
 // included (gone with their adds, spec/crdt.md §4.7).
@@ -1062,7 +1062,7 @@ fn two_as_fresh(mut w: World, removals: usize, what: &str) {
     }
 }
 
-// Releasing everything, its purge arm (spec/commits.md §5 Purge, spec/sync-set.md §3): node 0
+// Releasing everything, its purge arm (spec/history.md §8 Purge, spec/sync-set.md §3): node 0
 // writes thing 0, replaces the write and purges it; node 1's account reads it and holds it; then
 // both let it go: each node as a fresh world's, the purge request gone with its thing.
 #[test]
@@ -1153,7 +1153,7 @@ fn a_dependent_thing_leaving_goes_while_its_unit_stays() {
 }
 
 // spec/sync-judgement.md §3 (Restart and forgetting: an own entry logs a commit held here),
-// spec/sync-set.md §3 (Nothing of R stays), spec/commits.md §5 (A released thing): node 0 mints a
+// spec/sync-set.md §3 (Nothing of R stays), spec/history.md §12 (A released thing): node 0 mints a
 // thing T with its account D as admin, held from D, writes it, grants D admin on it by a grant
 // write and releases it. T's commits whose every part is on T (its value, the grant) are
 // forgotten, and no own entry of one stays under any unit; the minting, with its part on D's

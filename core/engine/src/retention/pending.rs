@@ -1,4 +1,4 @@
-//! Parts held while their commit waits (spec/commits.md §5): past their expiry they go, named by a
+//! Parts held while their commit waits (spec/history.md §8): past their expiry they go, named by a
 //! held purge request they are gone, what was stripped of them kept as the part's
 //! leftover (`leftover`) until it joins.
 
@@ -12,13 +12,13 @@ use osis_store::Shred;
 use std::collections::BTreeSet;
 
 /// Whether part `ai` of a commit (header `h`), held while it waits, is past its expiry: it goes
-/// from the node (spec/commits.md §5).
+/// from the node (spec/history.md §9).
 pub(crate) fn pending_expired(tx: &Tx<'_>, h: &Header, ai: usize) -> bool {
     h.aspects.get(ai).and(h.expires).is_some_and(|t| t <= tx.now().0)
 }
 
 /// Parts of commit `id` held pending (stored as `blob`, header `h`) whose expiry has passed count
-/// as never received (spec/commits.md §5: no copy past T): they leave the stored copy before it
+/// as never received (spec/history.md §9: no copy past T): they leave the stored copy before it
 /// is kept: their writes are gone everywhere (spec/crdt.md §4.7), so this node reads as one that
 /// applied them before T. The others get a timer doing the same at T (`hold_gone`). One a held purge request names is gone instead
 /// (`strip_purged`), as an applied one is: the request is a held commit, so nodes holding the same
@@ -162,14 +162,14 @@ fn verify_waiting(tx: &mut Tx<'_>, id: &CommitId, part: &osis_commit::Part, h: &
 }
 
 /// The part of aspect `ai` of pending commit `id` (in `blob`, header `h`) that a held purge
-/// request names: gone from now on (spec/commits.md §5). It is checked and decoded as
+/// request names: gone from now on (spec/history.md §8). It is checked and decoded as
 /// `apply::examine` would, its writes removed (spec/crdt.md §4.7) and the result joined into the
 /// part's leftover (`records::LEFTOVER`); its slot in `blob` and the stored copy holds an empty
 /// delta (`emptied`). `examine` joins the leftover in its place, and `stripped_joined` holds the
 /// part as it once joined, as a purge holds an applied part. One with a page away, or parked
 /// (this build cannot read it), cannot be decoded: it goes, as a part missing when purged, which
 /// reads as one held and removed (its writes have no effect). One with its thing's record away cannot occur: no right can stand without
-/// it (`holds_right`), spec/commits.md §5 states the limit. A bad one is `examine`'s. A snapshot
+/// it (`holds_right`), spec/history.md §8 states the limit. A bad one is `examine`'s. A snapshot
 /// has no writes of its own: kept whole, dropped once applied (`purge_one`).
 fn strip_purged(tx: &mut Tx<'_>, id: &CommitId, blob: &mut osis_commit::CommitBlob, h: &Header, ai: usize) -> Result<()> {
     let o = super::writes_of(h, id, ai);
@@ -179,7 +179,7 @@ fn strip_purged(tx: &mut Tx<'_>, id: &CommitId, blob: &mut osis_commit::CommitBl
     let Some(a) = h.aspects.get(ai) else { return Ok(()) };
     let Some(dedup) = tx.core.dedup(&a.tid) else { return Ok(()) };
     let Some(p) = blob.parts.iter_mut().find(|p| p.ai == ai && p.delta != emptied()) else { return Ok(()) };
-    // done: stripped and emptied; else it goes (spec/commits.md §5; parked: spec/versioning.md §2)
+    // done: stripped and emptied; else it goes (spec/history.md §1; parked: spec/versioning.md §2)
     let done = match verify_waiting(tx, id, p, h, &dedup) {
         Ok(Some(Decoded::Delta(mut d))) => {
             d.fragment.remove_gone(&|x| o.iter().any(|y| y.owns(x)));

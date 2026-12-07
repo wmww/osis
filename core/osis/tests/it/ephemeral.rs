@@ -130,7 +130,7 @@ fn rights_through_mint_admin() {
     let t = w.create_held_actor().unwrap();
     w.at(t, untyped("app:kept.0")).set(&Value::Int(1)).unwrap();
     w.commit().unwrap();
-    // b keeps t, so its record stays (spec/commits.md §5 What a held thing needs)
+    // b keeps t, so its record stays (spec/history.md §12 What a held thing needs)
     know(&b, t);
     deliver(&a, &b);
     assert_eq!(b.role_on(t).unwrap(), None);
@@ -258,7 +258,7 @@ fn ephemeral_signal_fires_reach_history_listener_once() {
     assert!(matches!(w.commit(), Err(Error::Invalid(_))));
 }
 
-// spec/data-model.md §2, spec/commits.md §5 Signals: a signal without `+` reads absent and each
+// spec/data-model.md §2, spec/history.md §7 Signals: a signal without `+` reads absent and each
 // write is a commit kept in history (the thing's setting keeps it), heard through `on_fire` alone
 // (`on_change` sees nothing); a revert writes nothing back for it
 #[test]

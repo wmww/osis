@@ -69,7 +69,7 @@ pub fn drive<T>(net: &ManualNet, f: impl std::future::Future<Output = T>) -> T {
 }
 
 /// Delivers every commit `from` holds to `to` as one pass (`osis::internals::deliver`), `to`'s node thing keeping `from`'s (a strong in
-/// its `holds.0`: spec/commits.md §5 What a held thing needs).
+/// its `holds.0`: spec/history.md §12 What a held thing needs).
 pub fn deliver(from: &Osis, to: &Osis) {
     let (root, who) = (to.node(), from.author());
     if who != to.author() && !to.holds(root, who).unwrap() {

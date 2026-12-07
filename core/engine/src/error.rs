@@ -19,13 +19,13 @@ pub enum Error {
     UnknownThing(Tid),
     /// No commit with this ID is held (or its body was dropped).
     UnknownCommit(CommitId),
-    /// Undoing this commit needs a part or content not in kept history (spec/commits.md §7). Local.
+    /// Undoing this commit needs a part or content not in kept history (spec/history.md §14). Local.
     NotKept(CommitId),
     /// Peer data violating a rule node-core checks. BadInput.
     BadInput(&'static str),
     /// Caller misuse or an unsupported request. Local.
     Misuse(&'static str),
-    /// A write that cannot be one commit (spec/commits.md §5, §6), saying what clashed. Local.
+    /// A write that cannot be one commit (spec/history.md §3, spec/history.md §9), saying what clashed. Local.
     Clash(String),
     /// Stored data this node wrote fails to read back. Local.
     Corrupt(&'static str),

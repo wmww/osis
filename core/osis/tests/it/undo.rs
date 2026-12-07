@@ -1,4 +1,4 @@
-//! Undo, redo and revert touch only kept history (spec/commits.md §7,
+//! Undo, redo and revert touch only kept history (spec/history.md §14,
 //! notes/listener-design.md): whether an undo works, and what it writes, follows from the
 //! history setting and the edit's age alone, durable and ephemeral alike, never from what a node
 //! happens to hold.
@@ -57,7 +57,7 @@ fn sets(db: &Osis, t: osis::Tid, name: &str, vs: &[i64]) -> osis::CommitId {
     last.unwrap()
 }
 
-// spec/commits.md §7 (kept history only), Tess's decision: on an aspect no setting keeps, no
+// spec/history.md §14 (kept history only), Tess's decision: on an aspect no setting keeps, no
 // write is undone, a first set and an insert (which take nothing back) included: refused at once,
 // its body held, by `undo_target`, `undo` and `revert` alike, nothing written; the same by
 // `revert` from a second node holding the commits, and after a reopen; ephemeral writes alike.
@@ -99,7 +99,7 @@ fn no_history_no_undo() {
     assert_eq!(b.revert(x), Err(gone(x)), "from a second node");
 }
 
-// spec/commits.md §7 (undo needs kept history): with history kept the replaced value comes back
+// spec/history.md §14 (undo needs kept history): with history kept the replaced value comes back
 // from it: after a reopen, and by `revert` from a second node that holds the commits (undo is
 // its author's: the other node's writes are not its to undo); past the keep bound of the value it
 // replaced (the undone set itself kept while live) it is `NotUndoable` by age.
@@ -136,7 +136,7 @@ fn register_with_history_undoes_anywhere() {
     assert_eq!(a.undo(&scope_of(t)), Err(gone(last)), "older than its keep bound");
 }
 
-// spec/commits.md §7: a redo writes the undone write back, so it needs that write kept: on an
+// spec/history.md §14: a redo writes the undone write back, so it needs that write kept: on an
 // aspect the thing's setting keeps, a map entry's creation undoes and redoes.
 #[test]
 fn redo_follows_undone_write() {
@@ -154,7 +154,7 @@ fn scope_of(t: osis::Tid) -> Scope {
     Scope::Aspects(vec![(t, ak("app:k.0"))])
 }
 
-// spec/commits.md §7: one edit undoes to one outcome whether or not the aspect was compacted into
+// spec/history.md §14: one edit undoes to one outcome whether or not the aspect was compacted into
 // a snapshot before it: with history kept the value comes back either way (the replaced body is
 // kept while live), with none the undo is `NotUndoable` either way.
 #[test]
@@ -166,7 +166,7 @@ fn undo_alike_held_or_compacted() {
             let first = sets(&db, t, name, &[1]);
             // compacted as node-sync compacts: a snapshot, then what it covers past its keep
             // bound drops (none of a body kept while live) and its commit is forgotten
-            // (spec/commits.md §5 Keep bounds, Forgetting)
+            // (spec/history.md §4 Keep bounds, Forgetting)
             if compact {
                 let k = ak(name);
                 db.engine(|e| e.snapshot(&t, &k)).unwrap();
@@ -184,7 +184,7 @@ fn undo_alike_held_or_compacted() {
     }
 }
 
-// spec/commits.md §7 (kept history only), Tess's decision: what only takes away what it made
+// spec/history.md §14 (kept history only), Tess's decision: what only takes away what it made
 // (a list insert) undoes and redoes while the setting keeps it, and is refused once it leaves
 // history by the setting's bound (the list is kept until a time `T`), whether its body is still
 // held or dropped as covered since: the setting decides, never compaction. With history a first register set undoes to absent and
@@ -210,7 +210,7 @@ fn takings_undo_while_kept() {
     let late = commit_with(&db, |w| w.at(t, l.clone()).path(osis::p![]).splice(2..2, &[Value::Int(3)])).stamp.id;
     c.advance(61_000);
     // past T nothing of the list undoes: refused for `late`, or, once its body dropped as covered
-    // and its commits forgotten, nothing left to undo (spec/commits.md §5 Forgetting:
+    // and its commits forgotten, nothing left to undo (spec/history.md §12 Forgetting:
     // forgetting narrows undo, never widens it)
     let target = db.undo_target(&list);
     assert!(matches!(target, Ok(None)) || target == Err(gone(late)), "past T: {target:?}");
@@ -226,7 +226,7 @@ fn takings_undo_while_kept() {
     assert_eq!(db.at(t, k).get().unwrap(), int(7));
 }
 
-// spec/commits.md §7, notes/ephemeral.md Undo: ephemeral writes undo as durable ones do, from the
+// spec/history.md §14, notes/ephemeral.md Undo: ephemeral writes undo as durable ones do, from the
 // history the thing's setting keeps for their aspect in memory: a replace undoes and redoes where it keeps it, is
 // `NotUndoable` without; each write and revert is an ephemeral commit, listed like any, and
 // nothing reaches the store.
@@ -266,7 +266,7 @@ fn ephemeral_undo_from_kept_history() {
     assert!(matches!(db.revert(oid), Err(Error::Invalid(_))));
 }
 
-// spec/commits.md §7: a memory commit forgotten here (an expiring write superseded by its
+// spec/history.md §14: a memory commit forgotten here (an expiring write superseded by its
 // author's next one vanishes, spec/sync-compaction.md §2) still counts as a part the undone write may have
 // replaced: two expiring sets keeping no history, then a setting keeping the aspect (the second
 // set now kept while live): undoing it is `NotUndoable`, never the field emptied.

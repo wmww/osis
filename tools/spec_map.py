@@ -127,17 +127,17 @@ RULES = [
     ("spec/commits.md", "3", "shared key commit form", "(a link key, a thing with several key grants) MUST use it"),
     ("spec/commits.md", "3", "commit form kinds", "and every compaction snapshot MUST use it"),
     ("spec/commits.md", "4", "signature", "signature MUST verify"),
-    ("spec/commits.md", "5", "keep at least", "compaction MUST NOT drop it"),
-    ("spec/commits.md", "5", "unread delete margin", "Right holders MUST NOT delete it at peers that keep it unread before `MAX_DRIFT` past"),
-    ("spec/commits.md", "5", "purge on replace cover", "MUST write a compaction snapshot of the aspect from its whole state"),
-    ("spec/commits.md", "5", "purge on replace drop", "Every node MUST drop a held purge-on-replace body"),
-    ("spec/commits.md", "5", "covering copies", "MUST NOT count a body covered unless the snapshot holds each live write"),
-    ("spec/commits.md", "5", "purge not role-class", "It MUST NOT name role-class deltas"),
-    ("spec/commits.md", "5", "fire kept", "A writer MUST NOT write a fire the setting it holds would not keep"),
-    ("spec/commits.md", "7", "undo roles", "MUST hold the roles any write of the same deltas needs"),
-    ("spec/commits.md", "7", "undo revives nothing", "MUST NOT write back content of writes gone at it"),
-    ("spec/commits.md", "7", "undo expiry", "MUST give the commit an expiry no later than"),
-    ("spec/commits.md", "7", "undo needs kept history", "MUST NOT undo a part whose inverse **restores** replaced content"),
+    ("spec/history.md", "4", "keep at least", "compaction MUST NOT drop it"),
+    ("spec/history.md", "4", "unread delete margin", "Right holders MUST NOT delete it at peers that keep it unread before `MAX_DRIFT` past"),
+    ("spec/history.md", "4", "purge on replace cover", "MUST write a compaction snapshot of the aspect from its whole state"),
+    ("spec/history.md", "4", "purge on replace drop", "Every node MUST drop a held purge-on-replace body"),
+    ("spec/history.md", "5", "covering copies", "MUST NOT count a body covered unless the snapshot holds each live write"),
+    ("spec/history.md", "8", "purge not role-class", "It MUST NOT name role-class deltas"),
+    ("spec/history.md", "7", "fire kept", "A writer MUST NOT write a fire the setting it holds would not keep"),
+    ("spec/history.md", "14", "undo roles", "MUST hold the roles any write of the same deltas needs"),
+    ("spec/history.md", "14", "undo revives nothing", "MUST NOT write back content of writes gone at it"),
+    ("spec/history.md", "14", "undo expiry", "MUST give the commit an expiry no later than"),
+    ("spec/history.md", "14", "undo needs kept history", "MUST NOT undo a part whose inverse **restores** replaced content"),
     ("spec/crypto.md", "1", "batch verification", "Batch and single verification MUST agree"),
     ("spec/crypto.md", "4", "encrypt under covering epoch", "MUST NOT **encrypt under**"),
     ("spec/crypto.md", "4", "covers by names", "**covers** a departure of M that concerns r when"),
@@ -203,7 +203,9 @@ def spec_sentences():
         for line in open(path):
             m = HEADING.match(line)
             if m:
+                # a section's title is text of it: an anchor may name the section
                 sec = m.group(1)
+                out.append((rel, sec, m.group(2).strip()))
                 continue
             for s in SENTENCE.split(line.strip().lstrip("-0123456789. ")):
                 if s:

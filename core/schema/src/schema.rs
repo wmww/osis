@@ -33,7 +33,7 @@ pub struct TypeDef {
 pub struct AspectDef {
     pub ty: Type,
     pub purge_by: PurgeBy,
-    /// Default expiry, ms after the write (spec/commits.md §6).
+    /// Default expiry, ms after the write (spec/history.md §9).
     pub expires: Option<u64>,
     pub flags: BTreeSet<Flag>,
     pub succeeds: BTreeSet<String>,
@@ -58,7 +58,7 @@ impl Flag {
 /// Wall ms meaning forever in `History::Keep::until` (spec/wire.md §4).
 pub const FOREVER: u64 = i64::MAX as u64;
 
-/// What a thing's setting keeps of an aspect's replaced writes (spec/commits.md §5 The setting).
+/// What a thing's setting keeps of an aspect's replaced writes (spec/history.md §3 The setting).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum History {
     /// Kept until wall ms `until` (`FOREVER`: for good) and for `after` ms after the write is

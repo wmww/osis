@@ -135,7 +135,7 @@ fn a_from_now_grantee_reads_the_current_state_and_no_earlier_write() {
     assert_eq!(w.engine(1).get(&t, &value_ak()).unwrap(), Some(Value::Str("after".into())), "what follows the grant");
 }
 
-// spec/commits.md §5 (Fixed retention; Covered), spec/crypto.md §4 (Established: a `secrets.0`
+// spec/history.md §2 (Fixed retention), §5 (Covered), spec/crypto.md §4 (Established: a `secrets.0`
 // snapshot keys its epochs): node 0 grants and removes node 1 three times on t (each removal
 // rotates), node 2 writing; past `ROLE_KEEP` its role-class snapshots cover the replaced boxes,
 // which every node drops. Three: after two the bodies cost about twice the snapshot, on the

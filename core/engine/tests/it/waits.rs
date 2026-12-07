@@ -59,7 +59,7 @@ fn reg_only(p: &osis_engine::local_peer::Package) -> Vec<u8> {
     only(&p.bytes, &h, |_, a| a == "t:reg.0")
 }
 
-// spec/commits.md §4, §5: a commit whose author may not write, one part withheld under purge on replace,
+// spec/commits.md §4, spec/history.md §2: a commit whose author may not write, one part withheld under purge on replace,
 // gains nothing by it: the part held applies invalid, as does a later write. No setting governs
 // fixed retention: a role-class part is never under purge on replace.
 #[test]
@@ -148,7 +148,7 @@ fn writer(lp: &mut LocalPeer, t: Tid, to: usize) {
     sync(lp, 0, to);
 }
 
-// spec/commits.md §5, spec/crdt.md §8 (Values): a snapshot lists
+// spec/history.md §5, spec/crdt.md §8 (Values): a snapshot lists
 // a live expiring part this node never received, carrying none of its value, as a holder's does:
 // the part stays to join when it comes, before its T.
 #[test]
@@ -164,7 +164,7 @@ fn expiring_part_stays_to_join_past_snapshot() {
             m.op(t, &map, osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(s(k))], op: osis_crdt::Op::Set(s("v")) }).unwrap();
             if reg {
                 m.set(t, &REG, &s("1")).unwrap();
-                // one expiry per commit (spec/commits.md §6)
+                // one expiry per commit (spec/history.md §9)
                 if exp {
                     m.expires(t, &REG, Time(far)).unwrap();
                 }
@@ -958,7 +958,7 @@ fn pending_commits_wake_only_for_what_they_await() {
 }
 
 // spec/commits.md §4 (its `ts` is more than `MAX_DRIFT` ahead: pending until the clock reaches
-// it), spec/commits.md §6 (`expires: T`: at T every value-carrying write dies): the engine's next
+// it), spec/history.md §9 (`expires: T`: at T every value-carrying write dies): the engine's next
 // timer is the earliest of every kind, a pending `ts` and an expiry either side of it.
 #[test]
 fn the_next_timer_is_the_earliest_of_every_kind() {

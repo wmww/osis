@@ -406,7 +406,7 @@ fn id_of(line: &str) -> &str {
 // CLI Commits and undo: a listing's filters, undo, redo, revert.
 #[test]
 fn commits_undo_redo_plan_cli_4() {
-    // an undo writes back a replaced value only from kept history (spec/commits.md §7): the
+    // an undo writes back a replaced value only from kept history (spec/history.md §14): the
     // thing's setting keeps it
     let d = tmp("undo");
     std::fs::create_dir_all(&d).unwrap();

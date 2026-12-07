@@ -28,8 +28,8 @@ pub enum Shows {
     NotFetched,
 }
 
-/// What the node's listing of each signal reads, in place order. Own invalid parts (spec/commits.md
-/// §7) are not here: they are marked and read as themselves.
+/// What the node's listing of each signal reads, in place order. Own invalid parts (spec/history.md
+/// §14) are not here: they are marked and read as themselves.
 pub fn listing(h: &Held) -> BTreeMap<(ThingId, Aspect), Vec<Entry>> {
     listing_of(h, &evaluate(h))
 }
@@ -68,14 +68,14 @@ enum Here {
     NotFetched,
 }
 
-/// Whether part `i` of `c` is listed, judged from its header (spec/commits.md §7): what is here of it.
+/// Whether part `i` of `c` is listed, judged from its header (spec/history.md §14): what is here of it.
 fn status(h: &Held, o: &Outcome, by_id: &BTreeMap<CommitId, &Commit>, c: &Commit, i: usize) -> Option<Here> {
     let p = &c.parts[i];
     if !p.aspect.signal || c.kind != CommitKind::Content || o.destroyed.contains(&p.thing) || o.valid.get(&(c.id, i)) != Some(&true) || expired(c, h.now) {
         return None;
     }
     if let Some(q) = o.purged.get(&(c.id, i)) {
-        // spec/commits.md §7: listed while a body replaced at its request's `ts` would be in history
+        // spec/history.md §14: listed while a body replaced at its request's `ts` would be in history
         let kept = h.now < kept_until(c) || o.in_history(p.thing, p.aspect, wall(by_id[q].ts), c.ts, h.now);
         return kept.then_some(Here::Purged);
     }

@@ -13,6 +13,7 @@ TABLE = [
     ("spec/a.md", "4.3", "spec/c.md", "1", None),            # but one subsection goes elsewhere
     ("spec/a.md", "5", "spec/b.md", "3", ["Freezing", "frozen keyset"]),
     ("spec/a.md", "5", "spec/c.md", "4", ["Floors"]),
+    ("spec/a.md", "5", "spec/c.md", "5", ["Floors carried"]),  # a longer phrase over a prefix
     ("spec/a.md", "5", "spec/a.md", "2", None),              # what no phrase names stays in a
     ("spec/a.md", "6", "spec/b.md", "5", ["Holders"]),
     ("spec/a.md", "6", "spec/c.md", "6", ["Seal"]),          # no default: an unmatched anchor is not placed
@@ -37,6 +38,7 @@ check("exact subsection first", "notes/n.md", "spec/a.md §4.3", "spec/c.md §1"
 check("untouched", "notes/n.md", "spec/a.md §1 and spec/z.md §4", "spec/a.md §1 and spec/z.md §4")
 check("split by paren", "notes/n.md", "spec/a.md §5 (a frozen keyset names it)", "spec/b.md §3 (a frozen keyset names it)")
 check("split by following words", "notes/n.md", "spec/a.md §5 Floors: the carry", "spec/c.md §4 Floors: the carry")
+check("longest phrase wins", "notes/n.md", "spec/a.md §5 Floors carried along", "spec/c.md §5 Floors carried along")
 check("split anchor wrapped", "core/x.rs", "/// as spec/a.md §5\n/// Floors says", "/// as spec/c.md §4\n/// Floors says")
 check("split default", "notes/n.md", "spec/a.md §5 (names)", "spec/a.md §2 (names)")
 check("split not placed", "notes/n.md", "spec/a.md §6 (blocked)", "spec/a.md §6 (blocked)", ["spec/a.md §6"])
@@ -60,7 +62,7 @@ check("wrapped split anchor", "notes/n.md", "as spec/a.md\n§5 (a long anchor,\n
 check("attribute keeps the paragraph", "core/x.rs", "//! spec/z.md §1\n// spec/a.md §1\n#[test]\n// §4\nfn t() {}",
       "//! spec/z.md §1\n// spec/a.md §1\n#[test]\n// spec/b.md §2\nfn t() {}")
 check("range far end not placed", "notes/n.md", "spec/a.md §4.1-4.2 and spec/a.md §1-2", "spec/a.md §4.1-4.2 and spec/a.md §1-2", ["spec/a.md §4.1"])
-check("range", "notes/n.md", "spec/a.md §3-§4", "spec/a.md §3-spec/b.md §2")
+check("range with an end that moves", "notes/n.md", "spec/a.md §3-§4", "spec/a.md §3-§4", ["spec/a.md §4"])
 
 got = spec_remap.remap("notes/n.md", "spec/a.md §4.1, §4.9 and spec/q.md §1", ROWS, {"spec/a.md": {"4", "4.1"}})
 if got != ("spec/b.md §2.1, spec/a.md §4.9 and spec/q.md §1", [(1, "spec/a.md §4.9", "no such section at HEAD"), (1, "spec/q.md §1", "no such section at HEAD")]):

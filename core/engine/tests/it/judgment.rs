@@ -152,7 +152,7 @@ fn judged(bytes: &[u8], setup: usize, reads: &[Secret32], now: Time, order: &[To
 /// comes, `Engine::settle_needs`): the order harness's node under test (`order::judge_at`,
 /// granted read in the setup and in its first entries), holding every thing an entry writes on,
 /// so what it judges is a function of the entries alone (spec/commits.md §4 Outside the node
-/// closure, §5 What a held thing needs); what it judges, as the expected fields of a case
+/// closure, spec/history.md §12 What a held thing needs); what it judges, as the expected fields of a case
 /// (README.md, `judgment/`). An order starting with the setup's entries (`setup`: their length in
 /// `bytes`) as laid starts from a copy of the node that received them so, made once per
 /// (`now`, setup, read secrets, held things) in this process (notes/test-harnesses.md, Copied
@@ -372,9 +372,9 @@ const FILES: [&str; 6] = ["models", "rules", "grants", "bounds", "units", "blobs
 fn file(name: &str) -> (String, String) {
     let (spec, scenarios, second) = match name {
         "models" => ("spec/permissions.md §5", models(), false),
-        "rules" => ("spec/permissions.md §3, §5, spec/commits.md §5, spec/crdt.md §4", rules(), false),
+        "rules" => ("spec/permissions.md §3, §5, spec/history.md §3, spec/crdt.md §4", rules(), false),
         "grants" => ("spec/permissions.md §2, §5, §7", grants().into_iter().chain(may_grants()).collect(), false),
-        "bounds" => ("spec/permissions.md §5, spec/commits.md §5, spec/crdt.md §4", remerges().into_iter().chain(bounds()).collect(), false),
+        "bounds" => ("spec/permissions.md §5, spec/history.md §3, spec/crdt.md §4", remerges().into_iter().chain(bounds()).collect(), false),
         "units" => ("spec/commits.md §4, spec/sync-judgement.md §1", unit_tids(), true),
         "blobs" => ("spec/commits.md §4, spec/crdt.md §8, spec/permissions.md §5.1", blobs(), false),
         _ => unreachable!("no judgment file {name}"),
@@ -482,7 +482,7 @@ fn rules() -> Vec<Scenario> {
         },
         Scenario {
             name: "cover drop and uncover",
-            spec: "spec/permissions.md §5.2, spec/commits.md §5",
+            spec: "spec/permissions.md §5.2, spec/history.md §5",
             source: "hand-picked: W by 1, S by 2 covers it, the node drops W as covered, 2 is lowered before S (S invalid: W counts as never received), W arrives again",
             steps: vec![Write { by: 1, t: 0, op: 0, k: 0, v: 1 }, Sync { from: 1, to: 2 }, tick.clone(), Compact { by: 2, t: 0, op: 0 }, tick.clone(), Lower { by: 0, t: 0, holder: 2, at: 0, to_read: false }],
             orders: Some(|played, of, _| {
@@ -496,7 +496,7 @@ fn rules() -> Vec<Scenario> {
         },
         Scenario {
             name: "purge on replace, killer removed",
-            spec: "spec/commits.md §5",
+            spec: "spec/history.md §4",
             source: "hand-picked: purge on replace; W1 by 1, W2 by 2 kills it, 2 is removed (W2 invalid): W1 is the value again in either order",
             steps: vec![Write { by: 1, t: 0, op: 18, k: 0, v: 1 }, tick.clone(), Write { by: 2, t: 0, op: 18, k: 0, v: 2 }, tick.clone(), SetGrant { by: 0, t: 0, holder: 2, role: None }],
             orders: None,
@@ -792,28 +792,28 @@ fn bounds() -> Vec<Scenario> {
     vec![
         Scenario {
             name: "purge-on-replace snapshot of an undone write",
-            spec: "spec/commits.md §5",
+            spec: "spec/history.md §5",
             source: "order harness, shrunk: B's purge-on-replace snapshot carries A's write that A's undo (lower `ts`) killed",
             steps: vec![Write { by: 0, t: 1, op: 18, k: 1, v: 6 }, Send { from: 0, to: 1, back: 0 }, Undo { by: 0, back: 0 }, Compact { by: 1, t: 0, op: 18 }, Write { by: 0, t: 0, op: 18, k: 0, v: 5 }],
             orders: None,
         },
         Scenario {
             name: "purge-on-replace writes of one ts",
-            spec: "spec/commits.md §5, spec/crdt.md §4.8",
+            spec: "spec/history.md §8, spec/crdt.md §4.8",
             source: "order harness, shrunk: two purge-on-replace writes with one `ts`, the later by commit ID wins; its author lowered",
             steps: vec![Write { by: 2, t: 4, op: 18, k: 2, v: 4 }, Write { by: 1, t: 6, op: 18, k: 1, v: 4 }, Lower { by: 0, t: 4, holder: 2, at: 3, to_read: false }],
             orders: None,
         },
         Scenario {
             name: "purge-on-replace body whose own write turns invalid",
-            spec: "spec/commits.md §5",
+            spec: "spec/history.md §8",
             source: "order harness, shrunk: a purge-on-replace body (bound 30 min) whose own write turns invalid, the bound passed",
             steps: vec![Lower { by: 0, t: 7, holder: 1, at: 5, to_read: true }, Write { by: 1, t: 5, op: 17, k: 0, v: 1 }, Write { by: 0, t: 5, op: 17, k: 0, v: 5 }, Advance { who: None, ms: 5183786 }],
             orders: None,
         },
         Scenario {
             name: "purge-on-replace snapshot of an entry an earlier-stamped undo killed",
-            spec: "spec/commits.md §5",
+            spec: "spec/history.md §5",
             source: "order harness, shrunk: A's purge-on-replace snapshot carries B's entry, which B's undo stamped before it killed; A's lowering of B makes the undo invalid",
             steps: vec![Write { by: 1, t: 1, op: 19, k: 0, v: 1 }, Sync { from: 1, to: 0 }, Compact { by: 1, t: 4, op: 0 }, Undo { by: 1, back: 1 }, Advance { who: None, ms: 6766743 }, Compact { by: 0, t: 0, op: 20 }, Lower { by: 0, t: 6, holder: 1, at: 1, to_read: false }],
             orders: None,
@@ -887,7 +887,7 @@ fn judgment_vectors_models() {
     vectors("models");
 }
 
-// spec/permissions.md §3, §5.1, §5.2, spec/commits.md §5, spec/crdt.md §4.6: the judgment
+// spec/permissions.md §3, §5.1, §5.2, spec/history.md §3, spec/crdt.md §4.6: the judgment
 // vectors of rules.vec, one scenario per rule family (`vectors`).
 #[test]
 fn judgment_vectors_rules() {
@@ -901,7 +901,7 @@ fn judgment_vectors_grants() {
     vectors("grants");
 }
 
-// spec/permissions.md §5.2, spec/commits.md §5, spec/crdt.md §4.6, §4.7, §4.8: the judgment
+// spec/permissions.md §5.2, spec/history.md §4, spec/crdt.md §4.6, §4.7, §4.8: the judgment
 // vectors of bounds.vec, a re-merge, keep bounds and expiry (`vectors`).
 #[test]
 fn judgment_vectors_bounds() {

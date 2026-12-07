@@ -1,9 +1,9 @@
 //! The permission walk along stated paths (notes/perm-paths.md;
-//! spec/permissions.md §1, §2, §5.1, §5.2, §6): every grant-class part (a grant write)
+//! spec/permissions.md §1, §2, §5.1, §5.2, spec/history.md §2): every grant-class part (a grant write)
 //! is judged along the one path its commit states for its thing, in key order, each lowering
 //! judged once; every delta is judged along its path by point queries on the walk, and a purge
 //! request's right as a delta of
-//! it needing each role its class needs, so whether a delta is purged is a reading too (§6). Not
+//! it needing each role its class needs, so whether a delta is purged is a reading too (§2). Not
 //! yet called by the engine (A1 steps 2 and 3 wire it in).
 //!
 //! The input is plain structs, independent of the header's types; the output is per part
@@ -133,8 +133,8 @@ pub struct Delta {
     /// The role its aspect needs: write; admin for an admin-only aspect, `keys.0`,
     /// `secrets.0` and a snapshot carrying one (spec/permissions.md §5.2, Compaction snapshot).
     pub needs: Role,
-    /// Its purge author: an index into its members [signer, A1..Ak, the thing] (spec/permissions.md
-    /// §6 Purge author); past them, bad input.
+    /// Its purge author: an index into its members [signer, A1..Ak, the thing] (spec/history.md
+    /// §2 Purge author); past them, bad input.
     pub purge_author: u32,
     pub purge_by: PurgeBy,
     pub class: DeltaClass,
@@ -149,17 +149,17 @@ pub enum DeltaClass {
     /// A compaction snapshot's delta, carrying copies of these commits' writes on its thing and
     /// aspect; a list naming the snapshot names them (spec/permissions.md §5.1 Own cover). `stated`: what it
     /// states of each carried commit (spec/crdt.md §8 `Facts`), read for a copy whose commit is not
-    /// held (spec/permissions.md §6 Copies); `own`: marked as its signer's own cover (spec/permissions.md §5.2 Own cover).
+    /// held (spec/history.md §8 Without the header); `own`: marked as its signer's own cover (spec/permissions.md §5.2 Own cover).
     Snapshot { carries: Frontier, stated: BTreeMap<CommitId, Stated>, own: bool },
     /// The `addenda.0` entries its delta creates (spec/permissions.md §5.2 Addenda), each an addendum: per
     /// removal its key names, the list its value holds.
     Addendum { entries: BTreeMap<CommitId, Frontier> },
-    /// A purge request on this part's thing (spec/permissions.md §6), naming deltas of its aspect (a
+    /// A purge request on this part's thing (spec/history.md §2), naming deltas of its aspect (a
     /// destruction: of every aspect): an edit, judged as a delta along its path.
     Purge { names: Names },
 }
 
-/// What a purge request names on its thing (spec/permissions.md §6; spec/wire.md §4 field 8).
+/// What a purge request names on its thing (spec/history.md §2; spec/wire.md §4 field 8).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Names {
     /// The deltas of its aspect stamped before it whose purge author is exactly this thing.
@@ -194,7 +194,7 @@ pub struct Scope {
 
 impl Scope {
     /// Whether it names the delta (or copy) of `commit` on `on`'s `aspect` stamped `ts` with
-    /// purge author `author` (spec/permissions.md §6: by author exactly that author's, by aspect every one, by
+    /// purge author `author` (spec/history.md §2: by author exactly that author's, by aspect every one, by
     /// commit that one, each stamped before it; a destruction every delta of the thing).
     pub fn covers(&self, on: &Tid, aspect: &Ak, ts: Ts, commit: &CommitId, author: Option<&Tid>) -> bool {
         *on == self.on
@@ -213,7 +213,7 @@ impl Scope {
     }
 }
 
-/// The right a purge request holds (spec/permissions.md §6 Holding a role): admin, and write, each judged as a
+/// The right a purge request holds (spec/history.md §2 Holding a role): admin, and write, each judged as a
 /// delta of it needing that role (a later cut below write that its list leaves out takes write
 /// alone where a cut below admin listing it keeps admin). A destruction holds admin alone.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -291,7 +291,7 @@ pub struct Changed {
     /// so each can only have turned a copy or stopped being one. A reader holding a copy
     /// invalid judges none of them again.
     pub carried: BTreeSet<CommitId>,
-    /// What the requests whose right changed, arrived holding one or went name (spec/permissions.md §6): a
+    /// What the requests whose right changed, arrived holding one or went name (spec/history.md §2): a
     /// description, never a list of deltas.
     pub purges: BTreeSet<Scope>,
     /// Of `parts`, the grant-class parts the walk applied before the update.
@@ -607,13 +607,13 @@ impl<S: Store> Paths<S> {
         self.facts.copies(&self.timeline, &mut Counts::default())
     }
 
-    /// Held plain deltas a request holds a right over (spec/permissions.md §6): a full reading of `is_purged`.
+    /// Held plain deltas a request holds a right over (spec/history.md §2): a full reading of `is_purged`.
     pub fn purged(&self) -> BTreeSet<WriteId> {
         let mut c = Counts::default();
         self.facts.ids().into_iter().filter(|id| self.facts.purged(id, &mut c)).collect()
     }
 
-    /// Whether a request holds a right over held delta `id` (spec/permissions.md §6): a point query over the
+    /// Whether a request holds a right over held delta `id` (spec/history.md §2): a point query over the
     /// requests that name it and hold a right (by its thing, aspect, purge author, commit, stamp).
     pub fn is_purged(&self, id: &WriteId) -> bool {
         self.facts.purged(id, &mut Counts::default())
@@ -625,19 +625,19 @@ impl<S: Store> Paths<S> {
     }
 
     /// The copies (`copies`) of commits not held on the snapshot's thing and aspect that a request
-    /// holds a right over, judged by what every valid held snapshot carrying them states (spec/permissions.md
-    /// §6 Copies).
+    /// holds a right over, judged by what every valid held snapshot carrying them states (spec/history.md
+    /// §8 Copies).
     pub fn purged_copies(&self) -> BTreeSet<CommitId> {
         self.facts.purged_copies(&self.timeline, &mut Counts::default())
     }
 
-    /// The right a held purge request holds (spec/permissions.md §6 Holding a role): a point query along its
+    /// The right a held purge request holds (spec/history.md §2 Holding a role): a point query along its
     /// path, as a delta's validity.
     pub fn right(&self, id: &WriteId) -> Option<Right> {
         self.facts.right_of(&self.timeline, id, &mut Counts::default())
     }
 
-    /// Whether held request `id` could hold role `r` (spec/commits.md §4 Could hold the
+    /// Whether held request `id` could hold role `r` (spec/history.md §2 Could hold the
     /// right): every grant of its path a record grant or set at `r` or above by some held grant
     /// write, whatever that write's validity. What a node that cannot judge acts on.
     pub fn could_give(&self, id: &WriteId, r: Role) -> Option<bool> {
@@ -645,7 +645,7 @@ impl<S: Store> Paths<S> {
     }
 
     /// Whether held request `id` could hold the right over a delta of `purge_by` whose purge
-    /// author is `author` (spec/commits.md §4 Could hold the right): admin on every grant,
+    /// author is `author` (spec/history.md §2 Could hold the right): admin on every grant,
     /// or write where the class allows a writer (`writer`; `author_or_admin` where its path holds
     /// the author). A destruction: admin.
     pub fn could_hold(&self, id: &WriteId, purge_by: PurgeBy, author: Option<&Tid>) -> Option<bool> {

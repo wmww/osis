@@ -71,7 +71,7 @@ pub fn typed_any(db: &Osis, aks: &[&str]) {
 /// §4.6).
 pub const DAY: osis::History = osis::History::Keep { until: osis::Time(0), after_replaced: std::time::Duration::from_secs(86_400) };
 
-/// A thing's setting keeping each of `entries`' history (spec/commits.md §5 The setting).
+/// A thing's setting keeping each of `entries`' history (spec/history.md §3 The setting).
 pub fn setting(entries: &[(&str, osis::History)]) -> osis::core::RetentionSetting {
     let rules = entries.iter().map(|(a, h)| (ak(a), osis::core::RetentionEntry { history: Some(*h), ..Default::default() })).collect();
     osis::core::RetentionSetting { rules, ..Default::default() }
@@ -249,7 +249,7 @@ pub fn told(from: &Osis, to: &Osis, t: Tid) {
 }
 
 /// `db` keeps thing `who` (a peer it grants): a strong in its home's `holds.0`, so `who`'s chain
-/// stays once received (spec/commits.md §5 What a held thing needs). Nothing when it keeps it
+/// stays once received (spec/history.md §12 What a held thing needs). Nothing when it keeps it
 /// already.
 pub fn know(db: &Osis, who: Tid) {
     let root = home(db);

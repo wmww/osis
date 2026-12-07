@@ -56,7 +56,7 @@ fn remove(lp: &mut LocalPeer, by: usize, t: Tid, holder: usize) -> CommitId {
     id
 }
 
-/// Peer 0 keeps a day of history on every aspect of `t` (spec/commits.md §5 The setting): its
+/// Peer 0 keeps a day of history on every aspect of `t` (spec/history.md §3 The setting): its
 /// writes stay inside the kept window while live and a day after replaced.
 fn keep_history(lp: &mut LocalPeer, t: Tid) {
     keep_history_from(lp, 0, t);
@@ -460,7 +460,7 @@ fn a_bodiless_addendum_is_judged_by_its_header() {
     assert_eq!(d1.first_diff(&lp.peers[3].engine.index_digest()), None, "rebuilt with the body");
 }
 
-// spec/commits.md §5 (Forgetting: every part covered or dropped as invalid),
+// spec/history.md §12 (Forgetting: every part covered or dropped as invalid),
 // spec/permissions.md §5.2 (Addenda): an addendum dropped while invalid lists nothing and judges
 // nothing, kept or forgotten.
 #[test]
@@ -501,8 +501,8 @@ fn removed_writer_writes(n: usize) -> (LocalPeer, Tid, Vec<CommitId>, Census) {
     (lp, t, edits, census)
 }
 
-// spec/commits.md §5 (Forgetting: every part covered or dropped as invalid), spec/permissions.md
-// §6 (Invalid deltas: a delta dropped so that turns valid again is fetched from any holder),
+// spec/history.md §12 (Forgetting: every part covered or dropped as invalid), spec/history.md
+// §10 (Invalid deltas: a delta dropped so that turns valid again is fetched from any holder),
 // notes/test-scale.md Scale: a removed writer's invalid commits leave Alice nothing, the same
 // rows at 3 and 30 of them; a re-grant brings them back from Bob, judged valid.
 #[test]
@@ -520,7 +520,7 @@ fn a_removed_writers_invalid_commits_are_forgotten() {
     assert_eq!(reads(&mut lp, 0, t, "x:e.0"), Some(Value::Int(29)));
 }
 
-// spec/permissions.md §6 (Invalid deltas: fetched again from any holder), spec/commits.md §5
+// spec/history.md §10 (Invalid deltas: fetched again from any holder), spec/history.md §12
 // (Forgetting): hostile order. Bob learns his removal, so every node judges his edits invalid;
 // Alice forgets them; a re-grant still brings them back from Bob, who keeps his own invalid
 // commits (his user is told the write was refused), judged valid at Alice.
@@ -864,7 +864,7 @@ fn an_addendum_at_its_authors_removals_ts_counts_when_vouched_for() {
     }
 }
 
-// spec/commits.md §5 (Covered: by a valid snapshot the node holds; Forgetting), spec/permissions.md
+// spec/history.md §5 (Covered: by a valid snapshot the node holds), §12 (Forgetting), spec/permissions.md
 // §5.2: a snapshot its writer made after a removal it had not received is invalid where the
 // removal is held, so it drops nothing there and nothing becomes forgettable; a remaining
 // writer's snapshot of the same state does drop the body.
@@ -894,7 +894,7 @@ fn a_removed_writers_later_snapshot_drops_nothing() {
 }
 
 /// Peer `p` covers `(t, a)` with a snapshot of its own and forgets every held commit of
-/// `author` there that it covers (spec/commits.md §5 Forgetting): what a list can no longer name.
+/// `author` there that it covers (spec/history.md §12 Forgetting): what a list can no longer name.
 fn forget_under_own_snapshot(lp: &mut LocalPeer, p: usize, author: usize, t: Tid, a: &str) -> CommitId {
     let a = ak(a);
     let x = lp.peers[author].engine.tid();
@@ -999,7 +999,7 @@ fn own_cover_stands_with_its_removal() {
     }
 }
 
-// spec/permissions.md §5.1 (Own cover), spec/commits.md §5 (Covered): a removal voided later
+// spec/permissions.md §5.1 (Own cover), spec/history.md §5 (Covered): a removal voided later
 // leaves every other holder as it was. Alice forgot Bob's edit under her own snapshot, so her
 // removal of Bob names her own cover of it; Dave holds the edit and receives both. He keeps its
 // body under that cover (only its writer drops under it) and his addendum lists it all the same.
@@ -1041,7 +1041,7 @@ fn a_voided_removal_leaves_holders_as_they_were() {
     }
 }
 
-// spec/commits.md §5 (Keep bounds), §7, spec/permissions.md §5.1 (Own cover): undo across a
+// spec/history.md §4 (Keep bounds), §14, spec/permissions.md §5.1 (Own cover): undo across a
 // removal on kept history. Held: Alice's removal of Bob lists his kept edit by ID and writes no own
 // cover; her later undo of her own write over it brings it back everywhere. Forgotten before the
 // thing kept history: her removal names her own cover of the aspect, which drops no kept body
@@ -1157,7 +1157,7 @@ fn own_cover_cost_counts() {
     }
 }
 
-// spec/permissions.md §5.1 (Own cover), spec/commits.md §5 (Covered; Purge on replace): only its
+// spec/permissions.md §5.1 (Own cover), spec/history.md §5 (Covered), §4 (Purge on replace): only its
 // writer drops under an own cover, on a purge-on-replace aspect too. Dave covers Bob's edit with
 // his own snapshot and drops its body; Alice forgets the edit under Dave's snapshot, so her
 // removal of Bob names her own cover. Dave keeps his snapshot under it, whether it arrives before

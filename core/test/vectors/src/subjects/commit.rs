@@ -171,14 +171,14 @@ pub fn headers() -> VecFile {
     cases.push(record("minimal content commit", "spec/wire.md §4; spec/commits.md §1", &c));
     cases.push(record("role commit", "spec/wire.md §4; spec/commits.md §2", &role_commit()));
     cases.push(record("role commit with the adminless mark", "spec/wire.md §4 field 13; spec/permissions.md §2", &adminless_role_commit()));
-    cases.push(record("content compaction snapshot", "spec/wire.md §4; spec/commits.md §2, §5", &snapshot()));
+    cases.push(record("content compaction snapshot", "spec/wire.md §4; spec/commits.md §2, spec/history.md §5", &snapshot()));
     let e = ephemeral(osis_commit::EphClass::Plain);
     cases.push(record("ephemeral commit", "spec/wire.md §4; spec/commits.md §2", &e));
     cases.push(record("relay-only commit", "spec/wire.md §4; spec/commits.md §2", &ephemeral(osis_commit::EphClass::Relay)));
     cases.push(record("session-form ephemeral content commit", "spec/wire.md §4; spec/commits.md §2, §3", &session_commit()));
     let mut purged = c.clone();
     purged.parts.clear();
-    cases.push(case("header-only purge rewrite", "spec/wire.md §4; spec/commits.md §5").with("blob", hex(&purged.encode())).with("commit-id", hex(&c.id().0)));
+    cases.push(case("header-only purge rewrite", "spec/wire.md §4; spec/history.md §8").with("blob", hex(&purged.encode())).with("commit-id", hex(&c.id().0)));
 
     let h = &c.header;
     let mut v = osis_base::decode(&h.encode(), &osis_base::Limits::DEFAULT).unwrap();
@@ -196,7 +196,7 @@ pub fn headers() -> VecFile {
     cases.push(reject("expires on a role commit", "spec/commits.md §2", &x, "role-commit-expires"));
     let mut x = h.clone();
     x.expires = Some(x.ts.wall_ms().0);
-    cases.push(reject("expires not after ts", "spec/commits.md §6", &x, "expires-ts"));
+    cases.push(reject("expires not after ts", "spec/history.md §9", &x, "expires-ts"));
     let mut x = h.clone();
     x.aspects[0].lo = 0;
     cases.push(reject("empty counter range on a content commit", "spec/wire.md §4", &x, "counter-range"));
@@ -249,7 +249,7 @@ fn more_accepted() -> Vec<Record> {
     b.aspects.push(a);
     b.undoes = Some(CommitId([0x2c; 32]));
     let c = built(b);
-    out.push(record("commit form, expiry, undoes", "spec/wire.md §4; spec/commits.md §3, §5, §6, §7", &c));
+    out.push(record("commit form, expiry, undoes", "spec/wire.md §4; spec/commits.md §3, spec/history.md §9, §14", &c));
     // purge request, with a creation
     let at = ts(1_700_000_005_000);
     let mut b = CommitBuilder::new(Kind::Content, at, SIGNER, osis_commit::Path::through(LISTED), SESSION);
@@ -260,7 +260,7 @@ fn more_accepted() -> Vec<Record> {
         PurgeItem::Aspect { tid: THING, ak: Ak::new("app:body.0").unwrap() },
         PurgeItem::Commit { tid: THING, ak: Ak::new("app:title.0").unwrap(), ts: osis_base::Ts::from_u64(0x1234_0000).unwrap(), src: osis_crdt::Source::commit(CommitId([0x2d; 32])) },
     ];
-    out.push(record("purge request beside a creation", "spec/wire.md §4; spec/commits.md §5", &built(b)));
+    out.push(record("purge request beside a creation", "spec/wire.md §4; spec/history.md §8", &built(b)));
     // a fire replacing an earlier one, expiring, with a purge request naming it
     let at = ts(1_700_000_005_500);
     let mut b = CommitBuilder::new(Kind::Content, at, SIGNER, osis_commit::Path::through(LISTED), SESSION);
@@ -270,7 +270,7 @@ fn more_accepted() -> Vec<Record> {
     b.aspects.push(a);
     b.expires = Some(at.wall_ms().0 + 86_400_000);
     b.purge = vec![PurgeItem::Commit { tid: THING, ak: Ak::new("app:msg~0").unwrap(), ts: osis_base::Ts::from_u64(0x1234_0000).unwrap(), src: osis_crdt::Source::commit(CommitId([0x2f; 32])) }];
-    out.push(record("signal fire replacing another, expiring, purging it", "spec/wire.md §4; spec/commits.md §5 Signals, Purge", &built(b)));
+    out.push(record("signal fire replacing another, expiring, purging it", "spec/wire.md §4; spec/history.md §7, §8", &built(b)));
     // role commit with a frontier
     let at = ts(1_700_000_006_000);
     let mut b = CommitBuilder::new(Kind::Role, at, SIGNER, osis_commit::Path::default(), Form::Commit);
@@ -409,7 +409,7 @@ fn more_rejected(content: &Header) -> Vec<Record> {
     let m = role_commit().header;
     let mut x = m.clone();
     x.purge.push(PurgeItem::Aspect { tid: THING, ak: Ak::new("app:title.0").unwrap() });
-    out.push(reject("purge request on a role commit", "spec/commits.md §2, §5", &x, "purge-role-class"));
+    out.push(reject("purge request on a role commit", "spec/commits.md §2, spec/history.md §8", &x, "purge-role-class"));
     let frontier = Some(std::sync::Arc::from([]));
     let mut x = m.clone();
     x.kind = Kind::RoleSnapshot;

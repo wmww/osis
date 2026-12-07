@@ -1,6 +1,6 @@
 //! Writes (notes/api.md Writes): a `Write` becomes one atomic commit over every touched thing, of
-//! any size, or fails before anything applies, naming what cannot share a commit (spec/commits.md
-//! §5, §6; `Engine::write`). `set` makes a value equal (structural diff, spec/crdt.md §9), `edit`
+//! any size, or fails before anything applies, naming what cannot share a commit (spec/history.md
+//! §3, spec/history.md §9; `Engine::write`). `set` makes a value equal (structural diff, spec/crdt.md §9), `edit`
 //! writes only what changed between what the app showed and what the user produced, `overwrite`
 //! resets then writes, path ops change one position. Roles are checked locally before signing.
 //!
@@ -475,7 +475,7 @@ impl<'d> Write<'d> {
                     }
                     m.op(tid, k, PathOp { path: Vec::new(), op: Op::Set(v) })?;
                     // a replacement is written only where it is honored: never one standing as a
-                    // fire of its own elsewhere (spec/commits.md §5 Signals)
+                    // fire of its own elsewhere (spec/history.md §7 Signals)
                     if let Some(o) = replaces {
                         if k.ak.ephemeral() {
                             return Err(Error::Invalid(format!("{} is ephemeral: nobody holds its fires, so none is replaced", k.ak)));

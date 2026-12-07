@@ -257,7 +257,7 @@ impl Meta {
         self.hold_all().iter().enumerate().filter(|(_, h)| matches!(h, Hold::Leftover { .. })).map(|(ai, _)| ai)
     }
     /// Whether part `ai` has no body to log or keep at peers: dropped, or held as its leftover
-    /// (spec/commits.md §5: purged, expired).
+    /// (spec/history.md §8: purged, expired).
     pub fn body_gone(&self, ai: usize) -> bool {
         matches!(self.hold(ai), Some(Hold::Dropped(_) | Hold::Leftover { .. }))
     }

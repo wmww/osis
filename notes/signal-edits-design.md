@@ -1,10 +1,10 @@
 # Signal edits: design
-> Summary: Signal edits as built (full replace only, reusing what osis has): an edit is a whole fire naming the fire it replaces, honored only for the same verified author (rule in spec/commits.md §5 Signals); chat and the app use it. What follows from the rule, what is reused and rejected, API shape and why, costs, engine notes, the properties it gives.
+> Summary: Signal edits as built (full replace only, reusing what osis has): an edit is a whole fire naming the fire it replaces, honored only for the same verified author (rule in spec/history.md §7 Signals); chat and the app use it. What follows from the rule, what is reused and rejected, API shape and why, costs, engine notes, the properties it gives.
 
 **Verdict:** an edit is a whole fire that names the fire it replaces, and the fire's commit is its address. The register's rule is reused, but not the register state.
 
 ## Design
-The rule is spec/commits.md §5 Signals (`replaces` with the fire's floor, honored from headers alone, the read, the writer's rules, `final`); what follows from it:
+The rule is spec/history.md §7 Signals (`replaces` with the fire's floor, honored from headers alone, the read, the writer's rules, `final`); what follows from it:
 - **One rule covers the cases:**
   - edit turned invalid or expired: unlisted, so the previous version shows;
   - purged newest version: a listed tombstone, so nothing older comes back;
@@ -75,10 +75,10 @@ Index: `originals` for paging (honored versions removed, so edits add no walk) a
 
 ## Engine
 The model is `core/test/held-model/src/edits.rs`; the engine `core/engine/src/engine/edits.rs` (`originals` persisted, `versions` derived from views and validity; `settle` re-places the versions of each changed original and each changed version at a transaction's end; a purge tombstone's end has a `T_KEPT` timer).
-- Listing is judged from headers (spec/commits.md §7): an original whose body is not here yet is listed (not fetched) and its versions fold under it; the read takes the newest version whose body is here (or purged). Engine and model alike.
+- Listing is judged from headers (spec/history.md §14): an original whose body is not here yet is listed (not fetched) and its versions fold under it; the read takes the newest version whose body is here (or purged). Engine and model alike.
 - An original leaving the listing by time (expiry, keep bound, tombstone end) frees its versions when its timer runs. The node runs due timers before every API call (`expire_due`), as for expiry, so no call sees the gap; only a raw engine read between the bound and `tick` does.
 - A version sorting before its original is model-tested only: an engine test needs two nodes of one account with skewed clocks.
 
 ## Properties given
-- spec/commits.md §5 Signals: a signal entry's author can replace it, and readers see the newest version in the original's place.
+- spec/history.md §7 Signals: a signal entry's author can replace it, and readers see the newest version in the original's place.
 - Disappearing chats: an edit ends with the original; it never extends the timer.

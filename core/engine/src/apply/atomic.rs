@@ -50,7 +50,7 @@ pub(crate) fn note_carried(core: &mut Core, tid: &Tid, ak: &Ak, id: &CommitId, c
 }
 
 /// Forgets snapshot `id` of `(tid, ak)` when its body drops: its index entry is derived from
-/// the body (spec/commits.md §5), which a rebuild cannot read.
+/// the body (spec/history.md §5), which a rebuild cannot read.
 pub(crate) fn forget_snapshot(core: &mut Core, tid: &Tid, ak: &Ak, id: &CommitId) {
     let k = (*tid, ak.clone());
     if let Some(mut v) = core.ix.snapshots.get(&k).cloned()
@@ -344,7 +344,7 @@ fn join_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, blob: &CommitBlob, ai: 
     let Some(a) = h.aspects.get(ai) else { return Ok(()) };
     let (tid, ak) = (a.tid, a.ak.clone());
     // a signal joins no state (spec/data-model.md §2): its body is held as history, heard
-    // through `Event::Commits` (spec/commits.md §5 Signals); a valid fire's references are
+    // through `Event::Commits` (spec/history.md §7 Signals); a valid fire's references are
     // known references (spec/data-model.md §8)
     if ak.signal() {
         if v && crate::engine::refs::indexed(&ak) {
@@ -476,8 +476,8 @@ impl OwnedSet {
     }
 }
 
-/// Whether the state of `(tid, ak)` holds a write of `owned`: a live write of theirs (spec/commits.md
-/// §5 Bodies and deaths). With `at`, a body holding every write of theirs, only the state's part
+/// Whether the state of `(tid, ak)` holds a write of `owned`: a live write of theirs (spec/history.md
+/// §1 Bodies and deaths). With `at`, a body holding every write of theirs, only the state's part
 /// at its positions is read (a paged state loads the pages a join of it meets: O(the body));
 /// else the state piece by piece, stopping at the first.
 pub(crate) fn state_holds_any(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: Option<&Fragment>, owned: &[Owned]) -> Result<bool> {
@@ -1192,11 +1192,11 @@ fn text_diff(kept: &str, rebuilt: &str) -> String {
 /// a re-arrival. The state is `rebuilt` (spec/crdt.md §4.6, spec/permissions.md §5.2): the join
 /// of every held valid body, leftovers included (an invalid delta's body carries only its own
 /// writes, which un-merge takes; an invalid snapshot gives nothing), stripped of the values held
-/// gone here. Written shredded (spec/commits.md §5: a body went, so every local copy of it
+/// gone here. Written shredded (spec/history.md §8: a body went, so every local copy of it
 /// goes). What waits on its state, and its bodies with a relative bound, are
 /// judged again.
 ///
-/// Invariant (spec/crdt.md §4.7, spec/commits.md §5; `retention::strip_leftover`): no held body
+/// Invariant (spec/crdt.md §4.7, spec/history.md §8; `retention::strip_leftover`): no held body
 /// carries the value of a write gone at this node (expired, purged), its own or a copy
 /// under the original's dot (a snapshot's), and none loses a value of a write not so held. Kept
 /// where it can break: while the aspect's gone list changed in this transaction, this walk
@@ -1205,7 +1205,7 @@ fn text_diff(kept: &str, rebuilt: &str) -> String {
 /// stored as its leftover (`retention::drop_gone`, no rebuild).
 pub(crate) fn rebuild(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
     // a signal has no state: a validity change or a drop only changes which bodies count
-    // (spec/commits.md §5 Signals), and so which fires' references are known
+    // (spec/history.md §7 Signals), and so which fires' references are known
     if ak.signal() {
         let memory = tx.core.memory_tx;
         if let Some(b) = &mut tx.core.batched {
@@ -1277,7 +1277,7 @@ pub(crate) fn remove_in_place(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: &Fragment
     Ok(())
 }
 
-/// A covered drop's change to `(tid, ak)` (spec/commits.md §5 Covered): its coverer carries the
+/// A covered drop's change to `(tid, ak)` (spec/history.md §5 Covered): its coverer carries the
 /// writes of part `ai` of `c`, so the state keeps its value, and every local copy of the body
 /// goes. So the rows that held its writes are written again shredded, which makes their earlier
 /// versions unrecoverable: the pages its positions reach (`pages::touch_of`, piece by piece: a

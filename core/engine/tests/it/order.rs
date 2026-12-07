@@ -84,9 +84,9 @@ pub(crate) enum Step {
     Nested { by: usize, other: usize, t: usize, k: u8, text: bool, compact: bool, also: bool },
     /// `by` undoes one of its last commits.
     Undo { by: usize, back: u8 },
-    /// A permanent delta (spec/commits.md §5) of `by` on `t`'s register.
+    /// A permanent delta (spec/history.md §8) of `by` on `t`'s register.
     Message { by: usize, t: usize, v: u8 },
-    /// A write of the signal `t:sig~0` (spec/commits.md §5 Signals): kept for good, or half an
+    /// A write of the signal `t:sig~0` (spec/history.md §7 Signals): kept for good, or half an
     /// hour after it is written, by `v`.
     Signal { by: usize, t: usize, v: u8 },
     /// `Purge`, by name only: none when `of` has no such commit.
@@ -94,7 +94,7 @@ pub(crate) enum Step {
     /// `by` purges `t`'s register, with a write there: one of `of`'s last commits by name, or (no
     /// such commit) the whole aspect.
     Purge { by: usize, t: usize, of: usize, back: u8, v: u8 },
-    /// `by` purges `t`'s register by author: `of`'s deltas (spec/permissions.md §6), as the API does:
+    /// `by` purges `t`'s register by author: `of`'s deltas (spec/history.md §2), as the API does:
     /// no write on the register, a `purge.0` one.
     PurgeAuthor { by: usize, t: usize, of: usize },
     /// Every commit `from` holds to `to`.
@@ -115,7 +115,7 @@ pub(crate) enum Step {
     /// The step, its author and thing first pointed at what it can write at play time (`aim`),
     /// so that most drawn steps make a commit.
     Aim(Box<Step>),
-    /// The step by a writer predating the undo expiry rule (spec/commits.md §7: an undo writing
+    /// The step by a writer predating the undo expiry rule (spec/history.md §14: an undo writing
     /// back an expiring value expires no later): played with `skip_writer_rules`.
     Old(Box<Step>),
     /// `Write` with the aspect's schema, its sequence offsets fitted to the writer's view
@@ -147,7 +147,7 @@ pub(crate) enum Step {
     HostileKeys { by: usize, t: usize, field: u64 },
     /// A register write on `t`, unchecked.
     HostileWrite { by: usize, t: usize, v: u8 },
-    /// A `retention^.0` setting on `t` (spec/commits.md §5 The setting): by `rule % 4`, nothing
+    /// A `retention^.0` setting on `t` (spec/history.md §3 The setting): by `rule % 4`, nothing
     /// kept, `op`'s aspect keeping `keep_of(op)`'s history, no history by default, or every aspect
     /// keeping `keep_of(op)`'s; `rule & 4`: past the writer's check, so a non-admin's when not aimed.
     Setting { by: usize, t: usize, op: u8, rule: u8 },
@@ -248,7 +248,7 @@ fn by_of(op: u8) -> Option<PurgeBy> {
     matches!(op % OPS, 17..=20 | 31).then_some(PurgeBy::Writer)
 }
 
-/// The setting a thing the harness makes as its admin starts with (spec/commits.md §5 The
+/// The setting a thing the harness makes as its admin starts with (spec/history.md §3 The
 /// setting): the kept aspects, the map and the text 30 min after replaced, the gone ones purged on
 /// replace, the list until half an hour after `now` (a bound passing while held), messages for
 /// good, the signal for good or 30 min after each fire (`odd`).
@@ -531,7 +531,7 @@ fn write_op(m: &mut Mutation, e: &mut osis_engine::Engine, t: Tid, op: u8, k: u8
         let at = Time(e.now().0 + ms);
         m.expires(t, &a, at).unwrap();
         if k == 2 {
-            // one expiry per commit (spec/commits.md §6): the second aspect shares it
+            // one expiry per commit (spec/history.md §9): the second aspect shares it
             op_on(m, e, t, 15, content_op(15, k, v).1, typed);
             m.expires(t, &aspect_of(15), at).unwrap();
         }
@@ -1123,7 +1123,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
                 if let Some(commit) = own[of].len().checked_sub(1 + back as usize).and_then(|i| own[of].get(i)).copied() {
                     let a = purged_ak(&lp.peers[by].engine, &commit, t);
                     // named by the stamp any node binds the ID to (its header or its forgotten
-                    // name); none does: no request can name it by ID (spec/commits.md §5 Forgetting)
+                    // name); none does: no request can name it by ID (spec/history.md §12 Forgetting)
                     match lp.peers.iter().find_map(|p| p.engine.purge_item(&commit, t, a.clone())) {
                         Some(item) => {
                             let mut m = Mutation::new();
@@ -1222,7 +1222,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
                     1 => {
                         write_op(&mut m, &mut lp.peers[by].engine, a, op, k, v, true);
                         write_op(&mut m, &mut lp.peers[by].engine, b, op / 2, k, v, true);
-                        // one expiry per commit (spec/commits.md §6): `b`'s write shares `a`'s
+                        // one expiry per commit (spec/history.md §9): `b`'s write shares `a`'s
                         if let Some(ms) = expiry_of(op, v) {
                             let at = Time(lp.peers[by].engine.now().0 + ms);
                             m.expires(b, &aspect_of(op / 2), at).unwrap();
@@ -1405,7 +1405,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
                 let writer = PurgeBy::Writer;
                 m.purge_by(th(t), &a, if fits { PurgeBy::default() } else { writer }).unwrap();
                 // a commit with a second part, its purge-by its own, in the same class when `v` says;
-                // one expiry (spec/commits.md §6)
+                // one expiry (spec/history.md §9)
                 if v % 2 == 1 && a != aspect_of(0) {
                     let o = aspect_of(0);
                     write_op(&mut m, &mut lp.peers[by].engine, th(t), 0, 1, v, true);
@@ -1480,7 +1480,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
                     lp.peers[p].commit(m).unwrap().expect("a write")
                 };
                 let mut sent = vec![made];
-                // history kept on the list and text: only kept writes are undone (spec/commits.md §7)
+                // history kept on the list and text: only kept writes are undone (spec/history.md §14)
                 let mut m = Mutation::new();
                 m.set(t, &osis_schema::core_types::RETENTION, &base_setting(lp.peers[by].engine.now(), false)).unwrap();
                 sent.push(lp.peers[by].commit(m).unwrap().expect("a setting writes"));
@@ -1585,7 +1585,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
         }
         // every writer that applied a purge re-snapshots as node-sync does: a node that never
         // held a purged write (one missing when purged counts as never received and is not
-        // fetched again) reads as its holders once it holds the snapshot (spec/commits.md §5 Purge)
+        // fetched again) reads as its holders once it holds the snapshot (spec/history.md §8 Purge)
         for i in 0..3 {
             lp.peers[i].engine.purge_resnapshots().unwrap();
             collect(&mut lp, i, &mut seen, &mut packs, &mut authors, &mut own);
@@ -1678,7 +1678,7 @@ fn kept(key: &str, build: impl FnOnce() -> Peer) -> Peer {
     osis_base::copying::cached(key, build, |p: &mut Peer| p.copy().unwrap())
 }
 
-/// Per body (commit, thing, aspect): when it was replaced, for keep-for-D (spec/commits.md §5).
+/// Per body (commit, thing, aspect): when it was replaced, for keep-for-D (spec/history.md §1).
 type Replaced = BTreeMap<(CommitId, Tid, Ak), Option<osis_base::Ts>>;
 
 fn replaced_of(e: &mut osis_engine::Engine) -> Replaced {
@@ -1796,7 +1796,7 @@ fn later_than(played: &Played) -> Time {
 /// gets it back.
 fn fetch_missing(p: &mut Peer, played: &Played, held: &[usize]) {
     // a part missing, or a snapshot held as its leftover lacking a write no longer gone (its
-    // purge fell): each counts as never received for fetching (spec/permissions.md §6, as
+    // purge fell): each counts as never received for fetching (spec/history.md §2, as
     // node-sync's `read_facts` judges it)
     let missing = |p: &mut Peer| -> BTreeSet<CommitId> {
         let mut out: BTreeSet<CommitId> = p.engine.commit_parts_missing().into_iter().filter(|(_, m)| !m.is_empty()).map(|(c, _)| c).collect();
@@ -1856,7 +1856,7 @@ fn give(played: &Played, p: &mut Peer, bytes: &[u8], blobs: Vec<(osis_base::Blob
         let joined = now.difference(&before).next().is_some();
         before = now;
         if !std::mem::take(&mut p.pulled_anew).is_empty() | joined {
-            // a source keeps no commit past its expiry (spec/commits.md §6)
+            // a source keeps no commit past its expiry (spec/history.md §9)
             let now = p.engine.now().0;
             let again: Vec<&Package> = played.packs.iter().zip(&played.expires).filter(|(pk, e)| p.given.contains(&pk.id) && e.is_none_or(|t| t > now)).map(|x| x.0).collect();
             for pk in again {
@@ -1885,7 +1885,7 @@ fn pass_end(p: &mut Peer) {
 }
 
 /// P3: no value of a delta past its expiry, or that a held purge request drops, is left in
-/// the state or in a held body (spec/commits.md §5 Final, §6).
+/// the state or in a held body (spec/history.md Final, spec/history.md §9).
 fn value_past_end(p: &mut Peer, played: &Played, now: Time) -> Option<String> {
     let e = &mut p.engine;
     let mut ids = e.commit_ids();
@@ -2199,7 +2199,7 @@ fn settle(played: &Played, p: &mut Peer, drops: Option<&std::cell::RefCell<crate
 
 /// A delivery's end (`each` after each step): a late-parts delivery reexamines, then what is due
 /// runs and the pass ends (`Engine::settle_needs`), as a node runs it before every read (a purge request's floor passing judges its
-/// purge-on-replace bodies again, spec/commits.md §5). Then the wakes have missed nothing a full
+/// purge-on-replace bodies again, spec/history.md §8). Then the wakes have missed nothing a full
 /// scan of the pending commits would apply: checked once a delivery, at its end, where a wake lost
 /// on the way shows unless a later wake made it up (a scan after every ingest cost a quarter of
 /// `held_set_decides_plain`).
@@ -3869,8 +3869,8 @@ fn tree_ends_are_fresh_deliveries_plain() {
 }
 
 // spec/overview.md Determinism (: a node's state and its judgment of every
-// write are functions of the data it holds, never of arrival order); spec/commits.md §4, §5 (purge; keep at least; the setting; for a duration D after replaced), §6; spec/crdt.md §4.6, §4.7, §4.8,
-// §5.7; spec/permissions.md §1, §2, §3, §4, §5, §5.1, §5.2 (addenda), §6: one generator
+// write are functions of the data it holds, never of arrival order); spec/commits.md §4, spec/history.md §4 (keep at least), §3 (the setting; for a duration D after replaced), §8, §9; spec/crdt.md §4.6, §4.7, §4.8,
+// §5.7; spec/permissions.md §1, §2, §3, §4, §5, §5.1, §5.2 (addenda), spec/history.md §2: one generator
 // (`generate`), every node in every order judged by `node_checks` against the node keeping
 // every body and against held-model.
 // At small size (a tenth of large; `OSIS_FULL=1` large).
@@ -3927,7 +3927,7 @@ fn a_list_naming_a_snapshot_keeps_the_write_it_carries() {
     }
 }
 
-// spec/crdt.md §4.8, spec/commits.md §5: a kept text's insert dies at its delete's `ts` whether
+// spec/crdt.md §4.8, spec/history.md §1: a kept text's insert dies at its delete's `ts` whether
 // the delete is held after it or before it.
 #[test]
 fn seq_death_delete_first() {
@@ -3975,10 +3975,10 @@ fn chainless_part_creation_missing() {
 /// judged nodes do), fetches again what it dropped while invalid on its first side (a snapshot
 /// written without it would not carry it) and compacts every aspect of every thing it may write
 /// (`holds.0` first: a thing a strong dropped while invalid brings in is in no node closure, so
-/// nothing on it counts until the strong comes back): spec/commits.md §5's waiting part past its expiry and spec/overview.md
+/// nothing on it counts until the strong comes back): spec/history.md §9's waiting part past its expiry and spec/overview.md
 /// Determinism's limits last until a writer next compacts or writes, so a node given the
 /// compactions last (each counting when it arrives: one dropped while it did not count repairs
-/// nothing, spec/commits.md §5 Invalid) shows what the keep-everything node does before its sync
+/// nothing, spec/history.md §10 Invalid) shows what the keep-everything node does before its sync
 /// exchange too.
 fn settled(mut h: Vec<Step>) -> Vec<Step> {
     use Step::*;
@@ -4045,7 +4045,7 @@ fn wake_for_a_chain_entering_the_node_closure_stays_in_bound() {
     check(0, &h, Cfg { settled: true, ..NAMED }).unwrap();
 }
 
-// spec/commits.md §5 Invalid, spec/sync-compaction.md §1: a body dropped while invalid and valid again is
+// spec/history.md §10 Invalid, spec/sync-compaction.md §1: a body dropped while invalid and valid again is
 // missing until a copy arrives or a writer next compacts. 1 writes G's register and 0 lowers 1
 // to read (keeping the write), then 2 and itself: no writer is left to compact G, so the settled
 // check spares G's register before the sync exchange. A node given 1's write after its lowering
@@ -4097,7 +4097,7 @@ fn undelete_with_snapshot_of_deleted() {
     assert_eq!(read([n - 1, n - 2]), Some(Value::Str("v5".into())));
 }
 
-// spec/commits.md §5, spec/crdt.md §4.8 (when a body was replaced from the bodies a node holds; the order of arrival does not matter): three writes of
+// spec/history.md §1, spec/crdt.md §4.8 (when a body was replaced from the bodies a node holds; the order of arrival does not matter): three writes of
 // a kept register (kept after replaced, `base_setting`), X < Y < Z; X is
 // replaced at Y and Y at Z, delivered in order or Z first.
 #[test]
@@ -4117,7 +4117,7 @@ fn replaced_alike_in_any_order() {
     assert!(seen[0].len() == 2 && seen[0] == seen[1] && at(0, x) == Some(ty) && at(0, y).is_some(), "{seen:?}");
 }
 
-// spec/commits.md §5: one body under purge on replace with two keys, one replaced: the other stays
+// spec/history.md §4: one body under purge on replace with two keys, one replaced: the other stays
 // read, as at the node keeping every body. The generator rarely reaches this.
 #[test]
 fn live_write_outlives_its_body_at_the_bound() {
@@ -4166,7 +4166,7 @@ fn register_death_skips_a_purged_killer() {
     assert_eq!(p.engine.replaced_at(&w1, &t, &ak("t:kept.0")).unwrap(), Some(w3_ts));
 }
 
-// spec/commits.md §5, spec/crdt.md §4.8 When (a text element's creation dies at the earliest
+// spec/history.md §1, spec/crdt.md §4.8 When (a text element's creation dies at the earliest
 // delete after its latest undelete): a kept text inserted, deleted, the delete undone and the
 // text deleted again. The insert's body is replaced at the second delete.
 #[test]
@@ -4184,7 +4184,7 @@ fn text_redelete_replaced_at_delete_after_undelete() {
     assert_eq!(p.engine.replaced_at(&ins, &t, &text).unwrap(), Some(redel));
 }
 
-// spec/commits.md §5 (a snapshot's at the latest death among the writes it carries): a snapshot carries a dying write only when its body holds a write of its
+// spec/history.md §1 (a snapshot's body is replaced at the latest death among its dead writes): a snapshot carries a dying write only when its body holds a write of its
 // stamp: A puts entry k0 (a struct) in a kept map and undoes it; B, holding both, compacts (its
 // snapshot holds nothing of the put's stamp); C, holding the put alone, sets a field of k0 after
 // the snapshot. A node taking the field write, the snapshot, the undo and the put last dates the
@@ -4198,7 +4198,7 @@ fn snapshot_after_late_dated_death_not_credited() {
     let h = vec![Setting { by: 0, t: 0, op: 22, rule: 1 }, Send { from: 0, to: 1, back: 0 }, Send { from: 0, to: 2, back: 0 }, Typed { by: 0, t: 0, op: 22, k: 0, v: 8 }, Send { from: 0, to: 1, back: 0 }, Send { from: 0, to: 2, back: 0 }, tick.clone(), Typed { by: 0, t: 0, op: 22, k: 1, v: 5 }, Send { from: 0, to: 1, back: 0 }, Send { from: 0, to: 2, back: 0 }, tick.clone(), Undo { by: 0, back: 1 }, Send { from: 0, to: 1, back: 0 }, tick.clone(), Compact { by: 1, t: 0, op: 22 }, tick, TypedField { by: 2, t: 0, k: 0, v: 7 }];
     let played = play(0, &h);
     // past the setting and its writer's covers of the bodies it put under the floor `base_setting`'s
-    // purged aspects carry to the default (spec/commits.md §5 One way)
+    // purged aspects carry to the default (spec/history.md §3 Floor)
     let b = played.base + 3;
     assert_eq!(played.packs.len(), b + 5);
     let (put, other, undo, snap, field) = (b, b + 1, b + 2, b + 3, b + 4);
@@ -4212,7 +4212,7 @@ fn snapshot_after_late_dated_death_not_credited() {
     assert_eq!(p.engine.replaced_at(&ids[2], &t, &a).unwrap(), None, "not replaced");
 }
 
-// spec/commits.md §5 (never received): a body dropped for its keep bounds counts as never received:
+// spec/history.md §10 (never received): a body dropped for its keep bounds counts as never received:
 // B's write kills A's purge-on-replace write (and so A's snapshot of it) where it arrives before
 // B's lowering, which makes it invalid; the snapshot dropped there leaves the snapshot indexes
 // until a copy arrives again and joins.
@@ -4234,7 +4234,7 @@ fn snapshot_dropped_before_flip_joins_again() {
     assert_eq!(order_checks(&played, &order), Ok(()));
 }
 
-// spec/commits.md §5 (when a body was replaced; a copy that arrives again joins as a late part): a snapshot's carried write killed by a lower-stamped write dies for it at
+// spec/history.md §1 (when a body was replaced), §10 (a copy arriving joins as a late part): a snapshot's carried write killed by a lower-stamped write dies for it at
 // its `ts`; a copy of a body dropped for its keep bounds joins again: A's
 // purge-on-replace snapshot carries B's entry, which B's undo (stamped before the snapshot, unseen
 // by A) killed; A's lowering of B then makes the undo invalid. Held after the undo, the snapshot
@@ -4251,7 +4251,7 @@ fn snapshot_dropped_by_earlier_stamped_kill_joins_again() {
     assert_eq!(order_checks(&played, &rev), Ok(()));
 }
 
-// spec/crdt.md §4.6 Un-merge, §4.7 (gone writes), spec/commits.md §5 (purge): a purged delta whose
+// spec/crdt.md §4.6 Un-merge, §4.7 (gone writes), spec/history.md §8 (purge): a purged delta whose
 // body was dropped as covered is gone from the coverer's copies too, and a later write that
 // superseded it and is un-merged changes nothing of that: the older write the cover never held
 // reads in either order of the lowering and the rest.
@@ -4527,7 +4527,7 @@ fn key_erased_copy_keeps_record_before_expiry() {
     }
 }
 
-// spec/commits.md §5 (Purge), spec/permissions.md §6: held-model (`held.rs`) judges what each node
+// spec/history.md §8 (Purge), spec/history.md §2: held-model (`held.rs`) judges what each node
 // holds alike: a writer's purge of an admin's delta, without the right, drops nothing; an
 // admin's purge of a writer's delta drops it. Also a default-test run of the adapter.
 #[test]
@@ -4547,7 +4547,7 @@ fn held_model_agrees_on_purge_rights() {
 
 // A commit that kills the last live write of a body under purge on replace and whose purge
 // request names that body: in whichever order the request and the named delta arrive, the body
-// goes (spec/commits.md §5, spec/crdt.md §4.7: nothing of a purged delta is held) and the
+// goes (spec/history.md §8, spec/crdt.md §4.7: nothing of a purged delta is held) and the
 // request's write reads.
 #[test]
 fn kill_and_purge_in_one_commit_drops_the_body() {
@@ -4575,7 +4575,7 @@ fn kill_and_purge_in_one_commit_drops_the_body() {
     }
 }
 
-// spec/commits.md §5 (for a duration D after replaced; a snapshot's at the latest death among the writes it carries): A puts entry k0 in a kept
+// spec/history.md §3 (for a duration D after replaced), §1 (a snapshot's body is replaced at the latest death among its dead writes): A puts entry k0 in a kept
 // map; A compacts (S1); B sets a field of k0 (its first death); C, not holding B's write,
 // writes k1 and compacts twice, both snapshots carrying k0's dead field again; A removes k0 (the
 // rest of it dies). S1 is replaced at the removal, not at C's second snapshot: copies of a dead
@@ -4608,7 +4608,7 @@ fn kept_snapshot_replaced_at_latest_death_any_order() {
     assert!(judged > 0);
 }
 
-// spec/commits.md §5 (for a duration D after replaced): C's text snapshot (B's insert, C's delete; B re-deleted it
+// spec/history.md §3 (for a duration D after replaced): C's text snapshot (B's insert, C's delete; B re-deleted it
 // concurrently) is replaced at B's re-delete, as held-model dates it, not at A's later insert
 // (`held::keep_for_d`'s count dated later).
 #[test]
@@ -4658,7 +4658,7 @@ fn judged_under_the_walks_side_after_every_ingest() {
     assert_eq!(differs, None);
 }
 
-// The harness's covered-drop check (`held::compare`, spec/commits.md §5 Keep at least) catches a
+// The harness's covered-drop check (`held::compare`, spec/history.md §4 Keep at least) catches a
 // node dropping bodies in history: three kept register writes, then a snapshot covering them; the
 // first two, in history (kept 30 min after replaced), dropped by hand in one step are flagged,
 // each judged with the other already gone too.
@@ -4686,7 +4686,7 @@ fn harness_flags_a_covered_drop_in_history() {
 }
 
 // The harness's covered-drop check also catches a node dropping a live body before its live
-// bound (spec/commits.md §5 Kept while live): a kept register write (kept 30 min after replaced,
+// bound (spec/history.md §3 Kept while live): a kept register write (kept 30 min after replaced,
 // so live for good) and a plain one (no history, no bound), each under a snapshot covering it,
 // both dropped by hand: the kept one is flagged, the plain one judged and spared. The snapshots
 // arrive outside a delivery, so node-sync's
@@ -4718,7 +4718,7 @@ fn harness_flags_a_live_drop_before_its_live_bound() {
     assert_eq!(cov.reached.get("live drops judged"), Some(&2), "{:?}", cov.reached);
 }
 
-// spec/commits.md §5 Kept while live: 0 writes G's plain register and compacts it. A node given
+// spec/history.md §3 Kept while live: 0 writes G's plain register and compacts it. A node given
 // both in turn holds the write, then drops it as covered (`drop_covered`, as after every ingest):
 // held-model judges that drop of a live body (a plain register's has no live bound, so rightly
 // dropped). Generated histories reach it only where an order's early clock leaves the write
@@ -4793,7 +4793,7 @@ fn removals_judged_whatever_else_waits() {
     }
 }
 
-// spec/commits.md §5 Invalid: 0 lowers 1 to read, 2 (having seen it) grants 1 write again, 1
+// spec/history.md §10 Invalid: 0 lowers 1 to read, 2 (having seen it) grants 1 write again, 1
 // writes G's register, then 0 lowers 2 and itself to read, so 1 alone compacts last. A node given 2's own admin grant
 // after all of it drops 1's write and 1's compactions as invalid, and once they count
 // reads "g" until it fetches them again; given the grant before the compactions it reads 1's
@@ -4826,7 +4826,7 @@ fn compaction_dropped_while_invalid_repairs_nothing() {
     assert_ne!(o.now[&g], "Ok(Some(Str(\"g\")))");
 }
 
-// spec/commits.md §4 Provisional, §5 Invalid: 0 lowers 2 to read on G and grants it write again;
+// spec/commits.md §4 Acts on a verdict, spec/history.md §10 Invalid: 0 lowers 2 to read on G and grants it write again;
 // 2 makes thing T with admin G (its strong in G's `holds.0`) and writes T's `t:docs.0`. A node given
 // all but the re-grant judges the strong on the lowering, ordered before it: invalid, dropped.
 // Valid once the re-grant arrives, it is missing, so T is in no node closure there and nothing on
@@ -5016,7 +5016,7 @@ fn expired_part_given_before_its_record_reads_what_came_before() {
     check(0, &h, NAMED).unwrap();
 }
 
-// spec/crdt.md §4.7, spec/commits.md §5 Purge: a purged write has no effect on the read at any
+// spec/crdt.md §4.7, spec/history.md §8 Purge: a purged write has no effect on the read at any
 // node, whether or not it held the body. 0 writes m4 and 1 m8 on G's register; 0 lowers 1
 // backdated and grants it write again, so m8 is valid; 2, holding none of it, purges 1's deltas
 // there. Given it in that order a node drops m8 as invalid, counts it missing once valid, and holds
@@ -5043,7 +5043,7 @@ fn a_purged_write_reads_as_never_held_whatever_reaches_first() {
     order_checks(&played, &late).unwrap();
 }
 
-// spec/commits.md §5 The setting (a body leaves history no earlier than replaced) and Bodies and
+// spec/history.md §3 The setting (a body leaves history no earlier than replaced) and Bodies and
 // deaths (a write of a delta invalid here supersedes nothing): 0's setting keeps G's register 30
 // min after replaced and writes it; 2, unaware 0 removed it before all its writes, keeps no
 // history, replaces the register and compacts; 0 replaces it again hours later. Given the removal last,
@@ -5072,7 +5072,7 @@ fn a_superseder_turning_invalid_dates_its_victim_before_the_timeline_walks() {
     assert_eq!(order_checks(&played, &order), Ok(()));
 }
 
-// spec/commits.md §5 The setting (an aspect turning dated has every held part dated): a purge-on-
+// spec/history.md §3 The setting (an aspect turning dated has every held part dated): a purge-on-
 // replace write to G's register, then a setting keeping every aspect's history whose commit also
 // writes the register: at the node applying the setting the register turns dated in the same
 // transaction its earlier body is replaced, and that body is dated (the rows debug check).
@@ -5084,7 +5084,7 @@ fn a_register_turning_dated_beside_its_replacing_write_dates_its_bodies() {
     check(2, &h, Cfg { random: 0, partial: 0, clock: 0, reopens: 0, model: false, ..ORDERS }).unwrap();
 }
 
-// spec/commits.md §5 Bodies and deaths: 0's setting (beside a register write) and 1's
+// spec/history.md §1 Bodies and deaths: 0's setting (beside a register write) and 1's
 // purge-on-replace write, given with late parts: one transaction takes the setting's late part
 // (dated at the end's first pass) and drops it under purge on replace before its last pass,
 // which dates it again from what the first pass dated (the rows debug check).
@@ -5105,7 +5105,7 @@ fn record_after_a_waiting_commit_applied_fetches_its_thrown_out_part() {
     caught_up(&[NewTop { by: 0 }, TwoGrants { by: 0, a: 0, b: 1, holder: 1, role: Role::Write }], 1, 0, true);
 }
 
-// spec/commits.md §5 Purge, Never received, spec/crdt.md §4.7: the keep-everything node judges 2's
+// spec/history.md §8 Purge, Never received, spec/crdt.md §4.7: the keep-everything node judges 2's
 // m8 invalid under 0's backdated lowering of 2 and drops it; walking 2's side of the dispute (2
 // removed 0) turns it valid and 2's purge of it standing at once, so it is missing when purged:
 // never received, not fetched again. It reads 1's m4, as a node that held m8 and removed it does.
@@ -5146,7 +5146,7 @@ fn a_removal_from_an_actor_audits_what_the_actors_grants_reach() {
     check(197373046315, &h, Cfg { model: true, ..NAMED }).unwrap();
 }
 
-// spec/commits.md §5 Bodies and deaths: 2 types into a text, then undoes it twice: the first
+// spec/history.md §1 Bodies and deaths: 2 types into a text, then undoes it twice: the first
 // undo resets the text above the insert, the second deletes its element, whose record outlives the
 // reset for that later flag. The insert's creation is pruned by the reset, so its body is replaced
 // at the reset and, out of history hours later, a node drops it under a writer's snapshot; held-model
@@ -5160,7 +5160,7 @@ fn a_creation_pruned_under_a_later_delete_is_replaced() {
 }
 
 
-// spec/sync-set.md §3 Release, spec/commits.md §5 (What a held thing needs: what a node holds
+// spec/sync-set.md §3 Release, spec/history.md §12 (What a held thing needs: what a node holds
 // outside its node closure is a function of what it holds): admin 2 mints a thing with admin G,
 // holding it from G's `holds.0` in the same commit; admin 0 removes 2 with no frontier, so that
 // write is invalid. A node given the creation first holds the thing for a while, one given the
@@ -5203,7 +5203,7 @@ fn a_path_opened_up_a_released_things_record_chain_waits() {
     check(0, &h, Cfg { away: true, ..NAMED }).unwrap();
 }
 
-// spec/permissions.md §6 (A snapshot held as its leftover): one lacking a write no longer gone
+// spec/history.md §8 (Falling): one lacking a write no longer gone
 // counts as never received for fetching. 0 writes a setting with "beside" on the register and compacts
 // it; 2 purges the register's every delta, and 0 lowers 2, so the purge falls. A node that took
 // the purge holds 0's snapshot stripped of "beside" and the setting's write dropped under it; the
@@ -5245,7 +5245,7 @@ fn a_commit_pends_again_when_its_every_part_turns_unjudgeable() {
 // spec/commits.md §4 Unjudgeable (a node's own applied commit does not pend): the history of
 // `a_commit_pends_again_when_its_every_part_turns_unjudgeable` at 2, the grant's
 // author, given every commit: the grant every other node pends stays held there, its parts
-// invalid, as an own invalid part is kept (spec/permissions.md §6).
+// invalid, as an own invalid part is kept (spec/history.md §2).
 #[test]
 fn an_own_commit_turning_unjudgeable_stays_at_its_node() {
     use Step::*;

@@ -153,7 +153,7 @@ pub struct Made {
     /// Per account, the history things whose record its nodes hold, as the model last judged
     /// (`Model::of`): those it minted, and at each quiet run (`model_now`) those its model
     /// closure holds (read, kept unread or a stub: a record stays while a held thing needs it,
-    /// spec/commits.md §5). The model finds others only as a peer would answer a want
+    /// spec/history.md §12). The model finds others only as a peer would answer a want
     /// (`Model::findable`).
     records: BTreeMap<Tid, BTreeSet<Tid>>,
 }
@@ -809,7 +809,7 @@ pub fn reference(w: &mut World, lost: &BTreeSet<CommitId>) -> Refs {
 /// Hands twin `r` `packages` at the world's time `now`, again while a round applies anything or
 /// moves what pends (a commit kept pending is handed again each round and comes back pending: that
 /// alone moves nothing), then ticks (`Peer::tick` fetches again what turned valid,
-/// spec/permissions.md §6 Invalid deltas); the commits it refused in the last round.
+/// spec/history.md §10 Invalid deltas); the commits it refused in the last round.
 fn hand(r: &mut Peer, packages: &[Package], now: osis_base::Time) -> BTreeSet<CommitId> {
     r.clock.set(now);
     let mut refused = BTreeSet::new();
@@ -1394,7 +1394,7 @@ fn why_role(w: &mut World, i: usize, t: &Tid) -> String {
 }
 
 /// The commits whose bodies the reference holds valid on thing `t`'s value reading `v`: the
-/// commit that wrote it and each valid snapshot carrying it (spec/commits.md §5 Covered), so the
+/// commit that wrote it and each valid snapshot carrying it (spec/history.md §5 Covered), so the
 /// value survives that commit being forgotten everywhere (Forgetting). Taken from the generated
 /// history, never from the nodes under test.
 pub fn bodies_reading(r: &mut Peer, t: &Tid, v: &str) -> BTreeSet<CommitId> {
@@ -1438,7 +1438,7 @@ fn agreement_clause(w: &mut World) {
     }
 }
 
-/// `check`'s invalid clauses (spec/sync-judgement.md §2 Judged invalid, spec/commits.md §5
+/// `check`'s invalid clauses (spec/sync-judgement.md §2 Judged invalid, spec/history.md §12
 /// Forgetting): no online node keeps an own-store entry of a body it judges invalid, so none is a
 /// refetch source of one and each such commit is forgotten once no source shows an entry.
 fn invalid_clauses(w: &mut World) {

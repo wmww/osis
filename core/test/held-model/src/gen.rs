@@ -370,7 +370,7 @@ pub fn history(seed: u64, n: usize) -> Held {
             };
             let ws = set(ts, id, r.below(5) as i64);
             // the chief, else often a node a grant names on the thing: a grant or lowering between
-            // the delta and the request decides its right (judged at the request, spec/permissions.md §6)
+            // the delta and the request decides its right (judged at the request, spec/history.md §2)
             let granted: Vec<NodeId> = commits
                 .iter()
                 .filter(|c| c.kind == CommitKind::Role && c.ts > target.ts)
@@ -399,7 +399,7 @@ pub fn history(seed: u64, n: usize) -> Held {
         } else {
             let undone = (roll < 48)
                 .then(|| {
-                    // a one-part signal commit has nothing to undo (spec/commits.md §7)
+                    // a one-part signal commit has nothing to undo (spec/history.md §14)
                     let cands: Vec<CommitId> = commits.iter().filter(|c| c.kind == CommitKind::Content && c.purge.is_empty() && !creates(c) && !c.parts.iter().any(|p| p.aspect.signal)).map(|c| c.id).collect();
                     (!cands.is_empty()).then(|| r.pick(&cands)).and_then(|t| crate::undo::undo(&prefix(author), t, id, ts, author))
                 })
@@ -409,7 +409,7 @@ pub fn history(seed: u64, n: usize) -> Held {
                 None => {
                     let mut aspect = r.pick(&WRITTEN);
                     // half the writers follow the setting they hold: its expiry default, and no
-                    // fire it would not keep (spec/commits.md §5 Signals; the rest write as they like)
+                    // fire it would not keep (spec/history.md §7 Signals; the rest write as they like)
                     let follows = r.chance(50);
                     let entry = newest_entry(&commits, thing, aspect, ts);
                     if aspect.signal && follows && !entry.is_some_and(|e| matches!(e.history, Opt::Keep { .. })) {
@@ -434,7 +434,7 @@ pub fn history(seed: u64, n: usize) -> Held {
         let content = c.kind == CommitKind::Content;
         commits.push(c);
         // a writer applying a kill of a purge-on-replace body it holds covers it in that transaction
-        // (spec/commits.md §5): the author does so most of the time (a lapse leaves it to others)
+        // (spec/history.md §5): the author does so most of the time (a lapse leaves it to others)
         if content && r.chance(80) {
             let h = Held { now: w, me: author, records: RECORDS.to_vec(), commits: commits.clone(), dots: vec![] };
             let o = evaluate(&h);

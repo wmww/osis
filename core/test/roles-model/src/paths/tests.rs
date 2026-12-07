@@ -2111,7 +2111,7 @@ fn a_removed_signers_backdated_purge_takes_nothing() {
     assert!(fixed(&w, &[r]).purged.contains(&h));
 }
 
-// ---- Covers (spec/commits.md §5 Covered; notes/accounts.md; Cutoff and Carrying) ----
+// ---- Covers (spec/history.md §5 Covered; notes/accounts.md; Cutoff and Carrying) ----
 
 /// The accepted window (spec/permissions.md §5.2 Copies, §5.3; notes/accounts.md
 /// §1 Cutoff and Carrying, §2 step 2): the thief X, removed by H, withholds H's removal from K

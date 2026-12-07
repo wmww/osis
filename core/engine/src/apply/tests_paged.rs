@@ -637,7 +637,7 @@ fn leaving_told_alike_paged_or_whole_later_write_elsewhere() {
 /// (a root reset: a new `big` record) and half an hour later adds an entry to the new `big`.
 /// Node 3 holds the fill and gets the replace, the later entry, then node 1's fill, joined in
 /// pieces or whole: node 1's writes die under the replace's reset, so node 1's fill is told
-/// leaving history an hour after the replace (spec/commits.md §5), never an hour after the
+/// leaving history an hour after the replace (spec/history.md §3), never an hour after the
 /// later entry, which a whole join's reach takes in (the records of key `big`) and a piece's
 /// does not.
 #[test]
@@ -704,7 +704,7 @@ fn heard_on(w: &mut World, a: &Ak) -> std::collections::BTreeSet<CommitId> {
 /// Node 0 puts key `k` in `big`, then a second entry of `k` beside it (a concurrent put's
 /// shape); node 1, holding only the first, removes `k`: a removal of the first entry alone. Node
 /// 3 gets all three, joined in pieces or whole: the first is told leaving history an hour after
-/// the removal, the second never (it still wins, spec/commits.md §5), though the removal's join
+/// the removal, the second never (it still wins, spec/history.md §3), though the removal's join
 /// took the first entry's keyed record, and with it key `k`, out of the records it reaches
 /// (`Fragment::reach_after`).
 #[test]
@@ -736,7 +736,7 @@ fn removal_of_one_entry_of_a_key_kills_it_alone() {
 
 /// Node 3 holds node 0's entry; node 1 overwrites it, ten minutes later node 2, holding that,
 /// overwrites it again; node 3 gets the two overwrites in either order. The entry was replaced
-/// by node 1's write (spec/commits.md §5), so in either order it is judged replaced then and is
+/// by node 1's write (spec/history.md §3), so in either order it is judged replaced then and is
 /// told leaving history an hour after it, never earlier and alike in either order (its row is
 /// its replaced-at: notes/engine-retention-dating.md Rows).
 #[test]
@@ -1341,7 +1341,7 @@ fn elementless_write_keeps_entry_creation() {
     });
 }
 
-/// spec/commits.md §5 (when a body was replaced): when replaced, never of paging: a snapshot of a map whose `big` entry
+/// spec/history.md §1 (when a body was replaced): when replaced, never of paging: a snapshot of a map whose `big` entry
 /// holds a paged map streams `big`'s creation on every page's path. A root reset kills every
 /// write of it, then a register write replaces the map. Each write died once, at the reset: the
 /// snapshot is replaced there, as its fill delta is, not at the register write.

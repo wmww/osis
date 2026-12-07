@@ -1,5 +1,5 @@
-//! spec/commits.md §5 (Signals): a signal's writes are history from the moment they are
-//! written under the entry governing their AK (spec/commits.md §5 Signals), never joined
+//! spec/history.md §7 (Signals): a signal's writes are history from the moment they are
+//! written under the entry governing their AK (spec/history.md §7 Signals), never joined
 //! into a state, kept while in history, until expiry or purge.
 use crate::util::*;
 use held_model::*;
@@ -10,7 +10,7 @@ fn shown(h: &Held) -> Vec<CommitId> {
     evaluate(h).history.get(&(T, SIG)).map(|s| s.iter().map(|x| x.1).collect()).unwrap_or_default()
 }
 
-// spec/data-model.md §2, spec/commits.md §5 (Signals): never in state, never merged; every write
+// spec/data-model.md §2, spec/history.md §7 (Signals): never in state, never merged; every write
 // is history from its own `ts`
 #[test]
 fn signal_writes_never_join_and_are_history_at_once() {
@@ -24,7 +24,7 @@ fn signal_writes_never_join_and_are_history_at_once() {
     assert_eq!(o.fates[&(10, 0)], Fate::Keep(KeepWhy::Until));
 }
 
-// spec/commits.md §5 (Signals): kept while in history (D after written, until T), then a node
+// spec/history.md §7 (Signals): kept while in history (D after written, until T), then a node
 // may drop it and no read shows it; for good under forever; with no entry, never history
 #[test]
 fn signal_kept_while_in_history() {
@@ -48,7 +48,7 @@ fn signal_kept_while_in_history() {
     assert_eq!(fate(&held(1, vec![reg(10, MINT_ADMIN, 1, SIG, PurgeBy::AuthorOrAdmin, 7)]), 10), Fate::MayDrop(DropWhy::PastBound), "no setting");
 }
 
-// spec/commits.md §5 (signals; purge), §6: purge and expiry act per write; the leftover may go
+// spec/history.md §7 (signals; purge), §9: purge and expiry act per write; the leftover may go
 // once out of history
 #[test]
 fn signal_purge_and_expiry_per_write() {
@@ -65,7 +65,7 @@ fn signal_purge_and_expiry_per_write() {
     assert_eq!(fate(&h(7), 11), Fate::MayDrop(DropWhy::PastBound));
 }
 
-// spec/permissions.md §5.2, §6: validity decides which writes show; a kick hides its target's
+// spec/permissions.md §5.2, spec/history.md §2: validity decides which writes show; a kick hides its target's
 // writes from then on and a re-grant shows them again, the reads unchanged
 #[test]
 fn signal_kick_rejudges_history() {
@@ -81,7 +81,7 @@ fn signal_kick_rejudges_history() {
     assert_eq!(read(&kicked, SIG), None);
 }
 
-// spec/commits.md §5 (Signals), spec/permissions.md §6: the node's own fire held invalid stays
+// spec/history.md §7 (Signals), spec/history.md §2: the node's own fire held invalid stays
 // while in history and may go once out; the moment it leaves is a deadline like a valid fire's
 #[test]
 fn own_invalid_fire_leaves_history_at_a_deadline() {

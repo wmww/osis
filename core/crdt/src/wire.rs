@@ -106,7 +106,7 @@ pub struct Snapshot {
 }
 
 /// A carried commit's facts a purge judges it by where its header is not held (§8 `Facts`,
-/// spec/commits.md §5 Purge): its purge-by class on the aspect, and its purge author where
+/// spec/history.md §8 Purge): its purge-by class on the aspect, and its purge author where
 /// that is not its signer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Fact {

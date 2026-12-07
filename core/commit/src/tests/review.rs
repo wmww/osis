@@ -1,4 +1,4 @@
-//! Regression tests from the osis-commit review (spec/wire.md §4, §6; spec/commits.md §2, §5).
+//! Regression tests from the osis-commit review (spec/wire.md §4, §6; spec/commits.md §2, spec/history.md §1).
 
 use crate::tests::{sample_header, t, ts};
 use crate::tests::validate::role_header;
@@ -38,7 +38,7 @@ fn list_reader_bounds() {
     assert_eq!(read_list(&mins, &d, &mut m, MAX_LIST_BYTES).unwrap().len(), 4 * min.len());
 }
 
-// spec/commits.md §5 Destruction, §6: `created.0` is `admin` and no fixed retention, so its
+// spec/history.md §11 Destruction, §9: `created.0` is `admin` and no fixed retention, so its
 // commit may expire (with its record).
 #[test]
 fn created_may_expire() {

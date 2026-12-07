@@ -1,6 +1,6 @@
 //! The model's close worlds (roles-model `paths-close`, `src/paths/close.rs`): un-makings,
 //! destructions and expiries of groups that hold roles, read by the walk and by the model.
-//! spec/permissions.md §1 Close, §5.1, §6 Destruction.
+//! spec/permissions.md §1 Close, §5.1, spec/history.md §11 Destruction.
 
 use super::diff;
 use crate::common::{seeded, sharded};

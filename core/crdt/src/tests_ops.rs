@@ -627,7 +627,7 @@ fn absent_spot_ops() -> Vec<(&'static str, PathOp)> {
     ]
 }
 
-/// spec/commits.md §7 (read as it did just before that commit): undoing the first write into a spot that did not exist makes
+/// spec/history.md §14 (read as it did just before that commit): undoing the first write into a spot that did not exist makes
 /// it absent again (a set, an enum payload's field, a list, a text, a counter).
 #[test]
 fn undo_makes_absent_again() {
@@ -639,7 +639,7 @@ fn undo_makes_absent_again() {
     }
 }
 
-/// spec/commits.md §7 (read as it did just before that commit): another writer's different value written into the spot after
+/// spec/history.md §14 (read as it did just before that commit): another writer's different value written into the spot after
 /// the undone commit made it (absent before), held when undoing, blocks the reset: only the undone
 /// write goes.
 #[test]

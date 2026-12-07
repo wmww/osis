@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 //! Forensic deletion at node level: after a purge, an expiry or a purge-on-replace drop, an attacker
 //! holding the device (every key the current root yields) and every row ever written (freed
-//! pages, old versions) recovers nothing of the dropped body (spec/commits.md §5: dropping a
+//! pages, old versions) recovers nothing of the dropped body (spec/history.md §8: dropping a
 //! body destroys every local copy so that later compromise of the node recovers nothing;
 //! spec/crypto.md, Deleted stays deleted).
 
@@ -126,9 +126,9 @@ fn filler(lp: &mut LocalPeer, i: usize, n: usize) {
     }
 }
 
-// spec/commits.md §5: a purge drops every local copy (the commit record, state, undo buffer)
-// so that later compromise recovers nothing; spec/commits.md §6: at T the body is dropped, no
-// local copy surviving; spec/commits.md §5 (purge on replace): the replacing node drops the body
+// spec/history.md §8: a purge drops every local copy (the commit record, state, undo buffer)
+// so that later compromise recovers nothing; spec/history.md §9: at T the body is dropped, no
+// local copy surviving; spec/history.md §4 (purge on replace): the replacing node drops the body
 // in the killing transaction, no local copy surviving
 #[test]
 fn purged_expired_or_replaced_body_unrecoverable() {
@@ -160,7 +160,7 @@ fn purged_expired_or_replaced_body_unrecoverable() {
     }
 }
 
-// spec/commits.md §5 (purge on replace), notes/test-scale.md (Scale: O(change)): in a paged map
+// spec/history.md §4 (purge on replace), notes/test-scale.md (Scale: O(change)): in a paged map
 // state, the dropped body's pages are rewritten shredded (not the whole state); no copy of the
 // superseded entry value survives
 #[test]
@@ -184,7 +184,7 @@ fn purged_on_replace_paged_unrecoverable() {
     assert_eq!(lp.peers[0].engine.get_at(&t, &ak("t:gonemap.0"), &[osis_crdt::PathSeg::Key(s("k047"))]).unwrap(), Some(s("final")));
 }
 
-// spec/commits.md §6, spec/crdt.md §4.7 (expiry), notes/test-scale.md (Scale: O(change)): an
+// spec/history.md §9, spec/crdt.md §4.7 (expiry), notes/test-scale.md (Scale: O(change)): an
 // expiring entry of a paged map goes in its page (rewritten shredded with its key
 // index row), not by rewriting the whole state; no copy of its value survives
 #[test]
@@ -213,7 +213,7 @@ fn expired_entry_paged_unrecoverable() {
     assert_eq!(lp.peers[0].engine.get_at(&t, &ak("t:big.0"), &[osis_crdt::PathSeg::Key(s("k007"))]).unwrap(), Some(s(&"f".repeat(1100))));
 }
 
-// spec/commits.md §6, spec/crdt.md §4.7, §5.5: an expiring element of a paged set goes
+// spec/history.md §9, spec/crdt.md §4.7, §5.5: an expiring element of a paged set goes
 // from its page and leaves its value index; no copy of its value survives; adding the
 // value again and removing another by value work over the pages
 #[test]
@@ -251,7 +251,7 @@ fn expired_element_paged_set_unrecoverable() {
     assert!(v.len() == 66 && v.contains(&s(&marker)) && !v.contains(&s(&gone)));
 }
 
-// spec/commits.md §5: shredding a version covers every chunk only it reached (chunk keys live in
+// spec/history.md §8: shredding a version covers every chunk only it reached (chunk keys live in
 // links inside the dropped body); a purged large value's chunks stay unopenable from what the
 // device still yields, though their ciphertext may linger in freed storage
 #[test]
@@ -279,7 +279,7 @@ fn purged_large_value_unrecoverable() {
     assert!(!opens(&mut lp.peers[0]), "a purged chunk opened");
 }
 
-// spec/commits.md §5 (purge on replace: the writer covers what its edit replaced in that
+// spec/history.md §4 (purge on replace: the writer covers what its edit replaced in that
 // transaction): an erasing edit of a big record (compacted, or an ordinary commit) drops the
 // replaced body in the edit's transaction, and no local copy of the erased entry survives. The
 // cost is a snapshot of the record (notes/test-scale.md Scale, the cost the app chooses).
@@ -310,7 +310,7 @@ fn erasing_edit_drops_replaced_body_unrecoverable() {
     }
 }
 
-// spec/commits.md §5 Prompt, spec/crypto.md Nothing guessable, spec/crdt.md §5.6: an app
+// spec/history.md Prompt, spec/crypto.md Nothing guessable, spec/crdt.md §5.6: an app
 // map's key is user content; once its entry is removed and the creation purged, neither the
 // removal's body nor a later snapshot's tombstone keeps it, at the writer or a receiver
 #[test]
@@ -354,7 +354,7 @@ fn expired_late_part_unrecoverable() {
     let mut m = Mutation::new();
     m.set(t, &BRIEF, &s(&big(marker))).unwrap();
     m.set(t, &REG, &s("plain")).unwrap();
-    // one expiry per commit (spec/commits.md §6)
+    // one expiry per commit (spec/history.md §9)
     m.expires(t, &BRIEF, at).unwrap();
     m.expires(t, &REG, at).unwrap();
     let c = lp.peers[0].commit(m).unwrap().unwrap();
@@ -395,7 +395,7 @@ fn partless_commit_applies_as_its_header() {
     assert_eq!(lp.peers[1].engine.get_typed(&t, &BRIEF).unwrap(), None);
 }
 
-// spec/commits.md §5, spec/overview.md (Determinism): a commit, its thing's record and a purge
+// spec/history.md §8, spec/overview.md (Determinism): a commit, its thing's record and a purge
 // request naming its parts on a register, a list and a map (resetting nothing), in every order: the node
 // holds each aspect as its author does (the parts gone, what they replaced back), whether the parts
 // waited when the request came or not, and keeps no purged value.
@@ -469,7 +469,7 @@ fn purge_of_a_waiting_part_reads_alike() {
     assert!(reads.iter().all(|r| *r == reads[0]), "{reads:?}");
 }
 
-// spec/commits.md §5, spec/overview.md (Determinism): commit `c` writes `t` (reg, list) and `t2`;
+// spec/history.md §2, spec/overview.md (Determinism): commit `c` writes `t` (reg, list) and `t2`;
 // node 1 gets `c` as two copies (one without the list part, one of it alone, as blobs of two purge-by
 // classes would bring it), each applying at once. A purge request naming the reg part, in every
 // order: the node holds `t` as its author does. (A part waiting aside when its purge
@@ -535,7 +535,7 @@ fn part_on(pk: &osis_engine::local_peer::Package, t: Tid, a: &osis_base::Ak, emp
     b.encode()
 }
 
-// spec/commits.md §5: a part a held request purges, past its expiry when its commit's other part
+// spec/history.md §8: a part a held request purges, past its expiry when its commit's other part
 // comes, goes: nothing is left for a relay's empty slot to bring back.
 #[test]
 fn stripped_delta_goes_with_its_part_past_expiry() {
@@ -549,7 +549,7 @@ fn stripped_delta_goes_with_its_part_past_expiry() {
     m.expires(t, &REG, exp).unwrap();
     m.set(t, &LIST, &Value::List(vec![s("a")])).unwrap();
     m.set(y, &REG, &s("y")).unwrap();
-    // one expiry per commit (spec/commits.md §6)
+    // one expiry per commit (spec/history.md §9)
     m.expires(t, &LIST, exp).unwrap();
     m.expires(y, &REG, exp).unwrap();
     let c = lp.peers[0].commit(m).unwrap().unwrap();
@@ -572,7 +572,7 @@ fn stripped_delta_goes_with_its_part_past_expiry() {
     assert!(!recoverable(&mut lp.peers[1], b"SECRET-R5b"));
 }
 
-// spec/commits.md §4, §5, §6, spec/crdt.md §4.7: a commit past its expiry, every part of it (one
+// spec/commits.md §4, spec/history.md §9, spec/history.md §9, spec/crdt.md §4.7: a commit past its expiry, every part of it (one
 // expiry per commit), given with a true part and a relay's junk (a stripped slot) and without its
 // third part: nothing waits for it, so it applies at once, and the true part is gone: the older value reads, as at a
 // node that held the commit before T.
@@ -611,7 +611,7 @@ fn junk_beside_a_part_past_expiry_raises_no_flag() {
     assert_eq!(lp.peers[0].engine.state_bytes(&t, &ak("t:reg.0")).unwrap(), lp.peers[1].engine.state_bytes(&t, &ak("t:reg.0")).unwrap());
 }
 
-// spec/commits.md §4, §5: a purged part, a part past its expiry, an unchecked first copy of a slot and
+// spec/commits.md §4, spec/history.md §8: a purged part, a part past its expiry, an unchecked first copy of a slot and
 // a relay's empty slots (the bytes of a stripped one, no record behind them or one), in any order, T
 // passing and a restart anywhere among them: each true copy delivered again at the end, the node reads
 // alike, its commit applied, nothing of either value recoverable.
@@ -630,7 +630,7 @@ fn past_expiry_and_purge_alike_in_every_order_by_hand() {
     past_expiry_and_purge_alike(Cases::Every);
 }
 
-// As above, spec/commits.md §5 Own replaces: the request, the true register part, the brief part
+// As above, spec/history.md §6 Own replaces: the request, the true register part, the brief part
 // and the record before T, the rest after it: the register part's leftover is no whole replace
 // (its commit expires), live or loaded afresh (the end-of-history index check).
 #[test]
@@ -664,7 +664,7 @@ fn past_expiry_and_purge_alike(which: Cases) {
     m.set(t, &REG, &s("SECRET-R5c")).unwrap();
     m.set(t, &LIST, &Value::List(vec![s("a")])).unwrap();
     m.set(t2, &BRIEF, &s("BRIEF-R5c")).unwrap();
-    // one expiry per commit (spec/commits.md §6)
+    // one expiry per commit (spec/history.md §9)
     for (x, k) in [(t, &REG), (t, &LIST), (t2, &BRIEF)] {
         m.expires(x, k, exp).unwrap();
     }
@@ -766,12 +766,12 @@ fn past_expiry_and_purge_alike(which: Cases) {
     let out = outcomes.into_inner().unwrap();
     assert_eq!(out.len(), 1, "{out:#?}");
     let (only, _) = out.iter().next().unwrap();
-    // every part expires with the commit (spec/commits.md §6) and is gone (spec/crdt.md §4.7): the
+    // every part expires with the commit (spec/history.md §9) and is gone (spec/crdt.md §4.7): the
     // register reads the record's "new" it replaced, the list and brief nothing, as before `c`
     assert!(only.starts_with("gone true applied true pending [] stripped 0 reads Some(Str(\"new\")) None None"), "{only}");
 }
 
-// spec/commits.md §4, §5: a purged permanent delta reads alike whatever came first and whatever the
+// spec/commits.md §4, spec/history.md §8: a purged permanent delta reads alike whatever came first and whatever the
 // node syncs: its body, its header-only blob, the purge request (or the request's own header-only
 // blob with a snapshot listing its delta), a restart anywhere among them. Each ends with the commit
 // applied without its body, the purge named, nothing waiting, nothing of the value recoverable.
@@ -902,7 +902,7 @@ fn purged_page_away(lp: &mut LocalPeer, marker: &str) -> (Tid, osis_base::Commit
     (t, c, whole)
 }
 
-// spec/commits.md §5, spec/crdt.md §4.7: a waiting part a held request names goes at once while a
+// spec/history.md §8, spec/crdt.md §4.7: a waiting part a held request names goes at once while a
 // page of it is away (its bytes cannot be decoded), the pages it holds readable no more; its commit
 // then applies: the purged writes have no effect, so the node reads as the writer
 // that held and removed them (the older value back), and a snapshot by the writer or a copy
@@ -934,7 +934,7 @@ fn purged_with_a_page_away_goes_at_once() {
     }
 }
 
-// spec/commits.md §5 (Dropping a body), spec/crdt.md
+// spec/history.md §8 (Dropping a body), spec/crdt.md
 // §4.7: a snapshot stripped for one purged delta still carries the other values it copied; a second
 // request purging one of those replaces the leftover, and the old leftover row's bytes must go with
 // it (was: the row was overwritten unshredded, so the old page kept the value).
@@ -1046,10 +1046,10 @@ fn big_put(lp: &mut LocalPeer, i: usize, t: Tid, key: &str, val: &str, purge: Op
     lp.peers[i].commit(m).unwrap().unwrap()
 }
 
-// spec/commits.md §5 (Dropping a body), spec/crdt.md §4.7:
+// spec/history.md §8 (Dropping a body), spec/crdt.md §4.7:
 // a snapshot's leftover keeps the other values it copied and stays held through its purge's fall,
 // so a second request purging one of those strips it there too and leaves no copy behind.
-// spec/commits.md §5: the leftover indexes as an open rebuilding the index reads it.
+// spec/history.md §8: the leftover indexes as an open rebuilding the index reads it.
 #[test]
 fn fallen_snapshot_leftover_gone_for_a_later_purge() {
     let Fallen { mut lp, t, cy, my, .. } = fallen_snapshot_rig();
@@ -1068,7 +1068,7 @@ fn fallen_snapshot_leftover_gone_for_a_later_purge() {
     assert!(!recoverable(&mut lp.peers[1], my.as_bytes()), "the second purged value recovered from the fallen snapshot's leftover");
 }
 
-// spec/permissions.md §6 (A snapshot held as its leftover for carrying a purged write: counted
+// spec/history.md §8 (Falling: counted
 // never received while it lacks a write no longer gone), spec/sync-judgement.md §3 (Asked by ID): after the purge's fall node 1 wants the snapshot whole, though it holds the
 // leftover (sync asks for it); the whole copy node 0 holds replaces it, carrying the fallen
 // purge's value again, and then nothing is wanted. Fails with the leftover not counting short
@@ -1103,7 +1103,7 @@ fn into_entry(lp: &mut LocalPeer, t: Tid, key: &str, n: i64) -> osis_base::Commi
     put_op(lp, 0, t, &MAP, osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(s(key)), osis_crdt::PathSeg::Field(1)], op: osis_crdt::Op::Set(Value::Int(n)) })
 }
 
-// spec/crdt.md §4.7, §5.6, spec/commits.md §5: a purge of an entry's creation takes the entry from
+// spec/crdt.md §4.7, §5.6, spec/history.md §8: a purge of an entry's creation takes the entry from
 // the read on both nodes: a later edit into it stays held under its own copy of the key but reads as
 // at a node that never held the creation (no live record); purged too, nothing of the key is left
 #[test]
@@ -1171,7 +1171,7 @@ fn edit_into_expiring_entry_keeps_its_expiry() {
     }
 }
 
-// spec/crdt.md §4.7, §5.7, spec/commits.md §5: an undo of a text delete carries the chars as its
+// spec/crdt.md §4.7, §5.7, spec/history.md §8: an undo of a text delete carries the chars as its
 // own values (an undelete): a purge of the insert takes the elements' creations, so the text reads
 // as never inserted (an element without its creation shows no char) though the undelete's chars
 // stay held; a purge of the undo too takes them
@@ -1214,11 +1214,11 @@ fn undelete_chars_are_their_own_values() {
     }
 }
 
-// spec/commits.md §5 Prompt (undo never brings back what another party purged), spec/commits.md
-// §7 (undo revives nothing): a value is set, removed, and its set
+// spec/history.md Final (undo never brings back what another party purged), spec/history.md
+// §14 (undo revives nothing): a value is set, removed, and its set
 // purged; undoing the removal (the node's own recent commit) writes none of it back, here or at
 // the other node. Every write keeps history, so the undo is not refused for replacing unkept
-// content (spec/commits.md §7).
+// content (spec/history.md §14).
 #[test]
 fn undo_revives_no_purged_value() {
     let mut lp = net2();
@@ -1252,7 +1252,7 @@ fn undo_revives_no_purged_value() {
     }
 }
 
-// spec/commits.md §5 (Edits, not values; who may purge it):
+// spec/history.md §8 (Edits, not values), §2 (who may purge it):
 // 1 writes message `e`; 0 (the mint admin) reacts to `e` and posts message `m2` in one delta `d`, then
 // edits `m2` in `c`. 1, `e`'s author, purges `e`. Only `e`'s writes go: `d` and `c` are 0's edits,
 // which 1 has no right to purge; `d`'s reaction stays held but goes from the read with `e`'s
@@ -1322,7 +1322,7 @@ fn reaction_goes_with_its_expiring_message() {
     assert_eq!(lp.peers[0].engine.get_at(&t, &k, &[PathSeg::Key(s("m2"))]).unwrap(), Some(item("M2-MARK", 9)), "m2 and its edit kept");
 }
 
-// spec/commits.md §7 (undo expiry): 0 removes an expiring entry and a lasting
+// spec/history.md §14 (undo expiry): 0 removes an expiring entry and a lasting
 // one in one write. Its undo would write both back in one commit with one expiry: refused, so the
 // lasting entry never takes the other's. Past the expiring entry's T nothing of it is written
 // back and the undo restores the lasting entry, which stays.
@@ -1359,7 +1359,7 @@ fn undo_copying_two_expiries_waits() {
     assert_eq!(lp.peers[0].engine.get_at(&t, &k, &[PathSeg::Key(s("kept"))]).unwrap(), Some(item("v", 1)));
 }
 
-// spec/commits.md §5 Purge (a snapshot has no values of its own: a request naming it takes nothing
+// spec/history.md §8 Purge (a snapshot has no values of its own: a request naming it takes nothing
 // of it; every body carrying a purged value is held as its leftover whatever the order): a message,
 // a snapshot carrying it, a later message and snapshot, and an aspect-wide request by their author,
 // in every arrival order (the snapshots whole or as bare headers that a copy fills in later): the
@@ -1439,7 +1439,7 @@ fn record_of(lp: &mut LocalPeer, t: Tid) -> Vec<osis_engine::local_peer::Package
     on.iter().map(|c| e.package(c).unwrap().unwrap()).collect()
 }
 
-// spec/commits.md §4 (Unjudgeable; Pending storage), §5 (Purge): a commit pending for its `ts`,
+// spec/commits.md §4 (Unjudgeable; Pending storage), spec/history.md §8 (Purge): a commit pending for its `ts`,
 // one part on a thing whose record is away, and a purge request naming that part (pending too):
 // the part waits in the pending copy while the record is away. With the record it is judged:
 // purged, or read as written when no request names it.
@@ -1485,7 +1485,7 @@ fn pending_part_awaiting_its_record_is_judged_with_it() {
     }
 }
 
-// spec/commits.md §4 (Unjudgeable), §5: an applied commit with a purged part, a part waiting for its
+// spec/commits.md §4 (Unjudgeable), spec/history.md §12: an applied commit with a purged part, a part waiting for its
 // pages and a part on a thing whose record is away: a copy of it holds nothing the node needs (the
 // parts that wait are in its pending copy), so node-sync forgets it (`spent_copy`).
 #[test]
@@ -1518,7 +1518,7 @@ fn copy_of_a_purged_part_beside_an_unjudgeable_one_is_spent() {
     assert!(!recoverable(&mut lp.peers[1], b"SECRET-C7d2"));
 }
 
-// spec/commits.md §5 (A waiting part past its expiry: goes at T, counts as never received), §4 (Examined
+// spec/history.md §9 (A waiting part past its expiry: goes at T, counts as never received), spec/commits.md §4 (Examined
 // again: the clock reaching its expiry): commit `c` overwrites `t`'s register, pending for its `ts`, its
 // expiry T past that `ts`. Past T, ticked at T or not, the node examines it again: the part went at
 // T, so the register reads its older value, as at a node that applied it before T (spec/crdt.md
@@ -1554,7 +1554,7 @@ fn part_pending_for_its_ts_goes_at_its_expiry_ticked_or_not() {
     assert_eq!(seen[0], seen[1], "ticked at T or not");
 }
 
-// spec/commits.md §5 (Purge), spec/crdt.md §4.7 (Gone writes): a compaction snapshot carrying a write's
+// spec/history.md §8 (Purge), spec/crdt.md §4.7 (Gone writes): a compaction snapshot carrying a write's
 // value, pending for its `ts`, the write purged before it comes or while it waits: held without the
 // purged write while it waits, and joined so once it applies: the record's value it replaced reads.
 #[test]

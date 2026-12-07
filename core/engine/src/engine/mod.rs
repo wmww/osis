@@ -82,7 +82,7 @@ pub enum Hold {
     /// (`Meta::body_gone`). `own_live`: none of its own writes gone (a snapshot, which has none,
     /// always while unexpired), held so only for the copies it lost; such a leftover is a body
     /// like a whole one for keep bounds, covering and a purge naming it. Else its own writes are
-    /// gone and it is held for the copies it carries (`Meta::own_gone`; spec/commits.md §5
+    /// gone and it is held for the copies it carries (`Meta::own_gone`; spec/history.md §8
     /// Dropping a body). `whole` as for `Body`, judged on the leftover (which keeps every reset).
     Leftover { whole: bool, own_live: bool },
     /// Every delta of it dropped (as covered, expired or purged), with what it keeps.
@@ -121,7 +121,7 @@ pub enum DropFor {
     Destroyed,
 }
 
-/// What a dropped part keeps in its commit record (spec/commits.md §5).
+/// What a dropped part keeps in its commit record (spec/history.md §1).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Dropped {
     /// The held valid snapshots that covered its body when it dropped (a forgotten one carries
@@ -133,7 +133,7 @@ pub struct Dropped {
     /// A part dropped as covered: the wall ms from which a right holder may delete its body at
     /// peers, `MAX_DRIFT` past its keep-at-least bound when it had one (0: at once). A local drop
     /// follows this node's clock alone; a delete at peers waits for every node's clock to agree
-    /// (spec/commits.md §5 Keep bounds).
+    /// (spec/history.md §4 Keep bounds).
     pub peer_delete_from: u64,
     /// Its `rotation_role` and `overreach` notes when it dropped: judgments the
     /// body made, kept so re-judging the part (and a rebuild) needs no body.
@@ -305,7 +305,7 @@ pub struct AspectView {
     pub ak: Ak,
     pub lo: u64,
     pub hi: u64,
-    /// The fire it claims to replace (spec/commits.md §5 Signals).
+    /// The fire it claims to replace (spec/history.md §7 Signals).
     pub replaces: Option<CommitId>,
     /// That fire's floor as its writer read it (`osis_commit::AspectEntry::original_floor`).
     pub original_floor: u64,
@@ -514,7 +514,7 @@ indexes! {
     /// (`ts`, version). Forged claims are other actors' and are never read (`edits`).
     pub versions: JSetMap<(Tid, Ak, CommitId, Tid), (Ts, CommitId)>,
     /// Compaction snapshots held per aspect, with their frontiers and `Absorbed`: the bodies
-    /// carrying a write besides its own (spec/commits.md §5).
+    /// carrying a write besides its own (spec/history.md §5).
     pub snapshots: JMap<(Tid, Ak), Vec<HeldSnapshot>>,
     /// Per coverer, the commits with a dropped part naming it (`Dropped::covered_by`;
     /// derived, as `Core::put_meta` keeps it): what a coverer forgotten hands its own covers
@@ -536,7 +536,7 @@ indexes! {
     /// Per (thing, aspect, author) the held parts of plain commits of a coverable aspect (`retention::snapshot::own_aspect`): what an own replace may cover, without
     /// walking the aspect (derived, as `Core::put_meta` keeps it).
     pub own_held: JSetMap<(Tid, Ak, Tid), (Ts, CommitId)>,
-    /// `own_held`'s subset of whole replaces (spec/commits.md §5 Own replaces), any validity:
+    /// `own_held`'s subset of whole replaces (spec/history.md §6 Own replaces), any validity:
     /// the candidates that may cover an older commit of the author.
     pub own_replaces: JSetMap<(Tid, Ak, Tid), (Ts, CommitId)>,
     /// Held commits per thing they hold a delta of (re-judging a thing's deltas).
@@ -545,7 +545,7 @@ indexes! {
     /// again as role inputs move (`apply::paths::refresh`).
     pub paths_unknown: JSet<CommitId>,
     /// Held commits carrying a purge request, per thing they have a delta on (a request has one
-    /// on each thing it names, spec/commits.md §5): what finds a thing's requests
+    /// on each thing it names, spec/history.md §8): what finds a thing's requests
     /// (`retention::destroy`) without reading its other commits.
     pub purges_on: JSetMap<Tid, CommitId>,
     /// Held commits per (purge author, signer), where those differ: each such thing is needed
@@ -657,7 +657,7 @@ indexes! {
     /// `leave_from`'s timers by due wall ms (derived).
     pub leave_due: JSetMap<u64, (Tid, Ak)>,
     /// What each held `retention^.0` delta of a thing reading as a setting says, in key order,
-    /// valid or not (spec/commits.md §5 The setting; `validity::setting_now` reads the current one).
+    /// valid or not (spec/history.md §3 The setting; `validity::setting_now` reads the current one).
     pub retention: JMap<Tid, Vec<(Point, Arc<osis_schema::core_types::RetentionSetting>)>>,
     /// Parts writing beyond what their commit alone allows them, judged from the part and its
     /// header: `secrets.0` and `keys.0` parts of role commits beyond their grantees' boxes (a
@@ -733,7 +733,7 @@ indexes! {
     /// (`Engine::owe_unwritable_held`) and makes every owed re-snapshot due (`purge::load_owed`).
     pub cover_waits: JSetMap<Tid, Tid>,
     /// Aspects this node owes a re-snapshot after purge requests dropped something here, with the
-    /// named bodies it had applied (spec/commits.md §5 Purge, `purge::owe_resnapshot`): written in
+    /// named bodies it had applied (spec/history.md §8 Purge, `purge::owe_resnapshot`): written in
     /// the purge's transaction (`records::RESNAPSHOTS_OWED`), gone once the snapshot is written or
     /// no longer owed (`Engine::purge_resnapshots`).
     pub resnapshots_owed: JNested<Tid, Ak, BTreeSet<CommitId>>,
@@ -2853,7 +2853,7 @@ fn end_flows<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
 /// setting waits and covers; then destructions and what nothing held needs any more.
 fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     // a body judged invalid goes at the end of the transaction that judged it
-    // (spec/permissions.md §6), after this node's addenda vouched for what they list;
+    // (spec/history.md §2), after this node's addenda vouched for what they list;
     // a memory transaction drops memory parts only (`drop_invalid`)
     if !tx.core.drop_due.is_empty() {
         r = then(r, || crate::retention::drop_invalid(tx));
@@ -3870,7 +3870,7 @@ mod tests {
     use osis_base::{Ak, Role, Tid, Value, Time};
     use std::collections::BTreeSet;
 
-    // spec/commits.md §5 (Dropping a body): what each part state answers. One state per part, so
+    // spec/history.md §8 (Dropping a body): what each part state answers. One state per part, so
     // no part is both held and dropped or missing, and only a held one is a whole replace.
     #[test]
     fn each_part_state_answers_alone() {
@@ -4005,7 +4005,7 @@ mod tests {
         assert!(lp.peers[2].engine.core.ix.pending.is_empty());
     }
 
-    // spec/commits.md §4, §5: the same for compaction, purge-on-replace covers and expiry by `tick`,
+    // spec/commits.md §4, spec/history.md §5: the same for compaction, purge-on-replace covers and expiry by `tick`,
     // and a commit received a part at a time.
     #[test]
     fn failed_transaction_restores_indexes_retention() {

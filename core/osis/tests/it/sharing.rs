@@ -156,7 +156,7 @@ fn leave_ends_only_own_ways_and_refuses_before_writing() {
     assert_eq!(alice.links_of(t).unwrap().len(), 1, "a leave ends no link");
 }
 
-// spec/permissions.md §6 (a node does not sign a purge request): a purge request that would drop
+// spec/history.md §8 (a node does not sign a purge request): a purge request that would drop
 // none of the held deltas it names is refused `Permission { needs: Admin }` (admins may always
 // purge; a writer it refuses holds write), nothing written; under the default
 // (admins only) a writer purges none, not even its own; one written `author_or_admin` it purges.

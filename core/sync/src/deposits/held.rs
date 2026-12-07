@@ -272,7 +272,7 @@ fn evidence_under(engine: &mut Engine, store: &Store, s: &Unit, ev: &osis_engine
 /// peer left, under a read S) unless it was `taken` before. One refused (applying invalid, or
 /// with a part waiting) is opened again only when what its rolled-back ingest read
 /// moves (`judge`'s `Effects` key, `memo::Undoable`), never for the ingest's own undone writes.
-/// One taken whose commit went since (forgotten as nothing held needs it, spec/commits.md §5) is
+/// One taken whose commit went since (forgotten as nothing held needs it, spec/history.md §12) is
 /// parked as any entry of a read S (`store::Follow`): opening it again here would take what
 /// retention lets go at every settle round, never settling.
 fn deposit_commit(engine: &mut Engine, store: &Store, taken: &mut BTreeSet<Key>, s: &Unit, e: &Entry) -> Result<Option<CommitId>> {

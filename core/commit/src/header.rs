@@ -126,9 +126,9 @@ pub struct AspectEntry {
     pub purge_by: PurgeBy,
     /// The delta hash of the part's delta.
     pub hash: [u8; 32],
-    /// The fire this delta claims to replace (a durable signal's, spec/commits.md §5 Signals).
+    /// The fire this delta claims to replace (a durable signal's, spec/history.md §7 Signals).
     pub replaces: Option<CommitId>,
-    /// The floor of that fire as its writer read it (spec/commits.md §5 Signals): a node whose
+    /// The floor of that fire as its writer read it (spec/history.md §7 Signals): a node whose
     /// own floor on the thing is above it lists the delta nowhere. 0 without `replaces`.
     pub original_floor: u64,
 }
@@ -138,12 +138,12 @@ pub struct AspectEntry {
 pub enum PurgeItem {
     /// The delta on that aspect of the commit stamped `ts` whose own writes are `src`'s (its session,
     /// or a commit-form commit's ID): one commit per stamp and source on an aspect, so it names
-    /// that commit's delta where its header is not held too (spec/commits.md §5 Purge).
+    /// that commit's delta where its header is not held too (spec/history.md §8 Purge).
     Commit { tid: Tid, ak: Ak, ts: Ts, src: osis_crdt::Source },
     /// Every delta on that aspect of every commit with a smaller `ts`.
     Aspect { tid: Tid, ak: Ak },
     /// Every delta on that aspect of every commit with a smaller `ts` whose purge author is
-    /// `author` (spec/permissions.md §6).
+    /// `author` (spec/history.md §2).
     Author { tid: Tid, ak: Ak, author: Tid },
 }
 
@@ -184,7 +184,7 @@ impl Header {
         out
     }
 
-    /// Its one purge author (spec/permissions.md §6), in the clear in either form: a member of
+    /// Its one purge author (spec/history.md §2), in the clear in either form: a member of
     /// the path it states for every thing it writes.
     pub fn purge_author(&self) -> Tid {
         self.path.purge_author(self.signer)
@@ -204,7 +204,7 @@ impl Header {
         matches!(self.path, Paths::Split(_))
     }
 
-    /// The things a request destroying a thing names (`[tid, created.0]`, spec/commits.md §5
+    /// The things a request destroying a thing names (`[tid, created.0]`, spec/history.md §11
     /// Destruction): a header-only copy of a split commit carries their path keys.
     pub fn destroyed(&self) -> impl Iterator<Item = &Tid> {
         self.purge.iter().filter(|p| matches!(p, PurgeItem::Aspect { ak, .. } if ak.as_str() == crate::retention::CREATED)).map(|p| p.tid())
@@ -277,7 +277,7 @@ pub struct Header {
     pub kind: Kind,
     pub ts: Ts,
     pub form: Form,
-    /// The commit's expiry T, wall ms (spec/commits.md §6): every delta of it expires then.
+    /// The commit's expiry T, wall ms (spec/history.md §9): every delta of it expires then.
     pub expires: Option<u64>,
     pub aspects: Vec<AspectEntry>,
     pub purge: Vec<PurgeItem>,

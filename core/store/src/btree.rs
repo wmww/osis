@@ -701,7 +701,7 @@ mod tests {
         assert!(!u.shredded.is_empty() && u.shredded.len() <= 2 * (depth + 2));
     }
 
-    // spec/commits.md §5: a removed key leaves no copy in the interior path.
+    // spec/history.md §1: a removed key leaves no copy in the interior path.
     #[test]
     fn removed_key_leaves_no_separator() {
         let mut u = Mem { max: 256, ..Mem::default() };

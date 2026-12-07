@@ -28,7 +28,7 @@ pub(crate) enum Cut {
 /// Chain material a verifier needs (spec/permissions.md §4): parts of commits to copy, commits
 /// to copy as headers alone (the requests destroying things whose records go), the held
 /// mintings of things whose records go (each with those things: a header-only copy of each is
-/// judged by its standing, spec/commits.md §5), and raw creation records (a record blob's),
+/// judged by its standing, spec/history.md §11), and raw creation records (a record blob's),
 /// which outlive the commits that minted them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Certs {
@@ -304,7 +304,7 @@ impl Engine {
         // the destroyed things the unit's closure needs told destroyed: on an authority path into it,
         // or listed or referenced there; their records and frozen permission history, which no
         // body under the unit carries once their destruction dropped their own (spec/permissions.md
-        // §4, spec/commits.md §5 Destruction)
+        // §4, spec/history.md §11 Destruction)
         let needed = self.destroyed_upstream(ev, g);
         for e in needed {
             out.records.insert(e);
@@ -355,8 +355,8 @@ impl Engine {
         }
     }
 
-    /// The destroyed actors held here on an authority path into `g`'s sync unit (spec/commits.md
-    /// §5 Destruction): named mint admin or holder on a live thing of the unit, or on such a
+    /// The destroyed actors held here on an authority path into `g`'s sync unit (spec/history.md
+    /// §11 Destruction): named mint admin or holder on a live thing of the unit, or on such a
     /// destroyed actor. A walk of the destroyed things held (`Indexes::destroyed`), never of every
     /// holder.
     pub fn destroyed_upstream(&self, ev: &Ev, g: &Tid) -> BTreeSet<Tid> {
@@ -375,7 +375,7 @@ impl Engine {
         }
     }
 
-    /// What goes with `t`'s record, added to `out` (spec/commits.md §5, A thing's mintings travel
+    /// What goes with `t`'s record, added to `out` (spec/history.md §11, A thing's mintings travel
     /// with its record; `close_records` adds it for every thing whose record goes): each held
     /// minting of `t` (`out.mintings`: sync judges each header-only copy by its standing, logging
     /// the witness, `witness`) and, destroyed, each held request destroying it as a header alone.

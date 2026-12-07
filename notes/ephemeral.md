@@ -14,9 +14,9 @@ Ephemeral data has the same semantics as durable data, just held in memory, with
 
 ## What follows from memory
 - **Spent commits are forgotten whole, header included** (spec/sync-compaction.md §2): memory is bounded by the caps, never by the number of writes made. Durable forgets a commit only once a held cover covers every part of it, so a holder would otherwise keep a header for every write of an author that stopped or restarted before any cover came. So a copy of a forgotten commit arriving again applies and goes again, as one never received, and a forgotten commit is unknown to `revert`.
-- **An invalid memory part drops as a durable one** (spec/permissions.md §6), its commit kept known with no body until node-sync knows no entry of it, so valid again it is fetched. It costs no cap: a held invalid part would let a reader fill a holder's cap until restart.
+- **An invalid memory part drops as a durable one** (spec/history.md §2), its commit kept known with no body until node-sync knows no entry of it, so valid again it is fetched. It costs no cap: a held invalid part would let a reader fill a holder's cap until restart.
 - **Own bodies under own covers, replaced ones too** (Memory commits, Covered drop rule): durable keeps only its own live deltas so (notes/engine-retention-covers.md Own live bodies); memory keeps every own body, since a fallen memory snapshot leaves no record of what it covered to fetch back, and what brings covered writes back after the fall (Convergence) relies on each author still holding its own. Not a body under purge on replace: its author drops it under the replacer's cover as every holder does.
-- **Purge-by `writer`**: any writer compacts, and the right to drop a body under a snapshot is the purge right (spec/permissions.md §6), so every ephemeral delta is purgeable by `writer`; the schema declares none. What history keeps is the thing's setting, as for durable aspects; kept history lasts while held.
+- **Purge-by `writer`**: any writer compacts, and the right to drop a body under a snapshot is the purge right (spec/history.md §2), so every ephemeral delta is purgeable by `writer`; the schema declares none. What history keeps is the thing's setting, as for durable aspects; kept history lasts while held.
 - **Presence per connection**: a restarted peer lost its entries, so presence is learned anew from each join's listing of live memory entries. Per connection rather than per peer run is not forced: issues/eph-parity.md.
 - **Lowerings, rotations and addenda** name ephemeral commits as durable ones (spec/permissions.md §5.1, §5.2): a lowering invalidates only the lowered node's ephemeral commits its author had not received, so one stamped after its author restarted invalidates them all.
 
@@ -44,7 +44,7 @@ Ephemeral data has the same semantics as durable data, just held in memory, with
 - Local ephemeral memory is the app's; no cap.
 
 ## Undo
-- One mechanism with durable undo (notes/api.md Commits): an ephemeral commit is reverted by an ephemeral undo commit whose inverse comes from kept history held in memory. Without a `keep` entry for the aspect no undo there works (`NotUndoable{NotKept}`); with one, bodies stay held to their bound (the cover drop waits for `part_keep`, spec/commits.md §5 Kept while live); an ephemeral commit forgotten here is unknown and revert is `Invalid`.
+- One mechanism with durable undo (notes/api.md Commits): an ephemeral commit is reverted by an ephemeral undo commit whose inverse comes from kept history held in memory. Without a `keep` entry for the aspect no undo there works (`NotUndoable{NotKept}`); with one, bodies stay held to their bound (the cover drop waits for `part_keep`, spec/history.md §3 Kept while live); an ephemeral commit forgotten here is unknown and revert is `Invalid`.
 - A copied expiring value is written back under the expiring session; copying back values of different expiries is `Clash` (`undo::copy_expiry`). An undo copies back no expired content.
 
 ## Synced ephemeral data
@@ -95,7 +95,7 @@ Ordinary (spec/sync-judgement.md §2): a holder bridging two peers carries ephem
   - Relays are not delayed, so every bridging holder logs a duplicate.
 
 ## Expiry
-- Expiry is death by timer (spec/crdt.md §4.8): the values die at T and the body follows, whatever the deltas' keep bounds. "Keep at least until T" is a retention bound (spec/commits.md §5), a different thing.
+- Expiry is death by timer (spec/crdt.md §4.8): the values die at T and the body follows, whatever the deltas' keep bounds. "Keep at least until T" is a retention bound (spec/history.md §9), a different thing.
 - Core expiry is the hard upper bound every store enforces unattended (disappearing messages: read-based timers are app writes). A node keeping S unread learns which entries expire and when (notes/unreadable-data.md). Not provided: minimum retention enforced at a node keeping S unread (legal hold): it deletes whatever a delete key tells it to.
 - **Ephemeral expiry is durable expiry** (spec/crdt.md §4.7): at T every write of an ephemeral delta is gone, the body drops and its commit is forgotten; a node that missed the delta reads the same. Nothing is held per expired commit, element or entry (`scale::expired_list_elements_charge_near_nothing`).
 - **Expiry never waits for a Tick** (durable too): a Tick comes late (a throttled wake, a suspended process), so the osis handle runs `expire_due` before every call and every sync step. Pushed change events still wait for the Tick or the next call. Tests reading through the engine call `expire_due` first.

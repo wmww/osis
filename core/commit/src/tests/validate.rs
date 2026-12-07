@@ -1,4 +1,4 @@
-//! Header validation and retention (spec/wire.md §4, spec/commits.md §2, §5, §6).
+//! Header validation and retention (spec/wire.md §4, spec/commits.md §2, spec/history.md §3, spec/history.md §9).
 
 use crate::tests::{sample_header, t, ts};
 use crate::retention::purge_keep_until;
@@ -106,7 +106,7 @@ pub(crate) fn role_header(ak: &str) -> Header {
     h
 }
 
-// spec/commits.md §2, §5: role commits carry no expires, keep fixed retention, may touch secrets.0 and keys.0 of several things; a frontier only on role
+// spec/commits.md §2, spec/history.md §9: role commits carry no expires, keep fixed retention, may touch secrets.0 and keys.0 of several things; a frontier only on role
 // commits; roles.0 is never compaction-snapshotted.
 // spec/commits.md §2 (role commit no expires); spec/commits.md §3 (commit form kinds): a role
 // commit in session form is bad input.
@@ -153,7 +153,7 @@ fn validate_role_commit() {
     assert!(y.validate().is_ok());
 }
 
-// spec/commits.md §6 (one per commit): an expiring commit carries no fixed-retention aspect;
+// spec/history.md §9 (one per commit): an expiring commit carries no fixed-retention aspect;
 // `retention^.0` has ordinary retention, so one may expire.
 #[test]
 fn validate_commit_expiry() {
@@ -175,7 +175,7 @@ fn validate_commit_expiry() {
             x.validate().unwrap();
         }
     }
-    // a minting is purgeable by admins alone (spec/commits.md §5 Destruction)
+    // a minting is purgeable by admins alone (spec/history.md §11 Destruction)
     for by in [PurgeBy::AuthorOrAdmin, PurgeBy::Writer] {
         let mut y = h.clone();
         y.aspects[0].ak = Ak::new("created.0").unwrap();
@@ -184,9 +184,9 @@ fn validate_commit_expiry() {
     }
 }
 
-// spec/commits.md §5, §6: expires after ts; purge never names role-class deltas; a purge request
+// spec/history.md §8, §9: expires after ts; purge never names role-class deltas; a purge request
 // beside an expiry is valid, its floor ending there.
-// spec/commits.md §5 (purge not role-class)
+// spec/history.md §8 (purge not role-class)
 #[test]
 fn validate_expiry_purge_retention() {
     let h = sample_header();
@@ -205,7 +205,7 @@ fn validate_expiry_purge_retention() {
     assert!(invalid(&x).to_string().contains("role-class"));
 }
 
-// spec/wire.md §4 (a purge item on `created.0` by commit or by author), spec/commits.md §5
+// spec/wire.md §4 (a purge item on `created.0` by commit or by author), spec/history.md §11
 // (Destruction: an item on `created.0` names every minting): only the whole-aspect item is valid
 // there; by commit or by author is bad input.
 #[test]
@@ -246,7 +246,7 @@ fn purge_by_encoding() {
     }
 }
 
-// spec/commits.md §5: fixed tables, write defaults (untyped: admin, no expiry), `nobody`
+// spec/history.md §2: fixed tables, write defaults (untyped: admin, no expiry), `nobody`
 // refused, snapshot purge-by.
 #[test]
 fn purge_by_rules() {

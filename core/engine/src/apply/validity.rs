@@ -885,7 +885,7 @@ pub(super) fn grantee_boxes_only(actor: &Tid, f: &Fragment, granted: &BTreeMap<(
     true
 }
 
-/// Notes the held `retention^.0` bodies among `parts` (spec/commits.md §5 The setting), each read
+/// Notes the held `retention^.0` bodies among `parts` (spec/history.md §3 The setting), each read
 /// alone: one not reading as a setting is none. Each is ordered by the setting write it carries:
 /// a delta by its own key, a snapshot by its newest write's stamp, so the last is the one whose
 /// write the state holds; what rests on the thing's current setting is judged again
@@ -915,7 +915,7 @@ pub(crate) fn note_settings(core: &mut Core, h: &Header, id: &CommitId, parts: &
 }
 
 /// A `retention^.0` part of commit `id` on `t` no longer held (dropped, forgotten, unindexed):
-/// a setting not held is in force nowhere (spec/commits.md §5 In force).
+/// a setting not held is in force nowhere (spec/history.md §3 Current setting).
 pub(crate) fn forget_setting(core: &mut Core, t: &Tid, id: &CommitId) {
     let Some(mut settings) = core.ix.retention.get(t).cloned() else { return };
     settings.retain(|x| x.0.commit != *id);
@@ -928,7 +928,7 @@ pub(crate) fn forget_setting(core: &mut Core, t: &Tid, id: &CommitId) {
 }
 
 /// `t`'s held valid settings moved (one held, dropped, purged or turning valid or invalid), so
-/// its current setting may have (spec/commits.md §5 In force): what its history judges is judged
+/// its current setting may have (spec/history.md §3 Current setting): what its history judges is judged
 /// again (`retention::settings_changed`).
 pub(crate) fn setting_moved(core: &mut Core, t: &Tid) {
     core.settings_due.insert(*t);
@@ -972,7 +972,7 @@ pub(crate) fn retain_default(core: &Core, tid: &Tid) -> bool {
 }
 
 /// The valid `retention^.0` bodies held on `tid`, ordered by the setting write each carries (a
-/// snapshot's by its own: `note_settings`); the last is the current setting (spec/commits.md §5
+/// snapshot's by its own: `note_settings`); the last is the current setting (spec/history.md §3
 /// In force; `retention::history`).
 /// Judged by the parts' validity flags (`Meta::valid`, set by every re-judge), from the views
 /// alone: no header is decoded.
@@ -982,7 +982,7 @@ pub(crate) fn settings(core: &Core, tid: &Tid) -> Arc<Settings> {
     Arc::new(all.iter().filter(|x| valid(&x.0)).cloned().collect())
 }
 
-/// The current setting of `tid`: the newest held valid one (spec/commits.md §5 In force), what
+/// The current setting of `tid`: the newest held valid one (spec/history.md §3 Current setting), what
 /// history keeps and what this node writes under (the writer fills expiry and refuses a replace
 /// by it).
 pub(crate) fn setting_now(core: &Core, tid: &Tid) -> Option<Arc<ct::RetentionSetting>> {
@@ -1427,7 +1427,7 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
                     let k = (*tid, ak.clone());
                     // a snapshot turned invalid gives nothing (its writer no longer vouches for it,
                     // spec/permissions.md §5.2): parts dropped under its cover alone are missing again
-                    // (an own replace likewise, spec/commits.md §5 Own replaces)
+                    // (an own replace likewise, spec/history.md §6 Own replaces)
                     let snaps = fell.get(&k).into_iter().flatten().any(|(c, _)| tx.core.ix.commits.get(c).is_some_and(|m| m.view.kind.is_compaction() || (0..m.parts()).any(|ai| m.whole(ai))));
                     let _s = osis_base::costs::span("rejudge: rebuild");
                     if snaps {
@@ -1439,7 +1439,7 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
                 })?;
             }
             // a request's right rests on its signers' roles as a write's validity does
-            // (spec/permissions.md §6): the requests among the commits re-judged
+            // (spec/history.md §2): the requests among the commits re-judged
             for (tid, ak) in crate::retention::purged_aspects(tx, &things, authored.iter().chain(&whole))? {
                 crate::retention::rejudge_purges(tx, &tid, &ak, &mut flipped)?;
             }

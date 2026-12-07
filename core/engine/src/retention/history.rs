@@ -1,4 +1,4 @@
-//! The one door to a body's history (spec/commits.md §5 The setting, History): what history keeps
+//! The one door to a body's history (spec/history.md §3 The setting, History): what history keeps
 //! of a replaced body of an aspect of a thing, and until when. Every reader of a body's history
 //! asks here: keep bounds and when a body was replaced (`bounds`), listing, undo, purge on
 //! replace (`replace`), memory compaction, permanence, and node-sync's kept bodies (through
@@ -63,7 +63,7 @@ pub(crate) fn of(core: &Core, tid: &Tid, ak: &Ak) -> Kept {
     Kept { opt, floor: osis_commit::retention::joined_floor(&held, Some(ak)), ..Kept::default() }
 }
 
-/// Whether delta `a` of `h` is permanent (spec/commits.md §5): durable, no expiry, an aspect with
+/// Whether delta `a` of `h` is permanent (spec/history.md §8): durable, no expiry, an aspect with
 /// no fixed retention, and a body of it replaced now would never leave history. It leaves by
 /// purge request, and leaves its header behind for good.
 pub(crate) fn permanent(core: &Core, h: &osis_commit::Header, a: &osis_commit::AspectEntry) -> bool {
@@ -95,8 +95,8 @@ impl Kept {
         }
     }
 
-    /// Until when a live body of the aspect written at `ts` `written` is kept (spec/commits.md
-    /// §5 Kept while live; 0: not kept, so a cover drops it at once): while a replacement of it
+    /// Until when a live body of the aspect written at `ts` `written` is kept (spec/history.md
+    /// §3 Kept while live; 0: not kept, so a cover drops it at once): while a replacement of it
     /// would be kept. For good for role-class bodies.
     pub(crate) fn live_until(&self, written: Ts) -> u64 {
         if self.role {

@@ -1,5 +1,5 @@
 //! Expiry takes a commit's own writes, as if never held (spec/crdt.md §4.7, §5.6, §5.7 Live,
-//! spec/commits.md §5 Expiry): an entry or element shows while its creation lives, others' writes
+//! spec/history.md §9 Expiry): an entry or element shows while its creation lives, others' writes
 //! inside it only with it, and what an expired write replaced shows again.
 
 use crate::common;
@@ -228,7 +228,7 @@ fn run(h: &Holder, e1: Option<u64>, c2: Option<Option<u64>>) {
     }
 }
 
-// spec/crdt.md §4.7, §5.6, §5.7 Live, spec/commits.md §5 Expiry: commit 1 creates an entry (a map
+// spec/crdt.md §4.7, §5.6, §5.7 Live, spec/history.md §9 Expiry: commit 1 creates an entry (a map
 // entry or list element holding text, or a record) and commit 2 writes inside it. At each one's
 // expiry its own writes go as if never held: past commit 1's expiry the entry goes, commit 2's
 // writes inside it with it (a plain text's chars of commit 2, elements of their own, stay); past

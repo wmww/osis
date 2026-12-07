@@ -1,4 +1,4 @@
-//! Own replaces (spec/commits.md §5 Own replaces, Forgetting): what a node judges covered and
+//! Own replaces (spec/history.md §6 Own replaces, Forgetting): what a node judges covered and
 //! what it keeps of what it forgot.
 
 use osis_engine::local_peer::LocalPeer;
@@ -36,7 +36,7 @@ fn replaces(lp: &mut LocalPeer, t: Tid, a: &Ak, vs: std::ops::Range<i64>) -> Vec
     .collect()
 }
 
-// spec/commits.md §5 Own replaces: a part not fetched yet is not established as covered,
+// spec/history.md §6 Own replaces: a part not fetched yet is not established as covered,
 // whatever the replaces wrote (it may be a set add or map put); once it arrives the join
 // decides, and once dropped it is covered.
 #[test]
@@ -71,7 +71,7 @@ fn missing_part_is_not_established() {
     assert_eq!(e1.covered(&qs[1], &c, &t, &a).unwrap(), Some(true), "dropped: covered");
 }
 
-// spec/commits.md §5 Own replaces: which own replaces cover a commit depends on what is held,
+// spec/history.md §6 Own replaces: which own replaces cover a commit depends on what is held,
 // never on how many newer commits of the author came after (any later whole replace counts).
 #[test]
 fn every_later_own_replace_covers() {
@@ -88,7 +88,7 @@ fn every_later_own_replace_covers() {
     assert_eq!(e.covered(&last, &qs[3], &t, &a).unwrap(), Some(false));
 }
 
-// spec/commits.md §5 Own replaces: a whole replace carries no expiry, so the author's later
+// spec/history.md §6 Own replaces: a whole replace carries no expiry, so the author's later
 // register writes expiring with C cover nothing, as applied or loaded afresh (the end-of-history
 // index check reads every part's `whole` again).
 #[test]
@@ -110,7 +110,7 @@ fn expiring_writes_are_no_own_replaces() {
     assert!(e.covered_drops(&cs[0]).unwrap().is_empty());
 }
 
-// spec/commits.md §5 Own replaces: the author's later expiring writes are no own replaces, so
+// spec/history.md §6 Own replaces: the author's later expiring writes are no own replaces, so
 // they never stand in for its durable ones: two durable whole replaces still cover C with two
 // expiring writes after them, as applied and loaded afresh.
 #[test]
@@ -136,7 +136,7 @@ fn expiring_writes_hide_no_own_replace() {
     }
 }
 
-// spec/commits.md §5 Forgetting, §7: what a forgotten durable commit stands for (`ix.forgotten`,
+// spec/history.md §12 Forgetting, §14: what a forgotten durable commit stands for (`ix.forgotten`,
 // read by `undo::replaced_kept`) is the same after a restart and after an index rebuild.
 #[test]
 fn forgotten_survives_restart() {
@@ -156,7 +156,7 @@ fn forgotten_survives_restart() {
     assert_eq!(lp.peers[0].engine.core.ix.forgotten.get(&(t, a.clone())).copied(), before, "after a rebuild");
 }
 
-// spec/commits.md §5 Forgetting: what a node keeps of a forgotten commit goes with its thing, as
+// spec/history.md §12 Forgetting: what a node keeps of a forgotten commit goes with its thing, as
 // at a node that never held it (no row per destroyed thing).
 #[test]
 fn forgotten_goes_with_its_thing() {
@@ -164,7 +164,7 @@ fn forgotten_goes_with_its_thing() {
     let e = &mut lp.peers[0].engine;
     let me = e.tid();
     let mut m = Mutation::new();
-    // the creating commit's expiry is its thing's (spec/commits.md §5 Destruction)
+    // the creating commit's expiry is its thing's (spec/history.md §11 Destruction)
     let t = e.new_expiring_thing(&mut m, me, Some(osis_base::Time(T0.0 + 100_000)));
     m.set(t, &ak("x:b.0"), &Value::Int(0)).unwrap();
     m.expires_all(osis_base::Time(T0.0 + 100_000));
@@ -238,7 +238,7 @@ fn missing_at_eve(lp: &LocalPeer, t: Tid, c: &CommitId) -> bool {
     e2.core.ix.commits.get(c).unwrap().missing(ai)
 }
 
-// spec/commits.md §5 Own replaces, spec/permissions.md §5.2: own replaces that turn invalid give
+// spec/history.md §6 Own replaces, spec/permissions.md §5.2: own replaces that turn invalid give
 // nothing: the commit dropped under them alone is missing again, and once it comes back the node
 // reads as one that never dropped it. Bob writes C, then two replaces only the reader Eve gets;
 // Alice removes Bob without having received them.
@@ -255,7 +255,7 @@ fn invalid_own_replaces_give_back_what_they_covered() {
     assert_eq!(lp.peers[2].engine.get(&t, &a).unwrap(), Some(Value::Int(5)), "Eve reads as Alice");
 }
 
-// spec/commits.md §5 Own replaces, spec/permissions.md §5.2: a commit dropped under two own
+// spec/history.md §6 Own replaces, spec/permissions.md §5.2: a commit dropped under two own
 // replaces is missing again once one of them turns invalid, as one never dropped is uncovered
 // then (a single own replace covers nothing). Bob writes C and a replace everyone gets, then a
 // second replace only the reader Eve gets; Alice removes Bob without having received it. Eve
@@ -291,7 +291,7 @@ fn delta_live_is_the_deltas_own() {
     assert!(e.delta_live(&c, &t, &b).unwrap(), "the x:b write lives");
 }
 
-// spec/commits.md §5 Own replaces: what stays dropped under own replaces is a function of what
+// spec/history.md §6 Own replaces: what stays dropped under own replaces is a function of what
 // is held, as `covered` judges it, not of which replaces it dropped under. Bob writes C and two
 // replaces everyone gets, then a third only the reader Eve gets; Eve drops C under the two
 // newest; Alice removes Bob without the third. Two valid later replaces are still held at Eve,

@@ -134,7 +134,7 @@ mod tests {
             assert!(!m.valid_at(ai), "peer {i}: the whole `secrets.0` delta is invalid");
         }
     }
-    // spec/commits.md §5 Covered: a hostile admin's `secrets.0` snapshot leaving c's box out while
+    // spec/history.md §5 Covered: a hostile admin's `secrets.0` snapshot leaving c's box out while
     // its tables state c's grant absorbed (they over-claim) does not cover that grant: covering is
     // judged by the join with the snapshot's body, not its tables. Every node keeps the grant and
     // c's box, through a day's ticks and a restart.
@@ -854,7 +854,7 @@ mod keys_tests {
         }
     }
 
-    // spec/crypto.md §4 (Carried: a keyset's rotation commit; held keyset), spec/commits.md §5:
+    // spec/crypto.md §4 (Carried: a keyset's rotation commit; held keyset), spec/history.md §1:
     // admin P rotates read (removing R); the mint admin grants X at that epoch, compacts and drops P's
     // rotation bodies. The epoch's introducer stays P's rotation (not the later grant), at open and
     // after a rebuild; the keyset stays held.
@@ -1097,7 +1097,7 @@ mod close_tests {
         }
     }
 
-    // spec/permissions.md §1 Close, §4 (Evidence of a commit: closing parts), §6: a destruction
+    // spec/permissions.md §1 Close, §4 (Evidence of a commit: closing parts), spec/history.md §2: a destruction
     // by request closes its thing as an un-making does: a write through it stamped after the close
     // is invalid at every node, peer 2 (reading X alone) by the request X's unit carries with the
     // destroyed G (`send_certificates`: the harness's sync sends the request as G's commit, which

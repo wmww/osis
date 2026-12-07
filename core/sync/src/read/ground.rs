@@ -116,7 +116,7 @@ pub trait Ground {
         Ok(())
     }
     /// Thing `t`'s held mintings with their standings and expiries (`Engine::mintings_of`,
-    /// spec/commits.md §5 A thing's mintings travel with its record).
+    /// spec/history.md §11 A thing's mintings travel with its record).
     fn mintings(&mut self, t: &Tid) -> Arc<Vec<Minting>>;
     /// Falls of held parts on `c`'s aspects so far (`Engine::fall_mark`, summed over them).
     fn fall_mark(&mut self, s: &Unit, c: &BodyId) -> u64;
@@ -365,7 +365,7 @@ pub trait Ground {
         let _ = (b, t);
         Ok(())
     }
-    /// Commit `c` as the engine judges it for forgetting (spec/commits.md §5 Forgetting,
+    /// Commit `c` as the engine judges it for forgetting (spec/history.md §12 Forgetting,
     /// `Engine::forgettable`): `None` once it is not held, else whether the engine would forget
     /// it once no entry of it is known.
     fn forgettable(&mut self, c: &CommitId) -> Result<Option<bool>> {

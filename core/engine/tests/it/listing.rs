@@ -1,5 +1,5 @@
 //! What an engine holds of each commit's part on an aspect (`Engine::held_parts`, under notes/api.md
-//! Commits) and purge by author (spec/wire.md §4, spec/commits.md §5, spec/permissions.md §6): what
+//! Commits) and purge by author (spec/wire.md §4, spec/history.md §2, spec/history.md §2): what
 //! a part reads, which change each commit makes known, and order independence.
 
 use crate::common::*;
@@ -173,7 +173,7 @@ fn page_stops_at_its_byte_bound() {
     assert_eq!((rows.len(), more), (3, false));
 }
 
-// notes/api.md Commits, spec/permissions.md §6: another's invalid body is gone (its part marked
+// notes/api.md Commits, spec/history.md §2: another's invalid body is gone (its part marked
 // invalid stays); the node's own reads, marked, so its user may write it again.
 #[test]
 fn invalid_body_reads_marked() {
@@ -212,7 +212,7 @@ fn edit_of_held_key_reads_as_written() {
     assert_eq!(r.body, PartBody::Held(Some(Value::Map([(s("k"), s("b"))].into()))));
 }
 
-// notes/api.md Commits, spec/commits.md §5: what is gone reads as what happened to it: purged by
+// notes/api.md Commits, spec/history.md §8: what is gone reads as what happened to it: purged by
 // the earliest request, or dropped at its expiry (at once past it, before any tick); its part
 // stays where it was, with its author and time.
 #[test]
@@ -249,7 +249,7 @@ fn purged_and_dropped_parts_read_as_such() {
     assert_eq!(rows.iter().map(|r| r.id).collect::<Vec<_>>(), vec![a, b, expiring], "gone bodies keep their place");
 }
 
-// spec/commits.md §5, notes/api.md Commits: a dropped body that a request then names reads purged.
+// spec/history.md §8, notes/api.md Commits: a dropped body that a request then names reads purged.
 #[test]
 fn expired_then_purged_tells_the_watch() {
     let (mut lp, d, _) = setup();
@@ -378,7 +378,7 @@ fn events_per_commit_exact() {
     assert_eq!(got, want, "Bob's, the purged one's too: it turned invalid; not Dan's");
 }
 
-// spec/commits.md §5 (fixed retention): `purge.0` keeps its purge-by through a compaction; the
+// spec/history.md §2 (fixed retention): `purge.0` keeps its purge-by through a compaction; the
 // requests stand, and a receiver takes the snapshot.
 #[test]
 fn purge_aspect_compacts() {
@@ -420,7 +420,7 @@ fn author_items_are_bounded() {
     }
 }
 
-// spec/permissions.md §6, spec/commits.md §5: a purge by author drops exactly the author's deltas
+// spec/history.md §2, spec/history.md §2: a purge by author drops exactly the author's deltas
 // stamped before it, each only if the request holds the right over that delta at its own key. The
 // same in every arrival order of the delta, the setting
 // requiring its retention, the author's lowering and the request, a delta arriving after the
@@ -489,7 +489,7 @@ fn purge_by_author_any_order() {
     }
 }
 
-// spec/permissions.md §6: a request by author reaches the deltas stamped before it only: what the
+// spec/history.md §2: a request by author reaches the deltas stamped before it only: what the
 // author writes later stays, whichever arrives first.
 #[test]
 fn purge_by_author_spares_later_writes() {
@@ -508,7 +508,7 @@ fn purge_by_author_spares_later_writes() {
     }
 }
 
-// spec/commits.md §5: a purge by author names the author's snapshot too (as a whole-aspect purge
+// spec/history.md §8: a purge by author names the author's snapshot too (as a whole-aspect purge
 // does), which takes nothing of it (it has no values of its own): it stays held, and another's
 // value it carried stays in every node's read.
 #[test]
@@ -529,7 +529,7 @@ fn purge_by_author_of_a_snapshot_keeps_anothers_value() {
     }
 }
 
-// spec/commits.md §5: a purge request's blob is kept until its floor whatever its deltas'
+// spec/history.md §4: a purge request's blob is kept until its floor whatever its deltas'
 // retention: under purge on replace the writer's cover does not drop it early; past the floor it
 // goes (`T_FLOOR`).
 #[test]
@@ -551,7 +551,7 @@ fn purge_request_floor_holds_purge_on_replace() {
     assert!(!lp.peers[0].engine.body_not_dropped(&p, &d, &reg()), "past its floor");
 }
 
-// spec/commits.md §7, notes/listener-design.md (a kept part not fetched yet): Bob holds the
+// spec/history.md §14, notes/listener-design.md (a kept part not fetched yet): Bob holds the
 // header of Alice's kept set of the register and not its part. Undoing his own later set
 // would replace it, so it is `NotKept` until the part arrives, never the field emptied;
 // then it undoes back to Alice's value.
@@ -581,7 +581,7 @@ fn undo_over_not_fetched_kept_part_waits() {
     assert_eq!(lp.peers[1].engine.get(&d, &reg()).unwrap(), Some(s("alice")));
 }
 
-// spec/commits.md §7: with history kept, a first set undoes to what it
+// spec/history.md §14: with history kept, a first set undoes to what it
 // replaced: Bob's earlier-stamped set held first comes back. One arriving only after the undo is
 // below the undo's reset: both nodes read absent alike (the SHOULD's concurrent writes arriving
 // later are wiped).
@@ -615,7 +615,7 @@ fn first_set_undo_with_concurrent_set() {
     }
 }
 
-// spec/commits.md §5 Purge, notes/api.md Commits: a part of a commit carrying a purge request,
+// spec/history.md §8 Purge, notes/api.md Commits: a part of a commit carrying a purge request,
 // replaced on an aspect no setting keeps, is listed to the commit's purge floor and told leaving
 // the listing then, to a listener added after the replacement too.
 #[test]

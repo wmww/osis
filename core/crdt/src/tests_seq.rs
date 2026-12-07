@@ -61,7 +61,7 @@ proptest! {
     }
 
     /// §6: range records place, read and encode like their elements, and own the writes their
-    /// elements own (`holds_owned` answers as `writes`, spec/commits.md §5), `Derived` dots
+    /// elements own (`holds_owned` answers as `writes`, spec/history.md §1), `Derived` dots
     /// included (random histories, every uniform stretch coalesced).
     #[test]
     fn ranges_act_like_their_elements(seed in any::<u64>()) {
@@ -1061,7 +1061,7 @@ fn derived_record_inside_a_range_places() {
 }
 
 /// A state's part at a delta's positions judges the delta as the whole state does (`covered`,
-/// spec/commits.md §5), and the part of paged pieces is the part of their join: for
+/// spec/history.md §3), and the part of paged pieces is the part of their join: for
 /// any shape of delta, forged ones included. A false "joins unchanged" would lose history.
 pub(crate) fn part_judges_as_whole(st: &Fragment, d: &Fragment, r: &mut crdt_model::r#gen::Rng) {
     let unchanged = |x: &Fragment| snapshot_bytes(&joined(x, d)) == snapshot_bytes(x);
@@ -1334,7 +1334,7 @@ mod valid_order {
     }
 }
 
-/// spec/commits.md §5 (live writes: a sequence element record counts for its creator while it
+/// spec/history.md §1 (live writes: a sequence element record counts for its creator while it
 /// holds the creation): node 1 types a char, node 2 deletes it at t = 3, a reset at t = 2 prunes
 /// the creation; the record stays for the delete flag, which is node 2's live write, and holds
 /// none of node 1's.
@@ -1400,7 +1400,7 @@ fn a_join_splitting_a_range_record_supersedes_at_its_reach_what_it_does_whole() 
     }
 }
 
-/// spec/commits.md §5, spec/crdt.md §4.8: the deaths of a join read at its reach before and after
+/// spec/history.md §1, spec/crdt.md §4.8: the deaths of a join read at its reach before and after
 /// (as `Killed::note` reads them) are dated each by its own superseder, never an earlier write on
 /// another element of the same range record the wider reach after a split takes in: a range
 /// delete at t5, then its first element deleted again at t9, then its last at t12.
@@ -1429,7 +1429,7 @@ fn each_element_of_a_split_range_record_dies_at_its_own_delete() {
     }
 }
 
-/// spec/crdt.md §4.8 When, spec/commits.md §5: a move stamped below its element's creation (a
+/// spec/crdt.md §4.8 When, spec/history.md §1: a move stamped below its element's creation (a
 /// writer's clock behind) held alone wins; a snapshot carrying the creation and a later delete
 /// kills it, the creation superseding it though it wins nowhere (the delete beats it). Its death
 /// is dated by the creation, the earliest write held that supersedes it, never by the delete.

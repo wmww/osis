@@ -56,7 +56,7 @@
 //!   control `Lists::Unit` shows a reader only its unit's things' entries).
 //! - **Promoting** (`promotions`, `p8_promotions`): a reader promotes a body it judges valid after a
 //!   complete pass of its unit or (the control) on any partial arrival. A body judged invalid
-//!   is dropped at once (spec/commits.md §5 Invalid): no act waits for it.
+//!   is dropped at once (spec/history.md §10 Invalid): no act waits for it.
 //!
 //! Left out: records (static, `paths::World::records`), keys and sealing (a keyset is a body that
 //! carries lowerings, no more), `@` signals, covers, deposits other than D4's and their promotion

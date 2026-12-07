@@ -1,4 +1,4 @@
-//! Death of a write (spec/crdt.md §4.8), the writes a state holds and covering (spec/commits.md §5), writes held without their value.
+//! Death of a write (spec/crdt.md §4.8), the writes a state holds and covering (spec/history.md §1), writes held without their value.
 //! Each is stated over `writes::writes` (a fragment as the set of its writes) and join.
 use crate::stamp::{Source, Stamp};
 use crate::state::{drop_deleted_chars, Content, Frag};
@@ -86,7 +86,7 @@ pub fn supersedes(s: &Frag, w: &Frag) -> bool {
     !winning(&j).contains(&n)
 }
 
-/// Whether a state holds write `n` by dot (spec/commits.md §5 live write), given the state's `keys`: the write
+/// Whether a state holds write `n` by dot (spec/history.md §1 live write), given the state's `keys`: the write
 /// itself (a sequence element's creation only while its record holds it, not a record left for others' writes).
 pub fn holds(state_keys: &BTreeSet<Name>, n: &Name) -> bool {
     state_keys.contains(&key(n))
@@ -99,7 +99,7 @@ pub fn canonical(f: &Frag) -> Vec<u8> {
     crate::wire::encode_delta(&g, [0; 16], &mut crate::wire::Ctx::new(0, Source::session(0, 0), 1))
 }
 
-/// spec/commits.md §5 Covered: joining `body` into `snap` leaves `snap`'s canonical bytes unchanged.
+/// spec/history.md §5 Covered: joining `body` into `snap` leaves `snap`'s canonical bytes unchanged.
 pub fn covers(snap: &Frag, body: &Frag) -> bool {
     let mut a = snap.clone();
     a.prune(None);

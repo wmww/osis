@@ -36,7 +36,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// no secret.
 const KEPT: [&str; 6] = ["created.0", "retention^.0", "roles.0", "signers.0", "keys.0", "actor.0"];
 
-/// Whether a part on `ak` is a certificate (spec/commits.md §5 What a held thing needs): the
+/// Whether a part on `ak` is a certificate (spec/history.md §12 What a held thing needs): the
 /// record or a role-class part, `secrets.0` included.
 pub(crate) fn certificate(ak: &Ak) -> bool {
     ak.as_str() == "created.0" || osis_schema::core_types::is_role_class(ak.as_str())
@@ -247,7 +247,7 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>, held: &BTreeMap<Tid, u64
         // none it would take may come back: missing, or dropped while invalid or as covered
         // (each comes back as missing, `retention::valid_again`, `uncover`), so a part on a held
         // thing dropped while invalid is fetched again once a side taken makes it valid
-        // (spec/commits.md §5 A released thing, Invalid)
+        // (spec/history.md §12 A released thing, Invalid)
         let returns = |ai: usize| m.missing(ai) || m.dropped(ai).is_some_and(|d| matches!(d.why, DropFor::Invalid | DropFor::Cover));
         let keeps = m.view.aspects.iter().enumerate().any(|(ai, a)| !ais.contains(&ai) && (m.holds(ai) || (returns(ai) && super::needed::takes_part(tx.core, &a.tid, &a.ak))));
         judged.push((id, ais, keeps));

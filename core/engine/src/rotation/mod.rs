@@ -1208,7 +1208,7 @@ impl Engine {
     /// actor) runs `ensure_rotated` when it settles true; its reads are stamped, and the memo
     /// clock is read up to the earliest `until` ahead on `actor`, so its passing moves it.
     /// Nothing on an actor that does not exist here (`Core::exists`): a destroyed thing's secrets
-    /// are held for its destruction alone and nothing is written on it (spec/commits.md §5,
+    /// are held for its destruction alone and nothing is written on it (spec/history.md §11,
     /// spec/sync-judgement.md §5); one whose record is not held yet is judged when it arrives.
     pub fn role_duty_due(&mut self, actor: &Tid) -> Result<bool> {
         // a node writes only what it holds (spec/sync-set.md §2 Writing): secrets of a thing it

@@ -375,7 +375,7 @@ pub(crate) fn forget(tx: &mut Tx<'_>, c: &CommitId) -> Result<()> {
 
 /// Part `ai` of meta `m` leaves every blob of its commit (spec/sync-judgement.md §2 Per blob;
 /// `Engine::blob_gone`): its body is gone here other than while invalid (no right deletes that
-/// one, and its blobs are its refetch source, spec/permissions.md §6). One dropped as covered once
+/// one, and its blobs are its refetch source, spec/history.md §2). One dropped as covered once
 /// marked so (`Dropped::strips`: `strip_due`, or a purge request standing on it). A function of the
 /// record alone: a strip is written.
 pub(crate) fn strips(m: &crate::engine::Meta, ai: usize) -> bool {
@@ -390,7 +390,7 @@ pub(crate) fn strips(m: &crate::engine::Meta, ai: usize) -> bool {
 /// (`retention::replace::settle_none` marks it, `Dropped::strips`): its aspect is under purge on
 /// replace by a held setting (`Kept::purges`) and a held valid snapshot of it reaches the part by
 /// its tables (`reachers`): a node that never held it then counts it covered too, not missing
-/// (spec/commits.md §5 Covered). Elsewhere its blobs keep it: a new reader joins it and judges the
+/// (spec/history.md §5 Covered). Elsewhere its blobs keep it: a new reader joins it and judges the
 /// cover itself, as a snapshot covering the reacher may name no session left without a write
 /// (spec/crdt.md §8 Absence), so tables prove nothing for good. One dropped under own replaces
 /// alone goes only with its whole commit.
@@ -715,7 +715,7 @@ impl Engine {
         if self.core.ix.commits.get(c).and_then(|m| m.dropped(ai)).is_some_and(|d| d.as_cover()) {
             return Ok(Some(true));
         }
-        // its author's own replaces cover it by the same test (spec/commits.md §5 Own replaces)
+        // its author's own replaces cover it by the same test (spec/history.md §6 Own replaces)
         if let Some(q) = crate::retention::snapshot::own_covers(&self.core, c, &a.tid, &a.ak).first().copied()
             && self.covered(&q, c, &a.tid, &a.ak)? == Some(true)
         {

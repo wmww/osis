@@ -234,7 +234,7 @@ mod tests {
     }
 
     // A cover judgment reads of a snapshot its root and the pages holding the body's positions
-    // (spec/commits.md §5 Covered), found by the snapshot's page index, stored when the snapshot
+    // (spec/history.md §5 Covered), found by the snapshot's page index, stored when the snapshot
     // was applied and read into memory per write of its record: a judgment's work, the first of
     // a session too, is flat in the snapshot's size. The index holds one entry per page.
     #[test]

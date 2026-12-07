@@ -1,4 +1,4 @@
-//! Structural validation of a resolved header (spec/wire.md §4, spec/commits.md §2, §5, §6).
+//! Structural validation of a resolved header (spec/wire.md §4, spec/commits.md §2, spec/history.md §3, spec/history.md §9).
 
 use crate::cbor::strictly_ascending;
 use crate::header::{EphClass, FOREVER, Form, Header, Kind, Links, PurgeItem, aspect_order, purge_bytes};
@@ -69,11 +69,11 @@ impl Header {
             } else if kind == Kind::ContentSnapshot && a.purge_by != PurgeBy::Writer {
                 return Err(Error::Invalid("compaction-snapshot delta not purgeable by writer"));
             } else if ak == CREATED && a.purge_by != PurgeBy::Admin {
-                // only an admin destroys a thing (spec/commits.md §5 Destruction)
+                // only an admin destroys a thing (spec/history.md §11 Destruction)
                 return Err(Error::Invalid("created.0 not purgeable by admin"));
             }
         }
-        // expiry: one per commit, on deltas that may expire (spec/commits.md §6)
+        // expiry: one per commit, on deltas that may expire (spec/history.md §9)
         if let Some(t) = self.expires {
             ord(t <= FOREVER, "integer above 2^63 - 1")?;
             if kind.is_role() {
@@ -93,7 +93,7 @@ impl Header {
             if self.purge.iter().any(|p| is_role_class(p.ak().as_str())) {
                 return Err(Error::Invalid("purge request naming role-class deltas"));
             }
-            // a thing is destroyed or not: only a whole-aspect item names its mintings (spec/commits.md §5 Destruction)
+            // a thing is destroyed or not: only a whole-aspect item names its mintings (spec/history.md §11 Destruction)
             if self.purge.iter().any(|p| p.ak().as_str() == CREATED && !matches!(p, PurgeItem::Aspect { .. })) {
                 return Err(Error::Invalid("purge item on created.0 by commit or by author"));
             }

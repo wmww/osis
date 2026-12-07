@@ -1,4 +1,4 @@
-//! Covered drops over the engine alone (spec/sync-compaction.md §1, spec/commits.md §5): every
+//! Covered drops over the engine alone (spec/sync-compaction.md §1, spec/history.md §5): every
 //! durable aspect's held content snapshots judge each body of it, its own replaces their
 //! author's older commits. The order harness runs it where a node would drop.
 
@@ -76,13 +76,13 @@ impl CoverPass<'_> {
             if own && self.engine.covered(&s, &c, t, ak)? != Some(true) {
                 continue;
             }
-            // out of history any held valid writer's cover drops it (spec/commits.md §5)
+            // out of history any held valid writer's cover drops it (spec/history.md §4)
             let due = self.engine.drop_from(&c, t, ak)?;
-            // not due yet (kept for good while live too: spec/commits.md §5 Kept while live)
+            // not due yet (kept for good while live too: spec/history.md §3 Kept while live)
             if due > now.0 {
                 continue;
             }
-            // spec/commits.md §5 Own replaces: a commit goes only whole
+            // spec/history.md §6 Own replaces: a commit goes only whole
             if own && !self.own_covers_every_part(&c, &h)?.is_some_and(|due| due <= now.0) {
                 continue;
             }
@@ -107,7 +107,7 @@ impl CoverPass<'_> {
         Ok(())
     }
 
-    /// Whether every part of `c` still held may drop under own replaces (spec/commits.md §5):
+    /// Whether every part of `c` still held may drop under own replaces (spec/history.md §6):
     /// covered by its author's own replaces. `Some`: from when all of them may.
     fn own_covers_every_part(&mut self, c: &CommitId, h: &osis_commit::Header) -> Result<Option<u64>> {
         let mut due = 0;

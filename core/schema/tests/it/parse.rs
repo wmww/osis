@@ -353,7 +353,7 @@ proptest::proptest! {
     }
 }
 
-// spec/commits.md §5, spec/wire.md §1: every purge class has its syntax and code; the meta form
+// spec/history.md §2, spec/wire.md §1: every purge class has its syntax and code; the meta form
 // round trips them; the default is
 // `admin`, which is unnamed.
 #[test]

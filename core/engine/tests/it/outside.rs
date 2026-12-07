@@ -290,7 +290,7 @@ fn waiting_on_w(expiring: bool, aside: bool) -> (LocalPeer, Tid, Tid, CommitId, 
     }
     let exp = lp.peers[0].engine.now().0 + 3_600_000;
     if expiring {
-        // one expiry per commit (spec/commits.md §6)
+        // one expiry per commit (spec/history.md §9)
         for (t, k) in parts {
             m.expires(t, k, osis_base::Time(exp)).unwrap();
         }
@@ -316,8 +316,8 @@ fn enter(lp: &mut LocalPeer, w: Tid) {
     pass_end(&mut lp.peers[1].engine);
 }
 
-// spec/commits.md §5 A waiting part under a purge (gone from then on, no other local copy
-// of it), §4 Outside the node closure: commit `c`'s parts on W wait aside (`waiting_on_w`) when
+// spec/history.md §8 Waiting parts (gone from then on, no other local copy
+// of it), spec/commits.md §4 Outside the node closure: commit `c`'s parts on W wait aside (`waiting_on_w`) when
 // peer 0's request purging its `t:reg.0` part comes: once W enters the part is gone, as at its
 // author, nothing waiting, the value nowhere.
 #[test]
@@ -340,7 +340,7 @@ fn a_part_waiting_aside_is_purged_where_it_waits() {
     assert!(!crate::common::recoverable(&mut lp.peers[1], b"SECRET-W8a3"));
 }
 
-// spec/commits.md §4 (Examined again: the thing a part waits on entering the node closure), §5 (A
+// spec/commits.md §4 (Examined again: the thing a part waits on entering the node closure), spec/history.md §9 (A
 // waiting part past its expiry: goes at T, counts as never received: its writes have no
 // effect anywhere, spec/crdt.md §4.7): commit `c`'s parts on W wait (`waiting_on_w`), aside or with
 // `c` pending whole, every part expiring at T. Ticked past T or not, W then enters: the value is
@@ -369,7 +369,7 @@ fn a_waiting_part_goes_at_its_expiry_ticked_or_not() {
     }
 }
 
-// spec/sync-set.md §5, spec/commits.md §5 What a held thing needs: a locator's target and the
+// spec/sync-set.md §5, spec/history.md §12 What a held thing needs: a locator's target and the
 // chain it was found with are kept, and the target wanted, until the locator is let go. Peer 1 redeems a locator of D (minted with X),
 // found within X. X's record arrives and a pass ends: X stays, as does the target, though nothing
 // held needs either, and D is still wanted; the locator let go, both go at the next pass end.

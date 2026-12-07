@@ -68,7 +68,7 @@ fn bob_removal() {
     assert!(lp.peers[1].drain_events().iter().any(|e| matches!(e, Event::Changed { cause: osis_engine::Cause::Validity, .. })));
     assert_eq!(lp.peers[1].engine.role_on(&d), None);
     // re-grant makes every write of Bob valid again, the gap included: Alice dropped them while
-    // invalid (spec/permissions.md §6) and fetches them again from Bob, who kept his own
+    // invalid (spec/history.md §2) and fetches them again from Bob, who kept his own
     lp.advance(DAY);
     set_grant(&mut lp.peers[0].engine, d, b, Some(grant(Role::Write)), None);
     sync(&mut lp, 0, 1);
@@ -1449,7 +1449,7 @@ fn differing_copies_join_by_copy_order_alike() {
     }
 }
 
-// spec/permissions.md §5.2, spec/commits.md §5 (compaction): Alice's commit C writes `x:m.0` and
+// spec/permissions.md §5.2, spec/history.md §2 (compaction): Alice's commit C writes `x:m.0` and
 // `t:reg.0` (another purge-by class, another blob). A node that gets Alice's snapshot of `x:m.0`
 // and the blob of C without its `x:m.0` delta (dropped at the peer after compaction) holds C
 // without that delta and takes C's write from the snapshot, in either order; the delta coming
@@ -1503,7 +1503,7 @@ fn snapshot_copy_of_a_delta_never_held_counts() {
         assert!(lp.peers[i].engine.header(&c).is_some(), "order {k}: C applied");
         assert_eq!(states(&mut lp.peers[i].engine, &[t]), want, "order {k}");
         if k < 2 {
-            // C's `x:m.0` body holds no delta here: covered (spec/commits.md §5)
+            // C's `x:m.0` body holds no delta here: covered (spec/history.md §5)
             assert_eq!(lp.peers[i].engine.covered(&snap, &c, &t, &m_ak).unwrap(), Some(true), "order {k}");
         }
     }
@@ -1517,7 +1517,7 @@ fn snapshot_copy_of_a_delta_never_held_counts() {
     }
 }
 
-// spec/commits.md §5 (the snapshot holds each live write of the body with the body's payload), spec/crdt.md §4.1 (copy order): a writer's snapshot copying a held write with
+// spec/history.md §5 (the snapshot holds each live write of the body with the body's payload), spec/crdt.md §4.1 (copy order): a writer's snapshot copying a held write with
 // another value covers neither that write's body nor the honest snapshot carrying it, whichever
 // copy wins; the honest snapshot, stamped earlier, never covers it.
 #[test]
@@ -1549,7 +1549,7 @@ fn snapshot_differing_copy_never_covers_body() {
     }
 }
 
-// spec/commits.md §5 (covering copies), spec/permissions.md §5.2: writer W's snapshot
+// spec/history.md §5 (covering copies), spec/permissions.md §5.2: writer W's snapshot
 // carries co-writer X's write to a kept register (relative keep-at-least, X's write live, past
 // MAX_DRIFT) with a greater value. It wins the copy order, but X's body is not covered by it,
 // and is kept; once W is removed with a frontier not listing the snapshot, X's write reads again.
@@ -1572,7 +1572,7 @@ fn greater_forged_copy_keeps_original_body() {
     let e = &mut lp.peers[0].engine;
     assert_eq!(e.get(&d, &kept).unwrap(), Some(s("zzz forged")), "the greater copy wins");
     // the greater copy covers nothing (judged by the join with the copies under X's dots
-    // stripped); X's live write is kept history anyway (spec/commits.md §5 Kept while live)
+    // stripped); X's live write is kept history anyway (spec/history.md §3 Kept while live)
     assert_eq!(e.covered(&f, &c, &d, &kept).unwrap(), Some(false), "the forged copy does not cover X's body");
     assert!(e.drop_from(&c, &d, &kept).unwrap() > e.now().0, "kept while live");
     assert!(e.body_not_dropped(&c, &d, &kept), "X's body kept");
@@ -1607,7 +1607,7 @@ fn commit_form_tag_compacted(lp: &mut LocalPeer, t: Tid) -> (osis_base::CommitId
     (c, lp.peers[0].engine.snapshot(&t, &ak("t:tags.0")).unwrap().unwrap())
 }
 
-// spec/permissions.md §5.2 (an invalid s gives nothing), §5.1, spec/commits.md §5: a commit-form
+// spec/permissions.md §5.2 (an invalid s gives nothing), §5.1, spec/history.md §5: a commit-form
 // commit C's body dropped (covered by the mint admin's snapshot), a snapshot then carrying an
 // extra element under `Commit(C)` never shows: a reader's (its author could not write the
 // aspect), and a writer's made after its author's lowering and backdated before it, whether the
@@ -1654,7 +1654,7 @@ fn dropped_commit_dot_copy_by_reader_or_lowered_writer_changes_nothing() {
     }
 }
 
-// spec/commits.md §5 (Covered): an honest snapshot covers a commit writing inside an entry an
+// spec/history.md §5 (Covered): an honest snapshot covers a commit writing inside an entry an
 // earlier commit created (the body repeats the entry's record without its creation, which the
 // snapshot holds: that record is no write of the body's), and a body this node holds no delta of.
 #[test]
@@ -1955,7 +1955,7 @@ fn removed_holder_write_compacted_earlier_stays_alike() {
     // Carol received "y" before the removal and vouches for it (spec/permissions.md §5.2, Addenda)
     let want = BTreeSet::from(["mon".to_string(), "x".to_string(), "y".to_string()]);
     // Alice and Carol exchange everything; "y", come to Alice before Carol's addendum, went while
-    // invalid (spec/permissions.md §6) and is fetched again once vouched for
+    // invalid (spec/history.md §2) and is fetched again once vouched for
     lp.sync(0, 2).unwrap();
     lp.sync(2, 0).unwrap();
     lp.sync(2, 0).unwrap();
@@ -2261,7 +2261,7 @@ fn covered_drop_coverer_and_remover_removed_alike() {
     assert_eq!(got[1], got[2], "cover drop, the role removals, then the removal, the delta fetched again");
 }
 
-// spec/permissions.md §5.2, spec/commits.md §5: as `covered_drop_restored_after_remover_removed`,
+// spec/permissions.md §5.2, spec/history.md §5: as `covered_drop_restored_after_remover_removed`,
 // with the cover chained: Alice's delta dropped under her snapshot S1, S1 dropped under her S2.
 // S2's copy is the delta's write in the rebuild after Bob's removal turns invalid.
 #[test]
@@ -2380,7 +2380,7 @@ fn cover_drop_coverer_flips_back_alike() {
         lp.peers[i].reexamine().unwrap();
         let mid = (tags(&mut lp, i, d), lp.peers[i].engine.state(&d, &tags_ak).unwrap());
         // what went missing is fetched again (S1 uncovered; with Bob's removal first, Carol's
-        // tag and S2, dropped while invalid, spec/permissions.md §6); node-sync would drop S1
+        // tag and S2, dropped while invalid, spec/history.md §2); node-sync would drop S1
         // again under S2
         for x in base.iter().chain([&s1]) {
             lp.deliver(i, &all[x]).unwrap();
@@ -2753,8 +2753,8 @@ fn destroy(lp: &mut LocalPeer, x: Tid) -> osis_base::CommitId {
     e.commit(m).unwrap().unwrap()
 }
 
-// spec/commits.md §5 (Destruction: a commit carrying a minting expires exactly at its record's
-// `expires`; a minting never restores a thing), spec/commits.md §6, data may carry an expiry at
+// spec/history.md §11 (Destruction: a commit carrying a minting expires exactly at its record's
+// `expires`; a minting never restores a thing), spec/history.md §9, data may carry an expiry at
 // which every node drops it): Alice makes x expiring at T, so its record carries T. Bob, a
 // writer holding the record, mints x again in a commit that does not expire or expires later,
 // before T and after it: each is refused, and x is gone at T and stays gone. A minting expiring
@@ -2789,8 +2789,8 @@ fn a_minting_never_extends_an_expiring_thing() {
     assert!(!lp.peers[0].engine.knows(&x), "x stays gone");
 }
 
-// spec/commits.md §5 (Destruction: a minting never restores a thing: while it is destroyed a
-// minting of it is a part on an unknown thing), spec/commits.md §5 Destruction (purging a thing's creation
+// spec/history.md §11 (Destruction: a minting never restores a thing: while it is destroyed a
+// minting of it is a part on an unknown thing), spec/history.md §11 Destruction (purging a thing's creation
 // destroys it): Bob, a writer holding x's record, mints x again, stamped before or after Alice
 // destroys x, arriving at Carol before or after Alice's request.
 // x is destroyed at every node in both orders, and a minting arriving while it is destroyed waits
@@ -2828,7 +2828,7 @@ fn a_minting_never_restores_a_destroyed_thing() {
     }
 }
 
-// spec/permissions.md §6 (Destruction: judged as any request), spec/commits.md §5 Destruction (a
+// spec/history.md §11 (Destruction: judged as any request), spec/history.md §11 Destruction (a
 // purge counts only if its author had the right, judged as an edit's validity is): Alice grants
 // Bob admin on d by a direct grant; Bob destroys d; Alice, not holding it, removes Bob from d
 // later, listing nothing (as she would a thief's destruction backdated before her removal: one
@@ -3075,7 +3075,7 @@ fn forge_parts(lp: &mut LocalPeer, by: usize, holder: usize, parts: &[ForgedPart
     blob
 }
 
-// spec/commits.md §7 (read as it did just before that commit): undo steps back through an earlier undo (z, a, b;
+// spec/history.md §14 (read as it did just before that commit): undo steps back through an earlier undo (z, a, b;
 // b undone to a; undoing a writes z). A stranger's commit naming that undo or listing the aspect
 // later changes nothing: an undo of it sent header only, a later change sent header only, an undo
 // of it validly writing only the stranger's own thing.
@@ -3116,7 +3116,7 @@ fn stranger_undo_listing_moves_no_step_back() {
     }
 }
 
-// spec/commits.md §7 (undo roles): peer 1 writes a
+// spec/history.md §14 (undo roles): peer 1 writes a
 // register while it holds write, then is lowered to read with a frontier keeping that write
 // valid. Its undo of the write is `Permission`, nothing applied; peer 0, an admin, may undo it
 // (restoring the read before it, from the kept history it holds: not its own commit).
@@ -4237,7 +4237,7 @@ fn a_stated_purge_author_acts_no_wider_than_its_stated_paths() {
 }
 
 // spec/wire.md §4 `Split` (an entry that opens nowhere leaves its thing's parts holding nothing),
-// spec/commits.md §5 (a thing is known by its creation record): Bob makes X with admin D beside a write of P,
+// spec/history.md §11 (a thing is known by its creation record): Bob makes X with admin D beside a write of P,
 // X's entry forged. Alice, holding every section, holds no minting of X (X's section, its key
 // opening nothing, holds nothing): X is unknown there, nothing on it applies; D's strong to X and
 // P's write stand, as any write naming a thing never made.
@@ -4265,7 +4265,7 @@ fn a_creation_under_a_forged_entry_makes_nothing() {
     e.check_index();
 }
 
-// spec/wire.md §4 `Split` (a path is header data), spec/commits.md §5 Purge: what a node decided of
+// spec/wire.md §4 `Split` (a path is header data), spec/history.md §8 Purge: what a node decided of
 // a split commit's paths outlives the parts that brought the keys. Alice holds Bob's split commit
 // whole and purges his part on P; P's path stays known, live and after a reopen, and D's write
 // stands.
@@ -4320,7 +4320,7 @@ fn a_split_commit_with_its_aspect_list_by_link_waits_for_it() {
     lp.peers[0].engine.check_index();
 }
 
-// spec/permissions.md §6 (The right); notes/path-form.md, Whom a write is by (the one purge author, in the clear),
+// spec/history.md §2 (The right); notes/path-form.md, Whom a write is by (the one purge author, in the clear),
 // notes/path-form.md Per consumer: a purge request is judged alike in both path forms: Bob purges
 // his own write on D (through H, purgeable by its author) alone (one path, `[H]`) and beside a write
 // of P (split). At every node the outcome is the same in either form: his write goes; Alice's
@@ -4528,7 +4528,7 @@ fn a_reader_holding_only_later_epochs_opens_the_path_from_its_section() {
 }
 
 // spec/wire.md §4 `PathKey` (a header-only copy of a split commit destroying things carries their
-// path keys), spec/commits.md §5 Destruction: Bob destroys his thing O in the commit that writes D
+// path keys), spec/history.md §11 Destruction: Bob destroys his thing O in the commit that writes D
 // through H. Carol holds Q, minted with admin O and granted to her (independent, so she holds no roles
 // secret of O): she needs O's destruction and takes it as the header-only copy carries it (no
 // part, O's path key alone), judging O destroyed.

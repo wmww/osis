@@ -275,7 +275,7 @@ mod file {
 mod tests {
     use super::*;
 
-    // spec/commits.md §5: dropping destroys every copy; notes/local-store.md, Key tree: the file
+    // spec/history.md §8: dropping destroys every copy; notes/local-store.md, Key tree: the file
     // root survives a torn slot and keeps no copy of a replaced key.
     #[test]
     fn file_root() {

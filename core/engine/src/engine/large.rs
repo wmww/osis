@@ -694,7 +694,7 @@ impl Engine {
     /// `me` links one too; `None` when there is nothing to do here.
     fn relink_field(&mut self, tid: &Tid, ak: &Ak, held: &BTreeSet<BlobId>, me: Tid, now: u64) -> Result<Option<super::write::AspectMut>> {
         // a compaction snapshot links too: the reusing commit may have dropped under it and been
-        // forgotten (spec/commits.md §5 Forgetting), the snapshot then the only own linker
+        // forgotten (spec/history.md §12 Forgetting), the snapshot then the only own linker
         let commits: Vec<CommitId> = self.core.ix.by_aspect.get(&(*tid, ak.clone())).map(|s| s.iter().rev().map(|x| x.1).filter(|c| self.core.ix.commits.get(c).is_some_and(|m| matches!(m.header.kind, osis_commit::Kind::Content | osis_commit::Kind::ContentSnapshot))).collect()).unwrap_or_default();
         let (k, held2) = ((*tid, ak.clone()), held.clone());
         // (newest linking commit and its part index, whether an own commit links one)

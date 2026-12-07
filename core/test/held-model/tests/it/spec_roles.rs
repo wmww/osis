@@ -171,7 +171,7 @@ fn only_the_stated_path_judges_a_delta() {
     assert!(!o.valid[&(10, 0)] && o.valid[&(11, 0)], "1's own grant is the hop of the direct path alone");
 }
 
-// spec/permissions.md §6 (The right: author): a request holding write holds the author right over
+// spec/history.md §2 (The right: author): a request holding write holds the author right over
 // a delta only where its own path holds the delta's purge author. Node 1 writes T along [K] as K;
 // node 2, a writer of K, purges it along [K]; node 3, a writer of T by its own grant, does not,
 // but takes a delta purgeable by `writer`

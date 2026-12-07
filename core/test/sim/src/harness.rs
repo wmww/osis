@@ -773,7 +773,7 @@ impl Sim {
     }
 
     /// Each up node's pass ends, a full exchange (`sync_all`) being a complete pass: what it was
-    /// handed that nothing it holds needs goes (`Engine::settle_needs`; spec/commits.md §5
+    /// handed that nothing it holds needs goes (`Engine::settle_needs`; spec/history.md §12
     /// Dropped when the pass that brought it ends), content of a thing it holds as a stub alone
     /// among it.
     fn passes_end(&mut self) -> Res<()> {

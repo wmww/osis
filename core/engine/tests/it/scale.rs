@@ -308,7 +308,7 @@ fn covered_drop(n: usize) -> [u64; 2] {
     [w.handed / 2, w.page_writes() / 2]
 }
 
-// spec/commits.md §5 (Covered: every local copy of a dropped body goes), notes/test-scale.md
+// spec/history.md §5 (Covered: every local copy of a dropped body goes), notes/test-scale.md
 // (Scale: O(change)): a body dropped as covered rewrites shredded the pages holding its writes,
 // not the whole state: bytes handed to the store and pages written per drop flat from n to 10n
 // entries.
@@ -481,7 +481,7 @@ fn text_ops(n: usize) -> Vec<[u64; 5]> {
     out
 }
 
-// spec/crdt.md §5.7 (index paths never go on the wire): ops resolve by index against the placement, §6, §8; spec/commits.md §5
+// spec/crdt.md §5.7 (index paths never go on the wire): ops resolve by index against the placement, §6, §8; spec/history.md §1
 // (when a body was replaced: dated from the held writes); notes/test-scale.md, Scale: in a
 // paged text of n and 10n chars written in one kept commit, each op in a new session: a read of
 // 100 chars, an insert, a delete, a move of a few chars, an edit as a text session writes it, an
@@ -613,7 +613,7 @@ fn replacing_edit(n: usize, map: &osis_schema::Aspect<Value>) -> u64 {
     w.handed / edits
 }
 
-// spec/commits.md §5 (purge on replace); notes/test-scale.md (Cost goals the app chooses): under
+// spec/history.md §4 (purge on replace); notes/test-scale.md (Cost goals the app chooses): under
 // purge on replace every edit that replaces earlier content costs a snapshot of the aspect,
 // O(its state); with no history promised an edit costs O(change). Bytes handed to the store per
 // replacing edit (rows and blobs, before paging: `all_flat`) at n and 10n entries (at 2000 about
@@ -750,7 +750,7 @@ fn all_linear(what: &str, small: &Work, big: &Work) {
     linear(&format!("{what}: store units written"), small.io.writes, big.io.writes);
 }
 
-// spec/commits.md §5 (when a body was replaced), spec/crdt.md §4.8; notes/test-scale.md,
+// spec/history.md §1 (when a body was replaced), spec/crdt.md §4.8; notes/test-scale.md,
 // Cost goals (no operation O(history)): a set of n and 10n one-element commits, then deltas by
 // another writer older than all of them, and one 5 commits late, each arriving and the first
 // commit judged: in an unbounded set, a keep-at-least one, and that one compacted. Every counted
@@ -1086,7 +1086,7 @@ fn kept_snapshots(edits: usize) -> (usize, Work) {
     (snaps.len(), last.unwrap())
 }
 
-// spec/commits.md §5 (for a duration D after replaced; a snapshot's at the latest death among the writes it carries that no held valid snapshot stamped later carries); notes/test-scale.md, Scale: a kept set edited n and 10n times keeps
+// spec/history.md §3 (for a duration D after replaced), §1 (a snapshot's body is replaced at the latest death among its dead writes that no held valid snapshot stamped later carries); notes/test-scale.md, Scale: a kept set edited n and 10n times keeps
 // the snapshots of its D window, not all; judging them reads each whole, O(the set's state),
 // and walks flat (death walks, replaced reads).
 #[test]
@@ -1111,7 +1111,7 @@ fn kept_set_changes(n: usize) -> [Work; 2] {
     [edit, drop]
 }
 
-// spec/commits.md §5 (when a body was replaced); notes/test-scale.md, Scale (no operation
+// spec/history.md §1 (when a body was replaced); notes/test-scale.md, Scale (no operation
 // O(history)): on a dated aspect of n and 10n bodies, a body joining and a covered body leaving
 // each note or forget that body's writes alone in the aspect's held writes (no copy of them, no
 // body read anew) and date again only what its writes may move.
@@ -1142,7 +1142,7 @@ fn judge_every_body(n: usize) -> (u64, Work) {
     (ids.len() as u64, w)
 }
 
-// spec/commits.md §5 (when a body was replaced); notes/test-scale.md,
+// spec/history.md §1 (when a body was replaced); notes/test-scale.md,
 // Scale: judging every held body of an aspect of n and 10n bodies, a judgment reads about one
 // held body for the deaths it dates (`deaths: a body`), not the bodies after it.
 #[test]
@@ -1186,7 +1186,7 @@ fn purge_rejudge(n: usize) -> [Work; 3] {
     [step(&mut lp, z, Some(Role::Write)), step(&mut lp, x, None), step(&mut lp, x, Some(Role::Admin))]
 }
 
-// spec/permissions.md §6 (a request holds role r exactly where);
+// spec/history.md §2 (a request holds role r exactly where);
 // notes/test-scale.md, Scale: on an aspect of n and 10n kept commits with n/10 named purge requests,
 // a join with no request does flat work; the requester's removal and re-grant, which make every
 // request fall or rise together, rebuild the aspect once (after every verdict, not once per
@@ -1296,7 +1296,7 @@ fn long_aspect(n: usize) -> [Work; 3] {
     [one, recv, fall]
 }
 
-// notes/test-scale.md, Scale (no operation O(history)); spec/commits.md §5 (kept while live): keep forever: one
+// notes/test-scale.md, Scale (no operation O(history)); spec/history.md §3 (kept while live): keep forever: one
 // aspect of n and 10n kept writes by several writers (a chat's messages): a write and its
 // arrival do flat work; removing a writer, whose writes fall, at most linear.
 #[test]
@@ -1421,7 +1421,7 @@ fn history_moves(n: usize) -> [Work; 3] {
     [change, pass, shorten]
 }
 
-// notes/engine-retention-history.md Leaving history; spec/commits.md §5, notes/test-scale.md Scale: a setting change that moves no body
+// notes/engine-retention-history.md Leaving history; spec/history.md §3, notes/test-scale.md Scale: a setting change that moves no body
 // in or out of history, a window passing over a constant number of bodies and a setting change
 // moving a constant number out, read no body and walk no commit that stays listed: every counted phase, the commits
 // told the listener, and the store rows read and written are flat in the history held.
@@ -1451,7 +1451,7 @@ fn kept_overwrite(n: usize) -> Work {
     measured_at(&mut lp, 0, |lp| put(lp, "last".into())).1
 }
 
-// notes/engine-retention-dating.md Rows; spec/commits.md §5, notes/test-scale.md Scale: an overwrite of a kept register dates
+// notes/engine-retention-dating.md Rows; spec/history.md §1, notes/test-scale.md Scale: an overwrite of a kept register dates
 // two bodies from the held writes, the one it replaces and itself (a date is the latest death of
 // the part's winners, so each is read for them), and notes only its own body in the held writes,
 // at n and 10n. n past where the held writes page (about 20 bodies): from one page to two levels
@@ -1742,7 +1742,7 @@ fn kept_backlog(n: usize) -> Work {
     w
 }
 
-// spec/commits.md §5 (when a body was replaced); notes/test-scale.md, Scale (no operation
+// spec/history.md §1 (when a body was replaced); notes/test-scale.md, Scale (no operation
 // O(history)): a transaction applying n and 10n commits on a dated aspect reads each replaced
 // part's date inside it, and a read asks whether the transaction changed the aspect in one lookup: the
 // transaction's change log is read a fixed number of times, not once per date read.
@@ -1774,7 +1774,7 @@ fn whole_text_writes(n: usize) -> Work {
     measured_at(&mut lp, 0, |lp| write(lp, n)).1
 }
 
-// spec/commits.md §5 (when a body was replaced); notes/test-scale.md, Scale: a text written
+// spec/history.md §1 (when a body was replaced); notes/test-scale.md, Scale: a text written
 // whole n and 10n times, a write dates again the bodies it newly replaces, not every earlier
 // one (each already replaced by the write before it).
 #[test]

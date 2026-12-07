@@ -1,4 +1,4 @@
-//! Replacing a signal's fire through the API (notes/api.md Signals; spec/commits.md §5 Signals):
+//! Replacing a signal's fire through the API (notes/api.md Signals; spec/history.md §7 Signals):
 //! `replace` writes an edit, listings, `commit` and `on_fire` show the fire under its own id with
 //! its newest text, `versions` lists its history, `Purge::Commit` deletes every version, and the
 //! writer refuses a replacement nobody would honor.
@@ -71,7 +71,7 @@ fn heard(db: &Osis, t: Tid, rx: &Receiver<CommitEvent>) -> Vec<(CommitId, Option
     }).collect()
 }
 
-// spec/commits.md §5 Signals, notes/api.md Signals: an edited fire lists in its place under its own
+// spec/history.md §7 Signals, notes/api.md Signals: an edited fire lists in its place under its own
 // id, reading its newest text, and the replacement is never listed of its own; `commit` reads it
 // the same way; `versions` lists the fire and its replacements, each as written
 #[test]
@@ -95,7 +95,7 @@ fn a_replaced_fire_reads_in_its_place() {
     assert_eq!(versions(&db, t, other), vec![(other, held("other"))]);
 }
 
-// notes/api-design.md (listeners fire once per visible change), spec/commits.md §5 Signals: a
+// notes/api-design.md (listeners fire once per visible change), spec/history.md §7 Signals: a
 // listener hears an edit once, as a change of the fire, never the replacement's own id; a delete
 // once too
 #[test]
@@ -134,7 +134,7 @@ fn a_purge_of_a_fire_takes_its_versions() {
     assert!(versions(&db, t, o).iter().all(|(_, b)| matches!(b, Body::Purged { .. })));
 }
 
-// spec/commits.md §5 Signals, notes/api-design.md (fast by construction): a page and a quote cost
+// spec/history.md §7 Signals, notes/api-design.md (fast by construction): a page and a quote cost
 // the same however many messages and edits there are: bodies read and versions judged are flat
 // in n and in the edits of each message
 #[test]
@@ -170,7 +170,7 @@ fn a_page_and_a_quote_are_flat_in_edits() {
 }
 
 
-// spec/commits.md §5 (fire kept): a writer writes no fire the setting it holds would not keep.
+// spec/history.md §7 (fire kept): a writer writes no fire the setting it holds would not keep.
 // On a thing with no setting for the signal a fire is refused and nothing is written; on one
 // keeping it, the same fire is listed.
 #[test]

@@ -1,4 +1,4 @@
-//! Thing-level history (spec/commits.md §5 The setting, notes/engine-retention-history.md; held_model::thing_history): the judgment's
+//! Thing-level history (spec/history.md §3 The setting, notes/engine-retention-history.md; held_model::thing_history): the judgment's
 //! properties, first on the greenfield functions (small worlds exhaustively, larger ones at
 //! random, with the negative controls failing), then (`ev_`) through `evaluate`, on held sets of
 //! settings and register writes or fires of one thing, in hours.
@@ -258,7 +258,7 @@ fn a_carried_join_makes_older_settings_add_nothing() {
     assert!(moved > 0);
 }
 
-/// Kept while live (spec/commits.md §5): a live body is kept at m exactly while a replacement of
+/// Kept while live (spec/history.md §3): a live body is kept at m exactly while a replacement of
 /// it at m would be kept by the current setting. Entries with a D and a T too.
 #[test]
 fn kept_while_live_while_a_replacement_would_be_kept() {
@@ -361,7 +361,7 @@ fn world(now: u64, tl: &[(u64, Opt)], fire: bool, bodies: Vec<Commit>) -> Held {
     held(now, [settings_of(aspect(fire), tl), bodies].concat())
 }
 
-// spec/commits.md §5 (The setting): bodies leave in the order they were replaced, and holding
+// spec/history.md §3 (The setting): bodies leave in the order they were replaced, and holding
 // more bodies (an earlier replacement) never keeps one longer
 #[test]
 fn ev_leaves_in_replaced_order() {
@@ -380,7 +380,7 @@ fn ev_leaves_in_replaced_order() {
     }
 }
 
-// spec/commits.md §5 (the setting; in force): a setting is in force from its own commit on: one in the
+// spec/history.md §3 (the setting; in force): a setting is in force from its own commit on: one in the
 // replacing commit governs the body it replaces
 #[test]
 fn ev_in_force_from_its_own_commit() {
@@ -392,7 +392,7 @@ fn ev_in_force_from_its_own_commit() {
     assert!(listed(&h, REG).is_empty());
 }
 
-// spec/commits.md §5 (In force), notes/engine-retention-history.md Rules, 1 and 3: the
+// spec/history.md §3 (Current setting), notes/engine-retention-history.md Rules, 1 and 3: the
 // newest held valid setting alone decides, whatever older ones are held and in whatever order: a
 // node also holding an older one shows what a node holding only the newer shows, but where the
 // older purged on replace (one way: the newer carries a floor at its own stamp, so a body written
@@ -439,7 +439,7 @@ fn ev_the_newest_setting_alone_decides() {
     assert!(listed(&world(6, &[(5, keep_after(5)), (0, Opt::None)], false, bodies()), REG).contains(&10));
 }
 
-// spec/commits.md §5 (Purge on replace; One way), notes/engine-retention-history.md Rules,
+// spec/history.md §4 (Purge on replace), §3 (Floor), notes/engine-retention-history.md Rules,
 // 3: content replaced under purge on replace (the setting in force by stamp at its
 // replacement purged: the oracle, from the past no node keeps) is never history at a node holding
 // that setting or a later one, however late it dates the replacement (holding fewer bodies). Each
@@ -465,7 +465,7 @@ fn ev_purge_on_replace_content_is_never_history_however_dated() {
     assert!(reached > 0);
 }
 
-// spec/commits.md §5 (One way): the greenfield counterexample, judged by `evaluate`: a keep after
+// spec/history.md §3 (Floor): the greenfield counterexample, judged by `evaluate`: a keep after
 // purge on replace keeps no body written before it, so a node dating the replacement after the
 // keep shows none; a body written after it is kept as the keep says
 #[test]
@@ -504,7 +504,7 @@ fn ev_who_may_purge_changes_no_history() {
     }
 }
 
-// spec/commits.md §5 (The setting): a setting is an admin-only delta: one by a writer is no
+// spec/history.md §3 (The setting): a setting is an admin-only delta: one by a writer is no
 // setting until the writer is admin; one in an expiring commit is one until it expires; no
 // validity depends on one
 #[test]
@@ -566,7 +566,7 @@ fn shown_writes(h: &Held, a: Aspect) -> BTreeSet<Stamp> {
     evaluate(h).history.get(&(T, a)).map(|s| s.iter().map(|x| x.0.clone()).collect()).unwrap_or_default()
 }
 
-// spec/commits.md §5 (The setting: a function of the settings and bodies held): with nothing late
+// spec/history.md §3 (The setting: a function of the settings and bodies held): with nothing late
 // a node that drops at the first allowed moment shows, at every moment, what a node keeping
 // everything shows under one setting, and no more under several (a newer setting may keep what an
 // earlier one let go: dropped stays dropped)
@@ -595,7 +595,7 @@ fn ev_nothing_late_dropping_loses_no_history() {
     assert!(dropped > 0);
 }
 
-// spec/commits.md §5 (the setting; dropped stays dropped): in any arrival order, late, a node
+// spec/history.md §4 (the setting; dropped stays dropped): in any arrival order, late, a node
 // dropping at the first allowed moment never shows what a node holding everything does not, and
 // what it lacks it dropped itself
 #[test]
@@ -627,7 +627,7 @@ fn ev_any_order_dropping_shows_a_subset() {
     }
 }
 
-// spec/commits.md §5 (Purge on replace), AMBIGUITIES 68: content replaced under purge on
+// spec/history.md §4 (Purge on replace), AMBIGUITIES 68: content replaced under purge on
 // replace is never history, even while its replacement is stamped ahead of the node's clock; a
 // keep entry lists it from the moment it is held
 #[test]

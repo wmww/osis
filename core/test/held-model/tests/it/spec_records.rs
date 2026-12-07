@@ -1,7 +1,7 @@
 //! Records as writes (notes/expiry-creation-design.md §3): a thing exists while a creation of it
 //! (`created.0`) is held live; parts on a thing that does not exist are not held, and fetched
 //! again once its creation comes; expiry or purge of the creation destroys the thing, and the node
-//! forgets it; what relies on a destroyed thing lives on. spec/commits.md §4, §5, §6;
+//! forgets it; what relies on a destroyed thing lives on. spec/commits.md §4, spec/history.md §11, spec/history.md §9;
 //! spec/permissions.md §1.
 use crate::util::*;
 use held_model::gen::{creation, ACCOUNT, CREATION_ID, LINK_K, REG};
@@ -38,7 +38,7 @@ fn creation_after_writes_reads_like_creation_first() {
     assert_eq!(evaluate(&late).reads, evaluate(&both).reads);
 }
 
-// spec/commits.md §6: a thing's creation expiring destroys it: every part on it goes, the read is
+// spec/history.md §9: a thing's creation expiring destroys it: every part on it goes, the read is
 // absent from T on, and what the node holds next says the same
 #[test]
 fn expired_creation_destroys_the_thing() {
@@ -58,7 +58,7 @@ fn expired_creation_destroys_the_thing() {
     assert_eq!(evaluate(&next).destroyed, [T].into(), "still destroyed, not unknown");
 }
 
-// spec/commits.md §5 (Destruction): authority that passed through a destroyed thing stands as its
+// spec/history.md §11 (Destruction): authority that passed through a destroyed thing stands as its
 // held grant writes say, its gone creations and role-class parts staying however it was destroyed: a
 // write on T along [K], made before K expired, reads on once the node has dropped what K's
 // destruction drops
@@ -82,7 +82,7 @@ fn authority_through_an_expired_thing_stands() {
     assert_eq!(on.reads, o.reads);
 }
 
-// spec/commits.md §5 (Purge): a purge of the creation by a right holder destroys the thing; one by a
+// spec/history.md §8 (Purge): a purge of the creation by a right holder destroys the thing; one by a
 // node without the right does not
 #[test]
 fn purged_creation_destroys_the_thing() {
@@ -98,7 +98,7 @@ fn purged_creation_destroys_the_thing() {
     assert_eq!(read(&other, REG), int(1));
 }
 
-// spec/permissions.md §6 (Destruction), spec/commits.md §5: any admin at the request may destroy a thing,
+// spec/history.md §11 (Destruction), spec/history.md §11: any admin at the request may destroy a thing,
 // and the verdict reads the grants the destruction keeps: a removal arriving after the destruction makes it
 // fall, and a stale creation copy is destroyed again
 #[test]

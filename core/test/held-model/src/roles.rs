@@ -1,4 +1,4 @@
-//! Role timeline and validity (spec/permissions.md §5.1, §5.2, §6), judged by roles-model
+//! Role timeline and validity (spec/permissions.md §5.1, §5.2, spec/history.md §2), judged by roles-model
 //! `paths`: this module builds a `paths::World` from the joined commits (each part along the path
 //! its commit states for its thing) and reads that judgment. No rule of the walk lives here; what
 //! is this module's own is the translation (ids, times, a commit's parts in the walk's order) and
@@ -263,7 +263,7 @@ impl Timeline {
                 let empty = Path::default();
                 let path = c.paths.get(&thing).unwrap_or(&empty);
                 let things: Vec<paths::Thing> = path.things.iter().map(|&t| tl.names.thing(t)).collect();
-                // the purge author: a member of the part's path (spec/permissions.md §6), by its index
+                // the purge author: a member of the part's path (spec/history.md §2), by its index
                 let members: Vec<ThingId> = [c.signer].into_iter().chain(path.things.iter().copied()).chain([thing]).collect();
                 let author = members.iter().position(|&m| m == c.author);
                 for kind in kinds {
@@ -289,7 +289,7 @@ impl Timeline {
                         tl.w.authored(i, ix.min(path.things.len() + 1));
                     }
                     // held: a part of an applied commit; a delta whose path leaves its commit's
-                    // purge author out holds nothing (§6)
+                    // purge author out holds nothing (spec/history.md §2)
                     if joined && (grant || author.is_some()) {
                         held.insert(i);
                     }
@@ -397,14 +397,14 @@ impl Timeline {
         }
     }
 
-    /// spec/permissions.md §6: whether commit `q`'s purge request on `thing` (a destruction where
+    /// spec/history.md §2: whether commit `q`'s purge request on `thing` (a destruction where
     /// its item names `created.0`) holds a right over the delta that is part `d`.
     pub fn right(&self, q: CommitId, thing: ThingId, destroy: bool, d: (CommitId, usize)) -> bool {
         self.over(self.id(Of::Request(q, thing, destroy)), d)
     }
 
     /// Whether part `s` (a snapshot's delta), read as a request at its key along its path, holds a
-    /// right over the delta that is part `d` (spec/permissions.md §6: the same right decides
+    /// right over the delta that is part `d` (spec/history.md §2: the same right decides
     /// whether a snapshot may drop a body it covers).
     pub fn part_right(&self, s: (CommitId, usize), d: (CommitId, usize)) -> bool {
         self.over(self.id(Of::Part(s.0, s.1)), d)

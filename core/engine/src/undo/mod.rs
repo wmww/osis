@@ -1,4 +1,4 @@
-//! Revert, an undo commit (spec/commits.md §7), of a durable or an ephemeral
+//! Revert, an undo commit (spec/history.md §14), of a durable or an ephemeral
 //! commit alike: stacks, scopes and redo live in the `osis` crate (`held_commits`). An undo
 //! commit's deltas come from osis-crdt's `undo` against the current state and the state before
 //! the undone commit as kept history gives it (`kept_before`): never from a body held but not
@@ -34,7 +34,7 @@ pub enum Reverted {
 }
 
 /// Whether part `a`'s history would be kept at wall ms `now` had a write stamped by `h`
-/// replaced it: its thing's current setting counted from `h`'s `ts` (spec/commits.md §5), what it
+/// replaced it: its thing's current setting counted from `h`'s `ts` (spec/history.md §3), what it
 /// replaced taken as written before any floor. By the setting alone, never by what is held.
 fn keeps_now(core: &Core, h: &Header, a: &osis_commit::AspectEntry, now: u64) -> bool {
     crate::retention::history::of(core, &a.tid, &a.ak).leaves_at(Some(h.ts.wall_ms().0), osis_base::Ts::ZERO) > now
@@ -209,7 +209,7 @@ fn kept_all(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: (Ts, CommitId), strip: Stri
 }
 
 /// Whether every part the restoring part `a` of commit `h` (ID `id`) may have replaced is kept
-/// at wall ms `now`, judged by each part's own retention and age (spec/commits.md §7), never by
+/// at wall ms `now`, judged by each part's own retention and age (spec/history.md §14), never by
 /// the undone part's own. A write does not record what it overwrote, so the valid parts of the
 /// aspect ordered before it count, newest first. A part is excused only by a kept part that
 /// supersedes it: a delta resetting the aspect whole stamped after it (`snapshot::replaces`; the walk
@@ -285,10 +285,10 @@ fn copied_expiry(core: &Core, tid: &Tid, ak: &Ak, carried: &[(u64, Owned)], d: &
 /// The expiries of the writes an undo copies back (`None`: one that never expires).
 pub(crate) type Copies = BTreeSet<Option<u64>>;
 
-/// The undo delta of `undone` against `state`, `pre` the state before it (spec/commits.md §7),
+/// The undo delta of `undone` against `state`, `pre` the state before it (spec/history.md §14),
 /// and the expiries still ahead of the writes it copies back (`expiry` of an origin dot: `None`
 /// for none, or for a dot whose commit is not known; a header outlives its body, so the commit
-/// of a write still held is known). Invariant (spec/crdt.md §4.7, spec/commits.md §7): an undo never extends a value's
+/// of a write still held is known). Invariant (spec/crdt.md §4.7, spec/history.md §14): an undo never extends a value's
 /// lifetime, and never writes back content gone by expiry or purge: what has expired by `wall`
 /// (the undo's `ts`) is stripped from `pre` first, and the caller strips what the node holds
 /// gone (`remove_gone_writes`).
@@ -304,7 +304,7 @@ pub(crate) fn undo_expiring(mut w: Writer, undone: &Undone, state: &Fragment, mu
 }
 
 /// The one expiry of an undo writing back values that expire at `copies` (`None`: never;
-/// spec/commits.md §7). An undo is one commit with one expiry, so it is refused while
+/// spec/history.md §14). An undo is one commit with one expiry, so it is refused while
 /// they differ: taking the earliest would make a lasting value expire with the copy. Once the
 /// sooner ones have expired nothing of theirs is written back and it goes through.
 pub(crate) fn copy_expiry(copies: &Copies) -> Result<Option<u64>> {
@@ -318,7 +318,7 @@ pub(crate) fn copy_expiry(copies: &Copies) -> Result<Option<u64>> {
     }
 }
 
-/// Builds and applies the undo commit of `target` (spec/commits.md §7), in its class (an
+/// Builds and applies the undo commit of `target` (spec/history.md §14), in its class (an
 /// ephemeral commit's undo is a memory commit). `confined`: every write it makes is held to `actor`'s roles (`Engine::revert_as`).
 /// `Misuse("nothing to undo")` when it writes nothing (`undo_writes`).
 pub(crate) fn undo_in(tx: &mut Tx<'_>, target: CommitId, actor: Tid, ts: Option<Ts>, confined: bool) -> Result<CommitId> {
@@ -370,7 +370,7 @@ fn undo_writes(tx: &mut Tx<'_>, target: CommitId, ts: Ts) -> Result<Option<(Vec<
     let mut nonce = plain;
     let (mut deltas, expires) = loop {
         let (deltas, copies) = inverse(tx, &parts, ts, nonce)?;
-        // tests: a writer predating the undo expiry rule (spec/commits.md §7)
+        // tests: a writer predating the undo expiry rule (spec/history.md §14)
         let expires = if tx.core.skip_writer_rules { None } else { copy_expiry(&copies)? };
         if !memory || expires.is_none() || nonce == expiring {
             break (deltas, expires);
@@ -386,12 +386,12 @@ fn undo_writes(tx: &mut Tx<'_>, target: CommitId, ts: Ts) -> Result<Option<(Vec<
 
 /// The parts of content commit `target` its undo inverts, each with its delta and its writer's
 /// source. Left out: one invalid here, a signal's (it reads absent before and after), a `purge.0`
-/// part (it only places a request, and a purge is never undone, spec/commits.md §5) and every part
+/// part (it only places a request, and a purge is never undone, spec/history.md §8) and every part
 /// on a thing the commit mints, its creation record included: the undo writes nothing on those
-/// (spec/commits.md §7), so the thing leaves the closure once the strong to it is reverted. Every
+/// (spec/history.md §14), so the thing leaves the closure once the strong to it is reverted. Every
 /// other part is reverted, or there is no undo (`NotKept`): it is not
 /// received yet; or it is not in kept history by its thing's setting at the undo's `ts`
-/// (spec/commits.md §7: `bounds::setting_keeps`, whatever is held, so an undo is the same on
+/// (spec/history.md §14: `bounds::setting_keeps`, whatever is held, so an undo is the same on
 /// every node whatever compaction did) or its body is gone (purged, expired); or it writes back
 /// replaced content (`osis_crdt::restores`) not kept (`replaced_kept`).
 fn undone_parts(tx: &mut Tx<'_>, target: &CommitId, ts: Ts) -> Result<Vec<Inverted>> {
@@ -405,7 +405,7 @@ fn undone_parts(tx: &mut Tx<'_>, target: &CommitId, ts: Ts) -> Result<Vec<Invert
             continue;
         }
         // a part not received on a thing whose path opens nowhere here is not judged here: the
-        // commit cannot be undone here (spec/commits.md §7)
+        // commit cannot be undone here (spec/history.md §14)
         if m.missing(ai) && !m.view.path_known(&a.tid) {
             return Err(Error::NotKept(*target));
         }
@@ -516,7 +516,7 @@ pub struct HeldCommit {
 }
 
 impl Engine {
-    /// Reverts `target` (any held content commit; spec/commits.md §7: an undo commit). `None` if
+    /// Reverts `target` (any held content commit; spec/history.md §14: an undo commit). `None` if
     /// there is nothing to write; `NotKept` (`Error`) when a part is not in kept history or
     /// its inverse needs content no kept history holds; `Clash` if its writes cannot share a commit.
     pub fn revert(&mut self, target: &CommitId) -> Result<Option<CommitId>> {
@@ -546,7 +546,7 @@ impl Engine {
     }
 
     /// Reverts commit `id`, durable or ephemeral, acting as `actor`, by an undo commit of its
-    /// class (spec/commits.md §7).
+    /// class (spec/history.md §14).
     pub fn revert_commit(&mut self, id: CommitId, actor: Tid) -> Result<Reverted> {
         self.revert_inner(id, actor, false)
     }
@@ -642,7 +642,7 @@ mod tests {
         p.engine.revert(&second).unwrap().unwrap();
     }
 
-    // spec/commits.md §7: an undo of a commit that minted a thing writes nothing on it. The commit
+    // spec/history.md §14: an undo of a commit that minted a thing writes nothing on it. The commit
     // minting `n` sets `x` on `n` (no history kept there) and on `t` (kept): its revert clears
     // `t`'s and leaves `n` as written, with no part on `n`; a redo writes `t`'s back.
     #[test]
@@ -922,7 +922,7 @@ mod tests {
     // A removes entry `k` of `x:n.0`, which no setting keeps yet, then a setting keeps it a
     // millisecond (`two`'s rules plus `x:n.0`), and that passes: the parts the removal replaced
     // are out of history, the removal live and kept, so only a kept part superseding them lets
-    // its undo restore (spec/commits.md §7). The undo.
+    // its undo restore (spec/history.md §14). The undo.
     fn remove_k_then_keep(lp: &mut LocalPeer, t: osis_base::Tid, x: &Ak, keep: osis_schema::PurgeBy) -> crate::error::Result<Option<osis_base::CommitId>> {
         lp.advance(10);
         let mut m = Mutation::new();
@@ -940,7 +940,7 @@ mod tests {
         lp.peers[0].engine.revert(&rm)
     }
 
-    // spec/commits.md §7: a part out of history is excused by a snapshot reaching it only
+    // spec/history.md §14: a part out of history is excused by a snapshot reaching it only
     // while the snapshot is in kept history itself, alike whether or not the node holds the part.
     // C puts `k` (after writing `j` in its own delta, when `live`) and snapshots; A, holding C's
     // put or only the snapshot, removes `k`, and a setting comes after, so the put is out of
@@ -978,7 +978,7 @@ mod tests {
         }
     }
 
-    // spec/crdt.md §4.6 (exactly the writes of invalid deltas are removed), spec/commits.md §5
+    // spec/crdt.md §4.6 (exactly the writes of invalid deltas are removed), spec/history.md §12
     // Forgetting: a commit known only for a part dropped as invalid, kept or forgotten,
     // stands for nothing an undo may have replaced. A puts `k` keeping history; R, a
     // reader of the thing, writes `x` past its rules; A drops it invalid, forgets it, and still
@@ -1059,7 +1059,7 @@ mod tests {
         (lp, ts, Ak::new("x:r.0").unwrap(), Ak::new("y:r.0").unwrap())
     }
 
-    // spec/commits.md §7: an undo reverts every part of the commit or there is none, alike at
+    // spec/history.md §14: an undo reverts every part of the commit or there is none, alike at
     // every node. T writes `x` on P and `y` on Q; B holds T's part on Q as missing. A's undo
     // reverts both; B's is `NotKept`, never an undo of `x` alone, until the part arrives.
     #[test]
@@ -1082,7 +1082,7 @@ mod tests {
         assert_eq!((a.get(&p, &x).unwrap(), a.get(&q, &y).unwrap()), (None, None));
     }
 
-    // spec/commits.md §7, spec/crdt.md §8: a snapshot holds an expiring delta's writes
+    // spec/history.md §14, spec/crdt.md §8: a snapshot holds an expiring delta's writes
     // gone, so reaching it excuses nothing. A writes `j`; C puts `k` (expiring or not) and
     // snapshots the map (kept: `j` lives in it); A removes `k`, and a setting comes after, so
     // C's put is out of history: the undo writes `k` back from the snapshot only where `k` does

@@ -201,7 +201,7 @@ fn on_unknown(lp: &mut LocalPeer, v: &str) -> (Tid, CommitId, Vec<u8>) {
 
 
 // spec/commits.md §4 Pending storage (a stranded report carries while it is the newest on its
-// unit and its holder is current), §5 What a held thing needs: D1, D2 and D3 pend at peer 0
+// unit and its holder is current), spec/history.md §12 What a held thing needs: D1, D2 and D3 pend at peer 0
 // for their things' records, carried by holder M's report on G; D2 also by an entry. A newer
 // report on G's unit carrying none of them forgets D1 and un-roots its W1, D2 staying for its
 // entry; D3, carried again by the newer report, goes once M is no holder of G.

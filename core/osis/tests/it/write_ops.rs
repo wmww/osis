@@ -40,7 +40,7 @@ fn a_backward_move_range_is_invalid() {
     assert!(matches!(w.at(t, osis::DynamicAspectKey::untyped(k)).path(p![]).move_range(back, 0), Err(osis::Error::Invalid(_))));
 }
 
-// spec/commits.md §6, notes/api.md Writes: what clashes is judged on what the ops ask, not on what they
+// spec/history.md §9, notes/api.md Writes: what clashes is judged on what the ops ask, not on what they
 // turn out to write, so the same calls clash whatever the state: a `set` of the value already there
 // counts, and a key's default names itself in the error.
 #[test]

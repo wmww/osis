@@ -1,4 +1,4 @@
-//! Deletes at a node keeping S unread (spec/sync-store.md §6 Delete, spec/permissions.md §6 At
+//! Deletes at a node keeping S unread (spec/sync-store.md §6 Delete, spec/history.md §8 At
 //! stores): such a store cannot judge validity, so it takes a Delete signed by a write key of its
 //! head and nothing else. World: deletes.rs's `three` (node 0 admin, node 1 keeping thing 0
 //! unread, node 2 a writer).
@@ -43,7 +43,7 @@ fn held(w: &World, s: &Unit, b: &BlobId) -> bool {
     w.store(1).entry(s, b).unwrap().is_some()
 }
 
-// spec/sync-store.md §6 Delete, spec/permissions.md §6 At stores: node 2, a writer, holds the head
+// spec/sync-store.md §6 Delete, spec/history.md §8 At stores: node 2, a writer, holds the head
 // write key node 1's store takes Deletes by. Node 0 lowers node 2 to read: the lowering rotates
 // write and moves node 1's head, so node 2's Delete by its old write key, even of its own write
 // purgeable by its author, answers 9 (an earlier head's key) and the blob stays; node 0's Delete by

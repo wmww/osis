@@ -140,7 +140,7 @@ pub struct CreationRecord {
     /// a link key, holding a grant on this K (spec/permissions.md §7).
     pub link: Option<Tid>,
     /// Beside a mint admin only: the wall ms the thing ends at, whatever any minting of it says
-    /// (spec/commits.md §5 Destruction).
+    /// (spec/history.md §11 Destruction).
     pub expires: Option<u64>,
 }
 
@@ -230,7 +230,7 @@ impl CreationRecord {
         self.link_target().is_some()
     }
     /// The wall ms the thing ends at, whatever any minting of it says; `None`: it never expires
-    /// (spec/commits.md §5 Destruction). Every minting's commit carries it as its `expires`.
+    /// (spec/history.md §11 Destruction). Every minting's commit carries it as its `expires`.
     pub fn expires(&self) -> Option<u64> {
         self.expires
     }

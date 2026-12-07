@@ -73,7 +73,7 @@ pub struct PartRow {
     pub valid: bool,
     pub body: PartBody,
     /// The place of the version `body` reads, when an honored version replaces this fire
-    /// (spec/commits.md §5 Signals).
+    /// (spec/history.md §7 Signals).
     pub version: Option<CommitPos>,
 }
 
@@ -188,7 +188,7 @@ pub(crate) fn listed(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<
         return Ok(None);
     }
     // an edit of a fire below this node's floor (from before its grant without history) is a
-    // version of a past fire: listed nowhere, as the fire is not (spec/commits.md §5 Signals).
+    // version of a past fire: listed nowhere, as the fire is not (spec/history.md §7 Signals).
     // The floor is its writer's claim, judged where the node can: an original held here opened
     // at or above its floor is no past fire, whatever the edit says
     if let Some((o, f)) = edits {

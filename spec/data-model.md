@@ -11,10 +11,10 @@
 
 ## 1. Things and tids
 - A **thing** holds aspects and nothing else.
-- A thing's **creation record** names either its mint admin (spec/permissions.md §1 Mint admin) or a signing key that is admin in its place (spec/permissions.md §1 Key grant), a 32-byte random nonce, and optionally a link target (spec/permissions.md §7) and an `expires` (spec/commits.md §5 Destruction). Layout: spec/wire.md §3; a link key's nonce: spec/crypto.md §3.
+- A thing's **creation record** names either its mint admin (spec/permissions.md §1 Mint admin) or a signing key that is admin in its place (spec/permissions.md §1 Key grant), a 32-byte random nonce, and optionally a link target (spec/permissions.md §7) and an `expires` (spec/history.md §11 Destruction). Layout: spec/wire.md §3; a link key's nonce: spec/crypto.md §3.
 - A **tid** is the first 120 bits of BLAKE3 over the canonical encoding of the creation record. Text form: 20 characters of unpadded base64url, prefixed `osis://` where ambiguous or user-visible.
 - A node checks a record by hashing it when it receives the thing's data. A received record hashing to a tid whose different record the node holds is bad input: the node keeps the held one, ignores the new one and reports a diagnostic, never panicking.
-- A thing never changes its record; its admins change by grants. It exists while minted (spec/commits.md §5 Destruction).
+- A thing never changes its record; its admins change by grants. It exists while minted (spec/history.md §11 Destruction).
 - A tid is never a value: a value names a thing only by a reference (§8), which may dangle.
 
 ## 2. Aspects
@@ -24,10 +24,10 @@
 - **Markers** mean the same for every AK, declared by a schema or not, each independent of the others:
   - `+` **ephemeral**: writes of it go in ephemeral commits (spec/commits.md §2), held in memory only (spec/sync-compaction.md §2). Without it, **durable**: writes go in durable commits.
   - `^` **admin-only**: a write of it needs admin on the thing (spec/permissions.md §5.2).
-  - `~` in place of `.`, **signal**: the aspect has no current value and always reads absent. A write of it, a **fire**, is one whole value never joined into state. An ephemeral signal (`+~`) is delivered to the nodes connected now and held by none (spec/sync-compaction.md §2 Relay-only commits); listeners hear its fire once where it is fired and once where it is delivered, and no listing shows it. A durable one is history from the moment it is written (spec/commits.md §5 Signals).
+  - `~` in place of `.`, **signal**: the aspect has no current value and always reads absent. A write of it, a **fire**, is one whole value never joined into state. An ephemeral signal (`+~`) is delivered to the nodes connected now and held by none (spec/sync-compaction.md §2 Relay-only commits); listeners hear its fire once where it is fired and once where it is delivered, and no listing shows it. A durable one is history from the moment it is written (spec/history.md §7 Signals).
 - An API keeps signals and value aspects apart: a signal is only fired and a value aspect only written. Where a key's kind is known only at run time, a write of the other kind is refused before anything applies, and a read of the other kind finds nothing.
 - An aspect is present iff its root fragment is present (spec/crdt.md §4.3).
-- A schema (§10) declares per AK its type, its default purge-by (`admin`, `author_or_admin` or `writer`, spec/commits.md §5; `admin` unless declared) and an optional default expiry duration from the write (spec/commits.md §6), and the local flags `synthetic` and `guaranteed`, which nothing on the wire enforces. An ephemeral AK declares no purge-by; an ephemeral signal neither purge-by nor expiry.
+- A schema (§10) declares per AK its type, its default purge-by (`admin`, `author_or_admin` or `writer`, spec/history.md §2; `admin` unless declared) and an optional default expiry duration from the write (spec/history.md §9), and the local flags `synthetic` and `guaranteed`, which nothing on the wire enforces. An ephemeral AK declares no purge-by; an ephemeral signal neither purge-by nor expiry.
 - A schema declares at most one AK per tid segment, name segments and version: changing an aspect's markers takes a new version.
 
 ## 3. Types
@@ -103,7 +103,7 @@ Values are CBOR (RFC 8949) in this profile. A decoder MUST reject anything outsi
 - A reference grants nothing (spec/permissions.md §1): whoever may write a value may put any tid in it.
 - A reference counts by the kind written, whatever type its position has or whether any schema types it.
 - **What counts**: a thing's references are those at any depth (map keys, set elements, unknown tags' content, chunked values once their chunks are held) of the current value of each of its aspects as an untyped read returns it, `roles.0` as its roster (§9), an ephemeral aspect's while the node holds its value. A gone write (spec/crdt.md §4.7) never counts; history counts only as Held history says.
-- **Held history**: on a thing whose current setting has `history_holds_targets` (spec/commits.md §5 The setting), a reference in a held valid body (spec/commits.md §5 Bodies and deaths: live or replaced, a snapshot's and a fire's included) of a durable aspect the setting governs counts as one in a current value does, while the node holds that body (a strong makes its target part of the closure, a weak brings its stub, spec/sync-set.md §2 Stubs).
+- **Held history**: on a thing whose current setting has `history_holds_targets` (spec/history.md §3 The setting), a reference in a held valid body (spec/history.md §1 Bodies and deaths: live or replaced, a snapshot's and a fire's included) of a durable aspect the setting governs counts as one in a current value does, while the node holds that body (a strong makes its target part of the closure, a weak brings its stub, spec/sync-set.md §2 Stubs).
 - **Known references**: a node knows every reference in the current values and in the held fires of the things it holds and may read, each with its kind, thing and AK; Held history adds none. A thing's backlinks are the known references to it.
 - `holds.0` (`set<ref>`) is a plain container of references. A **tag** is a thing with `holds.0` and `tag.0`: it tags what its `holds.0` references; `tag.0` marks it as one users see.
 
@@ -111,12 +111,12 @@ Values are CBOR (RFC 8949) in this profile. A decoder MUST reject anything outsi
 The core aspects form the core schema, evolving under spec/versioning.md. `schema/core.osis` (normative, in the DSL of notes/data-model.md) gives their exact types, flags and default purge-by; `creation`, `signing_key`, `signature`, `kem_key` and `sealed` are laid out in spec/wire.md §3. Core aspects are durable and none is a signal.
 - Every thing a core aspect's value names is named by a weak, but `holds.0` holds refs. The zero tid in `roles.0` names the public (spec/permissions.md §1).
 - `creation` holds exactly one of fields 0 and 1 (spec/wire.md §3): `created.0` is typed by that rule, not by the missing-field rule of spec/versioning.md §5.
-- **Role-class aspects** are `roles.0`, `signers.0`, `keys.0`, `secrets.0` and `actor.0`: their writes go in role commits (spec/commits.md §2). Role-class aspects, `addenda.0` and `purge.0` have fixed retention (spec/commits.md §5 Fixed retention).
+- **Role-class aspects** are `roles.0`, `signers.0`, `keys.0`, `secrets.0` and `actor.0`: their writes go in role commits (spec/commits.md §2). Role-class aspects, `addenda.0` and `purge.0` have fixed retention (spec/history.md §2 Fixed retention).
 - A **well-formed grant** in `roles.0` holds its role, its may-grant flag (`may_grant`) and optionally `until`, `retain` and `floor` (spec/permissions.md §2). A **well-formed key grant** in `signers.0` holds its role, its may-grant flag and optionally `until`, not 0, and is keyed by the canonical bytes of a `signing_key` value. A `signers.0` delta writing inside an entry it does not create, or holding a key or value not so formed, is bad by itself (spec/commits.md §4).
 
 | aspect | owner |
 |---|---|
-| `aspects.0`, `created.0` | the AKs present (synthetic); the creation record, §1 and spec/commits.md §5 Destruction |
+| `aspects.0`, `created.0` | the AKs present (synthetic); the creation record, §1 and spec/history.md §11 Destruction |
 | `name.0`, `body.0` | content any app uses |
 | `holds.0`, `tag.0` | §8 |
 | `roles.0`, `signers.0` | read as the role timeline's roster and key grants (spec/permissions.md §1, §2, §5.1), not as the join of their deltas |
@@ -126,8 +126,8 @@ The core aspects form the core schema, evolving under spec/versioning.md. `schem
 | `settings^.0`, `dial_on^.0` | on the node root (spec/sync-set.md §1) |
 | `clients^.0` | on the node root: the clients it serves, by client thing, each an actor (spec/crypto.md §3 Actors) acting by its roles (spec/sync-transport.md §6) |
 | `caps^.0` | on the thing `settings^.0` names: local policy limiting what peers make a node store unread, absent the defaults (spec/sync-store.md §5) |
-| `retention^.0` | the thing's setting (spec/commits.md §5 The setting), with ordinary retention |
-| `purge.0` | what a purge request resetting nothing writes (spec/commits.md §5 Purge) |
+| `retention^.0` | the thing's setting (spec/history.md §3 The setting), with ordinary retention |
+| `purge.0` | what a purge request resetting nothing writes (spec/history.md §8 Purge) |
 
 ## 10. Schemas
 - A schema has a **revision**, an integer bumped on every publish, for people and tools only (spec/versioning.md §3).

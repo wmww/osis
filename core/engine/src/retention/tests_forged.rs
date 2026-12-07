@@ -325,7 +325,7 @@ fn forged_copies_fail_no_node_large() {
     osis_base::testenv::reach_floor("seeds forging", made.into_iter().map(|n| usize::from(n > 0)), 1, 2);
 }
 
-// spec/crdt.md §4.8 When, §5.5, spec/commits.md §5 (nodes holding the same bodies judge alike;
+// spec/crdt.md §4.8 When, §5.5, spec/history.md §1 (nodes holding the same bodies judge alike;
 // one holding more judges no later): a value removal hiding a set element's write (t3, removal t15) dates its
 // death, though a later reset of the element (t29) prunes the write from the state: in each of the
 // six arrival orders, at each step holding the write, peers 0 and 2 date it by the held set alone:
@@ -362,7 +362,7 @@ fn a_removal_dates_a_write_a_later_reset_prunes() {
     }
 }
 
-// spec/commits.md §5, spec/crdt.md §4.8 When: a node holding a set element's write (W) gets one
+// spec/history.md §1, spec/crdt.md §4.8 When: a node holding a set element's write (W) gets one
 // body holding a value removal hiding it (an hour after W) and a reset of the element (three
 // hours after W) that prunes it in the join: the kill's row (when leaving is told) is due a day
 // (the kept period) after the removal, never after the reset. Fails with the hiders of the

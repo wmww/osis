@@ -1,4 +1,4 @@
-//! Commits (notes/api.md Commits; spec/commits.md §7, spec/crdt.md §4.6): one `Commit` for every
+//! Commits (notes/api.md Commits; spec/history.md §14, spec/crdt.md §4.6): one `Commit` for every
 //! commit the API shows, listed at an address (a value aspect's or a scope's writes, a signal's
 //! fires) and heard by that address's listener; and undo, redo and revert. A part of a commit is
 //! listed while it is in its aspect's read, kept by history until its keep bound, purged and still

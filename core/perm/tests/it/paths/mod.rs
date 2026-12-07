@@ -1,7 +1,7 @@
 //! The walk along stated paths against its oracle, core/test/roles-model `paths` under
 //! `Rules::purging` (purge rights by class, copies, own covers;
 //! A1 steps 3 and 4: notes/perm-paths.md; spec/permissions.md §1, §2,
-//! §5.1, §5.2, §6). For each node's view of a world (what it holds, the frontier leaves it sees,
+//! §5.1, §5.2, spec/history.md §2). For each node's view of a world (what it holds, the frontier leaves it sees,
 //! its trust set) both read: every grant-class part's status, every grant's history, the final
 //! roles and may-grants, the trusted writes left void, every delta's validity, the copies valid
 //! snapshots show, the purged deltas and copies, what a request could hold, and the dispute set.

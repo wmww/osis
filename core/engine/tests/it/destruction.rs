@@ -1,4 +1,4 @@
-//! A destroyed thing at one node (spec/commits.md §5 Destruction): what it keeps is held by the
+//! A destroyed thing at one node (spec/history.md §11 Destruction): what it keeps is held by the
 //! ordinary rules, while it is in the node closure or a held thing needs it, and released whole as
 //! any thing. Across nodes: osis-sync's `destruction::` tests; the reference reading: held-model.
 
@@ -53,7 +53,7 @@ fn dependent_of_d(lp: &mut LocalPeer) -> Tid {
     t
 }
 
-// spec/commits.md §5 (Destruction: what stays is held by the ordinary rules alone; a request
+// spec/history.md §11 (Destruction: what stays is held by the ordinary rules alone; a request
 // destroying it is a commit carrying a purge request, kept and logged as any), spec/sync-set.md §3:
 // t, held from D, destroyed, keeps its record and the request past the purge's floor while held;
 // its strong removed and released beside a live thing x, it keeps what x keeps.
@@ -77,7 +77,7 @@ fn a_destroyed_thing_is_held_and_released_as_any_thing() {
     assert_eq!(e.held_actors().contains(&t), e.held_actors().contains(&x), "released: its secrets as x's");
 }
 
-// spec/commits.md §5 (Destruction: a destroyed thing keeps its record while a held thing needs
+// spec/history.md §11 (Destruction: a destroyed thing keeps its record while a held thing needs
 // it: a thing relying on it, by a held creation record naming it mint admin): t, minted with the
 // node as admin and held from D, is u's mint admin; u is held from the node root and granted the
 // node admin directly, so it is read on once t is destroyed (a role through t gives no keys,
@@ -110,7 +110,7 @@ fn a_thing_relying_on_a_destroyed_thing_keeps_its_record() {
     assert!(!keeps(&mut lp, &t), "u let go of t: t keeps nothing");
 }
 
-// spec/commits.md §5 (Destruction), notes/engine-retention-dating.md Rows: a thing keeping
+// spec/history.md §11 (Destruction), notes/engine-retention-dating.md Rows: a thing keeping
 // history, its register written twice and every part of it purged by author (each keeps a row at
 // its own `ts`, none held), then destroyed: the destruction drops no part there, yet the aspect
 // is forgotten and no row of it stays (`Engine::check_index`: the rows as the held set dates them).

@@ -815,7 +815,7 @@ fn a_store_behind_is_moved_by_another_store_with_no_reader_online() {
 }
 
 // spec/sync-store.md §5 (Peer budget: a commit known only for parts dropped as invalid gives
-// nothing held), §6 (Role entries), spec/permissions.md §6 (Invalid deltas): node 0 makes T,
+// nothing held), §6 (Role entries), spec/history.md §10 (Invalid deltas): node 0 makes T,
 // gives nodes 1 and 3 sync (each keeps T unread and holds S, T's thing unit, which carries its
 // role entries: spec/permissions.md §4 Copies) and node 2's account admin. Split {0, 1} from
 // {2, 3}: node 0 removes node 2, and node 2, unaware, writes role commits on T that node 3 takes

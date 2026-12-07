@@ -294,7 +294,7 @@ proptest! {
         }
     }
 
-    /// spec/commits.md §5 (live write; covered): a state holds each of its writes and covers each alone.
+    /// spec/history.md §1 (live write; covered): a state holds each of its writes and covers each alone.
     #[test]
     fn state_holds_and_covers_its_writes(seed in any::<u64>()) {
         for ty in [if seed % 2 == 0 { kitchen_sink() } else { Ty::Text }] {
@@ -897,7 +897,7 @@ proptest! {
     }
 }
 
-/// Bootstrap convergence (§8, spec/commits.md §5 "covered"): a fresh node joins from a snapshot mid-way, everyone
+/// Bootstrap convergence (§8, spec/history.md §5 "covered"): a fresh node joins from a snapshot mid-way, everyone
 /// keeps editing, and the fresh node ends up reading what a full-history node does and holding a state below it
 /// (the snapshot dropped deleted chars, spec/crdt.md §3.3 rule 5: an undelete's copy fills the read, not the creation's copy).
 fn converge_bootstrap(seed: u64, ty: &Ty, rounds: usize) {

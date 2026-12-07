@@ -5,7 +5,7 @@
 //! the pages they link, the tree blobs its values link that no live state links (`body_bytes`,
 //! `freed_under`), `PART_OVERHEAD` per part (`apply::memory::part_weight`, what the node cap
 //! charges) and `ENTRY_CHARGE`. Bodies kept by history (a replaced one in history, a live one
-//! kept while live, spec/commits.md §5) are not counted: no snapshot drops them; nor are bodies a
+//! kept while live, spec/history.md §3) are not counted: no snapshot drops them; nor are bodies a
 //! held snapshot already covers (`covered_already`): they drop without a new one.
 
 use crate::apply::memory::{each_page, part_weight};
@@ -176,7 +176,7 @@ impl Trigger {
         Ok(())
     }
 
-    /// `counts` for a held part, unless its setting keeps it while live (spec/commits.md §5 Kept
+    /// `counts` for a held part, unless its setting keeps it while live (spec/history.md §3 Kept
     /// while live) and it is in history, as the weighing looks at it (`droppable`): no
     /// snapshot's to drop, it counts once it leaves history (`leaving::left`) or the live bound
     /// passes. One passed by a gap may have left already, uncounted then (`Est::stops`).
@@ -567,7 +567,7 @@ struct Candidate {
 }
 
 /// The held bodies of `(tid, ak)` a snapshot may drop now. Where its setting keeps live bodies
-/// (spec/commits.md §5 Kept while live), a body is kept while live or in history, so only the
+/// (spec/history.md §3 Kept while live), a body is kept while live or in history, so only the
 /// replaced ones out of history (`leaving` rows up to the cursor) may go; elsewhere every held body (history then keeps only
 /// under a setting that changed, or a purge floor: `Load::of` reads the keep bounds).
 fn droppable(tx: &Tx<'_>, tid: &Tid, ak: &Ak) -> BTreeSet<CommitId> {

@@ -353,7 +353,7 @@ fn parked() {
     assert_eq!(lp.peers[1].engine.pending().len(), 2);
 }
 
-// spec/commits.md §5 What a held thing needs, §4 Pending storage: a pending commit needs its
+// spec/history.md §12 What a held thing needs, spec/commits.md §4 Pending storage: a pending commit needs its
 // evidence as a held one does. b's two writes on t reach reader 2 before b's grant; one of them
 // goes (its carrier left), so the evidence of b's path is judged: the other, still pending on t,
 // keeps it, and applies once the grant comes, b's evidence not sent again.

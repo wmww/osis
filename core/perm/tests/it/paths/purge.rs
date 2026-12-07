@@ -2,8 +2,8 @@
 //! class and selector by honest parties and by a thief, destructions, a cover's copies read by a
 //! node holding only what was made after it, and an own cover whose writer is removed later,
 //! each read at every node's view by the walk and by the model under `Rules::purging`.
-//! spec/permissions.md §6, §5.2 Own cover;
-//! spec/commits.md §4 Could hold the right, §5.
+//! spec/history.md §2, spec/permissions.md §5.2 Own cover;
+//! spec/history.md §2 Could hold the right, spec/history.md §3.
 
 use super::{diff, rules};
 use crate::common::{seeded, sharded};
@@ -28,7 +28,7 @@ pub fn run(start: u64, n: u64, disputes: bool) -> Vec<String> {
     fails
 }
 
-// spec/permissions.md §6: the walk reads the purge worlds at every node as the model does.
+// spec/history.md §2: the walk reads the purge worlds at every node as the model does.
 #[test]
 #[ignore = "property"]
 fn paths_purge_agree_plain() {
@@ -36,7 +36,7 @@ fn paths_purge_agree_plain() {
     assert!(f.is_empty(), "{}", f.join("\n"));
 }
 
-// spec/permissions.md §6: as above, a sample (a property).
+// spec/history.md §2: as above, a sample (a property).
 #[test]
 #[ignore = "property"]
 fn paths_purge_agree_large() {

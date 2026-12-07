@@ -904,7 +904,7 @@ fn keys(v: &[&str]) -> BTreeSet<String> {
     v.iter().map(|s| s.to_string()).collect()
 }
 
-// spec/commits.md §5 Covered, spec/crdt.md §8: who can write an expiring snapshot's expiry. H, a
+// spec/history.md §5 Covered, spec/crdt.md §8: who can write an expiring snapshot's expiry. H, a
 // writer, writes one carrying A's lasting value "x" valued and ending in 10 s (any writer may:
 // a valid snapshot vouches for what it carries). B, a reader holding A's delta, never counts the
 // delta covered by it, so past that expiry B still reads "x": a forged expiry drops no value
@@ -937,11 +937,11 @@ fn forged_expiring_snapshot_ends_no_lasting_value() {
     assert_eq!(content_now(&mut lp, 2, g), keys(&["x"]), "a forged expiry ends a lasting value at B");
 }
 
-// spec/commits.md §5 Covered, spec/crdt.md §8: what a cut's expiring snapshots cost over many
+// spec/history.md §5 Covered, spec/crdt.md §8: what a cut's expiring snapshots cost over many
 // cuts. A writes "e" (expiring in 100 s) and cuts for N, then for M: each cut writes an expiring
 // snapshot ending with "e", and the second covers the first (both end then), so one per expiry
 // and aspect stays however many cuts are made; each covers "e"'s own delta, ending with it (a
-// cover lasts as long as what it covers, spec/commits.md §5 Covered). Fails with expiring snapshots covering nothing (the
+// cover lasts as long as what it covers, spec/history.md §5 Covered). Fails with expiring snapshots covering nothing (the
 // cuts' snapshots pile up until "e" ends).
 #[test]
 fn each_cut_replaces_the_last_cuts_expiring_snapshots() {
@@ -1026,7 +1026,7 @@ fn cut_holder_reads_what_expiring_writes_superseded_once_they_end() {
     }
 }
 
-// spec/crdt.md §4.7, §8, spec/commits.md §5 Covered, §6: randomized differential over expiring
+// spec/crdt.md §4.7, §8, spec/history.md §5 Covered, §9: randomized differential over expiring
 // snapshots. A writes lasting and expiring map keys and register values, compacts, and writes
 // the expiring snapshots a cut writes (`write_expiring`); H, a writer, forges snapshots of its
 // whole state: expiring at a random time, or lasting with every value it holds (a writer's

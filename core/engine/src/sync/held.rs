@@ -289,7 +289,7 @@ impl Engine {
     ///   on S's actor;
     /// - spec/permissions.md §3 Lost access: the loss of S's actor, from when it was judged
     ///   (`Cause::Lost`);
-    /// - spec/commits.md §5 Waiting for it: every read unit carrying a thing whose setting this
+    /// - spec/history.md §3 Waiting for the setting: every read unit carrying a thing whose setting this
     ///   node waits for, from where the wait began (`sync::setting`);
     /// - spec/sync-status.md §3 History complete: one pass of every unit read here.
     pub fn pass_wanted(&mut self, s: &Unit) -> Result<Option<u64>> {
@@ -305,7 +305,7 @@ impl Engine {
         // re-seal trigger waits on (`complete_pass`); after the loss of its actor was judged:
         // what the lost-access drop waits on (`lost_passed`); a stranded report's re-seal ask
         // (spec/permissions.md §3, §4): met at a pass's end; an open setting wait on a thing S
-        // carries (spec/commits.md §5); a link of S's actor owed its finalization
+        // carries (spec/history.md §3); a link of S's actor owed its finalization
         // (`link_finalize_due`)
         let mut since = self.setting_wants()?.get(s).copied().unwrap_or(0);
         let a = s.tid;

@@ -44,7 +44,7 @@ fn a_request_holds_each_class_of_its_named_deltas_alone() {
 /// A removed signer's backdated request by whole aspect, and its backdated destruction, take
 /// nothing, trusted or not; listed by the removal they stand. The request read at its key alone
 /// (`-purge-at-key`, "gone means gone") erases what the removal holds out; a destruction is a
-/// closing part, judged by the walk whatever that variant says (spec/permissions.md §6 Destruction).
+/// closing part, judged by the walk whatever that variant says (spec/history.md §11 Destruction).
 #[test]
 fn a_removed_signers_backdated_request_or_destruction_takes_nothing() {
     for names in [Names::Aspect, Names::Destroy] {
@@ -61,7 +61,7 @@ fn a_removed_signers_backdated_request_or_destruction_takes_nothing() {
     }
 }
 
-/// A destruction is judged as any request (spec/permissions.md §6 Destruction): Z, admin of T1 by
+/// A destruction is judged as any request (spec/history.md §11 Destruction): Z, admin of T1 by
 /// H's direct grant (or of A), destroys T1 at 4; H's removal of Z from that grant at 6, listing
 /// nothing, takes its right, as it would from a thief's backdated destruction made after the
 /// removal (one held set); listed by the removal it stands.
@@ -123,7 +123,7 @@ fn an_addendum_by_a_holder_of_the_class_keeps_a_request() {
     assert!(!read(&w, &rules, &[r]).purged.contains(&h));
 }
 
-/// A request reaches a write a node holds only as a valid cover's copy (spec/commits.md §5 Purge,
+/// A request reaches a write a node holds only as a valid cover's copy (spec/history.md §8 Purge,
 /// Without the header): K compacts T1 carrying B's write; LJ holds the cover and B's later request,
 /// not the write. Under `purging` it reads the copy purged, as a node holding the write does;
 /// `fixed` (held deltas alone) leaves the copy showing at LJ.

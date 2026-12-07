@@ -96,7 +96,7 @@ fn a_backdated_write_through_a_closed_holder_stands_until_the_targets_admin_cuts
     assert!(read(&w, &Rules::fixed()).valid.contains(&backdated));
 }
 
-// spec: spec/permissions.md §1 Close, §6 Destruction; spec/commits.md §5 Destruction (expiry)
+// spec: spec/permissions.md §1 Close, spec/history.md §11 Destruction; spec/history.md §11 Destruction (expiry)
 #[test]
 fn a_destruction_closes_by_request_or_expiry() {
     let mut w = base();

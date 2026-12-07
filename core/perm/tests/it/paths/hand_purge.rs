@@ -5,8 +5,8 @@
 //! walk's own worlds for spec sentences no model world reaches (selectors and stamps, a
 //! destruction by a writer and of every aspect, the author class through a listed thing, a copy
 //! judged by every snapshot's statement, an own cover by another signer's lowering, could hold).
-//! spec/permissions.md §6, §5.2 Own cover;
-//! spec/commits.md §4 Could hold the right, §5 Purge.
+//! spec/history.md §2, spec/permissions.md §5.2 Own cover;
+//! spec/history.md §2 Could hold the right, §8 Purge.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use super::{agree, all, as_known, model_cid, tid, walk};
@@ -57,7 +57,7 @@ fn shows(w: &World, v: &View, i: Id) -> bool {
 
 // ---- the model's hand worlds ----
 
-// spec/permissions.md §6: The right: each named delta is judged alone by the members of its
+// spec/history.md §2: The right: each named delta is judged alone by the members of its
 // purge-by set the request holds: a writer's request by whole aspect takes the `writer` deltas and
 // its own `author_or_admin` one, never an `admin` delta or another author's; an admin's takes them
 // all.
@@ -74,7 +74,7 @@ fn a_request_holds_each_class_of_its_named_deltas_alone() {
     assert_eq!(purged(&w, &all(&w, &[])), Set::from([adm, other, own, any]));
 }
 
-// spec/permissions.md §6: Holding a role: a removed signer's backdated request by whole
+// spec/history.md §2: Holding a role: a removed signer's backdated request by whole
 // aspect, and its backdated destruction, take nothing, trusted or not; listed by the removal they
 // stand.
 #[test]
@@ -92,7 +92,7 @@ fn a_removed_signers_backdated_request_or_destruction_takes_nothing() {
     }
 }
 
-// spec/permissions.md §6 Destruction: a destruction is judged as any request: Z, admin of T1 by
+// spec/history.md §11 Destruction: a destruction is judged as any request: Z, admin of T1 by
 // H's direct grant (or of A), destroys T1 at 4; H's removal of Z from that grant at 6, listing
 // nothing, takes its right, as it would from a thief's backdated destruction made after the
 // removal (one held set); listed by the removal it stands.
@@ -114,7 +114,7 @@ fn a_destruction_falls_with_a_later_cut_as_any_request() {
     }
 }
 
-// spec/commits.md §5 Purge, Without the header (spec/permissions.md §6 Copies): a request reaches
+// spec/history.md §8 Purge, Without the header (spec/history.md §8 Without the header): a request reaches
 // a write a node holds only as a valid cover's copy: K compacts T1 carrying B's write; a node
 // holding the cover and B's later request, not the write, reads the copy purged.
 #[test]
@@ -180,7 +180,7 @@ fn an_own_cover_whose_path_gave_no_role_stands_by_nothing() {
     assert!(!shows(&w, &all(&w, &[r]), s));
 }
 
-// spec/permissions.md §6: a request X makes after its removal is kept by nothing; one made before,
+// spec/history.md §2: a request X makes after its removal is kept by nothing; one made before,
 // not listed, falls (no addendum vouches for a request yet: issues/addenda-gaps.md).
 #[test]
 fn a_request_made_after_the_removal_is_kept_by_no_witness() {
@@ -194,7 +194,7 @@ fn a_request_made_after_the_removal_is_kept_by_no_witness() {
 
 // ---- the walk's own ----
 
-// spec/permissions.md §6: What it names: a request names only deltas stamped before it:
+// spec/history.md §2: What it names: a request names only deltas stamped before it:
 // by aspect and by author every earlier one of its selector, by commit that one alone.
 #[test]
 fn a_request_names_only_deltas_stamped_before_it() {
@@ -209,7 +209,7 @@ fn a_request_names_only_deltas_stamped_before_it() {
     }
 }
 
-// spec/commits.md §5 Destruction (spec/permissions.md §6): a destruction holds the `admin` right
+// spec/history.md §11 Destruction (spec/history.md §2): a destruction holds the `admin` right
 // alone: a writer's takes nothing, even a `writer` delta; an admin's takes every delta of the
 // thing, one stamped after it included.
 #[test]
@@ -224,7 +224,7 @@ fn a_destruction_by_a_writer_takes_nothing() {
     assert_eq!(purged(&w, &all(&w, &[])), Set::from([any, later]));
 }
 
-// spec/permissions.md §6: The right, `author`: a writer's request holds the author right
+// spec/history.md §2: The right, `author`: a writer's request holds the author right
 // over a delta whose purge author its path lists: K, writer of T1 through A2 (B's share), takes
 // what A2 authored there, not what H authored.
 #[test]
@@ -238,7 +238,7 @@ fn a_writers_request_takes_the_author_deltas_its_path_holds() {
     assert_eq!(purged(&w, &all(&w, &[])), Set::from([as_a2]));
 }
 
-// spec/commits.md §5 Purge, Without the header: a copy is purged only where the request holds the
+// spec/history.md §8 Purge, Without the header: a copy is purged only where the request holds the
 // right by what every valid held snapshot carrying it states: W's request (write) takes B's
 // `writer` copy that two covers state alike; where one of them states `admin`, it does not.
 #[test]
@@ -261,7 +261,7 @@ fn a_copy_is_purged_only_by_what_every_snapshot_states() {
     assert!(p.copies().contains(&model_cid(&w, d)) && p.purged_copies().is_empty());
 }
 
-// spec/commits.md §5 Destruction: a destruction names every delta of its thing, of every aspect;
+// spec/history.md §11 Destruction: a destruction names every delta of its thing, of every aspect;
 // a request by aspect names its own aspect alone.
 #[test]
 fn a_destruction_names_every_aspect() {
@@ -328,7 +328,7 @@ fn a_removed_partys_request_could_still_hold_a_strangers_could_not() {
     );
 }
 
-// spec/permissions.md §6: Holding a role, "a cut's list names it, whatever their order":
+// spec/history.md §2: Holding a role, "a cut's list names it, whatever their order":
 // X's request by aspect, cut by H's removal of X at 9 listing nothing, holds no right; H's
 // backdated removal at 5 listing it gives the right back (the removal at 9 then takes nothing:
 // no cut). In every arrival order, `Changed` reports the request's scope where its right moves
@@ -346,7 +346,7 @@ fn a_backdated_cut_listing_a_request_gives_its_right_back() {
     super::incremental::every_order(&w);
 }
 
-// spec/commits.md §5 Purge, Without the header: a snapshot's stated facts are its signer's word
+// spec/history.md §8 Purge, Without the header: a snapshot's stated facts are its signer's word
 // (issues/forged-copy-undetected.md): W's cover of T1 states itself purge author and `writer` of
 // H's `admin` write, and W purges by author itself. A node holding the cover and the request but
 // not the write reads the copy purged (the hole, by construction); holding the write too, its own

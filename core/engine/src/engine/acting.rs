@@ -45,7 +45,7 @@ impl Engine {
 
     /// Fails `Permission` unless `actor` itself may do all of a confined `m`: every aspect's write,
     /// every creation (write on the mint admin). A purge needs write: what it drops receivers
-    /// judge by this node's and the actor's rights together (spec/permissions.md §6).
+    /// judge by this node's and the actor's rights together (spec/history.md §2).
     pub(crate) fn check_confined(&self, m: &Mutation, actor: &Tid) -> Result<()> {
         let ts = self.acting_ts();
         let creates = &m.creates;

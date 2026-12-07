@@ -230,7 +230,7 @@ pub struct BodyMeta {
     pub header_only: bool,
     /// A header-only certificate copy of a held minting of these things, whose records go under
     /// the unit (its closure lacks them): sync judges it by its standing among each thing's
-    /// mintings (`Engine::mintings_of`, spec/commits.md §5 A thing's mintings travel with its
+    /// mintings (`Engine::mintings_of`, spec/history.md §11 A thing's mintings travel with its
     /// record). Empty for any other body.
     pub mints: BTreeSet<Tid>,
 }
@@ -254,7 +254,7 @@ pub struct BodyFacts {
     pub kept: bool,
     /// Wall ms from which a right holder may delete it at peers keeping S unread once covered
     /// and dropped: `MAX_DRIFT` past the latest keep-at-least bound of its parts (0: at once;
-    /// spec/commits.md §5 Keep at least, spec/sync-compaction.md §1).
+    /// spec/history.md §4 Keep at least, spec/sync-compaction.md §1).
     pub peer_delete_from: u64,
     /// Covered by a held valid snapshot under S; `None` while that cannot be judged yet. Not
     /// judged where `kept`, which decides first (`Some(false)`).

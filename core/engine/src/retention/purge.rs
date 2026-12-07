@@ -1,4 +1,4 @@
-//! Purge requests (spec/commits.md §5, spec/permissions.md §6). Every question about one comes down
+//! Purge requests (spec/history.md §8, §2). Every question about one comes down
 //! to two: does it name a delta (`names`), and does it have the right? The right has two readings:
 //! `holds_right` by the role timeline, which what a request drops follows (`stands`,
 //! `rejudge_purges`), and `signers_could`, by roles of any validity at any time, for what must not
@@ -21,12 +21,12 @@ type Request = (CommitId, Arc<Header>);
 
 /// Whether a request stamped `at` may name a delta on `ak` stamped `ts`: one stamped before it, or
 /// any minting (`created.0`): a request destroying a thing drops every minting of it, so a later minting
-/// is gone as the earlier ones (spec/commits.md §5 Destruction).
+/// is gone as the earlier ones (spec/history.md §11 Destruction).
 fn stamped_before(at: Ts, ak: &Ak, ts: Ts) -> bool {
     ts < at || ak.as_str() == osis_commit::retention::CREATED
 }
 
-/// What a request judges a delta by (spec/commits.md §5 Purge): its thing and aspect, its stamp
+/// What a request judges a delta by (spec/history.md §8 Purge): its thing and aspect, its stamp
 /// (`ts` and own source), its purge author and purge-by, its expiry, and whether it has writes of
 /// its own. From the header where held (`of`), else for the copies a held snapshot carries of a
 /// commit this node does not hold, from that snapshot's `Facts` (`carried`).
@@ -69,7 +69,7 @@ fn reaches(item: &PurgeItem, t: &Target) -> bool {
 /// snapshot has none, so no request names it: it is never purged, its copies of purged writes go
 /// as any carrying body's), an item on its aspect reaches it, it is stamped before the request,
 /// and a purge request that expires reaches only deltas expiring no later than it
-/// (spec/commits.md §5); a release, which expires, drops every minting (§5 Destruction).
+/// (spec/history.md §9); a release, which expires, drops every minting (spec/history.md §11 Destruction).
 fn names_t(p: &Header, t: &Target) -> bool {
     t.own_writes
         && stamped_before(p.ts, &t.ak, t.ts)
@@ -95,7 +95,7 @@ pub(super) fn would_hold_right(core: &Core, who: &Tid, ts: Ts, c: &CommitId, tid
 }
 
 /// Whether `who`'s effective role on `tid` just before `point` gives the right over a delta of
-/// purge-by `by` and purge author `author` (spec/permissions.md §6): what a commit not written
+/// purge-by `by` and purge author `author` (spec/history.md §2): what a commit not written
 /// yet would hold (`would_hold_right`) and what a snapshot standing for a body holds
 /// (`right_holds`).
 fn role_right(core: &Core, who: &Tid, tid: &Tid, by: osis_base::PurgeBy, author: &Tid, point: Point) -> bool {
@@ -107,7 +107,7 @@ fn role_right(core: &Core, who: &Tid, tid: &Tid, by: osis_base::PurgeBy, author:
 }
 
 /// What a purge item names (`osis_perm::paths::Names`) and the aspect it is a request on: a
-/// request on `created.0` is a destruction (spec/commits.md §5). A by-commit item is read by the
+/// request on `created.0` is a destruction (spec/history.md §11). A by-commit item is read by the
 /// walk as naming nothing held (the engine names its targets itself, `names_t`; the walk gives
 /// the request's right).
 pub(crate) fn item_names(item: &PurgeItem) -> (&Tid, &Ak, osis_perm::paths::Names) {
@@ -121,7 +121,7 @@ pub(crate) fn item_names(item: &PurgeItem) -> (&Tid, &Ak, osis_perm::paths::Name
 }
 
 /// Whether commit `pc` (header `p`: a purge request or a compaction snapshot) holds the right over
-/// delta `a` of a commit with header `ch` (spec/permissions.md §6): a request by its right as the
+/// delta `a` of a commit with header `ch` (spec/history.md §2): a request by its right as the
 /// walk judges it along the path it states for the thing (admin; write where the delta's
 /// purge-by is `writer`, or `author_or_admin` with the delta's purge author on its path), a
 /// snapshot by its own validity and its signer's role at its key. A function of the walk, the
@@ -240,7 +240,7 @@ fn could_stand(core: &Core, p: &Header, a: &AspectEntry, ch: &Header, c: &Commit
 }
 
 /// Whether snapshot `s` may stand for body `(tid, ak)` of `c`: its purge author holds the right over it
-/// (`holds_right`; spec/commits.md §5). Without it the snapshot still carries the body's live
+/// (`holds_right`; spec/history.md §2). Without it the snapshot still carries the body's live
 /// writes and leaves it may-hold, but no node drops it for this snapshot. Either class (a memory
 /// delta's purge-by is `writer`).
 pub(crate) fn snapshot_right(core: &Core, s: &CommitId, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
@@ -249,8 +249,8 @@ pub(crate) fn snapshot_right(core: &Core, s: &CommitId, c: &CommitId, tid: &Tid,
     holds_right(core, &sm.header, s, a, &m.header)
 }
 
-/// Whether held commit `id` keeps a blob under a unit whose things `on` says, for good (spec/commits.md
-/// §5, a lasting header): a permanent delta of it on such a thing is dropped, or its purge request
+/// Whether held commit `id` keeps a blob under a unit whose things `on` says, for good (spec/history.md
+/// §8, a lasting header): a permanent delta of it on such a thing is dropped, or its purge request
 /// dropped one there (`purge_one` notes it: a new node needs the request to hold a copy of the
 /// delta that comes back as purged). Noted, not walked: a writer's aspect-wide request naming nothing it may purge
 /// would walk the aspect on every pass.
@@ -272,7 +272,7 @@ pub(crate) fn lasting(tx: &mut Tx<'_>, id: &CommitId, on: &dyn Fn(&Core, &Tid) -
 }
 
 /// Whether request `pc` (header `p`) holds the right over no delta it could name, by the role
-/// timeline now (spec/permissions.md §6: an invalid request purges nothing): for each item, no
+/// timeline now (spec/history.md §2: an invalid request purges nothing): for each item, no
 /// purge-by class and no delta purge author gives it, the widest class (`writer`, every member) over
 /// each purge author the signer could write (`Held::reach`) that could write the item's thing
 /// (`Held::upstream`). Forgetting such a request changes no read (`Engine::forgettable`); a
@@ -322,7 +322,7 @@ fn requests_on(tx: &mut Tx<'_>, a: &AspectEntry, ch: &Header, c: &CommitId) -> R
 /// Whether a held request that could ever stand names delta `ai` of `c`, stamped before `at`: a
 /// snapshot stamped `at` may then be written with its writes gone, carrying none of them (spec/crdt.md
 /// §4.7) though its tables count them applied (§8), so the tables alone never cover it
-/// (spec/commits.md §5 Covered). A writer holding the request stamps after it.
+/// (spec/history.md §5 Covered). A writer holding the request stamps after it.
 pub(crate) fn named_before(tx: &mut Tx<'_>, c: &CommitId, ai: usize, at: Ts) -> Result<bool> {
     let Some(h) = tx.core.ix.commits.get(c).map(|m| m.header.clone()) else { return Ok(false) };
     let Some(a) = h.aspects.get(ai) else { return Ok(false) };
@@ -480,12 +480,12 @@ impl AspectRequests {
     }
 }
 
-/// Judges the held purge requests on `(tid, ak)` again (spec/permissions.md §6): a part one now
+/// Judges the held purge requests on `(tid, ak)` again (spec/history.md §2): a part one now
 /// drops is purged as on arrival; one gone for a purge that none drops any more
 /// counts as never received from here on: off the gone list, its leftover set aside
 /// (`unstrip`) and its writes gone from the state until a copy comes (sync fetches it; a holder
 /// logs it). A body stripped for carrying others' values stays held
-/// as its leftover (spec/permissions.md §6); no request names a snapshot (`names`). Cost: the aspect's requests
+/// as its leftover (spec/history.md §2); no request names a snapshot (`names`). Cost: the aspect's requests
 /// and what they name, its snapshots' views, and with an aspect-wide request a walk of its parts, as
 /// `validity::rejudge_once` walks them (`scale::purge_rejudge_is_linear_in_requests`).
 /// Memory class alike: a memory part's leftover is set aside in memory, and the commit stays known
@@ -575,7 +575,7 @@ struct Carried {
 
 /// The copies the held valid snapshots of `(tid, ak)` carry of commits this node holds no header
 /// of (forgotten under their author's cover, or never received), judged by those snapshots'
-/// `Facts` and the copies' stamps (spec/commits.md §5 Purge, spec/crdt.md §8): where a held
+/// `Facts` and the copies' stamps (spec/history.md §8 Purge, spec/crdt.md §8): where a held
 /// request names one and holds the right over it by every fact a held snapshot states for it,
 /// its copies' writes are gone (`Owned::Dots`, the only such entries on a list: a held
 /// delta's writes go on by its own range). Judged whole again on each call, so one no request
@@ -661,7 +661,7 @@ pub(crate) fn rejudge_carried(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, changed: &mut
 
 /// Applies request `pc` to held delta `(c, ai)` if it stands: its writes go, its body and
 /// every held body carrying them are held as their leftovers (node-sync re-snapshots where no
-/// covering snapshot is left, spec/commits.md §5, `apply_request`). Whether it stood.
+/// covering snapshot is left, spec/history.md §5, `apply_request`). Whether it stood.
 pub(super) fn purge_one(tx: &mut Tx<'_>, pc: &CommitId, c: &CommitId, ai: usize, changed: &mut BTreeSet<(Tid, Ak)>) -> Result<bool> {
     let (Some(p), Some(m)) = (tx.core.ix.commits.get(pc), tx.core.ix.commits.get(c)) else { return Ok(false) };
     let Some(a) = m.header.aspects.get(ai) else { return Ok(false) };
@@ -672,15 +672,15 @@ pub(super) fn purge_one(tx: &mut Tx<'_>, pc: &CommitId, c: &CommitId, ai: usize,
     let Some(a) = m.header.aspects.get(ai).cloned() else { return Ok(false) };
     // the part may have gone already, for another reason: its entry now reads purged
     tx.core.commits_named(a.tid, a.ak.clone(), *c);
-    // a lasting header from now on (`lasting`), whichever came first (spec/commits.md §5)
+    // a lasting header from now on (`lasting`), whichever came first (spec/history.md §8)
     if super::history::permanent(tx.core, &m.header, &a) {
         tx.txn.put_local(&records::named_permanent_key(pc, &a.tid), &[], Shred::No)?;
     }
     // every held body carrying the purged values, snapshots included, is stripped of them by the
-    // rebuild this runs (`apply::rebuild`, spec/commits.md §5)
+    // rebuild this runs (`apply::rebuild`, spec/history.md §5)
     hold_gone(tx, c, ai, true, changed)?;
     // one dropped as covered, its blobs keeping it, has them as local copies: they drop it too
-    // (spec/commits.md §5 Dropping a body), for good (`Dropped::strips`)
+    // (spec/history.md §8 Dropping a body), for good (`Dropped::strips`)
     if let Some(m) = tx.core.ix.commits.get(c).filter(|m| m.dropped(ai).is_some_and(|d| d.as_cover() && !d.strips)) {
         let mut m = m.clone();
         if let Some(d) = m.dropped_mut(ai) {
@@ -696,7 +696,7 @@ pub(super) fn purge_one(tx: &mut Tx<'_>, pc: &CommitId, c: &CommitId, ai: usize,
 /// ones find it by. Each named aspect where it may bring something back here (it stood on a named
 /// delta that `may_bring_back`) goes to node-sync with the named bodies it dropped that were
 /// applied here before (`owe_resnapshot`): a writer re-snapshots unless a snapshot the purge left
-/// whole covers them all (spec/commits.md §5 Purge). A refused or no-op request (one standing
+/// whole covers them all (spec/history.md §8 Purge). A refused or no-op request (one standing
 /// only on deltas no write of which the state holds) changes nothing, so it asks for no snapshot.
 pub(super) fn apply_request(tx: &mut Tx<'_>, id: &CommitId, h: &Header, purged: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
     // pending copies writing on what it names are looked at again (`apply::Wake::Thing`)
@@ -736,7 +736,7 @@ pub(super) fn apply_request(tx: &mut Tx<'_>, id: &CommitId, h: &Header, purged: 
 }
 
 /// Whether purging delta `ai` of held commit `c` may bring back here what it replaced, so a writer
-/// owes a re-snapshot (spec/commits.md §5 Purge): the state holds a write of it (a live write), or
+/// owes a re-snapshot (spec/history.md §8 Purge): the state holds a write of it (a live write), or
 /// its part was never received here, so what it holds is unknown. A delta whose every write is
 /// dead, or dropped with no cover carrying any, replaced nothing that its superseders do not
 /// replace too: purging it changes no read at any node, as at one that forgot it (its header
@@ -758,7 +758,7 @@ fn may_bring_back(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<bool> {
 
 /// Notes in this transaction that this node, a writer of `(tid, ak)`, owes a re-snapshot, with
 /// the bodies it holds that the snapshot must cover (`held`, joined to any owed already): after a
-/// purge request dropped something there, the named bodies it had applied (spec/commits.md §5
+/// purge request dropped something there, the named bodies it had applied (spec/history.md §8
 /// Purge); after a cut, those written below the floor its newest epoch reads (spec/crypto.md §4,
 /// State at a cut). Either way a node that never held those bodies reads as this one once it
 /// holds the snapshot. Durable (`records::RESNAPSHOTS_OWED`), so a stop before
@@ -870,7 +870,7 @@ impl Engine {
     }
 
     /// The held commits a held purge request drops a delta of on `(tid, ak)`, each with the earliest
-    /// such request by `(ts, ID)` (spec/commits.md §5). Costs a walk of the aspect's views, then its
+    /// such request by `(ts, ID)` (spec/history.md §8). Costs a walk of the aspect's views, then its
     /// requests per dropped delta.
     pub fn purged_on(&mut self, tid: &Tid, ak: &Ak) -> Result<BTreeMap<CommitId, CommitId>> {
         let core = &self.core;
@@ -887,8 +887,8 @@ impl Engine {
         })
     }
 
-    /// Whether request `pc` drops delta `(tid, ak)` of `c` as the node now judges it (spec/permissions.md
-    /// §6), held or not.
+    /// Whether request `pc` drops delta `(tid, ak)` of `c` as the node now judges it (spec/history.md
+    /// §2), held or not.
     pub fn purge_stands(&self, pc: &CommitId, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
         let core = &self.core;
         let (Some(p), Some(m)) = (core.ix.commits.get(pc), core.ix.commits.get(c)) else { return false };

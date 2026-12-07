@@ -104,7 +104,7 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
         super::atomic::forget_snapshot(core, &a.tid, &a.ak, id);
         // a memory commit's aspect holds no durable one (ephemeral aspects): one row per aspect;
         // an invalid part replaced nothing (`undo::parts_before` skips it), so it stands for none;
-        // nor does a fire: a signal reads absent before and after any write (spec/commits.md §7);
+        // nor does a fire: a signal reads absent before and after any write (spec/history.md §14);
         // nor a part on a thing whose record is not held (a release forgot it): the row goes with
         // the thing, so none is written for one gone
         if marks && m.valid_at(ai) && !a.ak.signal() && core.created(&a.tid).is_some() && core.ix.forgotten.get(&k).is_none_or(|t| *t < v.ts) {
@@ -311,7 +311,7 @@ mod tests {
         e.check_index();
     }
 
-    // spec/commits.md §6: an HLC ahead of the clock (a peer's fast clock read, here the clock set
+    // spec/history.md §9: an HLC ahead of the clock (a peer's fast clock read, here the clock set
     // back) has passed a short expiry: the write goes through, expiring just after its `ts`.
     #[test]
     fn short_expiry_behind_hlc_is_raised() {
@@ -337,7 +337,7 @@ mod tests {
         assert_eq!(e.get(&g, &ak("t:m.0")).unwrap(), None);
     }
 
-    // spec/commits.md §5 Purge on replace, notes/ephemeral.md What follows from memory: a memory aspect under
+    // spec/history.md §4 Purge on replace, notes/ephemeral.md What follows from memory: a memory aspect under
     // purge on replace drops a replaced part at once under the replacer's cover, while the
     // commit's live part on another aspect stays held, and goes at its expiry, nothing of it held
     // (spec/crdt.md §4.7).

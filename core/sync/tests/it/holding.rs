@@ -533,7 +533,7 @@ fn make_beside(w: &mut World, admin: Tid, v: &str, x: Tid, by: osis_base::PurgeB
     })
 }
 
-// spec/sync-judgement.md §1 (Sealed sections), spec/commits.md §5 (Purge): Bob's commit mints Y
+// spec/sync-judgement.md §1 (Sealed sections), spec/history.md §8 (Purge): Bob's commit mints Y
 // with admin T0, held from his account alone, with a value beside a write to X, which Alice
 // holds through T0. She can derive Y's read secret but does not hold Y, so Y's purge request
 // never reaches her: she takes Y's record alone, never its value, before the purge or after; she

@@ -333,7 +333,7 @@ fn req(on: u32, path: &[u32], names: Names) -> Part {
     Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Delta(d) }
 }
 
-/// A world of every purge case (spec/permissions.md §6): H grants X admin on A (1); H's `writer` delta on A
+/// A world of every purge case (spec/history.md §2): H grants X admin on A (1); H's `writer` delta on A
 /// (2); X's request by aspect (3) and destruction of A (4); H removes X listing nothing (5: it takes
 /// both rights, dropping the destruction, a closing part); H grants X admin again (6: the request
 /// re-granted, as edits made before the cut would be; the dropped destruction stays dropped).
@@ -349,7 +349,7 @@ fn purge_world() -> Vec<Commit> {
     ]
 }
 
-// spec/permissions.md §6: purges a reading, restore: in every arrival order and under every
+// spec/history.md §2: purges a reading, restore: in every arrival order and under every
 // subset of the purge world forgotten, purges read as from scratch, `Changed` exact (each request
 // whose right moved reported by its scope), the single walk alike; the removal takes both
 // requests' rights and the re-grant gives the request's back.
@@ -368,7 +368,7 @@ fn every_order_and_forget_of_a_purge_world_reads_as_from_scratch() {
     in_every_order(&recs(), &c, |t, order| assert!(t.r == scratch, "order {order:?}"));
 }
 
-/// A destruction racing cuts of its path on a grant on another thing (spec/permissions.md §6 Destruction:
+/// A destruction racing cuts of its path on a grant on another thing (spec/history.md §11 Destruction:
 /// such a cut reads as for any request): M grants A admin on N (1); H grants X admin on A (2); M's
 /// `writer` delta on N (3); X destroys N along [A] at 5 (4); H's removal of X from A backdated to
 /// 4 listing nothing (5: ordered before the destruction, it takes the right); H's removal of X at
@@ -385,7 +385,7 @@ fn destruction_race() -> Vec<Commit> {
     ]
 }
 
-// spec/permissions.md §6: Destruction, a cut of its path on another thing's grant reads as for
+// spec/history.md §2: Destruction, a cut of its path on another thing's grant reads as for
 // any request, in every arrival order and under every subset forgotten: the backdated removal
 // ordered before the destruction takes it (the later one's list cannot give back what was never
 // held); without it, the later removal keeps it by its list, and takes it listing nothing.

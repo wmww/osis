@@ -1,4 +1,4 @@
-//! Undo (spec/crdt.md §5 per encoding, spec/commits.md §7 the rules): an undo commit's delta is ordinary writes chosen per write of the
+//! Undo (spec/crdt.md §5 per encoding, spec/history.md §14 the rules): an undo commit's delta is ordinary writes chosen per write of the
 //! original delta, cancel per dot, so the aspect reads as before the commit where nothing but
 //! undos changed it since. Content removed or reset by the original comes from `before`, the
 //! state just before it as the node's kept history gives it; `restores` tells, by the writes'
@@ -318,7 +318,7 @@ fn entry_frag(m: &Map, id: &Eid, k: &osis_base::Value) -> Option<Fragment> {
     key_state(m, &m.live_ids(k)).or_else(|| m.record_frag(id).cloned())
 }
 
-/// Whether undoing `u` writes back content the delta replaced (spec/commits.md §7), judged by
+/// Whether undoing `u` writes back content the delta replaced (spec/history.md §14), judged by
 /// its writes' kinds alone, never by what is held: a register or value write, a case write, a
 /// reset, a removal, a move or a text flag do; taking away what the delta itself created (a
 /// sequence insert, a set or bag add, a map entry's creation, with all nested in them) does not.

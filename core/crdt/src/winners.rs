@@ -1,6 +1,6 @@
 //! The writes that win in a fragment (spec/crdt.md §4.8): the one definition of supersession. A
 //! write of `a` is dead in `a ⊔ b` iff it wins in `a` and not in `a ⊔ b`; retention dates bodies
-//! from that set (spec/commits.md §5).
+//! from that set (spec/history.md §1).
 
 use crate::fragment::{Bag, Elem, Enum, Fragment, Map, Meta, Register, Set, Slots, Struct};
 use crate::seq::{Seq, SeqContent, SeqElem};

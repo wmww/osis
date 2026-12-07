@@ -1778,7 +1778,7 @@ fn destroying_a_holder_ends_access_through_it() {
     assert_eq!(lp.peers[0].engine.get(&x, &k).unwrap(), Some(osis_base::Value::Int(7)), "X's admin reads it on");
 }
 
-// spec/commits.md §5 (Destruction: it comes back only if the purge
+// spec/history.md §11 (Destruction: it comes back only if the purge
 // turns out invalid), spec/crypto.md §4 (Closed): peer 1, an admin of T, destroys it while
 // peer 0 removes peer 1 from T, neither holding the other's commit. Peer 2, an admin of X holding
 // the destruction alone, rotates X without T. Once the removal reaches it the destruction falls:

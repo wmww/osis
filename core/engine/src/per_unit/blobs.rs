@@ -733,7 +733,7 @@ impl Engine {
             }
         }
         // nothing of it here and a lasting header on the unit's things: its header alone
-        // (spec/commits.md §5, spec/sync-judgement.md §2)
+        // (spec/history.md §8, spec/sync-judgement.md §2)
         let forever = |a: &crate::engine::AspectView| !h.memory && osis_commit::retention::fixed_purge_by(a.ak.as_str()).is_none() && crate::retention::history::of(&self.core, &a.tid, &a.ak).forever(h.ts);
         if out.is_empty() && (h.purges || h.aspects.iter().any(forever)) {
             let on = |core: &crate::engine::Core, t: &Tid| ctx.holds(t) && core.keys_open(&ctx.unit.tid, t);

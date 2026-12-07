@@ -82,7 +82,7 @@ pub(super) fn all_boxed(lp: &mut LocalPeer, i: usize, actors: &[Tid]) -> bool {
 }
 
 /// The role-class aspects a rotation writes, in the order covers drop them: its boxes first, as
-/// its keyset is kept while they are held (spec/commits.md §5 Keep bounds).
+/// its keyset is kept while they are held (spec/history.md §4 Keep bounds).
 fn secrets_keys() -> [osis_base::Ak; 2] {
     ["secrets.0", "keys.0"].map(|k| osis_base::Ak::new(k).unwrap())
 }
@@ -2090,7 +2090,7 @@ fn withdrawn_epoch_content_reaches_its_box_holders_only() {
 }
 
 // spec/crypto.md §4 (A `secrets.0` compaction snapshot leaves out every live box: at epochs not
-// established, names aside), spec/commits.md §5: a withdrawn epoch (names unmet at every holder of
+// established, names aside), spec/history.md §5: a withdrawn epoch (names unmet at every holder of
 // its secret) keeps its boxes in `secrets.0` for good, and they are carried (names aside), so its
 // holders cover and drop them. Invariant: a holder compacts, drops the covered bodies and still reads what
 // was written under e_R; a node granted after and fed by it judges every `secrets.0` part and the

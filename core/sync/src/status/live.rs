@@ -206,7 +206,7 @@ impl Ground for Live<'_, '_> {
         if let Some(t) = self.cx.engine.unit_thing(s)? {
             self.cx.engine.pass_end(&t)?;
         }
-        // what the pass brought that nothing held needs goes (spec/commits.md §5 What a held
+        // what the pass brought that nothing held needs goes (spec/history.md §12 What a held
         // thing needs)
         self.cx.engine.settle_needs()?;
         Ok(())

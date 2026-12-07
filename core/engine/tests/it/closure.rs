@@ -590,7 +590,7 @@ fn a_take_up_costs_what_the_opener_opens() {
     assert!(large.0 <= small.0 && large.1 <= small.1, "{small:?} at n, {large:?} at 10n");
 }
 
-// spec/commits.md §5 What a held thing needs (dropped when the pass that brought it ends): what a
+// spec/history.md §12 What a held thing needs (dropped when the pass that brought it ends): what a
 // node holds outside its node closure at quiet does not depend on arrival order. Account Q (peer
 // 1, never met by peer 0) makes T and grants peer 0's account read; peer 0 holds T, takes Q's
 // commits, then releases T. Q's write on its own profile arrives before the release, or after
@@ -652,7 +652,7 @@ fn what_nothing_needs_goes_whatever_the_arrival_order() {
     assert_eq!(a, b, "held only early {:?}, only late {:?}; pending only early {:?}, only late {:?}", only(&a.0, &b.0), only(&b.0, &a.0), only(&a.1, &b.1), only(&b.1, &a.1));
 }
 
-// spec/commits.md §5 What a held thing needs: a held commit waiting for a part keeps what it is on.
+// spec/history.md §12 What a held thing needs: a held commit waiting for a part keeps what it is on.
 // Peer 0 mints U with admin G (read by a fresh observer) in one commit, U's record with G's strong to
 // it; the observer gets the commit without its part on G, which it then counts missing. At the
 // pass's end U stays (the commit waits for that part, which may reference U), so the part, fetched
@@ -694,7 +694,7 @@ fn held_minted_with_d() -> (LocalPeer, Tid) {
     (lp, d)
 }
 
-// spec/commits.md §5 What a held thing needs: a strong needs its target only from a thing in the
+// spec/history.md §12 What a held thing needs: a strong needs its target only from a thing in the
 // node closure. D, kept at peer 1 for X alone, holds a strong to B; at the pass's end B goes, as
 // would everything D holds.
 #[test]
@@ -706,7 +706,7 @@ fn a_strong_from_outside_the_node_closure_needs_nothing() {
     assert!(e1.core.created(&b).is_none(), "{}", e1.why_kept(&b));
 }
 
-// spec/commits.md §5 What a held thing needs: a part missing keeps what its commit is on only on a
+// spec/history.md §12 What a held thing needs: a part missing keeps what its commit is on only on a
 // thing in the node closure (one the node fetches again). Peer 0 mints T with admin D with D's strong to
 // it in one commit; peer 1, holding D outside its node closure, gets the commit without its part
 // on D: at the pass's end T goes.
@@ -726,7 +726,7 @@ fn a_part_missing_outside_the_node_closure_keeps_nothing() {
     assert!(r.engine.core.created(&t).is_none(), "{}", r.engine.why_kept(&t));
 }
 
-// spec/commits.md §5 What a held thing needs, §4 Unjudgeable: a commit needs the things its path
+// spec/history.md §12 What a held thing needs, spec/commits.md §4 Unjudgeable: a commit needs the things its path
 // lists, whose records judge it. Peer 0 writes X acting as T, a thing of its own outside peer 1's
 // node closure, holding no role on X: the commit pends at peer 1 until T's chain is known;
 // nothing else needs T there, and its record stays past the pass's end with the commit.
@@ -776,7 +776,7 @@ fn a_node_writes_only_what_it_holds() {
     assert_eq!(e1.get(&t, &v).unwrap(), Some(Value::Str("held".into())));
 }
 
-// spec/sync-set.md §3 (Nothing of R stays), spec/commits.md §5 (What a held thing needs): a node's
+// spec/sync-set.md §3 (Nothing of R stays), spec/history.md §12 (What a held thing needs): a node's
 // own things are released whole as another's are. Dependent things minted with the node thing and
 // with the node root as admin, each written and then released, keep no
 // record, secret or part here: their record chains topping at this node keep nothing of them.
@@ -883,7 +883,7 @@ fn a_strong_in_held_history_holds_its_target_while_the_body_is_held() {
     }
 }
 
-// spec/commits.md §5 What a held thing needs: a strong in an ephemeral aspect needs its target as a
+// spec/history.md §12 What a held thing needs: a strong in an ephemeral aspect needs its target as a
 // durable one does, and going loses that need alike. Peer 0 keeps account Q (peer 1) by such a
 // strong on its node root alone; the aspect removed, Q's chain goes at the pass's end.
 #[test]
@@ -948,7 +948,7 @@ fn an_ephemeral_strong_holds_while_a_peer_holds_its_value() {
     assert!(!held(&mut lp, 0) && !held(&mut lp, 1), "every holder restarted: X released at both");
 }
 
-// spec/commits.md §5 What a held thing needs, spec/data-model.md §8 Held history: a strong in
+// spec/history.md §12 What a held thing needs, spec/data-model.md §8 Held history: a strong in
 // held history needs its target as a current one does. Peer 0's T keeps history holding its
 // targets; its strong to account Q (peer 1, never entered) removed, Q's chain stays while the
 // adding body is held.
@@ -972,7 +972,7 @@ fn a_strong_in_held_history_needs_its_target() {
     assert!(e0.core.created(&q).is_some(), "the strong in T's history keeps Q's chain");
 }
 
-// spec/sync-set.md §3 Release, spec/commits.md §5 (any other commit keeps its header: a held leftover is a part): one
+// spec/sync-set.md §3 Release, spec/history.md §12 (any other commit keeps its header: a held leftover is a part): one
 // commit writes X's register and puts an element on held T's list, expiring; past its expiry
 // both parts are leftovers (T's list without the element). X leaves the node
 // closure and is released: the commit loses X's part only, so T reads as its held bodies give
@@ -998,7 +998,7 @@ fn a_release_keeps_the_leftover_of_a_commit_on_a_thing_still_held() {
     e.check_index();
 }
 
-// spec/commits.md §5 What a held thing needs (held for itself: a retained copy), spec/sync-set.md
+// spec/history.md §12 What a held thing needs (held for itself: a retained copy), spec/sync-set.md
 // §3 Release: a retained copy stays once released. Peer 0 makes X, and Y with admin X (X's strong to
 // it), and grants peer 1 read on X, which peer 1 holds. Peer 0 removes peer 1 saying retain: peer
 // 1 drops X's secrets and Y's (read through X) and keeps a copy of each (Y's retained through X,
@@ -1030,7 +1030,7 @@ fn a_retained_copy_stays_once_released() {
     assert_eq!([x, y].map(|t| e1.get(&t, &reg).unwrap()), before, "the copy reads as it did: {}", e1.why_kept(&y));
 }
 
-// spec/sync-set.md §3 Release, spec/commits.md §5 (a released thing; Covered): a release judges
+// spec/sync-set.md §3 Release, spec/history.md §12 (a released thing; Covered): a release judges
 // each commit it reaches on the held set as it stood, never on what forgetting another changed.
 // Peer 1 keeps a retained copy of X and releases Y: its writes on Y alone go whole, and one
 // writing Y and X (its X part dropped as covered, so judged by whether X's copy would take it
@@ -1076,7 +1076,7 @@ fn a_release_judges_every_commit_on_the_held_set_before_it() {
     assert!(e1.get(&y, &reg).unwrap().is_none(), "Y released: {}", e1.why_kept(&y));
 }
 
-// spec/commits.md §5 What a held thing needs (held for itself: under an own self-removal still to
+// spec/history.md §12 What a held thing needs (held for itself: under an own self-removal still to
 // be sealed), spec/permissions.md §3 Lost access: a thing released while the node's own leave from
 // it waits to be held elsewhere keeps that leave, so it still reaches the others. Peer 1 reads and
 // holds peer 0's X, leaves it and stops holding it; X is released before the leave is held
@@ -1204,7 +1204,7 @@ fn minted_with_y(n: usize, y_too: bool) -> (LocalPeer, Tid, Tid) {
     (lp, x, y)
 }
 
-// spec/commits.md §5 What a held thing needs (never its content, whether or not it was ever in the
+// spec/history.md §12 What a held thing needs (never its content, whether or not it was ever in the
 // node closure): Y, outside peer 1's node closure and needed as X's mint admin, shows and holds the
 // same whether peer 1 held it for a while first or never: its record and role commits, no content.
 #[test]
@@ -1278,7 +1278,7 @@ fn a_thing_entering_again_with_its_record_held_is_pulled_anew() {
 
 // spec/sync-judgement.md §3 Dropped bodies (the exemption is a minting held nothing of, not a commit
 // held nothing of): as `a_thing_entering_again_with_its_record_held_is_pulled_anew`, but the commit
-// adding X's strong back mints Y again (a minting needs no authority, spec/commits.md §5). Peer 1
+// adding X's strong back mints Y again (a minting needs no authority, spec/history.md §11). Peer 1
 // held nothing of that commit, but held Y's first minting while Y's content went: Y is pulled anew
 // and its content comes back. Fails where any commit held nothing of exempts the things it mints.
 #[test]
@@ -1458,7 +1458,7 @@ fn a_part_outside_the_node_closure_waits_beside_one_in_it() {
     assert!(!r.engine.pends(&c), "the part on Y not carried");
 }
 
-// spec/sync-set.md §2 Cost, spec/commits.md §4 Outside the node closure, Pending storage, §5 What
+// spec/sync-set.md §2 Cost, spec/commits.md §4 Outside the node closure, Pending storage, spec/history.md §12 What
 // a held thing needs: the pass end judges the things due alone, a wake examines what waits on the
 // thing entering alone. With n and 10n things of its own held, peer 1 takes a write on Y (outside
 // its node closure, from a source whose view puts Y in a sync unit peer 1 syncs: it waits), then holds Y (pulled anew; the write woken and applied) and
@@ -1591,7 +1591,7 @@ fn record_with_strong(orders: &[&[&str]]) -> Vec<End> {
 // the node closure and is still held when the strong comes; once the pass ends or D's last
 // carrier goes, it counts as never received and the strong pulls anew. D first
 // pends for W's record (spec/commits.md §4 Unjudgeable) and is kept across pass ends and a
-// restart while carried (§4 Pending storage, §5 What a held thing needs: W held for itself while
+// restart while carried (§4 Pending storage, spec/history.md §12 What a held thing needs: W held for itself while
 // awaited), so C bringing W's record with the strong, pulling nothing, still finds it.
 // spec/commits.md §4 Outside the node closure (carried while the node cannot judge the thing's
 // sync units): D, pending, makes W's record learned from a record blob; W is outside the node
@@ -1627,7 +1627,7 @@ fn a_record_arriving_with_the_strong_pulls_nothing_and_ends_alike() {
     assert_eq!((pulls(4), pulls(5)), (0, 0), "D first, C whole: nothing pulled anew, D kept pending");
 }
 
-// spec/commits.md §4 Pending storage, §5 What a held thing needs (held for itself while awaited):
+// spec/commits.md §4 Pending storage, spec/history.md §12 What a held thing needs (held for itself while awaited):
 // peer 0 mints n things W, each with X's strong to it (C), and writes each again (D); peer 1, which
 // holds X, is given only the Ds, whole (entries a peer put under a unit peer 1 syncs). Each pends for its W's record across pass ends; once the last
 // entry carrying one goes (`release_entry`, as sync calls it), the pass end leaves nothing of it
@@ -1677,7 +1677,7 @@ fn a_commit_awaiting_its_record_is_kept_while_carried_and_no_longer() {
     assert_eq!(e1.get(&kept.0, &crate::common::ak("t:reg.0")).unwrap(), Some(Value::Str("d".into())), "the carried D applies with its record");
 }
 
-// spec/commits.md §5 What a held thing needs (certificates: its record, its role-class parts):
+// spec/history.md §12 What a held thing needs (certificates: its record, its role-class parts):
 // peer 0's account D, kept at peer 1 as X's mint admin outside its node closure, keeps its
 // role-class parts (`keys.0`) and none of its content (`holds.0`).
 #[test]

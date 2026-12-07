@@ -105,8 +105,8 @@ impl Engine {
                     }
                 }
             }
-            // a request's right ends with the role unless the frontier lists it (spec/permissions.md
-            // §6): one this node received stays rightful, whatever became of its body and on
+            // a request's right ends with the role unless the frontier lists it (spec/history.md
+            // §2): one this node received stays rightful, whatever became of its body and on
             // whatever aspect its own delta lies
             let mut requests = Vec::new();
             for (node, things) in &scope.roles {

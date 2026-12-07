@@ -1,4 +1,4 @@
-//! The undo writer (spec/commits.md §7): the commit a node writes to undo a
+//! The undo writer (spec/history.md §14): the commit a node writes to undo a
 //! held commit, from its own judgment of what it holds. Each aspect the undone commit wrote is
 //! written to read as it would had that commit never been written (crdt-model's structural diff,
 //! spec/crdt.md §9), for the generator's aspects (`gen::ty`). No creation undo (`created.0` is not
@@ -23,7 +23,7 @@ pub fn undo(h: &Held, target: CommitId, id: CommitId, ts: u64, author: NodeId) -
     }
     // what the node holds as if `target` had not been written: its own body gone, and its writes
     // gone from every snapshot carrying them; gone writes (expired by the undo's `wall_ms(ts)`,
-    // purged) never written back (spec/commits.md §7)
+    // purged) never written back (spec/history.md §14)
     let mut without = h.clone();
     without.now = h.now.max(wall(ts));
     without.commits.retain(|c| c.id != target);
@@ -43,7 +43,7 @@ pub fn undo(h: &Held, target: CommitId, id: CommitId, ts: u64, author: NodeId) -
     let mut copied: BTreeSet<CommitId> = BTreeSet::new();
     for (i, p) in t.parts.iter().enumerate() {
         // dropped originals and invalid writes are not undone; a signal reads absent before and
-        // after any write: nothing to write back (spec/commits.md §7)
+        // after any write: nothing to write back (spec/history.md §14)
         if !matches!(p.body, Body::Held(Delta::Writes(_))) || o.valid.get(&(t.id, i)) != Some(&true) || p.aspect.signal {
             continue;
         }

@@ -1,4 +1,4 @@
-//! Writing (spec/crdt.md §2.3, §4.5, §9; spec/commits.md §1–§3, §5, §6): a `Mutation` collects
+//! Writing (spec/crdt.md §2.3, §4.5, §9; spec/commits.md §1–§3, spec/history.md §2, spec/history.md §9): a `Mutation` collects
 //! ops across things; `Engine::commit` resolves them against local state (one delta per
 //! aspect, the net effect), takes counters, fills purge-by and expiry from the schema, pages
 //! large deltas, checks this node's role on every touched thing, signs, and applies the commit
@@ -30,7 +30,7 @@ pub(crate) struct AspectMut {
     pub expires: Option<u64>,
     /// The key's default expiry (ms after the write): ephemeral writes fill it themselves.
     pub default_expiry: Option<u64>,
-    /// The fire this write replaces (spec/commits.md §5 Signals).
+    /// The fire this write replaces (spec/history.md §7 Signals).
     pub replaces: Option<CommitId>,
     /// That fire's floor as this node reads it (`osis_commit::AspectEntry::original_floor`).
     pub original_floor: u64,
@@ -178,20 +178,20 @@ impl Mutation {
         self.sweeps.insert((tid, ak));
     }
 
-    /// Purge-by for this aspect's delta, instead of the schema default (spec/commits.md §5).
+    /// Purge-by for this aspect's delta, instead of the schema default (spec/history.md §2).
     pub fn purge_by<K: RawKey>(&mut self, tid: Tid, key: &K, r: PurgeBy) -> Result<&mut Self> {
         self.entry(tid, key)?.purge_by = Some(r);
         Ok(self)
     }
 
     /// Expiry T (wall ms) for this aspect's delta, raised to just after the commit's `ts` if that
-    /// has passed it (spec/commits.md §6).
+    /// has passed it (spec/history.md §9).
     pub fn expires<K: RawKey>(&mut self, tid: Tid, key: &K, t: Time) -> Result<&mut Self> {
         self.entry(tid, key)?.expires = Some(t.0);
         Ok(self)
     }
 
-    /// The write of `key` on `tid` replaces fire `original` (spec/commits.md §5 Signals), taking
+    /// The write of `key` on `tid` replaces fire `original` (spec/history.md §7 Signals), taking
     /// its expiry when it set none.
     pub fn replaces<K: RawKey>(&mut self, tid: Tid, key: &K, original: CommitId) -> Result<&mut Self> {
         self.entry(tid, key)?.replaces = Some(original);
@@ -206,7 +206,7 @@ impl Mutation {
         self
     }
 
-    /// A purge request item (spec/commits.md §5).
+    /// A purge request item (spec/history.md §8).
     pub fn purge(&mut self, item: PurgeItem) -> &mut Self {
         self.purge.push(item);
         self
@@ -219,7 +219,7 @@ impl Mutation {
         self
     }
 
-    /// Makes this an undo of `target` (spec/commits.md §7) acting as the mutation's actor; the
+    /// Makes this an undo of `target` (spec/history.md §14) acting as the mutation's actor; the
     /// mutation may carry no other ops (`Misuse` at commit).
     pub fn undo(&mut self, target: CommitId) -> &mut Self {
         self.undoes = Some(target);
@@ -268,7 +268,7 @@ pub fn role_of(core: &Core, node: &Tid, tid: &Tid, ts: Ts) -> Option<Role> {
     core.timelines().role(node, tid, At::now(ts))
 }
 
-/// What a fire its thing's setting keeps no history for fails with (spec/commits.md §5 Signals:
+/// What a fire its thing's setting keeps no history for fails with (spec/history.md §7 Signals:
 /// a fire is history, so one in none cannot be written).
 pub(crate) const FIRE_IN_NO_HISTORY: &str = "a fire is history: the thing's setting keeps no history for this signal";
 
@@ -729,7 +729,7 @@ pub(crate) struct Resolved {
     pub schema: Option<Arc<Schema>>,
     pub purge_by: Option<PurgeBy>,
     pub expires: Option<u64>,
-    /// The fire this delta replaces (spec/commits.md §5 Signals).
+    /// The fire this delta replaces (spec/history.md §7 Signals).
     pub replaces: Option<CommitId>,
     /// That fire's floor (`osis_commit::AspectEntry::original_floor`).
     pub original_floor: u64,
@@ -765,7 +765,7 @@ pub(crate) struct CommitPlan {
     pub key: Option<osis_base::SignKey>,
     /// The header's blind (spec/crypto.md §4 Names, §5 Path entry).
     pub blind: [u8; 16],
-    /// The commit's expiry (spec/commits.md §6): every delta's.
+    /// The commit's expiry (spec/history.md §9): every delta's.
     pub expires: Option<u64>,
     /// An undo's: `expires` stands, whatever its keys' defaults (`build_one`).
     pub restores: bool,
@@ -785,8 +785,8 @@ pub(crate) fn draw_blind(rng: &mut dyn osis_crypto::CryptoRngCore) -> [u8; 16] {
     b
 }
 
-/// Purge-by and expiry of one aspect's delta in a commit of `kind` at `ts` (spec/commits.md §5,
-/// §6): the given ones, else the expiry the thing's newest valid setting held gives the AK, the
+/// Purge-by and expiry of one aspect's delta in a commit of `kind` at `ts` (spec/history.md §2,
+/// spec/history.md §9): the given ones, else the expiry the thing's newest valid setting held gives the AK, the
 /// schema's defaults, the untyped default. A replace of a fire the setting makes `final` is
 /// refused.
 #[allow(clippy::too_many_arguments)]
@@ -837,7 +837,7 @@ pub(crate) fn framing_for(core: &Core, memory: bool, plan: &CommitPlan, tid: &Ti
     Ok(Framing { dedup, expiry: plan.expires.map(Time), class })
 }
 
-/// A request's delta on its thing (spec/commits.md §5 Purge): `purge.0`, which carries no expiry,
+/// A request's delta on its thing (spec/history.md §8 Purge): `purge.0`, which carries no expiry,
 /// where the commit has none; in a commit that `expires`, the commit's other deltas on the thing
 /// carry it (`check_request` refuses it naming what it would not reach).
 fn place_requests(aspects: &mut Vec<((Tid, Ak), AspectMut)>, expires: Option<u64>) {
@@ -846,8 +846,8 @@ fn place_requests(aspects: &mut Vec<((Tid, Ak), AspectMut)>, expires: Option<u64
     }
 }
 
-/// The one expiry of a commit of these deltas (`entries`: thing, AK, purge-by, expiry; spec/commits.md
-/// §6), or `Clash` naming what cannot share a commit: different expiries.
+/// The one expiry of a commit of these deltas (`entries`: thing, AK, purge-by, expiry; spec/history.md
+/// §9), or `Clash` naming what cannot share a commit: different expiries.
 /// `purge.0` takes no part in the expiry: in a commit that expires it is left out (`place_requests`).
 /// `way`: what the caller can do about it.
 fn one_commit(entries: &[(Tid, &Ak, &PurgeBy, Option<u64>)], way: &str) -> Result<Option<u64>> {
@@ -868,7 +868,7 @@ fn one_commit(entries: &[(Tid, &Ak, &PurgeBy, Option<u64>)], way: &str) -> Resul
 
 /// `build_and_apply` of an undo's deltas: with `plan`'s inputs and the one expiry they share
 /// (`one_commit`). A delta's expiry is what it copies back or what its thing's setting gives, never its
-/// key's default (spec/commits.md §7: none if none expires): the undone commit may have overridden
+/// key's default (spec/history.md §14: none if none expires): the undone commit may have overridden
 /// that, and undoing it must not need what it did not.
 pub(crate) fn build_one(tx: &mut Tx<'_>, mut plan: CommitPlan, mut deltas: Vec<Resolved>) -> Result<CommitId> {
     let mut settled = Vec::with_capacity(deltas.len());
@@ -950,7 +950,7 @@ fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osi
     let mut writes = Vec::with_capacity(deltas.len());
     for mut d in deltas {
         let (purge_by, expires) = settle(tx.core, tx.txn.is_memory(), plan.kind, plan.ts, &d.tid, &d.ak, d.schema.as_deref(), d.replaces.is_some(), d.purge_by, d.expires)?;
-        // one expiry per commit (spec/commits.md §6): `one_commit` saw to it
+        // one expiry per commit (spec/history.md §9): `one_commit` saw to it
         if expires != plan.expires && !plan.restores {
             return Err(Error::Misuse("a commit's deltas share one expiry"));
         }
@@ -1113,7 +1113,7 @@ impl Engine {
 
     /// Commits `m` as one commit, each thing it mints as an actor in a rotation commit of its own
     /// ahead of it (spec/permissions.md §3); `None` when it changes nothing. `Clash` when its
-    /// deltas cannot share one (spec/commits.md §5, §6).
+    /// deltas cannot share one (spec/history.md §3, spec/history.md §9).
     pub fn commit(&mut self, m: Mutation) -> Result<Option<CommitId>> {
         self.run(|tx| commit_in(tx, m))
     }
@@ -1169,7 +1169,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         let written: Vec<Written> = made.chain(unheld).collect();
         tx.core.wrote_on.extend(written);
     }
-    // every minting's commit expires with its record (spec/commits.md §5 Destruction)
+    // every minting's commit expires with its record (spec/history.md §11 Destruction)
     for (&t, rec) in &m.creates {
         if rec.expires().is_some_and(|x| x <= ts.wall_ms().0) && !tx.core.skip_writer_rules {
             return Err(Error::Clash(format!("{t} expires at {}, which has passed", rec.expires().unwrap_or(0))));
@@ -1227,7 +1227,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
             check_authority(tx.core, node, &|t| base.creates.get(t), &tid, ak.as_str(), ts)?;
         }
         // a content write is written under the setting: one known and not held yet is waited
-        // for, never read as none (`secrets::usable_role`, spec/commits.md §5 The setting)
+        // for, never read as none (`secrets::usable_role`, spec/history.md §3 The setting)
         if kind == Kind::Content && super::secrets::awaits_setting(tx.core, &tid) {
             return Err(Error::Permission { tid, needs: Role::Write });
         }
@@ -1236,11 +1236,11 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
                 if !tx.core.skip_writer_rules && (memory || kind != Kind::Content || !super::edits::durable_signal(&ak)) {
                     return Err(Error::Misuse("only a durable signal's fire is replaced"));
                 }
-                // an edit ends with its original (spec/commits.md §5 Signals)
+                // an edit ends with its original (spec/history.md §7 Signals)
                 am.expires = am.expires.or_else(|| tx.core.ix.commits.get(&o).and_then(|m| m.header.expires));
                 // the original's floor (the floor of the epoch it was opened or written under): a
                 // node granted without history after it lists the edit nowhere, as it holds no
-                // version of the original (spec/commits.md §5 Signals, spec/crypto.md §4)
+                // version of the original (spec/history.md §7 Signals, spec/crypto.md §4)
                 am.original_floor = match tx.core.ix.commits.get(&o).and_then(|m| m.aspect(&tid, &ak)) {
                     Some(oai) => crate::per_unit::opened::part_floor(tx, &o, oai, &tid)?.unwrap_or(0),
                     None => 0,
@@ -1252,7 +1252,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
             }
             settle(tx.core, memory, kind, ts, &tid, &ak, am.schema.as_deref(), am.replaces.is_some(), am.purge_by, am.expires)?
         };
-        // a signal write is a whole value, history from the start (spec/commits.md §5 Signals)
+        // a signal write is a whole value, history from the start (spec/history.md §7 Signals)
         if ak.signal() && !tx.core.skip_writer_rules {
             if !matches!(am.ops.as_slice(), [op] if op.path.is_empty() && matches!(op.op, Op::Set(_))) || m.dead_resets.contains_key(&(tid, ak.clone())) {
                 return Err(Error::Misuse("a signal is fired once per commit: one set at the root"));
@@ -1315,7 +1315,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
             }
             // purge on replace is one way: the floors joined over every held valid setting
             // carried, this write's stamp where the current one purged on replace
-            // (spec/commits.md §5 One way)
+            // (spec/history.md §3 Floor)
             let all = crate::apply::validity::settings(tx.core, &tid);
             let held: Vec<(osis_base::Ts, &osis_schema::core_types::RetentionSetting)> = all.iter().map(|(p, x)| (p.ts, &**x)).collect();
             for o in &mut am.ops {
@@ -1421,7 +1421,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     if deltas.is_empty() && plan.purge.is_empty() {
         return Ok(None);
     }
-    // a request is placed under its thing's units by a delta on the thing (spec/commits.md §5
+    // a request is placed under its thing's units by a delta on the thing (spec/history.md §8
     // Purge): in a commit that expires, one of its own writes there (`place_requests`), which may
     // write nothing
     if plan.expires.is_some()

@@ -203,7 +203,7 @@ fn what_a_reader_costs() {
     let (commits, bytes, _, reader, _, _) = &each[1];
     // the grant replaces writes of the thing's `secrets.0`: its first death, so the reader (and
     // the granter) keeps its held writes from here on, 4,460 B for its 50 writes (89 B a write,
-    // notes/thing-cost.md): what dating replaced role bodies costs (spec/commits.md §5 Fixed
+    // notes/thing-cost.md): what dating replaced role bodies costs (spec/history.md §2 Fixed
     // retention: a replaced one is kept `ROLE_KEEP` after replaced)
     assert!(*commits == 1 && *bytes < 4_000 && *reader < 29_000, "{:?}, rows by table:\n{rows}", each[1]);
 }

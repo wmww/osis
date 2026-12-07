@@ -1,4 +1,4 @@
-//! Signal edits (spec/commits.md §5 Signals). A durable signal's part naming `replaces` is an
+//! Signal edits (spec/history.md §7 Signals). A durable signal's part naming `replaces` is an
 //! honored version of the named fire while that fire is listed, valid and unreplaced, by the same
 //! verified purge author, and sorts before it; the version then lists under the original.
 //!
@@ -16,7 +16,7 @@ use crate::error::Result;
 use osis_base::{Ak, CommitId, Tid, Ts};
 use std::collections::BTreeSet;
 
-/// What may carry `replaces` (spec/commits.md §5 Signals): a durable signal.
+/// What may carry `replaces` (spec/history.md §7 Signals): a durable signal.
 pub(crate) fn durable_signal(ak: &Ak) -> bool {
     ak.signal() && !ak.ephemeral()
 }
@@ -26,8 +26,8 @@ fn signal_parts(v: &View) -> impl Iterator<Item = (usize, &AspectView)> + '_ {
     v.aspects.iter().enumerate().filter(move |(_, a)| !v.memory && durable_signal(&a.ak))
 }
 
-/// The `versions` key of `v`'s claim at `a`, if any: keyed by its purge author (spec/commits.md
-/// §5 Signals: the same verified purge author).
+/// The `versions` key of `v`'s claim at `a`, if any: keyed by its purge author (spec/history.md
+/// §7 Signals: the same verified purge author).
 fn claim(v: &View, a: &AspectView) -> Option<(Tid, Ak, CommitId, Tid)> {
     Some((a.tid, a.ak.clone(), a.replaces?, v.purge_author))
 }
@@ -106,7 +106,7 @@ pub(crate) fn unheard(tx: &mut Tx<'_>, c: &CommitId, v: &View, tid: &Tid, ak: &A
 }
 
 /// Whether commit `o` can be replaced on `(tid, ak)`: it is held and listed there, valid, with no
-/// `replaces` of its own (spec/commits.md §5 Signals).
+/// `replaces` of its own (spec/history.md §7 Signals).
 fn original(tx: &mut Tx<'_>, o: &CommitId, tid: &Tid, ak: &Ak) -> Result<bool> {
     let Some(ai) = tx.core.ix.commits.get(o).and_then(|m| m.aspect(tid, ak)) else { return Ok(false) };
     if tx.core.ix.commits.get(o).is_some_and(|m| m.view.aspects.get(ai).is_some_and(|a| a.replaces.is_some())) {
@@ -251,7 +251,7 @@ pub(super) fn newest_version(tx: &mut Tx<'_>, c: &CommitId, ai: usize, tid: &Tid
 impl super::Engine {
     /// Whether `purge_author` may replace fire `o` on `(tid, ak)` now: it is `purge_author`'s, held, listed and
     /// valid there, and replaces none itself, so a replacement written now is honored here
-    /// (spec/commits.md §5 Signals).
+    /// (spec/history.md §7 Signals).
     pub fn replaceable(&mut self, tid: &Tid, ak: &Ak, o: &CommitId, purge_author: &Tid) -> Result<bool> {
         if !durable_signal(ak) || self.core.ix.commits.get(o).is_none_or(|m| m.view.purge_author != *purge_author) {
             return Ok(false);

@@ -291,7 +291,7 @@ fn hostile_addenda_and_snapshots_judge_alike_without_panicking() {
     let made_up: Vec<u32> = (0..64).map(|i| 5000 + i).collect();
     let mut odd = delta(T1, &[A], Role::Write, DeltaClass::Plain);
     if let PartKind::Delta(d) = &mut odd.kind {
-        // past its members [Y, A, T1] (index 2 names T1 itself, a member: spec/permissions.md §6)
+        // past its members [Y, A, T1] (index 2 names T1 itself, a member: spec/history.md §2)
         d.purge_author = 3;
     }
     let junk = vec![
@@ -304,7 +304,7 @@ fn hostile_addenda_and_snapshots_judge_alike_without_panicking() {
     for id in 9..=11 {
         assert_eq!(p.content(&WriteId(cid(id), 0)), Some(Content::Invalid), "{id}");
     }
-    // Y's request by author Z, off its chain, takes Z's delta by the `admin` class alone (spec/permissions.md §6)
+    // Y's request by author Z, off its chain, takes Z's delta by the `admin` class alone (spec/history.md §2)
     assert_eq!(p.purged(), BTreeSet::from([WriteId(cid(3), 0)]));
 }
 
@@ -341,7 +341,7 @@ fn request(on: u32, path: &[u32], names: Names, purge_by: PurgeBy) -> Part {
     p
 }
 
-// spec/permissions.md §6: a request is an edit; What it names: hostile requests judge
+// spec/history.md §2: a request is an edit; What it names: hostile requests judge
 // without panicking, read alike however they arrive, and take nothing they should not: by a
 // made-up commit, a made-up author, a made-up aspect, along a made-up path, a destruction by the
 // removed Z, a request naming its own commit; Y's (admin) by aspect takes Z's delta, by whatever
@@ -390,7 +390,7 @@ fn hostile_requests_judge_alike_without_panicking() {
     assert!(p.copies().is_empty() && p.purged_copies().is_empty());
 }
 
-// spec/permissions.md §6: k requests holding a right name one delta: judging it is a point
+// spec/history.md §2: k requests holding a right name one delta: judging it is a point
 // lookup per selector naming it and per holding its purge-by asks (the latest stamp of the
 // requests holding it), whatever k: k writers' requests by aspect, none holding the right over
 // its `admin` purge-by, cost the same at k = 200 and 2000 as at none, and k requests holding no

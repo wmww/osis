@@ -235,7 +235,7 @@ impl Engine {
         self.core.exists(tid)
     }
 
-    /// Whether `tid` was destroyed here (purged, expired or released, spec/commits.md §5 Destruction): it
+    /// Whether `tid` was destroyed here (purged, expired or released, spec/history.md §11 Destruction): it
     /// reads as absent, its kept record and creation included.
     pub fn destroyed(&self, tid: &Tid) -> bool {
         self.core.destroyed(tid)

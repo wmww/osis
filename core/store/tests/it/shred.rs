@@ -1,6 +1,6 @@
 //! Shredding: after a shredded drop, an attacker holding the device (every key the current root
 //! yields) and every byte ever written (freed pages, old versions) recovers nothing
-//! (spec/commits.md §5; spec/crypto.md, Deleted stays deleted).
+//! (spec/history.md §8; spec/crypto.md, Deleted stays deleted).
 
 use crate::common::*;
 use osis_base::{BlobId, CommitId};
@@ -71,7 +71,7 @@ fn shred_all(s: &mut Store, rng: &mut SeededRng) {
     commit(s, rng, |t| assert!(t.remove_local(b"local/1", Shred::Yes).unwrap()));
 }
 
-// spec/commits.md §5: dropping a body destroys every local copy so that later compromise recovers nothing; aspect units, catalog records, table pages and pending commits likewise.
+// spec/history.md §8: dropping a body destroys every local copy so that later compromise recovers nothing; aspect units, catalog records, table pages and pending commits likewise.
 #[test]
 fn shredded_content_is_unrecoverable() {
     let (dev, mut rng, mut s) = recorded();
@@ -115,7 +115,7 @@ fn sealed_keys_change_no_recovery() {
     assert!(!both(&mut s).iter().any(|(_, p)| contains(p, b"MARKER-sealed")));
 }
 
-// spec/commits.md §5: a whole-aspect purge drops the units: nothing of the aspect survives.
+// spec/history.md §8: a whole-aspect purge drops the units: nothing of the aspect survives.
 #[test]
 fn dropped_aspect_is_unrecoverable() {
     let (dev, mut rng, mut s) = recorded();
@@ -128,7 +128,7 @@ fn dropped_aspect_is_unrecoverable() {
     assert!(!plains.iter().any(|p| contains(p, b"element 77") || contains(p, b"live:")));
 }
 
-// spec/commits.md §5: a record written before page splits moved it to other slots is still
+// spec/history.md §8: a record written before page splits moved it to other slots is still
 // unrecoverable after its shredded removal (pages losing entries are rewritten shredded).
 #[test]
 fn shred_after_splits_and_merges() {
@@ -175,7 +175,7 @@ fn unshredded_overwrite_is_recoverable_until_a_later_shred() {
 
 // notes/local-store.md, Key tree: the same contract for a value above a quarter page (its own
 // unit): a later shred of the key reaches every earlier unshredded version, though each lived
-// in a unit of its own (spec/commits.md §5: dropping destroys every local copy).
+// in a unit of its own (spec/history.md §8: dropping destroys every local copy).
 #[test]
 fn unshredded_large_overwrite_is_unrecoverable_after_a_later_shred() {
     let (dev, mut rng, mut s) = recorded();

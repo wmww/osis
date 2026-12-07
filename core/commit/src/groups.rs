@@ -1,5 +1,5 @@
 //! Prefix inputs of a commit blob (its expiry, spec/wire.md §5), the
-//! purge rewrite and the whole-commit size check (spec/commits.md §5; spec/sync-judgement.md §1).
+//! purge rewrite and the whole-commit size check (spec/history.md §8; spec/sync-judgement.md §1).
 
 use crate::blob::{CommitBlob, Section, part_len};
 use crate::header::Header;

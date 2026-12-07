@@ -162,7 +162,7 @@ fn watch_thing_all_aspects() {
     assert_eq!(all.iter().filter(|r| !r.1).cloned().collect::<Vec<_>>(), vec![("t:b.0".to_string(), false, Ok(Some(Value::Int(2))))]);
 }
 
-// spec/commits.md §6, notes/api.md Watching: an expiry changes a value without a commit;
+// spec/history.md §9, notes/api.md Watching: an expiry changes a value without a commit;
 // watches see it as Origin::Derived.
 #[test]
 fn derived_change_on_expiry() {
@@ -626,7 +626,7 @@ fn path_listeners_one_write_one_call_n_reads() {
     assert!(large <= small + 1, "a path read loads its pages only: {small} -> {large}");
 }
 
-// notes/listener-design.md (step 5), spec/commits.md §5, §6: an expiry and a purge change a value
+// notes/listener-design.md (step 5), spec/history.md §3, spec/history.md §9: an expiry and a purge change a value
 // with no new write to it: each calls the listener at the path it changed, and not the one beside
 // it.
 #[test]

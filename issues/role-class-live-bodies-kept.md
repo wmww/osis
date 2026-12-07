@@ -1,9 +1,9 @@
 # Live role-class bodies are kept for good: rotations grow every holder's store
-> Summary: spec/commits.md §5 Kept while live keeps a live role-class delta for good, so each rotation's `secrets.0` boxes and history box stay as bodies at every holder, beside the state (and a snapshot) that carries them too. Replaced role-class bodies are compacted (keysets, removed holders' boxes); live ones never are, so storage grows per rotation, not with current state.
+> Summary: spec/history.md §3 Kept while live keeps a live role-class delta for good, so each rotation's `secrets.0` boxes and history box stay as bodies at every holder, beside the state (and a snapshot) that carries them too. Replaced role-class bodies are compacted (keysets, removed holders' boxes); live ones never are, so storage grows per rotation, not with current state.
 > Priority: normal
 > Tags: retention, engine, keys, spec
 
-Property: storage follows current state (notes/principles.md, storage attributable; notes/test-scale.md Scale), and every drop but expiry and purge is a cover (spec/commits.md §5).
+Property: storage follows current state (notes/principles.md, storage attributable; notes/test-scale.md Scale), and every drop but expiry and purge is a cover (spec/history.md §1).
 
 Measured: 30 rotations of every role of a thing with two holders leave about 30 more `secrets.0` bodies at the admin and the reader (`keys.0` stays flat: `growth::rotations_keep_keysets_flat`). The state grows too (history boxes), a separate matter (the history boxes row of the growth census, notes/growth.md); the bodies double it.
 

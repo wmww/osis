@@ -3,7 +3,7 @@
 
 **Model shape**
 - One node's view, no network: no sync scope (every thing counts as synced), units, peers, must-hold, lasting headers, header-only blobs or logging. Delete keys only as spec/commits.md §4): a key is an identity, a step's signature is taken as verifying (no forged step), and a part listing no key is not checked. The covering snapshot a writer owes is reported (`Outcome::owed`) and written only by the caller (`cover`); nothing fetches a body again, the caller does from what `Outcome::uncovered` and `Fate::NeverReceived` name.
-- A body is one part (one delta): each drops alone (spec/commits.md §5), so the blob holding a commit's deltas is not modelled.
+- A body is one part (one delta): each drops alone (spec/history.md §1), so the blob holding a commit's deltas is not modelled.
 - `history()` is the set of replaced writes of kept bodies (stamp and carrying commit), not an API shape; what it shows for a write replaced several times, or exposes of a snapshot's copies, is not modeled.
 - A local drop as covered needs no right of the node's own (the snapshot's commit holds it): the spec's "the node itself holds it now" binds compaction's deletion at peers, not modeled.
 - A leftover holding no value of its own is terminal (AMBIGUITIES.md 9): a purge's fall makes its body never received, a lost read access (Keep copies) is not modeled.
@@ -25,11 +25,11 @@
 **CRDT** (values are crdt-model's: what it leaves out is left out here too)
 - Snapshots are honest: their copies equal the deltas' (a differing copy joins by the copy order, spec/permissions.md §5.2, spec/crdt.md §4.1; never generated here).
 - A snapshot body is taken whole into the state: un-merge removes invalid deltas' own writes from content bodies only (spec/crdt.md §4.6).
-- Undo (`undo::undo`): each aspect written to read as without the undone commit (its writes gone from every body), on the generator's aspects; no check that the inverse restores only kept content (spec/commits.md §7), no creation undo (`undo::undo` refuses a creation), ephemeral undo or redo beyond an undo of the undo; an undo commit is one commit (the generator undoes one-part commits, so one expiry).
-- No ephemeral data, no bad-input rules. Signals: a signal part keeping no history or in a snapshot is bad input (spec/commits.md §2), never generated; nor is one holding anything but one root register write (its writer refuses it); the generator never undoes a signal write (it undoes one-part commits, and a signal's has nothing to write back, spec/commits.md §7).
+- Undo (`undo::undo`): each aspect written to read as without the undone commit (its writes gone from every body), on the generator's aspects; no check that the inverse restores only kept content (spec/history.md §14), no creation undo (`undo::undo` refuses a creation), ephemeral undo or redo beyond an undo of the undo; an undo commit is one commit (the generator undoes one-part commits, so one expiry).
+- No ephemeral data, no bad-input rules. Signals: a signal part keeping no history or in a snapshot is bad input (spec/commits.md §2), never generated; nor is one holding anything but one root register write (its writer refuses it); the generator never undoes a signal write (it undoes one-part commits, and a signal's has nothing to write back, spec/history.md §14).
 
 **Signal edits** (`edits::listing`, notes/signal-edits-design.md)
-- A node's own invalid parts are not in the listing (spec/commits.md §7: marked, read as themselves), so the fold reads only valid parts and is alike at every node.
+- A node's own invalid parts are not in the listing (spec/history.md §14: marked, read as themselves), so the fold reads only valid parts and is alike at every node.
 - A part listed needs its body held or a purge. A header-only original is not distinguished from one not held.
 - A purged part's listing is counted from the request `Outcome::purged` names (the lowest ID of those that do).
 - `final` and an edit's expiry bound (writer defaults, AMBIGUITIES.md 67): not modeled.

@@ -1,4 +1,4 @@
-//! When bodies leave history, as events (spec/commits.md §5 The setting; notes/engine-retention-history.md
+//! When bodies leave history, as events (spec/history.md §3 The setting; notes/engine-retention-history.md
 //! Leaving history). Bodies of one aspect of a thing leave in the order they were replaced, so each such
 //! aspect keeps the bodies in replaced order, a cursor (every place at or before it is out of
 //! history) and one timer, at the leaving of the first place past the cursor
@@ -15,7 +15,7 @@
 //!
 //! What leaving does: a value part is told to commit listeners (`listing`) and marked for
 //! sync (its keep bound passed); a fire's body drops. A purge
-//! request's header keeps its commit's parts to its purge floor (spec/commits.md §5 Purge), a time
+//! request's header keeps its commit's parts to its purge floor (spec/history.md §8 Purge), a time
 //! no setting moves, as an expiry: a per-part `T_KEPT` timer, armed at the floor when a value part
 //! arrives (`on_parts`), and for a fire the walk reaches before it (as a purged fire's listing end,
 //! `edits::settle`).
@@ -42,7 +42,7 @@ fn row_key(tid: &Tid, ak: &Ak, p: &Place) -> Vec<u8> {
 }
 
 /// When a body of `k` replaced at `ts` leaves history (wall ms): the first time at or after its
-/// replacement at which the current setting does not keep it (spec/commits.md §5 The setting), so
+/// replacement at which the current setting does not keep it (spec/history.md §3 The setting), so
 /// places leave in replaced order whatever the clock. `leaves_at` reads one replaced under no
 /// history as out at once (0), also when replaced ahead of the clock; here it leaves at its
 /// replacement, which only tells it late, never early. A body under the setting's floor (out when

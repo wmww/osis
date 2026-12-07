@@ -82,7 +82,7 @@ fn a_blob_under_another_expiry_is_refused() {
 // noted as. Opening it again (a peer relaying it under another unit, where nothing in its
 // bytes says copy) leaves it the body, so the node logs no fresh encryption of it each time.
 // The header-only body: the minting of D's mint admin X, a local thing of peer 0, which travels
-// with X's record under D's unit (spec/commits.md §5, A thing's mintings travel with its
+// with X's record under D's unit (spec/history.md §11, A thing's mintings travel with its
 // record).
 #[test]
 fn a_header_alone_holds_a_header_only_body_of_either_kind() {
@@ -314,7 +314,7 @@ fn a_strip_names_its_live_parts_and_covers() {
 }
 
 
-// spec/sync-judgement.md §2 (Per blob: a strip), spec/commits.md §5 (Covered): a part dropped as
+// spec/sync-judgement.md §2 (Per blob: a strip), spec/history.md §5 (Covered): a part dropped as
 // covered strips only under purge on replace; kept history keeps its blob, from which a reader
 // keeping history fetches the replaced version. V's first write, replaced and covered by a
 // snapshot, dropped (node-sync's compaction): its blob keeps it. Failed when a covered part

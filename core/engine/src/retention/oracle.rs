@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 pub(crate) fn covered(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<Option<bool>> {
     let (Some(sai), Some(cai)) = (super::aspect_index(tx.core, s, tid, ak), super::aspect_index(tx.core, c, tid, ak)) else { return Ok(None) };
     // a cover lasts as long as what it covers: an expiring snapshot only a body ending no later
-    // (spec/commits.md §5 Covered)
+    // (spec/history.md §5 Covered)
     let ends = |x: &CommitId| tx.core.ix.commits.get(x).and_then(|m| m.header.expires);
     if !crate::apply::copies::snapshot_valid(tx.core, s, tid, ak) || ends(s).is_some_and(|t| ends(c).is_none_or(|e| e > t)) {
         return Ok(Some(false));

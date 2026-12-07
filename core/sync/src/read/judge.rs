@@ -118,7 +118,7 @@ pub(crate) struct Judged {
     pub grounds: Grounds,
 }
 
-/// The verdicts a delete at a peer or a promotion rests on (spec/commits.md §4 Provisional): the
+/// The verdicts a delete at a peer or a promotion rests on (spec/commits.md §4 Acts on a verdict): the
 /// body's must-not-hold, validity and coverage, which of its entries known here strip, and which
 /// of its deposits the promotion rule passes. Such an act waits for a complete pass of S begun
 /// after they last moved. Nothing else is in it: an input turning none of them (a later snapshot
@@ -177,7 +177,7 @@ pub(crate) struct Mine<'a> {
 }
 
 /// A header-only copy of a minting under S whose closure lacks its thing, by its place among the
-/// thing's held mintings (spec/commits.md §5 A thing's mintings travel with its record).
+/// thing's held mintings (spec/history.md §11 A thing's mintings travel with its record).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Mint {
     /// The witness, with no entry under S holding another minting of its standing: logged.
@@ -241,7 +241,7 @@ impl Mine<'_> {
 }
 
 /// The pass place a complete pass of S must begin after for an act resting on body `c`'s
-/// verdicts at S to be taken (spec/commits.md §4 Provisional: a verdict on partial evidence may
+/// verdicts at S to be taken (spec/commits.md §4 Acts on a verdict: a verdict on partial evidence may
 /// turn once the rest arrives; a pass of S begun after its grounds last moved brings what S's
 /// sources held of them): the later of its bodies and its grounds moving.
 fn verdict_since(mine: &Mine, s: &Unit, c: &BodyId) -> u64 {
@@ -531,7 +531,7 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
         _ => false,
     };
     // judged invalid here, the body leaves the own store with no tombstone, so the node is no
-    // refetch source of it and its commit becomes forgettable (spec/commits.md §5 Forgetting);
+    // refetch source of it and its commit becomes forgettable (spec/history.md §12 Forgetting);
     // valid again, it counts missing and is fetched where shown, or pulled when a holder logs it
     // again (the author keeps its own and logs it once valid: invariant, every honest holder
     // judging it invalid drops its entry only while every holder judging it valid keeps it)
@@ -845,14 +845,14 @@ fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full
         Verdict::MustNot(Why::Expired) => return Ok(()),
         Verdict::MustNot(_) => true,
         // a carrier it lacks counts as held at a full source: it takes it with the delete
-        // and it waits `MAX_DRIFT` past its keep-at-least bound (spec/commits.md §5 Keep at
+        // and it waits `MAX_DRIFT` past its keep-at-least bound (spec/history.md §4 Keep at
         // least: every node's clock agrees it left history)
         _ => match f {
             Some(f) => covered_dropped(g, s, c, verdict, f, |g, x| Ok(full || !g.seen(&src.at, s, &BodyId::unit(*x))?.present.is_empty()))? && mine.reached(f.body.peer_delete_from),
             None => false,
         },
     };
-    // a body judged invalid is never deleted at a peer (spec/permissions.md §6)
+    // a body judged invalid is never deleted at a peer (spec/history.md §2)
     if f.is_some_and(|f| f.body.invalid || f.body.dropped == Some(osis_engine::engine::DropFor::Invalid)) {
         return Ok(());
     }
@@ -933,7 +933,7 @@ fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full
         }
         out
     };
-    // invariant (spec/commits.md §4 Provisional): a delete resting on a verdict goes only once a
+    // invariant (spec/commits.md §4 Acts on a verdict): a delete resting on a verdict goes only once a
     // complete pass of S begun after the verdict last turned has ended, so no evidence
     // S's sources held when it was formed can still turn it
     let mut blobs = blobs;
@@ -1030,7 +1030,7 @@ fn at_source(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, fu
     Ok(())
 }
 
-/// What a held commit calls for in the engine (spec/commits.md §5 Covered, Forgetting).
+/// What a held commit calls for in the engine (spec/history.md §5 Covered, Forgetting).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Local {
     /// Not held: no longer followed.
@@ -1044,8 +1044,8 @@ pub(crate) enum Local {
     Forget,
 }
 
-/// What held commit `c` calls for in the engine: its parts covered now drop (spec/commits.md §5
-/// Covered, Own replaces; spec/sync-compaction.md §1), and it is forgotten (spec/commits.md §5 Forgetting) once
+/// What held commit `c` calls for in the engine: its parts covered now drop (spec/history.md §5
+/// Covered, Own replaces; spec/sync-compaction.md §1), and it is forgotten (spec/history.md §12 Forgetting) once
 /// the engine would forget it (`Ground::forgettable`) and no entry of a blob of it is known here
 /// under `at`, the bodies of it its units carry (dropped parts included: `Ground::bodies`), or
 /// any other body an entry or tombstone of one is held as (`Ground::known_under`: a body whose

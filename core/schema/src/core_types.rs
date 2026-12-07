@@ -47,13 +47,13 @@ pub fn engine_written(ak: &str) -> bool {
 }
 
 /// Whether `ak` is a thing's content: what a delete removes and a read of the thing counts: no
-/// creation record, no role-class aspects, no retention rule (spec/commits.md §5) and no addenda.
+/// creation record, no role-class aspects, no retention rule (spec/history.md §2) and no addenda.
 pub fn is_content(ak: &str) -> bool {
     !is_role_class(ak) && !is_addenda(ak) && ak != "created.0" && ak != "retention^.0"
 }
 
 /// Whether `has_content` reads `ak`: content, but `purge.0`, which only places a purge request
-/// (spec/commits.md §5 Purge).
+/// (spec/history.md §8 Purge).
 pub fn counts_as_content(ak: &str) -> bool {
     is_content(ak) && ak != "purge.0"
 }
@@ -270,7 +270,7 @@ codec_struct! {
     /// promised), the expiry a writer gives its writes there as a duration from the write (none:
     /// no expiry), `final`: a writer refuses to replace a fire there, and `purge_before`: a body
     /// holding a dead write whose `ts` is before this one is under purge on replace, whatever
-    /// `history` says (spec/commits.md §5 One way).
+    /// `history` says (spec/history.md §3 Floor).
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct RetentionEntry { 0 history: Option<crate::History>, 1 expires: Option<u64>, 2 r#final: bool, 3 purge_before: Option<Ts> }
 }
@@ -300,7 +300,7 @@ impl RetentionSetting {
         BTreeMap::from([(ak, RetentionEntry { history: Some(history), ..RetentionEntry::default() })]).into()
     }
 
-    /// The entry governing `ak`: its own, else the default (spec/commits.md §5 The setting).
+    /// The entry governing `ak`: its own, else the default (spec/history.md §3 The setting).
     pub fn entry(&self, ak: &Ak) -> Option<&RetentionEntry> {
         self.rules.get(ak).or(self.default.as_ref())
     }
@@ -318,7 +318,7 @@ impl FromIterator<(Ak, RetentionEntry)> for RetentionSetting {
     }
 }
 
-/// What `retention^.0` value `v` sets (spec/commits.md §5): `None` (no setting) if it does not
+/// What `retention^.0` value `v` sets (spec/history.md §3): `None` (no setting) if it does not
 /// read as the type (a key that is no AK among them) or is over the bounds.
 pub fn retention_setting(v: &Value) -> Option<RetentionSetting> {
     RetentionSetting::from_value(v).ok().filter(setting_fits)
@@ -365,9 +365,9 @@ pub const DIAL_ON: Aspect<BTreeSet<Weak>> = Aspect::new("dial_on^.0", &CORE);
 pub const CAPS: Aspect<BTreeMap<Weak, Caps>> = Aspect::new("caps^.0", &CORE);
 /// `clients^.0`: by client's thing, a strong (the node root holds each client's thing).
 pub const CLIENTS: Aspect<BTreeMap<Weak, Client>> = Aspect::new("clients^.0", &CORE);
-/// `retention^.0`: what the thing keeps of replaced content (spec/commits.md §5); fixed retention.
+/// `retention^.0`: what the thing keeps of replaced content (spec/history.md §3); fixed retention.
 pub const RETENTION: Aspect<RetentionSetting> = Aspect::new("retention^.0", &CORE);
-/// `purge.0`: the delta of a purge request naming no aspect to reset; fixed retention (spec/commits.md §5).
+/// `purge.0`: the delta of a purge request naming no aspect to reset; fixed retention (spec/history.md §8, §2).
 pub const PURGE: Aspect<Time> = Aspect::new("purge.0", &CORE);
 pub const NAME: Aspect<String> = Aspect::new("name.0", &CORE);
 pub const BODY: Aspect<String> = Aspect::new("body.0", &CORE);

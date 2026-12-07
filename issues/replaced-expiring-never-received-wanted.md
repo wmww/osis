@@ -1,5 +1,5 @@
 # A replaced expiring delta never received is wanted until it expires
-> Summary: under purge on replace, a node that gets an expiring delta's header after every holder dropped its body (replaced and covered) counts it never received and wants it until its expiry: no snapshot's tables reach an expiring delta (`snapshot::covered_join`, spec/commits.md §5 Covered), so it is never covered as never received.
+> Summary: under purge on replace, a node that gets an expiring delta's header after every holder dropped its body (replaced and covered) counts it never received and wants it until its expiry: no snapshot's tables reach an expiring delta (`snapshot::covered_join`, spec/history.md §5 Covered), so it is never covered as never received.
 > Priority: low
 > Tags: engine, sync
 

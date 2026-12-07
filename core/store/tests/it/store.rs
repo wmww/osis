@@ -81,7 +81,7 @@ fn pending_commits() {
     assert_eq!(t.pending(None, 100).unwrap().len(), 9);
 }
 
-// spec/commits.md §5: dropping destroys every local copy; notes/local-store.md, Units: the
+// spec/history.md §8: dropping destroys every local copy; notes/local-store.md, Units: the
 // shredded drops of one transaction rewrite their pages under one key-tree rotation.
 #[test]
 fn shredded_drops_rotate_once() {

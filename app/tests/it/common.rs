@@ -56,7 +56,7 @@ pub fn sync(a: &Osis, b: &Osis) {
 /// `from`'s contact (`from` grants it read on its profile by the keys `to` shows, as redeeming a
 /// contact link would, and `to` holds the profile): each then holds the other's current keys, so
 /// a grant either way seals to them, and what judges `from`'s writes stays at `to`
-/// (spec/commits.md §5 What a held thing needs).
+/// (spec/history.md §12 What a held thing needs).
 pub fn deliver(from: &Osis, to: &Osis) {
     let account = |d: &Osis| osis_account::Account::of(d).unwrap().unwrap();
     let (root, who) = (account(to), account(from));

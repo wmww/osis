@@ -1,4 +1,4 @@
-//! Destroying a thing (spec/commits.md §5 Destruction): purging or expiring its creation. A thing
+//! Destroying a thing (spec/history.md §11 Destruction): purging or expiring its creation. A thing
 //! exists while a creation of it is held live; once every held creation of it is gone the
 //! thing goes in the transaction that made it so: its parts as bodies dropped (node-sync then
 //! deletes them at peers by the dropped-body path), its states and per-aspect rows, but what
@@ -7,7 +7,7 @@
 //! that passed through it stands as its held grant writes say. What stays is
 //! held by the ordinary rules, never its own: while the thing is in the node closure or a held thing
 //! needs it (`retention::needed`), released whole as any thing; the requests are commits carrying a
-//! purge request, kept as any (spec/commits.md §5 Forgetting, lasting). So a minting arriving later
+//! purge request, kept as any (spec/history.md §12 Forgetting, lasting). So a minting arriving later
 //! falls under a held request as any named delta does. What a thing relying on it needs travels
 //! with that thing: its holders place the record and frozen history under its units
 //! (`Engine::destroyed_upstream`). `Core::exists` says the thing is gone all the same. A later write
@@ -35,13 +35,13 @@ pub(crate) fn judges_destruction(ak: &str) -> bool {
 
 /// Aspects a destroyed thing keeps whatever their stamp: its mintings, and its grant writes (the
 /// walk's input, taken whatever their stamp, `thing_wait`): its destruction's right is judged as
-/// any request's, by every held grant write (spec/commits.md §5 Destruction), so a removal stamped
+/// any request's, by every held grant write (spec/history.md §11 Destruction), so a removal stamped
 /// after it reads the same in every arrival order.
 pub(crate) fn kept_whole(ak: &str) -> bool {
     ak == CREATED || crate::apply::validity::grant_ak(ak)
 }
 
-/// When a held minting is destroyed (spec/commits.md §5 Destruction): at its expiry `At(T, None)`,
+/// When a held minting is destroyed (spec/history.md §11 Destruction): at its expiry `At(T, None)`,
 /// after a request `At(wall_ms(ts), Some(point))`, or `Never`, whichever comes first. In this order
 /// a part written after a later end is written after every earlier one: an expiry at `T` is
 /// reached by every `ts` past a request stamped before `T`, a request stamped at or after `T` only
@@ -64,7 +64,7 @@ impl End {
     }
 }
 
-/// A held minting's standing (spec/commits.md §5, A thing's mintings travel with its record):
+/// A held minting's standing (spec/history.md §11, A thing's mintings travel with its record):
 /// live ones after every gone one, then by end. A thing is destroyed when its highest
 /// held standing is gone, and then at that end, so the highest minting is its witness: it
 /// alone judges the thing as all of them do.
@@ -75,7 +75,7 @@ pub struct Standing {
 }
 
 /// A held minting of a thing: its commit and its standing. Every minting carries the thing's
-/// record, so its expiry, and is purgeable by admins alone (spec/commits.md §5 Destruction): a
+/// record, so its expiry, and is purgeable by admins alone (spec/history.md §11 Destruction): a
 /// node holds its mintings at one standing, but for the transaction one arrives in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Minting {
@@ -83,7 +83,7 @@ pub struct Minting {
     pub standing: Standing,
 }
 
-/// `t`'s destruction (spec/commits.md §5 Destruction): the end of its witness, the point by which
+/// `t`'s destruction (spec/history.md §11 Destruction): the end of its witness, the point by which
 /// every minting of it is dropped.
 pub(crate) struct Destruction(End);
 
@@ -160,7 +160,7 @@ pub fn highest(ms: &[Minting]) -> Option<Minting> {
     ms.iter().copied().max_by(|a, b| a.standing.cmp(&b.standing).then(b.commit.cmp(&a.commit)))
 }
 
-/// The held requests standing over a minting of `t` (spec/commits.md §5 Destruction): with its
+/// The held requests standing over a minting of `t` (spec/history.md §11 Destruction): with its
 /// witness, what tells another node `t` was destroyed, a node holding an earlier witness too. Only
 /// a right holder makes one: an admin.
 pub(crate) fn destroying_requests(core: &Core, t: &Tid) -> BTreeSet<CommitId> {
@@ -236,7 +236,7 @@ fn unnamed(core: &mut Core) {
     }
 }
 
-/// `t`'s destruction fell: the parts it dropped are fetched again (spec/commits.md §5 Destruction).
+/// `t`'s destruction fell: the parts it dropped are fetched again (spec/history.md §11 Destruction).
 fn reopen_fallen(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
     // a dropped keys.0 part's keysets left with it
     if reopen_destroyed(tx, t)? {
@@ -304,7 +304,7 @@ fn destroy_thing(tx: &mut Tx<'_>, t: &Tid, changed: &mut BTreeSet<(Tid, Ak)>) ->
         for p in [records::FORGOTTEN, records::RESNAPSHOTS_OWED] {
             tx.txn.remove_local(&records::aspect_key(p, t, ak), Shred::Yes)?;
         }
-        // as a node that never held it (spec/commits.md §5 Forgetting); no write on it is owed
+        // as a node that never held it (spec/history.md §12 Forgetting); no write on it is owed
         super::names::forget_aspect(tx, t, ak)?;
         tx.core.ix.forgotten.remove(&k);
         tx.core.ix.resnapshots_owed.remove(t, ak);

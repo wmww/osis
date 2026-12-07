@@ -524,13 +524,13 @@ pub struct CommitSecrets<'c> {
 /// header lists a valid part there not received yet (a record that came as a certificate with its
 /// creating commit as a header only), and no complete pass of `t`'s units begun after this
 /// node started waiting ended without it (`sync::setting`). What it writes is written under the
-/// setting (expiry, a fire's keep, a removal's `retain`, spec/commits.md §5 The setting, Waiting
+/// setting (expiry, a fire's keep, a removal's `retain`, spec/history.md §3 The setting, Waiting
 /// for it), so it waits for it rather than judge the setting absent, until such a pass.
 pub(crate) fn awaits_setting(core: &Core, t: &Tid) -> bool {
     crate::sync::setting::waiting(core, t) && crate::apply::validity::settings(core, t).is_empty()
 }
 
-/// `role` on `t` as this node can use it now (spec/commits.md §5 The setting): a write or admin
+/// `role` on `t` as this node can use it now (spec/history.md §3 The setting): a write or admin
 /// role counts as read while this node waits for `t`'s setting ([`awaits_setting`]), as it
 /// writes nothing on `t` before. The one rule for every local call
 /// that needs a role (a content write, a grant, a removal, a link, `Osis::role_on`), so each

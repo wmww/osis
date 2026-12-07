@@ -116,11 +116,11 @@ pub enum Kind {
     /// `removal` names a part of the removal's commit: an addendum is keyed by commit ID
     /// (spec/permissions.md §5.2 Addenda), so it answers every cut that commit makes.
     Addendum { removal: Id, list: Set },
-    /// A purge request (spec/commits.md §5 Purge; spec/permissions.md §6): it names
+    /// A purge request (spec/history.md §8 Purge; spec/history.md §2): it names
     /// deltas on its thing (`Names`) and drops each it holds a right over (`purges`). Content-class,
     /// judged as a content write along its path.
     Purge { names: Names },
-    /// A compaction snapshot of its thing (spec/commits.md §5 Covered), carrying the content
+    /// A compaction snapshot of its thing (spec/history.md §5 Covered), carrying the content
     /// commits on it that showed at its writer. Content-class, judged as a content write along its
     /// path. A list or addendum naming it names what it carries (an own cover).
     Cover { carries: Set },
@@ -138,12 +138,12 @@ pub enum Names {
     Aspect,
     /// `[tid, ak, ts, source]`: one delta, stamped before it.
     Commit(Id),
-    /// `[tid, created.0]`: the thing's creation (spec/commits.md §5 Destruction): every delta on it,
+    /// `[tid, created.0]`: the thing's creation (spec/history.md §11 Destruction): every delta on it,
     /// whatever its `ts`, by the `admin` right alone.
     Destroy,
 }
 
-/// Who may purge a delta (spec/commits.md §5 Who and how long), fixed when it is written.
+/// Who may purge a delta (spec/history.md §2), fixed when it is written.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PurgeBy {
     Admin,
@@ -375,18 +375,18 @@ pub struct Rules {
     pub refuse_shapes: bool,
     /// How a write putting an end on a standing admin grant (or shortening its end) is judged.
     pub until: Until,
-    /// Purge rights by class (spec/permissions.md §6, *taken*): a request holds, over each
+    /// Purge rights by class (spec/history.md §2, *taken*): a request holds, over each
     /// delta it names, each member of the delta's purge-by set it holds: `admin` where it is valid
     /// as a delta needing admin along its path, `writer` as one needing write, `author` as one
     /// needing write whose chain holds the delta's purge author; every selector (`Names`) read.
     /// False (`fixed`): the `author` class alone, by author alone, purge-by unread.
     pub purge_classes: bool,
-    /// A request reaches the writes a valid cover shows of a commit the node does not hold (spec/commits.md
-    /// §5 Purge, Without the header: judged by the facts the cover states, here the
+    /// A request reaches the writes a valid cover shows of a commit the node does not hold (spec/history.md
+    /// §8 Purge, Without the header: judged by the facts the cover states, here the
     /// commit's own). False (`fixed`): held deltas alone.
     pub purge_copies: bool,
     /// OPEN-proposed: an addendum vouches for a purge request as for content, by a writer holding
-    /// the role the class needs (admin for `admin`). False (*taken*, spec/permissions.md §6 today):
+    /// the role the class needs (admin for `admin`). False (*taken*, spec/history.md §2 today):
     /// no addendum vouches for one.
     pub purge_addenda: bool,
     /// Variant (`-purge-at-key`, "gone means gone"): a request holds a role iff its path gives it
@@ -548,7 +548,7 @@ impl Rules {
         }
     }
     /// `fixed` with the purge readings the draft takes (spec/permissions.md §5.2 Own
-    /// cover, §6; notes/purge-model.md): rights by class, requests reaching copies, own covers
+    /// cover, spec/history.md §2; notes/purge-model.md): rights by class, requests reaching copies, own covers
     /// standing with their removal. Off in `fixed` while the walk (osis-perm `paths`) owes them.
     pub fn purging() -> Rules {
         Rules { purge_classes: true, purge_copies: true, own_cover: true, ..Rules::fixed() }
@@ -1731,7 +1731,7 @@ fn content(w: &World, rules: &Rules, v: &View, p: &Pass) -> (Set, Set) {
             }
             let cuts: Vec<&Low> = p.lows.iter().filter(|l| l.explicit && hops.contains(&l.grant) && l.before >= r && l.after < r).collect();
             // a cut is answered by its own list, or by a valid addendum against it whose path gives
-            // the role the delta needs (an addendum vouches for no purge request: spec/permissions.md §6)
+            // the role the delta needs (an addendum vouches for no purge request: spec/history.md §2)
             let answers = |l: &Low| {
                 listed(w, v, l.id, i)
                     || valid.iter().any(|&a| match &w.commits[a].kind {
@@ -1767,7 +1767,7 @@ fn content(w: &World, rules: &Rules, v: &View, p: &Pass) -> (Set, Set) {
     }
 }
 
-/// The content a valid purge request holds a right over (spec/permissions.md §6). Under
+/// The content a valid purge request holds a right over (spec/history.md §2). Under
 /// `purge_classes` each named delta is judged alone, by the members of its purge-by set the request
 /// holds (`holds`); else by the `author` class alone (a request by author P, valid, holds the right
 /// over the earlier deltas on its thing whose purge author is exactly P, P on its chain). Under
@@ -1805,7 +1805,7 @@ fn purges(w: &World, rules: &Rules, v: &View, p: &Pass, valid: &Set, copied: &Se
     out
 }
 
-/// The roles a content-class part holds as a purge request (spec/permissions.md §6 Holding a
+/// The roles a content-class part holds as a purge request (spec/history.md §2 Holding a
 /// role), each judged at its key along its path (`holds`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Right {
@@ -1814,7 +1814,7 @@ pub struct Right {
 }
 
 impl Right {
-    /// Whether part `q`, holding these roles, holds a right over delta `d` (spec/permissions.md §6
+    /// Whether part `q`, holding these roles, holds a right over delta `d` (spec/history.md §2
     /// The right): `admin` over any; `write` over one purgeable by `writer`, or by
     /// `author_or_admin` where `q`'s chain holds `d`'s purge author.
     pub fn over(self, w: &World, rules: &Rules, q: Id, d: Id) -> bool {
@@ -1830,7 +1830,7 @@ impl Right {
 }
 
 /// `Right` of part `q`: a destruction holds the `admin` right alone (`created.0` is purgeable by
-/// admin), where the walk applies it as a closing part (spec/permissions.md §6 Destruction).
+/// admin), where the walk applies it as a closing part (spec/history.md §11 Destruction).
 fn right_of(w: &World, rules: &Rules, v: &View, p: &Pass, valid: &Set, q: Id) -> Right {
     if w.closes(q).is_some() {
         return Right { admin: p.applied.contains(&q), write: false };
@@ -1838,8 +1838,8 @@ fn right_of(w: &World, rules: &Rules, v: &View, p: &Pass, valid: &Set, q: Id) ->
     Right { admin: holds(w, rules, v, p, valid, q, Role::Admin), write: holds(w, rules, v, p, valid, q, Role::Write) }
 }
 
-/// Whether request `q` holds role `r` on its thing (spec/permissions.md §6: exactly when a
-/// delta of it needing `r`, along its path, at its key would be valid, §5.2): it stands
+/// Whether request `q` holds role `r` on its thing (spec/history.md §2: exactly when a
+/// delta of it needing `r`, along its path, at its key would be valid, spec/permissions.md §5.2): it stands
 /// against each cut of its path below `r` (`stands`), a cut answered by its list or by a valid
 /// addendum by a holder of `r` against it (`purge_addenda`), or the path is re-granted for `r`.
 /// Under `purge_at_key` the first clause's role alone.

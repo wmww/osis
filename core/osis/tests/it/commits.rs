@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
-//! Commit listings' relations and filters, undo, redo, revert (notes/api.md Commits; spec/commits.md
-//! §7, spec/crdt.md §4.6).
+//! Commit listings' relations and filters, undo, redo, revert (notes/api.md Commits; spec/history.md
+//! §14, spec/crdt.md §4.6).
 
 use osis::internals::CommitRaw as _;
 use osis::internals::Internals as _;
@@ -8,9 +8,9 @@ use crate::common;
 use common::*;
 use osis::{CommitQuery, NotUndoableReason, Error, MemStore, Osis, Scope, Value};
 
-// spec/commits.md §7, notes/api.md Commits: undo and redo walk the handle's author's own commits in
+// spec/history.md §14, notes/api.md Commits: undo and redo walk the handle's author's own commits in
 // scope; redo is an undo of the undo; a new undo after a redo undoes the redone change. A
-// register edited twice undoes twice (spec/commits.md §7: each undo restores the read before its
+// register edited twice undoes twice (spec/history.md §14: each undo restores the read before its
 // commit), then redoes twice.
 #[test]
 fn undo_redo_cycle() {
@@ -82,7 +82,7 @@ fn new_commit_clears_redo() {
     assert_eq!(db.at(t, kept(&db, &b)).get().unwrap(), Some(Value::Int(1)));
 }
 
-// spec/commits.md §7: when the newest commit's body was dropped (as covered by a snapshot), undo
+// spec/history.md §14: when the newest commit's body was dropped (as covered by a snapshot), undo
 // is refused and never undoes an older change instead.
 #[test]
 fn undo_blocked_by_dropped_body() {
@@ -98,7 +98,7 @@ fn undo_blocked_by_dropped_body() {
         e.drop_body(&newest, &t, &b)
     })
     .unwrap();
-    // `newest`, dropped as covered, is forgotten once no entry of it is known (spec/commits.md §5
+    // `newest`, dropped as covered, is forgotten once no entry of it is known (spec/history.md §12
     // Forgetting): undo is refused for it or for the snapshot standing for it, never undoes `a`
     let r = db.undo(&Scope::Thing(t));
     assert!(matches!(r, Err(Error::NotUndoable { reason: NotUndoableReason::NotKept, .. })), "{r:?}");
@@ -117,7 +117,7 @@ fn field(id: u64) -> osis::Step {
     osis::Step::Field(id)
 }
 
-// spec/commits.md §7 (read as it did just before that commit): undoing the first write into a spot that did not
+// spec/history.md §14 (read as it did just before that commit): undoing the first write into a spot that did not
 // exist (a struct field's set, a set in an enum payload, a list) makes it absent again, so the
 // read equals the read before; another's write into it already held when undoing stays.
 #[test]
@@ -128,7 +128,7 @@ fn exact_undo() {
     }
     let doc = ak("x:doc.0");
     // kept history: undo writes back what the undone write replaced, which no compaction may drop
-    // first (spec/commits.md §7)
+    // first (spec/history.md §14)
     let t = a
         .commit_with(|w| {
             let t = w.create_held()?;
@@ -209,7 +209,7 @@ fn one_moment_many_commits_lose_none_api_commits() {
     assert_eq!(seen, made.iter().map(|m| m.stamp.id).collect::<Vec<_>>());
 }
 
-// spec/commits.md §7 (Listed parts), notes/api.md Commits: a purged part is listed while it would
+// spec/history.md §13 (Listed parts), notes/api.md Commits: a purged part is listed while it would
 // be unpurged: on an aspect keeping history for good, a purged expiring write lists as purged until
 // its expiry and not after, a purged permanent one for good; undo reads kept history alone, so its
 // answer is the same either side of the expiry

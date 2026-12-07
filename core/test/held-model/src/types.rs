@@ -49,7 +49,7 @@ impl Aspect {
     pub const fn signal(name: u32) -> Aspect {
         Aspect { name, admin_only: false, signal: true }
     }
-    /// `retention^.0`: the thing's history setting (spec/commits.md §5 The setting; `Delta::Retention`).
+    /// `retention^.0`: the thing's history setting (spec/history.md §3 The setting; `Delta::Retention`).
     pub const RETENTION: Aspect = Aspect { name: 8, admin_only: true, signal: false };
     /// `addenda.0` (spec/permissions.md §5.2 Addenda).
     pub const ADDENDA: Aspect = Aspect { name: 10, admin_only: false, signal: false };
@@ -115,7 +115,7 @@ impl GrantWrite {
     }
 }
 
-/// One entry of a `retention^.0` setting (spec/commits.md §5 The setting): what it promises
+/// One entry of a `retention^.0` setting (spec/history.md §3 The setting): what it promises
 /// for replaced content of the AKs it governs, and the expiry default a writer fills in
 /// (`wall_ms(ts)` + duration; only the writer reads it: a commit is valid with the expiry it
 /// carries).
@@ -145,7 +145,7 @@ impl Setting {
         self.rules.iter().find(|r| r.0 == name).map(|r| r.1).or(self.default)
     }
 
-    /// The entry governing aspect `a` (spec/commits.md §5 The setting).
+    /// The entry governing aspect `a` (spec/history.md §3 The setting).
     pub fn entry_of(&self, a: Aspect) -> Option<SettingEntry> {
         self.entry(a.name)
     }
@@ -156,7 +156,7 @@ impl Setting {
     }
 
     /// The `purge_before` of aspect `name` (`None`: one no setting names) joined over `held`,
-    /// each setting with the `ts` of the write it carries, ordered by key (spec/commits.md §5
+    /// each setting with the `ts` of the write it carries, ordered by key (spec/history.md §3
     /// One way): the greatest of every held setting's floor there and, for each one but the
     /// newest whose entry there purges on replace, the stamp of the next held one, unless a held
     /// floor there is already past its own stamp (`thing_history::joined_floor`).
@@ -167,7 +167,7 @@ impl Setting {
     }
 
     /// `self` as a writer holding `held` (ordered by key) writes it at `ts`, after each
-    /// (spec/commits.md §5 One way): each entry's `purge_before` is at least the floor of its AK
+    /// (spec/history.md §3 Floor): each entry's `purge_before` is at least the floor of its AK
     /// joined over `held` and `self`; the default's at least that of every AK `self` names not
     /// and of those no setting names (a default with no history if there is none).
     pub fn written_after(mut self, held: &[(u64, &Setting)], ts: u64) -> Setting {
@@ -216,7 +216,7 @@ pub enum Body {
     Parked,
 }
 
-/// Who may purge a write, its purge-by (spec/commits.md §5): admins always may. What replaced
+/// Who may purge a write, its purge-by (spec/history.md §2): admins always may. What replaced
 /// content is kept is the thing's setting (`Delta::Retention`), never the write's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PurgeBy {
@@ -237,7 +237,7 @@ pub struct Part {
     pub purge_by: PurgeBy,
     pub body: Body,
     /// The commits whose writes this node removed from the held body as gone (it holds its
-    /// leftover); one no longer gone makes the body count as never received (spec/permissions.md §6).
+    /// leftover); one no longer gone makes the body count as never received (spec/history.md §2).
     pub stripped: std::collections::BTreeSet<CommitId>,
     /// A signal edit's claim (`edits::listing`, notes/signal-edits-design.md): the fire this part replaces.
     pub replaces: Option<CommitId>,
@@ -266,7 +266,7 @@ impl Path {
     }
 }
 
-/// spec/commits.md §5 Purge: what a request names (deltas of commits with a smaller `ts`).
+/// spec/history.md §8 Purge: what a request names (deltas of commits with a smaller `ts`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PurgeItem {
     /// That commit's delta on that aspect (spec/wire.md §4 `[commit_id, tid, ak]`).
@@ -281,7 +281,7 @@ pub struct Commit {
     pub id: CommitId,
     /// The signing node (spec/wire.md §4 field 1).
     pub signer: NodeId,
-    /// Its purge author (spec/permissions.md §6): the thing signed as, or a thing its path lists; a
+    /// Its purge author (spec/history.md §2): the thing signed as, or a thing its path lists; a
     /// member of the path of every thing it writes (a part whose path leaves it out holds nothing).
     pub author: ThingId,
     /// The path it states for each thing it writes (spec/permissions.md §1 Path); none listed for
@@ -296,7 +296,7 @@ pub struct Commit {
     pub purge: Vec<PurgeItem>,
     /// Lowerings only: commit IDs the author had received (spec/permissions.md §5.1).
     pub frontier: Option<Vec<CommitId>>,
-    /// `undoes` (spec/commits.md §7).
+    /// `undoes` (spec/history.md §14).
     pub undoes: Option<CommitId>,
     /// Snapshots only: marked as its signer's own cover (spec/wire.md §4 field 17 bit 0,
     /// spec/permissions.md §5.1 Own cover): only its signer drops a held body under it.

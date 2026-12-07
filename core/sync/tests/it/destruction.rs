@@ -1,5 +1,5 @@
-//! Destruction and mintings end to end (spec/commits.md §5 Destruction, A thing's mintings travel
-//! with its record; spec/commits.md §5 Destruction: purging or expiring a thing's creation destroys
+//! Destruction and mintings end to end (spec/history.md §11 Destruction, A thing's mintings travel
+//! with its record; spec/history.md §11 Destruction: purging or expiring a thing's creation destroys
 //! it at every node): node 0 makes thing t with its unit S, node 1's account syncs it (kept
 //! unread), node 2's writes it; node 0 destroys it. The engine's judgement of a destroyed thing is
 //! the engine's and held-model's; these check what crosses nodes: the destruction reaches every
@@ -49,9 +49,8 @@ fn gone(w: &mut World, i: usize, t: Tid) {
     assert!(matches!(e.commit(m), Err(osis_engine::Error::UnknownThing(_))), "node {i}: a write refused as unknown");
 }
 
-// spec/commits.md §5 (Destruction: a thing whose every held minting is purged by a request
-// holding the right is destroyed; in the same transaction the node drops its states and every
-// part on it), spec/sync-judgement.md §2:
+// spec/history.md §11 (Destruction: a thing whose every held minting is gone is destroyed; in
+// the transaction it becomes destroyed, the node drops its states and every part on it), spec/sync-judgement.md §2:
 // node 0's purge of t's creation reaches node 2, which reads t absent, also after a restart.
 #[test]
 fn a_purged_creation_destroys_the_thing_at_every_node() {
@@ -67,7 +66,7 @@ fn a_purged_creation_destroys_the_thing_at_every_node() {
     gone(&mut w, 2, t);
 }
 
-// spec/commits.md §5 (Destruction: nobody writes a thing after its destruction: a part stamped
+// spec/history.md §11 (Destruction: nobody writes a thing after its destruction: a part stamped
 // after it is a part on an unknown thing): node 2, cut off, writes t after node 0 destroyed it;
 // back, its write is applied nowhere and t stays destroyed everywhere.
 #[test]
@@ -91,7 +90,7 @@ fn a_write_after_the_destruction_counts_nowhere() {
     assert!(!w.engine(0).commit_ids().contains(&late), "node 0 applied a write after the destruction");
 }
 
-// spec/commits.md §5 (Destruction: what stays is held by the ordinary rules alone; a request
+// spec/history.md §11 (Destruction: what stays is held by the ordinary rules alone; a request
 // destroying it is a commit carrying a purge request, kept and logged as any), spec/sync-judgement.md §5: past the purge's
 // floor (`ROLE_KEEP`; the purge has no expiry) node 1, which keeps S unread and still holds t,
 // keeps the request under S, and node 2, away for all of it, learns the destruction from S once

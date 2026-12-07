@@ -157,7 +157,7 @@ fn written_boxes(delta: &Fragment) -> Vec<(BoxKey, &Value)> {
 }
 
 /// A role commit's `secrets.0` or any `keys.0` part dropped its body (`bodies`):
-/// what was noted from them goes with them (spec/commits.md §5), re-derived from the bodies
+/// what was noted from them goes with them (spec/history.md §1), re-derived from the bodies
 /// still held: a `secrets.0` part's `boxes_to` entries of the boxes it wrote that no held body
 /// writes; a `keys.0` part keeps its keysets (`Dropped::keysets`): the rotation and the keyset
 /// epochs stay known.

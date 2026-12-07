@@ -1,4 +1,4 @@
-//! Retention and expiry: fixed tables, write defaults, keep bounds (spec/commits.md §5, §6).
+//! Retention and expiry: fixed tables, write defaults, keep bounds (spec/history.md §2, spec/history.md §9).
 
 use crate::header::{FOREVER, Header};
 use crate::Error;
@@ -18,14 +18,14 @@ pub const EPHEMERAL_PURGE_BY: PurgeBy = PurgeBy::Writer;
 /// The AK of the creation record.
 pub const CREATED: &str = osis_schema::core_types::CREATED.as_str();
 
-/// The AK of a thing's history setting (spec/commits.md §5 The setting).
+/// The AK of a thing's history setting (spec/history.md §3 The setting).
 pub const RETENTION: &str = osis_schema::core_types::RETENTION.as_str();
 
 /// The AK of the delta a purge request with nothing to reset carries.
 pub const PURGE: &str = osis_schema::core_types::PURGE.as_str();
 
 /// Whether a delta of `ak` is a destroying request's, what tells another node its thing was
-/// destroyed (spec/commits.md §5 Destruction): a purge's `purge.0`.
+/// destroyed (spec/history.md §11 Destruction): a purge's `purge.0`.
 pub fn destroying_request(ak: &str) -> bool {
     ak == PURGE
 }
@@ -62,7 +62,7 @@ pub fn write_purge_by(ak: &str, defaults: Option<&AspectDefaults>, set: Option<P
     }
 }
 
-/// Whether a setting's entry is one a writer can follow (spec/commits.md §5 The setting): an
+/// Whether a setting's entry is one a writer can follow (spec/history.md §3 The setting): an
 /// expiry above 0 and below forever, history bounds within range (`until` at most `FOREVER`,
 /// `after` below it).
 pub fn entry_fits(e: &RetentionEntry) -> bool {
@@ -73,7 +73,7 @@ pub fn entry_fits(e: &RetentionEntry) -> bool {
     history && e.expires.is_none_or(|d| d > 0 && d < FOREVER)
 }
 
-/// Purge-by of a compaction-snapshot delta (spec/commits.md §5): an aspect of fixed retention
+/// Purge-by of a compaction-snapshot delta (spec/history.md §2): an aspect of fixed retention
 /// keeps its fixed one; any other is `writer` (its history is the thing's setting).
 pub fn snapshot_purge_by(ak: &str) -> PurgeBy {
     fixed_purge_by(ak).unwrap_or(PurgeBy::Writer)
@@ -102,7 +102,7 @@ pub fn purge_keep_until(h: &Header) -> Option<u64> {
     (!h.purge.is_empty()).then(|| h.ts.wall_ms().0.saturating_add(ROLE_KEEP_MS).min(h.expires.unwrap_or(u64::MAX)))
 }
 
-/// What a setting's entry says of an AK's replaced bodies (spec/commits.md §5 The setting).
+/// What a setting's entry says of an AK's replaced bodies (spec/history.md §3 The setting).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Opt {
     /// No history promised.
@@ -131,7 +131,7 @@ fn governing<'a>(s: &'a RetentionSetting, ak: Option<&Ak>) -> Option<&'a Retenti
 }
 
 /// The `purge_before` of `ak` (`None`: an AK no setting names) joined over `held`, each setting
-/// with the `ts` of the write it carries, in key order (spec/commits.md §5 One way): the greatest
+/// with the `ts` of the write it carries, in key order (spec/history.md §3 Floor): the greatest
 /// of every held setting's floor there and, for each one but the newest whose entry there purges
 /// on replace, the `ts` of the next held one, unless a held floor there is already past its own
 /// (every floor is the `ts` of a setting written after the purging one, so it already covers what
@@ -144,7 +144,7 @@ pub fn joined_floor(held: &[(Ts, &RetentionSetting)], ak: Option<&Ak>) -> Ts {
 
 /// Whether some floor joined over `held` is past the one its newest setting carries: a setting
 /// written by an admin that did not hold a purging one, so the older settings still add to the
-/// join (spec/commits.md §5 One way: kept until a setting carries it).
+/// join (spec/history.md §3 Floor: kept until a setting carries it).
 pub fn floors_unabsorbed(held: &[(Ts, &RetentionSetting)]) -> bool {
     let Some((_, cur)) = held.last() else { return false };
     let own = |ak: Option<&Ak>| governing(cur, ak).and_then(|e| e.purge_before).unwrap_or(Ts::ZERO);
@@ -153,7 +153,7 @@ pub fn floors_unabsorbed(held: &[(Ts, &RetentionSetting)]) -> bool {
 }
 
 /// Fills the floors of setting `s` a writer writes at `ts` holding the valid settings `held` (in
-/// key order, each before it; spec/commits.md §5 One way): each entry's `purge_before` is at
+/// key order, each before it; spec/history.md §3 Floor): each entry's `purge_before` is at
 /// least the floor of its AKs joined over `held` and `s`; the default's at least that of every AK
 /// `held` names that `s` does not, and of those none names (one with no history if there is
 /// none). So content written while purge on replace governed it, by any admin's setting the
@@ -185,7 +185,7 @@ mod floor_tests {
         Ts::from_u64(n).unwrap()
     }
 
-    // spec/commits.md §5 One way: a writer replacing purge on replace stamps the floor; every
+    // spec/history.md §3 Floor: a writer replacing purge on replace stamps the floor; every
     // later setting carries it, an AK losing its own entry on the default
     #[test]
     fn floors_carried() {
@@ -211,7 +211,7 @@ mod floor_tests {
         assert_eq!(fresh, RetentionSetting::default());
     }
 
-    // spec/commits.md §5 One way: concurrent admins: a keep written without the purging setting
+    // spec/history.md §3 Floor: concurrent admins: a keep written without the purging setting
     // carries no floor, yet a node holding both joins one at the keep's stamp, whichever order it
     // holds them in; a setting written holding both carries it, and then the older add nothing
     #[test]
@@ -234,7 +234,7 @@ mod floor_tests {
         }
     }
 
-    // spec/commits.md §5 One way: floors are whole `ts`, so two settings in one ms stay ordered:
+    // spec/history.md §3 Floor: floors are whole `ts`, so two settings in one ms stay ordered:
     // a keep right after a purge in the same ms floors past the purge's own `ts`, and a node that
     // holds the purge and a later setting carrying that floor, but not the keep, joins the keep's
     // `ts`, not the later setting's

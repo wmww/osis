@@ -2,7 +2,7 @@
 //! parts); an expired one is held as its
 //! leftover like a durable one (spec/crdt.md §4.7) and drops once covered (`drop_covered`). A
 //! memory commit no part of which is held any more is forgotten, header included
-//! (`apply::unindex_commit`, spec/commits.md §5 Forgetting). Invariant: a memory
+//! (`apply::unindex_commit`, spec/history.md §12 Forgetting). Invariant: a memory
 //! aspect's state is the join of the valid parts held of it, so two nodes holding the same
 //! memory commits read alike whatever was superseded when.
 
@@ -129,7 +129,7 @@ fn drop_superseded_of(tx: &mut Tx<'_>, cands: BTreeSet<CommitId>, keep: Option<&
 }
 
 /// spec/sync-compaction.md §2 (compaction, memory class): on `aspects`, each held memory body a valid held
-/// memory snapshot covers (`covered`, spec/commits.md §5) is dropped as covered at once, its keep
+/// memory snapshot covers (`covered`, spec/history.md §5) is dropped as covered at once, its keep
 /// bounds aside (memory class keeps none), and its commit forgotten once spent (`keep` aside: the
 /// commit being applied, its caller forgets it). Of covered-equal snapshots (equal `ts`) the higher commit ID
 /// goes, as on the durable path. A function of the commits held, so holders of the same ones
@@ -190,7 +190,7 @@ pub(crate) fn drop_covered(tx: &mut Tx<'_>, aspects: &BTreeSet<(Tid, Ak)>, keep:
                     if !super::snapshot::drops_under(tx, s, &c, tid, ak)? {
                         continue;
                     }
-                    // kept history stays to its keep bound (spec/commits.md §5)
+                    // kept history stays to its keep bound (spec/history.md §3)
                     if super::bounds::part_keep(tx, &c, tid, ak)? > tx.now().0 {
                         break;
                     }
@@ -230,7 +230,7 @@ fn plain_memory(m: &crate::engine::Meta) -> bool {
 }
 
 /// Whether held part `ai` of plain memory commit `c` expires, keeps no history (a keep bound
-/// only limits drops, spec/commits.md §5), carries no reset and is superseded by a valid held part
+/// only limits drops, spec/history.md §1), carries no reset and is superseded by a valid held part
 /// of another plain memory commit of its author on the aspect (`supersedes`): that superseder.
 /// Judged by the two parts alone, whatever else either commit holds.
 fn superseder(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<CommitId>> {

@@ -1,4 +1,4 @@
-//! Retention across nodes (spec/commits.md §5 Keep at least): a body in history leaves no node by
+//! Retention across nodes (spec/history.md §4 Keep at least): a body in history leaves no node by
 //! compaction, and right holders delete it at a node keeping S unread only `MAX_DRIFT` after it
 //! left history. Node 0 (admin) keeps thing 0's value an hour after replaced; node 1's account
 //! syncs it (kept unread), node 2's reads.
@@ -54,7 +54,7 @@ fn entries_of(w: &mut World, i: usize, s: &osis_engine::sync::Unit, c: &CommitId
     es.into_iter().filter(|e| w.engine(0).blob_commit(&e.blob) == Some(*c)).map(|e| e.blob).collect()
 }
 
-// spec/commits.md §5 (keep at least): before a body leaves history it leaves a node only by purge
+// spec/history.md §4 (keep at least): before a body leaves history it leaves a node only by purge
 // request, expiry or as invalid: compaction does not drop it. A replaced value kept an hour, under
 // a snapshot covering it, is still held at the writer, a reader and the node keeping S unread
 // half an hour on.
@@ -69,7 +69,7 @@ fn a_covered_body_in_history_stays_everywhere() {
     assert!(!entries_of(&mut w, 1, &s, &one).is_empty(), "node 1 lost a body in history");
 }
 
-// spec/commits.md §5 (unread delete margin): right holders do not delete a body at a peer keeping
+// spec/history.md §4 (unread delete margin): right holders do not delete a body at a peer keeping
 // it unread before `MAX_DRIFT` past its leaving history, on their clock. Past the hour (out of
 // history) and within the margin, node 1 still holds it, while the writer and the reader, whose
 // own entries follow the keep bound alone, dropped theirs.
@@ -84,7 +84,7 @@ fn a_body_out_of_history_stays_at_a_node_keeping_it_unread_for_the_margin() {
     assert!(!entries_of(&mut w, 1, &s, &one).is_empty(), "deleted at node 1 within MAX_DRIFT of leaving history");
 }
 
-// spec/commits.md §5 (Keep bounds; Covered), spec/sync-judgement.md §3 (covered and dropped), spec/sync.md §2:
+// spec/history.md §4 (Keep bounds; Covered), spec/sync-judgement.md §3 (covered and dropped), spec/sync.md §2:
 // a covered body leaves the stores once out of history and past the margin, by time alone: no
 // later write moves it.
 #[test]
@@ -98,7 +98,7 @@ fn a_covered_body_leaves_by_time_alone() {
 }
 
 // spec/sync-store.md §2 (A thing's `created.0` writes go where its other parts go),
-// spec/commits.md §5 (What a held thing needs): node 0 mints t, gives node 1's account read on
+// spec/history.md §12 (What a held thing needs): node 0 mints t, gives node 1's account read on
 // it, mints u with admin t, gives node 1 sync on u (u gets a unit, its keysets written to `keys.0`
 // on u), telling it of both, and node 1 holds both. Node 0 then drops t's strong to u and forgets u whole; node 1, which still
 // holds u, carries u's `keys.0` write under u's unit only, never under t's, so the quiet

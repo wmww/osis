@@ -66,7 +66,7 @@ fn based(lp: &LocalPeer, i: usize, g: Tid, e: &Epoch) -> bool {
 }
 
 // spec/crypto.md §4 (A `secrets.0` compaction snapshot leaves out every live box: keys only epochs established at its writer, names
-// aside), spec/commits.md §5 (Covered: join). Invariant: a reader's history add or a writer's
+// aside), spec/history.md §5 (Covered: join). Invariant: a reader's history add or a writer's
 // box at an epoch no valid rotation made never stops an admin compacting `secrets.0`, is never
 // based anywhere (the snapshot carries it to nobody), and is lost nowhere (its commit stays
 // beside the snapshot, uncovered); a node granted after and fed only by the compactor judges every
@@ -178,7 +178,7 @@ fn granted_before_rotation(lp: &mut LocalPeer, g: Tid, n: Tid, role: Role, put: 
     (e, gr)
 }
 
-// spec/crypto.md §4, spec/commits.md §5: a grant boxing N at e reaching admin C before e's
+// spec/crypto.md §4, spec/history.md §5: a grant boxing N at e reaching admin C before e's
 // rotation commit R. C compacts: e is not verified there, so the grant's entries stay beside the
 // snapshot, and nothing is lost at the nodes where e is current (N keeps its box and reads under
 // e). Once R arrives, C's next snapshot carries them and covers the grant.
@@ -210,7 +210,7 @@ fn unverified_genuine_entry_kept_beside() {
     assert!(gr.iter().all(|c| covered(&mut lp, 3, g, c)), "the grant stays uncovered once e is verified");
 }
 
-// spec/crdt.md §8 (`Absorbed`), spec/commits.md §5: a commit writing both a record a `secrets.0`
+// spec/crdt.md §8 (`Absorbed`), spec/history.md §5: a commit writing both a record a `secrets.0`
 // snapshot carries and one it leaves out is not absorbed by it, so a node holding the snapshot
 // but not the body judges the body not covered and fetches it. The shape: a write grant boxes N
 // at the new read epoch e (its rotation commit R not at admin C yet) and at the write epoch C

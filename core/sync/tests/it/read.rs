@@ -938,7 +938,7 @@ fn delete_waits_for_carrier_in_known() {
     assert_eq!(w.deletes(), 1);
 }
 
-// spec/commits.md §5 (unread delete margin): a body covered and dropped is deleted at K only `MAX_DRIFT`
+// spec/history.md §4 (unread delete margin): a body covered and dropped is deleted at K only `MAX_DRIFT`
 // past its keep-at-least bound, on this node's clock; the own log drops it at once.
 #[test]
 fn covered_delete_waits_max_drift() {
@@ -1604,7 +1604,7 @@ fn a_delete_resting_on_a_verdict_waits_for_a_complete_pass() {
     }
 }
 
-// spec/commits.md §4 Provisional, spec/sync-deposits.md §2: a deposit the promotion rule comes to
+// spec/commits.md §4 Acts on a verdict, spec/sync-deposits.md §2: a deposit the promotion rule comes to
 // pass only after a complete pass ended (its author's write came) waits for another, begun after
 // that.
 #[test]
@@ -1629,7 +1629,7 @@ fn a_deposit_coming_to_pass_promotion_waits_for_a_pass_begun_after() {
     assert_eq!(w.g.restamped.len(), 1, "promoted past a pass begun after");
 }
 
-// spec/commits.md §4 Provisional: what moves no verdict a delete rests on (a later snapshot judged
+// spec/commits.md §4 Acts on a verdict: what moves no verdict a delete rests on (a later snapshot judged
 // invalid, which a hostile peer can send at will) holds the delete back for no pass.
 #[test]
 fn a_delete_resting_on_a_verdict_waits_for_no_move_turning_none() {
@@ -1853,7 +1853,7 @@ fn an_unloggable_certificate_is_kept_not_covered_and_dropped() {
 }
 
 // spec/sync-judgement.md §3 (deletes): a body dropped as invalid is never deleted at a peer,
-// whatever covers it (spec/permissions.md §6).
+// whatever covers it (spec/history.md §2).
 #[test]
 fn invalid_body_is_never_deleted_at_k() {
     let mut w = at_k_must_hold();
@@ -2525,7 +2525,7 @@ impl W {
     }
 }
 
-// spec/commits.md §5 (A thing's mintings travel with its record: logged only where no entry there
+// spec/history.md §11 (A thing's mintings travel with its record: logged only where no entry there
 // holds a minting of the same standing, the copies under a unit are its witness and its ties):
 // two durable mintings of T tie; one held there keeps the witness (the lower commit ID) unlogged
 // and both are kept; once it leaves, the witness is logged.
@@ -2545,7 +2545,7 @@ fn a_tie_held_keeps_the_witness_unlogged() {
     assert_eq!(w.logs(S, cid(1)), 1, "no tie held: the witness is logged");
 }
 
-// spec/commits.md §5 (A thing's mintings travel with its record: a copy of a destroyed thing's
+// spec/history.md §11 (A thing's mintings travel with its record: a copy of a destroyed thing's
 // witness a node logged before and that went is logged again while the unit needs the thing):
 // T destroyed (its one minting gone), its witness's own entry gone, is logged again.
 #[test]
@@ -2560,7 +2560,7 @@ fn a_destroyed_things_witness_that_went_is_logged_again() {
     assert_eq!(w.logs(S, cid(1)), 2, "logged again");
 }
 
-// spec/commits.md §5 (A thing's mintings travel with its record): read ranks a minting only while
+// spec/history.md §11 (A thing's mintings travel with its record): read ranks a minting only while
 // its header-only copy is in S's required set as one: a copy leaving it (T's record no longer
 // goes under S) leaves nothing ranked, and with none left the thing is no longer followed.
 #[test]
@@ -2579,7 +2579,7 @@ fn a_minting_copy_leaving_the_required_set_leaves_nothing_ranked() {
 /// The record blobs logged.
 type CertLogs = Vec<(Unit, BTreeSet<Tid>)>;
 
-// spec/commits.md §5 (Forgetting: once every part dropped as covered, no entry of a blob of it
+// spec/history.md §12 (Forgetting: once every part dropped as covered, no entry of a blob of it
 // known and no delete of one within `TOMBSTONE_LIFETIME`): a commit the engine would forget is
 // kept while an own entry, an own tombstone or a source showing an entry of it is known under a
 // unit carrying it, and forgotten once none is, once.
@@ -2604,7 +2604,7 @@ fn a_covered_commit_is_forgotten_once_no_entry_of_it_is_known() {
     assert_eq!(w.g.forgotten, vec![c], "once");
 }
 
-// spec/commits.md §5 (Forgetting: no delete of one of its blobs within `TOMBSTONE_LIFETIME`): a
+// spec/history.md §12 (Forgetting: no delete of one of its blobs within `TOMBSTONE_LIFETIME`): a
 // tombstone under a unit that no longer carries a body of the commit (its body moved to S2)
 // keeps it until the tombstone ends.
 #[test]

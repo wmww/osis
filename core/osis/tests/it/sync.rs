@@ -198,7 +198,7 @@ fn a_link_names_its_target_and_this_node() {
     assert!(matches!(a.make_link(t, Role::Sync, a.node(), LinkOpts::default()), Err(Error::Invalid(_))));
 }
 
-// spec/commits.md §6 (expiry), spec/sync-compaction.md §2 (: a value that lives while its author is there):
+// spec/history.md §9 (expiry), spec/sync-compaction.md §2 (: a value that lives while its author is there):
 // `keep_alive` renews an ephemeral value with a default expiry; any other key is refused.
 #[test]
 fn keep_alive_needs_an_ephemeral_key_and_a_runtime_notes_ephemeral() {

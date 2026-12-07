@@ -1,4 +1,4 @@
-//! The re-snapshot a writer owes after a purge (spec/commits.md §5 Purge) is written whatever
+//! The re-snapshot a writer owes after a purge (spec/history.md §8 Purge) is written whatever
 //! comes between the purge and the write, a stop included.
 
 use osis_engine::Mutation;
@@ -44,7 +44,7 @@ enum Secret {
 /// Admin 0 writes over an older value with a secret on `t`, 1 applying each; 0 purges the secret
 /// and 1 applies the request (node-sync, which would write the re-snapshot at once, does not run).
 /// Where 1 got the secret's body it reads the older value again, whichever came first
-/// (spec/commits.md §5 Purge, spec/crdt.md §4.7: a gone write has no effect on the read).
+/// (spec/history.md §8 Purge, spec/crdt.md §4.7: a gone write has no effect on the read).
 fn purged(lp: &mut LocalPeer, t: Tid, secret: Secret) {
     let send = |lp: &mut LocalPeer, id: CommitId| {
         let pk = lp.peers[0].engine.package(&id).unwrap().unwrap();
@@ -94,7 +94,7 @@ fn own_snapshots(lp: &LocalPeer, t: Tid) -> usize {
     e.core.ix.snapshots.get(&(t, reg())).into_iter().flatten().filter(|x| e.header(&x.1).is_some_and(|h| h.signer == me)).count()
 }
 
-// spec/commits.md §5 Purge: a writer that stops after applying a purge request, before writing the
+// spec/history.md §8 Purge: a writer that stops after applying a purge request, before writing the
 // re-snapshot it owes, writes it once open again, once only
 #[test]
 fn owed_resnapshot_survives_a_stop() {
@@ -110,7 +110,7 @@ fn owed_resnapshot_survives_a_stop() {
     assert_eq!(own_snapshots(&lp, t), 1, "owed no more");
 }
 
-// spec/commits.md §5 Purge, §4 Order independence: a writer owes the re-snapshot whichever of the
+// spec/history.md §8 Purge, spec/commits.md §4 Order independence: a writer owes the re-snapshot whichever of the
 // request and the delta it names came first: the request dropped something here either way
 #[test]
 fn owed_resnapshot_whichever_comes_first() {
@@ -122,7 +122,7 @@ fn owed_resnapshot_whichever_comes_first() {
     }
 }
 
-// spec/commits.md §5 Purge, spec/crdt.md §4.7, spec/overview.md Convergence: admin and writer
+// spec/history.md §8 Purge, spec/crdt.md §4.7, spec/overview.md Convergence: admin and writer
 // read the value the purged secret replaced, whichever of it and the request reached the writer
 // first (a writer given only the secret's header reads as one that held and removed it), also
 // after exchanging their re-snapshots
@@ -142,7 +142,7 @@ fn purged_secret_reads_what_it_replaced_whatever_reaches_first() {
     }
 }
 
-// spec/commits.md §5 Purge (what the re-snapshot is for), spec/overview.md Convergence: a
+// spec/history.md §8 Purge (what the re-snapshot is for), spec/overview.md Convergence: a
 // node that compacted the value a purged write replaced (no history kept: dropped as covered under
 // a snapshot carrying the purged write) cannot read it again from bodies, which it takes no copy
 // of, even from a writer holding them; it reads it again once that writer re-snapshots

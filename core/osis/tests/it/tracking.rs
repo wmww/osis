@@ -262,7 +262,7 @@ fn tracked_backlinks_of_an_aspect_hear_that_aspect() {
     assert_eq!(db.backlinks(x, &Default::default()).unwrap().backlinks.iter().filter(|b| b.tid == a).count(), 2, "every aspect's");
 }
 
-// spec/commits.md §7 listing: a tracked page hears a commit at its address (and none elsewhere).
+// spec/history.md §13 listing: a tracked page hears a commit at its address (and none elsewhere).
 #[test]
 fn tracked_listing_hears_the_address() {
     let db = pumped(0);

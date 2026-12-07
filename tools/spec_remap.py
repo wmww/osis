@@ -12,10 +12,11 @@ a note's `§2`) is no citation.
 Lookup: rows for the exact (file, §) first; else the nearest enclosing section's rows, when it moves
 whole (one row), take its subsections along (`§4.2` under `§4 -> §7` becomes `§7.2`). Several rows
 for one old section split it: each target names phrases, and the citation goes to the one target
-whose phrase its anchor text holds (the parenthesis right after the number, else the text that
+whose phrase its anchor text holds, the longest phrase winning (the parenthesis right after the number, else the text that
 follows it, which must start with the phrase; both read on into the next lines, as a comment wraps).
 A target with phrases None takes what no other matches. Anything else is listed as not placed, and
-left as it was; so is a range whose far end has no § of its own (`§4.7-4.8`) when either end moves.
+left as it was; so is a range whose far end has no § of its own (`§4.7-4.8`) when either end moves, and a range
+`§a-§b` whose either end moves.
 
 A rewritten citation names its file whenever the file differs from the last one named in the new
 text of its paragraph, so a later bare `§` still reads as meant.
@@ -34,7 +35,30 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # (old file, old §, new file, new §, phrases): one row per target. Several rows for one old section
 # split it by anchor phrase (a list of strings; None: what no other row's phrase matches).
-TABLE = []
+TABLE = [
+    # piece 4: commits §5-§7 and permissions §6 to spec/history.md
+    ("spec/commits.md", "4", "spec/history.md", "2", ["Could hold the right"]),
+    ("spec/commits.md", "4", "spec/commits.md", "4", None),
+    ("spec/commits.md", "5", "spec/history.md", "1", ["Bodies and deaths", "Bodies", "Replaced at", "replaced", "Principle", "live write", "dies", "death", "four ways"]),
+    ("spec/commits.md", "5", "spec/history.md", "2", ["Who and how long", "Who", "purge-by", "Right holder", "Fixed retention", "Fixed", "ROLE_KEEP"]),
+    ("spec/commits.md", "5", "spec/history.md", "3", ["The setting", "setting", "In force", "One way", "Kept while live", "Kept while", "In history", "Waiting for it", "floor", "retention^.0", "keep for D", "history_holds_targets"]),
+    ("spec/commits.md", "5", "spec/history.md", "4", ["Keep bounds", "unread delete margin", "keep at least", "keep-at-least", "Between the bounds", "Dated only", "dated", "Purge on replace", "purge-on-replace", "Out of history", "out of history", "Dropped stays dropped"]),
+    ("spec/commits.md", "5", "spec/history.md", "5", ["Covered", "cover", "covering"]),
+    ("spec/commits.md", "5", "spec/history.md", "6", ["Own replaces", "Own replace", "own whole replace"]),
+    ("spec/commits.md", "5", "spec/history.md", "7", ["Signals", "signal", "replaces", "honored", "fire"]),
+    ("spec/commits.md", "5", "spec/history.md", "8", ["Purge", "purged", "Without the header", "Purging drops bodies", "Lasting", "permanent", "Dropping a", "dropping destroys", "leftover", "header-only", "A waiting part under", "Prompt", "Final", "Edits, not values", "re-snapshot", "purge request"]),
+    ("spec/commits.md", "5", "spec/history.md", "9", ["A waiting part past", "Expiry", "expired", "expires"]),
+    ("spec/commits.md", "5", "spec/history.md", "10", ["Invalid", "Never received", "never received"]),
+    ("spec/commits.md", "5", "spec/history.md", "11", ["Destruction", "witness", "minting", "destroyed", "destroy", "A thing's mintings travel"]),
+    ("spec/commits.md", "5", "spec/history.md", "12", ["Forgetting", "What a held thing needs", "What a", "A released thing", "A released", "released", "release", "A forgotten commit's name", "A forgotten", "Dropped when the pass", "Dropped when", "forgotten", "forget", "evidence and stubs", "outside the node closure"]),
+    ("spec/commits.md", "6", "spec/history.md", "9", None),
+    ("spec/commits.md", "7", "spec/history.md", "13", ["Listed parts", "Listed", "listing", "listeners"]),
+    ("spec/commits.md", "7", "spec/history.md", "14", None),
+    ("spec/permissions.md", "6", "spec/history.md", "8", ["A purge request", "Copies", "Judgment", "At stores", "Without the header", "What it names", "drops a named delta", "leftover", "falls"]),
+    ("spec/permissions.md", "6", "spec/history.md", "10", ["Invalid deltas", "Invalid"]),
+    ("spec/permissions.md", "6", "spec/history.md", "11", ["Destruction", "created.0"]),
+    ("spec/permissions.md", "6", "spec/history.md", "2", None),
+]
 
 # doc_refs_test.py cites a planted spec file
 SKIP = ("README.md", "CLAUDE.md", "AGENTS.md", "vision/", "docs/", "tools/spec_remap.py", "tools/spec_remap_test.py", "tools/doc_refs_test.py")
@@ -70,7 +94,12 @@ def choose(targets, after):
     m = PAREN.match(after)
     paren = norm(m.group(1)) if m else None
     follow = norm(after.lstrip(" ,"))
-    hits = [t for t in targets if t[2] and any((norm(p) in paren) if paren is not None else follow.startswith(norm(p)) for p in t[2])]
+    def best(t):
+        return max((len(norm(p)) for p in t[2] or [] if ((norm(p) in paren) if paren is not None else follow.startswith(norm(p)))), default=0)
+    hits = [t for t in targets if best(t)]
+    # the longest phrase wins: `Purge on replace` over `Purge`
+    top = max(map(best, hits), default=0)
+    hits = [t for t in hits if best(t) == top]
     if len(hits) == 1:
         return hits[0]
     rest = [t for t in targets if t[2] is None]
@@ -131,7 +160,7 @@ def remap(path, text, rows, known=None):
         for m in TOKEN.finditer(line):
             named, sec = m.group(1), m.group(2)
             if OUTSIDE.search(line, 0, m.start()):
-                prev = (m.end(), None, None)
+                prev = (m.end(), None, None, False)
                 continue
             wrap = tail.group(1) if tail and not named and m.start() == LEAD.match(line).end() else None
             if prev and JOIN.fullmatch(line, prev[0], m.start()):
@@ -142,7 +171,7 @@ def remap(path, text, rows, known=None):
                 base_old, base_new = cur_old, cur_new
             old = named or wrap or base_old
             if not old:
-                prev = (m.end(), None, None)
+                prev = (m.end(), None, None, False)
                 continue
             new = lookup(rows, old, sec, line[m.end():] + " " + follow)
             far = RANGE.match(line, m.end())
@@ -155,13 +184,16 @@ def remap(path, text, rows, known=None):
             elif far and (new != (old, sec) or lookup(rows, old, far.group(1), "") != (old, far.group(1))):
                 missed.append((n, f"{old} §{sec}", "a range whose far end has no § of its own"))
                 new = (old, sec)
+            elif prev and prev[1] and re.fullmatch(r"\s*[-–]\s*", line[prev[0]:m.start()]) and (new != (old, sec) or prev[3]):
+                missed.append((n, f"{old} §{sec}", "a range with an end that moves"))
+                new = (old, sec)
             if wrap and new[0] != wrap:
                 out[-1] = TAIL.sub(lambda t: t.group(0).replace(wrap, new[0]), out[-1])
             if new != (old, sec) or not (named or wrap or new[0] == base_new):
                 cite = f"{new[0]} §{new[1]}" if named or (new[0] != base_new and not wrap) else f"§{new[1]}"
                 pieces += [line[at:m.start()], cite]
                 at = m.end()
-            prev = (m.end(), old, new[0])
+            prev = (m.end(), old, new[0], new != (old, sec))
             if not own:
                 cur_old, cur_new = old, new[0]
         out.append("".join(pieces) + line[at:] if pieces else line)

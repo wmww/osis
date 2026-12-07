@@ -1,4 +1,4 @@
-//! spec/commits.md §4 (apply), §5 (retention, purge), §6 (expiry).
+//! spec/commits.md §4 (apply), spec/history.md §8 (retention, purge), §9 (expiry).
 use crate::util::*;
 use held_model::gen::{MAP, REG, TEXT};
 use held_model::*;
@@ -44,7 +44,7 @@ fn missing_part_of_lowered_author_is_judged() {
     assert_eq!(o.valid[&(10, 0)], false);
 }
 
-// spec/commits.md §5 (Purge)
+// spec/history.md §8 (Purge)
 #[test]
 fn author_purge_leaves_a_leftover_and_no_value() {
     let cs = vec![
@@ -62,7 +62,7 @@ fn author_purge_leaves_a_leftover_and_no_value() {
     assert_eq!(read(&h2, REG), None);
 }
 
-// spec/commits.md §5 (Purge), spec/wire.md §4: a request by commit names that commit's delta on
+// spec/history.md §8 (Purge), spec/wire.md §4: a request by commit names that commit's delta on
 // one aspect, not its other deltas
 #[test]
 fn purge_by_commit_names_one_aspect() {
@@ -71,7 +71,7 @@ fn purge_by_commit_names_one_aspect() {
     assert_eq!(read(&h, OTHER), int(8));
 }
 
-// spec/commits.md §5 (Purge), spec/permissions.md §6: an author may not purge an `admin` delta
+// spec/history.md §8 (Purge), spec/history.md §2: an author may not purge an `admin` delta
 #[test]
 fn purge_without_the_right_drops_nothing() {
     let cs = vec![
@@ -84,7 +84,7 @@ fn purge_without_the_right_drops_nothing() {
     assert!(evaluate(&h).purged.is_empty());
 }
 
-// spec/commits.md §5 (The setting): the setting has ordinary retention: an admin's purge of it
+// spec/history.md §3 (The setting): the setting has ordinary retention: an admin's purge of it
 // takes it, and with it what it keeps
 #[test]
 fn a_purged_setting_keeps_nothing() {
@@ -99,7 +99,7 @@ fn a_purged_setting_keeps_nothing() {
     assert!(o.history.is_empty());
 }
 
-// spec/commits.md §5 (Purge), spec/crdt.md §4.7 (Gone writes)
+// spec/history.md §8 (Purge), spec/crdt.md §4.7 (Gone writes)
 #[test]
 fn snapshot_copy_of_a_purged_value_is_a_leftover() {
     let cs = vec![
@@ -115,7 +115,7 @@ fn snapshot_copy_of_a_purged_value_is_a_leftover() {
     assert!(evaluate(&act(&h, &o, None)).forbidden.is_empty());
 }
 
-// spec/commits.md §5 (Purge on replace): gone once replaced under a setting saying so. A
+// spec/history.md §4 (Purge on replace): gone once replaced under a setting saying so. A
 // writer holding the body that applies the kill owes a covering snapshot in that transaction; once
 // a valid cover with the right is held the body must go, at every node; a node without the right
 // owes nothing and keeps it until such a cover comes
@@ -155,7 +155,7 @@ fn none_body_is_owed_a_cover_at_the_kill_and_drops_covered() {
     assert!(o.under_purge.is_empty() && o.owed.is_empty());
 }
 
-// spec/commits.md §5 (Covered): a snapshot marked as its writer's own cover (spec/permissions.md
+// spec/history.md §5 (Covered): a snapshot marked as its writer's own cover (spec/permissions.md
 // §5.1) drops a held body only at that writer. A replaced purge-on-replace body it covers stays
 // at a reader (no other cover held) and goes at the writer (order seed 148495092593)
 #[test]
@@ -168,7 +168,7 @@ fn own_cover_drops_a_held_body_only_at_its_writer() {
     assert_eq!(fate(&held(3, cs), 10), Fate::MustDrop(DropWhy::Covered { by: 12 }));
 }
 
-// spec/commits.md §5 (Purge): a commit carrying a purge request keeps its blobs until wall(ts) +
+// spec/history.md §8 (Purge): a commit carrying a purge request keeps its blobs until wall(ts) +
 // ROLE_KEEP, whatever the setting says (seed 9450000)
 #[test]
 fn purge_request_floor_beats_none() {
@@ -182,7 +182,7 @@ fn purge_request_floor_beats_none() {
     assert_eq!(fate(&held(1 + ROLE_KEEP / HOUR, cs), 10), Fate::MustDrop(DropWhy::Covered { by: 12 }));
 }
 
-// spec/commits.md §5 (Purge on replace): a body partly replaced (its entry creation live, its
+// spec/history.md §4 (Purge on replace): a body partly replaced (its entry creation live, its
 // value dead) is covered by the snapshot of the whole state, which carries the live creation
 #[test]
 fn none_body_partly_replaced_is_covered_by_the_state_snapshot() {
@@ -200,7 +200,7 @@ fn none_body_partly_replaced_is_covered_by_the_state_snapshot() {
     assert_eq!(read(&h3, MAP), read(&h, MAP));
 }
 
-// spec/commits.md §5 (The setting): a snapshot is judged by the setting like any body: carrying
+// spec/history.md §3 (The setting): a snapshot is judged by the setting like any body: carrying
 // a write live, then replaced under purge on replace, a right holder's cover drops it everywhere
 #[test]
 fn snapshot_under_purge_on_replace_drops_covered() {
@@ -218,7 +218,7 @@ fn snapshot_under_purge_on_replace_drops_covered() {
     assert_eq!(fate(&h2, 12), Fate::MustDrop(DropWhy::Covered { by: 14 }));
 }
 
-// spec/crdt.md §4.8 (When), spec/commits.md §5 (Bodies and deaths): only a write lasting at least
+// spec/crdt.md §4.8 (When), spec/history.md §1 (Bodies and deaths): only a write lasting at least
 // as long supersedes. Under purge on replace a value overwritten only by an expiring one is not
 // replaced: a cover carries it, settles (owes nothing more) and it reads again once the other expires;
 // a lasting overwrite, or an expiring one outlasted, still replaces
@@ -249,7 +249,7 @@ fn a_write_beaten_only_by_a_shorter_one_lives() {
     assert!(o.replaced.contains(&(11, 0)) && !o.replaced.contains(&(10, 0)));
 }
 
-// spec/commits.md §5 (Covered; Purge on replace), spec/crdt.md §8: a cover lasts as long as what
+// spec/history.md §5 (Covered), §4 (Purge on replace), spec/crdt.md §8: a cover lasts as long as what
 // it covers. An expiring write outlasted by another expiring one is replaced; the writer's cover
 // ends with it, carrying the state it died in, so it drops at once and nothing more is owed. A
 // lasting cover carries neither expiring write and covers nothing (the chase, its control).
@@ -293,7 +293,7 @@ fn covered_equal_snapshots_lower_id_covers() {
     assert_eq!(o.fates[&(12, 0)], Fate::Keep(KeepWhy::Plain));
 }
 
-// spec/commits.md §5 (the setting; until a time T): never compacted before T, droppable after; the
+// spec/history.md §3 (the setting; until a time T): never compacted before T, droppable after; the
 // replaced write shows in history() until T
 #[test]
 fn keep_until_blocks_compaction() {
@@ -314,7 +314,7 @@ fn keep_until_blocks_compaction() {
     assert!(o.history.is_empty());
 }
 
-// spec/commits.md §5 (Kept while live): a live delta is kept while the current setting would keep
+// spec/history.md §3 (Kept while live): a live delta is kept while the current setting would keep
 // it replaced (a D: for good; a T alone: to T); elsewhere a cover drops it at once
 #[test]
 fn live_delta_kept_to_its_live_bound() {
@@ -345,7 +345,7 @@ fn live_delta_kept_to_its_live_bound() {
     assert_eq!(live(vec![setting(5, 0, OTHER, KEPT)], 3).0, dropped);
 }
 
-// spec/commits.md §5 (the setting; for a duration D after replaced): no node drops a body earlier than D
+// spec/history.md §3 (the setting; for a duration D after replaced): no node drops a body earlier than D
 // after the earliest valid replacing write it holds, by its signed ts, and history() shows the
 // replaced write until then; readers and writers holding the same data judge alike
 #[test]
@@ -378,7 +378,7 @@ fn keep_after_replaced_limits_the_compactor() {
     assert_eq!(o.history[&(T, REG)].len(), 2);
 }
 
-// spec/commits.md §5 (the setting; out of history), notes/engine-retention-history.md Rules, 4: a body out of history drops
+// spec/history.md §4 (the setting; out of history), notes/engine-retention-history.md Rules, 4: a body out of history drops
 // under any valid writer's cover, the right or not; under purge on replace only a right holder's
 // cover forces the drop, and a right holder owes one until it is held
 #[test]
@@ -398,7 +398,7 @@ fn out_of_history_drops_under_any_writers_cover() {
     assert_eq!(fate(&with(&[setting(6, 0, REG, KEPT), snap(12, 1, 3, REG, PurgeBy::Writer, vec![set(2, 11, 2)])]), 10), Fate::Keep(KeepWhy::Until));
 }
 
-// spec/commits.md §6: at T every value-carrying write dies; the body is held as its leftover
+// spec/history.md §9: at T every value-carrying write dies; the body is held as its leftover
 #[test]
 fn expired_delta_is_a_leftover_and_reads_absent() {
     let mut c = reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 7);
@@ -429,7 +429,7 @@ fn other_write_goes_with_an_expired_entry() {
     assert!(evaluate(&act(&h, &o, None)).forbidden.is_empty());
 }
 
-// spec/permissions.md §6 (Judgment): a leftover (a body without its own writes) with no request
+// spec/history.md §8 (Falling): a leftover (a body without its own writes) with no request
 // dropping it counts as never received
 #[test]
 fn leftover_without_reason_is_never_received() {
@@ -441,7 +441,7 @@ fn leftover_without_reason_is_never_received() {
     assert_eq!(read(&h, REG), None);
 }
 
-// spec/permissions.md §6: a body judged invalid goes, owing no cover, and dropping it changes no
+// spec/history.md §2: a body judged invalid goes, owing no cover, and dropping it changes no
 // read; the node's own invalid write stays (its user may write it again)
 #[test]
 fn invalid_body_drops_unless_own() {
@@ -468,7 +468,7 @@ fn far_future_commit_is_parked() {
     assert_eq!(read(&h, REG), None);
 }
 
-// spec/crdt.md §4.6 (Seq elements), §6.1, spec/permissions.md §6: an invalid text body whose
+// spec/crdt.md §4.6 (Seq elements), §6.1, spec/history.md §2: an invalid text body whose
 // element another insert anchors on goes; the anchored insert reads alike before and after
 #[test]
 fn invalid_text_body_drops_anchored_insert_reads() {
@@ -489,7 +489,7 @@ fn invalid_text_body_drops_anchored_insert_reads() {
     assert_eq!(read(&act(&h, &o, None), TEXT), text(&[2]));
 }
 
-// spec/commits.md §5 (Dropping a body): a body held as its leftover only for a copy it carries is
+// spec/history.md §8 (Dropping a body): a body held as its leftover only for a copy it carries is
 // a body like a whole one: judged stripped, a later snapshot covers it
 #[test]
 fn copy_leftover_drops_as_covered() {
@@ -505,7 +505,7 @@ fn copy_leftover_drops_as_covered() {
     assert_eq!(fate(&h2, 15), Fate::MayDrop(DropWhy::Covered { by: 16 }));
 }
 
-// spec/permissions.md §6, spec/crdt.md §4.7: a snapshot stripped of a write for a purge that no longer
+// spec/history.md §2, spec/crdt.md §4.7: a snapshot stripped of a write for a purge that no longer
 // stands stays held as its leftover, without it, until the write's own body joins
 #[test]
 fn stripped_copy_of_a_fallen_purge_stays_held() {
@@ -519,7 +519,7 @@ fn stripped_copy_of_a_fallen_purge_stays_held() {
     assert_eq!(read(&h, REG), int(7));
 }
 
-// spec/commits.md §5 (Bodies and deaths): a snapshot is replaced at the latest death among the
+// spec/history.md §1 (Bodies and deaths): a snapshot is replaced at the latest death among the
 // writes no later snapshot carries. 12 carries entries 1 (10) and 2 (11); 13 overwrites 1 at 3;
 // 14 carries 2 live; 15 overwrites 2 at 5. 14 keeps 2's history, so 12 is replaced at 3, 14 at 5.
 #[test]
@@ -539,7 +539,7 @@ fn snapshot_replaced_at_last_death_no_later_snapshot_carries() {
     assert_eq!((o.replaced_at[&(12, 0)], o.replaced_at[&(14, 0)]), (Some(at(3)), Some(at(5))));
 }
 
-// spec/commits.md §5 (The setting): a snapshot is judged by the setting like any body, from its
+// spec/history.md §3 (The setting): a snapshot is judged by the setting like any body, from its
 // replacement: carrying a write live, it keeps that write's history for D after it is replaced
 #[test]
 fn snapshot_kept_like_any_body() {
@@ -557,7 +557,7 @@ fn snapshot_kept_like_any_body() {
     assert_eq!(evaluate(&held(8, cs)).fates[&(12, 0)], Fate::MayDrop(DropWhy::Covered { by: 14 }));
 }
 
-// spec/commits.md §5 (Bodies and deaths): a later snapshot carrying a dead write holds its
+// spec/history.md §1 (Bodies and deaths): a later snapshot carrying a dead write holds its
 // history. 12 carries entry 1 (10); 11 writes entry 2; 13 carries both; 14 overwrites 1 at 4. 13
 // carries 12's dead write, so 12 is not dated by it (nothing else of it died): 13 is replaced at 4
 // and shows 1's history until 9, and 12 may go under 13's cover
@@ -580,7 +580,7 @@ fn a_later_snapshot_carrying_a_dead_write_holds_its_history() {
     assert_eq!(o.fates[&(12, 0)], Fate::MayDrop(DropWhy::Covered { by: 13 }));
 }
 
-// spec/commits.md §5 Bodies and deaths, spec/crdt.md §4.8: a text body whose char a later delete
+// spec/history.md §1 Bodies and deaths, spec/crdt.md §4.8: a text body whose char a later delete
 // hides is replaced at the delete's `ts`, though the state still holds the element's record (its
 // creation under a winning delete is dead); so it is no live delta kept to the aspect's live bound
 #[test]

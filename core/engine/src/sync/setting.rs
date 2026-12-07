@@ -1,4 +1,4 @@
-//! How long a writer waits for a setting it knows of and does not hold (spec/commits.md §5
+//! How long a writer waits for a setting it knows of and does not hold (spec/history.md §3
 //! Waiting for it): per valid `retention^.0` part of a held header not received, a wait placed
 //! at the pass place (`Core::place`) it began at, that ends once a complete pass of every sync
 //! ID this node reads carrying the thing, begun after it, is noted (spec/sync-status.md §1;

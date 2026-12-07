@@ -1,4 +1,4 @@
-//! Retention (spec/commits.md §5–§6; spec/crdt.md §4.7, §4.8, §8). Principle: every drop that
+//! Retention (spec/history.md §1-§12; spec/crdt.md §4.7, §4.8, §8). Principle: every drop that
 //! is not expiry or purge is a right holder's valid covering compaction snapshot; a node without
 //! write drops nothing on its own but expired content. Here: when a body was replaced, judged from
 //! the held set when asked (for keep-for-D, `bounds`), purge on replace (`replace`: the replacing writer's cover, covered
@@ -70,14 +70,14 @@ const T_FLOOR: u8 = 2;
 /// timer per aspect.
 pub(crate) const T_KEPT: u8 = 3;
 
-/// A signal delta's keep bound, wall ms (spec/commits.md §5 Signals): any body's keep at least
+/// A signal delta's keep bound, wall ms (spec/history.md §7 Signals): any body's keep at least
 /// (`bounds::part_keep`), replaced when written; `None`: kept for good.
 pub(crate) fn signal_bound(core: &Core, h: &Header, a: &osis_commit::AspectEntry) -> Option<u64> {
     let t = bounds::kept_until(core, h, a, Some(h.ts.wall_ms().0), h.ts);
     (t < osis_commit::FOREVER).then_some(t)
 }
 
-/// Whether part `ai` of `h` is a signal's past its keep bound at wall ms `now` (spec/commits.md §5
+/// Whether part `ai` of `h` is a signal's past its keep bound at wall ms `now` (spec/history.md §7
 /// Signals): past every bound, so no read shows it, no copy of it is taken and nothing makes it
 /// missing again (fetched).
 pub(crate) fn past_signal_bound(core: &Core, h: &Header, ai: usize, now: u64) -> bool {
@@ -158,7 +158,7 @@ fn known_part(core: &Core, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<(usize, s
     Ok((m.aspect(tid, ak).ok_or(Error::UnknownCommit(*c))?, m.header.clone()))
 }
 
-/// Whether the bodies of `(tid, ak)` have a relative keep bound (spec/commits.md §5): only then is
+/// Whether the bodies of `(tid, ak)` have a relative keep bound (spec/history.md §1): only then is
 /// when a body was replaced asked (`bounds::part_replaced_at`).
 pub(crate) fn bounded(core: &Core, tid: &Tid, ak: &Ak) -> bool {
     history::of(core, tid, ak).dated()
@@ -171,7 +171,7 @@ pub(crate) fn held_part(core: &Core, c: &CommitId, tid: &Tid, ak: &Ak) -> Option
     m.aspect(tid, ak).filter(|ai| m.holds(*ai))
 }
 
-/// Drops the delta of aspect `ai` of `c` from its body (spec/commits.md §5): the commit is kept
+/// Drops the delta of aspect `ai` of `c` from its body (spec/history.md §8): the commit is kept
 /// without it (same header), the aspect rebuilt
 /// shredded (node-sync deletes it at peers, judged from
 /// `Meta::body_gone`). A bare leftover stays for un-merge (spec/crdt.md §4.6) but past its
@@ -181,7 +181,7 @@ pub(crate) fn drop_part(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> 
     drop_part_for(tx, c, ai, DropFor::Other)
 }
 
-/// Whether a cover may drop part `ai` of `m` (spec/commits.md §5): not dropped, and a body, a
+/// Whether a cover may drop part `ai` of `m` (spec/history.md §8): not dropped, and a body, a
 /// leftover whose own writes live (`Hold::Leftover::own_live`) or an own-gone leftover past its expiry (gone for
 /// good, its writes in the coverer). A purge's bare leftover stays: the purge may fall and its
 /// writes come back. The one judgment of which parts a cover drops: the drop (`drop_part_for`,
@@ -215,7 +215,7 @@ pub(crate) fn own_kept_under(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &
 /// Whether `s` is another node's own cover at a removal (its header's marker, spec/wire.md §4
 /// field 17; spec/permissions.md §5.1, Own cover). It stands on that removal, which may fall (its
 /// author removed by an admin that never received it), so only the node that wrote it drops a
-/// body under it (spec/commits.md §5 Covered), whether or not the removal is held yet: every other
+/// body under it (spec/history.md §5 Covered), whether or not the removal is held yet: every other
 /// holder keeps what it held as before.
 pub(crate) fn others_own_cover(core: &Core, s: &CommitId) -> bool {
     core.ix.commits.get(s).is_some_and(|m| m.view.own_cover && m.origin != crate::events::Origin::Local)
@@ -235,7 +235,7 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<O
     tx.core.touch();
     let Some(mut m) = tx.core.ix.commits.get(c).cloned() else { return Ok(None) };
     let Some(a) = m.header.aspects.get(ai).cloned() else { return Ok(None) };
-    // a part judged invalid drops as invalid, whatever else asks (spec/permissions.md §6): it
+    // a part judged invalid drops as invalid, whatever else asks (spec/history.md §2): it
     // stays at peers and comes back once valid. As covered, a memory one would be forgotten,
     // and a holder judging it valid again would find it gone for good
     let why = if why == DropFor::Cover && goes_invalid(tx.core, c, &m, ai) { DropFor::Invalid } else { why };
@@ -287,7 +287,7 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<O
         })?;
     }
     // what it links joins its thing's freed set first; an invalid body's stays at peers with its
-    // pieces, a refetch source (spec/permissions.md §6)
+    // pieces, a refetch source (spec/history.md §2)
     if !invalid {
         freed::free_part(tx, c, ai)?;
     }
@@ -319,7 +319,7 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<O
     let uncovered = ((snapshot && why == DropFor::Other) || (own_cover && why != DropFor::Cover)) && uncover(tx, &a.tid, &a.ak)?;
     // the one path (notes/engine-validity.md, Flips against dropped data): the aspect is rebuilt from what is
     // held now, shredded (every local copy of the body goes,
-    // spec/commits.md §5). A valid snapshot dropped vouches no more for invalid deltas' writes
+    // spec/history.md §8). A valid snapshot dropped vouches no more for invalid deltas' writes
     // it carried (spec/permissions.md §5.2). A destroyed thing's aspects rebuild once, after its last part (`retention::destroy`).
     // An invalid part gave nothing (`apply::rebuilt`): its drop leaves the state as it is
     // unless it uncovered a part.
@@ -421,7 +421,7 @@ pub(crate) fn uncover(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<bool> {
     Ok(any)
 }
 
-/// Whether held part `ai` of `m` goes once judged invalid (spec/permissions.md §6): any but a
+/// Whether held part `ai` of `m` goes once judged invalid (spec/history.md §2): any but a
 /// role commit's (the role timeline and the possible holders read every held grant write, of any
 /// validity, spec/permissions.md §5.1, spec/commits.md §4; a unit holds and promotes the commit
 /// whole, spec/sync-deposits.md §2) and a part of this node's own commit (its user is told the write was
@@ -448,14 +448,14 @@ fn goes_invalid_any(core: &Core, c: &CommitId, m: &crate::engine::Meta, ai: usiz
 /// header, so a copy is not taken while it stays invalid and valid again it is fetched,
 /// `valid_again`) or, memory class, one reopened to be fetched (`Missing::ToFetch`): durable and
 /// memory alike, kept while node-sync knows an entry of it (`Engine::forgettable`: one dropped
-/// as invalid is forgettable, spec/commits.md §5 Forgetting); a memory one goes at a restart.
+/// as invalid is forgettable, spec/history.md §12 Forgetting); a memory one goes at a restart.
 pub(crate) fn kept_invalid(m: &crate::engine::Meta) -> bool {
     (0..m.view.aspects.len()).all(|ai| !m.holds(ai)) && (0..m.view.aspects.len()).any(|ai| m.missing_as(ai) == Some(Missing::ToFetch) || m.dropped_invalid(ai))
 }
 
 /// Whether content commit `c` holds no part but those dropped for a purge request, one at least
 /// (each gone for a standing request, `held_purged`), no permanent delta (a lasting header stays,
-/// spec/commits.md §5) and no `created.0` delta (a thing's first commit stays): kept only so that
+/// spec/history.md §8) and no `created.0` delta (a thing's first commit stays): kept only so that
 /// a fall of the request fetches a copy (`purge::rejudge_purges`), as one `kept_invalid` is.
 /// Either class: node-sync forgets it once none of its purged parts is listed
 /// (`Engine::forgettable`, `purged_unlisted`); a memory one is charged its own bytes until then.
@@ -472,8 +472,8 @@ pub(crate) fn kept_purged(core: &Core, c: &CommitId, m: &crate::engine::Meta) ->
     (0..n).any(purged) && (0..n).all(|ai| !m.holds(ai) || purged(ai)) && !m.header.aspects.iter().any(kept)
 }
 
-/// Whether no part of `m` dropped for a purge is listed (`listing::purged_keep` passed, spec/commits.md
-/// §7 Listed parts), read on the memo clock: a bound ahead wakes the reader then.
+/// Whether no part of `m` dropped for a purge is listed (`listing::purged_keep` passed, spec/history.md
+/// §13 Listed parts), read on the memo clock: a bound ahead wakes the reader then.
 fn purged_unlisted(core: &Core, c: &CommitId, m: &crate::engine::Meta) -> bool {
     (0..m.view.aspects.len()).filter(|ai| m.dropped(*ai).is_some_and(|d| d.why == DropFor::Other)).all(|ai| purge_unlisted(core, c, ai))
 }
@@ -526,7 +526,7 @@ pub(crate) fn drop_invalid(tx: &mut Tx<'_>) -> Result<()> {
 }
 
 /// The things whose `retention^.0` settings arrived, flipped or dropped this transaction
-/// (`Core::settings_due`): what their settings judge is judged again (spec/commits.md §5
+/// (`Core::settings_due`): what their settings judge is judged again (spec/history.md §3
 /// Convergence), from what is held, per aspect of the thing: the bodies that leave history or come
 /// back by the new setting are told and marked (`leaving::settings_changed`: O(those bodies), no
 /// body read), and purge on replace is settled where some setting asks for it (`settle_none`: a
@@ -542,7 +542,7 @@ pub(crate) fn settings_changed(tx: &mut Tx<'_>) -> Result<()> {
             if kept.purges() {
                 tx.core.none_due.insert((t, ak.clone()));
             }
-            // a live body kept for good may not be now (spec/commits.md §5 Kept while live): the
+            // a live body kept for good may not be now (spec/history.md §3 Kept while live): the
             // trigger weighs the aspect again
             let live = kept.live_until(Ts::MAX);
             if live > tx.now().0 {
@@ -557,8 +557,8 @@ pub(crate) fn settings_changed(tx: &mut Tx<'_>) -> Result<()> {
     Ok(())
 }
 
-/// The parts `parts` dropped while invalid that are valid now are missing again (spec/permissions.md
-/// §6): they give nothing until the body arrives again, as at a node that never received it
+/// The parts `parts` dropped while invalid that are valid now are missing again (spec/history.md
+/// §2): they give nothing until the body arrives again, as at a node that never received it
 /// (sync fetches it from any holder; with none it stays gone at every
 /// node alike). A signal's past its keep bound stays dropped (`past_signal_bound`).
 pub(crate) fn valid_again(tx: &mut Tx<'_>, parts: &[(CommitId, usize)]) -> Result<()> {
@@ -591,7 +591,7 @@ pub(super) fn reopen_in(tx: &mut Tx<'_>, c: &CommitId, m: &mut crate::engine::Me
 
 /// `reopen`, and sync fetches it again. A memory commit stays known
 /// while the part is to come (`Missing::ToFetch`). A dropped part judged invalid here
-/// (`drops_invalid`) is dropped as invalid instead (spec/permissions.md §6): a copy would drop so
+/// (`drops_invalid`) is dropped as invalid instead (spec/history.md §2): a copy would drop so
 /// on arrival, and missing, its commit would wait for good for a body no honest node logs while
 /// invalid (spec/sync-judgement.md §2 Judged invalid). It is judged again with the rest: valid,
 /// `valid_again` reopens it.
@@ -629,7 +629,7 @@ fn drop_as_invalid(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
 
 /// Whether a late copy of part `ai` of `c`, dropped or stripped, joins (`reopen_late` makes
 /// way for it). A body dropped other than as covered (one missing when purged) counts as never
-/// received (spec/commits.md §5): its copy joins and is judged again (`on_late`: stripped if
+/// received (spec/history.md §8): its copy joins and is judged again (`on_late`: stripped if
 /// expired or purged), so nodes holding the same bodies read alike. A leftover is replaced only by a whole copy: one of a delta no longer held
 /// gone here (an expired delta's never comes back; its purge's fall made it missing
 /// already, `rejudge_purges`); else the copy is the leftover and brings nothing. One dropped
@@ -638,7 +638,7 @@ fn drop_as_invalid(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
 /// no request (superseded, its thing deleted here) vanished whole and stays gone
 /// (`memory::forget_if_spent` forgets a spent commit); one missing when purged is a durable one's
 /// case. A signal's part past its keep bound is past every bound: no copy is taken
-/// (spec/commits.md §5 Signals), so a peer still holding it resends nothing that sticks.
+/// (spec/history.md §7 Signals), so a peer still holding it resends nothing that sticks.
 pub(crate) fn takes_late(tx: &Tx<'_>, c: &CommitId, ai: usize) -> bool {
     let Some(m) = tx.core.ix.commits.get(c) else { return false };
     if past_signal_bound(tx.core, &m.header, ai, tx.now().0) {
@@ -807,7 +807,7 @@ fn make_leftover(tx: &mut Tx<'_>, c: &CommitId, ai: usize, o: &[Owned], extra: &
     let Some(mut body) = body else {
         // nothing held of it: a leftover set aside at a fall (`unstrip`) is its body again;
         // else the list alone holds it gone, a copy joins stripped. A part missing when
-        // purged counts as received and dropped, so never fetched (spec/commits.md §5:
+        // purged counts as received and dropped, so never fetched (spec/history.md §8:
         // `purged_on`, `body_gone`); one dropped already stays so.
         if m.missing(ai)
             && let Some(l) = leftover::get(tx, &a.tid, &a.ak, c, ai)?
@@ -894,7 +894,7 @@ fn expire_snapshot(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<(T
 }
 
 /// Snapshot part `ai` of `c` carries a copy of a write on its aspect's gone list
-/// (spec/crdt.md §4.7 Gone writes, spec/commits.md §5): held as its leftover from now on, without
+/// (spec/crdt.md §4.7 Gone writes, spec/history.md §8): held as its leftover from now on, without
 /// those copies. Store only: the state took the copies stripped (`apply::join_into_state`), or the
 /// caller rebuilds the aspect.
 pub(crate) fn strip_carried(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
@@ -1031,7 +1031,7 @@ fn unstrip(tx: &mut Tx<'_>, c: &CommitId, ai: usize, kept: bool) -> Result<()> {
 
 /// Takes delta `ai` of `c`'s writes off its body (`make_leftover`): at expiry, or `purged`. A snapshot has
 /// no writes of its own: one a request names stays held, its copies of what the request takes
-/// stripped by the rebuild that request runs (spec/commits.md §5), so a purge never drops a
+/// stripped by the rebuild that request runs (spec/history.md §8), so a purge never drops a
 /// cover. A part of
 /// it waiting in the stored pending copy goes at expiry (`strip_pending`); purged, the request's
 /// wake of the copy (`Wake::Thing`) holds it gone there as `pending_drops` does. A part missing
@@ -1054,7 +1054,7 @@ fn hold_gone(tx: &mut Tx<'_>, c: &CommitId, ai: usize, purged: bool, changed: &m
         changed.insert(k);
     }
     // a memory commit's leftover may be superseded now (spec/sync-compaction.md §2), or covered by a
-    // held snapshot (spec/commits.md §5); its caller forgets it
+    // held snapshot (spec/history.md §1); its caller forgets it
     changed.extend(memory::superseded_rest(tx, c)?);
     if let Some(a) = m.header.aspects.get(ai) {
         let k = (a.tid, a.ak.clone());
@@ -1152,7 +1152,7 @@ fn on_parts(tx: &mut Tx<'_>, id: &CommitId, h: &Header, ais: BTreeSet<usize>, pu
         }
         purge::purge_arrived(tx, id, h, ai, purged)?;
         // a snapshot's copies of commits not held here, judged by its facts; a commit whose copies
-        // were judged so: its header decides from now on (spec/commits.md §5 Without the header)
+        // were judged so: its header decides from now on (spec/history.md §8 Without the header)
         if h.kind.is_compaction() || carried_gone(tx.core, &a.tid, &a.ak, &h.form.own_source(h.signer, *id)) {
             purge::rejudge_carried(tx, &a.tid, &a.ak, purged)?;
         }
@@ -1332,7 +1332,7 @@ fn run_timer(tx: &mut Tx<'_>, t: u64, c: &CommitId, ai: usize, kind: u8, changed
 
 /// The parts of commit `id`'s stored pending copy (header `h`, resolved) past their expiry go as
 /// their expiry timers take them (`Engine::tick`), before anything reads the copy to apply it: a
-/// part waiting when its expiry passes counts as never received (spec/commits.md §5), whenever
+/// part waiting when its expiry passes counts as never received (spec/history.md §9), whenever
 /// ticks run.
 pub(crate) fn expire_waiting(tx: &mut Tx<'_>, id: &CommitId, pending: &osis_commit::CommitBlob, h: &Header) -> Result<()> {
     let Some(t) = h.expires.filter(|t| *t <= tx.now().0) else { return Ok(()) };
@@ -1462,7 +1462,7 @@ impl Engine {
     }
 
     /// Whether commit `c` may be forgotten, ID included, once node-sync knows no entry of it
-    /// (spec/commits.md §5, Forgetting): only where forgetting changes no read, every part of
+    /// (spec/history.md §12, Forgetting): only where forgetting changes no read, every part of
     /// it covered, dropped as invalid or a fire dropped out of history, nothing waiting. A content
     /// commit or content snapshot every part of which dropped as covered (by any writer's cover),
     /// as invalid or as a fire out of history or expired, or missing on a thing whose record is not held (a
@@ -1544,7 +1544,7 @@ impl Engine {
     }
 
     /// The parts of durable content or role commit `c` that drop as covered now, for node-sync to drop
-    /// (`drop_body`; spec/commits.md §5 Covered, Own replaces, Keep bounds;
+    /// (`drop_body`; spec/history.md §5 Covered, Own replaces, Keep bounds;
     /// spec/sync-compaction.md §1 Own bodies): each covered by a held valid snapshot (of two
     /// covered-equal ones the higher commit ID goes) or by its author's own replaces, past its
     /// keep-at-least bound (read on the memo clock: a bound ahead wakes the reader then), never a
@@ -1587,7 +1587,7 @@ impl Engine {
                 let mut done = false;
                 for s in snaps {
                     // a part never received holds nothing to keep: any cover drops it,
-                    // another node's own cover too (spec/commits.md §5 Covered)
+                    // another node's own cover too (spec/history.md §5 Covered)
                     if snapshot::drops_under(tx, &s, &c, &tid, &ak)? && (missing || !own_kept_under(tx, &s, &c, &tid, &ak)?) {
                         done = true;
                         break;
@@ -1618,7 +1618,7 @@ impl Engine {
 
     /// Drops a body as covered (compaction, executed by node-sync): aspect `ak` of commit `c`.
     /// Refused unless a held valid snapshot covers it (every drop but expiry and purge is one
-    /// as covered, spec/commits.md §5).
+    /// as covered, spec/history.md §5).
     pub fn drop_body(&mut self, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<()> {
         let (c, tid, ak) = (*c, *tid, ak.clone());
         self.run(|tx| {
@@ -1650,7 +1650,7 @@ mod tests {
     use osis_crdt::{Op, PathOp, PathSeg};
     use osis_schema::core_types as ct;
 
-    // spec/sync-set.md §3 (Nothing of R stays), spec/commits.md §5 (What a held thing needs):
+    // spec/sync-set.md §3 (Nothing of R stays), spec/history.md §12 (What a held thing needs):
     // peer 1 holds peer 0's thing, lets it go and restarts before any pass ends. No open keeps what
     // was leaving, and an idle node ends no pass: with none in flight the open's judgement runs at
     // once and the content goes (failed: it waited for a pass end, and the content stayed read).
@@ -1673,7 +1673,7 @@ mod tests {
         assert_eq!(lp.peers[1].engine.get(&t, &x).unwrap(), None);
     }
 
-    // spec/commits.md §5 Forgetting, §7: a forgotten commit's mark (`f/`) stays while the aspect
+    // spec/history.md §12 Forgetting, §14: a forgotten commit's mark (`f/`) stays while the aspect
     // holds a body an undo could revert (an undo of it may have replaced what was forgotten) and
     // goes with the last of them: storage as a node's that never held the forgotten commit
     // (`apply::settle_forgotten`; sync `growth::releasing_own_things_*`).
@@ -1707,7 +1707,7 @@ mod tests {
         assert!(!e.local_census().unwrap().contains_key("f/"), "no row");
     }
 
-    // spec/commits.md §5 (replaced), scale: a reset killing every write of a filled map dates
+    // spec/history.md §1 (replaced), scale: a reset killing every write of a filled map dates
     // the fill and a snapshot of it walking each held part a few times for its winners, never
     // once per death: the same count for 10 times the writes.
     #[test]
@@ -1735,7 +1735,7 @@ mod tests {
         assert_eq!(walks(200), w, "walks per judgment grow with the deaths");
     }
 
-    // spec/commits.md §5 (replaced), issues/derived-state-recomputed.md: a replaced body's keep
+    // spec/history.md §1 (replaced), issues/derived-state-recomputed.md: a replaced body's keep
     // bound is judged once per change of what it reads (its date, held as its row): asked again,
     // after writes on another aspect, or after a write on its aspect superseding another body's
     // writes, it judges nothing; the body that write replaces is judged again.
@@ -2025,7 +2025,7 @@ mod tests {
         assert!(lp.peers[0].engine.delta_live(&c, &t, &ak).unwrap(), "fetched from its author: live");
     }
 
-    // spec/commits.md §5 live writes, by dot, and a delta stamp marks many positions: C's snapshot,
+    // spec/history.md §1 live writes, by dot, and a delta stamp marks many positions: C's snapshot,
     // invalid at C after A's lowering, holds A's write to field 0 (dead here), and of field 1 only
     // C's reset of it (invalid too), so field 1's entry, under the same stamp, is live here at a
     // position the snapshot does not hold.
@@ -2101,7 +2101,7 @@ mod tests {
         assert!(e.core.ix.commits.get(&c).unwrap().dropped(0).is_some_and(|d| d.why == DropFor::Other), "the purged part is dropped: nothing of it is left");
     }
 
-    // spec/commits.md §5 (own replaces; purge), spec/crdt.md §4.7: a purged whole replace is gone,
+    // spec/history.md §6 (own replaces; purge), spec/crdt.md §4.7: a purged whole replace is gone,
     // so no own replace, through a fall (missing: never received) and a rise of its purge
     // (dropped again); `check_index` compares the index with a load from the commit records.
     #[test]
@@ -2171,7 +2171,7 @@ mod tests {
         (p1, ds)
     }
 
-    // spec/commits.md §5 (own replaces; purge), spec/crdt.md §4.7: a purged own replace is gone,
+    // spec/history.md §6 (own replaces; purge), spec/crdt.md §4.7: a purged own replace is gone,
     // so no cover: a body dropped under it and one other own replace is missing again at the
     // purge, and stays so through its fall, as at a node that holds the same commits and never saw
     // the fall. W writes C0, then whole replaces C2, C3; C0 is dropped as covered; the admin X
@@ -2214,7 +2214,7 @@ mod tests {
         lp.peers[2].engine.check_index();
     }
 
-    // spec/commits.md §5 Bodies and deaths (a write of a delta invalid here supersedes nothing):
+    // spec/history.md §1 Bodies and deaths (a write of a delta invalid here supersedes nothing):
     // reader R holds A's C1 on a register kept an hour after replaced and W's C2 replacing it;
     // A's removal of W, written before C2, reaches R last: C2 turns invalid and C1's date moves
     // back to none (live again), its row with it.
@@ -2251,7 +2251,7 @@ mod tests {
         assert_eq!(e.core.ix.dated.get(&(c1, t, reg.clone())), None, "its row gone");
     }
 
-    // spec/permissions.md §5.2, spec/commits.md §5 Forgetting: a coverer forgotten while a body
+    // spec/permissions.md §5.2, spec/history.md §12 Forgetting: a coverer forgotten while a body
     // dropped under it is still known (its entries not deleted yet) leaves that body under the
     // covers it dropped under: a snapshot falling invalid later uncovers nothing a held valid one
     // still carries. Reader R drops W's C under A's S1, S1 under A's S2, forgets S1; W's
@@ -2393,7 +2393,7 @@ mod tests {
         assert!(lp.peers[0].engine.core.ix.handed.is_empty(), "nor after a restart");
     }
 
-    // spec/commits.md §5 (Forgetting: parts dropped for a purge request, not past its `expires`):
+    // spec/history.md §12 (Forgetting: parts dropped for a purge request, not past its `expires`):
     // whether a purged commit is forgettable is read on the memo clock, with a wake at its expiry,
     // so a reader following it is due then with nothing else moving.
     #[test]
@@ -2421,7 +2421,7 @@ mod tests {
         assert_eq!(e.core.time.next(), Some(expires), "a wake at its expiry");
     }
 
-    // spec/commits.md §5 (Forgetting: only where forgetting changes no read), spec/crdt.md §4.7:
+    // spec/history.md §12 (Forgetting: only where forgetting changes no read), spec/crdt.md §4.7:
     // a purged write has no effect on the read, so its commit, kept only for its purged part, may
     // be forgotten at once, the read unchanged: the write it replaced.
     #[test]
@@ -2487,8 +2487,8 @@ mod tests {
         c
     }
 
-    // spec/commits.md §5 (Forgetting: a commit judged invalid, every part dropped as invalid, goes
-    // once no entry of it is known), spec/permissions.md §6 (Invalid deltas: valid again, it is
+    // spec/history.md §12 (Forgetting: a commit judged invalid, every part dropped as invalid, goes
+    // once no entry of it is known), spec/history.md §10 (Invalid deltas: valid again, it is
     // received again from any holder): a lowered writer's write is forgettable at the remover,
     // forgetting it changes no read, survives a restart, and a copy arriving again is dropped and
     // forgettable again; after a re-grant the copy is held and read.
@@ -2520,8 +2520,8 @@ mod tests {
         assert!(!e.forgettable(&c).unwrap() && e.get(&t, &x).unwrap() == Some(Value::Int(1)), "re-granted: held and read");
     }
 
-    // spec/permissions.md §6 (Invalid deltas: a node keeps a delta of its own commit judged
-    // invalid), spec/commits.md §5 (Forgetting): the lowered writer's own write, invalid once it
+    // spec/history.md §10 (Invalid deltas: a node keeps a delta of its own commit judged
+    // invalid), spec/history.md §12 (Forgetting): the lowered writer's own write, invalid once it
     // holds the lowering, stays held across a restart (judging at open knows its account), so it
     // is never forgettable there and a re-grant gives it back from its author.
     #[test]
@@ -2542,8 +2542,8 @@ mod tests {
         assert!(held(&mut lp), "and still after a restart");
     }
 
-    // spec/commits.md §5 (Forgetting: a commit judged invalid carrying a purge request goes only
-    // where the request holds the right over nothing), spec/permissions.md §6 (A purge request: an invalid one
+    // spec/history.md §12 (Forgetting: a commit judged invalid carrying a purge request goes only
+    // where the request holds the right over nothing), spec/history.md §8 (A purge request: an invalid one
     // purges nothing): the lowered writer's invalid commit purging its write on `t` (it lost write
     // there) is forgettable; one purging its write on `u`, where it is still admin, drops that
     // write and is kept, also past a lowering on `u` whose frontier lists it.
@@ -2588,8 +2588,8 @@ mod tests {
         e.check_index();
     }
 
-    // spec/permissions.md §6 (Invalid deltas: dropped as invalid, whatever else asks),
-    // spec/commits.md §5 (Forgetting): peer 2 takes a lowered writer's write and its purge of it
+    // spec/history.md §10 (Invalid deltas: dropped as invalid, whatever else asks),
+    // spec/history.md §12 (Forgetting): peer 2 takes a lowered writer's write and its purge of it
     // before the lowering; with the lowering both are invalid and the purge falls, yet the write
     // stays dropped as invalid, not missing (no honest node logs it while invalid, so missing it
     // was kept for good): both are forgettable and forgetting them changes no read.

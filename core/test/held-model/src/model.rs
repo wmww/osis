@@ -15,15 +15,15 @@ pub type DeltaRef = (CommitId, ThingId, Aspect);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum KeepWhy {
-    /// It or its commit waits (spec/commits.md §4); spec/commits.md §5: kept until it joins.
+    /// It or its commit waits (spec/commits.md §4); spec/history.md §4: kept until it joins.
     Pending,
     /// Role-class: fixed retention; the model drops none (ASSUMPTIONS.md).
     Role,
     /// In history (the thing's setting keeps it, `Outcome::out`), or before a purge request's
     /// floor: only purge or expiry act on it.
     Until,
-    /// Live (not replaced) before its aspect's live bound (`Outcome::live_until`, spec/commits.md
-    /// §5 Kept while live): only purge, expiry or invalidity act on it.
+    /// Live (not replaced) before its aspect's live bound (`Outcome::live_until`, spec/history.md
+    /// §3 Kept while live): only purge, expiry or invalidity act on it.
     Live,
     /// Nothing lets it go: uncovered, fixed retention, or a live delta held invalid.
     Plain,
@@ -31,11 +31,11 @@ pub enum KeepWhy {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum LeftoverWhy {
-    /// Its commit's expiry passed (spec/commits.md §6).
+    /// Its commit's expiry passed (spec/history.md §9).
     Expired,
-    /// A purge request that holds the right names it (spec/commits.md §5 Purge).
+    /// A purge request that holds the right names it (spec/history.md §8 Purge).
     Purged,
-    /// A waiting part a purge request names (spec/commits.md §5).
+    /// A waiting part a purge request names (spec/history.md §8).
     PendingPurged,
     /// It carries a copy of a gone write (spec/crdt.md §4.7 Gone writes).
     Copy,
@@ -43,15 +43,15 @@ pub enum LeftoverWhy {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum DropWhy {
-    /// Covered by a valid snapshot whose commit holds the right over it (spec/commits.md §5).
+    /// Covered by a valid snapshot whose commit holds the right over it (spec/history.md §5).
     Covered { by: CommitId },
     /// A waiting part past its expiry, or an unjoinable (parked) body expired or purged: it counts
-    /// as never received (spec/commits.md §5, spec/versioning.md §2).
+    /// as never received (spec/history.md §10, spec/versioning.md §2).
     Gone,
-    /// Judged invalid, not the node's own (spec/permissions.md §6): missing from then on, so
+    /// Judged invalid, not the node's own (spec/history.md §2): missing from then on, so
     /// fetched again if it turns valid.
     Invalid,
-    /// A signal body out of history (spec/commits.md §5 Signals): no state needs it and no
+    /// A signal body out of history (spec/history.md §7 Signals): no state needs it and no
     /// history lists it, so a node may drop it, whole or leftover, and takes no copy of it again.
     PastBound,
     /// On a thing that does not exist here (no creation joined), or of a commit whose author
@@ -59,7 +59,7 @@ pub enum DropWhy {
     /// known (notes/expiry-creation-design.md §3 Wait, don't judge).
     Unknown,
     /// On a destroyed thing (every creation of it joined is expired or purged): the node forgets the
-    /// thing but its gone creations and `roles.0` (spec/commits.md §5 Destruction).
+    /// thing but its gone creations and `roles.0` (spec/history.md §11 Destruction).
     Destroyed,
 }
 
@@ -75,7 +75,7 @@ pub enum Fate {
     /// and invalid parts).
     MustDrop(DropWhy),
     /// Its own writes are removed with no reason left (a purge that fell): it counts as
-    /// never received and is fetched again (spec/permissions.md §6).
+    /// never received and is fetched again (spec/history.md §2).
     NeverReceived,
 }
 
@@ -100,7 +100,7 @@ pub struct Outcome {
     pub fates: BTreeMap<PartRef, Fate>,
     /// Held valid bodies holding a write the canonical state does not (replaced content).
     pub replaced: BTreeSet<PartRef>,
-    /// Per replaced body: wall ms when it was replaced (spec/commits.md §5): per dead write, the
+    /// Per replaced body: wall ms when it was replaced (spec/history.md §1): per dead write, the
     /// earliest `ts` among the held valid writes superseding it (read from any other held valid
     /// body holding one, a vouched copy of an invalid delta's write by its own `ts` too); a body
     /// at its latest; a signal's at its own `ts`. History counts from it.
@@ -112,7 +112,7 @@ pub struct Outcome {
     /// in history (`Outcome::in_history` at their replaced-at), not purged. A function of the held set.
     pub history: BTreeMap<(ThingId, Aspect), BTreeSet<(Stamp, CommitId)>>,
     /// Per thing, its held valid `retention^.0` bodies, ordered by the write each carries: the
-    /// last is the current setting (spec/commits.md §5 The setting, In force).
+    /// last is the current setting (spec/history.md §3 The setting, In force).
     pub settings: BTreeMap<ThingId, Vec<(Key, Setting)>>,
     /// Per replaced body, the `ts` of the oldest dead write it is dated by (a fire: its own):
     /// what the current entry's `purge_before` is judged against.
@@ -154,7 +154,7 @@ pub struct Outcome {
 
 impl Outcome {
     /// The current setting's entry for `(t, a)`, as the greenfield judgment takes it: the newest
-    /// held valid setting by the write it carries (spec/commits.md §5 In force), its entry
+    /// held valid setting by the write it carries (spec/history.md §3 Current setting), its entry
     /// governing `a` (purge on replace reading as no history on a signal), with the floor of `a`
     /// joined over every held valid setting (One way). `None`: no setting, or a fixed-retention
     /// aspect.
@@ -170,7 +170,7 @@ impl Outcome {
         Some(thing_history::Setting { ts: 0, id: 0, opt, floor: Setting::joined_floor(&stamps, Some(a.name)) })
     }
     /// The moment a body of `(t, a)` replaced at wall ms `r`, its oldest dead write at `ts` `w`,
-    /// leaves history by the current setting (spec/commits.md §5 The setting). `NEVER`:
+    /// leaves history by the current setting (spec/history.md §3 The setting). `NEVER`:
     /// a fixed-retention aspect, or a setting keeping it for good.
     pub fn out(&self, t: ThingId, a: Aspect, r: u64, w: u64) -> u64 {
         if a.fixed() {
@@ -187,7 +187,7 @@ impl Outcome {
     }
     /// Whether a body of `(t, a)` replaced at `r` (oldest dead write at `w`) is kept from a
     /// covered drop at `now`: in history, or, where the current setting keeps history for `a`,
-    /// until the node's clock reaches `r` (spec/commits.md §5 Keep bounds); elsewhere nothing is
+    /// until the node's clock reaches `r` (spec/history.md §4 Keep bounds); elsewhere nothing is
     /// dated and a covered body drops at once, whatever the thing's other aspects keep. Per part:
     /// `r` is the part's own replacement. Listing follows history.
     pub fn kept(&self, t: ThingId, a: Aspect, r: u64, w: u64, now: u64) -> bool {
@@ -197,14 +197,14 @@ impl Outcome {
     pub fn aspect_keeps(&self, t: ThingId, a: Aspect) -> bool {
         self.current(t, a).is_some_and(|s| matches!(s.opt, Opt::Keep { .. }))
     }
-    /// Whether part `i` of `c` is a live delta of spec/commits.md §5 Kept while live: held valid,
+    /// Whether part `i` of `c` is a live delta of spec/history.md §3 Kept while live: held valid,
     /// not replaced, a content commit's (not a snapshot's; role-class parts are fixed retention),
     /// not a signal's.
     pub fn live_delta(&self, c: &Commit, i: usize) -> bool {
         c.kind == CommitKind::Content && !c.parts[i].aspect.signal && self.valid.get(&(c.id, i)) == Some(&true) && !self.replaced.contains(&(c.id, i))
     }
     /// Until when a live delta of `(t, a)` written at `ts` `w` (`live_delta`) is kept from a
-    /// covered drop (spec/commits.md §5 Kept while live); 0: a cover drops it at once. `NEVER` for
+    /// covered drop (spec/history.md §3 Kept while live); 0: a cover drops it at once. `NEVER` for
     /// fixed retention.
     pub fn live_until(&self, t: ThingId, a: Aspect, w: u64) -> u64 {
         if a.fixed() {
@@ -214,7 +214,7 @@ impl Outcome {
     }
     /// Whether a value body of `(t, a)` replaced at `r`, its oldest dead write at `w`, is under
     /// purge on replace by the current setting: its entry purges on replace, or `w` is before its
-    /// `purge_before` (spec/commits.md §5 One way).
+    /// `purge_before` (spec/history.md §3 Floor).
     pub fn purges(&self, t: ThingId, a: Aspect, r: u64, w: u64) -> bool {
         thing_history::under_purge(self.current(t, a), thing_history::Rule::Floor, &thing_history::Body { ts: w, id: 0, fire: a.signal }, r)
     }
@@ -321,7 +321,7 @@ fn names<'a>(q: &'a Commit, c: &'a Commit, p: &'a Part) -> impl Iterator<Item = 
     })
 }
 
-/// spec/permissions.md §6: whether request `q` names part `i` of `c` by an item whose request
+/// spec/history.md §2: whether request `q` names part `i` of `c` by an item whose request
 /// holds a right over it (an item on `created.0` is a destruction's).
 fn purges(tl: &Timeline, q: &Commit, c: &Commit, i: usize) -> bool {
     let p = &c.parts[i];
@@ -365,7 +365,7 @@ fn join_held<'a>(h: &'a Held, parked: &BTreeSet<CommitId>, ov: &Overlap, dots: &
         let view: Vec<Commit> = live.iter().filter(|c| applied.contains(&c.id)).map(|c| without(c, &out)).collect();
         let grants = grant_writes(&view, &world);
         // a thing exists while a creation of it joins, or while it is known by its record alone,
-        // no held commit listing a creation of it (spec/commits.md §5: a record is identity)
+        // no held commit listing a creation of it (spec/history.md §1: a record is identity)
         let listed: BTreeSet<ThingId> = live.iter().flat_map(|c| c.parts.iter()).filter(|p| p.aspect == Aspect::CREATED).map(|p| p.thing).collect();
         let exists: BTreeSet<ThingId> = view.iter().flat_map(|c| c.parts.iter()).filter(|p| creation(p).is_some()).map(|p| p.thing).chain(world.links().keys().copied().filter(|t| !listed.contains(t))).collect();
         let parts = || live.iter().flat_map(|c| c.parts.iter().enumerate().map(move |(i, p)| (c, i, p))).filter(|(_, _, p)| held(p));
@@ -529,7 +529,7 @@ pub fn timeline(h: &Held) -> Timeline {
 
 /// Whether a destroyed thing keeps this part: its gone creations (headers) and `roles.0`, however
 /// it was destroyed: the destruction is judged from them, and authority that passed through the
-/// thing stands as its grant writes say (spec/commits.md §5 Destruction).
+/// thing stands as its grant writes say (spec/history.md §11 Destruction).
 fn kept_when_destroyed(p: &Part) -> bool {
     p.aspect == Aspect::ROLES || p.aspect == Aspect::CREATED
 }
@@ -545,7 +545,7 @@ fn forget(h: &Held, things: &BTreeSet<ThingId>) -> Held {
 }
 
 /// What a node holds at quiet (no arrival or release left to judge) of the things outside its
-/// node closure, every thing not in `closure` (spec/commits.md §5 What a held thing needs): its
+/// node closure, every thing not in `closure` (spec/history.md §12 What a held thing needs): its
 /// certificates alone, never content, whether or not it was ever in the node closure. `h` with
 /// every content part on such a thing counting as never received: all but its creation and its
 /// role commits' parts (role-class: `roles.0`, and the `sync.0` steps place keys by; `retention^.0`
@@ -642,7 +642,7 @@ fn judge(h: &Held, ov: &Overlap) -> (Outcome, Timeline) {
         }
     }
 
-    // Purge (spec/commits.md §5, spec/permissions.md §6): an applied request drops the named
+    // Purge (spec/history.md §8, spec/history.md §2): an applied request drops the named
     // joined or missing deltas of applied commits and marks waiting parts gone. A snapshot
     // has no writes of its own: a request naming it takes nothing.
     let mut pending_purged: BTreeSet<PartRef> = BTreeSet::new();
@@ -672,7 +672,7 @@ fn judge(h: &Held, ov: &Overlap) -> (Outcome, Timeline) {
             }
         }
     }
-    // The settings (spec/commits.md §5 The setting): every held valid `retention^.0` body of an
+    // The settings (spec/history.md §3 The setting): every held valid `retention^.0` body of an
     // applied commit not gone (not expired, not purged), a snapshot's by the write it carries
     for c in view.iter() {
         for (i, p) in c.parts.iter().enumerate() {
@@ -712,7 +712,7 @@ fn judge(h: &Held, ov: &Overlap) -> (Outcome, Timeline) {
     let is_gone = |c: CommitId, t: ThingId, a: Aspect| gone_m.contains(&(c, t, a));
 
     // A content body held without its own writes (`Part::stripped`) with no reason (gone for a
-    // purge that fell) counts as never received (spec/permissions.md §6). One this node stripped of
+    // purge that fell) counts as never received (spec/history.md §2). One this node stripped of
     // another delta's writes stays held.
     let never_received = |c: &Commit, p: &Part| -> bool { c.kind == CommitKind::Content && !is_gone(c.id, p.thing, p.aspect) && body(p).is_some() && p.stripped.contains(&c.id) };
 
@@ -769,7 +769,7 @@ fn judge(h: &Held, ov: &Overlap) -> (Outcome, Timeline) {
         contrib.insert((t, a), bodies);
     }
 
-    // Replaced bodies (spec/commits.md §5 Bodies and deaths): a held valid body holding a write
+    // Replaced bodies (spec/history.md §1 Bodies and deaths): a held valid body holding a write
     // dead in the state (not held there, or held there and not winning, spec/crdt.md §4.8),
     // joining into the state leaving it unchanged (the write is dead, not un-merged). Only writes
     // lasting at least as long as the body's own supersede it (spec/crdt.md §4.8): a body is
@@ -780,7 +780,7 @@ fn judge(h: &Held, ov: &Overlap) -> (Outcome, Timeline) {
         for (i, p) in c.parts.iter().enumerate() {
             let Some(f) = body(p) else { continue };
             let (t, a) = (p.thing, p.aspect);
-            // a signal write is replaced the moment it is written (spec/commits.md §5 Signals):
+            // a signal write is replaced the moment it is written (spec/history.md §7 Signals):
             // history from its own `ts` under the entry governing its AK
             if a.signal {
                 if c.kind != CommitKind::Content || valid_m.get(&(c.id, i)) != Some(&true) || never_received(c, p) {
@@ -957,13 +957,13 @@ fn judge(h: &Held, ov: &Overlap) -> (Outcome, Timeline) {
 }
 
 /// The wall ms before which a commit's bodies are must-hold at every node whatever the settings:
-/// a purge request's floor `wall(ts) + ROLE_KEEP` for a commit carrying one (spec/commits.md §5
+/// a purge request's floor `wall(ts) + ROLE_KEEP` for a commit carrying one (spec/history.md §8
 /// Purge), else 0. History counts from the held set and the settings (`Outcome::out`).
 pub fn kept_until(c: &Commit) -> u64 {
     if c.purge.is_empty() { 0 } else { wall(c.ts).saturating_add(ROLE_KEEP) }
 }
 
-/// Whether a signal body is kept: in history from its own `ts` (spec/commits.md §5 Signals), or
+/// Whether a signal body is kept: in history from its own `ts` (spec/history.md §7 Signals), or
 /// before its commit's purge floor.
 pub fn signal_kept(o: &Outcome, c: &Commit, p: &Part, now: u64) -> bool {
     now < kept_until(c) || o.in_history(p.thing, p.aspect, wall(c.ts), c.ts, now)
@@ -991,7 +991,7 @@ fn fate(
         return (Fate::Keep(KeepWhy::Role), false);
     }
     let waits = !o.applied.contains(&c.id) || waiting.contains(&pr);
-    // a waiting part past its expiry goes (spec/commits.md §5); an unjoinable body cannot be
+    // a waiting part past its expiry goes (spec/history.md §9); an unjoinable body cannot be
     // stripped, so a purge or expiry drops it whole (spec/versioning.md §2)
     if (waits && expired(c, now)) || (p.body == Body::Parked && (expired(c, now) || o.purged.contains_key(&pr) || pending_purged.contains(&pr))) {
         return (Fate::MustDrop(DropWhy::Gone), false);
@@ -1006,11 +1006,11 @@ fn fate(
             return (Fate::Leftover(LeftoverWhy::PendingPurged), false);
         }
         // a waiting body keeps its body, copies of gone writes included, until its commit
-        // applies (spec/commits.md §5, spec/crdt.md §4.7 Gone writes)
+        // applies (spec/history.md §8, spec/crdt.md §4.7 Gone writes)
         return (Fate::Keep(KeepWhy::Pending), false);
     }
     // a signal body is never covered (no state to snapshot): kept until its keep bound, then it
-    // may go, whole or as an expired or purged leftover (spec/commits.md §5 Signals)
+    // may go, whole or as an expired or purged leftover (spec/history.md §7 Signals)
     if p.aspect.signal && !signal_kept(o, c, p, now) {
         return (Fate::MayDrop(DropWhy::PastBound), false);
     }
@@ -1031,7 +1031,7 @@ fn fate(
         return (Fate::Keep(KeepWhy::Until), false);
     }
     // A body carrying a copy of a gone write is held as its leftover, and is a body
-    // like a whole one for its mode and covering (spec/commits.md §5 Dropping a body).
+    // like a whole one for its mode and covering (spec/history.md §8 Dropping a body).
     let ws = body(p).map_or_else(|| Frag::empty(0), |f| dots.strip(t, a, f, &|x| is_gone(x, t, a)));
     let keep = |why| if copy { Fate::Leftover(LeftoverWhy::Copy) } else { Fate::Keep(why) };
     if now < kept_until(c) {
@@ -1041,11 +1041,11 @@ fn fate(
     if p.aspect.fixed() {
         return (keep(KeepWhy::Plain), false);
     }
-    // Covers: a valid snapshot ending no earlier than the body (spec/commits.md §5 Covered: a
+    // Covers: a valid snapshot ending no earlier than the body (spec/history.md §5 Covered: a
     // lasting one any body, one expiring at T a body expiring by T) whose part on the aspect
     // covers the body by the join; a snapshot body only by one stamped later, or at the same `ts`
     // by one with a lower commit ID (covered-equal, spec/sync-compaction.md §1); another node's
-    // own cover never (only its writer drops a held body under it, spec/commits.md §5 Covered).
+    // own cover never (only its writer drops a held body under it, spec/history.md §5 Covered).
     // Each with whether its commit holds the purge right over the body.
     let outlasts = |s: &Commit| s.expires.unwrap_or(NEVER) >= c.expires.unwrap_or(NEVER) && !expired(s, now);
     let covering: Vec<(CommitId, bool)> = live
@@ -1061,14 +1061,14 @@ fn fate(
     let by_right = covering.iter().find(|x| x.1).map(|x| x.0);
     let by_any = by_right.or(covering.first().map(|x| x.0));
     let right = tl.my_right(t, pr).is_some();
-    // spec/commits.md §5 The setting: in history, kept (compaction may not drop it); under purge on
+    // spec/history.md §3 The setting: in history, kept (compaction may not drop it); under purge on
     // replace, gone at every node once a right holder covers it and the clock reaches its
     // replacement, owed by a right holder until then; out of history, any valid writer's cover
     // drops it (Tess's decision 4, notes/engine-retention-history.md). A live delta (held valid,
     // not replaced) is kept to its aspect's live bound, then drops under any cover as a replaced
-    // one out of history (spec/commits.md §5 Kept while live; its author's own covers only is
+    // one out of history (spec/history.md §3 Kept while live; its author's own covers only is
     // node-sync's rule, spec/sync-compaction.md §1 own bodies, AMBIGUITIES 70). A live delta held invalid
-    // (the author's own, kept by spec/permissions.md §6) is no live delta of that rule.
+    // (the author's own, kept by spec/history.md §2) is no live delta of that rule.
     if c.kind != CommitKind::Snapshot && !o.replaced.contains(&pr) && o.valid.get(&pr) != Some(&true) {
         return (keep(KeepWhy::Plain), false);
     }
@@ -1098,7 +1098,7 @@ pub fn cover(h: &Held, o: &Outcome, thing: ThingId, aspect: Aspect, ends: Option
 }
 
 /// The covers `me` owes (`Outcome::owed`): per aspect, one ending when each owed body ends (a
-/// cover lasts as long as what it covers, spec/commits.md §5 Purge on replace).
+/// cover lasts as long as what it covers, spec/history.md §4 Purge on replace).
 pub fn owed_covers(h: &Held, o: &Outcome) -> BTreeSet<(ThingId, Aspect, Option<u64>)> {
     o.owed
         .iter()

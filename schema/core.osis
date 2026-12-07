@@ -272,7 +272,7 @@ type client = struct {
 admin aspect clients^.0: map<weak, client>;
 
 // ---- Retention ----
-// What a thing keeps of replaced content, set by its admins per aspect (spec/commits.md §5).
+// What a thing keeps of replaced content, set by its admins per aspect (spec/history.md §3).
 
 /// How long replaced values stay readable as history: until a time (2^63 - 1: forever) and/or
 /// for a duration after being replaced.

@@ -582,7 +582,7 @@ impl Status {
         acted |= self.held_elsewhere(g)?;
         self.leaving.clear();
         acted |= self.passes(g, pulls)?;
-        // a lost need waits for no pass (spec/commits.md §5 What a held thing needs)
+        // a lost need waits for no pass (spec/history.md §12 What a held thing needs)
         if self.passes.is_empty() {
             g.settle_lost()?;
         }

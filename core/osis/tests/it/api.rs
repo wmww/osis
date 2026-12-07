@@ -356,7 +356,7 @@ fn local_rights_check() {
     let mut w = b.write();
     w.at(t, untyped("t:x.0")).set(&Value::Int(2)).unwrap();
     assert_eq!(w.commit(), Err(Error::UnknownThing { tid: t }));
-    // b keeps t (spec/commits.md §5 What a held thing needs) and knows it by its certificates; with
+    // b keeps t (spec/history.md §12 What a held thing needs) and knows it by its certificates; with
     // no role it holds none of its content (spec/commits.md §4 Outside the node closure)
     know(&b, t);
     deliver(&a, &b);
@@ -442,7 +442,7 @@ fn expired_unseen_before_tick() {
     assert_eq!((db.at(t, osis::DynamicAspectKey::untyped(k)).get().unwrap(), db.at(t, osis::DynamicAspectKey::untyped(e)).get().unwrap()), (None, None));
 }
 
-// spec/commits.md §6, §5: per-write expiry kills the value at T; purge-by per write; purge
+// spec/history.md §9, spec/history.md §3: per-write expiry kills the value at T; purge-by per write; purge
 // drops the history and removes the aspect.
 #[test]
 fn expiry_purge_by_and_purge() {

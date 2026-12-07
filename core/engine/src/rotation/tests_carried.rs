@@ -594,7 +594,7 @@ fn removed_member_reads_nothing_randomized_plain() {
     assert!((0..16).any(|seed| run(seed, Carry::Nothing) == (true, true)), "with the fix disabled nothing leaks: the test reaches no attack");
 }
 
-// Invariant (spec/permissions.md §3 Who rotates, spec/commits.md §5 Keep bounds): every node
+// Invariant (spec/permissions.md §3 Who rotates, spec/history.md §4 Keep bounds): every node
 // holding a rotation's `secrets.0` part judges it alike, whenever it joined, its `keys.0` part
 // kept or not. W rotates G (a writer through X1); B may then remove W (A holding X1's knowing
 // keyset, which carries the removal); A rotates G again, compacts G's role-class aspects and runs
@@ -656,7 +656,7 @@ fn rotation_judged_alike_by_a_node_joining_after_compaction_plain() {
     assert!(keys_dropped > 0, "no seed dropped W's keyset while holding its boxes");
 }
 
-// spec/crypto.md §4 (Held keyset; Carried lowerings), spec/commits.md §5 (Covered; Keep bounds):
+// spec/crypto.md §4 (Held keyset; Carried lowerings), spec/history.md §5 (Covered; Keep bounds):
 // B removes W from X1, its rotation's keysets carrying the removal by `lowers`, then rotates read
 // alone. The removal's write and sync keysets stay current, while its `keys.0` part
 // is replaced (its read keyset write died) and drops under B's snapshot past `ROLE_KEEP`. The
@@ -718,7 +718,7 @@ fn own_lowering_keyset_held_only_with_its_own_grant_writes() {
     assert!(s.lp.peers[c].engine.core.keyset(&x1, r, &e).is_some(), "held once the removal arrives");
 }
 
-// spec/crypto.md §4 (Held keyset; Carried lowerings), spec/commits.md §5 Keep bounds: B's removal
+// spec/crypto.md §4 (Held keyset; Carried lowerings), spec/history.md §4 Keep bounds: B's removal
 // of W from X1 rotates X1 in its own commit, so X1's keysets carry it by `lowers`, held only with
 // that commit's grant writes. B may rotate read again, compacts X1's `keys.0` (and perhaps
 // `secrets.0`) and drops what that covers past `ROLE_KEEP` (after a read rotation, the removal's

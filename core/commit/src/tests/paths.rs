@@ -226,7 +226,7 @@ fn split_paths_open_from_the_roles_secret_and_from_every_encryption() {
     assert_eq!(e.open(|_| vec![blob.clone()]).unwrap().commit, plain);
 }
 
-// spec/wire.md §4, spec/commits.md §5 Destruction: a header-only copy of a split commit destroying
+// spec/wire.md §4, spec/history.md §11 Destruction: a header-only copy of a split commit destroying
 // a thing carries one section of no part holding that thing's path key, so the destroyed thing's
 // judges open its path; a header-only copy of anything else has no section; a section of no part
 // is bad input where the path is in the clear.

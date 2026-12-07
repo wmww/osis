@@ -419,7 +419,7 @@ impl Engine {
 
     /// A part of waiting commit `c` whose stored copy still holds a value past its expiry at `now`,
     /// or that a held purge request drops, its thing's record held so it could be stripped (tests:
-    /// `order::value_past_end`; spec/commits.md §5).
+    /// `order::value_past_end`; spec/history.md §8).
     #[doc(hidden)]
     pub fn pending_value_past_end(&mut self, c: &CommitId, now: osis_base::Time) -> Result<Option<String>> {
         let c = *c;

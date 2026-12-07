@@ -806,7 +806,7 @@ impl ReadOnly {
     }
 }
 
-/// Runs the engine's due expiry timers (spec/commits.md §6), so nothing past its expiry is seen. A
+/// Runs the engine's due expiry timers (spec/history.md §9), so nothing past its expiry is seen. A
 /// failure is a diagnostic; the timers stay due.
 fn expire_due(e: &mut Engine) {
     if e.timers_due()

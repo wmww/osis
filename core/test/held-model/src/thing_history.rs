@@ -1,4 +1,4 @@
-//! The thing-level history judgment (spec/commits.md §5 The setting): history is set per thing by
+//! The thing-level history judgment (spec/history.md §3 The setting): history is set per thing by
 //! `retention^.0`, never per write, and judged by the current setting: the newest held valid one.
 //! One aspect of one thing. Stamps (`Setting::ts`, `floor`, `Body::ts`) are full `ts`, compared
 //! as writes are ordered, so two in one ms stay apart; moments (replaced, now) are wall ms; the
@@ -72,7 +72,7 @@ pub fn newest(settings: &[Setting]) -> Option<Setting> {
     settings.iter().max().copied()
 }
 
-/// The floor joined over `settings` (spec/commits.md §5 One way): the greatest of every held
+/// The floor joined over `settings` (spec/history.md §3 Floor): the greatest of every held
 /// setting's own floor and, for each purge-on-replace setting but the newest, the stamp of the
 /// next held one by key, unless a held floor is already past its own stamp (every floor is the
 /// stamp of a setting written after the purging one, so it covers all that was replaced while
@@ -103,7 +103,7 @@ pub struct Body {
 }
 
 /// When `b` was replaced, from the bodies held: a fire at its own `ts`, a value at the `ts` of
-/// the earliest held body stamped after it (spec/commits.md §5 Bodies and deaths); `None`: live.
+/// the earliest held body stamped after it (spec/history.md §1 Bodies and deaths); `None`: live.
 pub fn replaced_at(held: &[Body], b: &Body) -> Option<Ms> {
     if b.fire {
         return Some(b.ts);
@@ -146,7 +146,7 @@ pub fn kept(cur: Option<Setting>, rule: Rule, b: &Body, r: Ms, now: Ms) -> bool 
     o > r && now < o
 }
 
-/// Until when live body `b` is kept (spec/commits.md §5 Kept while live): while a replacement of
+/// Until when live body `b` is kept (spec/history.md §3 Kept while live): while a replacement of
 /// it then would be kept. A D: for good; a T alone: to T; else 0 (a cover drops it at once).
 pub fn live_until(cur: Option<Setting>, b: &Body) -> Ms {
     match cur {
@@ -179,7 +179,7 @@ pub fn purged(all_settings: &[Setting], all: &[Body], b: &Body) -> bool {
 
 /// A node that drops every body the moment it is out (the earliest any rule allows), keeps
 /// what it dropped dropped, and takes no copy of a body that is out. It dates by what it holds:
-/// a dropped body dates nothing (spec/commits.md §5 Bodies and deaths).
+/// a dropped body dates nothing (spec/history.md §1 Bodies and deaths).
 #[derive(Clone, Debug, Default)]
 pub struct Eager {
     pub settings: Vec<Setting>,

@@ -24,8 +24,8 @@ pub fn with_engine<R>(db: &Osis, f: impl FnOnce(&mut Engine) -> R) -> R {
     db.engine(f)
 }
 
-/// Every commit `from` holds, taken in at `to` as one sync pass (spec/commits.md §5 Dropped when
-/// the pass that brought it ends): what came before ends its pass first, so what this one brings
+/// Every commit `from` holds, taken in at `to` as one sync pass (spec/history.md §12 Judged at the end
+/// of the pass): what came before ends its pass first, so what this one brings
 /// waits for its own end (`Engine::settle_needs`), when what nothing at `to` needs goes. The
 /// engine-level path of hand-delivering harnesses: `to`'s sync status, seeing no pass in flight,
 /// judges only lost needs meanwhile (`Engine::settle_lost`).

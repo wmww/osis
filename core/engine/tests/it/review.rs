@@ -61,7 +61,7 @@ fn nested_write_under_invalid_entry() {
     }
 }
 
-// spec/commits.md §4, §6: an expiring commit with a delta missing applies what is held at once; at
+// spec/commits.md §4, spec/history.md §9: an expiring commit with a delta missing applies what is held at once; at
 // the commit's expiry its held part goes and what it replaced reads again.
 #[test]
 fn expiring_commit_applies_without_missing_delta() {
@@ -112,7 +112,7 @@ fn bad_part_dropped_alone() {
     assert_eq!(lp.peers[1].engine.get(&t, &ak("t:kept.0")).unwrap(), Some(s("k")));
 }
 
-// spec/commits.md §5: a purge drops every body carrying the purged values, snapshots included.
+// spec/history.md §8: a purge drops every body carrying the purged values, snapshots included.
 #[test]
 fn purge_drops_snapshots() {
     let mut lp = net(1, 0);
@@ -127,7 +127,7 @@ fn purge_drops_snapshots() {
     lp.peers[0].commit(m).unwrap();
     assert!(!lp.peers[0].engine.body_not_dropped(&secret, &t, &ak("t:reg.0")));
     assert!(!lp.peers[0].engine.body_not_dropped(&snap, &t, &ak("t:reg.0")));
-    // a purge may carry expires, reaching only deltas expiring no later (spec/commits.md §5): a
+    // a purge may carry expires, reaching only deltas expiring no later (spec/history.md §9): a
     // writer refuses one naming a delta beyond it
     let mut m = Mutation::new();
     m.set(t, &BRIEF, &s("x")).unwrap();
@@ -135,7 +135,7 @@ fn purge_drops_snapshots() {
     assert!(matches!(lp.peers[0].commit(m), Err(osis_engine::Error::Clash(_))));
 }
 
-// spec/commits.md §5: a purge drops every snapshot body carrying the purged values whatever the
+// spec/history.md §5: a purge drops every snapshot body carrying the purged values whatever the
 // arrival order: a snapshot arriving after the request and the named delta, or the named delta
 // arriving after the request and the snapshot.
 #[test]
@@ -193,7 +193,7 @@ fn purge_drops_late_snapshot() {
     check(&mut lp.peers[j].engine, "snapshot part last, restarted");
 }
 
-// spec/crdt.md §4.7 Gone writes, spec/commits.md §5 Purge: a snapshot copying a write gone
+// spec/crdt.md §4.7 Gone writes, spec/history.md §8 Purge: a snapshot copying a write gone
 // here (purged, nothing written over it), arriving alone after the purge, brings no value back
 #[test]
 fn late_snapshot_of_purged_value_reads_nothing() {
@@ -256,7 +256,7 @@ fn snapshot_frontier_valid_only() {
     assert!(!lp2.peers[0].engine.frontier(&scope, now).unwrap().commits.contains(&bs));
 }
 
-// spec/commits.md §5 (each delta of a body is dated for these bounds by its own writes alone): a delta's live writes are its own: of a commit on two aspects, the part
+// spec/history.md §4 (each delta of a body is dated for these bounds by its own writes alone): a delta's live writes are its own: of a commit on two aspects, the part
 // whose write is replaced is dead while the other lives, and that one is judged afresh once its
 // own aspect changes (a stale cached answer gave a delete at peers with no carrier, or a carrier for
 // nothing). The node keeps every body, so nothing covers the body away.

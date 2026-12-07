@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 //! Session sources (spec/crdt.md §2.1) and traced snapshot tables (spec/crdt.md §8,
-//! spec/commits.md §4, §5): a snapshot lists only the sessions with a write left in it, and its
+//! spec/commits.md §4, spec/history.md §5): a snapshot lists only the sessions with a write left in it, and its
 //! readers take an absent session as one it holds nothing of.
 
 use crate::common;
@@ -77,7 +77,7 @@ fn drop_covered_by(e: &mut Engine, s: &CommitId, t: &Tid, a: &Ak) {
     }
 }
 
-// spec/crdt.md §2.1, §8, spec/commits.md §5: a register written once per launch (each launch a
+// spec/crdt.md §2.1, §8, spec/history.md §5: a register written once per launch (each launch a
 // session): the snapshot lists the session of each commit held (one write left in it), covers
 // every earlier launch's body and an earlier snapshot listing fewer; the older snapshot covers
 // nothing newer. Once the covered bodies drop, a snapshot lists only the session with a write left.
@@ -126,7 +126,7 @@ fn snapshot_lists_the_held_commits_sessions() {
     assert_eq!(frontiers_of(e, &again, &t, &reg).sources().map(|x| x.0).collect::<BTreeSet<_>>(), kept, "the held commits' sessions only");
 }
 
-// spec/commits.md §5: a held body is judged by the join, whatever the frontier. W gets only the later
+// spec/history.md §5: a held body is judged by the join, whatever the frontier. W gets only the later
 // of A's two writes per aspect, so its tags snapshot lists A's session short of them; its register
 // snapshot passes the hole (spec/crdt.md §8: the later register write replaces the aspect whole, so
 // every earlier write of A's session there is applied, dead). When the earlier writes come, the
@@ -163,7 +163,7 @@ fn frontier_gap_covers_what_joins_unchanged() {
     assert_eq!(e.covered(&snap_tags, &new_tag, &t, &tags).unwrap(), Some(true));
 }
 
-// spec/commits.md §5, spec/crdt.md §8: a later snapshot covers an earlier one by the join. B knows
+// spec/history.md §5, spec/crdt.md §8: a later snapshot covers an earlier one by the join. B knows
 // A's session only through A's snapshot; its own lists it from there (B applied A's write through
 // it), so each writer's latest snapshot does not stay beside the others' for good.
 #[test]
@@ -326,7 +326,7 @@ fn frontier_entries_are_the_tables_sessions() {
     assert_eq!(lp.peers[1].engine.get(&t, &reg).unwrap(), Some(s("real")));
 }
 
-// spec/commits.md §4, §5: Z1 (earlier) and Z2 (after c, no trace of c's session) hold the same. Z2
+// spec/commits.md §4, spec/history.md §5: Z1 (earlier) and Z2 (after c, no trace of c's session) hold the same. Z2
 // counts c's missing part as held, so Z1 stamped before c must not cover it away: both holders of
 // Z2 apply c alike.
 #[test]
@@ -366,7 +366,7 @@ fn snapshot_not_covered_by_an_earlier_equal() {
     assert_eq!(read[0], read[1], "both hold the same bodies");
 }
 
-// spec/sync-compaction.md §1, spec/commits.md §5: snapshots of equal `ts` holding the same cover each other;
+// spec/sync-compaction.md §1, spec/history.md §5: snapshots of equal `ts` holding the same cover each other;
 // the higher commit ID goes, as covered, and the lower counts for all it did (a commit stamped
 // before both, its missing part held under either).
 #[test]
@@ -402,7 +402,7 @@ fn equal_stamped_snapshots_cover_each_other() {
     assert_eq!(read[0], read[1]);
 }
 
-// spec/commits.md §4, §5: a snapshot stamped after c by a writer since removed still stands in, and
+// spec/commits.md §4, spec/history.md §5: a snapshot stamped after c by a writer since removed still stands in, and
 // the valid older snapshot, however alike, does not cover it away: one holder given c's part late
 // and one given it first read alike. A later snapshot holding less than an earlier one (a lagging
 // writer's) stays the same way.

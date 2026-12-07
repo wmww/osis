@@ -87,7 +87,7 @@ fn name_key(f: &Fact) -> Option<NameKey> {
     Some((f.on, (names != Names::Destroy).then(|| f.aspect.clone()), names))
 }
 
-/// What a delta's purge asks of the requests naming it (spec/permissions.md §6 The right): one holding admin
+/// What a delta's purge asks of the requests naming it (spec/history.md §2 The right): one holding admin
 /// (any purge-by); one holding write (`writer`); one holding write whose chain holds this purge
 /// author (`author_or_admin`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -328,7 +328,7 @@ pub(super) struct CommitFacts {
     signer: Tid,
     /// Its grant writes' frontiers.
     lists: Vec<(WriteId, Arc<List>)>,
-    /// The grants its grant writes set, each with the role it sets (spec/commits.md §4
+    /// The grants its grant writes set, each with the role it sets (spec/history.md §2
     /// Could hold the right).
     sets: Vec<(Pair, Role)>,
 }
@@ -387,7 +387,7 @@ impl<S: Store> Facts<S> {
     fn fact(&self, c: &Commit, id: WriteId, p: &crate::paths::Part, d: &crate::paths::Delta) -> Fact {
         let sh = shape(&self.mint, c.key, c.signer, &p.path, p.direct, p.on, None, false);
         let chain: Vec<Tid> = std::iter::once(c.signer).chain(p.path.iter().copied()).collect();
-        // a member of its path: the signer, a listed thing, or the thing written (§6 Purge author)
+        // a member of its path: the signer, a listed thing, or the thing written (spec/history.md §2 Purge author)
         let purge_author = usize::try_from(d.purge_author).ok().and_then(|i| chain.get(i).copied().or((i == chain.len()).then_some(p.on)));
         let class = match &d.class {
             DeltaClass::Plain => FactClass::Plain,
@@ -851,16 +851,16 @@ impl<S: Store> Facts<S> {
         out
     }
 
-    // ---- purges (spec/permissions.md §6): a reading, by point query over the requests holding a right ----
+    // ---- purges (spec/history.md §2): a reading, by point query over the requests holding a right ----
 
-    /// Whether request `q` holds role `r` (spec/permissions.md §6 Holding a role): exactly where a delta of it
+    /// Whether request `q` holds role `r` (spec/history.md §2 Holding a role): exactly where a delta of it
     /// needing `r` would be valid by (a), (b) or (d), no addendum vouching; a destruction alike.
     fn holds_right(&self, tl: &Walk, q: &Fact, r: Role, counts: &mut Counts) -> bool {
         q.well && (self.holds_role(tl, q, r, counts) || self.listed(tl, q, r, counts) || self.regranted(tl, q, r, counts))
     }
 
     /// The right request `q` holds: admin, and write; a destruction, a closing part, holds the
-    /// `admin` right alone, where the walk applies it (spec/permissions.md §6 Destruction).
+    /// `admin` right alone, where the walk applies it (spec/history.md §11 Destruction).
     fn right_fact(&self, tl: &Walk, q: &Fact, counts: &mut Counts) -> Right {
         let FactClass::Purge(names) = q.class else { return Right::default() };
         if names == Names::Destroy {
@@ -883,7 +883,7 @@ impl<S: Store> Facts<S> {
     /// Whether a request holding a right names the delta (or copy) of `commit` on `on`'s `aspect`
     /// stamped `ts`, of purge author `author` and `purge_by`, and holds a right over it: `admin`
     /// over any; `writer` (write) over a `writer` delta; `author` (write, its path holding the
-    /// delta's purge author) over an `author_or_admin` one (spec/permissions.md §6). Per selector naming it (by
+    /// delta's purge author) over an `author_or_admin` one (spec/history.md §2). Per selector naming it (by
     /// that author, by the aspect, by that commit, a destruction of the thing) a point lookup of
     /// the latest request holding what its purge-by asks: one stamped after it names it (a
     /// destruction: whatever its stamp).
@@ -997,7 +997,7 @@ impl<S: Store> Facts<S> {
     }
 
     /// Whether held request `id` could hold role `r`: each grant of its path a record grant or
-    /// set at `r` or above by some held grant write (spec/commits.md §4 Could hold the right).
+    /// set at `r` or above by some held grant write (spec/history.md §2 Could hold the right).
     pub(super) fn could_give(&self, id: &WriteId, r: Role) -> Option<bool> {
         let q = self.store.get(id).filter(|q| matches!(q.class, FactClass::Purge(_)))?;
         let from = level(r);

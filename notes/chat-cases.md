@@ -259,13 +259,13 @@ Chat's use of realms is not designed: each answer is what today's core would giv
 12. The grant is the chat's own data and applies whoever wrote it; the app leaves automatically.
 14. Needs two nodes keeping the chat unread listed, or direct member-to-member contact, for the replacement to be learned.
 20. From held headers: an expired delta carries `expires`, a purged one is named by a purge request; after header forgetting both are residue.
-26. admins may always purge (spec/commits.md §5 Who and how long): a modified sender's message goes like any.
+26. admins may always purge (spec/history.md §2): a modified sender's message goes like any.
 27. an edit is a replacement of the message purging its older versions in the same commit.
-28. the header-only blob of a purged permanent delta is kept forever and reaches new nodes, with its purge commit (spec/commits.md §5).
+28. the header-only blob of a purged permanent delta is kept forever and reaches new nodes, with its purge commit (spec/history.md §8).
 30. nothing is compacted: messages are kept for good.
-31. admins may always purge (spec/commits.md §5 Who and how long): junk is what an admin's purge by author erases.
+31. admins may always purge (spec/history.md §2): junk is what an admin's purge by author erases.
 33. The grant's `reads` (`GrantOpts::reads`: `Kept`, `FromNow` or `All`; notes/history-less-grant.md). Segments, a chain of chats, are rejected (notes/chat.md Left out).
-38. admins may always purge (spec/commits.md §5): no setting makes a message undeletable.
+38. admins may always purge (spec/history.md §2): no setting makes a message undeletable.
 39. the purge author is a member of every thing's stated path, so validity checks it (notes/path-form.md, Whom a write is by): a valid commit's purge author is its sender.
 40. 2.7 MB of key boxes, plus the frontier: about 34 B per message the member ever sent (3.4 MB at 10^5; past the list bound the rest go in the remover's addenda, notes/removal.md Frontier encoding). Past about 2x10^5 messages from the member, no.
 41. The removal and the top realm's rotation are one commit (2.7 KB per member); each channel re-keys on any writer's next sync pass (about 11 KB, eager, may fork). Cutting sync, write and deposit keys needs each channel's re-key at each node keeping it unread, where it moves the head; any holder giving it does (spec/sync-store.md §6 A store moves); until then the removed member reads ciphertext and can log entries.

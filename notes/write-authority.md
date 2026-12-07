@@ -40,13 +40,13 @@ Readers drop purged content at once under every option below; what differs is ho
 **(a), built: a bag's current writers delete at its stores, nothing else does** (§1). It is the only option where a party that loses the right loses its delete power (for old blobs too) the moment the store holds its lowering's rotation, with no window, at O(1) per removal, and stores learn nothing about structure. Its price: a purger who holds T below write cannot delete D's blobs at T's keepers itself; its purge gets there when a writer of T next syncs with that keeper, the same writer whose stamp put D's write there.
 
 Against per-blob delete keys (the earlier design: keys up the record chain) it is not purely weaker:
-- **D's own bag**: unchanged for every current right holder (every purge right needs write on D, spec/permissions.md §6, so every right holder is a writer of D). Removed parties lose all delete power.
+- **D's own bag**: unchanged for every current right holder (every purge right needs write on D, spec/history.md §2, so every right holder is a writer of D). Removed parties lose all delete power.
 - **Another bag T**: with per-blob keys a purge reached T's keepers directly only from a purger holding T at sync or above and the level key, or from T's admins. Under (a) it reaches them from any writer of T. Lost: direct reach for right holders on D that hold T at sync or read, not write. Gained: T's non-admin writers.
-- **A malicious current writer of T** can delete any entry of T's bag at keepers (with per-blob keys: what its level keys covered; T's admins, anything). Availability only (§1).
+- **A malicious current writer of T** can delete any entry of T's bag at keepers (with per-blob keys: what its level keys covered; T's admins, anything). Availability only (spec/permissions.md §1).
 
 **Cannot work, plainly:**
 - Per-blob keys that stop working on a departure *at once* at a store of another bag, for a purger who does not write that bag, unless the store judges the carried thing's roles, which means learning which blobs are one thing's. Every per-blob option ((c) through (g)) has a window that lasts until a writer of each carrying bag acts. During it, a removed party that holds T's credential keeps deleting.
-- "Consistent with No taking back" (claimed for (c)): No taking back is about what a party knows (spec/permissions.md). A purge right is current (spec/permissions.md §6, Holding a role), so delete power kept after removal is an act without a right: the lowered-writer hole of per-blob keys, open under (c) and (d).
+- "Consistent with No taking back" (claimed for (c)): No taking back is about what a party knows (spec/permissions.md). A purge right is current (spec/history.md §2, Holding a role), so delete power kept after removal is an act without a right: the lowered-writer hole of per-blob keys, open under (c) and (d).
 - "Correct rotation, no structure at stores, O(1) per removal: pick two" is false as stated. (g) gets all three for direct deletes, but only after the window above, with lineage linkage revealed at delete time, O(blobs) when a thing leaves a lineage, and a custom zero-knowledge proof. It holds with "no window" in place of "correct rotation".
 
 ### The options
@@ -108,7 +108,7 @@ An additive point shift with a proof does escape, because the store never transf
 - What it leaves: the window, delete-time linkage to a lineage, voids within a lineage (a thing leaving it) revealing t·B at delete time, O(blobs) for a thing leaving a lineage if its old blobs are to keep direct deletes, a lineage history kept at stores and readers, and a new proof system in the spec. Level 2 (the author's right on D ending while its key lives on) needs per-(author, thing) voids the same way.
 
 ### Spec rules
-- **(a)** (built): spec/sync-store.md §6 Delete (one signature by T's current covering write key); spec/permissions.md §6's store paragraph (a purge reaches another bag's keepers through its writers); spec/sync-hostile.md §2 (a malicious current writer deletes any entry of its bag until its lowering's rotation). Purge-by, purge authors and purge requests are all judged by readers.
+- **(a)** (built): spec/sync-store.md §6 Delete (one signature by T's current covering write key); spec/history.md §2's store paragraph (a purge reaches another bag's keepers through its writers); spec/sync-hostile.md §2 (a malicious current writer deletes any entry of its bag until its lowering's rotation). Purge-by, purge authors and purge requests are all judged by readers.
 - **(c)**: per-blob keys return, rebased on D's own epochs. Without: delete bases, the record-chain search, steps (replaced by permanent past keys). Adds: additive admin delete keys, epoch names in headers, admin epochs in the store's head (for the admins' fallback).
 - **(d)**: per-blob keys with levels, header lists, commitments, blinds and signatures. Without: Checked keys, First steps, Page links, miskeyed states, steps. Adds: additive admin delete keys; the store rule becomes levels with a credential of T, or T's write key.
 - **(e)**: (d), plus re-commitment messages and their store rule.

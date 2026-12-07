@@ -16,7 +16,7 @@ pub(crate) enum Rec<'a> {
 
 impl Rec<'_> {
     /// A set or bag element or map entry tombstone: it holds the remover's reset, not the
-    /// creation, so it is no live write (spec/commits.md §5). A sequence record is none: its
+    /// creation, so it is no live write (spec/history.md §1). A sequence record is none: its
     /// creation counts while held (an anchor, spec/crdt.md §5.7, `Rec::created`), its other
     /// writes always.
     fn tomb(self) -> bool {
@@ -28,7 +28,7 @@ impl Rec<'_> {
     }
 
     /// Whether a sequence record holds its creation: once a reset pruned it, the record holds
-    /// only others' writes, none of its creator's (spec/commits.md §5).
+    /// only others' writes, none of its creator's (spec/history.md §1).
     fn created(self) -> bool {
         match self {
             Rec::Seq(_, e) => e.created.is_some(),
@@ -173,7 +173,7 @@ impl Fragment {
         walk(&mut Any(owned, false), self)
     }
 
-    /// `holds_owned` of the writes the fragment holds (spec/commits.md §5, live writes): an
+    /// `holds_owned` of the writes the fragment holds (spec/history.md §1, live writes): an
     /// element or entry tombstone, whose creation is gone, counts for its reset only; a
     /// sequence element's record counts for its creator while it holds the creation (an anchor,
     /// spec/crdt.md §5.7), for its other writes always.
@@ -207,7 +207,7 @@ impl Fragment {
     }
 
     /// `writes` less element and entry tombstones and the identity of a sequence record whose
-    /// creation is gone (spec/commits.md §5, live writes; as `holds_owned_write` judges them):
+    /// creation is gone (spec/history.md §1, live writes; as `holds_owned_write` judges them):
     /// each holds others' writes, listed as their own stamps, not the creation.
     pub fn live_writes(&self) -> Vec<(Dot, Option<osis_base::Ts>)> {
         let mut w = Writes(Vec::new(), true);

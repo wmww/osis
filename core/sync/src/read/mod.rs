@@ -104,7 +104,7 @@ pub struct Read {
     /// The pieces the must-hold bodies link, per (S, piece) (spec/sync-judgement.md §1).
     pieces: pieces::Pieces,
     /// Per held commit, what it calls for in the engine: covered parts dropped, then forgotten
-    /// (spec/commits.md §5 Covered, Forgetting; `judge::local`).
+    /// (spec/history.md §5 Covered, Forgetting; `judge::local`).
     local: Effects<CommitId, judge::Local>,
     verdicts: Stamped<(Unit, BodyId), Verdict>,
     /// Own role commits S must hold (§3 Role entries first: what a delete waits for).
@@ -751,7 +751,7 @@ impl Read {
     }
 
     /// Tests: the minting copies ranked, one per (S, minting, thing) in S's required set as a
-    /// minting copy (spec/commits.md §5 A thing's mintings travel with its record).
+    /// minting copy (spec/history.md §11 A thing's mintings travel with its record).
     #[doc(hidden)]
     pub fn mintings_ranked(&self) -> usize {
         self.mints.len()

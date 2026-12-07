@@ -73,10 +73,10 @@ pub const DOCS: Aspect<Value> = Aspect::new("t:docs.0", &TEST);
 pub const BIGMAP: Aspect<Value> = Aspect::new("t:big.0", &TEST);
 pub const LISTTEXT: Aspect<Value> = Aspect::new("t:listtext.0", &TEST);
 
-/// Kept a day after replaced: what an undo writing back replaced content needs (spec/commits.md §7).
+/// Kept a day after replaced: what an undo writing back replaced content needs (spec/history.md §14).
 pub const DAY: osis_schema::History = osis_schema::History::Keep { until: None, after: Some(86_400_000) };
 
-/// What `TEST`'s things keep (spec/commits.md §5 The setting): `t:gone*` purged on replace, `t:kept*`
+/// What `TEST`'s things keep (spec/history.md §3 The setting): `t:gone*` purged on replace, `t:kept*`
 /// a day after replaced, nothing elsewhere. Written where the helpers create a thing.
 pub fn test_setting() -> ct::RetentionSetting {
     let gone = osis_schema::History::PurgeOnReplace;
@@ -468,7 +468,7 @@ pub fn states(e: &mut Engine, tids: &[Tid]) -> Vec<(Tid, Ak, Option<Value>)> {
     out
 }
 
-// Forensic attack (spec/commits.md §5, spec/crypto.md Deleted stays deleted): peers
+// Forensic attack (spec/history.md §1, spec/crypto.md Deleted stays deleted): peers
 // whose backend records every row written.
 
 pub fn contains(hay: &[u8], needle: &[u8]) -> bool {
