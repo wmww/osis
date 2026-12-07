@@ -13,7 +13,7 @@
 - `davit-diff-classes`: sync differential classes triaged against convergence pieces 2-3; independent bugs fixed.
 - Local branch `davit-move-kept-wip` (unlanded): Lost access waiting for the move-to-kept log; useful only once Tess answers who logs the move (issues/move-to-kept-logs-nothing.md). Delete if the answer makes it moot.
 
-- `davit-spec-keys`: spec rewrite piece 6 (keys and crypto into spec/keys.md; box records moved to validity §5 unrewritten).
+- `davit-spec-keys-review`: old-against-new review of spec piece 6 (spec/keys.md), "cut" disambiguated, remap complaint.
 
 - `davit-removal-reach`: removals reaching readers served only by far stores (issues/removed-key-writes-show-far.md; the reader's deposit on sight, as a general rule if one exists).
 
