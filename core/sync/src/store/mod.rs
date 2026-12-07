@@ -1172,6 +1172,61 @@ impl Store {
 
     // Writes a peer brings
 
+    /// The refusal S kept unread would give a stamped entry `b` it is shown under `wrap` and
+    /// `stamp` (`take_stamped`'s, but for its blob and caps), judged with no bytes: `OK` where it
+    /// would take it.
+    pub fn stamp_refusal(&self, s: &Unit, b: &BlobId, wrap: &osis_proto::Wrap, stamp: Option<&osis_proto::Stamp>) -> Result<Code> {
+        let mut g = self.lock();
+        let unheld = g.unheld.contains(s);
+        Ok(match g.read(|t, env| stamp_verdict(t, env, s, b, wrap, stamp, unheld))? {
+            Ok(_) => Code::OK,
+            Err(c) => c,
+        })
+    }
+
+    /// The peer budget (spec/sync-store.md §5): what one peer's entries giving nothing held may
+    /// be charged, and, apart, its rows of entries not held (`streams::ROW_COST` each).
+    pub fn peer_bytes(&self) -> u64 {
+        self.lock().policy.peer_bytes
+    }
+
+    /// A presence row `src` showed of S was not kept for its peer budget (spec/sync-judgement.md
+    /// §4 What a source holds): `src` is marked for S as a room mark marks it (written before its
+    /// place passes what showed it), owed once its charges fall (`rows_freed`) or an input of
+    /// S's wants moves (`marks_owed`).
+    pub fn row_refused(&mut self, s: &Unit, src: Source) -> Result<()> {
+        let mut g = self.lock();
+        if g.mark(s, src)?.is_some() {
+            return Ok(());
+        }
+        g.write_in(source::home(src), |t, _| Ok(set_marks(t, s, &[src], Some(rows::ROOM_ROWS))?))
+    }
+
+    /// `src` released a charged row: each mark at `src` standing for a row refused is owed
+    /// (`refused_may_be_gone`); one standing for a cap's room waits for that room.
+    /// O(the units it shows).
+    pub fn rows_freed(&mut self, src: Source) -> Result<()> {
+        let marked: Vec<Unit> = {
+            let mut g = self.lock();
+            g.read_in(source::home(src), |t, _| Ok(source::tag_rows_of(t, src, ROOM_AT)?.into_iter().filter(|(_, _, v)| v.as_slice() == [rows::ROOM_ROWS]).map(|(s, _, _)| s).collect()))?
+        };
+        for s in marked {
+            self.refused_may_be_gone(&s, src)?;
+        }
+        Ok(())
+    }
+
+    /// An input of S's wants moved (spec/sync-judgement.md §4 What a source holds): each
+    /// standing mark of S is owed.
+    pub fn marks_owed(&mut self, s: &Unit) -> Result<()> {
+        for (src, owed) in self.room_marks(s)? {
+            if !owed {
+                self.refused_may_be_gone(s, src)?;
+            }
+        }
+        Ok(())
+    }
+
     /// A stamped entry a node keeping S unread pulled (spec/sync-store.md §6 Taking a stamped
     /// entry), with its bytes. Refused: S not kept unread (14); an oversized (3) or malformed (2)
     /// blob; a relay-only one (14: relay-only rules); its prefix expiry passed (7); its blob ID
@@ -1197,18 +1252,7 @@ impl Store {
         if e.stamp.is_some() && held == Some((e.wrap, e.stamp)) {
             return Ok(Code::OK);
         }
-        let verdict = g.read(|t, env| {
-            if entries::tombstone(t, s, &b)?.is_some() {
-                return Ok(Err(Code::TOMBSTONED));
-            }
-            let Some(stamp) = e.stamp else { return Ok(Err(Code::REFUSED)) };
-            let Some(head) = head::head(t, env, s)?.filter(|_| !unheld) else { return Ok(Err(Code::REFUSED)) };
-            match head.write.iter().find_map(|k| Some((rows::verify_stamp(k, s, &b, &e.wrap, &stamp)?, k))) {
-                Some((signed, k)) => Ok(Ok((signed == osis_blob::Signed::RoleEntry, Some(rows::vouch_of(k))))),
-                None if head::earlier(t, env, s, |k| rows::verify_stamp(k, s, &b, &e.wrap, &stamp).is_some())? => Ok(Err(Code::NOT_HEAD_KEY)),
-                None => Ok(Err(Code::REFUSED)),
-            }
-        })?;
+        let verdict = g.read(|t, env| stamp_verdict(t, env, s, &b, &e.wrap, e.stamp.as_ref(), unheld))?;
         let (role, vouch) = match verdict {
             Ok(r) => r,
             Err(c) => return Ok(c),
@@ -1906,6 +1950,23 @@ fn drop_entries(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit) -> Result<
         entries::remove(t, env, s, &rows::tail_ids(&k)?.1, Removal::Expired)?;
     }
     Ok(())
+}
+
+/// What S kept unread makes of a stamp on entry `b` under `wrap` (spec/sync-store.md §6 Taking a
+/// stamped entry): whether it is a role entry and the verdict to keep, or the refusal: tombstoned
+/// (6), no stamp, no head or a bad stamp (1), a stamp under a write key of the head served before
+/// (9). A function of the stamp, the head and the tombstones: what reads it is moved by them.
+fn stamp_verdict(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, b: &BlobId, wrap: &osis_proto::Wrap, stamp: Option<&osis_proto::Stamp>, unheld: bool) -> Result<std::result::Result<(bool, Option<rows::Vouch>), Code>> {
+    if entries::tombstone(t, s, b)?.is_some() {
+        return Ok(Err(Code::TOMBSTONED));
+    }
+    let Some(stamp) = stamp else { return Ok(Err(Code::REFUSED)) };
+    let Some(head) = head::head(t, env, s)?.filter(|_| !unheld) else { return Ok(Err(Code::REFUSED)) };
+    match head.write.iter().find_map(|k| Some((rows::verify_stamp(k, s, b, wrap, stamp)?, k))) {
+        Some((signed, k)) => Ok(Ok((signed == osis_blob::Signed::RoleEntry, Some(rows::vouch_of(k))))),
+        None if head::earlier(t, env, s, |k| rows::verify_stamp(k, s, b, wrap, stamp).is_some())? => Ok(Err(Code::NOT_HEAD_KEY)),
+        None => Ok(Err(Code::REFUSED)),
+    }
 }
 
 /// Where entry `b` of S that `src` brought goes when `src` does (spec/sync-store.md §5 Peer budget):

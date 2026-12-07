@@ -115,9 +115,10 @@ fn world(deep: bool) -> (World, Tid, Tid) {
 /// The thief (issues/removed-key-writes-show-far.md): the network splits (X meets only Eve,
 /// Alice and Eve only Carol, K nobody); X removes K's account from A; then K, unaware, writes T
 /// through A and gives it to Carol's store alone. Eve reads T and holds the removal; she does
-/// not write T, so she logs the removal's copy under T's thing unit unstamped. Carol, keeping T unread, holds that unit as a stub and pulls it by the stream
-/// (spec/sync-judgement.md §4 Between readers: no Deposit item goes there), logs it unstamped
-/// too, and Alice, who meets only Carol, drops K's write.
+/// not write T, so she logs the removal's copy under T's thing unit unstamped. Carol, keeping T
+/// unread, holds that unit as a stub and pulls it by the stream (spec/sync-judgement.md §4 Between
+/// readers: no Deposit item goes there) and logs it (her own copy, or Alice's stamped one once
+/// Alice holds it), and Alice, who meets only Carol, drops K's write.
 fn thief(deep: bool) {
     let (mut w, a, t) = world(deep);
     let keep = [(X, EVE), (ALICE, CAROL), (EVE, CAROL)];
@@ -139,8 +140,8 @@ fn thief(deep: bool) {
     w.rejoin(K, CAROL);
     w.run();
     let blobs = w.engine(CAROL).commit_blobs(&removal).unwrap();
-    let logged = blobs.iter().filter_map(|b| w.store(CAROL).entry(&osis_blob::Unit::thing(t), b).unwrap()).any(|e| e.own && e.stamp.is_none());
-    assert!(logged, "deep {deep}: Carol logs the removal under T unstamped");
+    let logged = blobs.iter().any(|b| w.store(CAROL).entry(&osis_blob::Unit::thing(t), b).unwrap().is_some());
+    assert!(logged, "deep {deep}: Carol logs the removal under T");
     for i in [EVE, ALICE] {
         assert!(w.engine(i).header(&removal).is_some(), "deep {deep}: node {i} holds the removal");
         assert_eq!(read(&mut w, i, t), Some(Value::Str("hi".into())), "deep {deep}: node {i} drops K's write");

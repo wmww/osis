@@ -660,7 +660,7 @@ impl Ground for Live<'_, '_> {
                     counted.insert(*b);
                     held.insert(*b, e);
                 }
-                None if self.streams.known().shown(s, b) => drop(counted.insert(*b)),
+                None if self.streams.known().present(s, b) => drop(counted.insert(*b)),
                 None => drop(out.gone.insert(*b)),
             }
         }

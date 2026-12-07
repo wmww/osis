@@ -132,6 +132,25 @@ pub(crate) fn tag_rows(t: &mut Transaction<'_>, tag: u8) -> Result<Vec<(Source, 
     Ok(out)
 }
 
+/// `src`'s rows under `tag` in `t`'s part, of every unit: S, key and value. O(the source's rows
+/// under `tag`; in memory, of all its rows).
+pub(crate) fn tag_rows_of(t: &mut Transaction<'_>, src: Source, tag: u8) -> Result<Vec<osis_store::RecordRow>, Error> {
+    match record(t, src) {
+        Some(rec) => t.record_tag_rows(&rec, tag),
+        None if t.is_memory() => {
+            let mut out = Vec::new();
+            for (k, v) in t.scan_local(&[ROW, &rows::source_bytes(src)[..]].concat(), b"", usize::MAX)? {
+                let (_, s, x, key) = parse(&k)?;
+                if x == tag {
+                    out.push((s, key.to_vec(), v));
+                }
+            }
+            Ok(out)
+        }
+        None => Ok(Vec::new()),
+    }
+}
+
 /// A memory row's key fields after `C/`: source, S, tag and key.
 fn parse(k: &[u8]) -> Result<(Source, Unit, u8, &[u8]), Error> {
     let bad = || Error::Corrupt("sync source row");

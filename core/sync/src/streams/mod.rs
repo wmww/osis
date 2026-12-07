@@ -9,8 +9,9 @@
 //!
 //! Both sides of a connection serve (`serve`: answering Pulls and Fetches, pushing under
 //! `follow`) and pull (`pull`: Pulls, joins, applying in order, fetching bodies one source at a
-//! time). What each source showed is `known` (stamped, so `read`, `unread` and `status` follow it
-//! by key). Members come and go by `Moved` from opens, a kept record's all at once as it is taken
+//! time). What each source showed is `known`, a row per entry (stamped, so `read`, `unread` and
+//! `status` follow it by key); what this node wants of an entry it lacks is `want`'s, judged again
+//! as its inputs move. Members come and go by `Moved` from opens, a kept record's all at once as it is taken
 //! or released (`Moved::Taken`, `Released`); the reported positions a requester gives
 //! this side as server go back to opens as `Reported`.
 //!
@@ -21,11 +22,11 @@
 //! State: per connection, as server, the follow cursor and `seq`, the
 //! ephemeral listing, the joins awaiting their merge's report, the messages asking a report not
 //! yet reported (by cursor), the members joined and not read for the peer since; as requester, the Pull out, the
-//! received cursors, `seq` applied, gaps, messages in hand awaiting bodies, the fetch queue and
-//! the fetches out; per source (a peer's record, or the connection) the stored cursor, the members
-//! at the stream, joins in pages and where members that left stopped; `known` per source (only
-//! of entries held, tombstoned or taken here: what a source lists grows nothing else); the blobs asked
-//! from some source.
+//! received cursors, `seq` applied, gaps, messages in hand awaiting an Applied, the fetch queue
+//! and the fetches out; per source (a peer's record, or the connection) the stored cursor, the
+//! members at the stream, joins in pages and where members that left stopped; `known` per source
+//! (a row per entry shown, those of entries not held charged to the source within its peer
+//! budget); the wants of entries lacked; the blobs asked from some source.
 //!
 //! Durable (spec/sync-streams.md §3 Durability): a record source's place (the stream's cursor,
 //! members at it, joins, where members that left stopped) and what it showed (`known`) are rows of
@@ -42,8 +43,9 @@ mod known;
 mod pull;
 mod relay;
 mod serve;
+mod want;
 
-pub use known::{Known, Row as KnownRow};
+pub use known::{Known, ROW_COST, Row as KnownRow};
 
 use crate::opens::{Member, Moved, Opens, Reported};
 use crate::types::Unit;
@@ -116,6 +118,12 @@ pub trait Ground {
     fn open(&mut self, s: &Unit, e: &Entry, bytes: &[u8]) -> Result<Opening>;
     /// The body's place in the fill order.
     fn rank(&mut self, s: &Unit, b: &BlobId, wrap: &Wrap) -> Rank;
+    /// A digest of what the wants of S's entries read of the engine (the read secrets ranks
+    /// open by, the head's write key): a moved digest owes S's marks (`want::Wants`).
+    fn inputs(&mut self, s: &Unit) -> u64 {
+        let _ = s;
+        0
+    }
     /// An entry of S kept unread here, taken: a claim of a holder this node reaches S's thing
     /// through in its blob's blocks (`Engine::take_unread_entry`, spec/sync-store.md §3 Taking a
     /// claim), at a step key known here.
@@ -135,6 +143,12 @@ pub trait Ground {
     /// kept (`known`), so it counts while shown.
     fn counted(&mut self, s: &Unit, b: &BlobId) -> bool {
         let _ = (s, b);
+        false
+    }
+    /// Whether the engine knows blob `b`: of a commit it holds or judged (its checked rows), or a
+    /// linked blob it took (`Opening::Taken`). Such a blob's want is its commit body's (`read`).
+    fn holds(&mut self, b: &BlobId) -> bool {
+        let _ = b;
         false
     }
     /// Whether held blob `b` under S is a role entry by this node's own judgement
@@ -247,6 +261,11 @@ pub struct Streams {
     /// Units kept unread whose dropped copy is fetched anew (`Store::set_unheld`).
     anew: osis_base::memo::Feed<Unit>,
     known: Known,
+    /// What this node wants of each entry a source shows that it lacks (`want`).
+    wants: want::Wants,
+    /// Entries refused for a cap this step: they keep the room marks it set and get no row
+    /// (spec/sync-streams.md §4 Full), the messages applying now included. Emptied as they apply.
+    no_row: BTreeSet<(Unit, BlobId)>,
     /// Blobs asked from some source, and when (one source at a time).
     asked: BTreeMap<BlobId, (ConnId, Mono)>,
     /// The connections each unit is a member on (its sources).
@@ -283,9 +302,13 @@ impl Streams {
     pub fn new(store: Store) -> Streams {
         let (anew, owed) = store.anew_feed();
         let unkept = pull::forget_unkept(store.clone());
-        let mut st = Streams { serve: BTreeMap::new(), pull: BTreeMap::new(), places: BTreeMap::new(), shreds: store.shred_feed(), anew, known: Known::new(store), asked: BTreeMap::new(), holders: BTreeMap::new(), caught: StampedSet::default(), busy: StampedSet::default(), busy_of: BTreeMap::new(), caught_at: Stamped::default(), pulls_sent: 0, relays: osis_proto::RelayGate::default(), fault: None, work: Work::default(), unkept: Vec::new() };
+        let known = Known::new(store.clone());
+        let charged = known.charged_all();
+        let wants = want::Wants::new(known.feed(), charged.as_ref().cloned().unwrap_or_default());
+        let mut st = Streams { serve: BTreeMap::new(), pull: BTreeMap::new(), places: BTreeMap::new(), shreds: store.shred_feed(), anew, known, wants, no_row: BTreeSet::new(), asked: BTreeMap::new(), holders: BTreeMap::new(), caught: StampedSet::default(), busy: StampedSet::default(), busy_of: BTreeMap::new(), caught_at: Stamped::default(), pulls_sent: 0, relays: osis_proto::RelayGate::default(), fault: None, work: Work::default(), unkept: Vec::new() };
         st.failed(owed);
         st.failed(unkept);
+        st.failed(charged.map(drop));
         st
     }
 
@@ -430,6 +453,7 @@ impl Streams {
                 self.holders.entry(s).or_default().insert(conn);
                 self.served_joined(ctx, conn, s);
                 self.joined(ctx, conn, s);
+                self.wants.joined(&s);
                 // a member gaining another source: its other streams ask inline 0 again
                 for c in self.holders.get(&s).into_iter().flatten() {
                     if let Some(p) = self.pull.get_mut(c) {
@@ -472,8 +496,11 @@ impl Streams {
         let scanned = self.scan_unpushed(ctx, conn);
         self.failed(scanned);
         let mut busy = BTreeSet::new();
+        self.first_synced(ctx, conn);
         if let Some(p) = self.pull.get(&conn) {
             busy.extend(p.in_hand().copied());
+            // a body of S to fetch here keeps S busy: what the source shows is not held yet
+            busy.extend(p.under_way().into_iter().map(|(s, _)| s));
         }
         self.served_busy(ctx, conn, &mut busy);
         self.served_out(ctx, conn, &busy);
@@ -505,7 +532,10 @@ impl Streams {
     pub fn closed(&mut self, conn: ConnId) {
         self.serve.remove(&conn);
         if let Some(p) = self.pull.remove(&conn) {
-            self.dropped_in_hand(&p);
+            // what was to be fetched here is placed again where another source shows it
+            for (s, b) in p.under_way() {
+                self.wants.again(s, b);
+            }
             match p.src {
                 // a record's place stays with the record (`record_left`); where members closed on
                 // this connection stopped lasts the connection: gone at the next tick (a start
@@ -552,8 +582,16 @@ impl Streams {
                 self.forget_stops(ctx, src, &ss);
             }
         }
-        let r = self.known.settle();
-        self.failed(r);
+        match self.known.settle() {
+            Ok((held, freed)) => {
+                for (s, b) in held {
+                    self.wants.held(s, b);
+                }
+                self.rows_freed(ctx, freed);
+            }
+            Err(e) => self.failed(Err(e)),
+        }
+        self.wants_step(ctx);
         let mut acted = self.send_relays(ctx)?;
         // held entries refused for room since: a room mark at each source holding S
         for r in ctx.store.take_refused() {
@@ -699,6 +737,21 @@ impl Ground for EngineGround<'_> {
 
     fn counted(&mut self, s: &Unit, b: &BlobId) -> bool {
         self.engine.cert_blob_noted(s, b)
+    }
+
+    fn holds(&mut self, b: &BlobId) -> bool {
+        self.engine.blob_commit(b).is_some() || self.engine.has_blob(b)
+    }
+
+    fn inputs(&mut self, s: &Unit) -> u64 {
+        let mut bytes = Vec::new();
+        for k in self.engine.current_read_secrets(s).unwrap_or_default() {
+            bytes.extend_from_slice(&osis_base::hash::hash(k.expose()));
+        }
+        if let Some(w) = self.head_write(s) {
+            bytes.extend_from_slice(&w.to_bytes());
+        }
+        u64::from_be_bytes(osis_base::hash::hash(&bytes)[..8].try_into().unwrap_or_default())
     }
 
     fn role_entry(&mut self, s: &Unit, b: &BlobId) -> bool {

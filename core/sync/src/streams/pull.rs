@@ -1,21 +1,22 @@
 //! The pulling side of a stream (spec/sync-streams.md §4 Joining, Pushes, Flow control, Applying,
 //! Bodies, Fill order, Full, Refused, Reports; §5 First sync): Pulls with the stream's cursor and
-//! its joins, messages applied in order once their bodies are held, the cursor stored only then,
-//! `seq` checked and a gap read again, bodies fetched one source at a time in the fill order.
+//! its joins, messages applied in order (what they show is a row per entry, each fetched by its
+//! want, `want`), the cursor stored with them, `seq` checked and a gap read again, bodies fetched
+//! one source at a time in the fill order.
 
 use super::known::{self, Op};
 use crate::types::Unit;
 use super::serve::{At, Sent};
 use super::{ASKED_MS, Ctx, FETCHES_OUT, INLINE_LIMIT, Opening, Rank, Streams};
 use crate::opens::Leaving;
-use crate::store::rows::tag::{ANCHOR, AT_STREAM, CLOSED, CURSOR, JOIN_FROM, TOLD};
+use crate::store::rows::tag::{ANCHOR, AT_STREAM, CLOSED, CURSOR, JOIN_FROM};
 use crate::store::{Source, Store};
 use crate::types::{ConnId, Cursor, Entry, RESYNC_MS, RecordId, SourceClass};
 use osis_store::Transaction;
 use osis_base::memo::{Stamped, StampedSet};
 use osis_base::{BlobId, Mono};
 use osis_engine::sync::Holding;
-use osis_blob::{Class, HeadId, Prefix};
+use osis_blob::{Class, Prefix};
 use osis_proto::limits::{MAX_FETCH_IDS, REPLY_BUDGET, REPORT_WINDOW};
 use osis_proto::{Code, Event, Fetched, Id, Msg, Pull, PullReply, Stamp, Stream, Wrap};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -37,9 +38,6 @@ pub(super) struct Place {
     /// stream that left it, stopped at the stream's cursor, still stored as at it. Written with
     /// the next cursor that moves (`Streams::save`), before it could mean another position.
     stale: BTreeSet<Unit>,
-    /// The head of S this node last told this source a refusal of S under (no head: `None`),
-    /// until S is pulled from the start there (spec/sync-streams.md §4 Refused). Row `TOLD`.
-    pub told: BTreeMap<Unit, Option<HeadId>>,
     /// The anchor: a position of the source's own log at or past its events of every entry this
     /// node counts it holding from its Applieds (spec/sync-streams.md §4 Reports), which this
     /// node's Pulls name until a reply on the connection checked it. Row `ANCHOR`, written by the
@@ -56,7 +54,6 @@ impl Place {
         self.stopped.remove(s);
         self.closed.remove(s);
         self.stale.remove(s);
-        self.told.remove(s);
     }
 
     /// Record `rec`'s place as its rows hold it. O(its members and those that left).
@@ -76,13 +73,6 @@ impl Place {
             p.closed.insert(s);
         }
         p.anchor = t.record_get_wide_row(rec, ANCHOR, b"")?;
-        for (s, _, v) in t.record_tag_rows(rec, TOLD)? {
-            let head = match v.len() {
-                0 => None,
-                _ => Some(HeadId(v.try_into().map_err(|_| osis_store::Error::Corrupt("streams told row"))?)),
-            };
-            p.told.insert(s, head);
-        }
         Ok(p)
     }
 
@@ -106,14 +96,6 @@ impl Place {
             None => {}
         }
         self.anchor_moved |= was != self.anchor;
-    }
-
-    /// Writes member S's told head into record `rec`'s rows as memory holds it.
-    fn write_told(&self, t: &mut Transaction<'_>, rec: &RecordId, s: &Unit) -> std::result::Result<(), osis_store::Error> {
-        match self.told.get(s) {
-            Some(h) => t.record_put_row(rec, TOLD, s, b"", h.map_or(Vec::new(), |h| h.0.to_vec())),
-            None => t.record_remove_row(rec, TOLD, s, b"").map(drop),
-        }
     }
 
     /// Writes member S's place into record `rec`'s rows as memory holds it.
@@ -143,14 +125,6 @@ impl Place {
             false => self.join_from(s).cloned(),
         }
     }
-}
-
-/// Whether this node's head of S moving may lift a refusal of code `c` it told
-/// (spec/sync-streams.md §4 Refused): a stamp under no key it knows (1) may be under a later
-/// head's; an earlier key (9) only grows older, and expiry, malformed bytes and a tombstone do not
-/// turn on the head.
-fn head_may_lift(c: Code) -> bool {
-    c == Code::REFUSED
 }
 
 fn opt_cursor(c: &Option<Cursor>) -> Vec<u8> {
@@ -193,17 +167,13 @@ struct Join {
     cursor: Option<Cursor>,
 }
 
-/// A message in hand: applied once every body it owes is settled.
+/// A message in hand: applied in order, once no Applied is owed.
 #[derive(Clone, Debug)]
 struct Batch {
     events: Vec<(Unit, Event)>,
     cursor: Option<Cursor>,
     report: bool,
     reply: Option<ReplyInfo>,
-    owed: Vec<(Unit, BlobId)>,
-    /// Every entry it shows present under a member, owed or not: shown while it is in hand
-    /// (`Known::shown`).
-    shows: Vec<(Unit, BlobId)>,
     /// The source's Applieds that came while this message was in hand, last: counted once it is
     /// applied (a listing it ends would otherwise replace what they count).
     after: Vec<(Vec<Sent>, Option<Cursor>)>,
@@ -270,14 +240,12 @@ pub(super) struct Pulling {
     queue: BTreeMap<(u8, u64, u64), Queued>,
     arrivals: u64,
     /// Entries this source answered without (or gave wrong bytes of), until it announces the
-    /// entry again: per unit, as owed (the same blob announced under another unit is
-    /// another entry).
+    /// entry again: per unit (the same blob announced under another unit is another entry).
+    /// Bound: the rows the source shows.
     failed: BTreeSet<(Unit, BlobId)>,
-    /// Bodies settled (taken, opened, refused) while messages are in hand.
-    pub(super) settled: BTreeSet<(Unit, BlobId)>,
-    /// Of those, the ones that opened to what no entry keeps (`Opening::Taken`): what the
-    /// source shows of them is kept as of an entry held (`concerns`).
-    taken: BTreeSet<(Unit, BlobId)>,
+    /// Members whose listing from the start ended here while bodies of them were still to fetch
+    /// on this connection: S's first sync ends once none is (`Streams::first_synced`).
+    first_due: BTreeSet<Unit>,
     retry_at: Option<Mono>,
     inline: u64,
     pub(super) inline_check: bool,
@@ -342,8 +310,7 @@ impl Pulling {
             queue: BTreeMap::new(),
             arrivals: 0,
             failed: BTreeSet::new(),
-            settled: BTreeSet::new(),
-            taken: BTreeSet::new(),
+            first_due: BTreeSet::new(),
             retry_at: None,
             inline: INLINE_LIMIT,
             inline_check: false,
@@ -420,16 +387,36 @@ impl Pulling {
     pub(super) fn holding(&self) -> usize {
         let listed = self.listing.iter().flat_map(|l| l.values()).chain(self.join_listing.values()).map(BTreeSet::len).sum::<usize>();
         let reports = self.reporting.len() + self.told_now.len() + self.waiting.as_ref().map_or(0, |w| w.1.len());
-        self.pending.len() + self.queue.len() + self.failed.len() + self.settled.len() + self.taken.len() + self.tell.len() + listed + reports
+        self.pending.len() + self.queue.len() + self.failed.len() + self.first_due.len() + self.tell.len() + listed + reports
     }
 
     pub(super) fn wake(&self) -> Option<Mono> {
         self.retry_at
     }
 
+    /// Whether entry `b` of S is queued or asked on this connection.
+    pub(super) fn has(&self, s: &Unit, b: &BlobId) -> bool {
+        self.queue.values().any(|x| (x.0, x.1) == (*s, *b)) || self.fetches.values().any(|(v, _)| v.contains(&(*s, *b)))
+    }
+
+    /// Whether S has a body queued or asked on this connection.
+    fn fetching(&self, s: &Unit) -> bool {
+        self.queue.values().any(|x| x.0 == *s) || self.fetches.values().any(|(v, _)| v.iter().any(|x| x.0 == *s))
+    }
+
+    /// Whether this source answered entry `b` of S none since it last showed it.
+    pub(super) fn failed(&self, s: &Unit, b: &BlobId) -> bool {
+        self.failed.contains(&(*s, *b))
+    }
+
+    /// The entries queued or asked on this connection.
+    pub(super) fn under_way(&self) -> Vec<(Unit, BlobId)> {
+        self.queue.values().map(|x| (x.0, x.1)).chain(self.fetches.values().flat_map(|(v, _)| v.iter().copied())).collect()
+    }
+
     /// Queues body `b` of S for fetching in fill-order class `c` (`class`), after those of its
     /// class queued before it, unless it is queued already.
-    fn enqueue(&mut self, (c, key): (u8, u64), s: Unit, b: BlobId, announced: Option<(Wrap, Option<Stamp>)>) {
+    pub(super) fn enqueue(&mut self, (c, key): (u8, u64), s: Unit, b: BlobId, announced: Option<(Wrap, Option<Stamp>)>) {
         if !self.queue.values().any(|x| (x.0, x.1) == (s, b)) {
             self.arrivals += 1;
             self.queue.insert((c, key, u64::MAX - self.arrivals), (s, b, announced));
@@ -471,7 +458,7 @@ fn grouped(pairs: &[(Unit, BlobId)]) -> Vec<(crate::types::UnitName, Vec<BlobId>
 
 /// A body's fill-order class (spec/sync-streams.md §4 Fill order, §5): order 0, deposited
 /// entries that do not open, the highest order, the rest; and the key within it.
-fn class(rank: Rank, deposited: bool) -> Option<(u8, u64)> {
+pub(super) fn class(rank: Rank, deposited: bool) -> Option<(u8, u64)> {
     match rank {
         Rank::Order(0) => Some((0, 0)),
         Rank::Unopened if deposited => Some((1, 0)),
@@ -481,15 +468,10 @@ fn class(rank: Rank, deposited: bool) -> Option<(u8, u64)> {
     }
 }
 
-/// Whether what a source shows of entry `b` of S is kept (spec/sync-judgement.md §4 `known`),
-/// once its message's bodies settled: only of an entry this node holds or holds a tombstone of
-/// under S, or one whose body it took while the message was in hand (`taken`: a piece, records),
-/// or a record or list blob it counts (`Ground::counted`: opened before, not
-/// fetched again), so what a source lists costs this node in proportion to what it holds or
-/// took; a store read that fails keeps nothing (a later listing shows it again). Not built: a
-/// body fetched lazily.
-fn concerns(ctx: &mut Ctx, p: Option<&Pulling>, s: &Unit, b: &BlobId) -> bool {
-    p.is_some_and(|p| p.taken.contains(&(*s, *b))) || ctx.store.entry(s, b).ok().flatten().is_some() || ctx.store.tombstone(s, b).ok().flatten().is_some() || ctx.ground.counted(s, b)
+/// Whether entry `b` of S is held or tombstoned here: a row a source shows of it is charged to no
+/// one (`known`). A store read that fails answers no.
+fn held_here(ctx: &mut Ctx, s: &Unit, b: &BlobId) -> bool {
+    ctx.store.entry(s, b).ok().flatten().is_some() || ctx.store.tombstone(s, b).ok().flatten().is_some()
 }
 
 fn entry_of(b: BlobId, wrap: Wrap, stamp: Option<Stamp>, bytes: &[u8]) -> Entry {
@@ -524,11 +506,14 @@ impl Streams {
     /// failure fails the step at its settle).
     pub(super) fn save(&mut self, ctx: &mut Ctx, src: Source, ss: &[Unit], cursor: bool, ops: Vec<(Source, Op)>) -> bool {
         let (rec_ops, conn_ops): (Vec<_>, Vec<_>) = ops.into_iter().partition(|(at, _)| matches!(at, Source::Record(_)));
-        let r = self.known.remember(&conn_ops);
-        if r.is_err() {
-            self.failed(r);
-            return false;
-        }
+        let mut freed = match self.known.remember(&conn_ops) {
+            Ok(f) => f,
+            Err(e) => {
+                self.failed(Err(e));
+                return false;
+            }
+        };
+        self.rows_freed(ctx, std::mem::take(&mut freed));
         let anchor = self.places.get(&src).is_some_and(|p| p.anchor_moved);
         if rec_ops.is_empty() && (!matches!(src, Source::Record(_)) || (ss.is_empty() && !cursor && !anchor)) {
             return true;
@@ -538,7 +523,9 @@ impl Streams {
         let place = self.places.get(&src);
         let r = ctx.store.with_tx(|t| {
             for (at, op) in &rec_ops {
-                known::write(t, *at, op)?;
+                if known::write(t, *at, op)? < 0 {
+                    freed.insert(*at);
+                }
             }
             if let (Source::Record(rec), Some(p)) = (src, place) {
                 for s in ss {
@@ -564,7 +551,8 @@ impl Streams {
             }
             let lifts: Vec<(Source, Op)> = rec_ops.iter().zip(moved).filter_map(|((at, op), moved)| Some((*at, known::memory_lift(op, moved)?))).collect();
             let r = self.known.remember(&lifts);
-            self.failed(r);
+            self.failed(r.map(drop));
+            self.rows_freed(ctx, freed);
             if let Some(p) = self.places.get_mut(&src) {
                 match cursor {
                     true => p.stale.clear(),
@@ -575,6 +563,28 @@ impl Streams {
         }
         self.failed(r);
         ok
+    }
+
+    /// S's first sync ends here (spec/sync-streams.md §5) once its listing from the start on
+    /// `conn` was read to its end and nothing of S is to fetch there.
+    pub(super) fn first_synced(&mut self, ctx: &mut Ctx, conn: ConnId) {
+        let Some(p) = self.pull.get_mut(&conn) else { return };
+        let done: Vec<Unit> = p.first_due.iter().filter(|s| !p.fetching(s)).copied().collect();
+        for s in &done {
+            p.first_due.remove(s);
+        }
+        for s in done {
+            let r = ctx.store.set_first_synced(&s);
+            self.failed(r);
+        }
+    }
+
+    /// Sources that released a charged row: their marks are owed (`Store::rows_freed`).
+    pub(super) fn rows_freed(&mut self, ctx: &mut Ctx, freed: BTreeSet<Source>) {
+        for src in freed {
+            let r = ctx.store.rows_freed(src);
+            self.failed(r);
+        }
     }
 
     /// A member joined: from where this side's place holds it, else from the start; one at the
@@ -601,14 +611,13 @@ impl Streams {
     pub(super) fn taken(&mut self, ctx: &mut Ctx, conn: ConnId, rid: RecordId) {
         let src = Source::Record(rid);
         let cursor = self.place(ctx.store, src).cursor.clone();
-        if let Some(was) = self.pull.insert(conn, Pulling::new(src, cursor)) {
-            self.dropped_in_hand(&was);
-        }
+        self.pull.insert(conn, Pulling::new(src, cursor));
         let members: Vec<Unit> = ctx.shared.members(conn).keys().copied().collect();
         for s in members {
             self.holders.entry(s).or_default().insert(conn);
             self.served_joined(ctx, conn, s);
             self.join_member(ctx, conn, s, false);
+            self.wants.joined(&s);
         }
         // its members gained a source: every stream asks inline 0 again where one has two
         for p in self.pull.values_mut() {
@@ -689,7 +698,7 @@ impl Streams {
         p.told_full.remove(&s);
         p.tell.retain(|(x, e)| *x != s || !matches!(e, Event::Full(_)));
         let r = self.known.remember(&[(Source::Conn(conn), Op::Full(s, false))]);
-        self.failed(r);
+        self.failed(r.map(drop));
         let Some(p) = self.pull.get(&conn) else { return };
         let src = p.src;
         let held = ctx.store.holding(&s).is_some();
@@ -746,6 +755,7 @@ impl Streams {
         }
         loop {
             self.drain(ctx, conn);
+            self.wants_step(ctx);
             self.fetch(ctx, conn);
             if !self.report(ctx, conn) {
                 break;
@@ -914,16 +924,6 @@ impl Streams {
             }
         }
         let Some(p) = self.pull.get_mut(&conn) else { return };
-        // what a message in hand settled of S kept unread without taking it (a refusal) is asked
-        // again: counted settled, the listing's place would pass it unjudged, its mark not set
-        // again (and room grown, never fetched); asked, the messages owing it still settle
-        let again: Vec<(Unit, BlobId)> = p.settled.iter().filter(|(s, b)| from_start.contains(s) && ctx.store.holding(s) == Some(Holding::Unread) && ctx.store.blob_len(b).ok().flatten().is_none()).copied().collect();
-        for (s, b) in again {
-            p.settled.remove(&(s, b));
-            if let Some(c) = class(Rank::Unopened, false) {
-                p.enqueue(c, s, b, None);
-            }
-        }
         p.seq = 0;
         p.gap = false;
         p.more = r.more;
@@ -947,7 +947,7 @@ impl Streams {
             }
         }
         let info = ReplyInfo { whole: r.whole, covered, more: r.more, joins, asked };
-        let batch = Batch { events: crate::streams::unit_events(ctx.store, r.events), cursor: r.cursor.map(osis_proto::Cursor::into_bytes), report: r.report, reply: Some(info), owed: Vec::new(), shows: Vec::new(), after: Vec::new() };
+        let batch = Batch { events: crate::streams::unit_events(ctx.store, r.events), cursor: r.cursor.map(osis_proto::Cursor::into_bytes), report: r.report, reply: Some(info), after: Vec::new() };
         self.stage(ctx, conn, batch);
     }
 
@@ -984,7 +984,7 @@ impl Streams {
                         drop_waiting(self.pull.get_mut(&conn), &s, &b);
                         ops.push((src, Op::Remove(s, b)));
                         // a store failure loses this row only: the next delete seen there writes it again
-                        if concerns(ctx, self.pull.get(&conn), &s, &b) || self.known.knows(src, &s, &b) {
+                        if held_here(ctx, &s, &b) || (self.known.knows(src, &s, &b) && self.known.announced(src, &s, &b).is_none()) {
                             let _ = ctx.store.saw_deleted(src, &s, &b);
                         }
                     }
@@ -992,7 +992,7 @@ impl Streams {
                     Event::Refused(b, code) => match ctx.store.entry(&s, &b) {
                         Ok(Some(e)) if e.class == Class::Ephemeral => {
                             let r = self.known.remember(&[(src, Op::Refused(s, b, code))]);
-                            self.failed(r);
+                            self.failed(r.map(drop));
                         }
                         Ok(Some(_)) => ops.push((src, Op::Refused(s, b, code))),
                         _ => {}
@@ -1024,20 +1024,15 @@ impl Streams {
         // a Stream that came after the Pull out went (the server sent it before that Pull came)
         // reports nothing: the reply reads it again (`Serve::pulled_at`)
         let report = st.report && p.out.is_none();
-        let batch = Batch { events: crate::streams::unit_events(ctx.store, st.events), cursor: Some(cursor.into_bytes()), report, reply: None, owed: Vec::new(), shows: Vec::new(), after: Vec::new() };
+        let batch = Batch { events: crate::streams::unit_events(ctx.store, st.events), cursor: Some(cursor.into_bytes()), report, reply: None, after: Vec::new() };
         self.stage(ctx, conn, batch);
     }
 
-    /// The messages `p` held in hand are dropped unapplied: what they showed is shown no more.
-    pub(super) fn dropped_in_hand(&mut self, p: &Pulling) {
-        for (s, b) in p.pending.iter().flat_map(|m| m.shows.iter()) {
-            self.known.hand(s, b, false);
-        }
-    }
-
-    /// Takes a message in hand: bodies that came inline are taken now, those announced without
-    /// bytes that this node lacks and wants are owed and queued for fetching.
-    fn stage(&mut self, ctx: &mut Ctx, conn: ConnId, mut batch: Batch) {
+    /// Takes a message in hand: bodies that came inline are taken now; one announced without
+    /// bytes is fetched by its want once the message applies (`want`). A node keeping S unread
+    /// tells at once the refusal it gives an entry by its tombstone or stamp
+    /// (spec/sync-streams.md §4 Refused).
+    fn stage(&mut self, ctx: &mut Ctx, conn: ConnId, batch: Batch) {
         let members: BTreeSet<Unit> = batch.events.iter().map(|(s, _)| *s).filter(|s| ctx.shared.members(conn).contains_key(s)).collect();
         for (s, e) in &batch.events {
             let Event::Added { blob_id: b, blob, wrap, stamp } = e else { continue };
@@ -1047,93 +1042,49 @@ impl Streams {
             if let Some(p) = self.pull.get_mut(&conn) {
                 p.failed.remove(&(*s, *b));
             }
-            batch.shows.push((*s, *b));
+            let holding = ctx.store.holding(s);
+            let entry = ctx.store.entry(s, b).ok().flatten();
+            let tomb = ctx.store.tombstone(s, b).ok().flatten().is_some();
+            // bytes held here (under another unit, or an entry held deposited taking a stamp) are
+            // taken with them as announced, as at a node it reached first (spec/sync-streams.md
+            // §4 Bodies; spec/sync-store.md §6 Taking a stamped entry)
+            let take_held = match holding {
+                Some(Holding::Unread) => stamp.is_some() && !tomb && entry.as_ref().is_none_or(|e| e.stamp.is_none()),
+                Some(Holding::Read | Holding::Stub) => !tomb && entry.is_none(),
+                None => false,
+            };
             if let Some(bytes) = blob {
                 self.take_body(ctx, conn, *s, *b, *wrap, *stamp, bytes);
-            } else if let Some(c) = self.wanted(ctx, conn, s, b, wrap, *stamp) {
-                batch.owed.push((*s, *b));
-                if let Some(p) = self.pull.get_mut(&conn) {
-                    // owed again: a settle with nothing taken (a drop as no longer wanted) is over
-                    p.settled.remove(&(*s, *b));
-                    p.enqueue(c, *s, *b, Some((*wrap, *stamp)));
+            } else if take_held && let Some(bytes) = ctx.store.blob_len(b).ok().flatten().and_then(|_| ctx.ground.bytes(ctx.store, b).ok().flatten()) {
+                self.take_body(ctx, conn, *s, *b, *wrap, *stamp, &bytes);
+            } else if holding == Some(Holding::Unread) && entry.is_none() {
+                let code = match stamp {
+                    Some(st) => ctx.store.stamp_refusal(s, b, wrap, Some(st)).unwrap_or(Code::OK),
+                    None if ctx.store.tombstone(s, b).ok().flatten().is_some() => Code::TOMBSTONED,
+                    None => Code::OK,
+                };
+                if code != Code::OK {
+                    self.tell(conn, *s, Event::Refused(*b, code));
                 }
             }
         }
         if let Some(p) = self.pull.get_mut(&conn) {
-            for (s, b) in &batch.shows {
-                self.known.hand(s, b, true);
-            }
             p.hold(batch);
         }
         self.drain(ctx, conn);
     }
 
-    /// Whether a body announced without bytes is to be fetched, and its fill-order class: only
-    /// what this node lacks and may take (spec/sync-streams.md §4 Bodies); one held is taken now.
-    fn wanted(&mut self, ctx: &mut Ctx, conn: ConnId, s: &Unit, b: &BlobId, wrap: &Wrap, stamp: Option<Stamp>) -> Option<(u8, u64)> {
-        let holding = ctx.store.holding(s)?;
-        // held: its bytes are read (made again, where the engine keeps its seal) only to take it
-        let held = ctx.store.blob_len(b).ok().flatten().is_some();
-        let tomb = ctx.store.tombstone(s, b).ok().flatten().is_some();
-        match holding {
-            Holding::Unread => {
-                // a node keeping S unread takes stamped entries, and role entries it opens on
-                // their own signature (spec/sync-store.md §6 Role entries)
-                if stamp.is_none() && !ctx.ground.unread_opens(s, b, wrap) {
-                    return None;
-                }
-                if tomb {
-                    self.tell(conn, *s, Event::Refused(*b, Code::TOMBSTONED));
-                    return None;
-                }
-                if held {
-                    if let Some(bytes) = ctx.ground.bytes(ctx.store, b).ok().flatten() {
-                        self.take_body(ctx, conn, *s, *b, *wrap, stamp, &bytes);
-                    }
-                    return None;
-                }
-                class(Rank::Unopened, false)
-            }
-            // held as a stub it takes what it is shown as a reader does: its source shows it role
-            // entries alone (`Streams::event`)
-            Holding::Read | Holding::Stub => {
-                if tomb {
-                    return None;
-                }
-                // bytes held under another unit (a certificate copy is one blob wrapped under
-                // each unit needing it): this entry is taken with them, its wrap for S
-                if held {
-                    if ctx.store.entry(s, b).ok().flatten().is_none()
-                        && let Some(bytes) = ctx.ground.bytes(ctx.store, b).ok().flatten()
-                    {
-                        self.take_body(ctx, conn, *s, *b, *wrap, stamp, &bytes);
-                    }
-                    return None;
-                }
-                // a record or list blob opened before: what it carries counts while a source
-                // shows it, and a fetch would only open it again
-                if ctx.ground.counted(s, b) {
-                    return None;
-                }
-                class(ctx.ground.rank(s, b, wrap), stamp.is_none())
-            }
-        }
-    }
-
     /// A queued body whose bytes arrived since it was announced (under another unit, or from
-    /// another source): taken with them under its announced wrap, as `wanted` takes one held at
+    /// another source): taken with them under its announced wrap, as `stage` takes one held at
     /// its announcement.
     #[allow(clippy::too_many_arguments)]
     fn take_held(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, b: BlobId, wrap: Wrap, stamp: Option<Stamp>, bytes: &[u8]) {
         let tomb = ctx.store.tombstone(&s, &b).ok().flatten().is_some();
         match ctx.store.holding(&s) {
             Some(Holding::Unread) if tomb => self.tell(conn, s, Event::Refused(b, Code::TOMBSTONED)),
-            Some(Holding::Unread) if stamp.is_some() => return self.take_body(ctx, conn, s, b, wrap, stamp, bytes),
-            Some(Holding::Read | Holding::Stub) if !tomb && ctx.store.entry(&s, &b).ok().flatten().is_none() => return self.take_body(ctx, conn, s, b, wrap, stamp, bytes),
+            Some(Holding::Unread) if stamp.is_some() => self.take_body(ctx, conn, s, b, wrap, stamp, bytes),
+            Some(Holding::Read | Holding::Stub) if !tomb && ctx.store.entry(&s, &b).ok().flatten().is_none() => self.take_body(ctx, conn, s, b, wrap, stamp, bytes),
             _ => {}
-        }
-        if let Some(p) = self.pull.get_mut(&conn) {
-            p.settled.insert((s, b));
         }
     }
 
@@ -1161,10 +1112,7 @@ impl Streams {
             return;
         }
         let Some(p) = self.pull.get_mut(&conn) else { return };
-        // an earlier take of the same body settled it here; it is not held now
         p.failed.remove(&(s, b));
-        p.settled.remove(&(s, b));
-        p.taken.remove(&(s, b));
         p.enqueue((2, u64::MAX), s, b, None);
         self.fetch(ctx, conn);
         self.track(ctx, conn);
@@ -1269,9 +1217,9 @@ impl Streams {
     }
 
     /// A body's bytes arrived (inline or fetched): taken into the store (kept unread) or opened
-    /// (read); settled for every stream owing it. Wrong bytes count as this source lacking it.
+    /// (read), and queued nowhere any more. Wrong bytes count as this source lacking it.
     #[allow(clippy::too_many_arguments)]
-    fn take_body(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, b: BlobId, wrap: Wrap, stamp: Option<Stamp>, bytes: &[u8]) {
+    pub(super) fn take_body(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, b: BlobId, wrap: Wrap, stamp: Option<Stamp>, bytes: &[u8]) {
         if osis_blob::blob_id(bytes) != b {
             if let Some(p) = self.pull.get_mut(&conn) {
                 p.failed.insert((s, b));
@@ -1280,9 +1228,7 @@ impl Streams {
         }
         let e = entry_of(b, wrap, stamp, bytes);
         let src = self.pull.get(&conn).map(|p| p.src);
-        let mut took = false;
-        // a store or engine failure takes nothing: the body stays owed (no cursor passes it) and
-        // the step fails
+        // a store or engine failure takes nothing: its row stays, wanting it, and the step fails
         match ctx.store.holding(&s) {
             // refused for room, a room mark at each source whose place passes it once settled
             // a role entry it opens (its wrap under a held sync secret, or a claim of its holder)
@@ -1310,14 +1256,22 @@ impl Streams {
                             if let Err(e) = ctx.ground.unkept(ctx.store, &b) {
                                 return self.failed(Err(e));
                             }
+                            self.budget_refused(ctx, conn, s, b);
                         }
                         Err(e) => return self.failed(Err(e)),
                     }
                 }
-                Ok(_) if stamp.is_some() => match ctx.store.take_stamped(&s, &e, bytes.to_vec(), &self.settling_at(s, conn)) {
-                    Ok(code) => self.refused(ctx, conn, s, b, code),
-                    Err(e) => return self.failed(Err(e)),
-                },
+                Ok(_) if stamp.is_some() => {
+                    let srcs = self.settling_at(s, conn);
+                    match ctx.store.take_stamped(&s, &e, bytes.to_vec(), &srcs) {
+                        Ok(Code::STORAGE_CAP) => {
+                            self.tell_full(conn, s, true);
+                            self.unrow(ctx, conn, s, b, &srcs);
+                        }
+                        Ok(code) => self.refused(conn, s, b, code),
+                        Err(e) => return self.failed(Err(e)),
+                    }
+                }
                 Ok(_) => {}
                 Err(e) => return self.failed(Err(e)),
             },
@@ -1336,12 +1290,14 @@ impl Streams {
                 Ok(o @ (Opening::Pends | Opening::NotOpen)) if o == Opening::Pends || ctx.ground.rank(&s, &b, &wrap) != Rank::Never => {
                     match ctx.store.log(&s, e, Some(bytes.to_vec()), src) {
                         Ok(Code::OK) => {}
-                        Ok(_) if o == Opening::Pends => {
-                            if let Err(e) = ctx.ground.unkept(ctx.store, &b) {
+                        Ok(_) => {
+                            if o == Opening::Pends
+                                && let Err(e) = ctx.ground.unkept(ctx.store, &b)
+                            {
                                 return self.failed(Err(e));
                             }
+                            self.budget_refused(ctx, conn, s, b);
                         }
-                        Ok(_) => {}
                         Err(e) => return self.failed(Err(e)),
                     }
                 }
@@ -1362,15 +1318,18 @@ impl Streams {
                             if let Err(e) = ctx.ground.unkept(ctx.store, &b) {
                                 return self.failed(Err(e));
                             }
+                            self.budget_refused(ctx, conn, s, b);
                         }
                         Err(e) => return self.failed(Err(e)),
                     }
                 }
                 // refused for room: not held, a room mark at each source whose place passes it
                 Ok(Opening::NoRoom(need)) => {
-                    if let Err(e) = ctx.store.refused_room(&s, bytes, need, &self.settling_at(s, conn)) {
+                    let srcs = self.settling_at(s, conn);
+                    if let Err(e) = ctx.store.refused_room(&s, bytes, need, &srcs) {
                         return self.failed(Err(e));
                     }
+                    self.unrow(ctx, conn, s, b, &srcs);
                 }
                 Ok(Opening::Memory(n)) => {
                     let r = ctx.store.log(&s, e, Some(bytes.to_vec()), src).and_then(|_| ctx.store.uncharge(&s, &b)).and_then(|_| ctx.store.set_memory_charge(&b, n));
@@ -1378,17 +1337,13 @@ impl Streams {
                         return self.failed(Err(e));
                     }
                 }
-                Ok(_) => took = true,
+                Ok(_) => {}
                 Err(e) => return self.failed(Err(e)),
             },
             _ => {}
         }
         for c in self.holders.get(&s).into_iter().flatten().chain(std::iter::once(&conn)) {
             if let Some(p) = self.pull.get_mut(c) {
-                p.settled.insert((s, b));
-                if took {
-                    p.taken.insert((s, b));
-                }
                 p.queue.retain(|_, x| (x.0, x.1) != (s, b));
             }
         }
@@ -1397,47 +1352,49 @@ impl Streams {
         }
     }
 
-    /// What a node keeping S unread does with a pulled entry it did not take
-    /// (spec/sync-streams.md §4 Full, Refused): for room it is full for S there, else it tells the
-    /// refusal's code.
-    fn refused(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, b: BlobId, code: Code) {
-        match code {
-            Code::OK | Code::DECLINED => {}
-            // the store keeps S full (`Store::waits_room`)
-            Code::STORAGE_CAP => self.tell_full(conn, s, true),
-            c => {
-                self.tell(conn, s, Event::Refused(b, c));
-                if head_may_lift(c) {
-                    self.told(ctx, conn, s);
-                }
-            }
-        }
+    /// Entry `b` of S not kept past its bringer's peer budget (spec/sync-store.md §5): as a row
+    /// past that budget, its row there goes and the bringer is marked for S
+    /// (`Store::row_refused`), so it is fetched again once the budget admits it or S's inputs
+    /// move, never at once.
+    fn budget_refused(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, b: BlobId) {
+        let Some(src) = self.pull.get(&conn).map(|p| p.src) else { return };
+        let r = ctx.store.row_refused(&s, src);
+        self.failed(r);
+        self.wants.marked(s);
+        self.unrow(ctx, conn, s, b, &[src]);
     }
 
-    /// A refusal of S told on `conn` that a head move may lift: the source's place keeps the head it was told under, so a
-    /// head move pulls S from the start there (`pull_anew`). One row per (source, S).
-    fn told(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit) {
-        let Some(src) = self.pull.get(&conn).map(|p| p.src) else { return };
-        let head = match ctx.store.head_id(&s) {
-            Ok(h) => h,
-            Err(e) => return self.failed(Err(e)),
-        };
-        let place = self.place(ctx.store, src);
-        if place.told.get(&s) == Some(&head) {
-            return;
+    /// Entry `b` of S refused for a cap: its rows at `srcs` (marked for it) go, and the messages
+    /// applying this step write none (`no_row`).
+    fn unrow(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, b: BlobId, srcs: &[Source]) {
+        self.no_row.insert((s, b));
+        // the charge it releases owes no mark: the refusal is what marked them
+        let conns: Vec<(Source, Op)> = srcs.iter().copied().filter(|x| matches!(x, Source::Conn(_))).chain([Source::Conn(conn)]).collect::<BTreeSet<_>>().into_iter().map(|src| (src, Op::Remove(s, b))).collect();
+        let r = self.known.remember(&conns);
+        self.failed(r.map(drop));
+        let recs: Vec<Source> = srcs.iter().copied().filter(|x| matches!(x, Source::Record(_))).collect();
+        let r = ctx.store.with_tx(|t| recs.iter().try_for_each(|src| known::write(t, *src, &Op::Remove(s, b)).map(drop)));
+        if r.is_ok() {
+            for src in &recs {
+                self.known.logged(*src, &Op::Remove(s, b));
+            }
         }
-        place.told.insert(s, head);
-        if let (Source::Record(rec), Some(place)) = (src, self.places.get(&src)) {
-            let r = ctx.store.with_tx(|t| place.write_told(t, &rec, &s));
-            self.failed(r);
+        self.failed(r);
+    }
+
+    /// What a node keeping S unread does with a pulled entry it did not take for anything but
+    /// room (spec/sync-streams.md §4 Refused): it tells the refusal's code.
+    fn refused(&mut self, conn: ConnId, s: Unit, b: BlobId, code: Code) {
+        match code {
+            Code::OK | Code::DECLINED | Code::STORAGE_CAP => {}
+            c => self.tell(conn, s, Event::Refused(b, c)),
         }
     }
 
     /// S kept unread whose dropped copy is fetched anew (spec/sync-judgement.md §6 Stops: a box
     /// of its head's sync secret keeps S again) or raised to read (§6 Read and unread move):
-    /// pulled again from the start at every source; S whose head moved kept unread: at each
-    /// source told a refusal of S under another head (spec/sync-streams.md §4 Refused); S whose
-    /// room mark is owed somewhere (§4 Full): at each such source.
+    /// pulled again from the start at every source; S whose mark is owed somewhere (§4 Full, §4
+    /// What a source holds): at each such source.
     pub(super) fn fetch_anew(&mut self, ctx: &mut Ctx) -> bool {
         // once each, written twice or not (a raise to read off a dropped copy)
         let anew: BTreeSet<Unit> = self.anew.added().into_iter().collect();
@@ -1449,14 +1406,12 @@ impl Streams {
 
     /// S pulled from the start: from each source pulling it now, and from the start at its next
     /// join at every source whose place passed it, those only stored included (a restart since),
-    /// in one transaction with clearing the store's durable mark (`N/`) and those sources' room
-    /// marks (`Store::reset_anew`). Everywhere when the store's mark says so
-    /// (`Store::anew_everywhere`: a dropped copy, a raise); else (`ANEW_SOME`, or none) only at
-    /// the sources told a refusal of S under a head other than S's now and those whose room mark
-    /// of S is owed (`Store::room_marks`). Nothing while S takes nothing (`Store::unheld`): its
-    /// mark stands until it is judged again. A place it loaded (its record not in memory) goes
-    /// once written. O(the sources holding a place or a room mark of S, and the
-    /// connections).
+    /// in one transaction with clearing the store's durable mark (`N/`) and those sources' marks
+    /// (`Store::reset_anew`). Everywhere when the store's mark says so (`Store::anew_everywhere`:
+    /// a dropped copy, a raise); else (`ANEW_SOME`, or none) only at the sources whose mark of S
+    /// is owed (`Store::room_marks`). Nothing while S takes nothing (`Store::unheld`): its mark
+    /// stands until it is judged again. A place it loaded (its record not in memory) goes once
+    /// written. O(the sources holding a place or a mark of S, and the connections).
     fn pull_anew(&mut self, ctx: &mut Ctx, s: Unit) {
         if ctx.store.unheld(&s) {
             return;
@@ -1466,28 +1421,25 @@ impl Streams {
         let read = ctx.store.with_read(|t| {
             let everywhere = Store::anew_everywhere(t, &s)?;
             let mut out = BTreeSet::new();
-            let tags: &[u8] = if everywhere { &[AT_STREAM, JOIN_FROM, TOLD] } else { &[TOLD] };
-            for tag in tags {
-                out.extend(t.records_with_row(&s, *tag, b"", usize::MAX)?);
+            if everywhere {
+                for tag in [AT_STREAM, JOIN_FROM] {
+                    out.extend(t.records_with_row(&s, tag, b"", usize::MAX)?);
+                }
             }
             Ok((everywhere, out))
         });
-        let head = ctx.store.head_id(&s);
         let marks = ctx.store.room_marks(&s);
-        let ((everywhere, stored), head, marks) = match (read, head, marks) {
-            (Ok(x), Ok(h), Ok(m)) => (x, h, m),
-            (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => return self.failed(Err(e)),
+        let ((everywhere, stored), marks) = match (read, marks) {
+            (Ok(x), Ok(m)) => (x, m),
+            (Err(e), _) | (_, Err(e)) => return self.failed(Err(e)),
         };
         let owed: BTreeSet<Source> = marks.iter().filter(|(_, owed)| *owed).map(|(src, _)| *src).collect();
         let read: BTreeSet<Source> = if everywhere {
-            self.places.iter().filter(|(_, pl)| pl.at_stream.contains(&s) || pl.stopped.contains_key(&s) || pl.joining.contains_key(&s) || pl.told.contains_key(&s)).map(|(src, _)| *src).chain(pulling.keys().copied()).chain(stored.into_iter().map(Source::Record)).chain(marks.iter().map(|(src, _)| *src)).collect()
+            self.places.iter().filter(|(_, pl)| pl.at_stream.contains(&s) || pl.stopped.contains_key(&s) || pl.joining.contains_key(&s)).map(|(src, _)| *src).chain(pulling.keys().copied()).chain(stored.into_iter().map(Source::Record)).chain(marks.iter().map(|(src, _)| *src)).collect()
         } else {
-            self.places.iter().filter(|(_, pl)| pl.told.contains_key(&s)).map(|(src, _)| *src).chain(stored.into_iter().map(Source::Record)).chain(owed.iter().copied()).collect()
+            owed.clone()
         };
-        let srcs: Vec<Source> = match everywhere {
-            true => read.iter().copied().collect(),
-            false => read.iter().copied().filter(|src| owed.contains(src) || self.place(ctx.store, *src).told.get(&s).is_some_and(|h| *h != head)).collect(),
-        };
+        let srcs: Vec<Source> = read.iter().copied().collect();
         for src in &srcs {
             if let Some(p) = pulling.get(src).and_then(|c| self.pull.get_mut(c)) {
                 p.join(s, None);
@@ -1497,14 +1449,12 @@ impl Streams {
             place.stopped.remove(&s);
             place.joining.insert(s, None);
             place.stale.remove(&s);
-            place.told.remove(&s);
         }
         let places = &self.places;
         let r = ctx.store.reset_anew(&s, &srcs, |t| {
             for src in &srcs {
                 if let (Source::Record(rec), Some(p)) = (src, places.get(src)) {
                     p.write(t, rec, &s)?;
-                    p.write_told(t, rec, &s)?;
                 }
             }
             Ok(())
@@ -1523,7 +1473,7 @@ impl Streams {
     /// past `ASKED_MS`, and one whose bytes arrived meanwhile is taken with them under its
     /// announced wrap, never fetched again (spec/sync-streams.md §4 Bodies: only blob IDs its
     /// store lacks are fetched).
-    fn fetch(&mut self, ctx: &mut Ctx, conn: ConnId) {
+    pub(super) fn fetch(&mut self, ctx: &mut Ctx, conn: ConnId) {
         loop {
             let Some(p) = self.pull.get(&conn) else { return };
             if p.fetches.len() >= FETCHES_OUT {
@@ -1536,10 +1486,10 @@ impl Streams {
             let mut drop = Vec::new();
             let mut held = Vec::new();
             for (k, (s, b, announced)) in &p.queue {
-                // a body of a unit no member here is no longer wanted: settled for the messages
-                // in hand owing it (a later join's listing that lists it owes it again, `stage`)
+                // a body of a unit no member here, or held under it now, is not fetched here (its
+                // want places it again where S is a member)
                 let gone = !ctx.shared.members(conn).contains_key(s);
-                if gone || p.settled.contains(&(*s, *b)) || p.failed.contains(&(*s, *b)) {
+                if gone || p.failed.contains(&(*s, *b)) || ctx.store.entry(s, b).ok().flatten().is_some() {
                     drop.push((*k, gone.then_some((*s, *b))));
                     continue;
                 }
@@ -1574,7 +1524,9 @@ impl Streams {
             let Some(p) = self.pull.get_mut(&conn) else { return };
             for (k, gone) in drop {
                 p.queue.remove(&k);
-                p.settled.extend(gone);
+                if let Some((s, b)) = gone {
+                    self.wants.again(s, b);
+                }
             }
             for h in &held {
                 p.queue.remove(&h.0);
@@ -1621,6 +1573,9 @@ impl Streams {
         let Some(p) = self.pull.get_mut(&conn) else { return };
         if items.is_empty() {
             p.failed.extend(ids.iter().copied());
+            for (s, b) in &ids {
+                self.wants.again(*s, *b);
+            }
         }
         for (_, b) in ids.iter().filter(|(_, b)| items.is_empty() || seen.contains(b)) {
             if self.asked.get(b).is_some_and(|(x, _)| *x == conn) {
@@ -1635,53 +1590,34 @@ impl Streams {
                     if let Some(p) = self.pull.get_mut(&conn) {
                         p.failed.insert((s, f.blob_id));
                     }
+                    self.wants.again(s, f.blob_id);
                 }
             }
         }
         self.drain(ctx, conn);
     }
 
-    /// Applies the messages in hand, in order, while the first owes nothing: an owed body is
-    /// settled once its entry is taken under its own unit (bytes held under another are taken
-    /// with them first, `fetch`), no longer wanted (not a member here), or this source lacks it.
+    /// Applies the messages in hand, in order, while no Applied is owed.
     fn drain(&mut self, ctx: &mut Ctx, conn: ConnId) {
         // what one step applies goes in one Applied before more applies (`run`)
         if self.pull.get(&conn).is_some_and(|p| p.applied_owed.is_some()) {
             return;
         }
-        loop {
-            let Some(p) = self.pull.get(&conn) else { return };
-            let Some(front) = p.pending.front() else { break };
-            let members = ctx.shared.members(conn);
-            let ready = front.owed.iter().all(|(s, b)| p.settled.contains(&(*s, *b)) || p.failed.contains(&(*s, *b)) || !members.contains_key(s) || ctx.store.entry(s, b).ok().flatten().is_some());
-            if !ready {
-                return;
-            }
-            let Some(mut batch) = self.pull.get_mut(&conn).and_then(|p| p.next_held()) else { return };
-            for (s, b) in &batch.shows {
-                self.known.hand(s, b, false);
-            }
+        while let Some(mut batch) = self.pull.get_mut(&conn).and_then(|p| p.next_held()) {
             let after = std::mem::take(&mut batch.after);
             self.apply(ctx, conn, batch);
             for (sent, anchor) in after {
                 self.count_now(ctx, conn, sent, anchor);
             }
         }
-        if let Some(p) = self.pull.get_mut(&conn) {
-            p.settled.clear();
-            p.taken.clear();
-            // what failed here matters only to messages in hand (an announcement again clears it)
-            if p.pending.is_empty() {
-                let failed = std::mem::take(&mut p.failed);
-                p.queue.retain(|_, x| !failed.contains(&(x.0, x.1)));
-            }
-        }
+        self.no_row.clear();
     }
 
-    /// Applies one message: what each source holds (`known`; a deletion only says the source no
-    /// longer holds it, a head names its step), then the cursor stored (SN_cursor: only now),
-    /// joins moved, and an Applied when asked (spec/sync-streams.md §4 Applying, Reports); for a
-    /// record source all in one transaction.
+    /// Applies one message: what each source holds (`known`: a row per entry shown, charged to
+    /// the source within its peer budget where this node neither holds nor tombstoned it, else
+    /// the source marked; a deletion only says the source no longer holds it, a head names its
+    /// step), then the cursor stored (SN_cursor: only now), joins moved, and an Applied when asked
+    /// (spec/sync-streams.md §4 Applying, Reports); for a record source all in one transaction.
     fn apply(&mut self, ctx: &mut Ctx, conn: ConnId, batch: Batch) {
         let members: BTreeSet<Unit> = ctx.shared.members(conn).keys().copied().collect();
         // the members a reply's whole listing covers, as still shared
@@ -1712,6 +1648,10 @@ impl Streams {
         // the members a deletion here shows a refused entry of may be gone at this source
         // (`Store::refused_may_be_gone`)
         let mut gone: BTreeSet<Unit> = BTreeSet::new();
+        // per source charged here, its room left and the rows charged to it so far; the members
+        // a row was refused of there (`Store::row_refused`)
+        let mut room: BTreeMap<Source, (u64, u64)> = BTreeMap::new();
+        let mut refused: BTreeSet<(Unit, Source)> = BTreeSet::new();
         for (s, e) in &batch.events {
             if !members.contains(s) {
                 continue;
@@ -1729,14 +1669,36 @@ impl Streams {
                         None => ctx.store.entry(s, b).ok().flatten().map_or(Class::Durable, |e| e.class),
                     };
                     let at = if class == Class::Ephemeral { Source::Conn(conn) } else { src };
-                    let concerned = concerns(ctx, self.pull.get(&conn), s, b);
-                    if concerned {
-                        ops.push((at, Op::Add(*s, *b)));
-                    }
+                    let kept = if self.no_row.contains(&(*s, *b)) {
+                        false
+                    } else if held_here(ctx, s, b) {
+                        ops.push((at, Op::Add(*s, *b, None)));
+                        true
+                    } else if self.known.announced(at, s, b).is_some() {
+                        ops.push((at, Op::Add(*s, *b, Some((*wrap, *stamp)))));
+                        true
+                    } else {
+                        let r = match room.get(&at) {
+                            Some(r) => Ok(*r),
+                            None => self.known.rows_charged(at).map(|n| (ctx.store.peer_bytes(), n)),
+                        };
+                        let (left, n) = match r {
+                            Ok(r) => r,
+                            Err(e) => return self.failed(Err(e)),
+                        };
+                        let fits = (n + 1).saturating_mul(known::ROW_COST) <= left;
+                        room.insert(at, (left, n + u64::from(fits)));
+                        match fits {
+                            true => ops.push((at, Op::Add(*s, *b, Some((*wrap, *stamp))))),
+                            false => drop(refused.insert((*s, src))),
+                        }
+                        fits
+                    };
                     // a listing under way keeps only what its end could replace (presence of
-                    // `src`, which `concerns` bounds), so a source listing made-up IDs grows it not
+                    // `src`, which the peer budget bounds), so a source listing made-up IDs
+                    // grows it no further
                     let listed = listing.as_ref().is_some_and(|l| l.contains_key(s)) || join_listing.contains_key(s);
-                    if listed && (concerned || self.known.knows(src, s, b)) {
+                    if listed && kept {
                         if let Some(l) = listing.as_mut().and_then(|l| l.get_mut(s)) {
                             l.insert(*b);
                         }
@@ -1748,11 +1710,12 @@ impl Streams {
                 Event::Deleted(b) => {
                     ops.push((src, Op::Remove(*s, *b)));
                     ops.push((Source::Conn(conn), Op::Remove(*s, *b)));
-                    let concerned = concerns(ctx, self.pull.get(&conn), s, b);
-                    if concerned || self.knows(src, Some(conn), s, b) {
+                    // a delete seen matters of an entry held here once (its row not charged)
+                    let here = held_here(ctx, s, b);
+                    if here || (self.knows(src, Some(conn), s, b) && self.known.announced(src, s, b).is_none()) {
                         let _ = ctx.store.saw_deleted(src, s, b);
                     }
-                    if !concerned && listing.is_none() && !join_listing.contains_key(s) {
+                    if !here && listing.is_none() && !join_listing.contains_key(s) {
                         gone.insert(*s);
                     }
                 }
@@ -1793,6 +1756,12 @@ impl Streams {
             if let Err(e) = ctx.store.refused_may_be_gone(s, src) {
                 return self.failed(Err(e));
             }
+        }
+        for (s, at) in refused {
+            if let Err(e) = ctx.store.row_refused(&s, at) {
+                return self.failed(Err(e));
+            }
+            self.wants.marked(s);
         }
         // a listing from the start stores no cursor until it is read to its end: one cut short (a
         // connection lost, a restart) is read from the start again, so a listing that replaces
@@ -1913,7 +1882,7 @@ impl Streams {
         // the source since (a deletion, a listing's end) overrides them
         if let Some((_, counts)) = waiting {
             let deleted: BTreeSet<(Unit, BlobId)> = batch.events.iter().filter_map(|(s, e)| if let Event::Deleted(b) = e { Some((*s, *b)) } else { None }).collect();
-            ops.extend(counts.into_iter().filter(|(s, b)| members.contains(s) && !deleted.contains(&(*s, *b)) && listed.get(s).is_none_or(|l| l.contains(b))).map(|(s, b)| (src, Op::Add(s, b))));
+            ops.extend(counts.into_iter().filter(|(s, b)| members.contains(s) && !deleted.contains(&(*s, *b)) && listed.get(s).is_none_or(|l| l.contains(b))).map(|(s, b)| (src, Op::Add(s, b, None))));
         }
         if let Some(p) = self.pull.get_mut(&conn) {
             p.listing = listing;
@@ -1928,13 +1897,12 @@ impl Streams {
         if !self.save(ctx, src, &touched, moved_cursor, ops) {
             return;
         }
-        // a listing from the start read to its end, its bodies settled (`drain`): S's first sync
-        // here ended (spec/sync-streams.md §5)
+        // a listing from the start read to its end: S's first sync here ends once what it listed
+        // that this node wants is fetched (spec/sync-streams.md §5; `first_synced`)
         let place = self.place(ctx.store, src);
         let ended: Vec<Unit> = listed.keys().filter(|s| place.at_stream.contains(*s)).copied().collect();
-        for s in ended {
-            let r = ctx.store.set_first_synced(&s);
-            self.failed(r);
+        if let Some(p) = self.pull.get_mut(&conn) {
+            p.first_due.extend(ended);
         }
         for (s, b) in absent {
             if self.pull.get(&conn).is_some_and(|p| !p.told_now.contains(&(s, b))) {
@@ -1992,14 +1960,14 @@ impl Streams {
         let mut ops = Vec::new();
         let mut on_record = BTreeSet::new();
         for (s, b) in sent {
-            if !ctx.shared.members(conn).contains_key(&s) || !concerns(ctx, self.pull.get(&conn), &s, &b) {
+            if !ctx.shared.members(conn).contains_key(&s) || !held_here(ctx, &s, &b) {
                 continue;
             }
             let ephemeral = ctx.store.entry(&s, &b).ok().flatten().is_some_and(|e| e.class == Class::Ephemeral);
             match (ephemeral, src) {
                 (false, Source::Record(_)) => drop(on_record.insert((s, b))),
-                (true, _) => ops.push((Source::Conn(conn), Op::Add(s, b))),
-                (false, _) => ops.push((src, Op::Add(s, b))),
+                (true, _) => ops.push((Source::Conn(conn), Op::Add(s, b, None))),
+                (false, _) => ops.push((src, Op::Add(s, b, None))),
             }
         }
         if let (Some(a), Source::Record(_)) = (anchor, src) {
@@ -2008,7 +1976,7 @@ impl Streams {
             if checked || place.anchor.is_none() {
                 place.anchor = Some(a);
                 place.anchor_moved = true;
-                ops.extend(on_record.into_iter().map(|(s, b)| (src, Op::Add(s, b))));
+                ops.extend(on_record.into_iter().map(|(s, b)| (src, Op::Add(s, b, None))));
             } else if let Some(p) = self.pull.get_mut(&conn) {
                 let mut counts = p.waiting.take().map(|w| w.1).unwrap_or_default();
                 counts.extend(on_record);

@@ -56,6 +56,8 @@ struct Table {
     fail_under: Option<Unit>,
     /// Record or list blobs counted here (opened before): `Ground::counted`.
     counted: std::collections::BTreeSet<BlobId>,
+    /// Blobs that opened to what no entry keeps (`Opening::Taken`): `Ground::holds`.
+    taken: std::collections::BTreeSet<BlobId>,
     /// Bodies held with no entry under any unit, by commit (`Ground::want`), and how many
     /// times one was asked for.
     bodies: BTreeMap<osis_base::CommitId, Vec<u8>>,
@@ -81,8 +83,14 @@ impl Ground for Table {
         Ok(match (self.pends, self.held) {
             (true, _) => Opening::Pends,
             (false, Some(gave)) => Opening::Held { gave },
-            (false, None) => Opening::Taken,
+            (false, None) => {
+                self.taken.insert(e.blob);
+                Opening::Taken
+            }
         })
+    }
+    fn holds(&mut self, b: &BlobId) -> bool {
+        self.taken.contains(b)
     }
     fn unkept(&mut self, _store: &Store, b: &BlobId) -> Result<()> {
         self.unkept.push(*b);
@@ -596,20 +604,21 @@ fn both_sides_pull() {
     assert!(!p.sent_by_a(41).is_empty() && !p.sent_by_b(41).is_empty());
 }
 
-// spec/sync-streams.md §4 (Reading: a requester stores a cursor only after applying what it
-// covers), SN_cursor: a body announced without bytes holds the message (and its Applied) until it
-// is fetched; the source's reported position moves only then.
+// spec/sync-streams.md §4 (Applying: a message applies as its rows, Reports), spec/sync-judgement.md
+// §4 (What a source holds: a row per entry shown, its body fetched by its want), SN_cursor: a body
+// announced without bytes is a row once its message applies, the cursor stored and reported with
+// it; S is not caught up there until the body is fetched.
 #[test]
-fn cursor_stored_once_bodies_held() {
+fn cursor_stored_with_the_rows_it_covers() {
     let mut p = Pair::new();
     let s = sid(1);
     let big = p.a.log(s, 40_000);
     p.shared_read(s);
     p.run_with(|ab, m| ab && m.kind() == 20);
-    assert!(!p.b.streams.caught_up(C, &s));
-    assert!(p.sent_by_b(44).is_empty(), "no Applied before the body");
-    assert_eq!(p.a.reported_at(s), None);
-    assert!(!knows(&p.b, p.b.src(), s, big));
+    assert!(!p.b.streams.caught_up(C, &s), "a body to fetch keeps S busy");
+    assert!(!p.sent_by_b(44).is_empty(), "the message applied as its rows");
+    assert!(knows(&p.b, p.b.src(), s, big), "the row kept before its body");
+    assert!(p.b.table.opened.is_empty());
     // the fetch answered: applied, stored, reported
     let held = std::mem::take(&mut p.held);
     for (_, f) in held {
@@ -618,9 +627,7 @@ fn cursor_stored_once_bodies_held() {
         p.b.with(p.now, |st, c| st.message(c, C, Incoming::Reply(To::Streams, id, m)));
     }
     p.run();
-    assert!(knows(&p.b, p.b.src(), s, big));
     assert_eq!(p.b.table.opened, [big]);
-    assert!(!p.sent_by_b(44).is_empty());
     assert!(p.a.reported_at(s).is_some());
     assert!(p.b.streams.caught_up(C, &s));
 }
@@ -1157,29 +1164,6 @@ fn a_counted_record_blob_is_not_fetched_again() {
     assert_eq!(fetched, [y], "x counted: not fetched");
     assert!(knows(&p.b, p.b.src(), s, x), "a's showing of x kept");
     assert!(p.b.streams.caught_up(C, &s));
-}
-
-// spec/sync-judgement.md §2 (Logging certificates: a record blob counts while a source shows it, a
-// message showing it in hand included): a message in hand showing x, which b counts and does not
-// fetch, and y, its body owed, shows both before it applies (`Known::shown`), so b's count of x
-// holds while the message waits on y; dropped unapplied (the connection ends), it shows neither.
-// Fails with only owed bodies shown in hand: b's judgement forgets x before a's showing is kept.
-#[test]
-fn a_message_in_hand_shows_each_entry_it_lists() {
-    let mut p = Pair::new();
-    let s = sid(1);
-    let (x, y) = (p.a.log(s, 40_001), p.a.log(s, 40_002));
-    p.b.table.counted.insert(x);
-    p.shared_read(s);
-    p.run_with(|ab, m| ab && matches!(m, Msg::FetchReply { .. }));
-    let known = p.b.streams.known();
-    for b in [x, y] {
-        assert!(known.shown(&s, &b) && !known.present(&s, &b), "in hand: shown, not recorded");
-    }
-    p.b.streams.closed(C);
-    for b in [x, y] {
-        assert!(!p.b.streams.known().shown(&s, &b), "dropped with its connection");
-    }
 }
 
 // spec/wire.md §11.2 (Fetch: blob IDs grouped by unit, each a member of the connection's
@@ -1767,10 +1751,11 @@ fn a_refusal_ends_when_its_entry_leaves_unannounced() {
     }
 }
 
-// spec/sync-streams.md §4 (Refused): a node keeping S unread refuses an entry stamped under no key
-// of its head; once its head moves it pulls S again from the start, once, from the peer it told,
-// and takes the entry with no other trigger. A restart between the head move and the pull changes
-// nothing; a head move with no refusal told under the head before it pulls nothing.
+// spec/sync-streams.md §4 (Refused), spec/sync-judgement.md §4 (What a source holds: a row's want
+// judged again as its inputs move): a node keeping S unread refuses an entry stamped under no key
+// of its head, keeping its row; once its head moves the row's want turns take and the entry is
+// fetched, with no pull from the start. A restart between the head move and the fetch changes
+// nothing (the row is durable).
 #[test]
 fn a_moved_head_shows_a_refused_entry_again() {
     let (mut p, k) = Pair::kept();
@@ -1786,7 +1771,7 @@ fn a_moved_head_shows_a_refused_entry_again() {
     p.b.store.serve(&one);
     p.run();
     assert!(held(&p, &x), "taken once its head moved");
-    assert_eq!(anew(&p, pulls), 1, "pulled again from the start once");
+    assert_eq!(anew(&p, pulls), 0, "fetched by its row's want, not pulled again from the start");
     // refused under the new head, then a head move and a restart before the pull
     let y = k.stamped_by(&mut p.a, 501, Secret32::from_bytes([0xf0; 32]));
     p.run();
@@ -1802,7 +1787,7 @@ fn a_moved_head_shows_a_refused_entry_again() {
     let three = k.child(3, 0xf1);
     p.b.store.serve(&three);
     p.run();
-    assert_eq!(anew(&p, pulls), 0, "nothing refused under the head before: nothing pulled");
+    assert_eq!(anew(&p, pulls), 0, "a head move pulls nothing from the start");
 }
 
 // spec/sync-streams.md §4 (Refused), §3 (Durability): n peers each told a code 1 refusal, none
@@ -2138,8 +2123,8 @@ fn an_ended_member_is_served_out_once_applied() {
 }
 
 // spec/sync-streams.md §4 (Bodies: the rest of an answered Fetch is asked before what came is
-// applied): a reply holding only a prefix leaves the rest asked and owed, so the message stays in
-// hand (no Applied, not caught up) until the rest comes.
+// taken): a reply holding only a prefix leaves the rest asked, so S is not caught up until the
+// rest comes.
 #[test]
 fn the_rest_of_a_fetch_is_asked_before_applying() {
     let mut p = Pair::new();
@@ -2160,11 +2145,9 @@ fn the_rest_of_a_fetch_is_asked_before_applying() {
     let rest: Vec<BlobId> = p.b.pipe.out.iter().filter_map(|(_, f)| if let Msg::Fetch { ids, .. } = f.msg() { Some(ids.into_iter().flat_map(|(_, bs)| bs)) } else { None }).flatten().collect();
     assert_eq!(rest.len(), 2);
     assert!(!p.b.streams.caught_up(C, &s), "a partial fill is not caught up");
-    assert!(p.sent_by_b(44).is_empty(), "no Applied yet");
     p.run();
     assert!(x.iter().all(|b| p.b.table.opened.contains(b)));
     assert!(p.b.streams.caught_up(C, &s));
-    assert!(!p.sent_by_b(44).is_empty());
 }
 
 // spec/sync-streams.md §4 (Bodies: from one source at a time, the next source sharing the unit
@@ -2272,8 +2255,8 @@ fn a_lying_source_leaves_nothing_held() {
     assert!(p.held.is_empty(), "not asked there again");
     assert!(p.b.table.opened.is_empty());
     assert!(p.b.streams.caught_up(C, &s), "its messages applied");
-    assert!(x.iter().all(|b| !knows(&p.b, p.b.src(), s, *b)), "no presence of what it never gave");
-    assert_eq!(p.b.streams.holding(C), 0, "nothing kept for it");
+    assert!(x.iter().all(|b| knows(&p.b, p.b.src(), s, *b)), "a row per entry shown, judged again as its inputs move");
+    assert_eq!(p.b.streams.holding(C), x.len(), "each answered none kept until shown again");
     // refusals of entries b never held: nothing kept
     let junk: Vec<(UnitName, Event)> = (0..50u8).map(|i| (s.name(), Event::Refused(BlobId([i; 32]), Code::REFUSED))).collect();
     let st = osis_proto::Stream { events: junk, cursor: None, report: false, seq: 0 };
@@ -2282,10 +2265,10 @@ fn a_lying_source_leaves_nothing_held() {
     assert!((0..50u8).all(|i| p.b.streams.known().refusal(src, &s, &BlobId([i; 32])).is_none()));
 }
 
-// spec/sync-judgement.md §4 (`known`: only of entries held or tombstoned here), hostile source:
-// one listing n or 10n bodies it never gives, then deleting and refusing them as tombstoned,
-// leaves this side's state the same size: no presence, no deletion seen, no row more in either
-// part (a connection's source rows are the memory part's).
+// spec/sync-judgement.md §4 (What a source holds: a row per entry shown while it shows it),
+// hostile source: one listing n or 10n bodies it never gives, then deleting and refusing them as
+// tombstoned, leaves this side's state the same size: no presence, no deletion seen, no row more
+// in either part (a connection's source rows are the memory part's).
 #[test]
 fn a_source_listing_what_it_never_gives_grows_nothing() {
     let flood = |n: usize| {
@@ -2854,32 +2837,6 @@ fn a_fresh_cursor_per_message_costs_the_same_at_n_and_10n() {
 }
 
 // spec/sync-status.md §1 (every message carrying an event of S served to the source is reported
-// applied), spec/sync-streams.md §4 (Reports): only an Applied reports it; a Pull names where the server reads
-// on from, not what the requester stored: a requester holding a push of S that awaits its body
-// pulls (its join of T), and the server still counts S busy until the Applied answering the push.
-#[test]
-fn a_pull_while_a_body_is_owed_reports_nothing_applied() {
-    let (s, t) = (sid(1), sid(2));
-    let mut p = Pair::sharing(&[s]);
-    p.run();
-    let x = p.a.log(s, 40_000);
-    // a's answer to b's Fetch of x is held back: b holds a's push in hand
-    p.run_with(|ab, m| ab && m.kind() == 20);
-    let pulls = p.sent_by_b(41).len();
-    p.a.hold(t, Holding::Read);
-    p.b.hold(t, Holding::Read);
-    p.join(t);
-    p.run_with(|ab, m| ab && m.kind() == 20);
-    assert_eq!(p.sent_by_b(41).len(), pulls + 1, "b pulled (its join of T) with the push in hand");
-    assert!(!held(&p.b, s).contains(&x));
-    assert!(!p.a.streams.caught_up(C, &s), "a says b caught up on S, yet b lacks {x:?}");
-    p.release();
-    p.run();
-    assert!(held(&p.b, s).contains(&x));
-    assert!(p.a.streams.caught_up(C, &s), "the push applied and reported");
-}
-
-// spec/sync-status.md §1 (every message carrying an event of S served to the source is reported
 // applied): a push carrying only an ephemeral entry of S, at the log position the source already
 // reported, counts as applied only by the Applied answering it.
 #[test]
@@ -3292,9 +3249,10 @@ fn a_restored_store_is_not_counted_holding_what_it_took_after_the_backup() {
 
 // spec/sync-streams.md §4 (Reports: a newer anchor waits until a reply on the connection checked
 // the one held), NetStream SN_echocheck: b takes x and y from a, a drops y, and b is restored
-// from before both. The restored b pulls first and takes x again: its Applied's anchor, a
-// position of the restored history, comes before any reply checked the one a holds, so it waits;
-// a's Pull names the held one, b answers from the start, and y is counted held there no more.
+// from before both. The restored b pulls first and takes x again, and z new (inline, held as its
+// message applies): its Applied's anchor, a position of the restored history, comes before any
+// reply checked the one a holds, so it waits; a's Pull names the held one, b answers from the
+// start, and y is counted held there no more.
 #[test]
 fn a_newer_anchor_waits_for_the_held_one_to_be_checked() {
     let mut p = Pair::new();
@@ -3315,6 +3273,7 @@ fn a_newer_anchor_waits_for_the_held_one_to_be_checked() {
     p.b.root = root;
     p.b.restart_all(9);
     p.a.streams.closed(C);
+    p.a.log(s, 102);
     // b's connection first: it pulls a and takes x again before a pulls
     let rec = p.b.open.record.unwrap();
     p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Taken(C, rec, false)));
@@ -4087,15 +4046,16 @@ fn a_began_event_in_a_listing_from_the_start_pulls_nothing_again() {
     assert_eq!(from_start(&p), pulls, "S pulled from the start again");
 }
 
-// spec/sync-streams.md §4 (Applying: a listing from the start read to its end replaces what the
-// source showed), hostile source: a whole listing paged on and on, each page made-up IDs it never
-// gives, leaves this side holding the same at 2 pages as at 20 (what the listing keeps is only
-// what its end could replace).
+// spec/sync-judgement.md §4 (What a source holds: rows charged to the source within its peer
+// budget, past it a mark), hostile source: a whole listing paged on and on, each page made-up IDs
+// it never gives, leaves this side holding the same at 2 pages as at 20 (what the listing keeps
+// is only what its end could replace: the rows its budget admits), and the source marked.
 #[test]
 fn a_listing_of_made_up_ids_grows_nothing() {
     let flood = |pages: u8| {
         let s = sid(1);
         let mut p = Pair::sharing(&[s]);
+        p.b.store.set_caps(&caps(&[("peer_bytes", 10 * osis_sync::streams::ROW_COST)]));
         for page in 0..pages {
             p.run_with(|ab, m| ab && m.kind() == 42);
             for (_, f) in std::mem::take(&mut p.held) {
@@ -4106,6 +4066,7 @@ fn a_listing_of_made_up_ids_grows_nothing() {
             }
         }
         p.run_with(|ab, m| ab && m.kind() == 42);
+        assert_eq!(p.b.store.room_marks(&s).unwrap(), vec![(p.b.src(), false)], "the source marked for the rows refused");
         p.b.streams.holding(C)
     };
     assert_eq!(flood(2), flood(20));
@@ -4258,4 +4219,76 @@ fn what_a_peer_owes_a_stream() {
     p.a.log(s, 101);
     p.run();
     assert_eq!(owed(&p), (None, None), "pulled to the end and reported");
+}
+
+// spec/sync-judgement.md §4 (What a source holds: a row past the source's budget marks it, owed
+// once its share admits a row): b's budget at a holds one row; j's row takes it while j's fetch is
+// held back, so y (too large to come inline) is refused a row and a is marked. Once j is held its
+// row is charged no more: the mark is owed, S is pulled again from the start there, and y is
+// fetched. Fails with marks owed by input moves alone (no input moves here).
+#[test]
+fn a_row_past_the_budget_comes_back_once_the_share_admits_it() {
+    let mut p = Pair::new();
+    let s = sid(1);
+    p.b.store.set_caps(&caps(&[("peer_bytes", osis_sync::streams::ROW_COST)]));
+    p.b.table.held = Some(true);
+    let j = p.a.log(s, 40_000);
+    p.shared_read(s);
+    p.run_with(|ab, m| ab && m.kind() == 20);
+    let y = p.a.log(s, 40_001);
+    p.run_with(|ab, m| ab && m.kind() == 20);
+    assert!(knows(&p.b, p.b.src(), s, j) && !knows(&p.b, p.b.src(), s, y), "y refused a row");
+    assert_eq!(p.b.store.room_marks(&s).unwrap(), vec![(p.b.src(), false)], "a marked");
+    p.release();
+    p.run();
+    assert!(p.b.table.opened.contains(&j));
+    assert!(p.b.table.opened.contains(&y), "y fetched once j's row was charged no more");
+    assert!(p.b.store.room_marks(&s).unwrap().is_empty(), "the mark went with the listing");
+}
+
+// spec/sync-judgement.md §4 (What a source holds: a mark is owed also once an input of S's wants
+// moves): b keeps S unread with no row budget at all, so x, stamped under a key its head does not
+// bear yet, gets no row and marks a. b's head moving to x's key owes the mark: S is pulled again
+// from the start there and x, inline, taken. Fails with marks owed by share alone (no row ever
+// goes here).
+#[test]
+fn a_row_past_the_budget_comes_back_once_an_input_moves() {
+    let (mut p, k) = Pair::kept();
+    p.b.store.set_caps(&caps(&[("peer_bytes", 0)]));
+    let x = k.stamped(&mut p.a, 500, false);
+    p.join(k.id);
+    p.run();
+    assert!(p.b.store.entry(&k.id, &x).unwrap().is_none() && !knows(&p.b, p.b.src(), k.id, x), "refused, no row");
+    assert_eq!(p.b.store.room_marks(&k.id).unwrap(), vec![(p.b.src(), false)], "a marked");
+    p.b.store.serve(&k.child(1, 0xee));
+    p.run();
+    assert!(p.b.store.entry(&k.id, &x).unwrap().is_some(), "taken once its head moved");
+}
+
+// spec/sync-judgement.md §4 (What a source holds: each row's want judged again when what it reads
+// moves), notes/principles.md (work in proportion to what changes): b keeps S unread and refuses n
+// entries stamped under a key its head does not bear, keeping their rows. Its head moving to that
+// key judges each of the n wants once (each turns take); the same n entries held, a later head
+// move judges none (their wants are followed no more), at n and 10n.
+#[test]
+fn a_head_move_judges_the_wants_it_moves_alone() {
+    let count = |n: usize| {
+        let (mut p, k) = Pair::kept();
+        let x: Vec<BlobId> = (0..n).map(|i| k.stamped(&mut p.a, 500 + i, false)).collect();
+        p.join(k.id);
+        p.run();
+        assert!(x.iter().all(|b| knows(&p.b, p.b.src(), k.id, *b) && p.b.store.entry(&k.id, b).unwrap().is_none()));
+        let judged = |p: &mut Pair, head| {
+            osis_base::costs::take();
+            p.b.store.serve(&head);
+            p.run();
+            osis_base::costs::take().iter().filter(|(name, _, _)| *name == "streams: wants").map(|(_, _, c)| c).sum::<u64>()
+        };
+        let moved = judged(&mut p, k.child(1, 0xee));
+        assert!(x.iter().all(|b| p.b.store.entry(&k.id, b).unwrap().is_some()), "each taken once its head moved");
+        let again = judged(&mut p, k.child(2, 0xf0));
+        (moved, again)
+    };
+    assert_eq!(count(3), (3, 0));
+    assert_eq!(count(30), (30, 0));
 }

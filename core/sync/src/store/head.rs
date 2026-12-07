@@ -118,9 +118,8 @@ pub(crate) fn erase(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit) -> Res
 }
 
 /// S's served head made `head` (spec/sync-store.md §3), the head event logged: whether it moved.
-/// A head moved over a refusal told to a record's source marks S anew (`rows::ANEW_SOME`) unless
-/// a mark stands: refusals told under the old head are shown again (spec/sync-streams.md §4
-/// Refused).
+/// What a stamp refused under the old head reads moves with it: its presence rows' wants are
+/// judged again (`streams::want`).
 pub(crate) fn serve(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, head: &Head) -> Result<bool> {
     let old = kept(t, env, s)?;
     if old.as_ref().is_some_and(|k| *k.head == *head) {
@@ -128,10 +127,6 @@ pub(crate) fn serve(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, head: 
     }
     t.log_head(*s, &head.id().0)?;
     put(t, env, s, Some(Kept { head: Arc::new(head.clone()), before: old.map(|k| k.head.clone()) }))?;
-    let mark = rows::anew_key(s);
-    if t.get_local(&mark)?.is_none() && t.records_any_row(s, rows::tag::TOLD, b"")? {
-        t.put_local(&mark, rows::ANEW_SOME, Shred::No)?;
-    }
     Ok(true)
 }
 

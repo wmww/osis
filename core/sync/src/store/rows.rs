@@ -83,6 +83,9 @@ pub(crate) const ANEW_SOME: &[u8] = &[2];
 pub(crate) const ROOM_STANDS: u8 = 0;
 /// A room mark's value: S is owed a pull from the start at that source (`ANEW_SOME`).
 pub(crate) const ROOM_OWED: u8 = 1;
+/// A room mark standing for a presence row its source's peer budget did not keep
+/// (`Store::row_refused`): owed also as that source's charges fall.
+pub(crate) const ROOM_ROWS: u8 = 2;
 pub(crate) const ROOM: &[u8] = b"R/";
 pub(crate) const FIRST: &[u8] = b"F/";
 pub(crate) const SYNCS: &[u8] = b"h/";
@@ -122,8 +125,7 @@ pub(crate) mod tag {
     // joins from (joining, or stopped where it left: one row, so a member leaving one connection
     // and joining another from where it stood writes nothing); what the source showed: an entry
     // present, its head, a refusal standing, whether it keeps S unread as it last joined, that
-    // it is full for S (told on a connection: a connection's row); the head this node last told
-    // it a refusal of S under
+    // it is full for S (told on a connection: a connection's row)
     pub(crate) const CURSOR: u8 = b'c';
     pub(crate) const AT_STREAM: u8 = b'a';
     pub(crate) const JOIN_FROM: u8 = b'j';
@@ -132,11 +134,12 @@ pub(crate) mod tag {
     pub(crate) const REFUSED: u8 = b'r';
     pub(crate) const KEPT: u8 = b'u';
     pub(crate) const FULL: u8 = b'n';
-    pub(crate) const TOLD: u8 = b't';
     // streams: a member closed on the connection up, its place kept while that connection lasts;
     // the source's anchor (record-wide: `h` held, `n` waiting for a reply to check the held one)
     pub(crate) const CLOSED: u8 = b'l';
     pub(crate) const ANCHOR: u8 = b'g';
+    // streams: how many of the source's presence rows of S are charged to it (`known::ROW_COST`)
+    pub(crate) const ROWS: u8 = b'q';
 }
 
 pub(crate) fn head_key(s: &Unit) -> Vec<u8> {

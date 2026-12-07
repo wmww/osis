@@ -2,6 +2,12 @@
 //! Applied reported a message carrying it), with what else a source told on its stream: its head
 //! per unit, full, and the refusals it sent (spec/sync-streams.md §4 Full, Refused).
 //!
+//! A row per entry a source shows, taken here or not: one of an entry neither held nor
+//! tombstoned here when shown keeps the announcement's wrap and stamp (`Shown`), so its want is
+//! judged again with no bytes (`want`), and is charged to the source (`ROW_COST` each, counted
+//! per (source, S) under `ROWS`) until the entry is held here or the row goes. Streams admits a
+//! charged row only within the source's peer budget, else marks the source (`Store::row_refused`).
+//!
 //! A refusal stands only while its ground does: it goes when the entry is offered again to that
 //! source (`Op::Lift`, from serving), when the source's stream shows the entry present, with
 //! every refusal of S there when the head its stream names moves, and with the entry
@@ -9,14 +15,14 @@
 //! was told on (spec/sync-streams.md §4 Full), kept under `Source::Conn` whatever the source: it
 //! ends with `full` false, S leaving the connection, or the connection.
 //!
-//! All of it is the source's rows (`store::source`, tags `PRESENT HEAD KEPT FULL REFUSED`), one
-//! mechanism whatever the source: a peer's record keeps its word durably, in the record, written
-//! by the transaction that applies what showed it (`write`) and lost with the record (a lost
-//! record is a first contact); a connection keeps its rows in the memory part, gone with it. What
-//! holds only while an ephemeral entry does (they have no log position and are lost at a restart
-//! without an event) is in the memory part whatever the source: presence under `Source::Conn`,
-//! a refusal under the source that sent it. The store stamps every row, so a memo or `Effects`
-//! reading it is moved by exactly the source, unit and entry that changed.
+//! All of it is the source's rows (`store::source`, tags `PRESENT HEAD KEPT FULL REFUSED ROWS`),
+//! one mechanism whatever the source: a peer's record keeps its word durably, in the record,
+//! written by the transaction that applies what showed it (`write`) and lost with the record (a
+//! lost record is a first contact); a connection keeps its rows in the memory part, gone with it.
+//! What holds only while an ephemeral entry does (they have no log position and are lost at a
+//! restart without an event) is in the memory part whatever the source: presence under
+//! `Source::Conn`, a refusal under the source that sent it. The store stamps every row, so a memo
+//! or `Effects` reading it is moved by exactly the source, unit and entry that changed.
 //!
 //! A read the store fails answers as if nothing were shown, which only ever holds back an act
 //! (nothing is judged held elsewhere, left or registered on it); the one read whose absence
@@ -25,20 +31,58 @@
 use crate::store::Source;
 use crate::types::Unit;
 use crate::store::Store;
-use crate::store::rows::tag::{FULL, HEAD, KEPT, PRESENT, REFUSED};
+use crate::store::rows::tag::{FULL, HEAD, KEPT, PRESENT, REFUSED, ROWS};
 use crate::store::source::{self, home, parts};
 use crate::types::ConnId;
 use osis_base::memo::{Feed, Stamps};
 use osis_base::BlobId;
 use crate::types::SrcHead;
-use osis_proto::Code;
+use osis_proto::{Code, Stamp, Wrap};
 use osis_store::Transaction;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
+
+/// What a row of an entry not held here keeps of its announcement: its wrap and stamp.
+pub type Shown = (Wrap, Option<Stamp>);
+
+/// What a charged row costs its source against its peer budget: its key and value, as a row
+/// held in memory costs (`osis_store::MEM_ROW_COST`).
+pub const ROW_COST: u64 = (1 + osis_blob::UNIT_LEN + 32 + osis_crypto::WRAP_LEN + 64) as u64 + osis_store::MEM_ROW_COST;
+
+fn shown_bytes((wrap, stamp): &Shown) -> Vec<u8> {
+    let mut v = wrap.to_vec();
+    if let Some(st) = stamp {
+        v.extend_from_slice(&st.0);
+    }
+    v
+}
+
+/// A row's value read back: `None` for a row not charged (empty).
+pub(super) fn shown_of(v: &[u8]) -> Option<Shown> {
+    let wrap: Wrap = v.get(..osis_crypto::WRAP_LEN)?.try_into().ok()?;
+    let stamp = match v.get(osis_crypto::WRAP_LEN..)? {
+        [] => None,
+        x => Some(osis_crypto::Signature(x.try_into().ok()?)),
+    };
+    Some((wrap, stamp))
+}
+
+/// `src`'s charged rows of S moved by `d`.
+fn count(t: &mut Transaction<'_>, src: Source, s: &Unit, d: i64) -> Result<(), osis_store::Error> {
+    if d == 0 {
+        return Ok(());
+    }
+    let n = source::get(t, src, ROWS, s, b"")?.and_then(|v| Some(u64::from_be_bytes(v.try_into().ok()?))).unwrap_or(0);
+    match n.saturating_add_signed(d) {
+        0 => source::remove(t, src, ROWS, s, b"").map(drop),
+        n => source::put(t, src, ROWS, s, b"", n.to_be_bytes().to_vec()),
+    }
+}
 
 /// A change of what a source showed of S.
 #[derive(Clone, Debug)]
 pub(super) enum Op {
-    Add(Unit, BlobId),
+    /// Shown present; `Some`: an entry not held here, its row charged.
+    Add(Unit, BlobId, Option<Shown>),
     Remove(Unit, BlobId),
     Head(Unit, SrcHead),
     /// The source joined S keeping it unread (a store source, spec/sync-opens.md §4) or not.
@@ -52,20 +96,31 @@ pub(super) enum Op {
     Forget(Unit),
 }
 
-/// Writes `op` into `src`'s rows in `t`'s part.
-pub(super) fn write(t: &mut Transaction<'_>, src: Source, op: &Op) -> Result<(), osis_store::Error> {
+/// Writes `op` into `src`'s rows in `t`'s part: the charged rows it released (negative) or added.
+pub(super) fn write(t: &mut Transaction<'_>, src: Source, op: &Op) -> Result<i64, osis_store::Error> {
+    let charged = |t: &mut Transaction<'_>, s: &Unit, b: &BlobId| -> Result<Option<bool>, osis_store::Error> { Ok(source::get(t, src, PRESENT, s, &b.0)?.map(|v| !v.is_empty())) };
     let lift_all = |t: &mut Transaction<'_>, s: &Unit| -> Result<(), osis_store::Error> {
         for (k, _) in source::rows(t, src, REFUSED, s, usize::MAX)? {
             source::remove(t, src, REFUSED, s, &k)?;
         }
         Ok(())
     };
-    match op {
-        Op::Add(s, b) => {
+    let d = match op {
+        Op::Add(s, b, shown) => {
             source::remove(t, src, REFUSED, s, &b.0)?;
-            source::put(t, src, PRESENT, s, &b.0, Vec::new())
+            let was = charged(t, s, b)?;
+            let now = shown.is_some();
+            source::put(t, src, PRESENT, s, &b.0, shown.as_ref().map(shown_bytes).unwrap_or_default())?;
+            let d = i64::from(now) - i64::from(was == Some(true));
+            count(t, src, s, d)?;
+            return Ok(d);
         }
-        Op::Remove(s, b) => source::remove(t, src, PRESENT, s, &b.0).map(drop),
+        Op::Remove(s, b) => {
+            let d = -i64::from(charged(t, s, b)? == Some(true));
+            source::remove(t, src, PRESENT, s, &b.0)?;
+            count(t, src, s, d)?;
+            return Ok(d);
+        }
         // the same head named again writes nothing: what read it does not move as a stream
         // rejoins
         Op::Head(s, h) => match source::get(t, src, HEAD, s, b"")? {
@@ -91,22 +146,25 @@ pub(super) fn write(t: &mut Transaction<'_>, src: Source, op: &Op) -> Result<(),
         Op::Lift(s, None) => lift_all(t, s),
         Op::Forget(s) => {
             lift_all(t, s)?;
-            for (k, _) in source::rows(t, src, PRESENT, s, usize::MAX)? {
+            let mut d = 0;
+            for (k, v) in source::rows(t, src, PRESENT, s, usize::MAX)? {
+                d -= i64::from(!v.is_empty());
                 source::remove(t, src, PRESENT, s, &k)?;
             }
-            for tag in [KEPT, HEAD, FULL] {
+            for tag in [KEPT, HEAD, FULL, ROWS] {
                 source::remove(t, src, tag, s, b"")?;
             }
-            Ok(())
+            return Ok(d);
         }
-    }
+    };
+    d.map(|()| 0)
 }
 
 /// What a record's durable `op` ends of its memory rows (its refusals of ephemeral entries end
 /// as its durable ones do; `moved`: an `Op::Head` naming a head other than the one stored).
 pub(super) fn memory_lift(op: &Op, moved: bool) -> Option<Op> {
     match op {
-        Op::Add(s, b) | Op::Lift(s, Some(b)) => Some(Op::Lift(*s, Some(*b))),
+        Op::Add(s, b, _) | Op::Lift(s, Some(b)) => Some(Op::Lift(*s, Some(*b))),
         Op::Lift(s, None) | Op::Forget(s) => Some(Op::Lift(*s, None)),
         Op::Head(s, _) if moved => Some(Op::Lift(*s, None)),
         _ => None,
@@ -116,17 +174,16 @@ pub(super) fn memory_lift(op: &Op, moved: bool) -> Option<Op> {
 #[derive(Clone, Debug)]
 pub struct Known {
     store: Store,
-    /// The store's entries changed: a memory refusal of an entry no longer held goes (`settle`).
+    /// The store's entries changed: a memory refusal of an entry no longer held goes, a row of
+    /// one held now is charged no more (`settle`).
     entries: Feed<(Unit, BlobId)>,
-    /// `in_hand` per (S, blob).
-    stamps: Stamps,
-    /// Entries a message in hand shows present, per (S, blob) the number of such messages:
-    /// shown, not recorded until the message applies (`shown`).
-    in_hand: BTreeMap<(Unit, BlobId), usize>,
     /// Every presence row written (shown present or removed, any source): `feed` readers take
     /// each (read, judging what a source showed of a commit).
     log: Stamps,
 }
+
+/// What `Known::settle` found: the entries held now, and the sources that released a charged row.
+pub(super) type Settled = (Vec<(Unit, BlobId)>, BTreeSet<Source>);
 
 /// A presence row as `Known::feed` names it.
 pub type Row = (Source, Unit, BlobId);
@@ -134,7 +191,7 @@ pub type Row = (Source, Unit, BlobId);
 impl Known {
     pub(super) fn new(store: Store) -> Known {
         let entries = store.entry_feed();
-        Known { store, entries, stamps: Stamps::named("streams: known in hand"), in_hand: BTreeMap::new(), log: Stamps::named("streams: known rows") }
+        Known { store, entries, log: Stamps::named("streams: known rows") }
     }
 
     /// Tests only (world copies): the copy's store.
@@ -150,7 +207,7 @@ impl Known {
 
     /// `op` of `src` was applied: a presence row goes to the feed.
     pub(super) fn logged(&self, src: Source, op: &Op) {
-        if let Op::Add(s, b) | Op::Remove(s, b) = op {
+        if let Op::Add(s, b, _) | Op::Remove(s, b) = op {
             self.log.wrote_added(&(src, *s, *b), true, true);
         }
     }
@@ -162,64 +219,105 @@ impl Known {
 
     /// Writes `ops` into the memory part, each under its source (a connection's, and what holds
     /// only while an ephemeral entry does; a record's durable rows go through `write` in the
-    /// transaction applying what showed them), then logs them.
-    pub(super) fn remember(&mut self, ops: &[(Source, Op)]) -> crate::types::Result<()> {
+    /// transaction applying what showed them), then logs them: the sources that released a
+    /// charged row.
+    pub(super) fn remember(&mut self, ops: &[(Source, Op)]) -> crate::types::Result<BTreeSet<Source>> {
         if ops.is_empty() {
-            return Ok(());
+            return Ok(BTreeSet::new());
         }
-        self.store.with_tx_in(true, |t| ops.iter().try_for_each(|(src, op)| write(t, *src, op)))?;
+        let freed = self.store.with_tx_in(true, |t| {
+            let mut freed = BTreeSet::new();
+            for (src, op) in ops {
+                if write(t, *src, op)? < 0 {
+                    freed.insert(*src);
+                }
+            }
+            Ok(freed)
+        })?;
         for (src, op) in ops {
             self.logged(*src, op);
         }
-        Ok(())
+        Ok(freed)
     }
 
     /// The memory refusals of entries that left this node go (spec/sync-streams.md §4 Refused:
-    /// kept per entry held; a record's rows go with the entry, `store::entries::remove`).
-    /// O(the entries changed).
-    pub(super) fn settle(&mut self) -> crate::types::Result<()> {
+    /// kept per entry held; a record's rows go with the entry, `store::entries::remove`), and an
+    /// entry held now is charged to no source showing it. The entries that came to be held, and
+    /// the sources that released a charged row. O(the entries changed).
+    pub(super) fn settle(&mut self) -> crate::types::Result<Settled> {
+        let mut held = Vec::new();
+        let mut freed = BTreeSet::new();
         for (s, b) in self.entries.added() {
+            let here = self.store.entry(&s, &b)?.is_some();
             let srcs = self.store.with_read_in(true, |t| source::with_row(t, &s, REFUSED, &b.0, usize::MAX))?;
-            if !srcs.is_empty() && self.store.entry(&s, &b)?.is_none() {
+            if !srcs.is_empty() && !here {
                 self.store.with_tx_in(true, |t| srcs.iter().try_for_each(|src| source::remove(t, *src, REFUSED, &s, &b.0).map(drop)))?;
             }
+            if !here {
+                continue;
+            }
+            held.push((s, b));
+            for m in [true, false] {
+                let charged: Vec<Source> = self.read(m, |t| Ok(source::with_row(t, &s, PRESENT, &b.0, usize::MAX)?.into_iter().filter(|src| source::home(*src) == m).collect::<Vec<_>>()));
+                let charged: Vec<Source> = charged.into_iter().filter(|src| self.announced(*src, &s, &b).is_some()).collect();
+                if charged.is_empty() {
+                    continue;
+                }
+                self.store.with_tx_in(m, |t| {
+                    for src in &charged {
+                        write(t, *src, &Op::Add(s, b, None))?;
+                    }
+                    Ok(())
+                })?;
+                freed.extend(charged);
+            }
         }
-        Ok(())
+        Ok((held, freed))
+    }
+
+    /// The announcement `src`'s charged row of entry `b` of S keeps; none for no row or one not
+    /// charged.
+    pub fn announced(&self, src: Source, s: &Unit, b: &BlobId) -> Option<Shown> {
+        self.read(home(src), |t| Ok(source::get(t, src, PRESENT, s, &b.0)?.as_deref().and_then(shown_of)))
+    }
+
+    /// The charged rows of entry `b` of S, by source.
+    pub fn charged(&self, s: &Unit, b: &BlobId) -> Vec<(Source, Shown)> {
+        self.shown_at(s, b).into_iter().filter_map(|src| Some((src, self.announced(src, s, b)?))).collect()
+    }
+
+    /// Every entry a record's charged row shows (a start judges each: memory rows do not outlive
+    /// it). O(the durable presence rows).
+    pub fn charged_all(&self) -> crate::types::Result<BTreeSet<(Unit, BlobId)>> {
+        let rows = self.store.with_read_in(false, |t| {
+            let mut out = BTreeSet::new();
+            for r in t.records_all()? {
+                for (s, k, v) in t.record_tag_rows(&r.id, PRESENT)? {
+                    if let (false, Ok(b)) = (v.is_empty(), <[u8; 32]>::try_from(k.as_slice())) {
+                        out.insert((s, BlobId(b)));
+                    }
+                }
+            }
+            Ok(out)
+        })?;
+        Ok(rows)
+    }
+
+    /// How many presence rows are charged to `src`, over every unit. O(the units it shows).
+    pub fn rows_charged(&self, src: Source) -> crate::types::Result<u64> {
+        let rows = self.store.with_read_in(home(src), |t| source::tag_rows_of(t, src, ROWS))?;
+        Ok(rows.into_iter().filter_map(|(_, _, v)| Some(u64::from_be_bytes(v.try_into().ok()?))).sum())
     }
 
     /// Everything a connection's source showed goes with it (its ephemeral entries and what a
     /// peer with no record showed): the rows under the tags `Known` keeps.
     pub fn forget_source(&mut self, src: Source) -> crate::types::Result<()> {
-        self.store.with_tx_in(true, |t| source::forget_tags(t, src, |x| [PRESENT, HEAD, KEPT, FULL, REFUSED].contains(&x)))
+        self.store.with_tx_in(true, |t| source::forget_tags(t, src, |x| [PRESENT, HEAD, KEPT, FULL, REFUSED, ROWS].contains(&x)))
     }
 
     /// Whether `src` holds `b` present under S.
     pub fn knows(&self, src: Source, s: &Unit, b: &BlobId) -> bool {
         self.read(home(src), |t| Ok(source::get(t, src, PRESENT, s, &b.0)?.is_some()))
-    }
-
-    /// A message in hand showing `b` present under S was held (`true`) or applied or dropped
-    /// (`false`).
-    pub(super) fn hand(&mut self, s: &Unit, b: &BlobId, held: bool) {
-        let k = (*s, *b);
-        let was = self.in_hand.get(&k).copied().unwrap_or(0);
-        let n = if held { was + 1 } else { was.saturating_sub(1) };
-        if n == 0 {
-            self.in_hand.remove(&k);
-        } else {
-            self.in_hand.insert(k, n);
-        }
-        if (was == 0) != (n == 0) {
-            self.stamps.wrote(&k, true);
-        }
-    }
-
-    /// Whether some source shows `b` present under S: `present`, or a message in hand showing it
-    /// (spec/sync-judgement.md §2 Logging certificates: a record blob counts while one is; a body
-    /// taken for it is opened before the message applies).
-    pub fn shown(&self, s: &Unit, b: &BlobId) -> bool {
-        self.stamps.read(&(*s, *b));
-        self.present(s, b) || self.in_hand.contains_key(&(*s, *b))
     }
 
     /// Whether any source's stream showed `b` present under S.
