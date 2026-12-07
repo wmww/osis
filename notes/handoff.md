@@ -4,7 +4,7 @@
 ## In flight
 - `davit-known`: main's known failures, by cause (fork causes skipped).
 - `davit-forks-revise`: fork proposal revised for its adversarial findings (one general naming rule; excluded kept as pending), remodelled; a second adversarial review follows.
-- `davit-spec-crdt`: spec rewrite piece 3 (crdt). Piece 2 (262555693c) landed and is owed its old-against-new review, to run with piece 3's.
+- `davit-spec-review-23`: old-against-new review of spec pieces 2 (262555693c) and 3 (95ac94fd81).
 - `davit-testopt-review`: review and gate of the test-cost job (landed). Gate still 900-1,010 s when roles-model is selected: two `paths` fork properties (`small_family_holds_large`, `random_worlds_hold_large`), which the fork rebuild replaces.
 
 ## Pending
