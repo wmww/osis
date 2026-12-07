@@ -350,7 +350,7 @@ impl Tx<'_> {
 
     /// `run` on the state of `(tid, ak)` as loaded; if the ops `attached` (`load_for_ops`), run
     /// again while it missed rows, chunks or pages (what it missed loaded, `pages::absorb`) until
-    /// the runs' work passes about one whole pass, then on the whole state.
+    /// the runs before the latest pass about one whole pass in work, then on the whole state.
     pub(crate) fn run_attached<R>(&mut self, tid: &Tid, ak: &Ak, attached: bool, run: impl Fn(&Tx<'_>) -> R) -> Result<R> {
         let mut out = run(self);
         if !attached {

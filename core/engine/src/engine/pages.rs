@@ -522,8 +522,9 @@ fn prefetch(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, t: Table, set: &mut P
     let _s = osis_base::costs::span("placement prefetch");
     let at = steps(&set.path);
     // a dry run stops at its first miss, so a delta touching many places takes as many runs;
-    // each costs its plans and follow work, about one whole pass's in all at most, then the join
-    // drops the placement (laid out anew, a whole pass)
+    // each costs its plans and follow work, the runs before the latest about one whole pass's at
+    // most (the join repeats the latest's), then the join drops the placement (laid out anew, a
+    // whole pass)
     let budget = pl.len().max(1024);
     let mut work = 0;
     loop {
@@ -531,8 +532,9 @@ fn prefetch(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, t: Table, set: &mut P
         let Some(s) = f.at_steps(&at) else { break };
         s.dry_follow(d, &pl);
         let m = pl.misses();
+        let spent = work;
         work += m.work;
-        if !m.any() || work > budget {
+        if !m.any() || spent > budget {
             break;
         }
         if !absorb_into(txn, t, pt, set, bound, f, &mut pl, &m)? {
@@ -1520,13 +1522,16 @@ pub(crate) fn attach_ops(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mu
 /// Loads what the placements attached to the paged sequences missed since the last call, adding
 /// the run's work to `work` (its follows' and plans', at least one per sequence that missed).
 /// `Some(true)`: something was (run again), `Some(false)`: nothing, `None`: give up (load whole):
-/// the runs so far looked at every record, or their work passed about one whole pass of the
-/// paged sequences (a run stops at its first miss, so ops touching many places take as many
-/// runs; a count of runs is no bound).
+/// the runs so far looked at every record, or the runs before this one passed about one whole
+/// pass of the paged sequences in work (a run stops at its first miss, so ops touching many
+/// places take as many runs; a count of runs is no bound). The latest run's work is not
+/// counted: going whole runs the op again, at about that cost, after a whole pass.
 pub fn absorb(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mut StatePages, f: &mut Fragment, work: &mut usize) -> Result<Option<bool>> {
     let t = table(txn, tid, ak)?;
     let mut any = false;
     let budget: usize = idx.sets.values().filter(|s| is_seq(s) && !s.whole).filter_map(|s| s.stored().map(|p| p.len().max(1024))).sum();
+    // the runs before this one (a run on the whole state repeats this one's work)
+    let spent = *work;
     for set in idx.sets.values_mut().filter(|s| is_seq(s) && !s.whole) {
         let Some(mut p) = set.stored().cloned() else { continue };
         let m = p.misses();
@@ -1535,8 +1540,7 @@ pub fn absorb(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, idx: &mut StatePage
         }
         any = true;
         *work += m.work.max(1);
-
-        if *work > budget {
+        if spent > budget {
             let _s = osis_base::costs::span("paged op whole: runs");
             return Ok(None);
         }
@@ -3215,6 +3219,52 @@ mod tests {
         let unit = write_text(&mut txn, &st);
         // concurrently, every other pair of the stretch: each record cuts at two row starts
         let (delta, _) = text_delta(&base, &at_text((0..19).map(|j| Op::Delete { at: 1_000 + 2 * j, len: 2 }).collect()), 4, 2, 1).unwrap();
+        received_kept(&mut txn, &unit, &mut st, delta);
+    }
+
+    /// A text where a stretch was typed into (a char before each even position 1000..1114) and
+    /// deleted here, while another writer typed `n` chars into it (by `sess(2)`, from counter
+    /// 1): the visible chars there lie among the rows of the stretch's range record. The text
+    /// and the next counter of `sess(1)`.
+    fn typed_into_deleted(n: usize) -> (Fragment, u64) {
+        let (mut st, ctr) = text();
+        let base = st.clone();
+        let (ins, r) = text_delta(&st, &at_text((0..58).map(|k| Op::Insert { at: 1_000 + 3 * k, items: seq_items(true, k as u64, 1) }).collect()), 2, 1, ctr).unwrap();
+        st.join(ins);
+        let (del, r) = text_delta(&st, &at_text(vec![Op::Delete { at: 1_000, len: 174 }]), 3, 1, r.hi).unwrap();
+        st.join(del);
+        let (typed, _) = text_delta(&base, &at_text((0..n).map(|k| Op::Insert { at: 1_001 + 3 * k, items: seq_items(true, k as u64, 1) }).collect()), 4, 2, 1).unwrap();
+        st.join(typed);
+        (st, r.hi)
+    }
+
+    // spec/crdt.md §5.7, §6, §8: an own commit, in a new session, deleting the visible chars of a
+    // stretch typed into while deleted (a record per row, each cutting the stored range record,
+    // in the second op's layered view and again in the delta's follow) and moving a range far
+    // away (its subtree's end on rows not loaded): one run costs more than a whole pass, yet a
+    // run on the whole state costs that too, so it runs again with what it missed loaded instead
+    // of going whole (`absorb` counts the runs before the latest).
+    #[test]
+    fn seq_dear_run_runs_again() {
+        let (mut store, mut rng) = store();
+        let mut txn = store.transaction(&mut rng).unwrap();
+        let (mut st, ctr) = typed_into_deleted(20);
+        let unit = write_text(&mut txn, &st);
+        let own = at_text(vec![Op::Delete { at: 1_000, len: 20 }, Op::Move { at: 3_068, len: 6, to: 1_975 }]);
+        own_kept(&mut txn, &unit, &mut st, &own, 5, ctr);
+    }
+
+    // spec/crdt.md §5.7, §6, §8: as above, received: cheap dry runs missing records and chunks,
+    // then two dear ones each missing rows, together past a whole pass. The runs before the
+    // latest are not (`prefetch` counts those): the join keeps the placement.
+    #[test]
+    fn seq_dear_dry_run_runs_again() {
+        let (mut store, mut rng) = store();
+        let mut txn = store.transaction(&mut rng).unwrap();
+        let (mut st, _) = typed_into_deleted(32);
+        let unit = write_text(&mut txn, &st);
+        let recv = at_text(vec![Op::Delete { at: 1_000, len: 20 }, Op::Move { at: 3_068, len: 6, to: 1_975 }]);
+        let (delta, _) = text_delta(&st, &recv, 5, 3, 1).unwrap();
         received_kept(&mut txn, &unit, &mut st, delta);
     }
 
