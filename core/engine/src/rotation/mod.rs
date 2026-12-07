@@ -554,8 +554,7 @@ pub(crate) fn role_boxed(core: &Core, a: &Tid, r: Role) -> Option<BTreeSet<osis_
 
 /// Whether a box at an epoch of `r` of `a`, or a rotation of `r`, applies at this node
 /// (spec/crypto.md §4 Derived and boxed roles): a held valid `secrets.0` body putting a box
-/// (`Indexes::boxed`, open-form boxes aside: every box of a derived role's epoch comes with one to
-/// M while the record grant stands, and the role is boxed where it does not), or a held valid
+/// (`Indexes::boxed`, the open form's included), or a held valid
 /// rotation commit writing `r`'s keyset (a frozen keyset is none) or compaction snapshot keying
 /// an epoch of `r`.
 fn given(core: &Core, a: &Tid, r: Role) -> bool {

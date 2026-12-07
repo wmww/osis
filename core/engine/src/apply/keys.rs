@@ -279,20 +279,20 @@ pub(crate) fn note_steps(core: &mut Core, actor: &Tid, recs: &[(osis_crypto::Epo
 }
 
 /// Notes the boxes to holders a valid `secrets.0` body of `actor` puts: what Stale reads at
-/// the epochs they key, kept whatever later bodies write at their keys (a rotation foreign here
+/// the epochs they key, and `rotation::role_boxed`, kept whatever later bodies write at their keys (a rotation foreign here
 /// removes boxes at epochs it does not supersede here; spec/crypto.md §4 Stale).
 fn note_boxed(core: &mut Core, actor: &Tid, body: &Fragment) {
     for (k, b) in secrets_write(body).boxes {
         let Ok(epoch) = osis_keys::aspects::from_schema(&k.epoch) else { continue };
+        // a box naming no keyset (the open form) is noted too: any box makes a derived role boxed
         let ks = osis_keys::box_keysets(&b);
-        if ks.is_empty() {
-            continue;
-        }
         let key = (*actor, k.role, epoch);
-        let mut at = core.ix.boxed.get(&key).cloned().unwrap_or_default();
-        let before = at.clone();
-        at.keysets.entry(k.holder.0).or_default().extend(ks);
-        if at != before {
+        let had = core.ix.boxed.get(&key).cloned();
+        let mut at = had.clone().unwrap_or_default();
+        if !ks.is_empty() {
+            at.keysets.entry(k.holder.0).or_default().extend(ks);
+        }
+        if had.as_ref() != Some(&at) {
             core.ix.boxed.insert(key, at);
             core.touch();
         }

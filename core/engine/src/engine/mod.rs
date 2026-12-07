@@ -706,8 +706,8 @@ indexes! {
     pub sealed: JMap<(Tid, osis_base::Role, osis_crypto::Epoch), SealedAt>,
     /// The boxes of each epoch to holders (spec/crypto.md §4 Stale): (actor, role, epoch)
     /// for each epoch a held valid `secrets.0` body (a role commit's piece or a compaction
-    /// snapshot) puts a box at, per holder the keysets they name, whatever later bodies write
-    /// at its key.
+    /// snapshot) puts a box at (the open form's included), per holder the keysets they name,
+    /// whatever later bodies write at its key.
     pub boxed: JMap<(Tid, osis_base::Role, osis_crypto::Epoch), SealedAt>,
     /// The step entries of each sync epoch (spec/sync-store.md §3 Step key): (actor, epoch) for
     /// each sync epoch a held valid `keys.0` body puts one at, each step key with its claim epoch.

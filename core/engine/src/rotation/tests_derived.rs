@@ -1373,3 +1373,39 @@ fn void_grants_leave_their_grantees_nothing_plain_spec_crypto_4() {
         }
     });
 }
+
+// spec/crypto.md §4 Derived and boxed roles (a box at an epoch of r, the public's included,
+// makes r boxed). D minted with M; peer 0 admin of M, peer 1 writer of M. Peer 1 boxes D's
+// current derived read epoch to the public alone, in the open form: valid (it needs write), no
+// grant. At peer 0 read is boxed, and once it rotates what is due that epoch is current no more.
+// Failed with open-form boxes left out of the rule: read stayed derived, the public's epoch
+// current, nothing due.
+#[test]
+fn an_open_box_makes_the_role_boxed_spec_crypto_4() {
+    let mut lp = synced(2);
+    let tids: Vec<Tid> = (0..2).map(|i| lp.peers[i].engine.tid()).collect();
+    let m = lp.peers[0].engine.new_actor(tids[0]).unwrap();
+    let d = thing(&mut lp, 0, m);
+    for t in [m, d] {
+        lp.hold(t);
+    }
+    lp.peers[0].engine.grant(&m, &tids[1], &grant(Role::Write)).unwrap();
+    lp.sync_all().unwrap();
+    let e = lp.peers[1].engine.run(|tx| {
+        let held = tx.core.epochs(&d).unwrap();
+        let (e, base) = held.read.newest_held().and_then(|(e, _)| Some((e, held.read.get(&e)?.derived?))).unwrap();
+        let rcpt = osis_keys::Recipient::public(Role::Read, 0);
+        let freeze = osis_keys::Freeze { role: Role::Read, epoch: e, base };
+        let (w, _) = osis_keys::freeze(&d, &held, &Default::default(), &[rcpt], &[freeze], &mut *tx.rng).unwrap().unwrap();
+        let mut mu = Mutation::new();
+        crate::flows::put_secrets(&mut mu, d, &w, false)?;
+        crate::engine::Engine::commit_tx(tx, mu)?;
+        Ok(e)
+    }).unwrap();
+    lp.sync_all().unwrap();
+    assert!(boxed(&mut lp, 0, d, Tid::PUBLIC, Role::Read, &e), "the open box held");
+    assert!(lp.peers[0].engine.run(|tx| Ok(super::role_boxed(tx.core, &d, Role::Read))).unwrap().is_some(), "read boxed");
+    lp.peers[0].engine.ensure_rotated(&d).unwrap();
+    let current = lp.peers[0].engine.epochs(&d).unwrap().read.current();
+    assert!(!current.is_empty() && !current.contains(&e), "the public's epoch current: {current:?}");
+}
