@@ -3,7 +3,7 @@
 
 ## In flight
 - `davit-untested2`: untested-rules sweep of base, crdt, transport, store pager.
-- `davit-integrity2`: fork piece 2's second half (causes as names; key access only with the boxes; one change). First half reviewed and landed. The fork proposal (notes/forks-principle.md) is with Tess; pieces 3+ wait on her go.
+- `davit-integrity2-review`: review and gate of fork piece 2 complete (fa3d8bf882: causes as names, waiting holders keep standing). The fork proposal (notes/forks-principle.md) is with Tess; pieces 3+ (header, exclusion, stores, switching) wait on her go.
 - `davit-conv-ends3`: building readable ends (redesign 5c96eedee6; prototype branch `davit-conv-ends2`, delete once landed).
 - `davit-actor-word`: misleading `actor` identifiers renamed (issues/actor-word-in-code.md), outside the areas integrity2 and ends3 edit.
 - `davit-conv-routes`: convergence piece 5 (routes: any write ending a holder's grant served to it; closes issues/ended-holder-untold.md).
