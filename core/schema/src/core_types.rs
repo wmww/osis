@@ -32,7 +32,7 @@ pub fn never_compacted(ak: &str) -> bool {
     ak == "roles.0" || ak == "signers.0"
 }
 
-/// The addenda aspect (spec/permissions.md §5.2, Addenda).
+/// The addenda aspect (spec/validity.md §2.3, Addenda).
 pub const ADDENDA_AK: &str = "addenda.0";
 
 /// Whether `ak` is the addenda aspect.
@@ -199,7 +199,7 @@ codec_struct! {
     pub struct HistoryKey { 0 role: Role, 1 epoch: Epoch }
 }
 codec_struct! {
-    /// Removal frontier: the commit IDs the lowerer received (spec/permissions.md §5.1).
+    /// Removal frontier: the commit IDs the lowerer received (spec/validity.md §1).
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
     pub struct Frontier { 0 commits: BTreeSet<CommitId> }
 }
@@ -343,7 +343,7 @@ pub const ROLES: Aspect<Holders> = Aspect::new("roles.0", &CORE);
 /// Key grants by key (spec/data-model.md §9 `signers.0`).
 pub type KeyGrants = BTreeMap<SigningKey, Grant>;
 pub const SIGNERS: Aspect<KeyGrants> = Aspect::new("signers.0", &CORE);
-/// Removal commit ID -> what the author vouches for (spec/permissions.md §5.2, Addenda).
+/// Removal commit ID -> what the author vouches for (spec/validity.md §2.3, Addenda).
 pub type Addenda = BTreeMap<Vec<u8>, Frontier>;
 pub const ADDENDA: Aspect<Addenda> = Aspect::new(ADDENDA_AK, &CORE);
 pub const KEYS: Aspect<Keys> = Aspect::new("keys.0", &CORE);

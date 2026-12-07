@@ -199,7 +199,7 @@ impl Fragment {
     /// `ts` where the record carries it (a map entry's creation, a set or bag element's value
     /// register, a sequence element's creation stamp), else without (tombstones, a sequence record
     /// whose creation is gone). For judging a snapshot's writes as their
-    /// authors' (spec/permissions.md §5.2).
+    /// authors' (spec/validity.md §2).
     pub fn writes(&self) -> Vec<(Dot, Option<osis_base::Ts>)> {
         let mut w = Writes(Vec::new(), false);
         walk(&mut w, self);

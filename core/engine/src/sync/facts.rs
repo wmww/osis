@@ -136,7 +136,7 @@ impl Engine {
     /// spec/sync-compaction.md §1 Carriers, for `c`'s body under `s` taken as covered
     /// (`BodyFacts::covered`): per part a held valid snapshot under S covers, the snapshots
     /// covering it; per part dropped as covered, the held valid snapshots of its chain of covers
-    /// (spec/permissions.md §5.2). One of each must be held where the body leaves.
+    /// (spec/validity.md §2). One of each must be held where the body leaves.
     pub(crate) fn carriers_now(&mut self, s: &Unit, id: &BodyId) -> Result<Vec<BTreeSet<CommitId>>> {
         let c = &id.commit;
         let (Some(b), Some(h)) = (self.sync_body(s, id)?, self.header(c)) else { return Ok(Vec::new()) };
@@ -148,7 +148,7 @@ impl Engine {
             let Some(a) = h.aspects.get(*ai) else { continue };
             let covered_drop = self.core.ix.commits.get(c).is_some_and(|m| m.dropped(*ai).is_some_and(|d| d.as_cover()));
             let covering: BTreeSet<CommitId> = if covered_drop {
-                // the chain of covers it dropped under (spec/permissions.md §5.2): its held valid
+                // the chain of covers it dropped under (spec/validity.md §2): its held valid
                 // snapshots carry it
                 let carries = |x: &CommitId| self.core.ix.commits.get(x).is_some_and(|sm| sm.view.kind.is_compaction() && sm.aspect(&a.tid, &a.ak).is_some_and(|sai| sm.valid_at(sai) && !sm.is_dropped(sai) && !sm.missing(sai)));
                 crate::retention::coverers(&self.core, c, *ai).into_iter().filter(|x| carries(x)).collect()

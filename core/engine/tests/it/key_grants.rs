@@ -55,7 +55,7 @@ fn a_key_granted_on_a_thing_signs_as_it() {
     assert_eq!(m.keys().cloned().collect::<Vec<_>>(), vec![k.to_value()]);
 }
 
-// spec/permissions.md §2 Key grants, §5.1: removing a key's grant is the ordinary lowering, its
+// spec/permissions.md §2 Key grants, spec/validity.md §1: removing a key's grant is the ordinary lowering, its
 // frontier naming what its writer received; a commit the key signed as T that the removal did not
 // list falls, one it listed stands
 #[test]
@@ -159,7 +159,7 @@ fn a_key_grant_holding_a_floor_grants_nothing() {
     assert!(lp.peers[1].commit(m).is_err(), "no grant");
 }
 
-// spec/permissions.md §4 Evidence of a commit: a commit signed by a granted key states its key
+// spec/validity.md §3 Evidence of a commit: a commit signed by a granted key states its key
 // hop first; the grant writes on it (the `signers.0` write granting the key) are evidence of the
 // commit wherever it is held, here a unit whose unit is D alone (D minted with T as admin, written
 // as T by the key, so T's grant to the key is outside the unit)

@@ -876,7 +876,7 @@ fn invalid_role_entries_fill_only_their_bringers_budget_at_a_store() {
     assert_eq!(held, kept, "node 3 holds no commit of node 2's that only its own entries kept");
 }
 
-// spec/permissions.md §5.1 Sides (a node keeps only what it judges valid on its own side),
+// spec/validity.md §5.2 Sides (a node keeps only what it judges valid on its own side),
 // spec/sync-store.md §5 Peer budget: node 1 reads node 0's T; node 2 is T's admin. Split from both,
 // node 0 removes node 2; node 2, unaware, floods T with role commits, which node 1 takes as valid.
 // Node 1 then takes the removal: no side there applies them (no dispute), so they give it nothing

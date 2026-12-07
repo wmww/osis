@@ -7,7 +7,7 @@
 //! none), content on T1 along [A] or [A2] (a purge author of the signer or the listed thing),
 //! one commit writing a grant on A and A2's on T1 (write, admin or none), addenda against an
 //! earlier lowering, covers carrying earlier content and purges by author.
-//! spec/permissions.md §5.1, §5.2, spec/history.md §2.
+//! spec/validity.md §1, §2, spec/history.md §2.
 
 use super::diff;
 use crate::common::{seeded, sharded};
@@ -71,7 +71,7 @@ pub fn world(i: u64) -> (World, View) {
                     let a = if rng.below(2) == 0 { Role::Admin } else { Role::None };
                     let role = if role == Role::Write && rng.below(2) == 0 { Role::Admin } else { role };
                     let (fa, ft) = (w.cut(&l), w.cut(&list(&mut rng, &|_| true)));
-                    // in the commit's part order (spec/permissions.md §5.1 step 1): the signer's
+                    // in the commit's part order (spec/validity.md §1.2 step 1): the signer's
                     // own grant on A is a hop of the path stated for T1, so its part comes last
                     let on_a = |w: &mut World| w.push(s, ts, &[], m::A, Kind::set(h, a).listing(fa.clone()));
                     let on_t = |w: &mut World| w.push(s, ts, &[m::A], m::T1, Kind::set(m::A2, role).listing(ft.clone()));
@@ -129,7 +129,7 @@ pub fn run(start: u64, n: u64, disputes: bool) -> Vec<String> {
     fails
 }
 
-// spec/permissions.md §5.2: the walk reads small worlds of content, addenda, covers and
+// spec/validity.md §2: the walk reads small worlds of content, addenda, covers and
 // purges as the model does, disputes included in a share.
 #[test]
 #[ignore = "property"]
@@ -140,7 +140,7 @@ fn paths_content_agree_plain() {
     assert!(f.is_empty(), "{}", f.join("\n"));
 }
 
-// spec/permissions.md §5.2: as above, a sample (a property).
+// spec/validity.md §2: as above, a sample (a property).
 #[test]
 #[ignore = "property"]
 fn paths_content_agree_large() {

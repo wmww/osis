@@ -104,7 +104,7 @@ type frontier = struct {
 };
 
 /// Answers to removals of someone's roles: by the removal's commit ID, the commits the writer
-/// of the answer vouches for (spec/permissions.md §5.2).
+/// of the answer vouches for (spec/validity.md §2).
 aspect addenda.0: map<blob, frontier>;
 
 // ---- Keys ----

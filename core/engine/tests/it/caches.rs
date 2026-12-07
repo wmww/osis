@@ -27,7 +27,7 @@ fn try_grant(e: &mut Engine, thing: Tid, holder: Tid, role: Option<Role>) {
         m.op(thing, &ct::ROLES, PathOp { path: vec![PathSeg::Key(Value::Weak(holder))], op: Op::Set(grant(r).to_value()) }).unwrap();
     }
     // an explicit removal (with no frontier, a finalize) or a write that audits carries one
-    // (spec/permissions.md §2, §5.1)
+    // (spec/permissions.md §2, spec/validity.md §1)
     if e.needs_frontier(&thing, &holder, role.map(grant).as_ref()) {
         m.frontier(osis_perm::Frontier::default());
     }
@@ -127,7 +127,7 @@ fn a_reload_moves_every_read_of_the_indexes() {
     }
 }
 
-// spec/permissions.md §5.1 step 5 (the walk is a function of the held commits): new things
+// spec/validity.md §1.6 step 5 (the walk is a function of the held commits): new things
 // between opens (leaves by their `created.0`, then grants on them) read alike reopened and from
 // scratch
 #[test]

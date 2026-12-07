@@ -1,5 +1,5 @@
 # A role commit let go as giving nothing is needed later
-> Summary: spec/permissions.md §5.1 What a node keeps lets a role commit giving nothing go once no entry keeps it, and nothing fetches it again when a later commit makes it needed: a grant write a lowering dropped, once a later commit voids that lowering; a cause or carried lowering whose namer (a keyset, a grant's record) arrives only after it was let go, by a route that does not carry it.
+> Summary: spec/validity.md §4 What a node keeps lets a role commit giving nothing go once no entry keeps it, and nothing fetches it again when a later commit makes it needed: a grant write a lowering dropped, once a later commit voids that lowering; a cause or carried lowering whose namer (a keyset, a grant's record) arrives only after it was let go, by a route that does not carry it.
 > Priority: normal
 > Tags: security, keys, perm, engine, sync
 

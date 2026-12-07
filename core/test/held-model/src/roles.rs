@@ -1,4 +1,4 @@
-//! Role timeline and validity (spec/permissions.md §5.1, §5.2, spec/history.md §2), judged by roles-model
+//! Role timeline and validity (spec/validity.md §1, §2, spec/history.md §2), judged by roles-model
 //! `paths`: this module builds a `paths::World` from the joined commits (each part along the path
 //! its commit states for its thing) and reads that judgment. No rule of the walk lives here; what
 //! is this module's own is the translation (ids, times, a commit's parts in the walk's order) and
@@ -86,7 +86,7 @@ impl World {
         w.well(i).then(|| w.hops(i).iter().map(|&e| ((names.id(e.0), names.id(e.1)), w.is_record(e))).collect())
     }
     /// The grants of the path `c` states for each thing it writes, that thing its last member: its
-    /// grant writes on one come after its others (spec/permissions.md §5.1 step 1).
+    /// grant writes on one come after its others (spec/validity.md §1.2 step 1).
     pub fn stated(&self, c: &Commit) -> BTreeSet<Hop> {
         let empty = Path::default();
         let things: BTreeSet<ThingId> = c.parts.iter().map(|p| p.thing).collect();
@@ -319,7 +319,7 @@ impl Timeline {
     }
 
     /// The world parts of commit `c` (as joined), in the walk's order within the commit
-    /// (spec/permissions.md §5.1 step 1: its grant writes on no hop of a path it states first, then
+    /// (spec/validity.md §1.2 step 1: its grant writes on no hop of a path it states first, then
     /// those on one; in each group by thing, then holder), then its deltas and its purge requests:
     /// each with its thing and how many parts it is in the world (an addendum is one per cut its
     /// entries are against, `cuts` giving a commit's).
@@ -385,7 +385,7 @@ impl Timeline {
     }
 
     /// Whether the delta that is part `part` of commit `c` is valid along its stated path
-    /// (spec/permissions.md §5.2: content, addenda, snapshots, each by the role its aspect needs).
+    /// (spec/validity.md §2.1: content, addenda, snapshots, each by the role its aspect needs).
     pub fn valid_part(&self, c: CommitId, part: usize) -> bool {
         self.id(Of::Part(c, part)).is_some_and(|i| self.rd.valid.contains(&i))
     }

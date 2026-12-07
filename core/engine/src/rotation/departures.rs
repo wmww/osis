@@ -48,7 +48,7 @@ fn departure_of(tl: &Timeline, t: &Tid, mc: &RoleCommit, op: &GrantOp) -> Option
     Departure::of_change(holder, old, key_role(op.grant.as_ref()))
 }
 
-/// The key (spec/permissions.md §5.1) of point `p`.
+/// The key (spec/validity.md §1) of point `p`.
 fn key_of(p: &osis_perm::Point) -> osis_keys::Key {
     osis_keys::Key { ts: p.ts.to_u64(), node: p.node, commit: p.commit }
 }
@@ -126,11 +126,11 @@ pub(crate) fn names(core: &Core, a: &Tid, departs: Option<osis_keys::Own>) -> os
 /// The lowerings a rotation of `a` carries (spec/crypto.md §4, Carried lowerings): the commits
 /// of the explicit lowerings on `a` held here that took a party below write or admin there, its
 /// own or through a thing below `a` at any depth (the walk records a lowering on everything the
-/// lowered grant's target reaches, spec/permissions.md §5.1 step 4), and that the party has not
+/// lowered grant's target reaches, spec/validity.md §1.5 step 4), and that the party has not
 /// regained. A reader's removal records none: it stays hidden from what holds `a`.
 pub(crate) fn carried(core: &Core, a: &Tid) -> BTreeSet<osis_base::CommitId> {
     let Some(tl) = core.timelines().get(a) else { return BTreeSet::new() };
-    // the cuts (spec/permissions.md §5.2) of the grants on `a` and into what reaches it, whose
+    // the cuts (spec/validity.md §2) of the grants on `a` and into what reaches it, whose
     // holder holds less on `a` at the end than the cut took
     let now = tl.roles_on(a, At::END);
     let mut out = BTreeSet::new();

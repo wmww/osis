@@ -2103,7 +2103,7 @@ fn lower_q_concurrently(lp: &mut LocalPeer, m: Tid) {
         .unwrap();
 }
 
-// spec/permissions.md §5.1 (What a node keeps: what a kept keyset names), spec/crypto.md §4
+// spec/validity.md §4 (What a node keeps: what a kept keyset names), spec/crypto.md §4
 // (Held keyset), model `LO_inv` with `Keep = "named"` (`LO_inv_drop` fails `Live`): as above, g0
 // records k0 left out of G with Q's removal for cause. Once m0's lowering is held the removal
 // applies nowhere, yet g0's keyset of G names it, so no node lets it go and g0's epoch stays taken
@@ -2126,7 +2126,7 @@ fn a_void_cause_is_kept_while_a_keyset_records_it() {
     }
 }
 
-// spec/permissions.md §5.1 (What a node keeps: what a kept left-out record names), spec/crypto.md
+// spec/validity.md §4 (What a node keeps: what a kept left-out record names), spec/crypto.md
 // §4 (Standing for keys): Q removes D from M alone while m0 lowers Q concurrently;
 // g0 gets the removal only and grants M read on H, judging k0 blocked by it, so the grant leaves
 // M out recording k0 with the removal for cause (no keyset records it). Once the lowering is held
@@ -2155,7 +2155,7 @@ fn a_void_cause_is_kept_while_a_grants_record_names_it() {
     lp.peers[0].engine.check_index();
 }
 
-// spec/permissions.md §5.1 (What a node keeps: what a kept keyset names), spec/crypto.md §4
+// spec/validity.md §4 (What a node keeps: what a kept keyset names), spec/crypto.md §4
 // (Carried lowerings): M {h0 mint admin, A and D admins, V writer}. h0 removes A alone; A, not
 // knowing it, lowers V to read; D gets A's lowering but not the removal and rotates M, its keyset
 // carrying the lowering. N holds the removal and D's keyset: the lowering applies nowhere there,
@@ -2240,7 +2240,7 @@ fn void_cause_history(seed: u64) {
     assert!(all_boxed(&mut lp, 0, &[g, h]), "seed {seed}: after {log:?}: M boxed at G and H");
 }
 
-// spec/permissions.md §5.1 (What a node keeps), spec/crypto.md §4 (Held keyset; Standing for keys):
+// spec/validity.md §4 (What a node keeps), spec/crypto.md §4 (Held keyset; Standing for keys):
 // the randomized differential: `void_cause_history` over a few seeds. Fails with a void
 // cause let go while a held keyset or a grant's record names it.
 #[test]

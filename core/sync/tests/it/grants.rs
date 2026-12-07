@@ -363,7 +363,7 @@ fn an_open_at_a_store_costs_at_most_linear_in_holders() {
 }
 
 // spec/commits.md §4 (Unjudgeable: a part waits for each listed thing's record and those up its
-// chain), spec/permissions.md §4 Evidence of a commit: node 2 joins T by node 0's write link and
+// chain), spec/validity.md §3 Evidence of a commit: node 2 joins T by node 0's write link and
 // writes on it, signed by its node thing along node, account, K. Node 1, a told grantee holding T
 // and connected only to node 0, learns node 2's account from the record blob node 0 logs beside
 // the write, and reads the write.

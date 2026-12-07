@@ -683,7 +683,7 @@ impl Sim {
     }
     /// At `AFTER` (`Setup::regrant`) H grants N5 again and B grants A2 write on T1 again, after
     /// the answers written before: an honest explicit write carries its author's frontier
-    /// (spec/permissions.md §5.1 step 4), a re-grant included, and keeps the flag the share had.
+    /// (spec/validity.md §1.5 step 4), a re-grant included, and keeps the flag the share had.
     fn regrants(&mut self, rng: &mut Rng) {
         let s = self.setup;
         if !s.regrant {
@@ -1717,7 +1717,7 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
         for &i in seen.iter().filter(|&&i| m.hostile(i) && (w.commits[i].signer != N5 || n5_out) && (!late || w.commits[i].ts > rts || w.commits[i].signer == N5)) {
             st.count(prop);
             let by_right = by_right(i);
-            // the accepted window (spec/permissions.md §5.2 Copies, §5.3): shown only by a cover's
+            // the accepted window (spec/validity.md §2.6 Copies, §1.8): shown only by a cover's
             // copy, carried first by a cover whose writer did not yet hold a removal when it made it
             let window = !rd.valid.contains(&i) && rd.copied.contains(&i) && m.smuggled.contains(&i);
             if rd.shows(i) && !by_right && window {
@@ -1946,7 +1946,7 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
             if shown.is_empty() {
                 st.fail("dispute", m, format!("node {n}: reads otherwise than the trusted side with no dispute shown"));
             }
-            // shown under spec/permissions.md §5.1's rule only where a shown write is one the walk
+            // shown under spec/validity.md §1's rule only where a shown write is one the walk
             // does not apply (counted: what the reach-back leaves, finding 16)
             if !shown.iter().any(|r| !rd.applied.contains(r)) {
                 st.note("silent under the spec's dispute rule", m, format!("node {n}: reads otherwise than the trusted side, every removal shown applying"));

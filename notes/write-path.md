@@ -3,7 +3,7 @@
 
 **Principle: a write states how it holds its role, and is judged by that statement alone; what a reader needs to check the statement is in the unit it reads, as a function of the writes that unit holds.** Core knows signing keys, things, roles, a write's stated path and its named purge author; it has no concept of an account, a profile or a home.
 
-The exact rules: spec/permissions.md §1-§2 (paths, grants), §4 (Evidence of a commit), §5 (the walk, content), spec/history.md §2 (purge rights), spec/wire.md §4 (notes/path-form.md). Built in osis-perm `paths` (notes/perm-paths.md), `osis_engine::evidence` (notes/evidence-derivation.md) and engine `sides.rs` (notes/disputes.md). This note gives the reasons; code cites its clause labels. The models checking each rule, and the scenario behind each reason: notes/reference-models.md.
+The exact rules: spec/permissions.md §1-§2 (paths, grants), spec/validity.md §3 (Evidence of a commit), §1 (the walk, content), spec/history.md §2 (purge rights), spec/wire.md §4 (notes/path-form.md). Built in osis-perm `paths` (notes/perm-paths.md), `osis_engine::evidence` (notes/evidence-derivation.md) and engine `sides.rs` (notes/disputes.md). This note gives the reasons; code cites its clause labels. The models checking each rule, and the scenario behind each reason: notes/reference-models.md.
 
 ## Keys
 **Rule: a key signs as one thing, by a grant on it that is a grant like any.**
@@ -58,7 +58,7 @@ A holder's close (its destruction or un-making, spec/permissions.md §1 Close) e
 - Model: roles-model `paths-close` (`src/paths/close.rs`): a close reads as self-removals of every grant its holder holds, by its author along its path, made final.
 
 ### Each lowering is judged once (W1-W10)
-The walk (spec/permissions.md §5.1 steps 1-5) is a run of passes over the grant-class parts in key order, carrying only a drop set D and a verdict per judged lowering.
+The walk (spec/validity.md §1 steps 1-5) is a run of passes over the grant-class parts in key order, carrying only a drop set D and a verdict per judged lowering.
 - **W1-W3.** A lowering that applies and takes its hop down (as restored) is judged once: it puts in question the earlier held parts resting on that hop whose need the new value does not meet; those its list does not name are its drops. Its verdict is never revisited; one with a verdict applies where it does not raise its hop, and raises only by admin like any write (else a lowering applied by verdict sets a grant where its author's standing fell).
 - **W4. Void**: a lowering whose own drops would take its authority (`keeps` fails) applies nowhere and drops nothing. Without it, a thief's removal listing nothing drops its own grant and then does not apply, its drops kept.
 - **W5-W6.** Applied with drops, the next pass replays from the earliest drop. A lowering taking nothing gets no verdict yet.

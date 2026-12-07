@@ -1,5 +1,5 @@
 # Held first is judged only for lowerings that are disputes at the update
-> Summary: spec/permissions.md §5.1 Held first records R trusted at the update that brings another party's seed of R, dispute or not; `sides::after_update` judges only the update's disputes, so a lowering that becomes a dispute later (its seed void then, applying after some other change) gets no side where the spec trusts it.
+> Summary: spec/validity.md §5.2 Held first records R trusted at the update that brings another party's seed of R, dispute or not; `sides::after_update` judges only the update's disputes, so a lowering that becomes a dispute later (its seed void then, applying after some other change) gets no side where the spec trusts it.
 > Priority: low
 > Tags: engine, perm
 

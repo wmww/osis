@@ -1,4 +1,4 @@
-//! Authority over one grant state (spec/permissions.md §1, §2, §5.1 step 3): effective role as
+//! Authority over one grant state (spec/permissions.md §1, §2, spec/validity.md §1.4 step 3): effective role as
 //! the widest path over role edges, may-grant, the path search. Record grants
 //! (spec/permissions.md §1) are virtual: a mint admin's grant on its thing is read from the
 //! creation record (`Records`) unless a grant write set it (`Edges` holds the value written, or

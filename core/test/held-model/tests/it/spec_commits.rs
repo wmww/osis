@@ -30,7 +30,7 @@ fn commit_with_no_part_held_applies_as_its_header() {
     assert_eq!(read(&h, REG), None);
 }
 
-// spec/commits.md §4, spec/permissions.md §5.2: a missing delta of an applied commit is judged all
+// spec/commits.md §4, spec/validity.md §2: a missing delta of an applied commit is judged all
 // the same (its validity decides its fall and what a late copy gives)
 #[test]
 fn missing_part_of_lowered_author_is_judged() {
@@ -155,8 +155,8 @@ fn none_body_is_owed_a_cover_at_the_kill_and_drops_covered() {
     assert!(o.under_purge.is_empty() && o.owed.is_empty());
 }
 
-// spec/history.md §5 (Covered): a snapshot marked as its writer's own cover (spec/permissions.md
-// §5.1) drops a held body only at that writer. A replaced purge-on-replace body it covers stays
+// spec/history.md §5 (Covered): a snapshot marked as its writer's own cover (spec/validity.md
+// §1) drops a held body only at that writer. A replaced purge-on-replace body it covers stays
 // at a reader (no other cover held) and goes at the writer (order seed 148495092593)
 #[test]
 fn own_cover_drops_a_held_body_only_at_its_writer() {

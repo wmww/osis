@@ -118,7 +118,7 @@ instances=(
   "leftout rotation LeftOut LO_rot.cfg pass"       # ... a rotation cause stands while held: an invalidated one costs a re-key
   "leftout rotation LeftOut LO_hostile.cfg pass"   # a hostile writer's records: one re-key per keyset named, none once removed and re-keyed past
   "leftout rotation LeftOut LO_cause.cfg pass"     # the alternative without the wait passes here too (its gap is a grant's record: notes/keys-holders.md, Left out)
-  "leftout rotation LeftOut LO_inv_drop.cfg fail:Taken"   # negative control: a void cause let go though an epoch's record names it: that epoch waits for good (spec/permissions.md §5.1 What a node keeps)
+  "leftout rotation LeftOut LO_inv_drop.cfg fail:Taken"   # negative control: a void cause let go though an epoch's record names it: that epoch waits for good (spec/validity.md §4 What a node keeps)
   "leftout rotation LeftOut LO_inv_old.cfg fail:Live"   # negative control: a record counting whatever its cause keeps M out once the cause is void
   "leftout rotation LeftOut LO_ign_old.cfg fail:Live"   # ... with M rotated only where no recorded keyset is current: a rotator judging by order never re-keys
   "leftout rotation LeftOut LO_voidunheld.cfg fail:NoLeak" # negative control: the rule without the wait: a record whose cause is not held counts nothing, a co-writer re-seals a keyset made before the cause
@@ -128,7 +128,7 @@ instances=(
   "leftout rotation LeftOut LO_anyrec.cfg fail:HostileEnds" # negative control: M re-keyed for a record whatever keyset it names
   "leftout rotation LeftOut LO_nofact.cfg fail:NoUndo"    # negative control: no record, a co-writer undoes the leave-out (churn)
   "leftout rotation LeftOut LO_nodue.cfg fail:Live"     # negative control: no rotation of M for a counting record
-  "forkrot rotation ForkRot FR_m.cfg pass"          # a permanent fork on holder M, A valid on both sides: rotations stop (Quiet) with an epoch resting on a keyset held invalid foreign (spec/crypto.md §4 Foreign)
+  "forkrot rotation ForkRot FR_m.cfg pass"          # a permanent fork on holder M, A valid on both sides: rotations stop (Quiet) with an epoch resting on a keyset held invalid foreign (spec/validity.md §5.4 Foreign)
   "forkrot rotation ForkRot FR_m_norec.cfg pass"    # ... without left-out records
   "forkrot rotation ForkRot FR_a.cfg pass"          # the fork on A: the other side's epochs invalid, nothing due by them (so under the rule as written too)
   "forkrot rotation ForkRot FR_am.cfg pass"         # the fork on A and M alike
@@ -137,7 +137,7 @@ instances=(
   "forkrot rotation ForkRot FR_m_supsonly.cfg fail:Quiet" # negative control: a foreign epoch supersedes nothing but makes a rotation due
   "forkrot rotation ForkRot FR_m_dueonly.cfg fail:Quiet"  # negative control: a foreign epoch makes none due but supersedes
   "forkrot rotation ForkRot FR_m_exclude.cfg fail:Kept"   # negative control: such an epoch not established: no later epoch lists it, its content lost to later holders
-  "forkdepth rotation ForkDepth FD_race.cfg pass"         # foreign at depth (spec/crypto.md §4 Foreign): the honest race, a party removed from U reads no T content its knowing keyset reached the writer of
+  "forkdepth rotation ForkDepth FD_race.cfg pass"         # foreign at depth (spec/validity.md §5.4 Foreign): the honest race, a party removed from U reads no T content its knowing keyset reached the writer of
   "forkdepth rotation ForkDepth FD_race_u.cfg pass"       # ... with unprompted rotations of U and T
   "forkdepth rotation ForkDepth FD_fork.cfg pass"         # the fork two levels below T: rotations stop, each side seals U at its own keyset
   "forkcarry rotation ForkCarry FC_none_admins.cfg pass"   # trimmed forks trial (issues/forks.md, Trial build)

@@ -129,7 +129,7 @@ impl World {
     }
 
     /// The copies (part refs) evidence of `c` names: every grant write on each hop of its path that
-    /// is no record grant (spec/permissions.md §4 Evidence of a commit).
+    /// is no record grant (spec/validity.md §3 Evidence of a commit).
     fn evidence_of(&self, c: &Commit) -> Vec<(Cid, Ak)> {
         let mut out = Vec::new();
         for &(h, y) in &c.hops {

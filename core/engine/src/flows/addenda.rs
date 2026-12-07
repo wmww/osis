@@ -1,4 +1,4 @@
-//! Addenda (spec/permissions.md §5.2 Addenda, Writing): a witness's writes to a removal for the
+//! Addenda (spec/validity.md §2.3 Addenda, Writing): a witness's writes to a removal for the
 //! content of a lowered node it received and the remover had not, written unasked by one state
 //! rule. For each explicit lowering R makes below write (below admin, for admin-only content) in
 //! this node's view (R's own node included), the content commits of the lowered node in R's
@@ -138,8 +138,8 @@ pub(crate) fn all_due(core: &mut Core) {
     }
 }
 
-/// Whether a commit received at `got` is in removal R's window at this node (spec/permissions.md
-/// §5.2 Addenda, Writing): received by R's `ts` and before R itself (R's first arrival `r_got`,
+/// Whether a commit received at `got` is in removal R's window at this node (spec/validity.md
+/// §2.3 Addenda, Writing): received by R's `ts` and before R itself (R's first arrival `r_got`,
 /// both by the wall clock; the same millisecond is not before). The second bound keeps a
 /// remover's fast clock from lengthening the window past R's arrival: what arrives after a
 /// witness holds R is never vouched for, however far R's `ts` is ahead.
@@ -445,7 +445,7 @@ fn write_entry(tx: &mut Tx<'_>, n: Tid, r: &CommitId, lists: BTreeSet<CommitId>)
 
 /// What a judgement of removal `r` at this node (account `me`) gathers (`Gathered`); `None`: it
 /// never owes (not held, not a role commit with a frontier). `count`: counts the commits scanned.
-/// The candidates (spec/permissions.md §5.2 Addenda, Writing): for each explicit lowering R makes
+/// The candidates (spec/validity.md §2.3 Addenda, Writing): for each explicit lowering R makes
 /// in this node's view of a node X other than this one below write on a thing N, X's plain
 /// content commits on N or acting for N (no role-class or admin-only part), and for each below
 /// admin, X's commits with admin-only content on N that is not role-class, ordered before R,
@@ -464,7 +464,7 @@ fn gather(core: &Core, r: &CommitId, me: Tid, count: bool) -> Option<Gathered> {
     if !out.applies {
         return Some(out);
     }
-    // each cut R makes (spec/permissions.md §5.2 Writing): an applied write taking its hop
+    // each cut R makes (spec/validity.md §2.4 Writing): an applied write taking its hop
     // below write, or below admin
     let paths = core.timelines().paths();
     for (k, op) in (0u32..).zip(&rc.ops) {
@@ -482,7 +482,7 @@ fn gather(core: &Core, r: &CommitId, me: Tid, count: bool) -> Option<Gathered> {
             }
             let Some(cm) = core.ix.commits.get(&c) else { continue };
             let v = &cm.view;
-            // not made by itself; ordered before R (at its `ts` or earlier, §5.2 Position); what
+            // not made by itself; ordered before R (at its `ts` or earlier, spec/validity.md §2.1 Position); what
             // the frontier lists needs no addendum
             if v.signer == me || v.purges || v.kind != osis_commit::Kind::Content || frontier.covers(&c) || v.ts > m.view.ts || !window(cm.received, m.view.ts, m.received) {
                 continue;
@@ -542,13 +542,13 @@ fn may_vouch(mine: Option<Role>, needs: &BTreeSet<Role>) -> bool {
 }
 
 /// Whether a part on admin-only `ak` is content an addendum by a witness holding admin may list
-/// (spec/permissions.md §5.2, Addenda: admin-only content that is not role-class).
+/// (spec/validity.md §2.3, Addenda: admin-only content that is not role-class).
 pub(crate) fn admin_listable_ak(ak: &osis_base::Ak) -> bool {
     let s = ak.as_str();
     ak.admin_only() && !ct::is_role_class(s) && s != "created.0"
 }
 
-/// Whether a part on `ak` is plain content an addendum may list (spec/permissions.md §5.2,
+/// Whether a part on `ak` is plain content an addendum may list (spec/validity.md §2.3,
 /// Addenda): no role-class or admin-only aspect, no creation record; another addendum is one.
 pub(crate) fn plain_ak(ak: &osis_base::Ak) -> bool {
     let s = ak.as_str();

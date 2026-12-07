@@ -431,7 +431,7 @@ fn scope(e: &mut Engine, hist: &History, held: &[(CommitId, Arc<Header>, bool)])
 
 fn convert(e: &mut Engine, hist: &History) -> Input {
     // the things the headers name take ids in tid order: keys `(ts, signer, commit)` and a
-    // commit's parts by thing order alike (spec/permissions.md §5.1 step 1); a thing only a body
+    // commit's parts by thing order alike (spec/validity.md §1.2 step 1); a thing only a body
     // names (a holder) takes the next id
     let stated = |h: &Header| match &h.path {
         osis_commit::Paths::One(p) => p.things.clone(),
@@ -541,7 +541,7 @@ fn convert(e: &mut Engine, hist: &History) -> Input {
                     let f = e.body_fragment(id, &a.tid, &a.ak).unwrap();
                     parts.push(part(hm::Body::Held(setting(&mut cv, f.as_ref(), h.kind.is_compaction()).map_or_else(|| hm::Delta::Writes(hm::Frag::empty(0)), hm::Delta::Retention))));
                 }
-                // a stripped addendum lists nothing (spec/permissions.md §5.2 Addenda)
+                // a stripped addendum lists nothing (spec/validity.md §2.3 Addenda)
                 _ if aspect == hm::Aspect::ADDENDA => {
                     let es = if meta.as_ref().is_some_and(|m| m.stripped(ai)) { Vec::new() } else { cv.addenda(e.body_fragment(id, &a.tid, &a.ak).unwrap().as_ref()) };
                     parts.push(part(hm::Body::Held(hm::Delta::Addenda(es))));

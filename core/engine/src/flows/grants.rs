@@ -1,4 +1,4 @@
-//! Grant writes (spec/permissions.md §2, §3, §5.3): grants with the grantee's boxes, changes,
+//! Grant writes (spec/permissions.md §2, §3, spec/validity.md §1.8): grants with the grantee's boxes, changes,
 //! removals and lowerings carrying the target's rotation, may-grant grants and self-removals,
 //! the frontier (spec/crypto.md §5).
 
@@ -349,8 +349,8 @@ pub(crate) fn lower_in(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, d: &Lo
     let new_role = rotation::key_role(new_p.as_ref());
     let mut left: BTreeSet<Role> = BTreeSet::new();
     let mut pending = Vec::new();
-    // an explicit lowering from write or above lowers a writer or admin (spec/permissions.md
-    // §5.1 step 4): the target's keysets in this commit carry it (spec/crypto.md §4, Carried
+    // an explicit lowering from write or above lowers a writer or admin (spec/validity.md
+    // §1.5 step 4): the target's keysets in this commit carry it (spec/crypto.md §4, Carried
     // lowerings)
     let mut lowers = false;
     let removing: Vec<Tid> = std::iter::once(holder).chain(gone.iter().map(|(x, _)| *x)).collect();
@@ -433,7 +433,7 @@ pub(crate) fn finalize_in(tx: &mut Tx<'_>, who: Tid, target: Tid, ended: &[(Tid,
     left.retain(|r| !kept.contains(r));
     let roles = rotation::departure_rotates(tx, &who, &target, left);
     let skip: Vec<(Tid, Option<Role>)> = ended.iter().map(|(x, _, _)| (*x, None)).collect();
-    // a finalize lowers nobody (spec/permissions.md §5.1: it audits nothing)
+    // a finalize lowers nobody (spec/validity.md §1: it audits nothing)
     let departs = if pending.is_empty() { rotation::Departs::No } else { rotation::Departs::Holder };
     // a writer's write on `roles.0`: judged by the finalize authority, not an admin's
     m.unchecked();
@@ -567,7 +567,7 @@ impl Engine {
     }
 
     /// `grant_history` with the frontier of what this node received when the grant audits: an admin's
-    /// grant below the grant as restored (spec/permissions.md §5.1 step 4), such as a may-grant taken
+    /// grant below the grant as restored (spec/validity.md §1.5 step 4), such as a may-grant taken
     /// away or a role below one the holder lost with no explicit write on the grant since. Invariant: an
     /// explicit write that audits carries its author's frontier, else every write of the holder's
     /// it puts in question drops, received or not. `then` runs in the same transaction.
@@ -598,7 +598,7 @@ impl Engine {
     }
 
     /// Whether an explicit write of `grant` (`None`: a removal) on `holder`'s grant on `target`,
-    /// stamped now, carries its author's frontier (spec/permissions.md §5.1 step 4): a removal
+    /// stamped now, carries its author's frontier (spec/validity.md §1.5 step 4): a removal
     /// always (without one it is a finalize), another write when the grant as restored exceeds it
     /// (an `until` alive then takes nothing). The writer rule refuses either way of getting it
     /// wrong (`check_content_rules`).
@@ -619,15 +619,15 @@ impl Engine {
         rotation::key_role(self.core.timelines().get(target)?.edges_at(None).get(holder, target))
     }
 
-    /// The things a lowering of `holder` on `target` puts in question (spec/permissions.md §5.1):
+    /// The things a lowering of `holder` on `target` puts in question (spec/validity.md §1):
     /// every thing the lowered authority gave write or role authority on. What a caller syncs
-    /// first when it wants the removal to keep more (spec/permissions.md §5.3).
+    /// first when it wants the removal to keep more (spec/validity.md §1.8).
     pub fn removal_scope(&self, target: &Tid, holder: &Tid) -> BTreeSet<Tid> {
         let scope = crate::apply::receipt::scope_of(&self.core, &[(Holder::Thing(*holder), *target)]);
         scope.roles.values().chain(scope.content.values()).flatten().copied().collect()
     }
 
-    /// The frontier grant writes `ops` on `target`, stamped now, carry (spec/permissions.md §5.1
+    /// The frontier grant writes `ops` on `target`, stamped now, carry (spec/validity.md §1.7
     /// Frontier): what this node received of the commits resting on the grants they lower
     /// (`receipt::scope_of`), and its own cover of what it no longer holds the ID of
     /// (`own_cover`). Returns the frontier and the own covers, which the caller's `Done` carries
@@ -649,7 +649,7 @@ impl Engine {
         Ok((Some(osis_perm::Frontier::new(f.commits)), named.into_iter().collect()))
     }
 
-    /// Lowers or removes `d.holder`'s grant on `target` (spec/permissions.md §2, §3, §5): an
+    /// Lowers or removes `d.holder`'s grant on `target` (spec/permissions.md §2, §3, spec/validity.md §1): an
     /// explicit lowering by an admin (with the frontier of what this node had received of the
     /// lowered nodes), or a
     /// self-removal. The rotation of the roles the holder left goes in the same commit (while Seal

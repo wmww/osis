@@ -308,7 +308,7 @@ pub fn set_grant(e: &mut Engine, thing: Tid, holder: Tid, grant: Option<ct::Gran
 /// Writes `holder`'s grant on `thing` as a bare remove + put (`None` removes it; no secrets: for a
 /// holder no peer is, or a grant between things), with an optional frontier: a write that needs
 /// one given none carries an empty one (an explicit removal, one with no frontier being a
-/// finalize, or a write that audits, spec/permissions.md §2, §5.1). A hand-built frontier says
+/// finalize, or a write that audits, spec/permissions.md §2, spec/validity.md §1). A hand-built frontier says
 /// exactly what this node lists: it answers the write with no addendum of its own
 /// (`Engine::write_addenda`), which would list the rest.
 pub fn grant_write(e: &mut Engine, thing: Tid, holder: Tid, grant: Option<ct::Grant>, frontier: Option<ct::Frontier>) -> CommitId {

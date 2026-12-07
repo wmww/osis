@@ -860,7 +860,7 @@ fn snapshot_first(n: usize) -> Work {
     w
 }
 
-// spec/permissions.md §5.2 A delta's writes count while it is valid, spec/crdt.md §4.6 (function of the held set; exactly the writes of invalid deltas are removed); notes/test-scale.md, Scale: among n and 10n held
+// spec/validity.md §4 A delta's writes count while it is valid, spec/crdt.md §4.6 (function of the held set; exactly the writes of invalid deltas are removed); notes/test-scale.md, Scale: among n and 10n held
 // commits, a removal flipping one add invalid rebuilds the aspect from its held bodies (every
 // change but a valid join is a rebuild, one path: a rare event may cost O(the aspect's bodies)),
 // its other counted work linear at most; an invalid add arriving takes nothing and reads no held
@@ -873,7 +873,7 @@ fn validity_flip_is_linear_and_invalid_arrival_flat() {
     all_flat("an invalid add arriving", &a[1], &b[1]);
 }
 
-// spec/permissions.md §5.2 (copies; also where the receiver holds the write's own delta);
+// spec/validity.md §2.6 (copies; also where the receiver holds the write's own delta);
 // notes/test-scale.md, Scale: B holds n and 10n set elements as one delta, then joins the mint
 // admin's snapshot of them (a snapshot is O(state): linear), then one ordinary delta (flat), in an
 // unbounded and a keep-at-least set.
@@ -887,7 +887,7 @@ fn snapshot_join_is_flat() {
     }
 }
 
-// spec/permissions.md §5.2 (copies; never compared with it); notes/test-scale.md, Scale: a fresh node holding the snapshot of n and 10n one-element
+// spec/validity.md §2.6 (copies; never compared with it); notes/test-scale.md, Scale: a fresh node holding the snapshot of n and 10n one-element
 // commits, then getting the commits, does linear work, not quadratic.
 #[test]
 fn commits_after_their_snapshot_are_linear() {
@@ -975,7 +975,7 @@ fn addenda_rejudge(n: usize, with: bool) -> Work {
     measured_at(&mut lp, 0, |lp| lp.deliver(0, &pk).unwrap()).1
 }
 
-// spec/permissions.md §5.2 (Addenda: a thing with addenda is judged whole where it would be
+// spec/validity.md §2.3 (Addenda: a thing with addenda is judged whole where it would be
 // judged only for the authors whose roles moved); notes/test-scale.md, Scale: a member joining
 // a holder of a thing of n and 10n commits re-judges nothing per commit without an addendum,
 // and at most linearly with one held.
@@ -1023,7 +1023,7 @@ fn addenda_wake(k: usize) -> Work {
     .1
 }
 
-// spec/permissions.md §5.2 (Addenda); notes/test-scale.md, Scale; notes/principles.md
+// spec/validity.md §2.3 (Addenda); notes/test-scale.md, Scale; notes/principles.md
 // (Fast by construction): a removed party's commits stamped before its removal arriving after
 // it, grant writes among them, cost the same whatever the removed party holds: the removal is
 // woken by what the commits name (their grants and stated paths), never by the removed party's
@@ -1228,7 +1228,7 @@ fn dropped_frontier(k: usize) -> (usize, usize) {
     (f.commits.len(), osis_base::encode(&f.to_value()).len())
 }
 
-// spec/permissions.md §5.1 (a commit is listed whether A still holds its body, dropped it or compacted it), spec/permissions.md §5.1:
+// spec/validity.md §1 (a commit is listed whether A still holds its body, dropped it or compacted it), spec/validity.md §1:
 // a node holding a writer's work only through k and 10k dropped snapshots lists each in its
 // lowering frontier by ID: linear, at most 40 B per snapshot.
 #[test]
@@ -1257,7 +1257,7 @@ fn grant_and_open(n: usize) -> [Work; 2] {
     [grant, open]
 }
 
-// spec/permissions.md §5.1; notes/test-scale.md, Scale (no operation O(history)): with n and
+// spec/validity.md §1; notes/test-scale.md, Scale (no operation O(history)): with n and
 // 10n content commits held on the node's own tree, a grant does flat work (it judges no content
 // commit), and an open from the persisted index rebuilds nothing, at most linear work (headers).
 #[test]
@@ -1351,7 +1351,7 @@ fn role_history_join(n: usize) -> [Work; 4] {
 /// each) pages from about 3 KB of entries.
 const PAGED_HISTORY: usize = 64;
 
-// spec/permissions.md §5.1; notes/test-scale.md, Scale (a node that starts holding a thing
+// spec/validity.md §1; notes/test-scale.md, Scale (a node that starts holding a thing
 // fetches and judges all of its role history: O(the history)): a fresh node ingesting n and 10n
 // grant writes on one thing one by one does linear work, and at the end of the history a grant,
 // a removal and their arrival do flat work: perm places each write without walking the
@@ -1798,7 +1798,7 @@ fn grants_and_open(n: usize) -> Work {
     open
 }
 
-// spec/permissions.md §5.1; notes/test-scale.md, Scale (no operation O(history)): an open holding n and 10n role commits
+// spec/validity.md §1; notes/test-scale.md, Scale (no operation O(history)): an open holding n and 10n role commits
 // on one thing gives the walk its role commits once, not one update each (each judging every
 // grant for key access).
 #[test]
@@ -2145,8 +2145,8 @@ fn unit_evidence(n: usize) -> [[u64; 3]; 2] {
     out
 }
 
-// spec/permissions.md §4 (Evidence of a commit; Evidence of a unit), spec/permissions.md §4
-// (Public key record): an independent thing of an account of n and 10n other nodes. Its unit
+// spec/validity.md §3 (Evidence of a commit), spec/permissions.md §4
+// (Evidence of a unit; Public key record): an independent thing of an account of n and 10n other nodes. Its unit
 // carries the path evidence of the nodes that write in it (each one's grant on A and its node
 // thing's record), and A's public key record: A's current key commits, which no grant
 // writes (spec/crypto.md §4 Box records: a rotation's alone). So one writer's unit is flat in A's

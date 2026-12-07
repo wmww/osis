@@ -101,7 +101,7 @@ fn hand(lp: &mut LocalPeer, from: usize, to: usize, ids: &[CommitId]) {
 }
 
 // Finding 9 (spec/permissions.md §2 Grant writes: a removal applies only once the creations of
-// the entries it resets are held; §4 Evidence of a commit: a commit's evidence takes the writes on
+// the entries it resets are held; spec/validity.md §3 Evidence of a commit: a commit's evidence takes the writes on
 // each grant its grant writes set): X removes K and Q from A in one commit; K wrote D through [A]
 // before it (listed) and after it. Under D (its unit D alone) the evidence holds the removal and
 // both creations, X's grant to Q among them, on no path K's writes state. A reader given D's

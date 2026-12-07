@@ -358,7 +358,7 @@ fn rotation_due_now(tx: &mut Tx<'_>, who: &Tid, a: &Tid, mode: Due, kept: &BTree
         // it, and the rotators boxed at it judge it. A rotation due only for current epochs whose
         // secret this node lacks (so judged, or orphaned: no re-sealer) is made where its new
         // epoch reaches a rotator (`boxes_rotator`)
-        // a foreign epoch makes none of these due (spec/crypto.md §4 Holders, Foreign: it
+        // a foreign epoch makes none of these due (spec/validity.md §5.4 Foreign: it
         // rests on what this node's side does not apply; blocked by its own box, nobody here
         // encrypts under it): else each side of a fork on a holder rotates for the other's
         // epoch in turn, for good (ForkRot `FR_m_now`)

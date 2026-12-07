@@ -500,7 +500,7 @@ fn an_expired_link_is_finalized_by_its_sharer() {
 }
 
 /// The race flipped by the sharer's finalization (spec/links.md §1 Single use, Finalized;
-/// spec/permissions.md §5.1): node 0 has a sibling node 3, which holds the link and goes off. Node 2 redeems node 0's
+/// spec/validity.md §1): node 0 has a sibling node 3, which holds the link and goes off. Node 2 redeems node 0's
 /// single-use link first, cut off from node 0; node 1 later, its join reaching node 0. Node 0
 /// owes the finalization but waits for a complete pass of K's unit, which waits for node 3 (a peer
 /// whose record holds it) up to `PASS_WAIT_MS`. Meanwhile node 1, cut off from node 0, hears node
@@ -547,7 +547,7 @@ fn race_flipped() -> (World, ShareLink, osis_base::Tid, osis_base::Tid) {
     (w, link, a1, a2)
 }
 
-// spec/links.md §1 (Single use), §2 (First contact), spec/permissions.md §5.1, §3 (No secret taken back): the
+// spec/links.md §1 (Single use), §2 (First contact), spec/validity.md §1, spec/permissions.md §3 (No secret taken back): the
 // flipped race's winner, which dropped K's secrets and units as a void grant's holder, kept the
 // link's peers, so the finalization reaches it; it holds its grant, fetches what it dropped and
 // reads K again (`race_flipped`). The finalization lies under an epoch the winner takes only

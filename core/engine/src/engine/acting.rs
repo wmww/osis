@@ -1,6 +1,6 @@
 //! A node acting as a thing it administers, confined to that thing's roles (notes/client-port.md
 //! §3): receivers judge a commit by its signer node's roles (spec/permissions.md §1; of the
-//! thing its path acts on only that the node acts for it, §5.2), and this node's are usually wider than
+//! thing its path acts on only that the node acts for it, spec/validity.md §2), and this node's are usually wider than
 //! the thing's, so only this node can hold it to them. `Mutation::confine` asks for that check before a write;
 //! `readable_by`, `acting_role` and `revert_as` are the same rule for reads and reverts.
 

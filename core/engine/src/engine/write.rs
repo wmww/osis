@@ -243,7 +243,7 @@ impl Mutation {
     }
 }
 
-/// The role a write of `ak` needs (spec/permissions.md §1, §3, §5.2): admin for grants,
+/// The role a write of `ak` needs (spec/permissions.md §1, §3, spec/validity.md §2): admin for grants,
 /// `actor.0` and admin-only (`^`) aspects; write for rotations
 /// (`secrets.0`, `keys.0`) and other content.
 pub(crate) fn required_role(ak: &str) -> Role {
@@ -254,7 +254,7 @@ pub(crate) fn required_role(ak: &str) -> Role {
     }
 }
 
-/// The role a compaction snapshot of `ak` needs (spec/permissions.md §5.2): the strictest any
+/// The role a compaction snapshot of `ak` needs (spec/validity.md §2): the strictest any
 /// write it carries could need, so admin for `keys.0` and `secrets.0` (admin keysets,
 /// admin boxes and tombstones), else the aspect's role.
 pub(crate) fn snapshot_role(ak: &str) -> Role {

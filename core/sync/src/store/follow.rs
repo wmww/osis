@@ -251,7 +251,7 @@ pub(crate) fn pends(engine: &mut Engine, b: &BlobId, o: &Opened) -> bool {
 /// Commit `c`'s entry carrier goes when no entry in the store names a blob of it (spec/commits.md
 /// §4 Pending storage: kept only while something carries it; `Engine::release_entry`, whose
 /// other carriers, fires and reports, the engine follows itself), and so does a held commit
-/// giving nothing held, at a reader as at a store (spec/permissions.md §5.1 Sides: a node keeps
+/// giving nothing held, at a reader as at a store (spec/validity.md §5.2 Sides: a node keeps
 /// only what it judges valid on its own side).
 pub(crate) fn release(engine: &mut Engine, store: &Store, c: &CommitId) -> Result<()> {
     let pends = engine.pends(c);

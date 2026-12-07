@@ -65,7 +65,7 @@ fn signal_purge_and_expiry_per_write() {
     assert_eq!(fate(&h(7), 11), Fate::MayDrop(DropWhy::PastBound));
 }
 
-// spec/permissions.md §5.2, spec/history.md §2: validity decides which writes show; a kick hides its target's
+// spec/validity.md §2, spec/history.md §2: validity decides which writes show; a kick hides its target's
 // writes from then on and a re-grant shows them again, the reads unchanged
 #[test]
 fn signal_kick_rejudges_history() {

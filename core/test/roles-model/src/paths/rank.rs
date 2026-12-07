@@ -1,6 +1,6 @@
 //! Admin rank (notes/rank-design.md): every admin grant carries a rank (u32, 0 the most senior);
 //! a write touches a grant only where its author outranks the grant's holder or is it. The role
-//! timeline of spec/permissions.md §5.1 restricted to grant writes, with rank added and the trust
+//! timeline of spec/validity.md §1 restricted to grant writes, with rank added and the trust
 //! set gone; self-contained (it shares no code with the walk in `paths`).
 //!
 //! The world: thing T minted with S (record grant, admin rank 0) and thing G minted with A (admin
@@ -21,7 +21,7 @@
 //!   rank (a re-rank to a junior rank). It puts in question the earlier parts of other commits
 //!   resting on its hop whose need there the restored hop met and its value does not; its list's
 //!   unnamed ones drop with their commits; it is void where its drops take its own authority.
-//!   Passes, drops and verdicts as in §5.1. A part's need on its path's last hop is admin at the
+//!   Passes, drops and verdicts as in §1. A part's need on its path's last hop is admin at the
 //!   most junior rank still allowing it; a self-removal's, the value it lowered; one no pass has
 //!   applied yet, the hop as restored.
 //! - **Reach**: an author reaches the values one rank junior to its own and below. A lowering
@@ -467,7 +467,7 @@ pub fn judge(w: &[Commit], rules: &RankRules, held: &[usize]) -> Reading {
     walk_from(w, rules, held, BTreeSet::new())
 }
 
-/// Today's seeds of a trusted part (spec/permissions.md §5.1 Trust set): the parts of unlisted
+/// Today's seeds of a trusted part (spec/validity.md §5.1 Trust set): the parts of unlisted
 /// earlier commits resting on its hop, where its value is below admin (the least need); with
 /// rank, only of commits whose author its author outranked there (in `base`, the untrusted
 /// reading): a list voids only what its author could have touched.

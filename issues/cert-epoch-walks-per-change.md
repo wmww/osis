@@ -1,5 +1,5 @@
 # Evidence takes every write on a stated path's grants
-> Summary: A commit's evidence holds every grant write on its stated path's grants whatever its order or validity (spec/permissions.md §4 Evidence of a commit), so (1) a certificate blob whose certificate epoch its givers' evidence sets (spec/crypto.md §5) lets a removed holder open later grant writes on its remover's path, (2) a writer of H, where H holds only sync on X, shows H's readers X's grant to H by stating a path through it, and (3) `Engine::cert_epochs` recomputes every giver's evidence on each change: O(givers) walks a change, O(givers²) over a thing's life.
+> Summary: A commit's evidence holds every grant write on its stated path's grants whatever its order or validity (spec/validity.md §3 Evidence of a commit), so (1) a certificate blob whose certificate epoch its givers' evidence sets (spec/crypto.md §5) lets a removed holder open later grant writes on its remover's path, (2) a writer of H, where H holds only sync on X, shows H's readers X's grant to H by stating a path through it, and (3) `Engine::cert_epochs` recomputes every giver's evidence on each change: O(givers) walks a change, O(givers²) over a thing's life.
 > Priority: normal
 > Tags: engine, sync, perm, security, performance
 

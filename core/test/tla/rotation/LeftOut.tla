@@ -36,7 +36,7 @@
 \* recorded), "nofact" (as names, no record), "nodue" (as names, no rotation
 \* of M for a counting record).
 \* Keep: "named" (the rule: a void cause is kept while a held epoch's record
-\* names it, spec/permissions.md \S 5.1 What a node keeps), "valid" (the
+\* names it, spec/validity.md \S 4 What a node keeps), "valid" (the
 \* negative control: a void cause gives nothing and is let go, so an epoch
 \* naming it waits for good: Taken fails).
 EXTENDS Naturals, FiniteSets, Sequences

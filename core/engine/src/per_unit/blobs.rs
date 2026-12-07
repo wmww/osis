@@ -883,7 +883,7 @@ impl Engine {
     }
 
     /// Per certificate of `g`'s units that the evidence of a held commit giving sync epochs of
-    /// `g`'s independent holds (spec/permissions.md §4 Evidence of a commit), the least epoch such a commit is wrapped under (`giving_wrap_epoch`): its certificate epoch
+    /// `g`'s independent holds (spec/validity.md §3 Evidence of a commit), the least epoch such a commit is wrapped under (`giving_wrap_epoch`): its certificate epoch
     /// (spec/crypto.md §5 Who wraps under what). Kept while nothing it read moved (`memo`): each
     /// such commit's evidence is walked once per change, never per blob sealed. The kept evidence
     /// is followed first: the memo's reads are its rows, which move only as it follows.

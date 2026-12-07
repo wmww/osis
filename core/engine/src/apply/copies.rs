@@ -1,4 +1,4 @@
-//! Which delta carries a dot (spec/permissions.md §5.2), and whether a snapshot is valid: a valid
+//! Which delta carries a dot (spec/validity.md §2), and whether a snapshot is valid: a valid
 //! snapshot's writes join like any write (spec/crdt.md §4.1 copy order) and are never compared
 //! with their own delta's.
 
@@ -7,7 +7,7 @@ use osis_base::{Ak, CommitId, Tid};
 use osis_commit::Form;
 use osis_crdt::Dot;
 
-/// Whether some held commit carrying dot `d` on `(tid, ak)` (spec/permissions.md §5.2) has its
+/// Whether some held commit carrying dot `d` on `(tid, ak)` (spec/validity.md §2) has its
 /// delta of that aspect as `f` judges it: the session-form commit whose range holds it; for
 /// `Commit(c)`, `c` itself as a commit-form commit with the aspect.
 pub(crate) fn any_delta(core: &Core, tid: &Tid, ak: &Ak, d: &Dot, f: &dyn Fn(&CommitId, &Meta, usize) -> bool) -> bool {

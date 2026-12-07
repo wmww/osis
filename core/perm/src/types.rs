@@ -1,4 +1,4 @@
-//! Abstract grant-write records the node hands perm (spec/permissions.md §5.1; core types of
+//! Abstract grant-write records the node hands perm (spec/validity.md §1; core types of
 //! spec/data-model.md §9). The node adapts commit headers and deltas into these; perm parses no
 //! bytes. Every record is untrusted: perm never panics on one.
 
@@ -6,7 +6,7 @@ use osis_base::{CommitId, Holder, Role, SignKey, Tid, Ts, Time};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-/// Position in the joint order (spec/permissions.md §5.1 step 1): (`ts`, author node, commit
+/// Position in the joint order (spec/validity.md §1.2 step 1): (`ts`, author node, commit
 /// ID): the write's key.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct Point {
@@ -39,7 +39,7 @@ impl Grant {
     pub fn kept_end() -> Grant {
         Grant { until: Some(osis_base::Time(0)), ..Grant::new(osis_base::Role::Read) }
     }
-    /// Whether this value lets its holder grant what it gives (spec/permissions.md §5.1): it gives
+    /// Whether this value lets its holder grant what it gives (spec/validity.md §1): it gives
     /// admin or carries the may-grant flag.
     pub fn lets_grant(&self) -> bool {
         self.role == osis_base::Role::Admin || self.may_grant
@@ -85,7 +85,7 @@ pub fn lowers(new: Option<&Grant>, old: Option<&Grant>) -> bool {
     }
 }
 
-/// What a lowerer had received (spec/permissions.md §5.1; spec/data-model.md §9 `frontier`):
+/// What a lowerer had received (spec/validity.md §1; spec/data-model.md §9 `frontier`):
 /// commit IDs of the commits resting on the lowered hop that the lowerer received,
 /// ascending and distinct (shared with the header that carried them: 32 B an ID).
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
@@ -142,7 +142,7 @@ pub struct RoleCommit {
     /// `Path`).
     pub listed: Vec<Tid>,
     pub direct: osis_base::format::PathMarks,
-    /// Its frontier (an explicit lowering's list, spec/permissions.md §5.1), resolved from its
+    /// Its frontier (an explicit lowering's list, spec/validity.md §1), resolved from its
     /// link if large.
     pub frontier: Option<Arc<Frontier>>,
     pub ops: Vec<GrantOp>,

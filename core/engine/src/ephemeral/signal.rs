@@ -141,7 +141,7 @@ impl Engine {
                 osis_commit::Decoded::Delta(_) => return Err(Error::BadInput("relay-only commit with a writer delta")),
             }
         }
-        // judged as its author's write at its `ts` (spec/permissions.md §5.2), on an ephemeral signal
+        // judged as its author's write at its `ts` (spec/validity.md §2), on an ephemeral signal
         // key
         let mut signals = Vec::new();
         for (ai, s) in &decoded {

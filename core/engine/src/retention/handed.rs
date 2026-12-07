@@ -1,4 +1,4 @@
-//! A forgotten coverer's covers (spec/permissions.md §5.2: a forgotten coverer carries a body as
+//! A forgotten coverer's covers (spec/validity.md §2: a forgotten coverer carries a body as
 //! the covers it dropped under do). A coverer forgotten while a held part's `Dropped::covered_by`
 //! names it keeps, per aspect, the covers its own part dropped under (`Indexes::handed`), so the
 //! chain of covers (`retention::coverers`) runs past it as it did while it was known; nothing

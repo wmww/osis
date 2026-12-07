@@ -401,7 +401,7 @@ fn cut_by_a_second_part() -> (World, Id, Id) {
     (w, r, zc)
 }
 
-/// spec/permissions.md §5.2 Addenda: an addendum is keyed by its removal's commit ID.
+/// spec/validity.md §2.3 Addenda: an addendum is keyed by its removal's commit ID.
 #[test]
 fn an_addendum_answers_every_cut_its_removals_commit_makes() {
     let (w, _, zc) = cut_by_a_second_part();
@@ -781,7 +781,7 @@ fn a_self_removal_raises_nothing() {
 
 /// The thief backdates its own leave before the removal: the removal still audits against the
 /// grant as restored (admin), so X's backdated writes before the leave fall unless listed
-/// (spec/permissions.md §5.1, Grant as restored).
+/// (spec/validity.md §1.1, Grant as restored).
 #[test]
 fn a_backdated_leave_shields_nothing_from_the_removal() {
     let (mut w, ..) = paired();
@@ -1631,7 +1631,7 @@ fn a_removal_of_two_hops_holds_against_a_lowering_above_its_signer() {
 /// T1), backdates through A2 a removal of A from T1 (`xa`) before its own removal of A2 from T1
 /// through A (`xr`, which H's removal of X lists). A node trusting nothing: `xa` applies, so `xr`
 /// and B's removal of A2 find no path. Trusted, B's removal drops `xa` by its seeds, `xr`
-/// applies, and B's removal is a no-op (A2 is off T1 already): read as spec/permissions.md §5.1 Dispute
+/// applies, and B's removal is a no-op (A2 is off T1 already): read as spec/validity.md §5.3 Dispute
 /// words it (the trusted write must lower its grant) it raises no dispute, and the node reads A
 /// off T1 silently. As a write that applies once trusted, it is shown.
 #[test]
@@ -2113,7 +2113,7 @@ fn a_removed_signers_backdated_purge_takes_nothing() {
 
 // ---- Covers (spec/history.md §5 Covered; notes/accounts.md; Cutoff and Carrying) ----
 
-/// The accepted window (spec/permissions.md §5.2 Copies, §5.3; notes/accounts.md
+/// The accepted window (spec/validity.md §2.6 Copies, §1.8; notes/accounts.md
 /// §1 Cutoff and Carrying, §2 step 2): the thief X, removed by H, withholds H's removal from K
 /// (serving K alone; the story's move 41, set by hand: the model's evidence closure is complete)
 /// and writes T1 after it; K, an honest writer of T1 that does not yet hold the removal, compacts
@@ -2716,7 +2716,7 @@ fn a_removed_far_ancestors_backdated_marked_writes_fall() {
     }
 }
 
-/// The mark meets the other rules (spec/permissions.md §1 Path, Direct mark; §5.1):
+/// The mark meets the other rules (spec/permissions.md §1 Path, Direct mark; spec/validity.md §1):
 /// T1 minted with admin A, A with admin H. H grants itself, B and N5 admin on T1 (direct grants through [A]), then
 /// detaches T1 (A's record grant removed, listing those grants). Along its marked direct hop H
 /// grants X write and writes content; X writes. B removes H listing H's content: H's grant of X

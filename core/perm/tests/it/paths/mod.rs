@@ -1,11 +1,11 @@
 //! The walk along stated paths against its oracle, core/test/roles-model `paths` under
 //! `Rules::purging` (purge rights by class, copies, own covers;
 //! A1 steps 3 and 4: notes/perm-paths.md; spec/permissions.md §1, §2,
-//! §5.1, §5.2, spec/history.md §2). For each node's view of a world (what it holds, the frontier leaves it sees,
+//! spec/validity.md §1, §2, spec/history.md §2). For each node's view of a world (what it holds, the frontier leaves it sees,
 //! its trust set) both read: every grant-class part's status, every grant's history, the final
 //! roles and may-grants, the trusted writes left void, every delta's validity, the copies valid
 //! snapshots show, the purged deltas and copies, what a request could hold, and the dispute set.
-//! spec/permissions.md §5.1, §5.2.
+//! spec/validity.md §1, §2.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod close;
@@ -440,7 +440,7 @@ fn story_run(start: u64, n: u64, disputes: bool) -> Vec<String> {
     fails
 }
 
-// spec/permissions.md §5.1: the walk reads small worlds of admins, of may-grant grants and of a detached
+// spec/validity.md §1: the walk reads small worlds of admins, of may-grant grants and of a detached
 // thing written by marked direct hops as the model does, at every honesty, disputes included.
 #[test]
 #[ignore = "property"]
@@ -449,7 +449,7 @@ fn paths_tiny_agree_plain() {
     assert!(f.is_empty(), "{}", f.join("\n"));
 }
 
-// spec/permissions.md §5.1: the walk reads the stolen-node story's worlds at every node as the
+// spec/validity.md §1: the walk reads the stolen-node story's worlds at every node as the
 // model does (disputes in a few).
 #[test]
 #[ignore = "property"]
@@ -460,7 +460,7 @@ fn paths_story_agree_plain() {
     assert!(f.is_empty(), "{}", f.join("\n"));
 }
 
-// spec/permissions.md §5.1: as above, a sample of tiny worlds (a property).
+// spec/validity.md §1: as above, a sample of tiny worlds (a property).
 #[test]
 #[ignore = "property"]
 fn paths_tiny_agree_large() {
@@ -468,7 +468,7 @@ fn paths_tiny_agree_large() {
     assert!(f.is_empty(), "{}", f.join("\n"));
 }
 
-// spec/permissions.md §5.1: as above, a sample of story worlds at every node (a property).
+// spec/validity.md §1: as above, a sample of story worlds at every node (a property).
 #[test]
 #[ignore = "property"]
 fn paths_story_agree_large() {

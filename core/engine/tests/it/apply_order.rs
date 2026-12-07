@@ -1,4 +1,4 @@
-//! Validity is a function of the held set (spec/permissions.md §5, §5.2; spec/overview.md
+//! Validity is a function of the held set (spec/validity.md §1, §2; spec/overview.md
 //! Determinism): random writes by a writer and lowerings of it, with frontiers before,
 //! inside and after its writes (backdated ones included), delivered in every arrival order to
 //! fresh nodes, give one verdict per delta and one read.
@@ -212,7 +212,7 @@ fn sample(shape: Shape) -> usize {
     each_order(fresh, &rest, &mut Vec::new(), &mut |order, p| assert_eq!(seen(p, &ids, &things), want, "arrival order {order:?}"))
 }
 
-// spec/permissions.md §5 (validity is a deterministic function of the commits a node holds), §5.2 (names its commit, whatever their order), spec/crdt.md §4.6:
+// spec/commits.md §4 (Order independence), spec/validity.md §2.1 (whatever their order), spec/crdt.md §4.6:
 // frontiers before (backdated), inside and after the writer's writes; children of the lowered
 // actor created in one commit, a grandchild in a later commit or in theirs (its admin minted an
 // actor in a commit of its own, so one more commit and five times the orders); a lowering by an admin other than the

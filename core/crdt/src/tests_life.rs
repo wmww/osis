@@ -771,7 +771,7 @@ fn kmap(v: Value) -> Value {
     Value::Map([(s("k"), v)].into_iter().collect())
 }
 
-/// spec/permissions.md §5.2 (a delta's writes count while it is valid; copies), spec/crdt.md §5.6:
+/// spec/validity.md §4 (a delta's writes count while it is valid; copies), spec/crdt.md §5.6:
 /// a snapshot carrying an entry another node created, holding only a held delta's write inside
 /// it, stripped of that delta's copies keeps the creation, so its join gives the entry its
 /// creation stamp whether the delta joined before or after (it once pruned the entry with the

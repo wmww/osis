@@ -11,7 +11,7 @@
 //! from then on is under an epoch W opens, whatever W writes with what it holds (a rotation of
 //! X1 past the knowing keyset, a box at a keyset nobody holds, a backdated rotation of G).
 //! It holds because A holds the removal with the keyset, so every commit of W on X1 or G that
-//! the removal's frontier does not list is invalid at A (spec/permissions.md §5.2), backdated
+//! the removal's frontier does not list is invalid at A (spec/validity.md §2), backdated
 //! ones too.
 
 #![allow(clippy::unwrap_used)]
@@ -470,7 +470,7 @@ fn route_shape() -> (LocalPeer, Tid, Tid, Tid) {
 }
 
 // spec/permissions.md §2 Finalize (a removal nobody stamps cuts off nothing by itself),
-// spec/permissions.md §5.1: f removes its own route S
+// spec/validity.md §1: f removes its own route S
 // from M in a commit that also rotates M leaving S out. The rotation is valid
 // (f held write on M just before it), so f keeps the epoch it made; a1, holding M's keysets as
 // certificates only, seals M at f's keyset. Once m1, who knows S left, rotates M (listing f's

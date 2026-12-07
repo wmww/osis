@@ -1275,7 +1275,7 @@ fn store_pending(tx: &mut Tx<'_>, id: &CommitId, kind: PendingKind, signed: Opti
     Ok(copy)
 }
 
-/// When commit `id` was received (spec/permissions.md §5.1 Received: its header decrypted and
+/// When commit `id` was received (spec/validity.md §1.7 Received: its header decrypted and
 /// its signature verified, whether or not its deltas are held, applied or stored): at its first
 /// arrival, kept with its applied copy (`Meta::received`) or its pending one, else now.
 fn first_received(tx: &mut Tx<'_>, id: &CommitId) -> Result<Time> {
@@ -1685,7 +1685,7 @@ impl Engine {
     }
 
     /// `f` of this node's state with `records` and `copies` taken in as any receipt takes them in
-    /// (verified, applied, the sides their receipt records, spec/permissions.md §5.1 Held first),
+    /// (verified, applied, the sides their receipt records, spec/validity.md §5.2 Held first),
     /// all of it undone after: a trial, for one judgement alone (spec/sync-opens.md §2). A copy
     /// that is bad input or does not apply is as if not received. Invariant: nothing of the
     /// trial stays (the transaction rolls back), so a peer's copies change nothing this node holds.
@@ -1966,7 +1966,7 @@ impl Engine {
     /// (`Meta::gives`, `Core::judge_gives`: not kept)
     /// goes as never received, fetched again where present once needed, so what one peer brings
     /// of it is bounded by that peer's budget alone, at a reader as at a store
-    /// (spec/permissions.md §5.1 What a node keeps). Whether it went.
+    /// (spec/validity.md §4 What a node keeps). Whether it went.
     pub fn release_entry(&mut self, id: &CommitId) -> Result<bool> {
         if !self.core.ix.pending.contains_key(id) {
             let me = self.core.tid();
@@ -2819,7 +2819,7 @@ mod tests {
     use osis_schema::Codec;
     use osis_schema::core_types as ct;
 
-    // spec/permissions.md §5.1; spec/commits.md §2: the role content rules bind writers
+    // spec/validity.md §1; spec/commits.md §2: the role content rules bind writers
     // only; a received commit breaking them is applied and judged by perm per grant write, so
     // delivery order cannot change the held set.
     #[test]
@@ -2854,7 +2854,7 @@ mod tests {
         assert_eq!(lp.peers[1].engine.roster(&t), lp.peers[0].engine.roster(&t));
     }
 
-    // spec/permissions.md §1 (record grant), §5: a writer of X mints A, B and C with admin X in one
+    // spec/permissions.md §1 (record grant), spec/validity.md §1: a writer of X mints A, B and C with admin X in one
     // commit; the commit is valid wherever applied. It gets no admin on them by doing so, and with
     // a mint admin it may not write the same minting fails the local check.
     #[test]

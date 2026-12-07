@@ -20,7 +20,7 @@
 //! - **The required set** of unit S over a held set H (`World::req`): the evidence closure
 //!   (`paths::evidence`: every held grant write on a seed's key hop, on a grant of its path and on
 //!   each grant its commit's grant writes on its thing set, closed under the same for what it adds:
-//!   spec/permissions.md §4 Evidence of a commit) of the seeds: the bodies, and the chain stubs'
+//!   spec/validity.md §3 Evidence of a commit) of the seeds: the bodies, and the chain stubs'
 //!   role entries (spec/sync-set.md §2 Stubs: every holder on a chain by which S's keys open
 //!   a thing of S's unit is a stub in it): each grant write on a grant of such a chain, a path of
 //!   read grants from S's thing to a thing of the unit (a held write giving read that the node
@@ -109,7 +109,7 @@ pub struct Rule {
     /// False: the control (bodies alone).
     pub chain_stubs: bool,
     /// A grant write in the closure brings every held grant write on each grant its commit's grant
-    /// writes on its thing set (spec/permissions.md §4 Evidence of a commit; finding 9: a commit's
+    /// writes on its thing set (spec/validity.md §3 Evidence of a commit; finding 9: a commit's
     /// grant writes apply together, and a removal waits for the creations its resets name). False:
     /// the control (its commit's other parts on the thing alone).
     pub commit_grants: bool,

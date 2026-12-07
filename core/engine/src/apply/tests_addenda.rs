@@ -1,4 +1,4 @@
-//! Addenda (spec/permissions.md §5.2, Addenda): writers vouch for a removed holder's edits the remover never received.
+//! Addenda (spec/validity.md §2.3, Addenda): writers vouch for a removed holder's edits the remover never received.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use crate::flows::Lowering;
@@ -111,7 +111,7 @@ fn addenda(lp: &LocalPeer, peer: usize, t: Tid) -> Vec<(Tid, CommitId)> {
     core.ix.addenda.keys().filter(|(th, _)| *th == t).map(|(_, c)| (core.ix.commits.get(c).unwrap().view.signer, *c)).collect()
 }
 
-// spec/permissions.md §5.2 (Addenda), §5.3: Alice removes Bob without having received his edit.
+// spec/validity.md §2.3 (Addenda), §1.8: Alice removes Bob without having received his edit.
 // Received before the removal by a writer (Carol), the edit stays everywhere: her addendum lists
 // it. Received by a reader (Eve) alone it is undone everywhere: readers vouch for nothing.
 #[test]
@@ -134,7 +134,7 @@ fn unsynced_removal_witnessed_by_a_writer() {
     }
 }
 
-// spec/permissions.md §5.2 (addenda; writing; that it received in r's window): an edit a writer
+// spec/validity.md §2.4 (addenda; writing; received in R's window): an edit a writer
 // received only after the removal's `ts` is not vouched for; nor one received after the removal
 // itself, though before its `ts` (Alice's clock runs ahead, so the removal reaches Carol early).
 #[test]
@@ -167,7 +167,7 @@ fn received_after_the_removal_is_not_vouched_for() {
     }
 }
 
-// spec/permissions.md §5.2 (addenda; itself vouched for by other addenda or not): Carol vouched for Bob's edit; Alice then removes Carol without having received
+// spec/validity.md §2.3 (addenda; vouched for by other addenda or not): Carol vouched for Bob's edit; Alice then removes Carol without having received
 // Carol's addendum, so it falls and the edit with it; Dave, a writer who received Carol's addendum
 // before her removal, vouches for the addendum in turn, and the edit is back everywhere.
 #[test]
@@ -193,7 +193,7 @@ fn a_fallen_addendum_is_vouched_for_in_turn() {
     }
 }
 
-// spec/permissions.md §5.2 (addenda; gives write just before a's key): a reader's addendum vouches for nothing, however it
+// spec/validity.md §2.3 (addenda; gives write just before a's key): a reader's addendum vouches for nothing, however it
 // got written.
 #[test]
 fn a_readers_addendum_counts_for_nothing() {
@@ -217,7 +217,7 @@ fn a_readers_addendum_counts_for_nothing() {
     }
 }
 
-// spec/permissions.md §5.1 (frontier; which its own addenda list instead), §5.2 (Addenda): the remover's frontier
+// spec/validity.md §1.7 (frontier; which its own addenda list instead), §2.3 (Addenda): the remover's frontier
 // lists what fits its list bound; the rest it lists in its own addenda, so a kick keeps every
 // edit it received whatever their number.
 #[test]
@@ -241,7 +241,7 @@ fn a_long_frontier_overflows_into_the_removers_addenda() {
     }
 }
 
-// spec/permissions.md §5.2 (re-grant): an edit no writer saw is undone at every node that
+// spec/validity.md §2.5 (re-grant): an edit no writer saw is undone at every node that
 // applied the removal; a re-grant makes it valid again everywhere, from the bodies kept.
 #[test]
 fn regrant_restores_what_no_writer_saw() {
@@ -329,7 +329,7 @@ fn build_holder() -> (LocalPeer, Tid, Tid, CommitId, CommitId) {
     (lp, n, holder, r, e)
 }
 
-// spec/permissions.md §5.2 (Addenda): a lying writer of N (Mallory, received Bob's write after
+// spec/validity.md §2.3 (Addenda): a lying writer of N (Mallory, received Bob's write after
 // the removal) vouches for it against the removal, which cuts the hop T to N of the path Bob's
 // write states: the write counts. A writer can always vouch for the removed side's earlier
 // writes on a thing it writes, attributed to it: receipt time is unprovable, and it could write
@@ -348,7 +348,7 @@ fn lying_writer_vouches_for_a_removed_holders_write() {
     }
 }
 
-// spec/permissions.md §5.2 (Addenda): every entry an addenda delta creates is an addendum: Mallory's
+// spec/validity.md §2.3 (Addenda): every entry an addenda delta creates is an addendum: Mallory's
 // one delta keys entries by two commits that are no removal around R's, each listing Bob's write;
 // R's entry vouches for it, wherever it falls among them.
 #[test]
@@ -364,9 +364,9 @@ fn every_entry_of_an_addenda_delta_vouches() {
     }
 }
 
-// spec/permissions.md §5.2 (Addenda): a removed writer's compaction snapshot is no plain content
+// spec/validity.md §2.3 (Addenda): a removed writer's compaction snapshot is no plain content
 // commit: no addendum lists it, and it falls with the removal while its delta, vouched for,
-// stays (what it covered is fetched again, spec/permissions.md §5.2 Compaction snapshot).
+// stays (what it covered is fetched again, spec/validity.md §2.6 Compaction snapshot).
 #[test]
 fn a_removed_writers_snapshot_is_not_vouched_for() {
     let (mut lp, t) = world(3, &[Role::Write, Role::Write]);
@@ -384,7 +384,7 @@ fn a_removed_writers_snapshot_is_not_vouched_for() {
     }
 }
 
-// spec/permissions.md §5.2 (Addenda): an addendum is the entry its own delta creates. Dave holds
+// spec/validity.md §2.3 (Addenda): an addendum is the entry its own delta creates. Dave holds
 // Carol's answer to the removal (an entry at the same key) when he answers: his addendum is a new
 // entry beside hers, counts, and is written once, however many transactions follow.
 #[test]
@@ -415,10 +415,10 @@ fn a_second_writer_answers_beside_the_first_once() {
     }
 }
 
-// spec/permissions.md §5.2 (Addenda): an addendum without its body is still its writer's write,
+// spec/validity.md §2.3 (Addenda): an addendum without its body is still its writer's write,
 // listing nothing. Carol answers Alice's removal of Bob with an addendum; Alice, not holding it,
 // removes Carol; Dave receives the addendum then, invalid, and drops its body. Alice re-grants
-// Carol (§5.2 Re-grant: a later removal listing it would answer that cut alone, the first still
+// Carol (§2.5 Re-grant: a later removal listing it would answer that cut alone, the first still
 // refusing it): at Dave it turns valid with its body gone, and reopened and rebuilt indexes judge
 // it alike. Its body, fetched again, then
 // lists Bob's edit, which turns valid.
@@ -461,7 +461,7 @@ fn a_bodiless_addendum_is_judged_by_its_header() {
 }
 
 // spec/history.md §12 (Forgetting: every part covered or dropped as invalid),
-// spec/permissions.md §5.2 (Addenda): an addendum dropped while invalid lists nothing and judges
+// spec/validity.md §2.3 (Addenda): an addendum dropped while invalid lists nothing and judges
 // nothing, kept or forgotten.
 #[test]
 fn an_invalid_addendum_is_forgettable() {
@@ -548,7 +548,7 @@ struct BobWrite {
     to_carol: bool,
 }
 
-// spec/overview.md Convergence, spec/permissions.md §5.2 (Position; Addenda; re-grant): Alice
+// spec/overview.md Convergence, spec/validity.md §2.1 (Position), §2.3 (Addenda), §2.5 (re-grant): Alice
 // removes Bob while his writes reach her, Carol (a writer) or neither, his last one stamped before
 // the removal, in its very `ts` (the HLC tie) or after it, the three roles on random peers so
 // either tid order; maybe a re-grant after. Every peer holding t (Bob only if re-granted), a
@@ -696,7 +696,7 @@ fn removed_writers_writes(seed: u64) -> (usize, bool) {
     (tie, regrant)
 }
 
-// spec/overview.md Convergence, spec/permissions.md §5.2 (Position; Addenda: compaction
+// spec/overview.md Convergence, spec/validity.md §2.1 (Position), §2.3 (Addenda), §2.6 (compaction
 // snapshot): Bob writes in the very `ts` of his removal, Alice not having it. Carol received it
 // first and compacts the register over it, or Bob compacts in that `ts` himself (a snapshot, no
 // plain content: no addendum lists it). Every peer, a restarted one and fresh nodes handed every
@@ -774,7 +774,7 @@ fn a_compaction_around_a_write_at_its_removals_ts_reads_alike() {
     }
 }
 
-// spec/permissions.md §5.2 (Position; re-grant: security): Alice grants Bob write, and a write of
+// spec/validity.md §2.1 (Position), §2.5 (re-grant: security): Alice grants Bob write, and a write of
 // Bob's (forged: he did not hold write yet) carries the grant's very `ts`. Ordered before the
 // grant whatever the tids, it is invalid at both though Bob holds write for good; his next
 // write, after the grant, stands.
@@ -819,7 +819,7 @@ fn a_write_at_its_authors_grants_ts_is_before_the_grant() {
     }
 }
 
-// spec/permissions.md §5.2 (Position: addenda rules 1 and 5): Carol answers Bob's removal, and in
+// spec/validity.md §2.1 (Position: addenda rules 1 and 5): Carol answers Bob's removal, and in
 // that very `ts` Alice, not having her addendum, removes Carol too. Carol held write at the start
 // of her addendum's `ts`, and Dave, who received it in time, vouches for it: it counts, and Bob's
 // edit with it, at every peer whatever the tids.
@@ -864,8 +864,8 @@ fn an_addendum_at_its_authors_removals_ts_counts_when_vouched_for() {
     }
 }
 
-// spec/history.md §5 (Covered: by a valid snapshot the node holds), §12 (Forgetting), spec/permissions.md
-// §5.2: a snapshot its writer made after a removal it had not received is invalid where the
+// spec/history.md §5 (Covered: by a valid snapshot the node holds), §12 (Forgetting), spec/validity.md
+// §2: a snapshot its writer made after a removal it had not received is invalid where the
 // removal is held, so it drops nothing there and nothing becomes forgettable; a remaining
 // writer's snapshot of the same state does drop the body.
 #[test]
@@ -911,7 +911,7 @@ fn forget_under_own_snapshot(lp: &mut LocalPeer, p: usize, author: usize, t: Tid
     s
 }
 
-// spec/permissions.md §5.1 (Own cover): a remover lists by ID every commit of the removed writer
+// spec/validity.md §1.7 (Own cover): a remover lists by ID every commit of the removed writer
 // it still holds, kept history or not, and writes no own cover for them: the common case costs
 // IDs only.
 #[test]
@@ -935,7 +935,7 @@ fn removal_lists_what_it_holds() {
     }
 }
 
-// spec/permissions.md §5.1 (Own cover), §5.2 (Copies): the issue's minimal case. Alice holds
+// spec/validity.md §1.7 (Own cover), §2.6 (Copies): the issue's minimal case. Alice holds
 // Bob's edit only under Dave's snapshot (every holder dropped its body as covered, Alice forgot
 // it); Carol removed Dave earlier without that snapshot, so it falls once her removal arrives.
 // Alice's removal of Bob cannot list the forgotten edit; it names her own fresh snapshot, which
@@ -972,7 +972,7 @@ fn own_cover_outlives_another_writers_falling_cover() {
     }
 }
 
-// spec/permissions.md §5.1 (Own cover): the remover's own cover stands while its removal applies.
+// spec/validity.md §1.7 (Own cover): the remover's own cover stands while its removal applies.
 // Alice forgot Bob's edit under her own earlier snapshot, which nobody else received. Carol
 // receives Alice's removal of Bob but not the own cover it names, and removes Alice: her frontier
 // lists the removal (it applies) and neither snapshot. The own cover counts all the same as the
@@ -999,7 +999,7 @@ fn own_cover_stands_with_its_removal() {
     }
 }
 
-// spec/permissions.md §5.1 (Own cover), spec/history.md §5 (Covered): a removal voided later
+// spec/validity.md §1.7 (Own cover), spec/history.md §5 (Covered): a removal voided later
 // leaves every other holder as it was. Alice forgot Bob's edit under her own snapshot, so her
 // removal of Bob names her own cover of it; Dave holds the edit and receives both. He keeps its
 // body under that cover (only its writer drops under it) and his addendum lists it all the same.
@@ -1041,7 +1041,7 @@ fn a_voided_removal_leaves_holders_as_they_were() {
     }
 }
 
-// spec/history.md §4 (Keep bounds), §14, spec/permissions.md §5.1 (Own cover): undo across a
+// spec/history.md §4 (Keep bounds), §14, spec/validity.md §1.7 (Own cover): undo across a
 // removal on kept history. Held: Alice's removal of Bob lists his kept edit by ID and writes no own
 // cover; her later undo of her own write over it brings it back everywhere. Forgotten before the
 // thing kept history: her removal names her own cover of the aspect, which drops no kept body
@@ -1093,7 +1093,7 @@ fn new_bytes(lp: &mut LocalPeer, peer: usize, c: &CommitId, known: &std::collect
     (pk.bytes.len(), fresh.len(), fresh.iter().map(|(_, b)| b.len()).sum())
 }
 
-// spec/permissions.md §5.1 (Own cover): what a removal costs, counted. Bodies held: one 32 B ID per
+// spec/validity.md §1.7 (Own cover): what a removal costs, counted. Bodies held: one 32 B ID per
 // commit and no snapshot. Forgotten (the remover compacted and forgot them): one own cover per
 // aspect. A chunked large value's own cover links the value's pieces, which every holder already
 // has, so it adds its commit and no piece, however large the value.
@@ -1157,7 +1157,7 @@ fn own_cover_cost_counts() {
     }
 }
 
-// spec/permissions.md §5.1 (Own cover), spec/history.md §5 (Covered), §4 (Purge on replace): only its
+// spec/validity.md §1.7 (Own cover), spec/history.md §5 (Covered), §4 (Purge on replace): only its
 // writer drops under an own cover, on a purge-on-replace aspect too. Dave covers Bob's edit with
 // his own snapshot and drops its body; Alice forgets the edit under Dave's snapshot, so her
 // removal of Bob names her own cover. Dave keeps his snapshot under it, whether it arrives before
@@ -1213,7 +1213,7 @@ fn purge_on_replace_keeps_what_an_own_cover_covers() {
     }
 }
 
-// spec/permissions.md §5.2 (addenda; writing; when it first holds the role after): Carol, a
+// spec/validity.md §2.4 (addenda; writing; holding the role again): Carol, a
 // reader, received Bob's edit before Alice removed Bob without it; Alice then grants Carol write.
 // Carol writes her addendum then, by the state rule (answering once, as Carol applied the removal
 // without the role, loses the edit), and the edit stands at every node.
@@ -1248,7 +1248,7 @@ fn lower_to(lp: &mut LocalPeer, t: Tid, to: Option<Role>) -> CommitId {
     id
 }
 
-// spec/permissions.md §5.2 (addenda; gives write just before a's key, and admin where the
+// spec/validity.md §2.3 (addenda; gives write just before a's key, and admin where the
 // delta needs admin): Bob, an admin, writes admin-only content; Alice removes him, or lowers him
 // to write, without it. Carol, an admin who received it, writes her addendum by the state rule
 // and it keeps Bob's write at every node; Dave, a writer who received it too, owes none.
@@ -1273,7 +1273,7 @@ fn admin_only_content_is_kept_by_an_admin_witness() {
     }
 }
 
-// spec/permissions.md §5.2 (addenda; gives write just before a's key, and admin where the
+// spec/validity.md §2.3 (addenda; gives write just before a's key, and admin where the
 // delta needs admin): as above, but only Dave, a writer, received Bob's admin-only write; his
 // addendum listing it (written by hand: the state rule writes none) keeps nothing.
 #[test]
@@ -1299,7 +1299,7 @@ fn admin_only_content_is_not_kept_by_a_writers_addendum() {
     }
 }
 
-// spec/permissions.md §5.2 (addenda; writing), notes/addenda.md (writing on applying R): Bob
+// spec/validity.md §2.4 (addenda; writing), notes/addenda.md (writing on applying R): Bob
 // mints t2 with admin t and writes on it; Carol receives the edit before t2's creation, so it waits
 // there for the record, and Alice removes Bob from t (and so t2) without it. Carol judged the
 // removal with no candidate; once the creation arrives the edit applies, received before the
@@ -1331,7 +1331,7 @@ fn an_edit_received_in_time_that_applies_late_is_vouched_for() {
     assert_eq!(addenda(&lp, 2, t2).iter().filter(|(a, _)| *a == carol).count(), 1, "Carol vouches once it applies");
 }
 
-// spec/permissions.md §5.2 (addenda; writing): Bob's edit, stamped past Carol's clock by more than
+// spec/validity.md §2.4 (addenda; writing): Bob's edit, stamped past Carol's clock by more than
 // MAX_DRIFT, waits at Carol, as does Alice's removal of Bob stamped after it. Once Carol's clock
 // catches up both apply in one round, the edit as plain content moving nothing else. Received
 // before the removal, it is a candidate there and then: Carol vouches for it and it stands.
@@ -1361,7 +1361,7 @@ fn an_edit_applying_in_its_removals_round_is_vouched_for() {
     }
 }
 
-// spec/permissions.md §5.2 (addenda; writing), spec/sync-set.md §2 Writing: Bob mints t2 with admin t,
+// spec/validity.md §2.4 (addenda; writing), spec/sync-set.md §2 Writing: Bob mints t2 with admin t,
 // held by a strong on t in a commit of his own, and writes on t2; Carol receives both, Alice
 // removes Bob from t (and so t2) without them. Applying the removal, Carol drops the strong, so t2
 // is outside her node closure and the addendum owed there waits; her addendum on t makes the
@@ -1387,7 +1387,7 @@ fn a_thing_an_addendum_brings_into_the_closure_gets_its_addendum_then() {
     }
 }
 
-// spec/permissions.md §5.2 (addenda; writing): what is owed is re-derived. Carol holds the
+// spec/validity.md §2.4 (addenda; writing): what is owed is re-derived. Carol holds the
 // removal and Bob's edit but writes nothing (writing off); after a restart, her next transaction
 // writes the addendum she owes, and the edit stands at every node.
 #[test]
@@ -1439,7 +1439,7 @@ fn elsewhere_cost(n: usize) -> (u64, u64) {
     (get("addenda: removals judged"), get("addenda: commits scanned"))
 }
 
-// spec/permissions.md §5.2 (Addenda; Writing), notes/principles.md (Fast by construction): a
+// spec/validity.md §2.4 (Writing addenda), notes/principles.md (Fast by construction): a
 // removal with candidates is judged again only when something its judgement reads moves (its
 // standing in the walk, a commit before it, this node's roles), so another party's role change
 // in its component judges it not and scans none of the removed node's commits.
@@ -1498,12 +1498,12 @@ fn answered_removals_hold_no_role_rows() {
     }
 }
 
-// spec/permissions.md §5.2 (Addenda; Writing: whenever its own current view shows a content
+// spec/validity.md §2.4 (Writing addenda: whenever its own current view shows a content
 // commit of X ordered before R...): Bob (1) holds write on `t` directly and through holder Q
 // (Dave's thing, Bob its admin). Bob writes e, received by Carol (2) alone. Dave (3), an admin
 // of `t`, removes Q's grant (R1); then Alice (0) removes Bob's own grant (R), holding neither
 // e nor R1. Carol receives R first: e is stated along Bob's own grant, which R cuts, so she owes
-// an addendum for it though Bob keeps write through Q (§1 Path: nothing but the stated path
+// an addendum for it though Bob keeps write through Q (spec/permissions.md §1 Path: nothing but the stated path
 // judges a part). R1 then reaches her, ordered before R, and she owes nothing more. e stands at
 // every node.
 #[test]
@@ -1548,7 +1548,7 @@ fn a_cut_of_the_stated_path_owes_an_addendum_whatever_another_path_gives() {
     }
 }
 
-// spec/permissions.md §5.2 (Addenda; Writing): Yan (1), a reader of `t`, holds write on it through two holders
+// spec/validity.md §2.4 (Writing addenda): Yan (1), a reader of `t`, holds write on it through two holders
 // it minted, X and P, e's path going through P. Yan writes e, received by Carol (2) alone. Dave removes
 // P's grant (R1); then Alice (0) removes X's (R), holding neither e nor R1. Carol receives R
 // first: Yan keeps write through P, so nothing is owed. R1 then reaches her, ordered before R:
@@ -1611,7 +1611,7 @@ fn a_late_removal_of_a_members_other_holder_makes_an_addendum_owed() {
     }
 }
 
-// spec/permissions.md §5.1 Frontier: a lowering's scope holds every thing a commit resting on the
+// spec/validity.md §1.7 Frontier: a lowering's scope holds every thing a commit resting on the
 // lowered grant writes. Bob writes `t` and `u` (both granted him directly) in one commit; read in
 // the transaction that applies it at Alice, the scope of lowering Bob on `t` holds `u`, which
 // no other route reaches (the walk is read only once it holds what the transaction applied).
@@ -1637,7 +1637,7 @@ fn a_lowerings_scope_holds_what_a_commit_just_applied_writes() {
     assert!(scope.content.get(&bob).is_some_and(|s| s.contains(&u)), "{scope:?}");
 }
 
-// spec/permissions.md §5.2 (Addenda; Writing: the candidates are held commits): Carol (a reader
+// spec/validity.md §2.4 (Writing addenda: the candidates are held commits): Carol (a reader
 // of `t`, so she writes no addendum on `u` that would keep it needed) gathers Bob's write on `u`,
 // where `t` holds write, for his removal from `t`, then releases `u`: the write leaves her held
 // set, so the removal is gathered again without it (debug builds check every kept gathering

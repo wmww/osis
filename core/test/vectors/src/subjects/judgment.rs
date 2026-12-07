@@ -1,4 +1,4 @@
-//! `judgment/` (spec/permissions.md §5, spec/history.md §2, §8): generated in memory and replayed by
+//! `judgment/` (spec/validity.md §1, spec/history.md §2, §8): generated in memory and replayed by
 //! osis-engine (`tests/it/judgment.rs`), which runs this shape check too: every
 //! case has its inputs, its entries (the header's `setup`, then its own) parse and its order names
 //! entries and things.

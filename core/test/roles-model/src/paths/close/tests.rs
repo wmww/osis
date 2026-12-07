@@ -63,7 +63,7 @@ fn a_close_is_final() {
     assert!(nf.valid.contains(&c) && nf.role(G1, A1) == Role::Write);
 }
 
-// spec: spec/permissions.md §5.1 (Rests on)
+// spec: spec/validity.md §1.1 (Rests on)
 #[test]
 fn a_close_falls_with_its_authors_removal_unless_listed() {
     let mut w = World::new(&records());
@@ -112,7 +112,7 @@ fn a_destruction_closes_by_request_or_expiry() {
     assert!(rd.valid.contains(&before) && !rd.valid.contains(&at));
 }
 
-// spec: spec/permissions.md §5.1 (Order)
+// spec: spec/validity.md §1.2 (Order)
 #[test]
 fn of_two_groups_closing_each_other_the_earlier_close_stands() {
     for first in [G1, G2] {

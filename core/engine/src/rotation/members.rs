@@ -154,7 +154,7 @@ fn invalid_writers(core: &Core, m: &Tid, r: Role, k: &Epoch) -> BTreeSet<CommitI
     }
 }
 
-/// Foreign keysets (spec/crypto.md §4 Holders, Foreign): a held valid keyset k of role r of
+/// Foreign keysets (spec/validity.md §5.4 Foreign): a held valid keyset k of role r of
 /// thing x is foreign when its box records (`Indexes::sealed`: written by a commit writing
 /// k's keyset) name a keyset held invalid or foreign here. So k is foreign when the own records,
 /// followed through held valid keysets, reach one held invalid: memoized per keyset
@@ -179,7 +179,7 @@ fn invalid_writers(core: &Core, m: &Tid, r: Role, k: &Epoch) -> BTreeSet<CommitI
 /// holder among them); a keyset is held invalid by this node's own walk (a removed party's
 /// forgery, the other side's rotations, a keyset planted at some nodes only). A writer of `x`
 /// may re-write any keyset of `x`, one this node made included, beside a record naming a keyset
-/// held invalid here, making it foreign (spec/crypto.md §4 Foreign reads any commit writing the
+/// held invalid here, making it foreign (spec/validity.md §5.4 Foreign reads any commit writing the
 /// keyset): that costs a rotation, never a leak, as a foreign epoch only stops superseding, so what it listed stays current here and is
 /// judged by the ordinary rules (an uncovered departure there is due as ever).
 pub(crate) fn is_foreign(core: &Core, x: &Tid, r: Role, k: &Epoch) -> bool {
@@ -424,7 +424,7 @@ pub(crate) fn rekey_due(tx: &mut Tx<'_>, a: &Tid, m: &Tid, r: Role) -> Result<bo
         return Ok(false);
     }
     let held = keysets_of(tx, m, r, None)?;
-    // a foreign keyset supersedes nothing (spec/crypto.md §4 Holders, Foreign)
+    // a foreign keyset supersedes nothing (spec/validity.md §5.4 Foreign)
     let listing: Vec<&BTreeSet<Epoch>> = held.valid.iter().filter(|(k, _)| !is_foreign(tx.core, m, r, k)).map(|(_, l)| l).collect();
     // and none this node's view of `m` holds superseded: a foreign keyset is listed nowhere, its
     // supersession read from the history box of the rotation carrying it, at a node holding its
@@ -559,7 +559,7 @@ fn sealing_at(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, role: Role) -> Resul
     let (mut keysets, mut secrets, mut top) = (BTreeMap::new(), BTreeMap::new(), None);
     for r in ROLES.into_iter().filter(|r| *r <= role) {
         let held = keysets_of(tx, m, r, None)?;
-        // a foreign keyset anchors nothing and is sealed to nowhere (spec/crypto.md §4
+        // a foreign keyset anchors nothing and is sealed to nowhere (spec/validity.md §5.4
         // Holders, Foreign): its list keeps what it lists stale all the same
         let foreign: BTreeSet<Epoch> = held.valid.keys().filter(|k| is_foreign(tx.core, m, r, k)).copied().collect();
         let anchors: BTreeSet<Epoch> = anchors(tx, a, m, r)?.difference(&foreign).copied().collect();

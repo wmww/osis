@@ -18,7 +18,7 @@ Ephemeral data has the same semantics as durable data, just held in memory, with
 - **Own bodies under own covers, replaced ones too** (Memory commits, Covered drop rule): durable keeps only its own live deltas so (notes/engine-retention.md Own live bodies); memory keeps every own body, since a fallen memory snapshot leaves no record of what it covered to fetch back, and what brings covered writes back after the fall (Convergence) relies on each author still holding its own. Not a body under purge on replace: its author drops it under the replacer's cover as every holder does.
 - **Purge-by `writer`**: any writer compacts, and the right to drop a body under a snapshot is the purge right (spec/history.md §2), so every ephemeral delta is purgeable by `writer`; the schema declares none. What history keeps is the thing's setting, as for durable aspects; kept history lasts while held.
 - **Presence per connection**: a restarted peer lost its entries, so presence is learned anew from each join's listing of live memory entries. Per connection rather than per peer run is not forced: issues/eph-parity.md.
-- **Lowerings, rotations and addenda** name ephemeral commits as durable ones (spec/permissions.md §5.1, §5.2): a lowering invalidates only the lowered node's ephemeral commits its author had not received, so one stamped after its author restarted invalidates them all.
+- **Lowerings, rotations and addenda** name ephemeral commits as durable ones (spec/validity.md §1, §2): a lowering invalidates only the lowered node's ephemeral commits its author had not received, so one stamped after its author restarted invalidates them all.
 
 ## Model
 **Kinds of aspect.** The key's markers decide, each independent (spec/data-model.md §2): `+` ephemeral or durable; `~` a signal (no current value, only written) or a value. `+~` is delivered only to currently connected nodes (anything a late joiner should see is ephemeral state). The writer's key decides the path; merge needs no schema. Core aspects are durable.
@@ -27,7 +27,7 @@ Ephemeral data has the same semantics as durable data, just held in memory, with
 
 **Holders.** A node holds the ephemeral state of the things it writes or receives: every node syncing a unit whose closure holds the thing, and the nodes keeping its units unread, while they run.
 
-**Roles and validity.** Ephemeral writes need what the durable write would need; readers cannot write ephemeral data. Synced ephemeral commits are judged like compaction snapshots (spec/permissions.md §5.2) and un-merged like any commit on removal. Parts on core aspects are invalid.
+**Roles and validity.** Ephemeral writes need what the durable write would need; readers cannot write ephemeral data. Synced ephemeral commits are judged like compaction snapshots (spec/validity.md §2) and un-merged like any commit on removal. Parts on core aspects are invalid.
 
 **Reads and merge.** An aspect reads the join of its durable and its ephemeral state (spec/crdt.md §4.1); normally one side is empty (both: schemas that disagree; the join is defined).
 
@@ -87,7 +87,7 @@ Ephemeral data is Core's memory class end to end.
 ## Convergence
 Ordinary (spec/sync-judgement.md §2): a holder bridging two peers carries ephemeral state across; a joiner or restarted node gets it from any peer holding it.
 - **A snapshot turning invalid** (spec/sync-compaction.md §2): what it covered is missing again, but a memory commit forgotten under it left no record, so the entries it forgot are opened again and every stream lists its memory entries again. For those a peer deleted, a writer still holding a valid part writes a fresh snapshot: logging the covered entries again would meet the peer's tombstone.
-- Limits (as durable's, spec/permissions.md §5.2):
+- Limits (as durable's, spec/validity.md §2):
   - A write covered by a snapshot that fell comes back only from a node still holding it; one no node holds stays gone until its author writes the aspect again.
   - What a node wrote under the old session after the grant's key and before it learned of its lowering stays held uncovered, within the caps, until it restarts.
   - A superseder turning invalid later does not bring the commit it dropped back.

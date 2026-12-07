@@ -88,7 +88,7 @@ pub enum Hold {
     /// Every delta of it dropped (as covered, expired or purged), with what it keeps.
     Dropped(Dropped),
     /// None of its deltas held here: a part that may still arrive late, or never, or one dropped
-    /// under a cover since turned invalid (`retention::uncover`) (spec/permissions.md §5.2: a
+    /// under a cover since turned invalid (`retention::uncover`) (spec/validity.md §2: a
     /// snapshot's copies of their writes count).
     Missing(Missing),
 }
@@ -231,7 +231,7 @@ pub struct SealedRec {
 
 /// The box records of one epoch of a thing noted from its valid `keys.0` bodies
 /// (`Indexes::sealed`): per holder the keysets they name, joined (what makes the epoch
-/// foreign, spec/crypto.md §4 Foreign).
+/// foreign, spec/validity.md §5.4 Foreign).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SealedAt {
     pub keysets: BTreeMap<Tid, BTreeSet<osis_crypto::Epoch>>,
@@ -677,7 +677,7 @@ indexes! {
     pub boxes_below: JSetMap<Tid, Tid>,
     /// Per thing holding boxes, the things it is listed under in `boxes_below` (derived).
     pub boxes_up: JMap<Tid, Vec<Tid>>,
-    /// Every held `addenda.0` delta (spec/permissions.md §5.2, Addenda), by (thing, commit):
+    /// Every held `addenda.0` delta (spec/validity.md §2.3, Addenda), by (thing, commit):
     /// its author's write whether its body is held or not, with the entries its body says while
     /// held (`validity::note_addenda`, `validity::forget_addendum_body`).
     pub addenda: JMap<(Tid, CommitId), Arc<crate::apply::validity::Addendum>>,
@@ -1368,7 +1368,7 @@ impl Core {
     /// Sets whether the held commits `ids`, and what they read through, are kept beside what
     /// their other parts give (`Meta::gives`): the walk applies a grant write of one, one is the
     /// contested write of a dispute told here (`sides`), kept on either side so the node can list
-    /// the dispute and offer the choice (spec/permissions.md §5.1 Sides), a held valid keyset or
+    /// the dispute and offer the choice (spec/validity.md §5.2 Sides), a held valid keyset or
     /// left-out record names one (`Indexes::named_on`: a carried lowering or a cause, whatever its
     /// own verdict), or a held role commit kept reads its grant writes through an entry it
     /// created (`Indexes::read_by`). Every other grant write of the other side gives nothing here.
@@ -1376,7 +1376,7 @@ impl Core {
     /// Invariant: what a node keeps is the least set closed under what its kept grant writes are
     /// read through and what its held keysets and left-out records name, so letting go of a
     /// commit giving nothing moves no grant write held and leaves nothing taken in waiting on a
-    /// name for good (spec/permissions.md §5.1 What a node keeps; spec/crypto.md §4 Held keyset,
+    /// name for good (spec/validity.md §4 What a node keeps; spec/crypto.md §4 Held keyset,
     /// Standing for keys), and reads naming each other keep nothing of themselves (a session
     /// writer can reset an entry of its own it has yet to write). Another's role commit giving
     /// nothing is held only while a store entry of it is, charged to its bringer (sync's
@@ -2894,7 +2894,7 @@ fn then<T, U>(r: Result<T>, f: impl FnOnce() -> Result<U>) -> Result<T> {
 /// The transaction's end, steps 1 and 2 (notes/engine.md): the flows while their writes bring
 /// things into the node closure.
 fn end_flows<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
-    // explicit lowerings applied get this node's addenda (spec/permissions.md §5.2),
+    // explicit lowerings applied get this node's addenda (spec/validity.md §2),
     // on what the node closure holds as this transaction leaves it (a node writes only
     // what it holds, spec/sync-set.md §2 Writing). The flows' own writes may bring
     // things into the node closure (an addendum makes the content it vouches for
@@ -3658,7 +3658,7 @@ impl Engine {
     }
 
     /// An open from the persisted index and a rebuild from the commit records each compute the
-    /// indexes and role timelines this node holds (spec/permissions.md §5.1 step 5: validity is
+    /// indexes and role timelines this node holds (spec/validity.md §1.6 step 5: validity is
     /// a function of the held set), the open's load reading no blob (what a held
     /// record needs is in the store, whatever blobs expiry or a drop took; its sweep reads the
     /// `secrets.0` states whole, a paged one's pages too) and judging every part as held. Both load in a transaction that is dropped, so the store is as it was. Panics with the

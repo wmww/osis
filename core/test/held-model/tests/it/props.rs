@@ -37,7 +37,7 @@ fn each(seeds: Vec<u64>, f: impl Fn(u64) + Sync) {
 /// Commit IDs of the covers `settle` writes (the generator's are below 1_000_001).
 const COVER_ID: CommitId = 5_000_000;
 
-// spec/commits.md §4 (Order independence), spec/permissions.md §5: a function of the held set
+// spec/commits.md §4 (Order independence), spec/validity.md §1: a function of the held set
 #[test]
 #[ignore = "property"]
 fn output_is_a_function_of_the_held_set_plain() {
@@ -248,7 +248,7 @@ fn signal_history(h: &Held, gone: &BTreeSet<(ThingId, Aspect)>) -> BTreeMap<(Thi
     evaluate(h).history.into_iter().filter(|(k, _)| k.1.signal && !gone.contains(k)).collect()
 }
 
-// spec/overview.md (Determinism), spec/history.md §5 (covered), §7 (signals), spec/permissions.md §5.2: a
+// spec/overview.md (Determinism), spec/history.md §5 (covered), §7 (signals), spec/validity.md §2: a
 // commit arriving after the node acted on the rest reads as one held from the start, once a body
 // whose cover or purge fell is fetched again; a part gone at its expiry while waiting excepted
 #[test]

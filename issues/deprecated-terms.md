@@ -35,7 +35,7 @@ Each line: the retired sense, what stands in its place, where it lives. A word m
 - **grant signal** (`grant@~0`), a **grant from outside** (refused but as Still in the repo names): a grantee learns of a grant by being told (a locator) or by what it already syncs.
 - **public profile** by default: a profile is an ordinary thing the account admins, public only where an app grants the public on it (notes/stubs.md).
 - **node card** and `reach.0` (refused), `node.0`: a node's entries in `dial.0` (spec/sync-transport.md §3).
-- **chain write** (refused): a write on the writer's own path (spec/permissions.md §5.1 Frontier).
+- **chain write** (refused): a write on the writer's own path (spec/validity.md §1.7 Frontier).
 - **signing chain**, account **epochs** and **sides** (refused): a node signs as its node thing (spec/sync-set.md §1).
 - `Engine::me`: `Engine::tid`.
 - **device** for a node: a **node** (notes/terms.md).
@@ -64,7 +64,7 @@ Each line: the retired sense, what stands in its place, where it lives. A word m
 - **plain thing**, **keyed thing**, **thing with own keys**: dependent, independent thing. **first admin**, **base actor**: mint admin. **reader actor**: its independent. **owner key**: a thing's key.
 - **under** X, **minted under** X for minting (refused: "minted under", "mints under"): **minted with admin X** (notes/terms.md, Mint admin).
 - the retired tid tag 1616: nothing.
-- The models' **chained** sets: evidence takes every grant write on a stated path's grants (spec/permissions.md §4 Evidence of a commit).
+- The models' **chained** sets: evidence takes every grant write on a stated path's grants (spec/validity.md §3 Evidence of a commit).
 - **edge** for a role grant (refused: "edge write", "record edge", "edge-class", "edge departure", "admin edge", "direct edge", `EdgeWrite`, `EdgeOp`, `EdgeLog`, `Reason::Edge`): **grant**, **grant write**, **record grant**, **grant-class**, **grant departure** (notes/terms.md, Grant).
 - **key part**, **edge pieces**, **public pieces**, **held for keys**, **sealed copy** (refused): a unit carries what it references and its chain holders' stubs (spec/sync-set.md §2 Stubs).
 - **Following by the public entry** (`follows_public`, `by_public`, refused): X's stub carries the public's grant.

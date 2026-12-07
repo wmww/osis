@@ -26,7 +26,7 @@ Each has one umbrella issue: the root cause as far as known, its faces (the deta
 - **A role through a chain is the least role of the chain** (Permissions): holds (roles-model `paths`, osis-perm differentials) except a grant naming the author's own account on a nested thing is dropped when the author's hop into the account is a grant write (paired-node-grant-to-its-account).
 - **Connected nodes sync what they have in common; a thing comes with the part of its closure it reads** (Sync): holds (every thing synced under its own thing unit by all its readers, spec/sync-set.md §2).
 - **Edits merge with no user intervention, recursively** (Data merging; spec/crdt.md §1): holds (crdt-model differential).
-- **A commit has any number of parts on any number of things** (Concepts; spec/overview.md Commits): holds except a rotation past about 6,000 holders (account-evidence-per-unit) and a removal over about 1.9 million commits (rule: spec/permissions.md §5.1 The list, such a removal "cannot be written"; long-aspect-cost).
+- **A commit has any number of parts on any number of things** (Concepts; spec/overview.md Commits): holds except a rotation past about 6,000 holders (account-evidence-per-unit) and a removal over about 1.9 million commits (rule: spec/validity.md §1.8 The list, such a removal "cannot be written"; long-aspect-cost).
 
 ## Cross-cutting (spec/overview.md, Properties)
 - **Hostile admins are not defended against** (Threat model): holds (no defence promised; forks stay inside it).
@@ -43,7 +43,7 @@ Each has one umbrella issue: the root cause as far as known, its faces (the deta
 - **Ephemeral data converges like durable data** (Convergence; spec/sync-compaction.md §2): holds except an entry refused for the memory cap comes again only with its next listing (sync-unbuilt).
 - **A write too large for one commit is refused whole, never split** (Commits): holds.
 - **A node applies all parts of a commit it may read at once, or none** (Commits): holds (notes/whole-commits.md; `held_set_decides` late parts).
-- **Each part is authorized on its own thing** (Commits): holds except a cover that turns invalid takes with it the live writes of others it alone carried (covered-drop-final, Writes gone alike; rule: spec/permissions.md §5.2 "A cover is its writer's edit").
+- **Each part is authorized on its own thing** (Commits): holds except a cover that turns invalid takes with it the live writes of others it alone carried (covered-drop-final, Writes gone alike; rule: spec/validity.md §2 "A cover is its writer's edit").
 - **A wrong local clock harms only that node's own writes** (Clocks; spec/sync-hostile.md §1): holds except a node whose clock reads the same at every boot may never end a pass (pass-wait-clock-reset-at-boot).
 
 ## Confidentiality (spec/crypto.md, Properties)

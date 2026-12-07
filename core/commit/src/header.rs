@@ -292,7 +292,7 @@ pub struct Header {
     pub links: Links,
     /// Set on an ephemeral commit (kept in memory by every node, never stored).
     pub ephemeral: Option<EphClass>,
-    /// A content snapshot that is its writer's own cover at a removal (spec/permissions.md §5.1,
+    /// A content snapshot that is its writer's own cover at a removal (spec/validity.md §1.7,
     /// Own cover; spec/wire.md §4 field 13): only its writer drops a body under it.
     pub own_cover: bool,
     /// A role commit its signer means to leave a thing with no standing admin (spec/wire.md §4

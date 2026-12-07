@@ -22,7 +22,7 @@ fn strip_parts(pk: &Package, keep: impl Fn(&str) -> bool, h: &osis_commit::Heade
     b.encode()
 }
 
-// spec/crdt.md §4.6, spec/permissions.md §5.2: another writer's nested write into a map entry an
+// spec/crdt.md §4.6, spec/validity.md §2: another writer's nested write into a map entry an
 // invalid delta created goes with it, whether it arrived before or after the removal.
 #[test]
 fn nested_write_under_invalid_entry() {

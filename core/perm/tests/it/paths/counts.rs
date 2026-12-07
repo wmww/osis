@@ -4,7 +4,7 @@
 //! deltas, a cut delta's query, k addenda arriving one at a time, addenda judged again only where
 //! an update reaches them; components: an appended part among c components, a merge, a trusted
 //! component, a forget. Each names the mutation that breaks its shape.
-//! spec: none (cost, notes/perm-paths.md; the rules are those of spec/permissions.md §5.1).
+//! spec: none (cost, notes/perm-paths.md; the rules are those of spec/validity.md §1).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use super::{cid, own, t};
@@ -365,7 +365,7 @@ fn writes(n: u32) -> Vec<Commit> {
     c
 }
 
-// spec/permissions.md §5.2: a delta appended at the end costs no walk step and its query reads its
+// spec/validity.md §2: a delta appended at the end costs no walk step and its query reads its
 // path's grants alone, whatever the history.
 #[test]
 fn an_appended_delta_is_a_point_query() {
@@ -381,7 +381,7 @@ fn an_appended_delta_is_a_point_query() {
     assert_eq!(per[0], per[1], "{per:?}");
 }
 
-// spec/permissions.md §5.2: a removal cutting n deltas costs its own walk step: nothing per delta
+// spec/validity.md §2: a removal cutting n deltas costs its own walk step: nothing per delta
 // it cuts, and `Changed` names one cut on X's grant; each cut delta's query then reads its path and
 // the removal naming it.
 #[test]
@@ -446,7 +446,7 @@ fn a_request_over_n_deltas_reports_one_scope() {
     assert_eq!(per[0], per[1], "{per:?}");
 }
 
-// spec/permissions.md §5.2: k addenda arriving one at a time grow the fixpoint from where it stood:
+// spec/validity.md §2: k addenda arriving one at a time grow the fixpoint from where it stood:
 // work linear in k (k = 100 and 1000: tenfold), not k².
 #[test]
 fn addenda_arriving_one_at_a_time_cost_linear_work() {
@@ -466,7 +466,7 @@ fn addenda_arriving_one_at_a_time_cost_linear_work() {
     assert!(per[1] >= 9 * per[0] && per[1] <= 11 * per[0], "{per:?}");
 }
 
-// spec/permissions.md §5.2: a delta's query reads one cut per hop (the grant's last), however many
+// spec/validity.md §2: a delta's query reads one cut per hop (the grant's last), however many
 // cuts its grant holds: X's delta under k removals of X, each followed by a re-grant, reads the same
 // at k = 10 and 100 (valid again by the re-grant).
 #[test]
@@ -487,7 +487,7 @@ fn a_delta_under_k_cuts_is_a_point_query() {
     assert_eq!(per[0], per[1], "{per:?}");
 }
 
-// spec/permissions.md §5.2 (content): a delta each of k cuts of its grant answers (every removal
+// spec/validity.md §2.1 (content): a delta each of k cuts of its grant answers (every removal
 // lists it) stands only where every one does, so its query reads each cut once: linear in the cuts
 // after it on its path's grants (5 + 2k reads: 7, 9, 25 at k = 1, 2, 10). Who can
 // force it: the grant's admins, one cut per raise and lowering.

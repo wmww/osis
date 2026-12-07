@@ -301,7 +301,7 @@ pub fn rotate_leaving_out(thing: &Tid, roles: &BTreeSet<Role>, held: &ThingEpoch
         let entry = HistoryEntry { earlier: earlier.clone(), names: names.to_value(), floor, roles };
         secrets.history.insert(history_key(r, &epoch), seal_history(&secret, thing, r, &epoch, &entry)?);
         // the keyset lists its current epochs but derived ones (every rotation supersedes them,
-        // spec/crypto.md §4 Supersedes) and foreign ones (spec/crypto.md §4 Holders, Foreign: its
+        // spec/crypto.md §4 Supersedes) and foreign ones (spec/validity.md §5.4 Foreign: its
         // history box carries them; listed, the other side of a fork below would find its own
         // keysets stale, ForkDepth `FD_fork_list`)
         let listed: BTreeSet<Epoch> = current.iter().filter(|e| re.provenance(e) != Some(Provenance::Derived) && !re.is_foreign(e)).copied().collect();

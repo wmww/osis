@@ -378,7 +378,7 @@ fn local_rights_check() {
     assert!(matches!(w.commit(), Err(Error::Permission { .. })));
 }
 
-// spec/permissions.md §1 (record grant; names as mint admin), §5; notes/api.md Writes: one commit
+// spec/permissions.md §1 (record grant; names as mint admin), spec/validity.md §1; notes/api.md Writes: one commit
 // creates A, B minted with admin A and C with admin B; another node granted read on A and holding
 // all three reads them. A thing minted with admin one the writer may not write is still refused.
 #[ignore = "untraced since actors: the commit mints y with admin x, which is no actor, refused as NotActor (api.rs:395; spec/crypto.md §3 Actors)"]

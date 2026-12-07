@@ -72,7 +72,7 @@ pub enum PendingKind {
 pub struct Pending {
     pub kind: PendingKind,
     pub verdict: Option<[u8; 32]>,
-    /// When the commit first arrived (ms): its receipt (spec/permissions.md §5.1 Received).
+    /// When the commit first arrived (ms): its receipt (spec/validity.md §1.7 Received).
     pub received: u64,
     pub bytes: Vec<u8>,
 }

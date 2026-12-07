@@ -23,7 +23,7 @@
 - `retention^.0`: one entry per AK name and the default; no `retain`, `final` or `MAX_RETENTION_ENTRIES`; an entry's `expires` is read by the generator's writers only.
 
 **CRDT** (values are crdt-model's: what it leaves out is left out here too)
-- Snapshots are honest: their copies equal the deltas' (a differing copy joins by the copy order, spec/permissions.md §5.2, spec/crdt.md §4.1; never generated here).
+- Snapshots are honest: their copies equal the deltas' (a differing copy joins by the copy order, spec/validity.md §2, spec/crdt.md §4.1; never generated here).
 - A snapshot body is taken whole into the state: un-merge removes invalid deltas' own writes from content bodies only (spec/crdt.md §4.6).
 - Undo (`undo::undo`): each aspect written to read as without the undone commit (its writes gone from every body), on the generator's aspects; no check that the inverse restores only kept content (spec/history.md §14), no creation undo (`undo::undo` refuses a creation), ephemeral undo or redo beyond an undo of the undo; an undo commit is one commit (the generator undoes one-part commits, so one expiry).
 - No ephemeral data, no bad-input rules. Signals: a signal part keeping no history or in a snapshot is bad input (spec/commits.md §2), never generated; nor is one holding anything but one root register write (its writer refuses it); the generator never undoes a signal write (it undoes one-part commits, and a signal's has nothing to write back, spec/history.md §14).

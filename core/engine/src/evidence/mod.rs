@@ -1,4 +1,4 @@
-//! The evidence a unit requires (notes/evidence-derivation.md; spec/permissions.md §4 Evidence
+//! The evidence a unit requires (notes/evidence-derivation.md; spec/validity.md §3 Evidence
 //! of a commit, Evidence of a unit). The engine keeps one over its held
 //! set (`kept`), which `sync/certified.rs` reads.
 //!
@@ -316,7 +316,7 @@ where
         Some(cl)
     }
 
-    /// The evidence of copies `seeds` alone (spec/permissions.md §4 Evidence of a commit): the
+    /// The evidence of copies `seeds` alone (spec/validity.md §3 Evidence of a commit): the
     /// closure from what each brings (its parts' known path edges, the edges its grant writes set,
     /// the seeds left out. What a Prove's copies or a stranded report carry beside their copies.
     pub fn closure_of(&self, seeds: &BTreeSet<CopyId<C, T>>) -> Required<C, T, H> {
@@ -655,7 +655,7 @@ struct Added<C, T, H> {
     members: Vec<CopyId<C, T>>,
 }
 
-/// The closure step (spec/permissions.md §4 Evidence of a commit), from `work` over the held
+/// The closure step (spec/validity.md §3 Evidence of a commit), from `work` over the held
 /// copies: an edge brings every held copy with a grant write on it and its holder's close (the
 /// copies with a closing part of it); a copy (outside the unit) brings its parts' known path edges
 /// and the edges its grant writes set.

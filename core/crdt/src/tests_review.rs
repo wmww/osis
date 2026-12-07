@@ -359,7 +359,7 @@ fn same_stamp_copies_converge() {
     assert_eq!(x.read(), Some(Value::Str("xbc".into())), "per element: the greater char");
 }
 
-/// spec/permissions.md §5.2 A delta that becomes invalid is un-merged, spec/crdt.md §7: an un-merge at a `Slots` position whose register is older than
+/// spec/validity.md §4 A delta's writes count while it is valid, spec/crdt.md §7: an un-merge at a `Slots` position whose register is older than
 /// a map slot's entry creation keeps that creation for the join (the slot is not judged below
 /// the register's embedding while it holds a creation another body's content needs).
 #[test]

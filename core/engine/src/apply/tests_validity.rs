@@ -486,7 +486,7 @@ mod tests {
             assert_eq!(lp.peers[r].engine.get_typed(&t, &ct::SECRETS).unwrap().unwrap(), want, "receiver {r}");
         }
     }
-    // spec/permissions.md §2, §5.2: an earlier grant on the same grant, arriving late, leaves an
+    // spec/permissions.md §2, spec/validity.md §2: an earlier grant on the same grant, arriving late, leaves an
     // may-grant grant unapplied, its boxes with no exemption: judged again though its author's roles
     // did not move, as where they came in the other order.
     #[test]
@@ -516,7 +516,7 @@ mod tests {
         assert_eq!(lp.peers[3].engine.body_valid(&id, &t, &secrets), lp.peers[4].engine.body_valid(&id, &t, &secrets));
         assert_eq!(lp.peers[3].engine.get_typed(&t, &ct::SECRETS).unwrap(), lp.peers[4].engine.get_typed(&t, &ct::SECRETS).unwrap());
     }
-    // spec/permissions.md §2, §5.1 step 4: a late grant makes an may-grant holder an admin earlier,
+    // spec/permissions.md §2, spec/validity.md §1.5 step 4: a late grant makes an may-grant holder an admin earlier,
     // so its write on another's grant turns from a may-grant grant (no audit) into an audited write
     // (restores what the holder gave up, lowers): the grant's value is the same, the holder's
     // write falls, as where the grant came first.
@@ -758,7 +758,7 @@ mod keys_tests {
         assert_eq!(lp.peers[0].engine.get_typed(&t, &ct::SECRETS).unwrap().unwrap(), secrets);
     }
 
-    // spec/permissions.md §5.2: a compaction snapshot of `keys.0` or `secrets.0` needs admin (the
+    // spec/validity.md §2: a compaction snapshot of `keys.0` or `secrets.0` needs admin (the
     // strictest role a write it carries could need). Else a writer's `keys.0` snapshot carrying a
     // forged admin keyset under a dot nobody holds joined at every receiver, and later admin
     // secrets were sealed to the writer.
@@ -1097,7 +1097,7 @@ mod close_tests {
         }
     }
 
-    // spec/permissions.md §1 Close, §4 (Evidence of a commit: closing parts), spec/history.md §2: a destruction
+    // spec/permissions.md §1 Close, spec/validity.md §3 (Evidence of a commit: closing parts), spec/history.md §2: a destruction
     // by request closes its thing as an un-making does: a write through it stamped after the close
     // is invalid at every node, peer 2 (reading X alone) by the request X's unit carries with the
     // destroyed G (`send_certificates`: the harness's sync sends the request as G's commit, which
@@ -1198,8 +1198,8 @@ mod close_tests {
         lp.peers[i].engine.set_actor(&g, false).unwrap().commits[0]
     }
 
-    // spec/permissions.md §4 (Evidence of a commit: every closing part on the holder of each grant
-    // of its path; Copies: S's cut, its grant-class parts): X's unit carries G's un-making, G
+    // spec/validity.md §3 (Evidence of a commit: every closing part on the holder of each grant
+    // of its path), spec/permissions.md §4 (Copies: S's cut, its grant-class parts): X's unit carries G's un-making, G
     // holding write on X through H (no holder of X, so no public key record of it goes under X):
     // peer 2, reading X alone, judges the write through G after its close invalid. Failed when no
     // closing part was evidence, and when the evidence cut left it out.

@@ -16,7 +16,7 @@
 //! (`reopens_alike`) and, for parts away, given only what its snapshots leave uncovered
 //! (`covered_away`). Every node takes the walk's side in each admin dispute it detected before
 //! every judgment, after every ingest included (`disputes::walk_sides`): a default side is first
-//! received, so it may rightly differ by arrival order (spec/permissions.md §5.1: alike under the
+//! received, so it may rightly differ by arrival order (spec/validity.md §1: alike under the
 //! same trust set). Seeds run on a
 //! thread per core. The scripted tests below are minimal reproducers, checked in named orders.
 
@@ -551,7 +551,7 @@ fn grant_write(by: &osis_engine::Engine, t: Tid, holder: Tid, e: Option<osis_sch
         m.op(t, &osis_schema::core_types::ROLES, PathOp { path: vec![PathSeg::Key(Value::Weak(holder))], op: Op::Set(e.to_value()) }).unwrap();
     }
     // an explicit removal, or a write that audits, carries a frontier: an empty one unless the
-    // caller sets its own (with none a removal is a finalize, spec/permissions.md §2, §5.1)
+    // caller sets its own (with none a removal is a finalize, spec/permissions.md §2, spec/validity.md §1)
     if by.needs_frontier(&t, &holder, e.as_ref()) {
         m.frontier(osis_perm::Frontier::default());
     }
@@ -875,7 +875,7 @@ pub(crate) fn play(seed: u64, steps: &[Step]) -> Played {
 }
 
 /// A drawn history: `play`, the three peers answering removals with addenda when `addenda`
-/// (spec/permissions.md §5.2): the fresh nodes judging them still write none.
+/// (spec/validity.md §2): the fresh nodes judging them still write none.
 pub(crate) fn play_with(seed: u64, steps: &[Step], addenda: bool) -> Played {
     play_in(seed, steps, addenda, false)
 }
@@ -1980,7 +1980,7 @@ fn node_checks(p: &mut Peer, played: &Played, o: &Oracle) -> Result<(), String> 
     let_go_alike(p, played)
 }
 
-/// spec/permissions.md §5.1 What a node keeps: another's role commit giving nothing here is let
+/// spec/validity.md §4 What a node keeps: another's role commit giving nothing here is let
 /// go (`release_entry`, as sync does once no entry keeps it) and nothing read moves with it: the
 /// node shows and lists the disputes it did, so what it keeps of another side (a dispute's
 /// contested write) is all its reading needs, whoever wrote the rest.
@@ -2022,8 +2022,8 @@ fn reopens_alike(played: &Played, order: &[usize], o: &Oracle) -> Result<(), Str
     node_checks(&mut p, played, o)
 }
 
-/// A node holding what peers keep once covered bodies go (spec/permissions.md §5.1: a frontier
-/// lists commit IDs; §5.2: a valid snapshot vouches for what it carries): every role commit and
+/// A node holding what peers keep once covered bodies go (spec/validity.md §1: a frontier
+/// lists commit IDs; §2: a valid snapshot vouches for what it carries): every role commit and
 /// snapshot whole, each other commit without the parts a held snapshot covers at the node keeping
 /// every body, on the walk's side of each dispute as every node checked (none of it when that leaves
 /// no part), as made. `node_checks` it against `o`, the
@@ -2186,7 +2186,7 @@ fn ingest(played: &Played, p: &mut Peer, m: Move) {
 
 /// What a judged node does after every ingest and clock move: takes the walk's side in each
 /// dispute it detected (`disputes::walk_sides`), so its trust set is empty wherever it is judged
-/// (spec/permissions.md §5.1), and runs sync's covered drops (`drop_covered`; `drops` first notes
+/// (spec/validity.md §1), and runs sync's covered drops (`drop_covered`; `drops` first notes
 /// the parts it holds other than whole, `held::Drops::before`, so held-model judges each drop by
 /// the part as it was just before).
 fn settle(played: &Played, p: &mut Peer, drops: Option<&std::cell::RefCell<crate::held::Drops>>) {
@@ -3870,7 +3870,7 @@ fn tree_ends_are_fresh_deliveries_plain() {
 
 // spec/overview.md Determinism (: a node's state and its judgment of every
 // write are functions of the data it holds, never of arrival order); spec/commits.md §4, spec/history.md §4 (keep at least), §3 (the setting; for a duration D after replaced), §8, §9; spec/crdt.md §4.6, §4.7, §4.8,
-// §5.7; spec/permissions.md §1, §2, §3, §4, §5, §5.1, §5.2 (addenda), spec/history.md §2: one generator
+// §5.7; spec/permissions.md §1, §2, §3, §4, spec/validity.md §1, §1, §2.3 (addenda), spec/history.md §2: one generator
 // (`generate`), every node in every order judged by `node_checks` against the node keeping
 // every body and against held-model.
 // At small size (a tenth of large; `OSIS_FULL=1` large).
@@ -3887,7 +3887,7 @@ fn held_set_decides_exhaustive() {
     held_set_decides_at(exhaustive());
 }
 
-// spec/permissions.md §5.2, spec/crdt.md §4.6: 2's snapshot, invalid once 0 lowers 2 to read,
+// spec/validity.md §2, spec/crdt.md §4.6: 2's snapshot, invalid once 0 lowers 2 to read,
 // gave 1's text creations (1's put not held); stripping them leaves no record of them, as at a
 // node that never joined the snapshot.
 #[test]
@@ -3906,7 +3906,7 @@ fn seq_stripped_copies_leave_no_records() {
     assert!(!as_made.contains("created: None, content: None, pos: [], deleted: None"), "no record without a write: {as_made}");
 }
 
-// spec/permissions.md §5.2 (Copies: a list naming a snapshot names the commits it carries): 2 sets
+// spec/validity.md §2.6 (Copies: a list naming a snapshot names the commits it carries): 2 sets
 // the register and compacts it; 0 receives the snapshot alone, then removes 2, so its frontier
 // lists the snapshot and not the write. A node holding everything holds 2's write valid, by the
 // snapshot the removal's list names, in whichever order the three arrive.
@@ -4342,7 +4342,7 @@ fn purged_covered_write_reads_alike_through_unmerge() {
     assert_eq!(got, vec![Some(s("old")), Some(s("old"))]);
 }
 
-// spec/crdt.md §4.7 (gone writes), spec/permissions.md §5.2: a purged delta whose body was dropped
+// spec/crdt.md §4.7 (gone writes), spec/validity.md §2: a purged delta whose body was dropped
 // as covered is gone from the coverer's copies; when the coverer turns invalid nothing of it comes
 // back: "old", which it replaced, reads alike at once, after a rebuild and after a restart.
 #[test]
@@ -4638,7 +4638,7 @@ fn keep_for_d_named(h: &[Step]) -> (usize, usize) {
     (judged, later)
 }
 
-// spec/permissions.md §5.1 (Trust set): 2 removes 0's record grant on G while 0, not having seen
+// spec/validity.md §5.1 (Trust set): 2 removes 0's record grant on G while 0, not having seen
 // it, lowers 2 to read. A node given 0's write first trusts it (its default side) until it takes
 // the walk's side; held-model has no trust set, so every delivery takes the walk's side before
 // each judgment, held-model's after every ingest included.
@@ -5133,7 +5133,7 @@ fn a_removal_ordered_before_a_forgery_is_evidence_on_two_record_linked_things() 
     check(5019, &h, Cfg { model: true, ..NAMED }).unwrap();
 }
 
-// spec/permissions.md §5.1 step 4: 0 grants G admin on its thing t and lowers its own record grant
+// spec/validity.md §1.5 step 4: 0 grants G admin on its thing t and lowers its own record grant
 // there to write, so 0 is t's admin through G alone; 2 then removes 0 from G with a frontier
 // listing none of those writes. 0's class on t falls with it (t is reached from G by G's grant,
 // not by a record chain), so the grant and the lowering go to D and t reads its record grant

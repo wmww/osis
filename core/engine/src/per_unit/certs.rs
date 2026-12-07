@@ -200,7 +200,7 @@ impl Engine {
         out
     }
 
-    /// The records the evidence of `g`'s role entries names (spec/permissions.md §4 Evidence of a
+    /// The records the evidence of `g`'s role entries names (spec/validity.md §3 Evidence of a
     /// commit: `g`'s, each signer's, those the evidence closes over, and those up their record
     /// chains), as `out`'s `role_records` and among its records. The evidence itself, records
     /// closed.
@@ -233,7 +233,7 @@ impl Engine {
         Ok(self.sync_certificates(&ev, g))
     }
 
-    /// The evidence of parts `parts` of commit `c` (spec/permissions.md §4 Evidence of a commit):
+    /// The evidence of parts `parts` of commit `c` (spec/validity.md §3 Evidence of a commit):
     /// the copies the derivation closes them over, the lowerings a `keys.0` part's keysets carry,
     /// and the records `close_records` brings; `c` itself not among them.
     pub(crate) fn evidence_of(&mut self, c: &CommitId, parts: &Parts) -> Result<Certs> {
@@ -470,8 +470,8 @@ impl Engine {
         }
     }
 
-    /// Whether this node judges the parts `parts` of commit `c` valid (spec/permissions.md
-    /// §5): applied, not pending, each aspect valid, and, for a role commit, each of its
+    /// Whether this node judges the parts `parts` of commit `c` valid (spec/validity.md
+    /// §1): applied, not pending, each aspect valid, and, for a role commit, each of its
     /// grant ops applied (an aspect is valid while any op on it is: the loser of a single-use
     /// redemption race keeps its valid removal of L beside its void grant).
     pub fn judged_valid(&self, c: &CommitId, parts: &[usize]) -> bool {
@@ -564,7 +564,7 @@ mod tests {
     use osis_base::{Ak, Role, Tid, Value, Time};
     use osis_schema::core_types as ct;
 
-    // spec/permissions.md §4 (current key commits): certificates are the current valid writes, §5.2: a
+    // spec/permissions.md §4 (current key commits): certificates are the current valid writes, spec/validity.md §2: a
     // later write by a node without the role (here a reader)
     // is invalid and never stands for the newest commit on the aspect: admins would otherwise
     // delete the real one as superseded.

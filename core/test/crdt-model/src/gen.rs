@@ -288,7 +288,7 @@ pub struct Commit {
 /// `bulk` each ends with a large write (`bulk_value`); `honest`: a clock past every commit seen and
 /// keyless removals (else odd writers remove keyed, §5.6); `twins`: writers 0 and 1 share a source
 /// (pass it twice) and a clock but choose their ops apart, so copies of one write (equal stamps)
-/// differ in payload and one dot has two stamps, as forged copies carry (spec/permissions.md §5.2 One dot names one write).
+/// differ in payload and one dot has two stamps, as forged copies carry (spec/validity.md §4 One dot names one write).
 pub fn history(r: &mut Rng, types: &[Ty], sources: Vec<Source>, rounds: usize, bulk: bool, honest: bool, twins: bool) -> Vec<Commit> {
     history_led(r, types, sources, 0, rounds, bulk, honest, twins)
 }

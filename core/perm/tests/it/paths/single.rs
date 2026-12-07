@@ -2,7 +2,7 @@
 //! part walked in one component): a part's verdict reads only its own component
 //! (notes/perm-paths.md, Components). Compared on every differential world kind and on random
 //! part soups, from scratch, after arrival in a shuffled order and after forgetting half.
-//! spec/permissions.md §5.1, §5.2.
+//! spec/validity.md §1, §2.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use super::incremental::{in_every_order, reading, Tracked};

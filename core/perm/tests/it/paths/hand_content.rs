@@ -3,7 +3,7 @@
 //! and the model at the views the model's test reads (`agree`: statuses, histories, roles, void
 //! trusted writes, every delta's validity, copies, purges, disputes), with the walk's own reason
 //! where the rule is named; then the walk's own worlds for spec sentences no model test reaches.
-//! spec/permissions.md §5.1, §5.2, spec/history.md §2.
+//! spec/validity.md §1, §2, spec/history.md §2.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use super::{agree, agree_all, all, cid, commit, may_grant_world, model_cid, ms, paired, t, verdict, walk};
@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 // ---- Safety and liveness ----
 
-// spec/permissions.md §5.2: a cut write the removal or a writer's addendum names stands, a later
+// spec/validity.md §2: a cut write the removal or a writer's addendum names stands, a later
 // one does not.
 #[test]
 fn a_write_the_remover_or_a_writer_received_shows_a_later_one_does_not() {
@@ -37,7 +37,7 @@ fn a_write_the_remover_or_a_writer_received_shows_a_later_one_does_not() {
     assert_eq!(verdict(&w, &all(&w, &[r]), witnessed), Some(Content::Valid(By::Vouched)));
 }
 
-// spec/permissions.md §5.2: a write is judged along its stated path alone.
+// spec/validity.md §2: a write is judged along its stated path alone.
 #[test]
 fn a_write_on_a_cut_path_never_shows_by_another_path_its_signer_holds() {
     let (mut w, ..) = paired();
@@ -55,7 +55,7 @@ fn a_write_on_a_cut_path_never_shows_by_another_path_its_signer_holds() {
     agree_all(&w, &[r, r2]);
 }
 
-// spec/permissions.md §5.1: the thief's grant to a made-up key holds nothing where the removal is
+// spec/validity.md §1: the thief's grant to a made-up key holds nothing where the removal is
 // trusted, its content included.
 #[test]
 fn a_made_up_key_holds_nothing_where_the_removal_is_trusted() {
@@ -69,7 +69,7 @@ fn a_made_up_key_holds_nothing_where_the_removal_is_trusted() {
     agree_all(&w, &[r]);
 }
 
-// spec/permissions.md §5.2: a removal reaches a unit only through a node holding both.
+// spec/validity.md §2: a removal reaches a unit only through a node holding both.
 #[test]
 fn a_removal_logged_only_where_the_node_wrote_leaves_a_window() {
     let (mut w, gx, _) = paired();
@@ -93,7 +93,7 @@ fn shared_by_x() -> (World, Id, Id, Id, Id) {
     (w, gs, kc, r, later)
 }
 
-// spec/permissions.md §5.1 (Frontier: nothing but the frontier decides what X's writes before T
+// spec/validity.md §1.7 (Frontier: nothing but the frontier decides what X's writes before T
 // survive): X's grant H's removal does not list falls, with K's writes resting on it, whoever else
 // received it; listed, it stands.
 #[test]
@@ -110,7 +110,7 @@ fn a_grant_the_removal_does_not_list_falls_and_a_listed_one_stands() {
     assert_eq!(p.status(&inp.ids[&gs]), Some(Status::Applied));
 }
 
-// spec/permissions.md §5.1: the same for a removal X made: unlisted, it is undone and A2 holds T1
+// spec/validity.md §1: the same for a removal X made: unlisted, it is undone and A2 holds T1
 // again; listed, it stands.
 #[test]
 fn a_removal_the_removed_party_made_stands_only_where_listed() {
@@ -131,7 +131,7 @@ fn a_removal_the_removed_party_made_stands_only_where_listed() {
 
 // ---- The collateral grantee: re-grant from the first write made by right ----
 
-// spec/permissions.md §5.2 Re-grant: a re-granted path's writes count from each hop's first point,
+// spec/validity.md §2.5 Re-grant: a re-granted path's writes count from each hop's first point,
 // its first write made by right.
 #[test]
 fn a_collateral_grantees_writes_count_from_its_first_grant_by_right() {
@@ -145,7 +145,7 @@ fn a_collateral_grantees_writes_count_from_its_first_grant_by_right() {
     assert_eq!(verdict(&w, &all(&w, &[r]), week), Some(Content::Valid(By::Regranted)));
 }
 
-// spec/permissions.md §5.2 Re-grant: a grant the thief backdates is made by right, so a holder
+// spec/validity.md §2.5 Re-grant: a grant the thief backdates is made by right, so a holder
 // granted later may stamp content back to it.
 #[test]
 fn a_backdated_grant_moves_a_current_holders_first_point_back() {
@@ -158,7 +158,7 @@ fn a_backdated_grant_moves_a_current_holders_first_point_back() {
     assert_eq!(verdict(&w, &all(&w, &[r]), early), Some(Content::Valid(By::Regranted)));
 }
 
-// spec/permissions.md §5.2 Re-grant: a re-granted path counts from the latest of its hops' first
+// spec/validity.md §2.5 Re-grant: a re-granted path counts from the latest of its hops' first
 // points: X's write through A2 before A2's share of T1 stays invalid though X's own grant on A2 is
 // older (the walk's own world, read by the model too).
 #[test]
@@ -173,7 +173,7 @@ fn a_re_grant_counts_from_the_latest_hops_first_point() {
     assert_eq!(verdict(&w, &all(&w, &[]), late), Some(Content::Valid(By::Held)));
 }
 
-// spec/permissions.md §5.2 Re-grant: a may-grant grant is made by right, so it is its grant's first
+// spec/validity.md §2.5 Re-grant: a may-grant grant is made by right, so it is its grant's first
 // point: GU holds write on T1 with the flag, X (K's writer on A2 with the flag, GU's mint) grants N5 write
 // through it; N5's write, cut by H's removal of N5, counts again once H grants N5 write back.
 #[test]
@@ -189,7 +189,7 @@ fn a_may_grant_grant_is_made_by_right_for_the_re_grant() {
     assert_eq!(verdict(&w, &all(&w, &[]), early), Some(Content::Valid(By::Regranted)));
 }
 
-// spec/permissions.md §5.2 Re-grant: a stranger's grant is not made by right, so it moves no first
+// spec/validity.md §2.5 Re-grant: a stranger's grant is not made by right, so it moves no first
 // point back (the walk's own world, read by the model too).
 #[test]
 fn a_strangers_grant_moves_no_first_point_back() {
@@ -203,7 +203,7 @@ fn a_strangers_grant_moves_no_first_point_back() {
 
 // ---- Addenda ----
 
-// spec/permissions.md §5.2: an addendum vouches only against a removal ordered before it: B's
+// spec/validity.md §2: an addendum vouches only against a removal ordered before it: B's
 // addendum stamped before H's removal keeps nothing; the one after keeps X's write.
 #[test]
 fn an_addendum_vouches_only_after_its_removal() {
@@ -218,7 +218,7 @@ fn an_addendum_vouches_only_after_its_removal() {
     assert_eq!(verdict(&w, &all(&w, &[r]), xc), Some(Content::Valid(By::Vouched)));
 }
 
-// spec/permissions.md §5.2 Addenda: an addendum keyed by a commit answers the cut its second part
+// spec/validity.md §2.3 Addenda: an addendum keyed by a commit answers the cut its second part
 // makes.
 #[test]
 fn an_addendum_answers_every_cut_its_removals_commit_makes() {
@@ -234,7 +234,7 @@ fn an_addendum_answers_every_cut_its_removals_commit_makes() {
     assert_eq!(verdict(&w, &all(&w, &[]), zc), Some(Content::Valid(By::Vouched)));
 }
 
-// spec/permissions.md §5.2: an addendum vouches for no commit of its own signer.
+// spec/validity.md §2: an addendum vouches for no commit of its own signer.
 #[test]
 fn an_addendum_vouches_for_no_commit_of_its_own_signer() {
     let (mut w, ..) = paired();
@@ -247,7 +247,7 @@ fn an_addendum_vouches_for_no_commit_of_its_own_signer() {
     assert_eq!(verdict(&w, &all(&w, &[r]), back), Some(Content::Invalid));
 }
 
-// spec/permissions.md §5.2: a re-granted writer's addendum written after its new grant vouches.
+// spec/validity.md §2: a re-granted writer's addendum written after its new grant vouches.
 #[test]
 fn a_re_granted_writers_later_addendum_vouches() {
     let (mut w, ..) = paired();
@@ -310,7 +310,7 @@ fn a_removed_signers_backdated_purge_takes_nothing() {
 
 // ---- Covers ----
 
-// spec/permissions.md §5.2: a cover by a writer not yet holding the removal carries the late write
+// spec/validity.md §2: a cover by a writer not yet holding the removal carries the late write
 // for good (the accepted window).
 #[test]
 fn a_cover_by_a_writer_not_yet_holding_the_removal_carries_the_late_write() {
@@ -325,7 +325,7 @@ fn a_cover_by_a_writer_not_yet_holding_the_removal_carries_the_late_write() {
     }
 }
 
-// spec/permissions.md §5.2: an own cover named by the removal: the valid covers' copies show the
+// spec/validity.md §2: an own cover named by the removal: the valid covers' copies show the
 // forgotten write, named or not.
 #[test]
 fn a_removal_naming_its_own_cover_keeps_what_the_cover_carries() {
@@ -339,7 +339,7 @@ fn a_removal_naming_its_own_cover_keeps_what_the_cover_carries() {
     agree(&w, &all(&w, &[r]).without(&[x]));
 }
 
-// spec/permissions.md §5.2: a fallen cover takes nothing honest; listed, it carries both.
+// spec/validity.md §2: a fallen cover takes nothing honest; listed, it carries both.
 #[test]
 fn a_fallen_cover_takes_nothing_honest() {
     let (mut w, ..) = paired();
@@ -357,7 +357,7 @@ fn a_fallen_cover_takes_nothing_honest() {
 
 // ---- Disputes ----
 
-// spec/permissions.md §5.1 Trust set: two removals each undoing one of two removed keys' backdated
+// spec/validity.md §5.1 Trust set: two removals each undoing one of two removed keys' backdated
 // lowerings of B (X's and N5's, after X removed N5 and H removed X) change nothing trusted alone,
 // so each is tried beside the other: at a node trusting nothing both are shown, and the walk and
 // the model agree on them and on the reading once both are chosen.
@@ -374,7 +374,7 @@ fn masking_lowerings_removals_are_shown_together() {
 
 // ---- Alike: a reader outside A ----
 
-// spec/permissions.md §5.2: a reader holding the leaves of its evidence reads as a member.
+// spec/validity.md §2: a reader holding the leaves of its evidence reads as a member.
 #[test]
 fn a_reader_with_the_leaves_of_its_evidence_reads_as_a_member() {
     let (mut w, ..) = paired();
@@ -504,7 +504,7 @@ fn an_grant_write_whose_holder_is_its_target_is_not_applied() {
     assert!(p.history(&Holder::Thing(t(KA)), &t(KA)).is_empty());
 }
 
-// spec/permissions.md §5.1: a removal saying retain (`until` 0, role read) restores read in the
+// spec/validity.md §1: a removal saying retain (`until` 0, role read) restores read in the
 // grant as restored, as the spec's words read it (issues/walk-open-readings.md 2, open):
 // a second explicit removal of the same holder then falls from read to none and is judged.
 #[test]
@@ -527,7 +527,7 @@ fn admin_only(on: u32, path: &[u32], class: DeltaClass) -> Part {
     Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Delta(d) }
 }
 
-// spec/permissions.md §5.2: an admin-only delta is judged with admin in place of write: cut by a
+// spec/validity.md §2: an admin-only delta is judged with admin in place of write: cut by a
 // fall from admin, vouched for only by an addendum whose path gives admin. X, admin on A, writes
 // admin-only content on T; H lowers X to write listing nothing; N's addendum (write on A) vouches
 // for nothing, B's (admin) does. X's plain write stays valid: the lowering is no cut below write.
@@ -553,7 +553,7 @@ fn an_addendum_vouches_for_admin_only_content_only_by_admin() {
     assert_eq!(p.content(&WriteId(cid(5), 0)), Some(Content::Invalid));
 }
 
-// spec/permissions.md §5.2: a commit carrying a purge request is no content an addendum vouches
+// spec/validity.md §2: a commit carrying a purge request is no content an addendum vouches
 // for: X's commit of a write and a purge request, cut, stays invalid whatever B's addendum lists.
 #[test]
 fn an_addendum_vouches_for_no_commit_carrying_a_purge_request() {
@@ -602,7 +602,7 @@ fn verdicts(commits: &[Commit]) -> Paths {
     Paths::evaluate(&recs(), BTreeSet::new(), commits)
 }
 
-// spec/permissions.md §5.2 Addenda: an addendum vouches only for a delta ordered before its
+// spec/validity.md §2.3 Addenda: an addendum vouches only for a delta ordered before its
 // removal: X's write stamped after H's removal stays invalid whatever B's addendum lists (else a
 // colluding writer keeps the removed party's later writes).
 #[test]
@@ -614,7 +614,7 @@ fn an_addendum_vouches_for_nothing_stamped_after_its_removal() {
     assert_eq!(verdicts(&w).content(&WriteId(cid(8), 0)), Some(Content::Invalid));
 }
 
-// spec/permissions.md §5.2 Addenda: an addendum vouches only for deltas on its own thing: B's
+// spec/validity.md §2.3 Addenda: an addendum vouches only for deltas on its own thing: B's
 // addendum on S names X's write on T in vain; the same on T vouches.
 #[test]
 fn an_addendum_vouches_only_on_its_own_thing() {
@@ -624,7 +624,7 @@ fn an_addendum_vouches_only_on_its_own_thing() {
     assert_eq!(on(KT), Some(Content::Valid(By::Vouched)));
 }
 
-// spec/permissions.md §5.2 Copies: a list naming a snapshot names what it carries for that
+// spec/validity.md §2.6 Copies: a list naming a snapshot names what it carries for that
 // snapshot's thing and aspect, and only a valid snapshot of the delta's thing and aspect shows its
 // copy: H's removal names B's snapshots of T's `other.0` and of S's `doc.0`, both carrying X's
 // write on T's `doc.0`, which stays cut and is no copy; a snapshot of T's `doc.0` names it.
@@ -639,7 +639,7 @@ fn a_snapshot_names_and_copies_only_its_own_thing_and_aspect() {
     assert_eq!(with(snapshot(KT, "doc.0", &[4])), Some(Content::Valid(By::Listed)));
 }
 
-// spec/permissions.md §5.2 Addenda: addenda vouch for no snapshot: X's snapshot, cut, stays
+// spec/validity.md §2.3 Addenda: addenda vouch for no snapshot: X's snapshot, cut, stays
 // invalid whatever B's addendum lists.
 #[test]
 fn an_addendum_vouches_for_no_snapshot() {
@@ -647,7 +647,7 @@ fn an_addendum_vouches_for_no_snapshot() {
     assert_eq!(verdicts(&w).content(&WriteId(cid(4), 0)), Some(Content::Invalid));
 }
 
-// spec/permissions.md §5.2 Addenda (A is valid: the least fixpoint): validity passes along a chain
+// spec/validity.md §2.3 Addenda (A is valid: the least fixpoint): validity passes along a chain
 // of addenda. X's write is cut by H's removal at 5; Y's addendum at 6 vouches for it, Y is removed
 // at 7; Z's addendum at 8 vouches for Y's, Z is removed at 9; B's at 10 vouches for Z's. Each
 // holds by the next; without B's none does.
@@ -672,7 +672,7 @@ fn validity_passes_along_a_chain_of_addenda() {
     assert!(ids.iter().all(|id| p.content(id) == Some(Content::Valid(By::Vouched))), "{:?}", ids.map(|id| p.content(&id)));
 }
 
-// spec/permissions.md §5.2 Addenda: an addendum vouches only for a delta ordered before its
+// spec/validity.md §2.3 Addenda: an addendum vouches only for a delta ordered before its
 // removal, which is ordered before the addendum, so support only runs back in position and no set
 // of addenda supports itself: Y's and Z's addenda, each cut, each naming the other against the
 // other's removal, stay invalid.
@@ -692,7 +692,7 @@ fn addenda_naming_each_other_support_nothing() {
     assert_eq!((p.content(&WriteId(cid(12), 0)), p.content(&WriteId(cid(14), 0))), (Some(Content::Invalid), Some(Content::Invalid)));
 }
 
-// spec/permissions.md §5.2 Copies: no snapshot carries a role commit, so no list names one through
+// spec/validity.md §2.6 Copies: no snapshot carries a role commit, so no list names one through
 // a snapshot and no snapshot shows one as a copy: H's removal names B's `keys.0` snapshot claiming
 // X's key rotation, which stays cut.
 #[test]
@@ -706,7 +706,7 @@ fn no_snapshot_carries_a_role_commit() {
     assert!(p.copies().is_empty());
 }
 
-// spec/permissions.md §5.2 Copies: only a list reads what a snapshot carries for validity. B's
+// spec/validity.md §2.6 Copies: only a list reads what a snapshot carries for validity. B's
 // snapshot of X's cut write, coming and going, is reported in `carried` where no held list names
 // it (the write turns a copy and back, never valid) and in `named` where H's removal lists it (the
 // write turns valid and back): the two never hold the same commit.
@@ -727,7 +727,7 @@ fn a_snapshot_reports_what_it_carries_as_named_only_where_a_list_names_it() {
     }
 }
 
-// spec/permissions.md §5.2 Copies: a snapshot's reading lists the commits it carries among those
+// spec/validity.md §2.6 Copies: a snapshot's reading lists the commits it carries among those
 // held when it is read, and a carried commit arriving later brings its own pair (`Paths::sync`):
 // X's write arriving after B's snapshot of it, which H's removal lists, reads as where the
 // snapshot listed it from the start, with the snapshot not given again; going, it takes the pair.
@@ -750,7 +750,7 @@ fn a_commit_arriving_after_its_snapshot_is_carried_by_it() {
     assert!(p.copies().is_empty() && p.reads(&commit(5, ms(3), KB, vec![snapshot(KT, "doc.0", &[])]), &[]));
 }
 
-// spec/permissions.md §5.2 Position: a commit with no grant-class part is ordered at the start of
+// spec/validity.md §2.1 Position: a commit with no grant-class part is ordered at the start of
 // its `ts`, so X's key rotation stamped in the millisecond of H's removal is ordered before it and
 // cut by it, whatever the signers' tids; listed, it stands.
 #[test]
@@ -773,7 +773,7 @@ fn cut_twice() -> World {
     w
 }
 
-// spec/permissions.md §5.2 (content): M's cut of (A, CT) refuses Z's later write through [A];
+// spec/validity.md §2.1 (content): M's cut of (A, CT) refuses Z's later write through [A];
 // H's later removal of Z listing it answers H's cut alone. Mutation: one answered cut answering
 // every cut fails it.
 #[test]
@@ -791,7 +791,7 @@ fn a_cuts_list_keeps_a_write_from_that_cut_alone() {
     assert_eq!(verdict(&w, &all(&w, &[]), c), Some(Content::Invalid));
 }
 
-// spec/permissions.md §5.2 (content): Z's write, stamped after both removals and listed by both
+// spec/validity.md §2.1 (content): Z's write, stamped after both removals and listed by both
 // (backdated removals: an honest remover's clock passes what it received, spec/crdt.md HLC
 // rules), stands where each cut lists it; where only M lists it H's cut, the grant's last
 // write before it, refuses it.
@@ -808,7 +808,7 @@ fn a_write_after_two_cuts_stands_where_each_lists_it() {
     }
 }
 
-// spec/permissions.md §5.2 (content): two cuts of one grant after the write, the first listing it
+// spec/validity.md §2.1 (content): two cuts of one grant after the write, the first listing it
 // or not: it stands only where each cut is answered, an addendum answering the cut it is against
 // alone. Mutations: an addendum answering any cut, a list answering every cut, fail it.
 #[test]
@@ -837,7 +837,7 @@ fn a_write_stands_only_where_every_later_cut_of_its_grant_answers_it() {
     }
 }
 
-// spec/permissions.md §5.2 (content): a write stamped before its path gave the role, listed by a
+// spec/validity.md §2.1 (content): a write stamped before its path gave the role, listed by a
 // later cut: the list answers the cut, not the missing grant.
 #[test]
 fn a_list_gives_no_role_the_path_never_gave() {
@@ -849,7 +849,7 @@ fn a_list_gives_no_role_the_path_never_gave() {
     assert_eq!(verdict(&w, &all(&w, &[]), c), Some(Content::Invalid));
 }
 
-// spec/permissions.md §5.2 (content): the grant before an answering cut is read at the write's
+// spec/validity.md §2.1 (content): the grant before an answering cut is read at the write's
 // `ts`: a grant ended by then gives nothing back. Mutation: read at the cut's `ts` fails it.
 #[test]
 fn an_answered_cut_gives_back_only_what_the_grant_gave_at_the_write() {
@@ -863,7 +863,7 @@ fn an_answered_cut_gives_back_only_what_the_grant_gave_at_the_write() {
     }
 }
 
-// spec/permissions.md §5.2 (content): a grant cut, re-granted and cut again, the second cut listing
+// spec/validity.md §2.1 (content): a grant cut, re-granted and cut again, the second cut listing
 // both of Z's writes: the one after the re-grant stands by it, the one the first cut refused stays
 // refused.
 #[test]
@@ -880,7 +880,7 @@ fn a_second_cut_of_an_grant_answers_only_what_the_first_left_standing() {
     assert_eq!(verdict(&w, &all(&w, &[]), c1), Some(Content::Valid(By::Listed)));
 }
 
-// spec/permissions.md §5.2 (addenda): B's addendum against H's removal of Z keeps Z's write while
+// spec/validity.md §2.3 (addenda): B's addendum against H's removal of Z keeps Z's write while
 // the addendum stands against H's later removal of B: where H's list names it.
 #[test]
 fn an_addendum_keeps_a_write_while_it_stands_against_its_witness_removal() {
@@ -897,7 +897,7 @@ fn an_addendum_keeps_a_write_while_it_stands_against_its_witness_removal() {
     }
 }
 
-// spec/permissions.md §5.2 (addenda): M cuts (A, CT) and H removes Z after Z's write through [A],
+// spec/validity.md §2.3 (addenda): M cuts (A, CT) and H removes Z after Z's write through [A],
 // neither listing it; W's addendum against H's removal answers H's cut alone: the write stands once
 // W answers M's cut too. Mutation: an addendum answering every cut of the path fails it.
 #[test]
@@ -915,7 +915,7 @@ fn an_addendum_answers_the_cut_it_is_against_alone() {
     assert_eq!(verdict(&w, &all(&w, &[]), c), Some(Content::Valid(By::Vouched)));
 }
 
-// spec/permissions.md §5.2 (content): Z's one commit on CT through [A] and on A; M cuts (A, CT),
+// spec/validity.md §2.1 (content): Z's one commit on CT through [A] and on A; M cuts (A, CT),
 // then H removes Z listing the commit in both leaves: the part on A stands, the part on CT falls.
 #[test]
 fn a_commits_parts_answer_the_cuts_of_their_own_paths() {
@@ -929,7 +929,7 @@ fn a_commits_parts_answer_the_cuts_of_their_own_paths() {
     assert_eq!(verdict(&w, &all(&w, &[]), parts[1]), Some(Content::Valid(By::Listed)));
 }
 
-// spec/permissions.md §5.1 (the list): an entry in thing t's leaf names its commit's part on t
+// spec/validity.md §1.8 (the list): an entry in thing t's leaf names its commit's part on t
 // alone: Z's commit on T1 through [A] and on A, listed in T1's leaf only, keeps its part on T1 and
 // loses its part on A; listed in both leaves (the honest remover), both stand. Mutation: an entry
 // naming its commit's parts on every thing fails it.
@@ -950,7 +950,7 @@ fn a_list_entry_names_its_part_on_its_leafs_thing_alone() {
     assert_eq!(verdict(&w2, &all(&w2, &[]), on_a), Some(Content::Valid(By::Listed)));
 }
 
-// spec/permissions.md §5.1 (the list): the same for grant-class parts a lowering's audit drops: X's
+// spec/validity.md §1.8 (the list): the same for grant-class parts a lowering's audit drops: X's
 // commit granting on T1 through [A] and on A, listed in T1's leaf alone, keeps the grant on T1 and
 // drops the one on A. Mutation: `List::names` reading every leaf fails it.
 #[test]

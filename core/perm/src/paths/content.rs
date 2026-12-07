@@ -1,4 +1,4 @@
-//! Content (spec/permissions.md §5.2): a delta's validity derived at read from the walk's per-grant state,
+//! Content (spec/validity.md §2): a delta's validity derived at read from the walk's per-grant state,
 //! its first points and what names the delta (notes/perm-paths.md, Step 3b design).
 //! Delta facts are read through the `Store` seam the engine backs with its store index
 //! (notes/perm-paths.md, The delta-facts seam); in memory stay only role commits' facts and the
@@ -24,7 +24,7 @@ pub struct Fact {
     pub id: WriteId,
     pub ts: Ts,
     pub signer: Tid,
-    /// The start of its `ts` (spec/permissions.md §5.2 Position).
+    /// The start of its `ts` (spec/validity.md §2.1 Position).
     pub pos: Key,
     pub on: Tid,
     pub aspect: Ak,
@@ -610,7 +610,7 @@ impl<S: Store> Facts<S> {
     }
 
     /// The commits a list names `d` by: its own, and those of the snapshots on its thing and
-    /// aspect carrying it (spec/permissions.md §5.2 Copies).
+    /// aspect carrying it (spec/validity.md §2.6 Copies).
     fn named_as(&self, d: &Fact, counts: &mut Counts) -> Vec<CommitId> {
         let mut commits = vec![d.commit()];
         for s in self.carriers(&d.commit()) {
@@ -640,7 +640,7 @@ impl<S: Store> Facts<S> {
         })
     }
 
-    /// The grant writes answering `d` (spec/permissions.md §5.2 Content): those whose frontier names its commit,
+    /// The grant writes answering `d` (spec/validity.md §2.1 Content): those whose frontier names its commit,
     /// and with `addenda` the removal parts a valid addendum naming it vouches against. Each answers its own cut alone (`stands`).
     fn answered(&self, tl: &Walk, d: &Fact, addenda: bool, counts: &mut Counts) -> BTreeSet<WriteId> {
         let mut out = BTreeSet::new();
@@ -660,7 +660,7 @@ impl<S: Store> Facts<S> {
         out
     }
 
-    /// Whether `d` stands for `r` against every cut of its path below `r` (spec/permissions.md §5.2 Content):
+    /// Whether `d` stands for `r` against every cut of its path below `r` (spec/validity.md §2.1 Content):
     /// per hop, every cut ordered at or after it (read: as `holds_role`) is answered, and the hop
     /// gives `r` just before it, or its last write before it is an answered cut that the hop gave
     /// `r` just before, read at `d`'s `ts`. A cut's answer speaks for that cut alone: valid as if
@@ -695,7 +695,7 @@ impl<S: Store> Facts<S> {
             && !self.store.of_commit(&d.commit(), None).iter().any(|id| self.store.get(id).is_some_and(|f| matches!(f.class, FactClass::Purge(_))))
     }
 
-    /// The cuts of `d`'s path addendum `a` (assumed valid) vouches against for `d` (spec/permissions.md §5.2
+    /// The cuts of `d`'s path addendum `a` (assumed valid) vouches against for `d` (spec/validity.md §2.3
     /// Addenda): its removal's parts cutting the path below what `d` needs, ordered after `d` and
     /// before `a`, where its other conditions hold.
     fn vouches(&self, tl: &Walk, a: &Fact, d: &Fact, counts: &mut Counts) -> Vec<WriteId> {
@@ -734,7 +734,7 @@ impl<S: Store> Facts<S> {
         bound.is_none_or(|b| d.pos > b)
     }
 
-    /// An own cover (spec/permissions.md §5.2 Own cover): its path gave the role it needs just before its
+    /// An own cover (spec/validity.md §2.6 Own cover): its path gave the role it needs just before its
     /// position, and an explicit lowering the timeline applies, signed by its signer, ordered at
     /// or after it, lists it.
     fn own_cover(&self, tl: &Walk, d: &Fact, counts: &mut Counts) -> bool {
@@ -767,7 +767,7 @@ impl<S: Store> Facts<S> {
         }
     }
 
-    /// Valid, and by what (spec/permissions.md §5.2: held, listed, vouched for by a valid addendum, re-granted).
+    /// Valid, and by what (spec/validity.md §2: held, listed, vouched for by a valid addendum, re-granted).
     fn valid(&self, tl: &Walk, d: &Fact, counts: &mut Counts) -> Option<By> {
         match self.base(tl, d, counts) {
             Some(By::Regranted) | None if self.vouched(tl, d, counts) => Some(By::Vouched),
@@ -796,7 +796,7 @@ impl<S: Store> Facts<S> {
     }
 
     /// The held snapshots carrying held commit `c`: none for a role commit, which no snapshot
-    /// carries (spec/permissions.md §5.2 Copies: role commits are never compacted).
+    /// carries (spec/validity.md §2.6 Copies: role commits are never compacted).
     fn carriers(&self, c: &CommitId) -> Vec<WriteId> {
         if self.commits.contains_key(c) { vec![] } else { self.store.carrying(c) }
     }
@@ -981,7 +981,7 @@ impl<S: Store> Facts<S> {
     }
 
     /// The own covers that a lowering among `parts` (whose status changed) lists, by its signer:
-    /// such a cover's validity reads that lowering (spec/permissions.md §5.2 Own cover).
+    /// such a cover's validity reads that lowering (spec/validity.md §2.6 Own cover).
     pub(super) fn own_listed(&self, parts: &BTreeSet<WriteId>) -> BTreeSet<CommitId> {
         let mut out = BTreeSet::new();
         for id in parts {

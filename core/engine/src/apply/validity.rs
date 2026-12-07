@@ -1,4 +1,4 @@
-//! Validity through osis-perm (spec/permissions.md §5): each held commit is given to the walk as
+//! Validity through osis-perm (spec/validity.md §1): each held commit is given to the walk as
 //! its reading (`reading`: grant writes, deltas along their stated paths), each delta is judged by
 //! a point query (layer 2), and a change of the walk re-judges the deltas it reaches; an aspect with a flip is rebuilt from its held bodies
 //! (un-merge or re-merge, spec/crdt.md §4.6). Also the role-commit content rules
@@ -160,7 +160,7 @@ pub(crate) fn index_addenda(core: &mut Core, point: Point, parts: &AddendaParts)
     }
 }
 
-/// Indexes commit `id`'s addendum deltas (spec/permissions.md §5.2, Addenda): every `addenda.0`
+/// Indexes commit `id`'s addendum deltas (spec/validity.md §2.3, Addenda): every `addenda.0`
 /// delta its header names is its signer's write, whether its body is held or not; `parts`, the
 /// bodies just held, say its entries. A delta of a commit other than a content one is no
 /// addendum.
@@ -181,7 +181,7 @@ pub(crate) fn note_addenda(core: &mut Core, h: &Header, id: &CommitId, parts: &[
 }
 
 /// Forgets what addendum part `ai` of commit `id` says, its body dropped: it stays its author's
-/// write, listing nothing (spec/permissions.md §5.2, Addenda).
+/// write, listing nothing (spec/validity.md §2.3, Addenda).
 pub(crate) fn forget_addendum_body(core: &mut Core, id: &CommitId, tid: &Tid) {
     if let Some(a) = core.ix.addenda.get(&(*tid, *id)).filter(|a| !a.entries.is_empty()) {
         let point = a.point;
@@ -502,7 +502,7 @@ pub(crate) fn grant_writes_of(core: &Core, h: &View, id: &CommitId, parts: &Perm
     out
 }
 
-/// Where a part sits in the order its path wait reads (spec/permissions.md §5.1 step 1, §5.2
+/// Where a part sits in the order its path wait reads (spec/validity.md §1.2 step 1, §2.1
 /// Position).
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Place {
@@ -513,7 +513,7 @@ pub(crate) enum Place {
     Write(Point, Option<WritePlace>),
 }
 
-/// A grant write's place among its commit's (spec/permissions.md §5.1 step 1): on a grant of a
+/// A grant write's place among its commit's (spec/validity.md §1.2 step 1): on a grant of a
 /// path the commit states or not, then thing, then holder.
 pub(crate) type WritePlace = (bool, Tid, Holder);
 
@@ -958,7 +958,7 @@ fn resolve(tx: &mut Tx<'_>, ids: BTreeSet<CommitId>) -> Result<()> {
 }
 
 /// Is aspect `ai` of a held commit whose view is `view` (its purge author, the paths known here)
-/// valid (spec/permissions.md §5.2)?
+/// valid (spec/validity.md §2)?
 pub(crate) fn part_valid(core: &Core, h: &Header, view: &crate::engine::View, id: &CommitId, ai: usize) -> bool {
     Judge::new(core).part(h, view, id, ai)
 }
@@ -1057,7 +1057,7 @@ fn read(core: &Core, id: &CommitId, h: &Header, view: &View, carries: bool) -> o
             continue;
         }
         let class = if h.kind.is_compaction() {
-            // a list naming it names the held commits it carries (spec/permissions.md §5.2
+            // a list naming it names the held commits it carries (spec/validity.md §2.6
             // Copies); what it states of them is not read here
             let carries = if carries { Frontier::new(crate::retention::snapshot::carried(core, id, &a.tid, &a.ak)) } else { Frontier::default() };
             DeltaClass::Snapshot { carries, stated: BTreeMap::new(), own: h.own_cover }
@@ -1152,7 +1152,7 @@ impl<'a> Judge<'a> {
     }
 
     /// `part` of a part past the epoch rule: valid along the path its commit states for its
-    /// thing (spec/permissions.md §5.2), as the walk judges it.
+    /// thing (spec/validity.md §2), as the walk judges it.
     fn by_path(&mut self, h: &Header, view: &View, id: &CommitId, ai: usize, a: &osis_commit::AspectEntry) -> bool {
         let core = self.core;
         let ak = a.ak.as_str();
@@ -1431,7 +1431,7 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
                 tx.in_class(memory, |tx| {
                     let k = (*tid, ak.clone());
                     // a snapshot turned invalid gives nothing (its writer no longer vouches for it,
-                    // spec/permissions.md §5.2): parts dropped under its cover alone are missing again
+                    // spec/validity.md §2): parts dropped under its cover alone are missing again
                     // (an own replace likewise, spec/history.md §6 Own replaces)
                     let snaps = fell.get(&k).into_iter().flatten().any(|(c, _)| tx.core.ix.commits.get(c).is_some_and(|m| m.view.kind.is_compaction() || (0..m.parts()).any(|ai| m.whole(ai))));
                     let _s = osis_base::costs::span("rejudge: rebuild");
@@ -1594,8 +1594,8 @@ pub(crate) fn check_content_rules(core: &Core, h: &Header, parts: &[(usize, Deco
             return Err(Error::BadInput("a role commit changes more than one grant"));
         }
     }
-    // a frontier rides on an explicit write that audits (spec/permissions.md §5.1 step 4): one
-    // below the grant as restored, a removal (of an absent grant too, §2) included
+    // a frontier rides on an explicit write that audits (spec/validity.md §1.5 step 4): one
+    // below the grant as restored, a removal (of an absent grant too, spec/permissions.md §2) included
     let audits = changed.iter().any(|(target, m, new)| new.is_none() || core.timelines().get(target).is_some_and(|tl| tl.audits(m, target, *new, h.ts)));
     if h.frontier.is_some() && !audits && !changed.is_empty() {
         return Err(Error::BadInput("a frontier on a commit that audits nothing"));

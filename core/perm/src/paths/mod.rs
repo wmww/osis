@@ -1,5 +1,5 @@
 //! The permission walk along stated paths (notes/perm-paths.md;
-//! spec/permissions.md §1, §2, §5.1, §5.2, spec/history.md §2): every grant-class part (a grant write)
+//! spec/permissions.md §1, §2, spec/validity.md §1, §2, spec/history.md §2): every grant-class part (a grant write)
 //! is judged along the one path its commit states for its thing, in key order, each lowering
 //! judged once; every delta is judged along its path by point queries on the walk, and a purge
 //! request's right as a delta of
@@ -61,7 +61,7 @@ pub struct Part {
 #[derive(Clone, Debug, PartialEq)]
 pub enum PartKind {
     Grant(GrantWrite),
-    /// Any other delta, judged as content (spec/permissions.md §5.2).
+    /// Any other delta, judged as content (spec/validity.md §2).
     Delta(Delta),
     /// An un-making of its thing (an `actor.0` part writing false): a closing part
     /// (spec/permissions.md §1 Close), as a destruction's delta is (`PartKind::closes`).
@@ -78,7 +78,7 @@ impl PartKind {
     }
 }
 
-/// A lowering's list (spec/permissions.md §5.1 The list) by leaf: per thing, the commits its leaf names. An
+/// A lowering's list (spec/validity.md §1.8 The list) by leaf: per thing, the commits its leaf names. An
 /// entry in thing t's leaf names its commit's parts on t alone, so a reader holding t's leaf alone
 /// reads it as a node holding every leaf (notes/reference-models.md, evidence 24). A single list
 /// naming commits whole (A1's header field) is the leaf of every thing those commits write.
@@ -126,12 +126,12 @@ pub struct GrantWrite {
     pub frontier: Option<Arc<List>>,
 }
 
-/// A delta judged as content (spec/permissions.md §5.2).
+/// A delta judged as content (spec/validity.md §2).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Delta {
     pub aspect: Ak,
     /// The role its aspect needs: write; admin for an admin-only aspect, `keys.0`,
-    /// `secrets.0` and a snapshot carrying one (spec/permissions.md §5.2, Compaction snapshot).
+    /// `secrets.0` and a snapshot carrying one (spec/validity.md §2.6, Compaction snapshot).
     pub needs: Role,
     /// Its purge author: an index into its members [signer, A1..Ak, the thing] (spec/history.md
     /// §2 Purge author); past them, bad input.
@@ -144,14 +144,14 @@ pub struct Delta {
 pub enum DeltaClass {
     /// A content commit's delta.
     Plain,
-    /// A role-class delta judged like content (`secrets.0`, `keys.0`, `actor.0`, spec/permissions.md §5.1).
+    /// A role-class delta judged like content (`secrets.0`, `keys.0`, `actor.0`, spec/validity.md §1).
     RoleClass,
     /// A compaction snapshot's delta, carrying copies of these commits' writes on its thing and
-    /// aspect; a list naming the snapshot names them (spec/permissions.md §5.1 Own cover). `stated`: what it
+    /// aspect; a list naming the snapshot names them (spec/validity.md §1.7 Own cover). `stated`: what it
     /// states of each carried commit (spec/crdt.md §8 `Facts`), read for a copy whose commit is not
-    /// held (spec/history.md §8 Without the header); `own`: marked as its signer's own cover (spec/permissions.md §5.2 Own cover).
+    /// held (spec/history.md §8 Without the header); `own`: marked as its signer's own cover (spec/validity.md §2.6 Own cover).
     Snapshot { carries: Frontier, stated: BTreeMap<CommitId, Stated>, own: bool },
-    /// The `addenda.0` entries its delta creates (spec/permissions.md §5.2 Addenda), each an addendum: per
+    /// The `addenda.0` entries its delta creates (spec/validity.md §2.3 Addenda), each an addendum: per
     /// removal its key names, the list its value holds.
     Addendum { entries: BTreeMap<CommitId, Frontier> },
     /// A purge request on this part's thing (spec/history.md §2), naming deltas of its aspect (a
@@ -242,11 +242,11 @@ pub enum Status {
     Unapplied,
 }
 
-/// A delta's verdict (spec/permissions.md §5.2).
+/// A delta's verdict (spec/validity.md §2).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Content {
     Valid(By),
-    /// Not valid, but shown by a valid snapshot's copy (spec/permissions.md §5.2 Copies).
+    /// Not valid, but shown by a valid snapshot's copy (spec/validity.md §2.6 Copies).
     Copied,
     Invalid,
 }
@@ -262,7 +262,7 @@ pub enum By {
     Vouched,
     /// Its path is re-granted.
     Regranted,
-    /// An own cover whose writer's applied lowering lists it (spec/permissions.md §5.2 Own cover).
+    /// An own cover whose writer's applied lowering lists it (spec/validity.md §2.6 Own cover).
     OwnCover,
 }
 
@@ -280,14 +280,14 @@ pub struct Changed {
     pub grants: BTreeMap<(Holder, Tid), Key>,
     /// Per grant, the latest key of a cut added or removed.
     pub cuts: BTreeMap<(Holder, Tid), Key>,
-    /// Edges whose final role or first point (spec/permissions.md §5.2 Re-grant) changed.
+    /// Edges whose final role or first point (spec/validity.md §2.5 Re-grant) changed.
     pub regrant: BTreeSet<(Holder, Tid)>,
     /// Commits whose namers changed: listed by a frontier or an addendum that went or was read
     /// further, carried by a snapshot a held list names that came, went or changed what it
     /// carries; an own cover a lowering of its signer lists whose status changed.
     pub named: BTreeSet<CommitId>,
     /// Commits, none in `named`, that a snapshot no held list names came or went carrying: a
-    /// list alone reads what a snapshot carries for validity (spec/permissions.md §5.2 Copies),
+    /// list alone reads what a snapshot carries for validity (spec/validity.md §2.6 Copies),
     /// so each can only have turned a copy or stopped being one. A reader holding a copy
     /// invalid judges none of them again.
     pub carried: BTreeSet<CommitId>,
@@ -524,13 +524,13 @@ impl<S: Store> Paths<S> {
         self.timeline.way(id)
     }
 
-    /// The commits of the seeds held part `id` would have were it trusted (spec/permissions.md
+    /// The commits of the seeds held part `id` would have were it trusted (spec/validity.md
     /// §5.1 Seeds), over the settled walk.
     pub fn seed_commits(&mut self, id: &WriteId) -> BTreeSet<CommitId> {
         self.timeline.seed_commits(id)
     }
 
-    /// (holder, target) as restored after every applied write (spec/permissions.md §5.1): what
+    /// (holder, target) as restored after every applied write (spec/validity.md §1): what
     /// it gives and what it lets grant.
     pub fn restored(&self, holder: &Holder, target: &Tid) -> (Option<Role>, Option<Role>) {
         self.timeline.restored(holder, target)
@@ -547,7 +547,7 @@ impl<S: Store> Paths<S> {
         self.facts.reached(ch)
     }
 
-    /// The held commits resting on (holder, target) (spec/permissions.md §5.1 Frontier): those
+    /// The held commits resting on (holder, target) (spec/validity.md §1.7 Frontier): those
     /// with a grant-class part resting on it or a delta stated along it.
     pub fn resting(&self, holder: &Holder, target: &Tid) -> BTreeSet<CommitId> {
         let mut out = self.timeline.resting(holder, target);
@@ -602,7 +602,7 @@ impl<S: Store> Paths<S> {
     }
 
     /// Commits a valid snapshot carries that no valid held delta of its thing and aspect is: shown
-    /// by the snapshot's copy alone (spec/permissions.md §5.2 Copies).
+    /// by the snapshot's copy alone (spec/validity.md §2.6 Copies).
     pub fn copies(&self) -> BTreeSet<CommitId> {
         self.facts.copies(&self.timeline, &mut Counts::default())
     }
@@ -652,7 +652,7 @@ impl<S: Store> Paths<S> {
         self.facts.could_hold(id, purge_by, author)
     }
 
-    /// Per grant with one, its first points for write and for admin (spec/permissions.md §5.2
+    /// Per grant with one, its first points for write and for admin (spec/validity.md §2.5
     /// Re-grant): the key of its first held write giving the role made by right.
     pub fn first_points(&self) -> BTreeMap<(Holder, Tid), [Option<Key>; 2]> {
         self.timeline.first_points()
@@ -670,7 +670,7 @@ impl<S: Store> Paths<S> {
         self.facts.naming(id)
     }
 
-    /// The part's key (spec/permissions.md §5.1 step 1).
+    /// The part's key (spec/validity.md §1.2 step 1).
     pub fn key(&self, id: &WriteId) -> Option<Key> {
         self.timeline.key_of(id)
     }
@@ -728,7 +728,7 @@ impl<S: Store> Paths<S> {
 
 
     /// The held lowerings whose trust would change what applies, which deltas are valid or the
-    /// final roles (spec/permissions.md §5.1 Trust set, dispute; `Candidates::Explicit`): per candidate the
+    /// final roles (spec/validity.md §5.1 Trust set, dispute; `Candidates::Explicit`): per candidate the
     /// trust switched on and back in place, each an update of the candidate's component, the
     /// readings compared only where the switch's `Changed` reaches (notes/perm-paths.md, Trust
     /// per component); and, where two or more candidates' drops each include another candidate's

@@ -1,4 +1,4 @@
-//! Foreign keysets (spec/crypto.md §4 Holders, Foreign; notes/disputes.md, Rotations under
+//! Foreign keysets (spec/validity.md §5.4 Foreign; notes/disputes.md, Rotations under
 //! a fork): a permanent fork on a holder M of A, A's admins holding A directly. Shapes from
 //! core/test/tla/rotation/ForkRot.tla.
 
@@ -74,7 +74,7 @@ fn held_valid(lp: &LocalPeer, i: usize, m: Tid, k: Epoch) -> bool {
     lp.peers[i].engine.core.ix.keysets.contains_key(&(m, Role::Read, k))
 }
 
-// spec/crypto.md §4 (Foreign), model `FR_m` (and `FR_m_now`, its negative control): under a
+// spec/validity.md §5.4 (Foreign), model `FR_m` (and `FR_m_now`, its negative control): under a
 // permanent fork on holder M, each side holding the other's keysets of M invalid, the
 // rotations of A stop: each side's epoch of A boxing M at its own keyset is foreign at the other,
 // supersedes nothing there and makes nothing due there. As built (every valid rotation
@@ -124,7 +124,7 @@ fn concurrent_epochs() -> (LocalPeer, Tid, Tid, Epoch, Epoch) {
     (lp, m, a, ep, eq)
 }
 
-// spec/crypto.md §4 (Foreign: makes no rotation due), model `FR_m_supsonly`: P's epoch eP, held at
+// spec/validity.md §5.4 (Foreign: makes no rotation due), model `FR_m_supsonly`: P's epoch eP, held at
 // Q, boxes M at kP, held invalid at Q: a stale box, which would make Q's knowing re-key due; eP
 // is foreign at Q, so nothing is due there, and alike at P for eQ.
 #[test]
@@ -137,7 +137,7 @@ fn foreign_epoch_makes_nothing_due() {
     }
 }
 
-// spec/crypto.md §4 (Foreign: supersedes nothing), model `FR_m_dueonly`: P, holding eQ (foreign
+// spec/validity.md §5.4 (Foreign: supersedes nothing), model `FR_m_dueonly`: P, holding eQ (foreign
 // at P), rotates A again (eP2): its keyset lists eQ nowhere, its history box carries it. At Q,
 // eP2 is foreign and supersedes nothing: eQ stays current there, Q's newest, and nothing is due;
 // superseding, it would leave Q only foreign epochs to write under, a rotation due at once.
@@ -156,7 +156,7 @@ fn foreign_rotation_supersedes_nothing() {
     assert_eq!(due_now(&mut lp, Q, a), 0);
 }
 
-// spec/crypto.md §4 (Foreign: blocked, current), model `FR_m_exclude` (`Kept`): eP at Q is blocked
+// spec/validity.md §5.4 (Foreign: blocked, current), model `FR_m_exclude` (`Kept`): eP at Q is blocked
 // (nobody there encrypts under it) yet current: a grant there boxes the grantee at it, and Q's
 // next rotation's history box carries it (its keyset does not list it: ForkDepth `FD_fork_list`),
 // so its content stays readable to Q's later holders.
@@ -233,7 +233,7 @@ fn fork_below_g() -> (LocalPeer, Tid, Tid, Tid) {
     (lp, m, a, g)
 }
 
-// spec/crypto.md §4 (Foreign: an epoch boxing a foreign keyset is foreign): the fork on M two
+// spec/validity.md §5.4 (Foreign: an epoch boxing a foreign keyset is foreign): the fork on M two
 // levels below G (M a reader of A, A a reader of G, P and Q admins of all three). P's epoch of G
 // boxes A at P's epoch of A, foreign at Q: P's epoch of G is foreign at Q in turn, so the
 // rotations of G stop as A's do (judged one level only, the sides rotate G in turn for good).
@@ -289,7 +289,7 @@ fn rounds_over(lp: &mut LocalPeer, things: &[Tid], max: usize) -> Vec<usize> {
     out
 }
 
-// spec/crypto.md §4 (Foreign: an epoch boxing a foreign keyset is foreign, and above its thing
+// spec/validity.md §5.4 (Foreign: an epoch boxing a foreign keyset is foreign, and above its thing
 // a foreign keyset is sealed to nowhere; Seal), model `ForkDepth` (`FD_fork`; `FD_fork_builder`,
 // `FD_fork_list` its negative controls): the fork on M two levels below G, but P rotates A and G
 // first and Q only once it holds them. Were P's keyset of A an anchor or Seal candidate to G at
@@ -353,7 +353,7 @@ fn fork_with_one_role_rotators() -> (LocalPeer, Tid, Tid, Tid, Epoch) {
     (lp, m, a, g, eq)
 }
 
-// spec/crypto.md §4 (Foreign; Left out; Re-key: at most one rotation of M per rotator of M):
+// spec/validity.md §5.4 (Foreign), spec/crypto.md §4 (Left out; Re-key: at most one rotation of M per rotator of M):
 // on P's side Q's epoch eQ of A is foreign, current and blocked, and lists A's first epoch, which
 // it keeps stale. W rotates G: Seal gives that stale keyset, so W leaves A out of G, recording
 // eQ with causes that stand for good. R re-keys A at G's pass end; its rotation carries

@@ -5,7 +5,7 @@
 //! walk's own worlds for spec sentences no model world reaches (selectors and stamps, a
 //! destruction by a writer and of every aspect, the author class through a listed thing, a copy
 //! judged by every snapshot's statement, an own cover by another signer's lowering, could hold).
-//! spec/history.md §2, spec/permissions.md §5.2 Own cover;
+//! spec/history.md §2, spec/validity.md §2.6 Own cover;
 //! spec/history.md §2 Could hold the right, §8 Purge.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -129,7 +129,7 @@ fn a_request_reaches_the_copy_of_a_write_the_node_does_not_hold() {
     assert!(shows(&w, &late, d) && purged(&w, &late).contains(&d));
 }
 
-// spec/permissions.md §5.2: Own cover: an own cover stands while the removal naming it
+// spec/validity.md §2.6: Own cover: an own cover stands while the removal naming it
 // applies: H forgot X's write under its own cover S and its removal of X names S; B later removes
 // H listing the removal but not S. X's write shows at H by S's copy; B listing nothing, H's removal
 // falls and S with it.
@@ -148,7 +148,7 @@ fn an_own_cover_stands_while_its_removal_applies() {
     }
 }
 
-// spec/permissions.md §5.2: Own cover, "an explicit lowering R the timeline applies": an
+// spec/validity.md §2.6: Own cover, "an explicit lowering R the timeline applies": an
 // own cover stands while its removal applies, whatever that removal takes from its grant here: a
 // node holding H's removal of X but not H's grant of X reads H's own cover as H does.
 #[test]
@@ -166,7 +166,7 @@ fn an_own_cover_stands_while_its_removal_applies_whatever_it_takes_here() {
     assert_eq!(p.content(&inp.ids[&s]), Some(Content::Valid(osis_perm::paths::By::OwnCover)));
 }
 
-// spec/permissions.md §5.2: Own cover, "its path gave the role S needs on the thing just
+// spec/validity.md §2.6: Own cover, "its path gave the role S needs on the thing just
 // before S's key": an own cover whose path gave its writer no role just before it stands by
 // nothing: Z, granted admin on A only after writing it, lists it in its removal of B.
 #[test]
@@ -287,7 +287,7 @@ fn a_destruction_names_every_aspect() {
     assert_eq!(p.purged(), BTreeSet::from([inp.ids[&doc], note_id]));
 }
 
-// spec/permissions.md §5.2: Own cover, "signed by S's signer": an own cover stands only by
+// spec/validity.md §2.6: Own cover, "signed by S's signer": an own cover stands only by
 // its own writer's lowering: B's removal of X lists H's own cover, H lists nothing of it, and B's
 // later removal of H (listing H's grants, not the cover) cuts it: it falls, and X's write it
 // carried with it.

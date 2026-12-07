@@ -470,7 +470,7 @@ fn unmerge_and_gone(c: &Case) {
     let ours = unmerged(&mut c.deltas.iter());
     assert_eq!(ours, ostate(&model), "un-merged bodies equal the model's");
     assert_eq!(ours, unmerged(&mut c.deltas.iter().rev()), "un-merge order-independent");
-    // one delta's writes (spec/permissions.md §5.2): the join of the bodies each without them is
+    // one delta's writes (spec/validity.md §2): the join of the bodies each without them is
     // order-independent too
     for w in c.deltas.iter().filter_map(|(_, w)| w.as_ref()) {
         let (src, lo, hi) = (source(&w.source), w.lo, w.hi());

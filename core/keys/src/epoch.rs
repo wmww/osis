@@ -100,7 +100,7 @@ pub struct EpochInfo {
     /// `derived_n`). `RoleEpochs` orders by it (`newest`), so derived epochs order as the
     /// mint admin's (spec/crypto.md §3, §4).
     pub order: Option<u64>,
-    /// Foreign at this node (spec/crypto.md §4 Holders, Foreign): its rotation commit boxes
+    /// Foreign at this node (spec/validity.md §5.4 Foreign): its rotation commit boxes
     /// a holder at a keyset held invalid or foreign here. Set on the view
     /// (`RoleEpochs::set_foreign`), never stored. It supersedes nothing here (`superseding`) and
     /// is never the newest (nobody here encrypts under it), but stays current where nothing
@@ -767,7 +767,7 @@ impl RoleEpochs {
         }
     }
 
-    /// Marks `e` foreign at this node (spec/crypto.md §4 Holders, Foreign; on the view).
+    /// Marks `e` foreign at this node (spec/validity.md §5.4 Foreign; on the view).
     pub fn set_foreign(&mut self, e: &Epoch) {
         if let Some(i) = self.map.get_mut(e) {
             i.foreign = true;
@@ -1343,7 +1343,7 @@ mod tests {
         assert!(y.is_established(&ep(2, 0)));
     }
 
-    // spec/crypto.md §4 (Foreign): a foreign epoch supersedes nothing (what it lists stays
+    // spec/validity.md §5.4 (Foreign): a foreign epoch supersedes nothing (what it lists stays
     // current), stays current itself until a rotation that is not foreign lists it, is never the
     // newest, and a derived epoch of it supersedes nothing either. What its commit lists is
     // unchanged (`superseded_by`: what a commit giving it wraps under).

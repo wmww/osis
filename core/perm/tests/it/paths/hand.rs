@@ -3,7 +3,7 @@
 //! rule has a small named world besides the random runs. Each world is built as the model's test
 //! builds it; `agree` compares the whole reading (statuses, histories, final roles and may-grants,
 //! void trusted writes, disputes). Content commits are left out: the walk judges grant-class parts.
-//! spec/permissions.md §1, §2, §5.1.
+//! spec/permissions.md §1, §2, spec/validity.md §1.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use super::{agree, agree_all, may_grant_world, paired, rows};
@@ -78,7 +78,7 @@ fn descent_leaves_and_until() {
             w.push(H, 4, &[], T1, Kind::set(N5, Admin));
             (w, vec![vec![], vec![r]])
         }),
-        // spec/permissions.md §5.1: a lowering of h puts a self-removal of h in question like a write
+        // spec/validity.md §1: a lowering of h puts a self-removal of h in question like a write
         // through h (control `-leave`).
         ("a_backdated_leave_undoes_nothing_the_removed_node_made", || {
             let (mut w, _, gb) = paired();
@@ -105,7 +105,7 @@ fn descent_leaves_and_until() {
             let rk = w.grant(K, 6, &[A2], T1, A, Gone, &[g2, gn]);
             (w, vec![vec![], vec![rk]])
         }),
-        // spec/permissions.md §5.1: the grant as restored reads each value's role with its `until`
+        // spec/validity.md §1: the grant as restored reads each value's role with its `until`
         // disregarded, a value already ended at its own `ts` included: H gives B admin ending at 2 at 3
         // (a lowering), B grants N5 at 4 (holding nothing), H removes B at 5 listing nothing: restored at
         // admin, the removal falls and drops B's grant. (No model hand test: the walk's own world.)
@@ -232,7 +232,7 @@ fn a_timed_self_removal_is_put_in_question_like_a_leave() {
     }
 }
 
-// spec/permissions.md §5.1: an `until` passing audits nothing; the next explicit write does.
+// spec/validity.md §1: an `until` passing audits nothing; the next explicit write does.
 #[test]
 fn an_until_passing_audits_nothing_the_next_explicit_write_does() {
     let mut w = account();
@@ -245,7 +245,7 @@ fn an_until_passing_audits_nothing_the_next_explicit_write_does() {
     agree_all(&w, &[r]);
 }
 
-// spec/permissions.md §5.1 step 4: `keeps` passes over a finalize whose own `keeps` fails, as over
+// spec/validity.md §1.5 step 4: `keeps` passes over a finalize whose own `keeps` fails, as over
 // a grant. H grants N5 and B admin; N5 grants N6; N6 gives B admin until 4, finalizes it at 5
 // and grants B admin again at 6; B grants Z; Z removes N5 listing nothing. Its drop of N5's grant
 // takes N6's writes' authority without dropping them: reading B's grant back for Z's path, N6's
@@ -291,7 +291,7 @@ fn two_nodes_removing_each_other_never_leave_no_admin() {
 #[test]
 fn each_lowering_judged_once() {
     rows(&[
-        // spec/permissions.md §5.1 step 3: a removal whose drops take its own standing is void (control
+        // spec/validity.md §1.4 step 3: a removal whose drops take its own standing is void (control
         // `-no-void`).
         ("a_removal_whose_drops_take_its_own_standing_is_void", || {
             let (mut w, ..) = paired();
@@ -373,7 +373,7 @@ fn each_lowering_judged_once() {
             w.grant(N5, 10, &[], A, H, Gone, &[r6]);
             (w, vec![vec![], vec![r6]])
         }),
-        // spec/permissions.md §5.1 step 4: the void check reads its grant chain back.
+        // spec/validity.md §1.5 step 4: the void check reads its grant chain back.
         ("a_lowering_dropping_its_granters_grant_is_void", || {
             let mut w = account();
             w.grant(H, 4, &[], A, Z, Admin, &[]);
@@ -454,7 +454,7 @@ fn a_thiefs_lowering_after_the_removal_holds_nothing() {
 
 // ---- Nothing is exempt; the audit over the held writes ----
 
-// spec/permissions.md §5.1: nothing is exempt from a lowering's drops (control `-exempt`).
+// spec/validity.md §1.7: nothing is exempt from a lowering's drops (control `-exempt`).
 #[test]
 fn nothing_through_the_removed_grant_is_exempt() {
     let (mut w, ..) = paired();
@@ -471,7 +471,7 @@ fn nothing_through_the_removed_grant_is_exempt() {
     agree_all(&w, &[]);
 }
 
-// spec/permissions.md §5.1 step 3: the audit puts the held writes in question (control
+// spec/validity.md §1.4 step 3: the audit puts the held writes in question (control
 // `-audit-applied`).
 #[test]
 fn the_audit_puts_the_held_writes_in_question() {
@@ -554,7 +554,7 @@ fn lists_trust_seeds_disputes() {
             w.grant(N5, 2, &[], A, H, Admin, &[]);
             (w, vec![vec![], vec![r]])
         }),
-        // spec/permissions.md §5.1 Trust set: a node trusting nothing is shown the removal as a dispute.
+        // spec/validity.md §5.1 Trust set: a node trusting nothing is shown the removal as a dispute.
         ("a_node_trusting_nothing_is_shown_the_removal_as_a_dispute", || {
             let (mut w, gx, gb) = paired();
             let tg = w.grant(X, 4, &[], A, H, Admin, &[]);
@@ -573,7 +573,7 @@ fn lists_trust_seeds_disputes() {
             let r3 = w.grant(B, 6, &[A], T1, A2, Gone, &[]);
             (w, vec![vec![], vec![r3], vec![r]])
         }),
-        // spec/permissions.md §5.1 Trust set: dispute candidates are explicit lowerings (control
+        // spec/validity.md §5.1 Trust set: dispute candidates are explicit lowerings (control
         // `-all-candidates`).
         ("an_honest_holder_leave_is_no_dispute", || {
             let mut w = account();
@@ -582,7 +582,7 @@ fn lists_trust_seeds_disputes() {
             w.grant(K, 3, &[A2], T1, A2, Gone, &[]);
             (w, vec![vec![]])
         }),
-        // spec/permissions.md §5.1 Seeds: a trusted lowering to write keeps the grants made by flag
+        // spec/validity.md §5.1 Seeds: a trusted lowering to write keeps the grants made by flag
         // (control `-seeds-all`).
         ("a_trusted_lowering_to_write_keeps_the_grants_made_by_flag", || {
             let mut w = account();
@@ -665,7 +665,7 @@ fn may_grant_and_finalizes() {
             w.push(X, 2, &[A2, GU], T1, Kind::set(N6, Write));
             (w, vec![vec![]])
         }),
-        // spec/permissions.md §5.1 step 3: a lowering falls in role or flag (control `-admin-falls`).
+        // spec/validity.md §1.4 step 3: a lowering falls in role or flag (control `-admin-falls`).
         ("a_may_grant_grant_by_a_removed_writer_falls_unless_listed", || {
             let mut w = may_grant_world();
             let z = w.push(X, 3, &[A2, GU], T1, Kind::set(Z, Read));
@@ -673,7 +673,7 @@ fn may_grant_and_finalizes() {
             let r = w.grant(K, 6, &[], A2, X, Gone, &[z]);
             (w, vec![vec![], vec![r]])
         }),
-        // spec/permissions.md §5.1 step 2: a lowering applied by its verdict that would set its grant's
+        // spec/validity.md §1.3 step 2: a lowering applied by its verdict that would set its grant's
         // flag (its role not above the grant as restored) applies only by admin along its path. N6,
         // admin by H's grant, gives Z write and then read with the flag (a fall, judged and applied); B
         // gave Z read at 2; B removes H not listing H's grant of N6, and the restart finds N6 with no
@@ -688,7 +688,7 @@ fn may_grant_and_finalizes() {
             let r = w.grant(B, 7, &[], A, H, Gone, &[gb]);
             (w, vec![vec![], vec![r]])
         }),
-        // spec/permissions.md §5.1 step 2: a lowering applied by its verdict only lowers (finding 27).
+        // spec/validity.md §1.3 step 2: a lowering applied by its verdict only lowers (finding 27).
         ("a_lowering_applied_by_its_verdict_raises_nothing", || {
             let mut w = account();
             let gb = w.grant(H, 1, &[], A, B, Admin, &[]);
@@ -820,7 +820,7 @@ fn a_commit_whose_drops_together_take_its_path_applies_only_what_keeps_it() {
     agree_all(&w, &[ids[0]]);
 }
 
-// spec/permissions.md §5.1 step 4: in `keeps`, a lowering left after the passing over decides by
+// spec/validity.md §1.5 step 4: in `keeps`, a lowering left after the passing over decides by
 // its value, never read through its own check. N5 (X's admin grant) lowers B to write, X raises B
 // back to admin; B's removal of X drops X's grants (N5's and B's raise), so B's own grant is read
 // back to N5's lowering, which decides: B's removal is void and X stays admin (passing over the
@@ -836,7 +836,7 @@ fn a_lowering_whose_own_path_falls_still_decides_its_grant_in_keeps() {
     agree_all(&w, &[r]);
 }
 
-// spec/permissions.md §5.1 step 2: a commit's later part is taken in the same pass as an earlier
+// spec/validity.md §1.3 step 2: a commit's later part is taken in the same pass as an earlier
 // part's drops, before the restart: X's commit removes B on A (dropping B's grant of X on ORG) and
 // N5 on ORG through that grant, which still stands there, so the second applies, falls and is
 // judged with the first's drops passed over: void (taken only after the restart it would apply
@@ -911,7 +911,7 @@ fn a_link_redemption_grants_once_and_ends_the_link() {
     agree_all(&w2, &[end]);
 }
 
-// notes/perm-paths.md, Rejected (spec/permissions.md §5.1 step 3: a drop takes a commit's grant-class parts on
+// notes/perm-paths.md, Rejected (spec/validity.md §1.4 step 3: a drop takes a commit's grant-class parts on
 // its thing together): a single-use link redeemed twice, the sharer listing what it saw, at nodes
 // trusting nothing and trusting the removal; roles-model
 // `a_single_use_link_redeemed_twice_stays_with_the_redemption_the_sharer_listed`, its worlds.

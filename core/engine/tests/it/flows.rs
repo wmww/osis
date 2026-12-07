@@ -687,10 +687,10 @@ fn may_grant_power() {
     assert_eq!(rot.commits.len(), 1);
 }
 
-// notes/removal.md; spec/permissions.md §5.1, §5.2: the lowerer's frontier,
+// notes/removal.md; spec/validity.md §1, §2: the lowerer's frontier,
 // from its receipt record, keeps the edits it received and drops the lowered holder's edits
 // it never saw (made before) and those made after.
-// spec/permissions.md §5.1 (frontier received)
+// spec/validity.md §1.7 (frontier received)
 #[test]
 fn lowering_frontier() {
     const DAY: u64 = 86_400_000;
@@ -715,7 +715,7 @@ fn lowering_frontier() {
 // notes/permissions.md (roles model: mutual removal): two admins removing each other
 // concurrently resolve to the earlier removal; the later one's author was already out, and
 // keeps its own side (notes/disputes.md, Detection and sides).
-// spec/permissions.md §5.1
+// spec/validity.md §1
 #[test]
 fn mutual_removal() {
     let (mut lp, ps) = people(3);
@@ -739,7 +739,7 @@ fn mutual_removal() {
     assert!(!r.contains_key(&pa) && r.contains_key(&pb), "peer 1: {r:?}");
 }
 
-// spec/permissions.md §5.1 Frontier: the remover's frontier lists the writes on its own path by
+// spec/validity.md §1.7 Frontier: the remover's frontier lists the writes on its own path by
 // commit ID. C grants D (Bob never gets it), then grants Bob admin (Bob gets only that, so C's
 // counters are not contiguous at Bob); Bob removes C: his own grant stays covered, so the
 // removal stands, while C's grant of D drops.
@@ -783,7 +783,7 @@ fn frontier_ids(lp: &mut LocalPeer, i: usize, c: &CommitId) -> BTreeSet<CommitId
     h.frontier.as_deref().expect("a frontier").iter().copied().collect()
 }
 
-// spec/permissions.md §5.1 Frontier (forging a write on the remover's path): C granted Bob admin; Bob removes C
+// spec/validity.md §1.7 Frontier (forging a write on the remover's path): C granted Bob admin; Bob removes C
 // without having received anything else of C's; C, with a lagging clock, then writes Bob's
 // grant with an `until` stamped before the removal. Bob's frontier lists his grant but not the
 // forgery: it drops, Bob keeps admin and C stays removed.
@@ -818,7 +818,7 @@ fn grantor_cannot_backdate_removers_grant() {
     }
 }
 
-// spec/permissions.md §5.1 Frontier (at R's point): C rewrites Bob's admin grant with a ts
+// spec/validity.md §1.7 Frontier (at R's point): C rewrites Bob's admin grant with a ts
 // ahead of everyone's clock (within MAX_DRIFT) after granting it; Bob then removes C. His
 // frontier lists both writes on his chain, so the removal stands either way.
 #[test]
@@ -852,7 +852,7 @@ fn future_stamped_setter() {
     }
 }
 
-// spec/permissions.md §5.1 Frontier: the frontier lists the received commits resting on the
+// spec/validity.md §1.7 Frontier: the frontier lists the received commits resting on the
 // lowered hop, the grant the remover's own authority comes through among them. C grants Y admin
 // (W1, resting on C's grant), Y grants Bob admin (resting on Y's, not listed: the lowering puts
 // nothing of it in question); Bob holds W1 only as a certificate and never got C's earlier grant
@@ -889,8 +889,8 @@ fn intermediate_grantor_covered() {
     }
 }
 
-// spec/crdt.md §8 (frontiers and absorbed are no receipts): absorbed commits count only with a held header, spec/permissions.md §5.1,
-// §5.2 (a valid s vouches for every write it carries): reader M leaves and X rotates M away; X's
+// spec/crdt.md §8 (frontiers and absorbed are no receipts): absorbed commits count only with a held header, spec/validity.md §1,
+// §2 (a valid s vouches for every write it carries): reader M leaves and X rotates M away; X's
 // rotation is compacted away: Alice snapshots `secrets.0` and `keys.0`, so peers drop its blobs,
 // header included, and late joiner Bob gets only the snapshots. Bob cannot tell the absorbed
 // commit from one X signed ahead, so his removal of X does not list it; Alice, still holding it,
@@ -1151,7 +1151,7 @@ fn a_link_regranted_by_may_grant_is_still_finalized() {
     assert_eq!(finalize_due_after_pass(&mut lp.peers[0].engine, &link.k), vec![]);
 }
 
-// spec/links.md §4 Finalized, spec/permissions.md §5.1: a forged redemption by a second seed holder, stamped before the
+// spec/links.md §4 Finalized, spec/validity.md §1: a forged redemption by a second seed holder, stamped before the
 // one the sharer saw, stands until the sharer finalizes; its frontier does not cover it.
 #[test]
 fn single_use_finalization_audits() {
@@ -1171,7 +1171,7 @@ fn single_use_finalization_audits() {
     }
 }
 
-// spec/links.md §4 Finalized, spec/permissions.md §5.1, §3: the race flipped by the finalization. Peer 2 redeems first,
+// spec/links.md §4 Finalized, spec/validity.md §1, spec/permissions.md §3: the race flipped by the finalization. Peer 2 redeems first,
 // peer 1 later; peer 1 sees both, loses by its view and drops K's and the target's secrets as
 // any loser of a void grant. The sharer saw only peer 1's redemption: its finalization drops
 // peer 2's and peer 1 is in, and reads the target again once it fetches what it dropped (the
@@ -1253,7 +1253,7 @@ fn finalize_due_after_pass(e: &mut osis_engine::Engine, k: &Tid) -> Vec<Tid> {
     e.link_finalize_due(k).unwrap()
 }
 
-// spec/links.md §4 (link finalized), spec/permissions.md §5.1: an expired link is due for finalization on both of the sharer's
+// spec/links.md §4 (link finalized), spec/validity.md §1: an expired link is due for finalization on both of the sharer's
 // nodes (the seed thing is the account's); both finalize concurrently without conflict. A seed
 // holder whose clock lags signs a grant by its may-grant as L dated before `until`, after both removals:
 // their frontiers do not cover it, so it is void at every peer, whether it arrives before or
@@ -1592,7 +1592,7 @@ fn node_removes_account_from_an_org() {
     assert!(sealed_write(&mut lp, 2, t, "after").is_empty(), "neither node reads what follows");
 }
 
-// spec/permissions.md §2, §5.1: a self-removal is audited like any write. Node d1 removes
+// spec/permissions.md §2, spec/validity.md §1: a self-removal is audited like any write. Node d1 removes
 // its account P from alice's doc, unseen; d2 then removes d1 from P with a frontier that misses
 // it (d1's backdated forgery, in effect): every reader drops it and P keeps its role. Had d2
 // received it first, its frontier covers it and the leave stands.
@@ -1712,7 +1712,7 @@ fn link_key_writes_commit_form() {
     }
 }
 
-// spec/permissions.md §5.1; spec/data-model.md §6: a lowering's frontier above `CHUNK_THRESHOLD`
+// spec/validity.md §1; spec/data-model.md §6: a lowering's frontier above `CHUNK_THRESHOLD`
 // goes by link; a node holding the lowering waits for the frontier's blobs, then judges the
 // lowered writer's covered writes by it (valid, not dropped as by an empty frontier), holding
 // one copy of its IDs.
@@ -1816,7 +1816,7 @@ fn planted_epoch_blocks_no_removal() {
     assert!(after.read.epochs().all(|(e, _)| e.n() <= n0 + 1 || *e == top));
 }
 
-// spec/permissions.md §5.1 Frontier (commit IDs only, never counters): a lowerer lists C's held
+// spec/validity.md §1.7 Frontier (commit IDs only, never counters): a lowerer lists C's held
 // edit by its commit ID, whatever thing it is under.
 #[test]
 fn frontier_lists_commit_ids() {
@@ -1832,7 +1832,7 @@ fn frontier_lists_commit_ids() {
     assert!(!e.is_empty() && e.iter().all(|c| f.commits.contains(c)), "by ID: {f:?}");
 }
 
-// spec/permissions.md §5.1 (frontier; a commit is listed whether a still holds its body, dropped it or compacted it), spec/history.md §2 (each replaced one with a keep at least (§4) of `ROLE_KEEP` after replaced): M leaves t twice
+// spec/validity.md §1.7 (frontier; a commit is listed whether a still holds its body, dropped it or compacted it), spec/history.md §2 (each replaced one with a keep at least (§4) of `ROLE_KEEP` after replaced): M leaves t twice
 // by self-removal, and admin X rotates t after each. Alice snapshots `secrets.0` and `keys.0`,
 // covering both rotations. Removing X, she lists X's first rotation (its keysets replaced inside
 // `ROLE_KEEP`), so it stays valid; the second, live and covered, is left out.
@@ -2227,7 +2227,7 @@ fn lockout_bundled_with_own_rotation_recovered() {
     assert_eq!(sealed_write(&mut lp, 2, d, "member"), BTreeSet::from([0]));
 }
 
-// spec/permissions.md §5.1, §3: a vandal rotation racing the removal (made before it, never
+// spec/validity.md §1, spec/permissions.md §3: a vandal rotation racing the removal (made before it, never
 // received by the admin) is unlisted, so invalid wherever the removal is held: the re-key's
 // epoch stays the only current one.
 #[test]
@@ -2301,7 +2301,7 @@ fn rekey_reaches_thing_below() {
     assert_eq!(sealed_write(&mut lp, 2, t, "member"), BTreeSet::from([0]));
 }
 
-// spec/permissions.md §5.1, spec/history.md §2: an admin lowerer lists every received commit of the lowered
+// spec/validity.md §1, spec/history.md §2: an admin lowerer lists every received commit of the lowered
 // writer, whatever its purge-by and whoever's snapshot covers it; each stays valid.
 #[test]
 fn frontier_lists_covered_deltas_of_every_purge_by() {
@@ -2587,7 +2587,7 @@ fn a_dependent_thing_marked_adminless_stays_dependent() {
 // leave at once, each with the other standing in its own view, so each passes its check; both
 // leaves apply everywhere and the thing has no admin. Nothing fails at either node; each still
 // reads what it read. Two admins removing each other at once instead leave one (the earlier
-// removal applies; the later one's author has no authority then, spec/permissions.md §5.1).
+// removal applies; the later one's author has no authority then, spec/validity.md §1).
 #[test]
 fn concurrent_leaves_leave_no_admin() {
     let (mut lp, ps, t) = granted(2, &[(1, Role::Admin)]);
@@ -2609,7 +2609,7 @@ fn concurrent_leaves_leave_no_admin() {
     }
 }
 
-// spec/permissions.md §1 (The last admin), §5.1 (drops): G's admin Y (granted by P) made Z the
+// spec/permissions.md §1 (The last admin), spec/validity.md §1 (drops): G's admin Y (granted by P) made Z the
 // only standing admin of T, a thing minted with G, by granting Z and then removing G's record
 // grant on T. P removing Y from G audits Y's grant writes, T's included, but P's frontier lists
 // every write of Y's it holds, so at P they stand: the removal goes through and T keeps Z.

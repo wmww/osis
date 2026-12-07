@@ -213,7 +213,7 @@ pub(crate) fn own_kept_under(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &
 }
 
 /// Whether `s` is another node's own cover at a removal (its header's marker, spec/wire.md §4
-/// field 17; spec/permissions.md §5.1, Own cover). It stands on that removal, which may fall (its
+/// field 17; spec/validity.md §1.7, Own cover). It stands on that removal, which may fall (its
 /// author removed by an admin that never received it), so only the node that wrote it drops a
 /// body under it (spec/history.md §5 Covered), whether or not the removal is held yet: every other
 /// holder keeps what it held as before.
@@ -320,7 +320,7 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<O
     // the one path (notes/engine-validity.md, Flips against dropped data): the aspect is rebuilt from what is
     // held now, shredded (every local copy of the body goes,
     // spec/history.md §8). A valid snapshot dropped vouches no more for invalid deltas' writes
-    // it carried (spec/permissions.md §5.2). A destroyed thing's aspects rebuild once, after its last part (`retention::destroy`).
+    // it carried (spec/validity.md §2). A destroyed thing's aspects rebuild once, after its last part (`retention::destroy`).
     // An invalid part gave nothing (`apply::rebuilt`): its drop leaves the state as it is
     // unless it uncovered a part.
     if a.ak.signal() {
@@ -344,7 +344,7 @@ fn covers_named(core: &Core, x: &CommitId, tid: &Tid, ak: &Ak) -> Vec<CommitId> 
 
 /// The known commits that covered dropped part `ai` of `c` when it dropped, or covered such a
 /// coverer dropped in turn, and so on (`Dropped::covered_by`), through forgotten coverers
-/// (spec/permissions.md §5.2: one carries as the covers it dropped under do).
+/// (spec/validity.md §2: one carries as the covers it dropped under do).
 pub(crate) fn coverers(core: &Core, c: &CommitId, ai: usize) -> Vec<CommitId> {
     let Some(a) = core.ix.commits.get(c).and_then(|m| m.view.aspects.get(ai)) else { return Vec::new() };
     let (tid, ak) = (a.tid, a.ak.clone());
@@ -364,7 +364,7 @@ pub(crate) fn coverers(core: &Core, c: &CommitId, ai: usize) -> Vec<CommitId> {
 
 /// Parts on `(tid, ak)` dropped as covered that no coverer carries any more (no coverer, or
 /// one covering a coverer and so on, is held and valid: each turned invalid, went missing or was
-/// dropped other than as covered, by a purge) are missing again (spec/permissions.md §5.2), or
+/// dropped other than as covered, by a purge) are missing again (spec/validity.md §2), or
 /// dropped as invalid where judged so (`reopen_to_fetch`): they give nothing, as at a node that never held them, until the body arrives again (a node still
 /// holding it finds it uncovered and logs it again, spec/sync-judgement.md §2; sync fetches it again). The caller rebuilds the aspect. Whether any part went missing.
 pub(crate) fn uncover(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<bool> {
@@ -423,7 +423,7 @@ pub(crate) fn uncover(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<bool> {
 
 /// Whether held part `ai` of `m` goes once judged invalid (spec/history.md §10): any but a
 /// role commit's (the role timeline and the possible holders read every held grant write, of any
-/// validity, spec/permissions.md §5.1, spec/commits.md §4; a unit holds and promotes the commit
+/// validity, spec/validity.md §1, spec/commits.md §4; a unit holds and promotes the commit
 /// whole, spec/sync-deposits.md §2) and a part of this node's own commit (its user is told the write was
 /// refused and may write it again from it, `DiagnosticKind::OwnWriteInvalid`). A memory part
 /// goes as a durable one: its commit stays known while an entry of it is (`forgettable`).
@@ -487,7 +487,7 @@ fn purge_unlisted(core: &Core, c: &CommitId, ai: usize) -> bool {
 
 /// Drops every part judged invalid in this transaction (`Core::drop_due`), held or missing, but
 /// those `drops_invalid` keeps: its writes are none of the state's, so no read changes and no
-/// aspect is rebuilt (spec/crdt.md §4.6, spec/permissions.md §5.2). A missing one (never
+/// aspect is rebuilt (spec/crdt.md §4.6, spec/validity.md §2). A missing one (never
 /// received, or reopened to be fetched, `valid_again`) is dropped as invalid with no body, as one
 /// held throughout would be: what it is missing for is the same at every node holding the same
 /// (`drop_missing_invalid`). Run at the transaction's end, after
@@ -976,7 +976,7 @@ fn put_leftover(tx: &mut Tx<'_>, c: &CommitId, ai: usize, mut m: crate::engine::
     }
     let fresh = !m.stripped(ai);
     m.set_hold(ai, Hold::Leftover { whole: whole_replace, own_live });
-    // a leftover says no entries (spec/permissions.md §5.2, Addenda: a list counts while its
+    // a leftover says no entries (spec/validity.md §2.3, Addenda: a list counts while its
     // body is held)
     if osis_schema::core_types::is_addenda(a.ak.as_str()) {
         crate::apply::validity::forget_addendum_body(tx.core, c, &a.tid);
@@ -1986,7 +1986,7 @@ mod tests {
         assert_eq!(e.run(left).unwrap(), two, "the write undone");
     }
 
-    // spec/sync-compaction.md §1 (carriers): a body with live writes needs a carrier, spec/permissions.md §5.2: a
+    // spec/sync-compaction.md §1 (carriers): a body with live writes needs a carrier, spec/validity.md §2: a
     // write made invalid (its author's removal by an admin that had not received it) counts
     // dead; a re-grant that makes it valid again counts it live again.
     #[test]
@@ -2251,7 +2251,7 @@ mod tests {
         assert_eq!(e.core.ix.dated.get(&(c1, t, reg.clone())), None, "its row gone");
     }
 
-    // spec/permissions.md §5.2, spec/history.md §12 Forgetting: a coverer forgotten while a body
+    // spec/validity.md §2, spec/history.md §12 Forgetting: a coverer forgotten while a body
     // dropped under it is still known (its entries not deleted yet) leaves that body under the
     // covers it dropped under: a snapshot falling invalid later uncovers nothing a held valid one
     // still carries. Reader R drops W's C under A's S1, S1 under A's S2, forgets S1; W's
@@ -2303,7 +2303,7 @@ mod tests {
         e.check_index();
     }
 
-    // spec/permissions.md §5.2, scale: a body dropped under a snapshot that drops under the next
+    // spec/validity.md §2, scale: a body dropped under a snapshot that drops under the next
     // and is forgotten, n times over, is carried by the newest alone: each forget writes one row of
     // kept covers (`retention::handed`: the first S's, then that row spliced past each next),
     // O(1) whatever is dropped under it, and the chain reaches the newest, at n and 10n.
@@ -2345,7 +2345,7 @@ mod tests {
         assert_eq!((work(4), work(40)), (3, 39), "one row written per forget");
     }
 
-    // spec/permissions.md §5.2: a forgotten coverer keeps its covers only while a held part names
+    // spec/validity.md §2: a forgotten coverer keeps its covers only while a held part names
     // it, and one no held part names is spliced out of the chain. C drops under S1, D under S2,
     // S1 under S2 and S2 under S3, each forgotten: C names S1 and D names S2, so both keep their
     // covers. D forgotten: S2 goes and S1 names S3, so C is still carried by S3. C forgotten:

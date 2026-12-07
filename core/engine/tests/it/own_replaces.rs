@@ -238,7 +238,7 @@ fn missing_at_eve(lp: &LocalPeer, t: Tid, c: &CommitId) -> bool {
     e2.core.ix.commits.get(c).unwrap().missing(ai)
 }
 
-// spec/history.md §6 Own replaces, spec/permissions.md §5.2: own replaces that turn invalid give
+// spec/history.md §6 Own replaces, spec/validity.md §2: own replaces that turn invalid give
 // nothing: the commit dropped under them alone is missing again, and once it comes back the node
 // reads as one that never dropped it. Bob writes C, then two replaces only the reader Eve gets;
 // Alice removes Bob without having received them.
@@ -255,7 +255,7 @@ fn invalid_own_replaces_give_back_what_they_covered() {
     assert_eq!(lp.peers[2].engine.get(&t, &a).unwrap(), Some(Value::Int(5)), "Eve reads as Alice");
 }
 
-// spec/history.md §6 Own replaces, spec/permissions.md §5.2: a commit dropped under two own
+// spec/history.md §6 Own replaces, spec/validity.md §2: a commit dropped under two own
 // replaces is missing again once one of them turns invalid, as one never dropped is uncovered
 // then (a single own replace covers nothing). Bob writes C and a replace everyone gets, then a
 // second replace only the reader Eve gets; Alice removes Bob without having received it. Eve

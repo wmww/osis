@@ -722,7 +722,7 @@ impl std::ops::Deref for Timelines {
 }
 
 /// A thing's grants in the timeline (`Timelines::on`): what is read of them depends on the
-/// history of the grants on it alone (spec/permissions.md §5.1: its roster, each holder's
+/// history of the grants on it alone (spec/validity.md §1: its roster, each holder's
 /// standing, the writes applied on them), and on the grant writes held on it (`held`).
 pub struct On<'a> {
     tl: &'a osis_perm::Timeline,

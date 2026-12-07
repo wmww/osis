@@ -23,7 +23,7 @@
 - One name segment and no tid segment: the core schema (§9), which alone declares such AKs. Every other AK has two or more name segments.
 - **Markers** mean the same for every AK, declared by a schema or not, each independent of the others:
   - `+` **ephemeral**: writes of it go in ephemeral commits (spec/commits.md §2), held in memory only (spec/sync-compaction.md §2). Without it, **durable**: writes go in durable commits.
-  - `^` **admin-only**: a write of it needs admin on the thing (spec/permissions.md §5.2).
+  - `^` **admin-only**: a write of it needs admin on the thing (spec/validity.md §2).
   - `~` in place of `.`, **signal**: the aspect has no current value and always reads absent. A write of it, a **fire**, is one whole value never joined into state. An ephemeral signal (`+~`) is delivered to the nodes connected now and held by none (spec/sync-compaction.md §2 Relay-only commits); listeners hear its fire once where it is fired and once where it is delivered, and no listing shows it. A durable one is history from the moment it is written (spec/history.md §7 Signals).
 - An API keeps signals and value aspects apart: a signal is only fired and a value aspect only written. Where a key's kind is known only at run time, a write of the other kind is refused before anything applies, and a read of the other kind finds nothing.
 - An aspect is present iff its root fragment is present (spec/crdt.md §4.3).
@@ -91,7 +91,7 @@ Values are CBOR (RFC 8949) in this profile. A decoder MUST reject anything outsi
   - every read applies this alike: typed, untyped, per path and watches;
   - a read of one commit's body (a listed part) holding such a link reads that body whole as not fetched;
   - when a missing blob arrives, the node delivers the aspect, or that commit, to its watches again.
-- Every blob is at most `MAX_BLOB` bytes (spec/wire.md §2); a commit's bound is its header lists' (spec/commits.md §1). A lowering's frontier (spec/permissions.md §5) above `CHUNK_THRESHOLD` is chunked the same way.
+- Every blob is at most `MAX_BLOB` bytes (spec/wire.md §2); a commit's bound is its header lists' (spec/commits.md §1). A lowering's frontier (spec/validity.md §1) above `CHUNK_THRESHOLD` is chunked the same way.
 
 ## 7. Hashing
 - **Keyed content hashes** (delta hashes, link content hashes) are keyed BLAKE3 under the thing's **dedup secret** (spec/crypto.md §6), so only its readers can compute or confirm them.
@@ -119,8 +119,8 @@ The core aspects form the core schema, evolving under spec/versioning.md. `schem
 | `aspects.0`, `created.0` | the AKs present (synthetic); the creation record, §1 and spec/history.md §11 Destruction |
 | `name.0`, `body.0` | content any app uses |
 | `holds.0`, `tag.0` | §8 |
-| `roles.0`, `signers.0` | read as the role timeline's roster and key grants (spec/permissions.md §1, §2, §5.1), not as the join of their deltas |
-| `addenda.0` | spec/permissions.md §5.2 Addenda; read per delta, never as state, and never compacted |
+| `roles.0`, `signers.0` | read as the role timeline's roster and key grants (spec/permissions.md §1, §2, spec/validity.md §1), not as the join of their deltas |
+| `addenda.0` | spec/validity.md §2.3 Addenda; read per delta, never as state, and never compacted |
 | `keys.0`, `secrets.0`, `actor.0` | spec/crypto.md §3, §4; spec/sync-store.md §2; box layouts spec/wire.md §7 |
 | `dial.0` | each node's dial entry by node thing, each node writing its own (spec/sync-set.md §1, spec/sync-opens.md §1) |
 | `settings^.0`, `dial_on^.0` | on the node root (spec/sync-set.md §1) |

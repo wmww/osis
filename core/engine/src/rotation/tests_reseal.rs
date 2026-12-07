@@ -137,7 +137,7 @@ fn snapshot_without_the_removal_leaks_nothing() {
     assert!(!reads(&mut lp, M, g, "w"));
 }
 
-// spec/permissions.md §5.1, a removal voided by its author's concurrent lowering,
+// spec/validity.md §1, a removal voided by its author's concurrent lowering,
 // spec/crypto.md §5 (Passing on): A lowered a2 (D) before W, so wherever D is held W applies
 // nothing and M reads on; e_R's names are met nowhere D is. V, holding D and e_R's box, reads R's
 // write but neither seals it nor snapshots it under its own epoch, which M holds: in a world where

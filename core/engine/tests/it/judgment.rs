@@ -271,7 +271,7 @@ pub(crate) fn observe(e: &mut osis_engine::Engine, ids: &BTreeSet<CommitId>) -> 
         for (ai, a) in h.aspects.iter().enumerate() {
             things.insert(a.tid);
             aspects.insert((a.tid, a.ak.clone()));
-            // a grant write has no content verdict: it applies in the walk or not (spec/permissions.md §5.1)
+            // a grant write has no content verdict: it applies in the walk or not (spec/validity.md §1)
             let valid = match a.ak.as_str() {
                 "roles.0" if e.grant_write_applied(&a.tid, c) => "applied",
                 "roles.0" => "unapplied",
@@ -371,12 +371,12 @@ const FILES: [&str; 6] = ["models", "rules", "grants", "bounds", "units", "blobs
 /// The judgment file `judgment/<name>.vec`, generated in memory: its path and text.
 fn file(name: &str) -> (String, String) {
     let (spec, scenarios, second) = match name {
-        "models" => ("spec/permissions.md §5", models(), false),
-        "rules" => ("spec/permissions.md §3, §5, spec/history.md §3, spec/crdt.md §4", rules(), false),
-        "grants" => ("spec/permissions.md §2, §5, spec/links.md §4 Finalized", grants().into_iter().chain(may_grants()).collect(), false),
-        "bounds" => ("spec/permissions.md §5, spec/history.md §4, spec/crdt.md §4", remerges().into_iter().chain(bounds()).collect(), false),
+        "models" => ("spec/validity.md §1", models(), false),
+        "rules" => ("spec/permissions.md §3, spec/validity.md §1, spec/history.md §3, spec/crdt.md §4", rules(), false),
+        "grants" => ("spec/permissions.md §2, spec/validity.md §1, spec/links.md §4 Finalized", grants().into_iter().chain(may_grants()).collect(), false),
+        "bounds" => ("spec/validity.md §1, spec/history.md §4, spec/crdt.md §4", remerges().into_iter().chain(bounds()).collect(), false),
         "units" => ("spec/commits.md §4, spec/sync-judgement.md §1", unit_tids(), true),
-        "blobs" => ("spec/commits.md §4, spec/crdt.md §8, spec/permissions.md §5.1", blobs(), false),
+        "blobs" => ("spec/commits.md §4, spec/crdt.md §8, spec/validity.md §1", blobs(), false),
         _ => unreachable!("no judgment file {name}"),
     };
     (format!("judgment/{name}.vec"), generate(spec, scenarios, second).render())
@@ -397,49 +397,49 @@ fn models() -> Vec<Scenario> {
     vec![
         Scenario {
             name: "pre-removal edit unseen by the remover",
-            spec: "spec/permissions.md §5.2",
+            spec: "spec/validity.md §2",
             source: "hand-picked: a write the remover had not received when it lowered its writer (unseen: both invalid)",
             steps: vec![w(1, 1), tick.clone(), lowering.clone(), tick.clone(), w(1, 2)],
             orders: None,
         },
         Scenario {
             name: "pre-removal edit seen by the remover",
-            spec: "spec/permissions.md §5.1, §5.2",
+            spec: "spec/validity.md §1, §2",
             source: "hand-picked: a write the remover had received when it lowered its writer (seen: the first stands)",
             steps: vec![w(1, 1), Sync { from: 1, to: 0 }, tick.clone(), lowering.clone(), tick.clone(), w(1, 2)],
             orders: None,
         },
         Scenario {
             name: "removed writer re-granted",
-            spec: "spec/permissions.md §5.2",
+            spec: "spec/validity.md §2",
             source: "hand-picked: a lowered writer re-granted (re-granted: both stand)",
             steps: vec![w(1, 1), Sync { from: 1, to: 0 }, tick.clone(), lowering.clone(), tick.clone(), w(1, 2), tick.clone(), SetGrant { by: 0, t: 0, holder: 1, role: Some(Role::Write) }],
             orders: None,
         },
         Scenario {
             name: "snapshot before the removal carries the unseen edit",
-            spec: "spec/permissions.md §5.2",
-            source: "spec/permissions.md §5.2 (a snapshot is no role event: at t=4 the delta stays invalid)",
+            spec: "spec/validity.md §2",
+            source: "spec/validity.md §2.6 (a snapshot is no role event: at t=4 the delta stays invalid)",
             steps: vec![w(1, 1), Sync { from: 1, to: 2 }, tick.clone(), Compact { by: 2, t: 0, op: 0 }, tick.clone(), lowering.clone()],
             orders: None,
         },
         Scenario {
             name: "snapshot after the removal carries the unseen edit",
-            spec: "spec/permissions.md §5.2",
-            source: "spec/permissions.md §5.2 (a snapshot is no role event: at t=6 likewise)",
+            spec: "spec/validity.md §2",
+            source: "spec/validity.md §2.6 (a snapshot is no role event: at t=6 likewise)",
             steps: vec![w(1, 1), Sync { from: 1, to: 2 }, tick.clone(), lowering.clone(), tick.clone(), Compact { by: 2, t: 0, op: 0 }],
             orders: None,
         },
         Scenario {
             name: "concurrent cross removals, the earlier wins",
-            spec: "spec/permissions.md §5.1",
+            spec: "spec/validity.md §1",
             source: "hand-picked: two admins removing each other concurrently (the earlier wins)",
             steps: vec![SetGrant { by: 0, t: 0, holder: 1, role: Some(Role::Admin) }, Sync { from: 0, to: 1 }, tick.clone(), SetGrant { by: 1, t: 0, holder: 2, role: None }, tick.clone(), SetGrant { by: 2, t: 0, holder: 1, role: None }],
             orders: None,
         },
         Scenario {
             name: "concurrent cross removals, the mint admin removes the earlier unseen",
-            spec: "spec/permissions.md §5.1",
+            spec: "spec/validity.md §1",
             source: "hand-picked: two admins removing each other concurrently (the mint admin's removal of x drops x's removal of y)",
             steps: vec![SetGrant { by: 0, t: 0, holder: 1, role: Some(Role::Admin) }, Sync { from: 0, to: 1 }, tick.clone(), SetGrant { by: 1, t: 0, holder: 2, role: None }, tick.clone(), SetGrant { by: 2, t: 0, holder: 1, role: None }, tick.clone(), SetGrant { by: 0, t: 0, holder: 1, role: None }],
             orders: None,
@@ -468,21 +468,21 @@ fn rules() -> Vec<Scenario> {
         },
         Scenario {
             name: "frontier coverage: two writes before the lowering, one received",
-            spec: "spec/permissions.md §5.1, §5.2",
+            spec: "spec/validity.md §1, §2",
             source: "hand-picked: W1 by 1 reaches 0, W2 by 1 does not; 0 removes 1 with its frontier (W1 valid, W2 invalid)",
             steps: vec![Write { by: 1, t: 0, op: 0, k: 0, v: 1 }, Sync { from: 1, to: 0 }, tick.clone(), Write { by: 1, t: 0, op: 0, k: 0, v: 2 }, tick.clone(), Lower { by: 0, t: 0, holder: 1, at: 9, to_read: false }],
             orders: None,
         },
         Scenario {
             name: "re-grant: a write in the gap",
-            spec: "spec/permissions.md §5.2",
+            spec: "spec/validity.md §2",
             source: "hand-picked: 0 removes 1, 1 (not knowing) writes, 0 grants 1 write again (the gap write valid)",
             steps: vec![SetGrant { by: 0, t: 0, holder: 1, role: None }, tick.clone(), Write { by: 1, t: 0, op: 0, k: 0, v: 1 }, tick.clone(), SetGrant { by: 0, t: 0, holder: 1, role: Some(Role::Write) }],
             orders: None,
         },
         Scenario {
             name: "cover drop and uncover",
-            spec: "spec/permissions.md §5.2, spec/history.md §5",
+            spec: "spec/validity.md §2, spec/history.md §5",
             source: "hand-picked: W by 1, S by 2 covers it, the node drops W as covered, 2 is lowered before S (S invalid: W counts as never received), W arrives again",
             steps: vec![Write { by: 1, t: 0, op: 0, k: 0, v: 1 }, Sync { from: 1, to: 2 }, tick.clone(), Compact { by: 2, t: 0, op: 0 }, tick.clone(), Lower { by: 0, t: 0, holder: 2, at: 0, to_read: false }],
             orders: Some(|played, of, _| {
@@ -503,7 +503,7 @@ fn rules() -> Vec<Scenario> {
         },
         Scenario {
             name: "un-merge of a write nested under an invalid creation",
-            spec: "spec/crdt.md §4.6, spec/permissions.md §5.2",
+            spec: "spec/crdt.md §4.6, spec/validity.md §2",
             source: "order harness, shrunk: C puts an entry, B (sent it alone) writes inside it and compacts, A lowers C to read (an audit with no frontier)",
             steps: vec![Nested { by: 2, other: 1, t: 6, k: 0, text: false, compact: true, also: false }, New { by: 2, admin: 1, write: true }, Send { from: 1, to: 0, back: 1 }, SetGrant { by: 0, t: 2, holder: 2, role: Some(Role::Read) }],
             orders: None,
@@ -516,10 +516,10 @@ fn grants() -> Vec<Scenario> {
     use Step::*;
     let tick = Advance { who: None, ms: 1000 };
     vec![
-        // spec/permissions.md §2, §5.2: a grant counts as removed from `until` on
+        // spec/permissions.md §2, spec/validity.md §2: a grant counts as removed from `until` on
         Scenario {
             name: "until passes: the grant ends",
-            spec: "spec/permissions.md §2, §5.2",
+            spec: "spec/permissions.md §2, spec/validity.md §2",
             source: "hand-picked: 0 sets 1's write grant to end 2.5 s on (1 not told), 1 writes 1 s and 3 s on (the first valid, the second invalid: the grant expired)",
             steps: vec![Grant { by: 0, t: 0, holder: 1, role: Role::Write, until: Some(2500), may_grant: false, flow: false }, tick.clone(), Write { by: 1, t: 0, op: 0, k: 0, v: 1 }, tick.clone(), tick.clone(), Write { by: 1, t: 0, op: 0, k: 0, v: 2 }],
             orders: None,
@@ -528,7 +528,7 @@ fn grants() -> Vec<Scenario> {
         // it: `may_grants()`)
         Scenario {
             name: "may-grant grant",
-            spec: "spec/permissions.md §2, §5.1",
+            spec: "spec/permissions.md §2, spec/validity.md §1",
             source: "hand-picked: 0 removes 2 and grants 1 write with may-grant; 1 grants 2 write by may-grant (applies); 2 writes (valid)",
             steps: vec![SetGrant { by: 0, t: 0, holder: 2, role: None }, Grant { by: 0, t: 0, holder: 1, role: Role::Write, until: None, may_grant: true, flow: true }, Sync { from: 0, to: 1 }, tick.clone(), Grant { by: 1, t: 0, holder: 2, role: Role::Write, until: None, may_grant: false, flow: true }, Sync { from: 1, to: 2 }, tick.clone(), Write { by: 2, t: 0, op: 0, k: 0, v: 1 }],
             orders: None,
@@ -536,7 +536,7 @@ fn grants() -> Vec<Scenario> {
     ]
 }
 
-/// May-grant grants the granter's path does not cover (spec/permissions.md §2, §5.1): bare grant
+/// May-grant grants the granter's path does not cover (spec/permissions.md §2, spec/validity.md §1): bare grant
 /// writes, which the writer's checks refuse, except where the granter did not know yet. In each,
 /// 0 removed 2 and gave 1 a grant with the may-grant flag first.
 fn may_grants() -> Vec<Scenario> {
@@ -548,50 +548,50 @@ fn may_grants() -> Vec<Scenario> {
     vec![
         Scenario {
             name: "may-grant grant with a role above the granter's",
-            spec: "spec/permissions.md §2, §5.1",
+            spec: "spec/permissions.md §2, spec/validity.md §1",
             source: "hand-built: 1 (read, may-grant) grants 2 write: not applied, 2's write invalid",
             steps: then(start(Role::Read), vec![Hostile { by: 1, t: 0, holder: 2, role: Some(Role::Write), may_grant: false }, Sync { from: 1, to: 2 }, tick.clone(), w2.clone()]),
             orders: None,
         },
         Scenario {
             name: "may-grant grant within the granter's role, control",
-            spec: "spec/permissions.md §2, §5.1",
+            spec: "spec/permissions.md §2, spec/validity.md §1",
             source: "hand-built: 1 (read, may-grant) grants 2 read: applied, with no boxes (the grant is judged on its own); 2's write invalid (read)",
             steps: then(start(Role::Read), vec![Hostile { by: 1, t: 0, holder: 2, role: Some(Role::Read), may_grant: false }, Sync { from: 1, to: 2 }, tick.clone(), w2.clone()]),
             orders: None,
         },
         Scenario {
             name: "may-grant grant over a current grant",
-            spec: "spec/permissions.md §2, §5.1",
+            spec: "spec/permissions.md §2, spec/validity.md §1",
             source: "hand-built: 2 holds read; 1 (write, may-grant) writes 2's grant to write: may-grant adds grants only, not applied",
             steps: then(start(Role::Write), vec![SetGrant { by: 0, t: 0, holder: 2, role: Some(Role::Read) }, Sync { from: 0, to: 1 }, tick.clone(), Hostile { by: 1, t: 0, holder: 2, role: Some(Role::Write), may_grant: false }]),
             orders: None,
         },
         Scenario {
             name: "may-grant grant over an expired grant",
-            spec: "spec/permissions.md §2, §5.1",
+            spec: "spec/permissions.md §2, spec/validity.md §1",
             source: "hand-built: 2's read grant ended by `until`; 1 (write, may-grant) grants 2 write: an expired grant counts as none, applied",
             steps: then(start(Role::Write), vec![Grant { by: 0, t: 0, holder: 2, role: Role::Read, until: Some(500), may_grant: false, flow: false }, Sync { from: 0, to: 1 }, tick.clone(), Hostile { by: 1, t: 0, holder: 2, role: Some(Role::Write), may_grant: false }]),
             orders: None,
         },
         Scenario {
             name: "a holder by may-grant removes another grant",
-            spec: "spec/permissions.md §2, §5.1",
+            spec: "spec/permissions.md §2, spec/validity.md §1",
             source: "hand-built: 2 holds read; 1 (write, may-grant) removes 2's grant: holders by may-grant change no other grant, not applied",
             steps: then(start(Role::Write), vec![SetGrant { by: 0, t: 0, holder: 2, role: Some(Role::Read) }, Sync { from: 0, to: 1 }, tick.clone(), Hostile { by: 1, t: 0, holder: 2, role: None, may_grant: false }]),
             orders: None,
         },
-        // spec/permissions.md §5.1 step 3: a lowering clearing the flag puts the grants made by it in question
+        // spec/validity.md §1.4 step 3: a lowering clearing the flag puts the grants made by it in question
         Scenario {
             name: "may-grant grant unseen by the granter's removal",
-            spec: "spec/permissions.md §5.1, spec/links.md §4 Finalized",
+            spec: "spec/validity.md §1, spec/links.md §4 Finalized",
             source: "hand-picked: 1 (write, may-grant) grants 2 write, unseen by 0; 0 removes 1 with its frontier: the grant goes to D",
             steps: then(start(Role::Write), vec![Hostile { by: 1, t: 0, holder: 2, role: Some(Role::Write), may_grant: false }, tick.clone(), Lower { by: 0, t: 0, holder: 1, at: 9, to_read: false }]),
             orders: None,
         },
         Scenario {
             name: "may-grant grant seen by the granter's removal",
-            spec: "spec/permissions.md §5.1, spec/links.md §4 Finalized",
+            spec: "spec/validity.md §1, spec/links.md §4 Finalized",
             source: "hand-picked: 1 (write, may-grant) grants 2 write and 0 receives it; 0 removes 1 with its frontier: the grant stands",
             steps: then(start(Role::Write), vec![Hostile { by: 1, t: 0, holder: 2, role: Some(Role::Write), may_grant: false }, Sync { from: 1, to: 0 }, tick.clone(), Lower { by: 0, t: 0, holder: 1, at: 9, to_read: false }]),
             orders: None,
@@ -599,7 +599,7 @@ fn may_grants() -> Vec<Scenario> {
         // spec/permissions.md §2: a grant past its signer's may-grant gets no exemption for its `secrets.0`
         Scenario {
             name: "may-grant grant through the flow after the flag went",
-            spec: "spec/permissions.md §2, §5.1, §5.2",
+            spec: "spec/permissions.md §2, spec/validity.md §1, §2",
             source: "hand-picked: 1 holds read with may-grant; 0 rewrites it to read without, unseen by 1, which grants 2 read through the flow: the grant is not applied and its `secrets.0` delta, no longer exempt, needs write: invalid",
             steps: vec![SetGrant { by: 0, t: 0, holder: 2, role: None }, SetGrant { by: 0, t: 0, holder: 1, role: None }, Grant { by: 0, t: 0, holder: 1, role: Role::Read, until: None, may_grant: true, flow: true }, Sync { from: 0, to: 1 }, tick.clone(), Grant { by: 0, t: 0, holder: 1, role: Role::Read, until: None, may_grant: false, flow: false }, tick.clone(), Grant { by: 1, t: 0, holder: 2, role: Role::Read, until: None, may_grant: false, flow: true }],
             orders: None,
@@ -607,7 +607,7 @@ fn may_grants() -> Vec<Scenario> {
     ]
 }
 
-/// A write given back (spec/permissions.md §5.2, spec/crdt.md §4.6): 1 puts an entry, 2 (sent it
+/// A write given back (spec/validity.md §2, spec/crdt.md §4.6): 1 puts an entry, 2 (sent it
 /// alone) writes inside it and compacts, 0 holds 2's commits, writes inside it too and compacts;
 /// 0 lowers 2 to read, so 2's delta and snapshot give nothing. A node without 1's commit then holds the
 /// entry's creation through nothing, until 0's valid snapshot or 1's commit gives it back.
@@ -627,7 +627,7 @@ fn remerges() -> Vec<Scenario> {
     }
     vec![Scenario {
         name: "re-merge of an entry's creation",
-        spec: "spec/permissions.md §5.2, spec/crdt.md §4.6",
+        spec: "spec/validity.md §2, spec/crdt.md §4.6",
         source: "order harness histories, simplified by hand",
         steps: vec![NestedTyped { by: 1, other: 2, t: 0, k: 2 }, Sync { from: 2, to: 0 }, TypedField { by: 0, t: 0, k: 2, v: 3 }, Compact { by: 0, t: 0, op: 3 }, SetGrant { by: 0, t: 0, holder: 2, role: Some(Role::Read) }],
         orders: Some(orders),
@@ -680,7 +680,7 @@ fn unit_tids() -> Vec<Scenario> {
         },
         Scenario {
             name: "role commit over two units",
-            spec: "spec/commits.md §4, spec/permissions.md §5.1",
+            spec: "spec/commits.md §4, spec/validity.md §1",
             source: "hand-built: 0 grants 1 read on both G and H in one role commit: a role commit never waits for its other deltas",
             steps: vec![NewTop { by: 0 }, tick.clone(), TwoGrants { by: 0, a: 0, b: 1, holder: 1, role: Role::Read }],
             orders: Some(orders),
@@ -777,7 +777,7 @@ fn blobs() -> Vec<Scenario> {
         },
         Scenario {
             name: "frontier coverage with a linked frontier",
-            spec: "spec/commits.md §4, spec/permissions.md §5.1",
+            spec: "spec/commits.md §4, spec/validity.md §1",
             source: "hand-picked: W by 1 reaches 0, W' does not; 0 removes 1 with a frontier above CHUNK_THRESHOLD; the lowering waits for the frontier's blobs, then the frontier keeps W valid, W' invalid",
             steps: vec![Write { by: 1, t: 0, op: 1, k: 0, v: 1 }, Sync { from: 1, to: 0 }, tick.clone(), Write { by: 1, t: 0, op: 1, k: 0, v: 2 }, tick.clone(), LinkedLower { by: 0, t: 0, holder: 1 }],
             orders: Some(linked_orders),
@@ -880,43 +880,43 @@ fn vectors(name: &str) {
     assert!(n > 0, "{path}: no cases");
 }
 
-// spec/permissions.md §5.1, §5.2: the judgment vectors (core/test/vectors/README.md,
+// spec/validity.md §1, §2: the judgment vectors (core/test/vectors/README.md,
 // `judgment/`) of models.vec, the roles model's reference scenarios (`vectors`).
 #[test]
 fn judgment_vectors_models() {
     vectors("models");
 }
 
-// spec/permissions.md §3, §5.1, §5.2, spec/history.md §3, spec/crdt.md §4.6: the judgment
+// spec/permissions.md §3, spec/validity.md §1, §2, spec/history.md §3, spec/crdt.md §4.6: the judgment
 // vectors of rules.vec, one scenario per rule family (`vectors`).
 #[test]
 fn judgment_vectors_rules() {
     vectors("rules");
 }
 
-// spec/permissions.md §2, §5.1, §5.2, spec/links.md §4 Finalized: the judgment vectors of grants.vec, a grant's `until`
+// spec/permissions.md §2, spec/validity.md §1, §2, spec/links.md §4 Finalized: the judgment vectors of grants.vec, a grant's `until`
 // and may-grant (`vectors`).
 #[test]
 fn judgment_vectors_grants() {
     vectors("grants");
 }
 
-// spec/permissions.md §5.2, spec/history.md §4, spec/crdt.md §4.6, §4.7, §4.8: the judgment
+// spec/validity.md §2, spec/history.md §4, spec/crdt.md §4.6, §4.7, §4.8: the judgment
 // vectors of bounds.vec, a re-merge, keep bounds and expiry (`vectors`).
 #[test]
 fn judgment_vectors_bounds() {
     vectors("bounds");
 }
 
-// spec/commits.md §4, spec/sync-judgement.md §1, spec/permissions.md §5.1: the judgment vectors
+// spec/commits.md §4, spec/sync-judgement.md §1, spec/validity.md §1: the judgment vectors
 // of units.vec, commits with bodies under two units (`vectors`).
 #[test]
 fn judgment_vectors_sync_store() {
     vectors("units");
 }
 
-// spec/commits.md §4, spec/crdt.md §8, spec/data-model.md §6, spec/wire.md §4, spec/permissions.md
-// §5.1: the judgment vectors of blobs.vec, blobs a commit references (`vectors`).
+// spec/commits.md §4, spec/crdt.md §8, spec/data-model.md §6, spec/wire.md §4, spec/validity.md
+// §1: the judgment vectors of blobs.vec, blobs a commit references (`vectors`).
 #[test]
 fn judgment_vectors_blobs() {
     vectors("blobs");

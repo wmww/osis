@@ -43,7 +43,7 @@ fn laws(s: &[Fragment]) {
 
 /// Three states whose writers 0 and 1 share one source and one clock but choose their ops
 /// apart, so their writes are copies of one write (equal stamps) with differing payloads, as a
-/// forged snapshot carries (spec/permissions.md §5.2).
+/// forged snapshot carries (spec/validity.md §2).
 fn forged_states(seed: u64, types: &[Ty]) -> Vec<Fragment> {
     let mut r = crate::testutil::rng(seed | 1);
     let base = (r.below(5) as u64 + 1) << 16;

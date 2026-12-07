@@ -1,4 +1,4 @@
-//! spec/permissions.md §1 (mint admin), §2 (self-removal, `until`, finalize, may-grant), §5.2 (content),
+//! spec/permissions.md §1 (mint admin), §2 (self-removal, `until`, finalize, may-grant), spec/validity.md §2.1 (content),
 //! spec/links.md §1 (links).
 use crate::util::*;
 use held_model::gen::{ACCOUNT, LINK_K, LINK_L, REG};
@@ -93,7 +93,7 @@ fn link_redeem_and_finalize() {
     assert!(o.valid[&(7, 0)] && o.valid[&(10, 0)]);
 }
 
-// spec/permissions.md §1 (mint admin; Path), §5.2: a path through an account's record grant; an
+// spec/permissions.md §1 (mint admin; Path), spec/validity.md §2: a path through an account's record grant; an
 // admin of the account writes along [account], and loses that with an explicit lowering
 #[test]
 fn record_grant_through_an_account() {
@@ -137,7 +137,7 @@ fn mint_admin_is_an_grant() {
     assert!(!evaluate(&cs(true)).valid[&(10, 0)]);
 }
 
-// spec/permissions.md §5.2 (Content), spec/commits.md §4 (Unjudgeable): a delta stated along the
+// spec/validity.md §2.1 (Content), spec/commits.md §4 (Unjudgeable): a delta stated along the
 // account, the account its purge author, is valid only where every grant of that path gives write;
 // it waits while a grant of the path is neither a record grant nor set by a held grant
 #[test]
@@ -150,7 +150,7 @@ fn a_delta_along_an_account_rests_on_its_signers_grant_there() {
     assert!(o.valid[&(11, 0)]);
 }
 
-// spec/permissions.md §1 (Path: nothing but the stated path judges a part), §5.2: node 1 holds
+// spec/permissions.md §1 (Path: nothing but the stated path judges a part), spec/validity.md §2: node 1 holds
 // write on T by its own grant and through K; a write stated along [K] falls with K's grant though
 // 1's own grant stands, and one stating no thing falls with 1's own grant though K's stands
 #[test]

@@ -117,8 +117,8 @@ fn compacted_rotation_covers_its_names() {
     }
 }
 
-// spec/crypto.md §4 (names: an entry is bound to a held valid keyset body), spec/permissions.md
-// §5.2: N drops R1's `secrets.0` body under the mint admin's compaction snapshot (which carries
+// spec/crypto.md §4 (names: an entry is bound to a held valid keyset body), spec/validity.md
+// §2: N drops R1's `secrets.0` body under the mint admin's compaction snapshot (which carries
 // the read epoch's entry), then R1's `keys.0` body under admin P's snapshot S; the mint admin
 // then lowers P with a frontier not listing S, so S turns invalid and that body is missing again
 // at N. No held valid keyset binds the read epoch's entry any more, so it covers nothing: N
@@ -2064,7 +2064,7 @@ fn build_withdrawn_shape() -> (LocalPeer, Tid, Vec<Tid>, osis_crypto::Epoch, Vec
     (lp, g, tids, e_r, entry)
 }
 
-// spec/permissions.md §5.1, a removal voided by its author's concurrent lowering,
+// spec/validity.md §1, a removal voided by its author's concurrent lowering,
 // spec/crypto.md §4 (Uses: established only): what R wrote under e_R while it held a2's removal
 // of M applying (W) reaches only e_R's box holders. M, a reader all along once D arrives, and N,
 // granted after, read what came after and never "w": e_R's names are met at no holder of its

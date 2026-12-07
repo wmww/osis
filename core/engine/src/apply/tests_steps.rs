@@ -183,7 +183,7 @@ fn addenda_by(lp: &LocalPeer, peer: usize, t: Tid) -> usize {
     core.ix.addenda.keys().filter(|(th, c)| *th == t && core.ix.commits.get(c).is_some_and(|m| m.view.signer == me)).count()
 }
 
-// spec/permissions.md §5.2 (Addenda): an answer to a removal that fails
+// spec/validity.md §2.3 (Addenda): an answer to a removal that fails
 // (`flows::addenda::write_owed`) keeps nothing of its
 // attempt, and the removal stays due.
 #[test]
@@ -199,7 +199,7 @@ fn answer_failing_keeps_nothing() {
     });
 }
 
-// spec/permissions.md §5.2 (Addenda): an answer that fails every time is reported and stays due without blocking what the node
+// spec/validity.md §2.3 (Addenda): an answer that fails every time is reported and stays due without blocking what the node
 // receives; once it can be written, the next transaction writes it.
 #[test]
 fn failing_answer_never_blocks_ingest() {

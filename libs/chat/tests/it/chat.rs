@@ -65,7 +65,7 @@ fn create_is_one_whole_commit() {
     assert!(keys(&db, c), "its first grant gives it its keys");
 }
 
-// notes/chat.md Edit, spec/permissions.md §5.2: an edit keeps the message's id and reads its
+// notes/chat.md Edit, spec/validity.md §2: an edit keeps the message's id and reads its
 // newest text, marked edited; by default (`EditMode::Purge`) the old text is purged in the same
 // commit, under `Keep` it stays as a version; with editing off the edit is `Invalid`.
 #[test]

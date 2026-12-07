@@ -1,4 +1,4 @@
-//! spec/permissions.md §5.1 (role timeline), §5.2 (content validity).
+//! spec/validity.md §1.6 (role timeline), §2.1 (content validity).
 use crate::util::*;
 use held_model::gen::{ADM, REG};
 use held_model::*;
@@ -9,7 +9,7 @@ fn writer_history() -> Vec<Commit> {
     vec![grant(5, MINT_ADMIN, 0, 1, Some(Role::Write), None), reg(10, 1, 1, REG, PurgeBy::AuthorOrAdmin, 1), reg(11, 1, 2, OTHER, PurgeBy::AuthorOrAdmin, 2)]
 }
 
-// spec/permissions.md §5.2: a lowering's frontier keeps exactly the writes it lists
+// spec/validity.md §2: a lowering's frontier keeps exactly the writes it lists
 #[test]
 fn lowering_frontier_keeps_listed_writes() {
     let mut cs = writer_history();
@@ -19,7 +19,7 @@ fn lowering_frontier_keeps_listed_writes() {
     assert_eq!(o.valid[&(11, 0)], false);
 }
 
-// spec/permissions.md §5.2 (Own cover): 1, admin, snapshots REG and removes 2 naming the
+// spec/validity.md §2.6 (Own cover): 1, admin, snapshots REG and removes 2 naming the
 // snapshot; 0 then removes 1 listing that removal but not the snapshot. The snapshot stands on
 // the removal only when marked as an own cover; unmarked it falls with 1's other writes
 #[test]
@@ -40,7 +40,7 @@ fn only_a_marked_own_cover_stands_on_its_removal() {
     assert_eq!(evaluate(&held(5, cs(false))).valid[&(11, 0)], false);
 }
 
-// spec/permissions.md §5.2: a lowering from admin to write takes the admin-only writes before it
+// spec/validity.md §2: a lowering from admin to write takes the admin-only writes before it
 // and leaves the dependent ones: each need judged by its own lowerings
 #[test]
 fn lowering_to_write_takes_only_admin_writes() {
@@ -55,7 +55,7 @@ fn lowering_to_write_takes_only_admin_writes() {
     assert_eq!(o.valid[&(11, 0)], false);
 }
 
-// spec/permissions.md §5.2: re-grant revives the writes since the first point it held the role
+// spec/validity.md §2.5: re-grant revives the writes since the first point it held the role
 #[test]
 fn regrant_revives_writes() {
     let mut cs = writer_history();
@@ -66,7 +66,7 @@ fn regrant_revives_writes() {
     assert_eq!(o.valid[&(11, 0)], true);
 }
 
-// spec/permissions.md §5.1 step 3 (puts in question, drops): an admin's removal drops the grant writes resting on its grant that the frontier leaves out
+// spec/validity.md §1.4 step 3 (puts in question, drops): an admin's removal drops the grant writes resting on its grant that the frontier leaves out
 #[test]
 fn lowering_audits_grant_admin_grants() {
     let cs = |f: Vec<CommitId>| {
@@ -86,7 +86,7 @@ fn lowering_audits_grant_admin_grants() {
     assert_eq!(o.valid[&(10, 0)], true);
 }
 
-// spec/permissions.md §5.1 step 3 (void): a lowering whose drops would take its own authority is
+// spec/validity.md §1.4 step 3 (void): a lowering whose drops would take its own authority is
 // void: it does not apply and drops nothing, whatever the order of its commit's parts. Thing 41's
 // mint admin is 40, 40's is node 0; node 0 makes node 1 admin on 40 (#5) and node 2 admin
 // on 41 (#6), both resting on its grant on 40. Node 1's commit #7 lowers node 0 to read on both, listing nothing: its write on 40
@@ -111,7 +111,7 @@ fn a_lowering_whose_drops_take_its_authority_drops_nothing() {
     }
 }
 
-// spec/permissions.md §5.2: an admin-only aspect needs admin
+// spec/validity.md §2: an admin-only aspect needs admin
 #[test]
 fn admin_only_aspect_needs_admin() {
     let w = vec![grant(5, MINT_ADMIN, 0, 1, Some(Role::Write), None), reg(10, 1, 1, ADM, PurgeBy::AuthorOrAdmin, 1)];
@@ -154,7 +154,7 @@ fn purge_right_judged_at_the_request() {
     assert!(evaluate(&held(5, cs(4))).purged.is_empty(), "granted after the request");
 }
 
-// spec/permissions.md §5.2, spec/history.md §5: a body dropped as covered reads through its cover;
+// spec/validity.md §2, spec/history.md §5: a body dropped as covered reads through its cover;
 // the cover turning invalid (a lowering of its author) leaves the body never received, to be
 // fetched again, and until then the node reads less than one that kept it
 #[test]
@@ -181,7 +181,7 @@ fn cover_turning_invalid_uncovers_the_dropped_body() {
     assert_eq!(act(&h, &o, None).commits[1].parts[0].body, Body::Missing);
 }
 
-// spec/permissions.md §5.2 (Content: an answer speaks for its own cut alone): a write an earlier
+// spec/validity.md §2.1 (Content: an answer speaks for its own cut alone): a write an earlier
 // removal's frontier lists stands against a later cut of its path, after a re-grant, only where
 // that cut's list names it too
 #[test]
@@ -209,7 +209,7 @@ fn addendum(id: CommitId, author: NodeId, h: u64, removal: CommitId, lists: Vec<
     content(id, author, h, vec![Part { thing: T, aspect: Aspect::ADDENDA, purge_by: PurgeBy::Admin, body, stripped: Default::default(), replaces: None }])
 }
 
-// spec/permissions.md §5.2 (Addenda): a writer's addendum after the removal vouches for the
+// spec/validity.md §2.3 (Addenda): a writer's addendum after the removal vouches for the
 // plain content it lists; a reader's, one before the removal, or one listing an admin-only
 // delta does not
 #[test]
@@ -239,7 +239,7 @@ fn addendum_vouches_for_listed_plain_content() {
     assert_eq!(valid(with(Role::Write, 2)), (false, false));
 }
 
-// spec/permissions.md §5.2 (Addenda): an addendum valid only through another one counts (the
+// spec/validity.md §2.3 (Addenda): an addendum valid only through another one counts (the
 // least fixpoint); a stripped body lists nothing
 #[test]
 fn addendum_vouched_by_another_counts() {

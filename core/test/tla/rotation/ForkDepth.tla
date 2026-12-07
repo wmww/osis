@@ -1,5 +1,5 @@
 ---- MODULE ForkDepth ----
-\* Foreign keysets at depth (spec/crypto.md \S 4 Holders, Foreign;
+\* Foreign keysets at depth (spec/validity.md \S 5.4 Foreign;
 \* notes/keys-holders.md Foreign keysets). Three things: T above U above B
 \* (U holds read on T, B on U). B is fixed: its keysets and which nodes hold
 \* each invalid. U and T rotate; a box of T to U names keysets of U, a box of

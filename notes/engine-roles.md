@@ -10,7 +10,7 @@ Role-class data is held data like any other: perm reads `roles.0` as grant write
 - A grant writes a new entry beside the reset of the holder's current one, never into a held entry: nested field writes compose two changes wrongly (a raise losing an `until`).
 - Perm consumes these as abstract grant-write records, persisted per commit in `node/perm` (notes/engine-store.md).
 
-## Addenda (spec/permissions.md §5.2; notes/addenda.md)
+## Addenda (spec/validity.md §2; notes/addenda.md)
 - Written state-based and unasked at each durable transaction's end (`flows/addenda.rs`, at R's own node too). Nothing vouches for a role write (notes/removal.md).
 - A removal R's judgement is a gathering (whether R applies, its candidates) and a decide (this node's roles, its own addenda, the node closure, whether it may write). The decide is a `memo::Effects` per removal (`Core::addenda_owed`), so it is followed by construction: entering the closure, a later grant of write, an own addendum ceasing to count, keys arriving each decide again with no trigger kept. This node's role per thing is read through a `Cutoff` row (`Core::own_roles`), so a role change leaving it as it was decides nothing; rows go with the last removal still reading them.
 - The gathering is no `Effects` value (perm stamps per thing, not per grant and point): it is due again only when R's status in the walk moves, the walk's change report names a grant R writes (its history at or before R's `ts`, or a new delta stated through it in R's window), or a candidate leaves the held set. So a removed party's backdated content judges nothing.

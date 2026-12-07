@@ -1,5 +1,5 @@
 # Engine: validity
-> Summary: How the engine keeps every delta's validity a function of the held set (spec/permissions.md §5): re-judging and its cost, un-merge by one rebuild, snapshot authority and carried writes, uncovering and the chain of covers, flips against dropped data.
+> Summary: How the engine keeps every delta's validity a function of the held set (spec/validity.md §1): re-judging and its cost, un-merge by one rebuild, snapshot authority and carried writes, uncovering and the chain of covers, flips against dropped data.
 
 Elsewhere: why removal works as it does (notes/removal.md), invalid bodies dropping (notes/engine-retention.md Invalid bodies).
 
@@ -29,10 +29,10 @@ Validity is a function of the held set, never of arrival order: an invalid delta
 
 ### Carried writes
 A write's own delta is the one carrying its dot. A valid snapshot vouches for every write it carries; nothing is judged per claimed author.
-- **Copies join like any write** (spec/permissions.md §5.2 Copies): never compared with a held delta's, never stripped. Differing copies settle by the copy order. Rejected: stripping a delta's writes where a valid snapshot's copy differs (acting on a writer's claim about others' history, at a whole-state read per join).
+- **Copies join like any write** (spec/validity.md §2.6 Copies): never compared with a held delta's, never stripped. Differing copies settle by the copy order. Rejected: stripping a delta's writes where a valid snapshot's copy differs (acting on a writer's claim about others' history, at a whole-state read per join).
 - Own delta invalid: its body gives nothing; a held valid snapshot's copies stay, and a cover must carry them too.
 - Own delta never received: the write is in the state only through valid snapshots; when they fall the rebuild keeps it only where another held valid body carries it, alike with a node that got the lowering first.
-- So a removed holder's unseen write compacted by an honest writer before it learned of the removal stays wherever that snapshot is held (spec/permissions.md §5.3) until an admin's reset or revert.
+- So a removed holder's unseen write compacted by an honest writer before it learned of the removal stays wherever that snapshot is held (spec/validity.md §1.8) until an admin's reset or revert.
 
 ## Uncovering
 - A body dropped as covered stays dropped while the test that dropped it (`snapshot::covered`) passes on what is held now; one dropped by expiry or purge stays dropped. It passes with a carrying snapshot (held and valid, or itself dropped as covered under covers that carry it), or any two valid held own replaces later than the body, recorded as its covers or not, so the test is a function of what is held.
@@ -47,7 +47,7 @@ The one class of honest-use read divergence: validity is a non-monotone function
 - **The rule** (spec/history.md §10, spec/sync-judgement.md §3 Dropped bodies; `retention::takes_late`): a body dropped other than as covered counts as never received, and a copy arriving again joins and is judged again; an uncovered body is the same rule. Memory parts stay final. So nodes holding the same bodies read alike; a node lacking one gets it from any holder; with none it is gone alike.
 - **Rejected: removal rules.** Convergence is decided by what the node dropped, not by the removal rule. Giving up retroactive invalidation: by arrival breaks determinism, by a chosen peer is a sequencer, by claimed `ts` is still retroactive, and the removed writer would keep write power. Binding writes to key epochs: an epoch proves only a lower bound on write time. A first-witness receipt frontier on every delta: reduces loss, closes no divergence. A reach-back window on `ts`: backdated vandalism is what removal prevents.
 - **Holes left** (F forged by an authenticated writer, bounded; C clock or arrival, transient; L nodes alike but something lost):
-  - Drops in the role walk are never undone within it (L; spec/permissions.md §5.1).
+  - Drops in the role walk are never undone within it (L; spec/validity.md §1).
   - Differing copies join by copy order (F, no divergence). Equivocation by a valid writer whose first commit's writes are all dead: nodes holding the first void both, those that forgot it count the second (F). A forged snapshot listing a part shows the commit partly until the part arrives (F).
   - A keep bound or an `until` straddled by two clocks (C, seconds); a value read past its T until the next tick (C).
   - **Session-sources double removal**: a write left out of A's frontier because Y's snapshot covered it, then Y removed by a frontier not covering that snapshot: lost alike (L; a lowerer listing every commit avoids it).

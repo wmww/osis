@@ -102,7 +102,7 @@ impl Core {
         (out, until)
     }
 
-    /// The lowerings this node's reading applies (spec/permissions.md §5.1): grant writes on a
+    /// The lowerings this node's reading applies (spec/validity.md §1): grant writes on a
     /// thing's grant giving below admin at their `ts`.
     fn applied_lowerings(&self) -> Vec<Lowering> {
         let tl = self.timelines();

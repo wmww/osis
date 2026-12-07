@@ -1,5 +1,5 @@
 //! Stated paths, accounts as ordinary things (notes/write-path.md §1-§3,
-//! spec/permissions.md §1, §5, notes/accounts.md): an oracle of those notes,
+//! spec/permissions.md §1, spec/validity.md §1, notes/accounts.md): an oracle of those notes,
 //! greenfield, sharing nothing with `joint` (whose authority is a maximum over every path).
 //! Findings: notes/reference-models.md (roles-model paths). README.md, Paths: what is assumed where the notes are
 //! open, sizes, how to run.
@@ -23,7 +23,7 @@
 //!   not mark the pair direct (`World::push_marked`), else by their direct grant. The end is the thing written, except for a grant write whose path ends at the
 //!   holder of the grant it sets: a **self-removal**, needing admin on the holder (a signer
 //!   leaving by itself states no hop).
-//! - **Walk** (§5.1 along one path). Grant writes in key order
+//! - **Walk** (§1 along one path). Grant writes in key order
 //!   (`ts`, signer, ID), skipping the drop set D. One applies iff every grant of its path gives
 //!   admin at its `ts`; a self-removal only lowers. An applied explicit write taking a grant h
 //!   from admin, **as restored** (the highest role since the last explicit write on h, values an
@@ -75,8 +75,8 @@
 //!   purge request by author P, valid as content along its path, holds the right over the earlier
 //!   deltas on its thing naming exactly P where P is on its chain (`purges`).
 //! - **Covers.** A compaction snapshot carries content commits; a list naming it names them; a
-//!   valid cover's copy of a write shows it whatever the write's own validity (spec/permissions.md
-//!   §5.2 Copies, §5.3), so a cover made by a writer not yet holding a removal carries the removed
+//!   valid cover's copy of a write shows it whatever the write's own validity (spec/validity.md
+//!   §2.6 Copies, §1.8), so a cover made by a writer not yet holding a removal carries the removed
 //!   party's late write for good: the accepted window. `Rules::cover_facts` is the alternative.
 //! - **Evidence** (`evidence`): the least set holding a unit's commits and every grant write on
 //!   a grant of a held commit's path.
@@ -114,7 +114,7 @@ pub enum Kind {
         finalize: bool,
     },
     /// `removal` names a part of the removal's commit: an addendum is keyed by commit ID
-    /// (spec/permissions.md §5.2 Addenda), so it answers every cut that commit makes.
+    /// (spec/validity.md §2.3 Addenda), so it answers every cut that commit makes.
     Addendum { removal: Id, list: Set },
     /// A purge request (spec/history.md §8 Purge; spec/history.md §2): it names
     /// deltas on its thing (`Names`) and drops each it holds a right over (`purges`). Content-class,
@@ -219,10 +219,10 @@ pub struct Commit {
     own_path: bool,
     /// The member pairs its path marks as joined by their direct grant (`World::push_marked`).
     pub direct: Vec<usize>,
-    /// The role a content-class part needs of its path (spec/permissions.md §5.2): write, or admin
+    /// The role a content-class part needs of its path (spec/validity.md §2): write, or admin
     /// for a delta of an admin-only aspect. No generator here writes one needing admin.
     pub needs: Role,
-    /// Whether an addendum may vouch for it (spec/permissions.md §5.2 Addenda: a content commit's
+    /// Whether an addendum may vouch for it (spec/validity.md §2.3 Addenda: a content commit's
     /// delta, its commit carrying no purge request; a request never is, whatever this says).
     pub vouchable: bool,
 }
@@ -230,7 +230,7 @@ pub struct Commit {
 /// Where a re-granted path's writes count from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Regrant {
-    /// spec/permissions.md §5.2: the first point the settled walk gave the role.
+    /// spec/validity.md §2: the first point the settled walk gave the role.
     FirstApplied,
     /// notes/accounts.md (the collateral grantee): the first grant of each
     /// grant giving the role whose grantor held the right at its key in the reading, dropped or not
@@ -281,7 +281,7 @@ pub struct Rules {
     /// Control (notes/write-path.md §1, Rejected): a lowering never puts in question the
     /// grants its own path rests on, read from the held writes, closed (`chain`).
     pub exempt_chain: bool,
-    /// An addendum vouches for no commit of its own signer (spec/permissions.md §5.2 Addenda
+    /// An addendum vouches for no commit of its own signer (spec/validity.md §2.3 Addenda
     /// asks only that its writer holds write on the thing, by any path).
     pub no_own_addendum: bool,
     /// A node sees a frontier's leaf for every thing a grant write it holds as evidence is on,
@@ -345,7 +345,7 @@ pub struct Rules {
     /// The variant `-facts`, not the design: a carried write is judged by its own facts (signer,
     /// `ts`, path, ID), a valid cover only standing in for its body, which closes the window a
     /// cover by a writer not yet holding a removal opens but makes every snapshot state those
-    /// facts per carried commit. False (the rule, spec/permissions.md §5.2 Copies, §5.3): a valid
+    /// facts per carried commit. False (the rule, spec/validity.md §2.6 Copies, §1.8): a valid
     /// cover's copy of a write shows it whatever the write's own validity.
     pub cover_facts: bool,
     /// In a commit of several grant writes, a lowering's `keeps` passes over the drops of the
@@ -395,7 +395,7 @@ pub struct Rules {
     /// A cover marked as its writer's own cover is also valid, where its path gave write just
     /// before it, while an explicit lowering the timeline applies (whatever it takes from its grant
     /// at this node), signed by its writer, ordered at or after it, names it
-    /// (spec/permissions.md §5.2 Own cover, *taken*), whatever cuts its path later. False:
+    /// (spec/validity.md §2.6 Own cover, *taken*), whatever cuts its path later. False:
     /// judged as any cover.
     pub own_cover: bool,
     /// What a drop takes of the commit it drops a part of (notes/perm-paths.md, Rejected: a
@@ -409,11 +409,11 @@ pub struct Rules {
 }
 
 /// What a cut's list, or a valid addendum against the cut, keeps of a delta it names
-/// (spec/permissions.md §5.2 Content).
+/// (spec/validity.md §2.1 Content).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Answers {
     /// The rule (`fixed`): it answers that cut alone, as a lowering's list exempts from its own
-    /// drops alone (§5.1): the delta is valid as if the cuts answering it had not cut it. Per grant
+    /// drops alone (spec/validity.md §1): the delta is valid as if the cuts answering it had not cut it. Per grant
     /// of its path the grant gives the role just before the delta, or its last write before the
     /// delta is a cut answering it with the grant before that cut giving the role at the delta's
     /// `ts`; and every cut of the grant ordered after the delta answers it.
@@ -547,7 +547,7 @@ impl Rules {
             answers: Answers::PerCut,
         }
     }
-    /// `fixed` with the purge readings the draft takes (spec/permissions.md §5.2 Own
+    /// `fixed` with the purge readings the draft takes (spec/validity.md §2.6 Own
     /// cover, spec/history.md §2; notes/purge-model.md): rights by class, requests reaching copies, own covers
     /// standing with their removal. Off in `fixed` while the walk (osis-perm `paths`) owes them.
     pub fn purging() -> Rules {
@@ -879,7 +879,7 @@ impl World {
     pub fn leave(&self, i: Id) -> bool {
         self.commits[i].leave
     }
-    /// A part the walk orders: a grant write or a closing part (spec/permissions.md §5.1).
+    /// A part the walk orders: a grant write or a closing part (spec/validity.md §1).
     pub fn grant_class(&self, i: Id) -> bool {
         matches!(self.commits[i].kind, Kind::Grant { .. } | Kind::Close | Kind::Purge { names: Names::Destroy })
     }
@@ -911,7 +911,7 @@ impl World {
             _ => None,
         }
     }
-    /// `r`'s frontier names `j` (spec/permissions.md §5.1 The list: an entry in thing t's
+    /// `r`'s frontier names `j` (spec/validity.md §1.8 The list: an entry in thing t's
     /// leaf names its commit's parts on t alone, notes/reference-models.md, evidence 24).
     fn in_frontier(&self, r: Id, j: Id) -> bool {
         self.in_leaves(r, j, None)
@@ -1090,8 +1090,8 @@ struct Pass {
     rgrant: BTreeMap<Grant, Role>,
     hist: BTreeMap<Grant, Vec<(Key, Val)>>,
     applied: Vec<Id>,
-    /// The applied may-grant grants (attributed to the flag, not to admin: spec/permissions.md
-    /// §5.1 step 3, admin first).
+    /// The applied may-grant grants (attributed to the flag, not to admin: spec/validity.md
+    /// §1.4 step 3, admin first).
     by_flag: Set,
     lows: Vec<Low>,
     /// The record grants and record key hops the world uses (`World::record_hops`), each admin
@@ -1454,7 +1454,7 @@ fn walk(w: &World, rules: &Rules, v: &View, d0: &Set) -> Walk {
             let e = (*holder, c.on);
             let new = (*role, *until);
             let leave = w.leave(i);
-            // an explicit write: attributed to admin (spec/permissions.md §5.1 step 2); a
+            // an explicit write: attributed to admin (spec/validity.md §1.3 step 2); a
             // self-removal, a may-grant grant and a finalize are not, and audit nothing
             let explicit = !leave && !by_flag && !as_finalize;
             let old = p.state.get(&e).copied().unwrap_or((Role::None, None));
@@ -1604,7 +1604,7 @@ fn role_at(w: &World, p: &Pass, e: Grant, pos: Key) -> Role {
 
 /// Whether a delta along `hops` positioned at `pos`, stamped `ts`, stands for role `r` against the
 /// cuts of its path (`cuts`: on its hops, below `r`), `answers` saying which cut its list or an
-/// addendum answers (spec/permissions.md §5.2 Content; `Answers`).
+/// addendum answers (spec/validity.md §2.1 Content; `Answers`).
 #[allow(clippy::too_many_arguments)]
 fn stands(w: &World, rules: &Rules, p: &Pass, hops: &[Grant], pos: Key, ts: u32, r: Role, cuts: &[&Low], answers: &dyn Fn(&Low) -> bool) -> bool {
     let after = |l: &&&Low| w.key(l.id) > pos;
@@ -1719,7 +1719,7 @@ fn content(w: &World, rules: &Rules, v: &View, p: &Pass) -> (Set, Set) {
             let r = w.commits[i].needs;
             // an own cover stands while an explicit lowering by its writer naming it applies,
             // whatever it takes from its grant where this node holds it, its path having given the
-            // role just before it (§5.2 Own cover)
+            // role just before it (spec/validity.md §2.6 Own cover)
             let lowering = |l: Id| w.lowers(l).is_some() && !w.leave(l) && !p.by_flag.contains(&l);
             if rules.own_cover
                 && w.commits[i].own
@@ -1839,7 +1839,7 @@ fn right_of(w: &World, rules: &Rules, v: &View, p: &Pass, valid: &Set, q: Id) ->
 }
 
 /// Whether request `q` holds role `r` on its thing (spec/history.md §2: exactly when a
-/// delta of it needing `r`, along its path, at its key would be valid, spec/permissions.md §5.2): it stands
+/// delta of it needing `r`, along its path, at its key would be valid, spec/validity.md §2): it stands
 /// against each cut of its path below `r` (`stands`), a cut answered by its list or by a valid
 /// addendum by a holder of `r` against it (`purge_addenda`), or the path is re-granted for `r`.
 /// Under `purge_at_key` the first clause's role alone.
@@ -2016,7 +2016,7 @@ fn unjustified(w: &World, rules: &Rules, v: &View, rd: &Reading) -> Set {
 /// applied as a may-grant grant where trusted), not trusted and not dropped by a trusted write's
 /// seeds, whose trust changes the reading (what applies, what is valid, the roles), or (`joint`)
 /// a reach-back candidate whose trust beside the others changes it from the others alone.
-/// spec/permissions.md §5.1 Dispute asks instead that the walk not apply it, that it apply once trusted and
+/// spec/validity.md §5.3 Dispute asks instead that the walk not apply it, that it apply once trusted and
 /// lower its grant (finding 21); a removal that applies but whose reach-back the walk cannot undo
 /// (its drops of a lowering that dropped in turn, or of a grant a lowering applied under) changes
 /// the reading once trusted and is shown only by this rule (finding 16). A grant at admin is never
@@ -2185,7 +2185,7 @@ pub fn writers_keep(base: Vec<Id>, classed: &[Id], own_end: bool, mut end: impl 
     kept
 }
 
-/// The evidence closure of `unit` over `avail` (spec/permissions.md §4 Evidence of a commit): the
+/// The evidence closure of `unit` over `avail` (spec/validity.md §3 Evidence of a commit): the
 /// commits in `unit`, the other parts of a held commit on the same thing (a part on another thing
 /// is that thing's unit's, with its own path: notes/path-form.md), every available grant write on
 /// a grant a held part rests on or one of its grant writes sets.

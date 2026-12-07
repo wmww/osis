@@ -504,7 +504,7 @@ fn expired_list_element_stays_gone_through_unmerge() {
 }
 
 // spec/crdt.md §8 (Values: a snapshot without an expiry carries none of a delta with an expiry),
-// spec/permissions.md §5.2: a snapshot from past T, carrying a lasting element anchored at the
+// spec/validity.md §2: a snapshot from past T, carrying a lasting element anchored at the
 // expired one, joins at a node before T still holding the expiring body: the expiring element reads
 // there beside it until its own T, then the lasting one alone.
 #[test]

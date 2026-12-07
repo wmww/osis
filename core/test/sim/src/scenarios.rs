@@ -97,7 +97,7 @@ pub fn crash_restart(seed: u64) -> Res<Report> {
     three_nodes("crash_restart", seed, Weights { crash: 1, restart: 2, ..Weights::default() }, 300)
 }
 
-/// spec/permissions.md §5: an admin removes a writer while it keeps writing under a lossy
+/// spec/validity.md §1: an admin removes a writer while it keeps writing under a lossy
 /// network; the removed writer's later deltas are judged invalid everywhere and un-merged, and
 /// every node converges, whatever arrived first.
 pub fn remove_while_writing(seed: u64) -> Res<Report> {

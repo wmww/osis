@@ -2,7 +2,7 @@
 //! One definition): commits added one at a time in any arrival order read as the walk of all of
 //! them from scratch, and each update's `Changed` names exactly the parts whose status changed
 //! and, per grant, the first key from which its history changed.
-//! spec: none (the walk's update path; its rules are those of spec/permissions.md §5.1).
+//! spec: none (the walk's update path; its rules are those of spec/validity.md §1).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use super::{input, rules, MODES};
@@ -517,7 +517,7 @@ fn a_verdict_kept_past_a_later_restart_would_misjudge() {
     }
 }
 
-// Draft §5.1 step 3 and step 5 (a commit's grant-class parts on a thing fall together; nothing is
+// Draft spec/validity.md §1.4 step 3 and step 5 (a commit's grant-class parts on a thing fall together; nothing is
 // undropped): X's one commit removes N5 from A (dropping N5's grant of Z) and lowers B to write;
 // H then removes X listing nothing (or listing X's commit), dropping both of X's lowerings, the
 // applied one's drop staying. Trusting nothing or H's removal: every arrival order and every

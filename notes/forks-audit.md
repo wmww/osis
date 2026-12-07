@@ -20,8 +20,8 @@ The design counts 1 by excluding facts other rules "produce without knowing why"
 5. Storage: own_boxed rows (`ob/`), an event log not derived from held commits.
 6. Storage: the names index (`records::NAMES`, `Indexes::names`/`namers`) for every held commit at every node, honest or not.
 7. Storage: evidence rows (a let-go R's commit and blobs) and the gone set, kept outside the held set.
-8. Walk: a frontier names only what exists at its writer (spec/permissions.md §5.1 Frontier; `receipt::frontier_and_requests`).
-9. Walk: the list's `end(F)` is read sided with R (§5.1 The list).
+8. Walk: a frontier names only what exists at its writer (spec/validity.md §1.7 Frontier; `receipt::frontier_and_requests`).
+9. Walk: the list's `end(F)` is read sided with R (§1.8 The list).
 10. Validity: point queries (`Timeline::judge`, `judge_right`) answer a filtered commit as absent; a commit starting or stopping existing is re-judged (Changed::exists).
 11. Retention: `release_entry` lets go any commit that does not exist, own included, with hooks in `retention::release` and `sync/held.rs`.
 12. Sync: an entry opening to a commit that does not exist is charged to its bringer and dropped (spec/sync-store.md §5).

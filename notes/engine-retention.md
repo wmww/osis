@@ -64,7 +64,7 @@ A plain whole replace (root reset or register write) is its own cover; it takes 
 
 ### Forgetting covered commits (spec/history.md §12)
 - A node forgets a content commit or snapshot, ID included, once every part dropped as covered and nothing names a blob of it; else each compacted write left a header for good. A coverer forgotten before a body dropped under it keeps its covers while anything names it (`retention::handed`), so the chain of covers stays whole. A cover that turns invalid or drops other than as covered gives back what it alone covered (`uncover`) until the body is forgotten.
-- Forgetting reads as never having received: a removal frontier cannot list a forgotten commit, so the remover's own cover (spec/permissions.md §5.1) carries its live writes. Only its writer drops under an own cover (by its header's marker): it stands on its removal, which may fall.
+- Forgetting reads as never having received: a removal frontier cannot list a forgotten commit, so the remover's own cover (spec/validity.md §1) carries its live writes. Only its writer drops under an own cover (by its header's marker): it stands on its removal, which may fall.
 - **Losses the design takes** (permission changes over inconsistent connections cannot all work out): a cover that reaches a node before a removal naming none of it and then counts for nothing loses the writes only it carried; a cover standing only on an addendum that later falls; a hostile snapshot claiming a sibling's edit without its value. Rejected against them: keeping the previous snapshot (twice every compacted state at every node); a receipt per covered commit (about 50 B per write).
 
 ## The compaction trigger (`retention/compact.rs`)

@@ -130,7 +130,7 @@ pub struct Outcome {
     /// Per thing, a path `me` could state for it now that gives it write (none: no entry).
     pub my_paths: BTreeMap<ThingId, Path>,
     /// Bodies dropped as covered whose cover no longer stands (invalid or not held):
-    /// never received, to be fetched again (spec/permissions.md §5.2).
+    /// never received, to be fetched again (spec/validity.md §2).
     pub uncovered: BTreeSet<PartRef>,
     /// Every clock value after `now` at which the output may change with the held set unchanged
     /// (unparking, expiry, a body leaving history, a purge floor): between two of them, and after
@@ -431,13 +431,13 @@ fn judgeable(world: &World, c: &Commit) -> bool {
     world.minted_with_key(c.signer)
 }
 
-/// A grant write's place in the order a wait reads (spec/permissions.md §5.1 step 1): its key,
+/// A grant write's place in the order a wait reads (spec/validity.md §1.2 step 1): its key,
 /// then its place among its commit's grant writes (on a grant its commit states or not, thing,
 /// holder, index).
 type Placed = (Key, (bool, ThingId, NodeId, usize));
 
 /// Where a part sits in that order: a grant write at its place, any other part at the start of
-/// its `ts`, before every grant write there (spec/permissions.md §5.2 Position).
+/// its `ts`, before every grant write there (spec/validity.md §2.1 Position).
 enum At {
     Start(u64),
     Write(Placed),

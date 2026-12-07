@@ -1,4 +1,4 @@
-//! Finalizing timed grants (spec/permissions.md §2 Finalize, §5.1; spec/crypto.md §4): a grant
+//! Finalizing timed grants (spec/permissions.md §2 Finalize, spec/validity.md §1; spec/crypto.md §4): a grant
 //! past its `until` is no departure for keys until a node with write (an admin for an admin grant)
 //! removes it with no frontier, a finalize, carrying the rotation. Peers: 0 is mint admin of `t` (account A),
 //! 1 and 3 write on it (W, W2), 2 is the timed guest G, whose clock lags: it reads on as long as
@@ -89,7 +89,7 @@ fn a_writer_finalizes_an_ended_reader_grant() {
     assert_eq!(sealed_write(&mut lp, 0, t, "later"), BTreeSet::from([1, 3]));
 }
 
-// spec/permissions.md §2 (Finalize), §5.1: a finalize-shaped removal of a grant not past its
+// spec/permissions.md §2 (Finalize), spec/validity.md §1: a finalize-shaped removal of a grant not past its
 // `until` at the removal's stamp applies nothing, though every receiver's clock is past `until`
 // when it arrives: the guest stays, and keeps reading once re-sealed.
 #[test]

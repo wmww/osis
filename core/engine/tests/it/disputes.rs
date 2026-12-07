@@ -1,4 +1,4 @@
-//! Admin disputes end to end (spec/permissions.md §5.1 Trust set; notes/disputes.md
+//! Admin disputes end to end (spec/validity.md §5.1 Trust set; notes/disputes.md
 //! step 4): the backdating attack, default sides, switching, the
 //! trust store across a restart. Over `LocalPeer`: commits delivered by hand, so who holds what
 //! first is the test's.
@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 /// order harness's nodes, `order::deliver_with`); how many disputes `p` holds. A node's default
 /// side is the one it received first, so two arrival orders of one held set may rightly differ
 /// until the sides agree; under the walk's side everywhere (an empty trust set) every order
-/// must judge alike (spec/permissions.md §5.1 Trust set).
+/// must judge alike (spec/validity.md §5.1 Trust set).
 pub(crate) fn walk_sides(p: &mut osis_engine::local_peer::Peer) -> usize {
     let (ds, _) = p.engine.disputes(usize::MAX);
     for d in ds.iter().filter(|d| d.side.is_some_and(|s| s.trust)) {
@@ -101,7 +101,7 @@ fn detected(lp: &LocalPeer, i: usize) -> Vec<(Tid, Tid, bool)> {
     lp.peers[i].drain_events().into_iter().filter_map(|e| if let Event::DisputeDetected { holder, author, trust, .. } = e { Some((holder.thing().unwrap(), author, trust)) } else { None }).collect()
 }
 
-// spec/permissions.md §5.1 Trust set; notes/disputes.md, Detection and sides (first received): a
+// spec/validity.md §5.1 Trust set; notes/disputes.md, Detection and sides (first received): a
 // node that held the honest removal first keeps its side when the backdated one arrives (the
 // removal it applied stops applying: the dispute is detected, the side taken by default and
 // told); one that got the backdated removal first stays with it, warned the same way, with no
@@ -176,7 +176,7 @@ fn choose_switches_sides_and_persists() {
     assert!(matches!(f.lp.peers[2].engine.choose(d.commit, 7, d.holder, true), Err(osis_engine::Error::UnknownCommit(_))));
 }
 
-// spec/permissions.md §5.1 Sides, spec/history.md §10 Invalid: a side chosen late, after content its
+// spec/validity.md §5.2 Sides, spec/history.md §10 Invalid: a side chosen late, after content its
 // default dropped as invalid, reads as a node that always stood there once the dropped write
 // comes again. `a` writes, ordered between the two removals; peer 2, on b's side by default, drops the write, then takes a's side; peer 3 stood there
 // from the start.
@@ -203,7 +203,7 @@ fn late_choice_brings_back_what_the_default_dropped() {
     assert_eq!(reg(&mut f, 2), reg(&mut f, 3));
 }
 
-// spec/permissions.md §5.1 Sides (a node keeps only what it judges valid on its own side): of the
+// spec/validity.md §5.2 Sides (a node keeps only what it judges valid on its own side): of the
 // other side a node keeps the contested write alone, so it lists the dispute and offers the
 // choice; switching fetches the newly valid side like anything newly valid. Peer 3 holds a's
 // removal first (the walk's side): b's removal of a, the dispute, gives there though it does not
@@ -244,7 +244,7 @@ fn of_the_other_side_only_the_contested_write_is_kept_and_switching_fetches_the_
     assert_eq!(role(&f), Some(Role::Write), "b's grant applies on b's side");
 }
 
-// spec/permissions.md §5.1 What a node keeps, §2: what a node keeps is closed under what its
+// spec/validity.md §4 What a node keeps, spec/permissions.md §2: what a node keeps is closed under what its
 // kept grant writes are read through, and a removal waits for its entry's creation. At peer 3, on
 // a's side, b's grant g to k gives nothing, but k's self-removal resets the entry g created, so it
 // applies only while g is held. g gives with it and is not let go: letting it go would leave k removed live and back
@@ -336,7 +336,7 @@ fn planted_removal_counts_from_when_it_applies() {
     assert_eq!(adm(&lp), (false, true), "b's removal was first and is earlier: kept");
 }
 
-// spec/permissions.md §5.1 (Frontier): nothing but a removal's frontier decides which of the
+// spec/validity.md §1.7 (Frontier): nothing but a removal's frontier decides which of the
 // removed party's role writes before it survive, whoever received them. H (peer 0) makes `t`
 // with X (peer 1) and W (peer 2) its admins; X grants K (peer 3) write, which H and W receive,
 // then L (peer 4) write, which W alone receives; H removes X. At W, which held both grants before

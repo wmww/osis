@@ -13,7 +13,7 @@ use osis_crdt::{Fragment, Frontiers};
 use osis_schema::core_types::{is_content, is_role_class};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// What a held snapshot carries (spec/crdt.md §4.7 Gone writes, spec/permissions.md §5.2 Copies): per
+/// What a held snapshot carries (spec/crdt.md §4.7 Gone writes, spec/validity.md §2.6 Copies): per
 /// source, the counters of the writes its held body holds (`Fragment::write_ranges`). The commits
 /// it carries copies of are the held ones whose counters on the aspect meet a write (`carried`,
 /// `carriers`): what the body holds, never what its frontiers or `Absorbed` claim (spec/crdt.md
@@ -89,7 +89,7 @@ impl Carried {
     }
 }
 
-/// The held commits held snapshot `s` of `(tid, ak)` carries copies of (spec/permissions.md §5.2
+/// The held commits held snapshot `s` of `(tid, ak)` carries copies of (spec/validity.md §2.6
 /// Copies: a list naming `s` names them): those with a delta on the aspect whose counters meet a
 /// write its held body holds, found per run in `ix.ranges`, no body read; none while its body is
 /// not held (no row). A void commit is carried by none: the walk reads nothing of it, and the
@@ -925,7 +925,7 @@ pub(crate) fn covered_join(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &Ti
     // counted: tests read how many pairs are joined
     let _s = osis_base::costs::span("covered: join");
     let (Some(sai), Some(cai)) = (aspect_index(tx.core, s, tid, ak), aspect_index(tx.core, c, tid, ak)) else { return Ok(None) };
-    // an invalid snapshot gives nothing, so covers nothing (spec/permissions.md §5.2); an expiring
+    // an invalid snapshot gives nothing, so covers nothing (spec/validity.md §2); an expiring
     // one only what ends with it (`expiry_covers`)
     if !crate::apply::copies::snapshot_valid(tx.core, s, tid, ak) || !expiry_covers(tx.core, s, c) {
         return Ok(Some(false));
@@ -956,7 +956,7 @@ pub(crate) fn covered_join(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &Ti
         return Ok(Some(false));
     }
     let is_snapshot = m.header.kind.is_compaction();
-    // a valid snapshot body's copies all count (spec/permissions.md §5.2): it must carry them
+    // a valid snapshot body's copies all count (spec/validity.md §2): it must carry them
     // all; an invalid one gives nothing, its copies of writes a received valid delta supplies
     // are left out
     let strip = is_snapshot && !crate::apply::copies::snapshot_valid(tx.core, c, tid, ak);
@@ -1145,7 +1145,7 @@ fn covered_body(tx: &mut Tx<'_>, s: &CommitId, sai: usize, c: &CommitId, cai: us
 /// through a cover: a session write of such a node, or a commit-form write, whose commit is not
 /// held here (forgotten under a cover, or never received: a snapshot carried it here; a
 /// commit-form write's author is unknown without its header, so any such write counts). What a
-/// removal's frontier can no longer name by ID (spec/permissions.md §5.1 Own cover). Only
+/// removal's frontier can no longer name by ID (spec/validity.md §1.7 Own cover). Only
 /// writes stamped from `since` on (or whose stamp the state does not carry). Read only where a
 /// cover can stand for a commit: a forgotten one noted, or a snapshot held.
 pub(crate) fn carried_only(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, of: &dyn Fn(&Tid) -> bool, since: Option<Ts>) -> Result<bool> {
@@ -1219,7 +1219,7 @@ pub(crate) fn write_cover(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, end
     snapshot_from_state(tx, tid, ak, memory, ends, false)
 }
 
-/// This node's own cover of durable `(tid, ak)` at a removal (spec/permissions.md §5.1, Own
+/// This node's own cover of durable `(tid, ak)` at a removal (spec/validity.md §1.7, Own
 /// cover): `write_snapshot` marked so (spec/wire.md §4 field 17).
 pub(crate) fn write_own_cover(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Option<CommitId>> {
     snapshot_from_state(tx, tid, ak, false, None, true)
@@ -1428,7 +1428,7 @@ impl Engine {
         if ak.as_str() == "created.0" {
             return Err(Error::Misuse("created.0 is never compacted"));
         }
-        // the judgment reads every addendum delta (spec/permissions.md §5.2)
+        // the judgment reads every addendum delta (spec/validity.md §2)
         if osis_schema::core_types::is_addenda(ak.as_str()) {
             return Err(Error::Misuse("addenda.0 is never compacted"));
         }
@@ -1478,7 +1478,7 @@ mod tests {
     use super::Spans;
     use osis_crdt::{Session, Source};
 
-    // spec/permissions.md §5.2 Copies: a snapshot carries exactly the commits whose counters meet
+    // spec/validity.md §2.6 Copies: a snapshot carries exactly the commits whose counters meet
     // a write its body holds, so runs join where they meet or touch and keep every gap.
     #[test]
     fn runs_keep_their_gaps() {

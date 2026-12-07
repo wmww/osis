@@ -2,7 +2,7 @@
 //! class and selector by honest parties and by a thief, destructions, a cover's copies read by a
 //! node holding only what was made after it, and an own cover whose writer is removed later,
 //! each read at every node's view by the walk and by the model under `Rules::purging`.
-//! spec/history.md §2, spec/permissions.md §5.2 Own cover;
+//! spec/history.md §2, spec/validity.md §2.6 Own cover;
 //! spec/history.md §2 Could hold the right, spec/history.md §3.
 
 use super::{diff, rules};

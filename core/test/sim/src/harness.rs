@@ -415,7 +415,7 @@ impl Sim {
         done.commits.last().copied().ok_or_else(|| self.fail("grant changed nothing"))
     }
 
-    /// Node `i` removes the grant of node `j`'s account on `thing` (spec/permissions.md §5).
+    /// Node `i` removes the grant of node `j`'s account on `thing` (spec/validity.md §1).
     pub fn remove(&mut self, i: usize, thing: Tid, j: usize) -> Res<CommitId> {
         let holder = self.account(j)?;
         let mut m = Mutation::new();

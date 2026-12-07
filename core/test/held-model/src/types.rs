@@ -28,7 +28,7 @@ pub const ROLE_KEEP: u64 = 90 * 24 * HOUR;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Aspect {
     pub name: u32,
-    /// `^`: writes need admin (spec/permissions.md §5.2).
+    /// `^`: writes need admin (spec/validity.md §2).
     pub admin_only: bool,
     /// `~`: a signal, no current value (spec/data-model.md §2). Durable here (the model has no
     /// ephemeral data): each write is history from the moment it is written, kept until its
@@ -51,7 +51,7 @@ impl Aspect {
     }
     /// `retention^.0`: the thing's history setting (spec/history.md §3 The setting; `Delta::Retention`).
     pub const RETENTION: Aspect = Aspect { name: 8, admin_only: true, signal: false };
-    /// `addenda.0` (spec/permissions.md §5.2 Addenda).
+    /// `addenda.0` (spec/validity.md §2.3 Addenda).
     pub const ADDENDA: Aspect = Aspect { name: 10, admin_only: false, signal: false };
     /// `created.0`: a thing's creation, the write that makes it exist (`Delta::Created`).
     pub const CREATED: Aspect = Aspect { name: 13, admin_only: false, signal: false };
@@ -294,12 +294,12 @@ pub struct Commit {
     /// Header aspect-list order; one part per aspect, but a role commit has one per grant write.
     pub parts: Vec<Part>,
     pub purge: Vec<PurgeItem>,
-    /// Lowerings only: commit IDs the author had received (spec/permissions.md §5.1).
+    /// Lowerings only: commit IDs the author had received (spec/validity.md §1).
     pub frontier: Option<Vec<CommitId>>,
     /// `undoes` (spec/history.md §14).
     pub undoes: Option<CommitId>,
     /// Snapshots only: marked as its signer's own cover (spec/wire.md §4 field 17 bit 0,
-    /// spec/permissions.md §5.1 Own cover): only its signer drops a held body under it.
+    /// spec/validity.md §1.7 Own cover): only its signer drops a held body under it.
     pub own_cover: bool,
     /// `secrets.0` boxes it carries for the node (`fetch`): each opens with the node's own key
     /// and may be forged (it then opens nothing).
@@ -317,7 +317,7 @@ pub struct KeyBox {
 /// A unit, and the key that opens it (one id: a node holding a unit's key can open its entries).
 pub type Unit = u32;
 
-/// A position in the role timeline's order: `(ts, author node, commit ID)` (spec/permissions.md §5.1).
+/// A position in the role timeline's order: `(ts, author node, commit ID)` (spec/validity.md §1).
 pub type Key = (u64, NodeId, CommitId);
 
 impl Commit {

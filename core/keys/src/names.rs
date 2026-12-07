@@ -9,7 +9,7 @@
 use osis_base::{CommitId, Role, Tid, Value};
 use std::collections::BTreeSet;
 
-/// A commit's key (spec/permissions.md §5.1): its position in the role timeline's order.
+/// A commit's key (spec/validity.md §1): its position in the role timeline's order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Key {
     pub ts: u64,

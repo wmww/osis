@@ -83,7 +83,7 @@ pub struct Meta {
     repair: Option<Arc<BTreeSet<BlobId>>>,
     /// Its held signatures' verdict (`apply::signature`), kept in its record's head.
     signed: osis_commit::Signed,
-    /// Validity per aspect (spec/permissions.md §5.2).
+    /// Validity per aspect (spec/validity.md §2).
     valid: Vec<bool>,
     /// What this node holds of each part, by part index (`Hold`).
     hold: Vec<Hold>,

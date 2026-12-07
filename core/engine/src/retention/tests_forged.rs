@@ -1,5 +1,5 @@
 //! Hostile input never produces a local error: a writer's forged copies of others' writes (a
-//! snapshot carrying them under their stamps with other payloads, spec/permissions.md §5.2 Copies)
+//! snapshot carrying them under their stamps with other payloads, spec/validity.md §2.6 Copies)
 //! are joined by copy order (spec/crdt.md §4.1) at every node, and each death they cause is dated
 //! (spec/crdt.md §4.8, `bounds::Killed`), on the forger's own apply, at arrival, in a tick and
 //! after a restart: no node fails, and all read alike.
@@ -65,7 +65,7 @@ fn settle_alike(lp: &mut LocalPeer, t: Tid) {
     assert!(reads.iter().all(|r| *r == reads[0]), "all read alike: {reads:?}");
 }
 
-// spec/crdt.md §4.1 Copy order, §4.8, spec/permissions.md §5.2 Copies: admin 0 adds 5 to a set;
+// spec/crdt.md §4.1 Copy order, §4.8, spec/validity.md §2.6 Copies: admin 0 adds 5 to a set;
 // writer 1 forges a snapshot carrying that element's write under its stamp holding a weak
 // reference (a reference sorts above an int, so the copy wins). Every node joins it, the
 // forger's own apply included, the write dying nowhere (one write, whichever copy wins), and

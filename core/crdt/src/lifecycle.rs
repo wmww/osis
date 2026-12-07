@@ -430,7 +430,7 @@ impl Fragment {
     /// Removes exactly the writes whose origin dot (`Derived` dots: the underlying dot) matches
     /// `pred`, element and entry creations included, from one body: un-merge (spec/crdt.md §4.6,
     /// defined per body; others' writes nested in a record a matching dot created stay), what an
-    /// invalid snapshot body or a snapshot turned invalid gave (spec/permissions.md §5.2), or a
+    /// invalid snapshot body or a snapshot turned invalid gave (spec/validity.md §2), or a
     /// snapshot's copies of writes played elsewhere. A record left with no write goes. The result
     /// is for a join or a `prune`, which give it canonical form (it may keep a map entry holding
     /// only its creation, and a `Slots` position without its register's embedding).

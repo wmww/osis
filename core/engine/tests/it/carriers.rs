@@ -101,7 +101,7 @@ fn a_commit_let_go_and_brought_again_pends_by_its_carriers() {
     assert_eq!(carrier_rows(&mut lp), 0);
 }
 
-// spec/commits.md §4 Pending storage, spec/permissions.md §5.1 Received: D, carried by an entry,
+// spec/commits.md §4 Pending storage, spec/validity.md §1.7 Received: D, carried by an entry,
 // pends for W's record a while; once C brings it D applies, received when it first came: a
 // frontier as of a time between its arrival and its apply lists it, one before its arrival does not.
 #[test]
@@ -141,7 +141,7 @@ fn work(f: impl FnOnce()) -> [u64; 4] {
     [n("examine"), n("examine: signature"), n("store rows written"), n("store rows read")]
 }
 
-// spec/commits.md §4 Pending storage, spec/permissions.md §5.1 Received: D (two parts) pends for
+// spec/commits.md §4 Pending storage, spec/validity.md §1.7 Received: D (two parts) pends for
 // W's record, first carried by an entry with one part. Handed again as it is, each arrival costs a
 // lookup, the same at 1 and 10 arrivals: no examination, no signature check, no row written. A
 // copy forging that part (same ID, other bytes) is judged, the stored copy kept; one bringing the
