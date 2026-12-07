@@ -19,7 +19,6 @@ A holder holds a role on a thing by a grant, and a commit acts on a thing only a
   - **Admin** = write + change role grants + purge (spec/history.md §2) + write admin-only (`^`) aspects (spec/data-model.md §2; §5.2).
   - Ephemeral writes (spec/data-model.md §2) need the role the durable write would need.
 - **Role grant** (**grant**): a record (holder, target, value), stored on the target: in `roles.0`, or `signers.0` for a key (spec/data-model.md §9). What it reaches beyond its target follows from paths (§1.4).
-- A thing shown to be no actor holds nothing for keys, by a grant or its record grant alike (spec/crypto.md §3 Actors); validity reads only its close (§1.5).
 - A grant write whose holder is its target is not applied (§5.1).
 - A strong (spec/data-model.md §8) grants no role on its target, and removing one removes none.
 - A **role commit** (spec/commits.md §2) carries writes of **role-class aspects** (spec/data-model.md §9).
@@ -116,15 +115,16 @@ Every grant write is judged as one of four kinds (§5.1 Passes): explicit, self-
   - Holders by may-grant cannot change or remove any other grant.
   - It carries the grantee's boxes for the roles it gives (a key's grant: none), and what a grant making a role boxed needs (spec/crypto.md §4 Derived epochs, Freezing): frozen keysets and boxes to the mint admin, or rotations, each rotation judged as any.
   - Over an expired grant still in the state at a higher role, it is that grant's departure for keys and carries its rotation (§3): a client writes it only once the grant is finalized.
-- **The may-grant exemption**: where every grant a commit puts on T applies as a may-grant grant (§5.1; another write of the commit applying, such as a self-removal, gives none), its `secrets.0` and `keys.0` deltas on T stand or fall with those grants, instead of needing the roles §3 Who rotates asks, if, judged from the commit alone:
+- **The may-grant exemption**: where a commit puts a grant on T and every such put applies as a may-grant grant (§5.1; another write of the commit applying, such as a self-removal, gives none), its `secrets.0` and `keys.0` deltas on T stand or fall with those grants, instead of needing the roles §3 Who rotates asks, if, judged from the commit alone:
   - its `secrets.0` delta holds only new keyed entries (puts, spec/crdt.md §5.6: each entry's dot created by that delta): boxes keyed to its grantees at or below each one's granted role, boxes keyed to T's mint admin at the epochs of its frozen keysets, and history boxes at or below the highest granted role, with no reset of the value, a field, a map or any entry;
   - its `keys.0` delta, if any, writes only frozen keysets of roles at or below the granted one (spec/crypto.md §4 Derived epochs, Freezing) and `steps` puts (spec/sync-store.md §3 Step key).
   - A delta that breaks this gets no exemption and is judged like any such delta (the highest role it rotates, boxes or records, at least write, §3, §5.2).
 
 ### 2.4 Key grants
-Key grants (§1.2) are written by grant writes like any grant, with these differences only:
-- the entry is in `signers.0`, keyed by the key; its value carries no `retain` and no `floor`, and a removal is the plain entry reset (the `until` 0 form is bad input): nothing is sealed to a key, so the write carries no boxes and no rotation (§3), and says neither retain nor erase;
-- a lowering of key k's grant on S carries a frontier like any (§5.1 Frontier): the commits k signed as S.
+Key grants (§1.2) are written by grant writes like any grant, but the entry is in `signers.0`, keyed by the key, and nothing is sealed to a key:
+- its value carries no `retain` and no `floor`;
+- a removal is the plain entry reset (the `until` 0 form is bad input), and says neither retain nor erase;
+- the write carries no boxes and no rotation (§3).
 
 ### 2.5 Granting (the writer's checks)
 - **Granting to a thing**: a node writes a grant or change naming holder H, a thing, only where H is an actor (spec/crypto.md §3 Actors) and the node holds H's current keys: H is a thing it reads, or a current holder of a thing it reads (§4 Public key record), or H's public key record was shown to it by its user; a grant to any other thing is refused at once. The granter boxes H at the keysets of H it holds (spec/crypto.md §4 Seal), with what a grant making a role boxed needs (spec/crypto.md §4 Derived epochs, Freezing).

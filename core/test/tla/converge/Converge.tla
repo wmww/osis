@@ -13,9 +13,9 @@
 \* RowRule "shown": a reader remembers every entry a stream showed it while s
 \* still offers it (the proposal); "taken": only entries it took (today's
 \* "keeps knowing the entries of a dropped body"). ForgetLetGo: a let-go role
-\* commit is forgotten with its row (today's permissions.md §5.1 keep rule).
+\* commit is forgotten with its row (today's spec/permissions.md §5.1 keep rule).
 \* CoverRecord: a body dropped under C stays covered while C is held, purged
-\* replacer or not (today's spec/history.md §5, permissions.md §5.2).
+\* replacer or not (today's spec/history.md §5, spec/permissions.md §5.2).
 \* RelogOnce: a reader logs b at s at most twice while b is absent there (the
 \* logged-again-once bound, spec/sync-judgement.md §4, made lenient; FALSE:
 \* unbounded). InputsFirst: a Delete waits while s shows an input the deleter

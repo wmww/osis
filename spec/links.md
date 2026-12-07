@@ -17,7 +17,7 @@ A link is two things, K and L, and a text naming them.
   - L is K's holder like any: every commit boxing it carries its claim (spec/sync-store.md §3), sealed to the KEM key its seed's read secret derives. The sharer writes L's `keys.0`.
 - **The seed thing**: the sharer keeps the seed on a thing minted with admin S, in aspect `link:seed.0`, a map {0: K's tid, 1: the seed, 2: the target's tid, 3: single use}, held with K by strongs from S's `holds.0`.
 - The sharer mints K, L and the seed thing in the transaction making the link, and holds L as K's holder, by no strong (spec/sync-set.md §2 Minting a thing).
-- A client making the link sets K's `retain` setting (spec/history.md §3 The setting) as the target's then in force, where that says retain.
+- A client making the link writes K's `retention^.0` setting (spec/history.md §3) with `retain` true where the target's default (spec/permissions.md §2.2) then says retain.
 - **Link text** (spec/wire.md §10) encodes L's seed, the target's tid, K's tid, K's unit, and **the link's peers**: the sharer node's dialable key and relays, and the addresses the sharer node is configured to dial.
 - `until` on L's grant expires the link. **Single use** (the link's `flags` bit 0, spec/wire.md §10): the join also removes L's own grant, in the same commit (a self-removal, spec/permissions.md §2.3).
 - **Bearer use**: acting as L without writing anything. Read only.
@@ -30,7 +30,7 @@ A redeemer opens K's unit by L's claim and, once K's grant on the target is held
   1. Derive L's keys from the seed.
   2. Ask Head of K's unit, open it by L's claim key at the head (spec/sync-opens.md §4), take K's secrets by L's claim (spec/sync-store.md §3), and pull K's unit and L's boxes.
   3. Wait until the held role history shows K's grant on the target (a client making a link delivers that grant under K's unit); grant nothing without it.
-  4. Signing as L, grant the **joiner** (the thing the redeemer joins for: an own thing, or a thing its own things administer, such as its account) role r on K by may-grant, and seal K's secrets to it; for a link of single use, remove L's grant in the same commit. L writes in commit form and deposits the commit under K's unit (spec/sync-deposits.md §1) unless r is write or above.
+  4. Signing as L, grant the **joiner** (the thing the redeemer joins for: an own thing, or a thing its own things administer, such as its account) role r on K by may-grant, and seal K's secrets to it. L writes in commit form and deposits the commit under K's unit (spec/sync-deposits.md §1) unless r is write or above.
 - **Redeeming** writes, in the join's transaction, strongs to K and to the target in the joiner's `holds.0`, each unless a strong in the node closure reaches it already (the link alone holding it is not enough, spec/sync-set.md §5).
 - A thing holding K by a grant (joined by any node acting as it) writes no other join: a redeem of the link for it is done at once, and one under way stops.
 - A redeemer keeps the seed until its grant is at a source of K's unit (a peer holds it, or the sharer's node applied it), proving L on every connection to the sharer's node until then, and SHOULD discard it then.
