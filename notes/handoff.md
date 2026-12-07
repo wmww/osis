@@ -5,7 +5,7 @@
 - `davit-forks-audit`: audit of the filter design on branch `Binnacle-filter-design` → notes/forks-audit.md.
 - `davit-forks-principle`: fork design from first principles → notes/forks-principle.md.
 - `davit-spec-tools`: spec rewrite piece 0 (citation remap tool, test-name tails stripped).
-- `davit-issues`: issues/ to one issue per cause (forks issues left alone).
+- `davit-testopt`: gate and default suite cheaper (fork tests left alone).
 
 ## Pending
 - Five `wt` fixes are coming upstream (release detaches before pruning; claim warns on a stale local branch; nightly build-dir pruned; a tree with a branch checked out counts busy; orphan claim markers trimmed). Once the installed `wt` has them, drop the workarounds in tools/claim and notes/build.md.
