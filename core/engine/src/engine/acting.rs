@@ -1,7 +1,7 @@
-//! A node acting as an actor it administers, confined to that actor's roles (notes/client-port.md
+//! A node acting as a thing it administers, confined to that thing's roles (notes/client-port.md
 //! §3): receivers judge a commit by its signer node's roles (spec/permissions.md §1; of the
 //! thing its path acts on only that the node acts for it, §5.2), and this node's are usually wider than
-//! the actor's, so only this node can hold it to them. `Mutation::confine` asks for that check before a write;
+//! the thing's, so only this node can hold it to them. `Mutation::confine` asks for that check before a write;
 //! `readable_by`, `actor_role` and `revert_as` are the same rule for reads and reverts.
 
 use super::write::{check_authority, check_role, Mutation, Records, Resolved};
@@ -19,85 +19,85 @@ impl Engine {
         Ts::make(self.now(), 0).unwrap_or_default()
     }
 
-    /// The role `actor` holds on `t` now as this node acts by it: its effective role
+    /// The role `thing` holds on `t` now as this node acts by it: its effective role
     /// (spec/permissions.md §1) over the held grant writes.
-    pub fn actor_role(&self, actor: &Tid, t: &Tid) -> Option<Role> {
-        self.core.role_now(actor, t)
+    pub fn actor_role(&self, thing: &Tid, t: &Tid) -> Option<Role> {
+        self.core.role_now(thing, t)
     }
 
-    /// Whether a client of this node, `actor`, reads `t` here now: `entitled` and this node's copy
+    /// Whether a client of this node, `thing`, reads `t` here now: `entitled` and this node's copy
     /// is current, or a kept copy it reads (`copy_readable_by`).
-    pub fn readable_by(&self, actor: &Tid, t: &Tid) -> bool {
+    pub fn readable_by(&self, thing: &Tid, t: &Tid) -> bool {
         // in a sync unit read at another node, or still catching up as it moves back: stale here,
         // and this node would serve it to a client as if current (notes/client-port.md §6)
         let away = &self.core.sourced_elsewhere;
         if away.contains(t) {
             return false;
         }
-        self.entitled(actor, t) || self.copy_readable_by(actor, t)
+        self.entitled(thing, t) || self.copy_readable_by(thing, t)
     }
 
     /// The permission model's entitlement (spec/sync-judgement.md §1). False for what this node does not
     /// know.
-    pub fn entitled(&self, actor: &Tid, t: &Tid) -> bool {
-        self.core.keys_open(actor, t)
+    pub fn entitled(&self, thing: &Tid, t: &Tid) -> bool {
+        self.core.keys_open(thing, t)
     }
 
-    /// Fails `Permission` unless `actor` itself may do all of a confined `m`: every aspect's write,
+    /// Fails `Permission` unless `thing` itself may do all of a confined `m`: every aspect's write,
     /// every creation (write on the mint admin). A purge needs write: what it drops receivers
-    /// judge by this node's and the actor's rights together (spec/history.md §2).
-    pub(crate) fn check_confined(&self, m: &Mutation, actor: &Tid) -> Result<()> {
+    /// judge by this node's and the thing's rights together (spec/history.md §2).
+    pub(crate) fn check_confined(&self, m: &Mutation, thing: &Tid) -> Result<()> {
         let ts = self.acting_ts();
         let creates = &m.creates;
         let records: Records<'_> = &|t| creates.get(t);
         let created = "created.0";
         for (t, ak) in m.aspects.keys() {
-            check_authority(&self.core, *actor, records, t, ak.as_str(), ts)?;
+            check_authority(&self.core, *thing, records, t, ak.as_str(), ts)?;
         }
         for t in m.creates.keys() {
-            check_authority(&self.core, *actor, records, t, created, ts)?;
+            check_authority(&self.core, *thing, records, t, created, ts)?;
         }
         for p in &m.purge {
-            check_role(&self.core, *actor, records, p.tid(), Role::Write, ts)?;
+            check_role(&self.core, *thing, records, p.tid(), Role::Write, ts)?;
         }
         Ok(())
     }
 
-    /// Reverts change `id` for `actor`, held to its roles: on everything the change touched,
+    /// Reverts change `id` for `thing`, held to its roles: on everything the change touched,
     /// whether or not the revert still writes it (the answer tells nothing of what it may not
     /// read), and on every write the revert really makes (`undo_in`, `revert_inner`). An error
     /// names only what it reads.
-    pub fn revert_as(&mut self, id: CommitId, actor: Tid) -> Result<Reverted> {
-        self.as_actor(id, actor, |e| e.revert_inner(id, actor, true))
+    pub fn revert_as(&mut self, id: CommitId, thing: Tid) -> Result<Reverted> {
+        self.as_thing(id, thing, |e| e.revert_inner(id, thing, true))
     }
 
     /// What `revert_as` fails with before writing anything (`Permission`, then `NotKept`),
     /// named as it would, and whether it writes anything (`Engine::check_revertible`).
-    pub fn check_revertible_as(&mut self, id: CommitId, actor: Tid) -> Result<bool> {
-        self.as_actor(id, actor, |e| e.check_revert(id))
+    pub fn check_revertible_as(&mut self, id: CommitId, thing: Tid) -> Result<bool> {
+        self.as_thing(id, thing, |e| e.check_revert(id))
     }
 
-    /// `f` once `actor` holds write on everything commit `id` touched; an error names only what
-    /// `actor` reads.
-    fn as_actor<T>(&mut self, id: CommitId, actor: Tid, f: impl FnOnce(&mut Engine) -> Result<T>) -> Result<T> {
+    /// `f` once `thing` holds write on everything commit `id` touched; an error names only what
+    /// `thing` reads.
+    fn as_thing<T>(&mut self, id: CommitId, thing: Tid, f: impl FnOnce(&mut Engine) -> Result<T>) -> Result<T> {
         let touched: BTreeSet<(Tid, Ak)> = self.header(&id).map(|h| h.aspects.iter().map(|a| (a.tid, a.ak.clone())).collect()).unwrap_or_default();
-        let shown = touched.iter().map(|(t, _)| *t).find(|t| self.readable_by(&actor, t));
+        let shown = touched.iter().map(|(t, _)| *t).find(|t| self.readable_by(&thing, t));
         let ts = self.acting_ts();
-        let check = touched.iter().try_for_each(|(t, ak)| check_authority(&self.core, actor, &|_| None, t, ak.as_str(), ts));
+        let check = touched.iter().try_for_each(|(t, ak)| check_authority(&self.core, thing, &|_| None, t, ak.as_str(), ts));
         let r = check.and_then(|()| f(self));
         r.map_err(|e| match (e, shown) {
-            (Error::Permission { tid, needs }, Some(s)) if !self.readable_by(&actor, &tid) => Error::Permission { tid: s, needs },
+            (Error::Permission { tid, needs }, Some(s)) if !self.readable_by(&thing, &tid) => Error::Permission { tid: s, needs },
             (e, _) => e,
         })
     }
 
-    /// The things `actor` holds a current grant on.
-    pub fn grants_of(&self, actor: &Tid) -> Vec<Tid> {
-        let Some(tl) = self.core.timelines().get(actor) else { return Vec::new() };
+    /// The things `holder` holds a current grant on.
+    pub fn grants_of(&self, holder: &Tid) -> Vec<Tid> {
+        let Some(tl) = self.core.timelines().get(holder) else { return Vec::new() };
         let ts = self.acting_ts();
         let grants = tl.edges_at(At::now(ts).point);
-        let mut out: Vec<Tid> = grants.targets(actor).copied().collect();
-        out.retain(|t| self.roster(t).contains_key(actor));
+        let mut out: Vec<Tid> = grants.targets(holder).copied().collect();
+        out.retain(|t| self.roster(t).contains_key(holder));
         out
     }
 
@@ -154,11 +154,11 @@ pub enum MintAdmin {
     Minted(usize),
 }
 
-/// A confined revert's durable writes, as `undo_in` is about to make them: `actor`'s roles on
+/// A confined revert's durable writes, as `undo_in` is about to make them: `thing`'s roles on
 /// each.
-pub(crate) fn check_undo(tx: &mut Tx<'_>, actor: Tid, deltas: &[Resolved], ts: Ts) -> Result<()> {
+pub(crate) fn check_undo(tx: &mut Tx<'_>, thing: Tid, deltas: &[Resolved], ts: Ts) -> Result<()> {
     for d in deltas {
-        check_authority(tx.core, actor, &|_| None, &d.tid, d.ak.as_str(), ts)?;
+        check_authority(tx.core, thing, &|_| None, &d.tid, d.ak.as_str(), ts)?;
     }
     Ok(())
 }

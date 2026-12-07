@@ -1,9 +1,9 @@
 //! Forgetting what this node lost read access to (spec/permissions.md §3: a node that learns it
-//! lost read access to an actor drops every local unit it can no longer read by another path;
+//! lost read access to a thing drops every local unit it can no longer read by another path;
 //! spec/crypto.md, Deleted stays deleted). Runs in the transaction that drops the lost
 //! secrets, so it is done whole or not at all.
 //!
-//! A thing is forgotten when its secret actor is one of the actors just lost and neither the
+//! A thing is forgotten when its independent is one of the things just lost and neither the
 //! node nor a held link key may read it now. Of a forgotten thing only the certificate material
 //! perm judges others' writes by stays: `created.0`, and the role-class aspects except
 //! `secrets.0` (grants, public keysets, units). Everything else goes, shredded:
@@ -45,7 +45,7 @@ pub(crate) fn certificate(ak: &Ak) -> bool {
 /// What `forget` forgets.
 #[derive(Clone, Copy)]
 pub(crate) enum Scope<'a> {
-    /// The things whose reading went with the secrets of these actors, just lost.
+    /// The things whose reading went with the secrets of these things, just lost.
     Lost(&'a BTreeSet<Tid>),
     /// These things' local copies, their secrets kept.
     Local(&'a BTreeSet<Tid>),
@@ -57,7 +57,7 @@ pub(crate) enum Scope<'a> {
 /// What goes of a thing `forget` reaches.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Fate {
-    /// It stays: another path reads it, or its actor was not lost.
+    /// It stays: another path reads it, or its independent was not lost.
     Stays,
     /// A kept copy (`Core::ix.kept`).
     Kept,
@@ -183,7 +183,7 @@ fn unreceive(tx: &mut Tx<'_>, id: &CommitId, ais: &BTreeSet<usize>, rest: Option
 
 /// Forgets what `scope` names (lost: called after the lost secrets are dropped from the store;
 /// either way before the engine reloads its indexes; `held`: the newest read epoch number the
-/// lost actors held, `rotation::boxes_kept`).
+/// lost things held, `rotation::boxes_kept`).
 pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>, held: &BTreeMap<Tid, u64>) -> Result<()> {
     if match scope {
         Scope::Lost(x) | Scope::Local(x) | Scope::Whole(x) => x.is_empty(),

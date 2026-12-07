@@ -408,8 +408,8 @@ impl Engine {
     }
 
     /// A held commit sealed as units carry it (`SealedPackage`): its blob framed with a fresh
-    /// key (`seal`, one section per reader) and wrapped under `wrap_secret` of each reader
-    /// actor, as node-sync places it; no wrap for a reader whose read role a known departure
+    /// key (`seal`, one section per reader) and wrapped under `wrap_secret` of each reader,
+    /// as node-sync places it; no wrap for a reader whose read role a known departure
     /// leaves uncovered (`LocalPeer::sealed` rotates first, as node-sync's `uncovered` does). `None`: not held, or a reader's current secret not held.
     pub fn seal_package(&mut self, id: &CommitId, rng: &mut dyn osis_crypto::CryptoRngCore) -> Result<Option<SealedPackage>> {
         let Some(pk) = self.package(id)? else { return Ok(None) };
@@ -1147,7 +1147,7 @@ impl LocalPeer {
         }
     }
 
-    /// Peer `i`'s role duty as sync's `Life` runs it: for each held actor whose
+    /// Peer `i`'s role duty as sync's `Life` runs it: for each held thing whose
     /// `Engine::role_duty_due` is true, `Engine::ensure_rotated`. The rotations it wrote.
     pub fn role_duties(&mut self, i: usize) -> Result<Vec<CommitId>> {
         let Some(p) = self.peers.get_mut(i) else { return Ok(Vec::new()) };

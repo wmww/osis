@@ -854,21 +854,21 @@ pub(crate) fn note_required(core: &mut Core, h: &Header, id: &CommitId, read: &s
     }
 }
 
-/// Whether a `secrets.0` delta writes only the boxes of the holders `granted` puts on `actor`, at
-/// or below each one's role, boxes to `actor`'s mint admin at the epochs of the frozen keysets the
+/// Whether a `secrets.0` delta writes only the boxes of the holders `granted` puts on `thing`, at
+/// or below each one's role, boxes to `thing`'s mint admin at the epochs of the frozen keysets the
 /// commit writes (`to_mint`: the mint admin and those epochs) of roles at or below the highest
 /// granted role, and history boxes at or below that role, as puts only: entries this delta
 /// creates (`own` dots), no reset of the value, a field, a map or any entry (spec/permissions.md
 /// §2). Judged from the commit alone, so every node judges it alike whatever it holds.
-pub(super) fn grantee_boxes_only(actor: &Tid, f: &Fragment, granted: &BTreeMap<(Tid, Tid), Role>, to_mint: Option<&(Tid, BTreeSet<(Role, osis_crypto::Epoch)>)>, own: &crate::engine::Owned) -> bool {
+pub(super) fn grantee_boxes_only(thing: &Tid, f: &Fragment, granted: &BTreeMap<(Tid, Tid), Role>, to_mint: Option<&(Tid, BTreeSet<(Role, osis_crypto::Epoch)>)>, own: &crate::engine::Owned) -> bool {
     // a write or reset of the whole value removes every box
     if !f.is_plain_struct() {
         return false;
     }
     let Some(osis_crdt::SlotRef::Frag(Fragment::Struct(st))) = f.slot(osis_crdt::Encoding::Struct) else { return false };
-    let top = granted.iter().filter(|((t, _), _)| t == actor).map(|(_, r)| *r).max();
+    let top = granted.iter().filter(|((t, _), _)| t == thing).map(|(_, r)| *r).max();
     let frozen = |k: &ct::BoxKey| to_mint.is_some_and(|(m, es)| k.holder.0 == *m && top.is_some_and(|t| k.role <= t) && osis_keys::aspects::from_schema(&k.epoch).is_ok_and(|e| es.contains(&(k.role, e))));
-    let fits = |k: &ct::BoxKey| granted.get(&(*actor, k.holder.0)).is_some_and(|r| k.role <= *r) || frozen(k);
+    let fits = |k: &ct::BoxKey| granted.get(&(*thing, k.holder.0)).is_some_and(|r| k.role <= *r) || frozen(k);
     for id in [0, 1] {
         let Some(field) = st.field(id) else { continue };
         // every entry new: created by this delta (its own dots), never a write into another's
@@ -1283,7 +1283,7 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
     // a missing part judged again and still invalid may be judgeable now (a record come): it
     // drops if judged invalid (`retention::drop_invalid`)
     let mut missing_due: Vec<CommitId> = Vec::new();
-    // the actors of `keys.0` parts judged again and invalid: where such a body stood may have
+    // the things of `keys.0` parts judged again and invalid: where such a body stood may have
     // moved with its path's cuts (`Indexes::stood`), so their keysets are noted again
     let mut stood_due: BTreeSet<Tid> = BTreeSet::new();
     {
@@ -1473,8 +1473,8 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
             super::keys::invalidated(tx, &c, ai)?;
         }
     }
-    for (c, actor, now_valid) in rotation_flips {
-        super::keys::keyset_validity(tx, &c, actor, now_valid)?;
+    for (c, thing, now_valid) in rotation_flips {
+        super::keys::keyset_validity(tx, &c, thing, now_valid)?;
     }
     Ok(flipped.into_iter().collect())
 }

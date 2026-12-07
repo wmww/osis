@@ -976,9 +976,9 @@ pub(crate) fn covered_join(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &Ti
     if let Some((fr, abs, facts)) = g {
         let h = &m.header;
         // the snapshot states what a purge judges the body's writes by as the body does
-        // (spec/history.md §5 Covered): a cover never leaves another class or actor standing
+        // (spec/history.md §5 Covered): a cover never leaves another class or purge author standing
         // for them where the header is not held. Judged on the commits both carry, each as
-        // stated (a fact left out is the narrowest, the actor the author where it names none)
+        // stated (a fact left out is the narrowest, its purge author the signer where it names none)
         let both: Vec<_> = if held { body.stamps.intersection(&body.part_stamps).cloned().collect() } else { Vec::new() };
         let cover = |k: &(Ts, osis_crdt::Source)| stated(facts, &|x| abs.iter().find(|a| a.0 == *x).map(|a| a.1), k);
         let same = match &body_facts {
@@ -1303,7 +1303,7 @@ pub(crate) fn build_snapshot(tx: &mut Tx<'_>, tid: Tid, ak: Ak, st: SnapState, t
     absorbed.retain(|c, _| listed.contains(&osis_crdt::Source::commit(*c)));
     let facts = facts_of(tx, &tid, &ak, &st)?;
     let purge_by = osis_commit::retention::snapshot_purge_by(ak.as_str());
-    let plan = CommitPlan { kind, ts, actor: node, form: Form::Commit, creates: Default::default(), purge: Vec::new(), undoes: None, frontier: None, signer: node, key: None, blind: crate::engine::write::draw_blind(&mut *tx.rng), expires, restores: false, own_cover, adminless: false, frozen_on: Default::default() };
+    let plan = CommitPlan { kind, ts, acts_for: node, form: Form::Commit, creates: Default::default(), purge: Vec::new(), undoes: None, frontier: None, signer: node, key: None, blind: crate::engine::write::draw_blind(&mut *tx.rng), expires, restores: false, own_cover, adminless: false, frozen_on: Default::default() };
     let d = Resolved { tid, ak, fragment: Fragment::default(), lo: 0, hi: 0, schema: None, purge_by: Some(purge_by), expires, replaces: None, original_floor: 0, snapshot: Some(crate::engine::write::SnapshotPart { state: st, frontiers, absorbed, facts }), chunks: Vec::new() };
     build_and_apply(tx, plan, vec![d])
 }
@@ -1354,7 +1354,7 @@ fn owed_resnapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Option<Error>>
     }
     // a snapshot the purge stripped goes at sources (`snapshot_first`): only a whole, valid one
     // carries (and with no named body applied here, it alone decides); and one under an epoch of
-    // at least the floor this node seals under (0 where its actor was never cut): what a holder
+    // at least the floor this node seals under (0 where `tid` was never cut): what a holder
     // granted without history reads (spec/crypto.md §4, State at a cut)
     let floor = tx.core.seal_epoch(tid).map_or(0, |x| x.1);
     let mut snaps = Vec::new();

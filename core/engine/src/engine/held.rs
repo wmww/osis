@@ -117,7 +117,7 @@ impl Held {
         walk(from, |t, s| s.extend(self.branches_of(t).chain(self.granted_on(t))))
     }
 
-    /// The actors named as a holder on some thing (grant writes, a creation record naming its
+    /// The things named as a holder on some thing (grant writes, a creation record naming its
     /// mint admin).
     pub fn holders(&self) -> impl Iterator<Item = &Tid> {
         self.rest.read(&Row::Holders);
@@ -576,7 +576,7 @@ impl Held {
 
 /// perm's timeline over the held set (`Core::timelines`), its reads stamped at the grain each
 /// sees (`Read`): the whole of it (`get`), what is written on a thing's grants (`on`), the roles
-/// on a thing (`roles_on`, `role`), each moved only by what it can see; and the keyless actor
+/// on a thing (`roles_on`, `role`), each moved only by what it can see; and the keyless
 /// grants over it (`keyless`), kept up to date at each update.
 #[derive(Clone, Default)]
 pub struct Timelines {
@@ -588,7 +588,7 @@ pub struct Timelines {
     /// The ways into a thing (`osis_perm::Timeline::ways_now`) searched since a grant or record
     /// into what they reach changed.
     ways: Now<(Tid, osis_perm::Need), Arc<osis_perm::graph::Ways>>,
-    /// Every actor's role on a thing on the current grants (`osis_perm::Timeline::roles_on_now`)
+    /// Every holder's role on a thing on the current grants (`osis_perm::Timeline::roles_on_now`)
     /// walked since a grant or record into what it reaches changed.
     roles: Now<Tid, Arc<BTreeMap<Tid, Role>>>,
 }
@@ -868,7 +868,7 @@ impl Timelines {
         ways.path(self.of.records(), node)
     }
 
-    /// Every actor's effective role on `thing` on the current grants at `ts`, and the earliest
+    /// Every holder's effective role on `thing` on the current grants at `ts`, and the earliest
     /// `until` before which they hold, read as `roles_on` is.
     pub fn roles_now(&self, thing: &Tid, ts: osis_base::Ts) -> (Arc<BTreeMap<Tid, Role>>, Option<osis_base::Time>) {
         let (roles, until) = self.roles.at(*thing, ts, || self.of.roles_on_now(thing, ts));
@@ -930,7 +930,7 @@ impl Timelines {
             self.stamps.wrote(&Read::Things, true);
         }
         // a keyless grant closes a cycle of grants (spec/crypto.md §4 Key access): judged
-        // anew where an actor's grant moved or a record came or went other than a new leaf's
+        // anew where a holder's grant moved or a record came or went other than a new leaf's
         // (its record grant is in no cycle: it holds nothing)
         let records = self.of.records();
         let leaf = |t: &Tid| records.link(t).is_some() && records.mint_admin_of(t).is_empty() && !self.of.holds_grant(t);
@@ -994,7 +994,7 @@ mod tests {
     fn thing(admin: Tid, n: u8) -> CreationRecord {
         CreationRecord::with_admin(admin, [n; 32])
     }
-    fn actor(n: u8) -> CreationRecord {
+    fn keyed(n: u8) -> CreationRecord {
         CreationRecord::with_key(osis_base::SignKey([n; 32]), [n; 32])
     }
     fn grant(id: u64, by: Tid, on: Tid, to: Tid, role: Role) -> RoleCommit {
@@ -1062,7 +1062,7 @@ mod tests {
     #[test]
     fn held_reads_move_with_what_they_read() {
         use osis_base::memo::Memo;
-        let a: Vec<CreationRecord> = (0..3).map(actor).collect();
+        let a: Vec<CreationRecord> = (0..3).map(keyed).collect();
         let at: Vec<Tid> = a.iter().map(|x| x.tid()).collect();
         // each read alone, by its index here: a memo reading two would move with either
         let read = |h: &Held, (r, t): &(u8, Tid)| -> Vec<[u8; 32]> {
@@ -1122,7 +1122,7 @@ mod tests {
     // with what it can see: a thing's grants (`on`) and the roles on it with the grants on what
     // reaches it, the writes held on a thing with them, the keyless grants with their value; a memo of each keeps the answer a fresh read
     // gives through grants, a write applying nothing, removals, records, a cycle of grants
-    // and an undo, and a grant on one actor reads nothing of another again.
+    // and an undo, and a grant on one keyed thing reads nothing of another again.
     #[test]
     fn timeline_reads_move_with_what_they_read() {
         use osis_base::memo::Memo;
@@ -1141,7 +1141,7 @@ mod tests {
             }
         };
         let memo: Memo<(u8, Tid), Answer> = Memo::new("test timeline read");
-        let a: Vec<CreationRecord> = (0..4).map(actor).collect();
+        let a: Vec<CreationRecord> = (0..4).map(keyed).collect();
         let at: Vec<Tid> = a.iter().map(|x| x.tid()).collect();
         let (g1, g2, x, y, late) = (thing(at[0], 10), thing(at[0], 11), thing(at[0], 12), thing(at[0], 13), thing(at[3], 14));
         let things: Vec<Tid> = at.iter().copied().chain([&g1, &g2, &x, &y, &late].map(|r| r.tid())).collect();
@@ -1244,7 +1244,7 @@ mod tests {
         let roles = [Role::Read, Role::Write, Role::Admin];
         for world in 0..48u32 {
             let memo: Memo<(u8, Tid), String> = Memo::new("test timeline random");
-            let keys: Vec<CreationRecord> = (0..3).map(actor).collect();
+            let keys: Vec<CreationRecord> = (0..3).map(keyed).collect();
             // things under things minted with keys, then under things (depth up to 3)
             let mut recs: Vec<CreationRecord> = keys.clone();
             for n in 0..6u8 {
@@ -1321,8 +1321,8 @@ mod tests {
             r % n
         };
         for _ in 0..300 {
-            let actors: Vec<CreationRecord> = (0..5).map(actor).collect();
-            let a: Vec<Tid> = actors.iter().map(|x| x.tid()).collect();
+            let roots: Vec<CreationRecord> = (0..5).map(keyed).collect();
+            let a: Vec<Tid> = roots.iter().map(|x| x.tid()).collect();
             let g = thing(a[0], 10);
             let t = thing(g.tid(), 11);
             let ids = [t.tid(), g.tid(), a[0], a[1], a[2], a[3], a[4]];
@@ -1332,7 +1332,7 @@ mod tests {
                 grant(i, by, on, to, role)
             }).collect();
             let base = |h: &mut Held| {
-                for x in actors.iter().chain([&g, &t]) {
+                for x in roots.iter().chain([&g, &t]) {
                     h.create(x.clone());
                 }
             };
@@ -1360,7 +1360,7 @@ mod tests {
             assert_eq!(h.ever_writers(&t.tid()), writers);
             // forgeries by an outsider and by whom it names: nothing moves
             if let Some(out) = a.iter().copied().find(|x| !want.contains(x)) {
-                let puppet = actor(99).tid();
+                let puppet = keyed(99).tid();
                 h.add_commit(grant(1000, out, t.tid(), out, Role::Admin));
                 h.add_commit(grant(1001, out, t.tid(), puppet, Role::Admin));
                 h.add_commit(grant(1002, puppet, t.tid(), a[0], Role::Admin));

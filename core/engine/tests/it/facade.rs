@@ -126,7 +126,7 @@ fn a_siblings_self_removal_waits_and_drops_alike() {
     assert!(e.epochs(&t).is_none_or(|x| x.read.held().next().is_none()), "dropped");
 }
 
-// spec/permissions.md §3 (Lost access): each lost actor drops once the own self-removals behind
+// spec/permissions.md §3 (Lost access): each lost thing drops once the own self-removals behind
 // it are done; one still waiting holds back nothing else.
 #[test]
 fn a_self_removal_done_drops_its_own_loss_alone() {
@@ -572,7 +572,7 @@ fn junk_records_go_with_their_carrier() {
 }
 
 // spec/commits.md §4 (Records: learned once something awaits it): a loose record is learned when
-// a commit by its actor arrives, the author's record being what that commit awaits.
+// a commit signed as its thing arrives, the author's record being what that commit awaits.
 #[test]
 fn a_loose_author_record_is_learned_when_its_commit_comes() {
     let mut lp = crate::common::net(1, 5);

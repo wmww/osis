@@ -280,14 +280,14 @@ const MAX_REMEMBERED: usize = 4096;
 /// order (`wake`), the order the open's sweep reads every pending commit in (`flows::reopen_all`),
 /// so the live node reads what an open of its store does. In memory: the open's sweep notes
 /// them again.
-/// A cap of an actor's role (`osis_keys::Cap`).
+/// A cap of a thing's role (`osis_keys::Cap`).
 type RoleCap = (Tid, Role, osis_keys::Cap);
 
 #[derive(Clone, Default)]
 struct Refused {
-    /// Under the cap on actors held through reading-only secrets alone (`Core::reading_full`).
-    actors: BTreeSet<CommitId>,
-    /// Under an actor's role caps.
+    /// Under the cap on things held through reading-only secrets alone (`Core::reading_full`).
+    reading_cap: BTreeSet<CommitId>,
+    /// Under a thing's role caps.
     caps: BTreeMap<Tid, BTreeMap<(Role, osis_keys::Cap), BTreeSet<CommitId>>>,
     /// Each commit under a role cap: its signer and the caps.
     of: BTreeMap<CommitId, (Tid, BTreeSet<RoleCap>)>,
@@ -297,16 +297,16 @@ struct Refused {
 }
 
 impl Refused {
-    fn note(&mut self, c: CommitId, signer: Tid, actor: Tid, r: Role, cap: osis_keys::Cap) {
-        self.caps.entry(actor).or_default().entry((r, cap)).or_default().insert(c);
-        self.of.entry(c).or_insert_with(|| (signer, BTreeSet::new())).1.insert((actor, r, cap));
+    fn note(&mut self, c: CommitId, signer: Tid, thing: Tid, r: Role, cap: osis_keys::Cap) {
+        self.caps.entry(thing).or_default().entry((r, cap)).or_default().insert(c);
+        self.of.entry(c).or_insert_with(|| (signer, BTreeSet::new())).1.insert((thing, r, cap));
         if matches!(cap, osis_keys::Cap::Author(_)) {
             self.signed.entry(signer).or_default().insert(c);
         }
     }
 
     fn forget(&mut self, c: &CommitId) {
-        self.actors.remove(c);
+        self.reading_cap.remove(c);
         let Some((signer, caps)) = self.of.remove(c) else { return };
         for (a, r, cap) in caps {
             self.unlist(&a, r, cap, c);
@@ -333,10 +333,10 @@ impl Refused {
     }
 
     /// Signer `t`'s commits under author caps moved to the budget its chain gives now (`chained`):
-    /// the actors whose caps they are under. O(those commits).
+    /// the things whose caps they are under. O(those commits).
     fn rekey(&mut self, t: &Tid, chained: bool) -> BTreeSet<Tid> {
         let now = osis_keys::Cap::Author(chained.then_some(*t));
-        let mut actors = BTreeSet::new();
+        let mut things = BTreeSet::new();
         for c in self.signed.get(t).cloned().unwrap_or_default() {
             let Some((_, caps)) = self.of.get(&c).cloned() else { continue };
             for (a, r, cap) in caps {
@@ -348,16 +348,16 @@ impl Refused {
                         s.insert((a, r, now));
                     }
                 }
-                actors.insert(a);
+                things.insert(a);
             }
         }
-        actors
+        things
     }
 
-    /// Per cap of `actor`, its first `room` commits in commit-id order, each forgotten here (a
+    /// Per cap of `thing`, its first `room` commits in commit-id order, each forgotten here (a
     /// read again notes where it is refused then).
-    fn take_room(&mut self, actor: &Tid, room: impl Fn(Role, osis_keys::Cap) -> usize) -> BTreeSet<CommitId> {
-        let ids: BTreeSet<CommitId> = self.caps.get(actor).into_iter().flatten().flat_map(|((r, cap), l)| l.iter().take(room(*r, *cap))).copied().collect();
+    fn take_room(&mut self, thing: &Tid, room: impl Fn(Role, osis_keys::Cap) -> usize) -> BTreeSet<CommitId> {
+        let ids: BTreeSet<CommitId> = self.caps.get(thing).into_iter().flatten().flat_map(|((r, cap), l)| l.iter().take(room(*r, *cap))).copied().collect();
         for c in &ids {
             self.forget(c);
         }
@@ -436,12 +436,12 @@ impl Default for UntakenFollow {
 impl Waits {
     /// A commit's boxes had no room in the reading-only budget (`read_pending_boxes`).
     pub fn box_refused(&mut self, id: CommitId) {
-        self.refused.actors.insert(id);
+        self.refused.reading_cap.insert(id);
     }
 
-    /// Cap `cap` of `actor`'s role `r` refused a new epoch from `from` (`read_pending_boxes`).
-    pub fn cap_refused(&mut self, from: osis_keys::Unchecked, actor: Tid, r: Role, cap: osis_keys::Cap) {
-        self.refused.note(from.commit, from.author, actor, r, cap);
+    /// Cap `cap` of `thing`'s role `r` refused a new epoch from `from` (`read_pending_boxes`).
+    pub fn cap_refused(&mut self, from: osis_keys::Unchecked, thing: Tid, r: Role, cap: osis_keys::Cap) {
+        self.refused.note(from.commit, from.author, thing, r, cap);
     }
 
     /// Reading-only secrets came from `from`.
@@ -519,29 +519,29 @@ impl Waits {
 
 
 
-    /// Reading `actor`'s `secrets.0` gave `roles` otherwise than the node holds them, which its
+    /// Reading `thing`'s `secrets.0` gave `roles` otherwise than the node holds them, which its
     /// roles kept as they were (`Core::ingest_view`); `whole`: the state was read whole, so these
     /// are all it keeps out (none once the state goes).
-    pub fn untaken(&mut self, actor: Tid, roles: BTreeSet<Role>, whole: bool) {
-        if whole && let Some(rs) = self.untaken.remove(&actor) {
+    pub fn untaken(&mut self, thing: Tid, roles: BTreeSet<Role>, whole: bool) {
+        if whole && let Some(rs) = self.untaken.remove(&thing) {
             for r in rs {
-                self.untaken_follow.0.unwant(&(actor, r));
+                self.untaken_follow.0.unwant(&(thing, r));
             }
         }
         for r in &roles {
-            self.untaken_follow.0.want((actor, *r));
+            self.untaken_follow.0.want((thing, *r));
         }
         if !roles.is_empty() {
-            self.untaken.entry(actor).or_default().extend(roles);
+            self.untaken.entry(thing).or_default().extend(roles);
         }
     }
 
-    /// How many actors are listed (`Engine::retake_listed`).
+    /// How many things are listed (`Engine::retake_listed`).
     pub fn untaken_len(&self) -> usize {
         self.untaken.len()
     }
 
-    /// The untaken actors where `may` allows a role kept out: of the entries judged afresh, those
+    /// The untaken things where `may` allows a role kept out: of the entries judged afresh, those
     /// listed since or whose judgement's reads moved (`may` reads only stamped state).
     pub fn untaken_due(&mut self, may: impl Fn(&Tid, Role) -> bool) -> Vec<Tid> {
         let mut out = BTreeSet::new();
@@ -561,13 +561,13 @@ impl Waits {
         out.into_iter().collect()
     }
 
-    /// `actor`, taken off the untaken list (opened again).
-    pub fn retaken(&mut self, actor: &Tid) {
-        if let Some(rs) = self.untaken.remove(actor) {
+    /// `thing`, taken off the untaken list (opened again).
+    pub fn retaken(&mut self, thing: &Tid) {
+        if let Some(rs) = self.untaken.remove(thing) {
             for r in &rs {
-                self.untaken_follow.0.unwant(&(*actor, *r));
+                self.untaken_follow.0.unwant(&(*thing, *r));
             }
-            self.retaking.push((*actor, rs));
+            self.retaking.push((*thing, rs));
         }
     }
 
@@ -644,28 +644,28 @@ pub(crate) fn wake(core: &mut Core) -> BTreeSet<CommitId> {
 }
 
 /// The refused commits the reading-only caps have room for now: per cap, its first in commit-id
-/// order, as many as its room (`Refused`). A cap's room frees as its actor's epochs change (a
-/// source applying, dropped or forgotten, an epoch checked, the actor's secrets lost) or as a
-/// source author's chain comes (`records`): only those actors' caps are looked at, so the work is
+/// order, as many as its room (`Refused`). A cap's room frees as its thing's epochs change (a
+/// source applying, dropped or forgotten, an epoch checked, the thing's secrets lost) or as a
+/// source author's chain comes (`records`): only those things' caps are looked at, so the work is
 /// the room freed, never the commits refused. A record going frees no room (its author's sources
 /// join the chainless authors' budget), and retention keeps a signer's record while a pending
 /// commit it signed writes on a held thing (`retention::needed`), so nothing listed is left under
 /// a budget gone; were it, that budget's room reads as unused and takes it to be listed again.
 fn refused_with_room(core: &mut Core, records: &[Tid]) -> BTreeSet<CommitId> {
     let room = core.reading_room();
-    let mut reread: BTreeSet<CommitId> = std::iter::from_fn(|| core.waits.refused.actors.pop_first()).take(room).collect();
-    let mut actors = core.ix.secrets.take_written();
-    actors.append(&mut core.waits.reread_caps);
+    let mut reread: BTreeSet<CommitId> = std::iter::from_fn(|| core.waits.refused.reading_cap.pop_first()).take(room).collect();
+    let mut things = core.ix.secrets.take_written();
+    things.append(&mut core.waits.reread_caps);
     for t in records {
         // a source author's chain moves its sources from the chainless authors' budget to its
         // own: the room it frees in the former is wherever that one refused
         if core.waits.reading_signed.contains_key(t) {
-            actors.extend(core.waits.refused.caps.iter().filter(|(_, m)| m.keys().any(|(_, c)| *c == osis_keys::Cap::Author(None))).map(|(a, _)| *a));
+            things.extend(core.waits.refused.caps.iter().filter(|(_, m)| m.keys().any(|(_, c)| *c == osis_keys::Cap::Author(None))).map(|(a, _)| *a));
         }
         let chained = core.created(t).is_some();
-        actors.extend(core.waits.refused.rekey(t, chained));
+        things.extend(core.waits.refused.rekey(t, chained));
     }
-    for a in actors {
+    for a in things {
         if !core.waits.refused.caps.contains_key(&a) {
             continue;
         }

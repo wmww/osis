@@ -26,8 +26,8 @@ pub(crate) fn family(k: &[u8]) -> &[u8] {
 }
 
 impl Engine {
-    /// How many actors `flows::retake` lists (`Waits::untaken`): each entry is owned by its
-    /// actor's `secrets.0` state, so none outlives it.
+    /// How many things `flows::retake` lists (`Waits::untaken`): each entry is owned by its
+    /// thing's `secrets.0` state, so none outlives it.
     #[doc(hidden)]
     pub fn retake_listed(&self) -> usize {
         self.core.waits.untaken_len()
@@ -54,7 +54,7 @@ impl Engine {
         let (a, roles): (Tid, BTreeSet<osis_base::Role>) = (*a, roles.iter().copied().collect());
         let skip: Vec<(Tid, Option<osis_base::Role>)> = skip.iter().map(|t| (*t, None)).collect();
         self.run(|tx| {
-            let held = tx.core.epochs(&a).ok_or(Error::Misuse("no secrets held for the actor"))?;
+            let held = tx.core.epochs(&a).ok_or(Error::Misuse("no secrets held for the thing"))?;
             let me = tx.core.tid();
             let holders = crate::rotation::recipients(tx, &me, &a, &skip)?;
             let mut m = crate::Mutation::new();
@@ -146,17 +146,17 @@ impl Engine {
         Ok(r?.and_then(|id| Some((id, self.take_forged(&id)?))))
     }
 
-    /// Rotates `roles` of each of `actors` in one commit as a hostile writer would: boxing only
+    /// Rotates `roles` of each of `things` in one commit as a hostile writer would: boxing only
     /// those of its current holders in `boxed` (itself alone locks out the rest: notes/keys.md,
     /// Lockouts).
     #[doc(hidden)]
-    pub fn rotate_boxing_only(&mut self, actors: &[Tid], roles: &[osis_base::Role], boxed: &[Tid]) -> Result<Option<CommitId>> {
+    pub fn rotate_boxing_only(&mut self, things: &[Tid], roles: &[osis_base::Role], boxed: &[Tid]) -> Result<Option<CommitId>> {
         let roles = roles.iter().copied().collect();
         self.run(|tx| {
             let mut m = crate::Mutation::new();
             let mut rots = Vec::new();
-            for a in actors {
-                let held = tx.core.epochs(a).ok_or(Error::Misuse("no secrets held for the actor"))?;
+            for a in things {
+                let held = tx.core.epochs(a).ok_or(Error::Misuse("no secrets held for the thing"))?;
                 let mut holders = crate::rotation::recipients(tx, &tx.core.tid(), a, &[])?;
                 holders.holders.retain(|r| boxed.contains(&r.holder));
                 rots.push((*a, crate::rotation::rotation_into(tx, &mut m, *a, &roles, &held, &holders, crate::rotation::Departs::No)?));
@@ -768,7 +768,7 @@ fn commit_digest(m: &super::Meta) -> (CommitDigest, (&osis_base::Time, &crate::e
 }
 
 /// The role timelines' verdicts `Core::perm_digest` shows: per held thing its roster (`None`: no
-/// timeline), then every applied grant write and every held one not applied, and the keyless actor
+/// timeline), then every applied grant write and every held one not applied, and the keyless
 /// grants.
 type PermParts = (Vec<(Tid, Option<BTreeMap<Tid, osis_perm::Grant>>)>, BTreeMap<osis_perm::WriteId, osis_perm::paths::Applied>, BTreeSet<osis_perm::WriteId>, BTreeSet<(Tid, Tid)>);
 

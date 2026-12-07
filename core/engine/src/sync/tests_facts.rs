@@ -221,7 +221,7 @@ fn a_blob_loses_to_another_by_what_each_carries() {
 
 // spec/sync-compaction.md §1 (Duplicates), spec/sync-judgement.md §1 (Per-unit copies): where
 // S's body of a commit is a per-unit copy (a grant: a role part on a thing of a kept unit's scope
-// other than its actor; peer 0 holds D's kept unit, D strongs T), a shared blob of the same parts beside the copy is its duplicate whatever
+// other than its thing; peer 0 holds D's kept unit, D strongs T), a shared blob of the same parts beside the copy is its duplicate whatever
 // its ID, and leaves the own log as spare; the copy never loses to it.
 #[test]
 fn a_shared_blob_beside_a_copy_is_its_duplicate() {

@@ -47,8 +47,8 @@ pub struct Mutation {
     /// `Engine::write`).
     pub(crate) actors: Vec<CreationRecord>,
     pub(crate) aspects: BTreeMap<(Tid, Ak), AspectMut>,
-    pub(crate) actor: Option<Tid>,
-    /// `Engine::write` holds the mutation to `actor`'s own roles first (`Mutation::confine`).
+    pub(crate) acts_for: Option<Tid>,
+    /// `Engine::write` holds the mutation to `acts_for`'s own roles first (`Mutation::confine`).
     pub(crate) confined: bool,
     /// Commit-form dots (spec/commits.md §3); else session form.
     pub(crate) commit_form: bool,
@@ -91,19 +91,19 @@ fn ak_of<K: RawKey>(key: &K) -> Result<Ak> {
 
 impl Mutation {
     pub fn new() -> Mutation {
-        Mutation { creates: Creates::new(), actors: Vec::new(), aspects: BTreeMap::new(), actor: None, confined: false, commit_form: false, purge: Vec::new(), purge_named: Vec::new(), undoes: None, frontier: None, unchecked: false, signer: None, dead_resets: BTreeMap::new(), fresh_resets: BTreeMap::new(), sweeps: BTreeSet::new(), fresh: Default::default(), ts: None, blind: None }
+        Mutation { creates: Creates::new(), actors: Vec::new(), aspects: BTreeMap::new(), acts_for: None, confined: false, commit_form: false, purge: Vec::new(), purge_named: Vec::new(), undoes: None, frontier: None, unchecked: false, signer: None, dead_resets: BTreeMap::new(), fresh_resets: BTreeMap::new(), sweeps: BTreeSet::new(), fresh: Default::default(), ts: None, blind: None }
     }
 
-    /// The actor this node acts for (header field 2); default the node itself.
-    pub fn act_as(&mut self, actor: Tid) -> &mut Self {
-        self.actor = Some(actor);
+    /// The thing this node acts for (header field 2); default the node itself.
+    pub fn act_as(&mut self, acts_for: Tid) -> &mut Self {
+        self.acts_for = Some(acts_for);
         self
     }
 
-    /// Acts for `actor` holding the mutation to `actor`'s own roles, not this node's
+    /// Acts for `acts_for` holding the mutation to `acts_for`'s own roles, not this node's
     /// (`Engine::write`, engine/acting.rs).
-    pub fn confine(&mut self, actor: Tid) -> &mut Self {
-        self.actor = Some(actor);
+    pub fn confine(&mut self, acts_for: Tid) -> &mut Self {
+        self.acts_for = Some(acts_for);
         self.confined = true;
         self
     }
@@ -219,7 +219,7 @@ impl Mutation {
         self
     }
 
-    /// Makes this an undo of `target` (spec/history.md §14) acting as the mutation's actor; the
+    /// Makes this an undo of `target` (spec/history.md §14) acting for the thing the mutation acts for; the
     /// mutation may carry no other ops (`Misuse` at commit).
     pub fn undo(&mut self, target: CommitId) -> &mut Self {
         self.undoes = Some(target);
@@ -371,9 +371,9 @@ pub(crate) fn may_write_on(tx: &mut Tx<'_>, tid: &Tid) -> Result<MayWrite> {
 
 /// The path a commit signed by `signer` states where no path is found for what it writes (a
 /// fire valid by its thing's setting alone, a relayed signal's snapshot, a writer past the rules
-/// naming `actor`): empty for the signer itself, else `actor` alone, named as purge author.
-pub(crate) fn plain_path(signer: Tid, actor: Tid) -> osis_commit::Path {
-    if actor == signer { osis_commit::Path::default() } else { osis_commit::Path::through(actor) }
+/// naming `acts_for`): empty for the signer itself, else `acts_for` alone, named as purge author.
+pub(crate) fn plain_path(signer: Tid, acts_for: Tid) -> osis_commit::Path {
+    if acts_for == signer { osis_commit::Path::default() } else { osis_commit::Path::through(acts_for) }
 }
 
 /// A path found (`path_with`): the things listed, the hops marked direct, and whether its last hop
@@ -421,8 +421,8 @@ pub(crate) enum Stated {
 /// so that one path serves all. A role commit states `role_path`. A commit where no path gives the role on a thing it writes is
 /// refused (past the writer's rules, `skip_writer_rules`, it states `plain_path`). A path listing more than `MAX_PATH_THINGS` things is refused.
 pub(crate) fn stated_paths(core: &Core, plan: &CommitPlan, writes: &[AspectWrite], grants: &[(Tid, Holder, Option<osis_perm::Grant>)]) -> Result<Stated> {
-    let (node, actor) = (plan.signer, plan.actor);
-    let fallback = Stated::One(plain_path(node, actor));
+    let (node, acts_for) = (plan.signer, plan.acts_for);
+    let fallback = Stated::One(plain_path(node, acts_for));
     if plan.kind.is_role() {
         let real = role_path(core, plan, writes, grants)?;
         return Ok(Stated::One(real.unwrap_or_else(|| plain_path(node, node))));
@@ -437,16 +437,16 @@ pub(crate) fn stated_paths(core: &Core, plan: &CommitPlan, writes: &[AspectWrite
     // each thing's own path, and whether its last hop is a record grant
     let mut each: BTreeMap<Tid, (osis_commit::Path, bool)> = BTreeMap::new();
     for (t, r) in need {
-        let path = if actor == node {
+        let path = if acts_for == node {
             path_with(core, node, records, &t, Need::Role(r), plan.ts).map(|(things, direct, rec)| (osis_commit::Path { purge: 0, things, direct }, rec))
         } else {
             // notes/path-form.md, Whom a write is by: acting for a thing not on this thing's path
             // is refused below
-            path_with(core, node, records, &actor, Need::Role(r), plan.ts).zip(path_with(core, actor, records, &t, Need::Role(r), plan.ts)).map(|((to, to_marks, _), (from, from_marks, rec))| {
+            path_with(core, node, records, &acts_for, Need::Role(r), plan.ts).zip(path_with(core, acts_for, records, &t, Need::Role(r), plan.ts)).map(|((to, to_marks, _), (from, from_marks, rec))| {
                 let purge = to.len() + 1;
-                // `from`'s hops follow `to`'s and the hop into the actor
+                // `from`'s hops follow `to`'s and the hop into `acts_for`
                 let direct = to_marks | from_marks << purge;
-                (osis_commit::Path { purge, things: to.into_iter().chain([actor]).chain(from).collect(), direct }, rec)
+                (osis_commit::Path { purge, things: to.into_iter().chain([acts_for]).chain(from).collect(), direct }, rec)
             })
         };
         let Some(path) = path.filter(|(p, _)| p.things.iter().collect::<BTreeSet<_>>().len() == p.things.len() && !p.things.contains(&node)) else {
@@ -465,13 +465,13 @@ pub(crate) fn stated_paths(core: &Core, plan: &CommitPlan, writes: &[AspectWrite
     if each.is_empty() {
         return Ok(fallback);
     }
-    if let Some(q) = osis_commit::Path::one_of(each.iter().map(|(t, (p, _))| (t, p)), node, actor)
+    if let Some(q) = osis_commit::Path::one_of(each.iter().map(|(t, (p, _))| (t, p)), node, acts_for)
         && clear_tells_nothing(core, plan, &q, &each)
         && !forced_split(each.len())
     {
         return Ok(Stated::One(q));
     }
-    let author = (actor != node).then_some(actor);
+    let author = (acts_for != node).then_some(acts_for);
     // each thing's listed things: its own path as `Path::to` reads it, the thing itself listed
     // last where it is the purge author
     let paths = each.into_iter().map(|(t, (p, _))| (t, (p.things, p.direct))).collect();
@@ -674,11 +674,11 @@ fn held_path_secret(core: &Core, plan: &CommitPlan, t: &Tid) -> Option<osis_cryp
     osis_keys::wrap_epoch(&e.read).and_then(|ep| e.read.roles_secret(&ep)).or_else(|| e.read.held_roles().pop().map(|(_, s)| s))
 }
 
-/// May `node` act for `actor` at `ts`: it is the actor or holds write on it? A receiver judges a
-/// commit invalid otherwise: its path through the actor gives nothing (spec/permissions.md §1 Path).
+/// May `node` act for `acts_for` at `ts`: it is that thing or holds write on it? A receiver judges a
+/// commit invalid otherwise: its path through that thing gives nothing (spec/permissions.md §1 Path).
 // Interim (issues/stated-path-certificates.md): the writer reads its stated paths alone
-pub(crate) fn check_acts(core: &Core, node: Tid, records: Records<'_>, actor: &Tid, ts: Ts) -> Result<()> {
-    if node == *actor || role_with(core, node, records, actor, ts) >= Some(Role::Write) { Ok(()) } else { Err(Error::Permission { tid: *actor, needs: Role::Write }) }
+pub(crate) fn check_acts(core: &Core, node: Tid, records: Records<'_>, acts_for: &Tid, ts: Ts) -> Result<()> {
+    if node == *acts_for || role_with(core, node, records, acts_for, ts) >= Some(Role::Write) { Ok(()) } else { Err(Error::Permission { tid: *acts_for, needs: Role::Write }) }
 }
 
 /// A thing is minted only with an actor (or a key) as mint admin (spec/permissions.md §1): the
@@ -753,7 +753,7 @@ pub(crate) struct SnapshotPart {
 pub(crate) struct CommitPlan {
     pub kind: Kind,
     pub ts: Ts,
-    pub actor: Tid,
+    pub acts_for: Tid,
     pub form: Form,
     pub creates: Creates,
     pub purge: Vec<PurgeItem>,
@@ -1194,15 +1194,15 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     let kind = if role_commit || records_only { Kind::Role } else { Kind::Content };
     // a record needs no authority: records alone act for their signer
     if records_only {
-        m.actor = None;
+        m.acts_for = None;
     }
-    // grant writes are judged without the actor, so a role commit acts for its signer
+    // grant writes are judged without the thing acted for, so a role commit acts for its signer
     // (spec/wire.md §4)
-    if kind != Kind::Content && m.actor.is_some_and(|a| a != node) {
+    if kind != Kind::Content && m.acts_for.is_some_and(|a| a != node) {
         return Err(Error::Misuse("a role commit acts for its signer only"));
     }
     if let Some(u) = m.undoes {
-        return crate::undo::undo_in(tx, u, m.actor.unwrap_or(node), m.ts, m.confined).map(Some).or_else(|e| match e {
+        return crate::undo::undo_in(tx, u, m.acts_for.unwrap_or(node), m.ts, m.confined).map(Some).or_else(|e| match e {
             Error::Misuse("nothing to undo") => Ok(None),
             e => Err(e),
         });
@@ -1214,9 +1214,9 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     // under `Engine::leaving_adminless`, a grant write may carry the adminless mark (`build`)
     let adminless = tx.core.leave_adminless && kind == Kind::Role && m.aspects.keys().any(|(_, ak)| crate::apply::validity::grant_ak(ak.as_str()));
     let frozen_on = m.aspects.iter().filter(|((_, ak), am)| ak.as_str() == "keys.0" && am.ops.iter().any(|o| matches!(&o.op, osis_crdt::Op::Replace(v) if crate::apply::keys::keyset_of_value(v).is_some_and(|ks| ks.frozen.is_some())))).map(|((t, _), _)| *t).collect();
-    let base = CommitPlan { kind, ts, actor: m.actor.unwrap_or(node), form: Form::Commit, creates: std::mem::take(&mut m.creates), purge: std::mem::take(&mut m.purge), undoes: None, frontier: m.frontier.take(), signer: node, key, blind: m.blind.unwrap_or_else(|| draw_blind(&mut *tx.rng)), expires: None, restores: false, own_cover: false, adminless, frozen_on };
+    let base = CommitPlan { kind, ts, acts_for: m.acts_for.unwrap_or(node), form: Form::Commit, creates: std::mem::take(&mut m.creates), purge: std::mem::take(&mut m.purge), undoes: None, frontier: m.frontier.take(), signer: node, key, blind: m.blind.unwrap_or_else(|| draw_blind(&mut *tx.rng)), expires: None, restores: false, own_cover: false, adminless, frozen_on };
     if !m.unchecked {
-        check_acts(tx.core, node, &|t| base.creates.get(t), &base.actor, ts)?;
+        check_acts(tx.core, node, &|t| base.creates.get(t), &base.acts_for, ts)?;
     }
     let mut aspects = Vec::with_capacity(m.aspects.len());
     for ((tid, ak), mut am) in std::mem::take(&mut m.aspects) {

@@ -985,43 +985,43 @@ fn observe_touched(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, touched: &Touched) -> Re
     }
 }
 
-/// What the `secrets.0` entries keyed `boxes` and `history` of `actor` hold (and the history chain
+/// What the `secrets.0` entries keyed `boxes` and `history` of `thing` hold (and the history chain
 /// they reach) teaches this node: O(those entries), not O(boxes). Whether anything was learned.
-pub(crate) fn ingest_secrets_keys(tx: &mut Tx<'_>, actor: &Tid, boxes: &[Value], history: &[Value]) -> Result<bool> {
+pub(crate) fn ingest_secrets_keys(tx: &mut Tx<'_>, thing: &Tid, boxes: &[Value], history: &[Value]) -> Result<bool> {
     let ak = Ak::new("secrets.0").map_err(|_| Error::Misuse("ak"))?;
     // the boxes keyed so, and the history boxes (their chain is followed in memory)
     use osis_crdt::PathSeg;
     let mut paths: Vec<Vec<PathSeg>> = boxes.iter().map(|k| vec![PathSeg::Field(0), PathSeg::Key(k.clone())]).collect();
     paths.push(vec![PathSeg::Field(1)]);
-    tx.ensure_paths(actor, &ak, &paths)?;
-    let k = (*actor, ak);
+    tx.ensure_paths(thing, &ak, &paths)?;
+    let k = (*thing, ak);
     // taken out of the cache while the core learns from it, then put back
     let Some(st) = tx.core.states.get_mut(&k).and_then(Option::take) else { return Ok(false) };
     tx.core.touch();
-    let learned = tx.core.ingest_keyed(actor, &st, boxes, history);
+    let learned = tx.core.ingest_keyed(thing, &st, boxes, history);
     tx.core.states.insert(k, Some(st));
     Ok(learned)
 }
 
-/// `ingest_secrets_keys`, reopening the boxes sealed to `actor`.
-fn observe_secrets_keys(tx: &mut Tx<'_>, actor: &Tid, boxes: &[Value], history: &[Value]) -> Result<()> {
-    if ingest_secrets_keys(tx, actor, boxes, history)? {
-        // boxes sealed to this actor elsewhere open now (role flows hook)
-        crate::flows::reopen_from(tx, *actor)?;
+/// `ingest_secrets_keys`, reopening the boxes sealed to `thing`.
+fn observe_secrets_keys(tx: &mut Tx<'_>, thing: &Tid, boxes: &[Value], history: &[Value]) -> Result<()> {
+    if ingest_secrets_keys(tx, thing, boxes, history)? {
+        // boxes sealed to this thing elsewhere open now (role flows hook)
+        crate::flows::reopen_from(tx, *thing)?;
     }
     #[cfg(test)]
     if tx.core.check_ingest {
         // the whole state's ingestion learns nothing the entries' did not
         let ak = Ak::new("secrets.0").map_err(|_| Error::Misuse("ak"))?;
-        let before = tx.core.ix.secrets.get(actor).cloned();
-        let st = tx.state(actor, &ak)?.cloned();
+        let before = tx.core.ix.secrets.get(thing).cloned();
+        let st = tx.state(thing, &ak)?.cloned();
         let alts = st.as_ref().map(crate::engine::secrets::history_alts).unwrap_or_default();
         if let Some(s) = st.as_ref().and_then(Fragment::read).as_ref().and_then(crate::engine::secrets::secrets_value)
-            && tx.core.ingest_secrets(actor, &s, crate::engine::secrets::SecretsRead::State, &alts)
+            && tx.core.ingest_secrets(thing, &s, crate::engine::secrets::SecretsRead::State, &alts)
         {
             match before {
-                Some(b) => tx.core.ix.secrets.insert(*actor, b),
-                None => tx.core.ix.secrets.remove(actor),
+                Some(b) => tx.core.ix.secrets.insert(*thing, b),
+                None => tx.core.ix.secrets.remove(thing),
             };
             return Err(Error::Misuse("per-entry secrets.0 ingestion missed what the whole state holds"));
         }

@@ -264,13 +264,13 @@ fn regrant_restores_what_no_writer_saw() {
     }
 }
 
-/// Peer `by` writes `ak` = `v` on `t` acting for `actor`, past the writer-side rules.
-fn write_as(lp: &mut LocalPeer, by: usize, actor: Tid, t: Tid, a: &str, v: i64) -> CommitId {
+/// Peer `by` writes `ak` = `v` on `t` acting for `acts_for`, past the writer-side rules.
+fn write_as(lp: &mut LocalPeer, by: usize, acts_for: Tid, t: Tid, a: &str, v: i64) -> CommitId {
     let mut m = Mutation::new();
     m.set(t, &ak(a), &Value::Int(v)).unwrap();
     // the purge author's level-2 key is not this node's: purgeable by admins
     m.purge_by(t, &ak(a), osis_schema::PurgeBy::Admin).unwrap();
-    m.act_as(actor);
+    m.act_as(acts_for);
     let id = lp.peers[by].commit(m).unwrap().unwrap();
     lp.advance(1000);
     id

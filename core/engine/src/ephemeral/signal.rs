@@ -46,7 +46,7 @@ impl Engine {
     /// Fires `signals`, one write's ephemeral signal writes (spec/sync-compaction.md §2): one relay-only
     /// commit, built and signed now, so the write is named by it; queued for sync when a thing of
     /// it is in the closure of a unit; told to commit listeners here as it is (`CommitChange::fired`).
-    pub(super) fn fire(&mut self, signals: Vec<(Tid, Ak, Value)>, ts: Ts, actor: Tid) -> Result<Written> {
+    pub(super) fn fire(&mut self, signals: Vec<(Tid, Ak, Value)>, ts: Ts, acts_for: Tid) -> Result<Written> {
         let src = Source::session(self.core.session);
         let mut deltas: Vec<Signal> = Vec::with_capacity(signals.len());
         for (tid, ak, v) in &signals {
@@ -56,7 +56,7 @@ impl Engine {
                 deltas.push((*tid, ak.clone(), f));
             }
         }
-        let c = self.build_relay(actor, ts, deltas)?;
+        let c = self.build_relay(acts_for, ts, deltas)?;
         let id = c.id;
         // relayed when N's closure holds a thing it writes (spec/sync-set.md §2)
         let mut synced = false;
@@ -70,7 +70,7 @@ impl Engine {
             self.eph.signals.push(c);
         }
         let (node, received) = (self.core.tid(), self.now());
-        let fired = fired(signals, id, node, actor, ts, received);
+        let fired = fired(signals, id, node, acts_for, ts, received);
         self.core.commits_fired(fired);
         Ok(Written { id, ts })
     }
@@ -80,8 +80,8 @@ impl Engine {
         std::mem::take(&mut self.eph.signals)
     }
 
-    /// Builds and signs one relay-only commit of `deltas` for `actor` at `ts`.
-    pub(crate) fn build_relay(&mut self, actor: Tid, ts: Ts, deltas: Vec<Signal>) -> Result<EphCommit> {
+    /// Builds and signs one relay-only commit of `deltas` for `acts_for` at `ts`.
+    pub(crate) fn build_relay(&mut self, acts_for: Tid, ts: Ts, deltas: Vec<Signal>) -> Result<EphCommit> {
         let me = self.core.tid();
         self.run(|tx| {
             let cx = osis_commit::writer_ctx(Form::Commit, Kind::ContentSnapshot, ts, me, 0, 0);
@@ -94,7 +94,7 @@ impl Engine {
                 writes.push(AspectWrite { tid, ak, lo: 0, hi: 0, delta: bytes, replaces: None, original_floor: 0, purge_by: osis_commit::retention::EPHEMERAL_PURGE_BY });
             }
             // the relayed snapshot is judged by no path (a signal valid by its key)
-            let mut b = CommitBuilder::new(Kind::ContentSnapshot, ts, me, crate::engine::write::plain_path(me, actor), Form::Commit);
+            let mut b = CommitBuilder::new(Kind::ContentSnapshot, ts, me, crate::engine::write::plain_path(me, acts_for), Form::Commit);
             b.aspects = writes;
             b.ephemeral = Some(EphClass::Relay);
             let secrets = CommitSecrets { core: tx.core, created: &creates };

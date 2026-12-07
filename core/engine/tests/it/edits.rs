@@ -1,5 +1,5 @@
 //! Signal edits (spec/history.md §7 Signals), at the engine and between nodes: a fire naming the
-//! fire it replaces reads in that fire's place, for the same verified actor, in every arrival order.
+//! fire it replaces reads in that fire's place, for the same verified sender, in every arrival order.
 
 use crate::common::*;
 use osis_base::{Ak, CommitId, PurgeBy, Role, Tid, Time};
@@ -135,7 +135,7 @@ fn every_arrival_order_reads_alike() {
     }
 }
 
-// spec/history.md §7 Signals: a claim on another actor's fire, on a version (no chains), or on
+// spec/history.md §7 Signals: a claim on another sender's fire, on a version (no chains), or on
 // nothing is a fire of its own at its own place
 #[test]
 fn forged_claims_stand_alone() {

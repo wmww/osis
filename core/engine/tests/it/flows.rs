@@ -109,7 +109,7 @@ pub(crate) fn account_two_nodes() -> (LocalPeer, Tid) {
     })
 }
 
-/// `n` peers, each with its own account actor (no pairing); everyone holds everyone's commits:
+/// `n` peers, each with its own account (no pairing); everyone holds everyone's commits:
 /// built once per `n` (`LocalPeer::cached`).
 pub(crate) fn people(n: usize) -> (LocalPeer, Vec<Tid>) {
     LocalPeer::cached(&format!("flows::people/{n}"), || {
@@ -382,7 +382,7 @@ fn assert_forgotten(x: &mut Lost) {
     }
 }
 
-// spec/permissions.md §3: a node that learns it lost read access to an actor MUST drop those
+// spec/permissions.md §3: a node that learns it lost read access to a thing MUST drop those
 // role secrets and every local unit it can no longer read by another path; spec/crypto.md,
 // Deleted stays deleted: a node that lost access to data yields nothing it can no longer read.
 // spec/permissions.md §3 (drop lost secrets)
@@ -439,7 +439,7 @@ fn removal_erasure_crash_safe() {
     }
 }
 
-// spec/permissions.md §3: a node that learns it lost read access to an actor MUST drop those
+// spec/permissions.md §3: a node that learns it lost read access to a thing MUST drop those
 // role secrets and every local unit it can no longer read by another path: the received
 // removal's apply leaves the trigger its work, which forgets d and f (not e) with no call by hand
 // (node-sync runs it every step), and the attack recovers neither lost marker.
@@ -965,7 +965,7 @@ fn nodes_and_alice() -> (LocalPeer, Tid, Tid, Tid) {
     (lp, p, pa, ps)
 }
 
-/// The head of actor `a`'s unit at peer `k` (spec/sync-store.md §3).
+/// The head of `a`'s unit at peer `k` (spec/sync-store.md §3).
 fn head_of(lp: &mut LocalPeer, k: usize, a: &Tid) -> std::sync::Arc<osis_blob::Head> {
     lp.peers[k].engine.unit_head(a).unwrap().unwrap().head.clone()
 }
@@ -1775,7 +1775,7 @@ fn stranger_secrets(lp: &mut LocalPeer, t: Tid, secrets: &ct::Secrets) -> Vec<u8
 }
 
 // spec/crypto.md §4 (Rotation; Reading-only secrets): a rotation's n is 1 + the greatest n it supersedes; a pending commit's
-// secrets are kept for reading only: a stranger's pending commit boxing alice's actor at the top
+// secrets are kept for reading only: a stranger's pending commit boxing alice's account at the top
 // of the int range, plus a hundred unopenable boxes at huge epochs, neither grows alice's
 // epoch records nor stops her removing bob (the removal's rotation counts up from her own
 // established epoch), across a restart.

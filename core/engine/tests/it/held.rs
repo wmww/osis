@@ -4,7 +4,7 @@
 //!
 //! Input: every commit the node holds (applied, and waiting with the parts its stored copy
 //! holds), bodies as the node holds them (missing, dropped, held: a leftover's carriers of gone
-//! writes as `stripped`), and every creation record it holds of an actor or thing the input names.
+//! writes as `stripped`), and every creation record it holds of a thing the input names.
 //! Commits and ids are relabelled (commits ordered as their dots order, spec/crdt.md §2.2: source
 //! kind, source bytes, then counter, a session's commits in `ts` order). Bodies and states are
 //! crdt-model fragments decoded from the engine's wire bytes (`frag`), with every header's dot
@@ -21,7 +21,7 @@
 //! (`Coverage::skipped`, by reason) when a commit on it is outside the model (paged, ephemeral,
 //! waiting for blobs or parked). No aspect is compared when the role input is
 //! outside the model (`Scope::roles`: a role-class compaction snapshot, a role frontier not
-//! inline, a role commit outside the model as above): actors make every thing's roles depend on
+//! inline, a role commit outside the model as above): holders make every thing's roles depend on
 //! others'. A role commit's parts off `roles.0` change no role and are placeholders.
 //!
 //! Compared on in-scope aspects, what a user observes (and the purge promises): which commits applied (role commits
@@ -55,7 +55,7 @@ use osis_schema::core_types as ct;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// No actor: the holder of a waiting role part's placeholder grant write.
+/// Nobody: the holder of a waiting role part's placeholder grant write.
 const NOBODY: hm::NodeId = u32::MAX;
 
 /// How many nodes and aspects were compared, and the aspects left out by reason.

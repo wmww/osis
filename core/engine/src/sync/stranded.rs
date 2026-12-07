@@ -4,22 +4,22 @@
 //! Principle: a report asks only for the re-seal any node that may rotate owes a current holder
 //! anyway (spec/permissions.md §3 Re-seal); the receiver judges it from what it holds, never
 //! from the sender. So a report brings nothing but the named holder's keys, taken only along that
-//! holder's authority chain and only where judged valid, and records one ask per (actor, holder),
-//! met at the end of the next complete pass of the actor's units like the re-seal trigger.
+//! holder's authority chain and only where judged valid, and records one ask per (thing, holder),
+//! met at the end of the next complete pass of the thing's units like the re-seal trigger.
 //!
 //! - Sending side: `stranded(s)` (S read here, a current read epoch of its thing known and none
-//!   held), with the holder this node reads the actor through, its current key commits and
+//!   held), with the holder this node reads the thing through, its current key commits and
 //!   its head's sync key; `holder_keys(holder)` (the report's keys); `writer_of(s, proven)` (who a Stranded message goes to).
 //! - Receiving side: `take_stranded(s, holder, keys)` (a Stranded message): the keys taken (`take_holder_keys`) and the ask recorded
 //!   (rows `rs/`, durable), keyed by the holder's current key commits as held after taking:
-//!   a report again with nothing new asks nothing (a peer repeating a message). `passes_wanted` wants a pass of the actor's units from an
+//!   a report again with nothing new asks nothing (a peer repeating a message). `passes_wanted` wants a pass of the thing's units from an
 //!   unmet ask on; `pass_end` re-seals each asked holder (`rotation::Reseal::Asked`: every
 //!   current epoch held, only where a box differs from the one Seal gives now) and marks the ask
-//!   met; one refused stays unmet, tried again at the actor's next pass end. An ask goes, met or
-//!   not, once its holder is no longer current (at a pass's end, which a role commit of the actor
-//!   begins) or this node loses or destroys the actor.
+//!   met; one refused stays unmet, tried again at the thing's next pass end. An ask goes, met or
+//!   not, once its holder is no longer current (at a pass's end, which a role commit of the thing
+//!   begins) or this node loses or destroys the thing.
 //!
-//! Bounds: an ask per current holder of an actor this node may rotate (a report naming anything
+//! Bounds: an ask per current holder of a thing this node may rotate (a report naming anything
 //! else records nothing; a holder that leaves is dropped at the next pass end); a report's work is O(its bytes): each commit it carries is judged and
 //! ingested at most once per pass of the chain loop, and the loop runs at most once per thing
 //! the chain gains.
@@ -37,7 +37,7 @@ use osis_store::Shred;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// `rs/` + actor + holder: a re-seal a stranded report asked for (`Ask`).
+/// `rs/` + thing + holder: a re-seal a stranded report asked for (`Ask`).
 const ASKS: &[u8] = b"rs/";
 
 /// A re-seal asked for by a stranded report.
@@ -64,8 +64,8 @@ impl Ask {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stranding {
     /// The unit's thing.
-    pub actor: Tid,
-    /// The holder this node reads the actor through, as it judges it.
+    pub thing: Tid,
+    /// The holder this node reads the thing through, as it judges it.
     pub holder: Tid,
     /// A sync key of its head (zeros where it knows none).
     pub step: [u8; 32],
@@ -114,7 +114,7 @@ pub(crate) fn meet(tx: &mut Tx<'_>, a: &Tid, m: &Tid) -> Result<()> {
 }
 
 /// Drops `a`'s asks, met or not, and its reports, of holders `keep` refuses (a holder no longer
-/// current at a pass's end; every one when this node loses the actor).
+/// current at a pass's end; every one when this node loses the thing).
 pub(crate) fn drop_asks(tx: &mut Tx<'_>, a: &Tid, keep: impl Fn(&Tid) -> bool) -> Result<()> {
     // the reports naming them carry nothing more (spec/commits.md §4 Pending storage)
     crate::apply::carriers::reports_gone(tx, a, &keep)?;
@@ -136,7 +136,7 @@ fn keys_digest(keys: &BTreeSet<CommitId>) -> [u8; 32] {
 
 impl Engine {
     /// Whether this node is stranded on read unit `s` as its keys tell (spec/permissions.md §4,
-    /// spec/crypto.md §4: a node holding no current read secret of the actor): a current read
+    /// spec/crypto.md §4: a node holding no current read secret of the thing): a current read
     /// epoch of S's thing is known here and none is held. `None` otherwise, or for a unit not
     /// read here. Whether a complete pass came first is sync's (it reads this at a heard-out S).
     pub fn stranded(&mut self, s: &Unit) -> Result<Option<Stranding>> {
@@ -155,10 +155,10 @@ impl Engine {
     /// The report of this node stranded on read unit `s`, naming a sync key of its head. `None` for a unit not read here.
     fn stranding(&mut self, s: &Unit) -> Result<Option<Stranding>> {
         let Some(o) = self.read_head(s)? else { return Ok(None) };
-        let actor = s.tid;
-        let holder = self.own_holder(&actor);
+        let thing = s.tid;
+        let holder = self.own_holder(&thing);
         let step = o.head.keys(osis_crypto::RoleKey::Sync).first().map_or([0; 32], |k| k.to_bytes());
-        Ok(Some(Stranding { actor, holder, step, keys: self.current_keys(&holder)? }))
+        Ok(Some(Stranding { thing, holder, step, keys: self.current_keys(&holder)? }))
     }
 
     /// The holder of `a` this node reads it through, as it judges it (spec/permissions.md §4):
@@ -201,9 +201,9 @@ impl Engine {
     }
 
     /// A stranded report (a Stranded message): `holder` is stranded on `s`. Judged from what this node holds alone (spec/permissions.md
-    /// §4): only for a unit read here whose actor `holder` is a current holder of and that this
+    /// §4): only for a unit read here whose thing `holder` is a current holder of and that this
     /// node may rotate a role of at or below the holder's; then the keys are taken
-    /// (`take_holder_keys`) and the re-seal asked for, met at the end of the actor's next complete
+    /// (`take_holder_keys`) and the re-seal asked for, met at the end of the thing's next complete
     /// pass (`pass_end`). Returns whether the ask is new.
     pub fn take_stranded(&mut self, s: &Unit, holder: &Tid, keys: &Certificates) -> Result<bool> {
         if self.read_head(s)?.is_none() {

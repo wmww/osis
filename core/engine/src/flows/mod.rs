@@ -6,7 +6,7 @@
 //!
 //! Flows build role commits with `Mutation` (`sign_as` for a held link key,
 //! `frontier`, `unchecked` where perm's may-grant and self-removal rules decide authority) and
-//! return the commits written. Where a decision needs sync state (a complete pass of an actor's
+//! return the commits written. Where a decision needs sync state (a complete pass of a thing's
 //! units) it reads what sync noted (`Engine::note_complete_pass`).
 
 pub(crate) mod addenda;
@@ -58,13 +58,13 @@ pub(crate) fn ak(s: &str) -> Result<Ak> {
 /// per key stays. `new_only`: fresh puts only (`Op::Put`), resetting nothing, a second live entry
 /// where the key is live (a may-grant grant's shape, spec/permissions.md §2; a history add,
 /// spec/crypto.md §4).
-pub(crate) fn put_secrets(m: &mut Mutation, actor: Tid, w: &SecretsWrite, new_only: bool) -> Result<()> {
+pub(crate) fn put_secrets(m: &mut Mutation, thing: Tid, w: &SecretsWrite, new_only: bool) -> Result<()> {
     let put = |m: &mut Mutation, field: u64, k: Value, v: Value| -> Result<()> {
         if new_only {
-            m.op(actor, &ct::SECRETS, PathOp { path: vec![PathSeg::Field(field), PathSeg::Key(k)], op: Op::Put(v) })?;
+            m.op(thing, &ct::SECRETS, PathOp { path: vec![PathSeg::Field(field), PathSeg::Key(k)], op: Op::Put(v) })?;
         } else {
-            m.op(actor, &ct::SECRETS, PathOp { path: vec![PathSeg::Field(field)], op: Op::Remove(k.clone()) })?;
-            m.op(actor, &ct::SECRETS, PathOp { path: vec![PathSeg::Field(field), PathSeg::Key(k)], op: Op::Set(v) })?;
+            m.op(thing, &ct::SECRETS, PathOp { path: vec![PathSeg::Field(field)], op: Op::Remove(k.clone()) })?;
+            m.op(thing, &ct::SECRETS, PathOp { path: vec![PathSeg::Field(field), PathSeg::Key(k)], op: Op::Set(v) })?;
         }
         Ok(())
     };
@@ -72,7 +72,7 @@ pub(crate) fn put_secrets(m: &mut Mutation, actor: Tid, w: &SecretsWrite, new_on
         put(m, 0, k.to_value(), b.to_value())?;
     }
     for k in &w.removed {
-        m.op(actor, &ct::SECRETS, PathOp { path: vec![PathSeg::Field(0)], op: Op::Remove(k.to_value()) })?;
+        m.op(thing, &ct::SECRETS, PathOp { path: vec![PathSeg::Field(0)], op: Op::Remove(k.to_value()) })?;
     }
     for (k, h) in &w.history {
         put(m, 1, k.to_value(), Value::Bytes(h.clone()))?;
@@ -94,22 +94,22 @@ pub(crate) const OUT: u64 = 10;
 /// admin's (the admin keyset and any field this list does not name).
 pub(crate) const WRITER_FIELDS: [u64; 6] = [osis_keys::aspects::keyset_field(Role::Read), osis_keys::aspects::keyset_field(Role::Write), osis_keys::aspects::keyset_field(Role::Sync), SEALED, STEPS, OUT];
 
-/// Removes from `m` every record of `actor`'s `keys.0` state at the roles `roles` a rotation
+/// Removes from `m` every record of `thing`'s `keys.0` state at the roles `roles` a rotation
 /// rotates: its records replace them, as its keysets replace theirs (spec/crypto.md §4 Box
 /// records, Left out: a grant's left-out records it copies into its keysets).
-pub(crate) fn unseal(tx: &mut Tx<'_>, m: &mut Mutation, actor: Tid, roles: &BTreeSet<osis_base::Role>) -> Result<()> {
-    let keys = Core::keys_in(tx, &actor)?;
+pub(crate) fn unseal(tx: &mut Tx<'_>, m: &mut Mutation, thing: Tid, roles: &BTreeSet<osis_base::Role>) -> Result<()> {
+    let keys = Core::keys_in(tx, &thing)?;
     let sealed = keys.as_ref().map(|k| k.sealed.keys().cloned().collect::<Vec<_>>()).unwrap_or_default();
     let out = keys.as_ref().map(|k| k.out.keys().cloned().collect::<Vec<_>>()).unwrap_or_default();
     for (f, ks) in [(SEALED, sealed), (OUT, out)] {
         for k in ks.iter().filter(|k| roles.contains(&k.role)) {
-            m.op(actor, &ct::KEYS, PathOp { path: vec![PathSeg::Field(f)], op: Op::Remove(k.to_value()) })?;
+            m.op(thing, &ct::KEYS, PathOp { path: vec![PathSeg::Field(f)], op: Op::Remove(k.to_value()) })?;
         }
     }
     // a sync rotation removes every step entry: its own replaces them (spec/wire.md §7 Steps)
     if roles.contains(&Role::Sync) {
-        for k in Core::keys_in(tx, &actor)?.map(|k| k.steps).unwrap_or_default().keys() {
-            m.op(actor, &ct::KEYS, PathOp { path: vec![PathSeg::Field(STEPS)], op: Op::Remove(k.to_value()) })?;
+        for k in Core::keys_in(tx, &thing)?.map(|k| k.steps).unwrap_or_default().keys() {
+            m.op(thing, &ct::KEYS, PathOp { path: vec![PathSeg::Field(STEPS)], op: Op::Remove(k.to_value()) })?;
         }
     }
     Ok(())
@@ -117,23 +117,23 @@ pub(crate) fn unseal(tx: &mut Tx<'_>, m: &mut Mutation, actor: Tid, roles: &BTre
 
 /// Writes the rotated roles' keysets into `m` (whole keysets: the field is replaced) and the
 /// records of the rotation's boxes, each as remove + put (spec/crypto.md §4 Box records).
-pub(crate) fn put_keysets(m: &mut Mutation, actor: Tid, w: &KeysWrite) -> Result<()> {
+pub(crate) fn put_keysets(m: &mut Mutation, thing: Tid, w: &KeysWrite) -> Result<()> {
     for (role, ks) in &w.keysets {
         let f = osis_keys::aspects::keyset_field(*role);
-        m.op(actor, &ct::KEYS, PathOp { path: vec![PathSeg::Field(f)], op: Op::Replace(Some(ks.clone()).to_value()) })?;
+        m.op(thing, &ct::KEYS, PathOp { path: vec![PathSeg::Field(f)], op: Op::Replace(Some(ks.clone()).to_value()) })?;
     }
     for (k, ks) in &w.sealed {
         let v = ks.iter().map(osis_keys::aspects::to_schema).collect::<BTreeSet<ct::Epoch>>().to_value();
-        m.op(actor, &ct::KEYS, PathOp { path: vec![PathSeg::Field(SEALED)], op: Op::Remove(k.to_value()) })?;
-        m.op(actor, &ct::KEYS, PathOp { path: vec![PathSeg::Field(SEALED), PathSeg::Key(k.to_value())], op: Op::Set(v) })?;
+        m.op(thing, &ct::KEYS, PathOp { path: vec![PathSeg::Field(SEALED)], op: Op::Remove(k.to_value()) })?;
+        m.op(thing, &ct::KEYS, PathOp { path: vec![PathSeg::Field(SEALED), PathSeg::Key(k.to_value())], op: Op::Set(v) })?;
     }
     for (k, xs) in &w.out {
         let v: std::collections::BTreeMap<ct::Epoch, BTreeSet<CommitId>> = xs.iter().map(|(x, c)| (osis_keys::aspects::to_schema(x), c.clone())).collect();
-        m.op(actor, &ct::KEYS, PathOp { path: vec![PathSeg::Field(OUT), PathSeg::Key(k.to_value())], op: Op::Put(v.to_value()) })?;
+        m.op(thing, &ct::KEYS, PathOp { path: vec![PathSeg::Field(OUT), PathSeg::Key(k.to_value())], op: Op::Put(v.to_value()) })?;
     }
     for ((e, key), c) in &w.steps {
         let k = ct::StepKey { epoch: osis_keys::aspects::to_schema(e), key: *key };
-        m.op(actor, &ct::KEYS, PathOp { path: vec![PathSeg::Field(STEPS), PathSeg::Key(k.to_value())], op: Op::Put(osis_keys::aspects::to_schema(c).to_value()) })?;
+        m.op(thing, &ct::KEYS, PathOp { path: vec![PathSeg::Field(STEPS), PathSeg::Key(k.to_value())], op: Op::Put(osis_keys::aspects::to_schema(c).to_value()) })?;
     }
     Ok(())
 }
@@ -192,25 +192,25 @@ impl Core {
         self.created(tid)?.mint_admin()
     }
 
-    /// Current holders of `actor` with their role and `until` (alive grants), its record grant
+    /// Current holders of `thing` with their role and `until` (alive grants), its record grant
     /// included while it stands (with no timeline here, nothing wrote it: the mint admin alone).
-    pub fn current_holders(&self, actor: &Tid) -> Vec<(Tid, Role, Option<Time>)> {
+    pub fn current_holders(&self, thing: &Tid) -> Vec<(Tid, Role, Option<Time>)> {
         let ts = now_ts(self);
-        match self.timelines().on(actor) {
+        match self.timelines().on(thing) {
             Some(on) => on.roster(At::now(ts)).into_iter().map(|(m, e)| (m, e.role, e.until)).collect(),
-            None => self.mint_admin(actor).map(|a| (a, Role::Admin, None)).into_iter().collect(),
+            None => self.mint_admin(thing).map(|a| (a, Role::Admin, None)).into_iter().collect(),
         }
     }
 
-    /// The holders of `actor` for keys (spec/crypto.md §4): every holder of a grant on it by
+    /// The holders of `thing` for keys (spec/crypto.md §4): every holder of a grant on it by
     /// `rotation::key_role` (its record grant included while it stands), every held applied
     /// write in effect and `until` disregarded: keys read no clock, so a grant past its `until`
     /// stays until it is finalized (spec/permissions.md §2). A destroyed thing is none: it holds
     /// no keys and nobody stands in for it (spec/crypto.md §4, Holders, Closed); nor is a
     /// holder that is no actor (spec/crypto.md §3 Actors), by a grant or the record grant: its
     /// roles end as a destroyed holder's.
-    pub fn key_holders(&self, actor: &Tid) -> Vec<(Tid, Role)> {
-        self.grant_holders(actor).into_iter().filter(|(m, _)| !self.destroyed(m) && !self.unmade(m)).collect()
+    pub fn key_holders(&self, thing: &Tid) -> Vec<(Tid, Role)> {
+        self.grant_holders(thing).into_iter().filter(|(m, _)| !self.destroyed(m) && !self.unmade(m)).collect()
     }
 
     /// Whether `tid` is shown here to be no actor (spec/crypto.md §3 Actors): its `actor.0` is
@@ -226,13 +226,13 @@ impl Core {
         self.timelines().closed(tid)
     }
 
-    /// The direct holders of `actor` for keys with destroyed things among them (`key_holders`
+    /// The direct holders of `thing` for keys with destroyed things among them (`key_holders`
     /// keeps them out): every grant on it by `rotation::key_role`, its record grant included while
     /// it stands.
-    pub(crate) fn grant_holders(&self, actor: &Tid) -> Vec<(Tid, Role)> {
-        match self.timelines().on(actor) {
+    pub(crate) fn grant_holders(&self, thing: &Tid) -> Vec<(Tid, Role)> {
+        match self.timelines().on(thing) {
             Some(on) => on.holders().into_iter().filter_map(|(m, e)| Some((m, crate::rotation::key_role(Some(&e))?))).collect(),
-            None => self.mint_admin(actor).map(|a| (a, Role::Admin)).into_iter().collect(),
+            None => self.mint_admin(thing).map(|a| (a, Role::Admin)).into_iter().collect(),
         }
     }
 
@@ -283,41 +283,41 @@ pub(crate) fn pull_anew(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
     Ok(())
 }
 
-/// `secrets.0` of `actor`, decoded (`Core::secrets_read`).
-pub(crate) fn secrets_in(tx: &mut Tx<'_>, actor: &Tid) -> Result<Arc<Secrets>> {
-    osis_base::memo::Memo::get_in(tx, |tx| &tx.core.secrets_read, actor, |tx| secrets_decoded(tx, actor).map(Arc::new))
+/// `secrets.0` of `thing`, decoded (`Core::secrets_read`).
+pub(crate) fn secrets_in(tx: &mut Tx<'_>, thing: &Tid) -> Result<Arc<Secrets>> {
+    osis_base::memo::Memo::get_in(tx, |tx| &tx.core.secrets_read, thing, |tx| secrets_decoded(tx, thing).map(Arc::new))
 }
 
-fn secrets_decoded(tx: &mut Tx<'_>, actor: &Tid) -> Result<Secrets> {
-    Ok(tx.state(actor, &ak("secrets.0")?)?.and_then(Fragment::read).and_then(|v| crate::engine::secrets::secrets_value(&v)).unwrap_or_default())
+fn secrets_decoded(tx: &mut Tx<'_>, thing: &Tid) -> Result<Secrets> {
+    Ok(tx.state(thing, &ak("secrets.0")?)?.and_then(Fragment::read).and_then(|v| crate::engine::secrets::secrets_value(&v)).unwrap_or_default())
 }
 
-/// `crate::engine::secrets::history_alts` of `actor`'s `secrets.0` state.
-pub(crate) fn secrets_alts(tx: &mut Tx<'_>, actor: &Tid) -> Result<osis_keys::HistoryAlts> {
-    Ok(tx.state(actor, &ak("secrets.0")?)?.map(crate::engine::secrets::history_alts).unwrap_or_default())
+/// `crate::engine::secrets::history_alts` of `thing`'s `secrets.0` state.
+pub(crate) fn secrets_alts(tx: &mut Tx<'_>, thing: &Tid) -> Result<osis_keys::HistoryAlts> {
+    Ok(tx.state(thing, &ak("secrets.0")?)?.map(crate::engine::secrets::history_alts).unwrap_or_default())
 }
 
-/// What `actor`'s whole `secrets.0` state gives under the secrets held now (`SecretsRead::State`),
+/// What `thing`'s whole `secrets.0` state gives under the secrets held now (`SecretsRead::State`),
 /// then what that opens in turn (`reopen_from`). Whether anything was learned. The read of
-/// an actor whose state moved (`apply::observe_state`), of one whose roles came to give what they
-/// kept out (`retake`), and of every actor at a load (`reopen_all`), live and rebuilt alike.
-pub(crate) fn observe_secrets(tx: &mut Tx<'_>, actor: &Tid) -> Result<bool> {
-    let s = secrets_in(tx, actor)?;
-    let alts = secrets_alts(tx, actor)?;
+/// a thing whose state moved (`apply::observe_state`), of one whose roles came to give what they
+/// kept out (`retake`), and of every thing at a load (`reopen_all`), live and rebuilt alike.
+pub(crate) fn observe_secrets(tx: &mut Tx<'_>, thing: &Tid) -> Result<bool> {
+    let s = secrets_in(tx, thing)?;
+    let alts = secrets_alts(tx, thing)?;
     tx.core.touch();
-    let learned = tx.core.ingest_secrets(actor, &s, crate::engine::secrets::SecretsRead::State, &alts);
+    let learned = tx.core.ingest_secrets(thing, &s, crate::engine::secrets::SecretsRead::State, &alts);
     if learned {
-        reopen_from(tx, *actor)?;
+        reopen_from(tx, *thing)?;
     }
     Ok(learned)
 }
 
 /// After this node learned secrets of `learned`, reads again everything they may open, to a
-/// fixpoint: of `learned` itself and of every actor with a box keyed to an actor that learned,
+/// fixpoint: of `learned` itself and of every thing with a box keyed to a thing that learned,
 /// `reread`, and the pending commits with a box its secrets open (`apply::keys::reread_pending`).
-/// So what an actor holds is what reading its state, invalid and pending commits whole after
+/// So what a thing holds is what reading its state, invalid and pending commits whole after
 /// gives (a rebuild: `reopen_all`), whichever input brought the secrets (a state, an invalid or
-/// pending commit's boxes, a take-up). Terminates without a step cap: an actor is pushed only
+/// pending commit's boxes, a take-up). Terminates without a step cap: a thing is pushed only
 /// when its held epochs grew, and they only grow, bounded by the boxes held (a cap would leave
 /// secrets of deep holder chains unopened).
 pub(crate) fn reopen_from(tx: &mut Tx<'_>, learned: Tid) -> Result<()> {
@@ -325,7 +325,7 @@ pub(crate) fn reopen_from(tx: &mut Tx<'_>, learned: Tid) -> Result<()> {
     while let Some(m) = work.pop() {
         // what `m`'s secrets open of its own `secrets.0`
         while reread(tx, &m, &[])? {}
-        // the boxes keyed to `m`, per actor: from the index of keyed `secrets.0` entries
+        // the boxes keyed to `m`, per thing: from the index of keyed `secrets.0` entries
         let mut per: std::collections::BTreeMap<Tid, Vec<osis_base::Value>> = std::collections::BTreeMap::new();
         for (a, k) in tx.core.ix.boxes_to.get(&m).into_iter().flatten() {
             if *a != m {
@@ -406,23 +406,23 @@ impl crate::engine::Core {
     }
 }
 
-/// What `actor`'s held `secrets.0` gives under the secrets held now, its whole state aside: the
+/// What `thing`'s held `secrets.0` gives under the secrets held now, its whole state aside: the
 /// applied boxes keyed `boxes`, the history box of every epoch whose secret is held, repeatedly
 /// (`apply::ingest_secrets_keys`), and its invalid commits' deltas, for reading (a box proves
 /// itself by what it opens: `keys::reread_invalid`). O(those boxes + held epochs + the commits
 /// invalid there). Whether anything was learned.
-fn reread(tx: &mut Tx<'_>, actor: &Tid, boxes: &[osis_base::Value]) -> Result<bool> {
-    let learned = crate::apply::ingest_secrets_keys(tx, actor, boxes, &[])?;
-    Ok(crate::apply::keys::reread_invalid(tx, actor)? | learned)
+fn reread(tx: &mut Tx<'_>, thing: &Tid, boxes: &[osis_base::Value]) -> Result<bool> {
+    let learned = crate::apply::ingest_secrets_keys(tx, thing, boxes, &[])?;
+    Ok(crate::apply::keys::reread_invalid(tx, thing)? | learned)
 }
 
-/// Re-opens the `secrets.0` of every actor whose applied boxes gave secrets `rotation::may_take_role`
+/// Re-opens the `secrets.0` of every thing whose applied boxes gave secrets `rotation::may_take_role`
 /// kept out (`Waits::untaken`) where the node's roles now give them: a box applied before the
 /// grant that makes it the node's (a rotation by another admin, a re-seal) is taken once the grant
 /// applies. Called wherever roles may have grown (`apply::rejudged`).
 /// Invariant: nothing opens here that `ingest_view` would not take now (each box is judged by
-/// `may_take_role` again as it opens; the list only says which actors to try), and the work is one
-/// `may_take_role` per listed actor and role kept out, never per held actor, and only where its inputs moved (`retake: judged`).
+/// `may_take_role` again as it opens; the list only says which things to try), and the work is one
+/// `may_take_role` per listed thing and role kept out, never per held thing, and only where its inputs moved (`retake: judged`).
 /// Whether any was due.
 pub(crate) fn retake(tx: &mut Tx<'_>) -> Result<bool> {
     osis_base::costs::count("retake: calls", 1);
@@ -440,28 +440,28 @@ pub(crate) fn retake(tx: &mut Tx<'_>) -> Result<bool> {
 
 /// Opener `h` taken up (a link key): the boxes keyed to it open, and what they
 /// give opens the boxes keyed to that in turn (`reopen_from`); boxes the node's roles kept out are taken where the
-/// roles as `h` give them (`retake`). O(what `h` opens), never the held actors or the node
+/// roles as `h` give them (`retake`). O(what `h` opens), never the held things or the node
 /// closure.
 fn take_up_opener(tx: &mut Tx<'_>, h: Tid) -> Result<()> {
     reopen_from(tx, h)?;
     retake(tx).map(drop)
 }
 
-/// The open's sweep (`Engine::load`), O(the held actors) as an open is: re-opens every
+/// The open's sweep (`Engine::load`), O(the held things) as an open is: re-opens every
 /// held `secrets.0` to a fixpoint, listing again the boxes the node's roles keep out
-/// (`Waits::untaken`, in memory). What an actor learns reopens its dependents at once
+/// (`Waits::untaken`, in memory). What a thing learns reopens its dependents at once
 /// (`reopen_from`, so a holder chain opens in one sweep whatever its tid order);
 /// sweeps repeat until one learns nothing (held epochs only grow, so no round cap is needed).
 pub(crate) fn reopen_all(tx: &mut Tx<'_>) -> Result<()> {
     let secrets_ak = ak("secrets.0")?;
-    let actors: BTreeSet<Tid> = tx.core.ix.aspect_things.get(&secrets_ak).cloned().unwrap_or_default();
+    let things: BTreeSet<Tid> = tx.core.ix.aspect_things.get(&secrets_ak).cloned().unwrap_or_default();
     // the pending commits' boxes, as their arrival reads them (what they open reopens its
     // dependents, pending ones included, so the order of the two reads is no matter)
     crate::apply::keys::read_all_pending(tx)?;
     loop {
         let mut any = false;
-        for a in &actors {
-            osis_base::costs::count("reopen: actors", 1);
+        for a in &things {
+            osis_base::costs::count("reopen: things", 1);
             any |= observe_secrets(tx, a)?;
         }
         if !any {

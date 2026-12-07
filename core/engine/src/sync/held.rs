@@ -27,7 +27,7 @@ use std::sync::Arc;
 pub(crate) const WAITING: &[u8] = b"hw/";
 /// `cp/` + unit: the place the last complete pass of it noted began at (u64 BE).
 const PASSES: &[u8] = b"cp/";
-/// `ra/` + actor: the place the newest role commit on it applied from elsewhere arrived at (u64
+/// `ra/` + thing: the place the newest role commit on it applied from elsewhere arrived at (u64
 /// BE).
 const ARRIVALS: &[u8] = b"ra/";
 
@@ -37,7 +37,7 @@ const CAUSES: &[u8] = b"jc/";
 /// A cause a rule waits a complete pass after (spec/permissions.md §3 Lost access, spec/links.md §4 Finalized).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Cause {
-    /// Read access to the actor lost by every path (`lost_due`).
+    /// Read access to the thing lost by every path (`lost_due`).
     Lost(Tid),
     /// A link of link's thing K owed its finalization (`link_finalize_due`).
     Finalize(Tid),
@@ -90,7 +90,7 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
 /// next pass place (a part on a thing whose record is not held is on nothing here).
 pub(crate) fn note_arrival(tx: &mut Tx<'_>, h: &osis_commit::Header) -> Result<()> {
     let held = |tx: &Tx<'_>, t: &Tid| tx.core.created(t).is_some();
-    let mut actors: BTreeSet<Tid> = h.aspects.iter().filter(|a| ROLE_ASPECTS.contains(&a.ak.as_str()) && held(tx, &a.tid)).map(|a| a.tid).collect();
+    let mut things: BTreeSet<Tid> = h.aspects.iter().filter(|a| ROLE_ASPECTS.contains(&a.ak.as_str()) && held(tx, &a.tid)).map(|a| a.tid).collect();
     let keyed: BTreeSet<Tid> = h.aspects.iter().filter(|a| a.ak.as_str() == "keys.0").map(|a| a.tid).collect();
     for m in keyed {
         // the things `m` holds a role on that may box it: those a grant write names it on, and
@@ -111,16 +111,16 @@ pub(crate) fn note_arrival(tx: &mut Tx<'_>, h: &osis_commit::Header) -> Result<(
         }
         for a in on {
             if crate::rotation::reseal_candidates(tx, &a)?.iter().any(|(h, _)| *h == m) {
-                actors.insert(a);
+                things.insert(a);
             }
         }
     }
-    if actors.is_empty() {
+    if things.is_empty() {
         return Ok(());
     }
     tx.core.place += 1;
     let at = tx.core.place;
-    for a in actors {
+    for a in things {
         tx.txn.put_local(&[ARRIVALS, a.as_bytes()].concat(), &at.to_be_bytes(), Shred::No)?;
         tx.core.ix.role_arrivals.insert(a, at);
     }
@@ -187,8 +187,8 @@ impl Engine {
     }
 
     /// Sync is done waiting for `c` (held elsewhere, or no peer to wait for where it goes): each
-    /// actor lost with no own self-removal behind it still waiting drops (`lost_leaving`, per
-    /// actor: one that cannot be placed holds back nothing else; spec/permissions.md §3 Lost
+    /// thing lost with no own self-removal behind it still waiting drops (`lost_leaving`, per
+    /// thing: one that cannot be placed holds back nothing else; spec/permissions.md §3 Lost
     /// access). The drop goes first: a crash before `c` leaves the wait finds it waiting, and
     /// sync tells it done again.
     pub fn removal_done(&mut self, c: &CommitId) -> Result<()> {
@@ -286,8 +286,8 @@ impl Engine {
     /// `forget_read` lets it go), derived at an open as before it, so a restart wants what it
     /// wanted:
     /// - spec/permissions.md §3 Complete pass: the newest role commit applied here from elsewhere
-    ///   on S's actor;
-    /// - spec/permissions.md §3 Lost access: the loss of S's actor, from when it was judged
+    ///   on S's thing;
+    /// - spec/permissions.md §3 Lost access: the loss of S's thing, from when it was judged
     ///   (`Cause::Lost`);
     /// - spec/history.md §3 Waiting for the setting: every read unit carrying a thing whose setting this
     ///   node waits for, from where the wait began (`sync::setting`);
@@ -302,10 +302,10 @@ impl Engine {
             return Ok(None);
         }
         // after the newest role commit on S's thing from elsewhere: what the
-        // re-seal trigger waits on (`complete_pass`); after the loss of its actor was judged:
+        // re-seal trigger waits on (`complete_pass`); after the loss of its thing was judged:
         // what the lost-access drop waits on (`lost_passed`); a stranded report's re-seal ask
         // (spec/permissions.md §3, §4): met at a pass's end; an open setting wait on a thing S
-        // carries (spec/history.md §3); a link of S's actor owed its finalization
+        // carries (spec/history.md §3); a link of S's thing owed its finalization
         // (`link_finalize_due`)
         let mut since = self.setting_wants()?.get(s).copied().unwrap_or(0);
         let a = s.tid;
@@ -328,11 +328,11 @@ impl Engine {
         })
     }
 
-    /// The place the newest role commit on `actor` (`roles.0`, `secrets.0`, `keys.0`) applied
+    /// The place the newest role commit on `thing` (`roles.0`, `secrets.0`, `keys.0`) applied
     /// here from elsewhere arrived at (spec/permissions.md §3: a Pull sent before it ends no pass
     /// after it).
-    pub(crate) fn role_arrival(&self, actor: &Tid) -> Option<u64> {
-        self.core.ix.role_arrivals.get(actor).copied()
+    pub(crate) fn role_arrival(&self, thing: &Tid) -> Option<u64> {
+        self.core.ix.role_arrivals.get(thing).copied()
     }
 
     /// The place this node first judged `c` at, while it holds.
@@ -364,7 +364,7 @@ impl Engine {
     }
 
     /// At an open: forgets each cause whose subject went while the node was down or before its
-    /// follower judged it again (a loss of an actor no longer held, a finalization of a link whose
+    /// follower judged it again (a loss of a thing no longer held, a finalization of a link whose
     /// seed went): rows `jc/` stay bounded by what is held.
     pub(crate) fn forget_gone_causes(&mut self) -> Result<()> {
         let links = self.held_links()?;
@@ -391,18 +391,18 @@ impl Engine {
         self.core.place
     }
 
-    /// The pass place the newest re-seal ask on `actor` from a stranded report was taken at
+    /// The pass place the newest re-seal ask on `thing` from a stranded report was taken at
     /// (`sync::stranded`).
-    fn asked_at(&self, actor: &Tid) -> Option<u64> {
-        self.core.ix.reseal_asks.iter().filter(|((a, _), k)| a == actor && !k.met).map(|(_, k)| k.at).max()
+    fn asked_at(&self, thing: &Tid) -> Option<u64> {
+        self.core.ix.reseal_asks.iter().filter(|((a, _), k)| a == thing && !k.met).map(|(_, k)| k.at).max()
     }
 
-    /// Whether each unit of `actor` read here had a complete pass begun after the newest role
+    /// Whether each unit of `thing` read here had a complete pass begun after the newest role
     /// commit on it applied from elsewhere (spec/permissions.md §3 Complete pass: the re-seal
-    /// trigger waits for one). False for an actor with no unit read here.
-    pub(crate) fn complete_pass(&mut self, actor: &Tid) -> Result<bool> {
-        let ThingSync::Read(ids) = self.thing_sync(actor)? else { return Ok(false) };
-        let since = self.role_arrival(actor).max(self.asked_at(actor)).unwrap_or(0);
+    /// trigger waits for one). False for a thing with no unit read here.
+    pub(crate) fn complete_pass(&mut self, thing: &Tid) -> Result<bool> {
+        let ThingSync::Read(ids) = self.thing_sync(thing)? else { return Ok(false) };
+        let since = self.role_arrival(thing).max(self.asked_at(thing)).unwrap_or(0);
         Ok(!ids.is_empty() && self.passed_after(ids.iter(), since))
     }
 

@@ -98,7 +98,7 @@ pub enum DiagnosticKind {
     Pending,
     /// Two commits of one session overlap on counters (spec/commits.md §4).
     OverlappingCounters,
-    /// This node lost read access to an actor and dropped its secrets (spec/permissions.md §3).
+    /// This node lost read access to a thing and dropped its secrets (spec/permissions.md §3).
     Removed,
     /// An app callback panicked (the `osis` dispatcher reports it and lives on).
     Callback,

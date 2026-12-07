@@ -84,7 +84,7 @@ impl Core {
         Some(!self.holds_sync_alone(g) || self.epochs(g).is_some_and(|e| e.sync.current().iter().any(|x| e.sync.reading_secret(x).is_some())))
     }
 
-    /// Actor `x`'s role on actor `a` now as far as grants with key access give it (spec/crypto.md
+    /// `x`'s role on `a` now as far as grants with key access give it (spec/crypto.md
     /// §4 Holds, Key access, Closed: a keyless grant, one closing a cycle of grants, and
     /// a destroyed thing read nothing through them): what gives, takes and opens `a`'s secrets.
     /// Read on the memo clock (`role_now`).
@@ -96,7 +96,7 @@ impl Core {
         role.min(crate::rotation::members::role_for_keys(self, x, a))
     }
 
-    /// Whether actor `x` reads actor `a` now (`keyed_role_now`).
+    /// Whether `x` reads `a` now (`keyed_role_now`).
     pub(crate) fn reads_now(&self, x: &Tid, a: &Tid) -> bool {
         self.keyed_role_now(x, a) >= Some(Role::Read)
     }
@@ -132,7 +132,7 @@ pub(crate) fn unit_head_now(tx: &mut Tx<'_>, g: &Tid) -> Result<Option<UnitHead>
 /// `follow_locator`), each under its thing unit (spec/sync-set.md §5): per K, a share link's key L
 /// (none: a locator's sharing point); per share link's target, the Ks it is followed for; per
 /// locator's target (wanted, not held), its sharing point. Read per key
-/// (by thing; by L, an author this node writes as), so a reader asking about one thing or actor
+/// (by thing; by L, an author this node writes as), so a reader asking about one thing or key
 /// moves only when that one does. Each key L is kept exactly while some followed link names it,
 /// so it goes with the last link naming it (`Engine::settle_link_key`). In memory only
 /// (`Core::followed_links`). Who writes them: a link text is its sharer's.
@@ -143,8 +143,8 @@ pub(crate) struct FollowedLinks {
     /// Per share link's target followed, the Ks it is followed for.
     by_target: Stamped<Tid, BTreeSet<Tid>>,
     /// Per link key L, the links K it is the key of.
-    by_actor: Stamped<Tid, BTreeSet<Tid>>,
-    /// Per link key L, its identity from the seed: kept exactly while `by_actor` names L.
+    by_l: Stamped<Tid, BTreeSet<Tid>>,
+    /// Per link key L, its identity from the seed: kept exactly while `by_l` names L.
     keys: BTreeMap<Tid, Arc<Identity>>,
     /// The share links being redeemed (`insert`): per K, its key and target.
     links: BTreeMap<Tid, (Option<Arc<Identity>>, Option<Tid>)>,
@@ -185,9 +185,9 @@ impl FollowedLinks {
         &self.by_target
     }
 
-    /// Whether `a` is the key of a link followed, read per actor.
+    /// Whether `a` is the key of a link followed, read per key.
     pub(crate) fn is_key(&self, a: &Tid) -> bool {
-        self.by_actor.contains_key(a)
+        self.by_l.contains_key(a)
     }
 
     /// Link key `l` while a followed link names it.
@@ -275,7 +275,7 @@ impl FollowedLinks {
         let old = self.unset(&k);
         self.by_k.update_fed(k, |_| Some(lt));
         if let Some(l) = l {
-            Self::add(&mut self.by_actor, l.tid(), k);
+            Self::add(&mut self.by_l, l.tid(), k);
             self.keys.insert(l.tid(), l);
         }
         old
@@ -283,8 +283,8 @@ impl FollowedLinks {
 
     fn unset(&mut self, k: &Tid) -> Option<Tid> {
         let l = self.by_k.remove(k)??;
-        Self::take(&mut self.by_actor, &l, k);
-        if !self.by_actor.contains_key(&l) {
+        Self::take(&mut self.by_l, &l, k);
+        if !self.by_l.contains_key(&l) {
             self.keys.remove(&l);
         }
         Some(l)

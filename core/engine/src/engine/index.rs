@@ -867,18 +867,18 @@ fn write(tx: &mut Tx<'_>, all: bool) -> Result<()> {
 }
 
 /// The held epochs' rows (`records::SECRETS`, shredded): what the running transaction changed of
-/// `Indexes::secrets` (`all`: every actor, and no row for one not held). The one place they are
+/// `Indexes::secrets` (`all`: every thing, and no row for one not held). The one place they are
 /// written, so the store holds what the index does by construction.
 fn write_secrets(tx: &mut Tx<'_>, all: bool) -> Result<()> {
     let row = |a: &Tid| [records::SECRETS, a.as_bytes()].concat();
-    let mut actors: BTreeSet<Tid> = if all { tx.core.ix.secrets.keys().copied().collect() } else { tx.core.ix.secrets.logged().into_iter().collect() };
+    let mut things: BTreeSet<Tid> = if all { tx.core.ix.secrets.keys().copied().collect() } else { tx.core.ix.secrets.logged().into_iter().collect() };
     if all {
         tx.scan(records::SECRETS, |k, _| {
-            actors.insert(Tid::from_bytes(k.try_into().map_err(|_| Error::Corrupt("secrets"))?));
+            things.insert(Tid::from_bytes(k.try_into().map_err(|_| Error::Corrupt("secrets"))?));
             Ok(())
         })?;
     }
-    for a in actors {
+    for a in things {
         match tx.core.ix.secrets.get(&a) {
             Some(e) => tx.txn.put_local(&row(&a), &super::secrets::encode_epochs(e), Shred::Yes)?,
             None => {

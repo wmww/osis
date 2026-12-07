@@ -73,7 +73,7 @@ impl Engine {
 
     /// Redeems a link once K's unit was downloaded (node-sync;
     /// `hold_link_key` came first so L's boxes open): signing as L, a may-grant grant
-    /// of `grantee` (this node's actor, or this node) to K with the link's role and K's boxes;
+    /// of `grantee` (a thing this node acts for, or this node) to K with the link's role and K's boxes;
     /// `single_use` also removes L's own grant in the same commit. Deposited under K's unit
     /// unless the role is write or above. Leaves the seed held as it was: a caller holding it
     /// keeps it (a redeemer proves L until its join is at a source, spec/links.md §2 Redeem).

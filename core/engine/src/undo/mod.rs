@@ -319,19 +319,19 @@ pub(crate) fn copy_expiry(copies: &Copies) -> Result<Option<u64>> {
 }
 
 /// Builds and applies the undo commit of `target` (spec/history.md §14), in its class (an
-/// ephemeral commit's undo is a memory commit). `confined`: every write it makes is held to `actor`'s roles (`Engine::revert_as`).
+/// ephemeral commit's undo is a memory commit). `confined`: every write it makes is held to `acts_for`'s roles (`Engine::revert_as`).
 /// `Misuse("nothing to undo")` when it writes nothing (`undo_writes`).
-pub(crate) fn undo_in(tx: &mut Tx<'_>, target: CommitId, actor: Tid, ts: Option<Ts>, confined: bool) -> Result<CommitId> {
+pub(crate) fn undo_in(tx: &mut Tx<'_>, target: CommitId, acts_for: Tid, ts: Option<Ts>, confined: bool) -> Result<CommitId> {
     let ts = ts.unwrap_or_else(|| tx.core.hlc.next());
     let Some((deltas, nonce)) = undo_writes(tx, target, ts)? else { return Err(Error::Misuse("nothing to undo")) };
     let node = tx.core.tid();
     // roles: its own commit applies only if valid here, as at every receiver (`apply_local`)
-    check_acts(tx.core, node, &|_| None, &actor, ts)?;
+    check_acts(tx.core, node, &|_| None, &acts_for, ts)?;
     if confined {
-        crate::engine::acting::check_undo(tx, actor, &deltas, ts)?;
+        crate::engine::acting::check_undo(tx, acts_for, &deltas, ts)?;
     }
     // an undo writes under this open's session, like any content commit (spec/commits.md §3)
-    let plan = CommitPlan { kind: Kind::Content, ts, actor, form: Form::Session(nonce), creates: Default::default(), purge: Vec::new(), undoes: Some(target), frontier: None, signer: node, key: None, blind: crate::engine::write::draw_blind(&mut *tx.rng), expires: None, restores: false, own_cover: false, adminless: false, frozen_on: BTreeSet::new() };
+    let plan = CommitPlan { kind: Kind::Content, ts, acts_for, form: Form::Session(nonce), creates: Default::default(), purge: Vec::new(), undoes: Some(target), frontier: None, signer: node, key: None, blind: crate::engine::write::draw_blind(&mut *tx.rng), expires: None, restores: false, own_cover: false, adminless: false, frozen_on: BTreeSet::new() };
     build_one(tx, plan, deltas)
 }
 
@@ -537,7 +537,7 @@ impl Engine {
         self.check_revert(*c)
     }
 
-    /// `check_revertible` acting as `actor`; `confined` as `revert_inner`.
+    /// `check_revertible` acting for `acts_for`; `confined` as `revert_inner`.
     pub(crate) fn check_revert(&mut self, c: CommitId) -> Result<bool> {
         let memory = self.core.ix.commits.get(&c).is_some_and(|m| m.view.memory);
         // a read stamps nothing: the clock is not stepped
@@ -545,20 +545,20 @@ impl Engine {
         self.read(|tx| tx.in_class(memory, |tx| undo_writes(tx, c, ts)).map(|w| w.is_some()))
     }
 
-    /// Reverts commit `id`, durable or ephemeral, acting as `actor`, by an undo commit of its
+    /// Reverts commit `id`, durable or ephemeral, acting for `acts_for`, by an undo commit of its
     /// class (spec/history.md §14).
-    pub fn revert_commit(&mut self, id: CommitId, actor: Tid) -> Result<Reverted> {
-        self.revert_inner(id, actor, false)
+    pub fn revert_commit(&mut self, id: CommitId, acts_for: Tid) -> Result<Reverted> {
+        self.revert_inner(id, acts_for, false)
     }
 
-    /// `revert_commit`; `confined`: held to `actor`'s roles on every write it really makes
+    /// `revert_commit`; `confined`: held to `acts_for`'s roles on every write it really makes
     /// (`Engine::revert_as`), before anything applies.
-    pub(crate) fn revert_inner(&mut self, c: CommitId, actor: Tid, confined: bool) -> Result<Reverted> {
+    pub(crate) fn revert_inner(&mut self, c: CommitId, acts_for: Tid, confined: bool) -> Result<Reverted> {
         let memory = self.core.ix.commits.get(&c).is_some_and(|m| m.view.memory);
         let ts = self.core.hlc.next();
         let done = self.run(|tx| {
             let mut m = Mutation::new();
-            m.act_as(actor).undo(c);
+            m.act_as(acts_for).undo(c);
             m.confined = confined;
             m.ts = Some(ts);
             tx.in_class(memory, |tx| crate::engine::write::commit_in(tx, m))

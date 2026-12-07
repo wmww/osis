@@ -9,7 +9,7 @@
 //! report or nothing. A carrier goes in one place each: an entry by `release_entry`
 //! (sync's `store::follow::release`, once no entry in its store names a blob of the commit); a
 //! report when a newer one on its
-//! unit is taken (`report_taken`) or its holder or actor goes (`reports_gone`, beside the
+//! unit is taken (`report_taken`) or its holder or thing goes (`reports_gone`, beside the
 //! re-seal asks). The transaction where the last goes, or that took the commit from nothing,
 //! forgets its pending copy (`settle`): its parts count as never received.
 //!

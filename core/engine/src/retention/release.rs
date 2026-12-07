@@ -29,9 +29,9 @@ impl Engine {
         if out.is_empty() {
             return Ok(());
         }
-        let actors: BTreeSet<Tid> = out.iter().filter(|t| self.core.created(t).is_some() && self.core.ix.secrets.contains_key(t)).copied().collect();
+        let things: BTreeSet<Tid> = out.iter().filter(|t| self.core.created(t).is_some() && self.core.ix.secrets.contains_key(t)).copied().collect();
         let mut due = Vec::new();
-        for a in actors {
+        for a in things {
             if self.lost_at_release(&a)? {
                 due.push(a);
             }

@@ -21,7 +21,7 @@ fn rcpt(lp: &mut LocalPeer, i: usize, role: Role) -> Recipient {
 }
 
 /// Node 0 grants node 1 read on `a`: its boxes then give node 1 `a`'s secrets
-/// (spec/permissions.md §3: a node holds no secret of an actor it cannot read).
+/// (spec/permissions.md §3: a node holds no secret of a thing it cannot read).
 fn read_by_1(lp: &mut LocalPeer, a: Tid) {
     let b = lp.peers[1].engine.tid();
     lp.peers[0].engine.grant(&a, &b, &grant(Role::Read)).unwrap();
@@ -99,7 +99,7 @@ fn rotation_out_of_order() {
 }
 
 // spec/crypto.md §4: a node boxed at the newest epoch only opens the earlier ones through the
-// history boxes the actor's `secrets.0` already holds (written by rotations that did not box it):
+// history boxes the thing's `secrets.0` already holds (written by rotations that did not box it):
 // the delta's box, then the chain of held history entries, without reading every box.
 #[test]
 fn history_chain_from_state() {
@@ -187,7 +187,7 @@ fn a_link_keys_keysets_are_its_seeds() {
 
 // spec/crypto.md §3, §4: a link key taken up (a link's L) opens every box reachable from it,
 // however deep the chain of holders (each box opens with the secrets of the holder below
-// it). Tids descend along the chain, so a bare sweep over actors in tid order opens one level per sweep.
+// it). Tids descend along the chain, so a bare sweep over things in tid order opens one level per sweep.
 #[test]
 fn link_key_opens_deep_holder_chain() {
     let mut lp = net(2, 0);

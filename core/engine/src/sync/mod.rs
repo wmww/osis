@@ -685,7 +685,7 @@ impl Engine {
     // Held parts and bodies
 
     /// Brings the facade values kept per entry (`Core::read_things` per unit;
-    /// `Core::wrap_blocks`, per actor and walk; each read
+    /// `Core::wrap_blocks`, per thing and walk; each read
     /// thing's certificates per piece and commit, `certified`; its thing lists per rotation,
     /// `listed`; `Core::sync_bodies` and `Core::held_fates`, per commit; `Core::read_facts`, per unit and commit) up to date with what moved since
     /// the last call: whether any entry moved. Each refreshes itself when asked, and a reader of an
@@ -1014,8 +1014,8 @@ impl Engine {
                 }
             }
         }
-        let actors: BTreeSet<Tid> = h.aspects.iter().filter(|a| matches!(a.ak.as_str(), "secrets.0" | "keys.0")).map(|a| a.tid).collect();
-        for a in actors {
+        let things: BTreeSet<Tid> = h.aspects.iter().filter(|a| matches!(a.ak.as_str(), "secrets.0" | "keys.0")).map(|a| a.tid).collect();
+        for a in things {
             let (si, ki) = (h.aspect_index(&a, "secrets.0"), h.aspect_index(&a, "keys.0"));
             let (w, k) = self.read(|tx| {
                 let w = match si {

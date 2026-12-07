@@ -50,13 +50,13 @@ impl Engine {
     /// commit or any op fails, nothing applies. `None` when no commit is written.
     pub fn write(&mut self, mut m: Mutation) -> Result<Option<Written>> {
         let node = self.core.tid();
-        let actor = m.actor.unwrap_or(node);
+        let acts_for = m.acts_for.unwrap_or(node);
         if m.confined {
-            self.check_confined(&m, &actor)?;
+            self.check_confined(&m, &acts_for)?;
         }
         if !m.unchecked {
             let ts = Ts::make(self.now(), 0).unwrap_or_default();
-            crate::engine::write::check_acts(&self.core, node, &|t| m.creates.get(t), &actor, ts)?;
+            crate::engine::write::check_acts(&self.core, node, &|t| m.creates.get(t), &acts_for, ts)?;
         }
         let mut eph_ops: Vec<(Tid, Ak, AspectMut)> = Vec::new();
         for ((tid, ak), a) in std::mem::take(&mut m.aspects) {
@@ -115,7 +115,7 @@ impl Engine {
             if let Some((t, k, _)) = eph_ops.iter().find(|(_, k, _)| !k.signal()) {
                 return Err(Error::Clash(format!("an ephemeral signal is a commit of its own, and this write also writes {t} {k}. Write them as separate commits")));
             }
-            return self.fire(signals, ts, actor).map(Some);
+            return self.fire(signals, ts, acts_for).map(Some);
         }
         // one memory commit (spec/sync-compaction.md §2; spec/crdt.md §2.1: plain writes under this open's
         // session, expiring ones under its second session, so an expired commit leaves no gap in
@@ -130,7 +130,7 @@ impl Engine {
             am.default_expiry = None;
             let target = by_expiry.entry(expires.is_some()).or_insert_with(|| {
                 let mut x = Mutation::new();
-                x.act_as(actor);
+                x.act_as(acts_for);
                 x.ts = Some(ts);
                 x
             });
@@ -188,7 +188,7 @@ fn part(m: &mut Mutation, of: impl Fn(&(Tid, Ak)) -> bool) -> Option<Mutation> {
         return None;
     }
     let mut l = Mutation::new();
-    l.actor = m.actor;
+    l.acts_for = m.acts_for;
     l.confined = m.confined;
     let picked: Vec<(Tid, Ak)> = m.aspects.keys().filter(|k| of(k)).cloned().collect();
     for k in picked {

@@ -84,7 +84,7 @@ pub const UNMAKINGS: &[u8] = b"um/";
 /// `ou/` + commit ID + part index (4 bytes, big endian) + the epoch's n (8 bytes, big endian)
 /// + nonce; the value a byte (1: the delta checked against its header) and the delta's hash.
 pub const OPENED_UNDER: &[u8] = b"ou/";
-/// The read floor up to which this node owed the state at a cut of an actor's content
+/// The read floor up to which this node owed the state at a cut of a thing's content
 /// (`rotation::floors::owe_state`): `cs/` + tid, the floor (le64).
 pub const CUT_SETTLED: &[u8] = b"cs/";
 /// The local schema of each app AK (`Core::schemas`): `d/` + AK, the schema's canonical form.

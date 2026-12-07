@@ -560,7 +560,7 @@ fn lowered_to_sync_the_head_keeps_its_write_keys() {
 }
 
 // spec/sync-set.md §2 Cost: taking up an opener (a link key, as a bearer does) and making a
-// link cost what the new opener can open, never the node closure or every held actor: counted
+// link cost what the new opener can open, never the node closure or every held thing: counted
 // (`closure:` and `reopen:`) with n and 10n independent things held.
 #[test]
 fn a_take_up_costs_what_the_opener_opens() {

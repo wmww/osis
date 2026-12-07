@@ -360,17 +360,17 @@ impl Engine {
         }
     }
 
-    /// The destroyed actors held here on an authority path into unit `g`'s scope (spec/history.md
+    /// The destroyed things held here on an authority path into unit `g`'s scope (spec/history.md
     /// §11 Destruction): named mint admin or holder on a live thing of it, or on such a
-    /// destroyed actor. A walk of the destroyed things held (`Indexes::destroyed`), never of every
+    /// destroyed thing. A walk of the destroyed things held (`Indexes::destroyed`), never of every
     /// holder.
     pub fn destroyed_upstream(&self, ev: &Ev, g: &Unit) -> BTreeSet<Tid> {
         let held = &self.core.ix.held;
         let unit = ev.unit_of(g);
         let destroyed: Vec<Tid> = self.core.ix.destroyed.iter().copied().collect();
-        osis_base::costs::count("destroyed upstream: actors examined", destroyed.len() as u64);
+        osis_base::costs::count("destroyed upstream: things examined", destroyed.len() as u64);
         let mut out = BTreeSet::new();
-        // to a fixpoint: a destroyed actor counts once it is named on a live closure thing or on one counted
+        // to a fixpoint: a destroyed thing counts once it is named on a live closure thing or on one counted
         loop {
             let more: Vec<Tid> = destroyed.iter().filter(|e| !out.contains(*e) && held.named_on(e).any(|x| x != *e && (unit.is_some_and(|u| u.contains(x)) && !self.core.destroyed(x) || out.contains(x)))).copied().collect();
             if more.is_empty() {

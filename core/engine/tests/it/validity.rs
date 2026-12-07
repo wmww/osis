@@ -438,7 +438,7 @@ fn commit_form_order() {
 }
 
 // spec/wire.md §4, spec/permissions.md §4: every write is attributable and verifiable. A node cannot
-// sign a write claiming an actor whose write secret it does not hold.
+// sign a write claiming a thing whose write secret it does not hold.
 #[test]
 fn foreign_actor_claim_refused() {
     let mut lp = net(3, 0);
@@ -450,13 +450,13 @@ fn foreign_actor_claim_refused() {
     let mut m = Mutation::new();
     m.set(t, &REG, &s("forged")).unwrap();
     m.act_as(c);
-    assert!(lp.peers[1].engine.commit(m).is_err(), "a write claiming an actor the node does not act for was signed");
+    assert!(lp.peers[1].engine.commit(m).is_err(), "a write claiming a thing the node does not act for was signed");
 }
 
-/// Bob's (peer 1) key signs a commit-form commit setting `d`'s register to `v`, naming `actor`
-/// as the actor it acts for, past the writer's rules.
-fn forge_acting(lp: &mut LocalPeer, d: Tid, actor: Tid, v: &str) -> Vec<u8> {
-    let path = if actor == lp.peers[1].engine.tid() { osis_commit::Path::default() } else { osis_commit::Path::through(actor) };
+/// Bob's (peer 1) key signs a commit-form commit setting `d`'s register to `v`, naming `acts_for`
+/// as the thing it acts for, past the writer's rules.
+fn forge_acting(lp: &mut LocalPeer, d: Tid, acts_for: Tid, v: &str) -> Vec<u8> {
+    let path = if acts_for == lp.peers[1].engine.tid() { osis_commit::Path::default() } else { osis_commit::Path::through(acts_for) };
     forge_by(lp, 1, d, &ak("t:reg.0"), &s(v), 1, osis_commit::Kind::Content, path)
 }
 
@@ -471,7 +471,7 @@ fn a_write_stated_through_an_ungranted_actor_pends() {
     let forged = forge_acting(&mut lp, d, c, "as carol");
     let r = lp.peers[0].receive(&forged, Vec::new()).unwrap();
     assert!(matches!(r, Ingested::Pending(_, osis_engine::Reason::MissingChain(x)) if x == b), "{r:?}");
-    assert_eq!(lp.peers[0].engine.get(&d, &ak("t:reg.0")).unwrap(), Some(s("new")), "a write acting for an actor its author cannot act for applied");
+    assert_eq!(lp.peers[0].engine.get(&d, &ak("t:reg.0")).unwrap(), Some(s("new")), "a write acting for an acts_for its author cannot act for applied");
     lp.advance(1_000);
     let own = forge_acting(&mut lp, d, b, "as bob");
     lp.peers[0].receive(&own, Vec::new()).unwrap();
@@ -1078,7 +1078,7 @@ fn grant_change_is_remove_and_put() {
     assert_eq!((e.role, e.until), (Role::Admin, until));
 }
 
-/// Account actors for `lp`'s peers, known to all.
+/// Accounts for `lp`'s peers, known to all.
 fn accounts(lp: &mut LocalPeer) -> Vec<Tid> {
     let ps = (0..lp.peers.len()).map(|i| lp.peers[i].engine.tid()).collect();
     lp.sync_all().unwrap();
@@ -3664,7 +3664,7 @@ fn paths_stated(c: &osis_commit::CommitBlob) -> Vec<(Tid, Vec<Tid>)> {
 }
 
 // A write is never refused or split for its paths (notes/path-form.md), spec/wire.md §4 `Split`: a write of things
-// its signer reaches through different actors is one commit, never refused or split: Bob writes D
+// its signer reaches through different holders is one commit, never refused or split: Bob writes D
 // through H and P directly, and the commit states each thing's own path, sealed. Alice reads both;
 // Carol, who opens P's section alone, reads P as Alice does; every node's index is its store's.
 #[test]

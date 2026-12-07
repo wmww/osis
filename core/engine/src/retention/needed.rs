@@ -37,8 +37,8 @@
 //! (`Engine::released`). Either way at the end of a transaction (`Engine::run`, in turn with
 //! destructions, on the node closure settled). The judgement walks the needs up from the thing
 //! (`search`) and stops at the first rooted one, so it costs O(1) while the thing is needed and
-//! the unrooted things reached when it is not, which go together: needs may form cycles (holder
-//! actors granted on each other).
+//! the unrooted things reached when it is not, which go together: needs may form cycles (holders
+//! granted on each other).
 
 use crate::engine::{Core, Engine, Tx};
 use crate::error::Result;

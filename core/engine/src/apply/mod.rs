@@ -63,7 +63,7 @@ pub enum Reason {
     /// Unjudgeable: the record of the author or of a thing on a record chain is missing, or nothing
     /// leads from the author to the thing.
     MissingChain(Tid),
-    /// Unjudgeable: the record of a thing whose part it holds, or of the actor, is unknown.
+    /// Unjudgeable: the record of a thing whose part it holds, or of its purge author, is unknown.
     UnknownCreated(Tid),
     /// Unjudgeable: a content part on a thing the node does not hold whole (outside the node
     /// closure, spec/commits.md §4 Outside the node closure), until it enters.
@@ -2504,11 +2504,11 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
     } else {
         tx.core.stale_all = true;
         // the held keysets as the stored verdicts give them, which the re-judge reads (heads)
-        let actors: BTreeSet<Tid> = tx.core.ix.commits.values().flat_map(|m| m.view.aspects.iter().filter(|a| matches!(a.ak.as_str(), "keys.0" | "secrets.0")).map(|a| a.tid)).collect();
-        keys::rebuild_keysets(tx, &actors)?;
+        let things: BTreeSet<Tid> = tx.core.ix.commits.values().flat_map(|m| m.view.aspects.iter().filter(|a| matches!(a.ak.as_str(), "keys.0" | "secrets.0")).map(|a| a.tid)).collect();
+        keys::rebuild_keysets(tx, &things)?;
         validity::rejudge_all(tx, false, &mut BTreeSet::new())?;
         // the held keysets and boxes from the valid `keys.0` and `secrets.0` parts, now judged
-        keys::rebuild_keysets(tx, &actors)?;
+        keys::rebuild_keysets(tx, &things)?;
         // the `secrets.0` states read again under the roles the re-judge settled, by the open's
         // sweep (what the live node reads them by): before it, a removal whose delete keys were
         // not yet judged removes nobody, and its boxes would give back what the node dropped on
