@@ -55,7 +55,7 @@ fn main() {
 }
 
 /// Replays with `per_commit` edits per commit (counter continues across commits as a session's dot does).
-/// A commit carries its net effect (spec §4.5): elements inserted and deleted within one commit are omitted, and
+/// A commit carries its net effect (spec/crdt.md §4.5): elements inserted and deleted within one commit are omitted, and
 /// all deletions of one commit share one flag write (one stamp).
 fn replay(edits: &str, per_commit: usize) -> (Frag, usize) {
     let src = Source::session(1, 0);
@@ -123,7 +123,7 @@ fn replay(edits: &str, per_commit: usize) -> (Frag, usize) {
     (f, n)
 }
 
-/// Spec §4.5: an element created and removed in the commit is omitted once nothing anchors at it,
+/// spec/crdt.md §4.5: an element created and removed in the commit is omitted once nothing anchors at it,
 /// repeatedly (no moves in the trace, so creation anchors are all).
 fn omit(pending: &mut Vec<Dot>, elems: &mut BTreeMap<Dot, SeqElem>, children: &BTreeMap<Dot, Vec<Dot>>) {
     loop {

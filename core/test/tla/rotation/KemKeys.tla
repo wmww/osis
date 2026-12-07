@@ -1,8 +1,8 @@
 ------------------------------- MODULE KemKeys -------------------------------
-(* KEM keys published only where something may seal to them (spec/crypto.md *)
-(* §3 Published KEM keys), Seal's candidates (§4 Holders, Seal) and   *)
-(* the granter's check (spec/permissions.md §2 Granting to a thing). Holder *)
-(* actor M of thing A, read role, M's keysets a line (no forks). m, an admin *)
+(* KEM keys published only where something may seal to them            *)
+(* (spec/crypto.md §3 Published KEM keys), Seal's candidates (§4 Holders, *)
+(* Seal) and the granter's check (spec/permissions.md §2 Granting to a  *)
+(* thing). Holder actor M of thing A, read role, M's keysets a line (no forks). m, an admin *)
 (* of M, rotates M; it learns M's grant on A only from a stub of A it holds *)
 (* (Learn: fair where Told, else it may never). g, a writer of A that may   *)
 (* not rotate M, grants M read on A and seals M at each rotation or re-seal *)

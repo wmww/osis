@@ -46,8 +46,8 @@ impl StepKeys {
 }
 
 /// What a node reading S at head `step` holds, the secrets of `older` steps too: it shows and
-/// tests the read proof and the sync proof of each, read proofs first, newest first (spec/
-/// sync-opens.md §4 Admissible).
+/// tests the read proof and the sync proof of each, read proofs first, newest first (spec/sync-opens.md
+/// §4 Admissible).
 pub fn reader(step: &StepKeys, older: &[StepKeys]) -> Creds {
     let mut c = Creds { holding: Some(Holding::Read), read_head: vec![step.read], ..Creds::default() };
     for st in std::iter::once(step).chain(older) {

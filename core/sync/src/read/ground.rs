@@ -232,7 +232,7 @@ pub trait Ground {
     fn ts(&mut self, c: &CommitId) -> Option<Ts>;
     /// Logs `c`'s body under S in the own store; its blob, or `None` when it cannot be logged here.
     /// Not `fresh`: a held blob of it not tombstoned under S, verbatim under a wrap for S, else a
-    /// fresh encryption. `fresh` (logged again once, §4): always a fresh encryption. A fresh
+    /// fresh encryption. `fresh` (logged again once, spec/sync-judgement.md §4): always a fresh encryption. A fresh
     /// encryption is `Engine::seal_body`'s alone, given every held blob of the commit
     /// (spec/crypto.md §5 Passing on: refused while it may not be made).
     /// `skip`: entries it replaces, never logged verbatim.

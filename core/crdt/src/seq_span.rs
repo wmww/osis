@@ -2,7 +2,7 @@
 //! uniform: no position write but the creation, one deleted write or element reset, either no
 //! creation or creations (element `i` created at `dot + i` at its own `ts`, never below the one
 //! before, anchored anywhere, by default at element `i - 1`: `SeqElem::each`) on one side of
-//! its flag write (text: the flag wins for all or none, §5.7, `seq::flag_cut`), and no content.
+//! its flag write (text: the flag wins for all or none, spec/crdt.md §5.7, `seq::flag_cut`), and no content.
 //! Dead records (deleted, expired, purged) so cost a `ts` and an anchor each at most, about
 //! what the wire holds. Decoding (a page's records among themselves) and `Fragment::compact` make maximal
 //! ranges (`coalesce`); join, prune and linearization split a range only where a write lands or

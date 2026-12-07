@@ -216,7 +216,7 @@ pub fn snapshot_bytes(f: &Fragment) -> Vec<u8> {
     crate::encode_snapshot(&snapshot(f), &snap_cx(), None).unwrap()
 }
 
-/// `f` through a snapshot: deleted chars dropped, uniform stretches as range records (§3.3).
+/// `f` through a snapshot: deleted chars dropped, uniform stretches as range records (spec/crdt.md §3.3).
 pub fn via_snapshot(f: &Fragment) -> Fragment {
     crate::decode_snapshot(&snapshot_bytes(f), &snap_cx(), &mut crate::stamp::Interner::new(), None).unwrap().fragment
 }
@@ -311,7 +311,7 @@ pub fn frag(f: &m::Frag) -> Fragment {
 }
 
 /// Every cached sequence placement inside `f` equals a whole pass (`seq_lin`), and the early-exit
-/// presence check agrees with `written` (§4.3); sequences of more than 10^4 records are skipped
+/// presence check agrees with `written` (spec/crdt.md §4.3); sequences of more than 10^4 records are skipped
 /// (timing tests).
 pub fn check_lin(f: &Fragment) {
     let all = |it: &mut dyn Iterator<Item = &Fragment>| it.for_each(check_lin);
@@ -332,7 +332,7 @@ pub fn check_lin(f: &Fragment) {
         Fragment::Map(x) => all(&mut x.entries.values().filter_map(|e| e.frag.as_deref())),
         Fragment::Set(Set { elems, .. }) | Fragment::Bag(Bag { elems, .. }) => all(&mut elems.values().filter_map(|e| e.frag.as_deref())),
         Fragment::Slots(x) => {
-            // a lone slot is chosen without a scan (§7 Read): it beats the register
+            // a lone slot is chosen without a scan (spec/crdt.md §7 Read): it beats the register
             if let (Some(r), [m]) = (&x.reg, x.slots.values().collect::<Vec<_>>().as_slice())
                 && !big(m)
             {
@@ -350,7 +350,7 @@ pub fn ostate(f: &Option<m::Frag>) -> Fragment {
 
 /// The kitchen-sink type without sequences: every encoding crdt-core implements, nested.
 pub fn sink_no_seq() -> Ty {
-    // a set of structs: elements are registers holding the whole value (§3.2)
+    // a set of structs: elements are registers holding the whole value (spec/crdt.md §3.2)
     let pair = Ty::Struct([(1, Ty::Register), (2, Ty::Register)].into_iter().collect());
     let inner = Ty::Struct([(1, Ty::Register), (2, Ty::Set(Box::new(pair)))].into_iter().collect());
     let cases = [(0, None), (1, Some(Ty::Register)), (2, Some(inner.clone()))].into_iter().collect();
@@ -401,7 +401,7 @@ pub fn history_twins(r: &mut Rng, types: &[Ty], sources: Vec<crdt_model::stamp::
 }
 
 /// `history` as honest nodes of a non-role-class aspect write it: a clock past every commit seen
-/// (a removal is newer than what it removes), keyless removals (§5.6).
+/// (a removal is newer than what it removes), keyless removals (spec/crdt.md §5.6).
 pub fn history_honest(r: &mut Rng, types: &[Ty], n: usize, rounds: usize) -> Vec<MCommit> {
     let sources = (0..n).map(|i| crdt_model::stamp::Source::session(i as u8 + 1, 0)).collect();
     crdt_model::r#gen::history(r, types, sources, rounds, false, true, false)
@@ -609,7 +609,7 @@ pub fn check_bound(bytes: &[u8], f: &Fragment) {
     assert!(f.approx_bytes() <= bound, "{} > bound {bound}", f.approx_bytes());
 }
 
-/// A hand-built snapshot's `Facts` (§8): the narrowest, one per entry of `commits` (a
+/// A hand-built snapshot's `Facts` (spec/crdt.md §8): the narrowest, one per entry of `commits` (a
 /// `Commits` table value).
 pub fn narrowest_facts(commits: &Value) -> Value {
     let n = if let Value::List(entries) = commits { entries.len() } else { 0 };

@@ -1,4 +1,4 @@
-//! Wire encoding of fragments (spec §3): canonical CBOR items. A delta is self-contained:
+//! Wire encoding of fragments (spec/crdt.md §3): canonical CBOR items. A delta is self-contained:
 //! `[nonce, Sources, Commits, Fragment]`, a snapshot adds `Frontiers`.
 use crate::cbor::{self, Error, Item};
 use crate::stamp::{Dot, Source, Stamp, Ts};
@@ -824,7 +824,7 @@ fn dec_elems(it: &Item, cx: &Ctx, set: bool) -> Result<BTreeMap<Dot, Elem>, Erro
             _ => None,
         };
         let frag = dec_opt_frag(&a[2], cx)?;
-        // a set or bag element's value is one register (spec §3.2), written only by the element's creation, so by
+        // a set or bag element's value is one register (spec/crdt.md §3.2), written only by the element's creation, so by
         // its dot's source (§3.3 rule 7)
         match frag.as_deref() {
             None | Some(Frag::Register { write: None, .. }) => {}

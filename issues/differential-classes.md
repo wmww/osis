@@ -12,7 +12,7 @@ Seen with the oracle on the current design (every thing under its own address); 
 | Class | Seeds failing |
 |---|---|
 | Store entries under a thing the node does not hold | full size 66 (oracle, guessed) |
-| A caught-up reader lacks a must-hold body at quiet | full size 13 (opens §6) |
+| A caught-up reader lacks a must-hold body at quiet | full size 13 (spec/sync-opens.md §6) |
 | A storm past the delivery cap | full size 52 |
 | Writes gone alike under a cover that turned invalid | none listed (a shrunk script from an older build) |
 | A paired node holding no role on its account | small size, `OSIS_SYNC_START=11232036507` |
@@ -25,7 +25,7 @@ The stub routes of the oracle (reached things, holder stubs, the public through 
 Seed 66, shrunk (fails on seed 0's world): `[New(1), New(3), Run, Give(0, 1, Holder::Node(2), Syncs), New(3), Give(3, 1, Holder::Public, Syncs), Pair(3), New(0), Rotate(0, 3), Run, Give(4, 3, Holder::Node(2), Syncs), Strong(2, None, 1), Give(3, 1, Holder::Thing(3), Syncs), Strong(2, None, 3)]` (`holds_on(0, 3, 4, ..)`, small size): "node 2 keeps 25 store entries under thing 3's unit, which it does not hold" (harness/history.rs:1361). Not an opens matter: node 2 holds thing 3 kept unread by its account's sync grant (given by node 4, of thing 3's admin account) and its strong, and the model's own `grants` and `strongs` list both ((3,7) Sync, strong (3,7)), yet its closure gives account 3 no record of model thing 7 ("not held"). Guessed: an oracle gap (held-model `closure` dropping a grant it lists, perhaps around the earlier `Rotate(0, 3)`), not checked.
 
 ## A storm past the delivery cap
-Seed 52: node 3 steps most, one connection still taking a 5.8 MB transfer at the cap. The shrink makes no progress (each candidate runs to the cap). Not diagnosed (held while opens §6 is redesigned).
+Seed 52: node 3 steps most, one connection still taking a 5.8 MB transfer at the cap. The shrink makes no progress (each candidate runs to the cap). Not diagnosed (held while spec/sync-opens.md §6 is redesigned).
 
 ## Lost messages
 A grep over every message sent once (pushes and requests in osis-sync) for state counted done on send, as a Wants or Found was before its answer counted: none found. The opens' pushes (Units, HeadMoved) are statements acknowledged by their answers and stated again at the next take past what was acknowledged (spec/sync-opens.md §3 Statements); stream positions move on the peer's Applied, so a Stream lost with its connection is served again; stranded reports and deposits count on their answers; a refusal mark lifted on serving is lifted by the event being served again, as spec/sync-streams.md §4 Refused says.

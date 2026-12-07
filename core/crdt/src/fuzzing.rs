@@ -39,7 +39,7 @@ fn session(n: u8) -> Source {
 }
 
 /// The context frame `frame` of an input decodes under: writer `source % 4` at a rising time,
-/// with counters of its own (a writer never reuses a dot, §2.3).
+/// with counters of its own (a writer never reuses a dot, spec/crdt.md §2.3).
 pub fn seq_follow_cx(source: u8, frame: u64) -> DeltaCtx {
     let ts = Ts::from_u64((1_700_000_000_000 + frame) << 16).unwrap_or_default();
     let lo = 1 + frame * (1 << 16);

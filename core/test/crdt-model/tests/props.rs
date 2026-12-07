@@ -1,4 +1,4 @@
-//! Property tests of spec/crdt.md (list: notes/crdt.md, Reference model) against the reference model.
+//! Property tests of spec/crdt.md §1-§9 (list: notes/crdt.md, Reference model) against the reference model.
 use crdt_model::death;
 use crdt_model::gen::{kitchen_sink, random_op, random_value, Rng};
 use crdt_model::ops::{self, Ty, Writer};
@@ -1091,7 +1091,7 @@ fn decoder_rejects_writer_rule_violations() {
     assert!(decode_delta(&bytes, &mut Ctx::writer(b.ts, b.source.clone(), b.lo, b.hi())).is_err());
 }
 
-/// spec §2.2, §7: an embedded character sorts right after the register write it embeds, so a reset
+/// spec/crdt.md §2.2, §7: an embedded character sorts right after the register write it embeds, so a reset
 /// above the write removes its characters too, in any delivery order.
 #[test]
 fn embedded_chars_order_right_after_their_write() {
@@ -1122,7 +1122,7 @@ fn embedded_chars_order_right_after_their_write() {
     assert_eq!(a, c);
 }
 
-/// spec §5.7: a text element's char is one register over its creation and flag writes, so a delete
+/// spec/crdt.md §5.7: a text element's char is one register over its creation and flag writes, so a delete
 /// stamped below the creation (forged) loses to it: a node that joined the bodies and one booted
 /// from a snapshot taken before a reset between them read alike. A delete above the creation
 /// (honest) hides it as before.
@@ -1154,7 +1154,7 @@ fn text_flag_below_creation_loses() {
     check(st(5, 1), st(5, 1), st(3, 8), "");
 }
 
-/// spec §3.3 rule 3, rule 7, §7 Canonical form: the decoder rejects a register reset below the
+/// spec/crdt.md §3.3 rule 3, rule 7, §7 Canonical form: the decoder rejects a register reset below the
 /// root, runs that are not maximal, and `Slots` slots that are empty or add nothing to the
 /// register's embedding; the canonical forms decode.
 #[test]
@@ -1198,7 +1198,7 @@ fn decoder_rejects_rule_7_strict() {
     assert!(dec(&snap(&joined)).is_ok());
 }
 
-/// spec §3.2 (set elements), §5.5: a set element of a struct type is one register holding the
+/// spec/crdt.md §3.2 (set elements), §5.5: a set element of a struct type is one register holding the
 /// whole value; the decoder rejects a set or bag element whose fragment is not a register.
 #[test]
 fn set_element_is_a_register() {

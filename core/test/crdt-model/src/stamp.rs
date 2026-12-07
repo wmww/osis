@@ -1,12 +1,12 @@
-//! Sources, dots, timestamps, stamps (spec §2).
+//! Sources, dots, timestamps, stamps (spec/crdt.md §2).
 use std::cmp::Ordering;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Source {
-    /// A node's session: tid then 16-byte nonce (spec §2.1).
+    /// A node's session: tid then 16-byte nonce (spec/crdt.md §2.1).
     Session([u8; 31]),
     Commit([u8; 32]),
-    /// Synthetic source produced by lattice embeddings (spec §7); belongs to the author of the dot.
+    /// Synthetic source produced by lattice embeddings (spec/crdt.md §7); belongs to the author of the dot.
     Derived(Box<Dot>),
 }
 
@@ -34,7 +34,7 @@ impl Source {
     }
 }
 
-/// Order of sources that are not `Derived`: `Session` < `Commit`, then bytes (spec §2.2).
+/// Order of sources that are not `Derived`: `Session` < `Commit`, then bytes (spec/crdt.md §2.2).
 pub fn base_cmp(a: &Source, b: &Source) -> Ordering {
     match (a, b) {
         (Source::Session(x), Source::Session(y)) => x.cmp(y),
@@ -43,7 +43,7 @@ pub fn base_cmp(a: &Source, b: &Source) -> Ordering {
     }
 }
 
-/// Dot order (spec §2.2) over an order of non-`Derived` sources: `(Derived(d), i)` orders as the sequence
+/// Dot order (spec/crdt.md §2.2) over an order of non-`Derived` sources: `(Derived(d), i)` orders as the sequence
 /// `(d.source, d.ctr, i)`, any other dot as `(source, ctr)`: an embedded write sorts right after the write it embeds.
 pub fn dot_cmp(a: &Dot, b: &Dot, base: &dyn Fn(&Source, &Source) -> Ordering) -> Ordering {
     let split = |d: &Dot| -> (Dot, Option<u64>) {
@@ -91,7 +91,7 @@ impl PartialOrd for Dot {
     }
 }
 
-/// `wall_ms * 2^16 + logical` (spec §2.2).
+/// `wall_ms * 2^16 + logical` (spec/crdt.md §2.2).
 pub type Ts = u64;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -114,7 +114,7 @@ pub fn max_opt(a: Option<Stamp>, b: Option<Stamp>) -> Option<Stamp> {
     }
 }
 
-/// A write with stamp `s` survives an effective reset `e` iff `s >= e` (spec §4.2).
+/// A write with stamp `s` survives an effective reset `e` iff `s >= e` (spec/crdt.md §4.2).
 pub fn survives(s: &Stamp, e: Option<&Stamp>) -> bool {
     match e {
         None => true,

@@ -1,4 +1,4 @@
-//! Lattice embeddings (spec §7).
+//! Lattice embeddings (spec/crdt.md §7).
 use crate::stamp::{max_opt, Dot, Source, Stamp};
 use crate::state::{Anchor, BagKind, Composite, Content, Elem, Frag, SeqElem};
 use crate::value::Value;

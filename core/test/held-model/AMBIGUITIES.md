@@ -35,7 +35,7 @@ Each entry: the spec text, the problem, the model's choice (and where in the cod
    **Resolved** (a) The stripped body stays held as its leftover: its value-less copies only hide, and the valued copy wins wherever one joins (spec/crdt.md §4.7 Gone writes), so a fall never takes a cover's other writes (`purge::rejudge_purges`; spec/permissions.md §6). `Part::stripped` records whose values `act` stripped.
 
 24. **A purged or expired delta's own body.** spec/commits.md §5 Purge said a node "drops ... the named deltas" and "holds every body carrying their values as its leftover", leaving open whether the named delta's own body is dropped or held as its leftover. Choice: `Fate::Leftover(Purged | Expired)`.
-   **Resolved** (a) spec/crdt.md §4.7 (the body goes, "the node holds the body's leftover instead") and commits §6 already said leftover for expiry; commits §5 Purge now names the delta's own body too. The engine holds it as its leftover (`Hold::Leftover`); the adapter (osis-node `tests/it/held.rs`) had read every leftover as dropped (`body_not_dropped`) and accepted either.
+   **Resolved** (a) spec/crdt.md §4.7 (the body goes, "the node holds the body's leftover instead") and spec/commits.md §6 already said leftover for expiry; spec/commits.md §5 Purge now names the delta's own body too. The engine holds it as its leftover (`Hold::Leftover`); the adapter (osis-node `tests/it/held.rs`) had read every leftover as dropped (`body_not_dropped`) and accepted either.
 
 ## Undo, roles beyond one edge, waits
 

@@ -9,7 +9,7 @@ pub enum Error {
     Cbor(DecodeError),
     /// Violates the delta grammar or a rule of spec/crdt.md §2.3, §3.3. BadInput.
     Malformed(&'static str),
-    /// An encoding ID this build does not know (§3.1). Parked.
+    /// An encoding ID this build does not know (spec/crdt.md §3.1). Parked.
     UnknownEncoding(u64),
     /// An op or value that does not fit the state or view it was applied to (caller error). Local.
     Mismatch(&'static str),

@@ -162,7 +162,7 @@ impl osis_crdt::PageSink for Counting {
     }
 }
 
-/// Bytes of the state as a foreign node's snapshot (§8), pages included.
+/// Bytes of the state as a foreign node's snapshot (spec/crdt.md §8), pages included.
 pub fn snapshot_len(state: &Fragment) -> usize {
     let cx = DeltaCtx { ts: Ts::from_u64(u64::MAX >> 2).unwrap_or_default(), own: Source::session(osis_crdt::Session { node: Tid::from_bytes([9; 15]), nonce: [0; osis_crdt::SESSION_NONCE_LEN] }), range: osis_crdt::CounterRange::EMPTY, kind: DeltaKind::Snapshot };
     let mut pages = Counting(osis_crdt::MemoryPages::new(), 0);

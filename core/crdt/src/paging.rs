@@ -1,7 +1,7 @@
 //! Local paging hooks (notes/local-store.md, Units): a node keeps a large collection (map, set,
 //! bag, list, text) at the root or in a field of a root struct as pages of consecutive elements
 //! by dot, and rewrites only the pages a join touched. Element records are independent per dot
-//! and struct fields per field (§4.1), so the join of the pages is the state.
+//! and struct fields per field (spec/crdt.md §4.1), so the join of the pages is the state.
 
 use crate::fragment::{Bag, Eid, Fragment, Map, Meta, Set, Struct};
 use crate::seq::Seq;

@@ -321,8 +321,8 @@ impl crate::Osis {
         Ok(self.engine(|e| e.publish_dial_on(things))?)
     }
 
-    /// Publishes where this node is dialed after it listened under `key` at `addrs` (spec/sync-
-    /// transport.md §3, §5 Key change; spec/sync-set.md §1): its entry, listing each `peer://`
+    /// Publishes where this node is dialed after it listened under `key` at `addrs` (spec/sync-transport.md
+    /// §3, §5 Key change; spec/sync-set.md §1): its entry, listing each `peer://`
     /// listener's global addresses (an unspecified one standing for `routes`) and relays, in the
     /// dial lists of the things its node root's `dial_on^.0` names. A failed write is
     /// published again at the next listen.

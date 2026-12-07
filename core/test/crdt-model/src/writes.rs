@@ -1,4 +1,4 @@
-//! A fragment as the set of its writes (spec §4.1, §4.8): each write alone, as a fragment holding it and nothing else,
+//! A fragment as the set of its writes (spec/crdt.md §4.1, §4.8): each write alone, as a fragment holding it and nothing else,
 //! named by its place and stamp. Copies of one write share a name; joining every write of a fragment gives it back.
 use crate::stamp::{Dot, Stamp};
 use crate::state::{join_any, Composite, Content, Elem, Entry, Frag, SeqElem};

@@ -42,7 +42,7 @@ pub struct PlaceBlock {
 }
 
 /// Everything of a placement but its rows and dot-map entries: the block size, the dot map's
-/// entry count, the anchors naming no element, the nodes on broken cycles (§6.2), the blocks in
+/// entry count, the anchors naming no element, the nodes on broken cycles (spec/crdt.md §6.2), the blocks in
 /// order, the first dots of the dot map's chunks after the first, and a stamp at or above every
 /// position write's (`None`: unknown; a write stamped above it skips its anchor's children's
 /// records).
@@ -91,7 +91,7 @@ impl PlaceMisses {
     }
 }
 
-/// A sequence's placement (§6), shared by copies.
+/// A sequence's placement (spec/crdt.md §6), shared by copies.
 #[derive(Clone, Debug)]
 pub struct SeqPlace(pub(crate) Arc<Lin>);
 

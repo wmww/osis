@@ -78,7 +78,7 @@ fn rec_v(v: &mut dyn Visit, r: Rec<'_>, reset: &Option<Stamp>, content: Option<&
 pub(crate) fn walk(v: &mut dyn Visit, f: &Fragment) -> bool {
     match f {
         Fragment::Register(r) => reg_v(v, r),
-        // a value removal's stamp with its record's reset (§5.5)
+        // a value removal's stamp with its record's reset (spec/crdt.md §5.5)
         Fragment::Bag(Bag { meta: m, elems: e, .. }) | Fragment::Set(Set { meta: m, elems: e, .. }) => meta_v(v, m) || e.iter().any(|(d, x)| rec_v(v, Rec::Elem(d, x), &x.reset, x.frag.as_deref()) || x.gone.as_ref().is_some_and(|g| v.stamp(&g.stamp))),
         Fragment::Struct(Struct { meta: m, fields }) => meta_v(v, m) || fields.values().any(|f| walk(v, f)),
         Fragment::Enum(Enum { meta: m, case, payloads }) => meta_v(v, m) || case.as_ref().is_some_and(|c| v.stamp(&c.stamp)) || payloads.values().any(|f| walk(v, f)),
@@ -110,7 +110,7 @@ impl Visit for Writes {
         match r {
             _ if self.1 && r.tomb() => {}
             Rec::Elem(d, x) => {
-                // the value register is written only by the element's creation (§5.5)
+                // the value register is written only by the element's creation (spec/crdt.md §5.5)
                 let ts = match x.frag.as_deref() {
                     Some(Fragment::Register(r)) => r.write.as_ref().filter(|w| w.stamp.dot.src == d.src).map(|w| w.stamp.ts),
                     _ => x.gone.as_ref().filter(|g| g.stamp.dot.src == d.src).map(|g| g.stamp.ts),

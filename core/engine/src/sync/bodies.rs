@@ -1125,8 +1125,8 @@ impl Engine {
         (all.into_iter().map(|(_, sec)| sec).collect(), unopened)
     }
 
-    /// Certificate body `meta` of commit `c` under a unit of thing `t`, sealed (spec/sync-
-    /// judgement.md §1 Certificate blobs): its parts in one section under the blob key (none: a
+    /// Certificate body `meta` of commit `c` under a unit of thing `t`, sealed (spec/sync-judgement.md
+    /// §1 Certificate blobs): its parts in one section under the blob key (none: a
     /// header-only copy), wrapped as a certificate blob is (`cert_wrap_secret`, spec/crypto.md §5).
     fn seal_certificate(&mut self, t: &Tid, c: &CommitId, meta: &BodyMeta, rng: &mut dyn NodeRng) -> Result<Option<(crate::per_unit::Sealed, Wrap)>> {
         let Some(m) = self.core.ix.commits.get(c).cloned() else { return Ok(None) };

@@ -381,8 +381,8 @@ pub struct Rules {
     /// needing write whose chain holds the delta's purge author; every selector (`Names`) read.
     /// False (`fixed`): the `author` class alone, by author alone, purge-by unread.
     pub purge_classes: bool,
-    /// A request reaches the writes a valid cover shows of a commit the node does not hold (spec/
-    /// commits.md §5 Purge, Without the header: judged by the facts the cover states, here the
+    /// A request reaches the writes a valid cover shows of a commit the node does not hold (spec/commits.md
+    /// §5 Purge, Without the header: judged by the facts the cover states, here the
     /// commit's own). False (`fixed`): held deltas alone.
     pub purge_copies: bool,
     /// OPEN-proposed: an addendum vouches for a purge request as for content, by a writer holding
@@ -1839,7 +1839,7 @@ fn right_of(w: &World, rules: &Rules, v: &View, p: &Pass, valid: &Set, q: Id) ->
 }
 
 /// Whether request `q` holds role `r` on its thing (spec/permissions.md §6: exactly when a
-/// delta of it needing `r`, along its path, at its key would be valid, spec §5.2): it stands
+/// delta of it needing `r`, along its path, at its key would be valid, §5.2): it stands
 /// against each cut of its path below `r` (`stands`), a cut answered by its list or by a valid
 /// addendum by a holder of `r` against it (`purge_addenda`), or the path is re-granted for `r`.
 /// Under `purge_at_key` the first clause's role alone.

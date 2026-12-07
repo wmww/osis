@@ -1,4 +1,4 @@
-//! Local operations resolved against local state, producing deltas (spec §4.5, §5).
+//! Local operations resolved against local state, producing deltas (spec/crdt.md §4.5, §5).
 use crate::seq::linearize;
 use crate::stamp::{Dot, Source, Stamp, Ts};
 use crate::state::{live_records, Anchor, BagKind, Composite, Content, Eid, Elem, Entry, Frag, SeqElem};
@@ -37,7 +37,7 @@ impl Ty {
     }
 }
 
-/// One writer's counter allocator for one aspect within one commit (spec §2.3): commit-level writes (register
+/// One writer's counter allocator for one aspect within one commit (spec/crdt.md §2.3): commit-level writes (register
 /// values, resets, flags, case, presence, element resets) share the stamp `(ts, source, lo)`; creations and
 /// position writes consume `lo, lo+1, ...` in op order. The range is `[lo, max(lo+1, next))`.
 #[derive(Clone, Debug)]
@@ -46,7 +46,7 @@ pub struct Writer {
     pub ts: Ts,
     pub lo: u64,
     pub next: u64,
-    /// Map removals carry the removed record's key (role-class aspects, spec §5.6); else a removal
+    /// Map removals carry the removed record's key (role-class aspects, spec/crdt.md §5.6); else a removal
     /// is the dot's key-erased record.
     pub keyed: bool,
 }
@@ -55,7 +55,7 @@ impl Writer {
     pub fn new(source: Source, ts: Ts, lo: u64) -> Writer {
         Writer { source, ts, lo, next: lo, keyed: false }
     }
-    /// The record a removal of entry record `id` writes (spec §5.6).
+    /// The record a removal of entry record `id` writes (spec/crdt.md §5.6).
     pub fn removal(&self, id: &Eid) -> Eid {
         if self.keyed { id.clone() } else { (id.0.clone(), None) }
     }
@@ -69,7 +69,7 @@ impl Writer {
     pub fn delta(&self) -> Stamp {
         Stamp::new(self.ts, self.source.clone(), self.lo)
     }
-    /// End of this commit's counter range `[lo, hi)` (spec §2.3).
+    /// End of this commit's counter range `[lo, hi)` (spec/crdt.md §2.3).
     pub fn hi(&self) -> u64 {
         self.next.max(self.lo + 1)
     }
@@ -182,7 +182,7 @@ pub fn visible(text: bool, elems: &BTreeMap<Dot, SeqElem>) -> Vec<Dot> {
         .collect()
 }
 
-/// A register write; also a set element's value, whatever the element type (spec §3.2, §5.5).
+/// A register write; also a set element's value, whatever the element type (spec/crdt.md §3.2, §5.5).
 pub(crate) fn register(w: &mut Writer, v: Value) -> Frag {
     Frag::Register { reset: None, write: Some((w.delta(), v)) }
 }

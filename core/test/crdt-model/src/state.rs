@@ -1,4 +1,4 @@
-//! The abstract lattice (spec §4, §5): fragments with resolved stamps, join, prune, presence, read, un-merge.
+//! The abstract lattice (spec/crdt.md §4, §5): fragments with resolved stamps, join, prune, presence, read, un-merge.
 use crate::seq::linearize;
 use crate::stamp::{max_opt, survives, Dot, Source, Stamp};
 use crate::value::Value;

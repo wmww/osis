@@ -873,7 +873,7 @@ fn validity_flip_is_linear_and_invalid_arrival_flat() {
     all_flat("an invalid add arriving", &a[1], &b[1]);
 }
 
-// spec/permissions.md §5.2 (copies; also where the receiver holds the write's own delta); spec/
+// spec/permissions.md §5.2 (copies; also where the receiver holds the write's own delta);
 // notes/test-scale.md, Scale: B holds n and 10n set elements as one delta, then joins the mint
 // admin's snapshot of them (a snapshot is O(state): linear), then one ordinary delta (flat), in an
 // unbounded and a keep-at-least set.
@@ -1186,7 +1186,7 @@ fn purge_rejudge(n: usize) -> [Work; 3] {
     [step(&mut lp, z, Some(Role::Write)), step(&mut lp, x, None), step(&mut lp, x, Some(Role::Admin))]
 }
 
-// spec/permissions.md §6 (a request holds role r exactly where); spec/
+// spec/permissions.md §6 (a request holds role r exactly where);
 // notes/test-scale.md, Scale: on an aspect of n and 10n kept commits with n/10 named purge requests,
 // a join with no request does flat work; the requester's removal and re-grant, which make every
 // request fall or rise together, rebuild the aspect once (after every verdict, not once per

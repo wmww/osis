@@ -1,4 +1,4 @@
-//! Received-dot ranges per author source for one aspect, and the frontiers a snapshot carries (spec §8).
+//! Received-dot ranges per author source for one aspect, and the frontiers a snapshot carries (spec/crdt.md §8).
 use crate::stamp::Source;
 use std::collections::BTreeMap;
 

@@ -271,7 +271,7 @@ pub(crate) fn observe(e: &mut osis_engine::Engine, ids: &BTreeSet<CommitId>) -> 
         for (ai, a) in h.aspects.iter().enumerate() {
             things.insert(a.tid);
             aspects.insert((a.tid, a.ak.clone()));
-            // a grant write has no content verdict: it applies in the walk or not (§5.1)
+            // a grant write has no content verdict: it applies in the walk or not (spec/permissions.md §5.1)
             let valid = match a.ak.as_str() {
                 "roles.0" if e.grant_write_applied(&a.tid, c) => "applied",
                 "roles.0" => "unapplied",
@@ -581,7 +581,7 @@ fn may_grants() -> Vec<Scenario> {
             steps: then(start(Role::Write), vec![SetGrant { by: 0, t: 0, holder: 2, role: Some(Role::Read) }, Sync { from: 0, to: 1 }, tick.clone(), Hostile { by: 1, t: 0, holder: 2, role: None, may_grant: false }]),
             orders: None,
         },
-        // §5.1 step 3: a lowering clearing the flag puts the grants made by it in question
+        // spec/permissions.md §5.1 step 3: a lowering clearing the flag puts the grants made by it in question
         Scenario {
             name: "may-grant grant unseen by the granter's removal",
             spec: "spec/permissions.md §5.1, §7",
@@ -596,7 +596,7 @@ fn may_grants() -> Vec<Scenario> {
             steps: then(start(Role::Write), vec![Hostile { by: 1, t: 0, holder: 2, role: Some(Role::Write), may_grant: false }, Sync { from: 1, to: 0 }, tick.clone(), Lower { by: 0, t: 0, holder: 1, at: 9, to_read: false }]),
             orders: None,
         },
-        // §2: a grant past its signer's may-grant gets no exemption for its `secrets.0`
+        // spec/permissions.md §2: a grant past its signer's may-grant gets no exemption for its `secrets.0`
         Scenario {
             name: "may-grant grant through the flow after the flag went",
             spec: "spec/permissions.md §2, §5.1, §5.2",

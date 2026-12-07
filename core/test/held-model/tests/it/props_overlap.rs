@@ -3,7 +3,7 @@
 //! subset of a world's events a held set. Each property has its negative control. Two fail as
 //! the rule stands, and are tests of that: the verdict reads itself where a void commit carries
 //! a rule's input (`no_verdict_*`), and a dot two held commits claim has no owner
-//! (`shared_dot_has_no_owner`). spec: commits §4
+//! (`shared_dot_has_no_owner`). spec: spec/commits.md §4
 use held_model::gen::shuffle;
 use held_model::overlap::*;
 use held_model::*;

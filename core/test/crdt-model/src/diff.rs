@@ -1,4 +1,4 @@
-//! Structural diff (spec §9).
+//! Structural diff (spec/crdt.md §9).
 use crate::ops::{create, elem_reset, live_elems, live_entries, replace, visible, Ty, Writer};
 use crate::state::{Anchor, BagKind, Composite, Content, Elem, Entry, Frag, SeqElem};
 use crate::value::Value;

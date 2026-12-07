@@ -468,7 +468,7 @@ pub fn purge_check(m: &PWorld, rules: &Rules, st: &mut PStats) {
             // (X's grant on A2 is stamped 1: a request stamped 1 is ordered before it)
             (X, [A2]) => by(if c.ts > 1 { xa2 } else { Role::None }),
             // X along [ORG]: past B's cut of (ORG, T1) at 3 and M's of (X, ORG), each answered by
-            // its own list alone, after X's grant (stamped 1); a destruction alike (§6)
+            // its own list alone, after X's grant (stamped 1); a destruction alike (spec/permissions.md §6)
             (X, [ORG]) => by(if c.ts > 1 && !(destroy && c.ts <= 3) && m.rb.is_some_and(|rb| w.in_frontier(rb, q)) && m.rm.is_some_and(|rm| w.in_frontier(rm, q)) { Role::Admin } else { Role::None }),
             // X along [A]: before the removal, kept by H's list where X's grant on A (stamped 1)
             // gave it admin: a list answers its cut, never a role the path did not give

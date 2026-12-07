@@ -1,5 +1,5 @@
 # Forks audit: the filter design
-> Summary: Audit of "forks as a filter" (branch `Binnacle-filter-design` at 53cdc0615c; its forks-design note and spec §5.4): its principle, where it holds and where rules patch cases, the true count of fork-only rules outside the subsystem, the two blockers' causes, and the verdict (not salvageable as stated: a commit's side is not a function of signed data, and the filter deletes its own inputs).
+> Summary: Audit of "forks as a filter" (branch `Binnacle-filter-design` at 53cdc0615c; its forks-design note and the Forks section of its spec/permissions.md): its principle, where it holds and where rules patch cases, the true count of fork-only rules outside the subsystem, the two blockers' causes, and the verdict (not salvageable as stated: a commit's side is not a function of signed data, and the filter deletes its own inputs).
 
 ## The principle
 A node's sides pick a subset of its held commits that reads as a history with no fight; every other rule runs over that subset ("what exists") unchanged. For that to work the subset must be (a) closed under every way one commit refers to another, (b) a function of what the node holds, and (c) well defined. The design meets none of the three by construction; each gap is closed by a rule added where a test found it.
@@ -25,8 +25,8 @@ The design counts 1 by excluding facts other rules "produce without knowing why"
 10. Validity: point queries (`Timeline::judge`, `judge_right`) answer a filtered commit as absent; a commit starting or stopping existing is re-judged (Changed::exists).
 11. Retention: `release_entry` lets go any commit that does not exist, own included, with hooks in `retention::release` and `sync/held.rs`.
 12. Sync: an entry opening to a commit that does not exist is charged to its bringer and dropped (spec/sync-store.md §5).
-13. Sync: never delete at a source what does not exist here (§5.4 What a node keeps).
-14. Sync: switching pulls anew the reach's units (§5.4 Switching).
+13. Sync: never delete at a source what does not exist here (the branch's Forks section, What a node keeps).
+14. Sync: switching pulls anew the reach's units (the branch's Forks section, Switching).
 15. Opens: a verifier judges proofs with the sides taking them in would record (spec/sync-opens.md; predates the branch).
 16. Content: snapshot copies of a commit that does not exist, unspecified (blocker 1).
 

@@ -1,4 +1,4 @@
-//! Random values and ops for property tests (notes/crdt.md, Reference model). Deterministic from a seed.
+//! Random values and ops for property tests of spec/crdt.md §2-§9 (notes/crdt.md, Reference model). Deterministic from a seed.
 use crate::ops::{self, Ty, Writer};
 use crate::stamp::{Dot, Source};
 use crate::state::{BagKind, Content, Frag};
@@ -132,7 +132,7 @@ pub fn random_op(r: &mut Rng, w: &mut Writer, ty: &Ty, state: Option<&Frag>) -> 
         return if r.chance(1, 3) && ty.enc() != 0 { Some(ops::replace(w, ty, &v)) } else { crate::diff::diff(w, state, ty, &v) };
     }
     let st = state.unwrap();
-    // not for registers: a nested register carries no reset (spec §3.3 rule 7), and this may be nested
+    // not for registers: a nested register carries no reset (spec/crdt.md §3.3 rule 7), and this may be nested
     if r.chance(1, 40) && ty.enc() != 0 {
         return Some(ops::remove(w, ty.enc()));
     }

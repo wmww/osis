@@ -152,7 +152,7 @@ Init ==
   /\ passed = [n \in Nodes |-> FALSE]
 
 \* Cursor sync: a new entry, or one dropped before that it now must hold;
-\* role-class entries first (sync §6 first sync: order 0 before the rest).
+\* role-class entries first (spec/sync-streams.md §5 first sync: order 0 before the rest).
 Recv(n, l, b) ==
   /\ Reads(n, l) /\ b \in store[l] /\ b \notin held[n]
   /\ b \notin RC => store[l] \cap RC \subseteq applied[n]
@@ -169,7 +169,7 @@ Drop(n, b) ==
   /\ held' = [held EXCEPT ![n] = @ \ {b}]
   /\ UNCHANGED <<passed, side, applied, store, ever, head, rside, compacted, relog, sw, pre>>
 
-\* sync §6: log every must-hold body the branch lacks, role commits first
+\* spec/sync-judgement.md §3: log every must-hold body the branch lacks, role commits first
 \* (spec/sync-judgement.md); the store pulls it (one step here). (b): a body once
 \* deleted there is logged again at most once by each node.
 Log(n, l, b) ==
@@ -183,7 +183,7 @@ Log(n, l, b) ==
   /\ pre' = PreUp(l, b)
   /\ UNCHANGED <<passed, side, held, applied, head, rside, compacted, sw>>
 
-\* sync §6: delete-key holders delete must-not-hold bodies, every time.
+\* spec/sync-judgement.md §3: delete-key holders delete must-not-hold bodies, every time.
 Delete(n, l, b) ==
   /\ ActsOn(n, l, b) /\ b \in store[l] /\ b \in applied[n]
   /\ MayDel(n, l, b, "not")
@@ -191,7 +191,7 @@ Delete(n, l, b) ==
   /\ pre' = PreDel(l, b)
   /\ UNCHANGED <<passed, side, held, applied, ever, head, rside, compacted, relog, sw>>
 
-\* sync §7: compaction deletes a covered body once per body, with a
+\* spec/sync-compaction.md §1: compaction deletes a covered body once per body, with a
 \* covering snapshot under the branch. Optional (unfair).
 Compact(n, l, b) ==
   /\ Acts(n, l) /\ b \in store[l] /\ b \in applied[n] /\ b \notin compacted[n]

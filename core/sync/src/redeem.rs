@@ -7,8 +7,8 @@
 //! (`Engine::redeemable`: the target's roster lists K, K's lists L, K's keyset is held) it is
 //! written (`Engine::redeem`, which writes strongs to K and the target in D, so
 //! both sync by the sync set from then on, link or not), once; the link is kept, and L held at
-//! every start, until the join is held at a source of K's unit (status's view, spec/sync-
-//! status.md §2: the join is an own commit while L is followed, `Engine::own_commits`); then it
+//! every start, until the join is held at a source of K's unit (status's view, spec/sync-status.md
+//! §2: the join is an own commit while L is followed, `Engine::own_commits`); then it
 //! is unfollowed and L forgotten (spec/permissions.md §7), its peers kept as dial hints (rows
 //! `p/`, no seed) while the account holds K by a grant (`Engine::joined_link`; so too for a
 //! link forgotten because a sibling joined), which is while the account reads the target through

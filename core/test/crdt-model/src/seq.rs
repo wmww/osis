@@ -1,4 +1,4 @@
-//! Linearization of a sequence state (spec §6).
+//! Linearization of a sequence state (spec/crdt.md §6).
 use crate::stamp::Dot;
 use crate::state::{Anchor, Content, SeqElem, sib_key};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
