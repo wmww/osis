@@ -2127,7 +2127,7 @@ fn a_void_cause_is_kept_while_a_keyset_records_it() {
 }
 
 // spec/permissions.md §5.1 (What a node keeps: what a kept left-out record names), spec/crypto.md
-// §4 (Key access, Standing for keys): Q removes D from M alone while m0 lowers Q concurrently;
+// §4 (Standing for keys): Q removes D from M alone while m0 lowers Q concurrently;
 // g0 gets the removal only and grants M read on H, judging k0 blocked by it, so the grant leaves
 // M out recording k0 with the removal for cause (no keyset records it). Once the lowering is held
 // the removal applies nowhere; the grant's record names it, so g0 keeps it, the grant's standing
@@ -2240,8 +2240,8 @@ fn void_cause_history(seed: u64) {
     assert!(all_boxed(&mut lp, 0, &[g, h]), "seed {seed}: after {log:?}: M boxed at G and H");
 }
 
-// spec/permissions.md §5.1 (What a node keeps), spec/crypto.md §4 (Held keyset, Standing for
-// keys): the randomized differential: `void_cause_history` over a few seeds. Fails with a void
+// spec/permissions.md §5.1 (What a node keeps), spec/crypto.md §4 (Held keyset; Standing for keys):
+// the randomized differential: `void_cause_history` over a few seeds. Fails with a void
 // cause let go while a held keyset or a grant's record names it.
 #[test]
 fn void_causes_stall_nothing() {
