@@ -764,7 +764,7 @@ mod tests {
         }
     }
 
-    // notes/local-store.md, Tables: every page within `page_max`, even when a large entry lands
+    // spec/crdt.md §8: large states page; notes/local-store.md, Tables: every page within `page_max`, even when a large entry lands
     // beside many small ones (one halving leaves the large one's half over budget).
     #[test]
     fn a_large_entry_beside_small_ones_splits_within_budget() {
@@ -782,7 +782,7 @@ mod tests {
         check(&mut u, root, &model);
     }
 
-    // notes/local-store.md, Tables: a page splits only past `page_max`.
+    // spec/crdt.md §8: large states page; notes/local-store.md, Tables: a page splits only past `page_max`.
     #[test]
     fn a_page_of_exactly_page_max_stays_whole() {
         let mut u = Mem { max: 256, ..Mem::default() };

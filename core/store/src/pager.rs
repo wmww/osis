@@ -1278,7 +1278,7 @@ mod tests {
         b.dump().iter().filter(|(k, _)| k.first() == Some(&prefix)).count()
     }
 
-    // notes/local-store.md, Tables: a shape of 2..=65536 children and pages of 64 bytes or more.
+    // spec: none (internal). notes/local-store.md, Tables: a shape of 2..=65536 children and pages of 64 bytes or more.
     #[test]
     fn a_config_outside_its_shape_is_misuse() {
         let create = |arity, page_max| {
@@ -1291,7 +1291,7 @@ mod tests {
         assert!(create(2, 64).is_none() && create(65536, 64).is_none());
     }
 
-    // A key-tree node naming a child past its arity is corrupt, as is one naming a child twice.
+    // spec: none (internal). A key-tree node naming a child past its arity is corrupt, as is one naming a child twice.
     #[test]
     fn a_node_child_past_its_arity_is_corrupt() {
         let node = |i: &[u32]| {
@@ -1347,7 +1347,7 @@ mod tests {
         assert_eq!(p.read(99).unwrap(), None);
     }
 
-    // notes/local-store.md: the pointer row and the root record name one epoch; a root record of
+    // spec: none (internal). notes/local-store.md: the pointer row and the root record name one epoch; a root record of
     // another (one restored from elsewhere beside these rows) opens as corrupt.
     #[test]
     fn a_root_record_of_another_epoch_is_corrupt() {
@@ -1358,7 +1358,7 @@ mod tests {
         assert!(matches!(Pager::open(Box::new(b), Box::new(r), small()), Err(Error::Corrupt(_))));
     }
 
-    // notes/local-store.md: a spilled transaction rolled back takes the blobs it added, never one
+    // spec: none (internal). notes/local-store.md: a spilled transaction rolled back takes the blobs it added, never one
     // that was there before it (a content-addressed blob put again).
     #[test]
     fn a_rolled_back_spill_takes_only_the_blobs_it_added() {
@@ -1377,7 +1377,7 @@ mod tests {
         assert_eq!((p.txn_blob_len(&d, &old).unwrap(), p.txn_blob_len(&d, &new).unwrap()), (Some(10), None));
     }
 
-    // notes/local-store.md, Tables: the unit cache holds at most `unit_cache_bytes`, and no unit
+    // spec: none (internal). notes/local-store.md, Tables: the unit cache holds at most `unit_cache_bytes`, and no unit
     // above a quarter of it.
     #[test]
     fn the_unit_cache_holds_within_its_bytes() {
