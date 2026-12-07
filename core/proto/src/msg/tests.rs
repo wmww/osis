@@ -275,8 +275,8 @@ fn each_request_kind_has_its_answers() {
     }
 }
 
-// spec/wire.md §11.2 (PullReply, Stream, Units, Beacons; Unit): each layout rule a message's
-// fields answer to together, shown by one change to a valid example
+// spec/wire.md §11.2: each layout rule a message's fields answer to together (PullReply, Stream,
+// Units, Beacons, a unit's kind), shown by one change to a valid example
 #[test]
 fn field_rules() {
     let ms: std::collections::BTreeMap<&str, Msg> = messages().into_iter().collect();
@@ -301,18 +301,19 @@ fn field_rules() {
     let Msg::Units { tid, n, round, units, .. } = ms["units list"].clone() else { unreachable!() };
     let gone = vec![(units[0].0, None)];
     for m in [
-        Msg::Units { tid, kind: UnitsKind::Size, n: 2, round: 1, units: vec![], more: true },
-        Msg::Units { tid, kind: UnitsKind::List, n, round, units: gone.clone(), more: false },
-        Msg::Units { tid, kind: UnitsKind::Answer, n, round: 0, units: gone.clone(), more: false },
-        Msg::Units { tid, kind: UnitsKind::Open, n: 2, round: 0, units: vec![], more: true },
+        Msg::Units { tid, kind: UnitsKind::Size, n: 2, round: 1, units: vec![], more: true, at: None },
+        Msg::Units { tid, kind: UnitsKind::List, n, round, units: gone.clone(), more: false, at: None },
+        Msg::Units { tid, kind: UnitsKind::Answer, n, round: 0, units: gone.clone(), more: false, at: None },
+        Msg::Units { tid, kind: UnitsKind::Open, n: 2, round: 0, units: vec![], more: true, at: None },
+        Msg::Units { tid, kind: UnitsKind::List, n, round, units: units.clone(), more: false, at: Some(RecordAt { inc: [1; 16], count: 1 }) },
     ] {
         assert_eq!(refused(m.clone()), Error::Malformed("units"), "{m:?}");
     }
-    Msg::decode(&Msg::Units { tid, kind: UnitsKind::Name, n: 0, round: 0, units: gone, more: true }.encode()).unwrap();
+    Msg::decode(&Msg::Units { tid, kind: UnitsKind::Name, n: 0, round: 0, units: gone, more: true, at: None }.encode()).unwrap();
     // a unit's kind byte is 0 or 1
     let mut bad = units[0].0;
     bad.0[0] = 2;
-    assert_eq!(refused(Msg::Units { tid, kind: UnitsKind::List, n, round, units: vec![(bad, Some(SourceClass::Reader))], more: false }), Error::Malformed("unit kind"));
+    assert_eq!(refused(Msg::Units { tid, kind: UnitsKind::List, n, round, units: vec![(bad, Some(SourceClass::Reader))], more: false, at: None }), Error::Malformed("unit kind"));
     // a Beacons page covers a range of at least one value
     let Msg::Beacons { id, generation, base, f, .. } = ms["beacons additions"].clone() else { unreachable!() };
     assert_eq!(refused(Msg::Beacons { id, generation, base, f, lo: 5, hi: 5, gcs: vec![], more: false }), Error::Malformed("filter page range"));
