@@ -378,58 +378,35 @@ fn opened(parts: &[usize], sealed: &[u8]) -> Judged {
     Judged { parts: parts.iter().copied().collect(), sealed: sealed.iter().map(|b| [*b; 32]).collect() }
 }
 
-// spec/sync-deposits.md §2 (by its bytes alone): a writer that cannot open B's section holds a
-// stamped forgery of the commit (its checked part 0, junk where B's section goes); the genuine
-// deposit holds the same checked part and B's section by bytes it does not hold stamped, so it is
-// no duplicate and is promoted beside the forgery; one byte-identical to a stamped entry's is not.
+// spec/sync-deposits.md §2 (promotion; by its bytes alone), spec/sync-hostile.md §2 (promotes
+// one more deposit of the commit by its bytes alone): a deposit adds a delta by a part S must hold
+// that no stamped entry of the commit holds, or, while none stands so, by sealed bytes no stamped
+// entry holds. A forger stamping junk where B's section goes (it cannot open B), then depositing
+// variants, gets one promoted beside it; the genuine deposit then waits until a writer that opens
+// B judges it by its part 1.
 #[test]
-fn genuine_deposit_promoted_beside_stamped_forgery() {
+fn adds_delta_by_parts_then_bytes() {
     let need: BTreeSet<usize> = [0, 1].into();
+    let part0 = [opened(&[0], &[])];
+    assert!(adds_delta(&need, &opened(&[0], &[]), &[]), "the first copy");
+    assert!(!adds_delta(&need, &opened(&[0], &[]), &part0), "a second copy of part 0");
+    assert!(!adds_delta(&need, &opened(&[0, 2], &[]), &part0), "part 2 is no part S must hold");
+    assert!(adds_delta(&need, &opened(&[0, 1], &[]), &part0), "part 1 not held stamped");
     let forgery = opened(&[0], &[9]);
-    assert!(adds_delta(&need, &opened(&[0], &[1]), std::slice::from_ref(&forgery)), "the genuine deposit");
+    assert!(adds_delta(&need, &opened(&[0], &[1]), std::slice::from_ref(&forgery)), "the genuine deposit, by bytes");
     assert!(!adds_delta(&need, &opened(&[0], &[9]), std::slice::from_ref(&forgery)), "byte-identical to the stamped one");
     assert!(!adds_delta(&need, &opened(&[0], &[]), std::slice::from_ref(&forgery)), "nothing unopened: a copy of part 0");
     // a stamped entry holding no needed part (a certificate copy) takes no bytes-only slot
-    let copy = opened(&[5], &[]);
-    assert!(adds_delta(&need, &opened(&[0], &[1]), &[forgery.clone(), copy]), "a certificate copy beside the forgery shuts nothing out");
-}
-
-// spec/sync-hostile.md §2 (promotes one more deposit of the commit by its bytes alone): a forger depositing N variants of a commit
-// (each with other junk) gets at most one promoted beside the stamped entries while one stands;
-// the rest stay deposits. A writer that opens B judges the genuine deposit by its part 1, which
-// no stamped variant holds, and promotes it: the slot starves it only until such a writer acts.
-#[test]
-fn forger_variants_hold_one_slot_until_an_opener_promotes() {
-    let need: BTreeSet<usize> = [0, 1].into();
-    // as a writer that cannot open B judges them: the forgery stamped first, one variant
-    // promoted, every later one (the genuine deposit too) waits
-    let mut stamped = vec![opened(&[0], &[100])];
-    let mut promoted = 0;
+    assert!(adds_delta(&need, &opened(&[0], &[1]), &[forgery.clone(), opened(&[5], &[])]), "a certificate copy shuts nothing out");
+    let mut stamped = vec![forgery];
     for v in 101..=110u8 {
         if adds_delta(&need, &opened(&[0], &[v]), &stamped) {
             stamped.push(opened(&[0], &[v]));
-            promoted += 1;
         }
     }
-    assert_eq!(promoted, 1, "one bytes-only promotion while it stands");
+    assert_eq!(stamped.len(), 2, "one bytes-only promotion while it stands");
     assert!(!adds_delta(&need, &opened(&[0], &[1]), &stamped), "the genuine deposit waits");
-    // a writer of S that opens B: the forged sections do not open under B's secrets (junk), the
-    // genuine one opens and checks
-    let at_opener = [opened(&[0], &[100]), opened(&[0], &[101])];
-    assert!(adds_delta(&need, &opened(&[0, 1], &[]), &at_opener), "the genuine deposit adds part 1");
-}
-
-// spec/sync-deposits.md §2 (promotion): one stamped copy per delta, however many encryptions are
-// deposited: a deposit adds a delta only by a part S must hold that no stamped entry of the
-// commit holds.
-#[test]
-fn one_stamped_copy_per_delta() {
-    let need: BTreeSet<usize> = [0, 1].into();
-    let stamped = [opened(&[0], &[])];
-    assert!(!adds_delta(&need, &opened(&[0], &[]), &stamped), "a second copy of part 0");
-    assert!(!adds_delta(&need, &opened(&[0, 2], &[]), &stamped), "part 2 is no part S must hold");
-    assert!(adds_delta(&need, &opened(&[0, 1], &[]), &stamped), "part 1 not held stamped");
-    assert!(adds_delta(&need, &opened(&[0], &[]), &[]), "the first copy");
+    assert!(adds_delta(&need, &opened(&[0, 1], &[]), &stamped), "at a writer opening B: it adds part 1");
 }
 
 // spec/sync-deposits.md §2 (promotion), §1 (what a node must log under S and cannot stamp, it
