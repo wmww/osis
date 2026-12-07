@@ -4295,3 +4295,32 @@ fn a_head_move_judges_the_wants_it_moves_alone() {
     assert_eq!(count(3), (3, 0));
     assert_eq!(count(30), (30, 0));
 }
+
+// spec/sync-judgement.md §4 (What a source holds: rows charged within the source's budget, past
+// it a mark owed once a charged row goes; a row of an entry held or a blob known charged no
+// more): a source showing far more entries than b's budget holds rows for leaves b fetching them
+// a budget at a time, whether b keeps each as an entry or opens it to what no entry keeps (a
+// page); each pull from the start is owed by rows freed, so they are bounded by the entries, and
+// once all are taken nothing is pulled again. Fails with a taken blob's row left charged: the
+// budget stays full and the mark is never owed.
+#[test]
+fn a_source_showing_more_than_the_budget_is_fetched_in_rounds() {
+    for kept in [Some(true), None] {
+        let s = sid(1);
+        let mut p = Pair::new();
+        let budget = 2;
+        p.b.store.set_caps(&caps(&[("peer_bytes", budget * osis_sync::streams::ROW_COST)]));
+        p.b.table.held = kept;
+        let n = 12;
+        let xs: Vec<BlobId> = (0..n).map(|i| p.a.log(s, 40_000 + i)).collect();
+        p.shared_read(s);
+        p.run();
+        assert!(xs.iter().all(|b| p.b.table.opened.contains(b)), "kept {kept:?}: every entry fetched");
+        assert!(p.b.store.room_marks(&s).unwrap().is_empty(), "kept {kept:?}: no mark left");
+        let from_start = |p: &Pair| p.sent_by_b(41).iter().filter(|m| matches!(m, Msg::Pull(q) if q.cursor.is_none() || q.joins.contains(&(s.name(), None)))).count();
+        let pulls = from_start(&p);
+        assert!(pulls <= n, "kept {kept:?}: {pulls} pulls from the start for {n} entries over a budget of {budget}");
+        p.run();
+        assert_eq!(from_start(&p), pulls, "kept {kept:?}: nothing pulled again once all are taken");
+    }
+}

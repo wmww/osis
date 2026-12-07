@@ -1337,6 +1337,15 @@ impl Streams {
                         return self.failed(Err(e));
                     }
                 }
+                // opened to what no entry keeps (a page, records): the blob is known here, so its
+                // rows are charged no more (spec/sync-judgement.md §4 Rows)
+                Ok(Opening::Taken) => match self.known.release(&s, &b) {
+                    Ok(freed) => {
+                        self.wants.held(s, b);
+                        self.rows_freed(ctx, freed);
+                    }
+                    Err(e) => return self.failed(Err(e)),
+                },
                 Ok(_) => {}
                 Err(e) => return self.failed(Err(e)),
             },
@@ -1671,7 +1680,7 @@ impl Streams {
                     let at = if class == Class::Ephemeral { Source::Conn(conn) } else { src };
                     let kept = if self.no_row.contains(&(*s, *b)) {
                         false
-                    } else if held_here(ctx, s, b) {
+                    } else if held_here(ctx, s, b) || ctx.ground.holds(b) {
                         ops.push((at, Op::Add(*s, *b, None)));
                         true
                     } else if self.known.announced(at, s, b).is_some() {

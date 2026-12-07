@@ -257,22 +257,30 @@ impl Known {
                 continue;
             }
             held.push((s, b));
-            for m in [true, false] {
-                let charged: Vec<Source> = self.read(m, |t| Ok(source::with_row(t, &s, PRESENT, &b.0, usize::MAX)?.into_iter().filter(|src| source::home(*src) == m).collect::<Vec<_>>()));
-                let charged: Vec<Source> = charged.into_iter().filter(|src| self.announced(*src, &s, &b).is_some()).collect();
-                if charged.is_empty() {
-                    continue;
-                }
-                self.store.with_tx_in(m, |t| {
-                    for src in &charged {
-                        write(t, *src, &Op::Add(s, b, None))?;
-                    }
-                    Ok(())
-                })?;
-                freed.extend(charged);
-            }
+            freed.extend(self.release(&s, &b)?);
         }
         Ok((held, freed))
+    }
+
+    /// Entry `b` of S is held here, or its blob known (`want`): charged to no source showing it.
+    /// The sources that released a charged row.
+    pub(super) fn release(&mut self, s: &Unit, b: &BlobId) -> crate::types::Result<BTreeSet<Source>> {
+        let mut freed = BTreeSet::new();
+        for m in [true, false] {
+            let charged: Vec<Source> = self.read(m, |t| Ok(source::with_row(t, s, PRESENT, &b.0, usize::MAX)?.into_iter().filter(|src| source::home(*src) == m).collect::<Vec<_>>()));
+            let charged: Vec<Source> = charged.into_iter().filter(|src| self.announced(*src, s, b).is_some()).collect();
+            if charged.is_empty() {
+                continue;
+            }
+            self.store.with_tx_in(m, |t| {
+                for src in &charged {
+                    write(t, *src, &Op::Add(*s, *b, None))?;
+                }
+                Ok(())
+            })?;
+            freed.extend(charged);
+        }
+        Ok(freed)
     }
 
     /// The announcement `src`'s charged row of entry `b` of S keeps; none for no row or one not
