@@ -798,6 +798,8 @@ fn grant_rounds(held: bool, redeem: bool) -> ([(World, Vec<Held>); 2], Vec<Work>
         // counts exact: no memo debug comparison (the history world turns them on) re-runs
         // every followed key at the round its call count reaches a power of 4
         osis_base::memo::check_effects(false);
+        // nor a removal-stamp prune, amortized over many rounds' removals, landing in one
+        osis_base::memo::prune_removals(false);
         osis_base::costs::take();
         grant_round(w, k, held, redeem);
         work.push(round_work());
@@ -873,12 +875,12 @@ fn round_work() -> Work {
 /// history): every round plays the same steps, so read's work over three rounds of the tenth's
 /// history is no more than over three of the first's. A body of an earlier round is judged again
 /// only where something deciding it moved: a snapshot extending its chain of covers moves its
-/// carriers, read only where an entry of it would leave (`Ground::carriers`); a removal stamp
-/// pruned in a store table moves no reader of an absent row, its own included
-/// (`memo::Effects::due`); a body at S reads S's bodies of its commit alone (`Engine::sync_body`),
-/// and asks other units' entries of its blobs only where they may decide what it may log
-/// (`Ground::may_log`). One round's count varies by about a tenth either way, so windows of three
-/// are compared. `measures`: the indexes of `Work` checked.
+/// carriers, read only where an entry of it would leave (`Ground::carriers`); a body at S reads
+/// S's bodies of its commit alone (`Engine::sync_body`), and asks other units' entries of its
+/// blobs only where they may decide what it may log (`Ground::may_log`). One round's count varies
+/// by about a tenth either way, so windows of three are compared; the rounds prune no removal
+/// stamps (`memo::prune_removals`), whose amortized cost falls in whichever round reaches the
+/// bound. `measures`: the indexes of `Work` checked.
 fn flat_work(work: &[Work], who: &str, measures: &[usize]) {
     let window = |r: std::ops::Range<usize>| -> Work {
         let w = &work[r];

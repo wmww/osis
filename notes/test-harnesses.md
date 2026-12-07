@@ -67,6 +67,7 @@ Compare old and new code by instruction counts, never wall time. Usage is in eac
 - `tools/memprof OUT CMD...`: allocations live at exit by owner; `--report A B --per N` for bytes per unit between n and 10n.
 - `Effects::held_reads` lists a followed key's reads by container; sync `memory::held_reads_by_container_probe` prints them.
 - `tools/pertest.py`: every default test or module alone; compare against the last profile (under `/home/ai/osis-profiles/`) to catch a storm that landed passing.
+- A test comparing work per round sets `memo::check_effects(false)` and `memo::prune_removals(false)` on its thread: neither a debug comparison nor a removal-stamp prune (amortized over the removals of many rounds) then lands in one round.
 - osis-sync `growth::today_table` (what a make costs, notes/slim-design.md) and `growth::probe_counts` (what grows per round, by arm).
 
 ## Default-test cost

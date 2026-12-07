@@ -313,7 +313,7 @@ impl Stamps {
     /// stamps pruned when due.
     fn write(&self, t: &mut Table, h: u64, present: bool, added: Option<Arc<dyn std::any::Any + Send + Sync>>) {
         undo_note(&self.0, t, Some(h), &[], false);
-        if t.wrote(h, present, added) {
+        if t.wrote(h, present, added) && PRUNING.get() {
             let pruned: Vec<u64> = t.removed.iter().copied().collect();
             undo_note(&self.0, t, None, &pruned, true);
             t.prune();
@@ -1009,6 +1009,19 @@ thread_local! {
     static FRAMES: RefCell<Vec<Frame>> = const { RefCell::new(Vec::new()) };
     /// Debug comparisons running on this thread (`Memo::compare`).
     static COMPARING: Cell<u32> = const { Cell::new(0) };
+}
+
+thread_local! {
+    /// Whether removal stamps written on this thread are pruned when due (`prune_removals`).
+    static PRUNING: Cell<bool> = const { Cell::new(true) };
+}
+
+/// Tests: from now on, removal stamps written on this thread are pruned when due
+/// (`Table::prune`) only if `on`, as by default. A test counting work per round turns it off: a
+/// prune is amortized over the removals since the last, so the round it lands in pays readers
+/// that no change of that round moved.
+pub fn prune_removals(on: bool) {
+    PRUNING.set(on);
 }
 
 #[cfg(debug_assertions)]
