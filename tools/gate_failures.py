@@ -2,6 +2,8 @@
 """The gate's failure summary (notes/gate.md, The summary): every failure of its test
 stages, each marked KNOWN (listed in tools/known_failures.txt, with its issue) or NEW.
 
+  tools/gate_failures.py --marks LOG [ROOT]   each failing test of one `cargo test` log, KNOWN (its
+      issue) or NEW as the gate would mark it, one per line (tools/logrun prints them)
   tools/gate_failures.py SEL RESULTS [ROOT]   SEL: the gate's selection file (`run LIMIT CMD` and
       `expect LIMIT` lines: the stages expected); RESULTS: `LIMIT EXIT LOG` per stage run; ROOT:
       where the known list and issues/ are (default: this checkout; tools/gate_failures_test.py
@@ -488,7 +490,27 @@ def replay(rc, text, names, rows, replayed, stale_rate):
         replayed.append(f"   replayed: {name} at {repro} fails as listed ({issues})")
 
 
+def marked(log, root=ROOT):
+    """The lines `--marks` prints for a `cargo test` log: `KNOWN NAME (ISSUE)`, or `NEW NAME` when
+    unlisted or failing with a unit no pattern of its NAME matches; anything the parser cannot
+    account for as `NEW: why`."""
+    names, _ = known(root)
+    out = []
+    for name, us, _ in cargo_failures(open(log, errors="replace").read()):
+        if name is None:
+            out.append(f"NEW: {us}")
+        elif new_units(name, us, names):
+            out.append(f"NEW {name}")
+        else:
+            out.append(f"KNOWN {name} ({', '.join(dict.fromkeys(k.issue for k in names[name]))})")
+    return out
+
+
 def main():
+    if len(sys.argv) in (3, 4) and sys.argv[1] == "--marks":
+        for line in marked(*sys.argv[2:]):
+            print(line)
+        return 0
     if len(sys.argv) not in (3, 4):
         sys.exit(__doc__)
     sel, res = sys.argv[1:3]

@@ -39,7 +39,7 @@ One dev profile (notes/build-internals.md, Profile). Every new combination of pr
 ## Footguns
 **Waiting and exit codes**
 - A foreground call past 120 s moves to the background and its later steps keep running: keep edits out of a call that may run long.
-- `tools/logrun LOG CMD...` is the unpiped form: output to LOG, then its verdict lines and CMD's exit; it exits 1 when a filtered `cargo test` or an `--exact` name ran nothing (a misspelled name). A `| head` ends the call while the binary runs on unseen; a `tail` of a failing differential cuts the panic above its dump.
+- `tools/logrun LOG CMD...` is the unpiped form: output to LOG, then its verdict lines and CMD's exit; it exits 1 when a filtered `cargo test` or an `--exact` name ran nothing (a misspelled name). A failing `cargo test` under it marks each failing test KNOWN (with its issue) or NEW against tools/known_failures.txt, as the gate does: run crate tests through it, so a listed failure is not chased as your own. A `| head` ends the call while the binary runs on unseen; a `tail` of a failing differential cuts the panic above its dump.
 - Never nest heredocs: a `python3 - <<'EOF'` whose text holds its own `EOF` line ends there and bash runs the rest. Write longer scripts to a file and run it.
 
 **Runs that test nothing and say ok**
