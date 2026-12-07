@@ -57,8 +57,7 @@ One dev profile (notes/build-internals.md, Profile). Every new combination of pr
 
 **git**
 - Wip-commit right before each probe: `git checkout <file>` and `git reset --hard` drop uncommitted work. Plant faults with `tools/mutate.py`, which restores from the text it read, not from git.
-- Squash only with `git reset --soft $(git merge-base HEAD origin/main)`, never onto a branch or remote ref (a ref that moved gives the new parent with the old tree: a silent revert).
-- By hand (`tools/land` rebases itself), rebase with `git fetch origin && git -c rerere.enabled=false rebase origin/main`, unpiped, and read its result; resolve and `rebase --continue` in separate calls. Before landing, `git diff --stat origin/main...HEAD` lists only your files.
+- By hand (`tools/land` rebases itself), rebase with `git fetch origin && git -c rerere.enabled=false rebase origin/main`, unpiped, and read its result; resolve and `rebase --continue` in separate calls. Squashing and landing: notes/agents/worker.md, Landing.
 - `tools/land` ignores untracked files: `git add` each new file (`git commit -a` leaves it out while policy, reading the disk, passes).
 
 **Tools**

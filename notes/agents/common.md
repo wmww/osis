@@ -23,7 +23,7 @@
 - A command that may run longer than a few minutes: start it with `run_in_background`, then wait with `claudewait ID`, again while it reports the task still running (exit 124); never a sleep loop. A test run piped through `tee` or `grep` reports the pipe's exit: use `set -o pipefail` or `${PIPESTATUS[0]}`, and read the `test result` lines, never only `tail`.
 - The machine is shared with other projects: CPU is free to use fully, RAM is the constraint. Before a long run check `free -g`; a run needing more than a few GB per job (the osis-perm bench peaks at 16 GB) runs alone.
 - Several agents share one scratchpad: put throwaway files in the directory `tools/claim` names (your task plus a random suffix), never the scratchpad root or another task's directory.
-- New integration tests go in the crate's one test binary (`tests/it/`), not new `tests/*.rs` files. Default tests stay under a few seconds each and never assert on wall time.
+- New integration tests go in the crate's one test binary (`tests/it/`), not new `tests/*.rs` files. A default test stays within the `test` limit (notes/time-limits.md) and never asserts on wall time.
 - GUI apps: test, interact with and screenshot them with the gui-testing skill.
 
 ## Complaints
