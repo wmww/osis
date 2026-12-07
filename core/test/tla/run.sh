@@ -326,6 +326,10 @@ instances=(
   "routes converge Routes RT_grows.cfg pass"                # ... an entry that becomes ending after it was logged
   "routes converge Routes RTC_grows.cfg fail:temporal"      # negative control: ending judged when logged
   "routes converge Routes RTC_spent.cfg fail:temporal"      # negative control: a spent credential stands on the rotations alone: a frontier drop after the close never reopens
+  "routes converge Routes RTC_unread.cfg fail:temporal"     # negative control: no copy: the frontier drop lies under an epoch the holder lacks
+  "routes converge Routes RTC_forget.cfg fail:temporal"     # negative control: the copy, but the ended grant write goes once it gives nothing, the copy with it
+  "routes converge Routes RT_alone.cfg pass"                # ... a removal that went alone, under the epoch the holder holds
+  "routes converge Routes RTC_alone.cfg fail:temporal"      # today: the removal is no rotation
   "heads heads Heads H_epoch.cfg pass"        # the head as current write epochs, no admin step (notes/write-authority.md): a writer's lowering, junk keys, forgeries
   "heads heads Heads H_fork.cfg pass"         # ... two writers, concurrent rotations
   "heads heads Heads HC_step.cfg fail:NoStale"     # today's rule: only an admin's step moves the head, admin offline

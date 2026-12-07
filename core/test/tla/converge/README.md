@@ -1,5 +1,5 @@
 # Convergence models (TLA+)
-> Summary: TLC models of notes/convergence-design.md. `Converge.tla`: two readers meeting only through a store, one body and two judgement inputs in any order; rows of every shown entry plus re-judgement converge, today's three finalities diverge, bounded logging again needs Deletes to wait for every input the store shows and any input move to count as ground, and a row lost past the budget needs a mark. `Incarnation.tla`: the incarnation rule (record restored with no cursor in play, a unit shredded and kept again, a stub widening). `Routes.tla`: the routes rule (every write ending a holder's grant or credential served to it, judged per entry now).
+> Summary: TLC models of notes/convergence-design.md. `Converge.tla`: two readers meeting only through a store, one body and two judgement inputs in any order; rows of every shown entry plus re-judgement converge, today's three finalities diverge, bounded logging again needs Deletes to wait for every input the store shows and any input move to count as ground, and a row lost past the budget needs a mark. `Incarnation.tla`: the incarnation rule (record restored with no cursor in play, a unit shredded and kept again, a stub widening). `Routes.tla`: the routes rule (every write ending a holder's grant or credential served to it, judged per entry now, and readable by it through a certificate copy at its epoch where its writer never held the grant).
 
 Files: `Converge.tla`, `Incarnation.tla`, `Routes.tla`, one `.cfg` per instance (`CV_*`, `IN_*`, `RT_*` pass; `CVC_*`, `INC_*`, `RTC_*` must fail). Run: `../run.sh converge`, `../run.sh incarnation`, `../run.sh routes` (each under a minute).
 
@@ -44,14 +44,16 @@ Server A, requester B, one unit. Face `record`: B states its naming of S (two ve
 | INC_class | fails `Agree`: the widened B never sees the entry it was not served as a stub |
 
 ## Routes.tla
-Holder H ended at node N; N receives in any order the writes ending H's grant or credential and serves H while its open is ended; served out, the open closes and its credential stays spent while its key stands, else it opens again. Faces: `frontier` (a rotation boxing others, and a frontier drop of H's grant with no rotation), `derived` (a derived epoch's base rotating), `grows` (a rotation N can judge only after it logged it). `Serve` "any" (the rule), "rotations" (today's ending entries), "logged" (ending judged at logging); `SpentKey` "ending" or "rotations". Property: `Told` (liveness: H comes to hold every write ending it).
+Holder H ended at node N; N receives in any order the writes ending H's grant or credential and serves H what H opens of them while its open is ended; served out, the open closes and its credential stays spent while its key stands, else it opens again. Faces: `frontier` (a rotation leaving H out, a frontier drop F of H's grant under the newer epoch, which H lacks, and J, H's grant write, which H logs at most twice), `alone` (a rotation and a removal of H gone alone under H's epoch), `derived` (a derived epoch's base rotating), `grows` (a rotation N can judge only after it logged it). `Serve` "any" (the rule), "rotations" (today's ending entries), "logged" (ending judged at logging); `SpentKey` "ending" or "rotations"; `Copy` (N holding F and J logs C, F's copy at H's epoch); `KeepEnded` (N keeps J while it holds F; else J goes once F is held, C with it). Property: `Told` (liveness: H comes to hold every write ending it, F through C).
 
 | cfg | result |
 |---|---|
-| RT_frontier, RT_derived, RT_grows | pass |
-| RTC_frontier, RTC_derived | fail `Told`: today's ending entries miss the frontier drop and the base rotation |
+| RT_frontier, RT_alone, RT_derived, RT_grows | pass (40, 22, 6, 14 states) |
+| RTC_frontier, RTC_alone, RTC_derived | fail `Told`: today's ending entries miss the frontier drop, the removal gone alone and the base rotation |
 | RTC_grows | fails `Told`: ending judged at logging misses an entry judged later |
-| RTC_spent | fails `Told`: the frontier drop arrives after the close; the credential stays spent |
+| RTC_spent | fails `Told`: the copy arrives after the close; the credential stays spent |
+| RTC_unread | fails `Told`: no copy; F lies under an epoch H lacks |
+| RTC_forget | fails `Told`: N drops J once F is held, J logged again brings C, N drops both before serving |
 
 ## Not modelled
-Several bodies, stores or units; readers meeting directly (Want by ID); the missing set's forgetting; Deletes by stale writers of other units, and a change of head as ground; fork exclusion; wraps and credentials in Routes (an ending write is readable by H by assumption).
+Several bodies, stores or units; readers meeting directly (Want by ID); the missing set's forgetting; Deletes by stale writers of other units, and a change of head as ground; fork exclusion; wraps and claims in Routes (H opens exactly R, A, D, X and C), several ended holders or nodes.
