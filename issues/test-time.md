@@ -1,11 +1,15 @@
 # Test and gate time
-> Summary: Targets: the whole gate within 10 minutes on ostrich, and default tests 4x cheaper than the 8,553 G per-test reference profile (about 2,140 G), by fixing perf, not shrinking sizes. With the gate's crate selection a sync change gates in 120-260 s (its hold about 70 s, the rest lints), an engine or perm change in 360-470 s at load 40-70, an osis-base or osis-crdt one in 550-660 s; a gate selecting roles-model (a held-model or roles-model change, a gate runner, `--all`) pays its `paths` properties, 900-1,000 s; a tools/ change outside the runners takes the docs steps. Default tests are about 0.9x the reference. Where the cost goes, the ranked levers, the levers that need Tess, and the method.
+> Summary: Targets: the whole gate within 10 minutes on ostrich, and default tests 4x cheaper than the 8,553 G per-test reference profile (about 2,140 G), by fixing perf, not shrinking sizes. With the gate's crate selection a sync change gates in 120-260 s (its hold about 70 s, the rest lints), an engine or perm change in 360-470 s at load 40-70, an osis-base or osis-crdt one in 550-660 s; a gate selecting roles-model (a held-model or roles-model change, a gate runner, `--all`) pays its `paths` properties, 900-1,000 s; a tools/ change outside the runners takes the docs steps. Default tests are 0.65x the reference (5,567 G per test, 4,160 G by module). Where the cost goes, the ranked levers, the levers that need Tess, and the method.
 > Priority: normal
 > Tags: tests, performance, sync, engine, tess-call
 
 Each binary's budget is its line in tools/test_cost.txt; each new default test needs a cut beside it. Limits: notes/time-limits.md. Profiles: `/home/ai/osis-profiles/` (newest `pertest-*`).
 
 ## Where it goes
+Default tests at 91a641eb19 (`tools/pertest.py`, ostrich): 5,567 G per test, 1,762 CPU-s; by module 4,235 G (from 4,475 G at 93017c2540: held-model -103 G, osis-sync `differential`, `growth`, `holding`, `deletes` -105 G; new or grown: engine lib `rotation` +33 G, osis-sync `keep` +26 G, `silent` +27 G (its cached `four` world, paid once per gate), `links` +13 G), then 4,164 G with the default seed runners `left_out_holds` and `void_causes_stall_nothing` made `_plain` properties (notes/testing.md: a seed runner is a property). Over the `test` limit (10.35 CPU-s) alone: engine `apply_order::validity_alike_in_every_arrival_order` (50 G: 528 orders, each copy's drop index check 55%: the end-checks lever), `read::a_start_after_a_session_finds_nothing_owed_at_n_and_10n` (43 G), `keep::a_reader_served_by_a_keeper_alone_judges_a_closure_things_other_writers` (40 G, its `world_of` 38%), `growth::a_head_move_relists_nothing_between_a_reader_and_a_store_at_n_and_10n` (35 G), osis `minting::minting_a_thing_with_admin_home_costs_what_it_changed` (27 G), engine lib `apply::keys::tests::author_budget_follows_held_chain` (46 G, issues/pending-boxes-reread.md).
+
+Recent gates (ostrich, load 55-75 unless said): an engine or perm change 4,700-5,200 CPU-s, 470-790 s (hold 350-480 s: default tests about 2,100 CPU-s, properties 2,300-2,500); osis-base or osis-crdt 7,000-7,900 CPU-s, 630-1,020 s at load 16-77 (properties 4,200-4,300 CPU-s). CPU fits the cap; wall is over it whenever load is above about 20.
+
 Gates by what a change reaches (default tests and properties of the crates the change touches and their dependents, notes/gate.md, The selection), a one-line probe edit each, ostrich, wall and CPU without the build and lock wait (limit 598 s):
 - osis-sync (11 binaries; at 93017c2540, load 20-50): 259 s, 1,364 CPU-s, of which lints 131 s (clippy 66 s and the Android check 53 s, both cold after main moved); hold 66 s, 902 CPU-s: default tests 53 s, 736 CPU-s (2,033 G); 7 properties 13 s, 165 CPU-s; GUI tests 45 s, 211 CPU-s.
 - osis-engine (15 binaries, the sim with them; at 93017c2540, load 50): 430 s, 5,149 CPU-s; hold 319 s, 4,852; default tests 141 s, 2,153 (4,215 G); 48 properties 163 s, 2,535; sim 14 s, 163; GUI tests 46 s, 212.
@@ -31,7 +35,8 @@ Measured on ostrich at 938d0584b2, gating an engine and osis-sync change (`--bas
 6. **`LocalPeer::packages_hashed`** (3.5-12% of rotation runs): a sender's package list rebuilt at every engine move; an `Effects` per commit, sound only once every read there is stamped (check under `memo::check_effects(true)`).
 7. **Facts derived again per write** (issues/derived-state-recomputed.md): a part's date and own covers O(n) per write; `Core::bound_to_horizon`, `may_rotate` read a component's whole timeline.
 8. **Allocation**: glibc's malloc family is 10-21% of self samples; ours to cut: `Value` trees for epochs and schema reads, fragment clones, `kdf_key` formatting per call.
-9. **Each CLI call opens the store** and judges every held body (issues/start-cost-grows-with-held.md), so a CLI test of k calls is O(k²).
+9. **Pending boxes read again per secret learned** (issues/pending-boxes-reread.md): O(P² × epochs) for P pending role commits on one thing.
+10. **Each CLI call opens the store** and judges every held body (issues/start-cost-grows-with-held.md), so a CLI test of k calls is O(k²).
 
 Rejected: workspace `opt-level` 2 or 3 for dependencies (a few percent); fake or memoized crypto in tests (debug and release differ; every forgery test must opt out).
 
