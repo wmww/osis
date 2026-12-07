@@ -42,8 +42,8 @@ const ABSENT_BUCKETS: usize = 64;
 /// a log of its changes since the oldest mark.
 #[derive(Clone, Debug)]
 struct Table {
-    /// Counts changes: each stamp is a count it reached, so none is given twice, and the log
-    /// is ordered by it. Never goes back.
+    /// The latest stamp it gave (`STAMPS`), so none is given twice and the log is ordered by
+    /// it. Never goes back.
     seq: u64,
     /// The whole container's stamp: `seq` at its last change, or what an undone `Undoable`
     /// stretch restored it to. Equal at two times, every stamp of the container is.
@@ -88,6 +88,10 @@ trait Lazy: Send + Sync {
     fn stale(&self, key: Option<u64>) -> bool;
     /// The hashes of the rows that may be stale.
     fn stale_keys(&self) -> Vec<u64>;
+    /// Whether the time this thread judges at is inside the interval the row of hash `key`
+    /// holds over now (`None`: every row's): a refresh to the same value that only starts later
+    /// narrows it in place, writing nothing (`Cutoff::refresh_in`).
+    fn row_holds(&self, key: Option<u64>) -> bool;
 }
 
 /// The cutoff table `t`'s stamps lag, if any (`Lazy`).
@@ -135,9 +139,9 @@ impl Table {
         }
     }
 
-    /// A change: the next stamp, now the whole container's.
+    /// A change: the next stamp of the process, now the whole container's.
     fn tick(&mut self) -> u64 {
-        self.seq += 1;
+        self.seq = STAMPS.fetch_add(1, Ordering::AcqRel) + 1;
         self.ver = self.seq;
         self.seq
     }
@@ -241,6 +245,10 @@ impl Table {
         out
     }
 }
+
+/// The process's one stamp sequence: every container's stamps come from it, so stamps of
+/// different containers compare, and a view's horizon (`Horizon`) is a point in it.
+static STAMPS: AtomicU64 = AtomicU64::new(0);
 
 fn bucket(h: u64) -> usize {
     (h % ABSENT_BUCKETS as u64) as usize
@@ -418,12 +426,21 @@ impl Stamps {
 
     /// Every byte key starting with `p` is read (a scan): moved by a write of any such key
     /// (`wrote_bytes`) from now on, if a memo or settle computing on this thread keeps the read.
+    /// A prefix first read takes the container's whole stamp: the writes under it before then
+    /// stamped no prefix, so an older stamp could stand for a scan that changed since (a read at
+    /// an older view would take it as its own).
     pub fn read_prefix(&self, p: &[u8]) {
         // only a read this thread's computation keeps: a memo computing on another thread must
         // not change this container's stamps
         if computing() {
             let h = prefix_hash(p);
-            lock(&self.0).prefixes.entry(p.len()).or_default().insert(h);
+            {
+                let mut t = lock(&self.0);
+                if t.prefixes.entry(p.len()).or_default().insert(h) {
+                    let v = t.ver;
+                    t.keys.insert(h, v);
+                }
+            }
             record(&self.0, || Some(h));
         }
     }
@@ -433,7 +450,7 @@ impl Stamps {
         record(&self.0, || None);
     }
 
-    /// The container's change count, readable where the container is not.
+    /// The container's latest stamp, readable where the container is not (`Changes`).
     pub fn counter(&self) -> Changes {
         Changes(self.0.clone())
     }
@@ -735,7 +752,8 @@ impl Reader {
     }
 }
 
-/// A container's change count read away from the container (`Stamps::counter`).
+/// A container's latest stamp read away from the container (`Stamps::counter`): equal at two
+/// times, it did not change between.
 #[derive(Debug)]
 pub struct Changes(Arc<Mutex<Table>>);
 
@@ -795,6 +813,68 @@ impl Drop for Stamps {
     }
 }
 
+/// What a read at a committed view checks derived values by (notes/snapshot-reads-design.md,
+/// Derived values at a view): the view's horizon `h`, the process's stamp when it was published
+/// (`STAMPS`), and every cutoff's keys due then (`Due`). A derived value is valid at a read when
+/// every read it made holds now, every stamp it saw is at most `h`, every cutoff row it read was
+/// not due at `h`, and the read's time is inside its interval: nothing it read changed since the
+/// view, and the view's state is what it read. A view never changes, so what a read there
+/// computes over a stamp newer than `h` is valid at that view alone: it is kept in the memo's
+/// slot for the view, never in the table the writer and later views share.
+pub struct Horizon {
+    h: u64,
+    /// Views published so far: a memo's slot holds the newest view's answers.
+    id: u64,
+    due: Due,
+}
+
+/// The cutoffs' keys due at a view's publish (`Cutoff::freeze`), by the cutoff's rows.
+#[derive(Default)]
+pub struct Due(HashMap<usize, (Arc<Mutex<Table>>, RowHashes), Ids>);
+
+/// The hashes of some rows of a cutoff (`Due`).
+type RowHashes = Arc<std::collections::HashSet<u64, Ids>>;
+
+impl Due {
+    /// Whether the row of hash `key` of the rows `t` was due (`None`: any of them).
+    fn has(&self, t: &Arc<Mutex<Table>>, key: Option<u64>) -> bool {
+        self.0.get(&(Arc::as_ptr(t) as usize)).is_some_and(|(_, s)| key.map_or(!s.is_empty(), |h| s.contains(&h)))
+    }
+}
+
+static VIEWS: AtomicU64 = AtomicU64::new(0);
+
+thread_local! {
+    /// The view this thread reads at (`Horizon::read`); none: the writer's rule.
+    static READING: RefCell<Option<Arc<Horizon>>> = const { RefCell::new(None) };
+}
+
+impl Horizon {
+    /// A view at the stamps of now, its cutoffs' due keys `due`: for the writer, between two
+    /// transactions.
+    pub fn publish(due: Due) -> Arc<Horizon> {
+        Arc::new(Horizon { h: STAMPS.load(Ordering::Acquire), id: VIEWS.fetch_add(1, Ordering::AcqRel) + 1, due })
+    }
+
+    /// `f` read at this view on this thread: memos and cutoffs take only what is valid here and
+    /// keep by the view rule, and a cutoff refreshes nothing.
+    pub fn read<T>(self: &Arc<Self>, f: impl FnOnce() -> T) -> T {
+        struct Restore(Option<Arc<Horizon>>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                READING.with(|r| *r.borrow_mut() = self.0.take());
+            }
+        }
+        let _r = Restore(READING.with(|r| r.borrow_mut().replace(self.clone())));
+        f()
+    }
+}
+
+/// The view this thread reads at, if any (`Horizon::read`).
+fn reading() -> Option<Arc<Horizon>> {
+    READING.with(|r| r.borrow().clone())
+}
+
 /// One thing a memo read, and the stamp it had. Every memo, `Effects` key and `Cutoff` row keeps
 /// one per read, so it is packed: 32 bytes (`a_dep_is_32_bytes`).
 #[derive(Clone, Debug)]
@@ -817,13 +897,13 @@ impl Dep {
         (!self.whole).then_some(self.key)
     }
     /// Whether the read still has the stamp it saw, and, on a cutoff's rows, its row is not due
-    /// there (`Lazy`).
+    /// there and holds at this thread's judging time (`Lazy`). The writer's rule.
     fn holds(&self) -> bool {
         let (stamp, lazy) = {
             let t = lock(&self.table);
             (t.stamp(self.key()), t.lazy.clone())
         };
-        stamp == self.seen && !lazy.and_then(|l| l.upgrade()).is_some_and(|l| l.stale(self.key()))
+        stamp == self.seen && lazy.and_then(|l| l.upgrade()).is_none_or(|l| !l.stale(self.key()) && l.row_holds(self.key()))
     }
     /// The container and key read, whatever the stamp.
     fn id(&self) -> (usize, Option<u64>) {
@@ -1170,19 +1250,33 @@ struct Entry<V> {
     groups: Box<[Group]>,
     /// The times it holds over: a hit needs this thread's judging time inside.
     spans: Box<[Span]>,
+    /// The newest stamp it saw: a read at a view older than it does not take it (`Horizon`).
+    newest: u64,
+    /// Names this entry among every memo's (`Memo::held`, `Memo::amend`).
+    generation: u64,
     #[cfg(debug_assertions)]
     checks: Checks,
 }
+
+/// Entries made so far, in every memo: each entry's `generation`.
+static GENERATIONS: AtomicU64 = AtomicU64::new(0);
 
 /// The reads `deps[start..end]` of an answer, all of one container, and that container's whole
 /// stamp when they last all held (`None`: not looked at yet). While it stands every stamp of the
 /// container does (`Table::ver`), so they hold without a key looked up: a hit costs a lock per
 /// container read, not a lookup per key, until the container changes.
-#[derive(Clone)]
 struct Group {
     start: usize,
     end: usize,
-    held_at: Cell<Option<u64>>,
+    /// The whole stamp plus one (0: not looked at; a dropped container's wraps to 0, never
+    /// taken as held).
+    held_at: AtomicU64,
+}
+
+impl Clone for Group {
+    fn clone(&self) -> Group {
+        Group { start: self.start, end: self.end, held_at: AtomicU64::new(self.held_at.load(Ordering::Relaxed)) }
+    }
 }
 
 impl<V> Entry<V> {
@@ -1196,34 +1290,55 @@ impl<V> Entry<V> {
             #[cfg(debug_assertions)]
             checks: Checks::new(&deps, &groups),
             groups,
+            newest: deps.iter().map(|d| d.seen).max().unwrap_or(0),
+            generation: GENERATIONS.fetch_add(1, Ordering::Relaxed) + 1,
             deps,
             spans,
         }
     }
 
-    /// Whether it answers here: its reads hold and this thread judges inside its spans.
-    fn hits(&self) -> bool {
-        self.holds() && spans_hold(&self.spans)
-    }
-
-    /// Whether every read still has the stamp it saw.
-    fn holds(&self) -> bool {
+    /// Whether it answers a read at `view` (none: the writer): every read holds now (a cutoff's
+    /// row not due, for the writer now, at a view at its publish, and holding at the judging
+    /// time), at a view every stamp it saw is at most the view's, and this thread judges
+    /// inside its spans.
+    fn hits(&self, view: Option<&Horizon>) -> bool {
+        if view.is_some_and(|v| self.newest > v.h) || !spans_hold(&self.spans) {
+            return false;
+        }
         self.groups.iter().all(|g| {
             let deps = self.deps.get(g.start..g.end).unwrap_or_default();
             let Some(first) = deps.first() else { return true };
-            let lazy = {
-                let t = lock(&first.table);
-                if g.held_at.get() != Some(t.ver) {
-                    if !deps.iter().all(|d| t.stamp(d.key()) == d.seen) {
-                        return false;
-                    }
-                    g.held_at.set(Some(t.ver));
-                }
-                t.lazy.clone()
-            };
-            // a cutoff's rows hold only while not due there, whatever their stamps
-            lazy.and_then(|l| l.upgrade()).is_none_or(|l| deps.iter().all(|d| !l.stale(d.key())))
+            let Some(lazy) = Self::group_stamps_hold(g, deps) else { return false };
+            lazy.is_none_or(|l| {
+                deps.iter().all(|d| {
+                    let due = match view {
+                        Some(v) => v.due.has(&first.table, d.key()),
+                        None => l.stale(d.key()),
+                    };
+                    !due && l.row_holds(d.key())
+                })
+            })
         })
+    }
+
+    /// Whether every read still has the stamp it saw, whatever cutoff rows are due.
+    fn stamps_hold(&self) -> bool {
+        self.groups.iter().all(|g| Self::group_stamps_hold(g, self.deps.get(g.start..g.end).unwrap_or_default()).is_some())
+    }
+
+    /// Whether the reads `deps` of group `g` have their stamps: then the cutoff whose rows
+    /// they are, if any.
+    fn group_stamps_hold(g: &Group, deps: &[Dep]) -> Option<Option<Arc<dyn Lazy>>> {
+        let Some(first) = deps.first() else { return Some(None) };
+        let t = lock(&first.table);
+        let ver = t.ver.wrapping_add(1);
+        if ver == 0 || g.held_at.load(Ordering::Relaxed) != ver {
+            if !deps.iter().all(|d| t.stamp(d.key()) == d.seen) {
+                return None;
+            }
+            g.held_at.store(ver, Ordering::Relaxed);
+        }
+        Some(t.lazy.as_ref().and_then(Weak::upgrade))
     }
 }
 
@@ -1233,7 +1348,7 @@ fn groups(deps: &[Dep]) -> Box<[Group]> {
     for (i, d) in deps.iter().enumerate() {
         match out.last_mut() {
             Some(g) if deps.get(g.start).is_some_and(|x| Arc::ptr_eq(&x.table, &d.table)) => g.end = i + 1,
-            _ => out.push(Group { start: i, end: i + 1, held_at: Cell::new(None) }),
+            _ => out.push(Group { start: i, end: i + 1, held_at: AtomicU64::new(0) }),
         }
     }
     out.into()
@@ -1299,21 +1414,39 @@ fn moves(deps: &[Dep], groups: &[Group]) -> u128 {
 
 /// A function of `K` and of what it reads through stamped containers, computed again only when
 /// something it read changed. A memo read inside another's computation passes on what it read.
+/// Shared by the writer and reads at views (`Horizon`): its tables lock per access, never across
+/// a computation, so two threads may compute one key.
 ///
 /// An answer no longer asked for stays until the memo has doubled since entries were last
 /// checked (`SWEEP`), so a memo holds at most twice what is current plus what was asked since.
 pub struct Memo<K, V> {
     /// Names the memo in costs (`costs::span`, one per computation) and failures.
     name: &'static str,
-    entries: RefCell<HashMap<K, Entry<V>>>,
-    /// Entries kept by the last sweep.
-    kept: Cell<usize>,
+    /// The answers the writer and every view may take.
+    entries: Mutex<Entries<K, V>>,
     /// The answers computed inside debug checks (`costs::pausing`), read only there: a check
     /// spares the measured code no run, yet a check reading a memo many times over (a chain of
     /// memos each reading the one above) computes each answer once.
-    checking: RefCell<HashMap<K, Entry<V>>>,
-    /// `kept`, for `checking`.
-    checking_kept: Cell<usize>,
+    checking: Mutex<Entries<K, V>>,
+    /// The newest view's answers valid there alone (a computation that read a stamp newer than
+    /// the view's horizon), by the view's id: checked by their spans alone, dropped once a
+    /// newer view keeps one.
+    slot: Mutex<Option<Slot<K, V>>>,
+}
+
+/// A view's id and the answers valid at it alone (`Memo::slot`).
+type Slot<K, V> = (u64, HashMap<K, Entry<V>>);
+
+/// A memo's table of answers, and how many its last sweep kept.
+struct Entries<K, V> {
+    map: HashMap<K, Entry<V>>,
+    kept: usize,
+}
+
+impl<K, V> Default for Entries<K, V> {
+    fn default() -> Self {
+        Entries { map: HashMap::new(), kept: 0 }
+    }
 }
 
 /// A kept answer that hits (`Memo::kept`): what it read, the times it holds over, and whether
@@ -1330,9 +1463,13 @@ struct Hit<V> {
 /// at infinity an answer nobody asks for again is never dropped.
 const SWEEP: usize = 2;
 
+/// An entry a writer held (`Memo::held`): `Memo::amend` patches that entry alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Generation(u64);
+
 impl<K: Hash + Eq + Clone, V: Clone + PartialEq + std::fmt::Debug> Memo<K, V> {
     pub fn new(name: &'static str) -> Self {
-        Memo { name, entries: RefCell::new(HashMap::new()), kept: Cell::new(0), checking: RefCell::new(HashMap::new()), checking_kept: Cell::new(0) }
+        Memo { name, entries: Mutex::default(), checking: Mutex::default(), slot: Mutex::new(None) }
     }
 
     /// The value of `f` for `k`: the one kept while nothing it read has changed.
@@ -1380,67 +1517,92 @@ impl<K: Hash + Eq + Clone, V: Clone + PartialEq + std::fmt::Debug> Memo<K, V> {
     }
 
     /// The answer kept for `k` while it holds (inside a debug check, one kept for checks too),
-    /// read by a writer about to change what it was read from (`amend`) or to order its own
-    /// computations: nothing computing depends on it.
-    pub fn held(&self, k: &K) -> Option<V> {
-        let kept = |m: &RefCell<HashMap<K, Entry<V>>>| m.borrow().get(k).filter(|e| e.hits()).map(|e| e.value.clone());
+    /// and which entry it is: read by a writer about to change what it was read from (`amend`)
+    /// or to order its own computations. Nothing computing depends on it.
+    pub fn held(&self, k: &K) -> Option<(V, Generation)> {
+        let kept = |m: &Mutex<Entries<K, V>>| lock(m).map.get(k).filter(|e| e.hits(None)).map(|e| (e.value.clone(), Generation(e.generation)));
         kept(&self.entries).or_else(|| kept(&self.checking).filter(|_| crate::costs::pausing()))
     }
 
-    /// Keeps `value` as `k`'s answer at the stamps of now. For a writer that held `k`'s answer
-    /// (`held`), changed what it was read from and knows what a fresh run gives after that
-    /// (a state decoded once and patched by each join costs the join, not the state). Nothing
-    /// is kept if `k` has no entry. An entry holding over a time interval goes instead: the
-    /// interval a fresh run would hold over is not known. Debug builds compare it with a fresh
-    /// run like any hit.
-    pub fn amend(&self, k: &K, value: V) {
-        let mut entries = self.entries.borrow_mut();
-        if entries.get(k).is_some_and(|e| !e.spans.is_empty()) {
-            entries.remove(k);
+    /// Keeps `value` as `k`'s answer at the stamps of now, if `k`'s entry is still the one the
+    /// writer held (`held`, which gave `g`). For a writer that held `k`'s answer, changed what
+    /// it was read from and knows what a fresh run gives after that (a state decoded once and
+    /// patched by each join costs the join, not the state). An entry kept since (a read
+    /// computed one once the held one stopped holding) is left alone: what it read is not what
+    /// the writer patched. An entry holding over a time interval goes instead: the interval a
+    /// fresh run would hold over is not known. Debug builds compare it with a fresh run like
+    /// any hit.
+    pub fn amend(&self, k: &K, g: Generation, value: V) {
+        let mut entries = lock(&self.entries);
+        let Some(e) = entries.map.get_mut(k).filter(|e| e.generation == g.0) else { return };
+        if !e.spans.is_empty() {
+            entries.map.remove(k);
             return;
         }
-        if let Some(e) = entries.get_mut(k) {
-            e.value = value;
-            e.deps = e.deps.iter().map(|d| Dep { seen: lock(&d.table).stamp(d.key()), ..d.clone() }).collect();
-            e.groups = groups(&e.deps);
-        }
+        e.value = value;
+        e.deps = e.deps.iter().map(|d| Dep { seen: lock(&d.table).stamp(d.key()), ..d.clone() }).collect();
+        e.groups = groups(&e.deps);
+        e.newest = e.deps.iter().map(|d| d.seen).max().unwrap_or(0);
     }
 
-    /// The answer kept for `k` if it still holds, what it read, and whether to compare it with
-    /// a fresh run (debug builds, `Checks`).
+    /// The answer kept for `k` if it hits here (`Entry::hits`; at a view, else the view's own
+    /// in the slot), what it read, and whether to compare it with a fresh run (debug builds,
+    /// `Checks`).
     fn kept(&self, k: &K) -> Option<Hit<V>> {
-        let mut entries = self.entries.borrow_mut();
-        let Some(e) = entries.get_mut(k).filter(|e| e.hits()) else {
-            let checking = self.checking.borrow();
-            let e = checking.get(k).filter(|e| crate::costs::pausing() && e.hits())?;
-            return Some(Hit { value: e.value.clone(), deps: e.deps.clone(), spans: e.spans.clone(), check: false });
-        };
-        #[cfg(debug_assertions)]
-        let check = e.checks.hit(&e.deps, &e.groups);
-        #[cfg(not(debug_assertions))]
-        let check = false;
-        Some(Hit { value: e.value.clone(), deps: e.deps.clone(), spans: e.spans.clone(), check })
+        let view = reading();
+        {
+            let mut entries = lock(&self.entries);
+            if let Some(e) = entries.map.get_mut(k).filter(|e| e.hits(view.as_deref())) {
+                #[cfg(debug_assertions)]
+                let check = e.checks.hit(&e.deps, &e.groups);
+                #[cfg(not(debug_assertions))]
+                let check = false;
+                return Some(Hit { value: e.value.clone(), deps: e.deps.clone(), spans: e.spans.clone(), check });
+            }
+        }
+        if let Some(v) = &view {
+            let slot = lock(&self.slot);
+            if let Some(e) = slot.as_ref().filter(|(id, _)| *id == v.id).and_then(|(_, m)| m.get(k)).filter(|e| spans_hold(&e.spans)) {
+                return Some(Hit { value: e.value.clone(), deps: e.deps.clone(), spans: e.spans.clone(), check: false });
+            }
+        }
+        let checking = lock(&self.checking);
+        let e = checking.map.get(k).filter(|e| crate::costs::pausing() && e.hits(view.as_deref()))?;
+        Some(Hit { value: e.value.clone(), deps: e.deps.clone(), spans: e.spans.clone(), check: false })
     }
 
-    /// Keeps `value` for `k`. A sweep drops entries whose reads moved, whatever the time: one
-    /// holding over another interval may serve another judging time.
+    /// Keeps `value` for `k`: in the shared table unless computed at a view over a stamp newer
+    /// than the view's (then in the view's slot, valid there alone). A sweep drops entries
+    /// whose reads moved, whatever the time: one holding over another interval may serve
+    /// another judging time.
     fn keep(&self, k: &K, value: &V, deps: Arc<[Dep]>, spans: Box<[Span]>) {
-        let (entries, kept) = match crate::costs::pausing() {
-            true => (&self.checking, &self.checking_kept),
-            false => (&self.entries, &self.kept),
-        };
-        let mut entries = entries.borrow_mut();
-        entries.insert(k.clone(), Entry::new(value.clone(), deps, spans));
-        if entries.len() >= SWEEP.saturating_mul(kept.get().max(1)) {
-            entries.retain(|_, e| e.holds());
-            kept.set(entries.len());
+        if let Some(v) = reading().filter(|v| deps.iter().any(|d| d.seen > v.h)) {
+            if crate::costs::pausing() {
+                return;
+            }
+            let mut slot = lock(&self.slot);
+            if slot.as_ref().is_none_or(|(id, _)| *id < v.id) {
+                *slot = Some((v.id, HashMap::new()));
+            }
+            // a view older than the slot's keeps nothing
+            if let Some((_, m)) = slot.as_mut().filter(|(id, _)| *id == v.id) {
+                m.insert(k.clone(), Entry::new(value.clone(), deps, spans));
+            }
+            return;
+        }
+        let table = if crate::costs::pausing() { &self.checking } else { &self.entries };
+        let mut entries = lock(table);
+        entries.map.insert(k.clone(), Entry::new(value.clone(), deps, spans));
+        if entries.map.len() >= SWEEP.saturating_mul(entries.kept.max(1)) {
+            entries.map.retain(|_, e| e.stamps_hold());
+            entries.kept = entries.map.len();
         }
     }
 
-    /// Entries held (tests).
+    /// Entries held in the shared table (tests).
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
-        self.entries.borrow().len()
+        lock(&self.entries).map.len()
     }
 }
 
@@ -1450,11 +1612,14 @@ impl<K: Hash + Eq + Clone, V: Clone + PartialEq + std::fmt::Debug> Memo<K, V> {
 impl<K: Hash + Eq + Clone, V: Clone> Clone for Memo<K, V> {
     fn clone(&self) -> Self {
         let entries = match crate::copying::in_copy() {
-            true => self.entries.borrow().iter().map(|(k, e)| (k.clone(), Entry { deps: e.deps.iter().map(|d| Dep { table: copied(&d.table), ..d.clone() }).collect(), spans: e.spans.iter().map(Span::copied).collect(), ..e.clone() })).collect(),
-            false => HashMap::new(),
+            true => {
+                let e = lock(&self.entries);
+                let map = e.map.iter().map(|(k, e)| (k.clone(), Entry { deps: e.deps.iter().map(|d| Dep { table: copied(&d.table), ..d.clone() }).collect(), spans: e.spans.iter().map(Span::copied).collect(), ..e.clone() })).collect();
+                Entries { map, kept: e.kept }
+            }
+            false => Entries::default(),
         };
-        let kept = if crate::copying::in_copy() { self.kept.get() } else { 0 };
-        Memo { name: self.name, entries: RefCell::new(entries), kept: Cell::new(kept), checking: RefCell::new(HashMap::new()), checking_kept: Cell::new(0) }
+        Memo { name: self.name, entries: Mutex::new(entries), checking: Mutex::default(), slot: Mutex::new(None) }
     }
 }
 
@@ -1671,14 +1836,14 @@ fn spans_hold(s: &[Span]) -> bool {
     s.iter().all(Span::holds)
 }
 
-/// Whether readers of a row that read `old` must move for `now`: `now` does not hold at every
-/// time `old` did (on a clock `old` did not read, at every time). A reader holds over the row's
-/// interval at its read, so one judging at a time `now` leaves out would answer for it.
-fn spans_moved(old: &[Span], now: &[Span]) -> bool {
-    let covers = |n: &Span, from: u64, to: u64| n.from <= from && n.end() >= to;
-    let old_left = old.iter().any(|o| now.iter().find(|n| n.same_clock(o)).is_some_and(|n| !covers(n, o.from, o.end())));
-    let new_bounded = now.iter().any(|n| !old.iter().any(|o| o.same_clock(n)) && !covers(n, 0, u64::MAX));
-    old_left || new_bounded
+/// Whether a cutoff row refreshed to the same value, its spans from `old` to `now`, writes its
+/// stamp: unless `now` only starts later than `old` on some clocks (the same clocks, the same
+/// ends). Such a row narrows in place: every read of a row checks the row's interval at its
+/// judging time (`Lazy::row_holds`), and a view's row is still its own (narrower than at the
+/// view, the same value). Any other change of interval writes: a follower wakes at the end it
+/// copied, and a read at an older view must not take an interval its view's row did not hold.
+fn row_moves(old: &[Span], now: &[Span]) -> bool {
+    old.len() != now.len() || now.iter().any(|n| !old.iter().any(|o| o.same_clock(n) && o.whole == n.whole && o.end() == n.end() && o.from <= n.from))
 }
 
 /// The memo computing on this thread, if any, holds only from `from` to `to` on clock `c`
@@ -2392,6 +2557,98 @@ mod tests {
         m.update(1, add(2));
         assert!(std::ptr::eq(at, Arc::as_ptr(m.get(&1).unwrap())), "edited in place");
         assert_eq!(m.get(&1).unwrap().len(), 2);
+    }
+
+    /// A view of nothing due, at the stamps of now.
+    fn view() -> Arc<Horizon> {
+        Horizon::publish(Due::default())
+    }
+
+    // spec: none (internal: notes/snapshot-reads-design.md, Derived values at a view). A read at
+    // a view takes the writer's answer whose reads are all older than the view, and never one
+    // over a write after it: it computes its own, over the view's values.
+    #[test]
+    fn a_read_at_a_view_takes_only_answers_its_view_holds() {
+        let mut m: Stamped<u8, u8> = Stamped::default();
+        m.insert(1, 10);
+        m.insert(2, 20);
+        let memo: Memo<u8, u8> = Memo::new("test view");
+        // `at`: the view's values, read live for the stamps
+        let ask = |m: &Stamped<u8, u8>, k: u8, at: Option<u8>| memo.get(&k, || at.unwrap_or(m.get(&k).copied().unwrap_or(0)));
+        ask(&m, 1, None);
+        let v = view();
+        crate::costs::take();
+        assert_eq!(v.read(|| ask(&m, 1, Some(10))), 10);
+        assert_eq!(runs("test view"), 0, "its reads older than the view: a hit");
+        m.insert(2, 21);
+        assert_eq!(ask(&m, 2, None), 21);
+        assert_eq!(v.read(|| ask(&m, 2, Some(20))), 20, "the writer's answer over a write after the view is not the view's");
+        assert_eq!(runs("test view"), 2);
+    }
+
+    // spec: none (internal: notes/snapshot-reads-design.md, Derived values at a view). What a
+    // read at a view computes over a write after it is valid at that view alone: the writer
+    // never takes it, the view's next read does, a newer view's does not.
+    #[test]
+    fn a_view_only_answer_stays_out_of_the_shared_table() {
+        let mut m: Stamped<u8, u8> = Stamped::default();
+        m.insert(3, 30);
+        let memo: Memo<u8, u8> = Memo::new("test view only");
+        let ask = |m: &Stamped<u8, u8>, at: Option<u8>| memo.get(&3, || at.unwrap_or(m.get(&3).copied().unwrap_or(0)));
+        let v = view();
+        m.insert(3, 31);
+        crate::costs::take();
+        assert_eq!(v.read(|| ask(&m, Some(30))), 30);
+        assert_eq!(v.read(|| ask(&m, Some(30))), 30);
+        assert_eq!(runs("test view only"), 1, "the view's own answer, kept for it");
+        assert_eq!(ask(&m, None), 31, "the writer computes its own");
+        assert_eq!(runs("test view only"), 1);
+        let newer = view();
+        assert_eq!(newer.read(|| ask(&m, Some(31))), 31);
+        assert_eq!(runs("test view only"), 0, "a newer view takes the writer's");
+    }
+
+    // spec: none (internal: notes/snapshot-reads-design.md, Derived values at a view). A writer's
+    // `amend` patches only the entry it held: one kept since (a read's, once the held one
+    // stopped holding at the writer's write) is left alone.
+    #[test]
+    fn amend_leaves_an_entry_kept_after_held() {
+        let mut m: Stamped<u8, u8> = Stamped::default();
+        m.insert(1, 1);
+        let memo: Memo<u8, u8> = Memo::new("test amend");
+        let ask = |m: &Stamped<u8, u8>| memo.get(&1, || m.get(&1).copied().unwrap_or(0));
+        ask(&m);
+        let (_, g) = memo.held(&1).unwrap();
+        m.insert(1, 2);
+        let v = view();
+        assert_eq!(v.read(|| ask(&m)), 2);
+        memo.amend(&1, g, 99);
+        assert_eq!(ask(&m), 2, "the read's entry stands");
+        let (_, g) = memo.held(&1).unwrap();
+        m.insert(1, 3);
+        memo.amend(&1, g, 3);
+        crate::costs::take();
+        assert_eq!(ask(&m), 3);
+        assert_eq!(runs("test amend"), 0, "the entry held is patched");
+    }
+
+    // spec: none (internal: notes/snapshot-reads-design.md, Derived values at a view). A prefix
+    // first read takes the container's whole stamp: read at a view after a write under it, the
+    // scan is the view's alone, not one the writer could take as current.
+    #[test]
+    fn a_prefix_first_read_after_a_write_under_it_is_view_only() {
+        let s = Stamps::default();
+        s.wrote_bytes(b"x", true);
+        let v = view();
+        s.wrote_bytes(b"abc", true);
+        let memo: Memo<u8, u8> = Memo::new("test fresh prefix");
+        v.read(|| {
+            memo.get(&0, || {
+                s.read_prefix(b"ab");
+                0
+            })
+        });
+        assert_eq!(memo.len(), 0, "kept for the view alone");
     }
 
     // spec: none (internal: notes/engine.md, Stamps). Over random writes, removals, opens
