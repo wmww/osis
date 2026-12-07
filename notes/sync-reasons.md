@@ -38,7 +38,7 @@ The properties sync gives: spec/sync.md §2, spec/sync-store.md §2 What a sync 
 ## Rejected
 - Record chains as the sync unit (above).
 - State Merkle trees over aspects or the reference graph: they expose shape and must follow a cyclic graph.
-- Holding everything minted with a thing by record chain (a complete backup by default): every thing would be held wherever its mint admin is. Tess chose explicit strongs (spec/sync-set.md §2).
+- Holding everything minted with a thing by record chain (a complete backup by default): every thing would be held wherever its mint admin is; strongs say what is held (spec/sync-set.md §2).
 - Unverifiable per-entry expiry (first or latest copy wins): the prefix fixes them by blob ID instead.
 - Elsewhere: rejected deletion designs in notes/sync-convergence.md, rejected access designs in notes/sync-access.md.
 

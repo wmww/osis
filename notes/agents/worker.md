@@ -4,7 +4,7 @@
 A worker does one job from its brief and lands it on main. Read notes/agents/common.md first, then what the brief names.
 
 ## Setup
-- Ignore the working directory your environment names. `W=$(tools/claim <name>)` from /home/ai/osis (notes/build.md, Worktrees), also for a notes-, issues- or spec-only job (nothing builds); work only there and touch nothing in the main checkout. Spawn no helper agents: only the coordinator spawns (the slots are shared).
+- Ignore the working directory your environment names. `W=$(tools/claim <name>)` from /home/ai/osis, also for a notes-, issues- or spec-only job; work only there and touch nothing in the main checkout. Spawn no helper agents: only the coordinator spawns (the slots are shared).
 - One session that never waits on another job: pieces in order, each landed. Once the session is long, stop at the next landed point and report what is left.
 
 ## The work
@@ -25,7 +25,7 @@ This list stays short: a new rule replaces one here or goes into a tool.
 
 ## Landing
 - Commit logical chunks. A commit deleting or replacing tests names them (old → new or cover). Messages end with a Co-Authored-By line naming your own model (CLAUDE.md, Workflow).
-- Code, notes or both: `tools/land` in your worktree (its header: rebases onto a moved main, policy on the rebased tree, push HEAD to main; it stops when the rebase owes clippy and tests). A bare `git push` from a claimed branch fails, its name not being main's.
+- Code, notes or both: `tools/land` in your worktree (its header: rebases onto a moved main, runs policy, pushes HEAD to main; it stops when the rebase owes clippy and tests).
 - Never `git reset --soft` onto a remote ref (other agents move it under you; to squash, reset onto the rebase base by hash). Before landing, `git diff --stat origin/main...HEAD` lists only your files.
 - A branch pushed for a reviewer goes under the branch's own name or `<coordinator>-<name>`: `tools/claim` and `tools/merge-branch` find either.
 - Leave the worktree claimed for the reviewer, unless the job was notes, issues and spec only (no reviewer) or the brief says to release: then `wt release` inside the worktree, last.

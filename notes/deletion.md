@@ -1,5 +1,5 @@
 # Deletion: what each kind promises
-> Summary: Tess's split of deletion into two purposes. Erasure (purge, expiry) promises the data is gone for good, a tombstone allowed; storage reclaim (history leaving under its thing's setting, releasing a thing) promises nothing builds up, and leaving no trace is part of its contract, so what it removed may come back. Every deletion mechanism belongs to exactly one side.
+> Summary: Deletion's two purposes. Erasure (purge, expiry) promises the data is gone for good, a tombstone allowed; storage reclaim (history leaving under its thing's setting, releasing a thing) promises nothing builds up, and leaving no trace is part of its contract, so what it removed may come back. Every deletion mechanism belongs to exactly one side.
 
 ## Erasure: the data is gone for good
 - **Purge** and **expiry**. After them the data is gone at every node and stays gone; a stale copy never brings it back.
@@ -17,4 +17,4 @@
 - A mechanism that reclaims storage must not write a lasting record of what it removed; if it needs a request to reach other nodes, that request must be forgettable, kept only while a held thing depends on, lists or references the removed thing, so what is kept is bounded by live things, never by what was removed.
 - Lasting headers are erasure's: a purge may leave one, a release never does.
 - A mechanism that erases may keep a tombstone, and a purge must.
-- Naming: the reclaim verb for a thing is `release` (Tess preferred it to "drop", which the engine uses for bodies, and "free"). The erasure of a thing is a purge of its creation.
+- Naming: the reclaim verb for a thing is `release` ("drop" is the engine's word for bodies). The erasure of a thing is a purge of its creation.
