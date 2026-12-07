@@ -171,7 +171,7 @@ fn a_rotation_before_the_cut_wraps_under_what_it_supersedes_or_not_at_all() {
     }
 }
 
-// spec/keys.md §8 (the boxing rule; current: model X_cut_nofloor): B holds A's cut but not the
+// spec/keys.md §8 (the boxing rule), §9 (current: model X_cut_nofloor): B holds A's cut but not the
 // rotation before it, so the epoch before that is current at B beside the cut. B's re-seals box
 // N at no epoch below N's floor, and N counts none current; B rotates over it instead (a low
 // floor), boxing N.

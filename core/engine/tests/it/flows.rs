@@ -970,7 +970,7 @@ fn head_of(lp: &mut LocalPeer, k: usize, a: &Tid) -> std::sync::Arc<osis_blob::H
     lp.peers[k].engine.unit_head(a).unwrap().unwrap().head.clone()
 }
 
-// spec/keys.md §13 Rotation duties, spec/keys.md §12 (Holders; Stale): the cascade: node d1
+// spec/keys.md §13 Rotation duties, spec/keys.md §12 (Holders), §5 (Stale): the cascade: node d1
 // removed from account P, P a writer of holder T, T a writer of doc U. No departure is U's; before
 // P's other node encrypts under U it rotates T (its box to P stale), then U (its box to T
 // stale); d1 holds neither new secret.
@@ -2045,7 +2045,7 @@ fn vandal_that_left_recovered_by_due_rotation() {
     assert_eq!(sealed_write(&mut lp, 0, d, "again"), BTreeSet::from([2, 3]));
 }
 
-// spec/keys.md §4 (rotating needs only the role to rotate; History box), spec/keys.md §13 Rotation duties: the vandal
+// spec/keys.md §4 (rotating needs only the role to rotate), §7 (History box), spec/keys.md §13 Rotation duties: the vandal
 // rotates to itself while an honest writer's concurrent rotation misses the admin; the admin
 // holds both. Removing the vandal rotates over both epochs, the honest one unread; the honest
 // writer, boxed, adds its epoch to the re-key's history after a pass, so the admin and the

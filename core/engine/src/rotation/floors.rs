@@ -119,7 +119,7 @@ pub(crate) struct ReadFloor {
 
 impl ReadFloor {
     /// Whether a part (not under roles) of held commit `c` on a thing under these secrets lies sealed
-    /// below this node's floor (spec/keys.md §17 State at a cut, Roles secrets: a holder of a
+    /// below this node's floor (spec/keys.md §17 State at a cut, §7 Roles secrets: a holder of a
     /// floor opens a role commit's role parts from below it, nothing else): it never opens here,
     /// so missing it is lacking nothing (spec/sync-judgement.md §1). Known where `c` is a read
     /// rotation to an epoch of n at most this node's floor: its sections lie under an epoch it

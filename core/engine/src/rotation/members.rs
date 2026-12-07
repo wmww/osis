@@ -355,7 +355,7 @@ pub(crate) fn left_out_at(tx: &mut Tx<'_>, a: &Tid, m: &Tid, r: Role) -> Result<
     Ok(out)
 }
 
-/// Whether left-out cause `c`, held here, stands (spec/keys.md §12, Left out): a commit writing
+/// Whether left-out cause `c`, held here, stands (spec/keys.md §11, Left out at): a commit writing
 /// a keyset (a rotation) while held, valid or not: valid, its keyset supersedes what it lists or
 /// is an epoch a departed party holds; invalid, it is a keyset no box may name; any other while
 /// one of its grant writes is a departure's that its holder still has here, other than this
@@ -403,7 +403,7 @@ pub(super) fn writes_keyset(core: &Core, c: &CommitId) -> bool {
     core.ix.commits.get(c).is_some_and(|m| m.view.aspects.iter().any(|a| a.ak.as_str() == "keys.0" && core.ix.keyset_parts.get(&a.tid).is_some_and(|s| s.contains(c))))
 }
 
-/// Re-key (spec/keys.md §12, Left out): whether `a` leaves its holder `m`, holding `r` or
+/// Re-key (spec/keys.md §13, Re-key): whether `a` leaves its holder `m`, holding `r` or
 /// more on `a` for keys with key access, out of `r` at a current keyset of `m` (a held valid one
 /// no other held valid keyset that is not foreign lists, and none this node's view of `m`
 /// holds superseded: a foreign keyset is listed nowhere, superseded by the history box of the
@@ -829,7 +829,7 @@ fn stale_unwritten(core: &Core, m: &Tid, r: Role, k: &Epoch, held: &Keysets) -> 
 }
 
 /// Whether `a`'s epoch `e` of role `r` boxes a holder past its key access to `a`, by a box of
-/// its `secrets.0` state (spec/keys.md §13 Rotation duties, rule 4: a node that may rotate `a` re-keys while a
+/// its `secrets.0` state (spec/keys.md §13 Before encrypting, knowing re-key: a node that may rotate `a` re-keys while a
 /// current epoch does), with the causes (Left out: the keyless grants' grant writes); `None`
 /// when it does not.
 pub(crate) fn keyless_at(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Result<Option<BTreeSet<CommitId>>> {

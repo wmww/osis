@@ -1056,7 +1056,7 @@ pub(crate) fn history_boxes(tx: &mut Tx<'_>, who: &Tid, a: &Tid) -> Result<Histo
     Ok(hist)
 }
 
-/// The history add for `a` (spec/keys.md §7, History box): for each current epoch whose
+/// The history add for `a` (spec/keys.md §13, History add): for each current epoch whose
 /// secret this node holds established and may encrypt under (`history_boxes`), an entry carrying
 /// every earlier superseded established secret it holds when one is not listed, put beside the
 /// entries there, by any node holding the epoch's role (a reader too: a secret once shared

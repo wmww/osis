@@ -1093,7 +1093,7 @@ impl Engine {
             return Ok(GivingWrap::Plain);
         }
         let Some(epochs) = self.epochs(&a) else { return Ok(GivingWrap::Lacking) };
-        // what it gives is established here first (spec/keys.md §9 Established only): a grant or
+        // what it gives is established here first (spec/keys.md §9 Uses): a grant or
         // re-seal goes on from a node holding the rotation that made the epochs it boxes
         let re = epochs.role(role);
         if !given.iter().all(|e| re.is_established(e)) {

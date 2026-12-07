@@ -87,7 +87,7 @@ fn secrets_keys() -> [osis_base::Ak; 2] {
     ["secrets.0", "keys.0"].map(|k| osis_base::Ak::new(k).unwrap())
 }
 
-// spec/keys.md §10 (Covers; Names): carried in the history box: N, granted admin after the
+// spec/keys.md §10 (Covers), §6 (Names): carried in the history box: N, granted admin after the
 // mint admin compacted and dropped R1's bodies (R1 removed writer W), holds the read epoch's history
 // box from the `secrets.0` snapshot, so the epoch covers W's departure there: no rotation, as
 // when N holds R1.
@@ -117,7 +117,7 @@ fn compacted_rotation_covers_its_names() {
     }
 }
 
-// spec/keys.md §1 (names: an entry is bound to a held valid keyset body), spec/validity.md
+// spec/keys.md §6 (names: an entry is bound to a held valid keyset body), spec/validity.md
 // §2: N drops R1's `secrets.0` body under the mint admin's compaction snapshot (which carries
 // the read epoch's entry), then R1's `keys.0` body under admin P's snapshot S; the mint admin
 // then lowers P with a frontier not listing S, so S turns invalid and that body is missing again
@@ -1184,7 +1184,7 @@ fn departures_settle(lp: &mut LocalPeer, g: Tid, was: [Option<Role>; 5]) {
 }
 
 
-// spec/permissions.md §2.3 (finalize), spec/keys.md §4 (rotating needs only the role to rotate; History box): mint admin A (0) rotates write leaving out admin X (2), then sets an
+// spec/permissions.md §2.3 (finalize), spec/keys.md §4 (rotating needs only the role to rotate), §7 (History box): mint admin A (0) rotates write leaving out admin X (2), then sets an
 // `until` on writer D's (1) grant. Past it, X finalizes D with the rotation although it lacks the
 // current write secret: that epoch is superseded unread, and A, holding it, adds it to X's
 // epoch's history, so X reads what went under it.
@@ -1570,7 +1570,7 @@ pub(super) fn opens_through(lp: &mut LocalPeer, i: usize, a: Tid, m: Tid, epochs
     got
 }
 
-// spec/keys.md §10 (Covers; Names), study C2: fork-sibling re-seal: a1 grants D read; a2
+// spec/keys.md §10 (Covers), §6 (Names), study C2: fork-sibling re-seal: a1 grants D read; a2
 // rotates A twice, to e1, before reading the grant (no box for D); a1, not holding e1, removes D
 // (its own rotation forks e1 one n lower, so a1 takes e1 as newest). e1 holds no box for D but its
 // rotator never knew of the removal, so it covers nothing: a1 rotates before encrypting. a2 then
@@ -1719,7 +1719,7 @@ fn renewed_holder_resealed() {
     assert!(at_d.read.newest_held().is_some() && at_d.write.newest_held().is_some(), "D2 holds no current secret of G");
 }
 
-// spec/keys.md §4 (rotating needs only the role to rotate; Lists; History box): B and D, writers granted concurrently, each rotate read twice leaving the other out (each
+// spec/keys.md §4 (rotating needs only the role to rotate), §1 (Lists), §7 (History box): B and D, writers granted concurrently, each rotate read twice leaving the other out (each
 // lacks the other's forks, one n past A's), and A removes reader X, then is gone. Each knowing
 // the removal is blocked (the newest fork does not cover it) and rotates at once, lacking the
 // other's fork; the rotations fork, and each ends holding every fork's secret (the rotations'
@@ -1986,7 +1986,7 @@ fn lowered_unaware() -> (LocalPeer, Tid, Vec<Tid>, BTreeSet<osis_base::CommitId>
     (lp, g, tids, dem)
 }
 
-// spec/keys.md §9 (Unsuperseded; Lists), §13 (withdraws): peers A (0, mint admin), a2 (1, admin), M
+// spec/keys.md §9 (Unsuperseded), §1 (Lists), §13 (withdraws): peers A (0, mint admin), a2 (1, admin), M
 // (2, reader), R (3, admin). A lowers a2 to write (D); a2, unaware, removes M (W); R, holding W
 // but not D, rotates read (e_R, naming W, boxing no M). At A, W applies nothing (a2 a writer at
 // its point): M reads on, and e_R's names are met at no holder of its secret, yet e_R is current

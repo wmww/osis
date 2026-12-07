@@ -159,7 +159,7 @@ fn leaver_uncovered(role: Role, how: Forge) {
 
 // spec/keys.md §10 (covers): a plain self-removal stays uncovered (the baseline). W's
 // self-removal by its own writes covers nothing:
-// - spec/keys.md §10 (Covers; Met; Departs mark): it puts an entry at the current read epoch
+// - spec/keys.md §10 (Covers), §6 (Met; Departs mark): it puts an entry at the current read epoch
 //   naming its own mark; the mark establishes, never covers.
 // - spec/keys.md §6 (bound: an entry counts only as the rotation commit whose keyset publishes
 //   its digest): after it, W backdates a commit before it putting an entry at the current read
@@ -180,7 +180,7 @@ fn self_removal_uncovered() {
     leaver_uncovered(Role::Read, Forge::Listed);
 }
 
-// spec/keys.md §2 (Holds; Departure; Covers), §8 (rotator): over grants with key access; the departs mark's author holds r, spec/keys.md §12 Role cycles (a keyless grant gives no read through
+// spec/keys.md §2 (Holds), §10 (Departure; rotator; Covers): over grants with key access; the departs mark's author holds r, spec/keys.md §12 Role cycles (a keyless grant gives no read through
 // it): W writes G and is mint admin of H; G reads H, then H reads G (closing the cycle:
 // keyless). W's self-removal rotates read and write, its departs mark naming itself. W still
 // holds read on G through H, but keyless: it reads nothing through it, so its rotation covers
@@ -211,7 +211,7 @@ fn leaver_through_keyless_grant() {
     }
 }
 
-// spec/keys.md §13 (History add: when it holds r on the thing; Holds: over grants with key
+// spec/keys.md §13 (History add: when it holds r on the thing), §2 (Holds: over grants with key
 // access): X rotates G's read leaving A out, so A's next rotation lists X's epoch e0 without its
 // secret and its history lacks it. Reader W, boxed at both, self-removes; it still holds read on
 // G through H, whose grant closes a cycle (keyless). That role counts for validity, not for keys:
