@@ -319,17 +319,16 @@ instances=(
   "incarnation converge Incarnation INC_unit.cfg fail:temporal"  # negative control: resumed from the stored position, the view keeps what the source no longer shows
   "incarnation converge Incarnation IN_class.cfg pass"           # a stub widening to reader: the class is part of what a position counts against
   "incarnation converge Incarnation INC_class.cfg fail:temporal" # negative control: kept position, the entries a stub was not served are never shown
-  "routes converge Routes RT_frontier.cfg pass"             # routes rule: a frontier drop (no rotation) ending a holder's grant is served to it
-  "routes converge Routes RTC_frontier.cfg fail:temporal"   # today: only rotations of S's thing are ending entries
-  "routes converge Routes RT_derived.cfg pass"              # ... a derived epoch's base rotating
-  "routes converge Routes RTC_derived.cfg fail:temporal"    # today: no entry of S's units, served nothing
+  "routes converge Routes RT_loser.cfg pass"                # routes rule: a frontier drop under an epoch the holder lacks, read through the copy at its certificate epoch
+  "routes converge Routes RT_winner.cfg pass"               # ... a write making the holder's void grant stand, under an epoch it takes only after
+  "routes converge Routes RT_alone.cfg pass"                # ... a removal that went alone, logged under the covering rotation's epoch
   "routes converge Routes RT_grows.cfg pass"                # ... an entry that becomes ending after it was logged
+  "routes converge Routes RTC_unread.cfg fail:temporal"     # today: no copy on the unit's own thing
+  "routes converge Routes RTC_alone.cfg fail:temporal"      # today: no copy; the removal's body is under an epoch the holder lacks
+  "routes converge Routes RTC_newest.cfg fail:temporal"     # negative control: the copy at the newest epoch boxed to the holder, which the winner takes only after
+  "routes converge Routes RTC_forget.cfg fail:temporal"     # negative control: the ended grant commit goes once it gives nothing, the copy with it
+  "routes converge Routes RTC_spent.cfg fail:temporal"      # negative control: a spent credential keyed on the rotations alone: a copy logged after the close never reopens
   "routes converge Routes RTC_grows.cfg fail:temporal"      # negative control: ending judged when logged
-  "routes converge Routes RTC_spent.cfg fail:temporal"      # negative control: a spent credential stands on the rotations alone: a frontier drop after the close never reopens
-  "routes converge Routes RTC_unread.cfg fail:temporal"     # negative control: no copy: the frontier drop lies under an epoch the holder lacks
-  "routes converge Routes RTC_forget.cfg fail:temporal"     # negative control: the copy, but the ended grant write goes once it gives nothing, the copy with it
-  "routes converge Routes RT_alone.cfg pass"                # ... a removal that went alone, under the epoch the holder holds
-  "routes converge Routes RTC_alone.cfg fail:temporal"      # today: the removal is no rotation
   "heads heads Heads H_epoch.cfg pass"        # the head as current write epochs, no admin step (notes/write-authority.md): a writer's lowering, junk keys, forgeries
   "heads heads Heads H_fork.cfg pass"         # ... two writers, concurrent rotations
   "heads heads Heads HC_step.cfg fail:NoStale"     # today's rule: only an admin's step moves the head, admin offline
