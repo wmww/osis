@@ -493,16 +493,17 @@ impl Engine {
     }
 
     /// What every ending mark of `s`'s thing reads (`ending_mark` at each epoch of read and
-    /// sync), as a digest: an open's ending mark moves only where this does. O(the thing's
-    /// epochs).
+    /// sync), as a digest: an open's ending mark moves only where this does. Every epoch, not
+    /// only established ones: the sync epochs a rotation supersedes are read whether or not
+    /// established. O(the thing's epochs).
     pub fn ending_marks(&mut self, s: &Unit) -> Result<[u8; 32]> {
         let mut h = osis_base::hash::Hasher::new();
         if let Some(t) = self.unit_thing(s)?
             && let Some(ep) = self.core.epochs(&t)
         {
             for role in [Role::Read, Role::Sync] {
-                for (e, i) in ep.role(role).epochs().filter(|(_, i)| i.established.is_some()) {
-                    h.update(&[role as u8]).update(&e.n().to_le_bytes()).update(e.nonce());
+                for (e, i) in ep.role(role).epochs() {
+                    h.update(&[role as u8, u8::from(i.established.is_some())]).update(&e.n().to_le_bytes()).update(e.nonce());
                     for c in i.rotations.keys() {
                         h.update(b"r").update(&c.0);
                     }

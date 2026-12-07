@@ -1795,7 +1795,10 @@ fn a_removal_from_the_mint_admin_while_away_serves_nothing_after_it() {
     let after = write_value(&mut w, d, &s, 2);
     w.run();
     assert!(!after.is_empty() && after.is_subset(&held_of(&w, 1, &s)), "node 1 took the write");
+    let a2 = w.node(2).account.unwrap();
+    assert!(w.engine(2).roster(&m).contains_key(&a2), "node 2 has not heard of its removal");
     assert!(!served_at_reconnect(&mut w, &s, &after), "nothing written after the removal");
+    assert!(!w.engine(2).roster(&m).contains_key(&a2), "node 2 took its removal");
 }
 
 // spec/sync-opens.md §4 Admissible (shows: each held read epoch's read proof), §6 (ended: served
@@ -2541,4 +2544,35 @@ fn changes_named_on_a_lost_connection_are_named_again() {
     p.run();
     assert!((20..23).all(|i| p.a.open(p.ca, &nth(i)) && p.b.open(p.cb, &nth(i))));
     assert_eq!(units_named(&p.log), 6, "named again, nothing listed");
+}
+
+// spec/sync-opens.md §6 (ending entries judged from what this node holds now), Routes RT_grows,
+// the engine's half of `Creds::ending`: node 2 reads t; node 0 rotates t while node 2 is away.
+// When the rotation reaches node 2, the ending entries of each epoch it supersedes grow there
+// (`Engine::ending_mark`), and `Engine::ending_marks`, which makes t due so ended opens are judged
+// again (`an_ended_members_service_follows_its_ending_entries`), moves with them; while no
+// ending mark moves, neither does it.
+#[test]
+fn a_rotation_moves_the_ending_marks_of_what_it_supersedes() {
+    use osis_base::Role;
+    let (mut w, t, _) = crate::harness::history::three(crate::harness::history::Gives::Reads, 2);
+    let s = Unit::thing(t);
+    // every epoch of t node 2 holds a secret of
+    let rc = w.engine(2).read_credentials(&s).unwrap().unwrap();
+    let mut old: Vec<_> = rc.read.iter().map(|r| (Role::Read, r.epoch)).chain(rc.held.iter().map(|h| (Role::Sync, h.epoch))).collect();
+    old.sort();
+    old.dedup();
+    assert!(!old.is_empty(), "node 2 reads t");
+    let marks = |w: &mut crate::harness::World| (old.iter().map(|(r, e)| w.engine(2).ending_mark(&s, *r, e).unwrap()).collect::<Vec<_>>(), w.engine(2).ending_marks(&s).unwrap());
+    let was = marks(&mut w);
+    w.partition(0, 2);
+    w.partition(1, 2);
+    w.write(0, |e| e.rotate_leaving_out(&t, &[Role::Sync, Role::Read], &[])).unwrap().expect("a rotation");
+    w.run();
+    assert_eq!(marks(&mut w), was, "nothing reached node 2: no mark moved");
+    w.heal();
+    w.run();
+    let now = marks(&mut w);
+    assert!(now.0.iter().zip(&was.0).any(|(a, b)| a != b), "the rotation grew the ending entries of an epoch it supersedes");
+    assert_ne!(now.1, was.1, "and moved the ending marks");
 }
