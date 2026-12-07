@@ -223,7 +223,7 @@ mod tests {
         lp.peers[0].engine.take_signals().pop().unwrap().blob
     }
 
-    // spec/sync-compaction.md §2 (Relay-only commits; Dropped unopened; Replay): a relay-only commit is delivered once; one
+    // spec/sync-compaction.md §2 (Relay-only commits; Dropped unopened; Delivered once): a relay-only commit is delivered once; one
     // at or below its author's floor, or at or past its expiry, is dropped unopened.
     #[test]
     fn a_relay_only_commit_is_delivered_once_in_its_window() {
@@ -246,7 +246,7 @@ mod tests {
         assert!(!lp.peers[1].engine.ingest_relay_blob(old).unwrap(), "at the end of its window");
     }
 
-    // spec/sync-compaction.md §2 (Replay), notes/ephemeral.md Bounds: past `MAX_DELIVERED` remembered the
+    // spec/sync-compaction.md §2 (Delivered once), notes/ephemeral.md Bounds: past `MAX_DELIVERED` remembered the
     // oldest is forgotten and its `ts` becomes its author's floor.
     #[test]
     fn past_max_delivered_the_oldest_becomes_its_authors_floor() {

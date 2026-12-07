@@ -14,7 +14,7 @@ Spec: spec/sync-judgement.md §6, spec/sync-set.md §3, spec/sync-opens.md §4, 
 Nothing durable of its own: secrets are the engine's (`Engine::kept_sync_secrets`), the head and the drop mark (`N/`) the store's; a start judges every S before anything opens. Each S is one `Effects` key over its secrets and head, so a head move or a box judges only its own S.
 
 ## Reasons
-- **No removal message.** The head moving past every key held is what a removal does to the node (a removal rotates sync), judged from role entries it holds. A late box costs a re-fetch, not data a reader holds (predictable over keeping "in case").
+- **No removal message.** The head moving past every key held is what a removal does to the node (a removal rotates sync), judged from role parts it holds. A late box costs a re-fetch, not data a reader holds (predictable over keeping "in case").
 - **The head stays at a stop**: it makes the stop stable and is where the node tests its claim keys.
 - **It shows its secrets at a stopped head**: a node removed and granted again after a further rotation would otherwise never move past its old head.
 - **It takes nothing at a head it holds no key of**, else a node opened by such a secret would take what is stamped past its removal.

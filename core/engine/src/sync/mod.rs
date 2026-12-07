@@ -903,7 +903,7 @@ impl Engine {
     }
 
     /// The sharing points whose open covers `s`'s thing (spec/sync-opens.md §4 Covers), each with
-    /// its effective role there, by the role entries held: the thing itself where it is a sharing
+    /// its effective role there, by the role parts held: the thing itself where it is a sharing
     /// point (admin), and every sharing point holding a role on it, through holders and record
     /// grants. A memo per unit.
     pub fn covering(&mut self, s: &Unit) -> Result<Arc<BTreeMap<Tid, osis_base::Role>>> {
@@ -911,7 +911,7 @@ impl Engine {
     }
 
     /// The sharing points whose open covers `s`'s thing for a peer following it as a stub
-    /// (spec/sync-opens.md §4 Covers), by the role entries held: those covering it at sync or
+    /// (spec/sync-opens.md §4 Covers), by the role parts held: those covering it at sync or
     /// above, those on which it holds sync or above, through holders and record grants, and those
     /// covering at sync a thing a grant on it ever gave sync or above; with its record not held,
     /// those a peer found it within (Wanted). A memo per unit.
@@ -919,7 +919,7 @@ impl Engine {
         osis_base::memo::Memo::get_in(self, |e| &e.core.stub_covering, s, |e| Ok(Arc::new(e.core.stub_covering_now(&s.tid))))
     }
 
-    /// Whether `t` is opened as a sharing point (spec/sync.md §1), by the role entries held: one
+    /// Whether `t` is opened as a sharing point (spec/sync.md §1), by the role parts held: one
     /// whose record is not held yet counts, since nothing here says it is not (a link's K before
     /// its record arrives, spec/links.md §2 Redeem).
     pub fn is_sharing_point(&mut self, t: &Tid) -> bool {

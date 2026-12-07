@@ -45,6 +45,7 @@ Each line: the retired sense, what stands in its place, where it lives. A word m
 - **offer** for a grant fire or a pairing hand-over: a **locator** (spec/wire.md §10).
 - **public link** (refused): a **locator** (`Locator`, `Osis::locator`).
 - **entry credential**, **entry box**, **static entry**, **public entry**, **claim set**, `claims_hash` (refused): a holder's **claim** (spec/sync-store.md §3).
+- **role entries** of a thing for its role-class data (roster, key grants, keysets, boxes, actor flag): its **role parts** (spec/keys.md §7 Roles secrets). A **role entry** is a store's alone: an entry of a role commit, a purge-request commit or a record blob (spec/sync-store.md §6 Role entries).
 - **entry** for what a boxing commit carries per holder, **entry block**, **entry page** (refused): a **claim**, **claim block**, **claim pages** (spec/sync-store.md §3). "Entry" is a store's alone.
 - **sync ID** (refused, `SyncId` and `sync_id` too): the thing's tid, which its **unit** is synced under (spec/sync-store.md §2); `Tid` in code, `unit_tid` where a name must say which.
 - **claim** for the holder's Ed25519 pair, **head claims**: its **claim key**, **head claim keys**.

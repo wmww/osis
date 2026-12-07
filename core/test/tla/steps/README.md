@@ -1,5 +1,5 @@
 # Steps under the tid (TLA+)
-> Summary: TLC model of a thing's steps under its tid (spec/sync-store.md §2): no genesis, unsigned steps counted by the admin write recording them, every holder (stores included) judging them over the role entries it holds, the clock-free head rule, due steps, head reverts, concurrent promotions, a hostile fellow holder, a removed admin and its counter-removal, a history-less grantee under compaction. All properties pass; all seven controls fail.
+> Summary: TLC model of a thing's steps under its tid (spec/sync-store.md §2): no genesis, unsigned steps counted by the admin write recording them, every holder (stores included) judging them over the role parts it holds, the clock-free head rule, due steps, head reverts, concurrent promotions, a hostile fellow holder, a removed admin and its counter-removal, a history-less grantee under compaction. All properties pass; all seven controls fail.
 
 Files: `Tid.tla` (the model; constants straight from each `.cfg`).
 

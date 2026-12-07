@@ -262,7 +262,7 @@ impl Engine {
     /// Whether a peer whose proofs prove `proven` is answered Head of `s` where S is not open on
     /// its connection, and told HeadMoved (spec/sync-opens.md §4 What a request is answered): S
     /// synced here and a proven thing, or the public (its own grant, or through holders: anyone
-    /// may act for it), holding a role on S's thing by the role entries held here, read or kept
+    /// may act for it), holding a role on S's thing by the role parts held here, read or kept
     /// unread alike. Who writes each input: the proofs, the peer, judged as `proven` says; the
     /// roles, S's admins, by the role commits this node holds.
     pub fn answers_head(&mut self, s: &Unit, proven: &[ProvenThing]) -> Result<bool> {

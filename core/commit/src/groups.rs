@@ -16,7 +16,7 @@ pub fn blob_expiry(h: &Header) -> Option<u64> {
 }
 
 /// The end of the replay window of a relay-only commit at wall ms `ts`, its blob's expiry
-/// (spec/wire.md §5, spec/sync-compaction.md §2 Replay): `ts + MAX_DRIFT`; at or past it the
+/// (spec/wire.md §5, spec/sync-compaction.md §2 Delivered once): `ts + MAX_DRIFT`; at or past it the
 /// commit is dropped.
 pub fn relay_end(ts: u64) -> u64 {
     ts.saturating_add(MAX_DRIFT_MS)

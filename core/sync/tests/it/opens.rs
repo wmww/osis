@@ -2689,7 +2689,7 @@ fn found_by_the_public(heads: &[Tid]) -> Option<Vec<Tid>> {
     p.a.table.found.get(&t).cloned()
 }
 
-// spec/sync-opens.md §4 (Wanted: where the public holds a role on the thing by the role entries
+// spec/sync-opens.md §4 (Wanted: where the public holds a role on the thing by the role parts
 // it holds, that first sharing point): the public's role on the thing finds it, named with its
 // first sharing point X; the public's role on X alone (a record grant on the chain lowered) finds
 // nothing, so an asker with no role learns nothing of T (fails with the public judged on X).

@@ -163,7 +163,7 @@ Only read has floors: a holder granted without history is handed no read secret 
 ## 9. Established and current
 A node uses an epoch only once it holds what establishes it, and seals new content only under current epochs.
 
-- **Established**: an epoch e of r is established at a node (also at a node keeping the thing unread, from the role entries it holds, spec/sync-store.md §3 Head) when:
+- **Established**: an epoch e of r is established at a node (also at a node keeping the thing unread, from the role parts it holds, spec/sync-store.md §3 Head) when:
   - it is derived from an established epoch of the mint admin, or is a first epoch of a thing minted with a key whose minting commit is held valid; or
   - all of these hold:
     - the node holds a rotation commit of e (its own included; a frozen epoch's freezing grant is one) with its `keys.0` delta and the `secrets.0` delta holding e's history box, both valid (§4 Validity of key writes), or a compaction snapshot of `secrets.0` that keys a box or history box with e;

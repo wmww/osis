@@ -1046,7 +1046,7 @@ impl Model {
     /// Whether account `a`'s node, wanting `x`, is answered (spec/sync-opens.md §4 Wanted): the
     /// public holds a role on `x`, or a node of another account syncing `x`'s thing unit (read or
     /// as a stub) shares with it an open of a sharing point other than `x` covering `x` at sync,
-    /// each side holding a role there by the role entries it holds. What `a` proved counts for
+    /// each side holding a role there by the role parts it holds. What `a` proved counts for
     /// nothing on `x` itself: a grant on `x` that `a` was not told of finds nothing
     /// (spec/permissions.md §2.5 Granting to a thing).
     fn findable(&self, views: &[ha::View], a: usize, x: usize) -> bool {

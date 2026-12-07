@@ -829,7 +829,7 @@ impl Core {
     /// among them), whatever followed, so a peer behind on its lowering is served it; the public
     /// aside, as in `covering_now`; with `x`'s record not held, the sharing points a peer found
     /// it within. Who writes it: the admins of `x` and of each thing on the way (a grant on `x`
-    /// counts only valid by the role entries held here), and for a found thing the peer that
+    /// counts only valid by the role parts held here), and for a found thing the peer that
     /// found it.
     pub(crate) fn stub_covering_now(&self, x: &Tid) -> std::collections::BTreeSet<Tid> {
         let mut out: std::collections::BTreeSet<Tid> = self.covering_now(x).into_keys().collect();
@@ -868,7 +868,7 @@ impl Core {
     }
 
     /// Whether `t` is a sharing point (spec/sync.md §1): minted with a key, or ever given a grant
-    /// other than its record grant, by the role entries held here (an applied grant write naming
+    /// other than its record grant, by the role parts held here (an applied grant write naming
     /// a thing other than its mint admin, whatever followed). Once one, always one: a removal
     /// leaving `t` no outside holder is served within an open of `t`, as any. Who writes it:
     /// `t`'s minting (its record) and `t`'s admins (its grants).
@@ -1058,7 +1058,7 @@ fn given_by(core: &Core, v: Vx, y: Tid, strong: bool) -> BTreeSet<Vx> {
 
 /// The stub of `y`'s mint admin, unless `y` is a sharing point or the admin the node root: each
 /// stub followed gives its own, so the node follows `y`'s record chain up to and including its
-/// first sharing point (spec/sync-set.md §2 Stubs: the things whose role entries decide `y`'s
+/// first sharing point (spec/sync-set.md §2 Stubs: the things whose role parts decide `y`'s
 /// derived secrets), and holds the role entries that judge its role on `y`. A vertex reads only
 /// its own thing, so a grant on a mint admin moves none below it. Who writes it: `y`'s minting
 /// (its record) and `y`'s admins (whether it is a sharing point).

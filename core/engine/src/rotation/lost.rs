@@ -224,7 +224,7 @@ pub(crate) fn may_take_role(core: &Core, a: &Tid, r: Role) -> bool {
 /// Whether the node may derive `a`'s secret of role `r` from its mint admin's (spec/keys.md
 /// §15 No secret taken back: deriving is taking): where it may take it (`may_take_role`), or where
 /// `a`'s grants as held, counted or not (`held_role`), give it `r`'s secrets, or it holds no
-/// timeline of `a` (whose role entries the derived secrets open), or an own self-removal on `a`
+/// timeline of `a` (whose role parts the derived secrets open), or an own self-removal on `a`
 /// waits for sync (`sync::held::wait_if_own`: the node seals it under the units it leaves): a
 /// thing whose units the node opens before it holds them, or one let go and not yet released,
 /// still derives (its release drops it), and a lowered record grant held ends it.

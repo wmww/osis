@@ -6,8 +6,8 @@ Principle: **signed role commits are the certificates** and travel under the uni
 ## What each party needs
 A party judges a part along the path its commit states (spec/validity.md §3 Evidence of a commit): every grant write on the path's hops and on the grants the part's own grant writes set, the records of the path's members, closed over each such write's own path. What it already holds depends on which secrets it holds.
 - **Reader of X** (X's thing unit) judges every part on X. Its parts on X are bodies; hops on other things (an account between node and X, a chain holder) are role parts X's readers cannot open, so they come as copies, as do X's holders' public key records for those that seal to them.
-- **Keeper of T** (kept unread) judges T's role entries alone and only signatures of the rest: it needs the walk's excerpt (the evidence of T's role entries, T's holders' key records, T's record chain), which T's thing unit serves it as a stub-class peer.
-- **Stub holder of X**: with a sync secret it judges X's role entries (the walk's excerpt); with none it opens nothing until a claim lets it in.
+- **Keeper of T** (kept unread) judges T's role parts alone and only signatures of the rest: it needs the walk's excerpt (the evidence of T's role entries, T's holders' key records, T's record chain), which T's thing unit serves it as a stub-class peer.
+- **Stub holder of X**: with a sync secret it judges X's role parts (the walk's excerpt); with none it opens nothing until a claim lets it in.
 - **Reader of T served by keepers alone**: role entries and the walk's excerpt from T's thing unit, everything else from T's kept unit.
 
 ## What travels

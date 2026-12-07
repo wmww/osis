@@ -1,6 +1,6 @@
 //! Heads (spec/sync-store.md §3, spec/wire.md §11.2 Head): a node's head of a unit is the role keys
 //! of its thing's head epochs, the current epochs covering every departure it knows. Nothing is
-//! signed or recorded: every holder judges it from the role entries it holds.
+//! signed or recorded: every holder judges it from the role parts it holds.
 
 use crate::cbor::{get_bytes, get_key};
 use crate::Error;

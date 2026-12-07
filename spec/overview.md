@@ -14,7 +14,8 @@ Every compatible node has these; the files below give the rules that make them h
 - **Clocks**: a wrong local clock harms only that node's own writes.
 
 ## Reading the spec
-- Each file opens with its **Principle** (one sentence: what the file owns) and its **Properties** (what a user, an app or another node relies on), then its rules, each term defined before it is used, in that file or one listed before it below. Within a file, rules judged from held data come before what a node does and when.
+- Each file opens with its **Principle** (one sentence: what the file owns) and its **Properties** (what a user, an app or another node relies on), then its rules. Within a file, rules judged from held data come before what a node does and when.
+- Each term is defined once, in bold, in the section whose rule it belongs to; the Glossary below names that section. The files depend on one another both ways (permissions and keys, history and sync), so a rule may use a term defined later in its file or in a later file. Read a section with the Glossary at hand: a term not yet met is one line away. The file map's order is the order in which the principles build, not one in which every term comes before its use.
 - A rule lives in one place; other files cite it by file, section and name (`spec/commits.md §4 Pending`). A bare `§N` is a section of the same file.
 - MUST, MUST NOT, SHOULD are normative; so is everything not marked otherwise. A check only the writer makes, which no reader judges, says so.
 - **Pre-release**: until a stable release, formats change in place; the compatibility rules (spec/versioning.md) bind released formats only, and data written by an earlier pre-release build need not load.
@@ -193,7 +194,8 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Reset**: a write that prunes older writes below it (spec/crdt.md §1).
 - **Rests on**: what a part depends on: each grant of its stated path (spec/validity.md §1.1).
 - **Role** (sync, read, write, admin), **role commit**: a holder's level on a thing, and a commit changing role data (spec/permissions.md §1.1).
-- **Role entries**: a thing's role-class data: roster, key grants, keysets, boxes, actor flag (spec/sync-set.md §2 Role entries). At a store, a **role entry** is an entry signed under the role-entry domain (spec/sync-store.md §6 Role entries).
+- **Role entry**: an entry of a role commit, a purge-request commit or a blob either links, or a record blob, signed under the role-entry domain; a thing's role entries are those under its thing unit, what a stub is served (spec/sync-store.md §6 Role entries).
+- **Role parts**: deltas on role-class aspects: roster, key grants, keysets, boxes, actor flag (spec/keys.md §7 Roles secrets).
 - **Role timeline**, **roster**: the settled walk over grant-class parts, and who holds what in its final state (spec/validity.md §1.6).
 - **Role-class aspects**: `roles.0`, `signers.0`, `keys.0`, `secrets.0`, `actor.0` (spec/data-model.md §9).
 - **Rotation**: a new epoch of a role (spec/keys.md §1 Epochs).

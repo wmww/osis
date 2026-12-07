@@ -122,7 +122,7 @@ fn a_public_thing_referenced_is_read_by_the_referrers_reader() {
 // spec/sync-set.md §2 (A hop's removal): U strongs X; X grants R read; R grants U read, and
 // node 1's account B read, told (node 1 holds R). Node 1 finds X by U and holds none of X's
 // roster, which alone names R: it tries R's claim key there, and reads X (fails with claimants
-// only the holders the role entries held name). R then removes B and U, and node 0 writes X
+// only the holders the role parts held name). R then removes B and U, and node 0 writes X
 // again: node 1 reads nothing written since.
 #[test]
 fn a_holder_named_only_by_the_roster_not_held_opens_it() {
