@@ -4,7 +4,7 @@
 ## In flight
 - `davit-untested2`: untested-rules sweep of base, crdt, transport, store pager.
 - `davit-integrity2-review`: review and gate of fork piece 2 complete (fa3d8bf882: causes as names, waiting holders keep standing). The fork proposal (notes/forks-principle.md) is with Tess; pieces 3+ (header, exclusion, stores, switching) wait on her go.
-- `davit-conv-ends3-review`: review and gate of readable ends (53b6a9d6e2).
+- `davit-ends-gate`: gate over readable ends (53b6a9d6e2, landed ungated) and the growth test made robust to periodic stamp cleanup.
 - `davit-kept-logging-review`: review and gate of the two-logs fix (7bf0f2c83d; a pass waits for a peer's answer to a newly named unit). Move-to-kept: spec gap written up in its issue, not built.
 
 ## Pending
