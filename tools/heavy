@@ -63,7 +63,9 @@ a holder pays at most YIELD_CORES / cores of its wall for it.
 
 Time limits (notes/build.md): the hold's CPU-s and wall are checked against NAME's limits
 (default `heavy`, a hold's own; the gate's is `gate.hold`) by tools/limits.py, which prints an
-over-limit line and logs the hit. The waits are not part of the hold (the first acquisition's and a
+over-limit line and logs the hit. A hold also says when it passes them while it runs (an `over`
+event), and a run waiting for the lock names the holder from the log: its command, branch, minutes
+held, and whether it is past its limit. The waits are not part of the hold (the first acquisition's and a
 yielded run's to take the lock back): with HEAVY_WAIT_FILE set, their seconds are written there
 (the gate's own limit leaves them out).
 """
@@ -270,6 +272,33 @@ def waiters(fd):
         return 0
 
 
+def holder():
+    """Who holds the heavy lock, from the log: its command, branch, minutes held and whether it
+    is past its limit; None when the log names no living holder."""
+    acq, held = {}, set()
+    for o in limits.jsonl((LOG,), time.time() - 86400):
+        if o["ev"] == "acq" and not o.get("lane"):
+            acq[o["pid"]] = o
+        if o["ev"] in ("acq", "back") and o["pid"] in acq:
+            held.add(o["pid"])
+        elif o["ev"] in ("rel", "yld"):
+            held.discard(o["pid"])
+        elif o["ev"] == "over" and o["pid"] in acq:
+            acq[o["pid"]]["over"] = True
+    for pid in sorted(held, key=lambda p: -acq[p]["t"]):
+        o = acq[pid]
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            continue
+        except PermissionError:
+            pass
+        what = f"`{o.get('cmd', '?')[:120]}` on {o.get('branch') or '?'}"
+        past = f", past its limit {o.get('limit', 'heavy')}" if o.get("over") else ""
+        return f"{what}, held {(time.time() - o['t']) / 60:.0f} min{past}"
+    return None
+
+
 def quiet(samples):
     """samples: (time, CPU-s) of the run, oldest first. Whether it used under YIELD_CORES over the
     last YIELD_WINDOW_S (False until it has run that long)."""
@@ -409,6 +438,9 @@ def hold(cmd, name, out, who, runs, sub, lane=None, failed=False, gate=False):
     t0, (b0, a0) = time.time(), stat()
     # to --log's file too: a log empty for minutes otherwise reads as a hung run
     def waiting(why):
+        h = None if lane else holder()
+        if h:
+            why += f": {h}"
         note(out, f"heavy: waiting for {path} ({why}) since {time.strftime('%H:%M:%S')}")
     if lane:
         try:
@@ -419,7 +451,7 @@ def hold(cmd, name, out, who, runs, sub, lane=None, failed=False, gate=False):
     else:
         take(fd, gate, waiting)
     t1 = time.time()
-    log("acq", wait=round(t1 - t0, 1), busy0=b0, all0=a0, **(dict(lane="short") if lane else {}), **(dict(gate=True) if gate else {}), **who)
+    log("acq", wait=round(t1 - t0, 1), limit=name, busy0=b0, all0=a0, **(dict(lane="short") if lane else {}), **(dict(gate=True) if gate else {}), **who)
     if t1 - t0 >= 1:
         note(out, f"heavy: waited {t1 - t0:.0f} s for the lock")
     waited = [t1 - t0, 0.0]  # the first acquisition's wait, a yielded run's waits to take it back
@@ -438,6 +470,9 @@ def hold(cmd, name, out, who, runs, sub, lane=None, failed=False, gate=False):
     for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(s, lambda n, _f: cur[0] and cur[0].send_signal(n))
     keep_going = "--no-fail-fast" in cmd[:cmd.index("--")] if "--" in cmd else "--no-fail-fast" in cmd
+    # a hold past its limit says so once, while it runs (the check at its end is too late for
+    # the runs waiting on it), and logs `over`; a waiter's line names it (`holder`)
+    lim, over = None if lane else limits.limit(name)[0], False
     rc, stop = 0, None
     yfd = None  # while yielded: the yield lock, held
 
@@ -496,6 +531,12 @@ def hold(cmd, name, out, who, runs, sub, lane=None, failed=False, gate=False):
                 if not lane:
                     samples.append((time.time(), cpu))
                     log("smp", cpu=round(cpu, 1), rss=rss >> 20)
+                    held = time.time() - t1 - waited[1]
+                    if lim and not over and (cpu > lim[0] or held > lim[1]):
+                        over = True
+                        log("over", cpu=round(cpu, 1), held=round(held, 1))
+                        say(f"past limit {name} (CPU {cpu:.0f}/{lim[0]:.0f} s, wall {held:.0f}/{lim[1]:.0f} s), "
+                            f"{waiters(fd)} run(s) waiting for the lock: stop it if it is not sized past the limit by design")
                     if yfd is None:
                         if quiet(samples) and rss <= SHORT_RSS and waiters(fd):
                             yfd = os.open(YIELD_LOCK, os.O_RDWR | os.O_CREAT, 0o666)

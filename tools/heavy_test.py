@@ -247,10 +247,12 @@ expect("a --short runs", (rc, out), (0, ["fits"]))
 
 # a quiet hold yields to a waiter: window and sampling shrunk to fit a test
 HOLD = r"""
-import importlib.machinery, importlib.util, sys
+import importlib.machinery, importlib.util, os, sys
 l = importlib.machinery.SourceFileLoader("heavy", sys.argv[1])
 h = importlib.util.module_from_spec(importlib.util.spec_from_loader("heavy", l)); l.exec_module(h)
 h.YIELD_CORES, h.YIELD_WINDOW_S, h.SAMPLE_S = float(sys.argv[2]), 0.5, 0.1
+if os.environ.get("HOLD_WALL_LIMIT"):
+    h.limits.limit = lambda name: ((1e9, float(os.environ["HOLD_WALL_LIMIT"])), None)
 cmd = sys.argv[3:]
 who = dict(who="t", branch="t", sess="", via="", cmd="t")
 print(h.hold(cmd, "heavy", None, who, [dict(argv=cmd, cwd=None, env=None)], None))
@@ -310,6 +312,19 @@ rc, ev, (wacq, _), end = yielding(0.1, spinners(4, 1.5))
 expect("busy keeps the lock", (rc, [o["ev"] for o in ev if o["ev"] == "yld"], wacq >= end - 0.5), (["0"], [], True))
 rc, ev, _, _ = yielding(1.5, "sleep 1", waiter=False)
 expect("no waiter: no yield", (rc, [o["ev"] for o in ev if o["ev"] == "yld"]), (["0"], []))
+# a hold past its limit says so while it runs, and a waiter's line names it as past its limit
+open(logf, "w").close()
+with open(os.path.join(d, "hold.err"), "w") as e:
+    hp = subprocess.Popen([sys.executable, "-c", HOLD, HEAVY, "0", "sleep", "2"], env=dict(ENV, HOLD_WALL_LIMIT="0.3"), cwd=d,
+                          stdout=subprocess.PIPE, stderr=e, text=True)
+    while '"ev":"over"' not in open(logf).read():
+        time.sleep(0.05)
+    wp = subprocess.Popen([HEAVY, "sh", "-c", "true"], env=ENV, cwd=d, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    hp.communicate()
+    _, werr = wp.communicate()
+expect("over limit: said while held", ("past limit heavy" in open(os.path.join(d, "hold.err")).read(),
+       [o["ev"] for o in map(json.loads, open(logf)) if o["ev"] == "over"]), (True, ["over"]))
+expect("waiter names the holder past its limit", "another all-core run: `t` on t, held 0 min, past its limit heavy)" in werr, True)
 # memory: every line has the box's MemAvailable, every sample the run's resident MB; the report shows both
 smp = [o for o in ev if o["ev"] == "smp"]
 expect("memory logged", (all(isinstance(o.get("avail"), int) for o in ev), bool(smp) and all(isinstance(o.get("rss"), int) for o in smp)), (True, True))
