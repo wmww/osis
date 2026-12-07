@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: sync, sides, rotation, reseal, joint, jointrule, depth0, lockout, cut, finalize, cover, tail, withdrawn, leftout, forkrot, forkdepth, forkcarry, forkfilter, planted, kemkeys, stepkeys, entry, derive, depjoint, depcarry, freeze, steps, heads, netstream, netshared, netopen, netmember, nethold, netkeep
+#   <module>: sync, sides, rotation, reseal, joint, jointrule, depth0, lockout, cut, finalize, cover, tail, withdrawn, leftout, forkrot, forkdepth, forkcarry, forkfilter, planted, kemkeys, stepkeys, entry, derive, depjoint, depcarry, freeze, rotboxed, steps, heads, netstream, netshared, netopen, netmember, nethold, netkeep
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker, but depth0: 10-20 min); with cfg names: those instances instead
 #   (the larger ones in the module's README, by hand), judged only if listed
@@ -271,6 +271,9 @@ instances=(
   "freeze freeze Freeze E_record.cfg fail:HeldNoWriter"      # negative control: a frozen epoch ends with the record grant
   "freeze freeze Freeze E_box.cfg fail:MSideHeld"            # negative control: M's side holds what the box to M carries; a junk freeze strands it
   "freeze freeze Freeze E_refreeze.cfg fail:HeldNoWriter"    # negative control: a grant boxes a derivation no frozen keyset names without writing one
+  "rotboxed rotboxed RotBoxed S_box.cfg pass"                # what makes a derived role boxed: a box or a rotation, whatever became of its grant
+  "rotboxed rotboxed RotBoxed E_rot.cfg fail:Gone"           # negative control: a rotation alone; a void freeze leaves its grantee the derived epoch
+  "rotboxed rotboxed RotBoxed E_grant.cfg fail:Gone"         # negative control: a grant alone; a void cut's grantee keeps the cut
   "heads heads Heads H_epoch.cfg pass"        # the head as current write epochs, no admin step (notes/write-authority.md): a writer's lowering, junk keys, forgeries
   "heads heads Heads H_fork.cfg pass"         # ... two writers, concurrent rotations
   "heads heads Heads HC_step.cfg fail:NoStale"     # today's rule: only an admin's step moves the head, admin offline

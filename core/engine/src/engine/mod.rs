@@ -1480,6 +1480,11 @@ impl Core {
         self.ix.boxed.run(actor_run(a), (*a, osis_base::Role::Sync, osis_crypto::Epoch::ZERO)..).take_while(move |(k, _)| k.0 == *a).map(|(k, v)| (k.1, k.2, v))
     }
 
+    /// Whether a valid `secrets.0` body of actor `a` puts a box at an epoch of `r` (`Indexes::boxed`).
+    pub(crate) fn boxes_role(&self, a: &Tid, r: osis_base::Role) -> bool {
+        self.ix.boxed.run(actor_run(a), (*a, r, osis_crypto::Epoch::ZERO)..).next().is_some_and(|(k, _)| k.0 == *a && k.1 == r)
+    }
+
     /// Every sync epoch of actor `a` a valid `keys.0` body puts a step entry at (`Indexes::steps`).
     pub(crate) fn steps_noted(&self, a: &Tid) -> impl Iterator<Item = (osis_crypto::Epoch, &BTreeSet<([u8; 32], osis_crypto::Epoch)>)> {
         self.ix.steps.run(actor_run(a), (*a, osis_crypto::Epoch::ZERO)..).take_while(move |(k, _)| k.0 == *a).map(|(k, v)| (k.1, v))

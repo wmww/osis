@@ -1208,3 +1208,168 @@ fn a_derived_thing_freezes_as_a_random_one_plain_spec_crypto_4() {
         assert!(der.iter().zip(&rnd).all(|(d, r)| *d || !*r), "seed {seed}: a grantee holding a current epoch on a random D, none on a derived one: {der:?} vs {rnd:?}, over {script:?}");
     });
 }
+
+/// D minted with M, peer 0 M's admin and peer 1 an admin of it, X an actor of peer 2: (M, D, X,
+/// the peers' tids). Built once per process, a copy each call.
+fn void_grant_world() -> (LocalPeer, (Tid, Tid, Tid, Vec<Tid>)) {
+    LocalPeer::cached("rotation::tests_derived::void_grant", || {
+        let mut lp = synced(3);
+        let tids: Vec<Tid> = (0..3).map(|i| lp.peers[i].engine.tid()).collect();
+        let m = lp.peers[0].engine.new_actor(tids[0]).unwrap();
+        let d = thing(&mut lp, 0, m);
+        for t in [m, d] {
+            lp.hold(t);
+        }
+        lp.peers[0].engine.grant(&m, &tids[1], &grant(Role::Admin)).unwrap();
+        let x = super::tests::sealable_actor(&mut lp, 2);
+        lp.sync_all().unwrap();
+        (lp, (m, d, x, tids))
+    })
+}
+
+// spec/crypto.md §4 Derived and boxed roles (a box or a rotation makes the role boxed, whatever
+// became of the grant); model rotboxed `S_box`, controls `E_grant`, `E_rot`. D minted with M;
+// peers 0 and 1 admins of M, so of D. Peer 1 grants X read on D, without history (a cut: a random
+// read rotation boxing X and M) or with it (a freeze: X and M boxed at the derived epoch);
+// concurrently peer 0 lowers peer 1 to writer on M. The grant is void (it needs admin), its boxes and cut valid (they need write).
+// Once settled no current read epoch of D boxes the grantee, at either peer. Failed with the role
+// boxed by grants alone: read stayed derived, the cut or the derived epoch current and boxed to
+// the grantee, nothing due; with rotations counted but not boxes, for the freeze.
+#[test]
+fn a_void_grants_grantee_is_rotated_out_spec_crypto_4() {
+    use crate::flows::grants::History;
+    for history in [History::None, History::All] {
+        let (mut lp, (m, d, to, tids)) = void_grant_world();
+        let at = format!("{history:?}");
+        lp.peers[1].engine.grant_with(&d, &to, &grant(Role::Read), history).unwrap();
+        lp.peers[0].engine.lower(&m, &crate::flows::Lowering { holder: tids[1], new: Some(grant(Role::Write)), retain: None }).unwrap();
+        lp.sync_all().unwrap();
+        for _ in 0..2 {
+            for i in 0..2 {
+                lp.peers[i].engine.ensure_rotated(&d).unwrap();
+            }
+            lp.sync_all().unwrap();
+        }
+        for i in 0..2 {
+            assert!(!lp.peers[i].engine.core.key_holders(&d).iter().any(|(h, _)| *h == to), "{at}: peer {i}: the grant void");
+            let current = lp.peers[i].engine.epochs(&d).unwrap().read.current();
+            assert!(!current.is_empty(), "{at}: peer {i}: a current read epoch");
+            assert!(current.iter().all(|e| !boxed(&mut lp, i, d, to, Role::Read, e)), "{at}: peer {i}: a current read epoch of D boxes the grantee");
+        }
+    }
+}
+
+// spec/crypto.md §4 Derived and boxed roles (a rotation makes the role boxed, boxing nobody too);
+// model rotboxed. D minted with M; peer 0 admin of M, peer 1 writer of M. Peer 1 rotates D's read
+// leaving M out: the rotation boxes nobody, and peer 1 alone holds the new epoch. Peer 0 removes
+// peer 1 from M, then rotates what is due on D: no current read epoch of D is peer 1's. Failed with
+// only boxes counted: read stayed derived, peer 1's epoch current (it supersedes every derived
+// one), nothing due.
+#[test]
+fn a_rotation_boxing_nobody_makes_the_role_boxed_spec_crypto_4() {
+    let mut lp = synced(2);
+    let tids: Vec<Tid> = (0..2).map(|i| lp.peers[i].engine.tid()).collect();
+    let m = lp.peers[0].engine.new_actor(tids[0]).unwrap();
+    let d = thing(&mut lp, 0, m);
+    for t in [m, d] {
+        lp.hold(t);
+    }
+    lp.peers[0].engine.grant(&m, &tids[1], &grant(Role::Write)).unwrap();
+    lp.sync_all().unwrap();
+    let mine = lp.peers[1].engine.run(|tx| {
+        tx.random.push(d);
+        let held = tx.core.epochs(&d).unwrap();
+        let holders = super::recipients(tx, &tx.core.tid(), &d, &[(m, None)])?;
+        let mut mu = Mutation::new();
+        let r = super::rotation_into(tx, &mut mu, d, &BTreeSet::from([Role::Read]), &held, &holders, super::Departs::No)?;
+        crate::engine::Engine::commit_tx(tx, mu)?;
+        super::record(tx, d, &r)?;
+        Ok(r.rotated.iter().map(|x| x.epoch).collect::<Vec<_>>())
+    }).unwrap();
+    lp.sync_all().unwrap();
+    lp.peers[0].engine.lower(&m, &crate::flows::Lowering { holder: tids[1], new: None, retain: None }).unwrap();
+    lp.peers[0].engine.ensure_rotated(&d).unwrap();
+    let current = lp.peers[0].engine.epochs(&d).unwrap().read.current();
+    assert!(!current.is_empty(), "a current read epoch");
+    assert!(!current.iter().any(|e| mine.contains(e)), "peer 1's read epoch current");
+}
+
+// spec/crypto.md §4 Derived and boxed roles (a box or a rotation makes the role boxed), Departures
+// (a box departure); model rotboxed. A differential against the key holders: D minted with M,
+// peers 0 and 1 admins of M. A random script: peer 0 lowers peer 1 to writer on M once; peer 1
+// grants fresh actors read on D, with history or without; peer 0 grants one, rotates M; peer 0
+// or 1 writes D; syncs between at random, so grants run concurrent with the lowering. Once synced and
+// settled (due rotations and re-seals), at peers 0 and 1, a read epoch is current and none boxes a
+// granted actor that holds no read on D. Failed with the role boxed by grants alone (a void
+// grant's grantee kept the cut or the derived epoch). Seeds: OSIS_VOIDGRANT_START,
+// OSIS_VOIDGRANT_SEEDS (default 0..100).
+#[test]
+#[ignore = "property"]
+fn void_grants_leave_their_grantees_nothing_plain_spec_crypto_4() {
+    use osis_crypto::{RngCore, SeededRng};
+    let name = "rotation::tests_derived::void_grants_leave_their_grantees_nothing_plain_spec_crypto_4";
+    let replay = |s: u64| format!("OSIS_VOIDGRANT_START={s} OSIS_VOIDGRANT_SEEDS=1 cargo test -p osis-engine --lib -- --ignored --exact {name}");
+    let seeds = osis_base::testenv::Seeds::from_env("OSIS_VOIDGRANT_START", "OSIS_VOIDGRANT_SEEDS", osis_base::testenv::large(0..100));
+    seeds.run(name, replay, |seed| {
+        let mut rng = SeededRng::from_u64(seed ^ 0x766f_6964);
+        let (mut lp, (m, d, _, tids)) = void_grant_world();
+        let actors: Vec<Tid> = (0..4).map(|_| super::tests::sealable_actor(&mut lp, 2)).collect();
+        lp.sync_all().unwrap();
+        let mut script = Vec::new();
+        let mut next = 0;
+        // the lowering once, at a random step; peer 1's grants weighted up
+        let len = 2 + rng.next_u64() % 5;
+        let lower_at = rng.next_u64() % len;
+        for step in 0..len {
+            let op = if step == lower_at { 3 } else { [0, 1, 0, 1, 2, 4, 5, 6][(rng.next_u64() % 8) as usize] };
+            let sync = rng.next_u64().is_multiple_of(3);
+            script.push((op, sync));
+            match op {
+                0..=2 if next < actors.len() => {
+                    let (by, history) = match op {
+                        0 => (1, crate::flows::grants::History::None),
+                        1 => (1, crate::flows::grants::History::All),
+                        _ => (0, crate::flows::grants::History::All),
+                    };
+                    // refused once the granter knows it holds admin no more
+                    let _ = lp.peers[by].engine.grant_with(&d, &actors[next], &grant(Role::Read), history);
+                    next += 1;
+                }
+                3 => {
+                    lp.peers[0].engine.lower(&m, &crate::flows::Lowering { holder: tids[1], new: Some(grant(Role::Write)), retain: None }).unwrap();
+                }
+                4 => {
+                    rotate_as(&mut lp, 0, m, &BTreeSet::from([Role::Read, Role::Sync]), &[]).unwrap();
+                }
+                5 | 6 => {
+                    let i = (op - 5) as usize;
+                    lp.role_duties(i).unwrap();
+                    let mut w = Mutation::new();
+                    w.set(d, &osis_base::Ak::new(REG).unwrap(), &osis_base::Value::Int(script.len() as i64)).unwrap();
+                    assert!(lp.peers[i].commit(w).unwrap().is_some(), "seed {seed}, {script:?}: peer {i} writes nothing");
+                }
+                _ => {}
+            }
+            if sync {
+                lp.sync_all().unwrap();
+            }
+        }
+        lp.sync_all().unwrap();
+        for _ in 0..3 {
+            for i in 0..2 {
+                lp.peers[i].engine.ensure_rotated(&d).unwrap();
+                lp.peers[i].engine.reseal_after_pass(&d).unwrap();
+            }
+            lp.sync_all().unwrap();
+        }
+        let at = format!("seed {seed}, {script:?}");
+        for i in 0..2 {
+            let holders: Vec<Tid> = lp.peers[i].engine.core.key_holders(&d).iter().map(|(h, _)| *h).collect();
+            let current = lp.peers[i].engine.epochs(&d).unwrap().read.current();
+            assert!(!current.is_empty(), "{at}: peer {i} has no current read epoch");
+            for a in actors.iter().filter(|a| !holders.contains(a)) {
+                assert!(!current.iter().any(|e| boxed(&mut lp, i, d, *a, Role::Read, e)), "{at}: peer {i}: a current read epoch boxes {a:?}, holding no read");
+            }
+        }
+    });
+}

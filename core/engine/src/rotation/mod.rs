@@ -524,19 +524,23 @@ pub(crate) fn cut_into(tx: &mut Tx<'_>, m: &mut Mutation, a: Tid, roles: &BTreeS
 }
 
 /// How role `r` of `a` stands at this node (spec/crypto.md §4 Derived and boxed roles), read off
-/// its role history alone, never off keysets: `None` derived; `Some(by)` boxed, `by` the commits
-/// of the applied grant writes giving a holder of `a` other than its mint admin M `r` or above
-/// (those whose frozen keysets count: concurrent freezes fork), empty where it is boxed otherwise
-/// (`a` minted with a key, an actor or un-made, its mint admin destroyed or un-made, the record
-/// grant lowered: but while an own self-removal of it waits for sync,
-/// `Core::record_grant_leaving`). Boxed once such a grant write applies, or one giving M less, or
-/// once `a`'s `actor.0` is written (made an actor, its roles rotated random; un-making it leaves
-/// them so); sticky, whoever leaves later.
+/// its role history alone, never off which epochs it holds: `None` derived; `Some(by)` boxed,
+/// `by` the commits of the applied grant writes giving a holder of `a` other than its mint admin
+/// M `r` or above (those whose frozen keysets count: concurrent freezes fork), empty where it is
+/// boxed otherwise (`a` minted with a key, an actor or un-made, its mint admin destroyed or
+/// un-made, the record grant lowered: but while an own self-removal of it waits for sync,
+/// `Core::record_grant_leaving`; `r` given, `given`). Boxed once such a grant write applies, or
+/// one giving M less, or once `a`'s `actor.0` is written (made an actor, its roles rotated
+/// random; un-making it leaves them so), or once a box of `r` or a rotation of it applies,
+/// whatever became of the grant that prompted it; sticky, whoever leaves later.
 ///
 /// Invariant: a party removed from M derives M's later epochs, so a role held outside M must
-/// never follow them (models depjoint, depcarry
-/// `E_f1`), at any node. Who writes the inputs: grant writes, judged by the walk; a reader cannot
-/// make a role derived again by any keyset it writes.
+/// never follow them (models depjoint, depcarry `E_f1`), at any node; and a role whose secret
+/// reached anyone but by derivation is boxed, so a box to a party holding no `r` is a departure
+/// due a rotation (model rotboxed `E_grant`, `E_rot`: a grant made void by its granter's concurrent
+/// lowering). Who writes the inputs: grant writes, judged by the walk; boxes and rotations, valid
+/// by their author's role (write, or an applying may-grant grant's: a reader forces none); a
+/// reader cannot make a role derived again by any keyset it writes.
 pub(crate) fn role_boxed(core: &Core, a: &Tid, r: Role) -> Option<BTreeSet<osis_base::CommitId>> {
     let Some(m) = core.mint_admin(a) else { return Some(BTreeSet::new()) };
     let leaving = core.record_grant_leaving(a, r);
@@ -545,7 +549,17 @@ pub(crate) fn role_boxed(core: &Core, a: &Tid, r: Role) -> Option<BTreeSet<osis_
     let on = core.timelines().on(a);
     let by: BTreeSet<osis_base::CommitId> = on.iter().flat_map(|on| on.applied().filter(|(_, op)| outside(op)).map(|(c, _)| c.point().commit)).collect();
     let lowered = on.is_some_and(|on| on.applied().any(|(_, op)| lowers(op)));
-    (!by.is_empty() || lowered || core.ix.actors.contains_key(a) || !core.record_grant_gives(a, r) && !leaving).then_some(by)
+    (!by.is_empty() || lowered || core.ix.actors.contains_key(a) || !core.record_grant_gives(a, r) && !leaving || given(core, a, r)).then_some(by)
+}
+
+/// Whether a box at an epoch of `r` of `a`, or a rotation of `r`, applies at this node
+/// (spec/crypto.md §4 Derived and boxed roles): a held valid `secrets.0` body putting a box
+/// (`Indexes::boxed`, open-form boxes aside: every box of a derived role's epoch comes with one to
+/// M while the record grant stands, and the role is boxed where it does not), or a held valid
+/// rotation commit writing `r`'s keyset (a frozen keyset is none) or compaction snapshot keying
+/// an epoch of `r`.
+fn given(core: &Core, a: &Tid, r: Role) -> bool {
+    core.boxes_role(a, r) || core.ix.secrets.get(a).is_some_and(|e| e.role(r).epochs().any(|(_, i)| i.rotations.values().any(|l| l.frozen.is_none()) || !i.snapshots.is_empty()))
 }
 
 /// Records a rotation this node made (spec/crypto.md §4: its own epochs are established).
