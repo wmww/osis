@@ -44,7 +44,7 @@ use crate::{Engine, Ingested};
 use osis_base::{Ak, BlobId, CommitId, Tid, Time};
 use osis_crypto::{Secret32, SigningSecret, WRAP_LEN};
 use osis_blob::{Address, Head};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// An entry's wrap, or a random filler (spec/sync-store.md §5).
@@ -585,7 +585,7 @@ impl Claimants {
     pub(crate) fn claim_keys(&self, kept: &mut ClaimKeys, s: &Unit, step_keys: &[[u8; 32]]) -> Vec<Vec<(Option<&osis_crypto::RoleSecret>, SigningSecret)>> {
         let holders: Vec<[u8; 32]> = self.keys.iter().map(|k| k.kem().x25519().public()).collect();
         let mut asked = kept.0.remove(s).unwrap_or_default();
-        let mut now = HashMap::with_capacity(holders.len() * step_keys.len());
+        let mut now = BTreeMap::new();
         let keys = step_keys
             .iter()
             .map(|sk| {
@@ -614,13 +614,13 @@ impl Claimants {
 /// derives none. Bounded by live state: what a unit is asked of now, while it is synced (its
 /// keys go when it stops, `Engine::shredding`). In memory only.
 #[derive(Clone, Default)]
-pub(crate) struct ClaimKeys(HashMap<Unit, Asked>);
+pub(crate) struct ClaimKeys(BTreeMap<Unit, Asked>);
 
 /// One unit's claim keys: of its last ask, and of the ask before.
 #[derive(Clone, Default)]
 struct Asked {
-    now: HashMap<([u8; 32], [u8; 32]), Option<SigningSecret>>,
-    before: HashMap<([u8; 32], [u8; 32]), Option<SigningSecret>>,
+    now: BTreeMap<([u8; 32], [u8; 32]), Option<SigningSecret>>,
+    before: BTreeMap<([u8; 32], [u8; 32]), Option<SigningSecret>>,
 }
 
 impl ClaimKeys {
