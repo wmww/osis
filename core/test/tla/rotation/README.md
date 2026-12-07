@@ -156,7 +156,7 @@ notes/keys-holders.md (Left out); spec/crypto.md §4 Left out. One holder M of t
 | `LO_ign` | names, ignorant keyset, c valid | pass (by hand) | 1,489,084 | 64 s (12 workers) |
 | `LO_hostile_c` | names, h records with c real (`MaxH` 1, `MaxA` 2) | pass (by hand) | 6,037,482 | 2 min 39 s (12 workers) |
 | `LO_hostile2` | names, h records twice (`MaxH` 2, `MaxM` 2, `MaxA` 3), no c | pass (by hand) | 248,829 | 10 s (12 workers) |
-| `LO_both` | cause, c invalidated, ignorant keyset | pass (by hand) | 112,971,672 | 36 min 31 s (14 workers) |
+| `LO_both` | names, c invalidated, ignorant keyset | pass (by hand) | 70,203,560 | 49 min 30 s (14 workers) |
 | `LO_rsec` | as `LO_both`, r reads M | by hand (larger than `LO_both`) | | |
 | `LO_inv_old` | old, c invalidated | **fails** `Live`: w leaves M out on c, i reaches everyone, the record keeps M out | 2,562 | 1 s |
 | `LO_ign_old` | old, ignorant keyset | **fails** `Live`: r judges the recorded keyset by order and never re-keys | 3,949 | 1 s |
