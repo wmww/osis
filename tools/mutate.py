@@ -29,8 +29,11 @@ alone and the path of the original's copy, kept beside it, is printed. The build
 with tools/heavy's recording runner (`tools/heavy`, module doc): each test binary is copied as built,
 with cargo's args, cwd and env (`.cargo/config.toml`'s `[env]` included), and the tests run from the
 copies: neither the mutated tree nor a later rebuild in this worktree reaches them. Without a target
-selection the build adds `--tests` (doctests would run while building, not from copies). A mutation that storms runs each seed to
-its timeout: set OSIS_SEED_TIMEOUT_SECS to a few times a seed's normal CPU-s for seeded tests.
+selection the build adds `--tests` (doctests would run while building, not from copies). A batch
+first runs its binaries unmutated (a failure there is printed: rows may then not be the plants'),
+and a binary running past a cap derived from that run (TIMEOUT_FACTOR, MUTATE_TIMEOUT) is killed:
+its row names it as timed out, a catch. A mutation that storms runs each seed to its timeout: set
+OSIS_SEED_TIMEOUT_SECS to a few times a seed's normal CPU-s for seeded tests.
 
 Each mutation's test output goes whole to a file (MUTATE_OUT, a directory, or a fresh one under
 TMPDIR), its path printed on stderr for every row (with each failing test's panic message), so a
@@ -40,7 +43,7 @@ given): read a row's log by the path printed with it, and recheck a "none" by ha
 MUTATE_PER_HOLD mutations per hold (never run mutate.py itself under it: a batch would hold the
 lock for its whole length). A second run in one worktree while one runs is refused.
 The variable is read once per site, so a plant in a hot path costs nothing per call."""
-import fcntl, importlib.machinery, importlib.util, json, os, re, shutil, subprocess, sys, tempfile
+import fcntl, importlib.machinery, importlib.util, json, os, re, shutil, subprocess, sys, tempfile, time
 
 VAR = "OSIS_MUTANT"
 TOOLS = os.path.dirname(os.path.abspath(__file__))
@@ -63,35 +66,70 @@ def panics(text):
             name = None
 
 
-def run_bins(bins, mutants):
-    """Per mutation (`mutants`: the OSIS_MUTANT value of each, None for a plain edit), each
-    binary's (built path, exit code, output). `bins` are tools/heavy's recorded runs (a copy's
-    argv, cwd, cargo's env, the built path), run side by side (a binary's slow tail leaves cores to
-    the others). MUTATE_HEAVY: MUTATE_PER_HOLD mutations (default 1) in each hold of the heavy
-    lock, the build unlocked, run by this script again."""
+# A binary is killed past TIMEOUT_FACTOR times its wall in the batch's unmutated run, at least
+# TIMEOUT_FLOOR s (a hung test stalls a batch; ulimit -t misses one waiting without CPU). Minor
+# consequence: 0 kills every run, infinity lets a hang stall the batch (notes/arbitrary-values-table.md).
+TIMEOUT_FACTOR = 5
+TIMEOUT_FLOOR = 60
+
+
+def caps(bins, base):
+    """Each binary's wall cap in seconds: from its unmutated run's wall (`base`: run_bins's
+    results for it, or None), MUTATE_TIMEOUT, or the `heavy` wall limit."""
+    if os.environ.get("MUTATE_TIMEOUT"):
+        return [float(os.environ["MUTATE_TIMEOUT"])] * len(bins)
+    if base:
+        return [max(TIMEOUT_FLOOR, TIMEOUT_FACTOR * r[3]) for r in base]
+    lim, _ = heavy.limits.limit("heavy")
+    return [lim[1] if lim else 3600.0] * len(bins)
+
+
+def run_bins(bins, mutants, timeouts):
+    """Per mutation (`mutants`: the OSIS_MUTANT value of each, None for none set), each binary's
+    (built path, exit code, output, wall s, timed out). `bins` are tools/heavy's recorded runs (a
+    copy's argv, cwd, cargo's env, the built path), run side by side (a binary's slow tail leaves
+    cores to the others), each killed (its process tree) past its cap in `timeouts`; None: the
+    unmutated run first, its result first, the caps from it (`caps`). MUTATE_HEAVY: MUTATE_PER_HOLD
+    mutations (default 1) in each hold of the heavy lock, the build unlocked, run by this script
+    again."""
     if os.environ.get("MUTATE_HEAVY") and not os.environ.get("HEAVY_HELD"):
         with tempfile.TemporaryDirectory(prefix="mutate-run-") as d:
             with open(os.path.join(d, "in.json"), "w") as f:
-                json.dump([bins, mutants], f)
+                json.dump([bins, mutants, timeouts], f)
             subprocess.run([os.path.join(TOOLS, "heavy"), sys.executable, os.path.abspath(__file__), "--run-bins", d], check=True)
             with open(os.path.join(d, "out.json")) as f:
                 return json.load(f)
     out = []
-    for i in mutants:
-        with tempfile.TemporaryDirectory(prefix="mutate-out-") as d:
-            runs = []
-            for k, b in enumerate(bins):
-                f = open(os.path.join(d, str(k)), "w+")
-                e = dict(b["env"], **({VAR: i} if i is not None else {}))
-                runs.append((b["bin"], f, subprocess.Popen(b["argv"], cwd=b["cwd"], env=e, stdout=f, stderr=subprocess.STDOUT)))
-            res = []
-            for exe, f, p in runs:
-                rc = p.wait()
-                f.seek(0)
-                res.append((exe, rc, f.read()))
-                f.close()
-        out.append(res)
-    return out
+    if timeouts is None:
+        out.append(run_one(bins, None, caps(bins, None)))
+        timeouts = caps(bins, out[0])
+    return out + [run_one(bins, i, timeouts) for i in mutants]
+
+
+def run_one(bins, i, timeouts):
+    with tempfile.TemporaryDirectory(prefix="mutate-out-") as d:
+        runs, t0 = [], time.time()
+        for k, b in enumerate(bins):
+            f = open(os.path.join(d, str(k)), "w+")
+            e = dict(b["env"], **({VAR: i} if i is not None else {}))
+            runs.append([b["bin"], f, subprocess.Popen(b["argv"], cwd=b["cwd"], env=e, stdout=f, stderr=subprocess.STDOUT), None, False])
+        while True:
+            for r, cap in zip(runs, timeouts):
+                if r[3] is None and r[2].poll() is not None:
+                    r[3] = time.time() - t0
+                elif r[3] is None and time.time() - t0 > cap:
+                    heavy.kill_tree(r[2].pid)
+                    r[2].wait()
+                    r[3], r[4] = time.time() - t0, True
+            if all(r[3] is not None for r in runs):
+                break
+            time.sleep(0.1)
+        res = []
+        for (exe, f, p, wall, killed), cap in zip(runs, timeouts):
+            f.seek(0)
+            res.append((exe, p.returncode, f.read() + (f"\nmutate: killed after {wall:.0f} s (cap {cap:.0f} s)\n" if killed else ""), wall, killed))
+            f.close()
+    return res
 
 
 _LOCK = []
@@ -117,9 +155,9 @@ def worktree_lock():
 def main(argv):
     if argv[:1] == ["--run-bins"]:
         with open(os.path.join(argv[1], "in.json")) as f:
-            bins, mutants = json.load(f)
+            bins, mutants, timeouts = json.load(f)
         with open(os.path.join(argv[1], "out.json"), "w") as f:
-            json.dump(run_bins(bins, mutants), f)
+            json.dump(run_bins(bins, mutants, timeouts), f)
         return 0
     if "--" not in argv or not argv.index("--"):
         sys.exit(__doc__)
@@ -277,19 +315,28 @@ def built(muts, group, given, rest, cargo_args, test_args, texts, mutated, saved
     out_dir = os.environ.get("MUTATE_OUT") or tempfile.mkdtemp(prefix="mutate-")
     os.makedirs(out_dir, exist_ok=True)
     per = max(1, int(os.environ.get("MUTATE_PER_HOLD", "1")))
-    done = {}
+    # a batch first runs its binaries unmutated, in the first hold: their walls set the caps
+    done, timeouts = {}, None if n > 1 else caps(bins, None)
     for i, row in enumerate(rows):
         if i not in done:
             ids = list(range(i, min(i + per, len(rows))))
-            res = run_bins(bins, [str(k) if n > 1 else None for k in ids])
+            res = run_bins(bins, [str(k) if n > 1 else None for k in ids], timeouts)
+            if timeouts is None:
+                base, res = res[0], res[1:]
+                timeouts = caps(bins, base)
+                bad = [f"{os.path.basename(exe)} exited {rc}" for exe, rc, *_ in base if rc]
+                if bad:
+                    print(f"mutate: unmutated, {', '.join(bad)}: a failure below may not be the plant's", file=sys.stderr)
             done.update(zip(ids, res))
         failed, out, ran = [], [], 0
-        for exe, rc, text in done.pop(i):
+        for exe, rc, text, wall, killed in done.pop(i):
             ran += sum(int(l.split()[1]) for l in text.splitlines() if l.startswith("running ") and l.rstrip().endswith((" test", " tests")))
             out.append(f"==== {exe} (exit {rc})\n{text}")
             fails = [l.split()[1] for l in text.splitlines() if l.startswith("test ") and l.rstrip().endswith("FAILED")]
             failed += fails
-            if rc != 0 and not fails:
+            if killed:
+                failed.append(f"{os.path.basename(exe)} timed out after {wall:.0f} s")
+            elif rc != 0 and not fails:
                 failed.append(f"{os.path.basename(exe)} exited {rc}")
         log = os.path.join(out_dir, f"mutant-{i}.log")
         with open(log, "w") as f:

@@ -94,6 +94,14 @@ with tempfile.TemporaryDirectory(prefix="mutate-test-") as d:
           (0, ["| `%s`: `a < b` -> `a <= b` + `%s`: `c` -> `!c` | none |" % (src, src), "| `%s`: `d` -> `!d` | t |" % src]))
     check("grouped: file put back", open(src).read(), "fn f() -> bool { a < b && c || d }\n")
 
+    # a plant that hangs a test (waiting, no CPU) is killed past its cap: caught, as a timeout
+    with open(exe, "w") as f:
+        f.write('#!/bin/sh\necho "running 1 test"\nif [ "$OSIS_MUTANT" = 1 ]; then sleep 600; fi\necho "test t ... ok"\n')
+    p = mutate(src, "c", "!c", src, "d", "!d", "--", "-p", "x", MUTATE_TIMEOUT="1")
+    out, err = p.communicate(timeout=60)
+    check("hang: timed out", (p.returncode, [l for l in out.splitlines() if not l.startswith("   limit ")]),
+          (0, ["| `%s`: `c` -> `!c` | none |" % src, "| `%s`: `d` -> `!d` | it timed out after 1 s |" % src]))
+
     # a filter matching no test is no catch, never "none"
     with open(exe, "w") as f:
         f.write('#!/bin/sh\necho "running 0 tests"\n')
