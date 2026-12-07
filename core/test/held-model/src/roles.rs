@@ -12,14 +12,30 @@ use std::collections::{BTreeMap, BTreeSet};
 pub type Hop = (NodeId, ThingId);
 
 /// The creation records known: mint admins.
-#[derive(Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub struct World {
-    pub links: BTreeMap<ThingId, RecordLink>,
+    links: BTreeMap<ThingId, RecordLink>,
+    /// `hops` per argument, as the records stand (emptied when they change).
+    hops: std::sync::Mutex<std::collections::HashMap<(NodeId, Path, ThingId, Option<NodeId>), Option<Vec<(Hop, bool)>>>>,
+}
+
+impl Clone for World {
+    fn clone(&self) -> World {
+        World { links: self.links.clone(), hops: std::sync::Mutex::new(self.hops.lock().unwrap().clone()) }
+    }
 }
 
 impl World {
     pub fn new(records: &[Record]) -> World {
-        World { links: records.iter().map(|t| (t.id, t.link)).collect() }
+        World { links: records.iter().map(|t| (t.id, t.link)).collect(), hops: Default::default() }
+    }
+    pub fn links(&self) -> &BTreeMap<ThingId, RecordLink> {
+        &self.links
+    }
+    /// More records known.
+    pub fn extend(&mut self, more: impl IntoIterator<Item = (ThingId, RecordLink)>) {
+        self.links.extend(more);
+        self.hops.get_mut().unwrap().clear();
     }
     pub fn known(&self, t: ThingId) -> bool {
         self.links.contains_key(&t)
@@ -53,6 +69,15 @@ impl World {
     /// members name a thing twice or its marks are invalid. `holder`: the part's holder, for an
     /// grant write (a path ending at it is a self-removal's).
     pub fn hops(&self, signer: NodeId, path: &Path, thing: ThingId, holder: Option<NodeId>) -> Option<Vec<(Hop, bool)>> {
+        let key = (signer, path.clone(), thing, holder);
+        if let Some(h) = self.hops.lock().unwrap().get(&key) {
+            return h.clone();
+        }
+        let h = self.hops_afresh(signer, path, thing, holder);
+        self.hops.lock().unwrap().insert(key, h.clone());
+        h
+    }
+    fn hops_afresh(&self, signer: NodeId, path: &Path, thing: ThingId, holder: Option<NodeId>) -> Option<Vec<(Hop, bool)>> {
         let names = Interned::new(self.links.keys().copied().chain(self.links.values().filter_map(|l| l.mint_admin())).chain([signer, thing]).chain(path.things.iter().copied()).chain(holder));
         let mut w = paths::World::new(&self.record_grants(&names));
         let things: Vec<paths::Thing> = path.things.iter().map(|&t| names.thing(t)).collect();
@@ -156,7 +181,7 @@ impl Timeline {
             _ => None,
         }).collect::<Vec<_>>();
         let names = Interned::new(
-            world.links.keys().copied().chain(world.links.values().filter_map(|l| l.mint_admin())).chain([j.me]).chain(commits().flat_map(|c| {
+            world.links().keys().copied().chain(world.links().values().filter_map(|l| l.mint_admin())).chain([j.me]).chain(commits().flat_map(|c| {
                 let parts = c.parts.iter().map(|p| p.thing);
                 let paths = c.paths.values().flat_map(|p| p.things.iter().copied());
                 let purge = c.purge.iter().map(|i| match *i {

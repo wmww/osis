@@ -245,7 +245,7 @@ fn records(h: &Held, parked: &BTreeSet<CommitId>) -> World {
         if more.is_empty() {
             return world;
         }
-        world.links.extend(more);
+        world.extend(more);
     }
 }
 
@@ -367,7 +367,7 @@ fn join_held<'a>(h: &'a Held, parked: &BTreeSet<CommitId>, ov: &Overlap, dots: &
         // a thing exists while a creation of it joins, or while it is known by its record alone,
         // no held commit listing a creation of it (spec/commits.md §5: a record is identity)
         let listed: BTreeSet<ThingId> = live.iter().flat_map(|c| c.parts.iter()).filter(|p| p.aspect == Aspect::CREATED).map(|p| p.thing).collect();
-        let exists: BTreeSet<ThingId> = view.iter().flat_map(|c| c.parts.iter()).filter(|p| creation(p).is_some()).map(|p| p.thing).chain(world.links.keys().copied().filter(|t| !listed.contains(t))).collect();
+        let exists: BTreeSet<ThingId> = view.iter().flat_map(|c| c.parts.iter()).filter(|p| creation(p).is_some()).map(|p| p.thing).chain(world.links().keys().copied().filter(|t| !listed.contains(t))).collect();
         let parts = || live.iter().flat_map(|c| c.parts.iter().enumerate().map(move |(i, p)| (c, i, p))).filter(|(_, _, p)| held(p));
         // a part the node cannot judge (spec/commits.md §4 Unjudgeable): not held
         let t: BTreeSet<PartRef> = parts()
