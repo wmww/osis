@@ -166,7 +166,7 @@ An invalid delta influences nothing; a node keeps of the invalid only what the v
 - A signal's deltas join no state, so a validity change on one changes only which of them count (spec/history.md §7 Signals).
 - **What a node keeps** of grant writes is the least set holding those it judges valid and the contested writes of other sides (§5.2 Another side's writes), closed under what the kept writes are read through and what it holds names:
   - a role commit creating an entry whose creation a kept role commit's grant writes wait for (spec/permissions.md §2.1 Waiting) is kept with it;
-  - a commit a held valid keyset carries or records as a left-out cause, or a held valid `keys.0` part's left-out record records as a cause, is kept while that keyset or part is held, whatever its own verdict (spec/keys.md §5 Held keyset, Left out).
+  - a commit **named** by a thing M, one that a held valid `keys.0` body of M names (a keyset it writes carries it or records it as a left-out cause, or a left-out record it writes records it as a cause: spec/keys.md §5 Held keyset, Left-out records), is kept while named, whatever its own verdict, with the things its parts are on (spec/history.md §12 What a held thing needs).
 - Every other grant write the walk does not apply gives nothing (spec/sync-store.md §5 Peer budget).
 
 ## 5. Forks

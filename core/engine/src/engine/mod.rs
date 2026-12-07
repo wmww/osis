@@ -1442,6 +1442,15 @@ impl Core {
     /// Judges again by the keep rule the commits whose naming moved (`judge_gives`).
     pub(crate) fn judge_names(&mut self) {
         let moved = std::mem::take(&mut self.names_moved);
+        // the things one no longer named is on lost a need (`needed::Need::Named`)
+        for c in &moved {
+            if !self.ix.named_on.contains_key(c) {
+                let on: Vec<Tid> = self.ix.commits.get(c).map(|m| m.view.aspects.iter().map(|x| x.tid).collect()).unwrap_or_default();
+                for t in on {
+                    self.note_lost(t);
+                }
+            }
+        }
         self.judge_gives(moved);
     }
 

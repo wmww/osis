@@ -10,7 +10,13 @@
 //! (`Indexes::by_acting`), one a pending commit it authored or acted
 //! in, or first awaiting its record, writes on (`Indexes::pend_by`),
 //! one in the node closure a held commit on it has a part missing on (`Meta::missing_parts`: a
-//! part the node fetches again).
+//! part the node fetches again), one whose held valid `keys.0` body names a commit on it (a
+//! carried lowering or left-out cause, `Indexes::named_on`).
+//!
+//! Invariant: a commit the keep rule keeps for a name (`Core::judge_gives`) keeps the things it
+//! is on while named, so the name never outlives its commit's judgement. Who writes the input: a
+//! writer of the naming thing's `keys.0`, who may pin any role commit and the certificates of
+//! the things it is on while its body stands, as the keep rule already lets it pin the commit.
 //! A thing is rooted, kept for itself (`Root`): held (in the node closure
 //! or leaving it), a retained copy, a locator's target being redeemed or its found chain, a thing an own
 //! self-removal still waits to seal under, or a
@@ -248,6 +254,9 @@ pub(crate) enum Need {
     Missing(osis_base::CommitId),
     /// `x` is in the node closure and its aspect holds a strong to `t`.
     Strong(osis_base::Ak),
+    /// A held valid `keys.0` body of `x` names a commit with a part on `t` (a carried lowering
+    /// or a left-out cause, `Indexes::named_on`): the keep rule's names, so its judgement stays.
+    Named(osis_base::CommitId),
 }
 
 /// Why `t` is kept for itself (the module doc), if it is.
@@ -291,7 +300,10 @@ pub(crate) fn needs(tx: &mut Tx<'_>, t: &Tid) -> Result<Vec<(Tid, Need)>> {
     // things it writes on: its path lists it, so its record judges the commit (spec/commits.md §4
     // Unjudgeable)
     let acting = core.acting_for(t).flat_map(|c| core.ix.commits.get(&c).into_iter().flat_map(move |m| m.view.aspects.iter().map(move |a| (a.tid, Need::Acting(c)))));
-    let mut out: Vec<(Tid, Need)> = core.ix.held.named_on(t).map(|x| (*x, Need::Holder)).chain(pending).chain(acting).chain(waiting).collect();
+    // a commit on it a held valid `keys.0` body names (`Indexes::named_on`), by each thing naming
+    // it: the keep rule keeps that commit (`Core::judge_gives`), and judging it reads this thing
+    let named = core.on_thing(t).flat_map(|c| core.ix.named_on.get(&c).into_iter().flatten().map(move |x| (*x, Need::Named(c))));
+    let mut out: Vec<(Tid, Need)> = core.ix.held.named_on(t).map(|x| (*x, Need::Holder)).chain(pending).chain(acting).chain(waiting).chain(named).collect();
     // a strong from a thing the node closure holds (a weak only points; one kept only
     // as a certificate needs nothing by what its state names)
     let refs = crate::engine::refs::to(tx, t)?;

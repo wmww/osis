@@ -159,7 +159,6 @@ fn a_reader_holding_a_removal_of_a_holder_logs_it_in_the_unit() {
 // lowerings): the hop removed, K's grant on A, is on the write's path but A is not on T's roster:
 // the removal reaches T as evidence of K's write and as the lowering O's new keyset carries.
 #[test]
-#[ignore = "issue: issues/carried-lowering-dropped-at-pass-end.md"]
 fn a_reader_holding_a_removal_on_the_path_logs_it_in_the_unit() {
     thief(true);
 }

@@ -7,6 +7,6 @@
 
 **The model.** held-model `evidence` judges each unit's reader against `World::reference` and counts where it differs from the node holding everything (`World::gap`); hand worlds `spec_evidence::gap_a_removal_no_node_holding_it_brings_leaves_the_write_showing`, `spec_delivery::reach_*`, `spec_gaps::gaps_a_removal_on_a_path_through_a_read_hop_is_the_gap_once_it_decides`; notes/reference-models.md, evidence 38, 41 (logging by readers halves the worlds with the gap; what is left needs a node holding both).
 
-**The engine.** A reader holding the removal brings it to a writer behind a store where the removed holder is on the unit's roster (osis-sync `reach::a_reader_holding_a_removal_of_a_holder_logs_it_in_the_unit`), not yet where it reaches the unit only as a lowering a holder's keyset carries: issues/carried-lowering-dropped-at-pass-end.md.
+**The engine.** A reader holding the removal brings it to a writer behind a store, where the removed holder is on the unit's roster (osis-sync `reach::a_reader_holding_a_removal_of_a_holder_logs_it_in_the_unit`) and where it reaches the unit only as a lowering a holder's keyset carries (`reach::a_reader_holding_a_removal_on_the_path_logs_it_in_the_unit`).
 
 **Candidates for the rest.** Eager delivery by the remover is out (no designated node may be needed online). Nothing found closes it without a node holding both.
