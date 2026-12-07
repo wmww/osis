@@ -306,7 +306,7 @@ Text is a sequence of immutable chars, run-compressed; a list element holds a fr
 - `paste(dots, after: index|HEAD)` (text): restores the elements a cut deleted, `dots` in read order. It fails (the clipboard no longer matches; the writer inserts the text instead) unless each dot is an element holding its creation and char, they lie in placement order in that order, and no visible element but them lies between the first and the last; else it is a `move` of that slice (`pred` the visible element before it), then `undelete(dots)`.
 - A path op into element i → `[dot, 1, [], [nested fragment], [], []]`.
 - `replace(items)`: reset `D`, then a creation run; `remove_aspect` the same without the run (the aspect reads absent).
-- A delete or move of more than `MAX_DELTA_BARE` elements is refused whole (§3.3 rule 7); `replace` and `remove_aspect` clear any length with one reset.
+- A delete or move whose delta would hold more than `MAX_DELTA_BARE` content-less elements (§3.3 rule 7: a delete one per element, a move one per written position) is refused whole; `replace` and `remove_aspect` clear any length with one reset.
 
 **Tombstones**: a deleted element keeps its record (dot, `pos`, flag or element reset) until a reset prunes its writes.
 

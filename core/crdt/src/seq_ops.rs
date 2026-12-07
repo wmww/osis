@@ -95,7 +95,7 @@ fn dots_of(p: &Placement, r: Range<usize>) -> Vec<Dot> {
     p.rows(r.clone()).map(|r| r.dot.clone()).collect()
 }
 
-/// §3.3 rule 7: at most `MAX_DELTA_BARE` content-less elements per delta (the caller splits).
+/// §3.3 rule 7: at most `MAX_DELTA_BARE` content-less elements per delta; a longer delete or move is refused whole.
 fn check_bare(out: &Seq) -> Result<(), Error> {
     let n = out.elems().values().fold(0u64, |a, e| a.saturating_add(e.span));
     if n > osis_base::format::MAX_DELTA_BARE {
@@ -228,7 +228,7 @@ pub(crate) fn op<V: View>(w: &mut Writer, text: bool, s: Option<&dyn SeqRead>, v
             let rows: Vec<&crate::seq_lin::Row> = l.p.rows(r.clone()).collect();
             let n = rows.iter().fold(0u64, |a, r| a.saturating_add(r.span));
             if n > osis_base::format::MAX_DELTA_BARE {
-                // §3.3 rule 7: the caller splits a delete this long across commits
+                // §3.3 rule 7: a delete this long is refused whole
                 return Err(Error::Mismatch("delete longer than MAX_DELTA_BARE"));
             }
             for r in rows {
