@@ -6,7 +6,7 @@ A citation is `spec/<file>.md §N[.M]`, or a bare `§N[.M]` meaning the last fil
 the same paragraph (a run of lines without a blank one; in Rust, a run of comment lines), else the
 file's own default: a spec file itself, a Rust file the first spec file of its `//!` header (as
 tools/spec_map.py reads them). A section of an outside standard or a note (`RFC 8949 §4.2`,
-`notes/x.md §2`) is no citation.
+a note's `§2`) is no citation.
 
 Lookup: rows for the exact (file, §) first; else the nearest enclosing section's rows, when it moves
 whole (one row), take its subsections along (`§4.2` under `§4 -> §7` becomes `§7.2`). Several rows
