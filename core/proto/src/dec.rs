@@ -10,14 +10,15 @@ pub(crate) struct Fields {
 }
 
 impl Fields {
-    /// An array of exactly `n` items, or between `min` and `max` items with `Fields::range`.
+    /// An array of exactly `n` items, or at most `max` with `Fields::at_most` (a reader of fewer
+    /// than it needs fails at `next`).
     pub(crate) fn exact(v: Value, n: usize, what: &'static str) -> Result<Fields, Error> {
-        Fields::range(v, n, n, what)
+        Fields::at_most(v, n, what)
     }
 
-    pub(crate) fn range(v: Value, min: usize, max: usize, what: &'static str) -> Result<Fields, Error> {
+    pub(crate) fn at_most(v: Value, max: usize, what: &'static str) -> Result<Fields, Error> {
         let items = list_of(v, what)?;
-        if items.len() < min || items.len() > max {
+        if items.len() > max {
             return Err(Error::Malformed(what));
         }
         Ok(Fields { items: items.into_iter(), what })

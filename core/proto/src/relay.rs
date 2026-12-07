@@ -127,8 +127,9 @@ impl RelayGate {
             && let Some(first) = self.by_expiry.pop_first()
         {
             self.seen.remove(&(first.1, first.2));
-            let f = self.floor.entry(first.1).or_insert(0);
-            *f = (*f).max(first.0);
+            // the earliest of every pair held, so above the unit's floor: no pair below it is
+            // admitted, and every one held before it was set expired or went first
+            self.floor.insert(first.1, first.0);
         }
         RelayVerdict::Push
     }
@@ -195,6 +196,38 @@ mod tests {
         assert_eq!(g.admit(&UnitName([2; 33]), ME, &id(0), 10, Some(NOW + 1_000), NOW), RelayVerdict::Push, "the floor is per unit");
         assert_eq!(g.admit(&l, ME, &id(MAX_RELAY_SEEN as u32 + 5), 10, Some(NOW + 1_000 + MAX_RELAY_SEEN as u64 + 5), NOW), RelayVerdict::Seen);
         assert_eq!(g.admit(&l, ME, &id(u32::MAX - 1), 10, Some(NOW + 1_010 + MAX_RELAY_SEEN as u64), NOW), RelayVerdict::Push, "above the floor");
+    }
+
+    // spec/sync-store.md §6 (Relay-only): the unit's rate bounds its sources together, counts and
+    // bytes, whatever share each holds; a source's share bounds its bytes too
+    #[test]
+    fn the_units_rate_bounds_every_source() {
+        let mut g = RelayGate::new(RelayLimits { count: 4, bytes: 1_000, window_ms: 60_000 });
+        let l = UnitName([1; 33]);
+        let t = Some(NOW + MAX_DRIFT_MS);
+        // two sources, each alone when it sent (`of` 1)
+        let (a, b) = (RelaySource { peer: Some(1), of: 1 }, RelaySource { peer: Some(2), of: 1 });
+        for n in 0..4u32 {
+            assert_eq!(g.admit(&l, a, &id(n), 10, t, NOW), RelayVerdict::Push);
+        }
+        assert_eq!(g.admit(&l, b, &id(10), 10, t, NOW), RelayVerdict::Refused(Code::RATE_LIMITED), "the unit's count");
+        let next = NOW + 60_000;
+        assert_eq!(g.admit(&l, a, &id(20), 600, t, next), RelayVerdict::Push);
+        assert_eq!(g.admit(&l, b, &id(21), 600, t, next), RelayVerdict::Refused(Code::RATE_LIMITED), "the unit's bytes");
+        let next = next + 60_000;
+        let half = RelaySource { peer: Some(1), of: 2 };
+        assert_eq!(g.admit(&l, half, &id(30), 300, t, next), RelayVerdict::Push);
+        assert_eq!(g.admit(&l, half, &id(31), 300, t, next), RelayVerdict::Refused(Code::RATE_LIMITED), "the source's half of the bytes");
+    }
+
+    // spec/sync-store.md §6 (taken once): a pair is forgotten at its expiry
+    #[test]
+    fn a_pair_is_forgotten_at_its_expiry() {
+        let mut g = RelayGate::default();
+        let l = UnitName([1; 33]);
+        assert_eq!(g.admit(&l, ME, &id(0), 10, Some(NOW + 5), NOW), RelayVerdict::Push);
+        assert_eq!(g.admit(&l, ME, &id(1), 10, Some(NOW + MAX_DRIFT_MS), NOW + 5), RelayVerdict::Push);
+        assert_eq!(g.remembered(), 1);
     }
 
     // spec/sync-store.md §6 (Relay-only): each source takes at most an equal share of S's rate, so

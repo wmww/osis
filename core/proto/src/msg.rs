@@ -627,7 +627,7 @@ fn check_id(kind: u64, id: Id) -> Result<(), Error> {
 
 fn decode_body(kind: u64, id: Id, v: Value) -> Result<Msg, Error> {
     check_id(kind, id)?;
-    let mut f = Fields::range(v, 2, usize::MAX, "message")?;
+    let mut f = Fields::at_most(v, usize::MAX, "message")?;
     f.next()?;
     f.next()?;
     let msg = match kind {
@@ -867,7 +867,7 @@ fn head(v: Value) -> Result<WireHead, Error> {
 }
 
 fn offer_item(v: Value) -> Result<OfferItem, Error> {
-    let mut f = Fields::range(v, 4, 5, "offer item")?;
+    let mut f = Fields::at_most(v, 5, "offer item")?;
     let item = match (f.uint()?, f.remaining()) {
         (0, 3) => OfferItem::Hit { hit: f.fixed()?, sig: f.opt()?.map(|v| dec::fixed(v, "open signature").map(Signature)).transpose()?, level: Level::of(f.uint()?)? },
         (2, 4) => OfferItem::Deposit(DepositItem { unit: unit(&mut f)?, blob: f.bytes(MAX_BLOB)?, wrap: f.fixed()?, sig: Signature(f.fixed()?) }),
@@ -944,7 +944,7 @@ fn fetched_value(f: &Fetched) -> Value {
 }
 
 fn event(v: Value) -> Result<Event, Error> {
-    let mut f = Fields::range(v, 1, 5, "event")?;
+    let mut f = Fields::at_most(v, 5, "event")?;
     let e = match (f.uint()?, f.remaining()) {
         (0, 4) => Event::Added {
             blob_id: BlobId(f.fixed()?),

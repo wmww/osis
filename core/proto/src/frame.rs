@@ -41,7 +41,7 @@ impl FrameDecoder {
     /// Accepts frame bodies up to `max` (at most `MAX_MESSAGE`) from now on: a peer's first
     /// frame is its Hello (`MAX_HELLO_BODY`).
     pub fn set_max(&mut self, max: usize) {
-        self.max = max.min(MAX_MESSAGE);
+        self.max = max;
     }
 
     /// Appends received stream bytes.

@@ -369,6 +369,17 @@ mod tests {
         assert!(decode_gcs(&b, 0, 500).is_err(), "a gap that runs off the end");
     }
 
+    // spec/wire.md §11.2 Beacons: a run takes pages in ascending ranges; a page below its last
+    // value is bad input
+    #[test]
+    fn a_run_refuses_a_page_below_it() {
+        let mut r = Run::default();
+        r.extend_from_gcs(&encode_gcs(&[10, 20], 0), 0, 100).unwrap();
+        r.extend_from_gcs(&encode_gcs(&[30], 20), 20, 200).unwrap();
+        assert_eq!(r.extend_from_gcs(&encode_gcs(&[25], 19), 19, 300), Err(Error::Malformed("filter page below the run")));
+        assert_eq!(r.len(), 3);
+    }
+
     // spec/wire.md §11.2 Beacons: a split keeps every page's values inside its range, an equal pair
     // that falls at a boundary included (a filter is a multiset), and the pages decode back whole
     #[test]

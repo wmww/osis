@@ -38,7 +38,7 @@ impl Outcome {
     }
 
     pub(crate) fn from_value(v: Value) -> Result<Outcome, Error> {
-        let mut f = Fields::range(v, 2, usize::MAX, "reply outcome")?;
+        let mut f = Fields::at_most(v, usize::MAX, "reply outcome")?;
         Ok(match f.uint()? {
             0 => {
                 let value = value(f.next()?)?;
@@ -84,7 +84,7 @@ impl Payload {
     }
 
     pub(crate) fn from_value(v: Value) -> Result<Payload, Error> {
-        let mut f = Fields::range(v, 1, 2, "notify payload")?;
+        let mut f = Fields::at_most(v, 2, "notify payload")?;
         let p = match (f.uint()?, f.remaining()) {
             (0, 1) => Payload::Delivery { value: value(f.next()?)? },
             (1, 0) => Payload::Lapsed,

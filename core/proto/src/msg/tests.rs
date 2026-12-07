@@ -274,3 +274,70 @@ fn each_request_kind_has_its_answers() {
         }
     }
 }
+
+// spec/wire.md §11.2 (PullReply, Stream, Units, Beacons; Unit): each layout rule a message's
+// fields answer to together, shown by one change to a valid example
+#[test]
+fn field_rules() {
+    let ms: std::collections::BTreeMap<&str, Msg> = messages().into_iter().collect();
+    let refused = |m: Msg| Msg::decode(&m.encode()).expect_err("decoded").error;
+    let full = |m: &mut Vec<(osis_blob::UnitName, Event)>| m[0].1 = Event::Full(true);
+    // Full and Refused only in a Stream with no cursor; Ended, report and seq only in one with one
+    let Msg::PullReply(mut r) = ms["pull reply"].clone() else { unreachable!() };
+    full(&mut r.events);
+    assert_eq!(refused(Msg::PullReply(r)), Error::Malformed("full or refused event outside a Stream with no cursor"));
+    let Msg::Stream(s) = ms["stream"].clone() else { unreachable!() };
+    let mut x = s.clone();
+    full(&mut x.events);
+    assert_eq!(refused(Msg::Stream(x)), Error::Malformed("stream"));
+    let Msg::Stream(s) = ms["stream with no cursor"].clone() else { unreachable!() };
+    let mut x = s.clone();
+    x.events.push((x.events[0].0, Event::Ended(true)));
+    assert_eq!(refused(Msg::Stream(x)), Error::Malformed("stream"));
+    let mut x = s.clone();
+    x.report = true;
+    assert_eq!(refused(Msg::Stream(x)), Error::Malformed("stream"));
+    // Units: `more` only in a list or a name, class 255 (gone) only in a name
+    let Msg::Units { tid, n, round, units, .. } = ms["units list"].clone() else { unreachable!() };
+    let gone = vec![(units[0].0, None)];
+    for m in [
+        Msg::Units { tid, kind: UnitsKind::Size, n: 2, round: 1, units: vec![], more: true },
+        Msg::Units { tid, kind: UnitsKind::List, n, round, units: gone.clone(), more: false },
+        Msg::Units { tid, kind: UnitsKind::Answer, n, round: 0, units: gone.clone(), more: false },
+        Msg::Units { tid, kind: UnitsKind::Open, n: 2, round: 0, units: vec![], more: true },
+    ] {
+        assert_eq!(refused(m.clone()), Error::Malformed("units"), "{m:?}");
+    }
+    Msg::decode(&Msg::Units { tid, kind: UnitsKind::Name, n: 0, round: 0, units: gone, more: true }.encode()).unwrap();
+    // a unit's kind byte is 0 or 1
+    let mut bad = units[0].0;
+    bad.0[0] = 2;
+    assert_eq!(refused(Msg::Units { tid, kind: UnitsKind::List, n, round, units: vec![(bad, Some(SourceClass::Reader))], more: false }), Error::Malformed("unit kind"));
+    // a Beacons page covers a range of at least one value
+    let Msg::Beacons { id, generation, base, f, .. } = ms["beacons additions"].clone() else { unreachable!() };
+    assert_eq!(refused(Msg::Beacons { id, generation, base, f, lo: 5, hi: 5, gcs: vec![], more: false }), Error::Malformed("filter page range"));
+    Msg::decode(&Msg::Beacons { id, generation, base, f, lo: 5, hi: 6, gcs: vec![], more: false }.encode()).unwrap();
+}
+
+// spec/wire.md §11.1: a message head is an array of two items or more; a one-item array shows
+// no kind and id, whatever follows it
+#[test]
+fn peek_head_needs_two_items() {
+    assert_eq!(peek_head(&[0x82, 0x05, 0x07]), Some((5, 7)));
+    assert_eq!(peek_head(&[0x81, 0x05, 0x07]), None);
+    assert!(!Msg::decode(&[0x81, 0x05, 0x07]).expect_err("decoded").read);
+}
+
+// spec/wire.md §12: at most MAX_MESSAGE_ITEMS data items, the outer array counted
+#[test]
+fn item_cap_is_exact() {
+    // [11, 1, [0 * n]]: n + 4 items
+    let body = |n: usize| {
+        let mut b = vec![0x83, 0x0b, 0x01, 0x9a];
+        b.extend_from_slice(&(n as u32).to_be_bytes());
+        b.extend(std::iter::repeat_n(0u8, n));
+        b
+    };
+    assert_ne!(Msg::decode(&body(MAX_MESSAGE_ITEMS - 4)).expect_err("decoded").error, Error::Cap("message items"));
+    assert_eq!(Msg::decode(&body(MAX_MESSAGE_ITEMS - 3)).expect_err("decoded").error, Error::Cap("message items"));
+}

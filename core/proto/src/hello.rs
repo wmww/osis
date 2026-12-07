@@ -201,4 +201,18 @@ mod tests {
         assert_eq!(c.pong(s(300, 1340, 360)), None);
         assert_eq!(c.pong(s(400, 90_000, 402)), Some(1010));
     }
+
+    // spec/sync-streams.md §1: the median of the last MAX_SAMPLES samples; a round trip of
+    // exactly MAX_SAMPLE_RTT_MS still counts
+    #[test]
+    fn offset_of_the_last_samples() {
+        let s = |off: u64| OffsetSample { sent: 0, peer: 50 + off, received: 100 };
+        let mut c = ClockSamples::default();
+        for _ in 0..MAX_SAMPLES {
+            c.pong(s(0));
+        }
+        let last = (0..MAX_SAMPLES).map(|_| c.pong(s(1_000))).last().flatten();
+        assert_eq!(last, Some(1_000), "the earlier samples dropped");
+        assert_eq!(estimate_offset(&[OffsetSample { sent: 0, peer: 5_000 + 7, received: MAX_SAMPLE_RTT_MS }]), Some(7));
+    }
 }
