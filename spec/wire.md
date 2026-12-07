@@ -80,7 +80,7 @@ Not format constants. A value marked recommended is advice.
   - a link key: `{1: key, 2: nonce, 3: K}` (spec/links.md §1 Link);
   - field 5, only beside field 0: the thing's expiry (wall ms, at most 2^63 - 1, spec/history.md §11 Destruction), absent for a thing that does not expire.
 - **tid** = first 15 bytes of BLAKE3(the record's canonical bytes).
-- A link key's nonce is `kdf("creation nonce", seed, "")` (spec/crypto.md §3); any other thing's is random.
+- A link key's nonce derives from its seed (spec/crypto.md §3 Link key); any other thing's is random.
 - `created.0` holds the record (spec/data-model.md §9). A `created.0` whose read does not hash to its tid, holds not exactly one of fields 0 and 1, a field 3 not a weak, a field 5 beside field 1, or any field other than 0, 1, 2, 3 and 5, is bad input (a closed struct, not parked); an unknown `signing_key` case parks the thing (spec/versioning.md §2).
 - **Record blob** (spec/sync-judgement.md §2 Logging certificates): a blob whose plaintext, in place of a `CommitBlobPlaintext`, is `RecordBlobPlaintext := ["records", [creation+]]`, the creation records ascending by tid, distinct, each read as `created.0` reads one, each record's tid its hash; durable, with no expiry. Anything else is bad input.
 
@@ -183,7 +183,7 @@ A blob is `prefix || ciphertext`, at most `MAX_BLOB` bytes. The prefix is a fixe
 - **Public keys** (spec/crypto.md §3): a write keyset's field 12 `key`, a `signing_key`, its write key (required there, absent in every other keyset).
 - **Frozen keyset** (spec/keys.md §3 Derived epochs, Freezing): a keyset's field 14 `frozen`, `[mn, mnonce]`, its epoch of the mint admin, present iff the keyset is frozen; such a keyset's field 0 `epoch` is the frozen epoch, its `supersedes`, `left_out` and `names` empty, and it carries no `kem_key` or `key` (else bad input).
 - **Names digest** (spec/keys.md §6 Names): a keyset's field 4 `names`, 32 bytes: the unkeyed BLAKE3 of the canonical bytes of the rotation's names as the history box carries them (`[[name*], Opt([ts, signer, blind])]`, below).
-- **History box** (role r, epoch e): XChaCha20-Poly1305 under `kdf("history", secret_r[e])`, nonce 24 zero bytes, AD = `[thing, role, n, nonce]`, plaintext `[[[n, secret]*], [[name*], Opt([ts, signer, blind])], floor, [[n, roles secret]*]]`: the earlier secrets strictly ascending by the epochs they name (by `n`, then `nonce` bytewise), each `n` below e's (a box breaking this opens to nothing), then the names (spec/keys.md §7 History), each `[ts, signer, commit, holder, void]` (the grant write's commit key, the holder whose grant it writes, and whether it is void, a bool), ascending by those fields, then the departs mark (the rotation commit's `ts`, signer and header `blind`), then the epoch's floor, a uint (spec/keys.md §8 Floors; 0 at a role other than read), then the roles secrets of earlier epochs whose secret it does not carry, ordered and bounded alike, each naming its epoch by the nonce rule (spec/keys.md §6 Names); the `secrets.0` history map holds the ciphertext.
+- **History box** (role r, epoch e): XChaCha20-Poly1305 under `kdf("history", secret_r[e])`, nonce 24 zero bytes, AD = `[thing, role, n, nonce]`, plaintext `[[[n, secret]*], [[name*], Opt([ts, signer, blind])], floor, [[n, roles secret]*]]`: the earlier secrets strictly ascending by the epochs they name (by `n`, then `nonce` bytewise), each `n` below e's (a box breaking this opens to nothing), then the names (spec/keys.md §7 History), each `[ts, signer, commit, holder, void]` (the grant write's commit key, the holder whose grant it writes, and whether it is void, a bool), ascending by those fields, then the departs mark (the rotation commit's `ts`, signer and header `blind`), then the epoch's floor, a uint (spec/keys.md §8 Floors; 0 at a role other than read), then the roles secrets of earlier epochs whose secret it does not carry, ordered and bounded alike, each naming its epoch by the nonce rule (spec/crypto.md §3 Nonce rule); the `secrets.0` history map holds the ciphertext.
 - Suite 1 is the only suite: `suite` fields and suite bytes are 1.
 
 ## 8. Units: role keys and claim keys
@@ -378,7 +378,7 @@ Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-
     | 13 | refused: this session may not use the node | `[text]` |
     | 14 | closed: the node closed while the call was in hand | `[]` |
     | 15 | in use: the node's store is open elsewhere | `[]` |
-    | 16 | leaves no admin: the write would leave the thing with no standing admin and carries no adminless mark (spec/permissions.md §1, The last admin) | `[tid]` |
+    | 16 | leaves no admin: the write would leave the thing with no standing admin and carries no adminless mark (spec/permissions.md §1.6 The last admin) | `[tid]` |
 
   - **Payload**: `[0, ..]` is a delivery, `[1]` the subscription lapsed (its id is free), `[2, source]` a delivery above `max_reply`.
   - **Subscriptions**: at most `MAX_SUBS` live subscriptions per connection (Error 4 past it).

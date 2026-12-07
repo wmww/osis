@@ -1,4 +1,4 @@
-//! A node's role is by the thing's grants as it holds them (spec/sync-set.md §2 Own things): a
+//! A node's role is by the thing's grants as it holds them (spec/sync-set.md §2 The node's role): a
 //! grant standing again, and a grant held on a thing not synced.
 
 use crate::common::{REG, ak, s};
@@ -22,7 +22,7 @@ fn carry_roles(lp: &mut LocalPeer, from: usize, to: usize, ids: &[CommitId], x: 
     }
 }
 
-// spec/sync-set.md §2 Own things (the node's role is by the thing's grants as the node holds
+// spec/sync-set.md §2 The node's role (the node's role is by the thing's grants as the node holds
 // them): Alice makes Carol admin of X and grants Bob read. Alice removes Carol; before Carol
 // hears of it she removes Bob, and her removal reaches Bob first: his grant has ended. Then
 // Alice's removal of Carol reaches him: Carol's removal is judged invalid, Bob's grant stands
@@ -47,7 +47,7 @@ fn a_grant_standing_again_by_an_invalid_removal_gives_its_role_again() {
     assert_eq!(lp.peers[1].engine.role_on(&x), Some(Role::Read), "Bob reads X again");
 }
 
-// spec/sync-set.md §2 Own things (a grant is its target's own data: its grants count where the
+// spec/sync-set.md §2 The node's role (a grant is its target's own data: its grants count where the
 // node holds the thing, and a strong is the node's choice to hold it): Alice grants Bob read on
 // X, untold. The grant's commits handed to his node are held as another thing's certificate
 // would be: they name him on X's roster and give no role and no secret of X. Then his node root

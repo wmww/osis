@@ -2179,7 +2179,7 @@ impl Core {
         self.id.tid()
     }
 
-    /// Whether `t` is an own thing of this node (spec/sync-set.md §2 Own things): its node thing,
+    /// Whether `t` is an own thing of this node (spec/permissions.md §1.2 Own things): its node thing,
     /// a held link key.
     pub(crate) fn is_own(&self, t: &Tid) -> bool {
         *t == self.tid() || self.link_keys.contains_key(t)

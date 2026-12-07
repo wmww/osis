@@ -22,7 +22,7 @@ A commit is a signed header listing one delta per aspect it touches. Encoding: s
   - a 16-byte random blind (spec/keys.md §6 Names, spec/crypto.md §4 Path entry);
   - for a role commit lowering by an explicit write, the frontier (spec/validity.md §1.7 Frontier);
   - optional ephemeral marker: ephemeral or relay-only (§2);
-  - for a role commit with grant writes, the adminless mark (spec/permissions.md §1 The last admin); for a compaction snapshot, the own-cover mark (spec/validity.md §1.7 Own cover);
+  - for a role commit with grant writes, the adminless mark (spec/permissions.md §1.6 The last admin); for a compaction snapshot, the own-cover mark (spec/validity.md §1.7 Own cover);
   - the signature (spec/crypto.md §2).
 - **One path**: where every thing's path reads off one `Path` (spec/wire.md §4 field 2), a writer MUST use that form, unless it would tell a reader of one thing written a fact of another's roster (spec/permissions.md, Who sees the roster). It would for a thing T one hop past the path's last listed thing, unless every reader of each other thing W written reads T's last grant already: T's current read epochs derive from W's (W on their derivation list, spec/keys.md §3 Derived epochs), or T's last hop is by record grants and W's record chain holds T. Otherwise it uses the split form.
 - The aspect list, purge list and frontier are each inline, or a link to a chunk tree of their canonical bytes when above `CHUNK_THRESHOLD` (spec/data-model.md §6); those blobs go under every unit the commit's blob goes under (spec/sync-judgement.md §1). A writer refuses a commit whose aspect list would go by link while it carries a `created.0` delta on its author.
@@ -63,7 +63,7 @@ A commit is of one kind; a commit spanning several is bad input (§4 Header faul
 
 ## 3. Dot forms
 A commit's writes take dots in one of two forms.
-- **Commit form**: dots `(commit ID, index)`, unlinkable across commits. Any content commit may use it. A thing signed as by keys in more than one key store (a link key, a thing with several key grants) MUST use it, and every role commit and every compaction snapshot MUST use it.
+- **Commit form**: dots `(commit ID, index)`, unlinkable across commits. Any content commit may use it. A thing whose keys more than one party may hold (a link key, a thing with several key grants) MUST use it, and every role commit and every compaction snapshot MUST use it.
 - **Session form**: dots `(Session(signer, nonce), counter)` (spec/crdt.md §2.1), counters per (aspect, session), contiguous from 1; the header carries the 16-byte nonce. A session is its author's whatever paths its commits state. Other content commits with own writes use it, durable and ephemeral alike; on any other kind it is bad input.
 
 ## 4. Verification and application
@@ -71,7 +71,7 @@ A node verifies a commit's header once, then judges, holds and applies each delt
 
 ### Verification
 - A commit's signature MUST verify under its signing key (the signer field's key, else its author's record's key). Receivers dedup by commit ID.
-- Each **delta** is judged on its own, along the path its commit states for its thing (spec/permissions.md §1 Path, spec/validity.md §2). An invalid delta is un-merged alone (spec/crdt.md §4.6); the commit's other deltas stand.
+- Each **delta** is judged on its own, along the path its commit states for its thing (spec/permissions.md §1.4 Path, spec/validity.md §2). An invalid delta is un-merged alone (spec/crdt.md §4.6); the commit's other deltas stand.
 - Two commits of one session whose counter ranges on one aspect overlap are both invalid, but for their `created.0` deltas.
 - A commit blob whose clear prefix disagrees with its header (its expiry, spec/sync-store.md §1) is bad input.
 

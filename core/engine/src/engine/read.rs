@@ -208,7 +208,7 @@ impl Engine {
         self.core.roster_of(thing)
     }
 
-    /// This node's role on `tid` now (`rotation::node_role`, spec/sync-set.md §2 Own things).
+    /// This node's role on `tid` now (`rotation::node_role`, spec/sync-set.md §2 The node's role).
     pub fn role_on(&self, tid: &Tid) -> Option<Role> {
         if !self.core.exists(tid) {
             return None;

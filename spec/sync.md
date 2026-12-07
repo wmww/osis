@@ -27,7 +27,7 @@
 - **Work in proportion to change**: every rule is driven by events (an entry logged, pulled, deleted or expired; a secret, roster, head or closure change; a connection up or down). Each event re-judges only what it touches: the entries of the commits and aspects it changes, the units whose credentials or closure it changes, the connections whose shared set it changes. No rule re-derives a whole unit, store or connection on a timer, and an idle node does no per-unit work. Where a rule costs more than the change, its file states the cost.
 
 ## 3. Holdings
-A node holds thing T, at each moment, by its role on T (spec/sync-set.md §2 Own things) and the secrets it holds:
+A node holds thing T, at each moment, by its role on T (spec/sync-set.md §2 The node's role) and the secrets it holds:
 - **Read**: it holds a read secret of T. It holds T's thing unit, judging every entry by the full rules (spec/sync-judgement.md §3-§5), and acts on it. Where it serves a keeper of T it holds T's kept unit too, judged alike (spec/sync-set.md §2 Kept units at readers).
 - **Kept unread**: it holds a sync secret of T and no read secret. It follows T as a stub too (spec/sync-set.md §2 Stubs), and holds T's kept unit, of which it judges only T's role entries and signatures (spec/sync-judgement.md §6).
 - **Stub**: it follows T's role entries alone (spec/sync-set.md §2 Stubs): T's thing unit in the stub class (spec/sync-opens.md §4 Source), none of T's content.

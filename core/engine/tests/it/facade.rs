@@ -734,7 +734,7 @@ fn a_follower_of_a_commits_bodies_moves_after_follow_alone() {
     assert_eq!(now, fresh, "as a fresh engine over the same state reads them");
 }
 
-// spec/links.md §1 (Bearer use: read only), spec/sync-set.md §2 Own things: a node following a
+// spec/links.md §1 (Bearer use: read only), spec/sync-set.md §2 The node's role: a node following a
 // write link, not yet joined, reads the target through L; it writes nothing as L, so it reports
 // read, and its write is refused.
 #[test]

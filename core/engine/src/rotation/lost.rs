@@ -96,7 +96,7 @@ fn holds_at(core: &Core, a: &Tid, min: Role) -> bool {
     role_here(core, a) >= Some(min)
 }
 
-/// The node's role on `a` (spec/sync-set.md §2 Own things) as `Engine::role_on` reports it: the
+/// The node's role on `a` (spec/sync-set.md §2 The node's role) as `Engine::role_on` reports it: the
 /// role the node's writes are checked by (`engine::write::check_role`, signed as its node thing),
 /// where the node holds `a` for reading by keys (`role_here`), else `role_here`'s, since it
 /// writes only what it reads (spec/sync-set.md §2 Writing). That is the best effective role its
@@ -149,7 +149,7 @@ fn held_by(core: &Core, a: &Tid, role: impl Fn(&Tid) -> Option<Role>) -> Option<
     [core.tid(), Tid::PUBLIC].into_iter().chain(own).map(|m| role(&m)).max().flatten()
 }
 
-/// Whether the grants the node holds of `a` count for its role (spec/sync-set.md §2 Own things:
+/// Whether the grants the node holds of `a` count for its role (spec/sync-set.md §2 The node's role:
 /// grants belong to the thing granted): the node syncs `a` or redeems a link of it (`syncs`), or
 /// `a` is a holder found from such a thing up: one holding a role now, with key access, on a
 /// thing whose grants count, by a held grant write. A grant of any other thing is held as some commit's certificate
@@ -184,7 +184,7 @@ pub(crate) fn grants_count(core: &Core, a: &Tid) -> bool {
     })
 }
 
-/// Whether the node holds `t`'s role entries by its own choice (spec/sync-set.md §2 Own things):
+/// Whether the node holds `t`'s role entries by its own choice (spec/sync-set.md §2 The node's role):
 /// an own thing, a thing it holds (read, kept unread or as a stub), or a link it redeems (its
 /// unit is in the sync set from the link's text, spec/sync-set.md §4).
 fn syncs(core: &Core, t: &Tid) -> bool {

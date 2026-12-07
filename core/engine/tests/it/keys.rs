@@ -205,7 +205,7 @@ fn link_key_opens_deep_holder_chain() {
     sync(&mut lp, 0, 1);
     let held = |lp: &LocalPeer, t: &Tid| lp.peers[1].engine.epochs(t).is_some_and(|e| e.read.holds_any());
     assert!(chain.iter().all(|t| !held(&lp, t)), "nothing opens before the key");
-    // followed: K's grants count where the node syncs K (spec/sync-set.md §2 Own things)
+    // followed: K's grants count where the node syncs K (spec/sync-set.md §2 The node's role)
     lp.peers[1].engine.follow_link(&link).unwrap();
     lp.peers[1].engine.hold_link_key(link.seed.clone(), link.k).unwrap();
     assert!(held(&lp, &link.k), "K, boxed to L");

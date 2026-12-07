@@ -11,14 +11,14 @@
 
 ## 1. Things and tids
 - A **thing** holds aspects and nothing else.
-- A thing's **creation record** names either its mint admin (spec/permissions.md §1 Mint admin) or a signing key that is admin in its place (spec/permissions.md §1 Key grant), a 32-byte random nonce, and optionally a link target (spec/links.md §1 Link) and an `expires` (spec/history.md §11 Destruction). Layout: spec/wire.md §3; a link key's nonce: spec/crypto.md §3.
+- A thing's **creation record** names either its mint admin (spec/permissions.md §1.3 Mint admin) or a signing key that is admin in its place (spec/permissions.md §1.3 Record's key), a 32-byte random nonce, and optionally a link target (spec/links.md §1 Link) and an `expires` (spec/history.md §11 Destruction). Layout: spec/wire.md §3; a link key's nonce: spec/crypto.md §3.
 - A **tid** is the first 120 bits of BLAKE3 over the canonical encoding of the creation record. Text form: 20 characters of unpadded base64url, prefixed `osis://` where ambiguous or user-visible.
 - A node checks a record by hashing it when it receives the thing's data. A received record hashing to a tid whose different record the node holds is bad input: the node keeps the held one, ignores the new one and reports a diagnostic, never panicking.
 - A thing never changes its record; its admins change by grants. It exists while minted (spec/history.md §11 Destruction).
 - A tid is never a value: a value names a thing only by a reference (§8), which may dangle.
 
 ## 2. Aspects
-- An aspect is identified by (tid, AK). An **AK** (aspect key) is text of the grammar `ak = [":" tid ":"] name *(":" name) ["+"] ["^"] ("." / "~") version`, `name = [a-z_][a-z0-9_]*`, `tid` in text form (§1), `version` a decimal u64 without leading zeros. Anything else, or longer than `MAX_AK_BYTES` (spec/wire.md §4), is not an AK.
+- An aspect is identified by (tid, AK). An **AK** (aspect key) is text of the grammar `ak = [":" tid ":"] name *(":" name) ["+"] ["^"] ("." / "~") version`, `name = [a-z_][a-z0-9_]*`, `tid` in text form (§1), `version` a decimal u64 without leading zeros. Anything else, or longer than `MAX_AK_BYTES` (spec/wire.md §2), is not an AK.
 - The tid and name segments name the aspect; the **version** is its major version. An AK with the same tid and name segments and a higher version is a **successor** of the lower, the form of a breaking change (spec/versioning.md §4). The relation needs no schema and implies no conversion.
 - One name segment and no tid segment: the core schema (§9), which alone declares such AKs. Every other AK has two or more name segments.
 - **Markers** mean the same for every AK, declared by a schema or not, each independent of the others:

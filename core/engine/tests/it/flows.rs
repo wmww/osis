@@ -2743,7 +2743,7 @@ fn a_fork_by_two_siblings_ends_quiet() {
     assert_eq!(cur(&lp, 0), cur(&lp, 1));
 }
 
-// spec/sync-set.md §2 (Own things: a grant counts where the node holds its thing): a node handed
+// spec/sync-set.md §2 (The node's role: a grant counts where the node holds its thing): a node handed
 // D's grant to it, and D's commits, before it holds D takes D's read secrets once a strong of its
 // reaches D, as a node that held D first does (the engine's index check, at its end, compares it
 // with its store opened afresh).

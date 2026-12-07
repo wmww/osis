@@ -648,7 +648,7 @@ fn reported_role_shape(seed: u64) -> usize {
     through
 }
 
-// spec/sync-set.md §2 Own things, spec/permissions.md §1.4 Path, §1.7 Effective role: the role
+// spec/sync-set.md §2 The node's role, spec/permissions.md §1.4 Path, §1.7 Effective role: the role
 // a node reports on a thing is the role its write there is checked by, over random shapes of
 // paths through groups. Seeds: OSIS_ROLE_SHAPE_START, OSIS_ROLE_SHAPE_SEEDS (default 0..8).
 #[test]
@@ -662,8 +662,8 @@ fn reported_role_replay(s: u64) -> String {
     format!("OSIS_ROLE_SHAPE_START={s} OSIS_ROLE_SHAPE_SEEDS=1 cargo test -p osis-engine --test it -- --exact role_paths::reported_role_is_the_role_a_write_is_checked_by")
 }
 
-// spec/keys.md §2 Key access (a keyless grant is a role all the same), spec/sync-set.md §2 Own
-// things: B's account holds admin on G, which holds write on T by a grant made keyless by T's
+// spec/keys.md §2 Key access (a keyless grant is a role all the same), spec/sync-set.md §2 The node's
+// role: B's account holds admin on G, which holds write on T by a grant made keyless by T's
 // earlier grant on G; the public reads T. B's node holds write on T: it reports write and its
 // write is accepted, though it holds T only for reading by keys.
 #[test]
