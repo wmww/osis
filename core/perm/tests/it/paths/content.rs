@@ -71,7 +71,7 @@ pub fn world(i: u64) -> (World, View) {
                     let a = if rng.below(2) == 0 { Role::Admin } else { Role::None };
                     let role = if role == Role::Write && rng.below(2) == 0 { Role::Admin } else { role };
                     let (fa, ft) = (w.cut(&l), w.cut(&list(&mut rng, &|_| true)));
-                    // in the commit's part order (spec/validity.md §1.2 step 1): the signer's
+                    // in the commit's part order (spec/validity.md §1.2): the signer's
                     // own grant on A is a hop of the path stated for T1, so its part comes last
                     let on_a = |w: &mut World| w.push(s, ts, &[], m::A, Kind::set(h, a).listing(fa.clone()));
                     let on_t = |w: &mut World| w.push(s, ts, &[m::A], m::T1, Kind::set(m::A2, role).listing(ft.clone()));

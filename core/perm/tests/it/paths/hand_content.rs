@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 // ---- Safety and liveness ----
 
-// spec/validity.md §2: a cut write the removal or a writer's addendum names stands, a later
+// spec/validity.md §2.1: a cut write the removal or a writer's addendum names stands, a later
 // one does not.
 #[test]
 fn a_write_the_remover_or_a_writer_received_shows_a_later_one_does_not() {
@@ -203,7 +203,7 @@ fn a_strangers_grant_moves_no_first_point_back() {
 
 // ---- Addenda ----
 
-// spec/validity.md §2: an addendum vouches only against a removal ordered before it: B's
+// spec/validity.md §2.3: an addendum vouches only against a removal ordered before it: B's
 // addendum stamped before H's removal keeps nothing; the one after keeps X's write.
 #[test]
 fn an_addendum_vouches_only_after_its_removal() {
@@ -234,7 +234,7 @@ fn an_addendum_answers_every_cut_its_removals_commit_makes() {
     assert_eq!(verdict(&w, &all(&w, &[]), zc), Some(Content::Valid(By::Vouched)));
 }
 
-// spec/validity.md §2: an addendum vouches for no commit of its own signer.
+// spec/validity.md §2.3: an addendum vouches for no commit of its own signer.
 #[test]
 fn an_addendum_vouches_for_no_commit_of_its_own_signer() {
     let (mut w, ..) = paired();
@@ -247,7 +247,7 @@ fn an_addendum_vouches_for_no_commit_of_its_own_signer() {
     assert_eq!(verdict(&w, &all(&w, &[r]), back), Some(Content::Invalid));
 }
 
-// spec/validity.md §2: a re-granted writer's addendum written after its new grant vouches.
+// spec/validity.md §2.3: a re-granted writer's addendum written after its new grant vouches.
 #[test]
 fn a_re_granted_writers_later_addendum_vouches() {
     let (mut w, ..) = paired();
@@ -310,7 +310,7 @@ fn a_removed_signers_backdated_purge_takes_nothing() {
 
 // ---- Covers ----
 
-// spec/validity.md §2: a cover by a writer not yet holding the removal carries the late write
+// spec/validity.md §2.6: a cover by a writer not yet holding the removal carries the late write
 // for good (the accepted window).
 #[test]
 fn a_cover_by_a_writer_not_yet_holding_the_removal_carries_the_late_write() {
@@ -325,7 +325,7 @@ fn a_cover_by_a_writer_not_yet_holding_the_removal_carries_the_late_write() {
     }
 }
 
-// spec/validity.md §2: an own cover named by the removal: the valid covers' copies show the
+// spec/validity.md §2.6: an own cover named by the removal: the valid covers' copies show the
 // forgotten write, named or not.
 #[test]
 fn a_removal_naming_its_own_cover_keeps_what_the_cover_carries() {
@@ -339,7 +339,7 @@ fn a_removal_naming_its_own_cover_keeps_what_the_cover_carries() {
     agree(&w, &all(&w, &[r]).without(&[x]));
 }
 
-// spec/validity.md §2: a fallen cover takes nothing honest; listed, it carries both.
+// spec/validity.md §2.6: a fallen cover takes nothing honest; listed, it carries both.
 #[test]
 fn a_fallen_cover_takes_nothing_honest() {
     let (mut w, ..) = paired();
@@ -527,7 +527,7 @@ fn admin_only(on: u32, path: &[u32], class: DeltaClass) -> Part {
     Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Delta(d) }
 }
 
-// spec/validity.md §2: an admin-only delta is judged with admin in place of write: cut by a
+// spec/validity.md §2.2: an admin-only delta is judged with admin in place of write: cut by a
 // fall from admin, vouched for only by an addendum whose path gives admin. X, admin on A, writes
 // admin-only content on T; H lowers X to write listing nothing; N's addendum (write on A) vouches
 // for nothing, B's (admin) does. X's plain write stays valid: the lowering is no cut below write.
@@ -553,7 +553,7 @@ fn an_addendum_vouches_for_admin_only_content_only_by_admin() {
     assert_eq!(p.content(&WriteId(cid(5), 0)), Some(Content::Invalid));
 }
 
-// spec/validity.md §2: a commit carrying a purge request is no content an addendum vouches
+// spec/validity.md §2.3: a commit carrying a purge request is no content an addendum vouches
 // for: X's commit of a write and a purge request, cut, stays invalid whatever B's addendum lists.
 #[test]
 fn an_addendum_vouches_for_no_commit_carrying_a_purge_request() {

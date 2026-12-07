@@ -350,7 +350,7 @@ pub(crate) fn lower_in(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, d: &Lo
     let mut left: BTreeSet<Role> = BTreeSet::new();
     let mut pending = Vec::new();
     // an explicit lowering from write or above lowers a writer or admin (spec/validity.md
-    // §1.5 step 4): the target's keysets in this commit carry it (spec/crypto.md §4, Carried
+    // §1.1): the target's keysets in this commit carry it (spec/crypto.md §4, Carried
     // lowerings)
     let mut lowers = false;
     let removing: Vec<Tid> = std::iter::once(holder).chain(gone.iter().map(|(x, _)| *x)).collect();
@@ -567,7 +567,7 @@ impl Engine {
     }
 
     /// `grant_history` with the frontier of what this node received when the grant audits: an admin's
-    /// grant below the grant as restored (spec/validity.md §1.5 step 4), such as a may-grant taken
+    /// grant below the grant as restored (spec/validity.md §1.1), such as a may-grant taken
     /// away or a role below one the holder lost with no explicit write on the grant since. Invariant: an
     /// explicit write that audits carries its author's frontier, else every write of the holder's
     /// it puts in question drops, received or not. `then` runs in the same transaction.
@@ -598,7 +598,7 @@ impl Engine {
     }
 
     /// Whether an explicit write of `grant` (`None`: a removal) on `holder`'s grant on `target`,
-    /// stamped now, carries its author's frontier (spec/validity.md §1.5 step 4): a removal
+    /// stamped now, carries its author's frontier (spec/validity.md §1.7): a removal
     /// always (without one it is a finalize), another write when the grant as restored exceeds it
     /// (an `until` alive then takes nothing). The writer rule refuses either way of getting it
     /// wrong (`check_content_rules`).

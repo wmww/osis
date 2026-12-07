@@ -446,7 +446,7 @@ fn a_request_over_n_deltas_reports_one_scope() {
     assert_eq!(per[0], per[1], "{per:?}");
 }
 
-// spec/validity.md §2: k addenda arriving one at a time grow the fixpoint from where it stood:
+// spec/validity.md §2.3: k addenda arriving one at a time grow the fixpoint from where it stood:
 // work linear in k (k = 100 and 1000: tenfold), not k².
 #[test]
 fn addenda_arriving_one_at_a_time_cost_linear_work() {

@@ -516,7 +516,7 @@ mod tests {
         assert_eq!(lp.peers[3].engine.body_valid(&id, &t, &secrets), lp.peers[4].engine.body_valid(&id, &t, &secrets));
         assert_eq!(lp.peers[3].engine.get_typed(&t, &ct::SECRETS).unwrap(), lp.peers[4].engine.get_typed(&t, &ct::SECRETS).unwrap());
     }
-    // spec/permissions.md §2, spec/validity.md §1.5 step 4: a late grant makes an may-grant holder an admin earlier,
+    // spec/permissions.md §2, spec/validity.md §1.4: a late grant makes an may-grant holder an admin earlier,
     // so its write on another's grant turns from a may-grant grant (no audit) into an audited write
     // (restores what the holder gave up, lowers): the grant's value is the same, the holder's
     // write falls, as where the grant came first.
@@ -758,7 +758,7 @@ mod keys_tests {
         assert_eq!(lp.peers[0].engine.get_typed(&t, &ct::SECRETS).unwrap().unwrap(), secrets);
     }
 
-    // spec/validity.md §2: a compaction snapshot of `keys.0` or `secrets.0` needs admin (the
+    // spec/validity.md §2.6: a compaction snapshot of `keys.0` or `secrets.0` needs admin (the
     // strictest role a write it carries could need). Else a writer's `keys.0` snapshot carrying a
     // forged admin keyset under a dot nobody holds joined at every receiver, and later admin
     // secrets were sealed to the writer.

@@ -116,7 +116,7 @@ fn carol_variant() {
     assert_eq!(tags(&mut lp2, 0, d), BTreeSet::from(["carol".to_string(), "x".to_string()]));
 }
 
-// spec/validity.md §1: a register value a removed writer overwrote comes back on
+// spec/validity.md §4: a register value a removed writer overwrote comes back on
 // un-merge (re-join of the held bodies, spec/crdt.md §4.6).
 #[test]
 fn unmerge_restores_register() {
@@ -744,7 +744,7 @@ fn snapshot_future_stamp_refused() {
     lp.peers[0].receive(&ok, Vec::new()).unwrap();
 }
 
-// spec/validity.md §2 (a valid s vouches for every write it carries): Dave holds
+// spec/validity.md §2.6 (a valid s vouches for every write it carries): Dave holds
 // Bob's tag only inside Alice's compaction snapshot, which arrives before Bob's grant: the
 // write shows at once, its index persisted equals a rebuild from the commit records, and it
 // stays once the grant arrives, across a restart.
@@ -845,7 +845,7 @@ fn put_at(lp: &mut LocalPeer, i: usize, t: Tid, path: &[&str], v: Value) {
     lp.peers[i].commit(m).unwrap().unwrap();
 }
 
-// spec/validity.md §2 (a valid s vouches for every write it carries), Tess's decision, notes/removal.md, Snapshots vouch: Bob, removed, creates entries
+// spec/validity.md §2.6 (a valid s vouches for every write it carries), Tess's decision, notes/removal.md, Snapshots vouch: Bob, removed, creates entries
 // "early" and "late" offline; Carol, not yet aware, writes inside "late" and compacts. Her
 // snapshot vouches for Bob's entries: Dave, holding only Alice's and Carol's commits, and Alice,
 // who also holds Bob's commit (invalid), both keep them with Carol's write. spec/crdt.md §4.6
@@ -1607,7 +1607,7 @@ fn commit_form_tag_compacted(lp: &mut LocalPeer, t: Tid) -> (osis_base::CommitId
     (c, lp.peers[0].engine.snapshot(&t, &ak("t:tags.0")).unwrap().unwrap())
 }
 
-// spec/validity.md §2 (an invalid s gives nothing), §1, spec/history.md §5: a commit-form
+// spec/validity.md §2.6 (an invalid s gives nothing), §1, spec/history.md §5: a commit-form
 // commit C's body dropped (covered by the mint admin's snapshot), a snapshot then carrying an
 // extra element under `Commit(C)` never shows: a reader's (its author could not write the
 // aspect), and a writer's made after its author's lowering and backdated before it, whether the
@@ -1927,7 +1927,7 @@ fn snapshot_extra_dot_of_dropped_delta_joins_alike() {
     }
 }
 
-// spec/validity.md §2 (a valid s vouches for every write it carries): removal is exact where no valid snapshot carries the write; Tess's decision "Snapshots vouch", notes/removal.md, spec/validity.md §1.8: Bob's "mon" reaches Alice;
+// spec/validity.md §2.6 (a valid s vouches for every write it carries): removal is exact where no valid snapshot carries the write; Tess's decision "Snapshots vouch", notes/removal.md, spec/validity.md §1.8: Bob's "mon" reaches Alice;
 // his "x" reaches only Carol, who compacts the tags before she learns of his removal; his "y"
 // reaches only Carol after her compaction. Alice removes Bob with what she received. "x" stays,
 // "y" goes, alike at Alice, at Carol, at a new node holding everything but Bob's own commits,
@@ -2909,7 +2909,7 @@ fn padded_durable_created_refused() {
     assert!(matches!(lp.peers[0].engine.snapshot(&x, &ak("created.0")), Err(osis_engine::Error::Misuse(_))));
 }
 
-// spec/crdt.md §8 (frontiers and absorbed are no receipts), spec/validity.md §2 (a valid s vouches for every write it carries): Bob's tags are compacted into Carol's snapshot S
+// spec/crdt.md §8 (frontiers and absorbed are no receipts), spec/validity.md §2.6 (a valid s vouches for every write it carries): Bob's tags are compacted into Carol's snapshot S
 // and their blobs gone, so late admin Dan holds only S and his removal of Bob does not cover
 // them; Alice and Carol, still holding Bob's commits, judge them invalid, but S keeps the tags at
 // every node, fresh ones in either order included.
@@ -3010,7 +3010,7 @@ fn frontier_lists_kept_writes_compacted_or_not() {
     assert!(f.commits.contains(&one) && f.commits.contains(&two), "{f:?}");
 }
 
-// spec/validity.md §1: a commit with a delta on a thing the lowerer does not hold is listed,
+// spec/validity.md §1.7: a commit with a delta on a thing the lowerer does not hold is listed,
 // even when its part in question is droppable there (the lowerer cannot judge the other delta).
 // Bob's one commit writes D and his own thing E; Alice gets only its D part, which Carol's
 // snapshot covers.
@@ -3198,7 +3198,7 @@ fn relink_waits_for_a_commit_pending_on_the_aspect() {
     assert_eq!(e.relink(&lost, &[t].into(), &mut |_, _| true).unwrap(), None, "a commit pends on the aspect");
 }
 
-// spec/wire.md §4 position 12, spec/validity.md §1.5 step 4 (writer rule): an explicit grant
+// spec/wire.md §4 position 12, spec/validity.md §1.7 (made as an explicit write carries a frontier): an explicit grant
 // write carries a frontier iff it audits. A lower role with none is refused (it would drop
 // every write of the holder's), as is a frontier on a write whose `until` is alive (it audits
 // nothing); `Engine::needs_frontier` says which.

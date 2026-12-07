@@ -502,7 +502,7 @@ pub(crate) fn grant_writes_of(core: &Core, h: &View, id: &CommitId, parts: &Perm
     out
 }
 
-/// Where a part sits in the order its path wait reads (spec/validity.md §1.2 step 1, §2.1
+/// Where a part sits in the order its path wait reads (spec/validity.md §1.2, §2.1
 /// Position).
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Place {
@@ -513,7 +513,7 @@ pub(crate) enum Place {
     Write(Point, Option<WritePlace>),
 }
 
-/// A grant write's place among its commit's (spec/validity.md §1.2 step 1): on a grant of a
+/// A grant write's place among its commit's (spec/validity.md §1.2): on a grant of a
 /// path the commit states or not, then thing, then holder.
 pub(crate) type WritePlace = (bool, Tid, Holder);
 
@@ -1594,7 +1594,7 @@ pub(crate) fn check_content_rules(core: &Core, h: &Header, parts: &[(usize, Deco
             return Err(Error::BadInput("a role commit changes more than one grant"));
         }
     }
-    // a frontier rides on an explicit write that audits (spec/validity.md §1.5 step 4): one
+    // a frontier rides on an explicit write that audits (spec/validity.md §1.7): one
     // below the grant as restored, a removal (of an absent grant too, spec/permissions.md §2) included
     let audits = changed.iter().any(|(target, m, new)| new.is_none() || core.timelines().get(target).is_some_and(|tl| tl.audits(m, target, *new, h.ts)));
     if h.frontier.is_some() && !audits && !changed.is_empty() {

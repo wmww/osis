@@ -148,7 +148,7 @@ fn an_own_cover_stands_while_its_removal_applies() {
     }
 }
 
-// spec/validity.md §2.6: Own cover, "an explicit lowering R the timeline applies": an
+// spec/validity.md §2.6: Own cover, "a lowering R the timeline applies as an explicit write": an
 // own cover stands while its removal applies, whatever that removal takes from its grant here: a
 // node holding H's removal of X but not H's grant of X reads H's own cover as H does.
 #[test]
@@ -166,7 +166,7 @@ fn an_own_cover_stands_while_its_removal_applies_whatever_it_takes_here() {
     assert_eq!(p.content(&inp.ids[&s]), Some(Content::Valid(osis_perm::paths::By::OwnCover)));
 }
 
-// spec/validity.md §2.6: Own cover, "its path gave the role S needs on the thing just
+// spec/validity.md §2.6: Own cover, "every hop of its path gave the role S needs just
 // before S's key": an own cover whose path gave its writer no role just before it stands by
 // nothing: Z, granted admin on A only after writing it, lists it in its removal of B.
 #[test]
@@ -287,7 +287,7 @@ fn a_destruction_names_every_aspect() {
     assert_eq!(p.purged(), BTreeSet::from([inp.ids[&doc], note_id]));
 }
 
-// spec/validity.md §2.6: Own cover, "signed by S's signer": an own cover stands only by
+// spec/validity.md §2.6: Own cover, "signed as the thing S is signed as": an own cover stands only by
 // its own writer's lowering: B's removal of X lists H's own cover, H lists nothing of it, and B's
 // later removal of H (listing H's grants, not the cover) cuts it: it falls, and X's write it
 // carried with it.

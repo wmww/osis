@@ -289,7 +289,7 @@ pub(crate) fn differs_from_afresh(e: &osis_engine::Engine) -> Vec<String> {
     out
 }
 
-// spec/validity.md §1.6 step 5 (the walk is a function of the held commits): the engine's
+// spec/validity.md §1.6 (the role timeline is the settled walk): the engine's
 // timeline, updated as commits came, gives every grant write the verdict and every grant the final
 // role a walk afresh over the stated role paths gives, at every node of the representative world.
 #[test]

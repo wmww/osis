@@ -127,7 +127,7 @@ fn a_reload_moves_every_read_of_the_indexes() {
     }
 }
 
-// spec/validity.md §1.6 step 5 (the walk is a function of the held commits): new things
+// spec/validity.md §1.6 (the role timeline is the settled walk): new things
 // between opens (leaves by their `created.0`, then grants on them) read alike reopened and from
 // scratch
 #[test]

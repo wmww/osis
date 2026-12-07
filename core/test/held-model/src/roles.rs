@@ -86,7 +86,7 @@ impl World {
         w.well(i).then(|| w.hops(i).iter().map(|&e| ((names.id(e.0), names.id(e.1)), w.is_record(e))).collect())
     }
     /// The grants of the path `c` states for each thing it writes, that thing its last member: its
-    /// grant writes on one come after its others (spec/validity.md §1.2 step 1).
+    /// grant writes on one come after its others (spec/validity.md §1.2).
     pub fn stated(&self, c: &Commit) -> BTreeSet<Hop> {
         let empty = Path::default();
         let things: BTreeSet<ThingId> = c.parts.iter().map(|p| p.thing).collect();
@@ -319,7 +319,7 @@ impl Timeline {
     }
 
     /// The world parts of commit `c` (as joined), in the walk's order within the commit
-    /// (spec/validity.md §1.2 step 1: its grant writes on no hop of a path it states first, then
+    /// (spec/validity.md §1.2: its grant writes on no hop of a path it states first, then
     /// those on one; in each group by thing, then holder), then its deltas and its purge requests:
     /// each with its thing and how many parts it is in the world (an addendum is one per cut its
     /// entries are against, `cuts` giving a commit's).

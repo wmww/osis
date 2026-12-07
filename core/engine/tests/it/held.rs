@@ -431,7 +431,7 @@ fn scope(e: &mut Engine, hist: &History, held: &[(CommitId, Arc<Header>, bool)])
 
 fn convert(e: &mut Engine, hist: &History) -> Input {
     // the things the headers name take ids in tid order: keys `(ts, signer, commit)` and a
-    // commit's parts by thing order alike (spec/validity.md §1.2 step 1); a thing only a body
+    // commit's parts by thing order alike (spec/validity.md §1.2); a thing only a body
     // names (a holder) takes the next id
     let stated = |h: &Header| match &h.path {
         osis_commit::Paths::One(p) => p.things.clone(),

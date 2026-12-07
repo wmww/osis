@@ -3658,7 +3658,7 @@ impl Engine {
     }
 
     /// An open from the persisted index and a rebuild from the commit records each compute the
-    /// indexes and role timelines this node holds (spec/validity.md §1.6 step 5: validity is
+    /// indexes and role timelines this node holds (spec/validity.md §1.6: validity is
     /// a function of the held set), the open's load reading no blob (what a held
     /// record needs is in the store, whatever blobs expiry or a drop took; its sweep reads the
     /// `secrets.0` states whole, a paged one's pages too) and judging every part as held. Both load in a transaction that is dropped, so the store is as it was. Panics with the

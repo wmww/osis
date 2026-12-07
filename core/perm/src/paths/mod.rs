@@ -144,10 +144,10 @@ pub struct Delta {
 pub enum DeltaClass {
     /// A content commit's delta.
     Plain,
-    /// A role-class delta judged like content (`secrets.0`, `keys.0`, `actor.0`, spec/validity.md §1).
+    /// A role-class delta judged like content (`secrets.0`, `keys.0`, `actor.0`, spec/validity.md §1.1).
     RoleClass,
     /// A compaction snapshot's delta, carrying copies of these commits' writes on its thing and
-    /// aspect; a list naming the snapshot names them (spec/validity.md §1.7 Own cover). `stated`: what it
+    /// aspect; a list naming the snapshot names them (spec/validity.md §2.6 Copies). `stated`: what it
     /// states of each carried commit (spec/crdt.md §8 `Facts`), read for a copy whose commit is not
     /// held (spec/history.md §8 Without the header); `own`: marked as its signer's own cover (spec/validity.md §2.6 Own cover).
     Snapshot { carries: Frontier, stated: BTreeMap<CommitId, Stated>, own: bool },
@@ -530,7 +530,7 @@ impl<S: Store> Paths<S> {
         self.timeline.seed_commits(id)
     }
 
-    /// (holder, target) as restored after every applied write (spec/validity.md §1): what
+    /// (holder, target) as restored after every applied write (spec/validity.md §1.1): what
     /// it gives and what it lets grant.
     pub fn restored(&self, holder: &Holder, target: &Tid) -> (Option<Role>, Option<Role>) {
         self.timeline.restored(holder, target)
@@ -670,7 +670,7 @@ impl<S: Store> Paths<S> {
         self.facts.naming(id)
     }
 
-    /// The part's key (spec/validity.md §1.2 step 1).
+    /// The part's key (spec/validity.md §1.2).
     pub fn key(&self, id: &WriteId) -> Option<Key> {
         self.timeline.key_of(id)
     }

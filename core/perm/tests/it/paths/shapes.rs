@@ -3,7 +3,7 @@
 //! snapshots naming what they should not), and random soups of parts and
 //! deltas. Each must judge without panicking and read the same however its commits
 //! arrive, each update's `Changed` exact.
-//! spec/permissions.md §1 Path, spec/validity.md §1.2 step 1; the
+//! spec/permissions.md §1 Path, spec/validity.md §1.2; the
 //! update path: notes/perm-paths.md, One definition.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -94,7 +94,7 @@ fn records() -> BTreeMap<Tid, Holder> {
     super::hand_records([(t(A), t(H)), (t(LK), t(A)), (t(T1), t(A))])
 }
 
-// spec/validity.md §1.2 step 1: the part setting a grant of the commit's own path
+// spec/validity.md §1.2: the part setting a grant of the commit's own path
 // comes after every other part on its thing, so no part's path is changed by an earlier part of
 // its commit: Y, admin on LK, leaves LK and grants Z admin on LK in one commit along the empty
 // path; the grant is taken first and applies.

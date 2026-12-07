@@ -66,7 +66,7 @@ fn regrant_revives_writes() {
     assert_eq!(o.valid[&(11, 0)], true);
 }
 
-// spec/validity.md §1.4 step 3 (puts in question, drops): an admin's removal drops the grant writes resting on its grant that the frontier leaves out
+// spec/validity.md §1.4 (puts in question; drops): an admin's removal drops the grant writes resting on its grant that the frontier leaves out
 #[test]
 fn lowering_audits_grant_admin_grants() {
     let cs = |f: Vec<CommitId>| {
@@ -86,7 +86,7 @@ fn lowering_audits_grant_admin_grants() {
     assert_eq!(o.valid[&(10, 0)], true);
 }
 
-// spec/validity.md §1.4 step 3 (void): a lowering whose drops would take its own authority is
+// spec/validity.md §1.4 (void): a lowering whose drops would take its own authority is
 // void: it does not apply and drops nothing, whatever the order of its commit's parts. Thing 41's
 // mint admin is 40, 40's is node 0; node 0 makes node 1 admin on 40 (#5) and node 2 admin
 // on 41 (#6), both resting on its grant on 40. Node 1's commit #7 lowers node 0 to read on both, listing nothing: its write on 40

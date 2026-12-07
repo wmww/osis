@@ -517,8 +517,8 @@ fn a_verdict_kept_past_a_later_restart_would_misjudge() {
     }
 }
 
-// Draft spec/validity.md §1.4 step 3 and step 5 (a commit's grant-class parts on a thing fall together; nothing is
-// undropped): X's one commit removes N5 from A (dropping N5's grant of Z) and lowers B to write;
+// spec/validity.md §1.4 (a commit's grant-class parts on a thing fall together), §1.6 (nothing is
+// ever undropped): X's one commit removes N5 from A (dropping N5's grant of Z) and lowers B to write;
 // H then removes X listing nothing (or listing X's commit), dropping both of X's lowerings, the
 // applied one's drop staying. Trusting nothing or H's removal: every arrival order and every
 // subset forgotten reads as from scratch and as the model.

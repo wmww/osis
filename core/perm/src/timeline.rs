@@ -549,7 +549,7 @@ impl<S: Store> Timeline<S> {
         self.records.links().map(|(t, _)| *t).chain(self.on.keys().copied()).collect()
     }
 
-    /// Whether (`holder`, `target`) as restored (spec/validity.md §1) gives or lets grant more than its value
+    /// Whether (`holder`, `target`) as restored (spec/validity.md §1.1) gives or lets grant more than its value
     /// now: a self-removal, a finalize or a may-grant grant lowered it with no explicit write
     /// since. An expiry by `until` is read from the grant itself.
     pub fn lowered_unaudited(&self, holder: &Tid, target: &Tid) -> bool {
@@ -560,7 +560,7 @@ impl<S: Store> Timeline<S> {
     }
 
     /// Whether an explicit write of `new` on (`holder`, `target`) at `ts`, after every held
-    /// write, takes the grant down (spec/validity.md §1): the grant as restored gives or lets grant more.
+    /// write, takes the grant down (spec/validity.md §1.1): the grant as restored gives or lets grant more.
     pub fn audits(&self, holder: &Holder, target: &Tid, new: Option<Grant>, ts: Ts) -> bool {
         let role = new.filter(|v| v.alive_at(Some(ts))).map(|v| v.role);
         let grant = role.filter(|r| *r == Role::Admin || new.is_some_and(|v| v.may_grant));
@@ -626,7 +626,7 @@ impl<S: Store> Timeline<S> {
         out
     }
 
-    /// The roster of `thing` (spec/validity.md §1): its grants alive at `at`.
+    /// The roster of `thing` (spec/validity.md §1.6): its grants alive at `at`.
     pub fn roster(&self, thing: &Tid, at: At) -> BTreeMap<Tid, Grant> {
         let grants = self.edges_at(at.point);
         // a holder past its record's `expires` holds nothing (§1 Close)

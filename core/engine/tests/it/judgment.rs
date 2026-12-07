@@ -581,7 +581,7 @@ fn may_grants() -> Vec<Scenario> {
             steps: then(start(Role::Write), vec![SetGrant { by: 0, t: 0, holder: 2, role: Some(Role::Read) }, Sync { from: 0, to: 1 }, tick.clone(), Hostile { by: 1, t: 0, holder: 2, role: None, may_grant: false }]),
             orders: None,
         },
-        // spec/validity.md §1.4 step 3: a lowering clearing the flag puts the grants made by it in question
+        // spec/validity.md §1.4: a lowering clearing the flag puts the grants made by it in question
         Scenario {
             name: "may-grant grant unseen by the granter's removal",
             spec: "spec/validity.md §1, spec/links.md §4 Finalized",

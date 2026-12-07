@@ -126,7 +126,7 @@ pub(crate) fn names(core: &Core, a: &Tid, departs: Option<osis_keys::Own>) -> os
 /// The lowerings a rotation of `a` carries (spec/crypto.md §4, Carried lowerings): the commits
 /// of the explicit lowerings on `a` held here that took a party below write or admin there, its
 /// own or through a thing below `a` at any depth (the walk records a lowering on everything the
-/// lowered grant's target reaches, spec/validity.md §1.5 step 4), and that the party has not
+/// lowered grant's target reaches), and that the party has not
 /// regained. A reader's removal records none: it stays hidden from what holds `a`.
 pub(crate) fn carried(core: &Core, a: &Tid) -> BTreeSet<osis_base::CommitId> {
     let Some(tl) = core.timelines().get(a) else { return BTreeSet::new() };

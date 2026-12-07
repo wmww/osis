@@ -5,8 +5,8 @@
 
 ## Properties
 - **Determined**: which parts a node judges valid is a function of the commits it holds and its trust set (§5.1), whatever order they came in. Nodes holding the same commits under the same trust set judge alike.
-- **Stated path**: a part is judged along the path its commit states for its thing (spec/permissions.md §1.4) and nothing else; judging needs no secret.
-- **A lowering keeps what it names**: of what rested on a lowered hop before the lowering, what stays valid is what its list names (§1.7), plain content another writer had received by its `ts` (§2.3), what a valid snapshot carries (§2.6), and what a re-grant restores (§2.5). Every node judges the rest invalid.
+- **Stated path**: a part is judged along the path its commit states for its thing (spec/permissions.md §1.4); judging needs no secret.
+- **A lowering keeps what it names**: of what rested on a lowered hop before the lowering and needs more than the lowering leaves it, what stays valid is what its list names (§1.7), plain content another writer had received by its `ts` (§2.3), what a valid snapshot carries (§2.6), and what a re-grant restores (§2.5). Every node judges the rest invalid.
 - **No lowering unmakes itself**: a lowering whose list keeps what would take its own authority is void at every node.
 
 ## 1. The walk
@@ -18,7 +18,7 @@ The walk orders every held grant-class part, applies each where its path allows 
 - A value **gives** at a `ts` its role, or none where its `until` is at or before that `ts`. It **lets grant** what it gives where that is admin or the value carries the may-grant flag, else nothing (spec/permissions.md §2.3 Path's may-grant).
 - **Rests on**: a grant-class part rests on each grant of its stated path, the key hop first (spec/permissions.md §1.4); a self-removal also on the hop it lowers.
 - **Lowering**: a grant write, no self-removal and no finalize (spec/permissions.md §2.3), whose value gives below admin at its own `ts`: no grant, a role below admin, or an `until` at or before its `ts`.
-- **End**: an explicit write whose value gives admin at its `ts` with a later `until`. It is no lowering, whatever its hop held: it applies as a grant, carries no list and is no dispute (§5.3).
+- **End**: an explicit write whose value gives admin at its `ts` with a later `until`. It is no lowering, whatever its hop held: it applies as a grant and carries no list.
 - **Grant as restored**, of hop h at a point of a pass: what h gives and lets grant there, each raised to the highest that the values h took in the pass since the last explicit write on it give and let grant (that write's value and the may-grant grants' since), each read with its `until` disregarded. A self-removal or a finalize leaves it as it was. A record grant or record's key (spec/permissions.md §1.3) that no explicit write in the pass has set is admin in both.
 - A write **takes h down** where what its value gives or lets grant at its `ts` is below what h as restored gives or lets grant; it **would raise** h where either is above.
 - A lowering's **list** is its frontier (§1.7); it **names** a part whose commit's ID is in it. Nothing else speaks for a grant-class part a list does not name.
@@ -70,7 +70,7 @@ Every lowering R of hop h made as an explicit write carries a **frontier**: the 
 - A commit is listed whether A still holds its body, dropped it or compacted it. A received commit with a `Split` entry A cannot open (spec/wire.md §4) is listed.
 - Left out: the commits with grant-class parts the list leaves out (§1.8), and those the bound leaves out (below).
 - No self-removal, may-grant grant, finalize or end carries a frontier, nor does any write but such a lowering.
-- Nothing is exempt and nothing is read as absent: besides R itself, R's list alone decides which parts resting on h before R are kept, in R's judging (§1.4) and in a trusted R's seeds (§5.1) alike, whatever R's own path rests on.
+- Nothing is exempt and nothing is read as absent: besides R itself, R's list alone decides which parts resting on h before R are kept, whatever R's own path rests on.
 - **Received**: A decrypted the commit's header and verified its signature, whether or not it holds, applies or stores its deltas; relaying is not receiving. A commit forgotten at A (spec/history.md §12 Forgetting) is not received, nor an ephemeral commit A restarted since receiving or forgot (spec/sync-compaction.md §2); other ephemeral commits are listed as durable ones (spec/commits.md §2).
 - A frontier MUST NOT list a commit A had not received as of T.
 - **Own cover**: a commit A no longer holds cannot be listed. Before R, for each aspect where a live write of such a commit stands in A's state only through a cover (its commit forgotten at A, or never received there), A writes a compaction snapshot of the aspect from its whole state, marked as its **own cover** (spec/wire.md §4 field 14, bit 0) and stamped before R, and R's frontier names it. An aspect A may not snapshot gets none. Only the node that wrote an own cover drops a held body as covered under it (spec/history.md §5 Covered), whether or not R is held.
@@ -79,7 +79,7 @@ Every lowering R of hop h made as an explicit write carries a **frontier**: the 
 
 ### 1.8 The list
 A writer chooses which received commits with grant-class parts resting on h it names; no reader checks the choice, and every node reads the list as written.
-- R's **end**, read in A's own walk over what it had received as of T with R trusted: nothing where R does not apply; else the earliest `ts`, at or after T, at which a hop R rests on by its path stops giving admin (an `until` passing, or a write stamped by then setting it below); else no end. Ends are ordered: nothing, then each `ts` by value, then no end.
+- R's **end**, read in A's own walk over what it had received as of T and R, with R trusted: nothing where R does not apply; else the earliest `ts`, at or after T, at which a hop R rests on by its path stops giving admin (an `until` passing, or a write stamped by then setting it below); else no end. Ends are ordered: nothing, then each `ts` by value, then no end.
 - Where R's end with everything received named is no end, A names all of it.
 - Otherwise A names the received commits resting on h without grant-class parts, and takes those with grant-class parts one at a time in the order it received them, naming each where R's end with it named is not nothing and no earlier than without it.
 - A lowering is stamped at once with what its writer had received. A client that wants to keep more MAY first sync, for as long as it chooses, the units of the things the lowered hop gave write on.
@@ -164,7 +164,7 @@ An invalid delta influences nothing; a node keeps of the invalid only what the v
 - A record carrying no `ts` (a tombstone) carries no write.
 - One dot names one write: two commits of one session with overlapping ranges on one aspect are both invalid (spec/commits.md §4).
 - A signal's deltas join no state, so a validity change on one changes only which of them count (spec/history.md §7 Signals).
-- **What a node keeps** of grant writes: those it judges valid, and the contested writes of other sides (§5.2 Another side's writes), closed under what the kept writes are read through and what it holds names:
+- **What a node keeps** of grant writes is the least set holding those it judges valid and the contested writes of other sides (§5.2 Another side's writes), closed under what the kept writes are read through and what it holds names:
   - a role commit creating an entry whose creation a kept role commit's grant writes wait for (spec/permissions.md §2.1 Waiting) is kept with it;
   - a commit a held valid keyset carries or records as a left-out cause, or a held valid `keys.0` part's left-out record records as a cause, is kept while that keyset or part is held, whatever its own verdict (spec/crypto.md §4 Held keyset, Left out).
 - Every other grant write the walk does not apply gives nothing (spec/sync-store.md §5 Peer budget).

@@ -431,7 +431,7 @@ fn judgeable(world: &World, c: &Commit) -> bool {
     world.minted_with_key(c.signer)
 }
 
-/// A grant write's place in the order a wait reads (spec/validity.md §1.2 step 1): its key,
+/// A grant write's place in the order a wait reads (spec/validity.md §1.2): its key,
 /// then its place among its commit's grant writes (on a grant its commit states or not, thing,
 /// holder, index).
 type Placed = (Key, (bool, ThingId, NodeId, usize));

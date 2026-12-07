@@ -683,7 +683,7 @@ impl Sim {
     }
     /// At `AFTER` (`Setup::regrant`) H grants N5 again and B grants A2 write on T1 again, after
     /// the answers written before: an honest explicit write carries its author's frontier
-    /// (spec/validity.md §1.5 step 4), a re-grant included, and keeps the flag the share had.
+    /// (spec/validity.md §1.7), a re-grant included, and keeps the flag the share had.
     fn regrants(&mut self, rng: &mut Rng) {
         let s = self.setup;
         if !s.regrant {

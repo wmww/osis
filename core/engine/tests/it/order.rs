@@ -5133,7 +5133,7 @@ fn a_removal_ordered_before_a_forgery_is_evidence_on_two_record_linked_things() 
     check(5019, &h, Cfg { model: true, ..NAMED }).unwrap();
 }
 
-// spec/validity.md §1.5 step 4: 0 grants G admin on its thing t and lowers its own record grant
+// spec/validity.md §1.5: 0 grants G admin on its thing t and lowers its own record grant
 // there to write, so 0 is t's admin through G alone; 2 then removes 0 from G with a frontier
 // listing none of those writes. 0's class on t falls with it (t is reached from G by G's grant,
 // not by a record chain), so the grant and the lowering go to D and t reads its record grant

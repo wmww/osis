@@ -41,12 +41,12 @@ pub struct Applied {
     pub before: Option<Grant>,
     /// An explicit write (§2): not a self-removal, a finalize or a may-grant grant.
     pub explicit: bool,
-    /// What the grant as restored just before it gave (spec/validity.md §1).
+    /// What the grant as restored just before it gave (spec/validity.md §1.1).
     pub restored: Option<Role>,
 }
 
 impl Applied {
-    /// A cut below `r` (spec/validity.md §2): an explicit write whose value gives below `r` at its `ts` and that
+    /// A cut below `r` (spec/validity.md §2.1): an explicit write whose value gives below `r` at its `ts` and that
     /// takes the grant, as restored, from `r` or above.
     pub fn cuts(&self, r: Role) -> bool {
         self.explicit && self.restored >= Some(r) && alive(self.value.as_ref(), self.key.ts) < Some(r)
@@ -62,7 +62,7 @@ struct Entry {
     rgrant: Lvl,
 }
 
-/// A part's position in the walk (spec/validity.md §1.2 step 1): (`ts`, thing signed as, commit ID), then its
+/// A part's position in the walk (spec/validity.md §1.2): (`ts`, thing signed as, commit ID), then its
 /// place in the commit's order.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct Key {
@@ -136,7 +136,7 @@ enum Verdict {
     Void,
 }
 
-/// How a part applied in the pass (spec/validity.md §1.3 step 2).
+/// How a part applied in the pass (spec/validity.md §1.3).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum How {
     Admin,
@@ -144,7 +144,7 @@ enum How {
     Finalize,
 }
 
-/// How the settled walk applies a grant write (§2, spec/validity.md §1.3 step 2).
+/// How the settled walk applies a grant write (§2, spec/validity.md §1.3).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Way {
     /// By admin along its path: an explicit write.
@@ -159,7 +159,7 @@ pub enum Way {
     Close,
 }
 
-/// What a part needs of one grant it rests on (spec/validity.md §1.4 step 3): a role there, or that the grant lets
+/// What a part needs of one grant it rests on (spec/validity.md §1.4): a role there, or that the grant lets
 /// its holder grant the role (each grant of a may-grant grant's path).
 #[derive(Clone, Copy)]
 enum Need {
@@ -186,7 +186,7 @@ fn flag(v: Option<&Grant>) -> bool {
     v.is_some_and(|v| v.may_grant)
 }
 
-/// What a value giving `role` lets its holder grant (spec/validity.md §1): its role at admin or with the flag.
+/// What a value giving `role` lets its holder grant (spec/validity.md §1.1): its role at admin or with the flag.
 fn grantable(role: Lvl, flag: bool) -> Lvl {
     if role == ADMIN || flag { role } else { None }
 }
@@ -242,7 +242,7 @@ impl Item {
     fn lowering_shape(&self) -> bool {
         !self.close && !self.finalize && self.after() < ADMIN
     }
-    /// A lowering (spec/validity.md §1).
+    /// A lowering (spec/validity.md §1.1).
     fn lowering(&self) -> bool {
         self.lowering_shape() && !self.leave
     }
@@ -250,7 +250,7 @@ impl Item {
     fn flag_grant(&self) -> Lvl {
         (!self.leave && !self.finalize && !self.close).then(|| self.after()).flatten().and(self.value.map(|v| v.role))
     }
-    /// The grants it rests on (spec/validity.md §1): its path's, and a self-removal's own; and the closes of its
+    /// The grants it rests on (spec/validity.md §1.1): its path's, and a self-removal's own; and the closes of its
     /// hops' holders, which no part lowers.
     fn rests(&self) -> impl Iterator<Item = E> + '_ {
         self.hops.iter().copied().chain(self.leave.then_some(self.e)).chain(self.under.iter().copied())
@@ -493,7 +493,7 @@ impl Walk {
         *d = Some(d.map_or(k, |x| x.min(k)));
     }
 
-    /// A commit's grant-class parts as items, in the commit's order (spec/validity.md §1.2 step 1): the parts on no
+    /// A commit's grant-class parts as items, in the commit's order (spec/validity.md §1.2): the parts on no
     /// hop of a path the commit states, then those on one; in each by thing, then holder.
     fn compile(&mut self, c: &Commit) -> Vec<Item> {
         let mut own: BTreeSet<(Holder, Tid)> = BTreeSet::new();
@@ -1002,7 +1002,7 @@ impl Walk {
         self.it(r).frontier.as_ref().is_some_and(|f| f.names(&jt.id.0, &jt.on))
     }
 
-    /// What `j` needs of a grant it rests on (spec/validity.md §1.4 step 3): admin; a may-grant grant (`as_flag`:
+    /// What `j` needs of a grant it rests on (spec/validity.md §1.4): admin; a may-grant grant (`as_flag`:
     /// applied as one, or not applied and one that may) its role as what the grant lets grant; a
     /// finalize write.
     fn need(&self, j: Slot, as_flag: bool) -> Need {
@@ -1078,7 +1078,7 @@ impl Walk {
         }
     }
 
-    /// Takes part `s` in the pass (spec/validity.md §1.3 steps 2 and 3).
+    /// Takes part `s` in the pass (spec/validity.md §1.3, §1.4).
     fn step(&mut self, c: E, s: Slot, cdrops: &mut Vec<Slot>) {
         self.counts.steps += 1;
         crate::count::walked(1);
@@ -1199,7 +1199,7 @@ impl Walk {
         q.into_iter().collect()
     }
 
-    /// Whether lowering `l` keeps its authority once `gone` is dropped (spec/validity.md §1.5 step 4): every grant
+    /// Whether lowering `l` keeps its authority once `gone` is dropped (spec/validity.md §1.5): every grant
     /// of its path keeps admin, read back along the parts the pass applied on it, latest first,
     /// passing over `gone`, self-removals still giving admin and grants that do not keep in turn.
     /// Each part's own check is made once; no later part is read and nothing is walked again.
@@ -1339,7 +1339,7 @@ impl Walk {
     }
 
     /// Whether held part `id` would apply at its key were its grant's value `old` there, the rest
-    /// as the settled walk has it (spec/validity.md §1.3 step 2; a lowering's judging is not run: a dropped or void
+    /// as the settled walk has it (spec/validity.md §1.3; a lowering's judging is not run: a dropped or void
     /// part applies nowhere).
     pub(super) fn would_apply(&self, id: &WriteId, old: Option<Grant>) -> bool {
         let Some(it) = self.ids.get(id).map(|&s| self.it(s)) else { return false };
@@ -1372,7 +1372,7 @@ impl Walk {
         })
     }
 
-    /// The grant as restored after every applied write (spec/validity.md §1): what it gives and lets grant.
+    /// The grant as restored after every applied write (spec/validity.md §1.1): what it gives and lets grant.
     pub(super) fn restored(&self, holder: &Holder, target: &Tid) -> (Lvl, Lvl) {
         let Some(ed) = self.grant(holder, target) else { return (None, None) };
         match ed.hist.values().next_back() {

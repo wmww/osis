@@ -1091,7 +1091,7 @@ struct Pass {
     hist: BTreeMap<Grant, Vec<(Key, Val)>>,
     applied: Vec<Id>,
     /// The applied may-grant grants (attributed to the flag, not to admin: spec/validity.md
-    /// §1.4 step 3, admin first).
+    /// §1.4, admin first).
     by_flag: Set,
     lows: Vec<Low>,
     /// The record grants and record key hops the world uses (`World::record_hops`), each admin
@@ -1454,7 +1454,7 @@ fn walk(w: &World, rules: &Rules, v: &View, d0: &Set) -> Walk {
             let e = (*holder, c.on);
             let new = (*role, *until);
             let leave = w.leave(i);
-            // an explicit write: attributed to admin (spec/validity.md §1.3 step 2); a
+            // an explicit write: attributed to admin (spec/validity.md §1.3); a
             // self-removal, a may-grant grant and a finalize are not, and audit nothing
             let explicit = !leave && !by_flag && !as_finalize;
             let old = p.state.get(&e).copied().unwrap_or((Role::None, None));
