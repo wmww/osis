@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: engine, sync, tests
 
-Fix direction: the evidence derivation's units keyed by `Unit`, a kept unit read here (`kept_at_readers`) a unit of its own with its readable closure as scope; `Certified`, `CertRecords` and the walk keyed alike (a kept unit has no walk's cut, spec/permissions.md §4 Copies); the engine logging under a kept unit the bodies it holds of the thing's readable closure (deposits where it cannot stamp). Design context: notes/evidence-design.md.
+Fix direction: the evidence derivation's units keyed by `Unit`, a kept unit read here (`kept_at_readers`) a unit of its own with its readable closure as scope; `Certified`, `CertRecords` and the walk keyed alike (a kept unit has no walk's cut, spec/permissions.md §4 Copies); the engine logging under a kept unit the bodies it holds of the thing's readable closure (deposits where it cannot stamp). Design context: notes/certificates.md.
 
 ## A reader served by a keeper alone
 Checked: osis-sync `keep::a_reader_served_by_a_keeper_alone_judges_a_closure_things_other_writers` (ignored on this issue) fails at core/sync/tests/it/keep.rs:423, "node 2 reads node 4's write by T's kept unit": node 2 holds the commit pending as `MissingChain(node 4's tid)`; node 4 is paired after node 2 is cut off from every node but the keeper. A closure thing D's commit written by a node on no path T's writers write along lacks its evidence (the writer's record, its account's grant) in T's kept unit, because `evidence::kept` joins each read thing with itself alone and `bodies_at` filters by `outside`: the evidence of a body on D reaches the bag only where T's certificates happen to name it too.
