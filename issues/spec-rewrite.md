@@ -16,8 +16,7 @@ Today: 19 files, 640 KB, about 2,500 `§` cross-references and 3,600 parentheses
 
 **Duplicated.** One rule is stated, restated and patched in several files:
 - Destruction and close: spec/commits.md §5 Destruction, spec/permissions.md §1 Close, spec/permissions.md §6 Destruction, spec/crypto.md §4 Holders (Closed), spec/sync-judgement.md §5.
-- Expiry: spec/data-model.md §2, spec/commits.md §6, spec/crdt.md §4.7, spec/sync-store.md §6.
-- Undo: spec/crdt.md §4.6 and spec/commits.md §7, each with MUSTs.
+- Expiry: spec/commits.md §6, spec/sync-store.md §6.
 - Ephemeral holding: spec/data-model.md §2, spec/commits.md §2, spec/sync-compaction.md §2.
 - Stubs: spec/sync.md §3, spec/sync-set.md §2 Stubs, spec/permissions.md §4 Stub.
 - Re-seal and rotation duties: spec/permissions.md §3 Re-seal and spec/crypto.md §4 Encrypting under and Holders.
@@ -36,7 +35,6 @@ Today: 19 files, 640 KB, about 2,500 `§` cross-references and 3,600 parentheses
 - spec/permissions.md §5.1 Trust set, Dispute: the reach-back clause for two or more lowerings each dropping another.
 - spec/crypto.md §4 Encrypting under: four blocking clauses, a fifth for a holder's epoch whose secret the node lacks, "by a box" against "by a departure", then exceptions for logging and for own self-removals.
 - spec/crypto.md §4 Floors: carry rule, boxing rule, Low floor, Dropped, the tip add, Re-added without history, a party's floor along a cycle of authors.
-- An inconsistency: spec/overview.md Properties says a write too large for one commit is refused whole, never split; spec/crdt.md §3.3 rule 7 (Writer's deltas) has a delete over `MAX_DELTA_BARE` elements split across commits by the writer.
 - Two kinds of rule are mixed: **judgement** (a function of held data, alike at every node: validity, current epochs, covered) and **duties** (what one node does and when: rotate, re-seal, snapshot, log). Several patches are duties written as if judged (spec/permissions.md §5.1 The list: "No reader checks any of this"; the adminless mark, which "only that check reads").
 
 ## 2. Target structure
@@ -56,7 +54,7 @@ Today: 19 files, 640 KB, about 2,500 `§` cross-references and 3,600 parentheses
 | versioning | formats only grow; what a node cannot read it parks | spec/versioning.md | 5 → 4 |
 | crdt | one merge rule: later stamp wins, resets prune; join is a lattice (stamps, grammar, join, prune, presence, read, encodings, slots, paging, diff, gone and dead writes) | spec/crdt.md minus undo duties | 73 → 55 |
 | commits | a commit is one signed, atomic set of deltas; each delta judged alone (header, kinds, dot forms, verification, pending, apply, order independence) | spec/commits.md §1-§4 | 30 → 22 |
-| history (new) | a body drops only as covered, by expiry, by purge or as invalid (setting, bodies and deaths, covered, own replaces, forgetting, keep bounds, signals, purge, destruction, expiry, undo, listing) | spec/commits.md §5-§7, spec/crdt.md §4.6 (undo duties), spec/permissions.md §6 (purge rights) | 54 → 32 |
+| history (new) | a body drops only as covered, by expiry, by purge or as invalid (setting, bodies and deaths, covered, own replaces, forgetting, keep bounds, signals, purge, destruction, expiry, undo, listing) | spec/commits.md §5-§7, spec/permissions.md §6 (purge rights) | 54 → 32 |
 | permissions | a role reaches only along stated paths of grants (roles, holders, keys and the public, paths, mint admin, close, grant writes, effective role) | spec/permissions.md §1-§2 | 22 → 16 |
 | validity (new) | validity is a function of the held commits: the walk orders grant writes, a lowering's list keeps what it names (the walk, content, addenda, re-grant, evidence of a commit, invalid deltas) | spec/permissions.md §4 (evidence of a commit), §5 | 39 → 26 |
 | keys (new) | rotating needs only the role to rotate; a node encrypts only under an epoch that covers every departure it knows (epochs, derived and boxed roles, boxes, history, floors, names, established and current, departures, blocked, holders and seal, rotation duties, re-seal, lost access, retain, passing on) | spec/crypto.md §3-§4, §5 Passing on; spec/permissions.md §3 | 88 → 45 |
@@ -101,7 +99,7 @@ Each to decide during the rewrite of its area. Where the candidate changes behav
 25. **Logged again once** (spec/sync-judgement.md §4: per-source ground kept in peer records): check whether "a node never logs again what a peer deleted with a standing right" plus tombstones gives the bound.
 26. **Sharing point** (spec/sync.md §1: once one always one; a thing followed without its record counts as one): a sharing point is a thing whose roster holds a grant other than its record grant, judged on what is held now.
 27. **Map keyed and keyless records** (spec/crdt.md §3.2, §5.6: removals carry the key only in role-class aspects): one record form everywhere.
-28. **`MAX_DELTA_BARE` split** (spec/crdt.md §3.3 rule 7): refuse the write whole as every other too-large write is, or lift the bound by paging bare runs.
+28. **`MAX_DELTA_BARE`** (spec/crdt.md §3.3 rule 7): a longer delete or move is refused whole, as the code does; lifting the bound by paging bare runs is the open option.
 
 ## 4. Plan
 **When:** after forks land, so spec/permissions.md §5.1 Trust set and spec/crypto.md §4 Foreign and Box records are already gone.
@@ -109,8 +107,8 @@ Each to decide during the rewrite of its area. Where the candidate changes behav
 **Pieces, in order.** Each is one prose-editor worker (opus; the worker prompt plus the Prose editor standing job), then a fresh reviewer, landing before the next starts where it defines terms the next uses.
 0. **Tooling**: done. tools/spec_remap.py rewrites citations from its TABLE of old (file, §) to new (file, §), choosing among a split section's targets by anchor text and listing what it cannot place, a citation of a section the spec at HEAD lacks included. Every citation it should follow is in a form it reads: `spec/<file>.md §N`, or a bare `§N` after one in the same paragraph or under a Rust file's `//!` header citing one (a bare `§N` with neither is skipped silently, so write the file). Test names carry no `_spec_<file>_<n>` tail. The unlanded branch `Binnacle-filter-design` still has tailed names and shorthand: if it lands, strip them as main's were and run the remap tool on it.
 1. **Skeleton**: done. spec/overview.md holds the properties, how to read the spec, the file map (with where each skeleton file's rules are now) and the glossary index; spec/history.md, spec/validity.md, spec/keys.md and spec/links.md hold Summary, Principle and headings only (forks a placeholder heading, validity §7); notes/terms.md holds usage only. Each later piece fills its files, updates its map row and glossary lines, and drops *skeleton*. spec/sync-hostile.md §2 stays for piece 7, which turns it into weaker properties.
-2. **data-model and versioning**.
-3. **crdt** (reviewer knows core/test/crdt-model).
+2. **data-model and versioning**: done.
+3. **crdt** (reviewer knows core/test/crdt-model): done; undo moved whole to spec/commits.md §7, for piece 4 to carry into history.
 4. **commits and history**.
 5. **permissions, validity, links**: two sessions, concepts and grant writes first, then the walk and content.
 6. **keys and crypto**: the largest; prose first, stating today's rules simply; §3's key candidates (11-18) follow as design jobs, each modelled (roles-model, held-model, core/test/tla) before its spec and code change.

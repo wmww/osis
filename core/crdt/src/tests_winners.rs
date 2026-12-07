@@ -627,7 +627,7 @@ fn text_flag_below_creation_dies_kept_in_record() {
     assert!(both.winners().iter().all(|w| w.kind != Kind::Delete));
 }
 
-/// §4.8 (its element deleted or tombstoned): deleting one char of an insert kills that element's creation
+/// §4.8 (its element is deleted or tombstoned): deleting one char of an insert kills that element's creation
 /// alone, though its record keeps it.
 #[test]
 fn text_creation_dies_at_delete_kept_in_record() {

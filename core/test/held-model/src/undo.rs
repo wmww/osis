@@ -1,4 +1,4 @@
-//! The undo writer (spec/crdt.md §4.6, spec/commits.md §7): the commit a node writes to undo a
+//! The undo writer (spec/commits.md §7): the commit a node writes to undo a
 //! held commit, from its own judgment of what it holds. Each aspect the undone commit wrote is
 //! written to read as it would had that commit never been written (crdt-model's structural diff,
 //! spec/crdt.md §9), for the generator's aspects (`gen::ty`). No creation undo (`created.0` is not
@@ -23,7 +23,7 @@ pub fn undo(h: &Held, target: CommitId, id: CommitId, ts: u64, author: NodeId) -
     }
     // what the node holds as if `target` had not been written: its own body gone, and its writes
     // gone from every snapshot carrying them; gone writes (expired by the undo's `wall_ms(ts)`,
-    // purged) never written back (spec/crdt.md §4.6)
+    // purged) never written back (spec/commits.md §7)
     let mut without = h.clone();
     without.now = h.now.max(wall(ts));
     without.commits.retain(|c| c.id != target);

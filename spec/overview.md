@@ -30,9 +30,9 @@ In reading order. The spec is being rewritten file by file (issues/spec-rewrite.
 | spec/overview.md | properties every node has, how to read the spec, this map, the glossary index | |
 | spec/data-model.md | every datum is an aspect of a thing; every value is canonical CBOR (things, tids, AKs and markers, types, values, large values, hashing, references, the core schema, schemas) | itself |
 | spec/versioning.md | formats only grow; what a node cannot read it parks | itself |
-| spec/crdt.md | one merge rule: the later stamp wins and resets prune; join is a lattice (stamps, grammar, join, prune, presence, read, encodings, slots, paging, diff, dead writes) | itself; undo duties go to history |
+| spec/crdt.md | one merge rule: the later stamp wins and a reset prunes older writes; join is a lattice (stamps, grammar, join, prune, presence, un-merge, gone writes, death, encodings, linearization, slots, paging and snapshots, diff) | itself |
 | spec/commits.md | a commit is one signed, atomic set of deltas, each judged alone (header, kinds, dot forms, verification, pending, apply) | spec/commits.md §1-§4 |
-| spec/history.md (*skeleton*) | a body drops only as covered, by expiry, by purge or as invalid | spec/commits.md §5-§7, spec/crdt.md §4.6 (undo duties), spec/permissions.md §6 |
+| spec/history.md (*skeleton*) | a body drops only as covered, by expiry, by purge or as invalid | spec/commits.md §5-§7, spec/permissions.md §6 |
 | spec/permissions.md | a role reaches only along stated paths of grants (roles, holders, keys and the public, paths, mint admin, close, grant writes, effective role) | spec/permissions.md §1-§2; §8 Accounts goes to notes/accounts.md |
 | spec/validity.md (*skeleton*) | validity is a function of the held commits: the walk orders grant writes, and a lowering's list keeps what it names | spec/permissions.md §4 (evidence of a commit), §5 |
 | spec/keys.md (*skeleton*) | rotating needs only the role to rotate; a node encrypts only under an epoch that covers every departure it knows | spec/crypto.md §3-§4 and §5 Passing on, spec/permissions.md §3 |
@@ -71,7 +71,9 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Covered**: a body a valid compaction snapshot speaks for (spec/commits.md §5 Covered).
 - **Creation record**: what a thing's tid hashes: its mint admin or key, a nonce (spec/data-model.md §1).
 - **Current**, **established** epoch: the epochs a node uses for a role (spec/crypto.md §4 Established and current).
+- **Dead write**: one superseded by writes lasting at least as long (spec/crdt.md §4.8).
 - **Dedup secret**: a thing's key for keyed content hashes (spec/data-model.md §7, spec/crypto.md §6).
+- **Delta stamp**: the one stamp of a delta's commit-level writes (spec/crdt.md §2.3).
 - **Delta**: the change a commit makes to one aspect (spec/crdt.md §1).
 - **Departure**: a holder leaving a role, which requires a rotation (spec/crypto.md §4 Departures and covering).
 - **Deposit**: an entry a non-writer adds to a unit (spec/sync-deposits.md §1).
@@ -85,18 +87,21 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Expiry**: the time after which a commit's content is gone everywhere (spec/commits.md §6).
 - **Fire**: a write of a signal (spec/data-model.md §2).
 - **Follow** a unit: sync it without holding its thing in the node closure (spec/sync-set.md §2 Sync set).
+- **Fragment**, **encoding**, **position**: a node of an aspect state, its merge kind, and where it sits (spec/crdt.md §1).
 - **Frontier**, **list**: the commits resting on a hop that a lowering's writer had received (spec/permissions.md §5.1 Frontier).
+- **Gone write**: a write removed by expiry or purge, as if never held (spec/crdt.md §4.7).
 - **Grant**: a holder's role on a thing (spec/permissions.md §1 Role grant). **Grant write**: a write granting, changing or removing one (spec/permissions.md §2 Grant writes).
 - **Head**: the epochs a node holds a unit under now (spec/sync-store.md §3 Head).
 - **Holder**: a thing, key or the public holding a role on a thing (spec/permissions.md §1).
 - **Keep at least**: how long history keeps a body (spec/commits.md §5 Keep bounds).
 - **Kept unit**, **thing unit**: the two kinds of unit (spec/sync.md §1).
 - **Kept unread**: holding a unit with the sync secret only (spec/sync.md §3).
-- **Key** (signing key): a public key that signs as a thing by a grant it holds (spec/permissions.md §1 Signing key).
 - **Key hop**: a signing key and the thing it signs as, the first hop of a path (spec/permissions.md §1).
-- **Leftover**: a snapshot held without the purged writes it carried (spec/commits.md §5 Purge).
+- **Key** (signing key): a public key that signs as a thing by a grant it holds (spec/permissions.md §1 Signing key).
 - **Known references**, **backlinks**: the references a node knows, and those to one thing (spec/data-model.md §8).
+- **Leftover**: a snapshot held without the purged writes it carried (spec/commits.md §5 Purge).
 - **Link**, **link key**: a shareable grant (spec/permissions.md §7). A large value's **link**: what reads its chunk tree (spec/data-model.md §6).
+- **Live**: a map entry or sequence element that shows (spec/crdt.md §1, §5.6, §5.7).
 - **Locator**: a link holding no secret, naming a thing and where to find it (spec/wire.md §10).
 - **Log**: write an entry into one's own store under a unit (spec/sync.md §1 Entry).
 - **Lowering**, **end**: a grant write giving its hop less than it gave (spec/permissions.md §5.1 Lowering).
@@ -110,29 +115,35 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Peer**: another node a node has a connection to (spec/sync.md §1).
 - **Pending**: a commit waiting for what it needs to be judged (spec/commits.md §4).
 - **Purge request**, **purge right**, **right holder**: dropping a delta's body everywhere, and who may (spec/commits.md §5 Purge, spec/permissions.md §6).
-- **Reference** (**ref**), **strong**, **weak**: a tid inside a value; a strong brings its target into the closure (spec/data-model.md §8).
 - **Read secret**, **sync secret**: a thing's read- and sync-role secrets (spec/sync.md §1).
 - **Record grant**: the admin grant a creation record gives the mint admin (spec/permissions.md §1).
+- **Reference** (**ref**), **strong**, **weak**: a tid inside a value; a strong brings its target into the closure (spec/data-model.md §8).
 - **Reset**: a write that prunes older writes below it (spec/crdt.md §1).
-- **Role** (sync, read, write, admin), **role commit**: a holder's level on a thing, and a commit changing role data (spec/permissions.md §1).
-- **Role-class aspects**: `roles.0`, `signers.0`, `keys.0`, `secrets.0`, `actor.0` (spec/data-model.md §9).
 - **Role entries**: a thing's role-class data: roster, key grants, keysets, boxes, actor flag (spec/permissions.md §4 Role entries).
 - **Role timeline**, **roster**: the ordered grant writes on a thing, and who holds what (spec/permissions.md §1).
+- **Role** (sync, read, write, admin), **role commit**: a holder's level on a thing, and a commit changing role data (spec/permissions.md §1).
+- **Role-class aspects**: `roles.0`, `signers.0`, `keys.0`, `secrets.0`, `actor.0` (spec/data-model.md §9).
 - **Rotation**: a new epoch of a role (spec/crypto.md §4 Epochs).
 - **Schema**, **revision**: what types a set of AKs, and its publish counter (spec/data-model.md §2, §10; spec/versioning.md §3).
 - **Scope** of a unit: the things whose bodies it holds (spec/sync.md §1).
 - **Setting**: a thing's retention rules (spec/commits.md §5 The setting).
 - **Sharing point**: a thing whose holders open it on connections (spec/sync.md §1).
 - **Signed as**: the thing a commit's key signs as (spec/permissions.md §1).
+- **Slots**: a position's state under several encodings (spec/crdt.md §7).
 - **Snapshot**: a delta standing for an aspect's state (spec/crdt.md §8); a compaction snapshot covers the bodies it carries (spec/commits.md §5 Covered).
 - **Source**: in a stamp, who wrote a dot (spec/crdt.md §2.1); in sync, a peer sharing a unit now (spec/sync.md §1 Peer).
 - **Stamp**: a write's order, its timestamp and dot (spec/crdt.md §2.2); at a store, a writer's signature on an entry (spec/sync-store.md §6 Stamp).
 - **Stub**: a thing's role entries alone (spec/permissions.md §4 Stub).
 - **Successor**: an AK with the same tid and name segments and a higher version (spec/data-model.md §2).
 - **Sync set**: the units a node syncs (spec/sync-set.md §2).
-- **Thing**, **tid**: anything with an identity, and its identifier (spec/data-model.md §1).
 - **Tag**: a thing with `holds.0` and `tag.0`, tagging what it holds (spec/data-model.md §8).
+- **Thing**, **tid**: anything with an identity, and its identifier (spec/data-model.md §1).
+- **Tombstone**: an element record left with only its reset (spec/crdt.md §4.2).
+- **Un-merge**: recomputing a state without the writes of invalid deltas (spec/crdt.md §4.6).
 - **Unit**: what nodes sync under one name (spec/sync.md §1).
 - **Valid**, **applied**: a part a node's judgement counts (spec/permissions.md §5.1).
+- **Virtual anchor**: an anchor naming a dot with no record held (spec/crdt.md §6.1).
 - **Whole replace**: a commit resetting an aspect at its root (spec/commits.md §5 Own replaces).
+- **Write**: the smallest unit of authorship, carrying a stamp (spec/crdt.md §1).
+- **Writer's delta**: a delta of a commit not marked snapshot (spec/crdt.md §3).
 - **Writer** of a unit: a holder of a current write epoch of its thing; it stamps entries (spec/sync.md §1).

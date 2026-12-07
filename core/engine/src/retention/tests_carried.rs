@@ -632,7 +632,7 @@ fn a_writers_misnamed_fact_lets_it_erase_an_admins_write_at_a_snapshot_only_node
     assert!(secret(&mut lp, 2), "the header decides once it arrives");
 }
 
-// spec/commits.md §5 Covered, spec/crdt.md §4.7 Snapshots, §8 Frontiers: admin 1, lowered to
+// spec/commits.md §5 Covered, spec/crdt.md §8 Values, Frontiers: admin 1, lowered to
 // write by 0 in a commit 1 has not seen, purges its own `SECRET` (purge-by `admin`) and compacts
 // the register without it, its frontier counting `SECRET` applied. A reader given the request,
 // the snapshot and the writes before the lowering drops `SECRET` for the request; the lowering

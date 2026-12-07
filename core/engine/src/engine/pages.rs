@@ -3448,7 +3448,7 @@ mod tests {
         (received, moves, edits, relaid)
     }
 
-    // spec/crdt.md §5.7 (list element edits; index paths never go on the wire), §6, §8: a path stepping into
+    // spec/crdt.md §5.7 (a path op into element i; index paths never go on the wire), §6, §8: a path stepping into
     // a paged list's element by index, to read it (`ensure_path`, as `get_at`) or to write inside
     // it (`attach_ops`), each in a new session, loads the element's block and page through the
     // stored placement, not the list: what it reads and writes equals the whole state's, and the

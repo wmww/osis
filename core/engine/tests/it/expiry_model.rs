@@ -163,7 +163,7 @@ fn run(h: &Holder, e1: Option<u64>, c2: Option<Option<u64>>) {
         lp.deliver(4, &pks[1]).unwrap();
     }
     // lasting commit 1 when the snapshot does not cover it: its write commit 2 superseded is
-    // in no snapshot (spec/crdt.md §4.7 Snapshots), so it travels as its body
+    // in no snapshot (spec/crdt.md §8 Values), so it travels as its body
     if e1.is_none() && lp.peers[1].engine.body_not_dropped(&c1, &t, &k) {
         lp.deliver(4, &pks[0]).unwrap();
     }

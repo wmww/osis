@@ -10,7 +10,7 @@ use osis::{CommitQuery, NotUndoableReason, Error, MemStore, Osis, Scope, Value};
 
 // spec/commits.md §7, notes/api.md Commits: undo and redo walk the handle's author's own commits in
 // scope; redo is an undo of the undo; a new undo after a redo undoes the redone change. A
-// register edited twice undoes twice (spec/crdt.md §4.6: each undo restores the read before its
+// register edited twice undoes twice (spec/commits.md §7: each undo restores the read before its
 // commit), then redoes twice.
 #[test]
 fn undo_redo_cycle() {
@@ -117,7 +117,7 @@ fn field(id: u64) -> osis::Step {
     osis::Step::Field(id)
 }
 
-// spec/crdt.md §4.6 (read as it did just before that commit): undoing the first write into a spot that did not
+// spec/commits.md §7 (read as it did just before that commit): undoing the first write into a spot that did not
 // exist (a struct field's set, a set in an enum payload, a list) makes it absent again, so the
 // read equals the read before; another's write into it already held when undoing stays.
 #[test]

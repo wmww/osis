@@ -868,7 +868,7 @@ fn one_commit(entries: &[(Tid, &Ak, &PurgeBy, Option<u64>)], way: &str) -> Resul
 
 /// `build_and_apply` of an undo's deltas: with `plan`'s inputs and the one expiry they share
 /// (`one_commit`). A delta's expiry is what it copies back or what its thing's setting gives, never its
-/// key's default (spec/crdt.md §4.6: none if none expires): the undone commit may have overridden
+/// key's default (spec/commits.md §7: none if none expires): the undone commit may have overridden
 /// that, and undoing it must not need what it did not.
 pub(crate) fn build_one(tx: &mut Tx<'_>, mut plan: CommitPlan, mut deltas: Vec<Resolved>) -> Result<CommitId> {
     let mut settled = Vec::with_capacity(deltas.len());

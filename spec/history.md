@@ -1,5 +1,5 @@
 # History
-> Summary: Skeleton (issues/spec-rewrite.md piece 4): what history keeps of a replaced body and every way a body leaves: the setting, bodies and deaths, covered, own replaces, forgetting, keep bounds, signals, purge and purge rights, destruction, expiry, undo, listing. Rules still in spec/commits.md §5-§7, spec/crdt.md §4.6 and spec/permissions.md §6.
+> Summary: Skeleton (issues/spec-rewrite.md piece 4): what history keeps of a replaced body and every way a body leaves: the setting, bodies and deaths, covered, own replaces, forgetting, keep bounds, signals, purge and purge rights, destruction, expiry, undo, listing. Rules still in spec/commits.md §5-§7 and spec/permissions.md §6.
 
 **Principle:** a body drops only as covered, by expiry, by purge or as invalid.
 

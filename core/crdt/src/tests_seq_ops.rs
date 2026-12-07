@@ -1047,7 +1047,7 @@ fn move_undo_chain() {
     assert_eq!(read_str(&a.state), "FOOBAR");
 }
 
-/// §6.2 (incremental implementations must produce the same result), `seq_lin`: writers moving, typing and deleting concurrently (the same range moved by
+/// §6.2 (an incremental implementation gives the same), `seq_lin`: writers moving, typing and deleting concurrently (the same range moved by
 /// several, cycles included), joined from the wire by a replica that reads in between: the
 /// cached placement follows the moves that close no cycle and equals a whole pass after every
 /// join; all converge.

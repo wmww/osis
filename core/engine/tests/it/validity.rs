@@ -3075,7 +3075,7 @@ fn forge_parts(lp: &mut LocalPeer, by: usize, holder: usize, parts: &[ForgedPart
     blob
 }
 
-// spec/crdt.md §4.6 (read as it did just before that commit): undo steps back through an earlier undo (z, a, b;
+// spec/commits.md §7 (read as it did just before that commit): undo steps back through an earlier undo (z, a, b;
 // b undone to a; undoing a writes z). A stranger's commit naming that undo or listing the aspect
 // later changes nothing: an undo of it sent header only, a later change sent header only, an undo
 // of it validly writing only the stranger's own thing.
@@ -3116,7 +3116,7 @@ fn stranger_undo_listing_moves_no_step_back() {
     }
 }
 
-// spec/crdt.md §4.6 (undo roles): peer 1 writes a
+// spec/commits.md §7 (undo roles): peer 1 writes a
 // register while it holds write, then is lowered to read with a frontier keeping that write
 // valid. Its undo of the write is `Permission`, nothing applied; peer 0, an admin, may undo it
 // (restoring the read before it, from the kept history it holds: not its own commit).

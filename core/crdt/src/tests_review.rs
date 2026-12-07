@@ -1,4 +1,4 @@
-//! Hand-built cases of join, read, undo and paging rules (spec/crdt.md §4.6, §5.6, §7, §8, §9).
+//! Hand-built cases of join, read, undo and paging rules (spec/crdt.md §5.6, §7, §8, §9, spec/commits.md §7).
 
 use crate::codec::{decode_snapshot, encode_snapshot};
 use crate::fragment::{Bag, BagKind, Elem, Encoding, Fragment, Meta, RegWrite, Register, Slots};
@@ -89,7 +89,7 @@ fn map_diff_keeps_stored_keys() {
     assert_eq!(s.read(), Some(Value::Map([(key(2), Value::Int(7)), (key(3), Value::Int(7))].into_iter().collect())));
 }
 
-/// §4.6: redo (undo of an undo) of a counter contribution re-adds it.
+/// spec/commits.md §7: redo (undo of an undo) of a counter contribution re-adds it.
 #[test]
 fn bag_redo() {
     let view = TyView(Ty::Counter);
@@ -99,7 +99,7 @@ fn bag_redo() {
     let mut wu = Writer::new(ts(20 << 16), node.clone(), 2);
     let u1 = undo(&mut wu, &Undone { delta: &s0, source: &node, range: CounterRange { lo: 1, hi: 2 } }, &s0, &Fragment::default(), &view).unwrap().unwrap();
     let s1 = joined(&s0, &u1);
-    assert_eq!(s1.read(), None, "absent before (§4.6)");
+    assert_eq!(s1.read(), None, "absent before (spec/commits.md §7)");
     let mut wr = Writer::new(ts(30 << 16), node.clone(), 3);
     let redo = undo(&mut wr, &Undone { delta: &u1, source: &node, range: wu.range() }, &s1, &s0, &view).unwrap().unwrap();
     let s2 = joined(&s1, &redo);
@@ -271,7 +271,7 @@ fn paging_limits_accept_valid() {
     assert_eq!(decode_snapshot(&bytes, &scx(), &mut Interner::new(), Some(&mut pages)).unwrap().fragment, s);
 }
 
-/// §4.6 (read as it did just before that commit): undo steps back through repeated writes of one register:
+/// spec/commits.md §7 (read as it did just before that commit): undo steps back through repeated writes of one register:
 /// once the second write is undone the register reads the first value again, so undoing the
 /// first writes the value before it; redo steps forward again. Another writer's value in
 /// between stops the chain (the register no longer reads what the first write wrote).

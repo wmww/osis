@@ -1,4 +1,4 @@
-//! spec/crdt.md §4.6 (undo), §4.7 (an undo's copies), spec/commits.md §7.
+//! spec/commits.md §7 (undo), spec/crdt.md §4.7 (an undo's copies).
 use crate::util::*;
 use held_model::gen::{MAP, REG, TEXT};
 use held_model::undo::undo;
@@ -11,7 +11,7 @@ fn undo_at(hd: &Held, target: CommitId, id: CommitId, h: u64) -> Option<Commit> 
     undo(&at, target, id, ts(h), MINT_ADMIN)
 }
 
-// spec/crdt.md §4.6 (read as it did just before that commit): the undo writes the previous value back; redo restores
+// spec/commits.md §7 (read as it did just before that commit): the undo writes the previous value back; redo restores
 #[test]
 fn undo_writes_previous_register_value_and_redo_restores() {
     let mut hd = held(5, vec![reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 1), reg(11, MINT_ADMIN, 2, REG, PurgeBy::AuthorOrAdmin, 2)]);
@@ -24,14 +24,14 @@ fn undo_writes_previous_register_value_and_redo_restores() {
     assert_eq!(read(&hd, REG), int(2));
 }
 
-// spec/crdt.md §4.6 (read as it did just before that commit): no write once the register no longer reads the undone write
+// spec/commits.md §7 (read as it did just before that commit): no write once the register no longer reads the undone write
 #[test]
 fn undo_of_a_beaten_write_writes_nothing() {
     let hd = held(5, vec![reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 1), reg(11, MINT_ADMIN, 2, REG, PurgeBy::AuthorOrAdmin, 2), reg(12, MINT_ADMIN, 3, REG, PurgeBy::AuthorOrAdmin, 3)]);
     assert_eq!(undo_at(&hd, 11, 20, 4), None);
 }
 
-// spec/crdt.md §4.6 (read as it did just before that commit): undoing the write that made the aspect present resets it
+// spec/commits.md §7 (read as it did just before that commit): undoing the write that made the aspect present resets it
 #[test]
 fn undo_of_first_write_resets_the_aspect() {
     let mut hd = held(5, vec![reg(10, MINT_ADMIN, 1, REG, PurgeBy::AuthorOrAdmin, 1)]);
@@ -41,7 +41,7 @@ fn undo_of_first_write_resets_the_aspect() {
     assert_eq!(read(&hd, REG), None);
 }
 
-// spec/crdt.md §4.6 (read as it did just before that commit): undoing a remove_aspect re-inserts the value with fresh dots
+// spec/commits.md §7 (read as it did just before that commit): undoing a remove_aspect re-inserts the value with fresh dots
 #[test]
 fn undo_of_a_map_reset_reinserts_the_value() {
     let put = content(10, MINT_ADMIN, 1, vec![part(MAP, PurgeBy::AuthorOrAdmin, vec![
@@ -54,7 +54,7 @@ fn undo_of_a_map_reset_reinserts_the_value() {
     assert_eq!(read(&hd, MAP), map(&[(3, 4)]));
 }
 
-// spec/crdt.md §4.6 (read as it did just before that commit): undoing a text delete shows the char again
+// spec/commits.md §7 (read as it did just before that commit): undoing a text delete shows the char again
 #[test]
 fn undo_of_a_text_delete_shows_the_char_again() {
     let ins = content(10, MINT_ADMIN, 1, vec![part(TEXT, PurgeBy::AuthorOrAdmin, vec![ins(1, 10, 1, None, Some(7))])]);
@@ -65,7 +65,7 @@ fn undo_of_a_text_delete_shows_the_char_again() {
     assert_eq!(read(&hd, TEXT), text(&[7]));
 }
 
-// spec/crdt.md §4.6 (an expiry no later than; must not write back content of writes gone there): an undo expires with the delta it copies, and a copy already
+// spec/commits.md §7 (an expiry no later than; must not write back content of writes gone at it): an undo expires with the delta it copies, and a copy already
 // value-less by its time is not written back (here the text was then absent before: a reset)
 #[test]
 fn undo_takes_the_expiry_of_what_it_copies() {
@@ -78,7 +78,7 @@ fn undo_takes_the_expiry_of_what_it_copies() {
     assert_eq!((late.expires, late.parts[0].body.clone()), (None, Body::Held(Delta::Writes(text_reset(6, 20)))));
 }
 
-// spec/crdt.md §4.6: writes of deltas the node judges invalid are not undone
+// spec/commits.md §7: writes of deltas the node judges invalid are not undone
 #[test]
 fn invalid_writes_are_not_undone() {
     let hd = held(5, vec![

@@ -115,7 +115,7 @@ pub(crate) enum Step {
     /// The step, its author and thing first pointed at what it can write at play time (`aim`),
     /// so that most drawn steps make a commit.
     Aim(Box<Step>),
-    /// The step by a writer predating the undo expiry rule (spec/crdt.md §4.6: an undo writing
+    /// The step by a writer predating the undo expiry rule (spec/commits.md §7: an undo writing
     /// back an expiring value expires no later): played with `skip_writer_rules`.
     Old(Box<Step>),
     /// `Write` with the aspect's schema, its sequence offsets fitted to the writer's view

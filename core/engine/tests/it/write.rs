@@ -171,7 +171,7 @@ fn restart_keeps_state() {
     assert!(matches!(h.form, osis_commit::Form::Session(_)) && h.form != first.form, "another session");
 }
 
-// spec/crdt.md §4.1, §8 (paging is mandatory above the threshold; pages are joined independently); notes/local-store.md,
+// spec/crdt.md §4.1, §8 (paging is required above and forbidden below; pages are joined independently); notes/local-store.md,
 // Units: a large state is kept as pages and an edit rewrites only the pages
 // it touched; notes/test-scale.md, Scale (a change inside a huge value costs O(change)). Seeded
 // random puts, removals and bulk inserts (page splits) into a paged map and a paged set, checked
@@ -188,7 +188,7 @@ fn paged_state_edits_and_restart() {
     let mut smodel: osis_base::ValueSet = (0..300i64).map(|i| hexed(i as u64, 214)).collect();
     m.set(t, &am, &Value::Map(model.clone())).unwrap();
     m.set(t, &aset, &Value::Set(smodel.clone())).unwrap();
-    // kept: the undo below writes back an entry's value (spec/crdt.md §4.6)
+    // kept: the undo below writes back an entry's value (spec/commits.md §7)
     common::keep_in(&mut m, t, &common::setting(&[("app:big.0", common::DAY)]));
     p.commit(m).unwrap().unwrap();
     let mut r = 0x9e37_79b9_7f4a_7c15u64;
@@ -595,8 +595,8 @@ fn large_values_by_value() {
 static TEXTS: osis_schema::StaticSchema = osis_schema::StaticSchema::new("write-text.osis", "revision 1; aspect w:text.0: text;\n");
 const TEXT_AK: osis_schema::Aspect<Value> = osis_schema::Aspect::new("w:text.0", &TEXTS);
 
-// spec/crdt.md §5.7 (index paths never go on the wire): ops by index, §6.1 (a newer insert at the same anchor goes nearer the anchor), §4.6
-// (undo), §8: local inserts and deletes by index into a paged text, each in a new session, load a
+// spec/crdt.md §5.7 (index paths never go on the wire): ops by index, §6.1 (greatest first), spec/commits.md §7
+// (undo), spec/crdt.md §8: local inserts and deletes by index into a paged text, each in a new session, load a
 // few pages (resolved through the stored placement; an insert only its record's); undos of them, also in new sessions,
 // restore the text; reads by index and whole reads agree with a plain-string model throughout,
 // and edits by index go on after the undos.
@@ -672,7 +672,7 @@ fn paged_text_edits_by_index_and_undo() {
     assert_eq!(p.engine.get(&t, &a).unwrap(), Some(Value::Str(model.iter().collect())));
 }
 
-// spec/crdt.md §4.2 and §5.7 (old elements lose every write below): `replace` and `remove_aspect` leave the old elements as bare
+// spec/crdt.md §4.2 and §5.7 (replace(items)): `replace` and `remove_aspect` leave the old elements as bare
 // anchors, §6, §8: a paged text (80 KB, some 30 pages) replaced by another (its old records left bare, merged
 // into range records), then edited by index and read by range, each in a new session, agrees
 // with a plain-string model and with a whole read; after `remove_aspect` it reads absent, and a
@@ -752,7 +752,7 @@ fn paged_text_reset_then_edits_by_index() {
     assert_eq!(p.engine.get(&t, &a).unwrap(), Some(Value::Str(model.iter().collect())), "after a restart");
 }
 
-// spec/crdt.md §4.6 (read as it did just before that commit): never wipes others' writes it has seen: a struct
+// spec/commits.md §7 (read as it did just before that commit): never wipes others' writes it has seen: a struct
 // aspect is present; one commit creates its map field (absent before) with entries sorting first;
 // many more entries follow, so the field is paged. In a new session the undo of the first commit
 // removes its entries only: the field reads the others, though the delta touches only its pages.

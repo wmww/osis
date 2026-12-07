@@ -1,4 +1,4 @@
-//! Undo, redo and revert touch only kept history (spec/crdt.md §4.6, spec/commits.md §7,
+//! Undo, redo and revert touch only kept history (spec/commits.md §7,
 //! notes/listener-design.md): whether an undo works, and what it writes, follows from the
 //! history setting and the edit's age alone, durable and ephemeral alike, never from what a node
 //! happens to hold.
@@ -99,7 +99,7 @@ fn no_history_no_undo() {
     assert_eq!(b.revert(x), Err(gone(x)), "from a second node");
 }
 
-// spec/crdt.md §4.6 (undo needs kept history): with history kept the replaced value comes back
+// spec/commits.md §7 (undo needs kept history): with history kept the replaced value comes back
 // from it: after a reopen, and by `revert` from a second node that holds the commits (undo is
 // its author's: the other node's writes are not its to undo); past the keep bound of the value it
 // replaced (the undone set itself kept while live) it is `NotUndoable` by age.
@@ -154,7 +154,7 @@ fn scope_of(t: osis::Tid) -> Scope {
     Scope::Aspects(vec![(t, ak("app:k.0"))])
 }
 
-// spec/crdt.md §4.6: one edit undoes to one outcome whether or not the aspect was compacted into
+// spec/commits.md §7: one edit undoes to one outcome whether or not the aspect was compacted into
 // a snapshot before it: with history kept the value comes back either way (the replaced body is
 // kept while live), with none the undo is `NotUndoable` either way.
 #[test]
@@ -226,7 +226,7 @@ fn takings_undo_while_kept() {
     assert_eq!(db.at(t, k).get().unwrap(), int(7));
 }
 
-// spec/crdt.md §4.6, notes/ephemeral.md Undo: ephemeral writes undo as durable ones do, from the
+// spec/commits.md §7, notes/ephemeral.md Undo: ephemeral writes undo as durable ones do, from the
 // history the thing's setting keeps for their aspect in memory: a replace undoes and redoes where it keeps it, is
 // `NotUndoable` without; each write and revert is an ephemeral commit, listed like any, and
 // nothing reaches the store.

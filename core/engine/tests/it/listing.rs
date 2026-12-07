@@ -581,7 +581,7 @@ fn undo_over_not_fetched_kept_part_waits() {
     assert_eq!(lp.peers[1].engine.get(&d, &reg()).unwrap(), Some(s("alice")));
 }
 
-// spec/commits.md §7, spec/crdt.md §4.6: with history kept, a first set undoes to what it
+// spec/commits.md §7: with history kept, a first set undoes to what it
 // replaced: Bob's earlier-stamped set held first comes back. One arriving only after the undo is
 // below the undo's reset: both nodes read absent alike (the SHOULD's concurrent writes arriving
 // later are wiped).

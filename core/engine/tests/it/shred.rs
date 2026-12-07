@@ -1214,8 +1214,8 @@ fn undelete_chars_are_their_own_values() {
     }
 }
 
-// spec/commits.md §5 Prompt (undo never brings back what another party purged), spec/crdt.md
-// §4.6 (undo revives nothing): a value is set, removed, and its set
+// spec/commits.md §5 Prompt (undo never brings back what another party purged), spec/commits.md
+// §7 (undo revives nothing): a value is set, removed, and its set
 // purged; undoing the removal (the node's own recent commit) writes none of it back, here or at
 // the other node. Every write keeps history, so the undo is not refused for replacing unkept
 // content (spec/commits.md §7).
@@ -1322,7 +1322,7 @@ fn reaction_goes_with_its_expiring_message() {
     assert_eq!(lp.peers[0].engine.get_at(&t, &k, &[PathSeg::Key(s("m2"))]).unwrap(), Some(item("M2-MARK", 9)), "m2 and its edit kept");
 }
 
-// spec/crdt.md §4.6 (undo expiry): 0 removes an expiring entry and a lasting
+// spec/commits.md §7 (undo expiry): 0 removes an expiring entry and a lasting
 // one in one write. Its undo would write both back in one commit with one expiry: refused, so the
 // lasting entry never takes the other's. Past the expiring entry's T nothing of it is written
 // back and the undo restores the lasting entry, which stays.
