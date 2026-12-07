@@ -1,4 +1,4 @@
-//! Leftovers (spec/crdt.md §4.7, notes/engine-retention-purge.md, Leftovers): a part whose values went
+//! Leftovers (spec/crdt.md §4.7, notes/engine-retention-history.md, Leftovers): a part whose values went
 //! (expired, purged, a snapshot carrying purged values, a waiting part a held request names) is
 //! kept as its body without the writes gone here, one row per (commit, aspect)
 //! (`records::LEFTOVER`), and read as the held body (`apply::each_held_piece`). Nothing else of

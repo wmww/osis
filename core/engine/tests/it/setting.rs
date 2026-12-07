@@ -1184,7 +1184,7 @@ fn first_keeping_setting_arriving_late_shows_and_tells() {
     assert!(!listed(&mut lp.peers[0], &v1, d) && told(&mut lp.peers[0], d).contains(&v1), "and as it leaves");
 }
 
-// notes/engine-retention-history.md Leaving history, notes/api.md Commits (listeners): a snapshot whose
+// notes/engine-retention-dating.md Leaving history, notes/api.md Commits (listeners): a snapshot whose
 // carried write a later write kills leaves the listing at its keep bound, and is told then.
 #[test]
 fn a_snapshot_is_told_leaving_history() {

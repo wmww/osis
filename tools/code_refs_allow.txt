@@ -37,7 +37,6 @@ do_z  placeholder
 actually_do_y  placeholder
 x_or_y  placeholder
 WxH  placeholder: a window size
-r_B  placeholder: math
 last_modified  placeholder: an example schema field
 
 QUERY_PAGE  planned: issues/cli-proxy.md, notes/client-port.md

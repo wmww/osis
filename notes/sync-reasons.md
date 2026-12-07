@@ -43,7 +43,7 @@ The properties sync gives: spec/sync.md §2, spec/sync-store.md §2 What a sync 
 - Elsewhere: rejected deletion designs in notes/sync-convergence.md, rejected access designs in notes/sync-access.md.
 
 ## Policy defaults (non-normative, tune freely)
-- Compaction: every writer runs the trigger each step (notes/engine-retention-trigger.md); a thing whose admins want its current parts kept says so in its setting (spec/history.md §3 Kept while live).
+- Compaction: every writer runs the trigger each step (notes/engine-retention.md, The compaction trigger); a thing whose admins want its current parts kept says so in its setting (spec/history.md §3 Kept while live).
 - Deposit budget and order: notes/sync-deposits.md. Recommended constants (`TOMBSTONE_LIFETIME`, the deposit budget, `PASS_WAIT_MS`): spec/wire.md §2.
 - Diagnostics: a clock offset of more than a few seconds against a peer (`ClockSkew`, the only use of the estimate: nothing a peer sends moves a node's clock); ephemeral data not synced or not applied for a cap.
 

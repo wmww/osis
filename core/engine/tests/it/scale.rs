@@ -1421,7 +1421,7 @@ fn history_moves(n: usize) -> [Work; 3] {
     [change, pass, shorten]
 }
 
-// notes/engine-retention-history.md Leaving history; spec/history.md §3, notes/test-scale.md Scale: a setting change that moves no body
+// notes/engine-retention-dating.md Leaving history; spec/history.md §3, notes/test-scale.md Scale: a setting change that moves no body
 // in or out of history, a window passing over a constant number of bodies and a setting change
 // moving a constant number out, read no body and walk no commit that stays listed: every counted phase, the commits
 // told the listener, and the store rows read and written are flat in the history held.
