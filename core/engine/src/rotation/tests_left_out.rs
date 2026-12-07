@@ -8,6 +8,7 @@
 
 #![allow(clippy::unwrap_used)]
 use super::tests::{grant, held_by, newest_read, openable, put_on, sealable_actor, send_skipping, synced, target_thing};
+use osis_schema::core_types as ct;
 use crate::flows::Lowering;
 use crate::local_peer::LocalPeer;
 use osis_base::{CommitId, Role, Tid};
@@ -190,4 +191,25 @@ fn left_out_history(seed: u64) {
 fn left_out_holds() {
     let seeds: Vec<u64> = (0..16).collect();
     osis_base::testenv::run_seeds("rotation::tests_left_out::left_out_holds", &seeds, false, |s| format!("seed {s}"), left_out_history);
+}
+
+/// A grant by a reader with may-grant, leaving its holder out, records nothing (a left-out record
+/// needs write, spec/permissions.md §3) and is written all the same: Bob, a reader of Z with
+/// may-grant, grants X read on Z while X's only keyset he holds is blocked at him (failed: the
+/// record's write refused the grant).
+#[test]
+fn a_readers_may_grant_grant_leaving_its_holder_out_records_nothing() {
+    let mut w = world(false);
+    let lp = &mut w.lp;
+    let z = target_thing(lp, DAVE);
+    let bob = lp.peers[BOB].engine.tid();
+    lp.peers[DAVE].engine.grant(&z, &bob, &ct::Grant { may_grant: true, ..grant(Role::Read) }).unwrap();
+    send_skipping(lp, DAVE, BOB, &BTreeSet::new());
+    lp.peers[BOB].engine.grant(&z, &w.x, &grant(Role::Read)).unwrap();
+    let x = w.x;
+    let recs = lp.peers[BOB].engine.run(|tx| {
+        let e = tx.core.epochs(&z).unwrap().read.newest_held().unwrap().0;
+        super::members::records_at(tx, &z, Role::Read, &e)
+    });
+    assert!(!recs.unwrap().contains_key(&x), "a reader records nothing");
 }

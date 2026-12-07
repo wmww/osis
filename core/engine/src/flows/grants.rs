@@ -133,9 +133,11 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
         },
     };
     // the roles it leaves the holder out of record why, as a rotation's keysets do
-    // (spec/crypto.md §4 Left out): the holder's keysets blocked here, with their causes
+    // (spec/crypto.md §4 Left out): the holder's keysets blocked here, with their causes. A
+    // record needs write (spec/permissions.md §3): a may-grant grant by a reader records nothing,
+    // and its epochs, leaving the holder out unrecorded, are blocked where a departure is known
     let mut out = osis_keys::LeftOut::new();
-    if !keyless && !holder.is_public() {
+    if !keyless && !holder.is_public() && role >= Some(Role::Write) {
         let boxed = rcpt.as_ref().map(|r| r.role);
         if boxed < Some(grant.role) {
             rotation::members::left_out(tx, &who, &target, &holder, grant.role, boxed, &mut out)?;

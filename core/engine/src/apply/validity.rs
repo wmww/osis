@@ -705,7 +705,8 @@ pub(crate) fn resolved(core: &Core, h: &Header, id: &CommitId, ai: usize, es: &[
 /// keysets and step entries alone need r for a frozen keyset of r and read for a step entry
 /// (`frozen_only`); a writer rotates sync, read and
 /// write, only an admin the admin role; a box record needs the role its key names, as its box
-/// does, beside that role's keyset (else admin); at least write. A delta that is not a plain
+/// does, beside that role's keyset (else admin), a left-out record that role alone; at least
+/// write. A delta that is not a plain
 /// struct (a write or reset of the whole value) replaces every field: admin.
 pub(crate) fn rotation_required(ak: &str, f: &Fragment) -> Option<Role> {
     match ak {
