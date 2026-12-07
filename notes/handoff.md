@@ -13,7 +13,7 @@
 - Local branch `davit-move-kept-wip` (unlanded): Lost access waiting for the move-to-kept log; useful only once Tess answers who logs the move (issues/move-to-kept-logs-nothing.md). Delete if the answer makes it moot.
 
 
-- `davit-spec-polish`: read-through follow-ups (role entry naming, replay limit, overview reading claim, worst dense spots). tools/spec_remap.py stays until the fork and convergence sections land.
+- `davit-spec-polish-review`: review of the read-through follow-ups (role parts rename, replay limits, dense spots). tools/spec_remap.py stays until the fork and convergence sections land.
 - `davit-carried-drop-review`: review and gate of ae3d851d73 (`Need::Named`: a thing naming a commit keeps the things it is on).
 
 - `davit-snapshot-1-review`: review and gate of snapshot reads piece 1 (memo time as intervals), plus known-failure labels in crate test runs. Piece 2 (memo views) next.
