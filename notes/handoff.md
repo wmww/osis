@@ -4,7 +4,7 @@
 ## In flight
 - `davit-untested2`: untested-rules sweep of base, crdt, transport, store pager.
 - `davit-void-cause`: fix the regression from causes as names (a cause later judged void is dropped and waited for forever; issues/role-commit-let-go-needed.md). Fork piece 2 is otherwise complete and reviewed. The fork proposal (notes/forks-principle.md) is with Tess; pieces 3+ wait on her go.
-- `davit-silent-peer`: one rule bounding every wait on a peer that never answers pushes: landed, the stall rule over what the peer owes (spec/sync-streams.md §1 Stall), awaiting review.
+- `davit-silent-peer-review`: review and gate of the stall rule over what a peer owes (23401dd017).
 - `davit-move-kept`: move to kept unread logs, and Lost access drops secrets only after (issues/move-to-kept-logs-nothing.md).
 
 ## Pending
