@@ -17,7 +17,7 @@ Engine, the minting node (the node minting A) and its account's second node (`ac
 | minting node work | 1 sign | 2 signs, 4 KEM keygens |
 | second node work | 1 commit verify | 2 commit verifies, no KEM |
 
-The thing: `c/` 574, states 171 (`created.0` 69, the value 67, A's `holds.0` 35), refs 178, `node/metas` 39, counters 104, `t/` 74 (the record again). Beyond its content (the value's 28 B delta) an unshared thing costs about 1.1 KB at rest in the engine alone; the design's target is about 50 B (notes/dependence-proposal.md, The requirement). Each is its own thing unit at sync (spec/sync.md §1); the sync store's entry rows, the sealed blob and a record blob per unit (about 290 B) are not counted here (osis-sync `growth::a_make_keeps_no_commit_blob_bytes_*`).
+The thing: `c/` 574, states 171 (`created.0` 69, the value 67, A's `holds.0` 35), refs 178, `node/metas` 39, counters 104, `t/` 74 (the record again). Beyond its content (the value's 28 B delta) an unshared thing costs about 1.1 KB at rest in the engine alone; the design's target is about 50 B (notes/representation.md, The requirement). Each is its own thing unit at sync (spec/sync.md §1); the sync store's entry rows, the sealed blob and a record blob per unit (about 290 B) are not counted here (osis-sync `growth::a_make_keeps_no_commit_blob_bytes_*`).
 
 **A public thing with n referrers** (engine `thing_cost::a_commit_on_a_public_thing_costs_one_entry_whatever_refers_to_it`, a public profile P strongly referenced by n things; n = 2 and 20): every commit on P is one body, under P's thing unit alone: 1 entry at n and 10n, 235 B for a small value whatever the referrers.
 

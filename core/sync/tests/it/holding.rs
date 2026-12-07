@@ -622,7 +622,7 @@ fn a_grant_after_its_thing_became_independent_brings_the_history_its_boxes_open(
     assert_eq!(value(&mut w, 1, &x), Some(Value::Str("x".into())), "Bob reads X");
 }
 
-// interim (notes/dependence-proposal.md Build order), was (A thing leaving a sync unit: delete-key holders delete by their own view; a
+// interim (notes/representation.md Build order), was (A thing leaving a sync unit: delete-key holders delete by their own view; a
 // node whose view still holds X there logs it again), spec/sync-judgement.md §3 (Dropped bodies:
 // what is forgotten with a released thing is fetched again once a strong in the node closure
 // reaches it again): on `three`, node 0 (admin) holds X and Y in thing 0's sync unit (T -> X,

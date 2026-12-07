@@ -357,7 +357,7 @@ fn an_ended_links_joiner_stays_until_removed() {
     assert!(!joined(&a), "removed");
 }
 
-// spec/permissions.md §1, §2 (the public), spec/wire.md §10 (locator), interim (notes/dependence-proposal.md Build order), was (entitlement): a grant to the public lets every party read: a client's thing of the node
+// spec/permissions.md §1, §2 (the public), spec/wire.md §10 (locator), interim (notes/representation.md Build order), was (entitlement): a grant to the public lets every party read: a client's thing of the node
 // granted nothing, and a stranger node by a locator, which a private thing has none of. The
 // public holds read at most, and removing its grant makes the thing private again.
 #[test]

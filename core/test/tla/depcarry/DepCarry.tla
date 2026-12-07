@@ -1,6 +1,6 @@
 ---- MODULE DepCarry ----
 \* Carriage together with keys under the dependence proposal
-\* (notes/dependence-proposal.md, notes/carriage-design.md): opens per sharing
+\* (notes/representation.md, notes/carriage-design.md): opens per sharing
 \* point whose credentials are the point's epochs (derived or random), moving
 \* at each rotation of the mint admin and at salt and random rotations; claim
 \* keys of direct holders, a group's sync-level claim key among them; ended

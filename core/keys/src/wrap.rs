@@ -39,7 +39,7 @@ pub fn registered_key(a: &ActorEpochs, l: RoleKey, key: &VerifyingKey) -> Option
 }
 
 /// Whether a head bears, for some role key, a key of no epoch current at a node holding `a`
-/// (notes/dependence-proposal.md; interim: a step is then due). `head` gives the head's epoch per role key
+/// (notes/representation.md; interim: a step is then due). `head` gives the head's epoch per role key
 /// (`RoleKey::ALL`) where the node holds it. Concurrent epochs are all
 /// current, so a fork makes no step; a key of no held epoch (junk, or one this node never held)
 /// makes one.

@@ -1553,7 +1553,7 @@ fn today_table() {
 // is new and synced from the start, so no unit is pulled anew (fails with A's pulled anew at the
 // strong). At 3 and 30 makes after 3 the frames (but what filter false positives add) and
 // PullReply bytes per make (the actor's unit's first sync) are the same at n and 10n.
-#[ignore = "step 3 piece 4 (notes/dependence-proposal.md Build order): untraced since randomize went (growth.rs:1549, frames per make differ)"]
+#[ignore = "step 3 piece 4 (notes/representation.md Build order): untraced since randomize went (growth.rs:1549, frames per make differ)"]
 #[test]
 fn an_actor_another_node_makes_pulls_nothing_anew() {
     let mut w = World::new(0);

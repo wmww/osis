@@ -108,7 +108,7 @@ fn edit_is_own_and_purges_as_the_set_lets() {
         let c = create(&alice, &Options { purge_by, ..Options::default() }, alice.node()).unwrap();
         alice.grant_keys(c, &alice.keys(bob.author()).unwrap(), Role::Write, Default::default()).unwrap();
         // alice hands bob the channel's locator, which he redeems (a grant tells nobody:
-        // interim (notes/dependence-proposal.md Build order): was First entry)
+        // interim (notes/representation.md Build order): was First entry)
         let link = alice.engine(|e| e.locator(&c, Vec::new())).unwrap().unwrap();
         bob.engine(|e| e.follow_locator(&link)).unwrap();
         { let mut w = bob.write(); w.hold(bob.node_root().unwrap(), c).unwrap(); w.commit().unwrap(); }

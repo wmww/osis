@@ -1778,7 +1778,7 @@ fn an_until_passing_while_away_serves_nothing_after_it() {
     assert!(!served_after_a_change_while_away(crate::harness::history::Gives::Reads, expire));
 }
 
-// interim (notes/dependence-proposal.md Build order), was (a node that stops holding S drops S from every record in the step that
+// interim (notes/representation.md Build order), was (a node that stops holding S drops S from every record in the step that
 // stops it), §6 Where it stopped:
 // node 1's locator no longer followed, it lets t go (its strong dropped: S shredded there) while node 2,
 // which reads S from it, is away; what streams kept of S for node 2's record goes with S's rows

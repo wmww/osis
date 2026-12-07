@@ -666,7 +666,7 @@ fn removed_writers_writes(seed: u64) -> (usize, bool) {
     let counts = |w: &BobWrite| regrant || w.ts <= r_ts && (w.to_alice || w.to_carol);
     let want = Some(Value::Int(bobs.iter().filter(|w| counts(w)).map(|w| w.ts).max().and_then(|ts| bobs.iter().position(|w| w.ts == ts)).map_or(0, |i| i as i64 + 1)));
     let at = format!("seed {seed}: Alice {a}, Bob {b}, Carol {c}, tie {tie}, regrant {regrant}, writes {:?}", bobs.iter().map(|w| (w.to_alice, w.to_carol)).collect::<Vec<_>>());
-    // Bob, removed and not granted again, holds t no more (interim (notes/dependence-proposal.md Build order): was First entry): he
+    // Bob, removed and not granted again, holds t no more (interim (notes/representation.md Build order): was First entry): he
     // judges nothing of it, and what is written on t after reaches the holders alone
     let peers = holding(&lp, t);
     assert_eq!(peers.contains(&b), regrant, "{at}: Bob holds t iff granted again");

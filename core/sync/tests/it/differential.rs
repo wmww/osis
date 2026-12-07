@@ -138,7 +138,7 @@ fn an_entry_whose_commit_another_unit_holds_is_parked_for_what_it_awaits_now() {
     holds_on(0, 2, 3, &script, String::new(), false);
 }
 
-// interim (notes/dependence-proposal.md Build order), was Sync unit: the independent things a unit's keys open are in it;
+// interim (notes/representation.md Build order), was Sync unit: the independent things a unit's keys open are in it;
 // spec/sync-set.md §2 (Sync set:
 // each independent thing in the node closure, read, by its unit): node 1 makes thing 0, gives
 // node 0's account write, telling it, and lowers node 0's account to read; node 0's account holds
@@ -243,7 +243,7 @@ fn a_refused_removal_removes_no_one() {
 }
 
 // spec/sync-judgement.md §6 (Stops: it shows only the sync proofs of the secrets it holds that no
-// step of its path bears), (notes/dependence-proposal.md; interim: at once at a source that keeps nothing):
+// step of its path bears), (notes/representation.md; interim: at once at a source that keeps nothing):
 // node 2's account holds sync on node 0's thing, read by node 1's; node 2's is removed (node 2
 // stops past its keys), then node 1's (a second step), then node 2's is granted sync again. Node 2
 // takes the grant and stands at the readers' head, registered on at once from its step past its

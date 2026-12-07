@@ -76,7 +76,7 @@ fn reaching_public() -> (World, Tid, Tid, Tid) {
 // thing, and the public's departure rotates read as any. Node 0 removes the public from P and
 // writes again while cut off from node 2, whose one source is node 1's store of T. P's removal is
 // P's own role entry, under P's unit, which node 1 does not keep: until it reaches node 2,
-// node 2's view still carries P in T's unit (interim (notes/dependence-proposal.md Build order): was A thing leaving a sync unit: each
+// node 2's view still carries P in T's unit (interim (notes/representation.md Build order): was A thing leaving a sync unit: each
 // holder by its own view), and it reads nothing written since. Once node 0 is back the removal
 // reaches node 2 and P leaves T's unit there as at node 0 (model control `WhileRead`: without the
 // removal it would keep P in the unit).
@@ -193,7 +193,7 @@ fn a_stranger_redeems_a_locator_after_a_rotation() {
 // independent is X, whose public grant is never held, so it writes no strong to D (the link
 // reaches nothing: spec/links.md §5 Redeeming a locator) and reads nothing of it.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced since opens per sharing point"]
+#[ignore = "step 3 piece 2 (notes/representation.md Build order): untraced since opens per sharing point"]
 fn a_locator_naming_another_independent_reads_nothing_of_its_target() {
     let mut w = two_nodes();
     let a = w.node(0).account.unwrap();
@@ -368,7 +368,7 @@ fn a_locator_naming_no_sharing_point_finds_its_target_by_wanting_it() {
 // strongs D. Node 1 redeems D's locator, which names X: it opens X by its account's claim and
 // reads D. No open covers D before that, so nothing finds the wanted D (fails with the locator
 // naming no sharing point).
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced: a storm past the delivery cap once node 1 redeems"]
+#[ignore = "step 3 piece 2 (notes/representation.md Build order): untraced: a storm past the delivery cap once node 1 redeems"]
 #[test]
 fn a_locator_opens_the_sharing_point_it_names_by_the_redeemers_role() {
     let mut w = contacts();

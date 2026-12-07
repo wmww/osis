@@ -53,7 +53,7 @@ Each has one umbrella issue: the root cause as far as known, its faces (the deta
 - **Deleted stays deleted** (Deleted stays deleted): holds except no erasable root storage is built, so deletion does not survive block-level recovery (root-key-erasure-tier); a purge reaches another bag's stores only through that bag's writers, so an old read secret recovers purged content from them (purge-not-prompt-at-carrying-bags).
 
 ## Permissions (spec/permissions.md, Properties)
-- **Who holds roles; A never depends on who they are** (Who holds roles): holds except paired-node-grant-to-its-account. The record names the mint admin for good, which readers may learn (notes/dependence-proposal.md, The requirement).
+- **Who holds roles; A never depends on who they are** (Who holds roles): holds except paired-node-grant-to-its-account. The record names the mint admin for good, which readers may learn (notes/representation.md, The requirement).
 - **Same thing, other cost** (Same thing, other cost): holds except a grant without history through a holder reads a thing's whole history where its epochs are random, its state alone where they derive (history-less-grant).
 - **No combining** (No combining): holds (rotation JointRule.tla; addenda by writers only, notes/addenda.md).
 - **No taking back: a removed holder stops reading new content once a knowing rotator rotated and a writer wrote** (No taking back): holds (rotation and deep-departure properties) except two shapes where it reads on until something else rotates (keys-strict-model-leaks, "accepted" while the property is unchanged) and a keyset carrying a dropped lowering never arriving (role-commit-let-go-needed).

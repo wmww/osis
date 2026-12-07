@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: security, sync, crypto, spec
 
-Cause checked by reading the spec. The limit is stated in notes/dependence-proposal.md (Limits) but not in the spec.
+Cause checked by reading the spec. The limit is stated in notes/representation.md (Limits) but not in the spec.
 
 - Why: a store follows only its own bag's thing's roles and must not learn which thing a blob serves; a purger who is no writer of T cannot authenticate at T's stores.
 - Needed now: state the limit in spec/crypto.md Properties (ciphertext of a purged thing may stay at a carrying bag's stores until a writer of that bag syncs with them), and that the wait is on a designated set of nodes (issues/waits-on-a-designated-node.md). No test has a purge reaching another carrying bag's stores once that bag's writer passes.

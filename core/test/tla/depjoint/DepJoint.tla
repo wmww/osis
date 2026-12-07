@@ -1,5 +1,5 @@
 ---- MODULE DepJoint ----
-\* The dependence proposal's parts together (notes/dependence-proposal.md):
+\* The dependence proposal's parts together (notes/representation.md):
 \* epochs per role derived or random (core/test/tla/derive), store heads by
 \* current write epochs (core/test/tla/heads), explicit actors, each role of D
 \* derived or boxed (notes/epoch-derivation.md), and the reconciliation: a

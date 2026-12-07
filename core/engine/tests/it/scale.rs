@@ -2359,7 +2359,7 @@ fn a_node_things_stub_covering_is_flat_in_unshared_things() {
     assert!(small.n("sync: stub covering things judged") > 0, "the stub covering was judged again");
 }
 
-// spec/sync-set.md §2 Cost, notes/dependence-proposal.md (derived epochs): a removal from A
+// spec/sync-set.md §2 Cost, notes/representation.md (derived epochs): a removal from A
 // changes A's epochs alone; the derived epochs of things minted with A, shared with nobody,
 // follow without per-thing work, at the remover and at a sibling taking it: A's rotation judges
 // none of them for re-reading or for a re-seal trigger naming A (spec/permissions.md §3

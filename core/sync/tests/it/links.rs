@@ -267,7 +267,7 @@ fn a_joined_redeem_is_followed_past_the_follow_time_until_its_join_is_held() {
 // acted for no more) and syncs K read through D's strong to it: what node 0 writes
 // on K after reaches it. Redeeming the link again, L long gone, is done and writes no second join.
 #[test]
-#[ignore = "step 3 piece 2 (notes/dependence-proposal.md Build order): untraced since opens per sharing point"]
+#[ignore = "step 3 piece 2 (notes/representation.md Build order): untraced since opens per sharing point"]
 fn a_held_join_forgets_the_link_and_k_stays_synced() {
     let mut w = two_nodes();
     let (p0, a0, a1) = (w.node(0).profile.unwrap(), w.node(0).account.unwrap(), w.node(1).account.unwrap());
@@ -444,7 +444,7 @@ fn a_link_redeemer_and_its_sharer_hold_each_others_keys() {
 // to it; node 1's account is granted sync on T and on K, and node 1 holds K from its node root (as
 // `chat relay` and its host's `osis hold`), so it keeps K unread; node 2 redeems while it reaches
 // node 1 only, and reads T.
-#[ignore = "step 3 piece 3 (notes/dependence-proposal.md Build order): fails with kept units at readers (store heads moved, storms, a link at a keeper; untraced)"]
+#[ignore = "step 3 piece 3 (notes/representation.md Build order): fails with kept units at readers (store heads moved, storms, a link at a keeper; untraced)"]
 #[test]
 fn a_link_is_redeemed_at_a_node_keeping_t_and_k_unread() {
     use crate::harness::history::{Gives, world_of, value_ak};

@@ -183,7 +183,7 @@ fn cut_work(n: usize, m: usize, edit: impl Fn(&mut Engine, Tid, Tid)) -> u64 {
         make_own(e, d);
     }
     // minted with the node thing: the node enters it by its record grant's piece (a thing
-    // minted with the local node root would have no carrier, interim (notes/dependence-proposal.md Build order): was First entry)
+    // minted with the local node root would have no carrier, interim (notes/representation.md Build order): was First entry)
     let me = e.tid();
     let a = make_actor(e, me, d);
     for _ in 0..m {
@@ -404,7 +404,7 @@ fn a_thing_is_made_only_where_it_is_held() {
     e.create_link(&p, &spec).unwrap();
 }
 
-// interim (notes/dependence-proposal.md Build order), was (Sync unit; T's keys open): nested sharing. X and Y are independent, X is granted read on Y,
+// interim (notes/representation.md Build order), was (Sync unit; T's keys open): nested sharing. X and Y are independent, X is granted read on Y,
 // and X -> Y -> B with B dependent on Y. A reader of X (account 1, holding X by a strong) holds Y and
 // B in X's sync unit, and has Y's unit in its sync set.
 #[test]
@@ -1741,7 +1741,7 @@ fn every_order_of_a_commit_its_record_and_its_minting_ends_alike() {
     }
 }
 
-// interim (notes/dependence-proposal.md Build order), was (The local part's log; First entry): a signal then a reference. Peer 0
+// interim (notes/representation.md Build order), was (The local part's log; First entry): a signal then a reference. Peer 0
 // makes T and grants peer 1's node thing read; peer 1 holds T's stub by the grant, then its node
 // root strongs T: the local part carries T, logged there while the grant gave T's role entries.
 // Time passes (past the role keep): T stays held,

@@ -241,7 +241,7 @@ instances=(
   "depjoint depjoint DepJoint E_nocover.cfg fail:NoStale"      # negative control: the store takes stamps under a non-covering epoch
   "depjoint depjoint DepJoint E_f1.cfg fail:NoLeak"            # the re-box design: a writer outside M encrypts under the named epoch after M rotates
   "depjoint depjoint DepJoint E_f1stale.cfg fail:NoLeak"       # negative control: a boxed role's frozen epoch is not stale by M's keyset outside M
-  "depcarry depcarry DepCarry C_x.cfg pass"          # carriage with keys (notes/dependence-proposal.md): x removed from D while it makes a random rotation
+  "depcarry depcarry DepCarry C_x.cfg pass"          # carriage with keys (notes/representation.md): x removed from D while it makes a random rotation
   "depcarry depcarry DepCarry C_g.cfg pass"          # ... g removed from group R (held at sync), y removed from M
   "depcarry depcarry DepCarry C_yr.cfg pass"         # ... y removed from M while x makes a random rotation
   "depcarry depcarry DepCarry C_spoof.cfg pass"          # ... x, a reader outside M, names a made-up epoch of M: invalid (spec/permissions.md §3)
