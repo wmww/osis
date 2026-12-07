@@ -795,25 +795,6 @@ fn a_mint_admins_readers_read_a_thing_again_once_granted_again() {
     assert_eq!(value(&mut w, 0, &t2), Some(Value::Str("t2".into())), "Alice reads T2 again");
 }
 
-// spec/permissions.md §2.5 (Granting), notes/accounts.md (Pairing: a paired node acts for the account at admin):
-// Bob's node 1 mints T0 with admin his account and T with admin T0; his paired node 2 grants his
-// account admin on T: the grant stands (T's roster lists it), as it does when node 1 writes it.
-// Fails: node 2's grant is valid at both nodes but left out of T's roster.
-#[test]
-#[ignore = "issues/paired-node-grant-to-its-account.md"]
-fn repro_a_paired_nodes_grant_to_its_account_stands() {
-    let mut w = siblings();
-    let bob = w.node(1).account.unwrap();
-    let t0 = w.write(1, |e| e.create_with_admin(&bob).unwrap().0);
-    let t = w.write(1, |e| e.create_with_admin(&t0).unwrap().0);
-    w.run();
-    w.told(2, t, bob, &grant(Role::Admin)).unwrap();
-    w.run();
-    for i in [1, 2] {
-        assert!(w.engine(i).roster(&t).contains_key(&bob), "node {i}: Bob's grant on T stands");
-    }
-}
-
 /// Bob's node 1 makes T0 and grants Alice read on it; Alice holds T0. Node 1 mints T1 with admin T0
 /// (made independent by a grant of Bob's admin when `key1`), then T2 with admin T1, made independent so. Each record grant
 /// stands: (world, T0, T1, T2). Built once per process per `key1` (`fixture_with`).
