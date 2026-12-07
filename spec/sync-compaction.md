@@ -76,10 +76,10 @@ Ephemeral state lives in memory, converges among the nodes holding it as durable
     - A commit held only as purged leftovers counts by its own estimate against the units its entries counted under, until it is forgotten or held otherwise, not through its entries (deleting them at peers leaves it counted).
   - **At a node that keeps S unread**: it carries S's ephemeral entries up to its cap (spec/sync-store.md §6 Caps). An entry it refuses reaches no holder through it until room appears there (an entry leaving, expiry included), when it pulls S again (spec/sync-streams.md §4 Full).
 - **Relay-only commits**:
-  - **Dropped unopened**: a relay-only blob as spec/sync-store.md §6 Relay-only drops it (size, expiry, a repeat of its blob ID, the unit's floor), and a relay-only commit already delivered (Delivered once).
+  - **Dropped unopened**: a relay-only blob as spec/sync-store.md §6 Relay-only drops it (size, expiry, a repeat of its blob ID, the unit's floor).
   - **Delivery**: it verifies the rest like an ephemeral commit and tells its valid ephemeral signal parts to listeners once (spec/data-model.md §2). It holds and logs nothing.
-  - **Delivered once**: a node remembers the IDs of the relay-only commits it delivered, apart from the blob IDs it took (one commit arrives as different blobs under different units).
-    - It remembers each until its expiry (`ts` plus `MAX_DRIFT`, spec/wire.md §5), at most `MAX_DELIVERED` of them.
+  - **Delivered once**: a node remembers, per relay-only commit ID it delivered, the parts it delivered, apart from the blob IDs it took (one commit arrives as different blobs under different units, each with its own parts).
+    - It remembers each commit until its expiry (`ts` plus `MAX_DRIFT`, spec/wire.md §5), at most `MAX_DELIVERED` of them.
     - Past `MAX_DELIVERED` it forgets the earliest delivered, whose `ts` becomes its author's floor unless the floor is higher.
-    - It drops a relay-only commit it delivered, one whose `ts` is at or below its author's floor, one at or past its expiry, and one whose `ts` is more than `MAX_DRIFT` ahead of its wall clock.
+    - Opened, before verifying, it drops a relay-only commit every part of which it delivered, one whose `ts` is at or below its author's floor, one at or past its expiry, and one whose `ts` is more than `MAX_DRIFT` ahead of its wall clock. Of another, it delivers only the parts not delivered before.
   - **Passing on**: a node that reads S passes a verified new one on, stamped as received, and a node that keeps S unread those it takes (spec/sync-store.md §6 Relay-only), to the peers spec/sync-streams.md §4 (Relay-only entries) names.

@@ -529,9 +529,9 @@ fn lowered_to_sync_a_thing_is_kept_unread() {
     assert_ne!(read(&mut lp), Some(Value::Str("after".into())), "unread");
 }
 
-// spec/sync-store.md §3 (Head: judged from T's role entries, at a reader and at a node keeping S
+// spec/sync-store.md §3 (Head: judged from T's role parts, at a reader and at a node keeping S
 // unread alike): account 1, reading X, is lowered to sync, which rotates write. Dropping its
-// read secrets, it keeps what the role entries it still holds give of every role (the
+// read secrets, it keeps what the role parts it still holds give of every role (the
 // rotations' keysets), so its head names the write key the granter's does (failed: only the
 // sync role was kept, no write epoch was known, and the head named no write key).
 #[test]

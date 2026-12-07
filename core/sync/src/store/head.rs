@@ -1,5 +1,5 @@
 //! Heads per unit (spec/sync-store.md §3): the head this store serves for S, as the engine judges
-//! it from S's thing's role entries, at a reader and a node keeping S unread alike
+//! it from S's thing's role parts, at a reader and a node keeping S unread alike
 //! (`Store::serve_head`); with the head served before it, what a stamp or Delete under a
 //! superseded key is told by (code 9). A head move logs a head event.
 

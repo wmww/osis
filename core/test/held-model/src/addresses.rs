@@ -153,7 +153,7 @@ impl Rule {
 pub struct World {
     /// Per thing its mint admin (`None`: minted with a key). Thing 0 is the public.
     pub parent: Vec<Option<T>>,
-    /// The role entries standing, record grants among them: (holder, target) -> role.
+    /// The role parts standing, record grants among them: (holder, target) -> role.
     pub grants: BTreeMap<(T, T), Role>,
     /// The keyless grants among `grants` (spec/keys.md §2 Key access, `keyless_of`).
     pub keyless: BTreeSet<(T, T)>,
@@ -959,7 +959,7 @@ pub fn history_told(seed: u64, nodes: usize, steps: usize, rule: Rule, tell: boo
                 if h != x && v.roles.get(&x).is_some_and(|&rr| rr == Role::Admin) {
                     // The grantee is told (a locator): it learns a grant only so or by syncing.
                     // Told to every node whose node thing holds sync or above on the holder,
-                    // through any holders: a grantee through holders it holds no role entries of
+                    // through any holders: a grantee through holders it holds no role parts of
                     // is told by nothing in the design (as on main), and the oracle cannot see that.
                     let c = net.write(n, x, Op::Grant(h, role));
                     let mut grants: BTreeMap<(T, T), Option<Role>> = latest(net.commits.iter().enumerate().filter_map(|(c, k)| match k.op {

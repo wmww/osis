@@ -197,7 +197,7 @@ Grant(h) ==
   /\ UNCHANGED <<e, rb, steps, drop, known, gone, remEp, sec, kst, head, req, sigOnce, rsp,
                  cnt>>
 
-\* the admin learns a grant from X's role entries; under "next" it re-seals a
+\* the admin learns a grant from X's role parts; under "next" it re-seals a
 \* holder holding no box at the current epoch
 Learn(h) ==
   /\ h \in granted \ known

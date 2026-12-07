@@ -297,9 +297,9 @@ A node that may rotate a role boxes a current holder lacking a box at a current 
 - **Overlooked**: a holder H of r is overlooked by an epoch e of r when e's rotation was made by a node that did not hold H's current grant, and that grant by a node that did not hold e's rotation: neither boxes H at e. H reads nothing sealed under e until a node that may rotate r, holding e's secret and that grant, re-seals H (at the end of its next complete pass of the thing's units), or a rotation boxing H supersedes e (an orphaned e is rotated, §13). So once every node holds every commit, H stays overlooked by e only while no running node that may rotate r holds e's secret and no node that may rotate r writes under the thing.
 
 ## 15. Taking and dropping secrets
-A node takes a thing's role secrets only while its roles there give them, and drops them once a loss of read access stands.
+A node takes a thing's role secrets while its roles there give them, and otherwise only as its claim or history entries give them (below); it drops them once a loss of read access stands.
 
-- **No secret taken back**: a node takes a role secret of a thing only while its roles on the thing give that role's secrets.
+- **No secret taken back**: but as From a claim and History entries say, a node takes a role secret of a thing only while its roles on the thing give that role's secrets.
   - Read or above gives every role's secrets; sync gives the sync secret; only grants with key access count (§2 Holds).
   - It binds a secret from an applied `secrets.0` box, wherever and whenever the box opens (a holder's box among them), and one derived from the mint admin's (§3).
   - A node derives so also while it holds no role commit of the thing.

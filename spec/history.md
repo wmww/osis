@@ -52,7 +52,7 @@ A thing's `retention^.0` setting says how long history keeps each aspect's repla
 - **Floor**: purge on replace is one way: each AK has a floor F, and a replaced body holding a dead write with `ts < F`, among those its replaced-at is the latest of, is under purge on replace (§4), whatever the current setting's `history` says.
   - F is joined over every held valid setting in `(ts, signer, commit ID)` order, whatever order they arrived in: the greatest of the values below, 0 with none.
     - each held setting's `purge_before` in its entry governing the AK;
-    - for each held setting but the current whose entry governing the AK is `purge_on_replace`, the `ts` of the next held setting, unless some held setting's `purge_before` for the AK is above that setting's `ts`.
+    - for each held setting but the current whose entry governing the AK is `purge_on_replace`, the `ts` of the next held setting, unless some held setting's `purge_before` for the AK is above the `ts` of the setting purging on replace.
   - A writer of a setting fills each entry's `purge_before` with at least the floor of its AKs over the settings it holds and the new one.
   - The writer puts in `default` the largest floor of the AKs a held setting names and the new one does not, and of the AKs none names (a new `default` with no `history` where the setting has none).
   - While the floor of some AK is above the `purge_before` the current setting gives it, every held valid `retention^.0` body of the thing is in history.

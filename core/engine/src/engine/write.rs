@@ -1161,8 +1161,8 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     let ts = m.ts.unwrap_or_else(|| tx.core.hlc.next());
     // a node writes only what it holds (spec/sync-set.md §2 Writing, Minting a thing): every thing
     // the commit makes, and every thing it writes not held as it writes, must be held at the
-    // transaction's end; a thing minted with its role entries alone may be held as a holder
-    // (`Written::Holder`); role entries on a thing held as a stub are no write outside it.
+    // transaction's end; a thing minted with its role parts alone may be held as a holder
+    // (`Written::Holder`); role parts on a thing held as a stub are no write outside it.
     {
         let role_only = |t: &Tid| m.aspects.keys().filter(|(x, _)| x == t).all(|(_, ak)| ak.as_str() == CREATED.ak() || is_role_class(ak.as_str()));
         let made = m.creates.keys().map(|t| if role_only(t) { Written::Holder(*t) } else { Written::Held(*t) });

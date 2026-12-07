@@ -21,7 +21,7 @@ use std::sync::Arc;
 ///
 /// Who writes each input: the epochs and keysets come from held valid rotation commits (a
 /// rotator's of the role) and the boxes opened here; the departures from held grant writes. No
-/// clock or step decides it: every holder judging the same role entries has the same head.
+/// clock or step decides it: every holder judging the same role parts has the same head.
 pub(crate) fn head_of(tx: &mut Tx<'_>, t: &Tid) -> Result<Head> {
     let empty = || Head::new(*t, Vec::new(), Vec::new());
     let Some(e) = tx.core.epochs(t) else { return Ok(empty()) };

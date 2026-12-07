@@ -1059,7 +1059,7 @@ fn given_by(core: &Core, v: Vx, y: Tid, strong: bool) -> BTreeSet<Vx> {
 /// The stub of `y`'s mint admin, unless `y` is a sharing point or the admin the node root: each
 /// stub followed gives its own, so the node follows `y`'s record chain up to and including its
 /// first sharing point (spec/sync-set.md §2 Stubs: the things whose role parts decide `y`'s
-/// derived secrets), and holds the role entries that judge its role on `y`. A vertex reads only
+/// derived secrets), and holds the role parts that judge its role on `y`. A vertex reads only
 /// its own thing, so a grant on a mint admin moves none below it. Who writes it: `y`'s minting
 /// (its record) and `y`'s admins (whether it is a sharing point).
 fn chain_stub(core: &Core, y: &Tid, out: &mut BTreeSet<Vx>) {
@@ -1088,7 +1088,7 @@ fn gives_holders(core: &Core, x: &Tid) -> bool {
 /// The holders with a role on `x` whose record is held (spec/sync-set.md §2
 /// Stubs), as stubs: so a role given the node through a holder later is learned. One whose record
 /// is not held is wanted instead (`roster_holders`, `judge`). Who writes them: `x`'s admins (each
-/// grant is its target's role entry) and the holder's minting.
+/// grant is its target's role part) and the holder's minting.
 fn holder_stubs(core: &Core, x: &Tid, out: &mut BTreeSet<Vx>) {
     out.extend(roster_holders(core, x).into_iter().filter(|h| core.exists(h)).map(|h| (Kind::Stub, h)));
 }
@@ -1447,7 +1447,7 @@ pub(crate) fn held_by_strong(tx: &mut Tx<'_>, t: &Tid) -> Result<bool> {
 pub(crate) enum Written {
     /// In the node closure.
     Held(Tid),
-    /// Made with its role entries alone: in the node closure, or a holder with a role now on a
+    /// Made with its role parts alone: in the node closure, or a holder with a role now on a
     /// thing in it, held as any holder of what the node syncs (its record and public key record
     /// go under that thing's unit, spec/sync-judgement.md §2 Public key record).
     Holder(Tid),

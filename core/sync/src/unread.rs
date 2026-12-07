@@ -2,7 +2,7 @@
 //!
 //! Principle: a node keeping S unread holds the sync secrets of S's thing that its boxes give and
 //! those it held when it stopped reading (spec/sync.md §3), and S's head as the engine judges it
-//! from S's role entries (the store's served head). It keeps S while a head sync key is one a
+//! from S's role parts (the store's served head). It keeps S while a head sync key is one a
 //! held secret derives; at a head whose sync keys none derives it drops its copy and keeps
 //! nothing (`Store::set_unheld`), showing the secrets it holds (of no head epoch), and testing its
 //! claim keys at its head, so a source holding a grant or re-seal there opens S and shows the

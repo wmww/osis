@@ -2670,7 +2670,7 @@ fn a_wanted_holder_is_found_within_an_open_covering_what_it_holds() {
 
 /// `a` wants unit 5's thing T, which `b` reads under Q alone (no open of `a`'s covers it), its
 /// record chain [X] up to its first sharing point X; `b` answers Head of each of `heads` (the
-/// public's role there by `b`'s role entries). What `a` is found of T.
+/// public's role there by `b`'s role parts). What `a` is found of T.
 fn found_by_the_public(heads: &[Tid]) -> Option<Vec<Tid>> {
     const Q: Tid = Tid::from_bytes([0xdd; 15]);
     const X: Tid = Tid::from_bytes([0xee; 15]);
@@ -2701,7 +2701,7 @@ fn the_public_finds_a_wanted_thing_by_its_role_on_the_thing() {
 }
 
 /// `a` and `b` met under P; `b` reads unit 5 under Q alone, no open of `a`'s covering it, its
-/// thing T the public's by `b`'s role entries when `public`.
+/// thing T the public's by `b`'s role parts when `public`.
 fn met_asking(public: bool) -> Pair {
     const Q: Tid = Tid::from_bytes([0xdd; 15]);
     let (mut a, mut b) = (Side::new(1), Side::new(2));

@@ -455,7 +455,7 @@ impl RoleEpochs {
         self.map.remove(e);
     }
 
-    /// What the role entries alone give of these epochs, as a node holding none of their
+    /// What the role parts alone give of these epochs, as a node holding none of their
     /// secrets knows them: each epoch a held rotation or snapshot keys, with those (and a
     /// `Fixed` provenance); its secret and what its history box said go (spec/keys.md §15
     /// Lost access: the node keeps what its sync role reads).

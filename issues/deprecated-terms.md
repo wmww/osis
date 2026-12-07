@@ -53,7 +53,7 @@ Each line: the retired sense, what stands in its place, where it lives. A word m
 - **notice** for a role commit's per-connection copy, **tells**, **by role** (`ByRole`, refused), the **Departed rule** (refused), **read-secret** and **sync-key credentials** (refused), **Behind**, the **claim walk** and **sync copy** (refused), **holders by copies** (refused), a **step without rotation** listing readers, **step-key erasure**: one open rule (spec/sync-opens.md §4), claims and `Head` (spec/sync-store.md §3, §6).
 - **several sync IDs** per thing, "greatest wins" (refused): one unit per thing, under its tid (spec/sync-store.md §2).
 - **genesis seed**, **genesis step** (refused): none.
-- **Owner** of a sync ID, the **Owner rule** (refused): none; every holder and store judges the head from the thing's role entries (spec/sync-store.md §3).
+- **Owner** of a sync ID, the **Owner rule** (refused): none; every holder and store judges the head from the thing's role parts (spec/sync-store.md §3).
 - **ticket** (the reference kind, `ticket@~0`): grants belong to the thing granted and sync with it. TLS session tickets are another sense.
 - **removal notice** (`removal@~0`), a remover's **errand**, eager delivery of removals: none; a removal is **evidence** where a held write's path uses it (spec/sync-judgement.md §2 Evidence of a unit) and reaches a far thing with its next rotation.
 - **chain certificate**, the **author's chain**, "closed under authors": a commit states its path and is judged along it (notes/evidence-derivation.md).

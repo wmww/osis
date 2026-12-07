@@ -610,7 +610,7 @@ fn drop_things(tx: &mut Tx<'_>, lost: Vec<Tid>, dropped: &[Tid], rejudge: bool) 
         });
         match sync {
             Some(r) => {
-                // its other roles as a sync holder knows them: what the role entries it still
+                // its other roles as a sync holder knows them: what the role parts it still
                 // holds give (their rotations' keysets name the head's write keys, spec/sync-store.md §3)
                 let mut kept = ThingEpochs::default();
                 if let Some(e) = tx.core.ix.secrets.get(a) {
