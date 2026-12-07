@@ -270,24 +270,16 @@ fn addresses_histories_large() {
     histories(0..n, &[Rule { opens: Opens::KeyMinted, ..Rule::SPEC }, Rule { wanted: false, ..Rule::SPEC }, Rule { reached_stubs: false, ..Rule::SPEC }]);
 }
 
-/// Every history of `seeds`, told and untold, under the spec's rule and each control, one per
-/// job on every core (`par_map`): the spec's fail none, each control some.
+/// Every history of `seeds`, told and untold, one per job on every core: the spec's rule fails
+/// none (`par_map`), each control some (`par_any`: it stops at the first failing history).
 fn histories(seeds: std::ops::Range<u64>, controls: &[Rule]) {
-    let rules: Vec<Rule> = [Rule::SPEC].into_iter().chain(controls.iter().copied()).collect();
-    let mut jobs: Vec<(usize, bool, u64)> = Vec::new();
-    for r in 0..rules.len() {
-        for t in [true, false] {
-            jobs.extend(seeds.clone().map(|s| (r, t, s)));
-        }
-    }
-    let fails = crate::util::par_map(&jobs, |&(r, tell, s)| history_told(s, 4, 60, rules[r], tell).check());
-    let failing = |r: usize| jobs.iter().zip(&fails).filter(move |(j, f)| j.0 == r && !f.is_empty());
-    let spec: Vec<_> = failing(0).map(|(j, f)| (j.1, j.2, f)).collect();
-    assert!(spec.is_empty(), "tell, seed, failures: {:?}", spec.first());
-    for (r, control) in rules.iter().enumerate().skip(1) {
-        let f = failing(r).count();
-        eprintln!("{control:?}: {f} of {} histories fail", 2 * (seeds.end - seeds.start));
-        assert!(f > 0 || std::env::var("OSIS_HELD_SHOW").is_ok(), "{control:?} fails nothing");
+    let jobs: Vec<(bool, u64)> = [true, false].into_iter().flat_map(|t| seeds.clone().map(move |s| (t, s))).collect();
+    let fails = crate::util::par_map(&jobs, |&(tell, s)| history_told(s, 4, 60, Rule::SPEC, tell).check());
+    let spec: Vec<_> = jobs.iter().zip(&fails).filter(|(_, f)| !f.is_empty()).collect();
+    assert!(spec.is_empty(), "(tell, seed), failures: {:?}", spec.first());
+    for &control in controls {
+        let fails = crate::util::par_any(&jobs, |&(tell, s)| !history_told(s, 4, 60, control, tell).check().is_empty());
+        assert!(fails, "{control:?} fails no history of {}", jobs.len());
     }
 }
 

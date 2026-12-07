@@ -107,7 +107,7 @@ pub struct Node {
 }
 
 /// The rule and its controls (`Rule::SPEC` is the spec).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Rule {
     /// Each thing a held strong reaches is a stub, and its record chain is followed (else the
     /// record chains of things held alone).
@@ -134,7 +134,7 @@ pub struct Rule {
 
 /// Which things a node opens: each it holds a credential of (role at the level), covering a held
 /// thing, and of this kind by its view.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Opens {
     /// Sharing points: minted with a key, or holding a grant other than its record grant, by the
     /// node's view.
@@ -188,9 +188,33 @@ pub struct View {
     /// The strongs of the things read, and of the root.
     pub strongs: Edges,
     pub records: Set,
+    /// Each holder's effective roles over `grants`, computed on first use.
+    pub memo: RolesMemo,
+}
+
+/// A view's `roles_from` over its `grants` per holder, memoized; not part of the view's value
+/// (any two compare equal).
+#[derive(Clone, Default)]
+pub struct RolesMemo(std::cell::RefCell<BTreeMap<T, BTreeMap<T, Role>>>);
+
+impl PartialEq for RolesMemo {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+impl Eq for RolesMemo {}
+impl std::fmt::Debug for RolesMemo {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("RolesMemo")
+    }
 }
 
 impl View {
+    /// `h`'s effective role on `x` over the grants counted.
+    pub fn role_of(&self, h: T, x: T) -> Option<Role> {
+        self.memo.0.borrow_mut().entry(h).or_insert_with(|| roles_from(&self.grants, h)).get(&x).copied()
+    }
+
     pub fn holds(&self, x: T) -> bool {
         self.read.contains(&x) || self.kept.contains(&x) || self.stubs.contains(&x)
     }
@@ -400,7 +424,7 @@ pub fn closure(w: &World, at: &At, rule: Rule) -> View {
         let next: Set = own.iter().copied().chain(at.located.iter().copied().filter(known)).chain(reached).chain(stubs.iter().copied()).collect();
         if next == counted {
             let strongs = walked.into_iter().filter(|&(x, _)| x == at.root || read.contains(&x)).collect();
-            return View { read, kept, stubs, wanted, roles, grants, keyless, strongs, records: w.records.clone() };
+            return View { read, kept, stubs, wanted, roles, grants, keyless, strongs, records: w.records.clone(), memo: RolesMemo::default() };
         }
         counted = next;
     }
@@ -413,7 +437,12 @@ pub struct Net {
     pub commits: Vec<Commit>,
     pub nodes: Vec<Node>,
     pub rule: Option<Rule>,
+    /// Each view computed, by everything it is a function of.
+    pub views: std::cell::RefCell<std::collections::HashMap<ViewKey, View>>,
 }
+
+/// What a view is a function of: the rule, the things minted, then `Net::view`'s arguments.
+pub type ViewKey = (Rule, usize, BTreeSet<C>, Set, Vec<T>, T, Set);
 
 /// The latest value per key among `cs` (commit order is the index).
 fn latest<K: Ord, V: Copy>(cs: impl Iterator<Item = (C, K, V)>) -> BTreeMap<K, V> {
@@ -515,7 +544,13 @@ impl Net {
     /// What a node holds over commits `has` and records `records`, its own things `own`, its root
     /// `root` and the locators' targets `located`.
     pub fn view(&self, has: &BTreeSet<C>, records: &Set, own: &[T], root: T, located: &Set) -> View {
-        closure(&self.world(has, records), &At { own: own.to_vec(), root, located: located.clone() }, self.rule())
+        let key = (self.rule(), self.parent.len(), has.clone(), records.clone(), own.to_vec(), root, located.clone());
+        if let Some(v) = self.views.borrow().get(&key) {
+            return v.clone();
+        }
+        let v = closure(&self.world(has, records), &At { own: own.to_vec(), root, located: located.clone() }, self.rule());
+        self.views.borrow_mut().insert(key, v.clone());
+        v
     }
 
     fn own(&self, n: usize) -> Vec<T> {
@@ -542,7 +577,7 @@ impl Net {
     /// point up X's chain covers X for every holder of X, so coverage by the record chain alone
     /// gives the same).
     pub fn covers(&self, v: &View, h: T, x: T, level: Role) -> bool {
-        roles_from(&v.grants, h).get(&x).is_some_and(|&r| r >= level)
+        v.role_of(h, x).is_some_and(|r| r >= level)
     }
 
     /// Whether an open of `h` covers `x` in the stub class for giver `a` by view `v` (spec/sync-opens.md
