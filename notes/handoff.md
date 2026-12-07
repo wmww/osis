@@ -2,7 +2,7 @@
 > Summary: For the next coordinator: what is in flight, what waits on Tess. The route is notes/priorities.md; standing rules notes/agents/coordinator.md. Written by Davit.
 
 ## In flight
-- `davit-untested2`: untested-rules sweep of base, crdt, transport, store pager.
+- `davit-untested2-review`: review and gate of untested sweep 2 (two real bugs fixed: store page split over budget, AK grammar; decoder checks deleted: verify).
 - `davit-void-cause`: fix the regression from causes as names (a cause later judged void is dropped and waited for forever; issues/role-commit-let-go-needed.md). Fork piece 2 is otherwise complete and reviewed. The fork proposal (notes/forks-principle.md) is with Tess; pieces 3+ wait on her go.
 - `davit-silent-peer-review`: review and gate of the stall rule over what a peer owes (23401dd017).
 - `davit-move-kept`: move to kept unread logs, and Lost access drops secrets only after (issues/move-to-kept-logs-nothing.md).
