@@ -286,7 +286,7 @@ impl Engine {
             let claimants = self.claimants(thing);
             let asked: Vec<(Option<[u8; 32]>, [u8; 32])> = at.iter().chain(heard.iter()).copied().collect();
             let steps: Vec<[u8; 32]> = asked.iter().map(|x| x.1).collect();
-            for (i, ((sync, _), keys)) in asked.iter().zip(claimants.claim_keys(&s.tid, &steps)).enumerate() {
+            for (i, ((sync, _), keys)) in asked.iter().zip(claimants.claim_keys(&mut self.core.claim_keys, s, &steps)).enumerate() {
                 if i == at.len() {
                     c.heard_from = c.claim_keys.len();
                 }
@@ -306,7 +306,7 @@ impl Engine {
         let thing = self.unit_thing(s)?;
         let claimants = self.claimants(thing);
         let steps: Vec<[u8; 32]> = head.step_keys().copied().collect();
-        Ok(claimants.claim_keys(&s.tid, &steps).into_iter().flatten().map(|(_, x)| x).collect())
+        Ok(claimants.claim_keys(&mut self.core.claim_keys, s, &steps).into_iter().flatten().map(|(_, x)| x).collect())
     }
 
     /// The holders whose claims this node tries on `s`'s thing `thing` (spec/sync-opens.md §4

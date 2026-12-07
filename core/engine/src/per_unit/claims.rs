@@ -245,7 +245,7 @@ impl Engine {
         let steps: Vec<[u8; 32]> = steps.into_iter().collect();
         let tried: Vec<(Option<&osis_crypto::RoleSecret>, [u8; 32])> = steps
             .iter()
-            .zip(claimants.claim_keys(&s.tid, &steps))
+            .zip(claimants.claim_keys(&mut self.core.claim_keys, s, &steps))
             .flat_map(|(sk, at)| {
                 let public = claimants.public || (claimants.public_at_head && head.contains(sk));
                 at.into_iter().filter(move |(k, _)| k.is_some() || public).map(|(k, x)| (k, x.verifying_key().to_bytes()))
@@ -271,5 +271,46 @@ impl Engine {
             }
         }
         Ok(None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use crate::local_peer::LocalPeer;
+    use crate::sync::Unit;
+    use crate::{Engine, Mutation};
+    use osis_base::Tid;
+
+    // spec/sync-store.md §3 Claim key: a unit's claim keys are derived once while it is asked of
+    // (those of its last two asks kept), per unit, and go when it stops being synced
+    // (`Engine::shredding`)
+    #[test]
+    fn claim_keys_kept_while_asked_and_go_with_the_unit() {
+        let mut lp = LocalPeer::new(1, 0, osis_base::Time(1_700_000_000_000)).unwrap();
+        let e = &mut lp.peers[0].engine;
+        let me = e.tid();
+        let mut m = Mutation::new();
+        let (t, u) = (e.new_thing(&mut m, me), e.new_thing(&mut m, me));
+        e.commit(m).unwrap().unwrap();
+        let step = |i: u8| osis_crypto::X25519Secret::from_secret(&osis_crypto::Secret32::from_bytes([i; 32])).public();
+        let derived = |e: &mut Engine, x: Tid, sks: &[[u8; 32]]| {
+            let c = e.claimants(Some(x));
+            let _ = osis_base::costs::take();
+            assert_eq!(c.claim_keys(&mut e.core.claim_keys, &Unit::thing(x), sks).len(), sks.len());
+            osis_base::costs::take().into_iter().filter(|c| c.0 == "claim: key").map(|c| c.2).sum::<u64>()
+        };
+        let h = e.claimants(Some(t)).keys.len() as u64;
+        assert!(h > 0);
+        let (a, b, d) = ([step(4), step(5)], [step(5), step(6)], [step(7)]);
+        assert_eq!(derived(e, t, &a), 2 * h);
+        assert_eq!(derived(e, t, &b), h, "a step key asked before is kept");
+        assert_eq!(derived(e, u, &a), 2 * h, "per unit");
+        assert_eq!(derived(e, t, &d), h);
+        assert_eq!(derived(e, t, &b), 0, "the ask before is kept");
+        assert_eq!(derived(e, t, &a), h, "an older one is not");
+        e.shredding(&Unit::thing(t), &[]).unwrap();
+        assert_eq!(e.core.claim_keys.units(), 1, "a unit synced no more keeps none");
+        assert_eq!(derived(e, t, &a), 2 * h);
     }
 }

@@ -326,7 +326,7 @@ impl Ground for Live<'_, '_> {
     }
     fn shred(&mut self, s: &Unit) -> Result<()> {
         let alone = self.cx.store.alone_under(s)?;
-        self.cx.engine.shredding(&alone)?;
+        self.cx.engine.shredding(s, &alone)?;
         self.cx.store.shred(s)
     }
     fn pass_seq(&mut self) -> u64 {

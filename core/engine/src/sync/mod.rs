@@ -44,7 +44,7 @@ use crate::{Engine, Ingested};
 use osis_base::{Ak, BlobId, CommitId, Tid, Time};
 use osis_crypto::{Secret32, SigningSecret, WRAP_LEN};
 use osis_blob::{Address, Head};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 /// An entry's wrap, or a random filler (spec/sync-store.md §5).
@@ -581,20 +581,53 @@ pub(crate) struct Claimants {
 impl Claimants {
     /// The claim keys at each of `step_keys` of `s` (spec/sync-store.md §3 Claim key), per step
     /// key: each holder's with its role secret (none where its DH is non-contributory; derived
-    /// once while asked, `RoleSecret::claim_keys`), then the public's (`None`) where it is one.
-    pub(crate) fn claim_keys(&self, s: &Tid, step_keys: &[[u8; 32]]) -> Vec<Vec<(Option<&osis_crypto::RoleSecret>, SigningSecret)>> {
-        let held: Vec<Vec<Option<SigningSecret>>> = self.keys.iter().map(|k| k.claim_keys(s, step_keys)).collect();
-        step_keys
+    /// once while asked, `ClaimKeys`), then the public's (`None`) where it is one.
+    pub(crate) fn claim_keys(&self, kept: &mut ClaimKeys, s: &Unit, step_keys: &[[u8; 32]]) -> Vec<Vec<(Option<&osis_crypto::RoleSecret>, SigningSecret)>> {
+        let holders: Vec<[u8; 32]> = self.keys.iter().map(|k| k.kem().x25519().public()).collect();
+        let mut asked = kept.0.remove(s).unwrap_or_default();
+        let mut now = HashMap::with_capacity(holders.len() * step_keys.len());
+        let keys = step_keys
             .iter()
-            .enumerate()
-            .map(|(i, sk)| {
-                let mut at: Vec<_> = self.keys.iter().zip(&held).filter_map(|(k, ks)| Some((Some(k), ks.get(i)?.clone()?))).collect();
+            .map(|sk| {
+                let mut at = Vec::new();
+                for (k, h) in self.keys.iter().zip(&holders) {
+                    let x = match asked.now.remove(&(*h, *sk)).or_else(|| asked.before.remove(&(*h, *sk))).or_else(|| now.get(&(*h, *sk)).cloned()) {
+                        Some(x) => x,
+                        None => osis_crypto::claim_key(k.kem().x25519(), sk, &s.tid, sk).ok(),
+                    };
+                    now.insert((*h, *sk), x.clone());
+                    at.extend(x.map(|x| (Some(k), x)));
+                }
                 if self.public || self.public_at_head {
-                    at.push((None, osis_crypto::public_claim_key(s, sk)));
+                    at.push((None, osis_crypto::public_claim_key(&s.tid, sk)));
                 }
                 at
             })
-            .collect()
+            .collect();
+        kept.0.insert(*s, Asked { before: asked.now, now });
+        keys
+    }
+}
+
+/// The claim keys derived per unit synced (`Claimants::claim_keys`): those of a unit's last two
+/// asks, by holder (its X25519 key) and step key, so a unit asked again at keys it was asked at
+/// derives none. Bounded by live state: what a unit is asked of now, while it is synced (its
+/// keys go when it stops, `Engine::shredding`). In memory only.
+#[derive(Clone, Default)]
+pub(crate) struct ClaimKeys(HashMap<Unit, Asked>);
+
+/// One unit's claim keys: of its last ask, and of the ask before.
+#[derive(Clone, Default)]
+struct Asked {
+    now: HashMap<([u8; 32], [u8; 32]), Option<SigningSecret>>,
+    before: HashMap<([u8; 32], [u8; 32]), Option<SigningSecret>>,
+}
+
+impl ClaimKeys {
+    /// Units keeping claim keys (tests).
+    #[cfg(test)]
+    pub(crate) fn units(&self) -> usize {
+        self.0.len()
     }
 }
 

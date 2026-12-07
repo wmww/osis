@@ -1100,6 +1100,8 @@ pub struct Core {
     /// now (spec/sync-store.md §6 Head: each answerer's word on its own head): step keys claims
     /// are computed at and found by beside this node's own. In memory only.
     pub(crate) heard: memo::Stamped<Tid, Arc<Vec<osis_blob::WireHead>>>,
+    /// Claim keys derived for the units of the sync set (`ClaimKeys`). In memory only.
+    pub(crate) claim_keys: crate::sync::ClaimKeys,
     /// Entries per claim page this node writes (spec/wire.md §5 Claim pages): `CLAIM_PAGE`, a
     /// smaller power of two in tests (`Engine::set_claim_page`).
     pub(crate) claim_page: usize,
@@ -1903,6 +1905,8 @@ impl Core {
             links: _,
             // heard heads: a Head answer's word, kept whatever is undone
             heard: _,
+            // derived from secrets alone: true whatever is undone
+            claim_keys: _,
             claim_page: _,
             caught_up: _,
             unit_of: _,
@@ -2249,6 +2253,7 @@ impl Core {
             junk_boxes: None,
             link_keys: Default::default(),
             heard: Default::default(),
+            claim_keys: Default::default(),
             claim_page: osis_blob::CLAIM_PAGE,
             held_link_keys: Default::default(),
             followed_links: Default::default(),

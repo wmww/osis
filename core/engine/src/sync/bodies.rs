@@ -745,8 +745,9 @@ impl Engine {
     /// held nor pending (forgotten with lost access, its entries parked for the access to return)
     /// is its entries'. A shared blob of a held commit stays the commit's, and openings under S's
     /// thing go with the thing (`per_unit::opened::forget_thing`). Before the shred, so a crash
-    /// between does both again.
-    pub fn shredding(&mut self, blobs: &[BlobId]) -> Result<()> {
+    /// between does both again. S's claim keys go too (`ClaimKeys`).
+    pub fn shredding(&mut self, s: &Unit, blobs: &[BlobId]) -> Result<()> {
+        self.core.claim_keys.0.remove(s);
         let ix = &self.core.ix;
         let gone: Vec<BlobId> = blobs.iter().filter(|b| ix.blob_parts.get(b).is_some_and(|x| x.copy || !(ix.commits.contains_key(&x.commit) || ix.pending.contains_key(&x.commit)))).copied().collect();
         if gone.is_empty() {
