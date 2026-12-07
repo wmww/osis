@@ -2,7 +2,7 @@
 > Summary: For the next coordinator: what is in flight, what waits on Tess. The route is notes/priorities.md; standing rules notes/agents/coordinator.md. Written by Davit.
 
 ## In flight
-- `davit-forks-audit`: audit of the filter design on branch `Binnacle-filter-design` → notes/forks-audit.md.
+- `davit-known`: main's known failures, by cause (fork causes skipped).
 - `davit-forks-principle`: fork design from first principles → notes/forks-principle.md.
 - `davit-spec-tools`: spec rewrite piece 0 (citation remap tool, test-name tails stripped).
 - `davit-testopt`: gate and default suite cheaper (fork tests left alone).
