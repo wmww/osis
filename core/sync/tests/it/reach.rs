@@ -116,8 +116,10 @@ fn world(deep: bool) -> (World, Tid, Tid) {
 /// Alice and Eve only Carol, K nobody); X removes K's account from A; then K, unaware, writes T
 /// through A, past the writer's rules (the engine refuses its own write through a group:
 /// issues/write-through-group-refused.md), and gives it to Carol's store alone. Eve reads T and
-/// holds the removal; she does not write T, so she logs the removal's copy under T unstamped,
-/// Carol's store takes it, and Alice, who meets only Carol, drops K's write.
+/// holds the removal; she does not write T, so she logs the removal's copy under T's thing unit
+/// unstamped. Carol, keeping T unread, holds that unit as a stub and pulls it by the stream
+/// (spec/sync-judgement.md §4 Between readers: no Deposit item goes there), logs it unstamped
+/// too, and Alice, who meets only Carol, drops K's write.
 fn thief(deep: bool) {
     let (mut w, a, t) = world(deep);
     let keep = [(X, EVE), (ALICE, CAROL), (EVE, CAROL)];
@@ -138,6 +140,9 @@ fn thief(deep: bool) {
     });
     w.rejoin(K, CAROL);
     w.run();
+    let blobs = w.engine(CAROL).commit_blobs(&removal).unwrap();
+    let logged = blobs.iter().filter_map(|b| w.store(CAROL).entry(&osis_blob::Unit::thing(t), b).unwrap()).any(|e| e.own && e.stamp.is_none());
+    assert!(logged, "deep {deep}: Carol logs the removal under T unstamped");
     for i in [EVE, ALICE] {
         assert!(w.engine(i).header(&removal).is_some(), "deep {deep}: node {i} holds the removal");
         assert_eq!(read(&mut w, i, t), Some(Value::Str("hi".into())), "deep {deep}: node {i} drops K's write");
@@ -156,7 +161,7 @@ fn a_reader_holding_a_removal_of_a_holder_logs_it_in_the_unit() {
 // lowerings): the hop removed, K's grant on A, is on the write's path but A is not on T's roster:
 // the removal reaches T as evidence of K's write and as the lowering O's new keyset carries.
 #[test]
-#[ignore = "issue: issues/keeper-drops-carried-lowering.md"]
+#[ignore = "issue: issues/carried-lowering-dropped-at-pass-end.md"]
 fn a_reader_holding_a_removal_on_the_path_logs_it_in_the_unit() {
     thief(true);
 }
