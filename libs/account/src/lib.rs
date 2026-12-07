@@ -5,7 +5,7 @@
 //! through it: the person's home. It holds its profile (what its contacts read about the person;
 //! not public unless the app grants the public read on it). Contacts are made by links
 //! (`Realm::contact_link`, `Realm::add_contact`): one redemption gives each side the other's keys,
-//! so each may grant the other roles (notes/key-holding.md). "Me", for a person, is the account
+//! so each may grant the other roles (notes/keys-holders.md). "Me", for a person, is the account
 //! (`Account::thing`); a node itself is its node thing (`Osis::node`).
 //!
 //! Pairing a new node is transport-agnostic: the app carries three texts between the nodes (a QR

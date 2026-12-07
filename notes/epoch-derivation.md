@@ -1,10 +1,10 @@
 # Epoch-level derivation
 > Summary: Why epochs derive from the mint admin's and the two role states, derived and boxed (spec/crypto.md §4 Derived epochs), with the TLA models.
 
-D a thing minted with admin M (an actor: its epochs random, with KEM keys), r a role. A holder of D holds it **through M** by the record grant, else **outside M**. The engine: `rotation::role_boxed` (the role state, off the role history), `ActorEpochs::settle_boxed` (a boxed role's view: frozen epochs judged as random, other derived epochs not current), `rotation::cut_into` (a derived role rotates only random, where a grant makes it boxed or a cut; `rotation_due` asks none), `flows::grants::freezing` and `box_write` (the freezing grant); tests `rotation::tests_derived`.
+D a thing minted with admin M (an actor: its epochs random, with KEM keys), r a role. A holder of D holds it **through M** by the record grant, else **outside M**. The engine: `rotation::role_boxed` (the role state), `ActorEpochs::settle_boxed` (a boxed role's view), `flows::grants::freezing` (the freezing grant); tests `rotation::tests_derived`.
 
 ## Verdict
-Derivation buys one thing: a removal from M rotates no thing that only M holds. A thing shared outside M gains nothing from it once M rotates, so derivation stops at M's edge, per role, and M is never special (Tess: any observable difference between M and another admin is a bug). Each rule below fails a model without it (Models).
+Derivation buys one thing: a removal from M rotates no thing that only M holds. A thing shared outside M gains nothing from it once M rotates, so derivation stops at M's edge, per role, and M is never special (any observable difference between M and another admin is a bug). Each rule below fails a model without it (Models).
 
 ## Conditions
 1. **A derived role is due no rotation.** Every holder holds it through M, so a departure from it is M's own (M's rotation moves its epochs) or makes it boxed (a grant outside M, the record grant lowered, a box or a rotation). It rotates only random (as it is made boxed, or a cut). So one derived epoch per epoch of M, `kdf` of M's secret and the tid alone; a rotation supersedes every derived epoch, frozen ones included. (The derive model's design, with holders outside M while derived, needed derived rotations at departures from D, each under a fresh salt: derive `E_int`, `E_nobump`.)
@@ -29,25 +29,4 @@ What it costs: an unshared thing nothing; the first share of r a frozen keyset a
 - **Checking a frozen secret outside M.** Only a node holding the epoch of M a frozen keyset names can tell a frozen secret from the derivation, so a hostile reader with may-grant can freeze a secret of its choosing. That harms only its own grantee, as a reader boxing junk to its grantee on a random thing does: the nodes through M derive the frozen epoch whatever the keyset and boxes say (below).
 
 ## Models
-- `core/test/tla/derive` (README there): one role, holders outside M while derived, derived rotations under fresh salts, the record grant lowered, forks of M, re-boxes (the rejected design).
-- `core/test/tla/depjoint` (README there): read and write, store heads; h, a writer outside M, writes content; write derived until granted outside M.
-- `core/test/tla/depcarry` (README there): carriage and claims; x, outside M, writes content and grants h by may-grant (h told the locator only).
-- `core/test/tla/freeze` (README there): the freezing grant against a random thing, without a writer acting.
-- `core/test/tla/rotboxed` (README there): what makes the role boxed when a grant is void but its boxes and cut stand.
-
-| model, cfg | what | result |
-|---|---|---|
-| depjoint `E_f1`, depcarry `E_f1` | re-box design: the writer outside M writes under the derived epoch its boxes name, knowing y left M | fails `NoLeak` / `NoServe` |
-| depjoint `J_m`, depcarry `C_f1` | the two states: it rotates random first | pass |
-| depjoint `E_f1stale`, depcarry `E_f1stale` | a frozen epoch not stale by M's keyset outside M | fails `NoLeak` / `NoServe` |
-| depcarry `E_mixed` | m follows M's epochs for a boxed role | fails `Conv` |
-| depjoint `E_recon`, `E_reconstale` | a write grant boxing the derived write epoch; a boxed write role rotating derived | fails `NoMLeak`, `NoStale` |
-| depcarry `E_f2`, `E_f2box` | the derived step secret (`kdf("thing step", M's, tid)`): x grants h, h never gets a claim | fails `Conv` |
-| depcarry `C_f2`, `C_f2box` | one step formula | pass |
-| freeze `C_der`, `C_rnd` | the freezing grant against a random thing: sync-only, concurrent and junk freezes, M closing | pass |
-| freeze `E_key`, `E_junkkey`, `E_first`, `E_record` | step key in the frozen keyset; first freeze by key order; frozen ends with the record grant | fail |
-| freeze `E_box`, `E_refreeze` | the frozen epoch through M is what the box to M carries; a grant boxes an unkeyed derivation without its keyset | fail |
-| rotboxed `S_box` | a grant void by its granter's concurrent lowering: boxed by its box or cut, the grantee rotated out | pass |
-| rotboxed `E_grant`, `E_rot` | boxed by grants alone; by grants and rotations | fail |
-
-Not modelled: freezing read apart from sync (freeze models sync; depjoint and depcarry hold read boxed from genesis), admin epochs, floors, several rotators through M. Stickiness has no failing control (depjoint passes without it): it is what lets every node read the state from the history it holds.
+`core/test/tla/` `derive` (the rejected design: holders outside M while derived, derived rotations under fresh salts), `depjoint` (read and write, store heads), `depcarry` (carriage and claims, may-grant), `freeze` (the freezing grant), `rotboxed` (what makes a role boxed when a grant is void); each README lists its configs. The two states and one step formula pass; each condition above fails a named config when dropped. Not modelled: freezing read apart from sync, admin epochs, floors, several rotators through M. Stickiness has no failing control: it is what lets every node read the state from the history it holds.

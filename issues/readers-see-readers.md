@@ -20,7 +20,7 @@ An admin turns on hide-readers for a thing (an admin-only role-class aspect). Af
 6. **Stubs and certificate copies** of the thing elsewhere are cut to the public tier, plus the path of the unit's own holder.
 
 ## What changes elsewhere
-spec/crypto.md §4 (Roles secrets, Boxes, Names, Box records), spec/sync-store.md §3 (step key, claims), spec/permissions.md §4 (Public key record, Copies, Stub), spec/data-model.md §9 (the setting), notes/key-holding.md (Carriage, What readers see). Promise 2 holds as worded ("sees a holder"), but only writers re-seal hidden holders. issues/forks.md is unaffected: its contested lowerings are on hops of write paths, so public tier.
+spec/crypto.md §4 (Roles secrets, Boxes, Names, Box records), spec/sync-store.md §3 (step key, claims), spec/permissions.md §4 (Public key record, Copies, Stub), spec/data-model.md §9 (the setting), notes/keys-holders.md (Carriage, What readers see). Promise 2 holds as worded ("sees a holder"), but only writers re-seal hidden holders. issues/forks.md is unaffected: its contested lowerings are on hops of write paths, so public tier.
 
 ## Cost
 - A second role section in role commits that write hidden grants, plus padding: up to twice the box bytes of a rotation (about 1.1 KB per padded box).
@@ -28,7 +28,7 @@ spec/crypto.md §4 (Roles secrets, Boxes, Names, Box records), spec/sync-store.m
 - A grant made by a reader with `may_grant`: the reader can't write the claim, so the grantee finds its box once a writer re-seals it.
 
 ## What it gives up
-- **Readers serving readers.** Readers no longer re-seal each other, carry each other's key changes (notes/key-holding.md, When keys are current) or grant each other through the thing. A removal from a hidden holder reaches only as far as that holder's own nodes or a writer carry it. A hidden reader left out while no writer syncs stays out.
+- **Readers serving readers.** Readers no longer re-seal each other, carry each other's key changes (notes/keys-holders.md, When keys are current) or grant each other through the thing. A removal from a hidden holder reaches only as far as that holder's own nodes or a writer carry it. A hidden reader left out while no writer syncs stays out.
 - **Finding peers.** Readers find writers, stores and peers they already know. They no longer find each other by roster.
 - Strict hiding (readers never sync each other): would need opens and proofs that don't show the role. Dropped, as Tess allowed.
 

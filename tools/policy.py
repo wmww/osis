@@ -523,7 +523,7 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
     # a holder is a holder (notes/terms.md, Actor): an actor is a thing with the actor aspect
     "holder actor": r"(?i)\bholder[ _-]?actors?\b",
     "actor grant": r"(?i)\bactor[ _-]grants?\b",
-    # keys through holding (notes/key-holding.md) and steps under the tid (spec/sync-store.md §2)
+    # keys through holding (notes/keys-holders.md) and steps under the tid (spec/sync-store.md §2)
     "contact card": r"(?i)\bcontact[ _-]?cards?\b",
     "externally grantable": r"(?i)\bexternally[ _-]grantable\b",
     "grant signal": r"(?i)\bgrant[ _-]signals?\b|\bgrant@~0\b",

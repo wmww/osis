@@ -2,7 +2,7 @@
 //! opening, history boxes, derived secrets, the covers rule, holders (sealing, staleness, key
 //! access), the things a removal reaches, wrap epoch
 //! choice, unit epochs (spec/crypto.md §3–§5; spec/permissions.md §3).
-//! Layer 3 (notes/architecture.md). Notes: notes/keys-impl.md.
+//! Layer 3 (notes/architecture.md). Notes: notes/keys.md.
 #![forbid(unsafe_code)]
 
 pub mod aspects;

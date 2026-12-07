@@ -29,14 +29,14 @@ Each spec term is defined once, where its rule lives; spec/overview.md, Glossary
 ## App words
 Words of the apps and libraries, not of core or the spec:
 - **Account**: the identity nodes act as and others share with: an ordinary thing its nodes hold roles on, set up by a library (notes/accounts.md); core has no concept of it. A node's **node thing** is among its members.
-- **Profile**: an account's face (a name, a picture): an ordinary thing the account administers, not public unless an app grants the public read on it. Reading it makes one a **contact** of the account (notes/key-holding.md).
+- **Profile**: an account's face (a name, a picture): an ordinary thing the account administers, not public unless an app grants the public read on it. Reading it makes one a **contact** of the account (notes/keys-holders.md).
 - **Realm**: a place where users keep and share a body of things, by convention minted with it as mint admin. **Tag**: a collection pointing at things by strong references, administering nothing. **Home**: the user's realm, one per account. The lines between them are conventions apps follow (notes/realms.md).
 
 ## API words
 The `osis` API's names for the concepts (notes/api-design.md: one word per concept):
 - A thing holding a role is a **holder**; the API names it as a thing: `Holder::thing`, `HolderKind::Thing` (any thing but a link's thing, a key or the public), `LinkId::thing`.
 - A link's **thing** K: the thing a link's joiners hold through, an actor.
-- **Keys** (`Osis::keys`, `Keys`): a thing's public keys, which a grant to it needs; `Osis::grant` to a thing whose keys the node lacks is `Error::UnknownKeys` (notes/key-holding.md). Never "keys of its own".
+- **Keys** (`Osis::keys`, `Keys`): a thing's public keys, which a grant to it needs; `Osis::grant` to a thing whose keys the node lacks is `Error::UnknownKeys` (notes/keys-holders.md). Never "keys of its own".
 - A **client's thing** (`Client::thing`): the thing `add_client` mints, which the node acts as for the client in a **client session**; a **main session** (the node's unix socket) acts as **the node itself**.
 - `act_as`, "the thing a handle acts as": a thing its writes' paths go through; the docs say "thing".
 

@@ -24,7 +24,7 @@
 (* Check: g grants only where the newest keyset of M it holds carries a KEM *)
 (* key (it may not rotate M). StaleView: g starts holding M's keys one      *)
 (* keyset behind, x already removed (no reader of the thing g learned them  *)
-(* from holds M's newer keys yet (notes/key-holding.md, When keys are       *)
+(* from holds M's newer keys yet (notes/keys-holders.md, When keys are       *)
 (* current).                                                                *)
 (* Invariants: NoLeak (content g seals once it holds a keyset made knowing  *)
 (* x's removal is never sealed to a keyset x holds); NoLeakAll (no content  *)

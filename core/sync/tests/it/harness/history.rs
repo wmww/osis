@@ -756,7 +756,7 @@ pub fn world_of(seed: u64, accounts: usize, nodes: usize) -> World {
     )
 }
 
-/// Every account becomes every other's contact (notes/key-holding.md): of each pair of accounts,
+/// Every account becomes every other's contact (notes/keys-holders.md): of each pair of accounts,
 /// the later one's first node (by node order) makes a read link to its profile and the earlier
 /// one's redeems it, so each holds the other's keys (the joiner reads the profile, the sharer
 /// administers the link's thing the joiner holds). Only the joiner reads the other's `dial.0`, so

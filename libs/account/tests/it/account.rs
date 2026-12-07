@@ -88,7 +88,7 @@ fn pairing_and_removing_a_node() {
     assert_eq!(a.remove_node(db, b.node(), SetRoleOpts::default()).unwrap(), [], "no node of the account: nothing to do");
 }
 
-// notes/key-holding.md, spec/permissions.md §2, spec/links.md §2 Redeem: Bob redeems Alice's contact link: he reads
+// notes/keys-holders.md, spec/permissions.md §2, spec/links.md §2 Redeem: Bob redeems Alice's contact link: he reads
 // her profile and records it, and its realm is her account. One redemption gives keys both ways:
 // each grants the other a thing, and the grantee, told of it (a locator), reads it. The link was
 // single use: it is listed no more.
@@ -119,7 +119,7 @@ fn a_contact_link_lets_both_grant_each_other() {
     assert!(aa.realm().contact_links(&alice).unwrap().is_empty(), "single use");
 }
 
-// notes/key-holding.md (grant-time staleness): Bob removes Alice as a contact: he leaves the
+// notes/keys-holders.md (grant-time staleness): Bob removes Alice as a contact: he leaves the
 // link's thing and the profile, so he reads nothing Alice holds a role on, and a grant to her
 // fails `UnknownKeys` though he still holds keys of hers.
 #[test]

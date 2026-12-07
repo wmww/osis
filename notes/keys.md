@@ -1,9 +1,9 @@
 # Keys: epochs, boxes and rotation
-> Summary: Why the key machinery (spec/crypto.md §3-§4) is shaped as it is: a box per (holder, role, epoch), lazy rotation, the three promises, re-seals, lockouts, rejected relaxations. Map of the key notes.
+> Summary: Why the key machinery (spec/crypto.md §3-§4) is shaped as it is: a box per (holder, role, epoch), lazy rotation, the three promises, re-seals, lockouts, rejected relaxations; how osis-keys holds epochs. Map of the key notes.
 
 Principle: **rotating needs only the role to rotate**, never a prior secret; every other key rule is one of the three promises below.
 
-Other key notes: how a node learns the keys it seals to: notes/key-holding.md; history boxes, establishment, coverage, withdraws: notes/keys-establishment.md; sealing to holders (depth 0, key cycles): notes/keys-holders.md; grants without history: notes/history-less-grant.md; the osis-keys crate: notes/keys-impl.md; timed ends: notes/timed-ends.md; primitives and costs: notes/crypto.md. Models: core/test/tla/rotation/README.md.
+Other key notes: holders (how a node learns the keys it seals to, depth 0, key cycles): notes/keys-holders.md; history boxes, establishment, coverage, withdraws: notes/keys-establishment.md; derived epochs: notes/epoch-derivation.md; grants without history: notes/history-less-grant.md; the engine's side: notes/engine-roles.md; timed ends: notes/timed-ends.md; primitives and costs: notes/crypto.md. Models: core/test/tla/rotation/README.md.
 
 ## Structure
 - **A KEM key per role, one box per (holder, role, epoch)**: effective role is the minimum along the chain, so a box sealed to A's write key must open only for A's writers. With A holding admin on T and readers of its own, one KEM key per thing would hand A's readers T's admin secret. A box per holder carrying all its roles, sealed at its top role, would lock out its lower-role holders; and a rotation of one role touches that role's boxes only. Cheaper variants (one ML-KEM key per thing plus an X25519 key per role; roles sharing a key while their holders coincide): rejected, notes/chat.md Costs.
@@ -55,3 +55,11 @@ A writer W that rotates A boxing only itself (or junk to the others) leaves ever
 
 ## What forces the key machinery
 No single requirement but a product: lazy rotation (removal never re-encrypts) × holders that have holders of their own (share through one thing, nest rosters, roles in a cycle) × no trusted peer. Lazy rotation means the node that must exclude a party is not the one that removed it, so knowledge of the removal travels with the keys (names, establishment); nested holders mean the removal may be inside a holder the node cannot read (hence depth 0); no trusted peer means that knowledge must be verifiable from what travels, in any order, with any subset withheld. "No coordinator" and "works offline" force forks; "readers never rotate" and bounded malicious writers force per-role epochs and lockouts; keeping a copy after removal forces the lost-access ways (notes/engine-lost-access.md).
+
+## In osis-keys
+- **Epoch state is a function of the held commits**, recomputed on read (`RoleEpochs::establish`, the engine's `Core::epochs`): nothing about an epoch is stored that a verdict flip could leave behind. Only a link key's first epochs are stored. Derived epochs follow the mint admin's establishment on read (stored at ingest, they froze it and reopen differed from rebuild).
+- **History keys are opened whole**: names and history-listed supersessions are what the live entries say, so an entry stripped with its invalid delta names nothing, alike at every node.
+- **A rotation commit** is told from a grant or re-seal by its `keys.0` write: only history boxes at epochs whose keyset the commit sets count (counting a re-seal's re-written history boxes was TLC R9). Epochs never depend on whether `keys.0` or `secrets.0` joined first.
+- **Reading-only secrets** (known only from pending commits) read and open but are never encrypted under. Each costs a trial decrypt per wrap (wraps name no epoch), so they are capped per author, per role and for things known only through them; authors whose `created.0` the node lacks share one budget, so throwaway identities gain nothing. An insider can fill that pool, delaying an unknown granter's grant until it applies. What the caps keep is what reading every pending commit's boxes in commit-ID order gives; a refusal is read again as room frees.
+- **Derived epochs** map each held mint-admin epoch to the thing's epoch at the same n (capped at 2^62 − 1), so derived epochs order as the mint admin's.
+- Differentials: osis-keys `names::names_establish_by_the_held_set`; osis-engine `rotation::tests_property`.

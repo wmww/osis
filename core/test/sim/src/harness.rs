@@ -242,7 +242,7 @@ impl Sim {
             let made = osis_engine::local_peer::make_account(&mut peer.engine).map_err(|e| s.fail(format!("node {i} account: {e}")))?;
             s.nodes.push(Node { peer, account: made.thing, profile: made.profile, faults, clock, up: true, told: Vec::new() });
         }
-        // each pair of accounts is a contact pair (notes/key-holding.md): the first makes a
+        // each pair of accounts is a contact pair (notes/keys-holders.md): the first makes a
         // single-use read link to its profile, a node of the second follows it until the link's
         // thing is here, then redeems it for its account (a join, spec/links.md §2 Redeem): each
         // then holds the other's keys

@@ -54,7 +54,7 @@ spec/sync-set.md §2 Own things. Oracle: held-model `closure` (`hc::closure`: th
 
 ## Learning a grant
 - **By syncing the target**: a grant is the target's own data.
-- **Before the target syncs, by being told**: a locator, by hand or written into a thing the grantee reads (notes/key-holding.md); optional, a grant nobody is told of is a valid state.
+- **Before the target syncs, by being told**: a locator, by hand or written into a thing the grantee reads (notes/keys-holders.md); optional, a grant nobody is told of is a valid state.
 - **Openers**: a holder that can open more (`flows::take_up_opener`, `reopen_from`) opens the boxes keyed to it and, in turn, to what they give; boxes the node's roles kept out are taken where the roles now give them (`flows::retake`).
 - **S's thing** (`Engine::unit_thing`): a unit has one thing, its own. Per-S rules read it as `read_thing`/`opening_thing` (opening, credentials, bodies joined by `join_body`, lists, records), `body_thing` (sealing, logging, promotion); rules reading its keys at its head use `read_head` (an established head, `UnitHead::established`).
 
