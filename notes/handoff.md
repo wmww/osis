@@ -5,7 +5,7 @@
 Winding down at Tess's request: running jobs finish and get their reviews; nothing new starts until she checks in.
 
 ## In flight (each gets its reviewer when it lands)
-- `davit-stub-claim`: a role given later through a held holder never opens a stub: fixed, under review.
+- `davit-stub-claim-review`: review and gate of 88500acbfe (a stub followed for Head and claims; re-ask Head on holder change; forget place when class rises from stub).
 - `davit-reader-boxing-build`: reader boxing and the Stranded relay as modelled (23bbee6f0f; the two limits on reader boxes are rule shape, decided by Davit).
 - `davit-snapshot-3`: snapshot reads piece 3 (persistent index state on imbl; journals and undo log deleted; memory per commit measured). Delete remote branch `davit-snapshot-reads` once it lands.
 - `davit-conv-rows-review`: review and gate of convergence piece 2's streams half (1bd0a91cfc), and whether issues/caught-up-source-lacks-blob.md is its regression.
