@@ -5,7 +5,7 @@
 - `davit-conv-units-review`: review and gate of convergence piece 1 (b38621ae08). Pieces 4 (incarnation) and 5 (routes) are independent of Tess's purge answer and go next; piece 2 waits on it.
 - `davit-forks-fable` (Fable, design only, Tess-approved): resolve the second review of notes/forks-principle.md (store under a fork R1/R2, Stale R3, grant meaning across sides R4), model, build plan.
 - `davit-testopt3`: rotation and departure properties cheaper (they set the gate's properties-stage wall time).
-- `davit-cleanup-review`: review and gate of the claim-key cache fix and memo dead-code removal.
+- `davit-conv-routes`: convergence piece 5 (routes: any write ending a holder's grant served to it; closes issues/ended-holder-untold.md).
 
 ## Pending
 - `wt` 0.7.0 (reasonable-rust-builds, wmww/agent-skills c8a46db) has the five fixes; installed at user scope, but sessions started before it (and their agents) still run 0.6.1 from PATH. `.claude/wt-mark` already exits early in core/test/fuzz (needed by 0.7.0). Once every running session uses 0.7.0 (a fresh coordinator session), drop: in tools/claim the key-change wipe in fuzz_target() (the cargo-fuzz release-profile removal may stay), the bisect reset, the "release still pruning, retry" hint, and holder()'s re-marking except for the worker-to-reviewer handoff of a still-claimed tree; in .claude/wt-mark the build-key shortcut (target/.wt-mark-key, touch -a: wt does it since 0.6.1); in notes/build.md (Worktrees, Release) the advice to wait for `wt list` to show a tree free.
