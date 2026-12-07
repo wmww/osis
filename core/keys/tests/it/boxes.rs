@@ -539,3 +539,96 @@ fn opens_derive_each_held_key_pair_once() {
     assert_eq!(counted("kem: decapsulate", &c), 3 * sealed.len() as u64);
     assert_eq!(counted("kem: keygen", &c), keysets.len() as u64);
 }
+
+// spec/keys.md §4 Boxes, §7 History: `needs` names what opens each entry, as `open_boxes` and
+// `open_histories` read it, over random boxes of every form: every need held (checked) opens
+// the box; any one missing, or held only for reading, opens nothing; a history box opens with
+// the thing's secret of its epoch, for reading too. Fails when `needs` misses a secret an entry
+// opens by: a pending commit awaiting the wrong secrets is never read again.
+#[test]
+fn needs_names_what_opens_each_entry() {
+    use osis_crypto::RngCore;
+    let (a, h) = (tid(1), tid(7));
+    let mut g = rng(11);
+    let mut forms = BTreeSet::new();
+    for case in 0..12u64 {
+        // the holder's epochs of each role rotated: 1 to 3, random; one box form per case
+        let top = ROLES[1 + (g.next_u64() % 3) as usize];
+        let (mut he, mut keys) = (ThingEpochs::default(), HolderKeys::default());
+        let form = case % 4;
+        for (ri, role) in roles_up_to(top).into_iter().enumerate() {
+            let n = if form == 2 { 2 + (g.next_u64() % 2) as usize } else { 1 + (g.next_u64() % 3) as usize };
+            let mut mine = Vec::new();
+            for i in 0..n {
+                let e = osis_crypto::Epoch::new(1 + i as u64, [(case * 32 + ri as u64 * 4 + i as u64) as u8; 32]).unwrap();
+                let s = osis_crypto::RoleSecret::new(Secret32::from_bytes([g.next_u64() as u8; 32]));
+                he.role_mut(role).set_secret(e, s.clone());
+                mine.push((e, s));
+            }
+            match form {
+                1 => {
+                    keys.keysets.insert(role, vec![(mine[0].0, mine[0].1.kem().public().clone())]);
+                }
+                2 => {
+                    keys.keysets.insert(role, mine.iter().map(|(e, s)| (*e, s.kem().public().clone())).collect());
+                }
+                _ => {
+                    keys.own.insert(role, (mine[n - 1].0, mine[n - 1].1.secret().clone()));
+                }
+            }
+        }
+        let rcpt = match form {
+            0 => Recipient::public(top, 0),
+            _ => Recipient { holder: h, role: top, keys, floor: 0 },
+        };
+        let rot = rotate(&a, &roles_up_to(top), &ThingEpochs::default(), &Secrets::default(), &[rcpt], &osis_keys::Names::default(), &mut g).unwrap();
+        let mut s = Secrets::default();
+        rot.secrets.apply(&mut s);
+        let needs = osis_keys::needs(&a, &s);
+        for (k, b) in &s.boxes {
+            forms.insert(match b {
+                SecretBox::Open(_) => 0,
+                SecretBox::Sealed(_) => 1,
+                SecretBox::Joint(_) => 2,
+                SecretBox::Symmetric(_) => 3,
+            });
+            let holder = k.holder.0;
+            // a rotation boxes each holder once per role
+            let want: Vec<_> = needs.iter().filter(|x| !x.history && x.holder == holder && x.role == k.role).collect();
+            let one = |held: &ThingEpochs| {
+                let only = Secrets { boxes: [(k.clone(), b.clone())].into(), history: Default::default() };
+                !open_boxes(&a, &only, &Opener { holder, epochs: held }).0.is_empty()
+            };
+            // exactly the needed secrets, checked
+            let mut held = ThingEpochs::default();
+            for x in &want {
+                held.role_mut(x.role).set_secret(x.epoch, he.role(x.role).secret(&x.epoch).unwrap().clone());
+            }
+            assert!(one(&held), "case {case}: {k:?} opens with what `needs` names");
+            if holder.is_public() {
+                assert!(want.is_empty(), "the public's boxes need nothing");
+                continue;
+            }
+            assert!(!want.is_empty(), "case {case}: a holder's box needs a secret");
+            for x in &want {
+                let mut less = held.clone();
+                *less.role_mut(x.role) = osis_keys::RoleEpochs::default();
+                for y in want.iter().filter(|y| *y != x) {
+                    less.role_mut(y.role).set_secret(y.epoch, he.role(y.role).secret(&y.epoch).unwrap().clone());
+                }
+                assert!(!one(&less), "case {case}: {k:?} opens without {x:?}");
+                less.role_mut(x.role).set_reading_secret(x.epoch, he.role(x.role).secret(&x.epoch).unwrap().secret().clone(), from(9));
+                assert!(!one(&less), "case {case}: {k:?} opens with {x:?} held for reading only");
+            }
+        }
+        // history boxes: each needs the thing's own secret of its epoch, reading-only enough
+        for hk in s.history.keys() {
+            let e = osis_keys::aspects::from_schema(&hk.epoch).unwrap();
+            assert!(needs.contains(&osis_keys::Need { holder: a, role: hk.role, epoch: e, history: true }), "case {case}: {hk:?}");
+            // `open_histories` opens it under that secret held for reading (`reading_secret`)
+            let secret = rot.role(hk.role).unwrap().secret.clone();
+            assert!(osis_crypto::open_history(secret.secret(), &a, hk.role, &e, &s.history[hk]).is_ok(), "case {case}: {hk:?}");
+        }
+    }
+    assert_eq!(forms.len(), 4, "every box form drawn");
+}

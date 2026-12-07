@@ -360,11 +360,12 @@ fn derived_below(core: &crate::engine::Core, m: &Tid) -> Vec<Tid> {
     out
 }
 
-/// Whether `t` holds boxes: a `secrets.0` of its own, or boxes keyed to it. A thing holding none
-/// opens nothing with its secrets beyond what derives from them.
+/// Whether `t` holds boxes: a `secrets.0` of its own, boxes keyed to it, or a pending commit
+/// awaiting a secret of it (`Indexes::pend_awaits`). A thing holding none opens nothing with its
+/// secrets beyond what derives from them.
 pub(crate) fn holds_boxes(core: &crate::engine::Core, t: &Tid) -> bool {
     let secrets = osis_base::Ak::new("secrets.0").ok().is_some_and(|k| core.ix.aspect_things.contains(&k, t));
-    secrets || core.ix.boxes_to.get(t).is_some_and(|b| !b.is_empty())
+    secrets || core.ix.boxes_to.get(t).is_some_and(|b| !b.is_empty()) || core.ix.pend_awaits.get(t).is_some_and(|a| !a.is_empty())
 }
 
 impl crate::engine::Core {

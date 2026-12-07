@@ -3811,6 +3811,18 @@ impl Engine {
                 assert!(d.is_none(), "{at} (want: this node's live index, got: its store loaded afresh), the {}", d.unwrap_or_default());
                 assert_eq!(fresh.perm_digest(false), self.core.perm_digest(false), "{at}: role timelines");
             }
+            // the secrets each pending commit awaits, kept as its reads go (`apply::keys::reread_pending`),
+            // are what reading every pending commit afresh finds not held: none held is missed
+            for (c, live) in self.core.ix.pend_awaited.iter() {
+                if fresh.ix.pending.contains_key(c) {
+                    assert_eq!(Some(live), fresh.ix.pend_awaited.get(c), "{at}: the secrets pending {c:?} awaits");
+                }
+            }
+            for (c, got) in fresh.ix.pend_awaited.iter() {
+                if self.core.ix.pending.contains_key(c) {
+                    assert_eq!(self.core.ix.pend_awaited.get(c), Some(got), "{at}: the secrets pending {c:?} awaits");
+                }
+            }
             if !rebuild {
                 // Interim (issues/perm-eval-cost.md): an open reads every header to
                 // give the walk its delta facts (`validity::reading`), until the walk's store is

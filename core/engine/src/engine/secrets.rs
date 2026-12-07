@@ -186,7 +186,7 @@ impl Core {
 
     /// Notes in `learned_due` the epochs whose secret `thing`'s record comes to hold as `new`:
     /// for reading, or checked. O(`new`'s epochs), as the compare that found it changed.
-    fn note_learned(&mut self, thing: &Tid, new: &ThingEpochs) {
+    pub(crate) fn note_learned(&mut self, thing: &Tid, new: &ThingEpochs) {
         let before = self.ix.secrets.get(thing);
         let mut learned = Vec::new();
         for r in ROLES {

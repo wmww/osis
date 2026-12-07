@@ -1012,16 +1012,23 @@ pub(crate) fn note_awaits(core: &mut Core, id: &CommitId, mut awaits: Vec<osis_k
     if core.ix.pend_awaited.get(id).map(|v| v.as_slice()) == Some(awaits.as_slice()) {
         return;
     }
-    for n in core.ix.pend_awaited.get(id).cloned().unwrap_or_default().iter() {
+    let was = core.ix.pend_awaited.get(id).cloned().unwrap_or_default();
+    for n in was.iter() {
         core.ix.pend_awaits.remove(&n.holder, &(*n, *id));
     }
     for n in &awaits {
         core.ix.pend_awaits.insert(n.holder, (*n, *id));
     }
+    // a holder awaited holds boxes: listed down its record chain, so its derived epochs moving
+    // read again what awaits them (`flows::derived_below`)
+    let holders: std::collections::BTreeSet<Tid> = was.iter().chain(&awaits).map(|n| n.holder).collect();
     match awaits.is_empty() {
         true => core.ix.pend_awaited.remove(id),
         false => core.ix.pend_awaited.insert(*id, std::sync::Arc::new(awaits)),
     };
+    for h in holders {
+        core.note_boxes(h);
+    }
 }
 
 /// After `opener` learned secrets (`flows::reopen_from`), the pending commits awaiting one now
@@ -1618,6 +1625,44 @@ fn refused_boxes_read_when_a_grant_applies() {
         assert_eq!(candidates(&lp, &t), 0, "L is not held");
         lp.peers[1].engine.hold_link_key(seed, k).unwrap();
         assert_eq!(candidates(&lp, &t), 1, "the box to L opens for reading");
+        lp.peers[1].engine.check_index();
+    }
+
+    // spec/keys.md §3 (Derived epochs), §12 (Seal), §9 (Reading-only secrets): a pending
+    // commit's symmetric box to `x` at a derived epoch (x minted with admin `u`), come while no
+    // secret of `u` is held, opens for reading once `u`'s secrets come: `x`'s view moved, though
+    // no record of `x` learned anything and `x` holds no box of its own. Fails when only things
+    // holding applied boxes are read again as their mint admin learns.
+    #[test]
+    fn a_pending_box_at_a_derived_epoch_opens_once_its_base_is_held() {
+        let (mut lp, t) = grantee_world(3);
+        let (me, b) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid());
+        let u = lp.peers[0].engine.new_actor(me).unwrap();
+        let mut m = Mutation::new();
+        let x = lp.peers[0].engine.new_thing(&mut m, u);
+        m.set(x, &osis_base::Ak::new("x:a.0").unwrap(), &Value::Int(2)).unwrap();
+        lp.peers[0].commit(m).unwrap();
+        lp.hold(u);
+        lp.hold(x);
+        lp.sync(0, 1).unwrap();
+        assert!(lp.peers[1].engine.core.created(&x).is_some(), "the grantee holds x's record");
+        let xe = lp.peers[0].engine.core.epochs(&x).unwrap();
+        let mut held = ThingEpochs::default();
+        held.read.set_established(Epoch::new(1, [0; 32]).unwrap(), osis_keys::Provenance::Fixed);
+        let keys = osis_keys::HolderKeys::default().with_own(&xe);
+        let rcpt = osis_keys::Recipient { holder: x, role: Role::Read, keys, floor: 0 };
+        let rot = osis_keys::rotate(&t, &[Role::Read].into(), &held, &ct::Secrets::default(), &[rcpt], &osis_keys::Names::default(), &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
+        assert!(rot.secrets.boxes.values().all(|b| matches!(b, ct::SecretBox::Symmetric(_))), "a symmetric box at x's derived epoch");
+        let v = ct::Secrets { boxes: rot.secrets.boxes, history: rot.secrets.history.into_iter().collect() }.to_value();
+        let rec = lp.peers[0].engine.get_typed(&t, &ct::CREATED).unwrap().unwrap();
+        let bytes = forge_role_commit(&mut lp, 2, t, &rec, &v);
+        assert!(matches!(lp.peers[1].receive(&bytes, Vec::new()).unwrap(), crate::Ingested::Pending(..)));
+        assert_eq!(candidates(&lp, &t), 0, "no secret of u is held");
+        let grant = ct::Grant { role: Role::Read, until: None, may_grant: false, retain: false, floor: None };
+        lp.peers[0].engine.grant(&u, &b, &grant).unwrap();
+        lp.sync(0, 1).unwrap();
+        assert!(lp.peers[1].engine.core.epochs(&x).is_some_and(|e| e.read.held().next().is_some()), "x's derived epochs held");
+        assert_eq!(candidates(&lp, &t), 1, "the box to x opens for reading");
         lp.peers[1].engine.check_index();
     }
 

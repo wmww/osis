@@ -576,11 +576,17 @@ pub(crate) fn record(tx: &mut Tx<'_>, a: Tid, rot: &Rotation) -> Result<()> {
     tx.core.touch();
     // derived epochs from its mint admin's, with what an invalid rotation gave it for reading
     let base = tx.core.epochs(&a).map(Arc::unwrap_or_clone).or_else(|| tx.core.ix.secrets.get(&a).cloned()).unwrap_or_default();
-    tx.core.ix.secrets.insert(a, base.into_record());
-    let e = tx.core.ix.secrets.entry_or_default(a);
-    rot.record(e);
+    let mut e = base.into_record();
+    rot.record(&mut e);
+    // what the record gains (derived epochs it keeps, the new ones) opens pending commits
+    // awaiting it (`apply::keys::reread_pending`)
+    tx.core.note_learned(&a, &e);
+    tx.core.ix.secrets.insert(a, e);
     // the history boxes the new secrets open (spec/keys.md §7 History), as a rebuild reads them
     crate::apply::observe_state(tx, &a, &flows::ak("secrets.0")?)?;
+    if tx.core.learned_due.contains_key(&a) {
+        flows::reopen_from(tx, a)?;
+    }
     Ok(())
 }
 
