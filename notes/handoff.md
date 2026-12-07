@@ -5,7 +5,7 @@
 - `davit-conv-units`: convergence build piece 1 (units by thing). Design ready: notes/convergence-design.md Build order; its three questions to Tess (purge finality, replacer purge, per-entry rows) asked; pieces 2+ start after.
 - `davit-forks-adversary2`: second adversarial review of the revised fork proposal (three outside rules). If it finds problems, Tess allows a Fable agent for the design fixes (design only).
 - `davit-testopt3`: rotation and departure properties cheaper (they set the gate's properties-stage wall time).
-- `davit-cleanup`: claim-key cache bounded by live state (landed), then a code-volume cleanup outside forks and sync refetch.
+- `davit-cleanup-review`: review and gate of the claim-key cache fix and memo dead-code removal.
 
 ## Pending
 - `wt` 0.7.0 (reasonable-rust-builds, wmww/agent-skills c8a46db) has the five fixes; installed at user scope, but sessions started before it (and their agents) still run 0.6.1 from PATH. `.claude/wt-mark` already exits early in core/test/fuzz (needed by 0.7.0). Once every running session uses 0.7.0 (a fresh coordinator session), drop: in tools/claim the key-change wipe in fuzz_target() (the cargo-fuzz release-profile removal may stay), the bisect reset, the "release still pruning, retry" hint, and holder()'s re-marking except for the worker-to-reviewer handoff of a still-claimed tree; in .claude/wt-mark the build-key shortcut (target/.wt-mark-key, touch -a: wt does it since 0.6.1); in notes/build.md (Worktrees, Release) the advice to wait for `wt list` to show a tree free.
