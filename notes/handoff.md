@@ -13,7 +13,7 @@
 - `davit-testopt4`: gate and suite costs re-measured after this session's new tests; drift brought back.
 - Local branch `davit-move-kept-wip` (unlanded): Lost access waiting for the move-to-kept log; useful only once Tess answers who logs the move (issues/move-to-kept-logs-nothing.md). Delete if the answer makes it moot.
 
-- `davit-spec-sync`: spec rewrite piece 7 (sync files; sync-hostile folded away; permissions §4 placed; convergence 2-3 clauses moved unrewritten).
+- `davit-spec-sync-review`: old-against-new review of spec piece 7 (sync files; sync-hostile folded).
 
 - `davit-removal-reach`: removals reaching readers served only by far stores (issues/removed-key-writes-show-far.md; the reader's deposit on sight, as a general rule if one exists).
 
