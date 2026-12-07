@@ -93,7 +93,7 @@ CONSTANTS ActSeq,     \* thing names; initial epoch i is ActSeq[i]'s
                       \* epoch at first (learns it fairly); a dependent thing
                       \* it holds no own epoch of it writes under
                       \* the derived secret of the mint admin's newest epoch
-          Destroyable \* things that may be destroyed, once each (spec/commits.md \S 5
+          Destroyable \* things that may be destroyed, once each (spec/history.md \S 11
                       \* Destruction): nobody writes one after (no rotation, box,
                       \* removal, add or content), its epochs and re-seals are
                       \* learned by nobody new (its bodies are dropped), and
@@ -752,7 +752,7 @@ Write(x, a) ==
   /\ nw' = nw + 1
   /\ UNCHANGED <<kg, ep, rs, kn, krs, ha, done, evd, dst, pl, kpl>>
 
-\* t is destroyed (spec/commits.md \S 5): its removals travel with its dependents
+\* t is destroyed (spec/history.md \S 11): its removals travel with its dependents
 \* (frozen history: logged where each node learns them)
 Destroy(t) ==
   /\ t \in Destroyable /\ t \notin dst

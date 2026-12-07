@@ -7,7 +7,7 @@ bare `§N[.M]`: in a spec file, a section of that file; elsewhere, of the last f
 the same paragraph (a run of lines without a blank one; in Rust, a run of comment and attribute
 lines, as tools/spec_map.py reads a test's), else of the first spec file of a Rust file's `//!`
 header (as tools/spec_map.py reads them). A section of an outside standard or a note (`RFC 8949 §4.2`,
-a note's `§2`) is no citation.
+a note's `§2`, also wrapped to the next line) is no citation. TLA+ files (`.tla`, `.cfg`) write § as `\\S `.
 
 Lookup: rows for the exact (file, §) first; else the nearest enclosing section's rows, when it moves
 whole (one row), take its subsections along (`§4.2` under `§4 -> §7` becomes `§7.2`); a split section
@@ -104,8 +104,8 @@ TABLE = [
 # doc_refs_test.py cites a planted spec file
 SKIP = ("README.md", "CLAUDE.md", "AGENTS.md", "vision/", "docs/", "tools/spec_remap.py", "tools/spec_remap_test.py", "tools/doc_refs_test.py")
 NUM = r"\d+(?:\.\d+)*"
-# a spec path right before a section, or a section alone
-TOKEN = re.compile(rf"(?:(spec/[\w-]+\.md)[ \t]+)?§ ?({NUM})")
+# a spec path right before a section, or a section alone; TLA+ writes § as `\S`
+TOKEN = re.compile(rf"(?:(spec/[\w-]+\.md)[ \t]+)?(§ ?|\\S )({NUM})")
 # a spec path ending a line, its § on the next
 TAIL = re.compile(r"(spec/[\w-]+\.md)[ \t]*$")
 # what joins sections of one file in a list (`§1, §2`, `§1 and §2`, `§1-§4`), and a section of an
@@ -115,7 +115,7 @@ JOIN, OUTSIDE = spec_map.JOIN, spec_map.OUTSIDE
 RANGE = re.compile(rf"[-–]({NUM})\b")
 PAREN = re.compile(r"\s*\(([^()]*)\)")
 # a wrapped line's lead: comment markers and indentation
-LEAD = re.compile(r"^\s*(?://[/!]?|#+|\*|-)?\s*")
+LEAD = re.compile(r"^\s*(?://[/!]?|#+|\\?\*|-)?\s*")
 SPACES, MARKUP = re.compile(r"\s+"), re.compile(r"[`*_§]")
 
 
@@ -187,7 +187,7 @@ def sections(rev="HEAD"):
 def remap(path, text, rows, known=None):
     """(new text, [(line, citation, why)] not placed). `known` (sections()): a citation of a section
     it lacks is not placed."""
-    rust = path.endswith(".rs")
+    rust, tla = path.endswith(".rs"), path.endswith((".tla", ".cfg"))
     dflt = default_file(path, text)
     own = path.startswith("spec/")
     out, missed = [], []
@@ -199,15 +199,20 @@ def remap(path, text, rows, known=None):
             cur_old = cur_new = dflt
         # a path ending the line before names the § starting this one (a wrapped citation)
         tail = TAIL.search(lines[n - 2]) if n > 1 and out and line.strip() else None
+        # an outside standard or note ending the line before owns a § starting this one
+        outside = n > 1 and bool(OUTSIDE.search(lines[n - 2]))
         # the last section read on this line: (its end, old file, new file); files None outside the spec
         prev = None
         pieces, at = [], 0
         for m in TOKEN.finditer(line):
-            named, sec = m.group(1), m.group(2)
-            if OUTSIDE.search(line, 0, m.start()):
+            named, mark, sec = m.group(1), m.group(2), m.group(3)
+            if mark.startswith("\\") and not tla:
+                continue
+            lead = m.start() == LEAD.match(line).end()
+            if OUTSIDE.search(line, 0, m.start()) or (outside and lead):
                 prev = (m.end(), None, None, False)
                 continue
-            wrap = tail.group(1) if tail and not named and m.start() == LEAD.match(line).end() else None
+            wrap = tail.group(1) if tail and not named and lead else None
             if prev and JOIN.fullmatch(line, prev[0], m.start()):
                 base_old, base_new = prev[1], prev[2]
             elif own:
@@ -235,7 +240,8 @@ def remap(path, text, rows, known=None):
             if wrap and new[0] != wrap:
                 out[-1] = TAIL.sub(lambda t: t.group(0).replace(wrap, new[0]), out[-1])
             if new != (old, sec) or not (named or wrap or new[0] == base_new):
-                cite = f"{new[0]} §{new[1]}" if named or (new[0] != base_new and not wrap) else f"§{new[1]}"
+                mark = "\\S " if mark.startswith("\\") else "§"
+                cite = f"{new[0]} {mark}{new[1]}" if named or (new[0] != base_new and not wrap) else f"{mark}{new[1]}"
                 pieces += [line[at:m.start()], cite]
                 at = m.end()
             prev = (m.end(), old, new[0], new != (old, sec))

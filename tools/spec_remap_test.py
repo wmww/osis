@@ -61,6 +61,11 @@ check("wrapped path", "core/x.rs", "//! spec/z.md §1\n\n/// as (spec/a.md\n/// 
 check("wrapped path kept", "notes/n.md", "as spec/a.md\n§1 and §4", "as spec/a.md\n§1 and spec/b.md §2")
 check("wrapped split anchor", "notes/n.md", "as spec/a.md\n§5 (a long anchor,\nmore of it,\nFloors at last)",
       "as spec/c.md\n§4 (a long anchor,\nmore of it,\nFloors at last)")
+check("wrapped note path", "core/x.rs", "//! spec/a.md §1\n\n/// as spec/a.md §1 and notes/x.md\n/// §4 Cutoff",
+      "//! spec/a.md §1\n\n/// as spec/a.md §1 and notes/x.md\n/// §4 Cutoff")
+check("tla section", "core/t/M.tla", "\\* as spec/a.md \\S 4.2 and \\S 4\n\\* (spec/a.md\n\\* \\S 5 Floors)",
+      "\\* as spec/b.md \\S 2.2 and \\S 2\n\\* (spec/c.md\n\\* \\S 4 Floors)")
+check("tla mark only in tla", "tools/x.py", "# spec/a.md \\S 4", "# spec/a.md \\S 4")
 check("attribute keeps the paragraph", "core/x.rs", "//! spec/z.md §1\n// spec/a.md §1\n#[test]\n// §4\nfn t() {}",
       "//! spec/z.md §1\n// spec/a.md §1\n#[test]\n// spec/b.md §2\nfn t() {}")
 check("range far end not placed", "notes/n.md", "spec/a.md §4.1-4.2 and spec/a.md §1-2", "spec/a.md §4.1-4.2 and spec/a.md §1-2", ["spec/a.md §4.1"])
