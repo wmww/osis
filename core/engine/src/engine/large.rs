@@ -424,7 +424,7 @@ pub(crate) fn links_in(v: &Value, out: &mut Vec<Link>) {
     }
 }
 
-/// The references the large value link `l` of `tid` holds (spec/data-model.md §6, §8 What
+/// The references the large value link `l` of `tid` holds (spec/data-model.md §8 What
 /// counts): those at any depth of its content (`Value::each_reference_or_link`), a link inside
 /// it read likewise, each distinct one once however often it is named. `Err` names a blob of its
 /// trees not held: none count until it is. A link that cannot be read otherwise reads as absent,

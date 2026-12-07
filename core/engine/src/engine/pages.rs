@@ -2305,7 +2305,7 @@ mod tests {
         }
     }
 
-    // spec/crdt.md §5.5 (add v; remove v), spec/data-model.md §6 (equality of a large value is equality of its keyed content hash), spec/commits.md §5 (every local index entry derived from it):
+    // spec/crdt.md §5.5 (add v; remove v), spec/data-model.md §6 (two large values are equal iff their keyed content hashes are), spec/commits.md §5 (every local index entry derived from it):
     // a paged set's value index finds a value's elements, a link by its hash alone; the rows of
     // a removed value go with the bodies holding it.
     #[test]
@@ -2352,7 +2352,7 @@ mod tests {
         assert_eq!(op_paths(&[PathOp { path: vec![PathSeg::Key(st)], op: Op::Put(Value::Int(2)) }], &mut |v| Ok(v.clone())).unwrap(), None);
     }
 
-    // spec/crdt.md §5.5 (add v; remove v), spec/data-model.md §6 (equality of a large value is equality of its keyed content hash): ops by value over the pages a paged set's index finds write what they write
+    // spec/crdt.md §5.5 (add v; remove v), spec/data-model.md §6 (two large values are equal iff their keyed content hashes are): ops by value over the pages a paged set's index finds write what they write
     // over the whole state, for floats, links (alone and nested), enums, empty values, with a
     // concurrent writer's elements joined in.
     #[test]

@@ -316,7 +316,7 @@ fn a_store_reads_through_a_holder_its_role_entries_name() {
     assert_eq!(reads(&mut w, 1, &t0), Some(Value::Str("t0".into())));
 }
 
-// spec/data-model.md §9 (References in core aspects: a creation record's admin, a weak),
+// spec/data-model.md §9 (every thing a core aspect's value names is named by a weak: a creation record's admin),
 // spec/sync-set.md §2 (Stubs: a weak to a thing the unit holds sync or above on, the public's role
 // by its grant counting as every party's): node 0 makes X, granting the public sync, and U minted
 // with X as admin; it tells node 1's account read on U, which node 1 holds. U's record weaks X:

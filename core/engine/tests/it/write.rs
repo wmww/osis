@@ -544,7 +544,7 @@ fn op_at(p: &mut Peer, t: osis_base::Tid, a: &Ak, path: Vec<PathSeg>, op: Op) ->
     p.commit(m).unwrap().is_some()
 }
 
-// spec/crdt.md §5.5 (add v; remove v): add of a live value writes nothing; remove resets its elements, §5.6 (writes into a key): remove and put by key, spec/data-model.md §6 (set element or map key whose canonical encoding exceeds `CHUNK_THRESHOLD`; equality of a large value is equality of its keyed content hash): by value over 128 KiB, in small
+// spec/crdt.md §5.5 (add v; remove v): add of a live value writes nothing; remove resets its elements, §5.6 (writes into a key): remove and put by key, spec/data-model.md §6 (set element or map key whose canonical encoding exceeds `CHUNK_THRESHOLD`; two large values are equal iff their keyed content hashes are): by value over 128 KiB, in small
 // and paged states, in the session that wrote it and in new ones.
 #[test]
 fn large_values_by_value() {

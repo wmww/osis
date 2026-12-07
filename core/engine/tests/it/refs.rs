@@ -74,8 +74,7 @@ fn equal_set_values_count_once() {
     assert_eq!(got, vec![want("t:refs.0", RefKind::Strong, 1)], "the weak removed");
 }
 
-// spec/data-model.md §6 (A reference inside a chunked set element or map key counts as any
-// other), §8 What counts (any value size): seen once the node holds its chunks; a set element holding a strong to
+// spec/data-model.md §8 (What counts: chunked values once their chunks are held): a set element holding a strong to
 // X, just at `CHUNK_THRESHOLD` (inline) and just over it (chunked), counts alike: X is a backlink
 // target and in the node closure at its writer; a reader given the commit without its chunks sees
 // the chunked one's reference once they arrive, and then holds X and reads it. Removing the
