@@ -1304,7 +1304,7 @@ fn a_thing_let_go_is_no_timed_loss_before_its_release() {
 /// `a_reader_away_judges_its_removal_past_a_later_rotation`'s world after both rotations, all
 /// at node 1, with T3 (Bob's, granting K read, which node 2 wrote on before, so node 2's chain goes
 /// under T3's unit as a certificate copy too): the world, T0, T3, the secrets of T0 Alice held before her removal,
-/// and the bodies of node 2's chain on Bob's account (its grants naming node 2), of either cut.
+/// and the bodies of node 2's chain on Bob's account (its grants naming node 2), of either excerpt.
 fn removed_past_a_later_rotation() -> (World, Tid, Tid, Vec<osis_crypto::Secret32>, Vec<osis_engine::sync::BodyId>) {
     let mut w = siblings();
     let t0 = make(&mut w, 1, None, "v1");
@@ -1362,7 +1362,7 @@ fn a_chain_sealed_after_a_later_rotation_opens_at_the_holder_it_removed() {
 }
 
 // spec/crypto.md §4 (Who wraps under what), spec/sync-judgement.md §1 (Certificate blobs: one blob
-// wrapped under each unit needing the same cut): as above, node 1 passes node 2's chain copy
+// wrapped under each unit needing the same excerpt): as above, node 1 passes node 2's chain copy
 // held under T3's unit on under T0's after both rotations; the wrap opens under an epoch Alice
 // held (fails with the rewrap under the epoch a commit giving the newest is wrapped under, or
 // under the newest).

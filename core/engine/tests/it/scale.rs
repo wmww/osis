@@ -2166,7 +2166,7 @@ fn evidence_per_unit() {
 /// minting), carry of A under their units (`Engine::certificates` at peer 0): per unit, the
 /// copies on A (A's public key record and its evidence on A: spec/permissions.md §4) and their
 /// bytes; over all units, the distinct (commit, parts) among them, each one blob however many
-/// units log it (spec/permissions.md §4 Copies: one blob per distinct cut), and its bytes. After
+/// units log it (spec/permissions.md §4 Copies: one blob per distinct excerpt), and its bytes. After
 /// the pairings (`account_nodes`), then after peer 0 removes the last node (A rotates; the role
 /// duty re-keys what boxed A).
 struct KeyRecord {
@@ -2230,10 +2230,10 @@ fn key_record_parts(n: usize, k: usize, removed: bool) -> (KeyRecord, Vec<(Strin
 }
 
 // spec/permissions.md §4 (Public key record), spec/permissions.md §4 (Copies: one blob per
-// distinct cut; current key commits), spec/validity.md §5.5 (Box records: a rotation's alone):
+// distinct excerpt; current key commits), spec/validity.md §5.5 (Box records: a rotation's alone):
 // what an account A of n and 10n nodes costs the things it holds a role on, after its pairings
 // and after a removal. A unit's copies of A do not grow with A's nodes beyond the bytes of A's
-// rotation (its records, one per box), and every unit carries the same cuts: the distinct blobs
+// rotation (its records, one per box), and every unit carries the same excerpts: the distinct blobs
 // stay those of one unit however many things A holds a role on.
 #[test]
 fn an_accounts_key_record_per_unit() {
@@ -2241,7 +2241,7 @@ fn an_accounts_key_record_per_unit() {
         let what = if removed { "after a removal" } else { "after the pairings" };
         let [one, ten] = [1, 10].map(|k| key_record(NODES[0], k, removed));
         println!("{what}: n nodes: unit {:?}, distinct over 1 unit {:?}, over 10 units {:?}", one.unit, one.blobs, ten.blobs);
-        assert_eq!(one.blobs, ten.blobs, "{what}: every unit carries the same cuts of A");
+        assert_eq!(one.blobs, ten.blobs, "{what}: every unit carries the same excerpts of A");
         let big = key_record(NODES[1], 1, removed);
         println!("{what}: 10n nodes: unit {:?}", big.unit);
         flat(&format!("{what}: copies of A per unit"), one.unit[0], big.unit[0]);

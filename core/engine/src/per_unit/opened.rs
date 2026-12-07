@@ -233,7 +233,7 @@ fn floored(ak: &str) -> bool {
 
 /// Records the epoch each content part and minting of `c`, this node's own new commit, was made
 /// under: the newest current read epoch of its thing, where its floor is above 0 (a part with no
-/// record has floor 0, so a node never cut writes nothing here).
+/// record has floor 0, so a node never granted without history writes nothing here).
 pub(crate) fn note_own(tx: &mut Tx<'_>, c: &osis_commit::CommitBlob) -> Result<()> {
     let id = c.id();
     for p in &c.parts {

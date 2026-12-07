@@ -1079,7 +1079,7 @@ impl LocalPeer {
     }
 
     /// Delivers to `to` the commits of `from`'s certificates for `t` (`Engine::certificates`),
-    /// each holding the parts they name (its cut, spec/permissions.md §4 Copies; a header alone
+    /// each holding the parts they name (its excerpt, spec/permissions.md §4 Copies; a header alone
     /// for a header the certificates name alone): what `t`'s unit carries beside its bodies
     /// but its record blobs and mintings. A test handing `to` a
     /// commit on `t` by hand sends this first: a pass end drops what nothing held needs, so a
@@ -1088,12 +1088,12 @@ impl LocalPeer {
     pub(crate) fn send_certificates(&mut self, from: usize, to: usize, t: &Tid) -> Result<()> {
         let Some(p) = self.peers.get_mut(from) else { return Ok(()) };
         let certs = p.engine.certificates(&crate::sync::Unit::thing(*t))?;
-        let mut cut: BTreeMap<CommitId, BTreeSet<usize>> = certs.commits.clone();
+        let mut excerpts: BTreeMap<CommitId, BTreeSet<usize>> = certs.commits.clone();
         for id in &certs.headers {
-            cut.entry(*id).or_default();
+            excerpts.entry(*id).or_default();
         }
         let mut pks = Vec::new();
-        for (id, parts) in &cut {
+        for (id, parts) in &excerpts {
             pks.extend(p.engine.package_of_parts(id, parts)?);
         }
         for pk in pks {

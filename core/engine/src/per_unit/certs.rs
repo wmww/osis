@@ -15,10 +15,10 @@ use std::sync::Arc;
 /// Parts of a commit, by part index.
 pub type Parts = BTreeSet<usize>;
 
-/// What a certificate copy's cut is for (spec/permissions.md §4 Copies): what S carries names
-/// the parts S's readers read there (`Engine::cut_parts`).
+/// What a certificate copy's excerpt is for (spec/permissions.md §4 Copies): what S carries names
+/// the parts S's readers read there (`Engine::excerpt_parts`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Cut {
+pub(crate) enum Excerpt {
     /// S's evidence.
     Evidence,
     /// Keys: a public key record, a carried cause, holder keys.
@@ -169,7 +169,7 @@ impl Engine {
         let mut out = Certs::default();
         let req: BTreeSet<(CommitId, Tid)> = ev.required(g).map(|r| r.keys().copied().collect()).unwrap_or_default();
         for (c, x) in &req {
-            self.add_cut(c, x, Cut::Evidence, &mut out);
+            self.add_excerpt(c, x, Excerpt::Evidence, &mut out);
         }
         // a key has no record: its grant's target's is the one read
         for (a, b) in ev.edges(g).into_iter().flatten() {
@@ -251,24 +251,24 @@ impl Engine {
         Ok(out)
     }
 
-    /// `cut`'s parts of commit `c` on thing `x` (spec/permissions.md §4 Copies: S's cut, each
+    /// `excerpt`'s parts of commit `c` on thing `x` (spec/permissions.md §4 Copies: S's excerpt, each
     /// part whole): evidence, its grant-class parts (an un-making among them; a destruction's request
     /// goes with its destroyed thing, `minting_evidence`) and, placing a listed key, its `keys.0`; keys,
     /// its `keys.0` and `actor.0`. Beside a `keys.0` part, the commit's grant-class parts on
     /// `x`: they carry the grant writes its rotation makes (a removal: a locator's redeemer
     /// learns the public's removal so).
     /// Invariant (security): nothing outside `x`, and no `secrets.0` part: a copy carries no box.
-    pub(crate) fn cut_parts(&mut self, c: &CommitId, x: &Tid, cut: Cut) -> Parts {
+    pub(crate) fn excerpt_parts(&mut self, c: &CommitId, x: &Tid, excerpt: Excerpt) -> Parts {
         let Some(h) = self.header(c) else { return Parts::new() };
         let grant = |ak: &str| crate::apply::validity::grant_ak(ak);
         let mut out = Parts::new();
         let mut keys = false;
         for (i, a) in h.aspects.iter().enumerate().filter(|(_, a)| a.tid == *x) {
             let ak = a.ak.as_str();
-            let take = match cut {
+            let take = match excerpt {
                 // its grant-class parts, closing parts among them (spec/permissions.md §1.5 Close)
-                Cut::Evidence => grant(ak) || crate::apply::validity::unmaking(&self.core, c, a),
-                Cut::Keys => KEY_AKS.contains(&ak),
+                Excerpt::Evidence => grant(ak) || crate::apply::validity::unmaking(&self.core, c, a),
+                Excerpt::Keys => KEY_AKS.contains(&ak),
             };
             if take {
                 keys |= ak == "keys.0";
@@ -281,23 +281,23 @@ impl Engine {
         out
     }
 
-    /// `cut`'s parts of `c` on `x` (`cut_parts`), with the records of `x` and of `c`'s signer,
+    /// `excerpt`'s parts of `c` on `x` (`excerpt_parts`), with the records of `x` and of `c`'s signer,
     /// added to `out`.
-    pub(crate) fn add_cut(&mut self, c: &CommitId, x: &Tid, cut: Cut, out: &mut Certs) {
+    pub(crate) fn add_excerpt(&mut self, c: &CommitId, x: &Tid, excerpt: Excerpt, out: &mut Certs) {
         let Some(h) = self.header(c) else { return };
-        out.add(*c, self.cut_parts(c, x, cut));
+        out.add(*c, self.excerpt_parts(c, x, excerpt));
         out.records.insert(*x);
         out.records.insert(h.signer);
     }
 
     /// The evidence `ev` closes `seeds` over (`Evidence::closure_of`, seeds not included), each
-    /// copy cut to evidence, added to `out`.
+    /// copy excerpted to evidence, added to `out`.
     pub(crate) fn add_closure(&mut self, ev: &Ev, seeds: &BTreeSet<(CommitId, Tid)>, out: &mut Certs) {
         if seeds.is_empty() {
             return;
         }
         for (c, x) in ev.closure_of(seeds).keys() {
-            self.add_cut(c, x, Cut::Evidence, out);
+            self.add_excerpt(c, x, Excerpt::Evidence, out);
         }
     }
 
@@ -315,7 +315,7 @@ impl Engine {
             out.records.insert(e);
             let frozen: BTreeSet<(CommitId, Tid)> = ["roles.0", "signers.0"].into_iter().filter_map(|k| osis_base::Ak::new(k).ok()).flat_map(|k| self.core.ix.by_aspect.get(&(e, k)).into_iter().flatten().map(|(_, c)| (*c, e)).collect::<Vec<_>>()).collect();
             for (c, x) in &frozen {
-                self.add_cut(c, x, Cut::Evidence, out);
+                self.add_excerpt(c, x, Excerpt::Evidence, out);
             }
             self.add_closure(ev, &frozen, out);
         }
@@ -427,13 +427,13 @@ impl Engine {
     }
 
     /// `t`'s public key record (spec/permissions.md §4): its record and current key commits
-    /// cut to keys, each a certificate copy with its evidence (a reader judges it) and the lowerings its keysets carry
+    /// excerpted to keys, each a certificate copy with its evidence (a reader judges it) and the lowerings its keysets carry
     /// (spec/permissions.md §4), added to `out`.
     fn public_key_record_into(&mut self, ev: &Ev, t: &Tid, out: &mut Certs) {
         out.records.insert(*t);
         let mut seeds = BTreeSet::new();
         for c in self.current_keys(t).unwrap_or_default() {
-            out.add(c, self.cut_parts(&c, t, Cut::Keys));
+            out.add(c, self.excerpt_parts(&c, t, Excerpt::Keys));
             self.carried_lowerings(ev, t, &c, out);
             seeds.insert((c, *t));
         }
@@ -459,9 +459,9 @@ impl Engine {
             let aks: &[&str] = if causes.contains(d) { &["roles.0", "keys.0"] } else { &["roles.0"] };
             let things: BTreeSet<Tid> = h.aspects.iter().filter(|a| aks.contains(&a.ak.as_str())).map(|a| a.tid).collect();
             for x in &things {
-                let mut parts = self.cut_parts(d, x, Cut::Evidence);
+                let mut parts = self.excerpt_parts(d, x, Excerpt::Evidence);
                 if causes.contains(d) {
-                    parts.extend(self.cut_parts(d, x, Cut::Keys));
+                    parts.extend(self.excerpt_parts(d, x, Excerpt::Keys));
                 }
                 out.add(*d, parts);
             }
@@ -483,17 +483,17 @@ impl Engine {
     pub fn part_body(&mut self, c: &CommitId, parts: &Parts) -> Result<Option<Body>> {
         let id = *c;
         let Some(blob) = self.read(|tx| tx.get_commit(&id))? else { return Ok(None) };
-        let cut = osis_commit::rewrite(&blob, |ai| !parts.contains(&ai));
-        if cut.parts.is_empty() {
+        let excerpt = osis_commit::rewrite(&blob, |ai| !parts.contains(&ai));
+        if excerpt.parts.is_empty() {
             return Ok(None);
         }
-        let resolved = self.resolved_header(&cut);
+        let resolved = self.resolved_header(&excerpt);
         Ok(Some(Body {
             commit: id,
-            parts: cut.parts.iter().map(|p| p.ai).collect(),
+            parts: excerpt.parts.iter().map(|p| p.ai).collect(),
             expires: osis_commit::blob_expiry(&resolved),
-            blind: cut.header.blind,
-            plaintext: cut.encode(),
+            blind: excerpt.header.blind,
+            plaintext: excerpt.encode(),
             order: super::fetch_order(&resolved),
             to_unit: false,
         }))
@@ -637,7 +637,7 @@ mod tests {
     // held-model copy_cut `hand(true)` (spec/permissions.md §4 Copies: keys and the evidence of
     // their parts): peer 1, granted admin on A by peer 0, rotates A to keyset k. T, minted with
     // admin A, made an actor, is granted write to peer 2, which reads nothing of A and holds
-    // only T's bodies and T's certificates (each copy cut). Peer 2 rotates T and boxes A at k, as
+    // only T's bodies and T's certificates (each copy excerpted). Peer 2 rotates T and boxes A at k, as
     // a node holding every copy whole does: A's keys copy is judged by peer 1's grant, its
     // evidence. Fails with no evidence closed over the keys copies (the rotation unjudgeable: A
     // boxed at the older keyset).

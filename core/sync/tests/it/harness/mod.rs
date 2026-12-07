@@ -1454,7 +1454,7 @@ impl World {
                         }
                         let blobs = self.body_blobs(i, &s, &c);
                         // needed: j opens the wrap of an entry of it at i (one under an epoch j
-                        // never held, say before a cut, is not j's to read)
+                        // never held, say before a grant without history, is not j's to read)
                         let opens = blobs.iter().any(|b| self.store(i).entry(&s, b).unwrap().is_some_and(|e| osis_blob::unwrap_any(secrets.iter(), b, &e.wrap).is_some()));
                         if !opens || (capped && blobs.iter().any(|b| self.store(j).tombstone(&s, b).unwrap().is_some())) {
                             continue;

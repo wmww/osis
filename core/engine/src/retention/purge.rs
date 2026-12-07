@@ -759,13 +759,13 @@ fn may_bring_back(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<bool> {
 /// Notes in this transaction that this node, a writer of `(tid, ak)`, owes a re-snapshot, with
 /// the bodies it holds that the snapshot must cover (`held`, joined to any owed already): after a
 /// purge request dropped something there, the named bodies it had applied (spec/history.md §8
-/// Purge); after a cut, those written below the floor its newest epoch reads (spec/keys.md §17,
-/// State at a cut). Either way a node that never held those bodies reads as this one once it
+/// Purge); after a grant without history, those written below the floor its newest epoch reads
+/// (spec/keys.md §17, Granted without history). Either way a node that never held those bodies reads as this one once it
 /// holds the snapshot. Durable (`records::RESNAPSHOTS_OWED`), so a stop before
 /// `Engine::purge_resnapshots` writes it, or a snapshot that may come only later, keeps the duty;
 /// an ephemeral aspect's in memory, as its data. Nothing on an aspect never compacted, or where
 /// this node does not write. `due`: tried at the next `Engine::purge_resnapshots`; else only once
-/// something marks it due (a body arriving late below a cut waits for the end of a complete
+/// something marks it due (a body arriving late below a grant's floor waits for the end of a complete
 /// pass, `rotation::floors::owe_state`, when the node holds the snapshots that may cover it).
 pub(crate) fn owe_resnapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, held: BTreeSet<CommitId>, due: bool) -> Result<()> {
     if !super::snapshot::compacted(ak) || !writes_on(tx.core, tid) {

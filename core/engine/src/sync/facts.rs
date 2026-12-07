@@ -220,8 +220,8 @@ impl Engine {
     pub fn body_held_by(&self, meta: &super::BodyMeta, b: &BlobId) -> bool {
         let Some(row) = self.core.ix.blob_parts.get(b) else { return false };
         let gone = |ai: &usize| self.core.ix.commits.get(&row.commit).is_some_and(|m| super::bodies::strips(m, *ai));
-        // a certificate copy is its body only holding exactly S's cut (spec/permissions.md §4
-        // Copies): one blob per distinct cut
+        // a certificate copy is its body only holding exactly S's excerpt (spec/permissions.md §4
+        // Copies): one blob per distinct excerpt
         let exact = !meta.certificate || row.parts.iter().all(|ai| meta.parts.contains(ai));
         row.of_kind(meta.copy) && exact && meta.parts.iter().filter(|ai| !gone(ai)).all(|ai| row.parts.contains(ai))
     }

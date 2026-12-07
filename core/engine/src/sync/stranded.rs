@@ -174,8 +174,8 @@ impl Engine {
     }
 
     /// `holder`'s holder keys (spec/wire.md §9; a stranded report's): its current
-    /// key commits each cut to keys on it (spec/permissions.md §4 Copies), with their
-    /// evidence (cut to evidence), the lowerings their keysets carry (spec/keys.md §5 Carried
+    /// key commits each excerpted to keys on it (spec/permissions.md §4 Copies), with their
+    /// evidence (excerpted to evidence), the lowerings their keysets carry (spec/keys.md §5 Carried
     /// lowerings: a receiver holds those keysets only with them, and so the lowered party's later
     /// commits are invalid there) and its records.
     pub fn holder_keys(&mut self, holder: &Tid) -> Result<Certificates> {
@@ -187,7 +187,7 @@ impl Engine {
             if h.aspect_index(holder, "keys.0").is_none() {
                 continue;
             }
-            own.commits.entry(k).or_default().extend(self.cut_parts(&k, holder, crate::per_unit::Cut::Keys));
+            own.commits.entry(k).or_default().extend(self.excerpt_parts(&k, holder, crate::per_unit::Excerpt::Keys));
             evidence.records.insert(h.signer);
             self.add_closure(&ev, &BTreeSet::from([(k, *holder)]), &mut evidence);
             self.carried_lowerings(&ev, holder, &k, &mut evidence);

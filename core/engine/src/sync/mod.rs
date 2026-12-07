@@ -160,8 +160,8 @@ pub struct BodyId {
 }
 
 /// A certificate copy of a commit under a unit (spec/permissions.md §4 Copies): its thing,
-/// outside the sync unit, and its cut. `walk`: the parts a node keeping the unit's thing unread
-/// reads (`Certs::walk`), under the sync roles secret, in a thing unit alone; else S's cut where it
+/// outside the sync unit, and its excerpt. `walk`: the parts a node keeping the unit's thing unread
+/// reads (`Certs::walk`), under the sync roles secret, in a thing unit alone; else S's excerpt where it
 /// holds a part the walk does not read, under a read roles secret (spec/crypto.md §4 Who wraps
 /// under what).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

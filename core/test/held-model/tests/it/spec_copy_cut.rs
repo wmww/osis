@@ -1,6 +1,6 @@
-//! Certificate copies cut per unit (held_model::copy_cut; spec/permissions.md §4 Copies): a
-//! reader of S holding S's cut of each copy judges everything it reads or does exactly as with
-//! whole copies; each clause of the cut is needed (a control without it judges otherwise).
+//! Certificate copies excerpted per unit (held_model::copy_cut; spec/permissions.md §4 Copies): a
+//! reader of S holding S's excerpt of each copy judges everything it reads or does exactly as with
+//! whole copies; each clause of the excerpt is needed (a control without it judges otherwise).
 //! Findings: issues/account-evidence-per-unit.md.
 use held_model::copy_cut::*;
 
@@ -21,12 +21,12 @@ fn differs(a: &Seen, b: &Seen) -> Option<&'static str> {
     }
 }
 
-/// The seeds where `rule`'s cut reads otherwise than whole copies, with the field.
+/// The seeds where `rule`'s excerpt reads otherwise than whole copies, with the field.
 fn failures(rule: Rule) -> Vec<(u64, &'static str)> {
     (0..SEEDS)
         .filter_map(|s| {
             let w = world(s);
-            differs(&judge(&w, &w.whole()), &judge(&w, &w.cut(rule))).map(|f| (s, f))
+            differs(&judge(&w, &w.whole()), &judge(&w, &w.excerpt(rule))).map(|f| (s, f))
         })
         .collect()
 }
@@ -35,15 +35,15 @@ fn failures(rule: Rule) -> Vec<(u64, &'static str)> {
 fn a_cut_copy_judges_as_the_whole_copy() {
     let fails = failures(Rule::Spec);
     assert!(fails.is_empty(), "{} of {SEEDS} worlds read otherwise, first {:?}", fails.len(), fails.first());
-    // the cut leaves every box out, and what it keeps decides something
+    // the excerpt leaves every box out, and what it keeps decides something
     let (mut dropped, mut blocked) = (0, 0);
     for s in 0..SEEDS {
         let w = world(s);
-        let (wh, cu) = (w.whole(), w.cut(Rule::Spec));
+        let (wh, ex) = (w.whole(), w.excerpt(Rule::Spec));
         let outside = |h: &Held| h.iter().filter(|(c, ak)| *ak == Ak::Secrets && w.commits.iter().any(|x| x.id == *c && x.thing != T)).count();
-        assert_eq!(outside(&cu), 0, "seed {s}: a cut carries a secrets.0 part");
+        assert_eq!(outside(&ex), 0, "seed {s}: an excerpt carries a secrets.0 part");
         dropped += (outside(&wh) > 0) as u64;
-        blocked += !judge(&w, &cu).t_blocked.is_empty() as u64;
+        blocked += !judge(&w, &ex).t_blocked.is_empty() as u64;
     }
     assert!(dropped > 0 && blocked > 0, "dropped {dropped} blocked {blocked}");
 }
@@ -77,11 +77,11 @@ fn hand(admin_rotates: bool) -> World {
 #[test]
 fn the_hand_worlds_read_as_whole_copies() {
     for w in [hand(false), hand(true)] {
-        assert_eq!(judge(&w, &w.whole()), judge(&w, &w.cut(Rule::Spec)));
+        assert_eq!(judge(&w, &w.whole()), judge(&w, &w.excerpt(Rule::Spec)));
     }
     // node 2's rotation of A is a keyset R seals T to A at
     let w = hand(true);
-    assert!(judge(&w, &w.cut(Rule::Spec)).a_newest == Some(1));
+    assert!(judge(&w, &w.excerpt(Rule::Spec)).a_newest == Some(1));
 }
 
 /// Evidence closed over grant-class parts only: a `keys.0` part whose author's grant
@@ -89,7 +89,7 @@ fn the_hand_worlds_read_as_whole_copies() {
 #[test]
 fn a_keyset_without_its_evidence_reads_otherwise() {
     let w = hand(true);
-    assert_eq!(differs(&judge(&w, &w.whole()), &judge(&w, &w.cut(Rule::NoPartEvidence))), Some("a_newest"));
+    assert_eq!(differs(&judge(&w, &w.whole()), &judge(&w, &w.excerpt(Rule::NoPartEvidence))), Some("a_newest"));
     assert!(!failures(Rule::NoPartEvidence).is_empty(), "the control never reads otherwise at random");
 }
 

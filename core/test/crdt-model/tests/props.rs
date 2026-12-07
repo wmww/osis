@@ -1368,7 +1368,7 @@ fn map_dot_records_one_entry() {
 }
 
 /// How a writer cuts its state into snapshots for a holder granted without history (spec/crdt.md §8 Values,
-/// spec/keys.md §17 State at a cut): one lasting snapshot and one expiring snapshot per expiry T.
+/// spec/keys.md §17 Granted without history): one lasting snapshot and one expiring snapshot per expiry T.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Cut {
     /// Each from the writer's state as it reads now: the lasting one without the expiring writes, each expiring
@@ -1379,7 +1379,7 @@ enum Cut {
     AsItEnds,
 }
 
-/// A commit of a cut history: its delta, range, and expiry (`None`: lasting).
+/// A commit of the history before a grant without history: its delta, range, and expiry (`None`: lasting).
 struct Timed {
     delta: Frag,
     range: Range,
@@ -1396,7 +1396,7 @@ fn state_at(h: &[Timed], t: u64) -> Option<Frag> {
     held(&h.iter().map(|c| c.delta.clone()).collect::<Vec<_>>(), &|d| expiry_of(h, d).is_some_and(|x| x <= t))
 }
 
-/// The snapshots a writer holding `h` writes at clock 0 for a cut, by `rule`: the lasting one, then each
+/// The snapshots a writer holding `h` writes at clock 0 for a grant without history, by `rule`: the lasting one, then each
 /// expiring one with its expiry.
 fn cut(h: &[Timed], rule: Cut) -> (Option<Frag>, Vec<(u64, Frag)>) {
     let bodies: Vec<Frag> = h.iter().map(|c| c.delta.clone()).collect();
@@ -1426,7 +1426,7 @@ fn cut(h: &[Timed], rule: Cut) -> (Option<Frag>, Vec<(u64, Frag)>) {
     (lasting, expiring)
 }
 
-/// A cut by `rule` against the history it is cut from: at every clock `t`, a holder of the cut's snapshots alone
+/// Snapshots cut by `rule` against the history they are cut from: at every clock `t`, a holder of those snapshots alone
 /// (each expiring one dropped at its T) reads what the writer holding the history reads (from now: the current
 /// state, and every write that reads again when what superseded it ends); and a node holding the lasting snapshot
 /// and any of the expiring deltas reads as one holding those and the lasting deltas (§4.7 Snapshots: as without the
@@ -1439,7 +1439,7 @@ fn cut_reads_as_history(h: &[Timed], rule: Cut, r: &mut Rng) -> Result<(), Strin
         let held_cut: Vec<Frag> = lasting.iter().cloned().chain(expiring.iter().filter(|e| e.0 > t).map(|e| e.1.clone())).collect();
         let (got, want) = (read(held(&held_cut, &|_| false)), read(state_at(h, t)));
         if got != want {
-            return Err(format!("{rule:?} at t {t}: the cut holder reads {got:?}, the history {want:?}"));
+            return Err(format!("{rule:?} at t {t}: the holder granted without history reads {got:?}, the history {want:?}"));
         }
     }
     for _ in 0..4 {
@@ -1454,7 +1454,7 @@ fn cut_reads_as_history(h: &[Timed], rule: Cut, r: &mut Rng) -> Result<(), Strin
     Ok(())
 }
 
-/// A random history of `ty` for a cut: three writers, each commit lasting or expiring at 1 to 3.
+/// A random history of `ty` before a grant without history: three writers, each commit lasting or expiring at 1 to 3.
 fn timed_history(seed: u64, ty: &Ty) -> Vec<Timed> {
     let mut r = Rng(seed | 1);
     let sources = (1..=3).map(|i| Source::session(i, 0)).collect();
@@ -1477,7 +1477,7 @@ fn cut_types() -> [Ty; 4] {
 proptest! {
     #![proptest_config(ProptestConfig { cases: std::env::var("PROPTEST_CASES").ok().and_then(|v| v.parse().ok()).unwrap_or(64), .. ProptestConfig::default() })]
 
-    /// spec/crdt.md §8 Values, spec/keys.md §17 State at a cut (`cut_reads_as_history`): snapshots cut as each
+    /// spec/crdt.md §8 Values, spec/keys.md §17 Granted without history (`cut_reads_as_history`): snapshots cut as each
     /// reads just before it ends give the holder granted without history what the history gives, at every clock.
     #[test]
     fn cuts_read_as_history(seed in any::<u64>()) {
@@ -1500,7 +1500,7 @@ fn cut_from_the_state_now_misses_revived_writes() {
 }
 
 /// spec/crdt.md §8 Values (issue's example): "k" put lasting, removed by a delta expiring at 2; a register written
-/// lasting at 1, then at 2 expiring at 3, then at 3 expiring at 1: past each T the cut holder reads what the history
+/// lasting at 1, then at 2 expiring at 3, then at 3 expiring at 1: past each T the holder granted without history reads what the history
 /// reads, only when each snapshot is cut as it reads just before it ends.
 #[test]
 fn cut_carries_what_expiring_writes_superseded() {

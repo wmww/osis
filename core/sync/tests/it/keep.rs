@@ -372,12 +372,12 @@ fn an_attach_costs_its_size_only_toward_keepers_of_the_enclosing_bag() {
     }
 }
 
-// spec/permissions.md §4 (Copies: a kept unit carries S's cut where it holds a part the walk's cut
+// spec/permissions.md §4 (Copies: a kept unit carries S's excerpt where it holds a part the walk's excerpt
 // does not, and nothing under a sync roles secret but its thing's role entries), spec/sync-set.md
-// §2 (Stubs: a keeper follows T's thing unit as a stub, whose walk's cut serves it): node 1 keeps
+// §2 (Stubs: a keeper follows T's thing unit as a stub, whose walk's excerpt serves it): node 1 keeps
 // T unread and node 2 reads it, reaching node 1 alone. Node 3, newly paired to T's admin account,
 // gives the public sync on T: the evidence of that role entry (the account's grant to node 3)
-// goes in T's thing unit's walk's cut and in no copy of T's kept unit, and both node 1 and node 2
+// goes in T's thing unit's walk's excerpt and in no copy of T's kept unit, and both node 1 and node 2
 // judge the grant. Every certificate T's kept unit needs here is the walk's (T's writers write
 // T's content along the paths they grant along), so it carries none: no copy, header-only copy
 // or record (fails with a kept unit carrying the walk's copies, its header-only copies or its

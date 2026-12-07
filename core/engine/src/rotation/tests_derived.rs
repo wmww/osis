@@ -1229,11 +1229,11 @@ fn void_grant_world() -> (LocalPeer, (Tid, Tid, Tid, Vec<Tid>)) {
 
 // spec/keys.md §3 Derived and boxed roles (a box or a rotation makes the role boxed, whatever
 // became of the grant); model rotboxed `S_box`, controls `E_grant`, `E_rot`. D minted with M;
-// peers 0 and 1 admins of M, so of D. Peer 1 grants X read on D, without history (a cut: a random
+// peers 0 and 1 admins of M, so of D. Peer 1 grants X read on D, without history (a random
 // read rotation boxing X and M) or with it (a freeze: X and M boxed at the derived epoch);
-// concurrently peer 0 lowers peer 1 to writer on M. The grant is void (it needs admin), its boxes and cut valid (they need write).
+// concurrently peer 0 lowers peer 1 to writer on M. The grant is void (it needs admin), its boxes and rotation valid (they need write).
 // Once settled no current read epoch of D boxes the grantee, at either peer. Failed with the role
-// boxed by grants alone: read stayed derived, the cut or the derived epoch current and boxed to
+// boxed by grants alone: read stayed derived, the grant's epoch or the derived epoch current and boxed to
 // the grantee, nothing due; with rotations counted but not boxes, for the freeze.
 #[test]
 fn a_void_grants_grantee_is_rotated_out() {
@@ -1301,7 +1301,7 @@ fn a_rotation_boxing_nobody_makes_the_role_boxed() {
 // or 1 writes D; syncs between at random, so grants run concurrent with the lowering. Once synced and
 // settled (due rotations and re-seals), at peers 0 and 1, a read epoch is current and none boxes a
 // granted actor that holds no read on D. Failed with the role boxed by grants alone (a void
-// grant's grantee kept the cut or the derived epoch). Seeds: OSIS_VOIDGRANT_START,
+// grant's grantee kept the grant's epoch or the derived epoch). Seeds: OSIS_VOIDGRANT_START,
 // OSIS_VOIDGRANT_SEEDS (default 0..100).
 #[test]
 #[ignore = "property"]

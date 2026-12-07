@@ -1,4 +1,4 @@
-//! Grants without history (spec/keys.md §8, Floors): a cut, a floor per keyset, the carry and
+//! Grants without history (spec/keys.md §8 Without history): a floor per keyset, the carry and
 //! boxing rules. What every test checks is what a user observes: which secrets of the thing a
 //! party's nodes hold or can open from the thing's `secrets.0` (a new node of it included).
 
@@ -41,8 +41,8 @@ fn rot(lp: &mut LocalPeer, i: usize, g: Tid) -> Epoch {
     newest(lp, i, g)
 }
 
-/// Peer `i` grants `x` role `r` on `g` without history; returns the cut (its newest read epoch).
-fn cut_for(lp: &mut LocalPeer, i: usize, g: Tid, x: Tid, r: Role) -> Epoch {
+/// Peer `i` grants `x` role `r` on `g` without history; returns its newest read epoch (the grant's).
+fn grant_without_history(lp: &mut LocalPeer, i: usize, g: Tid, x: Tid, r: Role) -> Epoch {
     lp.peers[i].engine.grant_with(&g, &x, &grant(r), History::None).unwrap();
     newest(lp, i, g)
 }
@@ -65,46 +65,46 @@ fn settle_all(lp: &mut LocalPeer, g: Tid) {
 
 /// Peers: 0 = admin A (`g`'s mint admin), 1 = reader P (with history), 2 = N (granted without
 /// history by A once `g` has `before` read epochs past its first). Returns the peers, `g`, the
-/// tids and the cut's epoch. Settled (`settle_all`); built once per process, a copy each call.
-fn cut_world(before: usize) -> (LocalPeer, Tid, Vec<Tid>, Epoch) {
-    let (lp, (g, tids, cut)) = LocalPeer::cached(&format!("rotation::tests_cut::cut_world/{before}"), || {
+/// tids and the grant's epoch. Settled (`settle_all`); built once per process, a copy each call.
+fn granted_world(before: usize) -> (LocalPeer, Tid, Vec<Tid>, Epoch) {
+    let (lp, (g, tids, granted_at)) = LocalPeer::cached(&format!("rotation::tests_cut::granted_world/{before}"), || {
         let (mut lp, g, tids) = granted(3, &[(1, Role::Read)]);
         for _ in 0..before {
             rot(&mut lp, 0, g);
         }
         lp.sync_all().unwrap();
-        let cut = cut_for(&mut lp, 0, g, tids[2], Role::Read);
+        let granted_at = grant_without_history(&mut lp, 0, g, tids[2], Role::Read);
         lp.sync_all().unwrap();
         settle_all(&mut lp, g);
-        (lp, (g, tids, cut))
+        (lp, (g, tids, granted_at))
     });
-    (lp, g, tids, cut)
+    (lp, g, tids, granted_at)
 }
 
-// spec/keys.md §8 (Floors): N, granted without history, holds and opens the cut and nothing
+// spec/keys.md §8 (Floors): N, granted without history, holds and opens the grant's epoch and nothing
 // before it, after every co-holder's adds and re-seals; P, a holder with history, still opens
 // every epoch; both read what A writes after.
 #[test]
 fn cut_grant_opens_nothing_before_it() {
-    let (mut lp, g, tids, cut) = cut_world(2);
+    let (mut lp, g, tids, granted_at) = granted_world(2);
     let n = reaches(&mut lp, 0, g, tids[2]);
-    assert!(n.contains(&cut), "N lacks the cut");
-    assert!(n.iter().all(|e| e.n() >= cut.n()), "N reaches an epoch before its cut: {n:?} (cut {cut:?})");
+    assert!(n.contains(&granted_at), "N lacks the grant's epoch");
+    assert!(n.iter().all(|e| e.n() >= granted_at.n()), "N reaches an epoch before its grant: {n:?} (grant {granted_at:?})");
     let e = lp.peers[2].engine.epochs(&g).unwrap();
-    assert_eq!(e.read.current(), vec![cut], "the cut is N's current epoch");
+    assert_eq!(e.read.current(), vec![granted_at], "the grant's epoch is N's current epoch");
     rot(&mut lp, 0, g);
     lp.sync_all().unwrap();
     settle_all(&mut lp, g);
     let after = newest(&lp, 0, g);
     assert!(lp.peers[2].engine.epochs(&g).unwrap().read.secret(&after).is_some(), "N does not read A's later epoch");
     let n = reaches(&mut lp, 0, g, tids[2]);
-    assert!(n.iter().all(|e| e.n() >= cut.n()), "a later rotation hands N an epoch before its cut: {n:?}");
+    assert!(n.iter().all(|e| e.n() >= granted_at.n()), "a later rotation hands N an epoch before its grant: {n:?}");
     let all = read_epochs(&lp, g);
     assert_eq!(fresh(&mut lp, 0, g, tids[1]), all, "a new node of P, with history, lacks an epoch");
 }
 
 /// `n` peers: 0 = admin A, 1 = admin B, 2 = reader P (with history), the rest ungranted, all
-/// synced, `g` rotated once by A (so it has an epoch below the cut that no first box opens).
+/// synced, `g` rotated once by A (so it has an epoch below the grant's epoch that no first box opens).
 fn two_admins(n: usize) -> (LocalPeer, Tid, Vec<Tid>) {
     let (mut lp, g, tids) = granted(n, &[(1, Role::Admin), (2, Role::Read)]);
     rot(&mut lp, 0, g);
@@ -112,36 +112,36 @@ fn two_admins(n: usize) -> (LocalPeer, Tid, Vec<Tid>) {
     (lp, g, tids)
 }
 
-/// Asserts `x` reaches no read epoch of `g` below `cut` nor any in `beside`, from any peer's
+/// Asserts `x` reaches no read epoch of `g` below `granted_at` nor any in `beside`, from any peer's
 /// state or its own node.
-fn reaches_nothing_before(lp: &mut LocalPeer, g: Tid, x: Tid, cut: &Epoch, beside: &BTreeSet<Epoch>, what: &str) {
+fn reaches_nothing_before(lp: &mut LocalPeer, g: Tid, x: Tid, granted_at: &Epoch, beside: &BTreeSet<Epoch>, what: &str) {
     for i in 0..lp.peers.len() {
         let r = reaches(lp, i, g, x);
-        let bad: Vec<&Epoch> = r.iter().filter(|e| e.n() < cut.n() || beside.contains(e)).collect();
-        assert!(bad.is_empty(), "{what}: peer {i}'s state hands {x} {bad:?} (cut {cut:?})");
+        let bad: Vec<&Epoch> = r.iter().filter(|e| e.n() < granted_at.n() || beside.contains(e)).collect();
+        assert!(bad.is_empty(), "{what}: peer {i}'s state hands {x} {bad:?} (grant {granted_at:?})");
     }
 }
 
-// spec/keys.md §8 (floors: model X_cut): A cuts for N while B, not holding the grant, rotates
-// beside it; P adds history, A merges. N gets neither an epoch before its cut nor B's fork (its
+// spec/keys.md §8 (floors: model X_cut): A grants N without history while B, not holding the grant, rotates
+// beside it; P adds history, A merges. N gets neither an epoch before its grant nor B's fork (its
 // history opens the past), and reads the merge.
 #[test]
 fn fork_beside_the_cut_never_reaches_the_newcomer() {
     let (mut lp, g, tids) = two_admins(5);
-    let cut = cut_for(&mut lp, 0, g, tids[3], Role::Read);
+    let granted_at = grant_without_history(&mut lp, 0, g, tids[3], Role::Read);
     // Q, granted with history by A, never boxed at B's fork (B holds neither grant): its fork
     // reaches Q only by a tip add once A's rotation drops it
     lp.peers[0].engine.grant(&g, &tids[4], &grant(Role::Read)).unwrap();
     let fork = rot(&mut lp, 1, g);
-    assert_ne!(fork, cut);
+    assert_ne!(fork, granted_at);
     lp.sync_all().unwrap();
     // forks stand: A rotates over them (the model's merge) before anyone re-seals Q at the fork
     rot(&mut lp, 0, g);
     lp.sync_all().unwrap();
     settle_all(&mut lp, g);
-    reaches_nothing_before(&mut lp, g, tids[3], &cut, &BTreeSet::from([fork]), "a fork beside the cut");
+    reaches_nothing_before(&mut lp, g, tids[3], &granted_at, &BTreeSet::from([fork]), "a fork beside the grant");
     let merge = newest(&lp, 0, g);
-    assert!(merge.n() > cut.n(), "no merge");
+    assert!(merge.n() > granted_at.n(), "no merge");
     assert!(lp.peers[3].engine.epochs(&g).unwrap().read.secret(&merge).is_some(), "N does not read the merge");
     let all = read_epochs(&lp, g);
     for p in [1, 2, 4] {
@@ -150,16 +150,16 @@ fn fork_beside_the_cut_never_reaches_the_newcomer() {
 }
 
 // spec/crypto.md §4 (Who wraps under what: a rotation goes under an epoch it supersedes): N,
-// granted without history, holds A's rotation before its cut but no epoch it supersedes. Logging
+// granted without history, holds A's rotation before its grant but no epoch it supersedes. Logging
 // it again, N wraps it as A did (what a holder of the superseded epoch opens) or not at all,
 // never under N's own epoch, which a holder still catching up through that rotation lacks.
 #[test]
 fn a_rotation_before_the_cut_wraps_under_what_it_supersedes_or_not_at_all() {
-    let (mut lp, g, _, cut) = cut_world(2);
+    let (mut lp, g, _, granted_at) = granted_world(2);
     let at_a = lp.peers[0].engine.epochs(&g).unwrap();
-    // the rotations before the cut (the derived epochs before them were no rotation's)
-    let before: Vec<Epoch> = at_a.read.held().map(|x| x.0).filter(|e| e.n() < cut.n() && at_a.read.provenance(e) != Some(osis_keys::Provenance::Derived)).collect();
-    assert!(!before.is_empty(), "no rotation before the cut");
+    // the rotations before the grant (the derived epochs before them were no rotation's)
+    let before: Vec<Epoch> = at_a.read.held().map(|x| x.0).filter(|e| e.n() < granted_at.n() && at_a.read.provenance(e) != Some(osis_keys::Provenance::Derived)).collect();
+    assert!(!before.is_empty(), "no rotation before the grant");
     for e in before {
         let (_, r) = *lp.peers[0].engine.core.ix.epoch_intro.get(&(g, Role::Read, e)).unwrap();
         assert!(lp.peers[2].engine.core.ix.commits.contains_key(&r), "N lacks the rotation to {e:?}");
@@ -171,8 +171,8 @@ fn a_rotation_before_the_cut_wraps_under_what_it_supersedes_or_not_at_all() {
     }
 }
 
-// spec/keys.md §8 (the boxing rule), §9 (current: model X_cut_nofloor): B holds A's cut but not the
-// rotation before it, so the epoch before that is current at B beside the cut. B's re-seals box
+// spec/keys.md §8 (the boxing rule), §9 (current: model X_cut_nofloor): B holds A's grant's epoch but not the
+// rotation before it, so the epoch before that is current at B beside the grant's epoch. B's re-seals box
 // N at no epoch below N's floor, and N counts none current; B rotates over it instead (a low
 // floor), boxing N.
 #[test]
@@ -181,7 +181,7 @@ fn holder_lacking_the_rotation_before_the_cut_reseals_nothing_below_it() {
     let before = super::tests::commit_ids(&mut lp, 0);
     rot(&mut lp, 0, g);
     let r1: BTreeSet<osis_base::CommitId> = super::tests::commit_ids(&mut lp, 0).difference(&before).copied().collect();
-    let cut = cut_for(&mut lp, 0, g, tids[3], Role::Read);
+    let granted_at = grant_without_history(&mut lp, 0, g, tids[3], Role::Read);
     for pk in lp.packages_for(0, 1).unwrap() {
         if !r1.contains(&pk.id) {
             lp.deliver(1, &pk).unwrap();
@@ -192,34 +192,34 @@ fn holder_lacking_the_rotation_before_the_cut_reseals_nothing_below_it() {
             lp.deliver(3, &pk).unwrap();
         }
     }
-    // N holds the cut and the epoch the missing rotation superseded, established (its secret not
+    // N holds the grant's epoch and the epoch the missing rotation superseded, established (its secret not
     // held, no names needed): below N's floor, it is no current epoch of N's
-    assert_eq!(lp.peers[3].engine.epochs(&g).unwrap().read.current(), vec![cut], "N counts an epoch below its floor current");
+    assert_eq!(lp.peers[3].engine.epochs(&g).unwrap().read.current(), vec![granted_at], "N counts an epoch below its floor current");
     let at_b = lp.peers[1].engine.epochs(&g).unwrap().read.current();
-    assert!(at_b.len() > 1 && at_b.contains(&cut), "the epoch before the rotation is not current at B beside the cut: {at_b:?}");
+    assert!(at_b.len() > 1 && at_b.contains(&granted_at), "the epoch before the rotation is not current at B beside the grant's epoch: {at_b:?}");
     lp.peers[1].engine.reseal_after_pass(&g).unwrap();
     for i in [1, 3] {
         lp.sync(1, i).unwrap();
         lp.sync(0, i).unwrap();
     }
-    reaches_nothing_before(&mut lp, g, tids[3], &cut, &BTreeSet::new(), "B's re-seal");
+    reaches_nothing_before(&mut lp, g, tids[3], &granted_at, &BTreeSet::new(), "B's re-seal");
     // B's rotation over that low-floor epoch (due at its pass end) boxes N
     let at_n = lp.peers[3].engine.epochs(&g).unwrap();
     let cur = at_n.read.current();
-    assert!(!cur.is_empty() && cur.iter().all(|e| e.n() >= cut.n() && at_n.read.secret(e).is_some()), "N's current epochs: {cur:?} (cut {cut:?})");
+    assert!(!cur.is_empty() && cur.iter().all(|e| e.n() >= granted_at.n() && at_n.read.secret(e).is_some()), "N's current epochs: {cur:?} (grant {granted_at:?})");
 }
 
 // spec/keys.md §8 (Floors: a grant with history boxes each dropped epoch; a party's floor):
-// after A's cut for N, A cuts for admin B too, then grants Q with history: Q opens every epoch.
+// after A's grant of N without history, A grants admin B without history too, then grants Q with history: Q opens every epoch.
 // B, granted without history, grants R with history: R's floor is B's (a party hands no history
-// it was not given), so R opens nothing before B's cut. N still none before its own.
+// it was not given), so R opens nothing before B's grant. N still none before its own.
 #[test]
 fn grants_with_history_after_a_cut_open_everything() {
     let (mut lp, g, tids) = granted(6, &[(2, Role::Read)]);
     rot(&mut lp, 0, g);
     lp.sync_all().unwrap();
-    let cut = cut_for(&mut lp, 0, g, tids[3], Role::Read);
-    let b_cut = cut_for(&mut lp, 0, g, tids[1], Role::Admin);
+    let granted_at = grant_without_history(&mut lp, 0, g, tids[3], Role::Read);
+    let b_granted_at = grant_without_history(&mut lp, 0, g, tids[1], Role::Admin);
     lp.sync_all().unwrap();
     lp.peers[0].engine.grant(&g, &tids[4], &grant(Role::Read)).unwrap();
     lp.sync_all().unwrap();
@@ -233,9 +233,9 @@ fn grants_with_history_after_a_cut_open_everything() {
     for p in [2, 4] {
         assert_eq!(fresh(&mut lp, 0, g, tids[p]), all, "a new node of peer {p}, granted with history, lacks an epoch");
     }
-    reaches_nothing_before(&mut lp, g, tids[3], &cut, &BTreeSet::new(), "grants with history beside N");
-    reaches_nothing_before(&mut lp, g, tids[5], &b_cut, &BTreeSet::new(), "a grant with history by B");
-    reaches_nothing_before(&mut lp, g, tids[1], &b_cut, &BTreeSet::new(), "B's own grants");
+    reaches_nothing_before(&mut lp, g, tids[3], &granted_at, &BTreeSet::new(), "grants with history beside N");
+    reaches_nothing_before(&mut lp, g, tids[5], &b_granted_at, &BTreeSet::new(), "a grant with history by B");
+    reaches_nothing_before(&mut lp, g, tids[1], &b_granted_at, &BTreeSet::new(), "B's own grants");
     assert!(lp.peers[5].engine.epochs(&g).unwrap().read.holds_current(), "R reads nothing current");
 }
 
@@ -277,25 +277,25 @@ fn hostile_rotation(lp: &mut LocalPeer, i: usize, g: Tid, lists: &BTreeSet<Epoch
 }
 
 // spec/keys.md §8 (the carry rule: judges the rotator, model X_hostile_norotator): H, granted write
-// without history, rotates listing only the epoch the cut superseded, with floor 0. Co-holders
-// holding that epoch add no history at H's epoch: H's floor is its cut's n. H reaches nothing
-// before its cut.
+// without history, rotates listing only the epoch the grant superseded, with floor 0. Co-holders
+// holding that epoch add no history at H's epoch: H's floor is its grant's n. H reaches nothing
+// before its grant.
 #[test]
 fn hostile_low_floor_epoch_takes_no_earlier_secret() {
     let (mut lp, g, tids) = two_admins(4);
     let before = newest(&lp, 0, g);
-    let cut = cut_for(&mut lp, 0, g, tids[3], Role::Write);
+    let granted_at = grant_without_history(&mut lp, 0, g, tids[3], Role::Write);
     lp.sync_all().unwrap();
     let h = hostile_rotation(&mut lp, 3, g, &BTreeSet::from([before]), 0);
     lp.sync_all().unwrap();
     assert!(lp.peers[2].engine.epochs(&g).unwrap().read.is_current(&h), "H's epoch is not current at P");
     settle_all(&mut lp, g);
-    reaches_nothing_before(&mut lp, g, tids[3], &cut, &BTreeSet::new(), "adds at a low-floor epoch by H");
+    reaches_nothing_before(&mut lp, g, tids[3], &granted_at, &BTreeSet::new(), "adds at a low-floor epoch by H");
 }
 
 // spec/keys.md §8 (A party's floor: one above n is read as n, model X_cap_nocap): W, a writer with
-// history, rotates writing a floor far above its n; A rotates over it, then cuts for N, then
-// rotates again. A's last rotation carries no epoch before the cut to N.
+// history, rotates writing a floor far above its n; A rotates over it, then grants N without history, then
+// rotates again. A's last rotation carries no epoch before the grant to N.
 #[test]
 fn floor_above_n_carries_nothing_past_a_later_cut() {
     let (mut lp, g, tids) = granted(4, &[(1, Role::Write)]);
@@ -304,31 +304,31 @@ fn floor_above_n_carries_nothing_past_a_later_cut() {
     lp.sync_all().unwrap();
     rot(&mut lp, 0, g);
     lp.sync_all().unwrap();
-    let cut = cut_for(&mut lp, 0, g, tids[3], Role::Read);
+    let granted_at = grant_without_history(&mut lp, 0, g, tids[3], Role::Read);
     lp.sync_all().unwrap();
     rot(&mut lp, 0, g);
     lp.sync_all().unwrap();
     settle_all(&mut lp, g);
-    reaches_nothing_before(&mut lp, g, tids[3], &cut, &BTreeSet::new(), "a floor above n");
+    reaches_nothing_before(&mut lp, g, tids[3], &granted_at, &BTreeSet::new(), "a floor above n");
 }
 
-// spec/keys.md §8 (Floors: an epoch's floor is what its entries write, a rotation's, the greatest of its rotator's and its holders'): W, a writer with history, rotates after N's cut
-// listing the cut with floor 0, so co-holders carry what came before into W's epoch. N is never
-// boxed there (a writer may leave anyone out), reaches nothing before its cut, and reads A's
-// next epoch, which carries neither W's epoch nor anything before the cut.
+// spec/keys.md §8 (Floors: an epoch's floor is what its entries write, a rotation's, the greatest of its rotator's and its holders'): W, a writer with history, rotates after N's grant
+// listing the grant's epoch with floor 0, so co-holders carry what came before into W's epoch. N is never
+// boxed there (a writer may leave anyone out), reaches nothing before its grant, and reads A's
+// next epoch, which carries neither W's epoch nor anything before the grant.
 #[test]
 fn low_floor_over_the_cut_hands_the_newcomer_nothing_before_it() {
     let (mut lp, g, tids) = granted(4, &[(1, Role::Write)]);
-    let cut = cut_for(&mut lp, 0, g, tids[3], Role::Read);
+    let granted_at = grant_without_history(&mut lp, 0, g, tids[3], Role::Read);
     lp.sync_all().unwrap();
-    let w = hostile_rotation(&mut lp, 1, g, &BTreeSet::from([cut]), 0);
+    let w = hostile_rotation(&mut lp, 1, g, &BTreeSet::from([granted_at]), 0);
     lp.sync_all().unwrap();
     settle_all(&mut lp, g);
     let next = rot(&mut lp, 0, g);
     lp.sync_all().unwrap();
     settle_all(&mut lp, g);
     assert!(lp.peers[3].engine.epochs(&g).unwrap().read.secret(&next).is_some(), "N does not read A's next epoch");
-    reaches_nothing_before(&mut lp, g, tids[3], &cut, &BTreeSet::from([w]), "W's low floor");
+    reaches_nothing_before(&mut lp, g, tids[3], &granted_at, &BTreeSet::from([w]), "W's low floor");
 }
 
 /// A fallible `hostile_rotation` (H may hold nothing yet).
@@ -338,15 +338,15 @@ fn try_hostile(lp: &mut LocalPeer, i: usize, g: Tid, lists: &BTreeSet<Epoch>, fl
 
 // spec/keys.md §8 (Floors), the invariant (`floors`): no secret below a holder's floor reaches
 // it. Randomized: admins A and B rotate, re-seal, add history and merge under partial syncs;
-// reader P adds; A cuts for N, then for H, a writer granted without history that rotates
+// reader P adds; A grants N without history, then H, a writer granted without history that rotates
 // listing any epochs it knows of with any floor up to its n. Neither N nor H ever reaches,
-// from its own node or any state a peer holds, an epoch some peer held when its cut was made
-// (its cut's causal past, and more: every epoch then known). Fails with the carry rule or the
+// from its own node or any state a peer holds, an epoch some peer held when its grant was made
+// (its grant's causal past, and more: every epoch then known). Fails with the carry rule or the
 // boxing rule off.
 #[test]
 #[ignore = "property"]
 fn nothing_before_a_cut_reaches_its_holder_plain() {
-    osis_base::testenv::run_seeds("rotation::tests_cut::nothing_before_a_cut_reaches_its_holder_plain", &NOTHING_BEFORE_SEEDS, false, cut_replay("nothing_before_a_cut_reaches_its_holder_large"), nothing_before_a_cut);
+    osis_base::testenv::run_seeds("rotation::tests_cut::nothing_before_a_cut_reaches_its_holder_plain", &NOTHING_BEFORE_SEEDS, false, seed_replay("nothing_before_a_cut_reaches_its_holder_large"), nothing_before_a_grant);
 }
 
 /// The `_plain` property's seeds, a covering set: with the boxing or the carry rule off, every one of
@@ -360,24 +360,24 @@ const NOTHING_BEFORE_SEEDS: [u64; 3] = [1, 2, 3];
 #[ignore = "property"]
 fn nothing_before_a_cut_reaches_its_holder_large() {
     let s = osis_base::testenv::Seeds::from_env("OSIS_CUT_START", "OSIS_CUT_SEEDS", osis_base::testenv::large(1..201));
-    s.run("rotation::tests_cut::nothing_before_a_cut_reaches_its_holder_large", cut_replay("nothing_before_a_cut_reaches_its_holder_large"), nothing_before_a_cut);
+    s.run("rotation::tests_cut::nothing_before_a_cut_reaches_its_holder_large", seed_replay("nothing_before_a_cut_reaches_its_holder_large"), nothing_before_a_grant);
 }
 
 /// The replay line of `test`'s seed `s` (a `_large` twin of this module).
-fn cut_replay(test: &'static str) -> impl Fn(u64) -> String + Sync {
+fn seed_replay(test: &'static str) -> impl Fn(u64) -> String + Sync {
     move |s| format!("OSIS_CUT_START={s} OSIS_CUT_SEEDS=1 cargo test -p osis-engine --lib -- --ignored --exact rotation::tests_cut::{test}")
 }
 
 /// One seed of `nothing_before_a_cut_reaches_its_holder_plain`.
-fn nothing_before_a_cut(seed: u64) {
+fn nothing_before_a_grant(seed: u64) {
     let read = BTreeSet::from(READ);
     let mut rng = super::tests::Rng(seed.wrapping_mul(0x9e37_79b9).wrapping_add(7));
     let (mut lp, g, tids) = granted(5, &[(1, Role::Admin), (2, Role::Read)]);
     let mut before: Vec<(usize, BTreeSet<Epoch>)> = Vec::new();
-    let cut_at = [rng.next(4) as usize, 4 + rng.next(4) as usize];
+    let grant_at = [rng.next(4) as usize, 4 + rng.next(4) as usize];
     for step in 0..14 {
         for (k, (who, role)) in [(3usize, Role::Read), (4, Role::Write)].into_iter().enumerate() {
-            if step == cut_at[k] {
+            if step == grant_at[k] {
                 let known = read_epochs(&lp, g);
                 if lp.peers[0].engine.grant_with(&g, &tids[who], &grant(role), History::None).is_ok() {
                     before.push((who, known));
@@ -421,7 +421,7 @@ fn nothing_before_a_cut(seed: u64) {
     for (who, known) in &before {
         for i in 0..5 {
             let bad: Vec<Epoch> = reaches(&mut lp, i, g, tids[*who]).intersection(known).copied().collect();
-            assert!(bad.is_empty(), "seed {seed}: peer {i}'s state hands peer {who} {bad:?}, held before its cut");
+            assert!(bad.is_empty(), "seed {seed}: peer {i}'s state hands peer {who} {bad:?}, held before its grant");
         }
     }
 }
@@ -466,19 +466,19 @@ impl Logged {
     }
 }
 
-/// Peers 0 = admin A, 1 = admin B (granted without history when `b_cut`, after M's removal),
+/// Peers 0 = admin A, 1 = admin B (granted without history when `b_without_history`, after M's removal),
 /// 2 = M (a reader). A rotates `g` once, removes M (its rotation R), rotates again (an epoch made
 /// knowing the removal). Returns the peers, `g`, the tids, what M read before its removal (every
 /// read epoch held then) and the epochs made since (R's and the one after).
-fn removed_member(b_cut: bool) -> (LocalPeer, Tid, Vec<Tid>, BTreeSet<Epoch>, BTreeSet<Epoch>) {
-    let (mut lp, g, tids) = granted(3, if b_cut { &[(2, Role::Read)] } else { &[(1, Role::Admin), (2, Role::Read)] });
+fn removed_member(b_without_history: bool) -> (LocalPeer, Tid, Vec<Tid>, BTreeSet<Epoch>, BTreeSet<Epoch>) {
+    let (mut lp, g, tids) = granted(3, if b_without_history { &[(2, Role::Read)] } else { &[(1, Role::Admin), (2, Role::Read)] });
     rot(&mut lp, 0, g);
     lp.sync_all().unwrap();
     let read = read_epochs(&lp, g);
     lp.peers[0].engine.lower(&g, &crate::flows::Lowering { holder: tids[2], new: None, retain: None }).unwrap();
     rot(&mut lp, 0, g);
     let gone: BTreeSet<Epoch> = read_epochs(&lp, g).difference(&read).copied().collect();
-    if b_cut {
+    if b_without_history {
         lp.peers[0].engine.grant_with(&g, &tids[1], &grant(Role::Admin), History::None).unwrap();
     }
     lp.sync_all().unwrap();
@@ -504,7 +504,7 @@ fn readd_holds(lp: &mut LocalPeer, g: Tid, m: Tid, read: &BTreeSet<Epoch>, gone:
 #[test]
 fn readd_without_history_opens_what_it_read_before() {
     let (mut lp, g, tids, read, mut gone) = removed_member(false);
-    let cut = cut_for(&mut lp, 0, g, tids[2], Role::Read);
+    let granted_at = grant_without_history(&mut lp, 0, g, tids[2], Role::Read);
     // the re-add's own boxes, before any tip add
     let f = fresh(&mut lp, 0, g, tids[2]);
     assert!(f.is_superset(&read), "the re-add leaves out {:?}", read.difference(&f).collect::<Vec<_>>());
@@ -513,7 +513,7 @@ fn readd_without_history_opens_what_it_read_before() {
     lp.sync_all().unwrap();
     settle_all(&mut lp, g);
     readd_holds(&mut lp, g, tids[2], &read, &gone);
-    assert!(lp.peers[2].engine.epochs(&g).unwrap().read.current().iter().all(|e| e.n() >= cut.n()), "M counts an epoch before its re-add current");
+    assert!(lp.peers[2].engine.epochs(&g).unwrap().read.current().iter().all(|e| e.n() >= granted_at.n()), "M counts an epoch before its re-add current");
 }
 
 // spec/keys.md §8 (Floors: a history-less re-adder): B, granted without history after M's
@@ -528,15 +528,15 @@ fn readd_by_a_history_less_admin_opens_what_it_read_before() {
     readd_holds(&mut lp, g, tids[2], &read, &gone);
 }
 
-// spec/keys.md §8 (Floors: compaction snapshots): after A's cut for N, A compacts `g`'s
+// spec/keys.md §8 (Floors: compaction snapshots): after A's grant of N without history, A compacts `g`'s
 // `secrets.0` and `keys.0` and drops every body the snapshots cover. Q, granted with history
 // later, holds the earlier epochs by the snapshots alone: it still comes to open every epoch,
-// and N still none before its cut.
+// and N still none before its grant.
 #[test]
 fn compacted_cut_keeps_its_floors() {
     let (mut lp, g, tids) = granted(4, &[(1, Role::Read)]);
     rot(&mut lp, 0, g);
-    let cut = cut_for(&mut lp, 0, g, tids[2], Role::Read);
+    let granted_at = grant_without_history(&mut lp, 0, g, tids[2], Role::Read);
     lp.sync_all().unwrap();
     let all_before = super::tests::commit_ids(&mut lp, 0);
     for k in ["secrets.0", "keys.0"].map(|k| osis_base::Ak::new(k).unwrap()) {
@@ -560,7 +560,7 @@ fn compacted_cut_keeps_its_floors() {
     assert!(all_before.iter().any(|c| !held.contains(c) || !lp.peers[3].engine.body_not_dropped(c, &g, &osis_base::Ak::new("keys.0").unwrap())), "Q holds every body the snapshots cover");
     let all = read_epochs(&lp, g);
     assert_eq!(fresh(&mut lp, 0, g, tids[3]), all, "Q, granted with history after the compaction, lacks an epoch");
-    reaches_nothing_before(&mut lp, g, tids[2], &cut, &BTreeSet::new(), "the compacted cut");
+    reaches_nothing_before(&mut lp, g, tids[2], &granted_at, &BTreeSet::new(), "the compacted grant");
 }
 
 /// The read epochs of `g` that `x` opens from peer `i`'s states of `things` (through holders
@@ -573,7 +573,7 @@ fn reaches_via(lp: &mut LocalPeer, i: usize, things: &[Tid], g: Tid, x: Tid) -> 
 
 // spec/keys.md §8 (Floors: a party's floor through holders): holder T (admin X, member M)
 // is granted read on `g` without history. M, reading `g` only through T, reaches nothing before
-// T's cut, by T's boxes or its own node, after co-holders' adds and re-seals. Granted read on
+// T's grant, by T's boxes or its own node, after co-holders' adds and re-seals. Granted read on
 // `g` directly with history too, M's floor is the least over its paths: its own nodes count every
 // epoch current and it comes to open them all.
 #[test]
@@ -584,17 +584,17 @@ fn cut_through_a_holder() {
     lp.sync_all().unwrap();
     rot(&mut lp, 0, g);
     lp.sync_all().unwrap();
-    let cut = cut_for(&mut lp, 0, g, t, Role::Read);
+    let granted_at = grant_without_history(&mut lp, 0, g, t, Role::Read);
     lp.sync_all().unwrap();
     settle_all(&mut lp, g);
     for i in 0..4 {
         let r = reaches_via(&mut lp, i, &[g, t], g, tids[3]);
-        assert!(r.contains(&cut), "peer {i}: M does not reach T's cut");
-        let bad: Vec<&Epoch> = r.iter().filter(|e| e.n() < cut.n()).collect();
+        assert!(r.contains(&granted_at), "peer {i}: M does not reach T's grant's epoch");
+        let bad: Vec<&Epoch> = r.iter().filter(|e| e.n() < granted_at.n()).collect();
         assert!(bad.is_empty(), "peer {i}: M reaches {bad:?} through T");
     }
     let m_floor = lp.peers[3].engine.run(|tx| Ok(super::floors::party_floor(tx.core, &g, &tids[3]))).unwrap();
-    assert_eq!(m_floor, cut.n(), "M's floor through T");
+    assert_eq!(m_floor, granted_at.n(), "M's floor through T");
     lp.peers[0].engine.grant(&g, &tids[3], &grant(Role::Read)).unwrap();
     lp.sync_all().unwrap();
     settle_all(&mut lp, g);
@@ -605,15 +605,15 @@ fn cut_through_a_holder() {
 }
 
 // spec/keys.md §8 (Floors: an epoch's floor is what its history entries write, read under its
-// secret): B rotates twice beside the cut; H, a writer granted without history, writes a
-// rotation commit of B's newest fork epoch, its keyset listing the cut and a history entry at it
+// secret): B rotates twice beside the grant; H, a writer granted without history, writes a
+// rotation commit of B's newest fork epoch, its keyset listing the grant's epoch and a history entry at it
 // with a floor at its n, under a secret H made up (it holds none of the fork's). No co-holder
 // then reads the fork's floor as raised, so none carries it (its history opens the past) into
 // an epoch N reads.
 #[test]
 fn forged_floor_on_a_fork_beside_the_cut_carries_nothing() {
     let (mut lp, g, tids) = two_admins(5);
-    let cut = cut_for(&mut lp, 0, g, tids[3], Role::Read);
+    let granted_at = grant_without_history(&mut lp, 0, g, tids[3], Role::Read);
     lp.peers[0].engine.grant_with(&g, &tids[4], &grant(Role::Write), History::None).unwrap();
     let fork1 = rot(&mut lp, 1, g);
     let fork = rot(&mut lp, 1, g);
@@ -623,7 +623,7 @@ fn forged_floor_on_a_fork_beside_the_cut_carries_nothing() {
         .run(|tx| {
             let names = super::departures::names(tx.core, &g, None);
             let made_up = osis_crypto::Secret32::random(&mut *tx.rng);
-            let ks = osis_keys::aspects::keyset(Role::Read, &fork, &made_up.clone().into(), &BTreeSet::from([cut]), &names, true);
+            let ks = osis_keys::aspects::keyset(Role::Read, &fork, &made_up.clone().into(), &BTreeSet::from([granted_at]), &names, true);
             let w = osis_keys::aspects::KeysWrite { keysets: std::collections::BTreeMap::from([(Role::Read, ks)]), ..Default::default() };
             let mut m = crate::Mutation::new();
             crate::flows::put_keysets(&mut m, g, &w)?;
@@ -646,7 +646,7 @@ fn forged_floor_on_a_fork_beside_the_cut_carries_nothing() {
     rot(&mut lp, 0, g);
     lp.sync_all().unwrap();
     settle_all(&mut lp, g);
-    reaches_nothing_before(&mut lp, g, tids[3], &cut, &BTreeSet::from([fork1, fork]), "a forged floor on the fork");
+    reaches_nothing_before(&mut lp, g, tids[3], &granted_at, &BTreeSet::from([fork1, fork]), "a forged floor on the fork");
 }
 
 /// Peer `i` writes key `k` on `g`'s `x:m.0` (content, never a role part).
@@ -664,8 +664,8 @@ fn content(lp: &mut LocalPeer, i: usize, g: Tid) -> BTreeSet<String> {
     }
 }
 
-// spec/keys.md §8 (floors), §13 (low floor: model X_rmrace): A removes reader M, then cuts for N. B
-// holds the cut (boxed) but not the removal, so it meets neither the cut's names nor knows M left:
+// spec/keys.md §8 (floors), §13 (low floor: model X_rmrace): A removes reader M, then grants N without history. B
+// holds the grant's epoch (boxed) but not the removal, so it meets neither the grant's names nor knows M left:
 // the epoch before the removal is current at B with a floor below N's. B rotates over it only once
 // it holds the removal: its rotation would box M at an epoch made knowing M's removal.
 #[test]
@@ -693,9 +693,9 @@ fn edits_on(lp: &LocalPeer, i: usize, g: Tid) -> BTreeSet<osis_base::CommitId> {
     e.core.ix.commits.iter().filter(|(_, m)| !m.header.kind.is_compaction() && m.header.aspects.iter().any(|a| a.tid == g && osis_schema::core_types::is_content(a.ak.as_str()))).map(|(c, _)| *c).collect()
 }
 
-// spec/keys.md §17 (Floors: a derived epoch reads its base epoch's floor; State at a cut), §17
+// spec/keys.md §17 (Floors: a derived epoch reads its base epoch's floor; Granted without history), §17
 // (Passing on): T, minted with admin `g` and its read epochs derived from g's, has content from
-// before A's cut for N. A seals T's content under the cut's derived epoch at the cut's floor, so
+// before A's grant of N without history. A seals T's content under the grant's derived epoch at the grant's floor, so
 // T's commit from before it is neither wrapped nor sealed again there, and A owes T's state a
 // snapshot as `g`'s own.
 #[test]
@@ -711,21 +711,21 @@ fn derived_thing_below_a_cut_keeps_its_floor() {
     };
     put(&mut lp, 0, t, "before");
     let old = edits_on(&lp, 0, t);
-    let cut = cut_for(&mut lp, 0, g, n, Role::Read);
+    let granted_at = grant_without_history(&mut lp, 0, g, n, Role::Read);
     let (_, f) = lp.peers[0].engine.core.seal_epoch(&t).unwrap();
-    assert_eq!(f, cut.n(), "T's content is sealed below the cut's floor");
+    assert_eq!(f, granted_at.n(), "T's content is sealed below the grant's floor");
     for c in &old {
         let parts: Vec<usize> = (0..lp.peers[0].engine.header(c).unwrap().aspects.len()).collect();
-        assert!(lp.peers[0].engine.wrap_secret(&t, Some((c, &parts))).unwrap().is_none(), "T's commit from before the cut is wrapped under it");
+        assert!(lp.peers[0].engine.wrap_secret(&t, Some((c, &parts))).unwrap().is_none(), "T's commit from before the grant is wrapped under it");
     }
-    assert!(lp.sealed(0, &old.iter().copied().collect::<Vec<_>>()).unwrap().is_empty(), "T's commit from before the cut is sealed again under it");
+    assert!(lp.sealed(0, &old.iter().copied().collect::<Vec<_>>()).unwrap().is_empty(), "T's commit from before the grant is sealed again under it");
     let snaps = lp.peers[0].engine.core.ix.snapshots.get(&(t, osis_base::Ak::new("x:m.0").unwrap())).map_or(0, |s| s.len());
-    assert_eq!(snaps, 1, "A writes no snapshot of T's state at the cut");
+    assert_eq!(snaps, 1, "A writes no snapshot of T's state at the grant");
 }
 
-// spec/keys.md §17 (State at a cut): the cut's snapshots carry state, not history: a thing with
+// spec/keys.md §17 (Granted without history): the grant's snapshots carry state, not history: a thing with
 // 8 aspects, each written 3 or 30 times over (its state the same), costs the same commits and
-// bytes at the cut; one snapshot per aspect holding state, none for a signal.
+// bytes at the grant; one snapshot per aspect holding state, none for a signal.
 #[test]
 fn cut_state_cost_does_not_grow_with_history() {
     let cost = |rounds: usize| {
@@ -743,13 +743,13 @@ fn cut_state_cost_does_not_grow_with_history() {
         let new: Vec<_> = lp.commit_ids(0).into_iter().filter(|c| !before.contains(c)).map(|c| lp.peers[0].engine.package(&c).unwrap().unwrap()).collect();
         let snaps: Vec<_> = new.iter().filter(|pk| osis_commit::CommitBlob::decode(&pk.bytes).unwrap().header.kind.is_compaction()).collect();
         let bytes: usize = snaps.iter().map(|pk| pk.bytes.len()).sum();
-        eprintln!("rounds {rounds}: {} commits at the cut, {} snapshots, {bytes} snapshot bytes", new.len(), snaps.len());
+        eprintln!("rounds {rounds}: {} commits at the grant, {} snapshots, {bytes} snapshot bytes", new.len(), snaps.len());
         (new.len(), snaps.len(), bytes)
     };
     let (small, big) = (cost(3), cost(30));
     assert_eq!(small.1, 8, "one snapshot per aspect holding state");
-    assert_eq!((small.0, small.1), (big.0, big.1), "the cut's commits grow with history");
-    assert!(big.2 <= small.2 + 8 * 4, "the cut's snapshot bytes grow with history: {} against {}", big.2, small.2);
+    assert_eq!((small.0, small.1), (big.0, big.1), "the grant's commits grow with history");
+    assert!(big.2 <= small.2 + 8 * 4, "the grant's snapshot bytes grow with history: {} against {}", big.2, small.2);
 }
 
 /// The compaction snapshots peer `i` wrote itself.
@@ -759,10 +759,10 @@ fn own_snapshots(lp: &LocalPeer, i: usize) -> usize {
     e.core.ix.commits.values().filter(|m| m.header.kind.is_compaction() && m.view.signer == me).count()
 }
 
-// spec/keys.md §17 (State at a cut): a writer granted with history after a cut (or a new node
-// of any writer) fetches the role commits first, then the bodies from before the cut, the cut's
+// spec/keys.md §17 (Granted without history): a writer granted with history after a grant without history (or a new node
+// of any writer) fetches the role commits first, then the bodies from before the grant, the grant's
 // snapshots after them (a first sync goes by order, spec/crypto.md §4 Order). Those bodies are covered by the
-// cut's snapshots, so it owes no snapshot of its own: it writes none, however its fetch is cut
+// grant's snapshots, so it owes no snapshot of its own: it writes none, however its fetch is cut
 // into steps (the test writes owed snapshots after each, as a pass end would).
 #[test]
 fn late_bodies_a_cut_covers_owe_no_snapshot() {
@@ -776,12 +776,12 @@ fn late_bodies_a_cut_covers_owe_no_snapshot() {
         lp.peers[0].commit(m).unwrap();
         logged.log(&mut lp, g, &[0]);
     }
-    cut_for(&mut lp, 0, g, tids[1], Role::Read);
+    grant_without_history(&mut lp, 0, g, tids[1], Role::Read);
     logged.log(&mut lp, g, &[0]);
     let done = lp.peers[0].engine.grant(&g, &tids[2], &grant(Role::Write)).unwrap();
     logged.log(&mut lp, g, &[0]);
     let snaps_a = own_snapshots(&lp, 0);
-    assert_eq!(snaps_a, 4, "A writes the state at its cut");
+    assert_eq!(snaps_a, 4, "A writes the state at its grant");
     // W: its grant and A's commits off `g` whole, then `g`'s units in `ts` order, one step each
     for c in &done.commits {
         let pk = lp.peers[0].engine.package(c).unwrap().unwrap();
@@ -806,11 +806,11 @@ fn late_bodies_a_cut_covers_owe_no_snapshot() {
         let ak = osis_base::Ak::new(format!("x:a{a}.0")).unwrap();
         assert_eq!(lp.peers[2].engine.get(&g, &ak).unwrap(), Some(osis_base::Value::Str("value 2".into())), "W reads another state");
     }
-    assert_eq!(own_snapshots(&lp, 2), 0, "W snapshots state the cut's snapshots carry");
+    assert_eq!(own_snapshots(&lp, 2), 0, "W snapshots state the grant's snapshots carry");
 }
 
-// spec/keys.md §17 (State at a cut), spec/sync-store.md §1 (Chunk reuse): a large value written
-// before a cut reaches its holder through the cut's snapshot, which links the value's chunk
+// spec/keys.md §17 (Granted without history), spec/sync-store.md §1 (Chunk reuse): a large value written
+// before a grant without history reaches its holder through the grant's snapshot, which links the value's chunk
 // tree as written: the snapshot is a few hundred bytes and no chunk is encrypted again.
 #[test]
 fn cut_snapshot_of_a_large_value_reuses_its_chunks() {
@@ -838,9 +838,9 @@ fn cut_snapshot_of_a_large_value_reuses_its_chunks() {
 static BIG: osis_schema::StaticSchema = osis_schema::StaticSchema::new("cutbig.osis", "revision 1; purge_by(author, admin) aspect k:b.0: blob;\n");
 
 // spec/sync-store.md §1 (Repair carries current state), spec/keys.md §17 (Passing on: floors):
-// after a cut, a repair is written as state is: it rewrites the aspect's live value where that
+// after a grant without history, a repair is written as state is: it rewrites the aspect's live value where that
 // value's tree reaches a lost chunk, so the floor clause does not hold it back; a chunk only a
-// replaced version reaches (history, kept) is never passed on, under the cut's epoch or any.
+// replaced version reaches (history, kept) is never passed on, under the grant's epoch or any.
 #[test]
 fn a_repair_after_a_cut_passes_on_live_state_alone() {
     let (mut lp, g, tids) = granted(2, &[]);
@@ -869,7 +869,7 @@ fn a_repair_after_a_cut_passes_on_live_state_alone() {
     let lost: BTreeSet<osis_base::BlobId> = replaced.iter().chain(&shared).copied().collect();
     let e = &mut lp.peers[0].engine;
     assert!(replaced.iter().all(|b| e.read(|tx| tx.blobs.held(b)).unwrap()), "the replaced version is kept");
-    let c = e.relink(&lost, &[g].into(), &mut |_, _| true).unwrap().expect("a repair after the cut");
+    let c = e.relink(&lost, &[g].into(), &mut |_, _| true).unwrap().expect("a repair after the grant");
     let now = e.live_trees(&g).unwrap().blobs;
     assert!(now.is_disjoint(&lost), "the repair links no lost chunk");
     let parts: crate::sync::PartSet = (0..e.header(&c).unwrap().aspects.len()).collect();
@@ -936,12 +936,12 @@ fn forged_expiring_snapshot_ends_no_lasting_value() {
     assert_eq!(content_now(&mut lp, 2, g), keys(&["x"]), "a forged expiry ends a lasting value at B");
 }
 
-// spec/history.md §5 Covered, spec/crdt.md §8: what a cut's expiring snapshots cost over many
-// cuts. A writes "e" (expiring in 100 s) and cuts for N, then for M: each cut writes an expiring
+// spec/history.md §5 Covered, spec/crdt.md §8: what a grant's expiring snapshots cost over many
+// grants without history. A writes "e" (expiring in 100 s) and grants N without history, then M: each grant writes an expiring
 // snapshot ending with "e", and the second covers the first (both end then), so one per expiry
-// and aspect stays however many cuts are made; each covers "e"'s own delta, ending with it (a
+// and aspect stays however many grants without history are made; each covers "e"'s own delta, ending with it (a
 // cover lasts as long as what it covers, spec/history.md §5 Covered). Fails with expiring snapshots covering nothing (the
-// cuts' snapshots pile up until "e" ends).
+// grants' snapshots pile up until "e" ends).
 #[test]
 fn each_cut_replaces_the_last_cuts_expiring_snapshots() {
     let (mut lp, g, tids) = granted(3, &[]);
@@ -958,9 +958,9 @@ fn each_cut_replaces_the_last_cuts_expiring_snapshots() {
         lp.peers[0].engine.grant_with(&g, to, &grant(Role::Read), History::None).unwrap();
     }
     let x = ending(&lp);
-    assert_eq!(x.len(), 2, "each cut writes an expiring snapshot ending with the value");
+    assert_eq!(x.len(), 2, "each grant writes an expiring snapshot ending with the value");
     let e = &mut lp.peers[0].engine;
-    assert_eq!(e.covered(&x[1], &x[0], &g, &ak).unwrap(), Some(true), "a cut's expiring snapshot does not replace the last cut's");
+    assert_eq!(e.covered(&x[1], &x[0], &g, &ak).unwrap(), Some(true), "a grant's expiring snapshot does not replace the last grant's");
     assert_eq!(e.covered(&x[0], &x[1], &g, &ak).unwrap(), Some(false));
     for s in &x {
         assert_eq!(e.covered(s, &delta, &g, &ak).unwrap(), Some(true), "a cover lasts as long as the delta it covers");
@@ -984,9 +984,9 @@ fn read_now(lp: &mut LocalPeer, i: usize, g: Tid) -> Option<osis_base::Value> {
     lp.peers[i].engine.get(&g, &osis_base::Ak::new("x:m.0").unwrap()).unwrap()
 }
 
-// spec/crdt.md §8 Values, spec/keys.md §17 State at a cut: A puts "k" and sets "v" to 1, both
+// spec/crdt.md §8 Values, spec/keys.md §17 Granted without history: A puts "k" and sets "v" to 1, both
 // lasting; then removes "k" by a delta expiring at T1, sets "v" to 2 expiring at T2 and to 3
-// expiring at T1 (T1 < T2); then cuts for N, which holds the cut's snapshots alone. At every time
+// expiring at T1 (T1 < T2); then grants N without history, which holds the grant's snapshots alone. At every time
 // N reads what P, holding the history, reads: "v" 3, then 2 past T1 with "k" back, then 1 past
 // T2. Fails with each snapshot cut from the state as it reads now (past T1 N reads neither "k"
 // nor "v").
@@ -1002,9 +1002,9 @@ fn cut_holder_reads_what_expiring_writes_superseded_once_they_end() {
     write_at(&mut lp, 0, g, None, Op::Remove(V::Str("k".into())), Some(t1));
     write_at(&mut lp, 0, g, Some("v"), Op::Set(V::Int(2)), Some(t2));
     write_at(&mut lp, 0, g, Some("v"), Op::Set(V::Int(3)), Some(t1));
-    cut_for(&mut lp, 0, g, tids[2], Role::Read);
+    grant_without_history(&mut lp, 0, g, tids[2], Role::Read);
     // P syncs with A; N gets A's commits but its deltas on `x:m.0`, which it never opens
-    // (spec/keys.md §17 Passing on): the cut's snapshots carry that aspect's state to it
+    // (spec/keys.md §17 Passing on): the grant's snapshots carry that aspect's state to it
     lp.sync(0, 1).unwrap();
     let ak = osis_base::Ak::new("x:m.0").unwrap();
     let delta_on_m = |h: &osis_commit::Header| !h.kind.is_compaction() && h.aspects.iter().any(|a| a.tid == g && a.ak == ak);
@@ -1021,16 +1021,16 @@ fn cut_holder_reads_what_expiring_writes_superseded_once_they_end() {
     for (at, want) in [(now, map(&[("v", 3)])), (t1, map(&[("k", 0), ("v", 2)])), (t2, map(&[("k", 0), ("v", 1)]))] {
         lp.advance(at.saturating_sub(lp.peers[0].engine.now().0) + 1_000);
         assert_eq!(read_now(&mut lp, 1, g), want, "P, holding the history, past {at}");
-        assert_eq!(read_now(&mut lp, 2, g), want, "N, holding the cut, past {at}");
+        assert_eq!(read_now(&mut lp, 2, g), want, "N, holding the grant's snapshots, past {at}");
     }
 }
 
 // spec/crdt.md §4.7, §8, spec/history.md §5 Covered, §9: randomized differential over expiring
 // snapshots. A writes lasting and expiring map keys and register values, compacts, and writes
-// the expiring snapshots a cut writes (`write_expiring`); H, a writer, forges snapshots of its
+// the expiring snapshots a grant without history writes (`write_expiring`); H, a writer, forges snapshots of its
 // whole state: expiring at a random time, or lasting with every value it holds (a writer's
 // snapshot vouches for what it carries). R1 (a reader) and R2 (a writer) get every snapshot and the same random half
-// of the deltas (a holder granted without history holds no delta from before its cut), in
+// of the deltas (a holder granted without history holds no delta from before its grant), in
 // phases, each in its own random order; R2 restarts at random, drops every body a held
 // snapshot covers and compacts. Between phases time passes. Holding the same commits but what R2 dropped as
 // covered, R1 and R2 read alike at every point, R1 reads no value of a delta whose header it

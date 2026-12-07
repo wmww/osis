@@ -99,7 +99,7 @@ fn a_paired_node_pairs_another() {
     assert!(w.engine(n).node_root().is_some());
 }
 
-// spec/keys.md §17 (State at a cut), §17 (Passing on: floors), notes/history-less-grant.md (What
+// spec/keys.md §17 (Granted without history), §17 (Passing on: floors), notes/history-less-grant.md (What
 // a newcomer gets): node 0 writes t twice, then grants node 1's account read without
 // history (told by a locator); node 1 holds t. Through only sync it reads t's current value, holds no body carrying
 // an earlier write of it, and reads what node 0 writes next.

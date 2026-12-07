@@ -546,7 +546,7 @@ impl Engine {
             true => self.closure_body(&ctx, c)?,
             false => None,
         };
-        // the walk's cut on `t` itself, where its body lies under an epoch its certificate epoch
+        // the walk's excerpt on `t` itself, where its body lies under an epoch its certificate epoch
         // does not reach (`readable_end`): a thing unit's alone
         let own = match kept {
             true => None,
@@ -562,7 +562,7 @@ impl Engine {
         }
         let Some(named) = self.certified_of(c, s)? else { return none(closure, copies) };
         // a kept unit carries nothing the walk reads: its keepers follow `t`'s thing unit as a
-        // stub, whose walk's cut holds all of it (spec/permissions.md §4 Copies)
+        // stub, whose walk's excerpt holds all of it (spec/permissions.md §4 Copies)
         let walk = match kept {
             true => self.certified_of(c, &Unit::thing(*t))?.map(|n| (n.walk, n.walked)).unwrap_or_default(),
             false => (named.walk.clone(), named.walked),
@@ -1179,7 +1179,7 @@ impl Engine {
         // them (spec/sync-judgement.md §1 Certificate blobs); a per-unit copy never is shared,
         // even as a certificate of the same parts elsewhere: `from` holds `b` as a certificate too
         let Some(meta) = self.sync_body(to, id)? else { return Ok(None) };
-        // a copy's cut is its unit's: the same parts may be the walk's under one, S's under another
+        // a copy's excerpt is its unit's: the same parts may be the walk's under one, S's under another
         let from_id = self.blob_body(from, b)?;
         let from_certificate = match from_id {
             Some(f) if f.on.map(|x| x.thing) == id.on.map(|x| x.thing) => self.sync_body(from, &f)?.is_some_and(|m| m.certificate && m.parts == meta.parts),

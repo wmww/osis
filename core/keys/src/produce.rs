@@ -216,7 +216,7 @@ impl Rotation {
 
 /// The boxes a rotation removes (spec/keys.md §12 Sealing): those keyed with a rotated role at an epoch
 /// whose secret its history box carries (`carried`). A box at an epoch it cannot open, does not
-/// hold established or may not carry (below a cut, spec/keys.md §8 Floors) stands: it still
+/// hold established or may not carry (below a grant without history's floor, spec/keys.md §8 Floors) stands: it still
 /// opens for its holder (which then adds that secret to the history where the carry rule lets
 /// it, `history_adds`), and anchors and staleness read current epochs only.
 fn removals(carried: &BTreeMap<Role, BTreeSet<Epoch>>, held_secrets: &Secrets) -> BTreeSet<BoxKey> {
@@ -241,14 +241,14 @@ pub fn rotate(thing: &Tid, roles: &BTreeSet<Role>, held: &ThingEpochs, held_secr
 /// `rotate`, each rotated role's keyset recording `left_out` (the holders the rotation
 /// leaves out of it, with the keysets of each it was left out at and their causes: `LeftOut`; a
 /// keyset with no cause left unrecorded) and carrying
-/// `carried` (`Carried`). `cut`: a grant without history (spec/keys.md §8, Floors): the read
+/// `carried` (`Carried`). `without_history`: a grant without history's rotation (spec/keys.md §8 Without history): the read
 /// floor is its own n and its history box carries no earlier secret, so it removes no box.
 /// `seed`: a link key's minting, a rotation from none whose secrets are the seed's
 /// `kdf("role <role>", seed)`, not random (spec/crypto.md §3); refused for any other rotation.
 /// `bare`: the rotated roles whose keysets carry no KEM key (spec/keys.md §1, Published KEM
 /// keys: the rotator decides). Every new epoch is random (spec/keys.md §1 Rotation).
 #[allow(clippy::too_many_arguments)]
-pub fn rotate_leaving_out(thing: &Tid, roles: &BTreeSet<Role>, held: &ThingEpochs, held_secrets: &Secrets, holders: &[Recipient], left_out: &LeftOut, carried: &Carried, bare: &BTreeSet<Role>, names: &Names, cut: bool, seed: Option<&Secret32>, rng: &mut dyn CryptoRngCore) -> Result<Rotation, Error> {
+pub fn rotate_leaving_out(thing: &Tid, roles: &BTreeSet<Role>, held: &ThingEpochs, held_secrets: &Secrets, holders: &[Recipient], left_out: &LeftOut, carried: &Carried, bare: &BTreeSet<Role>, names: &Names, without_history: bool, seed: Option<&Secret32>, rng: &mut dyn CryptoRngCore) -> Result<Rotation, Error> {
     if seed.is_some() && ROLES.iter().any(|q| held.role(*q).epochs().next().is_some()) {
         return Err(Error::Mismatch("only a random rotation from none takes a link key's seed"));
     }
@@ -275,10 +275,10 @@ pub fn rotate_leaving_out(thing: &Tid, roles: &BTreeSet<Role>, held: &ThingEpoch
             None => Secret32::random(rng),
         });
         let epoch = Epoch::derive(thing, r, n + 1, &secret)?;
-        // the floor (spec/keys.md §8, Floors): a cut's own n; else the greatest floor among
+        // the floor (spec/keys.md §8, Floors): a grant without history's own n; else the greatest floor among
         // its rotator and the holders it boxes (each boxed, none handed what lies below its own)
-        let cut = cut && r == Role::Read;
-        let floor = match (cut, re.has_floors()) {
+        let without_history = without_history && r == Role::Read;
+        let floor = match (without_history, re.has_floors()) {
             (true, _) => n + 1,
             (false, true) => holders.iter().filter(|m| m.role >= r).map(|m| m.floor).max().unwrap_or(0).max(re.own_floor()).min(n + 1),
             (false, false) => 0,
@@ -292,8 +292,8 @@ pub fn rotate_leaving_out(thing: &Tid, roles: &BTreeSet<Role>, held: &ThingEpoch
             wrap = newest_of(established.iter().map(|(e, _)| e));
         }
         // the carry rule (spec/keys.md §8 Floors): what its floor lets in (its rotator's is at most it);
-        // a cut's floor, its own n, none
-        let earlier: Vec<(Epoch, Secret32)> = established.into_iter().filter(|(e, _)| !cut && re.carries_into(floor, e)).collect();
+        // a grant without history's floor, its own n, none
+        let earlier: Vec<(Epoch, Secret32)> = established.into_iter().filter(|(e, _)| !without_history && re.carries_into(floor, e)).collect();
         in_history.insert(r, earlier.iter().map(|(e, _)| *e).collect());
         floors.insert(r, floor);
         // every earlier roles secret held, the carry rule aside (spec/keys.md §7, Roles secrets)

@@ -77,7 +77,7 @@ fn joint_holds_on_a_slice() {
 }
 
 /// K (a member of A) reaches D through [A], [A, O] and [A, H, O]; W removes A on O. D's entries
-/// lack the removal (no body of D rests on it); O stays on a path, so O's stub, cut to the grants
+/// lack the removal (no body of D rests on it); O stays on a path, so O's stub, excerpted to the grants
 /// into it from the path's holders, has the removal with the grant: K, syncing D alone with its
 /// paths' stubs, does not act along the removed hop. Holding stubs without their removals, it
 /// does.

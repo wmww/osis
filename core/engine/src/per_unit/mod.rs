@@ -7,7 +7,7 @@ mod blobs;
 pub(crate) use blobs::RoleKeyEpochs;
 mod certs;
 pub(crate) mod claims;
-pub(crate) use certs::{Cut, judged_valid};
+pub(crate) use certs::{Excerpt, judged_valid};
 pub(crate) mod opened;
 pub(crate) mod unread;
 

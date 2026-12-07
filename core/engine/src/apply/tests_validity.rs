@@ -1199,10 +1199,10 @@ mod close_tests {
     }
 
     // spec/validity.md §3 (Evidence of a commit: every closing part on the holder of each grant
-    // of its path), spec/permissions.md §4 (Copies: S's cut, its grant-class parts): X's unit carries G's un-making, G
+    // of its path), spec/permissions.md §4 (Copies: S's excerpt, its grant-class parts): X's unit carries G's un-making, G
     // holding write on X through H (no holder of X, so no public key record of it goes under X):
     // peer 2, reading X alone, judges the write through G after its close invalid. Failed when no
-    // closing part was evidence, and when the evidence cut left it out.
+    // closing part was evidence, and when the evidence excerpt left it out.
     #[test]
     fn evidence_carries_a_holders_closing_parts() {
         let (mut lp, x, g, [before, unmaking, after]) = writes_around_close(true, unmake);

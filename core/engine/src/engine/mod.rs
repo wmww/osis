@@ -860,8 +860,8 @@ pub struct Core {
     /// The held split commits waiting for a path to open (`apply::paths::Wait`): built again
     /// from `Indexes::paths_unknown` where `None` (an open, a rollback).
     pub(crate) paths_wait: Option<crate::apply::paths::Wait>,
-    /// `Engine::holders_named` per commit (`memo`): a stub cut reads it for every grant commit it
-    /// cuts, and it decodes role parts.
+    /// `Engine::holders_named` per commit (`memo`): a stub's excerpt reads it for every grant commit it
+    /// excerpts, and it decodes role parts.
     pub(crate) holders_named: memo::Memo<CommitId, Arc<BTreeMap<usize, BTreeSet<Tid>>>>,
     /// `Engine::cert_epochs` per read thing (`memo`): what a certificate blob is wrapped under
     /// walks every commit giving read epochs' evidence.

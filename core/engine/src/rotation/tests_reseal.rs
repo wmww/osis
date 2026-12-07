@@ -642,9 +642,9 @@ fn copy_opening_of_a_pending_write_survives_a_restart() {
     assert!(lp.peers[V].engine.snapshot(&g, &x()).is_err(), "V snapshots w2 read from a copy under e_R");
 }
 
-// spec/keys.md §17 (State at a cut: a part's floor is the greatest floor of an epoch it was
-// opened under), §17 (Passing on): A writes w0, then grants N read without history (the cut).
-// P (an admin, with history), holding the cut, reads w0 only from A's copy wrapped under e0: the
+// spec/keys.md §17 (Granted without history: a part's floor is the greatest floor of an epoch it was
+// opened under), §17 (Passing on): A writes w0, then grants N read without history.
+// P (an admin, with history), holding the grant's epoch, reads w0 only from A's copy wrapped under e0: the
 // copy's opening keeps e0's floor, so P's fresh encryption of w0, given the copy or A's own
 // entry, goes under no epoch N opens, and N reads nothing of it.
 #[test]
@@ -666,7 +666,7 @@ fn copy_read_below_a_cut_keeps_its_floor() {
     lp.peers[a].engine.grant_with(&g, &tids[n], &grant(Role::Read), crate::flows::grants::History::None).unwrap();
     send_skipping(&mut lp, a, p, &BTreeSet::from([w0]));
     send_skipping(&mut lp, a, n, &BTreeSet::from([w0]));
-    // P takes the copy once it holds the cut: the opening is e0's, not P's newest epoch's
+    // P takes the copy once it holds the grant's epoch: the opening is e0's, not P's newest epoch's
     assert!(matches!(lp.peers[p].engine.open_entry(&crate::sync::Unit::thing(s), &copy.id, &copied.wrap, &copied.bytes, &[], u64::MAX).unwrap(), crate::sync::Opened::Commit(c, _) if c == w0));
     assert!(reads(&mut lp, p, g, "w0"), "P reads w0 from A's copy");
     let e = &entry.iter().find(|x| x.id == w0).unwrap().entries[0];
@@ -678,7 +678,7 @@ fn copy_read_below_a_cut_keeps_its_floor() {
         let Some((_, key)) = osis_blob::unwrap_any(ne.opening_secrets_of(&g).iter(), &sealed.id, &wrap) else { continue };
         let content = ne.open_commit(&sealed.blob, &key).is_ok_and(|o| !o.commit.parts.is_empty());
         ne.openings_done(&w0);
-        panic!("given {}: N opens P's fresh encryption of w0 from before its cut (content {content})", given.len());
+        panic!("given {}: N opens P's fresh encryption of w0 from before its grant (content {content})", given.len());
     }
 }
 

@@ -318,8 +318,8 @@ impl Engine {
     }
 
     /// Whether a held minting of `x` lies at or above the floor of the epoch this node seals read
-    /// thing `t`'s content under (spec/keys.md §17 State at a cut): always where that floor is 0
-    /// (`t` never cut). A minting below it rides only in bodies a holder granted without history
+    /// thing `t`'s content under (spec/keys.md §17 Granted without history): always where that floor is 0
+    /// (`t` never granted without history). A minting below it rides only in bodies a holder granted without history
     /// never opens, so it counts as no carrier and `x`'s record goes as a certificate, beside the
     /// snapshots carrying `x`'s state. A minting of unknown floor (read in no section) counts as
     /// below.

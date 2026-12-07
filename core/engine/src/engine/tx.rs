@@ -30,7 +30,7 @@ pub struct Tx<'a> {
     /// signal in (`rotation::kem`).
     pub(crate) publishing: Vec<Tid>,
     /// Things whose derived roles this transaction rotates random, as it makes them boxed
-    /// (`rotation::cut_into`): a grant of write or admin outside the mint admin, making it an
+    /// (`rotation::rotation_into_with`): a grant of write or admin outside the mint admin, making it an
     /// actor, the mint admin's departure (spec/keys.md §3 Derived epochs).
     pub(crate) random: Vec<Tid>,
 }

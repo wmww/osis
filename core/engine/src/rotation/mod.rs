@@ -498,14 +498,14 @@ pub(crate) enum Departs {
 /// names mark it by `ts`, signer and blind, and the commit covers that departure itself
 /// (spec/keys.md §10, covers).
 pub(crate) fn rotation_into(tx: &mut Tx<'_>, m: &mut Mutation, a: Tid, roles: &BTreeSet<Role>, held: &ThingEpochs, boxing: &Boxing, departs: Departs) -> Result<Rotation> {
-    cut_into(tx, m, a, roles, held, boxing, departs, false, None)
+    rotation_into_with(tx, m, a, roles, held, boxing, departs, false, None)
 }
 
-/// `rotation_into`; `cut`: a grant without history's rotation (spec/keys.md §8, Floors): its
+/// `rotation_into`; `without_history`: a grant without history's rotation (spec/keys.md §8 Without history): its
 /// read history box carries no earlier secret and its floor is its own n. `seed`: a link key's
 /// minting, its secrets the seed's (spec/crypto.md §3).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn cut_into(tx: &mut Tx<'_>, m: &mut Mutation, a: Tid, roles: &BTreeSet<Role>, held: &ThingEpochs, boxing: &Boxing, departs: Departs, cut: bool, seed: Option<&osis_crypto::Secret32>) -> Result<Rotation> {
+pub(crate) fn rotation_into_with(tx: &mut Tx<'_>, m: &mut Mutation, a: Tid, roles: &BTreeSet<Role>, held: &ThingEpochs, boxing: &Boxing, departs: Departs, without_history: bool, seed: Option<&osis_crypto::Secret32>) -> Result<Rotation> {
     let secrets = secrets_in(tx, &a)?;
     let own = if departs != Departs::No {
         let ts = *m.ts.get_or_insert_with(|| tx.core.hlc.next());
@@ -523,10 +523,10 @@ pub(crate) fn cut_into(tx: &mut Tx<'_>, m: &mut Mutation, a: Tid, roles: &BTreeS
     let bare = kem::bare(tx, &a, roles);
     // a derived role never rotates (spec/keys.md §3 Derived epochs): every holder holds it
     // through M, its epochs move with M's; it rotates random only where it is made boxed in this
-    // transaction (`Tx::random`), by a cut, or at a link key's minting
-    let random_ok = cut || seed.is_some() || tx.random.contains(&a);
+    // transaction (`Tx::random`), by a grant without history, or at a link key's minting
+    let random_ok = without_history || seed.is_some() || tx.random.contains(&a);
     let roles: &BTreeSet<Role> = &roles.iter().copied().filter(|r| random_ok || role_boxed(tx.core, &a, *r).is_some()).collect();
-    let rot = osis_keys::rotate_leaving_out(&a, roles, held, &secrets, &boxing.holders, &boxing.left_out, &carried, &bare, &names, cut, seed, &mut *tx.rng)?;
+    let rot = osis_keys::rotate_leaving_out(&a, roles, held, &secrets, &boxing.holders, &boxing.left_out, &carried, &bare, &names, without_history, seed, &mut *tx.rng)?;
     put_secrets(m, a, &rot.secrets, false)?;
     flows::unseal(tx, m, a, roles)?;
     put_keysets(m, a, &rot.keys)?;
@@ -877,7 +877,7 @@ fn actor_rot(tx: &mut Tx<'_>, t: Tid, rec: Option<osis_base::CreationRecord>, se
     if key && t != tx.core.tid() {
         m.sign_as(t);
     }
-    let rot = cut_into(tx, &mut m, t, &ROLES.into_iter().collect(), &held, &holders, Departs::No, false, seed)?;
+    let rot = rotation_into_with(tx, &mut m, t, &ROLES.into_iter().collect(), &held, &holders, Departs::No, false, seed)?;
     m.op(t, &osis_schema::core_types::ACTOR, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Set(osis_base::Value::Bool(true)) })?;
     let c = Engine::commit_tx(tx, m)?;
     Ok((c, rot))
@@ -1091,7 +1091,7 @@ pub(crate) fn add_history(tx: &mut Tx<'_>, a: Tid) -> Result<Done> {
 }
 
 /// The tip add for `a` (spec/keys.md §8, Floors): a node that may rotate read and holds a
-/// dropped epoch (one no history entry carries on: what a cut lists, a fork beside a cut) boxes
+/// dropped epoch (one no history entry carries on: what a grant without history's rotation lists, a fork beside it) boxes
 /// it to each current holder of read its floor allows that cannot open it, as this node sees,
 /// from the live boxes and the entries it opens; and a holder re-added without history, each
 /// epoch its removal's rotation listed (`floors::readd_epochs`) alike. One commit; nothing when
@@ -1276,8 +1276,8 @@ impl Engine {
     /// rotations of `thing` nothing waits for
     /// (`pass_end_rotations`: withdraws), the re-seals of
     /// the holders the trigger names, the history its current epochs lack (spec/keys.md §14 Re-seal,
-    /// spec/keys.md §7 History box) and the snapshots a cut owes (spec/keys.md §17, State at
-    /// a cut).
+    /// spec/keys.md §7 History box) and the snapshots a grant without history owes (spec/keys.md §17,
+    /// Granted without history).
     pub fn pass_end(&mut self, thing: &Tid) -> Result<Done> {
         if !self.complete_pass(thing)? {
             return Ok(Done::default());
@@ -1329,7 +1329,7 @@ impl Engine {
             Ok(done)
         })
         .and_then(|done| {
-            // the snapshots a cut owes (spec/keys.md §17, State at a cut)
+            // the snapshots a grant without history owes (spec/keys.md §17, Granted without history)
             self.purge_resnapshots()?;
             Ok(done)
         })

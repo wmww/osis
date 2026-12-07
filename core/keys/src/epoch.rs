@@ -699,8 +699,8 @@ impl RoleEpochs {
     }
 
     /// The **dropped** epochs (spec/keys.md §8, Floors): established, secret held, listed by a
-    /// held rotation that may not carry it (the carry rule at that rotation's epoch: what a cut
-    /// lists, a fork beside a cut that a later rotation lists). No history entry carries them on;
+    /// held rotation that may not carry it (the carry rule at that rotation's epoch: what a grant
+    /// without history's rotation lists, a fork beside it that a later rotation lists). No history entry carries them on;
     /// a grant with history boxes them, a holder of one boxes it to a holder lacking it (the tip
     /// add). Ascending.
     pub fn dropped(&self) -> Vec<Epoch> {

@@ -381,9 +381,9 @@ fn a_sync_holder_opens_its_holders_key_records_a_stub_also_carries() {
     assert_eq!(w.engine(1).current_keys(&x).unwrap(), keys, "node 1 holds X's key record");
 }
 
-// spec/permissions.md §4 (Copies: no `secrets.0` part is in any cut): as above, X's key commit
+// spec/permissions.md §4 (Copies: no `secrets.0` part is in any excerpt): as above, X's key commit
 // carries X's keys, which a store of U reads, and X's boxes. Node 1, holding sync on U alone,
-// holds X's keys but no `secrets.0` part of X. Fails where a cut carries a `secrets.0` part.
+// holds X's keys but no `secrets.0` part of X. Fails where an excerpt carries a `secrets.0` part.
 #[test]
 fn a_sync_holder_opens_no_box_of_a_holder_whose_keys_it_reads() {
     let mut w = crate::harness::contacts();

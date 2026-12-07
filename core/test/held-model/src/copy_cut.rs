@@ -1,5 +1,5 @@
-//! Certificate copies cut per unit (spec/permissions.md §4 Copies): a copy of commit c on a
-//! thing x outside S's sync unit holds c's header and S's cut of it, the parts of c on x that S's
+//! Certificate copies excerpted per unit (spec/permissions.md §4 Copies): a copy of commit c on a
+//! thing x outside S's sync unit holds c's header and S's excerpt of it, the parts of c on x that S's
 //! readers read there (each whole), closed over the evidence of each; never a part they neither
 //! open nor judge by. Greenfield, apart from `evaluate`: the question is only which parts a reader
 //! of S holds, so the walk is cut down to what tells the parts apart (a grant write applies by
@@ -15,8 +15,8 @@
 //! What R judges (`Seen`): each body's verdict, which of T's epochs it may encrypt under (blocked
 //! where T's box to A names an epoch of A that is superseded at R: R holds none of A's boxes, so
 //! by order alone; a rotation's box records are for Foreign, not modelled) and A's newest
-//! keyset it holds valid (what it seals T to A at). `whole` is every role-class part of each commit a cut
-//! names; `cut` is the rule (`Rule::Spec`) or a control.
+//! keyset it holds valid (what it seals T to A at). `whole` is every role-class part of each commit an excerpt
+//! names; `excerpt` is the rule (`Rule::Spec`) or a control.
 use crate::gen::Rng;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -108,7 +108,7 @@ pub struct World {
     pub known: Vec<Cid>,
 }
 
-/// Which cut a reader of S holds.
+/// Which excerpt a reader of S holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rule {
     /// spec/permissions.md §4 Copies.
@@ -147,9 +147,9 @@ impl World {
         out
     }
 
-    /// The parts of things outside the unit that S's required set names, as `rule` cuts them,
+    /// The parts of things outside the unit that S's required set names, as `rule` excerpts them,
     /// with T's bodies and R's keysets from elsewhere.
-    pub fn cut(&self, rule: Rule) -> Held {
+    pub fn excerpt(&self, rule: Rule) -> Held {
         let mut need: Held = BTreeSet::new();
         // T's bodies (the unit) bring their evidence
         for c in self.commits.iter().filter(|c| c.thing == T) {
@@ -192,9 +192,9 @@ impl World {
         self.with_own(need)
     }
 
-    /// Every role-class part of each commit the rule's cut names (today's whole copies).
+    /// Every role-class part of each commit the rule's excerpt names (today's whole copies).
     pub fn whole(&self) -> Held {
-        let named: BTreeSet<Cid> = self.cut(Rule::Spec).into_iter().map(|(c, _)| c).collect();
+        let named: BTreeSet<Cid> = self.excerpt(Rule::Spec).into_iter().map(|(c, _)| c).collect();
         let mut out = Held::new();
         for c in self.commits.iter().filter(|c| named.contains(&c.id) && c.thing != T) {
             out.extend(c.parts.iter().map(|d| (c.id, d.ak())).filter(|(_, ak)| ROLE_CLASS.contains(ak)));

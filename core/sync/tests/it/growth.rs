@@ -1300,7 +1300,7 @@ fn key_record_wire(k: usize, held: bool) -> (u64, u64, u64) {
     (sum(&w.net.frames) - before, per_blob.len() as u64, per_blob.values().sum())
 }
 
-// spec/permissions.md §4 (Copies: one blob per distinct cut), spec/permissions.md §4 (Public key
+// spec/permissions.md §4 (Copies: one blob per distinct excerpt), spec/permissions.md §4 (Public key
 // record): a reader of
 // k things another account holds a role on fetches that account's public key record once, not
 // once per thing. Printed: bytes sent to the reader, distinct blobs and fetches, with and without

@@ -558,7 +558,7 @@ impl Ground for Live<'_, '_> {
         let class = Class::Durable;
         if !fresh {
             // a held blob of the commit not tombstoned under S, verbatim under a wrap for S: one
-            // holding the body (a certificate copy exactly S's cut, spec/permissions.md §4 Copies)
+            // holding the body (a certificate copy exactly S's excerpt, spec/permissions.md §4 Copies)
             for b in self.cx.engine.commit_blobs(&c.commit)?.iter() {
                 if self.cx.store.tombstone(s, b)?.is_some() || self.cx.store.blob_len(b)?.is_none() || self.cx.engine.blob_gone(b) || skip.contains(b) || (meta.certificate && !self.cx.engine.body_held_by(&meta, b)) {
                     continue;
@@ -857,7 +857,7 @@ impl Ground for Live<'_, '_> {
 }
 
 /// The key of body `c`'s stand rows (`Store::stand`): its commit ID, and a certificate copy's
-/// thing and cut after it.
+/// thing and excerpt after it.
 fn stand_key(c: &BodyId) -> Vec<u8> {
     let mut k = c.commit.0.to_vec();
     if let Some(x) = &c.on {

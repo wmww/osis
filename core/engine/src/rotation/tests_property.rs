@@ -871,7 +871,7 @@ fn check(run: &mut Run, seed: u64, rotated: bool) {
                 // rotation knowing a removal after that (spec/permissions.md, No taking back); a holder
                 // then by a grant concurrent with the rotation, here or on a holder the epoch
                 // boxes, its rotator unaware, is one. Every grant drawn here goes with history: a
-                // cut's floor would bar the epoch (spec/keys.md §8 Floors)
+                // grant without history's floor would bar the epoch (spec/keys.md §8 Floors)
                 let holder_at: BTreeSet<Epoch> = run.made.keys().filter(|(t2, r2, e2)| *t2 == t && *r2 == r && held_while_current(run, o, d, t, r, e2)).map(|k| k.2).collect();
                 let regained = |e: &Epoch| run.made.iter().any(|((t2, r2, e2), m)| *t2 == t && *r2 == r && (!m.below.contains(&d) || holder_at.contains(e2)) && m.carried.contains(e) && run.ever[d].contains(&(t, r, *e2)));
                 // the boxes within the limit for `d` (`excused`), in any epoch of the history: a

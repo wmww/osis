@@ -1014,7 +1014,7 @@ impl World {
         let (f, b) = (reach(Things::from([a]), true), reach(unit.clone(), false));
         f.intersection(&b).copied().filter(|&x| x != a).collect()
     }
-    /// Holder `h`'s stub at `st`, cut to the grants on it from `from` (the signer and the
+    /// Holder `h`'s stub at `st`, excerpted to the grants on it from `from` (the signer and the
     /// holders on its paths): its grant writes on those grants as its own unit carries them, with
     /// their evidence there; the signer's (no unit in the model: its node's own) every written
     /// grant write on it, with their evidence.

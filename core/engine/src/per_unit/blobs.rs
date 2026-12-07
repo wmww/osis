@@ -796,19 +796,19 @@ impl Engine {
         self.follow_certificates()?;
         let walk = self.core.certified.walk.get(&crate::sync::Unit::thing(*g)).cloned().unwrap_or_default();
         let walked = match cert {
-            // the walk's cut on `g` itself (a readable end): `g`'s role entries, which a node
+            // the walk's excerpt on `g` itself (a readable end): `g`'s role entries, which a node
             // keeping `g` unread reads
-            Cert::Copy(id) if self.own_walk_cut(g, id, parts) => true,
+            Cert::Copy(id) if self.own_walk_excerpt(g, id, parts) => true,
             Cert::Copy(id) => walk.reads(id, parts),
             Cert::Records(rs) => rs.iter().all(|r| walk.records.contains(r)),
         };
         Ok(if walked { Role::Sync } else { Role::Read })
     }
 
-    /// Whether `parts` of `c` are all of the walk's cut of `c` on `g` itself (`readable_end`).
-    fn own_walk_cut(&mut self, g: &Tid, c: &CommitId, parts: &[usize]) -> bool {
-        let cut = self.cut_parts(c, g, crate::per_unit::certs::Cut::Evidence);
-        !parts.is_empty() && parts.iter().all(|ai| cut.contains(ai))
+    /// Whether `parts` of `c` are all of the walk's excerpt of `c` on `g` itself (`readable_end`).
+    fn own_walk_excerpt(&mut self, g: &Tid, c: &CommitId, parts: &[usize]) -> bool {
+        let excerpt = self.excerpt_parts(c, g, crate::per_unit::certs::Excerpt::Evidence);
+        !parts.is_empty() && parts.iter().all(|ai| excerpt.contains(ai))
     }
 
     /// `cert_wrap_secret` with the certificate epoch it wraps under.
@@ -835,7 +835,7 @@ impl Engine {
     }
 
     /// The readable end of role commit `c` on `g` (spec/sync-judgement.md §1 Certificate blobs):
-    /// the walk's cut of `c` on `g` (its grant-class parts held), which goes also as a
+    /// the walk's excerpt of `c` on `g` (its grant-class parts held), which goes also as a
     /// certificate copy at its certificate epoch under `g`'s thing unit where `c`'s body there is
     /// wrapped under an epoch that is neither it nor one it supersedes (directly or through
     /// earlier ones). `None` where `c` has no such parts, no certificate epoch, a body this node
@@ -857,8 +857,8 @@ impl Engine {
             return Ok(None);
         }
         let held = |e: &Self, ai: usize| e.core.ix.commits.get(c).is_some_and(|m| matches!(m.hold(ai), Some(crate::engine::Hold::Body { .. })));
-        let cut: crate::per_unit::Parts = self.cut_parts(c, g, crate::per_unit::certs::Cut::Evidence).into_iter().filter(|ai| held(self, *ai)).collect();
-        if cut.is_empty() {
+        let excerpt: crate::per_unit::Parts = self.excerpt_parts(c, g, crate::per_unit::certs::Excerpt::Evidence).into_iter().filter(|ai| held(self, *ai)).collect();
+        if excerpt.is_empty() {
             return Ok(None);
         }
         let Some(ce) = self.cert_epochs(g)?.commits.get(c).copied() else { return Ok(None) };
@@ -879,7 +879,7 @@ impl Engine {
                 }
             }
         }
-        Ok((!below.contains(&under)).then_some(cut))
+        Ok((!below.contains(&under)).then_some(excerpt))
     }
 
     /// Per certificate of `g`'s units that the evidence of a held commit giving sync epochs of

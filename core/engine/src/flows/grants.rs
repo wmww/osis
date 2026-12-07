@@ -46,8 +46,8 @@ fn written(core: &crate::engine::Core, target: &Tid, old: Option<&PermGrant>, d:
 pub enum History {
     /// Everything this node holds (the history boxes of each epoch it boxes).
     All,
-    /// Nothing: the grant's commit is a cut, a read rotation whose history box carries no earlier
-    /// secret, and the grant's floor is the cut's n.
+    /// Nothing: the grant's commit makes a read rotation whose history box carries no earlier
+    /// secret, and the grant's floor is its n (spec/keys.md §8 Without history).
     None,
 }
 
@@ -89,7 +89,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
             return Err(Error::Permission { tid: target, needs: Role::Admin });
         }
     }
-    // a holder reading the target already holds its history: a cut gives it nothing to withhold
+    // a holder reading the target already holds its history: a grant without history withholds nothing
     if history == History::None && tx.core.key_holders(&target).iter().any(|(m, _)| *m == holder) {
         return Err(Error::Misuse("a grant without history is for a holder that holds no role on the target"));
     }
@@ -145,10 +145,10 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
     }
     let mut m = Mutation::new();
     reset_current(tx, &mut m, target, holder)?;
-    // a grant without history: the cut, a read rotation boxing every current holder and the
+    // a grant without history: a read rotation boxing every current holder and the
     // grantee, carrying no earlier secret; the grant's floor is its n (spec/keys.md §8, Floors)
     let mut grant = grant.clone();
-    let cut = match history {
+    let without_history = match history {
         History::All => None,
         History::None => {
             if let Some(s) = signer {
@@ -163,7 +163,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
                 return Err(Error::Misuse("this node may not rotate the target's read role now"));
             }
             let rotated = BTreeSet::from([Role::Read]);
-            let rot = rotation::cut_into(tx, &mut m, target, &rotated, &epochs, &boxing, rotation::Departs::No, true, None)?;
+            let rot = rotation::rotation_into_with(tx, &mut m, target, &rotated, &epochs, &boxing, rotation::Departs::No, true, None)?;
             grant.floor = rot.role(Role::Read).map(|x| x.epoch.n());
             // a re-add: boxes at each epoch the holder's removal's rotation listed that this node
             // holds (what its earlier nodes read before it left), below its floor; a holder that
@@ -224,7 +224,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
     if let Some(w) = tx.core.junk_boxes.take() {
         put_secrets(&mut m, target, &w, !admin)?;
     }
-    if let Some(s) = signer.filter(|_| cut.is_none()) {
+    if let Some(s) = signer.filter(|_| without_history.is_none()) {
         m.sign_as(s);
     }
     if let Some(f) = frontier {
@@ -234,15 +234,15 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
         m.unchecked();
     }
     let c = Engine::commit_tx(tx, m)?;
-    if let Some(rot) = &cut {
+    if let Some(rot) = &without_history {
         rotation::recorded(tx, target, c, rot, &mut done)?;
-        // the current state under the cut: a snapshot owed of each aspect holding content from
-        // before it (spec/keys.md §17, State at a cut), written right after this transaction
+        // the current state under the rotation: a snapshot owed of each aspect holding content from
+        // before it (spec/keys.md §17, Granted without history), written right after this transaction
         rotation::floors::owe_state(tx, &target)?;
     }
-    // the current history setting, written again under the cut: the holder opens no earlier one
+    // the current history setting, written again under the rotation: the holder opens no earlier one
     // (spec/keys.md §8, Floors)
-    let setting = match cut {
+    let setting = match without_history {
         Some(_) => crate::apply::validity::setting_now(tx.core, &target).map(|s| (*s).clone()),
         None => None,
     };
@@ -509,7 +509,7 @@ impl Engine {
     }
 
     /// `grant` handing `history` of what was written before it (spec/keys.md §8, Floors): a
-    /// grant without it is a cut, so `holder` reads only what is written under its epoch and
+    /// grant without it makes a read rotation, so `holder` reads only what is written under its epoch and
     /// those after it. An admin's grant to a holder holding no role on the target.
     pub fn grant_with(&mut self, target: &Tid, holder: &Tid, grant: &Grant, history: History) -> Result<Done> {
         self.grant_signed_then(None, *target, *holder, grant, false, history, |_| Ok(()))
@@ -590,7 +590,7 @@ impl Engine {
             Ok(done)
         })?;
         done.commits.splice(0..0, covers);
-        // a cut's owed snapshots (the state it carries to the holder) go right after it
+        // a grant without history's owed snapshots (the state it carries to the holder) go right after it
         if history == History::None {
             self.purge_resnapshots()?;
         }
