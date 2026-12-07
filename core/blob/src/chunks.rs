@@ -63,7 +63,7 @@ pub fn chunk_value(sink: &mut dyn TreeSink, params: LargeParams, v: &Value) -> R
 /// threshold or nesting deeper than `room`, the levels left where its link sits (spec/data-model.md
 /// §5: a link counts as the value it reads as).
 pub fn read_value(root: Link, dedup: &Secret32, src: &mut dyn LinkSource, params: LargeParams, max_len: usize, room: usize) -> Result<(Value, usize), Error> {
-    let mut tree = TreeReader::new(root, params.chunk.min, max_len);
+    let mut tree = TreeReader::new(root, params.chunk.min);
     let max = u64::try_from(max_len).unwrap_or(u64::MAX);
     let mut bytes = Vec::new();
     while let Some(c) = tree.next_chunk(dedup, src)? {

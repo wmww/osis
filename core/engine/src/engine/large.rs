@@ -467,7 +467,7 @@ fn references_below(blobs: &mut TxBlobs<'_, '_>, dedup: &Secret32, l: &Link, roo
 /// The value large value `l` reads as within `room` levels; `None` for a byte or text string,
 /// told by its first chunk.
 fn large_content(l: &Link, dedup: &Secret32, src: &mut dyn osis_blob::LinkSource, room: usize) -> std::result::Result<Option<Value>, osis_commit::Error> {
-    let mut tree = osis_blob::TreeReader::new(*l, ChunkParams::FORMAT.min, MAX_READ);
+    let mut tree = osis_blob::TreeReader::new(*l, ChunkParams::FORMAT.min);
     if let Some(c) = tree.next_chunk(dedup, src)?
         && matches!(osis_blob::string_head(&c), Ok(Some(_)))
     {
@@ -798,7 +798,7 @@ impl Engine {
     }
 
     /// One step of a streaming read of a large value of `tid` (the API's `stream`): the next
-    /// plaintext chunk of the canonical bytes `r` walks (`TreeReader::new(link, CHUNK_MIN, ..)`),
+    /// plaintext chunk of the canonical bytes `r` walks (`TreeReader::new(link, CHUNK_MIN)`),
     /// `None` at the end. Memory: one chunk plus the tree path.
     pub fn next_chunk(&mut self, tid: &Tid, r: &mut osis_blob::TreeReader) -> Result<Option<Vec<u8>>> {
         let tid = *tid;

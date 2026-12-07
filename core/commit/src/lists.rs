@@ -124,9 +124,6 @@ impl Header {
     /// Fills linked list `f` from the bytes `linked_lists` gave for it (a header this node
     /// verified when it arrived).
     pub fn fill_stored_list(&mut self, f: ListField, bytes: &[u8]) -> Result<(), Error> {
-        if self.links.get(f).is_none() {
-            return Err(Error::Malformed("no linked list there"));
-        }
         self.read_list(f, bytes)
     }
 }

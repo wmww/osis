@@ -45,7 +45,7 @@ fn not_string() -> Error {
 }
 
 fn tree_reader(link: Link) -> osis_blob::TreeReader {
-    osis_blob::TreeReader::new(link, osis_blob::LargeParams::FORMAT.chunk.min, usize::MAX)
+    osis_blob::TreeReader::new(link, osis_blob::LargeParams::FORMAT.chunk.min)
 }
 
 impl ValueStream {

@@ -137,10 +137,8 @@ impl TreeWriter {
     }
 
     fn close(&mut self, sink: &mut dyn TreeSink, li: usize) -> Result<(), Error> {
+        // a level past TREE_MAX_LEVEL needs 2^48 chunks or more: no value reaches it
         let level = u64::try_from(li + 1).map_err(|_| Error::TooLarge("tree level"))?;
-        if level > TREE_MAX_LEVEL {
-            return Err(Error::TooLarge("tree level"));
-        }
         let open = self.levels.get_mut(li).ok_or(Error::Malformed("tree level"))?;
         let kids = std::mem::take(&mut open.kids);
         open.closed += 1;
@@ -186,8 +184,8 @@ pub fn write_tree(sink: &mut dyn TreeSink, params: ChunkParams, data: &[u8]) -> 
 /// length it passes or reads: a node's lengths sum to its parent's claim, a chunk is as long as
 /// claimed (`Malformed`). `seek` positions it by the lengths alone, so it fetches only the nodes
 /// on the path to the target chunk. Work is bounded by the value size: a chunk other than the
-/// last shorter than `min_chunk` (or empty) is bad input, and at most `max_len / min_chunk + 1`
-/// chunks are visited per pass (`TooLarge` beyond; spec/wire.md §6, tree reader bounds). An
+/// last shorter than `min_chunk` (or empty) is bad input, so a caller refusing past `max_len`
+/// bytes visits at most `max_len / min_chunk + 1` chunks (spec/wire.md §6, tree reader bounds). An
 /// error leaves the reader where it was, so a `Missing` blob can be fetched and the call retried
 /// (lazy fetch, spec/sync-streams.md §5).
 pub struct TreeReader {
@@ -200,17 +198,12 @@ pub struct TreeReader {
     /// Bytes to pass, without fetching, before the next chunk returned (`seek`).
     skip: u64,
     min_chunk: usize,
-    budget: usize,
-    chunks_left: usize,
 }
 
 impl TreeReader {
-    /// `min_chunk` is `CHUNK_MIN` on the wire (`ChunkParams::min`); `max_len` the most bytes the
-    /// caller accepts.
-    pub fn new(root: Link, min_chunk: usize, max_len: usize) -> TreeReader {
-        let min_chunk = min_chunk.max(1);
-        let budget = (max_len / min_chunk).saturating_add(1);
-        TreeReader { root, root_node: None, total: None, stack: Vec::new(), skip: 0, min_chunk, budget, chunks_left: budget }
+    /// `min_chunk` is `CHUNK_MIN` on the wire (`ChunkParams::min`).
+    pub fn new(root: Link, min_chunk: usize) -> TreeReader {
+        TreeReader { root, root_node: None, total: None, stack: Vec::new(), skip: 0, min_chunk: min_chunk.max(1) }
     }
 
     /// Children held on the open path and in the kept root.
@@ -230,7 +223,6 @@ impl TreeReader {
         self.stack.clear();
         self.stack.extend(self.root_node.clone());
         self.skip = offset;
-        self.chunks_left = self.budget;
     }
 
     fn node(dedup: &Secret32, src: &mut dyn LinkSource, link: &Link, expect: Option<(u64, u64)>) -> Result<(u64, Vec<Kid>), Error> {
@@ -271,9 +263,6 @@ impl TreeReader {
                 self.stack.push(node);
                 continue;
             }
-            if self.chunks_left == 0 {
-                return Err(Error::TooLarge("value"));
-            }
             let n = self.stack.len();
             let last = self.stack.iter().enumerate().all(|(i, (_, l))| l.len() <= usize::from(i + 1 == n));
             let mut chunk = src.plaintext(&link)?;
@@ -287,7 +276,6 @@ impl TreeReader {
                 return Err(Error::Malformed("chunk below the minimum before the last"));
             }
             self.pop_link();
-            self.chunks_left -= 1;
             // skip < len = chunk.len()
             chunk.drain(..usize::try_from(std::mem::take(&mut self.skip)).unwrap_or(usize::MAX).min(chunk.len()));
             return Ok(Some(chunk));
@@ -303,7 +291,7 @@ impl TreeReader {
 
 /// Reads a whole tree chunked with `params`; `TooLarge` beyond `max_len` bytes.
 pub fn read_tree(root: &Link, dedup: &Secret32, src: &mut dyn LinkSource, params: ChunkParams, max_len: usize) -> Result<Vec<u8>, Error> {
-    let mut r = TreeReader::new(*root, params.min, max_len);
+    let mut r = TreeReader::new(*root, params.min);
     let mut out = Vec::new();
     while let Some(c) = r.next_chunk(dedup, src)? {
         if out.len().saturating_add(c.len()) > max_len {
@@ -489,6 +477,57 @@ mod tests {
         assert!(parse_node(&one(2, 512 * cmax)).is_ok() && parse_node(&one(2, 512 * cmax + 1)).is_err());
     }
 
+    // spec/wire.md §6: every node but the last of its level closes at its first link from the
+    // second on whose hash starts with 0x00, or at 512 links; the last holds no such link before
+    // its end.
+    #[test]
+    fn nodes_close_by_the_rule() {
+        let mut src = ByHash::default();
+        let root = write_tree(&mut src, SMALL, &data(200_000, 0)).unwrap();
+        let mut closings = 0;
+        let mut walk = vec![(root, true)];
+        while let Some((link, last)) = walk.pop() {
+            let (level, kids) = parse_node(&src.0[&link.hash]).unwrap();
+            let closing = |k: &Kid| k.0.hash[0] == 0;
+            assert!(kids[1..kids.len() - 1].iter().all(|k| !closing(k)), "a closing link inside a node");
+            if !last {
+                assert!(kids.len() == TREE_FANOUT || kids.len() >= 2 && closing(&kids[kids.len() - 1]), "a node closed by no rule");
+            }
+            closings += kids[1..].iter().filter(|k| closing(k)).count();
+            if level > 1 {
+                walk.extend(kids.iter().enumerate().map(|(i, k)| (k.0, last && i + 1 == kids.len())));
+            }
+        }
+        assert!(closings > 5, "{closings}");
+    }
+
+    // spec/wire.md §6: a chunk or node whose content hash is not its link's, or a node of another
+    // level than its parent's less one, is corrupt; a node's level is 1..=48 and it holds 1..=512
+    // links.
+    #[test]
+    fn hashes_and_levels_checked() {
+        let d = Secret32::from_bytes([7; 32]);
+        let mut src = ByHash::default();
+        let (a, b) = (vec![1u8; 20], vec![2u8; 20]);
+        let ca = hash_link(link_hash(&d, &a));
+        src.0.insert(ca.hash, a);
+        let n1 = put_node(&mut src, &d, 1, &[(ca, 20)]);
+        assert_eq!(read_tree(&n1, &d, &mut src, SMALL, usize::MAX).unwrap().len(), 20);
+        // other bytes under the chunk's link
+        src.0.insert(ca.hash, b);
+        assert!(matches!(read_tree(&n1, &d, &mut src, SMALL, usize::MAX), Err(Error::Corrupt)));
+        src.0.insert(ca.hash, vec![1u8; 20]);
+        // a level-1 node under a level-3 root
+        let n2 = put_node(&mut src, &d, 2, &[(n1, 20)]);
+        assert_eq!(read_tree(&n2, &d, &mut src, SMALL, usize::MAX).unwrap().len(), 20);
+        let skip = put_node(&mut src, &d, 3, &[(n1, 20)]);
+        assert!(matches!(read_tree(&skip, &d, &mut src, SMALL, usize::MAX), Err(Error::Corrupt)));
+        let node = |level: i64, n: usize| encode(&Value::List(vec![Value::Int(level), Value::List(vec![Value::link(ca); n]), Value::List(vec![Value::Int(0); n])]));
+        for (level, n, ok) in [(1, 1, true), (TREE_MAX_LEVEL as i64, 1, true), (0, 1, false), (TREE_MAX_LEVEL as i64 + 1, 1, false), (1, TREE_FANOUT, true), (1, TREE_FANOUT + 1, false), (1, 0, false)] {
+            assert_eq!(parse_node(&node(level, n)).is_ok(), ok, "level {level}, {n} links");
+        }
+    }
+
     // spec/wire.md §6: a seek fetches the root and the nodes on the path to the target chunk,
     // and that chunk only; the bytes from there on equal a full read's.
     #[test]
@@ -498,7 +537,7 @@ mod tests {
         let bytes = data(32 * 3000, 0);
         let mut src = ByHash::default();
         let root = write_tree(&mut src, p, &bytes).unwrap();
-        let mut r = TreeReader::new(root, p.min, usize::MAX);
+        let mut r = TreeReader::new(root, p.min);
         let (top, _) = parse_node(&src.0[&root.hash]).unwrap();
         assert!(top >= 2);
         for at in [0u64, 1, 31, 32, 50_000, 95_999, 96_000, 1 << 40] {
@@ -538,14 +577,14 @@ mod tests {
         let d = Secret32::from_bytes([7; 32]);
         let mut src = ByHash::default();
         let empty = write_tree(&mut src, SMALL, b"").unwrap();
-        let mut r = TreeReader::new(empty, SMALL.min, usize::MAX);
+        let mut r = TreeReader::new(empty, SMALL.min);
         r.seek(0);
         assert_eq!(r.next_chunk(&d, &mut src).unwrap(), Some(vec![]));
         assert_eq!(r.next_chunk(&d, &mut src).unwrap(), None);
         r.seek(3);
         assert_eq!(r.next_chunk(&d, &mut src).unwrap(), None);
         let one = write_tree(&mut src, SMALL, b"single chunk").unwrap();
-        let mut r = TreeReader::new(one, SMALL.min, usize::MAX);
+        let mut r = TreeReader::new(one, SMALL.min);
         r.seek(7);
         assert_eq!(r.next_chunk(&d, &mut src).unwrap(), Some(b"chunk".to_vec()));
         r.seek(12);
@@ -557,7 +596,7 @@ mod tests {
         src.0.insert(lb.hash, b.clone());
         src.0.insert(le.hash, vec![]);
         let root = put_node(&mut src, &d, 1, &[(la, 20), (le, 0), (lb, 20)]);
-        let mut r = TreeReader::new(root, SMALL.min, usize::MAX);
+        let mut r = TreeReader::new(root, SMALL.min);
         r.seek(25);
         src.1 = 0;
         assert_eq!(r.next_chunk(&d, &mut src).unwrap(), Some(b[5..].to_vec()));

@@ -492,6 +492,9 @@ fn marks_decode_by_their_rules() {
     osis_base::cbor::put_bytes(&mut b, &[1]);
     assert!(matches!(Path::read(osis_base::cbor::Item::parse(&b, &crate::header::LIMITS).unwrap(), &t(1)), Err(Error::Malformed(_))));
     assert!(Split::seal(&[3; 32], &[t(2)], 0b100).is_err(), "a writer seals no mark past its hops");
+    let mut b = content(1);
+    b.path = Path { purge: 0, things: vec![t(2)], direct: 0b100 };
+    assert!(matches!(b.build(&key(), &TestSecrets, &mut MemoryBlobs::default(), &mut rng()), Err(Error::Build(_))), "a writer states no mark past its hops");
     for (listed, direct) in [(vec![], 1), (vec![t(2), t(4), t(5), t(6)], 0b11111), (many[..16].to_vec(), 1 << 16), (many.clone(), all_hops)] {
         let e = Split::seal(&[3; 32], &listed, direct).unwrap();
         assert_eq!(Some(e.len()), entry_len(listed.len()), "a mark keeps the entry's class");

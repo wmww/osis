@@ -244,6 +244,36 @@ fn an_inline_frontier_is_exact() {
     }
 }
 
+// spec/wire.md §4: an aspect list holds each [tid, ak] once, in one group per thing (a linked list
+// is read without the canonical re-encode a header gets); an inline list is at most
+// CHUNK_THRESHOLD bytes (a header this node stored is read without that check), a linked one above.
+#[test]
+fn list_entries_distinct_and_sized() {
+    let entry = |ak: &[u8]| [ak, &[1, 2, 2, 0x58, 32][..], &[3; 32], &[0x80]].concat();
+    let group = |tid: u8, aks: &[&[u8]]| [&[0x80 + 1 + 6 * aks.len() as u8, 0x4f][..], &[tid; 15], &aks.iter().flat_map(|a| entry(a)).collect::<Vec<_>>()].concat();
+    let list = |groups: &[Vec<u8>]| [&[0x80 + groups.len() as u8][..], &groups.concat()].concat();
+    let read = |b: &[u8]| sample_header().read_list(ListField::Aspects, b);
+    let (a, b): (&[u8], &[u8]) = (&[0x63, b'a', b'.', b'0'], &[0x63, b'b', b'.', b'0']);
+    read(&list(&[group(1, &[a, b]), group(2, &[a])])).unwrap();
+    assert!(matches!(read(&list(&[group(1, &[a, a])])), Err(Error::Malformed(_))), "one aspect twice");
+    assert!(matches!(read(&list(&[group(1, &[a]), group(1, &[b])])), Err(Error::Malformed(_))), "two groups of one thing");
+
+    let mut h = sample_header();
+    h.expires = None;
+    let at = |i: usize| osis_base::Tid::from_bytes([(i % 251) as u8, (i / 251) as u8, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7]);
+    h.aspects = (0..3000).map(|i| AspectEntry { tid: at(i), ..h.aspects[0].clone() }).collect();
+    h.aspects.sort_by(|a, b| crate::header::aspect_order(&a.tid, a.ak.as_str()).cmp(&crate::header::aspect_order(&b.tid, b.ak.as_str())));
+    let inline = h.encode();
+    assert!(inline.len() > CHUNK_THRESHOLD_PLUS);
+    assert!(matches!(Header::decode(&inline), Err(Error::Malformed("inline list above CHUNK_THRESHOLD"))));
+    assert_eq!(Header::decode_stored(&inline).unwrap(), h);
+
+    let d = sec(0xd0, &t(2));
+    let mut m = MemoryBlobs::default();
+    let mut h = linked_as(ListField::Purge, &[0; CHUNK_THRESHOLD_PLUS - 1], &d, &mut m);
+    assert!(matches!(h.resolve(&mut m, &d), Err(Error::Malformed("linked list at or below CHUNK_THRESHOLD"))));
+}
+
 // A read by shape takes exactly what the whole-value decode took: inline lists go by it too, so every
 // list of a built commit passes both ways, and a tree node of another shape is refused.
 #[test]

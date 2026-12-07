@@ -731,20 +731,16 @@ impl Header {
     pub(crate) fn read(v: Item, stored: bool) -> Result<Header, Error> {
         let items = item::list(v)?;
         let version = item::uint(items.first().ok_or(Error::Malformed("empty header"))?)?;
+        // a lower version re-encodes otherwise: not canonical
         if version > FORMAT_VERSION {
             return Err(Error::UnknownVersion(version));
         }
-        if version != FORMAT_VERSION {
-            return Err(Error::Malformed("format version"));
-        }
         let all: Vec<Item> = items.into_iter().collect();
-        // trailing: the flags (a uint), only where not zero
+        // trailing: the flags (a uint), only where not zero; a zero or a reserved bit re-encodes
+        // otherwise: not canonical
         let flags = match all.get(13..).unwrap_or_default() {
             [] => 0,
-            [m] => match item::uint(*m)? {
-                f @ 1..=3 => f,
-                _ => return Err(Error::Malformed("header flags")),
-            },
+            [m] => item::uint(*m)?,
             _ => return Err(Error::Malformed("header arity")),
         };
         let Some([_, signer, path, kind, ts, form, expires, aspects, purge, undoes, blind, frontier, ephemeral]) = all.get(..13).and_then(|x| <[Item; 13]>::try_from(x).ok()) else {
