@@ -3,7 +3,7 @@
 
 ## In flight
 - `davit-known`: main's known failures, by cause (fork causes skipped).
-- `davit-forks-principle`: fork design from first principles → a note `forks-principle` (not landed yet).
+- `davit-forks-adversary`: adversarial review of the fork proposal (notes/forks-principle.md), findings appended there.
 - `davit-spec-skeleton`: spec rewrite piece 1 (TLA shorthand citations, overview, empty new files, terms trimmed; forks a placeholder).
 - `davit-testopt`: gate and default suite cheaper (fork tests left alone).
 
