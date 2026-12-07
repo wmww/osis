@@ -1381,9 +1381,9 @@ impl Core {
     /// writer can reset an entry of its own it has yet to write). Another's role commit giving
     /// nothing is held only while a store entry of it is, charged to its bringer (sync's
     /// `release`), so what anyone brings that no side here applies is bounded by its budget. A
-    /// name keeps a commit only while a valid body naming it is held: what a writer of a thing
-    /// pins so is charged to its own valid bodies, and keeping never makes a name count as held
-    /// that is not. Its inputs: the walk over held signed commits, the entries held role commits
+    /// name keeps a commit only while a valid body naming it is held: a writer of a thing's
+    /// `keys.0` pins a commit of any size per name in its valid bodies there, no more than the
+    /// thing's own bodies it may write, and keeping never makes a name count as held that is not. Its inputs: the walk over held signed commits, the entries held role commits
     /// create and reset, the names of held valid `keys.0` bodies, and the sides, local and
     /// carried by nothing on the wire. Its cost: what `ids` read through, transitively, and their
     /// readers.
