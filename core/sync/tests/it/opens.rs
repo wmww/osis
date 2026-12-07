@@ -666,8 +666,8 @@ fn an_ended_open_served_out_closes_and_its_proof_opens_nothing() {
     }
 }
 
-// spec/sync-opens.md §6 (ending entries judged per entry from what this node holds now),
-// spec/sync-streams.md §4 (Ended members: told ended again as what it is served grows), Routes
+// spec/sync-opens.md §6 (ended: ending entries judged per entry from what this node holds now),
+// spec/sync-streams.md §4 (Ended members: told ended again as what it is served grows); Routes
 // RT_grows: the ending entries of an open ended at s0 grow (a fork's rotation superseding s0,
 // logged before it could be judged one), its credential and the head as they were: the member is
 // told ended again, so its peer joins again from where it stands and takes the entry its stream
@@ -697,7 +697,7 @@ fn an_ended_member_whose_ending_entries_grow_is_told_ended_again() {
     assert!(k.moved.iter().any(|m| matches!(m, Moved::Ended(c, s) if *c == adv.peer && *s == K)), "told ended again: {:?}", k.moved);
 }
 
-// spec/sync-opens.md §6, Routes RT_grows (randomized differential): over random moves of what
+// spec/sync-opens.md §6 (ended); Routes RT_grows (randomized differential): over random moves of what
 // decides the ending entries, of the head and of which epochs are held, an ended member's service
 // is always the one its credential's epoch and the ending entries held now give, and every move of
 // it is told (failed while an ended open kept the service it was first judged at).
