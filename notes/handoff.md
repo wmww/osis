@@ -13,7 +13,7 @@
 - `davit-seq-cold-review`: review and gate of the paged-run work bound fix (5f604e6686).
 - Local branch `davit-move-kept-wip` (unlanded): Lost access waiting for the move-to-kept log; useful only once Tess answers who logs the move (issues/move-to-kept-logs-nothing.md). Delete if the answer makes it moot.
 
-- `davit-spec-validity-review`: old-against-new review of spec piece 5b (d17f730d1c; forks are spec/validity.md §5), plus the spec_remap complaint.
+- `davit-citations`: citation checker (does the cited section hold the rule?) and a sweep of citations into the rewritten spec files.
 
 ## Waiting on Tess
 - Every other question is an issue tagged `tess-call`.
