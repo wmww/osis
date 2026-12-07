@@ -16,5 +16,4 @@ osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=52,OSIS_SYNC_SEEDS=1 issues/differential-classes.md reads thing \d+: .*, the model does not
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=225,OSIS_SYNC_SEEDS=1 issues/differential-classes.md sync set holds thing \d+ as Some\(Stub\), the model None
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=247,OSIS_SYNC_SEEDS=1 issues/differential-classes.md reads thing \d+ unlike the reference
-osis-sync/deposits::a_store_on_a_fork_is_moved_past_its_removal rate:OSIS_SYNC_SALT=1 issues/fork-removal-unserved.md removed, node 1 holds nothing of S
 osis-sync/growth::a_declined_grant_returns_storage_to_a_fresh_worlds - issues/declined-round-judged-again.md read's judgements per round grow
