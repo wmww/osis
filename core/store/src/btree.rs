@@ -95,6 +95,12 @@ impl Page {
         }
         .unwrap_or_else(|| Arc::from([]))
     }
+    fn len(&self) -> usize {
+        match self {
+            Page::Leaf(es) => es.len(),
+            Page::Inner(es) => es.len(),
+        }
+    }
     fn is_empty(&self) -> bool {
         match self {
             Page::Leaf(es) => es.is_empty(),
@@ -343,20 +349,36 @@ fn insert(u: &mut dyn Units, slot: u64, key: &[u8], val: Val, shred: bool) -> Re
     fit(u, slot, page, shred).map(|es| (added, es))
 }
 
-/// Writes changed page `page` back as unit `slot`, split in two if it outgrew a page; its
-/// entries (itself, then a new right sibling).
+/// Writes changed page `page` back as unit `slot`, split if it outgrew a page; its entries
+/// (itself, then new right siblings).
 fn fit(u: &mut dyn Units, slot: u64, page: Page, shred: bool) -> Result<Vec<InnerE>, Error> {
-    if page.size() <= u.page_max() {
-        let e = entry(&page, slot);
-        u.put_page(slot, page, shred)?;
-        return Ok(vec![e]);
+    let mut ps = pieces(u.page_max(), page).into_iter();
+    let Some(first) = ps.next() else { return Err(Error::Corrupt("table page split to nothing")) };
+    let mut es = vec![entry(&first, slot)];
+    if ps.len() == 0 {
+        u.put_page(slot, first, shred)?;
+        return Ok(es);
+    }
+    u.put_page(slot, first, true)?;
+    for p in ps {
+        let right = u.alloc()?;
+        es.push(entry(&p, right));
+        u.put_page(right, p, shred)?;
+    }
+    Ok(es)
+}
+
+/// `page` as pages within `max`, halved until each fits: a page can outgrow its budget by more
+/// than one half holds (a large entry landing beside many small ones). Each entry fits alone
+/// (keys and inline values at most a quarter page).
+fn pieces(max: usize, page: Page) -> Vec<Page> {
+    if page.size() <= max || page.len() < 2 {
+        return vec![page];
     }
     let (a, b) = split(page);
-    let right = u.alloc()?;
-    let es = vec![entry(&a, slot), entry(&b, right)];
-    u.put_page(slot, a, true)?;
-    u.put_page(right, b, shred)?;
-    Ok(es)
+    let mut out = pieces(max, a);
+    out.extend(pieces(max, b));
+    out
 }
 
 /// Removes `key`; true if it was present.
@@ -453,16 +475,23 @@ fn rebalance(u: &mut dyn Units, es: &mut Vec<InnerE>, l: usize, r: usize, shred:
         }
         _ => return Err(Error::Corrupt("uneven table")),
     };
-    if merged.size() <= u.page_max() {
-        es.splice(l..=r, [entry(&merged, ls)]);
-        u.put_page(ls, merged, shred)?;
+    let ps = pieces(u.page_max(), merged);
+    // merged: the left page keeps its entries and gains the right's, deleted
+    let merged = ps.len() == 1;
+    if merged {
         u.delete(rs, true);
-    } else {
-        let (a, b) = split(merged);
-        es.splice(l..=r, [entry(&a, ls), entry(&b, rs)]);
-        u.put_page(ls, a, true)?;
-        u.put_page(rs, b, true)?;
     }
+    let mut new = Vec::with_capacity(ps.len());
+    for (i, p) in ps.into_iter().enumerate() {
+        let slot = match i {
+            0 => ls,
+            1 => rs,
+            _ => u.alloc()?,
+        };
+        new.push(entry(&p, slot));
+        u.put_page(slot, p, shred || !merged)?;
+    }
+    es.splice(l..=r, new);
     Ok(())
 }
 
@@ -735,11 +764,47 @@ mod tests {
         }
     }
 
+    // notes/local-store.md, Tables: every page within `page_max`, even when a large entry lands
+    // beside many small ones (one halving leaves the large one's half over budget).
+    #[test]
+    fn a_large_entry_beside_small_ones_splits_within_budget() {
+        let mut u = Mem { max: 256, ..Mem::default() };
+        let root = create(&mut u).unwrap();
+        let mut model = BTreeMap::new();
+        // 14 entries of 10 B, then one of 137 B sorting after the 13th
+        for k in (0..13u8).chain([200]) {
+            put(&mut u, root, &[k], vec![], false).unwrap();
+            model.insert(vec![k], vec![]);
+        }
+        let big = vec![100u8; 64];
+        put(&mut u, root, &big, vec![1; 64], false).unwrap();
+        model.insert(big, vec![1; 64]);
+        check(&mut u, root, &model);
+    }
+
+    // notes/local-store.md, Tables: a page splits only past `page_max`.
+    #[test]
+    fn a_page_of_exactly_page_max_stays_whole() {
+        let mut u = Mem { max: 256, ..Mem::default() };
+        let root = create(&mut u).unwrap();
+        // 5 B of header, four entries of 10 B plus their values: 211 value bytes
+        for (k, n) in [53, 53, 53, 52].into_iter().enumerate() {
+            put(&mut u, root, &[k as u8], vec![0; n], false).unwrap();
+        }
+        assert_eq!(u.page(root).unwrap().size(), 256);
+        assert_eq!(u.units.len(), 1);
+    }
+
     // spec/crdt.md §8: large states page; notes/local-store.md, Units: values above a quarter page live in their own unit.
     #[test]
     fn overflow_values() {
         let mut u = Mem { max: 256, ..Mem::default() };
         let root = create(&mut u).unwrap();
+        // at most a quarter page inline, past it a unit of its own
+        put(&mut u, root, b"big", vec![7; 64], false).unwrap();
+        assert_eq!(u.units.len(), 1);
+        put(&mut u, root, b"big", vec![7; 65], false).unwrap();
+        assert_eq!(u.units.len(), 2);
         put(&mut u, root, b"big", vec![7; 10_000], false).unwrap();
         assert_eq!(u.units.len(), 2);
         assert_eq!(get(&mut u, root, b"big").unwrap(), Some(vec![7; 10_000]));
