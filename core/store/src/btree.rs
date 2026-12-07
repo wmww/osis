@@ -287,18 +287,23 @@ pub(crate) fn put(u: &mut dyn Units, root: u64, key: &[u8], val: Vec<u8>, shred:
         Val::Inline(val.into())
     };
     let (added, pieces) = insert(u, root, key, val, shred)?;
-    if pieces.len() > 1 {
-        // Keep the root's slot: move its first piece out.
+    grow(u, root, pieces, shred)?;
+    Ok(added)
+}
+
+/// Puts a root split into `pieces` (the first at `root`) under new levels until one page holds
+/// them, keeping the root's slot: each level moves the root's page out.
+fn grow(u: &mut dyn Units, root: u64, mut pieces: Vec<InnerE>, shred: bool) -> Result<(), Error> {
+    while pieces.len() > 1 {
         let first = u.take_page(root)?;
         let moved = u.alloc()?;
         u.put_page(moved, first, shred)?;
-        let mut es = pieces;
-        if let Some(e) = es.first_mut() {
+        if let Some(e) = pieces.first_mut() {
             e.child = moved;
         }
-        u.put_page(root, Page::Inner(es), true)?;
+        pieces = fit(u, root, Page::Inner(pieces), true)?;
     }
-    Ok(added)
+    Ok(())
 }
 
 /// Returns whether the key was new and this node's entries after the op (itself, then new
@@ -386,7 +391,7 @@ pub(crate) fn remove(u: &mut dyn Units, root: u64, key: &[u8], shred: bool) -> R
     match del(u, root, key, shred)? {
         None => return Ok(false),
         Some(p) if p.empty => u.put_page(root, Page::Leaf(Vec::new()), shred)?,
-        Some(_) => {}
+        Some(p) => grow(u, root, p.entries, shred)?,
     }
     // Collapse a root with one child into the root's slot.
     loop {
@@ -400,15 +405,16 @@ pub(crate) fn remove(u: &mut dyn Units, root: u64, key: &[u8], shred: bool) -> R
     }
 }
 
-/// A node's page after a removal below it: whether it is empty, its size, its entry.
+/// A node's page after a removal below it: whether it is empty, its size, its entries (more
+/// than one if a longer first key below outgrew it).
 struct After {
     empty: bool,
     size: usize,
-    entry: InnerE,
+    entries: Vec<InnerE>,
 }
 
 /// Removes `key` below `slot`; `None` if absent, else the node's page after the op (already
-/// saved unless empty). A page is taken only once the key is found below it: every page taken
+/// saved, split if it outgrew a page, unless empty). A page is taken only once the key is found below it: every page taken
 /// is written back or deleted (`Units::take_page`).
 fn del(u: &mut dyn Units, slot: u64, key: &[u8], shred: bool) -> Result<Option<After>, Error> {
     // the leaf entry's index, or the child's and what removing below it left
@@ -440,10 +446,9 @@ fn del(u: &mut dyn Units, slot: u64, key: &[u8], shred: bool) -> Result<Option<A
                 es.remove(i);
                 u.delete(child_slot, shred);
             } else {
-                if let Some(e) = es.get_mut(i) {
-                    *e = child.entry;
-                }
-                if child.size < u.page_max() / 4 && es.len() > 1 {
+                let whole = child.entries.len() == 1;
+                es.splice(i..=i, child.entries);
+                if whole && child.size < u.page_max() / 4 && es.len() > 1 {
                     let (l, r) = if i + 1 < es.len() { (i, i + 1) } else { (i - 1, i) };
                     rebalance(u, es, l, r, shred)?;
                 }
@@ -451,11 +456,11 @@ fn del(u: &mut dyn Units, slot: u64, key: &[u8], shred: bool) -> Result<Option<A
         }
         _ => return Err(Error::Corrupt("table page changed under a removal")),
     }
-    let after = After { empty: page.is_empty(), size: page.size(), entry: entry(&page, slot) };
-    if !after.empty {
-        u.put_page(slot, page, shred)?;
+    if page.is_empty() {
+        return Ok(Some(After { empty: true, size: 0, entries: Vec::new() }));
     }
-    Ok(Some(after))
+    let size = page.size();
+    Ok(Some(After { empty: false, size, entries: fit(u, slot, page, shred)? }))
 }
 
 /// Merges siblings `l` and `l + 1` or, if too big for one page, splits them evenly.
@@ -636,6 +641,7 @@ mod tests {
             Page::decode(self.units.get(&slot).ok_or(Error::Corrupt("table page missing"))?).map(Arc::new)
         }
         fn put_page(&mut self, slot: u64, page: Page, shred: bool) -> Result<(), Error> {
+            assert!(page.size() <= self.max, "page {} > {}", page.size(), self.max);
             self.write(slot, page.encode(), shred)
         }
         fn alloc(&mut self) -> Result<u64, Error> {
@@ -675,14 +681,15 @@ mod tests {
 
     proptest! {
         // spec/crdt.md §8: large states page; notes/local-store.md, Units: pages plus an index
-        // match a map model.
+        // match a map model, keys of every length up to the bound (a quarter page).
         #[test]
         fn matches_model(ops in proptest::collection::vec((any::<bool>(), 0u16..300, 0usize..80), 1..400)) {
             let mut u = Mem { max: 256, ..Mem::default() };
             let root = create(&mut u).unwrap();
             let mut model = BTreeMap::new();
             for (ins, k, vlen) in ops {
-                let key = format!("key{k:05}").into_bytes();
+                let mut key = format!("key{k:05}").into_bytes();
+                key.resize(8 + usize::from(k) * 37 % 57, b'.');
                 if ins {
                     let v = vec![k as u8; vlen];
                     assert_eq!(put(&mut u, root, &key, v.clone(), false).unwrap(), model.insert(key, v).is_none());
@@ -779,6 +786,26 @@ mod tests {
         let big = vec![100u8; 64];
         put(&mut u, root, &big, vec![1; 64], false).unwrap();
         model.insert(big, vec![1; 64]);
+        check(&mut u, root, &model);
+    }
+
+    // notes/local-store.md, Tables: every page within `page_max` after a removal too, where a
+    // child's next first key, longer than the one removed, grows its parent's separator.
+    #[test]
+    fn a_longer_separator_after_a_removal_splits_within_budget() {
+        let mut u = Mem { max: 256, ..Mem::default() };
+        let root = create(&mut u).unwrap();
+        let mut model = BTreeMap::new();
+        // short keys with a long one after each: a removed short first key leaves a long one
+        let key = |i: u8| if i.is_multiple_of(2) { vec![i] } else { vec![i; 64] };
+        for i in 0..200 {
+            put(&mut u, root, &key(i), vec![], false).unwrap();
+            model.insert(key(i), vec![]);
+        }
+        for i in (0..200).step_by(2) {
+            remove(&mut u, root, &key(i), false).unwrap();
+            model.remove(&key(i));
+        }
         check(&mut u, root, &model);
     }
 
