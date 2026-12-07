@@ -252,8 +252,8 @@ Each encoding: state, join beyond §4.1, read, ops, tombstones. In op deltas `D`
 - Join: union by dot; per element `R` max, register by stamp, removal max by `(stamp, v, parts)` (`v` by bytes, parts as the sequence of their `(first dot, end)`). A removal below `E_parent` is pruned.
 - **Live**: an element whose register is present under `E_elem` and that no value removal hides. A removal hides an element whose value is its `v`, whose dot lies in one of its parts and whose register write is stamped below it. A hidden element stays in the state; its write is dead (§4.8).
 - Read: the distinct values of live elements; a large value compares by keyed content hash (spec/data-model.md §6), and of equal links the read shows the lowest live element's.
-- Ops: `add v` → nothing if an element of value `v` is live, else `[6, [], [], [[k, [], [[0, [], D, v]]]]]`. `remove v` → a record `[dot, [D], []]` for every live element of value `v`; for a reference `v`, also a value removal `[k, [], [], 0, v, [Seen+]]` naming the counter range of each part of the aspect the writer holds as a header only (valid at the writer, body not received, not stamped below a held reset of the aspect root), so a removal of any other value covers only elements held. `replace {v…}` → reset `D`, then adds.
-- **Tombstone lifetime**: until the set is reset: until then a tombstone drops a late older add and a removal hides one in its parts. No other collection.
+- Ops: `add v` → nothing if an element of value `v` is live, else `[6, [], [], [[k, [], [[0, [], D, v]]]]]`. `remove v` → a record `[dot, [D], []]` for every live element of value `v`; for a reference `v`, also a value removal `[k, [], [], 0, v, [Seen+]]` naming the counter range of each part of the aspect the writer holds as a header only (valid at the writer, body not received, not stamped below a held reset of the aspect root). A removal of any other value covers only elements held. `replace {v…}` → reset `D`, then adds.
+- **Tombstone lifetime**: until the set is reset: until then a tombstone drops a late older add and a removal hides one in its parts. Nothing else drops a tombstone.
 
 ### 5.6 Map (7)
 - State: `R`, `W`, entry records `{(dot, key): (R_rec, creation, fragment)}`, and locally an index from key to live records (not in the lattice).
@@ -275,7 +275,7 @@ Each encoding: state, join beyond §4.1, read, ops, tombstones. In op deltas `D`
   - Path ops into an entry write into the key. With no live entry, one whose remaining path is empty or starts with a key creates one, `[k, [], key, [its writes against absent]]` (an op writing nothing creates nothing), and one starting with a field or case is refused.
   - `replace`: reset `D`, then puts.
   - `put_new(key, v)`: a creation `[k, [], key, [fragment of v]]` whatever is live, carrying `v` whole and resetting nothing. At a register position other than a map key it writes the register with no reset, even when equal; at any other position it is refused.
-- Tombstones: a tombstone drops an older nested write, and lives until the map is reset. No other collection.
+- Tombstones: a tombstone drops an older nested write, and lives until the map is reset; nothing else drops it.
 
 ### 5.7 Sequences: list (8) and text (9)
 Text is a sequence of immutable chars, run-compressed; a list element holds a fragment. Text removes an element by a **deleted flag**, a list by an **element reset** (a newer nested write then stays hidden, as in a map).
