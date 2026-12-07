@@ -5,7 +5,7 @@
 - `davit-known`: main's known failures, by cause (fork causes skipped).
 - `davit-forks-adversary`: adversarial review of the fork proposal (notes/forks-principle.md), findings appended there.
 - `davit-spec-skeleton`: spec rewrite piece 1 (TLA shorthand citations, overview, empty new files, terms trimmed; forks a placeholder).
-- `davit-testopt`: gate and default suite cheaper (fork tests left alone).
+- `davit-testopt-review`: review and gate of the test-cost job (landed). Gate still 900-1,010 s when roles-model is selected: two `paths` fork properties (`small_family_holds_large`, `random_worlds_hold_large`), which the fork rebuild replaces.
 
 ## Pending
 - `wt` 0.7.0 (reasonable-rust-builds, wmww/agent-skills c8a46db) has the five fixes; installed at user scope, but sessions started before it (and their agents) still run 0.6.1 from PATH. `.claude/wt-mark` already exits early in core/test/fuzz (needed by 0.7.0). Once every running session uses 0.7.0 (a fresh coordinator session), drop: in tools/claim the key-change wipe in fuzz_target() (the cargo-fuzz release-profile removal may stay), the bisect reset, the "release still pruning, retry" hint, and holder()'s re-marking except for the worker-to-reviewer handoff of a still-claimed tree; in .claude/wt-mark the build-key shortcut (target/.wt-mark-key, touch -a: wt does it since 0.6.1); in notes/build.md (Worktrees, Release) the advice to wait for `wt list` to show a tree free.
