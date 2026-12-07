@@ -1452,3 +1452,17 @@ fn a_move_below_its_creation_dies_at_the_creation_though_a_delete_beats_it() {
     assert_eq!(held.dies(w).unwrap(), Some(ts(10 << 16)), "dated by the creation");
     crate::tests_model::reach_holds_the_change(&state, &after, &y);
 }
+
+/// §3.3 rule 7: a writer's encoder refuses a delta of more than `MAX_DELTA_BARE` content-less
+/// elements, however it was built, and encodes one at the bound.
+#[test]
+fn encoder_refuses_more_bare_elements_than_the_bound() {
+    let w = crate::ops::Writer::new(ts(2 << 16), node(2), 1);
+    let deleted = |span| {
+        let elems = [(Dot::new(node(1), 1), SeqElem { deleted: Some((w.delta_stamp(), true)), span, ..SeqElem::bare() })].into_iter().collect();
+        Delta { nonce: [0; 16], fragment: Fragment::Seq(Seq::new(true, Meta::default(), elems)) }
+    };
+    let max = osis_base::format::MAX_DELTA_BARE;
+    assert!(encode_delta(&deleted(max), &crate::testutil::ctx_of(&w), None).is_ok());
+    assert!(encode_delta(&deleted(max + 1), &crate::testutil::ctx_of(&w), None).is_err());
+}

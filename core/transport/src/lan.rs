@@ -509,6 +509,8 @@ mod tests {
         let mut j = Joined::new(Some([4; 32]), 4);
         assert!(j.heard(&other, from).is_some(), "a new join dials it again");
         assert!(Joined::new(None, 4).heard(&other, from).is_some(), "a join without a listener still dials");
+        let mut j = Joined::new(None, 0);
+        assert!(j.heard(&other, from).is_some() && j.heard(&other, from).is_some() && j.recent.is_empty(), "nothing remembered");
     }
 
     // spec/sync-transport.md §4: IPv6 announcements go to the all-nodes group on every link the machine is
@@ -527,13 +529,14 @@ mod tests {
         assert_eq!(addrs[2], ("fe80::1".parse().unwrap(), 2));
         let scopes = link_scopes(addrs);
         assert_eq!(scopes, vec![2, 10]);
+        assert_eq!(link_scopes([("fe80::5".parse().unwrap(), 0)]), Vec::<u32>::new(), "a link-local address with no interface");
         let t = targets(multicast(PORT), &scopes);
         assert_eq!(t, vec![multicast_on(PORT, 2), multicast_on(PORT, 10)]);
         assert!(t.iter().all(|a| matches!(a, SocketAddr::V6(v) if *v.ip() == ALL_NODES && v.port() == PORT)));
         assert_eq!(t[1].to_string(), "[ff02::1%10]:47380");
         assert_eq!(targets(multicast(PORT), &[]), vec![multicast(PORT)]);
         // a scoped group, the IPv4 broadcast and one address go as they are
-        for to in [multicast_on(PORT, 7), broadcast(PORT), "[fe80::9%2]:5".parse().unwrap()] {
+        for to in [multicast_on(PORT, 7), broadcast(PORT), "[fe80::9%2]:5".parse().unwrap(), "[2001:db8::1]:5".parse().unwrap()] {
             assert_eq!(targets(to, &scopes), vec![to]);
         }
     }
@@ -547,6 +550,11 @@ mod tests {
         for ip in ["8.8.8.8", "100.64.0.1", "2001:db8::1", "ff02::1"] {
             assert!(!is_local(ip.parse().unwrap()), "{ip}");
         }
+        // reachable from other networks: none of those, nor unspecified, multicast or broadcast
+        for ip in ["0.0.0.0", "::", "224.0.0.1", "ff02::1", "255.255.255.255", "100.64.0.1", "10.1.2.3"] {
+            assert!(!is_global(ip.parse().unwrap()), "{ip}");
+        }
+        assert!(is_global("8.8.8.8".parse().unwrap()) && is_global("2001:db8::1".parse().unwrap()));
     }
 
     // spec/sync-transport.md §4: an announcement sent over UDP is heard (by hand: localhost socket).

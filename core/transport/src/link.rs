@@ -156,7 +156,7 @@ fn session<C: Connection>(c: &C, mut send: C::Send, mut recv: C::Recv, closer: O
             // a buffer per read, handed over whole: an idle session holds none
             let mut buf = vec![0u8; READ_CHUNK];
             let Ok(n) = recv.read(&mut buf).await else { break };
-            if n == 0 || n > READ_CHUNK {
+            if n == 0 {
                 break;
             }
             buf.truncate(n);
@@ -272,5 +272,9 @@ mod tests {
         assert!(t.send(vec![0; 100], 10));
         assert!(!t.send(vec![0; 1], 10));
         assert_eq!(t.queued.load(Ordering::Acquire), 100);
+        // a queue filled to its cap exactly, not past it
+        t.queued.store(5, Ordering::Release);
+        assert!(t.send(vec![0; 5], 10));
+        assert!(!t.send(vec![0; 1], 10));
     }
 }
