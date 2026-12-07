@@ -87,6 +87,9 @@ pub struct Creds {
     pub head: Option<[u8; 32]>,
     /// The read proofs of its current read epochs: one of another read epoch opens ended.
     pub read_head: Vec<[u8; 32]>,
+    /// What every ending mark of P's thing reads (`Engine::ending_marks`): its opens ended are
+    /// judged again where it moves. Not in `digest`: it shows the peer nothing.
+    pub ending: [u8; 32],
 }
 
 impl Creds {
@@ -163,10 +166,10 @@ impl Creds {
         h.finalize()
     }
 
-    /// `digest` and the tests of heard heads: what a settle compares.
+    /// `digest`, the tests of heard heads and the ending marks: what a settle compares.
     pub fn settled(&self) -> [u8; 32] {
         let mut h = osis_base::hash::Hasher::new();
-        h.update(&self.digest());
+        h.update(&self.digest()).update(&self.ending);
         for c in self.tests.iter().skip(self.tests.len().saturating_sub(self.heard)) {
             h.update(b"t").update(&c.matched());
         }
@@ -189,7 +192,8 @@ pub trait Holds {
     /// record names (`named`).
     fn named(&mut self, proven: &Proven) -> Named;
     /// What an open of P by `by` (a claim key's bound to head sync key `bound`) serves ended
-    /// (spec/sync-opens.md §6): its credential's epoch of P's thing, as held here.
+    /// (spec/sync-opens.md §6): its credential's epoch of P's thing, as held here, and what
+    /// decides its ending entries now.
     fn ended(&mut self, p: &Tid, by: &Credential, bound: Option<[u8; 32]>) -> super::Ended;
     /// Takes a Deposit item (spec/sync-deposits.md §1) a peer offered; `src` is where its peer
     /// budget charge lives (the peer's record, else the connection).
@@ -200,11 +204,6 @@ pub trait Holds {
     /// Whether a peer proving `proven` is answered Head of P not open on its connection, by the
     /// rosters here (spec/sync-opens.md §4 What a request is answered; `Engine::answers_head`).
     fn answers_head(&mut self, p: &Tid, proven: &Proven) -> bool;
-    /// What decides the ending entries of epoch `at` of P's thing (`Engine::ending_mark`): it
-    /// moves only when what an open ended there serves may grow.
-    fn ending_mark(&mut self, _p: &Tid, _at: (osis_base::Role, osis_crypto::Epoch)) -> [u8; 32] {
-        [0; 32]
-    }
     /// Whether a thing a peer proving `proven` proved holds a role on P's thing by the rosters
     /// here (`Engine::holds_role`; P kept unread, it cannot tell: yes).
     fn holds_role(&mut self, _p: &Tid, _proven: &Proven) -> bool {
@@ -287,7 +286,7 @@ fn node_naming(cx: &mut Cx, s: &Unit) -> Option<Naming> {
 /// S's credentials as the engine (read) or `unread` (kept unread) gives them.
 fn node_creds(cx: &mut Cx, unread: &Unread, s: &Unit) -> Option<Arc<Creds>> {
     let holding = cx.store.synced(s)?;
-    let c = match holding {
+    let mut c = match holding {
         // held as a stub it opens as a reader does
         Holding::Read | Holding::Stub => {
             let rc = cx.engine.read_credentials(s).ok()??;
@@ -302,20 +301,27 @@ fn node_creds(cx: &mut Cx, unread: &Unread, s: &Unit) -> Option<Arc<Creds>> {
             None => Creds { holding: Some(holding), ..Creds::default() },
         },
     };
+    // a failed read marks nothing moved
+    c.ending = cx.engine.ending_marks(s).unwrap_or_default();
     Some(Arc::new(c))
 }
 
-/// The epoch an open of S's thing by `by` is ended at (spec/sync-opens.md §6): a sync proof's
-/// sync epoch, a claim key's bound head sync key's, a read proof's read epoch, as the secrets held
-/// here give them (`Engine::credential_epoch`). Never S's state now: a credential's epoch never
-/// moves, so neither does what its ended open serves.
+/// What an open of S's thing by `by` is ended at (spec/sync-opens.md §6): a sync proof's sync
+/// epoch, a claim key's bound head sync key's, a read proof's read epoch, as the secrets held
+/// here give them (`Engine::credential_epoch`), with what decides its ending entries now
+/// (`Engine::ending_mark`).
 pub(crate) fn credential_epoch(cx: &mut Cx, s: &Unit, by: &Credential, bound: Option<[u8; 32]>) -> crate::types::Result<super::Ended> {
     let (sync, read) = match by {
         Credential::SyncProof(k) => (Some(*k), None),
         Credential::ReadProof(m) => (None, Some(*m)),
         Credential::ClaimKey(_) => (bound, None),
     };
-    Ok(super::Ended(cx.engine.credential_epoch(s, sync.as_ref(), read.as_ref())?))
+    let at = cx.engine.credential_epoch(s, sync.as_ref(), read.as_ref())?;
+    let mark = match at {
+        Some((role, e)) => cx.engine.ending_mark(s, role, &e)?,
+        None => [0; 32],
+    };
+    Ok(super::Ended { at, mark })
 }
 
 impl Holds for NodeHolds<'_, '_> {
@@ -394,9 +400,9 @@ impl Holds for NodeHolds<'_, '_> {
     }
 
     fn ended(&mut self, p: &Tid, by: &Credential, bound: Option<[u8; 32]>) -> super::Ended {
-        let Some(s) = point_unit(self.cx, p) else { return super::Ended(None) };
+        let Some(s) = point_unit(self.cx, p) else { return super::Ended::NONE };
         // a failure serves nothing
-        credential_epoch(self.cx, &s, by, bound).unwrap_or(super::Ended(None))
+        credential_epoch(self.cx, &s, by, bound).unwrap_or(super::Ended::NONE)
     }
 
     fn deposit(&mut self, src: crate::store::Source, item: &DepositItem) -> Code {
@@ -409,12 +415,6 @@ impl Holds for NodeHolds<'_, '_> {
         // a failed read tells nothing
         let none = osis_blob::Certificates::default();
         self.cx.engine.proven(&proven.named.claims, &none).and_then(|x| self.cx.engine.answers_head(&s, &x)).unwrap_or(false)
-    }
-
-    fn ending_mark(&mut self, p: &Tid, (role, e): (osis_base::Role, osis_crypto::Epoch)) -> [u8; 32] {
-        let Some(s) = point_unit(self.cx, p) else { return [0; 32] };
-        // a failed read marks nothing moved
-        self.cx.engine.ending_mark(&s, role, &e).unwrap_or([0; 32])
     }
 
     fn holds_role(&mut self, p: &Tid, proven: &Proven) -> bool {

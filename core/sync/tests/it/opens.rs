@@ -600,7 +600,7 @@ fn an_ended_opens_credential_is_replaced_in_place() {
     k.settle();
     let (mut adv, _) = Adv::dials(&mut k, Proven::default(), [2; 32]);
     hit_once(&mut k, &mut adv);
-    let epoch = |k: &Side, adv: &Adv| k.opens.members(adv.peer)[&K].ended.map(|e| e.0.map(|(_, x)| x.n()));
+    let epoch = |k: &Side, adv: &Adv| k.opens.members(adv.peer)[&K].ended.map(|e| e.at.map(|(_, x)| x.n()));
     assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s0)])[0].code, Code::OK);
     adv.find(&mut k, K.tid, SourceClass::Store);
     assert_eq!(epoch(&k, &adv), Some(Some(0)), "ended at its proof's epoch");
@@ -663,6 +663,84 @@ fn an_ended_open_served_out_closes_and_its_proof_opens_nothing() {
 
         adv.find(&mut k, K.tid, SourceClass::Store);
         assert!(k.opens.members(adv.peer).get(&K).is_some_and(|m| m.ended.is_some()), "ended again: {:?}", k.opens.members(adv.peer));
+    }
+}
+
+// spec/sync-opens.md §6 (ending entries judged per entry from what this node holds now),
+// spec/sync-streams.md §4 (Ended members: told ended again as what it is served grows), Routes
+// RT_grows: the ending entries of an open ended at s0 grow (a fork's rotation superseding s0,
+// logged before it could be judged one), its credential and the head as they were: the member is
+// told ended again, so its peer joins again from where it stands and takes the entry its stream
+// passed (failed while an ended open's service was judged once, from its credential alone).
+#[test]
+fn an_ended_member_whose_ending_entries_grow_is_told_ended_again() {
+    let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
+    let mut k = Side::new(3);
+    k.table.set(K, Some(store_with(&s1, &[&s0])));
+    k.table.epochs.insert(s0.pk(), 0);
+    k.table.epochs.insert(s1.pk(), 1);
+    k.settle();
+    let (mut adv, _) = Adv::dials(&mut k, Proven::default(), [2; 32]);
+    hit_once(&mut k, &mut adv);
+    assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s0)])[0].code, Code::OK);
+    adv.find(&mut k, K.tid, SourceClass::Store);
+    let was = k.opens.members(adv.peer)[&K].ended;
+    assert!(was.is_some_and(|e| e.at.is_some()), "ended at its proof's epoch");
+    k.moved.clear();
+    k.table.marks.insert(K.tid, [1; 32]);
+    let mut c = store_with(&s1, &[&s0]);
+    c.ending = [1; 32];
+    k.table.set(K, Some(c));
+    k.settle();
+    let now = k.opens.members(adv.peer)[&K].ended;
+    assert!(now.is_some_and(|e| e.at == was.unwrap().at) && now != was, "same epoch, what it serves grew: {now:?}");
+    assert!(k.moved.iter().any(|m| matches!(m, Moved::Ended(c, s) if *c == adv.peer && *s == K)), "told ended again: {:?}", k.moved);
+}
+
+// spec/sync-opens.md §6, Routes RT_grows (randomized differential): over random moves of what
+// decides the ending entries, of the head and of which epochs are held, an ended member's service
+// is always the one its credential's epoch and the ending entries held now give, and every move of
+// it is told (failed while an ended open kept the service it was first judged at).
+#[test]
+fn an_ended_members_service_follows_its_ending_entries() {
+    let keys: Vec<StepKeys> = (0..3).map(|n| StepKeys::new(1, n)).collect();
+    for seed in 0..40u64 {
+        let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+        let mut next = || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x
+        };
+        let mut k = Side::new(3);
+        k.table.set(K, Some(store_with(&keys[1], &[&keys[0]])));
+        k.table.epochs.insert(keys[1].pk(), 1);
+        k.table.epochs.insert(keys[0].pk(), 0);
+        k.settle();
+        let (mut adv, _) = Adv::dials(&mut k, Proven::default(), [2; 32]);
+        hit_once(&mut k, &mut adv);
+        assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &keys[0])])[0].code, Code::OK);
+        adv.find(&mut k, K.tid, SourceClass::Store);
+        let mut seen = k.opens.members(adv.peer)[&K].ended;
+        let mut head = 1;
+        for step in 0..12 {
+            k.moved.clear();
+            match next() % 3 {
+                0 => drop(k.table.marks.insert(K.tid, [(next() % 3) as u8; 32])),
+                1 => head = 1 + (next() % 2) as usize,
+                _ => drop(k.table.epochs.insert(keys[2].pk(), 2)),
+            }
+            let mut c = store_with(&keys[head], &keys[..head].iter().collect::<Vec<_>>());
+            c.ending = [k.table.marks.get(&K.tid).map_or(0, |m| m[0]); 32];
+            k.table.set(K, Some(c));
+            k.settle();
+            let Some(m) = k.opens.members(adv.peer).get(&K).map(|m| m.ended) else { break };
+            let want = osis_sync::opens::holds::Holds::ended(&mut k.table, &K.tid, &Credential::SyncProof(keys[0].pk()), None);
+            assert_eq!(m, Some(want), "seed {seed} step {step}: served as held now");
+            let told = k.moved.iter().any(|x| matches!(x, Moved::Ended(c, s) if *c == adv.peer && *s == K));
+            assert_eq!(told, m != seen, "seed {seed} step {step}: each move told, none other");
+            seen = m;
+        }
     }
 }
 
@@ -792,7 +870,7 @@ fn a_lower_credential_never_serves_a_higher_open() {
     let read = OfferItem::Hit { hit: adv.hit_on(&s0.read, &S), sig: None, level: osis_proto::Level::Read };
     assert_eq!(adv.offer(&mut k, vec![read])[0].code, Code::OK);
     adv.find(&mut k, S.tid, SourceClass::Reader);
-    let ended = |k: &Side, adv: &Adv| k.opens.members(adv.peer).get(&S).map(|m| m.ended.map(|e| e.0.map(|(r, x)| (r, x.n()))));
+    let ended = |k: &Side, adv: &Adv| k.opens.members(adv.peer).get(&S).map(|m| m.ended.map(|e| e.at.map(|(r, x)| (r, x.n()))));
     assert_eq!(ended(&k, &adv), Some(Some(Some((osis_base::Role::Read, 0)))), "an older read proof: ended at read");
     let sync = proof_hit(&adv, &s1);
     assert_eq!(adv.offer(&mut k, vec![sync])[0].code, Code::OK);

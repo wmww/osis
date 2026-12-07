@@ -461,7 +461,7 @@ fn served_ended(w: &mut World, at: usize, to: usize, s: osis_blob::Unit, after: 
     while w.now().0 < until && w.step_or_wake() {
         for (conn, peer) in w.links_of(at) {
             if let Some(m) = w.node(at).node.opens().members(conn).get(&s).filter(|_| peer == to) {
-                assert!(matches!(m.ended, Some(osis_sync::opens::Ended(Some(_)))), "node {to} is ended at its epoch: {:?}", m.ended);
+                assert!(matches!(m.ended, Some(osis_sync::opens::Ended { at: Some(_), .. })), "node {to} is ended at its epoch: {:?}", m.ended);
                 ended += 1;
             }
         }

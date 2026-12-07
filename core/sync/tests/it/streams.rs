@@ -1945,7 +1945,7 @@ fn ephemeral_listed_and_gone_with_the_connection() {
 
 /// Member S of side `a` ended (`true`) or whole again, as opens would say (spec/sync-opens.md §6).
 fn set_ended(p: &mut Pair, s: Unit, ended: bool) {
-    let at = ended.then(|| osis_sync::opens::Ended(Some((osis_base::Role::Sync, osis_crypto::Epoch::new(1, [1; 32]).unwrap()))));
+    let at = ended.then(|| osis_sync::opens::Ended { at: Some((osis_base::Role::Sync, osis_crypto::Epoch::new(1, [1; 32]).unwrap())), mark: [0; 32] });
     p.a.open.members.get_mut(&C).unwrap().get_mut(&s).unwrap().ended = at;
     p.a.with(p.now, |st, c| st.member_moved(c, Moved::Ended(C, s)));
 }

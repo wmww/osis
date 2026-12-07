@@ -111,7 +111,7 @@ pub struct Table {
     pub chains: BTreeMap<Tid, Vec<Tid>>,
     /// Sharing points whose roster gives no peer a role (`Holds::holds_role`: every peer removed).
     pub removed: BTreeSet<Tid>,
-    /// Per sharing point, what decides its ending entries (`Holds::ending_mark`).
+    /// Per sharing point, what decides its ending entries (`Holds::ended`).
     pub marks: BTreeMap<Tid, [u8; 32]>,
 }
 
@@ -215,13 +215,14 @@ impl Holds for Table {
     fn named(&mut self, proven: &Proven) -> osis_store::Named {
         proven.named.clone()
     }
-    fn ended(&mut self, _p: &Tid, by: &Credential, bound: Option<[u8; 32]>) -> osis_sync::opens::Ended {
+    fn ended(&mut self, p: &Tid, by: &Credential, bound: Option<[u8; 32]>) -> osis_sync::opens::Ended {
         let (role, key) = match by {
             Credential::SyncProof(k) => (osis_base::Role::Sync, Some(*k)),
             Credential::ReadProof(m) => (osis_base::Role::Read, Some(*m)),
             Credential::ClaimKey(_) => (osis_base::Role::Sync, bound),
         };
-        osis_sync::opens::Ended(key.and_then(|k| self.epochs.get(&k)).map(|n| (role, osis_crypto::Epoch::new(u64::from(*n), [*n; 32]).unwrap())))
+        let at = key.and_then(|k| self.epochs.get(&k)).map(|n| (role, osis_crypto::Epoch::new(u64::from(*n), [*n; 32]).unwrap()));
+        osis_sync::opens::Ended { at, mark: at.and(self.marks.get(p).copied()).unwrap_or_default() }
     }
     fn deposit(&mut self, _src: osis_sync::store::Source, _item: &DepositItem) -> Code {
         self.deposited
@@ -231,9 +232,6 @@ impl Holds for Table {
     }
     fn answers_head(&mut self, p: &Tid, _proven: &Proven) -> bool {
         self.heads_answered.iter().any(|s| s.tid == *p)
-    }
-    fn ending_mark(&mut self, p: &Tid, _at: (osis_base::Role, osis_crypto::Epoch)) -> [u8; 32] {
-        self.marks.get(p).copied().unwrap_or_default()
     }
     fn holds_role(&mut self, p: &Tid, _proven: &Proven) -> bool {
         !self.removed.contains(p)

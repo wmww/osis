@@ -308,7 +308,7 @@ fn shown(ctx: &mut Ctx, conn: ConnId, s: &Unit, e: &Entry) -> bool {
         // (a claim key at the head here: nothing written after a holder's removal boxes it):
         // what it is served depends on no position, so neither this node's arrival order nor
         // when it judged the open lets later writes through
-        Some((Some(crate::opens::Ended(at)), by, _)) => {
+        Some((Some(crate::opens::Ended { at, .. }), by, _)) => {
             at.is_some_and(|(role, epoch)| ctx.ground.ends_epoch(s, role, &epoch, &e.blob))
                 || matches!(by, Credential::ClaimKey(k) if ctx.store.carries_claim(s, &e.blob, &k).unwrap_or(false))
         }

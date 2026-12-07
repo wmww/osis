@@ -102,10 +102,20 @@ pub struct Open {
     pub relist: bool,
 }
 
-/// What an ended open or member serves (spec/sync-opens.md §6): the ending entries of this
-/// epoch of the unit's thing, its credential's as held here (none known: nothing).
+/// What an ended open or member serves (spec/sync-opens.md §6): the ending entries of `at`, an
+/// epoch of the unit's thing, its credential's as held here (none known: nothing), judged now.
+/// `mark`: what decides them (`Engine::ending_mark`), so a member is told ended again as they
+/// grow (spec/sync-streams.md §4 Ended members), whenever it was logged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Ended(pub Option<(Role, Epoch)>);
+pub struct Ended {
+    pub at: Option<(Role, Epoch)>,
+    pub mark: [u8; 32],
+}
+
+impl Ended {
+    /// Ended at no epoch known here: served nothing.
+    pub const NONE: Ended = Ended { at: None, mark: [0; 32] };
+}
 
 /// The credential of an ended open that served its peer out (spec/sync-opens.md §6 Served out):
 /// it opens P nothing on this record while it would open it ended here at the same service.
@@ -114,10 +124,9 @@ pub(crate) struct Spent {
     pub by: Credential,
     /// A claim key's: the head sync key its claim was bound to.
     pub bound: Option<[u8; 32]>,
-    /// Its credential's epoch, as held here (none known: it served nothing).
+    /// What it served when it closed: its credential's epoch as held here (none known: it
+    /// served nothing) and what decided its ending entries.
     pub at: Ended,
-    /// What decided its epoch's ending entries when it closed (`Holds::ending_mark`).
-    pub mark: [u8; 32],
 }
 
 /// The credential and service of member `s` (`classes`: the peer's and this side's) shared within opens `via`
@@ -130,7 +139,7 @@ pub(crate) fn derive(opens: &BTreeMap<Tid, Open>, via: &BTreeSet<Tid>, s: &Unit,
     let needs_read = s.kind == osis_blob::UnitKind::Thing && classes == (SourceClass::Reader, SourceClass::Reader);
     let service = |o: &Open| match o.by {
         Credential::ReadProof(_) => o.ended,
-        _ if needs_read && o.level == Level::Read => Some(o.above.unwrap_or(Ended(None))),
+        _ if needs_read && o.level == Level::Read => Some(o.above.unwrap_or(Ended::NONE)),
         _ => o.ended,
     };
     let held = || via.iter().filter_map(|p| Some((*p, opens.get(p)?)));
@@ -139,7 +148,7 @@ pub(crate) fn derive(opens: &BTreeMap<Tid, Open>, via: &BTreeSet<Tid>, s: &Unit,
     }
     match held().find(|(p, _)| *p == s.tid) {
         Some((_, o)) => Some((o.by, service(o))),
-        None => held().next().map(|(_, o)| (o.by, Some(Ended(None)))),
+        None => held().next().map(|(_, o)| (o.by, Some(Ended::NONE))),
     }
 }
 
@@ -3792,8 +3801,8 @@ impl Opens {
             // of a newer (it would serve the peer less than it holds)
             let newer = match (ended, x.ended) {
                 (None, _) => true,
-                (Some(Ended(Some((r, e)))), Some(Ended(Some((q, f))))) => x.level == o.level && r == q && e > f,
-                (Some(Ended(Some(_))), Some(Ended(None))) => x.level == o.level,
+                (Some(Ended { at: Some((r, e)), .. }), Some(Ended { at: Some((q, f)), .. })) => x.level == o.level && r == q && e > f,
+                (Some(Ended { at: Some(_), .. }), Some(Ended { at: None, .. })) => x.level == o.level,
                 _ => false,
             };
             if !newer {
@@ -3901,10 +3910,9 @@ impl Opens {
         if ctx.holds.holds_role(&p, &proven) {
             return;
         }
-        let mark = at.0.map_or([0; 32], |x| ctx.holds.ending_mark(&p, x));
         osis_base::trace::note(|| format!("opens: {p:?} on {conn:?} served out"));
         if let Some(r) = self.records.get_mut(&rid) {
-            r.spent.insert(p, Spent { by, bound, at, mark });
+            r.spent.insert(p, Spent { by, bound, at });
         }
         if self.records.get(&rid).is_some_and(|r| r.kept) {
             self.dirty(rid).spent.insert(p);
@@ -3922,11 +3930,7 @@ impl Opens {
             let o = Open { level: Level::Sync, by: x.by, beacon: [0; 32], bound: x.bound, ended: None, above: None, found: None, relist: false };
             let shown = adm.shows.iter().any(|y| y.credential() == x.by) || adm.tests.iter().any(|t| t.credential() == x.by) || matches!(x.by, Credential::ClaimKey(_));
             shown && !open_of_head(&adm, &o)
-        }) && match x.at.0 {
-            Some(at) => ctx.holds.ending_mark(&p, at) == x.mark,
-            // no epoch held for it when it closed: it served nothing, so it goes once one is
-            None => ctx.holds.ended(&p, &x.by, x.bound) == x.at,
-        };
+        }) && ctx.holds.ended(&p, &x.by, x.bound) == x.at;
         if stays {
             return;
         }
@@ -3962,11 +3966,9 @@ impl Opens {
             self.close_open(ctx, rid, p, moved);
             return;
         }
-        // a credential's epoch never moves: judged again only where no held secret gave it
-        let ended = (!open_of_head(&adm, &o)).then(|| match o.ended {
-            Some(e @ Ended(Some(_))) => e,
-            _ => ctx.holds.ended(&p, &o.by, o.bound),
-        });
+        // its ending entries judged now: a move of what decides them is told (a member
+        // ended again), whether or not its credential moved
+        let ended = (!open_of_head(&adm, &o)).then(|| ctx.holds.ended(&p, &o.by, o.bound));
         self.set_ended(ctx, rid, p, ended, moved);
         // what it serves may already have gone out, or its peer have lost its role since
         if ended.is_some()

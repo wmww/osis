@@ -138,15 +138,16 @@ fn get_opt(r: &mut Rd<'_>) -> Res<Option<u64>> {
 }
 
 /// An open's ended epoch: 0 whole, 1 ended at no epoch known, 2 / 3 ended at a sync / read epoch
-/// (its n and nonce).
+/// (its n and nonce, then its ending mark).
 fn put_ended(w: &mut Vec<u8>, e: Option<super::Ended>) {
     match e {
         None => w.push(0),
-        Some(super::Ended(None)) => w.push(1),
-        Some(super::Ended(Some((role, epoch)))) => {
+        Some(super::Ended { at: None, .. }) => w.push(1),
+        Some(super::Ended { at: Some((role, epoch)), mark }) => {
             w.push(if role == Role::Read { 3 } else { 2 });
             w.extend_from_slice(&epoch.n().to_be_bytes());
             w.extend_from_slice(epoch.nonce());
+            w.extend_from_slice(&mark);
         }
     }
 }
@@ -154,13 +155,13 @@ fn put_ended(w: &mut Vec<u8>, e: Option<super::Ended>) {
 fn get_ended(r: &mut Rd<'_>) -> Res<Option<super::Ended>> {
     let role = match r.u8()? {
         0 => return Ok(None),
-        1 => return Ok(Some(super::Ended(None))),
+        1 => return Ok(Some(super::Ended::NONE)),
         2 => Role::Sync,
         3 => Role::Read,
         _ => return Err(corrupt()),
     };
     let epoch = osis_crypto::Epoch::new(r.u64()?, r.a32()?).map_err(|_| corrupt())?;
-    Ok(Some(super::Ended(Some((role, epoch)))))
+    Ok(Some(super::Ended { at: Some((role, epoch)), mark: r.a32()? }))
 }
 
 /// A member: its classes and the opens it is shared within (its credential and whether it is
@@ -242,7 +243,6 @@ fn encode_spent(x: &Spent) -> Vec<u8> {
     put_credential(&mut w, x.by);
     put_key(&mut w, x.bound);
     put_ended(&mut w, Some(x.at));
-    w.extend_from_slice(&x.mark);
     w
 }
 
@@ -251,9 +251,8 @@ fn decode_spent(v: &[u8]) -> Res<Spent> {
     let by = get_credential(&mut r)?;
     let bound = get_key(&mut r)?;
     let at = get_ended(&mut r)?.ok_or_else(corrupt)?;
-    let mark = r.a32()?;
     r.end()?;
-    Ok(Spent { by, bound, at, mark })
+    Ok(Spent { by, bound, at })
 }
 
 fn encode_open(o: &Open) -> Vec<u8> {
