@@ -3,7 +3,7 @@
 
 ## In flight
 - `davit-conv-units-review`: review and gate of convergence piece 1 (b38621ae08). Pieces 4 (incarnation) and 5 (routes) are independent of Tess's purge answer and go next; piece 2 waits on it.
-- `davit-forks-fable` (Fable, design only, Tess-approved): resolve the second review of notes/forks-principle.md (store under a fork R1/R2, Stale R3, grant meaning across sides R4), model, build plan.
+- `davit-integrity`: fork build piece 2 (integrity completions; a security fix on main needing no fork; issues/left-out-unrecorded.md). The fork proposal (notes/forks-principle.md) is with Tess: stores under a fight, a grant across sides, the header cost. Pieces 3+ wait on her go.
 - `davit-testopt3`: rotation and departure properties cheaper (they set the gate's properties-stage wall time).
 - `davit-conv-routes`: convergence piece 5 (routes: any write ending a holder's grant served to it; closes issues/ended-holder-untold.md).
 
