@@ -22,14 +22,14 @@ Times at one worker on a loaded box.
 
 | cfg | instance | result | distinct states | time |
 |---|---|---|---|---|
-| `J_dep` | grants (h admin, x write), x removed by m1 or h or leaving by itself, one plain rotation; MaxD 3 | pass | 4,090 | 4 s |
-| `J_m` | h granted admin, y removed from M, plain rotations of M, one plain rotation of D; MaxM 3 (finding 1: h rotates random) | pass | 5,884 | 4 s |
-| `J_low1` | grants, removal of x, h lowers the record grant to read | pass | 2,732 | 3 s |
-| `J_low0` | ... to nothing | pass | 3,078 | 4 s |
-| `J_dep4`, `J_m4` | by hand: as `J_dep` with MaxD 4, as `J_m` with MaxM 4 | pass | 61,624; 24,802 | 3 min; 1 min |
+| `J_dep` | grants (h admin, x write), x removed by m1 or h or leaving by itself, one plain rotation; MaxD 3 | pass | 3,200 | 7 s |
+| `J_m` | h granted admin, y removed from M, plain rotations of M, one plain rotation of D; MaxM 3 (finding 1: h rotates random) | pass | 4,674 | 5 s |
+| `J_low1` | grants, removal of x, h lowers the record grant to read | pass | 2,344 | 2 s |
+| `J_low0` | ... to nothing | pass | 2,674 | 2 s |
+| `J_dep4`, `J_m4` | by hand: as `J_dep` with MaxD 4, as `J_m` with MaxM 4 | pass | 52,796; 20,552 | 4 s; 2 s (8 workers) |
 | `P_knowing`, `P_kem`, `P_remy`, `P_hrand` | probes: a write knowing a departure; h seals a random epoch to M by its KEM key; after y leaves M the store takes h's new random write epoch; h rotates and writes knowing y's removal | fail (expected) | | |
-| `E_recon` | write grants box the derived write epoch | fails `NoMLeak` | 10 | 1 s |
-| `E_reconstale` | ... and boxed write rotates derived: x, removed, derives the removal's write epoch from M's scalar | fails `NoStale` | 1,166 | 1 s |
-| `E_nocover` | the store takes stamps under any current write epoch: h grants x write concurrently with m1 removing x | fails `NoStale` | 1,455 | 2 s |
-| `E_f1` | the re-box design (`Named`): h, knowing y left M, writes under the derived read epoch its boxes name | fails `NoLeak` | 789 | 1 s |
-| `E_f1stale` | `Boxed` without `StaleByKeys`: h writes under the frozen read epoch knowing y left M | fails `NoLeak` | 262 | 2 s |
+| `E_recon` | write grants box the derived write epoch | fails `NoMLeak` | 3 | 1 s |
+| `E_reconstale` | ... and boxed write rotates derived: x, removed, derives the removal's write epoch from M's scalar | fails `NoStale` | 786 | 1 s |
+| `E_nocover` | the store takes stamps under any current write epoch: h grants x write concurrently with m1 removing x | fails `NoStale` | 1,108 | 2 s |
+| `E_f1` | the re-box design (`Named`): h, knowing y left M, writes under the derived read epoch its boxes name | fails `NoLeak` | 551 | 1 s |
+| `E_f1stale` | `Boxed` without `StaleByKeys`: h writes under the frozen read epoch knowing y left M | fails `NoLeak` | 124 | 1 s |
