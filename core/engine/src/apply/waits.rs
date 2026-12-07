@@ -377,7 +377,7 @@ pub(crate) struct Waits {
     reading: BTreeMap<CommitId, Tid>,
     /// `reading` by signer: a source author whose chain comes moves the author budgets.
     reading_signed: BTreeMap<Tid, BTreeSet<CommitId>>,
-    /// Actors whose caps freed room the last `wake` read again: looked at again at the next, in
+    /// Things whose caps freed room the last `wake` read again: looked at again at the next, in
     /// case what it read took less than the room.
     reread_caps: BTreeSet<Tid>,
     /// The refused commits `wake` found room for, to read again (`keys::read_refused`).
@@ -410,7 +410,7 @@ pub(crate) struct Waits {
     pub entered_due: BTreeSet<CommitId>,
     /// Tests: the next `wake` examines every pending commit, as a full scan (`Engine::lost_wakes`).
     pub every_due: bool,
-    /// Actors whose applied boxes gave secrets the node's roles did not give then
+    /// Things whose applied boxes gave secrets the node's roles did not give then
     /// (`rotation::may_take_role`), with the roles kept out: taken again once they do
     /// (`flows::retake`). In memory: the open's `reopen_all` refuses and lists
     /// them again.

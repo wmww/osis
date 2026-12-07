@@ -127,7 +127,7 @@ pub(crate) fn note_arrival(tx: &mut Tx<'_>, h: &osis_commit::Header) -> Result<(
     Ok(())
 }
 
-/// Actor `a`'s secrets go (a loss, a destruction, its thing forgotten): its role arrival, its
+/// Thing `a`'s secrets go (a loss, a destruction, `a` forgotten): its role arrival, its
 /// causes, its timed-loss record and its per-thing rows (`Core::unfollow_thing_rows`) go with
 /// them, so nothing left names it.
 pub(crate) fn forget_actor(tx: &mut Tx<'_>, a: &Tid) -> Result<()> {

@@ -270,7 +270,7 @@ fn removals(f: &hm::Frag, out: &mut BTreeSet<&'static str>) {
 /// Units of one conversion.
 struct Conv<'h> {
     hist: &'h History,
-    /// Actors and things: one id space.
+    /// Nodes and things: one id space.
     ids: BTreeMap<Tid, hm::NodeId>,
     /// Commits outside the history (a frontier naming one), by ID or by stamp and source.
     extra: BTreeMap<Result<CommitId, String>, u32>,
@@ -374,7 +374,7 @@ struct Input {
     skipped: BTreeMap<(Tid, Ak), &'static str>,
     /// Held commits by unit: ID, applied here.
     commits: BTreeMap<hm::CommitId, (CommitId, bool)>,
-    /// Actors and things by model id.
+    /// Nodes and things by model id.
     ids: BTreeMap<hm::NodeId, Tid>,
 }
 
