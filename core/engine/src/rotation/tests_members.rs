@@ -2927,8 +2927,8 @@ fn carried_lowerings_on_a_far_thing_stay() {
     }
 }
 
-// spec/history.md §12 (What a held thing needs: a thing naming a commit on it; one that lost a need
-// is judged): peer 4 holds O's keysets by T's certificates alone, and A's certificates only for
+// spec/history.md §12 (What a held thing needs: a thing naming a commit on it, one that lost a need
+// judged): peer 4 holds O's keysets by T's certificates alone, and A's certificates only for
 // the lowering on A they carry, which A's own keyset names too. Once 4 lets T go, O goes and its
 // names with it, so A goes too (failed with a need lost only when no thing named the commit: A's
 // own name held, and A stayed, needed by nothing and judged by nothing).
