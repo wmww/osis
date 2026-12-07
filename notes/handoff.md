@@ -3,7 +3,7 @@
 
 ## In flight
 
-- `davit-untested3`: untested-rules sweep 3 (rest of crdt and transport, memo, perm survivors, store pager).
+- `davit-untested3-review`: review and gate of untested sweep 3 (no product bugs; one shredding test gap closed).
 - `davit-resources-adversary3`: third adversarial review of the resource budget design (e2d7b2f14d); build after.
 - `davit-move-kept`: move to kept unread logs, and Lost access drops secrets only after (issues/move-to-kept-logs-nothing.md).
 
