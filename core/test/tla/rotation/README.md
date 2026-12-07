@@ -223,15 +223,19 @@ notes/forks-principle.md, not built. X: P removes Q (rp, keyset xp, read by P); 
 
 | cfg | setting | result | distinct states |
 |---|---|---|---|
-RESULTS
-| `FS_pernode` | F by main's probes | **fails** `NoLeak`: Carol (z) rotates leaving X out and writes; at Bob (p) r2 is no fight, so her epoch is not excluded; he re-seals X at xp; P reads | 17,047 |
-| `FS_reader` | `Carry="reader"`: a left-out record stands only where its cause does | **fails** `NoLeak`: Carol (p) leaves X out, cause rp; Bob (z) holds rp unapplied, re-seals X at xz; Q reads | 34,237 |
-| `FS_post_norec` | a grant after the fight, `GRec=FALSE` | **fails** `NoTake`: Bob (p, xp not held) grants X, boxing nothing and recording nothing; Carol (z) holds the grant and re-seals X at xz | 2,302 |
-| `FS_post_nostale` | ... `GRec`, `StaleEx=FALSE` | **fails** `NoLeak`: Bob's grant boxes X at xp into epoch 1; at Carol (z) that box is excluded and ignored, she writes under epoch 1; P reads | 4,398 |
-| `FS_preout_noleft` | X left out of epoch 1 with nothing recorded, `LeftBlock=FALSE` | **fails** `NoLeak`: Bob (p) re-seals X at xp into epoch 1 and writes; Carol (z) rotates, her epoch's history gives epoch 1 to Q | 1,199 |
+| `FS_rule` | the rule, X a holder from the start | no violation (unfinished: stopped at 19.7M distinct states, 4.8M queued, 20 min at 14 workers) | 19,711,706+ |
+| `FS_rule_nofight` | the rule, no fight (the race alone) | pass | 1,298,192 |
+| `FS_post` | ... a grant to X after the fight | pass | 304,268 |
+| `FS_preout` | ... X left out of epoch 1 with nothing recorded, re-sealed by sided nodes | no violation (unfinished: stopped at 20.3M distinct states, 4.7M queued, 20 min at 14 workers) | 20,349,763+ |
+| `FS_store` | ... Y's epochs only through a no-order store keeping what it excludes | no violation (unfinished: stopped at 30.5M distinct states, 8.8M queued, depth 19) | 30,508,101+ |
+| `FS_pernode` | F by main's probes | **fails** `NoLeak`: Carol (z) rotates leaving X out and writes; at Bob (p) r2 is no fight, so her epoch is not excluded; he re-seals X at xp; P reads | 19,875 |
+| `FS_reader` | `Carry="reader"`: a left-out record stands only where its cause does | **fails** `NoLeak`: Carol (p) leaves X out, cause rp; Bob (z) holds rp unapplied, re-seals X at xz; Q reads | 42,377 |
+| `FS_post_norec` | a grant after the fight, `GRec=FALSE` | **fails** `NoTake`: Bob (p, xp not held) grants X, boxing nothing and recording nothing; Carol (z) holds the grant and re-seals X at xz | 1,898 |
+| `FS_post_nostale` | ... `GRec`, `StaleEx=FALSE` | **fails** `NoLeak`: Bob's grant boxes X at xp into epoch 1; at Carol (z) that box is excluded and ignored, she writes under epoch 1; P reads | 4,053 |
+| `FS_preout_noleft` | X left out of epoch 1 with nothing recorded, `LeftBlock=FALSE` | **fails** `NoLeak`: Bob (p) re-seals X at xp into epoch 1 and writes; Carol (z) rotates, her epoch's history gives epoch 1 to Q | 998 |
 | `FS_open` | `Open="held"` (no header) | **fails** `Readable`: Carol's z-side write counts at Bob, boxed in her epoch, who may not pass it on | 868,484 |
-| `FS_store_drop` | `Store="drop"` | **fails** `Served`: the store (side z) drops Bob's epoch boxing X at xp, which Carol lacks | 171 |
-| `FS_seeds` | only the trust set's seeds | **fails** `NoLeak` | 19,802 |
+| `FS_store_drop` | `Store="drop"` (the store refuses or drops what it excludes) | **fails** `Served`: the store (side z) drops Bob's epoch boxing X at xp, which Carol lacks | 171 |
+| `FS_seeds` | only the trust set's seeds | **fails** `NoLeak` | 18,525 |
 | `FS_contested` | side-dependent lowerings on any hop | **fails** `Shared`: an epoch made knowing lo, before any side, vanishes at side p | 1,038,863 |
 | `FS_unapplied` | every unapplied lowering, no fight | **fails** `Shared` alike, from the plain race | 19,205 |
 

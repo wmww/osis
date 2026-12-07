@@ -30,7 +30,8 @@
 \*   excluded (the rule) or not. LeftBlock: see Blocked (the rule) or not.
 \* Store: "none" (Y's epochs travel node to node), "pending" (only through a
 \*   store S that took both fight lowerings in one update, so side z, and keeps
-\*   what it excludes as pending: the rule), "drop" (S drops what it excludes).
+\*   what it excludes as waiting and takes its stamps, its head counting every valid
+\*   rotation's epoch: the rule), "drop" (S refuses or drops what it excludes).
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS Seed, Fight, MaxW, MaxR, QY, Carry, Open, Grant, GRec, StaleEx, LeftBlock, Store
@@ -198,11 +199,13 @@ Opens(x, R, E) == Hist({e \in E : ye[e].xbox \in KeysOf(x)} \cup {r.e : r \in {r
 \* - with X a holder of Y at its writer (its keys reach the fork), any box or epoch but those
 \*   already made and not yet at the writer (a box travels with the keyset it names: the race
 \*   of two sides boxing one epoch);
-\* - with X no holder there, the boxes and epochs its writer held. What comes later is an
-\*   admin's of either side giving X history it holds (Shared epochs).
-Reads(x, c) == LET O == IF c.h THEN Opens(x, re \ c.unseen, (DOMAIN ye) \ c.unseenE)
-                        ELSE Opens(x, c.seen, c.seenE) IN
-               c.e \in O \/ \E k \in cp : k.id = c.id /\ k.e \in O
+\* - with X no holder there, the boxes and epochs its writer held, opening its own epoch.
+\*   What comes later (an admin of either side giving X history it holds, a reader passing it
+\*   on) is the readers' to do: the write's keys do not reach the fork.
+Reads(x, c) == IF c.h
+               THEN LET O == Opens(x, re \ c.unseen, (DOMAIN ye) \ c.unseenE) IN
+                    c.e \in O \/ \E k \in cp : k.id = c.id /\ k.e \in O
+               ELSE c.e \in Opens(x, c.seen, c.seenE)
 NoLeak == \A c \in wr : c.ks # "none" => ~Reads(Removed(c.ks), c)
 \* NoTake: a box resting on a grant made on a side never seals X at a keyset of the party that side removed
 NoTake == \A r \in re : r.src # "none" => r.k \notin KeysOf(Removed(r.src))
