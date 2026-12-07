@@ -550,8 +550,9 @@ fn race_flipped() -> (World, ShareLink, osis_base::Tid, osis_base::Tid) {
 // spec/links.md §1 (Single use), §2 (First contact), spec/permissions.md §5.1, §3 (No secret taken back): the
 // flipped race's winner, which dropped K's secrets and units as a void grant's holder, kept the
 // link's peers, so the finalization reaches it; it holds its grant, fetches what it dropped and
-// reads K again (`race_flipped`). Ignored: the loser's must-hold join never reaches the readers
-// that dropped it, the quiet check failing in `race_flipped`.
+// reads K again (`race_flipped`). Ignored: the finalization lies under an epoch the winner lacks
+// (its first assertion fails), and the loser's must-hold join never reaches the readers that
+// dropped it (the quiet check in `race_flipped`).
 #[test]
 #[ignore = "issues/ended-holder-untold.md"]
 fn a_single_use_race_flipped_by_the_finalization_reads_again() {
