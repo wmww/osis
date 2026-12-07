@@ -16,7 +16,7 @@
 - `davit-conv-rows-review`: review and gate of convergence piece 2's streams half (1bd0a91cfc). The engine half (one want per commit, take_redeliver, take_wakes, let-go forget, cover index, missing-set forgetting; Tess's purge question built as recommended) follows.
 - `davit-reader-boxing-build`: build reader boxing and the Stranded relay as modelled (23bbee6f0f; two limits on reader boxes, decided by Davit as rule shape).
 
-- `davit-snapshot-2-review`: review and gate of snapshot piece 2 (memo views); adversarial view-vs-recompute harness. Piece 3 (persistent index state) next.
+- `davit-snapshot-3`: snapshot reads piece 3 (persistent index state on imbl; journals and undo log deleted; memory per commit measured).
 
 ## Waiting on Tess
 - Every other question is an issue tagged `tess-call`.
