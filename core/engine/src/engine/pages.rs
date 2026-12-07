@@ -3243,9 +3243,9 @@ mod tests {
         received_kept(&mut txn, &unit, &mut st, delta);
     }
 
-    // notes/engine-paged.md (The work bound): however a hostile delta spreads its runs' work
-    // (many cheap runs, many just under the budget, one dearer than it, rising), the runs go
-    // whole after at most the budget plus two runs, and one dear run runs again.
+    // spec: none (internal: notes/engine-paged.md, The work bound): however a hostile delta
+    // spreads its runs' work (many cheap runs, many just under the budget, one dearer than it,
+    // rising), the runs go whole after at most the budget plus two runs; one dear run runs again.
     #[test]
     fn runs_bound_total_work() {
         let budget = 1_000;
