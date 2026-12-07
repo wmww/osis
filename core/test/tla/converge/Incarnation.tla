@@ -8,7 +8,8 @@
 \*     where no cursor is in play: nothing of S logged at A). B holds the
 \*     record position (incarnation, position) of A's latest acknowledgement
 \*     and names it at Resume; one naming no position of A's record makes B
-\*     state every statement again. Tag "inc": a record draws a new
+\*     state every statement again (built as the record lost: the next
+\*     connection is a first contact, which states everything). Tag "inc": a record draws a new
 \*     incarnation at its first write after a start, recording where the one
 \*     before ended (as the node log's cursor, spec/sync-streams.md §3);
 \*     "counter": a plain write counter; "none": no check (today's detection
@@ -19,7 +20,8 @@
 \*     stored position. A drops S, its log forgetting S's events with no
 \*     deletion (a shred), and keeps it again with any part of it.
 \*     UnitInInc: A names S's log incarnation, new at each keep, and a
-\*     position taken under another lists from the start.
+\*     position taken under another lists from the start (built as a began
+\*     event, logged at each keep, read past the position).
 \*   Face "class": B joins as a stub (served role entries alone) and widens
 \*     to reader. ClassInInc: the class is part of what a position counts
 \*     against.

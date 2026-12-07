@@ -29,7 +29,7 @@
 //! - `N/ s` S is owed a pull from the start, gone once streams set the sources' places of S
 //!   back to the start (`Store::reset_anew`): value empty, its copy was dropped kept
 //!   unread (`Store::set_unheld`, written with the drop; it takes nothing until judged again);
-//!   `ANEW_RAISED`, S was raised from kept unread to read (`Store::set_holdings`) or a strong
+//!   `ANEW_RAISED`, the class S is synced as moved (`Store::set_holdings`) or a strong
 //!   in its sync unit reaches a thing whose record the engine lacks (`CipherStore::refetch`); `ANEW_SOME`,
 //!   pulled from the start only at the sources whose rows say so: told a refusal of S under
 //!   another head (spec/sync-streams.md §4 Refused; S's head moved kept unread over a refusal
@@ -116,6 +116,8 @@ pub(crate) mod tag {
     // opens: the credential of an ended open that served the peer out (record-wide, by sharing
     // point; spec/sync-opens.md §6 Served out)
     pub(crate) const SPENT: u8 = b'X';
+    // opens: the record position (record-wide; spec/sync-opens.md §3 Record position)
+    pub(crate) const RECORD_AT: u8 = b'i';
     // streams: the stream's cursor (record-wide), a member at it, where a member not at it
     // joins from (joining, or stopped where it left: one row, so a member leaving one connection
     // and joining another from where it stood writes nothing); what the source showed: an entry

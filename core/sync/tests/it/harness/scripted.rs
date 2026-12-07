@@ -338,6 +338,17 @@ impl Side {
         self.settle();
     }
 
+    /// A backup of its device as it stands (`restore`).
+    pub fn backup(&self) -> (MemoryBackend, MemoryRoot) {
+        (self.device.0.copy(), self.device.1.copy())
+    }
+
+    /// Restored from backup `b`: its device replaced by a copy of the backup's, and restarted.
+    pub fn restore(&mut self, b: &(MemoryBackend, MemoryRoot)) {
+        self.device = (b.0.copy(), b.1.copy());
+        self.restart();
+    }
+
     /// Takes one message and settles, then loses power before the step's end: opens' records of
     /// that step are not written (what the store took in the step stays), nothing it sent goes,
     /// and it restarts.
@@ -600,18 +611,18 @@ impl Adv {
         self.next += 1;
         let round = 1000 + u64::from(self.next);
         // Adv states its open of P (spec/sync-opens.md §3 Statements), then its size
-        self.send(h, Msg::Units { tid: p, kind: osis_proto::UnitsKind::Open, n: 1, round: 0, units: Vec::new(), more: false });
-        self.send(h, Msg::Units { tid: p, kind: osis_proto::UnitsKind::Size, n: u64::MAX, round, units: Vec::new(), more: false });
+        self.send(h, Msg::Units { tid: p, kind: osis_proto::UnitsKind::Open, n: 1, round: 0, units: Vec::new(), more: false, at: None });
+        self.send(h, Msg::Units { tid: p, kind: osis_proto::UnitsKind::Size, n: u64::MAX, round, units: Vec::new(), more: false, at: None });
         let mut sent = std::mem::take(&mut self.skipped);
         sent.extend(h.sent());
         for (_, m) in sent {
             match m {
                 Msg::Units { tid, kind: osis_proto::UnitsKind::List | osis_proto::UnitsKind::Name, units, .. } if tid == p => {
                     let units = units.into_iter().map(|(u, _)| (u, Some(class))).collect();
-                    self.send(h, Msg::Units { tid: p, kind: osis_proto::UnitsKind::Answer, n: 0, round: 0, units, more: false });
+                    self.send(h, Msg::Units { tid: p, kind: osis_proto::UnitsKind::Answer, n: 0, round: 0, units, more: false, at: None });
                 }
                 Msg::Units { tid, kind: osis_proto::UnitsKind::Open, .. } if tid == p => {
-                    self.send(h, Msg::Units { tid: p, kind: osis_proto::UnitsKind::Answer, n: 0, round: 0, units: Vec::new(), more: false });
+                    self.send(h, Msg::Units { tid: p, kind: osis_proto::UnitsKind::Answer, n: 0, round: 0, units: Vec::new(), more: false, at: None });
                 }
                 _ => {}
             }

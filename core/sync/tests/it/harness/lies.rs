@@ -117,7 +117,7 @@ impl Liar {
                 r.events = self.log(r.events);
                 vec![Msg::PullReply(r)]
             }
-            (Lie::Declare(class), Msg::Units { tid, kind, n, round, mut units, more }) => {
+            (Lie::Declare(class), Msg::Units { tid, kind, n, round, mut units, more, at }) => {
                 // a unit name's first byte is its kind: 0 a thing unit, 1 a kept unit
                 let fits = |n: &UnitName| match class {
                     osis_proto::SourceClass::Store => n.0[0] == 1,
@@ -127,7 +127,7 @@ impl Liar {
                 for (_, c) in units.iter_mut().filter(|(n, c)| c.is_some() && fits(n)) {
                     *c = Some(class);
                 }
-                vec![Msg::Units { tid, kind, n, round, units, more }]
+                vec![Msg::Units { tid, kind, n, round, units, more, at }]
             }
             (_, m) => vec![m],
         }

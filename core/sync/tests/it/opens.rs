@@ -519,7 +519,7 @@ fn each_listing_round_pairs_its_own_sizes() {
     adv.send(&mut k, Msg::Offer { id, items: vec![proof_hit(&adv, &s0)] });
     // the store names its one kept unit itself, outside its size (spec/sync-opens.md §4 Listing)
     assert_eq!(sizes_and_lists(&k.sent()), (vec![(1, 0)], 0), "round 1 begins at the open");
-    let size = |round, n| Msg::Units { tid: K.tid, kind: osis_proto::UnitsKind::Size, n, round, units: Vec::new(), more: false };
+    let size = |round, n| Msg::Units { tid: K.tid, kind: osis_proto::UnitsKind::Size, n, round, units: Vec::new(), more: false, at: None };
     adv.send(&mut k, size(1, 5));
     assert_eq!(sizes_and_lists(&k.sent()), (vec![], 1), "the side naming fewer lists");
     adv.send(&mut k, size(1, 5));
@@ -537,7 +537,7 @@ fn each_listing_round_pairs_its_own_sizes() {
 fn a_page_within_no_open_here_is_answered_empty() {
     let s0 = StepKeys::new(1, 0);
     let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
-    adv.send(&mut k, Msg::Units { tid: K.tid, kind: osis_proto::UnitsKind::Name, n: 0, round: 0, units: vec![(K.name(), Some(SourceClass::Store))], more: false });
+    adv.send(&mut k, Msg::Units { tid: K.tid, kind: osis_proto::UnitsKind::Name, n: 0, round: 0, units: vec![(K.name(), Some(SourceClass::Store))], more: false, at: None });
     let answers: Vec<Msg> = k.sent().into_iter().map(|(_, m)| m).filter(|m| matches!(m, Msg::Units { kind: osis_proto::UnitsKind::Answer, .. })).collect();
     assert!(matches!(&answers[..], [Msg::Units { units, .. }] if units.is_empty()), "{answers:?}");
 }
@@ -550,7 +550,7 @@ fn a_page_within_no_open_here_is_answered_empty() {
 fn a_round_sized_before_this_side_opens_is_begun_anew_once_it_opens() {
     let s0 = StepKeys::new(1, 0);
     let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
-    let units = |kind, n, round, units| Msg::Units { tid: K.tid, kind, n, round, units, more: false };
+    let units = |kind, n, round, units| Msg::Units { tid: K.tid, kind, n, round, units, more: false, at: None };
     adv.send(&mut k, units(osis_proto::UnitsKind::Open, 1, 0, vec![]));
     adv.send(&mut k, units(osis_proto::UnitsKind::Size, 5, 3, vec![]));
     adv.send(&mut k, units(osis_proto::UnitsKind::Name, 0, 0, vec![(K.name(), Some(SourceClass::Store))]));
@@ -652,7 +652,7 @@ fn an_ended_open_served_out_closes_and_its_proof_opens_nothing() {
         }
         assert!(!k.open(adv.peer, &K), "served out, a removed holder's open closes");
         assert!(sent.iter().any(|(_, m)| matches!(m, Msg::Units { tid, kind: osis_proto::UnitsKind::Open, n: 0, .. } if *tid == K.tid)), "stated closed: {sent:?}");
-        adv.send(&mut k, Msg::Units { tid: K.tid, kind: osis_proto::UnitsKind::Answer, n: 0, round: 0, units: Vec::new(), more: false });
+        adv.send(&mut k, Msg::Units { tid: K.tid, kind: osis_proto::UnitsKind::Answer, n: 0, round: 0, units: Vec::new(), more: false, at: None });
 
         assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s0)])[0].code, Code::DECLINED, "its proof opens nothing more");
         // a fork's rotation superseding s0 comes to be held with a new head
@@ -763,7 +763,7 @@ fn a_spent_proof_of_an_epoch_not_held_opens_again_once_held() {
     k.opens.reported(osis_sync::opens::Reported::Served(adv.peer, K));
     k.settle();
     assert!(!k.open(adv.peer, &K), "served out");
-    adv.send(&mut k, Msg::Units { tid: K.tid, kind: osis_proto::UnitsKind::Answer, n: 0, round: 0, units: Vec::new(), more: false });
+    adv.send(&mut k, Msg::Units { tid: K.tid, kind: osis_proto::UnitsKind::Answer, n: 0, round: 0, units: Vec::new(), more: false, at: None });
     assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s0)])[0].code, Code::DECLINED, "spent");
     // a new head with s0's epoch held, the rotations superseding it as they were
     let s2 = StepKeys::new(1, 2);
@@ -798,7 +798,7 @@ fn an_answer_after_the_testers_open_was_served_out_opens_nothing() {
     k.opens.reported(osis_sync::opens::Reported::Served(adv.peer, K));
     k.settle();
     assert!(!k.open(adv.peer, &K), "served out");
-    adv.send(&mut k, Msg::Units { tid: K.tid, kind: osis_proto::UnitsKind::Answer, n: 0, round: 0, units: Vec::new(), more: false });
+    adv.send(&mut k, Msg::Units { tid: K.tid, kind: osis_proto::UnitsKind::Answer, n: 0, round: 0, units: Vec::new(), more: false, at: None });
     k.sent();
     let tag = adv.tag_on(&s0.proof, &K);
     adv.send(&mut k, Msg::Shared { id, items: vec![osis_proto::SharedItem { code: Code::OK, tag: Some(tag), sig: None, level: osis_proto::Level::Sync }] });
@@ -1394,6 +1394,213 @@ pub(crate) fn restart_reconnect_bytes(n: u8) -> usize {
     assert!(!p.log.iter().any(|(_, m)| matches!(m, Msg::Units { .. } | Msg::Offer { .. })), "nothing stated, nothing tested: {:?}", p.log);
     assert!(p.a.opens.agreed(p.ca) && p.b.opens.agreed(p.cb));
     p.log.iter().map(|(_, m)| m.encode().len()).sum()
+}
+
+// spec/sync-opens.md §3 (Record position), §6 (Incarnations: of the record): a names a unit in
+// the open both share and b acknowledges it; then one side is restored from a backup taken before that, with no cursor in
+// play (opens alone). The restored record holds no position the other side was given there, so
+// it counts as lost (a listener answers no record; a dialer drops it and closes), and the next
+// take is a first contact: both share the unit again.
+#[test]
+fn a_record_restored_from_before_an_acknowledgement_is_lost() {
+    for restore_dialer in [false, true] {
+        let st = StepKeys::new(1, 0);
+        let mut a = Side::new(1);
+        let mut b = Side::new(2);
+        for x in [&mut a, &mut b] {
+            x.table.set(sid(1), Some(reader(&st, &[])));
+        }
+        let mut p = Pair::new(a, b, account(1), account(2));
+        p.run();
+        assert!(p.a.open(p.ca, &sid(1)) && p.b.open(p.cb, &sid(1)));
+        let backup = if restore_dialer { p.a.backup() } else { p.b.backup() };
+        for x in [&mut p.a, &mut p.b] {
+            x.table.set(sid(2), Some(reader(&st, &[])));
+        }
+        p.settle();
+        assert!(p.a.open(p.ca, &sid(2)) && p.b.open(p.cb, &sid(2)), "named and acknowledged");
+        p.close();
+        if restore_dialer {
+            p.a.restore(&backup);
+            p.b.restart();
+        } else {
+            p.b.restore(&backup);
+            p.a.restart();
+        }
+        p.log.clear();
+        p.connect(2, account(1), account(2));
+        p.run();
+        if restore_dialer {
+            assert!(p.log.iter().any(|(_, m)| matches!(m, Msg::Resumed { tag: Some(_), at: Some(_), .. })), "b resumed, naming a position");
+            assert!(!p.a.opens.agreed(p.ca), "a's record lost: closed");
+            p.close();
+            p.connect(3, account(1), account(2));
+            p.run();
+        } else {
+            assert!(p.log.iter().any(|(_, m)| matches!(m, Msg::Resumed { tag: None, .. })), "b holds no record a's position names");
+        }
+        assert!(p.a.open(p.ca, &sid(2)) && p.b.open(p.cb, &sid(2)), "shared again (dialer restored: {restore_dialer})");
+        assert!(p.a.open(p.ca, &sid(1)) && p.b.open(p.cb, &sid(1)));
+    }
+}
+
+// spec/sync-opens.md §3 (Record position), §6 (Incarnations: of the record), the randomized
+// differential of the record rule: two sides name units on and off, back up, are restored from a
+// backup, restart, lose answers and reconnect, in random order; after a last reconnect (and one
+// more where a dialer found its record lost) each unit is shared at both sides exactly when both
+// name it (NetMember `Agree`). Without the rule a restored side keeps an acknowledged statement
+// lost (or lacks one) and the two disagree for good.
+#[test]
+fn random_restores_leave_both_sides_agreeing() {
+    const UNITS: u8 = 3;
+    for seed in 0..24u64 {
+        let mut x = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+        let mut pick = |m: u64| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x % m
+        };
+        let st = StepKeys::new(1, 0);
+        let mut a = Side::new(1);
+        let mut b = Side::new(2);
+        for y in [&mut a, &mut b] {
+            y.table.set(sid(1), Some(reader(&st, &[])));
+        }
+        let mut named = [[true, false, false], [true, false, false]];
+        let mut p = Pair::new(a, b, account(1), account(2));
+        p.run();
+        let mut backups: [Option<(osis_store::MemoryBackend, osis_store::MemoryRoot)>; 2] = [None, None];
+        let mut n = 1;
+        let again = |p: &mut Pair, n: &mut u64| {
+            p.close();
+            *n += 1;
+            p.connect(*n, account(1), account(2));
+            p.run();
+            // a dialer finding its record lost closed: the next connection is a first contact
+            if !p.a.opens.agreed(p.ca) {
+                p.close();
+                *n += 1;
+                p.connect(*n, account(1), account(2));
+                p.run();
+            }
+        };
+        let mut script = Vec::new();
+        for _ in 0..14 {
+            let (side, roll) = (pick(2) as usize, pick(6));
+            script.push((side, roll));
+            let y = if side == 0 { &mut p.a } else { &mut p.b };
+            match roll {
+                0 | 1 => {
+                    let k = pick(UNITS as u64) as usize;
+                    named[side][k] = !named[side][k];
+                    y.table.set(sid(k as u8 + 1), named[side][k].then(|| reader(&st, &[])));
+                    y.settle();
+                    p.run();
+                }
+                2 => backups[side] = Some(y.backup()),
+                3 => {
+                    if let Some(bk) = &backups[side] {
+                        p.close();
+                        let y = if side == 0 { &mut p.a } else { &mut p.b };
+                        y.restore(bk);
+                        again(&mut p, &mut n);
+                    }
+                }
+                4 => {
+                    // answers lost on the way to the other side, then a reconnect
+                    let k = pick(UNITS as u64) as usize;
+                    named[side][k] = !named[side][k];
+                    y.table.set(sid(k as u8 + 1), named[side][k].then(|| reader(&st, &[])));
+                    y.settle();
+                    loop {
+                        let (fa, fb) = (p.a.sent(), p.b.sent());
+                        if fa.is_empty() && fb.is_empty() {
+                            break;
+                        }
+                        let lost = |m: &Msg| matches!(m, Msg::Units { kind: osis_proto::UnitsKind::Answer, .. });
+                        for (_, m) in fa.into_iter().filter(|(c, m)| *c == p.ca && !(side == 1 && lost(m))) {
+                            p.b.take(p.cb, incoming(m));
+                        }
+                        for (_, m) in fb.into_iter().filter(|(c, m)| *c == p.cb && !(side == 0 && lost(m))) {
+                            p.a.take(p.ca, incoming(m));
+                        }
+                    }
+                    again(&mut p, &mut n);
+                }
+                _ => {
+                    p.close();
+                    p.a.restart();
+                    p.b.restart();
+                    again(&mut p, &mut n);
+                }
+            }
+        }
+        again(&mut p, &mut n);
+        for k in 0..UNITS {
+            let s = sid(k + 1);
+            let both = named[0][k as usize] && named[1][k as usize];
+            assert!(p.a.open(p.ca, &s) == both && p.b.open(p.cb, &s) == both, "seed {seed}, unit {k}: named {named:?}, shared at a {} at b {}; script (side, roll) {script:?}", p.a.open(p.ca, &s), p.b.open(p.cb, &s));
+        }
+    }
+}
+
+// spec/sync-opens.md §3 (Record position: the incarnation before kept), §6 (Incarnations: a
+// restart moves none): b restarts and acknowledges a unit under a new incarnation; after another
+// restart it acknowledges one more, its answer lost. a names the earlier incarnation's position
+// at Resume: still of b's record, so the record resumes and nothing is lost.
+#[test]
+fn a_position_of_an_earlier_incarnation_resumes() {
+    let st = StepKeys::new(1, 0);
+    let mut a = Side::new(1);
+    let mut b = Side::new(2);
+    for x in [&mut a, &mut b] {
+        x.table.set(sid(1), Some(reader(&st, &[])));
+    }
+    let mut p = Pair::new(a, b, account(1), account(2));
+    p.run();
+    let again = |p: &mut Pair, n: u64| {
+        p.close();
+        p.a.restart();
+        p.b.restart();
+        p.log.clear();
+        p.connect(n, account(1), account(2));
+        p.run();
+        assert!(p.log.iter().any(|(_, m)| matches!(m, Msg::Resumed { tag: Some(_), .. })), "resumed at connection {n}");
+    };
+    again(&mut p, 2);
+    for x in [&mut p.a, &mut p.b] {
+        x.table.set(sid(2), Some(reader(&st, &[])));
+    }
+    p.settle();
+    assert!(p.b.open(p.cb, &sid(2)));
+    again(&mut p, 3);
+    // sid(3) opened and named; b acknowledges under a new incarnation, its answers lost
+    for x in [&mut p.a, &mut p.b] {
+        x.table.set(sid(3), Some(reader(&st, &[])));
+    }
+    p.a.settle();
+    p.b.settle();
+    let mut lost = 0;
+    loop {
+        let (fa, fb) = (p.a.sent(), p.b.sent());
+        if fa.is_empty() && fb.is_empty() {
+            break;
+        }
+        for (_, m) in fa.into_iter().filter(|(c, _)| *c == p.ca) {
+            p.b.take(p.cb, incoming(m));
+        }
+        for (_, m) in fb.into_iter().filter(|(c, _)| *c == p.cb) {
+            if matches!(m, Msg::Units { kind: osis_proto::UnitsKind::Answer, at: Some(_), .. }) {
+                lost += 1;
+            } else {
+                p.a.take(p.ca, incoming(m));
+            }
+        }
+    }
+    assert!(lost > 0, "b answered");
+    again(&mut p, 4);
+    assert!(p.a.open(p.ca, &sid(3)) && p.b.open(p.cb, &sid(3)));
 }
 
 // spec/sync-opens.md §3 (records, `changed_at`; spec/sync-streams.md §3 Durability: the records

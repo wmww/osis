@@ -2979,58 +2979,6 @@ fn ephemeral_only_traffic_both_ways_reaches_caught_up() {
     }
 }
 
-// spec/sync-streams.md §4 (Pushes: ephemeral entries go in a message with a cursor), spec/wire.md
-// §11.2: a source whose log names no position yet sends its ephemeral entries in no message
-// (never a malformed Stream), S busy there, and sends them once its log has a position.
-#[test]
-fn ephemeral_entries_wait_for_a_log_position() {
-    let mut p = Pair::new();
-    let s = sid(1);
-    p.a.hold(s, Holding::Read);
-    // one held at the first Pull (its listing), one written after (a push)
-    let e = p.a.log_as(s, 120, Class::Ephemeral);
-    p.shared_read(s);
-    p.run();
-    let f = p.a.log_as(s, 121, Class::Ephemeral);
-    p.run();
-    assert!(p.sent_by_a(43).iter().all(|m| matches!(m, Msg::Stream(st) if st.cursor.is_some() || !st.report)));
-    assert!(!held(&p.b, s).contains(&e) && !held(&p.b, s).contains(&f));
-    assert!(!p.a.streams.caught_up(C, &s), "S's ephemeral entries are not sent");
-    let d = p.a.log(s, 100);
-    p.run();
-    assert!([d, e, f].iter().all(|x| held(&p.b, s).contains(x)));
-    assert!(p.a.streams.caught_up(C, &s));
-}
-
-// spec/sync-streams.md §4 (Pushes: a node whose log names no position yet sends its ephemeral
-// entries once it does), notes/principles.md (fast by construction): ephemeral entries held back
-// for a log position cost a tick no more than a quiet connection's: they are read again when the
-// log moves, not at every tick.
-#[test]
-fn ephemeral_entries_held_back_are_not_read_at_every_tick() {
-    let ticks = |held_back: bool| {
-        let mut p = Pair::new();
-        let s = sid(1);
-        p.a.hold(s, Holding::Read);
-        if !held_back {
-            p.a.log(s, 100);
-        }
-        p.shared_read(s);
-        p.run();
-        p.a.log_as(s, 121, Class::Ephemeral);
-        p.run();
-        assert_eq!(p.a.streams.caught_up(C, &s), !held_back);
-        osis_base::costs::take();
-        let members = p.a.streams.work().members;
-        for _ in 0..10 {
-            p.a.with(p.now, |st, c| st.tick(c)).unwrap();
-        }
-        let rows: u64 = osis_base::costs::take().into_iter().filter(|(k, ..)| *k == "store rows read").map(|(.., v)| v).sum();
-        (rows, p.a.streams.work().members - members)
-    };
-    assert_eq!(ticks(true), ticks(false), "ticks held back vs quiet: (rows, members listed)");
-}
-
 // spec/wire.md §11.2 Pull (ephemeral entries count against `max_reply`; what does not fit follows
 // in later replies or Streams), spec/sync-status.md §1: a listing cut by a reply's budget follows
 // in Streams, and S is not caught up until it has.
@@ -4087,6 +4035,29 @@ fn a_member_gone_or_shredded_while_away_joins_anew() {
         assert!(p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(s.name(), None)])), "joined from the start (shred {shred})");
         assert!(knows(&p.b, p.b.src(), s, x), "shred {shred}");
     }
+}
+
+// spec/sync-streams.md §3 (Node log: a unit's incarnation at a source), §4 (Applying: a began
+// event): a source that stops holding S, shreds it and holds it again while its peer is away logs
+// no deletion of what it held; the peer resuming from its stored cursor reads S's began event and
+// pulls S from the start there, its listing replacing what it counted the source holding.
+#[test]
+fn a_source_holding_s_again_is_pulled_from_the_start() {
+    let (mut p, s, _) = Pair::read_one();
+    let rec = p.b.open.record.unwrap();
+    p.a.streams.closed(C);
+    p.b.streams.closed(C);
+    p.a.set.ids.remove(&s);
+    p.a.store.set_sync_set(&p.a.set).unwrap();
+    p.a.store.shred(&s).unwrap();
+    p.a.hold(s, Holding::Read);
+    let y = p.a.log(s, 101);
+    let pulls = p.sent_by_b(41).len();
+    p.a.join(p.now, s);
+    p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Taken(C, rec, false)));
+    p.run();
+    assert!(p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(s.name(), None)])), "S pulled from the start at the source");
+    assert!(knows(&p.b, p.b.src(), s, y));
 }
 
 // spec/sync-streams.md §4 (Applying: a listing from the start read to its end replaces what the

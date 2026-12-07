@@ -119,6 +119,7 @@ Each only made a bug unlikely (class X); the code ends by a fixpoint, a window o
 | value | class | 0 / ∞ |
 |---|---|---|
 | `INCARNATIONS_KEPT` 4096 (`store/nodelog.rs`) | R (oldest evicted: a cursor on an evicted incarnation is no cursor, one listing for that peer) | every cursor before an appending start no cursor, a listing per peer / disk grows with appending starts |
+| `RECORD_INCARNATIONS_KEPT` 8 (`sync/opens/mod.rs`: earlier incarnations of a record's position) | R (oldest dropped: a peer naming a position of a dropped one finds the record lost, a first contact; it is behind only by incarnations whose answers never reached it) | every appending start after an answer lost makes the next take a first contact / 24 B per appending start per record |
 | store `PAGE` 256 (`store/store.rs`: rows a node-log sweep or forget scan handles per call) | P (only how the work is split into transactions) | no progress / one transaction holds the whole sweep |
 | `P` 8 (filter's false-positive bits) | P | every own credential a refused 32 B Hit / 32-byte beacons sent whole; both correct |
 | `STRIDE` 64 (`proto/filter.rs`: entries between index points of a held peer filter's run) | P (a lookup decodes at most this many; the index costs 16 B per this many) | an index point per entry, more than a plain array / a scan per lookup; both correct |

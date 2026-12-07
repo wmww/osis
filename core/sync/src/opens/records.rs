@@ -7,9 +7,9 @@
 //! connection holds it or it holds an open; its changes are written at the end of the node's step
 //! (`Opens::flush`), after streams wrote the positions they move and before the step's sends go.
 
-use super::{Member, Open, OwnFilter, PeerFilter, Record, Shape, Spent};
+use super::{Member, Open, OwnFilter, PeerFilter, RecPos, Record, Shape, Spent};
 use crate::types::Unit;
-use crate::store::rows::tag::{ASK, FILTER, MEMBER, OPEN, OPENS, PEER_OPEN, SAID, SPENT, STATED};
+use crate::store::rows::tag::{ASK, FILTER, MEMBER, OPEN, OPENS, PEER_OPEN, RECORD_AT, SAID, SPENT, STATED};
 use osis_base::{Role, Tid};
 use osis_proto::Level;
 use crate::types::{Credential, RecordId, SourceClass, UnitName};
@@ -38,6 +38,8 @@ pub(super) struct Dirty {
     pub stated: BTreeSet<Tid>,
     /// Spent credentials to write as memory holds them.
     pub spent: BTreeSet<Tid>,
+    /// The record position (`RECORD_AT` row).
+    pub pos: bool,
 }
 
 /// Generations of the peer's filter arrived (`true`: the first was whole, replacing every row
@@ -100,6 +102,41 @@ fn encode_core(r: &Record) -> Vec<u8> {
     }
     w.extend_from_slice(&r.wants_at.to_be_bytes());
     w
+}
+
+fn put_at(w: &mut Vec<u8>, at: &osis_proto::RecordAt) {
+    w.extend_from_slice(&at.inc);
+    w.extend_from_slice(&at.count.to_be_bytes());
+}
+
+fn get_at(r: &mut Rd<'_>) -> Res<osis_proto::RecordAt> {
+    Ok(osis_proto::RecordAt { inc: r.take(16)?.try_into().map_err(|_| corrupt())?, count: r.u64()? })
+}
+
+/// The `RECORD_AT` row: a flag byte (1 own, 2 peer's), own, peer's, then the kept incarnations.
+fn encode_pos(p: &RecPos) -> Vec<u8> {
+    let mut w = vec![u8::from(p.own.is_some()) | (u8::from(p.peer.is_some()) << 1)];
+    for at in p.own.iter().chain(&p.peer).chain(&p.ends) {
+        put_at(&mut w, at);
+    }
+    w
+}
+
+fn decode_pos(v: &[u8]) -> Res<RecPos> {
+    let mut r = Rd(v);
+    let flags = r.u8()?;
+    let own = if flags & 1 != 0 { Some(get_at(&mut r)?) } else { None };
+    let peer = if flags & 2 != 0 { Some(get_at(&mut r)?) } else { None };
+    let mut ends = Vec::new();
+    while !r.0.is_empty() {
+        ends.push(get_at(&mut r)?);
+    }
+    Ok(RecPos { own, ends, peer })
+}
+
+/// Record `id`'s position as its rows hold it (spec/sync-opens.md §3 Record position).
+pub(super) fn pos(t: &mut Transaction<'_>, id: &RecordId) -> Res<RecPos> {
+    t.record_get_wide_row(id, RECORD_AT, b"")?.map_or(Ok(RecPos::default()), |v| decode_pos(&v))
 }
 
 fn class_byte(c: SourceClass) -> u8 {
@@ -303,6 +340,7 @@ pub(super) fn load(t: &mut Transaction<'_>, id: &RecordId, filter: bool) -> Res<
         r.wants_at = d.u64()?;
         d.end()?;
     }
+    r.pos = pos(t, id)?;
     if let Some(p) = r.peer.as_mut().filter(|_| filter) {
         p.values = std::sync::Arc::new(filter_values(t, id, p.f)?);
     }
@@ -378,6 +416,9 @@ pub(super) fn write(t: &mut Transaction<'_>, id: &RecordId, r: &Record, d: Dirty
     }
     if d.core {
         t.record_put_wide_row(id, OPENS, b"", encode_core(r))?;
+    }
+    if d.pos {
+        t.record_put_wide_row(id, RECORD_AT, b"", encode_pos(&r.pos))?;
     }
     for p in d.opens {
         match r.opens.get(&p) {

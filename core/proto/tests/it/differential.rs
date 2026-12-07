@@ -126,6 +126,13 @@ fn ditem(v: &Value) -> R {
     b(&a[1], 64)
 }
 
+/// A record position: `[incarnation (16 bytes), count]`.
+fn record_at(v: &Value) -> R {
+    let a = tuple(v, 2)?;
+    b(&a[0], 16)?;
+    u(&a[1])
+}
+
 fn event(v: &Value, cursorless: bool) -> R {
     let a = arr(v)?;
     match (a.first().and_then(uint), a.len()) {
@@ -141,6 +148,7 @@ fn event(v: &Value, cursorless: bool) -> R {
         // "for anything but room": not 0 (taken) and not 12 (room is told by Full)
         (Some(4), 3) => ok(cursorless, "refused outside a cursorless stream").and(b(&a[1], 32)).and(ok(uint(&a[2]).is_some_and(|c| c != 0 && c != 12), "refused code")),
         (Some(5), 2) => ok(!cursorless, "ended in a cursorless stream").and(boolean(&a[1])),
+        (Some(6), 1) => ok(!cursorless, "began in a cursorless stream"),
         _ => Err("event"),
     }
 }
@@ -324,8 +332,14 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
             };
             n(3).and_then(|_| proofs(&a[0])).and_then(|_| list(&a[1], 0, 256, |c| arr(c).map(|_| ()))).and_then(|_| records(&a[2]))
         }
-        34 => n(2).and_then(|_| b(&a[0], 32)).and_then(|_| list(&a[1], 0, (MAX_MESSAGE - 64) / 34, |t| b(t, 32))),
-        35 => n(2).and_then(|_| b(&a[0], 32)).and_then(|_| opt_of(&a[1], |t| b(t, 32))),
+        34 => n(2).and_then(|_| b(&a[0], 32)).and_then(|_| {
+            list(&a[1], 0, (MAX_MESSAGE - 64) / 63, |t| {
+                let t = tuple(t, 2)?;
+                b(&t[0], 32)?;
+                opt_of(&t[1], record_at)
+            })
+        }),
+        35 => n(3).and_then(|_| b(&a[0], 32)).and_then(|_| opt_of(&a[1], |t| b(t, 32))).and_then(|_| opt_of(&a[2], record_at)),
         36 => beacons(a),
         37 => n(1).and_then(|_| list(&a[0], 1, 1024, item)),
         39 => n(1).and_then(|_| list(&a[0], 1, 1024, shared)),
@@ -342,8 +356,9 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
         }),
         44 => n(3).and_then(|_| cursor(&a[0])).and_then(|_| boolean(&a[1])).and_then(|_| opt_of(&a[2], cursor)),
         // Units: a size carries `n`, a round from 1 and no units; an open `n` up to 2 and no
-        // units; a list a round; only a name a gone class; an answer, a size and an open no `more`
-        52 => n(6).and_then(|_| b(&a[0], UNIT_TID)).and_then(|_| {
+        // units; a list a round; only a name a gone class; an answer, a size and an open no `more`;
+        // only an answer a record position
+        52 => n(7).and_then(|_| b(&a[0], UNIT_TID)).and_then(|_| {
             let kind = uint(&a[1]).filter(|k| *k <= 4).ok_or("units kind")?;
             let n = uint(&a[2]).ok_or("n")?;
             let round = uint(&a[3]).ok_or("round")?;
@@ -357,6 +372,8 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
                 _ => return Err("more"),
             };
             let empty = arr(&a[4])?.is_empty();
+            opt_of(&a[6], record_at)?;
+            ok(kind == 3 || opt(&a[6])?.is_none(), "units record position")?;
             ok(match kind {
                 0 => round > 0 && empty && !more,
                 1 => n == 0 && round > 0,

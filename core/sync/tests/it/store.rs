@@ -162,22 +162,22 @@ fn a_dropped_copy_is_fetched_anew_after_a_restart() {
     assert_eq!(anew.added().into_iter().collect::<std::collections::BTreeSet<_>>(), [s.id].into(), "fetched anew");
 }
 
-// spec/sync-judgement.md §6 (Read and unread move: a node raised to read pulls S anew): an
-// entry it refused keeping S unread (stamped under no key of its head then) its sources show no
-// more, so S raised from kept unread to read is fetched anew (`anew_feed`); a first holding, a
-// lowering or a unit read from the start is not.
+// spec/sync-opens.md §6 (Incarnations: of the class): what S's sources showed counts only under
+// the class it was shown under, so S whose class moves while held (raised to read: an entry it
+// refused keeping S unread they show no more; or lowered) is fetched anew (`anew_feed`); a first
+// holding or a unit held as it was is not.
 #[test]
-fn a_raise_to_read_fetches_s_anew() {
+fn a_class_move_fetches_s_anew() {
     let dev = Dev::new();
     let (s, r) = (Sid::kept(10), Sid::new(11));
     let mut st = unread(&dev, &s);
     let mut anew = st.anew_feed().0;
     st.set_sync_set(&holding(&[(&s, Holding::Unread), (&r, Holding::Read)])).unwrap();
-    assert!(anew.added().is_empty(), "nothing raised");
+    assert!(anew.added().is_empty(), "nothing moved");
     st.set_sync_set(&holding(&[(&s, Holding::Read), (&r, Holding::Read)])).unwrap();
     assert_eq!(anew.added(), vec![s.id], "raised: fetched anew");
-    st.set_sync_set(&holding(&[(&s, Holding::Unread), (&r, Holding::Unread)])).unwrap();
-    assert!(anew.added().is_empty(), "lowered: nothing");
+    st.set_sync_set(&holding(&[(&s, Holding::Unread), (&r, Holding::Read)])).unwrap();
+    assert_eq!(anew.added(), vec![s.id], "lowered: fetched anew");
 }
 
 // spec/sync-store.md §6 (Taking a stamped entry): a stamped entry of a deposited entry's blob ID
@@ -667,7 +667,7 @@ fn expiry_leaves_no_tombstone() {
     assert!(st.entry(&s.id, &b).unwrap().is_none());
     assert!(st.tombstone(&s.id, &b).unwrap().is_none());
     assert!(st.kept_bytes(&b).unwrap().is_none());
-    assert_eq!(events_of(&st, &s.id), [NodeEvent::Head(s.id)]);
+    assert_eq!(events_of(&st, &s.id), [NodeEvent::Began(s.id), NodeEvent::Head(s.id)]);
 }
 
 // spec/sync.md §2 (Work in proportion to change), spec/sync-store.md §6 (Expiry): settling the time
@@ -719,9 +719,9 @@ fn bytes_once_per_node() {
     let (b, x) = blob(100, Class::Durable, None);
     let e = Entry { blob: b, wrap: wrap(1), stamp: None, deposited: false, own: true, role: false, class: Class::Durable, expires: None };
     assert_eq!(st.log(&s2.id, e.clone(), None, None).unwrap(), Code::OK);
-    assert!(events_of(&st, &s2.id).is_empty(), "no bytes: not servable");
+    assert_eq!(events_of(&st, &s2.id), [NodeEvent::Began(s2.id)], "no bytes: not servable");
     assert_eq!(st.log(&s1.id, e.clone(), Some(x.clone()), None).unwrap(), Code::OK);
-    assert_eq!(events_of(&st, &s2.id), [NodeEvent::Added(s2.id, b)], "taken under the other unit naming it");
+    assert_eq!(events_of(&st, &s2.id), [NodeEvent::Began(s2.id), NodeEvent::Added(s2.id, b)], "taken under the other unit naming it");
     // s2 named it first: its name goes, s1's stays
     st.drop_entry(&s2.id, &b, Vec::new()).unwrap();
     assert_eq!(st.kept_bytes(&b).unwrap().unwrap(), x, "still named under s1");
@@ -1029,11 +1029,11 @@ fn log_reads_by_member() {
     }
     let only1 = st.read_log(&BTreeSet::from([s1.id]), None, 100).unwrap();
     assert!(only1.whole && !only1.more);
-    assert_eq!(only1.events.len(), 4, "s1's head and three entries");
+    assert_eq!(only1.events.len(), 5, "s1's began event, head and three entries");
     assert!(only1.events.iter().all(|e| e.event.unit() == s1.id));
     st.take_delete(&s1.id, &[DeleteItem::sign(&s1.write_key(), &s1.id.name(), bs[0])], OPEN).unwrap();
     let join = st.read_sync(&s2.id, None, 100).unwrap();
-    assert_eq!(join.events.len(), 4);
+    assert_eq!(join.events.len(), 5);
     let next = st.read_log(&BTreeSet::from([s1.id, s2.id]), only1.cursor.as_ref(), 100).unwrap();
     assert!(!next.whole && next.events.len() == 1, "after the cursor: the delete only");
 }
@@ -1271,8 +1271,8 @@ fn log_reads_cost_what_they_return() {
     let b = rows_read(|| assert_eq!(large.read_log(&m, c10.as_ref(), 100).unwrap().events.len(), 5));
     assert!(a > 0);
     assert_eq!(a, b, "a listing from a cursor: {a} rows at n, {b} at 10n");
-    let a = rows_read(|| assert_eq!(small.read_sync(&s.id, None, 100).unwrap().events.len(), 6));
-    let b = rows_read(|| assert_eq!(large.read_sync(&s.id, None, 100).unwrap().events.len(), 6));
+    let a = rows_read(|| assert_eq!(small.read_sync(&s.id, None, 100).unwrap().events.len(), 7));
+    let b = rows_read(|| assert_eq!(large.read_sync(&s.id, None, 100).unwrap().events.len(), 7));
     assert_eq!(a, b, "a join from the start: {a} rows at n, {b} at 10n");
 }
 

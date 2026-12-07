@@ -26,8 +26,9 @@ pub const MAX_CONNS_PER_CLIENT: usize = 8;
 pub const MAX_PROOFS: usize = 256;
 /// Certificate copies in one Prove or Proved (spec/wire.md §2).
 pub const MAX_PROOF_COPIES: usize = 256;
-/// Tags in one Resume: ⌊(`MAX_MESSAGE` − 64) / 34⌋, a tag's encoding 34 bytes (spec/wire.md §2).
-pub const MAX_RESUME_TAGS: usize = (MAX_MESSAGE - 64) / 34;
+/// Items in one Resume: ⌊(`MAX_MESSAGE` − 64) / 63⌋, an item's encoding at most 63 bytes
+/// (spec/wire.md §2).
+pub const MAX_RESUME_TAGS: usize = (MAX_MESSAGE - 64) / 63;
 
 /// Protocol versions one Hello lists (spec/wire.md §11.1).
 pub const MAX_HELLO_VERSIONS: usize = 16;
@@ -94,7 +95,7 @@ mod tests {
     fn derived_limits() {
         assert_eq!(MAX_MESSAGE, 9_437_184);
         assert_eq!(REPLY_BUDGET, 9_437_184 - 65_536);
-        assert_eq!(MAX_RESUME_TAGS, 277_562);
+        assert_eq!(MAX_RESUME_TAGS, 149_795);
         assert_eq!(deposit_budget(4), (80, 80 * 32 * 1024));
     }
 }

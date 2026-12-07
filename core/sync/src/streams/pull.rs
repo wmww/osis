@@ -1760,6 +1760,14 @@ impl Streams {
                 _ => {}
             }
         }
+        // the source began holding S after where this node stood there, its log of S a
+        // new incarnation (spec/sync-streams.md §3): what this node counts shown there is of the
+        // old one, so S is pulled from the start at this source. Invariant: no position or row of
+        // a source's unit outlives the incarnation it was taken under. Only the source writes the
+        // event: a hostile one costs only its own listings again, as a cursor naming no position
+        // would, and one hiding its shred misleads only this node's view of itself. A listing of
+        // S from the start lists the incarnation whole: its began event moves nothing.
+        let began: BTreeSet<Unit> = batch.events.iter().filter(|(s, e)| matches!(e, Event::Began) && members.contains(s) && !listing.as_ref().is_some_and(|l| l.contains_key(s)) && !join_listing.contains_key(s)).map(|(s, _)| *s).collect();
         // where this node stands once the message applied: each entry it carried held is counted
         // by the source from the Applied reporting it (SN_echocount), held as sent with where
         // this node stood; one not held is told now (a message asking no report reports nothing)
@@ -1872,6 +1880,13 @@ impl Streams {
                 }
             }
         }
+        for s in &began {
+            place.at_stream.remove(s);
+            place.stopped.remove(s);
+            place.joining.insert(*s, None);
+            join_listing.remove(s);
+            touched.push(*s);
+        }
         let mut stood = Vec::new();
         for (s, at) in stands {
             place.at_stream.remove(&s);
@@ -1942,6 +1957,9 @@ impl Streams {
             && let Some(c) = batch.cursor
         {
             p.applied_owed = Some((c, cursor && p.join_listing.is_empty()));
+        }
+        for s in began {
+            p.join(s, None);
         }
         for s in go {
             self.join_member(ctx, conn, s, false);

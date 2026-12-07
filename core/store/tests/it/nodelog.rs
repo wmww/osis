@@ -342,6 +342,22 @@ fn forgetting_a_unit_logs_no_deletion_and_keeps_others() {
     assert!(!t.log_sweep(u64::MAX / 2).unwrap());
 }
 
+// spec/sync-streams.md §3: a unit's began event is logged once per incarnation of its log here:
+// again only after `log_forget` ended the one before, at a later position.
+#[test]
+fn a_began_event_is_logged_once_per_incarnation() {
+    let (_d, mut rng, mut s) = fresh(cfg());
+    let mut t = s.transaction(&mut rng).unwrap();
+    assert!(t.log_began(l(1)).unwrap());
+    assert!(!t.log_began(l(1)).unwrap(), "one stands");
+    t.log_added(l(1), b(1)).unwrap();
+    t.log_forget(l(1)).unwrap();
+    assert!(t.log_read(None, 10_000).unwrap().events.is_empty(), "forgotten with the unit");
+    assert!(t.log_began(l(1)).unwrap(), "a new incarnation");
+    let e = t.log_read(None, 10_000).unwrap().events;
+    assert_eq!(e.iter().map(|e| (e.event, e.pos)).collect::<Vec<_>>(), [(NodeEvent::Began(l(1)), 3)]);
+}
+
 #[test]
 fn a_head_is_logged_only_when_it_moves_and_keeps_one_event() {
     let (d, mut rng, mut s) = fresh(cfg());

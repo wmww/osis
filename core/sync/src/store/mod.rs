@@ -185,16 +185,11 @@ impl Total {
     }
 }
 
-/// Whether S moving from `was` to `now` is raised (spec/sync-judgement.md §6 Read and unread
-/// move): it takes entries its sources showed it before and it did not take, so they are pulled
-/// from the start: from kept unread to opened (read or as a stub), or from held as a stub (role
-/// entries alone) to read or kept unread.
-fn raised(was: Option<&Holding>, now: Option<&Holding>) -> bool {
-    match (was.copied(), now.copied()) {
-        (Some(Holding::Unread), Some(h)) => h.opens(),
-        (Some(Holding::Stub), Some(Holding::Read | Holding::Unread)) => true,
-        _ => false,
-    }
+/// Whether S moving from `was` to `now` moves the class this node syncs it as while held
+/// (spec/sync-opens.md §6 Incarnations): what its sources showed it counts only under the class
+/// it was shown under, so S is pulled from the start at every source.
+fn class_moved(was: Option<&Holding>, now: Option<&Holding>) -> bool {
+    matches!((was, now), (Some(a), Some(b)) if a != b)
 }
 
 impl Env<'_> {
@@ -579,14 +574,14 @@ impl Store {
     /// left it while it waits to stop; `leave` writes them, durably: `h/`): those whose entry moved, each with its
     /// holding now (`None`: no longer synced): read, a stub or kept unread. A unit moving
     /// between read and kept unread is counted again in the unread total (spec/sync-store.md §5
-    /// Caps); only the units whose entry moved stamp. One raised (`raised`) is
-    /// fetched anew (spec/sync-judgement.md §6 Read and unread move), marked durably (`N/`) until
+    /// Caps); only the units whose entry moved stamp. One whose class moved (`class_moved`) is
+    /// fetched anew (spec/sync-opens.md §6 Incarnations), marked durably (`N/`) until
     /// streams moved every source's place of S back to the start (`reset_anew`), so a restart
     /// between still fetches it (`anew_feed`).
     pub fn set_holdings(&mut self, moved: &[(Unit, Option<Holding>)]) -> Result<()> {
         let mut g = self.lock();
         let unread = |h: Option<&Holding>| h == Some(&Holding::Unread);
-        let anew: Vec<Unit> = moved.iter().filter(|(s, now)| raised(g.holdings.get(s), now.as_ref()) && !g.unheld.contains(s)).map(|(s, _)| *s).collect();
+        let anew: Vec<Unit> = moved.iter().filter(|(s, now)| class_moved(g.holdings.get(s), now.as_ref()) && !g.unheld.contains(s)).map(|(s, _)| *s).collect();
         let rows: Vec<(Unit, Option<Holding>)> = moved.iter().filter(|(s, now)| g.holdings.get(s) != now.as_ref()).copied().collect();
         if !anew.is_empty() || !rows.is_empty() {
             g.write(|t, _| {
@@ -598,7 +593,13 @@ impl Store {
                 }
                 for (s, now) in &rows {
                     match now {
-                        Some(h) => t.put_local(&rows::syncs_key(s), &[rows::holding_byte(*h)], Shred::No)?,
+                        Some(h) => {
+                            // S's log here starts an incarnation unless one stands (it left and
+                            // is held again before its shred): a source's incarnation
+                            // (spec/sync-streams.md §3)
+                            t.log_began(*s)?;
+                            t.put_local(&rows::syncs_key(s), &[rows::holding_byte(*h)], Shred::No)?
+                        }
                         None => t.remove_local(&rows::syncs_key(s), Shred::No).map(drop)?,
                     }
                 }
@@ -615,10 +616,10 @@ impl Store {
                 recount.push((*s, unread(now.as_ref())));
             }
             g.mem.syncs.wrote_added(s, true, true);
-            // raised: what it refused kept unread (a stamp under no key of its head then), or
-            // was not shown held as a stub (all but role entries), its sources show no more, so S
-            // is pulled anew (`anew_feed`)
-            if raised(was.as_ref(), now.as_ref()) {
+            // its class moved: what its sources showed it was shown under the old one (raised,
+            // what it refused kept unread or was not shown as a stub they show no more), so S is
+            // pulled anew (`anew_feed`)
+            if class_moved(was.as_ref(), now.as_ref()) {
                 g.mem.anew.wrote_added(s, true, true);
             }
             match now {

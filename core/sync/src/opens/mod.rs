@@ -56,7 +56,7 @@ use osis_crypto::{Epoch, NodeRng};
 use osis_crypto::kdf::{pair_key, resume_tag, resumed_tag};
 use osis_proto::filter::{Beacons, Run, beacon_value, count_gcs, filter_width, pages};
 use osis_proto::limits::{MAX_FILTER_ENTRIES, MAX_FILTER_WIDTH, MAX_UNITS, MAX_OFFER_ITEMS, MAX_RESUME_TAGS, MIN_FILTER_WIDTH, NO_RECORD_ID, REPLY_BUDGET};
-use osis_proto::{Code, Id, Level, Msg, OfferItem, SharedItem, UnitsKind};
+use osis_proto::{Code, Id, Level, Msg, OfferItem, RecordAt, SharedItem, UnitsKind};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
@@ -344,11 +344,38 @@ struct Record {
     /// Per sharing point, the credential of an ended open of it that served the peer out
     /// (spec/sync-opens.md §6 Served out).
     spent: BTreeMap<Tid, Spent>,
+    /// The record position (spec/sync-opens.md §3 Record position).
+    pos: RecPos,
+}
+
+/// Earlier incarnations of a record's position kept (spec/wire.md §2 `RECORD_INCARNATIONS_KEPT`).
+/// Resource bound: 0 makes a peer whose last answer was lost before a restart find the record
+/// lost (a first contact); infinity grows the record by each appending start.
+const RECORD_INCARNATIONS_KEPT: usize = 8;
+
+/// A record's position (spec/sync-opens.md §3 Record position): this side's, the incarnations
+/// before it with the count each ended at (oldest first), and the latest the peer gave.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct RecPos {
+    pub own: Option<RecordAt>,
+    pub ends: Vec<RecordAt>,
+    pub peer: Option<RecordAt>,
+}
+
+impl RecPos {
+    /// Whether `at` is of this record: its incarnation this one's, or a kept one, at or below
+    /// where that stands or ended. Invariant: a position the peer was given at a write this
+    /// record still holds is of it; one given at a write a restore or a copy lost is not, as its
+    /// count passes the record's, or its incarnation was drawn by a start this store never had
+    /// (16 random bytes: a forged one is a guess).
+    fn names(&self, at: &RecordAt) -> bool {
+        self.own.iter().chain(&self.ends).any(|x| x.inc == at.inc && at.count <= x.count)
+    }
 }
 
 impl Record {
     fn new(r: [u8; 32], named: Named, kept: bool) -> Record {
-        Record { r, named, kept, opens: BTreeMap::new(), members: BTreeMap::new(), stated: BTreeMap::new(), unstated: BTreeSet::new(), peer_opens: BTreeMap::new(), said: BTreeMap::new(), said_in: BTreeMap::new(), acked_pos: 0, own: OwnFilter::default(), peer: None, told: true, wants_at: 0, asks: BTreeSet::new(), spent: BTreeMap::new() }
+        Record { r, named, kept, opens: BTreeMap::new(), members: BTreeMap::new(), stated: BTreeMap::new(), unstated: BTreeSet::new(), peer_opens: BTreeMap::new(), said: BTreeMap::new(), said_in: BTreeMap::new(), acked_pos: 0, own: OwnFilter::default(), peer: None, told: true, wants_at: 0, asks: BTreeSet::new(), spent: BTreeMap::new(), pos: RecPos::default() }
     }
 
     /// The peer's statement of `name` within this side's open of P.
@@ -828,9 +855,6 @@ pub struct Opens {
     /// Opens whose found state moved this step: what they share is computed again at the step's
     /// end of opens' part (`settle_pending`).
     pending: BTreeSet<(RecordId, Tid)>,
-    /// Connections whose peer named a cursor of a history this store does not hold
-    /// (`Reported::Older`): their found opens are listed again at the next tick.
-    older: BTreeSet<ConnId>,
     /// Ended members streams reported served out since the last tick.
     served_q: Vec<(ConnId, Unit)>,
     /// The memo effects the product's `Holds` settles.
@@ -859,6 +883,9 @@ pub struct Opens {
     /// Other records of a pair one connection took (spec/sync-opens.md §3 One record per pair):
     /// removed at `flush` once no connection holds or lists one.
     dropped: BTreeSet<RecordId>,
+    /// Records whose position drew its incarnation since this start (spec/sync-opens.md §3
+    /// Record position).
+    drawn: BTreeSet<RecordId>,
     /// The connection holding each record: record R is connected on C.
     on: BTreeMap<RecordId, ConnId>,
     /// Records that left memory since `unloaded` was last read: streams keeps a record's place
@@ -900,7 +927,6 @@ impl Default for Opens {
             held_points: BTreeMap::new(),
             said_by: BTreeMap::new(),
             pending: BTreeSet::new(),
-            older: BTreeSet::new(),
             served_q: Vec::new(),
 
             fx: holds::Fx::default(),
@@ -912,6 +938,7 @@ impl Default for Opens {
             sources: osis_base::memo::Stamps::named("opens: sources"),
             acks: None,
             dropped: BTreeSet::new(),
+            drawn: BTreeSet::new(),
             on: BTreeMap::new(),
             unloaded: Vec::new(),
             following: false,
@@ -1483,12 +1510,6 @@ impl Opens {
     /// Streams' word: the peer reported a position on `conn`.
     pub fn reported(&mut self, r: Reported) {
         let conn = r.conn();
-        if matches!(r, Reported::Older(_)) {
-            if self.conns.contains_key(&conn) {
-                self.older.insert(conn);
-            }
-            return;
-        }
         if let Reported::Served(_, s) = r {
             if self.conns.contains_key(&conn) {
                 self.served_q.push((conn, s));
@@ -1811,9 +1832,6 @@ impl Opens {
                 return false;
             }
         }
-        for conn in std::mem::take(&mut self.older) {
-            self.list_again(ctx, conn);
-        }
         for (conn, s) in std::mem::take(&mut self.served_q) {
             self.served(ctx, conn, s, moved);
         }
@@ -2102,7 +2120,8 @@ impl Opens {
                 let mut listed: Vec<(RecordId, [u8; 32])> = self.ok(rs).unwrap_or_default().into_iter().map(|r| (r.id, r.r)).collect();
                 listed.truncate(MAX_RESUME_TAGS);
                 let (d, l) = (bind.own_challenge, bind.peer_challenge);
-                let tags = listed.iter().map(|(_, r)| resume_tag(r, &bind.listener_key, &d, &l)).collect();
+                // each with the latest record position the peer gave it (spec/sync-opens.md §3)
+                let tags = listed.iter().map(|(id, r)| (resume_tag(r, &bind.listener_key, &d, &l), self.rec_pos(ctx, *id).peer)).collect();
                 let nonce = random(ctx.holds.rng());
                 c.phase = Phase::Resuming { nonce, listed };
                 let id = ctx.wire.request(conn, Msg::Resume { id: 0, nonce, tags });
@@ -2275,7 +2294,7 @@ impl Opens {
     }
 
     /// Listener: a Resume (spec/sync-opens.md §3).
-    fn resume(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, dnonce: [u8; 32], tags: &[[u8; 32]], moved: &mut Vec<Moved>) {
+    fn resume(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, dnonce: [u8; 32], tags: &[([u8; 32], Option<RecordAt>)], moved: &mut Vec<Moved>) {
         let Some(c) = self.conns.get(&conn).filter(|c| c.phase == Phase::Waiting && !c.bind.dialer) else {
             ctx.wire.answer(conn, id, Msg::Error { id, code: Code::MALFORMED });
             return;
@@ -2293,21 +2312,26 @@ impl Opens {
         let held = ctx.store.with_read(|t| t.records_of_things(&named.things()));
         let held = self.ok(held).unwrap_or_default();
         let mine: BTreeMap<[u8; 32], (RecordId, [u8; 32])> = held.into_iter().map(|r| (resume_tag(&r.r, &bind.listener_key, &d, &l), (r.id, r.r))).collect();
-        let found = tags.iter().find_map(|t| mine.get(t).copied());
+        let found = tags.iter().find_map(|(t, at)| mine.get(t).map(|x| (*x, *at)));
+        // spec/sync-opens.md §6 Incarnations (of the record): a position the dialer was given
+        // that is not of this record shows the record older than what the dialer was told: it
+        // counts as lost, as one not held. The dialer writes the position it names: a dishonest
+        // one costs only its own pair a first contact, which it could ask by listing nothing.
+        let found = found.filter(|((rid, _), at)| at.is_none_or(|at| self.rec_pos(ctx, *rid).names(&at))).map(|(x, _)| x);
         let lnonce = random(ctx.holds.rng());
-        let (rid, tag) = match found {
-            Some((rid, r)) => (rid, Some(resumed_tag(&r, &bind.listener_key, &d, &l))),
+        let (rid, tag, at) = match found {
+            Some((rid, r)) => (rid, Some(resumed_tag(&r, &bind.listener_key, &d, &l)), self.rec_pos(ctx, rid).peer),
             // On no match a new record, written before the answer goes.
-            None => (self.new_record(ctx, *pair_key(&dnonce, &lnonce).expose(), named, true), None),
+            None => (self.new_record(ctx, *pair_key(&dnonce, &lnonce).expose(), named, true), None, None),
         };
-        ctx.wire.answer(conn, id, Msg::Resumed { id, nonce: lnonce, tag });
+        ctx.wire.answer(conn, id, Msg::Resumed { id, nonce: lnonce, tag, at });
         self.take(ctx, conn, rid, moved);
     }
 
     fn reply(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, m: Msg, moved: &mut Vec<Moved>) {
         let Some(req) = self.conns.get_mut(&conn).and_then(|c| c.reqs.remove(&id)) else { return };
         match (req, m) {
-            (Req::Resume, Msg::Resumed { nonce, tag, .. }) => self.resumed(ctx, conn, nonce, tag, moved),
+            (Req::Resume, Msg::Resumed { nonce, tag, at, .. }) => self.resumed(ctx, conn, nonce, tag, at, moved),
             (Req::Resume, _) => self.no_record(ctx, conn, moved),
             // the source's filter shows its new head's credentials when it moves: nothing to do
             (Req::NoRecord, _) => {}
@@ -2406,17 +2430,28 @@ impl Opens {
     }
 
     /// Dialer: the listener's answer to its Resume.
-    fn resumed(&mut self, ctx: &mut Ctx, conn: ConnId, lnonce: [u8; 32], tag: Option<[u8; 32]>, moved: &mut Vec<Moved>) {
+    fn resumed(&mut self, ctx: &mut Ctx, conn: ConnId, lnonce: [u8; 32], tag: Option<[u8; 32]>, at: Option<RecordAt>, moved: &mut Vec<Moved>) {
         let Some(c) = self.conns.get(&conn) else { return };
         let Phase::Resuming { nonce, listed } = &c.phase else { return };
         let (bind, nonce) = (c.bind, *nonce);
         let (d, l) = (bind.own_challenge, bind.peer_challenge);
         // An absent or unexpected answer finds nothing.
         let found = tag.and_then(|t| listed.iter().find(|(_, r)| resumed_tag(r, &bind.listener_key, &d, &l) == t).map(|(id, _)| *id));
+        let named = c.named.clone();
+        let older = found.is_some_and(|rid| at.is_some_and(|at| !self.rec_pos(ctx, rid).names(&at)));
         match found {
+            // spec/sync-opens.md §6 Incarnations (of the record): the listener was given a
+            // position this record does not hold: it counts as lost, dropped with the connection,
+            // so the pair's next connection is a first contact. The listener writes the position:
+            // a dishonest one costs only its own pair a first contact (and a dial), which it could
+            // force by answering no record
+            Some(rid) if older => {
+                osis_base::trace::note(|| format!("opens: record {rid:?} older than its peer was told: dropped"));
+                self.drop_record(ctx, rid, conn);
+                ctx.wire.close(conn, "record older than its peer was told");
+            }
             Some(rid) => self.take(ctx, conn, rid, moved),
             None => {
-                let named = c.named.clone();
                 let rid = self.new_record(ctx, *pair_key(&nonce, &lnonce).expose(), named, true);
                 self.take(ctx, conn, rid, moved);
             }
@@ -2426,7 +2461,7 @@ impl Opens {
     fn push(&mut self, ctx: &mut Ctx, conn: ConnId, m: Msg, moved: &mut Vec<Moved>) {
         match m {
             Msg::HeadMoved { unit_tid } => self.head_moved(conn, unit_tid),
-            Msg::Units { tid, kind, n, round, units, more } => self.units(ctx, conn, tid, kind, n, round, units, more, moved),
+            Msg::Units { tid, kind, n, round, units, more, at } => self.units(ctx, conn, tid, kind, n, round, units, more, at, moved),
             _ => {}
         }
     }
@@ -2657,21 +2692,6 @@ impl Opens {
         }
     }
 
-    /// Lists again each found open of `conn`'s record (spec/sync-opens.md §3 Statements): this
-    /// store is older than the one the peer read (restored, or a copy), so the peer may hold
-    /// statements of this side's that its held-set log no longer has, and this side lacks some of
-    /// the peer's; a listing round's answers replace both. Invariant: no statement either side
-    /// holds outlives a regression of the other's store past it. O(opens), and the listing.
-    fn list_again(&mut self, ctx: &mut Ctx, conn: ConnId) {
-        let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) else { return };
-        let found: Vec<Tid> = self.records.get(&rid).map(|r| r.opens.iter().filter(|(_, o)| o.found.is_some()).map(|(p, _)| *p).collect()).unwrap_or_default();
-        osis_base::trace::note(|| format!("opens: this store is older than the peer read on {conn:?}: listing {} opens again", found.len()));
-        for p in found {
-            self.unfound(rid, p);
-            self.start_find(ctx, conn, p);
-        }
-    }
-
     /// States within the found open of P on `conn` the held-set log's entries past `from`, each
     /// with this side's naming there now: its class, or gone where the peer names it there and
     /// this side does not. In log order; O(the entries past `from` touching P).
@@ -2778,7 +2798,7 @@ impl Opens {
         let (kept, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|(_, c)| *c == SourceClass::Store);
         osis_base::costs::count("opens: units listed", (own.len() + kept.len()) as u64);
         let n = own.len() as u64;
-        ctx.wire.push(conn, Msg::Units { tid: p, kind: UnitsKind::Size, n, round, units: Vec::new(), more: false });
+        ctx.wire.push(conn, Msg::Units { tid: p, kind: UnitsKind::Size, n, round, units: Vec::new(), more: false, at: None });
         if !kept.is_empty() {
             self.send_names(ctx, conn, p, kept.into_iter().map(|(s, c)| (s, Some(c))).collect(), None);
         }
@@ -2826,7 +2846,7 @@ impl Opens {
         for (i, page) in chunks.into_iter().enumerate() {
             let last = i + 1 == k;
             let units = page.iter().map(|(s, c)| (s.name(), *c)).collect();
-            ctx.wire.push(conn, Msg::Units { tid: p, kind: UnitsKind::List, n: 0, round, units, more: !last });
+            ctx.wire.push(conn, Msg::Units { tid: p, kind: UnitsKind::List, n: 0, round, units, more: !last, at: None });
             self.page_out(conn, p, Out { units: page, ends_list: last.then_some(round), ..Out::default() });
         }
     }
@@ -2837,7 +2857,7 @@ impl Opens {
         let chunks: Vec<Vec<(Unit, Option<SourceClass>)>> = units.chunks(MAX_UNITS).map(<[_]>::to_vec).collect();
         for page in chunks {
             let units = page.iter().map(|(s, c)| (s.name(), *c)).collect();
-            ctx.wire.push(conn, Msg::Units { tid: p, kind: UnitsKind::Name, n: 0, round: 0, units, more: false });
+            ctx.wire.push(conn, Msg::Units { tid: p, kind: UnitsKind::Name, n: 0, round: 0, units, more: false, at: None });
             self.page_out(conn, p, Out { units: page, upto, ..Out::default() });
         }
     }
@@ -2846,7 +2866,7 @@ impl Opens {
     /// level, or closed; acknowledged by an empty answer.
     fn state_open(&mut self, ctx: &mut Ctx, conn: ConnId, p: Tid) {
         let Some(l) = self.record_on(conn).map(|r| r.open_level(&p)) else { return };
-        ctx.wire.push(conn, Msg::Units { tid: p, kind: UnitsKind::Open, n: open_code(l), round: 0, units: Vec::new(), more: false });
+        ctx.wire.push(conn, Msg::Units { tid: p, kind: UnitsKind::Open, n: open_code(l), round: 0, units: Vec::new(), more: false, at: None });
         self.page_out(conn, p, Out { open: Some(l), ..Out::default() });
     }
 
@@ -2965,7 +2985,7 @@ impl Opens {
     /// an earlier round ignored; each list or name page is kept, as the peer's statements where
     /// P is open here, and answered by one answer page of this side's naming of its units there.
     #[allow(clippy::too_many_arguments)]
-    fn units(&mut self, ctx: &mut Ctx, conn: ConnId, p: Tid, kind: UnitsKind, n: u64, round: u64, units: Vec<(osis_blob::UnitName, Option<SourceClass>)>, more: bool, moved: &mut Vec<Moved>) {
+    fn units(&mut self, ctx: &mut Ctx, conn: ConnId, p: Tid, kind: UnitsKind, n: u64, round: u64, units: Vec<(osis_blob::UnitName, Option<SourceClass>)>, more: bool, at: Option<RecordAt>, moved: &mut Vec<Moved>) {
         if !self.agreed(conn) {
             return;
         }
@@ -2979,7 +2999,8 @@ impl Opens {
                     _ => None,
                 };
                 self.peer_open(ctx, rid, p, peer, moved);
-                ctx.wire.push(conn, Msg::Units { tid: p, kind: UnitsKind::Answer, n: 0, round: 0, units: Vec::new(), more: false });
+                let at = self.record_write(ctx, rid);
+                ctx.wire.push(conn, Msg::Units { tid: p, kind: UnitsKind::Answer, n: 0, round: 0, units: Vec::new(), more: false, at });
             }
             UnitsKind::Size => {
                 let Some(c) = self.conns.get_mut(&conn) else { return };
@@ -3021,7 +3042,8 @@ impl Opens {
                         answer.push((name, Some(own)));
                     }
                 }
-                ctx.wire.push(conn, Msg::Units { tid: p, kind: UnitsKind::Answer, n: 0, round: 0, units: answer, more: false });
+                let at = self.record_write(ctx, rid);
+                ctx.wire.push(conn, Msg::Units { tid: p, kind: UnitsKind::Answer, n: 0, round: 0, units: answer, more: false, at });
                 // the peer's whole list of this round answered: found at this round's start once
                 // this side's pages naming up to it are answered
                 if level.is_some() && kind == UnitsKind::List && !more {
@@ -3032,6 +3054,9 @@ impl Opens {
                 let Some(page) = self.conns.get_mut(&conn).and_then(|c| c.pages.get_mut(&p)).and_then(VecDeque::pop_front) else {
                     return ctx.wire.close(conn, "Units answer to no page");
                 };
+                if let Some(at) = at {
+                    self.peer_gave(rid, at);
+                }
                 if let Some(l) = page.open {
                     self.open_stated(rid, p, l);
                     self.rise(conn);
@@ -3050,6 +3075,49 @@ impl Opens {
                 self.page_answered(ctx, conn, p, &page, moved);
             }
         }
+    }
+
+    /// Kept record `rid` writes the peer's statements: its position moves, drawing a new
+    /// incarnation at the first such write since this start, the one before kept (spec/sync-opens.md
+    /// §3 Record position). The position after the write, for the answer acknowledging them; none
+    /// for a record kept nowhere (it never resumes).
+    fn record_write(&mut self, ctx: &mut Ctx, rid: RecordId) -> Option<RecordAt> {
+        let fresh = !self.drawn.contains(&rid);
+        let r = self.records.get_mut(&rid).filter(|r| r.kept)?;
+        if fresh {
+            let inc = random(ctx.holds.rng());
+            let count = r.pos.own.map_or(0, |o| o.count);
+            if let Some(o) = r.pos.own.take() {
+                r.pos.ends.push(o);
+                let extra = r.pos.ends.len().saturating_sub(RECORD_INCARNATIONS_KEPT);
+                r.pos.ends.drain(..extra);
+            }
+            r.pos.own = Some(RecordAt { inc, count });
+            self.drawn.insert(rid);
+        }
+        let r = self.records.get_mut(&rid)?;
+        let own = r.pos.own.as_mut()?;
+        own.count += 1;
+        let at = *own;
+        self.dirty(rid).pos = true;
+        Some(at)
+    }
+
+    /// The peer gave record `rid` its position `at` in an answer (spec/sync-opens.md §3 Record
+    /// position): the latest, named at the next Resume.
+    fn peer_gave(&mut self, rid: RecordId, at: RecordAt) {
+        let Some(r) = self.records.get_mut(&rid).filter(|r| r.kept && r.pos.peer != Some(at)) else { return };
+        r.pos.peer = Some(at);
+        self.dirty(rid).pos = true;
+    }
+
+    /// Record `rid`'s position: as memory holds it, else as its rows do.
+    fn rec_pos(&mut self, ctx: &mut Ctx, rid: RecordId) -> RecPos {
+        if let Some(r) = self.records.get(&rid) {
+            return r.pos.clone();
+        }
+        let read = ctx.store.with_read(|t| records::pos(t, &rid));
+        self.ok(read).unwrap_or_default()
     }
 
     /// The peer acknowledged this side's open statement of P (`l`, none closed).

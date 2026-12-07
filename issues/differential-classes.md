@@ -7,13 +7,14 @@ Its classes are faces of issues/diverged-while-held.md.
 
 Each class is either a sync bug or an oracle/spec gap; each wants a hand-written test once understood (notes/principles.md, Never pin a seed). Seeds move whenever commit bytes or delivery order change: work from the printed script. Replay a seed: `OSIS_SYNC_START=<n> OSIS_SYNC_SEEDS=1 cargo test -p osis-sync --test it -- --ignored --exact differential::histories_hold_their_closure_plain` (add `OSIS_FULL=1` for full size: 3 accounts over 4 nodes; the 100 full-size seeds run in two `tools/heavy` holds of 50, about 120 s wall each). `OSIS_SYNC_SHRINK=1` shrinks a failing script, in a hold, from a copied test binary; it also says whether the shrunk script fails on seed 0's world. A script replays in a scratch test (`differential::holds_on(0, 3, 4, &script, String::new(), false)`).
 
-Seen with the oracle on the current design (every thing under its own address); full size is 100 seeds, 3 failing; small size fails at a rate too (`OSIS_SYNC_START=423957906739`: node 0 reads a value the model does not; `OSIS_SYNC_START=390855387599`: node 0's sync set holds thing 0 as none where the model has a stub).
+Seen with the oracle on the current design (every thing under its own address); full size at fdf3ed5645 fails 12 of 100 seeds (3, 12, 58, 66: a caught-up reader lacks a must-hold body; 11, 15, 63, 69: a paired node with no role; 14, 23: a sync set holding a thing as a stub where the model keeps it unread; 65, 88: a node reads unlike the reference); small size fails at a rate too (`OSIS_SYNC_START=423957906739`: node 0 reads a value the model does not; `OSIS_SYNC_START=390855387599`: node 0's sync set holds thing 0 as none where the model has a stub).
 
 | Class | Seeds failing |
 |---|---|
 | Store entries under a thing the node does not hold | full size 66 (oracle, guessed) |
-| A caught-up reader lacks a must-hold body at quiet | full size 13 (spec/sync-opens.md §6); small size, `OSIS_SYNC_START=953623020577` |
+| A caught-up reader lacks a must-hold body at quiet | full size 3, 12, 58, 66 at fdf3ed5645; small size, `OSIS_SYNC_START=953623020577`, and seed 3 since the record position's incarnation draw moved the rng stream (the same script passes with that draw fixed) |
 | A storm past the delivery cap | full size 52 |
+| A node reads a thing unlike the reference | full size 65, 88; and 4 of 7 seeds drawing a backup and a restore among the faults (tried once, not drawn: `World::backup`, `World::restore`) |
 | Writes gone alike under a cover that turned invalid | none listed (a shrunk script from an older build) |
 | A paired node holding no role on its account | small size, `OSIS_SYNC_START=11232036507` |
 | An engine Corrupt at the end of a history | none now |

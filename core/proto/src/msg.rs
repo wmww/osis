@@ -89,6 +89,29 @@ pub enum Event {
     /// Whether the member is ended (spec/sync-streams.md §4 Ended members): true, its position
     /// stands; false, whole again. Only in a message with a cursor.
     Ended(bool),
+    /// The sender began holding the unit: its log of it starts a new incarnation
+    /// (spec/sync-streams.md §3). Only in a message with a cursor.
+    Began,
+}
+
+/// A record position (spec/sync-opens.md §3 Record position): `[incarnation, count]`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RecordAt {
+    pub inc: [u8; 16],
+    pub count: u64,
+}
+
+impl RecordAt {
+    fn value(&self) -> Value {
+        Value::List(vec![Value::bytes(&self.inc), Value::uint(self.count)])
+    }
+
+    fn of(v: Value) -> Result<RecordAt, Error> {
+        let mut f = Fields::exact(v, 2, "record position")?;
+        let at = RecordAt { inc: f.fixed()?, count: f.uint()? };
+        f.end()?;
+        Ok(at)
+    }
 }
 
 /// A FetchReply item: the entry of the blob ID, or none.
@@ -300,8 +323,11 @@ pub enum Msg {
     /// their evidence and records (spec/wire.md §11.2 Prove).
     Prove { id: Id, proofs: Vec<Proof>, copies: Certificates },
     Proved { id: Id, proofs: Vec<Proof>, copies: Certificates },
-    Resume { id: Id, nonce: [u8; 32], tags: Vec<[u8; 32]> },
-    Resumed { id: Id, nonce: [u8; 32], tag: Option<[u8; 32]> },
+    /// Each listed record's tag, with the latest record position of the listener's it was given.
+    Resume { id: Id, nonce: [u8; 32], tags: Vec<([u8; 32], Option<RecordAt>)> },
+    /// The tag of a listed record held, with the latest record position of the dialer's it was
+    /// given.
+    Resumed { id: Id, nonce: [u8; 32], tag: Option<[u8; 32]>, at: Option<RecordAt> },
     /// One page of generation `generation` of a side's filter; `base` present: additions to it.
     Beacons { id: Id, generation: u64, base: Option<u64>, f: u8, lo: u64, hi: u64, gcs: Vec<u8>, more: bool },
     Offer { id: Id, items: Vec<OfferItem> },
@@ -318,8 +344,8 @@ pub enum Msg {
     HeadMoved { unit_tid: Tid },
     /// Statements within the sender's open of `tid` (spec/sync-opens.md §3 Statements, §4 Finding
     /// units); a unit's class none: gone (255). `n` only in a size or an open, `round` only in a
-    /// size or a list.
-    Units { tid: Tid, kind: UnitsKind, n: u64, round: u64, units: Vec<(UnitName, Option<SourceClass>)>, more: bool },
+    /// size or a list; `at` only in an answer, the answerer's record position.
+    Units { tid: Tid, kind: UnitsKind, n: u64, round: u64, units: Vec<(UnitName, Option<SourceClass>)>, more: bool, at: Option<RecordAt> },
     /// Addresses the sender wants (true) or no longer wants (spec/sync-opens.md §4 Wanted).
     Wants { id: Id, items: Vec<([u8; 32], bool)> },
     /// Per wanted address answered: the sharing point whose open covers the thing, and its record
@@ -527,8 +553,8 @@ impl Msg {
                 let [commits, records] = copies.to_values();
                 vec![k, id, proofs_value(proofs), commits, records]
             }
-            M::Resume { nonce, tags, .. } => vec![k, id, Value::bytes(nonce), Value::List(tags.iter().map(|t| Value::bytes(t)).collect())],
-            M::Resumed { nonce, tag, .. } => vec![k, id, Value::bytes(nonce), Value::opt(tag.as_ref().map(|t| Value::bytes(t)))],
+            M::Resume { nonce, tags, .. } => vec![k, id, Value::bytes(nonce), Value::List(tags.iter().map(|(t, at)| Value::List(vec![Value::bytes(t), Value::opt(at.as_ref().map(RecordAt::value))])).collect())],
+            M::Resumed { nonce, tag, at, .. } => vec![k, id, Value::bytes(nonce), Value::opt(tag.as_ref().map(|t| Value::bytes(t))), Value::opt(at.as_ref().map(RecordAt::value))],
             M::Beacons { generation, base, f, lo, hi, gcs, more, .. } => vec![k, id, Value::uint(*generation), Value::opt(base.map(Value::uint)), Value::uint(u64::from(*f)), Value::uint(*lo), Value::uint(*hi), Value::bytes(gcs), Value::Bool(*more)],
             M::Offer { items, .. } => vec![k, id, Value::List(items.iter().map(offer_item_value).collect())],
             M::Shared { items, .. } => vec![k, id, Value::List(items.iter().map(shared_item_value).collect())],
@@ -539,7 +565,7 @@ impl Msg {
             M::Head { unit_tid, .. } => vec![k, id, s(unit_tid)],
             M::HeadReply { head, .. } => vec![k, id, osis_blob::wire_head_value(head)],
             M::HeadMoved { unit_tid } => vec![k, id, s(unit_tid)],
-            M::Units { tid, kind, n, round, units, more } => {
+            M::Units { tid, kind, n, round, units, more, at } => {
                 let kind = match kind {
                     UnitsKind::Size => 0,
                     UnitsKind::List => 1,
@@ -548,7 +574,7 @@ impl Msg {
                     UnitsKind::Open => 4,
                 };
                 let us = units.iter().map(|(x, c)| Value::List(vec![u(x), c.map_or(Value::uint(255), SourceClass::value)])).collect();
-                vec![k, id, s(tid), Value::uint(kind), Value::uint(*n), Value::uint(*round), Value::List(us), Value::Bool(*more)]
+                vec![k, id, s(tid), Value::uint(kind), Value::uint(*n), Value::uint(*round), Value::List(us), Value::Bool(*more), Value::opt(at.as_ref().map(RecordAt::value))]
             }
             M::Wants { items, .. } => vec![k, id, Value::List(items.iter().map(|(a, w)| Value::List(vec![Value::bytes(a), Value::Bool(*w)])).collect())],
             M::Found { items, .. } => vec![k, id, Value::List(items.iter().map(|(a, p, c)| Value::List(vec![Value::bytes(a), s(p), Value::List(c.iter().map(s).collect())])).collect())],
@@ -642,8 +668,21 @@ fn decode_body(kind: u64, id: Id, v: Value) -> Result<Msg, Error> {
             let (proofs, copies) = proofs(&mut f)?;
             Msg::Proved { id, proofs, copies }
         }
-        34 => Msg::Resume { id, nonce: f.fixed()?, tags: f.list(0, MAX_RESUME_TAGS, "resume tags")?.into_iter().map(|v| dec::fixed(v, "tag")).collect::<Result<_, _>>()? },
-        35 => Msg::Resumed { id, nonce: f.fixed()?, tag: f.opt()?.map(|v| dec::fixed(v, "tag")).transpose()? },
+        34 => Msg::Resume {
+            id,
+            nonce: f.fixed()?,
+            tags: f
+                .list(0, MAX_RESUME_TAGS, "resume tags")?
+                .into_iter()
+                .map(|v| {
+                    let mut g = Fields::exact(v, 2, "resume item")?;
+                    let item = (g.fixed()?, g.opt()?.map(RecordAt::of).transpose()?);
+                    g.end()?;
+                    Ok(item)
+                })
+                .collect::<Result<_, Error>>()?,
+        },
+        35 => Msg::Resumed { id, nonce: f.fixed()?, tag: f.opt()?.map(|v| dec::fixed(v, "tag")).transpose()?, at: f.opt()?.map(RecordAt::of).transpose()? },
         36 => beacons(id, &mut f)?,
         37 => Msg::Offer { id, items: f.list(1, MAX_OFFER_ITEMS, "offer items")?.into_iter().map(offer_item).collect::<Result<_, _>>()? },
         39 => Msg::Shared { id, items: f.list(1, MAX_OFFER_ITEMS, "shared items")?.into_iter().map(shared_item).collect::<Result<_, _>>()? },
@@ -669,7 +708,7 @@ fn decode_body(kind: u64, id: Id, v: Value) -> Result<Msg, Error> {
             let st = Stream { events: events(f.list(0, usize::MAX, "events")?)?, cursor: opt_cursor_of(&mut f)?, report: f.bool()?, seq: f.uint()? };
             let ok = match st.cursor {
                 Some(_) => !st.events.iter().any(|(_, e)| cursorless_only(e)),
-                None => st.seq == 0 && !st.report && !st.events.iter().any(|(_, e)| matches!(e, Event::Ended(_))),
+                None => st.seq == 0 && !st.report && !st.events.iter().any(|(_, e)| matches!(e, Event::Ended(_) | Event::Began)),
             };
             if !ok {
                 return Err(Error::Malformed("stream"));
@@ -713,9 +752,9 @@ fn decode_body(kind: u64, id: Id, v: Value) -> Result<Msg, Error> {
     Ok(msg)
 }
 
-/// `Units [52, 0, tid, kind, n, round, [[unit, class]*], more]` (spec/wire.md §11.2 Units): `n`
-/// only in a size or an open, no units in either; `round` (from 1) only in a size or a list; class
-/// 255 (gone) only in a name; `more` only in a list or a name.
+/// `Units [52, 0, tid, kind, n, round, [[unit, class]*], more, Opt(at)]` (spec/wire.md §11.2
+/// Units): `n` only in a size or an open, no units in either; `round` (from 1) only in a size or a
+/// list; class 255 (gone) only in a name; `more` only in a list or a name; `at` only in an answer.
 fn units_msg(f: &mut Fields) -> Result<Msg, Error> {
     let tid = unit_tid(f)?;
     let kind = match f.uint()? {
@@ -743,7 +782,8 @@ fn units_msg(f: &mut Fields) -> Result<Msg, Error> {
         })
         .collect::<Result<Vec<_>, Error>>()?;
     let more = f.bool()?;
-    let ok = match kind {
+    let at = f.opt()?.map(RecordAt::of).transpose()?;
+    let ok = (at.is_none() || kind == UnitsKind::Answer) && match kind {
         UnitsKind::Size => round > 0 && units.is_empty() && !more,
         UnitsKind::List => n == 0 && round > 0 && units.iter().all(|(_, c)| c.is_some()),
         UnitsKind::Name => n == 0 && round == 0,
@@ -753,7 +793,7 @@ fn units_msg(f: &mut Fields) -> Result<Msg, Error> {
     if !ok {
         return Err(Error::Malformed("units"));
     }
-    Ok(Msg::Units { tid, kind, n, round, units, more })
+    Ok(Msg::Units { tid, kind, n, round, units, more, at })
 }
 
 /// Events only a Stream with no cursor carries (spec/wire.md §11.2 Events).
@@ -904,7 +944,7 @@ fn fetched_value(f: &Fetched) -> Value {
 }
 
 fn event(v: Value) -> Result<Event, Error> {
-    let mut f = Fields::range(v, 2, 5, "event")?;
+    let mut f = Fields::range(v, 1, 5, "event")?;
     let e = match (f.uint()?, f.remaining()) {
         (0, 4) => Event::Added {
             blob_id: BlobId(f.fixed()?),
@@ -916,6 +956,7 @@ fn event(v: Value) -> Result<Event, Error> {
         (2, 1) => Event::Full(f.bool()?),
         (3, 1) => Event::Head(head(f.next()?)?),
         (5, 1) => Event::Ended(f.bool()?),
+        (6, 0) => Event::Began,
         (4, 2) => match (BlobId(f.fixed()?), Code(f.uint()?)) {
             (_, Code::OK | Code::STORAGE_CAP) => return Err(Error::Malformed("refused event code")),
             (b, c) => Event::Refused(b, c),
@@ -934,6 +975,7 @@ fn event_value(e: &Event) -> Value {
         Event::Head(h) => vec![Value::uint(3), osis_blob::wire_head_value(h)],
         Event::Refused(id, code) => vec![Value::uint(4), Value::bytes(&id.0), Value::uint(code.0)],
         Event::Ended(e) => vec![Value::uint(5), Value::Bool(*e)],
+        Event::Began => vec![Value::uint(6)],
     })
 }
 
@@ -950,6 +992,7 @@ pub fn stream_event_len(e: &Event) -> usize {
         Event::Head(h) => 1 + 1 + 1 + cbor::head_len(h.sync.len() as u64) + h.sync.iter().map(|(_, ss)| 1 + bstr(32) + cbor::head_len(ss.len() as u64) + ss.len() * bstr(32)).sum::<usize>() + cbor::head_len(h.write.len() as u64) + h.write.len() * bstr(32),
         Event::Refused(_, c) => 1 + 1 + bstr(32) + uint(c.0),
         Event::Ended(_) => 1 + 1 + 1,
+        Event::Began => 1 + 1,
     };
     1 + bstr(osis_blob::UNIT_NAME_LEN) + event
 }

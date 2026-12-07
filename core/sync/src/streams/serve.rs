@@ -388,12 +388,6 @@ impl Streams {
             Some(a) => ctx.store.position(a.as_bytes())?.is_none(),
             None => false,
         };
-        // a cursor or anchor of a history this store does not hold: the peer read a later store
-        // than this one, so the record's statements here are older than the peer's
-        // (spec/sync-opens.md §3 Statements: this side lists each open again)
-        if lost || own == Some(None) {
-            ctx.reported.push(Reported::Older(conn));
-        }
         let named = own.iter().chain(joins.iter().filter_map(|(_, _, p)| p.as_ref()));
         let mut whole = own.is_none() || own == Some(None) || lost;
         let mut trimmed = false;
@@ -505,8 +499,8 @@ impl Streams {
             }
         }
         reply_joins.extend(unknown.into_iter().map(|n| (n, None)));
-        // ephemeral entries go only in a message with a cursor, so an Applied can report them: a
-        // log naming no position yet lists them once it does
+        // ephemeral entries go only in a message with a cursor, so an Applied can report them (a
+        // log holding a member's began event always names a position)
         if read.cursor.is_some() {
             self.ephemeral(ctx, conn, &mut page, None)?;
             page.events.extend(self.tells(ctx, conn, true));
@@ -596,11 +590,15 @@ impl Streams {
                 let inlined = blob.is_some();
                 Some((s, Event::Added { blob_id: b, blob, wrap: entry.wrap, stamp: entry.stamp }, inlined))
             }
-            // an ended member is served no deletion or head event (spec/sync-streams.md §4 Ended
-            // members): the head names the keys after its epoch
-            NodeEvent::Deleted { unit, .. } | NodeEvent::Head(unit) if ended(ctx, conn, &unit) => None,
+            // an ended member is served no deletion, head or began event (spec/sync-streams.md §4
+            // Ended members): the head names the keys after its epoch; it joins once whole again
+            NodeEvent::Deleted { unit, .. } | NodeEvent::Head(unit) | NodeEvent::Began(unit) if ended(ctx, conn, &unit) => None,
             NodeEvent::Deleted { unit, blob, .. } => Some((unit, Event::Deleted(blob), false)),
             NodeEvent::Head(s) => ctx.store.head(&s)?.map(|h| (s, Event::Head(h.wire()), false)),
+            // a listing of S from the start lists S's incarnation whole: its began event says
+            // nothing there (spec/sync-opens.md §6 Incarnations)
+            NodeEvent::Began(s) if self.serve.get(&conn).is_some_and(|x| x.listing.contains(&s)) => None,
+            NodeEvent::Began(s) => Some((s, Event::Began, false)),
         })
     }
 
@@ -701,8 +699,8 @@ impl Streams {
         }
         let (end, _) = ctx.store.log_bounds()?;
         let mark = ctx.store.memory_mark();
-        // a log naming no position holds ephemeral entries back (no Stream carries events without
-        // a cursor): they are read again once the log moves, not at every call
+        // no Stream carries events without a cursor: with no member (no began event, so maybe no
+        // position) the memory part is read again once the log moves, not at every call
         let mem_moved = self.serve.get(&conn).is_some_and(|s| s.mem_mark != mark) && (f.cursor.is_some() || end > f.pos);
         // the shared set now, read per event: a push costs its events, not the members
         let members = ctx.shared.members(conn);
@@ -727,8 +725,8 @@ impl Streams {
                 }
                 s.eph.extend(page.eph);
             } else {
-                // a log naming no position yet holds ephemeral entries back (no Stream carries
-                // events without a cursor): they go once it has one
+                // no Stream carries events without a cursor (a log holding a member's began event
+                // names one)
                 let Some(at) = read.cursor.clone() else { return Ok(acted) };
                 let at = fresh(ctx, at)?;
                 let events = page.events.clone();
@@ -809,7 +807,7 @@ impl Streams {
                 {
                     continue;
                 }
-                if matches!(e.event, NodeEvent::Deleted { unit, .. } | NodeEvent::Head(unit) if ended(ctx, conn, &unit)) {
+                if matches!(e.event, NodeEvent::Deleted { unit, .. } | NodeEvent::Head(unit) | NodeEvent::Began(unit) if ended(ctx, conn, &unit)) {
                     continue;
                 }
                 found.push((e.event.unit(), e.pos));
