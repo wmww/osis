@@ -4,7 +4,7 @@
 ## In flight
 - `davit-known`: main's known failures, by cause (fork causes skipped).
 - `davit-forks-revise`: fork proposal revised for its adversarial findings (one general naming rule; excluded kept as pending), remodelled; a second adversarial review follows.
-- `davit-spec-review-23`: old-against-new review of spec pieces 2 (262555693c) and 3 (95ac94fd81).
+- `davit-spec-history`: spec rewrite piece 4 (commits and history into spec/history.md), plus piece 3's code debt.
 - `davit-testopt2`: the flaky cli watch test fixed, then the next gate costs (base and crdt changes near the limit).
 
 ## Pending
