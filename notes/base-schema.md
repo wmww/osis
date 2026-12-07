@@ -11,7 +11,7 @@
 - `record_chain` (`chain.rs`: `RecordLink`, `ChainStep`, `RecordChain`): every walk up creation records goes through it, so the stop rules live in one place: no length bound, a cycle (hand-made records only) ending it.
 - `format` (spec/wire.md §2, §12): the constants marked `fixed` are format constants; the others there (`MAX_MESSAGE`, protocol v1; `TOMBSTONE_LIFETIME_MS`, policy) are not.
 - Errors: every error type has an `ErrorClass` (`BadInput`, `Parked`, `Local`), through `Classified`.
-- `memo` (stamps and memos, notes/engine.md Derived values) and `costs` (phase spans and work counts for scale tests, always compiled, recording on a thread once it calls `costs::take`) are doc-hidden infrastructure for the layers above: the store stamps its rows with `memo::Stamps`, the engine and sync keep memos.
+- `memo` (stamps and memos, notes/engine.md Derived values) and `costs` (phase spans and work counts for scale tests, always compiled, recording on a thread once it calls `costs::take`) are doc-hidden infrastructure for the layers above, as is `pmap` (persistent ordered maps and sets, the engine's index state): the store stamps its rows with `memo::Stamps`, the engine and sync keep memos.
 - `testenv` is doc-hidden and tests only; it reads the environment. Every `OSIS_*` variable is in core/base/testenv-known.txt, policy.py-checked (notes/test-harnesses.md, Seed runners).
 
 ## osis-schema
