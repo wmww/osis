@@ -209,7 +209,7 @@ impl Core {
     /// What `ingest_secrets` would make of `thing`'s epochs, when it changes them, and the roles
     /// `rotation::may_take_role` kept as they were where the state says otherwise.
     pub(crate) fn ingest_view(&self, thing: &Tid, secrets: &Secrets, read: SecretsRead<'_>, alts: &HistoryAlts) -> (Option<ThingEpochs>, std::collections::BTreeSet<Role>, Vec<(Role, osis_keys::Cap)>) {
-        let before = self.ix.secrets.get(thing).cloned();
+        let before = self.ix.secrets.get(thing);
         let unchecked = match read {
             SecretsRead::Pending(u) => Some(u),
             SecretsRead::State | SecretsRead::Keys(_) => None,
@@ -232,7 +232,7 @@ impl Core {
                 re.clear_history(e);
             }
         };
-        let mut epochs = before.clone().unwrap_or_default();
+        let mut epochs = before.cloned().unwrap_or_default();
         for r in ROLES {
             clear_covered(epochs.role_mut(r), r);
         }
@@ -283,7 +283,7 @@ impl Core {
             let claimed = crate::rotation::claimed::gives(self, thing);
             for r in ROLES.into_iter().filter(|r| !crate::rotation::may_take_role(self, thing, *r)) {
                 let mut held = ThingEpochs::default();
-                *held.role_mut(r) = before.as_ref().map(|b| b.role(r).clone()).unwrap_or_default();
+                *held.role_mut(r) = before.map(|b| b.role(r).clone()).unwrap_or_default();
                 clear_covered(held.role_mut(r), r);
                 for (_, e) in claimed.into_iter().flatten().filter(|(q, _)| *q == r) {
                     if let Some(s) = epochs.role(r).get(e).and_then(|i| i.checked()) {
@@ -331,7 +331,7 @@ impl Core {
         // a record already kept (its rotations noted) keeps what a frozen epoch's history box
         // says though no secret of it is held here: a holder through the mint admin derives them all
         let keep = epochs.holds_any() || before.is_some();
-        ((keep && Some(&epochs) != before.as_ref()).then_some(epochs), untaken, full)
+        ((keep && Some(&epochs) != before).then_some(epochs), untaken, full)
     }
 
     /// `ingest_secrets` over the entries of `thing`'s `secrets.0` state `st` that a change touched:

@@ -1,7 +1,7 @@
 //! A link's first contact over real connections (spec/links.md §2 First contact):
 //! the redeemer dials the sharer node by the link's hints, opens K, pulls K and joins.
 
-use crate::harness::{World, grant, fixture, two_nodes};
+use crate::harness::{World, grant, fixture, fixture_with, two_nodes};
 use osis_base::Role;
 use osis_blob::ShareLink;
 use osis_sync::types::Waiting;
@@ -508,14 +508,16 @@ fn an_expired_link_is_finalized_by_its_sharer() {
 /// finalizes by its duty (sync's `Life`): its frontier drops node 2's. Then every node but node 3
 /// is reachable again, and run to quiet. Node 1 lost its role, but its join may still stand, so
 /// it keeps dialing the sharer (`Engine::join_unsettled`). Returns the world, the link, node 1's
-/// and node 2's accounts.
+/// and node 2's accounts. Built once per process (`fixture_with`).
 fn race_flipped() -> (World, ShareLink, osis_base::Tid, osis_base::Tid) {
-    let mut w = fixture("links race flip", || {
-        let mut w = three_nodes();
-        w.pair(0);
-        w.run();
-        w
-    });
+    let (w, (link, a1, a2)) = fixture_with("links race flipped", race_flip);
+    (w, link, a1, a2)
+}
+
+fn race_flip() -> (World, (ShareLink, osis_base::Tid, osis_base::Tid)) {
+    let mut w = three_nodes();
+    w.pair(0);
+    w.run();
     let (p0, a0, a1, a2) = (w.node(0).profile.unwrap(), w.node(0).account.unwrap(), w.node(1).account.unwrap(), w.node(2).account.unwrap());
     let peers = osis_blob::link_peers(w.node(0).key.0, &w.net.map.items(0), &[]);
     let spec = osis_engine::flows::LinkSpec { target: p0, role: Role::Read, until: None, peers, single_use: true };
@@ -544,7 +546,7 @@ fn race_flipped() -> (World, ShareLink, osis_base::Tid, osis_base::Tid) {
     assert!(w.engine(0).held_links().unwrap().is_empty(), "node 0 finalized at the wait's end: the seed thing went");
     w.heal();
     w.run();
-    (w, link, a1, a2)
+    (w, (link, a1, a2))
 }
 
 // spec/links.md §1 (Single use), §2 (First contact), spec/validity.md §1, spec/keys.md §15 (No secret taken back): the

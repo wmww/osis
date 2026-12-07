@@ -26,19 +26,19 @@ fn mint(db: &Osis, with_home: bool) {
     db.settle();
 }
 
-/// Per counted kind, the work of minting one more thing after `n` held ones: the least of three
+/// Per counted kind, the work of minting one more thing once `db` holds `n` (`made` so far): the least of three
 /// such mintings, since an aspect the mintings write (the account's `holds.0`)
 /// compacts once its bodies outweigh a snapshot (spec/sync-compaction.md §1), a cost its trigger
 /// spreads over the writes it covers.
-fn next(n: usize, with_home: bool) -> BTreeMap<&'static str, u64> {
-    let db = pumped();
-    for _ in 0..n {
-        mint(&db, with_home);
+fn next(db: &Osis, made: &mut usize, n: usize, with_home: bool) -> BTreeMap<&'static str, u64> {
+    for _ in *made..n {
+        mint(db, with_home);
     }
+    *made = n.max(*made) + 3;
     let mut runs = Vec::new();
     for _ in 0..3 {
         costs::take();
-        mint(&db, with_home);
+        mint(db, with_home);
         runs.push(costs::take().into_iter().map(|(k, _, c)| (k, c)).collect::<BTreeMap<_, _>>());
     }
     let kinds: std::collections::BTreeSet<&'static str> = runs.iter().flat_map(|r| r.keys().copied()).collect();
@@ -69,7 +69,8 @@ fn grown(small: &BTreeMap<&'static str, u64>, big: &BTreeMap<&'static str, u64>)
 // it made, not the account's every one (`status: own commits taken`).
 #[test]
 fn minting_a_thing_with_admin_home_costs_what_it_changed() {
-    let (small, big) = (next(80, true), next(400, true));
+    let (db, mut made) = (pumped(), 0);
+    let (small, big) = (next(&db, &mut made, 80, true), next(&db, &mut made, 400, true));
     assert_eq!(grown(&small, &big), [], "work of the next thing minted with admin home grew with the things held");
 }
 
@@ -77,6 +78,7 @@ fn minting_a_thing_with_admin_home_costs_what_it_changed() {
 // role duty, wrap or judgements: every counted kind flat from 4 to 40 such things.
 #[test]
 fn minting_a_thing_with_the_account_costs_what_it_changed() {
-    let (small, big) = (next(4, false), next(40, false));
+    let (db, mut made) = (pumped(), 0);
+    let (small, big) = (next(&db, &mut made, 4, false), next(&db, &mut made, 40, false));
     assert_eq!(grown(&small, &big), [], "work of the next thing minted with the account grew with the things held");
 }

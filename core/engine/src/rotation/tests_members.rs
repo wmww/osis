@@ -2238,12 +2238,14 @@ fn void_cause_history(seed: u64) {
 }
 
 // spec/validity.md §4 (What a node keeps), spec/keys.md §5 (Held keyset), §12 (Standing for keys):
-// the randomized differential: `void_cause_history` over a few seeds. Fails with a void
-// cause let go while a held keyset or a grant's record names it.
+// the randomized differential: `void_cause_history` over a few seeds (a property: seeds 0..8).
+// Fails with a void cause let go while a held keyset or a grant's record names it.
 #[test]
-fn void_causes_stall_nothing() {
-    let seeds: Vec<u64> = (0..8).collect();
-    osis_base::testenv::run_seeds("rotation::tests_members::void_causes_stall_nothing", &seeds, false, |s| format!("seed {s}"), void_cause_history);
+#[ignore = "property"]
+fn void_causes_stall_nothing_plain() {
+    let name = "rotation::tests_members::void_causes_stall_nothing_plain";
+    let replay = |_: u64| format!("cargo test -p osis-engine --lib -- --ignored --exact {name}");
+    osis_base::testenv::run_seeds(name, &(0..8).collect::<Vec<u64>>(), false, replay, void_cause_history);
 }
 
 // spec/keys.md §11 (Left out at: a regrant ends the departure, and so the record): m0 removes D

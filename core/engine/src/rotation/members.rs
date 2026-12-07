@@ -238,7 +238,7 @@ pub(crate) fn set_foreign(core: &Core, a: &Tid, view: &mut osis_keys::ThingEpoch
 /// a rotation that left a holder out or boxed it at a keyset it lacks while sealing that holder
 /// at an older one, never reads a record void for want of its cause (LeftOut.tla `names`;
 /// `LO_voidunheld` is the rule without the wait), and never seals a holder into an epoch whose
-/// history hands on one it has not taken in (`tests_left_out::left_out_holds`). The epoch waits
+/// history hands on one it has not taken in (`tests_left_out::left_out_holds_plain`). The epoch waits
 /// as a part does: supersedes nothing, so the records before it keep counting until it arrives
 /// (its rotator holds all it names). Who writes the inputs: the keyset's writers; one naming what
 /// never comes stalls only that epoch and those listing it, which its holders' rotations pass by

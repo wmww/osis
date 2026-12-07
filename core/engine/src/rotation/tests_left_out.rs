@@ -197,15 +197,17 @@ fn left_out_history(seed: u64) {
 }
 
 // spec/keys.md §11 (Encrypting under), §5 (Held keyset), §9 (Established and current), §2 (Key access): the
-// randomized differential: `left_out_history` over a few seeds. Fails with an unrecorded epoch
+// randomized differential: `left_out_history` over a few seeds (a property: seeds 0..24). Fails with an unrecorded epoch
 // blocking nothing, with a record read void for want of its cause, with a grant's standing or a
 // rotation counted while what its boxes name is not held, and with an epoch taken in while one
 // it lists waits (a grant recording nothing then only costs Bob a rotation,
 // `a_grant_leaving_its_holder_out_records_it`).
 #[test]
-fn left_out_holds() {
-    let seeds: Vec<u64> = (0..24).collect();
-    osis_base::testenv::run_seeds("rotation::tests_left_out::left_out_holds", &seeds, false, |s| format!("seed {s}"), left_out_history);
+#[ignore = "property"]
+fn left_out_holds_plain() {
+    let name = "rotation::tests_left_out::left_out_holds_plain";
+    let replay = |_: u64| format!("cargo test -p osis-engine --lib -- --ignored --exact {name}");
+    osis_base::testenv::run_seeds(name, &(0..24).collect::<Vec<u64>>(), false, replay, left_out_history);
 }
 
 /// A grant by a reader with may-grant, leaving its holder out, records nothing (a left-out record
