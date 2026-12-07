@@ -848,10 +848,13 @@ fn watch_pages<T>(
 
 /// Prints items from `rx` until `count` of them, `--timeout` (none by default), or the senders
 /// are gone. `line` prints an item and says whether it counts toward `count` (an initial value
-/// does not). `best_effort`: write errors are ignored (the lines are diagnostics, not what the
-/// command is run for).
+/// does not). `--timeout` counts from once the callbacks due at the call (the initial values)
+/// have run, so it bounds only the wait for changes. `best_effort`: write errors are ignored
+/// (the lines are diagnostics, not what the command is run for).
 pub(crate) fn stream<T>(ctx: &mut Ctx<'_>, rx: &mpsc::Receiver<T>, count: Option<usize>, what: &str, best_effort: bool, line: impl Fn(&Ctx<'_>, T) -> (String, bool)) -> anyhow::Result<()> {
-    let end = deadline(crate::timeout_of(&ctx.g, None)?);
+    let limit = crate::timeout_of(&ctx.g, None)?;
+    ctx.db.settle();
+    let end = deadline(limit);
     let mut n = 0;
     while count.is_none_or(|c| n < c) {
         let r = match end {
