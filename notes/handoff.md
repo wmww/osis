@@ -7,7 +7,7 @@ Winding down at Tess's request: running jobs finish and get their reviews; nothi
 ## In flight (each gets its reviewer when it lands)
 - `davit-reader-boxing-build`: reader boxing and the Stranded relay as modelled (23bbee6f0f; the two limits on reader boxes are rule shape, decided by Davit).
 - `davit-snapshot-3`: snapshot reads piece 3 (persistent index state on imbl; journals and undo log deleted; memory per commit measured). Delete remote branch `davit-snapshot-reads` once it lands.
-- `davit-conv-rows-review`: streams half reviewed and landed (0d4ca06592); follow-up running: a row-only entry must be told not held (event 4) so held-elsewhere never counts a body the peer lacks. New issues: class-change-keeps-old-class-position, first-sync-lost-mid-fetch.
+- Convergence piece 2 streams half: reviewed and landed (0d4ca06592, test 41004d6b3d: a row-only entry is told not held, so held elsewhere never counts it). New issues: class-change-keeps-old-class-position, first-sync-lost-mid-fetch.
 
 ## Next, in order
 1. Convergence piece 2, engine half (notes/convergence-design.md Build order 2): one want per commit replacing the per-cause missing-again paths, `take_redeliver`, `take_wakes`, the let-go forget, the cover index, the missing set's forgetting, the remaining Removed spec clauses. Tess's purge question built as recommended (a fallen purge's data fetched back), isolated. Then piece 3 (inputs first).
