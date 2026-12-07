@@ -1,5 +1,5 @@
 # The UI thread waits on a busy node
-> Summary: kit renders on the UI thread and every osis read there takes the node lock, so a re-render waits for whatever holds it (a sync apply, a commit): the app freezes while sync works. Target: reads from the last committed state; design and build plan in notes/snapshot-reads-design.md (persistent index state, committed views, reads as a function of view and time, derived values checked by their basis).
+> Summary: kit renders on the UI thread and every osis read there takes the node lock, so a re-render waits for whatever holds it (a sync apply, a commit): the app freezes while sync works. Target: reads from the last committed state; design and build plan in notes/snapshot-reads-design.md (persistent index state, committed views, reads as a function of view and time, derived values checked by their stamps, the view's due set and time intervals, the writer on its own wakes).
 > Priority: normal
 > Tags: kit, app, osis, engine
 
