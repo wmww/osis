@@ -623,7 +623,7 @@ fn delete_needs_a_store_credential() {
     assert!(st.kept_bytes(&b).unwrap().is_none(), "its bytes went with the last entry naming them");
 }
 
-// spec/wire.md §11.2 (an item whose entry is not held): a Delete of an entry not held changes nothing: by the
+// spec/sync-store.md §6 (an item whose entry is not held): a Delete of an entry not held changes nothing: by the
 // delete key 0 where a tombstone of the blob exists (a repeat), else 1; by levels 1. So a peer
 // adds no row for a blob this node does not hold.
 #[test]
@@ -1547,7 +1547,7 @@ fn a_blobs_tombstones_are_known_by_the_blob_until_they_end() {
     assert!(st.tombstoned_under(&b).unwrap().is_empty(), "ended with its tombstone");
 }
 
-// spec/sync-opens.md §6, spec/wire.md §5 (Where pages go): an ended member is served the entries
+// spec/sync-opens.md §6, spec/sync-store.md §1 (Where pages go): an ended member is served the entries
 // whose claim blocks carry the claim key it proved; an entry carries a claim key by its own
 // blocks, a claim page by the entry it goes with; an entry another entry's block merely names as
 // a page carries nothing of it (failed while any blob a block named as a page counted as that

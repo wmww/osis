@@ -11,7 +11,7 @@ mod serve;
 pub(crate) use serve::{Port, answer_all, serve};
 
 /// The method table (notes/client-port.md §2): each row's arguments and result. A method not
-/// listed is answered `Unsupported`. Every row runs as the session's thing (spec/wire.md §11.2
+/// listed is answered `Unsupported`. Every row runs as the session's thing (spec/sync-transport.md §6
 /// A client's roles), and is one API call, its arguments and result in `codec::Form`
 /// forms (`serve::row`, `ReadOnly::forward`), but the write rows, which carry a nonce.
 pub mod method {
@@ -162,13 +162,13 @@ pub mod filter {
 /// long as it likes.
 pub(crate) const MAX_WRITE_OPS: usize = 1024;
 
-/// Write outcomes a node keeps per (identity, session id) for resends (spec/wire.md §11.2 Write
+/// Write outcomes a node keeps per (identity, session id) for resends (spec/sync-transport.md §6 Write
 /// nonces). Minor: a client resends only what it had no answer to, which is what it sent within
 /// one window; at 0 every resend is `OutcomeUnknown`; at infinity a session's memory grows with
 /// every write it makes.
 pub(crate) const WRITE_NONCES: usize = 64;
 
-/// Client sessions a node serves at once, all clients together (spec/wire.md §11.2 Auth:
+/// Client sessions a node serves at once, all clients together (spec/sync-transport.md §6 Auth:
 /// past it Error 4); also the main session's nonce sessions kept. Restrictive: at 0 no client is
 /// served; at infinity clients take every connection.
 pub(crate) const MAX_CLIENTS: usize = 64;

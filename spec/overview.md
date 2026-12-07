@@ -48,7 +48,7 @@ In reading order. The spec is being rewritten file by file (issues/spec-rewrite.
 | spec/sync-streams.md | each open unit is pulled from each peer by one stream; a gap is repaired by reading again | itself |
 | spec/sync-status.md | status says only what is true now, of the sources connected now (caught up, complete passes, held elsewhere, waits, stranded) | itself |
 | spec/sync-transport.md | sync needs only an ordered, confidential byte stream with an authenticated peer key | itself |
-| spec/wire.md | byte layouts and constants only | itself; rules and message meanings move to the files above |
+| spec/wire.md | byte layouts and constants only | itself |
 
 ## Glossary
 Each term with a few words and the section that defines it. A term's definition is there, not here.
@@ -59,6 +59,7 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Admin-only** (`^`), **durable**, **ephemeral** (`+`), **signal** (`~`): an AK's markers (spec/data-model.md §2).
 - **Aspect**, **AK**: one datum of a thing, named by its aspect key (spec/data-model.md §2).
 - **Author** of a commit: the thing it is signed as (spec/commits.md §1).
+- **Blob ID**: the BLAKE3 hash of a whole blob (spec/wire.md §5).
 - **Blocked**: an epoch a node may not encrypt under until it rotates (spec/keys.md §11).
 - **Body**: a commit's blob, its held deltas each in its thing's section (spec/history.md §1 Bodies and deaths).
 - **Box**: a role's epoch secret sealed to a holder's keyset (spec/keys.md §4 Boxes).
@@ -68,6 +69,7 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Certificate copy**: a commit's header and grant-class parts carried as evidence under a unit outside its thing (spec/sync-judgement.md §2 Copies).
 - **Chain**: grants by which one thing reads another through holders (spec/sync-set.md §2).
 - **Claim**, **claim key**, **step key**: how a boxed holder finds and opens its boxes at a store (spec/sync-store.md §3).
+- **Claim page**: a blob carrying a share of a commit blob's claims, going with it (spec/wire.md §5 Claim pages).
 - **Class** of a source: what its peer does with a unit: store, reader or stub (spec/sync-opens.md §4 Source).
 - **Close**: a thing's end, at its destruction or its un-making (spec/permissions.md §1.5).
 - **Commit**: one signed, atomic set of deltas (spec/commits.md §1).
@@ -83,6 +85,7 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Dedup secret**: a thing's key for keyed content hashes (spec/data-model.md §7, spec/crypto.md §5).
 - **Delta**: the change a commit makes to one aspect (spec/crdt.md §1).
 - **Delta stamp**: the one stamp of a delta's commit-level writes (spec/crdt.md §2.3).
+- **Derivation list**: the mint admins a section's derived epoch derives through, in the clear (spec/wire.md §4).
 - **Departure**: a holder leaving a role, which requires a rotation (spec/keys.md §10 Departures and covering).
 - **Deposit**: an entry a non-writer adds to a unit (spec/sync-deposits.md §1).
 - **Derived epoch**, **random epoch**: an epoch derived from the mint admin's, or random and boxed (spec/keys.md §3 Derived epochs).
@@ -115,6 +118,7 @@ Each term with a few words and the section that defines it. A term's definition 
 - **History box**: an epoch's entries handing on earlier secrets and its rotation's names (spec/keys.md §7).
 - **Holder**: a thing, key or the public holding a role on a thing (spec/permissions.md §1.1).
 - **Holder for keys**, **key access**: a holder as keys count it, and whether a grant carries keys (spec/keys.md §2).
+- **Holder keys**: a holder's current key commits with their evidence, sent in a Stranded message (spec/wire.md §9).
 - **In history**, **out of history**: a replaced body the current setting keeps, or not (spec/history.md §3).
 - **Keep at least**: how long history keeps a body (spec/history.md §4).
 - **Kept history**: what is in history or kept while live, with the parts live in the state (spec/history.md §3).
@@ -130,6 +134,7 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Leftover**: a body held without the gone writes it carried (spec/history.md §8 Effect).
 - **Link**, **link key**, **link's thing**: a shareable grant: K granted on the target, L holding a may-grant role on K (spec/links.md §1). **Joiner**, **redeem**: the thing a link's redeemer grants itself on K for, and how (spec/links.md §2). A large value's **link**: what reads its chunk tree (spec/data-model.md §6).
 - **Listed** part: one a commit listing shows (spec/history.md §13).
+- **List key**: the key a header list given by link is hashed under (spec/wire.md §4 Inline or link).
 - **Live**: a map entry or sequence element that shows (spec/crdt.md §1, §5.6, §5.7).
 - **Live write** of a body: one of its writes the node's state still holds (spec/history.md §1).
 - **Locator**: a link holding no secret, naming a thing and where to find it (spec/links.md §5).
@@ -150,6 +155,7 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Own things**: the things a node's keys hold grants on; it signs only as them (spec/permissions.md §1.2).
 - **Parked**: kept unjoined until it can be read (spec/crdt.md §2.2 Parking, spec/versioning.md §2).
 - **Passing on**: when a node may re-encrypt another's content under an epoch (spec/keys.md §17).
+- **Path key**, **split form**: the key a thing's sealed path opens under, and the header form sealing each thing's path (spec/crypto.md §4 Path entry, spec/commits.md §1 One path).
 - **Path**: the things a commit writes a thing along, from the thing it is signed as (spec/permissions.md §1.4).
 - **Peer**: another node a node has a connection to (spec/sync.md §1).
 - **Pending**: a commit waiting for what it needs to be judged (spec/commits.md §4 Pending).
@@ -165,6 +171,7 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Read secret**, **sync secret**: a thing's read- and sync-role secrets (spec/sync.md §1).
 - **Readable end**: a role commit's walk's excerpt on its own thing at its certificate epoch (spec/sync-judgement.md §2).
 - **Record** (of a pair): what a node keeps of a peer that proved a thing, found by their pair key (spec/sync-opens.md §3).
+- **Record blob**: a blob of raw creation records under a unit (spec/wire.md §3).
 - **Record grant**: the admin grant a creation record gives the mint admin; **record chain**: its mint admins up (spec/permissions.md §1.3).
 - **Reference** (**ref**), **strong**, **weak**: a tid inside a value; a strong brings its target into the closure (spec/data-model.md §8).
 - **Release**: dropping a thing that left the node closure, once the pass in flight ends (spec/sync-set.md §3).
@@ -188,6 +195,7 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Source**: in a stamp, who wrote a dot (spec/crdt.md §2.1); in sync, a peer sharing a unit now (spec/sync.md §1 Peer).
 - **Stamp**: a write's order, its timestamp and dot (spec/crdt.md §2.2); at a store, a writer's signature on an entry (spec/sync-store.md §6 Stamp).
 - **Standing admin**: an untimed admin grant on the thing itself (spec/permissions.md §1.6).
+- **Static key**: the key the transport authenticated for a side of a connection (spec/wire.md §11.1).
 - **Stranded**: a node unable to read a unit's current epoch by any key it holds (spec/sync-status.md §4).
 - **Stub**: a thing's role entries alone (spec/sync-set.md §2 Stubs).
 - **Successor**: an AK with the same tid and name segments and a higher version (spec/data-model.md §2).

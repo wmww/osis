@@ -399,7 +399,7 @@ fn purge_aspect_compacts() {
     assert!(got.is_some());
 }
 
-// spec/wire.md §2, §4 (`MAX_AUTHOR_ITEMS`): one commit names so many authors at most, its author's
+// spec/wire.md §2, spec/commits.md §4 (`MAX_AUTHOR_ITEMS`): one commit names so many authors at most, its author's
 // node stopping it and a receiver refusing it: each walks the aspect.
 #[test]
 fn author_items_are_bounded() {

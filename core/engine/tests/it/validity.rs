@@ -4160,7 +4160,7 @@ fn section_under_two_secrets(e1: &osis_crypto::Secret32, e2: &osis_crypto::Secre
     panic!("no section opening under both secrets");
 }
 
-// spec/wire.md §4 (taking the first whose key opens the ciphertext), spec/crypto.md §4 Section,
+// spec/crypto.md §4 Section (taking the first whose key opens the ciphertext),
 // spec/commits.md §4 (No local error from peer bytes: judged a function of the held set, never
 // of the order secrets are tried in): a section key commits to no ciphertext, so Bob seals D's
 // section as a ciphertext opening under the keys of both D's epochs e1 and e2. Its second block
@@ -4758,7 +4758,7 @@ fn a_writes_path_is_a_function_of_the_held_grants() {
     assert_eq!(chosen(0), chosen(1));
 }
 
-// spec/wire.md §4 (one path), spec/permissions.md Who sees the roster: one path in
+// spec/commits.md §1 (one path), spec/permissions.md Who sees the roster: one path in
 // the clear unless it would tell a reader of one thing written a fact of another's roster. Bob writes through his
 // holder H. Two things H holds by grant, D and P, written together, are one hop past `[H]` alike,
 // but `[H]` would show D's readers that H holds P (and P's that H holds D): split. D and X, made

@@ -24,14 +24,15 @@ A commit is a signed header listing one delta per aspect it touches. Encoding: s
   - optional ephemeral marker: ephemeral or relay-only (§2);
   - for a role commit with grant writes, the adminless mark (spec/permissions.md §1 The last admin); for a compaction snapshot, the own-cover mark (spec/validity.md §1.7 Own cover);
   - the signature (spec/crypto.md §2).
-- The aspect list, purge list and frontier are each inline, or a link to a chunk tree of their canonical bytes when above `CHUNK_THRESHOLD` (spec/data-model.md §6); those blobs go under every unit the commit's blob goes under (spec/sync-judgement.md §1).
+- **One path**: where every thing's path reads off one `Path` (spec/wire.md §4 field 2), a writer MUST use that form, unless it would tell a reader of one thing written a fact of another's roster (spec/permissions.md, Who sees the roster). It would for a thing T one hop past the path's last listed thing, unless every reader of each other thing W written reads T's last grant already: T's current read epochs derive from W's (W on their derivation list, spec/keys.md §3 Derived epochs), or T's last hop is by record grants and W's record chain holds T. Otherwise it uses the split form.
+- The aspect list, purge list and frontier are each inline, or a link to a chunk tree of their canonical bytes when above `CHUNK_THRESHOLD` (spec/data-model.md §6); those blobs go under every unit the commit's blob goes under (spec/sync-judgement.md §1). A writer refuses a commit whose aspect list would go by link while it carries a `created.0` delta on its author.
 - **Commit ID** = BLAKE3 of the canonical header without the signature; the signature is over the commit ID (spec/crypto.md §2).
 - **Delta** bytes: spec/crdt.md §3. **Delta hash** = `kdf("delta", dedup secret of tid, delta bytes)` (spec/crypto.md §5).
 - A commit may touch any things, of any reader sets.
 - **Size**: a commit is one blob (spec/sync-judgement.md §1). A delta pages (spec/crdt.md §8; a relay-only commit's never do, §2); each header list is at most `MAX_LIST_BYTES`; the whole commit, its paged deltas' roots included, fits `MAX_BLOB` (spec/data-model.md §6), or the writer refuses it.
 
 ## 2. Kinds
-A commit is of one kind; a commit spanning several is invalid.
+A commit is of one kind; a commit spanning several is bad input (§4 Header faults).
 - **Content**: deltas on aspects that are not role-class.
 - **Role**: deltas only on role-class aspects (spec/data-model.md §9).
   - Role commits MUST NOT carry `expires`; their retention is fixed (spec/history.md §2), and no purge request names them.
@@ -76,6 +77,18 @@ A node verifies a commit's header once, then judges, holds and applies each delt
 
 ### Judged alone
 A fault of the header or signature refuses the commit, in any copy; each delta is judged by itself, from the signed header, its bytes and held data, and its fault never refuses another delta.
+- **Header faults**: besides its layout's own (spec/wire.md §4), a header is bad input when it holds:
+  - an aspect of the wrong class for its kind (§2; `created.0` fits either kind);
+  - `created.0` in a kind without own writes or with the ephemeral marker;
+  - a role compaction snapshot of `roles.0` or `signers.0`;
+  - a role-class, `addenda.0` or `purge.0` aspect whose purge-by is not its fixed one (spec/history.md §2 Fixed retention), or `expires` beside such an aspect;
+  - a content compaction snapshot's delta without fixed retention whose purge-by is not `writer`;
+  - `expires` or a purge item on a role commit;
+  - a purge item naming a role-class aspect;
+  - a purge item on `created.0` by commit or by author;
+  - more than `MAX_AUTHOR_ITEMS` purge items by author;
+  - a frontier outside a role commit.
+- **Path entries**: a split commit's entry for a thing T (spec/wire.md §4 `Split`) that its committed key does not open, whose plaintext is no padded path list, whose list breaks a `Path`'s rules, lists T other than last, or whose members leave out the purge author, leaves T's parts holding nothing, as bytes not matching their delta hash, at every reader of T alike.
 - Bytes that do not match the header's delta hash, or a part index naming no aspect, are not that delta: dropped, and any copy matching the hash is taken as if they never came. A blob holding nothing else is bad input.
 - A part on the wrong storage class (§2) is dropped as bytes not matching their header entry.
 - A delta that matches and is **bad by itself** never applies; nothing marks it, so it is judged again if it comes again. Bad by itself means:
@@ -114,7 +127,7 @@ A pending commit, or a held part that waits, is kept only while something the no
 ### Unjudgeable
 A commit or part is **unjudgeable** while its evidence (spec/validity.md §3 Evidence of a commit) has not arrived; it is never judged invalid for missing evidence.
 - A commit is unjudgeable while: the `created.0` record of the thing it is signed as is unknown; its key hop (spec/permissions.md §1) is neither that record's key nor has a held grant write on it ordered before the commit (spec/validity.md §1); or every held part of it is unjudgeable.
-- A held part is unjudgeable while its thing's record, a record on its thing's chain (spec/permissions.md §1), or the record of a thing its stated path lists or one up that thing's record chain is unknown; or while a grant of its stated path is no record grant and no held grant write on it, not itself unjudgeable, is ordered before the part.
+- A held part is unjudgeable while its thing's path entry (a split commit's) opens under no key the node holds; while its thing's record, a record on its thing's chain (spec/permissions.md §1), or the record of a thing its stated path lists or one up that thing's record chain is unknown; or while a grant of its stated path is no record grant and no held grant write on it, not itself unjudgeable, is ordered before the part.
 - An unjudgeable commit pends with its unjudgeable parts and its signature's verdict, and is examined again when what it awaits arrives; it may then await the next. A part of an applied commit that is unjudgeable waits alone, under Pending storage, counted as not received.
 - The node reads the `secrets.0` boxes of what it opened (spec/keys.md §9 Reading-only secrets).
 

@@ -26,7 +26,7 @@ use osis_schema::Path;
 use osis_sync::{ConnId, PortEvent};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// A resend's mark on a write nonce (spec/wire.md §11.2 Write nonces).
+/// A resend's mark on a write nonce (spec/sync-transport.md §6 Write nonces).
 pub(crate) const RESENT: u64 = 1 << 62;
 
 /// Who a session acts as.
@@ -75,7 +75,7 @@ struct Task {
     again: bool,
 }
 
-/// One session's write outcomes (spec/wire.md §11.2 Write nonces).
+/// One session's write outcomes (spec/sync-transport.md §6 Write nonces).
 #[derive(Default)]
 struct Nonces {
     outcomes: BTreeMap<u64, Outcome>,
@@ -275,7 +275,7 @@ fn client_of(db: &ReadOnly, hash: &[u8; 32]) -> Option<Tid> {
 }
 
 /// The session on `conn`, checked now: a client session ends when its entry goes, its
-/// secret hash changes or its `until` passes (spec/wire.md §11.2 End of a client session).
+/// secret hash changes or its `until` passes (spec/sync-transport.md §6 End of a client session).
 fn session(db: &ReadOnly, conn: ConnId) -> Option<(Who, [u8; 16])> {
     let (who, id) = db.locked(|l| l.port.sessions.get(&conn).map(|s| (s.who, s.id)))?;
     if let Who::Client { thing, hash } = who
@@ -508,7 +508,7 @@ fn poll_task(w: &std::sync::Arc<TaskWake>) {
     }
 }
 
-/// A write row (`WRITE`, `UNDO`, `REDO`, `REVERT`) by nonce (spec/wire.md §11.2 Write nonces):
+/// A write row (`WRITE`, `UNDO`, `REDO`, `REVERT`) by nonce (spec/sync-transport.md §6 Write nonces):
 /// a remembered nonce gets its first outcome; a resend this node cannot tell from a repeat is
 /// `OutcomeUnknown` and does not run.
 fn write(db: &ReadOnly, h: &crate::Osis, who: Who, id: [u8; 16], method: u64, mut args: Vec<Value>) -> Outcome {

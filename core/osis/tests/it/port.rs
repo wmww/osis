@@ -78,7 +78,7 @@ fn changes(db: &Osis, t: Tid) -> (osis::Subscription, Receiver<osis::Change<Valu
     (s, rx)
 }
 
-// spec/wire.md §11.2 (A client's roles): a thing the client's thing may not read answers every
+// spec/sync-transport.md §6 (A client's roles): a thing the client's thing may not read answers every
 // method as a thing the node does not know, writes included.
 #[test]
 fn a_hidden_thing_reads_as_unknown_through_a_thin_client() {
@@ -96,7 +96,7 @@ fn a_hidden_thing_reads_as_unknown_through_a_thin_client() {
     assert_eq!(w.a.at(w.t, v()).get().unwrap(), Some(Value::Int(5)));
 }
 
-// spec/wire.md §11.2 (A client's roles): a write the client's thing may not make is code 3.
+// spec/sync-transport.md §6 (A client's roles): a write the client's thing may not make is code 3.
 #[test]
 fn a_reader_writes_nothing() {
     let w = world(Some(Role::Read));
@@ -193,7 +193,7 @@ fn a_watch_through_a_thin_client() {
     assert_eq!(w.a.watches(), before, "unsubscribed at the node");
 }
 
-// spec/wire.md §11.2 (End of a client session): removing the client ends its session:
+// spec/sync-transport.md §6 (End of a client session): removing the client ends its session:
 // every later call is refused, and its watches hear nothing more.
 #[test]
 fn a_removed_client_is_refused() {
@@ -270,7 +270,7 @@ fn error_code(m: &Msg) -> Option<u64> {
     }
 }
 
-// spec/wire.md §11.2 (Write nonces), spec/sync-transport.md §6: a resend (bit 62) of a write
+// spec/sync-transport.md §6 (Write nonces): a resend (bit 62) of a write
 // the node remembers gets its first outcome and does not run again, on any connection of the
 // session; a node holding nothing of the session answers resends code 12 and runs none until
 // the session's next new write; a resend at or below the highest nonce run and not remembered
@@ -341,7 +341,7 @@ fn ended_sessions_hold_nothing() {
     assert_eq!(osis::internals::port_held(&w.a), (49, 48), "the removed and the expired client's sessions and outcomes went");
 }
 
-// spec/wire.md §11.2 (Auth): past `max_clients` (64) authenticated client sessions of all
+// spec/sync-transport.md §6 (Auth): past `max_clients` (64) authenticated client sessions of all
 // clients, Error 4.
 #[test]
 fn clients_together_are_bounded() {
@@ -504,7 +504,7 @@ fn unit_sources_are_kept_notes_client_port() {
     assert_eq!(b.at(w.t, v()).get().unwrap(), Some(Value::Int(5)));
 }
 
-// spec/sync-transport.md §6 (Client session), spec/wire.md §11.2 (Write nonces): a write
+// spec/sync-transport.md §6 (Write nonces): a client session's write
 // whose answer was lost is sent again, marked, once the connection is back, and the node
 // answers it with its first outcome: it applied once.
 #[test]
@@ -601,7 +601,7 @@ fn every_op_reads_alike_through_a_thin_client_notes_client_port() {
     assert_eq!(w.a.at(n_there, v()).get().unwrap(), w.a.at(n_here, v()).get().unwrap());
 }
 
-// spec/wire.md §11.2 (Write nonces), notes/client-port.md Writes: a node keeps the last
+// spec/sync-transport.md §6 (Write nonces), notes/client-port.md Writes: a node keeps the last
 // `WRITE_NONCES` (64) outcomes of a session, and per identity as many sessions as its
 // connection cap (the node's: `max_clients`, 64), least recently used going; a resend of
 // what it forgot is code 12, never run again.
@@ -630,7 +630,7 @@ fn write_outcomes_are_bounded() {
 
 // ---- sharing, stamps, status and their watches through a connection ----
 
-// notes/client-port.md §3 (Revert and undo), spec/wire.md §11.2 (Write nonces): undo, redo and
+// notes/client-port.md §3 (Revert and undo), spec/sync-transport.md §6 (Write nonces): undo, redo and
 // revert through a thin client run at the node as its thing, each a write row under a nonce;
 // what it would undo reads alike; a commit it did not make is not its to undo.
 #[test]
@@ -655,7 +655,7 @@ fn undo_through_a_thin_client() {
     assert_eq!(w.a.at(w.t, v()).get().unwrap(), Some(Value::Int(5)));
 }
 
-// spec/wire.md §11.2 (Write nonces): undo, redo and revert are write rows: a resend gets the
+// spec/sync-transport.md §6 (Write nonces): undo, redo and revert are write rows: a resend gets the
 // first outcome and runs nothing again (a second undo would undo the next commit back).
 #[test]
 fn undo_resends_run_once() {
@@ -690,7 +690,7 @@ fn thing_changes(db: &Osis, t: Tid) -> (osis::Subscription, Receiver<osis::Chang
     (s, rx)
 }
 
-// notes/client-port.md §1 (Watches), spec/wire.md §11.2 (A client's roles): a watch
+// notes/client-port.md §1 (Watches), spec/sync-transport.md §6 (A client's roles): a watch
 // through a thin client, of a value (`on_change`) or of a thing (`on_thing_change`), hears the
 // first value, then each change; one on a thing the client's thing may not read hears what one on a
 // never-known thing hears: nothing when the thing changes.
@@ -740,7 +740,7 @@ fn a_hidden_thing_notifies_nothing() {
     assert!(thing_hidden.try_recv().is_err() && thing_unknown.try_recv().is_err(), "nothing told, nothing lost");
 }
 
-// notes/client-port.md §1 (Watches), spec/wire.md §11.2 (A client's roles):
+// notes/client-port.md §1 (Watches), spec/sync-transport.md §6 (A client's roles):
 // `on_grants_change` through a thin client hears the grants, then each change; one on a thing
 // the client's thing may not read hears what one on a never-known thing hears: the empty grants, once.
 #[test]
@@ -998,7 +998,7 @@ fn a_main_session_makes_the_nodes_calls() {
     assert_eq!(cl.locator(t).unwrap(), a.locator(t).unwrap());
 }
 
-// spec/wire.md §11.2 (A client's roles), notes/client-port.md §3: a client's thing's backlinks
+// spec/sync-transport.md §6 (A client's roles), notes/client-port.md §3: a client's thing's backlinks
 // list only sources it may read, whoever may read the target.
 #[test]
 fn a_clients_backlinks_list_what_it_reads() {

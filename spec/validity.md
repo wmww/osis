@@ -33,7 +33,7 @@ The walk is a run of passes, each taking the parts in key order and skipping the
 - Each pass starts before every part, with each thing's record grant in force, each record's key at admin and no other hop set.
 - D and the **verdict** (applied or void) of each lowering judged carry from pass to pass; nothing else does. D starts as the trust set gives it (§5.1 Seeds; empty for an empty trust set).
 - A commit's parts take effect one at a time, each judged with the earlier ones in effect.
-- A part whose members name a thing twice, or whose marks are invalid (spec/wire.md §4 field 2), applies nowhere.
+- A part whose members name a thing twice, or whose marks are invalid (spec/permissions.md §1.4 Direct mark), applies nowhere.
 - Any other part with no verdict **applies** at its point where, each hop read as it gives at the part's `ts`:
   - **by admin**: every grant of its path, the key hop included, gives admin. A grant write that is no self-removal and no finalize then applies as **explicit**; a self-removal applies where it lowers (spec/permissions.md §2.3 Self-removal); a closing part closes its thing;
   - **as a may-grant grant**: a grant write that does not apply by admin, where spec/permissions.md §2.3 May-grant grant holds;
@@ -69,11 +69,11 @@ Every lowering R of hop h made as an explicit write carries a **frontier**: the 
 - A commit **rests on h** when a part of it does: content, purge requests, addenda and compaction snapshots among them. For a key hop (k, S): every commit k signed as S.
 - A commit is listed whether A still holds its body, dropped it or compacted it. A received commit with a `Split` entry A cannot open (spec/wire.md §4) is listed.
 - Left out: the commits with grant-class parts the list leaves out (§1.8), and those the bound leaves out (below).
-- No self-removal, may-grant grant, finalize or end carries a frontier, nor does any write but such a lowering.
+- No self-removal, may-grant grant, finalize or end carries a frontier, nor does any write but such a lowering (the writer's rule: a receiver checks only that a frontier sits on a role commit, spec/commits.md §4 Header faults).
 - Nothing is exempt and nothing is read as absent: besides R itself, R's list alone decides which parts resting on h before R are kept, whatever R's own path rests on.
 - **Received**: A decrypted the commit's header and verified its signature, whether or not it holds, applies or stores its deltas; relaying is not receiving. A commit forgotten at A (spec/history.md §12 Forgetting) is not received, nor an ephemeral commit A restarted since receiving or forgot (spec/sync-compaction.md §2); other ephemeral commits are listed as durable ones (spec/commits.md §2).
 - A frontier MUST NOT list a commit A had not received as of T.
-- **Own cover**: a commit A no longer holds cannot be listed. Before R, for each aspect where a live write of such a commit stands in A's state only through a cover (its commit forgotten at A, or never received there), A writes a compaction snapshot of the aspect from its whole state, marked as its **own cover** (spec/wire.md §4 field 14, bit 0) and stamped before R, and R's frontier names it. An aspect A may not snapshot gets none. Only the node that wrote an own cover drops a held body as covered under it (spec/history.md §5 Covered), whether or not R is held.
+- **Own cover**: a commit A no longer holds cannot be listed. Before R, for each aspect where a live write of such a commit stands in A's state only through a cover (its commit forgotten at A, or never received there), A writes a compaction snapshot of the aspect from its whole state, marked as its **own cover** (spec/wire.md §4 field 13, bit 0) and stamped before R, and R's frontier names it. An aspect A may not snapshot gets none. Only the node that wrote an own cover drops a held body as covered under it (spec/history.md §5 Covered), whether or not R is held.
 - **Bound**: where a frontier would pass `MAX_LIST_BYTES`, A leaves out as few as fit: first the plain content commits (§2.3) it received last, which its own addenda list instead (§2.4); then the purge-request commits it received last, each losing its right. A frontier over the bound without them is refused, so a lowering whose commits with grant-class parts alone pass the bound cannot be written.
 - A frontier above `CHUNK_THRESHOLD` is a chunked large value referenced by link (spec/commits.md §1). It is part of R's commit: every copy of R carries it whole.
 
@@ -90,7 +90,7 @@ A delta is valid where every hop of its stated path gave the role it needs at it
 ### 2.1 Cuts and answers
 - **Position**: content is judged at the start of its commit's `ts`: after every grant-class part at an earlier `ts` and before every one at that `ts`, whatever things they are signed as. That position is its **key** when compared with grant-class parts' keys.
 - **Content**: a delta on thing N whose commit states path P for N, needing role r (write; admin for an admin-only aspect, §2.2), is judged along P's **hops**: P's grants, the key hop first.
-- A delta whose members name a thing twice, or whose marks are invalid (spec/wire.md §4 field 2), is invalid. Any other is valid iff it stands, or P is re-granted for r (§2.5).
+- A delta whose members name a thing twice, or whose marks are invalid (spec/permissions.md §1.4 Direct mark), is invalid. Any other is valid iff it stands, or P is re-granted for r (§2.5).
 - A **cut** of P below r is a lowering the timeline applies as an explicit write on a hop e of P, whose value gives below r at its `ts` and which takes e from r or above as restored (§1.1).
 - The delta **stands** where, for each hop e of P, every cut of e below r ordered after the delta answers it, and either e gives at least r just before the delta's key (each `until` judged at the delta's `ts`), or the last part the timeline applies on e before that key is a cut answering the delta and e's value just before that cut gives at least r at the delta's `ts`.
 - A cut **answers** a delta where its list names the delta's commit, whatever their order, or a counting addendum vouches for the delta against the cut (§2.3).

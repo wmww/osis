@@ -122,6 +122,16 @@ TABLE = [
     ("spec/permissions.md", "4", "spec/sync-judgement.md", "2", ["Evidence", "evidence of a unit", "evidence of S", "Copies", "copy", "copies", "excerpt", "Logging certificates", "Logging", "certificate", "certificates", "record blob", "record blobs", "Public key record", "public key record", "Current key commits", "current key commits", "key commits", "walk's excerpt"]),
     ("spec/permissions.md", "4", "spec/sync-set.md", "2", ["Stub", "Stubs", "stub", "Role entries", "role entries", "A hop's removal", "hop's removal"]),
     ("spec/permissions.md", "4", "spec/sync-status.md", "4", ["Stranded", "stranded", "holder keys", "Holder keys", "authority chain"]),
+    # piece 8: rules out of spec/wire.md (not renumbered)
+    ("spec/wire.md", "4", "spec/commits.md", "1", ["one path", "One path"]),
+    ("spec/wire.md", "4", "spec/commits.md", "4", ["a purge item on `created.0`", "Header faults", "header faults"]),
+    ("spec/wire.md", "4", "spec/crypto.md", "4", ["taking the first whose key opens"]),
+    ("spec/wire.md", "4", "spec/wire.md", "4", None),
+    ("spec/wire.md", "5", "spec/sync-store.md", "1", ["Where pages go"]),
+    ("spec/wire.md", "5", "spec/wire.md", "5", None),
+    ("spec/wire.md", "11.2", "spec/sync-transport.md", "6", ["A client's roles", "Auth", "End of a client session", "Write nonces", "Notifies"]),
+    ("spec/wire.md", "11.2", "spec/sync-store.md", "6", ["an item whose entry is not held"]),
+    ("spec/wire.md", "11.2", "spec/wire.md", "11.2", None),
 ]
 
 # doc_refs_test.py cites a planted spec file

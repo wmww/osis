@@ -350,7 +350,7 @@ fn skipped_pulls_and_fetches() {
     assert_eq!(p.ds.deadline(), None, "none left out");
 }
 
-// spec/wire.md §11.2 (replies): a reply goes to the module that sent the request; one of a kind that
+// spec/wire.md §11.1 (replies carry it): a reply goes to the module that sent the request; one of a kind that
 // does not answer it is dropped and leaves the request out.
 #[test]
 fn replies_go_to_their_sender() {

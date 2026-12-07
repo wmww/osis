@@ -238,7 +238,7 @@ fn port_node() -> (Osis, osis::Tid, osis::Tid, [u8; 32]) {
     (db, t, client, *secret.expose())
 }
 
-// spec/wire.md §11.2 (Auth): a main session on the unix transport sends no secret, and then
+// spec/sync-transport.md §6 (Auth): a main session on the unix transport sends no secret, and then
 // reads as the node itself.
 #[test]
 fn a_main_session_authenticates_without_a_secret() {
@@ -248,7 +248,7 @@ fn a_main_session_authenticates_without_a_secret() {
     assert!(matches!(&r[1], Msg::Reply { outcome: Outcome::Ok { value: Value::List(v) }, .. } if v == &vec![Value::uint(0), Value::List(vec![Value::Int(5)])]), "{r:?}");
 }
 
-// spec/wire.md §11.2 (Auth): any other Auth is Error 1: no secret on a keyed transport, a secret
+// spec/sync-transport.md §6 (Auth): any other Auth is Error 1: no secret on a keyed transport, a secret
 // on the unix transport, a secret matching no entry, a second Auth of a client session;
 // and a Call before an Auth answered by Reply is Error 1.
 #[test]
@@ -262,7 +262,7 @@ fn other_auths_and_calls_before_auth_are_refused() {
     assert!(ok_reply(&r[0]) && refused(&r[1]), "{r:?}");
 }
 
-// spec/wire.md §11.2 (A client's roles): a thing the client's thing may not read answers as a
+// spec/sync-transport.md §6 (A client's roles): a thing the client's thing may not read answers as a
 // thing the node does not know (a GET of an unknown tid reads absent); an unknown method is
 // `[1, 11, text]`.
 #[test]
@@ -278,7 +278,7 @@ fn a_clients_thing_reads_only_what_it_may() {
     assert!(matches!(&r[0], Msg::Reply { outcome: Outcome::Ok { value: Value::List(v) }, .. } if v == &vec![Value::uint(0), Value::List(vec![Value::Int(5)])]), "granted: {r:?}");
 }
 
-// spec/wire.md §11.2 (Auth): past `MAX_CONNS_PER_CLIENT` authenticated sessions of one client,
+// spec/sync-transport.md §6 (Auth): past `MAX_CONNS_PER_CLIENT` authenticated sessions of one client,
 // Error 4.
 #[test]
 fn a_client_has_a_bounded_number_of_sessions() {

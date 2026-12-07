@@ -1,7 +1,7 @@
 # Decode bounds
 > Summary: The one rule for memory on decode and read (bounded by the bytes the author delivered or the reader's bound, never by what the input names), and the mechanism per input.
 
-**Rule.** What a node holds of an input is a decoder-set multiple of the bytes the input's author delivered for it (sent, or made the node store), or at most the reader's own bound for what it asked to read; never what the input names, claims or shares with other inputs. The decoder enforces it where it allocates; callers pick no numbers of their own. spec/wire.md §12 Memory states it.
+**Rule.** What a node holds of an input is a decoder-set multiple of the bytes the input's author delivered for it (sent, or made the node store), or at most the reader's own bound for what it asked to read; never what the input names, claims or shares with other inputs. The decoder enforces it where it allocates; callers pick no numbers of their own. spec/sync.md §2 Bounded input states it.
 
 ## By input
 | input | supplied by | decoded at | bound |

@@ -245,7 +245,7 @@ fn validate_expiry_purge_retention() {
     assert!(invalid(&x).to_string().contains("role-class"));
 }
 
-// spec/wire.md §4 (a purge item on `created.0` by commit or by author), spec/history.md §11
+// spec/commits.md §4 (a purge item on `created.0` by commit or by author), spec/history.md §11
 // (Destruction: an item on `created.0` names every minting): only the whole-aspect item is valid
 // there; by commit or by author is bad input.
 #[test]

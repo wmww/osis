@@ -71,6 +71,25 @@ LAN discovery announces nothing stable across networks or meaningful to stranger
 - **Client session**: a session on a keyed transport, whose dialer pinned the node's key, that sent a current bearer secret in Auth (spec/wire.md §11.2).
   - The node acts as its client thing: it signs the session's commits as its node thing, stating a path through the client thing (spec/wire.md §4 field 2), and holds them to that thing's roles itself (receivers judge the stated path, spec/validity.md §1).
   - A client's secret is never sent on another transport.
-  - A client whose connection ended dials again with its session id unchanged, sends Auth, and resends each write that had no answer, marking it (spec/wire.md §11.2). A node that no longer remembers it answers that its outcome is unknown.
+  - A client whose connection ended dials again with its session id unchanged, sends Auth, and resends each write that had no answer, marking it (Write nonces, below).
+- **Auth** (spec/wire.md §11.2): answered Reply `[0, []]`.
+  - A main session sends Auth without a secret.
+  - A client session sends it with its bearer secret, which binds the session to the client's thing of the `clients^.0` entry whose `secret_hash` is its BLAKE3, compared in constant time, `until` not passed.
+  - Any other Auth is answered Error 1: no matching entry, no secret on a keyed transport, a secret on the unix transport, a second Auth of a client session.
+  - Past `MAX_CONNS_PER_CLIENT` authenticated sessions of one client, or `max_clients` of all clients: Error 4. An ended session counts toward neither.
+  - A Call or Sub before an Auth answered by Reply is answered Error 1.
+- **End of a client session**: it ends when its entry goes, its `secret_hash` changes or its `until` passes. Each request is checked at the time it runs and does not run if any of those holds.
+- **A client's roles**: every method of a client session runs as its client's thing, by that thing's roles at that time; a main session runs every method as its node.
+  - A thing the client's thing may not read (spec/sync-judgement.md §1, and not a kept copy it reads, spec/keys.md §16 Retain) answers every method as a thing the node does not know.
+  - A write it may not make is code 3, a `link` value anywhere in its write code 8.
+  - A revert needs its roles on every write it makes and on everything the reverted commit touched, and lists nothing it may not read (code 3).
+  - Methods carrying state beyond a thing it may read are for main sessions only, code 11 otherwise.
+  - This is the client's node's own rule, not a validity rule: receivers judge its commits along the paths they state (spec/permissions.md §1 Path, spec/validity.md §1), whatever the client was allowed.
+- **Notifies**: a Notify of a value filter (spec/wire.md §11.2: filters 0-3 and 7) goes only when its value reads otherwise than the last one sent (an error read always goes); every Notify is read as the session's thing when it is sent.
+- **Write nonces**: a write's nonce is below 2^62, from 1 per (identity, session id).
+  - A client resending a write it had no answer to sets bit 62.
+  - A node that holds no write outcomes for that session answers such a write code 12 and does not run it, as it does every later marked write it does not remember until the session's next unmarked one.
+  - One that holds them answers a nonce it remembers with its first result.
+  - A session's write outcomes do not outlive the node process.
 - **Client connection**: a connection a node or a local client dials to use another node's client port sends no Prove: it proves nothing, keeps no record and opens nothing (spec/sync-opens.md §2-§3), and its Notifies (kind 29) are the dialer's alone.
 - **Source**: a thing read and written through a node one is a client of: spec/sync-set.md §4.

@@ -719,7 +719,7 @@ fn a_commit_found_landed_after_a_failed_sync_reaches_watches() {
     assert!(landed > 0, "some write's failed sync leaves a landed commit answered Err");
 }
 
-// notes/api.md Watching (a callback reads as its subscriber), spec/wire.md §11.2 (A client's
+// notes/api.md Watching (a callback reads as its subscriber), spec/sync-transport.md §6 (A client's
 // roles): every local watch taken on a handle acting as a thing tells what that thing
 // reads and nothing else. Invariant: after the node writes a thing the client may not read and
 // changes its roster, no watch on it tells anything past its first call (absent, no grants).
