@@ -1,10 +1,10 @@
 # Rotation, claims, re-seal (TLA+)
 > Summary: TLC model of read-role rotation for one actor and its unit at one store (spec/crypto.md §3–§5, spec/sync-store.md §2/§5, spec/permissions.md §3–§4, spec/commits.md §2): epochs established by names (the removals a rotation's rotator held), frozen coverage (an epoch covers exactly the departures it names), a removal withheld forever from one admin, forced and eager rotation, forks, removal carried in its rotation, grants, re-registration after logging the rotation chain, opens by the one open rule (a held step's sync key or a head claim key; claims from the commits boxing a holder, never dropped), stranded reports, re-seal after a complete pass (the holder's claim carrying the commit's blob key, under the unit), rotations taken by claim by holders without a box at the epoch before, per-node box knowledge, co-reader peers, planted boxes (reading-only secrets). Holders are Depth0.tla's (depth-0 sealing, rule 4 for cycles); timed grants and finalizes Finalize.tla's. Written from spec/ alone.
 
-Files: `Rotation.tla` (the model; constants come straight from each `.cfg`), `ASSUMPTIONS.md`, `AMBIGUITIES.md` (the findings). `Depth0.tla`, `Finalize.tla`, `Cover.tla`, `Lockout.tla`, `Cut.tla`, `Withdrawn.tla`, `LeftOut.tla`, `ForkRot.tla`, `ForkDepth.tla`, `ForkCarry.tla`, `ForkFilter.tla`, `ForkSeed.tla`, `Planted.tla`, `FireKey.tla`, `KemKeys.tla` and `Entry.tla` are separate models (sections below).
+Files: `Rotation.tla` (the model; constants come straight from each `.cfg`), `ASSUMPTIONS.md`, `AMBIGUITIES.md` (the findings). `Depth0.tla`, `Finalize.tla`, `Cover.tla`, `Lockout.tla`, `Cut.tla`, `Withdrawn.tla`, `LeftOut.tla`, `ForkRot.tla`, `ForkDepth.tla`, `ForkCarry.tla`, `ForkFilter.tla`, `ForkSeed.tla`, `ForkStore.tla`, `ForkWalk.tla`, `ForkGrant.tla`, `Planted.tla`, `FireKey.tla`, `KemKeys.tla` and `Entry.tla` are separate models (sections below).
 
 ## Run
-`../run.sh rotation` (and `depth0`, `lockout`, `cut`, `finalize`, `cover`, `withdrawn`, `leftout`, `forkrot`, `forkdepth`, `forkcarry`, `forkfilter`, `planted`, `kemkeys`, `entry`) runs a model's listed instances, each model about a minute or less at one worker on a quiet box; `../run.sh <module> <cfg>...` runs others by name. It fetches TLC into `~/.cache/tla/` if missing. By hand, from this directory (Java 11+):
+`../run.sh rotation` (and `depth0`, `lockout`, `cut`, `finalize`, `cover`, `withdrawn`, `leftout`, `forkrot`, `forkdepth`, `forkcarry`, `forkfilter`, `forkseed`, `forkstore`, `forkwalk`, `forkgrant`, `planted`, `kemkeys`, `entry`) runs a model's listed instances, each model about a minute or less at one worker on a quiet box; `../run.sh <module> <cfg>...` runs others by name. It fetches TLC into `~/.cache/tla/` if missing. By hand, from this directory (Java 11+):
 ```
 java -XX:+UseParallelGC -cp ~/.cache/tla/tla2tools.jar tlc2.TLC -workers 1 \
   -metadir ../../../../target/tlc-states -config MC_grant.cfg Rotation
@@ -240,6 +240,45 @@ notes/forks-principle.md, not built. X: P removes Q (rp, keyset xp, read by P); 
 | `FS_unapplied` | every unapplied lowering, no fight | **fails** `Shared` alike, from the plain race | 19,205 |
 
 Not modelled: switching, several nodes per side, depth past one holder, the walk (applications are given per side), re-seals and the grant travelling through the store.
+
+## A store under a direct fight (`ForkStore.tla`)
+notes/forks-principle.md (The store), not built. X = {P, L}: P removes L, L backdates the removal of P. One unit of a thing rotated through X; W a third party valid on both sides, sided `WSide`, whose rotations box X at its side's keyset (valid on both sides, excluded on the other). An epoch is taken in on a side when valid there, not excluded there, and every epoch it lists is taken in there. P and W are honest; L rotates listing any epochs, stamps under any key it holds and deletes what the store lets it. `HeadRule`: `text` (every epoch valid at the store's side `StoreSide`, no order being z), `valid` (every epoch valid on some side, lists read from commits alone), `union` (the rule: every side's head). `Del`: `head` (any head key), `lineage` (the key's epoch is or descends from the stamp's), `side` (the rule: one side has the key at its head and takes the stamp), `all` (every side taking the stamp has the key at its head). Invariants: `Served` (each side's head is in the store's), `NoTheft` (nobody deletes an entry whose stamp its own side does not take), `Compact` (an honest party deletes what its side takes under any head key of its own). `MaxE` 4, `MaxN` 2. Module `ForkStore`.
+
+| cfg | setting | result | distinct states |
+|---|---|---|---|
+| `FT_rule` | the rule, W sided z | pass | 35,670 |
+| `FT_rule_wp` | ... W sided p | pass | 27,137 |
+| `FT_text` | `text`, no order | **fails** `Served`: P rotates, and its epoch, invalid at the store's side, is no head epoch there | 2 |
+| `FT_text_p` | `text` at a store on side p, `head` | **fails** `NoTheft`: W's z-side epoch is a head there, L holds its key and deletes P's entry | 836 |
+| `FT_union_head` | `union`, `head` | **fails** `NoTheft` alike | 266 |
+| `FT_valid_lineage` | `valid`, `lineage` | **fails** `NoTheft`: L's rotation lists P's epoch, so its key descends from it | 1,017 |
+| `FT_union_lineage` | `union`, `lineage`; `Served`, `NoTheft` | pass (a forged list makes no head epoch on any side; `Compact` fails between sibling heads, the wrong key) | 35,670 |
+| `FT_all` | `union`, `all` | **fails** `Compact`: once one side rotates no key deletes a shared entry | 29 |
+
+Not modelled: caps and floods, opens, the walk (validity per side is given), a store whose user chose.
+
+## Does exclusion feed the walk (`ForkWalk.tla`)
+notes/forks-principle.md (Roles and keys). The walk is given per world as functions of the grant writes it reads; the module is a worked argument with a rotation counter, not a search. Worlds and modes in the module header. Invariants: `Agree` (no lowering applied and defeated at one node), `Quiet`, `Fix`.
+
+| cfg | setting | result |
+|---|---|---|
+| `FW_two`, `FW_self` | the rule: the walk reads every grant write | pass |
+| `FW_two_strat` | excluded grants leave the reading after F is read | **fails** `Agree` |
+| `FW_two_strat_quiet` | ... | **fails** `Quiet`: each rotation of V carries the applied lowering, which is defeated |
+| `FW_two_fix` | exclusion and the walk iterated | pass |
+| `FW_self_fix` | ... a grant naming the lowering it enables | **fails** `Fix`: no fixpoint |
+
+## A grant made on one side (`ForkGrant.tla`)
+notes/forks-principle.md (Roles and keys). X = {P, Q, O}, O a rotator of X valid on both sides and sided p (keyset xo: valid at z and excluded there). Bob (p) grants X read on Y boxing at xo; Carol (z) holds the grant's role and an excluded box. `StaleRule` `rule` or `text` (an excluded keyset read as not held, its box not stale); `Seal` `keyless` (the rule) or `reseal` (z seals its own keyset for the role). Invariants as ForkSeed's (`NoLeak`, `NoTake`, `Quiet`, `LiveW`, `Kept`). Module `ForkGrant`.
+
+| cfg | setting | result | distinct states |
+|---|---|---|---|
+| `FG_rule` | the rule | pass (settles with Carol rotating twice, Bob once) | 212 |
+| `FG_text` | `text` | **fails** `NoLeak`: Carol writes under the epoch the grant boxed xo into; P reads | 30 |
+| `FG_reseal` | `reseal` | **fails** `NoTake`: Carol's rotation boxes Q's keyset for Bob's grant | 24 |
+| `FG_reseal_leak` | `reseal` | **fails** `NoLeak`: that rotation's history gives Q Bob's write | 43 |
+
+Not modelled: the path clause (a key part through a grant with no key standing), re-seals, several grants.
 
 ## Foreign keysets at depth (`ForkDepth.tla`)
 notes/keys-holders.md (Foreign keysets); spec/crypto.md §4 Foreign. T above U above B (U holds read on T, B on U); B fixed, U and T rotate. `Scen` `fork`: B forked for good (each side's keyset of B invalid at the other), p and q admins of U and T (ForkRot's mixed case one level down). `race`: party X removed from U, known to m (U's rotator), w (T's writer, not reading U) learning of it only through U's keysets; B's keyset kn invalidated by a concurrent lowering, held invalid where it arrived (U's keysets made knowing it carry it). `Above`: a foreign keyset of U to T: `drop` (held invalid), `builder` (any valid keyset), `star` (the rule: its list keeps what it lists stale; no anchor, no Seal candidate; a stale keyset Seal gives is blocked). `ListForeign`: rotations list foreign epochs (`TRUE`) or carry them in the history box only (`FALSE`, the rule). `RekeyLists`: U's rotator reads which keysets of U are current for the re-key (Left out) by the lists alone (`TRUE`, a control) or as `CurU`, history boxes counted at a holder of their secret (`FALSE`, the rule). `MaxU`/`MaxT` unprompted rotations per rotator; causal delivery. Invariants: `NoLeak` (X opens no content of T written by a writer holding a keyset of U made knowing the removal), `Quiet` (rotations per rotator at most `QU`/`QT`), `Live` (settled, each writer of T writes under an epoch boxing U at keysets its side applies; each rotator of U holds an unblocked epoch), `Kept` (settled, every epoch is current or in the history of a current one, through lists and history boxes). Module `ForkDepth`. A rotation of T removes the boxes at the epochs it lists or carries in its history box from the shared state, a foreign one's included; anchors and re-seals read the state, Stale every box written (`StaleKept`, spec/crypto.md §4 Stale).

@@ -29,9 +29,9 @@
 \*   rule) or nothing (spec today). StaleEx: Stale reads boxes whose commit is
 \*   excluded (the rule) or not. LeftBlock: see Blocked (the rule) or not.
 \* Store: "none" (Y's epochs travel node to node), "pending" (only through a
-\*   store S that took both fight lowerings in one update, so side z, and keeps
-\*   what it excludes as waiting and takes its stamps, its head counting every valid
-\*   rotation's epoch: the rule), "drop" (S refuses or drops what it excludes).
+\*   store S that took both fight lowerings in one update and keeps what it
+\*   excludes as waiting: the rule; the store's head and deletes are
+\*   ForkStore.tla's), "drop" (S refuses or drops what it excludes).
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS Seed, Fight, MaxW, MaxR, QY, Carry, Open, Grant, GRec, StaleEx, LeftBlock, Store

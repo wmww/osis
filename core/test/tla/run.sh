@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: sync, sides, rotation, reseal, joint, jointrule, depth0, lockout, cut, finalize, cover, tail, withdrawn, leftout, forkrot, forkdepth, forkcarry, forkfilter, forkseed, planted, kemkeys, stepkeys, entry, derive, depjoint, depcarry, freeze, rotboxed, steps, heads, converge, incarnation, routes, netstream, netshared, netopen, netmember, nethold, netkeep
+#   <module>: sync, sides, rotation, reseal, joint, jointrule, depth0, lockout, cut, finalize, cover, tail, withdrawn, leftout, forkrot, forkdepth, forkcarry, forkfilter, forkseed, forkstore, forkwalk, forkgrant, planted, kemkeys, stepkeys, entry, derive, depjoint, depcarry, freeze, rotboxed, steps, heads, converge, incarnation, routes, netstream, netshared, netopen, netmember, nethold, netkeep
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker, but depth0: 10-20 min); with cfg names: those instances instead
 #   (the larger ones in the module's README, by hand), judged only if listed
@@ -158,6 +158,24 @@ instances=(
   "forkseed rotation ForkSeed FS_store_drop.cfg fail:Served"    # negative control: a no-order store drops what it excludes
   "forkseed rotation ForkSeed FS_seeds.cfg fail:NoLeak"         # negative control: only the trust set's seeds excluded
   "forkseed rotation ForkSeed FS_unapplied.cfg fail:Shared"     # negative control: every unapplied lowering, no fight: the plain race excludes pre-side writes
+  "forkstore rotation ForkStore FT_rule.cfg pass"                  # notes/forks-principle.md, The store: a unit kept unread is judged by every side, a direct fight
+  "forkstore rotation ForkStore FT_rule_wp.cfg pass"               # ... the third party on the other side
+  "forkstore rotation ForkStore FT_text.cfg fail:Served"           # negative control: the head by validity at the walk's side: the other party's rotations are invalid there
+  "forkstore rotation ForkStore FT_text_p.cfg fail:NoTheft"        # negative control: ... at a store on side p, any head key deletes: the removed party deletes under a third party's epoch
+  "forkstore rotation ForkStore FT_union_head.cfg fail:NoTheft"    # negative control: every side's head, any head key deletes
+  "forkstore rotation ForkStore FT_valid_lineage.cfg fail:NoTheft" # negative control: every valid epoch a head, deletes by lineage: a forged list descends from the other side's epoch
+  "forkstore rotation ForkStore FT_union_lineage.cfg pass"         # every side's head, deletes by lineage: safe (the side rule less sibling heads)
+  "forkstore rotation ForkStore FT_all.cfg fail:Compact"           # negative control: a Delete needs every side taking the stamp: no side compacts shared entries
+  "forkwalk rotation ForkWalk FW_two.cfg pass"                     # notes/forks-principle.md, Roles and keys: exclusion never feeds the walk, two fights and a switch
+  "forkwalk rotation ForkWalk FW_self.cfg pass"                    # ... a grant naming the lowering it enables
+  "forkwalk rotation ForkWalk FW_two_strat.cfg fail:Agree"         # negative control: excluded grants leave the walk after F is read: a lowering applied and defeated
+  "forkwalk rotation ForkWalk FW_two_strat_quiet.cfg fail:Quiet"   # ... and the node's own rotations are excluded at itself for good
+  "forkwalk rotation ForkWalk FW_two_fix.cfg pass"                 # exclusion and the walk iterated: settles in this world
+  "forkwalk rotation ForkWalk FW_self_fix.cfg fail:Fix"            # negative control: ... and has no fixpoint in this one
+  "forkgrant rotation ForkGrant FG_rule.cfg pass"                  # a grant made on a side: no key access on the other, a box at a waiting keyset stale
+  "forkgrant rotation ForkGrant FG_text.cfg fail:NoLeak"           # negative control: an excluded keyset read as not held: its box not stale
+  "forkgrant rotation ForkGrant FG_reseal.cfg fail:NoTake"         # negative control: the other side seals its own keysets for the grant
+  "forkgrant rotation ForkGrant FG_reseal_leak.cfg fail:NoLeak"    # ... and its rotation's history hands over the granter's side's writes
   "forkdepth rotation ForkDepth FD_fork_u.cfg pass"       # ... with an unprompted rotation of U per side
   "forkdepth rotation ForkDepth FD_fork_t.cfg pass"       # ... of T per side
   "forkdepth rotation ForkDepth FD_race_drop.cfg fail:NoLeak"     # negative control: a foreign keyset held invalid above (its list passes nothing on): the writer seals U at the removed party's keyset
@@ -449,7 +467,7 @@ for line in "${instances[@]}"; do
   [ "$m" = "$module" ] && dir=$d tla=$t
 done
 if [ -z "$dir" ]; then
-  echo "usage: $0 sync|sides|rotation|reseal|joint|jointrule|depth0|lockout|cut|finalize|cover|tail|withdrawn|leftout|forkrot|forkdepth|planted|firekey|kemkeys|entry|derive|depjoint|depcarry|steps|heads|converge|incarnation|routes|netstream|netshared|netopen|netmember|nethold|netkeep [cfg...]" >&2
+  echo "usage: $0 sync|sides|rotation|reseal|joint|jointrule|depth0|lockout|cut|finalize|cover|tail|withdrawn|leftout|forkrot|forkdepth|forkseed|forkstore|forkwalk|forkgrant|planted|firekey|kemkeys|entry|derive|depjoint|depcarry|steps|heads|converge|incarnation|routes|netstream|netshared|netopen|netmember|nethold|netkeep [cfg...]" >&2
   exit 2
 fi
 
