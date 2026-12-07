@@ -35,5 +35,6 @@ mod tests {
         let key = base64url::encode(&[0; 32]);
         assert!(address_from_text(&format!("{}#{key}", "u".repeat(MAX_URL_BYTES))).is_ok());
         assert!(address_from_text(&format!("{}#{key}", "u".repeat(MAX_URL_BYTES + 1))).is_err());
+        assert_eq!(address_from_text(&format!("#{key}")), Err(Error::Malformed("address url")));
     }
 }

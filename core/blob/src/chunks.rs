@@ -67,7 +67,8 @@ pub fn read_value(root: Link, dedup: &Secret32, src: &mut dyn LinkSource, params
     let max = u64::try_from(max_len).unwrap_or(u64::MAX);
     let mut bytes = Vec::new();
     while let Some(c) = tree.next_chunk(dedup, src)? {
-        if tree.total().is_some_and(|t| t > max) || bytes.len().saturating_add(c.len()) > max_len {
+        // the reader checks every length against the root's total: the bytes never pass it
+        if tree.total().is_some_and(|t| t > max) {
             return Err(Error::TooLarge("value"));
         }
         bytes.extend_from_slice(&c);
@@ -149,8 +150,15 @@ mod tests {
         let f = framing();
         let mut store = MemoryBlobs::default();
         let mut rng = SeededRng::from_u64(0);
-        let root = write_tree(&mut BlobWriter::new(&f, &mut store, &mut rng), SMALL.chunk, &encode(&Value::Bytes(vec![1; 20]))).unwrap();
-        assert_eq!(read_back(&mut store, &f, root, usize::MAX, MAX_VALUE_DEPTH).map(|x| x.0), Err(Error::Malformed("chunked value at or below CHUNK_THRESHOLD")));
+        // 20 bytes; 126, exactly the threshold encoded; 127, above it
+        for (n, ok) in [(20, false), (126, false), (127, true)] {
+            let root = write_tree(&mut BlobWriter::new(&f, &mut store, &mut rng), SMALL.chunk, &encode(&Value::Bytes(vec![1; n]))).unwrap();
+            let got = read_back(&mut store, &f, root, usize::MAX, MAX_VALUE_DEPTH).map(|x| x.0);
+            assert_eq!(got.is_ok(), ok, "{n}: {got:?}");
+            if !ok {
+                assert_eq!(got, Err(Error::Malformed("chunked value at or below CHUNK_THRESHOLD")));
+            }
+        }
     }
 
     // spec/data-model.md §5, §6: a large blob or string's bytes start with its canonical string

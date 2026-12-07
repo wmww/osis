@@ -365,6 +365,10 @@ pub(crate) mod tests {
         }
         assert_eq!(Link::from_value(&v), Err(Error::UnknownVersion(3)));
         assert!(ShareLink::from_text("osis://link/!!").is_err());
+        // a read peer of more URLs than the cap
+        let hint = |n: usize| Value::List(vec![Value::bytes(&[1; 32]), Value::List(vec![Value::Str("r".into()); n])]);
+        assert!(DialHint::from_value(&hint(4), 4, "peer").is_ok());
+        assert_eq!(DialHint::from_value(&hint(5), 4, "peer"), Err(Error::Malformed("peer")));
     }
 
     // spec/wire.md §10: a URL of exactly 256 bytes is within every cap (written, read, kept as

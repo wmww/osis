@@ -389,6 +389,67 @@ mod tests {
         assert!(parse_node(&encode(&Value::List(vec![Value::Int(1), Value::List(vec![Value::link(root)])]))).is_err());
     }
 
+    /// Counts fetches.
+    struct Counting<'a>(&'a mut MemoryBlobs, usize);
+    impl BlobFetch for Counting<'_> {
+        fn fetch(&mut self, id: &BlobId) -> Result<Vec<u8>, Error> {
+            self.1 += 1;
+            self.0.fetch(id)
+        }
+    }
+
+    /// The blob of `link` framed again under its own key and salt with a later expiry (one a
+    /// reuse keeps): another blob ID, the same plaintext.
+    fn reframed(store: &MemoryBlobs, link: &Link) -> Vec<u8> {
+        let (p, pt) = open(&store.0[&link.blob], &Secret32::from_bytes(link.key)).unwrap();
+        let p2 = Prefix::new(*p.salt(), Some(Time(1_000))).unwrap().with_class(p.class());
+        crate::blob::frame_under(osis_crypto::BlobKey::of_blob(Secret32::from_bytes(link.key)), &p2, &pt).unwrap().1
+    }
+
+    // spec/sync-store.md §1 (chunk reuse), spec/wire.md §6: an index of the current tree walks a
+    // node repeated by content once, visits at most max_len / CHUNK_MIN + 1 chunk links, and indexes
+    // only a node whose blob is the one its link names, in suite 1, of its link's content hash.
+    #[test]
+    fn reuse_indexes_only_what_reads_back() {
+        let f = framing();
+        let mut store = MemoryBlobs::default();
+        let mut rng = SeededRng::from_u64(0);
+        // equal chunks of 64 bytes: three equal level-1 nodes of 512 links (a link whose hash
+        // starts 0x00 would close them early)
+        let p = ChunkParams { min: 64, max: 64, mask_bits: 63 };
+        let chunk = (0u8..).map(|i| data(64, i)).find(|c| link_hash(&f.dedup, c)[0] != 0).unwrap();
+        let root = write_tree(&mut BlobWriter::new(&f, &mut store, &mut rng), p, &chunk.repeat(3 * 512)).unwrap();
+        let mut c = Counting(&mut store, 0);
+        let r = Reuse::index(&root, f.clone(), &mut c, p, usize::MAX).unwrap();
+        assert_eq!((c.1, r.nodes.len(), r.chunks.len()), (2, 2, 1), "the root and one level-1 node");
+        // distinct chunks past the budget
+        let d = data(5_000, 1);
+        let root = write_tree(&mut BlobWriter::new(&f, &mut store, &mut rng), SMALL, &d).unwrap();
+        assert_eq!(Reuse::index(&root, f.clone(), &mut store, SMALL, 10 * SMALL.min).unwrap().chunks.len(), 11);
+        assert!(Reuse::index(&root, f.clone(), &mut store, SMALL, usize::MAX).unwrap().chunks.len() > 11);
+        let indexes = |store: &mut MemoryBlobs, l: &Link| Reuse::index(l, f.clone(), store, SMALL, usize::MAX).unwrap().nodes.contains_key(&l.hash);
+        assert!(indexes(&mut store, &root));
+        // a link of another content hash, another suite, or a blob held under another's ID
+        assert!(!indexes(&mut store, &Link { hash: [3; 32], ..root }));
+        assert!(!indexes(&mut store, &Link { suite: 2, ..root }));
+        let other = reframed(&store, &root);
+        store.0.insert(root.blob, other);
+        assert!(!indexes(&mut store, &root));
+    }
+
+    // spec/wire.md §5, §6: a reader takes a blob only as the one its link names
+    #[test]
+    fn reader_checks_the_blob_id() {
+        let f = framing();
+        let mut store = MemoryBlobs::default();
+        let mut rng = SeededRng::from_u64(0);
+        let link = PageSink::put(&mut BlobWriter::new(&f, &mut store, &mut rng), b"page").unwrap();
+        let other = reframed(&store, &link);
+        store.0.insert(link.blob, other);
+        let dedup = f.dedup.clone();
+        assert!(matches!(BlobReader::new(&dedup, &mut store).plaintext(&link), Err(osis_commit::Error::Verify(_))), "same key and plaintext, another blob");
+    }
+
     // spec/crdt.md §8, spec/wire.md §6: pages go through PageSink/PageSource as blobs with
     // content hash kdf("link", d, plaintext).
     #[test]

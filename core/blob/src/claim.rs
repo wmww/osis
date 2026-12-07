@@ -8,9 +8,6 @@ use osis_crypto::{CryptoRngCore, Signature, SigningSecret, VerifyingKey, W_LEN, 
 pub const CLAIM_LEN: usize = 32 + W_LEN;
 /// The most claims one block's le16 count names that is a power of two.
 const MAX_CLAIMS: usize = 1 << 15;
-/// The most pages one block's le32 count names that is a power of two (a commit's header bounds
-/// its holders far below it, spec/wire.md §2 `MAX_LIST_BYTES`).
-const MAX_PAGES: usize = 1 << 31;
 /// Claims per claim page (spec/wire.md §5 Claim pages): the most, a power of two, whose bytes
 /// stay within `PAGE_TARGET`, as a delta's pages do.
 pub const CLAIM_PAGE: usize = {
@@ -68,11 +65,7 @@ impl ClaimBlock {
     /// A block of `claims` under the sync key `sync_key` for a blob of salt `salt` of unit
     /// `unit_tid`: padded with dummies to `padded_count`, in random order, signed.
     pub fn sign(sync_key: &SigningSecret, unit_tid: &Tid, salt: &[u8; 16], claims: Vec<Claim>, rng: &mut dyn CryptoRngCore) -> Result<ClaimBlock, Error> {
-        let claims = padded(claims, rng);
-        if claims.len() > MAX_CLAIMS {
-            return Err(Error::TooLarge("claims in one claim block"));
-        }
-        Ok(ClaimBlock::signed(sync_key, unit_tid, salt, Body::Claims(claims)))
+        Ok(ClaimBlock::sign_paged(sync_key, unit_tid, salt, claims, MAX_CLAIMS, &mut |_, _| Err(Error::TooLarge("claims in one claim block")), rng)?.block)
     }
 
     /// `sign`, paged where the padded claims are more than `per_page` (a power of two at least
@@ -93,9 +86,6 @@ impl ClaimBlock {
             let block = ClaimBlock::signed(sync_key, unit_tid, &page_salt, Body::Claims(std::mem::replace(&mut claims, rest)));
             ids.push(frame(&page_salt, &block)?);
             pages.push((page_salt, block));
-        }
-        if ids.len() > MAX_PAGES {
-            return Err(Error::TooLarge("claim pages in one claim block"));
         }
         Ok(Paged { block: ClaimBlock::signed(sync_key, unit_tid, salt, Body::Pages(ids)), pages })
     }
@@ -167,7 +157,7 @@ impl ClaimBlock {
             }
             Body::Pages(pages) => {
                 out.extend_from_slice(&0u16.to_le_bytes());
-                // at most MAX_PAGES by construction
+                // a commit's header bounds its holders far below 2^32 (spec/wire.md §2 `MAX_LIST_BYTES`)
                 out.extend_from_slice(&u32::try_from(pages.len()).unwrap_or(u32::MAX).to_le_bytes());
                 for p in pages {
                     out.extend_from_slice(&p.0);
@@ -192,7 +182,7 @@ impl ClaimBlock {
         let (body, at) = if k == 0 {
             let m = u32::from_le_bytes(b.get(34..38).and_then(|x| x.try_into().ok()).ok_or_else(short)?);
             let m = usize::try_from(m).map_err(|_| short())?;
-            if m < 2 || !m.is_power_of_two() || m > MAX_PAGES {
+            if m < 2 || !m.is_power_of_two() {
                 return Err(Error::Malformed("claim page count not a power of two at least 2"));
             }
             let ids = b.get(38..38 + 32 * m).ok_or_else(short)?;
@@ -335,6 +325,9 @@ mod tests {
         // at or below a page, inline
         let p = ClaimBlock::sign_paged(&k, &s, &salt, real, 8, &mut |_, _| unreachable!(), &mut rng).unwrap();
         assert!(p.pages.is_empty() && p.block.claims().len() == 8);
+        // a blob of one such block and a plaintext of its own is no page
+        let (_, commit) = crate::frame(&Prefix::new(salt, None).unwrap().with_blocks(vec![p.block]).unwrap(), b"pt", &mut rng).unwrap();
+        assert!(!is_claim_page(&commit) && read_page(&commit).is_none());
     }
 
 }

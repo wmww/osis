@@ -298,6 +298,19 @@ mod tests {
         let mut b = Prefix::new([0; 16], None).unwrap().to_bytes();
         b[26] = 5;
         assert!(Prefix::parse(&b).is_err());
+        // at most 255 blocks, a byte counting them
+        let mut rng = SeededRng::from_u64(0);
+        let k = osis_crypto::SigningSecret::from_seed(&Secret32::from_bytes([1; 32]));
+        let block = ClaimBlock::sign(&k, &osis_base::Tid::from_bytes([1; 15]), &[0; 16], vec![], &mut rng).unwrap();
+        let p = Prefix::new([0; 16], None).unwrap();
+        assert!(p.clone().with_blocks(vec![block.clone(); MAX_BLOCKS]).is_ok());
+        assert_eq!(p.with_blocks(vec![block; MAX_BLOCKS + 1]), Err(Error::Malformed("more than 255 claim blocks")));
+        // at most MAX_BLOB bytes
+        let mut big = Prefix::new([0; 16], None).unwrap().to_bytes();
+        big.resize(MAX_BLOB, 0);
+        assert!(clear_prefix(&big).unwrap().is_some());
+        big.push(0);
+        assert_eq!(clear_prefix(&big), Err(Error::Malformed("blob above MAX_BLOB")));
     }
 
     // spec/crypto.md §5, spec/wire.md §5: a framed blob opens with its key; the prefix is
