@@ -3,7 +3,7 @@
 
 ## In flight
 - `davit-mutate-tools`: mutate.py per-binary timeout, plant generator in tools/, heavy lock over-limit holders (complaint davit-untested2).
-- `davit-void-cause-review`: review and gate of the void-cause fix (d7266b8a32: named commits kept while named). The fork proposal (notes/forks-principle.md) is with Tess; pieces 3+ wait on her go.
+- `davit-resources`: design for a node-wide resource budget (issues/resource-limits.md) → notes/resource-budget-design.md. The fork proposal (notes/forks-principle.md) is with Tess; pieces 3+ wait on her go.
 - `davit-silent-peer-review`: review and gate of the stall rule over what a peer owes (23401dd017).
 - `davit-move-kept`: move to kept unread logs, and Lost access drops secrets only after (issues/move-to-kept-logs-nothing.md).
 
