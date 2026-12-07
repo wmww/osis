@@ -65,7 +65,7 @@ A store on a side fails. In a direct fight the sides differ in validity before t
 
 What bounds hostile use: a side exists only for a party that held the role before the fight, so each party has at a store what it had before being removed and no more: sync-level access (ciphertext, sizes, timing), stamped entries counting against the unit's caps, and deletes of what its side takes. Its own later grants give others the same on its side only. The owner of a store ends it by choosing a side there, which narrows the store's sides to the readings that extend the choice.
 
-Cost: one walk of the fight's component per side. Sides that read alike are one; a party signing many lowerings against one opponent makes two readings, not many. The worst case grows with the sets of fights that stand beside one another (issues/dispute-scan-cost.md is the same bound for probes).
+Cost: one walk of the fight's component per side. Sides that read alike are one; a party signing many lowerings against one opponent makes two readings, not many. The worst case grows with the sets of fights that stand beside one another (issues/dispute-writes-kept-uncharged.md, Listing and detection, is the same bound for probes).
 
 Readers stay on their side: a reader serves and takes by its own head, and keeps what it excludes within the bringer's budget like any waiting part. Convergence across a fork runs through nodes of one side and through stores (notes/convergence-design.md, Forks).
 

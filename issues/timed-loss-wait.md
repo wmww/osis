@@ -1,6 +1,7 @@
-# The wait after losing read by an `until`
-> Summary: After a loss by an `until` alone (spec/keys.md §15 An `until` passing) a node keeps the unit until it is heard out or `LOST_HEARD_WAIT_MS` (`ROLE_KEEP`) passes. At the bound the node drops its own writes from before the `until` that are held nowhere else.
+# Own writes held nowhere else at a loss
+> Summary: After a loss by an `until` alone (spec/keys.md §15 An `until` passing) a node keeps the unit until it is heard out (every own commit under S held elsewhere) or `LOST_HEARD_WAIT_MS` (`ROLE_KEEP`) passes, then drops its own writes from before the `until` that are held nowhere else; a leave waits for no own write at all. The two duties disagree, and the check they would share (`leave::own_elsewhere`) lives in leave, which never calls it.
 > Priority: low
 > Tags: sync, perm
 
 - **Own writes lost at the bound.** A node offline for `ROLE_KEEP` past its `until`, whose writes from before the `until` were never sent, loses them while some peer would still take them (one holding a renewal the node has not heard). Without a renewal every peer refuses them anyway (spec/keys.md §15 An `until` passing, Meanwhile). Fix if convenient: keep own commits held nowhere else through the drop as kept-unread entries to push to a peer that opens S later, so the drop erases what the node read and nothing it wrote.
+- **Leave against a timed loss.** Leave (notes/sync-leave.md): a thing goes after the pass in flight, own unsynced writes included; nothing waits for an absent peer. A timed loss (notes/sync-driver.md Duties, life.rs): heard out needs every own commit there held elsewhere (`leave::own_elsewhere`, core/sync/src/leave.rs, whose one caller is the driver's `Hears::timed_heard`), else `LOST_HEARD_WAIT_MS`. If the difference is principled, state why in life's doc and move the function next to its reader; if not, one rule for both (the fix above would serve both).

@@ -15,14 +15,13 @@ Judgement in brackets. Line numbers drift; grep the quoted words.
 ## spec/data-model.md: schemas
 - Code only: osis-schema refuses schemas past `MAX_EXPAND` 64, `MAX_TYPE_DEPTH` 256, `MAX_INSTANCES` 10 000, `MAX_CHECK_WORK` 100 000, `MAX_NEST` 64 and `MAX_CHECK_DEPTH` (core/schema/src/schema.rs); no spec states them, so another implementation could accept a schema osis refuses. [Normal: whether a schema is valid must be the same everywhere; state the limits, or one work bound replacing them, checked against notes/arbitrary-values.md.]
 
-## spec/permissions.md
-- The three §5.1 Sides and list items below are one design job (sides, the told counter-removal, the list leaving out what moves `end(F)` earlier), left for its own task.
-- §5.1 Sides, the counter-removal told beside its disputes: only roles-model builds it (`countered`); `Engine::disputes` lists none. [Medium: port the model's rule.]
-- §5.1 Sides, "cannot stand beside" and choosing R dropping the others: unbuilt (`sides.rs` comment); "Its own" records lazily, equivalent only while that is unbuilt. [Medium/large, together; notes/perm-paths.md Read short of the spec.]
-- §5.1 The list (leave out what moves `end(F)` earlier): unbuilt, the frontier lists everything; so the writer refuses a removed admin's counter-removal, a writer rule no spec states (the test needs `skip_writer_rules`). [Large.]
-- §7 a link ended once every route refused L's claim key: unbuilt (issues/ended-holder-untold.md). [Medium.]
-- §5.2 "A part on a core aspect is invalid" (ephemeral parts): no check; a core-form ephemeral AK may not be reachable. [Unsure: delete the clause if unreachable.]
-
+## spec/validity.md, spec/links.md
+- The three §5.2 Sides and §1.8 The list items below are one design job (sides, the told counter-removal, the list leaving out what moves R's end earlier), left for its own task.
+- §5.2 The counter-removal is told: only roles-model builds it (`countered`); `Engine::disputes` lists none. [Medium: port the model's rule.]
+- §5.2 "cannot stand beside" and choosing R dropping the others: unbuilt (`sides.rs` comment); "Its own" records lazily, equivalent only while that is unbuilt. [Medium/large, together; notes/perm-paths.md Read short of the spec.]
+- §1.8 The list (leave out what moves R's end earlier): unbuilt, the frontier lists everything; so the writer refuses a removed admin's counter-removal, a writer rule no spec states (the test needs `skip_writer_rules`). [Large.]
+- spec/links.md §2 Redeem, a link ended once every route refused L's claim key: unbuilt (issues/ended-holder-untold.md). [Medium.]
+- §2.7 "A part on a core aspect is invalid" (ephemeral parts): no check; a core-form ephemeral AK may not be reachable. [Unsure: delete the clause if unreachable.]
 ## spec/crypto.md, spec/sync-compaction.md
 - spec/sync-compaction.md §2 Superseded parts: code adds two conditions no spec states (no superseder while the setting keeps history; none of a `Seq` or `Bag` fragment, `retention/memory.rs`). [Small: state them, or drop them if not needed.]
 - spec/crypto.md §1 "Batch and single verification MUST agree": no batch verification exists. [Keep for other implementations, or drop.]

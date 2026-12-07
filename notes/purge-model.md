@@ -43,7 +43,7 @@ The three readings of a request whose right a later cut takes:
 - A cover's drop asks no right and must-hold reads the history setting before any cover (spec/sync-judgement.md §2), so a lowering moves neither; drops made under a fallen writer's snapshot stay dropped.
 
 ## Finding 41: a request only a witness received falls
-X purges at 4; B, an admin, receives it; H, which did not, removes X at 6 listing nothing; B's addendum at 7 names it. spec/history.md §2 ("An addendum vouches for no purge request") drops it everywhere, against spec/validity.md §2.3 Addenda (the edits another remaining writer had received are kept). The fix (`purge_addenda`): an addendum vouches for a request as for content, by a writer holding the role the class needs. The exclusion is a carve-out with no reason: a request is content-class. Not yet in the spec or `Rules::fixed`: issues/addenda-gaps.md. Tests: `repro_a_request_only_a_witness_received_stands`.
+X purges at 4; B, an admin, receives it; H, which did not, removes X at 6 listing nothing; B's addendum at 7 names it. spec/validity.md §2.3 Addenda (plain content "carries no purge request") drops it everywhere, against the same section (the edits another remaining writer had received are kept). The fix (`purge_addenda`): an addendum vouches for a request as for content, by a writer holding the role the class needs. The exclusion is a carve-out with no reason: a request is content-class. Not yet in the spec or `Rules::fixed`: issues/addenda-gaps.md. Tests: `repro_a_request_only_a_witness_received_stands`.
 
 ## Indistinguishable pairs
 The role-write pair (notes/removal.md, Nothing vouches for a role write) arises where a witness's word is weighed by a standing the thief can contest. For purges:

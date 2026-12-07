@@ -35,7 +35,7 @@ A grep over every message sent once (pushes and requests in osis-sync) for state
 Its cause and shape: issues/covered-drop-final.md.
 
 ## A paired node holding no role on its account
-`OSIS_SYNC_START=167 OSIS_SYNC_SEEDS=1` fails "node 3, paired by node 1, holds no role on its account at quiet". Not traced since the opens re-marking fix, which ended its other seeds; maybe issues/paired-node-grant-to-its-account.md.
+`OSIS_SYNC_START=167 OSIS_SYNC_SEEDS=1` fails "node 3, paired by node 1, holds no role on its account at quiet". Not traced since the opens re-marking fix, which ended its other seeds.
 
 ## A storm past the delivery cap
 Full 79: one run past the cap. Not traced (the shrinker makes no progress on storms: notes/test-harnesses.md).

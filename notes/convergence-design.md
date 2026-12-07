@@ -55,7 +55,7 @@ A holder H whose grant or credential ended must stop and converge: drop what its
 | A stamp fixed while its refused entry is in hand (issues/restamp-in-hand-not-taken.md) | dissolves: a row is an entry under a stamp, so a new stamp is a new row judged afresh |
 | Stale copies not reopened on new secrets; fill order (sync-unbuilt) | dissolve: each row keyed by what it awaits |
 | Ephemeral refused for the cap (sync-unbuilt) | stays with Full marks (no rows); the unbuilt part is building the marks for readers |
-| A sync grantee told by a locator (issues/told-sync-grantee-never-reaches.md) | engine bug, spec right. No rule |
+| A sync grantee told by a locator | built: it reaches by its sync grant once it takes the claim (sync `grants::a_told_sync_grantee_keeps_the_thing_unread`) |
 | A thing moving from read to kept unread (issues/move-to-kept-logs-nothing.md) | engine gap, spec right: nothing logs what was held under the kept unit at the move. Its prerequisite, evidence and certificates per unit, is built |
 | An ended holder never served what ends it | built: routes (`RT_*` against `RTC_*`): ending entries judged now, a member told ended again as they grow, readable ends, the spent key taking them. The derived face needs nothing: a sharing point's sync epochs are never derived (any grant but the record grant freezes sync, spec/keys.md §3 Derived epochs), and holders of a thing with derived epochs follow its mint admin on the record chain (spec/sync-set.md §2 Stubs). Left: a link every source refuses (issues/ended-holder-untold.md) |
 | A left-out holder (issues/left-out-holder-waits-for-a-writer.md) | the routes rule, if any holder's node may log its keyset under A (issues/waits-on-a-designated-node.md) |

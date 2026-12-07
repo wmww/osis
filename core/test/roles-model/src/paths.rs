@@ -1731,7 +1731,7 @@ fn content(w: &World, rules: &Rules, v: &View, p: &Pass) -> (Set, Set) {
             }
             let cuts: Vec<&Low> = p.lows.iter().filter(|l| l.explicit && hops.contains(&l.grant) && l.before >= r && l.after < r).collect();
             // a cut is answered by its own list, or by a valid addendum against it whose path gives
-            // the role the delta needs (an addendum vouches for no purge request: spec/history.md §2)
+            // the role the delta needs (an addendum vouches for no purge request: spec/validity.md §2.3, plain content)
             let answers = |l: &Low| {
                 listed(w, v, l.id, i)
                     || valid.iter().any(|&a| match &w.commits[a].kind {

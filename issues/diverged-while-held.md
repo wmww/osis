@@ -13,10 +13,9 @@ A node fetches what it counts missing now. The keep and drop rules decide on tod
 - **A keyset carrying a lowering let go before it arrived**: never counts as arrived, so a removed party stays sealed to (issues/role-commit-let-go-needed.md, A name arriving after the named was let go).
 - **A late purge of a replacer**: the node that dropped A under a cover never counts it missing while a node given the purge first holds and reads it (issues/covered-drop-final.md, tess-call on which reading is right).
 - **A cover written before its commit**: arrival order decides whether a part is stripped; whether a copy stays elsewhere is unchecked (issues/covered-drop-final.md).
-- **A sync grantee told by a locator**: never reaches the thing (issues/told-sync-grantee-never-reaches.md).
 - **A stamp fixed while its refused entry is in hand**: never taken (issues/restamp-in-hand-not-taken.md).
 - **A thing moving from read to kept unread**: what it held is logged under no kept unit (issues/move-to-kept-logs-nothing.md).
-- **Differential classes**: a caught-up reader lacking a must-hold body; a storm past the delivery cap; a node reading unlike the reference; a stub that never judges a role entry whose signer's record blob it dropped; a paired node with no role on its account (issues/differential-classes.md).
+- **Differential classes**: a caught-up reader lacking a must-hold body; a storm past the delivery cap; a node reading unlike the reference; a stub that never judges a role entry whose signer's record blob it dropped (issues/stub-record-blobs-lose.md); a paired node with no role on its account (issues/differential-classes.md).
 - **Unbuilt rules**: stale copies not reopened on new secrets of a thing, freed links, pieces left under an old unit, two stamps on one entry, wraps, ephemeral refused for the cap, fill order (issues/sync-unbuilt.md, Convergence).
 
 ## Faces: gone everywhere alike (fine)
