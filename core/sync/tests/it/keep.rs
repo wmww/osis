@@ -219,7 +219,7 @@ fn a_reader_keeps_a_losing_record_blob_until_it_holds_the_winner_spec_permission
 }
 
 // spec/sync-store.md §3 (Head: any rotation moves it), §6 (A store moves), spec/sync-opens.md §6
-// (whether or not a connection holds the record): node 0, an admin, rotates t's write secret while
+// (whether or not a connection holds the record): node 0, an admin, rotates t's mint admin's write secret (moving t's derived one) while
 // node 1 (keeping S unread) is apart from every reader, its record held by no connection; once
 // they meet again node 1's head moves to node 0's, with nothing else moving.
 #[test]
@@ -232,7 +232,7 @@ fn a_rotation_while_a_store_is_away_moves_its_head_when_back_spec_sync_store_3()
     w.partition(1, 2);
     w.run();
     let a0 = w.node(0).account.unwrap();
-    w.write(0, |e| e.rotate_boxing_only(&[t], &[Role::Write], &[a0])).unwrap().expect("a rotation");
+    w.write(0, |e| e.rotate_boxing_only(&[e.mint_admin(&t).unwrap()], &[Role::Write], &[a0])).unwrap().expect("a rotation");
     w.run();
     let head = w.engine(0).unit_head(&t).unwrap().unwrap().head.id();
     let at1 = |w: &World| w.store(1).head_id(&s).unwrap();

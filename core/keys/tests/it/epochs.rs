@@ -44,7 +44,7 @@ fn own_secrets_switch() {
     rot.secrets.apply(&mut s);
     let e = |r: Role| rot.rotated.iter().find(|x| x.role == r).unwrap().epoch;
     assert!(ROLES.iter().all(|r| e(*r).n() == 2));
-    let derived_read = thing_role_secret(w.pe.read.secret(&ep(1, 0x20)).unwrap(), Role::Read, &w.a, &osis_crypto::ZERO_SALT);
+    let derived_read = thing_role_secret(w.pe.read.secret(&ep(1, 0x20)).unwrap(), Role::Read, &w.a);
     let de = Epoch::derive(&w.a, Role::Read, 1, &derived_read).unwrap();
     assert_eq!(rot.wrap_epoch(), Some(de));
     // Mint admin: a symmetric box of 49 bytes per role (spec/wire.md §7).

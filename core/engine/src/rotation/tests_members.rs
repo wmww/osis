@@ -2326,7 +2326,7 @@ fn a_record_with_no_cause_is_bad_input_spec_crypto_4() {
                 let boxing = super::recipients(tx, &h, &a, &[(m, None)])?;
                 let secrets = crate::flows::secrets_in(tx, &a)?;
                 let names = super::departures::names(tx.core, &a, None);
-                let mut rot = osis_keys::rotate_leaving_out(&a, &BTreeSet::from([Role::Read]), &held, &secrets, &boxing.holders, &boxing.left_out, &osis_keys::Carried::default(), &BTreeSet::new(), &osis_keys::Derive::default(), &names, false, None, &mut *tx.rng).unwrap();
+                let mut rot = osis_keys::rotate_leaving_out(&a, &BTreeSet::from([Role::Read]), &held, &secrets, &boxing.holders, &boxing.left_out, &osis_keys::Carried::default(), &BTreeSet::new(), &names, false, None, &mut *tx.rng).unwrap();
                 // written raw, past the writer's rules: the writer records no causeless keyset
                 let ks = rot.keys.keysets.get_mut(&Role::Read).unwrap();
                 ks.left_out.insert(m.into(), [(osis_keys::aspects::to_schema(&k), causes.clone())].into());

@@ -358,7 +358,7 @@ fn a_mint_admins_removal_of_its_holder_is_a_self_removal_spec_permissions_2() {
 /// epoch, its live history entries' names and what it supersedes; and the role's current epochs.
 type Inputs = Vec<(Role, Vec<(Epoch, BTreeSet<Names>, BTreeSet<Epoch>)>, Vec<Epoch>)>;
 
-/// The epochs of held rotation commits and what they read: a zero-salt derived epoch is derived
+/// The epochs of held rotation commits and what they read: a derived epoch is derived
 /// where the node holds the mint admin's epoch, a bare secret from history elsewhere.
 fn inputs(x: &osis_keys::ActorEpochs) -> Inputs {
     let own = |r: osis_base::Role, e: &Epoch| x.role(r).get(e).is_some_and(|i| !i.rotations.is_empty());

@@ -114,13 +114,13 @@ fn jumped_base_forks_derive_base_newest() {
         assert_eq!(pe.read.current().len(), 2);
         assert_eq!(pe.read.newest(), Some(want));
         let d = ActorEpochs::derived(&pe, &u);
-        let ds = osis_crypto::thing_role_secret(a.read.secret(&want).unwrap(), Role::Read, &u, &osis_crypto::ZERO_SALT);
+        let ds = osis_crypto::thing_role_secret(a.read.secret(&want).unwrap(), Role::Read, &u);
         let de = Epoch::derive(&u, Role::Read, osis_keys::MAX_FREE_N - 1, &ds).unwrap();
         assert_eq!(d.read.newest(), Some(de), "seed {b}");
         assert_eq!(wrap_epoch(&d.read), Some(de), "seed {b}");
         // nested: V minted with U as admin, both derived, carries P's order through U's derived epochs
         let v = tid(12);
-        let vs = osis_crypto::thing_role_secret(&ds, Role::Read, &v, &osis_crypto::ZERO_SALT);
+        let vs = osis_crypto::thing_role_secret(&ds, Role::Read, &v);
         let ve = Epoch::derive(&v, Role::Read, osis_keys::MAX_FREE_N - 1, &vs).unwrap();
         assert_eq!(ActorEpochs::derived(&d, &v).read.newest(), Some(ve), "seed {b}");
     }

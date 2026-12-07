@@ -659,8 +659,8 @@ fn path_secret(core: &Core, plan: &CommitPlan, t: &Tid, rng: &mut dyn osis_crypt
 }
 
 fn held_path_secret(core: &Core, plan: &CommitPlan, t: &Tid) -> Option<osis_crypto::Secret32> {
-    // its own epochs; a thing this commit mints, nothing rotated: derived under the zero salt
-    // from the first thing up its chain whose epochs are held (spec/crypto.md §4 Derived epochs)
+    // its own epochs; a thing this commit mints, nothing rotated: derived from the first
+    // thing up its chain whose epochs are held (spec/crypto.md §4 Derived epochs)
     let mut below = Vec::new();
     let mut e = None;
     for cur in record_chain(*t, |y| plan.creates.get(y).or_else(|| core.created(y)).map(CreationRecord::record_link)).filter_map(|s| s.thing()) {

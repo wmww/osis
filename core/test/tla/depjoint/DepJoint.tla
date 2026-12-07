@@ -150,15 +150,18 @@ MCovers(m, n) == ~YGone(n) \/ "y" \in m.names
 \* ---- rotation rules ----
 \* Options for a new epoch of r by n, given the outside holders it must box and
 \* whether the record grant stands at r and whether r is boxed (after the act).
-\* Derived: n holds a current covering epoch of M, the record grant stands, and
-\* r is not boxed (Boxed; else, of write, no holder outside M). Random: sealed
-\* to M at a current covering epoch, symmetric if n holds it, else to its KEM
-\* key; not sealed to M once the record grant is below r. Empty: n cannot make
-\* the rotation.
+\* Boxed: a derived role never rotates (its epochs move with M); a boxed one
+\* rotates random (NoRecon: write derived too). Else (the re-box design):
+\* derived where n holds a current covering epoch of M, the record grant
+\* stands, and, of write, no holder is outside M. Random: sealed to M at a
+\* current covering epoch, symmetric if n holds it, else to its KEM key; not
+\* sealed to M once the record grant is below r. Empty: n cannot make the
+\* rotation.
 Opts(n, r, out, rs, bx) ==
+  IF Boxed /\ ~bx THEN {} ELSE
   {[k |-> "salt", m |-> m.id] : m \in {mm \in CurM(n) :
        mm.id \in MHeld(n) /\ MCovers(mm, n) /\ rs /\ (r = "w" => out = {} \/ NoRecon)
-       /\ (Boxed => ~bx \/ (NoRecon /\ r = "w"))}}
+       /\ (Boxed => NoRecon /\ r = "w")}}
   \cup (IF rs THEN {[k |-> "rand", m |-> m.id] : m \in {mm \in CurM(n) : MCovers(mm, n)}}
         ELSE {[k |-> "rand", m |-> NONE]})
 NOOPT == [k |-> "-", m |-> NONE]

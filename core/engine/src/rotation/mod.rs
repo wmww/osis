@@ -329,7 +329,7 @@ fn rotation_due_now(tx: &mut Tx<'_>, who: &Tid, a: &Tid, mode: Due, kept: &BTree
     let mut out = BTreeSet::new();
     // a derived epoch the record grant no longer stands at (the mint admin's departure from the
     // role, spec/crypto.md §4 Covers): not current, and nothing covers it; the role rotates
-    // random (May derive)
+    // random (spec/permissions.md §3)
     let lapsed = |r: Role| !epochs.role(r).lapsed().is_empty();
     // a derived role is due nothing (spec/crypto.md §4 Derived epochs): every holder holds it
     // through M, so a departure from it makes it boxed or is M's, and its epochs move with M's
@@ -511,15 +511,12 @@ pub(crate) fn cut_into(tx: &mut Tx<'_>, m: &mut Mutation, a: Tid, roles: &BTreeS
     let names = departures::names(tx.core, &a, own);
     let carried = osis_keys::Carried { lowerings: departures::carried(tx.core, &a), lowers: departs == Departs::Lowering };
     let bare = kem::bare(tx, &a, roles);
-    let derive = match cut || seed.is_some() {
-        true => osis_keys::Derive::default(),
-        false => derive_from(tx, &a, roles)?,
-    };
-    // a derived role rotates derived or not at all: one this node derives nothing for (no
-    // established current epoch of M unblocked here) waits for M's epochs, never drawn random
+    // a derived role never rotates (spec/crypto.md §4 Derived epochs): every holder holds it
+    // through M, its epochs move with M's; it rotates random only where it is made boxed in this
+    // transaction (`Tx::random`), by a cut, or at a link key's minting
     let random_ok = cut || seed.is_some() || tx.random.contains(&a);
-    let roles: &BTreeSet<Role> = &roles.iter().copied().filter(|r| random_ok || derive.roles.contains_key(r) || role_boxed(tx.core, &a, *r).is_some()).collect();
-    let rot = osis_keys::rotate_leaving_out(&a, roles, held, &secrets, &boxing.holders, &boxing.left_out, &carried, &bare, &derive, &names, cut, seed, &mut *tx.rng)?;
+    let roles: &BTreeSet<Role> = &roles.iter().copied().filter(|r| random_ok || role_boxed(tx.core, &a, *r).is_some()).collect();
+    let rot = osis_keys::rotate_leaving_out(&a, roles, held, &secrets, &boxing.holders, &boxing.left_out, &carried, &bare, &names, cut, seed, &mut *tx.rng)?;
     put_secrets(m, a, &rot.secrets, false)?;
     flows::unseal(tx, m, a, roles)?;
     put_keysets(m, a, &rot.keys)?;
@@ -549,33 +546,6 @@ pub(crate) fn role_boxed(core: &Core, a: &Tid, r: Role) -> Option<BTreeSet<osis_
     let by: BTreeSet<osis_base::CommitId> = on.iter().flat_map(|on| on.applied().filter(|(_, op)| outside(op)).map(|(c, _)| c.point().commit)).collect();
     let lowered = on.is_some_and(|on| on.applied().any(|(_, op)| lowers(op)));
     (!by.is_empty() || lowered || core.ix.actors.contains_key(a) || !core.record_grant_gives(a, r) && !leaving).then_some(by)
-}
-
-/// The roles of `roles` a rotation of `a` makes derived, each from the mint admin's epoch it
-/// derives from (spec/crypto.md §4 Derived epochs): the role is derived (`role_boxed`) and this
-/// node holds an established current epoch of the mint admin's role not blocked at it. Never in a
-/// transaction marking `a` random (`Tx::random`: a grant making write or admin boxed rotates them
-/// random before its write applies).
-pub(crate) fn derive_from(tx: &mut Tx<'_>, a: &Tid, roles: &BTreeSet<Role>) -> Result<osis_keys::Derive> {
-    let mut out = osis_keys::Derive::default();
-    let Some(m) = tx.core.mint_admin(a) else { return Ok(out) };
-    if tx.random.contains(a) {
-        return Ok(out);
-    }
-    let Some(base) = tx.core.epochs(&m) else { return Ok(out) };
-    let me = tx.core.tid();
-    let blocked = blocked_roles(tx, &me, &m)?;
-    for r in roles.iter().copied() {
-        if blocked.contains(&r) || role_boxed(tx.core, a, r).is_some() || !tx.core.record_grant_gives(a, r) {
-            continue;
-        }
-        let re = base.role(r);
-        let held = re.current().into_iter().filter(|e| re.is_established(e) && !re.is_foreign(e)).filter_map(|e| Some((e, re.secret(&e)?.secret().clone())));
-        if let Some(pick) = held.max_by_key(|(e, _)| (re.order(e), *e)) {
-            out.roles.insert(r, pick);
-        }
-    }
-    Ok(out)
 }
 
 /// Records a rotation this node made (spec/crypto.md §4: its own epochs are established).

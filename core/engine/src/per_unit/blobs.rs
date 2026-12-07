@@ -222,7 +222,7 @@ pub(crate) struct RoleKeyEpochs {
 
 /// A derived write epoch's hops up its record chain, each (thing, salt), and the random epoch
 /// they end at (`Core::write_hops`).
-type Hops = (Vec<(Tid, [u8; 16])>, (Tid, Epoch));
+type Hops = (Vec<Tid>, (Tid, Epoch));
 
 impl crate::engine::Core {
     /// `key_epochs` of `g`'s epochs per role key: a derivation per held secret once per change of
@@ -241,7 +241,7 @@ impl crate::engine::Core {
     }
 
     /// The derivation hops of `t`'s write epoch `ep` up its record chain while it is derived
-    /// (spec/crypto.md §4 Derived epochs), nearest first, each (thing, salt), with the random
+    /// (spec/crypto.md §4 Derived epochs), nearest first, each the thing, with the random
     /// epoch they end at (thing, epoch).
     fn write_hops(&self, t: &Tid, ep: &Epoch) -> Option<Hops> {
         let (mut hops, mut at) = (Vec::new(), (*t, *ep));
@@ -249,8 +249,8 @@ impl crate::engine::Core {
             if hops.len() >= osis_base::format::MAX_CHAIN_DEPTH {
                 return None;
             }
-            hops.push((at.0, d.salt));
-            at = (self.mint_admin(&at.0)?, d.base);
+            hops.push(at.0);
+            at = (self.mint_admin(&at.0)?, d);
         }
         Some((hops, at))
     }
@@ -265,8 +265,8 @@ impl crate::engine::Core {
         }
         let e = self.epochs(&top)?;
         let mut k = osis_crypto::role_key(RoleKey::Write, e.write.reading_secret(&at)?.secret());
-        for (x, salt) in hops.iter().rev() {
-            k = k.derive(x, salt).ok()?;
+        for x in hops.iter().rev() {
+            k = k.derive(x).ok()?;
         }
         Some(k)
     }
@@ -327,15 +327,15 @@ impl Engine {
 
     /// The derivation list of epoch `e` of role `r` of thing `t` a section sealed under it lists
     /// (spec/wire.md §4 Section): per hop up the record chain while the epoch is derived, the mint
-    /// admin and the salt; empty for a random epoch.
-    fn section_chain(&self, t: &Tid, r: Role, e: &Epoch) -> Vec<osis_commit::Hop> {
+    /// admin; empty for a random epoch.
+    fn section_chain(&self, t: &Tid, r: Role, e: &Epoch) -> Vec<Tid> {
         let mut out = Vec::new();
         let (mut t, mut e) = (*t, *e);
         while out.len() < osis_base::format::MAX_CHAIN_DEPTH {
             let Some(d) = self.epochs(&t).and_then(|x| x.role(r).get(&e).and_then(|i| i.derived)) else { break };
             let Some(m) = self.core.mint_admin(&t) else { break };
-            out.push((m, d.salt));
-            (t, e) = (m, d.base);
+            out.push(m);
+            (t, e) = (m, d);
         }
         out
     }
@@ -344,17 +344,17 @@ impl Engine {
     /// the read and sync epochs held of each thing on it (spec/wire.md §4: a reader that lacks
     /// `t`'s record derives through the list): read secrets with their roles secrets, and sync
     /// roles secrets.
-    fn derived_through(&self, t: &Tid, chain: &[osis_commit::Hop]) -> Vec<Secret32> {
+    fn derived_through(&self, t: &Tid, chain: &[Tid]) -> Vec<Secret32> {
         let mut out: Vec<Secret32> = Vec::new();
-        for (i, (m, _)) in chain.iter().enumerate() {
+        for (i, m) in chain.iter().enumerate() {
             let Some(e) = self.epochs(m) else { continue };
             for r in [Role::Read, Role::Sync] {
                 for (_, s) in e.role(r).held() {
                     let mut s = s.secret().clone();
                     // each hop from `chain[i]` down to `t`, the thing below it deriving
-                    for (k, hop) in chain.iter().enumerate().take(i + 1).rev() {
-                        let below = k.checked_sub(1).and_then(|j| chain.get(j)).map_or(*t, |h| h.0);
-                        s = osis_crypto::thing_role_secret(&s, r, &below, &hop.1);
+                    for k in (0..=i).rev() {
+                        let below = k.checked_sub(1).and_then(|j| chain.get(j)).map_or(*t, |h| *h);
+                        s = osis_crypto::thing_role_secret(&s, r, &below);
                     }
                     let roles = osis_crypto::roles_secret(&s);
                     for x in if r == Role::Read { vec![s, roles] } else { vec![roles] } {
@@ -1010,8 +1010,6 @@ impl Engine {
         let Some(h) = self.header(c) else { return Ok(GivingWrap::Plain) };
         let id = *c;
         let mut given = BTreeSet::new();
-        // the salt of a salt rotation the commit makes: only it tells that salt
-        let mut new_salts: BTreeSet<[u8; 16]> = BTreeSet::new();
         // each of `a`'s parts, held
         let mut reads = Vec::new();
         for ak in ["secrets.0", "keys.0"] {
@@ -1024,7 +1022,6 @@ impl Engine {
         for (ak, f) in reads {
             let epochs: Vec<std::result::Result<Epoch, osis_keys::Error>> = if ak == "keys.0" {
                 let ks = crate::apply::keys::keys_write(&f).keysets.remove(&role);
-                new_salts.extend(ks.as_ref().and_then(|ks| ks.salt));
                 ks.map(|ks| osis_keys::aspects::from_schema(&ks.epoch)).into_iter().collect()
             } else {
                 crate::apply::keys::secrets_write(&f).boxes.keys().filter(|k| k.role == role).map(|k| osis_keys::aspects::from_schema(&k.epoch)).collect()
@@ -1046,10 +1043,8 @@ impl Engine {
             return Ok(GivingWrap::Lacking);
         }
         // role parts go under the sync roles secret (spec/crypto.md §4 Roles secrets); any other
-        // part needs the read secret. Never an epoch of a salt its salt rotation makes: that
-        // rotation's epochs at earlier epochs of the mint admin are what it supersedes, but
-        // derive from a salt only the commit tells (spec/crypto.md §4 Derived epochs)
-        let held = |s: &Epoch| (if role == Role::Sync { re.checked_roles(s).is_some() } else { re.secret(s).is_some() }) && !re.get(s).and_then(|i| i.derived).is_some_and(|d| new_salts.contains(&d.salt));
+        // part needs the read secret
+        let held = |s: &Epoch| if role == Role::Sync { re.checked_roles(s).is_some() } else { re.secret(s).is_some() };
         // epochs superseding nothing (a thing's first, derived from the mint admin's or not) take
         // the plain rule
         if re.superseded_by(&given).is_some_and(|x| x.is_empty()) {
@@ -1199,8 +1194,8 @@ mod tests {
         let of_o = e.core.epochs(&o).unwrap();
         let of_t = e.core.epochs(&t).unwrap();
         let (eo, et) = (of_o.read.newest().unwrap(), of_t.read.newest().unwrap());
-        assert_eq!(of_t.read.get(&et).and_then(|i| i.derived).map(|d| d.base), Some(eo));
-        assert_eq!(e.section_chain(&t, Role::Read, &et), vec![(o, osis_crypto::ZERO_SALT)]);
+        assert_eq!(of_t.read.get(&et).and_then(|i| i.derived), Some(eo));
+        assert_eq!(e.section_chain(&t, Role::Read, &et), vec![o]);
         assert!(e.section_chain(&o, Role::Read, &eo).is_empty());
     }
 

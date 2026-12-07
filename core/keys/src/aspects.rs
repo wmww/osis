@@ -1,7 +1,7 @@
 //! `keys.0` and `secrets.0` contents and the writes rotations, grants and re-seals make to them
 //! (spec/crypto.md §3, §4; types: osis-schema `core_types`).
 
-use crate::epoch::{ActorEpochs, Listed, SUITE, Salt};
+use crate::epoch::{ActorEpochs, Listed, SUITE};
 use crate::names::Names;
 use crate::Error;
 use osis_base::{CommitId, Role};
@@ -42,16 +42,13 @@ pub fn keyset(r: Role, epoch: &Epoch, secret: &RoleSecret, supersedes: &BTreeSet
         lowerings: BTreeSet::new(),
         lowers: false,
         key,
-        salt: None,
-        offset: None,
-        salts: BTreeSet::new(),
         frozen: None,
     }
 }
 
 /// The frozen keyset of derived epoch `epoch` of role `r` (spec/crypto.md §4 Derived epochs,
-/// Freezing; spec/wire.md §7): `base` its epoch of the mint admin; no KEM key, write key, salt
-/// or list, the digest of no names.
+/// Freezing; spec/wire.md §7): `base` its epoch of the mint admin; no KEM key, write key or
+/// list, the digest of no names.
 pub fn frozen_keyset(epoch: &Epoch, base: &Epoch) -> Keyset {
     Keyset {
         epoch: to_schema(epoch),
@@ -63,28 +60,19 @@ pub fn frozen_keyset(epoch: &Epoch, base: &Epoch) -> Keyset {
         lowerings: BTreeSet::new(),
         lowers: false,
         key: None,
-        salt: None,
-        offset: None,
-        salts: BTreeSet::new(),
         frozen: Some(to_schema(base)),
     }
 }
 
-/// What the rotation writing keyset `ks` lists (spec/crypto.md §4 Lists), its own salt where it
-/// is a salt rotation, and its epoch of the mint admin where it is frozen. A salt without an
-/// offset, or an offset without a salt, is bad input (spec/wire.md §7), as is a frozen keyset
-/// carrying a salt, a list, a KEM key or a write key.
+/// What the rotation writing keyset `ks` lists (spec/crypto.md §4 Lists), and its epoch of the
+/// mint admin where it is frozen. A frozen keyset carrying a list, a KEM key or a write key is
+/// bad input (spec/wire.md §7).
 fn listed_of(ks: &Keyset) -> Result<Listed, Error> {
-    let salt = match (ks.salt, ks.offset) {
-        (Some(salt), Some(offset)) => Some(Salt { salt, offset }),
-        (None, None) => None,
-        _ => return Err(Error::Mismatch("a keyset's salt and offset come together")),
-    };
     let frozen = ks.frozen.as_ref().map(from_schema).transpose()?;
-    if frozen.is_some() && (salt.is_some() || !ks.supersedes.is_empty() || !ks.salts.is_empty() || !ks.left_out.is_empty() || ks.kem_key.is_some() || ks.key.is_some()) {
-        return Err(Error::Mismatch("a frozen keyset carries no salt, list, KEM key or write key"));
+    if frozen.is_some() && (!ks.supersedes.is_empty() || !ks.left_out.is_empty() || ks.kem_key.is_some() || ks.key.is_some()) {
+        return Err(Error::Mismatch("a frozen keyset carries no list, KEM key or write key"));
     }
-    Ok(Listed { epochs: ks.supersedes.iter().map(from_schema).collect::<Result<_, _>>()?, salts: ks.salts.clone(), salt, frozen })
+    Ok(Listed { epochs: ks.supersedes.iter().map(from_schema).collect::<Result<_, _>>()?, frozen })
 }
 
 /// A write to `secrets.0`: boxes put, boxes removed, history boxes put (spec/crypto.md §4).

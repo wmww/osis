@@ -148,14 +148,8 @@ type keyset = struct {
     lowerings 6: set<blob>,
     /// Whether this keyset's own commit is such a lowering.
     lowers 7: bool,
-    /// A random write keyset's write key (spec/sync-store.md §2); absent in every other keyset.
+    /// A write keyset's write key (spec/sync-store.md §2); absent in every other keyset.
     key 12: option<signing_key>,
-    /// Where the change chose a secret derived from the mint admin's: its 16 random bytes, and
-    /// how far its epoch number is above the mint admin's (spec/crypto.md §4 Derived epochs).
-    salt 9: option<blob>,
-    offset 10: option<int>,
-    /// The salts of the derived epochs this change replaces.
-    salts 11: set<blob>,
     /// A frozen keyset's epoch of the mint admin: the derived epoch it keeps once the role is
     /// held outside the mint admin (spec/crypto.md §4 Derived epochs, Freezing).
     frozen 14: option<epoch>,

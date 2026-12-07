@@ -7,7 +7,6 @@ use curve25519_dalek::Scalar;
 use curve25519_dalek::constants::ED25519_BASEPOINT_TABLE;
 use ed25519_dalek::Sha512;
 use ed25519_dalek::hazmat::{ExpandedSecretKey, raw_sign};
-use osis_base::format::TID_LEN;
 use osis_base::{Tid, Value};
 use std::fmt;
 use zeroize::Zeroizing;
@@ -94,17 +93,17 @@ impl SigningSecret {
         SigningSecret { esk, vk }
     }
 
-    /// The key of a derived epoch of thing `tid` under `salt` (spec/crypto.md §4 Derived epochs,
-    /// Write key): scalar a + t mod ℓ, public key A + t·B (`VerifyingKey::derive`),
-    /// nonce prefix `kdf("key nonce", p, tid || salt)`, p this key's prefix.
+    /// The key of a derived epoch of thing `tid` (spec/crypto.md §4 Derived epochs, Write key):
+    /// scalar a + t mod ℓ, public key A + t·B (`VerifyingKey::derive`), nonce prefix
+    /// `kdf("key nonce", p, tid)`, p this key's prefix.
     ///
     /// Invariant: parent and child never sign with one nonce. RFC 8032's nonce is
     /// H(prefix || message); were the prefix shared, one message signed by both would give one R
     /// under two scalars a and a + t with t public, and the two signatures would give a away. Each
     /// derived key's prefix is its own kdf output, so its nonces are unrelated to its parent's.
-    pub fn derive(&self, tid: &Tid, salt: &[u8; 16]) -> Result<SigningSecret, Error> {
-        let t = tweak(self.vk.as_bytes(), tid, salt);
-        let esk = ExpandedSecretKey { scalar: self.esk.scalar + t, hash_prefix: *kdf::kdf(kdf::KEY_NONCE, &self.esk.hash_prefix, &tid_salt(tid, salt)).expose() };
+    pub fn derive(&self, tid: &Tid) -> Result<SigningSecret, Error> {
+        let t = tweak(self.vk.as_bytes(), tid);
+        let esk = ExpandedSecretKey { scalar: self.esk.scalar + t, hash_prefix: *kdf::kdf(kdf::KEY_NONCE, &self.esk.hash_prefix, tid.as_bytes()).expose() };
         let vk = ed25519_dalek::VerifyingKey::from(&esk);
         if vk.is_weak() {
             return Err(Error::BadKey);
@@ -122,18 +121,10 @@ impl SigningSecret {
     }
 }
 
-/// `tid || salt`, a derived epoch's kdf input (spec/crypto.md §4 Derived epochs).
-pub(crate) fn tid_salt(tid: &Tid, salt: &[u8; 16]) -> Vec<u8> {
-    let mut x = Vec::with_capacity(TID_LEN + 16);
-    x.extend_from_slice(tid.as_bytes());
-    x.extend_from_slice(salt);
-    x
-}
-
-/// The tweak t = `kdf("key tweak", A, tid || salt)` read as 64 XOF bytes, little-endian, mod ℓ.
-fn tweak(a: &[u8; 32], tid: &Tid, salt: &[u8; 16]) -> Scalar {
+/// The tweak t = `kdf("key tweak", A, tid)` read as 64 XOF bytes, little-endian, mod ℓ.
+fn tweak(a: &[u8; 32], tid: &Tid) -> Scalar {
     let mut wide = Zeroizing::new([0u8; 64]);
-    kdf::kdf_xof(kdf::KEY_TWEAK, a, &tid_salt(tid, salt), &mut wide[..]);
+    kdf::kdf_xof(kdf::KEY_TWEAK, a, tid.as_bytes(), &mut wide[..]);
     Scalar::from_bytes_mod_order_wide(&wide)
 }
 
@@ -169,8 +160,8 @@ impl VerifyingKey {
     }
     /// The public key of `SigningSecret::derive` of this key's secret: A + t·B. Whoever holds
     /// this key computes it (spec/crypto.md §4 Derived epochs).
-    pub fn derive(&self, tid: &Tid, salt: &[u8; 16]) -> Result<VerifyingKey, Error> {
-        let p = self.0.to_edwards() + &tweak(self.as_bytes(), tid, salt) * ED25519_BASEPOINT_TABLE;
+    pub fn derive(&self, tid: &Tid) -> Result<VerifyingKey, Error> {
+        let p = self.0.to_edwards() + &tweak(self.as_bytes(), tid) * ED25519_BASEPOINT_TABLE;
         let k = ed25519_dalek::VerifyingKey::from(p);
         if k.is_weak() {
             return Err(Error::BadKey);
@@ -339,30 +330,29 @@ mod tests {
 
     // spec/crypto.md §4 Derived epochs (Write key): the derived key verifies under the
     // public derivation computed from the parent's public key alone, composes per hop, and is
-    // distinct per tid and salt.
+    // distinct per tid.
     #[test]
     fn derived_keys() {
         let parent = SigningSecret::from_seed(&Secret32::from_bytes([5; 32]));
         let (t1, t2) = (Tid::from_bytes([1; 15]), Tid::from_bytes([2; 15]));
-        let (s1, s2) = ([3u8; 16], [4u8; 16]);
-        let child = parent.derive(&t1, &s1).unwrap();
-        assert_eq!(child.verifying_key(), parent.verifying_key().derive(&t1, &s1).unwrap());
+        let child = parent.derive(&t1).unwrap();
+        assert_eq!(child.verifying_key(), parent.verifying_key().derive(&t1).unwrap());
         let d = [7u8; 32];
         let sig = child.sign(Domain::Stamp, &d);
         child.verifying_key().verify(Domain::Stamp, &d, &sig).unwrap();
         assert!(parent.verifying_key().verify(Domain::Stamp, &d, &sig).is_err());
-        let keys = [child.verifying_key(), parent.derive(&t2, &s1).unwrap().verifying_key(), parent.derive(&t1, &s2).unwrap().verifying_key(), parent.verifying_key()];
-        assert_eq!(keys.iter().collect::<std::collections::BTreeSet<_>>().len(), 4);
+        let keys = [child.verifying_key(), parent.derive(&t2).unwrap().verifying_key(), parent.verifying_key()];
+        assert_eq!(keys.iter().collect::<std::collections::BTreeSet<_>>().len(), 3);
         // a second hop: the grandchild's public key from the child's public key
-        let grand = child.derive(&t2, &s2).unwrap();
-        assert_eq!(grand.verifying_key(), parent.verifying_key().derive(&t1, &s1).unwrap().derive(&t2, &s2).unwrap());
+        let grand = child.derive(&t2).unwrap();
+        assert_eq!(grand.verifying_key(), parent.verifying_key().derive(&t1).unwrap().derive(&t2).unwrap());
         grand.verifying_key().verify(Domain::Commit, &d, &grand.sign(Domain::Commit, &d)).unwrap();
-        // the tweak follows the spec's formula: (a + t)·B with t from kdf("key tweak", A, tid || salt)
+        // the tweak follows the spec's formula: (a + t)·B with t from kdf("key tweak", A, tid)
         let mut wide = [0u8; 64];
-        kdf::kdf_xof("key tweak", parent.verifying_key().as_bytes(), &[[1u8; 15].as_slice(), &[3u8; 16]].concat(), &mut wide);
+        kdf::kdf_xof("key tweak", parent.verifying_key().as_bytes(), &[1u8; 15], &mut wide);
         let t = Scalar::from_bytes_mod_order_wide(&wide);
         assert_eq!(child.esk.scalar, parent.esk.scalar + t);
-        assert_eq!(child.esk.hash_prefix, *kdf::kdf("key nonce", &parent.esk.hash_prefix, &[[1u8; 15].as_slice(), &[3u8; 16]].concat()).expose());
+        assert_eq!(child.esk.hash_prefix, *kdf::kdf("key nonce", &parent.esk.hash_prefix, &[1u8; 15]).expose());
     }
 
     // spec/crypto.md §4 Derived epochs: a parent and its derived key never share a nonce. The same
@@ -371,9 +361,9 @@ mod tests {
     #[test]
     fn derived_keys_never_share_a_nonce() {
         let parent = SigningSecret::from_seed(&Secret32::from_bytes([9; 32]));
-        let t = Tid::from_bytes([1; 15]);
-        let kids = [parent.derive(&t, &[1; 16]).unwrap(), parent.derive(&t, &[2; 16]).unwrap()];
-        let grand = kids[0].derive(&t, &[1; 16]).unwrap();
+        let (t, u) = (Tid::from_bytes([1; 15]), Tid::from_bytes([2; 15]));
+        let kids = [parent.derive(&t).unwrap(), parent.derive(&u).unwrap()];
+        let grand = kids[0].derive(&t).unwrap();
         for i in 0u8..32 {
             let d = [i; 32];
             let rs: std::collections::BTreeSet<[u8; 32]> = [&parent, &kids[0], &kids[1], &grand].iter().map(|k| k.sign(Domain::Stamp, &d).0[..32].try_into().unwrap()).collect();
@@ -382,7 +372,7 @@ mod tests {
         // what an own prefix prevents: the child signing with the parent's prefix reuses its R, and
         // S1 - S2 = k1·a - k2·(a + t) gives a = (S1 - S2 + k2·t) / (k1 - k2)
         let m = Domain::Stamp.message(&[0; 32]);
-        let tw = tweak(parent.vk.as_bytes(), &t, &[1; 16]);
+        let tw = tweak(parent.vk.as_bytes(), &t);
         let shared = ExpandedSecretKey { scalar: parent.esk.scalar + tw, hash_prefix: parent.esk.hash_prefix };
         let shared_vk = ed25519_dalek::VerifyingKey::from(&shared);
         let (g1, g2) = (raw_sign::<Sha512>(&parent.esk, &m, &parent.vk).to_bytes(), raw_sign::<Sha512>(&shared, &m, &shared_vk).to_bytes());

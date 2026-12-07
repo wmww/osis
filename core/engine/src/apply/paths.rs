@@ -25,7 +25,7 @@ pub(crate) fn open(core: &Core, h: &Header, key: Option<&[u8; 32]>, i: usize, t:
     }
     // the roles secrets held (spec/crypto.md §5: a reader tries every one), read from the held
     // secrets alone, never the established view: a load decides paths before the walk is given
-    // what it loaded. Of each thing up the chain, and of `t` derived under the zero salt from the
+    // what it loaded. Of each thing up the chain, and of `t` derived from the
     // first one whose secrets are held (a thing nothing rotated has no secrets of its own,
     // spec/crypto.md §4 Derived epochs)
     let try_all = |e: &osis_keys::ActorEpochs| {

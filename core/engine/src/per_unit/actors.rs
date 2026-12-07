@@ -44,23 +44,21 @@ pub(crate) fn head_of(tx: &mut Tx<'_>, t: &Tid) -> Result<Head> {
         }
     }
     if crate::rotation::role_boxed(tx.core, t, Role::Write).is_none() {
-        write.extend(derived_write_keys(tx, t, &e)?);
+        write.extend(derived_write_keys(tx, t)?);
     }
     Ok(Head::new(*t, sync, write))
 }
 
 /// The write keys of `t`'s derived write role (spec/crypto.md §4 Derived epochs, Write key; a
 /// derived role follows its mint admin M's epochs at every node, spec/sync-store.md §3 Head): per
-/// current write keyset of M held here and per live salt of `t`'s write role, M's write key moved
-/// by the salt's tweak. Read off keysets alone, so a node holding no secret of M (a store keeping
+/// current write keyset of M held here, M's write key moved by `t`'s tweak. Read off keysets alone, so a node holding no secret of M (a store keeping
 /// `t` unread) gives the keys a node through M derives.
-fn derived_write_keys(tx: &mut Tx<'_>, t: &Tid, e: &osis_keys::ActorEpochs) -> Result<Vec<osis_crypto::VerifyingKey>> {
+fn derived_write_keys(tx: &mut Tx<'_>, t: &Tid) -> Result<Vec<osis_crypto::VerifyingKey>> {
     let Some(m) = tx.core.mint_admin(t) else { return Ok(Vec::new()) };
     let held = crate::rotation::members::keysets_of(tx, &m, Role::Write, None)?;
     let current = held.valid.keys().filter(|q| !held.valid.values().any(|l| l.contains(q)));
     let keys: Vec<osis_crypto::VerifyingKey> = current.filter_map(|q| osis_crypto::VerifyingKey::from_bytes(&tx.core.keyset(&m, Role::Write, q)?.key?).ok()).collect();
-    let salts = e.write.live_salts();
-    Ok(keys.iter().flat_map(|k| salts.iter().filter_map(move |s| k.derive(t, s).ok())).collect())
+    Ok(keys.iter().filter_map(|k| k.derive(t).ok()).collect())
 }
 
 impl Core {

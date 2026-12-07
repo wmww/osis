@@ -120,8 +120,8 @@ impl Core {
         let boxed: BTreeMap<Role, BTreeSet<CommitId>> = ROLES.into_iter().filter_map(|r| Some((r, crate::rotation::role_boxed(self, tid, r)?))).collect();
         e.settle_boxed(|r| boxed.contains_key(&r), |r, c| boxed.get(&r).is_some_and(|by| by.contains(c)));
         e.establish(&self.names_held(tid));
-        // with no epoch of the mint admin held, frozen epochs are superseded by salt alike
-        e.settle_derived(base.unwrap_or(&ActorEpochs::default()));
+        // with no epoch of the mint admin held, frozen epochs are superseded alike
+        e.settle_derived();
         crate::rotation::floors::set(self, tid, &mut e);
         crate::rotation::members::set_foreign(self, tid, &mut e);
         Some(e)
@@ -301,7 +301,7 @@ impl Core {
                 *epochs.role_mut(r) = kept;
             }
         }
-        // a salt rotation's history box is at a derived epoch: opened, in a scratch view, by the
+        // a frozen epoch's history box is at a derived epoch: opened, in a scratch view, by the
         // derived secret (spec/crypto.md §4 Derived epochs); the record keeps what it says (names,
         // listed epochs, floor), never the derived secret, which the view derives. A pending
         // commit's entries count for nothing here (spec/crypto.md §4 Reading-only secrets), and
@@ -326,7 +326,7 @@ impl Core {
         }
         let full = epochs.take_full();
         epochs.set_chainless(Default::default());
-        // a record already kept (its rotations noted) keeps what a salt rotation's history box
+        // a record already kept (its rotations noted) keeps what a frozen epoch's history box
         // says though no secret of it is held here: a holder through the mint admin derives them all
         let keep = epochs.holds_any() || before.is_some();
         ((keep && Some(&epochs) != before.as_ref()).then_some(epochs), untaken, full)
@@ -374,7 +374,7 @@ impl Core {
         // learned: the held epochs changed over the whole read (a step may undo an earlier one's
         // reading, so per-step changes do not say)
         let before = self.ix.secrets.get(actor).cloned();
-        // the epochs a held secret opens, derived ones included (a salt rotation's history box is
+        // the epochs a held secret opens, derived ones included (a frozen epoch's history box is
         // at a derived epoch, opened by the derived secret: its mint admin's epochs, learned
         // later, reach it here); each key added is read whole as a touched one
         let base = self.base_epochs(actor);
@@ -623,9 +623,8 @@ pub(crate) fn encode_epochs(a: &ActorEpochs) -> Vec<u8> {
 
 /// A rotation commit of an epoch and what its keyset lists, as `encode_epochs` keeps it.
 fn encode_listed(c: &CommitId, l: &osis_keys::Listed) -> Value {
-    let salt = l.salt.map(|s| vec![Value::Bytes(s.salt.to_vec()), Value::Int(i64::try_from(s.offset).unwrap_or(i64::MAX))]).unwrap_or_default();
     let frozen = l.frozen.iter().map(Epoch::to_wire).collect();
-    Value::List(vec![Value::Bytes(c.0.to_vec()), Value::List(l.epochs.iter().map(Epoch::to_wire).collect()), Value::List(l.salts.iter().map(|s| Value::Bytes(s.to_vec())).collect()), Value::List(salt), Value::List(frozen)])
+    Value::List(vec![Value::Bytes(c.0.to_vec()), Value::List(l.epochs.iter().map(Epoch::to_wire).collect()), Value::List(frozen)])
 }
 
 /// Most actors this node holds through reading-only secrets alone (local policy: pending
@@ -704,23 +703,10 @@ pub(crate) fn decode_epochs(b: &[u8]) -> Result<ActorEpochs> {
             let info = a.role_mut(*r).observe(e);
             for x in rotations {
                 let Value::List(x) = x else { return Err(bad()) };
-                let [Value::Bytes(c), Value::List(list), Value::List(salts), salt, Value::List(frozen)] = x.as_slice() else { return Err(bad()) };
+                let [Value::Bytes(c), Value::List(list), Value::List(frozen)] = x.as_slice() else { return Err(bad()) };
                 let c = commit(c)?;
-                let salt16 = |v: &Value| match v {
-                    Value::Bytes(b) => <[u8; 16]>::try_from(b.as_slice()).map_err(|_| bad()),
-                    _ => Err(bad()),
-                };
                 let listed = osis_keys::Listed {
                     epochs: list.iter().map(|s| Epoch::from_wire(s).map_err(|_| bad())).collect::<Result<_>>()?,
-                    salts: salts.iter().map(salt16).collect::<Result<_>>()?,
-                    salt: match salt {
-                        Value::List(v) if v.is_empty() => None,
-                        Value::List(v) => match v.as_slice() {
-                            [s, Value::Int(o)] => Some(osis_keys::Salt { salt: salt16(s)?, offset: u64::try_from(*o).map_err(|_| bad())? }),
-                            _ => return Err(bad()),
-                        },
-                        _ => return Err(bad()),
-                    },
                     frozen: match frozen.as_slice() {
                         [] => None,
                         [e] => Some(Epoch::from_wire(e).map_err(|_| bad())?),

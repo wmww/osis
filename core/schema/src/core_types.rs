@@ -159,11 +159,10 @@ codec_struct! {
     /// A keyset: epoch, KEM key, suite ID of the epoch, the epochs its rotation
     /// supersedes, names digest, the keysets of each holder its rotation left out at, and
     /// the lowerings it carries: other commits', and whether its own commit is one, a write
-    /// keyset's write key (`key`), a derived rotation's salt and offset, the salts of the derived
-    /// epochs it lists, and a frozen keyset's epoch of the mint admin (spec/crypto.md §3, §4;
+    /// keyset's write key (`key`), and a frozen keyset's epoch of the mint admin (spec/crypto.md §3, §4;
     /// spec/wire.md §7; spec/sync-store.md §3).
     #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct Keyset { 0 epoch: Epoch, 1 kem_key: Option<KemKey>, 2 suite: u64, 3 supersedes: BTreeSet<Epoch>, 4 names: [u8; 32], 5 left_out: BTreeMap<Weak, BTreeMap<Epoch, BTreeSet<CommitId>>>, 6 lowerings: BTreeSet<CommitId>, 7 lowers: bool, 9 salt: Option<[u8; 16]>, 10 offset: Option<u64>, 11 salts: BTreeSet<[u8; 16]>, 12 key: Option<SigningKey>, 14 frozen: Option<Epoch> }
+    pub struct Keyset { 0 epoch: Epoch, 1 kem_key: Option<KemKey>, 2 suite: u64, 3 supersedes: BTreeSet<Epoch>, 4 names: [u8; 32], 5 left_out: BTreeMap<Weak, BTreeMap<Epoch, BTreeSet<CommitId>>>, 6 lowerings: BTreeSet<CommitId>, 7 lowers: bool, 12 key: Option<SigningKey>, 14 frozen: Option<Epoch> }
 }
 codec_struct! {
     /// A sync epoch and one of its public step keys (spec/sync-store.md §3 Step key).

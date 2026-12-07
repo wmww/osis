@@ -17,13 +17,10 @@ pub fn link_key_role_secret(seed: &Secret32, role: Role) -> Secret32 {
     kdf(kdf::role_purpose(role), seed.expose(), b"")
 }
 
-/// The zero salt: a derived epoch no rotation chose (spec/crypto.md §4 Derived epochs).
-pub const ZERO_SALT: [u8; 16] = [0; 16];
-
-/// A derived epoch's role secret `kdf("thing <role>", mint admin's secret, tid || salt)`
+/// A derived epoch's role secret `kdf("thing <role>", mint admin's secret, tid)`
 /// (spec/crypto.md §4 Derived epochs).
-pub fn thing_role_secret(base_secret: &Secret32, role: Role, tid: &Tid, salt: &[u8; 16]) -> Secret32 {
-    kdf(kdf::thing_purpose(role), base_secret.expose(), &crate::sign::tid_salt(tid, salt))
+pub fn thing_role_secret(base_secret: &Secret32, role: Role, tid: &Tid) -> Secret32 {
+    kdf(kdf::thing_purpose(role), base_secret.expose(), tid.as_bytes())
 }
 
 /// A role's KEM key pair of one epoch, `kdf("kem", role secret)`.
@@ -138,11 +135,9 @@ mod tests {
         let sync = link_key_role_secret(&seed, Role::Sync);
         assert!(r.iter().all(|x| *x != sync));
         let (t1, t2) = (Tid::from_bytes([1; 15]), Tid::from_bytes([2; 15]));
-        let z = ZERO_SALT;
-        assert_ne!(thing_role_secret(&r[0], Role::Read, &t1, &z), thing_role_secret(&r[0], Role::Read, &t2, &z));
-        assert_ne!(thing_role_secret(&r[0], Role::Read, &t1, &z), thing_role_secret(&r[0], Role::Write, &t1, &z));
-        assert_ne!(thing_role_secret(&r[0], Role::Read, &t1, &z), thing_role_secret(&r[0], Role::Read, &t1, &[1; 16]));
-        assert_eq!(*thing_role_secret(&r[0], Role::Read, &t1, &z).expose(), *kdf("thing read", r[0].expose(), &[[1u8; 15].as_slice(), &z].concat()).expose());
+        assert_ne!(thing_role_secret(&r[0], Role::Read, &t1), thing_role_secret(&r[0], Role::Read, &t2));
+        assert_ne!(thing_role_secret(&r[0], Role::Read, &t1), thing_role_secret(&r[0], Role::Write, &t1));
+        assert_eq!(*thing_role_secret(&r[0], Role::Read, &t1).expose(), *kdf("thing read", r[0].expose(), &[1u8; 15]).expose());
         assert_ne!(role_kem(&r[0]).public(), role_kem(&r[1]).public());
         assert_ne!(creation_nonce(&seed), *dedup_secret(&creation_nonce(&seed)).expose());
     }

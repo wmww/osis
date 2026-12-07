@@ -329,8 +329,8 @@ pub(crate) fn reopen_from(tx: &mut Tx<'_>, learned: Tid) -> Result<()> {
         // the pending commits with a box `m`'s secrets open, `m`'s own history boxes among them
         work.extend(crate::apply::keys::reread_pending(tx, &m)?);
         // the things minted with admin `m` (or below) whose derived epochs moved with `m`'s: they
-        // open the symmetric boxes sealed at them (spec/crypto.md §4 Seal) and their salt
-        // rotations' history boxes (spec/crypto.md §4 Derived epochs)
+        // open the symmetric boxes sealed at them (spec/crypto.md §4 Seal) and their frozen
+        // epochs' history boxes (spec/crypto.md §4 Derived epochs)
         work.extend(derived_below(tx.core, &m));
     }
     Ok(())

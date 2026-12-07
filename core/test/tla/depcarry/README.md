@@ -17,7 +17,7 @@ Rules, each a constant (TRUE in the design; FALSE is the control):
 
 The two role states (notes/epoch-derivation.md): `Boxed` (D's read and sync are held outside M, by x and R, from genesis, so boxed: at every node, m included, a derived epoch counts only as frozen, named by a box of D, current until a rotation of D supersedes it, never moved by M; m's rotations of D random; no re-box), with controls `Mixed` (m still follows M's epochs for D: a node through M treating a boxed role as derived) and `StaleByKeys` FALSE (a frozen epoch outside M is not stale by M's keyset); `StepOwn` (TRUE in the re-box instances too: every sync epoch's step secret from D's own secrets, so x's grant carries a real claim). `Boxed` FALSE is the re-box design (the instances above `E_f1`). `HeadByKeys` (C_pubkey's question): a node holding no epoch of M moves D's head by M's keysets. Further acts: `xwrite` (x, a writer outside M, writes content), `xgrant` (x grants h by may-grant; h is told the locator only, so it opens D by its claim). A random rotation of D carries the keyset of M its box to M names.
 
-m rotates D (derived, a fresh salt) while any current epoch of D does not cover a departure it knows, and re-boxes the direct holders lacking a box at a current epoch.
+m rotates D (in the re-box design derived, a fresh salt; D boxed, random) while any current epoch of D does not cover a departure it knows, and re-boxes the direct holders lacking a box at a current epoch.
 
 Ended opens: a credential the judge holds as superseded is served up to the position of the superseding entry (a rotation of D listing its lineage, M's rotation, or a box of D naming M's newer epoch), never past it.
 

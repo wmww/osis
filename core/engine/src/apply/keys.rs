@@ -589,9 +589,9 @@ pub(crate) fn keys_write(delta: &Fragment) -> KeysWrite {
 
 /// A `keys.0` delta writing a keyset that records a holder left out at a keyset with no
 /// cause (spec/wire.md §7 Left out: nonempty), a random keyset whose public keys are not exactly
-/// its role's (spec/wire.md §7 Public keys: `key` on write, a valid Ed25519 key), a salt without an offset or the other way round, a derived keyset
-/// with a KEM key or a public key (spec/wire.md §7 Derived rotation), or a frozen keyset of write
-/// or admin or carrying a salt, list, KEM key or write key (spec/wire.md §7 Frozen keyset) is bad
+/// its role's (spec/wire.md §7 Public keys: `key` on write, a valid Ed25519 key), or a frozen
+/// keyset of write or admin or carrying a list, KEM key or write key (spec/wire.md §7 Frozen
+/// keyset) is bad
 /// input (spec/commits.md §4): judged from the delta alone.
 pub(crate) fn check_keysets(h: &Header, (ai, d): &(usize, Decoded)) -> Result<()> {
     if !h.aspects.get(*ai).is_some_and(|a| a.ak.as_str() == "keys.0") {
@@ -601,14 +601,11 @@ pub(crate) fn check_keysets(h: &Header, (ai, d): &(usize, Decoded)) -> Result<()
     if w.keysets.values().any(|ks| ks.left_out.values().any(|xs| xs.values().any(std::collections::BTreeSet::is_empty))) {
         return Err(crate::error::Error::BadInput("a keyset recording a keyset left out with no cause"));
     }
-    if w.keysets.values().any(|ks| ks.salt.is_some() != ks.offset.is_some() || ks.salt.is_some() && ks.kem_key.is_some()) {
-        return Err(crate::error::Error::BadInput("a derived keyset's salt, offset or KEM key"));
+    if w.keysets.iter().any(|(r, ks)| ks.frozen.is_some() && (*r > Role::Read || ks.kem_key.is_some() || !ks.supersedes.is_empty() || !ks.left_out.is_empty())) {
+        return Err(crate::error::Error::BadInput("a frozen keyset of write or admin, or with a list or KEM key"));
     }
-    if w.keysets.iter().any(|(r, ks)| ks.frozen.is_some() && (*r > Role::Read || ks.salt.is_some() || ks.kem_key.is_some() || !ks.supersedes.is_empty() || !ks.salts.is_empty() || !ks.left_out.is_empty())) {
-        return Err(crate::error::Error::BadInput("a frozen keyset of write or admin, or with a salt, list or KEM key"));
-    }
-    // a derived or frozen keyset carries no public key; a random one exactly its role's
-    let keyed = |r: &Role, ks: &ct::Keyset| ks.salt.is_none() && ks.frozen.is_none() && *r == Role::Write;
+    // a frozen keyset carries no public key; any other exactly its role's
+    let keyed = |r: &Role, ks: &ct::Keyset| ks.frozen.is_none() && *r == Role::Write;
     if w.keysets.iter().any(|(r, ks)| ks.key.as_ref().and_then(signing_key_bytes).is_some() != keyed(r, ks) || ks.key.is_some() != keyed(r, ks)) {
         return Err(crate::error::Error::BadInput("a keyset's public keys not its role's"));
     }
@@ -889,17 +886,16 @@ pub(crate) fn revalidated(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()
     })
 }
 
-/// `edit_epochs` with a rotation's keyset: one bringing a salt rotation or a frozen keyset reads
-/// `actor`'s `secrets.0` again, since its derived epoch's history box opens by the derived secret
-/// only once the salt is known, and the record keeps what a derived epoch's opens only where a
-/// rotation of it is held (`Core::ingest_keyed`), and what it opens in turn.
+/// `edit_epochs` with a rotation's keyset: one bringing a frozen keyset reads `actor`'s
+/// `secrets.0` again, since the record keeps what a derived epoch's history box opens only where
+/// a rotation of it is held (`Core::ingest_keyed`), and what it opens in turn.
 fn edit_rotations(tx: &mut Tx<'_>, actor: Tid, f: impl FnOnce(&mut osis_keys::ActorEpochs)) -> Result<()> {
-    let salts = |tx: &Tx<'_>| -> usize {
-        tx.core.ix.secrets.get(&actor).map_or(0, |e| ROLES.iter().map(|r| e.role(*r).epochs().map(|(_, i)| i.rotations.values().filter(|l| l.salt.is_some() || l.frozen.is_some()).count()).sum::<usize>()).sum())
+    let frozen = |tx: &Tx<'_>| -> usize {
+        tx.core.ix.secrets.get(&actor).map_or(0, |e| ROLES.iter().map(|r| e.role(*r).epochs().map(|(_, i)| i.rotations.values().filter(|l| l.frozen.is_some()).count()).sum::<usize>()).sum())
     };
-    let before = salts(tx);
+    let before = frozen(tx);
     edit_epochs(tx, actor, f);
-    if salts(tx) > before && crate::apply::ingest_secrets_keys(tx, &actor, &[], &[])? {
+    if frozen(tx) > before && crate::apply::ingest_secrets_keys(tx, &actor, &[], &[])? {
         crate::flows::reopen_from(tx, actor)?;
     }
     Ok(())

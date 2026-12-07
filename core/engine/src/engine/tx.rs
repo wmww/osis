@@ -29,9 +29,9 @@ pub struct Tx<'a> {
     /// admin of a thing minted after it, a minted thing whose setting the transaction enables a
     /// signal in (`rotation::kem`).
     pub(crate) publishing: Vec<Tid>,
-    /// Things whose rotations in this transaction are random whatever May derive says
-    /// (`rotation::derive_from`): a grant of write or admin outside the mint admin, keying the
-    /// mint admin, the mint admin's departure (spec/crypto.md §4 Derived epochs).
+    /// Things whose derived roles this transaction rotates random, as it makes them boxed
+    /// (`rotation::cut_into`): a grant of write or admin outside the mint admin, making it an
+    /// actor, the mint admin's departure (spec/crypto.md §4 Derived epochs).
     pub(crate) random: Vec<Tid>,
 }
 

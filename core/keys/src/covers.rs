@@ -165,8 +165,7 @@ pub fn pins(n: &Names, r: Role, d: &Departure, held: &dyn Held) -> bool {
 }
 
 /// The covers rule (spec/crypto.md §4): epoch `e` of role `r` of `thing` covers `d` when `d`
-/// does not concern `r`, or a history entry of `e` (of its salt rotation's own epoch, for a
-/// derived one: `RoleEpochs::covering_epoch`) bound to a held valid keyset of `e` by an
+/// does not concern `r`, or a history entry of `e` bound to a held valid keyset of `e` by an
 /// author holding `r`, its names met (`EpochInfo::covering_names`), pins `d`'s holder below `r`
 /// (`pins`). Boxes decide nothing: an epoch is relied on only for what its rotator held.
 ///
@@ -180,8 +179,7 @@ pub fn pins(n: &Names, r: Role, d: &Departure, held: &dyn Held) -> bool {
 /// boxing the departed party covers it all the same: such a rotator could hand it the secret
 /// anyway, so an epoch keeps a departed party out only as far as its rotator does.
 pub fn covers(epochs: &ActorEpochs, r: Role, e: &Epoch, d: &Departure, held: &dyn Held) -> bool {
-    let at = epochs.role(r).covering_epoch(e);
-    !d.concerns(r) || epochs.role(r).get(&at).is_some_and(|i| i.covering_names(r, &at, held).any(|n| pins(n, r, d, held)))
+    !d.concerns(r) || epochs.role(r).get(e).is_some_and(|i| i.covering_names(r, e, held).any(|n| pins(n, r, d, held)))
 }
 
 /// The known departures epoch `e` of role `r` does not cover.

@@ -453,7 +453,7 @@ fn freezing(tx: &mut Tx<'_>, who: &Tid, target: Tid, m: Tid, epochs: &osis_keys:
         let re = epochs.role(r);
         let Some((e, _)) = re.newest_held() else { continue };
         let Some(d) = re.get(&e).filter(|i| !i.is_frozen()).and_then(|i| i.derived) else { continue };
-        frozen.push(osis_keys::Freeze { role: r, epoch: e, base: d.base });
+        frozen.push(osis_keys::Freeze { role: r, epoch: e, base: d });
     }
     if frozen.is_empty() {
         return Ok(None);

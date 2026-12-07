@@ -24,10 +24,10 @@ fn samples() -> Vec<(&'static str, &'static str, Value)> {
         (tid(7).into(), Grant { role: Role::Admin, until: None, may_grant: false, retain: false, floor: None }),
     ]);
     let keys = Keys {
-        read: Some(Keyset { epoch: epoch(1), kem_key: Some(KemKey::X25519MlKem768(vec![9; 1216])), suite: 1, supersedes: BTreeSet::from([epoch(0)]), names: [6; 32], left_out: BTreeMap::from([(tid(11).into(), BTreeMap::from([(epoch(2), BTreeSet::from([CommitId([14; 32])]))]))]), lowerings: BTreeSet::from([CommitId([7; 32])]), lowers: true, salt: Some([3; 16]), offset: Some(2), salts: BTreeSet::from([[0; 16]]), key: None, frozen: None }),
+        read: Some(Keyset { epoch: epoch(1), kem_key: Some(KemKey::X25519MlKem768(vec![9; 1216])), suite: 1, supersedes: BTreeSet::from([epoch(0)]), names: [6; 32], left_out: BTreeMap::from([(tid(11).into(), BTreeMap::from([(epoch(2), BTreeSet::from([CommitId([14; 32])]))]))]), lowerings: BTreeSet::from([CommitId([7; 32])]), lowers: true, key: None, frozen: None }),
         sealed: BTreeMap::from([(BoxKey { holder: tid(12).into(), role: Role::Read, epoch: epoch(1) }, BTreeSet::from([epoch(3)]))]),
-        write: Some(Keyset { epoch: epoch(2), kem_key: None, suite: 1, supersedes: BTreeSet::new(), names: [6; 32], left_out: BTreeMap::new(), lowerings: BTreeSet::new(), lowers: false, salt: None, offset: None, salts: BTreeSet::new(), key: Some(SigningKey::Ed25519(vec![8; 32])), frozen: None }),
-        sync: Some(Keyset { epoch: epoch(3), kem_key: None, suite: 1, supersedes: BTreeSet::new(), names: [6; 32], left_out: BTreeMap::new(), lowerings: BTreeSet::new(), lowers: false, salt: None, offset: None, salts: BTreeSet::new(), key: None, frozen: Some(epoch(4)) }),
+        write: Some(Keyset { epoch: epoch(2), kem_key: None, suite: 1, supersedes: BTreeSet::new(), names: [6; 32], left_out: BTreeMap::new(), lowerings: BTreeSet::new(), lowers: false, key: Some(SigningKey::Ed25519(vec![8; 32])), frozen: None }),
+        sync: Some(Keyset { epoch: epoch(3), kem_key: None, suite: 1, supersedes: BTreeSet::new(), names: [6; 32], left_out: BTreeMap::new(), lowerings: BTreeSet::new(), lowers: false, key: None, frozen: Some(epoch(4)) }),
         steps: BTreeMap::from([(StepKey { epoch: epoch(3), key: [17; 32] }, epoch(1))]),
         ..Keys::default()
     };

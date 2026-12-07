@@ -719,7 +719,7 @@ fn sibling_world() -> (crate::harness::World, (osis_base::Tid, Unit)) {
 
 // spec/sync-opens.md §6 (ended: its `until` at a reader), (notes/dependence-proposal.md; interim: a step
 // waits on the rotations of the epochs it registers): node 0 removes node 1's sync grant and
-// rotates the admin secret before it steps, so one step registers both and the admin rotation is
+// rotates the mint admin's admin secret (moving S's derived one) before it steps, so one step registers both and the admin rotation is
 // logged past the removal. Node 1, ended there, is still served what that step waits on: it
 // judges its removal and holds nothing of S.
 #[test]
@@ -728,7 +728,8 @@ fn a_removed_store_is_moved_past_a_step_rotating_more_than_its_removal_spec_sync
     let removal = osis_engine::flows::grants::Lowering { holder: w.node(1).account.unwrap(), new: None, retain: None };
     w.write(0, |e| {
         e.lower(&t, &removal).unwrap();
-        e.rotate_leaving_out(&t, &[osis_base::Role::Admin], &[]).unwrap().expect("an admin rotation");
+        let m = e.mint_admin(&t).unwrap();
+        e.rotate_leaving_out(&m, &[osis_base::Role::Admin], &[]).unwrap().expect("an admin rotation");
     });
     w.run();
     assert!(w.store(1).entries(&s).unwrap().is_empty(), "removed, node 1 holds nothing of S");
@@ -962,7 +963,7 @@ fn a_flood_of_role_commits_no_side_applies_fills_only_its_bringers_budget_at_a_r
 
 // spec/sync-judgement.md §3 Giving a body (a reader's entries go as deposits wherever a stamp it
 // holds is not under the source's head): node 0 writes an ephemeral value, read by node 2 and
-// kept unread by node 1; node 0 rotates S's write secret (S steps) and goes off, with node 2
+// kept unread by node 1; node 0 rotates the mint admin's write secret (S's derived one moves, S steps) and goes off, with node 2
 // apart from node 1 or beside it (it sees the head move), and node 1 restarts, losing the entry.
 // Node 2 meets node 1 again: its copy, stamped under the superseded write key, goes there as a
 // deposit.
@@ -991,7 +992,7 @@ fn a_reader_deposits_its_copy_under_a_superseded_stamp_spec_sync_judgement_3() {
             w.partition(1, 2);
         }
         let before = w.store(1).head(&s).unwrap().map(|h| h.id());
-        w.write(0, |e| e.rotate_leaving_out(&t, &[Role::Write], &[])).unwrap().expect("a rotation");
+        w.write(0, |e| e.rotate_leaving_out(&e.mint_admin(&t).unwrap(), &[Role::Write], &[])).unwrap().expect("a rotation");
         w.run();
         let head = w.store(1).head(&s).unwrap().map(|h| h.id());
         assert_ne!(head, before, "node 1 moved to the new head");

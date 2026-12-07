@@ -1986,68 +1986,6 @@ mod tests {
         assert_eq!(e.run(left).unwrap(), two, "the write undone");
     }
 
-    // spec/commits.md §5 Purge on replace, spec/crypto.md §4 (Established: a salt rotation's
-    // epoch at a holder through the mint admin holding no box of the thing): bob, a writer through
-    // `t`'s mint admin, given the puts under a salt rotation's epoch before or after that
-    // rotation's commit, covers the replaced one once both are here, alike
-    #[test]
-    fn writer_covers_under_a_salt_rotation_in_any_order_spec_commits_5() {
-        let end = |keys_first: bool| {
-            let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));
-            lp.sync_all().unwrap();
-            let (alice, bob) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid());
-            let x = Ak::new("x:v.0").unwrap();
-            let none = osis_schema::PurgeBy::Writer;
-            let grant = |role| ct::Grant { role, until: None, may_grant: false, retain: false, floor: None };
-            // bob writes `t` by his write on its mint admin `g`: `t`'s epochs derive from g's epochs
-            let g = lp.peers[0].engine.new_actor(alice).unwrap();
-            lp.hold(g);
-            lp.peers[0].engine.grant(&g, &bob, &grant(Role::Write)).unwrap();
-            let mut m = Mutation::new();
-            let t = lp.peers[0].engine.new_thing(&mut m, g);
-            m.set(t, &ct::RETENTION, &ct::RetentionSetting::of(x.clone(), osis_schema::History::PurgeOnReplace)).unwrap();
-            lp.peers[0].commit(m).unwrap();
-            lp.hold(t);
-            lp.sync(0, 1).unwrap();
-            // alice keeps both bodies uncovered (as when her cover is still on its way)
-            lp.peers[0].engine.keep_bodies(true);
-            // a salt rotation of `t`'s read: the puts go under its epoch, which bob derives through
-            // `g` but counts established only with that rotation's commit
-            crate::rotation::tests::rotate_as(&mut lp, 0, t, &[Role::Read].into(), &[]).unwrap();
-            let mut puts = Vec::new();
-            for v in [1, 2] {
-                lp.advance(1000);
-                let mut m = Mutation::new();
-                m.set(t, &x, &Value::Int(v)).unwrap().purge_by(t, &x, none).unwrap();
-                puts.push(lp.peers[0].commit(m).unwrap().unwrap());
-            }
-            // bob gets the rest, then the two puts and the rotation commit in either order
-            let pks = lp.packages_to(0, 1).unwrap();
-            let carries = |id: &CommitId| lp.peers[0].engine.writes_keyset(&t, id);
-            let (key_pks, other): (Vec<_>, Vec<_>) = pks.into_iter().partition(|pk| carries(&pk.id));
-            let (put_pks, rest): (Vec<_>, Vec<_>) = other.into_iter().partition(|pk| puts.contains(&pk.id));
-            for pk in &rest {
-                lp.deliver(1, pk).unwrap();
-            }
-            let (first, last) = if keys_first { (&key_pks, &put_pks) } else { (&put_pks, &key_pks) };
-            for pk in first {
-                lp.deliver(1, pk).unwrap();
-            }
-            for pk in last {
-                lp.deliver(1, pk).unwrap();
-            }
-            let e = &mut lp.peers[1].engine;
-            let held: Vec<bool> = puts.iter().map(|c| super::held_part(&e.core, c, &t, &x).is_some()).collect();
-            let own = e.core.ix.snapshots.get(&(t, x.clone())).into_iter().flatten().filter(|s| e.core.ix.commits.get(&s.1).is_some_and(|m| m.view.signer == bob)).count();
-            (e.get(&t, &x).unwrap(), held, own)
-        };
-        let keys_first = end(true);
-        // the live put is no purge-on-replace body: only the replaced one goes here (the live one
-        // is the compaction trigger's, node-sync's)
-        assert_eq!(keys_first, (Some(Value::Int(2)), vec![false, true], 1), "bob covers on the replacement");
-        assert_eq!(end(false), keys_first, "bob covers once the salt rotation is here");
-    }
-
     // spec/sync-compaction.md §1 (carriers): a body with live writes needs a carrier, spec/permissions.md §5.2: a
     // write made invalid (its author's removal by an admin that had not received it) counts
     // dead; a re-grant that makes it valid again counts it live again.

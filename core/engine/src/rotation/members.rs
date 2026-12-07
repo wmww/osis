@@ -653,7 +653,7 @@ fn stale_unwritten(core: &Core, m: &Tid, r: Role, k: &Epoch, held: &Keysets) -> 
         hit = true;
         let by: Vec<Epoch> = role.epochs().filter(|(_, i)| i.established.is_some() && i.superseded_epochs().contains(&e)).map(|(j, _)| *j).collect();
         causes.extend(by.iter().filter_map(|j| keyset_commit(core, &x, r, j)));
-        at = role.get(&e).and_then(|i| i.derived).zip(core.mint_admin(&x)).map(|(d, g)| (g, d.base));
+        at = role.get(&e).and_then(|i| i.derived).zip(core.mint_admin(&x)).map(|(d, g)| (g, d));
     }
     hit.then_some(causes)
 }
