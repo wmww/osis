@@ -1121,12 +1121,18 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
             Step::PurgeNamed { by, t, of, back, v } => {
                 let t = th(t);
                 if let Some(commit) = own[of].len().checked_sub(1 + back as usize).and_then(|i| own[of].get(i)).copied() {
-                    let mut m = Mutation::new();
                     let a = purged_ak(&lp.peers[by].engine, &commit, t);
-                    let item = lp.peers.iter().find_map(|p| p.engine.purge_item(&commit, t, a.clone())).unwrap();
-                    m.purge(item);
-                    m.set(t, &REG, &s(&format!("p{v}"))).unwrap();
-                    no = why(&lp.peers[by].commit(m));
+                    // named by the stamp any node binds the ID to (its header or its forgotten
+                    // name); none does: no request can name it by ID (spec/commits.md §5 Forgetting)
+                    match lp.peers.iter().find_map(|p| p.engine.purge_item(&commit, t, a.clone())) {
+                        Some(item) => {
+                            let mut m = Mutation::new();
+                            m.purge(item);
+                            m.set(t, &REG, &s(&format!("p{v}"))).unwrap();
+                            no = why(&lp.peers[by].commit(m));
+                        }
+                        None => no = Some("UnknownCommit".into()),
+                    }
                 }
                 Some(by)
             }
@@ -1139,13 +1145,19 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
                     Some(commit) => purged_ak(&lp.peers[by].engine, &commit, t),
                     None => k,
                 };
+                // by ID as `PurgeNamed`: refused where no node binds the ID to a stamp
                 let item = match named {
-                    Some(commit) => lp.peers.iter().find_map(|p| p.engine.purge_item(&commit, t, a.clone())).unwrap(),
-                    None => osis_commit::PurgeItem::Aspect { tid: t, ak: a.clone() },
+                    Some(commit) => lp.peers.iter().find_map(|p| p.engine.purge_item(&commit, t, a.clone())),
+                    None => Some(osis_commit::PurgeItem::Aspect { tid: t, ak: a.clone() }),
                 };
-                m.purge(item);
-                m.set(t, &REG, &s(&format!("p{v}"))).unwrap();
-                no = why(&lp.peers[by].commit(m));
+                match item {
+                    Some(item) => {
+                        m.purge(item);
+                        m.set(t, &REG, &s(&format!("p{v}"))).unwrap();
+                        no = why(&lp.peers[by].commit(m));
+                    }
+                    None => no = Some("UnknownCommit".into()),
+                }
                 Some(by)
             }
             Step::PurgeAuthor { by, t, of } => {

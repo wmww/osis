@@ -5,7 +5,6 @@
 
 Seen at offset 100902736118, rechecked on main at 7e19263f73 (`OSIS_ORDER_LEN=60`):
 - `OSIS_ORDER_SEED=100902736133` (also 100902736157, 100902736160, 100902736167): "letting go of role commits giving nothing (N) moved a read: <tid> roles.0". 100902736157 fails at PartsAway on main at a1cd66d8bb: the disputes a held set gives differ (a dispute's commit).
-- `OSIS_ORDER_SEED=131017979318` (Settled): the history's purge finds no `purge_item` for its named commit (order.rs, `unwrap` on `None`).
 - `OSIS_ORDER_SEED=100902736124` passes now.
 
 Causes untraced.
