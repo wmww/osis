@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: sync, sides, rotation, reseal, joint, jointrule, depth0, lockout, cut, finalize, cover, tail, withdrawn, leftout, forkrot, forkdepth, forkcarry, forkfilter, planted, kemkeys, stepkeys, entry, derive, depjoint, depcarry, freeze, rotboxed, steps, heads, netstream, netshared, netopen, netmember, nethold, netkeep
+#   <module>: sync, sides, rotation, reseal, joint, jointrule, depth0, lockout, cut, finalize, cover, tail, withdrawn, leftout, forkrot, forkdepth, forkcarry, forkfilter, forkseed, planted, kemkeys, stepkeys, entry, derive, depjoint, depcarry, freeze, rotboxed, steps, heads, netstream, netshared, netopen, netmember, nethold, netkeep
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker, but depth0: 10-20 min); with cfg names: those instances instead
 #   (the larger ones in the module's README, by hand), judged only if listed
@@ -150,6 +150,9 @@ instances=(
   "forkfilter rotation ForkFilter FF_nobox.cfg fail:NoTake"       # negative control: a grant not dropped for the keyset it boxes at: the other side re-seals the thief
   "forkfilter rotation ForkFilter FF_nobind.cfg fail:Readable"    # negative control: a write not dropped for the epoch it names: it counts where nobody reads it
   "forkfilter rotation ForkFilter FF_switch_own.cfg fail:NoLeak"  # negative control: a node's own epochs kept across a switch: its old side's writes go to the thief
+  "forkseed rotation ForkSeed FS_seeds_TRUE.cfg fail:NoLeak"   # notes/forks-principle.md: negative control: only the trust set's seeds excluded: an indirect fight's other side re-seals its holder into this side's epoch
+  "forkseed rotation ForkSeed FS_contested_TRUE.cfg fail:Shared" # negative control: side-dependent lowerings on any hop: a writer's pre-side epoch made knowing a race lowering vanishes
+  "forkseed rotation ForkSeed FS_unapplied_FALSE.cfg fail:Shared" # negative control: every unapplied lowering, no fight: the plain race excludes pre-side writes
   "forkdepth rotation ForkDepth FD_fork_u.cfg pass"       # ... with an unprompted rotation of U per side
   "forkdepth rotation ForkDepth FD_fork_t.cfg pass"       # ... of T per side
   "forkdepth rotation ForkDepth FD_race_drop.cfg fail:NoLeak"     # negative control: a foreign keyset held invalid above (its list passes nothing on): the writer seals U at the removed party's keyset
