@@ -550,11 +550,10 @@ fn race_flipped() -> (World, ShareLink, osis_base::Tid, osis_base::Tid) {
 // spec/links.md §1 (Single use), §2 (First contact), spec/permissions.md §5.1, §3 (No secret taken back): the
 // flipped race's winner, which dropped K's secrets and units as a void grant's holder, kept the
 // link's peers, so the finalization reaches it; it holds its grant, fetches what it dropped and
-// reads K again (`race_flipped`). Ignored: the finalization lies under an epoch the winner lacks
-// (its first assertion fails), and the loser's must-hold join never reaches the readers that
-// dropped it (the quiet check in `race_flipped`).
+// reads K again (`race_flipped`). The finalization lies under an epoch the winner takes only
+// once its grant stands: it reads the finalization's readable end (spec/sync-judgement.md §1
+// Certificate blobs).
 #[test]
-#[ignore = "issues/ended-holder-untold.md"]
 fn a_single_use_race_flipped_by_the_finalization_reads_again() {
     let (mut w, link, a1, a2) = race_flipped();
     for i in [0, 1] {
@@ -572,14 +571,14 @@ fn a_single_use_race_flipped_by_the_finalization_reads_again() {
     assert_eq!(w.engine(2).get(&link.k, &ak).unwrap(), None, "the loser does not");
 }
 
-// spec/links.md §1 (Single use), spec/sync-opens.md §6: the flipped race's
-// loser holds the finalization that drops its join
-// (`race_flipped`), however long it stays connected.
+// spec/links.md §1 (Single use), spec/sync-opens.md §6, spec/sync-judgement.md §1 (Certificate
+// blobs): the flipped race's loser holds the finalization that drops its join (`race_flipped`),
+// which lies under an epoch it lacks: it reads its readable end.
 #[test]
-#[ignore = "issues/ended-holder-untold.md"]
 fn a_single_use_race_flipped_by_the_finalization_reaches_its_loser() {
     let (mut w, link, a1, a2) = race_flipped();
     w.advance(3_600_000);
     let r = w.engine(2).roster(&link.k);
     assert!(r.contains_key(&a1) && !r.contains_key(&a2), "node 2: {r:?}");
 }
+

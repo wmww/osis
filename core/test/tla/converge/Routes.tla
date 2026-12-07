@@ -9,12 +9,15 @@
 \* reaches H as a certificate copy C of E's walk's cut on T at E's certificate epoch (the least
 \* epoch a held commit giving sync epochs whose evidence holds E is wrapped under). J, the
 \* commit giving H its grant, is such a commit (E writes J's grant or a grant of its path) and H
-\* opened J, so H holds that epoch. N logs C once it holds E and J, and keeps J while it holds
-\* an E dropping J.
+\* opened J, so H holds that epoch. N logs C once it holds E and J. C's certificate epoch never
+\* rests on J alone: the commit setting the grant E writes (J itself, or the grant of J's path E
+\* writes) has E in its evidence too, stays applied while J may be dropped, and is wrapped under
+\* an epoch H holds (every holder holds every earlier sync epoch), so N need not keep a J that
+\* E drops (checked: issues/ended-holder-untold.md).
 \* Faces (N receives the writes in any order and serves H what H opens of them):
 \*   "loser": R, a rotation superseding e that leaves H out (its writer never held J), wrapped
 \*     under e; E, a write dropping J by its frontier (a single-use link's finalization), under
-\*     R's epoch; J reaches N only as H logs it (at most twice) and gives nothing once E is held.
+\*     R's epoch; J reaches N only as H logs it.
 \*   "winner": R boxes H at R's epoch, which H takes only once its grant stands; E, under R's
 \*     epoch, makes J stand (it drops the write that voided J).
 \*   "alone": E, a removal of H that went alone, logged only under R's epoch (R by a node that
@@ -24,14 +27,12 @@
 \*   (R's in the winner face, which H opens only once it learns E). "none": no copy (today: on
 \*   T, E's body is its only entry).
 \* Serve "now": an entry is served by what it is now; "logged": only if judged so when logged.
-\* KeepEnded: N keeps J while it holds E (FALSE: J goes once E is held, and C, whose
-\*   certificate epoch rests on J, with it).
 \* SpentKey "served": a spent credential stands while what N serves the open is what it was at
 \*   the close; "rotations": while the rotations superseding e (and the epochs they supersede)
 \*   are, which a copy logged later does not move.
 EXTENDS Naturals, FiniteSets
 
-CONSTANTS Face, Serve, CopyAt, KeepEnded, SpentKey
+CONSTANTS Face, Serve, CopyAt, SpentKey
 
 Writes == IF Face = "grows" THEN {"X"} ELSE {"R", "E", "J"}
 Decides == CASE Face = "grows"  -> {"X"}
@@ -42,8 +43,8 @@ Rot == {"R", "X"}                \* rotations superseding e
 \* J's holder unless H takes that one only after E.
 Opens == Rot \cup (IF CopyAt = "cert" \/ (CopyAt = "newest" /\ Face # "winner") THEN {"C"} ELSE {})
 
-VARIABLES nheld, judged, atlog, hheld, open, spent, jlogs
-vars == <<nheld, judged, atlog, hheld, open, spent, jlogs>>
+VARIABLES nheld, judged, atlog, hheld, open, spent
+vars == <<nheld, judged, atlog, hheld, open, spent>>
 
 \* What N serves H now: the rotations superseding e and the certificate blobs at the epochs
 \* they supersede (C), of those H opens.
@@ -63,15 +64,12 @@ Init ==
   /\ hheld = {}
   /\ open = "ended"
   /\ spent = {}
-  /\ jlogs = 0
 
-\* N receives and logs w (J at most twice: H logs it, then logs it again once).
+\* N receives and logs w.
 Arrive(w) ==
   /\ w \in Writes \ nheld
-  /\ w = "J" => jlogs < 2
   /\ nheld' = nheld \cup {w}
   /\ atlog' = atlog \cup ({w} \cap judged)
-  /\ jlogs' = IF w = "J" THEN jlogs + 1 ELSE jlogs
   /\ UNCHANGED <<judged, hheld, open, spent>>
 
 \* N logs C: it holds E and J.
@@ -81,45 +79,37 @@ MakeCopy ==
   /\ "C" \notin nheld
   /\ nheld' = nheld \cup {"C"}
   /\ atlog' = atlog \cup {"C"}
-  /\ UNCHANGED <<judged, hheld, open, spent, jlogs>>
-
-\* The loser's J gives nothing once E is held; without KeepEnded it goes, and C with it.
-DropJ ==
-  /\ Face = "loser"
-  /\ ~KeepEnded
-  /\ {"E", "J"} \subseteq nheld
-  /\ nheld' = nheld \ {"J", "C"}
-  /\ UNCHANGED <<judged, atlog, hheld, open, spent, jlogs>>
+  /\ UNCHANGED <<judged, hheld, open, spent>>
 
 \* N comes to judge X a rotation superseding e.
 Learn ==
   /\ Face = "grows"
   /\ "X" \notin judged
   /\ judged' = judged \cup {"X"}
-  /\ UNCHANGED <<nheld, atlog, hheld, open, spent, jlogs>>
+  /\ UNCHANGED <<nheld, atlog, hheld, open, spent>>
 
 ServeOne(w) ==
   /\ open = "ended"
   /\ w \in Served \ hheld
   /\ hheld' = hheld \cup {w}
-  /\ UNCHANGED <<nheld, judged, atlog, open, spent, jlogs>>
+  /\ UNCHANGED <<nheld, judged, atlog, open, spent>>
 
 Close ==
   /\ open = "ended"
   /\ Served \subseteq hheld
   /\ open' = "closed"
   /\ spent' = Key
-  /\ UNCHANGED <<nheld, judged, atlog, hheld, jlogs>>
+  /\ UNCHANGED <<nheld, judged, atlog, hheld>>
 
 Reopen ==
   /\ open = "closed"
   /\ Key # spent
   /\ open' = "ended"
-  /\ UNCHANGED <<nheld, judged, atlog, hheld, spent, jlogs>>
+  /\ UNCHANGED <<nheld, judged, atlog, hheld, spent>>
 
 Next ==
   \/ \E w \in Writes \cup {"C"} : Arrive(w) \/ ServeOne(w)
-  \/ MakeCopy \/ DropJ \/ Learn \/ Close \/ Reopen
+  \/ MakeCopy \/ Learn \/ Close \/ Reopen
 
 Spec == Init /\ [][Next]_vars
         /\ \A w \in Writes \cup {"C"} : WF_vars(Arrive(w)) /\ WF_vars(ServeOne(w))

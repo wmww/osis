@@ -504,7 +504,8 @@ impl Engine {
     /// (`read_thing`) and joined (`join_body`): the sync unit body (key `None`: a closure
     /// body, else a header the certificates name alone, while no copy carries it), and per thing
     /// outside the sync unit (`outside`) the certificate copies of the parts on it the
-    /// certificates name (spec/permissions.md §4 Copies).
+    /// certificates name (spec/permissions.md §4 Copies), and in a thing unit its readable end
+    /// on the thing itself (`readable_end`).
     fn bodies_at(&mut self, s: &Unit, c: &CommitId) -> Result<BTreeMap<Option<CopyOf>, BodyMeta>> {
         let mut out: BTreeMap<Option<CopyOf>, BodyMeta> = BTreeMap::new();
         let mut put = |on: Option<CopyOf>, meta: BodyMeta| {
@@ -515,7 +516,7 @@ impl Engine {
             let (closure, copies, header) = self.bodies_for(s, &t, c)?;
             let mut copied = false;
             for (x, meta) in copies {
-                if self.outside(s, &x.thing)? {
+                if (x.thing == t && s.kind == crate::sync::UnitKind::Thing) || self.outside(s, &x.thing)? {
                     copied = true;
                     put(Some(x), meta);
                 }
@@ -534,9 +535,10 @@ impl Engine {
     /// carry (spec/permissions.md §4 Copies: in a thing unit the walk's, of those a node keeping
     /// `t` unread reads; and, where they hold a part the walk does not read, one of them all); and
     /// the header-only copy its certificates name (a rotation, a request, a minting), which goes
-    /// where no other body of the commit does (in a kept unit, where the walk names none). Only a commit with a part certificates
-    /// are made of (a role-class part or a
-    /// record) or a request has copies, so content never reads the certificates.
+    /// where no other body of the commit does (in a kept unit, where the walk names none); in a
+    /// thing unit, its readable end on `t` (`readable_end`). Only a commit with a part
+    /// certificates are made of (a role-class part or a record) or a request has copies, so
+    /// content never reads the certificates.
     fn bodies_for(&mut self, s: &Unit, t: &Tid, c: &CommitId) -> Result<ThingBodies> {
         let kept = s.kind == crate::sync::UnitKind::Kept;
         let ctx = self.reading_ctx(s, t)?;
@@ -544,32 +546,38 @@ impl Engine {
             true => self.closure_body(&ctx, c)?,
             false => None,
         };
-        let none = |closure| Ok((closure, Vec::new(), None));
-        let Some(h) = self.header(c) else { return none(closure) };
+        // the walk's cut on `t` itself, where its body lies under an epoch its certificate epoch
+        // does not reach (`readable_end`): a thing unit's alone
+        let own = match kept {
+            true => None,
+            false => self.readable_end(t, c)?,
+        };
+        let Some(h) = self.header(c) else { return Ok((closure, Vec::new(), None)) };
+        let (expires, order) = (osis_commit::blob_expiry(&h).map(Time), crate::per_unit::fetch_order(&h));
+        let meta = |parts| BodyMeta { parts, expires, order, copy: true, certificate: true, header_only: false, mints: BTreeSet::new() };
+        let mut copies: Vec<(CopyOf, BodyMeta)> = own.map(|parts| (CopyOf { thing: *t, walk: true }, meta(parts))).into_iter().collect();
+        let none = |closure, copies| Ok((closure, copies, None));
         if h.purge.is_empty() && !h.aspects.iter().any(|a| crate::retention::forget::certificate(&a.ak)) {
-            return none(closure);
+            return none(closure, copies);
         }
-        let Some(named) = self.certified_of(c, s)? else { return none(closure) };
+        let Some(named) = self.certified_of(c, s)? else { return none(closure, copies) };
         // a kept unit carries nothing the walk reads: its keepers follow `t`'s thing unit as a
         // stub, whose walk's cut holds all of it (spec/permissions.md §4 Copies)
         let walk = match kept {
             true => self.certified_of(c, &Unit::thing(*t))?.map(|n| (n.walk, n.walked)).unwrap_or_default(),
             false => (named.walk.clone(), named.walked),
         };
-        let (expires, order) = (osis_commit::blob_expiry(&h).map(Time), crate::per_unit::fetch_order(&h));
         let mut by: BTreeMap<Tid, PartSet> = BTreeMap::new();
         if !named.parts.is_empty() {
             let carried = self.body_carried(&ctx, &h);
             // each named part's hold read alone: held as its body (what the record carries)
             let held = |ai: &usize| self.core.ix.commits.get(c).is_some_and(|m| matches!(m.hold(*ai), Some(crate::engine::Hold::Body { .. })));
             for ai in named.parts.iter().filter(|ai| !carried.contains(ai) && held(ai)) {
-                if let Some(a) = h.aspects.get(*ai) {
+                if let Some(a) = h.aspects.get(*ai).filter(|a| kept || a.tid != *t) {
                     by.entry(a.tid).or_default().insert(*ai);
                 }
             }
         }
-        let meta = |parts| BodyMeta { parts, expires, order, copy: true, certificate: true, header_only: false, mints: BTreeSet::new() };
-        let mut copies = Vec::new();
         for (x, parts) in by {
             let walked: PartSet = parts.iter().filter(|ai| walk.0.contains(ai)).copied().collect();
             if walked.len() < parts.len() {
@@ -603,14 +611,21 @@ impl Engine {
     /// The body held blob `b` is an entry of under `s` (spec/permissions.md §4 Copies): a copy
     /// holding parts on one thing alone, that thing outside `s`'s sync unit (`outside`), is a
     /// certificate copy on it, the walk's where a thing reading `s` names them all as its walk
-    /// reads them (`Named::walk`); any other blob of the commit is of its sync unit body. `None`
-    /// for a blob not opened or sealed here.
+    /// reads them (`Named::walk`); in a thing unit, a copy holding parts on its thing alone is
+    /// its readable end (`readable_end`: no body there is a copy); any other blob of the commit
+    /// is of its sync unit body. `None` for a blob not opened or sealed here.
     pub fn blob_body(&mut self, s: &Unit, b: &BlobId) -> Result<Option<BodyId>> {
         let Some(row) = self.core.ix.blob_parts.get(b).cloned() else { return Ok(None) };
         let mut on = None;
         if row.copy && !row.parts.is_empty() && let Some(h) = self.header(&row.commit) {
             let things: BTreeSet<Tid> = row.parts.iter().filter_map(|ai| h.aspects.get(*ai)).map(|a| a.tid).collect();
-            if let (1, Some(x)) = (things.len(), things.first()) && self.outside(s, x)? {
+            let own = match (s.kind, things.len(), things.first()) {
+                (crate::sync::UnitKind::Thing, 1, Some(x)) => self.read_thing(s)?.filter(|t| t == x),
+                _ => None,
+            };
+            if let Some(t) = own {
+                on = Some(CopyOf { thing: t, walk: true });
+            } else if let (1, Some(x)) = (things.len(), things.first()) && self.outside(s, x)? {
                 let mut walk = false;
                 if self.read_thing(s)?.is_some() {
                     walk |= self.certified_of(&row.commit, s)?.is_some_and(|n| row.parts.iter().all(|ai| n.walk.contains(ai)));

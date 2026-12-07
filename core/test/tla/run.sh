@@ -327,7 +327,6 @@ instances=(
   "routes converge Routes RTC_unread.cfg fail:temporal"     # today: no copy on the unit's own thing
   "routes converge Routes RTC_alone.cfg fail:temporal"      # today: no copy; the removal's body is under an epoch the holder lacks
   "routes converge Routes RTC_newest.cfg fail:temporal"     # negative control: the copy at the newest epoch boxed to the holder, which the winner takes only after
-  "routes converge Routes RTC_forget.cfg fail:temporal"     # negative control: the ended grant commit goes once it gives nothing, the copy with it
   "routes converge Routes RTC_spent.cfg fail:temporal"      # negative control: a spent credential keyed on the rotations alone: a copy logged after the close never reopens
   "routes converge Routes RTC_grows.cfg fail:temporal"      # negative control: ending judged when logged
   "heads heads Heads H_epoch.cfg pass"        # the head as current write epochs, no admin step (notes/write-authority.md): a writer's lowering, junk keys, forgeries

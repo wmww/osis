@@ -478,15 +478,21 @@ impl Engine {
 
     /// What decides the ending entries of epoch `e` of `role` of `s`'s thing (`ending`), as a
     /// digest: it moves when what an open ended there is served may grow, never as entries are
-    /// logged. O(the thing's epochs).
+    /// logged: the rotations, the certificate epochs, and the commits whose certificate epoch is
+    /// one of them (a readable end, `readable_end`, is logged once its commit and the commit
+    /// giving its epoch are held, after a close as well as before). O(the thing's epochs and
+    /// its certified commits).
     pub fn ending_mark(&mut self, s: &Unit, role: Role, e: &Epoch) -> Result<[u8; 32]> {
         let mut h = osis_base::hash::Hasher::new();
-        if let Some((_, x)) = self.ending(s, role, e)? {
+        if let Some((t, x)) = self.ending(s, role, e)? {
             for c in &x.rotations {
                 h.update(b"r").update(&c.0);
             }
             for y in &x.certs {
                 h.update(b"c").update(&y.n().to_le_bytes()).update(y.nonce());
+            }
+            for (c, _) in self.cert_epochs(&t)?.commits.iter().filter(|(_, y)| x.certs.contains(y)) {
+                h.update(b"e").update(&c.0);
             }
         }
         Ok(h.finalize())
@@ -495,12 +501,17 @@ impl Engine {
     /// What every ending mark of `s`'s thing reads (`ending_mark` at each epoch of read and
     /// sync), as a digest: an open's ending mark moves only where this does. Every epoch, not
     /// only established ones: the sync epochs a rotation supersedes are read whether or not
-    /// established. O(the thing's epochs).
+    /// established; and each commit whose certificate epoch is a superseded sync epoch. O(the
+    /// thing's epochs and its certified commits).
     pub fn ending_marks(&mut self, s: &Unit) -> Result<[u8; 32]> {
         let mut h = osis_base::hash::Hasher::new();
         if let Some(t) = self.unit_thing(s)?
             && let Some(ep) = self.core.epochs(&t)
         {
+            let superseded: BTreeSet<Epoch> = ep.role(Role::Sync).epochs().flat_map(|(_, i)| i.superseded_epochs()).collect();
+            for (c, y) in self.cert_epochs(&t)?.commits.iter().filter(|(_, y)| superseded.contains(y)) {
+                h.update(b"e").update(&c.0).update(&y.n().to_le_bytes()).update(y.nonce());
+            }
             for role in [Role::Read, Role::Sync] {
                 for (e, i) in ep.role(role).epochs() {
                     h.update(&[role as u8, u8::from(i.established.is_some())]).update(&e.n().to_le_bytes()).update(e.nonce());

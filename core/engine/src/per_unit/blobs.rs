@@ -796,10 +796,19 @@ impl Engine {
         self.follow_certificates()?;
         let walk = self.core.certified.walk.get(&crate::sync::Unit::thing(*g)).cloned().unwrap_or_default();
         let walked = match cert {
+            // the walk's cut on `g` itself (a readable end): `g`'s role entries, which a node
+            // keeping `g` unread reads
+            Cert::Copy(id) if self.own_walk_cut(g, id, parts) => true,
             Cert::Copy(id) => walk.reads(id, parts),
             Cert::Records(rs) => rs.iter().all(|r| walk.records.contains(r)),
         };
         Ok(if walked { Role::Sync } else { Role::Read })
+    }
+
+    /// Whether `parts` of `c` are all of the walk's cut of `c` on `g` itself (`readable_end`).
+    fn own_walk_cut(&mut self, g: &Tid, c: &CommitId, parts: &[usize]) -> bool {
+        let cut = self.cut_parts(c, g, crate::per_unit::certs::Cut::Evidence);
+        !parts.is_empty() && parts.iter().all(|ai| cut.contains(ai))
     }
 
     /// `cert_wrap_secret` with the certificate epoch it wraps under.
@@ -823,6 +832,54 @@ impl Engine {
             Cert::Copy(c) => least(plain, ranks.commits.get(c)),
             Cert::Records(rs) => rs.iter().fold(plain, |a, r| least(a, ranks.records.get(r))),
         })
+    }
+
+    /// The readable end of role commit `c` on `g` (spec/sync-judgement.md §1 Certificate blobs):
+    /// the walk's cut of `c` on `g` (its grant-class parts held), which goes also as a
+    /// certificate copy at its certificate epoch under `g`'s thing unit where `c`'s body there is
+    /// wrapped under an epoch that is neither it nor one it supersedes (directly or through
+    /// earlier ones). `None` where `c` has no such parts, no certificate epoch, a body this node
+    /// wraps under such an epoch, or wraps nothing now.
+    ///
+    /// Invariant (notes/convergence-design.md, Routes): a holder H opens every write E deciding
+    /// its grant. The commit J giving H its grant is wrapped under an epoch H holds, and E, writing
+    /// J's grant or a grant of J's path, is in J's evidence, so E's certificate epoch is at most
+    /// J's wrap: E reaches H as its body or as this copy. Its inputs are signed commits held here
+    /// (E's header and parts, the givers' boxes and evidence); a removed node forges none of them,
+    /// and the copy is checked against E's header as any copy (spec/permissions.md §4 Copies).
+    pub(crate) fn readable_end(&mut self, g: &Tid, c: &CommitId) -> Result<Option<crate::per_unit::Parts>> {
+        #[cfg(test)]
+        if READABLE_ENDS_OFF.with(std::cell::Cell::get) {
+            return Ok(None);
+        }
+        let Some(h) = self.header(c) else { return Ok(None) };
+        if !h.kind.is_role() {
+            return Ok(None);
+        }
+        let held = |e: &Self, ai: usize| e.core.ix.commits.get(c).is_some_and(|m| matches!(m.hold(ai), Some(crate::engine::Hold::Body { .. })));
+        let cut: crate::per_unit::Parts = self.cut_parts(c, g, crate::per_unit::certs::Cut::Evidence).into_iter().filter(|ai| held(self, *ai)).collect();
+        if cut.is_empty() {
+            return Ok(None);
+        }
+        let Some(ce) = self.cert_epochs(g)?.commits.get(c).copied() else { return Ok(None) };
+        // its body under the thing unit: every part of it on `g` held, wrapped as the plain rule
+        // says (a commit giving epochs under one they supersede)
+        let body: Vec<usize> = osis_commit::aspects_on(&h.aspects, g, |a| &a.tid).filter(|ai| held(self, *ai)).collect();
+        let Some((under, _)) = self.wrap_under(g, Some((c, &body)), Role::Sync)? else { return Ok(None) };
+        // a holder of an epoch holds every epoch it supersedes, directly or through earlier
+        // ones (spec/crypto.md §4 Roles secrets): a body under one of those reaches it as it is
+        let Some(e) = self.epochs(g) else { return Ok(None) };
+        let sync = e.role(Role::Sync);
+        let mut below = BTreeSet::from([ce]);
+        let mut stack = vec![ce];
+        while let Some(x) = stack.pop() {
+            for y in sync.get(&x).map(|i| i.superseded_epochs()).unwrap_or_default() {
+                if below.insert(y) {
+                    stack.push(y);
+                }
+            }
+        }
+        Ok((!below.contains(&under)).then_some(cut))
     }
 
     /// Per certificate of `g`'s units that the evidence of a held commit giving sync epochs of
@@ -1119,6 +1176,13 @@ pub enum Cert<'a> {
 pub struct CertEpochs {
     pub commits: BTreeMap<CommitId, Epoch>,
     pub records: BTreeMap<Tid, Epoch>,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: readable ends disabled on this thread (`Engine::readable_end` gives none), so a
+    /// differential shows what the rule decides.
+    pub(crate) static READABLE_ENDS_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// The order certificate epochs are least by (spec/crypto.md §5): n, ties by lowest nonce.

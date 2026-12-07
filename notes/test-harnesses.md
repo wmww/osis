@@ -77,6 +77,7 @@ Each binary's budget is its line in tools/test_cost.txt (notes/gate.md); where t
 
 ## Mutation probes
 `tools/mutate.py` plants a fault, builds once, runs the given tests and prints which failed; a plant no test fails is a test gap (add a focused test, or an issue). Reference-graph rules are caught by focused tests, never a differential alone. Open gaps: issues/untested-rules.md.
+- `per_unit::READABLE_ENDS_OFF` (engine lib tests, thread-local): `Engine::readable_end` gives none, for the readable-ends differential's control (`rotation::tests_ends`).
 
 ## Harness footguns
 **Engine and `LocalPeer`**

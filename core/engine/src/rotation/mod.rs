@@ -1381,3 +1381,5 @@ mod tests_kem;
 mod tests_derived;
 #[cfg(test)]
 mod tests_left_out;
+#[cfg(test)]
+mod tests_ends;
