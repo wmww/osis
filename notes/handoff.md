@@ -4,7 +4,7 @@
 ## In flight
 - `davit-conv-incarnation`: convergence piece 4 (incarnation; closes restore-without-cursor; maybe move-to-kept-logs-nothing). Piece 1 landed and reviewed; piece 2 waits on Tess's purge answer.
 - `davit-integrity-review`: review and gate of fork piece 2's first half (left-out records on grants; unrecorded left-out blocks). Second half (causes as names, key access only with the boxes: one change) is unbuilt. The fork proposal (notes/forks-principle.md) is with Tess; pieces 3+ wait on her go.
-- `davit-conv-ends`: rest of convergence piece 5 (every ending write served; readable ends by certificate copy; ended grant kept with what ends it).
+- `davit-conv-ends2`: readable ends redesigned on premises checked against the engine (the first design failed on build: f2906c32a6), prototype on branch `davit-conv-ends2`.
 - `davit-untested`: rules no test catches (issues/untested-rules.md), crates outside fork, keys left-out and convergence areas.
 - `davit-conv-routes`: convergence piece 5 (routes: any write ending a holder's grant served to it; closes issues/ended-holder-untold.md).
 
