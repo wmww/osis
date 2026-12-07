@@ -45,7 +45,7 @@ Restating spec/overview.md Convergence by what it is meant to give:
 | Stale copies not reopened on new secrets; fill order (sync-unbuilt) | dissolve: each row keyed by what it awaits |
 | Ephemeral refused for the cap (sync-unbuilt) | stays with Full marks (no rows); the unbuilt part is building the marks for readers |
 | A sync grantee told by a locator (issues/told-sync-grantee-never-reaches.md) | engine bug, spec right. No rule |
-| A thing moving from read to kept unread | built: evidence and certificates are per unit, a kept unit read here with its readable closure as scope |
+| A thing moving from read to kept unread (issues/move-to-kept-logs-nothing.md) | engine gap, spec right: nothing logs what was held under the kept unit at the move. Its prerequisite, evidence and certificates per unit, is built |
 | An ended holder never served what ends it (issues/ended-holder-untold.md) | rule: routes (`RT_*` against `RTC_*`) |
 | A left-out holder (issues/left-out-holder-waits-for-a-writer.md) | the routes rule, if any holder's node may log its keyset under A (issues/waits-on-a-designated-node.md) |
 | Differential: a caught-up reader lacking a must-hold body | likely an entry declined while its verdict was wrong; diagnose against rows first |
