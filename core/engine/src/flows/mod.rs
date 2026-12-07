@@ -321,8 +321,13 @@ pub(crate) fn observe_secrets(tx: &mut Tx<'_>, thing: &Tid) -> Result<bool> {
 /// when its held epochs grew, and they only grow, bounded by the boxes held (a cap would leave
 /// secrets of deep holder chains unopened).
 pub(crate) fn reopen_from(tx: &mut Tx<'_>, learned: Tid) -> Result<()> {
-    let mut work = vec![learned];
-    while let Some(m) = work.pop() {
+    reopen(tx, learned, false)
+}
+
+/// `reopen_from` of `start`, its view `moved` past what its record learned (`reread_pending`).
+fn reopen(tx: &mut Tx<'_>, start: Tid, moved: bool) -> Result<()> {
+    let mut work = vec![(start, moved)];
+    while let Some((m, moved)) = work.pop() {
         // what `m`'s secrets open of its own `secrets.0`
         while reread(tx, &m, &[])? {}
         // the boxes keyed to `m`, per thing: from the index of keyed `secrets.0` entries
@@ -334,15 +339,15 @@ pub(crate) fn reopen_from(tx: &mut Tx<'_>, learned: Tid) -> Result<()> {
         }
         for (a, keys) in per {
             if reread(tx, &a, &keys)? {
-                work.push(a);
+                work.push((a, false));
             }
         }
-        // the pending commits with a box `m`'s secrets open, `m`'s own history boxes among them
-        work.extend(crate::apply::keys::reread_pending(tx, &m)?);
+        // the pending commits awaiting a secret `m` learned, `m`'s own history boxes among them
+        work.extend(crate::apply::keys::reread_pending(tx, &m, moved)?.into_iter().map(|a| (a, false)));
         // the things minted with admin `m` (or below) whose derived epochs moved with `m`'s: they
         // open the symmetric boxes sealed at them (spec/keys.md §12 Seal) and their frozen
         // epochs' history boxes (spec/keys.md §3 Derived epochs)
-        work.extend(derived_below(tx.core, &m));
+        work.extend(derived_below(tx.core, &m).into_iter().map(|a| (a, true)));
     }
     Ok(())
 }
@@ -443,7 +448,7 @@ pub(crate) fn retake(tx: &mut Tx<'_>) -> Result<bool> {
 /// roles as `h` give them (`retake`). O(what `h` opens), never the held things or the node
 /// closure.
 fn take_up_opener(tx: &mut Tx<'_>, h: Tid) -> Result<()> {
-    reopen_from(tx, h)?;
+    reopen(tx, h, true)?;
     retake(tx).map(drop)
 }
 

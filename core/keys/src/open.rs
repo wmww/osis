@@ -59,6 +59,45 @@ pub fn has_box(thing: &Tid, secrets: &Secrets, k: &BoxKey) -> bool {
     }
 }
 
+/// A secret that opens an entry of a `secrets.0`: `holder`'s at (`role`, `epoch`). A box's
+/// is held by its holder, checked (as `open_one` reads it); a history box's by the thing, for
+/// reading too (`history`, as `open_histories` reads it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Need {
+    pub holder: Tid,
+    pub role: Role,
+    pub epoch: Epoch,
+    pub history: bool,
+}
+
+/// The secrets that open the entries of `thing`'s `secrets` (spec/keys.md §4 Boxes, §7
+/// History): reading them again opens more only once one of these is newly held. The public's
+/// boxes need none; an entry whose epoch does not read needs none, as it opens nothing.
+pub fn needs(thing: &Tid, secrets: &Secrets) -> Vec<Need> {
+    let mut out = Vec::new();
+    for (k, b) in &secrets.boxes {
+        let holder = k.holder.0;
+        if holder.is_public() {
+            continue;
+        }
+        let keysets: Vec<&osis_schema::core_types::Epoch> = match b {
+            SecretBox::Open(_) => Vec::new(),
+            SecretBox::Sealed(sb) => sb.keyset.iter().collect(),
+            SecretBox::Joint(jb) => jb.keysets.iter().collect(),
+            SecretBox::Symmetric(sym) => vec![&sym.epoch],
+        };
+        out.extend(keysets.into_iter().filter_map(|e| from_schema(e).ok()).map(|epoch| Need { holder, role: k.role, epoch, history: false }));
+    }
+    for k in secrets.history.keys() {
+        if let Ok(epoch) = from_schema(&k.epoch) {
+            out.push(Need { holder: *thing, role: k.role, epoch, history: true });
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
 /// `Ok(None)`: the opener holds no key for this box.
 fn open_one(thing: &Tid, k: &BoxKey, b: &SecretBox, opener: &Opener) -> Result<Option<Opened>, Error> {
     let epoch = from_schema(&k.epoch)?;

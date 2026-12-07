@@ -959,60 +959,111 @@ pub(crate) fn sealed_key(c: &CommitId, a: &Tid) -> Vec<u8> {
 /// target's `created.0` and chain can open the target's unit and download them. Parts are
 /// decoded unverified, so what they yield is reading-only: never encrypted under, and replaced
 /// by an applied valid box (spec/keys.md §9 Established and current).
-/// Its openers noted (`Indexes::pend_opened`), so it is read again whenever one learns secrets
-/// (`reread_pending`).
+/// Then what that opens in turn (`flows::reopen_from`).
 pub(crate) fn read_pending_boxes(tx: &mut Tx<'_>, blob: &osis_commit::CommitBlob, id: &CommitId) -> Result<()> {
-    let reads = pending_boxes(tx, blob, id)?;
-    let openers = reads.iter().flat_map(|(a, s, _)| std::iter::once(*a).chain(s.boxes.keys().map(|k| k.holder.0))).collect();
-    note_pending_openers(tx.core, id, openers);
-    for (a, s, from) in reads {
-        // what boxes to `a` opens with it, as for an invalid box (`read_invalid`): the same
-        // secrets whatever the order the commits came in
-        if read_for_reading(tx, &a, &s, from) {
-            crate::flows::reopen_from(tx, a)?;
-        }
+    for a in read_boxes(tx, blob, id)? {
+        crate::flows::reopen_from(tx, a)?;
     }
     Ok(())
 }
 
-/// Sets pending commit `id`'s openers (`Indexes::pend_opened`) to `openers`: those its boxes'
-/// last read found, none once it pends no more (`waits::set_pending`).
-pub(crate) fn note_pending_openers(core: &mut Core, id: &CommitId, mut openers: Vec<Tid>) {
-    openers.sort();
-    openers.dedup();
-    if core.ix.pend_openers.get(id).map(|v| v.as_slice()) == Some(openers.as_slice()) {
-        return;
-    }
-    for t in core.ix.pend_openers.get(id).cloned().unwrap_or_default().iter() {
-        core.ix.pend_opened.remove(t, id);
-    }
-    for t in &openers {
-        core.ix.pend_opened.insert(*t, *id);
-    }
-    match openers.is_empty() {
-        true => core.ix.pend_openers.remove(id),
-        false => core.ix.pend_openers.insert(*id, std::sync::Arc::new(openers)),
-    };
-}
-
-/// The pending commits whose boxes `opener`'s secrets may open (`Indexes::pend_opened`), their
-/// boxes read again for reading (`read_for_reading`), after `opener` learned secrets
-/// (`flows::reopen_from`). O(those commits' `secrets.0` parts). The things that learned.
-pub(crate) fn reread_pending(tx: &mut Tx<'_>, opener: &Tid) -> Result<Vec<Tid>> {
-    let ids: Vec<CommitId> = tx.core.ix.pend_opened.get(opener).into_iter().flatten().copied().collect();
+/// Pending commit `id`'s boxes read for reading (`read_for_reading`), its parts again while
+/// one learns (a part's secrets may open another's boxes), then the secrets that would open
+/// more of them noted (`note_awaits`). The things that learned.
+fn read_boxes(tx: &mut Tx<'_>, blob: &osis_commit::CommitBlob, id: &CommitId) -> Result<Vec<Tid>> {
+    let reads = pending_boxes(tx, blob, id)?;
     let mut learned = Vec::new();
-    for c in ids {
-        let Some(blob) = tx.txn.get_pending(&c)?.as_ref().and_then(super::decode_pending) else { continue };
-        for (a, s, from) in pending_boxes(tx, &blob, &c)? {
-            if read_for_reading(tx, &a, &s, from) {
-                learned.push(a);
+    loop {
+        let mut any = false;
+        for (a, s, from) in &reads {
+            // what boxes to `a` opens with it, as for an invalid box (`read_invalid`): the same
+            // secrets whatever the order the commits came in
+            if read_for_reading(tx, a, s, *from) {
+                any = true;
+                learned.push(*a);
             }
         }
+        if !any {
+            break;
+        }
     }
+    let awaits = reads.iter().flat_map(|(a, s, _)| osis_keys::needs(a, s).into_iter().filter(move |n| n.history || n.holder != *a)).filter(|n| !opens(tx.core, n)).collect();
+    note_awaits(tx.core, id, awaits);
+    learned.sort();
+    learned.dedup();
     Ok(learned)
 }
 
-/// Every pending commit's boxes read (`read_pending_boxes`), its openers noted: the open's
+/// Whether `n`'s secret is held as reading a pending commit's boxes uses it
+/// (`Core::ingest_view`): a box's in its holder's view or held link key, checked; a history
+/// box's in the thing's record, reading-only included.
+fn opens(core: &Core, n: &osis_keys::Need) -> bool {
+    if n.history {
+        return core.ix.secrets.get(&n.holder).is_some_and(|e| e.role(n.role).reading_secret(&n.epoch).is_some());
+    }
+    core.epochs(&n.holder).is_some_and(|e| e.role(n.role).secret(&n.epoch).is_some()) || core.link_key_epochs(&n.holder).is_some_and(|e| e.role(n.role).secret(&n.epoch).is_some())
+}
+
+/// Sets pending commit `id`'s awaited secrets (`Indexes::pend_awaits`) to `awaits`: those its
+/// boxes' last read found not held, none once it pends no more (`waits::set_pending`).
+pub(crate) fn note_awaits(core: &mut Core, id: &CommitId, mut awaits: Vec<osis_keys::Need>) {
+    awaits.sort();
+    awaits.dedup();
+    if core.ix.pend_awaited.get(id).map(|v| v.as_slice()) == Some(awaits.as_slice()) {
+        return;
+    }
+    for n in core.ix.pend_awaited.get(id).cloned().unwrap_or_default().iter() {
+        core.ix.pend_awaits.remove(&n.holder, &(*n, *id));
+    }
+    for n in &awaits {
+        core.ix.pend_awaits.insert(n.holder, (*n, *id));
+    }
+    match awaits.is_empty() {
+        true => core.ix.pend_awaited.remove(id),
+        false => core.ix.pend_awaited.insert(*id, std::sync::Arc::new(awaits)),
+    };
+}
+
+/// After `opener` learned secrets (`flows::reopen_from`), the pending commits awaiting one now
+/// held (`Indexes::pend_awaits`) have their boxes read again (`read_boxes`), in commit-id order:
+/// those awaiting a secret its record gained (`Core::learned_due`), or with `moved` (its view
+/// moved past its record: derived epochs, a link key taken up) every one awaiting a secret of
+/// it. Invariant: a pending commit's read gives more than its last only once a secret it
+/// awaits is held (what else it rests on, the reading-only caps, wakes it through `Waits`), so
+/// every arrival order reads alike and as the open's sweep does. O(the secrets learned, or
+/// with `moved` those awaited of `opener`, and the commits read), never the commits merely
+/// naming it. The things that learned.
+pub(crate) fn reread_pending(tx: &mut Tx<'_>, opener: &Tid, moved: bool) -> Result<Vec<Tid>> {
+    let learned = tx.core.learned_due.remove(opener).unwrap_or_default();
+    let mut due = std::collections::BTreeSet::new();
+    if let Some(awaiting) = tx.core.ix.pend_awaits.get(opener) {
+        let mut looked = 0;
+        let mut look = |n: &osis_keys::Need, c: &CommitId| {
+            looked += 1;
+            if opens(tx.core, n) {
+                due.insert(*c);
+            }
+        };
+        if moved {
+            awaiting.iter().for_each(|(n, c)| look(n, c));
+        } else {
+            for (role, epoch) in learned {
+                let at = |history, c| (osis_keys::Need { holder: *opener, role, epoch, history }, c);
+                awaiting.range(at(false, CommitId([0; 32]))..=at(true, CommitId([u8::MAX; 32]))).for_each(|(n, c)| look(n, c));
+            }
+        }
+        osis_base::costs::count("pending: awaited secrets looked at", looked);
+    }
+    osis_base::costs::count("pending: boxes read again", due.len() as u64);
+    let mut out = Vec::new();
+    for c in due {
+        let Some(blob) = tx.txn.get_pending(&c)?.as_ref().and_then(super::decode_pending) else { continue };
+        out.extend(read_boxes(tx, &blob, &c)?);
+    }
+    Ok(out)
+}
+
+/// Every pending commit's boxes read (`read_pending_boxes`), its awaited secrets noted: the open's
 /// sweep (`flows::reopen_all`), as each arrival reads them.
 pub(crate) fn read_all_pending(tx: &mut Tx<'_>) -> Result<()> {
     let ids: Vec<CommitId> = tx.core.ix.pending.keys().copied().collect();
@@ -1524,6 +1575,50 @@ fn refused_boxes_read_when_a_grant_applies() {
         let early = run(0);
         assert_eq!(early, 2 * osis_keys::MAX_READING_PER_AUTHOR, "X's own budget and the chainless pool");
         assert_eq!([run(1), run(2)], [early; 2], "the chain's arrival order changes nothing");
+    }
+
+    // spec/keys.md §9 (Reading-only secrets), notes/principles.md (Fast by construction): a
+    // secret learned reads again only the pending commits awaiting it, never every one naming
+    // its thing. Each of a flood's commits gives the grantee a fresh epoch of `t` and needs no
+    // other's, so the reads again stay flat as the flood grows. Fails when a learned secret reads
+    // again every pending commit on `t` (n²/2 reads).
+    #[test]
+    fn a_learned_secret_reads_again_only_what_awaits_it() {
+        let work = |n: usize| {
+            let (mut lp, t) = grantee_world(3);
+            osis_base::costs::take();
+            flood(&mut lp, t, 2..3, n);
+            let work = osis_base::costs::take().iter().filter(|x| x.0.starts_with("pending: ")).map(|x| x.2).sum::<u64>();
+            assert_eq!(candidates(&lp, &t), n, "every commit of the flood reads");
+            work
+        };
+        let (small, big) = (work(8), work(32));
+        assert!(big <= 4 * small.max(8), "work in proportion to the flood: {small} at 8, {big} at 32");
+    }
+
+    // spec/links.md §1 (the link key: its secrets derived from the seed), spec/keys.md §9 (Reading-only
+    // secrets): a pending commit's box to link key L, come while L is not held, opens for reading
+    // once L is taken up, though no record learned L's secrets (they come from the seed:
+    // `flows::take_up_opener`). Fails when a take-up reads again only the pending commits
+    // awaiting what a record learned.
+    #[test]
+    fn a_pending_box_to_a_link_key_opens_once_it_is_held() {
+        let (mut lp, t) = grantee_world(3);
+        let (seed, k) = (osis_crypto::Secret32::from_bytes([5; 32]), Tid::from_bytes([6; 15]));
+        let l = crate::identity::link_key_tid(&seed, k);
+        let mut held = ThingEpochs::default();
+        held.read.set_established(Epoch::new(1, [0; 32]).unwrap(), osis_keys::Provenance::Fixed);
+        let keys = osis_keys::HolderKeys::default().with_own(&ThingEpochs::link_key(&l, &seed));
+        let rcpt = osis_keys::Recipient { holder: l, role: Role::Read, keys, floor: 0 };
+        let rot = osis_keys::rotate(&t, &[Role::Read].into(), &held, &ct::Secrets::default(), &[rcpt], &osis_keys::Names::default(), &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
+        let v = ct::Secrets { boxes: rot.secrets.boxes, history: rot.secrets.history.into_iter().collect() }.to_value();
+        let rec = lp.peers[0].engine.get_typed(&t, &ct::CREATED).unwrap().unwrap();
+        let bytes = forge_role_commit(&mut lp, 2, t, &rec, &v);
+        assert!(matches!(lp.peers[1].receive(&bytes, Vec::new()).unwrap(), crate::Ingested::Pending(..)));
+        assert_eq!(candidates(&lp, &t), 0, "L is not held");
+        lp.peers[1].engine.hold_link_key(seed, k).unwrap();
+        assert_eq!(candidates(&lp, &t), 1, "the box to L opens for reading");
+        lp.peers[1].engine.check_index();
     }
 
     // spec/keys.md §9 (Reading-only secrets): X's commits refused in the chainless pool, which

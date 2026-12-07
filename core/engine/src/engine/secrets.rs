@@ -179,8 +179,29 @@ impl Core {
         let (epochs, untaken, full) = self.ingest_view(thing, secrets, read, alts);
         self.waits.untaken(*thing, untaken, whole);
         let Some(epochs) = epochs else { return (false, full) };
+        self.note_learned(thing, &epochs);
         self.ix.secrets.insert(*thing, epochs);
         (true, full)
+    }
+
+    /// Notes in `learned_due` the epochs whose secret `thing`'s record comes to hold as `new`:
+    /// for reading, or checked. O(`new`'s epochs), as the compare that found it changed.
+    fn note_learned(&mut self, thing: &Tid, new: &ThingEpochs) {
+        let before = self.ix.secrets.get(thing);
+        let mut learned = Vec::new();
+        for r in ROLES {
+            let was = before.map(|b| b.role(r));
+            for (e, _) in new.role(r).epochs() {
+                let held = |re: Option<&osis_keys::RoleEpochs>| (re.and_then(|x| x.reading_secret(e)).is_some(), re.and_then(|x| x.secret(e)).is_some());
+                let ((reading, checked), (had_reading, had_checked)) = (held(Some(new.role(r))), held(was));
+                if reading && !had_reading || checked && !had_checked {
+                    learned.push((r, *e));
+                }
+            }
+        }
+        if !learned.is_empty() {
+            self.learned_due.entry(*thing).or_default().extend(learned);
+        }
     }
 
     /// Sets on `e` the authors of its reading-only sources (and `also`) whose chain is not held

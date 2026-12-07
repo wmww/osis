@@ -568,14 +568,13 @@ indexes! {
     pub pend_by: JSetMap<Tid, CommitId>,
     /// `pend_by`'s keys per pending commit.
     pub pend_needs: JMap<CommitId, Arc<Vec<Tid>>>,
-    /// Pending commits per opener of their `secrets.0` boxes, as their boxes were last read
-    /// (`apply::keys::read_pending_boxes`): each thing a part is on (its history boxes) and each
-    /// box's holder, so a pending box is read again once its opener learns secrets
-    /// (`flows::reopen_from`). Derived from the pending rows (the open's `reopen_all` reads
-    /// each), never persisted.
-    pub pend_opened: JSetMap<Tid, CommitId>,
-    /// `pend_opened`'s keys per pending commit.
-    pub pend_openers: JMap<CommitId, Arc<Vec<Tid>>>,
+    /// Pending commits per secret that would open more of their `secrets.0` boxes, keyed by its
+    /// holder: those not held at the boxes' last read (`apply::keys::read_boxes`), so a pending
+    /// commit is read again once one is (`apply::keys::reread_pending`). Derived from the pending
+    /// rows (the open's `reopen_all` reads each), never persisted.
+    pub pend_awaits: JSetMap<Tid, (osis_keys::Need, CommitId)>,
+    /// `pend_awaits`' entries per pending commit.
+    pub pend_awaited: JMap<CommitId, Arc<Vec<osis_keys::Need>>>,
     pub void: JSet<CommitId>,
     /// Freed links judged freed, by (blob, thing) (`retention::freed`): what sync deletes.
     pub freed: JMap<(osis_base::BlobId, Tid), Arc<crate::retention::freed::Freed>>,
@@ -1210,6 +1209,9 @@ pub struct Core {
     /// Commits whose carriers moved, that were taken, or that stopped pending this transaction:
     /// judged at its end (`apply::carriers::settle`).
     pub carriers_due: BTreeSet<CommitId>,
+    /// Per thing, the epochs whose secret its record came to hold this transaction (for reading,
+    /// or checked), till the pending commits awaiting them are read (`apply::keys::reread_pending`).
+    pub learned_due: BTreeMap<Tid, BTreeSet<(osis_base::Role, osis_keys::Epoch)>>,
     /// Aspects with a forgotten commit's name (`Indexes::forgotten_names`) whose held snapshots moved this
     /// transaction: judged at its end (`retention::names::settle_due`).
     pub forgotten_names_due: BTreeSet<(Tid, Ak)>,
@@ -2011,6 +2013,7 @@ impl Core {
             kept_things_due: _,
             freed_due: _,
             carriers_due: _,
+            learned_due: _,
             forgotten_names_due: _,
             forgotten_due: _,
             handed_due: _,
@@ -2364,6 +2367,7 @@ impl Core {
             kept_things_due: BTreeSet::new(),
             freed_due: BTreeSet::new(),
             carriers_due: BTreeSet::new(),
+            learned_due: BTreeMap::new(),
             forgotten_names_due: BTreeSet::new(),
             forgotten_due: BTreeSet::new(),
             handed_due: BTreeSet::new(),
@@ -3037,6 +3041,7 @@ fn end_settle<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
         r = then(r, || crate::apply::carriers::settle(tx));
     }
     tx.core.carriers_due.clear();
+    tx.core.learned_due.clear();
     // the blob waits of what pends no more go (`apply::walks::settle`)
     crate::apply::walks::settle(tx.core);
     // the history rows follow every change of what is held above
