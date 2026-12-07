@@ -13,7 +13,7 @@
 - Local branch `davit-move-kept-wip` (unlanded): Lost access waiting for the move-to-kept log; useful only once Tess answers who logs the move (issues/move-to-kept-logs-nothing.md). Delete if the answer makes it moot.
 
 
-- `davit-spec-wire`: spec rewrite piece 8 (wire.md to layouts; rules to their files).
+- `davit-spec-wire-review`: old-against-new review of spec piece 8 (wire layouts exact against the code).
 - `davit-carried-drop`: a carried lowering dropped at pass end, and a keyset counting without it (issues/carried-lowering-dropped-at-pass-end.md).
 
 - `davit-snapshot-1-review`: review and gate of snapshot reads piece 1 (memo time as intervals), plus known-failure labels in crate test runs. Piece 2 (memo views) next.
