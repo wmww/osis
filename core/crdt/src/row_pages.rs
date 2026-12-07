@@ -89,7 +89,10 @@ fn page_key(first: &[u8]) -> Vec<u8> {
 
 /// The key of the level of rows starting with `prefix`.
 fn level_of(prefix: &[u8]) -> Vec<u8> {
-    osis_base::hash::hash(prefix).get(..LEVEL).unwrap_or_default().to_vec()
+    // the top level's, read at every row's lookup, hashed once
+    static TOP: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    let hashed = || osis_base::hash::hash(prefix).get(..LEVEL).unwrap_or_default().to_vec();
+    if prefix.is_empty() { TOP.get_or_init(hashed).clone() } else { hashed() }
 }
 
 /// What page `id` of the level of `prefix` covers: the keys starting with `prefix` + its chunk.
@@ -156,7 +159,7 @@ fn unpack(mut b: &[u8]) -> Result<Vec<u8>, Corrupt> {
 }
 
 fn encode(p: &Page) -> Vec<u8> {
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(size(p) + 8 * p.len());
     let mut last: &[u8] = &[];
     for (k, v) in p {
         let shared = k.iter().zip(last).take_while(|(a, b)| a == b).count().min(u16::MAX as usize);
@@ -174,24 +177,31 @@ fn decode(b: &[u8]) -> Result<Page, Corrupt> {
     let bad = Corrupt("row page");
     let plain = unpack(b)?;
     let mut b = plain.as_slice();
-    let mut out = Page::new();
-    let mut last: Vec<u8> = Vec::new();
-    let take = |b: &mut &[u8], n: usize| -> Result<Vec<u8>, Corrupt> {
-        let (a, rest) = b.split_at_checked(n).ok_or(bad)?;
+    let mut last: &[u8] = &[];
+    fn take<'a>(b: &mut &'a [u8], n: usize) -> Result<&'a [u8], Corrupt> {
+        let (a, rest) = b.split_at_checked(n).ok_or(Corrupt("row page"))?;
         *b = rest;
-        Ok(a.to_vec())
-    };
+        Ok(a)
+    }
+    // rows come in key order: each goes last in the map
+    let mut rows: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
     while !b.is_empty() {
         let shared = u16::from_be_bytes(take(&mut b, 2)?.try_into().map_err(|_| bad)?) as usize;
         let n = u16::from_be_bytes(take(&mut b, 2)?.try_into().map_err(|_| bad)?) as usize;
-        let mut k = last.get(..shared).ok_or(bad)?.to_vec();
-        k.extend_from_slice(&take(&mut b, n)?);
+        let tail = take(&mut b, n)?;
+        let mut k = Vec::with_capacity(shared + n);
+        k.extend_from_slice(last.get(..shared).ok_or(bad)?);
+        k.extend_from_slice(tail);
         let vn = u32::from_be_bytes(take(&mut b, 4)?.try_into().map_err(|_| bad)?) as usize;
-        let v = take(&mut b, vn)?;
-        last.clone_from(&k);
-        out.insert(k, v);
+        let v = take(&mut b, vn)?.to_vec();
+        if rows.last().is_some_and(|r| r.0 >= k) {
+            return Err(bad);
+        }
+        rows.push((k, v));
+        last = rows.last().map(|r| r.0.as_slice()).unwrap_or_default();
     }
-    Ok(out)
+    // sorted and distinct: built whole, not row by row
+    Ok(rows.into_iter().collect())
 }
 
 fn size(p: &Page) -> usize {
@@ -337,9 +347,14 @@ impl<R: Rows, C: BorrowMut<PageCache>> PagedRows<R, C> {
     }
 
     /// Page `first`, held as changed until `flush`.
+    /// Its decoded copy moves out of the cache, which keeps the stored bytes: a change dropped
+    /// unflushed decodes them again.
     fn page_mut(&mut self, first: &[u8]) -> &mut Page {
-        let read = self.cache.borrow().pages.get(first).and_then(|x| x.page.as_ref());
-        self.changed.entry(first.to_vec()).or_insert_with(|| Some(read.cloned().unwrap_or_default())).get_or_insert_with(Page::new)
+        if !self.changed.contains_key(first) {
+            let read = self.cache.borrow_mut().pages.get_mut(first).and_then(|x| x.page.take());
+            self.changed.insert(first.to_vec(), Some(read.unwrap_or_default()));
+        }
+        self.changed.entry(first.to_vec()).or_default().get_or_insert_with(Page::new)
     }
 
     /// The key of the last page of `level` keyed below `bound` (above `level`), changed or

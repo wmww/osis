@@ -699,7 +699,12 @@ pub(super) fn index_exact(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, when: &str) -> Re
         assert!(!bounded(tx.core, tid, ak) || !fresh.any_dead, "{when}: dated {tid:?} {ak:?} keeps no held writes, yet a held write is dead");
         return Ok(fresh);
     }
-    let kept: std::collections::BTreeMap<Vec<u8>, Vec<u8>> = index(tx, tid, ak, Shred::No)?.rows.scan(&[], FOLLOWED, usize::MAX)?.into_iter().collect();
+    let kept = index(tx, tid, ak, Shred::No)?.rows.scan(&[], FOLLOWED, usize::MAX)?;
+    // a scan gives each row once, in key order
+    if kept.iter().map(|(k, v)| (k, v)).eq(fresh.rows.0.iter()) {
+        return Ok(fresh);
+    }
+    let kept: std::collections::BTreeMap<Vec<u8>, Vec<u8>> = kept.into_iter().collect();
     let diff: Vec<String> = kept.keys().chain(fresh.rows.0.keys()).filter(|k| kept.get(*k) != fresh.rows.0.get(*k)).take(4).map(|k| format!("{:?}: kept {:?}, fresh {:?}", osis_base::hex::encode(k), kept.get(k).map(|v| osis_base::hex::encode(v)), fresh.rows.0.get(k).map(|v| osis_base::hex::encode(v)))).collect();
     assert!(diff.is_empty(), "{when}: the held writes of {tid:?} {ak:?} differ from those of its held bodies: {diff:?}");
     Ok(fresh)
