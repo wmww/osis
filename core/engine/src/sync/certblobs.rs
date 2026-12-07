@@ -151,7 +151,7 @@ pub(crate) fn seal_cert_blob(w: &osis_crypto::Secret32, plain: &[u8], tids: BTre
 struct Followers {
     /// Per record named (`Certified::namers`), the read things naming it whose units carry it
     /// as a certificate (`Engine::cert_carriers`).
-    carriers: Effects<Tid, Arc<BTreeSet<Tid>>>,
+    carriers: Effects<Tid, Arc<BTreeSet<Unit>>>,
     /// The records named from the first follow on.
     named: Option<Feed<Tid>>,
     /// The follow's fixed point (`certified`'s inside it).
@@ -164,23 +164,23 @@ impl Default for Followers {
     }
 }
 
-/// Per read thing, the records its units carry as certificates (`Engine::certificate_records`),
+/// Per opened unit, the records it carries as certificates (`Engine::certificate_records`),
 /// followed per record: a record named, held or minted anew judges itself alone, never the other
-/// records its namers name. Bounded by what is held: a row per read thing naming a record its
+/// records its namers name. Bounded by what is held: a row per opened unit naming a record its
 /// closure does not carry.
 #[derive(Clone, Default)]
 pub(crate) struct CertRecords {
     followers: Followers,
-    /// Per record, the read things carrying it, as placed.
-    carriers: BTreeMap<Tid, Arc<BTreeSet<Tid>>>,
-    pub(crate) rows: Stamped<Tid, Arc<BTreeSet<Tid>>>,
+    /// Per record, the opened units carrying it, as placed.
+    carriers: BTreeMap<Tid, Arc<BTreeSet<Unit>>>,
+    pub(crate) rows: Stamped<Unit, Arc<BTreeSet<Tid>>>,
     /// Whether a row moved since the running follow began.
     wrote: bool,
 }
 
 impl CertRecords {
-    /// Record `x`'s carriers are `now`: the rows of the read things it came to or left.
-    fn place(&mut self, x: Tid, now: Arc<BTreeSet<Tid>>) {
+    /// Record `x`'s carriers are `now`: the rows of the units it came to or left.
+    fn place(&mut self, x: Tid, now: Arc<BTreeSet<Unit>>) {
         let was = match now.is_empty() {
             true => self.carriers.remove(&x),
             false => self.carriers.insert(x, now.clone()),
@@ -208,24 +208,24 @@ impl Engine {
     /// seal floor, `minted_above_floor`, is so carried) or that its role entries' evidence names (`Certs::role_records`: a
     /// holder of the stub takes role entries alone), held here; of a kept unit, none its thing's
     /// walk reads (its thing unit carries those, spec/permissions.md §4 Copies). A read of the
-    /// rows of `s`'s read thing alone.
+    /// rows of `s` alone (and of a kept unit's thing unit's walk).
     pub fn certificate_records(&mut self, s: &Unit) -> Result<Arc<BTreeSet<Tid>>> {
         self.follow_cert_records()?;
         let mut out = BTreeSet::new();
-        if let Some(t) = self.read_thing(s)? {
+        if self.read_thing(s)?.is_some() {
             let walk = match s.kind {
-                crate::sync::UnitKind::Kept => self.core.certified.walk.get(&t).cloned(),
+                crate::sync::UnitKind::Kept => self.core.certified.walk.get(&Unit::thing(s.tid)).cloned(),
                 crate::sync::UnitKind::Thing => None,
             };
             let walked = |x: &Tid| walk.as_ref().is_some_and(|w| w.records.contains(x));
-            out.extend(self.core.cert_records.rows.get(&t).into_iter().flat_map(|x| x.iter().copied()).filter(|x| !walked(x)));
+            out.extend(self.core.cert_records.rows.get(s).into_iter().flat_map(|x| x.iter().copied()).filter(|x| !walked(x)));
         }
         Ok(Arc::new(out))
     }
 
     /// The records `s` carries as certificates (`certificate_records`) by certificate epoch (spec/crypto.md §5
     /// Who wraps under what; spec/permissions.md §4 Logging certificates: one record blob per
-    /// certificate epoch), each at its certificate epoch at the read thing whose certificates carry it (else the first) as its
+    /// certificate epoch), each at its certificate epoch at `s`'s thing as its
     /// record blob is wrapped there (`cert_wrap_under`: a sync epoch for one a node keeping the
     /// thing unread reads, else a read epoch), a record of no certificate epoch here (no epoch to wrap under)
     /// in none.
@@ -241,13 +241,13 @@ impl Engine {
         Ok(out)
     }
 
-    /// The read things naming record `x` (`Certified::namers`) whose units carry it as a
-    /// certificate: held here, and named by the thing's role entries' evidence or carried by no
-    /// body of the thing (`certificate_records`). Reads per (namer, `x`).
-    fn cert_carriers(&mut self, x: &Tid) -> Result<Arc<BTreeSet<Tid>>> {
+    /// The opened units naming record `x` (`Certified::namers`) that carry it as a
+    /// certificate: held here, and named by their thing's role entries' evidence or carried by no
+    /// body of theirs (`certificate_records`). Reads per (namer, `x`).
+    fn cert_carriers(&mut self, x: &Tid) -> Result<Arc<BTreeSet<Unit>>> {
         // counted: tests read that a make judges the records it moved, not every record named
         osis_base::costs::count("certificate records: judged", 1);
-        let namers: Vec<Tid> = self.core.certified.namers.get(x).into_iter().flat_map(|n| n.iter().copied()).collect();
+        let namers: Vec<Unit> = self.core.certified.namers.get(x).into_iter().flat_map(|n| n.iter().copied()).collect();
         if namers.is_empty() || self.core.created(x).is_none() {
             return Ok(Arc::default());
         }
@@ -258,7 +258,7 @@ impl Engine {
                 out.insert(t);
                 continue;
             }
-            if !(plain && *x == t && self.minted_above_floor(x, &t)) {
+            if !(plain && *x == t.tid && self.minted_above_floor(x, &t.tid)) {
                 out.insert(t);
             }
         }
@@ -301,12 +301,13 @@ impl Engine {
         Ok(self.core.cert_records.wrote | moved)
     }
 
-    /// The records read thing `t`'s units carry as certificates, derived whole
-    /// (`cert_carriers` the other way): for tests.
+    /// The records opened unit `u` carries as certificates, derived whole (`cert_carriers` the
+    /// other way): for tests.
     #[cfg(test)]
-    pub(crate) fn cert_records_whole(&mut self, t: &Tid) -> Result<BTreeSet<Tid>> {
-        let records = self.certified_records(t)?;
-        let role = self.core.certified.role_records.get(t).cloned().unwrap_or_default();
+    pub(crate) fn cert_records_whole(&mut self, u: &Unit) -> Result<BTreeSet<Tid>> {
+        let t = &u.tid;
+        let records = self.certified_records(u)?;
+        let role = self.core.certified.role_records.get(u).cloned().unwrap_or_default();
         let mut out = BTreeSet::new();
         for x in records.iter() {
             if self.core.created(x).is_some() && (role.contains(x) || !(x == t && self.minted_unrotated(x) && self.minted_above_floor(x, t))) {

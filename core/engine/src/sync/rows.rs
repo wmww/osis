@@ -24,10 +24,9 @@ pub(crate) struct SyncRows {
     pub(crate) held: Stamped<Unit, Holding>,
     /// `held`'s keys: a feed gives the units entering it.
     ids: StampedSet<Unit>,
-    /// The things opening a unit by a read secret, read or held as a stub (read per thing; a
-    /// feed gives those added), and how many each opens.
-    pub(crate) read: StampedSet<Tid>,
-    read_count: BTreeMap<Tid, usize>,
+    /// The units opened by a read secret of their thing, read or held as a stub (read per unit;
+    /// a feed gives those added).
+    pub(crate) read: StampedSet<Unit>,
     /// The follow's fixed point.
     quiet: Quiet,
     /// Debug builds: the things followed in the closure, and the closure last compared with them.
@@ -46,7 +45,6 @@ impl Default for SyncRows {
             held: Stamped::default(),
             ids: StampedSet::default(),
             read: StampedSet::default(),
-            read_count: BTreeMap::new(),
             quiet: Quiet::default(),
             #[cfg(debug_assertions)]
             things: BTreeSet::new(),
@@ -61,8 +59,8 @@ impl SyncRows {
     /// now leave the set.
     fn moved(&mut self, t: &Tid, ids: Vec<(Unit, Holding)>) {
         for (s, h) in self.ids_of.remove(t).unwrap_or_default() {
-            if h.opens() {
-                self.uncount(t);
+            if h.opens() && !ids.iter().any(|(x, g)| *x == s && g.opens()) {
+                self.read.remove(&s);
             }
             if !ids.iter().any(|(x, _)| *x == s) {
                 self.held.remove(&s);
@@ -72,27 +70,13 @@ impl SyncRows {
         for (s, h) in &ids {
             debug_assert_eq!(s.tid, *t, "a thing is synced under its own units");
             if h.opens() {
-                let n = self.read_count.entry(*t).or_default();
-                *n += 1;
-                if *n == 1 {
-                    self.read.insert(*t);
-                }
+                self.read.insert(*s);
             }
             self.held.insert(*s, *h);
             self.ids.insert(*s);
         }
         if !ids.is_empty() {
             self.ids_of.insert(*t, ids);
-        }
-    }
-
-    fn uncount(&mut self, x: &Tid) {
-        if let Some(n) = self.read_count.get_mut(x) {
-            *n -= 1;
-            if *n == 0 {
-                self.read_count.remove(x);
-                self.read.remove(x);
-            }
         }
     }
 }

@@ -743,7 +743,6 @@ fn a_mint_admins_later_reader_reads_nothing_once_its_record_grant_goes() {
     later_reader_reads_nothing(None);
 }
 
-#[ignore = "issues/kept-unit-not-its-own.md: node 2's kept unit never carries its grant and lowering"]
 #[test]
 fn a_mint_admins_later_reader_reads_nothing_its_record_grant_lowered_to_sync_no_longer_gives() {
     later_reader_reads_nothing(Some(Role::Sync));

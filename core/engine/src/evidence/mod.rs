@@ -113,7 +113,7 @@ impl std::ops::Sub for Counts {
 
 /// The held copies and what the closure looks them up by.
 #[derive(Clone, Debug)]
-struct Ix<C, T, H> {
+struct Ix<C, T, H, S> {
     copies: HeldCopies<C, T, H>,
     on_thing: BTreeMap<T, BTreeSet<C>>,
     /// Copies with a grant write on the edge, or (a thing's edge on itself) a closing part of
@@ -122,23 +122,24 @@ struct Ix<C, T, H> {
     /// The stamps of what a closure looks up (`Row`), and of each unit's closure: a derived
     /// value that read the derivation moves with the rows it read (`osis_base::memo`).
     stamps: Stamps,
+    sid: std::marker::PhantomData<S>,
 }
 
 /// What a reader of the derivation depends on, as its stamps name it: one closure lookup (a
 /// copy's parts, the copies on an edge) or one unit's
 /// closure (`required`, `edges`).
 #[derive(Hash)]
-enum Row<'a, C, T, H> {
+enum Row<'a, C, T, H, S> {
     Copy(&'a CopyId<C, T>),
     Edge(&'a Edge<T, H>),
-    Sid(&'a T),
+    Sid(&'a S),
 }
 
-impl<C: Hash, T: Hash, H: Hash> Ix<C, T, H> {
-    fn read(&self, r: Row<'_, C, T, H>) {
+impl<C: Hash, T: Hash, H: Hash, S: Hash> Ix<C, T, H, S> {
+    fn read(&self, r: Row<'_, C, T, H, S>) {
         self.stamps.read(&r);
     }
-    fn wrote(&self, r: Row<'_, C, T, H>) {
+    fn wrote(&self, r: Row<'_, C, T, H, S>) {
         self.stamps.wrote(&r, true);
     }
 }
@@ -181,39 +182,40 @@ enum Item<C, T, H> {
 }
 
 /// What an update leaves to do: closures to extend, units to close again.
-struct Todo<C, T, H> {
-    work: BTreeMap<T, Vec<Item<C, T, H>>>,
-    dirty: BTreeSet<T>,
+struct Todo<C, T, H, S> {
+    work: BTreeMap<S, Vec<Item<C, T, H>>>,
+    dirty: BTreeSet<S>,
 }
 
-impl<C, T, H> Default for Todo<C, T, H> {
+impl<C, T, H, S> Default for Todo<C, T, H, S> {
     fn default() -> Self {
         Todo { work: BTreeMap::new(), dirty: BTreeSet::new() }
     }
 }
 
-impl<C, T: Ord + Clone, H> Todo<C, T, H> {
-    fn push(&mut self, sid: &T, item: Item<C, T, H>) {
+impl<C, T, H, S: Ord + Clone> Todo<C, T, H, S> {
+    fn push(&mut self, sid: &S, item: Item<C, T, H>) {
         self.work.entry(sid.clone()).or_default().push(item);
     }
 }
 
-/// The evidence of every unit registered, over one node's held copies.
+/// The evidence of every unit registered (`S`: how a unit is named), over one node's held copies.
 #[derive(Clone, Debug)]
-pub struct Evidence<C, T, H = T> {
-    ix: Ix<C, T, H>,
-    sids: BTreeMap<T, Sid<C, T, H>>,
-    edge_sids: BTreeMap<Edge<T, H>, BTreeSet<T>>,
-    member_sids: BTreeMap<CopyId<C, T>, BTreeSet<T>>,
-    thing_sids: BTreeMap<T, BTreeSet<T>>,
+pub struct Evidence<C, T, H = T, S = T> {
+    ix: Ix<C, T, H, S>,
+    sids: BTreeMap<S, Sid<C, T, H>>,
+    edge_sids: BTreeMap<Edge<T, H>, BTreeSet<S>>,
+    member_sids: BTreeMap<CopyId<C, T>, BTreeSet<S>>,
+    thing_sids: BTreeMap<T, BTreeSet<S>>,
     counts: Counts,
 }
 
-impl<C, T, H> Default for Evidence<C, T, H>
+impl<C, T, H, S> Default for Evidence<C, T, H, S>
 where
     C: Ord + Copy + Debug + Hash,
     T: Ord + Copy + Debug + Hash,
     H: Holds<T>,
+    S: Ord + Copy + Debug + Hash,
 {
     fn default() -> Self {
         Self::new()
@@ -242,11 +244,12 @@ fn close_of<T: Copy, H: Holds<T>>(e: &Edge<T, H>) -> Option<Edge<T, H>> {
     e.0.as_thing().map(|g| (e.0, g))
 }
 
-impl<C, T, H> Evidence<C, T, H>
+impl<C, T, H, S> Evidence<C, T, H, S>
 where
     C: Ord + Copy + Debug + Hash,
     T: Ord + Copy + Debug + Hash,
     H: Holds<T>,
+    S: Ord + Copy + Debug + Hash,
 {
     pub fn new() -> Self {
         let ix = Ix {
@@ -254,6 +257,7 @@ where
             on_thing: BTreeMap::new(),
             on_edge: BTreeMap::new(),
             stamps: Stamps::named("evidence"),
+            sid: std::marker::PhantomData,
         };
         Evidence { ix, sids: BTreeMap::new(), edge_sids: BTreeMap::new(), member_sids: BTreeMap::new(), thing_sids: BTreeMap::new(), counts: Counts::default() }
     }
@@ -268,41 +272,41 @@ where
     }
 
     /// The copies S's evidence holds (things outside its unit), each with a reason.
-    pub fn required(&self, sid: &T) -> Option<&Required<C, T, H>> {
+    pub fn required(&self, sid: &S) -> Option<&Required<C, T, H>> {
         self.ix.read(Row::Sid(sid));
         self.sids.get(sid).map(|s| &s.closure.members)
     }
 
     /// The edges S's evidence uses.
-    pub fn edges(&self, sid: &T) -> Option<&BTreeSet<Edge<T, H>>> {
+    pub fn edges(&self, sid: &S) -> Option<&BTreeSet<Edge<T, H>>> {
         self.ix.read(Row::Sid(sid));
         self.sids.get(sid).map(|s| &s.closure.edges)
     }
 
     /// The edges S's bodies bring and how many bring each.
-    pub fn atoms(&self, sid: &T) -> Option<&BTreeMap<Edge<T, H>, usize>> {
+    pub fn atoms(&self, sid: &S) -> Option<&BTreeMap<Edge<T, H>, usize>> {
         self.read_all();
         self.sids.get(sid).map(|s| &s.atoms.edges)
     }
 
     /// S's evidence computed from nothing over the held copies (the same closure).
-    pub fn from_scratch(&self, sid: &T) -> Option<Required<C, T, H>> {
+    pub fn from_scratch(&self, sid: &S) -> Option<Required<C, T, H>> {
         self.from_scratch_counted(sid).map(|r| r.0)
     }
 
     /// `from_scratch` with the work it did.
-    pub fn from_scratch_counted(&self, sid: &T) -> Option<(Required<C, T, H>, Counts)> {
+    pub fn from_scratch_counted(&self, sid: &S) -> Option<(Required<C, T, H>, Counts)> {
         let mut counts = Counts::default();
         let cl = self.closed_counted(sid, &mut counts)?;
         Some((cl.members, counts))
     }
 
     /// S's closure from nothing.
-    fn closed_from_scratch(&self, sid: &T) -> Option<Closure<C, T, H>> {
+    fn closed_from_scratch(&self, sid: &S) -> Option<Closure<C, T, H>> {
         self.closed_counted(sid, &mut Counts::default())
     }
 
-    fn closed_counted(&self, sid: &T, counts: &mut Counts) -> Option<Closure<C, T, H>> {
+    fn closed_counted(&self, sid: &S, counts: &mut Counts) -> Option<Closure<C, T, H>> {
         self.read_all();
         let s = self.sids.get(sid)?;
         let atoms = self.atoms_of(&s.unit, counts);
@@ -348,9 +352,9 @@ where
     /// (edge, member, thing → units) hold exactly what the units do.
     pub fn check(&self) -> Result<(), String> {
         self.read_all();
-        let mut edge_sids: BTreeMap<Edge<T, H>, BTreeSet<T>> = BTreeMap::new();
-        let mut member_sids: BTreeMap<CopyId<C, T>, BTreeSet<T>> = BTreeMap::new();
-        let mut thing_sids: BTreeMap<T, BTreeSet<T>> = BTreeMap::new();
+        let mut edge_sids: BTreeMap<Edge<T, H>, BTreeSet<S>> = BTreeMap::new();
+        let mut member_sids: BTreeMap<CopyId<C, T>, BTreeSet<S>> = BTreeMap::new();
+        let mut thing_sids: BTreeMap<T, BTreeSet<S>> = BTreeMap::new();
         for (sid, s) in &self.sids {
             // the same copies (each with the first reason found, which may differ)
             let scratch = self.closed_from_scratch(sid).map(|c| c.members).unwrap_or_default();
@@ -372,7 +376,7 @@ where
             }
         }
         // `leave` may leave a thing's set empty
-        let things: BTreeMap<T, BTreeSet<T>> = self.thing_sids.iter().filter(|(_, s)| !s.is_empty()).map(|(k, v)| (*k, v.clone())).collect();
+        let things: BTreeMap<T, BTreeSet<S>> = self.thing_sids.iter().filter(|(_, s)| !s.is_empty()).map(|(k, v)| (*k, v.clone())).collect();
         if edge_sids != self.edge_sids || member_sids != self.member_sids || thing_sids != things {
             return Err("a reverse index (edge, member, thing → units) is stale".into());
         }
@@ -380,7 +384,7 @@ where
     }
 
     /// Registers unit `sid` with an empty unit.
-    pub fn add_sid(&mut self, sid: T) {
+    pub fn add_sid(&mut self, sid: S) {
         if self.sids.contains_key(&sid) {
             return;
         }
@@ -390,7 +394,7 @@ where
     }
 
     /// Unit `sid` registered no more: its unit and closure go, in proportion to them.
-    pub fn remove_sid(&mut self, sid: &T) {
+    pub fn remove_sid(&mut self, sid: &S) {
         let Some(s) = self.sids.remove(sid) else { return };
         self.ix.stamps.moved();
         self.ix.wrote(Row::Sid(sid));
@@ -406,13 +410,13 @@ where
     }
 
     /// The units registered.
-    pub fn sids(&self) -> impl Iterator<Item = T> + '_ {
+    pub fn sids(&self) -> impl Iterator<Item = S> + '_ {
         self.read_all();
         self.sids.keys().copied()
     }
 
     /// Unit `sid`'s things as registered (`join`).
-    pub fn unit_of(&self, sid: &T) -> Option<&BTreeSet<T>> {
+    pub fn unit_of(&self, sid: &S) -> Option<&BTreeSet<T>> {
         self.ix.read(Row::Sid(sid));
         self.sids.get(sid).map(|s| &s.unit)
     }
@@ -424,18 +428,18 @@ where
     }
 
     /// `t` joins S's unit.
-    pub fn join(&mut self, sid: &T, t: T) {
+    pub fn join(&mut self, sid: &S, t: T) {
         self.retag(sid, t, true);
     }
 
     /// `t` leaves S's unit.
-    pub fn leave(&mut self, sid: &T, t: T) {
+    pub fn leave(&mut self, sid: &S, t: T) {
         self.retag(sid, t, false);
     }
 
     /// `t` joins S's unit (`joins`) or leaves it: copies on t become bodies, or what the bodies on
     /// t still need becomes copies.
-    fn retag(&mut self, sid: &T, t: T, joins: bool) {
+    fn retag(&mut self, sid: &S, t: T, joins: bool) {
         let Some(s) = self.sids.get_mut(sid) else { return };
         let moved = if joins { s.unit.insert(t) } else { s.unit.remove(&t) };
         if !moved {
@@ -499,7 +503,7 @@ where
         self.settle(todo);
     }
 
-    fn forget_one(&mut self, c: &CopyId<C, T>, todo: &mut Todo<C, T, H>) {
+    fn forget_one(&mut self, c: &CopyId<C, T>, todo: &mut Todo<C, T, H, S>) {
         if !self.ix.copies.contains_key(c) {
             return;
         }
@@ -551,13 +555,13 @@ where
     }
 
     /// Body `c` enters S (`add`) or leaves it.
-    fn body_move(&mut self, sid: &T, c: &CopyId<C, T>, add: bool, todo: &mut Todo<C, T, H>) {
+    fn body_move(&mut self, sid: &S, c: &CopyId<C, T>, add: bool, todo: &mut Todo<C, T, H, S>) {
         self.counts.bodies += 1;
         let edges = self.body_atoms(c);
         self.atoms_move(sid, edges.into_iter(), add, todo);
     }
 
-    fn atoms_move(&mut self, sid: &T, edges: impl Iterator<Item = Edge<T, H>>, add: bool, todo: &mut Todo<C, T, H>) {
+    fn atoms_move(&mut self, sid: &S, edges: impl Iterator<Item = Edge<T, H>>, add: bool, todo: &mut Todo<C, T, H, S>) {
         let Some(s) = self.sids.get_mut(sid) else { return };
         for e in edges {
             self.counts.atoms += 1;
@@ -573,7 +577,7 @@ where
 
     // ---- settling ----
 
-    fn settle(&mut self, mut todo: Todo<C, T, H>) {
+    fn settle(&mut self, mut todo: Todo<C, T, H, S>) {
         for sid in std::mem::take(&mut todo.dirty) {
             todo.work.remove(&sid);
             self.reclose(&sid);
@@ -584,7 +588,7 @@ where
     }
 
     /// Extends S's closure by `work` and indexes what it added.
-    fn extend(&mut self, sid: &T, work: Vec<Item<C, T, H>>) {
+    fn extend(&mut self, sid: &S, work: Vec<Item<C, T, H>>) {
         let Some(s) = self.sids.get_mut(sid) else { return };
         let added = close(&self.ix, &s.unit, &mut s.closure, work, &mut self.counts);
         if !added.edges.is_empty() || !added.members.is_empty() {
@@ -599,7 +603,7 @@ where
     }
 
     /// Closes S again from its atoms.
-    fn reclose(&mut self, sid: &T) {
+    fn reclose(&mut self, sid: &S) {
         let Some(s) = self.sids.get_mut(sid) else { return };
         self.counts.closes += 1;
         let old = std::mem::take(&mut s.closure);
@@ -655,11 +659,12 @@ struct Added<C, T, H> {
 /// copies: an edge brings every held copy with a grant write on it and its holder's close (the
 /// copies with a closing part of it); a copy (outside the unit) brings its parts' known path edges
 /// and the edges its grant writes set.
-fn close<C, T, H>(ix: &Ix<C, T, H>, unit: &BTreeSet<T>, cl: &mut Closure<C, T, H>, mut work: Vec<Item<C, T, H>>, counts: &mut Counts) -> Added<C, T, H>
+fn close<C, T, H, S>(ix: &Ix<C, T, H, S>, unit: &BTreeSet<T>, cl: &mut Closure<C, T, H>, mut work: Vec<Item<C, T, H>>, counts: &mut Counts) -> Added<C, T, H>
 where
     C: Ord + Copy + Hash,
     T: Ord + Copy + Hash,
     H: Holds<T>,
+    S: Hash,
 {
     let mut added = Added { edges: vec![], members: vec![] };
     while let Some(item) = work.pop() {

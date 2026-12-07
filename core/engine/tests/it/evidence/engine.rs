@@ -16,9 +16,9 @@ fn every_node_of_the_role_paths_world_passes_the_evidence_check() {
         assert!(copies.values().flatten().any(|x| matches!(x.kind, osis_engine::evidence::Kind::Write(_))), "node {i} holds grant writes");
         assert_eq!(p.engine.check_evidence().unwrap(), None, "node {i}");
         let things: std::collections::BTreeSet<_> = copies.keys().map(|c| c.1).collect();
-        let sids: Vec<_> = things.iter().map(|t| (*t, vec![*t])).collect();
+        let sids: Vec<_> = things.iter().map(|t| (osis_engine::sync::Unit::thing(*t), vec![*t])).collect();
         let ev = p.engine.evidence(&sids).unwrap();
-        let with = things.iter().filter(|t| ev.required(t).is_some_and(|r| !r.is_empty())).count();
+        let with = things.iter().filter(|t| ev.required(&osis_engine::sync::Unit::thing(**t)).is_some_and(|r| !r.is_empty())).count();
         assert!(with >= 3, "node {i}: {with} things require copies");
     }
 }
@@ -137,8 +137,9 @@ fn f9_a_removal_of_two_holders_waits_for_both_creations_at_a_reader() {
     assert_eq!(x.check_evidence().unwrap(), None);
     let rm = *rm.last().unwrap();
     let gq = *gq.last().unwrap();
-    let ev = x.evidence(&[(d, vec![d])]).unwrap();
-    let req = ev.required(&d).unwrap();
+    let du = osis_engine::sync::Unit::thing(d);
+    let ev = x.evidence(&[(du, vec![d])]).unwrap();
+    let req = ev.required(&du).unwrap();
     let _ = ga;
     assert!(gk.iter().any(|c| req.contains_key(&(*c, a))), "X's grant to K: {req:?}");
     assert!(req.contains_key(&(rm, a)) && req.contains_key(&(gq, a)), "the removal and X's grant to Q: {req:?}");

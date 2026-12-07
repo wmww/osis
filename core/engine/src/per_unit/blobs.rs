@@ -794,7 +794,7 @@ impl Engine {
     /// (`Engine::bodies_for`, `Engine::certificate_records`), so its are all read's.
     fn cert_role(&mut self, g: &Tid, cert: Cert<'_>, parts: &[usize]) -> Result<Role> {
         self.follow_certificates()?;
-        let walk = self.core.certified.walk.get(g).cloned().unwrap_or_default();
+        let walk = self.core.certified.walk.get(&crate::sync::Unit::thing(*g)).cloned().unwrap_or_default();
         let walked = match cert {
             Cert::Copy(id) => walk.reads(id, parts),
             Cert::Records(rs) => rs.iter().all(|r| walk.records.contains(r)),

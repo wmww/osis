@@ -1,23 +1,24 @@
-//! The certificates of the things this node reads (`Engine::sync_certificates`), indexed per
-//! commit (`Certified`): `sync_bodies` reads one commit's row, the record module one thing's
+//! The certificates of the units this node opens (`Engine::sync_certificates`), indexed per
+//! commit (`Certified`): `sync_bodies` reads one commit's row, the record module one unit's
 //! records.
 //!
-//! Each read thing's certificates are followed by what deriving them read (`memo::Effects`: the
+//! Each opened unit's certificates are followed by what deriving them read (`memo::Effects`: the
 //! kept evidence derivation's rows, `evidence::kept`, and the engine's indexes), so a follow
-//! derives those of the things whose inputs moved since the last and writes the rows that
+//! derives those of the units whose inputs moved since the last and writes the rows that
 //! changed. It returns at once at its fixed point (`memo::Quiet`).
 
 use crate::Engine;
 use crate::error::Result;
 use crate::evidence::held::Ev;
 use crate::per_unit::{Certs, Parts};
+use crate::sync::Unit;
 use osis_base::memo::{Effects, Feed, Quiet, Stamped, StampedSet, Unrecorded};
 use osis_base::{CommitId, Tid};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-/// What one thing's certificates name of a commit: parts to carry, those of them a node keeping
-/// the thing unread reads (`Certs::walk`; `walked`: the walk names the commit, its header at
+/// What one unit's certificates name of a commit: parts to carry, those of them a node keeping
+/// the unit's thing unread reads (`Certs::walk`; `walked`: the walk names the commit, its header at
 /// least), whether its header goes alone (`Certs::headers`), and the things it is a held minting
 /// of whose records go (`Certs::mintings`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -45,13 +46,13 @@ fn named(certs: &Certs) -> BTreeSet<CommitId> {
     certs.commits.keys().chain(&certs.headers).chain(certs.mintings.keys()).copied().collect()
 }
 
-/// Each read thing's certificates as last derived (`None`: read no more), followed by what
+/// Each opened unit's certificates as last derived (`None`: opened no more), followed by what
 /// deriving them read.
 #[derive(Clone)]
 struct Follow {
-    certs: Effects<Tid, Option<Arc<Certs>>>,
-    /// The things read from the first follow on (`SyncRows::read`'s feed).
-    read: Option<Feed<Tid>>,
+    certs: Effects<Unit, Option<Arc<Certs>>>,
+    /// The units opened from the first follow on (`SyncRows::read`'s feed).
+    read: Option<Feed<Unit>>,
     /// Follows that derived anything, for the debug comparison's schedule.
     #[cfg(debug_assertions)]
     follows: u64,
@@ -68,34 +69,36 @@ impl Default for Follow {
     }
 }
 
-/// The certificates of the things this node reads, indexed by commit and by read thing.
+/// The certificates of the units this node opens, indexed by commit and by unit.
 #[derive(Clone, Default)]
 pub(crate) struct Certified {
     /// The follow's fixed point.
     quiet: Quiet,
     follow: Follow,
-    /// Read things whose certificates were derived so far: what a count test reads.
+    /// Units whose certificates were derived so far: what a count test reads.
     pub(crate) derived: u64,
-    /// The read things.
-    pub(crate) read: StampedSet<Tid>,
-    /// Per (commit, read thing) whose certificates name it, what they name.
-    of: Stamped<(CommitId, Tid), Named>,
-    /// Per commit, the read things whose certificates name it.
-    naming: Stamped<CommitId, Arc<BTreeSet<Tid>>>,
-    /// Per read thing, the records its certificates name.
-    records: Stamped<Tid, Arc<BTreeSet<Tid>>>,
-    /// Per record, the read things whose certificates name it (`records` the other way).
-    pub(crate) namers: Stamped<Tid, Arc<BTreeSet<Tid>>>,
-    /// Per read thing, the records its role entries' evidence names (`Certs::role_records`).
-    pub(crate) role_records: Stamped<Tid, Arc<BTreeSet<Tid>>>,
-    /// Per read thing, what a node keeping it unread reads of its certificates (`Certs::walk`).
-    pub(crate) walk: Stamped<Tid, Arc<crate::per_unit::Walk>>,
+    /// The opened units.
+    pub(crate) read: StampedSet<Unit>,
+    /// Per (commit, opened unit) whose certificates name it, what they name.
+    of: Stamped<(CommitId, Unit), Named>,
+    /// Per commit, the opened units whose certificates name it.
+    naming: Stamped<CommitId, Arc<BTreeSet<Unit>>>,
+    /// Per opened unit, the records its certificates name.
+    records: Stamped<Unit, Arc<BTreeSet<Tid>>>,
+    /// Per record, the opened units whose certificates name it (`records` the other way).
+    pub(crate) namers: Stamped<Tid, Arc<BTreeSet<Unit>>>,
+    /// Per opened unit, the records its thing's role entries' evidence names
+    /// (`Certs::role_records`).
+    pub(crate) role_records: Stamped<Unit, Arc<BTreeSet<Tid>>>,
+    /// Per opened thing unit, what a node keeping its thing unread reads of its certificates
+    /// (`Certs::walk`).
+    pub(crate) walk: Stamped<Unit, Arc<crate::per_unit::Walk>>,
 }
 
 /// Adds `t` to the set at `k` (`add`) or takes it out, an emptied set leaving; `fed`: a key new
 /// to the map goes to its feed.
-fn member<K: Ord + Clone + std::hash::Hash + Send + Sync + 'static>(m: &mut Stamped<K, Arc<BTreeSet<Tid>>>, k: &K, t: &Tid, add: bool, fed: bool) {
-    let f = |v: Option<Arc<BTreeSet<Tid>>>| {
+fn member<K: Ord + Clone + std::hash::Hash + Send + Sync + 'static>(m: &mut Stamped<K, Arc<BTreeSet<Unit>>>, k: &K, t: &Unit, add: bool, fed: bool) {
+    let f = |v: Option<Arc<BTreeSet<Unit>>>| {
         let mut v = v.unwrap_or_default();
         let s = Arc::make_mut(&mut v);
         if add {
@@ -112,9 +115,9 @@ fn member<K: Ord + Clone + std::hash::Hash + Send + Sync + 'static>(m: &mut Stam
 }
 
 impl Certified {
-    /// Read thing `g`'s certificates moved from `was` to `now` (`None`: not read): its rows
+    /// Opened unit `g`'s certificates moved from `was` to `now` (`None`: not opened): its rows
     /// written where they differ.
-    fn put(&mut self, g: &Tid, was: Option<&Certs>, now: Option<&Certs>) {
+    fn put(&mut self, g: &Unit, was: Option<&Certs>, now: Option<&Certs>) {
         match now {
             Some(_) => self.read.insert(*g),
             None => self.read.remove(g),
@@ -155,10 +158,10 @@ impl Certified {
 }
 
 impl Engine {
-    /// The things whose certificates `Certified` keeps: those holding a read unit
-    /// (`SyncRows::read`), whole: for tests.
+    /// The units whose certificates `Certified` keeps: the opened ones (`SyncRows::read`),
+    /// whole: for tests.
     #[cfg(test)]
-    pub(crate) fn read_things(&mut self) -> Result<Arc<BTreeSet<Tid>>> {
+    pub(crate) fn read_units(&mut self) -> Result<Arc<BTreeSet<Unit>>> {
         self.follow_rows()?;
         Ok(Arc::new((*self.core.sync_rows.read).clone()))
     }
@@ -197,13 +200,13 @@ impl Engine {
         at(&c.quiet, c.follow.certs.idle())
     }
 
-    /// The certificates of each read thing whose inputs moved since the last follow derived
+    /// The certificates of each opened unit whose inputs moved since the last follow derived
     /// anew, the rows written where they moved. Whether any did.
     fn follow_due(&mut self) -> Result<bool> {
         self.follow_rows()?;
         let ev = self.kept_evidence()?;
         let mut f = std::mem::take(&mut self.core.certified.follow);
-        let came: Vec<Tid> = match f.read.as_mut() {
+        let came: Vec<Unit> = match f.read.as_mut() {
             Some(feed) => feed.added(),
             None => {
                 f.read = Some(self.core.sync_rows.read.feed());
@@ -240,20 +243,20 @@ impl Engine {
         Ok(moved)
     }
 
-    /// `g`'s certificates while it is a read thing.
-    fn certificates_read(&mut self, ev: &Ev, g: &Tid) -> Option<Arc<Certs>> {
+    /// `g`'s certificates while it is opened.
+    fn certificates_read(&mut self, ev: &Ev, g: &Unit) -> Option<Arc<Certs>> {
         self.core.sync_rows.read.contains(g).then(|| Arc::new(self.sync_certificates(ev, g)))
     }
 
-    /// The first difference between what `f` and the rows keep and every read thing's
+    /// The first difference between what `f` and the rows keep and every opened unit's
     /// certificates derived anew (tests, debug builds).
     fn certified_differs(&mut self, ev: &Ev, f: &Follow) -> Option<String> {
-        let read: Vec<Tid> = self.core.sync_rows.read.iter().copied().collect();
+        let read: Vec<Unit> = self.core.sync_rows.read.iter().copied().collect();
         let mut anew = Certified::default();
         for g in &read {
             let now = self.sync_certificates(ev, g);
             if f.certs.current(g).flatten().as_deref() != Some(&now) {
-                return Some(format!("read thing {g:?}: followed {:?}, derived anew {now:?}", f.certs.current(g)));
+                return Some(format!("unit {g:?}: followed {:?}, derived anew {now:?}", f.certs.current(g)));
             }
             anew.put(g, None, Some(&now));
         }
@@ -274,32 +277,23 @@ impl Engine {
         Ok(out)
     }
 
-    /// Per thing read here whose certificates name commit `c`, what they name of it, and the
-    /// thing's read units (spec/permissions.md §4): a read of `c`'s rows alone.
-    pub(crate) fn certified(&mut self, c: &CommitId) -> Result<Vec<(Tid, Named, Vec<crate::sync::Unit>)>> {
+    /// The opened units whose certificates name commit `c` (spec/permissions.md §4): a read of
+    /// `c`'s row alone.
+    pub(crate) fn certified(&mut self, c: &CommitId) -> Result<Arc<BTreeSet<Unit>>> {
         self.follow_certificates()?;
-        let things = self.core.certified.naming.get(c).cloned().unwrap_or_default();
-        let mut out = Vec::new();
-        for t in things.iter() {
-            let Some(n) = self.core.certified.of.get(&(*c, *t)).cloned() else { continue };
-            let ids = self.thing_sync(t)?.opened();
-            if !ids.is_empty() {
-                out.push((*t, n, ids));
-            }
-        }
-        Ok(out)
+        Ok(self.core.certified.naming.get(c).cloned().unwrap_or_default())
     }
 
-    /// What read thing `t`'s certificates name of commit `c`: a read of that pair alone.
-    pub(crate) fn certified_of(&mut self, c: &CommitId, t: &Tid) -> Result<Option<Named>> {
+    /// What opened unit `s`'s certificates name of commit `c`: a read of that pair alone.
+    pub(crate) fn certified_of(&mut self, c: &CommitId, s: &Unit) -> Result<Option<Named>> {
         self.follow_certificates()?;
-        Ok(self.core.certified.of.get(&(*c, *t)).cloned())
+        Ok(self.core.certified.of.get(&(*c, *s)).cloned())
     }
 
-    /// The records read thing `t`'s certificates name (`Certs::records`), a read of `t`'s entry
+    /// The records opened unit `t`'s certificates name (`Certs::records`), a read of `t`'s entry
     /// alone: for tests (`Certified::namers` is what the follows read).
     #[cfg(test)]
-    pub(crate) fn certified_records(&mut self, t: &Tid) -> Result<Arc<BTreeSet<Tid>>> {
+    pub(crate) fn certified_records(&mut self, t: &Unit) -> Result<Arc<BTreeSet<Tid>>> {
         self.follow_certificates()?;
         Ok(self.core.certified.records.get(t).cloned().unwrap_or_default())
     }
@@ -317,9 +311,9 @@ mod tests {
     /// The rows `follow_cert_records` keeps equal those derived whole from the certificates.
     fn check(e: &mut Engine, step: &str) {
         e.follow_certificates().unwrap();
-        let things = e.read_things().unwrap();
+        let things = e.read_units().unwrap();
         e.follow_cert_records().unwrap();
-        assert!(e.core.cert_records.rows.keys().all(|t| things.contains(t)), "{step}: a certificate record row of a thing not read");
+        assert!(e.core.cert_records.rows.keys().all(|t| things.contains(t)), "{step}: a certificate record row of a unit not opened");
         for t in things.iter() {
             let got = e.core.cert_records.rows.get(t).map(|x| (**x).clone()).unwrap_or_default();
             assert_eq!(got, e.cert_records_whole(t).unwrap(), "{step}: certificate records of {t:?}");

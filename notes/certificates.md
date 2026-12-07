@@ -41,7 +41,6 @@ Certificates a node took (records, `keys.0` commits, rotations) stay while a hel
 
 ## Cost findings
 - **Actor chain** (issues/actor-chain-depth-cost.md): a commit on an actor at depth d needs the d records of its descent, each bringing its witness as a header-only copy: at d = 64 about 5 KB of records and 64 entries per unit, O(d²) over a chain's sync. Lever, not designed: carry each record's witness header in the record blob.
-- Kept-unit gap: issues/kept-unit-not-its-own.md.
 
 ## Privacy
 - A keeper learns no structure beyond T's role-entry evidence and holders' key records; it never needs closure things' addresses, which is why the bag keeps copies of its own.

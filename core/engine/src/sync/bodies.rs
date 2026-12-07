@@ -439,15 +439,14 @@ impl Engine {
         self.follow_kept_scopes()
     }
 
-    /// `sync_bodies` read anew: `bodies_at` each read unit of a thing that may carry one, and
-    /// each kept unit read here whose scope holds a thing the commit touches (`kept_over`).
+    /// `sync_bodies` read anew: `bodies_at` each read unit of a thing the commit touches, each
+    /// kept unit read here whose scope holds such a thing (`kept_over`), and each unit whose
+    /// certificates name it (`certified`).
     pub(super) fn sync_bodies_read(&mut self, c: &CommitId) -> Result<Arc<super::Bodies>> {
         let touched = self.body_things(c)?;
-        let mut things = touched.clone();
-        things.extend(self.certified(c)?.into_iter().map(|x| x.0));
-        let mut ids = BTreeSet::new();
-        for g in things {
-            ids.extend(self.thing_sync(&g)?.opened());
+        let mut ids: BTreeSet<Unit> = self.certified(c)?.iter().copied().collect();
+        for g in &touched {
+            ids.extend(self.thing_sync(g)?.opened());
         }
         for g in &touched {
             for s in self.kept_over(g) {
@@ -539,6 +538,7 @@ impl Engine {
     /// are made of (a role-class part or a
     /// record) or a request has copies, so content never reads the certificates.
     fn bodies_for(&mut self, s: &Unit, t: &Tid, c: &CommitId) -> Result<ThingBodies> {
+        let kept = s.kind == crate::sync::UnitKind::Kept;
         let ctx = self.reading_ctx(s, t)?;
         let closure = match self.body_things(c)?.iter().any(|x| ctx.holds(x)) {
             true => self.closure_body(&ctx, c)?,
@@ -549,7 +549,13 @@ impl Engine {
         if h.purge.is_empty() && !h.aspects.iter().any(|a| crate::retention::forget::certificate(&a.ak)) {
             return none(closure);
         }
-        let Some(named) = self.certified_of(c, t)? else { return none(closure) };
+        let Some(named) = self.certified_of(c, s)? else { return none(closure) };
+        // a kept unit carries nothing the walk reads: its keepers follow `t`'s thing unit as a
+        // stub, whose walk's cut holds all of it (spec/permissions.md §4 Copies)
+        let walk = match kept {
+            true => self.certified_of(c, &Unit::thing(*t))?.map(|n| (n.walk, n.walked)).unwrap_or_default(),
+            false => (named.walk.clone(), named.walked),
+        };
         let (expires, order) = (osis_commit::blob_expiry(&h).map(Time), crate::per_unit::fetch_order(&h));
         let mut by: BTreeMap<Tid, PartSet> = BTreeMap::new();
         if !named.parts.is_empty() {
@@ -563,21 +569,18 @@ impl Engine {
             }
         }
         let meta = |parts| BodyMeta { parts, expires, order, copy: true, certificate: true, header_only: false, mints: BTreeSet::new() };
-        // a kept unit carries nothing the walk reads: its keepers follow `t`'s thing unit as a
-        // stub, whose walk's cut holds all of it (spec/permissions.md §4 Copies)
-        let kept = s.kind == crate::sync::UnitKind::Kept;
         let mut copies = Vec::new();
         for (x, parts) in by {
-            let walk: PartSet = parts.iter().filter(|ai| named.walk.contains(ai)).copied().collect();
-            if walk.len() < parts.len() {
+            let walked: PartSet = parts.iter().filter(|ai| walk.0.contains(ai)).copied().collect();
+            if walked.len() < parts.len() {
                 copies.push((CopyOf { thing: x, walk: false }, meta(parts)));
             }
-            if !walk.is_empty() && !kept {
-                copies.push((CopyOf { thing: x, walk: true }, meta(walk)));
+            if !walked.is_empty() && !kept {
+                copies.push((CopyOf { thing: x, walk: true }, meta(walked)));
             }
         }
         // a header copy that is a request goes as one, whatever it mints
-        let header = ((named.header || !named.mints.is_empty()) && !(kept && named.walked)).then(|| BodyMeta { parts: PartSet::new(), expires, order, copy: true, certificate: true, header_only: true, mints: if named.header { BTreeSet::new() } else { named.mints.clone() } });
+        let header = ((named.header || !named.mints.is_empty()) && !(kept && walk.1)).then(|| BodyMeta { parts: PartSet::new(), expires, order, copy: true, certificate: true, header_only: true, mints: if named.header { BTreeSet::new() } else { named.mints.clone() } });
         Ok((closure, copies, header))
     }
 
@@ -609,8 +612,8 @@ impl Engine {
             let things: BTreeSet<Tid> = row.parts.iter().filter_map(|ai| h.aspects.get(*ai)).map(|a| a.tid).collect();
             if let (1, Some(x)) = (things.len(), things.first()) && self.outside(s, x)? {
                 let mut walk = false;
-                if let Some(t) = self.read_thing(s)? {
-                    walk |= self.certified_of(&row.commit, &t)?.is_some_and(|n| row.parts.iter().all(|ai| n.walk.contains(ai)));
+                if self.read_thing(s)?.is_some() {
+                    walk |= self.certified_of(&row.commit, s)?.is_some_and(|n| row.parts.iter().all(|ai| n.walk.contains(ai)));
                 }
                 on = Some(CopyOf { thing: *x, walk });
             }

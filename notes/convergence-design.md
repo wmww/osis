@@ -1,5 +1,5 @@
 # Convergence: one re-judgement principle
-> Summary: Proposal (not built), reviewed and ready to build, answering issues/diverged-while-held.md: what Convergence promises; the one principle (every refusal is a standing verdict over what the node holds, re-judged when an input moves, against rows of every entry a source shows; judgement inputs reach a node before it acts at a source on them); what keeps a drop undoable and when it is final; the faces; the rules (3 added, 4 changed, about 18 removed); costs; what it requires of fork exclusion; questions for Tess; build order. Models core/test/tla/converge (Converge, Incarnation, Routes).
+> Summary: Proposal, reviewed, build piece 1 of 5 built, answering issues/diverged-while-held.md: what Convergence promises; the one principle (every refusal is a standing verdict over what the node holds, re-judged when an input moves, against rows of every entry a source shows; judgement inputs reach a node before it acts at a source on them); what keeps a drop undoable and when it is final; the faces; the rules (3 added, 4 changed, about 18 removed); costs; what it requires of fork exclusion; questions for Tess; build order. Models core/test/tla/converge (Converge, Incarnation, Routes).
 
 ## The principle
 **What a node holds of a unit is a function of what it holds and what its sources show now.** Every refusal (an entry declined on arrival, a body dropped, a role commit let go, a section left sealed, a stamp refused, a fetch not made) is a verdict, never an event: a function of held inputs, judged again whenever one of them moves, against every entry a source still shows. A verdict turning "take" fetches from any source showing the entry. So a refusal is final at a node only while every input it rests on stands; data is gone only when no honest node in reach shows it, which needs no rule.
@@ -45,7 +45,7 @@ Restating spec/overview.md Convergence by what it is meant to give:
 | Stale copies not reopened on new secrets; fill order (sync-unbuilt) | dissolve: each row keyed by what it awaits |
 | Ephemeral refused for the cap (sync-unbuilt) | stays with Full marks (no rows); the unbuilt part is building the marks for readers |
 | A sync grantee told by a locator (issues/told-sync-grantee-never-reaches.md) | engine bug, spec right. No rule |
-| A thing moving from read to kept unread (issues/kept-unit-not-its-own.md) | engine gap, spec right; rows and verdicts are per unit, so its fix comes first |
+| A thing moving from read to kept unread | built: evidence and certificates are per unit, a kept unit read here with its readable closure as scope |
 | An ended holder never served what ends it (issues/ended-holder-untold.md) | rule: routes (`RT_*` against `RTC_*`) |
 | A left-out holder (issues/left-out-holder-waits-for-a-writer.md) | the routes rule, if any holder's node may log its keyset under A (issues/waits-on-a-designated-node.md) |
 | Differential: a caught-up reader lacking a must-hold body | likely an entry declined while its verdict was wrong; diagnose against rows first |
@@ -92,7 +92,7 @@ The adversarial review found the principle sound, none fatal. Answered: 1, a sta
 
 ## Build order
 Each piece lands on its own; tests the piece deletes are named in its commits.
-1. **Units by thing** (issues/kept-unit-not-its-own.md): rows and verdicts are per unit. Deletes nothing.
+1. **Units by thing** (built): evidence, certificates and their record rows are keyed per unit, a kept unit read here judged over its readable closure.
 2. **Rows and re-judgement** (rule 1, the cover and keep changes): rows per shown entry with the budget mark, one memoized want per entry and commit, wants by dependency, the missing set's forgetting. Deletes `settled`, `take_redeliver`, the per-cause refetch and missing-again paths, the let-go forget, `take_wakes`, and the spec clauses listed under Removed for history, commits, sync-judgement §1/§3 and sync-store §5.
 3. **Inputs first** (the two §3/§4 changes). Deletes §4's head-or-fall ground and the role-only wait.
 4. **Incarnation** (rule 2). Deletes restore detection by cursor, the join's "last began holding", the stub-widening clause; closes issues/restore-without-cursor-never-relists.md and the sync-unbuilt shred face.

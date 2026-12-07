@@ -10,14 +10,15 @@
 use super::{CopyId, Evidence, Kind, Part, Write};
 use crate::engine::{Core, Tx};
 use crate::error::Result;
+use crate::sync::Unit;
 use osis_base::{CommitId, Holder, Tid};
 use osis_perm::paths::{Commit, Paths, PartKind};
 use osis_perm::WriteId;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The derivation over the engine's held set: its holders things or keys (a key hop's grant
-/// writes, `signers.0`'s, are evidence as any grant's).
-pub type Ev = Evidence<CommitId, Tid, Holder>;
+/// writes, `signers.0`'s, are evidence as any grant's), its units sync units.
+pub type Ev = Evidence<CommitId, Tid, Holder, Unit>;
 /// The held copies with their parts as the derivation takes them.
 pub type Copies = super::HeldCopies<CommitId, Tid, Holder>;
 /// One commit's copies, by thing.
@@ -120,7 +121,7 @@ pub(crate) fn copy_parts(tx: &mut Tx<'_>, id: &CommitId) -> Result<CopyParts> {
 }
 
 /// The derivation over `copies`, with units `sids` (unit, its unit's things).
-pub fn derive(copies: &Copies, sids: &[(Tid, Vec<Tid>)]) -> Ev {
+pub fn derive(copies: &Copies, sids: &[(Unit, Vec<Tid>)]) -> Ev {
     let mut ev = Ev::new();
     for (s, unit) in sids {
         ev.add_sid(*s);
@@ -143,7 +144,7 @@ impl crate::Engine {
 
     /// The derivation over the held set with units `sids` (tests).
     #[doc(hidden)]
-    pub fn evidence(&mut self, sids: &[(Tid, Vec<Tid>)]) -> Result<Ev> {
+    pub fn evidence(&mut self, sids: &[(Unit, Vec<Tid>)]) -> Result<Ev> {
         let copies = self.evidence_copies()?;
         Ok(derive(&copies, sids))
     }
@@ -165,7 +166,7 @@ impl crate::Engine {
     }
 
     /// The engine side of the joint property (tests): per thing `t` with a held part, as the
-    /// unit of a unit holding `t` alone, the derivation built with the copies taken in two
+    /// scope of its thing unit, the derivation built with the copies taken in two
     /// orders agrees with itself and from scratch; and a reader holding `t`'s bodies plus exactly
     /// the copies it requires judges each body on `t` (content validity, grant write status) under
     /// osis-perm `paths` as the node holding everything does; and the derivation the engine keeps
@@ -186,7 +187,7 @@ impl crate::Engine {
             core.ix.commits.keys().filter_map(|id| crate::apply::validity::reading(core, id)).map(|h| h.commit()).collect()
         };
         let things: BTreeSet<Tid> = copies.keys().map(|c| c.1).collect();
-        let sids: Vec<(Tid, Vec<Tid>)> = things.iter().map(|t| (*t, vec![*t])).collect();
+        let sids: Vec<(Unit, Vec<Tid>)> = things.iter().map(|t| (Unit::thing(*t), vec![*t])).collect();
         let ev = derive(&copies, &sids);
         if let Err(e) = ev.check() {
             return Ok(Some(format!("incremental against from scratch: {e}")));
@@ -205,8 +206,8 @@ impl crate::Engine {
         let recs = records(&self.core);
         let full = Paths::evaluate(&recs, BTreeSet::new(), &walk);
         for t in &things {
-            let req: BTreeSet<CopyId<CommitId, Tid>> = ev.required(t).map(|r| r.keys().copied().collect()).unwrap_or_default();
-            let req_back: BTreeSet<CopyId<CommitId, Tid>> = back.required(t).map(|r| r.keys().copied().collect()).unwrap_or_default();
+            let req: BTreeSet<CopyId<CommitId, Tid>> = ev.required(&Unit::thing(*t)).map(|r| r.keys().copied().collect()).unwrap_or_default();
+            let req_back: BTreeSet<CopyId<CommitId, Tid>> = back.required(&Unit::thing(*t)).map(|r| r.keys().copied().collect()).unwrap_or_default();
             if req != req_back {
                 return Ok(Some(format!("{t:?}: copies taken in reverse order give {req_back:?}, in order {req:?}")));
             }

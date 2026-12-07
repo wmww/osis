@@ -158,12 +158,14 @@ impl Engine {
         self.kept_evidence()
     }
 
-    /// What read thing `g`'s units carry beside bodies (spec/permissions.md §4 Evidence of a
-    /// unit), from `ev` holding `g` as a unit: its required copies; the records of both ends
-    /// of each grant its evidence reads; the records and mintings `shared` adds; and the public
-    /// key records of `g`'s holders, with their evidence. The records its role entries' evidence
-    /// names are its `role_records` (`role_records_into`).
-    pub(crate) fn sync_certificates(&mut self, ev: &Ev, g: &Tid) -> Certs {
+    /// What unit `g` carries beside bodies (spec/permissions.md §4 Evidence of a unit), from
+    /// `ev` holding `g` as a unit: its required copies; the records of both ends of each grant
+    /// its evidence reads; the records and mintings `shared` adds; and, of a thing unit, its
+    /// walk: the public key records of its thing's holders, with their evidence, and the
+    /// records its thing's role entries' evidence names (its `role_records`,
+    /// `role_records_into`). A kept unit carries none of the walk: its keepers follow the thing
+    /// unit as a stub (spec/permissions.md §4 Copies).
+    pub(crate) fn sync_certificates(&mut self, ev: &Ev, g: &Unit) -> Certs {
         let mut out = Certs::default();
         let req: BTreeSet<(CommitId, Tid)> = ev.required(g).map(|r| r.keys().copied().collect()).unwrap_or_default();
         for (c, x) in &req {
@@ -175,6 +177,11 @@ impl Engine {
             out.records.insert(*b);
         }
         self.shared_certificates(ev, g, &mut out);
+        if g.is_kept() {
+            self.close_records(ev, &mut out);
+            return out;
+        }
+        let g = &g.tid;
         // the public key records of `g`'s holders (spec/permissions.md §4): every admin can seal
         // to and list them; a link key's redeemer, holding its seed alone, learns its record and
         // keysets from `g`'s unit; its mint admin among them by its record grant while that
@@ -211,21 +218,19 @@ impl Engine {
         of
     }
 
-    /// What `g`'s units carry beside bodies (`sync_certificates`), whether or not this node
-    /// reads `g` as a unit.
+    /// What `g` carries beside bodies (`sync_certificates`), whether or not this node opens it.
     pub fn certificates(&mut self, g: &Unit) -> Result<Certs> {
         let mut ev = self.kept_evidence()?;
-        let t = g.tid;
-        // a thing this node does not read as a unit: with its unit, on a copy
-        if !ev.sids().any(|s| s == t) {
+        // a unit this node does not open: with its scope, on a copy
+        if !ev.sids().any(|s| s == *g) {
             let unit = self.scope(g)?;
             let e = Arc::make_mut(&mut ev);
-            e.add_sid(t);
+            e.add_sid(*g);
             for x in unit.iter() {
-                e.join(&t, *x);
+                e.join(g, *x);
             }
         }
-        Ok(self.sync_certificates(&ev, &t))
+        Ok(self.sync_certificates(&ev, g))
     }
 
     /// The evidence of parts `parts` of commit `c` (spec/permissions.md §4 Evidence of a commit):
@@ -297,10 +302,10 @@ impl Engine {
     }
 
     /// What any node logs under `g` beside its evidence (spec/permissions.md §4): the records up
-    /// `g`'s record chain and the destroyed things its closure needs with their frozen permission
-    /// history. Nothing here depends on which node asks. Added to `out`.
-    fn shared_certificates(&mut self, ev: &Ev, g: &Tid, out: &mut Certs) {
-        out.records.extend(self.core.record_chain(g).filter_map(|s| s.thing()));
+    /// its thing's record chain and the destroyed things its closure needs with their frozen
+    /// permission history. Nothing here depends on which node asks. Added to `out`.
+    fn shared_certificates(&mut self, ev: &Ev, g: &Unit, out: &mut Certs) {
+        out.records.extend(self.core.record_chain(&g.tid).filter_map(|s| s.thing()));
         // the destroyed things the unit's closure needs told destroyed: on an authority path into it,
         // or listed or referenced there; their records and frozen permission history, which no
         // body under the unit carries once their destruction dropped their own (spec/permissions.md
@@ -355,11 +360,11 @@ impl Engine {
         }
     }
 
-    /// The destroyed actors held here on an authority path into `g`'s sync unit (spec/history.md
-    /// §11 Destruction): named mint admin or holder on a live thing of the unit, or on such a
+    /// The destroyed actors held here on an authority path into unit `g`'s scope (spec/history.md
+    /// §11 Destruction): named mint admin or holder on a live thing of it, or on such a
     /// destroyed actor. A walk of the destroyed things held (`Indexes::destroyed`), never of every
     /// holder.
-    pub fn destroyed_upstream(&self, ev: &Ev, g: &Tid) -> BTreeSet<Tid> {
+    pub fn destroyed_upstream(&self, ev: &Ev, g: &Unit) -> BTreeSet<Tid> {
         let held = &self.core.ix.held;
         let unit = ev.unit_of(g);
         let destroyed: Vec<Tid> = self.core.ix.destroyed.iter().copied().collect();

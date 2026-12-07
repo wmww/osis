@@ -1,5 +1,5 @@
 //! The engine's one evidence derivation (`Kept`), brought up to date with what moved since the
-//! last ask (`Engine::kept_evidence`): each held commit's copies (`held::copy_parts`), each read thing as a unit and each thing of its unit, followed per key
+//! last ask (`Engine::kept_evidence`): each held commit's copies (`held::copy_parts`) and each opened unit with its scope, followed per key
 //! (`memo::Effects`), so a change costs what it moved and never the held set. `held::derive` over
 //! the same inputs is the oracle (`Engine::check_evidence`; debug builds compare at the 1st, 2nd,
 //! 4th, ... follow this thread's own writes owed, so other threads move no comparison).
@@ -8,7 +8,9 @@ use super::held::{Ev, copy_parts};
 use crate::Engine;
 use crate::error::Result;
 use osis_base::memo::{Effects, Feed, Quiet, Unrecorded};
+use crate::sync::Unit;
 use osis_base::{CommitId, Tid};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 /// One commit's copies: per thing its parts there.
@@ -18,7 +20,7 @@ type Parts = Arc<super::held::CopyParts>;
 #[derive(Clone)]
 struct Feeds {
     held: Feed<CommitId>,
-    read: Feed<Tid>,
+    read: Feed<Unit>,
 }
 
 /// The derivation, handed to each ask's reader. A copy of the engine gets one of its own: its
@@ -37,8 +39,8 @@ pub(crate) struct Kept {
     feeds: Option<Feeds>,
     /// Per held commit, its copies as the derivation holds them.
     copies: Effects<CommitId, Parts>,
-    /// Per read thing (`SyncRows::read`), whether it is one: a unit of the derivation.
-    sids: Effects<Tid, bool>,
+    /// Per opened unit (`SyncRows::read`), its scope while it is one: a unit of the derivation.
+    sids: Effects<Unit, Option<Arc<BTreeSet<Tid>>>>,
     quiet: Quiet,
     /// Commits whose copies were read (`held::copy_parts`) so far: what a count test reads.
     pub(crate) read: u64,
@@ -69,7 +71,7 @@ impl Kept {
 }
 
 impl Engine {
-    /// The evidence derivation over the held set, each read thing a unit with its sync unit
+    /// The evidence derivation over the held set, each opened unit a unit of it with its scope
     /// (spec/permissions.md §4 Evidence of a unit), up to date.
     pub(crate) fn kept_evidence(&mut self) -> Result<Arc<Ev>> {
         self.follow_rows()?;
@@ -110,18 +112,28 @@ impl Engine {
                 (ix.commits.keys().copied().collect(), rows.read.iter().copied().collect())
             }
         };
-        // the units: a read thing's thing unit, its scope the thing (spec/sync-set.md §2)
+        // the units, each with its scope (spec/sync.md §1): a thing unit its thing, a kept unit
+        // its thing's readable closure
         for g in read {
             sids.want(g);
         }
         for g in sids.due() {
-            let Some((_, now)) = sids.settle(&g, || self.core.sync_rows.read.contains(&g)) else { continue };
-            if now {
-                ev.add_sid(g);
-                ev.join(&g, g);
-            } else {
-                ev.remove_sid(&g);
-                sids.unwant(&g);
+            let Some((was, now)) = sids.try_settle(&g, || self.opened_scope(&g))? else { continue };
+            let was = was.flatten().unwrap_or_default();
+            match now {
+                Some(now) => {
+                    ev.add_sid(g);
+                    for x in was.difference(&now) {
+                        ev.leave(&g, *x);
+                    }
+                    for x in now.difference(&was) {
+                        ev.join(&g, *x);
+                    }
+                }
+                None => {
+                    ev.remove_sid(&g);
+                    sids.unwant(&g);
+                }
             }
         }
         // the copies
@@ -145,13 +157,21 @@ impl Engine {
         Ok(())
     }
 
+    /// Unit `g`'s scope while it is opened here (`SyncRows::read`).
+    fn opened_scope(&mut self, g: &Unit) -> Result<Option<Arc<BTreeSet<Tid>>>> {
+        if !self.core.sync_rows.read.contains(g) {
+            return Ok(None);
+        }
+        self.scope(g).map(Some)
+    }
+
     /// The first difference between `ev` and the derivation built from nothing over the held
-    /// set and the read things' units (`held::derive`), and `ev`'s own check (tests, debug builds).
+    /// set and the opened units (`held::derive`), and `ev`'s own check (tests, debug builds).
     pub(crate) fn kept_differs(&mut self, ev: &Ev) -> Result<Option<String>> {
-        let read: Vec<Tid> = self.core.sync_rows.read.iter().copied().collect();
-        let mut sids: Vec<(Tid, Vec<Tid>)> = Vec::new();
+        let read: Vec<Unit> = self.core.sync_rows.read.iter().copied().collect();
+        let mut sids: Vec<(Unit, Vec<Tid>)> = Vec::new();
         for g in &read {
-            sids.push((*g, vec![*g]));
+            sids.push((*g, self.scope(g)?.iter().copied().collect()));
         }
         let anew = self.evidence(&sids)?;
         if let Err(e) = ev.check() {
@@ -169,7 +189,7 @@ impl Engine {
         if ev.copies() != anew.copies() {
             return Ok(Some("the kept copies are not the held ones".into()));
         }
-        let extra: Vec<Tid> = ev.sids().filter(|g| !read.contains(g)).collect();
+        let extra: Vec<Unit> = ev.sids().filter(|g| !read.contains(g)).collect();
         Ok((!extra.is_empty()).then(|| format!("kept units {extra:?} are not read")))
     }
 }

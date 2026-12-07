@@ -1206,8 +1206,9 @@ mod close_tests {
     #[test]
     fn evidence_carries_a_holders_closing_parts() {
         let (mut lp, x, g, [before, unmaking, after]) = writes_around_close(true, unmake);
-        let ev = lp.peers[0].engine.evidence(&[(x, vec![x])]).unwrap();
-        assert!(ev.required(&x).unwrap().contains_key(&(unmaking, g)), "the un-making of G is evidence of X's unit");
+        let xu = crate::sync::Unit::thing(x);
+        let ev = lp.peers[0].engine.evidence(&[(xu, vec![x])]).unwrap();
+        assert!(ev.required(&xu).unwrap().contains_key(&(unmaking, g)), "the un-making of G is evidence of X's unit");
         let certs = lp.peers[0].engine.certificates(&crate::sync::Unit::thing(x)).unwrap();
         let ai = lp.peers[0].engine.header(&unmaking).unwrap().aspect_index(&g, "actor.0").unwrap();
         assert!(certs.commits.get(&unmaking).is_some_and(|p| p.contains(&ai)), "X's unit carries its actor.0 part");

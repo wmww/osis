@@ -405,7 +405,6 @@ fn a_keeper_judges_role_entries_by_the_thing_units_walk_alone() {
 // node 2 reads T and D, reaching node 1 alone. Node 4, newly paired to an account holding write on
 // D (on no path T's writers write along), writes D: node 2 takes it from T's kept unit with its
 // evidence (node 4's record and its account's grant to it) and reads it.
-#[ignore = "issues/kept-unit-not-its-own.md"]
 #[test]
 fn a_reader_served_by_a_keeper_alone_judges_a_closure_things_other_writers() {
     use crate::harness::script::*;
