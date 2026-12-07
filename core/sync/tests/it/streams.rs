@@ -4323,3 +4323,36 @@ fn a_source_showing_more_than_the_budget_is_fetched_in_rounds() {
         assert_eq!(from_start(&p), pulls, "kept {kept:?}: nothing pulled again once all are taken");
     }
 }
+
+// spec/sync-streams.md §4 (Sends counted: the requester tells each entry the messages it reports
+// carried that it does not hold, before the Applied), spec/sync-status.md §2 (held elsewhere by
+// `known`): b applies a push announcing x as its row while x's fetch is held back and reports it
+// applied with y, which came inline; b tells x not held (14) before that Applied, so a counts b
+// holding y and never x, the body
+// b lacks (else a could count its own commit held elsewhere and drop its only copy). Once b takes
+// x, its stream shows it and a counts it held there.
+#[test]
+fn a_row_reported_applied_is_told_not_held() {
+    let s = sid(1);
+    let mut p = Pair::sharing(&[s]);
+    p.b.table.held = Some(true);
+    p.run();
+    // y comes inline, so the Applied carries an anchor and counts what it does not tell
+    let y = p.a.log(s, 100);
+    let x = p.a.log(s, 40_000);
+    // a's answer to b's Fetch of x is held back
+    p.run_with(|ab, m| ab && m.kind() == 20);
+    assert!(knows(&p.b, p.b.src(), s, x) && !held(&p.b, s).contains(&x), "b keeps x's row, not its body");
+    assert!(held(&p.b, s).contains(&y));
+    assert!(!p.sent_by_b(44).is_empty(), "b reported the push applied");
+    assert!(knows(&p.a, p.a.src(), s, y), "the Applied counts y");
+    assert!(!knows(&p.a, p.a.src(), s, x), "a counts b holding x, which b lacks");
+    let order: Vec<(bool, bool)> = p.seen.iter().filter(|(ab, _)| !*ab).map(|(_, m)| (matches!(m, Msg::Applied { .. }), matches!(m, Msg::Stream(st) if st.events.iter().any(|(_, e)| matches!(e, Event::Refused(b, c) if *b == x && *c == Code::DECLINED))))).filter(|(a, t)| *a || *t).collect();
+    let told = order.iter().position(|(_, t)| *t).expect("x told not held");
+    let applied = order.iter().rposition(|(a, _)| *a).expect("an Applied went");
+    assert!(told < applied, "told before the Applied reporting it: {order:?}");
+    p.release();
+    p.run();
+    assert!(held(&p.b, s).contains(&x));
+    assert!(knows(&p.a, p.a.src(), s, x), "counted once b holds it");
+}
