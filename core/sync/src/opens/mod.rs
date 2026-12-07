@@ -1730,12 +1730,16 @@ impl Opens {
     /// one kept nowhere goes, each member closing with it.
     fn release(&mut self, conn: ConnId, moved: &mut Vec<Moved>) {
         let Some(c) = self.conns.get_mut(&conn) else { return };
-        // a Head unanswered tested nothing yet: P is tested again where the record goes next
-        let heads: Vec<Tid> = c.reqs.values().filter_map(|r| if let Req::Head { p } = r { Some(*p) } else { None }).collect();
+        // a Head unanswered, a test due (`retest`: those of heard heads and of a filter
+        // arrival's new entries, at a `changed_at` the record may have acknowledged) and a Hit
+        // unanswered tested nothing yet: P is tested again where the record goes next
+        let mut again: BTreeSet<Tid> = c.reqs.values().filter_map(|r| if let Req::Head { p } = r { Some(*p) } else { None }).collect();
+        again.extend(c.retest.iter().copied());
+        again.extend(c.offer.iter().flatten().map(|Sent::Hit { p, .. }| *p));
         c.listing.clear();
         c.pages.clear();
         let Some(rid) = c.rec.take() else { return };
-        for p in &heads {
+        for p in &again {
             self.unack(rid, p);
         }
         if let Some(r) = self.records.get(&rid) {
@@ -3729,7 +3733,9 @@ impl Opens {
         let mut items = Vec::new();
         let mut cut = false;
         let mut heads = Vec::new();
+        let mut judged = Vec::new();
         for p in pending {
+            judged.push(p);
             let Some(adm) = self.admissible(&p) else { continue };
             // open already: Hit again only to raise it to read, or by a credential newer than the
             // one it was opened by (the peer may judge that one ended, spec/sync-opens.md §5
@@ -3790,8 +3796,10 @@ impl Opens {
             self.ask_head(ctx, conn, p);
         }
         let Some(c) = self.conns.get_mut(&conn) else { return };
+        for p in &judged {
+            c.retest.remove(p);
+        }
         for (p, bs) in tested {
-            c.retest.remove(&p);
             if let Some(ix) = c.tested_ix.as_mut() {
                 ix.set(p, bs);
             }

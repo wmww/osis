@@ -2247,6 +2247,76 @@ fn a_head_unanswered_on_a_released_connection_is_asked_again() {
     assert_eq!(again, 1, "Head asked again on the connection taking the record");
 }
 
+/// A holder with no credential of K has its record acknowledge K's position; a head heard then
+/// gives it a claim key of K, its Hit lost with the connection, or (`blocked`) not yet tested
+/// there while an Offer of another unit X goes unanswered. Whether the connection taking the
+/// record opens K.
+fn heard_claim_lost(blocked: bool) -> bool {
+    use osis_sync::types::ConnId;
+    let s0 = StepKeys::new(1, 0);
+    let claim = osis_crypto::SigningSecret::from_seed(&osis_crypto::Secret32::from_bytes([3; 32]));
+    let mut g = Side::new(1);
+    let mut k = Side::new(2);
+    g.table.set(K, Some(osis_sync::opens::holds::Creds { holding: Some(osis_sync::types::Holding::Read), ..Default::default() }));
+    k.table.set(K, Some(store_claiming(&s0, &[claim.verifying_key().to_bytes()])));
+    let mut p = Pair::new(g, k, account(1), account(2));
+    p.run();
+    assert!(!p.a.open(p.ca, &K), "nothing opens K yet");
+    let drop_offer = |p: &mut Pair| {
+        let mut lost = 0;
+        route_with(p, |by_a, _, m| {
+            if by_a && lost == 0 && matches!(m, Msg::Offer { .. }) {
+                lost += 1;
+                return None;
+            }
+            Some(m)
+        });
+        assert_eq!(lost, 1, "an Offer went unanswered");
+    };
+    if blocked {
+        let (st, x) = (StepKeys::new(2, 0), Unit::thing(Tid::from_bytes([0xa0; 15])));
+        p.a.table.set(x, Some(reader(&st, &[])));
+        p.b.table.set(x, Some(reader(&st, &[])));
+        p.a.settle();
+        p.b.settle();
+        drop_offer(&mut p);
+    }
+    // a head heard: its claim key tested for this connection's life alone
+    p.a.table.set(K, Some(osis_sync::opens::holds::Creds { heard: 1, ..claimant(&s0, &claim) }));
+    p.a.settle();
+    if blocked {
+        route_with(&mut p, |_, _, m| Some(m));
+    } else {
+        drop_offer(&mut p);
+    }
+    let (cb, ca) = (ConnId(2), ConnId(ConnId::ACCEPTED | 2));
+    let (bb, ba) = binds_at([0x5c; 32], [0x6d; 32], [0x4a; 32], 0);
+    p.b.pipe.binds.insert(cb, (bb, account(1)));
+    p.a.pipe.binds.insert(ca, (ba, account(2)));
+    p.a.take(ca, osis_sync::session::Incoming::Proved);
+    p.b.take(cb, osis_sync::session::Incoming::Proved);
+    route_with(&mut p, |_, _, m| Some(m));
+    assert!(p.a.opens.lost_to(p.ca) == Some(ca), "the first connection lost the pair rule");
+    p.a.open(ca, &K)
+}
+
+// spec/sync-opens.md §5 (Testing; Re-marking: a Hit unanswered when its connection lets the
+// record go), §3 (`changed_at`: claim keys of heads Head answers gave alone do not advance it): a
+// claim key of a heard head Hits K past the record's `acked_pos`, lost with the connection; the
+// connection taking the record tests K again and opens it (failed: K was never tested again).
+#[test]
+fn a_hit_unanswered_on_a_released_connection_is_tried_again() {
+    assert!(heard_claim_lost(false), "K opened on the connection taking the record");
+}
+
+// spec/sync-opens.md §5 (Testing; Re-marking: a test due when its connection lets the record go):
+// as above, but K's test waits behind an unanswered Offer of another unit when the connection goes
+// (failed: K was never tested again).
+#[test]
+fn a_test_due_on_a_released_connection_is_made_again() {
+    assert!(heard_claim_lost(true), "K opened on the connection taking the record");
+}
+
 /// A claimant waiting at step 0 of S (its claim keys there, none shown) beside `n` units it
 /// shares with a reader at one step, which answers it Head of S or not (`answered`); the reader's head of S then moves
 /// past step 0. Returns the Head asks of S before and after the move, the units the claimant
