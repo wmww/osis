@@ -6,7 +6,7 @@
 \* served out, it closes, and its credential stays spent while what it is served is what it was
 \* at the close (spec/sync-opens.md §6), else it opens again.
 \* Readable ends: a role commit E on the unit's thing T whose body lies under an epoch H lacks
-\* reaches H as a certificate copy C of E's walk's cut on T at E's certificate epoch (the least
+\* reaches H as a certificate copy C of E's walk's excerpt on T at E's certificate epoch (the least
 \* epoch a held commit giving sync epochs whose evidence holds E is wrapped under). J, the
 \* commit giving H its grant, is such a commit (E writes J's grant or a grant of its path) and H
 \* opened J, so H holds that epoch. N logs C once it holds E and J. C's certificate epoch never

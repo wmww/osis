@@ -97,7 +97,7 @@ Rules: spec/keys.md §1 Actors, Published KEM keys. A keyset carries its KEM pub
 - Built: engine `rotation::kem`; tests `rotation::tests_kem`.
 
 ## Rejected
-- **Testing the claim keys of every holder whose keys the node holds** (to find a chain no cut names): claim keys per stub then scale with every thing held, not with the stub's holders.
+- **Testing the claim keys of every holder whose keys the node holds** (to find a chain no excerpt names): claim keys per stub then scale with every thing held, not with the stub's holders.
 - **Naming in a holder's claim the chain holders by which it reaches the thing** (so a node keeping Y unread, reading X, learns X holds Y): it tells a holder of a grant it was not told of, against the principle (an untold grant holds nothing; told by a locator or a reference, or holding Y's role entries, the node reads through X: `stubs::a_store_reads_through_a_holder_its_role_entries_name`), and goes stale when a chain holder is granted later.
 - **A read holder's one claim sealed to its sync keyset, carrying the read keys**: a node holding only its sync secrets would read the roster.
 - **A grant list kept with the holder** (every grant naming a holder copied under the holder's unit, searched down from the account): it needs a judgement of which grants count that only the holder's readers can make, fires kept as proof, and a standing read of every holder reached. Asking the granted thing dissolves it. Gone with it: taken or accepted grants, a path a role commit states for its holders, any rule whose job is to make sure a holder hears of a grant.

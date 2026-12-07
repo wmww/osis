@@ -17,7 +17,7 @@ An admin turns on hide-readers for a thing (an admin-only role-class aspect). Af
 3. **Claim keys only writers compute.** Today any reader derives the step secret and can compute M's claim keys from M's public key, so it can confirm a guess that M holds the thing. Under the option, the step secret comes from the write roles secret. Holders still derive their own claim keys from their private key.
 4. **Names.** A rotation's names for writer-tier departures go in its history box sealed under the write roles secret. A node that can't open them counts them as met. Readers never rotate, and they write no content, so a reader-tier departure never blocks anything they encrypt.
 5. **Padding.** Writer-tier boxes and claims are padded to a power of two.
-6. **Stubs and certificate copies** of the thing elsewhere are cut to the public tier, plus the path of the unit's own holder.
+6. **Stubs and certificate copies** of the thing elsewhere are excerpted to the public tier, plus the path of the unit's own holder.
 
 ## What changes elsewhere
 spec/keys.md §7 (Roles secrets), §4 (Boxes), §6 (Names), spec/validity.md §5.5 (Box records), spec/sync-store.md §3 (step key, claims), spec/permissions.md §4 (Public key record, Copies, Stub), spec/data-model.md §9 (the setting), notes/keys-holders.md (Carriage, What readers see). Promise 2 holds as worded ("sees a holder"), but only writers re-seal hidden holders. issues/forks.md is unaffected: its contested lowerings are on hops of write paths, so public tier.

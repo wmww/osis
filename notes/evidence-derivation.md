@@ -25,7 +25,7 @@ A removal reaches another thing by the evidence closure and by carried lowerings
 ## The kept derivation (`evidence::kept`)
 - The engine keeps one derivation (`Core::evidence`) over every held commit's copies, held records' mint admins and each opened unit (`SyncRows::read`: a thing unit read or held as a stub, a kept unit read here) with its scope (a kept unit's: its thing's readable closure). Each input is followed per key by a `memo::Effects`, so an ask gives the derivation only the differences since the last; a commit's copies change without the commit (a record arriving up a chain, a split entry opening) and are followed through their stamped reads with nothing naming those cases.
 - `sync/certified.rs` follows each opened unit's certificates by what deriving them read and writes their rows' differences; each record's contribution is a memo per record, so a make derives the new record's alone.
-- Every copy a certificate carries is cut (`Engine::cut_parts`) and closed over the derivation, whatever put it there.
+- Every copy a certificate carries is excerpted (`Engine::cut_parts`) and closed over the derivation, whatever put it there.
 - Oracles: `Engine::kept_differs` and `certified_differs` against derivations from scratch, run by `check_evidence` and at the 1st, 2nd, 4th... follow in debug builds. `Engine::check_evidence` also checks a reader holding a thing's parts plus exactly the required copies judges every part as the node holding everything.
 
 ## The differential

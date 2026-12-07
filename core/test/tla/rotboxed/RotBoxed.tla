@@ -3,7 +3,7 @@
 \* D minted with M; one role of D, read, derived: its epoch 0 stands for the
 \* epochs that move with M's. Through M: m (admin of M, so of D) and p (admin of
 \* M, so of D; m may lower it to writer on M). Outside M: x, passive.
-\* p grants x read, once: a cut (a random read rotation boxing x and M) or a
+\* p grants x read, once: without history (a random read rotation boxing x and M) or a
 \* freeze (x and M boxed at the derived epoch, no rotation). m's lowering of p,
 \* concurrent with the grant, voids it (it needs admin) but not its boxes or
 \* rotation (they need write). A grant the lowering saw stands. Writers rotate

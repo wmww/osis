@@ -1,6 +1,6 @@
 ------------------------------ MODULE Withdrawn ------------------------------
 (* Whether any rule passes on a withdrawn epoch's secret both safely and      *)
-(* live (spec/keys.md §9 Unsuperseded and withdraw; notes/keys-establishment.md).*)
+(* live (spec/keys.md §9 Unsuperseded, §13 Withdraws; notes/keys-establishment.md).*)
 (* A lowers admin a2 (D); a2, unaware, removes M                            *)
 (* (W); R, holding W alone, rotates read (Rot: e_R, naming W, boxing A, a2,   *)
 (* R, a3 and not M) and writes under it (a2 judges as A, M and N decide     *)
