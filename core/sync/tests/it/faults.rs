@@ -142,7 +142,7 @@ fn a_skewed_node_ticks_on_its_monotonic_clock() {
         let at = osis_base::Mono(osis_base::Clock::mono(&*w.clock).0 + 5_000);
         let start = w.now();
         w.trace = true;
-        w.apply_as(1, vec![Out::Wake(at)]);
+        w.apply_as(1, vec![Out::Wake(Some(at))]);
         w.advance(4_999);
         assert!(!w.seen.iter().any(|s| matches!(s, Seen::Tick { node: 1, .. })), "skew {skew}: not yet");
         w.advance(1);

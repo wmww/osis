@@ -333,7 +333,7 @@ impl<T: Transport> Links for TransportLinks<T> {
         }
     }
 
-    fn wake(&mut self, at: Mono) {
-        self.wake = Some(at);
+    fn wake(&mut self, at: Option<Mono>) {
+        self.wake = at;
     }
 }

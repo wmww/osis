@@ -543,9 +543,12 @@ impl Links for NodeLinks<'_> {
         self.net.close(self.node, conn);
     }
 
-    fn wake(&mut self, at: osis_base::Mono) {
+    fn wake(&mut self, at: Option<osis_base::Mono>) {
         // the world's clock never goes back: its monotonic clock reads as its time
-        self.net.wakes.insert(self.node, Time(at.0.saturating_add(self.boot)));
+        match at {
+            Some(at) => drop(self.net.wakes.insert(self.node, Time(at.0.saturating_add(self.boot)))),
+            None => drop(self.net.wakes.remove(&self.node)),
+        }
     }
 }
 
@@ -1130,9 +1133,9 @@ impl World {
         if rounds > ROUND_CAP {
             panic!("settle loop: {rounds} rounds in one step ({seen:?})");
         }
-        // one place of outputs (scenario one-wake-last): a step gives at most one wake, last
+        // one place of outputs (scenario one-wake-last): a step gives one wake, last
         let wakes = out.iter().filter(|o| matches!(o, Out::Wake(_))).count();
-        assert!(wakes <= 1 && (wakes == 0 || matches!(out.last(), Some(Out::Wake(_)))), "a step's wake is one and last: {out:?}");
+        assert!(wakes == 1 && matches!(out.last(), Some(Out::Wake(_))), "a step's wake is one and last: {out:?}");
         if let Some(l) = self.liars.get_mut(&i) {
             out = l.rewrite(out);
         }

@@ -144,7 +144,7 @@ impl Net {
                     for o in out {
                         match o {
                             Out::Dial(conn, _) => downs.push(conn),
-                            Out::Wake(at) => l.wake = Some(at),
+                            Out::Wake(at) => l.wake = at,
                             Out::Send(..) | Out::Close(_) | Out::Read(..) => {}
                         }
                     }
@@ -719,7 +719,10 @@ impl Links for FabricLinks<'_> {
         }
     }
 
-    fn wake(&mut self, at: Mono) {
-        self.f.wakes.insert(self.node, at);
+    fn wake(&mut self, at: Option<Mono>) {
+        match at {
+            Some(at) => drop(self.f.wakes.insert(self.node, at)),
+            None => drop(self.f.wakes.remove(&self.node)),
+        }
     }
 }

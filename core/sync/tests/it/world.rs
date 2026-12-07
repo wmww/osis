@@ -42,9 +42,24 @@ fn every_output_reaches_the_network() {
     w.run();
     w.seen.clear();
     let at = osis_base::Mono(w.now().0 + 5_000);
-    w.apply_as(0, vec![Out::Wake(at)]);
+    w.apply_as(0, vec![Out::Wake(Some(at))]);
     w.run();
     assert_eq!(w.seen, [Seen::Tick { node: 0, at }]);
+}
+
+// spec: none (notes/sync-driver.md, The step): a wake given as none cancels the one standing, so
+// a node that needs no wake is never ticked idle on an old one (its time moving on unasked).
+#[test]
+fn a_wake_of_none_cancels_the_standing_one() {
+    let mut w = bare_pair();
+    w.run();
+    w.trace = true;
+    w.seen.clear();
+    w.apply_as(0, vec![Out::Wake(Some(osis_base::Mono(w.now().0 + 5_000)))]);
+    w.apply_as(0, vec![Out::Wake(None)]);
+    let before = w.now();
+    w.run();
+    assert!(w.seen.is_empty() && w.now() == before, "no tick: {:?}", w.seen);
 }
 
 // spec: none (test harness): a power loss starts the node's monotonic clock again from 0, as a
@@ -64,7 +79,7 @@ fn power_loss_starts_the_monotonic_clock_again() {
     w.trace = true;
     let at = osis_base::Mono(w.engine(0).mono().0 + 5_000);
     let due = w.now().0 + 5_000;
-    w.apply_as(0, vec![Out::Wake(at)]);
+    w.apply_as(0, vec![Out::Wake(Some(at))]);
     w.run();
     assert_eq!(w.seen, [Seen::Tick { node: 0, at }]);
     assert_eq!(w.now().0, due, "at its time in the world");
@@ -86,19 +101,23 @@ impl Links for Record {
     fn read(&mut self, conn: ConnId, on: bool) {
         self.0.push(format!("read {} {on}", conn.0));
     }
-    fn wake(&mut self, at: osis_base::Mono) {
-        self.0.push(format!("wake {}", at.0));
+    fn wake(&mut self, at: Option<osis_base::Mono>) {
+        self.0.push(format!("wake {at:?}"));
     }
 }
 
 // spec: none (sync's one place of outputs, notes/sync-driver.md, The step): sends and dials leave
-// in the order made, closes after them, then one wake, the earliest.
+// in the order made, closes after them, then one wake, the last given (none given: the wake left
+// as it was).
 #[test]
 fn apply_orders_closes_and_the_wake_last() {
     let a = Address { url: String::new(), key: [0; 32] };
     let mut r = Record::default();
-    apply(vec![Out::Wake(osis_base::Mono(9)), Out::Close(ConnId(1)), Out::Send(ConnId(2), vec![]), Out::Wake(osis_base::Mono(4)), Out::Dial(ConnId(3), a), Out::Send(ConnId(1), vec![])], &mut r);
-    assert_eq!(r.0, ["send 2", "dial 3", "send 1", "close 1", "wake 4"]);
+    apply(vec![Out::Wake(Some(osis_base::Mono(9))), Out::Close(ConnId(1)), Out::Send(ConnId(2), vec![]), Out::Wake(Some(osis_base::Mono(4))), Out::Dial(ConnId(3), a.clone()), Out::Send(ConnId(1), vec![])], &mut r);
+    assert_eq!(r.0, ["send 2", "dial 3", "send 1", "close 1", "wake Some(Mono(4))"]);
+    let mut r = Record::default();
+    apply(vec![Out::Dial(ConnId(3), a)], &mut r);
+    assert_eq!(r.0, ["dial 3"]);
 }
 
 // spec: none (test harness): a script plays on a fixture copy; partitions, power loss (the node

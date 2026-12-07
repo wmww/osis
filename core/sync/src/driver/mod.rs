@@ -52,24 +52,25 @@ pub trait Links {
     /// Reads `conn`'s bytes (`on`) or stops reading them until told again (`Out::Read`); a
     /// connection up is read.
     fn read(&mut self, conn: ConnId, on: bool);
-    /// The node's one wake, on its monotonic clock (`Engine::mono`): replaces any earlier one.
-    fn wake(&mut self, at: Mono);
+    /// The node's one wake, on its monotonic clock (`Engine::mono`; `None`: none): replaces any
+    /// earlier one.
+    fn wake(&mut self, at: Option<Mono>);
 }
 
 /// Carries out `out`, the one place outputs are: sends and dials in the order made, then
-/// closes (a closing node's last bytes go first, spec/sync-streams.md §4 Reports), then one
-/// wake, the earliest given (a wake that comes early costs one idle `Tick`; one lost would stop
-/// the node).
+/// closes (a closing node's last bytes go first, spec/sync-streams.md §4 Reports), then the
+/// last wake given, the node's next as it stood then (one lost would stop the node; one left
+/// standing once the node needs none ticks it idle, its time moving on unasked).
 pub fn apply(out: Vec<Out>, links: &mut impl Links) {
     let mut closes = Vec::new();
-    let mut wake: Option<Mono> = None;
+    let mut wake: Option<Option<Mono>> = None;
     for o in out {
         match o {
             Out::Send(c, bytes) => links.send(c, &bytes),
             Out::Dial(c, to) => links.dial(c, &to),
             Out::Close(c) => closes.push(c),
             Out::Read(c, on) => links.read(c, on),
-            Out::Wake(at) => wake = Some(wake.map_or(at, |w| w.min(at))),
+            Out::Wake(at) => wake = Some(at),
         }
     }
     for c in closes {
@@ -296,9 +297,8 @@ impl Node {
         self.driver.sessions.take_sends(&mut out);
         // a failing stretch wakes no sooner than its retry (a wake due now would fail again)
         let floor = self.driver.failing.map(|f| f.retry_at);
-        if let Some(at) = osis_base::costs::scoped("next wake", || self.next_wake()).map(|at| floor.map_or(at, |f| at.max(f))) {
-            out.push(Out::Wake(at));
-        }
+        let at = osis_base::costs::scoped("next wake", || self.next_wake()).map(|at| floor.map_or(at, |f| at.max(f)));
+        out.push(Out::Wake(at));
         #[cfg(debug_assertions)]
         self.traced(traced.as_ref(), &out);
         out
@@ -475,9 +475,7 @@ impl Node {
 
     /// The node's wake as it stands, outside a step.
     fn wake(&mut self, out: &mut Vec<Out>) {
-        if let Some(at) = self.next_wake() {
-            out.push(Out::Wake(at));
-        }
+        out.push(Out::Wake(self.next_wake()));
     }
 
     /// Redeems a link (spec/links.md §2 Redeem) for `joiner` (an own thing or a thing its own
