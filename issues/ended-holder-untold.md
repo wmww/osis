@@ -6,7 +6,7 @@
 ## Cause
 spec/sync-opens.md §6 serves an ended member only the ending entries of its epoch (rotations of S's thing superseding it), and spec/crypto.md §5 wraps what gives an epoch under the epoch it supersedes. Both cover the end that is a rotation of S's own thing. An end that is not one (a frontier drop, a finalization carrying no rotation, a rotation of another thing the epoch derives from, a refusal) is logged under an epoch the holder lacks, or as no entry of S at all, so nothing can serve it to the holder.
 
-Direction (no model yet): generalise what makes a removal reach its removed party: any write that ends H's grant or credential (a removal, a frontier drop, a finalization, a derived epoch's base rotating) is readable by H, wrapped (or its grant-class part copied) under the newest epoch of the thing H holds, and service to an ended member depends on what each entry is, never on when it was logged. One rule for every way a grant ends.
+Direction (notes/convergence-design.md, Rules 3; model core/test/tla/converge `Routes`): generalise what makes a removal reach its removed party: any write that ends H's grant or credential (a removal, a frontier drop, a finalization, a derived epoch's base rotating) is readable by H, wrapped (or its grant-class part copied) under the newest epoch of the thing H holds, and service to an ended member depends on what each entry is, never on when it was logged. One rule for every way a grant ends.
 
 ## Faces
 ### A single-use link race's loser

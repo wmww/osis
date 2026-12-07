@@ -291,6 +291,23 @@ instances=(
   "converge converge Converge CVC_relog_first.cfg fail:temporal" # ... even with every input a Delete reads first at the source: the holder spent its logging before the input reached it
   "converge converge Converge CV_relog_ground.cfg pass"       # ... with that, and any input moving at the holder a change of ground
   "converge converge Converge CVC_relog_groundonly.cfg fail:temporal" # ... the ground rule without inputs first
+  "converge converge Converge CV_budget.cfg pass"             # a row not kept past the budget marks the source; the next input move pulls it from the start
+  "converge converge Converge CVC_budget.cfg fail:temporal"   # ... no mark: the declined entry's row is gone and its verdict turning take fetches nothing
+  "converge converge Converge CV_budget_cover.cfg pass"       # the mark beside bounded logging, inputs first and the ground rule
+  "converge converge Incarnation IN_record.cfg pass"          # incarnation rule: an acknowledged statement counts only against the record incarnation it was taken under; a restore with no cursor in play states again; a restart never does (Cheap)
+  "converge converge Incarnation INC_record.cfg fail:temporal" # today: detection by cursor alone, none in play: the lost statement is never sent again
+  "converge converge Incarnation INC_counter.cfg fail:temporal" # negative control: a plain record write counter: a write after the restore reaches the lost position
+  "converge converge Incarnation IN_unit.cfg pass"            # a source that drops S and keeps it again: a position of another unit-log incarnation lists from the start
+  "converge converge Incarnation INC_unit.cfg fail:temporal"  # negative control: resumed from the stored position, the view keeps what the source no longer shows
+  "converge converge Incarnation IN_class.cfg pass"           # a stub widening to reader: the class is part of what a position counts against
+  "converge converge Incarnation INC_class.cfg fail:temporal" # negative control: kept position, the entries a stub was not served are never shown
+  "converge converge Routes RT_frontier.cfg pass"             # routes rule: a frontier drop (no rotation) ending a holder's grant is served to it
+  "converge converge Routes RTC_frontier.cfg fail:temporal"   # today: only rotations of S's thing are ending entries
+  "converge converge Routes RT_derived.cfg pass"              # ... a derived epoch's base rotating
+  "converge converge Routes RTC_derived.cfg fail:temporal"    # today: no entry of S's units, served nothing
+  "converge converge Routes RT_grows.cfg pass"                # ... an entry that becomes ending after it was logged
+  "converge converge Routes RTC_grows.cfg fail:temporal"      # negative control: ending judged when logged
+  "converge converge Routes RTC_spent.cfg fail:temporal"      # negative control: a spent credential stands on the rotations alone: a frontier drop after the close never reopens
   "heads heads Heads H_epoch.cfg pass"        # the head as current write epochs, no admin step (notes/write-authority.md): a writer's lowering, junk keys, forgeries
   "heads heads Heads H_fork.cfg pass"         # ... two writers, concurrent rotations
   "heads heads Heads HC_step.cfg fail:NoStale"     # today's rule: only an admin's step moves the head, admin offline
