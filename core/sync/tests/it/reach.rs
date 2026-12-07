@@ -114,10 +114,8 @@ fn world(deep: bool) -> (World, Tid, Tid) {
 
 /// The thief (issues/removed-key-writes-show-far.md): the network splits (X meets only Eve,
 /// Alice and Eve only Carol, K nobody); X removes K's account from A; then K, unaware, writes T
-/// through A, past the writer's rules (the engine refuses its own write through a group:
-/// issues/write-through-group-refused.md), and gives it to Carol's store alone. Eve reads T and
-/// holds the removal; she does not write T, so she logs the removal's copy under T's thing unit
-/// unstamped. Carol, keeping T unread, holds that unit as a stub and pulls it by the stream
+/// through A and gives it to Carol's store alone. Eve reads T and holds the removal; she does
+/// not write T, so she logs the removal's copy under T's thing unit unstamped. Carol, keeping T unread, holds that unit as a stub and pulls it by the stream
 /// (spec/sync-judgement.md §4 Between readers: no Deposit item goes there), logs it unstamped
 /// too, and Alice, who meets only Carol, drops K's write.
 fn thief(deep: bool) {
@@ -136,7 +134,7 @@ fn thief(deep: bool) {
     w.write(K, |e| {
         let mut m = Mutation::new();
         m.set(t, &ak(), &Value::Str("stolen".into())).unwrap();
-        e.commit_hostile(m).unwrap()
+        e.commit(m).unwrap().expect("K writes T")
     });
     w.rejoin(K, CAROL);
     w.run();

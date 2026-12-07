@@ -13,7 +13,7 @@
 - Local branch `davit-move-kept-wip` (unlanded): Lost access waiting for the move-to-kept log; useful only once Tess answers who logs the move (issues/move-to-kept-logs-nothing.md). Delete if the answer makes it moot.
 
 
-- `davit-group-write`: a node's write through a group refused though role_on reports write (issues/write-through-group-refused.md).
+- `davit-group-write`: landed, review owed: `role_on` reports the effective role (no key-access cap), the role a write is checked by; the reported group-write refusal did not reproduce.
 - `davit-carried-drop`: a carried lowering dropped at pass end, and a keyset counting without it (issues/carried-lowering-dropped-at-pass-end.md).
 
 - `davit-snapshot-1`: snapshot reads, second review's fixes folded into the design, then build piece 1 (memo, time; reads stop ticking the node, a writer timer does). Probe branch `davit-snapshot-reads` can go once piece 3 lands.

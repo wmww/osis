@@ -96,31 +96,49 @@ fn holds_at(core: &Core, a: &Tid, min: Role) -> bool {
     role_here(core, a) >= Some(min)
 }
 
-/// The node's role on `a` (spec/sync-set.md §2 Own things): the best its own things (itself, a
-/// held link key) and the public (its grant gives every party its role, spec/permissions.md §1.2)
-/// hold on `a` now by `a`'s grants as the node holds them, by paths with key access, `until`
-/// honoured (`Core::keyed_role_now`), where those grants count (`grants_count`); none where they
-/// do not. A role through the public is one of secrets: no path lists the public, so it lets the
-/// node write nothing. It counts wherever the node holds the grant, synced or not: it is every party's,
-/// so it gives no node a secret anyone else lacks, and an outdated grant held gives only the open
-/// boxes of epochs that were every party's.
-pub(crate) fn role_here(core: &Core, a: &Tid) -> Option<Role> {
-    if !grants_count(core, a) {
-        return core.keyed_role_now(&Tid::PUBLIC, a);
-    }
-    held_role(core, a)
+/// The node's role on `a` (spec/sync-set.md §2 Own things): the best effective role its own
+/// things (itself, a held link key) and the public (its grant gives every party its role,
+/// spec/permissions.md §1.2) hold on `a` now by `a`'s grants as the node holds them, `until`
+/// honoured (`Core::role_now`), where those grants count (`grants_count`); the public's alone
+/// where they do not. A keyless grant gives its role all the same (spec/keys.md §2 Key access),
+/// so this is the role the node's writes are checked by (`engine::write::check_role`, as its node
+/// thing) and `Engine::role_on` reports. A role through the public is one of secrets: no path
+/// lists the public, so it lets the node write nothing. It counts wherever the node holds the
+/// grant, synced or not: it is every party's, so it gives no node a secret anyone else lacks.
+pub(crate) fn node_role(core: &Core, a: &Tid) -> Option<Role> {
+    by_own(core, a, Core::role_now)
 }
 
-/// The node's role on `a` by `a`'s grants as held (`role_here`), whether or not they count: of
-/// its node thing, the public, and each own thing among the holders reaching `a` (an own thing
-/// holding nothing there gives nothing, so a link key taken up moves only what it holds on).
+/// What the node holds on `a` for keys (spec/keys.md §2 Holds): `node_role` by paths with key
+/// access only (`Core::keyed_role_now`). What it may hold secrets of, read and keep.
+pub(crate) fn role_here(core: &Core, a: &Tid) -> Option<Role> {
+    by_own(core, a, Core::keyed_role_now)
+}
+
+/// `node_role` or `role_here` by `role`.
+fn by_own(core: &Core, a: &Tid, role: fn(&Core, &Tid, &Tid) -> Option<Role>) -> Option<Role> {
+    if !grants_count(core, a) {
+        return role(core, &Tid::PUBLIC, a);
+    }
+    held_by(core, a, role)
+}
+
+/// What the node holds on `a` for keys by `a`'s grants as held (`role_here`), whether or not
+/// they count.
 pub(crate) fn held_role(core: &Core, a: &Tid) -> Option<Role> {
+    held_by(core, a, Core::keyed_role_now)
+}
+
+/// The best `role` of its node thing, the public, and each own thing among the holders reaching
+/// `a` (an own thing holding nothing there gives nothing, so a link key taken up moves only what
+/// it holds on).
+fn held_by(core: &Core, a: &Tid, role: fn(&Core, &Tid, &Tid) -> Option<Role>) -> Option<Role> {
     let holders = core.time.at(|now| {
         let (r, until) = core.timelines().roles_now(a, crate::flows::ts_at(now));
         (r, until.map(|u| u.0))
     });
     let own = holders.keys().filter(|h| core.is_own(h)).copied();
-    [core.tid(), Tid::PUBLIC].into_iter().chain(own).map(|m| core.keyed_role_now(&m, a)).max().flatten()
+    [core.tid(), Tid::PUBLIC].into_iter().chain(own).map(|m| role(core, &m, a)).max().flatten()
 }
 
 /// Whether the grants the node holds of `a` count for its role (spec/sync-set.md §2 Own things:

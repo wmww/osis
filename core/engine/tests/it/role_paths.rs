@@ -559,3 +559,127 @@ fn finding_a_marked_path_does_not_grow_with_history() {
     assert!(small.1 == 1 && large.1 == 1, "the marked hop: {small:?} {large:?}");
     assert!(small.0 > 0 && small == large, "ways walked at n {small:?} and 10n {large:?}");
 }
+
+/// One shape of `reported_role_is_the_role_a_write_is_checked_by`: three nodes acting for
+/// accounts; groups (actors) and a thing T, each minted with a random account as mint admin and
+/// held by each node from its node root, by its account's holds or not at all; random grants into
+/// the groups and T, each held by an account, a group or the public, at a random role, maybe with
+/// may-grant, maybe with an `until`, written by the node that made the target or now and then any
+/// node (skipped where it may not); time moves past some `until`s. At every node holding T, the
+/// role `Engine::role_on` reports on T (the one `why_role` names) says whether a write on T is
+/// accepted. The nodes reaching write on T other than by its record chain or a grant on T itself.
+fn reported_role_shape(seed: u64) -> usize {
+    let mut r = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+    let mut below = |n: u64| {
+        r ^= r << 13;
+        r ^= r >> 7;
+        r ^= r << 17;
+        r % n
+    };
+    let (mut lp, accs) = crate::flows::accounts(3);
+    let n = accs.len() as u64;
+    let mut admin_of = Vec::new();
+    let mut mint = |lp: &mut LocalPeer, actor: bool, below: &mut dyn FnMut(u64) -> u64| {
+        let i = below(n) as usize;
+        admin_of.push(i);
+        let e = &mut lp.peers[i].engine;
+        let mut m = Mutation::new();
+        let t = if actor { e.new_actor_in(&mut m, accs[i]) } else { e.new_thing(&mut m, accs[i]) };
+        m.set(t, &REG, &s("new")).unwrap();
+        e.commit(m).unwrap().unwrap();
+        lp.sync_all().unwrap();
+        // each node holds it from its node root, by its account's holds, or not at all
+        for (j, acc) in accs.iter().enumerate() {
+            match below(3) {
+                0 => lp.hold_at(j, t),
+                1 => {
+                    let mut m = Mutation::new();
+                    m.op(*acc, &ct::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(osis_base::Value::Strong(t)) }).unwrap();
+                    lp.peers[j].engine.commit(m).unwrap();
+                }
+                _ => {}
+            }
+        }
+        t
+    };
+    let groups: Vec<Tid> = (0..1 + below(4)).map(|_| mint(&mut lp, true, &mut below)).collect();
+    let t = mint(&mut lp, false, &mut below);
+    let by = *admin_of.last().unwrap();
+    spread(&mut lp);
+    let targets: Vec<Tid> = groups.iter().copied().chain([t]).collect();
+    let holders: Vec<Tid> = groups.iter().chain(&accs).copied().chain([Tid::PUBLIC]).collect();
+    let roles = [Role::Read, Role::Write, Role::Admin];
+    let mut direct = std::collections::BTreeSet::new();
+    for _ in 0..3 + below(8) {
+        let k = below(targets.len() as u64) as usize;
+        let (target, holder) = (targets[k], holders[below(holders.len() as u64) as usize]);
+        if target == holder {
+            continue;
+        }
+        let now = lp.peers[0].engine.now().0;
+        let until = (below(3) == 0).then(|| osis_base::Time(now + 1 + below(2000)));
+        let g = ct::Grant { role: roles[below(3) as usize], until, may_grant: below(3) == 0, ..grant_of(Role::Read) };
+        // mostly the node whose account is its mint admin; else any node, which may grant by a may-grant grant
+        let i = if below(4) == 0 { below(n) as usize } else { admin_of[k] };
+        if lp.peers[i].engine.grant(&target, &holder, &g).is_ok() {
+            direct.insert((target, holder));
+            lp.advance(100);
+            spread(&mut lp);
+        }
+    }
+    lp.advance(below(3000));
+    spread(&mut lp);
+    let mut through = 0;
+    for (i, acc) in accs.iter().enumerate() {
+        let e = &mut lp.peers[i].engine;
+        let role = e.role_on(&t);
+        let why = e.why_role(&t);
+        assert!(why.lines().next().is_some_and(|l| l.ends_with(&format!("role {role:?}"))), "seed {seed}: peer {i}: why_role names another role than role_on {role:?}:\n{why}");
+        let mut m = Mutation::new();
+        m.set(t, &REG, &s(&format!("by {i}"))).unwrap();
+        let wrote = e.commit(m);
+        // a node writes only what it holds (spec/sync-set.md §2 Writing): no question of its role
+        if matches!(wrote, Err(osis_engine::Error::NotHeld(_))) {
+            continue;
+        }
+        assert_eq!(role >= Some(Role::Write), wrote.is_ok(), "seed {seed}: peer {i}: role_on {role:?}, write {wrote:?}:\n{why}");
+        through += usize::from(role >= Some(Role::Write) && i != by && !direct.contains(&(t, *acc)));
+    }
+    through
+}
+
+// spec/sync-set.md §2 Own things, spec/permissions.md §1.4 Path, §1.7 Effective role: the role
+// a node reports on a thing is the role its write there is checked by, over random shapes of
+// paths through groups. Seeds: OSIS_ROLE_SHAPE_START, OSIS_ROLE_SHAPE_SEEDS (default 0..8).
+#[test]
+fn reported_role_is_the_role_a_write_is_checked_by() {
+    let range = osis_base::testenv::Seeds::from_env("OSIS_ROLE_SHAPE_START", "OSIS_ROLE_SHAPE_SEEDS", 0..8);
+    let through = range.run("role_paths::reported_role_is_the_role_a_write_is_checked_by", reported_role_replay, reported_role_shape);
+    osis_base::testenv::reach_floor("nodes writing through a group", through, 1, 12);
+}
+
+fn reported_role_replay(s: u64) -> String {
+    format!("OSIS_ROLE_SHAPE_START={s} OSIS_ROLE_SHAPE_SEEDS=1 cargo test -p osis-engine --test it -- --exact role_paths::reported_role_is_the_role_a_write_is_checked_by")
+}
+
+// spec/keys.md §2 Key access (a keyless grant is a role all the same), spec/sync-set.md §2 Own
+// things: B's account holds admin on G, which holds write on T by a grant made keyless by T's
+// earlier grant on G; the public reads T. B's node holds write on T: it reports write and its
+// write is accepted, though it holds T only for reading by keys.
+#[test]
+fn a_write_through_a_keyless_grant_is_reported_and_accepted() {
+    let (mut lp, accs) = crate::flows::accounts(2);
+    let g = actor_of(&mut lp, 0, accs[0]);
+    let t = actor_of(&mut lp, 0, accs[0]);
+    spread(&mut lp);
+    for (on, to, role) in [(g, t, Role::Read), (t, g, Role::Write), (t, Tid::PUBLIC, Role::Read), (g, accs[1], Role::Admin)] {
+        lp.peers[0].engine.grant(&on, &to, &grant_of(role)).unwrap();
+        spread(&mut lp);
+    }
+    let e = &mut lp.peers[1].engine;
+    assert!(e.why_role(&t).contains("for keys: Some(Read)"), "the grant on the way is keyless:\n{}", e.why_role(&t));
+    assert_eq!(e.role_on(&t), Some(Role::Write));
+    let mut m = Mutation::new();
+    m.set(t, &REG, &s("by b")).unwrap();
+    e.commit(m).unwrap().expect("B writes T");
+}

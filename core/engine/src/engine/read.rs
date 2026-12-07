@@ -208,14 +208,12 @@ impl Engine {
         self.core.roster_of(thing)
     }
 
-    /// This node's role on `tid` now (spec/sync-set.md §2 Own things): its own things' effective
-    /// role by `tid`'s grants where the node syncs it or redeems a link of it, none elsewhere
-    /// (`rotation::role_here`).
+    /// This node's role on `tid` now (`rotation::node_role`, spec/sync-set.md §2 Own things).
     pub fn role_on(&self, tid: &Tid) -> Option<Role> {
         if !self.core.exists(tid) {
             return None;
         }
-        crate::rotation::role_here(&self.core, tid)
+        crate::rotation::node_role(&self.core, tid)
     }
 
     /// The local state fragment of `(tid, ak)` (tests, simulator invariants).
