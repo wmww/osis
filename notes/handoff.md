@@ -12,11 +12,11 @@
 - `davit-testopt4`: gate and suite costs re-measured after this session's new tests; drift brought back.
 - Local branch `davit-move-kept-wip` (unlanded): Lost access waiting for the move-to-kept log; useful only once Tess answers who logs the move (issues/move-to-kept-logs-nothing.md). Delete if the answer makes it moot.
 
-- `davit-spec-sync-review`: old-against-new review of spec piece 7 (sync files; sync-hostile folded).
 
 - `davit-group-write`: a node's write through a group refused though role_on reports write (issues/write-through-group-refused.md).
 - `davit-removal-reach-review`: review and gate of cf594e1d6a.
-- Owed: a second adversarial review of notes/snapshot-reads-design.md (revised 13c82bb1a5), then build.
+
+- `davit-snapshot-adversary2`: second adversarial review of notes/snapshot-reads-design.md; build after.
 
 ## Waiting on Tess
 - Every other question is an issue tagged `tess-call`.
