@@ -3,7 +3,7 @@
 //! stamp/deposit/delete signatures, delete-key checks,
 //! addresses, links (spec/sync.md, spec/wire.md §5, §6, §8-§10, spec/crypto.md §5-§7). Pure
 //! functions; randomness injected.
-//! Layer 4 (notes/architecture.md). Notes: notes/sync-protocol.md (osis-blob); notes/data-model.md (Large values).
+//! Layer 4 (notes/architecture.md). Notes: notes/sync-reasons.md (Wire); notes/data-model.md (Large values).
 #![forbid(unsafe_code)]
 
 pub mod addr;

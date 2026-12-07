@@ -1,5 +1,5 @@
 //! The product's ground: the engine's facade, the store, the sources of each S (opens' records in
-//! memory holding it) and streams' `known` (notes/sync-read.md, The ground in a node). A call
+//! memory holding it) and streams' `known` (notes/sync-read.md). A call
 //! failing in the middle of a settle fails the node's step, closing every connection.
 
 use super::{Ask, Why};

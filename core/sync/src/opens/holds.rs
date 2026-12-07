@@ -222,7 +222,7 @@ pub trait Holds {
     fn set_found(&mut self, _t: Tid, _chain: Option<Vec<Tid>>) {}
 }
 
-/// The memo effects opens follows (notes/sync-facade.md, Effects): the units this node syncs,
+/// The memo effects opens follows (notes/sync-facade.md, Per-key rows): the units this node syncs,
 /// per unit the digest of its naming, and per sharing point followed (a unit of it synced, it a
 /// sharing point) the digest of its credentials. A step settles only the keys whose reads moved.
 #[derive(Clone)]

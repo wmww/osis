@@ -1,7 +1,7 @@
 # Sync: deposits
 > Summary: osis-sync's deposits, stranded and redeem modules: the deposit budget, clearing and promotion, what a deposit-key holder can do, what is not built.
 
-Spec: spec/sync-deposits.md, spec/sync-judgement.md §1, §3, spec/wire.md §10. Parts: the module docs of core/sync/src/deposits/mod.rs, stranded.rs and redeem.rs and each part's (the rules, work and bounds). How a node learns a grant: notes/stubs.md; whose keys a node holds: notes/keys-holders.md. Neighbours: notes/sync.md (index), notes/sync-access.md (re-seal, claims), notes/certificates.md.
+Spec: spec/sync-deposits.md, spec/sync-judgement.md §1, §3, spec/wire.md §10. Parts: the module docs of core/sync/src/deposits/mod.rs, stranded.rs and redeem.rs and each part's (the rules, work and bounds). How a node learns a grant: notes/stubs.md; whose keys a node holds: notes/keys-holders.md. Re-seal and claims: notes/stubs.md; certificates: notes/certificates.md.
 
 **Principle:** a deposit is the one way a non-writer adds an entry: unstamped, within one budget per unit, readable at once by co-readers, stamped once by a writer judging its author's role, and cleared past a bound by any writer. Everything owed a peer is its record's and goes on each of its connections once the digests agree there.
 
@@ -41,22 +41,7 @@ The deposit key derives from the sync secret (spec/sync-store.md §2), so the th
 - `redeem`: following needs K unknown here or no other thing owning its unit (`per_unit::heads::followable`). Redeem's osis future fails `Network` ("no holder answered") when given up, `Invalid` when ended (`share.rs` `redeem_over`, read off `Node::redeeming`). `Redemptions::dial_hints` (links being redeemed, joined links' and taken offers' peers, all durable rows) are the driver's dial candidates; `Deposits::may_deposit(conn)` keeps a dialed connection open while a deposit to it may land.
 
 ## State
-What is owed a peer is its record's, named by no connection, and goes on each of the record's connections once the digests agree there (`Net::agreed_on`): an offer until moot. It is not done for the record by an answer: a store may lose a deposit it took. What is the connection's (one item out, back-offs, a refusal parked until the next filter) stays the connection's. Keys: P a peer, E the engine or opens, N this node.
-
-| State | Keys | Per | Bound (flood test) | Goes |
-|---|---|---|---|---|
-| `offers.items` | N's own deposits; entries read gives on a connection (`Target::On`) | node | own deposited entries; read's `Act::Deposit`s carried on connections up | stamped, dropped, sealed again; an `On` offer taken on, or the end of, each of its connections (read owns it across connections) |
-| `offers.conns`, `agreed`, `active`, `wakes`, `parked` | a proven connection (E) | connection | connections × offers (`deposits::a_peer_never_answering_holds_nothing_across_reconnects`) | the connection's end |
-| `register` plans, progress | (record, S) of a store member (E) | record | store members | S leaving the record, `record_gone` |
-| `held`, `Redemptions`, `stranded::Reports` | E, N's store | node | the parts' docs | the parts' docs |
-
-Messages: what a peer controls reaches the owed tables only by answering N's offers (0 marks done only what it was asked, on the connection it was asked on; a refusal costs one item per connection, as one never answering); a removed peer's members close or end in the step of the change, so nothing more goes there (`deposits::a_deposit_after_a_removal_while_away_goes_nowhere`); an unproven peer has no record and nothing goes before agreement. Clocks: monotonic for back-offs (`next_wake`), wall for a link's follow time. A restart changes nothing a user sees: the owed tables are in memory, so a start owes every offer again at each record's next agreed connection, as any reconnect does (a duplicate deposit is taken).
-
-## Durable
-Store rows `S/` (whom each stranded report went to), `r/` (links being redeemed, shredded: they hold the seed) and `p/` (joined links' dial hints). Everything else is followed again from the engine and the store at a start.
-
-## Seams
-deposits/mod.rs's module doc: the facade, the store and `deposits::Net`; each rule's decision a plain-value function the tests drive.
+What is owed a peer is its record's and goes on each of its connections once the digests agree there: an offer until moot, never done for the record by an answer (a store may lose a deposit it took). What is the connection's (the item out, back-offs, a parked refusal) goes with it. The owed tables are in memory, so a start owes every offer again at each record's next agreed connection, as a reconnect does (a duplicate deposit is taken). Durable: store rows `S/` (whom each stranded report went to), `r/` (links being redeemed, shredded: they hold the seed) and `p/` (joined links' dial hints).
 
 ## Not built
 issues/sync-unbuilt.md (deposits): clearing at sources keeping S unread (needs streams' `known` to carry each entry's deposited flag and blob size).

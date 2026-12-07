@@ -2091,7 +2091,7 @@ fn s_shredded_while_its_reader_is_away() {
     assert!(w.store(1).holding(&s).is_none() && held_of(&w, 1, &s).is_empty());
 }
 
-// spec/sync-opens.md §3 (records), notes/sync-opens.md (Durability and eviction): a record no connection holds
+// spec/sync-opens.md §3 (records), notes/sync-opens.md (Memory, writes, eviction): a record no connection holds
 // stays in memory only while it has a member: a dialer proving a fresh account each time, with no
 // role on S, leaves nothing in memory once gone; a reader of S, its record with its member.
 #[test]

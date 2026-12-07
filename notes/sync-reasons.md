@@ -1,5 +1,5 @@
 # Sync: design reasons
-> Summary: Why spec/sync*.md is shaped as it is at its core: one kind of node, one blob per commit, units per thing, entitlement, stamps, deletes by a bag's writers; rejected designs.
+> Summary: Why spec/sync*.md and spec/wire.md are shaped as they are at their core: one kind of node, one blob per commit, units per thing, entitlement, stamps, deletes by a bag's writers, wire choices and decode caps; rejected designs.
 
 **Principle:** one kind of node; reading is a property of the pair (node, unit), and everything a node keeping S unread can check (stamps, deletes, the head) is fixed by bytes it holds, never by trust in a peer.
 
@@ -35,12 +35,22 @@ The properties sync gives: spec/sync.md §2, spec/sync-store.md §2 What a sync 
 ## Deletes at stores
 - **By the bag's current writers** (spec/sync-store.md §6 Delete): a store follows only its own thing's roles, so a write key of its head is the only authority it can check that ends when the right does (notes/write-authority.md §4). Per-blob delete keys (levels, blinded commitments) are gone: they let removed parties keep deleting and cost bytes per write.
 
+## Wire (osis-proto, osis-blob)
+The wire and blob crates are bytes only: every layout and limit of spec/wire.md as a codec and a named constant (`osis_proto::limits`), every decode bounded before anything is built; sessions, stores and judgement live above them. `osis_proto::examples` holds a message and a rejection of every kind for tests, vectors and fuzz seeds.
+- The blob prefix is a fixed byte layout so a node keeping the blob unread parses it without a CBOR decoder; the AEAD binds it as AD so a reader cannot re-prefix a ciphertext (new expiry or commitments) under a fresh blob ID.
+- Padmé length recovery: a `0x80` marker then zeros inside the ciphertext. One byte, no length field, canonical because the padded length must equal `padme(len + 1)`.
+- Request/reply by id over length-prefixed frames; both Hellos go out at once, so negotiation costs no round trip; per-entry status, so a batch partly succeeds.
+- Open signatures and Hits bind the signing side, the other side's Hello challenge and the listener's static key (no replay elsewhere); stamps, deposits and deletes do not, so they stay relayable.
+- `Msg::decode` counts CBOR items before building anything, under one budget per message that the canonical bytes inside byte strings are charged to as well (a byte string of one-byte items would otherwise build about 300 MB from one frame), with depth caps; then the kind's exact layout. Rules beyond the layouts are each the simplest reading of spec/wire.md §11 and live in `msg.rs`; session-level rules (page order, one Prove and one Resume per connection) are the session's.
+- Relay-only entries (`RelayGate`, spec/sync-store.md §6): a per-unit rate and at most `MAX_RELAY_SEEN` pairs remembered, past which a replay of the earliest-expiring passes again.
+- The address text form `<url>#<base64url key>` is provisional and client-side only.
+
 ## Rejected
 - Record chains as the sync unit (above).
 - State Merkle trees over aspects or the reference graph: they expose shape and must follow a cyclic graph.
 - Holding everything minted with a thing by record chain (a complete backup by default): every thing would be held wherever its mint admin is; strongs say what is held (spec/sync-set.md §2).
 - Unverifiable per-entry expiry (first or latest copy wins): the prefix fixes them by blob ID instead.
-- Elsewhere: rejected deletion designs in notes/sync-convergence.md, rejected access designs in notes/sync-access.md.
+- Elsewhere: rejected deletion designs in notes/sync-convergence.md, rejected access designs in notes/stubs.md.
 
 ## Policy defaults (non-normative, tune freely)
 - Compaction: every writer runs the trigger each step (notes/engine-retention.md, The compaction trigger); a thing whose admins want its current parts kept says so in its setting (spec/history.md §3 Kept while live).

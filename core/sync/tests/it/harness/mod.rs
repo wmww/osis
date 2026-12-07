@@ -35,7 +35,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 
 /// Deliveries one `run` may make before it panics as a storm, unless a test sets its own
-/// (`World::cap`). The rule-test layer's cap (notes/sync-test-harness.md, Enforcement).
+/// (`World::cap`). The rule-test layer's cap (notes/sync-test-harness.md, What a world offers).
 pub const RULE_CAP: u64 = 2_000;
 
 /// The cap a rule test sets (`World::cap`) whose runs carry more than `RULE_CAP` allows: a node

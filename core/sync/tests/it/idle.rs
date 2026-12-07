@@ -89,7 +89,7 @@ fn sum(costs: &[(&'static str, u64)], named: &[&str]) -> u64 {
 // (streams: past the log's bounds it reads each round, a crossed dial taking rounds more or fewer
 // by the order its messages come in).
 // Opens reads its peer filter's entries again at the take (dropped while no connection holds the
-// record: notes/sync-opens.md, Durability), under a row per member. The rest are per input the
+// record: notes/sync-opens.md, Memory, writes, eviction), under a row per member. The rest are per input the
 // node handles, not per unit (about 15 each: `Store::next_wake`'s scans 8, the driver's store
 // step 5, flush 1), and an idle reconnect at 10n handles about as many inputs as at n.
 #[test]

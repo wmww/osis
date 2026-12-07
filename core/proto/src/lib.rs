@@ -1,6 +1,6 @@
 //! osis-proto: the node-to-node protocol's bytes (spec/wire.md §2, §11-§12): its limits, frames,
 //! Hello, every message, connection proofs, the shared set's filter and the relay gate;
-//! no session. Layer 5 (notes/architecture.md). Notes: notes/sync-protocol.md (osis-proto).
+//! no session. Layer 5 (notes/architecture.md). Notes: notes/sync-reasons.md (Wire).
 #![forbid(unsafe_code)]
 
 pub mod api;
