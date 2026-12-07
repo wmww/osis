@@ -4,7 +4,7 @@
 ## In flight
 
 - `davit-untested3`: untested-rules sweep 3 (rest of crdt and transport, memo, perm survivors, store pager).
-- `davit-resources-adversary2`: second adversarial review of the revised resource budget design (3cf6a6e152).
+- `davit-resources-revise2`: resource budget revised for its second review (slow steps via the stall rule, dominator tree, may-grant groups, stranger flood, one row-mark rule with convergence, store's only copies under disk pressure).
 - `davit-move-kept`: move to kept unread logs, and Lost access drops secrets only after (issues/move-to-kept-logs-nothing.md).
 
 ## Pending
