@@ -2990,8 +2990,8 @@ fn held(side: &Side, s: Unit) -> std::collections::BTreeSet<BlobId> {
 
 /// One random history over two units: logs at either side under either and frames delivered in a random order (each direction in order, as a
 /// connection keeps it), both sides settling after each. After every step a side that says its
-/// source caught up on a unit holds what the source holds of it and the source holds what it
-/// holds of it, whatever the other unit's traffic. `logs`: how many entries each side writes
+/// source caught up on a unit holds what the source holds of it, and the source holds or keeps
+/// the row of what it holds of it, whatever the other unit's traffic. `logs`: how many entries each side writes
 /// in all. The (step, unit) at which a side said caught up.
 fn caught_up_history(seed: u64, logs: usize) -> usize {
     let mut said = 0;
@@ -3061,14 +3061,16 @@ fn caught_up_history(seed: u64, logs: usize) -> usize {
         ba.extend(p.b.pipe.out.drain(..).map(|(_, f)| f));
         for s in ids {
             let (ha, hb) = (held(&p.a, s), held(&p.b, s));
-            for (name, here, there, coming, held_back) in [("a", &p.a, &hb, &ba, p.b.pipe.full), ("b", &p.b, &ha, &ab, p.a.pipe.full)] {
+            for (name, here, other, there, coming, held_back) in [("a", &p.a, &p.b, &hb, &ba, p.b.pipe.full), ("b", &p.b, &p.a, &ha, &ab, p.a.pipe.full)] {
                 if !here.streams.caught_up(C, &s) {
                     continue;
                 }
                 said += 1;
                 let mine = held(here, s);
-                // what this side served is applied there: it holds all of it
-                assert!(mine.is_subset(there), "seed {seed} step {step}: {name} says its source caught up, yet the source lacks {:?}", mine.difference(there).collect::<Vec<_>>());
+                // what this side served is applied there: each entry held, or its row kept to
+                // fetch by its want (spec/sync-judgement.md §4 Rows)
+                let unapplied: Vec<&BlobId> = mine.difference(there).filter(|b| !other.streams.known().present(&s, b)).collect();
+                assert!(unapplied.is_empty(), "seed {seed} step {step}: {name} says its source caught up, yet the source applied none of {unapplied:?}");
                 // this side read the source's stream to its end: what it holds is here, unless a
                 // message on its way or one it cannot push yet announces more (NetStream.tla
                 // CaughtUpHolds: ~dirty, ~inflight)
@@ -3092,8 +3094,9 @@ fn deliver(to: &mut Side, now: u64, f: Frame) {
 }
 
 // spec/sync-status.md §1 (caught up: another unit's traffic on the connection moves nothing of S's caught up): differential over random histories on two
-// units: a source said caught up on one holds exactly what this node holds of it (both halves: this side read its stream to the end, it
-// applied every message served to it), whatever order the frames arrive in. A seed runner, so a
+// units: this node holds what a source said caught up on one holds (it read the source's stream to
+// its end), and the source applied every message served to it (each entry held, or its row kept:
+// it is not caught up itself until it fetched them), whatever order the frames arrive in. A seed runner, so a
 // property: `OSIS_CAUGHT_START`/`OSIS_CAUGHT_SEEDS` (100 seeds at small size, 1000 under `OSIS_FULL=1`).
 #[test]
 #[ignore = "property"]
