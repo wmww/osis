@@ -2850,3 +2850,32 @@ fn a_rotation_moves_the_ending_marks_of_what_it_supersedes() {
     assert!(now.0.iter().zip(&was.0).any(|(a, b)| a != b), "the rotation grew the ending entries of an epoch it supersedes");
     assert_ne!(now.1, was.1, "and moved the ending marks");
 }
+
+// issues/stranger-records-evict-honest.md: a peer sharing nothing, proving a fresh thing, makes a
+// record holding its filter; past RECORD_BUDGET the least recently used record goes, so the
+// honest peer's (holding S as a member) goes and the stranger's stays. Fails until records are
+// bounded by who pays (notes/resource-budget-design.md).
+#[test]
+#[ignore]
+fn repro_a_stranger_record_evicts_an_honest_one() {
+    let mut p = readers();
+    let honest = p.a.opens.record(p.ca).unwrap();
+    p.close();
+    let mut adv = Adv::connect(&mut p.a, false, [0xc3; 32], [0xd4; 32], account(9));
+    let id = adv.id();
+    adv.send(&mut p.a, Msg::Resume { id, nonce: [0x55; 32], tags: Vec::new() });
+    let ms: Vec<[u8; 32]> = (0..20_000u32).map(|i| { let mut m = [0u8; 32]; m[..4].copy_from_slice(&i.to_be_bytes()); m }).collect();
+    adv.filter(&mut p.a, &ms, &sid(42));
+    p.a.flush();
+    let stranger = p.a.opens.record(adv.peer).expect("the stranger has a record");
+    let total = p.a.store.with_read(|t| t.records_total()).unwrap();
+    p.a.closed(adv.peer);
+    // a budget holding the honest record but not both (the default holds the honest one and a
+    // few dozen such strangers at the format's largest filter)
+    p.a.opens.set_record_budget(total - 1);
+    p.a.flush();
+    p.a.store.with_read(|t| {
+        assert!(t.record(&stranger)?.is_none() || t.record(&honest)?.is_some(), "a stranger's record evicted the honest one");
+        Ok(())
+    }).unwrap();
+}

@@ -6,7 +6,7 @@
 No arbitrary per-subsystem memory caps: a cap picked per place is no more correct than none. Storage caps and per-thing budgets stay until the system exists; `MAX_*` wire and decode bounds are input validation and stay.
 
 ## The system wanted
-Proposed in notes/resource-budget-design.md (one payer per holding, max-min shares over a fixed tree, build order, questions for Tess). The note's table is the probed list of holdings; it also finds storage unbounded across sources (peer charges are not in `RECORD_BUDGET`) and `RECORD_BUDGET` evictable by peers sharing nothing.
+Proposed in notes/resource-budget-design.md (one payer per holding, max-min shares over a fixed tree, build order, questions for Tess). The note's table is the probed list of holdings; it also finds storage unbounded across sources (peer charges are not in `RECORD_BUDGET`) and `RECORD_BUDGET` evictable by peers sharing nothing (issues/stranger-records-evict-honest.md). Its Findings section lists what must change before pieces 2-3.
 
 - Node configuration data (a node-local setting, like `caps^.0`) sets the budgets: how much memory and storage the node may use.
 - One node-wide view: what the system has, what each subsystem holds now (sessions, transport, opens, streams, deposits, engine waits, memos, the store's memory part).
