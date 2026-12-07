@@ -651,6 +651,12 @@ impl HeldLog {
         set.range((from + 1, Unit::thing(Tid::from_bytes([0; 15])))..).map(|(_, s)| *s).collect()
     }
 
+    /// The units within an open of P logged past `from` up to `to`. O(those units).
+    fn between(&self, p: &Tid, from: u64, to: u64) -> Vec<Unit> {
+        let Some(set) = self.by_point.get(p) else { return Vec::new() };
+        set.range((from + 1, Unit::thing(Tid::from_bytes([0; 15])))..).take_while(|(at, _)| *at <= to).map(|(_, s)| *s).collect()
+    }
+
     /// S's entry moves to `pos`, held as `now` (none: it left).
     fn set(&mut self, s: Unit, old: Option<&Naming>, now: Option<&Naming>, pos: Option<u64>) {
         if let (Some(x), Some(n)) = (self.at.remove(&s), old) {
@@ -1446,11 +1452,13 @@ impl Opens {
     /// open there within which this side may name S and has not answered its naming of S: the
     /// open is being listed, or S's held-set log entry is past this side's found position there
     /// (spec/sync-opens.md §4 Changes). Once answered, the peer shares S there or names it not.
-    /// Stamped per sharing point (`("f", P)`). O(connections and the sharing points covering S).
+    /// Stamped per sharing point (`("f", P)`), and per unit for a found position's rise
+    /// (`("f", P, S)`). O(connections and the sharing points covering S).
     fn unanswered(&self, s: &Unit, peer: &mut impl FnMut(Option<ConnId>, &Named) -> Peer) -> bool {
         let (Some(n), Some(at)) = (self.naming.get(s), self.log.at.get(s)) else { return false };
         for p in covered_by(n) {
             self.peers.read(&("f", p));
+            self.peers.read(&("f", p, *s));
             for (c, k) in &self.conns {
                 let Some(r) = k.rec.and_then(|id| self.records.get(&id)) else { continue };
                 if r.opens.get(&p).is_some_and(|o| o.found.is_none_or(|f| f < *at)) && peer(Some(*c), &r.named) == Peer::MayHold {
@@ -2761,7 +2769,16 @@ impl Opens {
         if r.kept {
             self.dirty(rid).opens.insert(p);
         }
-        self.peers.wrote(&("f", p), true);
+        // a rise moves `unanswered` only for the units logged in between: work in proportion
+        // to the units answered, not to those waiting under P
+        match was {
+            Some(w) => {
+                for s in self.log.between(&p, w, pos) {
+                    self.peers.wrote(&("f", p, s), true);
+                }
+            }
+            None => self.peers.wrote(&("f", p), true),
+        }
         if was.is_none() {
             self.pending.insert((rid, p));
         }

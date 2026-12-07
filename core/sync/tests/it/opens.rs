@@ -2443,6 +2443,36 @@ fn a_reconnect_names_only_the_changes_since() {
     assert_eq!((named, listed), (10, 0), "each side names its 5 changes");
 }
 
+// spec/sync-set.md §3 (To be waited for: on a connection up, a naming of S within an open there
+// unanswered): `a` comes to hold units under P while connected to `b`, which holds none of them:
+// `a` waits on each for `b` while `b` leaves the naming unanswered, for no peer the rosters do not
+// name, and for none while the connection is down; the reconnect names them again and `b`'s
+// answer ends every wait.
+#[test]
+fn a_naming_unanswered_on_a_connection_is_waited_for() {
+    let (_, mut p) = first_contact(3, 3);
+    holds_under_p(&mut p.a, 3..53);
+    p.a.settle();
+    let wait = |p: &Pair, f: fn(Option<osis_sync::types::ConnId>, &osis_store::Named) -> Peer| (3..53).filter(|i| p.a.opens.wait_for(&p.a.store, &nth(*i), f).unwrap()).count();
+    let may: fn(_, &_) -> Peer = |_, _| Peer::MayHold;
+    // `b` reads every naming and its answers are lost
+    for _ in 0..4 {
+        for (c, m) in p.a.sent() {
+            if c == p.ca {
+                p.b.take(p.cb, incoming(m));
+            }
+        }
+        p.b.sent();
+    }
+    assert_eq!(wait(&p, may), 50, "b has not answered");
+    assert_eq!(wait(&p, |_, _| Peer::Unlisted), 0, "a peer the rosters do not name");
+    p.close();
+    assert_eq!(wait(&p, may), 0, "b away: nothing waits for a peer not connected");
+    p.connect(2, account(1), account(2));
+    p.run();
+    assert_eq!(wait(&p, may), 0, "b answered: it holds none of them");
+}
+
 // spec/sync-opens.md §4 (Held-set log: a naming ended while no connection holds the record lists
 // that open again; Listing): `b` stops syncing one of the units it shared with `a` while they
 // are apart, so P is listed at the reconnect; the listing leaves `a` the other units alone, and
