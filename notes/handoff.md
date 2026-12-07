@@ -3,7 +3,7 @@
 
 ## In flight
 
-- `davit-issues2`: issues/ re-checked against what landed this session (solved deleted, merged by cause).
+- `davit-snapshot-reads`: design for reads from the last committed state (issues/ui-thread-waits-on-node.md); prototype branch `davit-snapshot-reads` if made.
 - Resource budget (notes/resource-budget-design.md; issues/resource-limits.md, priority low): parked after three reviews, each finding a design break (latest: slow honest links never complete once stored holdings fill the room; share solving not in proportion to change; capture through slots). Its shape (fair shares over a payer tree plus step slots) may be too intricate: restart from a simpler principle before another revision. Buildable alone if wanted: resumable listings and filters, the handshake client key.
 - `davit-move-kept`: move to kept unread logs, and Lost access drops secrets only after (issues/move-to-kept-logs-nothing.md).
 
