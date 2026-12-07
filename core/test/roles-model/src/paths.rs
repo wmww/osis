@@ -2016,7 +2016,7 @@ fn unjustified(w: &World, rules: &Rules, v: &View, rd: &Reading) -> Set {
 /// applied as a may-grant grant where trusted), not trusted and not dropped by a trusted write's
 /// seeds, whose trust changes the reading (what applies, what is valid, the roles), or (`joint`)
 /// a reach-back candidate whose trust beside the others changes it from the others alone.
-/// spec/permissions.md §5.1 asks instead that the walk not apply it, that it apply once trusted and
+/// spec/permissions.md §5.1 Dispute asks instead that the walk not apply it, that it apply once trusted and
 /// lower its grant (finding 21); a removal that applies but whose reach-back the walk cannot undo
 /// (its drops of a lowering that dropped in turn, or of a grant a lowering applied under) changes
 /// the reading once trusted and is shown only by this rule (finding 16). A grant at admin is never

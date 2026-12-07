@@ -112,7 +112,7 @@ A pending commit, or a held part that waits, is kept only while something the no
 - **Records**: a record a record blob carries (spec/wire.md §3) is learned only while something awaits it (a commit or part pending for it, a strong to it from a thing of the node closure, spec/sync-set.md §2, or a locator being redeemed naming it, spec/sync-set.md §5), or while it is on the record chain of one learned so. A record blob's other records pend with the entry as their carrier.
 
 ### Unjudgeable
-A commit or part is **unjudgeable** while its evidence (spec/permissions.md §4) has not arrived; it is never judged invalid for missing evidence.
+A commit or part is **unjudgeable** while its evidence (spec/permissions.md §4 Evidence of a commit) has not arrived; it is never judged invalid for missing evidence.
 - A commit is unjudgeable while: the `created.0` record of the thing it is signed as is unknown; its key hop (spec/permissions.md §1) is neither that record's key nor has a held grant write on it ordered before the commit (spec/permissions.md §5.1); or every held part of it is unjudgeable.
 - A held part is unjudgeable while its thing's record, a record on its thing's chain (spec/permissions.md §1), or the record of a thing its stated path lists or one up that thing's record chain is unknown; or while a grant of its stated path is no record grant and no held grant write on it, not itself unjudgeable, is ordered before the part.
 - An unjudgeable commit pends with its unjudgeable parts and its signature's verdict, and is examined again when what it awaits arrives; it may then await the next. A part of an applied commit that is unjudgeable waits alone, under Pending storage, counted as not received.

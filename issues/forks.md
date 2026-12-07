@@ -30,7 +30,7 @@ So, in the example: Bob's first rotation of Y after the fight carries P's remova
 ## What it deletes
 - spec/crypto.md §4 Foreign as written (box-record based; re-sealing into and carrying the other side's epochs), Box records, `keys.0` field 8; ForkRot/ForkDepth's box-record predicate.
 - notes/disputes.md Storage under a fork whole: the "no side needs it" delete check, one branch per side at each peer, members carrying clean bodies across, the several-forks subset check, and its holes; core/test/tla/sides becomes the record of rejected modes.
-- The coherence rule's item 3 shrinks to one walk output, the contested lowerings, read by the keep rule, Foreign and rule 6's check (spec/permissions.md §5.1, notes/disputes.md); the writer's check filling rule 6's list is the one added site.
+- The coherence rule's item 3 shrinks to one walk output, the contested lowerings, read by the keep rule, Foreign and rule 6's check (spec/permissions.md §5.1 Sides, notes/disputes.md); the writer's check filling rule 6's list is the one added site.
 
 ## What users observe
 - Bob and Carol each see their own side's version of every thing the fight reaches: the other side's later writes vanish once they name a contested lowering or an epoch of that side; writes made before their writer heard of the fight, and pre-fork content, stay on both.

@@ -64,7 +64,7 @@ Each line: the retired sense, what stands in its place, where it lives. A word m
 - **plain thing**, **keyed thing**, **thing with own keys**: dependent, independent thing. **first admin**, **base actor**: mint admin. **reader actor**: its independent. **owner key**: a thing's key.
 - **under** X, **minted under** X for minting (refused: "minted under", "mints under"): **minted with admin X** (notes/terms.md, Mint admin).
 - the retired tid tag 1616: nothing.
-- The models' **chained** sets: evidence takes every grant write on a stated path's grants (spec/permissions.md §4).
+- The models' **chained** sets: evidence takes every grant write on a stated path's grants (spec/permissions.md §4 Evidence of a commit).
 - **edge** for a role grant (refused: "edge write", "record edge", "edge-class", "edge departure", "admin edge", "direct edge", `EdgeWrite`, `EdgeOp`, `EdgeLog`, `Reason::Edge`): **grant**, **grant write**, **record grant**, **grant-class**, **grant departure** (notes/terms.md, Grant).
 - **key part**, **edge pieces**, **public pieces**, **held for keys**, **sealed copy** (refused): a unit carries what it references and its chain holders' stubs (spec/sync-set.md §2 Stubs).
 - **Following by the public entry** (`follows_public`, `by_public`, refused): X's stub carries the public's grant.

@@ -3292,7 +3292,7 @@ fn kick_reads_bodies_down_to_its_winner() {
     }
 }
 
-// spec/permissions.md §5.2, spec/crdt.md §4.6, §6.1: every read is a function of the valid
+// spec/permissions.md §5.2 A delta's writes count while it is valid, spec/crdt.md §4.6, §6.1: every read is a function of the valid
 // writes held. Bob, removed unseen, inserts "X" into Alice's text "ab", into the text inside her
 // list<text>, and as the only element of a list nobody else writes. Carol gets his commit after
 // the removal's `ts`, before she holds the removal, and inserts "y" after each X, "z" after the

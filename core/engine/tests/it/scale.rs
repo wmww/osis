@@ -860,7 +860,7 @@ fn snapshot_first(n: usize) -> Work {
     w
 }
 
-// spec/permissions.md §5.2, spec/crdt.md §4.6 (function of the held set; exactly the writes of invalid deltas are removed); notes/test-scale.md, Scale: among n and 10n held
+// spec/permissions.md §5.2 A delta's writes count while it is valid, spec/crdt.md §4.6 (function of the held set; exactly the writes of invalid deltas are removed); notes/test-scale.md, Scale: among n and 10n held
 // commits, a removal flipping one add invalid rebuilds the aspect from its held bodies (every
 // change but a valid join is a rebuild, one path: a rare event may cost O(the aspect's bodies)),
 // its other counted work linear at most; an invalid add arriving takes nothing and reads no held

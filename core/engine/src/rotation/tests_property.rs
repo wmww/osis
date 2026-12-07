@@ -744,7 +744,7 @@ fn settle(run: &mut Run, seed: u64, rotate: bool) {
 
 /// Every peer takes the walk's side in each admin dispute it holds, as its user choosing it
 /// would: a default side is the first received (a party sides with its own removal), and only
-/// nodes under one trust set must read alike (spec/permissions.md §5.1); forks are permanent, so
+/// nodes under one trust set must read alike (spec/permissions.md §5.1 Trust set); forks are permanent, so
 /// the property is checked within the walk's side. How many sides changed.
 fn walk_sides(run: &mut Run) -> usize {
     (0..N).map(|p| run.lp.peers[p].engine.take_walk_sides()).sum()

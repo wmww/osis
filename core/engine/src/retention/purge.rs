@@ -256,7 +256,7 @@ pub(crate) fn snapshot_right(core: &Core, s: &CommitId, c: &CommitId, tid: &Tid,
 /// would walk the aspect on every pass.
 pub(crate) fn lasting(tx: &mut Tx<'_>, id: &CommitId, on: &dyn Fn(&Core, &Tid) -> bool) -> Result<bool> {
     let Some(m) = tx.core.ix.commits.get(id).cloned() else { return Ok(false) };
-    // a drop as invalid lasts not (an invalid delta shows nothing, spec/permissions.md §5.2)
+    // a drop as invalid lasts not (an invalid delta shows nothing, spec/permissions.md §5.2 A delta's writes count while it is valid)
     if m.header.aspects.iter().enumerate().any(|(ai, a)| (m.stripped(ai) || (m.is_dropped(ai) && !m.dropped_invalid(ai))) && on(tx.core, &a.tid) && super::history::permanent(tx.core, &m.header, a)) {
         return Ok(true);
     }

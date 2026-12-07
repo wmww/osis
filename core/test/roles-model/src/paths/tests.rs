@@ -1631,7 +1631,7 @@ fn a_removal_of_two_hops_holds_against_a_lowering_above_its_signer() {
 /// T1), backdates through A2 a removal of A from T1 (`xa`) before its own removal of A2 from T1
 /// through A (`xr`, which H's removal of X lists). A node trusting nothing: `xa` applies, so `xr`
 /// and B's removal of A2 find no path. Trusted, B's removal drops `xa` by its seeds, `xr`
-/// applies, and B's removal is a no-op (A2 is off T1 already): read as spec/permissions.md §5.1
+/// applies, and B's removal is a no-op (A2 is off T1 already): read as spec/permissions.md §5.1 Dispute
 /// words it (the trusted write must lower its grant) it raises no dispute, and the node reads A
 /// off T1 silently. As a write that applies once trusted, it is shown.
 #[test]

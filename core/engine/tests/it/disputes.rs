@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 /// order harness's nodes, `order::deliver_with`); how many disputes `p` holds. A node's default
 /// side is the one it received first, so two arrival orders of one held set may rightly differ
 /// until the sides agree; under the walk's side everywhere (an empty trust set) every order
-/// must judge alike (spec/permissions.md §5.1).
+/// must judge alike (spec/permissions.md §5.1 Trust set).
 pub(crate) fn walk_sides(p: &mut osis_engine::local_peer::Peer) -> usize {
     let (ds, _) = p.engine.disputes(usize::MAX);
     for d in ds.iter().filter(|d| d.side.is_some_and(|s| s.trust)) {
@@ -176,7 +176,7 @@ fn choose_switches_sides_and_persists() {
     assert!(matches!(f.lp.peers[2].engine.choose(d.commit, 7, d.holder, true), Err(osis_engine::Error::UnknownCommit(_))));
 }
 
-// spec/permissions.md §5.1, spec/history.md §10 Invalid: a side chosen late, after content its
+// spec/permissions.md §5.1 Sides, spec/history.md §10 Invalid: a side chosen late, after content its
 // default dropped as invalid, reads as a node that always stood there once the dropped write
 // comes again. `a` writes, ordered between the two removals; peer 2, on b's side by default, drops the write, then takes a's side; peer 3 stood there
 // from the start.
