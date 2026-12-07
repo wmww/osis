@@ -16,7 +16,7 @@ A node fetches what it counts missing now. The keep and drop rules decide on tod
 - **A sync grantee told by a locator**: never reaches the thing (issues/told-sync-grantee-never-reaches.md).
 - **A stamp fixed while its refused entry is in hand**: never taken (issues/restamp-in-hand-not-taken.md).
 - **A thing moving from read to kept unread**: what it held is logged under no kept unit (issues/move-to-kept-logs-nothing.md).
-- **Differential classes**: a caught-up reader lacking a must-hold body; store entries under a thing not held; a storm past the delivery cap; a node reading unlike the reference, or a value the model does not; a sync set holding a thing other than the model; a paired node with no role on its account (issues/differential-classes.md, undiagnosed).
+- **Differential classes**: a caught-up reader lacking a must-hold body; a storm past the delivery cap; a node reading unlike the reference; a stub that never judges a role entry whose signer's record blob it dropped; a paired node with no role on its account (issues/differential-classes.md).
 - **Unbuilt rules**: stale copies not reopened on new secrets of a thing, freed links, pieces left under an old unit, two stamps on one entry, wraps, ephemeral refused for the cap, fill order (issues/sync-unbuilt.md, Convergence).
 
 ## Faces: gone everywhere alike (fine)

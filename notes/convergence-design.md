@@ -60,7 +60,8 @@ A holder H whose grant or credential ended must stop and converge: drop what its
 | An ended holder never served what ends it | built: routes (`RT_*` against `RTC_*`): ending entries judged now, a member told ended again as they grow, readable ends, the spent key taking them. The derived face needs nothing: a sharing point's sync epochs are never derived (any grant but the record grant freezes sync, spec/keys.md §3 Derived epochs), and holders of a thing with derived epochs follow its mint admin on the record chain (spec/sync-set.md §2 Stubs). Left: a link every source refuses (issues/ended-holder-untold.md) |
 | A left-out holder (issues/left-out-holder-waits-for-a-writer.md) | the routes rule, if any holder's node may log its keyset under A (issues/waits-on-a-designated-node.md) |
 | Differential: a caught-up reader lacking a must-hold body | likely an entry declined while its verdict was wrong; diagnose against rows first |
-| Differential: store entries under a thing not held; a storm; a paired node with no role | not convergence-shaped as far as known |
+| Differential: a stub dropping a record blob a role entry then awaits | rows (piece 2) would keep the blob shown, but a verdict must also read what awaits the records it carries; an engine bug either way (issues/differential-classes.md) |
+| Differential: a storm; a paired node with no role | not convergence-shaped as far as known |
 | Freed links, `role_unheld`, pieces under an old unit, deposits clearing (sync-unbuilt) | instances to build, no rules |
 | Two stamps on one entry; wraps (sync-unbuilt) | small determinism rules of the store, unchanged |
 
