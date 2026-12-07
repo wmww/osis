@@ -5,7 +5,7 @@
 - `davit-conv-incarnation`: convergence piece 4 (incarnation; closes restore-without-cursor; maybe move-to-kept-logs-nothing). Piece 1 landed and reviewed; piece 2 waits on Tess's purge answer.
 - `davit-integrity`: fork build piece 2 (integrity completions; a security fix on main needing no fork; issues/left-out-unrecorded.md). The fork proposal (notes/forks-principle.md) is with Tess: stores under a fight, a grant across sides, the header cost. Pieces 3+ wait on her go.
 - `davit-conv-ending`: design pass for the routes frontier face (ending a holder whose grant the ending write's author never held).
-- `davit-conv-routes-review`: review and gate of convergence piece 5 in part (b641fc2c0d). Its frontier face needs a design pass (a kept record of a dropped grant's holder while a write ends it; an "ending copy" entry): after piece 2.
+- `davit-untested`: rules no test catches (issues/untested-rules.md), crates outside fork, keys left-out and convergence areas.
 - `davit-conv-routes`: convergence piece 5 (routes: any write ending a holder's grant served to it; closes issues/ended-holder-untold.md).
 
 ## Pending
