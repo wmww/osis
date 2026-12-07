@@ -803,17 +803,14 @@ impl<S: Store> Timeline<S> {
     }
 }
 
-/// Adds what a second update of one reading changed to the first's.
+/// Adds what a second update of one reading changed to the first's (`cuts` is the walk's own,
+/// read by nothing past it, so left as the first's).
 fn merge(w: &mut paths::Changed, o: paths::Changed) {
     let had = w.parts.clone();
     w.parts.extend(o.parts);
     for (e, k) in o.grants {
         let at = w.grants.entry(e).or_insert(k);
         *at = (*at).min(k);
-    }
-    for (e, k) in o.cuts {
-        let at = w.cuts.entry(e).or_insert(k);
-        *at = (*at).max(k);
     }
     w.regrant.extend(o.regrant);
     w.named.extend(o.named);

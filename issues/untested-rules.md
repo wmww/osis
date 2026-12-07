@@ -4,11 +4,11 @@
 > Tags: tests, sync, crdt, store, perm
 
 ## osis-crdt
-Plants that fail no osis-crdt lib test (run without `winners_from_scratch`/`seq_winners_from_scratch`, osis-engine's tests not tried; files swept: access, codec, copies, delta, page, page_index, page_join, page_view, paging, row_pages, seq_wire, shape, stream, walk, most of fragment and wire):
-- `walk.rs` (about 30: most of the write visitor's arms dropped) and `shape.rs` (10: the plain-struct and put-only-map tests): likely seen only through osis-engine's tests.
+Plants that fail no osis-crdt lib test, properties included (but `_large`; osis-engine's tests not tried). walk, shape, seq_wire, wire and fragment are read through; what is left there is cost-only (`walk` `e.span > 1`, `st.dot != *d`; `wire` `q.is_empty()`, the collecting and checking short cuts, `src_order`'s early return; `fragment` `index_id`'s membership check), equivalent (`walk` `|| r.created()`: the creation stamp lists the same dot and `ts`; `check_tables` `a < b`: a repeated source is refused on reading), or unreachable for every input as read:
+- `wire.rs` `is_own`'s source clause and `add_commit`'s own-source clause (a foreign stamp at the delta's `ts` cannot occur: sibling keys lie below it), `has_source`'s own clause.
+- `wire.rs` a counter below its commit's base, a repeated source: the full check refuses both (`check_tables`), a decode-only read reads them, bounded; untested there.
+- `fragment.rs` `is_live`'s presence clause; `part_at`/`reach_with`'s encoding matches (a delta of another encoding writes its `W`, which reaches whole first).
 - `stream.rs`: the stream's page cut (`d.top.len() > params.target` as `>=` or `false`), `!derived_ok(&f)`, the record grouping (`rid == id`, `g.dot != id.dot`, `!found.is_empty()`), `a < b`.
-- `seq_wire.rs` decode: an undelete's chars against its range (`cs.len() as u64 != j - i + 1`) and a list run's content length (`fs.len() as u64 != n`) dropped, `overlaps(..)` dropped, `chars.is_some()`/`!flag` as `true`: the canonical re-encode seems to refuse the same inputs; deleting them wants every path that decodes untrusted runs shown to re-encode.
-- `wire.rs`: `note_bare`'s snapshot exemption (`self.kind == DeltaKind::Snapshot`) and `self.collecting`; the own-source and session checks (`*s == self.own`, `s.dot.src == self.own`, `*b == self.own`, `sessions.len() == rest.len()`, the commit-source clause), `!c.bad`, `q.is_empty()`, `a < b`, `a == b`.
 - `delta.rs`: the key and dot clauses of a removal's match (`!a.keys.contains_key(k)`, `a.of_dot(..).next().is_none()`); `page_join.rs` `x < c`; `page_view.rs` `*c >= r`.
 Not yet swept: held, lifecycle, linearize, ops, seq, seq_diff, seq_lin, seq_ops, seq_place, seq_span, stamp, state, touch, undo, view, winners (about 1,000 plants at about 10 s each).
 
@@ -36,19 +36,13 @@ Cost-only plants left (each changes work, never a result; no counter to see it b
 - Forensic support (the shredding tests' attacker): `forensic_unit_slot`, `forensic_clear_row` and the padding check of a row it opens: weakening the attacker passes every test, so the oracle wants a test that it recovers each kind of row.
 
 ## osis-perm
-Plants (timeline.rs, graph.rs, types.rs) that fail no osis-perm, osis-engine or osis-keys test but the two already listed in tools/known_failures.txt (osis's own tests not tried):
-- `standing_since`, `standing_since_all`, `standing_on_holders`: each `v.is_some_and(|e| !e.says_retain())` planted as `v.is_some()` (a retain grant counted as standing).
-- `lowered`: `(*r).max(e.role)` as `e.role`, and `e.role < *r` as `<=`.
-- `audits`: `*r == Role::Admin || new.is_some_and(|v| v.may_grant)` without the admin clause.
-- `edges_at`: `self.paths.closed_by_part(&g, at)` as `false`.
-- `key_grants`: `ts.is_none() || e.alive_at(ts)` as `true` (an expired key grant listed).
-- `merge` (two updates of one reading): the grants' `min` and the cuts' `max` each planted as the second update's key.
-- `lowered_unaudited`: `v.filter(|v| v.lets_grant())` as `v`.
-- graph `set`: a record grant's explicit copy kept (`*e != RECORD_GRANT` as `true`).
-- types `earliest`: `a.min(b)` as `a.max(b)`.
+Plants (timeline.rs, graph.rs, types.rs) that fail no osis-perm, osis-engine, osis-keys or osis test but the two already listed in tools/known_failures.txt:
+- `merge` (two updates of one reading): the grants' `min` planted as the second update's key. Two Changed meet only when a record's `expires` or the trust set moves in the update that changes the same grant; an expiry closes what a thing holds without moving the grant's key, so only a trust change (fork code) reaches it.
+- `edges_at`: `self.paths.closed_by_part(&g, at)` as `false` (a thing closed before `at` reads none there either way, unless a closing part that applied at `at` is voided later: not read through).
+- graph `set`: a record grant's explicit copy kept (`*e != RECORD_GRANT` as `true`): memory only, every read gives the record grant alike.
 
 ## Covered so far
-Swept this way, survivors fixed or listed above: osis-commit (validate, verify, header, path, tree, lists), osis-proto, osis-blob, osis-store (btree, overlay, record, nodelog, cipher, root, file, pager, store.rs), osis-perm's timeline, graph and types (a sample), osis-base (but `memo/`: osis-base's tests only). Plants were generated by a script over every comparison (boundary and flip), `if` condition (never true), `&&`/`||` clause (dropped), `+ 1`/`- 1` and `min`/`max`. Partly swept: osis-crdt and osis-transport (sections above).
+Swept this way, survivors fixed or listed above: osis-commit (validate, verify, header, path, tree, lists), osis-proto, osis-blob, osis-store (btree, overlay, record, nodelog, cipher, root, file, pager, store.rs), osis-perm's timeline, graph and types (the survivors: perm `timeline::` tests over a hand-built held set), osis-base (but `memo/`: osis-base's tests only), osis-crdt's walk, shape, seq_wire, wire and fragment. Plants were generated by a script over every comparison (boundary and flip), `if` condition (never true), `&&`/`||` clause (dropped), `+ 1`/`- 1` and `min`/`max`. Partly swept: osis-crdt and osis-transport (sections above).
 
 ## osis-sync
 - **`Engine::blob_awaits_secrets`** parks an entry under every thing whose section of its blob did not open, held part or not; planting the old clause back (only parts counting missing, `body_missing`) fails no sync test nor 6 differential seeds. Its case: a part held from another blob (a certificate copy) goes missing with no move of the entry (dropped as access is lost), and the thing's secrets come back later: only the parking reopens the entry. A test builds that by hand.
