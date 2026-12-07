@@ -1,6 +1,8 @@
 # Run by `wt release` before it prunes the target: every standard command (notes/build.md), so
 # units a task skipped stay. Each is a no-op on a gated tree.
 set -e
+# The fuzz crate's own target (wt 0.7.0 sees it): keep only the units the task used.
+[ "$(git rev-parse --show-prefix)" = core/test/fuzz/ ] && exit 0
 # Build key: with it unchanged since the last marking no unit can be stale (a workspace crate's
 # edit rebuilds its unit in place), so mark every unit as read and let wt prune only incremental/
 # (seconds; marking builds every target a worker never built: about a minute per release).

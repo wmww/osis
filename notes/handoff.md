@@ -8,7 +8,7 @@
 - `davit-testopt`: gate and default suite cheaper (fork tests left alone).
 
 ## Pending
-- Five `wt` fixes are coming upstream (release detaches before pruning; claim warns on a stale local branch; nightly build-dir pruned; a tree with a branch checked out counts busy; orphan claim markers trimmed). Once the installed `wt` has them, drop the workarounds in tools/claim and notes/build.md.
+- `wt` 0.7.0 (reasonable-rust-builds, wmww/agent-skills c8a46db) has the five fixes; installed here is 0.6.1. `.claude/wt-mark` already exits early in core/test/fuzz (needed by 0.7.0). Once 0.7.0 is installed, drop: in tools/claim the key-change wipe in fuzz_target() (the cargo-fuzz release-profile removal may stay), the bisect reset, the "release still pruning, retry" hint, and holder()'s re-marking except for the worker-to-reviewer handoff of a still-claimed tree; in .claude/wt-mark the build-key shortcut (target/.wt-mark-key, touch -a: wt does it since 0.6.1); in notes/build.md (Worktrees, Release) the advice to wait for `wt list` to show a tree free.
 
 ## Waiting on Tess
 - Every other question is an issue tagged `tess-call`.
