@@ -42,6 +42,8 @@ check("split by paren", "notes/n.md", "spec/a.md §5 (a frozen keyset names it)"
 check("split by following words", "notes/n.md", "spec/a.md §5 Floors: the carry", "spec/c.md §4 Floors: the carry")
 check("longest phrase wins", "notes/n.md", "spec/a.md §5 Floors carried along", "spec/c.md §5 Floors carried along")
 check("split anchor wrapped", "core/x.rs", "/// as spec/a.md §5\n/// Floors says", "/// as spec/c.md §4\n/// Floors says")
+check("paren name first", "notes/n.md", "spec/a.md §5 (Floors: a frozen keyset is carried)", "spec/c.md §4 (Floors: a frozen keyset is carried)")
+check("paren text when the name names none", "notes/n.md", "spec/a.md §5 (names: a frozen keyset)", "spec/b.md §3 (names: a frozen keyset)")
 check("split default", "notes/n.md", "spec/a.md §5 (names)", "spec/a.md §2 (names)")
 check("split not placed", "notes/n.md", "spec/a.md §6 (blocked)", "spec/a.md §6 (blocked)", ["spec/a.md §6"])
 check("split subsection not placed", "notes/n.md", "spec/a.md §6.1 Holders", "spec/a.md §6.1 Holders", ["spec/a.md §6.1"])

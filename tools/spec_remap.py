@@ -13,14 +13,17 @@ Lookup: rows for the exact (file, §) first; else the nearest enclosing section'
 whole (one row), take its subsections along (`§4.2` under `§4 -> §7` becomes `§7.2`); a split section
 whose catch-all row keeps it in place keeps its subsections. Several rows
 for one old section split it: each target names phrases, and the citation goes to the one target
-whose phrase its anchor text holds, the longest phrase winning (the parenthesis right after the number, else the text that
-follows it, which must start with the phrase; both read on into the next lines, as a comment wraps).
+whose phrase its anchor text holds, the longest phrase winning (the parenthesis right after the number, by
+its name before a `:` first, else the text that follows it, which must start with the phrase; both read on into the next lines, as a comment wraps).
 A target with phrases None takes what no other matches. Anything else is listed as not placed, and
 left as it was; so is a range whose far end has no § of its own (`§4.7-4.8`) when either end moves, and a range
 `§a-§b` whose either end moves.
 
 A rewritten citation names its file whenever the file differs from the last one named in the new
 text of its paragraph, so a later bare `§` still reads as meant.
+
+Rows of a renumbered file run once and leave TABLE in that commit: run again, they move citations
+already moved.
 
 Skipped: human-owned files, docs/ (may lag), this tool and its test.
 Usage (repo root):
@@ -153,6 +156,11 @@ def choose(targets, after):
     m = PAREN.match(after)
     paren = norm(m.group(1)) if m else None
     follow = norm(after.lstrip(" ,:"))
+    # a parenthesis `(name: text)` is read by its name first, as tools/spec_map.py reads anchors
+    if paren is not None and ":" in paren:
+        hit = choose(targets, f"({paren.split(':', 1)[0]})")
+        if hit and hit[2] is not None:
+            return hit
     def best(t):
         return max((len(norm(p)) for p in t[2] or [] if ((norm(p) in paren) if paren is not None else follow.startswith(norm(p)))), default=0)
     hits = [t for t in targets if best(t)]
