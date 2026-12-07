@@ -4,7 +4,7 @@
 ## In flight
 - `davit-convergence-adversary`: adversarial review of notes/convergence-design.md (standing judgements re-judged on input change; rows for every entry shown).
 - `davit-forks-revise`: fork proposal revised for its adversarial findings (one general naming rule; excluded kept as pending), remodelled; a second adversarial review follows.
-- `davit-spec-history-review`: review and gate of spec piece 4 (history.md; ~370 citations placed by keyword, sampled).
+- `davit-spec-perm-a`: spec rewrite piece 5, first session (permissions concepts, grant writes, links; not validity or forks).
 - `davit-testopt2-review`: review and gate of test-cost round 2 (CLI watch flake fix; claim-key cache).
 
 ## Pending
