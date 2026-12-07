@@ -15,6 +15,8 @@
 
 - `davit-spec-keys`: spec rewrite piece 6 (keys and crypto into spec/keys.md; box records moved to validity §5 unrewritten).
 
+- `davit-removal-reach`: removals reaching readers served only by far stores (issues/removed-key-writes-show-far.md; the reader's deposit on sight, as a general rule if one exists).
+
 ## Waiting on Tess
 - Every other question is an issue tagged `tess-call`.
 
