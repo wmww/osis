@@ -64,8 +64,8 @@ WHOLE = (
     (("Cargo.toml", "Cargo.lock", ".cargo/", "rust-toolchain"), "workspace build config"),
     (("schema/",), "the schemas the crates build from"),
 )
-# The gate's runners (each selects every crate) and its lists (gate_paths: RUNNERS, LISTS).
-RUNNERS, LISTS = gate_paths.RUNNERS, gate_paths.LISTS
+# The gate's lists (gate_paths.LISTS); its runners (each selects every crate): gate_paths.runner.
+LISTS = gate_paths.LISTS
 
 # Paths outside every crate that no test reads, with what covers them instead. Anything else outside
 # a crate selects every crate. A Rust line reading spec/, notes/ or issues/ (gate_paths.readers) makes
@@ -164,7 +164,7 @@ def classify(paths, dirs, lists=None):
                 local.setdefault(c, set()).add(t)
             else:
                 touched.add(c)
-        elif w := next((why for prefixes, why in WHOLE if p.startswith(prefixes)), None) or (p in RUNNERS and "the gate's runners"):
+        elif w := next((why for prefixes, why in WHOLE if p.startswith(prefixes)), None) or (gate_paths.runner(p) and "the gate's runners"):
             whole = whole or f"{p}: {w}"
         elif (o := next((why for prefix, why in OUTSIDE if p.startswith(prefix)), None)) and not (p.startswith(READ) and gate_paths.readers()):
             nothing[p] = o
@@ -426,6 +426,8 @@ def main():
     dirs, users, defaults = metadata()
     touched, whole, nothing, local = classify([p for p in paths if p not in quiet], dirs, named is not None)
     nothing.update(quiet)
+    if unknown := sorted((named or set()) - set(dirs)):
+        whole = whole or f"list lines naming no crate: {', '.join(unknown)}"
     whole = "--all" if every else whole
     selected = dict.fromkeys(dirs) if whole else closure(touched, users)
     # a crate a list's line names: its every test, nothing it reaches

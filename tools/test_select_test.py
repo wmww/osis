@@ -115,7 +115,7 @@ write("core/test/model/src/lib.rs", PROP.format("model_large"))
 write("core/test/sim/src/lib.rs", "")
 write("app/src/lib.rs", "")
 write("core/leaf/src/lib.rs", PROP.format("leaf_large") + "macro_rules! t { ($n:ident) => { #[test]\n#[ignore]\nfn $n() {} } }\n")
-for f in ("notes/a.md", "tools/x.sh", "schema/core.osis", "schema/README.md", "schema/orphan.osis"):
+for f in ("notes/a.md", "tools/x.sh", "tools/heavy_test.py", "schema/core.osis", "schema/README.md", "schema/orphan.osis"):
     write(f, "x\n")
 write("core/mid/build.rs", '// reads "../../schema/core.osis"\n')
 write("core/base/testenv-known.txt", "OSIS_ORDER_START\nOSIS_ORDER_SEEDS\nOSIS_ORDER_SEED\nOSIS_CRDT_SEED\n")
@@ -175,7 +175,7 @@ t = out("--paths", "Cargo.lock")
 check("workspace config", t, "crates selected: 10 of 10", "every crate: Cargo.lock: workspace build config", "every crate", "leaf_large", "model_large", "not read: core/leaf/src/lib.rs:5")
 
 # outside every crate: every crate, unless known to be read by no test
-for f, why in (("tools/prop_run.py", "the gate's runners"), ("schema/orphan.osis", "the schemas"), ("schema/README.md", "the schemas"), ("weird.txt", "outside every crate")):
+for f, why in (("tools/prop_run.py", "the gate's runners"), ("tools/gone.py", "the gate's runners"), ("schema/orphan.osis", "the schemas"), ("schema/README.md", "the schemas"), ("weird.txt", "outside every crate")):
     check(f"every crate: {f}", out("--paths", f), f"(every crate: {f}: {why}", "crates selected: 10 of 10", "GUI tests: osis-app")
 t = out("--paths", "core/test/tla/x.tla", "core/test/fuzz/x.rs", "clippy.toml", "README.md", "tools/x.sh", "tools/heavy_test.py")
 check("outside any crate, read by no test", t, "(core/test/tla/run.sh", "core/test/fuzz/x.rs (the gate's fuzz check)", "clippy.toml (the gate's lints)", "README.md (no code reads it)",
@@ -221,6 +221,8 @@ git("branch", "-f", "main")
 write("tools/known_failures.txt", "# another comment naming osis-top/y\nosis-leaf/leaf_large 1 issues/i.md p\nsim-sweep:two_nodes 9 issues/i.md p\n")
 check("list lines", out(), "crates named by changed list lines (every test of each, nothing it reaches): osis-leaf, osis-mid, osis-sim", "crates selected: 3 of 10", "leaf_large",
       absent=["every crate", "osis-top", "osis-app"])
+write("tools/known_failures.txt", "osis-gone/x 1 issues/i.md p\n")
+check("a list line naming no crate", out(), "(every crate: list lines naming no crate: osis-gone", "crates selected: 10 of 10")
 git("checkout", "--", "tools/known_failures.txt")
 
 # --emit FILE: the gate's `build`, `check` and `run` lines appended to FILE, builds first, with the same

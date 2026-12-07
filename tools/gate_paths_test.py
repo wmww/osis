@@ -151,5 +151,25 @@ check("toml line changed", quiet(M, M.replace('"x"', '"y"')), False)
 check("toml trailing comment on a key", quiet(M, M.replace('"x"', '"x" # c')), False)
 check("toml comment in a multi-line string", quiet('a = """\nq\n"""\n', 'a = """\n# q\nq\n"""\n'), False)
 check("toml added", quiet(None, "# x\n"), False)
+# the runners: gate.sh and what its code reaches, by import or path (not comments, docstrings or
+# messages, not through policy.py); each selects every crate
+with tempfile.TemporaryDirectory() as d:
+    files = {
+        "gate.sh": 'python3 "$tools/a.py"\n# tools/c.sh\npython3 tools/policy.py\n',
+        "a.py": '"""Runs e.sh."""\nimport b\nimport os, subprocess\nsubprocess.run([os.path.join(HERE, "d")])\nprint("tools/f.sh fails")\n',
+        "b.py": "x = 1\n", "d": '#!/bin/sh\ncc "$(dirname "$0")/g.c"\n', "g.c": "tools/h.py\n",
+        "policy.py": "import h\n", "h.py": "", "c.sh": "", "e.sh": "", "f.sh": "", "known_failures.txt": "",
+    }
+    for f, text in files.items():
+        with open(os.path.join(d, f), "w") as o:
+            o.write(text)
+    real, g.TOOLS = g.TOOLS, d
+    g.runners.cache_clear()
+    check("runners found", sorted(g.runners()), [f"tools/{f}" for f in ("a.py", "b.py", "d", "g.c", "gate.sh")])
+    g.TOOLS = real
+    g.runners.cache_clear()
+# the tree's: files the test stages run, each named in a different way
+check("the tree's runners", {"tools/prop_run.py", "tools/test_watch.py", "tools/test_count.sh", "tools/icount.c", "tools/bin-at"} - g.runners(), set())
+check("not a runner", [p for p in ("tools/policy.py", "tools/land", "tools/known_failures.txt", "tools/heavy_test.py") if g.runner(p)], [])
 print(f"gate paths: {n} cases, {'FAILED' if fail else 'ok'}")
 sys.exit(fail)

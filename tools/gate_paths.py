@@ -10,7 +10,8 @@ left out first (`toml_quiet`); a diff of only such files is `core=docs`.
 gui=1: a path under libs/kit/ or app/. unify=1: a Cargo.toml, Cargo.lock or .cargo/ path.
 tooling=1: a path under tools/, .gitattributes, notes/time-limits.md or core/test/tla/run.sh (the tools' own tests run).
 core: '' when every path is the GUI's; `docs` when the rest is Markdown under spec/, notes/ or
-issues/ or the tools' own files (`tools_own`: under tools/, neither a runner nor a list); `comments` when the rest is that Markdown and .rs files whose every changed line, removed
+issues/ or the tools' own files (`tools_own`: under tools/, neither a list nor a runner, which
+`runners` finds from gate.sh); `comments` when the rest is that Markdown and .rs files whose every changed line, removed
 or added, is a whole-line `//` comment (below); else 1. Under docs or comments, a Rust line that
 reads or includes a file under spec/, notes/ or issues/ (a one-line call `git grep` finds) makes
 core 1 and is named on stderr.
@@ -32,7 +33,7 @@ added, deleted or untracked .rs file falls through, as does one that is a symlin
 (`include_str!("../msg.rs")`: a test parsing a source sees its comments). The diff is read with
 --text: a NUL byte makes git call a file binary and show no lines.
 """
-import bisect, json, os, re, shlex, subprocess, sys
+import bisect, functools, json, os, re, shlex, subprocess, sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -40,18 +41,68 @@ from rustsrc import lex, sanitize
 
 GUI = ("libs/kit/", "app/")
 DOCS = re.compile(r"(spec|notes|issues)/.*\.md")
-# No test reads tools/: the gate's runners (the files its test stages execute) take the full gate,
-# as do the lists it judges runs by (test_select.py: a changed line selects the crate it names);
-# any other file there is the tools' own (`tooling`), a docs path to the steps.
-RUNNERS = tuple(f"tools/{f}" for f in ("gate.sh", "test_select.py", "gate_paths.py", "rustsrc.py", "targets.py", "test_watch.py", "prop_run.py",
-                                       "test_count.sh", "icount", "icount.c", "cargo_env.sh", "gate_failures.py", "gate_base.py", "bin-at",
-                                       "src-at", "heavy", "limits.py", "baseunit.c"))
+# No test reads tools/: the gate's runners (`runners`) take the full gate, as do the lists it judges
+# runs by (test_select.py: a changed line selects the crate it names); any other file there is the
+# tools' own (`tooling`), a docs path to the steps.
 LISTS = ("tools/known_failures.txt", "tools/test_cost.txt")
+TOOLS = os.path.dirname(os.path.abspath(__file__))
+# Not followed from gate.sh: every gate runs it first, docs ones too, so an edit to it runs as it lands.
+RUN_BY_EVERY_GATE = ("policy.py",)
+
+
+def references(name):
+    """The tools/ files the code of tools/`name` names: in Python an import, or a string constant
+    (not a docstring) that is a path ending in the file's name; in a shell script, `tools/F`,
+    `$v/F`, `${v}/F` or `)/F` outside a comment. A .c or .txt file names none."""
+    names = set(os.listdir(TOOLS))
+    path = os.path.join(TOOLS, name)
+    if name.endswith((".c", ".txt")) or not os.path.isfile(path):
+        return set()
+    with open(path, errors="replace") as f:
+        src = f.read()
+    out = set()
+    if name.endswith(".py") or src.startswith("#!/usr/bin/env python"):
+        import ast
+        tree = ast.parse(src)
+        docs = {id(n.body[0].value) for n in ast.walk(tree) if isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                and n.body and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)}
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Import):
+                out |= {a.name + ".py" for a in n.names}
+            elif isinstance(n, ast.ImportFrom) and n.module:
+                out.add(n.module + ".py")
+            elif isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs and not re.search(r"\s", n.value):
+                out.add(n.value.rsplit("/", 1)[-1])
+    else:
+        code = "\n".join(re.sub(r"(^|\s)#.*", "", line) for line in src.split("\n"))
+        out |= set(re.findall(r"(?:\btools|\$\{?\w+\}?|\))/([\w.-]+)", code))
+    return (out & names) - {name}
+
+
+@functools.cache
+def runners():
+    """The gate's runners: tools/gate.sh and every tools/ file reached from it by `references`
+    (not through RUN_BY_EVERY_GATE), the lists aside: the files its test stages execute or import."""
+    seen, todo = set(), ["gate.sh"]
+    while todo:
+        f = todo.pop()
+        if f not in seen:
+            seen.add(f)
+            todo += [] if f in RUN_BY_EVERY_GATE else references(f)
+    return frozenset(f"tools/{f}" for f in seen if f not in RUN_BY_EVERY_GATE) - set(LISTS)
+
+
+def runner(p):
+    """Whether `p` selects every crate as a gate runner: one of `runners`, or a tools/ path gone
+    from the tree (a deleted file's readers are not read)."""
+    return p in runners() or (p.startswith("tools/") and p not in LISTS and not os.path.lexists(p))
 
 
 def tools_own(p):
     """Whether `p` is a tools/ file the gate's test stages neither run nor read."""
-    return p.startswith("tools/") and p not in RUNNERS and p not in LISTS
+    return p.startswith("tools/") and p not in LISTS and not runner(p)
+
+
 # what the tools' own tests read: the tools, the union lists' attributes, the time-limit tables
 TOOLING = re.compile(r"tools/|\.gitattributes$|notes/time-limits\.md$|core/test/tla/run\.sh$")
 UNIFY = re.compile(r"(.*/)?Cargo\.toml|Cargo\.lock|\.cargo/.*", re.S)
