@@ -1427,10 +1427,10 @@ impl Lin {
         let fresh = edges().max().filter(|f| before.as_ref().is_some_and(|b| *f > b) && edges().filter(|e| e == f).count() == 1).cloned();
         // held in part: the rows the placements and flips below look up by dot (and a moved
         // subtree's end), looked up before anything changes, so one cheap run misses them all instead of
-        // a run per miss repeating every placement before it
+        // a run per miss repeating every placement before it (a row cut notes its miss and goes on)
         if let Some(p) = &self.part {
             let before = p.count();
-            for x in cuts.iter().chain(runs.iter().filter_map(|r| r.0.as_ref())).chain(flags.iter().map(|f| &f.0)) {
+            for x in runs.iter().filter_map(|r| r.0.as_ref()).chain(flags.iter().map(|f| &f.0)) {
                 self.holder(x);
             }
             // the dot-map chunks the new elements go into
