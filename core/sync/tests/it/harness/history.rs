@@ -1020,11 +1020,15 @@ impl Model {
             let views: Vec<ha::View> = (0..self.accounts.len()).map(|a| self.view(a)).collect();
             let mut moved = false;
             for a in 0..self.accounts.len() {
-                // the record of each holder on the roster of a thing it reads or keeps unread: its
-                // public key record goes under that thing's units (spec/permissions.md §4)
-                let rosters: Vec<usize> = self.world.grants.keys().filter(|(g, x)| *g != ha::PUBLIC && (views[a].read.contains(x) || views[a].kept.contains(x))).map(|(g, _)| *g).collect();
+                // the record of each holder on the roster of a thing it reads or keeps unread, with
+                // its record chain: its public key record goes under that thing's unit
+                // (spec/permissions.md §4); one whose minting is lost has none
+                let known = |g: usize| !(first..first + n).contains(&g) || !unknown.contains(&(g - first));
+                let rosters: Vec<usize> = self.world.grants.keys().filter(|(g, x)| *g != ha::PUBLIC && known(*g) && (views[a].read.contains(x) || views[a].kept.contains(x))).map(|(g, _)| *g).collect();
                 for g in rosters {
-                    moved |= self.nodes[a].1.insert(g);
+                    for y in std::iter::once(g).chain(ha::chain(&self.world.parent, g)) {
+                        moved |= self.nodes[a].1.insert(y);
+                    }
                 }
                 let found: Vec<usize> = views[a].wanted.iter().copied().filter(|&x| (first..first + n).contains(&x) && !unknown.contains(&(x - first)) && self.findable(&views, a, x)).collect();
                 for x in found {
