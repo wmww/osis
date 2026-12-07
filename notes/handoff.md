@@ -4,7 +4,7 @@
 ## In flight
 
 - `davit-untested3`: untested-rules sweep 3 (rest of crdt and transport, memo, perm survivors, store pager).
-- `davit-resources`: design for a node-wide resource budget (issues/resource-limits.md) (a note named resource-budget-design, not landed yet). The fork proposal (notes/forks-principle.md) is with Tess; pieces 3+ wait on her go.
+- `davit-resources-adversary`: adversarial review of notes/resource-budget-design.md (four Tess questions in it, after its review).
 - `davit-move-kept`: move to kept unread logs, and Lost access drops secrets only after (issues/move-to-kept-logs-nothing.md).
 
 ## Pending
