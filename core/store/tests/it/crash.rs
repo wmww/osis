@@ -228,3 +228,28 @@ fn memory_root_replaces() {
     r.store(&rec(2)).unwrap();
     assert_eq!(r.load().unwrap(), Some(rec(2)));
 }
+
+// A blob a crashed commit put is gone with the rest of it, and one it put again stays: blobs
+// land with their transaction, a shredding one's at its root record.
+#[test]
+fn a_crashed_commit_takes_only_the_blobs_it_added() {
+    let (old, new) = (osis_base::BlobId([1; 32]), osis_base::BlobId([2; 32]));
+    crash_at_each_write(
+        0..16,
+        |s, rng| commit(s, rng, |t| {
+            t.put_blob(&old, vec![1; 40]).unwrap();
+            t.put_local(b"x", b"", Shred::No).unwrap();
+        }),
+        |t, _| {
+            t.put_blob(&old, vec![1; 40]).unwrap();
+            t.put_blob(&new, vec![2; 40]).unwrap();
+            assert!(t.remove_local(b"x", Shred::Yes).unwrap());
+        },
+        |k, t, _| {
+            let landed = t.get_local(b"x").unwrap().is_none();
+            assert_eq!(t.blob_len(&new).unwrap().is_some(), landed, "crash at {k}");
+            assert_eq!(t.blob_len(&old).unwrap(), Some(40), "crash at {k}");
+            landed
+        },
+    );
+}

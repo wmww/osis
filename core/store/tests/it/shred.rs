@@ -173,6 +173,30 @@ fn unshredded_overwrite_is_recoverable_until_a_later_shred() {
     assert!(!recoverable(&mut s, &dev, b"old-MARK"));
 }
 
+// notes/local-store.md, Shred semantics: a shredded write stays shredded through later writes
+// of the same unit in its transaction, unshredded ones included: a page rewritten, a large value
+// rewritten, a large value removed.
+#[test]
+fn a_shred_holds_through_later_writes_in_its_transaction() {
+    let big = |m: &[u8]| [m, &[7u8; 300][..]].concat();
+    type Then = fn(&mut osis_store::Transaction<'_>);
+    let cases: [(&[u8], Then); 3] = [
+        (b"old-MARK", |t| t.put_local(b"k", b"newer", Shred::No).unwrap()),
+        (b"old-BIG-MARK", |t| t.put_local(b"k", &[b'x'; 301], Shred::No).unwrap()),
+        (b"old-BIG-MARK", |t| assert!(t.remove_local(b"k", Shred::No).unwrap())),
+    ];
+    for (marker, then) in cases {
+        let (dev, mut rng, mut s) = recorded();
+        let old = if marker.len() > 8 { big(marker) } else { marker.to_vec() };
+        commit(&mut s, &mut rng, |t| t.put_local(b"k", &old, Shred::No).unwrap());
+        commit(&mut s, &mut rng, |t| {
+            t.put_local(b"k", &if marker.len() > 8 { big(b"new") } else { b"new".to_vec() }, Shred::Yes).unwrap();
+            then(t);
+        });
+        assert!(!recoverable(&mut s, &dev, marker), "{}", String::from_utf8_lossy(marker));
+    }
+}
+
 // notes/local-store.md, Key tree: the same contract for a value above a quarter page (its own
 // unit): a later shred of the key reaches every earlier unshredded version, though each lived
 // in a unit of its own (spec/history.md §8: dropping destroys every local copy).

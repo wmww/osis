@@ -1278,6 +1278,34 @@ mod tests {
         b.dump().iter().filter(|(k, _)| k.first() == Some(&prefix)).count()
     }
 
+    // notes/local-store.md, Tables: a shape of 2..=65536 children and pages of 64 bytes or more.
+    #[test]
+    fn a_config_outside_its_shape_is_misuse() {
+        let create = |arity, page_max| {
+            let cfg = StoreConfig { arity, page_max, ..StoreConfig::default() };
+            Pager::create(Box::new(MemoryBackend::new()), Box::new(MemoryRoot::new()), cfg, Vec::new(), &mut SeededRng::from_u64(0)).err()
+        };
+        for (arity, page_max) in [(1, 64), (65537, 64), (2, 63)] {
+            assert!(matches!(create(arity, page_max), Some(Error::Misuse(_))), "{arity} {page_max}");
+        }
+        assert!(create(2, 64).is_none() && create(65536, 64).is_none());
+    }
+
+    // A key-tree node naming a child past its arity is corrupt, as is one naming a child twice.
+    #[test]
+    fn a_node_child_past_its_arity_is_corrupt() {
+        let node = |i: &[u32]| {
+            let mut w = W(Vec::new());
+            w.u32(i.len() as u32);
+            for i in i {
+                w.u32(*i).raw(&[0; 32]).u64(1);
+            }
+            Node::decode(&mut R::new(&w.0), 4).map(|n| n.entries.len())
+        };
+        assert_eq!(node(&[0, 3]).ok(), Some(2));
+        assert!(matches!(node(&[4]), Err(Error::Corrupt(_))) && matches!(node(&[1, 1]), Err(Error::Corrupt(_))));
+    }
+
     // spec/wire.md §5 (Padding: Padmé), notes/local-store.md: a row is `nonce || AEAD(padded
     // plaintext)` under a fresh nonce: the same row and plaintext sealed twice share no nonce and
     // no ciphertext, and neither holds the plaintext.
@@ -1317,6 +1345,59 @@ mod tests {
             assert_eq!(p.read(s).unwrap(), Some(format!("unit {s}").into_bytes()));
         }
         assert_eq!(p.read(99).unwrap(), None);
+    }
+
+    // notes/local-store.md: the pointer row and the root record name one epoch; a root record of
+    // another (one restored from elsewhere beside these rows) opens as corrupt.
+    #[test]
+    fn a_root_record_of_another_epoch_is_corrupt() {
+        let (p, b, mut r, _) = fresh(small());
+        let rec = r.load().unwrap().unwrap();
+        drop(p);
+        r.store(&RootRecord { epoch: rec.epoch + 1, key: rec.key }).unwrap();
+        assert!(matches!(Pager::open(Box::new(b), Box::new(r), small()), Err(Error::Corrupt(_))));
+    }
+
+    // notes/local-store.md: a spilled transaction rolled back takes the blobs it added, never one
+    // that was there before it (a content-addressed blob put again).
+    #[test]
+    fn a_rolled_back_spill_takes_only_the_blobs_it_added() {
+        let (mut p, _b, _r, mut rng) = fresh(StoreConfig { spill_bytes: 1, ..small() });
+        let (old, new) = (BlobId([5; 32]), BlobId([6; 32]));
+        let mut d = p.begin().unwrap();
+        p.txn_put_blob(&mut d, old, vec![1; 10], &mut rng).unwrap();
+        p.commit(d, &mut rng).unwrap();
+        let mut d = p.begin().unwrap();
+        for id in [old, new] {
+            p.txn_put_blob(&mut d, id, vec![1; 10], &mut rng).unwrap();
+        }
+        assert!(d.spills > 0, "spilled");
+        drop(d);
+        let d = p.begin().unwrap();
+        assert_eq!((p.txn_blob_len(&d, &old).unwrap(), p.txn_blob_len(&d, &new).unwrap()), (Some(10), None));
+    }
+
+    // notes/local-store.md, Tables: the unit cache holds at most `unit_cache_bytes`, and no unit
+    // above a quarter of it.
+    #[test]
+    fn the_unit_cache_holds_within_its_bytes() {
+        let cfg = StoreConfig { unit_cache_bytes: 1000, ..small() };
+        let (mut p, b, r, mut rng) = fresh(cfg);
+        let mut d = p.begin().unwrap();
+        let slots: Vec<u64> = (0..40).map(|_| p.alloc(&mut d).unwrap()).collect();
+        for &s in &slots {
+            p.txn_write(&mut d, s, vec![s as u8; [251, 250].get(s as usize - 1).copied().unwrap_or(100)], false, &mut rng).unwrap();
+        }
+        p.commit(d, &mut rng).unwrap();
+        let mut p = Pager::open(Box::new(b), Box::new(r), cfg).unwrap();
+        for &s in &slots {
+            assert!(p.read(s).unwrap().is_some());
+            assert!(p.unit_bytes <= 1000 && p.units.values().map(Pager::cached_bytes).sum::<usize>() == p.unit_bytes, "{} bytes", p.unit_bytes);
+        }
+        p.read(1).unwrap();
+        assert!(!p.units.contains_key(&1), "a unit above a quarter of the cache");
+        p.read(2).unwrap();
+        assert!(p.units.contains_key(&2), "a unit of a quarter of the cache");
     }
 
     // spec/history.md §8: dropping destroys every local copy; notes/local-store.md, Key tree: a shredded rewrite or delete rotates the path and the root
