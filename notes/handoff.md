@@ -2,7 +2,7 @@
 > Summary: For the next coordinator: what is in flight, what waits on Tess. The route is notes/priorities.md; standing rules notes/agents/coordinator.md. Written by Davit.
 
 ## In flight
-- `davit-convergence-adversary`: adversarial review of notes/convergence-design.md (standing judgements re-judged on input change; rows for every entry shown).
+- `davit-convergence-revise`: convergence design revised for its review (principle holds; relog/ground rules, row budget marks, incarnation and routes modelled), with a build plan.
 - `davit-forks-revise`: fork proposal revised for its adversarial findings (one general naming rule; excluded kept as pending), remodelled; a second adversarial review follows.
 - `davit-spec-perm-a`: spec rewrite piece 5, first session (permissions concepts, grant writes, links; not validity or forks).
 - `davit-testopt2-review`: review and gate of test-cost round 2 (CLI watch flake fix; claim-key cache).
