@@ -1377,7 +1377,7 @@ impl Engine {
 
     /// Whether a writer may promote deposited commit `c` under `s` (spec/sync-deposits.md §2): only
     /// once it holds `c` applied, with a body `s` must hold, and its author held write on `s`'s
-    /// actor at `c`'s `ts` (as this node judges it); then with the evidence for those parts
+    /// thing at `c`'s `ts` (as this node judges it); then with the evidence for those parts
     /// to log beside it (`NotYet` while that evidence is not complete here). `Never` when `s` carries
     /// nothing of `c` or its author lacked write then.
     pub fn promotable(&mut self, s: &Unit, c: &CommitId) -> Result<Promote> {
@@ -1388,8 +1388,7 @@ impl Engine {
         let ctx = self.reading_ctx(s, &t)?;
         let Some(b) = self.commit_bodies_under(&ctx, c)?.into_iter().next() else { return Ok(Promote::Never) };
         let Some(h) = self.header(c) else { return Ok(Promote::NotYet) };
-        let actor = t;
-        if crate::engine::write::role_of(&self.core, &h.signer, &actor, h.ts) < Some(Role::Write) || !self.judged_valid(c, &b.parts) {
+        if crate::engine::write::role_of(&self.core, &h.signer, &t, h.ts) < Some(Role::Write) || !self.judged_valid(c, &b.parts) {
             return Ok(Promote::Never);
         }
         let parts: crate::per_unit::Parts = b.parts.iter().copied().collect();

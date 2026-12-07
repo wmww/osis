@@ -1,12 +1,12 @@
-//! Departures from an actor (spec/permissions.md §3, spec/crypto.md §4): the ones this node
-//! knows of, read from the role timeline (each holder's grant on the actor as this node holds
+//! Departures from a thing (spec/permissions.md §3, spec/crypto.md §4): the ones this node
+//! knows of, read from the role timeline (each holder's grant on the thing as this node holds
 //! it, `GrantLog`: a holder holding less now than its grant gave it) and from the `secrets.0`
 //! state (box holders at a current epoch that hold less than that role now), and the rotators of
 //! current epochs that hold less than that role now by any path with key access; the names rotations write
 //! (`names`), read from the same grants. A departure from a holder of `a` is none of `a`'s
 //! (spec/crypto.md §4, Holders), but a rotator whose role ran through one holds the epoch
 //! it made: its lowering departs `a`. Departures are recomputed on demand (O(grant history)) and
-//! cached per actor (`departures`), never stored. Keys read no clock: a grant counts by its role
+//! cached per thing (`departures`), never stored. Keys read no clock: a grant counts by its role
 //! with its `until` disregarded (`key_role`), so a grant past its `until` departs only by its
 //! removal (a finalize, spec/permissions.md §2).
 
@@ -125,7 +125,7 @@ pub(crate) fn names(core: &Core, a: &Tid, departs: Option<osis_keys::Own>) -> os
 
 /// The lowerings a rotation of `a` carries (spec/crypto.md §4, Carried lowerings): the commits
 /// of the explicit lowerings on `a` held here that took a party below write or admin there, its
-/// own or through an actor below `a` at any depth (the walk records a lowering on everything the
+/// own or through a thing below `a` at any depth (the walk records a lowering on everything the
 /// lowered grant's target reaches, spec/permissions.md §5.1 step 4), and that the party has not
 /// regained. A reader's removal records none: it stays hidden from what holds `a`.
 pub(crate) fn carried(core: &Core, a: &Tid) -> BTreeSet<osis_base::CommitId> {
@@ -151,8 +151,8 @@ pub(crate) fn carried(core: &Core, a: &Tid) -> BTreeSet<osis_base::CommitId> {
 /// grant (a destroyed holder's grant stands, and its departure is its box's); and, shown by nothing (no
 /// epoch covers them until a rotation supersedes the epoch), each holder with a box of the
 /// `secrets.0` state at a current epoch of a role it holds less than now, and each rotator of a
-/// current epoch holding less than its role now (`members::role_for_keys`: through holder
-/// actors with key access). A grant departure concerns the roles above its current one up to the highest
+/// current epoch holding less than its role now (`members::role_for_keys`: through holders
+/// with key access). A grant departure concerns the roles above its current one up to the highest
 /// it had; a box or rotator departure that role alone (an epoch of another role it neither made
 /// nor holds a box at is no concern of it: counted, a link's sharer that left kept the link's
 /// admin epoch, which nobody may rotate, uncovered, and so every role of the link and of what it

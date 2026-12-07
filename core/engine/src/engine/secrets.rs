@@ -9,7 +9,7 @@ use osis_base::CommitId;
 use crate::error::{Error, Result};
 use osis_base::{CreationRecord, RecordLink, RecordChain, Role, Tid, Value};
 use osis_crypto::{Epoch, Secret32, dedup_secret};
-use osis_keys::{ActorEpochs, HistoryAlts, Name, Opener, Own, Provenance, ROLES, Unchecked};
+use osis_keys::{ThingEpochs, HistoryAlts, Name, Opener, Own, Provenance, ROLES, Unchecked};
 use osis_schema::RawKey;
 use osis_schema::core_types::{HistoryKey, Secrets};
 use std::collections::{BTreeMap, BTreeSet};
@@ -43,7 +43,7 @@ impl Core {
     /// run up to the first held record is viewed in one run, cut at a repeat or past
     /// `MAX_CHAIN_DEPTH` (a found chain's bound on the wire), over that record's epochs unless
     /// its chain comes back through the hints.
-    pub(crate) fn epochs(&self, tid: &Tid) -> Option<Arc<ActorEpochs>> {
+    pub(crate) fn epochs(&self, tid: &Tid) -> Option<Arc<ThingEpochs>> {
         // the held run up to the first answer kept, computed from the top down: each computes
         // over a kept answer, so no computation nests more than one hop deep
         if self.epochs_of.held(tid).is_none() {
@@ -62,7 +62,7 @@ impl Core {
 
     /// `epochs` computed: `tid`'s view over its mint admin's epochs (`epochs`); for a thing whose
     /// record is not held, the found run's views from its first held record down.
-    fn epochs_hop(&self, tid: &Tid) -> Option<Arc<ActorEpochs>> {
+    fn epochs_hop(&self, tid: &Tid) -> Option<Arc<ThingEpochs>> {
         if let Some(c) = self.created(tid) {
             let base = c.mint_admin().and_then(|m| self.epochs(&m));
             return self.view_epochs(tid, base.as_deref()).map(Arc::new);
@@ -101,7 +101,7 @@ impl Core {
         base
     }
 
-    fn view_epochs(&self, tid: &Tid, base: Option<&ActorEpochs>) -> Option<ActorEpochs> {
+    fn view_epochs(&self, tid: &Tid, base: Option<&ThingEpochs>) -> Option<ThingEpochs> {
         // counted: tests read how many views a change reruns
         osis_base::costs::count("epochs: view", 1);
         let record = self.link_key_epochs(tid).or_else(|| self.ix.secrets.get(tid).cloned());
@@ -131,7 +131,7 @@ impl Core {
 
     /// The epochs of `tid`'s mint admin, which its derived epochs derive from (spec/crypto.md §4
     /// Derived epochs); none for a thing minted with a key.
-    pub(crate) fn base_epochs(&self, tid: &Tid) -> Option<Arc<ActorEpochs>> {
+    pub(crate) fn base_epochs(&self, tid: &Tid) -> Option<Arc<ThingEpochs>> {
         self.epochs(&self.mint_admin(tid)?)
     }
 
@@ -150,72 +150,72 @@ impl Core {
     /// Invariant (convergence): a removal of the record grant, which no rotation carries, reaches
     /// the holders through the mint admin, who learn from it alone that they hold the thing no
     /// more. Who writes it: the self-removal is the node's own (made here, signed as an own thing,
-    /// or of an actor its own things administer); a removed node forges none of these.
+    /// or of a thing its own things administer); a removed node forges none of these.
     pub(crate) fn record_grant_leaving(&self, tid: &Tid, r: Role) -> bool {
         let Some(m) = self.mint_admin(tid) else { return false };
         !crate::rotation::may_rotate(self, &self.tid(), tid).contains(&r) && crate::rotation::own_leave_waits(self, tid, &m)
     }
 
     /// The epochs of held link key `t`, from its seed (spec/crypto.md §3).
-    pub(crate) fn link_key_epochs(&self, t: &Tid) -> Option<ActorEpochs> {
+    pub(crate) fn link_key_epochs(&self, t: &Tid) -> Option<ThingEpochs> {
         self.link_keys.get(t).and_then(|k| k.link_epochs())
     }
 
-    /// What this node holds for judging the names of `actor`'s epochs (spec/crypto.md §4).
-    pub(crate) fn names_held(&self, actor: &Tid) -> NamesHeld<'_> {
-        NamesHeld { core: self, actor: *actor, logs: std::cell::OnceCell::new() }
+    /// What this node holds for judging the names of `thing`'s epochs (spec/crypto.md §4).
+    pub(crate) fn names_held(&self, thing: &Tid) -> NamesHeld<'_> {
+        NamesHeld { core: self, thing: *thing, logs: std::cell::OnceCell::new() }
     }
 
-    /// Opens what `secrets.0` of `actor` holds for this node or for actors it holds secrets of
+    /// Opens what `secrets.0` of `thing` holds for this node or for things it holds secrets of
     /// (spec/crypto.md §4), `secrets` read as `read` says. Returns whether anything changed.
     /// `alts`: the live entries of history keys holding several (each tried).
-    pub(crate) fn ingest_secrets(&mut self, actor: &Tid, secrets: &Secrets, read: SecretsRead<'_>, alts: &HistoryAlts) -> bool {
-        self.ingest_noting_full(actor, secrets, read, alts).0
+    pub(crate) fn ingest_secrets(&mut self, thing: &Tid, secrets: &Secrets, read: SecretsRead<'_>, alts: &HistoryAlts) -> bool {
+        self.ingest_noting_full(thing, secrets, read, alts).0
     }
 
     /// `ingest_secrets`, with the reading-only caps that refused a new epoch (a pending read's).
-    pub(crate) fn ingest_noting_full(&mut self, actor: &Tid, secrets: &Secrets, read: SecretsRead<'_>, alts: &HistoryAlts) -> (bool, Vec<(Role, osis_keys::Cap)>) {
+    pub(crate) fn ingest_noting_full(&mut self, thing: &Tid, secrets: &Secrets, read: SecretsRead<'_>, alts: &HistoryAlts) -> (bool, Vec<(Role, osis_keys::Cap)>) {
         let whole = matches!(read, SecretsRead::State);
-        let (epochs, untaken, full) = self.ingest_view(actor, secrets, read, alts);
-        self.waits.untaken(*actor, untaken, whole);
+        let (epochs, untaken, full) = self.ingest_view(thing, secrets, read, alts);
+        self.waits.untaken(*thing, untaken, whole);
         let Some(epochs) = epochs else { return (false, full) };
-        self.ix.secrets.insert(*actor, epochs);
+        self.ix.secrets.insert(*thing, epochs);
         (true, full)
     }
 
     /// Sets on `e` the authors of its reading-only sources (and `also`) whose chain is not held
     /// here: they share one author budget (a claimed grant earns nothing: its `roles.0` part is
     /// as unverified as the boxes), judged by what is held now, whatever was when each source came.
-    pub(crate) fn set_chainless(&self, e: &mut ActorEpochs, also: Option<Tid>) {
+    pub(crate) fn set_chainless(&self, e: &mut ThingEpochs, also: Option<Tid>) {
         let mut authors = e.source_authors();
         authors.extend(also);
         e.set_chainless(authors.into_iter().filter(|a| self.created(a).is_none()).collect());
     }
 
-    /// Whether the reading-only budget has no room for `actor`, which holds nothing yet.
-    pub(crate) fn reading_full(&self, actor: &Tid) -> bool {
-        self.ix.secrets.get(actor).is_none_or(|e| !e.holds_any()) && self.ix.secrets.iter().filter(|(t, e)| *t != actor && Self::reading_only(e)).count() >= MAX_READING_ACTORS
+    /// Whether the reading-only budget has no room for `thing`, which holds nothing yet.
+    pub(crate) fn reading_full(&self, thing: &Tid) -> bool {
+        self.ix.secrets.get(thing).is_none_or(|e| !e.holds_any()) && self.ix.secrets.iter().filter(|(t, e)| *t != thing && Self::reading_only(e)).count() >= MAX_READING_THINGS
     }
 
-    /// How many more actors the reading-only budget takes.
+    /// How many more things the reading-only budget takes.
     pub(crate) fn reading_room(&self) -> usize {
-        MAX_READING_ACTORS.saturating_sub(self.ix.secrets.values().filter(|e| Self::reading_only(e)).count())
+        MAX_READING_THINGS.saturating_sub(self.ix.secrets.values().filter(|e| Self::reading_only(e)).count())
     }
 
-    fn reading_only(e: &ActorEpochs) -> bool {
+    fn reading_only(e: &ThingEpochs) -> bool {
         ROLES.iter().all(|r| e.role(*r).held().next().is_none()) && e.holds_any()
     }
 
-    /// What `ingest_secrets` would make of `actor`'s epochs, when it changes them, and the roles
+    /// What `ingest_secrets` would make of `thing`'s epochs, when it changes them, and the roles
     /// `rotation::may_take_role` kept as they were where the state says otherwise.
-    pub(crate) fn ingest_view(&self, actor: &Tid, secrets: &Secrets, read: SecretsRead<'_>, alts: &HistoryAlts) -> (Option<ActorEpochs>, std::collections::BTreeSet<Role>, Vec<(Role, osis_keys::Cap)>) {
-        let before = self.ix.secrets.get(actor).cloned();
+    pub(crate) fn ingest_view(&self, thing: &Tid, secrets: &Secrets, read: SecretsRead<'_>, alts: &HistoryAlts) -> (Option<ThingEpochs>, std::collections::BTreeSet<Role>, Vec<(Role, osis_keys::Cap)>) {
+        let before = self.ix.secrets.get(thing).cloned();
         let unchecked = match read {
             SecretsRead::Pending(u) => Some(u),
             SecretsRead::State | SecretsRead::Keys(_) => None,
         };
-        // a bounded number of actors held through reading-only secrets alone
-        if unchecked.is_some() && self.reading_full(actor) {
+        // a bounded number of things held through reading-only secrets alone
+        if unchecked.is_some() && self.reading_full(thing) {
             return (None, Default::default(), Vec::new());
         }
         // an epoch whose history key the read stands for names and lists only what its live
@@ -236,29 +236,29 @@ impl Core {
         for r in ROLES {
             clear_covered(epochs.role_mut(r), r);
         }
-        let base = self.base_epochs(actor);
+        let base = self.base_epochs(thing);
         if let Some(u) = unchecked {
             self.set_chainless(&mut epochs, Some(u.author));
         }
-        // only a holder with a box here opens anything: not O(actors known) per ingest
-        let holders: std::collections::BTreeSet<Tid> = secrets.boxes.keys().map(|k| k.holder.0).filter(|t| t != actor).collect();
+        // only a holder with a box here opens anything: not O(things known) per ingest
+        let holders: std::collections::BTreeSet<Tid> = secrets.boxes.keys().map(|k| k.holder.0).filter(|t| t != thing).collect();
         // the public's boxes are open: every node reads them, holding nothing (spec/crypto.md §4
         // Boxes), as far as `may_take_role` below lets the public's role give them
         // a holder opens by its view: a mint admin's derived epochs open the symmetric boxes
         // sealed at them (spec/crypto.md §4 Seal), with no secrets of its own held
-        let open = Arc::new(ActorEpochs::default());
-        let openers: Vec<(Tid, Arc<ActorEpochs>)> = holders.iter().filter_map(|t| Some((*t, if t.is_public() { open.clone() } else { self.epochs(t)? }))).collect();
+        let open = Arc::new(ThingEpochs::default());
+        let openers: Vec<(Tid, Arc<ThingEpochs>)> = holders.iter().filter_map(|t| Some((*t, if t.is_public() { open.clone() } else { self.epochs(t)? }))).collect();
         // a held link key opens by its seed's secrets, held nowhere else
-        let links: Vec<(Tid, ActorEpochs)> = holders.iter().filter_map(|t| Some((*t, self.link_key_epochs(t)?))).collect();
+        let links: Vec<(Tid, ThingEpochs)> = holders.iter().filter_map(|t| Some((*t, self.link_key_epochs(t)?))).collect();
         for (m, e) in openers.iter().map(|(m, e)| (m, &**e)).chain(links.iter().map(|(m, e)| (m, e))) {
-            let _ = osis_keys::ingest_with(actor, secrets, alts, &Opener { holder: *m, epochs: e }, &mut epochs, unchecked);
+            let _ = osis_keys::ingest_with(thing, secrets, alts, &Opener { holder: *m, epochs: e }, &mut epochs, unchecked);
         }
         // with no box to open (a thing minted with a key: its secrets this store's alone), the
         // secrets held open its history boxes
         if openers.is_empty() && links.is_empty() {
-            let _ = osis_keys::ingest_held(actor, secrets, alts, &mut epochs, unchecked);
+            let _ = osis_keys::ingest_held(thing, secrets, alts, &mut epochs, unchecked);
         }
-        // a node holds no secret of an actor it cannot read (spec/permissions.md §3): an applied
+        // a node holds no secret of a thing it cannot read (spec/permissions.md §3): an applied
         // box gives a role's secrets only where the node's roles give them now
         // (`may_take_role`: reading, every role's; only sync, the sync secret), whatever the box
         // (a forgotten part rejoining, a late rotation, a holder's chain); a pending one's
@@ -277,12 +277,12 @@ impl Core {
         // concurrent with the node's removal) opens nothing, else a removed node takes the epochs
         // it was never boxed. A node that lost the role's secrets holds none to open from.
         // A box this node's own claim reached gives its secret also here, while it holds no grant
-        // on `actor` of its holders (`rotation::claimed`): that secret opens the history too.
+        // on `thing` of its holders (`rotation::claimed`): that secret opens the history too.
         let mut untaken = std::collections::BTreeSet::new();
         if unchecked.is_none() {
-            let claimed = crate::rotation::claimed::gives(self, actor);
-            for r in ROLES.into_iter().filter(|r| !crate::rotation::may_take_role(self, actor, *r)) {
-                let mut held = ActorEpochs::default();
+            let claimed = crate::rotation::claimed::gives(self, thing);
+            for r in ROLES.into_iter().filter(|r| !crate::rotation::may_take_role(self, thing, *r)) {
+                let mut held = ThingEpochs::default();
                 *held.role_mut(r) = before.as_ref().map(|b| b.role(r).clone()).unwrap_or_default();
                 clear_covered(held.role_mut(r), r);
                 for (_, e) in claimed.into_iter().flatten().filter(|(q, _)| *q == r) {
@@ -290,10 +290,10 @@ impl Core {
                         held.role_mut(r).set_secret(*e, s.clone());
                     }
                 }
-                let _ = osis_keys::open_histories(actor, secrets, alts, &mut held, None);
+                let _ = osis_keys::open_histories(thing, secrets, alts, &mut held, None);
                 let kept = std::mem::take(held.role_mut(r));
                 // listed only where an epoch whose secret either holds differs (epochs observed
-                // without one are no access, and listing them would list every actor the node
+                // without one are no access, and listing them would list every thing the node
                 // cannot read); a secret a pending read gave for reading only is not held, and
                 // goes once that commit is judged, so it counts as absent
                 let new = epochs.role(r);
@@ -313,8 +313,8 @@ impl Core {
         // back it would grow the record on every partial read and shrink again on a whole one
         if let (Some(b), None) = (&base, unchecked) {
             let mut scratch = epochs.clone();
-            scratch.add_derived(b, actor, |_| false, |_| true);
-            let _ = osis_keys::open_histories(actor, secrets, alts, &mut scratch, unchecked);
+            scratch.add_derived(b, thing, |_| false, |_| true);
+            let _ = osis_keys::open_histories(thing, secrets, alts, &mut scratch, unchecked);
             for r in ROLES {
                 for (e, i) in scratch.role(r).epochs() {
                     if i.derived.is_some() && covers(r, e) && epochs.role(r).get(e).is_some_and(|x| !x.rotations.is_empty()) && !i.names.is_empty() {
@@ -334,13 +334,13 @@ impl Core {
         ((keep && Some(&epochs) != before.as_ref()).then_some(epochs), untaken, full)
     }
 
-    /// `ingest_secrets` over the entries of `actor`'s `secrets.0` state `st` that a change touched:
+    /// `ingest_secrets` over the entries of `thing`'s `secrets.0` state `st` that a change touched:
     /// the boxes keyed `boxes` and history boxes keyed `history` (key values), then the history
     /// box of every epoch with a secret held, repeatedly, as `open_histories` would reach them
     /// over the whole state. Boxes outside `boxes` were opened when they joined (an opener's new
     /// secrets reopen the boxes keyed to it, `flows::reopen_from`). O(touched entries +
     /// held epochs), not O(boxes). Returns whether anything new was learned.
-    pub(crate) fn ingest_keyed(&mut self, actor: &Tid, st: &osis_crdt::Fragment, boxes: &[Value], history: &[Value]) -> bool {
+    pub(crate) fn ingest_keyed(&mut self, thing: &Tid, st: &osis_crdt::Fragment, boxes: &[Value], history: &[Value]) -> bool {
         use osis_crdt::PathSeg;
         let mut s = Secrets::default();
         for k in boxes {
@@ -375,18 +375,18 @@ impl Core {
         let whole: std::collections::BTreeSet<HistoryKey> = history.iter().filter_map(|k| typed_as::<HistoryKey>(k, "history_key")).collect();
         // learned: the held epochs changed over the whole read (a step may undo an earlier one's
         // reading, so per-step changes do not say)
-        let before = self.ix.secrets.get(actor).cloned();
+        let before = self.ix.secrets.get(thing).cloned();
         // the epochs a held secret opens, derived ones included (a frozen epoch's history box is
         // at a derived epoch, opened by the derived secret: its mint admin's epochs, learned
         // later, reach it here); each key added is read whole as a touched one
-        let base = self.base_epochs(actor);
+        let base = self.base_epochs(thing);
         loop {
             let read: std::collections::BTreeSet<HistoryKey> = whole.iter().cloned().chain(s.history.keys().cloned()).collect();
-            self.ingest_secrets(actor, &s, SecretsRead::Keys(&read), &alts);
-            let Some(e) = self.ix.secrets.get(actor) else { break };
+            self.ingest_secrets(thing, &s, SecretsRead::Keys(&read), &alts);
+            let Some(e) = self.ix.secrets.get(thing) else { break };
             let mut view = e.clone();
             if let Some(b) = &base {
-                view.add_derived(b, actor, |_| false, |_| true);
+                view.add_derived(b, thing, |_| false, |_| true);
             }
             let candidates: Vec<Value> = ROLES
                 .iter()
@@ -400,7 +400,7 @@ impl Core {
                 break;
             }
         }
-        self.ix.secrets.get(actor) != before.as_ref()
+        self.ix.secrets.get(thing) != before.as_ref()
     }
 
 }
@@ -417,20 +417,20 @@ pub(crate) enum SecretsRead<'a> {
     Pending(Unchecked),
 }
 
-/// The names a node holds (spec/crypto.md §4) for epochs of `actor`: applied commits, and the
+/// The names a node holds (spec/crypto.md §4) for epochs of `thing`: applied commits, and the
 /// roles the authors of its rotation commits hold now.
 pub(crate) struct NamesHeld<'c> {
     core: &'c Core,
-    actor: Tid,
-    /// Each holder's grant on the actor as this node holds it, read once (`departures::grant_logs`).
+    thing: Tid,
+    /// Each holder's grant on the thing as this node holds it, read once (`departures::grant_logs`).
     logs: std::cell::OnceCell<std::collections::BTreeMap<Tid, osis_keys::GrantLog>>,
 }
 
 impl NamesHeld<'_> {
-    /// Whether `who` holds `r` on the actor now, for keys (`rotation::members::role_for_keys`:
+    /// Whether `who` holds `r` on the thing now, for keys (`rotation::members::role_for_keys`:
     /// every `until` disregarded, through holders with key access).
     fn holder(&self, who: &Tid, r: Role) -> bool {
-        crate::rotation::members::role_for_keys(self.core, who, &self.actor) >= Some(r)
+        crate::rotation::members::role_for_keys(self.core, who, &self.thing) >= Some(r)
     }
 
     /// Commit `c` is applied here with what its grant writes end: no reset of it names an entry
@@ -442,26 +442,26 @@ impl NamesHeld<'_> {
         !self.core.ix.unresolved.contains(c)
     }
 
-    /// Some grant write of commit `c` on `holder`'s grant on the actor applies here.
+    /// Some grant write of commit `c` on `holder`'s grant on the thing applies here.
     fn applies(&self, c: &CommitId, holder: &Tid) -> bool {
-        let Some(tl) = self.core.timelines().get(&self.actor) else { return false };
+        let Some(tl) = self.core.timelines().get(&self.thing) else { return false };
         tl.role_commit(c).is_some_and(|mc| {
-            mc.ops.iter().enumerate().any(|(i, op)| op.target == self.actor && op.holder == osis_base::Holder::Thing(*holder) && tl.is_applied(&osis_perm::WriteId(*c, i as u32)))
+            mc.ops.iter().enumerate().any(|(i, op)| op.target == self.thing && op.holder == osis_base::Holder::Thing(*holder) && tl.is_applied(&osis_perm::WriteId(*c, i as u32)))
         })
     }
 
-    /// The held grant writes on the actor of the commit at `key` (on `holder`'s grant, or on any)
+    /// The held grant writes on the thing of the commit at `key` (on `holder`'s grant, or on any)
     /// all stand here (`GrantWrite::stands`: apply, or would over some grant before them; only
     /// their author's authority is judged), and there is one.
     fn stands(&self, key: &osis_keys::Key, holder: Option<&Tid>) -> bool {
-        let logs = self.logs.get_or_init(|| self.core.timelines().on(&self.actor).map(|on| crate::rotation::departures::grant_logs(self.core, &on, &self.actor)).unwrap_or_default());
+        let logs = self.logs.get_or_init(|| self.core.timelines().on(&self.thing).map(|on| crate::rotation::departures::grant_logs(self.core, &on, &self.thing)).unwrap_or_default());
         let mut ws = logs.iter().filter(|(m, _)| holder.is_none_or(|h| h == *m)).flat_map(|(_, l)| l.writes.iter()).filter(|w| w.key == *key).peekable();
         ws.peek().is_some() && ws.all(|w| w.stands)
     }
 }
 
 impl osis_keys::Held for NamesHeld<'_> {
-    /// Applied: the commit held with its `roles.0` part on the actor, if it has one (a copy of
+    /// Applied: the commit held with its `roles.0` part on the thing, if it has one (a copy of
     /// some of it, a certificate copy or another unit's parts, may lack the write), and
     /// `resolved`; then judged as its rotator judged it: an applied name only while its write
     /// on its holder's grant stands here (`GrantWrite::stands`: applies, or would over some grant
@@ -475,11 +475,11 @@ impl osis_keys::Held for NamesHeld<'_> {
     /// on a holder it wrote through, an audit).
     fn met(&self, n: &Name) -> bool {
         let applied = self.core.ix.commits.get(&n.key.commit).is_some_and(|m| {
-            m.header.aspect_index(&self.actor, "roles.0").is_none_or(|ai| !m.missing(ai))
+            m.header.aspect_index(&self.thing, "roles.0").is_none_or(|ai| !m.missing(ai))
         });
         applied && self.resolved(&n.key.commit) && if n.void { !self.applies(&n.key.commit, &n.holder) } else { self.stands(&n.key, Some(&n.holder)) }
     }
-    /// The author of held commit `c` holds `r` on the actor now, for keys (`holder`).
+    /// The author of held commit `c` holds `r` on the thing now, for keys (`holder`).
     ///
     /// Invariant: what covers a departure is its rotator's word, and a rotator's word counts
     /// only while it holds the role (spec/crypto.md §4, covers). A rotator lowered below `r`
@@ -495,16 +495,16 @@ impl osis_keys::Held for NamesHeld<'_> {
     /// A held valid keyset of `e` (`Indexes::keysets`, from valid `keys.0` bodies, rotation
     /// commits and compaction snapshots alike) publishes `digest` by an author holding `r` now.
     fn publishes(&self, r: Role, e: &Epoch, digest: &osis_keys::NamesDigest) -> bool {
-        self.core.ix.keysets.get(&(self.actor, r, *e)).is_some_and(|k| k.names.iter().any(|(d, author)| d == digest && self.holder(author, r)))
+        self.core.ix.keysets.get(&(self.thing, r, *e)).is_some_and(|k| k.names.iter().any(|(d, author)| d == digest && self.holder(author, r)))
     }
-    /// The role commit by `own`'s `ts` and author among the held `roles.0` deltas of the actor,
-    /// resolved, its grant writes on the actor each standing here (`NamesHeld::stands`, as for
+    /// The role commit by `own`'s `ts` and author among the held `roles.0` deltas of the thing,
+    /// resolved, its grant writes on the thing each standing here (`NamesHeld::stands`, as for
     /// an applied name): an entry naming its own rotation commit is met only beside that commit's
     /// grant writes, so a snapshot keying the epoch establishes it only once they are held. The mark
     /// is predictable by its author, which forges nothing by it: coverage never reads it.
     fn departed(&self, own: &Own) -> bool {
         let Ok(roles) = osis_base::Ak::new("roles.0") else { return false };
-        let Some(set) = self.core.ix.by_aspect.get(&(self.actor, roles)) else { return false };
+        let Some(set) = self.core.ix.by_aspect.get(&(self.thing, roles)) else { return false };
         let ts = osis_base::Ts::from_u64(own.ts).unwrap_or_default();
         set.range((ts, CommitId([0; 32]))..=(ts, CommitId([0xff; 32]))).any(|(_, c)| {
             self.core.ix.commits.get(c).is_some_and(|m| m.view.signer == own.author && m.view.kind.is_role() && m.header.blind == own.blind) && self.resolved(c) && self.stands(&osis_keys::Key { ts: own.ts, node: own.author, commit: *c }, None)
@@ -588,11 +588,11 @@ impl osis_commit::Secrets for CommitSecrets<'_> {
     }
 }
 
-// ---- local encoding of held epochs (local records `k/` + actor)
+// ---- local encoding of held epochs (local records `k/` + thing)
 
 /// Persisted: what establishment is computed from (rotation commits, snapshot, names) and the
 /// directly set `Fixed` provenance; `Rotated` and `Derived` are never stored (`Core::epochs`).
-pub(crate) fn encode_epochs(a: &ActorEpochs) -> Vec<u8> {
+pub(crate) fn encode_epochs(a: &ThingEpochs) -> Vec<u8> {
     let sources = |s: &std::collections::BTreeSet<Unchecked>| Value::List(s.iter().map(|u| Value::List(vec![Value::Bytes(u.author.as_bytes().to_vec()), Value::Bytes(u.commit.0.to_vec())])).collect());
     let roles = ROLES
         .iter()
@@ -629,9 +629,9 @@ fn encode_listed(c: &CommitId, l: &osis_keys::Listed) -> Value {
     Value::List(vec![Value::Bytes(c.0.to_vec()), Value::List(l.epochs.iter().map(Epoch::to_wire).collect()), Value::List(frozen)])
 }
 
-/// Most actors this node holds through reading-only secrets alone (local policy: pending
-/// commits naming made-up actors cannot grow it without bound).
-pub(crate) const MAX_READING_ACTORS: usize = 64;
+/// Most things this node holds through reading-only secrets alone (local policy: pending
+/// commits naming made-up things cannot grow it without bound).
+pub(crate) const MAX_READING_THINGS: usize = 64;
 
 /// The live entries of history keys holding several in a `secrets.0` state (puts of one key by
 /// different writers): readers try each, so a newer entry does not hide the genuine box.
@@ -690,12 +690,12 @@ pub(crate) fn touched_keys(delta: &osis_crdt::Fragment) -> Option<(Vec<Value>, V
     Some(out)
 }
 
-pub(crate) fn decode_epochs(b: &[u8]) -> Result<ActorEpochs> {
+pub(crate) fn decode_epochs(b: &[u8]) -> Result<ThingEpochs> {
     let bad = || Error::Corrupt("epochs");
     let lim = osis_base::Limits::new(16, b.len());
     let Value::List(roles) = osis_base::decode(b, &lim).map_err(|_| bad())? else { return Err(bad()) };
     let commit = |c: &[u8]| c.try_into().map(CommitId).map_err(|_| bad());
-    let mut a = ActorEpochs::default();
+    let mut a = ThingEpochs::default();
     for (r, items) in ROLES.iter().zip(roles) {
         let Value::List(items) = items else { return Err(bad()) };
         for it in items {
@@ -759,7 +759,7 @@ pub(crate) fn decode_epochs(b: &[u8]) -> Result<ActorEpochs> {
 
 /// The typed `secrets.0` of a state value, if it reads as one. A map field never written (a
 /// rotation that boxed nobody, a grant that carried no history box) reads as empty: the node
-/// otherwise lost every box and history box of the actor.
+/// otherwise lost every box and history box of the thing.
 pub(crate) fn secrets_value(v: &Value) -> Option<Secrets> {
     let mut v = v.clone();
     if let Value::Map(m) = &mut v {
@@ -782,7 +782,7 @@ mod tests {
     // establishment is computed from round-trips.
     #[test]
     fn reading_only_mark_persists() {
-        let mut a = ActorEpochs::default();
+        let mut a = ThingEpochs::default();
         let (e1, e2) = (Epoch::new(1, [1; 32]).unwrap(), Epoch::new(2, [2; 32]).unwrap());
         a.read.set_secret(e1, Secret32::from_bytes([1; 32]));
         a.read.set_established(e1, Provenance::Fixed);
@@ -810,20 +810,20 @@ mod tests {
         let e = &mut lp.peers[0].engine;
         let mut m = crate::Mutation::new();
         let me = e.tid();
-        let actor = e.new_thing(&mut m, me);
-        m.set(actor, &osis_base::Ak::new("x:a.0").unwrap(), &osis_base::Value::Int(1)).unwrap();
+        let thing = e.new_thing(&mut m, me);
+        m.set(thing, &osis_base::Ak::new("x:a.0").unwrap(), &osis_base::Value::Int(1)).unwrap();
         e.commit(m).unwrap().unwrap();
         let (held, unheld) = (Epoch::new(1, [1; 32]).unwrap(), Epoch::new(2, [2; 32]).unwrap());
-        let mut seed = ActorEpochs::default();
+        let mut seed = ThingEpochs::default();
         seed.read.set_secret(held, Secret32::from_bytes([1; 32]));
-        let n = osis_keys::Names { list: [Name::applied(osis_keys::Key { ts: 1, node: actor, commit: osis_base::CommitId([1; 32]) }, actor)].into(), departs: None };
+        let n = osis_keys::Names { list: [Name::applied(osis_keys::Key { ts: 1, node: thing, commit: osis_base::CommitId([1; 32]) }, thing)].into(), departs: None };
         seed.read.set_history(unheld, [n].into(), [held], None);
         lp.peers[0].engine.index_poked = true;
         let core = &mut lp.peers[0].engine.core;
-        core.ix.secrets.insert(actor, seed);
+        core.ix.secrets.insert(thing, seed);
         let mut secrets = Secrets::default();
         secrets.history.insert(osis_keys::aspects::history_key(Role::Read, &unheld), vec![0; 48]);
-        let got = core.ingest_view(&actor, &secrets, SecretsRead::State, &HistoryAlts::new()).0.unwrap();
+        let got = core.ingest_view(&thing, &secrets, SecretsRead::State, &HistoryAlts::new()).0.unwrap();
         let i = got.read.get(&unheld).unwrap();
         assert!(i.names.is_empty() && i.supersedes.is_empty(), "{i:?}");
     }

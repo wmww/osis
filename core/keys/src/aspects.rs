@@ -1,7 +1,7 @@
 //! `keys.0` and `secrets.0` contents and the writes rotations, grants and re-seals make to them
 //! (spec/crypto.md §3, §4; types: osis-schema `core_types`).
 
-use crate::epoch::{ActorEpochs, Listed, SUITE};
+use crate::epoch::{ThingEpochs, Listed, SUITE};
 use crate::names::Names;
 use crate::Error;
 use osis_base::{CommitId, Role};
@@ -114,7 +114,7 @@ impl SecretsWrite {
 
     /// Records the epochs the write names in `epochs` (a received commit's delta): its box and
     /// history keys. What a rotation supersedes is its commit's (`rotated`). Establishes nothing.
-    pub fn observe(&self, epochs: &mut ActorEpochs) -> Result<(), Error> {
+    pub fn observe(&self, epochs: &mut ThingEpochs) -> Result<(), Error> {
         for k in self.history.keys() {
             epochs.role_mut(k.role).observe(from_schema(&k.epoch)?);
         }
@@ -142,8 +142,8 @@ impl SecretsWrite {
     /// The held commit `commit` carrying this write (and `keys.0` write `keys`) is applied and
     /// valid: records its epochs and its rotations (spec/crypto.md §4). An invalid commit's
     /// epochs count for nothing, so it is never recorded. Establishes nothing (the caller's
-    /// view does, `ActorEpochs::establish`). Returns whether a rotation recorded is new.
-    pub fn rotated(&self, epochs: &mut ActorEpochs, commit: CommitId, keys: &KeysWrite) -> Result<bool, Error> {
+    /// view does, `ThingEpochs::establish`). Returns whether a rotation recorded is new.
+    pub fn rotated(&self, epochs: &mut ThingEpochs, commit: CommitId, keys: &KeysWrite) -> Result<bool, Error> {
         self.observe(epochs)?;
         let mut recorded = false;
         for (r, e, sup) in self.rotation_commit(keys)? {
@@ -160,7 +160,7 @@ fn keyed(s: &Secrets) -> Result<Vec<(Role, Epoch)>, Error> {
 
 /// Records every epoch the applied `secrets.0` state names (box and history keys). Establishes
 /// nothing (spec/crypto.md §4: a box or history box names an epoch without establishing it).
-pub fn observe_secrets(s: &Secrets, epochs: &mut ActorEpochs) -> Result<(), Error> {
+pub fn observe_secrets(s: &Secrets, epochs: &mut ThingEpochs) -> Result<(), Error> {
     for (r, e) in keyed(s)? {
         epochs.role_mut(r).observe(e);
     }
@@ -170,7 +170,7 @@ pub fn observe_secrets(s: &Secrets, epochs: &mut ActorEpochs) -> Result<(), Erro
 /// Held valid compaction snapshot `commit` of `secrets.0` (`s`, its pages joined) keys these
 /// epochs (spec/crypto.md §4: a base of establishment). Returns whether anything changed: what
 /// the caller persists.
-pub fn snapshot_keyed(s: &Secrets, commit: CommitId, epochs: &mut ActorEpochs) -> Result<bool, Error> {
+pub fn snapshot_keyed(s: &Secrets, commit: CommitId, epochs: &mut ThingEpochs) -> Result<bool, Error> {
     let mut changed = false;
     for (r, e) in keyed(s)? {
         changed |= epochs.role_mut(r).set_snapshot(e, commit);
@@ -196,7 +196,7 @@ impl Unvouched {
     }
 }
 
-pub fn unvouched(s: &Secrets, epochs: &ActorEpochs) -> Result<Unvouched, Error> {
+pub fn unvouched(s: &Secrets, epochs: &ThingEpochs) -> Result<Unvouched, Error> {
     let mut based: BTreeMap<Role, BTreeMap<Epoch, crate::Provenance>> = BTreeMap::new();
     let mut vouched = |r: Role, e: &ct::Epoch| -> Result<bool, Error> {
         let e = from_schema(e)?;

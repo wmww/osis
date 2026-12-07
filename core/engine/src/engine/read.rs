@@ -226,7 +226,7 @@ impl Engine {
 
     /// The epochs this node holds for `tid` (its own, opened ones with their
     /// establishment, or derived from its mint admin's).
-    pub fn epochs(&self, tid: &Tid) -> Option<Arc<osis_keys::ActorEpochs>> {
+    pub fn epochs(&self, tid: &Tid) -> Option<Arc<osis_keys::ThingEpochs>> {
         self.core.epochs(tid).or_else(|| self.core.ix.secrets.get(tid).map(|x| Arc::new(x.clone())))
     }
 

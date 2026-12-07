@@ -34,9 +34,9 @@ pub(crate) fn map(f: Option<&Fragment>) -> Option<&osis_crdt::Map> {
 
 /// Notes `boxes_to` for a `secrets.0` delta of any validity (the boxes keyed to each holder, for
 /// `flows::reopen_from`; a load notes every held part alike).
-pub(crate) fn note_boxes_to(core: &mut Core, actor: &Tid, delta: &Fragment) {
+pub(crate) fn note_boxes_to(core: &mut Core, thing: &Tid, delta: &Fragment) {
     for (bk, k) in written_boxes(delta) {
-        if core.ix.boxes_to.insert(bk.holder.0, (*actor, k.clone())) {
+        if core.ix.boxes_to.insert(bk.holder.0, (*thing, k.clone())) {
             core.note_boxes(bk.holder.0);
         }
     }
@@ -197,22 +197,22 @@ pub(crate) fn forget_dropped(tx: &mut Tx<'_>, h: &Header, ai: usize, bodies: &[F
     rebuild_keysets(tx, &std::collections::BTreeSet::from([a.tid]))
 }
 
-/// Notes the keysets a valid `keys.0` body of `actor` writes (`KeysBody::recs`, or a dropped part's
+/// Notes the keysets a valid `keys.0` body of `thing` writes (`KeysBody::recs`, or a dropped part's
 /// record): each is a held valid keyset (`keysets`); a role
 /// commit's also record the commit as the epoch's introduction if earliest: a rotation writes
 /// the rotated roles' keysets, nothing else does, so the epoch's introducer
 /// (`Indexes::epoch_intro`) is its rotation commit, or unknown while that `keys.0` part is not held
 /// (synced after a compaction, or missing again after `retention::uncover`).
-pub(crate) fn note_keysets(core: &mut Core, h: &Header, id: &CommitId, actor: &Tid, keysets: &[KeysetRec]) {
+pub(crate) fn note_keysets(core: &mut Core, h: &Header, id: &CommitId, thing: &Tid, keysets: &[KeysetRec]) {
     if keysets.is_empty() {
         return;
     }
     let at = osis_perm::Point { ts: h.ts, node: h.signer, commit: *id };
     for k in keysets {
         if h.kind == Kind::Role {
-            note_intro(core, h, id, actor, k.role, k.epoch);
+            note_intro(core, h, id, thing, k.role, k.epoch);
         }
-        let key = (*actor, k.role, k.epoch);
+        let key = (*thing, k.role, k.epoch);
         let mut held = core.ix.keysets.get(&key).cloned().unwrap_or_default();
         let before = held.clone();
         held.lists.extend(k.lists.iter().copied());
@@ -232,7 +232,7 @@ pub(crate) fn note_keysets(core: &mut Core, h: &Header, id: &CommitId, actor: &T
         held.lowerings.extend(k.lowerings.iter().copied());
         // what it names is kept while it is noted (`Core::judge_gives`)
         for c in k.left_out.iter().flat_map(|x| x.2.iter()).chain(&k.lowerings) {
-            core.name(*actor, *c);
+            core.name(*thing, *c);
         }
         if held != before || !core.ix.keysets.contains_key(&key) {
             core.ix.keysets.insert(key, held);
@@ -241,7 +241,7 @@ pub(crate) fn note_keysets(core: &mut Core, h: &Header, id: &CommitId, actor: &T
     }
 }
 
-/// The KEM key of held keyset `e` of role `r` of actor `m` (spec/crypto.md §3), read from the
+/// The KEM key of held keyset `e` of role `r` of thing `m` (spec/crypto.md §3), read from the
 /// body `HeldKeyset::kem_in` names: its held part, or its record once the body dropped
 /// (`Dropped::keysets`). Read only to seal to `m`.
 pub(crate) fn keyset_kem(tx: &mut Tx<'_>, m: &Tid, r: Role, e: &osis_crypto::Epoch) -> Result<Option<osis_crypto::KemPublicKey>> {
@@ -255,20 +255,20 @@ pub(crate) fn keyset_kem(tx: &mut Tx<'_>, m: &Tid, r: Role, e: &osis_crypto::Epo
     Ok(super::held_part(tx, &id, ai)?.and_then(|d| pick(&KeysBody::of(d.fragment()).recs)))
 }
 
-/// Notes the causes the left-out records of a held valid `keys.0` part of `actor` record (a
+/// Notes the causes the left-out records of a held valid `keys.0` part of `thing` record (a
 /// grant's, spec/crypto.md §4 Left out): kept while it is held (`Core::judge_gives`), as a part
 /// not held names nothing (`rotation::members::write_taken`).
-fn note_out_names(core: &mut Core, actor: &Tid, w: &KeysWrite) {
+fn note_out_names(core: &mut Core, thing: &Tid, w: &KeysWrite) {
     for c in w.out.values().flat_map(|xs| xs.values()).flatten() {
-        core.name(*actor, *c);
+        core.name(*thing, *c);
     }
 }
 
-/// Notes the box records a valid `keys.0` body of `actor` puts (`KeysBody::sealed`): what
+/// Notes the box records a valid `keys.0` body of `thing` puts (`KeysBody::sealed`): what
 /// Foreign reads at the epochs they key.
-pub(crate) fn note_sealed(core: &mut Core, actor: &Tid, recs: &[SealedRec]) {
+pub(crate) fn note_sealed(core: &mut Core, thing: &Tid, recs: &[SealedRec]) {
     for x in recs {
-        let key = (*actor, x.role, x.epoch);
+        let key = (*thing, x.role, x.epoch);
         let mut at = core.ix.sealed.get(&key).cloned().unwrap_or_default();
         let before = at.clone();
         at.keysets.entry(x.holder).or_default().extend(x.keysets.iter().copied());
@@ -279,10 +279,10 @@ pub(crate) fn note_sealed(core: &mut Core, actor: &Tid, recs: &[SealedRec]) {
     }
 }
 
-/// Notes the step entries a valid `keys.0` body of `actor` puts (`KeysBody::steps`).
-pub(crate) fn note_steps(core: &mut Core, actor: &Tid, recs: &[(osis_crypto::Epoch, [u8; 32], osis_crypto::Epoch)]) {
+/// Notes the step entries a valid `keys.0` body of `thing` puts (`KeysBody::steps`).
+pub(crate) fn note_steps(core: &mut Core, thing: &Tid, recs: &[(osis_crypto::Epoch, [u8; 32], osis_crypto::Epoch)]) {
     for (e, k, c) in recs {
-        let key = (*actor, *e);
+        let key = (*thing, *e);
         let mut at = core.ix.steps.get(&key).cloned().unwrap_or_default();
         if at.insert((*k, *c)) {
             core.ix.steps.insert(key, at);
@@ -291,15 +291,15 @@ pub(crate) fn note_steps(core: &mut Core, actor: &Tid, recs: &[(osis_crypto::Epo
     }
 }
 
-/// Notes the boxes to holders a valid `secrets.0` body of `actor` puts: what Stale reads at
+/// Notes the boxes to holders a valid `secrets.0` body of `thing` puts: what Stale reads at
 /// the epochs they key, and `rotation::role_boxed`, kept whatever later bodies write at their keys (a rotation foreign here
 /// removes boxes at epochs it does not supersede here; spec/crypto.md §4 Stale).
-fn note_boxed(core: &mut Core, actor: &Tid, body: &Fragment) {
+fn note_boxed(core: &mut Core, thing: &Tid, body: &Fragment) {
     for (k, b) in secrets_write(body).boxes {
         let Ok(epoch) = osis_keys::aspects::from_schema(&k.epoch) else { continue };
         // a box naming no keyset (the open form) is noted too: any box makes a derived role boxed
         let ks = osis_keys::box_keysets(&b);
-        let key = (*actor, k.role, epoch);
+        let key = (*thing, k.role, epoch);
         let had = core.ix.boxed.get(&key).cloned();
         let mut at = had.clone().unwrap_or_default();
         if !ks.is_empty() {
@@ -312,11 +312,11 @@ fn note_boxed(core: &mut Core, actor: &Tid, body: &Fragment) {
     }
 }
 
-/// Notes the keysets an invalid `keys.0` body of `actor` (commit `id`) writes
+/// Notes the keysets an invalid `keys.0` body of `thing` (commit `id`) writes
 /// (`Indexes::keysets_invalid`).
-fn note_invalid(core: &mut Core, id: &CommitId, actor: &Tid, keysets: &[KeysetRec]) {
+fn note_invalid(core: &mut Core, id: &CommitId, thing: &Tid, keysets: &[KeysetRec]) {
     for k in keysets {
-        let key = (*actor, k.role, k.epoch);
+        let key = (*thing, k.role, k.epoch);
         let mut at = core.ix.keysets_invalid.get(&key).cloned().unwrap_or_default();
         if at.insert(*id) {
             core.ix.keysets_invalid.insert(key, at);
@@ -325,17 +325,17 @@ fn note_invalid(core: &mut Core, id: &CommitId, actor: &Tid, keysets: &[KeysetRe
     }
 }
 
-/// Re-derives `epoch_intro`, `keysets`, `names_on`, `sealed` and `boxed` of `actors` from their valid
+/// Re-derives `epoch_intro`, `keysets`, `names_on`, `sealed` and `boxed` of `things` from their valid
 /// `keys.0` and `secrets.0` parts (after validity flips, drops, and at load once validity is
 /// judged): an invalid write (a removed admin's backdated rotation) never introduces an epoch,
 /// makes one held, or puts a box Stale reads.
-pub(crate) fn rebuild_keysets(tx: &mut Tx<'_>, actors: &std::collections::BTreeSet<Tid>) -> Result<()> {
-    if actors.is_empty() {
+pub(crate) fn rebuild_keysets(tx: &mut Tx<'_>, things: &std::collections::BTreeSet<Tid>) -> Result<()> {
+    if things.is_empty() {
         return Ok(());
     }
     tx.core.touch();
-    tx.core.ix.epoch_intro.retain(|(a, _, _), _| !actors.contains(a));
-    for a in actors {
+    tx.core.ix.epoch_intro.retain(|(a, _, _), _| !things.contains(a));
+    for a in things {
         let held: Vec<(Role, osis_crypto::Epoch)> = tx.core.keysets_noted(a).map(|x| (x.0, x.1)).collect();
         for (r, e) in held {
             tx.core.ix.keysets.remove(&(*a, r, e));
@@ -359,7 +359,7 @@ pub(crate) fn rebuild_keysets(tx: &mut Tx<'_>, actors: &std::collections::BTreeS
         tx.core.unname(a);
     }
     let ak = osis_base::Ak::new("keys.0").map_err(|_| crate::Error::Misuse("ak"))?;
-    for a in actors {
+    for a in things {
         let ids: Vec<CommitId> = tx.core.ix.by_aspect.get(&(*a, ak.clone())).into_iter().flatten().map(|x| x.1).collect();
         for id in ids {
             let Some(m) = tx.core.ix.commits.get(&id).cloned() else { continue };
@@ -486,9 +486,9 @@ pub(crate) fn refresh_keys_state(tx: &mut Tx<'_>, things: &std::collections::BTr
     Ok(())
 }
 
-pub(crate) fn note_intro(core: &mut Core, h: &Header, id: &CommitId, actor: &Tid, r: Role, e: osis_crypto::Epoch) {
+pub(crate) fn note_intro(core: &mut Core, h: &Header, id: &CommitId, thing: &Tid, r: Role, e: osis_crypto::Epoch) {
     let v = (h.ts, *id);
-    core.ix.epoch_intro.upsert((*actor, r, e), || v, |slot| *slot = (*slot).min(v));
+    core.ix.epoch_intro.upsert((*thing, r, e), || v, |slot| *slot = (*slot).min(v));
 }
 
 /// The `secrets.0` write a delta makes: keyed entries put, keyed entries reset removed (a removal
@@ -659,12 +659,12 @@ pub(crate) fn keyset_of_value(v: &Value) -> Option<ct::Keyset> {
     ct::Keyset::from_value(&typed(inner, "keyset")?).ok()
 }
 
-/// Inputs gathered before a commit's deltas join: per actor, its `secrets.0` part and `keys.0`
+/// Inputs gathered before a commit's deltas join: per thing, its `secrets.0` part and `keys.0`
 /// write.
 pub(crate) struct Pending {
     id: CommitId,
     ai: usize,
-    actor: Tid,
+    thing: Tid,
     keys: KeysWrite,
 }
 
@@ -714,7 +714,7 @@ pub(crate) fn before_join(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &su
                 _ => None,
             })
             .unwrap_or_default();
-        out.push(Pending { id: *id, ai: *ai, actor: a.tid, keys });
+        out.push(Pending { id: *id, ai: *ai, thing: a.tid, keys });
     }
     Ok(out)
 }
@@ -743,7 +743,7 @@ pub(crate) fn after_join(tx: &mut Tx<'_>, h: &Header, parts: &[(usize, Decoded)]
         if let Some(Decoded::Delta(d)) = super::held_part(tx, &p.id, p.ai)? {
             w.extend(secrets_write(&d.fragment));
         }
-        edit_rotations(tx, p.actor, |e| {
+        edit_rotations(tx, p.thing, |e| {
             let _ = w.rotated(e, p.id, &p.keys);
         })?;
     }
@@ -781,84 +781,84 @@ pub(crate) fn invalidated(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()
     Ok(())
 }
 
-/// Held commit `c`'s `keys.0` part on `actor` turned valid (`now_valid`) or invalid: the
+/// Held commit `c`'s `keys.0` part on `thing` turned valid (`now_valid`) or invalid: the
 /// rotation it makes with its valid `secrets.0` delta counts or no longer does. Invariant
 /// (security): a rotation counts only with its keyset valid (spec/permissions.md §3 Who
 /// rotates): a `secrets.0` delta of history boxes alone needs only a history add's role, so
 /// without this a reader's rotation would make an epoch current (spec/crypto.md §4 Supersedes)
 /// that its holders hold for reading only.
-pub(crate) fn keyset_validity(tx: &mut Tx<'_>, c: &CommitId, actor: Tid, now_valid: bool) -> Result<()> {
+pub(crate) fn keyset_validity(tx: &mut Tx<'_>, c: &CommitId, thing: Tid, now_valid: bool) -> Result<()> {
     let Some(m) = tx.core.ix.commits.get(c).cloned() else { return Ok(()) };
     let Ok(ak) = osis_base::Ak::new("secrets.0") else { return Ok(()) };
     tx.core.touch();
     if !now_valid {
-        if let Some(e) = tx.core.ix.secrets.get_mut(&actor) {
+        if let Some(e) = tx.core.ix.secrets.get_mut(&thing) {
             e.invalidate(c);
         }
         return Ok(());
     }
-    if let Some(ai) = m.aspect(&actor, &ak).filter(|ai| m.valid_at(*ai)) {
+    if let Some(ai) = m.aspect(&thing, &ak).filter(|ai| m.valid_at(*ai)) {
         revalidated(tx, c, ai)?;
     }
     Ok(())
 }
 
 /// Opens, for reading only, the boxes and history boxes of held role commit `id`'s invalid
-/// `secrets.0` delta on `actor` (spec/crypto.md §4 Reading-only secrets: a box proves itself by what it opens,
+/// `secrets.0` delta on `thing` (spec/crypto.md §4 Reading-only secrets: a box proves itself by what it opens,
 /// a box opens whether or not its commit counts), then what that opens in turn
-/// (`flows::reopen_from`: the history boxes of `actor`'s other invalid commits, the boxes
-/// sealed to `actor`). What it gives is never encrypted under, and goes with the commit
+/// (`flows::reopen_from`: the history boxes of `thing`'s other invalid commits, the boxes
+/// sealed to `thing`). What it gives is never encrypted under, and goes with the commit
 /// (`unindex`) or once an applied valid box carries it.
-pub(crate) fn read_invalid(tx: &mut Tx<'_>, id: &CommitId, author: Tid, actor: Tid, delta: &Fragment) -> Result<()> {
-    if read_invalid_delta(tx, id, author, actor, delta)? {
-        crate::flows::reopen_from(tx, actor)?;
+pub(crate) fn read_invalid(tx: &mut Tx<'_>, id: &CommitId, author: Tid, thing: Tid, delta: &Fragment) -> Result<()> {
+    if read_invalid_delta(tx, id, author, thing, delta)? {
+        crate::flows::reopen_from(tx, thing)?;
     }
     Ok(())
 }
 
 /// `read_invalid` of one delta alone; whether it gave anything.
-fn read_invalid_delta(tx: &mut Tx<'_>, id: &CommitId, author: Tid, actor: Tid, delta: &Fragment) -> Result<bool> {
+fn read_invalid_delta(tx: &mut Tx<'_>, id: &CommitId, author: Tid, thing: Tid, delta: &Fragment) -> Result<bool> {
     let w = secrets_write(delta);
     if w.boxes.is_empty() && w.history.is_empty() {
         return Ok(false);
     }
     let s = ct::Secrets { boxes: w.boxes, history: w.history.into_iter().collect() };
-    Ok(read_for_reading(tx, &actor, &s, osis_keys::Unchecked { author, commit: *id }))
+    Ok(read_for_reading(tx, &thing, &s, osis_keys::Unchecked { author, commit: *id }))
 }
 
-/// The invalid `secrets.0` deltas on `actor` held (`read_invalid`), opened again: an opener of
-/// theirs came to be held, `actor` itself included (`flows::reopen_from`). O(the commits
+/// The invalid `secrets.0` deltas on `thing` held (`read_invalid`), opened again: an opener of
+/// theirs came to be held, `thing` itself included (`flows::reopen_from`). O(the commits
 /// invalid there). Whether anything was learned.
-pub(crate) fn reread_invalid(tx: &mut Tx<'_>, actor: &Tid) -> Result<bool> {
+pub(crate) fn reread_invalid(tx: &mut Tx<'_>, thing: &Tid) -> Result<bool> {
     let ak = osis_base::Ak::new("secrets.0").map_err(|_| crate::Error::Misuse("ak"))?;
-    let ids: Vec<(CommitId, usize, Tid)> = (tx.core.ix.invalid.get(&(*actor, ak.clone())).into_iter().flatten())
+    let ids: Vec<(CommitId, usize, Tid)> = (tx.core.ix.invalid.get(&(*thing, ak.clone())).into_iter().flatten())
         .flat_map(|c| {
             let m = tx.core.ix.commits.get(c).filter(|m| m.header.kind == Kind::Role);
-            m.and_then(|m| m.aspect(actor, &ak).filter(|ai| !m.valid_at(*ai) && m.holds(*ai)).map(|ai| (*c, ai, m.view.signer)))
+            m.and_then(|m| m.aspect(thing, &ak).filter(|ai| !m.valid_at(*ai) && m.holds(*ai)).map(|ai| (*c, ai, m.view.signer)))
         })
         .collect();
     let mut learned = false;
     for (c, ai, author) in ids {
         if let Some(Decoded::Delta(d)) = super::held_part(tx, &c, ai)? {
-            learned |= read_invalid_delta(tx, &c, author, *actor, &d.fragment)?;
+            learned |= read_invalid_delta(tx, &c, author, *thing, &d.fragment)?;
         }
     }
     Ok(learned)
 }
 
-/// Ingests `s` of `actor` for reading only, sourced from `from` (`SecretsRead::Pending`);
+/// Ingests `s` of `thing` for reading only, sourced from `from` (`SecretsRead::Pending`);
 /// whether it gave anything.
-fn read_for_reading(tx: &mut Tx<'_>, actor: &Tid, s: &ct::Secrets, from: osis_keys::Unchecked) -> bool {
+fn read_for_reading(tx: &mut Tx<'_>, thing: &Tid, s: &ct::Secrets, from: osis_keys::Unchecked) -> bool {
     tx.core.touch();
-    let (learned, full) = tx.core.ingest_noting_full(actor, s, crate::engine::secrets::SecretsRead::Pending(from), &osis_keys::HistoryAlts::new());
+    let (learned, full) = tx.core.ingest_noting_full(thing, s, crate::engine::secrets::SecretsRead::Pending(from), &osis_keys::HistoryAlts::new());
     for (r, cap) in full {
-        tx.core.waits.cap_refused(from, *actor, r, cap);
+        tx.core.waits.cap_refused(from, *thing, r, cap);
     }
     if learned {
         tx.core.waits.read_from(from);
         return true;
     }
-    if tx.core.reading_full(actor) {
+    if tx.core.reading_full(thing) {
         tx.core.waits.box_refused(from.commit);
     }
     false
@@ -870,10 +870,10 @@ fn read_for_reading(tx: &mut Tx<'_>, actor: &Tid, s: &ct::Secrets, from: osis_ke
 /// commits, which the snapshot must not list in `Absorbed` (spec/crdt.md §8: else a node holding
 /// the snapshot but not such a body judges it covered and never fetches what was left out).
 /// A state that does not read as `secrets.0` is refused, never carried whole.
-pub(crate) fn vouched_only(core: &Core, actor: &Tid, state: &mut Fragment) -> Result<std::collections::BTreeSet<CommitId>> {
+pub(crate) fn vouched_only(core: &Core, thing: &Tid, state: &mut Fragment) -> Result<std::collections::BTreeSet<CommitId>> {
     const UNREAD: crate::Error = crate::Error::Misuse("secrets.0 state does not read (spec/crypto.md §4)");
     let s = state.read().and_then(|v| crate::engine::secrets::secrets_value(&v)).ok_or(UNREAD)?;
-    let e = core.epochs(actor).unwrap_or_default();
+    let e = core.epochs(thing).unwrap_or_default();
     let out = osis_keys::unvouched(&s, &e).map_err(|_| UNREAD)?;
     let mut dots = state.leave_out(0, &out.boxes.iter().map(|k| k.to_value()).collect::<Vec<_>>());
     dots.extend(state.leave_out(1, &out.history.iter().map(|k| k.to_value()).collect::<Vec<_>>()));
@@ -919,33 +919,33 @@ pub(crate) fn revalidated(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()
     })
 }
 
-/// `edit_epochs` with a rotation's keyset: one bringing a frozen keyset reads `actor`'s
+/// `edit_epochs` with a rotation's keyset: one bringing a frozen keyset reads `thing`'s
 /// `secrets.0` again, since the record keeps what a derived epoch's history box opens only where
 /// a rotation of it is held (`Core::ingest_keyed`), and what it opens in turn.
-fn edit_rotations(tx: &mut Tx<'_>, actor: Tid, f: impl FnOnce(&mut osis_keys::ActorEpochs)) -> Result<()> {
+fn edit_rotations(tx: &mut Tx<'_>, thing: Tid, f: impl FnOnce(&mut osis_keys::ThingEpochs)) -> Result<()> {
     let frozen = |tx: &Tx<'_>| -> usize {
-        tx.core.ix.secrets.get(&actor).map_or(0, |e| ROLES.iter().map(|r| e.role(*r).epochs().map(|(_, i)| i.rotations.values().filter(|l| l.frozen.is_some()).count()).sum::<usize>()).sum())
+        tx.core.ix.secrets.get(&thing).map_or(0, |e| ROLES.iter().map(|r| e.role(*r).epochs().map(|(_, i)| i.rotations.values().filter(|l| l.frozen.is_some()).count()).sum::<usize>()).sum())
     };
     let before = frozen(tx);
-    edit_epochs(tx, actor, f);
-    if frozen(tx) > before && crate::apply::ingest_secrets_keys(tx, &actor, &[], &[])? {
-        crate::flows::reopen_from(tx, actor)?;
+    edit_epochs(tx, thing, f);
+    if frozen(tx) > before && crate::apply::ingest_secrets_keys(tx, &thing, &[], &[])? {
+        crate::flows::reopen_from(tx, thing)?;
     }
     Ok(())
 }
 
-/// Edits `actor`'s epochs. An edit that learns nothing leaves no entry: the
+/// Edits `thing`'s epochs. An edit that learns nothing leaves no entry: the
 /// index holds what is on disk.
-pub(crate) fn edit_epochs(tx: &mut Tx<'_>, actor: Tid, f: impl FnOnce(&mut osis_keys::ActorEpochs)) {
-    let before = tx.core.ix.secrets.get(&actor).cloned().unwrap_or_default();
+pub(crate) fn edit_epochs(tx: &mut Tx<'_>, thing: Tid, f: impl FnOnce(&mut osis_keys::ThingEpochs)) {
+    let before = tx.core.ix.secrets.get(&thing).cloned().unwrap_or_default();
     let mut e = before.clone();
     f(&mut e);
     if e != before {
-        tx.core.ix.secrets.insert(actor, e);
+        tx.core.ix.secrets.insert(thing, e);
     }
 }
 
-/// (pending commit, actor) whose boxes the lost-access forgetting kept (`rotation::boxes_kept`):
+/// (pending commit, thing) whose boxes the lost-access forgetting kept (`rotation::boxes_kept`):
 /// never read as candidates (they would keep the lost secrets for good), only applied.
 pub(crate) const SEALED: &[u8] = b"b/";
 
@@ -953,7 +953,7 @@ pub(crate) fn sealed_key(c: &CommitId, a: &Tid) -> Vec<u8> {
     [SEALED, &c.0[..], a.as_bytes()].concat()
 }
 
-/// Opens, read-only, the boxes of a pending role commit addressed to this node or an actor
+/// Opens, read-only, the boxes of a pending role commit addressed to this node or a thing
 /// it holds (spec/crypto.md §4: such secrets are "kept for
 /// reading"): the epochs are recorded unestablished, so a grantee whose grant waits for the
 /// target's `created.0` and chain can open the target's unit and download them. Parts are
@@ -997,7 +997,7 @@ pub(crate) fn note_pending_openers(core: &mut Core, id: &CommitId, mut openers: 
 
 /// The pending commits whose boxes `opener`'s secrets may open (`Indexes::pend_opened`), their
 /// boxes read again for reading (`read_for_reading`), after `opener` learned secrets
-/// (`flows::reopen_from`). O(those commits' `secrets.0` parts). The actors that learned.
+/// (`flows::reopen_from`). O(those commits' `secrets.0` parts). The things that learned.
 pub(crate) fn reread_pending(tx: &mut Tx<'_>, opener: &Tid) -> Result<Vec<Tid>> {
     let ids: Vec<CommitId> = tx.core.ix.pend_opened.get(opener).into_iter().flatten().copied().collect();
     let mut learned = Vec::new();
@@ -1035,7 +1035,7 @@ fn read_boxes_of(tx: &mut Tx<'_>, ids: Vec<CommitId>) -> Result<()> {
     Ok(())
 }
 
-/// What `read_pending_boxes` reads of pending commit `id`: per actor, its `secrets.0` write.
+/// What `read_pending_boxes` reads of pending commit `id`: per thing, its `secrets.0` write.
 pub(crate) fn pending_boxes(tx: &mut Tx<'_>, blob: &osis_commit::CommitBlob, id: &CommitId) -> Result<Vec<(Tid, ct::Secrets, osis_keys::Unchecked)>> {
     let mut per: std::collections::BTreeMap<Tid, ct::Secrets> = std::collections::BTreeMap::new();
     for (a, w) in pending_secrets_writes(blob, id) {
@@ -1054,8 +1054,8 @@ pub(crate) fn pending_boxes(tx: &mut Tx<'_>, blob: &osis_commit::CommitBlob, id:
 }
 
 /// Drops the reading-only secrets commit `id` gave: it applied (its boxes are checked now), was
-/// dropped or forgotten (spec/crypto.md §4). Those of an actor its held `secrets.0` part on is
-/// invalid stay (`read_invalid`). An actor they were the only secrets of is left to the
+/// dropped or forgotten (spec/crypto.md §4). Those of a thing its held `secrets.0` part on is
+/// invalid stay (`read_invalid`). A thing they were the only secrets of is left to the
 /// lost-access trigger, which drops them with what they read.
 pub(crate) fn forget_unchecked(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
     let prefix = [SEALED, &id.0[..]].concat();
@@ -1063,16 +1063,16 @@ pub(crate) fn forget_unchecked(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
     for k in sealed {
         tx.txn.remove_local(&k, Shred::No)?;
     }
-    let actors: Vec<Tid> = tx.core.ix.secrets.iter().filter(|(_, e)| ROLES.iter().any(|r| e.role(*r).epochs().any(|(_, i)| i.sources().any(|u| u.commit == *id)))).map(|(t, _)| *t).collect();
+    let things: Vec<Tid> = tx.core.ix.secrets.iter().filter(|(_, e)| ROLES.iter().any(|r| e.role(*r).epochs().any(|(_, i)| i.sources().any(|u| u.commit == *id)))).map(|(t, _)| *t).collect();
     let invalid_on = |core: &crate::engine::Core, a: &Tid| {
         core.ix.commits.get(id).is_some_and(|m| m.header.kind == Kind::Role && m.header.aspect_index(a, "secrets.0").is_some_and(|ai| !m.valid_at(ai) && m.holds(ai)))
     };
-    let (kept, actors): (Vec<Tid>, Vec<Tid>) = actors.into_iter().partition(|a| invalid_on(tx.core, a));
+    let (kept, things): (Vec<Tid>, Vec<Tid>) = things.into_iter().partition(|a| invalid_on(tx.core, a));
     let mut lost = Vec::new();
-    for a in actors {
+    for a in things {
         let Some(mut e) = tx.core.ix.secrets.get(&a).cloned() else { continue };
         e.drop_reading_from(id);
-        // an actor left with no secret is the lost-access trigger's: it forgets what they read
+        // a thing left with no secret is the lost-access trigger's: it forgets what they read
         if !e.holds_any() {
             lost.push(a);
             continue;
@@ -1087,7 +1087,7 @@ pub(crate) fn forget_unchecked(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
     Ok(())
 }
 
-/// The `secrets.0` writes of a held, not applied role commit, per actor, decoded
+/// The `secrets.0` writes of a held, not applied role commit, per thing, decoded
 /// unverified (what `read_pending_boxes` reads; the lost-access trigger's pending grants).
 pub(crate) fn pending_secrets_writes(blob: &osis_commit::CommitBlob, id: &CommitId) -> Vec<(Tid, SecretsWrite)> {
     pending_deltas(blob, id, |a| a.ak.as_str() == "secrets.0").into_iter().map(|(t, d)| (t, secrets_write(&d))).collect()
@@ -1145,23 +1145,23 @@ mod tests {
         }
     }
 
-    use crate::engine::secrets::MAX_READING_ACTORS;
+    use crate::engine::secrets::MAX_READING_THINGS;
     use crate::local_peer::LocalPeer;
     use crate::Mutation;
     use osis_base::{CommitId, Role, Tid, Value, Time};
     use osis_crypto::{Epoch, Secret32};
-    use osis_keys::{ActorEpochs, Unchecked};
+    use osis_keys::{ThingEpochs, Unchecked};
     use osis_schema::Codec;
     use osis_schema::core_types as ct;
 
-    fn reading_only(n: u8, commit: CommitId) -> ActorEpochs {
-        let mut a = ActorEpochs::default();
+    fn reading_only(n: u8, commit: CommitId) -> ThingEpochs {
+        let mut a = ThingEpochs::default();
         a.read.set_reading_secret(Epoch::new(1, [n; 32]).unwrap(), Secret32::from_bytes([n; 32]), Unchecked { author: Tid::from_bytes([n; 15]), commit });
         a
     }
 
     // spec/crypto.md §4: boxes of pending commits are read, but the node holds a bounded number
-    // of actors through reading-only secrets alone; past it a pending grant's boxes are not read.
+    // of things through reading-only secrets alone; past it a pending grant's boxes are not read.
     // A genuine grant past the cap reads its boxes once an applied one frees a place, or it waits
     // for good on the unit those secrets open.
     #[test]
@@ -1188,7 +1188,7 @@ fn refused_boxes_read_when_a_grant_applies() {
         let (p1, p2) = (grant(&t1), grant(&t2));
         let g1 = p1.last().unwrap().id;
         lp.peers[1].engine.index_poked = true;
-        for n in 0..MAX_READING_ACTORS - 1 {
+        for n in 0..MAX_READING_THINGS - 1 {
             let n = u8::try_from(n).unwrap();
             lp.peers[1].engine.core.ix.secrets.insert(Tid::from_bytes([n; 15]), reading_only(n, CommitId([n; 32])));
         }
@@ -1273,7 +1273,7 @@ fn refused_boxes_read_when_a_grant_applies() {
         let mut sent = Vec::new();
         for x in authors {
             for i in 0..per {
-                let mut held = ActorEpochs::default();
+                let mut held = ThingEpochs::default();
                 held.sync.set_established(Epoch::new(1, [0; 32]).unwrap(), osis_keys::Provenance::Fixed);
                 held.read.set_established(Epoch::new(1, [0; 32]).unwrap(), osis_keys::Provenance::Fixed);
                 let rcpt = osis_keys::Recipient { holder: b, role: Role::Read, keys: keys.clone(), floor: 0 };
@@ -1316,7 +1316,7 @@ fn refused_boxes_read_when_a_grant_applies() {
         let b = lp.peers[1].engine.tid();
         let keys = osis_keys::HolderKeys::from_keys(&lp.peers[1].engine.get_typed(&b, &ct::KEYS).unwrap().unwrap()).unwrap();
         let rec = lp.peers[0].engine.get_typed(&t, &ct::CREATED).unwrap().unwrap();
-        let mut held = ActorEpochs::default();
+        let mut held = ThingEpochs::default();
         held.read.set_established(Epoch::new(1, [0; 32]).unwrap(), osis_keys::Provenance::Fixed);
         let rcpt = osis_keys::Recipient { holder: b, role: Role::Read, keys, floor: 0 };
         let rot = osis_keys::rotate(&t, &[Role::Read].into(), &held, &ct::Secrets::default(), &[rcpt], &osis_keys::Names::default(), &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
@@ -1654,7 +1654,7 @@ fn refused_boxes_read_when_a_grant_applies() {
     }
 
     // spec/crypto.md §4, spec/permissions.md §3: a pending commit that applies or is dropped
-    // takes its reading-only candidates; an actor they were the only secrets of is handed to
+    // takes its reading-only candidates; a thing they were the only secrets of is handed to
     // the lost-access trigger, which forgets it.
     #[test]
     fn applied_commit_hands_reading_only_actor_to_lost_trigger() {
@@ -1881,7 +1881,7 @@ fn refused_boxes_read_when_a_grant_applies() {
         send(&mut lp, 2, 0, &leave);
         lp.peers[0].engine.ensure_rotated(&g).unwrap();
         let e1 = lp.peers[0].engine.core.epochs(&g).unwrap().read.newest().unwrap();
-        let d1 = osis_keys::ActorEpochs::derived(&lp.peers[0].engine.core.epochs(&g).unwrap(), &t).read.newest().unwrap();
+        let d1 = osis_keys::ThingEpochs::derived(&lp.peers[0].engine.core.epochs(&g).unwrap(), &t).read.newest().unwrap();
         let rest: Vec<CommitId> = lp.peers[0].engine.commit_ids().into_iter().filter(|x| !leave.contains(x)).collect();
         send(&mut lp, 0, 1, &rest);
         let at_b = |lp: &LocalPeer| (lp.peers[1].engine.core.epochs(&g).unwrap(), lp.peers[1].engine.core.epochs(&t).unwrap());

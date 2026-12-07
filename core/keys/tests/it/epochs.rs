@@ -4,7 +4,7 @@ use crate::common::*;
 use osis_base::Role;
 use osis_crypto::{Epoch, thing_role_secret};
 use osis_keys::aspects::{box_key, history_key};
-use osis_keys::{ActorEpochs, HolderKeys, Opener, Recipient, ROLES, ingest, rotate};
+use osis_keys::{ThingEpochs, HolderKeys, Opener, Recipient, ROLES, ingest, rotate};
 use osis_schema::core_types::{Keys, SecretBox, Secrets};
 
 struct World {
@@ -12,9 +12,9 @@ struct World {
     p: osis_base::Tid,
     m: osis_base::Tid,
     l: osis_base::Tid,
-    pe: ActorEpochs,
-    me: ActorEpochs,
-    le: ActorEpochs,
+    pe: ThingEpochs,
+    me: ThingEpochs,
+    le: ThingEpochs,
 }
 
 impl World {
@@ -38,7 +38,7 @@ impl World {
 fn own_secrets_switch() {
     let rg = &mut rng(0);
     let w = World::new();
-    let derived = ActorEpochs::derived(&w.pe, &w.a);
+    let derived = ThingEpochs::derived(&w.pe, &w.a);
     let rot = rotate(&w.a, &roles(&ROLES), &derived, &Secrets::default(), &w.holders(), &osis_keys::Names::default(), &mut *rg).unwrap();
     let mut s = Secrets::default();
     rot.secrets.apply(&mut s);
@@ -75,13 +75,13 @@ fn own_secrets_switch() {
 
     // Each opens what it holds; history yields the derived secrets.
     let mut me = w.me.clone();
-    let mut ma = ActorEpochs::default();
+    let mut ma = ThingEpochs::default();
     // M opens with its own role secrets: an Opener over M's epochs.
     let errs = ingest(&w.a, &s, &Opener { holder: w.m, epochs: &me }, &mut ma, None).unwrap();
     assert!(errs.is_empty(), "{errs:?}");
     // Opening establishes nothing; applying the rotation commit does (spec/crypto.md §4).
     assert!(ma.read.current().is_empty());
-    let applied = |v: &mut ActorEpochs| assert!(rot.secrets.applied(v, osis_base::CommitId([1; 32]), &rot.keys).unwrap());
+    let applied = |v: &mut ThingEpochs| assert!(rot.secrets.applied(v, osis_base::CommitId([1; 32]), &rot.keys).unwrap());
     applied(&mut ma);
     // the history box hands M the derived secret at the epoch it names (unestablished here: M
     // holds no secret of the mint admin)
@@ -90,18 +90,18 @@ fn own_secrets_switch() {
     assert_eq!(ma.read.newest_held().unwrap().0, e(Role::Read));
     assert!(ma.write.held().next().is_none());
     me.read = Default::default();
-    let mut none = ActorEpochs::default();
+    let mut none = ThingEpochs::default();
     ingest(&w.a, &s, &Opener { holder: w.m, epochs: &me }, &mut none, None).unwrap();
     assert!(none.read.held().next().is_none());
 
-    let mut la = ActorEpochs::default();
+    let mut la = ThingEpochs::default();
     ingest(&w.a, &s, &Opener { holder: w.l, epochs: &w.le }, &mut la, None).unwrap();
     applied(&mut la);
     assert_eq!(la.read.newest_held().unwrap().0, e(Role::Read));
     assert_eq!(la.write.newest_held().unwrap().0, e(Role::Write));
     assert!(la.admin.held().next().is_none());
 
-    let mut pa = ActorEpochs::default();
+    let mut pa = ThingEpochs::default();
     ingest(&w.a, &s, &Opener { holder: w.p, epochs: &w.pe }, &mut pa, None).unwrap();
     applied(&mut pa);
     for r in ROLES {
@@ -117,7 +117,7 @@ fn own_secrets_switch() {
 fn fork_merge() {
     let rg = &mut rng(0);
     let w = World::new();
-    let derived = ActorEpochs::derived(&w.pe, &w.a);
+    let derived = ThingEpochs::derived(&w.pe, &w.a);
     let r1 = rotate(&w.a, &roles(&ROLES), &derived, &Secrets::default(), &w.holders(), &osis_keys::Names::default(), &mut *rg).unwrap();
     let mut base = Secrets::default();
     r1.secrets.apply(&mut base);
@@ -149,7 +149,7 @@ fn fork_merge() {
     assert!(s1.boxes.contains_key(&box_key(w.l, Role::Write, &ew)));
 
     // A holder's view after both deltas: both current, newest by lowest nonce; both secrets held.
-    let mut ma = ActorEpochs::default();
+    let mut ma = ThingEpochs::default();
     let mut k1 = Keys::default();
     r1.secrets.applied(&mut ma, osis_base::CommitId([1; 32]), &r1.keys).unwrap();
     r1.keys.apply(&mut k1);
@@ -177,7 +177,7 @@ fn fork_merge() {
     z.secrets.apply(&mut s3);
     assert!(!s3.boxes.keys().any(|k| k.role == Role::Read && (k.epoch == osis_keys::aspects::to_schema(&ex) || k.epoch == osis_keys::aspects::to_schema(&ey))));
     // A holder that only gets the newest box reaches every earlier read secret by history.
-    let mut fresh = ActorEpochs::default();
+    let mut fresh = ThingEpochs::default();
     ingest(&w.a, &s3, &Opener { holder: w.m, epochs: &w.me }, &mut fresh, None).unwrap();
     // Holding s3 as a compaction snapshot establishes what it keys; history supersedes the rest.
     assert!(osis_keys::snapshot_keyed(&s3, osis_base::CommitId([3; 32]), &mut fresh).unwrap());

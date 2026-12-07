@@ -1788,7 +1788,7 @@ fn planted_epoch_blocks_no_removal() {
     // an openable box to pa at the top, and unopenable ones (keyed to bob) at huge epochs
     let top_secret = osis_crypto::Secret32::from_bytes([0xee; 32]);
     let top = osis_crypto::Epoch::derive(&d, Role::Read, i64::MAX as u64, &top_secret).unwrap();
-    let mut v = osis_keys::ActorEpochs::default();
+    let mut v = osis_keys::ThingEpochs::default();
     v.read.set_secret(top, top_secret);
     v.read.set_established(top, osis_keys::Provenance::Fixed);
     let rc = osis_keys::Recipient { holder: pa, role: Role::Admin, keys: osis_keys::HolderKeys::from_keys(&lp.peers[0].engine.get_typed(&pa, &ct::KEYS).unwrap().unwrap()).unwrap(), floor: 0 };

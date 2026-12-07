@@ -74,7 +74,7 @@ instances=(
   "depth0 rotation Depth0MC D0_destroyed.cfg pass"      # nobody below a destroyed holder reads what is written after (spec/crypto.md §4 Closed)
   "depth0 rotation Depth0MC D0_destroyed_rec.cfg pass"  # ... two destroyed, one below the other
   "depth0 rotation Depth0MC D0_destroyed_live.cfg pass" # a destroyed holder: one rotation without it, no lockout (spec/crypto.md §4 Closed)
-  "depth0 rotation Depth0MC D0_destroyed_off.cfg fail:NoLeakDestroyed" # negative control: a destroyed actor boxed as any other keeps reading through it
+  "depth0 rotation Depth0MC D0_destroyed_off.cfg fail:NoLeakDestroyed" # negative control: a destroyed holder boxed as any other keeps reading through it
   "lockout rotation Lockout L_rogue.cfg pass"    # notes/keys.md (Lockouts)
   "lockout rotation Lockout L_none.cfg fail"     # negative control: no re-key
   "cut rotation Cut X_names.cfg pass"            # history cuts (notes/history-less-grant.md)

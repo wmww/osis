@@ -33,8 +33,8 @@ fn rotate_skipping(lp: &mut LocalPeer, i: usize, g: Tid, rot: &BTreeSet<Role>, s
     rotate_as(lp, i, g, rot, &skip.iter().map(|t| (*t, None)).collect::<Vec<_>>()).unwrap();
 }
 
-/// The newest epochs of `gs` (actors with the peer writing under each) that `d` opens from its
-/// old secrets `start` beyond what boxes to `d` itself give it (through every actor of `gs`),
+/// The newest epochs of `gs` (things with the peer writing under each) that `d` opens from its
+/// old secrets `start` beyond what boxes to `d` itself give it (through every thing of `gs`),
 /// once each writer rotated what is due before encrypting (`ensure_rotated`), synced, until none
 /// is: the leak oracle of writers holding every knowing keyset (before that, a writer that has
 /// not received a holder's knowing rotation seals at the keyset it holds, which `d` may
@@ -50,11 +50,11 @@ fn leaks_after_cascade(lp: &mut LocalPeer, gs: &[(Tid, usize)], d: Tid, start: &
             break;
         }
     }
-    let actors: Vec<Tid> = gs.iter().map(|g| g.0).collect();
+    let things: Vec<Tid> = gs.iter().map(|g| g.0).collect();
     let mut out = Vec::new();
     for &(t, i) in gs {
-        let legit = openable(lp, i, &actors, d, BTreeSet::new());
-        let all = openable(lp, i, &actors, d, start.clone());
+        let legit = openable(lp, i, &things, d, BTreeSet::new());
+        let all = openable(lp, i, &things, d, start.clone());
         let blocked = blocked_at(lp, i, t);
         let Some(e) = lp.peers[i].engine.epochs(&t) else { continue };
         for r in osis_keys::ROLES {
@@ -74,7 +74,7 @@ fn removal(lp: &mut LocalPeer, i: usize, t: Tid, d: Tid) -> Vec<osis_base::Commi
     lp.peers[i].engine.lower(&t, &Lowering { holder: d, new: None, retain: None }).unwrap().commits
 }
 
-// spec/crypto.md §4 (holders: stale), spec/permissions.md §3 (required rotation; required through a's keyset): a node removed 12 actors below G0 (G11 in G10 ... in G0). No departure is G0's,
+// spec/crypto.md §4 (holders: stale), spec/permissions.md §3 (required rotation; required through a's keyset): a node removed 12 things below G0 (G11 in G10 ... in G0). No departure is G0's,
 // but each level's box to the one below is stale once that one rotates, so the cascade rotates
 // every level, bottom-up, and the removed node holds none of it.
 #[test]
@@ -87,7 +87,7 @@ fn removal_twelve_deep_rotates_every_level() {
     }
     lp.grant_through(0, gs[11], d, &grant(Role::Write));
     lp.sync(0, 1).unwrap();
-    assert!(newest_read(&lp, 1, gs[0]).is_some(), "d reads G0 through 11 actors");
+    assert!(newest_read(&lp, 1, gs[0]).is_some(), "d reads G0 through 11 things");
     let before: Vec<_> = gs.iter().map(|g| newest_read(&lp, 0, *g)).collect();
     removal(&mut lp, 0, gs[11], d);
     assert!(lp.peers[0].engine.departures(&gs[0]).unwrap().is_empty(), "nothing departed from G0");
@@ -107,7 +107,7 @@ fn removal_twelve_deep_rotates_every_level() {
 
 // spec/crypto.md §4, spec/permissions.md §3: a diamond (A over X and Y, both over Z): a removal
 // from Z rotates X, Y and A once each, by staleness. A lattice 4 wide and 10 deep (4^9 chains
-// from the top to the bottom actor) rotates each actor above the bottom once.
+// from the top to the bottom thing) rotates each thing above the bottom once.
 #[test]
 fn diamond_and_lattice_rotate_once() {
     let mut lp = synced(2);
@@ -137,10 +137,10 @@ fn diamond_and_lattice_rotate_once() {
     removal(&mut lp, 0, layer[0], d);
     let (done, still) = lp.peers[0].engine.ensure_rotated(&top).unwrap();
     assert!(still.is_empty(), "{still:?}");
-    assert_eq!(done.commits.len(), 8 * 4 + 1, "every actor above the bottom one once");
+    assert_eq!(done.commits.len(), 8 * 4 + 1, "every thing above the bottom one once");
 }
 
-/// A cycle of `len` actors of peer 0's, `cyc[i + 1]` granted on `cyc[i]` in order, so the
+/// A cycle of `len` things of peer 0's, `cyc[i + 1]` granted on `cyc[i]` in order, so the
 /// last grant (`cyc[0]` on `cyc[len - 1]`) closes the cycle and is keyless; D and N readers of
 /// `cyc[len - 1]`, which reads the whole cycle.
 fn cycle(lp: &mut LocalPeer, len: usize) -> Vec<Tid> {
@@ -158,7 +158,7 @@ fn cycle(lp: &mut LocalPeer, len: usize) -> Vec<Tid> {
 
 // spec/crypto.md §4 (key access: no key cycles), spec/permissions.md §3 (role cycles): X0 <-
 // X1 (<- X2) <- X0, the grant closing the cycle last: keyless, so its holder is boxed nothing
-// and no key cycle forms. D, a reader of the last actor, reads the whole cycle; its removal
+// and no key cycle forms. D, a reader of the last thing, reads the whole cycle; its removal
 // leaves no epoch a writer encrypts under (after the rotations due) that D opens; the cycle
 // settles with every holder with key access boxed, and N, still a reader, reads it all.
 #[test]
@@ -316,7 +316,7 @@ fn cycle_with_disjoint_admins_converges() {
 }
 
 // spec/crypto.md §4, spec/permissions.md §3 (role cycles), model `D0_nc2`: X (peer 0's) and Y (peer 2's)
-// readers of each other, Y first; D leaves X and E leaves Y concurrently, each by its actor's
+// readers of each other, Y first; D leaves X and E leaves Y concurrently, each by its thing's
 // admin, neither knowing the other. Once each holds both, the cycle settles: no lockout (every
 // holder with key access boxed, N of X and M of Y read what they hold roles on) and neither D
 // nor E opens a newest epoch.
@@ -694,7 +694,7 @@ fn forged_keyset_invalid_where_removal_arrived() {
     rotate_leaving_out(&mut lp, 0, a, &read, &[]);
     assert_eq!(sealed_at(&mut lp, 0, a, m), Some(x_d), "R seals M at the forgery");
     let e = newest_read(&lp, 0, a).unwrap();
-    let mut d_m = osis_keys::ActorEpochs::default();
+    let mut d_m = osis_keys::ThingEpochs::default();
     d_m.read.set_secret(x_d, s_d);
     d_m.read.set_established(x_d, osis_keys::Provenance::Derived);
     assert!(super::tests::opens_through(&mut lp, 0, a, m, &d_m).read.reading_secret(&e).is_some(), "R, lacking the removal, seals at D's forged keyset: D opens R's epoch");
@@ -1841,7 +1841,7 @@ fn boxes_at(lp: &mut LocalPeer, i: usize, a: Tid, h: Tid, e: Epoch) -> bool {
 }
 
 // spec/crypto.md §4 (Box records: a rotation's alone), spec/permissions.md §4 (Current key
-// commits: every held commit whose `keys.0` or `actor.0` body has a live write): grants on A write nothing in
+// commits: every held commit whose `keys.0` or `thing.0` body has a live write): grants on A write nothing in
 // A's `keys.0`, so A's current key commits are the same after 2 and after 20 holders granted.
 #[test]
 fn grants_leave_the_current_keys_as_they_were() {
@@ -1864,12 +1864,12 @@ fn grants_leave_the_current_keys_as_they_were() {
 }
 
 /// What osis-sync's driver runs at peer `i` with nothing written: the role commits owed on each
-/// held actor (`Life`, when `role_duty_due`), the lost-access drop (when `role_duties_due`), then
+/// held thing (`Life`, when `role_duty_due`), the lost-access drop (when `role_duties_due`), then
 /// a complete pass of each unit it wants one of, its end deciding (`pass_end`, as status calls
 /// it).
 pub(super) fn driver_duties(lp: &mut LocalPeer, i: usize) {
     let e = &mut lp.peers[i].engine;
-    for a in e.held_actors() {
+    for a in e.held_things() {
         if e.role_duty_due(&a).unwrap() {
             e.ensure_rotated(&a).unwrap();
         }
@@ -1887,13 +1887,13 @@ pub(super) fn driver_duties(lp: &mut LocalPeer, i: usize) {
     }
 }
 
-// spec/crypto.md §4 (Encrypting under: a stale box blocks, a node that may rotate the actor
+// spec/crypto.md §4 (Encrypting under: a stale box blocks, a node that may rotate the thing
 // rotates before encrypting), spec/permissions.md §3 (Required rotation): as
 // `writer_rotates_past_a_stale_box_below_before_writing`, but with only what
 // osis-sync's driver runs (the role duties and pass ends), not `ensure_rotated` by hand. M's
 // rotation is a role commit on M alone, so nothing lists G (nor A) for the duties, and no pass
 // of G's units is wanted (no role commit on G arrived): the derived duty (`role_duty_due`, per
-// held actor) is what rotates A and G, else every write under them waits for good.
+// held thing) is what rotates A and G, else every write under them waits for good.
 #[test]
 fn the_driver_rotates_past_a_stale_box_below() {
     let (mut lp, m, a, g) = co_writer_world();

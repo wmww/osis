@@ -261,7 +261,7 @@ fn a_crash_between_drop_and_clear_is_done_again() {
     let c = lp.peers[0].engine.lower(&t, &Lowering { holder: a, new: None, retain: None }).unwrap().commits[0];
     spread(&mut lp);
     let e = &mut lp.peers[1].engine;
-    let lost: Vec<Tid> = e.lost_leaving().unwrap().actors.into_keys().collect();
+    let lost: Vec<Tid> = e.lost_leaving().unwrap().things.into_keys().collect();
     assert!(lost.contains(&t), "t lost behind the removal");
     e.forget_lost(osis_engine::rotation::LostScope::Only(&lost)).unwrap();
     lp.peers[1].restart(1).unwrap();
@@ -668,7 +668,7 @@ fn a_destroyed_thing_owes_no_role_commit() {
     assert!(!e.knows(&t), "t destroyed");
     lp.advance(1_000);
     let e = &mut lp.peers[0].engine;
-    assert!(e.held_actors().contains(&t), "its secrets held");
+    assert!(e.held_things().contains(&t), "its secrets held");
     assert!(!e.role_duty_due(&t).unwrap(), "nothing owed on t");
     lp.advance(osis_base::format::ROLE_KEEP_MS + 1_000);
     lp.peers[0].tick().unwrap();

@@ -4,7 +4,7 @@ use crate::common::*;
 use osis_base::Role;
 use osis_crypto::{BoxItem, BoxSlot, Secret32, seal_box};
 use osis_keys::aspects::{box_key, history_key, to_schema};
-use osis_keys::{ActorEpochs, Error, Holder, HolderKeys, Opener, Recipient, ROLES, box_holder, ingest, open_boxes, reseal_missing, reseal_needed, roles_up_to, rotate};
+use osis_keys::{ThingEpochs, Error, Holder, HolderKeys, Opener, Recipient, ROLES, box_holder, ingest, open_boxes, reseal_missing, reseal_needed, roles_up_to, rotate};
 use osis_schema::core_types::{Sealed, SealedBox, SecretBox, Secrets};
 use std::collections::BTreeSet;
 
@@ -15,7 +15,7 @@ fn from(n: u8) -> osis_keys::Unchecked {
 
 struct Forked {
     a: osis_base::Tid,
-    view: ActorEpochs,
+    view: ThingEpochs,
     s: Secrets,
     forks: [osis_crypto::Epoch; 2],
     rng: osis_crypto::SeededRng,
@@ -27,7 +27,7 @@ fn forked() -> Forked {
     let mut g = rng(0);
     let pe = fixed_epochs(0x20);
     let admin = admin_rcpt(p, &pe);
-    let mut view = ActorEpochs::derived(&pe, &a);
+    let mut view = ThingEpochs::derived(&pe, &a);
     let mut s = Secrets::default();
     let r1 = rotate(&a, &roles_up_to(Role::Admin), &view, &s, std::slice::from_ref(&admin), &osis_keys::Names::default(), &mut g).unwrap();
     r1.secrets.apply(&mut s);
@@ -44,7 +44,7 @@ fn forked() -> Forked {
 
 impl Forked {
     /// Reader G granted read: G, its epochs, and the state holding its boxes.
-    fn grant_reader(&mut self) -> (osis_base::Tid, ActorEpochs, Secrets) {
+    fn grant_reader(&mut self) -> (osis_base::Tid, ThingEpochs, Secrets) {
         let (g, ge) = (tid(5), fixed_epochs(0x50));
         let w = box_holder(&self.a, &self.view, &hist(&self.a, &self.view, &self.s), &sealed_rcpt(g, Role::Read, &ge), &roles_up_to(Role::Read), &mut self.rng).unwrap().unwrap();
         let mut s = self.s.clone();
@@ -72,7 +72,7 @@ fn grant_boxes_every_current_epoch() {
     assert!(w.removed.is_empty());
     let mut s = f.s.clone();
     w.apply(&mut s);
-    let mut gv = ActorEpochs::default();
+    let mut gv = ThingEpochs::default();
     assert!(ingest(&f.a, &s, &Opener { holder: g, epochs: &ge }, &mut gv, None).unwrap().is_empty());
     // the boxed epochs and, by history, the older ones
     for (e, s) in f.view.read.held() {
@@ -97,7 +97,7 @@ fn grant_box_per_role_and_epoch() {
     assert_eq!(w.boxes.keys().cloned().collect::<Vec<_>>(), want);
     let mut s = f.s.clone();
     w.apply(&mut s);
-    let mut kv = ActorEpochs::default();
+    let mut kv = ThingEpochs::default();
     ingest(&f.a, &s, &Opener { holder: k, epochs: &ke }, &mut kv, None).unwrap();
     // Establishment from the state as a snapshot (the grantee's commits elided).
     osis_keys::snapshot_keyed(&s, osis_base::CommitId([1; 32]), &mut kv).unwrap();
@@ -111,7 +111,7 @@ fn grant_box_per_role_and_epoch() {
     assert!(w.boxes.values().all(|b| matches!(b, SecretBox::Symmetric(x) if x.wrap.len() == 49)));
     let mut s = f.s.clone();
     w.apply(&mut s);
-    let mut kv = ActorEpochs::default();
+    let mut kv = ThingEpochs::default();
     ingest(&f.a, &s, &Opener { holder: k, epochs: &ke }, &mut kv, None).unwrap();
     assert!(f.forks.iter().all(|e| kv.read.secret(e).is_some()));
 }
@@ -139,7 +139,7 @@ fn rotation_keeps_other_roles_boxes() {
     let holders = [Holder { holder: k, role: Role::Write }];
     assert!(reseal_missing(&f.a, &s, &v, &k, Role::Read).is_empty());
     assert!(reseal_needed(&f.a, &s, &v, &holders).is_empty());
-    let mut kv = ActorEpochs::default();
+    let mut kv = ThingEpochs::default();
     ingest(&f.a, &s, &Opener { holder: k, epochs: &ke }, &mut kv, None).unwrap();
     assert!(f.forks.iter().all(|e| kv.read.secret(e).is_some()), "both read forks held");
 }
@@ -249,7 +249,7 @@ fn sizes() {
 fn unchecked_boxes_are_reading_only() {
     let mut f = forked();
     let (g, ge, s) = f.grant_reader();
-    let mut gv = ActorEpochs::default();
+    let mut gv = ThingEpochs::default();
     ingest(&f.a, &s, &Opener { holder: g, epochs: &ge }, &mut gv, Some(from(1))).unwrap();
     for e in f.forks {
         assert_eq!(gv.read.reading_secret(&e), f.view.read.secret(&e));
@@ -277,7 +277,7 @@ fn unchecked_boxes_are_reading_only() {
 fn reading_only_through_history() {
     let mut f = forked();
     let (g, ge, s) = f.grant_reader();
-    let mut gv = ActorEpochs::default();
+    let mut gv = ThingEpochs::default();
     ingest(&f.a, &s, &Opener { holder: g, epochs: &ge }, &mut gv, Some(from(2))).unwrap();
     let older: Vec<_> = gv.read.held_newest_first().into_iter().map(|x| x.0).filter(|e| !f.forks.contains(e)).collect();
     assert!(!older.is_empty());
@@ -304,11 +304,11 @@ fn lying_box_ignored_in_either_order() {
     grant.apply(&mut s);
     let opener = Opener { holder: g, epochs: &ge };
     for unchecked in [None, Some(from(3))] {
-        let mut lie_first = ActorEpochs::default();
+        let mut lie_first = ThingEpochs::default();
         ingest(&f.a, &lie, &opener, &mut lie_first, unchecked).unwrap();
         assert!(!lie_first.read.holds_any());
         ingest(&f.a, &s, &opener, &mut lie_first, None).unwrap();
-        let mut lie_last = ActorEpochs::default();
+        let mut lie_last = ThingEpochs::default();
         ingest(&f.a, &s, &opener, &mut lie_last, None).unwrap();
         ingest(&f.a, &lie, &opener, &mut lie_last, unchecked).unwrap();
         assert_eq!(lie_first, lie_last);
@@ -326,12 +326,12 @@ fn reading_epochs_bounded() {
         let s = Secret32::from_bytes([b; 32]);
         (osis_crypto::Epoch::derive(&a, Role::Read, n, &s).unwrap(), s)
     };
-    let mut v = ActorEpochs::default();
+    let mut v = ThingEpochs::default();
     for n in 1..200 {
         let (e, s) = at(n, 3);
         v.read.set_reading_secret(e, s, from(1));
     }
-    let count = |v: &ActorEpochs| v.read.held_newest_first().len();
+    let count = |v: &ThingEpochs| v.read.held_newest_first().len();
     assert_eq!(count(&v), osis_keys::MAX_READING_PER_AUTHOR);
     // another author's source for a held epoch adds none; a new epoch of its own does
     let (e1, s1) = at(1, 3);
@@ -359,11 +359,11 @@ fn reading_epochs_bounded() {
 fn chainless_authors_share_one_budget() {
     let a = osis_base::Tid::from_bytes([1; 15]);
     let by = |author: u8, n: u8| osis_keys::Unchecked { author: osis_base::Tid::from_bytes([author; 15]), commit: osis_base::CommitId([n; 32]) };
-    let add = |v: &mut ActorEpochs, from: osis_keys::Unchecked, n: u8| {
+    let add = |v: &mut ThingEpochs, from: osis_keys::Unchecked, n: u8| {
         let s = Secret32::from_bytes([n; 32]);
         v.read.set_reading_secret(osis_crypto::Epoch::derive(&a, Role::Read, 1, &s).unwrap(), s, from);
     };
-    let mut v = ActorEpochs::default();
+    let mut v = ThingEpochs::default();
     v.set_chainless([2, 3].map(|b| osis_base::Tid::from_bytes([b; 15])).into());
     for n in 0..100u8 {
         add(&mut v, by(2 + n % 2, n), n);
@@ -393,10 +393,10 @@ fn history_alternatives_tried() {
         alts.insert(k.clone(), vec![vec![0x5a; ct.len()], ct.clone()]);
         *ct = vec![0x5a; ct.len()];
     }
-    let mut plain = ActorEpochs::default();
+    let mut plain = ThingEpochs::default();
     osis_keys::ingest(&f.a, &bad, &Opener { holder: g, epochs: &ge }, &mut plain, None).unwrap();
     assert!(older.iter().all(|e| plain.read.reading_secret(e).is_none()), "the merged read alone hides them");
-    let mut gv = ActorEpochs::default();
+    let mut gv = ThingEpochs::default();
     osis_keys::ingest_with(&f.a, &bad, &alts, &Opener { holder: g, epochs: &ge }, &mut gv, None).unwrap();
     assert!(older.iter().all(|e| gv.read.secret(e) == f.view.read.secret(e)), "each entry tried");
 }
@@ -405,7 +405,7 @@ fn history_alternatives_tried() {
 /// a may-grant holder of the fork's secret, merged read first, listing a made-up secret at each
 /// older n (each names an epoch of its own). Returns G, its epochs, the state, the alternatives,
 /// the older epochs and the planted ones.
-fn poisoned(f: &mut Forked) -> (osis_base::Tid, ActorEpochs, Secrets, osis_keys::HistoryAlts, Vec<osis_crypto::Epoch>, Vec<osis_crypto::Epoch>) {
+fn poisoned(f: &mut Forked) -> (osis_base::Tid, ThingEpochs, Secrets, osis_keys::HistoryAlts, Vec<osis_crypto::Epoch>, Vec<osis_crypto::Epoch>) {
     let (g, ge, mut s) = f.grant_reader();
     let older: Vec<_> = f.view.read.held().map(|x| x.0).filter(|e| !f.forks.contains(e)).collect();
     assert!(!older.is_empty());
@@ -431,7 +431,7 @@ fn history_box_poison_refused() {
     let mut f = forked();
     let (g, ge, s, alts, older, planted) = poisoned(&mut f);
     let opener = Opener { holder: g, epochs: &ge };
-    let mut gv = ActorEpochs::default();
+    let mut gv = ThingEpochs::default();
     osis_keys::ingest_with(&f.a, &s, &alts, &opener, &mut gv, None).unwrap();
     for e in &older {
         assert_eq!(gv.read.secret(e), f.view.read.secret(e), "{e:?}");
@@ -443,7 +443,7 @@ fn history_box_poison_refused() {
     for (k, v) in &swapped {
         *s2.history.get_mut(k).unwrap() = v[0].clone();
     }
-    let mut gv2 = ActorEpochs::default();
+    let mut gv2 = ThingEpochs::default();
     osis_keys::ingest_with(&f.a, &s2, &swapped, &opener, &mut gv2, None).unwrap();
     assert_eq!(gv, gv2);
     // the planted epochs: held, never established, never in a history box
@@ -475,7 +475,7 @@ fn a_held_epochs_box_is_not_opened_again() {
     let boxes = s.boxes.keys().filter(|k| k.holder.0 == g).count() as u64;
     assert!(boxes >= 2);
     // unheld: every box of G opened
-    let mut gv = ActorEpochs::default();
+    let mut gv = ThingEpochs::default();
     assert_eq!(decaps(|| assert!(ingest(&f.a, &s, &opener, &mut gv, None).unwrap().is_empty())), boxes);
     // held: none opened again, the view unchanged
     let before = gv.clone();
@@ -483,7 +483,7 @@ fn a_held_epochs_box_is_not_opened_again() {
     assert_eq!(decaps(|| assert!(ingest(&f.a, &s, &opener, &mut gv, Some(from(1))).unwrap().is_empty())), 0);
     assert_eq!(gv, before);
     // held for reading only: opened again, and the applied boxes make the secrets checked
-    let mut rv = ActorEpochs::default();
+    let mut rv = ThingEpochs::default();
     ingest(&f.a, &s, &opener, &mut rv, Some(from(1))).unwrap();
     assert!(rv.read.held().next().is_none());
     let read = rv.clone();
@@ -499,7 +499,7 @@ fn a_held_epochs_box_is_not_opened_again() {
     let Sealed::X25519MlKem768(bytes) = &mut sb.sealed;
     let last = bytes.len() - 1;
     bytes[last] ^= 1;
-    let mut fresh = ActorEpochs::default();
+    let mut fresh = ThingEpochs::default();
     assert_eq!(ingest(&f.a, &bad, &opener, &mut fresh, None).unwrap().len(), 1);
     let e = osis_keys::aspects::from_schema(&k.epoch).unwrap();
     assert!(fresh.read.secret(&e).is_none());
@@ -515,7 +515,7 @@ fn opens_derive_each_held_key_pair_once() {
     let mut f = forked();
     let (g, granted, s) = f.grant_reader();
     // G's secrets held afresh: the grant derived the key pairs of `granted`'s
-    let mut ge = ActorEpochs::default();
+    let mut ge = ThingEpochs::default();
     for r in ROLES {
         for (e, x) in granted.role(r).held() {
             ge.role_mut(r).set_secret(e, x.secret().clone());

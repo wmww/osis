@@ -3,7 +3,7 @@
 use osis_base::{Role, Tid};
 use osis_crypto::{Epoch, Secret32, SeededRng};
 use osis_keys::aspects::keyset;
-use osis_keys::{ActorEpochs, HolderKeys, Provenance, ROLES, Recipient};
+use osis_keys::{ThingEpochs, HolderKeys, Provenance, ROLES, Recipient};
 use std::collections::BTreeSet;
 use osis_schema::core_types::Keys;
 
@@ -28,8 +28,8 @@ pub fn roles(r: &[Role]) -> BTreeSet<Role> {
 }
 
 /// A thing holding one explicit secret per role at epoch (1, b).
-pub fn fixed_epochs(b: u8) -> ActorEpochs {
-    let mut a = ActorEpochs::default();
+pub fn fixed_epochs(b: u8) -> ThingEpochs {
+    let mut a = ThingEpochs::default();
     for (i, r) in ROLES.into_iter().enumerate() {
         a.role_mut(r).set_secret(ep(1, b), Secret32::from_bytes([b.wrapping_add(i as u8); 32]));
         a.role_mut(r).set_established(ep(1, b), Provenance::Fixed);
@@ -38,7 +38,7 @@ pub fn fixed_epochs(b: u8) -> ActorEpochs {
 }
 
 /// `keys.0` of a thing from its newest held secrets.
-pub fn keys_of(a: &ActorEpochs) -> Keys {
+pub fn keys_of(a: &ThingEpochs) -> Keys {
     let mut k = Keys::default();
     for r in ROLES {
         if let Some((e, s)) = a.role(r).newest_held() {
@@ -54,19 +54,19 @@ pub fn keys_of(a: &ActorEpochs) -> Keys {
     k
 }
 
-pub fn sealed_rcpt(holder: Tid, role: Role, a: &ActorEpochs) -> Recipient {
+pub fn sealed_rcpt(holder: Tid, role: Role, a: &ThingEpochs) -> Recipient {
     Recipient { holder, role, keys: HolderKeys::from_keys(&keys_of(a)).unwrap(), floor: 0 }
 }
 
 /// Mint admin `p` holding `pe`, with its own secrets.
-pub fn admin_rcpt(p: Tid, pe: &ActorEpochs) -> Recipient {
+pub fn admin_rcpt(p: Tid, pe: &ThingEpochs) -> Recipient {
     Recipient { holder: p, role: Role::Admin, keys: HolderKeys::from_keys(&keys_of(pe)).unwrap().with_own(pe), floor: 0 }
 }
 
 /// `view` after the rotator applies its own rotation commit `rot` under ID `[id; 32]`: what a
 /// later rotation by it lists (spec/crypto.md §4) names the ID other nodes hold the commit by,
 /// which `Rotation::preview`'s placeholder does not.
-pub fn applied(rot: &osis_keys::Rotation, view: &ActorEpochs, id: u8) -> ActorEpochs {
+pub fn applied(rot: &osis_keys::Rotation, view: &ThingEpochs, id: u8) -> ThingEpochs {
     let mut a = view.clone();
     rot.record(&mut a);
     rot.secrets.applied(&mut a, osis_base::CommitId([id; 32]), &rot.keys).unwrap();
@@ -74,9 +74,9 @@ pub fn applied(rot: &osis_keys::Rotation, view: &ActorEpochs, id: u8) -> ActorEp
 }
 
 /// Thing A (mint admin P) after its own-secrets switch, boxing `extra` too.
-pub fn switched(extra: &[Recipient], rg: &mut osis_crypto::SeededRng) -> (Tid, Tid, ActorEpochs, ActorEpochs, osis_schema::core_types::Secrets) {
+pub fn switched(extra: &[Recipient], rg: &mut osis_crypto::SeededRng) -> (Tid, Tid, ThingEpochs, ThingEpochs, osis_schema::core_types::Secrets) {
     let (a, p, pe) = (tid(1), tid(2), fixed_epochs(0x20));
-    let mut view = ActorEpochs::derived(&pe, &a);
+    let mut view = ThingEpochs::derived(&pe, &a);
     let mut holders = vec![admin_rcpt(p, &pe)];
     holders.extend_from_slice(extra);
     let r = osis_keys::rotate(&a, &osis_keys::roles_up_to(Role::Admin), &view, &osis_schema::core_types::Secrets::default(), &holders, &osis_keys::Names::default(), &mut *rg).unwrap();
@@ -89,11 +89,11 @@ pub fn switched(extra: &[Recipient], rg: &mut osis_crypto::SeededRng) -> (Tid, T
 /// A held valid rotation commit applied, then the view established with every name held (the
 /// fixtures hold every departure).
 pub trait Applied {
-    fn applied(&self, v: &mut ActorEpochs, commit: osis_base::CommitId, keys: &osis_keys::KeysWrite) -> Result<bool, osis_keys::Error>;
+    fn applied(&self, v: &mut ThingEpochs, commit: osis_base::CommitId, keys: &osis_keys::KeysWrite) -> Result<bool, osis_keys::Error>;
 }
 
 impl Applied for osis_keys::SecretsWrite {
-    fn applied(&self, v: &mut ActorEpochs, commit: osis_base::CommitId, keys: &osis_keys::KeysWrite) -> Result<bool, osis_keys::Error> {
+    fn applied(&self, v: &mut ThingEpochs, commit: osis_base::CommitId, keys: &osis_keys::KeysWrite) -> Result<bool, osis_keys::Error> {
         let new = self.rotated(v, commit, keys)?;
         Ok(v.establish(&osis_keys::AllHeld) | new)
     }
@@ -101,7 +101,7 @@ impl Applied for osis_keys::SecretsWrite {
 
 /// What `box_holder` writes as history: this node's history boxes from `view` and `s`, every
 /// name met (`AllHeld`).
-pub fn hist(a: &Tid, view: &ActorEpochs, s: &osis_schema::core_types::Secrets) -> osis_keys::HistoryBoxes {
+pub fn hist(a: &Tid, view: &ThingEpochs, s: &osis_schema::core_types::Secrets) -> osis_keys::HistoryBoxes {
     osis_keys::history_boxes(a, view, s, &osis_keys::HistoryAlts::new(), &osis_keys::AllHeld)
 }
 

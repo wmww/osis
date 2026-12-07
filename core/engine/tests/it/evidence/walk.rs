@@ -313,7 +313,7 @@ fn a_split_commits_part_on_another_thing_is_neither_held_nor_required() {
     let (req, wv) = reader_agrees(&w, &[D], &[]);
     assert_eq!(req, BTreeSet::from([(ga, tid(A))]));
     assert_eq!(wv[&WriteId(split, 0)], valid());
-    // E's reader: the derivation for E's unit (sid D's actor reused, unit E)
+    // E's reader: the same derivation over E's unit
     let (req_e, ve) = reader_agrees(&w, &[E], &[]);
     assert!(req_e.contains(&(gb, tid(B))) && !req_e.contains(&(ga, tid(A))), "{req_e:?}");
     assert!(ve[&WriteId(split, 1)].contains("Invalid"), "{ve:?}");

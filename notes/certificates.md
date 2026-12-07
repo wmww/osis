@@ -40,7 +40,7 @@ Certificates a node took (records, `keys.0` commits, rotations) stay while a hel
 - A thing minted with an account carries 4 copies with one writing node, 42 with 21 (notes/thing-cost.md). Per-unit entries for writers' paths grow as writing nodes × things; the lever is the store's entry layout (about 190 B of each row is bookkeeping), not evidence.
 
 ## Cost findings
-- **Actor chain** (issues/actor-chain-depth-cost.md): a commit on an actor at depth d needs the d records of its descent, each bringing its witness as a header-only copy: at d = 64 about 5 KB of records and 64 entries per unit, O(d²) over a chain's sync. Lever, not designed: carry each record's witness header in the record blob.
+- **Record chain** (issues/actor-chain-depth-cost.md): a commit on an actor at depth d needs the d records of its descent, each bringing its witness as a header-only copy: at d = 64 about 5 KB of records and 64 entries per unit, O(d²) over a chain's sync. Lever, not designed: carry each record's witness header in the record blob.
 
 ## Privacy
 - A keeper learns no structure beyond T's role-entry evidence and holders' key records; it never needs closure things' addresses, which is why the bag keeps copies of its own.

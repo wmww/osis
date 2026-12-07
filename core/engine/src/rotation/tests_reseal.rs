@@ -520,7 +520,7 @@ fn facade_copy_read_content_withheld_without_the_removal() {
 
 // spec/crypto.md §5 (Passing on: a copy's content came under its wrap's epoch alone): R's write
 // w reaches V first as a per-unit copy under h's unit (another thing R and V read, M does
-// not, whose actor reads g), so V reads it in no section of g. That opening counts for no epoch of g: V neither seals
+// not, whose independent reads g), so V reads it in no section of g. That opening counts for no epoch of g: V neither seals
 // w for g's unit nor snapshots it under its own epoch of g, which M holds; not even once W
 // arrives. Once V opens R's entry of w under e_R, established, it does, and M reads nothing.
 #[test]
@@ -529,7 +529,7 @@ fn cross_thing_copy_content_never_resealed() {
     let h = super::tests::sealable_actor(&mut lp, R);
     let v_tid = lp.peers[V].engine.tid();
     lp.peers[R].engine.grant(&h, &v_tid, &grant(Role::Admin)).unwrap();
-    // h's actor reads g, so h's unit may carry w as a copy (spec/permissions.md §3: a copy of
+    // h's independent reads g, so h's unit may carry w as a copy (spec/permissions.md §3: a copy of
     // content its independent may not read is not taken)
     lp.peers[R].engine.grant(&g, &h, &grant(Role::Read)).unwrap();
     send_skipping(&mut lp, R, V, &w_commits.iter().copied().chain([w]).collect());
@@ -777,7 +777,7 @@ fn a_write_after_a_passed_until_waits_for_the_finalize() {
 }
 
 // notes/engine.md (Roles at now: every role-at-now read goes through `Core::role_now`, on the
-// memo clock): `actor_role` and `role_on` read a role held by a grant with an `until`; a follower
+// memo clock): `acting_role` and `role_on` read a role held by a grant with an `until`; a follower
 // of either is due when the clock passes it, with nothing else moving, and reads the role gone.
 // So is a follower of the roster holding it (`roster`, read alone).
 #[test]

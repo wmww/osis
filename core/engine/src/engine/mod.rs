@@ -54,7 +54,7 @@ use osis_commit::{CommitBlob, Form, Header};
 use osis_base::{Ak, BlobId, Clock, CommitId, Tid, Ts, Time};
 use osis_crdt::{Dot, Fragment, SourceKind};
 use osis_crypto::{CryptoRngCore, SeededRng};
-use osis_keys::ActorEpochs;
+use osis_keys::ThingEpochs;
 use journal::{JMap, JNested, JSet, JSetMap, Journaled};
 use osis_perm::Point;
 use osis_store::{Backend, RootStorage, Shred, Store, StoreConfig};
@@ -202,7 +202,7 @@ pub struct KeysetRec {
 /// earliest body (the order rule reads it), the names digests they
 /// publish, each with its body's author (what binds a history entry to a rotator,
 /// spec/crypto.md §4: a forger's body binds entries to the forger), the left-out keysets they
-/// record with their causes, joined (spec/crypto.md §4, Left out: read at the actor's current
+/// record with their causes, joined (spec/crypto.md §4, Left out: read at the thing's current
 /// epochs), and the lowerings they carry, joined (Carried lowerings: its rotation commit among
 /// them where it lowers). Held only once those lowerings are (`Core::keyset`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -220,7 +220,7 @@ pub struct HeldKeyset {
 }
 
 /// A box record a `keys.0` body writes with the keyset of its epoch (spec/crypto.md §4 Box
-/// records): the actor's box of `role` at `epoch` to holder `holder` names `keysets` of it.
+/// records): the thing's box of `role` at `epoch` to holder `holder` names `keysets` of it.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SealedRec {
     pub role: osis_base::Role,
@@ -229,7 +229,7 @@ pub struct SealedRec {
     pub keysets: Vec<osis_crypto::Epoch>,
 }
 
-/// The box records of one epoch of an actor noted from its valid `keys.0` bodies
+/// The box records of one epoch of a thing noted from its valid `keys.0` bodies
 /// (`Indexes::sealed`): per holder the keysets they name, joined (what makes the epoch
 /// foreign, spec/crypto.md §4 Foreign).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -505,13 +505,13 @@ indexes! {
     /// (`Meta::valid_at`), body held or not.
     pub by_aspect: JSetMap<(Tid, Ak), (Ts, CommitId)>,
     /// `by_aspect`'s keys, aspect first: the things holding a commit on each aspect, read per
-    /// aspect (the actors with a `secrets.0`, the link-seed things).
+    /// aspect (the things with a `secrets.0`, the link-seed things).
     pub aspect_things: JSetMap<Ak, Tid>,
     /// The places listing walks on a durable signal: every fire but the honored versions, valid
     /// or not (`edits`, persisted).
     pub originals: JSetMap<(Tid, Ak), (Ts, CommitId)>,
-    /// A durable signal's valid parts claiming `replaces`, per (thing, aspect, named commit, actor):
-    /// (`ts`, version). Forged claims are other actors' and are never read (`edits`).
+    /// A durable signal's valid parts claiming `replaces`, per (thing, aspect, named commit, purge author):
+    /// (`ts`, version). Forged claims are keyed under another purge author and are never read (`edits`).
     pub versions: JSetMap<(Tid, Ak, CommitId, Tid), (Ts, CommitId)>,
     /// Compaction snapshots held per aspect, with their frontiers and `Absorbed`: the bodies
     /// carrying a write besides its own (spec/history.md §5).
@@ -551,7 +551,7 @@ indexes! {
     /// Held commits per (purge author, signer), where those differ: each such thing is needed
     /// while one is held (`retention::needed::Need::Acting`). Interim
     /// (issues/stated-path-certificates.md).
-    pub by_actor: JSetMap<(Tid, Tid), CommitId>,
+    pub by_acting: JSetMap<(Tid, Tid), CommitId>,
     /// Node- and session-form ranges per (tid, ak, own source): (lo, commit) -> hi. Keyed by
     /// commit too: equivocating commits of one range are all held (spec/commits.md §4).
     pub ranges: JNested<(Tid, Ak, osis_crdt::Source), (u64, CommitId), u64>,
@@ -563,13 +563,13 @@ indexes! {
     /// `pend_on`'s keys per pending commit.
     pub pend_keys: JMap<CommitId, Arc<Vec<crate::apply::Wake>>>,
     /// Pending commits per thing they need held (`retention::needed`): each signer (author, and
-    /// actor where it differs, from the header), as a held commit's, and the thing whose record
+    /// purge author where it differs, from the header), as a held commit's, and the thing whose record
     /// or chain it awaits. Derived from `pending` with `pend_on`, never persisted.
     pub pend_by: JSetMap<Tid, CommitId>,
     /// `pend_by`'s keys per pending commit.
     pub pend_needs: JMap<CommitId, Arc<Vec<Tid>>>,
     /// Pending commits per opener of their `secrets.0` boxes, as their boxes were last read
-    /// (`apply::keys::read_pending_boxes`): each actor a part is on (its history boxes) and each
+    /// (`apply::keys::read_pending_boxes`): each thing a part is on (its history boxes) and each
     /// box's holder, so a pending box is read again once its opener learns secrets
     /// (`flows::reopen_from`). Derived from the pending rows (the open's `reopen_all` reads
     /// each), never persisted.
@@ -602,7 +602,7 @@ indexes! {
     /// Per unit, the place (`Core::place`) the last complete pass sync noted of it began at
     /// (`sync::held`): an event, not derived from the commits held, so no rebuild compares it.
     pub passes: JMap<crate::sync::Unit, u64>,
-    /// Per actor, the place (`Core::place`) the newest role commit on it (`roles.0`, `secrets.0`,
+    /// Per thing, the place (`Core::place`) the newest role commit on it (`roles.0`, `secrets.0`,
     /// `keys.0`) applied from elsewhere arrived at (`sync::held`): an event, as `passes`.
     pub role_arrivals: JMap<Tid, u64>,
     /// Per cause a rule waits a complete pass after (`sync::held::Cause`), the place (`Core::place`)
@@ -611,13 +611,13 @@ indexes! {
     /// Per (thing, commit), the wait for a `retention^.0` part not received (`sync::setting`, rows
     /// `sw/`): an event, as `passes`.
     pub setting_waits: JMap<(Tid, CommitId), crate::sync::setting::Wait>,
-    /// Per (actor, holder), a re-seal a stranded report asked for (`sync::stranded`, rows `rs/`):
+    /// Per (thing, holder), a re-seal a stranded report asked for (`sync::stranded`, rows `rs/`):
     /// an event, so no rebuild compares it.
     pub reseal_asks: JMap<(Tid, Tid), crate::sync::stranded::Ask>,
     /// Deltas whose value-carrying writes are gone (expired, purged).
     pub gone: JMap<(Tid, Ak), Vec<Owned>>,
     /// The epochs this node holds per thing, as recorded (derived epochs aside: `Core::epochs`).
-    pub secrets: JMap<Tid, ActorEpochs>,
+    pub secrets: JMap<Tid, ThingEpochs>,
     /// Things held destroyed (`Core::destroyed`), rows `records::DESTROYED`: kept where a
     /// destruction lands or falls (`retention::destroy::apply_destructions`) and where a thing is
     /// released, derived from the mintings when the index is rebuilt. What
@@ -641,11 +641,11 @@ indexes! {
     pub reads_from: JSetMap<CommitId, CommitId>,
     /// `reads_from` the other way: per held role commit, those reading through its entries.
     pub read_by: JSetMap<CommitId, CommitId>,
-    /// Per actor, the commits named by its held valid keysets (`keysets`: each carried lowering
+    /// Per thing, the commits named by its held valid keysets (`keysets`: each carried lowering
     /// and left-out cause) and by the left-out records of its held valid `keys.0` parts (a
     /// grant's causes): what the keep rule keeps while named (`Core::judge_gives`). Persisted.
     pub names_on: JSetMap<Tid, CommitId>,
-    /// `names_on` the other way: per commit, the actors naming it.
+    /// `names_on` the other way: per commit, the things naming it.
     pub named_on: JSetMap<CommitId, Tid>,
     /// Role commits whose removed keys are not known yet.
     pub unresolved: JSet<CommitId>,
@@ -669,7 +669,7 @@ indexes! {
     /// header: `secrets.0` and `keys.0` parts of role commits beyond their grantees' boxes (a
     /// may-grant grant may carry only those, spec/permissions.md §2).
     pub overreach: JSet<(CommitId, usize)>,
-    /// Keyed boxes per holder: holder -> (actor, box key), from `secrets.0` entries seen.
+    /// Keyed boxes per holder: holder -> (thing, box key), from `secrets.0` entries seen.
     pub boxes_to: JSetMap<Tid, (Tid, osis_base::Value)>,
     /// Per thing, the things down its record chains that hold boxes (`flows::holds_boxes`): what
     /// its secrets moving moves of its own (`flows::derived_below`), however many things below
@@ -699,36 +699,36 @@ indexes! {
     /// removal, or a delta stated through it, makes it due again (`flows::addenda::wake`).
     pub addenda_wake: JSet<(Tid, osis_base::Holder, osis_base::Ts, CommitId)>,
     /// The earliest valid held commit writing an epoch's keyset in `keys.0` (its rotation):
-    /// (actor, role, epoch) -> (`ts`, commit). Absent: unknown. What a box naming the keyset
-    /// carries (spec/crypto.md §4, Carried) and a certificate of the actor's current keys.
+    /// (thing, role, epoch) -> (`ts`, commit). Absent: unknown. What a box naming the keyset
+    /// carries (spec/crypto.md §4, Carried) and a certificate of the thing's current keys.
     pub epoch_intro: EpochIntro,
-    /// The held valid keysets (spec/crypto.md §4, held keyset): (actor, role, epoch) for each
+    /// The held valid keysets (spec/crypto.md §4, held keyset): (thing, role, epoch) for each
     /// keyset a held valid `keys.0` body (a role commit's delta or a compaction snapshot; kept
-    /// once dropped, `Dropped::keysets`) writes. `Core::keysets_of` reads one actor's.
+    /// once dropped, `Dropped::keysets`) writes. `Core::keysets_of` reads one thing's.
     pub keysets: JMap<(Tid, osis_base::Role, osis_crypto::Epoch), HeldKeyset>,
     /// The keysets invalid `keys.0` bodies write (held, or their records once dropped,
-    /// `Dropped::keysets`), each with those bodies' commits: (actor, role, epoch) -> commits. A
+    /// `Dropped::keysets`), each with those bodies' commits: (thing, role, epoch) -> commits. A
     /// keyset here and not in `keysets` is held invalid (spec/crypto.md §4, Held keyset).
     pub keysets_invalid: JMap<(Tid, osis_base::Role, osis_crypto::Epoch), BTreeSet<CommitId>>,
-    /// The box records of each epoch (spec/crypto.md §4 Box records): (actor, role, epoch) for
+    /// The box records of each epoch (spec/crypto.md §4 Box records): (thing, role, epoch) for
     /// each epoch a held valid `keys.0` body (a role commit's delta or a compaction snapshot)
     /// records a box at beside that epoch's keyset.
     pub sealed: JMap<(Tid, osis_base::Role, osis_crypto::Epoch), SealedAt>,
-    /// The boxes of each epoch to holders (spec/crypto.md §4 Stale): (actor, role, epoch)
+    /// The boxes of each epoch to holders (spec/crypto.md §4 Stale): (thing, role, epoch)
     /// for each epoch a held valid `secrets.0` body (a role commit's piece or a compaction
     /// snapshot) puts a box at (the open form's included), per holder the keysets they name,
     /// whatever later bodies write at its key.
     pub boxed: JMap<(Tid, osis_base::Role, osis_crypto::Epoch), SealedAt>,
-    /// The step entries of each sync epoch (spec/sync-store.md §3 Step key): (actor, epoch) for
+    /// The step entries of each sync epoch (spec/sync-store.md §3 Step key): (thing, epoch) for
     /// each sync epoch a held valid `keys.0` body puts one at, each step key with its claim epoch.
     pub steps: JMap<(Tid, osis_crypto::Epoch), BTreeSet<([u8; 32], osis_crypto::Epoch)>>,
-    /// Actors lost by an `until` passing alone, waiting for node-sync to hear their units out
-    /// (`rotation::lost::TIMED_LOST`): actor -> when first judged (engine ms).
+    /// Things lost by an `until` passing alone, waiting for node-sync to hear their units out
+    /// (`rotation::lost::TIMED_LOST`): thing -> when first judged (engine ms).
     pub timed_lost: JMap<Tid, u64>,
     /// Boxes this node's own claim reached, per thing (`rotation::claimed`, rows `cl/`): an
     /// event, not derived from the commits held.
     pub claimed: JSetMap<Tid, (osis_base::Role, osis_crypto::Epoch)>,
-    /// Kept copies (`rotation::lost`): each lost actor kept and the holders it hangs on.
+    /// Kept copies (`rotation::lost`): each lost thing kept and the holders it hangs on.
     pub kept: JMap<Tid, BTreeSet<Tid>>,
     /// Things holding a purge-on-replace body this node would cover, an aspect the trigger owes
     /// a weighing (`compact::Trigger::owe`) or an owed re-snapshot (`resnapshots_owed`), but may
@@ -825,7 +825,7 @@ pub struct Core {
     pub id: Identity,
     pub hlc: Hlc,
     pub states: HashMap<(Tid, Ak), Option<Fragment>>,
-    /// `flows::secrets_in` per actor (`memo`): `secrets.0` decoded once and patched by each
+    /// `flows::secrets_in` per thing (`memo`): `secrets.0` decoded once and patched by each
     /// join (`apply::atomic`, `Memo::amend`). A pass reads it many times and it grows with the
     /// roster.
     pub(crate) secrets_read: memo::Memo<Tid, Arc<osis_schema::core_types::Secrets>>,
@@ -879,23 +879,23 @@ pub struct Core {
     pub(crate) evidence: crate::evidence::kept::Kept,
     /// The records each read thing's units carry as certificates (`sync::certblobs`).
     pub(crate) cert_records: crate::sync::certblobs::CertRecords,
-    /// `rotation::departures` per actor (`memo`).
+    /// `rotation::departures` per thing (`memo`).
     pub(crate) departures: memo::Memo<Tid, Vec<osis_keys::Departure>>,
-    /// `rotation::blocked_roles_of` per (who, actor, walk) (`memo`).
+    /// `rotation::blocked_roles_of` per (who, thing, walk) (`memo`).
     pub(crate) blocked_roles: memo::Memo<(Tid, Tid, crate::rotation::Walk), BTreeSet<osis_base::Role>>,
-    /// `rotation::rotation_due` per (who, actor, mode, roles kept) (`memo`).
+    /// `rotation::rotation_due` per (who, thing, mode, roles kept) (`memo`).
     pub(crate) rotations_due: memo::Memo<(Tid, Tid, crate::rotation::Due, BTreeSet<osis_base::Role>), BTreeSet<osis_base::Role>>,
-    /// The holders lacking a box of each actor (`rotation::reseal_candidates`, `memo`): O(roster)
+    /// The holders lacking a box of each thing (`rotation::reseal_candidates`, `memo`): O(roster)
     /// a pass otherwise.
     pub(crate) reseal_scans: memo::Memo<Tid, Vec<(Tid, BTreeSet<osis_base::Role>)>>,
-    /// The holders of each actor sealed below their role for keys, with the cap
+    /// The holders of each thing sealed below their role for keys, with the cap
     /// (`rotation::members::seal_role`, `memo`).
     pub(crate) seal_caps: memo::Memo<Tid, BTreeMap<Tid, Option<osis_base::Role>>>,
     /// The store's row change count (`Store::row_changes`): what `rollback_to` drops the caches
     /// over the store for.
     pub(crate) store_rows: memo::Changes,
     /// `Core::epochs` per thing (`memo`).
-    pub(crate) epochs_of: memo::Memo<Tid, Option<Arc<osis_keys::ActorEpochs>>>,
+    pub(crate) epochs_of: memo::Memo<Tid, Option<Arc<osis_keys::ThingEpochs>>>,
     /// `rotation::members::is_foreign` per keyset (`memo`).
     pub(crate) foreign_of: memo::Memo<(Tid, osis_base::Role, osis_crypto::Epoch), bool>,
     /// `rotation::lost::grants_count` per thing (`memo`).
@@ -907,7 +907,7 @@ pub struct Core {
     /// commit's arrival from elsewhere and begins a complete pass, so the two never tie. Never
     /// rolled back; an open takes the highest place stored.
     pub place: u64,
-    /// `Engine::wrap_blocked` per (actor, walk) (`memo::Cutoff`), refreshed by `Engine::follow`.
+    /// `Engine::wrap_blocked` per (thing, walk) (`memo::Cutoff`), refreshed by `Engine::follow`.
     pub(crate) wrap_blocks: memo::Cutoff<(Tid, crate::rotation::Walk, osis_base::Role), bool>,
     /// `Engine::read_facts` per (unit, commit) (`memo::Cutoff`), refreshed by
     /// `Engine::follow`: a body's judgement moves only when its facts do, not with every write on
@@ -924,14 +924,14 @@ pub struct Core {
     pub(crate) sync_body_rows: memo::Cutoff<(CommitId, crate::sync::Unit, Option<crate::sync::CopyOf>), Option<crate::sync::BodyMeta>>,
     /// The per-thing facts every commit's bodies and their facts read (`memo::Cutoff`, refreshed
     /// first by `Engine::follow_thing_rows`): how a thing syncs (`Engine::thing_sync`, the one
-    /// copy of it), whether an actor's keys open it
-    /// (`opens_row`) and an actor's read floor (`read_floor_row`). Each body reads one row per
+    /// copy of it), whether a thing's keys open it
+    /// (`opens_row`) and a thing's read floor (`read_floor_row`). Each body reads one row per
     /// thing, not the derivation's reads copied into every commit's.
     pub(crate) thing_syncs: memo::Cutoff<Tid, crate::sync::ThingSync>,
-    /// Each row goes with its thing (`unfollow_thing_rows`: an actor, or a thing its keys open).
+    /// Each row goes with its thing (`unfollow_thing_rows`: the thing whose keys or floor it reads, or a thing its keys open).
     pub(crate) keys_opens: memo::Cutoff<(Tid, Tid), bool>,
     pub(crate) read_floors: memo::Cutoff<Tid, Option<crate::rotation::floors::ReadFloor>>,
-    /// (thing, actor) of every `keys_opens` row: the rows a thing's leaving takes, found in
+    /// (opened thing, thing whose keys open it) of every `keys_opens` row: the rows a thing's leaving takes, found in
     /// O(those) (`unfollow_thing_rows`).
     pub(crate) opens_on: BTreeSet<(Tid, Tid)>,
     /// `Engine::held_fate` per commit (`memo::Cutoff`), refreshed by `Engine::follow`.
@@ -1121,7 +1121,7 @@ pub struct Core {
     /// `link_keys`. K's unit, its tid, is in the sync set while followed
     /// (spec/sync-set.md §2). In memory only: sync holds the link durably and follows it again
     /// at a start.
-    pub(crate) followed_links: crate::per_unit::actors::FollowedLinks,
+    pub(crate) followed_links: crate::per_unit::heads::FollowedLinks,
     /// The wall clock as memos read it (`memo::Clock`, wall ms): set at each transaction and by
     /// node-sync before it asks its memos; a memo reads it whole (`get`) or up to the next time
     /// that moves its answer (`until`).
@@ -1195,7 +1195,7 @@ pub struct Core {
     /// Commits with a part judged invalid this transaction (`Core::index_validity`): dropped at
     /// its end where held (`retention::drop_invalid`).
     pub drop_due: BTreeSet<CommitId>,
-    /// Commits named by some actor or by none since the last `Core::judge_names` (`Core::name`,
+    /// Commits named by some thing or by none since the last `Core::judge_names` (`Core::name`,
     /// `Core::unname`): judged again by the keep rule there.
     pub names_moved: BTreeSet<CommitId>,
     /// Parts on counted aspects whose hold, validity or body moved (`Core::note_kept`): their
@@ -1340,7 +1340,7 @@ pub struct Wakes {
     pub pulled_anew: BTreeSet<crate::sync::Unit>,
 }
 
-/// (actor, role, epoch) -> the commit that introduced it: (ts, commit ID).
+/// (thing, role, epoch) -> the commit that introduced it: (ts, commit ID).
 pub(crate) type EpochIntro = JMap<(Tid, osis_base::Role, osis_crypto::Epoch), (Ts, CommitId)>;
 
 impl Core {
@@ -1413,8 +1413,8 @@ impl Core {
         }
     }
 
-    /// Notes that actor `a` names commit `c` (`Indexes::names_on`), judged again at
-    /// `judge_names` if no actor named it.
+    /// Notes that thing `a` names commit `c` (`Indexes::names_on`), judged again at
+    /// `judge_names` if no thing named it.
     pub(crate) fn name(&mut self, a: Tid, c: CommitId) {
         if self.ix.names_on.insert(a, c) {
             if !self.ix.named_on.contains_key(&c) {
@@ -1424,8 +1424,8 @@ impl Core {
         }
     }
 
-    /// Forgets every commit actor `a` names (`apply::keys::rebuild_keysets` notes them again);
-    /// one no actor names any more is judged again at `judge_names`.
+    /// Forgets every commit thing `a` names (`apply::keys::rebuild_keysets` notes them again);
+    /// one no thing names any more is judged again at `judge_names`.
     pub(crate) fn unname(&mut self, a: &Tid) {
         let cs: Vec<CommitId> = self.ix.names_on.get(a).into_iter().flatten().copied().collect();
         for c in cs {
@@ -1496,24 +1496,24 @@ impl Core {
         Self::by_authors(&self.ix.by_thing, under, authors)
     }
 
-    /// The held commits acting for `actor` by another author (a range of `by_actor`).
-    pub fn acting_for(&self, actor: &Tid) -> impl Iterator<Item = CommitId> + '_ {
-        run_of(&self.ix.by_actor, *actor).flat_map(|(_, s)| s.iter().copied())
+    /// The held commits acting for `thing` by another author (a range of `by_acting`).
+    pub fn acting_for(&self, thing: &Tid) -> impl Iterator<Item = CommitId> + '_ {
+        run_of(&self.ix.by_acting, *thing).flat_map(|(_, s)| s.iter().copied())
     }
 
-    /// The held valid keysets of actor `m`: (role, epoch, what is held of it) (`keyset`).
+    /// The held valid keysets of thing `m`: (role, epoch, what is held of it) (`keyset`).
     pub(crate) fn keysets_of(&self, m: &Tid) -> impl Iterator<Item = (osis_base::Role, osis_crypto::Epoch, &HeldKeyset)> {
         self.keysets_noted(m).filter(|(_, _, v)| self.keyset_names_held(v))
     }
 
-    /// Every keyset of actor `m` a valid body of which is noted (`Indexes::keysets`), held or not.
+    /// Every keyset of thing `m` a valid body of which is noted (`Indexes::keysets`), held or not.
     pub(crate) fn keysets_noted(&self, m: &Tid) -> impl Iterator<Item = (osis_base::Role, osis_crypto::Epoch, &HeldKeyset)> {
-        self.ix.keysets.run(actor_run(m), (*m, osis_base::Role::Sync, osis_crypto::Epoch::ZERO)..).take_while(move |(k, _)| k.0 == *m).map(|(k, v)| (k.1, k.2, v))
+        self.ix.keysets.run(thing_run(m), (*m, osis_base::Role::Sync, osis_crypto::Epoch::ZERO)..).take_while(move |(k, _)| k.0 == *m).map(|(k, v)| (k.1, k.2, v))
     }
 
-    /// Every keyset of actor `m` an invalid `keys.0` body writes (`Indexes::keysets_invalid`).
+    /// Every keyset of thing `m` an invalid `keys.0` body writes (`Indexes::keysets_invalid`).
     pub(crate) fn keysets_invalid_noted(&self, m: &Tid) -> impl Iterator<Item = (osis_base::Role, osis_crypto::Epoch, &BTreeSet<CommitId>)> {
-        self.ix.keysets_invalid.run(actor_run(m), (*m, osis_base::Role::Sync, osis_crypto::Epoch::ZERO)..).take_while(move |(k, _)| k.0 == *m).map(|(k, v)| (k.1, k.2, v))
+        self.ix.keysets_invalid.run(thing_run(m), (*m, osis_base::Role::Sync, osis_crypto::Epoch::ZERO)..).take_while(move |(k, _)| k.0 == *m).map(|(k, v)| (k.1, k.2, v))
     }
 
 
@@ -1524,27 +1524,27 @@ impl Core {
         !self.ix.keysets.contains_key(&k) && self.ix.keysets_invalid.contains_key(&k)
     }
 
-    /// Every epoch of actor `a` a valid `keys.0` body records a box at (`Indexes::sealed`).
+    /// Every epoch of thing `a` a valid `keys.0` body records a box at (`Indexes::sealed`).
     pub(crate) fn sealed_noted(&self, a: &Tid) -> impl Iterator<Item = (osis_base::Role, osis_crypto::Epoch, &SealedAt)> {
-        self.ix.sealed.run(actor_run(a), (*a, osis_base::Role::Sync, osis_crypto::Epoch::ZERO)..).take_while(move |(k, _)| k.0 == *a).map(|(k, v)| (k.1, k.2, v))
+        self.ix.sealed.run(thing_run(a), (*a, osis_base::Role::Sync, osis_crypto::Epoch::ZERO)..).take_while(move |(k, _)| k.0 == *a).map(|(k, v)| (k.1, k.2, v))
     }
 
-    /// Every epoch of actor `a` a valid `secrets.0` body puts a box at (`Indexes::boxed`).
+    /// Every epoch of thing `a` a valid `secrets.0` body puts a box at (`Indexes::boxed`).
     pub(crate) fn boxed_noted(&self, a: &Tid) -> impl Iterator<Item = (osis_base::Role, osis_crypto::Epoch, &SealedAt)> {
-        self.ix.boxed.run(actor_run(a), (*a, osis_base::Role::Sync, osis_crypto::Epoch::ZERO)..).take_while(move |(k, _)| k.0 == *a).map(|(k, v)| (k.1, k.2, v))
+        self.ix.boxed.run(thing_run(a), (*a, osis_base::Role::Sync, osis_crypto::Epoch::ZERO)..).take_while(move |(k, _)| k.0 == *a).map(|(k, v)| (k.1, k.2, v))
     }
 
-    /// Whether a valid `secrets.0` body of actor `a` puts a box at an epoch of `r` (`Indexes::boxed`).
+    /// Whether a valid `secrets.0` body of thing `a` puts a box at an epoch of `r` (`Indexes::boxed`).
     pub(crate) fn boxes_role(&self, a: &Tid, r: osis_base::Role) -> bool {
-        self.ix.boxed.run(actor_run(a), (*a, r, osis_crypto::Epoch::ZERO)..).next().is_some_and(|(k, _)| k.0 == *a && k.1 == r)
+        self.ix.boxed.run(thing_run(a), (*a, r, osis_crypto::Epoch::ZERO)..).next().is_some_and(|(k, _)| k.0 == *a && k.1 == r)
     }
 
-    /// Every sync epoch of actor `a` a valid `keys.0` body puts a step entry at (`Indexes::steps`).
+    /// Every sync epoch of thing `a` a valid `keys.0` body puts a step entry at (`Indexes::steps`).
     pub(crate) fn steps_noted(&self, a: &Tid) -> impl Iterator<Item = (osis_crypto::Epoch, &BTreeSet<([u8; 32], osis_crypto::Epoch)>)> {
-        self.ix.steps.run(actor_run(a), (*a, osis_crypto::Epoch::ZERO)..).take_while(move |(k, _)| k.0 == *a).map(|(k, v)| (k.1, v))
+        self.ix.steps.run(thing_run(a), (*a, osis_crypto::Epoch::ZERO)..).take_while(move |(k, _)| k.0 == *a).map(|(k, v)| (k.1, v))
     }
 
-    /// Held valid keyset `e` of role `r` of actor `m` (spec/crypto.md §4, Held keyset): a valid
+    /// Held valid keyset `e` of role `r` of thing `m` (spec/crypto.md §4, Held keyset): a valid
     /// body of it noted (`Indexes::keysets`), with the lowerings it carries and the left-out
     /// causes it records held here (`keyset_names_held`): until then it counts as not arrived, so
     /// nothing seals to it, finds a box stale by it, or descends through it, and its own epoch
@@ -1566,7 +1566,7 @@ impl Core {
         v.lowerings.iter().all(|c| self.ix.held.grant_commit(c).is_some()) && v.left_out.values().flat_map(|xs| xs.values()).flatten().all(|c| self.cause_held(c))
     }
 
-    /// Whether keyset `k` of role `r` of holder `m`, named by a box of an actor, is
+    /// Whether keyset `k` of role `r` of holder `m`, named by a box of a thing, is
     /// taken in here for what names it (spec/crypto.md §4, Held keyset): held valid, held
     /// invalid (its box is stale), or newer than no keyset of `m` of role `r` held (no older
     /// keyset here to seal `m` at in its place: a derived epoch, which no keyset writes, among
@@ -1587,17 +1587,17 @@ impl Core {
     }
 
     /// Bounds the clock (`Clock::bound`) at the first time after now that a grant's `until` or a
-    /// role commit's `ts` falls due on what reaches `actors`: until then the clock alone moves
+    /// role commit's `ts` falls due on what reaches `things`: until then the clock alone moves
     /// no role on them, so the roles at now a judgement reads while the guard lives
-    /// (`Core::now`) hold to it. Read by the grants on each actor and what holds a role on it
+    /// (`Core::now`) hold to it. Read by the grants on each thing and what holds a role on it
     /// (`Timelines::roles_on`, `on`), so a change elsewhere in their components moves nothing
     /// here.
-    pub fn bound_to_horizon(&self, actors: impl Iterator<Item = Tid>) -> osis_base::memo::Bound {
-        self.time.bound(|now| self.horizon_at(now, actors))
+    pub fn bound_to_horizon(&self, things: impl Iterator<Item = Tid>) -> osis_base::memo::Bound {
+        self.time.bound(|now| self.horizon_at(now, things))
     }
 
     /// `bound_to_horizon`'s deadline, after `now`.
-    fn horizon_at(&self, now: u64, actors: impl Iterator<Item = Tid>) -> Option<u64> {
+    fn horizon_at(&self, now: u64, things: impl Iterator<Item = Tid>) -> Option<u64> {
         let at = osis_perm::At::now(osis_base::Ts::make(Time(now), 0).unwrap_or_default());
         let mut seen: BTreeSet<Tid> = BTreeSet::new();
         let mut out: Option<u64> = None;
@@ -1606,7 +1606,7 @@ impl Core {
                 out = Some(out.map_or(t, |x| x.min(t)));
             }
         };
-        for t in actors {
+        for t in things {
             let up = self.timelines().roles_on(&t, at, &BTreeSet::new());
             for x in std::iter::once(t).chain(up.keys().copied()) {
                 if !seen.insert(x) {
@@ -2099,13 +2099,13 @@ impl Core {
             #[cfg(test)]
             junk_boxes: _,
         } = c;
-        let actors = |m: &mut dyn Iterator<Item = &Tid>| m.copied().collect::<Vec<_>>();
+        let things = |m: &mut dyn Iterator<Item = &Tid>| m.copied().collect::<Vec<_>>();
         format!(
             "{:?}",
             (
                 (id.tid(), detect, key_salt, addenda_on, skip_writer_rules, leave_adminless),
                 (commits_watched, refs_watched, commit_listeners.is_some(), forge_bad, keep_bodies, list_bound, sourced_elsewhere, kept_at_readers.iter().collect::<Vec<_>>(), found.chains()),
-                (actors(&mut link_keys.keys()), actors(&mut held_link_keys.keys()), followed_links.all()),
+                (things(&mut link_keys.keys()), things(&mut held_link_keys.keys()), followed_links.all()),
             )
         )
     }
@@ -2254,13 +2254,13 @@ impl Core {
             dirty: false,
             key_salt,
             ix: Indexes {
-                keysets: JMap::by_run(|k| actor_run(&k.0)),
-                keysets_invalid: JMap::by_run(|k| actor_run(&k.0)),
-                sealed: JMap::by_run(|k| actor_run(&k.0)),
-                boxed: JMap::by_run(|k| actor_run(&k.0)),
-                steps: JMap::by_run(|k| actor_run(&k.0)),
-                by_thing: JSetMap::by_run(|k| actor_run(&k.0)),
-                by_actor: JSetMap::by_run(|k| actor_run(&k.0)),
+                keysets: JMap::by_run(|k| thing_run(&k.0)),
+                keysets_invalid: JMap::by_run(|k| thing_run(&k.0)),
+                sealed: JMap::by_run(|k| thing_run(&k.0)),
+                boxed: JMap::by_run(|k| thing_run(&k.0)),
+                steps: JMap::by_run(|k| thing_run(&k.0)),
+                by_thing: JSetMap::by_run(|k| thing_run(&k.0)),
+                by_acting: JSetMap::by_run(|k| thing_run(&k.0)),
                 // what a write frees of a reading-only cap is read again (`waits::wake`)
                 secrets: JMap::noting_writes(),
                 ..Indexes::default()
@@ -2764,13 +2764,13 @@ impl Core {
 }
 
 /// The entries of `index` (keyed by thing, then another) on `t`, each with that other: a read
-/// of `t`'s run alone (`actor_run`).
+/// of `t`'s run alone (`thing_run`).
 fn run_of(index: &JSetMap<(Tid, Tid), CommitId>, t: Tid) -> impl Iterator<Item = (Tid, &BTreeSet<CommitId>)> {
-    index.run(actor_run(&t), (t, Tid::from_bytes([0; 15]))..).take_while(move |((x, _), _)| *x == t).map(|((_, a), s)| (*a, s))
+    index.run(thing_run(&t), (t, Tid::from_bytes([0; 15]))..).take_while(move |((x, _), _)| *x == t).map(|((_, a), s)| (*a, s))
 }
 
 /// The run of a thing's entries in a map keyed by thing first (`JMap::by_run`).
-fn actor_run(a: &Tid) -> u64 {
+fn thing_run(a: &Tid) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     a.hash(&mut h);

@@ -1,6 +1,6 @@
 //! Holders as this node judges them (spec/crypto.md §4, Holders): key access over the
 //! grants for keys it holds (cached), a holder's held keysets, the recipient a box seals it
-//! to, stale and keyless boxes of an actor, and the lowerings its keysets carry. The rules are
+//! to, stale and keyless boxes of a thing, and the lowerings its keysets carry. The rules are
 //! osis-keys' (`osis_keys::members`); this gathers their inputs.
 //! A departure from a holder counts only as what this node may encrypt under
 //! (`super::blocking`): sealing at a keyset is encrypting under it, and a joint box is held back
@@ -47,8 +47,8 @@ pub(crate) fn key_access(core: &Core) -> Arc<BTreeSet<(Tid, Tid)>> {
     core.timelines().keyless()
 }
 
-/// The keyless grants among the grants for keys of one component's timeline `tl`: each holder
-/// actor's standing on each thing (`Timeline::standing_since_all`, record grants included), as
+/// The keyless grants among the grants for keys of one component's timeline `tl`: each holder's
+/// standing on each thing (`Timeline::standing_since_all`, record grants included), as
 /// `grants` gathers them. A keyless grant closes a cycle of grants (`osis_keys::key_access`),
 /// and a cycle lies in one component, so the union over components is the answer over all; a
 /// grant on a thing holding none is on no cycle, so only those on holders are judged
@@ -121,7 +121,7 @@ pub(crate) fn grant_keyless(core: &mut Core, target: &Tid, holder: &Tid) -> bool
     if core.grant_holders(target).iter().any(|(m, _)| m == holder) {
         return key_access(core).contains(&(*target, *holder));
     }
-    // the grants held with this one last, and the record grants of both ends (an actor whose
+    // the grants held with this one last, and the record grants of both ends (a holder whose
     // mint admin is the target closes a cycle through its record grant, though it holds nothing
     // yet)
     let mut gs = grants(core, &[*target, *holder]);
@@ -129,7 +129,7 @@ pub(crate) fn grant_keyless(core: &mut Core, target: &Tid, holder: &Tid) -> bool
     osis_keys::key_access(gs).contains(&(*target, *holder))
 }
 
-/// The held keysets of role `r` of actor `m` (spec/crypto.md §4): the valid ones from `keysets`
+/// The held keysets of role `r` of thing `m` (spec/crypto.md §4): the valid ones from `keysets`
 /// (a foreign one among them: its list keeps what it lists stale, Foreign), and `k`, when it is
 /// none of those, if held invalid.
 pub(crate) fn keysets_of(tx: &mut Tx<'_>, m: &Tid, r: Role, k: Option<&Epoch>) -> Result<Keysets> {
@@ -218,9 +218,9 @@ fn foreign_walk(core: &Core, x: &Tid, r: Role, k: &Epoch) -> bool {
     false
 }
 
-/// Marks the foreign epochs of actor `a` in `view`, its epochs as this node holds them
+/// Marks the foreign epochs of thing `a` in `view`, its epochs as this node holds them
 /// (`RoleEpochs::set_foreign`): those whose held valid keyset is foreign (`is_foreign`).
-pub(crate) fn set_foreign(core: &Core, a: &Tid, view: &mut osis_keys::ActorEpochs) {
+pub(crate) fn set_foreign(core: &Core, a: &Tid, view: &mut osis_keys::ThingEpochs) {
     for r in ROLES {
         let found: Vec<Epoch> = view.role(r).epochs().map(|(e, _)| *e).filter(|e| is_foreign(core, a, r, e)).collect();
         for e in found {
@@ -229,7 +229,7 @@ pub(crate) fn set_foreign(core: &Core, a: &Tid, view: &mut osis_keys::ActorEpoch
     }
 }
 
-/// Marks the epochs of actor `a` in `view` whose keyset is not taken in here
+/// Marks the epochs of thing `a` in `view` whose keyset is not taken in here
 /// (`RoleEpochs::set_waiting`, spec/crypto.md §4 Established and current): a body of it is noted,
 /// but it is not held (`Core::keyset`: its lowerings and causes), a keyset of a holder its box
 /// records name is not taken in (`Core::named_held`), or an epoch it lists waits.
@@ -244,7 +244,7 @@ pub(crate) fn set_foreign(core: &Core, a: &Tid, view: &mut osis_keys::ActorEpoch
 /// never comes stalls only that epoch and those listing it, which its holders' rotations pass by
 /// (a writer re-writing an honest keyset with such a name forces a rotation, as a re-write making
 /// it foreign does).
-pub(crate) fn set_waiting(core: &Core, a: &Tid, view: &mut osis_keys::ActorEpochs) {
+pub(crate) fn set_waiting(core: &Core, a: &Tid, view: &mut osis_keys::ThingEpochs) {
     for r in ROLES {
         // ascending n: a keyset lists only epochs below its own, so each is judged after those
         let mut epochs: Vec<Epoch> = view.role(r).epochs().map(|(e, _)| *e).collect();
@@ -285,9 +285,9 @@ pub(super) fn keyless_holders(core: &Core, a: &Tid) -> BTreeSet<Tid> {
     core.key_holders(a).into_iter().map(|(h, _)| h).filter(|h| keyless.contains(&(*a, *h))).collect()
 }
 
-/// The tainted keysets of role `r` of actor `a` (spec/crypto.md §4, Tainted): the epochs at
+/// The tainted keysets of role `r` of thing `a` (spec/crypto.md §4, Tainted): the epochs at
 /// which `a`'s `secrets.0` state boxes a holder past its key access to it (`keyless_holders`,
-/// `osis_keys::boxing_keyless`), which for an actor this node may rotate its knowing re-key
+/// `osis_keys::boxing_keyless`), which for a thing this node may rotate its knowing re-key
 /// leaves. `a`'s `secrets.0` is read only when such a holder exists.
 fn tainted(tx: &mut Tx<'_>, a: &Tid, r: Role) -> Result<BTreeSet<Epoch>> {
     // a box to a holder that departed is a departure from `a` (its own rotators' covers rule),
@@ -437,7 +437,7 @@ pub(crate) fn rekey_due(tx: &mut Tx<'_>, a: &Tid, m: &Tid, r: Role) -> Result<bo
     Ok(tx.core.key_holders(a).into_iter().any(|(h, role)| h == *m && role >= r && keyed(tx.core, a, m)))
 }
 
-/// How a rotation, grant or re-seal of an actor boxes one holder (`sealed`).
+/// How a rotation, grant or re-seal of a thing boxes one holder (`sealed`).
 pub(crate) enum Sealed {
     /// These boxes.
     Boxed(Recipient),
@@ -559,8 +559,8 @@ fn sealing_at(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, role: Role) -> Resul
     let (mut keysets, mut secrets, mut top) = (BTreeMap::new(), BTreeMap::new(), None);
     for r in ROLES.into_iter().filter(|r| *r <= role) {
         let held = keysets_of(tx, m, r, None)?;
-        // a foreign keyset anchors nothing and is sealed to nowhere (spec/crypto.md §4 Holder
-        // actors, Foreign): its list keeps what it lists stale all the same
+        // a foreign keyset anchors nothing and is sealed to nowhere (spec/crypto.md §4
+        // Holders, Foreign): its list keeps what it lists stale all the same
         let foreign: BTreeSet<Epoch> = held.valid.keys().filter(|k| is_foreign(tx.core, m, r, k)).copied().collect();
         let anchors: BTreeSet<Epoch> = anchors(tx, a, m, r)?.difference(&foreign).copied().collect();
         // a candidate carries a KEM key or its secret is held here (spec/crypto.md §4 Seal). A
@@ -630,8 +630,8 @@ fn seal_blocked(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, r: Role, ks: &BTre
     Ok(super::joint_blocked(why, ks.len()))
 }
 
-/// The holders of `a` as a rotation by `who` boxes them, and what it records of the holder
-/// actors it leaves out (`super::recipients`).
+/// The holders of `a` as a rotation by `who` boxes them, and what it records of the holders
+/// it leaves out (`super::recipients`).
 pub(crate) struct Boxing {
     pub(crate) holders: Vec<Recipient>,
     pub(crate) left_out: osis_keys::LeftOut,
@@ -749,7 +749,7 @@ pub(crate) fn boxed_keysets(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Res
 
 /// The box clauses of `a`'s epoch `e` of role `r` (spec/crypto.md §4, Encrypting under), with
 /// their causes (Left out), `None` when none holds: a stale box (rule 2), a box to a holder
-/// actor that a held valid `secrets.0` body of `a` puts at `e` (`Indexes::boxed`: whatever later
+/// that a held valid `secrets.0` body of `a` puts at `e` (`Indexes::boxed`: whatever later
 /// bodies write at its key, so a rotation foreign here removing it hides nothing) or, for a
 /// frozen epoch, the box to the mint admin at its epoch of it (`EpochInfo::frozen_base`), naming a
 /// keyset of it held invalid, tainted, or listed by a held valid keyset of it; or a box so

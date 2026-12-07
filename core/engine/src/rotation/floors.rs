@@ -1,6 +1,6 @@
 //! Floors (spec/crypto.md §4, Floors): what a holder granted without history may be handed. A
-//! party's floor on an actor is its newest grant's (a cut's n; a grant with history, its
-//! author's), the least over the paths it reaches the actor by; the read role of an actor's view
+//! party's floor on a thing is its newest grant's (a cut's n; a grant with history, its
+//! author's), the least over the paths it reaches the thing by; the read role of a thing's view
 //! reads each epoch's floor from its opened history entries and each rotator's from its grant.
 //!
 //! Invariant (the property every rule here serves): no secret of an epoch below a holder's floor
@@ -13,7 +13,7 @@
 use crate::engine::{Core, Tx};
 use crate::error::Result;
 use osis_base::{Role, Tid};
-use osis_keys::ActorEpochs;
+use osis_keys::ThingEpochs;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// `p`'s floor on `a` (spec/crypto.md §4, A party's floor): its grant in force there (its floor,
@@ -27,7 +27,7 @@ pub(crate) fn party_floor(core: &Core, a: &Tid, p: &Tid) -> u64 {
 }
 
 /// `party_floor` where `a`'s view (`Core::epochs`) reads floors, else 0 at once: what a write path
-/// asks per holder, so an actor never cut pays nothing per holder.
+/// asks per holder, so a thing never cut pays nothing per holder.
 pub(crate) fn holder_floor(core: &Core, a: &Tid, p: &Tid) -> u64 {
     match core.epochs(a).is_some_and(|e| e.read.has_floors()) {
         true => floor_in(core, a, p, &mut BTreeSet::new()),
@@ -53,8 +53,8 @@ fn floor_in(core: &Core, a: &Tid, p: &Tid, seen: &mut BTreeSet<Tid>) -> u64 {
         let by = author.map_or(0, |x| floor_in(core, a, &x, &mut seen.clone()));
         paths.push(e.floor.unwrap_or(0).max(by));
     }
-    let actors: Vec<Tid> = on.holders().into_iter().map(|(h, _)| h).filter(|h| h != p).collect();
-    for h in actors {
+    let holders: Vec<Tid> = on.holders().into_iter().map(|(h, _)| h).filter(|h| h != p).collect();
+    for h in holders {
         if super::members::role_for_keys(core, p, &h).is_some_and(|r| r >= Role::Read) {
             paths.push(floor_in(core, a, &h, &mut seen.clone()));
         }
@@ -66,8 +66,8 @@ fn floor_in(core: &Core, a: &Tid, p: &Tid, seen: &mut BTreeSet<Tid>) -> u64 {
 /// each epoch's own floor read from its opened history entries): its rotator's floor (the author of its
 /// rotation commit; unknown, as for an epoch held by a snapshot alone: the greatest floor of any
 /// holder, every rotator it could be), and this node's own.
-pub(crate) fn set(core: &Core, a: &Tid, view: &mut ActorEpochs) {
-    // no party has a floor: no rule has anyone to keep anything from (actors never cut pay nothing),
+pub(crate) fn set(core: &Core, a: &Tid, view: &mut ThingEpochs) {
+    // no party has a floor: no rule has anyone to keep anything from (things never cut pay nothing),
     // but a derived epoch reads its epoch of M's floor (spec/crypto.md §4 Floors)
     let derived_floor = view.role(Role::Read).epochs().any(|(_, i)| i.derived.is_some() && i.floor.is_some_and(|f| f > 0));
     if !derived_floor && !any_floor(core, a) {
@@ -89,7 +89,7 @@ pub(crate) fn set(core: &Core, a: &Tid, view: &mut ActorEpochs) {
     view.role_mut(Role::Read).set_floors(rotators, own);
 }
 
-/// What tells whether a part on a thing of secret actor `a` lies sealed below this node's floor
+/// What tells whether a part on a thing under `a`'s secrets lies sealed below this node's floor
 /// (`ReadFloor::below`): `None` without a floor of its own on `a`'s read role.
 pub(crate) fn read_floor(core: &Core, a: &Tid) -> Option<ReadFloor> {
     let view = core.epochs(a)?;
@@ -107,7 +107,7 @@ pub(crate) fn read_floor(core: &Core, a: &Tid) -> Option<ReadFloor> {
     Some(ReadFloor { own, held_from: re.held().map(|(e, _)| e.n()).min().unwrap_or(u64::MAX), made })
 }
 
-/// An actor's read floor here, as `read_floor` gives it.
+/// A thing's read floor here, as `read_floor` gives it.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ReadFloor {
     own: u64,
@@ -118,7 +118,7 @@ pub(crate) struct ReadFloor {
 }
 
 impl ReadFloor {
-    /// Whether a part (not under roles) of held commit `c` on a thing of this actor lies sealed
+    /// Whether a part (not under roles) of held commit `c` on a thing under these secrets lies sealed
     /// below this node's floor (spec/crypto.md §4 State at a cut, Roles secrets: a holder of a
     /// floor opens a role commit's role parts from below it, nothing else): it never opens here,
     /// so missing it is lacking nothing (spec/sync-judgement.md §1). Known where `c` is a read
@@ -143,7 +143,7 @@ fn greatest(core: &Core, a: &Tid) -> u64 {
 /// (spec/crypto.md §4, Floors: re-added without history): what `x`'s earlier nodes read before it
 /// left. Empty without an applied removal of `x`, or when it went without its rotation. `before`:
 /// only a removal ordered before that point (the re-add's grant).
-pub(crate) fn removal_listed(core: &Core, a: &Tid, x: &Tid, view: &ActorEpochs, before: Option<osis_perm::Point>) -> BTreeSet<osis_crypto::Epoch> {
+pub(crate) fn removal_listed(core: &Core, a: &Tid, x: &Tid, view: &ThingEpochs, before: Option<osis_perm::Point>) -> BTreeSet<osis_crypto::Epoch> {
     let Some(on) = core.timelines().on(a) else { return BTreeSet::new() };
     let rm = on
         .applied()
@@ -163,7 +163,7 @@ pub(crate) fn removal_listed(core: &Core, a: &Tid, x: &Tid, view: &ActorEpochs, 
 /// The epochs re-added holder `x` of `a` is boxed at beside its floor (spec/crypto.md §4, Floors):
 /// those its removal's rotation listed, when its grant in force is without history and follows
 /// that removal; else none.
-pub(crate) fn readd_epochs(core: &Core, a: &Tid, x: &Tid, view: &ActorEpochs) -> BTreeSet<osis_crypto::Epoch> {
+pub(crate) fn readd_epochs(core: &Core, a: &Tid, x: &Tid, view: &ThingEpochs) -> BTreeSet<osis_crypto::Epoch> {
     let Some(on) = core.timelines().on(a) else { return BTreeSet::new() };
     if !on.grant_at(x, None).is_some_and(|e| e.floor.is_some()) {
         return BTreeSet::new();
@@ -226,8 +226,8 @@ fn stateful(ak: &osis_base::Ak) -> bool {
 /// that epoch, carries the current state to a holder granted without history, which never opens
 /// those bodies (spec/crypto.md §5 Passing on). Signals hold no state, so nothing of them goes.
 /// Run by a cut's author in its grant and by every node at the end of a complete pass: a scan of
-/// the aspects held here once per floor the actor's content is sealed under (a cut is rare),
-/// nothing for an actor never cut. The snapshots owed for bodies that arrived late
+/// the aspects held here once per floor the thing's content is sealed under (a cut is rare),
+/// nothing for a thing never cut. The snapshots owed for bodies that arrived late
 /// (`late_part`) fall due here too: the pass brought whatever snapshots cover them (a first
 /// sync fetches the bodies before the cut's snapshots, spec/crypto.md §5 Order), so a node
 /// fetching history writes none of what those carry.
@@ -290,7 +290,7 @@ pub(crate) fn late_part(tx: &mut Tx<'_>, c: &osis_base::CommitId, h: &osis_commi
     if !stateful(&x.ak) || tx.core.ix.commits.get(c).is_some_and(|m| m.origin == crate::events::Origin::Local) {
         return Ok(());
     }
-    // the memoized view: 0 on every actor never cut, so a part pays nothing more there
+    // the memoized view: 0 on every thing never cut, so a part pays nothing more there
     let Some((_, f)) = tx.core.seal_epoch(&x.tid) else { return Ok(()) };
     if f == 0 || !crate::per_unit::opened::part_floor(tx, c, ai, &x.tid)?.is_some_and(|p| p < f) {
         return Ok(());

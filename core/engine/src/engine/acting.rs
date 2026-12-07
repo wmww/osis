@@ -2,7 +2,7 @@
 //! §3): receivers judge a commit by its signer node's roles (spec/permissions.md §1; of the
 //! thing its path acts on only that the node acts for it, §5.2), and this node's are usually wider than
 //! the thing's, so only this node can hold it to them. `Mutation::confine` asks for that check before a write;
-//! `readable_by`, `actor_role` and `revert_as` are the same rule for reads and reverts.
+//! `readable_by`, `acting_role` and `revert_as` are the same rule for reads and reverts.
 
 use super::write::{check_authority, check_role, Mutation, Records, Resolved};
 use super::{Engine, Tx};
@@ -21,7 +21,7 @@ impl Engine {
 
     /// The role `thing` holds on `t` now as this node acts by it: its effective role
     /// (spec/permissions.md §1) over the held grant writes.
-    pub fn actor_role(&self, thing: &Tid, t: &Tid) -> Option<Role> {
+    pub fn acting_role(&self, thing: &Tid, t: &Tid) -> Option<Role> {
         self.core.role_now(thing, t)
     }
 

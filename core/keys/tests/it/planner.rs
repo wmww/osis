@@ -5,7 +5,7 @@ use crate::common::*;
 use osis_base::Role;
 use osis_crypto::{Epoch, RoleKey, Secret32, role_key};
 use osis_keys::{
-    ActorEpochs, head_stale,
+    ThingEpochs, head_stale,
     registered_epoch, registration_epochs, roles_up_to, wrap_epoch,
 };
 use std::collections::BTreeSet;
@@ -20,11 +20,11 @@ fn wrap_epochs() {
     a.read.set_history(ep(2, 5), BTreeSet::new(), [ep(1, 0x20)], None);
     a.read.set_established(ep(2, 5), osis_keys::Provenance::Fixed);
     assert_eq!(wrap_epoch(&a.read), None);
-    assert_eq!(wrap_epoch(&ActorEpochs::default().read), None);
+    assert_eq!(wrap_epoch(&ThingEpochs::default().read), None);
     let pe = fixed_epochs(0x20);
-    let mut view = ActorEpochs::derived(&pe, &tid(1));
+    let mut view = ThingEpochs::derived(&pe, &tid(1));
     let r = osis_keys::rotate(&tid(1), &roles_up_to(Role::Admin), &view, &Default::default(), &[], &osis_keys::Names::default(), &mut *rg).unwrap();
-    assert_eq!(r.wrap_epoch(), ActorEpochs::derived(&pe, &tid(1)).read.newest());
+    assert_eq!(r.wrap_epoch(), ThingEpochs::derived(&pe, &tid(1)).read.newest());
     view = r.preview(&view).unwrap();
     assert_eq!(wrap_epoch(&view.read), Some(r.role(Role::Read).unwrap().epoch));
     let w = osis_keys::rotate(&tid(1), &roles(&[Role::Write]), &view, &Default::default(), &[], &osis_keys::Names::default(), &mut *rg).unwrap();
@@ -63,8 +63,8 @@ fn unit_epochs() {
 
 /// Account P (nodes `k1`, `k2`) whose epochs a writer jumped past the cap, every role at
 /// `MAX_FREE_N + 5`, secrets varying with `b`.
-fn jumped_person(b: u8) -> ActorEpochs {
-    let mut pe = ActorEpochs::default();
+fn jumped_person(b: u8) -> ThingEpochs {
+    let mut pe = ThingEpochs::default();
     for (i, r) in osis_keys::ROLES.into_iter().enumerate() {
         let e = Epoch::derive(&tid(2), r, osis_keys::MAX_FREE_N + 5, &Secret32::from_bytes([b ^ (i as u8) << 6; 32])).unwrap();
         pe.role_mut(r).set_secret(e, Secret32::from_bytes([b ^ (i as u8) << 6; 32]));
@@ -81,14 +81,14 @@ fn jumped_mint_admin_rotation_steps_a_derived_thing() {
     let (p, u) = (tid(2), tid(11));
     for b in 0..32u8 {
         let mut pe = jumped_person(b);
-        let before = ActorEpochs::derived(&pe, &u);
+        let before = ThingEpochs::derived(&pe, &u);
         let [s, _, w, _] = registration_epochs(&before).unwrap().map(|(e, _)| Some(e));
         let head = [s, w, s];
         assert!(!head_stale(&before, head));
         // k2 removed: the rotation boxes k1 only
         let r = osis_keys::rotate(&p, &roles_up_to(Role::Admin), &pe, &Default::default(), &[sealed_rcpt(tid(3), Role::Admin, &fixed_epochs(0x51))], &osis_keys::Names::default(), &mut rng(b.into())).unwrap();
         pe = r.preview(&pe).unwrap();
-        let after = ActorEpochs::derived(&pe, &u);
+        let after = ThingEpochs::derived(&pe, &u);
         assert!(head_stale(&after, head), "seed {b}");
         assert_eq!(after.read.newest().unwrap().n(), osis_keys::MAX_FREE_N - 1);
     }
@@ -113,7 +113,7 @@ fn jumped_base_forks_derive_base_newest() {
         let want = a.read.newest().unwrap();
         assert_eq!(pe.read.current().len(), 2);
         assert_eq!(pe.read.newest(), Some(want));
-        let d = ActorEpochs::derived(&pe, &u);
+        let d = ThingEpochs::derived(&pe, &u);
         let ds = osis_crypto::thing_role_secret(a.read.secret(&want).unwrap(), Role::Read, &u);
         let de = Epoch::derive(&u, Role::Read, osis_keys::MAX_FREE_N - 1, &ds).unwrap();
         assert_eq!(d.read.newest(), Some(de), "seed {b}");
@@ -122,7 +122,7 @@ fn jumped_base_forks_derive_base_newest() {
         let v = tid(12);
         let vs = osis_crypto::thing_role_secret(&ds, Role::Read, &v);
         let ve = Epoch::derive(&v, Role::Read, osis_keys::MAX_FREE_N - 1, &vs).unwrap();
-        assert_eq!(ActorEpochs::derived(&d, &v).read.newest(), Some(ve), "seed {b}");
+        assert_eq!(ThingEpochs::derived(&d, &v).read.newest(), Some(ve), "seed {b}");
     }
 }
 

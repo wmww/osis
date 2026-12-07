@@ -1,13 +1,13 @@
 //! What the node holds of a thing outside its node closure (spec/history.md §12 What a held thing
 //! needs, spec/permissions.md §4; `Holding`, the one rule a pass end and a release both judge
-//! by): its certificates alone (its record, its role-class parts, its secrets; all of a key
-//! actor) while something held needs it, never its content, whether or not it was ever in the
+//! by): its certificates alone (its record, its role-class parts, its secrets)
+//! while something held needs it, never its content, whether or not it was ever in the
 //! node closure; nothing once nothing does. So another account's chain (its record, its `keys.0`
 //! commits) and a released thing's record and role-class state stay only while needed. Its certificates stay while a thing that needs it is kept: one in the node closure whose
 //! current values hold a strong to it (`refs::to`, ephemeral aspects included) or whose held
 //! history does (`refs::kept`, held fires included; a weak only points and needs nothing), one whose record names it mint admin, one
 //! whose held grant write names it holder (`Held::named_on`), one a held commit acting as it writes on
-//! (`Indexes::by_actor`), one a pending commit it authored or acted
+//! (`Indexes::by_acting`), one a pending commit it authored or acted
 //! in, or first awaiting its record, writes on (`Indexes::pend_by`),
 //! one in the node closure a held commit on it has a part missing on (`Meta::missing_parts`: a
 //! part the node fetches again).
@@ -424,7 +424,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<bool> {
         tx.core.ix.actors.remove(t);
         tx.core.ix.secrets.remove(t);
         crate::sync::stranded::drop_asks(tx, t, |_| false)?;
-        crate::sync::held::forget_actor(tx, t)?;
+        crate::sync::held::forget_thing(tx, t)?;
         if tx.core.created(t).is_some() {
             tx.txn.remove_local(&[crate::engine::records::CREATED, t.as_bytes()].concat(), Shred::Yes)?;
             tx.core.ix.held.forget_record(t);

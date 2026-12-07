@@ -33,7 +33,7 @@ fn current_read_sync(lp: &LocalPeer, i: usize, g: Tid) -> BTreeSet<(Role, osis_c
 /// (and what their secrets' history boxes carry), each checked against peer 0's secret.
 fn opened_by_anyone(lp: &mut LocalPeer, g: Tid) -> BTreeSet<(Role, osis_crypto::Epoch)> {
     let s = lp.peers[0].engine.get_typed(&g, &ct::SECRETS).unwrap().unwrap();
-    let none = osis_keys::ActorEpochs::default();
+    let none = osis_keys::ThingEpochs::default();
     let (opened, failed) = osis_keys::open_boxes(&g, &s, &osis_keys::Opener { holder: Tid::PUBLIC, epochs: &none });
     assert!(failed.is_empty(), "{failed:?}");
     let held = lp.peers[0].engine.epochs(&g).unwrap();

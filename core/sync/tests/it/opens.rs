@@ -61,7 +61,7 @@ fn a_record_resumes_its_shared_set() {
 
 // spec/sync-set.md §3 (To be waited for: a source, or a record N keeps holding S as a member), spec/permissions.md §3 (Lost access: no peer but its account's nodes): S is
 // waited on while the connection has it open and, once closed, while the kept record holds it;
-// a peer whose proven actors the caller skips (this account's own nodes, for a self-removal)
+// a peer whose proven things the caller skips (this account's own nodes, for a self-removal)
 // holds no wait.
 #[test]
 fn waited_by_a_connection_or_a_kept_record() {
@@ -73,14 +73,14 @@ fn waited_by_a_connection_or_a_kept_record() {
     assert!(!wait(&p, &sid(9), &|_| Peer::Unlisted), "held by nobody");
     p.close();
     assert!(wait(&p, &S, &|_| Peer::Unlisted), "the peer away: its record holds S");
-    assert!(!wait(&p, &S, &other), "its record names a skipped actor");
+    assert!(!wait(&p, &S, &other), "its record names a skipped thing");
 }
 
 // spec/sync-set.md §3 (To be waited for: one the rosters name while no record of it acknowledged
 // S's current credentials), spec/sync-opens.md §5 Testing (`acked_pos`): S joins `a` while
 // `b` is away, so no record holds it: `a` waits for `b` when the rosters say `b` may hold S, and
 // not for a peer they do not name, nor once `b`'s record acknowledges S with S not a member, nor
-// past a restart of what it read; records naming the same actors are one peer; the wait comes
+// past a restart of what it read; records naming the same things are one peer; the wait comes
 // back when S's credentials move again, and once `b` holds S too it is its member.
 #[test]
 fn a_unit_just_joined_waits_for_a_peer_the_rosters_name() {
@@ -104,8 +104,8 @@ fn a_unit_just_joined_waits_for_a_peer_the_rosters_name() {
     p.close();
     p.a.restart();
     assert!(!wait(&p, &may), "nor after a restart");
-    // a second record naming the same actors (a crash's leftover until the pair's next take, §3 One
-    // record per pair) is the same peer: told by one of its records, it is told; one naming other actors is another peer
+    // a second record naming the same things (a crash's leftover until the pair's next take, §3 One
+    // record per pair) is the same peer: told by one of its records, it is told; one naming other things is another peer
     p.a.store.with_tx(|t| t.record_create([9; 32], &named(2)).map(drop)).unwrap();
     p.a.restart();
     assert!(!wait(&p, &may), "the same peer, told by its other record");
@@ -239,7 +239,7 @@ fn no_shared_set_yet_answers_14() {
 }
 
 // spec/sync-opens.md §5 (Filter): every shown credential's beacon goes to every connection, one
-// whose peer proved no actor included: a reader's sync proof and read proof.
+// whose peer proved nothing included: a reader's sync proof and read proof.
 #[test]
 fn every_beacon_goes_to_every_peer() {
     let st = StepKeys::new(1, 0);
@@ -1095,8 +1095,8 @@ fn a_peers_filter_is_held_as_sent() {
     assert_eq!(held(&r, sent, false), n + n / 2);
 }
 
-// spec/sync-opens.md §3 (pair key): a dialer the listener proved an actor to sends Resume; a
-// listener the dialer proved no actor to (its policy proved none, `Policy::identify`) answers
+// spec/sync-opens.md §3 (pair key): a dialer the listener proved a thing to sends Resume; a
+// listener the dialer proved nothing to (its policy proved none, `Policy::identify`) answers
 // Error 1, the dialer sends NoRecord, and the shared set runs keeping no record at either side.
 #[test]
 fn a_resume_from_a_dialer_proving_nothing_runs_unkept() {
@@ -1109,10 +1109,10 @@ fn a_resume_from_a_dialer_proving_nothing_runs_unkept() {
     assert!(p.a.open(p.ca, &S) && p.b.open(p.cb, &S));
 }
 
-// spec/sync-opens.md §3 (pair key): two nodes that each proved an actor keep one record, whether
+// spec/sync-opens.md §3 (pair key): two nodes that each proved a thing keep one record, whether
 // or not either held anything of the other's before.
 #[test]
-fn strangers_proving_actors_keep_a_record() {
+fn strangers_proving_things_keep_a_record() {
     let mut p = Pair::new(Side::new(1), Side::new(2), account(1), account(2));
     p.run();
     assert!(p.a.opens.record(p.ca).is_some() && p.b.opens.record(p.cb).is_some());
@@ -1939,8 +1939,8 @@ fn away_and_back(one: crate::harness::history::Gives) -> (crate::harness::World,
 /// Node 1 holds t (`one`: reads, or keeps it unread), node 2 reads it; node 2 goes away from
 /// both, `change` ends its role at node 0, node 0 writes t and node 1 takes the write. Whether
 /// node 2 is served the write when it meets node 1 again. Node 2 is away and back once first:
-/// the first reconnect after first contact names other actors than the record (issues/
-/// many-units-cost.md), and a take naming other actors judges every member. These check the
+/// the first reconnect after first contact names other things than the record (issues/
+/// many-units-cost.md), and a take naming other things judges every member. These check the
 /// outcome, not which judgement gives it: each change here also moves what node 1 holds of S
 /// (the rotation it brings), which judges every record holding S in its step.
 fn served_after_a_change_while_away(one: crate::harness::history::Gives, change: impl FnOnce(&mut crate::harness::World, osis_base::Tid)) -> bool {

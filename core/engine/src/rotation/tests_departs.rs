@@ -360,7 +360,7 @@ type Inputs = Vec<(Role, Vec<(Epoch, BTreeSet<Names>, BTreeSet<Epoch>)>, Vec<Epo
 
 /// The epochs of held rotation commits and what they read: a derived epoch is derived
 /// where the node holds the mint admin's epoch, a bare secret from history elsewhere.
-fn inputs(x: &osis_keys::ActorEpochs) -> Inputs {
+fn inputs(x: &osis_keys::ThingEpochs) -> Inputs {
     let own = |r: osis_base::Role, e: &Epoch| x.role(r).get(e).is_some_and(|i| !i.rotations.is_empty());
     osis_keys::ROLES.into_iter().map(|r| (r, x.role(r).epochs().filter(|(e, _)| own(r, e)).map(|(e, i)| (*e, i.names.clone(), i.superseded_epochs().into_iter().filter(|s| own(r, s)).collect())).collect(), x.role(r).current())).collect()
 }

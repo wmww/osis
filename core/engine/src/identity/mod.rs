@@ -6,7 +6,7 @@
 
 use osis_base::{CreationRecord, SignKey, Tid};
 use osis_crypto::{CryptoRngCore, Secret32, SigningSecret, creation_nonce, signing_key};
-use osis_keys::ActorEpochs;
+use osis_keys::ThingEpochs;
 
 /// A signing key and the thing minted with it, which this node signs as.
 #[derive(Clone)]
@@ -17,7 +17,7 @@ pub struct Identity {
     tid: Tid,
     /// A link key's secrets, from its seed (none for a node thing): held here, so each KEM key
     /// pair is derived once.
-    link: Option<ActorEpochs>,
+    link: Option<ThingEpochs>,
 }
 
 impl Identity {
@@ -46,7 +46,7 @@ impl Identity {
 
     fn of(seed: Secret32, signing: SigningSecret, record: CreationRecord) -> Identity {
         let tid = record.tid();
-        let link = record.link_key_of().map(|_| ActorEpochs::link_key(&tid, &seed));
+        let link = record.link_key_of().map(|_| ThingEpochs::link_key(&tid, &seed));
         Identity { seed, signing, record, tid, link }
     }
 
@@ -66,7 +66,7 @@ impl Identity {
     }
     /// A link key's secrets, from its seed alone (spec/crypto.md §3); none for a node thing,
     /// whose random secrets its minting gave the node's store.
-    pub fn link_epochs(&self) -> Option<ActorEpochs> {
+    pub fn link_epochs(&self) -> Option<ThingEpochs> {
         self.link.clone()
     }
     /// A link key's first read keyset's role secret.

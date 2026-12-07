@@ -4,7 +4,7 @@
 use crate::common::*;
 use osis_base::{Role, Tid};
 use osis_keys::{
-    ActorEpochs, AllHeld, Departure, GrantLog, GrantWrite, Holder, Key, Name, Names, Opener, Own, box_holder, ingest, pins,
+    ThingEpochs, AllHeld, Departure, GrantLog, GrantWrite, Holder, Key, Name, Names, Opener, Own, box_holder, ingest, pins,
     reseal_needed, roles_up_to, rotate, uncovered,
 };
 use std::collections::BTreeSet;
@@ -49,7 +49,7 @@ fn grant_raced_by_rotation() {
     let reseal = osis_keys::box_holder(&a, &v, &hist(&a, &v, &s), &sealed_rcpt(g, Role::Read, &ge), &read(), &mut *rg).unwrap().unwrap();
     reseal.apply(&mut s);
     assert!(reseal_needed(&a, &s, &v, &holders).is_empty());
-    let mut gv = ActorEpochs::default();
+    let mut gv = ThingEpochs::default();
     ingest(&a, &s, &Opener { holder: g, epochs: &ge }, &mut gv, None).unwrap();
     assert!(gv.read.secret(&v.read.newest().unwrap()).is_some());
 }
@@ -91,7 +91,7 @@ fn rotation_held_before_the_removal() {
     let e3 = heal.role(Role::Read).unwrap().epoch;
     assert!(uncovered(&v, Role::Read, &e3, &deps, &AllHeld).is_empty());
     assert!(!merge_due_at(&v, Role::Read, &deps, &AllHeld));
-    let mut mv = ActorEpochs::default();
+    let mut mv = ThingEpochs::default();
     ingest(&a, &s, &Opener { holder: m, epochs: &me }, &mut mv, None).unwrap();
     assert!(mv.read.secret(&e3).is_none());
     // A holder boxed write is boxed read too.
@@ -189,6 +189,6 @@ fn pins_hold_the_tail() {
 
 /// The merge rule (spec/crypto.md §4, Encrypting under) at a node that may rotate `r`: some
 /// current epoch of `r`, not only the newest, misses a known departure.
-fn merge_due_at(epochs: &ActorEpochs, r: Role, departures: &[Departure], held: &dyn osis_keys::Held) -> bool {
+fn merge_due_at(epochs: &ThingEpochs, r: Role, departures: &[Departure], held: &dyn osis_keys::Held) -> bool {
     epochs.role(r).current().iter().any(|e| !uncovered(epochs, r, e, departures, held).is_empty())
 }

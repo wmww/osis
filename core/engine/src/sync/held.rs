@@ -130,7 +130,7 @@ pub(crate) fn note_arrival(tx: &mut Tx<'_>, h: &osis_commit::Header) -> Result<(
 /// Thing `a`'s secrets go (a loss, a destruction, `a` forgotten): its role arrival, its
 /// causes, its timed-loss record and its per-thing rows (`Core::unfollow_thing_rows`) go with
 /// them, so nothing left names it.
-pub(crate) fn forget_actor(tx: &mut Tx<'_>, a: &Tid) -> Result<()> {
+pub(crate) fn forget_thing(tx: &mut Tx<'_>, a: &Tid) -> Result<()> {
     crate::rotation::forget_timed(tx, a)?;
     crate::rotation::claimed::forget(tx, a)?;
     tx.core.unfollow_thing_rows(a);
@@ -197,7 +197,7 @@ impl Engine {
         }
         let leaving = self.lost_leaving()?;
         let wait = &self.core.ix.held_wait;
-        let ready: Vec<Tid> = leaving.actors.iter().filter(|(_, cs)| cs.iter().all(|x| x == c || !wait.contains(x))).map(|(a, _)| *a).collect();
+        let ready: Vec<Tid> = leaving.things.iter().filter(|(_, cs)| cs.iter().all(|x| x == c || !wait.contains(x))).map(|(a, _)| *a).collect();
         if !ready.is_empty() {
             self.forget_lost(crate::rotation::LostScope::Only(&ready))?;
         }

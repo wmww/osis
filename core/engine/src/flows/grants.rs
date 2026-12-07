@@ -470,7 +470,7 @@ type Frozen = (BTreeSet<Role>, (osis_keys::SecretsWrite, osis_keys::KeysWrite));
 /// rotates (a party leaving it, who derives that epoch) the box is stale at every node and a
 /// node that may rotate `target` rotates it random before encrypting under it again (models
 /// depjoint, depcarry `C_f1`; control `E_f1stale`).
-fn freezing(tx: &mut Tx<'_>, who: &Tid, target: Tid, m: Tid, epochs: &osis_keys::ActorEpochs, roles: &BTreeSet<Role>, rcpt: Option<&osis_keys::Recipient>) -> Result<Option<Frozen>> {
+fn freezing(tx: &mut Tx<'_>, who: &Tid, target: Tid, m: Tid, epochs: &osis_keys::ThingEpochs, roles: &BTreeSet<Role>, rcpt: Option<&osis_keys::Recipient>) -> Result<Option<Frozen>> {
     let mut frozen = Vec::new();
     for r in [Role::Sync, Role::Read].into_iter().filter(|r| roles.contains(r)) {
         let re = epochs.role(r);

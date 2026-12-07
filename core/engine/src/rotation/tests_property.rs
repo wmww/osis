@@ -3,10 +3,10 @@
 //! mixes forks (rotations on stale states, leaving holders out), departures (removals,
 //! lowerings, `until`s finalized, self-removals forging what a writer can), vandals (a rotation
 //! boxing nobody), re-grants, invalid rotations (a rotator lowered unaware), compactions, holder
-//! actors in cycles (a peer reading G only through them leaves the last), a rotator lacking a
+//! things in cycles (a peer reading G only through them leaves the last), a rotator lacking a
 //! role's secret, and an admin acting while some departures are withheld from it. Forgers and
 //! vandals are hostile: their nodes act no more, and an honest admin removes them (and the
-//! actors they are mint admin of) before settling, the re-key from their lockouts. Every node
+//! things they are mint admin of) before settling, the re-key from their lockouts. Every node
 //! settles under the walk's side of each admin dispute. The seed picks an emphasis (seed mod 4:
 //! forks, departures, forgeries, cycles); every feature stays on its own draws.
 
@@ -36,7 +36,7 @@ struct Reached {
 }
 
 
-/// A box: (actor, role, epoch, holder).
+/// A box: (thing, role, epoch, holder).
 type BoxAt = (Tid, Role, Epoch, Tid);
 
 /// A rotator's view when it made an epoch.
@@ -69,8 +69,8 @@ struct Handed {
 struct Run {
     lp: LocalPeer,
     tids: Vec<Tid>,
-    /// Each actor with the peer that made it (its mint admin, never lowered).
-    actors: Vec<(Tid, usize)>,
+    /// Each thing with the peer that made it (its mint admin, never lowered).
+    things: Vec<(Tid, usize)>,
     /// Every secret each peer held or made at any point: what a departed peer keeps.
     ever: Vec<BTreeSet<Key>>,
     /// The secrets each peer was handed by a grant, each with the grant (`Handed`): the
@@ -82,7 +82,7 @@ struct Run {
     handed: Vec<BTreeMap<Key, Handed>>,
     made: BTreeMap<Key, Made>,
     /// Boxes a re-seal wrote to a holder at a keyset whose secret its writer lacked: the
-    /// box (actor, role, epoch, holder), the keyset, and the commits the writer held.
+    /// box (thing, role, epoch, holder), the keyset, and the commits the writer held.
     resealed: Vec<(BoxAt, Epoch, BTreeSet<CommitId>)>,
     /// The holders (no peers) each rotation commit boxes, per role, each with the keyset
     /// its box names, as its rotator's state read just after it (`record`).
@@ -92,7 +92,7 @@ struct Run {
     hostile: BTreeSet<usize>,
     /// The history's steps, for a failure's message.
     log: Vec<String>,
-    /// Every `secrets.0` state of an actor any node held after each write, and every secret any
+    /// Every `secrets.0` state of a thing any node held after each write, and every secret any
     /// node held: what a departed party that kept every state it met opens (`opens_in`). Noted
     /// after each write, not each step: a rotation removes the boxes at the epochs it supersedes,
     /// so a box another write of the same step replaced is in no later state.
@@ -105,19 +105,19 @@ struct Run {
     secrets: BTreeMap<Key, osis_crypto::Secret32>,
     /// When each peer first held each secret (an index into `log`).
     first: BTreeMap<(usize, Key), usize>,
-    /// Whether an actor holding a role on another rotated: the epochs boxing or proving its
+    /// Whether a thing holding a role on another rotated: the epochs boxing or proving its
     /// old keyset go stale, which only a rotation clears (spec/crypto.md §4, Stale).
     holder_rotated: bool,
-    /// Per actors of a peer, what it holds of them (`holds`), kept while what it read stands.
+    /// Per things of a peer, what it holds of them (`holds`), kept while what it read stands.
     holds: crate::engine::Kept<Vec<Tid>, Holds>,
     /// Each peer's `holds` at its last `note`: noted again only once it moved.
     noted: Vec<Option<Holds>>,
 }
 
-/// What a peer holds of the actors: the keys it holds secrets of, and its `secrets.0` state of each.
+/// What a peer holds of the things: the keys it holds secrets of, and its `secrets.0` state of each.
 type Holds = (BTreeSet<Key>, Vec<(Tid, Option<ct::Secrets>)>);
 
-/// `Holds` of engine `e` over actors `all`.
+/// `Holds` of engine `e` over things `all`.
 fn holds(e: &mut crate::Engine, all: &[Tid]) -> crate::Result<Holds> {
     let mut states = Vec::new();
     for a in all {
@@ -126,7 +126,7 @@ fn holds(e: &mut crate::Engine, all: &[Tid]) -> crate::Result<Holds> {
     Ok((held_keys(e, all), states))
 }
 
-/// The keys engine `e` holds secrets of, of actors `all`.
+/// The keys engine `e` holds secrets of, of things `all`.
 fn held_keys(e: &crate::Engine, all: &[Tid]) -> BTreeSet<Key> {
     let mut out = BTreeSet::new();
     for t in all {
@@ -156,10 +156,10 @@ impl Drop for Run {
 }
 
 impl Run {
-    fn new(lp: LocalPeer, actors: Vec<(Tid, usize)>, rng: Rng) -> Run {
+    fn new(lp: LocalPeer, things: Vec<(Tid, usize)>, rng: Rng) -> Run {
         let tids: Vec<Tid> = (0..N).map(|i| lp.peers[i].engine.tid()).collect();
-        let mut run = Run { lp, tids, actors, ever: vec![BTreeSet::new(); N], handed: vec![BTreeMap::new(); N], made: BTreeMap::new(), resealed: Vec::new(), boxed: BTreeMap::new(), states: Vec::new(), state_step: Vec::new(), stale: BTreeSet::new(), secrets: BTreeMap::new(), rng, hostile: BTreeSet::new(), log: Vec::new(), first: BTreeMap::new(), holder_rotated: false, holds: crate::engine::Kept::new("rotation property: holds"), noted: vec![None; N] };
-        run.log.push(format!("actors {:?} (owners), peers {:?}", run.actors, run.tids));
+        let mut run = Run { lp, tids, things, ever: vec![BTreeSet::new(); N], handed: vec![BTreeMap::new(); N], made: BTreeMap::new(), resealed: Vec::new(), boxed: BTreeMap::new(), states: Vec::new(), state_step: Vec::new(), stale: BTreeSet::new(), secrets: BTreeMap::new(), rng, hostile: BTreeSet::new(), log: Vec::new(), first: BTreeMap::new(), holder_rotated: false, holds: crate::engine::Kept::new("rotation property: holds"), noted: vec![None; N] };
+        run.log.push(format!("things {:?} (owners), peers {:?}", run.things, run.tids));
         run.note();
         run
     }
@@ -169,7 +169,7 @@ impl Run {
         Run {
             lp: self.lp.copy().unwrap(),
             tids: self.tids.clone(),
-            actors: self.actors.clone(),
+            things: self.things.clone(),
             ever: self.ever.clone(),
             handed: self.handed.clone(),
             made: self.made.clone(),
@@ -190,7 +190,7 @@ impl Run {
     }
 
     fn all(&self) -> Vec<Tid> {
-        self.actors.iter().map(|a| a.0).collect()
+        self.things.iter().map(|a| a.0).collect()
     }
 
     fn held(&self, p: usize) -> BTreeSet<Key> {
@@ -198,7 +198,7 @@ impl Run {
     }
 
     /// Notes what each peer holds: its secrets (`ever`, `first`, `secrets`) and its `secrets.0`
-    /// state of each actor.
+    /// state of each thing.
     fn note(&mut self) {
         let all = self.all();
         for p in 0..N {
@@ -225,7 +225,7 @@ impl Run {
         }
     }
 
-    /// The boxes new in state `s` of actor `a` (in no state of it met before) to a holder
+    /// The boxes new in state `s` of thing `a` (in no state of it met before) to a holder
     /// at a keyset peer `p`, the first node holding them, holds superseded.
     fn stale_boxes(&self, p: usize, a: Tid, s: &ct::Secrets) -> Vec<BoxAt> {
         use osis_keys::aspects::from_schema;
@@ -241,11 +241,11 @@ impl Run {
     }
 
     /// Peer `i` granted peer `j` role `r` on `t`: notes what that handed `j` (`handed`), on `t`
-    /// and, through boxes to `t` as a holder, on the actors `t` holds a role on. A grant's
+    /// and, through boxes to `t` as a holder, on the things `t` holds a role on. A grant's
     /// box carries what its author held when writing it (spec/crypto.md §4, Boxes), so the
     /// epochs a rotation the grant made first count too.
     fn grant(&mut self, i: usize, j: usize, t: Tid, r: Role) {
-        // the actors `i` may read
+        // the things `i` may read
         let all: Vec<Tid> = self.all().into_iter().filter(|a| self.lp.peers[i].engine.get_typed(a, &ct::SECRETS).is_ok()).collect();
         let before = openable(&mut self.lp, i, &all, self.tids[j], BTreeSet::new());
         let ids = super::tests::commit_ids(&mut self.lp, i);
@@ -294,7 +294,7 @@ impl Run {
         self.lp.peers[at].engine.core.key_holders(t).into_iter().find(|h| h.0 == self.tids[d]).map(|h| h.1)
     }
 
-    /// Every epoch of any actor known anywhere, and the commits peer `i` holds.
+    /// Every epoch of any thing known anywhere, and the commits peer `i` holds.
     fn before(&mut self, i: usize) -> (BTreeSet<Key>, BTreeSet<CommitId>) {
         let mut known = BTreeSet::new();
         for p in 0..N {
@@ -311,7 +311,7 @@ impl Run {
 
     /// Records the epochs peer `i` made since `before`, each with the peers below its role as
     /// the history stood just after its rotation commit (`access_at`): a step may remove a peer
-    /// from a holder after its cascade rotated an actor boxing that holder, when the peer
+    /// from a holder after its cascade rotated a thing boxing that holder, when the peer
     /// still read through it.
     fn record(&mut self, i: usize, (known, held): &(BTreeSet<Key>, BTreeSet<CommitId>)) {
         for t in self.all() {
@@ -322,19 +322,19 @@ impl Run {
                         let own = self.lp.peers[i].engine.core.ix.epoch_intro.get(&(t, r, *x)).map(|v| v.1);
                         let after = own.and_then(|c| self.after(i, &c));
                         // a peer reading a holder the epoch boxes reads it rightly
-                        let via = self.boxed_actors(i, t, r, x);
+                        let via = self.boxed_holders(i, t, r, x);
                         if let Some(c) = own {
                             self.boxed.insert((c, r), via.clone());
                         }
                         // its rotator holds what it made (a leaver rotating in its own
                         // self-removal): rule 1 judges who encrypts under it after
                         let below: BTreeSet<usize> = (0..N).filter(|d| *d != i && !access_at(self, i, *d, t, r, after) && !via.iter().any(|(m, _)| access_at(self, i, *d, *m, r, after))).collect();
-                        // a rotator lacking the secret of the keyset it seals a boxed actor at
+                        // a rotator lacking the secret of the keyset it seals a boxed thing at
                         // judges it by order alone (spec/crypto.md §4, the limit for an epoch whose
                         // secret the node lacks): a departed peer may open the epoch by that box
                         // where order allows it (`excused`)
                         let blind: BTreeSet<(Tid, Epoch)> = via.iter().copied().filter(|(m, k)| !self.ever[i].contains(&(*m, r, *k))).collect();
-                        self.log.push(format!("  made actor {} {r:?} n{} {:?} at peer {i}, below {below:?}, blind {}", self.actors.iter().position(|a| a.0 == t).unwrap(), x.n(), &x.nonce()[..2], blind.len()));
+                        self.log.push(format!("  made thing {} {r:?} n{} {:?} at peer {i}, below {below:?}, blind {}", self.things.iter().position(|a| a.0 == t).unwrap(), x.n(), &x.nonce()[..2], blind.len()));
                         let carried = e.role(r).held_established().map(|(y, _)| y).filter(|y| y.n() < x.n()).collect();
                         self.made.insert((t, r, *x), Made { held: held.iter().copied().chain(own).collect(), below, blind, carried });
                     }
@@ -350,9 +350,9 @@ impl Run {
         Some(osis_perm::Point { ts: h.ts, node: h.signer, commit: CommitId([0xff; 32]) })
     }
 
-    /// The holders (no peers) epoch `e` of role `r` of actor `a` boxes in peer `i`'s
+    /// The holders (no peers) epoch `e` of role `r` of thing `a` boxes in peer `i`'s
     /// `secrets.0` state, each with the keyset its box names (each, for a joint box).
-    fn boxed_actors(&mut self, i: usize, a: Tid, r: Role, e: &Epoch) -> BTreeSet<(Tid, Epoch)> {
+    fn boxed_holders(&mut self, i: usize, a: Tid, r: Role, e: &Epoch) -> BTreeSet<(Tid, Epoch)> {
         let s = self.lp.peers[i].engine.get_typed(&a, &ct::SECRETS).ok().flatten().unwrap_or_default();
         let at = |k: &ct::BoxKey| k.role == r && osis_keys::aspects::from_schema(&k.epoch).is_ok_and(|x| x == *e);
         s.boxes.iter().filter(|(k, _)| at(k) && !self.tids.contains(&k.holder.0)).flat_map(|(k, b)| osis_keys::box_keysets(b).into_iter().map(move |x| (k.holder.0, x))).collect()
@@ -384,14 +384,14 @@ impl Run {
         if held.contains(c) && self.boxed.get(&(*c, r)).into_iter().flatten().any(|(m2, k2)| self.superseded(o, held, *m2, r, k2)) {
             return false;
         }
-        let Some(om) = self.actors.iter().find(|x| x.0 == m).map(|x| x.1) else { return true };
+        let Some(om) = self.things.iter().find(|x| x.0 == m).map(|x| x.1) else { return true };
         let Some(dep) = tail_departure_point(self, om, m, d, r) else { return true };
         let Some(h) = core.ix.commits.get(c).map(|x| &x.header) else { return true };
         let made = osis_perm::Point { ts: h.ts, node: h.signer, commit: *c };
         !(held.contains(&dep.commit) && made < dep)
     }
 
-    /// Peer `i` rotates `rot` of `t`, leaving out each other member (peer or actor) at random, or
+    /// Peer `i` rotates `rot` of `t`, leaving out each other member (peer or thing) at random, or
     /// everyone (`nobody`: an epoch with no box, a vandal's); refused, nothing. Whether it was made.
     fn rotate(&mut self, i: usize, t: Tid, rot: &BTreeSet<Role>, nobody: bool) -> bool {
         let made = self.rotate_at(i, t, rot, nobody);
@@ -449,27 +449,27 @@ fn rotation_history(seed: u64) -> Reached {
     let mut lp = LocalPeer::new(N, seed, Time(1_700_000_000_000)).unwrap();
     lp.sync_all().unwrap();
     let tids: Vec<Tid> = (0..N).map(|i| lp.peers[i].engine.tid()).collect();
-    // actors: G (peer 0's); with holders, one or two more, some of peer 2's, granted
+    // things: G (peer 0's); with holders, one or two more, some of peer 2's, granted
     // roles on each other around a cycle
-    let mut actors = vec![(sealable_actor(&mut lp, 0), 0)];
+    let mut things = vec![(sealable_actor(&mut lp, 0), 0)];
     let cycle = emphasis == 3 || rng.next(6) == 0;
     if cycle {
         let two = rng.next(2) == 0;
         for _ in 0..1 + rng.next(2) {
             let o = if two && rng.next(2) == 0 { 2 } else { 0 };
-            actors.push((sealable_actor(&mut lp, o), o));
+            things.push((sealable_actor(&mut lp, o), o));
         }
     }
     lp.sync_all().unwrap();
-    let k = actors.len();
+    let k = things.len();
     // holders granted before others' grants are held (half the seeds), or each synced at once
     let hidden = rng.next(2) == 0;
     if cycle {
         for i in 0..k {
             for j in (0..k).filter(|j| *j != i) {
                 if j == (i + 1) % k || rng.next(3) == 0 {
-                    let (t, o) = actors[i];
-                    let _ = lp.peers[o].engine.grant(&t, &actors[j].0, &grant(ROLES[rng.next(ROLES.len() as u64) as usize]));
+                    let (t, o) = things[i];
+                    let _ = lp.peers[o].engine.grant(&t, &things[j].0, &grant(ROLES[rng.next(ROLES.len() as u64) as usize]));
                     if !hidden {
                         lp.sync_all().unwrap();
                     }
@@ -477,11 +477,11 @@ fn rotation_history(seed: u64) -> Reached {
             }
         }
     }
-    // every peer on G, and some on each other actor; with holders, in half the seeds a
-    // deep peer instead on the last actor alone: it reads G only through the chain of holder
-    // actors, so departs below G
-    let deep = (cycle && rng.next(2) == 0).then(|| 1 + rng.next(N as u64 - 1) as usize).filter(|p| actors.iter().all(|a| a.1 != *p));
-    for (ai, &(t, o)) in actors.iter().enumerate() {
+    // every peer on G, and some on each other thing; with holders, in half the seeds a
+    // deep peer instead on the last thing alone: it reads G only through the chain of holders,
+    // so departs below G
+    let deep = (cycle && rng.next(2) == 0).then(|| 1 + rng.next(N as u64 - 1) as usize).filter(|p| things.iter().all(|a| a.1 != *p));
+    for (ai, &(t, o)) in things.iter().enumerate() {
         for p in (1..N).filter(|p| *p != o) {
             let granted = if deep == Some(p) { ai == k - 1 } else { ai == 0 || rng.next(3) == 0 };
             if granted {
@@ -493,14 +493,14 @@ fn rotation_history(seed: u64) -> Reached {
         }
     }
     lp.sync_all().unwrap();
-    let mut run = Run::new(lp, actors, rng);
+    let mut run = Run::new(lp, things, rng);
     reached.cycle = k > 1;
     // the commits lowering a grant: what the withheld admin may miss
     let mut departing: BTreeSet<CommitId> = BTreeSet::new();
     let rounds = 3 + run.rng.next(4);
     for _ in 0..rounds {
         for i in 0..N {
-            let (t, o) = run.actors[run.rng.next(k as u64) as usize];
+            let (t, o) = run.things[run.rng.next(k as u64) as usize];
             let Some(ri) = run.lp.peers[i].engine.core.role_now(&run.tids[i], &t) else { continue };
             if run.rng.next(2) == 0 || run.hostile.contains(&i) {
                 continue;
@@ -566,7 +566,7 @@ fn rotation_history(seed: u64) -> Reached {
                     if !rot.is_empty() {
                         // boxing nobody, itself included, is no honest node's rotation: a
                         // vandal's lockout (notes/keys.md, Lockouts), so its node is hostile
-                        // from here on, and never the actor's mint admin (whom nobody removes)
+                        // from here on, and never the thing's mint admin (whom nobody removes)
                         let nobody = run.rng.next(8) == 0 && i != o;
                         if run.rotate(i, t, &rot, nobody) && nobody {
                             run.hostile.insert(i);
@@ -581,8 +581,8 @@ fn rotation_history(seed: u64) -> Reached {
                 let now = super::tests::commit_ids(&mut run.lp, i);
                 departing.extend(now.difference(&before.1).copied());
             }
-            let ti = run.actors.iter().position(|a| a.0 == t).unwrap();
-            run.log.push(format!("peer {i} ({ri:?}) on actor {ti}: kind {kind}, j {j}"));
+            let ti = run.things.iter().position(|a| a.0 == t).unwrap();
+            run.log.push(format!("peer {i} ({ri:?}) on thing {ti}: kind {kind}, j {j}"));
             run.record(i, &before);
             run.note();
         }
@@ -591,16 +591,16 @@ fn rotation_history(seed: u64) -> Reached {
         run.sync_some(all);
         run.lp.advance(run.rng.next(2_000));
     }
-    // the deep peer leaves the last actor (its mint admin removes it, half the time synced to
+    // the deep peer leaves the last thing (its mint admin removes it, half the time synced to
     // everyone before X acts), so a blind sealer of G meets a stale box below what it seals
     if let Some(d) = deep.filter(|d| !run.hostile.contains(d)) {
-        let (t, o) = run.actors[k - 1];
+        let (t, o) = run.things[k - 1];
         let before = run.before(o);
         if run.lp.peers[o].engine.lower(&t, &Lowering { holder: run.tids[d], new: None, retain: None }).is_ok() {
             reached.departed = true;
             let now = super::tests::commit_ids(&mut run.lp, o);
             departing.extend(now.difference(&before.1).copied());
-            run.log.push(format!("peer {o} removes deep peer {d} from actor {}", k - 1));
+            run.log.push(format!("peer {o} removes deep peer {d} from thing {}", k - 1));
             run.record(o, &before);
             run.note();
             if run.rng.next(2) == 0 {
@@ -611,7 +611,7 @@ fn rotation_history(seed: u64) -> Reached {
     }
     // X: an honest admin of G that stays one at peer 0, given everything but some departing
     // commits (and, rarely, others), re-seals and rotates
-    let g = run.actors[0].0;
+    let g = run.things[0].0;
     // a hostile node acts no more (a hostile admin of a holder boxing a departed peer is
     // no rule's to stop): with no honest admin of G (its mint admin a forger), no X
     if let Some(x) = (1..N).chain([0]).find(|p| !run.hostile.contains(p) && run.lp.peers[0].engine.core.role_now(&run.tids[*p], &g) == Some(Role::Admin)) {
@@ -651,13 +651,13 @@ fn rotation_history(seed: u64) -> Reached {
         }
     }
     // the re-key after a hostile node's lockout (notes/keys.md, Lockouts): an honest admin
-    // removes each hostile peer still holding a grant on an actor, and each holder whose
+    // removes each hostile peer still holding a grant on a thing, and each holder whose
     // mint admin is hostile (no keyset of it may ever know a departure from it)
     run.lp.sync_all().unwrap();
-    for (t, o) in run.actors.clone() {
+    for (t, o) in run.things.clone() {
         let Some(a) = (0..N).find(|p| !run.hostile.contains(p) && run.lp.peers[*p].engine.core.role_now(&run.tids[*p], &t) == Some(Role::Admin)) else { continue };
         let peers = run.hostile.iter().filter(|h| **h != o).map(|h| (format!("peer {h}"), run.tids[*h]));
-        let groups = run.actors.iter().filter(|(m, mo)| *m != t && run.hostile.contains(mo)).map(|(m, _)| (format!("actor {m:?}"), *m));
+        let groups = run.things.iter().filter(|(m, mo)| *m != t && run.hostile.contains(mo)).map(|(m, _)| (format!("thing {m:?}"), *m));
         let gone: Vec<(String, Tid)> = peers.chain(groups).collect();
         for (h, ht) in gone {
             let before = run.before(a);
@@ -665,8 +665,8 @@ fn rotation_history(seed: u64) -> Reached {
                 let now = super::tests::commit_ids(&mut run.lp, a);
                 departing.extend(now.difference(&before.1).copied());
                 reached.departed = true;
-                let ti = run.actors.iter().position(|x| x.0 == t).unwrap();
-                run.log.push(format!("peer {a} removes hostile {h} from actor {ti}"));
+                let ti = run.things.iter().position(|x| x.0 == t).unwrap();
+                run.log.push(format!("peer {a} removes hostile {h} from thing {ti}"));
                 run.record(a, &before);
                 run.note();
             }
@@ -701,8 +701,8 @@ fn invalid_rotations(run: &Run) -> bool {
 }
 
 /// Syncs everything, then rounds of every node's re-seals (and, with `rotate`, due rotations) on
-/// every actor it holds until nothing is written: a node writes only what it holds
-/// (spec/sync-set.md §2 Writing), and a role through a holder on an actor no unit it syncs
+/// every thing it holds until nothing is written: a node writes only what it holds
+/// (spec/sync-set.md §2 Writing), and a role through a holder on a thing no unit it syncs
 /// carries holds it nothing (§2 First entry).
 fn settle(run: &mut Run, seed: u64, rotate: bool) {
     run.lp.sync_all().unwrap();
@@ -724,8 +724,8 @@ fn settle(run: &mut Run, seed: u64, rotate: bool) {
                 }
                 n += a + b;
                 if a + b > 0 {
-                    let ti = run.actors.iter().position(|x| x.0 == t).unwrap();
-                    run.log.push(format!("settle: peer {p} on actor {ti}: {a} re-seals, {b} rotations"));
+                    let ti = run.things.iter().position(|x| x.0 == t).unwrap();
+                    run.log.push(format!("settle: peer {p} on thing {ti}: {a} re-seals, {b} rotations"));
                 }
             }
             if !concurrent {
@@ -750,7 +750,7 @@ fn walk_sides(run: &mut Run) -> usize {
     (0..N).map(|p| run.lp.peers[p].engine.take_walk_sides()).sum()
 }
 
-/// Whether peer `d` may read role `r` of actor `t` in peer `at`'s rosters: a holder of it for
+/// Whether peer `d` may read role `r` of thing `t` in peer `at`'s rosters: a holder of it for
 /// keys, itself or through a holder it may read at `r` whose grant has key access there (a
 /// keyless grant, closing a cycle, gives no read access through it: spec/permissions.md
 /// §3 Role cycles, spec/crypto.md §4 Key access).
@@ -793,13 +793,13 @@ fn access_at(run: &Run, at: usize, d: usize, t: Tid, r: Role, point: Option<osis
 fn check(run: &mut Run, seed: u64, rotated: bool) {
     let all = run.all();
     // what each party's own node opens of the states met (`self_opened`): the check reads it for
-    // every actor and role
+    // every thing and role
     let mut own_opened: BTreeMap<usize, Vec<(Key, Via)>> = BTreeMap::new();
-    for (t, o) in run.actors.clone() {
+    for (t, o) in run.things.clone() {
         let direct: Vec<(usize, Role)> = (0..N).filter(|p| !run.hostile.contains(p)).filter_map(|p| run.key_role(o, &t, p).map(|r| (p, r))).collect();
         let role = |p: usize| direct.iter().find(|x| x.0 == p).map(|x| x.1);
         // a hostile mint admin is never removed and acts no more: nothing recovers its lockouts
-        // (notes/keys.md, Lockouts), so the actor need not settle
+        // (notes/keys.md, Lockouts), so the thing need not settle
         if rotated && !run.hostile.contains(&o) {
             let blocked = super::tests::blocked_at(&mut run.lp, o, t);
             assert!(blocked.is_empty(), "seed {seed}: the mint admin of {t:?} settles with {blocked:?} blocked");
@@ -875,7 +875,7 @@ fn check(run: &mut Run, seed: u64, rotated: bool) {
                 let holder_at: BTreeSet<Epoch> = run.made.keys().filter(|(t2, r2, e2)| *t2 == t && *r2 == r && held_while_current(run, o, d, t, r, e2)).map(|k| k.2).collect();
                 let regained = |e: &Epoch| run.made.iter().any(|((t2, r2, e2), m)| *t2 == t && *r2 == r && (!m.below.contains(&d) || holder_at.contains(e2)) && m.carried.contains(e) && run.ever[d].contains(&(t, r, *e2)));
                 // the boxes within the limit for `d` (`excused`), in any epoch of the history: a
-                // cascade seals a holder blind in an epoch of an actor `t`'s epoch boxes
+                // cascade seals a holder blind in an epoch of a thing `t`'s epoch boxes
                 let made = run.made.iter().flat_map(|((t2, r2, e2), m)| m.blind.iter().map(move |(bm, k)| ((*t2, *r2, *e2, *bm), *k, &m.held)));
                 let resealed = run.resealed.iter().map(|(b, k, held)| (*b, *k, held));
                 let limit: BTreeSet<BoxAt> = made.chain(resealed).filter(|(b, k, held)| run.excused(o, held, b.3, b.1, k, d)).map(|x| x.0).collect();
@@ -950,15 +950,15 @@ fn left_reading(run: &Run, o: usize, d: usize, k: &Key) -> bool {
 /// state met with and without them), each box on the way with the step its state was first met at, and what it
 /// held rightly (`own`), was handed, and lost (`lost`).
 fn dump(run: &mut Run, o: usize, d: usize, k: Key, own: &BTreeSet<Key>, limit: &BTreeSet<BoxAt>, lost: &[CommitId]) {
-    let name = |run: &Run, t: &Tid| run.tids.iter().position(|x| x == t).map(|p| format!("peer {p}")).or_else(|| run.actors.iter().position(|a| a.0 == *t).map(|a| format!("actor {a}"))).unwrap_or_else(|| format!("{t:?}"));
+    let name = |run: &Run, t: &Tid| run.tids.iter().position(|x| x == t).map(|p| format!("peer {p}")).or_else(|| run.things.iter().position(|a| a.0 == *t).map(|a| format!("thing {a}"))).unwrap_or_else(|| format!("{t:?}"));
     let ep = |e: &Epoch| format!("n{} {:?}", e.n(), &e.nonce()[..2]);
     let key = |run: &Run, k: &Key| format!("{} {:?} {}", name(run, &k.0), k.1, ep(&k.2));
     let mut out = vec![format!("== dump: peer {d} opens {}", key(run, &k))];
     for (i, t) in run.tids.iter().enumerate() {
         out.push(format!("peer {i}: {t:?}{}", if run.hostile.contains(&i) { " (hostile)" } else { "" }));
     }
-    for (i, (t, ow)) in run.actors.iter().enumerate() {
-        out.push(format!("actor {i}: {t:?}, mint admin peer {ow}"));
+    for (i, (t, ow)) in run.things.iter().enumerate() {
+        out.push(format!("thing {i}: {t:?}, mint admin peer {ow}"));
     }
     if let Some(m) = run.made.get(&k) {
         let rotator = run.lp.peers[o].engine.core.ix.epoch_intro.get(&k).and_then(|(_, c)| run.lp.peers[o].engine.core.ix.commits.get(c)).map(|c| name(run, &c.header.signer));
@@ -1007,7 +1007,7 @@ fn departure(run: &Run, o: usize, t: Tid, d: usize, r: Role) -> Option<CommitId>
     departure_point(run, o, t, d, r).map(|p| p.commit)
 }
 
-/// The grant write (on any actor) at which peer `d` last lost role `r` of `t` by every path in
+/// The grant write (on any thing) at which peer `d` last lost role `r` of `t` by every path in
 /// peer `o`'s settled timelines (`access_at`): the newest applied write with `d` reading `t` just
 /// before it and not just after.
 fn path_loss(run: &Run, o: usize, d: usize, t: Tid, r: Role) -> Option<CommitId> {

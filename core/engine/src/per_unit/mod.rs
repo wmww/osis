@@ -2,7 +2,7 @@
 //! entitlement), sections per thing, wraps, stamps and deposits, the keys a peer's head
 //! calls for, certificate blobs. Synchronous functions over the `Engine`.
 
-pub(crate) mod actors;
+pub(crate) mod heads;
 mod blobs;
 pub(crate) use blobs::RoleKeyEpochs;
 mod certs;

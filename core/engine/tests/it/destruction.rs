@@ -74,7 +74,7 @@ fn a_destroyed_thing_is_held_and_released_as_any_thing() {
     e.released(&[t, x].into()).unwrap();
     let e = &mut lp.peers[0].engine;
     assert_eq!(e.core.created(&t).is_some(), e.core.created(&x).is_some(), "released: its record as x's");
-    assert_eq!(e.held_actors().contains(&t), e.held_actors().contains(&x), "released: its secrets as x's");
+    assert_eq!(e.held_things().contains(&t), e.held_things().contains(&x), "released: its secrets as x's");
 }
 
 // spec/history.md §11 (Destruction: a destroyed thing keeps its record while a held thing needs

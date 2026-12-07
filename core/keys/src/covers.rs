@@ -4,7 +4,7 @@
 //! holder's new keyset (`members`).
 
 use crate::aspects::box_key;
-use crate::epoch::{ActorEpochs, ROLES};
+use crate::epoch::{ThingEpochs, ROLES};
 use crate::open::has_box;
 use crate::names::{Held, Key, Name, Names};
 use osis_base::{Role, Tid};
@@ -178,12 +178,12 @@ pub fn pins(n: &Names, r: Role, d: &Departure, held: &dyn Held) -> bool {
 /// entry no keyset commits to). A rotator that is no leaver naming a departure it holds while
 /// boxing the departed party covers it all the same: such a rotator could hand it the secret
 /// anyway, so an epoch keeps a departed party out only as far as its rotator does.
-pub fn covers(epochs: &ActorEpochs, r: Role, e: &Epoch, d: &Departure, held: &dyn Held) -> bool {
+pub fn covers(epochs: &ThingEpochs, r: Role, e: &Epoch, d: &Departure, held: &dyn Held) -> bool {
     !d.concerns(r) || epochs.role(r).get(e).is_some_and(|i| i.covering_names(r, e, held).any(|n| pins(n, r, d, held)))
 }
 
 /// The known departures epoch `e` of role `r` does not cover.
-pub fn uncovered<'a>(epochs: &ActorEpochs, r: Role, e: &Epoch, departures: &'a [Departure], held: &dyn Held) -> Vec<&'a Departure> {
+pub fn uncovered<'a>(epochs: &ThingEpochs, r: Role, e: &Epoch, departures: &'a [Departure], held: &dyn Held) -> Vec<&'a Departure> {
     departures.iter().filter(|d| !covers(epochs, r, e, d, held)).collect()
 }
 
@@ -197,7 +197,7 @@ pub struct Holder {
 /// Re-seal trigger (spec/permissions.md §3): holders lacking a box at a current epoch of a role
 /// they hold, with the roles to re-seal (`box_holder`). The caller decides after a sync pass of
 /// the thing's units that fetched everything, and only for roles it may rotate.
-pub fn reseal_needed(thing: &Tid, secrets: &Secrets, epochs: &ActorEpochs, holders: &[Holder]) -> Vec<(Tid, BTreeSet<Role>)> {
+pub fn reseal_needed(thing: &Tid, secrets: &Secrets, epochs: &ThingEpochs, holders: &[Holder]) -> Vec<(Tid, BTreeSet<Role>)> {
     let mut out = Vec::new();
     for m in holders {
         let roles: BTreeSet<Role> = ROLES.into_iter().filter(|r| *r <= m.role).filter(|r| !reseal_missing(thing, secrets, epochs, &m.holder, *r).is_empty()).collect();
@@ -211,14 +211,14 @@ pub fn reseal_needed(thing: &Tid, secrets: &Secrets, epochs: &ActorEpochs, holde
 /// The current epochs of `r` of `thing` at which the re-seal trigger finds `holder` without a box
 /// (`reseal_needed`): an ignored box is none (`has_box`), and a derived epoch none (a re-seal
 /// boxes nobody there, spec/crypto.md §4 Derived epochs).
-pub fn reseal_missing(thing: &Tid, secrets: &Secrets, epochs: &ActorEpochs, holder: &Tid, r: Role) -> Vec<Epoch> {
+pub fn reseal_missing(thing: &Tid, secrets: &Secrets, epochs: &ThingEpochs, holder: &Tid, r: Role) -> Vec<Epoch> {
     epochs.role(r).current().into_iter().filter(|e| boxed_to(epochs, r, e) && !has_box(thing, secrets, &box_key(*holder, r, e))).collect()
 }
 
 /// Whether a holder is boxed epoch `e` of `r` by a grant, re-seal or rotation: a derived epoch
 /// (only a derived role has one, spec/crypto.md §4 Derived and boxed roles) is boxed to nobody,
 /// every holder deriving it; the grant freezing it boxes it apart (`produce::freeze`).
-pub fn boxed_to(epochs: &ActorEpochs, r: Role, e: &Epoch) -> bool {
+pub fn boxed_to(epochs: &ThingEpochs, r: Role, e: &Epoch) -> bool {
     !epochs.role(r).get(e).is_some_and(crate::EpochInfo::is_derived)
 }
 

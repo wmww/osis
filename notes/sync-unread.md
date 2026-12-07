@@ -18,7 +18,7 @@ Spec: spec/sync-judgement.md §6, spec/sync-set.md §3, spec/sync-opens.md §4 (
 Per S kept unread a `Kept` (stranded, credentials), stamped; opens (`Unread::credentials`) and status (`stranded`) read it. Nothing durable of its own: the secrets are the engine's (`Engine::kept_sync_secrets`), the head is the store's. The store's mark of a drop is durable (`N/`, loaded at open as unheld), and a start judges every S before anything opens.
 
 ## What it reads
-The units this node syncs kept unread (`set::SyncsFollow`), the sync secrets of S's thing, and the store's head; the head itself is the engine's judgement of S's role entries (`per_unit::actors::head_of`). `open_entry` is never called for a kept-unread S. Read and unread move by one predicate in the engine's sync set: a read secret held.
+The units this node syncs kept unread (`set::SyncsFollow`), the sync secrets of S's thing, and the store's head; the head itself is the engine's judgement of S's role entries (`per_unit::heads::head_of`). `open_entry` is never called for a kept-unread S. Read and unread move by one predicate in the engine's sync set: a read secret held.
 
 ## Work follows change
 The units by the store's feed (O(moved)); each S through one `Effects` key over its secrets and head, so a head move or a box judges only its own S. `set_unheld` runs when the verdict changes, and `set_unheld(false)` for every S that moves to read (also one not followed since a start: a copy dropped before a restart is fetched anew, notes/sync-streams.md Fetched anew).

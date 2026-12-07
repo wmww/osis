@@ -6,7 +6,7 @@ use crate::common::*;
 use osis_base::{Role, Tid};
 use osis_keys::aspects::{box_key, history_key, to_schema};
 use osis_keys::{
-    ActorEpochs, Departure, KeysWrite, Holder, Names, Opener, Provenance, Recipient, Rotation, box_holder, ingest,
+    ThingEpochs, Departure, KeysWrite, Holder, Names, Opener, Provenance, Recipient, Rotation, box_holder, ingest,
     unvouched, reseal_needed, uncovered, roles_up_to, rotate, snapshot_keyed,
 };
 use osis_crypto::Epoch;
@@ -30,14 +30,14 @@ struct World {
     p: Tid,
     a2: Tid,
     m1: Tid,
-    pe: ActorEpochs,
-    a2e: ActorEpochs,
-    m1e: ActorEpochs,
+    pe: ThingEpochs,
+    a2e: ThingEpochs,
+    m1e: ThingEpochs,
     /// a1's view and A's `secrets.0` after the first rotation.
-    a1v: ActorEpochs,
+    a1v: ThingEpochs,
     s0: Secrets,
     /// a2's view after applying it.
-    a2v: ActorEpochs,
+    a2v: ThingEpochs,
     e0: Epoch,
     /// The world's one random stream.
     rng: osis_crypto::SeededRng,
@@ -48,13 +48,13 @@ impl World {
         let (a, p, a2, m1) = (tid(1), tid(2), tid(3), tid(4));
         let mut g = rng(0);
         let (pe, a2e, m1e) = (fixed_epochs(0x20), fixed_epochs(0x30), fixed_epochs(0x40));
-        let derived = ActorEpochs::derived(&pe, &a);
+        let derived = ThingEpochs::derived(&pe, &a);
         let holders = [sealed_rcpt(p, Role::Admin, &pe), sealed_rcpt(a2, Role::Admin, &a2e), sealed_rcpt(m1, Role::Read, &m1e)];
         let r0 = rotate(&a, &roles_up_to(Role::Admin), &derived, &Secrets::default(), &holders, &osis_keys::Names::default(), &mut g).unwrap();
         let (mut s0, mut a1v) = (Secrets::default(), derived);
         r0.secrets.apply(&mut s0);
         a1v = applied(&r0, &a1v, 1);
-        let mut a2v = ActorEpochs::default();
+        let mut a2v = ThingEpochs::default();
         ingest(&a, &s0, &Opener { holder: a2, epochs: &a2e }, &mut a2v, None).unwrap();
         assert!(r0.secrets.applied(&mut a2v, cid(1), &r0.keys).unwrap());
         let e0 = r0.role(Role::Read).unwrap().epoch;
@@ -72,19 +72,19 @@ impl World {
     }
 
     /// A read rotation from `view` over `s` boxing `holders`, naming `names`.
-    fn rotate_naming(&mut self, view: &ActorEpochs, s: &Secrets, holders: &[Tid], names: &Names) -> Rotation {
+    fn rotate_naming(&mut self, view: &ThingEpochs, s: &Secrets, holders: &[Tid], names: &Names) -> Rotation {
         let rc: Vec<Recipient> = holders.iter().map(|m| self.rcpt(*m)).collect();
         rotate(&self.a, &roles(&[Role::Read]), view, s, &rc, names, &mut self.rng).unwrap()
     }
 
     /// A read rotation naming nothing.
-    fn rotate(&mut self, view: &ActorEpochs, s: &Secrets, holders: &[Tid]) -> Rotation {
+    fn rotate(&mut self, view: &ThingEpochs, s: &Secrets, holders: &[Tid]) -> Rotation {
         self.rotate_naming(view, s, holders, &Names::default())
     }
 
     /// a1 removes m1 (commit `cid(4)`): the removal commit's rotation (no box for m1, its names'
     /// departs mark set), held by a1 only.
-    fn remove_m1(&mut self) -> (Rotation, ActorEpochs, Secrets) {
+    fn remove_m1(&mut self) -> (Rotation, ThingEpochs, Secrets) {
         let (v0, s0) = (self.a1v.clone(), self.s0.clone());
         let r1 = self.rotate_naming(&v0, &s0, &[self.p, self.a2], &Names { departs: Some(osis_keys::Own { ts: 4, author: tid(9), blind: [0; 16] }), ..Names::default() });
         let (mut v, mut s) = (v0, s0);
@@ -131,7 +131,7 @@ fn r9_reseal_before_rotation_commit() {
     let mut s3 = s2.clone();
     r2.secrets.apply(&mut s3);
     a2v = r2.preview(&a2v).unwrap();
-    let mut m1v = ActorEpochs::default();
+    let mut m1v = ThingEpochs::default();
     ingest(&w.a, &s3, &Opener { holder: w.m1, epochs: &w.m1e }, &mut m1v, None).unwrap();
     assert!(m1v.read.secret(&e2).is_some());
     assert!(m1v.read.secret(&e1).is_none(), "e2's history box carries e1");
@@ -221,7 +221,7 @@ fn snapshot_established_needs_departure() {
     let (r1, _, s1) = w.remove_m1();
     let e1 = r1.role(Role::Read).unwrap().epoch;
     let (g, ge) = (tid(5), fixed_epochs(0x50));
-    let mut v = ActorEpochs::default();
+    let mut v = ThingEpochs::default();
     ingest(&w.a, &s1, &Opener { holder: w.a2, epochs: &w.a2e }, &mut v, None).unwrap();
     assert!(v.read.current().is_empty());
     assert!(snapshot_keyed(&s1, osis_base::CommitId([1; 32]), &mut v).unwrap());
@@ -250,7 +250,7 @@ const TOP: u64 = i64::MAX as u64;
 fn planted(w: &mut World, n: u64) -> (Epoch, Secrets) {
     let secret = osis_crypto::Secret32::from_bytes([0xee; 32]);
     let e = Epoch::derive(&w.a, Role::Read, n, &secret).unwrap();
-    let mut v = ActorEpochs::default();
+    let mut v = ThingEpochs::default();
     v.read.set_secret(e, secret);
     v.read.set_established(e, Provenance::Fixed);
     let out = box_holder(&w.a, &v, &hist(&w.a, &v, &Secrets::default()), &w.rcpt(w.a2), &roles(&[Role::Read]), &mut w.rng).unwrap().unwrap();
@@ -328,7 +328,7 @@ fn jumped_epochs_keep_rotation_possible() {
 fn a_switch_to_random_from_a_jumped_mint_admin_establishes_at_holders() {
     let (a, p, m) = (tid(1), tid(2), tid(3));
     let high = osis_keys::MAX_FREE_N + 5;
-    let mut pe = ActorEpochs::default();
+    let mut pe = ThingEpochs::default();
     for (i, r) in osis_keys::ROLES.into_iter().enumerate() {
         pe.role_mut(r).set_secret(ep(high, 0x20), osis_crypto::Secret32::from_bytes([0x20 + i as u8; 32]));
         pe.role_mut(r).set_established(ep(high, 0x20), Provenance::Fixed);
@@ -336,11 +336,11 @@ fn a_switch_to_random_from_a_jumped_mint_admin_establishes_at_holders() {
     let me = fixed_epochs(0x30);
     let admin = Recipient { holder: p, role: Role::Admin, keys: osis_keys::HolderKeys::from_keys(&keys_of(&pe)).unwrap().with_own(&pe), floor: 0 };
     let holders = [admin, sealed_rcpt(m, Role::Write, &me)];
-    let rot = rotate(&a, &roles_up_to(Role::Admin), &ActorEpochs::derived(&pe, &a), &Secrets::default(), &holders, &osis_keys::Names::default(), &mut rng(0)).unwrap();
+    let rot = rotate(&a, &roles_up_to(Role::Admin), &ThingEpochs::derived(&pe, &a), &Secrets::default(), &holders, &osis_keys::Names::default(), &mut rng(0)).unwrap();
     let mut s = Secrets::default();
     rot.secrets.apply(&mut s);
     for (who, opener) in [(m, Opener { holder: m, epochs: &me }), (p, Opener { holder: p, epochs: &pe })] {
-        let mut v = ActorEpochs::default();
+        let mut v = ThingEpochs::default();
         ingest(&a, &s, &opener, &mut v, None).unwrap();
         rot.secrets.applied(&mut v, cid(1), &rot.keys).unwrap();
         for x in &rot.rotated {

@@ -243,7 +243,7 @@ fn waiting_parts_boxes_are_read_in_either_order() {
     let h = new_thing(&mut lp, 0);
     let rcpt = read_recipient(&mut lp.peers[1].engine);
     let e = &lp.peers[0].engine;
-    let mut held = osis_keys::ActorEpochs::default();
+    let mut held = osis_keys::ThingEpochs::default();
     held.read.set_established(osis_keys::Epoch::new(1, [0; 32]).unwrap(), osis_keys::Provenance::Fixed);
     let rot = osis_keys::rotate(&h, &[Role::Read].into(), &held, &ct::Secrets::default(), &[rcpt], &osis_keys::Names::default(), &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
     let boxed = ct::Secrets { boxes: rot.secrets.boxes, history: rot.secrets.history.into_iter().collect() }.to_value();

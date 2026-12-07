@@ -69,13 +69,13 @@ pub(crate) fn forget_snapshot(core: &mut Core, tid: &Tid, ak: &Ak, id: &CommitId
     }
 }
 
-/// Adds a commit whose purge author is not its signer to `Indexes::by_actor` (that thing, a
+/// Adds a commit whose purge author is not its signer to `Indexes::by_acting` (that thing, a
 /// member of its path, is needed while the commit is held), and a split commit with a path
 /// undecided here to `Indexes::paths_unknown`.
 fn index_acting(core: &mut Core, id: &CommitId, h: &crate::engine::View) {
     // Interim (issues/stated-path-certificates.md): every listed thing of each stated path
     if let Some(x) = h.other_purge_author() {
-        core.ix.by_actor.insert((x, h.signer), *id);
+        core.ix.by_acting.insert((x, h.signer), *id);
     }
     if h.paths.as_ref().is_some_and(|p| h.aspects.iter().any(|a| !p.contains_key(&a.tid))) {
         core.ix.paths_unknown.insert(*id);

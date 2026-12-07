@@ -29,7 +29,7 @@ impl Engine {
             let mut out: BTreeSet<Tid> = e.core.ix.closure.synced_things().copied().collect();
             osis_base::costs::count("sync: things walked", out.len() as u64);
             let fl = &e.core.followed_links;
-            out.extend(fl.all().keys().chain(fl.targets().keys()).filter(|k| crate::per_unit::actors::followable(&e.core, k)).copied());
+            out.extend(fl.all().keys().chain(fl.targets().keys()).filter(|k| crate::per_unit::heads::followable(&e.core, k)).copied());
             out.extend(e.core.found.by.keys().copied());
             Ok(Arc::new(out))
         })
@@ -38,7 +38,7 @@ impl Engine {
     /// `sync_things`'s answer for `t` alone: reads only `t`'s rows.
     pub fn in_sync_things(&mut self, t: &Tid) -> Result<bool> {
         let cl = &self.core.ix.closure;
-        Ok(crate::per_unit::actors::followable(&self.core, t) || cl.synced(t))
+        Ok(crate::per_unit::heads::followable(&self.core, t) || cl.synced(t))
     }
 
     /// The things that may have entered `sync_things` since `f`'s last read (its first: every
@@ -218,7 +218,7 @@ impl Engine {
             Some(Class::Read) if self.core.kept_at_readers.contains(t) => ThingSync::Read(vec![Unit::thing(*t), Unit::kept(*t)]),
             Some(Class::Read | Class::Stub) => ThingSync::Read(vec![Unit::thing(*t)]),
             Some(Class::Kept) => ThingSync::Unread(vec![Unit::kept(*t), Unit::thing(*t)]),
-            None if crate::per_unit::actors::followable(&self.core, t) => ThingSync::Read(vec![Unit::thing(*t)]),
+            None if crate::per_unit::heads::followable(&self.core, t) => ThingSync::Read(vec![Unit::thing(*t)]),
             None => ThingSync::Unsyncable,
         })
     }
@@ -317,13 +317,13 @@ impl Engine {
     }
 
     /// The holders whose claims this node tries on `s`'s thing `thing` (spec/sync-opens.md §4
-    /// Admissible, tests): every actor whose read or sync keysets it holds (its own things, those
+    /// Admissible, tests): every thing whose read or sync keysets it holds (its own things, those
     /// boxed to it, its link keys), whichever roster names them: a holder
     /// chain to a thing is learned only from the thing's roster at its head, which a node trying
     /// claims does not hold. And the public where it redeems a locator or the public holds a role
     /// there (at any step), or where it holds `s` without reading it (at its head). Brute force:
     /// claims are tried only while no held secret opens the head (`read_credentials_now`), and a
-    /// node holds the keysets of the few actors it holds roles through.
+    /// node holds the keysets of the few things it holds roles through.
     pub(crate) fn claimants(&mut self, thing: Option<Tid>) -> super::Claimants {
         let me = self.core.tid();
         let mut keys: Vec<osis_crypto::RoleSecret> = Vec::new();
@@ -341,13 +341,13 @@ impl Engine {
         // only a holder is boxed, so claimed (spec/sync-store.md §3 Claims), and only an actor
         // holds (spec/crypto.md §3 Actors): a thing whose epochs derive from its mint admin's
         // is none, however many the node is mint admin of
-        let mut actors: BTreeSet<Tid> = BTreeSet::from([me]);
-        actors.extend(self.core.ix.secrets.keys_held().copied());
-        actors.extend(self.core.ix.actors.iter().filter(|(_, a)| **a).map(|(t, _)| *t));
-        actors.extend(self.core.link_keys.keys().copied());
+        let mut holders: BTreeSet<Tid> = BTreeSet::from([me]);
+        holders.extend(self.core.ix.secrets.keys_held().copied());
+        holders.extend(self.core.ix.actors.iter().filter(|(_, a)| **a).map(|(t, _)| *t));
+        holders.extend(self.core.link_keys.keys().copied());
         // a claim is sealed to the keyset its box of its role is to: a read claim to a read
         // keyset, a sync claim to a sync keyset (spec/sync-store.md §3 Claims)
-        for m in actors {
+        for m in holders {
             if m.is_public() || self.core.destroyed(&m) || self.core.unmade(&m) {
                 continue;
             }

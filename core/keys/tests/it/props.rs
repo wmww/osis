@@ -6,7 +6,7 @@ use crate::common::*;
 use osis_base::{Role, Tid};
 use osis_crypto::Epoch;
 use osis_keys::{
-    ActorEpochs, HolderKeys, Opener, ROLES, Recipient, box_holder, ingest, roles_up_to, rotate,
+    ThingEpochs, HolderKeys, Opener, ROLES, Recipient, box_holder, ingest, roles_up_to, rotate,
 };
 use osis_schema::core_types::Secrets;
 use proptest::prelude::*;
@@ -39,19 +39,19 @@ type Departed = (BTreeSet<Role>, BTreeMap<Role, BTreeSet<Epoch>>);
 
 /// A holder sealed to, or one whose secrets the writer holds (symmetric boxes).
 enum Kind {
-    Sealed(ActorEpochs),
-    Own(ActorEpochs),
+    Sealed(ThingEpochs),
+    Own(ThingEpochs),
 }
 
 struct Sim {
     a: Tid,
     p: Tid,
-    pe: ActorEpochs,
+    pe: ThingEpochs,
     pool: Vec<(Tid, Kind)>,
     roster: BTreeMap<usize, Role>,
     /// Ever removed or lowered: never re-granted, so the property is about pure departures.
     departed: BTreeMap<usize, Departed>,
-    view: ActorEpochs,
+    view: ThingEpochs,
     s: Secrets,
     seed: u64,
 }
@@ -66,7 +66,7 @@ impl Sim {
                 (t, k)
             })
             .collect();
-        let mut sim = Sim { a, p, pe: pe.clone(), pool, roster: BTreeMap::new(), departed: BTreeMap::new(), view: ActorEpochs::derived(&pe, &a), s: Secrets::default(), seed: 0 };
+        let mut sim = Sim { a, p, pe: pe.clone(), pool, roster: BTreeMap::new(), departed: BTreeMap::new(), view: ThingEpochs::derived(&pe, &a), s: Secrets::default(), seed: 0 };
         sim.rotate(&roles_up_to(Role::Admin));
         sim
     }
@@ -141,9 +141,9 @@ impl Sim {
         // rotation (spec/crypto.md §4).
     }
 
-    fn opened(&self, i: usize) -> ActorEpochs {
+    fn opened(&self, i: usize) -> ThingEpochs {
         let (t, k) = &self.pool[i];
-        let mut v = ActorEpochs::default();
+        let mut v = ThingEpochs::default();
         let opener = match k {
             Kind::Sealed(e) | Kind::Own(e) => Opener { holder: *t, epochs: e },
         };

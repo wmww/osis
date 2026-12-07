@@ -523,6 +523,11 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
     # a holder is a holder (notes/terms.md, Actor): an actor is a thing with the actor aspect
     "holder actor": r"(?i)\bholder[ _-]?actors?\b",
     "actor grant": r"(?i)\bactor[ _-]grants?\b",
+    # "actor" for the thing whose keys, secrets or units are meant, or a proven thing; the aspect
+    # sense ("an actor's epochs are random") stays
+    "secret actor": r"(?i)\bsecret[ _-]actors?\b|\bunit'?s actor\b|\(actor, (role|epoch|walk|holder)\b",
+    "proven actor": r"(?i)\bprov(en|ed|ing) (an? |no )?actors?\b",
+    "ActorEpochs": r"ActorEpochs|held_actors|forget_actor\b|MAX_READING_ACTORS|\bby_actor\b|\bactor_(run|role)\b|per_unit::actors|\b(drop|boxed)_actors\b",
     # keys through holding (notes/keys-holders.md) and steps under the tid (spec/sync-store.md §2)
     "contact card": r"(?i)\bcontact[ _-]?cards?\b",
     "externally grantable": r"(?i)\bexternally[ _-]grantable\b",

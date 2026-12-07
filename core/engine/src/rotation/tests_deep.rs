@@ -24,7 +24,7 @@ struct World {
     lp: LocalPeer,
     /// G, X1, X2 (, X3).
     xs: Vec<Tid>,
-    /// Each actor's admin.
+    /// Each thing's admin.
     adm: Vec<usize>,
     /// G's writers (its admin among them).
     writers: Vec<usize>,

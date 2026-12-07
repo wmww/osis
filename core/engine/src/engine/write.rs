@@ -670,7 +670,7 @@ fn held_path_secret(core: &Core, plan: &CommitPlan, t: &Tid) -> Option<osis_cryp
         }
         below.push(cur);
     }
-    let e = below.iter().rev().fold(e?, |e, x| std::sync::Arc::new(osis_keys::ActorEpochs::derived(&e, x)));
+    let e = below.iter().rev().fold(e?, |e, x| std::sync::Arc::new(osis_keys::ThingEpochs::derived(&e, x)));
     osis_keys::wrap_epoch(&e.read).and_then(|ep| e.read.roles_secret(&ep)).or_else(|| e.read.held_roles().pop().map(|(_, s)| s))
 }
 

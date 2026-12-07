@@ -21,7 +21,7 @@ use std::collections::BTreeSet;
 pub(super) struct Dirty {
     /// Its own state (`OPENS` row).
     pub core: bool,
-    /// Taken by a connection: most recently used, naming its actors.
+    /// Taken by a connection: most recently used, naming its proven things.
     pub used: bool,
     /// Members to write as memory holds them.
     pub members: BTreeSet<Unit>,

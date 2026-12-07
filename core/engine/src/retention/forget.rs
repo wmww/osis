@@ -346,7 +346,7 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>, held: &BTreeMap<Tid, u64
     super::leaving::forget_aspects(tx, all)?;
     for t in &things {
         // its role arrival and loss place: nothing left names it
-        crate::sync::held::forget_actor(tx, t)?;
+        crate::sync::held::forget_thing(tx, t)?;
     }
     // timers of forgotten parts
     for (c, ais) in &parts {

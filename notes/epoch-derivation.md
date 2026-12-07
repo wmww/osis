@@ -1,7 +1,7 @@
 # Epoch-level derivation
 > Summary: Why epochs derive from the mint admin's and the two role states, derived and boxed (spec/crypto.md §4 Derived epochs), with the TLA models.
 
-D a thing minted with admin M (an actor: its epochs random, with KEM keys), r a role. A holder of D holds it **through M** by the record grant, else **outside M**. The engine: `rotation::role_boxed` (the role state), `ActorEpochs::settle_boxed` (a boxed role's view), `flows::grants::freezing` (the freezing grant); tests `rotation::tests_derived`.
+D a thing minted with admin M (an actor: its epochs random, with KEM keys), r a role. A holder of D holds it **through M** by the record grant, else **outside M**. The engine: `rotation::role_boxed` (the role state), `ThingEpochs::settle_boxed` (a boxed role's view), `flows::grants::freezing` (the freezing grant); tests `rotation::tests_derived`.
 
 ## Verdict
 Derivation buys one thing: a removal from M rotates no thing that only M holds. A thing shared outside M gains nothing from it once M rotates, so derivation stops at M's edge, per role, and M is never special (any observable difference between M and another admin is a bug). Each rule below fails a model without it (Models).

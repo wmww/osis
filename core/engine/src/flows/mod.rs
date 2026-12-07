@@ -263,7 +263,7 @@ pub(crate) fn recipient(tx: &mut Tx<'_>, holder: Tid, role: Role) -> Result<Reci
 /// The units this node holds for `t`: its thing unit, or its kept unit where it keeps it
 /// unread, while its record is held or it is followed.
 pub(crate) fn held_in(tx: &mut Tx<'_>, t: &Tid) -> Result<Vec<crate::sync::Unit>> {
-    if crate::per_unit::actors::unit_head_now(tx, t)?.is_none() {
+    if crate::per_unit::heads::unit_head_now(tx, t)?.is_none() {
         return Ok(Vec::new());
     }
     Ok(vec![if tx.core.ix.closure.kept(t) { crate::sync::Unit::kept(*t) } else { crate::sync::Unit::thing(*t) }])

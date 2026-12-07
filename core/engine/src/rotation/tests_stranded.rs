@@ -163,7 +163,7 @@ fn until_granted() -> (LocalPeer, Tid, Vec<Tid>) {
 }
 
 // spec/crypto.md §4 (Encrypting under: a grant past its `until` that this node may finalize is
-// finalized before its next commit encrypting under the actor): whether a body can be wrapped for
+// finalized before its next commit encrypting under the thing): whether a body can be wrapped for
 // S reads the clock with a wake at the grant's `until`, so a reader following it is due then with
 // nothing else moving, and judges it unwrappable until the finalize is written.
 #[test]

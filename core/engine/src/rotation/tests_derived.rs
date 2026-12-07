@@ -264,7 +264,7 @@ fn boxed(lp: &mut LocalPeer, i: usize, d: Tid, h: Tid, r: Role, e: &osis_crypto:
 
 /// Peer `i`'s head of D.
 fn head(lp: &mut LocalPeer, i: usize, d: Tid) -> osis_blob::Head {
-    lp.peers[i].engine.run(|tx| crate::per_unit::actors::head_of(tx, &d)).unwrap()
+    lp.peers[i].engine.run(|tx| crate::per_unit::heads::head_of(tx, &d)).unwrap()
 }
 
 // spec/crypto.md §4 Derived epochs (Freezing), spec/wire.md §7 (Frozen keyset), spec/sync-store.md
@@ -705,7 +705,7 @@ fn a_node_through_the_mint_admin_takes_nothing_by_its_own_claim() {
 }
 
 // spec/permissions.md §3 (No secret taken back; Lost access): a box the node's own claim reached
-// in a commit that never applies gives nothing, so it keeps nothing either: peer 1, reading actor
+// in a commit that never applies gives nothing, so it keeps nothing either: peer 1, reading thing
 // D through H (D granted to H, H to peer 1) and holding a claimed box at an epoch of D it never
 // takes (the commit never applies), drops D once it leaves H. Failed while any claimed box kept
 // every secret of D.
@@ -765,7 +765,7 @@ fn a_claimed_box_never_applied_at_an_epoch_held_keeps_nothing() {
 }
 
 // spec/permissions.md §3 (No secret taken back; Lost access), a differential: random grant graphs
-// over actors H0, H1 and D (peer 1 granted read on some H, D on some H, H1 on H0), edges removed
+// over things H0, H1 and D (peer 1 granted read on some H, D on some H, H1 on H0), edges removed
 // and given again, and before each sync claimed boxes of commits that never apply planted at
 // peer 1 on D (at epochs it holds by another path, or at none). After each sync and lost-access
 // drop, peer 1 reads D and holds its content exactly when the grants give it a path to D (failed
@@ -974,7 +974,7 @@ fn a_junk_step_entry_leaves_others_claims_found() {
 fn junk_freeze(lp: &mut LocalPeer, i: usize, d: Tid, m: Tid, h: Tid) -> std::collections::BTreeMap<Role, osis_crypto::Epoch> {
     let me = lp.peers[i].engine.tid();
     let v = lp.peers[i].engine.epochs(&d).unwrap();
-    let (mut fake, mut other) = (osis_keys::ActorEpochs::default(), osis_keys::ActorEpochs::default());
+    let (mut fake, mut other) = (osis_keys::ThingEpochs::default(), osis_keys::ThingEpochs::default());
     let (mut frozen, mut out) = (Vec::new(), std::collections::BTreeMap::new());
     for (r, seed) in [(Role::Read, 7u8), (Role::Sync, 8)] {
         let (e, _) = v.role(r).newest_held().unwrap();

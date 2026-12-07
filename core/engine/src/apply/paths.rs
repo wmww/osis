@@ -28,7 +28,7 @@ pub(crate) fn open(core: &Core, h: &Header, key: Option<&[u8; 32]>, i: usize, t:
     // what it loaded. Of each thing up the chain, and of `t` derived from the
     // first one whose secrets are held (a thing nothing rotated has no secrets of its own,
     // spec/crypto.md §4 Derived epochs)
-    let try_all = |e: &osis_keys::ActorEpochs| {
+    let try_all = |e: &osis_keys::ThingEpochs| {
         let mut eps: Vec<_> = e.read.epochs().map(|(ep, _)| *ep).collect();
         eps.reverse();
         eps.into_iter().find_map(|ep| e.read.roles_secret(&ep).and_then(|s| h.open_path(i, &osis_commit::path_key(&s, &h.blind, t))))
@@ -42,7 +42,7 @@ pub(crate) fn open(core: &Core, h: &Header, key: Option<&[u8; 32]>, i: usize, t:
                     return Some(p);
                 }
                 if let Some(b) = below.take().filter(|b| !b.is_empty()) {
-                    let derived = b.iter().rev().fold(e, |e, x| osis_keys::ActorEpochs::derived(&e, x));
+                    let derived = b.iter().rev().fold(e, |e, x| osis_keys::ThingEpochs::derived(&e, x));
                     if let Some(p) = try_all(&derived) {
                         return Some(p);
                     }

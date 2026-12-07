@@ -34,7 +34,7 @@ fn plant_history(lp: &mut LocalPeer, i: usize, g: Tid, e: &Epoch, s: &Secret32) 
 /// Writer `i`'s box at (read, e) sealed to itself: valid (a box needs write).
 fn plant_box(lp: &mut LocalPeer, i: usize, g: Tid, e: &Epoch, s: &Secret32) -> CommitId {
     let me = lp.peers[i].engine.tid();
-    let mut fake = osis_keys::ActorEpochs::default();
+    let mut fake = osis_keys::ThingEpochs::default();
     fake.role_mut(Role::Read).set_secret(*e, s.clone());
     fake.role_mut(Role::Read).set_established(*e, osis_keys::Provenance::Fixed);
     let rcpt = lp.peers[i].engine.run(|tx| crate::flows::recipient(tx, me, Role::Read)).unwrap();
@@ -256,7 +256,7 @@ fn a_box_with_no_keyset_splits_nobody() {
     assert!(reads_key(&mut lp, 2, y, "before"));
     let (e, s) = made_up(&y, 5, 7);
     let r = tids[2];
-    let mut fake = osis_keys::ActorEpochs::default();
+    let mut fake = osis_keys::ThingEpochs::default();
     fake.role_mut(Role::Read).set_secret(e, s.clone());
     fake.role_mut(Role::Read).set_established(e, osis_keys::Provenance::Fixed);
     let rcpt = lp.peers[1].engine.run(|tx| crate::flows::recipient(tx, r, Role::Read)).unwrap();

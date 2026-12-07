@@ -1,6 +1,6 @@
 //! Grants without history (spec/crypto.md §4, Floors): a cut, a floor per keyset, the carry and
-//! boxing rules. What every test checks is what a user observes: which secrets of the actor a
-//! party's nodes hold or can open from the actor's `secrets.0` (a new node of it included).
+//! boxing rules. What every test checks is what a user observes: which secrets of the thing a
+//! party's nodes hold or can open from the thing's `secrets.0` (a new node of it included).
 
 #![allow(clippy::unwrap_used)]
 use super::tests::{Key, grant, granted, sealable_actor, newest_read, openable, rotate_leaving_out};
@@ -564,11 +564,11 @@ fn compacted_cut_keeps_its_floors() {
     reaches_nothing_before(&mut lp, g, tids[2], &cut, &BTreeSet::new(), "the compacted cut");
 }
 
-/// The read epochs of `g` that `x` opens from peer `i`'s states of `actors` (through holder
-/// actors among them) or holds on its own node.
-fn reaches_via(lp: &mut LocalPeer, i: usize, actors: &[Tid], g: Tid, x: Tid) -> BTreeSet<Epoch> {
+/// The read epochs of `g` that `x` opens from peer `i`'s states of `things` (through holders
+/// among them) or holds on its own node.
+fn reaches_via(lp: &mut LocalPeer, i: usize, things: &[Tid], g: Tid, x: Tid) -> BTreeSet<Epoch> {
     let own: BTreeSet<Epoch> = lp.peers.iter().filter(|p| p.engine.tid() == x).flat_map(|p| p.engine.epochs(&g).map(|e| e.read.held().map(|y| y.0).collect::<Vec<_>>()).unwrap_or_default()).collect();
-    let opened = openable(lp, i, actors, x, BTreeSet::new()).into_iter().filter(|k: &Key| k.0 == g && k.1 == Role::Read).map(|k| k.2);
+    let opened = openable(lp, i, things, x, BTreeSet::new()).into_iter().filter(|k: &Key| k.0 == g && k.1 == Role::Read).map(|k| k.2);
     own.into_iter().chain(opened).collect()
 }
 

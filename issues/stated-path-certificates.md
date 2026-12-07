@@ -4,7 +4,7 @@
 > Tags: engine, perm
 
 What stands in, each site marked `Interim (issues/stated-path-certificates.md)`:
-- `Indexes::by_actor`, filled in `apply::atomic::index_acting`, emptied in `apply::unindex`; `retention::needed` keeps by it each thing a held commit acts as.
+- `Indexes::by_acting`, filled in `apply::atomic::index_acting`, emptied in `apply::unindex`; `retention::needed` keeps by it each thing a held commit acts as.
 - `write::check_acts`: the writer's check that it holds write on the thing it writes as.
 - osis-commit `Header::path_allowed`: a role commit's purge index is held to 0, a bad input spec/wire.md does not list.
 

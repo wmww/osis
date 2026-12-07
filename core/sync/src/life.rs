@@ -153,8 +153,8 @@ impl Life {
         let added = match &mut self.held {
             Some(f) => f.added(),
             None => {
-                self.held = Some(engine.held_actors_feed());
-                engine.held_actors()
+                self.held = Some(engine.held_things_feed());
+                engine.held_things()
             }
         };
         for a in added {
@@ -176,7 +176,7 @@ impl Life {
                     }
                 },
                 // no longer held: wanted again when it is (the feed)
-                Some((_, false)) if !engine.held_actors_has(&a) => self.owed.unwant(&a),
+                Some((_, false)) if !engine.held_things_has(&a) => self.owed.unwant(&a),
                 _ => {}
             }
         }
@@ -199,7 +199,7 @@ impl Life {
                         return Err(e);
                     }
                 },
-                Some((_, false)) if !engine.held_actors_has(&a) => self.lost.unwant(&a),
+                Some((_, false)) if !engine.held_things_has(&a) => self.lost.unwant(&a),
                 _ => {}
             }
         }

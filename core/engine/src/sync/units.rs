@@ -994,13 +994,13 @@ fn refs_from(tx: &mut Tx<'_>, x: &Tid) -> Result<std::collections::BTreeMap<Tid,
 fn followed(core: &Core) -> impl Iterator<Item = Tid> + '_ {
     let fl = &core.followed_links;
     let ks = fl.all().iter().filter(|(_, l)| l.is_some()).map(|(k, _)| k);
-    ks.chain(fl.targets().keys()).filter(|t| crate::per_unit::actors::followable(core, t)).copied()
+    ks.chain(fl.targets().keys()).filter(|t| crate::per_unit::heads::followable(core, t)).copied()
 }
 
 /// Whether `t` is a thing of a share link being redeemed (`followed`).
 fn link_held(core: &Core, t: &Tid) -> bool {
     let fl = &core.followed_links;
-    (fl.target_of(t).is_some() || fl.get(t).is_some_and(|l| l.is_some())) && crate::per_unit::actors::followable(core, t)
+    (fl.target_of(t).is_some() || fl.get(t).is_some_and(|l| l.is_some())) && crate::per_unit::heads::followable(core, t)
 }
 
 /// Whether `x` references `y` now (`refs_from`): `Some(true)` by a strong, `Some(false)` by a

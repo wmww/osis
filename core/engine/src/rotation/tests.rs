@@ -69,10 +69,10 @@ pub(super) fn blocked_at(lp: &mut LocalPeer, i: usize, t: Tid) -> BTreeSet<Role>
     lp.peers[i].engine.run(|tx| super::blocked_roles(tx, &tx.core.tid(), &t)).unwrap()
 }
 
-/// Whether every holder of each of `actors` with key access, at peer `i`, holds a box at each
+/// Whether every holder of each of `things` with key access, at peer `i`, holds a box at each
 /// current epoch of its roles with key access (holders without key access are boxed nothing).
-pub(super) fn all_boxed(lp: &mut LocalPeer, i: usize, actors: &[Tid]) -> bool {
-    actors.iter().all(|t| {
+pub(super) fn all_boxed(lp: &mut LocalPeer, i: usize, things: &[Tid]) -> bool {
+    things.iter().all(|t| {
         let e = lp.peers[i].engine.epochs(t).unwrap();
         let s = lp.peers[i].engine.get_typed(t, &ct::SECRETS).unwrap().unwrap();
         let core = &mut lp.peers[i].engine.core;
@@ -195,32 +195,32 @@ impl Rng {
     }
 }
 
-/// (actor, role, epoch): a secret.
+/// (thing, role, epoch): a secret.
 pub(super) type Key = (Tid, Role, osis_crypto::Epoch);
 
-/// Every (actor, role, epoch) of `actors` a party holding `known` opens from the `secrets.0`
+/// Every (thing, role, epoch) of `things` a party holding `known` opens from the `secrets.0`
 /// peer `i` holds of them: a box to `party` itself, or to a holder at a keyset (sealed) or
 /// secret (symmetric) epoch known, and what the history box of an epoch known lists,
 /// transitively. What a departed party that kept its secrets can read, whatever its own node
 /// does.
-pub(super) fn openable(lp: &mut LocalPeer, i: usize, actors: &[Tid], party: Tid, known: BTreeSet<Key>) -> BTreeSet<Key> {
-    openable_but(lp, i, actors, party, known, &BTreeSet::new())
+pub(super) fn openable(lp: &mut LocalPeer, i: usize, things: &[Tid], party: Tid, known: BTreeSet<Key>) -> BTreeSet<Key> {
+    openable_but(lp, i, things, party, known, &BTreeSet::new())
 }
 
-/// `openable` with the boxes in `skip` (actor, role, epoch, holder) left aside.
-pub(super) fn openable_but(lp: &mut LocalPeer, i: usize, actors: &[Tid], party: Tid, known: BTreeSet<Key>, skip: &BTreeSet<(Tid, Role, osis_crypto::Epoch, Tid)>) -> BTreeSet<Key> {
-    let states: Vec<(Tid, ct::Secrets)> = actors.iter().filter_map(|a| lp.peers[i].engine.get_typed(a, &ct::SECRETS).unwrap().map(|s| (*a, s))).collect();
+/// `openable` with the boxes in `skip` (thing, role, epoch, holder) left aside.
+pub(super) fn openable_but(lp: &mut LocalPeer, i: usize, things: &[Tid], party: Tid, known: BTreeSet<Key>, skip: &BTreeSet<(Tid, Role, osis_crypto::Epoch, Tid)>) -> BTreeSet<Key> {
+    let states: Vec<(Tid, ct::Secrets)> = things.iter().filter_map(|a| lp.peers[i].engine.get_typed(a, &ct::SECRETS).unwrap().map(|s| (*a, s))).collect();
     let mut secrets = BTreeMap::new();
     for p in &lp.peers {
-        secrets.extend(held_secrets(p, actors));
+        secrets.extend(held_secrets(p, things));
     }
     opens_in(lp, &states, &secrets, party, known, skip)
 }
 
-/// The secrets of `actors` node `p` holds.
-pub(super) fn held_secrets(p: &crate::local_peer::Peer, actors: &[Tid]) -> BTreeMap<Key, osis_crypto::Secret32> {
+/// The secrets of `things` node `p` holds.
+pub(super) fn held_secrets(p: &crate::local_peer::Peer, things: &[Tid]) -> BTreeMap<Key, osis_crypto::Secret32> {
     let mut out = BTreeMap::new();
-    for a in actors {
+    for a in things {
         let e = p.engine.epochs(a).unwrap_or_default();
         for r in osis_keys::ROLES {
             out.extend(e.role(r).held().map(|(x, s)| ((*a, r, x), s.secret().clone())));
@@ -229,7 +229,7 @@ pub(super) fn held_secrets(p: &crate::local_peer::Peer, actors: &[Tid]) -> BTree
     out
 }
 
-/// `openable_but` over `states` (actor, `secrets.0` state; an actor may have several), with
+/// `openable_but` over `states` (thing, `secrets.0` state; a thing may have several), with
 /// `secrets` opening history boxes (the test sees every secret; the party has the key it opens).
 pub(super) fn opens_in(lp: &LocalPeer, states: &[(Tid, ct::Secrets)], secrets: &BTreeMap<Key, osis_crypto::Secret32>, party: Tid, known: BTreeSet<Key>, skip: &BTreeSet<(Tid, Role, osis_crypto::Epoch, Tid)>) -> BTreeSet<Key> {
     opens_by(lp, states, secrets, party, known, skip).into_keys().collect()
@@ -240,7 +240,7 @@ pub(super) fn opens_in(lp: &LocalPeer, states: &[(Tid, ct::Secrets)], secrets: &
 pub(super) enum Via {
     /// Known from the start.
     Known,
-    /// A box (actor, role, epoch, holder): to the party itself, or sealed, wrapped or jointly
+    /// A box (thing, role, epoch, holder): to the party itself, or sealed, wrapped or jointly
     /// sealed at the holder's keysets (role, epochs) opened before.
     Box(Tid, Role, osis_crypto::Epoch, Tid, Vec<osis_crypto::Epoch>),
     /// The history box of this epoch, opened before, lists it.
@@ -305,10 +305,10 @@ pub(super) fn opens_from(states: &[(Tid, ct::Secrets)], secrets: &BTreeMap<Key, 
     }
 }
 
-/// The epochs of `actors` whose secrets peer `i` holds.
-pub(super) fn held_by(lp: &LocalPeer, i: usize, actors: &[Tid]) -> BTreeSet<(Tid, Role, osis_crypto::Epoch)> {
+/// The epochs of `things` whose secrets peer `i` holds.
+pub(super) fn held_by(lp: &LocalPeer, i: usize, things: &[Tid]) -> BTreeSet<(Tid, Role, osis_crypto::Epoch)> {
     let mut out = BTreeSet::new();
-    for a in actors {
+    for a in things {
         if let Some(e) = lp.peers[i].engine.epochs(a) {
             for r in osis_keys::ROLES {
                 out.extend(e.role(r).held().map(|(ep, _)| (*a, r, ep)));
@@ -318,19 +318,19 @@ pub(super) fn held_by(lp: &LocalPeer, i: usize, actors: &[Tid]) -> BTreeSet<(Tid
     out
 }
 
-/// Peer `i`'s newest read epoch of each of `actors` that `party` opens from `known`.
-pub(super) fn leaked(lp: &mut LocalPeer, i: usize, actors: &[Tid], party: Tid, known: BTreeSet<(Tid, Role, osis_crypto::Epoch)>) -> Vec<Tid> {
-    let o = openable(lp, i, actors, party, known);
-    actors.iter().filter(|t| newest_read(lp, i, **t).is_some_and(|e| o.contains(&(**t, Role::Read, e)))).copied().collect()
+/// Peer `i`'s newest read epoch of each of `things` that `party` opens from `known`.
+pub(super) fn leaked(lp: &mut LocalPeer, i: usize, things: &[Tid], party: Tid, known: BTreeSet<(Tid, Role, osis_crypto::Epoch)>) -> Vec<Tid> {
+    let o = openable(lp, i, things, party, known);
+    things.iter().filter(|t| newest_read(lp, i, **t).is_some_and(|e| o.contains(&(**t, Role::Read, e)))).copied().collect()
 }
 
-/// Rounds of every peer of `admins` acting alone on every actor of `actors` (the cascade,
+/// Rounds of every peer of `admins` acting alone on every thing of `things` (the cascade,
 /// then the re-seal trigger), synced after each, until nothing changes; the rounds taken.
-pub(super) fn settle(lp: &mut LocalPeer, admins: &[usize], actors: &[Tid]) -> usize {
+pub(super) fn settle(lp: &mut LocalPeer, admins: &[usize], things: &[Tid]) -> usize {
     for round in 0..8 {
         let mut n = 0;
         for &p in admins {
-            for x in actors {
+            for x in things {
                 n += lp.peers[p].engine.ensure_rotated(x).unwrap().0.commits.len();
                 n += lp.peers[p].engine.reseal_after_pass(x).unwrap().commits.len();
             }
@@ -437,7 +437,7 @@ fn box_applied_before_its_grant_is_taken_after_a_pending_read() {
     }
 }
 
-// spec/permissions.md §3 No secret taken back: a node whose roles on an actor give only sync
+// spec/permissions.md §3 No secret taken back: a node whose roles on a thing give only sync
 // takes the sync secret from a box, whichever came first, the box or the lowering. Peer 0 grants
 // peer 1 read on `g`, then lowers it to sync; peer 1 receives the two in order, or the lowering
 // first: either way it holds `g`'s sync secret (kept unread) and no read secret. Fails with every
@@ -745,7 +745,7 @@ fn forked_role_resealed_without_a_node_holding_every_fork() {
 // write concurrently, D leaving B out. A, holding both forks, re-seals B (the trigger's re-seals
 // alone) at D's fork alone: B's box at its own fork stays as it was
 // (a re-seal replacing it removed a box, which a re-sealer holding its role through a holder
-// actor it does not show may not).
+// it does not show may not).
 #[test]
 fn reseal_puts_missing_boxes_replaces_none() {
     let (mut lp, g, tids) = granted(3, &[(1, Role::Write), (2, Role::Write)]);
@@ -906,7 +906,7 @@ fn forged_rotation_withheld_removal() {
         let _ = lp.peers[3].receive(&pk.bytes, pk.blobs.clone());
     }
     let at_x = lp.peers[3].engine.epochs(&g).unwrap();
-    let rotations = |x: &osis_keys::ActorEpochs, ep: &osis_crypto::Epoch| x.read.get(ep).map(|i| i.rotations.keys().copied().collect::<Vec<_>>()).unwrap_or_default();
+    let rotations = |x: &osis_keys::ThingEpochs, ep: &osis_crypto::Epoch| x.read.get(ep).map(|i| i.rotations.keys().copied().collect::<Vec<_>>()).unwrap_or_default();
     assert!(lp.peers[3].engine.core.ix.commits.contains_key(&f) && rotations(&at_x, &s).is_empty(), "F held, invalid; R_s withheld");
     assert!(!rotations(&at_x, &e).is_empty(), "e's rotation commit applied, valid");
     assert!(at_x.read.secret(&e).is_some());
@@ -945,7 +945,7 @@ fn valid_forged_rotation_withheld_removal() {
         let _ = lp.peers[3].receive(&pk.bytes, pk.blobs.clone());
     }
     let at_x = lp.peers[3].engine.epochs(&g).unwrap();
-    let rotations = |x: &osis_keys::ActorEpochs, ep: &osis_crypto::Epoch| x.read.get(ep).map(|i| i.rotations.keys().copied().collect::<Vec<_>>()).unwrap_or_default();
+    let rotations = |x: &osis_keys::ThingEpochs, ep: &osis_crypto::Epoch| x.read.get(ep).map(|i| i.rotations.keys().copied().collect::<Vec<_>>()).unwrap_or_default();
     assert_eq!(rotations(&at_x, &s), vec![f], "F held, valid; R_s withheld");
     assert!(!rotations(&at_x, &e).is_empty(), "e's rotation commit applied, valid");
     assert!(!at_x.read.is_established(&e), "e established at X without R_s, which it names");
@@ -1468,7 +1468,7 @@ fn named_commit_without_its_grant_write_unmet() {
 }
 
 // spec/crypto.md §4 (names: every commit whose lowering's audit dropped a grant write on the
-// actor, named by the thing the lowering is on): G's mint admin is actor O (peer 0's); W (1) an
+// thing, named by the thing the lowering is on): G's mint admin is actor O (peer 0's); W (1) an
 // admin of O grants D (2) read on G through the record chain (C). Mint admin A lowers W to write on
 // O, not having received C (its frontier misses it), so C is audited away; A then gets C and
 // rotates G's read to e (and its write): no grant write on G departs anyone, and O's read keyset is unchanged, so
@@ -1563,9 +1563,9 @@ pub(super) fn send_skipping(lp: &mut LocalPeer, from: usize, to: usize, skip: &B
 
 /// What a party holding `epochs` of holder `m` opens of `a`'s epochs from peer `i`'s
 /// `secrets.0` state of `a`: its boxes to `m`, then the history boxes they open.
-pub(super) fn opens_through(lp: &mut LocalPeer, i: usize, a: Tid, m: Tid, epochs: &osis_keys::ActorEpochs) -> osis_keys::ActorEpochs {
+pub(super) fn opens_through(lp: &mut LocalPeer, i: usize, a: Tid, m: Tid, epochs: &osis_keys::ThingEpochs) -> osis_keys::ThingEpochs {
     let state = lp.peers[i].engine.run(|tx| crate::flows::secrets_in(tx, &a)).unwrap();
-    let mut got = osis_keys::ActorEpochs::default();
+    let mut got = osis_keys::ThingEpochs::default();
     osis_keys::ingest(&a, &state, &osis_keys::Opener { holder: m, epochs }, &mut got, None).unwrap();
     got
 }
@@ -1967,7 +1967,7 @@ fn epochs_are_derived_once_per_change_of_what_they_read() {
     }
     assert_eq!(derived(&mut lp), 0, "content commits, on it and elsewhere");
     lp.peers[0].engine.grant(&t, &w, &grant(Role::Write)).unwrap();
-    // derived again during the grant (its units judged, `per_unit::actors::owns`) or at the ask
+    // derived again during the grant (its units judged, `per_unit::heads::owns`) or at the ask
     let during: u64 = osis_base::costs::take().iter().filter(|x| x.0 == "epochs").map(|x| x.2).sum();
     assert!(during + derived(&mut lp) > 0, "a grant on it");
 }

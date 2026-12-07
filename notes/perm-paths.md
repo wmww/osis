@@ -133,7 +133,7 @@ What the engine reads short of spec/permissions.md, each to finish against the m
 - `Timelines::get`/`path_now` stamp the whole timeline (coarser memo invalidation than per component).
 
 ## Left
-- Certificates and the indexes of a commit's purge author where that is not its author: `Indexes::by_actor` (its record is needed while the commit is held: `retention::needed`), `apply::header_wait`'s wait for its record, `write::check_acts`. What they stand in for is every listed thing of the path (its record needed): issues/stated-path-certificates.md, its sites marked Interim. `engine/acting.rs` is the confined client port (`Mutation::confine`), not a check of the purge author.
+- Certificates and the indexes of a commit's purge author where that is not its author: `Indexes::by_acting` (its record is needed while the commit is held: `retention::needed`), `apply::header_wait`'s wait for its record, `write::check_acts`. What they stand in for is every listed thing of the path (its record needed): issues/stated-path-certificates.md, its sites marked Interim. `engine/acting.rs` is the confined client port (`Mutation::confine`), not a check of the purge author.
 - `paths::Store` over the engine index in place of `MemStore` (about 0.5 KB a held delta in memory until then): issues/perm-eval-cost.md.
 - Parked: the evidence differential runs with held-model's `Rule::keysets` off (issues/engine-evidence-trails-model.md).
 

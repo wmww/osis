@@ -2,7 +2,7 @@
 //! epochs through history boxes.
 
 use crate::aspects::{from_schema, observe_secrets};
-use crate::epoch::{ActorEpochs, Unchecked};
+use crate::epoch::{ThingEpochs, Unchecked};
 use crate::names::Names;
 use crate::Error;
 use osis_base::{Role, Tid};
@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Who opens: a holder by the role secrets it holds.
 pub struct Opener<'a> {
     pub holder: Tid,
-    pub epochs: &'a ActorEpochs,
+    pub epochs: &'a ThingEpochs,
 }
 
 /// One role secret recovered.
@@ -121,7 +121,7 @@ pub type HistoryAlts = BTreeMap<HistoryKey, Vec<Vec<u8>>>;
 /// `from`: the source when `secrets` is a pending commit's: what its history boxes list is
 /// reading-only, and so is what a reading-only secret opens (it inherits that secret's sources);
 /// neither supersedes anything.
-pub fn open_histories(thing: &Tid, secrets: &Secrets, alts: &HistoryAlts, epochs: &mut ActorEpochs, from: Option<Unchecked>) -> Vec<(HistoryKey, Error)> {
+pub fn open_histories(thing: &Tid, secrets: &Secrets, alts: &HistoryAlts, epochs: &mut ThingEpochs, from: Option<Unchecked>) -> Vec<(HistoryKey, Error)> {
     let mut failed: BTreeMap<HistoryKey, Error> = BTreeMap::new();
     // keys tried, and whether with a secret not reading-only (one that becomes so tries again)
     let mut done: BTreeMap<HistoryKey, bool> = BTreeMap::new();
@@ -195,18 +195,18 @@ pub fn open_histories(thing: &Tid, secrets: &Secrets, alts: &HistoryAlts, epochs
 /// Everything a node learns from `thing`'s `secrets.0`: the epochs named, its boxes' secrets,
 /// then older ones by history. Establishes nothing (spec/crypto.md §4): the caller records
 /// `SecretsWrite::rotated` per held valid rotation commit and `snapshot_keyed` per held snapshot,
-/// and its view establishes (`ActorEpochs::establish`).
+/// and its view establishes (`ThingEpochs::establish`).
 /// `unchecked`: `None` when `secrets` is the applied valid state; the source for boxes of a
 /// pending commit, whose secrets are kept for reading only (spec/crypto.md §4). Returns what
 /// could not be opened.
-pub fn ingest(thing: &Tid, secrets: &Secrets, opener: &Opener, epochs: &mut ActorEpochs, unchecked: Option<Unchecked>) -> Result<Vec<Error>, Error> {
+pub fn ingest(thing: &Tid, secrets: &Secrets, opener: &Opener, epochs: &mut ThingEpochs, unchecked: Option<Unchecked>) -> Result<Vec<Error>, Error> {
     ingest_with(thing, secrets, &HistoryAlts::new(), opener, epochs, unchecked)
 }
 
 /// `ingest_with` with no box to open: what the secrets `epochs` holds already learn from
 /// `thing`'s `secrets.0` by history (a thing minted with a key, its secrets the key holder's alone,
 /// boxed to nobody).
-pub fn ingest_held(thing: &Tid, secrets: &Secrets, alts: &HistoryAlts, epochs: &mut ActorEpochs, unchecked: Option<Unchecked>) -> Result<Vec<Error>, Error> {
+pub fn ingest_held(thing: &Tid, secrets: &Secrets, alts: &HistoryAlts, epochs: &mut ThingEpochs, unchecked: Option<Unchecked>) -> Result<Vec<Error>, Error> {
     if unchecked.is_none() {
         observe_secrets(secrets, epochs)?;
     }
@@ -214,7 +214,7 @@ pub fn ingest_held(thing: &Tid, secrets: &Secrets, alts: &HistoryAlts, epochs: &
 }
 
 /// `ingest` trying every live entry of the history keys in `alts`.
-pub fn ingest_with(thing: &Tid, secrets: &Secrets, alts: &HistoryAlts, opener: &Opener, epochs: &mut ActorEpochs, unchecked: Option<Unchecked>) -> Result<Vec<Error>, Error> {
+pub fn ingest_with(thing: &Tid, secrets: &Secrets, alts: &HistoryAlts, opener: &Opener, epochs: &mut ThingEpochs, unchecked: Option<Unchecked>) -> Result<Vec<Error>, Error> {
     // an unchecked source records no epoch beyond its bounded reading-only secrets
     if unchecked.is_none() {
         observe_secrets(secrets, epochs)?;

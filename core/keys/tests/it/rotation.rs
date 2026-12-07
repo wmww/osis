@@ -5,7 +5,7 @@ use crate::common::*;
 use osis_base::Role;
 use osis_crypto::Epoch;
 use osis_keys::aspects::box_key;
-use osis_keys::{ActorEpochs, Holder, Opener, Recipient, SecretsWrite, box_holder, ingest, reseal_needed, roles_up_to, rotate};
+use osis_keys::{ThingEpochs, Holder, Opener, Recipient, SecretsWrite, box_holder, ingest, reseal_needed, roles_up_to, rotate};
 use osis_schema::core_types::Secrets;
 use std::collections::BTreeSet;
 
@@ -29,7 +29,7 @@ fn grant_raced_by_read_rotation() {
     let w = box_holder(&a, &v, &hist(&a, &v, &s), &sealed_rcpt(k, Role::Write, &ke), &roles(&[Role::Read]), &mut *rg).unwrap().unwrap();
     w.apply(&mut s);
     assert!(reseal_needed(&a, &s, &v, &holders).is_empty());
-    let mut kv = ActorEpochs::default();
+    let mut kv = ThingEpochs::default();
     ingest(&a, &s, &Opener { holder: k, epochs: &ke }, &mut kv, None).unwrap();
     assert!(kv.read.secret(&er2).is_some());
 }
@@ -52,7 +52,7 @@ fn lowered_keeps_lower_roles() {
     let mut want = vec![box_key(k, Role::Sync, &es), box_key(k, Role::Read, &er), box_key(k, Role::Write, &ew)];
     want.sort();
     assert_eq!(s.boxes.keys().filter(|b| b.holder == osis_base::Weak(k)).cloned().collect::<Vec<_>>(), want);
-    let mut kv = ActorEpochs::default();
+    let mut kv = ThingEpochs::default();
     ingest(&a, &s, &Opener { holder: k, epochs: &ke }, &mut kv, None).unwrap();
     assert!(kv.read.secret(&er).is_some());
     assert!(kv.write.secret(&ew).is_some());
@@ -117,13 +117,13 @@ fn supersession_independent_of_arrival_order() {
     vx = applied(&x, &vx, 2);
     let z = rotate(&a, &roles(&[Role::Read]), &vx, &sx, &holders, &osis_keys::Names::default(), &mut *rg).unwrap();
     // `switched`'s rotation again (same inputs and randomness: a fresh `rng(0)`)
-    let r0 = rotate(&a, &roles_up_to(Role::Admin), &ActorEpochs::derived(&pe, &a), &Secrets::default(), &holders, &osis_keys::Names::default(), &mut rng(0)).unwrap();
+    let r0 = rotate(&a, &roles_up_to(Role::Admin), &ThingEpochs::derived(&pe, &a), &Secrets::default(), &holders, &osis_keys::Names::default(), &mut rng(0)).unwrap();
     assert_eq!(view.read.newest(), Some(r0.role(Role::Read).unwrap().epoch));
     let commits = [(&x, 2u8), (&y, 3), (&z, 4)];
     let mut want = vec![y.role(Role::Read).unwrap().epoch, z.role(Role::Read).unwrap().epoch];
     want.sort();
     for order in [[0, 1, 2], [1, 0, 2], [1, 2, 0], [2, 1, 0], [0, 2, 1], [2, 0, 1]] {
-        let mut v = ActorEpochs::default();
+        let mut v = ThingEpochs::default();
         r0.secrets.applied(&mut v, osis_base::CommitId([1; 32]), &r0.keys).unwrap();
         for i in order {
             let (rot, c) = commits[i];
@@ -228,21 +228,21 @@ fn a_rotation_supersedes_every_derived_epoch() {
     use osis_keys::{AllHeld, Provenance, open_histories, rotate};
     let (d, m1, m2) = (tid(9), Epoch::new(3, [1; 32]).unwrap(), Epoch::new(4, [2; 32]).unwrap());
     let (s1, s2) = (osis_crypto::Secret32::from_bytes([1; 32]), osis_crypto::Secret32::from_bytes([2; 32]));
-    let mut base = ActorEpochs::default();
+    let mut base = ThingEpochs::default();
     base.read.set_secret(m1, s1.clone());
     base.read.set_established(m1, Provenance::Rotated);
-    let mut view = ActorEpochs::derived(&base, &d);
+    let mut view = ThingEpochs::derived(&base, &d);
     view.establish(&AllHeld);
     let first = view.read.current();
-    assert_eq!(first, vec![ActorEpochs::derived_epoch(&d, Role::Read, &m1, &s1).0]);
+    assert_eq!(first, vec![ThingEpochs::derived_epoch(&d, Role::Read, &m1, &s1).0]);
     let rot = rotate(&d, &roles(&[Role::Read]), &view, &Secrets::default(), &[], &osis_keys::Names::default(), &mut rng(1)).unwrap();
     assert!(rot.keys.keysets[&Role::Read].supersedes.is_empty());
     let new = rot.role(Role::Read).unwrap().epoch;
     assert_eq!(new.n(), m1.n() + 1);
     let mut secrets = Secrets::default();
     rot.secrets.apply(&mut secrets);
-    let at = |base: &ActorEpochs, lapsed: bool, rotated: bool| {
-        let mut v = ActorEpochs::default();
+    let at = |base: &ThingEpochs, lapsed: bool, rotated: bool| {
+        let mut v = ThingEpochs::default();
         if rotated {
             rot.secrets.rotated(&mut v, osis_base::CommitId([7; 32]), &rot.keys).unwrap();
         }
@@ -260,7 +260,7 @@ fn a_rotation_supersedes_every_derived_epoch() {
     base.read.set_secret(m2, s2.clone());
     base.read.set_rotation(m2, osis_base::CommitId([8; 32]), BTreeSet::from([m1]));
     base.read.set_established(m2, Provenance::Rotated);
-    let moved = ActorEpochs::derived_epoch(&d, Role::Read, &m2, &s2).0;
+    let moved = ThingEpochs::derived_epoch(&d, Role::Read, &m2, &s2).0;
     assert_eq!(at(&base, false, false).read.current(), vec![moved]);
     assert!(at(&base, true, false).read.current().is_empty());
     let v = at(&base, false, true);

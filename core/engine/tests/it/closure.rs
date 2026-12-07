@@ -798,7 +798,7 @@ fn own_things_are_released_whole() {
     e.released(&[b, c].into()).unwrap();
     for t in [b, c] {
         assert!(e.core.created(&t).is_none(), "{t:?}: its record");
-        assert!(!e.held_actors_has(&t), "{t:?}: its secrets");
+        assert!(!e.held_things_has(&t), "{t:?}: its secrets");
         // a commit with a part held elsewhere (the strong's, on the node root) keeps its header alone
         let held = e.core.on_thing(&t).filter(|c| e.core.ix.commits.get(c).is_some_and(|m| m.view.aspects.iter().enumerate().any(|(i, x)| x.tid == t && m.holds(i)))).count();
         assert_eq!(held, 0, "{t:?}: its parts");

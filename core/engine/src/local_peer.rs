@@ -1152,7 +1152,7 @@ impl LocalPeer {
     pub fn role_duties(&mut self, i: usize) -> Result<Vec<CommitId>> {
         let Some(p) = self.peers.get_mut(i) else { return Ok(Vec::new()) };
         let mut out = Vec::new();
-        for a in p.engine.held_actors() {
+        for a in p.engine.held_things() {
             if p.engine.role_duty_due(&a)? {
                 out.extend(p.engine.ensure_rotated(&a)?.0.commits);
             }

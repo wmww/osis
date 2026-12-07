@@ -33,7 +33,7 @@ pub fn newest_of<'a>(epochs: impl IntoIterator<Item = &'a Epoch>) -> Option<Epoc
 /// directly; `Rotated` is computed by `RoleEpochs::establish`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Provenance {
-    /// Set by construction: a link key's first epochs, from its seed (`ActorEpochs::link_key`).
+    /// Set by construction: a link key's first epochs, from its seed (`ThingEpochs::link_key`).
     Fixed,
     /// Derived from an established epoch of the mint admin (spec/crypto.md §4 Derived epochs).
     Derived,
@@ -107,7 +107,7 @@ pub struct EpochInfo {
     /// else supersedes it.
     pub foreign: bool,
     /// A derived epoch's epoch of the mint admin (spec/crypto.md §4 Derived epochs). Set on the
-    /// view (`ActorEpochs::add_derived`), never stored.
+    /// view (`ThingEpochs::add_derived`), never stored.
     pub derived: Option<Epoch>,
     /// The derived and frozen epochs it supersedes as a rotation (spec/crypto.md §4 Supersedes:
     /// every rotation supersedes every one). Set on the view, never stored.
@@ -259,7 +259,7 @@ pub struct Unchecked {
 
 /// Most epochs held through reading-only secrets per role of one thing, and per author node
 /// (local policy: each costs a KEM or DH per open and claim, since wraps name no epoch). Authors whose chain the node does not hold share one author budget
-/// (`ActorEpochs::set_chainless`): throwaway identities gain nothing.
+/// (`ThingEpochs::set_chainless`): throwaway identities gain nothing.
 pub const MAX_READING: usize = 256;
 pub const MAX_READING_PER_AUTHOR: usize = 64;
 
@@ -293,10 +293,10 @@ pub struct RoleEpochs {
     /// every floor 0, the carry and boxing rules pass everything.
     floors: Option<Box<Floors>>,
     /// The authors of reading-only sources whose chain this node does not hold, set on the view
-    /// (`ActorEpochs::set_chainless`), never stored: they share one author budget. Empty: every
+    /// (`ThingEpochs::set_chainless`), never stored: they share one author budget. Empty: every
     /// author has its own.
     chainless: BTreeSet<Tid>,
-    /// The caps that refused a new reading-only epoch on the view (`ActorEpochs::take_full`),
+    /// The caps that refused a new reading-only epoch on the view (`ThingEpochs::take_full`),
     /// never stored.
     full: BTreeSet<Cap>,
 }
@@ -440,7 +440,7 @@ impl RoleEpochs {
     }
 
     /// How many more reading-only epochs `cap` takes, its author budgets as the view's
-    /// chainless authors make them (`ActorEpochs::set_chainless`).
+    /// chainless authors make them (`ThingEpochs::set_chainless`).
     pub fn room(&self, cap: Cap) -> usize {
         let reading = self.map.values().filter(|i| i.is_reading_only());
         match cap {
@@ -649,14 +649,14 @@ impl RoleEpochs {
     /// epoch's rotator where it is known, `own` this node's. Each epoch's floor is the greatest its
     /// live history entries opened here write (only a holder of its secret writes one, so no
     /// other party sets it), at most its n; a fixed epoch's is 0, a derived one's its epoch of M's
-    /// (`ActorEpochs::add_derived`); one with no entry opened has none known.
+    /// (`ThingEpochs::add_derived`); one with no entry opened has none known.
     pub fn set_floors(&mut self, rotators: BTreeMap<Epoch, u64>, own: u64) {
         let known = self
             .map
             .iter()
             .filter_map(|(e, i)| match i.established {
                 Some(Provenance::Fixed) => Some((*e, 0)),
-                // its epoch of M's floor, as `ActorEpochs::add_derived` set it
+                // its epoch of M's floor, as `ThingEpochs::add_derived` set it
                 Some(Provenance::Derived) => Some((*e, i.floor.unwrap_or(0).min(e.n()))),
                 _ => i.floor.map(|w| (*e, w.min(e.n()))),
             })
@@ -854,7 +854,7 @@ fn derived_n(n: u64) -> u64 {
     n.min(MAX_FREE_N - 1)
 }
 
-/// The nonce of the placeholder `ActorEpochs::derived` keeps for base epoch `e` whose secret is
+/// The nonce of the placeholder `ThingEpochs::derived` keeps for base epoch `e` whose secret is
 /// not held: a hash of all of `e` (local only), so distinct base epochs never share one even
 /// when made-up ones share a nonce or are capped to one n.
 fn placeholder_nonce(e: &Epoch) -> [u8; 32] {
@@ -871,7 +871,7 @@ fn derive_role(base: &RoleEpochs, tid: &Tid, r: Role) -> Vec<(Epoch, EpochInfo)>
         .iter()
         .map(|(e, i)| match &i.secret {
             Some(s) => {
-                let (de, ds) = ActorEpochs::derived_epoch(tid, r, e, s);
+                let (de, ds) = ThingEpochs::derived_epoch(tid, r, e, s);
                 (*e, (de, Some(ds)))
             }
             // a placeholder (never falls back: n is below the cap, within the int range)
@@ -905,14 +905,14 @@ fn derive_role(base: &RoleEpochs, tid: &Tid, r: Role) -> Vec<(Epoch, EpochInfo)>
 
 /// The epochs of the four roles of one thing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ActorEpochs {
+pub struct ThingEpochs {
     pub sync: RoleEpochs,
     pub read: RoleEpochs,
     pub write: RoleEpochs,
     pub admin: RoleEpochs,
 }
 
-impl ActorEpochs {
+impl ThingEpochs {
     pub fn role(&self, r: Role) -> &RoleEpochs {
         match r {
             Role::Sync => &self.sync,
@@ -969,8 +969,8 @@ impl ActorEpochs {
     /// Link key `tid`'s first epochs (spec/crypto.md §3): its minting commit's rotation from
     /// none, each role's secret `kdf("role <role>", seed)` at n 1 by the nonce rule. What the
     /// seed alone opens, from a store holding nothing else (spec/links.md §1 Link).
-    pub fn link_key(tid: &Tid, seed: &Secret32) -> ActorEpochs {
-        let mut a = ActorEpochs::default();
+    pub fn link_key(tid: &Tid, seed: &Secret32) -> ThingEpochs {
+        let mut a = ThingEpochs::default();
         for r in ROLES {
             let s = link_key_role_secret(seed, r);
             // n 1 is far below the cap
@@ -999,7 +999,7 @@ impl ActorEpochs {
     /// `lapsed`: the roles at which the record grant does not stand: their derived epochs are
     /// not current. `takes`: the roles whose secrets the holder may take (deriving is taking,
     /// spec/permissions.md §3 No secret taken back): at any other, the epochs come without secrets.
-    pub fn add_derived(&mut self, base: &ActorEpochs, tid: &Tid, lapsed: impl Fn(Role) -> bool, takes: impl Fn(Role) -> bool) {
+    pub fn add_derived(&mut self, base: &ThingEpochs, tid: &Tid, lapsed: impl Fn(Role) -> bool, takes: impl Fn(Role) -> bool) {
         for r in ROLES {
             let takes = takes(r);
             for (de, info) in derive_role(base.role(r), tid, r) {
@@ -1078,8 +1078,8 @@ impl ActorEpochs {
 
     /// The epochs of a thing nothing has rotated, derived from `base` (`add_derived` on an empty
     /// view).
-    pub fn derived(base: &ActorEpochs, tid: &Tid) -> ActorEpochs {
-        let mut a = ActorEpochs::default();
+    pub fn derived(base: &ThingEpochs, tid: &Tid) -> ThingEpochs {
+        let mut a = ThingEpochs::default();
         a.add_derived(base, tid, |_| false, |_| true);
         a
     }
@@ -1110,7 +1110,7 @@ impl ActorEpochs {
     /// The record behind an established view: `Rotated` and `Derived` cleared (computed from
     /// what the node holds, never stored), `Fixed` kept, derived epochs no own commit or box
     /// names dropped.
-    pub fn into_record(mut self) -> ActorEpochs {
+    pub fn into_record(mut self) -> ThingEpochs {
         for r in ROLES {
             let re = self.role_mut(r);
             re.floors = None;
@@ -1367,10 +1367,10 @@ mod tests {
         r.set_rotation(e3, cid(3), set(&[e1, e2]));
         r.establish(&AllHeld);
         assert_eq!(r.current(), vec![e3], "a rotation that is not foreign supersedes it");
-        let mut a = ActorEpochs { read: r, ..Default::default() };
+        let mut a = ThingEpochs { read: r, ..Default::default() };
         a.read.set_foreign(&e3);
         assert_eq!(a.read.current(), vec![e1, e2, e3]);
-        let d = ActorEpochs::derived(&a, &Tid::from_bytes([9; 15]));
+        let d = ThingEpochs::derived(&a, &Tid::from_bytes([9; 15]));
         assert_eq!(d.read.current().len(), 3, "derived from foreign epochs: they supersede nothing");
     }
 
@@ -1398,16 +1398,16 @@ mod tests {
     fn derived_and_link_key() {
         let seed = Secret32::from_bytes([7; 32]);
         let l = Tid::from_bytes([4; 15]);
-        let k = ActorEpochs::link_key(&l, &seed);
+        let k = ThingEpochs::link_key(&l, &seed);
         let ka = Epoch::derive(&l, Role::Admin, 1, &link_key_role_secret(&seed, Role::Admin)).unwrap();
         assert_eq!(k.admin.current(), vec![ka]);
         let t = Tid::from_bytes([3; 15]);
-        let d = ActorEpochs::derived(&k, &t);
+        let d = ThingEpochs::derived(&k, &t);
         let want = thing_role_secret(&link_key_role_secret(&seed, Role::Write), Role::Write, &t);
         let dz = Epoch::derive(&t, Role::Write, 1, &want).unwrap();
         assert_eq!(d.write.current(), vec![dz]);
         assert_eq!(d.write.secret(&dz).map(|s| s.secret()), Some(&want));
-        let mut base = ActorEpochs::default();
+        let mut base = ThingEpochs::default();
         base.read.set_secret(ep(1, 1), Secret32::from_bytes([1; 32]));
         base.read.set_secret(ep(1, 2), Secret32::from_bytes([2; 32]));
         base.read.set_history(ep(2, 0), BTreeSet::new(), [ep(1, 1)], None);
@@ -1415,7 +1415,7 @@ mod tests {
             base.read.set_established(e, Provenance::Rotated);
         }
         base.read.observe(ep(3, 0));
-        let d = ActorEpochs::derived(&base, &t);
+        let d = ThingEpochs::derived(&base, &t);
         let de = |b: u8| Epoch::derive(&t, Role::Read, 1, &thing_role_secret(&Secret32::from_bytes([b; 32]), Role::Read, &t)).unwrap();
         let ph = |e: Epoch| Epoch::new(e.n(), placeholder_nonce(&e)).unwrap();
         assert_eq!(d.read.current(), vec![de(2), ph(ep(2, 0))]);
@@ -1433,7 +1433,7 @@ mod tests {
     fn derived_n_follows_base_below_cap() {
         let t = Tid::from_bytes([3; 15]);
         for b in 0..32u8 {
-            let mut base = ActorEpochs::default();
+            let mut base = ThingEpochs::default();
             let s = |x: u8| Secret32::from_bytes([x; 32]);
             base.read.set_secret(ep(1, 1), s(b));
             base.read.set_secret(ep(2, 2), s(b ^ 0x80));
@@ -1441,30 +1441,30 @@ mod tests {
             for e in [ep(1, 1), ep(2, 2)] {
                 base.read.set_established(e, Provenance::Rotated);
             }
-            let d = ActorEpochs::derived(&base, &t);
+            let d = ThingEpochs::derived(&base, &t);
             let old = Epoch::derive(&t, Role::Read, 1, &thing_role_secret(&s(b), Role::Read, &t)).unwrap();
             assert!(crate::is_newer(&d.read.newest().unwrap(), &old));
         }
-        let mut base = ActorEpochs::default();
+        let mut base = ThingEpochs::default();
         for (i, n) in [MAX_FREE_N - 2, MAX_FREE_N + 5, MAX_FREE_N + 6].into_iter().enumerate() {
             base.read.set_secret(ep(n, 1), Secret32::from_bytes([i as u8; 32]));
             base.read.set_established(ep(n, 1), Provenance::Rotated);
         }
         base.read.observe(ep(MAX_FREE_N + 7, 9));
         base.read.observe(ep(MAX_FREE_N + 8, 9));
-        let d = ActorEpochs::derived(&base, &t);
+        let d = ThingEpochs::derived(&base, &t);
         let ns: Vec<u64> = d.read.epochs().map(|(e, _)| e.n()).collect();
         assert_eq!(ns, [MAX_FREE_N - 2, MAX_FREE_N - 1, MAX_FREE_N - 1, MAX_FREE_N - 1, MAX_FREE_N - 1]);
         // one secret at two base epochs past the cap, the later superseding the earlier: one
         // derived epoch, still current
-        let mut base = ActorEpochs::default();
+        let mut base = ThingEpochs::default();
         let (a, b) = (ep(MAX_FREE_N + 10, 1), ep(MAX_FREE_N + 11, 2));
         for e in [a, b] {
             base.read.set_secret(e, Secret32::from_bytes([7; 32]));
             base.read.set_established(e, Provenance::Rotated);
         }
         base.read.set_history(b, BTreeSet::new(), [a], None);
-        let d = ActorEpochs::derived(&base, &t);
+        let d = ThingEpochs::derived(&base, &t);
         assert_eq!(d.read.current().len(), 1);
     }
 
