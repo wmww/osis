@@ -5,6 +5,7 @@ mutation: the mutation and the tests that failed ("none": no test catches it; "n
 filter matched none).
 
 Usage: python3 tools/mutate.py FILE OLD NEW [+ FILE OLD NEW]... [FILE OLD NEW ...]... -- <cargo test args> [-- <test binary args>]
+       python3 tools/mutate.py --sites SITES.json -- ...   (the sites tools/plant_sites.py prints, one mutation each)
   e.g. python3 tools/mutate.py core/sync/src/read/judge.rs 'a >= b' 'a > b' -- -p osis-sync --test it -- read::
 
 A `+` between two FILE OLD NEW sites makes them one mutation (a control spanning two sites:
@@ -159,6 +160,9 @@ def main(argv):
         with open(os.path.join(argv[1], "out.json"), "w") as f:
             json.dump(run_bins(bins, mutants, timeouts), f)
         return 0
+    if argv[:1] == ["--sites"] and len(argv) > 2 and argv[2] == "--":
+        with open(argv[1]) as f:
+            argv = [x for site in json.load(f) for x in site[:3]] + argv[2:]
     if "--" not in argv or not argv.index("--"):
         sys.exit(__doc__)
     k = argv.index("--")

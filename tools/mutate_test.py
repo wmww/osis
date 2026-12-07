@@ -102,6 +102,17 @@ with tempfile.TemporaryDirectory(prefix="mutate-test-") as d:
     check("hang: timed out", (p.returncode, [l for l in out.splitlines() if not l.startswith("   limit ")]),
           (0, ["| `%s`: `c` -> `!c` | none |" % src, "| `%s`: `d` -> `!d` | it timed out after 1 s |" % src]))
 
+    # --sites: plant_sites.py's list, one mutation a site
+    with open(exe, "w") as f:
+        f.write('#!/bin/sh\necho "running 1 test"\nif [ "$OSIS_MUTANT" = 1 ]; then echo "test t ... FAILED"; exit 101; fi\necho "test t ... ok"\n')
+    sites = os.path.join(d, "sites.json")
+    with open(sites, "w") as f:
+        json.dump([[f"{src}:1", "c", "!c", "clause"], [f"{src}:1", "d", "!d", "clause"]], f)
+    p = mutate("--sites", sites, "--", "-p", "x")
+    out, _ = p.communicate()
+    check("--sites", (p.returncode, [l for l in out.splitlines() if not l.startswith("   limit ")]),
+          (0, ["| `%s`: `c` -> `!c` | none |" % src, "| `%s`: `d` -> `!d` | t |" % src]))
+
     # a filter matching no test is no catch, never "none"
     with open(exe, "w") as f:
         f.write('#!/bin/sh\necho "running 0 tests"\n')
