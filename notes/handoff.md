@@ -13,7 +13,7 @@
 - `davit-diff-classes`: sync differential classes triaged against convergence pieces 2-3; independent bugs fixed.
 - Local branch `davit-move-kept-wip` (unlanded): Lost access waiting for the move-to-kept log; useful only once Tess answers who logs the move (issues/move-to-kept-logs-nothing.md). Delete if the answer makes it moot.
 
-- `davit-citations`: citation checker (does the cited section hold the rule?) and a sweep of citations into the rewritten spec files.
+- `davit-spec-keys`: spec rewrite piece 6 (keys and crypto into spec/keys.md; box records moved to validity §5 unrewritten).
 
 ## Waiting on Tess
 - Every other question is an issue tagged `tess-call`.
