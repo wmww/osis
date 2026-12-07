@@ -583,7 +583,7 @@ impl Claimants {
     /// key: each holder's with its role secret (none where its DH is non-contributory; derived
     /// once while asked, `ClaimKeys`), then the public's (`None`) where it is one.
     pub(crate) fn claim_keys(&self, kept: &mut ClaimKeys, s: &Unit, step_keys: &[[u8; 32]]) -> Vec<Vec<(Option<&osis_crypto::RoleSecret>, SigningSecret)>> {
-        let holders: Vec<[u8; 32]> = self.keys.iter().map(|k| k.kem().x25519().public()).collect();
+        let holders: Vec<[u8; 32]> = self.keys.iter().map(|k| k.kem().public().x25519()).collect();
         let mut asked = kept.0.remove(s).unwrap_or_default();
         let mut now = BTreeMap::new();
         let keys = step_keys
@@ -604,15 +604,19 @@ impl Claimants {
                 at
             })
             .collect();
-        kept.0.insert(*s, Asked { before: asked.now, now });
+        // a holder not reached now keeps nothing: its secret may be gone
+        asked.now.retain(|(h, _), _| holders.contains(h));
+        if !(now.is_empty() && asked.now.is_empty()) {
+            kept.0.insert(*s, Asked { before: asked.now, now });
+        }
         keys
     }
 }
 
 /// The claim keys derived per unit synced (`Claimants::claim_keys`): those of a unit's last two
 /// asks, by holder (its X25519 key) and step key, so a unit asked again at keys it was asked at
-/// derives none. Bounded by live state: what a unit is asked of now, while it is synced (its
-/// keys go when it stops, `Engine::shredding`). In memory only.
+/// derives none. Bounded by live state: what a unit is asked of now, of the holders it reaches
+/// now, while it is synced (its keys go when it stops, `Engine::shredding`). In memory only.
 #[derive(Clone, Default)]
 pub(crate) struct ClaimKeys(BTreeMap<Unit, Asked>);
 

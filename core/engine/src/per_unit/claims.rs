@@ -313,4 +313,27 @@ mod tests {
         assert_eq!(e.core.claim_keys.units(), 1, "a unit synced no more keeps none");
         assert_eq!(derived(e, t, &a), 2 * h);
     }
+
+    // spec/sync-store.md §3 Claim key: an ask keeps the claim keys of the holders it reaches
+    // alone; one dropped from the claimants is neither served nor kept, and a unit asked with
+    // none keeps nothing
+    #[test]
+    fn claim_keys_of_a_holder_no_longer_reached_go() {
+        use crate::sync::{ClaimKeys, Claimants};
+        use osis_crypto::{RoleSecret, Secret32};
+        let step = |i: u8| osis_crypto::X25519Secret::from_secret(&Secret32::from_bytes([i; 32])).public();
+        let (a, b) = (RoleSecret::new(Secret32::from_bytes([1; 32])), RoleSecret::new(Secret32::from_bytes([2; 32])));
+        let (s, mut kept) = (Unit::thing(Tid::from_bytes([3; 15])), ClaimKeys::default());
+        let ask = |kept: &mut ClaimKeys, keys: &[&RoleSecret], sk: u8| {
+            let c = Claimants { keys: keys.iter().map(|k| (*k).clone()).collect(), ..Default::default() };
+            let _ = osis_base::costs::take();
+            let got: Vec<usize> = c.claim_keys(kept, &s, &[step(sk)]).iter().map(Vec::len).collect();
+            (got, osis_base::costs::take().into_iter().filter(|c| c.0 == "claim: key").map(|c| c.2).sum::<u64>())
+        };
+        assert_eq!(ask(&mut kept, &[&a, &b], 4), (vec![2], 2));
+        assert_eq!(ask(&mut kept, &[&a], 5), (vec![1], 1), "b is not served");
+        assert_eq!(ask(&mut kept, &[&a, &b], 4), (vec![2], 1), "a's ask before is kept, b's is not");
+        assert_eq!(ask(&mut kept, &[], 4), (vec![0], 0));
+        assert_eq!(kept.units(), 0, "a unit asked of no holder keeps nothing");
+    }
 }
