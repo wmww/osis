@@ -13,7 +13,7 @@
 - `davit-seq-cold`: paged placement giving up off a broken cycle (issues/seq-cold-gives-up-off-cycle.md).
 - Local branch `davit-move-kept-wip` (unlanded): Lost access waiting for the move-to-kept log; useful only once Tess answers who logs the move (issues/move-to-kept-logs-nothing.md). Delete if the answer makes it moot.
 
-- `davit-actor-word3`: last round of the `actor` rename, then a dead_words check.
+- `davit-notes-sync`: sync notes consolidated and cut.
 
 ## Waiting on Tess
 - Every other question is an issue tagged `tess-call`.
