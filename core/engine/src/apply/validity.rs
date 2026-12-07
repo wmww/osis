@@ -553,7 +553,7 @@ pub(crate) fn write_place(mint: &BTreeMap<Tid, Holder>, key: SignKey, signer: Ti
 /// not itself unjudgeable is ordered before the part, `at`. The part is by `signer` on `t` along
 /// `along`, its hops `direct` marked; `grant_class` for a `roles.0` part, `leaves` for one read as
 /// a self-removal, whose path ends at its holder, the last thing listed or the signer
-/// (spec/permissions.md §1 Path). A path stating no grants (a thing named twice, a bad mark) is
+/// (spec/permissions.md §1.4 Path). A path stating no grants (a thing named twice, a bad mark) is
 /// judged as it is. `record`: the records held, or carried by the commit. No other path is read:
 /// one that would also lead to `t` judges nothing (§1).
 #[allow(clippy::too_many_arguments)]
@@ -656,7 +656,7 @@ impl<'a> Reach<'a> {
     }
 
     /// The holder whose grant a grant write of `key`'s commit as `signer` on `holder`'s grant
-    /// leaves (its path ending at it, spec/permissions.md §2 Self-removal): a thing at the path's
+    /// leaves (its path ending at it, spec/permissions.md §2.3 Self-removal): a thing at the path's
     /// end, or the signing key itself on the signer along the empty path (stating no hop).
     fn leaving(key: SignKey, signer: Tid, end: &Tid, along: &[Tid], holder: &Holder) -> Option<Holder> {
         match holder {
@@ -825,14 +825,14 @@ pub(crate) fn note_required(core: &mut Core, h: &Header, id: &CommitId, read: &s
     for (ai, es) in &read.perm().grants {
         let Some(a) = h.aspects.get(*ai) else { continue };
         for (_, m, e) in es {
-            // a key's grant boxes nothing (spec/permissions.md §2 Key grants)
+            // a key's grant boxes nothing (spec/permissions.md §2.4 Key grants)
             if let (Some(Holder::Thing(m)), Some(e)) = (m, e) {
                 granted.insert((a.tid, *m), e.role);
             }
         }
     }
     // the frozen keysets this commit writes, per thing: the epochs its boxes to the thing's mint
-    // admin may key (spec/permissions.md §2 May-grant grant)
+    // admin may key (spec/permissions.md §2.3 May-grant grant)
     let mut frozen: BTreeMap<Tid, BTreeSet<(Role, osis_crypto::Epoch)>> = BTreeMap::new();
     for (ai, d) in parts {
         let Some(a) = h.aspects.get(*ai).filter(|a| a.ak.as_str() == "keys.0") else { continue };
@@ -1051,7 +1051,7 @@ fn read(core: &Core, id: &CommitId, h: &Header, view: &View, carries: bool) -> o
             parts.push(none(a));
             continue;
         };
-        // an un-making is a closing part, grant-class (spec/permissions.md §1 Close)
+        // an un-making is a closing part, grant-class (spec/permissions.md §1.5 Close)
         if unmaking(core, id, a) {
             parts.push(Part { on: a.tid, path, direct, kind: PartKind::Close });
             continue;
@@ -1160,7 +1160,7 @@ impl<'a> Judge<'a> {
         if grant_ak(ak) {
             return true;
         }
-        // a closing part holds where the walk applies it (spec/permissions.md §1 Close): its
+        // a closing part holds where the walk applies it (spec/permissions.md §1.5 Close): its
         // body joins `actor.0` then alone
         if unmaking(core, id, a) {
             return core.timelines().paths().status(&WriteId(*id, ai as u32)) == Some(osis_perm::paths::Status::Applied);

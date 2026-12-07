@@ -767,7 +767,7 @@ fn lacking_carried_keyset() {
 // on T by a node that may not rotate M (T's admin reading M, or a may-grant holder on T): one that
 // has not learned the departure seals M at its keyset D holds, so D reads T until M's knowing
 // keyset reaches T's writers, then not (rule 2); one that knows it may not encrypt under that
-// keyset, so its grant leaves M out until M's rotation (spec/permissions.md §2 Granting to a
+// keyset, so its grant leaves M out until M's rotation (spec/permissions.md §2.5 Granting to a
 // thing). M's admin, granting, rotates M first (sealing to it is encrypting under its epoch): D
 // never reads T.
 #[test]
@@ -1741,7 +1741,7 @@ const T0: Time = Time(1_700_000_000_000);
 // in its place. Once T expires, X's admin rotates X (its box to T is a departure) boxing neither
 // T nor G, T's holder: peers 1 and 3, reading X only through T, open nothing of X's new epoch
 // from every secret they held and hold X for keys no more, nor any role on it (spec/permissions.md
-// §1 Close: T's grants end at its `expires`). Their nodes drop X keeping no copy, as at
+// §1.5 Close: T's grants end at its `expires`). Their nodes drop X keeping no copy, as at
 // a removal not saying retain (spec/permissions.md §3 Lost access). Nobody holds D, T's
 // dependent, for keys
 #[test]

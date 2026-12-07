@@ -220,7 +220,7 @@ impl Core {
         self.ix.actors.get(tid) == Some(&false) || self.closed(tid)
     }
 
-    /// Whether a closing part the walk applies closes `tid` (spec/permissions.md §1 Close): for
+    /// Whether a closing part the walk applies closes `tid` (spec/permissions.md §1.5 Close): for
     /// good, whatever its `actor.0` says.
     pub(crate) fn closed(&self, tid: &Tid) -> bool {
         self.timelines().closed(tid)

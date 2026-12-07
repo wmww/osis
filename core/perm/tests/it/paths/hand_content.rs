@@ -265,7 +265,7 @@ fn a_re_granted_writers_later_addendum_vouches() {
 
 // ---- Purge authors ----
 
-// spec/history.md §2: a request by author takes exactly the deltas naming that purge author.
+// spec/history.md §8 Purge: a request by author takes exactly the deltas naming that purge author.
 #[test]
 fn a_purge_by_author_takes_exactly_that_authors_deltas() {
     let (mut w, ..) = paired();
@@ -374,7 +374,7 @@ fn masking_lowerings_removals_are_shown_together() {
 
 // ---- Alike: a reader outside A ----
 
-// spec/validity.md §2: a reader holding the leaves of its evidence reads as a member.
+// spec/validity.md §3: a reader holding the leaves of its evidence reads as a member.
 #[test]
 fn a_reader_with_the_leaves_of_its_evidence_reads_as_a_member() {
     let (mut w, ..) = paired();

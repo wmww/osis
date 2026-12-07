@@ -375,7 +375,7 @@ pub(crate) fn forget(tx: &mut Tx<'_>, c: &CommitId) -> Result<()> {
 
 /// Part `ai` of meta `m` leaves every blob of its commit (spec/sync-judgement.md §2 Per blob;
 /// `Engine::blob_gone`): its body is gone here other than while invalid (no right deletes that
-/// one, and its blobs are its refetch source, spec/history.md §2). One dropped as covered once
+/// one, and its blobs are its refetch source, spec/history.md §10 Invalid). One dropped as covered once
 /// marked so (`Dropped::strips`: `strip_due`, or a purge request standing on it). A function of the
 /// record alone: a strip is written.
 pub(crate) fn strips(m: &crate::engine::Meta, ai: usize) -> bool {

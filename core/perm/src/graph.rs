@@ -20,7 +20,7 @@ pub struct Records {
     link: BTreeMap<Tid, RecordLink>,
     /// The key of each record holding one.
     keys: BTreeMap<Tid, SignKey>,
-    /// The `expires` of each record holding one: its thing closes there (spec/permissions.md §1
+    /// The `expires` of each record holding one: its thing closes there (spec/permissions.md §1.5
     /// Close).
     expires: BTreeMap<Tid, Time>,
     mint_admin_of: BTreeMap<Tid, Vec<Tid>>,
@@ -94,7 +94,7 @@ impl Records {
         self.expires.get(t).copied()
     }
     /// Grant `g` held by `holder` as its record's `expires` leaves it: alive before it alone
-    /// (spec/permissions.md §1 Close).
+    /// (spec/permissions.md §1.5 Close).
     pub fn closing(&self, holder: &Tid, g: &Grant) -> Grant {
         Grant { until: earliest(g.until, self.expires(holder)), ..*g }
     }
@@ -326,7 +326,7 @@ impl<'a> View<'a> {
 
     /// `f` on each grant of `holder`: (target, value).
     fn each_target(&self, holder: &Tid, mut f: impl FnMut(&Tid, &Grant)) {
-        // a holder's record `expires` ends every grant it holds there (§1 Close)
+        // a holder's record `expires` ends every grant it holds there (§1.5 Close)
         let mut f = |t: &Tid, g: &Grant| f(t, &self.records.closing(holder, g));
         let patch = self.patch.as_ref().filter(|p| p.0 == *holder);
         let over = self.over.map_or(&[][..], |o| o.of_holder(holder));
@@ -355,7 +355,7 @@ impl<'a> View<'a> {
 
     /// `f` on each grant on `target`: (holder, value).
     fn each_holder(&self, target: &Tid, mut f: impl FnMut(&Tid, &Grant)) {
-        // a holder's record `expires` ends every grant it holds there (§1 Close)
+        // a holder's record `expires` ends every grant it holds there (§1.5 Close)
         let mut f = |m: &Tid, g: &Grant| f(m, &self.records.closing(m, g));
         let patch = self.patch.as_ref().filter(|p| p.1 == *target);
         let over = self.over.filter(|o| has(&o.targets, target));
@@ -392,7 +392,7 @@ impl<'a> View<'a> {
     }
 
     /// The highest role at which a path from `x` gives may-grant on each thing it reaches
-    /// (spec/permissions.md §2 Path's may-grant): `roles_from` over the edges that let grant
+    /// (spec/permissions.md §2.3 Path's may-grant): `roles_from` over the edges that let grant
     /// (giving admin or carrying the flag). Invariant: a may-grant grant's every hop lets its
     /// holder grant the role, so a flagless writer of a thing grants nothing through it, on it
     /// or on what it reaches.
@@ -458,10 +458,10 @@ impl<'a> View<'a> {
 
     /// The ways into `y` giving at least `need` (`Ways`): breadth first, backward from `y`, over
     /// edges alive at the view's `ts` each giving `need` or more (for `Need::MayGrant`, each also
-    /// giving admin or carrying the flag: spec/permissions.md §2 Path's may-grant), holders
+    /// giving admin or carrying the flag: spec/permissions.md §2.3 Path's may-grant), holders
     /// taken in the order the grant state lists them; with the earliest `until` it followed. A
     /// mint ancestor two or more record grants up reaches a thing by its direct grant only as a hop
-    /// marked direct (spec/permissions.md §1 Path, Direct mark): ways are the fewest
+    /// marked direct (spec/permissions.md §1.4 Path, Direct mark): ways are the fewest
     /// edges (a descent counts each record grant), then the fewest marked hops, so a far mint
     /// ancestor's direct grant is stated wherever it gives the need: a write rests on the one
     /// grant rather than the record chain. The breadth-first search, ties to fewer marks. O(things reaching `y` × their edges into it × log).
@@ -503,12 +503,12 @@ impl<'a> View<'a> {
     }
 }
 
-/// What a path must give on the thing it ends at (spec/permissions.md §1 Path, §2).
+/// What a path must give on the thing it ends at (spec/permissions.md §1.4 Path, §2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Need {
     /// At least this role on every grant.
     Role(Role),
-    /// May-grant at this role (§2 Path's may-grant): at least the role on every grant, each
+    /// May-grant at this role (§2.3 Path's may-grant): at least the role on every grant, each
     /// giving admin or carrying the flag: what a may-grant grant of the role needs.
     MayGrant(Role),
 }
@@ -537,7 +537,7 @@ impl Ways {
         *t == self.to || self.next.contains_key(t)
     }
 
-    /// The path from `from` into the thing (spec/permissions.md §1 Path): the things listed
+    /// The path from `from` into the thing (spec/permissions.md §1.4 Path): the things listed
     /// between them, each hop a direct grant or a descent (a run of record grants, whose things in
     /// between are not listed), the hops marked direct (a mint ancestor two or more record grants
     /// up reaching by its direct grant), and whether its last hop is a record grant (so the thing's

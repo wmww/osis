@@ -111,7 +111,7 @@ fn addenda(lp: &LocalPeer, peer: usize, t: Tid) -> Vec<(Tid, CommitId)> {
     core.ix.addenda.keys().filter(|(th, _)| *th == t).map(|(_, c)| (core.ix.commits.get(c).unwrap().view.signer, *c)).collect()
 }
 
-// spec/validity.md §2.3 (Addenda), §1.8: Alice removes Bob without having received his edit.
+// spec/validity.md §2.3 (Addenda), §2.4 Writing addenda: Alice removes Bob without having received his edit.
 // Received before the removal by a writer (Carol), the edit stays everywhere: her addendum lists
 // it. Received by a reader (Eve) alone it is undone everywhere: readers vouch for nothing.
 #[test]
@@ -1503,7 +1503,7 @@ fn answered_removals_hold_no_role_rows() {
 // (Dave's thing, Bob its admin). Bob writes e, received by Carol (2) alone. Dave (3), an admin
 // of `t`, removes Q's grant (R1); then Alice (0) removes Bob's own grant (R), holding neither
 // e nor R1. Carol receives R first: e is stated along Bob's own grant, which R cuts, so she owes
-// an addendum for it though Bob keeps write through Q (spec/permissions.md §1 Path: nothing but the stated path
+// an addendum for it though Bob keeps write through Q (spec/permissions.md §1.4 Path: nothing but the stated path
 // judges a part). R1 then reaches her, ordered before R, and she owes nothing more. e stands at
 // every node.
 #[test]

@@ -20,13 +20,30 @@ Exempt from `--uncited`: the models in core/test/ (oracles, not the implementati
 `spec: none` (test infrastructure itself), or that cite nothing in a file whose `//!` header says
 `spec: none` (client surfaces specified in notes/, not spec/).
 
+Placement (`--placement`): every `spec/<file>.md §N[.M]` in the tree (code, tests, notes, issues,
+models, TLA; not spec/, docs/ or the remap table), bare `§N` read as for tests, is scored against
+its file's sections and listed when:
+  gone: §N is no section of the file;
+  item: `step N` (rule, item) follows and §N has no numbered item N;
+  name: a capitalised name follows (`§1.7 Frontier`, `§3 (The setting)`) that is no text of §N, or
+      is another section's heading; a name that is §N's heading or a term §N defines in bold is
+      placed, and skips the checks below (so prefer cited names: they are checked, and survive moves);
+  narrow: the name, or the citing text's words, belong to one subsection of §N;
+  terms: another section (not one the same paragraph cites) shares much more of the words around
+      the citation (and a test's name) than §N does: words weighted by rarity across sections, a
+      section's heading 3x and bold terms 2x, its length factored out.
+A list for an agent to review, not a gate: terms and narrow are guesses, and gone, item and name
+still misread a note's own § or a code word after a citation. Exit 1 if gone, item or name lists
+any. Every spec rewrite piece runs it after its remap (issues/spec-rewrite.md).
+
 Usage (repo root):
   python3 tools/spec_map.py            write notes/testing-map.md (generated, gitignored)
   python3 tools/spec_map.py --uncited  exit 1 if some test cites nothing (CI)
   python3 tools/spec_map.py --gaps     exit 1 if a MUST or rule has neither a test nor an issue,
                                        or a test's anchor names no rule
+  python3 tools/spec_map.py --placement [spec/<file>.md...]   list citations to review (above)
 Tests: tools/spec_map_test.py."""
-import glob, os, re, sys
+import glob, os, re, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "notes/testing-map.md")
@@ -151,7 +168,7 @@ RULES = [
     ("spec/permissions.md", "2", "may-grant scope", "Holders by may-grant cannot change or remove any other grant"),
     ("spec/permissions.md", "3", "required rotation", "MUST do so before it next encrypts"),
     ("spec/permissions.md", "3", "holders", "boxes a holder M at the keysets Seal gives"),
-    ("spec/permissions.md", "1", "the last admin", "MUST NOT sign a role commit that, in its own walk with the commit applied"),
+    ("spec/permissions.md", "1.6", "the last admin", "MUST NOT sign a role commit that, in its own walk with the commit applied"),
     ("spec/permissions.md", "2", "finalize", "MUST write the finalize before its next commit encrypting under T"),
     ("spec/permissions.md", "3", "drop lost secrets", "MUST drop those role secrets"),
     ("spec/permissions.md", "4", "stranded", "A stranded node MUST send a Stranded message"),
@@ -341,10 +358,215 @@ def render():
     return "\n".join(lines), uncited, open_r, problems
 
 
+# --- Placement: does the cited section hold what the citing text is about? ---
+# WORD: a word, an identifier's pieces included; STOP: words that place nothing.
+STOP = set("""the and for with that this its are not but any from was has have each one into only
+which when where than then also all can may must does other own whose what who once still both
+none being been them they their there here such these those more most same over under after before
+between while every per via out off too our use used uses using see spec section rule rules step
+item let mut pub self impl test tests some like just get set new""".split())
+WORD = re.compile(r"[A-Za-z][a-z]+|[A-Z]+(?![a-z])")
+SPEC_CITE = re.compile(r"spec/[\w-]+\.md\s*§\s*[\d.]+|§\s*[\d.]+")
+# After the number: an optional `step N` (rule, item), then an optional name: capitalised, read up
+# to punctuation (`§1.7 Frontier`, `§3 (The setting)`); a code name in backticks is matched to be
+# passed over.
+AFTER = re.compile(r"\s*(?:[,:]?\s*(?:step|rule|item)s?\s+(\d+)[,:]?)?\s*\(?\s*(`[^`\n]+`|[A-Z][^;:,.()/\"\[\]]{0,60})?")
+COMMENT = re.compile(r"^\s*(?://[/!]?|#|\\\*|\(\*)\s?")
+PLACED = (".rs", ".md", ".py", ".tla", ".cfg", ".vec", ".sh", ".toml", ".txt")
+# Not read: spec/ (its own cross-references), docs/ (may lag), consumed complaints, the remap table
+# (old sections by design), generated output.
+UNPLACED = ("spec/", "docs/", "notes/complaints/", "tools/spec_remap.py", "notes/testing-map.md")
+STRICT = ("gone", "item", "name")
+
+
+def stem(w):
+    w = w.lower()
+    for suf, rep in (("ies", "y"), ("ing", ""), ("ed", ""), ("es", "e"), ("s", "")):
+        if w.endswith(suf) and len(w) - len(suf) >= 4 and not w.endswith("ss"):
+            return w[: -len(suf)] + rep
+    return w
+
+
+def words(text):
+    return [s for s in (stem(w) for w in WORD.findall(text.replace("_", " "))) if len(s) >= 3 and s not in STOP]
+
+
+def spec_tree(texts=None):
+    """{file: {§: {"title", "own": text up to the next heading, "bold": defined terms, "items":
+    numbers of its numbered list}}}, from `texts` ({file: text}, default spec/*.md)."""
+    if texts is None:
+        texts = {os.path.relpath(p, ROOT): open(p).read() for p in sorted(glob.glob(os.path.join(ROOT, "spec/*.md")))}
+    tree = {}
+    for rel, text in texts.items():
+        secs, cur = {}, None
+        for line in text.splitlines(keepends=True):
+            m = HEADING.match(line)
+            if m:
+                cur = secs[m.group(1)] = {"title": m.group(2).strip(), "own": "", "bold": [], "items": set()}
+            elif cur:
+                cur["own"] += line
+                cur["bold"] += re.findall(r"\*\*([^*]+)\*\*", line)
+                im = re.match(r"\s*(\d+)\.\s", line)
+                if im:
+                    cur["items"].add(im.group(1))
+        tree[rel] = secs
+    return tree
+
+
+def weights(tree):
+    """Each section's word vector from its own text (title 3x, bold terms 2x), weighted by rarity
+    across all sections and scaled to length 1, so a long section does not win by size."""
+    import math
+    tf, df = {}, {}
+    for f, secs in tree.items():
+        for n, s in secs.items():
+            w = {}
+            for text, k in ((s["own"], 1), (" ".join(s["bold"]), 2), (s["title"], 3)):
+                for t in words(text):
+                    w[t] = w.get(t, 0) + k
+            tf[(f, n)] = w
+            for t in w:
+                df[t] = df.get(t, 0) + 1
+    idf = {t: math.log(len(tf) / d) for t, d in df.items()}
+    vec = {}
+    for key, w in tf.items():
+        v = {t: idf[t] * math.log1p(c) for t, c in w.items()}
+        size = math.sqrt(sum(x * x for x in v.values())) or 1
+        vec[key] = {t: x / size for t, x in v.items()}
+    return vec, idf
+
+
+def score(ctx, vec, idf):
+    return 10 * sum(idf[t] * vec[t] for t in ctx if t in vec)
+
+
+def name_hit(name, text):
+    """Words of the longest prefix of `name` that is text of `text` (both normalized), else 0."""
+    ws = [w.removesuffix("'s") for w in norm(name).split()]  # `Prove's copies` names Prove
+    for k in range(len(ws), 0, -1):
+        if all(x in ("the", "a", "an") for x in ws[:k]):
+            return 0
+        if re.search(r"(?<!\w)" + re.escape(" ".join(ws[:k])) + r"(?!\w)", text):
+            return k
+    return 0
+
+
+def blocks(path, lines):
+    """Paragraphs, as (first, end) line indexes: in code a run of comment lines, else a run of
+    non-blank lines up to the next bullet or heading."""
+    code = not path.endswith((".md", ".txt", ".vec"))
+    out, i = [], 0
+    while i < len(lines):
+        j = i + 1
+        if code and COMMENT.match(lines[i]):
+            while j < len(lines) and COMMENT.match(lines[j]):
+                j += 1
+        elif not code and lines[i].strip():
+            while j < len(lines) and lines[j].strip() and not re.match(r"\s*(?:[-*]|\d+\.)\s|#", lines[j]):
+                j += 1
+        out.append((i, j))
+        i = j
+    return out
+
+
+def placed_files():
+    out = subprocess.run(["git", "ls-files", "-co", "--exclude-standard"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
+    return [p for p in out if p.endswith(PLACED) and not p.startswith(UNPLACED) and os.path.isfile(os.path.join(ROOT, p))]
+
+
+def placement(files=None, tree=None):
+    """(path, line, file, §, kind, detail, snippet) per citation whose section may not hold what
+    the citing text is about (the module docstring's Placement)."""
+    tree = tree or spec_tree()
+    vec, idf = weights(tree)
+    full = {}  # (file, §): the normalized text of § and its subsections
+    for f, secs in tree.items():
+        for n, s in secs.items():
+            parts = n.split(".")
+            for k in range(1, len(parts) + 1):
+                key = (f, ".".join(parts[:k]))
+                full[key] = full.get(key, "") + " " + norm(s["title"] + " " + s["own"])
+    out = []
+    for path in files or placed_files():
+        raw = open(os.path.join(ROOT, path), errors="replace").read()
+        if path.endswith((".tla", ".cfg")):
+            raw = raw.replace("\\S ", "§")
+        lines = raw.splitlines()
+        hc = citations(" ".join(l[3:] for l in lines if l.startswith("//!")))
+        default = hc[0][0] if hc else None
+        for a, b in blocks(path, lines):
+            text = "\n".join(COMMENT.sub("", l) for l in lines[a:b])
+            if "§" not in text:
+                continue
+            nxt = next((l for l in lines[b : b + 6] if not l.strip().startswith("#[")), "")
+            fn = FN.match(nxt).group(1) if FN.match(nxt) else ""  # a test's name says what it checks
+            found, cur, outside = [], default, None
+            for m in CITE.finditer(text):
+                # as citations() reads them: a note's or a standard's §, and those listed after it
+                if OUTSIDE.search(text, 0, m.start()) or (outside is not None and not m.group(1) and JOIN.fullmatch(text, outside, m.start())):
+                    outside = m.end()
+                    continue
+                outside = None
+                cur = m.group(1) or cur
+                if cur in tree:
+                    found.append((m, cur, m.group(2)))
+            cited = {(f, n) for _, f, n in found}
+            for m, f, sec in found:
+                secs = tree[f]
+                line = a + text.count("\n", 0, m.start()) + 1
+                snippet = " ".join(text[max(0, m.start() - 60) : m.end() + 80].split())
+
+                def flag(kind, detail):
+                    out.append((path, line, f, sec, kind, detail, snippet))
+
+                if sec not in secs:
+                    flag("gone", f"no §{sec} in {f}")
+                    continue
+                after = AFTER.match(text, m.end())
+                if after.group(1) and after.group(1) not in secs[sec]["items"]:
+                    flag("item", f"§{sec} has no numbered item {after.group(1)}")
+                name = " ".join((after.group(2) or "").split())
+                if name and not name.startswith("`"):  # a code name: often schema/core.osis's, not prose
+                    n_ = norm(name) + " "
+                    here = [n for n in secs if within(n, sec) and any(n_.startswith(norm(t) + " ") for t in [secs[n]["title"]] + secs[n]["bold"])]
+                    if sec in here:
+                        continue  # names §'s heading or a term it defines: placed
+                    hit = name_hit(name, full[(f, sec)])
+                    heads = [n for n, s in secs.items() if not within(n, sec) and n_.startswith(norm(s["title"]) + " ")]
+                    if heads and not here and hit < len(norm(secs[heads[0]]["title"]).split()):
+                        flag("name", f"`{name}` is the heading of §{heads[0]}")
+                        continue
+                    if not hit:
+                        flag("name", f"`{name}` is no text of §{sec}")
+                        continue
+                    if len(here) == 1:
+                        flag("narrow", f"`{name}` is §{here[0]} {secs[here[0]]['title']}")
+                        continue
+                ctx = set(words(SPEC_CITE.sub(" ", text[max(0, m.start() - 200) : m.end() + 200]) + " " + fn))
+                sub = {n: score(ctx, vec[(f, n)], idf) for n in secs if within(n, sec)}
+                mine = max(sub.values())
+                # a section the same paragraph cites is no better place for this citation
+                rivals = [(score(ctx, vec[(f, n)], idf), n) for n in secs if not within(n, sec) and not any(g == f and (within(n, c) or within(c, n)) for g, c in cited)]
+                best = max(rivals, default=(0, None))
+                if best[0] > 2 * mine + 3:
+                    flag("terms", f"§{best[1]} {secs[best[1]]['title']} scores {best[0]:.0f}, §{sec} {mine:.0f}")
+                    continue
+                kid = max(((v, n) for n, v in sub.items() if n != sec), default=(0, None))
+                if kid[0] > 2 * sub[sec] + 3:
+                    flag("narrow", f"§{kid[1]} {secs[kid[1]]['title']} scores {kid[0]:.0f}, §{sec}'s own text {sub[sec]:.0f}")
+    return out
+
+
 def main():
     args = sys.argv[1:]
+    if args[:1] == ["--placement"]:
+        only = set(args[1:])
+        found = [r for r in placement() if not only or r[2] in only]
+        for path, line, f, sec, kind, detail, snippet in found:
+            print(f"{path}:{line}: {f} §{sec} [{kind}] {detail}\n    {snippet}")
+        sys.exit(1 if any(r[4] in STRICT for r in found) else 0)
     if any(a not in ("--uncited", "--gaps") for a in args):
-        sys.exit(f"usage: spec_map.py [--uncited] [--gaps] (got {' '.join(args)})")
+        sys.exit(f"usage: spec_map.py [--uncited] [--gaps] | --placement [spec/<file>.md...] (got {' '.join(args)})")
     text, uncited, open_r, problems = render()
     if args:
         bad = False

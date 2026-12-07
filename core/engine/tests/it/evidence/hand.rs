@@ -88,7 +88,7 @@ fn junk_on_a_path_grant_is_a_copy() {
 }
 
 /// Q's grant to K (g1), dropped by X's removal of Q: D's evidence holds it (the re-grant reads it,
-/// spec/validity.md §2), on the grant K's write uses.
+/// spec/validity.md §2.5 Re-grant), on the grant K's write uses.
 #[test]
 fn a_dropped_grant_is_evidence() {
     let pw = paths::World::new(&[(X, A), (Y, D)]);

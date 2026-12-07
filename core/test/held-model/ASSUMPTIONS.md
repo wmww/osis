@@ -29,7 +29,7 @@
 - No ephemeral data, no bad-input rules. Signals: a signal part keeping no history or in a snapshot is bad input (spec/commits.md §2), never generated; nor is one holding anything but one root register write (its writer refuses it); the generator never undoes a signal write (it undoes one-part commits, and a signal's has nothing to write back, spec/history.md §14).
 
 **Signal edits** (`edits::listing`, notes/signal-edits-design.md)
-- A node's own invalid parts are not in the listing (spec/history.md §14: marked, read as themselves), so the fold reads only valid parts and is alike at every node.
+- A node's own invalid parts are not in the listing (spec/history.md §13 Listing: marked, read as themselves), so the fold reads only valid parts and is alike at every node.
 - A part listed needs its body held or a purge. A header-only original is not distinguished from one not held.
 - A purged part's listing is counted from the request `Outcome::purged` names (the lowest ID of those that do).
 - `final` and an edit's expiry bound (writer defaults, AMBIGUITIES.md 67): not modeled.

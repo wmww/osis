@@ -480,12 +480,12 @@ impl AspectRequests {
     }
 }
 
-/// Judges the held purge requests on `(tid, ak)` again (spec/history.md §2): a part one now
+/// Judges the held purge requests on `(tid, ak)` again (spec/history.md §8 Falling): a part one now
 /// drops is purged as on arrival; one gone for a purge that none drops any more
 /// counts as never received from here on: off the gone list, its leftover set aside
 /// (`unstrip`) and its writes gone from the state until a copy comes (sync fetches it; a holder
 /// logs it). A body stripped for carrying others' values stays held
-/// as its leftover (spec/history.md §2); no request names a snapshot (`names`). Cost: the aspect's requests
+/// as its leftover (spec/history.md §8 Falling); no request names a snapshot (`names`). Cost: the aspect's requests
 /// and what they name, its snapshots' views, and with an aspect-wide request a walk of its parts, as
 /// `validity::rejudge_once` walks them (`scale::purge_rejudge_is_linear_in_requests`).
 /// Memory class alike: a memory part's leftover is set aside in memory, and the commit stays known
@@ -888,7 +888,7 @@ impl Engine {
     }
 
     /// Whether request `pc` drops delta `(tid, ak)` of `c` as the node now judges it (spec/history.md
-    /// §2), held or not.
+    /// §8 Purge), held or not.
     pub fn purge_stands(&self, pc: &CommitId, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
         let core = &self.core;
         let (Some(p), Some(m)) = (core.ix.commits.get(pc), core.ix.commits.get(c)) else { return false };

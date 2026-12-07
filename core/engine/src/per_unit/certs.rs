@@ -266,7 +266,7 @@ impl Engine {
         for (i, a) in h.aspects.iter().enumerate().filter(|(_, a)| a.tid == *x) {
             let ak = a.ak.as_str();
             let take = match cut {
-                // its grant-class parts, closing parts among them (spec/permissions.md §1 Close)
+                // its grant-class parts, closing parts among them (spec/permissions.md §1.5 Close)
                 Cut::Evidence => grant(ak) || crate::apply::validity::unmaking(&self.core, c, a),
                 Cut::Keys => KEY_AKS.contains(&ak),
             };

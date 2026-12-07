@@ -65,7 +65,7 @@ impl std::str::FromStr for Tid {
     }
 }
 
-/// A public signing key (spec/permissions.md §1 Signing key): a value with no tid, aspect or
+/// A public signing key (spec/permissions.md §1.2 Signing key): a value with no tid, aspect or
 /// roster. It holds grants on the things it signs as; nothing is sealed to it.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SignKey(pub [u8; 32]);
@@ -250,7 +250,7 @@ impl CreationRecord {
             MintedWith::Key(_) => None,
         }
     }
-    /// The key the record holds (spec/permissions.md §1 Key grant), where it names no mint admin.
+    /// The key the record holds (spec/permissions.md §1.2 Key grant), where it names no mint admin.
     pub fn key(&self) -> Option<SignKey> {
         match self.minted_with {
             MintedWith::Admin(_) => None,

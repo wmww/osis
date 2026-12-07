@@ -415,8 +415,9 @@ fn adds_delta_by_parts_then_bytes() {
 // standing at the new head with no write key for it, writes: its entry goes to node 1 (keeping S
 // unread) deposited. Node 0 comes back beside node 1 alone: it takes the deposit and promotes it
 // (stamped in its store under the new head), and node 1 takes the stamped entry in place of the
-// deposit (what readers pull). §2 Clearing: junk deposits past the bounds in node 0's store,
-// expiring after the deposit, are cleared, never the one it opened as a commit it promotes.
+// deposit (what readers pull). spec/sync-deposits.md §2 Clearing deposits: junk deposits past
+// the bounds in node 0's store, expiring after the deposit, are cleared, never the one it
+// opened as a commit it promotes.
 #[test]
 fn a_writer_promotes_a_deposit() {
     use crate::harness::history::{Gives, three, value_ak};

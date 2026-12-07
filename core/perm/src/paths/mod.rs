@@ -24,7 +24,7 @@ pub use content::{Fact, FactClass, Holding, MemStore, NameKey, Pair, Store};
 pub use walk::{Applied, Counts, History, Key, Way};
 
 /// The grants a part signed by `key` as `signer` on `on` along `path` (hops `direct` marked) rests
-/// on, its key hop first, as the walk reads them (spec/permissions.md §1 Hops); `holder` for an
+/// on, its key hop first, as the walk reads them (spec/permissions.md §1.4 Hops); `holder` for an
 /// grant write, `grant_class` for a grant-class part. None where its path is not well formed, and
 /// none for a key lowering its own grant. `mint` holds each known record's holder: its mint
 /// admin, or the key it holds.
@@ -50,9 +50,9 @@ pub struct Commit {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Part {
     pub on: Tid,
-    /// [A1..Ak]: the things between the signer and `on` (spec/permissions.md §1 Path).
+    /// [A1..Ak]: the things between the signer and `on` (spec/permissions.md §1.4 Path).
     pub path: Vec<Tid>,
-    /// The hops its path marks direct (spec/permissions.md §1 Path, Direct mark): bit j for the hop joining
+    /// The hops its path marks direct (spec/permissions.md §1.4 Path, Direct mark): bit j for the hop joining
     /// members j and j + 1 of [S, A1..Ak, on].
     pub direct: osis_base::format::PathMarks,
     pub kind: PartKind,
@@ -64,7 +64,7 @@ pub enum PartKind {
     /// Any other delta, judged as content (spec/validity.md §2).
     Delta(Delta),
     /// An un-making of its thing (an `actor.0` part writing false): a closing part
-    /// (spec/permissions.md §1 Close), as a destruction's delta is (`PartKind::closes`).
+    /// (spec/permissions.md §1.5 Close), as a destruction's delta is (`PartKind::closes`).
     Close,
     /// A part nothing is read of, keeping its place among the commit's parts (the caller's
     /// numbering): one judged elsewhere, or whose path is not known.
@@ -72,7 +72,7 @@ pub enum PartKind {
 }
 
 impl PartKind {
-    /// A closing part (spec/permissions.md §1 Close): an un-making, or a request on `created.0`.
+    /// A closing part (spec/permissions.md §1.5 Close): an un-making, or a request on `created.0`.
     pub fn closes(&self) -> bool {
         matches!(self, PartKind::Close | PartKind::Delta(Delta { class: DeltaClass::Purge { names: Names::Destroy }, .. }))
     }
@@ -154,12 +154,12 @@ pub enum DeltaClass {
     /// The `addenda.0` entries its delta creates (spec/validity.md §2.3 Addenda), each an addendum: per
     /// removal its key names, the list its value holds.
     Addendum { entries: BTreeMap<CommitId, Frontier> },
-    /// A purge request on this part's thing (spec/history.md §2), naming deltas of its aspect (a
+    /// A purge request on this part's thing (spec/history.md §8 Purge), naming deltas of its aspect (a
     /// destruction: of every aspect): an edit, judged as a delta along its path.
     Purge { names: Names },
 }
 
-/// What a purge request names on its thing (spec/history.md §2; spec/wire.md §4 field 8).
+/// What a purge request names on its thing (spec/history.md §8 Purge; spec/wire.md §4 field 8).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Names {
     /// The deltas of its aspect stamped before it whose purge author is exactly this thing.
@@ -194,7 +194,7 @@ pub struct Scope {
 
 impl Scope {
     /// Whether it names the delta (or copy) of `commit` on `on`'s `aspect` stamped `ts` with
-    /// purge author `author` (spec/history.md §2: by author exactly that author's, by aspect every one, by
+    /// purge author `author` (spec/history.md §8 Purge: by author exactly that author's, by aspect every one, by
     /// commit that one, each stamped before it; a destruction every delta of the thing).
     pub fn covers(&self, on: &Tid, aspect: &Ak, ts: Ts, commit: &CommitId, author: Option<&Tid>) -> bool {
         *on == self.on
@@ -296,7 +296,7 @@ pub struct Changed {
     pub purges: BTreeSet<Scope>,
     /// Of `parts`, the grant-class parts the walk applied before the update.
     pub was_applied: BTreeSet<WriteId>,
-    /// Things whose close by a closing part moved (spec/permissions.md §1 Close).
+    /// Things whose close by a closing part moved (spec/permissions.md §1.5 Close).
     pub closes: BTreeSet<Tid>,
 }
 
@@ -415,7 +415,7 @@ impl<S: Store> Paths<S> {
     }
 
     /// Sets each thing's record `expires` (`None`: none): a thing closes there
-    /// (spec/permissions.md §1 Close).
+    /// (spec/permissions.md §1.5 Close).
     pub fn expiries(&mut self, expires: &[(Tid, Option<osis_base::Time>)]) -> Changed {
         self.begin();
         for (t, at) in expires {
@@ -697,7 +697,7 @@ impl<S: Store> Paths<S> {
         self.timeline.value_before(holder, target, key)
     }
 
-    /// Whether `holder` is closed (spec/permissions.md §1 Close) for a part at `ts` just before
+    /// Whether `holder` is closed (spec/permissions.md §1.5 Close) for a part at `ts` just before
     /// `key` (by a closing part or its record's `expires`), or (`None`) by a closing part the
     /// settled walk applies: then every grant it holds gives nothing.
     pub fn closed(&self, holder: &Tid, at: Option<(&Key, Ts)>) -> bool {

@@ -72,7 +72,7 @@ fn reaching_public() -> (World, Tid, Tid, Tid) {
     (w, t, p, d)
 }
 
-// spec/permissions.md §1 (The public): the public's removal is carried while a strong reaches the
+// spec/permissions.md §1.2 (The public): the public's removal is carried while a strong reaches the
 // thing, and the public's departure rotates read as any. Node 0 removes the public from P and
 // writes again while cut off from node 2, whose one source is node 1's store of T. P's removal is
 // P's own role entry, under P's unit, which node 1 does not keep: until it reaches node 2,
@@ -260,7 +260,7 @@ fn a_node_keeping_a_thing_unread_reads_it_by_the_publics_claim_past_a_rotation()
     assert_eq!(reads(&mut w, 1, &x), Some(Value::Str("x".into())));
 }
 
-// spec/permissions.md §3 (Lost access: a node keeps what its roles give), §1 (The public): node
+// spec/permissions.md §3 (Lost access: a node keeps what its roles give), §1.2 (The public): node
 // 1 redeems a locator of P and holds Q, public too, by its account's read. The public is removed
 // from both, P's removal written while node 1's redemption of it is in flight: node 1 reads P no
 // more, Q still.

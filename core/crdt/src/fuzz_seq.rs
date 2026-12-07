@@ -105,8 +105,8 @@ struct Commit {
     src: Source,
     range: CounterRange,
     before: Fragment,
-    /// The undo of this commit restores `before`'s read when nothing joined after it (§4.6
-    /// Exactness): no list item write, no move of an element whose `cur` was demoted, not a model
+    /// The undo of this commit restores `before`'s read when nothing joined after it (spec/history.md
+    /// §14 Undo): no list item write, no move of an element whose `cur` was demoted, not a model
     /// commit.
     restores: bool,
 }

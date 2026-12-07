@@ -2652,7 +2652,7 @@ impl Opens {
     /// thing's record chain up to it, by this node's view (spec/sync-opens.md §4 Wanted). An ask
     /// with neither waits. O(the asks looked at).
     /// Invariant (security): what a peer proved counts for nothing here, so a grant nobody told
-    /// its holder of is found by no Wants (spec/permissions.md §2 Granting to a thing); and the
+    /// its holder of is found by no Wants (spec/permissions.md §2.5 Granting to a thing); and the
     /// public's role is judged on the thing, never on the sharing point, so where a record grant
     /// on the chain is lowered an asker with no role learns nothing of the thing.
     fn answer_asks(&mut self, ctx: &mut Ctx, conn: ConnId, only: Option<&[[u8; 32]]>) {

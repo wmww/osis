@@ -194,7 +194,7 @@ fn a_request_made_after_the_removal_is_kept_by_no_witness() {
 
 // ---- the walk's own ----
 
-// spec/history.md §2: What it names: a request names only deltas stamped before it:
+// spec/history.md §8 Purge: What it names: a request names only deltas stamped before it:
 // by aspect and by author every earlier one of its selector, by commit that one alone.
 #[test]
 fn a_request_names_only_deltas_stamped_before_it() {

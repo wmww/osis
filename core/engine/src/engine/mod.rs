@@ -631,7 +631,7 @@ indexes! {
     pub keyset_parts: JSetMap<Tid, CommitId>,
     /// Held role commits whose `actor.0` part on a thing writes false in its body, any validity
     /// (`records::UNMAKINGS`): (commit, thing). The walk reads each as a closing part
-    /// (spec/permissions.md §1 Close; `validity::read`).
+    /// (spec/permissions.md §1.5 Close; `validity::read`).
     pub unmakings: JSet<(CommitId, Tid)>,
     /// Keyed grant entries seen: (target, grant aspect, entry dot) -> (holder, the held role
     /// commit creating it).
@@ -2173,7 +2173,7 @@ impl Core {
         *t == self.tid() || self.link_keys.contains_key(t)
     }
 
-    /// The key this node signs as `thing` by (spec/permissions.md §1 Signed as), with the key the
+    /// The key this node signs as `thing` by (spec/permissions.md §1.2 Signed as), with the key the
     /// header names (`None`: `thing`'s record's, the first form): the record's key where this
     /// node holds it, else the first held key holding a grant on `thing` that is alive now. The
     /// walk judges what the grant gives; a key with none here is never used.
@@ -2939,7 +2939,7 @@ fn end_flows<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
 /// setting waits and covers; then destructions and what nothing held needs any more.
 fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     // a body judged invalid goes at the end of the transaction that judged it
-    // (spec/history.md §2), after this node's addenda vouched for what they list;
+    // (spec/history.md §10 Invalid), after this node's addenda vouched for what they list;
     // a memory transaction drops memory parts only (`drop_invalid`)
     if !tx.core.drop_due.is_empty() {
         r = then(r, || crate::retention::drop_invalid(tx));

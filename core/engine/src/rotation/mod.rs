@@ -1208,7 +1208,7 @@ impl Engine {
         self.core.ix.secrets.feed()
     }
 
-    /// Whether this node owes a role commit on `thing` now (spec/permissions.md §2 Finalize, §3
+    /// Whether this node owes a role commit on `thing` now (spec/permissions.md §2.3 Finalize, §3
     /// Required rotation; spec/crypto.md §4 Encrypting under), judged without a transaction
     /// (`owed_below`; debug builds check it against `rotated_already`): `ensure_rotated` would write
     /// something (the finalize of a grant past its `until`, a rotation a departure, a stale or

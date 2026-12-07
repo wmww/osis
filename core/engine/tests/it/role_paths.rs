@@ -1,5 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
-//! Role commits state real paths (notes/path-form.md, Role paths; spec/permissions.md §1 Path,
+//! Role commits state real paths (notes/path-form.md, Role paths; spec/permissions.md §1.4 Path,
 //! §2): each role commit the engine writes states the path by which its
 //! signer reaches what it writes, and the engine judges each grant write as a walk afresh over the
 //! stated paths does (`walk_afresh`).
@@ -126,7 +126,7 @@ fn hop(e: &osis_engine::Engine, p: Tid, q: Tid, marked: bool, point: Point) -> O
     Some((x.role, if x.role == Role::Admin { Some(Role::Admin) } else { x.may_grant.then_some(x.role) }))
 }
 
-// spec/permissions.md §1 Path, §2 Self-removal and May-grant grant, spec/wire.md §4 field 2:
+// spec/permissions.md §1.4 Path, §2.3 Self-removal and May-grant grant, spec/wire.md §4 field 2:
 // every role commit states a real path. Over the representative world, each role commit A holds
 // states one path, purge index 0, whose hops from its signer to each thing it writes (to the
 // holder, for a self-removal) are held grants or descents just before its key, giving what the
@@ -158,7 +158,7 @@ fn every_stated_role_path_is_a_chain_of_held_grants() {
             let tl = e.core.timelines().get(&t);
             let ops: Vec<(osis_base::Holder, Option<osis_perm::Grant>)> = tl.map(|tl| tl.held_on(&t).filter(|(w, _, _)| w.0 == id).map(|(_, _, op)| (op.holder, op.grant)).collect()).unwrap_or_default();
             let leave = !ops.is_empty() && ops.iter().any(|(m, _)| *m == osis_base::Holder::Thing(end));
-            // a thing signed as writing itself: [S] (spec/permissions.md §1 Path)
+            // a thing signed as writing itself: [S] (spec/permissions.md §1.4 Path)
             let members: Vec<Tid> = std::iter::once(h.signer).chain(listed.iter().copied()).chain((!leave && t != h.signer).then_some(t)).collect();
             let hops: Vec<(Role, Option<Role>)> = members.windows(2).enumerate().map(|(j, x)| hop(e, x[0], x[1], p.direct >> j & 1 == 1, point).unwrap_or_else(|| panic!("{id:?}: {:?} holds nothing on {:?} (path to {t:?}: {listed:?}; {:?}, effective {:?}, record {:?})", x[0], x[1], h.aspects.iter().map(|a| (a.tid, a.ak.as_str().to_string())).collect::<Vec<_>>(), e.core.timelines().role(&h.signer, &t, At::before(point)), e.core.created(&t)))).collect();
             let role = hops.iter().map(|x| x.0).min().unwrap_or(Role::Admin);
@@ -316,7 +316,7 @@ fn one_path(h: &osis_commit::Header) -> Vec<Tid> {
     p.things.clone()
 }
 
-// spec/permissions.md §1 Path, §2 Self-removal: B, admin of holder H, removes H from T, where
+// spec/permissions.md §1.4 Path, §2.3 Self-removal: B, admin of holder H, removes H from T, where
 // B's only admin on T is through H: a self-removal (its path, [H], ends at the holder), carrying
 // no frontier (roles-model `an_honest_holder_leave_is_no_dispute`: K makes A2 leave T1 by [A2]).
 // With a direct admin grant of its own on T, the same removal is explicit: the empty path, a
@@ -376,7 +376,7 @@ fn a_hostile_role_commit_on_things_reached_apart_is_written() {
     assert_eq!(lp.peers[0].engine.roster(&t1).get(&pc).map(|e| e.role), Some(Role::Write));
 }
 
-// spec/permissions.md §2 May-grant grant ("a grant write whose path gives admin on T is
+// spec/permissions.md §2.3 May-grant grant ("a grant write whose path gives admin on T is
 // explicit, whatever it sets"): B holds admin on T through H and a direct write grant with the
 // may-grant flag; its grant of read to C states the admin path [H], not its own flag's (the empty
 // path), and applies as an explicit grant, not a may-grant grant.
@@ -399,7 +399,7 @@ fn an_admin_holding_the_may_grant_flag_grants_by_its_admin_path() {
     }
 }
 
-// spec/permissions.md §2 Path's may-grant: every hop lets grant. H holds admin on T (both
+// spec/permissions.md §2.3 Path's may-grant: every hop lets grant. H holds admin on T (both
 // independent); B writes H without the flag, C with it. B's grant on T is refused, though H
 // administers T; C's applies as a may-grant grant stating [H].
 #[test]
@@ -422,7 +422,7 @@ fn a_flagless_writer_grants_nothing_through_an_admin_holder() {
     }
 }
 
-// spec/permissions.md §2 Path's may-grant, through a record grant: T is minted with admin H. C
+// spec/permissions.md §2.3 Path's may-grant, through a record grant: T is minted with admin H. C
 // writes H directly without the flag, and through G (C admin of G, G a writer of H with the flag).
 // C's grant on T states the path whose every hop lets grant, [G, H], not the shorter [H].
 #[test]
@@ -449,7 +449,7 @@ fn a_may_grant_grant_by_a_record_grant_states_a_path_letting_grant() {
     }
 }
 
-// notes/principles.md Check scaling, spec/permissions.md §2 Path's may-grant: finding a
+// notes/principles.md Check scaling, spec/permissions.md §2.3 Path's may-grant: finding a
 // may-grant grant's path (`Need::MayGrant`: the role on every grant, each giving admin or
 // carrying the flag) walks the things reaching its target, as many at 10n unrelated role commits held as at n.
 #[test]
@@ -478,7 +478,7 @@ fn finding_a_may_grant_grants_path_does_not_grow_with_history() {
     assert!(small.0 > 0 && small == large, "ways walked at n {small:?} and 10n {large:?}");
 }
 
-// spec/permissions.md §1 Path, Direct mark; spec/wire.md §4 `marks` (notes/path-form.md, Marks): A
+// spec/permissions.md §1.4 Path, Direct mark; spec/wire.md §4 `marks` (notes/path-form.md, Marks): A
 // makes G and T with admin G, takes admin on T by its own grant and removes G's record grant there
 // (detaching T from G). A's later content and role writes on T state the empty path with
 // its one hop marked direct (A's own grant: the descent is cut, so no unmarked path gives the
@@ -529,7 +529,7 @@ fn a_detached_things_owner_states_a_marked_hop() {
     }
 }
 
-// notes/principles.md Check scaling, spec/permissions.md §1 Path, Direct mark: finding
+// notes/principles.md Check scaling, spec/permissions.md §1.4 Path, Direct mark: finding
 // a detached thing's path (A's direct grant, marked) walks the things reaching it, as many at 10n
 // unrelated role commits held as at n.
 #[test]

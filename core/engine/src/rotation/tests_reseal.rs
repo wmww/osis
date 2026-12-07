@@ -754,7 +754,7 @@ fn a_wrap_waits_for_a_rotation_covering_a_known_removal() {
     assert!(lp.peers[1].engine.wrap_secret(&g, Some((&c0, &parts))).unwrap().is_some(), "the rotation held, W wraps");
 }
 
-// spec/permissions.md §2 (Finalize: a node with write holding a grant past its `until` writes the
+// spec/permissions.md §2.3 (Finalize: a node with write holding a grant past its `until` writes the
 // finalize before its next commit encrypting under the target), spec/crypto.md §4 (Encrypting
 // under): with the role duties not yet run, admin A wraps nothing of its write after the `until`
 // (the gate refuses); the duties finalize with the rotation, and the write then wraps under the
@@ -810,7 +810,7 @@ fn roles_at_now_move_at_an_until() {
     assert_eq!(fx.settle(&1, || e1.role_on(&g)), Some((Some(Some(Role::Read)), None)));
 }
 
-// spec/permissions.md §2 (Finalize), spec/sync.md §2 (Work in proportion to change): a role duty
+// spec/permissions.md §2.3 (Finalize), spec/sync.md §2 (Work in proportion to change): a role duty
 // on g owed through a chain of holders (m1 holds g, m2 holds m1, the reader holds m2 until
 // a time) falls due when the clock passes that `until`, nothing else moving: a follower of g's
 // duty alone is due then.

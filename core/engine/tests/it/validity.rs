@@ -68,7 +68,7 @@ fn bob_removal() {
     assert!(lp.peers[1].drain_events().iter().any(|e| matches!(e, Event::Changed { cause: osis_engine::Cause::Validity, .. })));
     assert_eq!(lp.peers[1].engine.role_on(&d), None);
     // re-grant makes every write of Bob valid again, the gap included: Alice dropped them while
-    // invalid (spec/history.md §2) and fetches them again from Bob, who kept his own
+    // invalid (spec/history.md §10 Invalid) and fetches them again from Bob, who kept his own
     lp.advance(DAY);
     set_grant(&mut lp.peers[0].engine, d, b, Some(grant(Role::Write)), None);
     sync(&mut lp, 0, 1);
@@ -460,7 +460,7 @@ fn forge_acting(lp: &mut LocalPeer, d: Tid, acts_for: Tid, v: &str) -> Vec<u8> {
     forge_by(lp, 1, d, &ak("t:reg.0"), &s(v), 1, osis_commit::Kind::Content, path)
 }
 
-// spec/permissions.md §1 Path, spec/commits.md §4 Unjudgeable: Bob, a writer of D, signs a write
+// spec/permissions.md §1.4 Path, spec/commits.md §4 Unjudgeable: Bob, a writer of D, signs a write
 // stated through Carol though nothing was ever granted him on her: no write is held on that grant
 // of its path, so receivers cannot judge it; it pends and never reads as Carol's. The same write
 // stated as Bob himself is valid.
@@ -1927,7 +1927,7 @@ fn snapshot_extra_dot_of_dropped_delta_joins_alike() {
     }
 }
 
-// spec/validity.md §2.6 (a valid s vouches for every write it carries): removal is exact where no valid snapshot carries the write; Tess's decision "Snapshots vouch", notes/removal.md, spec/validity.md §1.8: Bob's "mon" reaches Alice;
+// spec/validity.md §2.6 (a valid s vouches for every write it carries): removal is exact where no valid snapshot carries the write; Tess's decision "Snapshots vouch", notes/removal.md, spec/validity.md §2.6 Copies: Bob's "mon" reaches Alice;
 // his "x" reaches only Carol, who compacts the tags before she learns of his removal; his "y"
 // reaches only Carol after her compaction. Alice removes Bob with what she received. "x" stays,
 // "y" goes, alike at Alice, at Carol, at a new node holding everything but Bob's own commits,
@@ -1955,7 +1955,7 @@ fn removed_holder_write_compacted_earlier_stays_alike() {
     // Carol received "y" before the removal and vouches for it (spec/validity.md §2.3, Addenda)
     let want = BTreeSet::from(["mon".to_string(), "x".to_string(), "y".to_string()]);
     // Alice and Carol exchange everything; "y", come to Alice before Carol's addendum, went while
-    // invalid (spec/history.md §2) and is fetched again once vouched for
+    // invalid (spec/history.md §10 Invalid) and is fetched again once vouched for
     lp.sync(0, 2).unwrap();
     lp.sync(2, 0).unwrap();
     lp.sync(2, 0).unwrap();
@@ -2380,7 +2380,7 @@ fn cover_drop_coverer_flips_back_alike() {
         lp.peers[i].reexamine().unwrap();
         let mid = (tags(&mut lp, i, d), lp.peers[i].engine.state(&d, &tags_ak).unwrap());
         // what went missing is fetched again (S1 uncovered; with Bob's removal first, Carol's
-        // tag and S2, dropped while invalid, spec/history.md §2); node-sync would drop S1
+        // tag and S2, dropped while invalid, spec/history.md §10 Invalid); node-sync would drop S1
         // again under S2
         for x in base.iter().chain([&s1]) {
             lp.deliver(i, &all[x]).unwrap();
@@ -2723,7 +2723,7 @@ fn forge_minting(lp: &mut LocalPeer, by: usize, rec: &osis_base::CreationRecord,
     let bytes = encode_delta(&Delta { nonce: [7; 16], fragment: f }, &writer_ctx(form, Kind::Content, ts, author, r.lo, r.hi), None).map_err(|e| format!("{e:?}"))?;
     let mut aw = AspectWrite::new(rec.tid(), ak("created.0"), r.lo, r.hi, bytes);
     aw.purge_by = purge_by;
-    // stated along its mint admin, as a writer of it mints (spec/permissions.md §1 Path)
+    // stated along its mint admin, as a writer of it mints (spec/permissions.md §1.4 Path)
     let path = match rec.mint_admin() {
         Some(up) if up != author => osis_commit::Path { purge: 0, things: vec![up], direct: 0 },
         _ => osis_commit::Path::default(),
@@ -4052,7 +4052,7 @@ fn an_entry_opening_under_two_keys_judges_alike_in_any_order() {
             if order.contains(&&other) {
                 assert_eq!(held(&mut w, 0, &id).keys.get(&id_), None, "{at}: D's key in the applied commit ({reopened})");
             }
-            // spec/permissions.md §1 Path, spec/commits.md §4 Unjudgeable: under `k1` the entry
+            // spec/permissions.md §1.4 Path, spec/commits.md §4 Unjudgeable: under `k1` the entry
             // states a path of four made-up things, no grant of which a held write set, so D's
             // write cannot be judged and applies in no order; which key opens the entry is what
             // the orders must agree on
@@ -4101,7 +4101,7 @@ fn a_roles_secret_opens_an_entry_only_as_its_committed_key() {
         unless_refused(w.peers[0].engine.ingest(&opened_sections(&f, &c, &[id_], &keyed(mine)), Vec::new()));
         w.peers[0].reexamine().unwrap();
         w.peers[0].engine.check_index();
-        // spec/permissions.md §1 Path, spec/commits.md §4 Unjudgeable: the committed key opens
+        // spec/permissions.md §1.4 Path, spec/commits.md §4 Unjudgeable: the committed key opens
         // the entry to a path of four made-up things, no grant of which a held write set: D's
         // part is held, waiting unjudged, and its write stays out
         assert_eq!(state(&mut w), (true, before), "{name}, then D's section carrying the committed key");
@@ -4626,7 +4626,7 @@ fn holders_world(n: usize) -> (LocalPeer, Vec<Tid>, Tid, Tid) {
     (lp, chain, t, d)
 }
 
-// spec/permissions.md §1 Path, spec/wire.md §4 field 2: a write states the chain of
+// spec/permissions.md §1.4 Path, spec/wire.md §4 field 2: a write states the chain of
 // holders by which its signer reaches what it writes, naming the signer as purge author (the
 // thing it acts for, listed, where it acts for one): none for what it holds directly, three for a
 // thing reached through three; every node applies it as before (Interim, spec/validity.md
@@ -4704,7 +4704,7 @@ fn finding_a_path_does_not_grow_with_history() {
     assert!(small.0 > 0 && small.1 == 0, "walked once while the roles stand: {small:?}");
 }
 
-// spec/permissions.md §1 Path; spec/wire.md §4 field 2: the path a write states is the
+// spec/permissions.md §1.4 Path; spec/wire.md §4 field 2: the path a write states is the
 // shortest on the grants alive at its `ts`: a direct grant ending with no grant write since, the
 // path goes through the holder; a shorter one granted, it is taken; removed, the holder again.
 #[test]
@@ -4731,7 +4731,7 @@ fn a_writes_path_follows_its_grants_and_their_ends() {
     assert_eq!(write(&mut lp, "removed"), chain, "the used path removed");
 }
 
-// spec/permissions.md §1 Path: among paths as short, the writer's choice is a function
+// spec/permissions.md §1.4 Path: among paths as short, the writer's choice is a function
 // of the grants it holds, not of the order they came in: Bob reaches T through H1 or H2.
 #[test]
 fn a_writes_path_is_a_function_of_the_held_grants() {
@@ -4800,7 +4800,7 @@ fn one_path_in_the_clear_only_where_it_shows_no_reader_another_roster() {
 // spec/wire.md §4 field 2; notes/path-form.md One path: a creation states one path in the
 // clear: minted with the node thing along the empty path (18 B on `signer` and `path`); under a
 // parent the signer holds by a grant along `[D]` (34 B), the new thing one record grant past it.
-// spec/permissions.md §1 Path (nothing but the stated path judges a part): a write acting as D on
+// spec/permissions.md §1.4 Path (nothing but the stated path judges a part): a write acting as D on
 // E, which D holds no role on, is refused: no path through D gives the role.
 #[test]
 fn the_engine_states_one_path_for_a_creation() {

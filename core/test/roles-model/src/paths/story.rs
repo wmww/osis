@@ -1717,7 +1717,7 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
         for &i in seen.iter().filter(|&&i| m.hostile(i) && (w.commits[i].signer != N5 || n5_out) && (!late || w.commits[i].ts > rts || w.commits[i].signer == N5)) {
             st.count(prop);
             let by_right = by_right(i);
-            // the accepted window (spec/validity.md §2.6 Copies, §1.8): shown only by a cover's
+            // the accepted window (spec/validity.md §2.6 Copies): shown only by a cover's
             // copy, carried first by a cover whose writer did not yet hold a removal when it made it
             let window = !rd.valid.contains(&i) && rd.copied.contains(&i) && m.smuggled.contains(&i);
             if rd.shows(i) && !by_right && window {
@@ -2223,7 +2223,7 @@ pub fn tiny_flags(i: u64, n: usize) -> World {
     w
 }
 
-/// A small world of a thing detached from its folder (spec/permissions.md §1 Path,
+/// A small world of a thing detached from its folder (spec/permissions.md §1.4 Path,
 /// Direct mark): T1 minted with admin A, A with admin H, so H is T1's mint ancestor two record grants up. `n` commits by
 /// a random party at a random `ts`, one in five on A (granting or removing a party's admin there,
 /// so it reaches T1 through [A]), else on T1: content, or setting a random holder's grant (A's is

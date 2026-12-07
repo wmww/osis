@@ -94,7 +94,7 @@ pub(crate) enum Step {
     /// `by` purges `t`'s register, with a write there: one of `of`'s last commits by name, or (no
     /// such commit) the whole aspect.
     Purge { by: usize, t: usize, of: usize, back: u8, v: u8 },
-    /// `by` purges `t`'s register by author: `of`'s deltas (spec/history.md §2), as the API does:
+    /// `by` purges `t`'s register by author: `of`'s deltas (spec/history.md §8 Purge), as the API does:
     /// no write on the register, a `purge.0` one.
     PurgeAuthor { by: usize, t: usize, of: usize },
     /// Every commit `from` holds to `to`.
@@ -1796,7 +1796,7 @@ fn later_than(played: &Played) -> Time {
 /// gets it back.
 fn fetch_missing(p: &mut Peer, played: &Played, held: &[usize]) {
     // a part missing, or a snapshot held as its leftover lacking a write no longer gone (its
-    // purge fell): each counts as never received for fetching (spec/history.md §2, as
+    // purge fell): each counts as never received for fetching (spec/history.md §8 Falling, as
     // node-sync's `read_facts` judges it)
     let missing = |p: &mut Peer| -> BTreeSet<CommitId> {
         let mut out: BTreeSet<CommitId> = p.engine.commit_parts_missing().into_iter().filter(|(_, m)| !m.is_empty()).map(|(c, _)| c).collect();
@@ -2186,7 +2186,7 @@ fn ingest(played: &Played, p: &mut Peer, m: Move) {
 
 /// What a judged node does after every ingest and clock move: takes the walk's side in each
 /// dispute it detected (`disputes::walk_sides`), so its trust set is empty wherever it is judged
-/// (spec/validity.md §1), and runs sync's covered drops (`drop_covered`; `drops` first notes
+/// (spec/validity.md §5.1 Trust set), and runs sync's covered drops (`drop_covered`; `drops` first notes
 /// the parts it holds other than whole, `held::Drops::before`, so held-model judges each drop by
 /// the part as it was just before).
 fn settle(played: &Played, p: &mut Peer, drops: Option<&std::cell::RefCell<crate::held::Drops>>) {
@@ -5233,7 +5233,7 @@ fn a_commit_pends_again_when_its_every_part_turns_unjudgeable() {
 // spec/commits.md §4 Unjudgeable (a node's own applied commit does not pend): the history of
 // `a_commit_pends_again_when_its_every_part_turns_unjudgeable` at 2, the grant's
 // author, given every commit: the grant every other node pends stays held there, its parts
-// invalid, as an own invalid part is kept (spec/history.md §2).
+// invalid, as an own invalid part is kept (spec/history.md §10 Invalid).
 #[test]
 fn an_own_commit_turning_unjudgeable_stays_at_its_node() {
     use Step::*;

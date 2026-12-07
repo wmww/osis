@@ -143,7 +143,7 @@ pub enum PurgeItem {
     /// Every delta on that aspect of every commit with a smaller `ts`.
     Aspect { tid: Tid, ak: Ak },
     /// Every delta on that aspect of every commit with a smaller `ts` whose purge author is
-    /// `author` (spec/history.md §2).
+    /// `author` (spec/history.md §8 Purge).
     Author { tid: Tid, ak: Ak, author: Tid },
 }
 

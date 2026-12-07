@@ -123,7 +123,7 @@ pub struct Changed {
 impl Changed {
     /// The grants of things (holder, target) whose value at some key changed, a record grant
     /// that came or went aside (`created`). Key grants are no part of a role (spec/permissions.md
-    /// §1 Effective role): what they change is the validity `reached` names.
+    /// §1.7 Effective role): what they change is the validity `reached` names.
     pub fn grants(&self) -> impl Iterator<Item = (Tid, Tid)> + '_ {
         self.walk.grants.keys().filter_map(|(h, t)| h.thing().map(|h| (h, *t)))
     }
@@ -603,8 +603,9 @@ impl<S: Store> Timeline<S> {
         v.filter(|_| !self.paths.closed_by_part(h, at))
     }
 
-    /// The grants at the end, each grant whose last write is a finalize (§2) as it stood just
-    /// before it: what an `until` passing alone ended (§3, Lost access).
+    /// The grants at the end, each grant whose last write is a finalize (spec/permissions.md
+    /// §2.3 Finalize) as it stood just before it: what an `until` passing alone ended (§3 Lost
+    /// access).
     pub fn edges_unfinalized(&self) -> EdgesAt<'_> {
         let mut e = self.edges_at(None);
         for (t, hs) in &self.into {

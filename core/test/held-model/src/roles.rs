@@ -64,7 +64,7 @@ impl World {
         }
         v
     }
-    /// The grants the path `signer` states for a part on `thing` uses (spec/permissions.md §1
+    /// The grants the path `signer` states for a part on `thing` uses (spec/permissions.md §1.4
     /// Path, Hops, the key hop left out), and which of them are record grants; `None` where its
     /// members name a thing twice or its marks are invalid. `holder`: the part's holder, for an
     /// grant write (a path ending at it is a self-removal's).

@@ -3,7 +3,7 @@
 //! snapshots naming what they should not), and random soups of parts and
 //! deltas. Each must judge without panicking and read the same however its commits
 //! arrive, each update's `Changed` exact.
-//! spec/permissions.md §1 Path, spec/validity.md §1.2; the
+//! spec/permissions.md §1.4 Path, spec/validity.md §1.2; the
 //! update path: notes/perm-paths.md, One definition.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -107,7 +107,7 @@ fn a_part_is_taken_before_its_commits_own_path_part() {
     assert_eq!(p.status(&WriteId(cid(2), 1)), Some(Status::Applied), "the grant");
 }
 
-// spec/permissions.md §2 Finalize: a finalize is a frontier-less removal of ANOTHER holder's grant.
+// spec/permissions.md §2.3 Finalize: a finalize is a frontier-less removal of ANOTHER holder's grant.
 // Z, admin on A, holding admin on T1 until 3, grants N5 write on T1 at 2, then removes its own
 // ended grant along [A] carrying no frontier: an explicit removal listing nothing, which drops
 // N5's grant (as a finalize it would drop nothing).
@@ -126,7 +126,7 @@ fn a_frontier_less_removal_of_the_signers_own_grant_is_explicit() {
     assert_eq!(p.status(&WriteId(cid(3), 0)), Some(Status::Dropped));
 }
 
-// spec/permissions.md §1 Path, §2: hostile shapes judge without panicking, read alike
+// spec/permissions.md §1.4 Path, §2: hostile shapes judge without panicking, read alike
 // however they arrive, and reach no role they should not.
 #[test]
 fn hostile_shapes_judge_alike_without_panicking() {
@@ -341,7 +341,7 @@ fn request(on: u32, path: &[u32], names: Names, purge_by: PurgeBy) -> Part {
     p
 }
 
-// spec/history.md §2: a request is an edit; What it names: hostile requests judge
+// spec/history.md §8 Purge: a request is an edit; What it names: hostile requests judge
 // without panicking, read alike however they arrive, and take nothing they should not: by a
 // made-up commit, a made-up author, a made-up aspect, along a made-up path, a destruction by the
 // removed Z, a request naming its own commit; Y's (admin) by aspect takes Z's delta, by whatever

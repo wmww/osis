@@ -237,7 +237,7 @@ pub struct Part {
     pub purge_by: PurgeBy,
     pub body: Body,
     /// The commits whose writes this node removed from the held body as gone (it holds its
-    /// leftover); one no longer gone makes the body count as never received (spec/history.md §2).
+    /// leftover); one no longer gone makes the body count as never received (spec/history.md §8 Falling).
     pub stripped: std::collections::BTreeSet<CommitId>,
     /// A signal edit's claim (`edits::listing`, notes/signal-edits-design.md): the fire this part replaces.
     pub replaces: Option<CommitId>,
@@ -251,7 +251,7 @@ pub enum CommitKind {
     Snapshot,
 }
 
-/// The path a commit states for one thing it writes (spec/permissions.md §1 Path): the things
+/// The path a commit states for one thing it writes (spec/permissions.md §1.4 Path): the things
 /// [A1..Ak] it writes it along, and the hops it marks direct (by index: hop 0 joins the thing
 /// signed as to the next member).
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -284,7 +284,7 @@ pub struct Commit {
     /// Its purge author (spec/history.md §2): the thing signed as, or a thing its path lists; a
     /// member of the path of every thing it writes (a part whose path leaves it out holds nothing).
     pub author: ThingId,
-    /// The path it states for each thing it writes (spec/permissions.md §1 Path); none listed for
+    /// The path it states for each thing it writes (spec/permissions.md §1.4 Path); none listed for
     /// a thing with no entry.
     pub paths: BTreeMap<ThingId, Path>,
     pub ts: u64,

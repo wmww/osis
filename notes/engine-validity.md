@@ -32,7 +32,7 @@ A write's own delta is the one carrying its dot. A valid snapshot vouches for ev
 - **Copies join like any write** (spec/validity.md §2.6 Copies): never compared with a held delta's, never stripped. Differing copies settle by the copy order. Rejected: stripping a delta's writes where a valid snapshot's copy differs (acting on a writer's claim about others' history, at a whole-state read per join).
 - Own delta invalid: its body gives nothing; a held valid snapshot's copies stay, and a cover must carry them too.
 - Own delta never received: the write is in the state only through valid snapshots; when they fall the rebuild keeps it only where another held valid body carries it, alike with a node that got the lowering first.
-- So a removed holder's unseen write compacted by an honest writer before it learned of the removal stays wherever that snapshot is held (spec/validity.md §1.8) until an admin's reset or revert.
+- So a removed holder's unseen write compacted by an honest writer before it learned of the removal stays wherever that snapshot is held (spec/validity.md §2.6 Copies) until an admin's reset or revert.
 
 ## Uncovering
 - A body dropped as covered stays dropped while the test that dropped it (`snapshot::covered`) passes on what is held now; one dropped by expiry or purge stays dropped. It passes with a carrying snapshot (held and valid, or itself dropped as covered under covers that carry it), or any two valid held own replaces later than the body, recorded as its covers or not, so the test is a function of what is held.

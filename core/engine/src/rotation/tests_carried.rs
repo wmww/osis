@@ -469,7 +469,7 @@ fn route_shape() -> (LocalPeer, Tid, Tid, Tid) {
     (lp, a, m, s)
 }
 
-// spec/permissions.md §2 Finalize (a removal nobody stamps cuts off nothing by itself),
+// spec/permissions.md §2.3 Finalize (a removal nobody stamps cuts off nothing by itself),
 // spec/validity.md §1: f removes its own route S
 // from M in a commit that also rotates M leaving S out. The rotation is valid
 // (f held write on M just before it), so f keeps the epoch it made; a1, holding M's keysets as

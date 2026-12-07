@@ -75,7 +75,7 @@ pub enum Fate {
     /// and invalid parts).
     MustDrop(DropWhy),
     /// Its own writes are removed with no reason left (a purge that fell): it counts as
-    /// never received and is fetched again (spec/history.md §2).
+    /// never received and is fetched again (spec/history.md §8 Falling).
     NeverReceived,
 }
 
@@ -256,7 +256,7 @@ fn body(p: &Part) -> Option<&Frag> {
     }
 }
 
-/// Which commit each write belongs to (spec/crdt.md §2.4, §4.7 Attribution): `Held::dots`, and
+/// Which commit each write belongs to (spec/crdt.md §2.4, §2.3 Attribution): `Held::dots`, and
 /// every other commit in commit form (`commit_source`).
 pub struct Dots {
     ranged: BTreeMap<(ThingId, Aspect), Origins<CommitId>>,
@@ -321,7 +321,7 @@ fn names<'a>(q: &'a Commit, c: &'a Commit, p: &'a Part) -> impl Iterator<Item = 
     })
 }
 
-/// spec/history.md §2: whether request `q` names part `i` of `c` by an item whose request
+/// spec/history.md §8 Purge: whether request `q` names part `i` of `c` by an item whose request
 /// holds a right over it (an item on `created.0` is a destruction's).
 fn purges(tl: &Timeline, q: &Commit, c: &Commit, i: usize) -> bool {
     let p = &c.parts[i];
@@ -712,7 +712,7 @@ fn judge(h: &Held, ov: &Overlap) -> (Outcome, Timeline) {
     let is_gone = |c: CommitId, t: ThingId, a: Aspect| gone_m.contains(&(c, t, a));
 
     // A content body held without its own writes (`Part::stripped`) with no reason (gone for a
-    // purge that fell) counts as never received (spec/history.md §2). One this node stripped of
+    // purge that fell) counts as never received (spec/history.md §8 Falling). One this node stripped of
     // another delta's writes stays held.
     let never_received = |c: &Commit, p: &Part| -> bool { c.kind == CommitKind::Content && !is_gone(c.id, p.thing, p.aspect) && body(p).is_some() && p.stripped.contains(&c.id) };
 
@@ -1068,7 +1068,7 @@ fn fate(
     // not replaced) is kept to its aspect's live bound, then drops under any cover as a replaced
     // one out of history (spec/history.md §3 Kept while live; its author's own covers only is
     // node-sync's rule, spec/sync-compaction.md §1 own bodies, AMBIGUITIES 70). A live delta held invalid
-    // (the author's own, kept by spec/history.md §2) is no live delta of that rule.
+    // (the author's own, kept by spec/history.md §10 Invalid) is no live delta of that rule.
     if c.kind != CommitKind::Snapshot && !o.replaced.contains(&pr) && o.valid.get(&pr) != Some(&true) {
         return (keep(KeepWhy::Plain), false);
     }

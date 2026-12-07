@@ -139,7 +139,7 @@ fn setting_itself_ordinary() {
     }
 }
 
-// spec/validity.md §2, spec/history.md §2: a writer's setting is invalid: it goes at every node but its
+// spec/validity.md §2, spec/history.md §10 Invalid: a writer's setting is invalid: it goes at every node but its
 // author's and keeps nothing in history; no other delta's validity depends on a setting
 #[test]
 fn writers_setting_keeps_nothing() {

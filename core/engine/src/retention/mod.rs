@@ -527,7 +527,7 @@ pub(crate) fn drop_invalid(tx: &mut Tx<'_>) -> Result<()> {
 
 /// The things whose `retention^.0` settings arrived, flipped or dropped this transaction
 /// (`Core::settings_due`): what their settings judge is judged again (spec/history.md §3
-/// Convergence), from what is held, per aspect of the thing: the bodies that leave history or come
+/// Current setting), from what is held, per aspect of the thing: the bodies that leave history or come
 /// back by the new setting are told and marked (`leaving::settings_changed`: O(those bodies), no
 /// body read), and purge on replace is settled where some setting asks for it (`settle_none`: a
 /// setting arriving can make a writer owe a cover).

@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 
 /// One stated path `[i, A1, …, Ak, marks?]`: the purge-author index `purge` (0 names the signer, j
 /// the listed thing Aj, spec/history.md §2), the listed things in order, and the hops it marks
-/// direct (`direct`: bit j marks hop j, joining members j and j + 1; spec/permissions.md §1
+/// direct (`direct`: bit j marks hop j, joining members j and j + 1; spec/permissions.md §1.4
 /// Path, Direct mark). The empty path naming the signer is `Path::default()`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Path {
@@ -91,7 +91,7 @@ impl Path {
         self.purge.checked_sub(1).and_then(|j| self.things.get(j)).copied().unwrap_or(signer)
     }
 
-    /// The things between the signer and `t` along which it writes `t` (spec/permissions.md §1
+    /// The things between the signer and `t` along which it writes `t` (spec/permissions.md §1.4
     /// Path): the listed things, less the last where that is `t` (the end, written along the path
     /// ending there); every other thing is written one hop past the end.
     pub fn to(&self, t: &Tid) -> &[Tid] {

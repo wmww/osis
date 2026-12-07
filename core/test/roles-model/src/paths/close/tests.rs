@@ -1,4 +1,4 @@
-//! Hand worlds of a holder's close (spec/permissions.md §1 Close).
+//! Hand worlds of a holder's close (spec/permissions.md §1.5 Close).
 
 use super::*;
 
@@ -18,7 +18,7 @@ fn base() -> World {
     w
 }
 
-// spec: spec/permissions.md §1 Close
+// spec: spec/permissions.md §1.5 Close
 #[test]
 fn an_un_made_holders_roles_end_at_its_close_record_grants_included() {
     let mut w = base();
@@ -35,7 +35,7 @@ fn an_un_made_holders_roles_end_at_its_close_record_grants_included() {
     assert_eq!(off.role(G1, A1), Role::Write);
 }
 
-// spec: spec/permissions.md §1 Close (grant writes through the closed holder)
+// spec: spec/permissions.md §1.5 Close (grant writes through the closed holder)
 #[test]
 fn a_grant_through_a_closed_holder_stamped_after_its_close_does_not_apply() {
     let mut w = World::new(&records());
@@ -49,7 +49,7 @@ fn a_grant_through_a_closed_holder_stamped_after_its_close_does_not_apply() {
     assert_eq!((rd.role(P1, A1), rd.role(P2, A1)), (Role::Write, Role::None));
 }
 
-// spec: spec/permissions.md §1 Close (final)
+// spec: spec/permissions.md §1.5 Close (final)
 #[test]
 fn a_close_is_final() {
     let mut w = base();
@@ -81,7 +81,7 @@ fn a_close_falls_with_its_authors_removal_unless_listed() {
     assert!(rd.applied.contains(&close) && !rd.valid.contains(&c));
 }
 
-// spec: spec/permissions.md §1 Close (judged as after an `until`: a later lowering against the grant as restored)
+// spec: spec/permissions.md §1.5 Close (judged as after an `until`: a later lowering against the grant as restored)
 #[test]
 fn a_backdated_write_through_a_closed_holder_stands_until_the_targets_admin_cuts_it() {
     let mut w = base();
@@ -96,7 +96,7 @@ fn a_backdated_write_through_a_closed_holder_stands_until_the_targets_admin_cuts
     assert!(read(&w, &Rules::fixed()).valid.contains(&backdated));
 }
 
-// spec: spec/permissions.md §1 Close, spec/history.md §11 Destruction; spec/history.md §11 Destruction (expiry)
+// spec: spec/permissions.md §1.5 Close, spec/history.md §11 Destruction; spec/history.md §11 Destruction (expiry)
 #[test]
 fn a_destruction_closes_by_request_or_expiry() {
     let mut w = base();
@@ -129,7 +129,7 @@ fn of_two_groups_closing_each_other_the_earlier_close_stands() {
 }
 
 
-// spec: spec/permissions.md §1 Close (the search)
+// spec: spec/permissions.md §1.5 Close (the search)
 #[test]
 #[ignore = "property"]
 fn close_worlds_hold_plain() {
@@ -139,7 +139,7 @@ fn close_worlds_hold_plain() {
     assert!(st.get("closes dropped") > 0 && st.get("as self-removals") > 0 && st.get("re-grants after close") > 0);
 }
 
-// spec: spec/permissions.md §1 Close (the search, the gate's size)
+// spec: spec/permissions.md §1.5 Close (the search, the gate's size)
 #[test]
 #[ignore = "property"]
 fn close_worlds_hold_large() {

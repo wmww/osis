@@ -24,7 +24,7 @@ fn descent_leaves_and_until() {
             let low = w.grant(H, 5, &[A], D1, T1, Gone, &[]);
             (w, vec![vec![], vec![low]])
         }),
-        // spec/permissions.md §1 Direct mark: H takes admin on T1 (its direct grant, by [A]) and removes A's
+        // spec/permissions.md §1.4 Direct mark: H takes admin on T1 (its direct grant, by [A]) and removes A's
         // record grant on T1 by the descent []: later content and grants by H stated along the descent or
         // through [A] rest on the removed record grant and apply nowhere; marking the hop H to T1 direct
         // (H's own grant), they apply, as in the model.
@@ -40,7 +40,7 @@ fn descent_leaves_and_until() {
             w.push_marked(H, 5, &[], T1, Kind::set(Z, Write), &[0]);
             (w, vec![vec![], vec![cut]])
         }),
-        // The one-encoding rule (spec/permissions.md §1 Path, Direct mark): a mark on a hop not otherwise read as a
+        // The one-encoding rule (spec/permissions.md §1.4 Path, Direct mark): a mark on a hop not otherwise read as a
         // descent of two steps or more applies nowhere (B's direct grant; A's record grant, on H's path
         // through A; a hop past the members); H's marked hop applies where it holds a direct grant, nowhere
         // before. A's own writes stand nowhere: its record names a mint admin, so its key hop gives
@@ -65,7 +65,7 @@ fn descent_leaves_and_until() {
             w.push_marked(H, 4, &[], T1, Kind::Content, &[0]);
             (w, vec![vec![]])
         }),
-        // The thief with the far ancestor's key (spec/permissions.md §1 Path, Direct mark): backdated marked writes
+        // The thief with the far ancestor's key (spec/permissions.md §1.4 Path, Direct mark): backdated marked writes
         // fall with the removal of H's direct grant, trusted or not.
         ("a_removed_far_ancestors_backdated_marked_writes_fall", || {
             let mut w = account();
@@ -121,7 +121,7 @@ fn descent_leaves_and_until() {
     ]);
 }
 
-// A final hop marked direct is the path's last grant (spec/permissions.md §1 Path's last grant): the path's
+// A final hop marked direct is the path's last grant (spec/permissions.md §1.4 Path's last grant): the path's
 // may-grant reads the direct grant, as the model.
 #[test]
 fn a_marked_final_hop_is_the_last_grant() {
@@ -140,7 +140,7 @@ fn a_marked_final_hop_is_the_last_grant() {
     agree_all(&w, &[]);
 }
 
-// Two routes, two claims (spec/permissions.md §1 Path, Direct mark): a remover takes both, as the model.
+// Two routes, two claims (spec/permissions.md §1.4 Path, Direct mark): a remover takes both, as the model.
 #[test]
 fn a_party_with_both_routes_is_cut_off_by_removing_both() {
     for listed in [true, false] {
@@ -632,7 +632,7 @@ fn flag_every_hop() -> (World, Id, Id) {
     (w, flagless, flagged)
 }
 
-// spec/permissions.md §2 Path's may-grant: every hop lets grant. A writer of M without the flag
+// spec/permissions.md §2.3 Path's may-grant: every hop lets grant. A writer of M without the flag
 // grants nothing on T through M, though M administers T; one with the flag does, by the same path.
 #[test]
 fn a_flagless_writer_grants_nothing_through_an_admin_holder() {
@@ -701,7 +701,7 @@ fn may_grant_and_finalizes() {
     ]);
 }
 
-// spec/permissions.md §2 (Finalize).
+// spec/permissions.md §2.3 (Finalize).
 #[test]
 fn a_finalize_ends_an_ended_grant_and_a_may_grant_grant_follows_it() {
     let mut w = may_grant_world();
@@ -721,7 +721,7 @@ fn a_finalize_ends_an_ended_grant_and_a_may_grant_grant_follows_it() {
     agree_all(&w, &[]);
 }
 
-// spec/permissions.md §2 (Finalize): a finalize is a shape: a frontier-less removal of one's own
+// spec/permissions.md §2.3 (Finalize): a finalize is a shape: a frontier-less removal of one's own
 // grant by path end is a self-removal, along a path ending elsewhere an explicit removal.
 #[test]
 fn a_frontier_less_removal_of_ones_own_grant_is_no_finalize() {
@@ -738,7 +738,7 @@ fn a_frontier_less_removal_of_ones_own_grant_is_no_finalize() {
     agree_all(&w, &[]);
 }
 
-// spec/permissions.md §2 (Self-removal): it lowers in every component; a removal always lowers.
+// spec/permissions.md §2.3 (Self-removal): it lowers in every component; a removal always lowers.
 #[test]
 fn a_self_removal_lowers_in_every_component() {
     for k in [Kind::set(Z, Gone), Kind::set(Z, Read).until(5), Kind::set(Z, Read).until(9).may_grant(), Kind::set(Z, Read)] {

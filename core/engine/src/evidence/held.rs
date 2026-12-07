@@ -103,7 +103,7 @@ pub(crate) fn copy_parts(tx: &mut Tx<'_>, id: &CommitId) -> Result<CopyParts> {
                 }
                 continue;
             }
-            // a closing part's path is grant-class (spec/permissions.md §1 Close)
+            // a closing part's path is grant-class (spec/permissions.md §1.5 Close)
             match crate::apply::validity::unmaking(core, &id, a) {
                 true => on.push(Part::new(Kind::Close, hops(&t, true))),
                 false => on.push(Part::new(Kind::Content, hops(&t, false))),

@@ -1083,7 +1083,7 @@ mod close_tests {
         lp.peers[i].engine.core.ix.commits.get(c).unwrap_or_else(|| panic!("peer {i} holds {c:?}")).valid().iter().all(|v| *v)
     }
 
-    // spec/permissions.md §1 Close, spec/crypto.md §3 Actors: an un-making closes its thing: a
+    // spec/permissions.md §1.5 Close, spec/crypto.md §3 Actors: an un-making closes its thing: a
     // write through it stamped after the close is invalid at every node, one stamped before stands,
     // and the un-making applies. Failed when the walk read no `actor.0` part as a closing part.
     #[test]
@@ -1097,7 +1097,7 @@ mod close_tests {
         }
     }
 
-    // spec/permissions.md §1 Close, spec/validity.md §3 (Evidence of a commit: closing parts), spec/history.md §2: a destruction
+    // spec/permissions.md §1.5 Close, spec/validity.md §3 (Evidence of a commit: closing parts), spec/history.md §11 Destruction: a destruction
     // by request closes its thing as an un-making does: a write through it stamped after the close
     // is invalid at every node, peer 2 (reading X alone) by the request X's unit carries with the
     // destroyed G (`send_certificates`: the harness's sync sends the request as G's commit, which
@@ -1121,7 +1121,7 @@ mod close_tests {
         }
     }
 
-    // spec/permissions.md §1 Close (effective roles read a grant held by a closed thing as nothing
+    // spec/permissions.md §1.5 Close (effective roles read a grant held by a closed thing as nothing
     // after the close only): read at a point before G's un-making, peer 1 holds write on X through
     // G; just before the write after it, and now, it holds nothing. Failed when the grants at a
     // point left out a thing closed later.
@@ -1155,7 +1155,7 @@ mod close_tests {
         assert!(!lp.peers[2].engine.core.is_actor(&g), "G is no actor");
     }
 
-    // spec/permissions.md §1 Close (final: a closed thing is no actor whatever its `actor.0`
+    // spec/permissions.md §1.5 Close (final: a closed thing is no actor whatever its `actor.0`
     // says): a close applying on its own moves what read whether G is an actor. Peer 1's
     // un-making reaches peers 0 and 2 before peer 2 holds the grant giving peer 1 admin on G
     // (dropped there till then); peer 0's later `actor.0` true keeps G's `actor.0` true at peer 2, so when the grant

@@ -112,7 +112,7 @@ MustHold(r, d) ==
     /\ d = "b" => KeepB \/ (~Covered(r) /\ ~UnheldSnap(r))  \* kept, or established uncovered
 Read(r) == IF "b" \in Held(r) \/ Covered(r) THEN "w" ELSE "none"
 
-(* r's store becomes s: c held beside x is invalid and dropped at once (spec/history.md §2);
+(* r's store becomes s: c held beside x is invalid and dropped at once (spec/history.md §10 Invalid);
    c held valid before fell: r forgets its own tombstone of b (spec/sync-compaction.md §1, A
    snapshot turning invalid) and fetches it where present; b kept local is must-hold again and
    its entries return to r's log. *)
@@ -275,7 +275,7 @@ Expire(e) ==
     /\ UNCHANGED ext
 
 \* x falls (a later role change, learned by every reader at once): c valid again; a reader that
-\* dropped it as invalid counts it never received (spec/history.md §2).
+\* dropped it as invalid counts it never received (spec/history.md §10 Invalid).
 FallX ==
     /\ XFall /\ "x" \in written /\ ~xFell
     /\ xFell' = TRUE
@@ -304,7 +304,7 @@ Spec == Init /\ [][Next]_vars /\ Fair
 (* ---- properties ---- *)
 Quiet == ~ENABLED Honest
 XLive == "x" \in written /\ ~xFell
-\* c once x fell is claimed only if K ever held it (with none it stays gone, spec/history.md §2)
+\* c once x fell is claimed only if K ever held it (with none it stays gone, spec/history.md §10 Invalid)
 Needed(d) == CASE d = "b" -> KeepB \/ "c" \notin written \/ XLive
              [] d = "c" -> "c" \in written /\ ("x" \notin written \/ (xFell /\ cAtK))
              [] d = "x" -> "x" \in written

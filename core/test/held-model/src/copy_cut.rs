@@ -317,7 +317,7 @@ impl<'a> Judge<'a> {
         }
     }
 
-    /// A role-class part other than `roles.0` (spec/permissions.md §3; §2 May-grant grant: boxes
+    /// A role-class part other than `roles.0` (spec/permissions.md §3; §2.3 May-grant grant: boxes
     /// to its grantees only, judged from the commit alone).
     fn part(&self, c: &Commit, ak: Ak) -> V {
         if c.hops.is_empty() {

@@ -65,7 +65,7 @@ fn signal_purge_and_expiry_per_write() {
     assert_eq!(fate(&h(7), 11), Fate::MayDrop(DropWhy::PastBound));
 }
 
-// spec/validity.md §2, spec/history.md §2: validity decides which writes show; a kick hides its target's
+// spec/validity.md §2, spec/history.md §10 Invalid: validity decides which writes show; a kick hides its target's
 // writes from then on and a re-grant shows them again, the reads unchanged
 #[test]
 fn signal_kick_rejudges_history() {
@@ -81,7 +81,7 @@ fn signal_kick_rejudges_history() {
     assert_eq!(read(&kicked, SIG), None);
 }
 
-// spec/history.md §7 (Signals), spec/history.md §2: the node's own fire held invalid stays
+// spec/history.md §7 (Signals), spec/history.md §10 Invalid: the node's own fire held invalid stays
 // while in history and may go once out; the moment it leaves is a deadline like a valid fire's
 #[test]
 fn own_invalid_fire_leaves_history_at_a_deadline() {

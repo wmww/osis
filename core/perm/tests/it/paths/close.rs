@@ -1,6 +1,6 @@
 //! The model's close worlds (roles-model `paths-close`, `src/paths/close.rs`): un-makings,
 //! destructions and expiries of groups that hold roles, read by the walk and by the model.
-//! spec/permissions.md §1 Close, spec/validity.md §1, spec/history.md §11 Destruction.
+//! spec/permissions.md §1.5 Close, spec/validity.md §1, spec/history.md §11 Destruction.
 
 use super::diff;
 use crate::common::{seeded, sharded};
@@ -21,14 +21,14 @@ pub fn run(start: u64, n: u64) -> Vec<String> {
     fails
 }
 
-// spec/permissions.md §1 Close: the walk reads the close worlds as the model does.
+// spec/permissions.md §1.5 Close: the walk reads the close worlds as the model does.
 #[test]
 fn paths_close_agree() {
     let f = run(0, 300);
     assert!(f.is_empty(), "{}", f.join("\n"));
 }
 
-// spec/permissions.md §1 Close: as above, a sample (a property).
+// spec/permissions.md §1.5 Close: as above, a sample (a property).
 #[test]
 #[ignore = "property"]
 fn paths_close_agree_large() {

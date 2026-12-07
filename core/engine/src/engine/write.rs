@@ -108,7 +108,7 @@ impl Mutation {
         self
     }
 
-    /// Signs as `thing` by a key this node holds holding a grant on it (spec/permissions.md §1
+    /// Signs as `thing` by a key this node holds holding a grant on it (spec/permissions.md §1.2
     /// Signed as; `Core::key_for`): its record's key, else a key granted on it, in commit form
     /// (its key holders share no counters).
     pub fn sign_as(&mut self, thing: Tid) -> &mut Self {
@@ -380,7 +380,7 @@ pub(crate) fn plain_path(signer: Tid, acts_for: Tid) -> osis_commit::Path {
 /// is a record grant.
 pub(crate) type Found = (Vec<Tid>, osis_base::format::PathMarks, bool);
 
-/// The path from `node` into `tid` giving at least `need` at `ts` (spec/permissions.md §1 Path):
+/// The path from `node` into `tid` giving at least `need` at `ts` (spec/permissions.md §1.4 Path):
 /// `Found`, the fewest grants, then the fewest hops marked direct: a mint ancestor's direct grant
 /// giving it is stated, marked, before the descent (`osis_perm::graph::View::ways_to`). A thing the commit creates
 /// (`records`) is reached as its mint admin is, then by its record grant. `None`: no path gives it.
@@ -450,7 +450,7 @@ pub(crate) fn stated_paths(core: &Core, plan: &CommitPlan, writes: &[AspectWrite
             })
         };
         let Some(path) = path.filter(|(p, _)| p.things.iter().collect::<BTreeSet<_>>().len() == p.things.len() && !p.things.contains(&node)) else {
-            // a write no path gives the role for is refused (spec/permissions.md §1 Path); a
+            // a write no path gives the role for is refused (spec/permissions.md §1.4 Path); a
             // writer past the rules (tests: `skip_writer_rules`) states the thing alone
             if !core.skip_writer_rules {
                 return Err(Error::Permission { tid: t, needs: r });
@@ -483,12 +483,14 @@ pub(crate) fn stated_paths(core: &Core, plan: &CommitPlan, writes: &[AspectWrite
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RoleWay {
     /// An may-grant grant of this role (the signer holds no admin on the thing and the commit puts a
-    /// grant): the path giving may-grant at it on the thing (§2 Path's may-grant).
+    /// grant): the path giving may-grant at it on the thing (spec/permissions.md §2.3 Path's
+    /// may-grant).
     MayGrant(Role),
     /// A self-removal of this holder's grant (every grant write on the thing lowers that grant, and
     /// it is the signer's own or the one the signer's admin on the thing rests on alone,
-    /// `validity::self_removal`): the path ending at the holder, giving admin on it (§2
-    /// Self-removal; the empty path where the holder is the signer, or the key signing as it).
+    /// `validity::self_removal`): the path ending at the holder, giving admin on it
+    /// (spec/permissions.md §2.3 Self-removal; the empty path where the holder is the signer, or the
+    /// key signing as it).
     Leave(Tid),
 }
 
@@ -502,9 +504,9 @@ fn role_way(core: &Core, plan: &CommitPlan, t: &Tid, grants: &[(Tid, Holder, Opt
         (_, Holder::Key(k)) => core.timelines().key_grant(k, t),
         (None, Holder::Thing(m)) => (core.mint_admin(t) == Some(*m)).then(|| osis_perm::Grant::new(Role::Admin)),
     };
-    // a removal of an absent grant lowers (spec/permissions.md §2 Self-removal)
+    // a removal of an absent grant lowers (spec/permissions.md §2.3 Self-removal)
     let lowers = on.iter().all(|(m, e)| m == h && osis_perm::types::lowers(e.as_ref(), old(m).as_ref()));
-    // a key lowering its own grant on the thing it signs as states no thing (§2 Self-removal)
+    // a key lowering its own grant on the thing it signs as states no thing (spec/permissions.md §2.3 Self-removal)
     let signing = plan.key.or_else(|| plan.creates.get(&node).or_else(|| core.created(&node)).and_then(CreationRecord::key));
     let own_key = |k: &osis_base::SignKey| *t == node && Some(*k) == signing;
     match h {
@@ -675,7 +677,7 @@ fn held_path_secret(core: &Core, plan: &CommitPlan, t: &Tid) -> Option<osis_cryp
 }
 
 /// May `node` act for `acts_for` at `ts`: it is that thing or holds write on it? A receiver judges a
-/// commit invalid otherwise: its path through that thing gives nothing (spec/permissions.md §1 Path).
+/// commit invalid otherwise: its path through that thing gives nothing (spec/permissions.md §1.4 Path).
 // Interim (issues/stated-path-certificates.md): the writer reads its stated paths alone
 pub(crate) fn check_acts(core: &Core, node: Tid, records: Records<'_>, acts_for: &Tid, ts: Ts) -> Result<()> {
     if node == *acts_for || role_with(core, node, records, acts_for, ts) >= Some(Role::Write) { Ok(()) } else { Err(Error::Permission { tid: *acts_for, needs: Role::Write }) }

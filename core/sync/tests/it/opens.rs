@@ -176,8 +176,9 @@ fn a_reader_opens_a_store_at_its_step() {
 // spec/sync-opens.md §4 (Admissible: keeping S unread with no head, its step is the newest sync
 // secret it holds) and spec/sync-store.md §6 (Walk): a node granted sync that starts keeping S
 // after the reader tested it there (nothing shown then) opens S by its own test when it does;
-// the reader tests S again once, for the store's filter showing a credential of S (§5 Testing),
-// and nothing else. A store with no step showing and testing nothing fails this.
+// the reader tests S again once, for the store's filter showing a credential of S
+// (spec/sync-opens.md §5 Testing), and nothing else. A store with no step showing and testing
+// nothing fails this.
 #[test]
 fn a_store_granted_later_opens_with_no_head() {
     let st = StepKeys::new(1, 0);

@@ -35,7 +35,7 @@ pub struct Side {
 pub struct DisputeInfo {
     pub commit: CommitId,
     pub op: u32,
-    /// A thing, or a key (a dispute over a key's grant, spec/permissions.md §2 Key grants).
+    /// A thing, or a key (a dispute over a key's grant, spec/permissions.md §2.4 Key grants).
     pub holder: Holder,
     pub target: Tid,
     pub author: Tid,

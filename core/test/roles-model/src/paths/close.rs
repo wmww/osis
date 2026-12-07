@@ -1,4 +1,4 @@
-//! A holder's close (spec/permissions.md §1 Close): its un-making (`Kind::Close`), a request
+//! A holder's close (spec/permissions.md §1.5 Close): its un-making (`Kind::Close`), a request
 //! destroying it (`Names::Destroy`), both closing parts in the walk, or its record's `expires`.
 //!
 //! Random worlds: signers P1..P3 (own keys), groups G1 (P1's) and G2 (P2's), targets A1 (P3's) and

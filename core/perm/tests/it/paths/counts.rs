@@ -418,7 +418,7 @@ fn request(id: u64, ts: u64) -> Commit {
     c
 }
 
-// spec/history.md §2: a request is an edit; purges a reading: a request by whole
+// spec/history.md §8 Purge: a request is an edit; purges a reading: a request by whole
 // aspect over n deltas costs the same at n = 100 and 1000: its arrival judges its own right and
 // reports one scope (`Changed::purges`), never a list of deltas; a removal of its signer cutting
 // its right (restore) reports its scope again, as does the re-grant giving the right back; each

@@ -392,7 +392,7 @@ fn a_parents_reader_sees_no_roster_of_its_member_org() {
     assert!(heard.lock().unwrap().last().is_some_and(|g| g.is_empty()), "her watch heard it hidden: {:?}", heard.lock().unwrap());
 }
 
-// spec/permissions.md §1 (The last admin), notes/api.md Sharing and roles: the last admin's
+// spec/permissions.md §1.6 (The last admin), notes/api.md Sharing and roles: the last admin's
 // removal, lowering, leave or `until` is `LeavesNoAdmin`, naming the thing, and changes nothing;
 // the same call with `leave_adminless` goes through, and the thing then has no admin.
 #[test]

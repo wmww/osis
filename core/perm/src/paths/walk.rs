@@ -1172,8 +1172,8 @@ impl Walk {
         }
     }
 
-    /// The drops of lowering `l`, taking its grant down from `restored` and `rgrant` (spec/validity.md §1.4 step
-    /// 3): the held parts of other commits ordered before it, resting on its grant, not in D, not
+    /// The drops of lowering `l`, taking its grant down from `restored` and `rgrant` (spec/validity.md §1.4
+    /// Judging a lowering): the held parts of other commits ordered before it, resting on its grant, not in D, not
     /// void, not named, whose need there the grant as restored met and its value does not; and
     /// with each the other parts of its commit on its thing.
     fn audit(&mut self, l: Slot, restored: Lvl, rgrant: Lvl) -> Vec<Slot> {

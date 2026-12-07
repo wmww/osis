@@ -76,7 +76,7 @@
 //!   deltas on its thing naming exactly P where P is on its chain (`purges`).
 //! - **Covers.** A compaction snapshot carries content commits; a list naming it names them; a
 //!   valid cover's copy of a write shows it whatever the write's own validity (spec/validity.md
-//!   §2.6 Copies, §1.8), so a cover made by a writer not yet holding a removal carries the removed
+//!   §2.6 Copies), so a cover made by a writer not yet holding a removal carries the removed
 //!   party's late write for good: the accepted window. `Rules::cover_facts` is the alternative.
 //! - **Evidence** (`evidence`): the least set holding a unit's commits and every grant write on
 //!   a grant of a held commit's path.
@@ -345,7 +345,7 @@ pub struct Rules {
     /// The variant `-facts`, not the design: a carried write is judged by its own facts (signer,
     /// `ts`, path, ID), a valid cover only standing in for its body, which closes the window a
     /// cover by a writer not yet holding a removal opens but makes every snapshot state those
-    /// facts per carried commit. False (the rule, spec/validity.md §2.6 Copies, §1.8): a valid
+    /// facts per carried commit. False (the rule, spec/validity.md §2.6 Copies): a valid
     /// cover's copy of a write shows it whatever the write's own validity.
     pub cover_facts: bool,
     /// In a commit of several grant writes, a lowering's `keeps` passes over the drops of the
@@ -401,7 +401,7 @@ pub struct Rules {
     /// What a drop takes of the commit it drops a part of (notes/perm-paths.md, Rejected: a
     /// single-use redemption's grant and its leave).
     pub drops: Drops,
-    /// How a holder's close is read (spec/permissions.md §1 Close).
+    /// How a holder's close is read (spec/permissions.md §1.5 Close).
     pub close: Close,
     /// What a cut's list (and an addendum against it) keeps of a delta it names (notes/
     /// reference-models.md, evidence 26).
@@ -438,7 +438,7 @@ pub enum Drops {
     Part,
 }
 
-/// A holder's close (spec/permissions.md §1 Close): its un-making or destruction, a closing part
+/// A holder's close (spec/permissions.md §1.5 Close): its un-making or destruction, a closing part
 /// in the walk (or its record's `expires`), after which every grant it holds gives nothing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Close {
@@ -589,7 +589,7 @@ pub fn alive(v: Val, ts: u32) -> Role {
 pub struct World {
     pub records: Vec<Grant>,
     pub commits: Vec<Commit>,
-    /// Each thing's record `expires`: it is destroyed, so closed, there (spec/permissions.md §1
+    /// Each thing's record `expires`: it is destroyed, so closed, there (spec/permissions.md §1.5
     /// Close: a part stamped at or after it is after the close).
     pub expires: BTreeMap<Thing, u32>,
 }
@@ -610,7 +610,7 @@ impl World {
     }
     /// `push` with the hops `direct` (by index: hop 0 joins the signer to the first member after
     /// it) marked direct: joined by their direct grant though the first is a mint ancestor of the
-    /// second (spec/permissions.md §1 Path, Direct mark; spec/wire.md §4 `marks`). A mark
+    /// second (spec/permissions.md §1.4 Path, Direct mark; spec/wire.md §4 `marks`). A mark
     /// is allowed only on a hop otherwise read as a descent of two steps or more; on any other
     /// (no record chain between them, a one-step descent whose record grant is the direct grant, a
     /// position past the members) the part applies nowhere, as a member named twice does.
@@ -633,7 +633,7 @@ impl World {
         if !leave && !itself {
             all.push(on);
         }
-        // a finalize is a shape (spec/permissions.md §2 Finalize): a frontier-less removal of
+        // a finalize is a shape (spec/permissions.md §2.3 Finalize): a frontier-less removal of
         // another holder's grant that is no self-removal; the flag marks only the frontier's absence
         if let Kind::Grant { holder, finalize, .. } = &mut kind {
             *finalize = *finalize && !leave && *holder != signer;
@@ -883,7 +883,7 @@ impl World {
     pub fn grant_class(&self, i: Id) -> bool {
         matches!(self.commits[i].kind, Kind::Grant { .. } | Kind::Close | Kind::Purge { names: Names::Destroy })
     }
-    /// A closing part (spec/permissions.md §1 Close): an un-making of its thing, or a request
+    /// A closing part (spec/permissions.md §1.5 Close): an un-making of its thing, or a request
     /// destroying it; the thing it closes.
     pub fn closes(&self, i: Id) -> Option<Thing> {
         matches!(self.commits[i].kind, Kind::Close | Kind::Purge { names: Names::Destroy }).then_some(self.commits[i].on)
@@ -1442,7 +1442,7 @@ fn walk(w: &World, rules: &Rules, v: &View, d0: &Set) -> Walk {
             }
             let Kind::Grant { holder, role, until, may_grant, .. } = &c.kind else {
                 // a closing part closes its thing from its point: every grant it holds gives
-                // nothing to a part stamped after it (spec/permissions.md §1 Close)
+                // nothing to a part stamped after it (spec/permissions.md §1.5 Close)
                 if let Some(g) = w.closes(i).filter(|_| rules.close != Close::Off) {
                     let at = (c.ts + 1, w.key(i));
                     let x = p.closed.entry(g).or_insert(at);

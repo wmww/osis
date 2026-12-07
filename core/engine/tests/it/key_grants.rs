@@ -1,5 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
-//! Key grants (spec/permissions.md §1 Key grant, Key hop; §2 Key grants; spec/wire.md §4 field
+//! Key grants (spec/permissions.md §1.2 Key grant, Key hop; §2.4 Key grants; spec/wire.md §4 field
 //! 1): a key granted on a thing signs as it, the header naming the key in its second form, and
 //! the walk rests what it signs on that grant as on any grant.
 
@@ -38,7 +38,7 @@ fn granted() -> (LocalPeer, Tid, SignKey) {
     (lp, t, k)
 }
 
-// spec/permissions.md §1 Key hop, spec/wire.md §4 field 1: a commit signed as T by a key granted
+// spec/permissions.md §1.2 Key hop, spec/wire.md §4 field 1: a commit signed as T by a key granted
 // write on T names that key and holds its role by the grant alone (peer 1's node reads T only);
 // the grant reads back as T's `signers.0` beside T's roster
 #[test]
@@ -55,7 +55,7 @@ fn a_key_granted_on_a_thing_signs_as_it() {
     assert_eq!(m.keys().cloned().collect::<Vec<_>>(), vec![k.to_value()]);
 }
 
-// spec/permissions.md §2 Key grants, spec/validity.md §1: removing a key's grant is the ordinary lowering, its
+// spec/permissions.md §2.4 Key grants, spec/validity.md §1: removing a key's grant is the ordinary lowering, its
 // frontier naming what its writer received; a commit the key signed as T that the removal did not
 // list falls, one it listed stands
 #[test]
@@ -80,7 +80,7 @@ fn a_keys_removed_grant_holds_up_only_what_its_remover_received() {
     assert!(lp.peers[1].commit(m).is_err(), "no key held with a grant on T");
 }
 
-// spec/permissions.md §1 Key hop: the key hop gives what its grant gives and no more
+// spec/permissions.md §1.2 Key hop: the key hop gives what its grant gives and no more
 #[test]
 fn a_key_granted_read_writes_nothing() {
     let (mut lp, ps) = people(2);
@@ -102,7 +102,7 @@ fn a_key_granted_read_writes_nothing() {
     assert_eq!(reg(&mut lp, 0, t), Some(s("new")), "the key hop gives read only");
 }
 
-// spec/permissions.md §2 Key grants: a key's grant is written by T's admins alone; a reader of T
+// spec/permissions.md §2.4 Key grants: a key's grant is written by T's admins alone; a reader of T
 // may not grant a key on it
 #[test]
 fn only_an_admin_grants_a_key() {

@@ -1,4 +1,4 @@
-//! Which commit a write belongs to (spec/crdt.md §2.4, §4.7 Attribution): per source, the counter ranges the headers give.
+//! Which commit a write belongs to (spec/crdt.md §2.4, §2.3 Attribution): per source, the counter ranges the headers give.
 //! A commit-form commit owns every counter of its own source; a session-form one the range its header gives per
 //! aspect, so one map serves one aspect.
 use crate::stamp::{Dot, Source};

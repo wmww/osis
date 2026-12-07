@@ -1,7 +1,7 @@
 //! Lifecycle duties the engine judges and sync drives, each as an `Effects` value over what makes
 //! it due (notes/sync-driver.md, Duties).
 //!
-//! - **Role duties** (spec/permissions.md §2 Finalize, §3 Required rotation and Lost access):
+//! - **Role duties** (spec/permissions.md §2.3 Finalize, §3 Required rotation and Lost access):
 //!   per thing this node holds secrets of, one `Effects` key over `Engine::role_duty_due` (a
 //!   value derived from the state: the finalize or rotation this node owes before it next
 //!   encrypts there, whatever made it due, own commits included, and the memo clock up to the

@@ -441,7 +441,7 @@ fn leftover_without_reason_is_never_received() {
     assert_eq!(read(&h, REG), None);
 }
 
-// spec/history.md §2: a body judged invalid goes, owing no cover, and dropping it changes no
+// spec/history.md §10 Invalid: a body judged invalid goes, owing no cover, and dropping it changes no
 // read; the node's own invalid write stays (its user may write it again)
 #[test]
 fn invalid_body_drops_unless_own() {
@@ -468,7 +468,7 @@ fn far_future_commit_is_parked() {
     assert_eq!(read(&h, REG), None);
 }
 
-// spec/crdt.md §4.6 (Seq elements), §6.1, spec/history.md §2: an invalid text body whose
+// spec/crdt.md §4.6 (Seq elements), §6.1, spec/history.md §10 Invalid: an invalid text body whose
 // element another insert anchors on goes; the anchored insert reads alike before and after
 #[test]
 fn invalid_text_body_drops_anchored_insert_reads() {
@@ -505,7 +505,7 @@ fn copy_leftover_drops_as_covered() {
     assert_eq!(fate(&h2, 15), Fate::MayDrop(DropWhy::Covered { by: 16 }));
 }
 
-// spec/history.md §2, spec/crdt.md §4.7: a snapshot stripped of a write for a purge that no longer
+// spec/history.md §8 Falling, spec/crdt.md §4.7: a snapshot stripped of a write for a purge that no longer
 // stands stays held as its leftover, without it, until the write's own body joins
 #[test]
 fn stripped_copy_of_a_fallen_purge_stays_held() {

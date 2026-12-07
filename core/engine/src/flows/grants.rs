@@ -1,4 +1,4 @@
-//! Grant writes (spec/permissions.md §2, §3, spec/validity.md §1.8): grants with the grantee's boxes, changes,
+//! Grant writes (spec/permissions.md §2, §3, spec/validity.md §1.7 Frontier, §1.8 The list): grants with the grantee's boxes, changes,
 //! removals and lowerings carrying the target's rotation, may-grant grants and self-removals,
 //! the frontier (spec/crypto.md §5).
 
@@ -94,7 +94,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
         return Err(Error::Misuse("a grant without history is for a holder that holds no role on the target"));
     }
     let mut done = Done::default();
-    // only an actor is granted a role, refused at once otherwise (spec/permissions.md §2 Granting
+    // only an actor is granted a role, refused at once otherwise (spec/permissions.md §2.5 Granting
     // to a thing); the public is no thing and needs no keys
     if !holder.is_public() && !tx.core.is_actor(&holder) {
         return Err(Error::NotActor(holder));
@@ -515,7 +515,7 @@ impl Engine {
         self.grant_signed_then(None, *target, *holder, grant, false, history, |_| Ok(()))
     }
 
-    /// Writes `key`'s grant on `target` (spec/permissions.md §1 Key grant, §2 Key grants): `grant`
+    /// Writes `key`'s grant on `target` (spec/permissions.md §1.2 Key grant, §2.4 Key grants): `grant`
     /// grants or changes it, `None` removes it. A grant write as any other, by this node as itself:
     /// an admin's explicit write (a lowering of the grant as restored carrying its frontier: what
     /// this node received of the commits signed as `target`, those `key` signed among them), or a

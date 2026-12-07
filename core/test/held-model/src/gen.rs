@@ -463,7 +463,7 @@ pub fn history(seed: u64, n: usize) -> Held {
     Held { now: w + r.below(13) * HOUR / 2, me: r.below(NODES) as NodeId, records, commits, dots: vec![] }
 }
 
-/// `c` stating a path for the things it writes (spec/permissions.md §1 Path), where it states
+/// `c` stating a path for the things it writes (spec/permissions.md §1.4 Path), where it states
 /// none: half the time, where some thing X holds a grant on each thing it writes and its signer one
 /// on X (by the grant writes of `commits`, applied or not), or X is on the record chain between
 /// them, the path [X]; now and then a path through a thing that gives it nothing. A commit

@@ -27,7 +27,7 @@ pub type Edge<T, H = T> = (H, T);
 /// A grant's holder as the derivation takes it (spec/permissions.md §1): a thing, or a key, which
 /// holds no read.
 pub trait Holds<T>: Ord + Copy + Debug + Hash + From<T> {
-    /// The thing it is, if a thing: only a thing closes (spec/permissions.md §1 Close).
+    /// The thing it is, if a thing: only a thing closes (spec/permissions.md §1.5 Close).
     fn as_thing(&self) -> Option<T>;
 }
 
@@ -55,7 +55,7 @@ pub enum Kind<H> {
     /// A part with no grant write: content, a purge request, a compaction snapshot, a `keys.0` write.
     Content,
     Write(Write<H>),
-    /// A closing part of its copy's thing (spec/permissions.md §1 Close): indexed on the thing's
+    /// A closing part of its copy's thing (spec/permissions.md §1.5 Close): indexed on the thing's
     /// close, the edge (thing, thing), which every edge the thing holds brings.
     Close,
 }

@@ -81,7 +81,7 @@ fn only_actors_are_granted_roles() {
     assert!(!lp.peers[0].engine.core.key_holders(&t).iter().any(|(x, _)| *x == h), "no actor holds nothing for keys");
 }
 
-// spec/permissions.md §1 (Mint admin), spec/crypto.md §3 Actors: minting with a thing that is
+// spec/permissions.md §1.3 (Mint admin), spec/crypto.md §3 Actors: minting with a thing that is
 // no actor as mint admin is refused at once, by a commit or as an actor alike.
 #[test]
 fn minting_with_a_mint_admin_that_is_no_actor_is_refused() {
@@ -484,7 +484,7 @@ fn a_reader_outside_the_mint_admin_computes_the_frozen_step_secret() {
     assert!(lp.peers[1].engine.core.step_keys(&d, &at).contains(&ss.public()));
 }
 
-// spec/crypto.md §4 Derived epochs (Freezing: the grantee and M boxed, spec/permissions.md §2
+// spec/crypto.md §4 Derived epochs (Freezing: the grantee and M boxed, spec/permissions.md §2.3
 // May-grant grant): peer 1 reads M with may-grant, so derives D's epochs; it grants H, outside
 // M, read on D by may-grant: the grant freezes D's read and sync, boxing H and M at the frozen
 // epochs, and is valid at peer 0 (its boxes to M and frozen keysets within what a may-grant grant

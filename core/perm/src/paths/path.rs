@@ -1,4 +1,4 @@
-//! A part's members and hops (spec/permissions.md §1 Path): one definition read by the walk
+//! A part's members and hops (spec/permissions.md §1.4 Path): one definition read by the walk
 //! (which interns the grants) and by content.
 
 use osis_base::format::PathMarks;
@@ -19,7 +19,7 @@ pub(crate) struct Shape {
     pub hops: Vec<(Holder, Tid)>,
 }
 
-/// The grants joining consecutive members `p`, `q` (spec/permissions.md §1 Hops): the record grants
+/// The grants joining consecutive members `p`, `q` (spec/permissions.md §1.4 Hops): the record grants
 /// from `p` down to `q` where `p` is on `q`'s record chain, else their direct grant. A record
 /// holding a key ends the chain; a record cycle (none where tids hash their records) ends once
 /// the descent is longer than `mint`.
@@ -41,7 +41,7 @@ pub(crate) fn joins(mint: &BTreeMap<Tid, Holder>, p: Tid, q: Tid) -> Vec<(Holder
 }
 
 /// The shape of a part signed by `key` as `signer` on `on` along `path` marking the hops
-/// `direct`; `holder` for a grant write (spec/permissions.md §1 Path). Members are
+/// `direct`; `holder` for a grant write (spec/permissions.md §1.4 Path). Members are
 /// [S, A1..Ak, T]; [S] where S acts as itself (T is S, nothing listed); a self-removal's end at its
 /// holder. A key's grant on S written by that key acting as S is its self-removal: it states no
 /// hop. Every other part rests on its key hop (key, S) first, then each consecutive pair's

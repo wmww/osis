@@ -178,7 +178,7 @@ fn a_removal_ordered_before_a_part_is_evidence() {
     assert!(!after[1].contains_key(&a) && !after[1].contains_key(&r));
 }
 
-// spec/commits.md §4 (Unjudgeable), spec/permissions.md §1 Path (nothing but the stated path
+// spec/commits.md §4 (Unjudgeable), spec/permissions.md §1.4 Path (nothing but the stated path
 // judges a part: another path that would also give the role does not): 0 makes x and o, both its
 // own, so its record chain leads to each; it shares x with 1 and writes x stating its path through
 // o, which holds nothing on x. No write is held on o's grant on x, so 1 cannot judge the write: it

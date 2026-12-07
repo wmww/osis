@@ -51,7 +51,7 @@ A grant-class part applies iff its path gives admin on the target (an explicit w
 - A **lowering** gives its hop less than it gave. An **end** (an `until` put on a standing admin) is no lowering but a grant. Taken as a lowering it fails either way: judged at its key it drops nothing and lets a made-up key end the remover's admin by its verdict; judged with forward drops it takes more than a removal and its drops outlive it.
 
 ### Closes
-A holder's close (its destruction or un-making, spec/permissions.md §1 Close) ends every role it holds, for validity, the roster and keys, from its point, and for good.
+A holder's close (its destruction or un-making, spec/permissions.md §1.5 Close) ends every role it holds, for validity, the roster and keys, from its point, and for good.
 - **Why in the walk**: the closing part (an `actor.0` false part, a request on `created.0`) is grant-class, so it is judged at its key and falls with its author's removal as a self-removal does; judged as content its right would read the walk it changes. So a destruction's right is the walk's, with no re-grant giving it back.
 - **Why no list**: the closing part is written by the holder's admin (or nobody: an expiry), not the target's, so it can no more judge writes on the target than a self-removal can. It is judged as an `until` passing: writes stamped before the close stand by their stamps, and the grant as restored is untouched, so the target's admin cuts backdated writes by a lowering of the closed holder's grant with its list, and the holder's admin removes a hostile member with its list before closing.
 - **Why final**: a close that a later grant undid would bring back every old grant of the holder without the targets' admins acting.
@@ -121,7 +121,7 @@ No eager delivery: nothing logs a removal for its own sake.
 ## 3. Core without accounts
 **Rule: core has things, signing keys, roles and paths; an account is an arrangement of them a library makes.**
 - An account is an ordinary thing A: its roster is its members, its private things those minted with it. A role on A reaches everything A holds a role on, so a space to share is another realm.
-- **The last admin is a writer's check only** (spec/permissions.md §1 The last admin; notes/permissions.md): a node does not remove the last admin it sees without being told to. No reader judges it, so two sole admins leaving at once leave a thing adminless, as a deliberate leave would. Rejected: a last-admin rule every node judges: the one thing it did besides, keeping the remover's own path against an end date the removed party set, L3 does.
+- **The last admin is a writer's check only** (spec/permissions.md §1.6 The last admin; notes/permissions.md): a node does not remove the last admin it sees without being told to. No reader judges it, so two sole admins leaving at once leave a thing adminless, as a deliberate leave would. Rejected: a last-admin rule every node judges: the one thing it did besides, keeping the remover's own path against an end date the removed party set, L3 does.
 - An adminless thing changes no admin grant or admin-only aspect again; holders keep reading and writing as granted. Nothing recovers it.
 - What still acts as one thing: `author()` and `Write::act_as` (core/osis), thin clients' own things (notes/client-port.md). Not built: making a signing key and acting with one on a fresh key store, a session's default path and purge author (issues/act-as-several.md), a removal's result (issues/removal-result.md).
 

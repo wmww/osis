@@ -79,7 +79,7 @@ enum Row<'a> {
 }
 
 /// The grants of things a role commit writes, as (holder, target): key grants name no holder of
-/// a role (spec/permissions.md §1 Effective role).
+/// a role (spec/permissions.md §1.7 Effective role).
 fn named(c: &RoleCommit) -> Vec<(Tid, Tid)> {
     c.ops.iter().filter_map(|o| Some((o.holder.thing()?, o.target))).collect()
 }
@@ -799,7 +799,7 @@ impl Timelines {
         ids.find(|c| !self.of.reads_now(held, c)).copied()
     }
 
-    /// Whether a closing part the walk applies closes `thing` (spec/permissions.md §1 Close),
+    /// Whether a closing part the walk applies closes `thing` (spec/permissions.md §1.5 Close),
     /// read alone.
     pub fn closed(&self, thing: &Tid) -> bool {
         self.stamps.read(&Read::Closed(*thing));

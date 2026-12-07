@@ -1216,7 +1216,7 @@ fn finalize_without_secret_rotates_history_added() {
     assert!(lp.peers[2].engine.epochs(&g).unwrap().write.secret(&lacked).is_some(), "X holds it by history");
 }
 
-// spec/permissions.md §2 (Finalize: it carries the rotation where its writer can make it now),
+// spec/permissions.md §2.3 (Finalize: it carries the rotation where its writer can make it now),
 // spec/sync-store.md §3 (Steps: its claim epoch the newest current read epoch it holds),
 // spec/crypto.md §5 (Who wraps under what: a node holding no current secret logs nothing): mint admin A (0) rotates read leaving out
 // writer W (1), so W holds no current read secret, then sets an `until` on sync holder S's (2)
@@ -2306,7 +2306,7 @@ fn raise_by_author_removed_since_lowers() {
 
 // spec/crypto.md §4 (Met; void): a void name only where its write applies nothing; a raise void here through a holder's lowering: P
 // is admin of g through holder k (k admin on g). A removes M (L); Q removes P from k (D: a
-// writer of k would still add M by k's admin on g, spec/permissions.md §2 Path's may-grant).
+// writer of k would still add M by k's admin on g, spec/permissions.md §2.3 Path's may-grant).
 // P, holding L but not D, re-grants M on g (R); at A, R applies nothing (P writes g through k)
 // and A rotates g, naming R as a raise of M. A's names hold nothing on k: P, still lacking D,
 // re-seals M at A's epoch, and A must not then encrypt under an epoch M opens.

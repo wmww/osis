@@ -425,7 +425,7 @@ fn note_keyset_parts(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &super::
 
 /// Notes the `actor.0` parts of role commit `h` whose bodies write false, whatever their validity
 /// (`Indexes::unmakings`: a fact of the body, kept once it drops or goes missing): the walk reads
-/// each as a closing part from here (spec/permissions.md §1 Close), its verdict read before the
+/// each as a closing part from here (spec/permissions.md §1.5 Close), its verdict read before the
 /// commit's parts are judged.
 /// Invariant (security): whether a part closes is a fact of its signed body alone (the delta
 /// hash binds it), never of who relayed it or of its validity; whether it applies is the walk's

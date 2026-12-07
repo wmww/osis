@@ -401,7 +401,7 @@ fn stripped_history_entry_leaves_nothing() {
     assert_eq!(inputs(&x), inputs(&a), "X and A read the epochs alike");
 }
 
-// spec/permissions.md §2 Self-removal (a removal of an absent grant lowers): W, reading
+// spec/permissions.md §2.3 Self-removal (a removal of an absent grant lowers): W, reading
 // `g` only through a holder H it administers, removes its own grant on `g`, which it never
 // held (the rotation property's forged leave): the path ends at W, the empty path, with no
 // frontier and nothing named. Stated as an explicit removal through [H] (H's write grant), it

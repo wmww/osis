@@ -1853,7 +1853,7 @@ fn an_unloggable_certificate_is_kept_not_covered_and_dropped() {
 }
 
 // spec/sync-judgement.md §3 (deletes): a body dropped as invalid is never deleted at a peer,
-// whatever covers it (spec/history.md §2).
+// whatever covers it (spec/history.md §10 Invalid).
 #[test]
 fn invalid_body_is_never_deleted_at_k() {
     let mut w = at_k_must_hold();

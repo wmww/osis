@@ -852,7 +852,7 @@ fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full
             None => false,
         },
     };
-    // a body judged invalid is never deleted at a peer (spec/history.md §2)
+    // a body judged invalid is never deleted at a peer (spec/history.md §10 Invalid)
     if f.is_some_and(|f| f.body.invalid || f.body.dropped == Some(osis_engine::engine::DropFor::Invalid)) {
         return Ok(());
     }

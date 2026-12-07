@@ -1037,7 +1037,7 @@ impl Model {
     /// as a stub) shares with it an open of a sharing point other than `x` covering `x` at sync,
     /// each side holding a role there by the role entries it holds. What `a` proved counts for
     /// nothing on `x` itself: a grant on `x` that `a` was not told of finds nothing
-    /// (spec/permissions.md §2 Granting to a thing).
+    /// (spec/permissions.md §2.5 Granting to a thing).
     fn findable(&self, views: &[ha::View], a: usize, x: usize) -> bool {
         let keyed = ha::keyed(&self.world.grants, &self.world.keyless);
         if self.nodes[a].0.located.contains(&x) || ha::roles_from(&keyed, ha::PUBLIC).get(&x).is_some_and(|r| *r >= ha::Role::Sync) {

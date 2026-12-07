@@ -28,7 +28,7 @@ impl Engine {
 
     /// Whether part `ai` of `c`, held as a snapshot's leftover, lacks a write no longer gone: an
     /// entry of the gone list its strips took left the list (its purge fell), so it counts as never
-    /// received whole, its leftover read meanwhile (spec/history.md §2), until a copy replaces
+    /// received whole, its leftover read meanwhile (spec/history.md §8 Falling), until a copy replaces
     /// it (`retention::takes_late`).
     pub fn part_short(&mut self, c: &CommitId, ai: usize) -> bool {
         let Some(a) = self.core.ix.commits.get(c).and_then(|m| m.header.aspects.get(ai).cloned()) else { return false };

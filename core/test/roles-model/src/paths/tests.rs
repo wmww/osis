@@ -1832,7 +1832,7 @@ fn a_finalize_ends_an_ended_grant_and_a_may_grant_grant_follows_it() {
     assert!(!rd.applied.contains(&by_writer) && rd.applied.contains(&by_admin));
 }
 
-/// A finalize is a shape (spec/permissions.md §2 Finalize: a frontier-less removal of another
+/// A finalize is a shape (spec/permissions.md §2.3 Finalize: a frontier-less removal of another
 /// holder's grant that is no self-removal), whatever a writer means: Z removing its own grant by
 /// the empty path with no frontier is a self-removal and applies, so the finalize after it ends
 /// nothing; Z removing its own grant along a path ending elsewhere is an explicit removal listing
@@ -1854,7 +1854,7 @@ fn a_frontier_less_removal_of_ones_own_grant_is_no_finalize() {
     assert!(rd.applied.contains(&own) && rd.dropped.contains(&n5));
 }
 
-/// A self-removal lowers in every component (spec/permissions.md §2 Self-removal): a removal
+/// A self-removal lowers in every component (spec/permissions.md §2.3 Self-removal): a removal
 /// always lowers, a timed grant's included; a rewrite setting the flag applies nothing; one
 /// bringing the `until` earlier applies.
 #[test]
@@ -2113,7 +2113,7 @@ fn a_removed_signers_backdated_purge_takes_nothing() {
 
 // ---- Covers (spec/history.md §5 Covered; notes/accounts.md; Cutoff and Carrying) ----
 
-/// The accepted window (spec/validity.md §2.6 Copies, §1.8; notes/accounts.md
+/// The accepted window (spec/validity.md §2.6 Copies; notes/accounts.md
 /// §1 Cutoff and Carrying, §2 step 2): the thief X, removed by H, withholds H's removal from K
 /// (serving K alone; the story's move 41, set by hand: the model's evidence closure is complete)
 /// and writes T1 after it; K, an honest writer of T1 that does not yet hold the removal, compacts
@@ -2539,7 +2539,7 @@ fn a_may_grant_grant_needs_the_flag_on_every_hop() {
     assert_eq!(min.role(GU, T), Write);
 }
 
-/// A thing detached from its folder (spec/permissions.md §1 Direct mark): H mints A (the folder),
+/// A thing detached from its folder (spec/permissions.md §1.4 Direct mark): H mints A (the folder),
 /// A mints T. H grants itself admin on T by [A] (its direct grant (H, T)), then removes A's record
 /// grant on T by its descent []: both apply. A record grant
 /// is a grant like any (the walk starts it at admin and grant writes move it), and a descent rests
@@ -2615,7 +2615,7 @@ fn a_self_rewrite_keeps_no_admin_its_grant_lost() {
     }
 }
 
-/// The one-encoding rule (spec/permissions.md §1 Path, Direct mark): a mark only on a
+/// The one-encoding rule (spec/permissions.md §1.4 Path, Direct mark): a mark only on a
 /// hop otherwise read as a descent of two steps or more. B holds a direct grant on T1 (B is on no
 /// record chain of T1): [] marked applies nowhere, unmarked applies. A, T1's mint admin, holds the
 /// record grant, which is its direct grant: its write by [] marked applies nowhere, unmarked applies.
@@ -2642,7 +2642,7 @@ fn a_mark_off_a_descent_of_two_steps_applies_nowhere() {
     assert!([b_marked, a_marked, past, h_none].iter().all(|i| !rd.valid.contains(i)), "{rd:?}");
 }
 
-/// A final hop marked direct is the path's last grant (spec/permissions.md §1 Path: its last
+/// A final hop marked direct is the path's last grant (spec/permissions.md §1.4 Path: its last
 /// grant): T1 detached, H holds admin on it by its direct grant, B by its own. H removes B along
 /// the marked hop: its last grant (H's grant) gives admin, so it applies (the descent would give
 /// nothing). H, given read with the flag on T1 in place of admin, grants Z read along the marked
@@ -2666,7 +2666,7 @@ fn a_marked_final_hop_is_the_last_grant() {
     assert!(rd.by_flag.contains(&inv) && !rd.applied.contains(&too_much) && rd.role(Z, T1) == Role::Read, "{rd:?}");
 }
 
-/// Two routes, two claims (spec/permissions.md §1 Path, Direct mark): H holds T1 by the
+/// Two routes, two claims (spec/permissions.md §1.4 Path, Direct mark): H holds T1 by the
 /// descent and by its own direct grant; B holds a direct admin grant on T1. B removes A's record
 /// grant on T1, detaching it: H's write along the descent stamped after applies nowhere, the one
 /// along its marked direct hop stands. B then removes H's direct grant listing that write: H's
@@ -2693,7 +2693,7 @@ fn a_party_with_both_routes_is_cut_off_by_removing_both() {
     assert!(rd.applied.contains(&r) && !rd.valid.contains(&marked), "unlisted, the marked write falls with the grant: {rd:?}");
 }
 
-/// The thief with the far ancestor's key (spec/permissions.md §1 Path, Direct mark): H
+/// The thief with the far ancestor's key (spec/permissions.md §1.4 Path, Direct mark): H
 /// holds T1 by its direct grant only (A's record grant removed), B by its own. After B removes H's
 /// grant, the thief holding H's key backdates a marked write and a marked grant of Z: both fall,
 /// trusting the removal or not; a grant along the cut descent applies nowhere at all.
@@ -2716,7 +2716,7 @@ fn a_removed_far_ancestors_backdated_marked_writes_fall() {
     }
 }
 
-/// The mark meets the other rules (spec/permissions.md §1 Path, Direct mark; spec/validity.md §1):
+/// The mark meets the other rules (spec/permissions.md §1.4 Path, Direct mark; spec/validity.md §1):
 /// T1 minted with admin A, A with admin H. H grants itself, B and N5 admin on T1 (direct grants through [A]), then
 /// detaches T1 (A's record grant removed, listing those grants). Along its marked direct hop H
 /// grants X write and writes content; X writes. B removes H listing H's content: H's grant of X

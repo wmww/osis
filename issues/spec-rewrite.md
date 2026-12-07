@@ -10,17 +10,17 @@ Today: 19 files, 640 KB, about 2,500 `§` cross-references and 3,600 parentheses
 
 **Dense.** Many bullets carry a rule, its exceptions, its reason, its consequences and three citations in one sentence of 100+ words.
 - spec/permissions.md §3 Lost access, the "No secret taken back" bullet: about 2,000 characters in one bullet, five nested exceptions.
-- spec/permissions.md §2 May-grant grant: the rule, then four sub-bullets that say which `secrets.0` and `keys.0` shapes keep its exemption.
+- spec/permissions.md §2.3 May-grant grant: the rule, then four sub-bullets that say which `secrets.0` and `keys.0` shapes keep its exemption.
 - spec/commits.md §4 Pending storage and Outside the node closure: each one paragraph mixing a definition, the storage bound, the hostile-input bound and the timing.
 - Inline citations repeat on every use of a term ("(spec/crypto.md §4 Encrypting under)" appears dozens of times). Rough count: the citation parentheticals alone are 50-60 KB.
 
 **Duplicated.** One rule is stated, restated and patched in several files:
-- Destruction and close: spec/history.md §11 (piece 4 merged the commits and permissions copies), spec/permissions.md §1 Close, spec/crypto.md §4 Holders (Closed), spec/sync-judgement.md §5.
+- Destruction and close: spec/history.md §11 (piece 4 merged the commits and permissions copies), spec/permissions.md §1.5 Close, spec/crypto.md §4 Holders (Closed), spec/sync-judgement.md §5.
 - Expiry: spec/history.md §9, spec/sync-store.md §6.
 - Ephemeral holding: spec/data-model.md §2, spec/commits.md §2, spec/sync-compaction.md §2.
 - Stubs: spec/sync.md §3, spec/sync-set.md §2 Stubs, spec/permissions.md §4 Stub.
 - Re-seal and rotation duties: spec/permissions.md §3 Re-seal and spec/crypto.md §4 Encrypting under and Holders.
-- `signers.0` rules: spec/data-model.md §9 restates spec/permissions.md §2 Key grants.
+- `signers.0` rules: spec/data-model.md §9 restates spec/permissions.md §2.4 Key grants.
 - Bounds on hostile peers: spec/sync-hostile.md §1 restates bounds each area file already states.
 
 **Out of order.** Terms are used before they are defined, across files.
@@ -76,13 +76,13 @@ Each to decide during the rewrite of its area. Where the candidate changes behav
 2. **Five kinds of grant write** (explicit, end, finalize, self-removal, may-grant grant, each with its own frontier, question and verdict rules): two kinds, writes that take a hop down below what the writer owns (carry a list, judged) and writes that only give up what already ended or the writer's own (no list, put nothing in question).
 3. **Retain encoded as `until` 0** (spec/permissions.md §2, "A removal says retain or erase"): an explicit retain flag on the removal.
 4. **Key grants in their own aspect** (`signers.0`, with its own value and reset rules): one roster aspect keyed by holder (thing, key or the public).
-5. **The adminless mark** (spec/permissions.md §1 The last admin): no reader reads it, so it leaves the wire; the last-admin check is a writer's local confirmation, described in notes/api.md.
+5. **The adminless mark** (spec/permissions.md §1.6 The last admin): no reader reads it, so it leaves the wire; the last-admin check is a writer's local confirmation, described in notes/api.md.
 6. **The list's algorithm** (spec/validity.md §1.8 The list, `end(F)`): state only the property a writer must keep (a list never names what would take its own authority) and move the procedure to notes.
 7. **Frontier over `MAX_LIST_BYTES`** (leave out plain content, then purge requests): a frontier is always a chunk tree, bounded only as any header list.
 8. **Own-cover snapshots** (mark bit, a validity clause, "only the writer drops under it"): check whether the frontier can name forgotten commits through the writer's existing snapshot instead.
 9. **Addenda** (spec/validity.md §2.3 Addenda: a second validity fixpoint, writer duties keyed to a wall-clock window): keep only if content a lowerer had not received must survive; else that content is lost unless re-granted (**Tess**: a promised property).
 10. **Made by right** (spec/validity.md §2.5 Re-grant: a parallel notion of authority counting dropped parts): a path's first point is its first applied grant at the role.
-11. **May-grant grant boxes** (spec/permissions.md §2 May-grant grant, its shape exemptions): its boxes judged as a re-seal by its author would be, with no separate shape rule.
+11. **May-grant grant boxes** (spec/permissions.md §2.3 May-grant grant, its shape exemptions): its boxes judged as a re-seal by its author would be, with no separate shape rule.
 12. **Freezing** (spec/crypto.md §4 Freezing, frozen keysets, junk freezes; issues/junk-freeze-costs-a-rotation.md): the first grant outside M boxes the current derived epoch as it stands and makes the role boxed; its next rotation is random and due at the first node that may rotate. Drops frozen keysets and the unkeyed and junk cases; costs a rotation per first share by a non-writer, which a junk freeze already costs. Model: core/test/tla/freeze.
 13. **Derivation depth** (`MAX_CHAIN_DEPTH`, composing derivations): derive only from random epochs (issues/derivation-one-hop.md).
 14. **Left out with causes, Re-key, Reported, holder keys in Stranded** (spec/crypto.md §4 Left out; spec/permissions.md §4 Stranded): no record of who was left out; a current holder with no box at a usable epoch is re-sealed by the one re-seal duty, and its node asks with a plain Stranded message (issues/left-out-holder-waits-for-a-writer.md stays the weaker property).

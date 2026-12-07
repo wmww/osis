@@ -153,7 +153,7 @@ impl RoleCommit {
         Point { ts: self.ts, node: self.signer, commit: self.id }
     }
 
-    /// The things between its signer and `t` along which it writes `t` (spec/permissions.md §1
+    /// The things between its signer and `t` along which it writes `t` (spec/permissions.md §1.4
     /// Path): the listed things, less the last where that is `t`.
     pub fn path_to(&self, t: &Tid) -> &[Tid] {
         match self.listed.split_last() {

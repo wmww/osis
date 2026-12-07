@@ -8,7 +8,7 @@ fn timed(holder: NodeId, role: Role, until_h: u64) -> GrantWrite {
     GrantWrite { holder, role: Some(role), may_grant: false, until: Some(at(until_h)) }
 }
 
-// spec/permissions.md §2 (Self-removal): a holder removes its own grant with no authority on the
+// spec/permissions.md §2.3 (Self-removal): a holder removes its own grant with no authority on the
 // target; it audits nothing
 #[test]
 fn self_removal_needs_no_authority_and_audits_nothing() {
@@ -43,7 +43,7 @@ fn until_ends_an_grant_and_finalize_applies_only_past_it() {
     assert!(evaluate(&held(5, cs(4))).valid[&(6, 0)]);
 }
 
-// spec/permissions.md §2 (May-grant grant): a holder whose grant carries the flag adds a holder
+// spec/permissions.md §2.3 (May-grant grant): a holder whose grant carries the flag adds a holder
 // up to its grant's role
 #[test]
 fn may_grant_grant_up_to_the_grants_role() {
@@ -110,7 +110,7 @@ fn record_grant_through_an_account() {
     assert!(!evaluate(&cs(true)).valid[&(11, 0)]);
 }
 
-// spec/permissions.md §2 (Self-removal): node 2, admin of the account by its record grant,
+// spec/permissions.md §2.3 (Self-removal): node 2, admin of the account by its record grant,
 // removes the account's record grant on 12 along the path [account], which ends at the holder: a
 // self-removal, not a finalize
 #[test]
@@ -150,7 +150,7 @@ fn a_delta_along_an_account_rests_on_its_signers_grant_there() {
     assert!(o.valid[&(11, 0)]);
 }
 
-// spec/permissions.md §1 (Path: nothing but the stated path judges a part), spec/validity.md §2: node 1 holds
+// spec/permissions.md §1.4 (Path: nothing but the stated path judges a part), spec/validity.md §2: node 1 holds
 // write on T by its own grant and through K; a write stated along [K] falls with K's grant though
 // 1's own grant stands, and one stating no thing falls with 1's own grant though K's stands
 #[test]
