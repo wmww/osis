@@ -6,7 +6,7 @@ Winding down at Tess's request: running jobs finish and get their reviews; nothi
 
 ## In flight (each gets its reviewer when it lands)
 - `davit-reader-boxing-build`: reader boxing and the Stranded relay as modelled (23bbee6f0f; the two limits on reader boxes are rule shape, decided by Davit).
-- `davit-snapshot-3`: snapshot reads piece 3 (persistent index state on imbl; journals and undo log deleted; memory per commit measured). Delete remote branch `davit-snapshot-reads` once it lands.
+- `davit-snapshot-3-review`: review and gate of snapshot piece 3, first half (indexes on `osis_base::pmap`, journals deleted). Rest of piece 3 (flattening, growing values, persistent Timeline) not built. Delete remote `davit-snapshot-reads` once piece 3 is done.
 - Convergence piece 2 streams half: reviewed and landed (0d4ca06592, test 41004d6b3d: a row-only entry is told not held, so held elsewhere never counts it). New issues: class-change-keeps-old-class-position, first-sync-lost-mid-fetch.
 
 ## Next, in order
