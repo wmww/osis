@@ -1,5 +1,5 @@
 # Reads from the last committed state: design
-> Summary: Proposed design for issues/ui-thread-waits-on-node.md: the engine's index state in persistent maps, so each transaction's end publishes a committed view for the price of a pointer copy; reads run on it with their own store view, never on the node lock; derived values are valid at a view when every read they made still holds with a stamp no newer than the view. Probes, rejected options, build plan.
+> Summary: Proposed design for issues/ui-thread-waits-on-node.md: the engine's index state in persistent maps, so each transaction's end publishes a committed view for the price of a pointer copy; reads run on it with their own store view, never on the node lock; derived values are valid at a view when every read they made still holds with a stamp no newer than the view. Probes, rejected options, build plan; an adversarial review (verdict: three holes in the view rule, cutoff rows, the clock and stamp-keyed caches, to close before building).
 
 Status: a design, not built. The probes live on branch `davit-snapshot-reads` (not landed).
 
