@@ -139,13 +139,13 @@ KeyMap == [G \in SUBSET GAll |-> LET E == KeyedTo(G, Len(Grants)) IN
 KeyIn(G, a) == KeyMap[G][a]
 GNow(dn) == GAll \ {<<dp[2], dp[1]>> : dp \in {q \in dn : ActDep(q)}}
 
-\* spec/crypto.md §4 Holders, Carried: a rotation may be learned before
+\* spec/keys.md §12 Carried: a rotation may be learned before
 \* the keysets its boxes name (carried as separate blobs), and the next
 \* sealing of that thing takes the older keyset held, which a party removed
 \* from it may open; FALSE: they come along
 Late == FALSE
 \* pf: the keysets a rotation seals each holder at, read only by the
-\* rejected AsOf rule below (Stale reads boxes alone, spec/crypto.md \S 4 Holders' keysets)
+\* rejected AsOf rule below (Stale reads boxes alone, spec/keys.md \S 5 Holders' keysets)
 \* a writer through holders whose proofs are not judged (under the
 \* rejected Possession rule, a keyset the node holds no valid body of before
 \* the commit shows its holder there): Bogus {<<node, thing, how>>} (Eager
@@ -161,7 +161,7 @@ Bogus == {}
 \* not judge it) is a stale box of its epoch where x holds a valid keyset of h;
 \* FALSE: not judged, the leak of a Bogus rotation without Travel
 AsOf == FALSE
-\* lowerings travel with keys (spec/crypto.md \S 4, Carried lowerings; built):
+\* lowerings travel with keys (spec/keys.md \S 5, Carried lowerings; built):
 \* a keyset carries the removals of writers through holders (Via
 \* nodes) and of admins from its thing or a thing below it that its
 \* rotator held (kw), and a node holds a keyset only with what it carries;
@@ -181,16 +181,16 @@ Possession == FALSE
 Rogue == {}
 \* a node that holds a thing's keysets (certificates under a target's sync
 \* ID) and none of its boxes: BoxBlind {<<node, thing>>}; it judges that
-\* thing's epochs by order (spec/crypto.md \S 4 Stale reads boxes alone; a
+\* thing's epochs by order (spec/keys.md \S 5 Stale reads boxes alone; a
 \* grant or re-seal records nothing)
 BoxBlind == {}
-\* spec/crypto.md §4 Encrypting under: a box carrying an epoch's secret is
+\* spec/keys.md §11 Encrypting under: a box carrying an epoch's secret is
 \* encrypted under its recipient's key, not under that epoch, so a re-seal
 \* boxes a current holder at every current epoch whose secret the node holds,
 \* a blocked one included (at a keyset Seal allows: nobody new reads under the
 \* epoch); FALSE: carrying counts as encrypting under the carried epoch
 CarryFree == TRUE
-\* spec/crypto.md §4 Encrypting under, Blocked's departure clause: "own" (a
+\* spec/keys.md §11 Encrypting under, Blocked's departure clause: "own" (a
 \* departure of the node itself holds back none of its encrypting: the
 \* departed party is the node, which holds the epoch already), "secret" (every
 \* known departure counts), "role" (rejected: as "secret", but only for an
@@ -208,11 +208,11 @@ Follow == FALSE
 \* with h's current keysets (its keys.0 commits), so l's writers learn them
 \* (with Follow); FALSE: the report carries none
 Notice == TRUE
-\* spec/crypto.md \S 4 Encrypting under: a keyset whose secret the node lacks
+\* spec/keys.md \S 11 Encrypting under: a keyset whose secret the node lacks
 \* and whose bodies all precede a departure it knows is blocked (Before);
 \* FALSE: an epoch whose secret the node lacks is not judged (the limit)
 Order == TRUE
-\* spec/crypto.md \S 4 Holders, Destroyed: a destroyed thing holds no
+\* spec/keys.md \S 12 Holders, Destroyed: a destroyed thing holds no
 \* keys and nobody stands in its place: no node boxes it, and a box to it at a
 \* current epoch is a departure (a rotation follows, as at a removal); FALSE: a
 \* destroyed thing is boxed as any other (the negative control: its holders
@@ -667,7 +667,7 @@ ListedAt(x, e) == ep[e].hist \cup {p[2] : p \in {q \in ha : q[1] = e}}
 \* by box and by the rotation listing it)
 Carry(x, e) == {f \in Sec(x) \ Cur(x, ep[e].act) : ep[e].act = ep[f].act /\ Honest(f) /\ ep[f].n < ep[e].n}
 \* x holds an earlier secret no entry at current epoch e (held, not blocked)
-\* lists: a history add is due (spec/crypto.md §4, History box)
+\* lists: a history add is due (spec/keys.md §7, History box)
 AddDue(x, a, e) ==
   /\ a \notin dst
   /\ e \in Cur(x, a) \cap Sec(x) /\ Covers(x, e, a) /\ e \notin Blocked(x)
@@ -694,7 +694,7 @@ NotIn(x, a) == {dp \in Known(x) : dp[2] = a \/ dp[2] \notin KClos(a)}
 Chain(a, h) == {c \in KClos(a) : c = h \/ h \in KClos(c)}
 
 \* a departure below a holder reaches a's sealing only through that
-\* thing's keysets, at any depth (spec/crypto.md §4 Holders): x holds,
+\* thing's keysets, at any depth (spec/keys.md §12 Holders): x holds,
 \* for every holder h of a, a
 \* keyset of h the removed node does not open that lists every honest
 \* keyset of h it opens (M's knowing keyset reached x, through h's)
@@ -806,7 +806,7 @@ NoLeakMember == \A c \in wr : \A dp \in c.p2 : ~Opens(RD(dp[1], c.a), c)
 \* box it has not seen is the residual of notes/keys-holders.md, as today)
 NoLeakMemberAll == \A c \in wr : \A dp \in c.p3 : ~Opens(RD(dp[1], c.a), c)
 \* rule 4 with a hidden grant (a node lacking a cycle's earlier grant may
-\* seal into it: spec/crypto.md §4 Holders): a node removed from a or
+\* seal into it: spec/keys.md §12 Holders): a node removed from a or
 \* from a thing with no key path to a reads no content written knowing the
 \* removal once every node holds
 \* every grant (p4), and the writer also holds every keyset and re-seal (p5)

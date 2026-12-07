@@ -1,4 +1,4 @@
-//! Established epochs (spec/crypto.md §4 Established and current; spec/permissions.md §3 re-seal): the TLC traces of
+//! Established epochs (spec/keys.md §9 Established and current; spec/keys.md §14 re-seal): the TLC traces of
 //! core/test/tla/rotation/AMBIGUITIES.md (R9, `MC_reorder`), snapshot establishment, the `secrets.0`
 //! records a compaction snapshot carries.
 
@@ -94,7 +94,7 @@ impl World {
     }
 }
 
-// spec/crypto.md §4 Established and current (Established; History box): history boxes of established secrets only, notes/representation.md; interim (steps: a step waits on its rotations), spec/permissions.md §3–§4 (stranded; re-seal); TLC R9: a1
+// spec/keys.md §9 Established and current (Established; History box): history boxes of established secrets only, notes/representation.md; interim (steps: a step waits on its rotations), spec/permissions.md §4 (Stranded), spec/keys.md §14 Re-seal; TLC R9: a1
 // re-seals a2 at e1 before e1's commit reaches a2. a2 holds e1's secret but not the removal: it
 // boxes e1 nowhere (re-seal, grant, history box), so m1 opens nothing of e1 through a2's fork.
 #[test]
@@ -149,7 +149,7 @@ fn r9_reseal_before_rotation_commit() {
     assert!(uncovered(&a2v, Role::Read, &e1, &deps, &all).is_empty());
 }
 
-// spec/crypto.md §4 (names), spec/permissions.md §3 Rotation duties; TLC `MC_reorder`: a1 removes m1 (e1, commit
+// spec/keys.md §6 (names), spec/keys.md §13 Rotation duties; TLC `MC_reorder`: a1 removes m1 (e1, commit
 // R1) and rotates again (e2, naming R1), registering before logging; a1 re-seals stranded a2 at
 // e2, so a2 holds e1's secret by e2's history box. a2 gets e2's commit from a peer, not R1:
 // neither is established (e2's names unmet), a complete pass reports no re-seal of m1 and none
@@ -211,8 +211,8 @@ fn reorder_holding_e2_without_e1() {
     assert!(unvouched(&s3, &a2v).unwrap().is_empty());
 }
 
-// spec/crypto.md §4 (Established; Names): by a compaction snapshot; names: the departing commit, spec/permissions.md
-// §3 Re-seal: a node holding only a compaction snapshot keying e1, made by m1's removal R1, does not use
+// spec/keys.md §9 (Established; Names): by a compaction snapshot; names: the departing commit, spec/keys.md
+// §14 Re-seal: a node holding only a compaction snapshot keying e1, made by m1's removal R1, does not use
 // e1 while it does not hold R1. Once it does, e1 is established and a raced grantee is re-sealed
 // at it like at any other.
 #[test]
@@ -259,7 +259,7 @@ fn planted(w: &mut World, n: u64) -> (Epoch, Secrets) {
     (e, s)
 }
 
-// spec/crypto.md §4 (Rotation; Reading-only secrets): a rotation's n is 1 + the greatest n it supersedes; a pending commit's
+// spec/keys.md §1 (Rotation), §9 (Reading-only secrets): a rotation's n is 1 + the greatest n it supersedes; a pending commit's
 // secrets are kept for reading only: epochs seen only in an unchecked commit (an unopenable box,
 // a reading-only candidate) or named by an applied box without establishing are never a base for
 // n, even at the top of the int range; an unchecked source leaves nothing behind once dropped.
@@ -291,7 +291,7 @@ fn planted_epochs_never_base_a_rotation() {
     assert!(v.read.get(&other).is_some(), "an entry the pending commit did not give stays");
 }
 
-// spec/crypto.md §4 (Established): headroom, e's n at most 2^62: an applied rotation commit or a snapshot naming an epoch above
+// spec/keys.md §9 (Established): headroom, e's n at most 2^62: an applied rotation commit or a snapshot naming an epoch above
 // `MAX_FREE_N` establishes it only next to an established epoch at n-1 or above, so a writer
 // jumping to the top of the int range blocks no later rotation; a jump within the headroom
 // establishes and later rotations count up from it.
@@ -320,7 +320,7 @@ fn jumped_epochs_keep_rotation_possible() {
     assert!(v.read.is_established(&next) && !v.read.is_established(&skip));
 }
 
-// spec/crypto.md §3, §4 (Established): headroom, e's n at most 2^62: a writer of the mint admin jumped its epochs past `MAX_FREE_N`;
+// spec/crypto.md §3, spec/keys.md §9 (Established): headroom, e's n at most 2^62: a writer of the mint admin jumped its epochs past `MAX_FREE_N`;
 // a thing switching to random epochs still starts its chain at `MAX_FREE_N` at most (derived
 // epochs are capped below it), so a holder holding no secret of the mint admin establishes the switch from the
 // rotation commit alone and the headroom rule needs nothing it cannot check.
@@ -353,7 +353,7 @@ fn a_switch_to_random_from_a_jumped_mint_admin_establishes_at_holders() {
     }
 }
 
-// spec/crypto.md §4 (Reading-only secrets): a secret learned only from a pending commit is kept for reading: a pending
+// spec/keys.md §9 (Reading-only secrets): a secret learned only from a pending commit is kept for reading: a pending
 // commit's history box at an epoch the node holds checked (forgeable by any ex-holder of it)
 // lists epochs that stay reading-only (bounded), supersede nothing, and leave with the commit.
 #[test]
@@ -375,7 +375,7 @@ fn pending_history_box_plants_nothing() {
     assert!(v.read.get(&top).is_none());
 }
 
-// spec/crypto.md §4 (Established): established by an applied valid rotation commit: a holder writing e0's
+// spec/keys.md §9 (Established): established by an applied valid rotation commit: a holder writing e0's
 // keyset again in a later valid commit (with a history box of its own) that is then found invalid
 // leaves e0 established by its genuine rotation commit.
 #[test]

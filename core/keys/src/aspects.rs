@@ -1,5 +1,5 @@
 //! `keys.0` and `secrets.0` contents and the writes rotations, grants and re-seals make to them
-//! (spec/crypto.md §3, §4 Epochs and keysets; types: osis-schema `core_types`).
+//! (spec/crypto.md §3, spec/keys.md §1 Epochs and keysets; types: osis-schema `core_types`).
 
 use crate::epoch::{ThingEpochs, Listed, SUITE};
 use crate::names::Names;
@@ -27,7 +27,7 @@ pub fn history_key(role: Role, epoch: &Epoch) -> HistoryKey {
 
 /// The keyset of an epoch: where `kem`, its KEM public key `kdf("kem", secret)` (spec/crypto.md
 /// §3; the rotator decides by Published KEM keys), listing `supersedes` and the digest of the
-/// rotation's `names` (§4 Epochs and keysets), with no left-out keysets or carried lowerings yet (`produce::rotate`
+/// rotation's `names` (spec/keys.md §1 Epochs and keysets), with no left-out keysets or carried lowerings yet (`produce::rotate`
 /// adds them). Of role `r`, a write epoch's write key as `key`
 /// (spec/crypto.md §3).
 pub fn keyset(r: Role, epoch: &Epoch, secret: &RoleSecret, supersedes: &BTreeSet<Epoch>, names: &Names, kem: bool) -> Keyset {
@@ -46,7 +46,7 @@ pub fn keyset(r: Role, epoch: &Epoch, secret: &RoleSecret, supersedes: &BTreeSet
     }
 }
 
-/// The frozen keyset of derived epoch `epoch` of role `r` (spec/crypto.md §4 Derived epochs,
+/// The frozen keyset of derived epoch `epoch` of role `r` (spec/keys.md §3 Derived epochs,
 /// Freezing; spec/wire.md §7): `base` its epoch of the mint admin; no KEM key, write key or
 /// list, the digest of no names.
 pub fn frozen_keyset(epoch: &Epoch, base: &Epoch) -> Keyset {
@@ -64,7 +64,7 @@ pub fn frozen_keyset(epoch: &Epoch, base: &Epoch) -> Keyset {
     }
 }
 
-/// What the rotation writing keyset `ks` lists (spec/crypto.md §4 Lists), and its epoch of the
+/// What the rotation writing keyset `ks` lists (spec/keys.md §1 Lists), and its epoch of the
 /// mint admin where it is frozen. A frozen keyset carrying a list, a KEM key or a write key is
 /// bad input (spec/wire.md §7).
 fn listed_of(ks: &Keyset) -> Result<Listed, Error> {
@@ -75,7 +75,7 @@ fn listed_of(ks: &Keyset) -> Result<Listed, Error> {
     Ok(Listed { epochs: ks.supersedes.iter().map(from_schema).collect::<Result<_, _>>()?, frozen })
 }
 
-/// A write to `secrets.0`: boxes put, boxes removed, history boxes put (spec/crypto.md §4 Boxes).
+/// A write to `secrets.0`: boxes put, boxes removed, history boxes put (spec/keys.md §4 Boxes).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SecretsWrite {
     pub boxes: BTreeMap<BoxKey, SecretBox>,
@@ -124,7 +124,7 @@ impl SecretsWrite {
         Ok(())
     }
 
-    /// The rotations this write makes as part of a rotation commit (spec/crypto.md §4 Epochs and keysets): each
+    /// The rotations this write makes as part of a rotation commit (spec/keys.md §1 Epochs and keysets): each
     /// keyset the commit's `keys.0` write `keys` sets whose epoch this write puts a history box
     /// at, with what that keyset lists as superseded. A grant or re-seal re-writes history boxes
     /// but writes no keyset, so it makes none. Superseded epochs not below e are kept here;
@@ -140,7 +140,7 @@ impl SecretsWrite {
     }
 
     /// The held commit `commit` carrying this write (and `keys.0` write `keys`) is applied and
-    /// valid: records its epochs and its rotations (spec/crypto.md §4 Established and current). An invalid commit's
+    /// valid: records its epochs and its rotations (spec/keys.md §9 Established and current). An invalid commit's
     /// epochs count for nothing, so it is never recorded. Establishes nothing (the caller's
     /// view does, `ThingEpochs::establish`). Returns whether a rotation recorded is new.
     pub fn rotated(&self, epochs: &mut ThingEpochs, commit: CommitId, keys: &KeysWrite) -> Result<bool, Error> {
@@ -159,7 +159,7 @@ fn keyed(s: &Secrets) -> Result<Vec<(Role, Epoch)>, Error> {
 }
 
 /// Records every epoch the applied `secrets.0` state names (box and history keys). Establishes
-/// nothing (spec/crypto.md §4 Established and current: a box or history box names an epoch without establishing it).
+/// nothing (spec/keys.md §9 Established and current: a box or history box names an epoch without establishing it).
 pub fn observe_secrets(s: &Secrets, epochs: &mut ThingEpochs) -> Result<(), Error> {
     for (r, e) in keyed(s)? {
         epochs.role_mut(r).observe(e);
@@ -168,7 +168,7 @@ pub fn observe_secrets(s: &Secrets, epochs: &mut ThingEpochs) -> Result<(), Erro
 }
 
 /// Held valid compaction snapshot `commit` of `secrets.0` (`s`, its pages joined) keys these
-/// epochs (spec/crypto.md §4 Established and current: a base of establishment). Returns whether anything changed: what
+/// epochs (spec/keys.md §9 Established and current: a base of establishment). Returns whether anything changed: what
 /// the caller persists.
 pub fn snapshot_keyed(s: &Secrets, commit: CommitId, epochs: &mut ThingEpochs) -> Result<bool, Error> {
     let mut changed = false;
@@ -178,7 +178,7 @@ pub fn snapshot_keyed(s: &Secrets, commit: CommitId, epochs: &mut ThingEpochs) -
     Ok(changed)
 }
 
-/// The entries of the `secrets.0` state `s` a compaction snapshot leaves out (spec/crypto.md §4 Established and current):
+/// The entries of the `secrets.0` state `s` a compaction snapshot leaves out (spec/keys.md §9 Established and current):
 /// those at an epoch not established here, names aside. A snapshot keying an epoch bases it at
 /// every receiver, so it vouches only for what this node verified: a reader's history add or a
 /// writer's box at an epoch no valid rotation made is left out, and the commit writing it stays
@@ -218,7 +218,7 @@ pub fn unvouched(s: &Secrets, epochs: &ThingEpochs) -> Result<Unvouched, Error> 
 
 /// A write to `keys.0` by a rotation: the rotated roles' keysets (spec/crypto.md §3), and the
 /// records of its boxes to holders, keyed as each box, naming the holder's keysets it
-/// names (`sealed`, spec/crypto.md §4 Box records: what makes a keyset foreign).
+/// names (`sealed`, spec/validity.md §5.5 Box records: what makes a keyset foreign).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct KeysWrite {
     pub keysets: BTreeMap<Role, Keyset>,
@@ -226,7 +226,7 @@ pub struct KeysWrite {
     /// Step entries put (spec/sync-store.md §3 Step key): per sync epoch and step key, its claim
     /// epoch.
     pub steps: BTreeMap<(Epoch, [u8; 32]), Epoch>,
-    /// A grant's left-out records (spec/crypto.md §4 Left out): per box it leaves out, keyed as
+    /// A grant's left-out records (spec/keys.md §12 Left out): per box it leaves out, keyed as
     /// that box would be, the holder's keysets it is left out at, each with its causes.
     pub out: BTreeMap<BoxKey, BTreeMap<Epoch, BTreeSet<CommitId>>>,
 }

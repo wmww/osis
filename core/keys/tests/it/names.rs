@@ -1,4 +1,4 @@
-//! Establishment by names (spec/crypto.md §4 Established and current): random rotation histories of one role (forks,
+//! Establishment by names (spec/keys.md §9 Established and current): random rotation histories of one role (forks,
 //! departures in plain commits and in the rotation commits themselves, keyset lists, rotators
 //! each holding a random part of what came before, writers' forged history entries, invalid
 //! rotation commits, snapshots), observed by a node holding a random part of it
@@ -124,7 +124,7 @@ fn fixed() -> Epoch {
     ep(0, 0)
 }
 
-/// spec/crypto.md §4 Established and current read directly over the final held set.
+/// spec/keys.md §9 Established and current read directly over the final held set.
 fn reference(h: &History) -> (BTreeSet<Epoch>, Vec<Epoch>) {
     // a history entry is live while its commit is held valid (an invalid one's deltas are
     // stripped, and what it named or listed goes with them), or a snapshot keys it
@@ -247,7 +247,7 @@ fn established(r: &RoleEpochs) -> BTreeSet<Epoch> {
 }
 
 proptest! {
-    // spec/crypto.md §4 Established and current: establishment is a function of the held set (rotation commits and their
+    // spec/keys.md §9 Established and current: establishment is a function of the held set (rotation commits and their
     // verdicts, snapshots, secrets, the names met), whatever order it arrived in.
     #[test]
     fn names_establish_by_the_held_set(h in history(), order in Just(()).prop_perturb(|_, mut rng| {
@@ -286,7 +286,7 @@ proptest! {
     }
 }
 
-// spec/crypto.md §4 (names): a writer's forged history entry with fewer names establishes the
+// spec/keys.md §6 (names): a writer's forged history entry with fewer names establishes the
 // epoch where the genuine one does not: accepted, the writer held the epoch and could leak it.
 #[test]
 fn forged_entry_by_a_holder_is_accepted() {

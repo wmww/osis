@@ -738,7 +738,7 @@ fn a_wall_clock_set_back_at_each_restart_still_ends_a_pass() {
     assert!(t.g.begun.is_empty(), "its row goes with it");
 }
 
-// spec/sync-status.md §1 (complete pass, spec/permissions.md §3 Complete pass): a pass under way
+// spec/sync-status.md §1 (complete pass, spec/keys.md §14 Complete pass): a pass under way
 // that began before the moment the engine wants one after ends nothing for it: another begins
 // when it ends.
 #[test]
@@ -893,7 +893,7 @@ fn removal_under(ids: &[Unit], c: CommitId) -> T {
     t
 }
 
-// spec/permissions.md §3 (Own self-removal): a self-removal waits only while a peer shares it; with no
+// spec/keys.md §15 (Own self-removal): a self-removal waits only while a peer shares it; with no
 // peer sharing S, the engine is told at once, whatever is held elsewhere.
 #[test]
 fn self_removal_no_peer_shares_done_at_once() {
@@ -903,7 +903,7 @@ fn self_removal_no_peer_shares_done_at_once() {
     assert_eq!(t.g.told_held, vec![cid(1)]);
 }
 
-// spec/permissions.md §3 (Own self-removal): a self-removal with a body under
+// spec/keys.md §15 (Own self-removal): a self-removal with a body under
 // no read unit here is done at once: nothing here could hand it to a peer.
 #[test]
 fn self_removal_under_no_unit_done_at_once() {
@@ -914,7 +914,7 @@ fn self_removal_under_no_unit_done_at_once() {
     assert_eq!(t.g.told_held, vec![cid(1)]);
 }
 
-// spec/permissions.md §3 (Own self-removal): a kept record of another
+// spec/keys.md §15 (Own self-removal): a kept record of another
 // account holding S keeps the self-removal waiting until that peer takes it, or the record goes.
 #[test]
 fn self_removal_waits_while_a_peer_shares() {
@@ -938,7 +938,7 @@ fn self_removal_waits_while_a_peer_shares() {
     assert_eq!(t.g.told_held, vec![cid(1)]);
 }
 
-// spec/permissions.md §3 (Own self-removal), spec/sync-set.md §3 (To be waited for): a peer leaving by
+// spec/keys.md §15 (Own self-removal), spec/sync-set.md §3 (To be waited for): a peer leaving by
 // the self-removal (the account's other node) that shares S keeps it waiting until its own stream
 // shows it holding it, held elsewhere by a staying reader or not: no staying holder shares S with
 // it once it holds the removal.
@@ -978,7 +978,7 @@ fn a_self_removal_held_in_another_entry_is_held_elsewhere() {
     assert!(t.g.elsewhere.is_empty(), "no entry here to record it on");
 }
 
-// spec/permissions.md §3 (Own self-removal): done once, under each, it is
+// spec/keys.md §15 (Own self-removal): done once, under each, it is
 // held elsewhere or no peer shares that unit; one shared and not held keeps it waiting.
 #[test]
 fn self_removal_judged_per_unit() {
@@ -995,7 +995,7 @@ fn self_removal_judged_per_unit() {
     assert_eq!(t.g.told_held, vec![cid(1)], "u shared by nobody");
 }
 
-// spec/permissions.md §3 (Own self-removal): a self-removal is judged when what it reads moves, never
+// spec/keys.md §15 (Own self-removal): a self-removal is judged when what it reads moves, never
 // on an idle settle.
 #[test]
 fn self_removal_judged_only_on_change() {

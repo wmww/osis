@@ -1,6 +1,6 @@
 ------------------------------- MODULE KemKeys -------------------------------
 (* KEM keys published only where something may seal to them            *)
-(* (spec/crypto.md §3 Published KEM keys), Seal's candidates (§4 Holders, *)
+(* (spec/keys.md §1 Published KEM keys), Seal's candidates (§12 Holders, *)
 (* Seal) and the granter's check (spec/permissions.md §2.5 Granting to a  *)
 (* thing). Holder: M of thing A, read role, M's keysets a line (no forks). m, an admin *)
 (* of M, rotates M; it learns M's grant on A only from a stub of A it holds *)
@@ -30,7 +30,7 @@
 (* x's removal is never sealed to a keyset x holds); NoLeakAll (no content  *)
 (* x opens after its removal at all; fails where g seals to a stale        *)
 (* keyset, made without knowing the removal, until M's knowing keyset      *)
-(* reaches g: spec/crypto.md §4 Holders). Property Live: once        *)
+(* reaches g: spec/keys.md §12 Holders). Property Live: once        *)
 (* granted, M is boxed at its newest keyset for good.                       *)
 EXTENDS Naturals, Sequences
 

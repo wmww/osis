@@ -1,4 +1,4 @@
-//! Key derivations (spec/crypto.md §3) and keyed content hashes (§6).
+//! Key derivations (spec/crypto.md §3) and keyed content hashes (§5).
 
 use crate::kdf::{self, DEDUP, kdf};
 use crate::{KemSecret, Secret32, SigningSecret};
@@ -18,7 +18,7 @@ pub fn link_key_role_secret(seed: &Secret32, role: Role) -> Secret32 {
 }
 
 /// A derived epoch's role secret `kdf("thing <role>", mint admin's secret, tid)`
-/// (spec/crypto.md §4 Derived epochs).
+/// (spec/keys.md §3 Derived epochs).
 pub fn thing_role_secret(base_secret: &Secret32, role: Role, tid: &Tid) -> Secret32 {
     kdf(kdf::thing_purpose(role), base_secret.expose(), tid.as_bytes())
 }
@@ -88,13 +88,13 @@ pub fn dedup_secret(creation_nonce: &[u8; 32]) -> Secret32 {
     Secret32::from_bytes(blake3::derive_key(DEDUP, creation_nonce))
 }
 
-/// Delta hash `kdf("delta", dedup secret, delta bytes)` (spec/crypto.md §6).
+/// Delta hash `kdf("delta", dedup secret, delta bytes)` (spec/crypto.md §5).
 pub fn delta_hash(dedup: &Secret32, delta: &[u8]) -> [u8; 32] {
     *kdf(kdf::DELTA, dedup.expose(), delta).expose()
 }
 
 /// Prefix salt of a piece (chunk, tree node, page, link page): the first 16 bytes of
-/// `kdf("piece salt", d, blob key)`, `d` the key keying its content hashes (spec/crypto.md §6).
+/// `kdf("piece salt", d, blob key)`, `d` the key keying its content hashes (spec/crypto.md §5).
 pub fn piece_salt(dedup: &Secret32, blob_key: &[u8; 32]) -> [u8; 16] {
     let mut s = [0; 16];
     s.copy_from_slice(&kdf(kdf::PIECE_SALT, dedup.expose(), blob_key).expose()[..16]);

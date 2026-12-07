@@ -1,4 +1,4 @@
-//! Blob encryption with Padmé padding and wraps (spec/crypto.md §5, spec/wire.md §5). The clear prefix layout is osis-blob's: this module takes its bytes.
+//! Blob encryption with Padmé padding and wraps (spec/crypto.md §4, spec/wire.md §5). The clear prefix layout is osis-blob's: this module takes its bytes.
 
 use crate::aead::{self, TAG_LEN, ZERO_NONCE};
 use crate::kdf::{self, kdf};
@@ -112,7 +112,7 @@ pub fn decrypt_blob(blob: &[u8], prefix_len: usize, key: &Secret32) -> Result<Ve
 pub const WRAP_LEN: usize = 1 + 32 + 8 + TAG_LEN;
 
 /// Wrap of a blob key under a unit read secret: nonce = blob ID[..24], empty AD (spec/wire.md §5).
-/// `order` is the fetch order (spec/crypto.md §5).
+/// `order` is the fetch order (spec/crypto.md §4).
 pub fn wrap(read_secret: &Secret32, blob: &BlobId, blob_key: &Secret32, order: u64) -> Result<[u8; WRAP_LEN], Error> {
     let pt = Zeroizing::new([&[SUITE_1][..], blob_key.expose(), &order.to_le_bytes()].concat());
     aead::seal(wrap_key(read_secret).expose(), &wrap_nonce(blob), b"", &pt[..])?.try_into().map_err(|_| Error::Malformed("wrap length"))
@@ -201,7 +201,7 @@ impl Trial {
 pub const SECTION_NONCE_LEN: usize = 16;
 
 /// A section's key: `kdf("section", secret, commit ID || nonce)`, `secret` the thing's read or
-/// roles secret, or a copy's blob key (spec/crypto.md §5 Section).
+/// roles secret, or a copy's blob key (spec/crypto.md §4 Section).
 pub fn section_key(secret: &Secret32, commit: &CommitId, nonce: &[u8; SECTION_NONCE_LEN]) -> Secret32 {
     let mut ctx = [0u8; 32 + SECTION_NONCE_LEN];
     ctx[..32].copy_from_slice(&commit.0);
@@ -289,7 +289,7 @@ mod tests {
             prop_assert!(padme(l + 1) >= p);
         }
 
-        // spec/crypto.md §5: no panic on malformed blobs.
+        // spec/crypto.md §4: no panic on malformed blobs.
         #[test]
         fn decrypt_never_panics(blob in proptest::collection::vec(any::<u8>(), 0..200), prefix_len in 0usize..250) {
             prop_assert!(decrypt_blob(&blob, prefix_len, &Secret32::from_bytes([1; 32])).is_err());
@@ -298,7 +298,7 @@ mod tests {
         }
     }
 
-    // spec/crypto.md §5: blob = prefix || ciphertext under a fresh key, AD the prefix; blob ID is
+    // spec/crypto.md §4: blob = prefix || ciphertext under a fresh key, AD the prefix; blob ID is
     // BLAKE3 of the whole; the prefix and every ciphertext byte are authenticated.
     #[test]
     fn blob_round_trip() {
@@ -322,7 +322,7 @@ mod tests {
         assert_eq!(encrypt_blob(&prefix, &big, &mut rng).err(), Some(Error::TooLarge));
     }
 
-    // spec/crypto.md §5: wraps are deterministic, 57 bytes, bound to the blob ID and secret.
+    // spec/crypto.md §4: wraps are deterministic, 57 bytes, bound to the blob ID and secret.
     #[test]
     fn wraps() {
         let (s, k, id) = (Secret32::from_bytes([1; 32]), Secret32::from_bytes([2; 32]), BlobId([3; 32]));

@@ -1,4 +1,4 @@
-//! Stranded reports at the receiver (spec/permissions.md §4 Stranded, §3 Re-seal): the holder
+//! Stranded reports at the receiver (spec/permissions.md §4 Stranded, spec/keys.md §14 Re-seal): the holder
 //! keys a report brings are taken along the holder's authority chain alone, and the re-seal it
 //! asks for writes only what differs.
 
@@ -31,7 +31,7 @@ fn ids_of(keys: &osis_blob::Certificates) -> Vec<CommitId> {
     keys.commits.iter().map(|v| osis_commit::CommitBlob::decode(&osis_base::encode(v)).unwrap().id()).collect()
 }
 
-// spec/permissions.md §4 (stranded), spec/crypto.md §4 (Reported): the receiver takes the holder
+// spec/permissions.md §4 (stranded), spec/keys.md §12 (Reported): the receiver takes the holder
 // keys as evidence; a node gone from the holder learns its keyset only so. T rotates
 // unseen by peer 0; the holder keys of T from peer 2 bring T's new keyset to peer 0.
 #[test]
@@ -81,7 +81,7 @@ fn holder_keys_take_nothing_off_the_chain() {
     assert!(!lp.peers[0].engine.knows(&x), "X's record not kept");
 }
 
-// spec/permissions.md §3 (Re-seal), §4 (stranded): a re-seal a Stranded message asks for writes
+// spec/keys.md §14 (Re-seal), spec/permissions.md §4 (stranded): a re-seal a Stranded message asks for writes
 // the holder's boxes at every current epoch held, unless each is as Seal gives it: the asked re-seal writes only where a box is missing or
 // differs from the one Seal gives now, so asking again changes nothing once met.
 #[test]
@@ -124,7 +124,7 @@ fn report_and_pass(lp: &mut LocalPeer, g: Tid, m: Tid) {
     lp.peers[0].engine.reseal_run(&g).unwrap();
 }
 
-// spec/permissions.md §3 (Re-seal: none to a holder whose grant it may finalize), §4 (stranded):
+// spec/keys.md §14 (Re-seal: none to a holder whose grant it may finalize), spec/permissions.md §4 (stranded):
 // an ask of a holder whose grant ended goes with the finalize the pass end writes, unmet.
 #[test]
 fn an_ended_holders_ask_goes_with_its_finalize() {
@@ -162,7 +162,7 @@ fn until_granted() -> (LocalPeer, Tid, Vec<Tid>) {
     (lp, g, tids)
 }
 
-// spec/crypto.md §4 (Encrypting under: a grant past its `until` that this node may finalize is
+// spec/keys.md §11 (Encrypting under: a grant past its `until` that this node may finalize is
 // finalized before its next commit encrypting under the thing): whether a body can be wrapped for
 // S reads the clock with a wake at the grant's `until`, so a reader following it is due then with
 // nothing else moving, and judges it unwrappable until the finalize is written.

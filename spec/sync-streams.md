@@ -53,7 +53,7 @@ A node pulls every member of its shared set from its peer by one stream, whoever
 
 ## 5. First sync
 - **First sync** of a unit at a peer, from no stream position:
-  - The node lists it (its stream there from the start, `inline_limit` 0, to its end, §4) and then fetches every listed entry it lacks, in the order of the wraps (spec/crypto.md §5):
+  - The node lists it (its stream there from the start, `inline_limit` 0, to its end, §4) and then fetches every listed entry it lacks, in the order of the wraps (spec/crypto.md §4):
     1. order 0;
     2. then what does not open that the peer holds deposited (no stamp, spec/sync-deposits.md §1);
     3. then the highest order first;

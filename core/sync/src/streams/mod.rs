@@ -458,7 +458,7 @@ impl Streams {
     }
 
     /// Wants a Pull from the stream's cursor on `conn` though nothing else is due, sent once any
-    /// under way ends (a complete pass, spec/sync-status.md §1; spec/permissions.md §3 Re-seal).
+    /// under way ends (a complete pass, spec/sync-status.md §1; spec/keys.md §14 Re-seal).
     pub fn again(&mut self, ctx: &mut Ctx, conn: ConnId) {
         let Some(p) = self.pull.get_mut(&conn) else { return };
         p.again = true;

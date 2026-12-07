@@ -8,7 +8,7 @@ A link is what reads its blob. A piece goes once no held body or live state of i
 
 ## The link
 - `LINK := [content hash, blob ID, suite || key, salt]` (spec/data-model.md §5, §6) everywhere a LINK stands: value roots, tree-node children, page links, link pages, header lists, a linked frontier.
-- A piece's prefix salt is its **piece salt**, `kdf("piece salt", d, blob key)` (spec/crypto.md §6), d its thing's dedup secret: fixed by its framer and covered by its blob ID, so a holder of the blob and the link tells whether the blob is a piece of the thing being walked, whatever the link claims. The link's salt field is now derivable (issues/link-salt-from-key.md).
+- A piece's prefix salt is its **piece salt**, `kdf("piece salt", d, blob key)` (spec/crypto.md §5), d its thing's dedup secret: fixed by its framer and covered by its blob ID, so a holder of the blob and the link tells whether the blob is a piece of the thing being walked, whatever the link claims. The link's salt field is now derivable (issues/link-salt-from-key.md).
 
 ## Reuse
 - A reused piece keeps its blob and prefix: the new parent copies the old link verbatim. When to re-encrypt: spec/sync-store.md §1 (class, expiry), judged on the held prefix. A piece not held is written afresh.

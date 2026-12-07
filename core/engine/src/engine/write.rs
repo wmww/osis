@@ -122,7 +122,7 @@ impl Mutation {
         self
     }
 
-    /// Records a new thing minted as an actor (spec/crypto.md §3 Actors): its record in the
+    /// Records a new thing minted as an actor (spec/keys.md §1 Actors): its record in the
     /// rotation making it one, a commit ahead of this one in the same transaction.
     pub fn create_actor(&mut self, record: CreationRecord) -> Tid {
         let t = record.tid();
@@ -243,7 +243,7 @@ impl Mutation {
     }
 }
 
-/// The role a write of `ak` needs (spec/permissions.md §1.1, §3 Boxes, spec/validity.md §2): admin for grants,
+/// The role a write of `ak` needs (spec/permissions.md §1.1, spec/keys.md §4 Boxes, spec/validity.md §2): admin for grants,
 /// `actor.0` and admin-only (`^`) aspects; write for rotations
 /// (`secrets.0`, `keys.0`) and other content.
 pub(crate) fn required_role(ak: &str) -> Role {
@@ -580,7 +580,7 @@ fn role_path(core: &Core, plan: &CommitPlan, writes: &[AspectWrite], grants: &[(
 
 /// The path from `node` into a thing through its mint admin `m` giving `need`, `m` listed last
 /// (its record grant the last hop): what a grant freezing a role of the thing states, its signer
-/// holding that role through `m` (spec/crypto.md §4 Derived epochs, Freezing), as a grant the
+/// holding that role through `m` (spec/keys.md §3 Derived epochs, Freezing), as a grant the
 /// signer gives itself does.
 fn through(core: &Core, node: Tid, records: Records<'_>, m: Tid, need: Need, ts: Ts) -> Option<(Vec<Tid>, osis_base::format::PathMarks)> {
     let (mut listed, marks, _) = path_with(core, node, records, &m, need, ts)?;
@@ -641,8 +641,8 @@ fn clear_tells_nothing(core: &Core, plan: &CommitPlan, q: &osis_commit::Path, ea
     each.iter().filter(|(t, _)| *t != end).all(|(t, (_, by_record))| each.keys().filter(|w| *w != t).all(|w| on_chain(t, w, true) || (*by_record && on_chain(w, t, false))))
 }
 
-/// Whether `t`'s current read epochs here are all derived from its mint admin's (spec/crypto.md
-/// §4 Derived epochs): its mint admin's readers read it. A thing minted with a key, or one with a
+/// Whether `t`'s current read epochs here are all derived from its mint admin's (spec/keys.md
+/// §3 Derived epochs): its mint admin's readers read it. A thing minted with a key, or one with a
 /// random current read epoch, reads by its own.
 fn reads_derived(core: &Core, t: &Tid) -> bool {
     if core.mint_admin(t).is_none() {
@@ -652,9 +652,9 @@ fn reads_derived(core: &Core, t: &Tid) -> bool {
 }
 
 /// The read roles secret the path key of thing `t` (written by commit `plan`) is derived from
-/// (spec/crypto.md §5 Path entry): of `t`'s own epochs, at the newest current epoch held, which its sections go under; else the
-/// newest whose roles secret is held (a holder left unboxed at the current epoch, spec/crypto.md
-/// §4 Low floor, writes on); else a fresh random one, so the write is never refused for its path
+/// (spec/crypto.md §4 Path entry): of `t`'s own epochs, at the newest current epoch held, which its sections go under; else the
+/// newest whose roles secret is held (a holder left unboxed at the current epoch, spec/keys.md
+/// §13 Low floor, writes on); else a fresh random one, so the write is never refused for its path
 /// (notes/path-form.md): only the encryptions of `t`'s parts, which carry the key, open the entry.
 fn path_secret(core: &Core, plan: &CommitPlan, t: &Tid, rng: &mut dyn osis_crypto::CryptoRngCore) -> osis_crypto::Secret32 {
     held_path_secret(core, plan, t).unwrap_or_else(|| osis_crypto::Secret32::random(rng))
@@ -662,7 +662,7 @@ fn path_secret(core: &Core, plan: &CommitPlan, t: &Tid, rng: &mut dyn osis_crypt
 
 fn held_path_secret(core: &Core, plan: &CommitPlan, t: &Tid) -> Option<osis_crypto::Secret32> {
     // its own epochs; a thing this commit mints, nothing rotated: derived from the first
-    // thing up its chain whose epochs are held (spec/crypto.md §4 Derived epochs)
+    // thing up its chain whose epochs are held (spec/keys.md §3 Derived epochs)
     let mut below = Vec::new();
     let mut e = None;
     for cur in record_chain(*t, |y| plan.creates.get(y).or_else(|| core.created(y)).map(CreationRecord::record_link)).filter_map(|s| s.thing()) {
@@ -765,7 +765,7 @@ pub(crate) struct CommitPlan {
     pub signer: Tid,
     /// The key it is signed by where that is not `signer`'s record's (the header names it).
     pub key: Option<osis_base::SignKey>,
-    /// The header's blind (spec/crypto.md §4 Names, §5 Path entry).
+    /// The header's blind (spec/keys.md §6 Names, spec/crypto.md §4 Path entry).
     pub blind: [u8; 16],
     /// The commit's expiry (spec/history.md §9): every delta's.
     pub expires: Option<u64>,
@@ -936,7 +936,7 @@ pub(crate) fn build_and_apply(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Res
     }
     let received = tx.now();
     crate::apply::apply_local(tx, &built.commit, built.signed, received)?;
-    // the epoch each content part was made under, where it has a floor (spec/crypto.md §5
+    // the epoch each content part was made under, where it has a floor (spec/keys.md §17
     // Passing on)
     crate::per_unit::opened::note_own(tx, &built.commit)?;
     Ok(id)
@@ -1051,7 +1051,7 @@ impl Engine {
         self.new_expiring_thing(m, admin, None)
     }
 
-    /// Tests: `new_thing` minted an actor (spec/crypto.md §3 Actors), so things may be minted
+    /// Tests: `new_thing` minted an actor (spec/keys.md §1 Actors), so things may be minted
     /// with it as admin: its minting goes in a commit of its own ahead of `m`'s (`Engine::commit`).
     #[doc(hidden)]
     pub fn new_actor_in(&mut self, m: &mut Mutation, admin: Tid) -> Tid {
@@ -1114,7 +1114,7 @@ impl Engine {
     }
 
     /// Commits `m` as one commit, each thing it mints as an actor in a rotation commit of its own
-    /// ahead of it (spec/permissions.md §3 Epochs and keysets); `None` when it changes nothing. `Clash` when its
+    /// ahead of it (spec/keys.md §1 Epochs and keysets); `None` when it changes nothing. `Clash` when its
     /// deltas cannot share one (spec/history.md §3, spec/history.md §9).
     pub fn commit(&mut self, m: Mutation) -> Result<Option<CommitId>> {
         self.run(|tx| commit_in(tx, m))
@@ -1242,7 +1242,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
                 am.expires = am.expires.or_else(|| tx.core.ix.commits.get(&o).and_then(|m| m.header.expires));
                 // the original's floor (the floor of the epoch it was opened or written under): a
                 // node granted without history after it lists the edit nowhere, as it holds no
-                // version of the original (spec/history.md §7 Signals, spec/crypto.md §4 Passing on)
+                // version of the original (spec/history.md §7 Signals, spec/keys.md §17 Passing on)
                 am.original_floor = match tx.core.ix.commits.get(&o).and_then(|m| m.aspect(&tid, &ak)) {
                     Some(oai) => crate::per_unit::opened::part_floor(tx, &o, oai, &tid)?.unwrap_or(0),
                     None => 0,

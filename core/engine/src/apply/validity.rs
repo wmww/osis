@@ -436,7 +436,7 @@ pub(crate) fn check_holders_parts(h: &Header, id: &CommitId, parts: &[(usize, De
 /// not at all (spec/permissions.md §2.1): one whose removal resets an entry of unknown creation
 /// names a write this node lacks, so it applies none of them and stays in `unresolved` until keys
 /// arrive. Invariant: an applied commit is the whole departure its author applied, which a name of
-/// it stands for (spec/crypto.md §4 Met): a finalize held without the write it ends removes nobody
+/// it stands for (spec/keys.md §6 Met): a finalize held without the write it ends removes nobody
 /// here, and one partly applied would let its name cover a holder it left in place.
 pub(crate) fn add_role_commit(core: &mut Core, h: &View, path: &osis_commit::Paths, id: &CommitId, parts: &PermParts) {
     hold_role_commit(core, h, path, id, parts);
@@ -701,7 +701,7 @@ pub(crate) fn resolved(core: &Core, h: &Header, id: &CommitId, ai: usize, es: &[
     h.aspects.get(ai).is_none_or(|a| Grants::of(a.ak.as_str()).is_none_or(|g| grant_ops(core, &a.tid, g, es, Owned::of(h, id, ai).as_ref()).1))
 }
 
-/// The role a `keys.0` or `secrets.0` delta needs (spec/permissions.md §3 Boxes). `keys.0`: frozen
+/// The role a `keys.0` or `secrets.0` delta needs (spec/keys.md §4 Boxes). `keys.0`: frozen
 /// keysets and step entries alone need r for a frozen keyset of r and read for a step entry
 /// (`frozen_only`); a writer rotates sync, read and
 /// write, only an admin the admin role; a box record needs the role its key names, as its box
@@ -733,7 +733,7 @@ pub(crate) fn rotation_required(ak: &str, f: &Fragment) -> Option<Role> {
         let Some(osis_crdt::SlotRef::Frag(Fragment::Map(m))) = field.slot(osis_crdt::Encoding::Map).filter(|_| !field.has_reset()) else { return Some(Role::Admin) };
         for (_, _, k, _) in m.entries() {
             let role = k.and_then(|k| typed(k, "box_key")).and_then(|k| ct::BoxKey::from_value(&k).ok()).map(|k| k.role);
-            // a box record rides with the keyset of its role, a rotation's (spec/crypto.md §4 Box
+            // a box record rides with the keyset of its role, a rotation's (spec/validity.md §5.5 Box
             // records): one beside none is no rotation, admin (else a writer's bare records, each
             // live, grow the current key commits without bound); a grant's left-out record rides
             // with no keyset, and a rotation of its role removes it
@@ -743,7 +743,7 @@ pub(crate) fn rotation_required(ak: &str, f: &Fragment) -> Option<Role> {
     Some(top)
 }
 
-/// Where a `keys.0` delta writes frozen keysets and step entries alone (spec/crypto.md §4
+/// Where a `keys.0` delta writes frozen keysets and step entries alone (spec/keys.md §3
 /// Derived epochs, Freezing; spec/sync-store.md §3 Step key; a plain struct of keyset fields each
 /// writing a frozen one, and step entries put with no reset or removal), the role it needs: the
 /// highest among its frozen keysets, read where it puts a step entry.
@@ -766,14 +766,14 @@ pub(crate) fn frozen_only(f: &Fragment) -> Option<Role> {
     w.keysets.keys().copied().max().max(steps)
 }
 
-/// The role a `secrets.0` delta needs (spec/permissions.md §3 Boxes, spec/crypto.md §4 Boxes): at least
+/// The role a `secrets.0` delta needs (spec/keys.md §4 Boxes, spec/keys.md §4 Boxes): at least
 /// write, and for each entry record (a put, a write into an entry, a removal) the role its key
 /// names; a record acts only on the entry of its key (spec/crdt.md §5.6), so this is judged
 /// from the delta alone. A key-erased record, a key that is no box or history key, or a write
 /// or reset of the whole value or of a field: admin.
 pub(super) fn secrets_role(f: &Fragment) -> Role {
     let Some(maps) = entry_maps(f) else { return Role::Admin };
-    // a delta putting history boxes only (a history add, spec/crypto.md §4 Rotation duties) needs the role its
+    // a delta putting history boxes only (a history add, spec/keys.md §13 Rotation duties) needs the role its
     // keys name: any holder of the epoch may add; anything else needs at least write
     let history_only = maps.iter().all(|(id, m)| m.entries().all(|(_, r, _, f)| *id == 1 && r.is_none() && f.is_some()));
     let mut top = if history_only { Role::Sync } else { Role::Write };
@@ -971,7 +971,7 @@ pub(crate) fn parts_valid(core: &Core, h: &Header, view: &crate::engine::View, i
 }
 
 /// Whether a removal from `tid` retains by default: the `retain` of its current setting
-/// (spec/permissions.md §3 Retain; none: it erases).
+/// (spec/keys.md §16 Retain; none: it erases).
 pub(crate) fn retain_default(core: &Core, tid: &Tid) -> bool {
     setting_now(core, tid).is_some_and(|s| s.retain)
 }

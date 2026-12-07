@@ -42,7 +42,7 @@ instances=(
   "rotation rotation Rotation MC_fork.cfg pass"
   "rotation rotation Rotation MC_c2_boxcovers.cfg fail" # negative control: a box-less holder covered
   "rotation rotation Rotation MC_grant_noclaim.cfg fail:temporal" # negative control: a grant carries no claim: the late grantee never opens S
-  "reseal rotation Reseal RS_build.cfg pass"       # another's content encrypted under the node's epoch only while an epoch it opened it under is established (spec/crypto.md §5 Passing on)
+  "reseal rotation Reseal RS_build.cfg pass"       # another's content encrypted under the node's epoch only while an epoch it opened it under is established (spec/keys.md §17 Passing on)
   "reseal rotation Reseal RS_build_live.cfg pass"  # ... and once W arrives, it is
   "reseal rotation Reseal RS_openedest.cfg pass"   # sealing again under the opened epoch itself is safe too
   "reseal rotation Reseal RS_opened.cfg pass"      # ... established or not
@@ -53,7 +53,7 @@ instances=(
   "reseal rotation Reseal RS_closed_live.cfg pass" # ... and live
   "reseal rotation Reseal RS_exempt.cfg fail"      # negative control: w with no opening passed as V's own leaks
   "reseal rotation Reseal RS_exempt_lost.cfg fail" # negative control: openings lost by a restart counted as none (kept in memory only)
-  "joint rotation JointMC J_gone.cfg pass"        # a forked holder sealed jointly: A's rotation needs nobody of M (spec/crypto.md §4 Seal)
+  "joint rotation JointMC J_gone.cfg pass"        # a forked holder sealed jointly: A's rotation needs nobody of M (spec/keys.md §12 Seal)
   "joint rotation JointMC J_stay.cfg pass"        # ... every member no fork removes reads A, with one admin of M staying
   "joint rotation JointMC J_wait_gone.cfg fail"   # negative control: waiting for M's merge stalls A's rotation
   "joint rotation JointMC J_newest.cfg fail"      # negative control: M sealed at its newest keyset leaks
@@ -64,16 +64,16 @@ instances=(
   "depth0 rotation Depth0MC D0_nc3.cfg pass"
   "depth0 rotation Depth0MC D0_fa_flip.cfg pass" # mint admin removed: a keyless grant turns keyed
   "depth0 rotation Depth0MC D0_fa_dmerge.cfg pass" # liveness: a derived write is merged
-  "depth0 rotation Depth0MC D0_rm_np_travel.cfg pass" # a removed writer below a holder: its removal travels with the knowing keyset (spec/crypto.md §4, Carried lowerings)
+  "depth0 rotation Depth0MC D0_rm_np_travel.cfg pass" # a removed writer below a holder: its removal travels with the knowing keyset (spec/keys.md §5, Carried lowerings)
   "depth0 rotation Depth0MC D0_rm_np.cfg fail"    # negative control: without travel W seals the knowing keyset it cannot open
-  "depth0 rotation Depth0MC D0_rs_blind.cfg pass" # a node holding G's keysets but none of its boxes judges by order: the requirement holds (grants and re-seals record nothing, spec/crypto.md §4 Box records)
+  "depth0 rotation Depth0MC D0_rs_blind.cfg pass" # a node holding G's keysets but none of its boxes judges by order: the requirement holds (grants and re-seals record nothing, spec/validity.md §5.5 Box records)
   "depth0 rotation Depth0MC D0_readers.cfg fail" # negative control: Walk "rotator" leaks above (README)
-  "depth0 rotation Depth0MC D0_gone_live.cfg pass" # a node's own departure blocks nothing (spec/crypto.md §4 Blocked)
+  "depth0 rotation Depth0MC D0_gone_live.cfg pass" # a node's own departure blocks nothing (spec/keys.md §11 Blocked)
   "depth0 rotation Depth0MC D0_gone_role.cfg fail" # negative control: judging a holder only while in it re-seals into a leave-out
-  "depth0 rotation Depth0MC D0_order.cfg pass"   # a keyset whose secret the node lacks is judged by order (spec/crypto.md §4 Blocked)
-  "depth0 rotation Depth0MC D0_destroyed.cfg pass"      # nobody below a destroyed holder reads what is written after (spec/crypto.md §4 Closed)
+  "depth0 rotation Depth0MC D0_order.cfg pass"   # a keyset whose secret the node lacks is judged by order (spec/keys.md §11 Blocked)
+  "depth0 rotation Depth0MC D0_destroyed.cfg pass"      # nobody below a destroyed holder reads what is written after (spec/keys.md §2 Closed)
   "depth0 rotation Depth0MC D0_destroyed_rec.cfg pass"  # ... two destroyed, one below the other
-  "depth0 rotation Depth0MC D0_destroyed_live.cfg pass" # a destroyed holder: one rotation without it, no lockout (spec/crypto.md §4 Closed)
+  "depth0 rotation Depth0MC D0_destroyed_live.cfg pass" # a destroyed holder: one rotation without it, no lockout (spec/keys.md §2 Closed)
   "depth0 rotation Depth0MC D0_destroyed_off.cfg fail:NoLeakDestroyed" # negative control: a destroyed holder boxed as any other keeps reading through it
   "lockout rotation Lockout L_rogue.cfg pass"    # notes/keys.md (Lockouts)
   "lockout rotation Lockout L_none.cfg fail"     # negative control: no re-key
@@ -107,14 +107,14 @@ instances=(
   "tail rotation Tail T_fin_takes.cfg fail"      # negative control: an applied name met only where it takes (Live)
   "cover rotation Cover C_regrant_reader.cfg fail" # a reader's re-grant counts nowhere: its box opens for M until another cause rotates
   "cover rotation Cover C_leaver_keyless.cfg fail" # negative control: a leaver holding through a keyless grant counted (Holds)
-  "withdrawn rotation Withdrawn W_met.cfg pass"         # a withdrawn epoch's secret goes nowhere: no leak (spec/crypto.md §4 Uses)
+  "withdrawn rotation Withdrawn W_met.cfg pass"         # a withdrawn epoch's secret goes nowhere: no leak (spec/keys.md §9 Uses)
   "withdrawn rotation Withdrawn W_met_live.cfg fail"    # where W is void e_R's names are unmet: neither M nor later holders get it
   "withdrawn rotation Withdrawn W_refuted.cfg fail"     # negative control: passing a refuted epoch on leaks where a re-grant is unseen
   "withdrawn rotation Withdrawn W_wait.cfg fail"        # negative control: waiting for the re-granter leaks where another admin's lowering is unseen
   "withdrawn rotation Withdrawn W_waitall_live.cfg fail" # negative control: waiting for every admin is safe and stalls
   "withdrawn rotation Withdrawn W_regrant_live.cfg fail" # an explicit re-grant of M unlocks it safely but nothing makes one
   "withdrawn rotation Withdrawn W_joiners.cfg pass"     # later holders only, M left out by names: safe and live for them
-  "leftout rotation LeftOut LO_c.cfg pass"         # a left-out record names its causes: A's epoch is taken in only with them, and the record counts while one stands (spec/crypto.md §4 Left out, Held keyset; LO_inv, LO_ign by hand)
+  "leftout rotation LeftOut LO_c.cfg pass"         # a left-out record names its causes: A's epoch is taken in only with them, and the record counts while one stands (spec/keys.md §12 Left out, Held keyset; LO_inv, LO_ign by hand)
   "leftout rotation LeftOut LO_rot.cfg pass"       # ... a rotation cause stands while held: an invalidated one costs a re-key
   "leftout rotation LeftOut LO_hostile.cfg pass"   # a hostile writer's records: one re-key per keyset named, none once removed and re-keyed past
   "leftout rotation LeftOut LO_cause.cfg pass"     # the alternative without the wait passes here too (its gap is a grant's record: notes/keys-holders.md, Left out)
@@ -185,13 +185,13 @@ instances=(
   "forkdepth rotation ForkDepth FD_fork_builder_nl.cfg fail:Live" # ... though rotations list no foreign epoch
   "forkdepth rotation ForkDepth FD_fork_list.cfg fail:Live"       # negative control: no anchor or candidate, but rotations list foreign epochs: the other side's list makes a side's own keyset stale above
   "forkdepth rotation ForkDepth FD_race_u_rekeylists.cfg fail:Quiet" # negative control: U's rotator reads current for the re-key by lists alone: a foreign keyset left out stays current, U re-keyed at every turn
-  "forkdepth rotation ForkDepth FD_probe.cfg fail:ProbeStrip"     # probe: a rotation foreign at a side strips the box of an epoch still current there (spec/crypto.md §4 Stale reads every box written)
-  "planted rotation Planted P_leaveout.cfg pass"    # a secrets.0 snapshot leaves out records at epochs its writer has not verified (spec/crypto.md §4 Established and current)
+  "forkdepth rotation ForkDepth FD_probe.cfg fail:ProbeStrip"     # probe: a rotation foreign at a side strips the box of an epoch still current there (spec/keys.md §5 Stale reads every box written)
+  "planted rotation Planted P_leaveout.cfg pass"    # a secrets.0 snapshot leaves out records at epochs its writer has not verified (spec/keys.md §9 Established and current)
   "planted rotation Planted P_wait.cfg fail"        # negative control: waiting for every keyed epoch stops compaction for good
   "planted rotation Planted P_all.cfg fail"         # negative control: carrying everything bases a planted epoch
   "planted rotation Planted P_drop.cfg fail"        # negative control: covering what was left out loses a genuine grant's box
   "planted rotation Planted P_keyset.cfg fail"      # negative control: keyset-vouched basis loses older epochs once keys.0 compacts
-  "kemkeys rotation KemKeys KK_due.cfg pass"            # KEM keys only where sealed to (spec/crypto.md §3 Published KEM keys): a KEM-less current keyset the rule now asks for makes M's rotation due; M boxed again for good, nothing leaks
+  "kemkeys rotation KemKeys KK_due.cfg pass"            # KEM keys only where sealed to (spec/keys.md §1 Published KEM keys): a KEM-less current keyset the rule now asks for makes M's rotation due; M boxed again for good, nothing leaks
   "kemkeys rotation KemKeys KK_due_nocheck.cfg pass"    # ... without the granter's check: the due rotation alone brings M in
   "kemkeys rotation KemKeys KK_stale.cfg pass"          # ... the granter starting one keyset of M behind
   "kemkeys rotation KemKeys KK_written.cfg fail:temporal" # negative control: KEM keys decided when written only: a keyset written before M's rotator learns the grant leaves M out of A for good
@@ -266,7 +266,7 @@ instances=(
   "depcarry depcarry DepCarry C_x.cfg pass"          # carriage with keys (notes/representation.md): x removed from D while it makes a random rotation
   "depcarry depcarry DepCarry C_g.cfg pass"          # ... g removed from group R (held at sync), y removed from M
   "depcarry depcarry DepCarry C_yr.cfg pass"         # ... y removed from M while x makes a random rotation
-  "depcarry depcarry DepCarry C_spoof.cfg pass"          # ... x, a reader outside M, names a made-up epoch of M: invalid (spec/permissions.md §3 Boxes)
+  "depcarry depcarry DepCarry C_spoof.cfg pass"          # ... x, a reader outside M, names a made-up epoch of M: invalid (spec/keys.md §4 Boxes)
   "depcarry depcarry DepCarry E_spoof.cfg fail:Conv"     # negative control: a name by a writer outside M counts: D's head sticks at the made-up epoch
   "depcarry depcarry DepCarry C_pubkey.cfg pass"     # no re-box rules, M's public key record: Conv holds (E_split is the model's own gap)
   "depcarry depcarry DepCarry P_h.cfg fail:ProbeH"   # probe: h holds a write made knowing y's removal

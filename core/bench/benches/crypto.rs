@@ -1,5 +1,5 @@
 //! osis-crypto benches: sealed box seal/open and KEM keygen (spec/crypto.md §1, §3), blob
-//! encryption (spec/crypto.md §5), Ed25519 sign/verify (spec/crypto.md §2).
+//! encryption (spec/crypto.md §4), Ed25519 sign/verify (spec/crypto.md §2).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use osis_bench::bench;

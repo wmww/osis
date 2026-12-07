@@ -1,10 +1,10 @@
-//! What covers a departure (spec/crypto.md §4, Covers): a rotation commit's own names (bound to
+//! What covers a departure (spec/keys.md §10, Covers): a rotation commit's own names (bound to
 //! it by the digest its keyset publishes) and the departures it makes itself, while its author
 //! holds the role. A writer leaving by self-removal (which carries no rotation,
-//! spec/permissions.md §3 Rotation duties) holds the current epochs' secrets and may put history entries there,
+//! spec/keys.md §13 Rotation duties) holds the current epochs' secrets and may put history entries there,
 //! backdate commits (it was a writer then) and rotate; none of it may cover its own departure,
 //! or no node rotates and it keeps reading new content. Also which write takes a departed holder
-//! down (spec/crypto.md §4, Covers) and the self-removal reading (spec/permissions.md §2.3).
+//! down (spec/keys.md §10, Covers) and the self-removal reading (spec/permissions.md §2.3).
 
 #![allow(clippy::unwrap_used)]
 use super::tests::{grant, sealable_actor, newest_read, send_skipping, synced};
@@ -157,20 +157,20 @@ fn leaver_uncovered(role: Role, how: Forge) {
     }
 }
 
-// spec/crypto.md §4 (covers): a plain self-removal stays uncovered (the baseline). W's
+// spec/keys.md §10 (covers): a plain self-removal stays uncovered (the baseline). W's
 // self-removal by its own writes covers nothing:
-// - spec/crypto.md §4 (Covers; Met; Departs mark): it puts an entry at the current read epoch
+// - spec/keys.md §10 (Covers; Met; Departs mark): it puts an entry at the current read epoch
 //   naming its own mark; the mark establishes, never covers.
-// - spec/crypto.md §4 (covers: an entry counts only as the rotation commit whose keyset publishes
+// - spec/keys.md §6 (bound: an entry counts only as the rotation commit whose keyset publishes
 //   its digest): after it, W backdates a commit before it putting an entry at the current read
 //   epoch that lists the self-removal by its key. No keyset commits to the entry.
-// - spec/crypto.md §4 (covers: a rotation commit counts while its author holds the role),
-//   spec/permissions.md §3 (self-removal; carries no rotation): it rotates to fresh epochs boxed
+// - spec/keys.md §10 (covers: a rotation commit counts while its author holds the role),
+//   spec/keys.md §13 (self-removal; carries no rotation): it rotates to fresh epochs boxed
 //   to the others. W made those secrets and holds nothing now.
-// - spec/crypto.md §4 (covers: a rotation commit counts while its author holds the role): after
+// - spec/keys.md §10 (covers: a rotation commit counts while its author holds the role): after
 //   it W backdates a rotation commit (valid: a writer then) whose names list the self-removal.
 //   Its own commit, bound to its own entry; W holds nothing now.
-// - spec/permissions.md §3 Boxes (a `secrets.0` delta needs; at least write): a reader's backdated
+// - spec/keys.md §4 Boxes (a `secrets.0` delta needs; at least write): a reader's backdated
 //   entry listing its self-removal writes nothing there.
 #[test]
 fn self_removal_uncovered() {
@@ -180,7 +180,7 @@ fn self_removal_uncovered() {
     leaver_uncovered(Role::Read, Forge::Listed);
 }
 
-// spec/crypto.md §4 (Holds; Departure; rotator; Covers): over grants with key access; the departs mark's author holds r, spec/permissions.md §3 Role cycles (a keyless grant gives no read through
+// spec/keys.md §2 (Holds; Departure; Covers), §8 (rotator): over grants with key access; the departs mark's author holds r, spec/keys.md §12 Role cycles (a keyless grant gives no read through
 // it): W writes G and is mint admin of H; G reads H, then H reads G (closing the cycle:
 // keyless). W's self-removal rotates read and write, its departs mark naming itself. W still
 // holds read on G through H, but keyless: it reads nothing through it, so its rotation covers
@@ -211,7 +211,7 @@ fn leaver_through_keyless_grant() {
     }
 }
 
-// spec/crypto.md §4 (History add: when it holds r on the thing; Holds: over grants with key
+// spec/keys.md §13 (History add: when it holds r on the thing; Holds: over grants with key
 // access): X rotates G's read leaving A out, so A's next rotation lists X's epoch e0 without its
 // secret and its history lacks it. Reader W, boxed at both, self-removes; it still holds read on
 // G through H, whose grant closes a cycle (keyless). That role counts for validity, not for keys:
@@ -243,7 +243,7 @@ fn no_history_add_through_a_keyless_grant() {
     assert!(done.commits.is_empty(), "W adds e0 to the history through a keyless grant");
 }
 
-// spec/crypto.md §4 (Covers; tail): the tail write taking the holder below the role is one that applies; a dropped write lowering it applies nothing and pins nothing. Admin P4 lowers admin P1 to read (K); P1, not knowing,
+// spec/keys.md §10 (Covers; tail): the tail write taking the holder below the role is one that applies; a dropped write lowering it applies nothing and pins nothing. Admin P4 lowers admin P1 to read (K); P1, not knowing,
 // self-removes (S); the mint admin, not knowing K, lowers P4 to read (D), whose audit drops K. Admin
 // Q holds K and D but not S: P1 is admin again there, and Q's rotation for P4 boxes P1, naming D.
 // At the mint admin P1's departure is S's, which Q's epochs do not name: the mint admin rotates.
@@ -288,7 +288,7 @@ fn dropped_lowering_takes_nothing() {
 }
 
 // spec/permissions.md §2.3 (self-removal: authority through the holder does not count),
-// spec/crypto.md §4 (covers: a rotation commit counts while its author holds the role): holder M
+// spec/keys.md §10 (covers: its body's author holds r on A): holder M
 // holds admin on A; P1, M's mint admin, holds admin on A only through M. P1 lowers M to write in a
 // commit carrying a frontier and a rotation of admin and read (boxing M). It applies as a self-removal; P1 made the new admin secret and holds only
 // write after, so the mint admin rotates admin again.
@@ -354,7 +354,7 @@ fn a_mint_admins_removal_of_its_holder_is_a_self_removal() {
     }
 }
 
-/// What `x`'s epochs of each role are established and superseded by (spec/crypto.md §4 Established and current): per
+/// What `x`'s epochs of each role are established and superseded by (spec/keys.md §9 Established and current): per
 /// epoch, its live history entries' names and what it supersedes; and the role's current epochs.
 type Inputs = Vec<(Role, Vec<(Epoch, BTreeSet<Names>, BTreeSet<Epoch>)>, Vec<Epoch>)>;
 
@@ -365,7 +365,7 @@ fn inputs(x: &osis_keys::ThingEpochs) -> Inputs {
     osis_keys::ROLES.into_iter().map(|r| (r, x.role(r).epochs().filter(|(e, _)| own(r, e)).map(|(e, i)| (*e, i.names.clone(), i.superseded_epochs().into_iter().filter(|s| own(r, s)).collect())).collect(), x.role(r).current())).collect()
 }
 
-// spec/crypto.md §4 Established and current (Established: some *live* entry; Supersedes: what its history box lists):
+// spec/keys.md §9 Established and current (Established: some *live* entry; Supersedes: what its history box lists):
 // W puts a history entry with names of its own at the current read epoch, unaware A is removing
 // it, so the entry's commit is invalid once the removal is held. X applies it before the removal
 // (the entry joins, then is stripped), A after (it never joins). Holding the same commits, both
@@ -428,7 +428,7 @@ fn a_removal_of_ones_own_absent_grant_states_the_empty_path() {
     }
 }
 
-// spec/permissions.md §3 (Who rotates): who may rotate turns when a grant's `until` passes, and at no
+// spec/keys.md §2 (Who rotates): who may rotate turns when a grant's `until` passes, and at no
 // other move of the clock. `may_rotate` reads the time up to its answer's next `until`, so a
 // judgement reading it (a thing's epochs at a node leaving by its own self-removal,
 // `Core::record_grant_leaving`) is due then and holds before; read whole, it moved at every tick

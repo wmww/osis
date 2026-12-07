@@ -58,7 +58,7 @@ pub struct CommitBuilder {
     pub undoes: Option<CommitId>,
     /// The frontier of an explicit lowering, its commit IDs ascending and distinct (spec/validity.md §1.7 Frontier).
     pub frontier: Option<std::sync::Arc<[CommitId]>>,
-    /// The header's blind (spec/crypto.md §4 Names, §5 Path entry): given when taken before the build (a rotation's
+    /// The header's blind (spec/keys.md §6 Names, spec/crypto.md §4 Path entry): given when taken before the build (a rotation's
     /// departs mark names it), else drawn at build.
     pub blind: Option<[u8; 16]>,
     /// The ephemeral marker (an ephemeral commit, spec/commits.md §2).
@@ -77,7 +77,7 @@ pub struct CommitBuilder {
 /// The split form a commit states (spec/wire.md §4 `Split`): its purge author (`None`: the
 /// signer) and, per thing it writes, the things its path lists with the hops it marks direct, and
 /// the thing's read roles secret at the epoch its sections are sealed under
-/// (spec/crypto.md §5 Path entry).
+/// (spec/crypto.md §4 Path entry).
 #[derive(Clone, Debug)]
 pub struct SplitWrite {
     pub author: Option<Tid>,

@@ -140,8 +140,8 @@ pub struct Dropped {
     pub role: Option<osis_base::Role>,
     pub overreach: bool,
     /// The keysets a `keys.0` body wrote (`apply::keys::keysets_of`): a role commit's are
-    /// `epoch_intro` candidates; every valid one's are held keysets (`keysets`, spec/crypto.md
-    /// §4 Holders' keysets), and an invalid one's held invalid.
+    /// `epoch_intro` candidates; every valid one's are held keysets (`keysets`, spec/keys.md
+    /// §5 Holders' keysets), and an invalid one's held invalid.
     pub keysets: Vec<KeysetRec>,
     /// A memory part vanished as superseded (spec/sync-compaction.md §2): the later parts of its author's
     /// that superseded it (the lane's carriers once its commit is forgotten). Never stored:
@@ -173,17 +173,17 @@ impl Dropped {
 
 /// A keyset a `keys.0` body wrote: its role, epoch, the epochs its supersedes list names, its
 /// KEM public key (`None`: another suite, or malformed: never sealed to) and the lowerings it
-/// carries (spec/crypto.md §4, Carried lowerings).
+/// carries (spec/keys.md §5, Carried lowerings).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct KeysetRec {
     pub role: osis_base::Role,
     pub epoch: osis_crypto::Epoch,
     pub lists: Vec<osis_crypto::Epoch>,
     pub kem: Option<osis_crypto::KemPublicKey>,
-    /// The digest of the rotation's names it publishes (spec/crypto.md §4 Names).
+    /// The digest of the rotation's names it publishes (spec/keys.md §6 Names).
     pub names: osis_keys::NamesDigest,
     /// The keysets of holders it records its rotation left them out at, each with its
-    /// causes' commits (spec/crypto.md §4, Left out).
+    /// causes' commits (spec/keys.md §12, Left out).
     pub left_out: Vec<(Tid, osis_crypto::Epoch, Vec<CommitId>)>,
     /// The commits whose lowerings it carries: those it lists, and its rotation commit where it
     /// `lowers` (the commit its write names, `KeysBody::of`).
@@ -201,8 +201,8 @@ pub struct KeysetRec {
 /// the same), the key of its
 /// earliest body (the order rule reads it), the names digests they
 /// publish, each with its body's author (what binds a history entry to a rotator,
-/// spec/crypto.md §4 Sealing: a forger's body binds entries to the forger), the left-out keysets they
-/// record with their causes, joined (spec/crypto.md §4, Left out: read at the thing's current
+/// spec/keys.md §12 Sealing: a forger's body binds entries to the forger), the left-out keysets they
+/// record with their causes, joined (spec/keys.md §12, Left out: read at the thing's current
 /// epochs), and the lowerings they carry, joined (Carried lowerings: its rotation commit among
 /// them where it lowers). Held only once those lowerings are (`Core::keyset`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -219,7 +219,7 @@ pub struct HeldKeyset {
     pub key: Option<[u8; 32]>,
 }
 
-/// A box record a `keys.0` body writes with the keyset of its epoch (spec/crypto.md §4 Box
+/// A box record a `keys.0` body writes with the keyset of its epoch (spec/validity.md §5.5 Box
 /// records): the thing's box of `role` at `epoch` to holder `holder` names `keysets` of it.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SealedRec {
@@ -623,7 +623,7 @@ indexes! {
     /// released, derived from the mintings when the index is rebuilt. What
     /// `Engine::destroyed_upstream` walks.
     pub destroyed: JSet<Tid>,
-    /// Per thing whose `actor.0` is held, whether it is an actor (spec/crypto.md §3 Actors;
+    /// Per thing whose `actor.0` is held, whether it is an actor (spec/keys.md §1 Actors;
     /// `apply::keys::refresh_actor`).
     pub actors: JMap<Tid, bool>,
     /// Held commits whose `keys.0` part on a thing wrote a keyset in its body, any validity
@@ -700,21 +700,21 @@ indexes! {
     pub addenda_wake: JSet<(Tid, osis_base::Holder, osis_base::Ts, CommitId)>,
     /// The earliest valid held commit writing an epoch's keyset in `keys.0` (its rotation):
     /// (thing, role, epoch) -> (`ts`, commit). Absent: unknown. What a box naming the keyset
-    /// carries (spec/crypto.md §4, Carried) and a certificate of the thing's current keys.
+    /// carries (spec/keys.md §12, Carried) and a certificate of the thing's current keys.
     pub epoch_intro: EpochIntro,
-    /// The held valid keysets (spec/crypto.md §4, held keyset): (thing, role, epoch) for each
+    /// The held valid keysets (spec/keys.md §5, held keyset): (thing, role, epoch) for each
     /// keyset a held valid `keys.0` body (a role commit's delta or a compaction snapshot; kept
     /// once dropped, `Dropped::keysets`) writes. `Core::keysets_of` reads one thing's.
     pub keysets: JMap<(Tid, osis_base::Role, osis_crypto::Epoch), HeldKeyset>,
     /// The keysets invalid `keys.0` bodies write (held, or their records once dropped,
     /// `Dropped::keysets`), each with those bodies' commits: (thing, role, epoch) -> commits. A
-    /// keyset here and not in `keysets` is held invalid (spec/crypto.md §4, Held keyset).
+    /// keyset here and not in `keysets` is held invalid (spec/keys.md §5, Held keyset).
     pub keysets_invalid: JMap<(Tid, osis_base::Role, osis_crypto::Epoch), BTreeSet<CommitId>>,
-    /// The box records of each epoch (spec/crypto.md §4 Box records): (thing, role, epoch) for
+    /// The box records of each epoch (spec/validity.md §5.5 Box records): (thing, role, epoch) for
     /// each epoch a held valid `keys.0` body (a role commit's delta or a compaction snapshot)
     /// records a box at beside that epoch's keyset.
     pub sealed: JMap<(Tid, osis_base::Role, osis_crypto::Epoch), SealedAt>,
-    /// The boxes of each epoch to holders (spec/crypto.md §4 Stale): (thing, role, epoch)
+    /// The boxes of each epoch to holders (spec/keys.md §5 Stale): (thing, role, epoch)
     /// for each epoch a held valid `secrets.0` body (a role commit's piece or a compaction
     /// snapshot) puts a box at (the open form's included), per holder the keysets they name,
     /// whatever later bodies write at its key.
@@ -1376,7 +1376,7 @@ impl Core {
     /// Invariant: what a node keeps is the least set closed under what its kept grant writes are
     /// read through and what its held keysets and left-out records name, so letting go of a
     /// commit giving nothing moves no grant write held and leaves nothing taken in waiting on a
-    /// name for good (spec/validity.md §4 What a node keeps; spec/crypto.md §4 Held keyset,
+    /// name for good (spec/validity.md §4 What a node keeps; spec/keys.md §5 Held keyset,
     /// Standing for keys), and reads naming each other keep nothing of themselves (a session
     /// writer can reset an entry of its own it has yet to write). Another's role commit giving
     /// nothing is held only while a store entry of it is, charged to its bringer (sync's
@@ -1517,7 +1517,7 @@ impl Core {
     }
 
 
-    /// Whether keyset `e` of role `r` of `m` is held invalid (spec/crypto.md §4, Held keyset): an
+    /// Whether keyset `e` of role `r` of `m` is held invalid (spec/keys.md §5, Held keyset): an
     /// invalid body writes it and no valid one does.
     pub(crate) fn keyset_invalid(&self, m: &Tid, r: osis_base::Role, e: &osis_crypto::Epoch) -> bool {
         let k = (*m, r, *e);
@@ -1544,7 +1544,7 @@ impl Core {
         self.ix.steps.run(thing_run(a), (*a, osis_crypto::Epoch::ZERO)..).take_while(move |(k, _)| k.0 == *a).map(|(k, v)| (k.1, v))
     }
 
-    /// Held valid keyset `e` of role `r` of thing `m` (spec/crypto.md §4, Held keyset): a valid
+    /// Held valid keyset `e` of role `r` of thing `m` (spec/keys.md §5, Held keyset): a valid
     /// body of it noted (`Indexes::keysets`), with the lowerings it carries and the left-out
     /// causes it records held here (`keyset_names_held`): until then it counts as not arrived, so
     /// nothing seals to it, finds a box stale by it, or descends through it, and its own epoch
@@ -1554,7 +1554,7 @@ impl Core {
         self.ix.keysets.get(&k).filter(|v| self.keyset_names_held(v))
     }
 
-    /// Whether this node holds what keyset `v` names (spec/crypto.md §4, Held keyset): the grant
+    /// Whether this node holds what keyset `v` names (spec/keys.md §5, Held keyset): the grant
     /// writes of each commit it carries (`HeldKeyset::lowerings`), and each cause its left-out
     /// records record (`cause_held`).
     ///
@@ -1567,20 +1567,20 @@ impl Core {
     }
 
     /// Whether keyset `k` of role `r` of holder `m`, named by a box of a thing, is
-    /// taken in here for what names it (spec/crypto.md §4, Held keyset): held valid, held
+    /// taken in here for what names it (spec/keys.md §5, Held keyset): held valid, held
     /// invalid (its box is stale), or newer than no keyset of `m` of role `r` held (no older
     /// keyset here to seal `m` at in its place: a derived epoch, which no keyset writes, among
     /// them).
     ///
     /// Invariant: a node holding a box naming a keyset of `m` it lacks never seals `m` at an older
-    /// keyset on its strength (spec/crypto.md §4 Carried): the part waits until the keyset
+    /// keyset on its strength (spec/keys.md §12 Carried): the part waits until the keyset
     /// arrives. Who writes the inputs: the box's writer names the keyset; a
     /// keyset that never comes stalls only that writer's part.
     pub(crate) fn named_held(&self, m: &Tid, r: osis_base::Role, k: &osis_crypto::Epoch) -> bool {
         self.keyset(m, r, k).is_some() || self.keyset_invalid(m, r, k) || !self.keysets_of(m).any(|(x, e, _)| x == r && e.n() < k.n())
     }
 
-    /// Whether this node holds left-out cause `c` (spec/crypto.md §4, Left out; Carried): its
+    /// Whether this node holds left-out cause `c` (spec/keys.md §12, Left out; Carried): its
     /// grant writes (a departure's or a grant's), or a `keys.0` part of it (a rotation commit's).
     pub(crate) fn cause_held(&self, c: &CommitId) -> bool {
         self.ix.held.grant_commit(c).is_some() || self.ix.commits.get(c).is_some_and(|m| m.view.aspects.iter().enumerate().any(|(ai, a)| a.ak.as_str() == "keys.0" && (m.holds(ai) || m.is_dropped(ai))))
@@ -3310,7 +3310,7 @@ impl Engine {
         self.core.mint_admin(tid)
     }
 
-    /// Whether `tid` is an actor here (spec/crypto.md §3 Actors): only an actor holds a role, by a
+    /// Whether `tid` is an actor here (spec/keys.md §1 Actors): only an actor holds a role, by a
     /// grant or as mint admin.
     pub fn is_actor(&self, tid: &Tid) -> bool {
         self.core.is_actor(tid)

@@ -1,10 +1,10 @@
-//! Departures from a thing (spec/permissions.md §3 Rotation duties, spec/crypto.md §4 Departures and covering): the ones this node
+//! Departures from a thing (spec/keys.md §13 Rotation duties, spec/keys.md §10 Departures and covering): the ones this node
 //! knows of, read from the role timeline (each holder's grant on the thing as this node holds
 //! it, `GrantLog`: a holder holding less now than its grant gave it) and from the `secrets.0`
 //! state (box holders at a current epoch that hold less than that role now), and the rotators of
 //! current epochs that hold less than that role now by any path with key access; the names rotations write
 //! (`names`), read from the same grants. A departure from a holder of `a` is none of `a`'s
-//! (spec/crypto.md §4, Holders), but a rotator whose role ran through one holds the epoch
+//! (spec/keys.md §12), but a rotator whose role ran through one holds the epoch
 //! it made: its lowering departs `a`. Departures are recomputed on demand (O(grant history)) and
 //! cached per thing (`departures`), never stored. Keys read no clock: a grant counts by its role
 //! with its `until` disregarded (`key_role`), so a grant past its `until` departs only by its
@@ -34,7 +34,7 @@ fn grant_writes<'t>(tl: &'t Timeline, t: &'t Tid) -> impl Iterator<Item = (&'t R
     tl.applied_on(t)
 }
 
-/// The role a grant value gives for keys (spec/crypto.md §4 Holders for keys): its role, its `until`
+/// The role a grant value gives for keys (spec/keys.md §2 Holders for keys): its role, its `until`
 /// disregarded; none for a removal's value saying retain (`until` 0, spec/permissions.md §2.2).
 pub(crate) fn key_role(e: Option<&osis_perm::Grant>) -> Option<Role> {
     e.filter(|e| !e.says_retain()).map(|e| e.role)
@@ -53,7 +53,7 @@ fn key_of(p: &osis_perm::Point) -> osis_keys::Key {
     osis_keys::Key { ts: p.ts.to_u64(), node: p.node, commit: p.commit }
 }
 
-/// Each holder's grant on `a` as this node holds it (spec/crypto.md §4, Grant writes): the held
+/// Each holder's grant on `a` as this node holds it (spec/keys.md §6, Grant writes): the held
 /// writes on it whose commits are resolved (one that is not applies nothing until it is, like
 /// one not held), in key order, each applied or not; applying nothing, whether it would over
 /// the grant the newest applied write before it giving more set (`Timeline::applies_over`: a
@@ -106,7 +106,7 @@ pub(crate) fn grant_logs<'t>(core: &Core, on: &On<'t>, a: &Tid) -> BTreeMap<Tid,
         .collect()
 }
 
-/// The names a rotation of `a` writes (spec/crypto.md §4 Names), from this node's own timeline of `a`:
+/// The names a rotation of `a` writes (spec/keys.md §6 Names), from this node's own timeline of `a`:
 /// per holder's grant (`grant_logs`), each applied write lowering it and each write applying
 /// nothing that counts and gives a role (`GrantLog::names`). They are what an epoch covers
 /// (`osis_keys::pins`), read from the same grants as the departures this node knows, so its own
@@ -123,7 +123,7 @@ pub(crate) fn names(core: &Core, a: &Tid, departs: Option<osis_keys::Own>) -> os
     osis_keys::Names { list, departs }
 }
 
-/// The lowerings a rotation of `a` carries (spec/crypto.md §4, Carried lowerings): the commits
+/// The lowerings a rotation of `a` carries (spec/keys.md §5, Carried lowerings): the commits
 /// of the explicit lowerings on `a` held here that took a party below write or admin there, its
 /// own or through a thing below `a` at any depth (the walk records a lowering on everything the
 /// lowered grant's target reaches), and that the party has not
@@ -146,7 +146,7 @@ pub(crate) fn carried(core: &Core, a: &Tid) -> BTreeSet<osis_base::CommitId> {
     out
 }
 
-/// Departures from `a` itself (spec/crypto.md §4 Departures and covering): each holder whose grant (`grant_logs`) gave it
+/// Departures from `a` itself (spec/keys.md §10 Departures and covering): each holder whose grant (`grant_logs`) gave it
 /// more than the grant holds it at now and than it holds now (`Core::key_holders`), shown by that
 /// grant (a destroyed holder's grant stands, and its departure is its box's); and, shown by nothing (no
 /// epoch covers them until a rotation supersedes the epoch), each holder with a box of the
@@ -202,7 +202,7 @@ fn direct_departures(tx: &mut Tx<'_>, a: &Tid) -> Result<BTreeSet<Departure>> {
     Ok(out)
 }
 
-/// The causes (spec/crypto.md §4, Left out) of departure `d` from `x` that an epoch of role `r`
+/// The causes (spec/keys.md §12, Left out) of departure `d` from `x` that an epoch of role `r`
 /// does not cover, `deps` the departures from `x` known: its newest grant write a covering epoch
 /// must name (`Departure::newest_needed`), or, for a box or rotator departure no grant shows (no
 /// epoch covers it), that of its holder's grant departure concerning `r` where there is one, else
@@ -238,11 +238,11 @@ pub(crate) fn departures(tx: &mut Tx<'_>, a: &Tid) -> Result<Vec<Departure>> {
 }
 
 /// The roles of `a` that `who` (its node thing, a link key it signs as, or a holder) may
-/// rotate now (spec/permissions.md §3, Who rotates): write and above rotates its role and below,
+/// rotate now (spec/keys.md §2, Who rotates): write and above rotates its role and below,
 /// over grants with key access only (`members::key_skip`). A role through a keyless grant or a
 /// destroyed thing is a role (a write by it is valid), but its holder never gets the secrets
 /// of `a` it reaches through them, so holds none of `a`'s epochs to judge a rotation due by: it
-/// leaves rotating to those that do (spec/crypto.md §4, Key access, Closed).
+/// leaves rotating to those that do (spec/keys.md §2, Key access, Closed).
 ///
 /// The time is read up to the next `until` the answer turns at (`Clock::at`): a memo reading it
 /// (a thing's epochs, `Core::record_grant_leaving`) holds until then, not moving at every tick.
@@ -268,7 +268,7 @@ pub fn may_rotate(core: &Core, who: &Tid, a: &Tid) -> BTreeSet<Role> {
 
 /// The known departures of `a`, each with the commit that made it when that is this node's
 /// own self-removal (`own_leaving`): node-sync's cover check ignores such a departure until the
-/// commit is logged (spec/crypto.md §4 Lost access).
+/// commit is logged (spec/keys.md §15 Lost access).
 pub fn departures_with_own(tx: &mut Tx<'_>, a: &Tid) -> Result<Vec<(Departure, Option<osis_base::CommitId>)>> {
     Ok(departures(tx, a)?.into_iter().map(|d| { let c = own_leaving(tx.core, a, &d); (d, c) }).collect())
 }
@@ -290,7 +290,7 @@ fn own_removal_on(core: &Core, tl: &Timeline, a: &Tid, holder: &Tid) -> Option<o
 }
 
 /// Whether applied write `op` of `mc` on `a`, the newest changing the holder's grant there, is this
-/// node's own self-removal (spec/permissions.md §2.3, §3 Own self-removal): it lowers the grant, it is a
+/// node's own self-removal (spec/permissions.md §2.3, spec/keys.md §15 Own self-removal): it lowers the grant, it is a
 /// self-removal, and it was made here, or by an own thing, or of a holder its own things
 /// administer (the account), whichever node made it: it waits for it to be out.
 fn own_leaving_write(core: &Core, tl: &Timeline, a: &Tid, mc: &RoleCommit, op: &GrantOp) -> bool {
@@ -305,7 +305,7 @@ fn own_author(core: &Core, c: &osis_base::CommitId, signer: &Tid) -> bool {
 }
 
 /// Whether this node's own things administer `h` (its account): a self-removal of `h` is the
-/// node's own, whichever of `h`'s nodes made it (spec/permissions.md §3 Own self-removal).
+/// node's own, whichever of `h`'s nodes made it (spec/keys.md §15 Own self-removal).
 fn administered(core: &Core, h: &Tid) -> bool {
     core.is_own(h) || core.role_now(&core.tid(), h) == Some(Role::Admin)
 }

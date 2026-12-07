@@ -104,7 +104,7 @@ pub(crate) fn worlds(name: &str, steps_of: impl Fn(u64) -> Vec<Step> + Sync) {
     });
 }
 
-// spec/permissions.md §3 (Lost access), spec/sync-store.md §3 (Taking a claim): node 0 grants node
+// spec/keys.md §15 (Lost access), spec/sync-store.md §3 (Taking a claim): node 0 grants node
 // 1's account sync on its thing (node 1 holds it by a strong), then read, then removes the
 // account and grants it sync again. Node 1, holding the account's grants up to the removal and
 // reading no roster since, keeps a sync secret only where its epoch covers that removal, and the
@@ -210,7 +210,7 @@ fn a_locator_done_at_once_is_followed_no_more() {
 }
 
 // spec/sync-status.md §1 (Complete pass: with a peer to be waited for, it ends at `PASS_WAIT_MS`),
-// spec/permissions.md §3 (Complete pass: after the newest role commit from elsewhere): nodes 0, 1
+// spec/keys.md §14 (Complete pass: after the newest role commit from elsewhere): nodes 0, 1
 // and 2 of one account hold thing 0; node 0 is cut off from node 2, whose record holds the thing.
 // Node 1 rotates thing 0's secrets: node 0 begins a pass waiting for node 2. Node 1 gives the
 // public read while it is under way, so node 0 begins another at its end, an hour on. The
@@ -376,7 +376,7 @@ fn a_keeper_follows_a_rotation_to_its_readers_head() {
     assert_eq!(h1, h2, "node 1 keeps thing 0 unread at its readers' head");
 }
 
-// spec/permissions.md §3 (No secret taken back: a box the node's own claim reached), spec/sync-store.md
+// spec/keys.md §15 (No secret taken back: a box the node's own claim reached), spec/sync-store.md
 // §3 (Taking a claim): random short histories in which node 0 grants nodes 1 and 2 (kept apart or
 // not) roles on things 0 and 1, then rotates thing 0, makes it or thing 1 an actor, writes and
 // mints, mostly before the grantees run. A grant is logged under an epoch no head lists by the time

@@ -1870,8 +1870,8 @@ fn give(played: &Played, p: &mut Peer, bytes: &[u8], blobs: Vec<(osis_base::Blob
 }
 
 /// A pass ends, as at a node's sync with no source in flight (spec/sync-set.md §3 Release: at
-/// once): a loss of read access judged before it drops (`Engine::role_duties`, spec/permissions.md
-/// §3 Lost access, When it learns it: a complete pass begun after the loss ended), every thing
+/// once): a loss of read access judged before it drops (`Engine::role_duties`, spec/keys.md
+/// §15 Lost access, When it learns it: a complete pass begun after the loss ended), every thing
 /// that left the node closure is released, then what the pass brought that nothing held needs
 /// goes (`Engine::settle_needs`). Without the drop a node given a grant and then its removal
 /// keeps the secrets the grant gave and reads on, where one given the removal first never took
@@ -3870,7 +3870,7 @@ fn tree_ends_are_fresh_deliveries_plain() {
 
 // spec/overview.md Determinism (: a node's state and its judgment of every
 // write are functions of the data it holds, never of arrival order); spec/commits.md §4, spec/history.md §4 (keep at least), §3 (the setting; for a duration D after replaced), §8, §9; spec/crdt.md §4.6, §4.7, §4.8,
-// §5.7; spec/permissions.md §1, §2, §3 Rotation duties, §4, spec/validity.md §1, §1, §2.3 (addenda), spec/history.md §2: one generator
+// §5.7; spec/permissions.md §1, §2, spec/keys.md §13 Rotation duties, spec/permissions.md §4, spec/validity.md §1, §1, §2.3 (addenda), spec/history.md §2: one generator
 // (`generate`), every node in every order judged by `node_checks` against the node keeping
 // every body and against held-model.
 // At small size (a tenth of large; `OSIS_FULL=1` large).
@@ -4881,7 +4881,7 @@ fn a_strong_after_a_lowering_waits_for_its_grant() {
     assert_eq!(read(&mut deliver(&played, &ahead.into_iter().chain(f..n).collect::<Vec<_>>())), o.now[&docs]);
 }
 
-// spec/permissions.md §3 Lost access, No secret taken back: 0 makes T with admin G, takes admin there
+// spec/keys.md §15 Lost access, No secret taken back: 0 makes T with admin G, takes admin there
 // and removes G's record grant, grants G read (T is made independent, its secrets boxed to G), writes T's
 // `t:docs.0`, then removes G. A reader of G given that as made takes T's read secrets with the
 // grant and keeps them past the removal until a pass begun after the loss ends (When it learns

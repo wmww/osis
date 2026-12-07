@@ -1,4 +1,4 @@
-//! Floors (spec/crypto.md §4, Floors): what a holder granted without history may be handed. A
+//! Floors (spec/keys.md §8, Floors): what a holder granted without history may be handed. A
 //! party's floor on a thing is its newest grant's (a cut's n; a grant with history, its
 //! author's), the least over the paths it reaches the thing by; the read role of a thing's view
 //! reads each epoch's floor from its opened history entries and each rotator's from its grant.
@@ -16,7 +16,7 @@ use osis_base::{Role, Tid};
 use osis_keys::ThingEpochs;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// `p`'s floor on `a` (spec/crypto.md §4, A party's floor): its grant in force there (its floor,
+/// `p`'s floor on `a` (spec/keys.md §8, A party's floor): its grant in force there (its floor,
 /// at least its author's: a party hands no history it was not given) and its floor through each
 /// holder of `a` it reads for keys, the least of them; 0 holding `a` by none.
 pub(crate) fn party_floor(core: &Core, a: &Tid, p: &Tid) -> u64 {
@@ -68,7 +68,7 @@ fn floor_in(core: &Core, a: &Tid, p: &Tid, seen: &mut BTreeSet<Tid>) -> u64 {
 /// holder, every rotator it could be), and this node's own.
 pub(crate) fn set(core: &Core, a: &Tid, view: &mut ThingEpochs) {
     // no party has a floor: no rule has anyone to keep anything from (things never cut pay nothing),
-    // but a derived epoch reads its epoch of M's floor (spec/crypto.md §4 Floors)
+    // but a derived epoch reads its epoch of M's floor (spec/keys.md §8 Floors)
     let derived_floor = view.role(Role::Read).epochs().any(|(_, i)| i.derived.is_some() && i.floor.is_some_and(|f| f > 0));
     if !derived_floor && !any_floor(core, a) {
         return;
@@ -119,7 +119,7 @@ pub(crate) struct ReadFloor {
 
 impl ReadFloor {
     /// Whether a part (not under roles) of held commit `c` on a thing under these secrets lies sealed
-    /// below this node's floor (spec/crypto.md §4 State at a cut, Roles secrets: a holder of a
+    /// below this node's floor (spec/keys.md §17 State at a cut, Roles secrets: a holder of a
     /// floor opens a role commit's role parts from below it, nothing else): it never opens here,
     /// so missing it is lacking nothing (spec/sync-judgement.md §1). Known where `c` is a read
     /// rotation to an epoch of n at most this node's floor: its sections lie under an epoch it
@@ -140,7 +140,7 @@ fn greatest(core: &Core, a: &Tid) -> u64 {
 }
 
 /// The read epochs the rotation of `x`'s newest removal from `a` listed, of those `view` holds
-/// (spec/crypto.md §4, Floors: re-added without history): what `x`'s earlier nodes read before it
+/// (spec/keys.md §8, Floors: re-added without history): what `x`'s earlier nodes read before it
 /// left. Empty without an applied removal of `x`, or when it went without its rotation. `before`:
 /// only a removal ordered before that point (the re-add's grant).
 pub(crate) fn removal_listed(core: &Core, a: &Tid, x: &Tid, view: &ThingEpochs, before: Option<osis_perm::Point>) -> BTreeSet<osis_crypto::Epoch> {
@@ -160,7 +160,7 @@ pub(crate) fn removal_listed(core: &Core, a: &Tid, x: &Tid, view: &ThingEpochs, 
     out
 }
 
-/// The epochs re-added holder `x` of `a` is boxed at beside its floor (spec/crypto.md §4, Floors):
+/// The epochs re-added holder `x` of `a` is boxed at beside its floor (spec/keys.md §8, Floors):
 /// those its removal's rotation listed, when its grant in force is without history and follows
 /// that removal; else none.
 pub(crate) fn readd_epochs(core: &Core, a: &Tid, x: &Tid, view: &ThingEpochs) -> BTreeSet<osis_crypto::Epoch> {
@@ -173,7 +173,7 @@ pub(crate) fn readd_epochs(core: &Core, a: &Tid, x: &Tid, view: &ThingEpochs) ->
 }
 
 /// Whether some current read epoch of `a` has a floor below that of a holder a rotation by `who`
-/// would box (spec/crypto.md §4, Floors: a low floor): the boxing rule bars a re-seal of that
+/// would box (spec/keys.md §8, Floors: a low floor): the boxing rule bars a re-seal of that
 /// holder there, so its rotation is due instead, at the end of a complete pass. The rotation's
 /// floor is the greatest of those holders' (`osis_keys::rotate`), so it settles: a fork beside a
 /// cut, or a writer's low-floor epoch after it, is merged into one the holder is boxed at, whose
@@ -219,17 +219,17 @@ fn stateful(ak: &osis_base::Ak) -> bool {
     osis_schema::core_types::is_content(ak.as_str()) && crate::retention::snapshot::compacted(ak)
 }
 
-/// State at a cut (spec/crypto.md §4 Passing on): where the floor of the epoch this node seals `a`'s
+/// State at a cut (spec/keys.md §17 Passing on): where the floor of the epoch this node seals `a`'s
 /// content under (`Core::seal_epoch`) rose past what it last owed for, it owes a snapshot
 /// (`retention::purge::owe_resnapshot`) of every content aspect of a thing whose read secrets are
 /// `a`'s or derived from them (`sealed_as`) holding a body written below its floor (or of unknown floor): the snapshot, sealed under
 /// that epoch, carries the current state to a holder granted without history, which never opens
-/// those bodies (spec/crypto.md §5 Passing on). Signals hold no state, so nothing of them goes.
+/// those bodies (spec/keys.md §17 Passing on). Signals hold no state, so nothing of them goes.
 /// Run by a cut's author in its grant and by every node at the end of a complete pass: a scan of
 /// the aspects held here once per floor the thing's content is sealed under (a cut is rare),
 /// nothing for a thing never cut. The snapshots owed for bodies that arrived late
 /// (`late_part`) fall due here too: the pass brought whatever snapshots cover them (a first
-/// sync fetches the bodies before the cut's snapshots, spec/crypto.md §5 Order), so a node
+/// sync fetches the bodies before the cut's snapshots, spec/crypto.md §4 Order), so a node
 /// fetching history writes none of what those carry.
 pub(crate) fn owe_state(tx: &mut Tx<'_>, a: &Tid) -> Result<()> {
     if !any_floor(tx.core, a) {
@@ -251,7 +251,7 @@ pub(crate) fn owe_state(tx: &mut Tx<'_>, a: &Tid) -> Result<()> {
         .keys()
         .filter(|(_, ak)| stateful(ak))
         .filter_map(|(t, ak)| {
-            // each thing's own seal floor: a derived epoch's is its base's (spec/crypto.md §4 Floors)
+            // each thing's own seal floor: a derived epoch's is its base's (spec/keys.md §8 Floors)
             let f = *of.entry(*t).or_insert_with(|| sealed_as(tx.core, t, a).then(|| tx.core.seal_epoch(t).map_or(0, |(_, f)| f)));
             f.map(|f| (*t, ak.clone(), f))
         })
@@ -267,7 +267,7 @@ pub(crate) fn owe_state(tx: &mut Tx<'_>, a: &Tid) -> Result<()> {
 }
 
 /// Whether thing `t`'s content is sealed under `a`'s read secrets or ones derived from them
-/// (spec/crypto.md §4 State at a cut): `t` is `a`, or the read epoch it seals under is derived from
+/// (spec/keys.md §17 State at a cut): `t` is `a`, or the read epoch it seals under is derived from
 /// its mint admin's, which is so in turn.
 fn sealed_as(core: &Core, t: &Tid, a: &Tid) -> bool {
     let mut x = *t;

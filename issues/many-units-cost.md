@@ -19,5 +19,5 @@ Counts at n and 10n shared units: core/sync/tests/it/idle.rs (an idle reconnect'
 
 ## Still to count
 - Making n at once (sharing a tag of n notes): a box per holder each where epochs derive (none rotated), a keys commit each where they go random.
-- Removing one reader from a thing holding roles on n others: each of the n rotates (spec/permissions.md §3 Required rotation): commits, bytes, head moves per store, what each remaining holder fetches.
+- Removing one reader from a thing holding roles on n others: each of the n rotates (spec/keys.md §13 Required rotation): commits, bytes, head moves per store, what each remaining holder fetches.
 - A first sync through a node keeping the closure unread only; a first sync interrupted and resumed; start-up and the closure walk, each at n and 10n units.

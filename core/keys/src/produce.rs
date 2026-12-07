@@ -1,4 +1,4 @@
-//! Box production: rotations, grants and re-seals (spec/crypto.md §4 Sealing, spec/permissions.md §3 Sealing).
+//! Box production: rotations, grants and re-seals (spec/keys.md §12 Sealing, spec/keys.md §12 Sealing).
 //! Boxing an epoch's secret is encrypting under it: callers check the covers rule first
 //! (`covers`), except for the epochs a rotation creates.
 
@@ -15,7 +15,7 @@ use osis_schema::core_types::{BoxKey, JointBox, KemKey, Keys, Sealed, SealedBox,
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What the writer knows of a holder's keys: its keysets per role to seal to, each with its KEM
-/// key (one; several ascending: a joint box, spec/crypto.md §4 Seal), and role secrets of the
+/// key (one; several ascending: a joint box, spec/keys.md §12 Seal), and role secrets of the
 /// holder the writer holds (symmetric boxes, e.g. a thing's mint admin, or the node's own
 /// things).
 #[derive(Clone, Debug, Default)]
@@ -52,8 +52,8 @@ impl HolderKeys {
     }
 }
 
-/// A holder to box: its tid, its role on the thing, its keys, and its floor on the thing (spec/crypto.md
-/// §4, Floors: boxed only at read epochs whose floor is at least it). The public (`Tid::PUBLIC`)
+/// A holder to box: its tid, its role on the thing, its keys, and its floor on the thing (spec/keys.md
+/// §8, Floors: boxed only at read epochs whose floor is at least it). The public (`Tid::PUBLIC`)
 /// has no keys: it is boxed in the open form (`Recipient::public`).
 #[derive(Clone, Debug)]
 pub struct Recipient {
@@ -84,7 +84,7 @@ fn box_items(thing: &Tid, rcpt: &Recipient, items: &[Item], rng: &mut dyn Crypto
     for i in items {
         let slot = BoxSlot { thing: *thing, holder, role: i.role, epoch: i.epoch };
         let key = box_key(holder, i.role, &i.epoch);
-        // the public: the secret in clear, and no record (it holds no keys, spec/crypto.md
+        // the public: the secret in clear, and no record (it holds no keys, spec/keys.md
         // §4 Boxes). Invariant: the open form is written only to the zero tid, so a secret is
         // in clear only where its thing's grants give the public that role
         if holder.is_public() {
@@ -121,7 +121,7 @@ fn sealed(pk: &KemPublicKey, slot: &BoxSlot, keyset: Option<Epoch>, i: &Item, rn
     Ok(SecretBox::Sealed(SealedBox { keyset: keyset.as_ref().map(to_schema), suite: SUITE, sealed: Sealed::X25519MlKem768(sealed) }))
 }
 
-/// A joint box to the holder's keysets `ks` (ascending, at least two) (spec/crypto.md §4, Seal).
+/// A joint box to the holder's keysets `ks` (ascending, at least two) (spec/keys.md §12, Seal).
 fn joint(ks: &[(Epoch, KemPublicKey)], slot: &BoxSlot, i: &Item, rng: &mut dyn CryptoRngCore) -> Result<SecretBox, Error> {
     let item = BoxItem { role: i.role, epoch: i.epoch, secret: i.secret.clone() };
     let to: Vec<(Epoch, &KemPublicKey)> = ks.iter().map(|(e, pk)| (*e, pk)).collect();
@@ -129,7 +129,7 @@ fn joint(ks: &[(Epoch, KemPublicKey)], slot: &BoxSlot, i: &Item, rng: &mut dyn C
     Ok(SecretBox::Joint(JointBox { keysets: ks.iter().map(|(e, _)| to_schema(e)).collect(), suite: SUITE, sealed: Sealed::X25519MlKem768(sealed) }))
 }
 
-/// A symmetric box under the holder's secret `s` of `epoch_s` (spec/crypto.md §4 Boxes, spec/wire.md
+/// A symmetric box under the holder's secret `s` of `epoch_s` (spec/keys.md §4 Boxes, spec/wire.md
 /// §7).
 fn symmetric(slot: &BoxSlot, i: &Item, s: &Secret32, epoch_s: Epoch) -> Result<SecretBox, Error> {
     let wrap = wrap_symmetric_box(s, slot, epoch_s, i.secret)?;
@@ -145,11 +145,11 @@ pub struct Rotated {
     /// The epochs it supersedes, as a node holding its secret reads them from its commit: those
     /// its keyset lists (`SecretsWrite::rotation_commit`) and those its history box lists.
     pub supersedes: BTreeSet<Epoch>,
-    /// The floor its history box writes (spec/crypto.md §4, Floors; 0 but at read).
+    /// The floor its history box writes (spec/keys.md §8, Floors; 0 but at read).
     pub floor: u64,
 }
 
-/// The lowerings every keyset of a rotation carries (spec/crypto.md §4, Carried lowerings): the
+/// The lowerings every keyset of a rotation carries (spec/keys.md §5, Carried lowerings): the
 /// commits lowering a writer or admin of the thing or of a thing below it that the rotator
 /// holds in effect (`lowerings`), and whether the rotation's own commit is one (`lowers`: a
 /// keyset cannot name its own commit). A node holds the keyset only once it holds them.
@@ -160,17 +160,17 @@ pub struct Carried {
 }
 
 /// Per rotated role, the holders a rotation leaves out of it, each with the keysets of it
-/// of that role its keyset records, each with its causes' commit IDs (spec/crypto.md §4, Left
+/// of that role its keyset records, each with its causes' commit IDs (spec/keys.md §12, Left
 /// out): every node holding a cause that stands leaves that holder out at that keyset.
 pub type LeftOut = BTreeMap<Role, BTreeMap<Tid, BTreeMap<Epoch, BTreeSet<osis_base::CommitId>>>>;
 
-/// A rotation's writes (spec/crypto.md §4 Epochs and keysets): one role commit carries them.
+/// A rotation's writes (spec/keys.md §1 Epochs and keysets): one role commit carries them.
 #[derive(Clone, Debug)]
 pub struct Rotation {
     pub rotated: Vec<Rotated>,
     pub secrets: SecretsWrite,
     pub keys: KeysWrite,
-    /// The names every history box it writes carries (spec/crypto.md §4 Names).
+    /// The names every history box it writes carries (spec/keys.md §6 Names).
     pub names: Names,
     wrap: Option<Epoch>,
 }
@@ -182,7 +182,7 @@ impl Rotation {
     }
 
     /// Records the new epochs, secrets and names in the rotator's own view. Their establishment
-    /// comes from the rotation commit, applied (spec/crypto.md §4 Names); the names are the rotator's
+    /// comes from the rotation commit, applied (spec/keys.md §6 Names); the names are the rotator's
     /// own, held here.
     pub fn record(&self, epochs: &mut ThingEpochs) {
         for r in &self.rotated {
@@ -195,7 +195,7 @@ impl Rotation {
     /// `held` (an established view) as the rotation commit being made sees it, before it has an
     /// ID: the rotation recorded and its epochs established, as that commit, applied, establishes
     /// them (its rotations recorded under a placeholder ID; a scratch view, never kept). What the
-    /// commit itself writes under them (spec/crypto.md §4 Established and current: the rotation commit's own writes).
+    /// commit itself writes under them (spec/keys.md §9 Established and current: the rotation commit's own writes).
     pub fn preview(&self, held: &ThingEpochs) -> Result<ThingEpochs, Error> {
         let mut a = held.clone();
         self.record(&mut a);
@@ -208,26 +208,26 @@ impl Rotation {
     }
 
     /// The read epoch it supersedes whose secret the rotator holds with the greatest n: what the
-    /// rotation commit is wrapped under (spec/crypto.md §5). None when read is not rotated.
+    /// rotation commit is wrapped under (spec/crypto.md §4). None when read is not rotated.
     pub fn wrap_epoch(&self) -> Option<Epoch> {
         self.wrap
     }
 }
 
-/// The boxes a rotation removes (spec/crypto.md §4 Sealing): those keyed with a rotated role at an epoch
+/// The boxes a rotation removes (spec/keys.md §12 Sealing): those keyed with a rotated role at an epoch
 /// whose secret its history box carries (`carried`). A box at an epoch it cannot open, does not
-/// hold established or may not carry (below a cut, spec/crypto.md §4 Floors) stands: it still
+/// hold established or may not carry (below a cut, spec/keys.md §8 Floors) stands: it still
 /// opens for its holder (which then adds that secret to the history where the carry rule lets
 /// it, `history_adds`), and anchors and staleness read current epochs only.
 fn removals(carried: &BTreeMap<Role, BTreeSet<Epoch>>, held_secrets: &Secrets) -> BTreeSet<BoxKey> {
     held_secrets.boxes.keys().filter(|k| carried.get(&k.role).is_some_and(|c| from_schema(&k.epoch).is_ok_and(|e| c.contains(&e)))).cloned().collect()
 }
 
-/// Rotates `roles` of `thing` (spec/crypto.md §4 Epochs and keysets, spec/permissions.md §3 Rotation duties): per role a fresh
+/// Rotates `roles` of `thing` (spec/keys.md §1 Epochs and keysets, spec/keys.md §13 Rotation duties): per role a fresh
 /// secret at n+1 (n = greatest n of its current and unsuperseded epochs, held or not; epochs merely
 /// seen, with no valid rotation commit or snapshot, never count), boxes for every holder holding
 /// the role (mint admin included while its record grant stands), the history box of every
-/// distinct earlier established secret held with `names` (spec/crypto.md §4 History: the departures from
+/// distinct earlier established secret held with `names` (spec/keys.md §7 History: the departures from
 /// `thing` the rotator holds), the keyset listing every current and unsuperseded epoch but foreign ones, and the removal of the role's boxes at the epochs whose
 /// secret is held. No current secret is needed: an epoch the rotator cannot open is superseded
 /// unread, and a holder of its secret adds it to the new epoch's history (`history_adds`).
@@ -241,12 +241,12 @@ pub fn rotate(thing: &Tid, roles: &BTreeSet<Role>, held: &ThingEpochs, held_secr
 /// `rotate`, each rotated role's keyset recording `left_out` (the holders the rotation
 /// leaves out of it, with the keysets of each it was left out at and their causes: `LeftOut`; a
 /// keyset with no cause left unrecorded) and carrying
-/// `carried` (`Carried`). `cut`: a grant without history (spec/crypto.md §4, Floors): the read
+/// `carried` (`Carried`). `cut`: a grant without history (spec/keys.md §8, Floors): the read
 /// floor is its own n and its history box carries no earlier secret, so it removes no box.
 /// `seed`: a link key's minting, a rotation from none whose secrets are the seed's
 /// `kdf("role <role>", seed)`, not random (spec/crypto.md §3); refused for any other rotation.
-/// `bare`: the rotated roles whose keysets carry no KEM key (spec/crypto.md §3, Published KEM
-/// keys: the rotator decides). Every new epoch is random (spec/crypto.md §4 Rotation).
+/// `bare`: the rotated roles whose keysets carry no KEM key (spec/keys.md §1, Published KEM
+/// keys: the rotator decides). Every new epoch is random (spec/keys.md §1 Rotation).
 #[allow(clippy::too_many_arguments)]
 pub fn rotate_leaving_out(thing: &Tid, roles: &BTreeSet<Role>, held: &ThingEpochs, held_secrets: &Secrets, holders: &[Recipient], left_out: &LeftOut, carried: &Carried, bare: &BTreeSet<Role>, names: &Names, cut: bool, seed: Option<&Secret32>, rng: &mut dyn CryptoRngCore) -> Result<Rotation, Error> {
     if seed.is_some() && ROLES.iter().any(|q| held.role(*q).epochs().next().is_some()) {
@@ -275,7 +275,7 @@ pub fn rotate_leaving_out(thing: &Tid, roles: &BTreeSet<Role>, held: &ThingEpoch
             None => Secret32::random(rng),
         });
         let epoch = Epoch::derive(thing, r, n + 1, &secret)?;
-        // the floor (spec/crypto.md §4, Floors): a cut's own n; else the greatest floor among
+        // the floor (spec/keys.md §8, Floors): a cut's own n; else the greatest floor among
         // its rotator and the holders it boxes (each boxed, none handed what lies below its own)
         let cut = cut && r == Role::Read;
         let floor = match (cut, re.has_floors()) {
@@ -287,27 +287,27 @@ pub fn rotate_leaving_out(thing: &Tid, roles: &BTreeSet<Role>, held: &ThingEpoch
         if r == Role::Read {
             // the greatest n it supersedes whose secret is held: one exists whenever any read
             // secret is held (the rotator may hold no current one). By n, not order n
-            // (spec/crypto.md §5): encrypting nodes judge from the thing's own epochs, where derived
+            // (spec/crypto.md §4): encrypting nodes judge from the thing's own epochs, where derived
             // ones keep no order n
             wrap = newest_of(established.iter().map(|(e, _)| e));
         }
-        // the carry rule (spec/crypto.md §4 Floors): what its floor lets in (its rotator's is at most it);
+        // the carry rule (spec/keys.md §8 Floors): what its floor lets in (its rotator's is at most it);
         // a cut's floor, its own n, none
         let earlier: Vec<(Epoch, Secret32)> = established.into_iter().filter(|(e, _)| !cut && re.carries_into(floor, e)).collect();
         in_history.insert(r, earlier.iter().map(|(e, _)| *e).collect());
         floors.insert(r, floor);
-        // every earlier roles secret held, the carry rule aside (spec/crypto.md §4, Roles secrets)
+        // every earlier roles secret held, the carry rule aside (spec/keys.md §7, Roles secrets)
         let roles = re.held_roles().into_iter().filter(|(e, _)| e.n() <= n).collect();
         let entry = HistoryEntry { earlier: earlier.clone(), names: names.to_value(), floor, roles };
         secrets.history.insert(history_key(r, &epoch), seal_history(&secret, thing, r, &epoch, &entry)?);
         // the keyset lists its current epochs but derived ones (every rotation supersedes them,
-        // spec/crypto.md §4 Supersedes) and foreign ones (spec/validity.md §5.4 Foreign: its
+        // spec/keys.md §1 Supersedes) and foreign ones (spec/validity.md §5.4 Foreign: its
         // history box carries them; listed, the other side of a fork below would find its own
         // keysets stale, ForkDepth `FD_fork_list`)
         let listed: BTreeSet<Epoch> = current.iter().filter(|e| re.provenance(e) != Some(Provenance::Derived) && !re.is_foreign(e)).copied().collect();
         let mut ks = keyset(r, &epoch, &secret, &listed, names, !bare.contains(&r));
         // a keyset with no cause is never recorded (spec/wire.md §7 Left out: nonempty, a reader
-        // takes such a body as bad input); it would count for nothing (spec/crypto.md §4 Left
+        // takes such a body as bad input); it would count for nothing (spec/keys.md §12 Left
         // out: every block has a cause), and M stays unboxed all the same
         for (m, out) in left_out.get(&r).into_iter().flatten() {
             let out: BTreeMap<_, _> = out.iter().filter(|(_, causes)| !causes.is_empty()).map(|(x, causes)| (to_schema(x), causes.clone())).collect();
@@ -337,7 +337,7 @@ pub fn rotate_leaving_out(thing: &Tid, roles: &BTreeSet<Role>, held: &ThingEpoch
     secrets.removed = removals(&in_history, held_secrets);
     // a holder with no keyset known for a role it holds is left unboxed (re-sealed later)
     for m in holders {
-        // the boxing rule (spec/crypto.md §4 Floors): at a read epoch of floor at least the holder's
+        // the boxing rule (spec/keys.md §8 Floors): at a read epoch of floor at least the holder's
         let allowed = |x: &&Rotated| !held.role(x.role).has_floors() || floors.get(&x.role).is_some_and(|f| *f >= m.floor);
         let items: Vec<Item> = rotated.iter().filter(|x| x.role <= m.role).filter(allowed).map(|x| Item { role: x.role, epoch: x.epoch, secret: &x.secret }).collect();
         if !items.is_empty() {
@@ -345,13 +345,13 @@ pub fn rotate_leaving_out(thing: &Tid, roles: &BTreeSet<Role>, held: &ThingEpoch
         }
     }
     // each box to a holder recorded beside its keyset, naming the keysets the box names
-    // (spec/crypto.md §4 Box records): what makes the new epoch foreign where one is held
+    // (spec/validity.md §5.5 Box records): what makes the new epoch foreign where one is held
     // invalid or foreign
     keys.sealed = secrets.boxes.iter().filter(|(k, _)| !k.holder.0.is_public()).map(|(k, b)| (k.clone(), box_keysets(b).into_iter().collect())).collect();
     Ok(Rotation { rotated, secrets, keys, names: names.clone(), wrap })
 }
 
-/// What a node writes as the history box of one current epoch (spec/crypto.md §4, History box):
+/// What a node writes as the history box of one current epoch (spec/keys.md §7, History box):
 /// the earlier secrets the live entries it opens list and every earlier superseded established
 /// secret it holds (a current fork's travels by box and by the rotation listing it, never by history: what an epoch
 /// supersedes is read alike by every node, its keyset listing every fork its rotator knew),
@@ -364,9 +364,9 @@ pub struct HistoryBox {
     pub listed: BTreeSet<Epoch>,
     /// The epoch's names, copied from a met entry (a bound one first).
     pub names: Names,
-    /// The epoch's floor as this node reads it (spec/crypto.md §4, Floors), written again.
+    /// The epoch's floor as this node reads it (spec/keys.md §8, Floors), written again.
     pub floor: u64,
-    /// Every earlier roles secret the entry carries apart from `earlier` (spec/crypto.md §4,
+    /// Every earlier roles secret the entry carries apart from `earlier` (spec/keys.md §7,
     /// Roles secrets): those the live entries list and every one held.
     pub roles: BTreeMap<Epoch, Secret32>,
     /// The epochs whose roles secret the live entries list.
@@ -395,7 +395,7 @@ impl HistoryBox {
 pub type HistoryBoxes = BTreeMap<(Role, Epoch), HistoryBox>;
 
 /// The history boxes this node writes for the current established epochs of `thing` whose secret
-/// it holds (spec/crypto.md §4 History): each opened live entry's secrets (`alts`: the live entries of
+/// it holds (spec/keys.md §7 History): each opened live entry's secrets (`alts`: the live entries of
 /// keys holding several), plus every earlier established secret held, and the names of a met
 /// entry (`names_held`). An epoch no met entry names is left out: nothing is written under it.
 pub fn history_boxes(thing: &Tid, held: &ThingEpochs, secrets: &Secrets, alts: &HistoryAlts, names_held: &dyn Held) -> HistoryBoxes {
@@ -421,12 +421,12 @@ pub fn history_boxes(thing: &Tid, held: &ThingEpochs, secrets: &Secrets, alts: &
                     roles.insert(x, rx);
                 }
             }
-            // every earlier roles secret held, the carry rule aside (spec/crypto.md §4, Roles
+            // every earlier roles secret held, the carry rule aside (spec/keys.md §7, Roles
             // secrets)
             for (x, rx) in re.held_roles().into_iter().filter(|(x, _)| x.n() < e.n()) {
                 roles.entry(x).or_insert(rx);
             }
-            // the carry rule (spec/crypto.md §4 Floors): what the live entries list goes again as it is
+            // the carry rule (spec/keys.md §8 Floors): what the live entries list goes again as it is
             // (every holder of e reads it already); what this node adds, only as e's floor and
             // its rotator's let in
             for (x, sx) in re.held_established().filter(|(x, _)| x.n() < e.n() && !re.is_current(x) && re.carries(&e, x)) {
@@ -439,7 +439,7 @@ pub fn history_boxes(thing: &Tid, held: &ThingEpochs, secrets: &Secrets, alts: &
     out
 }
 
-/// A **history add** (spec/crypto.md §4 Rotation duties): the history boxes of `hist` (this node's, for the
+/// A **history add** (spec/keys.md §13 Rotation duties): the history boxes of `hist` (this node's, for the
 /// epochs it may encrypt under) carrying an earlier secret or roles secret no live entry lists,
 /// each written whole beside the entries there (a put of a new entry, resetting nothing: any
 /// holder of the epoch may add one). Empty when every one held is listed already.
@@ -455,7 +455,7 @@ pub fn history_adds(thing: &Tid, held: &ThingEpochs, hist: &HistoryBoxes) -> Res
     Ok(out)
 }
 
-/// A grant or a re-share (spec/crypto.md §4 Sealing, spec/permissions.md §3 Sealing): `rcpt`'s boxes for `roles`
+/// A grant or a re-share (spec/keys.md §12 Sealing, spec/keys.md §12 Sealing): `rcpt`'s boxes for `roles`
 /// (those at or below its role) at each of their current (established) epochs whose secret is
 /// held, with those epochs' history boxes written again from `hist` (`history_boxes`: what the
 /// live entries list and what this node holds). `Ok(None)` when a needed keyset is unknown;
@@ -470,7 +470,7 @@ pub fn box_holder(
 ) -> Result<Option<SecretsWrite>, Error> {
     let mut out = box_at(thing, held, hist, rcpt, roles, &|_, _| true, rng)?;
     // a grant with history also boxes each dropped epoch held that the holder's floor allows: no
-    // history entry carries it on (spec/crypto.md §4, Floors)
+    // history entry carries it on (spec/keys.md §8, Floors)
     if let Some(w) = &mut out
         && roles.contains(&Role::Read)
         && rcpt.role >= Role::Read
@@ -481,7 +481,7 @@ pub fn box_holder(
     Ok(out)
 }
 
-/// One role a freezing grant freezes (spec/crypto.md §4 Derived epochs, Freezing): its derived
+/// One role a freezing grant freezes (spec/keys.md §3 Derived epochs, Freezing): its derived
 /// epoch and that epoch's epoch of the mint admin.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Freeze {
@@ -490,7 +490,7 @@ pub struct Freeze {
     pub base: Epoch,
 }
 
-/// The write of a grant freezing `frozen` (spec/crypto.md §4 Derived epochs, Freezing): each of
+/// The write of a grant freezing `frozen` (spec/keys.md §3 Derived epochs, Freezing): each of
 /// `rcpts` (the grantee and the mint admin) boxed at each frozen epoch at or below its role that
 /// its floor allows, each frozen epoch's history box written again from `hist` (what its writer
 /// holds) with no names, as its frozen keyset says, and the frozen keysets. `Ok(None)` when a
@@ -519,7 +519,7 @@ pub fn freeze(thing: &Tid, held: &ThingEpochs, hist: &HistoryBoxes, rcpts: &[Rec
     Ok(Some((out, keys)))
 }
 
-/// The **tip add** (spec/crypto.md §4, Floors): boxes of the dropped epochs `epochs` (secrets
+/// The **tip add** (spec/keys.md §8, Floors): boxes of the dropped epochs `epochs` (secrets
 /// held) to `rcpt`, each that its floor allows. `Ok(None)` when a needed keyset is unknown.
 pub fn box_dropped(thing: &Tid, held: &ThingEpochs, rcpt: &Recipient, epochs: &BTreeSet<Epoch>, rng: &mut dyn CryptoRngCore) -> Result<Option<SecretsWrite>, Error> {
     let mut out = SecretsWrite::default();

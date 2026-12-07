@@ -82,7 +82,7 @@ pub const ROLE_KEEP_MS: u64 = 90 * DAY_MS;
 pub const DEPOSITS_WAITING: usize = 32;
 /// See `DEPOSITS_WAITING`, in bytes: that many recommended budget entries of 32 KiB.
 pub const DEPOSITS_WAITING_BYTES: usize = DEPOSITS_WAITING * 32 * 1024;
-/// Most hops in a section's derivation list (spec/wire.md §2, §4 Section; spec/crypto.md §4
+/// Most hops in a section's derivation list (spec/wire.md §2, §4 Section; spec/keys.md §3
 /// Derived epochs). fixed.
 pub const MAX_CHAIN_DEPTH: usize = 64;
 /// Most things listed in one stated path (spec/wire.md §2, §4 `Path`; spec/permissions.md §1.4 Paths).

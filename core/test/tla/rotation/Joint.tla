@@ -1,5 +1,5 @@
 ------------------------------- MODULE Joint -------------------------------
-(* Sealing thing A to a forked holder M (spec/crypto.md §4, Seal). *)
+(* Sealing thing A to a forked holder M (spec/keys.md §12, Seal). *)
 (* M's admins fork M at once, each removing a node the other keeps; A's   *)
 (* writers (not in M: they judge M by its keysets alone) forked A sealing  *)
 (* M at one fork each, so A's anchors fork. A rotation of A is due. Rule    *)

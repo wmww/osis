@@ -7,7 +7,7 @@ Other permission notes: removal and frontiers: notes/removal.md; addenda: notes/
 
 ## Concepts
 - **Terms** (spec/permissions.md §1.1): roles are given by role grants, and a thing with a role is a holder ("Dana holds write on X"); a strong says a thing belongs to a closure ("Work holds this note") and grants nothing (notes/node-closure.md Design rules). One word per sense in code, API, CLI and spec; a CRDT set's value is an element, a `Slots` entry a slot.
-- Any thing may have holders: people, agents, organizations, shared documents, a single shared note; it gets random epochs only when a holder outside its mint admin needs them (spec/crypto.md §4 Derived epochs). Identity is the tid, so keys rotate freely.
+- Any thing may have holders: people, agents, organizations, shared documents, a single shared note; it gets random epochs only when a holder outside its mint admin needs them (spec/keys.md §3 Derived epochs). Identity is the tid, so keys rotate freely.
 - A role on a thing covers both editing the thing and acting as it: only the role-class aspects would differ, and they are admin-gated anyway.
 - Admins are equals: seniority ranking is unintuitive and leaks into UX. A hostile admin is out of scope beyond per-node sides in a fight (notes/disputes.md).
 - Not promised: anonymity against network, timing and style analysis; removal reaching a thing's holders before one of the remover's nodes next syncs it.

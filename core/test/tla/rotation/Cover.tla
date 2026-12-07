@@ -1,5 +1,5 @@
 -------------------------------- MODULE Cover --------------------------------
-(* Which epochs cover a departure (spec/crypto.md §4 Names, Covers: the     *)
+(* Which epochs cover a departure (spec/keys.md §6 Names, Covers: the     *)
 (* pin). One thing, read role. Mint admin O and admin P are honest; L is *)
 (* an admin that leaves by self-removal (S) and may forge: a history entry at *)
 (* an epoch it holds listing S, a backdated rotation (valid: it was admin at  *)
@@ -25,7 +25,7 @@
 (* through a holder, so no rotation of this thing names it, and honest *)
 (* writers re-seal holders they see unboxed at a current epoch they hold.    *)
 (* KeylessHolds (negative control): L, gone, still counts as holding the     *)
-(* role (spec/crypto.md §4 Holds counting a keyless grant's path).          *)
+(* role (spec/keys.md §2 Holds counting a keyless grant's path).          *)
 (* MetVoid: a void name is met only where its write applies nothing (FALSE:  *)
 (* the negative control).                                                    *)
 (* Commits are delivered whole in any order; boxes are global (crypto is     *)
@@ -95,7 +95,7 @@ Walk(H) == WalkSeq(H, Init0, Sorted(GrantWrites(H)))
 \* the grants just before c's point
 Before(H, c) == [grant |-> Walk(H).pre[c.id]]
 
-\* ---- the pin (spec/crypto.md §4 Covers) --------------------------------------
+\* ---- the pin (spec/keys.md §10 Covers) --------------------------------------
 \* the held writes on h's grant, dropped ones included (they apply nothing), in ts order
 Writes(H, h) == Sorted({c \in cs : c.kind \in {"chg", "self"} /\ c.id \in H /\ c.h = h})
 Ap(H, c) == c.id \in Walk(H).ap
@@ -142,7 +142,7 @@ Holds(n, p) == Role(n, p) >= READ
 AuthHolds(n, p) == Holds(n, p) \/ (KeylessHolds /\ p = "L")
 Departed(n) == {h \in Members : Role(n, h) = NONE}
 
-\* Covers (spec/crypto.md §4 Departures and covering): the departure of h at n by epoch e: a met bound entry pins it; an
+\* Covers (spec/keys.md §10 Departures and covering): the departure of h at n by epoch e: a met bound entry pins it; an
 \* epoch whose secret n lacks covers nothing (its history box is closed to it)
 Covers(n, e, h) ==
   LET ep == Ep(e)
@@ -175,7 +175,7 @@ Deliver(n) == \E c \in cs : c.id \notin held[n] /\ held' = [held EXCEPT ![n] = @
 \* established secrets n holds
 HonestRots == Cardinality({c \in cs : c.kind = "rot" /\ c.author \in Honest})
 \* a rotator holds the role in its own view (one that does not makes no valid rotation; a box it
-\* writes anyway opens for its holder with any secret it held: spec/crypto.md §4 Boxes)
+\* writes anyway opens for its holder with any secret it held: spec/keys.md §4 Boxes)
 Rotate(n) ==
   /\ (NeedRot(n) \/ Withdraw(n)) /\ HonestRots < MaxE /\ Role(n, n) = ADMIN
   /\ LET id == "R" \o ToString(Len(eps))
@@ -189,7 +189,7 @@ Rotate(n) ==
 
 \* what the entries at e carry
 ListedAt(e) == Ep(e).hist \cup {p[2] : p \in {q \in adds : q[1] = e}}
-\* a history add (spec/crypto.md §4, History box): n holds an earlier established secret no
+\* a history add (spec/keys.md §7, History box): n holds an earlier established secret no
 \* entry at a current epoch it holds and may encrypt under lists; the new entry copies the
 \* names of a met entry bound to the epoch's commit
 HistAdd(n) ==

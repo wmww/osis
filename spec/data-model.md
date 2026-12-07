@@ -83,10 +83,10 @@ Values are CBOR (RFC 8949) in this profile. A decoder MUST reject anything outsi
 - A blob, a string in register encoding, or a set element or map key whose canonical encoding exceeds `CHUNK_THRESHOLD` (spec/wire.md §2) MUST be chunked; one at or below it MUST NOT be. This holds for ephemeral content too (its chunks are ephemeral blobs, spec/wire.md §5), but a role-class aspect's values (§9) stay inline whatever their size.
 - A delta on any other aspect holding such a value unchunked is bad by itself (spec/commits.md §4), judged without its type: a `Str` or `Bytes` in a register value, a set or bag element's whole value, a map key.
 - **Chunking**: content-defined boundaries over the canonical bytes give a tree whose leaves are chunks and whose interior nodes hold links with the plaintext length under each; the value's place holds the root link. Chunker, tree shape and node layout: spec/wire.md §6.
-- Each chunk and interior node is a blob encrypted under a fresh random key (spec/sync-store.md §1). A **link** is (keyed content hash of the subtree, blob ID, suite byte || 32-byte blob key, the blob's 16-byte prefix salt) (spec/crypto.md §6); a decoder rejects any other shape. The root's content hash is a function of the value's canonical bytes alone (spec/wire.md §6); a link's salt is its writer's claim, unchecked when reading.
+- Each chunk and interior node is a blob encrypted under a fresh random key (spec/sync-store.md §1). A **link** is (keyed content hash of the subtree, blob ID, suite byte || 32-byte blob key, the blob's 16-byte prefix salt) (spec/crypto.md §5); a decoder rejects any other shape. The root's content hash is a function of the value's canonical bytes alone (spec/wire.md §6); a link's salt is its writer's claim, unchecked when reading.
 - Two large values are equal iff their keyed content hashes are, whatever their link bytes.
 - A link stands only where the type takes one: a blob, string or `any` position, or a set element or map key (or a position inside one) whose type is not **small**. Small types cannot exceed `CHUNK_THRESHOLD`: `bool`, `int`, `float`, `strong`, `weak`, `ref`, counter, max, min, and an enum none of whose cases has a payload. A link anywhere else is a type mismatch (spec/versioning.md §5), reported by a typed read without fetching it; in a core aspect it is bad input (spec/crdt.md §3.3 rule 7).
-- A read that materializes a link it cannot read (a blob of its tree not held, a blob ID nothing holds, a blob failing to decrypt or verify under the thing's dedup secret, spec/crypto.md §6, or a value nesting deeper than its position leaves room for, §5) MUST fail only that position, reporting a diagnostic:
+- A read that materializes a link it cannot read (a blob of its tree not held, a blob ID nothing holds, a blob failing to decrypt or verify under the thing's dedup secret, spec/crypto.md §5, or a value nesting deeper than its position leaves room for, §5) MUST fail only that position, reporting a diagnostic:
   - the link reads as absent, and so do its list or set element, its map entry or struct field, and an enum whose payload it is; at the aspect root the aspect reads absent; the rest of the value reads;
   - every read applies this alike: typed, untyped, per path and watches;
   - a read of one commit's body (a listed part) holding such a link reads that body whole as not fetched;
@@ -94,7 +94,7 @@ Values are CBOR (RFC 8949) in this profile. A decoder MUST reject anything outsi
 - Every blob is at most `MAX_BLOB` bytes (spec/wire.md §2); a commit's bound is its header lists' (spec/commits.md §1). A lowering's frontier (spec/validity.md §1) above `CHUNK_THRESHOLD` is chunked the same way.
 
 ## 7. Hashing
-- **Keyed content hashes** (delta hashes, link content hashes) are keyed BLAKE3 under the thing's **dedup secret** (spec/crypto.md §6), so only its readers can compute or confirm them.
+- **Keyed content hashes** (delta hashes, link content hashes) are keyed BLAKE3 under the thing's **dedup secret** (spec/crypto.md §5), so only its readers can compute or confirm them.
 - Unkeyed BLAKE3: tids (over creation records), commit IDs (over headers), blob IDs (over prefix and ciphertext).
 - There is no thing hash and no state hash.
 
@@ -121,10 +121,10 @@ The core aspects form the core schema, evolving under spec/versioning.md. `schem
 | `holds.0`, `tag.0` | §8 |
 | `roles.0`, `signers.0` | read as the role timeline's roster and key grants (spec/permissions.md §1, §2, spec/validity.md §1), not as the join of their deltas |
 | `addenda.0` | spec/validity.md §2.3 Addenda; read per delta, never as state, and never compacted |
-| `keys.0`, `secrets.0`, `actor.0` | spec/crypto.md §3, §4 Epochs and keysets; spec/sync-store.md §2; box layouts spec/wire.md §7 |
+| `keys.0`, `secrets.0`, `actor.0` | spec/crypto.md §3, spec/keys.md §1 Epochs and keysets; spec/sync-store.md §2; box layouts spec/wire.md §7 |
 | `dial.0` | each node's dial entry by node thing, each node writing its own (spec/sync-set.md §1, spec/sync-opens.md §1) |
 | `settings^.0`, `dial_on^.0` | on the node root (spec/sync-set.md §1) |
-| `clients^.0` | on the node root: the clients it serves, by client thing, each an actor (spec/crypto.md §3 Actors) acting by its roles (spec/sync-transport.md §6) |
+| `clients^.0` | on the node root: the clients it serves, by client thing, each an actor (spec/keys.md §1 Actors) acting by its roles (spec/sync-transport.md §6) |
 | `caps^.0` | on the thing `settings^.0` names: local policy limiting what peers make a node store unread, absent the defaults (spec/sync-store.md §5) |
 | `retention^.0` | the thing's setting (spec/history.md §3 The setting), with ordinary retention |
 | `purge.0` | what a purge request resetting nothing writes (spec/history.md §8 Purge) |

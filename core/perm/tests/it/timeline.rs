@@ -1,4 +1,4 @@
-//! The timeline's reads across grants (spec/permissions.md §1-§3), over a hand-built held set:
+//! The timeline's reads across grants (spec/permissions.md §1-§2), over a hand-built held set:
 //! standing, lowered holders, audits, key grants, the earliest `until`.
 
 use osis_base::{CommitId, CreationRecord, Holder, Role, SignKey, Tid, Time, Ts};
@@ -73,7 +73,7 @@ fn three() -> (World, Tid, Tid, Tid, Tid) {
     (w, a, b, c, t)
 }
 
-// spec/permissions.md §2.2, §3 Retain: a removal saying retain writes a value (`until` 0) but
+// spec/permissions.md §2.2, spec/keys.md §16 Retain: a removal saying retain writes a value (`until` 0) but
 // ends the grant: its holder stands no more, in every reading of standing.
 #[test]
 fn a_removal_saying_retain_ends_standing() {

@@ -1,5 +1,5 @@
 ------------------------------ MODULE JointRule ------------------------------
-(* When is a joint box to holder M blocked (spec/crypto.md §4, Seal)? *)
+(* When is a joint box to holder M blocked (spec/keys.md §12, Seal)? *)
 (* Static: every small configuration at once (Init), no steps. M forked    *)
 (* into two keysets; M's direct holders are node x and holders N,  *)
 (* P (members among nodes x, q). A node knows departures from M (any of  *)

@@ -8,7 +8,7 @@
 //! - `paths::rank`: admin rank over grant writes, no trust set (notes/rank-design.md). Search `rank`.
 //! - `paths::proofs`: connection proofs by claimed path (spec/sync-opens.md §2). Searches
 //!   `proofs`, `proofs-exh`.
-//! - `leave`: an own self-removal binding its author's node once out (spec/permissions.md §3 Own
+//! - `leave`: an own self-removal binding its author's node once out (spec/keys.md §15 Own
 //!   self-removal). Searches `leave`, `leave-exh`.
 //! Binary: `cargo run --bin roles-model -- [samples] [mode]`; `cargo test` runs the hand worlds.
 

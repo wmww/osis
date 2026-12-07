@@ -20,7 +20,7 @@
 //!   only what it would pull, and its tombstone refuses a deleted one);
 //! - per own commit under a read S: held elsewhere (§2), recorded on the entry durably
 //!   (`Store::set_elsewhere`);
-//! - per self-removal the engine waits on: whether it is out (spec/permissions.md §3 Own
+//! - per self-removal the engine waits on: whether it is out (spec/keys.md §15 Own
 //!   self-removal, `removal_done`). Told to the engine (`Engine::removal_done`);
 //! - complete passes (spec/sync-status.md §1) of each unit the engine wants one of, a fresh Pull at each source,
 //!   ended by every source caught up since and every recorded peer read at its next connection,
@@ -240,7 +240,7 @@ pub trait Ground: Net {
     /// Tells the engine sync is done waiting for a self-removal (it drops the secrets).
     fn removal_done(&mut self, c: &CommitId) -> Result<()>;
     /// Whether the engine wants a complete pass of S, and the pass place the pass must begin
-    /// after (spec/permissions.md §3 Complete pass: the newest role commit of one of S's things
+    /// after (spec/keys.md §14 Complete pass: the newest role commit of one of S's things
     /// from elsewhere it applied; spec/sync-status.md §3).
     fn pass_wanted(&mut self, s: &Unit) -> Result<Option<u64>>;
     /// Begins a pass: the next pass place (`Engine::begin_pass`), one count with role arrivals and
@@ -829,7 +829,7 @@ impl Status {
         }
     }
 
-    /// Complete passes (§1, spec/permissions.md §3 Complete pass): begun for each unit the
+    /// Complete passes (§1, spec/keys.md §14 Complete pass): begun for each unit the
     /// engine wants one of, each pass's end told.
     fn passes(&mut self, g: &mut impl Ground, pulls: &mut Vec<ConnId>) -> Result<bool> {
         let mut acted = false;
@@ -1149,7 +1149,7 @@ fn holds_entry(g: &mut impl Ground, s: &Unit, b: &BlobId, first: Option<Position
     shown || src.class == SourceClass::Reader && !ended && first.is_some_and(|f| at.is_some_and(|p| p >= f))
 }
 
-/// Whether self-removal `c` is out (spec/permissions.md §3 Own self-removal): under
+/// Whether self-removal `c` is out (spec/keys.md §15 Own self-removal): under
 /// each read S it has a body under (`ids`), held elsewhere or no peer that counts for it
 /// (spec/sync-set.md §3 To be waited for) to
 /// wait for (`Opens::waited`), and no peer leaving by it (the account's other nodes, a group's

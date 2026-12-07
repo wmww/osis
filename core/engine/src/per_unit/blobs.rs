@@ -1,5 +1,5 @@
 //! Bodies, sealing, wraps, stamps, deposits and role keys (spec/sync-store.md §1-§3, §5;
-//! spec/crypto.md §5, §7): what a commit becomes under a unit, and the role keys a peer's head calls for.
+//! spec/crypto.md §4, §6): what a commit becomes under a unit, and the role keys a peer's head calls for.
 
 use crate::sync::Unit;
 use osis_base::memo::Memo;
@@ -22,7 +22,7 @@ pub struct Body {
     /// unit's thing may read; from `body` every held part; from `part_body` the copied ones.
     pub parts: Vec<usize>,
     pub expires: Option<u64>,
-    /// The header's blind (spec/crypto.md §5 Path entry).
+    /// The header's blind (spec/crypto.md §4 Path entry).
     pub blind: [u8; 16],
     /// The opened form `[Header, signature, [Part*]]` of what the blob carries (every held part
     /// of the commit, or a copy's parts); empty from `commit_bodies_under` (`body_plaintext`).
@@ -37,7 +37,7 @@ pub struct Body {
     pub to_unit: bool,
 }
 
-/// A wrap's fetch order (spec/crypto.md §5): 0 for a commit a judgment of other commits needs or a
+/// A wrap's fetch order (spec/crypto.md §4): 0 for a commit a judgment of other commits needs or a
 /// purge request (what it names does not show first), else the commit's `ts`. Read only to order
 /// this node's fetches.
 pub fn fetch_order(h: &osis_commit::Header) -> u64 {
@@ -79,7 +79,7 @@ pub struct OpenedBlob {
     /// unread.
     pub records: Vec<osis_base::CreationRecord>,
     /// Every section as it came, opened or not: what a fresh encryption of the commit copies
-    /// verbatim (`Engine::seal`'s `extra`, spec/crypto.md §5 Passing on).
+    /// verbatim (`Engine::seal`'s `extra`, spec/keys.md §17 Passing on).
     pub sections: Vec<Section>,
     /// A section opened under the blob key: a copy (`seal_to`), never copied into another
     /// encryption.
@@ -166,7 +166,7 @@ impl BodyCtx {
 /// The role keys this node holds for a head (spec/sync-store.md §2, spec/sync-store.md §6).
 #[derive(Clone, Default)]
 pub struct HeadKeys {
-    /// Opens (any held secret, spec/crypto.md §4 Blocked: opening is not encrypting under).
+    /// Opens (any held secret, spec/keys.md §11 Blocked: opening is not encrypting under).
     pub sync: Option<SigningSecret>,
     /// Stamps and deletes (an established epoch).
     pub write: Option<SigningSecret>,
@@ -196,7 +196,7 @@ impl std::fmt::Debug for HeadKeys {
 }
 
 /// The held epoch of role key `l`'s role whose key is `pk` (`keys`: `key_epochs` of `e`), with
-/// that key and whether that secret may be encrypted under (not reading-only, spec/crypto.md §4 Established and current).
+/// that key and whether that secret may be encrypted under (not reading-only, spec/keys.md §9 Established and current).
 fn matching(keys: &BTreeMap<[u8; 32], Epoch>, e: &ThingEpochs, l: RoleKey, pk: &osis_crypto::VerifyingKey) -> Option<(Epoch, SigningSecret, bool)> {
     let ep = *keys.get(&pk.to_bytes())?;
     let r = e.role(l.role());
@@ -241,7 +241,7 @@ impl crate::engine::Core {
     }
 
     /// The derivation hops of `t`'s write epoch `ep` up its record chain while it is derived
-    /// (spec/crypto.md §4 Derived epochs), nearest first, each the thing, with the random
+    /// (spec/keys.md §3 Derived epochs), nearest first, each the thing, with the random
     /// epoch they end at (thing, epoch).
     fn write_hops(&self, t: &Tid, ep: &Epoch) -> Option<Hops> {
         let (mut hops, mut at) = (Vec::new(), (*t, *ep));
@@ -257,7 +257,7 @@ impl crate::engine::Core {
 
     /// The write key of `t`'s write epoch `ep`, `s` its secret (spec/sync-store.md §2): a random
     /// epoch's from its secret; a derived one's additively from its epoch of the mint admin's
-    /// (spec/crypto.md §4 Derived epochs, Write key), whose secret this node then holds.
+    /// (spec/keys.md §3 Derived epochs, Write key), whose secret this node then holds.
     pub(crate) fn write_key(&self, t: &Tid, ep: &Epoch, s: &Secret32) -> Option<SigningSecret> {
         let (hops, (top, at)) = self.write_hops(t, ep)?;
         if hops.is_empty() {
@@ -370,15 +370,15 @@ impl Engine {
 
     /// Seals a body as a fresh blob (spec/sync-judgement.md §1, spec/wire.md §4; a fresh blob key,
     /// salt and blob ID): one section per thing (its role parts, `osis_schema::core_types::under_roles`, in one of their own under
-    /// the epoch's roles secret, spec/crypto.md §4 Roles secrets) among the commit's held parts that may go under
-    /// an epoch of this node's choosing (`opened::passes_on`, spec/crypto.md §5 Passing on), each
+    /// the epoch's roles secret, spec/keys.md §7 Roles secrets) among the commit's held parts that may go under
+    /// an epoch of this node's choosing (`opened::passes_on`, spec/keys.md §17 Passing on), each
     /// under that thing's read secret (`wrap_secret`: the newest current epoch, a rotation's under the epoch it
     /// supersedes); for the other parts the sections of `extra` (held sections of the commit,
     /// opened or not) copied verbatim where none of their parts is held stripped or dropped. A part neither covers
     /// is left out (one another wrote that this node read only under an epoch not established
     /// here; a thing's own record, whose current secret it lacks, which travels as a
     /// certificate copy), unless the body needs it (`b.parts`): then `None`, nothing is sealed
-    /// now. A derived epoch sealed under is noted (`note_sealed`, spec/crypto.md §4 Current).
+    /// now. A derived epoch sealed under is noted (`note_sealed`, spec/keys.md §9 Current).
     pub fn seal(&mut self, b: &Body, class: osis_blob::Class, extra: &[Section], rng: &mut dyn CryptoRngCore) -> Result<Option<Sealed>> {
         let pt = self.body_plaintext(b)?;
         if pt.is_empty() {
@@ -410,7 +410,7 @@ impl Engine {
             |(t, is_roles), parts| {
                 let t = (*t)?;
                 // role parts in a section of their own under the sync roles secret
-                // (spec/crypto.md §4, Roles secrets)
+                // (spec/keys.md §7, Roles secrets)
                 let role = if *is_roles { Role::Sync } else { Role::Read };
                 let (e, k) = self.section_secret(&id, &resolved, &t, of_thing.get(&t)?, parts, role)?;
                 Some((k, self.section_chain(&t, role, &e)))
@@ -645,7 +645,7 @@ impl Engine {
     /// (spec/sync-judgement.md §1: a unit carries the parts its thing may read, and certificate
     /// copies of role-class parts on any thing): content (`is_content`) on a thing `g` may not
     /// read now, left by a
-    /// removal since the per-unit copy was logged (spec/permissions.md §3 Lost access). With any,
+    /// removal since the per-unit copy was logged (spec/keys.md §15 Lost access). With any,
     /// `open_entry` takes none of the copy (`Opened::NotOpen`): those parts come from a body under
     /// their own thing's unit, which read fetches as missing once this node may hold it.
     /// Invariant: no part taken from a copy gives a node anything of a thing it cannot read now.
@@ -746,15 +746,15 @@ impl Engine {
         Ok(out)
     }
 
-    /// The secret a commit is wrapped under at a unit of `g` (spec/crypto.md §5): the read
+    /// The secret a commit is wrapped under at a unit of `g` (spec/crypto.md §4): the read
     /// secret of the newest current read epoch held; a blob carrying a role part of the thing
     /// `g`'s secrets derive from (`osis_schema::core_types::under_roles`), the roles secret of
     /// the newest current sync epoch held, so every holder of the thing, a node keeping it
-    /// unread included, opens it (spec/crypto.md §4 Roles secrets). A commit giving epochs of
+    /// unread included, opens it (spec/keys.md §7 Roles secrets). A commit giving epochs of
     /// that role (a rotation, a grant, a re-seal) goes under the newest epoch they supersede,
     /// never another (`giving_wrap_epoch`). `None`: no current secret held (stranded: nothing is
     /// logged), none of the superseded epochs held, or a part of `c` it carries this node may
-    /// not pass on under an epoch of its choosing (spec/crypto.md §5 Passing on).
+    /// not pass on under an epoch of its choosing (spec/keys.md §17 Passing on).
     pub fn wrap_secret(&mut self, g: &Tid, c: Option<(&CommitId, &[usize])>) -> Result<Option<Secret32>> {
         let role = if c.is_some_and(|(c, parts)| self.carries_roles(g, c, parts)) { Role::Sync } else { Role::Read };
         Ok(self.wrap_under(g, c, role)?.map(|(_, k)| k))
@@ -762,7 +762,7 @@ impl Engine {
 
     /// The secret a certificate blob (a certificate copy, a header-only copy, a record blob:
     /// `cert`; `c` its commit and parts, if any) is wrapped under at a unit of
-    /// `g` (spec/crypto.md §5 Who wraps under what). One a node keeping `g` unread reads
+    /// `g` (spec/crypto.md §4 Who wraps under what). One a node keeping `g` unread reads
     /// (`Certs::walk`: the evidence of `g`'s role entries, its holders' public key records): the
     /// roles secret of its certificate epoch, the least epoch a held commit giving sync epochs whose evidence
     /// holds it is wrapped under (`cert_epochs`), else of the newest current sync epoch, so a
@@ -867,7 +867,7 @@ impl Engine {
         let body: Vec<usize> = osis_commit::aspects_on(&h.aspects, g, |a| &a.tid).filter(|ai| held(self, *ai)).collect();
         let Some((under, _)) = self.wrap_under(g, Some((c, &body)), Role::Sync)? else { return Ok(None) };
         // a holder of an epoch holds every epoch it supersedes, directly or through earlier
-        // ones (spec/crypto.md §4 Roles secrets): a body under one of those reaches it as it is
+        // ones (spec/keys.md §7 Roles secrets): a body under one of those reaches it as it is
         let Some(e) = self.epochs(g) else { return Ok(None) };
         let sync = e.role(Role::Sync);
         let mut below = BTreeSet::from([ce]);
@@ -884,7 +884,7 @@ impl Engine {
 
     /// Per certificate of `g`'s units that the evidence of a held commit giving sync epochs of
     /// `g`'s independent holds (spec/validity.md §3 Evidence of a commit), the least epoch such a commit is wrapped under (`giving_wrap_epoch`): its certificate epoch
-    /// (spec/crypto.md §5 Who wraps under what). Kept while nothing it read moved (`memo`): each
+    /// (spec/crypto.md §4 Who wraps under what). Kept while nothing it read moved (`memo`): each
     /// such commit's evidence is walked once per change, never per blob sealed. The kept evidence
     /// is followed first: the memo's reads are its rows, which move only as it follows.
     pub(crate) fn cert_epochs(&mut self, g: &Tid) -> Result<Arc<CertEpochs>> {
@@ -936,7 +936,7 @@ impl Engine {
         let Some((ep, k)) = self.epoch_under(g, c, role)? else { return Ok(None) };
         // the wrap gates the header, and a copy's whole content: under this node's epoch only
         // where the commit's header may go so, at that epoch's floor (`Engine::header_passes`,
-        // spec/crypto.md §5 Passing on: every part it carries is content of the header)
+        // spec/keys.md §17 Passing on: every part it carries is content of the header)
         if let Some((c, _)) = c
             && let Some(e) = self.epochs(g)
             && !self.header_passes(c, &super::opened::Wrapping { thing: *g, floor: e.role(role).floor(&ep) })?
@@ -949,7 +949,7 @@ impl Engine {
     /// The epoch this node encrypts parts `c` names (all on things under `g`'s independent, for a
     /// section; the blob's, for a wrap) under at `g`, and the secret: for role `Read` the read
     /// secret of the newest current read epoch held; for `Sync` (role parts, a blob carrying
-    /// them, a certificate blob: spec/crypto.md §4 Roles secrets) the roles secret of the newest
+    /// them, a certificate blob: spec/keys.md §7 Roles secrets) the roles secret of the newest
     /// current sync epoch held; a commit giving epochs of that role under one they supersede
     /// (`giving_wrap_epoch`); none under an epoch blocked here (`wrap_blocked`).
     fn epoch_under(&mut self, g: &Tid, c: Option<(&CommitId, &[usize])>, role: Role) -> Result<Option<(Epoch, Secret32)>> {
@@ -971,7 +971,7 @@ impl Engine {
         };
         let plain = || osis_keys::wrap_epoch(re).and_then(|ep| key(&ep).map(|k| (ep, k)));
         let Some((ep, k)) = giving.or_else(plain) else { return Ok(None) };
-        // spec/crypto.md §4 Encrypting under: wrapping is encrypting under the epoch, so none
+        // spec/keys.md §11 Encrypting under: wrapping is encrypting under the epoch, so none
         // while the thing's newest is blocked here; a giving commit is judged so too, not by the
         // superseded epoch it goes under (a rotation, once applied here, is that newest)
         if self.wrap_blocked(g, c.map(|x| x.0), role)? {
@@ -980,7 +980,7 @@ impl Engine {
         Ok(Some((ep, k)))
     }
 
-    /// Whether read of `a` is blocked here for a wrap of commit `c` (spec/crypto.md §4 Encrypting
+    /// Whether read of `a` is blocked here for a wrap of commit `c` (spec/keys.md §11 Encrypting
     /// under): a role commit, which goes as a certificate or as this node's own, by the logging
     /// walk (`Walk::Log`: through holders this node may rotate only, so a node that may
     /// not still logs what tells their rotators); anything else by the encrypting walk, and also
@@ -1025,7 +1025,7 @@ impl Engine {
     }
 
     /// Held read secrets of a thing, derived and random, newest first.
-    /// Each epoch's roles secret follows its secret (spec/crypto.md §4, Roles secrets), and one
+    /// Each epoch's roles secret follows its secret (spec/keys.md §7, Roles secrets), and one
     /// held without its secret stands alone.
     pub fn opening_secrets_of(&self, g: &Tid) -> Vec<Secret32> {
         self.opening_secrets_by_epoch(g).into_iter().map(|(_, s)| s).collect()
@@ -1038,7 +1038,7 @@ impl Engine {
     }
 
     /// The epoch of `g` whose secret or roles secret opens wrap `wrap` of blob `b`, if one held does
-    /// (`opening_secrets_by_epoch`): what a certificate blob's certificate epoch is read by (spec/crypto.md §5).
+    /// (`opening_secrets_by_epoch`): what a certificate blob's certificate epoch is read by (spec/crypto.md §4).
     pub(crate) fn wrap_opened_under(&self, g: &Tid, b: &BlobId, wrap: &[u8]) -> Option<Epoch> {
         self.opening_secrets_by_epoch(g).into_iter().find(|(_, s)| osis_crypto::unwrap(s, b, wrap).is_ok()).map(|(e, _)| e)
     }
@@ -1055,7 +1055,7 @@ impl Engine {
     }
     /// For a commit giving read epochs of `g`'s independent (its `secrets.0` delta boxes them, or
     /// its `keys.0` delta writes a read keyset: a rotation, a grant, a re-seal): the held epoch
-    /// with the greatest n that they supersede (spec/crypto.md §5, Who wraps under what), never
+    /// with the greatest n that they supersede (spec/crypto.md §4, Who wraps under what), never
     /// one they are, since a recipient may lack them; `Plain` where they are the thing's first
     /// epochs (superseding nothing: every other holder holds them, or nothing of it); `Lacking`
     /// where none is held (or the deltas, or what they supersede, are not held to tell).
@@ -1093,13 +1093,13 @@ impl Engine {
             return Ok(GivingWrap::Plain);
         }
         let Some(epochs) = self.epochs(&a) else { return Ok(GivingWrap::Lacking) };
-        // what it gives is established here first (spec/crypto.md §4 Established only): a grant or
+        // what it gives is established here first (spec/keys.md §9 Established only): a grant or
         // re-seal goes on from a node holding the rotation that made the epochs it boxes
         let re = epochs.role(role);
         if !given.iter().all(|e| re.is_established(e)) {
             return Ok(GivingWrap::Lacking);
         }
-        // role parts go under the sync roles secret (spec/crypto.md §4 Roles secrets); any other
+        // role parts go under the sync roles secret (spec/keys.md §7 Roles secrets); any other
         // part needs the read secret
         let held = |s: &Epoch| if role == Role::Sync { re.checked_roles(s).is_some() } else { re.secret(s).is_some() };
         // epochs superseding nothing (a thing's first, derived from the mint admin's or not) take
@@ -1112,7 +1112,7 @@ impl Engine {
 
     /// The keys this node holds for `head` of a unit of `g` (spec/sync-store.md §2, §6): per
     /// role, of the first head key whose secret is held here; any held secret opens and deposits,
-    /// stamps and deletes need an established epoch (spec/crypto.md §4 Established and current).
+    /// stamps and deletes need an established epoch (spec/keys.md §9 Established and current).
     pub fn head_keys(&mut self, g: &Tid, head: &Head) -> Result<HeadKeys> {
         Memo::get_in(self, |e| &e.core.head_keys, &(*g, head.id()), |e| e.head_keys_derived(g, head))
     }
@@ -1155,7 +1155,7 @@ impl Engine {
         Some((ep, (checked && self.established(g, e, Role::Write, &ep)).then_some(s)))
     }
 
-    /// Whether `ep` of role `r` is established for `g` (spec/crypto.md §4 Established and current), derived ones included.
+    /// Whether `ep` of role `r` is established for `g` (spec/keys.md §9 Established and current), derived ones included.
     fn established(&self, _g: &Tid, e: &ThingEpochs, r: Role, ep: &Epoch) -> bool {
         e.role(r).is_established(ep)
     }
@@ -1185,7 +1185,7 @@ thread_local! {
     pub(crate) static READABLE_ENDS_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// The order certificate epochs are least by (spec/crypto.md §5): n, ties by lowest nonce.
+/// The order certificate epochs are least by (spec/crypto.md §4): n, ties by lowest nonce.
 pub(crate) fn epoch_order(e: &Epoch) -> (u64, [u8; 32]) {
     (e.n(), *e.nonce())
 }
@@ -1241,7 +1241,7 @@ mod tests {
     use super::*;
     
 
-    // spec/crypto.md §4 Derived epochs, spec/wire.md §4 Section: T minted with actor O, O with the
+    // spec/keys.md §3 Derived epochs, spec/wire.md §4 Section: T minted with actor O, O with the
     // node, nothing of T rotated: T's epochs derive from O's random ones under the zero salt; a
     // section on T lists that hop, one on O (random) nothing.
     #[test]
@@ -1263,7 +1263,7 @@ mod tests {
         assert!(e.section_chain(&o, Role::Read, &eo).is_empty());
     }
 
-    // spec/crypto.md §4 Roles secrets, §5 Wrap: a role commit's role section and wrap go under
+    // spec/keys.md §7 Roles secrets, spec/crypto.md §4 Wrap: a role commit's role section and wrap go under
     // the sync roles secret, so a node holding only sync secrets of the thing opens them, and
     // the read secret does not: making it an actor (giving sync epochs: under the derived sync
     // epoch it supersedes) and a key grant (`signers.0`, a grant-class part the walk reads). Fails while
@@ -1338,7 +1338,7 @@ mod tests {
         assert!(e.core.opens_on.iter().all(|(t, a)| *t != d && *a != d), "nothing indexes D's rows");
     }
 
-    // spec/crypto.md §4 Established and current: a secret learned only from a pending or invalid commit is never
+    // spec/keys.md §9 Established and current: a secret learned only from a pending or invalid commit is never
     // encrypted under; signing a stamp or delete is. A reading-only write or admin secret still
     // finds the head's epoch (opening, walking) but is not offered for signing.
     #[test]

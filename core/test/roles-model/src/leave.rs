@@ -1,4 +1,4 @@
-//! An own self-removal and when it binds its author's node (spec/permissions.md §3 Own
+//! An own self-removal and when it binds its author's node (spec/keys.md §15 Own
 //! self-removal): a holder X of T leaves T by a self-removal made by a node M through a path to X;
 //! every node whose own things administer X (M, its siblings, a group's admins) judges T's keys as
 //! though the commit were not applied until it is **out** there, then drops T if it lost it.
@@ -17,7 +17,7 @@
 //! ends the leaver's open there, served up to it: the leave is served before it), and each has a
 //! current epoch of T to open it by.
 //! An own node judging with the leave applied that may not rotate T has no current epoch where T's
-//! epochs derive from X's (the record grant is gone; spec/crypto.md §4 Established and current).
+//! epochs derive from X's (the record grant is gone; spec/keys.md §9 Established and current).
 //! Two syncing nodes each see the other hold the leave. Out at a node holding it: a peer that
 //! counts holds it (held elsewhere), or none is to be waited for (no peer that counts shares the
 //! unit with it); and every leaving peer still sharing the unit holds it. A leaver dropping T closes

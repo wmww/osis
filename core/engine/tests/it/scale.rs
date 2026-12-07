@@ -576,7 +576,7 @@ fn roster_removal(n: usize) -> (u64, usize, u64) {
     (total, r.secrets.boxes.len(), w.io.written_bytes)
 }
 
-// notes/test-scale.md, Scale: direct rosters hold thousands of holders; spec/crypto.md §4 Sealing: a
+// notes/test-scale.md, Scale: direct rosters hold thousands of holders; spec/keys.md §12 Sealing: a
 // rotation boxes each remaining role secret to each holder. A removal from a roster of n and
 // 10n writers (read and write rotated): the rotation commit is linear in holders, at most
 // 3000 B per remaining holder past a fixed 4 KiB (notes/chat.md: 2.7 KB); one more `secrets.0` entry afterwards
@@ -1639,7 +1639,7 @@ fn lost_forget(n: usize) -> (u64, u64) {
     (w.n("forget: commits scanned"), w.n("store rows read"))
 }
 
-// spec/permissions.md §3 (Lost access): forgetting what a lost read reached costs what it
+// spec/keys.md §15 (Lost access): forgetting what a lost read reached costs what it
 // forgets: it looks at the commits on the lost things alone, found through the indexes and moved
 // in place (each held commit looked at would be linear), and reads the store rows of what it
 // forgets, not every timer, pending commit, purge drop or freed link held elsewhere: at n and 10n
@@ -2062,7 +2062,7 @@ fn removal(n: usize) -> Removal {
 /// would grow 19-fold.
 const REMOVAL_NODES: [usize; 2] = [4, 22];
 
-// notes/accounts.md Removing, spec/permissions.md §3 (rotation); notes/test-scale.md Scale: removing a
+// notes/accounts.md Removing, spec/keys.md §13 (rotation); notes/test-scale.md Scale: removing a
 // node from an account where n and 10n other nodes stay beside the remover. The removal and A's
 // rotation box A's new secrets to each node left, one KEM encapsulation a role to each but the
 // remover (it boxes itself symmetrically): linear in them; a sibling opens its own boxes, flat,
@@ -2149,7 +2149,7 @@ fn unit_evidence(n: usize) -> [[u64; 3]; 2] {
 // (Evidence of a unit; Public key record): an independent thing of an account of n and 10n other nodes. Its unit
 // carries the path evidence of the nodes that write in it (each one's grant on A and its node
 // thing's record), and A's public key record: A's current key commits, which no grant
-// writes (spec/crypto.md §4 Box records: a rotation's alone). So one writer's unit is flat in A's
+// writes (spec/validity.md §5.5 Box records: a rotation's alone). So one writer's unit is flat in A's
 // nodes; with every node writing, linear in the writers.
 #[test]
 fn evidence_per_unit() {
@@ -2230,7 +2230,7 @@ fn key_record_parts(n: usize, k: usize, removed: bool) -> (KeyRecord, Vec<(Strin
 }
 
 // spec/permissions.md §4 (Public key record), spec/permissions.md §4 (Copies: one blob per
-// distinct cut; current key commits), spec/crypto.md §4 (Box records: a rotation's alone):
+// distinct cut; current key commits), spec/validity.md §5.5 (Box records: a rotation's alone):
 // what an account A of n and 10n nodes costs the things it holds a role on, after its pairings
 // and after a removal. A unit's copies of A do not grow with A's nodes beyond the bytes of A's
 // rotation (its records, one per box), and every unit carries the same cuts: the distinct blobs
@@ -2362,7 +2362,7 @@ fn a_node_things_stub_covering_is_flat_in_unshared_things() {
 // spec/sync-set.md §2 Cost, notes/representation.md (derived epochs): a removal from A
 // changes A's epochs alone; the derived epochs of things minted with A, shared with nobody,
 // follow without per-thing work, at the remover and at a sibling taking it: A's rotation judges
-// none of them for re-reading or for a re-seal trigger naming A (spec/permissions.md §3
+// none of them for re-reading or for a re-seal trigger naming A (spec/keys.md §14
 // Complete pass).
 #[test]
 fn removing_a_node_is_flat_in_unshared_things() {
@@ -2396,7 +2396,7 @@ fn chain_then_one(d: usize) -> Work {
     .1
 }
 
-// spec/crypto.md §4 Derived epochs (composed down a record chain): a change under a chain of actors
+// spec/keys.md §3 Derived epochs (composed down a record chain): a change under a chain of actors
 // costs what it changes, whatever the chain's depth: an actor minted at the foot of d actors and
 // synced, at d 4 and 40. Fails: issues/actor-chain-depth-cost.md.
 #[test]

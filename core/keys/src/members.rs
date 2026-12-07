@@ -1,4 +1,4 @@
-//! Holders (spec/crypto.md §4 Sealing): the keyset a box to a holder is sealed to (Seal),
+//! Holders (spec/keys.md §12 Sealing): the keyset a box to a holder is sealed to (Seal),
 //! when such a box is stale (Stale), and key access over grants for keys (no key cycles; tainted
 //! keysets and the knowing re-key). Pure functions of what a node holds; the engine gathers
 //! their inputs. Nothing here looks at departures from a holder or below it: those reach
@@ -9,7 +9,7 @@ use osis_base::Tid;
 use osis_crypto::Epoch;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The keysets of one role of a holder that a node holds (spec/crypto.md §4, held keyset).
+/// The keysets of one role of a holder that a node holds (spec/keys.md §5, held keyset).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Keysets {
     /// Each held valid keyset, with the epochs its supersedes list names.
@@ -127,7 +127,7 @@ pub fn boxing_keyless(boxes: impl IntoIterator<Item = (Tid, Epoch)>, no_access: 
     boxes.into_iter().filter(|(h, _)| no_access(h)).map(|(_, e)| e).collect()
 }
 
-/// A grant for keys (spec/crypto.md §4, key access): `holder`'s standing on `target`, at `order`
+/// A grant for keys (spec/keys.md §2, key access): `holder`'s standing on `target`, at `order`
 /// in the agreed order (ties go by target, then holder).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Grant<K> {
@@ -259,7 +259,7 @@ mod tests {
         k
     }
 
-    // spec/crypto.md §4 (Seal): the newest held valid keyset that is or descends from each
+    // spec/keys.md §12 (Seal): the newest held valid keyset that is or descends from each
     // anchor; with no anchor, the newest; none: wait while the anchors fork, else left out.
     #[test]
     fn seal_keyset_anchored() {
@@ -293,7 +293,7 @@ mod tests {
         assert_eq!(seal_keyset(&k, &set(&[ep(9, 9)]), &set(&[])), Seal::At(BTreeSet::from([ep(3, 0)])));
     }
 
-    // spec/crypto.md §4 (Descends): through held valid keysets only; a forged keyset (invalid)
+    // spec/keys.md §5 (Descends): through held valid keysets only; a forged keyset (invalid)
     // lists everything and passes nothing on.
     #[test]
     fn descent_skips_invalid_keysets() {
@@ -311,7 +311,7 @@ mod tests {
         assert!(!k.descends(&ep(9, 9), &ep(1, 1)), "an unheld keyset descends from nothing");
     }
 
-    // spec/crypto.md §4 (Stale): invalid, tainted or listed by a held valid keyset; an unknown
+    // spec/keys.md §5 (Stale): invalid, tainted or listed by a held valid keyset; an unknown
     // keyset, or one only newer than another, is not.
     #[test]
     fn stale_keysets() {
@@ -328,7 +328,7 @@ mod tests {
         assert!(stale(&ep(2, 8), &k, &none));
     }
 
-    // spec/crypto.md §4 (Tainted; knowing re-key): epochs boxing a holder with a keyless grant.
+    // spec/keys.md §5 (Tainted), §13 (knowing re-key): epochs boxing a holder with a keyless grant.
     #[test]
     fn boxing_keyless_epochs() {
         let boxes = vec![(t(1), ep(1, 1)), (t(2), ep(1, 1)), (t(2), ep(2, 2)), (t(3), ep(3, 3))];
@@ -336,7 +336,7 @@ mod tests {
         assert!(boxing_keyless(boxes, |_| false).is_empty());
     }
 
-    // spec/crypto.md §4 (Key access): the later grant of a 2-cycle is keyless, whichever comes
+    // spec/keys.md §2 (Key access): the later grant of a 2-cycle is keyless, whichever comes
     // first; grants outside cycles keep key access; the mint admin's standing wins.
     #[test]
     fn key_access_two_cycle() {

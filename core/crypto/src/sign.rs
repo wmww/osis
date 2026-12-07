@@ -93,7 +93,7 @@ impl SigningSecret {
         SigningSecret { esk, vk }
     }
 
-    /// The key of a derived epoch of thing `tid` (spec/crypto.md §4 Derived epochs, Write key):
+    /// The key of a derived epoch of thing `tid` (spec/keys.md §3 Derived epochs, Write key):
     /// scalar a + t mod ℓ, public key A + t·B (`VerifyingKey::derive`), nonce prefix
     /// `kdf("key nonce", p, tid)`, p this key's prefix.
     ///
@@ -159,7 +159,7 @@ impl VerifyingKey {
         self.0.to_bytes()
     }
     /// The public key of `SigningSecret::derive` of this key's secret: A + t·B. Whoever holds
-    /// this key computes it (spec/crypto.md §4 Derived epochs).
+    /// this key computes it (spec/keys.md §3 Derived epochs).
     pub fn derive(&self, tid: &Tid) -> Result<VerifyingKey, Error> {
         let p = self.0.to_edwards() + &tweak(self.as_bytes(), tid) * ED25519_BASEPOINT_TABLE;
         let k = ed25519_dalek::VerifyingKey::from(p);
@@ -328,7 +328,7 @@ mod tests {
         assert_eq!(osis_base::encode(&pk.to_value())[..5], [0xd9, hi, lo, 0x82, 0x01]);
     }
 
-    // spec/crypto.md §4 Derived epochs (Write key): the derived key verifies under the
+    // spec/keys.md §3 Derived epochs (Write key): the derived key verifies under the
     // public derivation computed from the parent's public key alone, composes per hop, and is
     // distinct per tid.
     #[test]
@@ -355,7 +355,7 @@ mod tests {
         assert_eq!(child.esk.hash_prefix, *kdf::kdf("key nonce", &parent.esk.hash_prefix, &[1u8; 15]).expose());
     }
 
-    // spec/crypto.md §4 Derived epochs: a parent and its derived key never share a nonce. The same
+    // spec/keys.md §3 Derived epochs: a parent and its derived key never share a nonce. The same
     // message signed by both (and by a sibling) gives distinct R; with a shared prefix it would
     // not, and the two signatures would give the parent's scalar away (shown below).
     #[test]

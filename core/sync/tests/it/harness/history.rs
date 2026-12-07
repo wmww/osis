@@ -11,8 +11,8 @@
 //! A history's writes are `Step`s played through the product's engine flows at one node, which
 //! sync then carries. Each commit a step writes is handed to the reference as it is written;
 //! what sync itself writes (rotations it makes due, addenda, the fires it sends) is handed
-//! at the check, from every node. The one excuse (a holder overlooked by an epoch, spec/permissions.md
-//! §3 Overlooked) is computed from the history's own record of what each node surely received,
+//! at the check, from every node. The one excuse (a holder overlooked by an epoch, spec/keys.md
+//! §14 Overlooked) is computed from the history's own record of what each node surely received,
 //! never from a node under test.
 
 use super::{DiskFault, Loss, Step, World};
@@ -969,7 +969,7 @@ impl Model {
         }
         // a gone thing is held by no strong (spec/sync-set.md §3)
         strongs.retain(|(_, y)| !h.gone.contains(&(y - first)));
-        // the grants that read nothing (spec/crypto.md §4 Key access), as the twins order them
+        // the grants that read nothing (spec/keys.md §2 Key access), as the twins order them
         let mut keyless = BTreeSet::new();
         for r in refs.all() {
             keyless.extend(r.engine.keyless_grants().iter().filter_map(|(t, g)| Some((index(g)?, index(t)?))));
@@ -1094,7 +1094,7 @@ impl Model {
     }
 }
 
-/// The one excuse (spec/permissions.md §3 Overlooked): account `a` may fail to read thing `k` at
+/// The one excuse (spec/keys.md §14 Overlooked): account `a` may fail to read thing `k` at
 /// quiet exactly when its last grant on `k` and a change of `k`'s read keys were made each by a
 /// node that had not surely received the other (`Made::know`), and no account that change boxed
 /// (that of the node that made it, the thing's minting node's, and those whose grants that node had surely received)

@@ -1,5 +1,5 @@
 # A freed chunk not held is deleted at stores unchecked
-> Summary: A freed link to a blob the node holds is used only when the blob is its thing's piece by its salt (spec/crypto.md §6); a chunk not held is judged without its bytes, so a hostile writer of t1 framing a t1 node whose child is t2's chunk makes an honest writer of a unit carrying both t1 and t2 delete t2's chunk there once t1's body drops.
+> Summary: A freed link to a blob the node holds is used only when the blob is its thing's piece by its salt (spec/crypto.md §5); a chunk not held is judged without its bytes, so a hostile writer of t1 framing a t1 node whose child is t2's chunk makes an honest writer of a unit carrying both t1 and t2 delete t2's chunk there once t1's body drops.
 > Priority: normal
 > Tags: engine, spec, security
 

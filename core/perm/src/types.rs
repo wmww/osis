@@ -23,9 +23,9 @@ pub struct Grant {
     pub until: Option<Time>,
     /// The may-grant flag (spec/permissions.md §2.2): its holder may add new holders up to its role.
     pub may_grant: bool,
-    /// With `until`: its passing says retain (spec/permissions.md §3, Retain).
+    /// With `until`: its passing says retain (spec/keys.md §16, Retain).
     pub retain: bool,
-    /// Granted without history: the read n the holder reads from (spec/crypto.md §4, Floors);
+    /// Granted without history: the read n the holder reads from (spec/keys.md §8, Floors);
     /// `None` is 0.
     pub floor: Option<u64>,
 }
@@ -34,7 +34,7 @@ impl Grant {
     pub fn new(role: Role) -> Grant {
         Grant { role, until: None, may_grant: false, retain: false, floor: None }
     }
-    /// The value a removal saying retain writes (spec/permissions.md §3 Retain): `until` 0, gone at every
+    /// The value a removal saying retain writes (spec/keys.md §16 Retain): `until` 0, gone at every
     /// clock.
     pub fn kept_end() -> Grant {
         Grant { until: Some(osis_base::Time(0)), ..Grant::new(osis_base::Role::Read) }
@@ -54,7 +54,7 @@ impl Grant {
         !self.retain && self.floor.is_none() && !self.says_retain()
     }
     /// Whether this value, once it has no alive value after it, ended saying retain: a removal's
-    /// saying so, or one whose `until` passed written to retain (spec/permissions.md §3, Retain).
+    /// saying so, or one whose `until` passed written to retain (spec/keys.md §16, Retain).
     pub fn ends_retaining(&self) -> bool {
         self.says_retain() || self.until.is_some() && self.retain
     }

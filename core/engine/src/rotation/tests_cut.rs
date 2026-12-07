@@ -1,4 +1,4 @@
-//! Grants without history (spec/crypto.md §4, Floors): a cut, a floor per keyset, the carry and
+//! Grants without history (spec/keys.md §8, Floors): a cut, a floor per keyset, the carry and
 //! boxing rules. What every test checks is what a user observes: which secrets of the thing a
 //! party's nodes hold or can open from the thing's `secrets.0` (a new node of it included).
 
@@ -81,7 +81,7 @@ fn cut_world(before: usize) -> (LocalPeer, Tid, Vec<Tid>, Epoch) {
     (lp, g, tids, cut)
 }
 
-// spec/crypto.md §4 (Floors): N, granted without history, holds and opens the cut and nothing
+// spec/keys.md §8 (Floors): N, granted without history, holds and opens the cut and nothing
 // before it, after every co-holder's adds and re-seals; P, a holder with history, still opens
 // every epoch; both read what A writes after.
 #[test]
@@ -122,7 +122,7 @@ fn reaches_nothing_before(lp: &mut LocalPeer, g: Tid, x: Tid, cut: &Epoch, besid
     }
 }
 
-// spec/crypto.md §4 (floors: model X_cut): A cuts for N while B, not holding the grant, rotates
+// spec/keys.md §8 (floors: model X_cut): A cuts for N while B, not holding the grant, rotates
 // beside it; P adds history, A merges. N gets neither an epoch before its cut nor B's fork (its
 // history opens the past), and reads the merge.
 #[test]
@@ -149,7 +149,7 @@ fn fork_beside_the_cut_never_reaches_the_newcomer() {
     }
 }
 
-// spec/crypto.md §5 (Who wraps under what: a rotation goes under an epoch it supersedes): N,
+// spec/crypto.md §4 (Who wraps under what: a rotation goes under an epoch it supersedes): N,
 // granted without history, holds A's rotation before its cut but no epoch it supersedes. Logging
 // it again, N wraps it as A did (what a holder of the superseded epoch opens) or not at all,
 // never under N's own epoch, which a holder still catching up through that rotation lacks.
@@ -171,7 +171,7 @@ fn a_rotation_before_the_cut_wraps_under_what_it_supersedes_or_not_at_all() {
     }
 }
 
-// spec/crypto.md §4 (the boxing rule; current: model X_cut_nofloor): B holds A's cut but not the
+// spec/keys.md §8 (the boxing rule; current: model X_cut_nofloor): B holds A's cut but not the
 // rotation before it, so the epoch before that is current at B beside the cut. B's re-seals box
 // N at no epoch below N's floor, and N counts none current; B rotates over it instead (a low
 // floor), boxing N.
@@ -209,7 +209,7 @@ fn holder_lacking_the_rotation_before_the_cut_reseals_nothing_below_it() {
     assert!(!cur.is_empty() && cur.iter().all(|e| e.n() >= cut.n() && at_n.read.secret(e).is_some()), "N's current epochs: {cur:?} (cut {cut:?})");
 }
 
-// spec/crypto.md §4 (Floors: a grant with history boxes each dropped epoch; a party's floor):
+// spec/keys.md §8 (Floors: a grant with history boxes each dropped epoch; a party's floor):
 // after A's cut for N, A cuts for admin B too, then grants Q with history: Q opens every epoch.
 // B, granted without history, grants R with history: R's floor is B's (a party hands no history
 // it was not given), so R opens nothing before B's cut. N still none before its own.
@@ -276,7 +276,7 @@ fn hostile_rotation(lp: &mut LocalPeer, i: usize, g: Tid, lists: &BTreeSet<Epoch
         .unwrap()
 }
 
-// spec/crypto.md §4 (the carry rule: judges the rotator, model X_hostile_norotator): H, granted write
+// spec/keys.md §8 (the carry rule: judges the rotator, model X_hostile_norotator): H, granted write
 // without history, rotates listing only the epoch the cut superseded, with floor 0. Co-holders
 // holding that epoch add no history at H's epoch: H's floor is its cut's n. H reaches nothing
 // before its cut.
@@ -293,7 +293,7 @@ fn hostile_low_floor_epoch_takes_no_earlier_secret() {
     reaches_nothing_before(&mut lp, g, tids[3], &cut, &BTreeSet::new(), "adds at a low-floor epoch by H");
 }
 
-// spec/crypto.md §4 (A party's floor: one above n is read as n, model X_cap_nocap): W, a writer with
+// spec/keys.md §8 (A party's floor: one above n is read as n, model X_cap_nocap): W, a writer with
 // history, rotates writing a floor far above its n; A rotates over it, then cuts for N, then
 // rotates again. A's last rotation carries no epoch before the cut to N.
 #[test]
@@ -312,8 +312,7 @@ fn floor_above_n_carries_nothing_past_a_later_cut() {
     reaches_nothing_before(&mut lp, g, tids[3], &cut, &BTreeSet::new(), "a floor above n");
 }
 
-// spec/crypto.md §4 (Floors: an epoch's floor is what its entries write, a rotation's, the
-// greatest of its rotator's and its holders'): W, a writer with history, rotates after N's cut
+// spec/keys.md §8 (Floors: an epoch's floor is what its entries write, a rotation's, the greatest of its rotator's and its holders'): W, a writer with history, rotates after N's cut
 // listing the cut with floor 0, so co-holders carry what came before into W's epoch. N is never
 // boxed there (a writer may leave anyone out), reaches nothing before its cut, and reads A's
 // next epoch, which carries neither W's epoch nor anything before the cut.
@@ -337,7 +336,7 @@ fn try_hostile(lp: &mut LocalPeer, i: usize, g: Tid, lists: &BTreeSet<Epoch>, fl
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hostile_rotation(lp, i, g, lists, floor))).ok()
 }
 
-// spec/crypto.md §4 (Floors), the invariant (`floors`): no secret below a holder's floor reaches
+// spec/keys.md §8 (Floors), the invariant (`floors`): no secret below a holder's floor reaches
 // it. Randomized: admins A and B rotate, re-seal, add history and merge under partial syncs;
 // reader P adds; A cuts for N, then for H, a writer granted without history that rotates
 // listing any epochs it knows of with any floor up to its n. Neither N nor H ever reaches,
@@ -498,7 +497,7 @@ fn readd_holds(lp: &mut LocalPeer, g: Tid, m: Tid, read: &BTreeSet<Epoch>, gone:
     }
 }
 
-// spec/crypto.md §4 (floors: re-added without history: models X_readd, X_readd_fresh, X_gone):
+// spec/keys.md §8 (floors: re-added without history: models X_readd, X_readd_fresh, X_gone):
 // M, removed, is re-added by A without history while B rotates beside the re-add. A new node of
 // M opens what M read before its removal, never an epoch made knowing it (R's, A's next, B's),
 // and M's current epochs are the re-add's and after.
@@ -517,7 +516,7 @@ fn readd_without_history_opens_what_it_read_before() {
     assert!(lp.peers[2].engine.epochs(&g).unwrap().read.current().iter().all(|e| e.n() >= cut.n()), "M counts an epoch before its re-add current");
 }
 
-// spec/crypto.md §4 (Floors: a history-less re-adder): B, granted without history after M's
+// spec/keys.md §8 (Floors: a history-less re-adder): B, granted without history after M's
 // removal, re-adds M without history; B holds none of what M read before, so A, holding it,
 // boxes it to M (the tip add).
 #[test]
@@ -529,7 +528,7 @@ fn readd_by_a_history_less_admin_opens_what_it_read_before() {
     readd_holds(&mut lp, g, tids[2], &read, &gone);
 }
 
-// spec/crypto.md §4 (Floors: compaction snapshots): after A's cut for N, A compacts `g`'s
+// spec/keys.md §8 (Floors: compaction snapshots): after A's cut for N, A compacts `g`'s
 // `secrets.0` and `keys.0` and drops every body the snapshots cover. Q, granted with history
 // later, holds the earlier epochs by the snapshots alone: it still comes to open every epoch,
 // and N still none before its cut.
@@ -572,7 +571,7 @@ fn reaches_via(lp: &mut LocalPeer, i: usize, things: &[Tid], g: Tid, x: Tid) -> 
     own.into_iter().chain(opened).collect()
 }
 
-// spec/crypto.md §4 (Floors: a party's floor through holders): holder T (admin X, member M)
+// spec/keys.md §8 (Floors: a party's floor through holders): holder T (admin X, member M)
 // is granted read on `g` without history. M, reading `g` only through T, reaches nothing before
 // T's cut, by T's boxes or its own node, after co-holders' adds and re-seals. Granted read on
 // `g` directly with history too, M's floor is the least over its paths: its own nodes count every
@@ -605,7 +604,7 @@ fn cut_through_a_holder() {
     assert_eq!(fresh(&mut lp, 0, g, tids[3]), all, "a new node of M, granted directly with history, lacks an epoch");
 }
 
-// spec/crypto.md §4 (Floors: an epoch's floor is what its history entries write, read under its
+// spec/keys.md §8 (Floors: an epoch's floor is what its history entries write, read under its
 // secret): B rotates twice beside the cut; H, a writer granted without history, writes a
 // rotation commit of B's newest fork epoch, its keyset listing the cut and a history entry at it
 // with a floor at its n, under a secret H made up (it holds none of the fork's). No co-holder
@@ -665,7 +664,7 @@ fn content(lp: &mut LocalPeer, i: usize, g: Tid) -> BTreeSet<String> {
     }
 }
 
-// spec/crypto.md §4 (floors; low floor: model X_rmrace): A removes reader M, then cuts for N. B
+// spec/keys.md §8 (floors), §13 (low floor: model X_rmrace): A removes reader M, then cuts for N. B
 // holds the cut (boxed) but not the removal, so it meets neither the cut's names nor knows M left:
 // the epoch before the removal is current at B with a floor below N's. B rotates over it only once
 // it holds the removal: its rotation would box M at an epoch made knowing M's removal.
@@ -694,7 +693,7 @@ fn edits_on(lp: &LocalPeer, i: usize, g: Tid) -> BTreeSet<osis_base::CommitId> {
     e.core.ix.commits.iter().filter(|(_, m)| !m.header.kind.is_compaction() && m.header.aspects.iter().any(|a| a.tid == g && osis_schema::core_types::is_content(a.ak.as_str()))).map(|(c, _)| *c).collect()
 }
 
-// spec/crypto.md §4 (Floors: a derived epoch reads its base epoch's floor; State at a cut), §5
+// spec/keys.md §17 (Floors: a derived epoch reads its base epoch's floor; State at a cut), §17
 // (Passing on): T, minted with admin `g` and its read epochs derived from g's, has content from
 // before A's cut for N. A seals T's content under the cut's derived epoch at the cut's floor, so
 // T's commit from before it is neither wrapped nor sealed again there, and A owes T's state a
@@ -724,7 +723,7 @@ fn derived_thing_below_a_cut_keeps_its_floor() {
     assert_eq!(snaps, 1, "A writes no snapshot of T's state at the cut");
 }
 
-// spec/crypto.md §4 (State at a cut): the cut's snapshots carry state, not history: a thing with
+// spec/keys.md §17 (State at a cut): the cut's snapshots carry state, not history: a thing with
 // 8 aspects, each written 3 or 30 times over (its state the same), costs the same commits and
 // bytes at the cut; one snapshot per aspect holding state, none for a signal.
 #[test]
@@ -760,9 +759,9 @@ fn own_snapshots(lp: &LocalPeer, i: usize) -> usize {
     e.core.ix.commits.values().filter(|m| m.header.kind.is_compaction() && m.view.signer == me).count()
 }
 
-// spec/crypto.md §4 (State at a cut): a writer granted with history after a cut (or a new node
+// spec/keys.md §17 (State at a cut): a writer granted with history after a cut (or a new node
 // of any writer) fetches the role commits first, then the bodies from before the cut, the cut's
-// snapshots after them (a first sync goes by order, spec/crypto.md §5 Order). Those bodies are covered by the
+// snapshots after them (a first sync goes by order, spec/crypto.md §4 Order). Those bodies are covered by the
 // cut's snapshots, so it owes no snapshot of its own: it writes none, however its fetch is cut
 // into steps (the test writes owed snapshots after each, as a pass end would).
 #[test]
@@ -794,7 +793,7 @@ fn late_bodies_a_cut_covers_owe_no_snapshot() {
         }
     }
     let mut held = logged.held.clone();
-    // spec/crypto.md §5 Order: role commits first (order 0), then by `ts`
+    // spec/crypto.md §4 Order: role commits first (order 0), then by `ts`
     held.sort_by_key(|pk| lp.peers[0].engine.header(&pk.id).map(|h| (!matches!(h.kind, osis_commit::Kind::Role), h.ts)));
     for pk in &held {
         lp.deliver_sealed(2, std::slice::from_ref(pk)).unwrap();
@@ -810,7 +809,7 @@ fn late_bodies_a_cut_covers_owe_no_snapshot() {
     assert_eq!(own_snapshots(&lp, 2), 0, "W snapshots state the cut's snapshots carry");
 }
 
-// spec/crypto.md §4 (State at a cut), spec/sync-store.md §1 (Chunk reuse): a large value written
+// spec/keys.md §17 (State at a cut), spec/sync-store.md §1 (Chunk reuse): a large value written
 // before a cut reaches its holder through the cut's snapshot, which links the value's chunk
 // tree as written: the snapshot is a few hundred bytes and no chunk is encrypted again.
 #[test]
@@ -838,7 +837,7 @@ fn cut_snapshot_of_a_large_value_reuses_its_chunks() {
 
 static BIG: osis_schema::StaticSchema = osis_schema::StaticSchema::new("cutbig.osis", "revision 1; purge_by(author, admin) aspect k:b.0: blob;\n");
 
-// spec/sync-store.md §1 (Repair carries current state), spec/crypto.md §5 (Passing on: floors):
+// spec/sync-store.md §1 (Repair carries current state), spec/keys.md §17 (Passing on: floors):
 // after a cut, a repair is written as state is: it rewrites the aspect's live value where that
 // value's tree reaches a lost chunk, so the floor clause does not hold it back; a chunk only a
 // replaced version reaches (history, kept) is never passed on, under the cut's epoch or any.
@@ -985,7 +984,7 @@ fn read_now(lp: &mut LocalPeer, i: usize, g: Tid) -> Option<osis_base::Value> {
     lp.peers[i].engine.get(&g, &osis_base::Ak::new("x:m.0").unwrap()).unwrap()
 }
 
-// spec/crdt.md §8 Values, spec/crypto.md §4 State at a cut: A puts "k" and sets "v" to 1, both
+// spec/crdt.md §8 Values, spec/keys.md §17 State at a cut: A puts "k" and sets "v" to 1, both
 // lasting; then removes "k" by a delta expiring at T1, sets "v" to 2 expiring at T2 and to 3
 // expiring at T1 (T1 < T2); then cuts for N, which holds the cut's snapshots alone. At every time
 // N reads what P, holding the history, reads: "v" 3, then 2 past T1 with "k" back, then 1 past
@@ -1005,7 +1004,7 @@ fn cut_holder_reads_what_expiring_writes_superseded_once_they_end() {
     write_at(&mut lp, 0, g, Some("v"), Op::Set(V::Int(3)), Some(t1));
     cut_for(&mut lp, 0, g, tids[2], Role::Read);
     // P syncs with A; N gets A's commits but its deltas on `x:m.0`, which it never opens
-    // (spec/crypto.md §5 Passing on): the cut's snapshots carry that aspect's state to it
+    // (spec/keys.md §17 Passing on): the cut's snapshots carry that aspect's state to it
     lp.sync(0, 1).unwrap();
     let ak = osis_base::Ak::new("x:m.0").unwrap();
     let delta_on_m = |h: &osis_commit::Header| !h.kind.is_compaction() && h.aspects.iter().any(|a| a.tid == g && a.ak == ak);

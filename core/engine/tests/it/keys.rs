@@ -1,5 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
-//! Established epochs at the engine level (spec/crypto.md §4 Established and current).
+//! Established epochs at the engine level (spec/keys.md §9 Established and current).
 
 use crate::common;
 use common::*;
@@ -21,7 +21,7 @@ fn rcpt(lp: &mut LocalPeer, i: usize, role: Role) -> Recipient {
 }
 
 /// Node 0 grants node 1 read on `a`: its boxes then give node 1 `a`'s secrets
-/// (spec/permissions.md §3 Lost access: a node holds no secret of a thing it cannot read).
+/// (spec/keys.md §15 Lost access: a node holds no secret of a thing it cannot read).
 fn read_by_1(lp: &mut LocalPeer, a: Tid) {
     let b = lp.peers[1].engine.tid();
     lp.peers[0].engine.grant(&a, &b, &grant(Role::Read)).unwrap();
@@ -56,7 +56,7 @@ fn rotation_commit_to(lp: &mut LocalPeer, a: Tid, seed: u64, roles: BTreeSet<Rol
     (e.commit(m).unwrap().unwrap(), r)
 }
 
-// spec/crypto.md §4 (names): a rotation commit naming a commit the node does not hold yet (here
+// spec/keys.md §6 (names): a rotation commit naming a commit the node does not hold yet (here
 // the rotation before it) is not current (nor established) at a node holding its secret until
 // that commit is applied; establishment is recomputed after a restart.
 #[test]
@@ -98,7 +98,7 @@ fn rotation_out_of_order() {
     assert_eq!(lp.peers[1].engine.epochs(&a).unwrap().read.current(), vec![e2]);
 }
 
-// spec/crypto.md §4 History: a node boxed at the newest epoch only opens the earlier ones through the
+// spec/keys.md §7 History: a node boxed at the newest epoch only opens the earlier ones through the
 // history boxes the thing's `secrets.0` already holds (written by rotations that did not box it):
 // the delta's box, then the chain of held history entries, without reading every box.
 #[test]
@@ -134,7 +134,7 @@ fn history_chain_from_state() {
     assert_eq!(v1.read.secret(&e1), lp.peers[0].engine.epochs(&a).unwrap().read.secret(&e1));
 }
 
-// spec/permissions.md §3 Epochs and keysets, spec/crypto.md §3 (a thing minted with a key: its secrets the key holder's,
+// spec/keys.md §1 Epochs and keysets, spec/keys.md §1 (a thing minted with a key: its secrets the key holder's,
 // held by the minting store, boxed to nobody): a node thing's minting boxes nobody, its node holds
 // its secrets established, and another node holding every commit of it holds none of them. A
 // thing the node mints with admin N derives from those secrets, and a box N's node writes to N
@@ -185,7 +185,7 @@ fn a_link_keys_keysets_are_its_seeds() {
     }
 }
 
-// spec/crypto.md §3, §4 Boxes: a link key taken up (a link's L) opens every box reachable from it,
+// spec/crypto.md §3, spec/keys.md §4 Boxes: a link key taken up (a link's L) opens every box reachable from it,
 // however deep the chain of holders (each box opens with the secrets of the holder below
 // it). Tids descend along the chain, so a bare sweep over things in tid order opens one level per sweep.
 #[test]
@@ -215,7 +215,7 @@ fn link_key_opens_deep_holder_chain() {
     assert!(missing.is_empty(), "levels left unopened: {missing:?}");
 }
 
-// spec/commits.md §4, spec/crypto.md §4 Established and current: a syncer holding only a rotation's `secrets.0` part
+// spec/commits.md §4, spec/keys.md §9 Established and current: a syncer holding only a rotation's `secrets.0` part
 // applies the role commit; the `keys.0` part joining later establishes the epoch as a
 // whole arrival does (a certificate copy of some parts may come first).
 #[test]

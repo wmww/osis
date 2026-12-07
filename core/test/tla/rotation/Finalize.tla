@@ -1,6 +1,6 @@
 ------------------------------- MODULE Finalize -------------------------------
 (* Timed grants ended by a finalize, and the Met rule (spec/permissions.md §2.3  *)
-(* Finalize, spec/crypto.md §4 Names, Met, Established; notes/timed-ends.md). *)
+(* Finalize, spec/keys.md §6 Names, Met, Established; notes/timed-ends.md). *)
 (* One thing, read role only. Writers (admins) set, renew, *)
 (* finalize, rotate, re-seal and write; readers D1, D2 are passive holders.   *)
 (* Grant writes are entries (spec/crdt.md §5.6): a change resets the entry its *)

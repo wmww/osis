@@ -335,7 +335,7 @@ fn a_record_weaks_its_mint_admin_where_the_public_holds_a_role() {
     assert_eq!(holding(&mut w, 1, &x), Some(Holding::Stub), "X a stub");
 }
 
-// spec/crypto.md §5 (Who wraps under what: a certificate a node keeping the unit unread reads
+// spec/crypto.md §4 (Who wraps under what: a certificate a node keeping the unit unread reads
 // under a sync epoch's roles secret, any other under a read epoch's), spec/permissions.md §4
 // (Stub): U weaks X, which grants U read and Z write; node 1's account holds sync on U alone.
 // Node 1 keeps U unread and opens U's roster, but not X's stub: it never learns X's roster.
@@ -358,7 +358,7 @@ fn a_sync_holder_opens_the_units_roster_but_no_stub() {
     assert!(!w.engine(1).roster(&x).contains_key(&z), "node 1 opens nothing of X's roster");
 }
 
-// spec/crypto.md §5 (Who wraps under what: a certificate copy carrying any part a store reads
+// spec/crypto.md §4 (Who wraps under what: a certificate copy carrying any part a store reads
 // goes under a sync epoch's roles secret), spec/permissions.md §4: U weaks X, which grants U
 // read, and U grants X read, so X's key commit is in
 // U's stub of X and in X's public key record, which a store of U reads.
@@ -409,7 +409,7 @@ fn a_sync_holder_opens_no_box_of_a_holder_whose_keys_it_reads() {
     assert_eq!(boxes(w.engine(1)), 0, "node 1 holds no box of X");
 }
 
-// spec/permissions.md §3 (Lost access: a sync secret older than one that stays stays with it,
+// spec/keys.md §15 (Lost access: a sync secret older than one that stays stays with it,
 // its history box opening it again): as above, but R keeps a holder Z, so it stays a sharing point
 // node 1 follows: node 1 settles once removed (fails with the older
 // epochs forgotten: each reading of R's `secrets.0` gave them back, and the drop ran again).

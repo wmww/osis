@@ -223,7 +223,7 @@ impl Engine {
         Ok(Arc::new(out))
     }
 
-    /// The records `s` carries as certificates (`certificate_records`) by certificate epoch (spec/crypto.md §5
+    /// The records `s` carries as certificates (`certificate_records`) by certificate epoch (spec/crypto.md §4
     /// Who wraps under what; spec/permissions.md §4 Logging certificates: one record blob per
     /// certificate epoch), each at its certificate epoch at `s`'s thing as its
     /// record blob is wrapped there (`cert_wrap_under`: a sync epoch for one a node keeping the
@@ -318,7 +318,7 @@ impl Engine {
     }
 
     /// Whether a held minting of `x` lies at or above the floor of the epoch this node seals read
-    /// thing `t`'s content under (spec/crypto.md §4 State at a cut): always where that floor is 0
+    /// thing `t`'s content under (spec/keys.md §17 State at a cut): always where that floor is 0
     /// (`t` never cut). A minting below it rides only in bodies a holder granted without history
     /// never opens, so it counts as no carrier and `x`'s record goes as a certificate, beside the
     /// snapshots carrying `x`'s state. A minting of unknown floor (read in no section) counts as
@@ -339,8 +339,8 @@ impl Engine {
     }
 
     /// Whether no held minting of `x` gives it epochs: its own-secrets rotation carrying its record
-    /// (spec/permissions.md §3 Rotation duties) is wrapped under the derived epoch it supersedes (spec/crypto.md
-    /// §5), so it carries the record to that epoch's holders alone and counts as no carrier
+    /// (spec/keys.md §13 Rotation duties) is wrapped under the derived epoch it supersedes (spec/crypto.md
+    /// §4), so it carries the record to that epoch's holders alone and counts as no carrier
     /// (spec/permissions.md §4 Logging certificates).
     fn minted_unrotated(&self, x: &Tid) -> bool {
         let Ok(secrets) = osis_base::Ak::new("secrets.0") else { return true };

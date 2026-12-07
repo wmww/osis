@@ -30,7 +30,7 @@ Each only made a bug unlikely (class X); the code ends by a fixpoint, a window o
 | `MAX_RELAY_BLOB` 64 KiB | R | no relay-only blobs / relays as big as blobs |
 | `MAX_DRIFT_MS` 1 h, `ROLE_KEEP_MS` 90 days, `TOMBSTONE_LIFETIME_MS` 30 days | O | what each trades: issues/magic-number-review.md |
 | `MAX_RETENTION_ENTRIES` 64 | R | no setting can say anything / `MAX_VALUE_BYTES` of AKs in every node's memory per `retention^.0` delta; past it the delta is no setting, a writer refuses it |
-| `MAX_CHAIN_DEPTH` 64 | R (bad input past it) | no derived epochs / a section's derivation list, and a reader's walk for it, as long as the record chain (spec/wire.md §4 Section, spec/crypto.md §4 Derived epochs) |
+| `MAX_CHAIN_DEPTH` 64 | R (bad input past it) | no derived epochs / a section's derivation list, and a reader's walk for it, as long as the record chain (spec/wire.md §4 Section, spec/keys.md §3 Derived epochs) |
 | `MAX_PATH_THINGS` 64 (format) | R (protocol constant: past it a writer refuses the path, a decoder rejects the header) | no write through a holder / a junk path of n made-up things parks a commit on n records and costs every reader a point query per hop, n set by the writer alone; any value well above real nesting (account, organization, a holder within it) serves; 64 (notes/path-form.md, Why MAX_PATH_THINGS is 64) |
 | `MAX_VALUE_DEPTH` 64, `MAX_OBJECT_DEPTH` 512, `MAX_AK_BYTES` 1024, `MAX_URL_BYTES` 256, `MAX_RUN` 2^12 (keeps a run, one page element, far below `MAX_PAGE_ITEMS`) | R (decoder limits, refuse) | nothing decodes / stack and memory on hostile input |
 | `MAX_MESSAGE` 9 MiB, `REPLY_BUDGET` = it − 64 KiB | R (headroom derived) | no messages / unbounded frame buffers |

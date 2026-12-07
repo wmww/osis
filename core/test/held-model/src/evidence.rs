@@ -44,7 +44,7 @@
 //! - **Keysets** (`World::rotate`, notes/write-path.md §2 D2; issues/engine-evidence-trails-model.md):
 //!   a rotation's keyset is a body on its thing carrying the lowerings its writer holds, each whole;
 //!   with `Rule::keysets` they are in the required set of every unit holding the keyset, and a
-//!   keyset pends at a node lacking one of them (spec/crypto.md §4, Held keyset).
+//!   keyset pends at a node lacking one of them (spec/keys.md §5, Held keyset).
 //! - **Stamping and D4** (`Node::stamps`, `Rule::deposit`): a node logs under a unit only where
 //!   it can stamp it (a writer; by default every unit it syncs). With `Rule::deposit` (D4, off by
 //!   default) a node syncing S that cannot stamp it deposits there the copies of the removals S's
@@ -260,7 +260,7 @@ impl World {
     }
     /// A rotation by node `n` (notes/write-path.md §2, D2): `f` writes its keyset, a body on
     /// the rotated thing (a content commit standing for the `keys.0` delta), carrying the lowerings
-    /// `carried` its writer holds (spec/crypto.md §4 Carried lowerings), each whole (E4).
+    /// `carried` its writer holds (spec/keys.md §5 Carried lowerings), each whole (E4).
     pub fn rotate(&mut self, n: usize, carried: &[Id], f: impl FnOnce(&mut paths::World) -> Id) -> Id {
         let k = self.write(n, f);
         self.keysets.insert(k, carried.iter().copied().collect());
@@ -341,7 +341,7 @@ impl World {
     /// time. A record grant opens as a grant of admin from the mint admin to the thing it minted
     /// (spec/sync-set.md §2 T's keys open: effective role over paths that climb record grants; a
     /// dependent's secrets derive from its mint admin's), standing since the thing's creation,
-    /// ordered before every write (spec/crypto.md §4 Key access), and read at any time as grants
+    /// ordered before every write (spec/keys.md §2 Key access), and read at any time as grants
     /// are: a record grant removed later still opens (as a grant removed later does).
     fn chain_grants(&self, rule: &Rule, s: Sid, unit: &Things, reads: &BTreeSet<Grant>) -> BTreeSet<Grant> {
         let grants: BTreeSet<Grant> = self.w.records.iter().copied().filter(|_| rule.records).chain(reads.iter().copied()).collect();
@@ -691,7 +691,7 @@ impl World {
         p
     }
     fn pends_here(&self, h: &Set, i: Id, memo: &mut BTreeMap<Id, bool>) -> bool {
-        // a keyset is held only with every lowering it carries (spec/crypto.md §4, Held keyset)
+        // a keyset is held only with every lowering it carries (spec/keys.md §5, Held keyset)
         if self.hidden(h, i) || self.keysets.get(&i).is_some_and(|c| !c.is_subset(h)) {
             return true;
         }

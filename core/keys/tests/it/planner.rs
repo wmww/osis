@@ -1,4 +1,4 @@
-//! Wrap epochs and unit epochs (spec/crypto.md §5, spec/sync-store.md §2,
+//! Wrap epochs and unit epochs (spec/crypto.md §4, spec/sync-store.md §2,
 //! spec/sync-store.md §6).
 
 use crate::common::*;
@@ -10,7 +10,7 @@ use osis_keys::{
 };
 use std::collections::BTreeSet;
 
-// spec/crypto.md §5: wrap under the newest current read epoch held; stranded: none;
+// spec/crypto.md §4: wrap under the newest current read epoch held; stranded: none;
 // a rotation commit under the newest read epoch it supersedes.
 #[test]
 fn wrap_epochs() {
@@ -73,7 +73,7 @@ fn jumped_person(b: u8) -> ThingEpochs {
     pe
 }
 
-// spec/crypto.md §3, §4 Derived and boxed roles, spec/sync-store.md §6: past the cap derived epochs all sit at n 2^62 − 1 but
+// spec/crypto.md §3, spec/keys.md §3 Derived and boxed roles, spec/sync-store.md §6: past the cap derived epochs all sit at n 2^62 − 1 but
 // order as the mint admin's, so after P's rotation removing a node, U's head (its derived epochs
 // before) is stepped every time, not by nonce luck.
 #[test]
@@ -94,7 +94,7 @@ fn jumped_mint_admin_rotation_steps_a_derived_thing() {
     }
 }
 
-// spec/crypto.md §3, §4 Derived and boxed roles: concurrent mint admin forks past the cap; U's newest derived epoch is the one
+// spec/crypto.md §3, spec/keys.md §3 Derived and boxed roles: concurrent mint admin forks past the cap; U's newest derived epoch is the one
 // derived from P's newest (greater n), whatever the derived nonces.
 #[test]
 fn jumped_base_forks_derive_base_newest() {

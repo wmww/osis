@@ -275,7 +275,7 @@ impl Loose {
 /// the most a peer's input can keep; a restart loses them all and fetches again.
 const MAX_REMEMBERED: usize = 4096;
 
-/// Pending commits whose boxes a reading-only cap refused (spec/crypto.md §4 Established and current), each under the caps
+/// Pending commits whose boxes a reading-only cap refused (spec/keys.md §9 Established and current), each under the caps
 /// that refused it: as a cap's room frees, that many of its commits are read again in commit-id
 /// order (`wake`), the order the open's sweep reads every pending commit in (`flows::reopen_all`),
 /// so the live node reads what an open of its store does. In memory: the open's sweep notes
@@ -692,7 +692,7 @@ pub(crate) fn load_reading(core: &mut Core) {
 mod tests {
     use super::*;
 
-    // spec/crypto.md §4 (Reading-only secrets): a commit an author budget refused is listed under
+    // spec/keys.md §9 (Reading-only secrets): a commit an author budget refused is listed under
     // the budget its signer has now: the chainless authors' while no chain of it is held, its own
     // once one is, and back once it goes; a cap gives its room to its lowest commits first.
     #[test]

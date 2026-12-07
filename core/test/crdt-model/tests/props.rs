@@ -1368,7 +1368,7 @@ fn map_dot_records_one_entry() {
 }
 
 /// How a writer cuts its state into snapshots for a holder granted without history (spec/crdt.md §8 Values,
-/// spec/crypto.md §4 State at a cut): one lasting snapshot and one expiring snapshot per expiry T.
+/// spec/keys.md §17 State at a cut): one lasting snapshot and one expiring snapshot per expiry T.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Cut {
     /// Each from the writer's state as it reads now: the lasting one without the expiring writes, each expiring
@@ -1477,7 +1477,7 @@ fn cut_types() -> [Ty; 4] {
 proptest! {
     #![proptest_config(ProptestConfig { cases: std::env::var("PROPTEST_CASES").ok().and_then(|v| v.parse().ok()).unwrap_or(64), .. ProptestConfig::default() })]
 
-    /// spec/crdt.md §8 Values, spec/crypto.md §4 State at a cut (`cut_reads_as_history`): snapshots cut as each
+    /// spec/crdt.md §8 Values, spec/keys.md §17 State at a cut (`cut_reads_as_history`): snapshots cut as each
     /// reads just before it ends give the holder granted without history what the history gives, at every clock.
     #[test]
     fn cuts_read_as_history(seed in any::<u64>()) {

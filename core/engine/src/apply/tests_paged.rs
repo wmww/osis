@@ -1720,7 +1720,7 @@ fn hostile_link_trees_cost_rounds_by_pages() {
     };
     let map = |n: u64| Value::Map((0..n).map(|i| (Value::Int(i as i64), s(i, 0))).collect());
     let forge = |w: &mut World, n: u64, reroot: Option<Reroot<'_>>| {
-        // stamped after the write recording the step whose keys it lists (spec/crypto.md §7)
+        // stamped after the write recording the step whose keys it lists (spec/crypto.md §6)
         w.lp.advance(1);
         let now = osis_base::Ts::make(w.lp.peers[0].engine.now(), 0).unwrap();
         let mut wr = osis_crdt::Writer::new(now, made_up(0x80), 1 << 40);

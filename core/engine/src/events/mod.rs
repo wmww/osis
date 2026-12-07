@@ -26,7 +26,7 @@ pub enum Cause {
     Purge,
     /// A late delta of an applied commit joined (spec/commits.md §4).
     LateDelta,
-    /// This node lost read access and forgot the aspects (spec/permissions.md §3 Lost access).
+    /// This node lost read access and forgot the aspects (spec/keys.md §15 Lost access).
     LostAccess,
     /// This node forgot its local copy of a released thing (spec/sync-set.md §3).
     Released,
@@ -98,7 +98,7 @@ pub enum DiagnosticKind {
     Pending,
     /// Two commits of one session overlap on counters (spec/commits.md §4).
     OverlappingCounters,
-    /// This node lost read access to a thing and dropped its secrets (spec/permissions.md §3 Lost access).
+    /// This node lost read access to a thing and dropped its secrets (spec/keys.md §15 Lost access).
     Removed,
     /// An app callback panicked (the `osis` dispatcher reports it and lives on).
     Callback,
@@ -106,7 +106,7 @@ pub enum DiagnosticKind {
     /// held): reported at the write adding it, as a warning.
     NotHeld,
     /// This node cannot open a unit it should read: it waits for a re-seal
-    /// (spec/permissions.md §3 Re-seal).
+    /// (spec/keys.md §14 Re-seal).
     Stranded,
     /// A text session could not commit its edits (the `osis` API: lost write access, storage);
     /// they stay in its buffer.

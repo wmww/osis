@@ -339,7 +339,7 @@ impl Engine {
             }
         }
         // only a holder is boxed, so claimed (spec/sync-store.md §3 Claims), and only an actor
-        // holds (spec/crypto.md §3 Actors): a thing whose epochs derive from its mint admin's
+        // holds (spec/keys.md §1 Actors): a thing whose epochs derive from its mint admin's
         // is none, however many the node is mint admin of
         let mut holders: BTreeSet<Tid> = BTreeSet::from([me]);
         holders.extend(self.core.ix.secrets.keys_held().copied());
@@ -460,7 +460,7 @@ impl Engine {
     /// (spec/sync-opens.md §6), judged by what it is now and never by when it came (`ending`): a
     /// blob of a held rotation commit superseding `e`, or a certificate blob (a body of a
     /// certificate commit, a record blob) whose certificate epoch is a sync epoch such a rotation
-    /// supersedes. Each is wrapped under an epoch a holder of `e` holds (spec/crypto.md §5 Who
+    /// supersedes. Each is wrapped under an epoch a holder of `e` holds (spec/crypto.md §4 Who
     /// wraps under what). O(the thing's epochs).
     pub fn ends_epoch(&mut self, s: &Unit, role: Role, e: &Epoch, b: &osis_base::BlobId) -> Result<bool> {
         let Some((t, x)) = self.ending(s, role, e)? else { return Ok(false) };

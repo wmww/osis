@@ -54,10 +54,10 @@ pub(crate) fn ak(s: &str) -> Result<Ak> {
 
 /// Writes a `secrets.0` write into `m`: removed boxes reset; boxes and history boxes as remove +
 /// put, so a re-seal or grant re-writing an entry is a new entry there, not a write into one the
-/// holder never got or nothing for an unchanged value (spec/crypto.md §4 Boxes), and one live entry
+/// holder never got or nothing for an unchanged value (spec/keys.md §4 Boxes), and one live entry
 /// per key stays. `new_only`: fresh puts only (`Op::Put`), resetting nothing, a second live entry
 /// where the key is live (a may-grant grant's shape, spec/permissions.md §2.3; a history add,
-/// spec/crypto.md §4 Rotation duties).
+/// spec/keys.md §13 Rotation duties).
 pub(crate) fn put_secrets(m: &mut Mutation, thing: Tid, w: &SecretsWrite, new_only: bool) -> Result<()> {
     let put = |m: &mut Mutation, field: u64, k: Value, v: Value| -> Result<()> {
         if new_only {
@@ -80,22 +80,22 @@ pub(crate) fn put_secrets(m: &mut Mutation, thing: Tid, w: &SecretsWrite, new_on
     Ok(())
 }
 
-/// `keys.0`'s field of box records (spec/crypto.md §4 Box records; spec/wire.md §7).
+/// `keys.0`'s field of box records (spec/validity.md §5.5 Box records; spec/wire.md §7).
 pub(crate) const SEALED: u64 = 8;
 
 /// `keys.0`'s field of step entries (spec/sync-store.md §3 Step key; spec/wire.md §7).
 pub(crate) const STEPS: u64 = 9;
 
-/// `keys.0`'s field of a grant's left-out records (spec/crypto.md §4 Left out; spec/wire.md §7).
+/// `keys.0`'s field of a grant's left-out records (spec/keys.md §12 Left out; spec/wire.md §7).
 pub(crate) const OUT: u64 = 10;
 
-/// The `keys.0` fields a writer writes (spec/crypto.md §3, spec/permissions.md §3 Boxes): the read,
+/// The `keys.0` fields a writer writes (spec/crypto.md §3, spec/keys.md §4 Boxes): the read,
 /// write and sync keysets it rotates, box records and left-out records; every other is an
 /// admin's (the admin keyset and any field this list does not name).
 pub(crate) const WRITER_FIELDS: [u64; 6] = [osis_keys::aspects::keyset_field(Role::Read), osis_keys::aspects::keyset_field(Role::Write), osis_keys::aspects::keyset_field(Role::Sync), SEALED, STEPS, OUT];
 
 /// Removes from `m` every record of `thing`'s `keys.0` state at the roles `roles` a rotation
-/// rotates: its records replace them, as its keysets replace theirs (spec/crypto.md §4 Box
+/// rotates: its records replace them, as its keysets replace theirs (spec/validity.md §5.5 Box
 /// records, Left out: a grant's left-out records it copies into its keysets).
 pub(crate) fn unseal(tx: &mut Tx<'_>, m: &mut Mutation, thing: Tid, roles: &BTreeSet<osis_base::Role>) -> Result<()> {
     let keys = Core::keys_in(tx, &thing)?;
@@ -116,7 +116,7 @@ pub(crate) fn unseal(tx: &mut Tx<'_>, m: &mut Mutation, thing: Tid, roles: &BTre
 }
 
 /// Writes the rotated roles' keysets into `m` (whole keysets: the field is replaced) and the
-/// records of the rotation's boxes, each as remove + put (spec/crypto.md §4 Box records).
+/// records of the rotation's boxes, each as remove + put (spec/validity.md §5.5 Box records).
 pub(crate) fn put_keysets(m: &mut Mutation, thing: Tid, w: &KeysWrite) -> Result<()> {
     for (role, ks) in &w.keysets {
         let f = osis_keys::aspects::keyset_field(*role);
@@ -186,7 +186,7 @@ impl Core {
     }
 
     /// The mint admin of `tid` (spec/permissions.md §1.3 Mint admin): the next thing up its record chain,
-    /// whose epochs `tid`'s derived epochs derive from (spec/crypto.md §4 Derived epochs). None for a thing minted
+    /// whose epochs `tid`'s derived epochs derive from (spec/keys.md §3 Derived epochs). None for a thing minted
     /// with a key or an unknown thing.
     pub(crate) fn mint_admin(&self, tid: &Tid) -> Option<Tid> {
         self.created(tid)?.mint_admin()
@@ -202,18 +202,18 @@ impl Core {
         }
     }
 
-    /// The holders of `thing` for keys (spec/crypto.md §4 Holders for keys): every holder of a grant on it by
+    /// The holders of `thing` for keys (spec/keys.md §2 Holders for keys): every holder of a grant on it by
     /// `rotation::key_role` (its record grant included while it stands), every held applied
     /// write in effect and `until` disregarded: keys read no clock, so a grant past its `until`
     /// stays until it is finalized (spec/permissions.md §2.3). A destroyed thing is none: it holds
-    /// no keys and nobody stands in for it (spec/crypto.md §4, Holders, Closed); nor is a
-    /// holder that is no actor (spec/crypto.md §3 Actors), by a grant or the record grant: its
+    /// no keys and nobody stands in for it (spec/keys.md §2 Closed); nor is a
+    /// holder that is no actor (spec/keys.md §1 Actors), by a grant or the record grant: its
     /// roles end as a destroyed holder's.
     pub fn key_holders(&self, thing: &Tid) -> Vec<(Tid, Role)> {
         self.grant_holders(thing).into_iter().filter(|(m, _)| !self.destroyed(m) && !self.unmade(m)).collect()
     }
 
-    /// Whether `tid` is shown here to be no actor (spec/crypto.md §3 Actors): its `actor.0` is
+    /// Whether `tid` is shown here to be no actor (spec/keys.md §1 Actors): its `actor.0` is
     /// held and not true, or it is closed. A holder whose `actor.0` has not reached this node is
     /// not: a granter judged it an actor, and nothing here says otherwise.
     pub(crate) fn unmade(&self, tid: &Tid) -> bool {
@@ -236,7 +236,7 @@ impl Core {
         }
     }
 
-    /// Whether `tid` is an actor here (spec/crypto.md §3 Actors): its `actor.0` is true and it
+    /// Whether `tid` is an actor here (spec/keys.md §1 Actors): its `actor.0` is true and it
     /// is not closed. Only an actor is granted a role.
     pub(crate) fn is_actor(&self, tid: &Tid) -> bool {
         self.ix.actors.get(tid) == Some(&true) && !self.closed(tid)
@@ -340,8 +340,8 @@ pub(crate) fn reopen_from(tx: &mut Tx<'_>, learned: Tid) -> Result<()> {
         // the pending commits with a box `m`'s secrets open, `m`'s own history boxes among them
         work.extend(crate::apply::keys::reread_pending(tx, &m)?);
         // the things minted with admin `m` (or below) whose derived epochs moved with `m`'s: they
-        // open the symmetric boxes sealed at them (spec/crypto.md §4 Seal) and their frozen
-        // epochs' history boxes (spec/crypto.md §4 Derived epochs)
+        // open the symmetric boxes sealed at them (spec/keys.md §12 Seal) and their frozen
+        // epochs' history boxes (spec/keys.md §3 Derived epochs)
         work.extend(derived_below(tx.core, &m));
     }
     Ok(())

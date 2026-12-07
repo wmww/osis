@@ -29,7 +29,7 @@ use std::sync::Arc;
 
 /// Whether blob `bytes` is a piece of the thing whose dedup secret is `dedup` by `link`: it opens
 /// under the link's key and its prefix salt is the piece salt of that secret and key
-/// (spec/crypto.md §6). Else (a link to another thing's piece, or no secret known) it is no piece
+/// (spec/crypto.md §5). Else (a link to another thing's piece, or no secret known) it is no piece
 /// of the thing by that link (spec/sync-compaction.md §1 Freed links).
 // Invariant: a node drops a blob through a thing's freed link only when the blob is that
 // thing's piece. The salt is fixed by the blob's writer, under the dedup secret of the thing it
@@ -628,7 +628,7 @@ mod tests {
         assert!(live.iter().all(|b| e.has_blob(b)), "t2's tree held");
     }
 
-    // spec/sync-compaction.md §1 freed links, spec/crypto.md §6 piece salt (a link is judged
+    // spec/sync-compaction.md §1 freed links, spec/crypto.md §5 piece salt (a link is judged
     // under its own thing; a held blob not salted as that thing's is no piece of it): t2's link
     // copied verbatim
     #[test]
@@ -636,7 +636,7 @@ mod tests {
         copy_into_t1(|l, _, _| *l);
     }
 
-    // spec/crypto.md §6 piece salt: t2's root linked with its content hash and salt forged under
+    // spec/crypto.md §5 piece salt: t2's root linked with its content hash and salt forged under
     // t1's dedup secret, so the link checks as t1's by everything it carries; the blob's own salt
     // still marks it t2's
     #[test]
@@ -734,7 +734,7 @@ mod tests {
         (tree1.iter().filter(|b| e.has_blob(b)).count(), tree2.iter().all(|b| e.has_blob(b)))
     }
 
-    // spec/permissions.md §3 Lost access, spec/sync-compaction.md §1 freed links (lost access drops the pieces the
+    // spec/keys.md §15 Lost access, spec/sync-compaction.md §1 freed links (lost access drops the pieces the
     // forgotten parts reach that no remaining source links), with no node-sync: a reader removed
     // from t1 drops t1's own tree
     #[test]
@@ -747,7 +747,7 @@ mod tests {
     }
 
     // spec/sync-compaction.md §1 freed links (a piece goes only by a link of its thing),
-    // spec/crypto.md §6 piece salt, with no node-sync: t1's value is t2's link copied verbatim; a reader removed from t1
+    // spec/crypto.md §5 piece salt, with no node-sync: t1's value is t2's link copied verbatim; a reader removed from t1
     // drops nothing of t2, though no source of t1 links it any more
     #[test]
     fn lost_access_keeps_another_things_piece_it_linked() {

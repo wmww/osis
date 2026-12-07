@@ -97,8 +97,26 @@ TABLE = [
     ("spec/permissions.md", "5.2", "spec/validity.md", "4", ["A delta's writes count", "un-merge", "every read is a function", "One dot", "an invalid delta", "tombstone"]),
     ("spec/permissions.md", "5.2", "spec/validity.md", "2", None),
     ("spec/permissions.md", "5.3", "spec/validity.md", "1.8", None),
-    ("spec/crypto.md", "4", "spec/validity.md", "5.4", ["Foreign", "Holders, Foreign"]),
-    ("spec/crypto.md", "4", "spec/crypto.md", "4", None),
+    # piece 6: crypto §3-§4 and §5 Passing on, permissions §3, to spec/keys.md; crypto renumbered
+    # its crypto rows (crypto §3-§7, renumbered) ran once and are gone: a rerun would move the new
+    # crypto §4-§6 again; permissions §3 is gone, so its rows stay
+    ("spec/permissions.md", "3", "spec/keys.md", "15", ["Lost access", "lost access", "drop lost secrets", "What tells it", "When it learns it", "No secret taken back", "no secret taken back", "An `until` passing", "an until passing", "until passing", "LOST_HEARD_WAIT_MS", "Own self-removal", "own self-removal", "out there", "copy opened under a unit"]),
+    ("spec/permissions.md", "3", "spec/keys.md", "16", ["Retain", "retain", "The copy", "way", "ways"]),
+    ("spec/permissions.md", "3", "spec/keys.md", "14", ["Re-seal", "re-seal", "Reseal", "reseal", "Complete pass", "complete pass", "Overlooked", "overlooked"]),
+    ("spec/permissions.md", "3", "spec/keys.md", "13", ["Rotation duties", "Required rotation", "required rotation", "Self-removal", "self-removal", "History add", "history add", "Unit role keys", "rotation", "Rotation", "the rotation of a's roles it requires are one role commit", "the epoch is orphaned and rotated", "MUST do so before it next encrypts", "eagerly"]),
+    ("spec/permissions.md", "3", "spec/keys.md", "12", ["Sealing", "Holders", "holders", "Role cycles", "role cycles", "Sealing to"]),
+    ("spec/permissions.md", "3", "spec/keys.md", "3", ["Derived and boxed roles", "The mint admin's departure", "mint admin's departure"]),
+    ("spec/permissions.md", "3", "spec/keys.md", "2", ["Holders for keys", "Who rotates", "who rotates"]),
+    ("spec/permissions.md", "3", "spec/keys.md", "4", ["a `secrets.0` delta needs", "A `secrets.0` delta needs", "a `keys.0` delta", "A `keys.0` delta", "Boxes", "who rotates; a write or reset", "Who rotates: a `keys.0`", "Who rotates: a `secrets.0`", "validity of key writes"]),
+    ("spec/permissions.md", "3", "spec/keys.md", "1", ["Epochs and keysets", "minted with a key", "Making an actor", "making an actor"]),
+    ("spec/permissions.md", "3", "spec/keys.md", "5", ["Holders' keysets"]),
+    ("spec/permissions.md", "3", "spec/keys.md", "6", ["Names"]),
+    ("spec/permissions.md", "3", "spec/keys.md", "7", ["History"]),
+    ("spec/permissions.md", "3", "spec/keys.md", "8", ["Floors"]),
+    ("spec/permissions.md", "3", "spec/keys.md", "9", ["Established and current"]),
+    ("spec/permissions.md", "3", "spec/keys.md", "10", ["Departures and covering"]),
+    ("spec/permissions.md", "3", "spec/keys.md", "11", ["Blocked"]),
+    ("spec/permissions.md", "3", "spec/keys.md", "17", ["Passing on"]),
 ]
 
 # doc_refs_test.py cites a planted spec file

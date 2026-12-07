@@ -1,7 +1,7 @@
 //! What a unit carries of a commit, for readers (spec/sync-judgement.md §1-§2,
 //! spec/sync-deposits.md §2): each read unit's body of a held commit, the facts its judgement
 //! reads, this node's own commits under it, entries opened and sealed (the parts each blob holds),
-//! fresh encryptions (`seal_body`, spec/crypto.md §5 Passing on), and whether a writer may promote
+//! fresh encryptions (`seal_body`, spec/keys.md §17 Passing on), and whether a writer may promote
 //! a deposit. The must-hold / may-hold / must-not-hold rule itself is `read`'s; these are its
 //! inputs.
 
@@ -896,7 +896,7 @@ impl Engine {
 
     /// `c`'s body under `s` as a fresh encryption, with its wrap for `s` (spec/sync-judgement.md
     /// §1, §4: logging again, a body with no held encryption): the one
-    /// place sync encrypts a body (spec/crypto.md §5 Passing on). A per-unit copy is one
+    /// place sync encrypts a body (spec/keys.md §17 Passing on). A per-unit copy is one
     /// section under its blob key (`seal_to`); else `Engine::seal` with every section of every
     /// held genuine blob of `c` (`held`: shared blobs opened or sealed here, never a copy's), so
     /// what this node may not encrypt under an epoch of its choosing goes as it came. The wrap is
@@ -1146,7 +1146,7 @@ impl Engine {
 
     /// Certificate body `meta` of commit `c` under a unit of thing `t`, sealed (spec/sync-judgement.md
     /// §1 Certificate blobs): its parts in one section under the blob key (none: a
-    /// header-only copy), wrapped as a certificate blob is (`cert_wrap_secret`, spec/crypto.md §5).
+    /// header-only copy), wrapped as a certificate blob is (`cert_wrap_secret`, spec/crypto.md §4).
     fn seal_certificate(&mut self, t: &Tid, c: &CommitId, meta: &BodyMeta, rng: &mut dyn NodeRng) -> Result<Option<(crate::per_unit::Sealed, Wrap)>> {
         let Some(m) = self.core.ix.commits.get(c).cloned() else { return Ok(None) };
         let parts: Vec<usize> = meta.parts.iter().copied().collect();
@@ -1167,7 +1167,7 @@ impl Engine {
     /// A wrap for `to` of held blob `b` of commit `c`, whose entry under `from` has wrap
     /// `from_wrap` (spec/sync-judgement.md §3 Own store: a held blob logged verbatim under a wrap
     /// for S): the blob key and order from that wrap, wrapped as `wrap_secret` says for the parts
-    /// `b` carries (spec/crypto.md §5 Passing on). `None` when either wrap's epoch is not held, when
+    /// `b` carries (spec/keys.md §17 Passing on). `None` when either wrap's epoch is not held, when
     /// `b` is not a shared blob opened or sealed here, or when `to`'s body of `c` is no shared
     /// blob's: a per-unit copy is never shared with another unit, and only a copy holds a
     /// copy's body (spec/sync-judgement.md §1 Per-unit copies). A certificate copy of exactly
@@ -1243,7 +1243,7 @@ impl Engine {
     }
 
     /// Whether a held secret opens wrap `wrap` of entry `blob` of S kept unread here: a role
-    /// entry (spec/crypto.md §4 Roles secrets), fetched to be opened (`take_unread_entry`).
+    /// entry (spec/keys.md §7 Roles secrets), fetched to be opened (`take_unread_entry`).
     pub fn unread_wrap_opens(&mut self, s: &Unit, blob: &BlobId, wrap: &Wrap) -> Result<bool> {
         Ok(self.unit_thing(s)?.iter().any(|t| osis_blob::unwrap_any(self.opening_secrets_of(t).iter(), blob, wrap).is_some()))
     }
@@ -1258,7 +1258,7 @@ impl Engine {
         if self.core.ix.blob_parts.contains_key(blob) {
             return Ok(Opened::NotOpen);
         }
-        // its wrap under a held sync roles secret: a role entry (spec/crypto.md §4 Roles secrets)
+        // its wrap under a held sync roles secret: a role entry (spec/keys.md §7 Roles secrets)
         let things = self.unit_thing(s)?;
         if let Some((t, key)) = things.iter().find_map(|t| osis_blob::unwrap_any(self.opening_secrets_of(t).iter(), blob, wrap).map(|(_, k)| (*t, k))) {
             return self.opened_entry(s, blob, wrap, bytes, 0, t, &key, &[]);
@@ -1295,7 +1295,7 @@ impl Engine {
             }
         };
         let id = opened.commit.id();
-        // spec/permissions.md §3 (Lost access): a copy carrying content of a thing S's thing
+        // spec/keys.md §15 (Lost access): a copy carrying content of a thing S's thing
         // may not read now (left by a removal since it was logged) gives nothing: none of it is
         // taken (its parts come from a body under their own thing's unit)
         if opened.copy && !self.copy_stale(&t, &opened.commit).is_empty() {

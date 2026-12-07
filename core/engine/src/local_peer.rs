@@ -1103,7 +1103,7 @@ impl LocalPeer {
     }
 
     /// Peer `i`, an admin of thing `t`, makes `t` an actor: its keysets carry KEM keys from then on
-    /// (spec/crypto.md §3 Actors, Published KEM keys). A holder other peers seal to.
+    /// (spec/keys.md §1 Actors, Published KEM keys). A holder other peers seal to.
     #[allow(clippy::panic, clippy::indexing_slicing)] // test harness: a setup that fails fails the test
     pub fn sealable(&mut self, i: usize, t: Tid) {
         self.peers[i].engine.set_actor(&t, true).unwrap_or_else(|e| panic!("{t:?} an actor: {e}"));

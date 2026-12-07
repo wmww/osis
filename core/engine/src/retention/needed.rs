@@ -165,7 +165,7 @@ pub(crate) fn applies_on(core: &Core, t: &Tid, ak: &osis_base::Ak) -> bool {
 }
 
 /// Whether the node holds `t` whole, so content on it applies (spec/commits.md §4 Outside the
-/// node closure, spec/permissions.md §3 Lost access): the node closure reads it (`Closure::reads`:
+/// node closure, spec/keys.md §15 Lost access): the node closure reads it (`Closure::reads`:
 /// in the local part or a read sync unit, held or leaving), or it is a retained copy. Invariant:
 /// content applies on a thing only where the node's roles read it now. Whatever blob carries a
 /// part, under whichever unit, opened by whichever held secret, and whenever it arrives against

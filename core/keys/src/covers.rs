@@ -1,5 +1,5 @@
-//! Departures from a thing and the covers rule (spec/crypto.md §4 Departures and covering), rotations due (a current epoch that
-//! does not cover), re-seal triggers (spec/permissions.md §3 Re-seal). A departure is
+//! Departures from a thing and the covers rule (spec/keys.md §10 Departures and covering), rotations due (a current epoch that
+//! does not cover), re-seal triggers (spec/keys.md §14 Re-seal). A departure is
 //! from the thing itself: what departs inside a holder reaches the thing only as that
 //! holder's new keyset (`members`).
 
@@ -12,7 +12,7 @@ use osis_crypto::Epoch;
 use osis_schema::core_types::Secrets;
 use std::collections::BTreeSet;
 
-/// A departure from a thing A (spec/crypto.md §4 Departures and covering): `holder` left roles `from` up to `upto` of A.
+/// A departure from a thing A (spec/keys.md §10 Departures and covering): `holder` left roles `from` up to `upto` of A.
 /// `grant`: its grant on A as this node holds it, when that grant shows the departure; `None` for
 /// a box holder or rotator the grant does not show departed, which no epoch covers.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -23,7 +23,7 @@ pub struct Departure {
     pub grant: Option<GrantLog>,
 }
 
-/// A holder's grant on a thing as a node holds it (spec/crypto.md §4, Grant writes): its grant
+/// A holder's grant on a thing as a node holds it (spec/keys.md §6, Grant writes): its grant
 /// for keys before the first held write (`start`: the record grant, else none) and the held
 /// writes on it, their commits resolved, in key order.
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -61,7 +61,7 @@ impl GrantLog {
         self.writes.iter().filter(|w| w.applied || w.counts).map(|w| w.role).fold(self.start, Option::max)
     }
 
-    /// The names a rotation writes of this grant (spec/crypto.md §4, Names): each applied write
+    /// The names a rotation writes of this grant (spec/keys.md §6, Names): each applied write
     /// lowering the holder (giving less than the grant gave just before it), and each write that
     /// applies nothing, counts and gives a role, void.
     pub fn names(&self, holder: Tid) -> impl Iterator<Item = Name> + '_ {
@@ -77,7 +77,7 @@ impl GrantLog {
         })
     }
 
-    /// The tail for role `r` (spec/crypto.md §4, Covers): the writes after the newest applied
+    /// The tail for role `r` (spec/keys.md §10, Covers): the writes after the newest applied
     /// one giving `r` or more (all of them when none does), and whether one does or `start` gives
     /// `r` (so a tail write must take the holder below `r`).
     fn tail(&self, r: Role) -> (&[GrantWrite], bool) {
@@ -122,7 +122,7 @@ impl Departure {
         old.filter(|o| *o >= from).map(|o| Departure::holder(holder, from).upto(o))
     }
 
-    /// The newest write an epoch of `r` covering it names (spec/crypto.md §4, Covers): the latest
+    /// The newest write an epoch of `r` covering it names (spec/keys.md §10, Covers): the latest
     /// of the earliest tail write that may take the holder below `r` and every tail write giving
     /// `r` or more that counts; `None` when no grant shows it or none is needed. An epoch whose
     /// rotator held nothing ordered after it covers nothing.
@@ -130,7 +130,7 @@ impl Departure {
         self.needed(r).into_iter().max()
     }
 
-    /// Every write an epoch of `r` covering it names (spec/crypto.md §4, Covers): the earliest
+    /// Every write an epoch of `r` covering it names (spec/keys.md §10, Covers): the earliest
     /// tail write that may take the holder below `r`, when one is needed, and every tail write
     /// giving `r` or more that counts; empty when no grant shows it.
     pub fn needed(&self, r: Role) -> Vec<Key> {
@@ -141,7 +141,7 @@ impl Departure {
     }
 }
 
-/// Whether names `n` of an epoch pin `d`'s holder below `r` (spec/crypto.md §4, Covers): over
+/// Whether names `n` of an epoch pin `d`'s holder below `r` (spec/keys.md §10, Covers): over
 /// the tail of its grant for `r`, every write giving `r` or more that counts is named void, and,
 /// unless the grant held the holder below `r` before the tail, a tail write taking it below `r`
 /// (`GrantWrite::takes`) is named applied, or is the rotation commit's own (its departs mark, by
@@ -164,7 +164,7 @@ pub fn pins(n: &Names, r: Role, d: &Departure, held: &dyn Held) -> bool {
     below && tail.iter().filter(|w| w.role >= Some(r) && w.counts).all(|w| n.list.contains(&Name::void(w.key, d.holder)))
 }
 
-/// The covers rule (spec/crypto.md §4 Departures and covering): epoch `e` of role `r` of `thing` covers `d` when `d`
+/// The covers rule (spec/keys.md §10 Departures and covering): epoch `e` of role `r` of `thing` covers `d` when `d`
 /// does not concern `r`, or a history entry of `e` bound to a held valid keyset of `e` by an
 /// author holding `r`, its names met (`EpochInfo::covering_names`), pins `d`'s holder below `r`
 /// (`pins`). Boxes decide nothing: an epoch is relied on only for what its rotator held.
@@ -194,7 +194,7 @@ pub struct Holder {
     pub role: Role,
 }
 
-/// Re-seal trigger (spec/permissions.md §3 Re-seal): holders lacking a box at a current epoch of a role
+/// Re-seal trigger (spec/keys.md §14 Re-seal): holders lacking a box at a current epoch of a role
 /// they hold, with the roles to re-seal (`box_holder`). The caller decides after a sync pass of
 /// the thing's units that fetched everything, and only for roles it may rotate.
 pub fn reseal_needed(thing: &Tid, secrets: &Secrets, epochs: &ThingEpochs, holders: &[Holder]) -> Vec<(Tid, BTreeSet<Role>)> {
@@ -210,13 +210,13 @@ pub fn reseal_needed(thing: &Tid, secrets: &Secrets, epochs: &ThingEpochs, holde
 
 /// The current epochs of `r` of `thing` at which the re-seal trigger finds `holder` without a box
 /// (`reseal_needed`): an ignored box is none (`has_box`), and a derived epoch none (a re-seal
-/// boxes nobody there, spec/crypto.md §4 Derived epochs).
+/// boxes nobody there, spec/keys.md §3 Derived epochs).
 pub fn reseal_missing(thing: &Tid, secrets: &Secrets, epochs: &ThingEpochs, holder: &Tid, r: Role) -> Vec<Epoch> {
     epochs.role(r).current().into_iter().filter(|e| boxed_to(epochs, r, e) && !has_box(thing, secrets, &box_key(*holder, r, e))).collect()
 }
 
 /// Whether a holder is boxed epoch `e` of `r` by a grant, re-seal or rotation: a derived epoch
-/// (only a derived role has one, spec/crypto.md §4 Derived and boxed roles) is boxed to nobody,
+/// (only a derived role has one, spec/keys.md §3 Derived and boxed roles) is boxed to nobody,
 /// every holder deriving it; the grant freezing it boxes it apart (`produce::freeze`).
 pub fn boxed_to(epochs: &ThingEpochs, r: Role, e: &Epoch) -> bool {
     !epochs.role(r).get(e).is_some_and(crate::EpochInfo::is_derived)
@@ -226,7 +226,7 @@ pub fn boxed_to(epochs: &ThingEpochs, r: Role, e: &Epoch) -> bool {
 mod tests {
     use super::*;
 
-    // spec/crypto.md §4 Departures and covering: a departure is a removal or a lowering below r; it concerns the roles it left.
+    // spec/keys.md §10 Departures and covering: a departure is a removal or a lowering below r; it concerns the roles it left.
     #[test]
     fn departures() {
         let m = Tid::from_bytes([1; 15]);
@@ -241,7 +241,7 @@ mod tests {
         assert_eq!(concerns(Departure::holder(m, Role::Read).upto(Role::Write)), [Role::Read, Role::Write]);
     }
 
-    // spec/crypto.md §4 (Covers): a departs mark names its rotation commit's own write taking the
+    // spec/keys.md §10 (Covers): a departs mark names its rotation commit's own write taking the
     // holder below r only while that commit's signer holds r, so a leaver rotating in its own
     // self-removal pins nothing by its mark. (In the engine the rotator rule, `departures`, also
     // leaves the leaver's epoch uncovered while current; this is the covers rule alone.)

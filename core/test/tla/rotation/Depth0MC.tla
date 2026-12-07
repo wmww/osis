@@ -99,7 +99,7 @@ gLearners == {"a1", "b", "p1"}
 gHide == {<<"p1", <<"G", "X1">> >>}
 \* ... the grant first, then the removal (as the osis repro): a grant made after
 \* it by a1, which never learns X2's keysets, boxes X1 where W reads it (the
-\* departure two levels down reaches a1 only as X1's keyset: spec/crypto.md §4 Holders)
+\* departure two levels down reaches a1 only as X1's keyset: spec/keys.md §12 Holders)
 gGrantFirst == done' = done \/ rs # {}
 \* blind box in a cycle (D0_box_ok): 3-cycle,
 \* B in A, C in B, A in C; p the admin of A and B (so p holds a role on C
@@ -184,7 +184,7 @@ v2Mem == vMem \cup {<<"G", "g2">>}
 v2Adm == vAdm \cup {<<"G", "g2">>}
 v2Learners == vLearners \cup {"g2"}
 v2NoSync == {<<"g2", "A">>, <<"g2", "M">>}
-\* mint admin (spec/crypto.md §4 Key access): F (node f1) is
+\* mint admin (spec/keys.md §2 Key access): F (node f1) is
 \* T's mint admin, its record grant first in grant order; T is granted on F
 \* later, closing a cycle, so keyless; t1 (T's other admin) removes F from T,
 \* after which T's grant on F has key access and F's epochs need a re-seal to
@@ -230,7 +230,7 @@ lFollow == TRUE
 \* stranded
 oMem == {<<"X", "c">>, <<"X", "T">>, <<"T", "a1">>, <<"T", "d">>}
 oDeps == {<<"d", "T", "a1">>}
-\* a destroyed holder (spec/crypto.md \S 4 Holders, Destroyed): X {x1, T},
+\* a destroyed holder (spec/keys.md \S 12 Holders, Destroyed): X {x1, T},
 \* T {t1, G, E}, G {g1, d}: x1 is X's one admin and writes X; t1 removes E
 \* from T (alone or with T's rotation) and T may be destroyed at any time; d, a reader
 \* of X through G and T, lacks T's epochs at first. Once T is destroyed nobody

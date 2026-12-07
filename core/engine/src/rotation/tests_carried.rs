@@ -1,4 +1,4 @@
-//! Carried lowerings (spec/crypto.md §4, Carried lowerings; model core/test/tla/rotation
+//! Carried lowerings (spec/keys.md §5, Carried lowerings; model core/test/tla/rotation
 //! Depth0.tla `Travel`, `D0_rm_*_travel*`): a keyset of a holder carries the lowerings of
 //! writers and admins of it and below it that its rotator held, a node holds the keyset only
 //! with them, and so a parent's node learns a removal below its holder exactly when the
@@ -366,7 +366,7 @@ fn a_writes_opened(s: &mut Shape, known: BTreeSet<Key>) -> bool {
     opened.contains(&(s.g, Role::Read, e))
 }
 
-// spec/crypto.md §4 (Carried lowerings), spec/permissions.md, No taking back: for each way W, removed
+// spec/keys.md §5 (Carried lowerings), spec/permissions.md, No taking back: for each way W, removed
 // from Xd unknown to it, acts on G after X1's knowing keyset reached A (plain, rotating X1 past the
 // knowing keyset, a made-up keyset, a backdated rotation), A writes nothing W opens. Depth 1 and 3.
 #[test]
@@ -385,10 +385,10 @@ fn removed_member_reads_nothing_after_the_knowing_keyset() {
 // The planted fault (the model's `Travel = FALSE`): B's rotation of X1 carries nothing, so A
 // holds the knowing keyset without the removal and counts W a writer of G. Then each way W acts
 // makes A write under an epoch W opens: the test above sees each leak. Not W's re-seal: the box
-// it replaces stays read (spec/crypto.md §4 Stale reads every box a held valid body puts at the
+// it replaces stays read (spec/keys.md §5 Stale reads every box a held valid body puts at the
 // epoch), so A finds the epoch stale whether or not it knows W left. Nor W's box at a made-up
 // keyset: W's epoch boxes X1 at a keyset A does not take in, above those it holds, so it waits
-// there (spec/crypto.md §4 Established and current; failed with the box records' keysets unread).
+// there (spec/keys.md §9 Established and current; failed with the box records' keysets unread).
 #[test]
 fn keyset_carrying_nothing_leaks() {
     for how in ATTACKS.into_iter().filter(|x| ![Attack::Reseal, Attack::MadeUp].contains(x)) {
@@ -405,7 +405,7 @@ fn keyset_carrying_nothing_leaks() {
     }
 }
 
-// spec/crypto.md §4 (Held keyset): a keyset is held only with the lowerings it carries. A holds
+// spec/keys.md §5 (Held keyset): a keyset is held only with the lowerings it carries. A holds
 // X1's knowing rotation without the removal it lists: X1's new keyset is not held there (no
 // anchor, nothing stale by it), and is once the removal arrives, whatever the order.
 #[test]
@@ -433,7 +433,7 @@ fn keyset_held_only_with_its_lowerings() {
 }
 
 // spec/permissions.md, Who holds roles (a thing never depends on who reads through its holders);
-// spec/crypto.md §4 (Carried lowerings): a reader's removal from Xd travels nowhere above it. A
+// spec/keys.md §5 (Carried lowerings): a reader's removal from Xd travels nowhere above it. A
 // holds X1's keysets made knowing R's removal, but not the removal: R still reads Xd as A sees
 // it, X1's keysets carry nothing, and A holds no grant write of Xd it did not hold before.
 #[test]
@@ -512,7 +512,7 @@ fn rotation_removing_its_own_route_leaks_nothing() {
     assert!(!openable(&mut lp, 1, &[m], f, known).contains(&(m, Role::Read, em)), "f opens m1's newest epoch of M");
 }
 
-// spec/crypto.md §4 (Carried lowerings: below write too): B lowers W on Xd to read and rotates
+// spec/keys.md §5 (Carried lowerings: below write too): B lowers W on Xd to read and rotates
 // up to X1's write; X1's keysets carry the lowering, so A counts W a reader of G. W's read and
 // write rotation of G (sealing X1's write at its new keyset, which W cannot open) is invalid at
 // A, and A writes under no write epoch W opens.
@@ -578,7 +578,7 @@ fn newcomer(s: &mut Shape, from: usize, t: Tid, seed: u64, order: Option<&mut su
     (x, pks)
 }
 
-// Randomized differential (spec/crypto.md §4, Carried lowerings; the invariant at the top): over
+// Randomized differential (spec/keys.md §5, Carried lowerings; the invariant at the top): over
 // depth 1-3, each way W acts, more rotations of X1 after the knowing one (a keyset carrying the
 // lowering on), and the order X1's newest keyset and what it carries reach A (or the keyset alone),
 // A writes nothing W opens while that keyset is held there. With every keyset of X1 carrying
@@ -608,7 +608,7 @@ fn removed_member_reads_nothing_randomized_plain() {
     assert!((0..16).any(|seed| run(seed, Carry::Nothing) == (true, true)), "with the fix disabled nothing leaks: the test reaches no attack");
 }
 
-// Invariant (spec/permissions.md §3 Who rotates, spec/history.md §4 Keep bounds): every node
+// Invariant (spec/keys.md §2 Who rotates, spec/history.md §4 Keep bounds): every node
 // holding a rotation's `secrets.0` part judges it alike, whenever it joined, its `keys.0` part
 // kept or not. W rotates G (a writer through X1); B may then remove W (A holding X1's knowing
 // keyset, which carries the removal); A rotates G again, compacts G's role-class aspects and runs
@@ -670,7 +670,7 @@ fn rotation_judged_alike_by_a_node_joining_after_compaction_plain() {
     assert!(keys_dropped > 0, "no seed dropped W's keyset while holding its boxes");
 }
 
-// spec/crypto.md §4 (Held keyset; Carried lowerings), spec/history.md §5 (Covered; Keep bounds):
+// spec/keys.md §5 (Held keyset; Carried lowerings), spec/history.md §5 (Covered; Keep bounds):
 // B removes W from X1, its rotation's keysets carrying the removal by `lowers`, then rotates read
 // alone. The removal's write and sync keysets stay current, while its `keys.0` part
 // is replaced (its read keyset write died) and drops under B's snapshot past `ROLE_KEEP`. The
@@ -702,7 +702,7 @@ fn own_lowering_keyset_held_from_a_snapshot_after_read_rotated() {
     }
 }
 
-// spec/crypto.md §4 (Held keyset; Carried lowerings): B removes W from X1, its rotation's keysets
+// spec/keys.md §5 (Held keyset; Carried lowerings): B removes W from X1, its rotation's keysets
 // carrying the removal by `lowers`. A node holding that commit's `keys.0` part without its
 // `roles.0` part (a node may hold a commit's parts at different times) does not hold the
 // keysets (W's removal unknown there), and does once the rest arrives.
@@ -732,7 +732,7 @@ fn own_lowering_keyset_held_only_with_its_own_grant_writes() {
     assert!(s.lp.peers[c].engine.core.keyset(&x1, r, &e).is_some(), "held once the removal arrives");
 }
 
-// spec/crypto.md §4 (Held keyset; Carried lowerings), spec/history.md §4 Keep bounds: B's removal
+// spec/keys.md §5 (Held keyset; Carried lowerings), spec/history.md §4 Keep bounds: B's removal
 // of W from X1 rotates X1 in its own commit, so X1's keysets carry it by `lowers`, held only with
 // that commit's grant writes. B may rotate read again, compacts X1's `keys.0` (and perhaps
 // `secrets.0`) and drops what that covers past `ROLE_KEEP` (after a read rotation, the removal's

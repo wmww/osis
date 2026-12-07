@@ -19,14 +19,14 @@ A commit is a signed header listing one delta per aspect it touches. Encoding: s
   - optional `expires` (spec/history.md §9);
   - the aspect list: per touched `(tid, ak)`, its counter range `[lo, hi)`, purge-by (spec/history.md §2), the delta hash of its one delta and, for a durable signal's delta, optionally the fire it `replaces` (spec/history.md §7);
   - optional purge request (spec/history.md §8) and optional `undoes: commit ID` (spec/history.md §14);
-  - a 16-byte random blind (spec/crypto.md §4 Names, spec/crypto.md §5 Path entry);
+  - a 16-byte random blind (spec/keys.md §6 Names, spec/crypto.md §4 Path entry);
   - for a role commit lowering by an explicit write, the frontier (spec/validity.md §1.7 Frontier);
   - optional ephemeral marker: ephemeral or relay-only (§2);
   - for a role commit with grant writes, the adminless mark (spec/permissions.md §1 The last admin); for a compaction snapshot, the own-cover mark (spec/validity.md §1.7 Own cover);
   - the signature (spec/crypto.md §2).
 - The aspect list, purge list and frontier are each inline, or a link to a chunk tree of their canonical bytes when above `CHUNK_THRESHOLD` (spec/data-model.md §6); those blobs go under every unit the commit's blob goes under (spec/sync-judgement.md §1).
 - **Commit ID** = BLAKE3 of the canonical header without the signature; the signature is over the commit ID (spec/crypto.md §2).
-- **Delta** bytes: spec/crdt.md §3. **Delta hash** = `kdf("delta", dedup secret of tid, delta bytes)` (spec/crypto.md §6).
+- **Delta** bytes: spec/crdt.md §3. **Delta hash** = `kdf("delta", dedup secret of tid, delta bytes)` (spec/crypto.md §5).
 - A commit may touch any things, of any reader sets.
 - **Size**: a commit is one blob (spec/sync-judgement.md §1). A delta pages (spec/crdt.md §8; a relay-only commit's never do, §2); each header list is at most `MAX_LIST_BYTES`; the whole commit, its paged deltas' roots included, fits `MAX_BLOB` (spec/data-model.md §6), or the writer refuses it.
 
@@ -38,13 +38,13 @@ A commit is of one kind; a commit spanning several is invalid.
   - A writer changes at most one `roles.0` grant per role commit, except: a single-use link redemption (the grant and L's self-removal, spec/links.md §1 Single use); or a removal of several holders' grants on one target, each gone or saying retain (spec/permissions.md §2), none the author's own or a self-removal, with one rotation, either explicit with one frontier or a finalize of several ended grants (spec/permissions.md §2).
   - A removal of another holder's grant with no frontier (a finalize) removes only grants past their `until` at its `ts`; an explicit removal always carries a frontier.
   - The two rules above bind the writer; a receiver judges each grant write on its own (spec/validity.md §1).
-  - A grant carries the grantee's `secrets.0` boxes; a lowering carries the rotation it requires where its author may rotate (spec/permissions.md §3 Rotation duties). Other rotations, re-seals and `keys.0` writes change no grant; any of them may cover many things.
+  - A grant carries the grantee's `secrets.0` boxes; a lowering carries the rotation it requires where its author may rotate (spec/keys.md §13 Rotation duties). Other rotations, re-seals and `keys.0` writes change no grant; any of them may cover many things.
 - **`created.0`** is carried by a thing's first durable commit, of either kind. A commit whose only deltas are `created.0` and that does not expire is a role commit. A compaction snapshot or ephemeral commit never carries it. A durable commit's `created.0` part MUST be exactly one minting of the record (a write setting the thing's record, typed by the `creation` struct, spec/data-model.md §9), nothing else; otherwise that delta is bad input (§4).
 - **Compaction snapshot**: content or role kind with the compaction-snapshot marker, snapshot deltas (spec/crdt.md §8), no own writes and empty counter ranges (spec/sync-compaction.md §1).
   - Its writer may write the aspect (admin for `keys.0` and `secrets.0`); a receiver judges it as any delta of its author, and a snapshot failing that gives nothing (spec/validity.md §2).
   - `roles.0` and `signers.0` are never snapshotted: the role timeline walks every grant write (spec/validity.md §1).
 - **Ephemeral commit**: a commit with the ephemeral marker, writing ephemeral (`+`) aspects (spec/data-model.md §2). It is a content commit of its author's own writes (§3), or an **ephemeral snapshot**: a compaction snapshot of one `+` aspect.
-  - An ephemeral snapshot's delta is the writer's state of the aspect, every author's writes under their stamps, with the tables over the sources in it. It carries no write of a delta with an `expires` (spec/crdt.md §8), and, of `secrets.0`, no record at an epoch its writer has not verified (spec/crypto.md §4 Established and current).
+  - An ephemeral snapshot's delta is the writer's state of the aspect, every author's writes under their stamps, with the tables over the sources in it. It carries no write of a delta with an `expires` (spec/crdt.md §8), and, of `secrets.0`, no record at an epoch its writer has not verified (spec/keys.md §9 Established and current).
 - **Relay-only commit**: a commit with the relay marker, writing ephemeral signal (`+~`) aspects in commit form, as snapshot deltas with empty tables. Its deltas never page (each must fit a blob alone; one linking a page is bad input), and it carries no `expires` and no `undoes`.
 - Both ephemeral forms:
   - carry no creation record: their things' records come in durable commits, and a part on a thing whose record is not held waits for it (§4);
@@ -116,11 +116,11 @@ A commit or part is **unjudgeable** while its evidence (spec/validity.md §3 Evi
 - A commit is unjudgeable while: the `created.0` record of the thing it is signed as is unknown; its key hop (spec/permissions.md §1) is neither that record's key nor has a held grant write on it ordered before the commit (spec/validity.md §1); or every held part of it is unjudgeable.
 - A held part is unjudgeable while its thing's record, a record on its thing's chain (spec/permissions.md §1), or the record of a thing its stated path lists or one up that thing's record chain is unknown; or while a grant of its stated path is no record grant and no held grant write on it, not itself unjudgeable, is ordered before the part.
 - An unjudgeable commit pends with its unjudgeable parts and its signature's verdict, and is examined again when what it awaits arrives; it may then await the next. A part of an applied commit that is unjudgeable waits alone, under Pending storage, counted as not received.
-- The node reads the `secrets.0` boxes of what it opened (spec/crypto.md §4 Reading-only secrets).
+- The node reads the `secrets.0` boxes of what it opened (spec/keys.md §9 Reading-only secrets).
 
 ### Outside the node closure
 Content applies only on things the node holds whole.
-- A node holds a thing **whole** when it holds it read in the node closure, or is leaving it (spec/sync-set.md §2-§3), or holds a retained copy (spec/permissions.md §3 Retain); not kept unread, nor as a stub.
+- A node holds a thing **whole** when it holds it read in the node closure, or is leaving it (spec/sync-set.md §2-§3), or holds a retained copy (spec/keys.md §16 Retain); not kept unread, nor as a stub.
 - On a thing not held whole only evidence and stubs apply (spec/history.md §12 What a held thing needs). Content on a thing the node does not read applies nothing, whatever opened it.
 - A received part of any other aspect on such a thing is unjudgeable until the node holds the thing whole: it waits under Pending storage, counted as not received, and applies once it does.
 - It is carried only while a unit the node syncs may require it as the node judges that set (spec/sync-judgement.md §2 must-hold). Once the node holds the thing's minting, a thing not held whole is in the scope of no unit it reads, so the part counts as never received once the sync pass that brought it, or that minting, ends, whatever entry or report still carries it (spec/history.md §12 Judged at the end of the pass). Until then the part waits while carried.

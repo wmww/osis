@@ -162,7 +162,7 @@ pub struct BodyId {
 /// A certificate copy of a commit under a unit (spec/permissions.md §4 Copies): its thing,
 /// outside the sync unit, and its cut. `walk`: the parts a node keeping the unit's thing unread
 /// reads (`Certs::walk`), under the sync roles secret, in a thing unit alone; else S's cut where it
-/// holds a part the walk does not read, under a read roles secret (spec/crypto.md §5 Who wraps
+/// holds a part the walk does not read, under a read roles secret (spec/crypto.md §4 Who wraps
 /// under what).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CopyOf {
@@ -990,13 +990,13 @@ impl Engine {
         Ok(Arc::new(self.core.ix.commit_blobs.get(c).into_iter().flatten().copied().collect()))
     }
 
-    /// The commits logged with role commit `c` wherever it is logged (spec/crypto.md §4 Carried).
+    /// The commits logged with role commit `c` wherever it is logged (spec/keys.md §12 Carried).
     pub fn logged_with(&mut self, c: &CommitId) -> Result<Arc<Vec<CommitId>>> {
         Ok(Arc::new(self.logged_with_now(c)?))
     }
 
-    /// The commits logged with role commit `c` under the units it goes under (spec/crypto.md
-    /// §4 Carried, names): the held rotation commits of the keysets its boxes to holders
+    /// The commits logged with role commit `c` under the units it goes under (spec/keys.md
+    /// §12 Carried, names): the held rotation commits of the keysets its boxes to holders
     /// name, and of those its keysets record holders were left out at; and, for a rotation,
     /// the held commits its names point to (each epoch it introduces, as its history entries
     /// opened here name them).

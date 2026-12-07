@@ -26,8 +26,8 @@ The rules are spec/sync-store.md §3 Head. Why:
 - **Models still to rework**: core/test/tla StepKeys (sealing a holder by keysets its steps bind) becomes keysets bound by their rotation commits; the Steps and Entry models.
 
 ## 3. Derived write keys: why additive is sound
-The rule is spec/crypto.md §4 Derived epochs (write keys; May derive).
-- With §1 and §2, the only public keys anyone without the secret checks are a write epoch's write key (stores of T's bag) and a sync epoch's step key (sync-only claimants and their stores). Admin epochs need none; read epochs a KEM key only where published for actors.
+The rule is spec/keys.md §3 Derived epochs (write keys; May derive).
+- With spec/crypto.md §1 and §2, the only public keys anyone without the secret checks are a write epoch's write key (stores of T's bag) and a sync epoch's step key (sync-only claimants and their stores). Admin epochs need none; read epochs a KEM key only where published for actors.
 - **Soundness for this use**:
   - A child scalar plus the parent's public key gives the parent's scalar (a_M = a_T − t), so every sibling's. A derived write epoch must never reach a holder that lacks its parent. Symmetric secrets (read, sync, and the seed material of everything else) stay hardened kdf outputs and may be boxed anywhere.
   - **Nonces**: Ed25519's deterministic nonce comes from a secret prefix; the child needs its own (kdf of the parent's, tid, counter), else one message signed under parent and child shares r and two equations give the scalar. That stamps cover the unit tid must not be what saves it.

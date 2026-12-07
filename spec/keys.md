@@ -1,36 +1,365 @@
 # Keys
-> Summary: Skeleton (issues/spec-rewrite.md piece 6): a thing's role secrets and who holds them: epochs, derived and boxed roles, boxes, history, floors, names, established and current epochs, departures, blocked epochs, holders and seal; then the duties: rotation, re-seal, lost access, retain, passing on. Rules still in spec/crypto.md §3-§5 and spec/permissions.md §3.
+> Summary: A thing's role secrets and who holds them: epochs and keysets, holders for keys, derived and boxed roles, boxes, holders' keysets, names, history, floors, established and current epochs, departures and covering, blocked epochs, sealing; then the duties: rotation, re-seal, lost access, retain, passing on.
 
 **Principle:** rotating needs only the role to rotate; a node encrypts only under an epoch that covers every departure it knows.
 
 ## Properties
+- **Departures are covered**: once a node knows a holder left a role of a thing, it encrypts under that role only at epochs whose rotator named the departure. A departure from a holder's own holder reaches the thing only as that holder's new keyset.
+- **No history without history**: a holder granted without history reads the current state and no commit written before its grant.
+- **Lost is dropped**: a node that loses read access drops the secrets and units it can no longer read, except a read-only copy it retains.
 
-## 1. Epochs
+## 1. Epochs and keysets
+Each role of a thing has its secrets in epochs; a rotation gives a role a new epoch and supersedes the ones before.
 
-## 2. Derived and boxed roles
+- **Epoch**: each role (sync, read, write, admin) of a thing has a 32-byte secret per epoch (n, nonce), each role independent. An epoch names its suite ID. Its nonce is the nonce rule's (spec/crypto.md §3), so a secret or a roles secret names its epoch by (thing, role, n); a box, history entry or other entry carrying one is read as naming that epoch.
+- An epoch is **random** (its secret from the CSPRNG, boxed to its holders) or **derived** from the mint admin's (§3).
+- **Rotation** of a set of roles: each gets a new epoch at n + 1 with a fresh random secret; the other roles keep their epochs. n is the greatest n of the role's current and unsuperseded epochs at the rotator (§9), counting as current a derived epoch not current only for want of the record grant or for being frozen; 0 where the thing has no epoch of the role.
+- A **rotation commit** is one role commit writing, for each rotated role, its keyset in `keys.0`, its history box (§7) and boxes to every current holder (§12); its boxes page (spec/crdt.md §8). The **rotation commit of** an epoch is the one writing its keyset.
+- **Keyset** (spec/data-model.md §9; layout spec/wire.md §7): `keys.0` holds one per role, written by the node rotating that role. A random epoch's keyset carries its public keys (the KEM public key where published, below; at write, the write key, spec/sync-store.md §2), and:
+  - its **list** (`supersedes`): each current and each unsuperseded epoch of the role at the rotator, held or not, that is neither derived nor foreign (spec/validity.md §5.4; a foreign one is carried in the history box instead);
+  - the digest of the rotation's names (§6);
+  - its left-out records (§5) and the lowerings it carries (§5 Carried lowerings), the same in every keyset of one rotation.
+  - A frozen keyset (§3 Freezing) carries its epoch of M instead, and no public key.
+- `keys.0` also holds the box records (spec/validity.md §5.5), a grant's left-out records (`out`, §5) and the step keys of the current sync epochs (spec/sync-store.md §3 Step key).
+- `keys.0` vouches for no secret: a node holding an epoch's secret derives its keyset itself.
+- **Supersedes**: what a rotation of r to epoch e supersedes is read from its rotation commit alone, whatever else the node held when it arrived:
+  - each epoch below e's n its list names;
+  - every derived epoch of r, frozen ones included, whether the node derives it or not;
+  - at a node holding e's secret, each epoch below e's n whose secret e's history box carries.
+  - A foreign epoch supersedes nothing.
+- **Forks stand**: concurrent rotations of one role make several epochs at one n. Nodes keep them all, holders are boxed at each current one, and the next rotation lists every current one, superseding them all. No rule rotates a role for having more than one current epoch.
+- **Actors**: only an actor is granted a role (spec/permissions.md §2.5). A thing is an **actor** at a node while its `actor.0` (spec/data-model.md §9) there is true and it is not closed (spec/permissions.md §1.5).
+  - An admin makes a thing an actor by a commit writing its `actor.0` true with a random rotation of all four roles, publishing KEM keys; a node writes it true only on a thing not closed.
+  - An admin's write of `actor.0` false **un-makes** it, alone: a closing part (spec/permissions.md §1.5), so final.
+  - A thing is minted only with an actor or a key as mint admin (spec/permissions.md §1.3), so every holder is an actor.
+  - A holder shown to be no actor (its `actor.0` held at the node and not true, or it is closed) holds nothing for keys, by a grant or the record grant alike (§2 Closed). A thing none of whose `actor.0` the node holds counts as an actor there. Validity reads its close alone.
+- **Published KEM keys**: a keyset carries its KEM public key iff its thing is an actor with the keyset's write. Nothing is sealed to a keyset without one.
+- **Minted with a key**: a thing minted with a key (spec/permissions.md §1.3) gets its role secrets from its minting commit, signed by that key as it: a rotation of all four roles from none, random, or for a link key derived from the link's seed (spec/crypto.md §3). The commit wraps under its own first read epoch, none preceding it, and makes the thing an actor; its creation record commits to the key. Its secrets are its key holder's, held by the key store that minted it and boxed to nobody.
+- Where the commit minting a thing with a key, or making it an actor in the transaction creating it, writes content on it, its record goes in that rotation commit, its first commit (spec/commits.md §2), and the content in a commit of its own after.
 
-## 3. Boxes
+## 2. Holders for keys
+Keys follow holders by every applied grant write, read with no clock, and only along grants with key access held by no closed thing.
 
-## 4. History
+- **Holder for keys** of A: a holder by the role timeline (spec/validity.md §1.6) with every applied grant write in effect and every `until` disregarded; a removal saying retain (`until` 0, spec/permissions.md §2.2) counts as no grant. The record grant counts while it stands. A grant past its `until` stays a holder until its finalize. The public is none (its boxes are open, §4), nor is a closed thing (below). In this file **holder** means holder for keys, and **current holder** a holder now.
+- **Holds**: a party holds r on A at a node when its effective role on A (spec/permissions.md §1.7), over the node's applied grant writes read as for holders for keys, and through holders only by grants with key access held by no closed thing, is at least r.
+- **Who rotates**: a node with effective role write or above on a thing may rotate its roles at or below that role: a writer sync, read and write, an admin all four. Wherever a rule reads "may rotate", the role counts over grants with key access held by no closed thing only. Validity counts keyless grants too (spec/validity.md §2).
+- **Key access**: no key cycle forms.
+  - A holder H's **standing** on A is its grant there; the record grant is a standing since A's creation.
+  - Standings are ordered by the key (spec/validity.md §1.2) of the write that started H's present standing on A: the earliest applied grant write since which H has held a role on A for keys without a break. A standing since A's creation comes before every write. Ties go by A's tid, then H's.
+  - A grant whose removal the node holds applied is no standing, so a removal can give a later grant key access.
+  - A node takes the standings it holds in that order and gives each **key access** unless A's key already yields H's over those given key access before it. X's key **yields** Y's when X holds such a grant on Y, or on a thing whose key yields Y's.
+  - A grant refused key access is **keyless**: the earlier grant wins, and its holder reads nothing through the later. A keyless grant is a role all the same (spec/validity.md §1).
+  - A holder has key access to A when its grant on A has it. Nothing boxes a holder without key access to A.
+- **Closed**: a closed thing t (spec/permissions.md §1.5), and a holder shown to be no actor (§1 Actors), holds no keys and nobody stands in its place: it is no holder, and a path through it gives nothing for keys nor any role to rotate.
+  - Nothing boxes t or anyone in its place. A's boxes to t are boxes to a holder no longer holding their role (§10 Departure), which nothing covers: A rotates, as at a removal, and those reading A through t open none of its later epochs.
+  - Who rotates is as at any departure: a node whose only role on A ran through t rotates nothing of A; where every admin path into A ran through t, its writers rotate the roles up to write and nobody rotates admin.
 
-## 5. Floors
+## 3. Derived and boxed roles
+While every holder of a role holds it through the mint admin, the role's epochs are derived from the mint admin's; once any other holder is given it, its epochs are fixed and boxed.
+
+- D is a thing minted with admin M (not with a key), r a role. A holder of D holds r **through M** when its role on D for keys comes by the record grant; any other holder is **outside M**.
+- **Derived epoch** of r of D: one per epoch of M of r (its **epoch of M**, forks included), its secret derived from M's secret there (spec/crypto.md §3), its n that epoch's n, its nonce the nonce rule's. Derivation composes: an epoch of M itself derived reads its own mint admin's, one hop at a time. A derived write epoch's write key derives from that of its epoch of M (spec/crypto.md §3); whoever holds that public key computes it.
+- **Derived or boxed**: each role r of D is, at a node, derived or boxed, read off D's role history alone, never off which epochs the node holds. It is **boxed** once any of these applies there, whatever became of it since; boxed stays boxed:
+  - a grant write giving a holder other than M r or above (judged by the walk);
+  - D's record grant standing below r (lowered, or M closed);
+  - a write of D's `actor.0` (made or un-made an actor, §1 Actors);
+  - a box at an epoch of r, to any holder or the public (a held valid `secrets.0` body putting it), or an established rotation of r (§9; a frozen keyset is none).
+  - Otherwise r is **derived**: every holder of r holds it through M, and none holds a secret of r but by deriving it.
+- A **derived role**'s epochs are derived. A node through M derives each as it needs it, and a rotation of M moves them with no write on D. It is due no rotation: a departure from it is M's. Nothing boxes a derived epoch to a holder. A rotation of the role makes it boxed, and is random and supersedes every derived epoch (§1 Supersedes).
+- A **boxed role**'s epochs are fixed: random, or frozen (below). M is boxed like any holder, so each such epoch has a box to M naming an epoch of M, stale once a keyset of M superseding it is held (§5 Stale); a rotation of M moves nothing. A derived epoch of a boxed role is current only where frozen (§9); a node that may rotate r rotates while it holds an unfrozen one unsuperseded (§13 Withdraws).
+- **Freezing**: the grant that makes r boxed by giving a holder other than M r (a may-grant grant included, spec/permissions.md §2.3) gives the grantee r's current epoch:
+  - At sync and read, the granter boxes the grantee and M (§12) at r's newest current epoch it holds where that is derived and no frozen keyset it holds names it (while r is derived, its newest current derived epoch; where M has forked, one current on the granter's side, whose box to M names that epoch of M), and writes in the same commit r's keyset at that epoch, its **frozen keyset** (spec/wire.md §7).
+  - That epoch is then **frozen**: established by that commit (§9), and judged at every node as a random epoch boxed to M at the epoch of M the keyset names, whatever its box to M names.
+  - A frozen keyset **counts** only in a commit holding an applied grant write giving a holder other than M r or above; one written otherwise gives nothing.
+  - Concurrent freezes fork as concurrent rotations do, each frozen epoch current until a rotation supersedes it; a freeze arriving after a rotation is superseded on arrival.
+  - A node holding a counting frozen keyset's epoch of M derives the frozen epoch there, whatever a box carries. Where the keyset names no derived epoch at that epoch of M, every derived epoch at it is frozen too at such a node, judged as the keyset's own.
+  - At write and admin, the grant comes with the granter's random rotation of each such role that has a current derived epoch: a derived write epoch's write key gives M's write key scalar, and a derived admin epoch's history would carry M's.
+- **The mint admin's departure**: a grant write lowering D's record grant below r, or M's close, is M's departure from the roles it left. Their derived epochs stop being current (§9) and none covers it (§10). The lowering's commit carries its author's random rotation of each role M left, as a removal's (§13); after a close, D's remaining rotators rotate them random and nobody derives D's later epochs from M's. A frozen epoch boxed to a closed M stays current, blocked, as a random one does.
+
+## 4. Boxes
+A box seals one epoch's secret to one holder; a thing's boxes are its `secrets.0` state.
+
+- **`secrets.0`** = `{ boxes: map<(holder tid, role, epoch), box>, history: map<(role, epoch), history box> }` (layout spec/wire.md §7).
+- A **box** seals one role's secret of one epoch to a holder, AD = (thing tid, holder tid, role, epoch, form fields). A holder has at most one per (role, epoch). Forms:
+  - **sealed**: `{ recipient keyset epoch, suite ID, sealed box }`, to the holder's KEM key for that role at that keyset (spec/crypto.md §1);
+  - **symmetric**: `{ epoch of s, wrap under kdf("box", s) }`, s the holder's own secret of that role, written where the writer holds s (§12 Seal);
+  - **joint**: `{ recipient keyset epochs (two or more, ascending), suite ID, sealed box }`, sealed to the KEM key of each keyset in turn, the last innermost: only a holder of every one opens it;
+  - **open**: `{ secret }` in clear: the public's (spec/permissions.md §1.2), at each current epoch of each role it holds.
+- **Ignored**: a box to the public of another form than open, an open box to a thing, and a box whose secret does not name its key's (role, epoch). An ignored box is none, and a re-seal writes over it.
+- A thing's **boxes** are those of its `secrets.0` state (Stale reads more, §5). The boxes of a `secrets.0` delta the node judges invalid count for nothing. Such a box still opens for its holder until the role's next rotation, which nothing it does brings about unless it rides on a grant write that counts (§6): it carries any secret its author held, and an author no longer holding the role has a departure of its own (§10).
+- **Rotating needs only the role to rotate** (§2 Who rotates), never a secret of it: a rotation lists and supersedes every current epoch, held or not (a foreign one its history box carries), its history box carries the established secrets the rotator holds, and a holder of a superseded secret the rotator lacked adds it (§13 History add). Only the commit's wrap needs a secret (spec/crypto.md §4): a node holding no established read secret of the thing is stranded (spec/permissions.md §4 Stranded) until re-sealed.
+- **Validity of key writes**: a `keys.0` or `secrets.0` delta is judged by its author's role at its key (spec/validity.md §2), against the role it needs (below). A `keys.0` part's verdict reads nothing else of the commit (so a copy holding one is judged as the whole commit, spec/permissions.md §4 Copies); a `secrets.0` part's reads only its grant-class parts on the thing (spec/permissions.md §2.3 The may-grant exemption). A rotation whose author lacks the role is invalid whole, its keysets included.
+  - `secrets.0`: each entry record (a put, a write into an entry, a removal) needs the role its key names, and at least write unless the delta puts history boxes only (a history add). A keyless record, a key that is no box or history key, and a write or reset of the whole value or of a field need admin.
+  - `keys.0` writing frozen keysets and `steps` puts alone: r for a frozen keyset of r, read for a `steps` put.
+  - Any other `keys.0` delta needs write when it touches only the `sync`, `read` and `write` fields, `steps`, box records (`sealed`) and left-out records (`out`), each record needing the role its key names, as a box does; admin when it touches any other field, writes or resets the whole value or the `sealed` or `out` field, or carries a keyless record, a key that is no box key, or a box record of a role whose keyset field it does not write.
+
+## 5. Holders' keysets
+A holder's keysets, which A's boxes name, are judged from the bodies of the holder's `keys.0` the node holds.
+
+- **Held keyset**: a keyset of role r of thing M is held at a node when the node holds a `keys.0` body of M writing it as r's keyset (a role commit's delta or a compaction snapshot; a dropped body counts), with the grant writes of every commit it carries (Carried lowerings) and each cause its left-out records name (below); until then it has not arrived. It is valid when some such body is valid (spec/validity.md §2), held invalid when each is invalid.
+- **Taken in**: a keyset of M that a box of another thing names is taken in when it is held, held invalid, or of an n that no held valid keyset of M of its role is below.
+- **Descends**: a held valid keyset k descends from epoch j when k's list names j, or names a held valid keyset that descends from j. A held invalid keyset passes nothing on.
+- **Tainted**: a keyset k of role r of M is tainted when M's boxes include one at epoch k to a holder past its key access to M. A box to a departed holder, or above a holder's role, is a departure from M (§10), no taint.
+- **Stale**: a box of A to holder M naming epoch k of M (a joint box: any keyset it names) is stale when k is held invalid, tainted, or named by the list of a held valid keyset of M; or, where no held keyset writes k (a derived epoch), when the node holds k superseded (§1 Supersedes), a derived epoch also once its epoch of M's mint admin is. A keyset the node holds no body of and finds in no list is not stale.
+  - Stale reads, at an epoch of A, every box a held valid `secrets.0` body of A puts there, whatever later bodies write at its key: a foreign rotation removes boxes at epochs it does not supersede, and a re-seal replaces an ignored box.
+- **Anchors** of holder M for role r of A: the held valid keysets of M that M's boxes of r at A's current epochs name (a sealed box's recipient keyset, a symmetric box's epoch of s, each keyset a joint box names).
+- **Left-out records**: a record names, for a holder M of A and a role r, keysets of M of role r that its writer left M out at, each with its **causes**, commit IDs (written as §12 Left out says). A rotation's records are in its keyset of r; a grant's are in A's `keys.0` `out` at each current epoch of r, keyed as the box it would write there, and a rotation of r removes those of r. A record is **taken in** when each of its causes is held: one in a keyset as that keyset is (Held keyset; §9 Established), one in `out` by A's `keys.0` state alone. A record not taken in counts nowhere, is copied by no rotation, and holds back the standing of the grant writing it (§12 Standing for keys).
+- **Carried lowerings**: a keyset of M carries the lowerings applied as explicit writes (spec/validity.md §1.3) that its rotator holds applied and that took a party below write or below admin on M or on a thing below M, at any depth (the walk records a lowering on everything the lowered grant's target reaches), that party not holding that role on M again in the rotator's timeline. A reader's removal is none. Other commits are listed by commit ID (`lowerings`), the rotation's own commit by `lowers`.
+  - The list is bounded by M's history, not by its rotations: at most every explicit lowering of a writer or admin of M or below it that does not hold the role again (a party lowered, re-granted and lowered again carries both; a re-grant drops them all).
+  - The commits a keyset carries are those listed, and its rotation commit where `lowers`: the commit its write names (spec/crdt.md §2.1; a compaction snapshot's copy by its stamps), so the keyset is held whether or not that commit's `keys.0` part is.
+  - So a node holding a keyset of M made knowing a lowering of a writer or admin of M or below it holds that lowering: the lowered party's later commits on M and on what M holds a role on are invalid there (spec/validity.md §2), its keysets of M held invalid and its rotations of those things establishing nothing.
+  - Whoever places a keyset under a unit (§12 Carried, Reported; spec/permissions.md §4) places with it the `roles.0` deltas of the commits it carries, with their evidence.
 
 ## 6. Names
+A rotation names the grant writes that took holders down; a node meeting an epoch's names holds every departure its rotator knew.
 
-## 7. Established and current
+- **Grant writes** of holder M on A, at a node: the grant writes on M's grant on A (spec/permissions.md §2.1) the node holds, their commits resolved (Met, below), in key order (spec/validity.md §1.2). Each:
+  - **applies** there (the role timeline applies it), or applies nothing (invalid at its point, or dropped by an audit);
+  - **gives** M the role its value gives for keys (§2; none for a removal);
+  - **takes** when it applies, or would apply at its point over the grant set by the newest write before it that applies and gives M more, else over the start (a second finalize of a grant another removal ended first);
+  - **stands** when it applies, or would apply at its point over the start or over the grant some earlier write that applies set (only the grant it meets differs);
+  - **counts**, applying nothing, when its author held write on A just before its point (as validity judges it there, spec/validity.md §2), whatever befell the author since.
+  - M's **start** is its grant for keys before the first of them: the record grant, else none.
+- **Names**: a rotation of A names, from its rotator's own role timeline (never copied from another history box), each holder's grant writes on A that:
+  - apply there and **lower** the holder: give it less than its grant for keys just before (a lowering, a self-removal or a finalize);
+  - apply nothing there, count and give the holder a role: **void**.
+  - A name is the write's commit key (spec/validity.md §1.2), its holder, and whether it is void.
+- **Departs mark**: a rotation commit that itself lowers a holder of A cannot name itself; its names carry instead its departs mark: its `ts`, signer and header `blind` (spec/wire.md §4).
+- Every history entry of one rotation carries the same names, and the rotated roles' keysets carry their digest. An entry is **bound** to each held valid rotation commit of its epoch whose keyset carries the digest of its names; a held valid `keys.0` compaction snapshot carrying the keyset beside a `secrets.0` snapshot carrying the entry counts as one, by its author.
+- The rotator logs every named commit under each unit it logs the rotation commit under (spec/sync-judgement.md §3).
+- **Met**: the names of a history entry are met at a node when:
+  - each name's commit is applied with its `roles.0` delta on A, if it has one, held (a copy of the commit lacking it does not count) and resolved (spec/permissions.md §2.1: every entry its removals reset known, so its grant writes take part in the walk; a finalize held without the write it ends removes nobody); an applied name's write only while it stands there, a void name's write only while it applies nothing there;
+  - its departs mark, if any, is met: the node holds a role commit of that `ts`, signer and `blind` with its `roles.0` delta on A, resolved, each of its grant writes on A standing there.
+- A holder of an epoch's secret may put an entry at its history key with any names, bound to nothing: it establishes the epoch where the genuine entry would not, and covers nothing.
 
-## 8. Departures
+## 7. History
+An epoch's history box hands its holders the earlier secrets of the role, and the names of its rotation.
 
-## 9. Blocked
+- **History box** of role r at epoch e: entries encrypted under e's secret (spec/crypto.md §3; layout spec/wire.md §7), at the key (r, e) of `secrets.0`'s `history`. An entry carries:
+  - each earlier secret of r (n below e's) of an established superseded epoch its writer holds that the carry rule lets in at e (§8), and each one the live entries of its key carry;
+  - the rotation's names (§6);
+  - e's floor (§8);
+  - the roles secret of each earlier epoch whose secret or roles secret its writer holds, the carry rule aside, but those whose secret it carries.
+- The rotation of e writes it; a grant or re-seal boxing e writes it again from what its writer holds (§11 says what where e is blocked); a history add puts an entry beside the others (§13).
+- A reader tries each live entry of a history key (spec/crdt.md §5.6), not only their merged read, with the secret of e it holds.
+- **Roles secrets**: a node holds the roles secret of each epoch whose secret it holds, and of each epoch an entry it opens, under a secret not reading-only (§9), carries one of.
+  - The **role parts** (deltas on the role-class aspects, spec/data-model.md §9), and the wraps of the blobs carrying them and of the certificate blobs a store reads, go under the roles secret of a sync epoch (spec/crypto.md §4). A read roles secret opens only path entries and the wraps of the other certificate blobs.
+  - Sync has no floors, so every holder of a thing, sync holders and holders above a floor included, holds every earlier sync secret through the history boxes and opens every role commit's role parts (the roster, the names, the keysets and history boxes it establishes epochs by; boxes and entries stay sealed to their holders and epochs), and nothing else from below its floor.
 
-## 10. Holders and seal
+## 8. Floors
+Only read has floors: a holder granted without history is handed no read secret below its floor.
 
-## 11. Rotation duties
+- At every role but read each floor is 0, and the rules below pass everything.
+- **Cut**: a grant without history (spec/permissions.md §2.2) is, in its own role commit, a rotation of the target's read role whose history box carries no earlier secret, so it removes no box. Its floor is its own n, and the grant's `floor` is that n. It lists and supersedes as any rotation, and boxes every current holder and the grantee by the boxing rule.
+- **Floor** of a read epoch: each entry of its history box writes one. A cut's is its own n; any other rotation's is the greatest floor among its rotator and the holders it boxes at the new epoch; a grant, re-seal or history add writes the epoch's floor as its writer reads it.
+- A node reads an epoch's floor as the greatest written by the live entries it opens at the epoch, at most its n: only a holder of the epoch's secret writes one. A derived epoch of a derived role has its epoch of M's floor. A frozen epoch's is read from its entries (the freezing grant writes the derived floor). An epoch none of whose entries the node opens has no known floor: 0 for the boxing rule and for Current, none for the carry rule.
+- **A party's floor** on thing A is the least of: by its grant in force on A, the grant's `floor` (absent: 0), and at least the floor on A of that grant write's author; through each holder of A it holds read on for keys, that holder's floor on A. It is 0 when it holds A by none. Along a cycle of authors, the greatest floor written on it.
+- An epoch's **rotator's floor** is its rotation commit's signer's floor; where the node holds no rotation commit of it, the greatest floor of A's holders.
+- **Carry rule**: an entry of the history box of read epoch e carries the secret of f only when f's floor is at least e's and at least e's rotator's, never where either is unknown. It binds every entry: the rotation's own, a grant's or re-seal's beyond what the live entries carry, and a history add.
+- **Boxing rule**: a rotation, grant, re-seal or tip add boxes a holder at a read epoch only where the epoch's floor is at least the holder's floor.
+  - A writer's rotation writing a floor below a holder's leaves that holder unboxed there, and to the holder it is no current epoch (§9): what is written under it never reaches the holder (the next rotation may not carry it, §13 Low floor), though its role commits do (§7 Roles secrets). Any writer may leave a holder unboxed (notes/keys.md, Lockouts).
 
-## 12. Re-seal
+## 9. Established and current
+A node uses an epoch only once it holds what establishes it, and seals new content only under current epochs.
 
-## 13. Lost access
+- **Established**: an epoch e of r is established at a node (also at a node keeping the thing unread, from the role entries it holds, spec/sync-store.md §3 Head) when:
+  - it is derived from an established epoch of the mint admin, or is a first epoch of a thing minted with a key whose minting commit is held valid; or
+  - all of these hold:
+    - the node holds a rotation commit of e (its own included; a frozen epoch's freezing grant is one) with its `keys.0` delta and the `secrets.0` delta holding e's history box, both valid (§4 Validity of key writes), or a compaction snapshot of `secrets.0` that keys a box or history box with e;
+    - e's n is at most 2^62, or the node holds another established epoch of r with n at least e's n − 1;
+    - if the node holds e's secret other than for reading only, some live entry of e's history box that opens under it has its names met (§6);
+    - where the node holds a body of e's keyset: that keyset is held (§5), each holder's keyset its box records name is taken in, and no epoch it lists waits.
+  - Until then e **waits**: it is not established and supersedes nothing.
+- A `secrets.0` compaction snapshot leaves out every live box and history record at an epoch that would not be established at its writer were the names condition dropped (spec/crdt.md §8): it keys only epochs its writer verified. A body writing such a record is not covered by it (spec/history.md §5) nor listed in its `Absorbed`, and stays beside it.
+- **Current**: a role's current epochs are its established epochs no established rotation superseded whose floor is at least the node's own floor on the thing (§8). A derived epoch of a derived role is current only while D's record grant stands at the role or above and its epoch of M is current; a derived epoch of a boxed role only where frozen (§3), and then as a random epoch: M's departure from it is a box departure, as any holder's.
+- **Unsuperseded**: the epochs that would be current were the names condition of Established dropped (as a node holding none of their secrets counts them). One unsuperseded and not current has names the node does not meet; it is current wherever its secret is not held.
+- **Newest**: a role's newest epoch is its current one, not foreign, with the greatest n, ties by lowest nonce; "newer" compares alike.
+- **Dropped**: an established epoch whose secret the node holds, not current, that a held rotation lists and may not carry (the carry rule at that rotation's epoch).
+- **Uses**: a node uses an epoch (encrypts under it, boxes its secret, puts it in a history box) only when it is established, but for the epochs a rotation commit makes, in that commit itself. The secret of any other epoch (whose rotation commit the node has not applied, or holds pending, unjudgeable or invalid, spec/commits.md §4) is kept for reading.
+- **Reading-only secrets**: a box opens with the node's own key and needs no record: it proves itself by what it opens.
+  - A secret learned only from a pending, unjudgeable or invalid commit (from its boxes, or from history boxes opened with such a secret) is kept for reading, and never encrypted under until an applied valid box, or a history box opened with a secret not so learned, carries it.
+  - Such a commit's epochs count for nothing else: a box of it the node cannot open records nothing; what its history boxes carry supersedes nothing.
+  - Sourced from a commit not applied in full, the secret goes when that commit's last part applies, it is judged bad, or its last entry leaves.
+  - A node may cap how many such secrets it keeps (local policy); a secret a cap refused is kept once the cap has room, the refused commits taken lowest commit ID first, so what a node keeps is what reading its held pending commits in commit-ID order over what it kept gives.
+  - A box gives nothing, not even for reading, while the node's roles do not give its role, until they do (§15 No secret taken back).
 
-## 14. Retain
+## 10. Departures and covering
+A holder leaving a role is a departure; an epoch covers it when its rotator named the writes that took the holder down.
 
-## 15. Passing on
+- **Departure** from role r of thing A: a holder M no longer holding r on A (§2 Holds; a rotator by any path with key access, through holders included), where:
+  - M holds less than r for keys, its grant writes holding it below r (by the newest that applies, else its start), while its start or one of them that applies or counts gave it r or more: a **grant departure**;
+  - or M holds a box (§4) at a current epoch of r: a **box departure**;
+  - or M authored the held rotation commit of a current epoch of r, as its **rotator**, which holds its secret whatever the boxes say: a **rotator departure**.
+  - It **concerns** the roles of A it left: a grant departure each role above M's for keys up to the most its start or grant writes gave it; a box or rotator departure r alone.
+  - A departure from a holder of A, or below one, is none of A's, but for a rotator's: it reaches A only as that holder's new keyset (§5 Stale, Carried lowerings).
+- **Covers**: an epoch e of role r of A **covers** a departure of M that concerns r when it is a grant departure and some live entry of e's history box, its names met and bound (§6) to a held valid keyset of e whose body's author holds r on A, **pins** M below r. With M's **tail** its grant writes after the newest one that applies and gives it r or more (all of them when none does), the entry pins M below r when both hold:
+  - when some grant write of M applies and gives it r or more, or none does and its start gives it r or more: some tail write giving M less than r takes there (§6) and is named by the entry, or is the write of the commit the entry's departs mark names, its author holding r on A;
+  - every tail write giving M r or more that counts is named void by the entry.
+  - Boxes decide nothing.
+- A derived epoch covers a departure from M as its epoch of M does there. A departure from D by another than M makes the role boxed (§3). M's own departure from r of D none covers (§3 The mint admin's departure).
+- A rotator holding the role may name a departure it holds while boxing the departed party.
+
+## 11. Blocked
+A node encrypts only under an epoch not blocked at it: one that covers every departure the node knows and boxes only keysets the node may still seal to.
+
+- **Encrypting under** an epoch is wrapping under a key derived from its secret (spec/crypto.md §4); sealing or wrapping a box under its secret or a KEM key derived from it; signing a stamp or delete under a unit role key derived from it (spec/sync-store.md §2). A box carrying a secret is encrypted under its recipient's keyset, not under the epoch it carries. Opening a unit and reading are not encrypting under.
+- **Left out at**: a holder M of A is left out at, for r, each held valid keyset of M that a record taken in at a current epoch of r of A (§5 Left-out records) names for M with a cause that stands at the node. A cause **stands** by what its commit is there: a commit writing a keyset (a rotation commit, whatever else it writes) while held, valid or invalid; any other while one of its grant writes is a departure that its holder has there, not the node's own, or a grant giving no key access there.
+  - A writer of A may record any keyset of M with any cause it holds: M is left out at it wherever a cause stands, until M rotates (§13 Re-key), or M leaves A and A rotates without it.
+- A node MUST NOT **encrypt under** an epoch e of role r of thing A that is **blocked** at it; one that may rotate r rotates first (§13), another waits for a rotation. e is blocked at a node holding its secret when:
+  - e does not cover a departure from A the node knows of, other than its node thing's (spec/sync-set.md §1; a link key's counts: its other redeemers hold its keys);
+  - e has a box to a holder M naming an epoch of M blocked at the node, whatever the node's role on A or M; through a joint box only when every epoch it names is, or one is by a box;
+  - e has a stale box (§5), whatever the node's role on A;
+  - the node may rotate r, and e has a box to a holder past its key access to A;
+  - e leaves a holder M out with nothing recorded: r is a boxed role of A, M holds r or more on A with key access, no held valid `secrets.0` body of A puts a box to M at e, and no record taken in at e names M. e is then judged as having a box to M at each held valid keyset of M of role r.
+- A keyset of M that M is left out at, for a role of a thing, is blocked at the node by a box.
+- An epoch e of a holder whose secret the node lacks is blocked at it when e has a stale box, whatever the node's role on that holder, or when the earliest held valid `keys.0` body writing e as a keyset is ordered (spec/validity.md §1.2) before the newest grant write that an epoch covering a departure from that holder the node knows of, other than its own, must name (the earliest tail write giving its holder less than the role, when one is needed, and every tail write giving the role or more that counts; §10 Covers).
+  - Such an epoch is judged by order and its stale boxes alone. A keyset of M made without knowing a departure from M but ordered after it, or whose earliest body the node holds is a later re-write so ordered (a compaction snapshot), is sealed to, and the party removed from M opens what the node so seals until M's keyset made knowing it reaches the node.
+- e is blocked **by a box** where it is blocked by a stale box, by a box past key access, as a keyset its holder is left out at, or through a box to M at an epoch of M so blocked; **by a departure** otherwise.
+- Logging a commit as a certificate, or the node's own role commit, under A's units (spec/sync-judgement.md §3) is held back through a box to a holder M only where the node may rotate r of M, and by a stale box only at an epoch of such an M: a node that may not still logs the keysets and removals that tell their rotators.
+- The wrap and sections of a commit giving epochs (spec/crypto.md §4 Who wraps under what) are judged as encrypting under the newest current epoch of their role the node holds (a rotation's own, once applied), not the superseded epoch they go under.
+- An own self-removal not yet out is judged as not applied by a node that may not rotate r, here, in §9 and in spec/permissions.md §4 (§15 Own self-removal).
+- A grant or re-seal writing the history box of an epoch blocked at it writes only what the live entries carry, roles secrets alike.
+
+## 12. Sealing
+Every current holder of a role is boxed at each of its current epochs, at the newest keyset of it the node may seal to, or left out until one exists.
+
+- **Holders**: each epoch of a role is boxed to every holder of that role or higher, but a derived epoch of a derived role, which is boxed to none (§3). Writing boxes needs the role to rotate (§2 Who rotates).
+- **What boxes**: a rotation, grant or re-seal of A boxes a holder M, per role, at the keysets Seal gives, or leaves it out of that role and the roles above until one exists (then re-sealed, §14). None waits for a rotation of M.
+  - A rotation writes new boxes for every current holder of each rotated role at the new epoch, and removes the boxes of that role at the epochs whose secret its history box carries. A box at an epoch the rotator cannot open, or does not hold established, stands: it still opens for its holder, which then adds that secret to the history (§13 History add). Boxes of other roles are untouched. It records its boxes in `keys.0` (spec/validity.md §5.5 Box records).
+  - A grant boxes the grantee for every granted role at each of the role's current epochs, and at read at each dropped epoch it holds (§9) that the boxing rule allows; a grant without history is a cut (§8).
+  - **Re-added without history**: a grant without history to a party whose newest applied grant write on A is a removal also boxes it, beside the boxing rule, at each established epoch it holds that the removal's rotation listed (none where the removal went without its rotation); the tip add boxes the rest (§13).
+  - A re-seal (§14) boxes a current holder at the current epochs it has no box at, replacing none.
+- A grant or re-seal boxes the holder at the current epochs held whether or not an epoch is blocked at the node, after the rotations the node may make.
+- A departure from M, or below it, is M's to rotate for: it reaches A's boxes only as M's new keyset, which makes them stale, with the lowerings of writers and admins it carries (§5).
+- Sealing to M's keyset is encrypting under M's epoch: a node about to rotate, grant or re-seal A first makes the rotations of A's holders it is required to make (§13), so A's boxes name their new keysets.
+- **Standing for keys**: a grant write is taken in for keys at a node when each box to its holder that its commit's valid `secrets.0` part on A puts names keysets taken in (§5), and each left-out record of its holder that its commit's valid `keys.0` part on A puts is taken in; a part the node does not hold names nothing. A rotation, grant or re-seal of A boxes H at most at the role the newest write of H's present standing on A taken in gives, and not at all while none is; a standing since A's creation counts whole. Meanwhile H keeps its role, its key access and its boxes, and its departures are judged as ever.
+- **Seal**: a rotation, grant or re-seal of A boxes holder M with key access, for role r, at keysets chosen among its **candidates**: M's held valid keysets of role r that are not tainted and carry a KEM key (§1 Published KEM keys) or whose secret the node holds.
+  - A node holding the secret of a current epoch of r of M (a rotator through A's mint admin M, §3) boxes M symmetrically at the newest such, not foreign or tainted, where the candidates give none or only epochs it holds superseded: a derived epoch has no keyset.
+  - Otherwise M is boxed at the newest candidate (greatest n, ties by lowest nonce) that is or descends from each anchor (§5): symmetric when the node holds that epoch's secret, else sealed to its KEM key.
+  - Where no one candidate does (the anchors fork), M is boxed **jointly**: per anchor no other anchor descends from, the newest candidate that is or descends from it, less each another of them descends from; one joint box names them all.
+  - With no candidate for some anchor (none at all, where M has no anchors), M is left out of r and the roles above, and re-sealed once one exists.
+  - Where every keyset Seal gives is blocked at the node (§11), or one is blocked by a box, M is left out of r and the roles above, and re-sealed once it is not.
+- **Left out**: a rotation, or a grant by a writer of A, that boxes nothing of role r to a holder M with key access holding r on A for keys (a grant: its grantee) writes a left-out record of M (§5): the keysets of M of role r it leaves M out at, each with its causes. One boxing M at r records nothing of M.
+  - The keysets: each current keyset of M of role r blocked at the writer (judged at r whether or not a lower role left M out), and those the records taken in at A's current epochs of r name for M, less each that another of them descends from. A keyset recorded more than once takes the union of its causes.
+  - The **causes** of a keyset k are the commits the writer's judgement of k read that a later commit can void or undo; every block has one:
+    - for a departure k does not cover (from M, or from a holder whose epoch the box walk from k reached): its newest grant write the covering epoch must name (§10 Covers); for a box or rotator departure, that of its holder's grant departure concerning the role where there is one, else the rotation commit of each current epoch of the role its holder holds a box at or made;
+    - for a stale box (of k, or of an epoch so reached): the rotation commit of the held valid keyset whose list names the box's keyset, and each held invalid body writing the box's keyset where it is held invalid;
+    - for a taint or a box past key access: the grant write of the grant without key access;
+    - for a record: its causes.
+    - A keyset's rotation commit, where the node does not hold it, is the commit of its earliest held valid body (a compaction snapshot).
+- **Carried**: a rotation, grant or re-seal of A logs with its commit, under A's units, as certificate copies (spec/permissions.md §4) each cut to keys (spec/permissions.md §4 Copies): the held rotation commits of the keysets its boxes to holders and its left-out records name, with the lowerings those keysets carry (§5), and the causes its left-out records name, each with its parts on the thing it was judged on.
+- **Reported**: a node that left M out learns M's next keyset as M's readers log it under A's units or, where they cannot (left out, they hold no current epoch of A to wrap it under), from their Stranded messages (spec/permissions.md §4 Stranded), which carry M's current key commits. So a node no longer following M still re-seals M once it meets a node of M.
+- What a node seals under, it judges from what it holds:
+  - A keyset of M written without knowledge of a removal from M (a concurrent rotation of M, or one the removed party forged, the removal or the forgery not yet arrived) is sealed to as any other: the removed party opens A's epochs so sealed until a keyset of M made knowing the removal reaches A's writers, with the lowering (§5 Carried lowerings) that makes the removed party's later keysets of M and rotations of A invalid there; a reader's removal, which travels nowhere, by staleness alone.
+  - A departure from a holder M' of M reaches the node's sealing of M only by stale boxes: until a keyset of M' superseding the one M's box names reaches the node, M is sealed at that keyset and A's epoch boxing it encrypted under, and the party removed from M' opens A's epochs so sealed.
+- **Role cycles**: things each holding a role on the next, back to the first, form a cycle; no key cycle forms (§2 Key access). A node that has not seen the earlier grant of a cycle gives the later one key access and may seal into the cycle; its box is stale (tainted) at every node holding both grants, which rotates. Until a writer holding every grant of the cycle and its keysets has rotated them, a party removed from one thing on it may open the others' epochs so sealed.
+
+## 13. Rotation duties
+A departure requires a rotation of everything the departed party could open; a node that may rotate makes the rotation before it next encrypts under the role.
+
+- **Required rotation**: a departure of holder M from thing A requires rotating every role secret M could open through A:
+  - on A, the roles M left;
+  - on every thing A's roles open (the targets of A's grants, record grants included, transitively; derived epochs move with A's rotation, §3), the roles A holds there among those the roles M left open through A. These are required through A's keyset: A's rotation lists the keyset M could open, so each box to A at it is stale (§5), and so on up.
+  - Content is not re-encrypted.
+- **A removal's rotation**: the write by another node lowering M on A and the rotation of A's roles it requires are one role commit (spec/commits.md §2); a node may hold its parts at different times (spec/commits.md §4).
+  - It is the remover's one rotation of those roles of A in that act: the rotations the remover makes first (Before encrypting, below; a finalize's on A included, its departure then covered by the removal's rotation) rotate none of them.
+  - The removal applies at once, whatever the remover holds (§4 Rotating needs only the role). It carries the rotation when its author may rotate those roles and can wrap it now (spec/crypto.md §4 Who wraps under what; a sync rotation without read, holding a current read secret for its claim epoch, spec/sync-store.md §3 Step key). Otherwise the write goes alone, a finalize included: its departure stays uncovered, so no node knowing it encrypts under A until A rotates. A node knowing it that may rotate a thing whose epoch boxes A at A's uncovered keyset rotates that thing first, leaving A out (§12 Seal), and A is re-sealed to it once A has rotated.
+  - A lowering taking a party below write or below admin is carried in the keysets of A's rotation in the same commit and of every later rotation of A (§5 Carried lowerings).
+- **Self-removal**: a self-removal (spec/permissions.md §2.3) carries no rotation: the departure stays uncovered until the next node that may rotate does so. Things above the target leave it out meanwhile (§12 Seal), so a node that may rotate it SHOULD do so at the end of its next complete pass (§14) of the target's units or of a thing it holds a role on, not only before its next write.
+- A node that may make a required rotation MUST do so before it next encrypts under a secret it would replace; it MAY rotate eagerly. Nobody is required to sync anything to find one.
+- **Before encrypting**: a node that may rotate r also rotates r before it next encrypts under A while any current epoch of r, not only the newest:
+  - does not cover a departure the node knows of (a fork made without knowing it stays current otherwise, and may be the newest; one whose secret the node lacks judged by order alone, as in §11; one ordered after, by the nodes reading it);
+  - or has a stale box or a box to a holder past its key access to A (the **knowing re-key**);
+  - or is frozen and named by no frozen keyset;
+  - or is a counting frozen keyset's epoch and not the derived epoch at that keyset's epoch of M where the node holds it (§3 Freezing);
+  - or is **orphaned**: the node lacks its secret and no box of it the node holds is to a holder that may rotate r (no re-sealer holds it; its holders add it to the next epoch's history).
+  - A foreign epoch (spec/validity.md §5.4) makes none of these due.
+  - A rotation due only for current epochs whose secret the node lacks (ordered before a departure, or orphaned) is made only when it boxes, at r, a holder that may rotate r.
+- **Withdraws**: at the end of a complete pass of A's units, and for the holders below A with it, a node that may rotate r also rotates r while an unsuperseded epoch of r is not current at it and the node withdraws it: it made the epoch, or the epoch's rotator is unknown or may not rotate r. This waits for the pass's end alone: no epoch it supersedes holds back the node's encrypting.
+- **Re-key**: at the end of a complete pass of A's units, a node that may rotate r of M rotates it while M, holding r or more on A for keys with key access, is left out of r of A at a current keyset of M (§11 Left out at).
+- **Upward**: a node making a rotation of a holder M that this section requires makes, in the same step, the rotations then due at it on each thing M holds a role on that it may rotate, and upward from those. A removal's or finalize's own rotation is not followed so; its author answers when it next rotates what is due.
+- **Low floor**: at the end of a complete pass, a node that may rotate read, holds a current read epoch whose floor is below that of a holder its rotation would box, and holds no unsuperseded read epoch it does not count established (whose names it does not meet: it may lack a removal), rotates read (a fork beside a cut; a writer's low-floor epoch after one): the holder is boxed at the new epoch, whose floor is the greatest of theirs, and its history entry carries the low epoch's roles secret.
+- **Tip add**: at the end of a complete pass, a node that may rotate read and holds a dropped epoch (§9) boxes it to each current holder of read the boxing rule allows whose live boxes, with the history entries the node opens through them, do not reach it. A dropped epoch whose every holder only reads so reaches a holder lacking it once a node that may rotate read and holds it acts.
+- **History add**: a node holding e's secret, e established and not blocked at it, that holds an earlier secret the carry rule lets in at e, or a roles secret, that no live entry of the key it opens carries, puts an entry carrying what it holds beside the entries there (resetting none). It does so whatever it may rotate, when it holds r on the thing (§2 Holds) and its role there now is r or more (the add's validity, §4: a grant past its `until` gives none), deciding at the end of a complete pass (spec/sync-status.md §1). At an epoch of a derived role there is none (its holders derive the earlier epochs). Nothing re-seals a superseded epoch. A history add is logged under the thing's units like any role commit (by a non-writer as a deposit, spec/sync-deposits.md §1).
+- Unit role keys derive from the thing's current epochs (spec/sync-store.md §2): a rotation, whoever makes it, moves the head at every node applying it (spec/sync-store.md §3 Head). A holder that missed rotations is served them by the one open rule (spec/sync-opens.md §4) and reads them under the epochs they supersede (spec/crypto.md §4 Who wraps under what); one a rotation did not box is re-sealed, the re-seal carrying its claim (a rotation compacted strands it until then). A holder that cannot open a rotation, grant or re-seal boxing it by the commit's wrap takes it by its claim (spec/sync-store.md §3 Taking a claim).
+
+## 14. Re-seal
+A node that may rotate a role boxes a current holder lacking a box at a current epoch it holds.
+
+- A **re-seal** by a node that may rotate a role writes a current holder's boxes for that role's current epochs, at the keysets Seal gives (§12), with those epochs' history boxes, changing nothing else. It is logged under the thing's units like any role commit.
+- A node that may rotate r SHOULD re-seal a current holder of r that it sees without a box at a current epoch of r that is boxed (§3), or that a Stranded message names (spec/permissions.md §4 Stranded), before it next writes under the thing.
+- **Complete pass**: it decides at the end of a complete pass (spec/sync-status.md §1) of the thing's units. A Pull sent before a role commit of the thing applied ends no pass after it. Once a node applies a role commit of the thing from elsewhere, or a `keys.0` commit of a holder its re-seal trigger then names (the keysets Seal boxes it at), it begins a pass of each of the thing's units: a Pull from its stream's cursor (spec/sync-streams.md §4) at each source whose last pass of it ended before the commit, once any Pull under way there ends.
+- It re-seals no holder without key access, no holder Seal leaves out, no holder whose grant it may finalize (spec/permissions.md §2.3), and only at established epochs.
+- It re-seals for a role only when holding the secret of a current epoch the holder lacks a box at. It boxes the epochs it holds and replaces no box the holder has; another holder boxes the rest, and where none that may rotate r holds one, the epoch is orphaned and rotated (§13).
+- A re-seal a Stranded message asks for writes the holder's boxes at every current epoch held, unless each is already the box Seal gives now; a report again naming the same holder with the same current key commits asks nothing more.
+- **Overlooked**: a holder H of r is overlooked by an epoch e of r when e's rotation was made by a node that did not hold H's current grant, and that grant by a node that did not hold e's rotation: neither boxes H at e. H reads nothing sealed under e until a node that may rotate r, holding e's secret and that grant, re-seals H (at the end of its next complete pass of the thing's units), or a rotation boxing H supersedes e (an orphaned e is rotated, §13). So once every node holds every commit, H stays overlooked by e only while no running node that may rotate r holds e's secret and no node that may rotate r writes under the thing.
+
+## 15. Lost access
+A node that lost read access to a thing drops its secrets and the units it can no longer read, once a pass has shown the loss stands.
+
+- **Lost access**: a node that learns it lost read access to a thing MUST drop those role secrets and every local unit it can no longer read by another path (the thing's own, spec/sync-set.md §2), except what it retains (§16). A commit of which it holds the header alone was read by no secret and stays.
+  - A node holding sync on the thing keeps its sync secrets and its store of the thing's units: they become kept unread (spec/sync.md §3).
+  - Its role there is its own things' role by the thing's grants as it holds them, the public's among them (spec/sync-set.md §2 Own things): it drops exactly the secrets no such role covers, sync secrets below sync, every other below read.
+  - But a sync secret whose epoch covers every departure of its own things from the thing known here (§10 Covers) is beyond the grants it holds (a claim's, after a grant it cannot read) and stays, with every older one; so does every sync secret of a node holding none of the thing's grants. Kept unread, they are judged by its head (spec/sync.md §3, spec/sync-judgement.md §6 Stops).
+- **What tells it**: a grant of an own thing or of the public ended or lowered on the thing or on an actor whose roles reach it (its record chain and the holders of a grant on any of them, transitively); reading-only secrets outliving their source commit (below); or a role its own things hold there by the grants it holds (it drops what that role does not cover). A grant that never applied (void: what it rests on was taken by a concurrent write) ends nothing: a node whose only grant is void keeps the secrets its boxes gave, which give again once a write makes that grant stand.
+- **When it learns it**: a node syncing a unit of the thing keeps syncing it, and keeps the secrets, until a complete pass (spec/sync-status.md §1) of each such unit begun after it first judged the loss ends (a role commit arriving later does not move that bar; a loss that ends and comes again is judged afresh). Then it judges again and drops only if the loss still stands. A node syncing none drops at once. Own self-removals wait as Own self-removal says, losses by an `until` alone as An `until` passing says (below).
+  - Reading-only secrets of the thing (or of one a role on which gives one on it) whose source commit is unjudged or pending (§9) are no loss of access while the node holds no other secret of it.
+  - A held pending role commit signed by its author that boxes the node a read epoch newer than every one it held keeps its boxes through the drop. The node reads nothing from them before it applies. Boxes only at epochs it held are dropped.
+- **No secret taken back**: a node takes a role secret of a thing from an applied `secrets.0` box (wherever and whenever it opens, a holder's box among them), or derives one from its mint admin's (§3), only when its roles on the thing now give that role's secrets (read or above: every role's; sync: the sync secret; through grants with key access only, §2 Holds); deriving, also while it holds no role commit of the thing. A box held before its roles give them (a rotation applied before the grant it follows) gives them once they do.
+  - From a box its own claim reached (spec/sync-store.md §3 Taking a claim: in a commit not yet applied, its evidence under the unit it opens) likewise, unless:
+    - it holds no grant on the thing of an own thing or a thing it reads, alive or ended (a grantee or a link's redeemer opens the unit before it holds its grant: the box's secret opens the history that gives it the grant);
+    - or the box's epoch covers every departure from the thing of the holder the entry is for (an own thing, a thing it reads, the public) known here, as far as what the node holds tells (§10 Covers): the public's claim is alike for every party, so a removed party takes from it what any other does (redeeming a locator, the superseded epoch its rotation commit is wrapped under included).
+    - The thing is judged as above once role commits on it apply.
+  - A history entry is none of these. One opened under a secret the node held before that entry's ingest gives the earlier epochs and roles secrets it carries (§7 Roles secrets) whatever the node's roles: so a node holding only the epochs its claim gave, a redeemer's among them, reads the role commits under earlier ones that give it its role or show it the public's grant. One opened only under a secret the same ingest gave the node and its roles do not keep (a box concurrent with its removal) gives nothing.
+  - Reading-only secrets (§9) are as above.
+- Of a copy (spec/sync-judgement.md §1) opened under a unit, a node takes no content part (spec/data-model.md §9: not role-class, `addenda.0`, `created.0` or `retention^.0`) on a thing the unit's thing may not read now, and keeps none of the copy's bytes; it fetches the copy again once it holds read secrets of that thing.
+- **An `until` passing** is a loss the node judges by its own clock, with no role commit behind it. A node whose read access only an `until` ended (walked with every grant's time ahead, it has a role; a finalize counts as the `until` it finalizes) drops once, for each unit of the thing it reads, one of these holds:
+  - it has a source, each of its own commits with an entry under the unit is held elsewhere by a source's report (spec/sync-status.md §2), and a complete pass begun since it found the role gone ended;
+  - or no peer is to be waited for on it (spec/sync-set.md §3 To be waited for).
+  - It drops anyway `LOST_HEARD_WAIT_MS` after it first found the role gone.
+  - Meanwhile its writes from before the `until` go out (a peer whose head is past its sync key serves it only what ends that epoch, spec/sync-opens.md §6), and a renewal held by then keeps its role.
+  - A role commit received beside the ended grant that does not itself end the role changes nothing of this; a lowering, or a grant written with `until` 0 (spec/permissions.md §2.2), ends the role at once.
+- **Own self-removal**: a self-removal by an own thing or a thing on its own things' paths, whichever node made it, binds the node once it is **out** there. Until then, for each role it may not rotate, the node judges the thing's keys as though the commit were not applied (blocking and current epochs, §9, §11; taking, deriving and dropping secrets, this section), so it logs the commit under the thing's units and keeps them; a role it may rotate it rotates first (§13).
+  - It is out once, under each unit the node reads that the commit has a body under, it is held elsewhere (spec/sync-status.md §2) or no peer is to be waited for there (spec/sync-set.md §3 To be waited for), and every peer whose proven things hold no role on the thing with the commit applied (one leaving by it: the account's other nodes, a group's members) that has the unit open, or whose record the node keeps holds it as a member, holds it there by its own stream (spec/sync-status.md §2 `known`, or its report): those staying share the unit with it no more once they hold the commit. With no such unit it is out at once. Both are judged from what the node stores.
+
+## 16. Retain
+A node that lost read access to a thing keeps a read-only copy of it where one of its ways to the thing says retain.
+
+- A node that lost read access to thing A retains a read-only copy of A's things when one of its ways to A retains.
+- A **way** is a holder H of A, in one of these forms (a record grant is a grant here):
+  - a grant of H on A at read or above that ended saying retain (its role the last value's before a removal), the node holding read or above on H just before the write that last changed it;
+  - a grant of H on A at read or above, alive.
+- Either way counts only through a grant with key access (§2 Key access), as it last stood for keys: an ended grant no removal ended stands for keys (every `until` disregarded) and is judged so; one a removal ended, over the writes that applied before that removal.
+- An ended grant says what the last write on it on the timeline (spec/validity.md §1.6, the writes that applied) says: a removal, for itself (spec/permissions.md §2.2); a value with another `until`, passed: its `retain` (spec/permissions.md §2.2).
+- It retains only while the node has H: it is H, holds read or above on H now, retains H itself, or holds H's secrets above sync not dropped in the same judging (a loss of H not yet carried out; the copy is judged again when it is). This is a least fixpoint.
+- Everything else erases: a removal saying so, a timed grant written to erase, a write that did not apply. A default set later changes no removal or ending before it.
+- **The copy** is what the node held when it dropped: state, bodies and their timers.
+  - Its secrets and `secrets.0` go as in §15, and so does what it held of the things' units: it syncs none of them, logs and serves nothing of it, and cannot write it.
+  - Its pending parts on the things' content go. A later part on it is not joined, so a purge request arriving later reaches the copy only in a commit the node takes for another part, and need not.
+  - Evidence stays and updates as on any thing outside the node closure (spec/permissions.md §4). Validity still follows what the node holds (spec/validity.md §2).
+  - Expiry and retention (spec/history.md §1) run as on any held body. No body of a copy is must-hold, or known to anyone (spec/sync-judgement.md §2).
+  - A thing the node acts as for a client (spec/sync-transport.md §6) reads the copy while it is a holder the copy hangs on, or holds a role now both on its mint admin and on such a holder, a holder that is itself a copy counting by its own holders. It writes nothing there.
+- The node records per copy the holders it retains through, durably.
+  - A holder leaves that record when the timeline shows its way no longer retains, or the node no longer has it. A copy with none is erased as lost.
+  - A role on A with a secret of it again ends the copy: the node is a holder with old data, nothing more.
+  - The node's user may erase a copy at any time, with what is kept only through it.
+
+## 17. Passing on
+A node hands content on only under an epoch whose holders were given it, and a holder granted without history gets the current state as snapshots.
+
+- **Passing on**: a node encrypts a content part (not role-class, `created.0`, `retention^.0` or addenda), while it holds content of it (not dropped, its writes not gone), under an epoch it chooses (a section of a fresh encryption of the commit, spec/sync-judgement.md §1, §4; the wrap of a blob carrying the part, a copy's included; a snapshot of its own carrying the write, spec/sync-compaction.md §1) only when both hold:
+  - **floors**: the chosen epoch's floor (§8) is 0, or at most the floor of an epoch of the part's thing under which the node opened a section carrying the part (its own part: the epoch it wrote it under, its newest current read epoch of the thing then). A snapshot or a repair (spec/sync-store.md §1) carries state, not the part: this clause binds neither (State at a cut, below);
+  - **departures**: the part is its own, or some read epoch of the part's thing under which it opened a section carrying the part's genuine delta (its hash the header's, else the bytes of the delta it holds) is established at it; another's part it opened under no epoch never passes. A copy's section (one under its blob key) counts as opened under the read epoch, of the unit's thing, that the entry's wrap opened under. For a blob's wrap under an epoch of a unit's thing T, a read epoch of T of floor at least the chosen epoch's counts here as one of the part's thing.
+  - A blob's wrap also gates its header (thing IDs, aspect keys, delta hashes): a node wraps a blob of a commit under an epoch it chooses only while each content part of the commit passes the floors clause there (a part on a thing whose read secrets are those of the wrap's unit's thing), and, for each content part of a commit another wrote that it holds content of, the departures clause; and, once it unwrapped an entry of a blob of a commit another wrote, while some read epoch it unwrapped one under is established at it.
+  - A fresh encryption (a fresh blob key, salt and blob ID) carries verbatim, for the parts it may not so encrypt, a held section of the commit (from a held blob, opened or not) none of whose parts it holds stripped or dropped; a part neither sealed nor so carried is left out, and a fresh encryption whose body needs it is not made.
+  - A blob carrying a part the node may not so encrypt is not wrapped by it; a snapshot carrying such a write is not written while it may not.
+- **State at a cut**: a holder granted without history reads the current state, never a commit written before its cut: each aspect's state reaches it as a compaction snapshot (spec/commits.md §2) under an epoch it reads.
+  - A node's **seal floor** of A is the floor of the epoch it encrypts A's content under (spec/crypto.md §4 Who wraps under what). A part's floor is the greatest floor of an epoch it was opened under (its node's own part: the one written under); none is known for another's part read in no section.
+  - A node that may write a content aspect (not a signal, nor of fixed retention) of a thing whose read secrets are A's or derived from A's owes a snapshot of it from its whole state, a duty as the one a purge leaves (spec/history.md §8 Purge), where it holds a body of it whose floor is below its seal floor of A, or not known, until a held valid snapshot of the aspect whose floor is at least that seal floor covers each such body (spec/history.md §5 Covered).
+  - It judges the bodies it holds once its seal floor of A rises (the cut's author in the grant's own step, any other at the end of a complete pass, spec/sync-status.md §1), and each body of known floor below it as it applies, writing what that owes at the end of its next complete pass (so a node fetching history writes none the cut's snapshots carry: they follow the bodies, spec/crypto.md §4 Order). No node is designated: the cut's author carries what it held at the cut, any writer what reached it later; a write beside the cut reaches the holder once a writer holding it completes a pass, and never while every writer holding it stays away.
+  - A snapshot carries state alone: a signal's fires, replaced bodies and deleted text are in none (spec/history.md §7 Signals; spec/crdt.md §3.3 rule 5), so no earlier version and no message from before the cut reaches the holder.
+  - A snapshot carries the state as the encoding holds it (spec/crdt.md §5), not only its read: the authors and stamps of its live writes, a sequence element's earlier position write, every max or min contribution, a removed record's or element's later concurrent writes, deleted elements without their content.
+  - Expiring writes: the snapshot from its whole state carries none of them, but every write only they superseded (spec/crdt.md §8). Beside it the node writes, for each expiry T of an owed body holding live writes that is after the `ts` it stamps it with (spec/history.md §9), an expiring snapshot ending at T carrying the writes its bodies ending at T give, as its state reads just before T, so the holder reads at every time what the node's state reads then, and no blob carries a value past T.
+  - An edit of a fire below the holder's floor is listed nowhere there (spec/history.md §7 Signals): no version of a past fire reaches it.
+  - A thing's record is no content (Passing on binds none), but rides in its minting's blob: a minting whose floor (its `created.0` part's) is below the node's seal floor of A, or not known, is no entry holding the record under a unit of A (spec/permissions.md §4 Logging certificates), so the record goes there as a record blob (spec/wire.md §3) under an epoch the holder reads. The holder learns it for the strong reaching the thing (spec/commits.md §4 Records) and applies nothing on a thing whose record it lacks.
+- **The setting**: the author of a grant without history writes next, under the cut, A's current `retention^.0` setting (spec/history.md §3 Current setting), its floors joined over the settings it holds (spec/history.md §3 Floor): the holder opens no earlier setting.

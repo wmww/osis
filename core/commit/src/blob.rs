@@ -394,7 +394,7 @@ impl Section {
     /// commitment), so a key opening the ciphertext to them is the only key opening it: a writer
     /// keeping a free block for a second key has junk on both, bad at every reader alike. What a
     /// reader takes is a function of the secrets it holds, never of their order (spec/crypto.md
-    /// §5 Section).
+    /// §4 Section).
     pub fn open(&self, commit: &CommitId, split: bool, secrets: &[Secret32]) -> Result<Option<Contents>, Error> {
         Ok(self.open_keyed_by(commit, split, secrets, &[])?.map(|o| o.contents))
     }
@@ -645,7 +645,7 @@ pub fn regenerate(c: &CommitBlob, resolved: &Header, seals: &[SectionSeal]) -> R
 
 /// Seals a commit's parts into sections, one per value of `section_of(ai)`, each wrapped under the
 /// read secret `secret_of(key, parts)` gives with the thing's derivation chain (that secret at the
-/// epoch the writer uses, spec/crypto.md §5); in a split commit each section carries the path key
+/// epoch the writer uses, spec/crypto.md §4); in a split commit each section carries the path key
 /// of every thing whose parts it holds (`resolved`, `c`'s header with its lists resolved, says
 /// the thing of each part). A section whose secret is not held (`None`) is left out, its parts
 /// travelling in other copies; `extra` sections are copied verbatim, except one listing an aspect

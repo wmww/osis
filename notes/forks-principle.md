@@ -10,11 +10,11 @@ A side is a reader's answer to "whose roles do I believe". It decides three thin
 3. **Stores**: a node keeping a unit unread reads and writes nothing in it. Everything it does there (take a stamp, admit an open, honour a delete) it does for a holder, and each holder has a side of its own. So it has no side there: it judges each operation by every side, and takes it where one side takes it whole.
 
 ## The integrity rule (general, not fork-aware)
-**Every commit signs what its meaning depends on, and is taken in only with what it names.** Most of it is main's: a commit acts only along the path it states; a keyset carries the lowerings it was made knowing and is held only with them (spec/crypto.md §4 Held keyset, Carried lowerings); an epoch names what it supersedes and its history names, and is established only with them met; a box names the keyset it seals at. Five gaps close it, each needed with or without forks unless said:
-- **Left-out causes are names.** A keyset recording a holder left out is held only with the causes it records (built: spec/crypto.md §4 Held keyset).
-- **A grant leaving its holder out records why**, keysets and causes, as a rotation does (built: spec/crypto.md §4 Left out).
-- **An epoch that left a holder out with nothing recorded covers no departure below that holder that the node knows of**, so a node knowing one rotates rather than writes there (built: spec/crypto.md §4 Encrypting under; re-seals go on, Seal deciding the keyset).
-- **A grant gives key access only with its boxes.** A holder's standing counts for keys from a grant write whose boxes and records for that holder, in its commit, are taken in; until then nobody seals the holder on the grant's strength (built: spec/crypto.md §4 Key access, Standing for keys; an epoch alike waits for the keysets its box records name), and a rotation, box or re-seal stating a path through a grant with no such grant write waits (not built: on main the rotation boxes or records the holder its path runs through, so it waits by those names; only exclusion, where the role stands without its keys, needs the clause).
+**Every commit signs what its meaning depends on, and is taken in only with what it names.** Most of it is main's: a commit acts only along the path it states; a keyset carries the lowerings it was made knowing and is held only with them (spec/keys.md §5 Held keyset, Carried lowerings); an epoch names what it supersedes and its history names, and is established only with them met; a box names the keyset it seals at. Five gaps close it, each needed with or without forks unless said:
+- **Left-out causes are names.** A keyset recording a holder left out is held only with the causes it records (built: spec/keys.md §5 Held keyset).
+- **A grant leaving its holder out records why**, keysets and causes, as a rotation does (built: spec/keys.md §12 Left out).
+- **An epoch that left a holder out with nothing recorded covers no departure below that holder that the node knows of**, so a node knowing one rotates rather than writes there (built: spec/keys.md §11 Encrypting under; re-seals go on, Seal deciding the keyset).
+- **A grant gives key access only with its boxes.** A holder's standing counts for keys from a grant write whose boxes and records for that holder, in its commit, are taken in; until then nobody seals the holder on the grant's strength (built: spec/keys.md §2 Key access, Standing for keys; an epoch alike waits for the keysets its box records name), and a rotation, box or re-seal stating a path through a grant with no such grant write waits (not built: on main the rotation boxes or records the holder its path runs through, so it waits by those names; only exclusion, where the role stands without its keys, needs the clause).
 - **A write names its epoch** (a header field per thing written). General in form: a write is the one use of an epoch that signs nothing. Only exclusion reads it.
 
 ## Definitions
@@ -75,8 +75,8 @@ The subsystem is the walk wrapper (trust set, probes, F, defeated, the sides of 
 | Rule | Where | Fork-aware |
 |---|---|---|
 | Excluded parts wait, own included | spec/commits.md §4 | names exclusion |
-| Stale reads boxes and keyset bodies as held, waiting or not; a box at a waiting keyset is stale | spec/crypto.md §4 Stale | general wording, matters under a fork |
-| A grant gives key access only with its boxes; a rotation, box or re-seal through a grant with none waits | spec/crypto.md §4 Key access | general wording, also closes main's race |
+| Stale reads boxes and keyset bodies as held, waiting or not; a box at a waiting keyset is stale | spec/keys.md §5 Stale | general wording, matters under a fork |
+| A grant gives key access only with its boxes; a rotation, box or re-seal through a grant with none waits | spec/keys.md §2 Key access | general wording, also closes main's race |
 | Write-epoch header | spec/wire.md, spec/commits.md §4 | general wording, only exclusion reads it |
 | A unit kept unread is judged by every side | spec/sync-store.md §3 Head, §6 | names sides |
 
@@ -125,7 +125,7 @@ Not modelled: the walk and its sides, switching, several nodes per side, depth p
 ## Build plan
 Each piece lands on its own and names the tests it deletes.
 1. **Clear the ground**: delete branch `Binnacle-filter-design` from GitHub, notes/forks-design.md and `ForkFilter.tla` with its instances (notes/forks-audit.md keeps the verdict).
-2. **Integrity completions** (no fork words; spec/crypto.md §4 Sealing, engine keys). Built: grants recording left-out (`keys.0` `out`), left-out-with-nothing-recorded blocking, causes as names, standing for keys (engine `rotation::tests_left_out`, LeftOut `names`; notes/keys-holders.md, Left out). Left for piece 4: the path clause, and a record naming a keyset as one of its names (on main a node holding a record's causes already finds the older keysets blocked). The box keysets an epoch waits for are read from its box records, which piece 4 deletes: it reads them from the rotation commit's boxes instead.
+2. **Integrity completions** (no fork words; spec/keys.md §12 Sealing, engine keys). Built: grants recording left-out (`keys.0` `out`), left-out-with-nothing-recorded blocking, causes as names, standing for keys (engine `rotation::tests_left_out`, LeftOut `names`; notes/keys-holders.md, Left out). Left for piece 4: the path clause, and a record naming a keyset as one of its names (on main a node holding a record's causes already finds the older keysets blocked). The box keysets an epoch waits for are read from its box records, which piece 4 deletes: it reads them from the rotation commit's boxes instead.
 3. **Write-epoch header** (spec/wire.md, spec/commits.md §4).
 4. **Exclusion** (osis-perm wrapper: F, defeated; engine: excluded parts wait, own included; the Stale clause). Deletes Foreign keysets and box records (spec/validity.md §5.4 Foreign, Box records, `sealed` in spec/wire.md §7, the engine's foreign paths), `ForkRot`, `ForkDepth` and `ForkCarry`, main's keep clause for parked other-side bodies, issues/forks.md.
 5. **Stores by every side** (the sides of a fight and the two store queries; spec/sync-store.md §3, §6). Deletes "Forks: every head epoch counts", notes/disputes.md's Storage under a fork with core/test/tla/sides, and the coherence rule's third item.

@@ -1,4 +1,4 @@
-//! Random role histories of one thing (spec/crypto.md §4 Epochs and keysets, spec/permissions.md §3 Rotation duties): a
+//! Random role histories of one thing (spec/keys.md §1 Epochs and keysets, spec/keys.md §13 Rotation duties): a
 //! holder departed from a role before an epoch was made opens nothing of that role at it; every
 //! current holder opens the newest epoch of each of its roles after every step.
 
@@ -119,7 +119,7 @@ impl Sim {
                 };
                 let known: BTreeMap<Role, BTreeSet<Epoch>> = ROLES.into_iter().map(|r| (r, self.view.role(r).epochs().map(|(e, _)| *e).collect())).collect();
                 self.departed.insert(i, (lost.clone(), known));
-                // The departure and its rotation are one commit (spec/permissions.md §3 Rotation duties).
+                // The departure and its rotation are one commit (spec/keys.md §13 Rotation duties).
                 self.rotate(&lost);
             }
             Op::Rotate(r) => self.rotate(&[r].into_iter().collect()),
@@ -138,7 +138,7 @@ impl Sim {
             _ => {}
         }
         // No re-seal: a lowered holder keeps its lower roles' boxes through the lowering's
-        // rotation (spec/crypto.md §4 Rotation duties).
+        // rotation (spec/keys.md §13 Rotation duties).
     }
 
     fn opened(&self, i: usize) -> ThingEpochs {
@@ -180,7 +180,7 @@ impl Sim {
 }
 
 proptest! {
-    // spec/crypto.md §4 Blocked, spec/permissions.md §3 Rotation duties: departed holders open nothing newer; current
+    // spec/keys.md §11 Blocked, spec/keys.md §13 Rotation duties: departed holders open nothing newer; current
     // holders open the newest epoch of each of their roles and, establishing from a snapshot of
     // the state, agree on it.
     #[test]

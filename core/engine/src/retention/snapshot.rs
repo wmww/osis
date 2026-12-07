@@ -511,7 +511,7 @@ pub(crate) fn expiring_copies(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<BTr
     Ok(out)
 }
 
-/// State at a cut (spec/crypto.md §4 Passing on), beside the snapshot from this node's whole state
+/// State at a cut (spec/keys.md §17 Passing on), beside the snapshot from this node's whole state
 /// (`snapshot_state`): for each expiry still ahead of a body of `owed` with live writes, a
 /// snapshot expiring then carrying the writes the bodies ending then give (`expiring_carriers`)
 /// as this node's state reads just before then (spec/crdt.md §8 Values): the join of the held
@@ -1184,12 +1184,12 @@ pub(crate) fn may_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, ts
 /// Whether every write a snapshot of `(tid, ak)` would carry from a held body may go under this
 /// node's epoch (`per_unit::opened::passes_on`): a write it read only under an epoch not
 /// established here waits for that epoch (its withheld removal arriving) or stays uncompacted.
-/// A body none of whose writes lives in the state gives the snapshot nothing (spec/crypto.md §5
+/// A body none of whose writes lives in the state gives the snapshot nothing (spec/keys.md §17
 /// Passing on binds the writes a snapshot carries): a writer granted later holds a thing's
 /// first writes under epochs it reads but never establishes (derived from its mint admin's
 /// secrets), and their replacement leaves them nothing to pass on. A snapshot carries state, not
 /// the commits: the floor clause binds it not, so one written after a cut carries the state
-/// written before it to the cut's holder (spec/crypto.md §4, State at a cut).
+/// written before it to the cut's holder (spec/keys.md §17, State at a cut).
 pub(crate) fn carried_passes_on(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<bool> {
     let held: Vec<(CommitId, usize)> = tx.core.ix.by_aspect.get(&(*tid, ak.clone())).into_iter().flatten().filter_map(|(_, c)| {
         let m = tx.core.ix.commits.get(c)?;
@@ -1355,7 +1355,7 @@ fn owed_resnapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Option<Error>>
     // a snapshot the purge stripped goes at sources (`snapshot_first`): only a whole, valid one
     // carries (and with no named body applied here, it alone decides); and one under an epoch of
     // at least the floor this node seals under (0 where `tid` was never cut): what a holder
-    // granted without history reads (spec/crypto.md §4, State at a cut)
+    // granted without history reads (spec/keys.md §17, State at a cut)
     let floor = tx.core.seal_epoch(tid).map_or(0, |x| x.1);
     let mut snaps = Vec::new();
     for s in tx.core.ix.snapshots.get(&(*tid, ak.clone())).into_iter().flatten().map(|x| x.1).filter(|s| super::bounds::valid_snapshot_held(tx.core, s, tid, ak)).collect::<Vec<_>>() {

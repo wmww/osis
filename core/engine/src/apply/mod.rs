@@ -1173,7 +1173,7 @@ fn ingest_class(tx: &mut Tx<'_>, mut blob: CommitBlob, origin: Origin) -> Result
     let id = blob.id();
     // the stored copy as the clock leaves it, ticks or not
     expire_stored(tx, &id)?;
-    // a kept copy takes no new content (spec/permissions.md §3, Retain)
+    // a kept copy takes no new content (spec/keys.md §16, Retain)
     if !tx.core.ix.kept.is_empty() {
         let n = blob.parts.len();
         blob = crate::rotation::without_frozen(tx.core, blob);
@@ -1386,7 +1386,7 @@ fn expire_stored(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
 
 /// `blob` with the parts the stored pending copy of `id` holds: a slot keeps its first copy, and the
 /// commit its first signature, until they can be checked (`examine`). A differing copy goes, its bytes
-/// still in its unit entry; only its boxes are read now (spec/crypto.md §4 Established and current): the keys in them may open
+/// still in its unit entry; only its boxes are read now (spec/keys.md §9 Established and current): the keys in them may open
 /// what the commit waits for, and nothing checks whose they are until then. With it, the verdict
 /// on the merged copy's signatures kept with the stored copy or reached here, if any (`signature`).
 fn with_pending(tx: &mut Tx<'_>, id: &CommitId, mut blob: CommitBlob) -> Result<(CommitBlob, Option<osis_commit::Signed>)> {

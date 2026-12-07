@@ -39,7 +39,7 @@ A redeemer opens K's unit by L's claim and, once K's grant on the target is held
   - every route of K's unit (the link's node and the peers it shares K with, as known) has failed to open it, at least one by refusing L's claim key;
   - a held role history shows L's grant, or K's on the target, removed or past `until`.
 - A link's end is read only from its sharer's filter; a sharer node not syncing K reads as refused while the link may stand (L's finalize, §4, is the end that holds), and a node holding it opens nothing by L.
-- **A redeemer not joined** within a time of its node's choosing (local policy) stops; redeeming the link again starts afresh. A redeemer that stops, for any reason, forgets the seed and so loses read access to K and what K holds (spec/permissions.md §3 Lost access).
+- **A redeemer not joined** within a time of its node's choosing (local policy) stops; redeeming the link again starts afresh. A redeemer that stops, for any reason, forgets the seed and so loses read access to K and what K holds (spec/keys.md §15 Lost access).
 - A rotation of K by a holder's departure (a joiner's leave, a removal) changes nothing for the link: L stays a holder and the rotation carries its claim.
 
 ## 3. A joiner's leave

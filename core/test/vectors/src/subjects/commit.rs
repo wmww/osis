@@ -341,7 +341,7 @@ fn several_things() -> Vec<Record> {
             continue;
         }
         assert!(c.header.is_split());
-        let mut r = record("several things: split paths", "spec/wire.md §4 field 2, spec/crypto.md §5 Path entry", &c).with("randomness", hex(&randomness));
+        let mut r = record("several things: split paths", "spec/wire.md §4 field 2, spec/crypto.md §4 Path entry", &c).with("randomness", hex(&randomness));
         for (i, (t, s, ..)) in roles.iter().enumerate() {
             assert_eq!(c.keys.get(&i), Some(&osis_commit::path_key(s, &c.header.blind, t)));
             r = r.with(&format!("roles-{i}"), hex(s.expose())).with(&format!("path-key-{i}"), hex(&c.keys[&i]));

@@ -1,5 +1,5 @@
 # A role snapshot drops what key judgements read from the bodies it covers
-> Summary: Two key judgements read held role-class bodies, not the state: the rotator departure (spec/crypto.md §4 Departure) needs a current epoch's rotation commit, and Stale reads boxes from held valid `secrets.0` bodies (`Indexes::boxed`). A node keying from a `keys.0`/`secrets.0` compaction snapshot only (or after `retention::uncover`, or once a snapshot covers the putting body) lacks them, so it may encrypt under an epoch a departed rotator holds, or not see an epoch stale.
+> Summary: Two key judgements read held role-class bodies, not the state: the rotator departure (spec/keys.md §10 Departure) needs a current epoch's rotation commit, and Stale reads boxes from held valid `secrets.0` bodies (`Indexes::boxed`). A node keying from a `keys.0`/`secrets.0` compaction snapshot only (or after `retention::uncover`, or once a snapshot covers the putting body) lacks them, so it may encrypt under an epoch a departed rotator holds, or not see an epoch stale.
 > Priority: low
 > Tags: security, engine, keys
 

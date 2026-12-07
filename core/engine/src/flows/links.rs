@@ -375,7 +375,7 @@ fn create_link_in(tx: &mut Tx<'_>, sharer: Tid, spec: &LinkSpec, krec: osis_base
     let mut done = Done::default();
     // K, an actor, in one commit with its secrets
     let lid = crate::identity::Identity::link_key(seed.clone(), krec.tid());
-    // K is an actor from its minting: its keysets carry KEM keys (spec/crypto.md §3, Published
+    // K is an actor from its minting: its keysets carry KEM keys (spec/keys.md §1, Published
     // KEM keys)
     tx.publishing.push(krec.tid());
     let k = rotation::mint_actor(tx, krec, None, &mut done)?;
@@ -388,7 +388,7 @@ fn create_link_in(tx: &mut Tx<'_>, sharer: Tid, spec: &LinkSpec, krec: osis_base
     let hist = crate::rotation::history_boxes(tx, &sharer, &k)?;
     let boxes = box_holder(&k, &epochs, &hist, &rcpt, &roles_up_to(spec.role), &mut *tx.rng)?.ok_or(Error::Misuse("L's keys"))?;
     let mut m = Mutation::new();
-    // its `until` passing says what the target's default says now (spec/permissions.md §3, Retain)
+    // its `until` passing says what the target's default says now (spec/keys.md §16, Retain)
     let retain = spec.until.is_some() && crate::apply::validity::retain_default(tx.core, &spec.target);
     put_grant(&mut m, k, l, &Grant { role: spec.role, until: spec.until, may_grant: true, retain, floor: None })?;
     super::put_secrets(&mut m, k, &boxes, false)?;

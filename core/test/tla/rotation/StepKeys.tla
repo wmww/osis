@@ -1,6 +1,6 @@
 ------------------------------ MODULE StepKeys ------------------------------
 (* Holder sealing over step-bound keysets (                            *)
-(* spec/crypto.md §4 Holders, notes/representation.md; interim).    *)
+(* spec/keys.md §12 Holders, notes/representation.md; interim).    *)
 (* M is a holder of A, read role. g, a writer of A holding no role on *)
 (* M, grants M with no keys held (no check) and seals M by the keysets M's *)
 (* step path binds, learnt by Head: a held keyset is one bound by a step on *)

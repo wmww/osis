@@ -2,7 +2,7 @@
 //! Stranded): what a stranded node tells, and what an admin does with a report.
 //!
 //! Principle: a report asks only for the re-seal any node that may rotate owes a current holder
-//! anyway (spec/permissions.md §3 Re-seal); the receiver judges it from what it holds, never
+//! anyway (spec/keys.md §14 Re-seal); the receiver judges it from what it holds, never
 //! from the sender. So a report brings nothing but the named holder's keys, taken only along that
 //! holder's authority chain and only where judged valid, and records one ask per (thing, holder),
 //! met at the end of the next complete pass of the thing's units like the re-seal trigger.
@@ -136,7 +136,7 @@ fn keys_digest(keys: &BTreeSet<CommitId>) -> [u8; 32] {
 
 impl Engine {
     /// Whether this node is stranded on read unit `s` as its keys tell (spec/permissions.md §4,
-    /// spec/crypto.md §4 Boxes: a node holding no current read secret of the thing): a current read
+    /// spec/keys.md §4 Boxes: a node holding no current read secret of the thing): a current read
     /// epoch of S's thing is known here and none is held. `None` otherwise, or for a unit not
     /// read here. Whether a complete pass came first is sync's (it reads this at a heard-out S).
     pub fn stranded(&mut self, s: &Unit) -> Result<Option<Stranding>> {
@@ -175,7 +175,7 @@ impl Engine {
 
     /// `holder`'s holder keys (spec/wire.md §9; a stranded report's): its current
     /// key commits each cut to keys on it (spec/permissions.md §4 Copies), with their
-    /// evidence (cut to evidence), the lowerings their keysets carry (spec/crypto.md §4 Carried
+    /// evidence (cut to evidence), the lowerings their keysets carry (spec/keys.md §5 Carried
     /// lowerings: a receiver holds those keysets only with them, and so the lowered party's later
     /// commits are invalid there) and its records.
     pub fn holder_keys(&mut self, holder: &Tid) -> Result<Certificates> {

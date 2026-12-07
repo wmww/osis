@@ -12,7 +12,7 @@ use crate::per_unit::Cert;
 use osis_base::{CommitId, Holder, Role, Tid};
 use std::collections::BTreeSet;
 
-/// Peer `i` removes `h` from `g` alone: no rotation in its commit (spec/permissions.md §3
+/// Peer `i` removes `h` from `g` alone: no rotation in its commit (spec/keys.md §13
 /// Required rotation: an author that cannot carry it). `Err` where it may not.
 fn removal_alone(lp: &mut LocalPeer, i: usize, g: Tid, h: Tid) -> crate::Result<()> {
     lp.peers[i].engine.run(|tx| {
@@ -193,7 +193,7 @@ fn a_body_under_an_epoch_its_certificate_epoch_supersedes_gets_no_copy() {
     }
 }
 
-// spec/crypto.md §5 (Who wraps under what), issues/ended-holder-untold.md (Certificate epochs
+// spec/crypto.md §4 (Who wraps under what), issues/ended-holder-untold.md (Certificate epochs
 // after a role snapshot): peer 0 grants peer 1 read on `g`, then removes it with its rotation;
 // peer 0 rotates again, snapshots `keys.0` and `secrets.0` and drops what they cover past
 // `ROLE_KEEP`. Every giver holding the removal in its

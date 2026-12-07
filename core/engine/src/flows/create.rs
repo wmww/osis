@@ -1,6 +1,6 @@
 //! Creating a thing (spec/permissions.md §1.3 Mint admin): its `created.0`, which names its mint admin, and
 //! the strong that holds it (spec/sync-set.md §2 Minting a thing). Its epochs derive from the mint
-//! admin's until something rotates it random (spec/crypto.md §4 Derived epochs).
+//! admin's until something rotates it random (spec/keys.md §3 Derived epochs).
 
 use super::Done;
 use crate::engine::Engine;

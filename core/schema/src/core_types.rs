@@ -18,7 +18,7 @@ pub fn is_role_class(ak: &str) -> bool {
 }
 
 /// Whether a part on aspect `ak` is sealed, and its blob wrapped, under the roles secret of the
-/// sync epoch its writer chose (spec/crypto.md §4, Roles secrets): every role-class part, what a
+/// sync epoch its writer chose (spec/keys.md §7, Roles secrets): every role-class part, what a
 /// holder judges role commits and establishes epochs by. Every holder of the thing opens them, a
 /// sync holder and one with a floor included; their contents are public keys, sealed boxes and
 /// entries, grants and the actor mark. Nothing else goes there.
@@ -149,9 +149,9 @@ codec_enum! {
     pub enum Source { 0 Commit(c: CommitId), 1 Session(s: [u8; 31]) }
 }
 codec_struct! {
-    /// A role grant; `retain`: with `until`, its passing says retain (spec/permissions.md §3,
+    /// A role grant; `retain`: with `until`, its passing says retain (spec/keys.md §16,
     /// Retain); `floor`: the read n its holder reads from, granted without history
-    /// (spec/crypto.md §4, Floors).
+    /// (spec/keys.md §8, Floors).
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct Grant { 0 role: Role, 1 until: Option<Time>, 2 may_grant: bool, 3 retain: bool, 4 floor: Option<u64> }
 }
@@ -159,7 +159,7 @@ codec_struct! {
     /// A keyset: epoch, KEM key, suite ID of the epoch, the epochs its rotation
     /// supersedes, names digest, the keysets of each holder its rotation left out at, and
     /// the lowerings it carries: other commits', and whether its own commit is one, a write
-    /// keyset's write key (`key`), and a frozen keyset's epoch of the mint admin (spec/crypto.md §3, §4 Derived and boxed roles;
+    /// keyset's write key (`key`), and a frozen keyset's epoch of the mint admin (spec/crypto.md §3, spec/keys.md §3 Derived and boxed roles;
     /// spec/wire.md §7; spec/sync-store.md §3).
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct Keyset { 0 epoch: Epoch, 1 kem_key: Option<KemKey>, 2 suite: u64, 3 supersedes: BTreeSet<Epoch>, 4 names: [u8; 32], 5 left_out: BTreeMap<Weak, BTreeMap<Epoch, BTreeSet<CommitId>>>, 6 lowerings: BTreeSet<CommitId>, 7 lowers: bool, 12 key: Option<SigningKey>, 14 frozen: Option<Epoch> }
@@ -183,13 +183,13 @@ codec_struct! {
     pub struct SymmetricBox { 0 epoch: Epoch, 1 wrap: Vec<u8> }
 }
 codec_struct! {
-    /// `keysets`: the holder's keysets it is sealed to, nested in turn (spec/crypto.md §4, Seal).
+    /// `keysets`: the holder's keysets it is sealed to, nested in turn (spec/keys.md §12, Seal).
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct JointBox { 0 keysets: BTreeSet<Epoch>, 1 suite: u64, 2 sealed: Sealed }
 }
 
 codec_enum! {
-    /// `box = enum { sealed 0 (..), symmetric 1 (..), joint 2 (..), open 3 (blob) }` (spec/crypto.md
+    /// `box = enum { sealed 0 (..), symmetric 1 (..), joint 2 (..), open 3 (blob) }` (spec/keys.md
     /// §4 Boxes): `Open` the payload in clear, the public's form.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub enum SecretBox { 0 Sealed(b: SealedBox), 1 Symmetric(b: SymmetricBox), 2 Joint(b: JointBox), 3 Open(b: Vec<u8>) }
@@ -205,7 +205,7 @@ codec_struct! {
 }
 codec_struct! {
     /// `keys.0`: keysets per role, per box to a holder, keyed as that box, the holder's
-    /// keysets it names (spec/crypto.md §3, §4 Box records), and a grant's left-out records.
+    /// keysets it names (spec/crypto.md §3, spec/validity.md §5.5 Box records), and a grant's left-out records.
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
     pub struct Keys {
         0 read: Option<Keyset>, 1 write: Option<Keyset>, 2 admin: Option<Keyset>,
@@ -348,7 +348,7 @@ pub type Addenda = BTreeMap<Vec<u8>, Frontier>;
 pub const ADDENDA: Aspect<Addenda> = Aspect::new(ADDENDA_AK, &CORE);
 pub const KEYS: Aspect<Keys> = Aspect::new("keys.0", &CORE);
 pub const SECRETS: Aspect<Secrets> = Aspect::new("secrets.0", &CORE);
-/// `actor.0`: whether the thing is an actor (spec/crypto.md §3 Actors).
+/// `actor.0`: whether the thing is an actor (spec/keys.md §1 Actors).
 pub const ACTOR: Aspect<bool> = Aspect::new("actor.0", &CORE);
 codec_struct! {
     /// A node's dial entry (`dial.0`): its 32-byte dialable key and its URLs.

@@ -14,7 +14,7 @@ Each is parked separately (§2):
 - **Format version**: one integer covering commit header fields, blob framing and the format constants (spec/wire.md §2). Readers MUST accept every older version forever. Writers MUST emit the oldest version that can express the commit.
 - **Merge encodings**: IDs named per fragment inside a delta (spec/crdt.md §3.1). A new grammar is a new encoding ID with an embedding from the old one (spec/crdt.md §7).
 - **Value types**: new CBOR tags (spec/data-model.md §5).
-- **Algorithms**: enum cases on keys, signatures and sealed boxes; suite bytes and suite IDs (spec/crypto.md §7).
+- **Algorithms**: enum cases on keys, signatures and sealed boxes; suite bytes and suite IDs (spec/crypto.md §6).
 
 Local storage, indexes, the node-to-node protocol (which negotiates its own version, spec/sync-streams.md §1) and the API are not formats and change freely.
 

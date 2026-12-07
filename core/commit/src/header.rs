@@ -282,8 +282,8 @@ pub struct Header {
     pub aspects: Vec<AspectEntry>,
     pub purge: Vec<PurgeItem>,
     pub undoes: Option<CommitId>,
-    /// 16 random bytes: a split commit's path keys and a departs mark take it (spec/crypto.md §4
-    /// Names, §5 Path entry).
+    /// 16 random bytes: a split commit's path keys and a departs mark take it (spec/keys.md §6
+    /// Names, spec/crypto.md §4 Path entry).
     pub blind: [u8; 16],
     /// The frontier's commit IDs, ascending and distinct (spec/data-model.md §9 `frontier`,
     /// exactly `{0: set<32-byte ID>}` on the wire, inline or linked): read straight from its

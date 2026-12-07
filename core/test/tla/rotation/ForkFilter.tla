@@ -26,7 +26,7 @@
 \* at a stale or invalid keyset is blocked; a rotation is due when every
 \* current epoch is blocked; an epoch leaving X out gets X re-sealed at the
 \* node's usable keyset; nobody writes under a blocked epoch; passing on
-\* (spec/crypto.md \S 5): a node re-encrypts another's existing write it
+\* (spec/crypto.md \S 4): a node re-encrypts another's existing write it
 \* opened under its own current epoch.
 EXTENDS Naturals, FiniteSets
 
@@ -139,7 +139,7 @@ DeliverY(n) == \E e \in (1..Len(ye)) \ hy[n] :
   /\ hy' = [hy EXCEPT ![n] = @ \cup {e}]
   /\ Learn(n, ye[e].carries)
   /\ UNCHANGED <<ye, re, gr, hk, hg, sw, wr, cp, nr>>
-\* a box arrives with the keyset it names; a keyset of X arrives with the lowering it carries (spec/crypto.md \S 4 Carried)
+\* a box arrives with the keyset it names; a keyset of X arrives with the lowering it carries (spec/keys.md \S 12 Carried)
 DeliverK(n) == \E k \in {"xp", "xq"} \ hk[n] :
   /\ hk' = [hk EXCEPT ![n] = @ \cup {k}]
   /\ Learn(n, KCar(k))

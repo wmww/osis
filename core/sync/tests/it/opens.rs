@@ -59,7 +59,7 @@ fn a_record_resumes_its_shared_set() {
     assert!(p.a.opens.agreed(p.ca) && p.b.opens.agreed(p.cb));
 }
 
-// spec/sync-set.md §3 (To be waited for: a source, or a record N keeps holding S as a member), spec/permissions.md §3 (Lost access: no peer but its account's nodes): S is
+// spec/sync-set.md §3 (To be waited for: a source, or a record N keeps holding S as a member), spec/keys.md §15 (Lost access: no peer but its account's nodes): S is
 // waited on while the connection has it open and, once closed, while the kept record holds it;
 // a peer whose proven things the caller skips (this account's own nodes, for a self-removal)
 // holds no wait.

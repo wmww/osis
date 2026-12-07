@@ -32,7 +32,7 @@ pub use rand_core::OsRng;
 pub use rand_core::{CryptoRng, CryptoRngCore, Error as RngError, RngCore};
 pub use zeroize::Zeroizing;
 
-/// The only suite (spec/crypto.md §7): suite byte of wraps and links, suite ID of epochs.
+/// The only suite (spec/crypto.md §6): suite byte of wraps and links, suite ID of epochs.
 pub const SUITE_1: u8 = 1;
 
 /// Agility enum case of every suite 1 key, signature and sealed box (spec/wire.md §3).

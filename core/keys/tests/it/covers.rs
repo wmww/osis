@@ -1,5 +1,5 @@
-//! The covers rule (by names) and re-seal trigger scenarios (spec/crypto.md §3, §4 Departures and covering;
-//! spec/permissions.md §3 Re-seal).
+//! The covers rule (by names) and re-seal trigger scenarios (spec/crypto.md §3, spec/keys.md §10 Departures and covering;
+//! spec/keys.md §14 Re-seal).
 
 use crate::common::*;
 use osis_base::{Role, Tid};
@@ -29,7 +29,7 @@ fn naming(n: Name) -> Names {
     Names { list: [n].into(), departs: None }
 }
 
-// spec/permissions.md §3 Re-seal: a grant raced by a rotation leaves the grantee without a box at the
+// spec/keys.md §14 Re-seal: a grant raced by a rotation leaves the grantee without a box at the
 // current epoch; the re-seal trigger finds it, and the re-seal clears it.
 #[test]
 fn grant_raced_by_rotation() {
@@ -54,7 +54,7 @@ fn grant_raced_by_rotation() {
     assert!(gv.read.secret(&v.read.newest().unwrap()).is_some());
 }
 
-// spec/crypto.md §4 Rotation duties (merge), spec/permissions.md §3 Rotation duties: a node holding an eager rotation that boxes
+// spec/keys.md §13 Rotation duties (merge), spec/keys.md §13 Rotation duties: a node holding an eager rotation that boxes
 // M, but not yet the removal of M (which travels with its own rotation, forking), may encrypt
 // under it; once the removal arrives the eager epoch does not cover it, and the node rotates
 // while it stays current, newest or not, past both forks, excluding M.
@@ -103,7 +103,7 @@ fn rotation_held_before_the_removal() {
     assert!(reseal_needed(&a, &s, &v, &[Holder { holder: k, role: Role::Write }]).is_empty());
 }
 
-// spec/crypto.md §4 (Boxes decide nothing), study C2: an epoch whose rotation left M unboxed
+// spec/keys.md §10 (Boxes decide nothing), study C2: an epoch whose rotation left M unboxed
 // (its rotator had not read M's grant) does not cover M's later removal: a re-sealer that knows
 // the grant but not the removal boxes M there. Only an epoch naming the removal covers it; one
 // whose names are not met here covers nothing; a departure no rotation can name (`at` none)
@@ -149,7 +149,7 @@ fn marking() -> impl osis_keys::Held {
     Judge(|_: &Key| true, |_| true)
 }
 
-// spec/crypto.md §4 (Covers: an entry pins M below r over its tail): what the names must hold,
+// spec/keys.md §10 (Covers: an entry pins M below r over its tail): what the names must hold,
 // write by write. M a reader (start), removed by L (1) and raised by G (2, applying nothing,
 // counting): pinned only by names holding L applied and G void; G alone (its rotator never held
 // L, so boxed M) or L alone (a node judging G valid re-seals M) pins nothing. A write that does
@@ -187,7 +187,7 @@ fn pins_hold_the_tail() {
     assert!(pins(&Names { list: [Name::void(key(12), m)].into(), ..marked }, Role::Read, &back, &marking()));
 }
 
-/// The merge rule (spec/crypto.md §4, Encrypting under) at a node that may rotate `r`: some
+/// The merge rule (spec/keys.md §11, Encrypting under) at a node that may rotate `r`: some
 /// current epoch of `r`, not only the newest, misses a known departure.
 fn merge_due_at(epochs: &ThingEpochs, r: Role, departures: &[Departure], held: &dyn osis_keys::Held) -> bool {
     epochs.role(r).current().iter().any(|e| !uncovered(epochs, r, e, departures, held).is_empty())

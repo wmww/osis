@@ -183,7 +183,7 @@ Rebox(n) ==
   /\ \E p \in DirectCur(n, "none"), L \in CurD(n) :
        \E s \in Conc(L, n) : /\ s \in Held(n) /\ <<p, s>> \notin boxes
                              /\ boxes' = boxes \cup {<<p, s>>}
-                             \* new history only at an epoch not blocked (spec/crypto.md §4 History box)
+                             \* new history only at an epoch not blocked (spec/keys.md §7 History box)
                              /\ hbox' = IF Covers(L, s, n) THEN hbox \cup {<<s, HistOf(n)>>} ELSE hbox
   /\ UNCHANGED <<commits, know, writes, nid>>
 

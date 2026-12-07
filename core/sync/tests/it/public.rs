@@ -168,7 +168,7 @@ fn a_stranger_redeems_a_locator_naming_the_sharing_point_and_follows_it() {
     assert_ne!(reads(&mut w, 1, &d), Some(Value::Str("d3".into())), "nothing written since the removal");
 }
 
-// spec/sync-opens.md §5 (Opening), spec/crypto.md §4 (Roles secrets): X rotates after the public's
+// spec/sync-opens.md §5 (Opening), spec/keys.md §7 (Roles secrets): X rotates after the public's
 // grant, so the grant's commit is wrapped under an epoch older than the current one. A stranger redeeming a locator of X opens it by the roles secrets the history of the
 // box's epoch carries, holding no role yet, and reads X.
 #[test]
@@ -260,7 +260,7 @@ fn a_node_keeping_a_thing_unread_reads_it_by_the_publics_claim_past_a_rotation()
     assert_eq!(reads(&mut w, 1, &x), Some(Value::Str("x".into())));
 }
 
-// spec/permissions.md §3 (Lost access: a node keeps what its roles give), §1.2 (The public): node
+// spec/keys.md §15 (Lost access: a node keeps what its roles give), spec/permissions.md §1.2 (The public): node
 // 1 redeems a locator of P and holds Q, public too, by its account's read. The public is removed
 // from both, P's removal written while node 1's redemption of it is in flight: node 1 reads P no
 // more, Q still.
@@ -285,7 +285,7 @@ fn the_publics_removal_ends_what_it_alone_gave() {
     assert_eq!(reads(&mut w, 1, &q), Some(Value::Str("q".into())), "Q read by the account's grant");
 }
 
-// spec/permissions.md §3 (Lost access), §1.2: U, read by node 1's account, strongs P, which the
+// spec/keys.md §15 (Lost access), spec/permissions.md §1.2: U, read by node 1's account, strongs P, which the
 // public reads. The public's read is removed and granted again: node 1 reads P again by the new
 // grant's epoch, and what is written since.
 #[test]

@@ -3949,7 +3949,7 @@ fn r_s(ks: &osis_crypto::aead::Keystream) -> (p1305::N, u128) {
 /// XChaCha20-Poly1305 commits to no key, so whoever picks both keys solves one linear equation
 /// over Poly1305's field for one ciphertext block. Under `k1` it opens to a canonical list of four
 /// tids (a path of well-formed shape, purge author the signer); under `k2` to bytes that are no
-/// list. Its commitment (spec/crypto.md §5 Path entry) names `k1` alone.
+/// list. Its commitment (spec/crypto.md §4 Path entry) names `k1` alone.
 fn entry_under_two_keys(k1: &[u8; 32], k2: &[u8; 32]) -> Vec<u8> {
     use osis_crypto::aead::{Keystream, ZERO_NONCE, open};
     use p1305::*;
@@ -4004,7 +4004,7 @@ fn entry_under_two_keys(k1: &[u8; 32], k2: &[u8; 32]) -> Vec<u8> {
 
 // spec/wire.md §4 `Split` (a reader opens a thing's entry with the path key an encryption of its
 // parts carries; an encryption carrying a key its entry does not commit to holds nothing),
-// spec/crypto.md §5 Path entry, spec/commits.md §4: a thing's path is one fact of the commit, read
+// spec/crypto.md §4 Path entry, spec/commits.md §4: a thing's path is one fact of the commit, read
 // alike by every reader in any order. XChaCha20-Poly1305 commits to no key, so Bob seals D's entry
 // to open under two keys of his choosing (a path under `k1`, no list under `k2`; the entry commits
 // to `k1`), and seals D's parts twice: `one` holds D's parts carrying `k1`; `other` D's parts
@@ -4064,7 +4064,7 @@ fn an_entry_opening_under_two_keys_judges_alike_in_any_order() {
 
 // spec/wire.md §4 `Split` (a reader opens a thing's entry with the path key an encryption of its
 // parts carries, else with the read roles secrets it holds; a thing whose entry opens nowhere at a
-// node is judged there only once it opens), spec/crypto.md §5 Path entry (a reader accepts only
+// node is judged there only once it opens), spec/crypto.md §4 Path entry (a reader accepts only
 // the key the entry commits to): the roles-secret route. Bob's entry for D commits to a key of his
 // own, `mine`, its ciphertext also opening (to no list) under the key Alice derives from D's roles
 // secret. Holding P's section alone, Alice tries her roles secret: it is no key of D's entry, so
@@ -4160,7 +4160,7 @@ fn section_under_two_secrets(e1: &osis_crypto::Secret32, e2: &osis_crypto::Secre
     panic!("no section opening under both secrets");
 }
 
-// spec/wire.md §4 (taking the first whose key opens the ciphertext), spec/crypto.md §5 Section,
+// spec/wire.md §4 (taking the first whose key opens the ciphertext), spec/crypto.md §4 Section,
 // spec/commits.md §4 (No local error from peer bytes: judged a function of the held set, never
 // of the order secrets are tried in): a section key commits to no ciphertext, so Bob seals D's
 // section as a ciphertext opening under the keys of both D's epochs e1 and e2. Its second block
@@ -4501,7 +4501,7 @@ fn a_write_making_things_beside_writes_reached_another_way_is_one_commit() {
     }
 }
 
-// spec/crypto.md §5 Path entry, spec/wire.md §4 `PathKey`: every encryption of a thing's parts
+// spec/crypto.md §4 Path entry, spec/wire.md §4 `PathKey`: every encryption of a thing's parts
 // carries its path key, so a reader holding none of the roles secrets the entry is under opens it
 // from the encryption it reads: Bob makes X with admin D beside a write of P (X's entry under D's roles
 // secret); X is then granted to Carol, which makes X independent: she holds X's own epochs and its
@@ -4833,7 +4833,7 @@ fn the_engine_states_one_path_for_a_creation() {
 }
 
 // spec/wire.md §4 `Split` (a reader opens an entry with a key a part carries, else with the read
-// roles secrets up the thing's record chain), spec/permissions.md §3 (Lost access: the read
+// roles secrets up the thing's record chain), spec/keys.md §15 (Lost access: the read
 // secrets go): Carol reads P, and D through `reader` (D itself, or the mint admin D derives its
 // secrets from); given Bob's split commit with P's parts alone, she opens D's entry by those
 // secrets. Removed from `reader`, she drops them: D's entry opens nowhere at her then, so it
@@ -4872,14 +4872,14 @@ fn lost_secrets_paths(lp: &mut LocalPeer, d: Tid, p: Tid, reader: Tid) {
     assert_eq!(state(lp), (None, Some(true), true), "D's entry waits after a reopen");
 }
 
-// spec/wire.md §4 `Split`, spec/permissions.md §3 Lost access: `lost_secrets_paths`, Carol reading D itself.
+// spec/wire.md §4 `Split`, spec/keys.md §15 Lost access: `lost_secrets_paths`, Carol reading D itself.
 #[test]
 fn a_path_opened_by_read_secrets_waits_once_they_are_lost() {
     let (mut lp, _, d, p) = two_paths_world();
     lost_secrets_paths(&mut lp, d, p, d);
 }
 
-// spec/wire.md §4 `Split`, spec/permissions.md §3 Lost access: `lost_secrets_paths`, Carol reading D's mint
+// spec/wire.md §4 `Split`, spec/keys.md §15 Lost access: `lost_secrets_paths`, Carol reading D's mint
 // admin A, whose secrets D's derive from.
 #[test]
 fn a_path_opened_by_a_mint_admins_read_secrets_waits_once_they_are_lost() {

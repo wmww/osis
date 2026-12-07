@@ -1,10 +1,10 @@
 # Path form
-> Summary: How a commit states the path each thing it writes is judged along (spec/wire.md §4, spec/crypto.md §5 Path entry): the clear and split forms, who reads a path, padding, `MAX_PATH_THINGS`.
+> Summary: How a commit states the path each thing it writes is judged along (spec/wire.md §4, spec/crypto.md §4 Path entry): the clear and split forms, who reads a path, padding, `MAX_PATH_THINGS`.
 
 **Principle: a thing's path is header data, readable exactly by the nodes that judge that thing's parts.** A write is never refused or split for its paths: one commit may write things its author reaches through different holders. The purge-author index 0 is the thing signed as.
 
 ## Who reads a path
-A thing T's path is read by every node that judges T's parts: T's holders, who hold T's read roles secrets (spec/crypto.md §4: derived, boxed, or below a floor from history entries). A node holding the header but no secret of T at the entry's epoch and no encryption of T's parts never needs T's path: T's content applies nothing there (spec/commits.md §4 Outside the node closure).
+A thing T's path is read by every node that judges T's parts: T's holders, who hold T's read roles secrets (spec/keys.md §3: derived, boxed, or below a floor from history entries). A node holding the header but no secret of T at the entry's epoch and no encryption of T's parts never needs T's path: T's content applies nothing there (spec/commits.md §4 Outside the node closure).
 
 | class | judges T's parts | opens T's entry |
 |---|---|---|
@@ -84,7 +84,7 @@ A copy of a split commit carries 38 B per thing whose parts it holds. Sections o
 Every error stating paths can raise:
 | site | when | status |
 |---|---|---|
-| `write::path_secret` | the writer holds no current read epoch of a thing (a holder left unboxed at the current epoch, spec/crypto.md §4 Low floor) | fixed: the newest roles secret held, else a fresh random key the thing's encryptions carry (`flows::a_writer_left_unboxed_writes_through_different_holders_in_one_commit`); no content commit gives a thing random epochs (a role commit writing `keys.0` does, and states no split path), so a new thing's epochs are never what is missing |
+| `write::path_secret` | the writer holds no current read epoch of a thing (a holder left unboxed at the current epoch, spec/keys.md §13 Low floor) | fixed: the newest roles secret held, else a fresh random key the thing's encryptions carry (`flows::a_writer_left_unboxed_writes_through_different_holders_in_one_commit`); no content commit gives a thing random epochs (a role commit writing `keys.0` does, and states no split path), so a new thing's epochs are never what is missing |
 | `write::stated_paths` | a thing's own path lists more than `MAX_PATH_THINGS` holders | refused (Writes across things) |
 | `CommitBuilder::build`, `COMMIT_PAST_BLOB` / `TooLarge` | a commit near `MAX_BLOB` (an ephemeral one near its blob) that fits in the clear form: the split form adds 3 B, 117 B (to 1087 B) a thing in the header and 38 B a section | refused (Writes across things) |
 | `CommitBuilder::build`, `check_paths` (a part without its thing's path), `Split::read` (fewer than two entries, purge author: the author) | an honest split whose entry opens bad, or a split of one thing | unreachable: `stated_paths` splits only where each path goes through the purge author, never one thing (`Path::one_of` serves any single thing) |

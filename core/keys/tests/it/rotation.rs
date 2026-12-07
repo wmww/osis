@@ -1,5 +1,5 @@
 //! Holders across rotations, wrap epochs, supersession read from the commits alone
-//! (spec/crypto.md §4 Rotation duties, §5; spec/permissions.md §3 Rotation duties).
+//! (spec/keys.md §13 Rotation duties, spec/crypto.md §4; spec/keys.md §13 Rotation duties).
 
 use crate::common::*;
 use osis_base::Role;
@@ -9,7 +9,7 @@ use osis_keys::{ThingEpochs, Holder, Opener, Recipient, SecretsWrite, box_holder
 use osis_schema::core_types::Secrets;
 use std::collections::BTreeSet;
 
-// spec/permissions.md §3 Re-seal: a grant raced by a read-only rotation (made unaware of it) keeps its
+// spec/keys.md §14 Re-seal: a grant raced by a read-only rotation (made unaware of it) keeps its
 // box at the superseded read epoch only: the re-seal trigger asks for the new one.
 #[test]
 fn grant_raced_by_read_rotation() {
@@ -34,7 +34,7 @@ fn grant_raced_by_read_rotation() {
     assert!(kv.read.secret(&er2).is_some());
 }
 
-// spec/crypto.md §4 Sealing: a rotation of admin lowering a holder to write removes its admin box
+// spec/keys.md §12 Sealing: a rotation of admin lowering a holder to write removes its admin box
 // only; its read and write boxes stay.
 #[test]
 fn lowered_keeps_lower_roles() {
@@ -59,7 +59,7 @@ fn lowered_keeps_lower_roles() {
     assert!(kv.admin.secret(&rot.role(Role::Admin).unwrap().epoch).is_none());
 }
 
-// spec/crypto.md §5: a rotation commit wraps under the newest read epoch it supersedes whose
+// spec/crypto.md §4: a rotation commit wraps under the newest read epoch it supersedes whose
 // secret the rotator holds.
 #[test]
 fn wrap_under_held_superseded() {
@@ -82,7 +82,7 @@ fn wrap_under_held_superseded() {
     assert_eq!(rot.wrap_epoch(), Some(e1));
 }
 
-// spec/crypto.md §4 (Boxes: rotating needs no secret), §5: a rotator holding no
+// spec/keys.md §4 (Boxes: rotating needs no secret), spec/crypto.md §4: a rotator holding no
 // current read secret (another's epoch superseded its own) lists that epoch, carries the
 // secrets it holds in the history box, and wraps under the newest of those.
 #[test]
@@ -101,7 +101,7 @@ fn wrap_without_current_secret() {
     assert_eq!(rot.preview(&view).unwrap().read.current(), vec![rot.role(Role::Read).unwrap().epoch]);
 }
 
-// spec/crypto.md §4 Epochs and keysets: what a rotation supersedes is read from its commit alone, so every node
+// spec/keys.md §1 Epochs and keysets: what a rotation supersedes is read from its commit alone, so every node
 // holding the same commits agrees on the current epochs, in whatever order they arrived. X and
 // Y fork read; Z rotates read unaware of Y. A non-holder applying them in any order counts Y and
 // Z current, as do the rotators.
@@ -138,7 +138,7 @@ fn supersession_independent_of_arrival_order() {
     assert_eq!(vz.read.current(), want);
 }
 
-// spec/crypto.md §4 Established and current: an epoch first seen in a commit is not established until its rotation commit
+// spec/keys.md §9 Established and current: an epoch first seen in a commit is not established until its rotation commit
 // is applied (`Chain`); a grant re-writing a history box establishes nothing; joining writes, a
 // later removal wins over an earlier put.
 #[test]
@@ -181,7 +181,7 @@ fn boxes_by_role(rot: &osis_keys::Rotation) -> std::collections::BTreeMap<Role, 
     out
 }
 
-// spec/permissions.md §3 Sealing, spec/crypto.md §4 (a rotation writes new boxes for every current holder): counted, not timed: with n readers and n holders of
+// spec/keys.md §12 Sealing, spec/keys.md §12 (a rotation writes new boxes for every current holder): counted, not timed: with n readers and n holders of
 // only sync besides the admin, removing a sync holder rotates only sync, one box per holder
 // (2n + 1); removing a reader rotates sync and read, the sync secret's share every holder's box
 // (2n + 1) beside the readers' read boxes (n + 1). At 10n each count is 10x the holders' part:
@@ -219,7 +219,7 @@ fn rotation_boxes_per_role_at_n_and_10n() {
 }
 
 
-// spec/crypto.md §4 Derived epochs, Supersedes: a thing's derived epochs move with the mint
+// spec/keys.md §3 Derived epochs, Supersedes: a thing's derived epochs move with the mint
 // admin's rotation (none current where the record grant is gone at the role); a rotation of the
 // thing lists none of them and supersedes every one, those at epochs of the mint admin made
 // after it included.

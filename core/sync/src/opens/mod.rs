@@ -1429,7 +1429,7 @@ impl Opens {
         Ok(stored.into_iter().filter(|id| held(id) != Some(false)).chain(self.records.iter().filter(|(_, r)| r.kept && r.members.contains_key(s)).map(|(id, _)| *id)).collect())
     }
 
-    /// Whether some peer is to be waited for on S (spec/sync-set.md §3, spec/permissions.md §3
+    /// Whether some peer is to be waited for on S (spec/sync-set.md §3, spec/keys.md §15
     /// Lost access: the duties
     /// that act once no peer could still take or tell what S holds): a peer `peer` does not skip
     /// with S open on a connection up now, or whose kept record holds S as a member, or that the

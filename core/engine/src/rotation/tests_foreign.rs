@@ -182,7 +182,7 @@ fn foreign_epoch_blocks_and_stays_current() {
     assert!(!read.current().contains(&ep), "superseded at Q");
 }
 
-// spec/crypto.md §4 (Encrypting under: a holder left out with nothing recorded), model ForkSeed
+// spec/keys.md §11 (Encrypting under: a holder left out with nothing recorded), model ForkSeed
 // `FS_preout` (`Quiet`): P rotates A leaving M out with nothing recorded (eS). P and Q each know a
 // departure below M, so eS is blocked at both, and neither re-seals M into it: each rotates A
 // once, boxing M at its own keyset, then nothing is due.
@@ -353,7 +353,7 @@ fn fork_with_one_role_rotators() -> (LocalPeer, Tid, Tid, Tid, Epoch) {
     (lp, m, a, g, eq)
 }
 
-// spec/validity.md §5.4 (Foreign), spec/crypto.md §4 Sealing (Left out; Re-key: at most one rotation of M per rotator of M):
+// spec/validity.md §5.4 (Foreign), spec/keys.md §12 Sealing (Left out; Re-key: at most one rotation of M per rotator of M):
 // on P's side Q's epoch eQ of A is foreign, current and blocked, and lists A's first epoch, which
 // it keeps stale. W rotates G: Seal gives that stale keyset, so W leaves A out of G, recording
 // eQ with causes that stand for good. R re-keys A at G's pass end; its rotation carries

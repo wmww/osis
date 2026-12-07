@@ -1,4 +1,4 @@
-//! Holders (spec/crypto.md §4, Holders; spec/permissions.md §3 Sealing): sealing at an
+//! Holders (spec/keys.md §12; spec/keys.md §12 Sealing): sealing at an
 //! anchored keyset or jointly (rule 1), stale boxes (rule 2), rotations due (rule 3), no key cycles (rule 4) and
 //! tainted keysets (4b). The leak oracle is `openable`: what a departed party opens from its old
 //! secrets and every box held, whatever its own node does. Shapes from the depth-0 model
@@ -38,7 +38,7 @@ fn rotate_skipping(lp: &mut LocalPeer, i: usize, g: Tid, rot: &BTreeSet<Role>, s
 /// once each writer rotated what is due before encrypting (`ensure_rotated`), synced, until none
 /// is: the leak oracle of writers holding every knowing keyset (before that, a writer that has
 /// not received a holder's knowing rotation seals at the keyset it holds, which `d` may
-/// open: spec/crypto.md §4 Holders).
+/// open: spec/keys.md §12 Holders).
 fn leaks_after_cascade(lp: &mut LocalPeer, gs: &[(Tid, usize)], d: Tid, start: &Opened) -> Vec<(Tid, Role)> {
     for _ in 0..8 {
         let mut n = 0;
@@ -74,7 +74,7 @@ fn removal(lp: &mut LocalPeer, i: usize, t: Tid, d: Tid) -> Vec<osis_base::Commi
     lp.peers[i].engine.lower(&t, &Lowering { holder: d, new: None, retain: None }).unwrap().commits
 }
 
-// spec/crypto.md §4 (holders: stale), spec/permissions.md §3 (required rotation; required through a's keyset): a node removed 12 things below G0 (G11 in G10 ... in G0). No departure is G0's,
+// spec/keys.md §12 (holders: stale), spec/keys.md §13 (required rotation; required through a's keyset): a node removed 12 things below G0 (G11 in G10 ... in G0). No departure is G0's,
 // but each level's box to the one below is stale once that one rotates, so the cascade rotates
 // every level, bottom-up, and the removed node holds none of it.
 #[test]
@@ -105,7 +105,7 @@ fn removal_twelve_deep_rotates_every_level() {
     assert!(lp.peers[1].engine.epochs(&gs[0]).unwrap().read.secret(&top).is_none(), "d does not hold G0's new secret");
 }
 
-// spec/crypto.md §4 Rotation duties, spec/permissions.md §3 Rotation duties: a diamond (A over X and Y, both over Z): a removal
+// spec/keys.md §13 Rotation duties, spec/keys.md §13 Rotation duties: a diamond (A over X and Y, both over Z): a removal
 // from Z rotates X, Y and A once each, by staleness. A lattice 4 wide and 10 deep (4^9 chains
 // from the top to the bottom thing) rotates each thing above the bottom once.
 #[test]
@@ -156,7 +156,7 @@ fn cycle(lp: &mut LocalPeer, len: usize) -> Vec<Tid> {
     cyc
 }
 
-// spec/crypto.md §4 (key access: no key cycles), spec/permissions.md §3 (role cycles): X0 <-
+// spec/keys.md §2 (key access: no key cycles), spec/keys.md §12 (role cycles): X0 <-
 // X1 (<- X2) <- X0, the grant closing the cycle last: keyless, so its holder is boxed nothing
 // and no key cycle forms. D, a reader of the last thing, reads the whole cycle; its removal
 // leaves no epoch a writer encrypts under (after the rotations due) that D opens; the cycle
@@ -186,7 +186,7 @@ fn removal_in_cycle() {
     }
 }
 
-// spec/crypto.md §4 (key access), spec/permissions.md §3 Sealing: a cycle (B over P; Q holds P first,
+// spec/keys.md §2 (key access), spec/keys.md §12 Sealing: a cycle (B over P; Q holds P first,
 // then P holds Q: keyless). A removal from Q rotates P (its box to Q stale), then B; P is never
 // re-sealed on Q, and nothing churns.
 #[test]
@@ -209,7 +209,7 @@ fn keyless_holder_never_resealed() {
     assert_eq!(settle(&mut lp, &[0], &[b, p, q]), 0);
 }
 
-// spec/crypto.md §4 (Key access), model `D0_fa_flip`, spec/permissions.md §1.3 Mint admin: T's mint admin is
+// spec/keys.md §2 (Key access), model `D0_fa_flip`, spec/permissions.md §1.3 Mint admin: T's mint admin is
 // X, so T's grant on X closes a cycle through the record grant and is keyless (X boxes T nothing).
 // Another admin of T removes X's record grant: T's grant is the only link left, it gains key
 // access, and X's admin re-seals T; nothing leaks to X's side meanwhile and nobody is locked out.
@@ -249,7 +249,7 @@ fn grant_on_mint_admin_keyless_until_record_grant_goes() {
     assert!(all_boxed(&mut lp, 0, &[x, t]));
 }
 
-// spec/crypto.md §4 Holders for keys, spec/permissions.md §3 (role cycles; required rotation), model `D0_nc_below`: X and Y readers of each
+// spec/keys.md §2 Holders for keys, spec/keys.md §12 (role cycles), §13 (required rotation), model `D0_nc_below`: X and Y readers of each
 // other (X granted on Y first, Y's grant on X keyless), Z a reader of X, D a reader of Z: D reads
 // Z, X and Y. D's removal from Z makes X's box to Z stale, then Y's to X: the cascade rotates
 // each once (Y in the same step as X, `rotate_above`), nothing is re-sealed, and D opens no epoch
@@ -279,7 +279,7 @@ fn departure_below_cycle() {
     assert_eq!(leaked(&mut lp, 0, &all, d, start), Vec::<Tid>::new());
 }
 
-// spec/permissions.md §3 (role cycles): each admin acts alone: X (peer 0's) and Y (peer 2's)
+// spec/keys.md §12 (role cycles): each admin acts alone: X (peer 0's) and Y (peer 2's)
 // readers of each other, no common admin, Y granted on X first (X on Y keyless); D a reader of
 // Y reads both. Peer 2 removes D: Y rotates. Peer 0, once it holds that, finds X's box to Y stale
 // and rotates X. D opens neither, at either peer; the cycle settles.
@@ -315,7 +315,7 @@ fn cycle_with_disjoint_admins_converges() {
     assert_eq!(settle(&mut lp, &[0, 2], &[x, y]), 0, "settled");
 }
 
-// spec/crypto.md §4 Holders for keys, spec/permissions.md §3 (role cycles), model `D0_nc2`: X (peer 0's) and Y (peer 2's)
+// spec/keys.md §2 Holders for keys, spec/keys.md §12 (role cycles), model `D0_nc2`: X (peer 0's) and Y (peer 2's)
 // readers of each other, Y first; D leaves X and E leaves Y concurrently, each by its thing's
 // admin, neither knowing the other. Once each holds both, the cycle settles: no lockout (every
 // holder with key access boxed, N of X and M of Y read what they hold roles on) and neither D
@@ -422,7 +422,7 @@ fn member_world(d_role: Role) -> MemberWorld {
     (lp, a, m, c_m, k0, kk, start)
 }
 
-// spec/crypto.md §4 (Seal; Anchors; Forks stand): anchored until a merge; model `D0_member_anchor`: A seals
+// spec/keys.md §12 (Seal), §5 (Anchors), §1 (Forks stand): anchored until a merge; model `D0_member_anchor`: A seals
 // M at m1's knowing keyset kk. Z, not knowing D left, forks M twice from before (F2, newest by
 // n, not descending from kk); A holds F2 valid and newer, yet its next rotation seals M at kk,
 // never at F2, so D opens no epoch of A made since its removal, not even by a history box. m1
@@ -463,11 +463,11 @@ fn ignorant_fork_anchored_until_merge() {
     assert_eq!(leaked(&mut lp, 0, &[m, a], d, start), Vec::<Tid>::new());
 }
 
-// spec/crypto.md §4 (Forks stand; Stale): merge; model `D0_member_anchor`: m1 removes D (kk1) and rotates M
+// spec/keys.md §1 (Forks stand), §5 (Stale): merge; model `D0_member_anchor`: m1 removes D (kk1) and rotates M
 // again (kk2, n 3). Z, not knowing, forks M from before (F, n 2): it loses the (n, nonce) order
 // to kk2 at m1, so only merge supersedes it. A gets F first and seals M there (D opens it: the
 // keyset written without knowing the removal is sealed to, and the removed party opens what is
-// so sealed until M's knowing keyset reaches A: spec/crypto.md §4 Holders). m1, holding F, rotates while F
+// so sealed until M's knowing keyset reaches A: spec/keys.md §12 Holders). m1, holding F, rotates while F
 // is current and misses D's departure; A's box at F is then stale and A moves: D opens nothing
 // new. Without merge F stays current, A anchored on it never moves.
 #[test]
@@ -525,14 +525,14 @@ fn forked_anchors() -> (LocalPeer, Tid, Tid, Epoch, Epoch) {
     (lp, m, a, k1, k2)
 }
 
-// spec/crypto.md §4 (Seal; jointly): where the anchors fork; model `Joint.tla` `J_safety`: A's two
+// spec/keys.md §12 (Seal; jointly): where the anchors fork; model `Joint.tla` `J_safety`: A's two
 // current epochs anchor M at k1 and k2. m1 removes reader D from M (k3, listing k1 only), ordered
 // before k2 (m2's clock is ahead), so a1, holding neither secret, judges k2 by order as covering
 // it. a1, holding the removal's keyset, rotates A at once (its box at k1 is stale), sealing M
 // jointly at k3 and k2: D, boxed at k2 but not k3, opens none of it; m2, holding both, does.
 // Nothing waits for a keyset of M past both anchors (a merge only M's admins could make). Sealing
 // M at k2 alone would hand D a1's new epoch; at k3 alone, it would move A off k2, which a party m2
-// removed may hold. spec/crypto.md §4 (Seal; Encrypting under): a joint box held back by departures only where every keyset it names misses one, judged by order; model `JointRule.tla`: with the removal
+// removed may hold. spec/keys.md §12 (Seal; Encrypting under): a joint box held back by departures only where every keyset it names misses one, judged by order; model `JointRule.tla`: with the removal
 // ordered after k2 (`late`), k2 misses a departure a1 knows; k3 covers it, so a1 seals M jointly at
 // k2 and k3 all the same, and m2 reads A with no rotation of M (M's admins may all be gone).
 #[test]
@@ -565,7 +565,7 @@ fn forked_anchors_seal_jointly() {
     }
 }
 
-// spec/permissions.md §3 (the rotation of a's roles it requires are one role commit), spec/crypto.md §4 (Seal; jointly), model `Joint.tla` `J_gone`, `J_stay`: A's anchors for M fork, and M's admins m1 and m2, the only
+// spec/keys.md §13 (the rotation of a's roles it requires are one role commit), spec/keys.md §12 (Seal; jointly), model `Joint.tla` `J_gone`, `J_stay`: A's anchors for M fork, and M's admins m1 and m2, the only
 // nodes that may rotate M, are gone for good. a1 removes a2 from A: the removal carries A's
 // rotation, M sealed jointly at both forks; nothing is left due, so a1 writes under A. a2 opens
 // nothing of the new epoch; reader D of M, boxed at both forks, reads it.
@@ -589,7 +589,7 @@ fn forked_holder_with_its_admins_gone_rotates() {
     assert!(lp.peers[1].engine.core.key_holders(&m).iter().any(|h| h.0 == d));
 }
 
-// spec/crypto.md §4 (Encrypting under; a joint box only when every epoch it names is): the box clause: as
+// spec/keys.md §11 (Encrypting under; a joint box only when every epoch it names is): the box clause: as
 // `forked_anchors_seal_jointly` with the removal late, a1's epoch w boxes M jointly at k2
 // and k3. m2 (lacking k3) makes N with a1 a reader; a1 grants N on A (w boxes N), then m2 grants M
 // on N, sealed at k2 alone. D opens k2, so N's epoch, so w: a1 may not encrypt under w though the
@@ -616,7 +616,7 @@ fn keyset_in_joint_box_reached_alone_blocks() {
     assert!(blocked_at(&mut lp, 3, a).contains(&Role::Read), "w reaches k2 alone through N");
 }
 
-// spec/crypto.md §4 (Seal): a joint box held back where every keyset it names misses a departure; model `JointRule.tla` `NoPooledLeak`: A's anchors for M fork at k1 and k2 (as
+// spec/keys.md §12 (Seal): a joint box held back where every keyset it names misses a departure; model `JointRule.tla` `NoPooledLeak`: A's anchors for M fork at k1 and k2 (as
 // `forked_anchors`), and a1 reads M too, so it judges M's keysets by their history. m1 removes D1
 // (k3, listing k1) and m2 removes D2 (k4, listing k2) concurrently: each fork misses the other's
 // removal. D1 opens k4 and D2 k3, so pooled they would open a joint box at k3 and k4: a1 leaves
@@ -665,10 +665,10 @@ fn each_fork_missing_a_different_removal_leaves_holder_out() {
     }
 }
 
-// spec/crypto.md §4 (Held keyset; Descends; Stale): a forged keyset is held invalid; model `D0_member_forge`: D, an admin of M, forges M's keyset X_d (listing kk) after its removal. R
+// spec/keys.md §5 (Held keyset; Descends; Stale): a forged keyset is held invalid; model `D0_member_forge`: D, an admin of M, forges M's keyset X_d (listing kk) after its removal. R
 // (peer 0) lacks the removal: X_d is valid there, descends from kk, and R seals A at it (D
 // opens R's epoch: a keyset the removed party forged is sealed to where the removal has not
-// arrived, spec/crypto.md §4 Holders). W (peer 4) holds the removal and X_d: X_d is invalid
+// arrived, spec/keys.md §12 Holders). W (peer 4) holds the removal and X_d: X_d is invalid
 // there, so R's box at it is stale and W rotates before encrypting, never sealing at X_d. Once
 // the removal reaches R, X_d leaves R's held keysets and R rotates too.
 #[test]
@@ -718,7 +718,7 @@ fn forged_keyset_invalid_where_removal_arrived() {
     assert_eq!(leaked(&mut lp, 0, &[m, a], d, start), Vec::<Tid>::new());
 }
 
-// spec/crypto.md §4 (Carried; Established and current), model `Carry`: a node learning an epoch
+// spec/keys.md §5 (Carried), §9 (Established and current), model `Carry`: a node learning an epoch
 // learns the keysets its boxes name with it: peer 0 seals A's holder M at m1's knowing keyset kk
 // and places kk's commit under A's unit with its rotation. W (peer 4, A's other admin) gets peer
 // 0's commits but not kk's (a peer withholding the carried commit): peer 0's epoch waits at W,
@@ -760,9 +760,8 @@ fn lacking_carried_keyset() {
     assert_eq!(leaked(&mut lp, 4, &[m, a], d, start), Vec::<Tid>::new());
 }
 
-// spec/permissions.md §3 (holders), spec/permissions.md (No taking back: a removed holder stops
-// reading new content once keys change knowing of the removal), spec/crypto.md §4 (Holders;
-// Encrypting under: sealing M at a keyset is encrypting under it): a
+// spec/keys.md §12 (holders), spec/permissions.md (No taking back: a removed holder stops
+// reading new content once keys change knowing of the removal), spec/keys.md §12 (sealing: sealing M at a keyset is encrypting under it): a
 // departure inside M is M's to rotate for. D leaves M by itself (nothing rotates M). A grant of M
 // on T by a node that may not rotate M (T's admin reading M, or a may-grant holder on T): one that
 // has not learned the departure seals M at its keyset D holds, so D reads T until M's knowing
@@ -810,7 +809,7 @@ fn grant_to_unrotated_holder_seals_until_the_knowing_keyset() {
     }
 }
 
-// spec/crypto.md §4 (Key access; Tainted; knowing re-key): judged over the grants held; model `D0_nc_hide_taint_lean`: Y holds X (granted first, by peer 0), X holds Y (later, by
+// spec/keys.md §2 (Key access), §13 (knowing re-key), §5 (Tainted): judged over the grants held; model `D0_nc_hide_taint_lean`: Y holds X (granted first, by peer 0), X holds Y (later, by
 // peer 2, Y's admin, which lacks the earlier grant): peer 2 takes its grant as keyed and boxes Y
 // to X, a key cycle. Peer 0 holds both: Y's keyset boxes X, which has no key access to Y, so it
 // is tainted: peer 0 never seals X to it and its box at it is stale. D, removed from X by peer 0,
@@ -856,7 +855,7 @@ fn hidden_grant_tainted_keyset() {
     assert_eq!(leaked(&mut lp, 0, &[x, y], d, start), Vec::<Tid>::new());
 }
 
-// spec/crypto.md §4 (Key access; knowing re-key): judged over the grants held: Y
+// spec/keys.md §2 (Key access), §13 (knowing re-key): judged over the grants held: Y
 // holds X (granted first, by peer 0), X holds Y (later, by peer 2, which lacks the earlier
 // grant): peer 2 boxes Y to X, a key cycle, with nothing departed and no keyset stale. Once the
 // earlier grant reaches peer 2, its grant is keyless there and peer 2 re-keys Y without X.
@@ -878,7 +877,7 @@ fn knowing_rekey_after_hidden_grant() {
     assert!(lp.peers[2].engine.ensure_rotated(&y).unwrap().0.commits.is_empty(), "settled");
 }
 
-// spec/crypto.md §4 (Boxes: an invalid commit's boxes judge nothing): peer 0 lowers Y's admin
+// spec/keys.md §4 (Boxes: an invalid commit's boxes judge nothing): peer 0 lowers Y's admin
 // peer 2 to reader while peer 2, not knowing, grants X read on Y, boxing Y's read epoch to X. At
 // peer 0 the grant is invalid (peer 2 is no admin there): X holds no role on Y, yet the box opens
 // Y's epoch for X's member D. That epoch is one peer 2 holds as a reader and could hand on
@@ -941,7 +940,7 @@ fn access_regained_through_a_holder_reads_what_the_departure_rotated() {
     assert!(lp.peers[0].engine.ensure_rotated(&g).unwrap().0.commits.is_empty(), "nothing due");
 }
 
-// spec/crypto.md §4 (Boxes: an invalid grant's box opens what its author held; Departures: the
+// spec/keys.md §10 (Boxes: an invalid grant's box opens what its author held; Departures: the
 // author's own lowering rotates past it): admin A lowers writer D to reader, rotating write to
 // e1 that D lacks; the mint admin removes A, rotating write to e2; A, not knowing, re-grants D write,
 // boxing e1. Settled, the grant is invalid and D a reader. D opens e1 (A held it and handed it
@@ -979,7 +978,7 @@ fn invalid_regrant_hands_on_only_what_its_author_held() {
     assert_eq!(write(&lp, 0), Some(e2), "the mint admin writes under e2");
 }
 
-// The same limit through a holder (spec/crypto.md §4, Boxes): holder M is admin of
+// The same limit through a holder (spec/keys.md §4, Boxes): holder M is admin of
 // G; A is admin of M. The mint admin lowers admin D of G to reader, rotating G's admin to e1, which
 // boxes M at its keyset k; then removes A from M, rotating M and G past k. A, not knowing,
 // grants D admin of M, boxing k. Settled, the grant is invalid and D a reader of G. D opens e1
@@ -1019,7 +1018,7 @@ fn invalid_grant_on_a_holder_hands_on_what_its_keyset_opens() {
     assert!(blocked_at(&mut lp, 0, g).is_empty());
 }
 
-// spec/crypto.md §4 Boxes (Boxes: an invalid commit's boxes judge nothing;
+// spec/keys.md §4 Boxes (Boxes: an invalid commit's boxes judge nothing;
 // issue held-boxes-reader-rekey (closed)): reader R of G writes `secrets.0` deltas (invalid: a delta
 // needs write) boxing G's current read epoch to party P, which holds no role on G. G's admin
 // counts no departure from them and rotates nothing: a reader cannot make G rotate per commit,
@@ -1061,7 +1060,7 @@ fn reader_junk_boxes_force_no_rotation() {
     assert_eq!(newest_read(&lp, 0, g), Some(e0));
 }
 
-// spec/crypto.md §4 (Forks stand; Stale): merge; model `D0_nc_2adm`: X (peer 0's) holds Y keyless, Y (admins y1 = peer 2, y2 = peer 3)
+// spec/keys.md §1 (Forks stand), §5 (Stale): merge; model `D0_nc_2adm`: X (peer 0's) holds Y keyless, Y (admins y1 = peer 2, y2 = peer 3)
 // holds X, D a reader of Y. y1 removes D (knowing keyset kk); y2, not knowing, rotates Y (an
 // ignorant fork F). Peer 0 holding both seals X at kk or F as rule 1 gives; once y1 merges F,
 // peer 0's box is stale and it moves: D opens no newest epoch, nothing locks out.
@@ -1102,7 +1101,7 @@ fn second_admin_ignorant_fork_in_cycle() {
     assert!(!c_y.is_empty());
 }
 
-// spec/crypto.md §4 (rotating needs only the role to rotate; History box), spec/permissions.md §3 Rotation duties: P writes A
+// spec/keys.md §4 (rotating needs only the role to rotate; History box), spec/keys.md §13 Rotation duties: P writes A
 // only through holder M (mint admin: peer 2). A's mint admin rotates A's read leaving M
 // out (Seal found no keyset; here by hand), so P holds A's write but no current read. E, a
 // writer of A, leaves by itself: the read epoch P lacks, ordered before that, cannot cover it,
@@ -1171,7 +1170,7 @@ fn lacking_write() -> (LocalPeer, Tid, Tid) {
     (lp, a, m)
 }
 
-// spec/crypto.md §4 (rotating needs only the role to rotate; History box), spec/permissions.md §3 Rotation duties: F, an admin
+// spec/keys.md §4 (rotating needs only the role to rotate; History box), spec/keys.md §13 Rotation duties: F, an admin
 // of A, leaves by itself. P rotates all three roles of A, the write epoch it lacks superseded
 // unread; A's mint admin, holding it, adds it to P's write epoch's history.
 #[test]
@@ -1198,7 +1197,7 @@ fn rotator_lacking_write_rotates_history_added() {
 }
 
 // A removal P makes itself in that shape rotates A's write, whose current secret P lacks
-// (spec/crypto.md §4 Boxes: rotating needs no secret): F is out and the removal's epoch alone is
+// (spec/keys.md §4 Boxes: rotating needs no secret): F is out and the removal's epoch alone is
 // current.
 #[test]
 fn removal_lacking_rotated_secret_rotates() {
@@ -1212,7 +1211,7 @@ fn removal_lacking_rotated_secret_rotates() {
     assert!(e.write.newest_held().is_some() && !e.write.is_current(&lacked), "the epoch P lacked is superseded");
 }
 
-// spec/permissions.md §3 Sealing, spec/crypto.md §4 (Seal; rotating needs only the role to rotate): P
+// spec/keys.md §12 Sealing, spec/keys.md §4 (Seal; rotating needs only the role to rotate): P
 // is A's admin only through holder M (mint admin: peer 2), which rotates M leaving P out,
 // so P holds M's new keyset but not its secret. P's removal of F carries A's rotation all the
 // same, sealing M to that keyset's KEM key: valid at every node, the departure covered.
@@ -1250,7 +1249,7 @@ fn deliver_grants_only(lp: &mut LocalPeer, from: usize, to: usize, x: Tid, ids: 
     }
 }
 
-// spec/crypto.md §4 (Encrypting under: a node's own departure holds back none of its
+// spec/keys.md §11 (Encrypting under: a node's own departure holds back none of its
 // encrypting): C, X's only admin, reads T and is removed from it (T rotated in the removal). C hears
 // of the removal before T's new keyset, still holding T's old secret. Its own departure is no
 // reason to keep X from T: it rotates nothing for it, and a rotation of X it makes (removing E)
@@ -1297,7 +1296,7 @@ fn own_removal_from_holder_keeps_sealing_it() {
     assert!(!leaked(&mut lp, 2, &[t, x], e, e_held).contains(&x), "E opens nothing new");
 }
 
-// spec/crypto.md §4 (Encrypting under): an epoch whose secret the node lacks is judged by order; model `D0_order`: X administers A, which M holds; X holds none of M's secrets. E leaves M by
+// spec/keys.md §11 (Encrypting under): an epoch whose secret the node lacks is judged by order; model `D0_order`: X administers A, which M holds; X holds none of M's secrets. E leaves M by
 // self-removal, so M does not rotate. X knows the departure; M's keyset was made before it, so it
 // cannot cover it: X's next rotation of A leaves M out (E opens nothing of it). Once M's rotation
 // for the departure reaches X, X seals M there again, and E opens nothing of A's new epochs.
@@ -1328,7 +1327,7 @@ fn departure_from_an_unread_holder_is_judged_by_order() {
     assert_eq!(leaked(&mut lp, 0, &[m, a], e, start), Vec::<Tid>::new());
 }
 
-// spec/crypto.md §4 (Encrypting under): the box clause follows every box the node holds; model `D0_readers_out`: G {R, A}, A {a1, M}, M {m1, R, E}. m1 removes E from M; R, G's admin, holds
+// spec/keys.md §11 (Encrypting under): the box clause follows every box the node holds; model `D0_readers_out`: G {R, A}, A {a1, M}, M {m1, R, E}. m1 removes E from M; R, G's admin, holds
 // M's new keyset but may not rotate A, whose box to M names M's old one. G's epoch boxes A at a
 // keyset E opens, so R rotates G leaving A out and E opens nothing R writes under G; once a1
 // moves A onto M's new keyset, R seals A again.
@@ -1363,7 +1362,7 @@ fn box_walk_passes_actors_the_node_may_not_rotate() {
     assert_eq!(leaked(&mut lp, 0, &[m, a, g], e, start), Vec::<Tid>::new());
 }
 
-// spec/crypto.md §4 (History box: any holder of the epoch's role adds): W, lowered to read, still
+// spec/keys.md §7 (History box: any holder of the epoch's role adds): W, lowered to read, still
 // holds the current write epoch and an earlier write secret its history lists not. It adds no
 // write history (that needs write): its re-seal pass writes nothing there, and fails nothing.
 #[test]
@@ -1387,7 +1386,7 @@ fn lowered_holder_adds_no_history_above_its_role() {
     assert!(done.commits.is_empty(), "no write history from a reader");
 }
 
-// spec/crypto.md §4 (Departure: a rotator that no longer holds r): an honest rotator whose role
+// spec/keys.md §10 (Departure: a rotator that no longer holds r): an honest rotator whose role
 // on M runs through holder T (keyed) is lowered on T, then re-granted. The admin rotates M once
 // for it; re-granted, P has departed nothing, and no further pass rotates M (bounded: the
 // rotator's departure ends with its epoch, superseded).
@@ -1422,7 +1421,7 @@ fn lowered_rotator_rotates_once() {
     assert_eq!(rotations(&mut lp), vec![0, 0, 0], "re-granted: nothing more rotates");
 }
 
-// spec/crypto.md §4 (holders: stale; rotation due): one cause, one rotation. D's removal
+// spec/keys.md §5 (stale), §13 (rotation due): one cause, one rotation. D's removal
 // from G goes alone (no rotation, as by a remover that may not rotate); G's rotation, due at G's admin, makes T's
 // box to G stale at each of T's three admins. The admin rotates T in the same step
 // (`rotate_above`), so T's other admins, judging after, find nothing due: T moves one epoch,
@@ -1463,7 +1462,7 @@ fn r_rotates_once_w_reseals_nothing(lp: &mut LocalPeer, g: Tid) {
     assert_eq!(counts, vec![(1, 0), (0, 0), (0, 0)], "R rotates G once; W re-seals nothing");
 }
 
-// spec/crypto.md §4 (Encrypting under; holders: stale, Seal): G {R, W, A}, A {a1, M},
+// spec/keys.md §11 (Encrypting under), §5 (stale), §12 (Seal): G {R, W, A}, A {a1, M},
 // M {m1, R, E}. m1 removes E from M, rotating M; a1 never rotates A, whose epoch boxes M at the
 // keyset E opens. R knows the removal, so rotates G leaving A out. W, G's other admin, holds
 // none of M's secrets but holds M's new keyset: A's box to M is stale there, so W leaves A out
@@ -1482,8 +1481,7 @@ fn co_writer_seals_no_keyset_with_a_stale_box() {
     assert_eq!(leaked(&mut lp, 0, &[m, a, g], e, start), vec![a], "E opens only A, which a1 never rotates");
 }
 
-// spec/crypto.md §4 (Encrypting under: a stale box at any epoch the walk follows; Seal; Stale; a
-// departure from a holder M' of M): the world above, nobody but W acting after the removal,
+// spec/keys.md §11 (encrypting under; stale box), §12 (seal; a departure from a holder M' of M), §5 (stale): the world above, nobody but W acting after the removal,
 // so no keyset of G records A left out. W holds none of A's or M's secrets but M's knowing keyset,
 // so A's epoch's box to M, one level below G, is stale there: W may not write under G's epoch
 // boxing A at it (E opens it through A). W's due rotation (before writing), and one W makes
@@ -1524,7 +1522,7 @@ fn removal_alone(lp: &mut LocalPeer, i: usize, t: Tid, d: Tid) {
         .unwrap();
 }
 
-// spec/crypto.md §4 (Seal; Left out), model `D0_readers_g2_mark`: G {R, W, A}, A {a1, M},
+// spec/keys.md §12 (Seal; Left out), model `D0_readers_g2_mark`: G {R, W, A}, A {a1, M},
 // M {m1, R, E}. m1 removes E from M alone: M keeps the keyset E opens, so W, G's other admin
 // reading neither A nor M, can tell nothing of it. R knows the removal, so rotates G leaving A out
 // at A's keyset, and G's keyset records it; W then does not re-seal A there (each re-seal made
@@ -1557,7 +1555,7 @@ fn co_writer_reseals_no_holder_left_out() {
     assert_ne!(sealed_at(&mut lp, 4, g, a), None);
 }
 
-// spec/crypto.md §4 (Seal; Left out; Held keyset), model `D0_above_g2_mark`: G {a1, W, A}, A
+// spec/keys.md §12 (Seal; Left out), §5 (Held keyset), model `D0_above_g2_mark`: G {a1, W, A}, A
 // {a1, E}. a1 removes E from A alone and rotates G leaving A out at A's keyset E opens; W, reading
 // not A and lacking the removal (so not judging A's keyset by order), holds that rotation waiting
 // for its cause and re-seals A into nothing a1 made. Once a1 rotates A, W re-seals A at its
@@ -1599,7 +1597,7 @@ fn removal_alone_left_out_stays_out_at_co_writer() {
     assert_eq!(leaked(&mut lp, 0, &[a, g], e, start), Vec::<Tid>::new());
 }
 
-// spec/permissions.md §3 (re-seal), spec/crypto.md §4 (Encrypting under): a re-seal pass reads
+// spec/keys.md §14 (re-seal), spec/keys.md §11 (Encrypting under): a re-seal pass reads
 // its candidates after the rotations and finalizes due first. X admins G, which M reads; X writes
 // M only through H, whose newest keyset X lacks the secret of (H rotated leaving X out, M boxing
 // H there). M, lacking a box at G's newest epoch, is a candidate; X's finalize of Y's ended grant
@@ -1633,7 +1631,7 @@ fn reseal_candidates_follow_the_finalize_before_them() {
     assert_eq!(sealed_at(&mut lp, 1, g, m), now, "M re-sealed at X's new keyset");
 }
 
-// spec/permissions.md §2.3 (finalize), §3 (re-seal): a holder lacking a box is a re-seal candidate
+// spec/permissions.md §2.3 (finalize), spec/keys.md §14 (re-seal): a holder lacking a box is a re-seal candidate
 // until the clock reaches its grant's `until` (the grant counts as removed from then), then a
 // departure due and no candidate: the clock alone moves the candidates (`reseal_candidates` is a
 // memo, its time read up to the component's horizon), at that very millisecond.
@@ -1653,7 +1651,7 @@ fn reseal_candidates_follow_the_clock() {
     assert!(after.iter().all(|c| c.0 != m), "M's grant ended: a departure due, no re-seal: {after:?}");
 }
 
-// spec/crypto.md §4 (Key access: a keyless grant is a role all the same), spec/permissions.md §3
+// spec/keys.md §2 (Key access: a keyless grant is a role all the same), spec/keys.md §2
 // (Who rotates): P writes A directly and is admin of A only through M, whose grant on A is
 // keyless (A held M first), so P's rotations of A box M nothing. P's rotation of read is valid.
 #[test]
@@ -1676,7 +1674,7 @@ fn rotation_through_a_keyless_grant_is_valid() {
     assert!(meta.view.aspects.iter().enumerate().filter(|(_, x)| x.tid == a).all(|(ai, _)| meta.valid_at(ai)));
 }
 
-// spec/permissions.md §3 (Who rotates), spec/crypto.md §4 (orphaned): a role through a keyless
+// spec/keys.md §2 (Who rotates), spec/keys.md §13 (orphaned): a role through a keyless
 // grant is no role to rotate. Cycle as above; X reads M directly and writes it only through G's
 // keyless grant on H. Peer 0 rotates M's read boxing X alone; at writer W (peer 2), lacking the
 // new secret, the epoch boxes no holder that may rotate read (X's rotation would be invalid):
@@ -1702,7 +1700,7 @@ fn keyless_route_is_no_rotator() {
     assert!(due(&mut lp).contains(&Role::Read), "orphaned at W: X is no rotator of M");
 }
 
-/// A destroyed holder's world (spec/crypto.md §4, Holders, Closed): peer 0 makes T,
+/// A destroyed holder's world (spec/keys.md §2 Closed): peer 0 makes T,
 /// expiring at `T0 + 50 s` (mint admin peer 0, independent) and X (independent),
 /// grants T read on X; peer 2 makes G and peer 0 grants G read on T; peer 1 reads T, and peer
 /// 3 reads G; D is dependent, T its mint admin. Synced: T, X, G.
@@ -1737,12 +1735,12 @@ fn destroyed_world() -> (LocalPeer, Tid, Tid, Tid, Tid) {
 
 const T0: Time = Time(1_700_000_000_000);
 
-// spec/crypto.md §4 (Holders, Closed): a destroyed thing holds no keys and nobody stands
+// spec/keys.md §2 (Closed): a destroyed thing holds no keys and nobody stands
 // in its place. Once T expires, X's admin rotates X (its box to T is a departure) boxing neither
 // T nor G, T's holder: peers 1 and 3, reading X only through T, open nothing of X's new epoch
 // from every secret they held and hold X for keys no more, nor any role on it (spec/permissions.md
 // §1.5 Close: T's grants end at its `expires`). Their nodes drop X keeping no copy, as at
-// a removal not saying retain (spec/permissions.md §3 Lost access). Nobody holds D, T's
+// a removal not saying retain (spec/keys.md §15 Lost access). Nobody holds D, T's
 // dependent, for keys
 #[test]
 fn destroying_a_holder_ends_access_through_it() {
@@ -1790,7 +1788,7 @@ fn destroying_a_holder_ends_access_through_it() {
 }
 
 // spec/history.md §11 (Destruction: it comes back only if the purge
-// turns out invalid), spec/crypto.md §4 (Closed): peer 1, an admin of T, destroys it while
+// turns out invalid), spec/keys.md §2 (Closed): peer 1, an admin of T, destroys it while
 // peer 0 removes peer 1 from T, neither holding the other's commit. Peer 2, an admin of X holding
 // the destruction alone, rotates X without T. Once the removal reaches it the destruction falls:
 // T holds X again for keys and is re-sealed, so peer 3 (through G and T) reads X's newest epoch,
@@ -1840,7 +1838,7 @@ fn boxes_at(lp: &mut LocalPeer, i: usize, a: Tid, h: Tid, e: Epoch) -> bool {
     lp.peers[i].engine.get_typed(&a, &ct::SECRETS).unwrap().is_some_and(|s| s.boxes.keys().any(|k| k.holder == osis_base::Weak(h) && k.role == Role::Read && osis_keys::aspects::from_schema(&k.epoch).is_ok_and(|x| x == e)))
 }
 
-// spec/crypto.md §4 (Box records: a rotation's alone), spec/permissions.md §4 (Current key
+// spec/validity.md §5.5 (Box records: a rotation's alone), spec/permissions.md §4 (Current key
 // commits: every held commit whose `keys.0` or `thing.0` body has a live write): grants on A write nothing in
 // A's `keys.0`, so A's current key commits are the same after 2 and after 20 holders granted.
 #[test]
@@ -1887,8 +1885,8 @@ pub(super) fn driver_duties(lp: &mut LocalPeer, i: usize) {
     }
 }
 
-// spec/crypto.md §4 (Encrypting under: a stale box blocks, a node that may rotate the thing
-// rotates before encrypting), spec/permissions.md §3 (Required rotation): as
+// spec/keys.md §11 (Encrypting under: a stale box blocks, a node that may rotate the thing
+// rotates before encrypting), spec/keys.md §13 (Required rotation): as
 // `writer_rotates_past_a_stale_box_below_before_writing`, but with only what
 // osis-sync's driver runs (the role duties and pass ends), not `ensure_rotated` by hand. M's
 // rotation is a role commit on M alone, so nothing lists G (nor A) for the duties, and no pass
@@ -1917,7 +1915,7 @@ fn the_driver_rotates_past_a_stale_box_below() {
     }
 }
 
-// spec/crypto.md §4 (Stale; Encrypting under), notes/keys-holders.md (Stale and blocked): the
+// spec/keys.md §5 (Stale), §11 (Encrypting under), notes/keys-holders.md (Stale and blocked): the
 // remover is A's only admin. Its removal of R from M rotates M, whose box from A at M's old
 // keyset is then stale; the removal's own rotation is not followed upward, and nothing arrives
 // from elsewhere, so the derived duty on A rotates it, else A's epoch would stay blocked at its
@@ -1938,7 +1936,7 @@ fn the_removers_duties_rotate_above_its_own_removal() {
     assert!(blocked_at(&mut lp, 0, a).is_empty(), "A rotated past its stale box to M");
 }
 
-// spec/crypto.md §4 (Left out; Stale), spec/permissions.md §3 Rotation duties: G {g0, W admin, M}, M {m0, N},
+// spec/keys.md §12 (Left out; Stale), spec/keys.md §13 Rotation duties: G {g0, W admin, M}, M {m0, N},
 // N {n0, P admin}. P rotates N while n0 lowers P concurrently, so P's rotation turns invalid once
 // both are held. W holds P's rotation but not the lowering: M's box to N names the keyset P's
 // rotation supersedes, stale at W, so W's rotation of G leaves M out and records M's keyset with
@@ -1976,8 +1974,7 @@ fn left_out_on_an_invalidated_rotation_ends_with_one_rekey() {
     assert_eq!(newest_read(&lp, 2, m).unwrap().n(), km.unwrap().n() + 1, "M re-keyed once");
 }
 
-// spec/crypto.md §4 (Left out: a commit writing a keyset stands as a rotation, whatever its grant
-// writes), model `LO_rot`: as above, but P's rotation of N is its removal of Z, in one commit
+// spec/keys.md §11 (left out at: a commit writing a keyset (a rotation commit, whatever else it writes) while held, valid or invalid), model `LO_rot`: as above, but P's rotation of N is its removal of Z, in one commit
 // writing both the grant and N's keyset. Once everything is held the removal is invalid, so Z
 // never left; it stands all the same as the rotation it also is, and M re-keys once. Fails with
 // the cause judged by its grant writes first (an invalid departure voiding the record).
@@ -2066,7 +2063,7 @@ fn g0_leaves_m_out(lp: &mut LocalPeer, i: usize, m: Tid, g: Tid, k0: Epoch) -> B
     rm
 }
 
-// spec/crypto.md §4 (Left out: a cause stands while its departure stands), model `LO_inv`: Q
+// spec/keys.md §11 (Left out: a cause stands while its departure stands), model `LO_inv`: Q
 // removes D from M alone while m0 lowers Q concurrently (writes nothing else). g0 gets the
 // removal only, leaves M out of G and records k0 with it. Once the lowering is held everywhere
 // the removal is invalid, D never left, and the record counts nothing: M ends boxed at G at
@@ -2103,7 +2100,7 @@ fn lower_q_concurrently(lp: &mut LocalPeer, m: Tid) {
         .unwrap();
 }
 
-// spec/validity.md §4 (What a node keeps: what a kept keyset names), spec/crypto.md §4
+// spec/validity.md §4 (What a node keeps: what a kept keyset names), spec/keys.md §5
 // (Held keyset), model `LO_inv` with `Keep = "named"` (`LO_inv_drop` fails `Live`): as above, g0
 // records k0 left out of G with Q's removal for cause. Once m0's lowering is held the removal
 // applies nowhere, yet g0's keyset of G names it, so no node lets it go and g0's epoch stays taken
@@ -2126,8 +2123,8 @@ fn a_void_cause_is_kept_while_a_keyset_records_it() {
     }
 }
 
-// spec/validity.md §4 (What a node keeps: what a kept left-out record names), spec/crypto.md
-// §4 (Standing for keys): Q removes D from M alone while m0 lowers Q concurrently;
+// spec/validity.md §4 (What a node keeps: what a kept left-out record names), spec/keys.md
+// §12 (Standing for keys): Q removes D from M alone while m0 lowers Q concurrently;
 // g0 gets the removal only and grants M read on H, judging k0 blocked by it, so the grant leaves
 // M out recording k0 with the removal for cause (no keyset records it). Once the lowering is held
 // the removal applies nowhere; the grant's record names it, so g0 keeps it, the grant's standing
@@ -2155,7 +2152,7 @@ fn a_void_cause_is_kept_while_a_grants_record_names_it() {
     lp.peers[0].engine.check_index();
 }
 
-// spec/validity.md §4 (What a node keeps: what a kept keyset names), spec/crypto.md §4
+// spec/validity.md §4 (What a node keeps: what a kept keyset names), spec/keys.md §5
 // (Carried lowerings): M {h0 mint admin, A and D admins, V writer}. h0 removes A alone; A, not
 // knowing it, lowers V to read; D gets A's lowering but not the removal and rotates M, its keyset
 // carrying the lowering. N holds the removal and D's keyset: the lowering applies nowhere there,
@@ -2240,7 +2237,7 @@ fn void_cause_history(seed: u64) {
     assert!(all_boxed(&mut lp, 0, &[g, h]), "seed {seed}: after {log:?}: M boxed at G and H");
 }
 
-// spec/validity.md §4 (What a node keeps), spec/crypto.md §4 (Held keyset; Standing for keys):
+// spec/validity.md §4 (What a node keeps), spec/keys.md §5 (Held keyset), §12 (Standing for keys):
 // the randomized differential: `void_cause_history` over a few seeds. Fails with a void
 // cause let go while a held keyset or a grant's record names it.
 #[test]
@@ -2249,7 +2246,7 @@ fn void_causes_stall_nothing() {
     osis_base::testenv::run_seeds("rotation::tests_members::void_causes_stall_nothing", &seeds, false, |s| format!("seed {s}"), void_cause_history);
 }
 
-// spec/crypto.md §4 (Left out: a regrant ends the departure, and so the record): m0 removes D
+// spec/keys.md §11 (Left out: a regrant ends the departure, and so the record): m0 removes D
 // from M alone; g0 leaves M out of G recording k0 with the removal. m0 grants D read again: the
 // departure is gone, so the record counts nothing and M is re-sealed at k0, nothing rotated.
 #[test]
@@ -2289,11 +2286,11 @@ fn boxing_at(lp: &mut LocalPeer, i: usize, a: Tid, m: Tid, k: Epoch) -> Vec<Epoc
         .collect()
 }
 
-// spec/crypto.md §4 (Held keyset: a keyset of A is held only with the causes it records; Left
+// spec/keys.md §5 (Held keyset: a keyset of A is held only with the causes it records; Left
 // out: a keyset M is left out at is blocked by a box), model `names` (`LO_voidunheld` fails): m0
 // removes D from M alone; g0 alone gets the removal and leaves M out of G recording k0, the
 // cause logged with its rotation. W, G's other admin, reading no secret of M and lacking the
-// removal, rotates G beside it, sealing M at k0, which D opens (spec/crypto.md §4 Holders: until
+// removal, rotates G beside it, sealing M at k0, which D opens (spec/keys.md §12 Holders: until
 // a keyset of M made knowing the removal reaches W, W seals M at the keyset it holds). W then
 // gets g0's rotation without the removal: it waits there, its record judged by nobody lacking
 // its cause, so D opens nothing of it from W's state (failed: taken in, the record read void, W
@@ -2334,7 +2331,7 @@ fn left_out_waits_for_a_withheld_cause() {
     assert_eq!(leaked(&mut lp, 0, &[m, g], d, start), Vec::<Tid>::new());
 }
 
-// spec/crypto.md §4 (Left out: Re-key), model `LO_ign` (`LO_ign_old` fails `Live`): M {m0, Z
+// spec/keys.md §12 (Left out: Re-key), model `LO_ign` (`LO_ign_old` fails `Live`): M {m0, Z
 // admins, D, g0 readers}, G {g0, M}. m0 removes D from M alone; Z, not knowing it, rotates M
 // (ki, ordered after the removal) leaving m0 out, D boxed. m0, M's only rotator acting (Z never
 // acts again), holds no secret of ki, so judges it by order: it covers. g0 reads ki by its names:
@@ -2397,7 +2394,7 @@ fn rotate_recording(lp: &mut LocalPeer, i: usize, a: Tid, m: Tid, q: Epoch, caus
         .unwrap();
 }
 
-// spec/crypto.md §4 (Left out: a false record; Held keyset), hostile writer H of A: M {a0, D
+// spec/keys.md §12 (Left out: a false record), §5 (Held keyset), hostile writer H of A: M {a0, D
 // removed with M's rotation}, A {a0, H writer, M}. H's rotation of A recording M's current keyset
 // with a standing cause (D's removal, which that keyset covers) forces one rotation of M at a0's
 // next pass end, none after it, and A re-seals M at the fresh keyset; recording a keyset not held
@@ -2517,7 +2514,7 @@ fn a_record_with_no_cause_is_bad_input() {
     }
 }
 
-// spec/crypto.md §4 (Held keyset: a keyset is held only with the causes it records; Left out: a
+// spec/keys.md §5 (Held keyset: a keyset is held only with the causes it records; Left out: a
 // rotation copies only records taken in), model `names` (`LO_wait` is the wait with copies of
 // every record): hostile writer H of A removed: M {m0}, A {a0, H writer, M reader}, G {g0, A
 // reader}. H rotates A recording M's current keyset with a commit nobody holds, then a0 removes H
@@ -2586,8 +2583,7 @@ fn rotate_boxing(lp: &mut LocalPeer, i: usize, a: Tid, z: Tid) -> CommitId {
     *commit_ids(lp, i).difference(&before).next().unwrap()
 }
 
-// spec/crypto.md §4 (Left out: a box departure's cause is the rotation of the epoch it holds;
-// Departure), model `LO_nofact` (no record: churn): M {m0, Q admin, W reader}, G {g0, W admin,
+// spec/keys.md §12 (left out: a box departure's cause is the rotation of the epoch it holds), §10 (departure), model `LO_nofact` (no record: churn): M {m0, Q admin, W reader}, G {g0, W admin,
 // M reader}; g0 reads no secret of M. Q rotates M boxing Z, who holds no role on M: a box
 // departure no grant shows. W, reading M's boxes, leaves M out of G recording k1 with Q's
 // rotation; g0, judging k1 by order, finds the record standing and seals M at k1 nowhere (else W
@@ -2624,7 +2620,7 @@ fn a_box_departure_is_recorded_with_its_epochs_rotation() {
     assert_eq!(leaked(&mut lp, 0, &[m, g], z, start), Vec::<Tid>::new(), "Z opens nothing");
 }
 
-// spec/crypto.md §4 (Left out: a box or rotator departure's cause; Departure): M {m0, P admin}.
+// spec/keys.md §11 (Left out: a box or rotator departure's cause), §10 (Departure): M {m0, P admin}.
 // P rotates M (kP). A departure of P no grant on M shows (a rotator departure: its role ran
 // through a holder it has left) has kP's rotation as its cause, the epoch P holds the
 // secret of; where P's own grant shows it leaving, that grant's newest needed write instead (a
@@ -2653,7 +2649,7 @@ fn a_rotator_departures_cause_is_its_rotation() {
     assert!(!got.is_empty() && got.is_subset(&rm), "with a grant showing it, the grant's write: {got:?}");
 }
 
-// spec/crypto.md §4 Sealing (Left out: a box naming a keyset held invalid has that keyset's rotations
+// spec/keys.md §12 Sealing (Left out: a box naming a keyset held invalid has that keyset's rotations
 // as causes; Stale): G {g0, W admin, M}, M {m0, N}, N {n0, P admin}. P rotates N (kn) while n0
 // lowers P concurrently; m0, holding P's rotation and not the lowering, rotates M boxing N at
 // kn. Once the lowering is held kn is held invalid, so M's box to N is stale: W leaves M out of G
@@ -2692,7 +2688,7 @@ fn a_box_naming_an_invalid_keyset_is_recorded_with_its_rotation() {
     assert!(all_boxed(&mut lp, 0, &[g]));
 }
 
-// spec/crypto.md §4 (Left out: a rotator departure's cause is its epoch's rotation; Departure),
+// spec/keys.md §11 (Left out: a rotator departure's cause is its epoch's rotation), §10 (Departure),
 // model `LO_nofact` (no record: churn): M {m0, N write, W reader}, N {n0, P write}, G {g0, W
 // admin, M reader}. P rotates M through N (kP); n0 removes P from N. W, reading M but not N, finds
 // P's departure from M by kP's rotator alone (no grant on M shows it), leaves M out of G and
@@ -2743,7 +2739,7 @@ fn a_rotator_departure_alone_is_recorded_with_its_rotation() {
     assert_eq!(leaked(&mut lp, 0, &[m, g], p, start), Vec::<Tid>::new(), "P opens nothing new");
 }
 
-// spec/crypto.md §4 Blocked (Left out: a rotation cause stands while held, a false record costs a re-key), model
+// spec/keys.md §11 Blocked (Left out: a rotation cause stands while held, a false record costs a re-key), model
 // `LO_hostile` (`HostileEnds`): A {a0, H writer, M}, M {a0}. H records M's current keyset with
 // A's own rotation as its cause, which stands everywhere for good. a0 then removes H: its
 // removal's rotation of A still leaves M out, copying the record, and one re-key of M ends it;

@@ -1,6 +1,6 @@
 ------------------------------ MODULE Withdrawn ------------------------------
 (* Whether any rule passes on a withdrawn epoch's secret both safely and      *)
-(* live (spec/crypto.md §4 Unsuperseded and withdraw; notes/keys-establishment.md).*)
+(* live (spec/keys.md §9 Unsuperseded and withdraw; notes/keys-establishment.md).*)
 (* A lowers admin a2 (D); a2, unaware, removes M                            *)
 (* (W); R, holding W alone, rotates read (Rot: e_R, naming W, boxing A, a2,   *)
 (* R, a3 and not M) and writes under it (a2 judges as A, M and N decide     *)
@@ -18,7 +18,7 @@
 (* NoLeakM: M is never handed e_R where W applies in the world's commits and *)
 (* no valid re-grant follows it, but by a node holding a re-grant it judges   *)
 (* valid (an admin's grant concurrent with its own unseen lowering: a stated *)
-(* limit, spec/crypto.md §4 Boxes). LiveM: in world "none" (M a reader all    *)
+(* limit, spec/keys.md §4 Boxes). LiveM: in world "none" (M a reader all    *)
 (* along) M gets e_R. LiveN: N, granted after, gets e_R.                     *)
 EXTENDS FiniteSets
 

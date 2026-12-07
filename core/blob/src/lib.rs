@@ -1,7 +1,7 @@
 //! osis-blob: what every node knows of blobs and units, read or not: blob framing and
 //! wraps, chunk trees and blob-backed pages, large values, heads,
 //! stamp/deposit/delete signatures, delete-key checks,
-//! addresses, links (spec/sync.md, spec/wire.md §5, §6, §8-§10, spec/crypto.md §5-§7). Pure
+//! addresses, links (spec/sync.md, spec/wire.md §5, §6, §8-§10, spec/crypto.md §4-§6). Pure
 //! functions; randomness injected.
 //! Layer 4 (notes/architecture.md). Notes: notes/sync-reasons.md (Wire); notes/data-model.md (Large values).
 #![forbid(unsafe_code)]

@@ -1,4 +1,4 @@
-//! Which epoch to wrap under (spec/crypto.md §5) and which epochs role key come from
+//! Which epoch to wrap under (spec/crypto.md §4) and which epochs role key come from
 //! (spec/sync-store.md §2, spec/sync-store.md §6). osis-blob derives and uses the keys.
 
 use crate::epoch::{ThingEpochs, RoleEpochs};
@@ -6,13 +6,13 @@ use osis_base::Role;
 use osis_crypto::{Epoch, RoleKey, Secret32, SigningSecret, VerifyingKey, role_key};
 
 /// The wrap epoch for a fresh encryption: the newest current (established) read epoch whose secret is
-/// held. None: the node is stranded and places nothing (spec/crypto.md §5).
+/// held. None: the node is stranded and places nothing (spec/crypto.md §4).
 pub fn wrap_epoch(read: &RoleEpochs) -> Option<Epoch> {
     read.newest_held().map(|(e, _)| e)
 }
 
 /// The epochs a registration uses: the newest (established) of each role in `Role::ALL` order,
-/// with its secret (spec/permissions.md §3 Rotation duties): the sync, write and admin epochs derive the step's
+/// with its secret (spec/keys.md §13 Rotation duties): the sync, write and admin epochs derive the step's
 /// role keys (its step key is the sync epoch's claim key, spec/sync-store.md §3). None when a role's
 /// newest is not held (only an admin, holding every role, registers).
 pub fn registration_epochs(a: &ThingEpochs) -> Option<[(Epoch, &Secret32); 4]> {
@@ -26,7 +26,7 @@ pub fn registration_epochs(a: &ThingEpochs) -> Option<[(Epoch, &Secret32); 4]> {
 
 /// The held epoch of `a` whose role key `l` is `key` (a peer's head's
 /// registered key): the node talks to that peer with it (spec/sync-store.md §3). Any held secret,
-/// established or not: opening a unit is not encrypting under (spec/crypto.md §4 Blocked). A stamp,
+/// established or not: opening a unit is not encrypting under (spec/keys.md §11 Blocked). A stamp,
 /// or delete under it needs `RoleEpochs::is_established`.
 pub fn registered_epoch(a: &ThingEpochs, l: RoleKey, key: &VerifyingKey) -> Option<Epoch> {
     registered_key(a, l, key).map(|(e, _)| e)

@@ -284,7 +284,7 @@ fn judge(g: &mut impl Ground, s: &Unit, leaving: &mut Stamped<Unit, Left>) -> Re
         }
     };
     // a pass with no source ends at once: no absent peer is waited for, but an own self-removal
-    // waits until it is out (spec/permissions.md §3 Own self-removal)
+    // waits until it is out (spec/keys.md §15 Own self-removal)
     if g.sourced(s) && !g.passed(s, left.since) || g.removal_waits(s)? {
         return Ok(Wait::Waiting);
     }

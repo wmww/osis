@@ -582,8 +582,8 @@ impl Held {
 pub struct Timelines {
     of: osis_perm::Timeline,
     stamps: TlStamps,
-    /// The keyless grants (target, holder) (`rotation::members::keyless_in`, spec/crypto.md
-    /// §4 Key access).
+    /// The keyless grants (target, holder) (`rotation::members::keyless_in`, spec/keys.md
+    /// §2 Key access).
     keyless: Arc<BTreeSet<(Tid, Tid)>>,
     /// The ways into a thing (`osis_perm::Timeline::ways_now`) searched since a grant or record
     /// into what they reach changed.
@@ -929,7 +929,7 @@ impl Timelines {
         if !c.known.is_empty() {
             self.stamps.wrote(&Read::Things, true);
         }
-        // a keyless grant closes a cycle of grants (spec/crypto.md §4 Key access): judged
+        // a keyless grant closes a cycle of grants (spec/keys.md §2 Key access): judged
         // anew where a holder's grant moved or a record came or went other than a new leaf's
         // (its record grant is in no cycle: it holds nothing)
         let records = self.of.records();

@@ -99,7 +99,7 @@ pub struct Node {
     /// event that ends sharing is still sent).
     pub was: Vec<BTreeSet<C>>,
     /// It wrote a grant since the last release: a self-removal among them binds it only once out
-    /// (spec/permissions.md §3 Own self-removal), which the model takes as a pass with every node.
+    /// (spec/keys.md §15 Own self-removal), which the model takes as a pass with every node.
     pub granted: bool,
     /// The peers it passed with since its commits last changed: it releases once that is every
     /// other node (all are connected).
@@ -155,7 +155,7 @@ pub struct World {
     pub parent: Vec<Option<T>>,
     /// The role entries standing, record grants among them: (holder, target) -> role.
     pub grants: BTreeMap<(T, T), Role>,
-    /// The keyless grants among `grants` (spec/crypto.md §4 Key access, `keyless_of`).
+    /// The keyless grants among `grants` (spec/keys.md §2 Key access, `keyless_of`).
     pub keyless: BTreeSet<(T, T)>,
     pub strongs: Edges,
     /// The things whose record is known.
@@ -227,7 +227,7 @@ impl View {
 }
 
 /// The keyless grants among grants `(g, t)` (holder `g` on target `t`) taken in `order` (record
-/// grants first, then by the write starting each standing; spec/crypto.md §4 Key access): a grant
+/// grants first, then by the write starting each standing; spec/keys.md §2 Key access): a grant
 /// is keyless when `t`'s key already yields `g`'s over the grants given key access before it (`t`
 /// holds, through such grants, one on `g`), so it would close a cycle.
 pub fn keyless_of(order: &[(T, T)]) -> BTreeSet<(T, T)> {

@@ -83,11 +83,11 @@ type grant = struct {
     until 1: option<timestamp>,
     /// The holder may add new holders, up to this grant's role (spec/permissions.md §2).
     may_grant 2: bool,
-    /// With `until`: when it passes, the holder's nodes keep a read-only copy (spec/permissions.md
-    /// §3, Retain).
+    /// With `until`: when it passes, the holder's nodes keep a read-only copy (spec/keys.md
+    /// §16, Retain).
     retain 3: bool,
     /// Granted without earlier history: the holder reads from this change of secrets on
-    /// (spec/crypto.md §4 Boxes).
+    /// (spec/keys.md §4 Boxes).
     floor 4: option<int>,
 };
 
@@ -128,8 +128,8 @@ type epoch = struct {
     nonce 1: blob,
 };
 
-/// The public keys of one role's secret at one epoch (spec/crypto.md §4 Epochs and keysets). `kem_key`: only where
-/// something may seal to it (spec/crypto.md §3, Published KEM keys).
+/// The public keys of one role's secret at one epoch (spec/keys.md §1 Epochs and keysets). `kem_key`: only where
+/// something may seal to it (spec/keys.md §1, Published KEM keys).
 type keyset = struct {
     epoch 0: epoch,
     kem_key 1: option<kem_key>,
@@ -141,17 +141,17 @@ type keyset = struct {
     names 4: blob,
     /// Per holder this change of secrets left out of the role, the keysets of it it was
     /// left out at, each with the 32-byte IDs of its causes' commits: it stays left out at a
-    /// keyset while a cause stands (spec/crypto.md §4, Left out).
+    /// keyset while a cause stands (spec/keys.md §12, Left out).
     left_out 5: map<weak, map<epoch, set<blob>>>,
     /// 32-byte IDs of other commits lowering a writer or admin of the thing or of a thing
-    /// below it, which travel with the keyset (spec/crypto.md §4, Carried lowerings).
+    /// below it, which travel with the keyset (spec/keys.md §5, Carried lowerings).
     lowerings 6: set<blob>,
     /// Whether this keyset's own commit is such a lowering.
     lowers 7: bool,
     /// A write keyset's write key (spec/sync-store.md §2); absent in every other keyset.
     key 12: option<signing_key>,
     /// A frozen keyset's epoch of the mint admin: the derived epoch it keeps once the role is
-    /// held outside the mint admin (spec/crypto.md §4 Derived epochs, Freezing).
+    /// held outside the mint admin (spec/keys.md §3 Derived epochs, Freezing).
     frozen 14: option<epoch>,
 };
 
@@ -163,14 +163,14 @@ aspect keys.0: struct {
     admin 2: option<keyset>,
     sync 7: option<keyset>,
     /// Per box of the thing's secrets to a holder, keyed as that box, the keysets of the
-    /// holder it names: written with the box, whoever boxes (spec/crypto.md §4, Stale).
+    /// holder it names: written with the box, whoever boxes (spec/keys.md §5, Stale).
     sealed 8: map<box_key, set<epoch>> = {},
     /// Per sync epoch and 32-byte public step key, its claim epoch: the read epoch whose roles
     /// secret its step secret takes, put by a reader whose claims use it (spec/sync-store.md §3).
     steps 9: map<step_key, epoch> = {},
     /// Per box a grant leaves out of the thing's secrets, keyed as that box would be, the
     /// keysets of the holder it is left out at, each with the 32-byte IDs of its causes'
-    /// commits (spec/crypto.md §4, Left out).
+    /// commits (spec/keys.md §12, Left out).
     out 10: map<box_key, map<epoch, set<blob>>> = {},
 };
 
@@ -179,7 +179,7 @@ type step_key = struct {
     key 1: blob,
 };
 
-/// Whether the thing is an actor: whether roles may be granted to it (spec/crypto.md §3 Actors).
+/// Whether the thing is an actor: whether roles may be granted to it (spec/keys.md §1 Actors).
 aspect actor.0: bool;
 
 type box_key = struct {
@@ -214,7 +214,7 @@ type history_key = struct {
     epoch 1: epoch,
 };
 
-/// A thing's secrets, encrypted for each holder (spec/crypto.md §4 Boxes). `history`: each epoch's
+/// A thing's secrets, encrypted for each holder (spec/keys.md §4 Boxes). `history`: each epoch's
 /// box of the earlier secrets, so a new holder can read what was shared before.
 aspect secrets.0: struct {
     boxes 0: map<box_key, box>,
@@ -305,7 +305,7 @@ type retention_entry = struct {
 type retention_setting = struct {
     /// By AK.
     rules 0: map<string, retention_entry>,
-    /// Whether someone whose access is removed may keep a copy, by default (spec/permissions.md §3 Retain).
+    /// Whether someone whose access is removed may keep a copy, by default (spec/keys.md §16 Retain).
     retain 1: bool,
     /// For every AK not in `rules`.
     default 2: option<retention_entry>,

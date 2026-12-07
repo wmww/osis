@@ -759,7 +759,7 @@ fn may_bring_back(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<bool> {
 /// Notes in this transaction that this node, a writer of `(tid, ak)`, owes a re-snapshot, with
 /// the bodies it holds that the snapshot must cover (`held`, joined to any owed already): after a
 /// purge request dropped something there, the named bodies it had applied (spec/history.md §8
-/// Purge); after a cut, those written below the floor its newest epoch reads (spec/crypto.md §4,
+/// Purge); after a cut, those written below the floor its newest epoch reads (spec/keys.md §17,
 /// State at a cut). Either way a node that never held those bodies reads as this one once it
 /// holds the snapshot. Durable (`records::RESNAPSHOTS_OWED`), so a stop before
 /// `Engine::purge_resnapshots` writes it, or a snapshot that may come only later, keeps the duty;

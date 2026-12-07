@@ -1,4 +1,4 @@
-//! The public as a holder (spec/permissions.md §1, §2; spec/crypto.md §4 Boxes): open boxes at
+//! The public as a holder (spec/permissions.md §1, §2; spec/keys.md §4 Boxes): open boxes at
 //! each epoch of the roles it holds, its removal a departure like any, the writer's check on its
 //! grant.
 
@@ -92,8 +92,8 @@ fn the_public_is_granted_at_most_read_without_may_grant() {
 }
 
 // A box to the public of another form than open, or an open box whose secret does not name its
-// key's epoch, is ignored (spec/crypto.md §4 Boxes), so it is no box to the re-seal trigger
-// (spec/permissions.md §3 Re-seal): a writer's junk at the public's keys is re-sealed over and
+// key's epoch, is ignored (spec/keys.md §4 Boxes), so it is no box to the re-seal trigger
+// (spec/keys.md §14 Re-seal): a writer's junk at the public's keys is re-sealed over and
 // anyone opens g's current read and sync epochs again.
 #[test]
 fn an_ignored_box_to_the_public_is_resealed_over() {
@@ -125,7 +125,7 @@ fn an_ignored_box_to_the_public_is_resealed_over() {
 }
 
 // An open box to the public replayed from an earlier epoch: well formed and opening, but its
-// secret names the earlier epoch, not its key's (spec/crypto.md §4 Boxes), so the trigger reads it
+// secret names the earlier epoch, not its key's (spec/keys.md §4 Boxes), so the trigger reads it
 // as none and re-seals over it once; the re-seal's own box is one, so the trigger then settles
 // (no re-seal at every pass end).
 #[test]
@@ -199,7 +199,7 @@ fn a_may_grant_holder_makes_a_thing_public() {
     assert_eq!(public(&lp, 1), None, "the admin removes it");
 }
 
-// spec/crypto.md §4 (Epochs; Reading-only secrets: a box while the node's roles do not give its
+// spec/keys.md §1 (Epochs), §9 (Reading-only secrets: a box while the node's roles do not give its
 // role gives nothing): what an epoch's history says is what its history box says now, whatever
 // the node's roles. G, minted in P after P rotated twice, is dependent, its derived epochs
 // superseding one another. P's admin, its clock ahead, makes G independent, then gives the
@@ -248,7 +248,7 @@ fn an_epochs_history_is_its_states_whatever_the_roles() {
     lp.peers[1].engine.check_index();
 }
 
-// spec/permissions.md §3 (Lost access): stranger S (1) reads g only through the public (every
+// spec/keys.md §15 (Lost access): stranger S (1) reads g only through the public (every
 // party's grant, so S's too), by a locator. Once the admin (0) removes the public's grant and S
 // holds the removal, S sees it lost g: the drop sync carries out is due.
 #[test]

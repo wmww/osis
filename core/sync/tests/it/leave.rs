@@ -157,7 +157,7 @@ fn a_left_unit_stops_after_the_pass_in_flight() {
     assert_eq!(g.shredded.len(), 2, "once");
 }
 
-// spec/sync-set.md §3 (Release), spec/permissions.md §3 (Own self-removal: it waits until
+// spec/sync-set.md §3 (Release), spec/keys.md §15 (Own self-removal: it waits until
 // out): a unit that left with an own self-removal waiting under it stays
 // synced, with no source or after its pass, until the wait ends; then it stops.
 #[test]

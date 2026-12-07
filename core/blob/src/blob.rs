@@ -1,5 +1,5 @@
 //! Blob framing: the clear prefix (spec/wire.md §5), encryption to a blob and back, blob IDs,
-//! the prefix-versus-header agreement check (spec/commits.md §4) and unit wraps (spec/crypto.md §5).
+//! the prefix-versus-header agreement check (spec/commits.md §4) and unit wraps (spec/crypto.md §4).
 
 use crate::Error;
 use osis_base::format::{BLOB_FRAMING_VERSION, MAX_BLOB, PREFIX_FIXED_LEN};
@@ -186,7 +186,7 @@ pub fn check_size(blob: &[u8]) -> Result<(), Error> {
     Ok(())
 }
 
-/// Encrypts `plaintext` behind `prefix` under a fresh key (spec/crypto.md §5). Returns the blob
+/// Encrypts `plaintext` behind `prefix` under a fresh key (spec/crypto.md §4). Returns the blob
 /// key and the blob; `TooLarge` above `MAX_BLOB`.
 pub fn frame(prefix: &Prefix, plaintext: &[u8], rng: &mut dyn CryptoRngCore) -> Result<(Secret32, Vec<u8>), Error> {
     frame_under(osis_crypto::BlobKey::fresh(rng), prefix, plaintext)
@@ -223,14 +223,14 @@ pub fn blob_id(blob: &[u8]) -> BlobId {
     osis_crypto::blob_id(blob)
 }
 
-/// Opens a wrap with the read secrets in the order given (newest first, spec/crypto.md §5).
+/// Opens a wrap with the read secrets in the order given (newest first, spec/crypto.md §4).
 /// Returns the index of the secret that opened it and the blob key; `None` if none does (a
 /// filler, or an epoch not held).
 pub fn unwrap_any<'a>(secrets: impl IntoIterator<Item = &'a Secret32>, blob: &BlobId, wrap: &[u8]) -> Option<(usize, Secret32)> {
     secrets.into_iter().enumerate().find_map(|(i, s)| osis_crypto::unwrap(s, blob, wrap).ok().map(|k| (i, k)))
 }
 
-/// The fetch order of a wrap that opens (spec/crypto.md §5), else `None`.
+/// The fetch order of a wrap that opens (spec/crypto.md §4), else `None`.
 pub fn wrap_order<'a>(secrets: impl IntoIterator<Item = &'a Secret32>, blob: &BlobId, wrap: &[u8]) -> Option<u64> {
     secrets.into_iter().find_map(|s| osis_crypto::unwrap_order(s, blob, wrap).ok().map(|x| x.1))
 }
@@ -313,7 +313,7 @@ mod tests {
         assert_eq!(clear_prefix(&big), Err(Error::Malformed("blob above MAX_BLOB")));
     }
 
-    // spec/crypto.md §5, spec/wire.md §5: a framed blob opens with its key; the prefix is
+    // spec/crypto.md §4, spec/wire.md §5: a framed blob opens with its key; the prefix is
     // authenticated; blob ID is BLAKE3 of the whole; MAX_BLOB.
     #[test]
     fn frame_and_open() {
@@ -341,7 +341,7 @@ mod tests {
         assert!(!p.agrees(Some(Time(11)), Class::Durable));
     }
 
-    // spec/crypto.md §5: a reader tries its read secrets newest first; a filler opens under none.
+    // spec/crypto.md §4: a reader tries its read secrets newest first; a filler opens under none.
     #[test]
     fn wraps() {
         let (old, new) = (Secret32::from_bytes([1; 32]), Secret32::from_bytes([2; 32]));

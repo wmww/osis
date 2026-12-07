@@ -1,4 +1,4 @@
-//! `blob/`: clear prefixes and blobs (spec/wire.md §5, §6, spec/crypto.md §5). Generated.
+//! `blob/`: clear prefixes and blobs (spec/wire.md §5, §6, spec/crypto.md §4). Generated.
 //! `prefix.vec`: prefix fields → bytes, and rejections. `blobs.vec`: chunk, tree-node and page
 //! blobs from fixed keys and salts, with link content hashes; a bad-padding rejection.
 

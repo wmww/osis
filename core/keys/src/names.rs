@@ -1,4 +1,4 @@
-//! A rotation's names (spec/crypto.md §4 Names): the grant writes on the thing its rotator held that
+//! A rotation's names (spec/keys.md §6 Names): the grant writes on the thing its rotator held that
 //! pin a holder below a role (each applied write lowering a holder, and each write giving a
 //! holder a role that applied nothing there, marked void), read from its own role timeline and
 //! carried in every history box the rotation writes; the keyset commits to them by their digest,
@@ -117,28 +117,28 @@ impl Names {
         *blake3::hash(&osis_base::encode(&self.to_value())).as_bytes()
     }
 
-    /// Every name and the departs mark met under `held` (spec/crypto.md §4 Names).
+    /// Every name and the departs mark met under `held` (spec/keys.md §6 Names).
     pub fn met(&self, held: &dyn Held) -> bool {
         self.list.iter().all(|x| held.met(x)) && self.departs.is_none_or(|o| held.departed(&o))
     }
 }
 
-/// What a node holds for judging names (spec/crypto.md §4 Names), for one thing.
+/// What a node holds for judging names (spec/keys.md §6 Names), for one thing.
 pub trait Held {
     /// `n`'s commit is applied here with its `roles.0` part on the thing, every entry its grant
     /// writes reset known, and its write on `n.holder`'s grant judged as the rotator judged it:
     /// standing here (`GrantWrite::stands`) for an applied name, applying nothing for a void one.
     fn met(&self, n: &Name) -> bool;
-    /// `node` holds role `r` on the thing now, for keys (spec/crypto.md §4, Holds): a departure
+    /// `node` holds role `r` on the thing now, for keys (spec/keys.md §2, Holds): a departure
     /// a rotation commit itself makes is covered by it while its signer does.
     fn holds(&self, node: &Tid, r: Role) -> bool;
     /// A held valid keyset of epoch `e` of role `r` (a rotation commit's or a compaction
     /// snapshot's body) publishes `digest` as its names' and its author holds `r` now
-    /// (spec/crypto.md §4, Names: the entry is bound to that body; Covers).
+    /// (spec/keys.md §6, Names: the entry is bound to that body; Covers).
     fn publishes(&self, r: Role, e: &osis_crypto::Epoch, digest: &NamesDigest) -> bool;
     /// The commit `own` names (by `ts`, author and `blind`) is a role commit applied here with
     /// its `roles.0` delta on the thing, resolved, each of its grant writes on the thing standing
-    /// here (spec/crypto.md §4, Met).
+    /// here (spec/keys.md §6, Met).
     fn departed(&self, own: &Own) -> bool;
     /// Whether `own` is the departs mark of the held commit at `key` (`Own::is_of` its header).
     fn marks(&self, own: &Own, key: &Key) -> bool;

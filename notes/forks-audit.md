@@ -14,7 +14,7 @@ Code names below are the branch's, not main's.
 ## Fork-only rules outside the subsystem
 The design counts 1 by excluding facts other rules "produce without knowing why". Counting every rule that exists only because of forks, outside perm's filter and engine `sides/`:
 1. Wire: a per-thing write epoch in every commit header (spec/wire.md §4 field 7), with its writer rule (write::write_epochs, Core::derivation).
-2. Keys: carried lowerings widened to anything below M, judged on the lowered grant's own target (spec/crypto.md §4 Holders' keysets).
+2. Keys: carried lowerings widened to anything below M, judged on the lowered grant's own target (spec/keys.md §5 Holders' keysets).
 3. Keys: Stale counts a keyset written only by a let-go filtered commit as invalid (Core::invalid_keyset_writers reads Sides::gone).
 4. Keys: Stale reads every box the node's own commits put, of any validity, filtered or let go; `Indexes::boxed` carries a `valid` flag and `role_boxed` reads only valid ones.
 5. Storage: own_boxed rows (`ob/`), an event log not derived from held commits.

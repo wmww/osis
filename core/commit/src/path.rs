@@ -1,7 +1,7 @@
 //! Stated paths (spec/wire.md §4 `Path`, `Paths`, `Split`; spec/permissions.md §1.4 Paths): what a commit
 //! is judged along on each thing it writes: one path in the clear where every thing's own path is
 //! read off it, else the split form, one purge author in the clear and each thing's path sealed
-//! under that thing's path key (spec/crypto.md §5 Path entry).
+//! under that thing's path key (spec/crypto.md §4 Path entry).
 
 use crate::Error;
 use crate::cbor::item;
@@ -185,7 +185,7 @@ pub fn entry_len(k: usize) -> Option<usize> {
     ENTRY_CLASSES.iter().find(|c| **c >= k).map(|c| COMMITMENT_LEN + listed_len(*c) + osis_crypto::aead::TAG_LEN)
 }
 
-/// An entry's commitment to its path key (spec/crypto.md §5 Path entry): `kdf("path commit", key,
+/// An entry's commitment to its path key (spec/crypto.md §4 Path entry): `kdf("path commit", key,
 /// "")`, 32 bytes, so a writer choosing both keys needs a BLAKE3 collision to make one entry
 /// accept two (128-bit security).
 pub fn key_commitment(key: &[u8; 32]) -> [u8; COMMITMENT_LEN] {
@@ -214,7 +214,7 @@ pub struct Split {
     pub entries: Vec<Vec<u8>>,
 }
 
-/// A thing's path key (spec/crypto.md §5 Path entry): `kdf("path", roles, blind ‖ tid)`, `roles`
+/// A thing's path key (spec/crypto.md §4 Path entry): `kdf("path", roles, blind ‖ tid)`, `roles`
 /// the read roles secret of the thing's independent at the epoch its section is sealed under.
 pub fn path_key(roles: &Secret32, blind: &[u8; 16], t: &Tid) -> [u8; 32] {
     let mut input = Vec::with_capacity(16 + TID_LEN);
@@ -245,7 +245,7 @@ impl Split {
     /// committed key does not open it or the plaintext is no canonical `[tid*, marks?]` padded
     /// with zeros to its class.
     ///
-    /// Invariant (spec/crypto.md §5 Path entry): every key an entry accepts is the one it commits
+    /// Invariant (spec/crypto.md §4 Path entry): every key an entry accepts is the one it commits
     /// to (up to a BLAKE3 collision), and XChaCha20-Poly1305 under one key opens one ciphertext
     /// to one plaintext, so every reader reading a thing's path reads the same one, whichever
     /// route its key came by (an encryption of the thing's parts, a copy, a header-only copy, a

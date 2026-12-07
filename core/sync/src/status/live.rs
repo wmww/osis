@@ -200,7 +200,7 @@ impl Ground for Live<'_, '_> {
     }
     fn note_complete_pass(&mut self, s: &Unit, began: u64) -> Result<()> {
         self.cx.engine.note_complete_pass(s, began)?;
-        // what a complete pass's end decides (spec/permissions.md §3 Complete pass): the
+        // what a complete pass's end decides (spec/keys.md §14 Complete pass): the
         // engine re-seals, adds history and makes S's thing's owed rotations once every unit
         // of it had one
         if let Some(t) = self.cx.engine.unit_thing(s)? {

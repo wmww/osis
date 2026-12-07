@@ -1,5 +1,5 @@
 //! Chunk, tree-node and page blobs and the blob store plugs (spec/wire.md §6,
-//! spec/data-model.md §6, spec/crypto.md §6). The chunk-tree writer and reader are osis-commit's
+//! spec/data-model.md §6, spec/crypto.md §5). The chunk-tree writer and reader are osis-commit's
 //! `tree` module, re-exported here under the same names; `BlobWriter`/`BlobReader` are the
 //! blob-backed `TreeSink` and `LinkSource`, and implement osis-crdt's `PageSink`/`PageSource` for
 //! pages and link pages.
@@ -331,7 +331,7 @@ mod tests {
         Framing { dedup: Secret32::from_bytes([7; 32]), expiry: Some(Time(99)), class: crate::blob::Class::Durable }
     }
 
-    // spec/wire.md §6, spec/crypto.md §6: chunk and node blobs round trip through framing; the
+    // spec/wire.md §6, spec/crypto.md §5: chunk and node blobs round trip through framing; the
     // reader verifies blob IDs and content hashes; prefixes carry the expiry and fresh salts.
     #[test]
     fn blob_round_trip() {

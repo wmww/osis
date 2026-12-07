@@ -1,4 +1,4 @@
-//! Forgetting what this node lost read access to (spec/permissions.md §3 Lost access: a node that learns it
+//! Forgetting what this node lost read access to (spec/keys.md §15 Lost access: a node that learns it
 //! lost read access to a thing drops every local unit it can no longer read by another path;
 //! spec/crypto.md, Deleted stays deleted). Runs in the transaction that drops the lost
 //! secrets, so it is done whole or not at all.
@@ -19,7 +19,7 @@
 //! way for the things named, whose secrets stay: `secrets.0` stays with the role-class aspects,
 //! so the thing reads again once synced, and what arrives again counts as never received.
 //!
-//! A kept copy (spec/permissions.md §3, Retain) goes the same way but for its content, which stays
+//! A kept copy (spec/keys.md §16, Retain) goes the same way but for its content, which stays
 //! whole, state and bodies and timers: only `secrets.0` and the blob ciphertexts nothing still
 //! lists go.
 

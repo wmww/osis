@@ -1,4 +1,4 @@
-//! Content another wrote, encrypted again (spec/crypto.md §5 Passing on): a fresh encryption of
+//! Content another wrote, encrypted again (spec/keys.md §17 Passing on): a fresh encryption of
 //! another's commit, or a snapshot carrying its writes, puts it under an epoch this node chose.
 //! That is safe only where this node knows every departure the epoch it read the content under
 //! covered: so only while an epoch it opened a genuine section of that part under is
@@ -6,7 +6,7 @@
 //!
 //! Invariant: no part of a commit another wrote, read under an epoch a holder's removal was
 //! known at, is encrypted by this node under an epoch that holder reads. Its writer encrypted
-//! it under an epoch covering every departure it knew (spec/crypto.md §4 Encrypting under); an
+//! it under an epoch covering every departure it knew (spec/keys.md §11 Encrypting under); an
 //! epoch established here has its names met here, so this node knows those departures, and the
 //! epochs it encrypts under cover every departure it knows. Content opened only under an epoch
 //! not established here (its removal withheld, withdrawn, or planted) travels only as the
@@ -130,21 +130,21 @@ fn value(genuine: bool, delta: &[u8]) -> Vec<u8> {
 }
 
 impl Core {
-    /// The floor of read epoch `ep` of thing `t` as this node reads it (spec/crypto.md §4,
+    /// The floor of read epoch `ep` of thing `t` as this node reads it (spec/keys.md §8,
     /// Floors): 0 where unknown.
     pub(crate) fn read_floor(&self, t: &Tid, ep: &Epoch) -> u64 {
         self.epochs(t).map_or(0, |e| e.read.floor(ep))
     }
 
     /// The epoch this node seals `t`'s content under now (its newest current read epoch held,
-    /// spec/crypto.md §5) with its floor.
+    /// spec/crypto.md §4) with its floor.
     pub(crate) fn seal_epoch(&self, t: &Tid) -> Option<(Epoch, u64)> {
         let e = self.epochs(t)?;
         let ep = osis_keys::wrap_epoch(&e.read)?;
         Some((ep, e.read.floor(&ep)))
     }
 
-    /// Whether read epoch `ep` of thing `t` is established here (spec/crypto.md §4 Established and current).
+    /// Whether read epoch `ep` of thing `t` is established here (spec/keys.md §9 Established and current).
     fn read_established(&self, t: &Tid, ep: &Epoch) -> bool {
         self.epochs(t).is_some_and(|e| e.read.is_established(ep))
     }
@@ -393,7 +393,7 @@ pub(super) struct Wrapping {
 /// established here now, of floor at least the wrap's (a copy's section, opened under the epoch
 /// its entry's wrap opened under, `Engine::open_entry`): this node knows every departure from
 /// that thing the epoch covered, and the epoch it wraps under covers them, so the wrap passes
-/// the part on as its epoch's own content would (spec/crypto.md §5 Passing on).
+/// the part on as its epoch's own content would (spec/keys.md §17 Passing on).
 fn opened_under_wrap(tx: &mut Tx<'_>, c: &CommitId, ai: usize, w: &Wrapping) -> Result<bool> {
     let under = openings(tx, c, Some(ai))?;
     match above_floor(tx, &w.thing, under, Some(w.floor)) {
@@ -489,7 +489,7 @@ fn header_passes(tx: &mut Tx<'_>, c: &CommitId, p: &HeaderPass, w: &Wrapping) ->
     Ok(true)
 }
 
-/// The floor of part `ai` (on thing `t`) of held commit `c` (spec/crypto.md §4 Floors): the
+/// The floor of part `ai` (on thing `t`) of held commit `c` (spec/keys.md §8 Floors): the
 /// greatest floor of an epoch of `t` it was opened (or, this node's own, made) under, an opening
 /// under another thing's (a copy's) counting 0; this node's own with no record has 0
 /// (`note_own`), another's opened under no epoch none known.

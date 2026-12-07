@@ -62,7 +62,7 @@ Close(v, S, k) == IF k = 0 THEN S
 Secrets(v) == Close(v, {e \in held[v] \cap EIds : v \in eps[e].boxed} \cup rs[v], Cardinality(Ids))
 
 \* established: held, valid, and, where v holds its secret, its names met (the removals its
-\* rotator held are held; spec/crypto.md §4, Established)
+\* rotator held are held; spec/keys.md §9, Established)
 Est(v) == {e \in held[v] \cap EIds : Valid(v, e) /\ (e \in Secrets(v) => eps[e].names \subseteq held[v])}
 Cur(S) == {e \in S : ~\E f \in S : e \in eps[f].listed}
 Current(v) == Cur(Est(v))
@@ -156,7 +156,7 @@ Write(v) ==
   /\ UNCHANGED <<eps, held, nw, nh, rs>>
 
 \* honest v re-seals a current honest holder u lacking a current epoch v holds
-\* (spec/permissions.md §3 Re-seal); the box arrives with the epoch's commit.
+\* (spec/keys.md §14 Re-seal); the box arrives with the epoch's commit.
 \* Only under HMissA (elsewhere every honest rotation boxes every honest holder)
 Reseal(v, u) ==
   /\ HMissA

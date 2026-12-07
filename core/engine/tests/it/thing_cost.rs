@@ -147,7 +147,7 @@ fn what_a_thing_costs() {
     assert!(thing.minting_rows < 1_500 && thing.reader_rows < 1_500 && thing.download < 600, "{thing:?}");
     assert_eq!(thing.minting_ops.get("sign"), Some(&1), "the commit's signature alone");
     assert!(actor.minting_rows < 15_000 && actor.reader_rows < 15_200 && actor.download < 9_400, "{actor:?}");
-    // an actor publishes a KEM key per role (spec/crypto.md §3 Published KEM keys)
+    // an actor publishes a KEM key per role (spec/keys.md §1 Published KEM keys)
     assert_eq!(actor.minting_ops.get("kem: keygen"), Some(&4), "a KEM key per role");
     assert!(!actor.reader_ops.keys().any(|k| k.starts_with("kem")), "the account's node opens symmetric boxes");
 }

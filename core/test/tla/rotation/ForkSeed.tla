@@ -22,7 +22,7 @@
 \* Open: "est" (the rule: a write names its epoch; it counts only where that
 \*   epoch is not excluded), "held" (no header: a write counts wherever its
 \*   epoch's secret is held). Passing on always needs the epoch established
-\*   (spec/crypto.md §5 Passing on).
+\*   (spec/keys.md §17 Passing on).
 \* Grant: "pre" (X holds read on Y, boxed in epoch 1), "preout" (X a holder
 \*   from the start, left out of epoch 1 with no cause), "post" (a node with a
 \*   side grants X once). GRec: a grant leaving X out records its cause (the

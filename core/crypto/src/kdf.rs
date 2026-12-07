@@ -33,7 +33,7 @@ fn kdf_key(purpose: &str, secret: &[u8]) -> Zeroizing<[u8; 32]> {
 pub const PREFIX: &str = "osis v1 ";
 
 // kdf purposes (without `PREFIX`).
-/// Derived epochs' role secrets from the mint admin's (spec/crypto.md §4 Derived epochs); `thing_purpose` picks one.
+/// Derived epochs' role secrets from the mint admin's (spec/keys.md §3 Derived epochs); `thing_purpose` picks one.
 pub const THING_SYNC: &str = "thing sync";
 pub const THING_READ: &str = "thing read";
 pub const THING_WRITE: &str = "thing write";
@@ -53,19 +53,19 @@ pub const CREATION_NONCE: &str = "creation nonce";
 pub const BOX: &str = "box";
 /// History box key.
 pub const HISTORY: &str = "history";
-/// Epoch nonce from its roles secret (spec/crypto.md §4 Derivations).
+/// Epoch nonce from its roles secret (spec/crypto.md §3 Derivations).
 pub const EPOCH: &str = "epoch";
-/// A read epoch's roles secret from its secret (spec/crypto.md §4, Roles secrets).
+/// A read epoch's roles secret from its secret (spec/keys.md §7, Roles secrets).
 pub const ROLES: &str = "roles";
-/// Wrap key from a unit read secret (spec/crypto.md §5).
+/// Wrap key from a unit read secret (spec/crypto.md §4).
 pub const WRAP: &str = "wrap";
-/// Section key from a thing's read or roles secret or a copy's blob key (spec/crypto.md §5).
+/// Section key from a thing's read or roles secret or a copy's blob key (spec/crypto.md §4).
 pub const SECTION: &str = "section";
-/// Keyed content hashes (spec/crypto.md §6).
+/// Keyed content hashes (spec/crypto.md §5).
 pub const DELTA: &str = "delta";
 pub const LINK: &str = "link";
 pub const LINK_TREE: &str = "link tree";
-/// A piece's prefix salt, from the key keying its content hashes and its blob key (spec/crypto.md §6).
+/// A piece's prefix salt, from the key keying its content hashes and its blob key (spec/crypto.md §5).
 pub const PIECE_SALT: &str = "piece salt";
 /// Unit role keys (spec/sync-store.md §2).
 pub const SYNC_KEY: &str = "sync key";
@@ -87,16 +87,16 @@ pub const BEACON_REPLY: &str = "beacon reply";
 /// The proof credential of a sync key, from its seed (`sync_proof`).
 pub const SYNC_PROOF: &str = "sync proof";
 pub const READ_PROOF: &str = "read proof";
-/// A thing's path key in a split commit, from its read roles secret (spec/crypto.md §5 Path entry).
+/// A thing's path key in a split commit, from its read roles secret (spec/crypto.md §4 Path entry).
 pub const PATH: &str = "path";
-/// A split entry's commitment to its path key (spec/crypto.md §5 Path entry).
+/// A split entry's commitment to its path key (spec/crypto.md §4 Path entry).
 pub const PATH_COMMIT: &str = "path commit";
 /// A claim page's blob key, from its commit blob's key and its own salt (spec/wire.md §5 Claim pages).
 pub const CLAIM_PAGE: &str = "claim page";
 
-/// The additive tweak of a derived epoch's signing key (spec/crypto.md §4 Derived epochs).
+/// The additive tweak of a derived epoch's signing key (spec/keys.md §3 Derived epochs).
 pub const KEY_TWEAK: &str = "key tweak";
-/// The nonce prefix of a derived epoch's signing key (spec/crypto.md §4 Derived epochs).
+/// The nonce prefix of a derived epoch's signing key (spec/keys.md §3 Derived epochs).
 pub const KEY_NONCE: &str = "key nonce";
 
 /// Every kdf purpose, for distinctness checks and vectors.

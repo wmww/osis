@@ -506,7 +506,7 @@ macro_rules! byte_id {
 }
 
 byte_id!(
-    /// BLAKE3 of a whole blob (spec/crypto.md §5).
+    /// BLAKE3 of a whole blob (spec/crypto.md §4).
     BlobId, 32
 );
 byte_id!(
@@ -514,7 +514,7 @@ byte_id!(
     CommitId, 32
 );
 
-/// Link to a chunk, tree node or page (spec/data-model.md §5-§6, spec/crypto.md §6): what reads
+/// Link to a chunk, tree node or page (spec/data-model.md §5-§6, spec/crypto.md §5): what reads
 /// the blob (content hash, blob ID, suite and key) and its prefix salt, the writer's claim.
 /// `Debug` hides the blob key.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]

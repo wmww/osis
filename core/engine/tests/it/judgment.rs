@@ -160,7 +160,7 @@ fn judged(bytes: &[u8], setup: usize, reads: &[Secret32], now: Time, order: &[To
 fn replay(bytes: &[u8], setup: usize, reads: &[Secret32], now: Time, order: &[Tok]) -> Vec<(String, String)> {
     let ents = entries(bytes);
     let mut ids = BTreeSet::new();
-    // a filler wrap opens under no read secret (spec/crypto.md §5)
+    // a filler wrap opens under no read secret (spec/crypto.md §4)
     // an entry delivers its unit's section: the one sealed under the read secret its wrap
     // opened with (a node holding one unit's secret reads that unit's parts)
     // (each entry opened once)
@@ -372,7 +372,7 @@ const FILES: [&str; 6] = ["models", "rules", "grants", "bounds", "units", "blobs
 fn file(name: &str) -> (String, String) {
     let (spec, scenarios, second) = match name {
         "models" => ("spec/validity.md §1", models(), false),
-        "rules" => ("spec/permissions.md §3 Boxes, spec/validity.md §1, spec/history.md §3, spec/crdt.md §4", rules(), false),
+        "rules" => ("spec/keys.md §4 Boxes, spec/validity.md §1, spec/history.md §3, spec/crdt.md §4", rules(), false),
         "grants" => ("spec/permissions.md §2, spec/validity.md §1, spec/links.md §4 Finalized", grants().into_iter().chain(may_grants()).collect(), false),
         "bounds" => ("spec/validity.md §1, spec/history.md §4, spec/crdt.md §4", remerges().into_iter().chain(bounds()).collect(), false),
         "units" => ("spec/commits.md §4, spec/sync-judgement.md §1", unit_tids(), true),
@@ -454,14 +454,14 @@ fn rules() -> Vec<Scenario> {
     vec![
         Scenario {
             name: "keys.0: a writer writes the write keyset field",
-            spec: "spec/permissions.md §3 Boxes",
+            spec: "spec/keys.md §4 Boxes",
             source: "hand-built: 1 (write on G) writes only field 1 of G's keys.0: needs write, valid",
             steps: vec![HostileKeys { by: 1, t: 0, field: 1 }],
             orders: None,
         },
         Scenario {
             name: "keys.0: a writer writes the admin keyset field",
-            spec: "spec/permissions.md §3 Boxes",
+            spec: "spec/keys.md §4 Boxes",
             source: "hand-built: 1 (write on G) writes only field 2 of G's keys.0: needs admin, invalid",
             steps: vec![HostileKeys { by: 1, t: 0, field: 2 }],
             orders: None,
@@ -887,7 +887,7 @@ fn judgment_vectors_models() {
     vectors("models");
 }
 
-// spec/permissions.md §3 Boxes, spec/validity.md §1, §2, spec/history.md §3, spec/crdt.md §4.6: the judgment
+// spec/keys.md §4 Boxes, spec/validity.md §1, §2, spec/history.md §3, spec/crdt.md §4.6: the judgment
 // vectors of rules.vec, one scenario per rule family (`vectors`).
 #[test]
 fn judgment_vectors_rules() {

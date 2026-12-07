@@ -32,7 +32,7 @@
 \* each epoch it lists or carries in its history box (every node holds every
 \* secret of T), from the state every node shares, a foreign one's included.
 \* Anchors and re-seals read the state. StaleKept: Stale reads every box
-\* written at an epoch, removed or not (TRUE, the rule: spec/crypto.md \S 4
+\* written at an epoch, removed or not (TRUE, the rule: spec/keys.md \S 5
 \* Stale); FALSE (control): the state's boxes alone, so a rotation foreign at
 \* a node strips the box that kept an epoch still current there stale.
 EXTENDS Naturals, FiniteSets

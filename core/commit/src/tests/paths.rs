@@ -1,5 +1,5 @@
 //! Stated paths in the header and sections (spec/wire.md §4 fields 1, 2, 17; `Path`, `Paths`,
-//! `Split`, `PathKey`, `Contents`; spec/crypto.md §5 Path entry).
+//! `Split`, `PathKey`, `Contents`; spec/crypto.md §4 Path entry).
 
 use crate::tests::build::{content, key, rng};
 use crate::tests::verify::TestSecrets;
@@ -174,7 +174,7 @@ fn signer_and_path_are_signed() {
     }
 }
 
-// spec/wire.md §4 `Split`, `PathKey`, `Contents`; spec/crypto.md §5 Path entry: each thing's entry
+// spec/wire.md §4 `Split`, `PathKey`, `Contents`; spec/crypto.md §4 Path entry: each thing's entry
 // opens under `kdf("path", roles secret, blind ‖ tid)` to its own path, its purge author in the
 // clear; every section carries the path keys of the things whose parts it holds, so a reader of
 // any one section (a re-encryption, a copy) opens that thing's path and no other; the stored form
@@ -335,7 +335,7 @@ fn a_forged_entry_harms_only_its_own_thing() {
     assert!(CommitBlob::decode(&wrong.encode()).is_err());
 }
 
-// spec/wire.md §4 `Split`, `PathKey`; spec/crypto.md §5 Path entry (an entry commits to its path
+// spec/wire.md §4 `Split`, `PathKey`; spec/crypto.md §4 Path entry (an entry commits to its path
 // key; a reader accepts no other): the destroyed thing's entry commits to its true key `k1`, its
 // ciphertext sealed under `k2` (what a ciphertext opening under two keys gives a writer:
 // XChaCha20-Poly1305 commits to no key; the engine's `validity::entry_under_two_keys` builds one). Whatever

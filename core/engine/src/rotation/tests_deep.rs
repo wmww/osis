@@ -1,4 +1,4 @@
-//! A departure below a holder, judged by a writer above it (spec/crypto.md §4, Encrypting
+//! A departure below a holder, judged by a writer above it (spec/keys.md §11, Encrypting
 //! under: the box clause, stale boxes at any epoch it follows; spec/permissions.md, No taking back,
 //! model Depth0 `NoLeakKnowing`). G holds a chain of holders (X1 in G, X2 in X1, maybe X3
 //! in X2), each with its own admin and readers; V reads X1 or X2 only and is removed from it.
@@ -162,7 +162,7 @@ fn replay(s: u64) -> String {
     format!("OSIS_DEEP_START={s} OSIS_DEEP_SEEDS=1 cargo test -p osis-engine --lib -- --ignored --exact rotation::tests_deep::deep_departure_holds_large")
 }
 
-// spec/crypto.md §4 (encrypting under; holders: stale), spec/permissions.md, No taking back: module doc. The quick size (a property): seeds
+// spec/keys.md §11 (encrypting under), §5 (stale), spec/permissions.md, No taking back: module doc. The quick size (a property): seeds
 // 0..4.
 #[test]
 #[ignore = "property"]
@@ -179,7 +179,7 @@ fn deep_departure_holds_large() {
     s.run("rotation::tests_deep::deep_departure_holds_large", replay, deep_history);
 }
 
-// spec/crypto.md §4 (Encrypting under: a stale box at any epoch the walk follows): churn below
+// spec/keys.md §11 (Encrypting under: a stale box at any epoch the walk follows): churn below
 // costs G at most one rotation per rotation below, not one per write. G (peer 0, admin; peer 1, a
 // writer) holds A (peer 2's) holding M (peer 3's), M's readers 4 and 5 removed and granted again
 // in turn; partial syncs between. Every write rotates what is due first; A's admin acts every

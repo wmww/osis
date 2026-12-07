@@ -1,6 +1,6 @@
 ------------------------------ MODULE Reseal ------------------------------
 (* Under which epoch a node may encrypt again content another wrote        *)
-(* (spec/crypto.md §5 Passing on).                                         *)
+(* (spec/keys.md §17 Passing on).                                         *)
 (* a2 removes reader M (W). R, holding W, rotates read (Rot: e_R, naming W, *)
 (* boxing V and not M) and writes w under e_R. V holds e_R's secret by its  *)
 (* box; its own current epoch before e_R is e_V, which M holds. A store may  *)

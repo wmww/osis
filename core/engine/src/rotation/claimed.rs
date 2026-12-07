@@ -1,4 +1,4 @@
-//! What the node's own claim gives (spec/permissions.md §3 No secret taken back): a grantee or a
+//! What the node's own claim gives (spec/keys.md §15 No secret taken back): a grantee or a
 //! link's redeemer finds the claim of a commit on a thing before it holds its grant there (a
 //! rotation superseded the epoch the grant was logged under), and takes the secrets of that
 //! commit's boxes to its holders while it holds no grant on the thing of an own thing or a thing

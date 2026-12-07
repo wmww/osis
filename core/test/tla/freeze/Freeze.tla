@@ -1,5 +1,5 @@
 ---- MODULE Freeze ----
-\* The grant that makes a role of D boxed (spec/crypto.md §4 Derived epochs,
+\* The grant that makes a role of D boxed (spec/keys.md §3 Derived epochs,
 \* Freezing) against a random D, one sync role (read moves with it). Tess's
 \* rule: whatever one may do on D, and what it gives, is the same whether D's
 \* role was derived or random.

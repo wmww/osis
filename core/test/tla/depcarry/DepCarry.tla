@@ -147,7 +147,7 @@ NHeld(n) ==
 Follows(n, P) == IF P = "M" THEN MSec(n) # {} ELSE DL(n) # {} \/ NHeld(n) # {} \/ (n = "h" /\ Granted)
 
 \* epochs of M whose keysets n holds: M's rotations, and those a random rotation
-\* of D carries (the keyset its box to M names, spec/crypto.md §4 Carried)
+\* of D carries (the keyset its box to M names, spec/keys.md §12 Carried)
 Carriers(n) == {i \in DCom(n) : cs[i].lin = "rand"}
 MKnC(n) == MKn(n) \cup {cs[i].mk : i \in Carriers(n)}
 \* departures known at n (tokens = parties)

@@ -642,7 +642,7 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
     let flipped = rejudged(tx, held_changed)?;
     let changed = j.changed;
     let rosters: BTreeSet<Tid> = if h.kind.is_role() { h.aspects.iter().filter(|a| validity::grant_ak(a.ak.as_str())).map(|a| a.tid).collect() } else { BTreeSet::new() };
-    // a roster change may end this node's read access (spec/permissions.md §3 Lost access): the drop is a
+    // a roster change may end this node's read access (spec/keys.md §15 Lost access): the drop is a
     // value of the state (`Engine::lost_due`); an own self-removal, made here or at a sibling,
     // drops what it lost once sync is done waiting
     crate::sync::held::wait_if_own(tx, &id, &rosters)?;
@@ -861,7 +861,7 @@ pub(crate) fn join_late(tx: &mut Tx<'_>, id: &CommitId, merged: &CommitBlob, par
     observe_all(tx, &j)?;
     super::keys::after_join(tx, &h, with_keys.all(), meta.valid(), pend)?;
     let flipped = rejudged(tx, held_changed)?;
-    // late role parts pass_due: a pass after them is one after the commit (spec/permissions.md §3 Re-seal)
+    // late role parts pass_due: a pass after them is one after the commit (spec/keys.md §14 Re-seal)
     if meta.origin == Origin::Remote && h.kind.is_role() {
         crate::sync::held::note_arrival(tx, &h)?;
     }

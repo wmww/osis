@@ -381,7 +381,7 @@ fn local_rights_check() {
 // spec/permissions.md §1.3 (record grant; names as mint admin), spec/validity.md §1; notes/api.md Writes: one commit
 // creates A, B minted with admin A and C with admin B; another node granted read on A and holding
 // all three reads them. A thing minted with admin one the writer may not write is still refused.
-#[ignore = "untraced since actors: the commit mints y with admin x, which is no actor, refused as NotActor (api.rs:395; spec/crypto.md §3 Actors)"]
+#[ignore = "untraced since actors: the commit mints y with admin x, which is no actor, refused as NotActor (api.rs:395; spec/keys.md §1 Actors)"]
 #[test]
 fn tree_in_one_commit() {
     let a = db(1);
@@ -957,7 +957,7 @@ fn what_public_signatures_show_can_be_named_api_design() {
     let _: Result<osis::Tid, osis::TidParseError> = osis::Tid::parse("nope");
 }
 
-// notes/api.md (`Reads`; spec/crypto.md §4 Floors): a grant without history reads back as such; a
+// notes/api.md (`Reads`; spec/keys.md §8 Floors): a grant without history reads back as such; a
 // later grant keeps it unless it says `Reads::All` (never by default), and asking `FromNow` of a
 // holder that reads what came before is `Invalid`.
 #[test]

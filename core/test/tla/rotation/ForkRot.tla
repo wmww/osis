@@ -1,5 +1,5 @@
 ---- MODULE ForkRot ----
-\* Rotations under a permanent fork (spec/crypto.md \S 4 Epochs and keysets; notes/disputes.md).
+\* Rotations under a permanent fork (spec/keys.md \S 1 Epochs and keysets; notes/disputes.md).
 \* Thing A, holder M of A,
 \* read role. Two sides p, q: at the start each side's admin removed the
 \* other's, each node trusts its own removal for good (forks are permanent),
@@ -14,7 +14,7 @@
 \* rotation due before the next write is made; any delivery order, an epoch of A
 \* arriving with the keysets it names (Carried); unprompted rotations of M up
 \* to MaxM per side.
-\* Rule: "now" (spec/crypto.md \S 4 Holders' keysets as written: a box naming a keyset held
+\* Rule: "now" (spec/keys.md \S 5 Holders' keysets as written: a box naming a keyset held
 \* invalid is stale, its epoch blocked, a rotation due for it; every valid
 \* rotation supersedes what it lists); "exclude" (an epoch whose rotation
 \* commit boxes a holder at a keyset held invalid is not established

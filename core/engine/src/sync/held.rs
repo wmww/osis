@@ -1,12 +1,12 @@
 //! What waits for sync's word (spec/sync-status.md §1-§3): self-removals whose lost secrets drop
-//! once sync is done waiting for the removal (spec/permissions.md §3 Lost access), and complete passes:
+//! once sync is done waiting for the removal (spec/keys.md §15 Lost access), and complete passes:
 //! the units some rule waits on a pass of (`passes_wanted`), and the last pass noted per sync
 //! ID, which the re-seal and history-add triggers and history completeness read.
 //!
 //! Passes and role arrivals are ordered by one count, the pass place (`Core::place`): a role
 //! commit applied from elsewhere takes the next place, and so does each pass begun
 //! (`Engine::begin_pass`). A pass counts for what arrived at place `n` only when it began at a
-//! place above `n` (spec/permissions.md §3 Complete pass: a Pull sent before a commit arrived
+//! place above `n` (spec/keys.md §14 Complete pass: a Pull sent before a commit arrived
 //! ends no pass after it), whatever the clock reads.
 //!
 //! A rule that waits for a pass after its cause (the lost-access drop, a link's finalization) waits for one begun after the place this node first judged the cause at
@@ -34,7 +34,7 @@ const ARRIVALS: &[u8] = b"ra/";
 /// `jc/` + cause: the place this node first judged it at (u64 BE).
 const CAUSES: &[u8] = b"jc/";
 
-/// A cause a rule waits a complete pass after (spec/permissions.md §3 Lost access, spec/links.md §4 Finalized).
+/// A cause a rule waits a complete pass after (spec/keys.md §15 Lost access, spec/links.md §4 Finalized).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Cause {
     /// Read access to the thing lost by every path (`lost_due`).
@@ -85,7 +85,7 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
 /// A role commit with header `h`, applied from elsewhere in this transaction (or late parts of it), arrived:
 /// each thing whose `roles.0`, `secrets.0` or `keys.0` it writes, each thing whose re-seal
 /// trigger names a holder whose `keys.0` it writes (its keysets are what Seal boxes that holder
-/// at: a holder left out is re-sealed once one exists, spec/crypto.md §4 Seal; a holder's
+/// at: a holder left out is re-sealed once one exists, spec/keys.md §12 Seal; a holder's
 /// routine re-key makes no pass of the things it is named on due), its record held, gets the
 /// next pass place (a part on a thing whose record is not held is on nothing here).
 pub(crate) fn note_arrival(tx: &mut Tx<'_>, h: &osis_commit::Header) -> Result<()> {
@@ -147,7 +147,7 @@ pub(crate) fn forget_thing(tx: &mut Tx<'_>, a: &Tid) -> Result<()> {
 /// Role commit `c`, applied in this transaction with grant writes on `rosters`, waits for sync
 /// (held elsewhere, or no peer to take it) when it is an own self-removal
 /// (`rotation::own_self_removal`): at every node of the account alike, the one that made it and
-/// the siblings that apply it (spec/permissions.md §3 Lost access: whichever node of the account
+/// the siblings that apply it (spec/keys.md §15 Lost access: whichever node of the account
 /// made it). The secrets it lost stay meanwhile: the node must still seal it under the units
 /// it leaves.
 pub(crate) fn wait_if_own(tx: &mut Tx<'_>, c: &CommitId, rosters: &BTreeSet<Tid>) -> Result<()> {
@@ -188,7 +188,7 @@ impl Engine {
 
     /// Sync is done waiting for `c` (held elsewhere, or no peer to wait for where it goes): each
     /// thing lost with no own self-removal behind it still waiting drops (`lost_leaving`, per
-    /// thing: one that cannot be placed holds back nothing else; spec/permissions.md §3 Lost
+    /// thing: one that cannot be placed holds back nothing else; spec/keys.md §15 Lost
     /// access). The drop goes first: a crash before `c` leaves the wait finds it waiting, and
     /// sync tells it done again.
     pub fn removal_done(&mut self, c: &CommitId) -> Result<()> {
@@ -285,9 +285,9 @@ impl Engine {
     /// ID from its first ask (`Core::pass_wanted`, a `memo::Cutoff` refreshed by `follow`;
     /// `forget_read` lets it go), derived at an open as before it, so a restart wants what it
     /// wanted:
-    /// - spec/permissions.md §3 Complete pass: the newest role commit applied here from elsewhere
+    /// - spec/keys.md §14 Complete pass: the newest role commit applied here from elsewhere
     ///   on S's thing;
-    /// - spec/permissions.md §3 Lost access: the loss of S's thing, from when it was judged
+    /// - spec/keys.md §15 Lost access: the loss of S's thing, from when it was judged
     ///   (`Cause::Lost`);
     /// - spec/history.md §3 Waiting for the setting: every read unit carrying a thing whose setting this
     ///   node waits for, from where the wait began (`sync::setting`);
@@ -304,7 +304,7 @@ impl Engine {
         // after the newest role commit on S's thing from elsewhere: what the
         // re-seal trigger waits on (`complete_pass`); after the loss of its thing was judged:
         // what the lost-access drop waits on (`lost_passed`); a stranded report's re-seal ask
-        // (spec/permissions.md §3 Re-seal, §4): met at a pass's end; an open setting wait on a thing S
+        // (spec/keys.md §14 Re-seal, spec/permissions.md §4): met at a pass's end; an open setting wait on a thing S
         // carries (spec/history.md §3); a link of S's thing owed its finalization
         // (`link_finalize_due`)
         let mut since = self.setting_wants()?.get(s).copied().unwrap_or(0);
@@ -329,7 +329,7 @@ impl Engine {
     }
 
     /// The place the newest role commit on `thing` (`roles.0`, `secrets.0`, `keys.0`) applied
-    /// here from elsewhere arrived at (spec/permissions.md §3 Re-seal: a Pull sent before it ends no pass
+    /// here from elsewhere arrived at (spec/keys.md §14 Re-seal: a Pull sent before it ends no pass
     /// after it).
     pub(crate) fn role_arrival(&self, thing: &Tid) -> Option<u64> {
         self.core.ix.role_arrivals.get(thing).copied()
@@ -398,7 +398,7 @@ impl Engine {
     }
 
     /// Whether each unit of `thing` read here had a complete pass begun after the newest role
-    /// commit on it applied from elsewhere (spec/permissions.md §3 Complete pass: the re-seal
+    /// commit on it applied from elsewhere (spec/keys.md §14 Complete pass: the re-seal
     /// trigger waits for one). False for a thing with no unit read here.
     pub(crate) fn complete_pass(&mut self, thing: &Tid) -> Result<bool> {
         let ThingSync::Read(ids) = self.thing_sync(thing)? else { return Ok(false) };

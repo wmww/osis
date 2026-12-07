@@ -18,7 +18,7 @@ fn peer(seed: u64) -> Peer {
     Peer::new(seed, Time(1_700_000_000_000)).unwrap()
 }
 
-// spec/sync-set.md §1, spec/permissions.md §3 Epochs and keysets: a new node holds its node thing, minted with its
+// spec/sync-set.md §1, spec/keys.md §1 Epochs and keysets: a new node holds its node thing, minted with its
 // key and independent from its minting: `created.0` holding the key, `keys.0` with a keyset per
 // role and a unit; its node root, minted with admin N, holds a strong to N.
 #[test]

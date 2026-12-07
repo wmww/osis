@@ -177,7 +177,7 @@ impl Live<'_, '_> {
 
     /// `c`'s body under `s` as a fresh encryption (logging again, a body with no held
     /// encryption): `Engine::seal_body` given every blob of `c` the store holds bytes of, each
-    /// with an entry's wrap, tombstoned under `s` or not (spec/crypto.md §5 Passing on: what
+    /// with an entry's wrap, tombstoned under `s` or not (spec/keys.md §17 Passing on: what
     /// this node may not encrypt under an epoch of its choosing goes as the section it came in).
     /// The only place read makes a fresh encryption of a body.
     fn fresh(&mut self, s: &Unit, c: &BodyId) -> Result<Option<(osis_engine::per_unit::Sealed, crate::types::Wrap)>> {
@@ -633,7 +633,7 @@ impl Ground for Live<'_, '_> {
         Ok(self.cx.engine.certificate_records(s)?)
     }
     fn cert_blobs_missing(&mut self, s: &Unit) -> Result<CertBlobsMissing> {
-        // per certificate epoch, the records S carries there (spec/crypto.md §5 Who wraps under what): a
+        // per certificate epoch, the records S carries there (spec/crypto.md §4 Who wraps under what): a
         // record blob counts for the certificate epoch its wrap is under, and for nothing where S's records
         // have no such certificate epoch
         let ranks = self.cx.engine.record_epochs(s)?;

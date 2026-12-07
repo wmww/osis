@@ -515,7 +515,7 @@ fn lowered_to_sync_a_thing_is_kept_unread() {
         lp.deliver(1, &pk).unwrap();
     }
     assert_eq!(lp.peers[1].engine.roster(&x).get(&ps[1]).map(|e| e.role), Some(osis_base::Role::Sync), "lowered, as account 1 reads its roster");
-    // as sync's Life drops what a lowering lost (spec/permissions.md §3 Lost access)
+    // as sync's Life drops what a lowering lost (spec/keys.md §15 Lost access)
     lp.peers[1].engine.drop_lost_secrets().unwrap();
     let seen: BTreeSet<osis_base::CommitId> = lp.peers[0].engine.commit_ids().into_iter().collect();
     put(&mut lp.peers[0].engine, "after");
@@ -1077,7 +1077,7 @@ fn a_release_judges_every_commit_on_the_held_set_before_it() {
 }
 
 // spec/history.md §12 What a held thing needs (held for itself: under an own self-removal still to
-// be sealed), spec/permissions.md §3 Lost access: a thing released while the node's own leave from
+// be sealed), spec/keys.md §15 Lost access: a thing released while the node's own leave from
 // it waits to be held elsewhere keeps that leave, so it still reaches the others. Peer 1 reads and
 // holds peer 0's X, leaves it and stops holding it; X is released before the leave is held
 // elsewhere. At the pass's end peer 1 still holds the leave, and peer 0 applies it once it arrives.

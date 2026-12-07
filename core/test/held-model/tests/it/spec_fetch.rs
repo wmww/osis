@@ -41,7 +41,7 @@ fn reads(lib: &Library, reading_only: bool) -> Option<Value> {
     evaluate(&f.held).reads.get(&(T, REG)).cloned().flatten()
 }
 
-// spec/crypto.md (Reading-only secrets), notes/expiry-creation-design.md §3: a granted node has
+// spec/keys.md §9 (Reading-only secrets), notes/expiry-creation-design.md §3: a granted node has
 // neither T's record nor its unit's key; the grant's box, read from the commit it could not
 // judge, opens the unit holding T's record, and the grant then applies
 #[test]

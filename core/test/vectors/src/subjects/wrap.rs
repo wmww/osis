@@ -1,4 +1,4 @@
-//! `wrap/`: wraps and blob encryption over an opaque clear prefix (spec/crypto.md §5,
+//! `wrap/`: wraps and blob encryption over an opaque clear prefix (spec/crypto.md §4,
 //! spec/wire.md §5). Generated. Prefix layouts and full blobs are osis-blob's (`blob/`).
 
 use super::{FixedRng, case, generated_header, s32};
@@ -7,7 +7,7 @@ use crate::hex;
 use osis_base::BlobId;
 use osis_crypto::*;
 
-const SPEC: &str = "spec/crypto.md §5";
+const SPEC: &str = "spec/crypto.md §4";
 
 pub fn wrap() -> VecFile {
     let mut cases = Vec::new();

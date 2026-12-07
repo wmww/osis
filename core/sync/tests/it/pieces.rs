@@ -195,8 +195,8 @@ fn one_write_entries(gives: Gives) -> Vec<[usize; 4]> {
     out
 }
 
-// spec/sync-judgement.md §3 (Own store: a held blob of the commit goes on verbatim), spec/crypto.md
-// §5 (Passing on: a fresh encryption only where required): a reader keeps the writer's blob of a
+// spec/sync-judgement.md §3 (Own store: a held blob of the commit goes on verbatim), spec/keys.md
+// §17 (Passing on: a fresh encryption only where required): a reader keeps the writer's blob of a
 // write as its own store's entry and makes none of its own, so a node keeping S unread stores one
 // blob of the write, not one per reader; a reader that writes too likewise.
 #[test]

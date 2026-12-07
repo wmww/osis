@@ -43,7 +43,7 @@ pub struct Certs {
     /// What a node keeping the read thing unread reads of these (its walk): the evidence of its
     /// role entries and its holders' public key records, copies by commit with their parts (a
     /// header-only copy: none) and records. Carried by the thing unit alone, wrapped under a sync
-    /// epoch's roles secret; the rest under a read epoch's (spec/crypto.md §5 Who wraps under
+    /// epoch's roles secret; the rest under a read epoch's (spec/crypto.md §4 Who wraps under
     /// what).
     pub walk: Walk,
 }
@@ -440,7 +440,7 @@ impl Engine {
         self.add_closure(ev, &seeds, out);
     }
 
-    /// The lowerings the keysets of `t` that commit `c` introduces carry (spec/crypto.md §4,
+    /// The lowerings the keysets of `t` that commit `c` introduces carry (spec/keys.md §5,
     /// Carried lowerings) and the left-out causes they record (Carried): each carried commit's
     /// `roles.0` parts (`c`'s own among them where a keyset says `c` lowers) with their
     /// evidence, a cause's `keys.0` parts beside them (a rotation commit making a box stale),
@@ -613,7 +613,7 @@ mod tests {
         lp.peers[0].engine.grant(&a, &p1, &grant(Role::Admin)).unwrap();
         lp.sync(0, 1).unwrap();
         // read and sync only: a rotation of write or admin would place the keys T's minting lists
-        // (spec/crypto.md §7), carrying it as T's evidence whoever holds A
+        // (spec/crypto.md §6), carrying it as T's evidence whoever holds A
         let rot = lp.peers[1].engine.rotate_leaving_out(&a, &[Role::Sync, Role::Read], &[]).unwrap().unwrap();
         let k = lp.peers[1].engine.epochs(&a).unwrap().read.newest_held().unwrap().0;
         lp.sync(1, 0).unwrap();

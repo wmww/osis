@@ -105,7 +105,7 @@ fn siblings_granted() -> (LocalPeer, Tid, Tid) {
     (lp, a, t)
 }
 
-// spec/permissions.md §3 (Lost access: whichever node of the account minted it), spec/sync-status.md
+// spec/keys.md §15 (Lost access: whichever node of the account minted it), spec/sync-status.md
 // §2: node 0 removes its account from a thing; node 1, its sibling, applies the removal and waits
 // for sync as the writer does (through a restart and the lost-access trigger), then drops; the
 // other account's node waits on nothing.
@@ -126,7 +126,7 @@ fn a_siblings_self_removal_waits_and_drops_alike() {
     assert!(e.epochs(&t).is_none_or(|x| x.read.held().next().is_none()), "dropped");
 }
 
-// spec/permissions.md §3 (Lost access): each lost thing drops once the own self-removals behind
+// spec/keys.md §15 (Lost access): each lost thing drops once the own self-removals behind
 // it are done; one still waiting holds back nothing else.
 #[test]
 fn a_self_removal_done_drops_its_own_loss_alone() {
@@ -147,7 +147,7 @@ fn a_self_removal_done_drops_its_own_loss_alone() {
     assert!(e.epochs(&t2).is_none_or(|x| x.read.held().next().is_none()), "t2 dropped");
 }
 
-// spec/permissions.md §3 (Lost access): a self-removal sync is done with leaves no wait behind:
+// spec/keys.md §15 (Lost access): a self-removal sync is done with leaves no wait behind:
 // peer 1 leaves a thing it still reads through a holder, then is removed from the holder; the
 // lost-access trigger drops the thing.
 #[test]
@@ -187,8 +187,7 @@ fn all_done(lp: &mut LocalPeer, i: usize) {
     assert!(e.waiting_removals().is_empty(), "node {i}");
 }
 
-// spec/permissions.md §3 (Lost access: a self-removal by itself, its account or a link key it
-// holds): another account's removal of this account is no wait of its; an own removal that
+// spec/keys.md §15 (own self-removal: a self-removal by itself, its account or a link key it holds): another account's removal of this account is no wait of its; an own removal that
 // leaves a path drops nothing when done; a done told for a commit not waited on drops nothing.
 #[test]
 fn only_an_own_self_removal_waits_and_done_drops_only_the_lost() {
@@ -217,7 +216,7 @@ fn only_an_own_self_removal_waits_and_done_drops_only_the_lost() {
     }
 }
 
-// spec/permissions.md §3 (Lost access): both siblings remove their account from a thing while
+// spec/keys.md §15 (Lost access): both siblings remove their account from a thing while
 // apart; once each holds both removals and sync is done with what it waits on, each drops.
 #[test]
 fn siblings_removing_at_once_both_drop() {
@@ -235,7 +234,7 @@ fn siblings_removing_at_once_both_drop() {
     }
 }
 
-// spec/permissions.md §3 (Lost access): a re-grant applied while a sibling's removal waits
+// spec/keys.md §15 (Lost access): a re-grant applied while a sibling's removal waits
 // keeps the secrets when the removal is done.
 #[test]
 fn a_regrant_during_the_wait_keeps_the_secrets() {
@@ -253,7 +252,7 @@ fn a_regrant_during_the_wait_keeps_the_secrets() {
     }
 }
 
-// spec/permissions.md §3 (Lost access): a crash after the drop and before the removal leaves
+// spec/keys.md §15 (Lost access): a crash after the drop and before the removal leaves
 // the wait (`removal_done`'s order) finds it waiting after a restart; done again clears it.
 #[test]
 fn a_crash_between_drop_and_clear_is_done_again() {
@@ -387,7 +386,7 @@ fn history_completes_with_a_pass() {
     assert!(e.history_complete(&d).unwrap() && !e.passes_wanted().unwrap().contains_key(&ds));
 }
 
-// spec/crypto.md §4 (names): a rotation names the grant writes its rotator held that pin a holder
+// spec/keys.md §6 (names): a rotation names the grant writes its rotator held that pin a holder
 // below a role, and what it names travels with it: a removal's rotation logs with it the earlier
 // removal it names.
 #[test]
@@ -632,7 +631,7 @@ fn a_loose_record_awaited_after_another_arrives_is_learned() {
     }
 }
 
-// spec/crypto.md §3 (Actors), §4 (Derived epochs), spec/sync-store.md §3 (Head): a thing whose
+// spec/keys.md §1 (Actors), §3 (Derived epochs), spec/sync-store.md §3 (Head): a thing whose
 // epochs are derived, made an actor or granted write outside its mint admin, rotates random:
 // the first commit with a `secrets.0` part on it writes its keysets, which its head is judged by.
 #[test]

@@ -1,5 +1,5 @@
 -------------------------------- MODULE Tail --------------------------------
-(* The pin (spec/crypto.md §4 Covers; notes/keys-establishment.md, Coverage), checked over *)
+(* The pin (spec/keys.md §10 Covers; notes/keys-establishment.md, Coverage), checked over *)
 (* every small history of one holder M's grant on a thing, read role.      *)
 (* A world: M's start (its grant before any write, maybe timed) and N grant  *)
 (* writes in key order, each a set (a value, maybe timed: past an `until`)  *)
@@ -33,7 +33,7 @@
 (* write Z applies void) and "takes" (met only where it takes: fails Live), *)
 (* PinStands (a write standing at Z pins). Live: a view holding X's, it and *)
 (* X judging no held write void by its author, meets X's names. Written from*)
-(* spec/crypto.md §4 Departures and covering.                                                       *)
+(* spec/keys.md §10 Departures and covering.                                                       *)
 EXTENDS Integers, FiniteSets
 
 CONSTANTS N, Vals, Timed, Fins, Invs, Inv2, Readers, Starts0, Rule, AnchorAny, NoVoid, NoMark, FromAnchor, MetHeld, MetBy, PinStands

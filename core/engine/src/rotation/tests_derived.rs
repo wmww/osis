@@ -1,4 +1,4 @@
-//! Derived and boxed roles in the engine (spec/crypto.md §4 Derived epochs; models
+//! Derived and boxed roles in the engine (spec/keys.md §3 Derived epochs; models
 //! core/test/tla/depjoint, depcarry): a derived role's epochs follow the mint admin's; a grant outside the mint
 //! admin freezes sync and read and rotates write and admin random (`E_recon`); a boxed role
 //! follows no epoch of the mint admin, sticky, its frozen epochs stale once the mint admin rotates
@@ -34,7 +34,7 @@ fn kem_roles(lp: &mut LocalPeer, i: usize, t: Tid) -> BTreeSet<Role> {
     osis_keys::ROLES.into_iter().filter(|r| osis_keys::aspects::keyset_of(&k, *r).is_some_and(|ks| ks.kem_key.is_some())).collect()
 }
 
-// spec/crypto.md §4 Derived epochs (A derived role, Freezing): D minted with actor M, M with the
+// spec/keys.md §3 Derived epochs (A derived role, Freezing): D minted with actor M, M with the
 // node. D's write is derived with every holder through M; granting an actor H outside M write rotates D's write random first, so H is boxed at no derived write epoch
 // and D's random write epoch is boxed to M.
 #[test]
@@ -60,7 +60,7 @@ fn a_write_grant_outside_the_mint_admin_boxes_no_derived_write_epoch() {
     }
 }
 
-// spec/crypto.md §3 Actors: a grant to a thing that is no actor is refused at once; made one, it
+// spec/keys.md §1 Actors: a grant to a thing that is no actor is refused at once; made one, it
 // is granted; made none again by an `actor.0` write alone, it holds nothing for keys (as a
 // destroyed holder).
 #[test]
@@ -81,7 +81,7 @@ fn only_actors_are_granted_roles() {
     assert!(!lp.peers[0].engine.core.key_holders(&t).iter().any(|(x, _)| *x == h), "no actor holds nothing for keys");
 }
 
-// spec/permissions.md §1.3 (Mint admin), spec/crypto.md §3 Actors: minting with a thing that is
+// spec/permissions.md §1.3 (Mint admin), spec/keys.md §1 Actors: minting with a thing that is
 // no actor as mint admin is refused at once, by a commit or as an actor alike.
 #[test]
 fn minting_with_a_mint_admin_that_is_no_actor_is_refused() {
@@ -99,7 +99,7 @@ fn minting_with_a_mint_admin_that_is_no_actor_is_refused() {
     e.commit(m).unwrap();
 }
 
-// spec/crypto.md §3 Actors, §4 Holders (Closed): a mint admin made no actor holds nothing for
+// spec/keys.md §1 Actors, §2 Closed: a mint admin made no actor holds nothing for
 // keys by its record grant, as a destroyed one: it is no holder of D for keys and D's derived
 // epochs are not current.
 #[test]
@@ -116,7 +116,7 @@ fn a_mint_admin_made_no_actor_holds_nothing_for_keys() {
     assert!(!derived(&lp), "D's derived read epochs are not current");
 }
 
-// spec/crypto.md §4 Derived and boxed roles (boxed stays boxed): D minted with M, made an actor
+// spec/keys.md §3 Derived and boxed roles (boxed stays boxed): D minted with M, made an actor
 // (its roles rotated random) and un-made, keeps every role boxed: a rotation of it is random.
 #[test]
 fn an_unmade_actor_keeps_its_roles_boxed() {
@@ -134,7 +134,7 @@ fn an_unmade_actor_keeps_its_roles_boxed() {
     assert!(!derived_current(&lp, 0, d, Role::Read), "D's rotation random");
 }
 
-// spec/crypto.md §4 Seal: a random rotation of D (making it an actor) by a rotator holding its
+// spec/keys.md §12 Seal: a random rotation of D (making it an actor) by a rotator holding its
 // mint admin M's secret boxes M symmetrically at M's current epoch.
 #[test]
 fn a_random_rotation_seals_the_mint_admin_symmetrically() {
@@ -152,7 +152,7 @@ fn a_random_rotation_seals_the_mint_admin_symmetrically() {
     }
 }
 
-// spec/crypto.md §4 Derived epochs (A derived role): the mint admin derives D's derived epochs and
+// spec/keys.md §3 Derived epochs (A derived role): the mint admin derives D's derived epochs and
 // is boxed none of them, by a rotation or a re-seal: D nothing shared, M rotated, the re-seal
 // trigger finds nobody to box on D.
 #[test]
@@ -165,7 +165,7 @@ fn the_mint_admin_is_re_sealed_no_derived_epoch() {
     assert!(lp.peers[0].engine.reseal_after_pass(&d).unwrap().commits.is_empty(), "nothing re-sealed on D");
 }
 
-// spec/crypto.md §4 Derived epochs (A boxed role: a derived epoch not frozen is not current;
+// spec/keys.md §3 Derived epochs (A boxed role: a derived epoch not frozen is not current;
 // model depjoint `NoMLeak`): peer 0 rotates M's write, moving D's derived write epoch, while peer
 // 1, concurrently, grants H outside M write (rotating it random). Once joined the derived one is current nowhere, and boxed to H by
 // no re-seal: its additive write key gives M's scalar.
@@ -203,7 +203,7 @@ fn a_derived_write_epoch_concurrent_with_an_outside_grant_is_re_sealed_to_nobody
     }
 }
 
-// spec/crypto.md §4 Derived epochs (Freezing: write and admin cannot be frozen): granting H outside
+// spec/keys.md §3 Derived epochs (Freezing: write and admin cannot be frozen): granting H outside
 // M admin rotates D's derived write and admin random first, boxing H and M at the random epochs;
 // a later admin rotation is random and boxes H.
 #[test]
@@ -267,7 +267,7 @@ fn head(lp: &mut LocalPeer, i: usize, d: Tid) -> osis_blob::Head {
     lp.peers[i].engine.run(|tx| crate::per_unit::heads::head_of(tx, &d)).unwrap()
 }
 
-// spec/crypto.md §4 Derived epochs (Freezing), spec/wire.md §7 (Frozen keyset), spec/sync-store.md
+// spec/keys.md §3 Derived epochs (Freezing), spec/wire.md §7 (Frozen keyset), spec/sync-store.md
 // §3 (Step key): the grant of sync on D to peer 1's node, outside M, freezes D's derived sync
 // epoch: it writes that epoch's frozen keyset (its epoch of M) and peer 0's step entry there (as
 // it computes it from D's own secrets), and boxes M there. Peer 1, holding no read secret of D,
@@ -306,7 +306,7 @@ fn a_grant_outside_the_mint_admin_freezes_the_derived_sync_epoch() {
     assert!(!done.commits.is_empty() && done.commits.iter().all(|c| !super::members::writes_keyset(&lp.peers[0].engine.core, c)), "nothing frozen again");
 }
 
-// spec/crypto.md §4 Derived epochs (A boxed role; Holders, Stale), spec/sync-store.md §3 (Head);
+// spec/keys.md §3 Derived epochs (A boxed role; Holders, Stale), spec/sync-store.md §3 (Head);
 // model depcarry `C_box`, control `E_mixed`. Peer 1's node keeps D unread at sync, outside M. M
 // rotates sync: D's frozen sync epoch's box to M goes stale, at peer 0 and peer 1 alike, and D's
 // sync follows no epoch of M: peer 1's head is unmoved, and peer 0's role duties rotate D's sync
@@ -368,7 +368,7 @@ fn rotations(lp: &LocalPeer, i: usize, d: Tid) -> usize {
     e.commit_ids().into_iter().filter(|c| e.writes_keyset(&d, c) && e.header(c).is_some_and(|h| h.aspects.iter().all(|a| a.ak.as_str() != "roles.0"))).count()
 }
 
-// spec/crypto.md §4 Derived epochs (Freezing), Established: a grant of read on D to a holder
+// spec/keys.md §3 Derived epochs (Freezing), Established: a grant of read on D to a holder
 // outside M freezes D's derived read and sync epochs (no rotation); the holder, holding none of
 // M's secrets, establishes them by the grant and reads D. D's write stays derived (granted to
 // nobody outside M).
@@ -387,7 +387,7 @@ fn a_reader_outside_the_mint_admin_establishes_frozen_epochs() {
     assert!(derived_current(&lp, 0, d, Role::Write), "D's write derived");
 }
 
-// spec/crypto.md §4 Derived epochs (Freezing), notes/epoch-derivation.md (what it costs): sharing
+// spec/keys.md §3 Derived epochs (Freezing), notes/epoch-derivation.md (what it costs): sharing
 // D with a reader outside M rotates nothing; with a writer, D's write rotates random first, alone.
 // Read and sync are frozen at the epochs they were derived at.
 #[test]
@@ -412,7 +412,7 @@ fn sharing_outside_the_mint_admin_costs_a_write_rotation_for_a_writer_alone() {
     }
 }
 
-// spec/crypto.md §4 Derived epochs (A boxed role, A derived role): M rotates read, sync and write.
+// spec/keys.md §3 Derived epochs (A boxed role, A derived role): M rotates read, sync and write.
 // D's frozen read and sync epochs go stale (their boxes to M), so peer 0's write first rotates
 // them random, alone; D's write, derived, moved with M and needs nothing. Peer 1, a reader
 // outside M, reads the write once it holds that rotation.
@@ -435,7 +435,7 @@ fn after_the_mint_admin_rotates_a_writer_rotates_boxed_roles_random_before_it_wr
     assert_eq!(reads(&mut lp, 1, d), Some(osis_base::Value::Int(2)), "read once rotated");
 }
 
-// spec/crypto.md §4 Derived epochs (A boxed role: judged as a random epoch boxed to M; Holders,
+// spec/keys.md §3 Derived epochs (A boxed role: judged as a random epoch boxed to M; Holders,
 // Stale), permissions "No taking back" (models depjoint and depcarry `C_f1`, controls `E_f1`,
 // `E_f1stale`): D minted with M; peer 2 reads M, so derives D's epochs; peer 1 writes D outside M.
 // Peer 0 removes peer 2 from M, rotating M. Once M's new keyset reaches peer 1, D's frozen read
@@ -484,7 +484,7 @@ fn a_reader_outside_the_mint_admin_computes_the_frozen_step_secret() {
     assert!(lp.peers[1].engine.core.step_keys(&d, &at).contains(&ss.public()));
 }
 
-// spec/crypto.md §4 Derived epochs (Freezing: the grantee and M boxed, spec/permissions.md §2.3
+// spec/keys.md §3 Derived epochs (Freezing: the grantee and M boxed, spec/permissions.md §2.3
 // May-grant grant): peer 1 reads M with may-grant, so derives D's epochs; it grants H, outside
 // M, read on D by may-grant: the grant freezes D's read and sync, boxing H and M at the frozen
 // epochs, and is valid at peer 0 (its boxes to M and frozen keysets within what a may-grant grant
@@ -515,7 +515,7 @@ fn a_may_grant_grant_by_a_reader_through_the_mint_admin_freezes() {
     }
 }
 
-// spec/crypto.md §4 Derived epochs (Derived and boxed roles: sticky; A boxed role: a rotation of M
+// spec/keys.md §3 Derived epochs (Derived and boxed roles: sticky; A boxed role: a rotation of M
 // moves nothing): D's read granted to H outside M, then H removed, so every holder of D's read is
 // through M again. D's read stays boxed: M rotates read, and no current read epoch of D derives
 // from M at peer 0, before or after D rotates; D's rotations stay random. (Not a model control:
@@ -539,7 +539,7 @@ fn a_boxed_role_stays_boxed_once_its_outside_holder_leaves() {
     assert!(keyset(&mut lp, 0, d, Role::Read).is_some_and(|ks| ks.frozen.is_none()), "a random keyset");
 }
 
-// spec/crypto.md §4 Boxes (a grant writes the history box at each epoch it boxes; model depcarry
+// spec/keys.md §4 Boxes (a grant writes the history box at each epoch it boxes; model depcarry
 // `E_hist`): D written under its derived read epoch, M rotates, D written again; a reader outside
 // M granted then reads the first write's value through the history box of the frozen epoch, and
 // the second.
@@ -570,8 +570,8 @@ fn since(lp: &LocalPeer, i: usize, before: &[osis_base::CommitId]) -> Vec<osis_b
     lp.peers[i].engine.commit_ids().into_iter().filter(|c| !before.contains(c)).collect()
 }
 
-// spec/permissions.md §3 (The mint admin's departure), spec/crypto.md §4 (Derived and boxed
-// roles; Departures): D minted with M, peer 0 admin of M; peer 1 reads M, so reads D through M;
+// spec/keys.md §3 (The mint admin's departure; Derived and boxed
+// roles), §10 (Departure): D minted with M, peer 0 admin of M; peer 1 reads M, so reads D through M;
 // peer 2 holds admin on D outside M, so every role of D is boxed, M boxed at each epoch. D's
 // record grant is lowered (removed, or to sync): by peer 0, a self-removal carrying no rotation,
 // or by peer 2, rotating the roles M left random. Concurrently the other writes under D's
@@ -600,7 +600,7 @@ fn lowering_the_record_grant_ends_the_mint_admins_readers_access() {
         let lowering = crate::flows::Lowering { holder: m, new: to.map(grant), retain: None };
         lp.peers[by].engine.lower(&d, &lowering).unwrap();
         // peer 0's lowering is its own self-removal: until it is out peer 0 logs it under D's
-        // epochs from before (spec/permissions.md §3 Own self-removal)
+        // epochs from before (spec/keys.md §15 Own self-removal)
         if by == 0 {
             assert!(old_current(&lp, 0, Role::Read), "to {to:?}: peer 0 logs its lowering under D's read epoch");
         } else {
@@ -629,7 +629,7 @@ fn lowering_the_record_grant_ends_the_mint_admins_readers_access() {
     }
 }
 
-// spec/permissions.md §3 (Lost access; No secret taken back: deriving is taking): D minted with
+// spec/keys.md §15 (Lost access; No secret taken back: deriving is taking): D minted with
 // M; peer 1 reads M, so reads D through M alone; peer 2 holds admin on D. Peer 2 (rotating) or
 // peer 0 (a self-removal carrying no rotation) removes D's record grant, or lowers it to sync: peer 1 derives no read secret of D any more and, once it
 // drops what it lost, holds none of D's content.
@@ -656,7 +656,7 @@ fn a_mint_admins_reader_drops_the_thing_once_its_record_grant_is_lowered() {
     }
 }
 
-// spec/crypto.md §4 Derived epochs (A derived role: its rotations are derived, by a rotator holding
+// spec/keys.md §3 Derived epochs (A derived role: its rotations are derived, by a rotator holding
 // an established current epoch of M not blocked at it; one holding none waits), Derived and boxed
 // roles (nothing differs between M and another admin): D minted with actor A, whose read epoch e1
 // is blocked at peer 0 (study C2's fork: e1 does not name a removal peer 0 made). A rotation of D's
@@ -685,7 +685,7 @@ fn a_derived_role_rotates_derived_or_not_at_all() {
     assert!(e.read.current().iter().all(|x| e.read.provenance(x) == Some(Provenance::Derived)), "D's read derived: {:?}", e.read.current().iter().map(|x| e.read.provenance(x)).collect::<Vec<_>>());
 }
 
-// spec/permissions.md §3 (No secret taken back: a box the node's own claim reached gives only
+// spec/keys.md §15 (No secret taken back: a box the node's own claim reached gives only
 // while the node holds no grant on the thing of an own thing or a thing it reads, the record
 // grant among them). Peer 0's node reads M, so holds D through M by its record grant: a box its own
 // claim reached on D (one to M) is dropped at its next commit, as for a grantee once its grant
@@ -704,7 +704,7 @@ fn a_node_through_the_mint_admin_takes_nothing_by_its_own_claim() {
     assert!(lp.peers[0].engine.core.ix.claimed.get(&d).is_none_or(|s| s.is_empty()), "the claimed box dropped");
 }
 
-// spec/permissions.md §3 (No secret taken back; Lost access): a box the node's own claim reached
+// spec/keys.md §15 (No secret taken back; Lost access): a box the node's own claim reached
 // in a commit that never applies gives nothing, so it keeps nothing either: peer 1, reading thing
 // D through H (D granted to H, H to peer 1) and holding a claimed box at an epoch of D it never
 // takes (the commit never applies), drops D once it leaves H. Failed while any claimed box kept
@@ -732,7 +732,7 @@ fn a_claimed_box_never_applied_keeps_nothing() {
     assert!(!lp.peers[1].engine.has_content(&d).unwrap(), "peer 1 holds D's content");
 }
 
-// spec/permissions.md §3 (No secret taken back; Lost access): a claimed box of a commit that never
+// spec/keys.md §15 (No secret taken back; Lost access): a claimed box of a commit that never
 // applies keeps nothing also where it names an epoch the node took by another path: peer 1,
 // holding D's read epoch through H, notes a claimed box at that very epoch (any syncer reads the
 // epoch's name), then leaves H, and drops D. Failed while a claimed box kept D wherever the node
@@ -764,7 +764,7 @@ fn a_claimed_box_never_applied_at_an_epoch_held_keeps_nothing() {
     assert!(!lp.peers[1].engine.has_content(&d).unwrap(), "peer 1 holds D's content");
 }
 
-// spec/permissions.md §3 (No secret taken back; Lost access), a differential: random grant graphs
+// spec/keys.md §15 (No secret taken back; Lost access), a differential: random grant graphs
 // over things H0, H1 and D (peer 1 granted read on some H, D on some H, H1 on H0), edges removed
 // and given again, and before each sync claimed boxes of commits that never apply planted at
 // peer 1 on D (at epochs it holds by another path, or at none). After each sync and lost-access
@@ -852,7 +852,7 @@ fn boxed_at(lp: &mut LocalPeer, i: usize, d: Tid, h: Tid, r: Role) -> BTreeSet<o
     s.boxes.keys().filter(|k| k.holder.0 == h && k.role == r).map(|k| osis_keys::aspects::from_schema(&k.epoch).unwrap()).collect()
 }
 
-// spec/crypto.md §4 Derived epochs (Freezing: concurrent freezes fork); model freeze, control
+// spec/keys.md §3 Derived epochs (Freezing: concurrent freezes fork); model freeze, control
 // `E_first`. Peer 1 reads M with may-grant. M rotates at peer 0, which then grants G1 read on D;
 // peer 1, not yet holding M's rotation, grants G2: two freezes at two epochs of M. Each frozen epoch
 // is current at both peers, so each grantee holds a current epoch with no writer acting. Failed
@@ -886,7 +886,7 @@ fn concurrent_freezes_each_count() {
     }
 }
 
-// spec/crypto.md §4 Established and current (a frozen epoch current as a random one), Holders
+// spec/keys.md §9 Established and current (a frozen epoch current as a random one), Holders
 // (Closed); model freeze, control `E_record`. D's read and sync frozen by a grant to peer 1's node,
 // outside M; M is un-made (closed). The frozen epochs stay current at both peers, as a random
 // epoch boxed to a closed admin does. Failed when a frozen epoch was current only while D's
@@ -922,7 +922,7 @@ fn may_grant_through(role: Role) -> (LocalPeer, Tid, Tid, Tid) {
     (lp, m, d, h)
 }
 
-// spec/crypto.md §4 Derived epochs (Freezing), spec/sync-store.md §3 (Steps); model freeze,
+// spec/keys.md §3 Derived epochs (Freezing), spec/sync-store.md §3 (Steps); model freeze,
 // control `E_key`. Peer 1 holds M at sync with may-grant: it grants H sync on D, freezing D's
 // sync with no step entry (it derives none; its claims are dummies, as on a random thing). Peer
 // 0's later grant of read to peer 1's node at the frozen epoch puts its own step entry, under
@@ -1012,7 +1012,7 @@ fn junk_freeze(lp: &mut LocalPeer, i: usize, d: Tid, m: Tid, h: Tid) -> std::col
     out
 }
 
-// spec/crypto.md §4 Derived epochs (Freezing: a node holding a frozen keyset's epoch of M derives
+// spec/keys.md §3 Derived epochs (Freezing: a node holding a frozen keyset's epoch of M derives
 // the frozen epoch, whatever the keyset names); model freeze, control `E_box`. Peer 1, a reader
 // of M with may-grant, freezes D's read and sync at epochs of its own choosing, boxing M junk.
 // Each made-up epoch counts at both peers (judged by its commit), and both, through M, still hold
@@ -1032,7 +1032,7 @@ fn a_junk_freeze_leaves_the_mint_admins_side_a_current_epoch() {
     }
 }
 
-// spec/crypto.md §4 Derived epochs (Freezing: a grant boxing a derived epoch no frozen keyset
+// spec/keys.md §3 Derived epochs (Freezing: a grant boxing a derived epoch no frozen keyset
 // names writes one); model freeze, control `E_refreeze`. After peer 1's junk freeze, its own grant
 // of read to G (it may not rotate D) freezes the derivation it holds: G is boxed there and the
 // grant writes its frozen keyset, so G's node can establish it. Failed when only a grant making
@@ -1050,7 +1050,7 @@ fn a_grant_after_a_junk_freeze_writes_the_frozen_keyset() {
     assert!(boxed(&mut lp, 1, d, g, Role::Read, &held), "G boxed there");
 }
 
-// spec/crypto.md §4 Encrypting under (a frozen epoch no frozen keyset names is due a rotation),
+// spec/keys.md §11 Encrypting under (a frozen epoch no frozen keyset names is due a rotation),
 // Derived epochs (Freezing: judged boxed to M at its epoch of M). After peer 1's junk freeze, M's
 // rotation leaves peer 1's unkeyed derivation blocked (it has no box to M to go stale), and peer
 // 0, which may rotate D, rotates it random before it writes, though the made-up epoch's junk box
@@ -1072,7 +1072,7 @@ fn a_junk_freezes_derivation_is_rotated_away() {
     assert!(lp.peers[1].engine.run(|tx| super::blocked_roles(tx, &p1, &d)).unwrap().contains(&Role::Read), "peer 1's derivation blocked");
 }
 
-// spec/crypto.md §4 Derived epochs (Freezing: a freeze arriving after a random rotation is
+// spec/keys.md §3 Derived epochs (Freezing: a freeze arriving after a random rotation is
 // superseded on arrival); model freeze. D's read and sync go random (peer 0 rotates them); then
 // peer 1, a reader of M with may-grant and of D, writes a junk freeze with its grant to H. On a
 // random thing a reader makes no epoch: the made-up epochs must not be current at either peer.
@@ -1093,7 +1093,7 @@ fn a_junk_freeze_after_a_random_rotation_gives_nothing() {
     }
 }
 
-// spec/crypto.md §4 Encrypting under (a junk keyset's own epoch is due a rotation where the node
+// spec/keys.md §11 Encrypting under (a junk keyset's own epoch is due a rotation where the node
 // derives at its epoch of M), Derived epochs (Freezing); model freeze (`Due`: a writer through M
 // rotates a current epoch it does not hold). D frozen by peer 0's grant to G; then peer 1 junk-
 // freezes with its grant to H, whose keys peer 0 lacks. Peer 0, which may rotate D, rotates before
@@ -1123,7 +1123,7 @@ fn a_junk_freeze_after_an_honest_one_is_rotated_away() {
     assert_eq!(reads(&mut lp, 1, d), Some(osis_base::Value::Int(5)), "peer 1 reads the write");
 }
 
-// spec/crypto.md §4 Derived epochs (Freezing), spec/permissions.md (Same thing, other cost); model
+// spec/keys.md §3 Derived epochs (Freezing), spec/permissions.md (Same thing, other cost); model
 // freeze, controls `E_box`, `E_first`. A differential: one random script on D derived (unshared)
 // and on D random (boxed to M from a first grant and rotation): peer 0 (M's admin) and peer 1 (M's
 // reader with may-grant) grant read to fresh actors, peer 1 also freezes junk to actors only it
@@ -1227,7 +1227,7 @@ fn void_grant_world() -> (LocalPeer, (Tid, Tid, Tid, Vec<Tid>)) {
     })
 }
 
-// spec/crypto.md §4 Derived and boxed roles (a box or a rotation makes the role boxed, whatever
+// spec/keys.md §3 Derived and boxed roles (a box or a rotation makes the role boxed, whatever
 // became of the grant); model rotboxed `S_box`, controls `E_grant`, `E_rot`. D minted with M;
 // peers 0 and 1 admins of M, so of D. Peer 1 grants X read on D, without history (a cut: a random
 // read rotation boxing X and M) or with it (a freeze: X and M boxed at the derived epoch);
@@ -1259,7 +1259,7 @@ fn a_void_grants_grantee_is_rotated_out() {
     }
 }
 
-// spec/crypto.md §4 Derived and boxed roles (a rotation makes the role boxed, boxing nobody too);
+// spec/keys.md §3 Derived and boxed roles (a rotation makes the role boxed, boxing nobody too);
 // model rotboxed. D minted with M; peer 0 admin of M, peer 1 writer of M. Peer 1 rotates D's read
 // leaving M out: the rotation boxes nobody, and peer 1 alone holds the new epoch. Peer 0 removes
 // peer 1 from M, then rotates what is due on D: no current read epoch of D is peer 1's. Failed with
@@ -1294,7 +1294,7 @@ fn a_rotation_boxing_nobody_makes_the_role_boxed() {
     assert!(!current.iter().any(|e| mine.contains(e)), "peer 1's read epoch current");
 }
 
-// spec/crypto.md §4 Derived and boxed roles (a box or a rotation makes the role boxed), Departures
+// spec/keys.md §3 Derived and boxed roles (a box or a rotation makes the role boxed), Departures
 // (a box departure); model rotboxed. A differential against the key holders: D minted with M,
 // peers 0 and 1 admins of M. A random script: peer 0 lowers peer 1 to writer on M once; peer 1
 // grants fresh actors read on D, with history or without; peer 0 grants one, rotates M; peer 0
@@ -1374,7 +1374,7 @@ fn void_grants_leave_their_grantees_nothing_plain() {
     });
 }
 
-// spec/crypto.md §4 Derived and boxed roles (a box at an epoch of r, the public's included,
+// spec/keys.md §3 Derived and boxed roles (a box at an epoch of r, the public's included,
 // makes r boxed). D minted with M; peer 0 admin of M, peer 1 writer of M. Peer 1 boxes D's
 // current derived read epoch to the public alone, in the open form: valid (it needs write), no
 // grant. At peer 0 read is boxed, and once it rotates what is due that epoch is current no more.

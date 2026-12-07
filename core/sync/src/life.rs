@@ -1,17 +1,17 @@
 //! Lifecycle duties the engine judges and sync drives, each as an `Effects` value over what makes
 //! it due (notes/sync-driver.md, Duties).
 //!
-//! - **Role duties** (spec/permissions.md §2.3 Finalize, §3 Required rotation and Lost access):
+//! - **Role duties** (spec/permissions.md §2.3 Finalize, spec/keys.md §13 Required rotation and Lost access):
 //!   per thing this node holds secrets of, one `Effects` key over `Engine::role_duty_due` (a
 //!   value derived from the state: the finalize or rotation this node owes before it next
 //!   encrypts there, whatever made it due, own commits included, and the memo clock up to the
 //!   next `until`): `Engine::ensure_rotated` writes it when it settles true. Then, on a second
-//!   key per held thing, the lost-access drop (spec/permissions.md §3 Lost access): once
+//!   key per held thing, the lost-access drop (spec/keys.md §15 Lost access): once
 //!   `Engine::lost_due` (lost by every path, no own self-removal waiting, not by an `until`
 //!   alone; the clock read to the next `until`) and `Engine::lost_passed` (a complete pass of its
 //!   units begun after the newest role commit that could have caused it: it keeps syncing until
 //!   then, and what that pass brings may give it back) both hold, `Engine::drop_lost` judges
-//!   and drops it. A loss by an `until` alone (`Engine::lost_timed`, spec/permissions.md §3 An `until` passing) on
+//!   and drops it. A loss by an `until` alone (`Engine::lost_timed`, spec/keys.md §15 An `until` passing) on
 //!   the same key drops once each unit of the thing read here is heard out for it
 //!   (`Hears::timed_heard`: with a source, a complete pass begun after the loss ended and what
 //!   this node logged itself there is elsewhere; or no peer to be waited for on it), or at its
@@ -42,7 +42,7 @@ use osis_engine::Engine;
 
 /// What life reads of sync per unit: stamped reads, so a duty is due again when one moves.
 pub trait Hears {
-    /// A loss by an `until` alone heard S out (spec/permissions.md §3 An `until` passing): with a source of S, a
+    /// A loss by an `until` alone heard S out (spec/keys.md §15 An `until` passing): with a source of S, a
     /// complete pass of S begun after the loss ended (`passed`) and each own commit with an
     /// entry under S is held elsewhere; or no peer is to be waited for on S.
     fn timed_heard(&mut self, engine: &mut Engine, s: &Unit, passed: bool) -> Result<bool>;
@@ -241,7 +241,7 @@ impl Life {
 }
 
 /// Held thing `a`'s drop is due (`Life::drop_lost`): lost, its complete pass done; or lost by an
-/// `until` alone (spec/permissions.md §3 An `until` passing) and past its wait or each unit of it heard out. An
+/// `until` alone (spec/keys.md §15 An `until` passing) and past its wait or each unit of it heard out. An
 /// engine error but a store failure is this thing's alone (`isolate`: not due).
 fn lost_now(engine: &mut Engine, hears: &mut impl Hears, a: &Tid) -> Result<bool> {
     if isolate(engine.lost_due(a))? == Some(true) {

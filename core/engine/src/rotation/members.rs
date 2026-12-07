@@ -1,4 +1,4 @@
-//! Holders as this node judges them (spec/crypto.md §4, Holders): key access over the
+//! Holders as this node judges them (spec/keys.md §12): key access over the
 //! grants for keys it holds (cached), a holder's held keysets, the recipient a box seals it
 //! to, stale and keyless boxes of a thing, and the lowerings its keysets carry. The rules are
 //! osis-keys' (`osis_keys::members`); this gathers their inputs.
@@ -15,12 +15,12 @@ use osis_keys::{Grant, HolderKeys, Keysets, ROLES, Recipient, Seal};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// The order of a grant for keys (spec/crypto.md §4, key access): a grant by the write that began
+/// The order of a grant for keys (spec/keys.md §2, key access): a grant by the write that began
 /// its standing (`None`: a record grant, since before every change, so never the one left
 /// keyless), then a grant being written now.
 type Order = (u8, Option<osis_perm::Point>);
 
-/// The grants for keys this node holds (spec/crypto.md §4, key access): each holder's standing
+/// The grants for keys this node holds (spec/keys.md §2, key access): each holder's standing
 /// on each thing with a timeline (`Timeline::standing_since`, record grants included), and the
 /// record grant of each of `also` without a timeline here (nothing wrote it: in force).
 fn grants(core: &Core, also: &[Tid]) -> Vec<osis_keys::Grant<Order>> {
@@ -62,7 +62,7 @@ pub(crate) fn keyless_in(tl: &osis_perm::Timeline) -> BTreeSet<(Tid, Tid)> {
 
 /// Whether `h`'s grant on `a`, ended by the removal at `p`, had key access just before it: it
 /// stood then and was no keyless grant among the grants for keys standing over the writes before
-/// `p` (`keyless_in`'s rule there; spec/permissions.md §3 Retain). Invariant: it reads only
+/// `p` (`keyless_in`'s rule there; spec/keys.md §16 Retain). Invariant: it reads only
 /// applied, permission-checked writes and `p`, the removal's own point, so a writer choosing `p`
 /// gets the answer an honest removal written there would have.
 pub(crate) fn keyed_before(tl: &osis_perm::Timeline, a: &Tid, h: &Tid, p: osis_perm::Point) -> bool {
@@ -87,16 +87,16 @@ fn keyless_among(standing: BTreeMap<Tid, BTreeMap<Tid, Option<osis_perm::Point>>
     osis_keys::key_access(grants)
 }
 
-/// `who`'s role on `a` now for keys (spec/crypto.md §4, Holds: `At::KEYS`, every `until`
+/// `who`'s role on `a` now for keys (spec/keys.md §2, Holds: `At::KEYS`, every `until`
 /// disregarded), over its record chain and through holders whose grants have key access
-/// only (`key_skip`): a keyless grant gives no read through it (spec/permissions.md
-/// §3 Role cycles), and a destroyed thing holds nothing, so a party holding `a` only so has left it.
+/// only (`key_skip`): a keyless grant gives no read through it (spec/keys.md
+/// §12 Role cycles), and a destroyed thing holds nothing, so a party holding `a` only so has left it.
 pub(crate) fn role_for_keys(core: &Core, who: &Tid, a: &Tid) -> Option<Role> {
     core.timelines().roles_on(a, osis_perm::At::KEYS, &key_skip(core)).get(who).copied()
 }
 
 /// The grants for keys (target, holder) a role for keys does not pass through: the keyless ones
-/// (`key_access`) and those a destroyed thing holds (spec/crypto.md §4, Holds; Closed). The
+/// (`key_access`) and those a destroyed thing holds (spec/keys.md §2, Holds; Closed). The
 /// keyless set itself where nothing destroyed is named as a holder.
 pub(crate) fn key_skip(core: &Core) -> Arc<BTreeSet<(Tid, Tid)>> {
     let keyless = key_access(core);
@@ -108,13 +108,13 @@ pub(crate) fn key_skip(core: &Core) -> Arc<BTreeSet<(Tid, Tid)>> {
     Arc::new(keyless.iter().copied().chain(gone).collect())
 }
 
-/// Whether holder `h` of `a` has key access to it: its grant is not keyless (spec/crypto.md §4,
+/// Whether holder `h` of `a` has key access to it: its grant is not keyless (spec/keys.md §2,
 /// Key access). A holder not yet granted has it (`grant_keyless` judges the new grant).
 pub(crate) fn keyed(core: &Core, a: &Tid, h: &Tid) -> bool {
     !key_access(core).contains(&(*a, *h))
 }
 
-/// Whether a grant of `holder` on `target` written now would be keyless (spec/crypto.md §4 Holders for keys): a
+/// Whether a grant of `holder` on `target` written now would be keyless (spec/keys.md §2 Holders for keys): a
 /// standing grant on `target` (`grant_holders`) keeps its standing's judgement, a new one comes
 /// after every grant held.
 pub(crate) fn grant_keyless(core: &mut Core, target: &Tid, holder: &Tid) -> bool {
@@ -129,7 +129,7 @@ pub(crate) fn grant_keyless(core: &mut Core, target: &Tid, holder: &Tid) -> bool
     osis_keys::key_access(gs).contains(&(*target, *holder))
 }
 
-/// The held keysets of role `r` of thing `m` (spec/crypto.md §4 Holders' keysets): the valid ones from `keysets`
+/// The held keysets of role `r` of thing `m` (spec/keys.md §5 Holders' keysets): the valid ones from `keysets`
 /// (a foreign one among them: its list keeps what it lists stale, Foreign), and `k`, when it is
 /// none of those, if held invalid.
 pub(crate) fn keysets_of(tx: &mut Tx<'_>, m: &Tid, r: Role, k: Option<&Epoch>) -> Result<Keysets> {
@@ -230,7 +230,7 @@ pub(crate) fn set_foreign(core: &Core, a: &Tid, view: &mut osis_keys::ThingEpoch
 }
 
 /// Marks the epochs of thing `a` in `view` whose keyset is not taken in here
-/// (`RoleEpochs::set_waiting`, spec/crypto.md §4 Established and current): a body of it is noted,
+/// (`RoleEpochs::set_waiting`, spec/keys.md §9 Established and current): a body of it is noted,
 /// but it is not held (`Core::keyset`: its lowerings and causes), a keyset of a holder its box
 /// records name is not taken in (`Core::named_held`), or an epoch it lists waits.
 ///
@@ -285,7 +285,7 @@ pub(super) fn keyless_holders(core: &Core, a: &Tid) -> BTreeSet<Tid> {
     core.key_holders(a).into_iter().map(|(h, _)| h).filter(|h| keyless.contains(&(*a, *h))).collect()
 }
 
-/// The tainted keysets of role `r` of thing `a` (spec/crypto.md §4, Tainted): the epochs at
+/// The tainted keysets of role `r` of thing `a` (spec/keys.md §5, Tainted): the epochs at
 /// which `a`'s `secrets.0` state boxes a holder past its key access to it (`keyless_holders`,
 /// `osis_keys::boxing_keyless`), which for a thing this node may rotate its knowing re-key
 /// leaves. `a`'s `secrets.0` is read only when such a holder exists.
@@ -301,7 +301,7 @@ fn tainted(tx: &mut Tx<'_>, a: &Tid, r: Role) -> Result<BTreeSet<Epoch>> {
     Ok(osis_keys::boxing_keyless(boxes, |h| none.contains(h)))
 }
 
-/// The anchors of holder `m` for role `r` of `a` (spec/crypto.md §4 Holders' keysets): the epochs of `m`
+/// The anchors of holder `m` for role `r` of `a` (spec/keys.md §5 Holders' keysets): the epochs of `m`
 /// the boxes to it of role `r` at `a`'s current epochs name.
 fn anchors(tx: &mut Tx<'_>, a: &Tid, m: &Tid, r: Role) -> Result<BTreeSet<Epoch>> {
     let Some(epochs) = tx.core.epochs(a) else { return Ok(BTreeSet::new()) };
@@ -314,7 +314,7 @@ fn anchors(tx: &mut Tx<'_>, a: &Tid, m: &Tid, r: Role) -> Result<BTreeSet<Epoch>
         .collect())
 }
 
-/// The keysets of holder `m` of role `r` that `a` leaves it out at (spec/crypto.md §4,
+/// The keysets of holder `m` of role `r` that `a` leaves it out at (spec/keys.md §12,
 /// Left out), each with its causes: those held valid that a record at a current epoch of `r` of
 /// `a` (`records_at`: taken in, so every cause is held) records for `m` with a cause that stands
 /// here (`stands`). Each is blocked by a box (`box_blocked`, `seal_blocked`), so Seal leaves `m`
@@ -355,7 +355,7 @@ pub(crate) fn left_out_at(tx: &mut Tx<'_>, a: &Tid, m: &Tid, r: Role) -> Result<
     Ok(out)
 }
 
-/// Whether left-out cause `c`, held here, stands (spec/crypto.md §4, Left out): a commit writing
+/// Whether left-out cause `c`, held here, stands (spec/keys.md §12, Left out): a commit writing
 /// a keyset (a rotation) while held, valid or not: valid, its keyset supersedes what it lists or
 /// is an epoch a departed party holds; invalid, it is a keyset no box may name; any other while
 /// one of its grant writes is a departure's that its holder still has here, other than this
@@ -391,7 +391,7 @@ fn stands(tx: &mut Tx<'_>, c: &CommitId) -> Result<bool> {
     Ok(false)
 }
 
-/// The commit that wrote keyset `e` of role `r` of `x` (a left-out cause, spec/crypto.md §4 Sealing):
+/// The commit that wrote keyset `e` of role `r` of `x` (a left-out cause, spec/keys.md §12 Sealing):
 /// its rotation commit (`Indexes::epoch_intro`), else the earliest held valid body writing it (a
 /// compaction snapshot's, `HeldKeyset::since`).
 pub(crate) fn keyset_commit(core: &Core, x: &Tid, r: Role, e: &Epoch) -> Option<CommitId> {
@@ -403,7 +403,7 @@ pub(super) fn writes_keyset(core: &Core, c: &CommitId) -> bool {
     core.ix.commits.get(c).is_some_and(|m| m.view.aspects.iter().any(|a| a.ak.as_str() == "keys.0" && core.ix.keyset_parts.get(&a.tid).is_some_and(|s| s.contains(c))))
 }
 
-/// Re-key (spec/crypto.md §4, Left out): whether `a` leaves its holder `m`, holding `r` or
+/// Re-key (spec/keys.md §12, Left out): whether `a` leaves its holder `m`, holding `r` or
 /// more on `a` for keys with key access, out of `r` at a current keyset of `m` (a held valid one
 /// no other held valid keyset that is not foreign lists, and none this node's view of `m`
 /// holds superseded: a foreign keyset is listed nowhere, superseded by the history box of the
@@ -428,7 +428,7 @@ pub(crate) fn rekey_due(tx: &mut Tx<'_>, a: &Tid, m: &Tid, r: Role) -> Result<bo
     let listing: Vec<&BTreeSet<Epoch>> = held.valid.iter().filter(|(k, _)| !is_foreign(tx.core, m, r, k)).map(|(_, l)| l).collect();
     // and none this node's view of `m` holds superseded: a foreign keyset is listed nowhere, its
     // supersession read from the history box of the rotation carrying it, at a node holding its
-    // secret (spec/crypto.md §4 Supersedes; the re-key's rotator does)
+    // secret (spec/keys.md §1 Supersedes; the re-key's rotator does)
     let view = tx.core.epochs(m);
     let current = |q: &Epoch| held.valid.contains_key(q) && !listing.iter().any(|l| l.contains(q)) && !view.as_ref().is_some_and(|v| v.role(r).superseded(q));
     if !out.keys().any(current) {
@@ -447,7 +447,7 @@ pub(crate) enum Sealed {
 }
 
 /// Holder `m` of `a`, holding `role`, as a rotation, grant or re-seal of `a` by `who` (this node,
-/// or a link key it signs as) boxes it (spec/crypto.md §4 Sealing), up to `role`, none without key
+/// or a link key it signs as) boxes it (spec/keys.md §12 Sealing), up to `role`, none without key
 /// access (`keyed`): per role, at the keysets Seal gives
 /// (`osis_keys::seal_keyset`): one, symmetric where this node holds that
 /// established epoch's secret, or several jointly; cut at the first role with none or whose box
@@ -462,14 +462,14 @@ pub(crate) fn sealed(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, role: Role) -
     sealed_granted(tx, who, a, m, role)
 }
 
-/// The role up to which this node seals holder `m` of `a`, holding `role` (spec/crypto.md §4 Key
+/// The role up to which this node seals holder `m` of `a`, holding `role` (spec/keys.md §2 Key
 /// access, Standing for keys): `role`, but where `m`'s standing on `a` began with a grant write,
 /// at most what the newest write of it taken in gives (`write_taken`: the boxes and left-out
 /// records for `m` in its commit name only what is held here), none while no write of it is.
 ///
 /// Invariant: nobody seals a holder on the strength of a grant write whose boxes name a keyset
 /// it lacks, or whose record it cannot judge: a node holding such a grant seals no older keyset
-/// of the holder in its place (spec/crypto.md §4 Carried), as a node without the grant seals
+/// of the holder in its place (spec/keys.md §12 Carried), as a node without the grant seals
 /// nothing. The standing waits; it is no keyless grant and no departure (`keyed`, Holds read
 /// every applied write), so the holder's boxes stand and nothing re-keys for it. Who writes the
 /// inputs: the grant's writer, its boxes and records; a write naming what never comes caps the
@@ -550,7 +550,7 @@ pub(crate) fn sealed_granted(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, role:
 /// `sealed` at `role` as given (key access judged by the caller), the recipient's floor 0.
 fn sealing_at(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, role: Role) -> Result<Sealed> {
     // the public holds no keys: boxed in clear at every role it holds,
-    // with no keyset, block or left-out record (spec/crypto.md §4 Boxes, Holders)
+    // with no keyset, block or left-out record (spec/keys.md §4 Boxes, Holders)
     if m.is_public() {
         return Ok(Sealed::Boxed(Recipient::public(role, 0)));
     }
@@ -563,7 +563,7 @@ fn sealing_at(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, role: Role) -> Resul
         // Holders, Foreign): its list keeps what it lists stale all the same
         let foreign: BTreeSet<Epoch> = held.valid.keys().filter(|k| is_foreign(tx.core, m, r, k)).copied().collect();
         let anchors: BTreeSet<Epoch> = anchors(tx, a, m, r)?.difference(&foreign).copied().collect();
-        // a candidate carries a KEM key or its secret is held here (spec/crypto.md §4 Seal). A
+        // a candidate carries a KEM key or its secret is held here (spec/keys.md §12 Seal). A
         // candidate below a KEM-less one is stale: `m` is left out (blocked by a box), never
         // sealed where a party removed since may be
         let bare: BTreeSet<Epoch> = held.valid.keys().filter(|k| tx.core.keyset(m, r, k).is_none_or(|x| x.kem_in.is_none()) && own.as_ref().is_none_or(|e| !e.role(r).is_established(k) || e.role(r).secret(k).is_none())).copied().collect();
@@ -572,7 +572,7 @@ fn sealing_at(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, role: Role) -> Resul
         // a holder whose current secret this node holds (a mint admin, its rotator going
         // through it) is boxed symmetrically at its newest current epoch where Seal's keysets give
         // none or one this node holds superseded: a derived epoch has no keyset, and moves with
-        // its own mint admin's (spec/crypto.md §4 Seal)
+        // its own mint admin's (spec/keys.md §12 Seal)
         let newest = own.as_ref().and_then(|e| e.role(r).newest_held().map(|(k, s)| (k, s.secret().clone()))).filter(|(k, _)| !skip.contains(k));
         let by_view = match (&seal, &newest) {
             (_, None) => None,
@@ -638,7 +638,7 @@ pub(crate) struct Boxing {
 }
 
 /// What a rotation of `a` by `who` records of holder `m`, holding `role`, that it boxes
-/// only up to `boxed` (`None`: not at all) (spec/crypto.md §4, Left out): at each role above, each
+/// only up to `boxed` (`None`: not at all) (spec/keys.md §12, Left out): at each role above, each
 /// current keyset of `m` (held valid, listed by no other) blocked at the rotator with the causes
 /// its judgement read (`super::blocking`), and the keysets `a`'s current keysets of that role
 /// record already with theirs, a keyset recorded twice taking the union, less those another of
@@ -682,7 +682,7 @@ pub(crate) fn left_out(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, role: Role,
     Ok(())
 }
 
-/// The holders of `a` epoch `e` of role `r` leaves out with nothing recorded (spec/crypto.md §4,
+/// The holders of `a` epoch `e` of role `r` leaves out with nothing recorded (spec/keys.md §11,
 /// Encrypting under): holding `r` or more for keys with key access, boxed nothing at `e` by a
 /// held valid body, and
 /// named in no left-out record at `e`. None at an epoch of a derived role, which boxes no holder.
@@ -708,7 +708,7 @@ pub(crate) fn unrecorded_out(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Re
     Ok(out.into_iter().filter(|m| keyed(tx.core, a, m) && !recs.contains_key(m)).collect())
 }
 
-/// The left-out records at `a`'s epoch `e` of role `r` (spec/crypto.md §4, Left out) taken in
+/// The left-out records at `a`'s epoch `e` of role `r` (spec/keys.md §12, Left out) taken in
 /// here: per holder, the keysets of it recorded and their causes, from `e`'s keyset (taken in
 /// wherever `e` is established, `set_waiting`) and from the grants recording at `e` (`keys.0`
 /// `out`, in `a`'s state) whose causes are held (`record_taken`; one not taken in
@@ -730,7 +730,7 @@ pub(crate) fn records_at(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Result
     Ok(out)
 }
 
-/// Whether a left-out record with causes `causes` is taken in here (spec/crypto.md §4 Left out):
+/// Whether a left-out record with causes `causes` is taken in here (spec/keys.md §12 Left out):
 /// every cause held (`Core::cause_held`).
 fn record_taken(core: &Core, causes: &BTreeSet<CommitId>) -> bool {
     causes.iter().all(|c| core.cause_held(c))
@@ -747,7 +747,7 @@ pub(crate) fn boxed_keysets(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Res
         .collect())
 }
 
-/// The box clauses of `a`'s epoch `e` of role `r` (spec/crypto.md §4, Encrypting under), with
+/// The box clauses of `a`'s epoch `e` of role `r` (spec/keys.md §11, Encrypting under), with
 /// their causes (Left out), `None` when none holds: a stale box (rule 2), a box to a holder
 /// that a held valid `secrets.0` body of `a` puts at `e` (`Indexes::boxed`: whatever later
 /// bodies write at its key, so a rotation foreign here removing it hides nothing) or, for a
@@ -760,7 +760,7 @@ pub(crate) fn box_blocked(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Resul
     let mut named: Vec<(Tid, Epoch)> = boxed_keysets(tx, a, r, e)?.into_iter().flat_map(|(m, ks)| ks.into_iter().map(move |k| (m, k))).collect();
     named.extend(tx.core.ix.boxed.get(&(*a, r, *e)).into_iter().flat_map(|x| x.keysets.iter().flat_map(|(m, ks)| ks.iter().map(move |k| (*m, *k)))));
     // a frozen epoch is boxed to the mint admin at its epoch of it, whatever its box there names
-    // (spec/crypto.md §4 Derived epochs, Freezing): an unkeyed one has no box at all
+    // (spec/keys.md §3 Derived epochs, Freezing): an unkeyed one has no box at all
     if let Some(m) = tx.core.mint_admin(a)
         && let Some(k) = tx.core.epochs(a).and_then(|v| v.role(r).get(e).and_then(osis_keys::EpochInfo::frozen_base))
     {
@@ -799,7 +799,7 @@ pub(crate) fn box_blocked(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Resul
     Ok(hit.then_some(causes))
 }
 
-/// Stale by supersession alone (spec/crypto.md §4 Stale): a box naming epoch `k` of `m` that no
+/// Stale by supersession alone (spec/keys.md §5 Stale): a box naming epoch `k` of `m` that no
 /// held keyset writes (a derived epoch: none is written for it) is stale where this node holds
 /// `k` superseded, as its keysets cannot say; with the causes, the rotation commits superseding
 /// it, up the record chain where it moved with its mint admin's epoch. `None` where not.
@@ -829,14 +829,14 @@ fn stale_unwritten(core: &Core, m: &Tid, r: Role, k: &Epoch, held: &Keysets) -> 
 }
 
 /// Whether `a`'s epoch `e` of role `r` boxes a holder past its key access to `a`, by a box of
-/// its `secrets.0` state (spec/crypto.md §4 Rotation duties, rule 4: a node that may rotate `a` re-keys while a
+/// its `secrets.0` state (spec/keys.md §13 Rotation duties, rule 4: a node that may rotate `a` re-keys while a
 /// current epoch does), with the causes (Left out: the keyless grants' grant writes); `None`
 /// when it does not.
 pub(crate) fn keyless_at(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Result<Option<BTreeSet<CommitId>>> {
     Ok(tainted(tx, a, r)?.contains(e).then(|| keyless_causes(tx.core, a)))
 }
 
-/// The grant writes of the keyless grants on `a` (spec/crypto.md §4, Left out: a taint's or a box
+/// The grant writes of the keyless grants on `a` (spec/keys.md §12, Left out: a taint's or a box
 /// past key access's cause), each as the write that began its standing.
 fn keyless_causes(core: &Core, a: &Tid) -> BTreeSet<CommitId> {
     let mut out = BTreeSet::new();
@@ -850,7 +850,7 @@ fn keyless_causes(core: &Core, a: &Tid) -> BTreeSet<CommitId> {
 }
 
 /// The held rotation commits of the keysets the boxes `w` writes to holders name, and those
-/// the keysets `keys` writes record holders were left out at (spec/crypto.md §4, Carried),
+/// the keysets `keys` writes record holders were left out at (spec/keys.md §12, Carried),
 /// with the lowerings each of those carries (Carried lowerings), and the held causes those
 /// keysets record (Left out): logged under `a`'s units with the commit carrying `w`.
 pub(crate) fn carried(core: &Core, w: Option<&osis_keys::SecretsWrite>, keys: Option<&osis_keys::KeysWrite>) -> Vec<osis_base::CommitId> {

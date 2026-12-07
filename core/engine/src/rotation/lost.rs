@@ -1,4 +1,4 @@
-//! The lost-access trigger (spec/permissions.md §3 Lost access, "a node that learns it lost read access"):
+//! The lost-access trigger (spec/keys.md §15 Lost access, "a node that learns it lost read access"):
 //! dropping the secrets of things this node no longer reads, unless a pending grant may yet give
 //! them back, and the pending-commit checks that decide it.
 
@@ -12,13 +12,13 @@ use osis_schema::core_types::BoxKey;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Things lost by an `until` passing alone (`lost_by_time`), left to node-sync to hear their
-/// units out first (spec/permissions.md §3 An `until` passing): `T/` + thing; value: when first judged (engine
+/// units out first (spec/keys.md §15 An `until` passing): `T/` + thing; value: when first judged (engine
 /// ms, u64 BE), from which `LOST_HEARD_WAIT_MS` runs. Goes with the thing's drop, or when it
 /// reads the thing again.
 const TIMED_LOST: &[u8] = b"T/";
 
-/// Kept copies (spec/permissions.md §3, Retain): `K/` + lost thing; value: the tids of the holders
-/// its copy hangs on, concatenated, recorded at the drop (durably, spec/permissions.md §3 Retain).
+/// Kept copies (spec/keys.md §16, Retain): `K/` + lost thing; value: the tids of the holders
+/// its copy hangs on, concatenated, recorded at the drop (durably, spec/keys.md §16 Retain).
 const KEPT_COPY: &[u8] = b"K/";
 
 /// Judges each of `tids` held again (its secrets' stamp moves): what made the node read it may
@@ -170,7 +170,7 @@ fn own_things(core: &Core) -> Vec<Tid> {
     std::iter::once(core.tid()).chain(core.link_keys.keys().copied()).collect()
 }
 
-/// Whether the node's roles give it `a`'s sync secrets (spec/permissions.md §3 Lost access): sync
+/// Whether the node's roles give it `a`'s sync secrets (spec/keys.md §15 Lost access): sync
 /// or above (`holds_at`).
 fn holds_sync(core: &Core, a: &Tid) -> bool {
     holds_at(core, a, Role::Sync)
@@ -181,13 +181,13 @@ pub(crate) fn readable(core: &Core, a: &Tid) -> bool {
     holds_at(core, a, Role::Read)
 }
 
-/// Whether the node's roles on `a` now give it secrets there (spec/permissions.md §3 Lost access: a node
+/// Whether the node's roles on `a` now give it secrets there (spec/keys.md §15 Lost access: a node
 /// holds no secret of a thing it cannot read): every role's, reading `a`; none else.
 fn may_hold(core: &Core, a: &Tid) -> bool {
     readable(core, a)
 }
 
-/// Whether a box may give this node `a`'s secret of role `r` (spec/permissions.md §3 No secret
+/// Whether a box may give this node `a`'s secret of role `r` (spec/keys.md §15 No secret
 /// taken back): every role's where its roles give them (`may_hold`), the sync secret where
 /// they give only sync. Every applied box is opened by this rule (`Core::ingest_view`), so no
 /// box gives back what the trigger dropped.
@@ -195,8 +195,8 @@ pub(crate) fn may_take_role(core: &Core, a: &Tid, r: Role) -> bool {
     may_hold(core, a) || r == Role::Sync && holds_sync(core, a)
 }
 
-/// Whether the node may derive `a`'s secret of role `r` from its mint admin's (spec/permissions.md
-/// §3 No secret taken back: deriving is taking): where it may take it (`may_take_role`), or where
+/// Whether the node may derive `a`'s secret of role `r` from its mint admin's (spec/keys.md
+/// §15 No secret taken back: deriving is taking): where it may take it (`may_take_role`), or where
 /// `a`'s grants as held, counted or not (`held_role`), give it `r`'s secrets, or it holds no
 /// timeline of `a` (whose role entries the derived secrets open), or an own self-removal on `a`
 /// waits for sync (`sync::held::wait_if_own`: the node seals it under the units it leaves): a
@@ -213,10 +213,10 @@ pub(crate) fn may_derive(core: &Core, a: &Tid, r: Role) -> bool {
 /// Whether the node holds secrets of `a` no current role of its there covers (lost access): a
 /// sync secret below sync (`holds_at`), any other below read (`may_hold`). A sync secret the node
 /// holds with no role giving it is judged by its roles only where its epoch does not cover every
-/// departure of the node's own things from `a` known here (spec/crypto.md §4 Covers): one that
+/// departure of the node's own things from `a` known here (spec/keys.md §10 Covers): one that
 /// covers them is what a claim made after those departures gives, beyond the roster the node
 /// read (a sync grant it cannot read), so it is kept unread, following only its own entries and
-/// the steps registered with it (spec/sync.md §3 Kept units, spec/permissions.md §3 Lost
+/// the steps registered with it (spec/sync.md §3 Kept units, spec/keys.md §15 Lost
 /// access), its removal the step past its keys (spec/sync-judgement.md §6 Stops). With no
 /// timeline of `a` nothing judges it. A function of what is held: which secrets the node took
 /// before a departure applied (a grant and its removal applied in one release, or apart) never
@@ -249,7 +249,7 @@ fn over_held(tx: &mut Tx<'_>, a: &Tid) -> Result<bool> {
 }
 
 /// Whether the node holds content of `a` that `a`'s grants as held no longer give it read on
-/// (`held_role`; spec/permissions.md §3 Lost access: it drops every local unit it can no longer
+/// (`held_role`; spec/keys.md §15 Lost access: it drops every local unit it can no longer
 /// read), outside a kept copy: content read by secrets derived from its mint admin's, which no
 /// record of `a`'s secrets shows once the derivation stops (`may_take_role`). By the grants as
 /// held, counted or not: a thing let go loses no role, its release drops it. Judged among the
@@ -287,7 +287,7 @@ fn sync_staying(tx: &mut Tx<'_>, a: &Tid, held: &[(osis_crypto::Epoch, bool)]) -
 }
 
 /// Whether sync epoch `k` of `a` covers every departure of `own` as this node knows it
-/// (spec/crypto.md §4 Covers): its keyset known here (established with its secret, or held) and
+/// (spec/keys.md §10 Covers): its keyset known here (established with its secret, or held) and
 /// none of them uncovered. An epoch known by nothing here covers nothing, though `uncovered`
 /// finds no departure it leaves out.
 fn covers_all(tx: &mut Tx<'_>, a: &Tid, k: &osis_crypto::Epoch, own: &[super::Departure]) -> Result<bool> {
@@ -298,7 +298,7 @@ fn covers_all(tx: &mut Tx<'_>, a: &Tid, k: &osis_crypto::Epoch, own: &[super::De
 
 /// Whether all that ended the node's (or a held link key's) role on `a` is an `until` passing:
 /// walked with every grant's time ahead and every finalize undone (it counts as the `until` it
-/// finalizes, spec/permissions.md §3 An `until` passing), a role giving what it holds is there. A removal saying
+/// finalizes, spec/keys.md §15 An `until` passing), a role giving what it holds is there. A removal saying
 /// its own retain is written with `until` 0, gone at every clock, so it never counts.
 pub(super) fn lost_by_time(core: &Core, a: &Tid) -> bool {
     let ts = osis_base::Ts::default();
@@ -330,7 +330,7 @@ fn timed_loss(core: &Core, a: &Tid) -> bool {
 }
 
 /// How long a thing lost by the time alone waits for node-sync to hear its units out before
-/// it is dropped anyway (spec/permissions.md §3 An `until` passing): a peer dead or hostile for good holds no
+/// it is dropped anyway (spec/keys.md §15 An `until` passing): a peer dead or hostile for good holds no
 /// erasure off beyond it. `ROLE_KEEP_MS`, past which a node offline does not sync cleanly
 /// anyway. Minor consequence: a node out of reach that long loses its unsent writes on what a
 /// renewal it has not heard would have kept, and comes back by a re-seal; a later erase before
@@ -362,7 +362,7 @@ fn reaches(core: &Core, x: &Tid, a: &Tid) -> bool {
 /// dropped thing; a grant from after a rotation that left the node out; reading candidates, as
 /// a re-grant read before the removal applied gives, do not count), signed (`authentic`) by an
 /// author who may grant on them now: forgetting keeps those `secrets.0` parts, whatever the
-/// commit's age (spec/permissions.md §3 Lost access), so a re-grant applied after the loss brings its boxes.
+/// commit's age (spec/keys.md §15 Lost access), so a re-grant applied after the loss brings its boxes.
 /// A box only at an epoch the node held (a grant from before the removal, which applied gives no
 /// role) goes: kept, it would hold the lost secrets for good. Cost: such a re-grant that never
 /// applies keeps its sealed box. `known`: the verdict its stored copy keeps (`apply::kept_verdict`).
@@ -394,13 +394,13 @@ fn may_grant(core: &Core, author: &Tid, x: &Tid) -> bool {
 }
 
 /// Of `cands`, the things this node holds a secret of and lost read access to
-/// (spec/permissions.md §3 Lost access): no role on them by any path now and no pending grant
+/// (spec/keys.md §15 Lost access): no role on them by any path now and no pending grant
 /// reaching them. Each thing is judged on its own, so what the node reached
 /// only through a lost one is lost with it. (Epochs observed without a secret are no access.)
 /// A thing this node holds checked secrets of is kept only by a plausible grant: anyone can
 /// send a pending commit, which is kept until it applies, so any other would keep a node that
 /// lost access holding it for good; reading-only candidates go with the commit that gave them.
-/// Reading-only secrets of a thing (spec/permissions.md §3 Lost access) are no loss of it while their source
+/// Reading-only secrets of a thing (spec/keys.md §15 Lost access) are no loss of it while their source
 /// commit may still be judged: a grant it may yet get.
 fn judge(tx: &mut Tx<'_>, cands: Vec<Tid>) -> Result<Vec<Tid>> {
     let mut unread = Vec::new();
@@ -456,7 +456,7 @@ fn ways(core: &Core, things: &BTreeSet<Tid>) -> BTreeMap<Tid, BTreeMap<Tid, Way>
     for a in things {
         let w = out.entry(*a).or_default();
         // every way by a grant with key access held by no destroyed thing: a keyless one, or one
-        // a destroyed thing holds, reads nothing of `a` through it (spec/crypto.md §4 Key access,
+        // a destroyed thing holds, reads nothing of `a` through it (spec/keys.md §2 Key access,
         // Destroyed), so it keeps the node nothing
         if let Some(tl) = core.timelines().get(a) {
             // an ended grant as it last stood for keys: one no removal ended (an `until` passed)
@@ -477,7 +477,7 @@ fn ways(core: &Core, things: &BTreeSet<Tid>) -> BTreeMap<Tid, BTreeMap<Tid, Way>
     out
 }
 
-/// The copies to keep among `lost` and the held copies `marks` (spec/permissions.md §3, Retain), each
+/// The copies to keep among `lost` and the held copies `marks` (spec/keys.md §16, Retain), each
 /// with the holders it hangs on. A copy hangs on holder H while the node still has H (it is H, reads
 /// H, keeps H, or holds H's secrets not dropped in this judging) and the way through H is one that keeps; a holder already recorded goes
 /// only on the timeline's word: the grant's end now says erase. Least fixpoint, so holders
@@ -563,7 +563,7 @@ fn drop_things(tx: &mut Tx<'_>, lost: Vec<Tid>, dropped: &[Tid], rejudge: bool) 
         // lowered to sync: its sync secrets stay, so it is kept unread (spec/sync-judgement.md §6
         // Read and unread move, spec/sync-set.md §1); without sync, those whose epoch covers every
         // departure of its own things stay (a claim's, after a grant it cannot read), as do all of a
-        // node holding none of its grants: judged by its steps (spec/permissions.md §3 Lost access)
+        // node holding none of its grants: judged by its steps (spec/keys.md §15 Lost access)
         let mut sync = tx.core.ix.secrets.get(a).map(|e| e.role(Role::Sync).clone());
         if let Some(r) = sync.as_mut() {
             // a reading-only secret (a pending commit's box) goes: nothing is read from it yet
@@ -620,7 +620,7 @@ fn drop_things(tx: &mut Tx<'_>, lost: Vec<Tid>, dropped: &[Tid], rejudge: bool) 
 
 /// `lost` and each thing minted below one of them, transitively, that the node does not read now
 /// (`readable`): it read it through the record grant of a lost thing, so it goes with them
-/// (spec/permissions.md §3 Lost access; a sync role on it keeps its sync secrets). A thing it
+/// (spec/keys.md §15 Lost access; a sync role on it keeps its sync secrets). A thing it
 /// reads stops the walk. O(the things below the lost things down to those it reads).
 fn with_unread_below(core: &Core, mut lost: Vec<Tid>) -> Vec<Tid> {
     let mut seen: BTreeSet<Tid> = lost.iter().copied().collect();
@@ -673,7 +673,7 @@ fn reaching(core: &Core, a: &Tid) -> BTreeSet<Tid> {
     seen
 }
 
-/// Whether what this node holds says it lost `a` (spec/permissions.md §3 Lost access: a node that learns it
+/// Whether what this node holds says it lost `a` (spec/keys.md §15 Lost access: a node that learns it
 /// lost read access): a grant of it, a held link key, a thing it reads or the public (every
 /// party's, so this node's too: spec/permissions.md §1.2) ended or lowered on a thing whose roles
 /// reach `a` (`reaching`), or reading-only secrets of it outlived their source commit, or
@@ -688,7 +688,7 @@ fn loss_seen(core: &Core, a: &Tid) -> bool {
     stale || role_here(core, a).is_some() || reaching(core, a).iter().any(|x| core.timelines().on(x).is_some_and(|on| on.holders_gone(ts).keys().chain(on.holders_lowered(ts).iter()).any(|h| *h == Tid::PUBLIC || was_ours(core, h))))
 }
 
-/// Whether held thing `a` is lost and its drop is this trigger's (spec/permissions.md §3 Lost access): lost
+/// Whether held thing `a` is lost and its drop is this trigger's (spec/keys.md §15 Lost access): lost
 /// (`judge`), with no own self-removal behind it still waiting (`removal_done` drops those) and
 /// not by an `until` passing alone (heard out first, `Leaving::timed`).
 fn due_now(tx: &mut Tx<'_>, a: &Tid) -> Result<bool> {
@@ -739,7 +739,7 @@ fn drop_scope(tx: &mut Tx<'_>, scope: LostScope<'_>) -> Result<Vec<Tid>> {
     };
     let things = drop_things(tx, lost, dropped, rejudge)?;
     // a loss ends with the last secret of its thing: one learned again later is judged afresh
-    // and waits its own complete pass (spec/permissions.md §3 When it learns it)
+    // and waits its own complete pass (spec/keys.md §15 When it learns it)
     for a in &things {
         let c = crate::sync::held::Cause::Lost(*a);
         if !tx.core.ix.secrets.contains_key(a) && tx.core.ix.cause_at.remove(&c).is_some() {
@@ -778,7 +778,7 @@ pub struct TimedLoss {
 impl Engine {
     /// Drops the secrets of things this node lost read access to, and of what it reached only
     /// through them, and forgets every thing it no longer reads by another path
-    /// (spec/permissions.md §3 Lost access), with a diagnostic per thing. Returns them.
+    /// (spec/keys.md §15 Lost access), with a diagnostic per thing. Returns them.
     pub fn drop_lost_secrets(&mut self) -> Result<Vec<Tid>> {
         self.forget_lost(LostScope::All)
     }
@@ -808,7 +808,7 @@ impl Engine {
         })
     }
 
-    /// Whether held thing `a`'s drop is due (spec/permissions.md §3 Lost access): this node
+    /// Whether held thing `a`'s drop is due (spec/keys.md §15 Lost access): this node
     /// lost read access to it by every path (no pending grant keeping it), no own
     /// self-removal behind it still waits for sync (`removal_done`), and not by an `until`
     /// passing alone. A value of the state, read without a transaction, so a follower (sync's
@@ -848,7 +848,7 @@ impl Engine {
     }
 
     /// Held thing `a` lost by an `until` passing alone, no own self-removal behind it
-    /// (spec/permissions.md §3 An `until` passing, `Leaving::timed`): when it drops anyway (`LOST_HEARD_WAIT_MS`
+    /// (spec/keys.md §15 An `until` passing, `Leaving::timed`): when it drops anyway (`LOST_HEARD_WAIT_MS`
     /// after its loss was first judged, the `T/` record), and per unit of it read here whether
     /// a complete pass begun after that ended (`lost_passed`'s place, whose pass this wants).
     /// A value of the state read with the memo clock up to the next `until` on the things
@@ -868,7 +868,7 @@ impl Engine {
     }
 
     /// Whether a complete pass of each unit of `a` read here began after the loss
-    /// (spec/permissions.md §3 Lost access: a node that loses read keeps syncing until it
+    /// (spec/keys.md §15 Lost access: a node that loses read keeps syncing until it
     /// completes a pass after the cause, then judges again): after the place this node first
     /// judged it lost at (`Cause::Lost`, noted here when sync's `Life` asks, `lost_due` holding;
     /// forgotten by `lost_due` once it does not), so role commits arriving later never hold the
@@ -882,7 +882,7 @@ impl Engine {
     /// The units of `a` this node syncs read: in the sync set, or left the node closure and
     /// not released yet (its units wait to stop by the release's timing, spec/sync-set.md §3
     /// Stopping, so its own writes there are served first). None once released or sourced away,
-    /// whatever secrets of it are held, as no pass of them comes (spec/permissions.md §3 Lost
+    /// whatever secrets of it are held, as no pass of them comes (spec/keys.md §15 Lost
     /// access: a node syncing none drops at once).
     pub(crate) fn read_ids(&mut self, a: &Tid) -> Result<Vec<crate::sync::Unit>> {
         if !self.in_sync_things(a)? && !self.core.ix.closure.left().contains_key(a) {
@@ -922,7 +922,7 @@ impl Engine {
         Ok(self.copies_due())
     }
 
-    /// The lost-access drop for an app driving the engine alone (spec/permissions.md §3 Lost access): drops
+    /// The lost-access drop for an app driving the engine alone (spec/keys.md §15 Lost access): drops
     /// each held thing whose drop is due (`lost_due`) and judges the kept copies again
     /// (`copies_due`), forgetting what only the dropped read. With no sync there is no complete
     /// pass to wait for (`lost_passed`, which sync's `Life` adds). Call it after ingesting and at
@@ -931,7 +931,7 @@ impl Engine {
         self.forget_lost(LostScope::Due)
     }
 
-    /// The things whose read-only copy this node keeps (spec/permissions.md §3, Retain): no secret, no
+    /// The things whose read-only copy this node keeps (spec/keys.md §16, Retain): no secret, no
     /// sync, no write; `get` and the rest still read what it held.
     pub fn kept_copies(&self) -> Vec<Tid> {
         self.core.ix.kept.keys().copied().collect()

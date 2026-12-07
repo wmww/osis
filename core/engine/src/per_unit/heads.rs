@@ -49,7 +49,7 @@ pub(crate) fn head_of(tx: &mut Tx<'_>, t: &Tid) -> Result<Head> {
     Ok(Head::new(*t, sync, write))
 }
 
-/// The write keys of `t`'s derived write role (spec/crypto.md §4 Derived epochs, Write key; a
+/// The write keys of `t`'s derived write role (spec/keys.md §3 Derived epochs, Write key; a
 /// derived role follows its mint admin M's epochs at every node, spec/sync-store.md §3 Head): per
 /// current write keyset of M held here, M's write key moved by `t`'s tweak. Read off keysets alone, so a node holding no secret of M (a store keeping
 /// `t` unread) gives the keys a node through M derives.
@@ -84,8 +84,8 @@ impl Core {
         Some(!self.holds_sync_alone(g) || self.epochs(g).is_some_and(|e| e.sync.current().iter().any(|x| e.sync.reading_secret(x).is_some())))
     }
 
-    /// `x`'s role on `a` now as far as grants with key access give it (spec/crypto.md
-    /// §4 Holds, Key access, Closed: a keyless grant, one closing a cycle of grants, and
+    /// `x`'s role on `a` now as far as grants with key access give it (spec/keys.md
+    /// §2 Holds, Key access, Closed: a keyless grant, one closing a cycle of grants, and
     /// a destroyed thing read nothing through them): what gives, takes and opens `a`'s secrets.
     /// Read on the memo clock (`role_now`).
     pub(crate) fn keyed_role_now(&self, x: &Tid, a: &Tid) -> Option<Role> {
@@ -103,7 +103,7 @@ impl Core {
 }
 
 impl Engine {
-    /// The keyless grants held here, each (target, holder) (spec/crypto.md §4 Key access):
+    /// The keyless grants held here, each (target, holder) (spec/keys.md §2 Key access):
     /// for tests modelling what reads through grants.
     #[doc(hidden)]
     pub fn keyless_grants(&self) -> BTreeSet<(Tid, Tid)> {

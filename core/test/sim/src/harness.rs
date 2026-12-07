@@ -383,7 +383,7 @@ impl Sim {
         Ok(t)
     }
 
-    /// Node `i` makes `t` an actor (spec/crypto.md §3 Actors), so things may be minted with it.
+    /// Node `i` makes `t` an actor (spec/keys.md §1 Actors), so things may be minted with it.
     pub fn make_actor(&mut self, i: usize, t: Tid) -> Res<()> {
         let r = self.engine(i)?.set_actor(&t, true);
         r.map(|_| ()).map_err(|e| self.fail(e.to_string()))

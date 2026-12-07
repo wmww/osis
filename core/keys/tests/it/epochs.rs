@@ -1,4 +1,4 @@
-//! Epochs, rotations, forks and the `secrets.0` delta rules (spec/crypto.md §3, §4 Epochs and keysets).
+//! Epochs, rotations, forks and the `secrets.0` delta rules (spec/crypto.md §3, spec/keys.md §1 Epochs and keysets).
 
 use crate::common::*;
 use osis_base::Role;
@@ -31,7 +31,7 @@ impl World {
     }
 }
 
-// spec/crypto.md §4 Derived and boxed roles: a random rotation of every role from derived epochs; the history boxes carry the derived secrets. §4 box forms: the mint admin gets
+// spec/keys.md §3 Derived and boxed roles: a random rotation of every role from derived epochs; the history boxes carry the derived secrets. §4 box forms: the mint admin gets
 // symmetric boxes, a holder sealed boxes naming its keyset, a holder sealed
 // boxes naming none; one box per (role, epoch) each.
 #[test]
@@ -79,7 +79,7 @@ fn own_secrets_switch() {
     // M opens with its own role secrets: an Opener over M's epochs.
     let errs = ingest(&w.a, &s, &Opener { holder: w.m, epochs: &me }, &mut ma, None).unwrap();
     assert!(errs.is_empty(), "{errs:?}");
-    // Opening establishes nothing; applying the rotation commit does (spec/crypto.md §4 Established and current).
+    // Opening establishes nothing; applying the rotation commit does (spec/keys.md §9 Established and current).
     assert!(ma.read.current().is_empty());
     let applied = |v: &mut ThingEpochs| assert!(rot.secrets.applied(v, osis_base::CommitId([1; 32]), &rot.keys).unwrap());
     applied(&mut ma);
@@ -109,7 +109,7 @@ fn own_secrets_switch() {
     }
 }
 
-// spec/crypto.md §4 Epochs and keysets: concurrent rotations of one role fork the epoch; each removes only boxes
+// spec/keys.md §1 Epochs and keysets: concurrent rotations of one role fork the epoch; each removes only boxes
 // keyed with that role at the epochs it superseded, so both rotations' boxes survive the merge in
 // either order and holders hold both secrets; the next rotation supersedes both and its history
 // box carries both.

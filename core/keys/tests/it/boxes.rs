@@ -1,4 +1,4 @@
-//! Grants, re-seals, history re-writes, box checks and sizes (spec/crypto.md §4 Sealing, spec/wire.md §7).
+//! Grants, re-seals, history re-writes, box checks and sizes (spec/keys.md §12 Sealing, spec/wire.md §7).
 
 use crate::common::*;
 use osis_base::Role;
@@ -53,7 +53,7 @@ impl Forked {
     }
 }
 
-// spec/crypto.md §4 Sealing: a grant writes the grantee's boxes for every granted role at each current
+// spec/keys.md §12 Sealing: a grant writes the grantee's boxes for every granted role at each current
 // epoch (forks included) and re-writes those epochs' history boxes unchanged; the grantee then
 // reads every earlier epoch.
 #[test]
@@ -81,7 +81,7 @@ fn grant_boxes_every_current_epoch() {
     assert!(gv.admin.held().next().is_none());
 }
 
-// spec/crypto.md §4 Sealing: a grantee gets a box per granted role and current epoch (read's forks
+// spec/keys.md §12 Sealing: a grantee gets a box per granted role and current epoch (read's forks
 // each get one).
 #[test]
 fn grant_box_per_role_and_epoch() {
@@ -116,7 +116,7 @@ fn grant_box_per_role_and_epoch() {
     assert!(f.forks.iter().all(|e| kv.read.secret(e).is_some()));
 }
 
-// spec/crypto.md §4 Sealing, spec/permissions.md §3 (re-seal; the other roles keep their epochs): a rotation of one role removes and
+// spec/keys.md §12 Sealing, spec/keys.md §14 (re-seal), §1 (the other roles keep their epochs): a rotation of one role removes and
 // writes boxes of that role only, so a holder's write rotation leaves its boxes at
 // both read forks, and the trigger finds nothing to re-seal.
 #[test]
@@ -144,7 +144,7 @@ fn rotation_keeps_other_roles_boxes() {
     assert!(f.forks.iter().all(|e| kv.read.secret(e).is_some()), "both read forks held");
 }
 
-// spec/permissions.md §3 Re-seal: a re-seal goes to the holder's newest keyset the node holds.
+// spec/keys.md §14 Re-seal: a re-seal goes to the holder's newest keyset the node holds.
 #[test]
 fn reseal_to_newest_keyset() {
     let mut f = forked();
@@ -240,7 +240,7 @@ fn sizes() {
     }
 }
 
-// spec/crypto.md §4 Established and current: "a secret learned only from a pending or invalid commit is kept for reading
+// spec/keys.md §9 Established and current: "a secret learned only from a pending or invalid commit is kept for reading
 // and never encrypted under until an applied valid box carries it". A pending grant's boxes
 // yield reading-only secrets; no encrypting getter returns them, even once the epochs are
 // established; the applied valid box makes them checked, and a later pending box changes
@@ -271,7 +271,7 @@ fn unchecked_boxes_are_reading_only() {
     assert_eq!(gv, before);
 }
 
-// spec/crypto.md §4 Established and current: what a reading-only secret opens through history boxes is reading-only too,
+// spec/keys.md §9 Established and current: what a reading-only secret opens through history boxes is reading-only too,
 // with the same sources, until the applied state carries it.
 #[test]
 fn reading_only_through_history() {
@@ -290,7 +290,7 @@ fn reading_only_through_history() {
     assert!(!gv.drop_reading_from(&from(2).commit));
 }
 
-// spec/crypto.md §4 Boxes: a box carrying a secret that is not its key's epoch's (a lying grant by an
+// spec/keys.md §4 Boxes: a box carrying a secret that is not its key's epoch's (a lying grant by an
 // may-grant holder, pending or applied) is ignored on sight, before or after the genuine box: the
 // genuine secret is held either way.
 #[test]
@@ -316,7 +316,7 @@ fn lying_box_ignored_in_either_order() {
     }
 }
 
-// spec/crypto.md §4: epochs known only from pending commits are bounded: at most
+// spec/keys.md §9 Reading-only secrets: epochs known only from pending commits are bounded: at most
 // `MAX_READING_PER_AUTHOR` per author and `MAX_READING` per role; a second source of one adds
 // no epoch; a source commit that applies or is dropped takes its secrets with it.
 #[test]
@@ -353,7 +353,7 @@ fn reading_epochs_bounded() {
     assert!(v.read.get(&e9).is_none() && v.read.is_reading_only(&e1));
 }
 
-// spec/crypto.md §4 Established and current: authors whose chain the node does not hold share one budget (throwaway
+// spec/keys.md §9 Established and current: authors whose chain the node does not hold share one budget (throwaway
 // identities gain nothing); a source counts by its author as the view holds it now.
 #[test]
 fn chainless_authors_share_one_budget() {
@@ -378,7 +378,7 @@ fn chainless_authors_share_one_budget() {
     assert_eq!(v.read.held_newest_first().len(), osis_keys::MAX_READING_PER_AUTHOR + 2);
 }
 
-// spec/crypto.md §4 History, spec/permissions.md §2.3: a history key may hold several live entries (an
+// spec/keys.md §7 History, spec/permissions.md §2.3: a history key may hold several live entries (an
 // may-grant holder's put next to the genuine one); a newer garbage entry wins the merged read, so
 // readers try each entry and still open the older epochs.
 #[test]
@@ -422,7 +422,7 @@ fn poisoned(f: &mut Forked) -> (osis_base::Tid, ThingEpochs, Secrets, osis_keys:
     (g, ge, s, alts, older, planted)
 }
 
-// spec/crypto.md §4 History: a may-grant holder's extra history entry listing made-up secrets cannot
+// spec/keys.md §7 History: a may-grant holder's extra history entry listing made-up secrets cannot
 // name the older epochs (each secret names its own), so the genuine entry gives every older
 // secret whatever the order of arrival or of the entries; what the lie lists is a planted
 // epoch: never established, so never encrypted under or put in a history box.
@@ -462,7 +462,7 @@ fn decaps(f: impl FnOnce()) -> u64 {
     osis_base::costs::take().into_iter().filter(|c| c.0 == "kem: decapsulate").map(|c| c.2).sum()
 }
 
-// spec/crypto.md §4 (Reading-only secrets: a box proves itself by what it opens): a box at an
+// spec/keys.md §9 (Reading-only secrets: a box proves itself by what it opens): a box at an
 // epoch whose checked secret the opener's view holds can only give that secret again, so it is
 // not opened, nor one whose reading-only secret is known from the same pending commit (read
 // again at each retry); a box at an epoch not held, or held for reading from another source or

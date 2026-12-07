@@ -54,4 +54,4 @@ Why the closure holds: an honest node that has a side and knows a departure from
 3. **Rank** stays on hold: forks do not need it, and it would bring irrevocability between equal ranks.
 
 ## Before building
-Model the filter over the walk's detection (roles-model `paths`: the plain walk wrapped, the switching properties unchanged), several nodes per side, and stores (the unjudged-body check above). Then: the header epoch field (spec/wire.md §4), widened carrying (spec/crypto.md §4 Carried), the filter module in osis-perm's caller, and deleting the pieces listed in the verdict.
+Model the filter over the walk's detection (roles-model `paths`: the plain walk wrapped, the switching properties unchanged), several nodes per side, and stores (the unjudged-body check above). Then: the header epoch field (spec/wire.md §4), widened carrying (spec/keys.md §12 Carried), the filter module in osis-perm's caller, and deleting the pieces listed in the verdict.

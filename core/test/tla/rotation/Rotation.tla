@@ -1,7 +1,7 @@
 ------------------------------- MODULE Rotation -------------------------------
 (* Read-role rotation, removals, grants, unit registration steps, claims and *)
-(* re-seal for one thing whose unit sits at one store (spec/crypto.md §3-§5,  *)
-(* spec/sync-store.md §2, spec/sync-store.md §6, spec/permissions.md §3-§4, spec/commits.md §2).      *)
+(* re-seal for one thing whose unit sits at one store (spec/crypto.md §3-§4, spec/keys.md, *)
+(* spec/sync-store.md §2, spec/sync-store.md §6, spec/permissions.md §4, spec/commits.md §2).      *)
 (* Crypto is access: sec[x] is the set of epochs whose secret x holds; a box   *)
 (* is a holder in ep[e].ob or a grant or re-seal commit in bx; a wrap is the  *)
 (* epoch a blob is under.                                                     *)
@@ -58,30 +58,30 @@ vars == <<ep, made, kn, sec, fsec, dep, hld, removed, granted, storeRot, before,
           steps, sealed, sealedRot, via, stranded, enc, leakP, online, budget>>
 
 ep_n(e) == ep[e].n
-\* spec/crypto.md §4: newest = greatest n, ties by lowest nonce (here: lowest id).
+\* spec/keys.md §9: newest = greatest n, ties by lowest nonce (here: lowest id).
 Newer(e, f) == ep_n(e) > ep_n(f) \/ (ep_n(e) = ep_n(f) /\ e < f)
 NewestOf(S) == CHOOSE e \in S : \A f \in S \ {e} : Newer(e, f)
-\* spec/crypto.md §4 Established and current: "A secret learned only from a pending or invalid commit is kept
+\* spec/keys.md §9 Established and current: "A secret learned only from a pending or invalid commit is kept
 \* for reading and never encrypted under until an applied valid box carries
 \* it." Enc(x) is what x may encrypt under: secrets from applied valid boxes
 \* only, never fsec (README: negative control with sec[x] \cup fsec[x]).
 Enc(x) == sec[x]
-\* spec/crypto.md §4 Established and current: an epoch is established at x when x applied its rotation commit
+\* spec/keys.md §9 Established and current: an epoch is established at x when x applied its rotation commit
 \* and, if x holds its secret, its names are met: x holds every removal its
 \* rotator held (ep[i].nm, rotation commits; the commit itself carries its own:
 \* the departs mark). Own rotations are in kn at once; no rotation commit is
 \* invalid; the thing has no secrets.0 snapshots (ASSUMPTIONS.md). Epoch 0
 \* is the derived epoch.
 Est(x) == {0} \cup {i \in kn[x] : i \notin Enc(x) \/ ep[i].nm \subseteq kn[x]}
-\* spec/crypto.md §4: current = established, and no established rotation supersedes it.
+\* spec/keys.md §9: current = established, and no established rotation supersedes it.
 Cur(x) == LET E == Est(x) IN {e \in E : ~\E f \in E : e \in ep[f].sup}
 HeldCur(x) == Cur(x) \cap Enc(x)
-\* spec/crypto.md §5: a node logging an entry wraps under the newest current read epoch whose
+\* spec/crypto.md §4: a node logging an entry wraps under the newest current read epoch whose
 \* secret it holds; a node holding none uses the newest established secret it
-\* holds (its stranded report only). spec/crypto.md §4: established epochs only.
+\* holds (its stranded report only). spec/keys.md §9: established epochs only.
 EncEp(x) == NewestOf(IF HeldCur(x) # {} THEN HeldCur(x) ELSE Enc(x) \cap Est(x))
 \* The boxes x knows of: those of the rotation commits it applied and of the
-\* grant and re-seal commits it read (spec/permissions.md §3 Re-seal: a re-seal goes under
+\* grant and re-seal commits it read (spec/keys.md §14 Re-seal: a re-seal goes under
 \* the thing's units, so every node learns its boxes).
 Holders(x, e) == (IF e \in kn[x] THEN ep[e].ob ELSE {})
                  \cup {b.m : b \in {c \in rd[x] : e \in c.eps}}
@@ -92,16 +92,16 @@ Holders(x, e) == (IF e \in kn[x] THEN ep[e].ob ELSE {})
 NamedRem(e) == UNION {ep[j].rem : j \in ep[e].nm} \cup ep[e].rem
 Covers(x, e) ==
   \A m \in dep[x] : m \in NamedRem(e) \/ (NoBoxCovers /\ m \notin Holders(x, e))
-\* spec/crypto.md §5: a rotation commit is wrapped under the newest epoch it supersedes.
+\* spec/crypto.md §4: a rotation commit is wrapped under the newest epoch it supersedes.
 WrapOf(k) == NewestOf(ep[k].sup)
 Top == steps[Len(steps)]
-\* spec/crypto.md §4 History: the history box holds "every distinct earlier secret of an
+\* spec/keys.md §7 History: the history box holds "every distinct earlier secret of an
 \* established epoch the rotator holds".
 Hist(a) == Enc(a) \cap Est(a)
 \* holders: boxed at epoch 0 or granted later
 Holding == (Nodes \ Late) \cup granted
 \* spec/sync-store.md §3 re-registration: an admin that holds the head's epoch and an
-\* established epoch newer than it issues a child at its newest (spec/crypto.md §4 Epochs and keysets).
+\* established epoch newer than it issues a child at its newest (spec/keys.md §1 Epochs and keysets).
 NeedsReg(a) == Top.ep \in Enc(a) /\ HeldCur(a) # {} /\ Newer(EncEp(a), Top.ep)
 \* spec/sync-store.md §3 claims: the claims bound to epoch e at the store are those of
 \* the holders boxed at e by the commits it holds (the rotation commit making e,
@@ -111,7 +111,7 @@ Claims(e) == (IF e = 0 \/ e \in storeRot THEN ep[e].ob ELSE {})
 \* spec/sync-opens.md §4, the one open rule: the sync proof of a step on the path
 \* (the head's whole, an older one's up to that step's end, which serves the
 \* rotations superseding it: abstracted, ASSUMPTIONS.md) or a head claim key.
-\* Opening is not encrypting under (spec/crypto.md §4 Blocked): any held secret opens.
+\* Opening is not encrypting under (spec/keys.md §11 Blocked): any held secret opens.
 CanOpen(x) ==
   \/ \E j \in 1..Len(steps) : steps[j].ep \in sec[x]
   \/ x \in Claims(Top.ep)
@@ -126,7 +126,7 @@ FromStore(x, k) == /\ CanOpen(x) /\ k \in storeRot /\ Readable(x, k)
                    /\ InOrder => \A j \in before[k] : WrapOf(j) \in sec[x] /\ ~Withheld(x, j) => j \in kn[x]
 FromPeer(x, y, k) == ~InOrder /\ y # x /\ online[y] /\ k \in kn[y] /\ Readable(x, k)
 
-\* spec/permissions.md §3: re-seal is decided "at the end of a complete sync pass of
+\* spec/keys.md §14: re-seal is decided "at the end of a complete sync pass of
 \* the thing's units (one that read the log of every store and peer it
 \* syncs them with to its end)": the store, and every co-reader peer the node
 \* has synced with (received from) that is online (R8).
@@ -136,7 +136,7 @@ StoreDone(a) == /\ CanOpen(a)
 PeerDone(a, y) == \A k \in kn[y] : ~Readable(a, k)
 FullPass(a) == StoreDone(a) /\ \A y \in via[a] : online[y] => PeerDone(a, y)
 
-\* spec/permissions.md §3 re-seal trigger: a current holder seen without a box at a
+\* spec/keys.md §14 re-seal trigger: a current holder seen without a box at a
 \* current epoch, or whose report says it is stranded; only at epochs
 \* established through their rotation commits (all of Est here).
 Miss(a, m) == {e \in HeldCur(a) : m \notin Holders(a, e)}
@@ -164,14 +164,14 @@ Init ==
   /\ online = [x \in Nodes |-> TRUE]
   /\ budget = [w |-> 0, off |-> 0, p |-> 0]
 
-\* spec/permissions.md §3 Epochs and keysets / spec/crypto.md §4 Epochs and keysets: fresh epoch n+1 superseding the current ones
+\* spec/keys.md §1 Epochs and keysets / spec/keys.md §1 Epochs and keysets: fresh epoch n+1 superseding the current ones
 \* of the rotator, boxed to every current holder it knows, history box of
 \* every established secret it holds. R: the removals this commit carries
 \* (spec/commits.md §2: a removal and the rotation it requires are one commit).
-\* spec/permissions.md §3 Sealing: a holder it boxes that holds no box at a current read epoch
+\* spec/keys.md §12 Sealing: a holder it boxes that holds no box at a current read epoch
 \* before it (as the rotator knows) also opens the rotation: by its claim,
 \* whose W carries the blob key (spec/sync-store.md §3).
-\* spec/crypto.md §4 names: the removals the rotator holds (its applied rotation
+\* spec/keys.md §6 names: the removals the rotator holds (its applied rotation
 \* commits carrying one).
 RotateR(a, R) ==
   /\ online[a] /\ Cardinality(made) <= MaxE
@@ -196,7 +196,7 @@ Rotate(a) == RotateR(a, {})
 \* A Late holder is removed only once granted, and never granted again (a
 \* re-grant of a departed party is out of scope).
 Remove(m) == m \in (Departing \cap Holding) \ removed /\ RotateR(Remover, {m})
-\* spec/permissions.md §3 Rotation duties / spec/crypto.md §4 Blocked: MUST rotate before encrypting under an epoch
+\* spec/keys.md §13 Rotation duties / spec/keys.md §11 Blocked: MUST rotate before encrypting under an epoch
 \* that does not cover a known departure: a content write (pending while the
 \* budget lasts) or a re-seal box (this model re-seals only at covering
 \* epochs; Depth0 CarryFree re-seals at blocked ones). MAY eagerly.
@@ -218,7 +218,7 @@ Register(a) ==
 \* rotated here), before the step.
 LogRot(a, k) ==
   /\ online[a] /\ k \in kn[a] \ storeRot /\ k # 0
-  \* spec/permissions.md §3 Rotation duties: a remover logs the removal before any other logging.
+  \* spec/keys.md §13 Rotation duties: a remover logs the removal before any other logging.
   /\ \A j \in kn[a] \ storeRot : ep[j].rem # {} => j = k
   /\ storeRot' = storeRot \cup {k}
   /\ before' = [before EXCEPT ![k] = storeRot]
@@ -233,7 +233,7 @@ LogBox(a, b) ==
   /\ sealed' = sealed \cup {<<b.m, e>> : e \in b.eps}
   /\ leakP' = (leakP \/ ~(b.eps \cup {b.w} \subseteq sec[a]))
 
-\* spec/crypto.md §4 Sealing: a grant writes the grantee's boxes at each current epoch (with
+\* spec/keys.md §12 Sealing: a grant writes the grantee's boxes at each current epoch (with
 \* their history boxes), its claim carrying the commit's blob key; the grant commit goes under the
 \* unit wrapped under the granter's newest epoch. Unfair (a choice).
 Grant(a, m) ==
@@ -256,8 +256,8 @@ RecvBox(x, b) ==
   /\ UNCHANGED <<ep, made, kn, fsec, dep, removed, granted, storeRot, before, bx, steps,
                  sealed, sealedRot, via, stranded, enc, leakP, online, budget>>
 
-\* spec/crypto.md §4 Blocked: never encrypt under an epoch that does not cover a known
-\* departure; spec/crypto.md §5: a node holding no current secret writes nothing.
+\* spec/keys.md §11 Blocked: never encrypt under an epoch that does not cover a known
+\* departure; spec/crypto.md §4: a node holding no current secret writes nothing.
 WriteContent(a) ==
   /\ online[a] /\ budget.w < Writes /\ ~NeedsReg(a) /\ HeldCur(a) # {}
   /\ Covers(a, EncEp(a))
@@ -292,7 +292,7 @@ TakeSealedRot(x, k) ==
                  via, stranded, enc, leakP, online, budget>>
 Recv(x, k) == RecvStore(x, k) \/ \E y \in Nodes : RecvPeer(x, y, k)
 
-\* spec/permissions.md §3 Re-seal: SHOULD re-seal (treated as done: fair), with the epochs'
+\* spec/keys.md §14 Re-seal: SHOULD re-seal (treated as done: fair), with the epochs'
 \* history boxes, its blob key sealed to the holder, and logged under the thing's units like
 \* any role commit (wrapped under the newest epoch); boxing and that
 \* wrap are encrypting under, so only at epochs covering every departure the
@@ -305,7 +305,7 @@ Reseal(a, m) ==
   /\ UNCHANGED <<ep, made, kn, sec, fsec, dep, hld, removed, granted, storeRot, before, steps,
                  sealedRot, via, enc, online, budget>>
 
-\* spec/crypto.md §4 History: the grant or re-seal re-writes each boxed epoch's history box;
+\* spec/keys.md §7 History: the grant or re-seal re-writes each boxed epoch's history box;
 \* the holder takes it by its claim once it opens S (spec/sync-store.md §3).
 TakeSealed(m, e) ==
   /\ online[m] /\ CanOpen(m) /\ <<m, e>> \in sealed
@@ -314,7 +314,7 @@ TakeSealed(m, e) ==
   /\ UNCHANGED <<ep, made, kn, fsec, dep, hld, removed, granted, storeRot, before, bx, rd, steps,
                  sealedRot, via, stranded, enc, leakP, online, budget>>
 
-\* Adversary (spec/crypto.md §4 Boxes): anyone can seal a box to a holder's keys.0 in a
+\* Adversary (spec/keys.md §4 Boxes): anyone can seal a box to a holder's keys.0 in a
 \* commit that stays pending or is invalid, naming an existing epoch with a
 \* secret of its choosing; the holder keeps it for reading only (fsec).
 Plant(x, e) ==
@@ -379,21 +379,21 @@ TypeOK == /\ made \subseteq Ids /\ removed \subseteq Departing /\ granted \subse
                               /\ fsec[x] \subseteq made /\ via[x] \subseteq Nodes
                               /\ rd[x] \subseteq bx
 
-\* spec/crypto.md §4 covers rule, its purpose: content a writer encrypted while it
+\* spec/keys.md §10 covers rule, its purpose: content a writer encrypted while it
 \* knew of M's departure is never readable by M.
 NoLeak == \A c \in enc : \A m \in c[2] : c[1] \notin sec[m]
-\* spec/permissions.md §3 Rotation duties "requires rotating every role secret M could open": a
+\* spec/keys.md §13 Rotation duties "requires rotating every role secret M could open": a
 \* departed holder never holds an epoch whose rotation did not box it.
 DepartedLocked == \A m \in removed : \A e \in sec[m] : m \in ep[e].ob
-\* spec/crypto.md §4 Established and current: a secret from a planted box (a non-holder's pending or invalid
+\* spec/keys.md §9 Established and current: a secret from a planted box (a non-holder's pending or invalid
 \* commit) never becomes an encrypting key: nothing was wrapped, boxed,
 \* history-boxed or signed under it.
 NoPlantedKey == ~leakP
 
-\* spec/permissions.md §3 Rotation duties / spec/sync-opens.md §4: every current holder eventually opens every
+\* spec/keys.md §13 Rotation duties / spec/sync-opens.md §4: every current holder eventually opens every
 \* current epoch (by claims, downloads or re-seal) ...
 CurrentOpens == <>[](\A x \in Holding \ removed : GCur \subseteq sec[x])
 \* ... and reads the unit: every epoch content was written under (for a
-\* grantee, older epochs by the history box, spec/crypto.md §4 History).
+\* grantee, older epochs by the history box, spec/keys.md §7 History).
 ReadsAll == <>[](\A x \in Holding \ removed : \A c \in enc : c[1] \in sec[x])
 =============================================================================

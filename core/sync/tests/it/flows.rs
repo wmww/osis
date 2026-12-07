@@ -8,7 +8,7 @@ use osis_engine::sync::Unit;
 use osis_engine::flows::Lowering;
 
 
-// spec/permissions.md §3 (Re-seal: a node that may rotate re-seals a current holder without a box
+// spec/keys.md §14 (Re-seal: a node that may rotate re-seals a current holder without a box
 // at a current epoch; Complete pass: it decides at the end of a complete pass of the thing's sync
 // IDs): node 0 grants node 2 read while node 1, an admin cut off from it, removes node 3 (a
 // rotation); once healed node 2 has no box at node 1's epoch, and an admin re-seals it at the end
@@ -99,7 +99,7 @@ fn a_paired_node_pairs_another() {
     assert!(w.engine(n).node_root().is_some());
 }
 
-// spec/crypto.md §4 (State at a cut), §5 (Passing on: floors), notes/history-less-grant.md (What
+// spec/keys.md §17 (State at a cut), §17 (Passing on: floors), notes/history-less-grant.md (What
 // a newcomer gets): node 0 writes t twice, then grants node 1's account read without
 // history (told by a locator); node 1 holds t. Through only sync it reads t's current value, holds no body carrying
 // an earlier write of it, and reads what node 0 writes next.
@@ -135,7 +135,7 @@ fn a_from_now_grantee_reads_the_current_state_and_no_earlier_write() {
     assert_eq!(w.engine(1).get(&t, &value_ak()).unwrap(), Some(Value::Str("after".into())), "what follows the grant");
 }
 
-// spec/history.md §2 (Fixed retention), §5 (Covered), spec/crypto.md §4 (Established: a `secrets.0`
+// spec/history.md §2 (Fixed retention), §5 (Covered), spec/keys.md §9 (Established: a `secrets.0`
 // snapshot keys its epochs): node 0 grants and removes node 1 three times on t (each removal
 // rotates), node 2 writing; past `ROLE_KEEP` its role-class snapshots cover the replaced boxes,
 // which every node drops. Three: after two the bodies cost about twice the snapshot, on the

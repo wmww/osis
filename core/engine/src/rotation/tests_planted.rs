@@ -1,4 +1,4 @@
-//! Entries at epochs no valid rotation made (spec/crypto.md §4 Established, the `secrets.0`
+//! Entries at epochs no valid rotation made (spec/keys.md §9 Established, the `secrets.0`
 //! compaction snapshot). A history add needs only the role its key names and a box only write,
 //! so a reader or a writer can key `secrets.0` at a made-up epoch; a snapshot vouches for every
 //! epoch it keys, so it leaves those out and never waits for them.
@@ -65,7 +65,7 @@ fn based(lp: &LocalPeer, i: usize, g: Tid, e: &Epoch) -> bool {
     r.established_names_aside().contains_key(e) || r.unsuperseded().contains(e) || r.is_established(e)
 }
 
-// spec/crypto.md §4 (A `secrets.0` compaction snapshot leaves out every live box: keys only epochs established at its writer, names
+// spec/keys.md §9 (A `secrets.0` compaction snapshot leaves out every live box: keys only epochs established at its writer, names
 // aside), spec/history.md §5 (Covered: join). Invariant: a reader's history add or a writer's
 // box at an epoch no valid rotation made never stops an admin compacting `secrets.0`, is never
 // based anywhere (the snapshot carries it to nobody), and is lost nowhere (its commit stays
@@ -178,7 +178,7 @@ fn granted_before_rotation(lp: &mut LocalPeer, g: Tid, n: Tid, role: Role, put: 
     (e, gr)
 }
 
-// spec/crypto.md §4 Sealing, spec/history.md §5: a grant boxing N at e reaching admin C before e's
+// spec/keys.md §12 Sealing, spec/history.md §5: a grant boxing N at e reaching admin C before e's
 // rotation commit R. C compacts: e is not verified there, so the grant's entries stay beside the
 // snapshot, and nothing is lost at the nodes where e is current (N keeps its box and reads under
 // e). Once R arrives, C's next snapshot carries them and covers the grant.
@@ -236,7 +236,7 @@ fn mixed_commit_not_absorbed() {
     }
 }
 
-// spec/crypto.md §4 (Established and current), spec/permissions.md §3 Derived and boxed roles: Y is minted with admin g,
+// spec/keys.md §9 (Established and current), spec/keys.md §3 Derived and boxed roles: Y is minted with admin g,
 // its epochs derived from g's (no keyset). W (peer 1), a writer of g, writes a `secrets.0` part on
 // Y boxing reader R (peer 2) at a read epoch of its choosing, with no `keys.0`. No keyset
 // establishes that epoch, so no node takes it current: R's writes on Y reach A (peer 0), and A's

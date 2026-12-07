@@ -1,4 +1,4 @@
-//! Finalizing timed grants (spec/permissions.md §2.3 Finalize, spec/validity.md §1; spec/crypto.md §4 Holders for keys): a grant
+//! Finalizing timed grants (spec/permissions.md §2.3 Finalize, spec/validity.md §1; spec/keys.md §2 Holders for keys): a grant
 //! past its `until` is no departure for keys until a node with write (an admin for an admin grant)
 //! removes it with no frontier, a finalize, carrying the rotation. Peers: 0 is mint admin of `t` (account A),
 //! 1 and 3 write on it (W, W2), 2 is the timed guest G, whose clock lags: it reads on as long as
@@ -55,7 +55,7 @@ fn holds(lp: &LocalPeer, i: usize, t: Tid, m: Tid) -> bool {
     lp.peers[i].engine.core.key_holders(&t).iter().any(|(x, _)| *x == m)
 }
 
-/// Re-seal rounds by the mint admin and the writers (spec/permissions.md §3 Re-seal), spread after each.
+/// Re-seal rounds by the mint admin and the writers (spec/keys.md §14 Re-seal), spread after each.
 fn reseal(lp: &mut LocalPeer, t: Tid) {
     for _ in 0..2 {
         for i in [0, 1, 3] {
@@ -65,7 +65,7 @@ fn reseal(lp: &mut LocalPeer, t: Tid) {
     }
 }
 
-// spec/permissions.md §2.3 (finalize), §3 Rotation duties; spec/crypto.md §4 Blocked: a writer about to write after a
+// spec/permissions.md §2.3 (finalize), spec/keys.md §13 Rotation duties; spec/keys.md §11 Blocked: a writer about to write after a
 // reader's `until` finalizes the grant: its removal, with no frontier, rotates, so the guest
 // reads nothing written after it, even holding its old secrets and a clock before `until`. Every
 // node applies the finalize from its stamp and held writes alone (the guest's own clock lags), and
@@ -146,7 +146,7 @@ fn a_writer_cannot_finalize_an_ended_admin_grant() {
     }
 }
 
-// spec/permissions.md §2.3 (Finalize), §3 (re-seal): a renewal ordered before a writer's finalize
+// spec/permissions.md §2.3 (Finalize), spec/keys.md §14 (re-seal): a renewal ordered before a writer's finalize
 // wins: the finalize, made not knowing it, applies nothing, its rotation left the guest out, and
 // the re-seal brings it back.
 #[test]
@@ -165,7 +165,7 @@ fn a_renewal_before_the_finalize_wins() {
     assert!(sealed_write(&mut lp, 0, t, "later").contains(&2), "re-sealed");
 }
 
-// spec/permissions.md §2.3 (Finalize), spec/crypto.md §4 (forks): two writers finalizing the same
+// spec/permissions.md §2.3 (Finalize), spec/keys.md §1 (forks): two writers finalizing the same
 // ended grant at once fork the rotation; once their commits and re-seals spread, every node reads
 // the same roster and current epochs, and the guest reads nothing new.
 #[test]
@@ -195,7 +195,7 @@ fn concurrent_finalizes_converge() {
     }
 }
 
-// spec/permissions.md §3 (an `until` passing; finalize), §3 (Lost access): a finalize counts as
+// spec/keys.md §15 (an `until` passing; finalize), §15 (Lost access): a finalize counts as
 // the `until` it finalizes at the guest: arriving while the guest hears its units out, it drops
 // nothing at once; an explicit removal would.
 #[test]

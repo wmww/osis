@@ -84,7 +84,7 @@ impl At {
     }
     /// The current state at the end of time: only grants without `until` count.
     pub const END: At = At { point: None, ts: None };
-    /// The current state as keys see it (spec/crypto.md §4 Holders for keys): every `until` disregarded, a
+    /// The current state as keys see it (spec/keys.md §2 Holders for keys): every `until` disregarded, a
     /// removal's retain value (`until` 0, spec/permissions.md §2.2) counting as no grant.
     pub const KEYS: At = At { point: None, ts: Some(Ts::ZERO) };
 }
@@ -474,7 +474,7 @@ impl<S: Store> Timeline<S> {
 
     /// Whether held grant write `w` would apply at its key were its holder's grant `old` there, the
     /// rest as the walk has it: its verdict over another state of its own grant, such as a second
-    /// removal of a holder another write removed first (spec/crypto.md §4, Covers).
+    /// removal of a holder another write removed first (spec/keys.md §10, Covers).
     pub fn applies_over(&self, w: &WriteId, old: Option<Grant>) -> bool {
         self.part_of(w).is_some_and(|p| self.paths.would_apply(&p, old))
     }
@@ -604,7 +604,7 @@ impl<S: Store> Timeline<S> {
     }
 
     /// The grants at the end, each grant whose last write is a finalize (spec/permissions.md
-    /// §2.3 Finalize) as it stood just before it: what an `until` passing alone ended (§3 Lost
+    /// §2.3 Finalize) as it stood just before it: what an `until` passing alone ended (spec/keys.md §15 Lost
     /// access).
     pub fn edges_unfinalized(&self) -> EdgesAt<'_> {
         let mut e = self.edges_at(None);
@@ -780,7 +780,7 @@ impl<S: Store> Timeline<S> {
     }
 
     /// `node`'s roles over every grant the walk applied, the ended ones included: what it
-    /// reached by the paths the held writes show (spec/crypto.md §4 Holders for keys: removals,
+    /// reached by the paths the held writes show (spec/keys.md §2 Holders for keys: removals,
     /// finalizes and a retain value end a path; `until` is disregarded). A path may join grants
     /// that never stood at once. O(the applied writes).
     pub fn roles_ever(&self, node: &Tid) -> BTreeMap<Tid, Role> {

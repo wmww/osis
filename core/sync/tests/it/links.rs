@@ -547,7 +547,7 @@ fn race_flipped() -> (World, ShareLink, osis_base::Tid, osis_base::Tid) {
     (w, link, a1, a2)
 }
 
-// spec/links.md §1 (Single use), §2 (First contact), spec/validity.md §1, spec/permissions.md §3 (No secret taken back): the
+// spec/links.md §1 (Single use), §2 (First contact), spec/validity.md §1, spec/keys.md §15 (No secret taken back): the
 // flipped race's winner, which dropped K's secrets and units as a void grant's holder, kept the
 // link's peers, so the finalization reaches it; it holds its grant, fetches what it dropped and
 // reads K again (`race_flipped`). The finalization lies under an epoch the winner takes only

@@ -63,6 +63,6 @@ The engine keeps a loose record only while a store entry names a blob carrying i
 Its served head is the one its engine judges (`head::serve`, from `follow`'s `heads`).
 
 Its own entries plus those it pulled:
-- one that opened to a commit held here (`Opening::Held`) is kept as it came, so readers pass the writer's blob on and encrypt afresh only where spec/crypto.md §5 requires. Charged to no one when it brought something new; a duplicate of what is held is charged to its bringer unless stamped, so a reader's fresh encryptions of held commits fill only its own peer budget;
+- one that opened to a commit held here (`Opening::Held`) is kept as it came, so readers pass the writer's blob on and encrypt afresh only where spec/crypto.md §4 requires. Charged to no one when it brought something new; a duplicate of what is held is charged to its bringer unless stamped, so a reader's fresh encryptions of held commits fill only its own peer budget;
 - one that did not open, or opened to a commit pending in the engine (`Engine::pends`): streams' `take_body` logs it as the commit's carrier, charged to the peer when unstamped;
 - a pulled record or list blob is kept as it came (judged by read's `cert_blobs`); a pulled piece is taken and not kept (`Opening::Taken`).

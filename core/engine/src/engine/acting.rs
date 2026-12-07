@@ -110,7 +110,7 @@ impl Engine {
         holder.is_public() || reads(holder) || self.grants_of(holder).iter().any(reads)
     }
 
-    /// Mints things as actors (spec/crypto.md §3 Actors), each with its mint admin (a thing, or one
+    /// Mints things as actors (spec/keys.md §1 Actors), each with its mint admin (a thing, or one
     /// minted before it here), then commits what `also` builds for them, in order, all in one
     /// transaction: a crash or a failure leaves all or none (`flows::links` shares the shape). Their
     /// tids, in `admins`' order.
@@ -136,7 +136,7 @@ impl Engine {
     }
 }
 
-/// Mints the things of `recs` as actors (spec/permissions.md §3 Epochs and keysets), in order, each one's record in
+/// Mints the things of `recs` as actors (spec/keys.md §1 Epochs and keysets), in order, each one's record in
 /// the rotation making it one, ahead of the commits the transaction writes for them.
 pub(crate) fn mint_actors_in(tx: &mut Tx<'_>, recs: Vec<osis_base::CreationRecord>, done: &mut Done) -> Result<()> {
     for rec in recs {

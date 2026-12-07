@@ -1,7 +1,7 @@
 //! Deleting a large value's pieces by link (spec/sync-compaction.md §1 Freed links): a node
 //! dropping a body records the body's links in a durable per-thing **freed set** and, link by
 //! link, judges each against the sources of its thing it still holds (bodies and live states): a
-//! piece one of them reaches stays; a held piece not salted as the thing's (spec/crypto.md §6
+//! piece one of them reaches stays; a held piece not salted as the thing's (spec/crypto.md §5
 //! piece salt: fixed by its framer, so no link forges it) is no piece of the thing by that link
 //! and leaves the set untouched; an unreached interior node is walked (its bytes held or fetched)
 //! and its links join the set; an unreached piece is dropped here and deleted at every peer's

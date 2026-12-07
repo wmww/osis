@@ -1,5 +1,5 @@
 # Engine: lost access and forgetting
-> Summary: How a node drops what it lost read access to (spec/permissions.md §3 Lost access): when a thing counts as lost, nothing taken back, owed role commits, the pass-gated drop, losses by time, what forgetting erases and keeps, kept copies, self-removal drops.
+> Summary: How a node drops what it lost read access to (spec/keys.md §15 Lost access): when a thing counts as lost, nothing taken back, owed role commits, the pass-gated drop, losses by time, what forgetting erases and keeps, kept copies, self-removal drops.
 
 ## Principle
 A node holds no secret of a thing it cannot read. Whether a thing is lost is a value of the held state (no list fed by arrivals), dropped only once sync has had its chance to bring the role back; the one place secrets are taken enforces the rule for whatever arrives later.
@@ -23,7 +23,7 @@ What this node owes before it next encrypts under a thing (finalizes, required r
 
 ## The drop (`Engine::lost_due`, `lost_passed`, `drop_lost`)
 - `lost_due(a)`: a loss on record (a grant of the node ended or lowered on a thing reaching `a`, or reading-only secrets outliving their source) and lost by judgement, with no own self-removal behind it waiting; read with the memo clock up to the next `until` on what reaches `a`, so every cause makes it due alike.
-- **Pass gate** (spec/permissions.md §3 Lost access): osis-sync drops `a` only once a complete pass of each unit of `a` read here began after the loss was first judged. Until then the node keeps the secrets and syncs; what the pass brings may give the role back. With no unit of `a` read it drops at once. A thing let go loses no role by that, so a timed loss never races its release; the release carries out due drops first, so a retained copy keeps what it held.
+- **Pass gate** (spec/keys.md §15 Lost access): osis-sync drops `a` only once a complete pass of each unit of `a` read here began after the loss was first judged. Until then the node keeps the secrets and syncs; what the pass brings may give the role back. With no unit of `a` read it drops at once. A thing let go loses no role by that, so a timed loss never races its release; the release carries out due drops first, so a retained copy keeps what it held.
 - An app driving the engine alone has no passes: `role_duties()` drops every thing `lost_due` names.
 - Rejected: a work list fed by received role commits (every source of a loss needed its own feeding, and the gate a re-list on every pass).
 
@@ -36,11 +36,11 @@ A thing whose role would be there with every grant's time ahead is lost by time:
 - **Sealed pending boxes** (`b/`): an unapplied commit by an author who may grant now, boxing the node an epoch newer than any it held (a re-grant after a rotation that left it out), keeps its `secrets.0` part sealed, giving nothing until it applies. A box at a held epoch is from before the removal and goes.
 - Incremental, no reload (shared with release): forgotten aspects are rebuilt to nothing, the indexes stay current and persisted, cost flat in what was not lost. A drop then a re-grant reads as an open of the store would. A re-granted holder regains content by sync only: own writes that reached no other node are gone.
 
-## Kept copies (`K/`; spec/permissions.md §3 Retain)
+## Kept copies (`K/`; spec/keys.md §16 Retain)
 - `keeps` is a least fixpoint over ended grants saying retain, live ways from a kept holder and held marks, every way only by a grant with key access (a keyless grant reads nothing through it, so keeps nothing). Key access is the grant's as it last stood for keys; a backdated removal reads only a state an honest write there would have. Holders cannot keep each other. Every drop re-judges every mark.
 - A kept copy keeps its content and loses `secrets.0`: no secret, no sync, no write; later content parts on it are stripped. The user drops one with `LostScope::Kept`. Who reads it through the API: notes/client-port.md §3.
 
 ## Self-removal drops (the facade's `sync/held.rs`)
-- Applying an own self-removal (by this node, its account or a link key it holds; local or received) puts it in `held_wait` (`hw/`, durable), so the writer and every sibling wait alike (spec/permissions.md §3 Own self-removal). While it waits, key judgements treat it as not applied for a role the node may not rotate, so the leaver can still seal it under the units it leaves, and those units stay synced.
+- Applying an own self-removal (by this node, its account or a link key it holds; local or received) puts it in `held_wait` (`hw/`, durable), so the writer and every sibling wait alike (spec/keys.md §15 Own self-removal). While it waits, key judgements treat it as not applied for a role the node may not rotate, so the leaver can still seal it under the units it leaves, and those units stay synced.
 - Status calls `Engine::removal_done` once it is out (notes/sync-status.md Self-removals), which drops each lost thing with no other own self-removal waiting behind it. Only lost things drop, so a wrong `removal_done` delays or ends a wait but drops nothing still read. No timeout: a peer that never takes it keeps it waiting.
 - Rejected: a refusal or a rotation leaving the leaver out as the signal (a hostile peer gives it for free); a rotation naming its departures (leaks names); a bounded leaving period (a picked number); dropping in the removal's own transaction (it must still seal the removal); setting the wait in the writing flow alone (a sibling that pulled the removal would drop before a source has it).

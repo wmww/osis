@@ -418,7 +418,7 @@ fn bobs_holding(w: &mut World, t: Tid) -> Option<Holding> {
     [Unit::kept(s), Unit::thing(s)].iter().find_map(|u| w.engine(1).sync_holder(u).unwrap())
 }
 
-// spec/sync-store.md §2 (Unit), spec/permissions.md §3 (Lost access): Alice grants Bob read on
+// spec/sync-store.md §2 (Unit), spec/keys.md §15 (Lost access): Alice grants Bob read on
 // T, removes him and grants him sync, and tells him; Bob holds T by a strong. His sync secret
 // comes by the grant's claim alone, which no step his `keys.0` (of his reading) records bears: he
 // keeps T unread, and never drops the claim's secret for lost access.
@@ -434,7 +434,7 @@ fn a_reader_removed_then_granted_sync_keeps_it_unread() {
     assert_eq!(dropped, 0, "a node holding sync secrets alone dropped them for lost access");
 }
 
-// spec/permissions.md §3 (Lost access: a sync secret whose epoch covers every departure of its own
+// spec/keys.md §15 (Lost access: a sync secret whose epoch covers every departure of its own
 // things stays, a claim's, after a grant it cannot read): in one go, Alice grants Bob sync on T, removes him,
 // grants him read, removes him and grants him sync again; Bob holds T by a strong and is told. Losing
 // read he keeps the newest sync epoch, the last grant's claim's: he keeps T unread at its head.
@@ -569,8 +569,8 @@ fn newest_read(w: &mut World, i: usize, t: &Tid) -> osis_crypto::Epoch {
     w.engine(i).epochs(t).unwrap().read.newest().unwrap()
 }
 
-// spec/permissions.md §3 (Required rotation: a removal and its rotation are one role commit),
-// spec/crypto.md §4 (Reported): Bob's node 1 removes node 3 from Bob's account. The removal
+// spec/keys.md §13 (Required rotation: a removal and its rotation are one role commit),
+// spec/keys.md §12 (Reported): Bob's node 1 removes node 3 from Bob's account. The removal
 // is Bob's new keyset, which node 1 logs under T; Alice, meeting only Carol's store, takes it
 // with the removal, rotates T before she writes and boxes Bob at the new keyset: Bob reads
 // what she writes, node 3 holds none of T's epochs since, and Bob is never stranded.
@@ -595,8 +595,8 @@ fn a_removal_from_a_reader_reaches_the_writer_with_its_new_keyset() {
     assert!(w.engine(1).stranded(&s).unwrap().is_none(), "Bob is not stranded");
 }
 
-// spec/permissions.md §3 (the departure stays uncovered until the next node that may rotate does
-// so: a self-removal carries none), spec/crypto.md §4 (Holders: a departure from
+// spec/keys.md §13 (the departure stays uncovered until the next node that may rotate does
+// so: a self-removal carries none), spec/keys.md §12 (Holders: a departure from
 // M reaches A only as M's new keyset): node 3 leaves Bob's account itself, meeting only node 1.
 // Node 1 rotates Bob's account and logs the keyset under T; Alice takes it and re-keys T: Bob
 // reads what she writes, under an epoch node 3 never held, and is never stranded.

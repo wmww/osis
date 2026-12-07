@@ -1,6 +1,6 @@
-//! Grant writes (spec/permissions.md §2, §3 Sealing, spec/validity.md §1.7 Frontier, §1.8 The list): grants with the grantee's boxes, changes,
+//! Grant writes (spec/permissions.md §2, spec/keys.md §12 Sealing, spec/validity.md §1.7 Frontier, §1.8 The list): grants with the grantee's boxes, changes,
 //! removals and lowerings carrying the target's rotation, may-grant grants and self-removals,
-//! the frontier (spec/crypto.md §5).
+//! the frontier (spec/crypto.md §4).
 
 use super::{Done, now_ts, put_grant, put_secrets};
 use crate::engine::{Engine, Tx};
@@ -22,12 +22,12 @@ pub struct Lowering {
     pub holder: Tid,
     pub new: Option<Grant>,
     /// A removal's word (`new` `None`): retain or erase; `None`: the thing's default in force
-    /// (spec/permissions.md §3, Retain).
+    /// (spec/keys.md §16, Retain).
     pub retain: Option<bool>,
 }
 
 /// What `d` writes on the holder's grant on `target`, standing at `old`: `d.new`, or for a removal
-/// saying retain the value that says so (spec/permissions.md §3, Retain).
+/// saying retain the value that says so (spec/keys.md §16, Retain).
 fn written(core: &crate::engine::Core, target: &Tid, old: Option<&PermGrant>, d: &Lowering) -> Result<Option<Grant>> {
     if d.new.is_some() {
         return match d.retain.is_some() || d.new.as_ref().is_some_and(|n| n.until == Some(osis_base::Time(0))) {
@@ -35,13 +35,13 @@ fn written(core: &crate::engine::Core, target: &Tid, old: Option<&PermGrant>, d:
             false => Ok(d.new.clone()),
         };
     }
-    // only a grant at read or above retains a copy (spec/permissions.md §3 Retain): a removal of
+    // only a grant at read or above retains a copy (spec/keys.md §16 Retain): a removal of
     // a lower one is the plain reset whatever it says
     let retain = old.is_some_and(|o| o.role >= Role::Read) && d.retain.unwrap_or_else(|| crate::apply::validity::retain_default(core, target));
     Ok(retain.then_some(Grant { role: Role::Read, until: Some(osis_base::Time(0)), may_grant: false, retain: false, floor: None }))
 }
 
-/// What a grant hands its holder of what was written before it (spec/crypto.md §4, Floors).
+/// What a grant hands its holder of what was written before it (spec/keys.md §8, Floors).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum History {
     /// Everything this node holds (the history boxes of each epoch it boxes).
@@ -53,7 +53,7 @@ pub enum History {
 
 /// A grant or a raise of `holder`'s grant on `target` by `who` (its node thing, or a held link key
 /// signing), with the grantee's boxes for every granted role at each current epoch
-/// (spec/crypto.md §4 Sealing). An admin's grant, or a may-grant grant (spec/permissions.md §2.3) where
+/// (spec/keys.md §12 Sealing). An admin's grant, or a may-grant grant (spec/permissions.md §2.3) where
 /// `who`'s effective may-grant allows it and the holder has no current grant. `leave`: the signer's
 /// own grant removed in the same commit (a single-use redemption, spec/links.md §1 Single use).
 /// `frontier`: the one a grant that audits carries (`Engine::grant_signed_then`). `history`:
@@ -77,8 +77,8 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
     let old = tx.core.timelines().get(&target).and_then(|tl| tl.roster(&target, At::now(ts)).get(&holder).copied());
     let may_grant = tx.core.timelines().get(&target).and_then(|tl| tl.may_grant(&who, &target, At::now(ts)));
     // below the holder's grant for keys (one past its `until` included, still in the state) a
-    // grant would be the holder's departure, whose rotation it does not carry (spec/permissions.md
-    // §3 Rotation duties): a lowering makes it
+    // grant would be the holder's departure, whose rotation it does not carry (spec/keys.md
+    // §13 Rotation duties): a lowering makes it
     let below = tx.core.timelines().get(&target).is_some_and(|tl| rotation::key_role(tl.edges_at(None).get(&holder, &target)) > Some(grant.role));
     if admin && below {
         return Err(Error::Misuse("a grant below the holder's grant lowers it (use lower)"));
@@ -100,7 +100,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
         return Err(Error::NotActor(holder));
     }
     // a grant to a holder other than the mint admin makes each role it gives boxed
-    // (spec/crypto.md §4 Derived epochs, Freezing): write and admin, while derived, rotated random
+    // (spec/keys.md §3 Derived epochs, Freezing): write and admin, while derived, rotated random
     // first, so no derived write epoch reaches the holder (its node could recover the mint
     // admin's scalar from its additive write key); sync and read frozen in the grant itself
     let mint = tx.core.mint_admin(&target).filter(|m| *m != holder);
@@ -109,7 +109,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
     }
     // rotate first where due (a holder's own epochs too, by this node where it may), then
     // box the holder at the current epochs held, blocked ones included: a box carrying a secret
-    // is encrypted under its recipient's key, not under that epoch (spec/crypto.md §4,
+    // is encrypted under its recipient's key, not under that epoch (spec/keys.md §11,
     // Encrypting under; `rotation::reseal_one` alike)
     let me = tx.core.tid();
     if !holder.is_public() {
@@ -120,21 +120,21 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
     rotation::ensure_rotated_but(tx, who, target, &[holder], &BTreeSet::new(), &mut done)?;
     let epochs = tx.core.epochs(&target).ok_or(Error::Misuse("no secrets held for the target"))?;
     let keyless = rotation::grant_keyless(tx.core, &target, &holder);
-    // a holder is boxed at the keyset Seal gives, per role (spec/crypto.md §4 Sealing); one whose
+    // a holder is boxed at the keyset Seal gives, per role (spec/keys.md §12 Sealing); one whose
     // grant would close a key cycle is keyless and boxed nothing; one this node can seal to no
-    // keyset is left out, and re-sealed once its keys are reported (spec/crypto.md §4 Reported)
+    // keyset is left out, and re-sealed once its keys are reported (spec/keys.md §12 Reported)
     let rcpt = match keyless {
         true => None,
         false => match rotation::sealed_granted(tx, &who, &target, &holder, grant.role)? {
-            // boxed at the floor this grant gives (spec/crypto.md §4, A party's floor): its own
+            // boxed at the floor this grant gives (spec/keys.md §8, A party's floor): its own
             // (a change keeping it), at least its author's
             rotation::Sealed::Boxed(r) => Some(osis_keys::Recipient { floor: grant.floor.unwrap_or(0).max(rotation::floors::holder_floor(tx.core, &target, &who)), ..r }),
             rotation::Sealed::Out => None,
         },
     };
     // the roles it leaves the holder out of record why, as a rotation's keysets do
-    // (spec/crypto.md §4 Left out): the holder's keysets blocked here, with their causes. A
-    // record needs write (spec/permissions.md §3 Sealing): a may-grant grant by a reader records nothing,
+    // (spec/keys.md §12 Left out): the holder's keysets blocked here, with their causes. A
+    // record needs write (spec/keys.md §12 Sealing): a may-grant grant by a reader records nothing,
     // and its epochs, leaving the holder out unrecorded, are blocked where a departure is known
     let mut out = osis_keys::LeftOut::new();
     if !keyless && !holder.is_public() && role >= Some(Role::Write) {
@@ -146,7 +146,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
     let mut m = Mutation::new();
     reset_current(tx, &mut m, target, holder)?;
     // a grant without history: the cut, a read rotation boxing every current holder and the
-    // grantee, carrying no earlier secret; the grant's floor is its n (spec/crypto.md §4, Floors)
+    // grantee, carrying no earlier secret; the grant's floor is its n (spec/keys.md §8, Floors)
     let mut grant = grant.clone();
     let cut = match history {
         History::All => None,
@@ -237,11 +237,11 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
     if let Some(rot) = &cut {
         rotation::recorded(tx, target, c, rot, &mut done)?;
         // the current state under the cut: a snapshot owed of each aspect holding content from
-        // before it (spec/crypto.md §4, State at a cut), written right after this transaction
+        // before it (spec/keys.md §17, State at a cut), written right after this transaction
         rotation::floors::owe_state(tx, &target)?;
     }
     // the current history setting, written again under the cut: the holder opens no earlier one
-    // (spec/crypto.md §4, Floors)
+    // (spec/keys.md §8, Floors)
     let setting = match cut {
         Some(_) => crate::apply::validity::setting_now(tx.core, &target).map(|s| (*s).clone()),
         None => None,
@@ -288,7 +288,7 @@ pub(crate) fn removal(tx: &Tx<'_>, m: &mut Mutation, target: Tid, holder: impl I
 
 /// A removal or lowering (or a self-removal) of `d.holder` on `target` by `who`: an explicit
 /// lowering carries the frontier and the target's rotation of the roles the holder left in the
-/// same commit (spec/permissions.md §3 Rotation duties), after the cascade on the target, where `who` may rotate
+/// same commit (spec/keys.md §13 Rotation duties), after the cascade on the target, where `who` may rotate
 /// those roles, else goes alone (its departure uncovered, the rotation due); no secret of the
 /// target is needed
 /// (the rotation supersedes every current epoch, held or not; a holder of one it lacks adds it
@@ -344,13 +344,13 @@ pub(crate) fn lower_in(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, d: &Lo
     let mut roles = BTreeSet::new();
     let mut departs = rotation::Departs::No;
     let mut skip = Vec::new();
-    // departures for keys: roles with `until` disregarded (spec/crypto.md §4 Departures and covering), so a removal of an
+    // departures for keys: roles with `until` disregarded (spec/keys.md §10 Departures and covering), so a removal of an
     // grant past its `until` is the departure and rotates
     let new_role = rotation::key_role(new_p.as_ref());
     let mut left: BTreeSet<Role> = BTreeSet::new();
     let mut pending = Vec::new();
     // an explicit lowering from write or above lowers a writer or admin (spec/validity.md
-    // §1.1): the target's keysets in this commit carry it (spec/crypto.md §4, Carried
+    // §1.1): the target's keysets in this commit carry it (spec/keys.md §5, Carried
     // lowerings)
     let mut lowers = false;
     let removing: Vec<Tid> = std::iter::once(holder).chain(gone.iter().map(|(x, _)| *x)).collect();
@@ -362,7 +362,7 @@ pub(crate) fn lower_in(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, d: &Lo
             pending.push(dep);
         }
     }
-    // the mint admin's departure (spec/permissions.md §3 Derived and boxed roles): derived epochs of the roles it left stop
+    // the mint admin's departure (spec/keys.md §3 Derived and boxed roles): derived epochs of the roles it left stop
     // being current, and the roles it left rotate random
     if removing.iter().any(|x| tx.core.mint_admin(&target) == Some(*x)) {
         tx.random.push(target);
@@ -403,7 +403,7 @@ pub(crate) fn finalizable(core: &crate::engine::Core, who: &Tid, target: &Tid) -
     if ended.is_empty() {
         return Vec::new();
     }
-    // it says what the expiry would (spec/permissions.md §3, Retain): what the grant was written
+    // it says what the expiry would (spec/keys.md §16, Retain): what the grant was written
     // with
     ended.into_iter().map(|(m, e)| (m, e, e.retain)).collect()
 }
@@ -441,7 +441,7 @@ pub(crate) fn finalize_in(tx: &mut Tx<'_>, who: Tid, target: Tid, ended: &[(Tid,
 }
 
 /// Before a grant of `role` (write or admin) on `target` to a holder other than its mint admin
-/// (spec/crypto.md §4 Derived epochs, Freezing): each of `target`'s write and admin roles the
+/// (spec/keys.md §3 Derived epochs, Freezing): each of `target`'s write and admin roles the
 /// grant gives that is still derived and has a current derived epoch rotated random (one whose
 /// current epochs are all random already needs none), and every rotation of `target` in this
 /// transaction random (`Tx::random`: the grant's write has not applied yet).
@@ -460,7 +460,7 @@ fn box_write(tx: &mut Tx<'_>, who: Tid, target: Tid, role: Role, done: &mut Done
 type Frozen = (BTreeSet<Role>, (osis_keys::SecretsWrite, osis_keys::KeysWrite));
 
 /// What a grant of `roles` on `target` to a holder other than its mint admin `m` freezes
-/// (spec/crypto.md §4 Derived epochs, Freezing): each of sync and read among `roles` whose newest
+/// (spec/keys.md §3 Derived epochs, Freezing): each of sync and read among `roles` whose newest
 /// current epoch held is derived and named by no frozen keyset (r still derived, or a junk
 /// keyset's derivation, `EpochInfo::unkeyed`), with the boxes of that epoch to the
 /// grantee (`rcpt`, where boxed) and to `m`, its history box and frozen keyset. `None` where
@@ -494,8 +494,8 @@ fn freezing(tx: &mut Tx<'_>, who: &Tid, target: Tid, m: Tid, epochs: &osis_keys:
 
 impl Engine {
     /// Whether a removal from `t`, or a grant on it ending by `until`, retains a read-only copy
-    /// unless its writer says otherwise: the `retain` of `t`'s current setting (spec/permissions.md
-    /// §3, Retain). A timed grant carries what it was written with (`Grant::retain`).
+    /// unless its writer says otherwise: the `retain` of `t`'s current setting (spec/keys.md
+    /// §16, Retain). A timed grant carries what it was written with (`Grant::retain`).
     pub fn retains_by_default(&self, t: &Tid) -> bool {
         crate::apply::validity::retain_default(&self.core, t)
     }
@@ -503,12 +503,12 @@ impl Engine {
     /// Grants `holder` the grant `grant` on `target`, or raises its grant (spec/permissions.md §2.5),
     /// as an admin of the target or by a may-grant. Only an actor is granted (`Error::NotActor`); a
     /// write or admin grant outside the target's mint admin keys the mint admin and rotates
-    /// derived write and admin epochs random first (spec/crypto.md §4 Derived epochs).
+    /// derived write and admin epochs random first (spec/keys.md §3 Derived epochs).
     pub fn grant(&mut self, target: &Tid, holder: &Tid, grant: &Grant) -> Result<Done> {
         self.grant_with(target, holder, grant, History::All)
     }
 
-    /// `grant` handing `history` of what was written before it (spec/crypto.md §4, Floors): a
+    /// `grant` handing `history` of what was written before it (spec/keys.md §8, Floors): a
     /// grant without it is a cut, so `holder` reads only what is written under its epoch and
     /// those after it. An admin's grant to a holder holding no role on the target.
     pub fn grant_with(&mut self, target: &Tid, holder: &Tid, grant: &Grant, history: History) -> Result<Done> {
@@ -614,7 +614,7 @@ impl Engine {
 
     /// The role for keys of `holder`'s grant on `target` in the state (one past its `until`
     /// included): a grant below it would be the holder's departure, which only a lowering makes
-    /// (spec/permissions.md §3 Rotation duties).
+    /// (spec/keys.md §13 Rotation duties).
     pub fn key_role(&self, target: &Tid, holder: &Tid) -> Option<Role> {
         rotation::key_role(self.core.timelines().get(target)?.edges_at(None).get(holder, target))
     }
@@ -649,7 +649,7 @@ impl Engine {
         Ok((Some(osis_perm::Frontier::new(f.commits)), named.into_iter().collect()))
     }
 
-    /// Lowers or removes `d.holder`'s grant on `target` (spec/permissions.md §2, §3 Rotation duties, spec/validity.md §1): an
+    /// Lowers or removes `d.holder`'s grant on `target` (spec/permissions.md §2, spec/keys.md §13 Rotation duties, spec/validity.md §1): an
     /// explicit lowering by an admin (with the frontier of what this node had received of the
     /// lowered nodes), or a
     /// self-removal. The rotation of the roles the holder left goes in the same commit (while Seal

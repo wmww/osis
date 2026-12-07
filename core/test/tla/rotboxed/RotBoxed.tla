@@ -1,5 +1,5 @@
 ---- MODULE RotBoxed ----
-\* What makes a derived role boxed (spec/crypto.md §4 Derived and boxed roles).
+\* What makes a derived role boxed (spec/keys.md §3 Derived and boxed roles).
 \* D minted with M; one role of D, read, derived: its epoch 0 stands for the
 \* epochs that move with M's. Through M: m (admin of M, so of D) and p (admin of
 \* M, so of D; m may lower it to writer on M). Outside M: x, passive.

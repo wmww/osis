@@ -1,4 +1,4 @@
-//! What establishment (spec/crypto.md §4 Established and current) is computed from: a held valid role commit's
+//! What establishment (spec/keys.md §9 Established and current) is computed from: a held valid role commit's
 //! `secrets.0` write is recorded with its `keys.0` write (`SecretsWrite::rotated`); a held
 //! `secrets.0` compaction snapshot keys its epochs (`snapshot_keyed`); a commit later found
 //! invalid no longer counts, valid again is recorded again. `Core::epochs` establishes from
@@ -121,7 +121,7 @@ fn commits_of(f: &Fragment) -> std::collections::BTreeSet<CommitId> {
 }
 
 /// The box records a `keys.0` body puts (a delta's puts, a snapshot's live entries;
-/// spec/crypto.md §4 Box records), each naming the keysets its box names, that a commit wrote
+/// spec/validity.md §5.5 Box records), each naming the keysets its box names, that a commit wrote
 /// with the keyset of its epoch the body writes (`written`, per role): a record written
 /// otherwise counts for nothing.
 fn sealed_recs(body: &Fragment, written: &std::collections::BTreeMap<Role, (osis_crypto::Epoch, std::collections::BTreeSet<CommitId>)>) -> Vec<SealedRec> {
@@ -256,7 +256,7 @@ pub(crate) fn keyset_kem(tx: &mut Tx<'_>, m: &Tid, r: Role, e: &osis_crypto::Epo
 }
 
 /// Notes the causes the left-out records of a held valid `keys.0` part of `thing` record (a
-/// grant's, spec/crypto.md §4 Left out): kept while it is held (`Core::judge_gives`), as a part
+/// grant's, spec/keys.md §12 Left out): kept while it is held (`Core::judge_gives`), as a part
 /// not held names nothing (`rotation::members::write_taken`).
 fn note_out_names(core: &mut Core, thing: &Tid, w: &KeysWrite) {
     for c in w.out.values().flat_map(|xs| xs.values()).flatten() {
@@ -293,7 +293,7 @@ pub(crate) fn note_steps(core: &mut Core, thing: &Tid, recs: &[(osis_crypto::Epo
 
 /// Notes the boxes to holders a valid `secrets.0` body of `thing` puts: what Stale reads at
 /// the epochs they key, and `rotation::role_boxed`, kept whatever later bodies write at their keys (a rotation foreign here
-/// removes boxes at epochs it does not supersede here; spec/crypto.md §4 Stale).
+/// removes boxes at epochs it does not supersede here; spec/keys.md §5 Stale).
 fn note_boxed(core: &mut Core, thing: &Tid, body: &Fragment) {
     for (k, b) in secrets_write(body).boxes {
         let Ok(epoch) = osis_keys::aspects::from_schema(&k.epoch) else { continue };
@@ -452,7 +452,7 @@ pub(crate) fn note_unmakings(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: 
     Ok(())
 }
 
-/// Re-reads whether each of `things` is an actor from its `actor.0` state (spec/crypto.md §3
+/// Re-reads whether each of `things` is an actor from its `actor.0` state (spec/keys.md §1
 /// Actors, `Indexes::actors`): true or not where any part of it is held, else unknown. Called on
 /// every `actor.0` state change and at load.
 pub(crate) fn refresh_actor(tx: &mut Tx<'_>, things: &std::collections::BTreeSet<Tid>) -> Result<()> {
@@ -604,7 +604,7 @@ pub(crate) fn keys_write(delta: &Fragment) -> KeysWrite {
     w
 }
 
-/// The left-out records of a grant a `keys.0` delta or state puts (spec/crypto.md §4 Left out):
+/// The left-out records of a grant a `keys.0` delta or state puts (spec/keys.md §12 Left out):
 /// per box key, the holder's keysets with their causes.
 pub(crate) fn out_records(f: &Fragment) -> std::collections::BTreeMap<BoxKey, std::collections::BTreeMap<osis_crypto::Epoch, std::collections::BTreeSet<CommitId>>> {
     let mut out = std::collections::BTreeMap::new();
@@ -702,7 +702,7 @@ pub(crate) fn before_join(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &su
         }
         let Decoded::Delta(d) = d else { continue };
         note_boxes_to(tx.core, &a.tid, &d.fragment);
-        // an invalid commit's epochs count for nothing (spec/crypto.md §4 Established and current)
+        // an invalid commit's epochs count for nothing (spec/keys.md §9 Established and current)
         if !valid.get(*ai).copied().unwrap_or(false) {
             continue;
         }
@@ -783,9 +783,9 @@ pub(crate) fn invalidated(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()
 
 /// Held commit `c`'s `keys.0` part on `thing` turned valid (`now_valid`) or invalid: the
 /// rotation it makes with its valid `secrets.0` delta counts or no longer does. Invariant
-/// (security): a rotation counts only with its keyset valid (spec/permissions.md §3 Who
+/// (security): a rotation counts only with its keyset valid (spec/keys.md §2 Who
 /// rotates): a `secrets.0` delta of history boxes alone needs only a history add's role, so
-/// without this a reader's rotation would make an epoch current (spec/crypto.md §4 Supersedes)
+/// without this a reader's rotation would make an epoch current (spec/keys.md §1 Supersedes)
 /// that its holders hold for reading only.
 pub(crate) fn keyset_validity(tx: &mut Tx<'_>, c: &CommitId, thing: Tid, now_valid: bool) -> Result<()> {
     let Some(m) = tx.core.ix.commits.get(c).cloned() else { return Ok(()) };
@@ -804,7 +804,7 @@ pub(crate) fn keyset_validity(tx: &mut Tx<'_>, c: &CommitId, thing: Tid, now_val
 }
 
 /// Opens, for reading only, the boxes and history boxes of held role commit `id`'s invalid
-/// `secrets.0` delta on `thing` (spec/crypto.md §4 Reading-only secrets: a box proves itself by what it opens,
+/// `secrets.0` delta on `thing` (spec/keys.md §9 Reading-only secrets: a box proves itself by what it opens,
 /// a box opens whether or not its commit counts), then what that opens in turn
 /// (`flows::reopen_from`: the history boxes of `thing`'s other invalid commits, the boxes
 /// sealed to `thing`). What it gives is never encrypted under, and goes with the commit
@@ -864,14 +864,14 @@ fn read_for_reading(tx: &mut Tx<'_>, thing: &Tid, s: &ct::Secrets, from: osis_ke
     false
 }
 
-/// What a `secrets.0` compaction snapshot carries (spec/crypto.md §4 Established and current): `state` less every entry
+/// What a `secrets.0` compaction snapshot carries (spec/keys.md §9 Established and current): `state` less every entry
 /// at an epoch not established here, names aside (`osis_keys::unvouched`), so the snapshot bases
 /// only what this node verified; the commits writing those stay beside it, uncovered. Those
 /// commits, which the snapshot must not list in `Absorbed` (spec/crdt.md §8: else a node holding
 /// the snapshot but not such a body judges it covered and never fetches what was left out).
 /// A state that does not read as `secrets.0` is refused, never carried whole.
 pub(crate) fn vouched_only(core: &Core, thing: &Tid, state: &mut Fragment) -> Result<std::collections::BTreeSet<CommitId>> {
-    const UNREAD: crate::Error = crate::Error::Misuse("secrets.0 state does not read (spec/crypto.md §4 Boxes)");
+    const UNREAD: crate::Error = crate::Error::Misuse("secrets.0 state does not read (spec/keys.md §4 Boxes)");
     let s = state.read().and_then(|v| crate::engine::secrets::secrets_value(&v)).ok_or(UNREAD)?;
     let e = core.epochs(thing).unwrap_or_default();
     let out = osis_keys::unvouched(&s, &e).map_err(|_| UNREAD)?;
@@ -954,11 +954,11 @@ pub(crate) fn sealed_key(c: &CommitId, a: &Tid) -> Vec<u8> {
 }
 
 /// Opens, read-only, the boxes of a pending role commit addressed to this node or a thing
-/// it holds (spec/crypto.md §4 Established and current: such secrets are "kept for
+/// it holds (spec/keys.md §9 Established and current: such secrets are "kept for
 /// reading"): the epochs are recorded unestablished, so a grantee whose grant waits for the
 /// target's `created.0` and chain can open the target's unit and download them. Parts are
 /// decoded unverified, so what they yield is reading-only: never encrypted under, and replaced
-/// by an applied valid box (spec/crypto.md §4 Established and current).
+/// by an applied valid box (spec/keys.md §9 Established and current).
 /// Its openers noted (`Indexes::pend_opened`), so it is read again whenever one learns secrets
 /// (`reread_pending`).
 pub(crate) fn read_pending_boxes(tx: &mut Tx<'_>, blob: &osis_commit::CommitBlob, id: &CommitId) -> Result<()> {
@@ -1054,7 +1054,7 @@ pub(crate) fn pending_boxes(tx: &mut Tx<'_>, blob: &osis_commit::CommitBlob, id:
 }
 
 /// Drops the reading-only secrets commit `id` gave: it applied (its boxes are checked now), was
-/// dropped or forgotten (spec/crypto.md §4 Established and current). Those of a thing its held `secrets.0` part on is
+/// dropped or forgotten (spec/keys.md §9 Established and current). Those of a thing its held `secrets.0` part on is
 /// invalid stay (`read_invalid`). A thing they were the only secrets of is left to the
 /// lost-access trigger, which drops them with what they read.
 pub(crate) fn forget_unchecked(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
@@ -1160,7 +1160,7 @@ mod tests {
         a
     }
 
-    // spec/crypto.md §4: boxes of pending commits are read, but the node holds a bounded number
+    // spec/keys.md §9 Reading-only secrets: boxes of pending commits are read, but the node holds a bounded number
     // of things through reading-only secrets alone; past it a pending grant's boxes are not read.
     // A genuine grant past the cap reads its boxes once an applied one frees a place, or it waits
     // for good on the unit those secrets open.
@@ -1210,7 +1210,7 @@ fn refused_boxes_read_when_a_grant_applies() {
         assert!(held(&lp, &t2), "read once a place is free");
     }
 
-    // spec/crypto.md §4 (Reading-only secrets): pending boxes are read for reading only, apply::waits: what a pending
+    // spec/keys.md §9 (Reading-only secrets): pending boxes are read for reading only, apply::waits: what a pending
     // commit's boxes teach depends only on what its wait follows. Here the grant on `a` (mint
     // admin `u`, whose epochs the grantee holds) waits for `a`'s record; `u`'s establishment
     // changing (computed from applied commits and roles) wakes no wait, so reading the boxes again
@@ -1340,7 +1340,7 @@ fn refused_boxes_read_when_a_grant_applies() {
         (lp, t)
     }
 
-    // spec/permissions.md §3 No secret taken back, spec/crypto.md §4 Roles secrets: node 1, removed
+    // spec/keys.md §15 No secret taken back, spec/keys.md §7 Roles secrets: node 1, removed
     // from t by peer 0, its loss not carried out (t's read secrets still held), gets a rotation
     // concurrent with the removal by peer 2, an admin that had not seen it, boxing it a new epoch:
     // it takes neither that epoch's secret nor its roles secret, which no history entry opened
@@ -1370,7 +1370,7 @@ fn refused_boxes_read_when_a_grant_applies() {
         assert!(i.is_none_or(|i| i.secret.is_none() && i.checked_roles().is_none()), "{i:?}");
     }
 
-    // spec/crypto.md §4 Epochs and keysets (`keys.0` vouches for no secret): a writer
+    // spec/keys.md §1 Epochs and keysets (`keys.0` vouches for no secret): a writer
     // re-publishing the current read epoch with another epoch's keys, applied at a late joiner
     // before or after the grant that boxes it that epoch, drops nothing: the joiner holds and
     // wraps under the genuine secret.
@@ -1425,8 +1425,8 @@ fn refused_boxes_read_when_a_grant_applies() {
         assert_eq!(lp.peers[1].engine.core.role_now(&b, &t), None);
     }
 
-    // spec/permissions.md §3 (drop lost secrets),
-    // spec/permissions.md §3 Lost access: a pending commit boxing the removed node, by an author with
+    // spec/keys.md §15 (drop lost secrets),
+    // spec/keys.md §15 Lost access: a pending commit boxing the removed node, by an author with
     // no role to grant on the thing, keeps nothing: it is held until it applies, so it would
     // keep the secrets for good.
     #[test]
@@ -1446,7 +1446,7 @@ fn refused_boxes_read_when_a_grant_applies() {
         blob.parts.iter().any(|p| blob.header.aspects.get(p.ai).is_some_and(|a| a.tid == t && a.ak.as_str() == "secrets.0"))
     }
 
-    // spec/permissions.md §3 Lost access: a re-grant held pending past the removal and outside the wait (here
+    // spec/keys.md §15 Lost access: a re-grant held pending past the removal and outside the wait (here
     // ahead of the removed node's clock) keeps its boxes through the forgetting the removal
     // triggers, so once it applies the node holds the role and its secrets.
     #[test]
@@ -1483,7 +1483,7 @@ fn refused_boxes_read_when_a_grant_applies() {
         lp.peers[1].engine.core.ix.secrets.get(t).map_or(0, |e| osis_keys::ROLES.iter().map(|r| e.role(*r).held_newest_first().len()).max().unwrap_or(0))
     }
 
-    // spec/crypto.md §4 (Reading-only secrets): secrets from pending commits kept as reading candidates: a flood of
+    // spec/keys.md §9 (Reading-only secrets): secrets from pending commits kept as reading candidates: a flood of
     // bogus pending commits from throwaway authors leaves at most the shared unknown-author
     // pool (`MAX_READING_PER_AUTHOR`), within the role's `MAX_READING`.
     #[test]
@@ -1497,7 +1497,7 @@ fn refused_boxes_read_when_a_grant_applies() {
         assert!(n <= osis_keys::MAX_READING);
     }
 
-    // spec/crypto.md §4 (Reading-only secrets), notes/engine-roles.md Ingestion: which author
+    // spec/keys.md §9 (Reading-only secrets), notes/engine-roles.md Ingestion: which author
     // budget a reading-only source counts in is a function of what is held, not of arrival order.
     // Author X's bogus commits fill the chainless pool while X's chain is unknown; once X's chain
     // is held they are X's own, and chainless author Y has the pool, as when X's chain came first,
@@ -1526,7 +1526,7 @@ fn refused_boxes_read_when_a_grant_applies() {
         assert_eq!([run(1), run(2)], [early; 2], "the chain's arrival order changes nothing");
     }
 
-    // spec/crypto.md §4 (Reading-only secrets): X's commits refused in the chainless pool, which
+    // spec/keys.md §9 (Reading-only secrets): X's commits refused in the chainless pool, which
     // Y's fill, count in X's own budget once X's chain is held, and read there; they leave the
     // pool's list (re-examined on its chain, they would read anyway), so a slot freed there reads
     // Z's lowest refused alone.
@@ -1554,7 +1554,7 @@ fn refused_boxes_read_when_a_grant_applies() {
         lp.peers[1].engine.core.ix.secrets.get(t).map(|e| e.read.epochs().flat_map(|(_, i)| i.sources().map(|u| u.commit)).collect()).unwrap_or_default()
     }
 
-    // spec/crypto.md §4 (Reading-only secrets): a source leaving frees its room for what the cap
+    // spec/keys.md §9 (Reading-only secrets): a source leaving frees its room for what the cap
     // refused, read in commit-id order as an open of the store reads it. X's commits fill the
     // chainless pool and Y's are refused; X's first goes with its last entry, and Y's lowest
     // reads in its place. Reading again costs the room freed, never the commits refused. Then
@@ -1584,7 +1584,7 @@ fn refused_boxes_read_when_a_grant_applies() {
         assert_eq!((run(4), run(40)), (1, 1), "read again: the room freed");
     }
 
-    // spec/crypto.md §4 (Reading-only secrets): a refused commit read again may take none of the
+    // spec/keys.md §9 (Reading-only secrets): a refused commit read again may take none of the
     // room it was read for (its epoch held since), and its cap is looked at again in the same
     // pass. Y's commits are refused in the full chainless pool, its lowest boxing the read epoch
     // of peer 0's grant to peer 1, which then applies; a slot freed in the pool reads that one
@@ -1615,7 +1615,7 @@ fn refused_boxes_read_when_a_grant_applies() {
         lp.peers[1].engine.check_index();
     }
 
-    // spec/crypto.md §4 (Reading-only secrets): what the waits know of reading-only sources
+    // spec/keys.md §9 (Reading-only secrets): what the waits know of reading-only sources
     // survives an open: X's commits fill the chainless pool and Y's are refused; after a restart,
     // X's chain moves X's sources to its own budget and Y's read in the pool. Failed when the
     // open rebuilt no source's author (`waits::load_reading`).
@@ -1630,7 +1630,7 @@ fn refused_boxes_read_when_a_grant_applies() {
         assert!(ys.iter().all(|c| sources(&lp, &t).contains(c)), "Y's read in the pool");
     }
 
-    // spec/crypto.md §4 Established and current, spec/permissions.md §2: with the unknown-author pool full, a genuine
+    // spec/keys.md §9 Established and current, spec/permissions.md §2: with the unknown-author pool full, a genuine
     // pending grant adds no candidate (it claims a grant as cheaply as a bogus commit could); the
     // holder reads once the granter's chain arrives and the grant applies.
     #[test]
@@ -1653,7 +1653,7 @@ fn refused_boxes_read_when_a_grant_applies() {
         assert_eq!(lp.peers[1].engine.get(&t, &osis_base::Ak::new("x:a.0").unwrap()).unwrap(), Some(Value::Int(1)));
     }
 
-    // spec/crypto.md §4 Established and current, spec/permissions.md §3 Lost access: a pending commit that applies or is dropped
+    // spec/keys.md §9 Established and current, spec/keys.md §15 Lost access: a pending commit that applies or is dropped
     // takes its reading-only candidates; a thing they were the only secrets of is handed to
     // the lost-access trigger, which forgets it.
     #[test]
@@ -1668,7 +1668,7 @@ fn refused_boxes_read_when_a_grant_applies() {
         assert!(lp.peers[0].engine.core.ix.secrets.get(&x).is_none_or(|e| !e.read.holds_any()));
     }
 
-    // spec/crypto.md §4 (Reading-only secrets): a box opens whether or not its commit counts. Admin
+    // spec/keys.md §9 (Reading-only secrets): a box opens whether or not its commit counts. Admin
     // A of T, lowered by T's mint admin O, rotates T's read role; writer W holds the rotation
     // before the lowering and writes under A's epoch. Reader R and O hold the lowering first, so
     // A's rotation is invalid on arrival there, yet W's write, sealed as a unit carries it,
@@ -1704,7 +1704,7 @@ fn refused_boxes_read_when_a_grant_applies() {
         }
     }
 
-    // spec/crypto.md §4 (Reading-only secrets: a pending commit's boxes are read for reading
+    // spec/keys.md §9 (Reading-only secrets: a pending commit's boxes are read for reading
     // only), notes/engine-roles.md Ingestion (what a node holds is what reading every input whole
     // afterwards gives, whatever order they came in): O's grant of holder H on A, boxing H
     // at A's read epoch, reaches N before A's record (pending); only then does N learn H's read
@@ -1751,7 +1751,7 @@ fn refused_boxes_read_when_a_grant_applies() {
         lp.peers[n].engine.check_index();
     }
 
-    // spec/crypto.md §4 (Reading-only secrets: every pending commit is a source), spec/versioning.md §2 (a
+    // spec/keys.md §9 (Reading-only secrets: every pending commit is a source), spec/versioning.md §2 (a
     // parked commit is pending): O's role commit holds a part on H in an encoding this build does
     // not know and O's box to H at A's read epoch, reaching N before A's record. It applies as
     // its header, both parts waiting, parked first; once N learns H's read secret the box opens
@@ -1811,7 +1811,7 @@ fn refused_boxes_read_when_a_grant_applies() {
         lp.peers[n].engine.check_index();
     }
 
-    // spec/crypto.md §4 (Reading-only secrets: a secret learned from an invalid commit's boxes, or
+    // spec/keys.md §9 (Reading-only secrets: a secret learned from an invalid commit's boxes, or
     // from history boxes opened with such a secret, is kept for reading). Mint admin O of T rotates
     // read twice (each applied history box lists the epoch below it); stranger N holds T's
     // commits with no role, so none of its secrets. O removes admin A; A, unaware, grants N read
@@ -1858,7 +1858,7 @@ fn refused_boxes_read_when_a_grant_applies() {
         lp.peers[n].engine.check_index();
     }
 
-    // spec/crypto.md §4 (Established: derived from an established epoch of the mint admin):
+    // spec/keys.md §9 (Established: derived from an established epoch of the mint admin):
     // establishment is a function of the held commits, so reopen equals rebuild. B, reading T
     // through G, derives T's epoch from G's e1 while e1 is not established
     // (its rotation names C's self-removal, not held); once C's commit arrives, e1 and the

@@ -1,4 +1,4 @@
-//! Secrets the engine holds (spec/crypto.md §3–§4): epochs made by its own rotations (a thing
+//! Secrets the engine holds (spec/keys.md §4, §9): epochs made by its own rotations (a thing
 //! minted with its key among them: the node thing, its secrets nobody's but this store's) or
 //! opened from `secrets.0`, kept in the store per thing; derived epochs, from the mint admin's;
 //! a held link key's, from its seed; dedup secrets from creation records, and the `Secrets`
@@ -30,7 +30,7 @@ impl Core {
         self.created(tid).map(|r| dedup_secret(r.nonce()))
     }
 
-    /// The epochs this node holds of `tid` (spec/crypto.md §4 Established and current): its record (opened boxes and history,
+    /// The epochs this node holds of `tid` (spec/keys.md §9 Established and current): its record (opened boxes and history,
     /// its own rotations; a held link key's from its seed) with the epochs derived from its mint
     /// admin's (Derived epochs), established as what this node holds says. A function of what is
     /// held now (`memo`): nothing about establishment is stored or invalidated.
@@ -109,7 +109,7 @@ impl Core {
             return None;
         }
         let mut e = record.unwrap_or_default();
-        // each role derived or boxed (spec/crypto.md §4 Derived and boxed roles): a derived one's
+        // each role derived or boxed (spec/keys.md §3 Derived and boxed roles): a derived one's
         // epochs follow the mint admin's at every node; a boxed one's are its own (its derived
         // epochs not current but where frozen, a frozen keyset counting in each commit giving a
         // holder other than the mint admin the role)
@@ -129,15 +129,15 @@ impl Core {
         Some(e)
     }
 
-    /// The epochs of `tid`'s mint admin, which its derived epochs derive from (spec/crypto.md §4
+    /// The epochs of `tid`'s mint admin, which its derived epochs derive from (spec/keys.md §3
     /// Derived epochs); none for a thing minted with a key.
     pub(crate) fn base_epochs(&self, tid: &Tid) -> Option<Arc<ThingEpochs>> {
         self.epochs(&self.mint_admin(tid)?)
     }
 
-    /// Whether `tid`'s record grant stands at `r` or above (spec/crypto.md §4 Established and
+    /// Whether `tid`'s record grant stands at `r` or above (spec/keys.md §9 Established and
     /// current: else its derived epochs of `r` are not current). The mint admin destroyed or
-    /// un-made, it stands nowhere (Holders, Destroyed; §3 Actors).
+    /// un-made, it stands nowhere (Holders, Destroyed; §1 Actors).
     pub(crate) fn record_grant_gives(&self, tid: &Tid, r: Role) -> bool {
         let Some(m) = self.mint_admin(tid) else { return false };
         !self.destroyed(&m) && !self.unmade(&m) && self.grant_holders(tid).iter().any(|(h, role)| *h == m && *role >= r)
@@ -145,7 +145,7 @@ impl Core {
 
     /// Whether `tid`'s record grant was lowered below `r` by an own self-removal sync waits on
     /// (`sync::held::wait_if_own`), this node not one that may rotate `r` of `tid`: its derived
-    /// epochs of `r` stay current here until that commit is out (spec/permissions.md §3 Own
+    /// epochs of `r` stay current here until that commit is out (spec/keys.md §15 Own
     /// self-removal), so the node logs that very commit under them and keeps its units open.
     /// Invariant (convergence): a removal of the record grant, which no rotation carries, reaches
     /// the holders through the mint admin, who learn from it alone that they hold the thing no
@@ -161,13 +161,13 @@ impl Core {
         self.link_keys.get(t).and_then(|k| k.link_epochs())
     }
 
-    /// What this node holds for judging the names of `thing`'s epochs (spec/crypto.md §4 Names).
+    /// What this node holds for judging the names of `thing`'s epochs (spec/keys.md §6 Names).
     pub(crate) fn names_held(&self, thing: &Tid) -> NamesHeld<'_> {
         NamesHeld { core: self, thing: *thing, logs: std::cell::OnceCell::new() }
     }
 
     /// Opens what `secrets.0` of `thing` holds for this node or for things it holds secrets of
-    /// (spec/crypto.md §4 Boxes), `secrets` read as `read` says. Returns whether anything changed.
+    /// (spec/keys.md §4 Boxes), `secrets` read as `read` says. Returns whether anything changed.
     /// `alts`: the live entries of history keys holding several (each tried).
     pub(crate) fn ingest_secrets(&mut self, thing: &Tid, secrets: &Secrets, read: SecretsRead<'_>, alts: &HistoryAlts) -> bool {
         self.ingest_noting_full(thing, secrets, read, alts).0
@@ -242,10 +242,10 @@ impl Core {
         }
         // only a holder with a box here opens anything: not O(things known) per ingest
         let holders: std::collections::BTreeSet<Tid> = secrets.boxes.keys().map(|k| k.holder.0).filter(|t| t != thing).collect();
-        // the public's boxes are open: every node reads them, holding nothing (spec/crypto.md §4
+        // the public's boxes are open: every node reads them, holding nothing (spec/keys.md §4
         // Boxes), as far as `may_take_role` below lets the public's role give them
         // a holder opens by its view: a mint admin's derived epochs open the symmetric boxes
-        // sealed at them (spec/crypto.md §4 Seal), with no secrets of its own held
+        // sealed at them (spec/keys.md §12 Seal), with no secrets of its own held
         let open = Arc::new(ThingEpochs::default());
         let openers: Vec<(Tid, Arc<ThingEpochs>)> = holders.iter().filter_map(|t| Some((*t, if t.is_public() { open.clone() } else { self.epochs(t)? }))).collect();
         // a held link key opens by its seed's secrets, held nowhere else
@@ -258,7 +258,7 @@ impl Core {
         if openers.is_empty() && links.is_empty() {
             let _ = osis_keys::ingest_held(thing, secrets, alts, &mut epochs, unchecked);
         }
-        // a node holds no secret of a thing it cannot read (spec/permissions.md §3 Lost access): an applied
+        // a node holds no secret of a thing it cannot read (spec/keys.md §15 Lost access): an applied
         // box gives a role's secrets only where the node's roles give them now
         // (`may_take_role`: reading, every role's; only sync, the sync secret), whatever the box
         // (a forgotten part rejoining, a late rotation, a holder's chain); a pending one's
@@ -304,9 +304,9 @@ impl Core {
             }
         }
         // a frozen epoch's history box is at a derived epoch: opened, in a scratch view, by the
-        // derived secret (spec/crypto.md §4 Derived epochs); the record keeps what it says (names,
+        // derived secret (spec/keys.md §3 Derived epochs); the record keeps what it says (names,
         // listed epochs, floor), never the derived secret, which the view derives. A pending
-        // commit's entries count for nothing here (spec/crypto.md §4 Reading-only secrets), and
+        // commit's entries count for nothing here (spec/keys.md §9 Reading-only secrets), and
         // read alone they would overwrite what the state's say. Only an epoch whose history key
         // the read stands for (cleared above, so what it holds now is what its live entries say):
         // another's view entry is the record's own merged with what derivation adds, and written
@@ -413,11 +413,11 @@ pub(crate) enum SecretsRead<'a> {
     /// Entries of the applied valid state, each history key it holds with every live entry;
     /// what these keys say is read anew (one it lacks has no live entry), others are left.
     Keys(&'a std::collections::BTreeSet<HistoryKey>),
-    /// A pending commit's boxes: what they open is kept for reading only (spec/crypto.md §4 Established and current).
+    /// A pending commit's boxes: what they open is kept for reading only (spec/keys.md §9 Established and current).
     Pending(Unchecked),
 }
 
-/// The names a node holds (spec/crypto.md §4 Names) for epochs of `thing`: applied commits, and the
+/// The names a node holds (spec/keys.md §6 Names) for epochs of `thing`: applied commits, and the
 /// roles the authors of its rotation commits hold now.
 pub(crate) struct NamesHeld<'c> {
     core: &'c Core,
@@ -482,7 +482,7 @@ impl osis_keys::Held for NamesHeld<'_> {
     /// The author of held commit `c` holds `r` on the thing now, for keys (`holder`).
     ///
     /// Invariant: what covers a departure is its rotator's word, and a rotator's word counts
-    /// only while it holds the role (spec/crypto.md §4, covers). A rotator lowered below `r`
+    /// only while it holds the role (spec/keys.md §10, covers). A rotator lowered below `r`
     /// after rotating has a departure of its own that its epochs of `r` do not name (directly,
     /// or as the rotator of a current epoch when its role ran through a holder,
     /// `rotation::departures`), so `r` is due for rotation anyway: this costs honest flows
@@ -777,7 +777,7 @@ mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
 
-    // spec/crypto.md §4 Established and current: a secret learned only from a pending or invalid commit stays reading-only
+    // spec/keys.md §9 Established and current: a secret learned only from a pending or invalid commit stays reading-only
     // across a restart (the mark is persisted with the epochs, never re-inferred); what
     // establishment is computed from round-trips.
     #[test]
@@ -799,7 +799,7 @@ mod tests {
         assert_eq!(b.read.newest_held().map(|x| x.0), Some(e1));
     }
 
-    // spec/crypto.md §4 Established and current (Established: some live entry opened under its secret; Supersedes: what
+    // spec/keys.md §9 Established and current (Established: some live entry opened under its secret; Supersedes: what
     // its history box lists): a whole read of the state leaves an epoch only what its live
     // entries say under its held secret. A record seeded with names and a list (a derived view)
     // at an epoch whose key the state holds but whose secret is not held keeps neither.
@@ -828,7 +828,7 @@ mod tests {
         assert!(i.names.is_empty() && i.supersedes.is_empty(), "{i:?}");
     }
 
-    // spec/crypto.md §4 History: every live entry of a history key with several (puts by different
+    // spec/keys.md §7 History: every live entry of a history key with several (puts by different
     // writers) is offered to readers, not only their merged read.
     #[test]
     fn history_alts_lists_live_entries() {

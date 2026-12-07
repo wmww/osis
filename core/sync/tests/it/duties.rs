@@ -33,7 +33,7 @@ fn role_duties_judged(mut w: World) -> (u64, u64, u64) {
     (quiet, judged(), held)
 }
 
-// spec/permissions.md §3 (Required rotation), notes/engine-lost-access.md (Owed role commits):
+// spec/keys.md §13 (Required rotation), notes/engine-lost-access.md (Owed role commits):
 // what a node owes is judged once per held thing at a start (no transaction: `role_duty_due`)
 // and not again while nothing it read moves, at n and 10n things held.
 #[test]

@@ -124,7 +124,7 @@ pub enum Kind {
     /// commits on it that showed at its writer. Content-class, judged as a content write along its
     /// path. A list or addendum naming it names what it carries (an own cover).
     Cover { carries: Set },
-    /// An un-making of its thing G (`actor.0` false, spec/crypto.md §3 Actors): a closing part
+    /// An un-making of its thing G (`actor.0` false, spec/keys.md §1 Actors): a closing part
     /// (`World::closes`), as a request destroying G is.
     Close,
 }
@@ -2210,7 +2210,7 @@ pub fn evidence(w: &World, unit: &Set, avail: &Set) -> Set {
     s
 }
 
-// ---- The keys layer: A's epochs under a standing dispute (spec/crypto.md §4 Established and current) ----
+// ---- The keys layer: A's epochs under a standing dispute (spec/keys.md §9 Established and current) ----
 
 /// What one node's reading gives the keys layer: A's admins and the departures it knows.
 #[derive(Clone, Debug, PartialEq)]
@@ -2232,7 +2232,7 @@ impl Side {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Withdraw {
-    /// spec/crypto.md §4 Established and current as written: a valid rotation is current whatever it covers; the
+    /// spec/keys.md §9 Established and current as written: a valid rotation is current whatever it covers; the
     /// knowing re-key answers a current epoch not covering a known departure; a node withdraws
     /// an epoch not current whose rotator may not rotate.
     AsWritten,

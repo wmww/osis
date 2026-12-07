@@ -229,7 +229,7 @@ fn parked_part_waits_alone() {
     }
 }
 
-// spec/commits.md §4, spec/crypto.md §4 Established and current: a part waiting alone is pending like a whole commit: its
+// spec/commits.md §4, spec/keys.md §9 Established and current: a part waiting alone is pending like a whole commit: its
 // boxes are read, in either order, since they may open what it waits for.
 #[test]
 fn waiting_parts_boxes_are_read_in_either_order() {

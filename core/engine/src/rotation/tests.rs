@@ -1,4 +1,4 @@
-//! Rotation tests (spec/permissions.md §3 Rotation duties, spec/crypto.md §4 Rotation duties).
+//! Rotation tests (spec/keys.md §13 Rotation duties, spec/keys.md §13 Rotation duties).
 
 #![allow(clippy::unwrap_used)]
 use crate::Mutation;
@@ -87,7 +87,7 @@ fn secrets_keys() -> [osis_base::Ak; 2] {
     ["secrets.0", "keys.0"].map(|k| osis_base::Ak::new(k).unwrap())
 }
 
-// spec/crypto.md §4 (Covers; Names): carried in the history box: N, granted admin after the
+// spec/keys.md §10 (Covers; Names): carried in the history box: N, granted admin after the
 // mint admin compacted and dropped R1's bodies (R1 removed writer W), holds the read epoch's history
 // box from the `secrets.0` snapshot, so the epoch covers W's departure there: no rotation, as
 // when N holds R1.
@@ -117,7 +117,7 @@ fn compacted_rotation_covers_its_names() {
     }
 }
 
-// spec/crypto.md §4 (names: an entry is bound to a held valid keyset body), spec/validity.md
+// spec/keys.md §1 (names: an entry is bound to a held valid keyset body), spec/validity.md
 // §2: N drops R1's `secrets.0` body under the mint admin's compaction snapshot (which carries
 // the read epoch's entry), then R1's `keys.0` body under admin P's snapshot S; the mint admin
 // then lowers P with a frontier not listing S, so S turns invalid and that body is missing again
@@ -381,7 +381,7 @@ fn rotate_unboxed(lp: &mut LocalPeer, i: usize, a: Tid, roles: &[Role], keep: Op
     rotate_as(lp, i, a, &roles.iter().copied().collect(), &[(me, keep)]).unwrap();
 }
 
-// spec/crypto.md §4 (covers by names): Alice's thing N, her tag T shared with Bob; T a writer
+// spec/keys.md §10 (covers by names): Alice's thing N, her tag T shared with Bob; T a writer
 // of N, then removed, then granted read again: her removal's rotation names T's departure, so
 // it covers it and the re-grant goes through without another rotation.
 #[test]
@@ -397,7 +397,7 @@ fn regrant_after_tag_removal() {
     assert!(lp.peers[0].engine.ensure_rotated(&n).unwrap().1.is_empty(), "covered");
 }
 
-// spec/permissions.md §3 (No secret taken back: a box applied before the grant that makes it the
+// spec/keys.md §15 (No secret taken back: a box applied before the grant that makes it the
 // node's is taken once the grant applies): A grants N read (G) and
 // rotates (R, boxing N). N receives R before `g`'s creation, so R waits and its box is read as
 // pending (reading only); then the creation, so R applies while N holds no grant (its box kept
@@ -437,7 +437,7 @@ fn box_applied_before_its_grant_is_taken_after_a_pending_read() {
     }
 }
 
-// spec/permissions.md §3 No secret taken back: a node whose roles on a thing give only sync
+// spec/keys.md §15 No secret taken back: a node whose roles on a thing give only sync
 // takes the sync secret from a box, whichever came first, the box or the lowering. Peer 0 grants
 // peer 1 read on `g`, then lowers it to sync; peer 1 receives the two in order, or the lowering
 // first: either way it holds `g`'s sync secret (kept unread) and no read secret. Fails with every
@@ -464,7 +464,7 @@ fn a_sync_holder_takes_the_sync_secret_in_any_order() {
     }
 }
 
-// spec/permissions.md §3 (No secret taken back: a node holds the secrets its roles give it, and
+// spec/keys.md §15 (No secret taken back: a node holds the secrets its roles give it, and
 // no others, whatever order commits arrive in): admins A (0) and B (1) and writer M (2) grant and remove reader N (3),
 // rotate, remove M and write, syncing among themselves at random, then settle; N and O (4, never
 // granted) receive nothing of `g` until the end, then every commit in a random order (each
@@ -668,7 +668,7 @@ fn arrival_order(seed: u64) {
     }
 }
 
-// spec/permissions.md §3 (re-seal; replaces no box the holder has), spec/crypto.md §4 (forks stand): A and D rotate G's
+// spec/keys.md §14 (re-seal; replaces no box the holder has), spec/keys.md §1 (forks stand): A and D rotate G's
 // write concurrently, D's rotation leaving writer B out, so B lacks a box and the secret at D's
 // fork. B, holding only A's fork, writes no re-seal of itself (before: one boxing A's fork alone
 // on every pass); A, holding both, re-seals B once, a box at each fork: then nothing more is due.
@@ -706,7 +706,7 @@ fn forked_role_reseal_reaches_fixpoint() {
     assert!(e.write.current().iter().all(|x| e.write.secret(x).is_some()), "B holds every current secret");
 }
 
-// spec/permissions.md §3 (re-seal: a node holding one fork re-seals at it): B and D, writers of
+// spec/keys.md §14 (re-seal: a node holding one fork re-seals at it): B and D, writers of
 // G, rotate its write concurrently, each leaving the other out, so each holds only its own
 // fork; A, the one node holding both, never re-seals. B and D re-seal each other at the fork
 // each holds and reach a fixpoint with both forks held (requiring every fork's secret of a
@@ -740,8 +740,8 @@ fn forked_role_resealed_without_a_node_holding_every_fork() {
     }
 }
 
-// spec/permissions.md §3 (re-seal: the trigger boxes the epochs the holder lacks a box at),
-// spec/crypto.md §4 (Boxes: a box replaced is a removal): B and D, writers of G, rotate its
+// spec/keys.md §14 (re-seal: the trigger boxes the epochs the holder lacks a box at),
+// spec/keys.md §4 (Boxes: a box replaced is a removal): B and D, writers of G, rotate its
 // write concurrently, D leaving B out. A, holding both forks, re-seals B (the trigger's re-seals
 // alone) at D's fork alone: B's box at its own fork stays as it was
 // (a re-seal replacing it removed a box, which a re-sealer holding its role through a holder
@@ -775,8 +775,8 @@ fn reseal_puts_missing_boxes_replaces_none() {
     assert!(all_boxed(&mut lp, 0, &[g]), "B boxed at both forks");
 }
 
-// spec/crypto.md §4 (orphaned): a node that may rotate r rotates while a current epoch of r is orphaned,
-// spec/permissions.md §3 (the epoch is orphaned and rotated): every holder ends reading everything: writer W rotates G's read
+// spec/keys.md §13 (orphaned): a node that may rotate r rotates while a current epoch of r is orphaned,
+// spec/keys.md §14 (the epoch is orphaned and rotated): every holder ends reading everything: writer W rotates G's read
 // leaving A, the mint admin, out, and A lowers W to read: the readers alone hold W's epoch, so
 // nobody may re-seal A at it. A rotates read; the readers add W's epoch to the new epoch's
 // history, and A reads it.
@@ -801,7 +801,7 @@ fn orphaned_epoch_rotated() {
     }
 }
 
-// spec/crypto.md §4 (Established; orphaned): by a rotation commit held with its `secrets.0` delta; orphaned is judged from the boxes held, so it needs that: writer W rotates G's read; writer V gets the
+// spec/keys.md §9 (Established), §13 (orphaned): by a rotation commit held with its `secrets.0` delta; orphaned is judged from the boxes held, so it needs that: writer W rotates G's read; writer V gets the
 // rotation without its boxes (a certificate). W's epoch is not current at V, so V, lacking it,
 // finds nothing orphaned and rotates nothing; W's boxes then reach it.
 #[test]
@@ -817,7 +817,7 @@ fn rotation_without_its_boxes_orphans_nothing() {
     assert!(lp.peers[2].engine.epochs(&g).unwrap().read.secret(&w).is_some(), "W's boxes reach V");
 }
 
-// spec/crypto.md §4 (Established): established by its own valid rotation commit: peer 1's rotation G of read
+// spec/keys.md §9 (Established): established by its own valid rotation commit: peer 1's rotation G of read
 // (epoch s, boxing peers 2 and 4 only) falls invalid, peer 0 lowering 1 to read concurrently;
 // peer 4's rotation of read is a valid fork beside it. Unaware of the lowering, 2 and 4 re-grant
 // each other (re-writing every box G made at s), then 2 removes reader 3: its rotation C removes
@@ -876,7 +876,7 @@ fn forge_rotation(lp: &mut LocalPeer, w: usize, g: Tid, s: osis_crypto::Epoch, h
     *ids(lp).difference(&before).next().unwrap()
 }
 
-// spec/crypto.md §4 (names): mint admin A (peer 0) removes reader M (2), rotating read to s (R_s).
+// spec/keys.md §6 (names): mint admin A (peer 0) removes reader M (2), rotating read to s (R_s).
 // Admin G (1) signs F, a forged rotation commit of s (s's keyset, history box and X's box
 // written again), then re-grants admin X (3), whose box record it replaces at s (C). A, holding C
 // but not F, removes G, rotating to e (naming R_s); so F is invalid (G lowered concurrently). X
@@ -922,7 +922,7 @@ fn withheld_arrives(lp: &mut LocalPeer, x: usize, g: Tid, e: osis_crypto::Epoch,
     assert!(lp.peers[x].engine.epochs(&g).unwrap().read.is_current(&e), "e current once the withheld commits arrive");
 }
 
-// spec/crypto.md §4 (names): mint admin A (peer 0) removes reader M (2), rotating read to s (R_s).
+// spec/keys.md §6 (names): mint admin A (peer 0) removes reader M (2), rotating read to s (R_s).
 // Writer W (1, may rotate read) signs F, a forged rotation commit of s, valid. A applies F, then
 // removes W, rotating to e (naming R_s). X (3) holds every commit but R_s: e must not be
 // established (else X, still seeing M as a reader, re-seals e to it, though both M and W departed
@@ -986,7 +986,7 @@ fn withheld_then_arrives(lp: &mut LocalPeer, x: usize, g: Tid, e: osis_crypto::E
     withheld_arrives(lp, x, g, e, all, withheld);
 }
 
-// spec/crypto.md §4 (names come from the rotator's own timeline, never from another's word):
+// spec/keys.md §6 (names come from the rotator's own timeline, never from another's word):
 // writer W (1) saw R_s (M's removal) and rotates read to e1 itself, its history box naming
 // nothing and its keyset listing nothing (`list_s`: listing s, with a forged rotation commit F of
 // s beside it). At mint admin A e1 is current; A removes W, rotating to e (naming R_s). X (3), withheld
@@ -1038,7 +1038,7 @@ fn writer_rotation_listing_forged() {
     writer_rotation_skips(true);
 }
 
-// spec/crypto.md §4 (Names; Established): an epoch held by snapshot alone: mint admin A (0) removes M (2) by R_s,
+// spec/keys.md §6 (Names), §9 (Established): an epoch held by snapshot alone: mint admin A (0) removes M (2) by R_s,
 // compacts `secrets.0` (a snapshot keying s), then removes W, rotating to e (naming R_s). X (3)
 // gets everything but R_s: e must not be established (X sees M as a reader).
 #[test]
@@ -1053,7 +1053,7 @@ fn snapshot_keyed_without_removal() {
     withheld_then_arrives(&mut lp, 3, g, e, &all, &r_s);
 }
 
-// spec/crypto.md §4 (Established: a held valid rotation commit or compaction snapshot keying e):
+// spec/keys.md §9 (Established: a held valid rotation commit or compaction snapshot keying e):
 // admin B (1), removed by A (0) unaware, removes reader C (2), rotating to e, and compacts
 // `secrets.0`. Both turn invalid once A's removal arrives; e was established at B by them alone,
 // so it is not any more, as at a rebuild (one valid base gone takes its keying with it).
@@ -1072,7 +1072,7 @@ fn invalid_snapshot_keys_nothing() {
     assert!(!est(&lp), "after a rebuild");
 }
 
-// spec/crypto.md §4 (names): A (0) rotates read (R_p), then removes M (2) by R_s. Writer W (1)
+// spec/keys.md §6 (names): A (0) rotates read (R_p), then removes M (2) by R_s. Writer W (1)
 // forges F of s. Admin B (4) gets everything but R_p and removes W, rotating to e: it names R_s
 // from its own timeline, whatever F says. X (3) gets everything but R_s: e not established.
 #[test]
@@ -1162,7 +1162,7 @@ fn departures_settle(lp: &mut LocalPeer, g: Tid, was: [Option<Role>; 5]) {
             let lacking: Vec<usize> = stay.iter().copied().filter(|h| role[*h] >= Some(r) && ep(*h).secret(e).is_none()).collect();
             assert!(!any || lacking.is_empty(), "{r:?} holders {lacking:?} lack current epoch {e:?} another node holds");
             // history adds: every holder of `e` holds every earlier superseded established
-            // secret any holder of `e` holds (spec/crypto.md §4, History add)
+            // secret any holder of `e` holds (spec/keys.md §13, History add)
             let at_e: Vec<usize> = stay.iter().copied().filter(|h| role[*h] >= Some(r) && ep(*h).secret(e).is_some()).collect();
             for &p in &at_e {
                 let ex = ep(p);
@@ -1184,7 +1184,7 @@ fn departures_settle(lp: &mut LocalPeer, g: Tid, was: [Option<Role>; 5]) {
 }
 
 
-// spec/permissions.md §2.3 (finalize), spec/crypto.md §4 (rotating needs only the role to rotate; History box): mint admin A (0) rotates write leaving out admin X (2), then sets an
+// spec/permissions.md §2.3 (finalize), spec/keys.md §4 (rotating needs only the role to rotate; History box): mint admin A (0) rotates write leaving out admin X (2), then sets an
 // `until` on writer D's (1) grant. Past it, X finalizes D with the rotation although it lacks the
 // current write secret: that epoch is superseded unread, and A, holding it, adds it to X's
 // epoch's history, so X reads what went under it.
@@ -1218,7 +1218,7 @@ fn finalize_without_secret_rotates_history_added() {
 
 // spec/permissions.md §2.3 (Finalize: it carries the rotation where its writer can make it now),
 // spec/sync-store.md §3 (Steps: its claim epoch the newest current read epoch it holds),
-// spec/crypto.md §5 (Who wraps under what: a node holding no current secret logs nothing): mint admin A (0) rotates read leaving out
+// spec/crypto.md §4 (Who wraps under what: a node holding no current secret logs nothing): mint admin A (0) rotates read leaving out
 // writer W (1), so W holds no current read secret, then sets an `until` on sync holder S's (2)
 // grant. Past it, W's pass end finalizes S alone: a sync rotation W cannot make (no claim epoch,
 // nothing to wrap under) waits, the departure uncovered, until A re-seals W, whose next
@@ -1251,7 +1251,7 @@ fn a_finalize_rotates_only_what_its_writer_can_wrap() {
     }
 }
 
-// spec/permissions.md §3 (Retain: a default set later changes no ending before it): A grants
+// spec/keys.md §16 (Retain: a default set later changes no ending before it): A grants
 // reader X a timed read while G's default retains, so the grant carries retain; A then sets the
 // default to erase. Past the `until`, the ending still says retain: in the timeline every node
 // reads (the way a lost copy hangs on) and in A's finalize.
@@ -1297,7 +1297,7 @@ pub(super) fn rounds_to_settle(lp: &mut LocalPeer, g: Tid) -> Vec<usize> {
     }
 }
 
-// spec/crypto.md §4 (Covers; Forks stand): a later finalize of one grant takes its holder below the role as the first does, by its rotation commit's mark: rotators removing one holder at
+// spec/keys.md §10 (Covers), §1 (Forks stand): a later finalize of one grant takes its holder below the role as the first does, by its rotation commit's mark: rotators removing one holder at
 // once each rotate, and only the first removal in order lowers it. Each removal's rotation covers
 // the departure wherever the others arrive, so the forks stand and nothing more is due. Writer
 // D's grant ends and four rotators (two admins, two writers) finalize it before any sync; two
@@ -1329,7 +1329,7 @@ fn concurrent_removals_fork_once() {
     forks_stand(&mut lp, g, &[Role::Write], 2, "two lowerings");
 }
 
-// spec/crypto.md §4 (Forks stand): the churn guard: no rotation answers a fork, so none forks another: five rotators fork G's write at once, and the forks reach the nodes in
+// spec/keys.md §1 (Forks stand): the churn guard: no rotation answers a fork, so none forks another: five rotators fork G's write at once, and the forks reach the nodes in
 // different subsets, a complete pass ending at every node after each round. No node rotates for
 // a fork, whatever forks it holds: five forks, no further commit, each rotator holding every fork.
 #[test]
@@ -1370,7 +1370,7 @@ fn forks_stand(lp: &mut LocalPeer, g: Tid, roles: &[Role], forks: usize, what: &
     }
 }
 
-// spec/crypto.md §4 (Met): a name is met when its commit is applied with every entry it resets known,
+// spec/keys.md §6 (Met): a name is met when its commit is applied with every entry it resets known,
 // spec/permissions.md §2: mint admin A (0) sets an `until` on writer D's (1) grant (U); past it, A
 // finalizes D, rotating to e (its departs mark). X (2, an admin) holds the finalize but not U, the
 // write it ends: there the finalize applies nothing and D is still a writer, so e must not be
@@ -1401,7 +1401,7 @@ fn finalize_without_its_until_unmet() {
     assert!(lp.peers[2].engine.core.key_holders(&g).iter().all(|h| h.0 != tids[1]), "D finalized at X");
 }
 
-// spec/permissions.md §2 (a commit's grant writes apply together), spec/crypto.md §4 (Names): a name
+// spec/permissions.md §2 (a commit's grant writes apply together), spec/keys.md §6 (Names): a name
 // covers its commit's departures: mint admin A (0) sets an `until` on writers D1 (3) and D2 (4); past
 // it, admin B (1) finalizes both in one commit F. Admin X (2) holds F and D2's `until` but not
 // D1's. Were F's write on D2 to apply alone there, X's rotation would name F while boxing D1, and
@@ -1438,7 +1438,7 @@ fn finalize_applies_whole_or_not() {
     }
 }
 
-// spec/crypto.md §4 (Met): a name is met when its commit is applied: its grant write on the name's
+// spec/keys.md §6 (Met): a name is met when its commit is applied: its grant write on the name's
 // thing held: mint admin A (0) removes reader M (2) (R_s), then rotates read to e (naming R_s). X
 // (3, an admin) holds R_s without its `roles.0` delta on G (a copy of some parts: a certificate copy or
 // another unit's parts), so it still sees M as a reader: e must not be established there.
@@ -1467,7 +1467,7 @@ fn named_commit_without_its_grant_write_unmet() {
     withheld_arrives(&mut lp, 3, g, e, &all, &r_s);
 }
 
-// spec/crypto.md §4 (names: every commit whose lowering's audit dropped a grant write on the
+// spec/keys.md §6 (names: every commit whose lowering's audit dropped a grant write on the
 // thing, named by the thing the lowering is on): G's mint admin is actor O (peer 0's); W (1) an
 // admin of O grants D (2) read on G through the record chain (C). Mint admin A lowers W to write on
 // O, not having received C (its frontier misses it), so C is audited away; A then gets C and
@@ -1511,7 +1511,7 @@ fn audit_dropped_grant_named() {
     withheld_then_arrives(&mut lp, 3, g, e, &all, &dem);
 }
 
-// spec/crypto.md §4 (Covers: every void tail write named, an audit drop included): A removes D
+// spec/keys.md §10 (Covers: every void tail write named, an audit drop included): A removes D
 // from G (rotation e1 names that removal); W, an admin of G's mint admin O, grants D read on G
 // again, boxing it at e1; A lowers W on O without that grant, so the audit drops it. The drop
 // is a tail write giving D read that e1 does not name void: A must rotate before encrypting
@@ -1570,7 +1570,7 @@ pub(super) fn opens_through(lp: &mut LocalPeer, i: usize, a: Tid, m: Tid, epochs
     got
 }
 
-// spec/crypto.md §4 (Covers; Names), study C2: fork-sibling re-seal: a1 grants D read; a2
+// spec/keys.md §10 (Covers; Names), study C2: fork-sibling re-seal: a1 grants D read; a2
 // rotates A twice, to e1, before reading the grant (no box for D); a1, not holding e1, removes D
 // (its own rotation forks e1 one n lower, so a1 takes e1 as newest). e1 holds no box for D but its
 // rotator never knew of the removal, so it covers nothing: a1 rotates before encrypting. a2 then
@@ -1654,7 +1654,7 @@ fn removal_with(bad: &[&str], leave_out: bool) -> Vec<String> {
     out
 }
 
-// spec/commits.md §4, spec/permissions.md §3 Rotation duties: a part of a role commit that hashes and does not decode
+// spec/commits.md §4, spec/keys.md §13 Rotation duties: a part of a role commit that hashes and does not decode
 // is as one that never came: the removal in it stands, nothing is stuck, and any other admin's rotation
 // gives what the hostile one's did not.
 #[test]
@@ -1664,7 +1664,7 @@ fn bad_rotation_parts_read_as_missing() {
     }
 }
 
-// spec/crypto.md §4 Met, spec/permissions.md §2.3 (finalize; ends a superseded write and applies nothing): mint admin A (0)
+// spec/keys.md §6 Met, spec/permissions.md §2.3 (finalize; ends a superseded write and applies nothing): mint admin A (0)
 // sets an `until` on writers D1 (2) and D2 (3), then renews D2 before it; admin B (1), not holding
 // the renewal, finalizes both past it, rotating to e. Where the renewal is held, the finalize's
 // write on D2 ends a write already superseded and applies nothing, yet the finalize is held whole,
@@ -1719,7 +1719,7 @@ fn renewed_holder_resealed() {
     assert!(at_d.read.newest_held().is_some() && at_d.write.newest_held().is_some(), "D2 holds no current secret of G");
 }
 
-// spec/crypto.md §4 (rotating needs only the role to rotate; Lists; History box): B and D, writers granted concurrently, each rotate read twice leaving the other out (each
+// spec/keys.md §4 (rotating needs only the role to rotate; Lists; History box): B and D, writers granted concurrently, each rotate read twice leaving the other out (each
 // lacks the other's forks, one n past A's), and A removes reader X, then is gone. Each knowing
 // the removal is blocked (the newest fork does not cover it) and rotates at once, lacking the
 // other's fork; the rotations fork, and each ends holding every fork's secret (the rotations'
@@ -1772,7 +1772,7 @@ fn forks_unboxed_with_departure_rotate_lacking_secrets() {
     }
 }
 
-// spec/permissions.md §3 (a `secrets.0` delta needs; unless it puts history boxes only), spec/crypto.md §4 (History add: any holder may add): reader R's put of a history
+// spec/keys.md §4 (Validity of key writes: a `secrets.0` delta needs at least write unless it puts history boxes only), spec/keys.md §13 (History add: any holder may add): reader R's put of a history
 // entry at G's current read epoch is valid at G's admin; its put of a box is not (at least
 // write).
 #[test]
@@ -1812,7 +1812,7 @@ fn boxes_of(lp: &mut LocalPeer, i: usize, t: Tid, x: Tid) -> BTreeSet<ct::BoxKey
     s.boxes.keys().filter(|k| k.holder == osis_base::Weak(x)).cloned().collect()
 }
 
-// spec/permissions.md §3 (a grant or re-seal boxes the holder at the current epochs held; after the rotations the node may make), spec/crypto.md §4 Blocked: as
+// spec/keys.md §12 (a grant or re-seal boxes the holder at the current epochs held; after the rotations the node may make), spec/keys.md §11 Blocked: as
 // `forks_unboxed_with_departure_rotate_lacking_secrets_*`, B and D admins, both blocked by A's
 // removal of X (their forks, each rotated twice, one n past A's). B grants fresh Z read: B
 // rotates first (lacking D's fork, superseding it), Z gets B's new epoch, and the removed X gets
@@ -1847,7 +1847,7 @@ fn grant_rotates_first_boxes_grantee_only() {
     assert!(lp.peers[4].engine.epochs(&g).unwrap().read.secret(&m).is_some(), "Z holds no secret of the rotation");
 }
 
-// spec/permissions.md §2.3 (finalize), §3 (re-seal a current holder): admin X (2) lacks write
+// spec/permissions.md §2.3 (finalize), spec/keys.md §14 (re-seal a current holder): admin X (2) lacks write
 // (rotated leaving it out), so it may finalize writer D's (1) ended grant but cannot; A then
 // rotated read leaving D out. X boxes D nothing (a re-seal of an ended grant it
 // must finalize is no box to a current holder), so D never reads the new read epoch.
@@ -1870,7 +1870,7 @@ fn ended_holder_not_resealed() {
     assert!(!boxes_of(&mut lp, 2, g, tids[1]).contains(&osis_keys::aspects::box_key(tids[1], Role::Read, &e)), "X boxed ended D at the new read epoch");
 }
 
-// spec/permissions.md §2.3 (finalize): lacking a secret, wait for a re-seal, §3 (re-seal):
+// spec/permissions.md §2.3 (finalize): lacking a secret, wait for a re-seal, spec/keys.md §14 (re-seal):
 // writers B and D, granted concurrently, each rotate G's read leaving the other out; reader X's
 // grant ends by `until` and mint admin A is gone. Each may finalize X but lacks the other's
 // fork (made by a writer); each re-seals the other at its own fork (X, ended, boxed nothing),
@@ -1911,7 +1911,7 @@ fn forks_with_ended_grant_finalize_after_reseal() {
     }
 }
 
-// spec/crypto.md §4 (History box; Encrypting under: a history entry is encrypted under its
+// spec/keys.md §7 (History box), §11 (Encrypting under: a history entry is encrypted under its
 // epoch): A removes reader P (f) and rotates again (g1); B, unaware, rotates twice (e1, e2),
 // boxing P. At A, e2 is current beside g1 and does not cover P's removal: the history box A
 // would write at e2 (a grant or re-seal made while blocked) copies what e2's entries list and
@@ -1986,7 +1986,7 @@ fn lowered_unaware() -> (LocalPeer, Tid, Vec<Tid>, BTreeSet<osis_base::CommitId>
     (lp, g, tids, dem)
 }
 
-// spec/crypto.md §4 (Unsuperseded; Lists; withdraws): peers A (0, mint admin), a2 (1, admin), M
+// spec/keys.md §9 (Unsuperseded; Lists), §13 (withdraws): peers A (0, mint admin), a2 (1, admin), M
 // (2, reader), R (3, admin). A lowers a2 to write (D); a2, unaware, removes M (W); R, holding W
 // but not D, rotates read (e_R, naming W, boxing no M). At A, W applies nothing (a2 a writer at
 // its point): M reads on, and e_R's names are met at no holder of its secret, yet e_R is current
@@ -2065,7 +2065,7 @@ fn build_withdrawn_shape() -> (LocalPeer, Tid, Vec<Tid>, osis_crypto::Epoch, Vec
 }
 
 // spec/validity.md §1.4, a removal voided by its author's concurrent lowering,
-// spec/crypto.md §4 (Uses: established only): what R wrote under e_R while it held a2's removal
+// spec/keys.md §9 (Uses: established only): what R wrote under e_R while it held a2's removal
 // of M applying (W) reaches only e_R's box holders. M, a reader all along once D arrives, and N,
 // granted after, read what came after and never "w": e_R's names are met at no holder of its
 // secret, so it goes in no history box (a node lacking a re-grant of a2 ordered between D and W
@@ -2089,7 +2089,7 @@ fn withdrawn_epoch_content_reaches_its_box_holders_only() {
     }
 }
 
-// spec/crypto.md §4 (A `secrets.0` compaction snapshot leaves out every live box: at epochs not
+// spec/keys.md §9 (A `secrets.0` compaction snapshot leaves out every live box: at epochs not
 // established, names aside), spec/history.md §5: a withdrawn epoch (names unmet at every holder of
 // its secret) keeps its boxes in `secrets.0` for good, and they are carried (names aside), so its
 // holders cover and drop them. Invariant: a holder compacts, drops the covered bodies and still reads what
@@ -2200,7 +2200,7 @@ fn removed_opens(lp: &mut LocalPeer, g: Tid, tids: &[Tid], from: usize, r: Role)
     !blocked_at(lp, 0, g).contains(&r) && newest.is_some_and(|n| openable(lp, from, &[g], tids[2], BTreeSet::new()).contains(&(g, r, n)))
 }
 
-// spec/crypto.md §4 (Covers: a void tail write named void): a2, holding L but not D, re-grants
+// spec/keys.md §10 (Covers: a void tail write named void): a2, holding L but not D, re-grants
 // M, boxing it at A's epoch e_L. At A the re-grant is ordered after D and applies nothing
 // (invalid, not audited): a tail write e_L does not name void, so A rotates rather than
 // encrypting under e_L, which M opens.
@@ -2213,7 +2213,7 @@ fn regrant_invalid_here_boxes_removed_reader() {
     assert!(!removed_reader_reads(&mut lp, g, &tids, 0), "A encrypts under an epoch M opens");
 }
 
-// spec/crypto.md §4 (Covers): a2, holding neither L nor D, removes M (W) and re-grants it (G);
+// spec/keys.md §10 (Covers): a2, holding neither L nor D, removes M (W) and re-grants it (G);
 // R, holding both, rotates naming W and boxing M. At A, W and G apply nothing: W takes nothing
 // (a2 a writer at its point) and G is a tail write R's epoch does not name void, so A rotates.
 #[test]
@@ -2229,7 +2229,7 @@ fn later_removal_named_by_reraising_rotator() {
     assert!(!removed_reader_reads(&mut lp, g, &tids, 0), "A encrypts under R's epoch, which M opens");
 }
 
-// spec/crypto.md §4 (Covers: a void tail write named void): a2, holding L but not D, re-grants
+// spec/keys.md §10 (Covers: a void tail write named void): a2, holding L but not D, re-grants
 // M (G); R, holding L and G but not D, rotates naming L and boxing M. At A, G applies nothing:
 // R's epoch names L only, not G void, so A rotates rather than encrypting under it.
 #[test]
@@ -2248,7 +2248,7 @@ fn regrant_invalid_here_named_by_no_rotator_that_applied_it() {
     assert!(!removed_reader_reads(&mut lp, g, &tids, 3), "A encrypts under R's epoch, which M opens");
 }
 
-// spec/crypto.md §4 (Names: void, apart from applied): peers A (0), a2 (1), M (2, reader), R
+// spec/keys.md §6 (Names: void, apart from applied): peers A (0), a2 (1), M (2, reader), R
 // (3), a3 (4). A removes M (L) and lowers a2 and a3 to write (D, T); a3, holding L but neither,
 // raises M to write (W); a2, holding L but neither, not W, grants M read (G, ordered after W).
 // R holds L, W and G, not D or T: G lowers M from write there, so R's rotation names G applied
@@ -2283,7 +2283,7 @@ fn raise_applied_as_lowering_elsewhere_covers_nothing() {
     assert!(!removed_reader_reads(&mut lp, g, &tids, 3), "A encrypts under R's epoch, which M opens");
 }
 
-// spec/crypto.md §4 (Grant writes: a write counts by its author's write at its point): a2,
+// spec/keys.md §6 (Grant writes: a write counts by its author's write at its point): a2,
 // holding L but not D, re-grants M (G); R, holding G but not D, removes a2 (D2) and rotates,
 // boxing M. At A, G applies nothing and a2 holds nothing now: G still counts (a2 was a writer at
 // its point), and R's epoch does not name it void, so A rotates rather than encrypting under it.
@@ -2304,7 +2304,7 @@ fn raise_by_author_removed_since_lowers() {
     assert!(!removed_reader_reads(&mut lp, g, &tids, 3), "A encrypts under R's epoch, which M opens");
 }
 
-// spec/crypto.md §4 (Met; void): a void name only where its write applies nothing; a raise void here through a holder's lowering: P
+// spec/keys.md §6 (Met; void): a void name only where its write applies nothing; a raise void here through a holder's lowering: P
 // is admin of g through holder k (k admin on g). A removes M (L); Q removes P from k (D: a
 // writer of k would still add M by k's admin on g, spec/permissions.md §2.3 Path's may-grant).
 // P, holding L but not D, re-grants M on g (R); at A, R applies nothing (P writes g through k)
@@ -2347,7 +2347,7 @@ fn raise_invalid_through_holder_resealed() {
     assert!(!removed_reader_reads(&mut lp, g, &tids, 0), "settled: A encrypts under an epoch M opens");
 }
 
-// spec/crypto.md §4 (Covers: every void tail write named void, an older one included): A (0)
+// spec/keys.md §10 (Covers: every void tail write named void, an older one included): A (0)
 // removes M (2) (L) and lowers a2 (1) to write (D); O2 (5) lowers a3 (4) to write (T), unseen
 // by A. a3, holding L but not T, re-grants M (G3); a2, holding L but not D, re-grants M after it
 // (G2). A, holding G2 but not G3 or T, rotates naming L and G2 void. R (3) holds L, D, G2 and
@@ -2397,7 +2397,7 @@ fn raise_name_over_older_raise_resealed(r: Role) {
     assert!(!removed_opens(&mut lp, g, &tids, 0, r), "{r:?} settled: A encrypts under an epoch M opens");
 }
 
-// spec/crypto.md §4 (Covers): a drop over an older raise: g's mint admin is O (a holder A made, W
+// spec/keys.md §10 (Covers): a drop over an older raise: g's mint admin is O (a holder A made, W
 // an admin of it). A (0) removes M (2) (L); O2 (5) lowers a3 (4) to write on g (T), unseen by
 // A. a3, holding L but not T, re-grants M (G3); W (1) grants M (C); A lowers W on O (X)
 // without C, so X's audit drops C. A, holding C but not G3 or T, rotates g naming L and C void. R
@@ -2454,7 +2454,7 @@ fn drop_over_older_raise_resealed() {
     assert!(!removed_reader_reads(&mut lp, g, &tids, 0), "settled: A encrypts under an epoch M opens");
 }
 
-// spec/crypto.md §4 (Covers: the tail write taking M below r named, beside the void ones): A (0)
+// spec/keys.md §10 (Covers: the tail write taking M below r named, beside the void ones): A (0)
 // lowers a2 (1) to write (D), then removes reader M (2) (L). a2, holding neither, raises M to
 // write (W, ordered after L; it applies nothing where D is held). X (3, an admin) holds D and W
 // but not L: X sees M a reader, boxes it and names W void. At A, X's epoch names the void raise
@@ -2491,7 +2491,7 @@ fn raise_named_without_the_removal_before_it() {
     assert!(blocked, "A encrypts under X's epoch, which M opens");
 }
 
-// spec/crypto.md §4 (Met: an applied name only where its write stands): A (0)
+// spec/keys.md §6 (Met: an applied name only where its write stands): A (0)
 // lowers a2 (1) to write (D), then removes reader M (2) (L). a2, holding neither, removes M
 // too (L2, after both): at A, L2 applies nothing (a2 is a writer at its point) and would apply
 // over nothing. X (3, an admin) holds L2 but neither D nor L: L2 applies there, and X's
@@ -2527,7 +2527,7 @@ fn removal_by_lowered_admin_pins_nothing() {
     assert!(!removed_reader_reads(&mut lp, g, &tids, 4), "A encrypts under an epoch M opens");
 }
 
-// spec/crypto.md §4 (Met: a name is met only where its write is judged as its rotator judged
+// spec/keys.md §6 (Met: a name is met only where its write is judged as its rotator judged
 // it): Q is admin of g through holder k (k's mint admin O2, 5). O2 lowers Q to write on k (D).
 // Q, lacking D, removes admin P (1) from g (Rp); P, lacking Rp, removes reader M (2) (L). A (0)
 // holds all: Rp applies nothing (Q a writer through k), L applies, and A rotates naming L. V (4,
@@ -2579,7 +2579,7 @@ fn through_holder() -> (LocalPeer, Vec<Tid>, Tid, BTreeSet<osis_base::CommitId>)
     (lp, tids, g, dem)
 }
 
-// spec/crypto.md §4 (Met: a departs mark only where its commit's writes take): as
+// spec/keys.md §6 (Met: a departs mark only where its commit's writes take): as
 // `applied_name_void_elsewhere_through_holder`, Q (lacking D) lowers P to write (Dp)
 // instead, and P's removal of M (L) carries its rotation, which names L by its departs mark. V,
 // holding Dp, not D, judges L void (P a writer at its point) while P's rotation stands (a
@@ -2645,7 +2645,7 @@ fn admin_through_a_dependent_thing(n: usize) -> (LocalPeer, Tid, Tid, Tid) {
     (lp, h, t, d)
 }
 
-// spec/crypto.md §4 (Encrypting under: a current epoch whose secret the node lacks, ordered
+// spec/keys.md §11 (Encrypting under: a current epoch whose secret the node lacks, ordered
 // after a departure, is the rotators' boxed at it to judge): rotations stop once every epoch is
 // covered where it is read. D's admins are A (direct) and T, a dependent thing of holder H (no
 // keyset: every rotation leaves it out); H's writers W1, W2 read D directly, so each may rotate
@@ -2681,7 +2681,7 @@ fn served_secrets(lp: &mut LocalPeer, g: Tid) -> (std::sync::Arc<ct::Secrets>, c
         .unwrap()
 }
 
-// spec/permissions.md §3 (Lost access; No secret taken back): the account A of a node is G's
+// spec/keys.md §15 (Lost access; No secret taken back): the account A of a node is G's
 // one admin and leaves it. The node follows G (a locator of it redeemed), so G's grants count
 // here, and A's `holds.0` still names G, so the node keeps G's role commits: it holds G by no
 // role, so none of G's secrets, though its boxes to A open by A's. Its store loaded afresh says
@@ -2714,7 +2714,7 @@ fn a_left_thing_stays_without_secrets_when_rebuilt() {
     e.check_index();
 }
 
-// spec/permissions.md §3 (Lost access), spec/crypto.md §4 Boxes: what this node serves of a thing's
+// spec/keys.md §15 (Lost access), spec/keys.md §4 Boxes: what this node serves of a thing's
 // `secrets.0` is the state it holds, whatever route a held commit comes again by. Writer W (1),
 // restarted (its rows present with no stamp of their own), reads its secrets of `g`, leaves `g`
 // (a self-removal), drops them once A holds it (`removal_done`: forgetting rebuilds the state
@@ -2745,7 +2745,7 @@ fn a_held_grant_again_after_a_self_removal_serves_the_state_held() {
     assert_eq!(*kept, fresh, "served after a restart");
 }
 
-// spec/permissions.md §3 (No secret taken back), spec/crypto.md §4 (Reading-only secrets: a
+// spec/keys.md §15 (No secret taken back), spec/keys.md §9 (Reading-only secrets: a
 // secret learned only from an invalid commit, its history boxes too): admin A removes admin W, and W, unaware, rotates G.
 // A's removal arrives: it strips W's rotation's entries and keeps W's view of G as it was (W's
 // roles give it nothing). A grants W read again: W's view of G is then what its store loaded
@@ -2762,7 +2762,7 @@ fn a_role_kept_out_is_read_again_once_given() {
     lp.peers[1].engine.check_index();
 }
 
-// spec/permissions.md §3 (Complete pass: a `keys.0` commit of a holder the thing's re-seal
+// spec/keys.md §14 (Complete pass: a `keys.0` commit of a holder the thing's re-seal
 // trigger then names): node 1 reads peer 0's thing g. Node 1 re-keys itself (a rotation of its
 // node thing, writing its `keys.0`): boxed at g's current epoch, it is no re-seal candidate there,
 // so its keyset's arrival makes no pass of g due at peer 0 (a holder named on many things re-keys
@@ -2788,7 +2788,7 @@ fn a_holders_keyset_makes_a_pass_due_only_where_it_is_left_out() {
     assert!(at(&lp) > before, "m left out of g: its keyset's arrival makes a pass of g due");
 }
 
-// spec/permissions.md §3 (Lost access; No secret taken back), spec/crypto.md §4 (Covers): B
+// spec/keys.md §15 (Lost access; No secret taken back), spec/keys.md §10 (Covers): B
 // grants N read, A (not knowing it) rotates read boxing N while B removes N, and the authors
 // settle (A rotating again leaving N out). N receives it all in order, or with `g`'s creation,
 // keyset and B's admin grant last: then everything else waits, and N's grant applies in the same

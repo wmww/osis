@@ -1,6 +1,6 @@
 ---- MODULE LeftOut ----
-\* A holder M left out of thing A, and what keeps it out (spec/crypto.md
-\* \S 4 Left out; notes/keys-holders.md, Left out). One cause c (any block
+\* A holder M left out of thing A, and what keeps it out (spec/keys.md
+\* \S 12 Left out; notes/keys-holders.md, Left out). One cause c (any block
 \* clause: every one names a commit) removes party x; c is void wherever its
 \* invalidator i is held (a concurrent lowering of its author, a side switch).
 \* Kind "grant": c writes grants (a departure, a keyless grant) and stands while
@@ -269,7 +269,7 @@ Opens(S) == LET T == S \cup UNION {ak[e].lists : e \in S} IN IF T = S THEN S ELS
 BoxedAll(e) == {S \in {ak[e].box} \cup {s.ks : s \in {s2 \in rs : s2.e = e}} : S # {}}
 XOpensVia(P(_)) == Opens({e \in 1..Len(ak) : \E S \in BoxedAll(e) : \A k \in S : ~mk[k].knows /\ P(k)})
 
-\* NoLeak (spec/crypto.md \S 4 Sealing: the departed party opens A's epochs so sealed
+\* NoLeak (spec/keys.md \S 12 Sealing: the departed party opens A's epochs so sealed
 \* only through a keyset of M made after c without knowing it): content written
 \* knowing c is opened by x through no box at keysets made before c, while c
 \* is valid; content under an epoch h holds (made without knowing its removal)

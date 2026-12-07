@@ -1,4 +1,4 @@
-//! `keys/`: keys derived from seeds and secrets (spec/crypto.md §3, §6, spec/sync-store.md §2, spec/sync-transport.md §4,
+//! `keys/`: keys derived from seeds and secrets (spec/crypto.md §3, §5, spec/sync-store.md §2, spec/sync-transport.md §4,
 //! spec/wire.md §6, §8). Generated. Ed25519 keys are RFC 8032 keys from the 32-byte seed shown
 //! or derived as stated.
 
@@ -60,7 +60,7 @@ pub fn seed() -> VecFile {
 
     let d = s32(0x07);
     let (a, b) = (link_hash(&d, b"chunk a"), link_hash(&d, b"chunk b"));
-    cases.push(case("delta hash", "spec/crypto.md §6").with("dedup", hex(d.expose())).with("delta", hex(b"delta")).with("hash", hex(&delta_hash(&d, b"delta"))));
+    cases.push(case("delta hash", "spec/crypto.md §5").with("dedup", hex(d.expose())).with("delta", hex(b"delta")).with("hash", hex(&delta_hash(&d, b"delta"))));
     cases.push(
         case("link hashes", "spec/wire.md §6")
             .with("dedup", hex(d.expose()))

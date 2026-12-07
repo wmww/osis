@@ -1093,7 +1093,7 @@ fn releasing_a_purged_thing_returns_storage_to_a_fresh_worlds() {
     two_as_fresh(w, 2, "purged");
 }
 
-// Its admin dispute arm (spec/permissions.md §3 Epochs and keysets, forks are permanent): nodes 0 and 1, of two
+// Its admin dispute arm (spec/keys.md §1 Epochs and keysets, forks are permanent): nodes 0 and 1, of two
 // accounts each admin of thing 0, each remove the other's account while apart, then meet and
 // both let it go: each node as a fresh world's, whichever side it is on.
 #[test]
@@ -1111,7 +1111,7 @@ fn releasing_a_disputed_thing_returns_storage_to_a_fresh_worlds() {
     two_as_fresh(w, 2, "disputed");
 }
 
-// Its retained copy arm (spec/permissions.md §3 Retain: the user may erase a copy at any time,
+// Its retained copy arm (spec/keys.md §16 Retain: the user may erase a copy at any time,
 // with what is kept only through it): node 0 removes node 1's account from thing 0 saying
 // retain, so node 1 keeps a copy; both let it go and node 1 erases its copy: each node as a
 // fresh world's.

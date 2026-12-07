@@ -21,7 +21,7 @@
 \* and applies at n where that step counts; with Bind = "epoch" also only
 \* where the epoch it was written under (named in its signed header) is not
 \* foreign (the alternative to rule 6 tried here).
-\* Passing on (spec/crypto.md \S 5): a writer re-encrypts a write that counts
+\* Passing on (spec/crypto.md \S 4): a writer re-encrypts a write that counts
 \* at it and that it opened under an established epoch (a foreign one is)
 \* under its own current epoch (a compaction).
 EXTENDS Naturals, FiniteSets

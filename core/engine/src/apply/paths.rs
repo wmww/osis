@@ -23,11 +23,11 @@ pub(crate) fn open(core: &Core, h: &Header, key: Option<&[u8; 32]>, i: usize, t:
     if let Some(k) = key {
         return h.open_path(i, k);
     }
-    // the roles secrets held (spec/crypto.md §5: a reader tries every one), read from the held
+    // the roles secrets held (spec/crypto.md §4: a reader tries every one), read from the held
     // secrets alone, never the established view: a load decides paths before the walk is given
     // what it loaded. Of each thing up the chain, and of `t` derived from the
     // first one whose secrets are held (a thing nothing rotated has no secrets of its own,
-    // spec/crypto.md §4 Derived epochs)
+    // spec/keys.md §3 Derived epochs)
     let try_all = |e: &osis_keys::ThingEpochs| {
         let mut eps: Vec<_> = e.read.epochs().map(|(ep, _)| *ep).collect();
         eps.reverse();

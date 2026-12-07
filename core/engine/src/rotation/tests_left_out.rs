@@ -1,4 +1,4 @@
-//! A holder left out, and parts that wait for what they name (spec/crypto.md §4 Left out,
+//! A holder left out, and parts that wait for what they name (spec/keys.md §12 Left out,
 //! Encrypting under, Held keyset, Established and current, Key access). X holds peer Q (read)
 //! under admin P; Y is Bob's, Dave an admin of it. P removes Q from X; Bob learns the removal but
 //! holds no keyset of X made since, so X's only keyset he holds is blocked at him; Dave learns
@@ -105,7 +105,7 @@ fn an_epoch_leaving_a_holder_out_unrecorded_is_blocked_where_its_keysets_are() {
     assert!(!bob_writes_dave_reseals(&mut w), "Q opens what Bob wrote knowing its removal");
 }
 
-/// A grant leaving its holder out records why (spec/crypto.md §4 Left out), as a rotation does:
+/// A grant leaving its holder out records why (spec/keys.md §12 Left out), as a rotation does:
 /// Bob's grant records X left out at its old keyset with the removal for cause, so his epochs
 /// leave X out recorded and he writes with no rotation, and Dave, holding the record, re-seals
 /// nothing (failed: recording nothing, the grant left Y's epochs blocked at Bob, who rotated).
@@ -196,7 +196,7 @@ fn left_out_history(seed: u64) {
     }
 }
 
-// spec/crypto.md §4 (Encrypting under; Held keyset; Established and current; Key access): the
+// spec/keys.md §11 (Encrypting under), §5 (Held keyset), §9 (Established and current), §2 (Key access): the
 // randomized differential: `left_out_history` over a few seeds. Fails with an unrecorded epoch
 // blocking nothing, with a record read void for want of its cause, with a grant's standing or a
 // rotation counted while what its boxes name is not held, and with an epoch taken in while one
@@ -209,7 +209,7 @@ fn left_out_holds() {
 }
 
 /// A grant by a reader with may-grant, leaving its holder out, records nothing (a left-out record
-/// needs write, spec/permissions.md §3 Boxes) and is written all the same: Bob, a reader of Z with
+/// needs write, spec/keys.md §4 Boxes) and is written all the same: Bob, a reader of Z with
 /// may-grant, grants X read on Z while X's only keyset he holds is blocked at him (failed: the
 /// record's write refused the grant).
 #[test]
@@ -232,7 +232,7 @@ fn a_readers_may_grant_grant_leaving_its_holder_out_records_nothing() {
 
 /// Bob, holding X's keyset made knowing the removal, grants X read on Y (boxing it there) and
 /// writes; Dave holds the grant and the write but not that keyset. The grant's standing waits at
-/// Dave (spec/crypto.md §4 Key access, Standing for keys): his rotation of Y boxes X nowhere
+/// Dave (spec/keys.md §2 Key access, Standing for keys): his rotation of Y boxes X nowhere
 /// (failed: it boxed X at its old keyset, Q's, and its history handed Q what Bob wrote).
 #[test]
 fn a_grant_boxing_a_keyset_not_held_seals_its_holder_nowhere() {
@@ -255,7 +255,7 @@ fn a_grant_boxing_a_keyset_not_held_seals_its_holder_nowhere() {
 
 /// X holds read on Y; Bob takes X's keyset made knowing the removal, rotates Y (boxing X there)
 /// and writes; Dave holds that rotation and the write but not the keyset. Bob's epoch waits at
-/// Dave (spec/crypto.md §4 Established and current: the keysets its box records name), so Dave's
+/// Dave (spec/keys.md §9 Established and current: the keysets its box records name), so Dave's
 /// rotation does not carry it (failed: it did, boxing X at its old keyset, Q's).
 #[test]
 fn a_rotation_boxing_a_keyset_not_held_waits() {
@@ -279,7 +279,7 @@ fn a_rotation_boxing_a_keyset_not_held_waits() {
 
 /// X holds read on Y; Bob, knowing the removal but holding no keyset of X made since, rotates Y
 /// leaving X out, recorded with the removal for cause. Dave, lacking the removal, takes that epoch
-/// in only once he holds it (spec/crypto.md §4 Held keyset: a keyset is held only with the causes
+/// in only once he holds it (spec/keys.md §5 Held keyset: a keyset is held only with the causes
 /// it records; failed: taken in at once, its record read void for want of its cause).
 #[test]
 fn a_rotation_recording_a_cause_not_held_waits() {
