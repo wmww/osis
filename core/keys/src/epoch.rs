@@ -914,12 +914,6 @@ impl ActorEpochs {
         ROLES.iter().any(|r| self.role(*r).holds_any())
     }
 
-    /// Whether the secret of some current epoch of some role is held: of a mint admin, what makes
-    /// a node one through it (spec/crypto.md §4 Derived epochs).
-    pub fn holds_a_current(&self) -> bool {
-        ROLES.iter().any(|r| self.role(*r).newest_held().is_some())
-    }
-
     /// What opens a wrap or section of the thing (spec/crypto.md §5): the read secrets and their
     /// roles secrets (`RoleEpochs::opening_newest_first`), then the roles secret of each sync
     /// epoch held, newest first, which role parts and the wraps of blobs carrying them go under

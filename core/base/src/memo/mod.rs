@@ -26,7 +26,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 mod cutoff;
 mod effects;
-pub use cutoff::{Amended, Cutoff};
+pub use cutoff::Cutoff;
 pub use effects::{Effects, Feed, HeldReads, Removals};
 
 /// Keys without a stamp of their own share one per bucket of their hash (`Table::absent`).
@@ -449,9 +449,8 @@ fn record(t: &Arc<Mutex<Table>>, key: impl FnOnce() -> Option<u64>) {
     let key = key();
     FRAMES.with(|f| {
         let mut f = f.borrow_mut();
-        let (accounted, part) = (accounting(&f), current_part(&f));
         let Some(top) = f.last_mut() else { return };
-        top.note((Arc::as_ptr(t) as usize, key), accounted, part, || Dep::new(t, key, accounted, part));
+        top.note((Arc::as_ptr(t) as usize, key), || Dep::new(t, key));
     });
 }
 
@@ -793,31 +792,22 @@ impl Drop for Stamps {
     }
 }
 
-/// A part's name in `Dep::part` (`part_id`).
-type Part = std::num::NonZeroU64;
-
 /// One thing a memo read, and the stamp it had. Every memo, `Effects` key and `Cutoff` row keeps
-/// one per read, so it is packed: 40 bytes (`a_dep_is_40_bytes`).
+/// one per read, so it is packed: 32 bytes (`a_dep_is_32_bytes`).
 #[derive(Clone, Debug)]
 struct Dep {
     table: Arc<Mutex<Table>>,
     /// The key's hash, unless `whole`.
     key: u64,
     seen: u64,
-    /// The part of the answer every read of it was made for (`part`), if one: an amend that
-    /// drops the part (`release`) drops this read with it.
-    part: Option<Part>,
     /// A read of the whole container, not of `key`.
     whole: bool,
-    /// Every read of it the memo's answer rests on was inside `accounted`: its move is one an
-    /// amend brings the answer up to date with (`Cutoff::get_amended_in`).
-    accounted: bool,
 }
 
 impl Dep {
     /// A read of `key` of table `t` (`None`: the whole) at its stamp now.
-    fn new(t: &Arc<Mutex<Table>>, key: Option<u64>, accounted: bool, part: Option<Part>) -> Dep {
-        Dep { table: t.clone(), key: key.unwrap_or(0), seen: lock(t).stamp(key), part, whole: key.is_none(), accounted }
+    fn new(t: &Arc<Mutex<Table>>, key: Option<u64>) -> Dep {
+        Dep { table: t.clone(), key: key.unwrap_or(0), seen: lock(t).stamp(key), whole: key.is_none() }
     }
     /// The key read (`None`: the whole container).
     fn key(&self) -> Option<u64> {
@@ -844,8 +834,6 @@ pub(crate) struct Frame {
     /// A memo or `Effects` computing (`recorded_frame`), not an `Unrecorded` hold.
     computing: bool,
     deps: Vec<Dep>,
-    /// The parts an amend dropped (`release`).
-    released: std::collections::HashSet<Part, Ids>,
     /// Each dep's place in `deps`, by `Dep::id`.
     seen: HashMap<(usize, Option<u64>), usize, Ids>,
     /// `Clock` bounds held over this frame (`Clock::bound`, `Clock::at`): while one is, the
@@ -894,34 +882,13 @@ impl Hasher for IdHasher {
 }
 
 impl Frame {
-    /// A read of `id`, inside `accounted` or not, for `part` or none; `dep` makes its dep when
-    /// it is the first.
-    fn note(&mut self, id: (usize, Option<u64>), accounted: bool, part: Option<Part>, dep: impl FnOnce() -> Dep) {
-        match self.seen.entry(id) {
-            std::collections::hash_map::Entry::Occupied(i) => {
-                if let Some(d) = self.deps.get_mut(*i.get()) {
-                    d.accounted &= accounted;
-                    if d.part != part {
-                        d.part = None;
-                    }
-                }
-            }
-            std::collections::hash_map::Entry::Vacant(v) => {
-                v.insert(self.deps.len());
-                self.deps.push(dep());
-            }
+    /// A read of `id`; `dep` makes its dep when it is the first.
+    fn note(&mut self, id: (usize, Option<u64>), dep: impl FnOnce() -> Dep) {
+        if let std::collections::hash_map::Entry::Vacant(v) = self.seen.entry(id) {
+            v.insert(self.deps.len());
+            self.deps.push(dep());
         }
     }
-}
-
-/// Whether reads now land inside `accounted` in the top frame of `frames`.
-fn accounting(frames: &[Frame]) -> bool {
-    ACCOUNTING.get().is_some_and(|at| at + 1 == frames.len())
-}
-
-/// The part reads now land in, in the top frame of `frames` (`part`).
-fn current_part(frames: &[Frame]) -> Option<Part> {
-    PART.get().filter(|(at, _)| at + 1 == frames.len()).map(|x| x.1)
 }
 
 /// Every change of any container's stamps in the process (`writes`).
@@ -1040,10 +1007,6 @@ static RECORDING: AtomicUsize = AtomicUsize::new(0);
 
 thread_local! {
     static FRAMES: RefCell<Vec<Frame>> = const { RefCell::new(Vec::new()) };
-    /// The frame whose reads `accounted` marks, while one runs (its place in `FRAMES`).
-    static ACCOUNTING: Cell<Option<usize>> = const { Cell::new(None) };
-    /// The frame and part whose reads `part` marks, while one runs.
-    static PART: Cell<Option<(usize, Part)>> = const { Cell::new(None) };
     /// Debug comparisons running on this thread (`Memo::compare`).
     static COMPARING: Cell<u32> = const { Cell::new(0) };
 }
@@ -1145,61 +1108,6 @@ pub(crate) fn recorded_frame<T>(f: impl FnOnce() -> T) -> (T, Frame) {
     (out, frame)
 }
 
-/// Runs `f`, a read of an input an amend brings the answer up to date with
-/// (`Cutoff::refresh_amended_in`): the amend compares it with what the kept answer saw, by value, so
-/// its move leaves that answer amendable. The memo's function and its amend read these inputs
-/// alike, each inside `accounted`. Elsewhere it is a plain read.
-pub fn accounted<T>(f: impl FnOnce() -> T) -> T {
-    struct Restore(Option<usize>);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            ACCOUNTING.set(self.0);
-        }
-    }
-    let top = FRAMES.with(|fr| fr.borrow().len().checked_sub(1));
-    let _restore = Restore(ACCOUNTING.replace(top));
-    f()
-}
-
-/// Runs `f`, reads made for part `id` (`part_id`) of an answer an amend may drop whole
-/// (`release`): one body of the aspect's held writes (`retention::bounds::held_writes`). A read
-/// made for two parts, or also outside any, is for none. Elsewhere it is a plain read.
-pub fn part<T>(id: &(impl Hash + ?Sized), f: impl FnOnce() -> T) -> T {
-    struct Restore(Option<(usize, Part)>);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            PART.set(self.0);
-        }
-    }
-    let top = FRAMES.with(|fr| fr.borrow().len().checked_sub(1));
-    let id = part_id(id);
-    let _restore = Restore(PART.replace(top.map(|t| (t, id))));
-    f()
-}
-
-/// Part `id`'s name in `Dep::part`, keyed per process: two parts sharing one would release each
-/// other's reads (a stale answer, where a shared stamp key only moves an answer more often), so
-/// no input may choose ids that collide (`hash`'s key is fixed).
-fn part_id(id: &(impl Hash + ?Sized)) -> Part {
-    static KEY: std::sync::OnceLock<std::collections::hash_map::RandomState> = std::sync::OnceLock::new();
-    let h = std::hash::BuildHasher::hash_one(KEY.get_or_init(std::collections::hash_map::RandomState::new), id);
-    Part::new(h).unwrap_or(Part::MIN)
-}
-
-/// The amend running (`Cutoff::get_amended_in`) dropped part `id` of the answer: the kept
-/// answer's reads made for it alone need not hold, nor be read again.
-pub fn release(id: &(impl Hash + ?Sized)) {
-    if RECORDING.load(Ordering::Relaxed) == 0 {
-        return;
-    }
-    let id = part_id(id);
-    FRAMES.with(|f| {
-        if let Some(top) = f.borrow_mut().last_mut() {
-            top.released.insert(id);
-        }
-    });
-}
-
 /// Runs `f` without the memo computing, if any, depending on what it reads: for a debug check
 /// beside a read, so the check's own reads do not cover a read the code missed, and for the
 /// work a transaction does around its function (`Engine::run`), which a memo's answer is not.
@@ -1215,10 +1123,9 @@ fn depend(deps: &[Dep]) {
     }
     FRAMES.with(|f| {
         let mut f = f.borrow_mut();
-        let (accounted, part) = (accounting(&f), current_part(&f));
         let Some(top) = f.last_mut() else { return };
         for d in deps {
-            top.note(d.id(), accounted, part, || Dep { accounted, part, ..d.clone() });
+            top.note(d.id(), || d.clone());
         }
     });
 }
@@ -1865,11 +1772,11 @@ mod tests {
         assert_eq!(n.get(), 1, "the second check's ask is a hit");
     }
 
-    // spec: none (internal: notes/engine.md, Derived values). A read kept is 40 bytes: every
+    // spec: none (internal: notes/engine.md, Derived values). A read kept is 32 bytes: every
     // memo entry, followed key and cutoff row keeps one per read for the life of what it follows.
     #[test]
-    fn a_dep_is_40_bytes() {
-        assert_eq!(std::mem::size_of::<Dep>(), 40);
+    fn a_dep_is_32_bytes() {
+        assert_eq!(std::mem::size_of::<Dep>(), 32);
     }
 
     // spec: none (internal: notes/engine.md, Derived values). A memo runs again exactly when

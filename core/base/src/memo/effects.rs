@@ -209,11 +209,6 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
         self.pending.is_empty()
     }
 
-    /// The keys followed that `pick` names.
-    pub(super) fn followed_where(&self, pick: impl Fn(&K) -> bool) -> Vec<K> {
-        self.followed.values().map(|f| &f.key).filter(|k| pick(k)).cloned().collect()
-    }
-
     /// Whether `k` is followed.
     pub fn wants(&self, k: &K) -> bool {
         self.seq_of(k).is_some()
@@ -227,30 +222,6 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
             return None;
         }
         f.value.clone()
-    }
-
-    /// The name it counts and fails under.
-    #[cfg(debug_assertions)]
-    pub(super) fn name(&self) -> &'static str {
-        self.name
-    }
-
-    /// `k`'s settled value, taken out (`Cutoff::refresh_amended_in`): put back (`put_value`) or
-    /// settled again.
-    pub(super) fn take_value(&mut self, k: &K) -> Option<V> {
-        self.get_mut(k)?.value.take()
-    }
-
-    /// Puts back `k`'s value taken out (`take_value`), unchanged.
-    pub(super) fn put_value(&mut self, k: &K, v: V) {
-        if let Some(f) = self.get_mut(k) {
-            f.value = Some(v);
-        }
-    }
-
-    /// What `k`'s last value read.
-    pub(super) fn deps(&self, k: &K) -> Vec<Dep> {
-        self.get(k).map(|f| f.deps.clone()).unwrap_or_default()
     }
 
     /// Whether `k` is followed with a value settled (none since a failed settle).
