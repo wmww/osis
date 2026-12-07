@@ -101,7 +101,7 @@ fn lowered_holders_are_below_their_top() {
     assert_eq!(w.timeline().lowered(&t, ms(40)), BTreeSet::from([b]));
 }
 
-// spec/permissions.md §5.1: an explicit write audits only where it takes the grant down; admin
+// spec/validity.md §1: an explicit write audits only where it takes the grant down; admin
 // lets grant without the may-grant flag.
 #[test]
 fn rewriting_admin_audits_nothing() {
@@ -113,7 +113,7 @@ fn rewriting_admin_audits_nothing() {
     assert!(tl.audits(&hb, &t, Some(Grant { may_grant: true, ..Grant::new(Role::Write) }), ms(20)), "down to write");
 }
 
-// spec/permissions.md §5.1: a self-removal dropping only the may-grant flag lowers what the
+// spec/validity.md §1: a self-removal dropping only the may-grant flag lowers what the
 // grant lets grant: unaudited until an explicit write.
 #[test]
 fn dropping_may_grant_alone_is_lowered_unaudited() {
@@ -125,7 +125,7 @@ fn dropping_may_grant_alone_is_lowered_unaudited() {
     assert!(w.timeline().lowered_unaudited(&b, &t), "may-grant dropped");
 }
 
-// spec/permissions.md §2 Key grants: a key grant past its `until` is not listed at a later ts,
+// spec/permissions.md §2.4 Key grants: a key grant past its `until` is not listed at a later ts,
 // and is at an earlier one or whatever its `until`.
 #[test]
 fn key_grants_past_their_until_are_left_out() {
