@@ -7,11 +7,11 @@ Its classes are faces of issues/diverged-while-held.md.
 
 Each class is a sync bug or an oracle/spec gap; each wants a hand-written test once understood (notes/principles.md, Never pin a seed). Seeds move whenever commit bytes or delivery order change: work from the printed script. Replay a seed: `OSIS_SYNC_START=<n> OSIS_SYNC_SEEDS=1 cargo test -p osis-sync --test it -- --ignored --exact differential::histories_hold_their_closure_plain` (add `OSIS_FULL=1` for full size: 3 accounts over 4 nodes; the 100 full-size seeds run in two `tools/heavy` holds of 50, about 120 s wall each). `OSIS_SYNC_SHRINK=1` shrinks a failing script, in a hold, from a copied test binary; it also says whether the shrunk script fails on seed 0's world. A script replays in a scratch test (`differential::holds_on(0, 3, 4, &script, String::new(), false)`; `played_with` to probe the world after).
 
-At dbd0c813b1 full size fails 7 of 100 seeds (8 with rows: 66 added) and small size (backups and restores among the faults) 7 of the first 400; even seeds draw no faults.
+At 1bd0a91cfc full size fails 8 of 100 seeds; at dbd0c813b1 small size (backups and restores among the faults) failed 7 of the first 400; even seeds draw no faults.
 
 | Class | Seeds failing | Verdict |
 |---|---|---|
-| A caught-up reader lacks a must-hold body at quiet | full 3, 9, 25, 66, 84; small 3, 216, 319, 387 | not traced. Rows per shown entry (streams, piece 2 in part) left 3, 9, 25 and 84 failing and added 66: there no source's stream ever announces the body to the reader (probed: every announcement of its blob reached nodes that then held it), so the gap is in what the holder serves or what the reader counts caught up, not a declined entry |
+| A caught-up reader lacks a must-hold body at quiet | full 3, 9, 25, 66, 84; small 3, 216, 319, 387 | not traced but 66: a position taken while a stub outlives the raise to read (issues/class-change-keeps-old-class-position.md) |
 | A stub never judges a role entry: the signer's record blob dropped as unneeded | full 14 | sync/engine bug, cause checked; a convergence face (below) |
 | A sync set holding a stub where the model holds none | small 225, 257 | oracle gap, cause checked (below) |
 | A storm past the delivery cap | full 79 | not traced |
