@@ -683,3 +683,25 @@ fn a_write_through_a_keyless_grant_is_reported_and_accepted() {
     m.set(t, &REG, &s("by b")).unwrap();
     e.commit(m).unwrap().expect("B writes T");
 }
+
+// spec/sync-set.md §2 Writing (a node writes only what it holds), spec/keys.md §2 Key access:
+// as `a_write_through_a_keyless_grant_is_reported_and_accepted` without the public's read, so B's
+// node holds T as a stub alone, by a strong. Its write is refused, and it reports no role.
+#[test]
+fn a_keyless_grant_without_read_keys_reports_no_role() {
+    let (mut lp, accs) = crate::flows::accounts(2);
+    let g = actor_of(&mut lp, 0, accs[0]);
+    let t = actor_of(&mut lp, 0, accs[0]);
+    spread(&mut lp);
+    for (on, to, role) in [(g, t, Role::Read), (t, g, Role::Write), (g, accs[1], Role::Admin)] {
+        lp.peers[0].engine.grant(&on, &to, &grant_of(role)).unwrap();
+        spread(&mut lp);
+    }
+    lp.hold_at(1, t);
+    spread(&mut lp);
+    let e = &mut lp.peers[1].engine;
+    let mut m = Mutation::new();
+    m.set(t, &REG, &s("by b")).unwrap();
+    assert!(matches!(e.commit(m), Err(osis_engine::Error::NotHeld(_))), "B holds T as a stub");
+    assert_eq!(e.role_on(&t), None, "{}", e.why_role(&t));
+}

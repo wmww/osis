@@ -733,3 +733,21 @@ fn a_follower_of_a_commits_bodies_moves_after_follow_alone() {
     let fresh = ids(&mut lp.peers[0].fork(9).unwrap().engine);
     assert_eq!(now, fresh, "as a fresh engine over the same state reads them");
 }
+
+// spec/links.md §1 (Bearer use: read only), spec/sync-set.md §2 Own things: a node following a
+// write link, not yet joined, reads the target through L; it writes nothing as L, so it reports
+// read, and its write is refused.
+#[test]
+fn a_followed_write_link_reports_read_until_joined() {
+    let (mut lp, ps) = people(2);
+    let target = thing_of(&mut lp, 0, ps[0]);
+    let spec = osis_engine::flows::LinkSpec { target, role: Role::Write, until: None, peers: Vec::new(), single_use: false };
+    let a = lp.peers[0].engine.create_link(&ps[0], &spec).unwrap().0;
+    lp.peers[1].engine.follow_link(&a).unwrap();
+    spread(&mut lp);
+    let e = &mut lp.peers[1].engine;
+    let mut m = Mutation::new();
+    m.set(target, &REG, &s("by b")).unwrap();
+    let wrote = e.commit(m);
+    assert_eq!((e.role_on(&target), wrote.is_ok()), (Some(Role::Read), false), "{wrote:?}\n{}", e.why_role(&target));
+}

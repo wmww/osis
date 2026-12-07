@@ -165,7 +165,7 @@ fn role_lines(tx: &mut crate::engine::Tx<'_>, t: &Tid, out: &mut String) -> Resu
     let (role, keyed) = (crate::rotation::node_role(core, t), crate::rotation::role_here(core, t));
     let _ = write!(out, "{}: role {role:?}", label(core, t));
     if keyed != role {
-        let _ = write!(out, "\n  for keys: {keyed:?} (a keyless grant on the way)");
+        let _ = write!(out, "\n  for keys: {keyed:?}");
     }
     let paths = widest_to(core, t);
     for (id, what) in ours(core) {
@@ -290,7 +290,7 @@ impl Engine {
 
     /// Debug builds: the node's role on `t` and its secrets, read from the rule's own code
     /// (notes/test-harnesses.md, Why kept and row dumps): the role `rotation::node_role` gives and,
-    /// where less, what it holds for keys (`rotation::role_here`); per identity of the node (account, itself, link
+    /// where other, what it holds for keys (`rotation::role_here`); per identity of the node (account, itself, link
     /// keys) its role and the widest current path to `t` (direct, chain, account),
     /// each grant by the role commit in force or the record grant; the secrets held of the thing `t`'s derive from, with that thing's role
     /// when it is another, and `lost_due`'s clauses (without its side effects).
