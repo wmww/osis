@@ -75,6 +75,11 @@ instances=(
   "depth0 rotation Depth0MC D0_destroyed_rec.cfg pass"  # ... two destroyed, one below the other
   "depth0 rotation Depth0MC D0_destroyed_live.cfg pass" # a destroyed holder: one rotation without it, no lockout (spec/keys.md §2 Closed)
   "depth0 rotation Depth0MC D0_destroyed_off.cfg fail:NoLeakDestroyed" # negative control: a destroyed holder boxed as any other keeps reading through it
+  "depth0 rotation Depth0MC D0_relay.cfg pass"   # reader boxing: a reader re-seals a left-out holder only past its left-out record (issues/waits-on-a-designated-node.md)
+  "depth0 rotation Depth0MC D0_relay_out.cfg fail:NoLeakOrder" # negative control: no left-out record, the reader re-seals at the keyset made before the removal
+  "depth0 rotation Depth0MC D0_hostile.cfg pass" # a hostile reader's boxes force no rotation
+  "depth0 rotation Depth0MC D0_hostile_nohold.cfg fail:HostileForcesNone" # negative control: a reader boxes a non-holder
+  "depth0 rotation Depth0MC D0_hostile_noprec.cfg fail:HostileForcesNone" # negative control: a reader's box counts beside a rotator's
   "lockout rotation Lockout L_rogue.cfg pass"    # notes/keys.md (Lockouts)
   "lockout rotation Lockout L_none.cfg fail"     # negative control: no re-key
   "nohist rotation NoHistory X_names.cfg pass"            # grants without history (notes/history-less-grant.md)

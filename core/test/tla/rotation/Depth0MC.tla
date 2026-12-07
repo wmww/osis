@@ -230,6 +230,20 @@ lFollow == TRUE
 \* stranded
 oMem == {<<"X", "c">>, <<"X", "T">>, <<"T", "a1">>, <<"T", "d">>}
 oDeps == {<<"d", "T", "a1">>}
+\* reader boxing and the relay (issues/waits-on-a-designated-node.md): as
+\* oMem with r, a direct reader of X; c (X's one admin and writer) may be
+\* gone for good at any point (Absent): T's members read X's current epochs
+\* again only through r, which learns T's next keyset from a1's relayed
+\* stranded report and re-seals T
+yMem == oMem \cup {<<"X", "r">>}
+yLearners == {"a1", "c", "r"}
+\* a hostile reader's boxes: yMem with no removal; a1 may rotate T once,
+\* so X's box to T goes stale and c rotates X once; r, hostile, boxes any
+\* party at any keyset it knows at X's current epochs. Under the rule it
+\* forces no further rotation of X
+hDeps == {}
+hEager == {<<"a1", "T">>}
+HostileForcesNone == Cardinality({e \in DOMAIN ep : ep[e].act = "X" /\ ep[e].n > 0}) <= 1
 \* a destroyed holder (spec/keys.md \S 12 Holders, Destroyed): X {x1, T},
 \* T {t1, G, E}, G {g1, d}: x1 is X's one admin and writes X; t1 removes E
 \* from T (alone or with T's rotation) and T may be destroyed at any time; d, a reader

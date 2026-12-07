@@ -208,6 +208,27 @@ Follow == FALSE
 \* with h's current keysets (its keys.0 commits), so l's writers learn them
 \* (with Follow); FALSE: the report carries none
 Notice == TRUE
+\* issues/waits-on-a-designated-node.md: TRUE: a Stranded report reaches
+\* every node following l (relayed: a peer that will not re-seal logs the
+\* holder's keysets under l); FALSE: l's writers only
+Relay == FALSE
+\* ... TRUE: any holder of a holding a current epoch re-seals a current
+\* holder of a at that epoch, at the keyset Seal gives (reader boxing);
+\* FALSE: only a node that may rotate a
+ReaderSeal == FALSE
+\* nodes owed no fairness: each may stop for good at any point (gone); the
+\* liveness properties speak of the others
+Absent == {}
+\* hostile readers: each puts boxes at current epochs of a thing it holds, to
+\* any party, at any keyset of it the node knows (HostileBox)
+Hostile == {}
+\* "rule": such a box is valid only to a holder of the thing not removed at
+\* its point (which follows its epoch's rotation: ep[e].knows), and counts
+\* only at a key no box by a node that may rotate fills; "nohold": the first
+\* limit off; "noprec": the second (negative controls)
+HostileRule == "rule"
+\* the most boxes the hostile readers put, in all (the state space)
+MaxHostile == 2
 \* spec/keys.md \S 11 Encrypting under: a keyset whose secret the node lacks
 \* and whose bodies all precede a departure it knows is blocked (Before);
 \* FALSE: an epoch whose secret the node lacks is not judged (the limit)
@@ -299,11 +320,23 @@ MemD(x, a, extra) == KH(x, a) \ {dp[1] : dp \in {q \in Known(x) \cup extra : q[2
 MemV(x, a, extra) == IF NoKeys THEN MemD(x, a, extra) \ dst ELSE MemD(x, a, extra)
 
 RsBox(r) == [h |-> r.h, key |-> r.key, by |-> r.by]
+\* a box by a node that may rotate the thing (a rotation's, a writer's re-seal)
+\* fills its key; a reader's counts only at a key none fills (HostileRule)
+ByRot(r) == r.by \in Learners /\ (<<ep[r.e].act, r.by>> \in Adm \/
+                                  (Through(r.by, ep[r.e].act) /\ ~OffPath(r.by, r.by, ep[r.e].act)))
+Counts(x, r) == HostileRule = "noprec" \/ ByRot(r) \/
+                ~\E b \in ep[r.e].bx : b.h = r.h /\ ~\E q \in krs[x] : q.e = r.e /\ q.h = r.h /\ ByRot(q)
 BoxesAt(x, e) == IF <<x, ep[e].act>> \in BoxBlind THEN {} ELSE
-                    ep[e].bx \cup {RsBox(r) : r \in {q \in krs[x] : q.e = e}}
+                    ep[e].bx \cup {RsBox(r) : r \in {q \in krs[x] : q.e = e /\ Counts(x, q)}}
 AllBoxesAt(e) == ep[e].bx \cup {RsBox(r) : r \in {q \in rs : q.e = e}}
 \* a box of a's epoch to a destroyed thing: a departure no epoch covers (NoKeys)
 GoneBox(x, k) == NoKeys /\ \E b \in BoxesAt(x, k) : b.h \in dst
+\* a box to a party holding no role on the thing, or that the epoch's own
+\* rotation names removed: a departure no epoch covers (spec/keys.md \S 10
+\* box departure; honest boxes never make one)
+BoxDep(x, k) == \E b \in BoxesAt(x, k) :
+                  LET g == IF b.key.t = "d" THEN b.key.d ELSE b.h
+                  IN g \notin Holders(ep[k].act) \/ \E dp \in ep[k].knows : dp[1] = g
 
 \* epochs whose secret node d gets from boxes BX over commits ids and the
 \* history adds H
@@ -359,7 +392,7 @@ Blocked(x) ==
                                      \E b \in BoxesAt(x, k) : b.key.t = "k" /\ b.key.k \in S},
          {k \in sx : \/ ~CoversBlk(x, k, ep[k].act) /\ Judged(x, ep[k].act)
                      \/ IsAdm(x, ep[k].act) /\ (StaleAt(x, k) \/ Keyless(x, k))
-                     \/ GoneBox(x, k)}
+                     \/ GoneBox(x, k) \/ BoxDep(x, k)}
          \cup {k \in kn[x] \ sx : Order /\ Before(x, k)})
 
 Anchors(x, a, h) ==
@@ -457,7 +490,7 @@ OtherDue(x, a) ==
   LET e == NewestV(x, a)
   IN \/ e \in Blocked(x)
      \/ \E f \in Cur(x, a) : (IF f \in Sec(x) THEN ~Covers(x, f, a) ELSE Before(x, f)) \/ StaleAt(x, f)
-     \/ \E f \in Cur(x, a) : Keyless(x, f) \/ GoneBox(x, f)
+     \/ \E f \in Cur(x, a) : Keyless(x, f) \/ GoneBox(x, f) \/ BoxDep(x, f)
 \* a dependent thing made independent: x wrote it under a derived secret
 \* that no history of a current epoch carries (x lacked the own-secrets
 \* rotation when it wrote): it is a current epoch beside the own ones, merged
@@ -597,7 +630,8 @@ LoggedAt(e, l) == \E y \in Learners : e \in kn[y] /\ ep[e].act \in RoleSet(y) /\
 Stranded(y, l) == l \in RoleSet(y) /\ Syncs(y, l) /\ Cur(y, l) # {} /\ Cur(y, l) \cap Sec(y) = {}
 \* (Notice) a stranded y reading l through h reports h's current keysets to
 \* l's writers
-Reported(x, e) == \E l \in Acts : Writer(x, l) /\ ep[e].act \in ActHolders(l) /\
+Reported(x, e) == \E l \in Acts : (Writer(x, l) \/ (Relay /\ l \in RoleSet(x) /\ Syncs(x, l))) /\
+                    ep[e].act \in ActHolders(l) /\
                     \E y \in Learners : Stranded(y, l) /\ ep[e].act \in RoleSet(y) /\ e \in Cur(y, ep[e].act)
 VisE(x, e) ==
   IF ~Follow THEN Vis(x, ep[e].act) ELSE
@@ -648,7 +682,7 @@ LogAt(x, dp, l) ==
 
 \* a re-seal of holder h (a node at its key, a thing at its Seal keyset)
 Reseal(x, a, h) ==
-  /\ a \notin dst /\ Writer(x, a) /\ h \in MemV(x, a, {})
+  /\ a \notin dst /\ (Writer(x, a) \/ (ReaderSeal /\ a \in RoleSet(x))) /\ h \in MemV(x, a, {})
   /\ \E e \in Cur(x, a) \cap Sec(x) :
        /\ CarryFree \/ (Covers(x, e, a) /\ e \notin Blocked(x))
        /\ ~\E b \in BoxesAt(x, e) : b.h = h
@@ -659,6 +693,20 @@ Reseal(x, a, h) ==
              /\ BlindOK(a, {h})
              /\ rs' = rs \cup {r}
              /\ krs' = [krs EXCEPT ![x] = @ \cup {r}]
+  /\ UNCHANGED <<kg, ep, kn, ha, wr, done, evd, nw, dst, pl, kpl>>
+
+\* a hostile reader x boxes party g at a's current epoch e it holds, at any
+\* keyset of g it knows (a node: its key), within MaxHostile; valid ("rule", "noprec") only to
+\* a holder of a its epoch's rotation does not name removed
+HostileBox(x, a, e, g) ==
+  /\ x \in Hostile /\ a \notin dst /\ a \in RoleSet(x) /\ e \in Cur(x, a) \cap Sec(x)
+  /\ g # x /\ Cardinality({q \in rs : q.by \in Hostile}) < MaxHostile
+  /\ HostileRule = "nohold" \/ (g \in Holders(a) /\ ~\E dp \in ep[e].knows : dp[1] = g)
+  /\ \E key \in IF g \in Acts THEN {KK(k) : k \in {j \in kn[x] : ep[j].act = g}} ELSE {DK(g)} :
+       LET r == [e |-> e, h |-> g, key |-> key, by |-> x]
+       IN /\ r \notin rs
+          /\ rs' = rs \cup {r}
+          /\ krs' = [krs EXCEPT ![x] = @ \cup {r}]
   /\ UNCHANGED <<kg, ep, kn, ha, wr, done, evd, nw, dst, pl, kpl>>
 
 \* what the history entries x holds at e list, with the epoch's own
@@ -770,17 +818,18 @@ Next ==
   \/ \E x \in Learners, a \in Acts : ForcedRot(x, a) \/ Write(x, a)
   \/ \E x \in Learners, a \in Acts : \E h \in AllHolders : Reseal(x, a, h)
   \/ \E x \in Learners, a \in Acts, e \in Ids : HistAdd(x, a, e)
+  \/ \E x \in Hostile, a \in Acts, e \in Ids, g \in AllHolders \cup Learners : HostileBox(x, a, e, g)
   \/ \E x \in Learners : (\E e \in Ids : Learn(x, e)) \/ (\E r \in rs : LearnRs(x, r))
                           \/ (\E g \in GAll : LearnG(x, g)) \/ (\E p \in pl : LearnPl(x, p))
   \/ \E x \in Learners, dp \in Deps, l \in Acts : LogAt(x, dp, l)
 
 Fairness ==
-  /\ \A x \in Learners : WF_vars((\E e \in Ids : Learn(x, e)) \/ (\E r \in rs : LearnRs(x, r))
+  /\ \A x \in Learners \ Absent : WF_vars((\E e \in Ids : Learn(x, e)) \/ (\E r \in rs : LearnRs(x, r))
                                   \/ (\E g \in GAll : LearnG(x, g)) \/ (\E p \in pl : LearnPl(x, p)))
-  /\ \A x \in Learners, a \in Acts : WF_vars(\E e \in Ids : HistAdd(x, a, e))
-  /\ \A x \in Learners : WF_vars(\E dp \in Deps, l \in Acts : LogAt(x, dp, l))
-  /\ \A x \in Learners, a \in Acts : WF_vars(ForcedRot(x, a))
-  /\ \A x \in Learners, a \in Acts : WF_vars(\E h \in AllHolders : Reseal(x, a, h))
+  /\ \A x \in Learners \ Absent, a \in Acts : WF_vars(\E e \in Ids : HistAdd(x, a, e))
+  /\ \A x \in Learners \ Absent : WF_vars(\E dp \in Deps, l \in Acts : LogAt(x, dp, l))
+  /\ \A x \in Learners \ Absent, a \in Acts : WF_vars(ForcedRot(x, a))
+  /\ \A x \in Learners \ Absent, a \in Acts : WF_vars(\E h \in AllHolders : Reseal(x, a, h))
 
 Spec == Init /\ [][Next]_vars /\ Fairness
 
@@ -829,6 +878,10 @@ NoLeakKnowing == \A c \in wr : \A dp \in c.p11 : ~Opens(RD(dp[1], c.a), c)
 \* a writer the knowing keysets reached
 ProbeAttackWrite == ~\E c \in wr : ep[c.e].by \in {v[1] : v \in Via} \cup {q[1] : q \in Bogus \cup Rogue}
 ProbeKnowingWrite == ~\E c \in wr : c.p11 # {}
+\* a re-seal by a node that may not rotate its thing (ReaderSeal), and one
+\* after c's write
+ProbeReaderSeal == ~\E r \in rs : ~MayRot(r.by, r.by, ep[r.e].act)
+ProbeReaderSealAfter == ~\E r \in rs : ~MayRot(r.by, r.by, ep[r.e].act) /\ \E c \in wr : c.e = r.e
 \* a node removed from a thing h below a (any depth) reads no content of a
 \* written by a writer that knew the removal and held every epoch of h and of
 \* every thing between (Judge "role": and a role on each), and every re-seal
@@ -855,14 +908,14 @@ Excludes == <>[](\A dp \in done : \A a \in Acts \ dst : \A x \in Learners : \A d
                    (d \notin CurNodes(a) /\ IsAdm(x, a) /\ Est(x, a) # {}) => NewestV(x, a) \notin ReachD(d))
 \* no lockout: every current node of a thing eventually holds every
 \* current epoch of it and every epoch content was written under
-CurrentOpens == <>[](\A a \in Acts \ dst : \A v \in CurNodes(a) \cap Learners :
+CurrentOpens == <>[](\A a \in Acts \ dst : \A v \in CurNodes(a) \cap (Learners \ Absent) :
                        Syncs(v, a) => GCur(a) \subseteq Sec(v))
-ReadsAll == <>[](\A c \in wr : \A v \in CurNodes(c.a) \cap Learners : Syncs(v, c.a) => Opens(Sec(v), c))
+ReadsAll == <>[](\A c \in wr : \A v \in CurNodes(c.a) \cap (Learners \ Absent) : Syncs(v, c.a) => Opens(Sec(v), c))
 \* no lockout of a holder: every admin of a eventually has a keyset to
 \* seal each holder with key access at (a rotation of another role
 \* would leave it out otherwise: cycle harness seed 1838)
 SealsAll == <>[](\A a \in Acts \ dst : \A h \in KeyAct(a) \ dst : \A x \in Learners :
                    IsAdm(x, a) => SealK(x, a, h) # 0)
 \* rotations and history adds stop within MaxE (no ping-pong)
-Settles == <>[](\A x \in Learners, a \in Acts : ~NeedRot(x, a) /\ ~\E e \in Ids : AddDue(x, a, e))
+Settles == <>[](\A x \in Learners \ Absent, a \in Acts : ~NeedRot(x, a) /\ ~\E e \in Ids : AddDue(x, a, e))
 =============================================================================
