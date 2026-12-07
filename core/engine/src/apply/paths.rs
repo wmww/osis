@@ -106,7 +106,7 @@ fn openers(core: &Core, id: &osis_base::CommitId) -> Openers {
 type Openers = Vec<(Tid, Vec<osis_crypto::Epoch>)>;
 
 /// The wait of held split commits with a thing whose path opens nowhere here
-/// (`Indexes::paths_unknown`, journaled): each followed (`memo::Effects`) by what may open it
+/// (`Indexes::paths_unknown`): each followed (`memo::Effects`) by what may open it
 /// (`openers`), opened again only when that moves (notes/sync-facade.md Pending). In memory only:
 /// a rollback and an open rebuilding the index build it again from `paths_unknown`, trying each
 /// commit there once (what moved since its view was decided is unknown: a rollback may come

@@ -2018,9 +2018,9 @@ mod tests {
         lp.sync(2, 0).unwrap();
         let e = &mut lp.peers[0].engine;
         assert!(!e.delta_live(&c, &t, &ak).unwrap(), "invalid after a removal not listing it: dead");
-        assert!(!e.core.ix.commits[&c].holds(0), "dropped while invalid");
+        assert!(!e.core.ix.commits.get(&c).unwrap().holds(0), "dropped while invalid");
         e.grant(&t, &w, &write).unwrap();
-        assert!(e.core.ix.commits[&c].missing(0), "valid again after the re-grant: missing, fetched");
+        assert!(e.core.ix.commits.get(&c).unwrap().missing(0), "valid again after the re-grant: missing, fetched");
         lp.sync(1, 0).unwrap();
         assert!(lp.peers[0].engine.delta_live(&c, &t, &ak).unwrap(), "fetched from its author: live");
     }
@@ -2112,7 +2112,7 @@ mod tests {
         m.set(t, &reg, &Value::Str("secret".into())).unwrap();
         let c = lp.peers[2].commit(m).unwrap().unwrap();
         lp.sync_all().unwrap();
-        let hold = |lp: &LocalPeer| lp.peers[2].engine.core.ix.commits[&c].hold_all()[0].clone();
+        let hold = |lp: &LocalPeer| lp.peers[2].engine.core.ix.commits.get(&c).unwrap().hold_all()[0].clone();
         let own = |lp: &LocalPeer| lp.peers[2].engine.core.ix.own_replaces.get(&(t, reg.clone(), w)).is_some_and(|s| s.iter().any(|x| x.1 == c));
         assert_eq!(hold(&lp), Hold::Body { whole: true });
         // x purges it; the owner removes x before hearing of it, so the purge falls
@@ -2190,7 +2190,7 @@ mod tests {
         let (c0, c2) = (cs[0], cs[1]);
         lp.sync_all().unwrap();
         lp.peers[2].engine.drop_body(&c0, &t, &reg).unwrap();
-        let hold = |lp: &LocalPeer, c: &CommitId| lp.peers[2].engine.core.ix.commits[c].hold_all()[0].clone();
+        let hold = |lp: &LocalPeer, c: &CommitId| lp.peers[2].engine.core.ix.commits.get(c).unwrap().hold_all()[0].clone();
         assert!(matches!(hold(&lp, &c0), Hold::Dropped(_)), "covered by C2, C3");
         lp.advance(10);
         let (p, ds) = falling_purge(&mut lp, t, c2, &reg, &other, x);
@@ -2245,7 +2245,7 @@ mod tests {
             lp.deliver(2, d).unwrap();
         }
         let e = &mut lp.peers[2].engine;
-        assert!(!e.core.ix.commits[&c2].valid_at(0), "C2 fell with W's removal");
+        assert!(!e.core.ix.commits.get(&c2).unwrap().valid_at(0), "C2 fell with W's removal");
         assert_eq!(e.get(&t, &reg).unwrap(), Some(Value::Int(1)));
         assert_eq!(e.replaced_at(&c1, &t, &reg).unwrap(), None, "C1 live again");
         assert_eq!(e.core.ix.dated.get(&(c1, t, reg.clone())), None, "its row gone");
@@ -2297,8 +2297,8 @@ mod tests {
             lp.deliver(2, d).unwrap();
         }
         let e = &mut lp.peers[2].engine;
-        assert!(!e.core.ix.commits[&sw.id].valid_at(0), "W's snapshot fell");
-        assert!(matches!(e.core.ix.commits[&c].hold_all()[0], Hold::Dropped(_)), "S2 carries C");
+        assert!(!e.core.ix.commits.get(&sw.id).unwrap().valid_at(0), "W's snapshot fell");
+        assert!(matches!(e.core.ix.commits.get(&c).unwrap().hold_all()[0], Hold::Dropped(_)), "S2 carries C");
         assert_eq!(e.get(&t, &reg).unwrap(), Some(Value::Int(2)));
         e.check_index();
     }

@@ -696,6 +696,30 @@ impl<T: std::fmt::Debug + PartialEq + 'static> Table for BTreeSet<T> {
     }
 }
 
+impl<K: std::fmt::Debug + PartialEq + 'static, V: std::fmt::Debug + PartialEq + 'static> Table for osis_base::pmap::PMap<K, V> {
+    fn same(&self, o: &dyn Table) -> bool {
+        o.any().downcast_ref::<Self>().is_some_and(|o| self == o)
+    }
+    fn any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn entries(&self) -> Vec<(String, String)> {
+        self.iter().map(|(k, v)| (format!("{k:?}"), format!("{v:?}"))).collect()
+    }
+}
+
+impl<T: std::fmt::Debug + PartialEq + 'static> Table for osis_base::pmap::PSet<T> {
+    fn same(&self, o: &dyn Table) -> bool {
+        o.any().downcast_ref::<Self>().is_some_and(|o| self == o)
+    }
+    fn any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn entries(&self) -> Vec<(String, String)> {
+        self.iter().map(|t| (format!("{t:?}"), String::new())).collect()
+    }
+}
+
 /// The indexes `IndexDigest::tables` holds as entries, by name (a list, no count to keep in step).
 fn tables(ix: &super::Indexes) -> Vec<(&'static str, &dyn Table)> {
     vec![

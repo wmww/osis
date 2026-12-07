@@ -4,7 +4,6 @@
 //! spec: none (internal: notes/engine.md, Atomic steps), unless a test cites more.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
-use crate::engine::journal::Journaled;
 use crate::engine::{Step, StepFault};
 use crate::events::{DiagnosticKind, Event};
 use crate::flows::Lowering;

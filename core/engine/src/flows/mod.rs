@@ -460,7 +460,7 @@ fn take_up_opener(tx: &mut Tx<'_>, h: Tid) -> Result<()> {
 /// sweeps repeat until one learns nothing (held epochs only grow, so no round cap is needed).
 pub(crate) fn reopen_all(tx: &mut Tx<'_>) -> Result<()> {
     let secrets_ak = ak("secrets.0")?;
-    let things: BTreeSet<Tid> = tx.core.ix.aspect_things.get(&secrets_ak).cloned().unwrap_or_default();
+    let things: BTreeSet<Tid> = tx.core.ix.aspect_things.get(&secrets_ak).map(|s| s.iter().copied().collect()).unwrap_or_default();
     // the pending commits' boxes, as their arrival reads them (what they open reopens its
     // dependents, pending ones included, so the order of the two reads is no matter)
     crate::apply::keys::read_all_pending(tx)?;

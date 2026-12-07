@@ -8,7 +8,7 @@ Validity is a function of the held set, never of arrival order: an invalid delta
 
 ## Re-judging
 - `Core::timelines_changed` turns the walk's change report into what to judge again: the held deltas it reaches (the walk reports only what moved, so a lowering costs nothing per delta it does not reach: notes/perm-paths.md), every commit with a grant write new or moved, every delta below a new record, commits whose void, required-role or overreach inputs changed, everything after a rebuild at open. The same report feeds purge rights, compaction wakes and covers owed.
-- No delta's validity depends on its thing's `retention^.0` setting. A rollback restores flags with the journal.
+- No delta's validity depends on its thing's `retention^.0` setting. A rollback restores flags with the commits index.
 - Rejected: re-judging every held delta per role commit, or every commit on a changed grant (a long role history re-judged all its holder's writes per arrival). A grant re-judges no content commit.
 - **Addenda by header**: an addendum's validity reads its header and the timeline, never its body, so the persisted row equals what a rebuild reads with the body dropped. Likewise inputs from a body (rotation role, overreach) persist in the commit's `node/metas` row.
 - **Possible holders** (`Held::ever_admins`, `ever_writers`): the one helper for "could this author ever have held the role" where the answer must not depend on arrival (purge rights). A set grown from the thing through mint admins and grants of any validity, so it only grows; one set over the thing and its members (per-member sets took 20 s per call on a chain of 1000 nested holders).

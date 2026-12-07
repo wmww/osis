@@ -19,6 +19,8 @@ pub mod hash;
 pub mod hex;
 // derived values that depend on exactly what they read (engine, node-sync, the store's stamps)
 pub mod memo;
+// persistent ordered maps and sets (the engine's index state)
+pub mod pmap;
 // test support (panics on bad test settings; only tests call it)
 #[doc(hidden)]
 #[allow(clippy::panic, clippy::expect_used)]

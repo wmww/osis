@@ -1,7 +1,7 @@
 //! Derived values that depend on exactly what they read (notes/engine.md, Derived values).
 //!
 //! Every mutable fact a derivation may read sits in a container that stamps its changes
-//! (`Stamps`: the store's rows (osis-store), the engine's journaled indexes, held set, timelines
+//! (`Stamps`: the store's rows (osis-store), the engine's indexes, held set, timelines
 //! and blob holds, `Stamped` maps). A read through such a container while a
 //! `Memo` computes records the stamp it saw; the memo's answer holds while every stamp it saw is
 //! the current one. So a memo has no key to pick and no invalidation to call: a write anywhere
@@ -77,6 +77,8 @@ struct Table {
     born: &'static std::panic::Location<'static>,
     /// Every write of it inside an `Undoable` stretch is undone if the stretch is (`Stamps::undoable`).
     undoable: bool,
+    /// Its container is put back whole by value when a stretch is undone (`Stamps::restored`).
+    restored: bool,
     /// The cutoff whose rows these stamps are (`Lazy`), whose keys it reports stale.
     lazy: Option<Weak<dyn Lazy>>,
 }
@@ -129,7 +131,7 @@ impl std::fmt::Debug for Logged {
 impl Default for Table {
     #[track_caller]
     fn default() -> Table {
-        Table { seq: 0, ver: 0, absent: [0; ABSENT_BUCKETS], keys: HashMap::default(), removed: Default::default(), prefixes: BTreeMap::new(), log: Default::default(), marks: BTreeMap::new(), name: None, born: std::panic::Location::caller(), undoable: false, lazy: None }
+        Table { seq: 0, ver: 0, absent: [0; ABSENT_BUCKETS], keys: HashMap::default(), removed: Default::default(), prefixes: BTreeMap::new(), log: Default::default(), marks: BTreeMap::new(), name: None, born: std::panic::Location::caller(), undoable: false, restored: false, lazy: None }
     }
 }
 
@@ -284,22 +286,28 @@ impl StampKey {
 }
 
 /// A container's change stamps, owned by the container: its writes call `wrote`, its reads
-/// `read`. Dropped with the container, after which nothing that read it holds.
+/// `read`. Clones of a container share them (a persistent container's clone is the same
+/// container at an earlier point: a mark, a view). Dropped with the container's last clone,
+/// after which nothing that read it holds.
 #[derive(Debug)]
-pub struct Stamps(Arc<Mutex<Table>>);
+pub struct Stamps(Arc<Mutex<Table>>, Arc<Owners>);
+
+/// The clones of one container's stamps (`Stamps`), counted by the `Arc`.
+#[derive(Debug, Default)]
+struct Owners;
 
 /// Stamps named by where they were made (`Effects`' causes), through a derived `Default` too.
 impl Default for Stamps {
     #[track_caller]
     fn default() -> Stamps {
-        Stamps(Arc::new(Mutex::new(Table::default())))
+        Stamps(Arc::new(Mutex::new(Table::default())), Arc::default())
     }
 }
 
 impl Stamps {
     /// The stamps of a container named `name` (what `Effects` reports a key due by).
     pub fn named(name: &'static str) -> Stamps {
-        Stamps(Arc::new(Mutex::new(Table { name: Some(name), ..Table::default() })))
+        Stamps(Arc::new(Mutex::new(Table { name: Some(name), ..Table::default() })), Arc::default())
     }
 
     /// The stamps of a container of type `C`, named by it.
@@ -313,7 +321,7 @@ impl Stamps {
     }
 
     /// The stamps of a container every write of which inside an `Undoable` stretch is undone if
-    /// the stretch is (a journaled index, the engine's store's rows, the timelines): such a stretch
+    /// the stretch is (an engine index, the engine's store's rows, the timelines): such a stretch
     /// undone restores every stamp of the container it moved (`Undoable::end`), so nothing that
     /// read the container moves. The container's undo stamps again, inside `undoing`, every key
     /// the undone writes stamped: debug builds check it.
@@ -322,9 +330,32 @@ impl Stamps {
         self
     }
 
+    /// The stamps of a container a stretch's undo puts back by value (a persistent container
+    /// restored from its clone at the stretch's start, `Core::rollback_to`): undoable, but the
+    /// container writes nothing at its undo, so the debug check of `undoing` does not apply; the
+    /// stretch's undo logs again, as written, each key the stretch moved, so its followers settle
+    /// again, and a `Feed` is given each key written through `wrote_added` or `wrote_removed`
+    /// that the undo may bring back (and one it takes away again: the reader finds it absent).
+    pub fn restored(self) -> Stamps {
+        {
+            let mut t = lock(&self.0);
+            t.undoable = true;
+            t.restored = true;
+        }
+        self
+    }
+
     /// Key `h` written or removed (`Table::wrote`), noted for an undo first, and the removal
     /// stamps pruned when due.
     fn write(&self, t: &mut Table, h: u64, present: bool, added: Option<Arc<dyn std::any::Any + Send + Sync>>) {
+        self.write_keyed(t, h, present, added, None);
+    }
+
+    /// `write`, `key` the key itself for a restored table's undo to log again (`restored`).
+    fn write_keyed(&self, t: &mut Table, h: u64, present: bool, added: Option<Arc<dyn std::any::Any + Send + Sync>>, key: Option<Arc<dyn std::any::Any + Send + Sync>>) {
+        if let Some(k) = key {
+            relog_note(&self.0, t, h, k);
+        }
         undo_note(&self.0, t, Some(h), &[], false);
         if t.wrote(h, present, added) && PRUNING.get() {
             let pruned: Vec<u64> = t.removed.iter().copied().collect();
@@ -366,16 +397,22 @@ impl Stamps {
     /// a `Feed` on it is given `k`.
     pub fn wrote_added<Q: Hash + Clone + Send + Sync + 'static>(&self, k: &Q, present: bool, added: bool) {
         let mut t = lock(&self.0);
+        let keep = t.restored && in_stretch();
         // the key itself goes to the log only while a reader may take it
-        let key = (added && present && !t.marks.is_empty()).then(|| Arc::new(k.clone()) as Arc<dyn std::any::Any + Send + Sync>);
-        self.write(&mut t, hash(k), present, key);
+        let logged = added && present && !t.marks.is_empty();
+        let arc = (keep || logged).then(|| Arc::new(k.clone()) as Arc<dyn std::any::Any + Send + Sync>);
+        let key = if logged { arc.clone() } else { None };
+        self.write_keyed(&mut t, hash(k), present, key, arc.filter(|_| keep));
     }
 
     /// Key `k` removed, kept in the log for a `Removals` reader.
     pub fn wrote_removed<Q: Hash + Clone + Send + Sync + 'static>(&self, k: &Q) {
         let mut t = lock(&self.0);
-        let key = (!t.marks.is_empty()).then(|| Arc::new(k.clone()) as Arc<dyn std::any::Any + Send + Sync>);
-        self.write(&mut t, hash(k), false, key);
+        let keep = t.restored && in_stretch();
+        let logged = !t.marks.is_empty();
+        let arc = (keep || logged).then(|| Arc::new(k.clone()) as Arc<dyn std::any::Any + Send + Sync>);
+        let key = if logged { arc.clone() } else { None };
+        self.write_keyed(&mut t, hash(k), false, key, arc.filter(|_| keep));
     }
 
     /// A reader's cursor over the keys this container adds from now on (`wrote_added`).
@@ -488,12 +525,27 @@ struct Saved {
     /// Per key moved, its own stamp (`None`: its bucket's) and whether it was a removal's.
     keys: HashMap<u64, (Option<u64>, bool), Ids>,
     absent: Option<[u64; ABSENT_BUCKETS]>,
+    /// A restored table's keys the stretch wrote with themselves, logged again by its undo
+    /// (`Stamps::restored`).
+    relog: HashMap<u64, Arc<dyn std::any::Any + Send + Sync>, Ids>,
 }
 
 impl Saved {
-    /// Restores the table's stamps to these.
+    /// Restores the table's stamps to these, a restored table's keys logged again first.
     fn restore(&self) {
         let mut t = lock(&self.table);
+        // a restored table wrote nothing at its undo: its followers are told every key the
+        // stretch moved, as an undo writing them would
+        if t.restored && !t.marks.is_empty() {
+            for h in self.keys.keys() {
+                t.tick();
+                t.log(Logged::Key { h: *h, present: true, added: self.relog.get(h).cloned() });
+            }
+            if self.absent.is_some() {
+                t.tick();
+                t.log(Logged::All);
+            }
+        }
         t.ver = self.ver;
         for (h, (own, removed)) in &self.keys {
             match own {
@@ -517,6 +569,9 @@ impl Saved {
             self.keys.entry(h).or_insert(k);
         }
         self.absent = self.absent.or(later.absent);
+        for (h, k) in later.relog {
+            self.relog.entry(h).or_insert(k);
+        }
     }
 }
 
@@ -554,7 +609,7 @@ pub fn undoable_writes_noted() -> u64 {
     0
 }
 
-/// Runs `f`, a container undoing its own writes (a journal rolled back to a mark, a store
+/// Runs `f`, a container undoing its own writes (the timelines walked back, a store
 /// transaction's rows undone): debug builds check that a stretch ended undone leaves no write of
 /// an undoable container (`Stamps::undoable`) but those such an undo wrote again after it
 /// (`Undoable::end`), so a container marked undoable that a rollback leaves as written is loud.
@@ -575,6 +630,28 @@ pub fn undoing<R>(f: impl FnOnce() -> R) -> R {
     f()
 }
 
+/// Whether an `Undoable` stretch is open on this thread.
+fn in_stretch() -> bool {
+    UNDOABLE.with(|u| !u.borrow().is_empty())
+}
+
+impl Saved {
+    fn of(t: &Arc<Mutex<Table>>, table: &Table) -> Saved {
+        Saved { table: t.clone(), ver: table.ver, keys: HashMap::default(), absent: None, relog: HashMap::default() }
+    }
+}
+
+/// Restored table `t` (`table`, locked) writes key `h` with itself (`key`): the innermost
+/// stretch's undo logs it again (`Stamps::restored`).
+fn relog_note(t: &Arc<Mutex<Table>>, table: &Table, h: u64, key: Arc<dyn std::any::Any + Send + Sync>) {
+    UNDOABLE.with(|u| {
+        let mut u = u.borrow_mut();
+        let Some(top) = u.last_mut() else { return };
+        let s = top.saved.entry(Arc::as_ptr(t) as usize).or_insert_with(|| Saved::of(t, table));
+        s.relog.entry(h).or_insert(key);
+    });
+}
+
 /// Table `t` (`table`, locked) of an undoable container is about to move its whole stamp, the
 /// stamp of key `written` (a write the container's undo must write again) and of keys `also`
 /// (a prune's, a `wrote_all`'s), and its buckets' stamps if `absent`: the innermost `Undoable`
@@ -587,7 +664,7 @@ fn undo_note(t: &Arc<Mutex<Table>>, table: &Table, written: Option<u64>, also: &
         let mut u = u.borrow_mut();
         let Some(top) = u.last_mut() else { return };
         let p = Arc::as_ptr(t) as usize;
-        let s = top.saved.entry(p).or_insert_with(|| Saved { table: t.clone(), ver: table.ver, keys: HashMap::default(), absent: None });
+        let s = top.saved.entry(p).or_insert_with(|| Saved::of(t, table));
         for h in written.iter().chain(also) {
             s.keys.entry(*h).or_insert_with(|| (table.keys.get(h).copied(), table.removed.contains(h)));
         }
@@ -662,7 +739,19 @@ impl Undoable {
     }
 
     /// The stretch ends, `undone` or kept: what it wrote counts toward the stretch around it.
-    pub fn end(mut self, undone: bool) {
+    pub fn end(self, undone: bool) {
+        self.finish(|_| undone);
+    }
+
+    /// The stretch ends with only the containers put back by value undone (`Stamps::restored`):
+    /// a transaction whose store work may have landed in part, whose in-memory state went back
+    /// whole. The rest is kept.
+    pub fn end_values(self) {
+        self.finish(|t| t.restored);
+    }
+
+    /// Ends the stretch, undoing the tables `undo` names and keeping the rest.
+    fn finish(mut self, undo: impl Fn(&Table) -> bool) {
         self.ended = true;
         let Some(mut stretch) = UNDOABLE.with(|u| u.borrow_mut().drain(self.depth..).next()) else {
             return;
@@ -670,8 +759,8 @@ impl Undoable {
         #[cfg(debug_assertions)]
         NOTED.set(NOTED.get() + stretch.undone.len() as u64);
         #[cfg(debug_assertions)]
-        if undone {
-            let mut left: Vec<String> = stretch.undone.iter().filter(|(_, (_, d))| !d).map(|((_, k), (t, _))| {
+        {
+            let mut left: Vec<String> = stretch.undone.iter().filter(|(_, (t, d))| !d && { let t = lock(t); undo(&t) && !t.restored }).map(|((_, k), (t, _))| {
                 let t = lock(t);
                 let name = t.name.map(str::to_string).unwrap_or_else(|| format!("{}:{}", t.born.file(), t.born.line()));
                 format!("{name} {}", k.map_or("whole".to_string(), |h| format!("{h:x}")))
@@ -679,36 +768,36 @@ impl Undoable {
             left.sort();
             assert!(left.is_empty(), "an undone `Undoable` stretch left writes of containers marked undoable (`Stamps::undoable`) that no undo of theirs (`memo::undoing`) wrote again: {left:?}");
         }
-        if !undone {
-            // kept: its writes are the outer stretch's
-            UNDOABLE.with(|u| {
-                let mut u = u.borrow_mut();
-                let Some(outer) = u.last_mut() else { return };
-                for (p, s) in std::mem::take(&mut stretch.saved) {
-                    match outer.saved.entry(p) {
-                        std::collections::hash_map::Entry::Occupied(mut e) => e.get_mut().merge(s),
-                        std::collections::hash_map::Entry::Vacant(e) => {
-                            e.insert(s);
-                        }
+        let (undone, kept): (HashMap<usize, Saved, Ids>, HashMap<usize, Saved, Ids>) = std::mem::take(&mut stretch.saved).into_iter().partition(|(_, s)| undo(&lock(&s.table)));
+        // kept: its writes are the outer stretch's
+        UNDOABLE.with(|u| {
+            let mut u = u.borrow_mut();
+            let Some(outer) = u.last_mut() else { return };
+            for (p, s) in kept {
+                match outer.saved.entry(p) {
+                    std::collections::hash_map::Entry::Occupied(mut e) => e.get_mut().merge(s),
+                    std::collections::hash_map::Entry::Vacant(e) => {
+                        e.insert(s);
                     }
                 }
-                #[cfg(debug_assertions)]
-                for (k, (t, d)) in std::mem::take(&mut stretch.undone) {
+            }
+            #[cfg(debug_assertions)]
+            for (k, (t, d)) in std::mem::take(&mut stretch.undone) {
+                if !undo(&lock(&t)) {
                     outer.undone.entry(k).or_insert_with(|| (t, false)).1 = d;
                 }
-            });
-            return;
-        }
-        for s in stretch.saved.values() {
+            }
+        });
+        for s in undone.values() {
             s.restore();
         }
-        if self.frames.is_empty() || stretch.saved.is_empty() {
+        if self.frames.is_empty() || undone.is_empty() {
             return;
         }
         FRAMES.with(|fr| {
             for (frame, at) in fr.borrow_mut().iter_mut().zip(&self.frames) {
                 for d in frame.deps.iter_mut().skip(*at) {
-                    if stretch.saved.contains_key(&d.id().0) {
+                    if undone.contains_key(&d.id().0) {
                         d.seen = lock(&d.table).stamp(d.key());
                     }
                 }
@@ -725,7 +814,7 @@ impl Drop for Undoable {
     }
 }
 
-/// `Stamps::undoable` as a field a journaled container's derived `Default` makes.
+/// `Stamps::undoable` as a field a container's derived `Default` makes.
 #[derive(Clone, Debug)]
 pub struct UndoableStamps(Stamps);
 
@@ -791,18 +880,25 @@ fn copied(t: &Arc<Mutex<Table>>) -> Arc<Mutex<Table>> {
     })
 }
 
-/// A copy's stamps: the same stamps on a table of the copy's own (`copied`), so the copied memos
-/// that read the original's hold in the copy exactly while they would in the original.
+/// The same stamps: a clone of a container is that container at another point. Inside a world
+/// copy (`crate::copying`), the same stamps on a table of the copy's own (`copied`), so the
+/// copied memos that read the original's hold in the copy exactly while they would in the
+/// original.
 impl Clone for Stamps {
     fn clone(&self) -> Stamps {
-        Stamps(copied(&self.0))
+        if crate::copying::in_copy() {
+            return Stamps(copied(&self.0), crate::copying::remap(&self.1, |_| Owners));
+        }
+        Stamps(self.0.clone(), self.1.clone())
     }
 }
 
 impl Drop for Stamps {
     fn drop(&mut self) {
-        // a table no reader holds (no memo read it, no `Effects` or `Feed` follows it) moves nothing
-        if Arc::strong_count(&self.0) == 1 {
+        // another clone of the container lives on; a table no reader holds (no memo read it, no
+        // `Effects` or `Feed` follows it) moves nothing
+        let owners = Arc::strong_count(&self.1);
+        if owners > 1 || Arc::strong_count(&self.0) == owners {
             return;
         }
         let mut t = lock(&self.0);
@@ -1625,7 +1721,7 @@ impl<K: Hash + Eq + Clone, V: Clone> Clone for Memo<K, V> {
     }
 }
 
-/// A map outside the journal whose reads and writes are stamped (`Core::link_keys`).
+/// A map outside the engine's indexes whose reads and writes are stamped (`Core::link_keys`).
 #[derive(Debug)]
 pub struct Stamped<K, V> {
     map: BTreeMap<K, V>,
@@ -2018,7 +2114,7 @@ impl Drop for Bound {
     }
 }
 
-/// A set outside the journal whose reads and writes are stamped (node-sync's state).
+/// A set outside the engine's indexes whose reads and writes are stamped (node-sync's state).
 #[derive(Clone, Debug)]
 pub struct StampedSet<T> {
     set: std::collections::BTreeSet<T>,

@@ -91,7 +91,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
 /// The epochs of `a` whose boxes the node's own claim reached and that give it their secrets now
 /// (the module's invariant): none once it holds a grant on `a` of an own thing or a thing it
 /// reads, applied (`lost::was_ours`), the record grant among them.
-pub(crate) fn gives<'c>(core: &'c Core, a: &Tid) -> Option<&'c std::collections::BTreeSet<(Role, osis_crypto::Epoch)>> {
+pub(crate) fn gives<'c>(core: &'c Core, a: &Tid) -> Option<&'c osis_base::pmap::PSet<(Role, osis_crypto::Epoch)>> {
     let claimed = core.ix.claimed.get(a).filter(|s| !s.is_empty())?;
     (!grant_held(core, a)).then_some(claimed)
 }

@@ -315,7 +315,7 @@ fn reads_of(core: &Core, h: &View, id: &CommitId, parts: &PermParts) -> BTreeSet
 /// Records that held role commit `id` reads its grant writes through the commits `from`
 /// (`Indexes::reads_from`); each whose readers moved is judged again (`Core::judge_gives`).
 fn note_reads(core: &mut Core, id: &CommitId, from: BTreeSet<CommitId>) {
-    let old: BTreeSet<CommitId> = core.ix.reads_from.get(id).cloned().unwrap_or_default();
+    let old: BTreeSet<CommitId> = core.ix.reads_from.get(id).map(|s| s.iter().copied().collect()).unwrap_or_default();
     for x in old.difference(&from) {
         core.ix.reads_from.remove(id, x);
         core.ix.read_by.remove(x, id);
@@ -345,7 +345,7 @@ pub(crate) fn unkey_holders(tx: &mut Tx<'_>, id: &CommitId, on: &dyn Fn(&Tid) ->
             tx.core.ix.holder_keys.remove(&(a.tid, g, d.clone()));
         }
     }
-    let readers: BTreeSet<CommitId> = tx.core.ix.read_by.get(id).cloned().unwrap_or_default();
+    let readers: BTreeSet<CommitId> = tx.core.ix.read_by.get(id).map(|s| s.iter().copied().collect()).unwrap_or_default();
     resolve(tx, readers)
 }
 

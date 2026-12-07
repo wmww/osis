@@ -25,7 +25,7 @@
 //! reaches, and what that reaches, and drops the rest. So a removal costs at most twice the
 //! smaller search, never the target's fan-in from outside its subtree.
 
-use crate::engine::journal::{JMap, JSet, JSetMap, Journaled};
+use crate::engine::maps::{JMap, JSet, JSetMap, Indexed};
 use crate::engine::{Core, Engine, Tx};
 use crate::error::Result;
 use osis_base::memo::Effects;
@@ -69,29 +69,18 @@ struct Tree {
     held: JSetMap<Tid, Kind>,
 }
 
-impl Journaled for Tree {
-    type Mark = [usize; 4];
+impl Indexed for Tree {
     fn commit(&mut self) {
         self.vx.commit();
         self.parent.commit();
         self.children.commit();
         self.held.commit();
     }
-    fn mark(&mut self) -> Self::Mark {
-        [self.vx.mark(), self.parent.mark(), self.children.mark(), self.held.mark()]
-    }
-    fn rollback_to(&mut self, m: Self::Mark) {
-        self.vx.rollback_to(m[0]);
-        self.parent.rollback_to(m[1]);
-        self.children.rollback_to(m[2]);
-        self.held.rollback_to(m[3]);
+    fn writes(&self) -> u64 {
+        self.vx.writes() + self.parent.writes() + self.children.writes() + self.held.writes()
     }
     fn name(&mut self, name: &'static str) {
         self.held.name(name);
-    }
-    #[cfg(test)]
-    fn contents(&self) -> String {
-        self.vx.contents()
     }
 }
 
@@ -113,7 +102,7 @@ impl Grants<'_> {
 }
 
 /// The node closure as a spanning tree over vertices (module doc), and the sync set's tree over
-/// the same out-lists. Journaled: a failed transaction undoes its changes; derived, so an open
+/// the same out-lists. An index: a failed transaction's changes go back with it; derived, so an open
 /// builds it again.
 #[derive(Clone, Debug, Default)]
 pub struct Closure {
@@ -165,7 +154,7 @@ pub struct Closure {
 type Grant = (Vx, Tid);
 
 /// The follower of each held vertex's grants and each reached vertex's class (`Closure`),
-/// outside the journal: a rollback moves the stamps of what it restores, and `reset` follows
+/// outside the indexes: a rollback moves the stamps of what it restores, and `reset` follows
 /// every held vertex afresh.
 #[derive(Clone)]
 pub(crate) struct Follow {
@@ -205,8 +194,7 @@ impl Follow {
     }
 }
 
-impl Journaled for Closure {
-    type Mark = ([usize; 4], [usize; 4], [usize; 13]);
+impl Indexed for Closure {
     fn commit(&mut self) {
         self.targeted.commit();
         self.unknown.commit();
@@ -224,25 +212,8 @@ impl Journaled for Closure {
         self.by.commit();
         self.gave.commit();
     }
-    fn mark(&mut self) -> Self::Mark {
-        (self.tree.mark(), self.synced.mark(), [self.out.mark(), self.inn.mark(), self.moved.mark(), self.rows.mark(), self.class.mark(), self.left.mark(), self.away.mark(), self.unknown.mark(), self.targeted.mark(), self.by.mark(), self.gave.mark(), self.read.mark(), self.wanted_holders.mark()])
-    }
-    fn rollback_to(&mut self, (t, s, m): Self::Mark) {
-        self.tree.rollback_to(t);
-        self.synced.rollback_to(s);
-        self.out.rollback_to(m[0]);
-        self.inn.rollback_to(m[1]);
-        self.moved.rollback_to(m[2]);
-        self.rows.rollback_to(m[3]);
-        self.class.rollback_to(m[4]);
-        self.left.rollback_to(m[5]);
-        self.away.rollback_to(m[6]);
-        self.unknown.rollback_to(m[7]);
-        self.targeted.rollback_to(m[8]);
-        self.by.rollback_to(m[9]);
-        self.gave.rollback_to(m[10]);
-        self.read.rollback_to(m[11]);
-        self.wanted_holders.rollback_to(m[12]);
+    fn writes(&self) -> u64 {
+        self.tree.writes() + self.synced.writes() + self.out.writes() + self.inn.writes() + self.moved.writes() + self.rows.writes() + self.class.writes() + self.left.writes() + self.away.writes() + self.unknown.writes() + self.targeted.writes() + self.by.writes() + self.gave.writes() + self.read.writes() + self.wanted_holders.writes()
     }
     fn name(&mut self, _name: &'static str) {
         self.tree.name("index: closure held");
@@ -253,10 +224,6 @@ impl Journaled for Closure {
         self.away.name("index: closure sourced away");
         self.targeted.name("index: closure targeted");
         self.unknown.name("index: closure unknown");
-    }
-    #[cfg(test)]
-    fn contents(&self) -> String {
-        format!("{} {} {} {}", self.tree.contents(), self.synced.contents(), self.out.contents(), self.left.contents())
     }
 }
 
@@ -543,7 +510,7 @@ impl Closure {
     /// Sets the holders on held vertex `v`'s thing's roster whose record is not held to `now`
     /// (`unknown`, `wanted_holders`).
     fn set_wanted_holders(&mut self, v: Vx, now: &BTreeSet<Tid>) {
-        let was = self.wanted_holders.get(&v).cloned().unwrap_or_default();
+        let was: BTreeSet<Tid> = self.wanted_holders.get(&v).map(|s| s.iter().copied().collect()).unwrap_or_default();
         for h in was.difference(now) {
             self.wanted_holders.remove(&v, h);
             self.unknown.remove(h, &(v, true));
@@ -609,7 +576,7 @@ impl Closure {
 
     /// The things that left and are not released yet, each with the class it left at (a stamped
     /// read, whole).
-    pub(crate) fn left(&self) -> &std::collections::BTreeMap<Tid, Class> {
+    pub(crate) fn left(&self) -> &osis_base::pmap::PMap<Tid, Class> {
         &self.left
     }
 

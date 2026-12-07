@@ -6,10 +6,11 @@
 //! mutable field records its facet as it is used, so a judgement of one part's body moves when
 //! that part's state does, not with every other part of the commit.
 
-use super::journal::Journaled;
+use super::maps::Indexed;
 use super::{Dropped, DropFor, Hold, Missing, View, index};
 use crate::events::Origin;
-use osis_base::memo::{Reader, UndoableStamps};
+use osis_base::memo::{Reader, Stamps};
+use osis_base::pmap::{PMap, PSet};
 use osis_base::{Ak, BlobId, CommitId, Tid, Time};
 use osis_commit::Header;
 use std::collections::{BTreeMap, BTreeSet};
@@ -267,39 +268,57 @@ impl Meta {
     }
 }
 
-/// The commits index: a journaled map of `Meta` (each change journals the value it replaced,
-/// once per transaction or step), stamped by facet (the module doc).
-#[derive(Debug, Default)]
+/// The commits index: a persistent map of `Meta` (`maps`), stamped by facet (the module doc),
+/// with what the running transaction changed.
 pub struct Commits {
-    map: BTreeMap<CommitId, Meta>,
-    stamps: UndoableStamps,
-    /// Each change: the commit, its meta before, its view (a commit's own, fixed).
-    log: Vec<(CommitId, Option<Meta>, Arc<View>)>,
-    /// The keys `log` holds since the last mark.
-    seen: BTreeSet<CommitId>,
-    /// The aspects the commits `log` holds have parts on, each with its count of entries: grown
-    /// and cut back with `log` (`changed_on`).
-    on: BTreeMap<(Tid, Ak), usize>,
-    /// Every change of the running transaction in order, one changed twice twice (`log` holds a
-    /// commit once per step): `log`'s length then, the commit, its view. Cut back with `log`.
-    changes: Vec<(usize, CommitId, Arc<View>)>,
+    map: PMap<CommitId, Arc<Meta>>,
+    /// The map as the last committed transaction left it.
+    base: PMap<CommitId, Arc<Meta>>,
+    stamps: Stamps,
+    /// The commits changed since.
+    touched: PSet<CommitId>,
+    /// The aspects the commits of `touched` have parts on, each with its count of commits
+    /// (`changed_on`).
+    on: PMap<(Tid, Ak), usize>,
+    /// Every change of the running transaction in order (one changed twice twice), by place:
+    /// the commit and its view.
+    changes: PMap<usize, (CommitId, Arc<View>)>,
+    writes: u64,
 }
 
-/// A copy's metas read the copy's stamps.
+impl std::fmt::Debug for Commits {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.map.fmt(f)
+    }
+}
+
+impl Default for Commits {
+    fn default() -> Commits {
+        Commits { map: PMap::new(), base: PMap::new(), stamps: Stamps::of::<Commits>().restored(), touched: PSet::new(), on: PMap::new(), changes: PMap::new(), writes: 0 }
+    }
+}
+
+/// The same index at another point; inside a world copy, its metas read the copy's stamps.
 impl Clone for Commits {
     fn clone(&self) -> Commits {
         let stamps = self.stamps.clone();
-        let mut map = self.map.clone();
-        for (c, m) in map.iter_mut() {
-            m.rec = Rec(Some((stamps.reader(), *c)));
-        }
-        Commits { map, stamps, log: self.log.clone(), seen: self.seen.clone(), on: self.on.clone(), changes: self.changes.clone() }
+        let reattach = |m: &PMap<CommitId, Arc<Meta>>| -> PMap<CommitId, Arc<Meta>> {
+            m.iter()
+                .map(|(c, m)| {
+                    let mut m = m.clone_raw();
+                    m.rec = Rec(Some((stamps.reader(), *c)));
+                    (*c, Arc::new(m))
+                })
+                .collect()
+        };
+        let (map, base) = if osis_base::copying::in_copy() { (reattach(&self.map), reattach(&self.base)) } else { (self.map.clone(), self.base.clone()) };
+        Commits { map, base, stamps, touched: self.touched.clone(), on: self.on.clone(), changes: self.changes.clone(), writes: self.writes }
     }
 }
 
 impl Deref for Commits {
-    type Target = BTreeMap<CommitId, Meta>;
-    fn deref(&self) -> &BTreeMap<CommitId, Meta> {
+    type Target = PMap<CommitId, Arc<Meta>>;
+    fn deref(&self) -> &PMap<CommitId, Arc<Meta>> {
         self.stamps.read_all();
         &self.map
     }
@@ -314,7 +333,7 @@ impl Commits {
     /// Commit `c`'s meta (a read of its fixed facts; its accessors read the rest as used).
     pub fn get(&self, c: &CommitId) -> Option<&Meta> {
         self.stamps.read(c);
-        self.map.get(c)
+        self.map.get(c).map(|m| &**m)
     }
     pub fn contains_key(&self, c: &CommitId) -> bool {
         self.stamps.read(c);
@@ -360,42 +379,37 @@ impl Commits {
             }
         }
     }
-    /// Journals `c`'s value before this transaction's first change of it (`view`: its view).
-    fn note(&mut self, c: &CommitId, old: Option<&Meta>, view: &Arc<View>) {
-        if self.seen.insert(*c) {
+    /// Notes `c` changed (`view`: its view).
+    fn note(&mut self, c: &CommitId, view: &Arc<View>) {
+        if self.touched.insert(*c) {
             for a in &view.aspects {
-                *self.on.entry((a.tid, a.ak.clone())).or_default() += 1;
+                *self.on.get_or_insert_with((a.tid, a.ak.clone()), || 0) += 1;
             }
-            self.log.push((*c, old.map(Meta::clone_raw), view.clone()));
         }
-        self.changes.push((self.log.len(), *c, view.clone()));
+        self.changes.insert(self.changes.len(), (*c, view.clone()));
+        self.writes += 1;
     }
     fn attach(&self, c: &CommitId, m: &mut Meta) {
         m.rec = Rec(Some((self.stamps.reader(), *c)));
     }
     pub fn insert(&mut self, c: CommitId, mut m: Meta) -> Option<Meta> {
-        self.stamp(&c, self.map.get(&c), Some(&m));
+        self.stamp(&c, self.map.get(&c).map(|m| &**m), Some(&m));
         self.attach(&c, &mut m);
         let view = m.view.clone();
-        let mut old = self.map.insert(c, m);
-        self.note(&c, old.as_ref(), &view);
-        if let Some(o) = &mut old {
-            o.rec = Rec::default();
-        }
-        old
+        let old = self.map.insert(c, Arc::new(m));
+        self.note(&c, &view);
+        old.map(|o| o.clone_raw())
     }
     pub fn remove(&mut self, c: &CommitId) -> Option<Meta> {
-        // an absent commit: nothing changes, nothing is journaled
-        let mut old = self.map.remove(c)?;
+        // an absent commit: nothing changes
+        let old = self.map.remove(c)?;
         self.stamp(c, Some(&old), None);
-        self.note(c, Some(&old), &old.view.clone());
-        old.rec = Rec::default();
-        Some(old)
+        self.note(c, &old.view.clone());
+        Some(old.clone_raw())
     }
     /// Changes `c`'s meta in place by `f`, if it is held.
     pub fn update(&mut self, c: &CommitId, f: impl FnOnce(&mut Meta)) {
-        let Some(old) = self.map.get(c).map(Meta::clone_raw) else { return };
-        let mut new = old.clone_raw();
+        let Some(mut new) = self.map.get(c).map(|m| m.clone_raw()) else { return };
         f(&mut new);
         self.insert(*c, new);
     }
@@ -414,17 +428,12 @@ impl Commits {
     }
     /// What the running transaction changed, each commit with its meta before it.
     pub fn before(&self) -> BTreeMap<&CommitId, Option<&Meta>> {
-        osis_base::costs::count("commits log entries read", self.log.len() as u64);
-        let mut out = BTreeMap::new();
-        for (k, v, _) in &self.log {
-            out.entry(k).or_insert(v.as_ref());
-        }
-        out
+        osis_base::costs::count("commits log entries read", self.touched.len() as u64);
+        self.touched.iter().map(|c| (c, self.base.get(c).map(|m| &**m))).collect()
     }
     /// The commits the running transaction changed.
     pub fn logged(&self) -> Vec<CommitId> {
-        let s: BTreeSet<&CommitId> = self.log.iter().map(|(k, ..)| k).collect();
-        s.into_iter().copied().collect()
+        self.touched.iter().copied().collect()
     }
     /// How many changes the running transaction made so far.
     pub fn changes_len(&self) -> usize {
@@ -433,19 +442,19 @@ impl Commits {
     /// The commits with a part on `(tid, ak)` among the transaction's changes from the `from`th
     /// on: a reader following the changes reads each once (counted as `before`'s entries).
     pub fn changed_from(&self, from: usize, tid: &Tid, ak: &Ak) -> BTreeSet<CommitId> {
-        let tail = self.changes.get(from..).unwrap_or_default();
-        osis_base::costs::count("commits log entries read", tail.len() as u64);
-        tail.iter().filter(|(_, _, v)| v.aspects.iter().any(|a| a.tid == *tid && a.ak == *ak)).map(|x| x.1).collect()
+        let tail = self.changes.range(from..);
+        osis_base::costs::count("commits log entries read", self.changes.len().saturating_sub(from) as u64);
+        tail.filter(|(_, (_, v))| v.aspects.iter().any(|a| a.tid == *tid && a.ak == *ak)).map(|(_, x)| x.0).collect()
     }
     /// Whether a commit the running transaction changed has a part on `(tid, ak)`: one lookup.
-    /// Debug builds check it against the log (a missed aspect reads a stale history row).
+    /// Debug builds check it against the changed commits (a missed aspect reads a stale history
+    /// row).
     pub fn changed_on(&self, tid: &Tid, ak: &Ak) -> bool {
         let on = self.on.contains_key(&(*tid, ak.clone()));
         #[cfg(debug_assertions)]
         {
-            let scan = self.log.iter().any(|(c, old, _)| self.map.get(c).into_iter().chain(old).any(|m| m.aspect(tid, ak).is_some()));
-            // one changed and gone in one step counts here alone: a date judged afresh, safe
-            assert!(on || !scan, "the commits log's aspects miss {tid:?} {ak:?}");
+            let scan = self.touched.iter().any(|c| self.map.get(c).into_iter().chain(self.base.get(c)).any(|m| m.aspect(tid, ak).is_some()));
+            assert!(on || !scan, "the changed commits' aspects miss {tid:?} {ak:?}");
         }
         on
     }
@@ -458,70 +467,27 @@ impl Meta {
     }
 }
 
-impl Journaled for Commits {
-    #[cfg(test)]
-    fn contents(&self) -> String {
-        format!("{:?}", self.map)
-    }
-    type Mark = usize;
+impl Indexed for Commits {
     fn name(&mut self, name: &'static str) {
         self.stamps.rename(name);
     }
     fn commit(&mut self) {
-        self.log.clear();
-        self.seen.clear();
-        self.on.clear();
-        self.changes.clear();
-    }
-    // a key changed after the mark is journaled again: its entry restores the value at the mark
-    fn mark(&mut self) -> usize {
-        if !self.seen.is_empty() {
-            self.seen.clear();
-        }
-        self.log.len()
-    }
-    fn rollback_to(&mut self, m: usize) {
-        // a change after the mark journaled its commit again, so the log was longer by then
-        self.changes.retain(|x| x.0 <= m);
-        // nothing journaled since the mark (a read): no undo stretch to open
-        if self.log.len() <= m {
+        if self.touched.is_empty() {
             return;
         }
-        osis_base::memo::undoing(|| {
-            self.seen.clear();
-            while self.log.len() > m {
-                let Some((c, old, view)) = self.log.pop() else { break };
-                for a in &view.aspects {
-                    let k = (a.tid, a.ak.clone());
-                    if let Some(n) = self.on.get_mut(&k) {
-                        *n -= 1;
-                        if *n == 0 {
-                            self.on.remove(&k);
-                        }
-                    }
-                }
-                self.stamp(&c, self.map.get(&c), old.as_ref());
-                // what moved and moved back since the mark stamps no difference: its parts and
-                // its giving are written again whatever they are now
-                self.stamps.wrote(&Facet::Parts(c), old.is_some());
-                self.stamps.wrote_added(&Facet::Gives(c), old.is_some(), true);
-                match old {
-                    Some(mut v) => {
-                        self.attach(&c, &mut v);
-                        self.map.insert(c, v);
-                    }
-                    None => {
-                        self.map.remove(&c);
-                    }
-                }
-            }
-        })
+        self.touched = PSet::new();
+        self.on = PMap::new();
+        self.changes = PMap::new();
+        self.base = self.map.clone();
+    }
+    fn writes(&self) -> u64 {
+        self.writes
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Commits, Hold, Journaled, Meta};
+    use super::{Commits, Hold, Indexed, Meta};
     use crate::Mutation;
     use crate::engine::Dropped;
     use crate::local_peer::LocalPeer;
@@ -621,10 +587,12 @@ mod tests {
         ix.update(&c, |m| m.set_valid(vec![false, true]));
         assert_eq!(settle(&mut fx, &ix, &c), vec![0, 3, 4], "part 0 invalid");
         // an undo moves what the change did, and the meta it restores reads as one in the index
-        let at = ix.mark();
+        let stretch = osis_base::memo::Undoable::start();
+        let at = ix.clone();
         ix.update(&c, |m| m.set_hold(0, Hold::Dropped(Dropped::default())));
         assert_eq!(settle(&mut fx, &ix, &c), vec![0, 3, 4]);
-        ix.rollback_to(at);
+        ix = at;
+        stretch.end(true);
         assert_eq!(settle(&mut fx, &ix, &c), vec![0, 3, 4], "undone");
         ix.update(&c, |m| m.set_hold(0, Hold::Dropped(Dropped::default())));
         assert_eq!(settle(&mut fx, &ix, &c), vec![0, 3, 4], "the restored meta's reads are recorded");

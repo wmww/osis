@@ -1,7 +1,7 @@
 //! The engine: one node's local state over its `Store` (notes/architecture.md §2: the node
 //! talks to `Store` only). Synchronous, no I/O of its own, time from a `Clock`, randomness
 //! injected. Every mutating call runs in one store transaction; engine events are sent after
-//! it is durable. A failed transaction undoes its changes to the in-memory indexes (`journal`)
+//! it is durable. A failed transaction puts back the in-memory indexes (`maps`)
 //! and evicts the states it wrote.
 
 pub(crate) mod acting;
@@ -16,7 +16,7 @@ pub(crate) mod held;
 pub(crate) use held::On;
 pub mod listing;
 pub(crate) mod index;
-pub(crate) mod journal;
+pub(crate) mod maps;
 use osis_base::memo;
 pub(crate) mod pages;
 pub(crate) mod large;
@@ -55,7 +55,8 @@ use osis_base::{Ak, BlobId, Clock, CommitId, Tid, Ts, Time};
 use osis_crdt::{Dot, Fragment, SourceKind};
 use osis_crypto::{CryptoRngCore, SeededRng};
 use osis_keys::ThingEpochs;
-use journal::{JMap, JNested, JSet, JSetMap, Journaled};
+use maps::{Indexed, JMap, JNested, JSet, JSetMap};
+use osis_base::pmap::PSet;
 use osis_perm::Point;
 use osis_store::{Backend, RootStorage, Shred, Store, StoreConfig};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -437,11 +438,11 @@ impl Owned {
     }
 }
 
-/// Declares `Indexes` and its `Journaled` impl from one field list, so no journaled index can
-/// be left out of commit or rollback.
+/// Declares `Indexes` and its `Indexed` impl from one field list, so no index can be left out
+/// of commit or of the write count.
 macro_rules! indexes {
     ($($(#[$a:meta])* pub $f:ident: $t:ty,)*) => {
-        /// `Core`'s journaled indexes (`journal`).
+        /// `Core`'s indexes (`maps`): persistent, so a mark is a clone.
         #[doc(hidden)]
         #[derive(Clone, Default)]
         pub struct Indexes {
@@ -452,13 +453,6 @@ macro_rules! indexes {
         #[cfg(test)]
         pub(crate) const INDEX_NAMES: &[&str] = &[$(stringify!($f),)*];
 
-        /// A point in every index's journal (equal to a later one: nothing changed between).
-        #[doc(hidden)]
-        #[derive(PartialEq)]
-        pub struct IndexesMark {
-            $($f: <$t as Journaled>::Mark,)*
-        }
-
         impl Indexes {
             /// Each index's stamps named by its field.
             fn named(mut self) -> Self {
@@ -467,20 +461,20 @@ macro_rules! indexes {
             }
         }
 
-        impl Journaled for Indexes {
-            type Mark = IndexesMark;
+        impl Indexes {
+            /// Every index's contents (tests: a rollback puts them back).
+            #[cfg(test)]
+            pub(crate) fn contents(&self) -> String {
+                [$(format!("{} {:?}", stringify!($f), self.$f),)*].join("\n")
+            }
+        }
+
+        impl Indexed for Indexes {
             fn commit(&mut self) {
                 $(self.$f.commit();)*
             }
-            fn mark(&mut self) -> IndexesMark {
-                IndexesMark { $($f: self.$f.mark(),)* }
-            }
-            fn rollback_to(&mut self, m: IndexesMark) {
-                $(self.$f.rollback_to(m.$f);)*
-            }
-            #[cfg(test)]
-            fn contents(&self) -> String {
-                [$(format!("{} {}", stringify!($f), self.$f.contents()),)*].join("\n")
+            fn writes(&self) -> u64 {
+                0 $(+ self.$f.writes())*
             }
         }
     };
@@ -774,13 +768,13 @@ pub(crate) struct StepFault {
 /// Whether a commit listener is on a thing (`Engine::listen_commits`).
 pub type CommitListeners = Arc<dyn Fn(&Tid) -> bool + Send + Sync>;
 
-/// A point `Core::rollback_to` undoes back to: the journals' points, the lengths of the lists
-/// that only grow within a transaction, and the work lists a step's start holds (a copy: they
-/// are empty or small there).
+/// A point `Core::rollback_to` goes back to: the indexes, sides and schemas as they were (clones:
+/// persistent, `maps`), the lengths of the lists that only grow within a transaction, and the
+/// work lists a step's start holds (a copy: they are empty or small there).
 pub(crate) struct CoreMark {
-    ix: IndexesMark,
-    sides: usize,
-    schemas: usize,
+    ix: Indexes,
+    sides: crate::sides::Sides,
+    schemas: JMap<String, Arc<osis_schema::Schema>>,
     written: usize,
     events: usize,
     commits_named: usize,
@@ -814,12 +808,12 @@ pub(crate) type HeldSnapshot = (Ts, CommitId, osis_crdt::Frontiers, Vec<(CommitI
 pub(crate) type CommitRecord = (index::RecordHead, CommitBlob);
 
 /// In-memory state over the store: caches and indexes, rebuilt by `load`. The indexes are
-/// journaled (`journal`): a failed transaction undoes its own changes to them. Cloned only by
+/// persistent (`maps`): a failed transaction puts them back. Cloned only by
 /// `test_copy`.
 #[doc(hidden)]
 #[derive(Clone)]
 pub struct Core {
-    /// The journaled indexes: a failed transaction undoes its own changes to them.
+    /// The indexes: a failed transaction puts them back.
     pub ix: Indexes,
     pub id: Identity,
     pub hlc: Hlc,
@@ -967,7 +961,7 @@ pub struct Core {
     pub stale_all: bool,
     /// The local schema of each app AK, registered or written with here (`records::SCHEMAS`):
     /// typed views for undo and large-value write-back, also after a restart (snapshots need
-    /// none). Never from the wire. Journaled: a failed transaction's registration goes with its
+    /// none). Never from the wire. Indexed: a failed transaction's registration goes with its
     /// record.
     pub schemas: JMap<String, Arc<osis_schema::Schema>>,
     pub events: Events,
@@ -1012,7 +1006,7 @@ pub struct Core {
     /// How many settles of held writes revived a write (`osis_crdt::Held::take_revived`), ever:
     /// a caller compares it before and after a change (an expiry stripping the state in place).
     pub(crate) revivals: u64,
-    /// Commits to deliver again (`Engine::take_redeliver`). Not journaled: naming one a rollback undid
+    /// Commits to deliver again (`Engine::take_redeliver`). Not put back by a rollback: naming one a rollback undid
     /// costs a look. A name goes with its commit (forgotten, or dropped from pending while not
     /// applied), so it holds at most one per commit held. Sync reads none of it.
     pub(crate) redeliver: BTreeSet<CommitId>,
@@ -1227,7 +1221,7 @@ pub struct Core {
     /// Freed rows (thing, blob) whose judgment waits for a node blob not held, by that blob:
     /// judged again once it is (`retention::freed`). Memory only: a start judges every row.
     pub freed_waits: BTreeMap<osis_base::BlobId, BTreeSet<(Tid, osis_base::BlobId)>>,
-    /// The commits on durable signal aspects `edits::settle` refolds besides those the journal
+    /// The commits on durable signal aspects `edits::settle` refolds besides those the changed commits
     /// names: a keep bound passed with no meta changing (`edits::time_passed`).
     pub refold: BTreeSet<(Tid, Ak, CommitId)>,
     /// What brings back what the node could not judge, since a test peer last took it
@@ -1360,7 +1354,7 @@ impl Core {
     }
 
     /// The held aspects of `t` and their commits (a range of `by_aspect`).
-    pub fn aspects_of(&self, t: &Tid) -> impl Iterator<Item = (&(Tid, Ak), &std::collections::BTreeSet<(Ts, CommitId)>)> {
+    pub fn aspects_of(&self, t: &Tid) -> impl Iterator<Item = (&(Tid, Ak), &PSet<(Ts, CommitId)>)> {
         let t = *t;
         self.ix.by_aspect.range((t, Ak::MIN)..).take_while(move |((x, _), _)| *x == t)
     }
@@ -1755,8 +1749,8 @@ impl Core {
         self.dirty = true;
     }
 
-    /// The running transaction committed: its journal is forgotten.
-    fn commit_journal(&mut self) {
+    /// The running transaction committed: what it changed is forgotten.
+    fn committed(&mut self) {
         self.closure_follow.committed();
         self.ix.commit();
         self.schemas.commit();
@@ -1784,9 +1778,9 @@ impl Core {
     pub(crate) fn mark(&mut self) -> CoreMark {
         debug_assert!(!self.ix.held.is_touched(), "a mark with the walk behind the held set");
         CoreMark {
-            ix: self.ix.mark(),
-            sides: self.sides.mark(),
-            schemas: self.schemas.mark(),
+            ix: self.ix.clone(),
+            sides: self.sides.clone(),
+            schemas: self.schemas.clone(),
             written: self.written.len(),
             events: self.events.queued(),
             commits_named: self.commits_named.len(),
@@ -1812,7 +1806,7 @@ impl Core {
     /// for).
     fn changed_since(&mut self, m: &CoreMark) -> bool {
         // a record written alone (`put_commit`, `leftover::put`) changes no index: its stamp says
-        self.dirty || self.written.len() > m.written || self.ix.mark() != m.ix || self.store_rows.get() != m.records
+        self.dirty || self.written.len() > m.written || self.ix.writes() != m.ix.writes() || self.store_rows.get() != m.records
     }
 
     /// What `rollback_to` would restore that moved since `m`, by name (`Engine::read`'s check).
@@ -1820,9 +1814,9 @@ impl Core {
     fn moved_since(&mut self, m: &CoreMark) -> Vec<&'static str> {
         let stale = (&self.stale_things, &self.stale_authors, &self.stale_under, &self.stale_commits, self.stale_all);
         [
-            ("indexes", self.ix.mark() != m.ix),
-            ("sides", self.sides.journaled() > m.sides),
-            ("schemas", self.schemas.mark() != m.schemas),
+            ("indexes", self.ix.writes() != m.ix.writes()),
+            ("sides", self.sides.writes() != m.sides.writes()),
+            ("schemas", self.schemas.writes() != m.schemas.writes()),
             ("written", self.written.len() != m.written),
             ("events", self.events.queued() != m.events),
             ("commits_named", self.commits_named.len() != m.commits_named),
@@ -1844,14 +1838,17 @@ impl Core {
         .collect()
     }
 
-    /// Undoes every change to the indexes, the sides, the queued events and the work lists of the
-    /// running transaction since `m`, and drops every cache (they stay when nothing was changed:
-    /// a failed read keeps them). The timelines follow the restored held set. Each field's class
-    /// is listed in `rollback_classes`.
-    pub(crate) fn rollback_to(&mut self, m: CoreMark) {
-        let sides_back = self.sides.journaled() > m.sides;
-        self.sides.rollback_to(m.sides);
-        if self.changed_since(&m) {
+    /// Puts back the indexes, the sides, the queued events and the work lists as they were at
+    /// `m`, and drops every cache (they stay when nothing was changed: a failed read keeps them).
+    /// The timelines follow the restored held set. Each field's class is listed in
+    /// `rollback_classes`. Inside an `Undoable` stretch the caller ends undone (or, a commit that
+    /// may have landed in part, `end_values`): that puts back the stamps of what is put back
+    /// here by value (`Stamps::restored`).
+    pub(crate) fn rollback_to(&mut self, mut m: CoreMark) {
+        let sides_back = self.sides.writes() != m.sides.writes();
+        let changed = self.changed_since(&m);
+        self.sides = std::mem::take(&mut m.sides);
+        if changed {
             // the node closure's follower, if it acted on what goes back (`sync::units::Follow`)
             self.closure_follow.rolled_back();
             self.touches.clear();
@@ -1866,8 +1863,12 @@ impl Core {
         }
         self.dirty = m.dirty;
         self.waits.retake_rolled_back();
-        self.ix.rollback_to(m.ix);
-        self.schemas.rollback_to(m.schemas);
+        // the held set keeps its queues and hands the walk what it touched (`Held::restore`)
+        let held = std::mem::take(&mut self.ix.held);
+        let old_held = std::mem::replace(&mut m.ix.held, held);
+        self.ix = m.ix;
+        self.ix.held.restore(old_held);
+        self.schemas = m.schemas;
         // the timelines follow the restored held set: back to what they were at the mark, which
         // took every change before it (`mark`); validity flags are restored with `commits`. The
         // walk's undo of the transaction's moves (its stamps are undoable)
@@ -1900,7 +1901,7 @@ impl Core {
     #[cfg_attr(not(debug_assertions), allow(dead_code))]
     fn rollback_classes(c: &Core) -> String {
         let Core {
-            // restored to the mark: journaled (`ix`, `sides`, `schemas`; `timelines` follows `ix.held`)
+            // restored to the mark: put back by value (`ix`, `sides`, `schemas`; `timelines` follows `ix.held`)
             // or copied or cut back to its length
             ix: _,
             sides: _,
@@ -1960,7 +1961,7 @@ impl Core {
             stub_covering: _,
             proven: _,
             addenda_owed: _,
-            // built again from the journaled `ix.paths_unknown` (`apply::paths::Wait`)
+            // built again from `ix.paths_unknown` (`apply::paths::Wait`)
             paths_wait: _,
             holders_named: _,
             cert_epochs: _,
@@ -2466,7 +2467,7 @@ impl Core {
     }
 
     /// At the end of a transaction: the commits it changed whose part on an aspect holds or is
-    /// judged otherwise now (`Engine::commit_row`), per aspect, from the journal: O(commits
+    /// judged otherwise now (`Engine::commit_row`), per aspect, from the changed commits: O(commits
     /// changed), in one place, whichever path changed them. Nothing without a commit watch: a fall of an aspect
     /// would hold every commit of it here.
     fn commit_changes(tx: &mut Tx<'_>) -> Result<()> {
@@ -2786,7 +2787,7 @@ impl Core {
 
 /// The entries of `index` (keyed by thing, then another) on `t`, each with that other: a read
 /// of `t`'s run alone (`thing_run`).
-fn run_of(index: &JSetMap<(Tid, Tid), CommitId>, t: Tid) -> impl Iterator<Item = (Tid, &BTreeSet<CommitId>)> {
+fn run_of(index: &JSetMap<(Tid, Tid), CommitId>, t: Tid) -> impl Iterator<Item = (Tid, &PSet<CommitId>)> {
     index.run(thing_run(&t), (t, Tid::from_bytes([0; 15]))..).take_while(move |((x, _), _)| *x == t).map(|((_, a), s)| (*a, s))
 }
 
@@ -3404,6 +3405,7 @@ impl Engine {
     /// `read` at the time this thread judges at.
     fn read_now<T>(&mut self, f: impl FnOnce(&mut Tx<'_>) -> Result<T>) -> Result<T> {
         let _s = osis_base::costs::span("read");
+        let stretch = memo::Undoable::start();
         let start = self.core.mark();
         let txn = self.store.transaction(&mut self.store_rng)?;
         let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps, self.blob_seq), core: &mut self.core, rng: &mut *self.rng, bound: None, held_pages: Default::default(), publishing: Vec::new(), random: Vec::new() };
@@ -3419,6 +3421,7 @@ impl Engine {
         }
         drop(tx);
         self.core.rollback_to(start);
+        stretch.end(true);
         r
     }
 
@@ -3459,12 +3462,15 @@ impl Engine {
         let now = self.step_to_now()?;
         let _after;
         // changes made outside a transaction are not this one's to undo
-        self.core.commit_journal();
+        self.core.committed();
         #[cfg(test)]
         {
             self.core.end_fault_due = false;
         }
         self.core.memory_tx = false;
+        // a rolled-back transaction leaves what a computation running it read as it was
+        // (`memo::Undoable`: the indexes and the store are put back whole)
+        let undoable = memo::Undoable::start();
         let start = self.core.mark();
         #[cfg(debug_assertions)]
         {
@@ -3481,9 +3487,6 @@ impl Engine {
         let mut durable = false;
         // the blobs it held, once committed
         let mut newly_held: Vec<BlobId> = Vec::new();
-        // a rolled-back transaction leaves what a computation running it read as it was
-        // (`memo::Undoable`: the journaled indexes and the store are undone whole)
-        let undoable = memo::Undoable::start();
         // the ciphertext store committed, or the engine's store tried to: a failure past here
         // undoes less than the transaction wrote, so it ends the stretch kept
         let mut committing = false;
@@ -3557,7 +3560,7 @@ impl Engine {
         match r {
             Ok(v) => {
                 undoable.end(false);
-                self.core.commit_journal();
+                self.core.committed();
                 // the node closure is settled as of a committed transaction (a rolled-back one
                 // undid its settle)
                 #[cfg(debug_assertions)]
@@ -3607,7 +3610,12 @@ impl Engine {
                 let walked = start.walked;
                 self.core.rollback_to(start);
                 crate::apply::walks::rolled_back(&mut self.core, walked);
-                undoable.end(!committing);
+                // the store's work may have landed in part: only what went back by value is undone
+                if committing {
+                    undoable.end_values();
+                } else {
+                    undoable.end(true);
+                }
                 #[cfg(debug_assertions)]
                 {
                     assert_eq!(memo::unrecorded(|| Core::rollback_classes(&self.core)), outside, "a rolled-back transaction changed what is set outside transactions (`Core::rollback_classes`)");
@@ -3671,7 +3679,7 @@ impl Engine {
         crate::apply::load_waits(&mut self.core);
         #[cfg(debug_assertions)]
         self.core.rebuilt_perm.clear();
-        self.core.commit_journal();
+        self.core.committed();
         r
     }
 
@@ -3997,7 +4005,6 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
-    use super::journal::Journaled;
     use crate::local_peer::{LocalPeer, Peer};
     use crate::Mutation;
     use osis_base::{Ak, Role, Tid, Value, Time};
@@ -4013,7 +4020,7 @@ mod tests {
         let mut m = Mutation::new();
         lp.peers[0].engine.new_thing(&mut m, a);
         let id = lp.peers[0].commit(m).unwrap().unwrap();
-        let mut meta = lp.peers[0].engine.core.ix.commits[&id].clone();
+        let mut meta = lp.peers[0].engine.core.ix.commits.get(&id).unwrap().clone();
         meta = super::Meta::of(meta.view.clone(), meta.header.clone(), meta.received, meta.origin, None, meta.signed(), vec![true], vec![Hold::Body { whole: true }]);
         // (holds, body gone, leftover, own live, bare, whole, dropped, missing)
         let answers = |m: &super::Meta| (m.holds(0), m.body_gone(0), m.stripped(0), m.own_live(0), m.own_gone(0), m.whole(0), m.is_dropped(0), m.missing(0));
@@ -4042,7 +4049,7 @@ mod tests {
         format!("{}\n{}", p.engine.core.ix.contents(), p.engine.perm_digest(false))
     }
 
-    /// Runs `f` with the store's next write failing and checks that every journaled index is as
+    /// Runs `f` with the store's next write failing and checks that every index is as
     /// it was and equals a fresh open's (`check_index`; counting the failures in `failed`), then
     /// runs `f` again on the same engine: the store recovered in place.
     fn failing<T>(p: &mut Peer, failed: &mut usize, mut f: impl FnMut(&mut super::Engine) -> crate::Result<T>) -> T {
@@ -4087,7 +4094,7 @@ mod tests {
     }
 
     // spec/commits.md §4 (applies in one storage transaction): a transaction whose store commit
-    // fails leaves every journaled index (`Indexes`) and the timelines as they were, for local
+    // fails leaves every index (`Indexes`) and the timelines as they were, for local
     // commits and for received ones, applied or pending.
     #[test]
     fn failed_transaction_restores_indexes() {

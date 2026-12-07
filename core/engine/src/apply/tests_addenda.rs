@@ -1582,7 +1582,7 @@ fn a_late_removal_of_a_members_other_holder_makes_an_addendum_owed() {
     // P is the holder e's path goes through (Yan's writer picks one)
     let through = |q: &Tid| {
         let core = &lp.peers[1].engine.core;
-        let ai = core.ix.commits[&e].view.aspect(&t, "x:e.0").unwrap() as u32;
+        let ai = core.ix.commits.get(&e).unwrap().view.aspect(&t, "x:e.0").unwrap() as u32;
         core.timelines().paths().rests(&osis_perm::WriteId(e, ai)).is_some_and(|(hops, _)| hops.iter().any(|h| h.0 == osis_base::Holder::Thing(*q) || h.1 == *q))
     };
     let (x, p) = if through(&holders[1]) { (holders[0], holders[1]) } else { (holders[1], holders[0]) };

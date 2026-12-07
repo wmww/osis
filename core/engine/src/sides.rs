@@ -10,7 +10,7 @@
 //! until chosen otherwise or until R is forgotten (`forget_commit`: a side's owner is R); a
 //! trusted write the walk cannot apply is void there.
 
-use crate::engine::journal::{JMap, Journaled};
+use crate::engine::maps::{JMap, Indexed};
 use crate::engine::{records, Core, Tx};
 use crate::error::{Error, Result};
 use crate::events::{Event, Origin};
@@ -43,7 +43,7 @@ pub struct DisputeInfo {
     pub side: Option<Side>,
 }
 
-/// The sides recorded per admin dispute, journaled (`Engine::run` persists them when the
+/// The sides recorded per admin dispute, an index (`Engine::run` persists them when the
 /// transaction changed any). `None`: the dispute was told and no side is recorded (no order).
 #[derive(Clone, Default)]
 pub struct Sides {
@@ -109,32 +109,18 @@ fn first_of(c: &CommitId) -> (WriteId, Holder) {
 }
 
 impl Sides {
-
-    /// The journals' lengths (`Core::rollback_to`).
-    pub(crate) fn journaled(&self) -> usize {
-        self.map.journaled()
-    }
-
     /// Whether the running transaction changed a side.
     fn changed(&self) -> bool {
         self.map.changed()
     }
 }
 
-impl Journaled for Sides {
-    type Mark = usize;
+impl Indexed for Sides {
     fn commit(&mut self) {
         self.map.commit();
     }
-    fn mark(&mut self) -> usize {
-        self.map.mark()
-    }
-    fn rollback_to(&mut self, m: usize) {
-        self.map.rollback_to(m);
-    }
-    #[cfg(test)]
-    fn contents(&self) -> String {
-        self.map.contents()
+    fn writes(&self) -> u64 {
+        self.map.writes()
     }
 }
 

@@ -161,7 +161,7 @@ mod tests {
                 crate::retention::snapshot::build_snapshot(tx, t, k.clone(), st.into(), ts, node, Default::default(), absorbed, None, false)
             })
             .unwrap();
-        let abs = &lp.peers[0].engine.core.ix.snapshots[&(t, secrets.clone())].iter().find(|x| x.1 == s).unwrap().3;
+        let abs = &lp.peers[0].engine.core.ix.snapshots.get(&(t, secrets.clone())).unwrap().iter().find(|x| x.1 == s).unwrap().3;
         assert!(abs.iter().any(|x| x.0 == gc), "the tables claim c's grant: {abs:?}");
         lp.sync_all().unwrap();
         let has_c = |lp: &mut LocalPeer, i: usize| lp.peers[i].engine.get_typed(&t, &ct::SECRETS).unwrap().unwrap().boxes.keys().any(|k| k.holder == osis_base::Weak(c));
@@ -178,7 +178,7 @@ mod tests {
             lp.peers[i].restart(i as u64).unwrap();
         }
         for i in 0..3 {
-            let m = &lp.peers[i].engine.core.ix.commits[&gc];
+            let m = &lp.peers[i].engine.core.ix.commits.get(&gc).unwrap();
             assert!(m.aspect(&t, &secrets).is_some_and(|ai| m.holds(ai)), "peer {i} keeps c's grant");
             assert!(has_c(&mut lp, i), "peer {i} keeps c's box");
         }

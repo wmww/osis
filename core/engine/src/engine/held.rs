@@ -1,49 +1,48 @@
 //! perm's held set (notes/architecture.md §2: the node implements `HeldSet`): applied role
-//! commits by target and `created.0` records, indexed by commit and by holder, journaled for
-//! rollback, and remembering which things' inputs changed since perm last looked
+//! commits by target and `created.0` records, indexed by commit and by holder, persistent (a mark is a clone,
+//! `Held::restore`), and remembering which things' inputs changed since perm last looked
 //! (`take_touched`), so the timelines re-partition only around them.
 //!
 //! Reads and changes are stamped for memos (`memo::Stamps`): a record by its thing
 //! (`created`), everything else per key of each map. `Timelines` holds perm's timelines over
 //! it, its reads stamped by what they can see (`Read`).
 
-use super::journal::Journaled;
-use osis_base::memo::{Stamps, UndoableStamps};
+use super::maps::Indexed;
+use osis_base::memo::Stamps;
+use osis_base::pmap::{PMap, PSet};
 use osis_base::{CommitId, CreationRecord, Holder, RecordLink, Role, Tid};
 use osis_perm::{Point, RoleCommit};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-#[derive(Clone, Debug)]
-enum Undo {
-    Created(Tid, Option<CreationRecord>),
-    AddedCommit(Arc<RoleCommit>),
-    Removed(Arc<RoleCommit>),
-    Touched(CommitId),
-}
-
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct Held {
-    commits: BTreeMap<Tid, Vec<Arc<RoleCommit>>>,
-    created: BTreeMap<Tid, CreationRecord>,
+    commits: PMap<Tid, Arc<Vec<Arc<RoleCommit>>>>,
+    created: PMap<Tid, CreationRecord>,
     /// Holder -> things it is named on (grant writes, a creation record naming its mint admin), with counts.
-    holders: BTreeMap<Tid, BTreeMap<Tid, usize>>,
+    holders: PMap<Tid, PMap<Tid, usize>>,
     /// Holder -> things a grant write names it on, with counts (`holders` less the record
     /// namings): `granted_on`.
-    granted: BTreeMap<Tid, BTreeMap<Tid, usize>>,
+    granted: PMap<Tid, PMap<Tid, usize>>,
     /// Thing -> holders named on it (the same pairs as `holders`).
-    named: BTreeMap<Tid, BTreeSet<Tid>>,
+    named: PMap<Tid, PSet<Tid>>,
     /// Thing -> holder (a thing or a key) -> the points of the commits writing that grant (grants and removals), with
     /// counts: what a part's path wait reads (`validity::unreached`).
-    writes: BTreeMap<Tid, BTreeMap<Holder, BTreeMap<Point, usize>>>,
+    writes: PMap<Tid, PMap<Holder, PMap<Point, usize>>>,
     /// Mint admin -> the things whose creation record names it: the record chain's
     /// links down (spec/permissions.md §1.3 Mint admin).
-    mint_admin_of: BTreeMap<Tid, BTreeSet<Tid>>,
+    mint_admin_of: PMap<Tid, PSet<Tid>>,
     /// Mint admin -> the things whose record names it that are no leaf (`branches_of`).
-    branching: BTreeMap<Tid, BTreeSet<Tid>>,
+    branching: PMap<Tid, PSet<Tid>>,
     /// Commit -> its grant commit held here.
-    ids: BTreeMap<CommitId, Arc<RoleCommit>>,
-    log: Vec<Undo>,
+    ids: PMap<CommitId, Arc<RoleCommit>>,
+    /// The things and commits the running transaction touched (`touched`, `touched_commits`):
+    /// what a rollback hands the walk again (`restore`).
+    tx_things: PSet<Tid>,
+    tx_commits: PSet<CommitId>,
+    /// Its count of changes (`Indexed::writes`).
+    changes: u64,
+    /// What the walk has to take up since it last did (`take_touched`).
     touched: BTreeSet<Tid>,
     /// Commits whose reading by the walk (`validity::reading`) may have changed since
     /// `take_touched_commits`.
@@ -56,11 +55,35 @@ pub struct Held {
     /// have lost the last thing relying on it).
     unnamed: BTreeSet<Tid>,
     /// Stamps `created`, per thing.
-    records_read: UndoableStamps,
+    records_read: HeldStamps,
     /// Stamps everything else, per key of each map (`Row`).
-    rest: UndoableStamps,
+    rest: HeldStamps,
     /// Stamps each (holder, thing) pair of `holders` as it comes or goes (`pairs_feed`).
-    pairs: UndoableStamps,
+    pairs: HeldStamps,
+}
+
+impl std::fmt::Debug for Held {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}", self.commits, self.created, self.holders, self.granted, self.named, self.writes, self.mint_admin_of, self.branching, self.ids)
+    }
+}
+
+/// `Held`'s stamps, put back by value with it (`Stamps::restored`).
+#[derive(Clone, Debug)]
+struct HeldStamps(Stamps);
+
+impl Default for HeldStamps {
+    #[track_caller]
+    fn default() -> HeldStamps {
+        HeldStamps(Stamps::default().restored())
+    }
+}
+
+impl std::ops::Deref for HeldStamps {
+    type Target = Stamps;
+    fn deref(&self) -> &Stamps {
+        &self.0
+    }
 }
 
 /// A key of `Held`'s maps, as `Held::rest` stamps it.
@@ -126,7 +149,7 @@ impl Held {
     /// Role commits with a write on `t`, of any validity.
     pub fn commits_on(&self, t: &Tid) -> &[Arc<RoleCommit>] {
         self.rest.read(&Row::Commits(t));
-        self.commits.get(t).map(Vec::as_slice).unwrap_or_default()
+        self.commits.get(t).map(|v| v.as_slice()).unwrap_or_default()
     }
     /// Things `holder` is named on as a holder (grant writes, a creation record naming its mint admin).
     pub fn named_on(&self, holder: &Tid) -> impl Iterator<Item = &Tid> {
@@ -243,11 +266,12 @@ impl Held {
     }
 
     fn set_created(&mut self, t: Tid, r: Option<CreationRecord>) -> Option<CreationRecord> {
+        self.changes += 1;
         self.records_read.wrote_added(&t, r.is_some(), !self.created.contains_key(&t));
         let old = match r {
             Some(r) => {
                 if let Some(up) = r.mint_admin() {
-                    self.mint_admin_of.entry(up).or_default().insert(t);
+                    self.mint_admin_of.get_or_insert_with(up, PSet::new).insert(t);
                     self.rest.wrote(&Row::MintAdminOf(&up), true);
                 }
                 self.created.insert(t, r)
@@ -298,8 +322,8 @@ impl Held {
     fn count(&mut self, pairs: Vec<(Tid, Tid)>, add: bool, grant: bool) {
         for (m, t) in pairs {
             if grant {
-                let g = self.granted.entry(m).or_default();
-                let n = g.entry(t).or_default();
+                let g = self.granted.get_or_insert_with(m, PMap::new);
+                let n = g.get_or_insert_with(t, || 0);
                 if add {
                     *n += 1;
                 } else {
@@ -317,18 +341,22 @@ impl Held {
             if !self.holders.contains_key(&m) {
                 self.rest.wrote(&Row::Holders, true);
             }
-            let e = self.holders.entry(m).or_default();
-            let n = e.entry(t).or_default();
+            let e = self.holders.get_or_insert_with(m, PMap::new);
+            let n = e.get_or_insert_with(t, || 0);
             if add {
                 *n += 1;
                 // every naming added feeds the pair, not only its first
                 self.pairs.wrote_added(&(m, t), true, true);
-                self.named.entry(t).or_default().insert(m);
+                self.named.get_or_insert_with(t, PSet::new).insert(m);
             } else {
                 *n = n.saturating_sub(1);
-                // stamped at every naming taken, as at every one added: a rollback's undo
-                // stamps again each key the undone write stamped (`memo::undoing`)
-                self.pairs.wrote(&(m, t), *n > 0);
+                // stamped at every naming taken, as at every one added; a pair's last naming
+                // taken is a removal, which a rollback's undo logs again (`Stamps::restored`)
+                if *n > 0 {
+                    self.pairs.wrote(&(m, t), true);
+                } else {
+                    self.pairs.wrote_removed(&(m, t));
+                }
                 if *n == 0 {
                     e.remove(&t);
                     self.unnamed.insert(m);
@@ -352,9 +380,9 @@ impl Held {
     fn count_writes(&mut self, c: &RoleCommit, add: bool) {
         for o in &c.ops {
             let holder = o.holder;
-            let on = self.writes.entry(o.target).or_default();
-            let by = on.entry(holder).or_default();
-            let n = by.entry(c.point()).or_default();
+            let on = self.writes.get_or_insert_with(o.target, PMap::new);
+            let by = on.get_or_insert_with(holder, PMap::new);
+            let n = by.get_or_insert_with(c.point(), || 0);
             if add {
                 *n += 1;
             } else {
@@ -381,7 +409,7 @@ impl Held {
         let keyed = self.created.get(&t).is_some_and(|r| r.key().is_some());
         let shares = self.writes.get(&t).is_some_and(|w| w.keys().any(|h| h.thing().is_some_and(|h| h != up)));
         let branch = keyed || shares || self.granted.contains_key(&t) || self.mint_admin_of.contains_key(&t);
-        let s = self.branching.entry(up).or_default();
+        let s = self.branching.get_or_insert_with(up, PSet::new);
         let moved = if branch { s.insert(t) } else { s.remove(&t) };
         if s.is_empty() {
             self.branching.remove(&up);
@@ -392,9 +420,10 @@ impl Held {
     }
 
     fn put_commit(&mut self, c: Arc<RoleCommit>) {
+        self.changes += 1;
         let targets: BTreeSet<Tid> = c.ops.iter().map(|o| o.target).collect();
         for t in &targets {
-            self.commits.entry(*t).or_default().push(c.clone());
+            Arc::make_mut(self.commits.get_or_insert_with(*t, Default::default)).push(c.clone());
             self.rest.wrote(&Row::Commits(t), true);
         }
         self.moved.extend(targets.iter().copied());
@@ -410,12 +439,13 @@ impl Held {
 
     /// Takes out the commit with this ID (exactly this Arc).
     fn take(&mut self, id: &CommitId) -> Option<Arc<RoleCommit>> {
+        self.changes += 1;
         let c = self.ids.remove(id)?;
         self.touched_commits.insert(*id);
         self.rest.wrote(&Row::Id(id), false);
         for o in &c.ops {
             if let Some(v) = self.commits.get_mut(&o.target) {
-                v.retain(|x| !Arc::ptr_eq(x, &c));
+                Arc::make_mut(v).retain(|x| !Arc::ptr_eq(x, &c));
                 if v.is_empty() {
                     self.commits.remove(&o.target);
                 }
@@ -433,24 +463,18 @@ impl Held {
     pub fn create(&mut self, record: CreationRecord) {
         let t = record.tid();
         self.records.push(t);
-        let old = self.set_created(t, Some(record));
-        self.log.push(Undo::Created(t, old));
+        self.set_created(t, Some(record));
     }
 
     /// Forgets a thing's record (`retention::destroy`: the thing was destroyed).
     pub fn forget_record(&mut self, t: &Tid) {
-        let old = self.set_created(*t, None);
-        self.log.push(Undo::Created(*t, old));
+        self.set_created(*t, None);
     }
 
     pub fn add_commit(&mut self, c: RoleCommit) {
         // an ID is held once: a re-derived commit replaces the earlier
-        if let Some(removed) = self.take(&c.id) {
-            self.log.push(Undo::Removed(removed));
-        }
-        let c = Arc::new(c);
-        self.put_commit(c.clone());
-        self.log.push(Undo::AddedCommit(c));
+        self.take(&c.id);
+        self.put_commit(Arc::new(c));
     }
 
     /// The grant commit held under this ID: what the timeline reads.
@@ -470,9 +494,7 @@ impl Held {
     /// commits (`apply::unindex`), so its held set is a function of the held commits, as an open
     /// finds it.
     pub fn remove(&mut self, id: &CommitId) {
-        if let Some(c) = self.take(id) {
-            self.log.push(Undo::Removed(c));
-        }
+        self.take(id);
     }
 
     /// Things whose creation record was added since the last call.
@@ -497,15 +519,17 @@ impl Held {
 
     /// Things whose held inputs changed since the last call.
     pub fn take_touched(&mut self) -> BTreeSet<Tid> {
-        std::mem::take(&mut self.touched)
+        let t = std::mem::take(&mut self.touched);
+        self.tx_things.extend(t.iter().copied());
+        t
     }
 
     /// Notes that the walk's reading of commit `id` may have changed (it was indexed or
     /// unindexed, or an input of `validity::reading` moved); a rollback notes it again, so the
     /// timeline follows the restored index.
     pub fn touch_commit(&mut self, id: CommitId) {
+        self.changes += 1;
         self.touched_commits.insert(id);
-        self.log.push(Undo::Touched(id));
     }
 
     /// Whether a change of the held set waits for the timeline.
@@ -516,45 +540,38 @@ impl Held {
     /// The commits touched since the last call (`touch_commit`, a grant commit added or
     /// removed).
     pub fn take_touched_commits(&mut self) -> BTreeSet<CommitId> {
-        std::mem::take(&mut self.touched_commits)
+        let t = std::mem::take(&mut self.touched_commits);
+        self.tx_commits.extend(t.iter().copied());
+        t
     }
 
 }
 
-impl Journaled for Held {
-    #[cfg(test)]
-    fn contents(&self) -> String {
-        format!("{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}", self.commits, self.created, self.holders, self.granted, self.named, self.writes, self.mint_admin_of, self.branching, self.ids)
+impl Held {
+    /// Puts back the held set of `old` (a clone taken at a mark, `Core::rollback_to`), keeping
+    /// the queues others take from (`take_moved`, `take_unnamed`, `take_records`) as they are:
+    /// what it put back is the walk's to take up again, every thing and commit the running
+    /// transaction touched (a superset of what moved since the mark: one read as it was is not
+    /// taken again, `osis_perm::Timeline::update`), and moved for `take_moved`.
+    pub(crate) fn restore(&mut self, old: Held) {
+        let Held { commits, created, holders, granted, named, writes, mint_admin_of, branching, ids, records_read, rest, pairs, .. } = old;
+        (self.commits, self.created, self.holders, self.granted, self.named, self.writes, self.mint_admin_of, self.branching, self.ids) = (commits, created, holders, granted, named, writes, mint_admin_of, branching, ids);
+        (self.records_read, self.rest, self.pairs) = (records_read, rest, pairs);
+        let things: Vec<Tid> = self.tx_things.iter().chain(&self.touched).copied().collect();
+        self.touched.extend(things.iter().copied());
+        self.moved.extend(things);
+        let commits: Vec<CommitId> = self.tx_commits.iter().copied().collect();
+        self.touched_commits.extend(commits);
     }
-    type Mark = usize;
+}
+
+impl Indexed for Held {
     fn commit(&mut self) {
-        self.log.clear();
+        self.tx_things = PSet::new();
+        self.tx_commits = PSet::new();
     }
-    fn mark(&mut self) -> usize {
-        self.log.len()
-    }
-    fn rollback_to(&mut self, m: usize) {
-        // nothing journaled since the mark (a read): no undo stretch to open
-        if self.log.len() <= m {
-            return;
-        }
-        osis_base::memo::undoing(|| {
-            while self.log.len() > m {
-                let Some(u) = self.log.pop() else { break };
-                match u {
-                    Undo::Created(t, old) => {
-                        self.set_created(t, old);
-                    }
-                    Undo::AddedCommit(c) => {
-                        self.take(&c.id);
-                    }
-                    Undo::Removed(c) => self.put_commit(c),
-                    Undo::Touched(id) => {
-                        self.touched_commits.insert(id);
-                    }
-                }
-            }
-        })
+    fn writes(&self) -> u64 {
+        self.changes
     }
 }
 
@@ -570,7 +587,7 @@ impl Held {
     /// The grant commits on `thing`.
     pub fn grant_commits(&self, thing: &Tid) -> Vec<Arc<RoleCommit>> {
         self.rest.read(&Row::Commits(thing));
-        self.commits.get(thing).cloned().unwrap_or_default()
+        self.commits.get(thing).map(|v| v.to_vec()).unwrap_or_default()
     }
 }
 
@@ -637,7 +654,7 @@ impl<K: Ord, V: Clone> Now<K, V> {
     }
 }
 
-/// `Timelines`' stamps, a table per kind of read (`Read`), each named for it (`Effects` causes); undoable: a rollback brings the walk back to the restored held set (`Core::rollback_to`).
+/// `Timelines`' stamps, a table per kind of read (`Read`), each named for it (`Effects` causes); put back by value (`Stamps::restored`): a rollback walks the timeline back to the restored held set (`Core::rollback_to`), which may leave a key written in the stretch unwritten by the walk (it moved and moved back).
 #[derive(Clone)]
 struct TlStamps {
     whole: Stamps,
@@ -652,13 +669,13 @@ struct TlStamps {
 impl Default for TlStamps {
     fn default() -> Self {
         TlStamps {
-            whole: Stamps::named("timelines: whole").undoable(),
-            into: Stamps::named("timelines: into").undoable(),
-            held: Stamps::named("timelines: held").undoable(),
-            things: Stamps::named("timelines: things").undoable(),
-            known: Stamps::named("timelines: known").undoable(),
-            keyless: Stamps::named("timelines: keyless").undoable(),
-            closed: Stamps::named("timelines: closed").undoable(),
+            whole: Stamps::named("timelines: whole").restored(),
+            into: Stamps::named("timelines: into").restored(),
+            held: Stamps::named("timelines: held").restored(),
+            things: Stamps::named("timelines: things").restored(),
+            known: Stamps::named("timelines: known").restored(),
+            keyless: Stamps::named("timelines: keyless").restored(),
+            closed: Stamps::named("timelines: closed").restored(),
         }
     }
 }
@@ -1109,12 +1126,14 @@ mod tests {
         check(&h);
         // what reads g alone (and the mint admins, unnamed on either commit) stays
         assert_eq!(runs(), 5, "of t: its commits (twice), holders and grants; its new holder's things");
-        let m = h.mark();
+        let s = osis_base::memo::Undoable::start();
+        let m = h.clone();
         h.remove(&c1.id);
         check(&h);
         h.forget_record(&t.tid());
         check(&h);
-        h.rollback_to(m);
+        h.restore(m);
+        s.end(true);
         check(&h);
     }
 
@@ -1187,13 +1206,16 @@ mod tests {
         update(&mut h, &mut tl);
         check(&tl);
         assert_eq!(tl.keyless().len(), 1, "the later grant closing the cycle");
-        let m = h.mark();
+        let s = osis_base::memo::Undoable::start();
+        let m = h.clone();
         h.remove(&c1.id);
         h.forget_record(&g2.tid());
         update(&mut h, &mut tl);
         check(&tl);
-        h.rollback_to(m);
-        update(&mut h, &mut tl);
+        // the walk follows the restored held set before the stretch ends, as `Core::rollback_to`'s
+        h.restore(m);
+        osis_base::memo::undoing(|| update(&mut h, &mut tl));
+        s.end(true);
         check(&tl);
         h.remove(&grant(3, at[0], y.tid(), x.tid(), Role::Read).id);
         update(&mut h, &mut tl);
@@ -1280,10 +1302,12 @@ mod tests {
                         let r = &recs[rng(recs.len())];
                         if h.created(&r.tid()).is_some() { h.forget_record(&r.tid()) } else { h.create(r.clone()) }
                     }
-                    8 => marks.push(h.mark()),
+                    8 => marks.push((osis_base::memo::Undoable::start(), h.clone())),
                     _ => {
-                        if let Some(m) = marks.pop() {
-                            h.rollback_to(m);
+                        if let Some((s, m)) = marks.pop() {
+                            h.restore(m);
+                            osis_base::memo::undoing(|| sync(&mut h, &mut tl));
+                            s.end(true);
                         }
                     }
                 }

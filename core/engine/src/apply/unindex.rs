@@ -228,12 +228,11 @@ fn revertible_held(core: &crate::engine::Core, tid: &Tid, ak: &osis_base::Ak) ->
 
 #[cfg(test)]
 mod tests {
-    use crate::engine::journal::Journaled;
     use crate::local_peer::LocalPeer;
     use crate::{Engine, Mutation};
     use osis_base::{Ak, Value, Time};
 
-    /// Every journaled index and perm's view.
+    /// Every index and perm's view.
     fn digest(e: &Engine) -> String {
         format!("{}\n{}", e.core.ix.contents(), e.perm_digest(false))
     }
@@ -243,7 +242,7 @@ mod tests {
     }
 
     // Memory commits on a durable thing that are superseded, or whose last part vanishes, are
-    // forgotten: every journaled index (and perm's view) as if they had never applied, the state
+    // forgotten: every index (and perm's view) as if they had never applied, the state
     // too; the forgotten mark goes with the last body an undo could revert (`settle_forgotten`).
     // spec: none (internal)
     #[test]

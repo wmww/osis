@@ -4,14 +4,14 @@
 //! validity, rotation role and overreach in a small table), the indexes derived from
 //! role bodies (box keys, epoch introductions, actors, snapshots) and
 //! perm's reading of each role commit's held parts (`PERM_PARTS`, written with the commit
-//! record) are written in the transaction that changes them, from the journal of the in-memory
+//! record) are written in the transaction that changes them, from what the transaction changed in the in-memory
 //! indexes.
 //! Tagged with a hash of the sources its judgments follow from (`build.rs`): a build with other
 //! rules, a store without the tag, one whose commit records changed outside the indexes
 //! (`invalidate`), or one that fails to decode rebuilds it from the commit records once (a full
 //! re-judge).
 
-use super::journal::{JMap, JSetMap};
+use super::maps::{JMap, JSetMap};
 use super::{Core, Meta, Tx, records, scan_table};
 use osis_store::Transaction;
 use crate::error::{Error, Result};
@@ -513,7 +513,7 @@ fn put_aspect_map<V: Rec + Clone>(txn: &mut Transaction<'_>, name: &[u8], m: &JM
 }
 
 /// `put_map` of a map of sets: a row per (key, item).
-fn put_setmap<K: Rec + Ord + Clone + std::hash::Hash + Send + Sync + 'static, T: Rec + Ord + Clone>(txn: &mut Transaction<'_>, name: &[u8], s: &JSetMap<K, T>, all: bool) -> Result<()> {
+fn put_setmap<K: Rec + Ord + Clone + std::hash::Hash + Send + Sync + 'static, T: Rec + Ord + Clone + Send + Sync + 'static>(txn: &mut Transaction<'_>, name: &[u8], s: &JSetMap<K, T>, all: bool) -> Result<()> {
     let items = if all { s.iter().flat_map(|(k, x)| x.iter().map(|t| (k.clone(), t.clone()))).collect() } else { s.logged() };
     put_rows(txn, name, items, |(k, t)| s.get(k).is_some_and(|x| x.contains(t)).then(Vec::new))
 }
@@ -1077,7 +1077,7 @@ mod tests {
         }
         let id = lp.peers[0].commit(m).unwrap().unwrap();
         let e = &lp.peers[0].engine;
-        let mut meta = e.core.ix.commits[&id].clone();
+        let mut meta = e.core.ix.commits.get(&id).unwrap().clone();
         let cover = Dropped { covered_by: [c].into(), why: DropFor::Cover, peer_delete_from: 7, ..Dropped::default() };
         let invalid = Dropped { why: DropFor::Invalid, ..Dropped::default() };
         let states = [

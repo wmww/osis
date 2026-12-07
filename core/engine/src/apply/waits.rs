@@ -366,7 +366,7 @@ impl Refused {
 }
 
 /// The reading-only caps' refused commits, and what reading-only secrets were read from: not
-/// journaled, and rebuilt at load (`load_reading`).
+/// an index, and rebuilt at load (`load_reading`).
 #[derive(Clone, Default)]
 pub(crate) struct Waits {
     /// Commits read again by `reexamine` so far (scale checks).
@@ -398,7 +398,7 @@ pub(crate) struct Waits {
     /// node-sync applies it within its unit's room (`apply_waiting_memory`).
     pub memory_woken: osis_base::memo::Stamps,
     /// Stamps a held commit whose waiting parts all joined or went: it pends no more
-    /// (`Engine::unpended_feed`). Not journaled: a reader judges each again.
+    /// (`Engine::unpended_feed`). Not put back by a rollback: a reader judges each again.
     pub unpended: osis_base::memo::Stamps,
     /// The next `reexamine` wakes `Wake::Open` (an open loaded the pending commits).
     pub open_due: bool,
@@ -655,7 +655,7 @@ fn refused_with_room(core: &mut Core, records: &[Tid]) -> BTreeSet<CommitId> {
     let room = core.reading_room();
     let mut reread: BTreeSet<CommitId> = std::iter::from_fn(|| core.waits.refused.reading_cap.pop_first()).take(room).collect();
     let mut things = core.ix.secrets.take_written();
-    things.append(&mut core.waits.reread_caps);
+    things.extend(std::mem::take(&mut core.waits.reread_caps));
     for t in records {
         // a source author's chain moves its sources from the chainless authors' budget to its
         // own: the room it frees in the former is wherever that one refused

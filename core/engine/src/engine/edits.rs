@@ -157,7 +157,7 @@ fn reclaim(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, o: &CommitId, v: &CommitId, ts: 
 }
 
 /// At the end of a transaction: `originals` from the commits it changed (`Core::commit_changes`'s
-/// journal), each claim's and each named original's fold judged again from what stands now; a
+/// changed commits), each claim's and each named original's fold judged again from what stands now; a
 /// purged part's listing end armed. O(changed commits), and the claims of the originals among them.
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     if tx.txn.is_memory() {
@@ -278,7 +278,7 @@ impl super::Engine {
         }
         let purge_author = m.view.purge_author;
         let key = (*tid, ak.clone(), *o, purge_author);
-        let empty = BTreeSet::new();
+        let empty = osis_base::pmap::PSet::new();
         let set = self.core.ix.versions.get(&key).unwrap_or(&empty);
         let honored = |x: &&(Ts, CommitId)| folded(&self.core, &x.1, tid, ak);
         // every honored version sorts after its original

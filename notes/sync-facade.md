@@ -14,7 +14,7 @@ Spec: spec/sync.md and its area files. The memo layer: notes/engine.md, Derived 
 Values derived from walks whose reads move far more often than the value are kept per key (notes/engine.md, Per-key rows): `sync::certified` (each opened unit's certificates as pieces, checked equal to the whole derivation), `sync_body(s, b)` per (commit, S, thing) so a body moving at one unit moves no reader of another's, `read_facts`, `wrap_blocked`, and the sync set rows (`sync/rows.rs`, whose module doc holds the design; every per-change reader goes by them, `sync_set` folds the whole for listing). What the node syncs per unit is the store's `synced`, written by leave (notes/sync-leave.md).
 
 ## Pending: the engine's parking place
-The rule: notes/sync.md, Arriving early; the wakes: spec/commits.md §4 Examined again. `Indexes::pend_on` (`apply::waits::Wake`), written only beside `pending` (journaled, rebuilt at load as `Wake::Open`); `reexamine` examines only what woke. The `order` harness checks after every step that a full scan applies nothing the wakes left (`Engine::lost_wakes`).
+The rule: notes/sync.md, Arriving early; the wakes: spec/commits.md §4 Examined again. `Indexes::pend_on` (`apply::waits::Wake`), written only beside `pending` (an index, rebuilt at load as `Wake::Open`); `reexamine` examines only what woke. The `order` harness checks after every step that a full scan applies nothing the wakes left (`Engine::lost_wakes`).
 
 Each wait's inputs and what moves them (a wake missing here is data that appears only at a restart):
 - `MissingChain`/`UnknownCreated`, awaited records: every record and grant write goes through `Held`, which notes `Record(t)` or `Moved`.
