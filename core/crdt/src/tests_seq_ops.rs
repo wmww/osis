@@ -1792,15 +1792,15 @@ fn partial_placement_skew_piles_and_joins_plain() {
     f("skewed", out.iter().map(|x| x[1]), 1, 2);
     f("piles", out.iter().map(|x| x[2]), 1, 2);
     f("joins followed in part", out.iter().map(|x| x[4]), 2, 1);
-    // per seed (its six runs): at most half by a whole pass, over a quarter of its joins followed
-    // in part. A whole pass is a follow's documented fallback (a moved node on a broken cycle, an
-    // anchor it gains or loses inside a range record or its own subtree), about 1.5% of runs over
-    // a range, most on short sequences, so a seed's six may hold three (the most seen); the fewest
-    // joins followed in part about 37%
-    for (i, [runs, _, _, joins, followed, wholes]) in out.iter().enumerate() {
-        assert!(wholes * 2 <= *runs, "seed {i} of the range: {wholes} of {runs} runs by a whole pass");
-        assert!(followed * 4 > *joins, "seed {i} of the range: {followed} of {joins} joins followed in part");
-    }
+    // A whole pass, or a join not followed in part, is a follow's documented fallback (`seq_lin`
+    // module doc: a broken cycle, a virtual anchor, a move closing a cycle), which the history a
+    // seed's state holds decides, so one seed's runs share it: a rate over the range, past what
+    // one seed has taken (three of six runs by a whole pass, nine of twelve joins not followed).
+    // Over 48 seeds the most seen 1 in 32 runs by a whole pass (mean 1 in 110), the fewest 82%
+    // of joins followed (mean 87%).
+    let [runs, _, _, joins, followed, wholes] = out.iter().fold([0; 6], |a, b| std::array::from_fn(|i| a[i] + b[i]));
+    assert!(wholes.saturating_sub(3) * 20 <= runs, "{wholes} of {runs} runs by a whole pass");
+    assert!((joins - followed).saturating_sub(9) * 2 < joins.max(1), "{followed} of {joins} joins followed in part");
 }
 
 /// One seed of `partial_placement_skew_piles_and_joins_plain`: [runs, skewed, piles, joins,
