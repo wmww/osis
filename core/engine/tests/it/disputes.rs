@@ -244,7 +244,7 @@ fn of_the_other_side_only_the_contested_write_is_kept_and_switching_fetches_the_
     assert_eq!(role(&f), Some(Role::Write), "b's grant applies on b's side");
 }
 
-// spec/validity.md §4 What a node keeps, spec/permissions.md §2: what a node keeps is closed under what its
+// spec/validity.md §4 What a node keeps, spec/permissions.md §2.1: what a node keeps is closed under what its
 // kept grant writes are read through, and a removal waits for its entry's creation. At peer 3, on
 // a's side, b's grant g to k gives nothing, but k's self-removal resets the entry g created, so it
 // applies only while g is held. g gives with it and is not let go: letting it go would leave k removed live and back
@@ -304,7 +304,7 @@ fn letting_go_a_creation_rereads_what_waits_for_it() {
 }
 
 // notes/disputes.md, Detection and sides (first received): a removal waiting for an entry's creation
-// (spec/permissions.md §2) counts from when it applies. `a` plants a forward-stamped removal of
+// (spec/permissions.md §2.1) counts from when it applies. `a` plants a forward-stamped removal of
 // `b` waiting at peer 2 on an entry only `a` holds; `b`'s removal of `a` (stamped earlier)
 // applies there; `a` then releases the entry: peer 2 keeps `b`.
 #[test]

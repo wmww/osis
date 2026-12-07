@@ -19,9 +19,9 @@ pub struct Point {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Grant {
     pub role: Role,
-    /// The grant counts as removed from `wall_ms(t) >= until` (spec/permissions.md §2).
+    /// The grant counts as removed from `wall_ms(t) >= until` (spec/permissions.md §2.2).
     pub until: Option<Time>,
-    /// The may-grant flag (spec/permissions.md §2): its holder may add new holders up to its role.
+    /// The may-grant flag (spec/permissions.md §2.2): its holder may add new holders up to its role.
     pub may_grant: bool,
     /// With `until`: its passing says retain (spec/permissions.md §3, Retain).
     pub retain: bool,
@@ -69,7 +69,7 @@ impl Grant {
 }
 
 /// `new` removes `old` or lowers it in every component (role, may-grant flag, `until`; a floor at least
-/// the old one: a lower floor hands history): the shape of a self-removal (spec/permissions.md §2).
+/// the old one: a lower floor hands history): the shape of a self-removal (spec/permissions.md §2.3).
 pub fn lowers(new: Option<&Grant>, old: Option<&Grant>) -> bool {
     match (new, old) {
         (None, _) => true,

@@ -224,7 +224,7 @@ fn two_nodes_remote_watch() {
     assert_eq!(w.current().unwrap(), Some(Value::Int(9)));
 }
 
-// spec/permissions.md §2 (until), notes/api.md Watching: a grant's `until` passing changes the
+// spec/permissions.md §2.2 (until), notes/api.md Watching: a grant's `until` passing changes the
 // roster with no commit (a reader cannot finalize it); a watcher there hears it then (the node
 // wakes at the `until`), and a watched roster no `until` ends meanwhile is neither called nor
 // read again, nor one no longer watched.
@@ -809,7 +809,7 @@ fn a_watch_reads_as_its_acting_subscriber() {
 }
 
 // notes/api.md Watching (a callback reads as its subscriber; a followed roster per thing and
-// reader), spec/permissions.md §2 (until): an `until` that ends only an
+// reader), spec/permissions.md §2.2 (until): an `until` that ends only an
 // acting thing's way to a thing (its read on `grp`, a holder of the thing, at a node that
 // reads both but administers neither, so no commit on either follows) is told to that
 // client's grants watch at its time. Invariant: the node's own watch hears nothing (its view did

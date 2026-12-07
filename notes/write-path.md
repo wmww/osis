@@ -46,7 +46,7 @@ A delta with path P needing role r is valid iff every hop gives r just before it
 - **C2. By right**: the grantor held the role at its key in this reading (every hop it rests on gave admin, or, for a grant adding a holder, its path gave may-grant at its role; each `until` read at its `ts`), applied or later dropped alike. A party without the role decides nothing. Rejected: counting each hop's first write whatever its grantor held: a grant by a party whose own grant had ended or been removed moves a re-granted holder's first point back.
 
 ### Grant writes
-A grant-class part applies iff its path gives admin on the target (an explicit write), or it is a may-grant grant (G2), a self-removal whose path gives admin on the holder, a finalize (spec/permissions.md §2), or a closing part whose path gives admin on its thing (Closes, below). Effective role (the maximum over paths) is no part of validity, and no rule reads how many admins a thing has.
+A grant-class part applies iff its path gives admin on the target (an explicit write), or it is a may-grant grant (G2), a self-removal whose path gives admin on the holder, a finalize (spec/permissions.md §2.3), or a closing part whose path gives admin on its thing (Closes, below). Effective role (the maximum over paths) is no part of validity, and no rule reads how many admins a thing has.
 - An applied part **rests on** its key hop and each grant of its path; a self-removal also on the grant it gives up (else a removed party's backdated leave undoes its own earlier honest writes).
 - A **lowering** gives its hop less than it gave. An **end** (an `until` put on a standing admin) is no lowering but a grant. Taken as a lowering it fails either way: judged at its key it drops nothing and lets a made-up key end the remover's admin by its verdict; judged with forward drops it takes more than a removal and its drops outlive it.
 
@@ -125,4 +125,4 @@ No eager delivery: nothing logs a removal for its own sake.
 - An adminless thing changes no admin grant or admin-only aspect again; holders keep reading and writing as granted. Nothing recovers it.
 - What still acts as one thing: `author()` and `Write::act_as` (core/osis), thin clients' own things (notes/client-port.md). Not built: making a signing key and acting with one on a fresh key store, a session's default path and purge author (issues/act-as-several.md), a removal's result (issues/removal-result.md).
 
-The public and whose keys a granter holds are separate designs: spec/permissions.md §1 (the public), notes/stubs.md (The public), notes/keys-holders.md.
+The public and whose keys a granter holds are separate designs: spec/permissions.md §1.2 (the public), notes/stubs.md (The public), notes/keys-holders.md.

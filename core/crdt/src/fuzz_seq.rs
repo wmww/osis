@@ -699,7 +699,7 @@ impl World {
         self.stats.undos += 1;
         if let Some(want) = restore {
             self.stats.restores += 1;
-            // the prior read, absence included (§4.6)
+            // the prior read, absence included (spec/history.md §14 Undo)
             assert_eq!(self.reps[i].st.read(), want, "undoing the last commit restores the read before it");
         }
         let rep = &mut self.reps[i];

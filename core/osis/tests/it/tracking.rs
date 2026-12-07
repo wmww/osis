@@ -199,7 +199,7 @@ fn role_on_hears_roles_and_compares() {
     assert_eq!(fired(&b, &n), 0, "another thing's roster: the answer here is unchanged");
 }
 
-// spec/permissions.md §2 (until), notes/api.md Watching: a grant's `until` passing ends a role
+// spec/permissions.md §2.2 (until), notes/api.md Watching: a grant's `until` passing ends a role
 // with no commit (a reader cannot finalize it); a tracked `role_on` and `holders` hear it then (the
 // node wakes at the `until`), with no grants watch anywhere, and nothing before it.
 #[test]

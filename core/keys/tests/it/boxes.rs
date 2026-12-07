@@ -378,7 +378,7 @@ fn chainless_authors_share_one_budget() {
     assert_eq!(v.read.held_newest_first().len(), osis_keys::MAX_READING_PER_AUTHOR + 2);
 }
 
-// spec/crypto.md §4, spec/permissions.md §2: a history key may hold several live entries (an
+// spec/crypto.md §4, spec/permissions.md §2.3: a history key may hold several live entries (an
 // may-grant holder's put next to the genuine one); a newer garbage entry wins the merged read, so
 // readers try each entry and still open the older epochs.
 #[test]

@@ -341,7 +341,7 @@ fn a_trusted_void_write_on_a_path_grant_is_a_copy_and_moves_no_verdict() {
 /// Finding 9 under the walk: X removes K and Q from A in one commit; K writes D through [A]. D's
 /// evidence holds the removal (on K's grant) and every write on the grants it writes, the creation
 /// of Q's entry its other part resets among them (X's grant to Q, on no stated path); the reader holding them judges as the writer. The wait
-/// itself (a removal applies only once each reset entry's creation is held, spec/permissions.md §2)
+/// itself (a removal applies only once each reset entry's creation is held, spec/permissions.md §2.1)
 /// is the engine's (`apply::validity`), not the walk's: its engine test is
 /// `f9_a_removal_of_two_holders_waits_for_both_creations_at_a_reader`.
 #[test]

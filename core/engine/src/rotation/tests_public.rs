@@ -61,7 +61,7 @@ fn a_public_grant_boxes_open_at_each_rotation() {
 }
 
 // Removing the public is a departure as any: g's read rotates without it, boxing it nothing at
-// the new epochs, and the remaining reader reads on (spec/permissions.md §1: its departures and
+// the new epochs, and the remaining reader reads on (spec/permissions.md §1.2: its departures and
 // the rotations they force are ordinary).
 #[test]
 fn removing_the_public_rotates_it_out() {
@@ -77,7 +77,7 @@ fn removing_the_public_rotates_it_out() {
     assert!(reads_key(&mut lp, 1, g, "private"), "the remaining reader reads on");
 }
 
-// The writer's check (spec/permissions.md §2): the public is granted at most read, never
+// The writer's check (spec/permissions.md §2.5): the public is granted at most read, never
 // may-grant; a grant at sync stands (its sync secret boxed open, nothing to read).
 #[test]
 fn the_public_is_granted_at_most_read_without_may_grant() {

@@ -511,12 +511,12 @@ fn rules() -> Vec<Scenario> {
     ]
 }
 
-/// One hand-picked scenario per rule of `until` and may-grant (spec/permissions.md §2).
+/// One hand-picked scenario per rule of `until` and may-grant (spec/permissions.md §2.2).
 fn grants() -> Vec<Scenario> {
     use Step::*;
     let tick = Advance { who: None, ms: 1000 };
     vec![
-        // spec/permissions.md §2, spec/validity.md §2: a grant counts as removed from `until` on
+        // spec/permissions.md §2.2, spec/validity.md §2: a grant counts as removed from `until` on
         Scenario {
             name: "until passes: the grant ends",
             spec: "spec/permissions.md §2, spec/validity.md §2",
@@ -524,7 +524,7 @@ fn grants() -> Vec<Scenario> {
             steps: vec![Grant { by: 0, t: 0, holder: 1, role: Role::Write, until: Some(2500), may_grant: false, flow: false }, tick.clone(), Write { by: 1, t: 0, op: 0, k: 0, v: 1 }, tick.clone(), tick.clone(), Write { by: 1, t: 0, op: 0, k: 0, v: 2 }],
             orders: None,
         },
-        // spec/permissions.md §2: a may-grant grant adds a grant up to its signer's role (beyond
+        // spec/permissions.md §2.3: a may-grant grant adds a grant up to its signer's role (beyond
         // it: `may_grants()`)
         Scenario {
             name: "may-grant grant",
@@ -536,7 +536,7 @@ fn grants() -> Vec<Scenario> {
     ]
 }
 
-/// May-grant grants the granter's path does not cover (spec/permissions.md §2, spec/validity.md §1): bare grant
+/// May-grant grants the granter's path does not cover (spec/permissions.md §2.3, spec/validity.md §1): bare grant
 /// writes, which the writer's checks refuse, except where the granter did not know yet. In each,
 /// 0 removed 2 and gave 1 a grant with the may-grant flag first.
 fn may_grants() -> Vec<Scenario> {
@@ -596,7 +596,7 @@ fn may_grants() -> Vec<Scenario> {
             steps: then(start(Role::Write), vec![Hostile { by: 1, t: 0, holder: 2, role: Some(Role::Write), may_grant: false }, Sync { from: 1, to: 0 }, tick.clone(), Lower { by: 0, t: 0, holder: 1, at: 9, to_read: false }]),
             orders: None,
         },
-        // spec/permissions.md §2: a grant past its signer's may-grant gets no exemption for its `secrets.0`
+        // spec/permissions.md §2.3: a grant past its signer's may-grant gets no exemption for its `secrets.0`
         Scenario {
             name: "may-grant grant through the flow after the flag went",
             spec: "spec/permissions.md §2, spec/validity.md §1, §2",

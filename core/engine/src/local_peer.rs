@@ -795,7 +795,7 @@ impl LocalPeer {
     }
 
     /// Peer `j` is told of each grant another peer holds to its node thing or account on a thing
-    /// its node closure does not hold, as a grantee is handed a locator (spec/permissions.md §2:
+    /// its node closure does not hold, as a grantee is handed a locator (spec/permissions.md §2.5:
     /// core tells no grantee; the harness stands in for the telling): it follows the granter's
     /// locator of the thing and refers to it by a weak from its node root, holding its stub until
     /// it holds the thing (a strong). Whether it wrote.
@@ -947,7 +947,7 @@ impl LocalPeer {
     #[allow(clippy::panic)] // test harness: a grant that fails fails the test
     pub fn grant_through(&mut self, i: usize, t: osis_base::Tid, holder: osis_base::Tid, grant: &osis_schema::core_types::Grant) -> crate::flows::Done {
         let Some(p) = self.peers.get_mut(i) else { panic!("no peer {i}") };
-        // only an actor is granted a role (spec/permissions.md §2): made one here where this
+        // only an actor is granted a role (spec/permissions.md §2.5): made one here where this
         // peer may (a node thing is one already)
         if holder != osis_base::Tid::PUBLIC {
             let _ = p.engine.set_actor(&holder, true);

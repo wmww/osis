@@ -36,7 +36,7 @@ pub enum Error {
     /// Minting a thing). Local.
     NotHeld(Tid),
     /// A role commit would leave this thing, which has a standing admin, with none, and does not
-    /// carry the adminless mark (spec/permissions.md §1, The last admin). Local.
+    /// carry the adminless mark (spec/permissions.md §1.6 The last admin). Local.
     LeavesNoAdmin(Tid),
     /// A grant, or a thing's minting as mint admin, names a thing that is no actor here
     /// (spec/crypto.md §3 Actors: only an actor holds a role). Local.

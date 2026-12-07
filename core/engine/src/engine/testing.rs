@@ -271,7 +271,7 @@ impl Engine {
         self.core.keep_bodies = on;
     }
 
-    /// Whether this node answers removals with addenda (spec/validity.md §2): off for an
+    /// Whether this node answers removals with addenda (spec/validity.md §2.4 Writing addenda): off for an
     /// oracle checking that reads are a function of the received commits alone (a witness's
     /// addendum depends on what it had received when the removal came).
     #[doc(hidden)]

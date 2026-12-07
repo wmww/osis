@@ -4,13 +4,13 @@
 ## Principle
 Role-class data is held data like any other: perm reads `roles.0` as grant writes from the held set, epochs are established only from held valid role commits, and everything the node owes because of roles (addenda, finalizes, rotations, re-seals) is derived from what it holds, never queued by arrival. Every encrypting path runs the rotation cascade first, so nothing is encrypted to a holder the timeline has removed.
 
-## Grant writes from `roles.0` (spec/permissions.md §2)
+## Grant writes from `roles.0` (spec/permissions.md §2.1)
 - An entry a delta creates sets the grant it reads; a reset of a known entry dot removes it; a delta writing inside an entry it did not create is bad input (refused by the writer too).
 - A reset whose creation is not held names no holder: the commit stays in `unresolved`, derived again when keys arrive and once after an open has read every commit.
 - A grant writes a new entry beside the reset of the holder's current one, never into a held entry: nested field writes compose two changes wrongly (a raise losing an `until`).
 - Perm consumes these as abstract grant-write records, persisted per commit in `node/perm` (notes/engine-store.md).
 
-## Addenda (spec/validity.md §2; notes/addenda.md)
+## Addenda (spec/validity.md §2.3 Addenda; notes/addenda.md)
 - Written state-based and unasked at each durable transaction's end (`flows/addenda.rs`, at R's own node too). Nothing vouches for a role write (notes/removal.md).
 - A removal R's judgement is a gathering (whether R applies, its candidates) and a decide (this node's roles, its own addenda, the node closure, whether it may write). The decide is a `memo::Effects` per removal (`Core::addenda_owed`), so it is followed by construction: entering the closure, a later grant of write, an own addendum ceasing to count, keys arriving each decide again with no trigger kept. This node's role per thing is read through a `Cutoff` row (`Core::own_roles`), so a role change leaving it as it was decides nothing; rows go with the last removal still reading them.
 - The gathering is no `Effects` value (perm stamps per thing, not per grant and point): it is due again only when R's status in the walk moves, the walk's change report names a grant R writes (its history at or before R's `ts`, or a new delta stated through it in R's window), or a candidate leaves the held set. So a removed party's backdated content judges nothing.

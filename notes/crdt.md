@@ -88,7 +88,7 @@ All convergent.
 - Un-merge restores what the invalid author's writes superseded only from retained bodies; a node that dropped them under a cover that fell reads them absent until a peer re-supplies the body.
 - Undo of a reset re-adds content with fresh dots, so a later undo of an original element does not cancel its restored copy. Bag undo re-adds contributions without a reset; other encodings' reset undo is a `replace` and wipes concurrent newer writes inside the value.
 - Undo chains on one position: a register undo writes back the value before the undone commit while the position reads what the undone write wrote, whoever wrote it. So undo steps back through repeated edits, with no judgment of which commits are in effect; a later edit to an equal value by anyone is overwritten.
-- Differing copies of one write (forged; snapshots vouch, spec/validity.md §2) join by the copy order of spec/crdt.md §4.1: the attacker picks the outcome and every holder agrees, which is all a writer gets by writing a new value anyway; the original's body stays held, so removing the forger gives it back.
+- Differing copies of one write (forged; snapshots vouch, spec/validity.md §2.6) join by the copy order of spec/crdt.md §4.1: the attacker picks the outcome and every holder agrees, which is all a writer gets by writing a new value anyway; the original's body stays held, so removing the forger gives it back.
 
 ## Rejected
 - A wall-clock staleness horizon for tombstones: nodes separated longer diverge or lose edits; any independent reset-style compaction has the same problem.

@@ -1,5 +1,5 @@
 //! Reads (notes/api.md Reads): aspect values from local state, the synthetic aspect `aspects.0`
-//! (spec/data-model.md §9), `roles.0` as the role timeline's roster (spec/permissions.md §2) and
+//! (spec/data-model.md §9), `roles.0` as the role timeline's roster (spec/permissions.md §1.1) and
 //! roles.
 
 use super::{Core, Engine};
@@ -200,7 +200,7 @@ impl Engine {
         self.read(|tx| has_content_in(tx, &tid))
     }
 
-    /// The role timeline's roster of `thing` (spec/permissions.md §2).
+    /// The role timeline's roster of `thing` (spec/permissions.md §1.1).
     pub fn roster(&self, thing: &Tid) -> BTreeMap<Tid, Grant> {
         if !self.core.exists(thing) {
             return BTreeMap::new();

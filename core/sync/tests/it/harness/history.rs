@@ -56,7 +56,7 @@ impl Gives {
 }
 
 /// Who a grant names: node j's account, thing k (thing k's readers hold the role through it),
-/// or the public (spec/permissions.md §1: every party reads by it, at most read).
+/// or the public (spec/permissions.md §1.2: every party reads by it, at most read).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Holder {
     Node(usize),
@@ -1563,7 +1563,7 @@ pub fn history(seed: u64, n: usize, accounts: usize, len: usize, faults: bool) -
                     } else {
                         Holder::Node(others[pick(others.len())])
                     };
-                    // the public at most read (spec/permissions.md §2)
+                    // the public at most read (spec/permissions.md §2.5)
                     let g = if h == Holder::Public { g.min(Gives::Reads) } else { g };
                     things[k].granted = true;
                     things[k].given.insert(h, g);

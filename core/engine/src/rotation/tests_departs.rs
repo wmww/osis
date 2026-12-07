@@ -4,7 +4,7 @@
 //! spec/permissions.md §3) holds the current epochs' secrets and may put history entries there,
 //! backdate commits (it was a writer then) and rotate; none of it may cover its own departure,
 //! or no node rotates and it keeps reading new content. Also which write takes a departed holder
-//! down (spec/crypto.md §4, Covers) and the self-removal reading (spec/permissions.md §2).
+//! down (spec/crypto.md §4, Covers) and the self-removal reading (spec/permissions.md §2.3).
 
 #![allow(clippy::unwrap_used)]
 use super::tests::{grant, sealable_actor, newest_read, send_skipping, synced};
@@ -287,7 +287,7 @@ fn dropped_lowering_takes_nothing() {
     }
 }
 
-// spec/permissions.md §2 (self-removal: authority through the holder does not count),
+// spec/permissions.md §2.3 (self-removal: authority through the holder does not count),
 // spec/crypto.md §4 (covers: a rotation commit counts while its author holds the role): holder M
 // holds admin on A; P1, M's mint admin, holds admin on A only through M. P1 lowers M to write in a
 // commit carrying a frontier and a rotation of admin and read (boxing M). It applies as a self-removal; P1 made the new admin secret and holds only
@@ -329,7 +329,7 @@ fn holder_lowered_by_its_own_admin() {
     assert!(!made.contains(&now), "mint admin's admin epoch {now:?} is one P1 made");
 }
 
-// spec/permissions.md §2 (self-removal: authority through the holder does not count): holder M
+// spec/permissions.md §2.3 (self-removal: authority through the holder does not count): holder M
 // holds admin on A; P1, M's mint admin, has admin on A only through M. Its removal of M (no frontier,
 // no rotation) is a self-removal at every node: it applies. Likewise node N of account U removing
 // U's admin grant on A (U's only path to A); N has admin on U and no other authority on A.

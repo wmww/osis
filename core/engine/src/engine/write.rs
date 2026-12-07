@@ -64,7 +64,7 @@ pub struct Mutation {
     /// Map entries to reset whatever their liveness here (spec/crdt.md §5.6): an explicit removal
     /// of a grant already removed (role flows).
     pub(crate) dead_resets: BTreeMap<(Tid, Ak), Vec<(osis_crdt::Dot, Value)>>,
-    /// Map keys holding no entry to reset anyway (spec/permissions.md §2: a removal of a mint
+    /// Map keys holding no entry to reset anyway (spec/permissions.md §2.1: a removal of a mint
     /// admin's record grant, stored nowhere): each gets an entry of the delta's own, at a fresh
     /// counter, holding nothing but the reset, so the removal names its key and its creation is
     /// the delta itself.
@@ -243,7 +243,7 @@ impl Mutation {
     }
 }
 
-/// The role a write of `ak` needs (spec/permissions.md §1, §3, spec/validity.md §2): admin for grants,
+/// The role a write of `ak` needs (spec/permissions.md §1.1, §3, spec/validity.md §2): admin for grants,
 /// `actor.0` and admin-only (`^`) aspects; write for rotations
 /// (`secrets.0`, `keys.0`) and other content.
 pub(crate) fn required_role(ak: &str) -> Role {
@@ -254,7 +254,7 @@ pub(crate) fn required_role(ak: &str) -> Role {
     }
 }
 
-/// The role a compaction snapshot of `ak` needs (spec/validity.md §2): the strictest any
+/// The role a compaction snapshot of `ak` needs (spec/validity.md §2.6): the strictest any
 /// write it carries could need, so admin for `keys.0` and `secrets.0` (admin keysets,
 /// admin boxes and tombstones), else the aspect's role.
 pub(crate) fn snapshot_role(ak: &str) -> Role {
@@ -276,7 +276,7 @@ pub(crate) const FIRE_IN_NO_HISTORY: &str = "a fire is history: the thing's sett
 pub(crate) type Records<'a> = &'a dyn Fn(&Tid) -> Option<&'a CreationRecord>;
 
 /// The role `node` has on `tid` at `ts`: a thing not yet held (`records`) has its record grant
-/// alone, so a node's role on it is its role on its mint admin (spec/permissions.md §1).
+/// alone, so a node's role on it is its role on its mint admin (spec/permissions.md §1.3 Mint admin).
 pub(crate) fn role_with(core: &Core, node: Tid, records: Records<'_>, tid: &Tid, ts: Ts) -> Option<Role> {
     match record_chain(*tid, |t| records(t).map(CreationRecord::record_link)).next() {
         Some(ChainStep::Up { admin, .. }) if admin == node => Some(Role::Admin),
@@ -479,7 +479,7 @@ pub(crate) fn stated_paths(core: &Core, plan: &CommitPlan, writes: &[AspectWrite
 }
 
 /// How a role commit's grant writes on a thing reach it where that is not by the signer's role
-/// there (spec/permissions.md §2), read off what they write.
+/// there (spec/permissions.md §2.3), read off what they write.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RoleWay {
     /// An may-grant grant of this role (the signer holds no admin on the thing and the commit puts a
@@ -683,7 +683,7 @@ pub(crate) fn check_acts(core: &Core, node: Tid, records: Records<'_>, acts_for:
     if node == *acts_for || role_with(core, node, records, acts_for, ts) >= Some(Role::Write) { Ok(()) } else { Err(Error::Permission { tid: *acts_for, needs: Role::Write }) }
 }
 
-/// A thing is minted only with an actor (or a key) as mint admin (spec/permissions.md §1): the
+/// A thing is minted only with an actor (or a key) as mint admin (spec/permissions.md §1.3 Mint admin): the
 /// writer's check, `NotActor` naming any other.
 pub(crate) fn check_mint_admin(core: &Core, rec: &CreationRecord) -> Result<()> {
     match rec.mint_admin() {

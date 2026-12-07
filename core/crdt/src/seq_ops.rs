@@ -375,7 +375,7 @@ pub(crate) fn overlay(acc: Seq, d: Seq, w: &Writer) -> Seq {
 /// before the undone commit)`.
 pub(crate) type NestedUndo<'a> = dyn FnMut(&mut Writer, &Fragment, Option<&Fragment>, Option<&Fragment>) -> Result<Option<Fragment>, Error> + 'a;
 
-/// Undo of a sequence delta (§4.6, §5.7 Undo) against the current state `cur` and the state
+/// Undo of a sequence delta (spec/history.md §14 Undo) against the current state `cur` and the state
 /// `before` the undone commit; `u` tells elements the undone commit created.
 pub(crate) fn undo<V: View>(w: &mut Writer, undone: &Seq, cur: Option<&Seq>, before: Option<&Seq>, u: &Undone, view: &V, nested: &mut NestedUndo) -> Result<Option<Seq>, Error> {
     let made = |d: &Dot| u.made(d);

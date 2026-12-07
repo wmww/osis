@@ -46,7 +46,7 @@ impl World {
             _ => None,
         }
     }
-    /// Minted with a key: its record holds the key (spec/permissions.md §1).
+    /// Minted with a key: its record holds the key (spec/permissions.md §1.3 Mint admin).
     pub fn minted_with_key(&self, t: ThingId) -> bool {
         self.links.get(&t) == Some(&RecordLink::Key)
     }

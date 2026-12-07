@@ -1,7 +1,7 @@
 //! The role timeline (spec/validity.md §1): the settled walk along stated paths
 //! (`paths::Paths`) over what a node holds, read per holder. The walk answers per grant (its
 //! applied writes, its value before a key); this layer keeps the grant state those histories
-//! end in and answers what is asked across grants: effective roles (spec/permissions.md §1), rosters, standing,
+//! end in and answers what is asked across grants: effective roles (spec/permissions.md §1.7 Effective role), rosters, standing,
 //! the default path, at the end or just before a key.
 //!
 //! The node gives it the held commits as the walk's input (`HeldSet`), naming what moved since
@@ -85,7 +85,7 @@ impl At {
     /// The current state at the end of time: only grants without `until` count.
     pub const END: At = At { point: None, ts: None };
     /// The current state as keys see it (spec/crypto.md §4): every `until` disregarded, a
-    /// removal's retain value (`until` 0, §2) counting as no grant.
+    /// removal's retain value (`until` 0, spec/permissions.md §2.2) counting as no grant.
     pub const KEYS: At = At { point: None, ts: Some(Ts::ZERO) };
 }
 
@@ -193,7 +193,7 @@ impl<S: Store> Timeline<S> {
     pub fn update(&mut self, held: &dyn HeldSet, commits: &BTreeSet<CommitId>, things: &BTreeSet<Tid>) -> Changed {
         let mut out = Changed::default();
         let (mut came, mut went) = (Vec::new(), Vec::new());
-        // each record's `expires`: its thing closes there (§1 Close)
+        // each record's `expires`: its thing closes there (spec/permissions.md §1.5 Close)
         let mut expiries: Vec<(Tid, Option<Time>)> = Vec::new();
         let was: BTreeMap<Tid, bool> = things.iter().map(|t| (*t, self.knows(t))).collect();
         let mut again: BTreeSet<CommitId> = commits.clone();
@@ -502,7 +502,7 @@ impl<S: Store> Timeline<S> {
     }
 
     /// The commit of the grant write in force on (`holder`, `target`): the last applied one, when
-    /// it set a value (spec/permissions.md §2: the next grant write resets the entry it created).
+    /// it set a value (spec/permissions.md §2.1: the next grant write resets the entry it created).
     pub fn in_force(&self, holder: &Holder, target: &Tid) -> Option<CommitId> {
         self.paths.last(holder, target).filter(|(_, a)| a.value.is_some()).map(|(w, _)| w.0)
     }
@@ -514,7 +514,7 @@ impl<S: Store> Timeline<S> {
     }
 
 
-    /// The grant `key` holds on `thing` after every applied write (§1 Key grant): its last applied
+    /// The grant `key` holds on `thing` after every applied write (spec/permissions.md §1.2 Key grant): its last applied
     /// write's value, else the record's key's admin from the start. `until` is not judged here.
     pub fn key_grant(&self, key: &SignKey, thing: &Tid) -> Option<Grant> {
         match self.paths.last(&Holder::Key(*key), thing) {
@@ -582,7 +582,7 @@ impl<S: Store> Timeline<S> {
                 e.set(*h, *t, self.closed_value(h, self.paths.value_before(&Holder::Thing(*h), t, &k), at));
             }
         }
-        // a thing a closing part closes after `k` held its grants there (§1 Close): only one
+        // a thing a closing part closes after `k` held its grants there (spec/permissions.md §1.5 Close): only one
         // stamped at `k`'s ts or later can be
         for (g, ts) in self.paths.closed_from(k.ts) {
             if self.paths.closed_by_part(&g, at) {
@@ -595,7 +595,7 @@ impl<S: Store> Timeline<S> {
         e
     }
 
-    /// Grant value `v` of holder `h` as its close leaves it (§1 Close): none once a closing part
+    /// Grant value `v` of holder `h` as its close leaves it (spec/permissions.md §1.5 Close): none once a closing part
     /// closes it (at the end, or for a part at `at`). A record's `expires` is read where a grant
     /// is judged at a ts (`Records::closing`): the value keeps its own `until`, which the
     /// finalize duty reads.
@@ -630,11 +630,11 @@ impl<S: Store> Timeline<S> {
     /// The roster of `thing` (spec/validity.md §1.6): its grants alive at `at`.
     pub fn roster(&self, thing: &Tid, at: At) -> BTreeMap<Tid, Grant> {
         let grants = self.edges_at(at.point);
-        // a holder past its record's `expires` holds nothing (§1 Close)
+        // a holder past its record's `expires` holds nothing (spec/permissions.md §1.5 Close)
         grants.holders(thing).filter(|(m, e)| self.records.closing(m, e).alive_at(at.ts)).map(|(m, e)| (*m, *e)).collect()
     }
 
-    /// Each holder of `thing` whose current grant does not say retain (§2), with the point of the
+    /// Each holder of `thing` whose current grant does not say retain (spec/permissions.md §2.2), with the point of the
     /// write since which it has held such a grant without a break (`None`: since before every
     /// write: its record grant).
     pub fn standing_since(&self, thing: &Tid) -> BTreeMap<Tid, Option<Point>> {
@@ -735,13 +735,13 @@ impl<S: Store> Timeline<S> {
 
     // ---- roles ----
 
-    /// The highest role at which a path from `node` gives may-grant on `thing` (§2).
+    /// The highest role at which a path from `node` gives may-grant on `thing` (spec/permissions.md §2.3 Path's may-grant).
     pub fn may_grant(&self, node: &Tid, thing: &Tid, at: At) -> Option<Role> {
         let grants = self.edges_at(at.point);
         View::at(&grants, at.ts).may_grant_from(node).get(thing).copied()
     }
 
-    /// Effective role (§1), read backward from `thing`.
+    /// Effective role (spec/permissions.md §1.7), read backward from `thing`.
     pub fn role(&self, node: &Tid, thing: &Tid, at: At) -> Option<Role> {
         self.roles_on(thing, at).get(node).copied()
     }

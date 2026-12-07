@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: perm, engine, spec, tests
 
-Addenda: spec/validity.md §2, notes/addenda.md.
+Addenda: spec/validity.md §2.3 Addenda, notes/addenda.md.
 
 1. **Purge requests**: an addendum should vouch for a purge request as for content (modelled: notes/purge-model.md finding 41, roles-model `Rules::purge_addenda`). To do: drop the spec/history.md §2 sentence, turn `purge_addenda` on in `Rules::fixed`, have the walk and the engine's writing rule take requests, update the tests citing the sentence.
 2. **The remover's leaving out** (notes/write-path.md §1, The list is its writer's): a list naming X's lowering of the remover voids the removal, so the remover leaves out what its removal would not apply with. Not in spec/validity.md §1.7 Frontier. With today's writer rule it changes nothing reachable but one corner: X's writes on a thing reached where X's class does not fall are seeds but not listed, and a remover's authority resting on one would apply R with no list. Build it with a test that reaches it.

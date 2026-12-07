@@ -1,4 +1,4 @@
-//! The writes a body holds by origin dot (spec/validity.md §2): which dots a snapshot
+//! The writes a body holds by origin dot (spec/validity.md §2.6): which dots a snapshot
 //! holds a write under (`CopyIndex`), for stripping what a snapshot gave
 //! (`Fragment::remove_writes`). Copies of one write are never compared: they join by the copy order
 //! (spec/crdt.md §4.1).

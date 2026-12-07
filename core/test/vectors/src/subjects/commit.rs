@@ -170,7 +170,7 @@ pub fn headers() -> VecFile {
     let c = content();
     cases.push(record("minimal content commit", "spec/wire.md §4; spec/commits.md §1", &c));
     cases.push(record("role commit", "spec/wire.md §4; spec/commits.md §2", &role_commit()));
-    cases.push(record("role commit with the adminless mark", "spec/wire.md §4 field 13; spec/permissions.md §2", &adminless_role_commit()));
+    cases.push(record("role commit with the adminless mark", "spec/wire.md §4 field 13; spec/permissions.md §1.6", &adminless_role_commit()));
     cases.push(record("content compaction snapshot", "spec/wire.md §4; spec/commits.md §2, spec/history.md §5", &snapshot()));
     let e = ephemeral(osis_commit::EphClass::Plain);
     cases.push(record("ephemeral commit", "spec/wire.md §4; spec/commits.md §2", &e));
@@ -278,7 +278,7 @@ fn more_accepted() -> Vec<Record> {
     a.purge_by = retention::ROLE_PURGE_BY;
     b.aspects.push(a);
     b.frontier = Some(std::sync::Arc::from([CommitId([0x51; 32]), CommitId([0x52; 32])]));
-    out.push(record("role lowering with a frontier", "spec/wire.md §4; spec/validity.md §1", &built(b)));
+    out.push(record("role lowering with a frontier", "spec/wire.md §4; spec/validity.md §1.7", &built(b)));
     // a linked aspect list (above CHUNK_THRESHOLD)
     let at = ts(1_700_000_007_000);
     let mut b = CommitBuilder::new(Kind::Content, at, SIGNER, osis_commit::Path::through(LISTED), SESSION);

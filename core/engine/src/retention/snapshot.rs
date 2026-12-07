@@ -925,7 +925,7 @@ pub(crate) fn covered_join(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &Ti
     // counted: tests read how many pairs are joined
     let _s = osis_base::costs::span("covered: join");
     let (Some(sai), Some(cai)) = (aspect_index(tx.core, s, tid, ak), aspect_index(tx.core, c, tid, ak)) else { return Ok(None) };
-    // an invalid snapshot gives nothing, so covers nothing (spec/validity.md §2); an expiring
+    // an invalid snapshot gives nothing, so covers nothing (spec/validity.md §2.6); an expiring
     // one only what ends with it (`expiry_covers`)
     if !crate::apply::copies::snapshot_valid(tx.core, s, tid, ak) || !expiry_covers(tx.core, s, c) {
         return Ok(Some(false));
@@ -956,7 +956,7 @@ pub(crate) fn covered_join(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &Ti
         return Ok(Some(false));
     }
     let is_snapshot = m.header.kind.is_compaction();
-    // a valid snapshot body's copies all count (spec/validity.md §2): it must carry them
+    // a valid snapshot body's copies all count (spec/validity.md §2.6): it must carry them
     // all; an invalid one gives nothing, its copies of writes a received valid delta supplies
     // are left out
     let strip = is_snapshot && !crate::apply::copies::snapshot_valid(tx.core, c, tid, ak);
@@ -1428,7 +1428,7 @@ impl Engine {
         if ak.as_str() == "created.0" {
             return Err(Error::Misuse("created.0 is never compacted"));
         }
-        // the judgment reads every addendum delta (spec/validity.md §2)
+        // the judgment reads every addendum delta (spec/validity.md §2.3 Addenda)
         if osis_schema::core_types::is_addenda(ak.as_str()) {
             return Err(Error::Misuse("addenda.0 is never compacted"));
         }

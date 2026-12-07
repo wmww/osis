@@ -97,7 +97,7 @@ fn holds_at(core: &Core, a: &Tid, min: Role) -> bool {
 }
 
 /// The node's role on `a` (spec/sync-set.md §2 Own things): the best its own things (itself, a
-/// held link key) and the public (its grant gives every party its role, spec/permissions.md §1)
+/// held link key) and the public (its grant gives every party its role, spec/permissions.md §1.2)
 /// hold on `a` now by `a`'s grants as the node holds them, by paths with key access, `until`
 /// honoured (`Core::keyed_role_now`), where those grants count (`grants_count`); none where they
 /// do not. A role through the public is one of secrets: no path lists the public, so it lets the
@@ -387,7 +387,7 @@ pub(crate) fn authentic(core: &Core, blob: &osis_commit::CommitBlob, id: &osis_b
         })
 }
 
-/// Whether `author` may grant on `x` now: admin, or a may-grant (spec/permissions.md §2).
+/// Whether `author` may grant on `x` now: admin, or a may-grant (spec/permissions.md §2.3).
 fn may_grant(core: &Core, author: &Tid, x: &Tid) -> bool {
     let at = At::now(now_ts(core));
     core.role_now(author, x) == Some(Role::Admin) || core.timelines().get(x).and_then(|t| t.may_grant(author, x, at)).is_some()
@@ -675,7 +675,7 @@ fn reaching(core: &Core, a: &Tid) -> BTreeSet<Tid> {
 
 /// Whether what this node holds says it lost `a` (spec/permissions.md §3: a node that learns it
 /// lost read access): a grant of it, a held link key, a thing it reads or the public (every
-/// party's, so this node's too: spec/permissions.md §1) ended or lowered on a thing whose roles
+/// party's, so this node's too: spec/permissions.md §1.2) ended or lowered on a thing whose roles
 /// reach `a` (`reaching`), or reading-only secrets of it outlived their source commit, or
 /// its role commits show it a role on `a` (`role_here`: they show what it may hold).
 fn loss_seen(core: &Core, a: &Tid) -> bool {

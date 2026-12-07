@@ -9,7 +9,7 @@
 //!   rests on (`paths::World::rests`: its key hop, then its path's grants) that is no record hop has
 //!   no held grant write ordered before it that does not itself pend, or while a part of its commit
 //!   removing a holder resets an entry whose creation (`creation`, named by the reset: the entry in
-//!   force in its writer's walk) is not held (spec/permissions.md §2). A pending grant write applies
+//!   force in its writer's walk) is not held (spec/permissions.md §2.1). A pending grant write applies
 //!   nothing.
 //! - **Units and units.** Signers have no unit; every other thing in `sids` has its own, and
 //!   a unit per unit: the thing and the members `Ev::Join`/`Ev::Leave` give it. Which things a
@@ -705,7 +705,7 @@ impl World {
     }
     /// The verdict on each of `ids` at a node judging from `s`.
     /// The walk runs over what does not pend: a pending grant write applies nothing (spec/commits.md
-    /// §4 Unjudgeable; spec/permissions.md §2: a removal waiting for a creation applies none of its
+    /// §4 Unjudgeable; spec/permissions.md §2.1: a removal waiting for a creation applies none of its
     /// commit's grant writes).
     pub fn verdicts(&self, s: &Seen, ids: &Set) -> BTreeMap<Id, Verdict> {
         let mut memo = BTreeMap::new();

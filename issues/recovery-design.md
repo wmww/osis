@@ -26,7 +26,7 @@ What differs between the stories is not in the commits: in mine the other admins
 The window is a picked number (notes/arbitrary-values.md): at 0 the key has full effect at once, so a thief holding a node wins; at infinity no added key ever takes effect, so only keys a thing was minted with count. It protects against a theft after the window, never one inside it, and each node counts its own window, so nodes differ on whether a key has taken effect until all have passed it (a fork like any admin dispute: notes/principles.md, Forks are permanent).
 
 ## To settle with Tess
-- A role can be changed or removed by those whose roles allow it (spec/permissions.md §1: admins are equal and may remove each other). A key no admin can remove fits only where some party (other such keys, a cancel in the window) holds such a role.
+- A role can be changed or removed by those whose roles allow it (spec/permissions.md §1.6 Admins: admins are equal and may remove each other). A key no admin can remove fits only where some party (other such keys, a cancel in the window) holds such a role.
 - Whether a thing minted with a key gives that key the stronger standing from the start (the infinity end), and whether that standing can be given up.
 - What a node that first syncs after the add counts its window from, and whether a node given another's recorded sides takes its receipt times.
 - Who may cancel, and whether a cancel can itself be contested.

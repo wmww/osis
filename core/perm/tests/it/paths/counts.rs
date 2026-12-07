@@ -381,7 +381,7 @@ fn an_appended_delta_is_a_point_query() {
     assert_eq!(per[0], per[1], "{per:?}");
 }
 
-// spec/validity.md §2: a removal cutting n deltas costs its own walk step: nothing per delta
+// spec/validity.md §2.1: a removal cutting n deltas costs its own walk step: nothing per delta
 // it cuts, and `Changed` names one cut on X's grant; each cut delta's query then reads its path and
 // the removal naming it.
 #[test]
@@ -466,7 +466,7 @@ fn addenda_arriving_one_at_a_time_cost_linear_work() {
     assert!(per[1] >= 9 * per[0] && per[1] <= 11 * per[0], "{per:?}");
 }
 
-// spec/validity.md §2: a delta's query reads one cut per hop (the grant's last), however many
+// spec/validity.md §2.1: a delta's query reads one cut per hop (the grant's last), however many
 // cuts its grant holds: X's delta under k removals of X, each followed by a re-grant, reads the same
 // at k = 10 and 100 (valid again by the re-grant).
 #[test]

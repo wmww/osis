@@ -8,7 +8,7 @@ pub use crate::thing_history::{Opt, NEVER};
 use std::collections::BTreeMap;
 
 pub type CommitId = u32;
-/// Things and nodes share one id space (spec/permissions.md §1: a holder is a thing; a
+/// Things and nodes share one id space (spec/permissions.md §1.2: a holder is a thing; a
 /// node signs as its node thing, minted with its key). `NodeId` names a signer, `ThingId` a target.
 pub type NodeId = u32;
 pub type ThingId = u32;
@@ -28,7 +28,7 @@ pub const ROLE_KEEP: u64 = 90 * 24 * HOUR;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Aspect {
     pub name: u32,
-    /// `^`: writes need admin (spec/validity.md §2).
+    /// `^`: writes need admin (spec/validity.md §2.2).
     pub admin_only: bool,
     /// `~`: a signal, no current value (spec/data-model.md §2). Durable here (the model has no
     /// ephemeral data): each write is history from the moment it is written, kept until its
@@ -98,7 +98,7 @@ pub enum Role {
     Admin,
 }
 
-/// One grant write in `roles.0` (spec/permissions.md §2): `role` None is a removal (erase); a
+/// One grant write in `roles.0` (spec/permissions.md §2.2): `role` None is a removal (erase); a
 /// value with `until` 0 is a removal saying retain. `until` is wall ms; `may_grant` is the
 /// may-grant flag (its holder may add holders up to the grant's role).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -294,7 +294,7 @@ pub struct Commit {
     /// Header aspect-list order; one part per aspect, but a role commit has one per grant write.
     pub parts: Vec<Part>,
     pub purge: Vec<PurgeItem>,
-    /// Lowerings only: commit IDs the author had received (spec/validity.md §1).
+    /// Lowerings only: commit IDs the author had received (spec/validity.md §1.7 Frontier).
     pub frontier: Option<Vec<CommitId>>,
     /// `undoes` (spec/history.md §14).
     pub undoes: Option<CommitId>,
@@ -317,7 +317,7 @@ pub struct KeyBox {
 /// A unit, and the key that opens it (one id: a node holding a unit's key can open its entries).
 pub type Unit = u32;
 
-/// A position in the role timeline's order: `(ts, author node, commit ID)` (spec/validity.md §1).
+/// A position in the role timeline's order: `(ts, author node, commit ID)` (spec/validity.md §1.2 Order).
 pub type Key = (u64, NodeId, CommitId);
 
 impl Commit {
@@ -336,7 +336,7 @@ impl Commit {
     }
 }
 
-/// What a creation record puts above its thing (spec/permissions.md §1).
+/// What a creation record puts above its thing (spec/permissions.md §1.3 Mint admin).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum RecordLink {
     /// Minted with a key (a node thing, a link key): the key holds admin on it.
@@ -389,7 +389,7 @@ pub struct Held {
     /// The node itself (for "may drop" judgments that need the right).
     pub me: NodeId,
     /// Creation records the node knows without a held creation: things minted with a key and the raw records
-    /// a dependent's record chain carries (spec/permissions.md §1). A held creation's record is
+    /// a dependent's record chain carries (spec/permissions.md §1.3 Mint admin). A held creation's record is
     /// known too (`model::records`); an input may list it here as well. A record is identity: a
     /// thing exists while a creation of it joins, or, no held commit listing a creation of it,
     /// while its record alone is known.

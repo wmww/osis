@@ -320,7 +320,7 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<O
     // the one path (notes/engine-validity.md, Flips against dropped data): the aspect is rebuilt from what is
     // held now, shredded (every local copy of the body goes,
     // spec/history.md §8). A valid snapshot dropped vouches no more for invalid deltas' writes
-    // it carried (spec/validity.md §2). A destroyed thing's aspects rebuild once, after its last part (`retention::destroy`).
+    // it carried (spec/validity.md §2.6). A destroyed thing's aspects rebuild once, after its last part (`retention::destroy`).
     // An invalid part gave nothing (`apply::rebuilt`): its drop leaves the state as it is
     // unless it uncovered a part.
     if a.ak.signal() {
@@ -344,7 +344,7 @@ fn covers_named(core: &Core, x: &CommitId, tid: &Tid, ak: &Ak) -> Vec<CommitId> 
 
 /// The known commits that covered dropped part `ai` of `c` when it dropped, or covered such a
 /// coverer dropped in turn, and so on (`Dropped::covered_by`), through forgotten coverers
-/// (spec/validity.md §2: one carries as the covers it dropped under do).
+/// (spec/validity.md §2.6: one carries as the covers it dropped under do).
 pub(crate) fn coverers(core: &Core, c: &CommitId, ai: usize) -> Vec<CommitId> {
     let Some(a) = core.ix.commits.get(c).and_then(|m| m.view.aspects.get(ai)) else { return Vec::new() };
     let (tid, ak) = (a.tid, a.ak.clone());
@@ -364,7 +364,7 @@ pub(crate) fn coverers(core: &Core, c: &CommitId, ai: usize) -> Vec<CommitId> {
 
 /// Parts on `(tid, ak)` dropped as covered that no coverer carries any more (no coverer, or
 /// one covering a coverer and so on, is held and valid: each turned invalid, went missing or was
-/// dropped other than as covered, by a purge) are missing again (spec/validity.md §2), or
+/// dropped other than as covered, by a purge) are missing again (spec/validity.md §2.6), or
 /// dropped as invalid where judged so (`reopen_to_fetch`): they give nothing, as at a node that never held them, until the body arrives again (a node still
 /// holding it finds it uncovered and logs it again, spec/sync-judgement.md §2; sync fetches it again). The caller rebuilds the aspect. Whether any part went missing.
 pub(crate) fn uncover(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<bool> {
@@ -2251,7 +2251,7 @@ mod tests {
         assert_eq!(e.core.ix.dated.get(&(c1, t, reg.clone())), None, "its row gone");
     }
 
-    // spec/validity.md §2, spec/history.md §12 Forgetting: a coverer forgotten while a body
+    // spec/validity.md §2.6, spec/history.md §12 Forgetting: a coverer forgotten while a body
     // dropped under it is still known (its entries not deleted yet) leaves that body under the
     // covers it dropped under: a snapshot falling invalid later uncovers nothing a held valid one
     // still carries. Reader R drops W's C under A's S1, S1 under A's S2, forgets S1; W's
@@ -2303,7 +2303,7 @@ mod tests {
         e.check_index();
     }
 
-    // spec/validity.md §2, scale: a body dropped under a snapshot that drops under the next
+    // spec/validity.md §2.6, scale: a body dropped under a snapshot that drops under the next
     // and is forgotten, n times over, is carried by the newest alone: each forget writes one row of
     // kept covers (`retention::handed`: the first S's, then that row spliced past each next),
     // O(1) whatever is dropped under it, and the chain reaches the newest, at n and 10n.
@@ -2345,7 +2345,7 @@ mod tests {
         assert_eq!((work(4), work(40)), (3, 39), "one row written per forget");
     }
 
-    // spec/validity.md §2: a forgotten coverer keeps its covers only while a held part names
+    // spec/validity.md §2.6: a forgotten coverer keeps its covers only while a held part names
     // it, and one no held part names is spliced out of the chain. C drops under S1, D under S2,
     // S1 under S2 and S2 under S3, each forgotten: C names S1 and D names S2, so both keep their
     // covers. D forgotten: S2 goes and S1 names S3, so C is still carried by S3. C forgotten:

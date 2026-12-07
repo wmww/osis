@@ -277,7 +277,7 @@ fn link_keys_held(e: &mut osis_engine::Engine) -> BTreeSet<Tid> {
     e.proving().unwrap().provers.iter().map(|p| p.record.tid()).filter(|t| *t != me).collect()
 }
 
-// spec/permissions.md §2 (`until` 0 for nothing else): a grant, or a lowering to a grant, with
+// spec/permissions.md §2.2 (`until` 0 for nothing else): a grant, or a lowering to a grant, with
 // `until` 0 is refused: it says retain, which only a removal says; nothing is written.
 #[test]
 fn until_zero_is_only_a_removals() {

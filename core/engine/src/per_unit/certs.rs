@@ -671,7 +671,7 @@ mod tests {
     }
 
     // spec/permissions.md §4 (the public key record of a current holder; the mint admin holds by
-    // its record grant while it stands, §1): T, minted with admin A, carries A's keys while A
+    // its record grant while it stands, §1.3 Mint admin): T, minted with admin A, carries A's keys while A
     // holds, by its record grant alone and beside a grant; once peer 1 removes A's record grant,
     // T's certificates carry none of A's keys. Fails with the mint admin's record carried
     // whatever its grant.

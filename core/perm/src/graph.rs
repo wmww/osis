@@ -1,6 +1,6 @@
 //! Authority over one grant state (spec/permissions.md §1, §2, spec/validity.md §1.4): effective role as
 //! the widest path over role edges, may-grant, the path search. Record grants
-//! (spec/permissions.md §1) are virtual: a mint admin's grant on its thing is read from the
+//! (spec/permissions.md §1.3 Mint admin) are virtual: a mint admin's grant on its thing is read from the
 //! creation record (`Records`) unless a grant write set it (`Edges` holds the value written, or
 //! that it was removed), so things nobody shared cost the grant state nothing.
 
@@ -10,7 +10,7 @@ use osis_base::{CreationRecord, Holder, RecordLink, Role, SignKey, Tid, Ts, Time
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// The value of a record grant in force (spec/permissions.md §1): admin, no `until`.
+/// The value of a record grant in force (spec/permissions.md §1.3 Mint admin): admin, no `until`.
 pub const RECORD_GRANT: Grant = Grant { role: Role::Admin, until: None, may_grant: false, retain: false, floor: None };
 
 /// Record links of every thing with a verified `created.0`: each thing's mint admin (or that
@@ -379,7 +379,7 @@ impl<'a> View<'a> {
         }
     }
 
-    /// Effective role of `x` on every thing it reaches (spec/permissions.md §1): the maximum
+    /// Effective role of `x` on every thing it reaches (spec/permissions.md §1.7 Effective role): the maximum
     /// over paths of the minimum role along the path; `x` is admin of itself.
     pub fn roles_from(&self, x: &Tid) -> BTreeMap<Tid, Role> {
         self.roles_walk(x, &BTreeSet::new(), false).0

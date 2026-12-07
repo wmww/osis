@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 /// `holder`'s grant on `thing` by the engine (`None` removes it); refusals are fine.
 fn try_grant(e: &mut Engine, thing: Tid, holder: Tid, role: Option<Role>) {
-    // remove + put (spec/permissions.md §2)
+    // remove + put (spec/permissions.md §2.1)
     let mut m = Mutation::new();
     m.op(thing, &ct::ROLES, PathOp { path: Vec::new(), op: Op::Remove(Value::Weak(holder)) }).unwrap();
     if let Some(r) = role {

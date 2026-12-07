@@ -156,7 +156,7 @@ fn none_body_is_owed_a_cover_at_the_kill_and_drops_covered() {
 }
 
 // spec/history.md §5 (Covered): a snapshot marked as its writer's own cover (spec/validity.md
-// §1) drops a held body only at that writer. A replaced purge-on-replace body it covers stays
+// §1.7 Frontier) drops a held body only at that writer. A replaced purge-on-replace body it covers stays
 // at a reader (no other cover held) and goes at the writer (order seed 148495092593)
 #[test]
 fn own_cover_drops_a_held_body_only_at_its_writer() {

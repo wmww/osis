@@ -781,7 +781,7 @@ fn pass_end_rotations(tx: &mut Tx<'_>, who: Tid, a: Tid, done: &mut Done) -> Res
 }
 
 /// The finalize `who` may write of the grants on `a` past their `until` by this node's clock
-/// (spec/permissions.md §2, `flows::grants::finalizable`), written now: a node with write on `a`
+/// (spec/permissions.md §2.3, `flows::grants::finalizable`), written now: a node with write on `a`
 /// writes it before its next commit encrypting under `a`. It is `a`'s departure for keys, and
 /// carries the rotation where `who` can make it now, else goes alone (the departure uncovered,
 /// so `a`'s roles stay blocked until a rotation covers it). Under `keep`: on `keep.on`, none of
@@ -866,7 +866,7 @@ fn actor_rot(tx: &mut Tx<'_>, t: Tid, rec: Option<osis_base::CreationRecord>, se
             tx.core.epochs(&t).ok_or(Error::Misuse("no secrets held for the thing"))?
         }
     };
-    // a holder whose grant this node may finalize is boxed nothing (spec/permissions.md §2), as
+    // a holder whose grant this node may finalize is boxed nothing (spec/permissions.md §2.3), as
     // a re-seal boxes it nothing: its departure is due, and the finalize follows
     let ended: Vec<(Tid, Option<Role>)> = ended_holders(tx.core, &who, &t).into_iter().map(|m| (m, None)).collect();
     let holders = recipients(tx, &who, &t, &ended)?;
@@ -942,7 +942,7 @@ fn reseal_scan(tx: &mut Tx<'_>, a: &Tid) -> Result<Vec<(Tid, BTreeSet<Role>)>> {
 
 /// The holders of `a` whose grant `who` may finalize (`flows::grants::finalizable`: past its
 /// `until` by this node's clock): their departure is due here, so no grant or re-seal by `who`
-/// boxes them, whether or not the finalize can be written yet (spec/permissions.md §2).
+/// boxes them, whether or not the finalize can be written yet (spec/permissions.md §2.3).
 fn ended_holders(core: &Core, who: &Tid, a: &Tid) -> BTreeSet<Tid> {
     flows::grants::finalizable(core, who, a).into_iter().map(|x| x.0).collect()
 }

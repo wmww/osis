@@ -55,7 +55,7 @@ fn a_key_granted_on_a_thing_signs_as_it() {
     assert_eq!(m.keys().cloned().collect::<Vec<_>>(), vec![k.to_value()]);
 }
 
-// spec/permissions.md §2.4 Key grants, spec/validity.md §1: removing a key's grant is the ordinary lowering, its
+// spec/permissions.md §2.4 Key grants, spec/validity.md §1.7 Frontier: removing a key's grant is the ordinary lowering, its
 // frontier naming what its writer received; a commit the key signed as T that the removal did not
 // list falls, one it listed stands
 #[test]
@@ -115,7 +115,7 @@ fn only_an_admin_grants_a_key() {
     assert!(matches!(e, Err(osis_engine::Error::Misuse(_))), "{e:?}");
 }
 
-// spec/wire.md §4 field 1, spec/permissions.md §1: the key a part's role is judged by is the key
+// spec/wire.md §4 field 1, spec/permissions.md §1.2: the key a part's role is judged by is the key
 // its signature verified with. A copy of a key-signed commit naming another key granted on T (one
 // holding admin there) carries a signature that key never made: refused whole
 #[test]

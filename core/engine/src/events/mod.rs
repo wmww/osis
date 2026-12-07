@@ -130,7 +130,7 @@ pub enum DiagnosticKind {
     /// (spec/data-model.md §6; `tids`: the thing).
     Unreadable,
     /// This node could not make a write it makes on its own (its answer to a removal,
-    /// spec/validity.md §2; a purge-on-replace cover, spec/history.md
+    /// spec/validity.md §2.4 Writing addenda; a purge-on-replace cover, spec/history.md
     /// §5; a compaction snapshot, spec/sync-compaction.md §1): nothing of the attempt was kept; an
     /// answer stays due, tried again with the next transaction, a cover or compaction snapshot
     /// with the next change to its aspect (`commit`: the removal or rotation answered, `tids`: the

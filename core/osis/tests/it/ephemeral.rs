@@ -121,7 +121,7 @@ fn restart_forgets_ephemeral() {
 }
 
 // notes/ephemeral.md Roles: a node with no write on a thing can neither mint one with it as admin
-// nor write ephemeral data on it; a new thing's role is its mint admin's. spec/permissions.md §1
+// nor write ephemeral data on it; a new thing's role is its mint admin's. spec/permissions.md §1.3 Mint admin
 #[test]
 fn rights_through_mint_admin() {
     let (a, _c) = setup(3);

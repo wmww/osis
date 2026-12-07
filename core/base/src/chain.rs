@@ -1,4 +1,4 @@
-//! The record-chain walk (spec/permissions.md §1): every walk up creation records goes through
+//! The record-chain walk (spec/permissions.md §1.3 Mint admin): every walk up creation records goes through
 //! `record_chain`, so the chain's stop rules live in one place. The chain goes up mint-admin links
 //! with no length bound; it says nothing about authority, which is the role timeline's (a record
 //! grant may be removed).

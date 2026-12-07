@@ -165,7 +165,7 @@ impl Engine {
     }
 
     /// Whether the public reads `t` by its own grant there, as held here (spec/permissions.md
-    /// §1, `Core::public_reads`).
+    /// §1.2, `Core::public_reads`).
     pub fn public_reads(&self, t: &Tid) -> bool {
         self.core.public_reads(t)
     }
@@ -254,7 +254,7 @@ impl Engine {
 
     /// Finalizes a link (spec/links.md §4 Finalized): a sharer node's plain removal of L from K,
     /// an explicit lowering with the sharer's frontier, after `until` passed, after a single-use
-    /// redemption (L's grant already gone: its entry is reset again, spec/permissions.md §2), or
+    /// redemption (L's grant already gone: its entry is reset again, spec/permissions.md §2.1), or
     /// to end the link. K rotates before its next encryption (L's departure). The link ends
     /// with it, and so does its seed (`let_seeds_go`).
     pub fn finalize_link(&mut self, k: &Tid, l: &Tid) -> Result<Done> {

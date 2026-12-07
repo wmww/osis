@@ -188,7 +188,7 @@ pub(crate) enum Step {
     GrantFlow { by: usize, t: usize, holder: usize, role: Role },
     /// `by` removes `holder`'s grant (a peer, or 3: G) on `t`, or lowers it to write, through
     /// `Engine::lower`: a mint admin's record grant included (a removal of no entry,
-    /// spec/permissions.md §2).
+    /// spec/permissions.md §2.1).
     RemoveFlow { by: usize, t: usize, holder: usize, lower: bool },
 }
 
@@ -447,7 +447,7 @@ fn aim(st: &Step, lp: &mut LocalPeer, things: &[Tid], ids: &[Tid], own: &[Vec<Co
             let holds = |lp: &LocalPeer, b: usize, x: &Tid| write(lp, b, x) && holding[b].contains(&(*x, aspect_of(op)));
             pick(lp, by, t, &holds).map(|(by, t)| Compact { by, t, op })
         }
-        // only an actor is a mint admin (spec/permissions.md §1)
+        // only an actor is a mint admin (spec/permissions.md §1.3 Mint admin)
         New { by, admin, write: w } => pick(lp, by, admin, &|lp, b, x| write(lp, b, x) && lp.peers[b].engine.is_actor(x)).map(|(by, admin)| New { by, admin, write: w }),
         Nested { by, other, t, k, text, compact, also } => pick(lp, by, t, &|lp, b, x| write(lp, b, x) && write(lp, other, x)).filter(|x| x.0 != other).map(|(by, t)| Nested { by, other, t, k, text, compact, also }),
         NestedItem { by, other, t, k, compact, also } => pick(lp, by, t, &|lp, b, x| write(lp, b, x) && write(lp, other, x)).filter(|x| x.0 != other).map(|(by, t)| NestedItem { by, other, t, k, compact, also }),
@@ -543,7 +543,7 @@ fn write_op(m: &mut Mutation, e: &mut osis_engine::Engine, t: Tid, op: u8, k: u8
     }
 }
 
-/// `holder`'s grant on `t` as remove + put (`None`: removed), spec/permissions.md §2.
+/// `holder`'s grant on `t` as remove + put (`None`: removed), spec/permissions.md §2.1.
 fn grant_write(by: &osis_engine::Engine, t: Tid, holder: Tid, e: Option<osis_schema::core_types::Grant>) -> Mutation {
     let mut m = Mutation::new();
     m.op(t, &osis_schema::core_types::ROLES, PathOp { path: vec![], op: Op::Remove(Value::Weak(holder)) }).unwrap();
@@ -551,7 +551,7 @@ fn grant_write(by: &osis_engine::Engine, t: Tid, holder: Tid, e: Option<osis_sch
         m.op(t, &osis_schema::core_types::ROLES, PathOp { path: vec![PathSeg::Key(Value::Weak(holder))], op: Op::Set(e.to_value()) }).unwrap();
     }
     // an explicit removal, or a write that audits, carries a frontier: an empty one unless the
-    // caller sets its own (with none a removal is a finalize, spec/permissions.md §2, spec/validity.md §1)
+    // caller sets its own (with none a removal is a finalize, spec/permissions.md §2.3, spec/validity.md §1)
     if by.needs_frontier(&t, &holder, e.as_ref()) {
         m.frontier(osis_perm::Frontier::default());
     }
@@ -875,7 +875,7 @@ pub(crate) fn play(seed: u64, steps: &[Step]) -> Played {
 }
 
 /// A drawn history: `play`, the three peers answering removals with addenda when `addenda`
-/// (spec/validity.md §2): the fresh nodes judging them still write none.
+/// (spec/validity.md §2.4 Writing addenda): the fresh nodes judging them still write none.
 pub(crate) fn play_with(seed: u64, steps: &[Step], addenda: bool) -> Played {
     play_in(seed, steps, addenda, false)
 }
@@ -2022,8 +2022,8 @@ fn reopens_alike(played: &Played, order: &[usize], o: &Oracle) -> Result<(), Str
     node_checks(&mut p, played, o)
 }
 
-/// A node holding what peers keep once covered bodies go (spec/validity.md §1: a frontier
-/// lists commit IDs; §2: a valid snapshot vouches for what it carries): every role commit and
+/// A node holding what peers keep once covered bodies go (spec/validity.md §1.7 Frontier: a frontier
+/// lists commit IDs; §2.6: a valid snapshot vouches for what it carries): every role commit and
 /// snapshot whole, each other commit without the parts a held snapshot covers at the node keeping
 /// every body, on the walk's side of each dispute as every node checked (none of it when that leaves
 /// no part), as made. `node_checks` it against `o`, the
@@ -3887,7 +3887,7 @@ fn held_set_decides_exhaustive() {
     held_set_decides_at(exhaustive());
 }
 
-// spec/validity.md §2, spec/crdt.md §4.6: 2's snapshot, invalid once 0 lowers 2 to read,
+// spec/validity.md §2.6, spec/crdt.md §4.6: 2's snapshot, invalid once 0 lowers 2 to read,
 // gave 1's text creations (1's put not held); stripping them leaves no record of them, as at a
 // node that never joined the snapshot.
 #[test]
@@ -4342,7 +4342,7 @@ fn purged_covered_write_reads_alike_through_unmerge() {
     assert_eq!(got, vec![Some(s("old")), Some(s("old"))]);
 }
 
-// spec/crdt.md §4.7 (gone writes), spec/validity.md §2: a purged delta whose body was dropped
+// spec/crdt.md §4.7 (gone writes), spec/validity.md §2.6: a purged delta whose body was dropped
 // as covered is gone from the coverer's copies; when the coverer turns invalid nothing of it comes
 // back: "old", which it replaced, reads alike at once, after a rebuild and after a restart.
 #[test]

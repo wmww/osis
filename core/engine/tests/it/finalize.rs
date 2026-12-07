@@ -65,7 +65,7 @@ fn reseal(lp: &mut LocalPeer, t: Tid) {
     }
 }
 
-// spec/permissions.md §2 (finalize), §3; spec/crypto.md §4: a writer about to write after a
+// spec/permissions.md §2.3 (finalize), §3; spec/crypto.md §4: a writer about to write after a
 // reader's `until` finalizes the grant: its removal, with no frontier, rotates, so the guest
 // reads nothing written after it, even holding its old secrets and a clock before `until`. Every
 // node applies the finalize from its stamp and held writes alone (the guest's own clock lags), and
@@ -109,7 +109,7 @@ fn a_finalize_of_an_unended_grant_does_nothing() {
     assert!(sealed_write(&mut lp, 0, t, "later").contains(&2));
 }
 
-// spec/permissions.md §2: a void finalize resets the guest's entry in the state while its grant
+// spec/permissions.md §2.3: a void finalize resets the guest's entry in the state while its grant
 // stands on the timeline; an explicit removal after it still removes the grant.
 #[test]
 fn an_explicit_removal_after_a_void_finalize_removes() {

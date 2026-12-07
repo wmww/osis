@@ -1,4 +1,4 @@
-//! Ops, diff, net effect and undo (spec/crdt.md §2.3, §4.5, §4.6, §5, §9).
+//! Ops, diff, net effect and undo (spec/crdt.md §2.3, §4.5, §5, §9, spec/history.md §14).
 
 use crate::delta::DeltaBuilder;
 use crate::fragment::Fragment;
@@ -84,7 +84,7 @@ proptest! {
         prop_assert_eq!(batch_state.read(), seq_state.read());
     }
 
-    /// §4.6: undoing a single writer's last commit restores the previous read.
+    /// spec/history.md §14 Undo: undoing a single writer's last commit restores the previous read.
     #[test]
     fn undo_restores(seed in any::<u64>()) {
         let ty = sink_no_seq();
@@ -100,7 +100,7 @@ proptest! {
         let Some(md) = random_op(&mut r, &mut mw, &ty, Some(&ms)) else { return Ok(()) };
         let s0 = frag(&ms);
         let d = frag(&md);
-        // restores the prior read, a spot absent before absent again (§4.6)
+        // restores the prior read, a spot absent before absent again (spec/history.md §14 Undo)
         let cmp = |s: &Fragment| s.read();
         let s1 = joined(&s0, &d);
         let src = source(&mw.source);
@@ -549,7 +549,7 @@ fn commit_and_undo(view: &TyView, s: &Fragment, op: PathOp) -> (Fragment, Fragme
     (s1, ud, s2)
 }
 
-/// §4.6: removing a key two writers put concurrently and undoing it re-adds the key as one
+/// spec/history.md §14 Undo: removing a key two writers put concurrently and undoing it re-adds the key as one
 /// entry holding the joined value, in either join order.
 #[test]
 fn undo_remove_of_concurrent_key() {

@@ -1,4 +1,4 @@
-//! Stated paths (spec/wire.md §4 `Path`, `Paths`, `Split`; spec/permissions.md §1): what a commit
+//! Stated paths (spec/wire.md §4 `Path`, `Paths`, `Split`; spec/permissions.md §1.4 Paths): what a commit
 //! is judged along on each thing it writes: one path in the clear where every thing's own path is
 //! read off it, else the split form, one purge author in the clear and each thing's path sealed
 //! under that thing's path key (spec/crypto.md §5 Path entry).

@@ -13,7 +13,7 @@ use std::fmt;
 pub struct Tid([u8; TID_LEN]);
 
 impl Tid {
-    /// The zero tid: the public (spec/permissions.md §1), a holder that is no thing, standing for
+    /// The zero tid: the public (spec/permissions.md §1.2), a holder that is no thing, standing for
     /// every party. No creation record hashes to it, so nothing signs as it, holds a role on it or
     /// lists it on a path.
     pub const PUBLIC: Tid = Tid([0; TID_LEN]);
@@ -93,7 +93,7 @@ impl fmt::Debug for SignKey {
     }
 }
 
-/// The holder of a grant (spec/permissions.md §1): a thing (`roles.0`), or a signing key
+/// The holder of a grant (spec/permissions.md §1.1): a thing (`roles.0`), or a signing key
 /// (`signers.0`, a key grant). Keys order after things.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Holder {
@@ -128,7 +128,7 @@ impl crate::Classified for TidParseError {
 }
 
 /// A thing's creation record (spec/wire.md §3): the `creation` struct of the core schema. How
-/// the thing came to exist is the one fact fixed in it (spec/permissions.md §1): minted with a
+/// the thing came to exist is the one fact fixed in it (spec/permissions.md §1.3 Mint admin): minted with a
 /// mint admin, or with a key.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CreationRecord {
@@ -144,7 +144,7 @@ pub struct CreationRecord {
     pub expires: Option<u64>,
 }
 
-/// What a thing was minted with (spec/permissions.md §1): its mint admin, holding its record
+/// What a thing was minted with (spec/permissions.md §1.3 Mint admin): its mint admin, holding its record
 /// grant (admin) from the start, or a key, the record's key, holding admin from the start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MintedWith {
@@ -242,7 +242,7 @@ impl CreationRecord {
     pub fn link_key_of(&self) -> Option<Tid> {
         self.key().and(self.link)
     }
-    /// The mint admin (spec/permissions.md §1): the next thing up the record chain, from whose
+    /// The mint admin (spec/permissions.md §1.3 Mint admin): the next thing up the record chain, from whose
     /// epochs the thing's derived epochs derive (none for a thing minted with a key).
     pub fn mint_admin(&self) -> Option<Tid> {
         match self.minted_with {
@@ -572,7 +572,7 @@ impl PurgeBy {
 }
 
 /// A role, ordered sync < read < write < admin. `Sync` holds and serves a thing's units and
-/// reads nothing of it (spec/permissions.md §1).
+/// reads nothing of it (spec/permissions.md §1.1).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Role {
     Sync,

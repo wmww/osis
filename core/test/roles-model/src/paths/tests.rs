@@ -1721,7 +1721,7 @@ fn a_commits_parts_on_two_things_are_judged_each_on_its_own() {
     }
 }
 
-// ---- May-grant and finalizes (spec/permissions.md §2 along one path; notes/write-path.md §1 G1 to G5, Grant writes) ----
+// ---- May-grant and finalizes (spec/permissions.md §2.3 along one path; notes/write-path.md §1 G1 to G5, Grant writes) ----
 
 /// A with H; A2 (K's) shares T1 at write, and GU (A2's guests, minted with A2) holds read with the
 /// may-grant flag on T1 (by H, through A): the arrangement letting a writer of A2 add readers of T1
@@ -1972,7 +1972,7 @@ fn a_purge_by_author_takes_exactly_that_authors_deltas() {
     assert!(fixed_but(&w, &[], |r| r.purge_exact = false).purged.contains(&b_as_b));
 }
 
-/// A grant write whose holder is its target is not applied (spec/permissions.md §1), whoever
+/// A grant write whose holder is its target is not applied (spec/permissions.md §1.1), whoever
 /// writes it: A's admin H granting A admin on A, and A acting as itself on its own grant, set
 /// nothing; H's grant to X beside them applies.
 #[test]

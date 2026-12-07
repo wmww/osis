@@ -485,7 +485,7 @@ impl Osis {
     ///
     /// Lowering or removing a role writes at once, keeping what this node has received of the
     /// holder's work and what any other writer had received before the removal (each vouches for
-    /// it in an addendum, spec/validity.md §2). What reached no writer in time (an offline
+    /// it in an addendum, spec/validity.md §2.3 Addenda). What reached no writer in time (an offline
     /// node, a reader or a node keeping it unread alone) is undone until the holder is granted the role again. To
     /// keep more, sync first: `wait_synced(SyncScope::Thing(target))` under your runtime's timeout,
     /// removing anyway when it times out or fails (crate docs, Sharing). A raise waits
@@ -570,7 +570,7 @@ impl Osis {
     }
 
     /// Lowers or removes the grant of `m` on `t`: the lowering with this node's frontier and the
-    /// target's rotation, in one commit (spec/permissions.md §2, §3, spec/validity.md §1).
+    /// target's rotation, in one commit (spec/permissions.md §2, §3, spec/validity.md §1.7 Frontier).
     fn lower(&self, t: Tid, m: Tid, role: Option<Role>, o: SetRoleOpts) -> Result<()> {
         let new = self.lowered_grant(t, m, role)?;
         let fd = flows::Lowering { holder: m, new, retain: o.retain_copy };

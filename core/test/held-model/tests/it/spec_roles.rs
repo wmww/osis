@@ -1,4 +1,4 @@
-//! spec/permissions.md §1 (mint admin), §2 (self-removal, `until`, finalize, may-grant), spec/validity.md §2.1 (content),
+//! spec/permissions.md §1.3 (mint admin), §2 (self-removal, `until`, finalize, may-grant), spec/validity.md §2.1 (content),
 //! spec/links.md §1 (links).
 use crate::util::*;
 use held_model::gen::{ACCOUNT, LINK_K, LINK_L, REG};
@@ -93,7 +93,7 @@ fn link_redeem_and_finalize() {
     assert!(o.valid[&(7, 0)] && o.valid[&(10, 0)]);
 }
 
-// spec/permissions.md §1 (mint admin; Path), spec/validity.md §2: a path through an account's record grant; an
+// spec/permissions.md §1 (mint admin; Path), spec/validity.md §2.1: a path through an account's record grant; an
 // admin of the account writes along [account], and loses that with an explicit lowering
 #[test]
 fn record_grant_through_an_account() {
@@ -121,7 +121,7 @@ fn record_grant_removed_by_an_admin_of_the_mint_admin() {
     assert!(o.valid[&(10, 0)] && !o.valid[&(11, 0)]);
 }
 
-// spec/permissions.md §1: the mint admin's record grant is a grant like any
+// spec/permissions.md §1.3 Mint admin: the mint admin's record grant is a grant like any
 #[test]
 fn mint_admin_is_an_grant() {
     let on13 = |id, author, h| Commit { parts: vec![Part { thing: 13, ..part(REG, PurgeBy::AuthorOrAdmin, vec![set(h, id, 1)]) }], ..content(id, author, h, vec![]) };
@@ -150,7 +150,7 @@ fn a_delta_along_an_account_rests_on_its_signers_grant_there() {
     assert!(o.valid[&(11, 0)]);
 }
 
-// spec/permissions.md §1.4 (Path: nothing but the stated path judges a part), spec/validity.md §2: node 1 holds
+// spec/permissions.md §1.4 (Path: nothing but the stated path judges a part), spec/validity.md §2.1: node 1 holds
 // write on T by its own grant and through K; a write stated along [K] falls with K's grant though
 // 1's own grant stands, and one stating no thing falls with 1's own grant though K's stands
 #[test]

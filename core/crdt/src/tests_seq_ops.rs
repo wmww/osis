@@ -1,4 +1,4 @@
-//! Sequence ops, net effect, undo, cut/paste, diff and `edit` (spec/crdt.md §4.5, §4.6, §5.7, §9).
+//! Sequence ops, net effect, undo, cut/paste, diff and `edit` (spec/crdt.md §4.5, §5.7, §9, spec/history.md §14).
 
 use crate::delta::DeltaBuilder;
 use crate::fragment::Fragment;
@@ -219,7 +219,7 @@ proptest! {
         prop_assert_eq!(read_str(&a.state), model.iter().collect::<String>());
     }
 
-    /// §4.6, §5.7 Undo: list insert, delete (re-insert), move and nested edits undo.
+    /// spec/history.md §14 Undo: list insert, delete (re-insert), move and nested edits undo.
     #[test]
     fn list_undo_restores(seed in any::<u64>()) {
         let ty = list_ty();
@@ -745,7 +745,7 @@ fn list_diff_keeps_dots() {
     assert_eq!(a.state.read(), Some(Value::List(vec![item(1, 1), item(9, 7), item(3, 3)])));
 }
 
-/// §4.6, §5.7 Undo, Live: undoing a list delete brings back only what read before it. A deleted
+/// spec/history.md §14 Undo, spec/crdt.md §5.7 Live: undoing a list delete brings back only what read before it. A deleted
 /// element holding a newer nested write (hidden, §5.7) inside the deleted range stays deleted.
 #[test]
 fn list_undo_delete_skips_hidden_element() {
@@ -794,7 +794,7 @@ fn move_undo() {
     }));
 }
 
-/// §4.6, §5.7 Undo, §6.1: a move's undo restores the old sibling keys, so the element lands after
+/// spec/history.md §14 Undo, spec/crdt.md §6.1: a move's undo restores the old sibling keys, so the element lands after
 /// a newer sibling it followed (issue crdt-undo-move-order: `eab`, move `a`, undo gave `aeb`), and a
 /// concurrent insert at the old anchor newer than the old write stays before it, as if the move had
 /// not happened. A receiver joins the undo through the wire (keys naming earlier commits) and its
@@ -1041,7 +1041,7 @@ fn derived_anchor_outlives_its_register() {
     assert_eq!(gone, joined(&Fragment::default(), &q));
 }
 
-/// §4.6, §5.7 Undo (restores the prior read): an element moved twice undoes twice: the second
+/// spec/history.md §14 Undo (restores the prior read): an element moved twice undoes twice: the second
 /// move's undo puts it back where the first move left it, so the first move's undo writes the
 /// anchor before it.
 #[test]

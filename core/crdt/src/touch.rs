@@ -1,8 +1,8 @@
 //! The positions a fragment writes, as undo reads the state before a commit there (spec/crdt.md
-//! §4.6; the engine's undo index). A position is a path from the aspect root through struct
-//! fields and enum cases to the first collection element (a sequence, set or bag element by its
-//! dot, a map record by its dot and, keyed, under its key too) or to a composite's own writes
-//! (its reset, `W` or case write), a register or a `Slots` position: what lies below one is
+//! §4.8 Which write, spec/history.md §14; the engine's undo index). A position is a path from
+//! the aspect root through struct fields and enum cases to the first collection element (a
+//! sequence, set or bag element by its dot, a map record by its dot and, keyed, under its key
+//! too) or to a composite's own writes (its reset, `W` or case write), a register or a `Slots` position: what lies below one is
 //! that position's. Undo of a delta reads the state before it only at the delta's positions
 //! and the presence of the composites above them (`undo::undo_at`).
 

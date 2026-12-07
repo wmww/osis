@@ -18,7 +18,7 @@ fn alice_knows_bob() -> (osis::Osis, osis::Osis) {
     (alice, bob)
 }
 
-// spec/permissions.md §2, §3 Retain: a timed grant carries what its `until` passing says, the
+// spec/permissions.md §2.2, §3 Retain: a timed grant carries what its `until` passing says, the
 // thing's default when written unless told; a later default leaves it as written; `set_role`
 // moving its role keeps it. `retain_copy` without an `until` is refused.
 // spec: spec/permissions.md §3

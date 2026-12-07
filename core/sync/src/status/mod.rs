@@ -22,7 +22,7 @@
 //!   (`Store::set_elsewhere`);
 //! - per self-removal the engine waits on: whether it is out (spec/permissions.md §3 Own
 //!   self-removal, `removal_done`). Told to the engine (`Engine::removal_done`);
-//! - complete passes (§1) of each unit the engine wants one of, a fresh Pull at each source,
+//! - complete passes (spec/sync-status.md §1) of each unit the engine wants one of, a fresh Pull at each source,
 //!   ended by every source caught up since and every recorded peer read at its next connection,
 //!   or `PASS_WAIT_MS` on the monotonic clock; each end told to the engine
 //!   (`note_complete_pass`). Its start is also a wall-dated row (`Ground::set_pass_begun`), kept
@@ -1150,7 +1150,8 @@ fn holds_entry(g: &mut impl Ground, s: &Unit, b: &BlobId, first: Option<Position
 }
 
 /// Whether self-removal `c` is out (spec/permissions.md §3 Own self-removal): under
-/// each read S it has a body under (`ids`), held elsewhere or no peer that counts for it (§2) to
+/// each read S it has a body under (`ids`), held elsewhere or no peer that counts for it
+/// (spec/sync-set.md §3 To be waited for) to
 /// wait for (`Opens::waited`), and no peer leaving by it (the account's other nodes, a group's
 /// members) sharing S that does not hold it (`Ground::leavers_waited`). With no such S, done at
 /// once: no peer could take it. `sources` gives S's sources as `held_at` takes them.

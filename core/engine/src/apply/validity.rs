@@ -295,7 +295,7 @@ fn note_keys(core: &mut Core, id: &CommitId, target: &Tid, g: Grants, es: &[Entr
 
 /// The held role commits creating the entries a reset of `id`'s grant parts `parts` names, each
 /// but `id`: what its grant writes are read through (`grant_ops`). A reset beside a put of a live
-/// grant for its key decides nothing (spec/permissions.md §2) and reads through nothing; every
+/// grant for its key decides nothing (spec/permissions.md §2.1) and reads through nothing; every
 /// other names a creation not held while `id` is unresolved, so it is read again once one is.
 fn reads_of(core: &Core, h: &View, id: &CommitId, parts: &PermParts) -> BTreeSet<CommitId> {
     let mut out = BTreeSet::new();
@@ -352,7 +352,7 @@ pub(crate) fn unkey_holders(tx: &mut Tx<'_>, id: &CommitId, on: &dyn Fn(&Tid) ->
 /// The grant writes of one `roles.0` delta of a role commit, per holder: an entry the
 /// delta creates sets the grant it reads; an entry reset removes the grant its entry's creation
 /// keyed, when the reset carries that key or none (a record acts only on the entry of its key,
-/// spec/crdt.md §5.6; a grant change is remove + put, spec/permissions.md §2). With whether the
+/// spec/crdt.md §5.6; a grant change is remove + put, spec/permissions.md §2.1). With whether the
 /// delta is resolved here: a removal (no grant left for keys: none, or `until` 0) names the writes
 /// it ends by the entries it resets, so each such reset's creation must be held; if not, the
 /// commit applies nothing yet (`add_role_commit`). A reset beside a put of a live grant for its
@@ -405,7 +405,7 @@ pub(crate) fn grant_holders(core: &Core, target: &Tid, g: Grants, f: &Fragment) 
 }
 
 /// A grant aspect's delta (`roles.0`, `signers.0`) writing inside an entry it did not create is
-/// bad input (a grant change is remove + put, spec/permissions.md §2), and so is one holding a
+/// bad input (a grant change is remove + put, spec/permissions.md §2.1), and so is one holding a
 /// value that is no well-formed grant for it, or a `signers.0` entry it creates keyed by no
 /// `signing_key` value (spec/data-model.md §9): judged from the delta and its header alone, the
 /// one judgment of a grant's shape; perm never sees another.
@@ -433,7 +433,7 @@ pub(crate) fn check_holders_parts(h: &Header, id: &CommitId, parts: &[(usize, De
 /// Sets what perm's held set reads of a held role commit (its grant writes) from
 /// `parts`, its held role-class parts, replacing whatever it read of the commit before: a late part, a drop or a forget calls it again with what stays
 /// held, so it is a function of the parts held. A commit's grant writes apply together or
-/// not at all (spec/permissions.md §2): one whose removal resets an entry of unknown creation
+/// not at all (spec/permissions.md §2.1): one whose removal resets an entry of unknown creation
 /// names a write this node lacks, so it applies none of them and stays in `unresolved` until keys
 /// arrive. Invariant: an applied commit is the whole departure its author applied, which a name of
 /// it stands for (spec/crypto.md §4 Met): a finalize held without the write it ends removes nobody
@@ -555,7 +555,7 @@ pub(crate) fn write_place(mint: &BTreeMap<Tid, Holder>, key: SignKey, signer: Ti
 /// a self-removal, whose path ends at its holder, the last thing listed or the signer
 /// (spec/permissions.md §1.4 Path). A path stating no grants (a thing named twice, a bad mark) is
 /// judged as it is. `record`: the records held, or carried by the commit. No other path is read:
-/// one that would also lead to `t` judges nothing (§1).
+/// one that would also lead to `t` judges nothing (§1.4 Paths).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn unreached(core: &Core, signer: Tid, key: Option<SignKey>, along: &[Tid], direct: osis_base::format::PathMarks, t: &Tid, grant_class: bool, leaves: bool, at: Place, record: &dyn Fn(&Tid) -> Option<CreationRecord>) -> bool {
     let holder = leaves.then(|| Holder::Thing(along.last().copied().unwrap_or(signer)));
@@ -859,7 +859,7 @@ pub(crate) fn note_required(core: &mut Core, h: &Header, id: &CommitId, read: &s
 /// commit writes (`to_mint`: the mint admin and those epochs) of roles at or below the highest
 /// granted role, and history boxes at or below that role, as puts only: entries this delta
 /// creates (`own` dots), no reset of the value, a field, a map or any entry (spec/permissions.md
-/// §2). Judged from the commit alone, so every node judges it alike whatever it holds.
+/// §2.3). Judged from the commit alone, so every node judges it alike whatever it holds.
 pub(super) fn grantee_boxes_only(thing: &Tid, f: &Fragment, granted: &BTreeMap<(Tid, Tid), Role>, to_mint: Option<&(Tid, BTreeSet<(Role, osis_crypto::Epoch)>)>, own: &crate::engine::Owned) -> bool {
     // a write or reset of the whole value removes every box
     if !f.is_plain_struct() {
@@ -1136,7 +1136,7 @@ impl<'a> Judge<'a> {
         let Some(a) = h.aspects.get(ai) else { return false };
         let ak = a.ak.as_str();
         // `created.0` hashes to its tid, whoever writes it: a record needs no authority
-        // (spec/permissions.md §1), so no verdict on its commit (keys, overlap) reaches it
+        // (spec/permissions.md §1.3 Mint admin), so no verdict on its commit (keys, overlap) reaches it
         if ak == "created.0" {
             return true;
         }
@@ -1152,7 +1152,7 @@ impl<'a> Judge<'a> {
     }
 
     /// `part` of a part past the epoch rule: valid along the path its commit states for its
-    /// thing (spec/validity.md §2), as the walk judges it.
+    /// thing (spec/validity.md §2.1), as the walk judges it.
     fn by_path(&mut self, h: &Header, view: &View, id: &CommitId, ai: usize, a: &osis_commit::AspectEntry) -> bool {
         let core = self.core;
         let ak = a.ak.as_str();
@@ -1165,7 +1165,7 @@ impl<'a> Judge<'a> {
         if unmaking(core, id, a) {
             return core.timelines().paths().status(&WriteId(*id, ai as u32)) == Some(osis_perm::paths::Status::Applied);
         }
-        // an applied may-grant grant carries the grantee's boxes (spec/permissions.md §2): every
+        // an applied may-grant grant carries the grantee's boxes (spec/permissions.md §2.3): every
         // put on the thing applied as a may-grant grant (`overreach` checked the boxes
         // against all of them), so a self-removal beside a failing put exempts nothing
         if ak == "secrets.0"
@@ -1431,7 +1431,7 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
                 tx.in_class(memory, |tx| {
                     let k = (*tid, ak.clone());
                     // a snapshot turned invalid gives nothing (its writer no longer vouches for it,
-                    // spec/validity.md §2): parts dropped under its cover alone are missing again
+                    // spec/validity.md §2.6): parts dropped under its cover alone are missing again
                     // (an own replace likewise, spec/history.md §6 Own replaces)
                     let snaps = fell.get(&k).into_iter().flatten().any(|(c, _)| tx.core.ix.commits.get(c).is_some_and(|m| m.view.kind.is_compaction() || (0..m.parts()).any(|ai| m.whole(ai))));
                     let _s = osis_base::costs::span("rejudge: rebuild");
@@ -1480,7 +1480,7 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
 }
 
 /// Whether `author` lowering `holder`'s grant on `target` at `ts` is a self-removal
-/// (spec/permissions.md §2): its own grant, or its authority on the target comes only through the
+/// (spec/permissions.md §2.3): its own grant, or its authority on the target comes only through the
 /// holder (admin on the holder, and no admin on the target without the holder's grant).
 pub(crate) fn self_removal(core: &Core, author: &Tid, target: &Tid, holder: &Tid, ts: osis_base::Ts) -> bool {
     if author == holder {
@@ -1525,14 +1525,14 @@ pub(crate) fn grant_writes<'f>(core: &Core, parts: impl IntoIterator<Item = (Tid
 }
 
 /// Whether grant writes `writes` (holder, new grant) on `t` would leave it, holding a standing
-/// admin now, with none (spec/permissions.md §1, The last admin): a standing admin is an admin
+/// admin now, with none (spec/permissions.md §1.6 The last admin): a standing admin is an admin
 /// grant on `t` with no `until`, its record grant included while it stands, as this node's walk
 /// has them. Reads `t`'s own grants alone: an audit a write makes drops none of the writes its
 /// writer holds (its frontier lists them, `Engine::lowering_frontier`), so it leaves no other
 /// thing so at the writer.
 pub(crate) fn leaves_no_admin(core: &Core, t: &Tid, writes: &[(Holder, Option<Grant>)]) -> bool {
     let standing = |e: &Grant| e.role == Role::Admin && e.until.is_none();
-    // the things' grants and the keys' (a key's grant is a standing admin as any: §1)
+    // the things' grants and the keys' (a key's grant is a standing admin as any: spec/permissions.md §1.6)
     let mut now: Vec<(Holder, Grant)> = match core.timelines().on(t) {
         Some(on) => on.holders().into_iter().map(|(m, e)| (Holder::Thing(m), e)).collect(),
         None => core.mint_admin(t).map(|a| (Holder::Thing(a), Grant::new(Role::Admin))).into_iter().collect(),
@@ -1565,7 +1565,7 @@ pub(crate) fn check_content_rules(core: &Core, h: &Header, parts: &[(usize, Deco
         return Ok(());
     }
     let changed = grant_writes(core, parts.iter().filter_map(|(ai, d)| h.aspects.get(*ai).map(|a| (a.tid, &a.ak, d.fragment()))));
-    // the last admin (spec/permissions.md §1): the adminless mark says it is meant
+    // the last admin (spec/permissions.md §1.6 Admins): the adminless mark says it is meant
     if !h.adminless && let Some(t) = left_adminless(core, &changed) {
         return Err(Error::LeavesNoAdmin(t));
     }
@@ -1595,12 +1595,12 @@ pub(crate) fn check_content_rules(core: &Core, h: &Header, parts: &[(usize, Deco
         }
     }
     // a frontier rides on an explicit write that audits (spec/validity.md §1.7): one
-    // below the grant as restored, a removal (of an absent grant too, spec/permissions.md §2) included
+    // below the grant as restored, a removal (of an absent grant too, spec/permissions.md §2.1) included
     let audits = changed.iter().any(|(target, m, new)| new.is_none() || core.timelines().get(target).is_some_and(|tl| tl.audits(m, target, *new, h.ts)));
     if h.frontier.is_some() && !audits && !changed.is_empty() {
         return Err(Error::BadInput("a frontier on a commit that audits nothing"));
     }
-    // a removal of another's grant with no frontier is a finalize (spec/permissions.md §2): of
+    // a removal of another's grant with no frontier is a finalize (spec/permissions.md §2.3): of
     // a grant not past its `until` it would apply nothing, so a removal written so would cut off
     // nobody. Any other explicit write that audits carries one: without, every write of the
     // holder's it puts in question drops, received or not

@@ -247,7 +247,7 @@ pub fn proof_reading(w: &World, rules: &Rules, pr: ProofRules, held: &Set, trust
     judge(w, rules, &View { held: all, leaves: None, trust })
 }
 
-/// The lowerings (grant writes giving below admin at their `ts`, spec/validity.md §1) V's own
+/// The lowerings (grant writes giving below admin at their `ts`, spec/validity.md §1.1) V's own
 /// reading applies that a reading `rd` undoes: does not apply, with the grant above what the
 /// lowering set (not one an earlier lowering made idle).
 pub fn undone(w: &World, own: &Reading, rd: &Reading) -> Vec<Id> {

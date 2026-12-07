@@ -199,7 +199,7 @@ codec_struct! {
     pub struct HistoryKey { 0 role: Role, 1 epoch: Epoch }
 }
 codec_struct! {
-    /// Removal frontier: the commit IDs the lowerer received (spec/validity.md §1).
+    /// Removal frontier: the commit IDs the lowerer received (spec/validity.md §1.7 Frontier).
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
     pub struct Frontier { 0 commits: BTreeSet<CommitId> }
 }

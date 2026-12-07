@@ -89,7 +89,7 @@ pub fn setting(entries: &[(&str, osis_schema::History)]) -> ct::RetentionSetting
 }
 
 /// A setting keeping a day of history after replaced on every aspect (its default): what an undo
-/// writing back replaced content needs (spec/crdt.md §4.6).
+/// writing back replaced content needs (spec/history.md §14 Undo).
 pub fn day_setting() -> ct::RetentionSetting {
     ct::RetentionSetting { default: Some(ct::RetentionEntry { history: Some(DAY), ..Default::default() }), ..Default::default() }
 }
@@ -294,7 +294,7 @@ pub fn grant(role: Role) -> ct::Grant {
 /// with it, so a holder holding the thing keeps it) when the write needs no frontier and is given
 /// none, else `grant_write`. Its grant commit.
 pub fn set_grant(e: &mut Engine, thing: Tid, holder: Tid, grant: Option<ct::Grant>, frontier: Option<ct::Frontier>) -> CommitId {
-    // only an actor is granted a role (spec/permissions.md §2): made one here where this peer may
+    // only an actor is granted a role (spec/permissions.md §2.5): made one here where this peer may
     // (a node thing is one already; a holder this peer does not administer is the test's to make)
     if grant.is_some() && holder != Tid::PUBLIC {
         let _ = e.set_actor(&holder, true);
@@ -315,7 +315,7 @@ pub fn grant_write(e: &mut Engine, thing: Tid, holder: Tid, grant: Option<ct::Gr
     if frontier.is_some() || e.needs_frontier(&thing, &holder, grant.as_ref()) {
         e.write_addenda(false);
     }
-    // a grant change is remove + put (spec/permissions.md §2)
+    // a grant change is remove + put (spec/permissions.md §2.1)
     let mut m = Mutation::new();
     m.op(thing, &ct::ROLES, PathOp { path: Vec::new(), op: Op::Remove(Value::Weak(holder)) }).unwrap();
     let needs = e.needs_frontier(&thing, &holder, grant.as_ref());

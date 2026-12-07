@@ -8,7 +8,7 @@
 //! it made: its lowering departs `a`. Departures are recomputed on demand (O(grant history)) and
 //! cached per thing (`departures`), never stored. Keys read no clock: a grant counts by its role
 //! with its `until` disregarded (`key_role`), so a grant past its `until` departs only by its
-//! removal (a finalize, spec/permissions.md §2).
+//! removal (a finalize, spec/permissions.md §2.3).
 
 use crate::engine::{Core, On, Tx};
 use crate::error::Result;
@@ -35,20 +35,20 @@ fn grant_writes<'t>(tl: &'t Timeline, t: &'t Tid) -> impl Iterator<Item = (&'t R
 }
 
 /// The role a grant value gives for keys (spec/crypto.md §4): its role, its `until`
-/// disregarded; none for a removal's value saying retain (`until` 0, spec/permissions.md §2).
+/// disregarded; none for a removal's value saying retain (`until` 0, spec/permissions.md §2.2).
 pub(crate) fn key_role(e: Option<&osis_perm::Grant>) -> Option<Role> {
     e.filter(|e| !e.says_retain()).map(|e| e.role)
 }
 
 /// The departure grant write `op` of `mc` on `t` makes, if it lowers the holder's grant for keys
-/// (`key_role`): none for a key's grant, which holds nothing sealed (spec/permissions.md §1).
+/// (`key_role`): none for a key's grant, which holds nothing sealed (spec/permissions.md §1.2).
 fn departure_of(tl: &Timeline, t: &Tid, mc: &RoleCommit, op: &GrantOp) -> Option<Departure> {
     let holder = op.holder.thing()?;
     let old = key_role(tl.edges_at(Some(mc.point())).get(&holder, t));
     Departure::of_change(holder, old, key_role(op.grant.as_ref()))
 }
 
-/// The key (spec/validity.md §1) of point `p`.
+/// The key (spec/validity.md §1.2 Order) of point `p`.
 fn key_of(p: &osis_perm::Point) -> osis_keys::Key {
     osis_keys::Key { ts: p.ts.to_u64(), node: p.node, commit: p.commit }
 }
@@ -130,7 +130,7 @@ pub(crate) fn names(core: &Core, a: &Tid, departs: Option<osis_keys::Own>) -> os
 /// regained. A reader's removal records none: it stays hidden from what holds `a`.
 pub(crate) fn carried(core: &Core, a: &Tid) -> BTreeSet<osis_base::CommitId> {
     let Some(tl) = core.timelines().get(a) else { return BTreeSet::new() };
-    // the cuts (spec/validity.md §2) of the grants on `a` and into what reaches it, whose
+    // the cuts (spec/validity.md §2.1) of the grants on `a` and into what reaches it, whose
     // holder holds less on `a` at the end than the cut took
     let now = tl.roles_on(a, At::END);
     let mut out = BTreeSet::new();
@@ -290,7 +290,7 @@ fn own_removal_on(core: &Core, tl: &Timeline, a: &Tid, holder: &Tid) -> Option<o
 }
 
 /// Whether applied write `op` of `mc` on `a`, the newest changing the holder's grant there, is this
-/// node's own self-removal (spec/permissions.md §2, §3 Own self-removal): it lowers the grant, it is a
+/// node's own self-removal (spec/permissions.md §2.3, §3 Own self-removal): it lowers the grant, it is a
 /// self-removal, and it was made here, or by an own thing, or of a holder its own things
 /// administer (the account), whichever node made it: it waits for it to be out.
 fn own_leaving_write(core: &Core, tl: &Timeline, a: &Tid, mc: &RoleCommit, op: &GrantOp) -> bool {

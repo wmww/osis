@@ -24,7 +24,7 @@ pub(crate) mod kept;
 /// grants, a key (`Holds`).
 pub type Edge<T, H = T> = (H, T);
 
-/// A grant's holder as the derivation takes it (spec/permissions.md §1): a thing, or a key, which
+/// A grant's holder as the derivation takes it (spec/permissions.md §1.1): a thing, or a key, which
 /// holds no read.
 pub trait Holds<T>: Ord + Copy + Debug + Hash + From<T> {
     /// The thing it is, if a thing: only a thing closes (spec/permissions.md §1.5 Close).

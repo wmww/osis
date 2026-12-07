@@ -1,4 +1,4 @@
-//! Receipts (spec/validity.md §1, notes/removal.md): what a lowering's
+//! Receipts (spec/validity.md §1.7 Frontier, notes/removal.md): what a lowering's
 //! frontier lists, by commit ID only. A held commit counts as received at its meta's receipt
 //! time. Pending and parked commits are not received; snapshot frontiers and `Absorbed` are no
 //! receipts (spec/crdt.md §8).
@@ -10,7 +10,7 @@ use osis_schema::core_types::{Frontier, is_role_class};
 use std::collections::{BTreeMap, BTreeSet};
 
 impl Engine {
-    /// The frontier a lowering stamped now must embed (spec/validity.md §1), by commit ID:
+    /// The frontier a lowering stamped now must embed (spec/validity.md §1.7 Frontier), by commit ID:
     /// per aspect the scope puts in question and per lowered node, that node's commits this
     /// node received by `as_of` (at their meta's receipt time; bodies held, dropped or compacted
     /// alike; memory commits as durable ones, a forgotten one not received); and, where it falls
@@ -32,7 +32,7 @@ impl Engine {
     }
 
     /// The (lowered node, thing, aspect) triples `scope` puts in question (spec/validity.md
-    /// §1): role-class and admin-only (`^`) aspects for a fall below admin, every aspect for a
+    /// §1.4): role-class and admin-only (`^`) aspects for a fall below admin, every aspect for a
     /// fall below write.
     fn scope_aspects(&self, scope: &LoweringScope) -> Vec<(Tid, Tid, Ak)> {
         let admin_class = |ak: &Ak| is_role_class(ak.as_str()) || ak.admin_only();
@@ -128,7 +128,7 @@ impl Engine {
 }
 
 /// Leaves out of frontier `f` as many of `out` (in order) as it takes to fit `max` encoded bytes
-/// (spec/validity.md §1): first the plain-content commits received last, which the
+/// (spec/validity.md §1.7 Frontier): first the plain-content commits received last, which the
 /// lowerer's own addenda list instead (`flows::addenda`), then the purge requests received last,
 /// each losing its right, so that requests never make a role holder impossible to lower (a
 /// hostile holder's flood is what it received last). What is over `max` without them stays over:
@@ -152,7 +152,7 @@ mod tests {
     use super::*;
     use std::collections::BTreeSet;
 
-    // spec/validity.md §1: over the bound the requests received last go first, never another
+    // spec/validity.md §1.7 Frontier: over the bound the requests received last go first, never another
     // listed commit; with none left it stays over, for `build` to refuse.
     #[test]
     fn frontier_over_the_bound_leaves_out_requests() {

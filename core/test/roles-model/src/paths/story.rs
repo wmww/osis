@@ -2287,7 +2287,7 @@ pub fn tiny_detached(i: u64, n: usize) -> World {
     w
 }
 
-/// A small world of accounts as ordinary things (spec/permissions.md §1, notes/accounts.md): node things H, B,
+/// A small world of accounts as ordinary things (spec/permissions.md §1.2, notes/accounts.md): node things H, B,
 /// N5, Z, N6, each minted with its own key (so its key holds admin on it), and A minted with
 /// H as mint admin, T1 with A. `n` commits at random `ts`, each signed by a party's own key as
 /// itself, or (one in two) by RK or TK as A or as a party (the key's grant there, `signers.0`);

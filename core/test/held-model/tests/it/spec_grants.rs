@@ -70,7 +70,7 @@ fn cost_copies_follow_role_churn_on_used_grants_never_writes() {
 
 /// Finding 9: X removes K and Q (a reader of A) from A in one commit C; K writes D through [A]
 /// after it. C's part on Q's grant resets the entry X's grant to Q created, so C applies none of its
-/// grant writes until that grant is held (spec/permissions.md §2). Evidence brings every grant write
+/// grant writes until that grant is held (spec/permissions.md §2.1). Evidence brings every grant write
 /// on each grant C sets (`Rule::commit_grants`): D's reader holds the grant, applies C and judges K's
 /// write invalid, as the node holding everything. The control (C's own parts alone) leaves D's
 /// reader with C waiting, and K's write valid there (P1).

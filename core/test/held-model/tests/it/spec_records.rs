@@ -151,7 +151,7 @@ fn write_after_the_destruction_is_ignored() {
     assert_eq!(read(&next, REG), None);
 }
 
-// spec/permissions.md §1 (mint admin), notes/expiry-creation-design.md §3 (Things relying on a destroyed thing, B):
+// spec/permissions.md §1.3 (mint admin), notes/expiry-creation-design.md §3 (Things relying on a destroyed thing, B):
 // what relies on a destroyed thing lives on: thing 12, whose mint admin is the account, reads on
 // after the account's creation expires, its chain proved by the account's raw record
 #[test]

@@ -2854,7 +2854,7 @@ mod tests {
         assert_eq!(lp.peers[1].engine.roster(&t), lp.peers[0].engine.roster(&t));
     }
 
-    // spec/permissions.md §1 (record grant), spec/validity.md §1: a writer of X mints A, B and C with admin X in one
+    // spec/permissions.md §1.3 (record grant), spec/validity.md §1: a writer of X mints A, B and C with admin X in one
     // commit; the commit is valid wherever applied. It gets no admin on them by doing so, and with
     // a mint admin it may not write the same minting fails the local check.
     #[test]

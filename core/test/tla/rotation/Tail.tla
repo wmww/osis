@@ -5,7 +5,7 @@
 (* writes in key order, each a set (a value, maybe timed: past an `until`)  *)
 (* or a finalize of the write whose entry it resets (`ends`, 0 the start:   *)
 (* it applies only while that write is in force and timed, and is resolved  *)
-(* only where that write is held, spec/permissions.md §2), voided wherever   *)
+(* only where that write is held, spec/permissions.md §2.1), voided wherever   *)
 (* its invalidator is held (a lowering of its author ordered before it, or  *)
 (* the audit dropping it), and, with Readers, maybe a reader's (a lowering  *)
 (* to reader voids it, so it does not count). A view is the writes and      *)

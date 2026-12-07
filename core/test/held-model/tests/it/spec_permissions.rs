@@ -9,7 +9,7 @@ fn writer_history() -> Vec<Commit> {
     vec![grant(5, MINT_ADMIN, 0, 1, Some(Role::Write), None), reg(10, 1, 1, REG, PurgeBy::AuthorOrAdmin, 1), reg(11, 1, 2, OTHER, PurgeBy::AuthorOrAdmin, 2)]
 }
 
-// spec/validity.md §2: a lowering's frontier keeps exactly the writes it lists
+// spec/validity.md §2.1: a lowering's frontier keeps exactly the writes it lists
 #[test]
 fn lowering_frontier_keeps_listed_writes() {
     let mut cs = writer_history();
@@ -40,7 +40,7 @@ fn only_a_marked_own_cover_stands_on_its_removal() {
     assert_eq!(evaluate(&held(5, cs(false))).valid[&(11, 0)], false);
 }
 
-// spec/validity.md §2: a lowering from admin to write takes the admin-only writes before it
+// spec/validity.md §2.2: a lowering from admin to write takes the admin-only writes before it
 // and leaves the dependent ones: each need judged by its own lowerings
 #[test]
 fn lowering_to_write_takes_only_admin_writes() {
@@ -111,7 +111,7 @@ fn a_lowering_whose_drops_take_its_authority_drops_nothing() {
     }
 }
 
-// spec/validity.md §2: an admin-only aspect needs admin
+// spec/validity.md §2.2: an admin-only aspect needs admin
 #[test]
 fn admin_only_aspect_needs_admin() {
     let w = vec![grant(5, MINT_ADMIN, 0, 1, Some(Role::Write), None), reg(10, 1, 1, ADM, PurgeBy::AuthorOrAdmin, 1)];
@@ -154,7 +154,7 @@ fn purge_right_judged_at_the_request() {
     assert!(evaluate(&held(5, cs(4))).purged.is_empty(), "granted after the request");
 }
 
-// spec/validity.md §2, spec/history.md §5: a body dropped as covered reads through its cover;
+// spec/validity.md §2.6, spec/history.md §5: a body dropped as covered reads through its cover;
 // the cover turning invalid (a lowering of its author) leaves the body never received, to be
 // fetched again, and until then the node reads less than one that kept it
 #[test]

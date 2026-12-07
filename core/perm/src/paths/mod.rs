@@ -40,7 +40,7 @@ pub struct Commit {
     pub ts: Ts,
     /// The thing it is signed as.
     pub signer: Tid,
-    /// The key that signed it: its key hop is (key, signer) (spec/permissions.md §1).
+    /// The key that signed it: its key hop is (key, signer) (spec/permissions.md §1.2).
     pub key: SignKey,
     /// In the header's order: a part's index here is its `WriteId` index.
     pub parts: Vec<Part>,
@@ -232,7 +232,7 @@ impl Right {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Status {
     Applied,
-    /// Applied as a may-grant grant (spec/permissions.md §2).
+    /// Applied as a may-grant grant (spec/permissions.md §2.3).
     MayGrant,
     /// A lowering judged void: its drops would take its authority.
     Void,

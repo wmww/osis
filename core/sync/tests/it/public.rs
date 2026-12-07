@@ -285,7 +285,7 @@ fn the_publics_removal_ends_what_it_alone_gave() {
     assert_eq!(reads(&mut w, 1, &q), Some(Value::Str("q".into())), "Q read by the account's grant");
 }
 
-// spec/permissions.md §3 (Lost access), §1: U, read by node 1's account, strongs P, which the
+// spec/permissions.md §3 (Lost access), §1.2: U, read by node 1's account, strongs P, which the
 // public reads. The public's read is removed and granted again: node 1 reads P again by the new
 // grant's epoch, and what is written since.
 #[test]

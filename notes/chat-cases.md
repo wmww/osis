@@ -273,7 +273,7 @@ Chat's use of realms is not designed: each answer is what today's core would giv
 43. All three roles rotate on every realm and chat the mod administered, admins only; the ex-mod can delete at stores until each unit's head moves past its removal.
 44. Every syncing node logs its path's evidence (11.5 KB per account) and keys (1.5 KB) under each unit it reads: about 13 MB once at 1000; about 1.4 GB at 100,000.
 45. By roles, no: a role is the maximum over paths and `until` only ends a grant. Mods write a muted set with a time; honest clients hide and mods purge; a modified client posts on.
-46. Messages on a thing minted with admin the chat, with an admin grant for the delete role (spec/permissions.md §1): purge without roster or lock; one more rotation per kick.
+46. Messages on a thing minted with admin the chat, with an admin grant for the delete role (spec/permissions.md §1.3 Mint admin): purge without roster or lock; one more rotation per kick.
 47. Admin passes only through admin, and admins of a realm manage its roster; direct per-channel admin grants avoid it at one grant per channel.
 48. A sibling chat the members write carries the reactions; the app shows them under the announcement.
 49. Adding a channel is a grant for the realm on the chat, needing admin on the chat and on the realm's layout; a member creates a chat and asks an admin to add it.

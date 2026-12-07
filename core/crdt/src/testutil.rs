@@ -395,7 +395,7 @@ pub fn history_led(r: &mut Rng, types: &[Ty], sources: Vec<crdt_model::stamp::So
 
 /// `history_with` whose writers 0 and 1 share a source (pass it twice) and a clock but choose
 /// their ops apart: copies of one write (equal stamps) with differing payloads, and one dot under
-/// two stamps, as a forged copy carries (spec/validity.md §2).
+/// two stamps, as a forged copy carries (spec/validity.md §2.6).
 pub fn history_twins(r: &mut Rng, types: &[Ty], sources: Vec<crdt_model::stamp::Source>, rounds: usize) -> Vec<MCommit> {
     crdt_model::r#gen::history(r, types, sources, rounds, false, false, true)
 }

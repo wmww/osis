@@ -37,7 +37,7 @@ pub struct Held {
     /// counts: what a part's path wait reads (`validity::unreached`).
     writes: BTreeMap<Tid, BTreeMap<Holder, BTreeMap<Point, usize>>>,
     /// Mint admin -> the things whose creation record names it: the record chain's
-    /// links down (spec/permissions.md §1).
+    /// links down (spec/permissions.md §1.3 Mint admin).
     mint_admin_of: BTreeMap<Tid, BTreeSet<Tid>>,
     /// Mint admin -> the things whose record names it that are no leaf (`branches_of`).
     branching: BTreeMap<Tid, BTreeSet<Tid>>,
@@ -163,7 +163,7 @@ impl Held {
     }
 
     /// `from` and everything authority flows to from them: what they own, the things they are
-    /// named on as holders, transitively (spec/permissions.md §1: paths climb record links and
+    /// named on as holders, transitively (spec/permissions.md §1.7 Effective role: paths climb record links and
     /// role grants). A change of authority at `from` changes it only there.
     pub fn reach(&self, from: &BTreeSet<Tid>) -> BTreeSet<Tid> {
         walk(from, |t, s| s.extend(self.mint_admin_of(t).chain(self.named_on(t))))
@@ -282,7 +282,7 @@ impl Held {
             // the same record: nothing perm reads changed
             return old;
         }
-        // a thing's mint admin is named on it by its record (spec/permissions.md §1)
+        // a thing's mint admin is named on it by its record (spec/permissions.md §1.3 Mint admin)
         let minted_by = |r: Option<&CreationRecord>| r.and_then(CreationRecord::mint_admin).map(|a| (a, t)).into_iter().collect::<Vec<_>>();
         let (was, now) = (minted_by(old.as_ref()), minted_by(self.created.get(&t)));
         if was != now {

@@ -53,7 +53,7 @@ pub enum History {
 
 /// A grant or a raise of `holder`'s grant on `target` by `who` (its node thing, or a held link key
 /// signing), with the grantee's boxes for every granted role at each current epoch
-/// (spec/crypto.md §4). An admin's grant, or a may-grant grant (spec/permissions.md §2) where
+/// (spec/crypto.md §4). An admin's grant, or a may-grant grant (spec/permissions.md §2.3) where
 /// `who`'s effective may-grant allows it and the holder has no current grant. `leave`: the signer's
 /// own grant removed in the same commit (a single-use redemption, spec/links.md §1 Single use).
 /// `frontier`: the one a grant that audits carries (`Engine::grant_signed_then`). `history`:
@@ -64,7 +64,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
     if grant.until == Some(osis_base::Time(0)) {
         return Err(Error::Misuse("`until` 0 is a removal's saying retain"));
     }
-    // the writer's check on a grant to the public (spec/permissions.md §2; no validity rule):
+    // the writer's check on a grant to the public (spec/permissions.md §2.5; no validity rule):
     // at most read, never may-grant. Nothing acts through the public, and every party opens its
     // boxes, so a write secret boxed to it would hand every party the secret for nothing
     if holder.is_public() && (grant.role > Role::Read || grant.may_grant) {
@@ -256,7 +256,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
 }
 
 /// `holder`'s current entry on `target`: the one the grant write in force there in this node's
-/// walk created (spec/permissions.md §2), whatever the `roles.0` state says of it (a void
+/// walk created (spec/permissions.md §2.1), whatever the `roles.0` state says of it (a void
 /// finalize resets it in the state while the grant stands). At most one: a role commit creates
 /// one entry per holder.
 fn current_entry(tx: &Tx<'_>, target: &Tid, holder: &Holder) -> Option<(osis_crdt::Dot, osis_base::Value)> {
@@ -265,7 +265,7 @@ fn current_entry(tx: &Tx<'_>, target: &Tid, holder: &Holder) -> Option<(osis_crd
     tx.core.ix.holder_keys.iter().find(|((t, x, _), (m, by))| t == target && *x == g && m == holder && *by == c).map(|((_, _, d), (m, _))| (d.clone(), Grants::key(m)))
 }
 
-/// Resets `holder`'s current entry on `target` in `m`, if it has one (spec/permissions.md §2):
+/// Resets `holder`'s current entry on `target` in `m`, if it has one (spec/permissions.md §2.1):
 /// every grant write does, so a holder's k-th write carries one reset, not k.
 pub(crate) fn reset_current(tx: &Tx<'_>, m: &mut Mutation, target: Tid, holder: impl Into<Holder>) -> Result<bool> {
     let holder = holder.into();
@@ -277,7 +277,7 @@ pub(crate) fn reset_current(tx: &Tx<'_>, m: &mut Mutation, target: Tid, holder: 
 /// The removal of `holder`'s grant on `target` in `m`: a reset of its current entry. A holder
 /// with none (a mint admin's record grant, stored nowhere, or a grant already removed) gets an
 /// entry of this delta reset in it: a removal naming the holder whose creation every reader
-/// holds (spec/permissions.md §2), so it applies in any arrival order.
+/// holds (spec/permissions.md §2.1), so it applies in any arrival order.
 pub(crate) fn removal(tx: &Tx<'_>, m: &mut Mutation, target: Tid, holder: impl Into<Holder>) -> Result<()> {
     let holder = holder.into();
     if !reset_current(tx, m, target, holder)? {
@@ -294,7 +294,7 @@ pub(crate) fn removal(tx: &Tx<'_>, m: &mut Mutation, target: Tid, holder: impl I
 /// (the rotation supersedes every current epoch, held or not; a holder of one it lacks adds it
 /// to the history). A self-removal carries no frontier and no rotation (the next node that may
 /// rotate does), and the leaver drops what it lost. An explicit removal of an absent grant resets
-/// its dead entries (spec/permissions.md §2). With `others`, an explicit removal of those
+/// its dead entries (spec/permissions.md §2.1). With `others`, an explicit removal of those
 /// holders' grants too, under the same frontier and one rotation (spec/commits.md §2).
 pub(crate) fn lower_in(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, d: &Lowering, others: &[Tid], frontier: Option<osis_perm::Frontier>) -> Result<Done> {
     let who = signer.unwrap_or(tx.core.tid());
@@ -388,7 +388,7 @@ pub(crate) fn lower_in(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, d: &Lo
 }
 
 /// The grants on `target` that `who` (its node thing, or a link key it signs as) may finalize now
-/// (spec/permissions.md §2), each with whether its finalize says retain: past their `until` by
+/// (spec/permissions.md §2.3), each with whether its finalize says retain: past their `until` by
 /// this node's clock (a grant the timeline holds with every applied write in effect), of a role
 /// at most `who`'s own there, `who` holding write; not its own (that is a self-removal).
 pub(crate) fn finalizable(core: &crate::engine::Core, who: &Tid, target: &Tid) -> Vec<(Tid, PermGrant, bool)> {
@@ -408,7 +408,7 @@ pub(crate) fn finalizable(core: &crate::engine::Core, who: &Tid, target: &Tid) -
     ended.into_iter().map(|(m, e)| (m, e, e.retain)).collect()
 }
 
-/// A finalize by `who` of the grants `ended` on `target` (`finalizable`; spec/permissions.md §2):
+/// A finalize by `who` of the grants `ended` on `target` (`finalizable`; spec/permissions.md §2.3):
 /// their removal with no frontier, each saying retain or erase as its expiry would, and the
 /// rotation of the roles they held that `who` may rotate, in one role commit, none of `kept`
 /// (the roles a removal of the same act rotates, `rotation::Keep`). The cascade below
@@ -433,7 +433,7 @@ pub(crate) fn finalize_in(tx: &mut Tx<'_>, who: Tid, target: Tid, ended: &[(Tid,
     left.retain(|r| !kept.contains(r));
     let roles = rotation::departure_rotates(tx, &who, &target, left);
     let skip: Vec<(Tid, Option<Role>)> = ended.iter().map(|(x, _, _)| (*x, None)).collect();
-    // a finalize lowers nobody (spec/validity.md §1: it audits nothing)
+    // a finalize lowers nobody (spec/validity.md §1.3 Passes: it audits nothing)
     let departs = if pending.is_empty() { rotation::Departs::No } else { rotation::Departs::Holder };
     // a writer's write on `roles.0`: judged by the finalize authority, not an admin's
     m.unchecked();
@@ -500,7 +500,7 @@ impl Engine {
         crate::apply::validity::retain_default(&self.core, t)
     }
 
-    /// Grants `holder` the grant `grant` on `target`, or raises its grant (spec/permissions.md §2),
+    /// Grants `holder` the grant `grant` on `target`, or raises its grant (spec/permissions.md §2.5),
     /// as an admin of the target or by a may-grant. Only an actor is granted (`Error::NotActor`); a
     /// write or admin grant outside the target's mint admin keys the mint admin and rotates
     /// derived write and admin epochs random first (spec/crypto.md §4 Derived epochs).
@@ -535,7 +535,7 @@ impl Engine {
         let grant = grant.cloned();
         let mut done = self.run(|tx| {
             let admin = crate::engine::secrets::usable_role_now(tx, &me, &t)? == Some(Role::Admin);
-            // a may-grant grant: a new grant, up to the role the path gives may-grant at (§2)
+            // a may-grant grant: a new grant, up to the role the path gives may-grant at (§2.3)
             if !admin {
                 let ts = now_ts(tx.core);
                 let may = tx.core.timelines().get(&t).and_then(|tl| tl.may_grant(&me, &t, At::now(ts)));
@@ -619,7 +619,7 @@ impl Engine {
         rotation::key_role(self.core.timelines().get(target)?.edges_at(None).get(holder, target))
     }
 
-    /// The things a lowering of `holder` on `target` puts in question (spec/validity.md §1):
+    /// The things a lowering of `holder` on `target` puts in question (spec/validity.md §1.4):
     /// every thing the lowered authority gave write or role authority on. What a caller syncs
     /// first when it wants the removal to keep more (spec/validity.md §1.8).
     pub fn removal_scope(&self, target: &Tid, holder: &Tid) -> BTreeSet<Tid> {
@@ -666,7 +666,7 @@ impl Engine {
     }
 
     /// `f` with the grant writes it signs allowed to leave a thing with no standing admin
-    /// (spec/permissions.md §1, The last admin; otherwise `Error::LeavesNoAdmin`): each commit
+    /// (spec/permissions.md §1.6 The last admin; otherwise `Error::LeavesNoAdmin`): each commit
     /// that does carries the adminless mark, and no other.
     pub fn leaving_adminless<R>(&mut self, f: impl FnOnce(&mut Engine) -> R) -> R {
         let was = std::mem::replace(&mut self.core.leave_adminless, true);
@@ -714,7 +714,7 @@ pub enum Removal {
 
 impl Engine {
     /// How this node may remove `holder`'s grant on `target` now, if at all: a self-removal
-    /// (admin on the holder its only authority for it, spec/permissions.md §2), or an
+    /// (admin on the holder its only authority for it, spec/permissions.md §2.3), or an
     /// explicit lowering (admin on the target, `usable_role`). Reads the clock up to the next
     /// `until` or role commit of the target's and the holder's components (an authority ending by
     /// time alone moves it).

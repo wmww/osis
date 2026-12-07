@@ -176,7 +176,7 @@ pub struct History {
 
 impl History {
     /// Node `n`'s role on `t` by the history: its minting node's admin, a role given it, or its role on
-    /// `t`'s mint admin (spec/permissions.md §1, the record chain).
+    /// `t`'s mint admin (spec/permissions.md §1.3 Mint admin, the record chain).
     fn role(&self, n: usize, t: &Tid) -> Option<Role> {
         let mut best = self.roles.get(&(*t, n)).copied().flatten();
         let mut at = *t;
@@ -420,7 +420,7 @@ impl Sim {
         let holder = self.account(j)?;
         let mut m = Mutation::new();
         m.op(thing, &ct::ROLES, PathOp { path: Vec::new(), op: Op::Remove(Value::Weak(holder)) }).map_err(|e| self.fail(e.to_string()))?;
-        // an explicit removal: with no frontier it would be a finalize (spec/permissions.md §2)
+        // an explicit removal: with no frontier it would be a finalize (spec/permissions.md §2.3)
         m.frontier(osis_engine::Frontier::default());
         self.history.roles.insert((thing, j), None);
         self.history.removed.insert((thing, j));

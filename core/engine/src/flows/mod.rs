@@ -56,7 +56,7 @@ pub(crate) fn ak(s: &str) -> Result<Ak> {
 /// put, so a re-seal or grant re-writing an entry is a new entry there, not a write into one the
 /// holder never got or nothing for an unchanged value (spec/crypto.md §4), and one live entry
 /// per key stays. `new_only`: fresh puts only (`Op::Put`), resetting nothing, a second live entry
-/// where the key is live (a may-grant grant's shape, spec/permissions.md §2; a history add,
+/// where the key is live (a may-grant grant's shape, spec/permissions.md §2.3; a history add,
 /// spec/crypto.md §4).
 pub(crate) fn put_secrets(m: &mut Mutation, thing: Tid, w: &SecretsWrite, new_only: bool) -> Result<()> {
     let put = |m: &mut Mutation, field: u64, k: Value, v: Value| -> Result<()> {
@@ -149,7 +149,7 @@ pub(crate) fn own_steps(core: &Core, a: &Tid, also: &[osis_crypto::Epoch]) -> st
 
 /// A new entry holding `holder`'s whole grant on `target` (spec/crdt.md §5.6 `put_new`): never
 /// written into a held entry. The reset of the holder's current entry is the caller's
-/// (`grants::reset_current`, spec/permissions.md §2).
+/// (`grants::reset_current`, spec/permissions.md §2.1).
 pub(crate) fn put_grant(m: &mut Mutation, target: Tid, holder: impl Into<osis_base::Holder>, e: &ct::Grant) -> Result<()> {
     let holder = holder.into();
     let path = vec![PathSeg::Key(crate::apply::validity::Grants::key(&holder))];
@@ -185,7 +185,7 @@ impl Core {
         })
     }
 
-    /// The mint admin of `tid` (spec/permissions.md §1): the next thing up its record chain,
+    /// The mint admin of `tid` (spec/permissions.md §1.3 Mint admin): the next thing up its record chain,
     /// whose epochs `tid`'s derived epochs derive from (spec/crypto.md §4 Derived epochs). None for a thing minted
     /// with a key or an unknown thing.
     pub(crate) fn mint_admin(&self, tid: &Tid) -> Option<Tid> {
@@ -205,7 +205,7 @@ impl Core {
     /// The holders of `thing` for keys (spec/crypto.md §4): every holder of a grant on it by
     /// `rotation::key_role` (its record grant included while it stands), every held applied
     /// write in effect and `until` disregarded: keys read no clock, so a grant past its `until`
-    /// stays until it is finalized (spec/permissions.md §2). A destroyed thing is none: it holds
+    /// stays until it is finalized (spec/permissions.md §2.3). A destroyed thing is none: it holds
     /// no keys and nobody stands in for it (spec/crypto.md §4, Holders, Closed); nor is a
     /// holder that is no actor (spec/crypto.md §3 Actors), by a grant or the record grant: its
     /// roles end as a destroyed holder's.

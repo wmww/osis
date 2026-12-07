@@ -308,7 +308,7 @@ fn hostile_addenda_and_snapshots_judge_alike_without_panicking() {
     assert_eq!(p.purged(), BTreeSet::from([WriteId(cid(3), 0)]));
 }
 
-// spec/validity.md §2: thousands of addenda naming one commit: judging it reads each once.
+// spec/validity.md §2.3 Addenda: thousands of addenda naming one commit: judging it reads each once.
 #[test]
 fn thousands_of_addenda_naming_one_commit_cost_one_read_each() {
     let admin = Some(Grant::new(Role::Admin));

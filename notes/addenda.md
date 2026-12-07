@@ -1,5 +1,5 @@
 # Addenda
-> Summary: Why writers answer a removal with an addendum listing the removed node's content commits they had received (spec/validity.md §2): the rules, what lying about receipt allows, judging and indexing.
+> Summary: Why writers answer a removal with an addendum listing the removed node's content commits they had received (spec/validity.md §2.4 Writing addenda): the rules, what lying about receipt allows, judging and indexing.
 
 Principle: **a writer is a witness for what it had received**: after a removal, each writer of a thing may vouch for the removed node's plain-content commits that reached it, so a write the remover missed survives if any writer had it.
 

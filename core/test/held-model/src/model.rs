@@ -130,7 +130,7 @@ pub struct Outcome {
     /// Per thing, a path `me` could state for it now that gives it write (none: no entry).
     pub my_paths: BTreeMap<ThingId, Path>,
     /// Bodies dropped as covered whose cover no longer stands (invalid or not held):
-    /// never received, to be fetched again (spec/validity.md §2).
+    /// never received, to be fetched again (spec/validity.md §2.6).
     pub uncovered: BTreeSet<PartRef>,
     /// Every clock value after `now` at which the output may change with the held set unchanged
     /// (unparking, expiry, a body leaving history, a purge floor): between two of them, and after
@@ -228,7 +228,7 @@ pub fn creation(p: &Part) -> Option<RecordLink> {
     }
 }
 
-/// The records the node knows (spec/permissions.md §1: a record proves itself by its hash):
+/// The records the node knows (spec/permissions.md §1.3 Mint admin: a record proves itself by its hash):
 /// `Held::records`, and each held creation's whose commit is not parked and whose author and
 /// mint admin records are known (a node holds no part whose author or chain record it lacks).
 fn records(h: &Held, parked: &BTreeSet<CommitId>) -> World {
@@ -609,7 +609,7 @@ pub fn judged_with(h: &Held, ov: &Overlap) -> (Outcome, Timeline) {
 }
 
 /// Validity of part `i` of applied commit `c` by its authority, before any overlap: a record
-/// needs none (spec/permissions.md §1); a grant write, whether it applied; any other part (a role
+/// needs none (spec/permissions.md §1.3 Mint admin); a grant write, whether it applied; any other part (a role
 /// commit's `sync.0` among them), whether its delta is valid; no validity depends on a setting.
 fn part_valid(tl: &Timeline, c: &Commit, i: usize) -> bool {
     match &c.parts[i].body {

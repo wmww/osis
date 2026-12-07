@@ -434,7 +434,7 @@ impl NamesHeld<'_> {
     }
 
     /// Commit `c` is applied here with what its grant writes end: no reset of it names an entry
-    /// whose creation is not held (spec/permissions.md §2; such a commit applies none of its grant
+    /// whose creation is not held (spec/permissions.md §2.1; such a commit applies none of its grant
     /// writes, `apply::validity`). Invariant: a met name is a departure this node holds whole,
     /// so it never boxes a holder an epoch's rotator saw depart into that epoch: a finalize held
     /// without the write it ends removes nobody here, yet its rotation would count.

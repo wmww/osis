@@ -88,7 +88,7 @@ pub enum Hold {
     /// Every delta of it dropped (as covered, expired or purged), with what it keeps.
     Dropped(Dropped),
     /// None of its deltas held here: a part that may still arrive late, or never, or one dropped
-    /// under a cover since turned invalid (`retention::uncover`) (spec/validity.md §2: a
+    /// under a cover since turned invalid (`retention::uncover`) (spec/validity.md §2.6: a
     /// snapshot's copies of their writes count).
     Missing(Missing),
 }
@@ -667,7 +667,7 @@ indexes! {
     pub retention: JMap<Tid, Vec<(Point, Arc<osis_schema::core_types::RetentionSetting>)>>,
     /// Parts writing beyond what their commit alone allows them, judged from the part and its
     /// header: `secrets.0` and `keys.0` parts of role commits beyond their grantees' boxes (a
-    /// may-grant grant may carry only those, spec/permissions.md §2).
+    /// may-grant grant may carry only those, spec/permissions.md §2.3).
     pub overreach: JSet<(CommitId, usize)>,
     /// Keyed boxes per holder: holder -> (thing, box key), from `secrets.0` entries seen.
     pub boxes_to: JSetMap<Tid, (Tid, osis_base::Value)>,
@@ -2162,7 +2162,7 @@ impl Core {
     }
 
     /// This node's tid: its node thing, which it writes as and holds roles as
-    /// (spec/permissions.md §1, own things).
+    /// (spec/permissions.md §1.2, own things).
     pub(crate) fn tid(&self) -> Tid {
         self.id.tid()
     }
@@ -2894,7 +2894,7 @@ fn then<T, U>(r: Result<T>, f: impl FnOnce() -> Result<U>) -> Result<T> {
 /// The transaction's end, steps 1 and 2 (notes/engine.md): the flows while their writes bring
 /// things into the node closure.
 fn end_flows<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
-    // explicit lowerings applied get this node's addenda (spec/validity.md §2),
+    // explicit lowerings applied get this node's addenda (spec/validity.md §2.4 Writing addenda),
     // on what the node closure holds as this transaction leaves it (a node writes only
     // what it holds, spec/sync-set.md §2 Writing). The flows' own writes may bring
     // things into the node closure (an addendum makes the content it vouches for

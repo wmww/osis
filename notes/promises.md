@@ -22,7 +22,7 @@ Each has one umbrella issue: the root cause as far as known, its faces (the deta
 - **Unknown schemas and wrong types are not refused at sync** (Schema & types; spec/versioning.md §2): holds.
 - **A thing may have any number of holders: things, keys, the public** (Permissions; spec/permissions.md Who holds roles): holds except a rotation of about 6,000 holders passes `MAX_BLOB` (`Contents` paging unbuilt: account-evidence-per-unit); the API shows no dispute whose holder is a key (key-grant-disputes-unlisted).
 - **Roles nest; sync receives without decrypting** (Permissions; Sync): holds except a sync holder opens the header of every role commit it opens, naming the other things and aspects it writes (broken at the root: keeper-learns-past-promise, Headers of role commits).
-- **may_grant grants up to the holder's own role** (Permissions): holds where every hop of the path gives admin or carries the flag (spec/permissions.md §2); a grant below write waits on nobody (osis-engine `tests_derived::sharing_outside_the_mint_admin_costs_a_write_rotation_for_a_writer_alone`).
+- **may_grant grants up to the holder's own role** (Permissions): holds where every hop of the path gives admin or carries the flag (spec/permissions.md §2.3); a grant below write waits on nobody (osis-engine `tests_derived::sharing_outside_the_mint_admin_costs_a_write_rotation_for_a_writer_alone`).
 - **A role through a chain is the least role of the chain** (Permissions): holds (roles-model `paths`, osis-perm differentials) except a grant naming the author's own account on a nested thing is dropped when the author's hop into the account is a grant write (paired-node-grant-to-its-account).
 - **Connected nodes sync what they have in common; a thing comes with the part of its closure it reads** (Sync): holds (every thing synced under its own thing unit by all its readers, spec/sync-set.md §2).
 - **Edits merge with no user intervention, recursively** (Data merging; spec/crdt.md §1): holds (crdt-model differential).
@@ -43,7 +43,7 @@ Each has one umbrella issue: the root cause as far as known, its faces (the deta
 - **Ephemeral data converges like durable data** (Convergence; spec/sync-compaction.md §2): holds except an entry refused for the memory cap comes again only with its next listing (sync-unbuilt).
 - **A write too large for one commit is refused whole, never split** (Commits): holds.
 - **A node applies all parts of a commit it may read at once, or none** (Commits): holds (notes/whole-commits.md; `held_set_decides` late parts).
-- **Each part is authorized on its own thing** (Commits): holds except a cover that turns invalid takes with it the live writes of others it alone carried (covered-drop-final, Writes gone alike; rule: spec/validity.md §2 "A cover is its writer's edit").
+- **Each part is authorized on its own thing** (Commits): holds except a cover that turns invalid takes with it the live writes of others it alone carried (covered-drop-final, Writes gone alike; rule: spec/validity.md §2.6 "A cover is its writer's edit").
 - **A wrong local clock harms only that node's own writes** (Clocks; spec/sync-hostile.md §1): holds except a node whose clock reads the same at every boot may never end a pass (pass-wait-clock-reset-at-boot).
 
 ## Confidentiality (spec/crypto.md, Properties)

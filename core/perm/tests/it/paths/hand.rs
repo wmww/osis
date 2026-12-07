@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 #[test]
 fn descent_leaves_and_until() {
     rows(&[
-        // spec/permissions.md §1: a write by descent rests on the record grants; a lowering of a record
+        // spec/permissions.md §1.4 Paths: a write by descent rests on the record grants; a lowering of a record
         // grant audits what goes through it.
         ("a_write_by_descent_is_judged_along_the_record_grants", || {
             let (mut w, ..) = paired();
@@ -195,7 +195,7 @@ fn a_marked_hop_under_a_removal_with_a_list() {
     }
 }
 
-// spec/permissions.md §2: a self-removal (a path ending at the holder) audits nothing and raises
+// spec/permissions.md §2.3: a self-removal (a path ending at the holder) audits nothing and raises
 // nothing.
 #[test]
 fn a_self_removal_by_path_end_audits_nothing() {

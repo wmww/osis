@@ -42,7 +42,7 @@ fn setup_built() -> (LocalPeer, Tid, Tid, Tid) {
     (lp, d, b, c)
 }
 
-// notes/removal.md; spec/validity.md §2: Bob's edit X made offline before
+// notes/removal.md; spec/validity.md §2.1: Bob's edit X made offline before
 // the removal and Y after it are both invalid wherever the removal is held; his edit Alice had
 // received stays (the frontier covers it); Bob's own node un-merges both.
 #[test]
@@ -121,7 +121,7 @@ fn carol_variant() {
 #[test]
 fn unmerge_restores_register() {
     let (mut lp, d, b, _) = setup();
-    // an un-merge study: nobody vouches (Carol would, spec/validity.md §2)
+    // an un-merge study: nobody vouches (Carol would, spec/validity.md §2.3 Addenda)
     for p in &mut lp.peers {
         p.engine.write_addenda(false);
     }
@@ -156,7 +156,7 @@ fn overlapping_counters() {
 }
 
 // spec/commits.md §4 (overlapping counters void both commits but for their `created.0`: a
-// record needs no authority, spec/permissions.md §1): Alice's minting of T is void by a second
+// record needs no authority, spec/permissions.md §1.3 Mint admin): Alice's minting of T is void by a second
 // commit of her session reusing its counters on T's register; Bob drops the register's value,
 // and the minting still counts as T's creation.
 #[test]
@@ -292,7 +292,7 @@ fn equivocation_under_snapshot_dot_reads_snapshot_copy() {
     }
 }
 
-// spec/validity.md §1, §2: Alice removes Bob holding his compacted tag and his
+// spec/validity.md §1.7 Frontier, §2.6: Alice removes Bob holding his compacted tag and his
 // uncompacted register write: her frontier lists both, compacted or not; both stay, at Alice
 // and at a fresh node that never gets the compacted commit (the snapshot vouches for it).
 #[test]
@@ -788,7 +788,7 @@ fn snapshot_before_grant_counts() {
     assert_eq!(tags(&mut lp, 2, d), BTreeSet::from(["x".to_string()]), "after a restart");
 }
 
-// spec/validity.md §2: Carol compacts the tags (her snapshot carries Bob's and Alice's
+// spec/validity.md §2.6: Carol compacts the tags (her snapshot carries Bob's and Alice's
 // writes, none of hers); Alice then removes Carol with a frontier that lacks the snapshot. A
 // fresh node receiving everything reads what Alice reads (Carol's snapshot gives nothing; the
 // writes come from their own commits).
@@ -940,7 +940,7 @@ fn differing_key_copy_shows_only_its_key() {
     }
 }
 
-// spec/validity.md §2: commit-form writes a valid snapshot carries count: nothing judges
+// spec/validity.md §2.6: commit-form writes a valid snapshot carries count: nothing judges
 // them per author.
 #[test]
 fn commit_form_carried_writes_vouched() {
@@ -968,7 +968,7 @@ fn write_reg(lp: &mut LocalPeer, i: usize, t: Tid, v: &str) -> osis_engine::Resu
     lp.peers[i].commit(m)
 }
 
-// spec/permissions.md §1 (a path climbs role grants, record grants included), §4: n0 is mint
+// spec/permissions.md §1.7 (a path climbs role grants, record grants included), §4: n0 is mint
 // admin of A, A writes B, B admin of C (n1 mint admin of B and C). n0's write on C applies at n0 and a receiver; a
 // node with no path may not write C. A fresh reader of C given n0's certificates for C but A's
 // raw record (the record-link step) holds nothing of the write until that record arrives.
@@ -1053,7 +1053,7 @@ fn index_of(e: &osis_engine::Engine) -> osis_engine::engine::IndexDigest {
     e.index_digest().without_held()
 }
 
-// spec/permissions.md §2 (writing inside an entry it does not create is bad input; a new entry holding the whole grant): a write inside a holder's entry
+// spec/permissions.md §2.1 (writing inside an entry it does not create is bad input; a new entry holding the whole grant): a write inside a holder's entry
 // is refused, so field changes cannot compose (was: a change adding `until`, then one raising
 // the role, left an admin grant with no `until`); written as remove + put, each change is the
 // whole grant.
@@ -1119,7 +1119,7 @@ fn churn_resets(k: usize) -> (usize, usize) {
     last
 }
 
-// spec/permissions.md §2: a grant write resets the holder's current entry alone, so a holder's
+// spec/permissions.md §2.1: a grant write resets the holder's current entry alone, so a holder's
 // k-th grant and removal carry as many resets at 2 and at 20 rounds of churn.
 #[test]
 fn holder_churn_resets_are_flat() {
@@ -1449,7 +1449,7 @@ fn differing_copies_join_by_copy_order_alike() {
     }
 }
 
-// spec/validity.md §2, spec/history.md §2 (compaction): Alice's commit C writes `x:m.0` and
+// spec/validity.md §2.6, spec/history.md §2 (compaction): Alice's commit C writes `x:m.0` and
 // `t:reg.0` (another purge-by class, another blob). A node that gets Alice's snapshot of `x:m.0`
 // and the blob of C without its `x:m.0` delta (dropped at the peer after compaction) holds C
 // without that delta and takes C's write from the snapshot, in either order; the delta coming
@@ -1549,7 +1549,7 @@ fn snapshot_differing_copy_never_covers_body() {
     }
 }
 
-// spec/history.md §5 (covering copies), spec/validity.md §2: writer W's snapshot
+// spec/history.md §5 (covering copies), spec/validity.md §2.6: writer W's snapshot
 // carries co-writer X's write to a kept register (relative keep-at-least, X's write live, past
 // MAX_DRIFT) with a greater value. It wins the copy order, but X's body is not covered by it,
 // and is kept; once W is removed with a frontier not listing the snapshot, X's write reads again.
@@ -1778,7 +1778,7 @@ fn lowered_compactor_snapshot_by_frontier() {
     }
 }
 
-// spec/validity.md §2: a write a valid snapshot gives stays although a reader's snapshot
+// spec/validity.md §2.6: a write a valid snapshot gives stays although a reader's snapshot
 // copying it (invalid, so giving none of its writes) is held too, in either order: one carrier's
 // copy never voids another's.
 #[test]
@@ -1816,7 +1816,7 @@ fn reader_copy_voids_no_valid_carrier() {
     }
 }
 
-// spec/crdt.md §4.6, spec/validity.md §2: Bob's write is carried, without its commit, by
+// spec/crdt.md §4.6, spec/validity.md §2.6: Bob's write is carried, without its commit, by
 // Alice's valid snapshots S and S2 (later, covering S) and a reader's invalid one R. Dropping S's
 // body as covered leaves S2's copy and R's invalid one, which voids nothing: the write stays
 // whether R arrived before or after the drop.
@@ -1994,7 +1994,7 @@ fn removed_holder_write_compacted_earlier_stays_alike() {
     }
 }
 
-// spec/validity.md §2, spec/crdt.md §4.6 (a function of the held set): Bob's tag reaches a
+// spec/validity.md §2.6, spec/crdt.md §4.6 (a function of the held set): Bob's tag reaches a
 // fresh node inside Alice's snapshot S1 and Carol's later S2, which covers S1 (also with Bob's
 // own commit held and made invalid by his removal with an empty frontier: vouched for). Alice
 // removes Carol before receiving S2 (her frontier does not list it). A node holding S2 as valid
@@ -2179,7 +2179,7 @@ fn take_removal_and_role_removals(lp: &mut LocalPeer, i: usize, d: Tid, removal_
     lp.peers[i].reexamine().unwrap();
 }
 
-// spec/validity.md §2, spec/crdt.md §4.6: Alice's element, its delta dropped as covered by
+// spec/validity.md §2.6, spec/crdt.md §4.6: Alice's element, its delta dropped as covered by
 // her snapshot S, is removed by Bob, whose role removal then voids his removal. A node that applied
 // the removal while valid and one that got the role removal first both read the element: the rebuild
 // takes it again from S's copy, the dropped delta giving nothing (sim work_sets).
@@ -2207,7 +2207,7 @@ fn covered_drop_restored_after_remover_removed_alike() {
     assert_eq!(got[1].1, got[0].1, "one state");
 }
 
-// spec/validity.md §2, spec/crdt.md §4.6: as above, but the snapshot covering Alice's
+// spec/validity.md §2.6, spec/crdt.md §4.6: as above, but the snapshot covering Alice's
 // dropped delta is Carol's, and Alice removes Carol (frontier not listing it) and Bob together.
 // A node that dropped the delta under Carol's cover has it missing again once the role removals
 // arrive: without it, the element is gone whether Bob's removal applied valid before or arrived
@@ -2261,7 +2261,7 @@ fn covered_drop_coverer_and_remover_removed_alike() {
     assert_eq!(got[1], got[2], "cover drop, the role removals, then the removal, the delta fetched again");
 }
 
-// spec/validity.md §2, spec/history.md §5: as `covered_drop_restored_after_remover_removed`,
+// spec/validity.md §2.6, spec/history.md §5: as `covered_drop_restored_after_remover_removed`,
 // with the cover chained: Alice's delta dropped under her snapshot S1, S1 dropped under her S2.
 // S2's copy is the delta's write in the rebuild after Bob's removal turns invalid.
 #[test]
@@ -2317,7 +2317,7 @@ fn deliver_stripped(lp: &mut LocalPeer, from: usize, i: usize, ids: &BTreeSet<os
         .collect()
 }
 
-// spec/validity.md §2: the cover's validity flips back. Bob (admin) removes Carol before
+// spec/validity.md §2.6: the cover's validity flips back. Bob (admin) removes Carol before
 // seeing her S2, which covers Alice's S1; Alice removes Bob before seeing that removal, so it is
 // void and S2 valid again. A node that dropped S1 under S2 and got Bob's removal first has S1
 // missing, and drops S2 and Carol's tag while invalid; once Alice's removal arrives (S2 valid
@@ -2402,7 +2402,7 @@ fn cover_drop_coverer_flips_back_alike() {
     }
 }
 
-// spec/validity.md §2, spec/sync-compaction.md §1: as `coverer_lowered_after_cover_drop_alike_*`, with
+// spec/validity.md §2.6, spec/sync-compaction.md §1: as `coverer_lowered_after_cover_drop_alike_*`, with
 // an older valid snapshot S0 of Alice's that lacks Bob's tag. S1 missing again (S2 invalid) is no
 // body S0 covers: a compactor judging it against S0 keeps it, so once fetched again it gives
 // Bob's tag as at a node that never dropped it.
@@ -2448,7 +2448,7 @@ fn missing_snapshot_not_covered_by_older() {
     assert!(tags(&mut lp, i, d).contains("bob"), "S1 back");
 }
 
-// spec/validity.md §1.7 (frontier: received headers, never a snapshot's claims), §2: Bob's
+// spec/validity.md §1.7 (frontier: received headers, never a snapshot's claims), §2.6: Bob's
 // tag reaches a fresh node only through Carol's snapshot S; Alice removes Carol with a frontier
 // not listing S; the fresh node holds Bob's headers without his parts. Whether S came first
 // (valid, then invalid) or after the removal, the fresh node's frontier for Bob lists exactly
@@ -3321,7 +3321,7 @@ fn invalid_insert_leaves_no_trace_in_order() {
     lp.advance(DAY);
     remove(&mut lp, 0, d, b);
     lp.advance(DAY);
-    // received after the removal's `ts`: no addendum of Carol's vouches for it (spec/validity.md §2)
+    // received after the removal's `ts`: no addendum of Carol's vouches for it (spec/validity.md §2.3 Addenda)
     sync(&mut lp, 1, 2);
     op(&mut lp, 2, &TEXT, vec![], 2, "y");
     op(&mut lp, 2, &TEXT, vec![], 3, "z");
@@ -3526,7 +3526,7 @@ fn a_removed_writers_write_forged_at_the_removals_ts_is_lost_everywhere() {
     }
 }
 
-// spec/validity.md §1 (drops: falls, security), §2.1 Position: Bob, an admin, is removed; a copy
+// spec/validity.md §1.4 (drops: falls, security), §2.1 Position: Bob, an admin, is removed; a copy
 // of his node from before he learned of it grants Carol admin stamped at exactly the removal's
 // `ts`, sent only after the removal reached every node. Ordered before the removal or after it by
 // the tids, the grant is no part of the removal's frontier: Carol's role is what Alice gave her at

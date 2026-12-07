@@ -653,9 +653,9 @@ fn a_pending_grant_read_before_and_after_its_signer_is_known_is_one_source() {
     lp.peers[1].engine.check_index();
 }
 
-// spec/permissions.md §2: a holder whose grant carries the may-grant flag grants a new holder up
+// spec/permissions.md §2.3: a holder whose grant carries the may-grant flag grants a new holder up
 // to its own role, and cannot change or remove anyone else; a holder leaves by self-removal.
-// spec/permissions.md §2 (may-grant scope)
+// spec/permissions.md §2.3 (may-grant scope)
 #[test]
 fn may_grant_power() {
     let (mut lp, ps) = people(3);
@@ -687,7 +687,7 @@ fn may_grant_power() {
     assert_eq!(rot.commits.len(), 1);
 }
 
-// notes/removal.md; spec/validity.md §1, §2: the lowerer's frontier,
+// notes/removal.md; spec/validity.md §1.7 Frontier, §2.1: the lowerer's frontier,
 // from its receipt record, keeps the edits it received and drops the lowered holder's edits
 // it never saw (made before) and those made after.
 // spec/validity.md §1.7 (frontier received)
@@ -890,7 +890,7 @@ fn intermediate_grantor_covered() {
 }
 
 // spec/crdt.md §8 (frontiers and absorbed are no receipts): absorbed commits count only with a held header, spec/validity.md §1,
-// §2 (a valid s vouches for every write it carries): reader M leaves and X rotates M away; X's
+// §2.6 (a valid s vouches for every write it carries): reader M leaves and X rotates M away; X's
 // rotation is compacted away: Alice snapshots `secrets.0` and `keys.0`, so peers drop its blobs,
 // header included, and late joiner Bob gets only the snapshots. Bob cannot tell the absorbed
 // commit from one X signed ahead, so his removal of X does not list it; Alice, still holding it,
@@ -1122,7 +1122,7 @@ fn link_redeem_single_use() {
     assert!(lp.peers[2].engine.redeem(&link, &ps2, true).is_err());
     assert_eq!(lp.peers[2].engine.role_on(&d), None);
     // the sharer finalizes the used link: a removal of the absent grant, with its frontier
-    // (spec/permissions.md §2, spec/links.md §4 Finalized)
+    // (spec/permissions.md §2.1, spec/links.md §4 Finalized)
     let fin = lp.peers[0].engine.finalize_link(&link.k, &l).unwrap();
     assert!(lp.peers[0].engine.header(&fin.commits[0]).unwrap().frontier.is_some());
 }
@@ -1253,7 +1253,7 @@ fn finalize_due_after_pass(e: &mut osis_engine::Engine, k: &Tid) -> Vec<Tid> {
     e.link_finalize_due(k).unwrap()
 }
 
-// spec/links.md §4 (link finalized), spec/validity.md §1: an expired link is due for finalization on both of the sharer's
+// spec/links.md §4 (link finalized), spec/validity.md §1.4: an expired link is due for finalization on both of the sharer's
 // nodes (the seed thing is the account's); both finalize concurrently without conflict. A seed
 // holder whose clock lags signs a grant by its may-grant as L dated before `until`, after both removals:
 // their frontiers do not cover it, so it is void at every peer, whether it arrives before or
@@ -1327,7 +1327,7 @@ fn until_link_backdated_grant_void() {
     }
 }
 
-// spec/crypto.md §4, spec/permissions.md §2 (finalize): keys read no clock: a grant past its
+// spec/crypto.md §4, spec/permissions.md §2.3 (finalize): keys read no clock: a grant past its
 // `until` is no departure by itself; the node about to encrypt finalizes it, a removal with no
 // frontier carrying the rotation, which is then the departure and covered.
 #[test]
@@ -1546,7 +1546,7 @@ fn aks_of(lp: &LocalPeer, i: usize, c: &CommitId) -> BTreeSet<String> {
     lp.peers[i].engine.header(c).unwrap().aspects.iter().map(|a| a.ak.as_str().to_string()).collect()
 }
 
-// spec/permissions.md §2, §3: a writer leaving a doc is a self-removal: no rotation in it, the
+// spec/permissions.md §2.3, §3: a writer leaving a doc is a self-removal: no rotation in it, the
 // leaver drops what it lost; the next node that may rotate does, and the leaver's old secrets
 // open nothing new.
 #[test]
@@ -1570,7 +1570,7 @@ fn writer_leaves() {
     assert!(sealed_write(&mut lp, 0, d, "after").is_empty(), "the leaver's old secrets open nothing new");
 }
 
-// spec/permissions.md §2, §3: a node removing its account from an organization (its only authority
+// spec/permissions.md §2.3, §3: a node removing its account from an organization (its only authority
 // there comes through the account) is a self-removal; the organization's admin rotates later.
 #[test]
 fn node_removes_account_from_an_org() {
@@ -1592,7 +1592,7 @@ fn node_removes_account_from_an_org() {
     assert!(sealed_write(&mut lp, 2, t, "after").is_empty(), "neither node reads what follows");
 }
 
-// spec/permissions.md §2, spec/validity.md §1: a self-removal is audited like any write. Node d1 removes
+// spec/permissions.md §2.3, spec/validity.md §1: a self-removal is audited like any write. Node d1 removes
 // its account P from alice's doc, unseen; d2 then removes d1 from P with a frontier that misses
 // it (d1's backdated forgery, in effect): every reader drops it and P keeps its role. Had d2
 // received it first, its frontier covers it and the leave stands.
@@ -1664,7 +1664,7 @@ fn write_link_rotates_as_signer() {
     assert_eq!(sealed_write(&mut lp, 0, d, "after"), BTreeSet::from([2]), "the removed joiner reads nothing new");
 }
 
-// spec/crypto.md §4 (covers by names), spec/permissions.md §2 (finalize). A node granted write
+// spec/crypto.md §4 (covers by names), spec/permissions.md §2.3 (finalize). A node granted write
 // with `until` while another admin rotated write only (a lowering it had not seen with the grant)
 // keeps its box at the current read epoch. Once `until` passes, the next writer finalizes the
 // grant before encrypting, rotating read, and the node thing holds none of it.
@@ -1712,7 +1712,7 @@ fn link_key_writes_commit_form() {
     }
 }
 
-// spec/validity.md §1; spec/data-model.md §6: a lowering's frontier above `CHUNK_THRESHOLD`
+// spec/validity.md §1.7 Frontier; spec/data-model.md §6: a lowering's frontier above `CHUNK_THRESHOLD`
 // goes by link; a node holding the lowering waits for the frontier's blobs, then judges the
 // lowered writer's covered writes by it (valid, not dropped as by an empty frontier), holding
 // one copy of its IDs.
@@ -2301,7 +2301,7 @@ fn rekey_reaches_thing_below() {
     assert_eq!(sealed_write(&mut lp, 2, t, "member"), BTreeSet::from([0]));
 }
 
-// spec/validity.md §1, spec/history.md §2: an admin lowerer lists every received commit of the lowered
+// spec/validity.md §1.7 Frontier, spec/history.md §2: an admin lowerer lists every received commit of the lowered
 // writer, whatever its purge-by and whoever's snapshot covers it; each stays valid.
 #[test]
 fn frontier_lists_covered_deltas_of_every_purge_by() {
@@ -2336,7 +2336,7 @@ fn frontier_lists_covered_deltas_of_every_purge_by() {
     }
 }
 
-// spec/permissions.md §1 (mint admin), §3; spec/wire.md §3: account 0
+// spec/permissions.md §1.3 (mint admin), §3; spec/wire.md §3: account 0
 // creates O (a chat) with itself as mint admin: its creation commit
 // carries `created.0` alone on O, a dependent of account 0 until its first grant makes it
 // independent. It grants account 1 admin, accounts 2 and 3 write. Its admins are
@@ -2407,7 +2407,7 @@ fn chat_by_record() {
     assert_eq!(lp.peers[3].engine.role_on(&t), Some(Role::Write));
 }
 
-// spec/permissions.md §2: removing a mint admin's record grant, which no entry holds, resets an
+// spec/permissions.md §2.1: removing a mint admin's record grant, which no entry holds, resets an
 // entry of the removal's own delta: it ends the grant at every node in any arrival order (the
 // commits that made the thing and the second admin before it, or the removal first).
 #[test]
@@ -2464,7 +2464,7 @@ fn first_grant_on_dependent_thing_rotates_first() {
     assert_eq!(sealed_write(&mut lp, 1, o, "after"), BTreeSet::new(), "the removed mint admin opens nothing new");
 }
 
-// ---- The last admin (spec/permissions.md §1) ----
+// ---- The last admin (spec/permissions.md §1.6 Admins) ----
 
 /// Whether the error is the last-admin refusal for `t`.
 fn leaves_no_admin(r: osis_engine::Result<osis_engine::flows::Done>, t: Tid) -> bool {
@@ -2587,7 +2587,7 @@ fn a_dependent_thing_marked_adminless_stays_dependent() {
 // leave at once, each with the other standing in its own view, so each passes its check; both
 // leaves apply everywhere and the thing has no admin. Nothing fails at either node; each still
 // reads what it read. Two admins removing each other at once instead leave one (the earlier
-// removal applies; the later one's author has no authority then, spec/validity.md §1).
+// removal applies; the later one's author has no authority then, spec/validity.md §1.3 Passes).
 #[test]
 fn concurrent_leaves_leave_no_admin() {
     let (mut lp, ps, t) = granted(2, &[(1, Role::Admin)]);
@@ -2609,7 +2609,7 @@ fn concurrent_leaves_leave_no_admin() {
     }
 }
 
-// spec/permissions.md §1.6 (The last admin), spec/validity.md §1 (drops): G's admin Y (granted by P) made Z the
+// spec/permissions.md §1.6 (The last admin), spec/validity.md §1.4 (drops): G's admin Y (granted by P) made Z the
 // only standing admin of T, a thing minted with G, by granting Z and then removing G's record
 // grant on T. P removing Y from G audits Y's grant writes, T's included, but P's frontier lists
 // every write of Y's it holds, so at P they stand: the removal goes through and T keeps Z.
@@ -2633,7 +2633,7 @@ fn a_removal_by_audit_keeps_what_its_writer_holds() {
     }
 }
 
-// spec/permissions.md §2 (self-removal: authority through the holder does not count): a node of
+// spec/permissions.md §2.3 (self-removal: authority through the holder does not count): a node of
 // account P, the mint admin of a thing, removes P's record grant (another admin
 // stays). Its only authority there came through P, so it is a self-removal: no rotation, and
 // it applies at every node.
@@ -2653,7 +2653,7 @@ fn mint_admin_record_grant_removed_by_its_node() {
     assert_eq!(lp.peers[0].engine.role_on(&o), None);
 }
 
-// spec/permissions.md §1 (mint admin removable), notes/permissions.md, Moving a thing: a move is a grant then a
+// spec/permissions.md §1.6 (mint admin removable), notes/permissions.md, Moving a thing: a move is a grant then a
 // removal. T minted in a content commit with admin account A; A grants holder B admin
 // on T, then B's admin removes A's record grant: T keeps its tid and content, B's nodes read and
 // write it, A's node opens nothing written since (the removal rotated T) and cannot write it.

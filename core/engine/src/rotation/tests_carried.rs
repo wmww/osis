@@ -11,7 +11,7 @@
 //! from then on is under an epoch W opens, whatever W writes with what it holds (a rotation of
 //! X1 past the knowing keyset, a box at a keyset nobody holds, a backdated rotation of G).
 //! It holds because A holds the removal with the keyset, so every commit of W on X1 or G that
-//! the removal's frontier does not list is invalid at A (spec/validity.md §2), backdated
+//! the removal's frontier does not list is invalid at A (spec/validity.md §2.1), backdated
 //! ones too.
 
 #![allow(clippy::unwrap_used)]

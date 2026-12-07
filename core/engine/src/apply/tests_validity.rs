@@ -75,7 +75,7 @@ mod tests {
     use osis_schema::core_types as ct;
     use std::collections::BTreeSet;
 
-    // spec/permissions.md §1, §2: the role-class aspects are written only by admins, except
+    // spec/permissions.md §1.1, §2.3: the role-class aspects are written only by admins, except
     // may-grant grants, which "carry the grantee's boxes for those roles". A grant's `secrets.0` part
     // that writes another holder's box is not the grantee's: it gets no may-grant exemption.
     #[test]
@@ -105,7 +105,7 @@ mod tests {
         let ai = h.aspects.iter().position(|a| a.ak.as_str() == "secrets.0").unwrap();
         assert!(lp.peers[0].engine.core.ix.overreach.contains(&(id, ai)));
     }
-    // spec/permissions.md §2, §3: a may-grant holder's grant boxing its grantee and, beside it, a
+    // spec/permissions.md §2.3, §3: a may-grant holder's grant boxing its grantee and, beside it, a
     // junk box keyed to the admin: the commit's `secrets.0` delta is judged whole, so the junk is
     // an overreach that voids the grantee's box with it (fails with a delta judged per holder's
     // boxes: the grantee's standing alone).
@@ -231,7 +231,7 @@ mod tests {
         assert!(e.read.epochs().any(|(_, x)| x.rotations.contains_key(&mine)), "the admin's rotation counts");
         assert_ne!(e.read.current(), before);
     }
-    // spec/permissions.md §2 (may-grant grant: no `keys.0`), spec/crypto.md §4 (Box records: a
+    // spec/permissions.md §2.3 (may-grant grant: no `keys.0`), spec/crypto.md §4 (Box records: a
     // rotation's alone): a may-grant holder granting an organization writes nothing in `keys.0`.
     // One also recording its grantee's box there gets no may-grant exemption: a record needs at
     // least write, which a reader lacks.
@@ -358,7 +358,7 @@ mod tests {
             assert_eq!(lp.peers[0].engine.core.ix.commits.get(&id).unwrap().valid()[ki], valid, "{what}");
         }
     }
-    // spec/permissions.md §1 (The role-class aspects of a thing), spec/crypto.md
+    // spec/permissions.md §1.1 (The role-class aspects of a thing), spec/crypto.md
     // §3 Actors: an `actor.0` write by a writer is invalid and makes nothing an actor; an
     // admin's is valid. Failed when `actor.0` needed write, as other aspects do.
     #[test]
@@ -385,7 +385,7 @@ mod tests {
         assert!(mark(&mut lp, 0), "an admin's is valid");
         assert!(lp.peers[2].engine.core.is_actor(&t));
     }
-    // spec/permissions.md §2 (writing inside an entry it does not create is bad input; a new entry holding the whole grant): a received `roles.0` delta
+    // spec/permissions.md §2.1 (writing inside an entry it does not create is bad input; a new entry holding the whole grant): a received `roles.0` delta
     // writing inside an entry it did not create is bad input, whoever signed it.
     #[test]
     fn nested_holders_write_is_bad_input() {
@@ -407,7 +407,7 @@ mod tests {
         assert!(matches!(lp.peers[1].receive(&pk.bytes, pk.blobs), Err(crate::Error::BadInput(_))));
         assert_eq!(lp.peers[1].engine.roster(&t).get(&b).map(|e| e.role), Some(Role::Write));
     }
-    // spec/permissions.md §2, spec/commits.md §4 (is joined on arrival): an may-grant holder's grant whose
+    // spec/permissions.md §2.3, spec/commits.md §4 (is joined on arrival): an may-grant holder's grant whose
     // `secrets.0` part boxes beyond its grantee is invalid whatever the arrival order; here the
     // `roles.0` part arrives first and the overreaching `secrets.0` part joins late.
     #[test]
@@ -441,7 +441,7 @@ mod tests {
         assert!(!m.valid()[si], "the late overreaching part is invalid");
         assert!(lp.peers[3].engine.core.ix.overreach.contains(&(id, si)));
     }
-    // spec/permissions.md §2: a may-grant grant's `secrets.0` delta carries only puts of its
+    // spec/permissions.md §2.3: a may-grant grant's `secrets.0` delta carries only puts of its
     // grantees' boxes. One that also resets a box entry (here one the receiver has not seen yet)
     // or a history box is un-merged at every node whatever the arrival order: validity depends on
     // the delta alone.
@@ -486,7 +486,7 @@ mod tests {
             assert_eq!(lp.peers[r].engine.get_typed(&t, &ct::SECRETS).unwrap().unwrap(), want, "receiver {r}");
         }
     }
-    // spec/permissions.md §2, spec/validity.md §2: an earlier grant on the same grant, arriving late, leaves an
+    // spec/permissions.md §2.3, spec/validity.md §2: an earlier grant on the same grant, arriving late, leaves an
     // may-grant grant unapplied, its boxes with no exemption: judged again though its author's roles
     // did not move, as where they came in the other order.
     #[test]
@@ -516,7 +516,7 @@ mod tests {
         assert_eq!(lp.peers[3].engine.body_valid(&id, &t, &secrets), lp.peers[4].engine.body_valid(&id, &t, &secrets));
         assert_eq!(lp.peers[3].engine.get_typed(&t, &ct::SECRETS).unwrap(), lp.peers[4].engine.get_typed(&t, &ct::SECRETS).unwrap());
     }
-    // spec/permissions.md §2, spec/validity.md §1.4: a late grant makes an may-grant holder an admin earlier,
+    // spec/permissions.md §2.3, spec/validity.md §1.4: a late grant makes an may-grant holder an admin earlier,
     // so its write on another's grant turns from a may-grant grant (no audit) into an audited write
     // (restores what the holder gave up, lowers): the grant's value is the same, the holder's
     // write falls, as where the grant came first.
@@ -580,7 +580,7 @@ mod tests {
             assert_eq!(lp.peers[r].engine.body_valid(&id, &t, &ak), Some(false), "receiver {r}");
         }
     }
-    // spec/permissions.md §2: a may-grant grant's `secrets.0` entries are new, created by its own
+    // spec/permissions.md §2.3: a may-grant grant's `secrets.0` entries are new, created by its own
     // delta. A record claiming the grantee's key at another holder's entry dot would merge into
     // that entry (the stored key wins), overwriting its box: not a put, no may-grant exemption.
     #[test]
@@ -621,7 +621,7 @@ mod tests {
         assert_eq!(box_entries(&forged).remove(0).0, a_dot);
         assert!(!super::super::validity::grantee_boxes_only(&t, &forged, &granted, None, &own), "a write into the admin's entry");
     }
-    // spec/permissions.md §2: the may-grant exemption is for an applied may-grant grant's boxes. A
+    // spec/permissions.md §2.3: the may-grant exemption is for an applied may-grant grant's boxes. A
     // reader pairing its own removal (which always applies) with a put that fails gets no
     // exemption: its boxes for the failed grantee and its history boxes are judged as its own
     // `secrets.0` write (admin), invalid. A redemption-shaped grant by an may-grant holder stays valid.
@@ -683,7 +683,7 @@ mod keys_tests {
     use osis_schema::core_types as ct;
     use osis_schema::Codec;
 
-    // spec/permissions.md §1 (role-class by admins), §3: a `keys.0` field other than the read,
+    // spec/permissions.md §1.1 (role-class by admins), §3: a `keys.0` field other than the read,
     // write and sync keysets and box records is an admin's to write. A writer's write of the admin keyset is invalid.
     #[test]
     fn writer_cannot_write_admin_keys_fields() {
@@ -977,7 +977,7 @@ mod keys_tests {
         assert!(!super::super::keys::secrets_patch(&mut ct::Secrets::default(), &rm(Some(&read)), &state), "a removal reading as gone is decoded, not patched");
     }
 
-    // spec/permissions.md §2: a may-grant grant carries the grantee's boxes only; a write of the
+    // spec/permissions.md §2.3: a may-grant grant carries the grantee's boxes only; a write of the
     // whole `secrets.0` value is no grantee's box
     #[test]
     fn may_grant_grant_cannot_replace_secrets() {

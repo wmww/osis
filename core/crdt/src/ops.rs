@@ -53,8 +53,9 @@ impl Writer {
         self.seen = out;
         self
     }
-    /// The origin dots of the writes whose content an undo wrote back (§4.6: from the undo
-    /// buffer, or a text undelete's char): the undo takes the earliest expiry among them (§4.7).
+    /// The origin dots of the writes whose content an undo wrote back (spec/history.md §14 Undo: from
+    /// the undo buffer, or a text undelete's char): the undo takes the earliest expiry among them
+    /// (spec/crdt.md §4.7).
     pub fn copied(&self) -> &BTreeSet<Dot> {
         &self.copied
     }

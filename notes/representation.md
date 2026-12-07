@@ -33,7 +33,7 @@ What breaks the requirement, found by auditing an earlier design that marked a t
 
 **Forks**: a side filters which held commits exist (notes/forks-design.md); every node always has a side; a write under a shared pre-fork epoch counts on both sides (the ordinary removal race).
 
-**May-grant** matters less than the properties above: narrowing it is acceptable where that fixes a problem. A path gives may-grant only where every hop gives admin or carries the flag (spec/permissions.md §2).
+**May-grant** matters less than the properties above: narrowing it is acceptable where that fixes a problem. A path gives may-grant only where every hop gives admin or carries the flag (spec/permissions.md §2.3).
 
 ## Limits
 - **Purges through other bags**: a purge of a thing reaches the stores of another bag carrying it only through that bag's current writers (notes/write-authority.md §4; issues/purge-not-prompt-at-carrying-bags.md). Prompt purge there is the goal, later.

@@ -67,8 +67,8 @@ pub fn typed_any(db: &Osis, aks: &[&str]) {
     db.register_schema("kept.osis", &format!("revision 1;\n{src}")).unwrap();
 }
 
-/// Kept a day after replaced: what an undo writing back a replaced value needs (spec/crdt.md
-/// §4.6).
+/// Kept a day after replaced: what an undo writing back a replaced value needs (spec/history.md
+/// §14 Undo).
 pub const DAY: osis::History = osis::History::Keep { until: osis::Time(0), after_replaced: std::time::Duration::from_secs(86_400) };
 
 /// A thing's setting keeping each of `entries`' history (spec/history.md §3 The setting).

@@ -1184,7 +1184,7 @@ fn departures_settle(lp: &mut LocalPeer, g: Tid, was: [Option<Role>; 5]) {
 }
 
 
-// spec/permissions.md §2 (finalize), spec/crypto.md §4 (rotating needs only the role to rotate; History box): mint admin A (0) rotates write leaving out admin X (2), then sets an
+// spec/permissions.md §2.3 (finalize), spec/crypto.md §4 (rotating needs only the role to rotate; History box): mint admin A (0) rotates write leaving out admin X (2), then sets an
 // `until` on writer D's (1) grant. Past it, X finalizes D with the rotation although it lacks the
 // current write secret: that epoch is superseded unread, and A, holding it, adds it to X's
 // epoch's history, so X reads what went under it.
@@ -1664,7 +1664,7 @@ fn bad_rotation_parts_read_as_missing() {
     }
 }
 
-// spec/crypto.md §4 Met, spec/permissions.md §2 (finalize; ends a superseded write and applies nothing): mint admin A (0)
+// spec/crypto.md §4 Met, spec/permissions.md §2.3 (finalize; ends a superseded write and applies nothing): mint admin A (0)
 // sets an `until` on writers D1 (2) and D2 (3), then renews D2 before it; admin B (1), not holding
 // the renewal, finalizes both past it, rotating to e. Where the renewal is held, the finalize's
 // write on D2 ends a write already superseded and applies nothing, yet the finalize is held whole,
@@ -1847,7 +1847,7 @@ fn grant_rotates_first_boxes_grantee_only() {
     assert!(lp.peers[4].engine.epochs(&g).unwrap().read.secret(&m).is_some(), "Z holds no secret of the rotation");
 }
 
-// spec/permissions.md §2 (finalize), §3 (re-seal a current holder): admin X (2) lacks write
+// spec/permissions.md §2.3 (finalize), §3 (re-seal a current holder): admin X (2) lacks write
 // (rotated leaving it out), so it may finalize writer D's (1) ended grant but cannot; A then
 // rotated read leaving D out. X boxes D nothing (a re-seal of an ended grant it
 // must finalize is no box to a current holder), so D never reads the new read epoch.
@@ -1870,7 +1870,7 @@ fn ended_holder_not_resealed() {
     assert!(!boxes_of(&mut lp, 2, g, tids[1]).contains(&osis_keys::aspects::box_key(tids[1], Role::Read, &e)), "X boxed ended D at the new read epoch");
 }
 
-// spec/permissions.md §2 (finalize): lacking a secret, wait for a re-seal, §3 (re-seal):
+// spec/permissions.md §2.3 (finalize): lacking a secret, wait for a re-seal, §3 (re-seal):
 // writers B and D, granted concurrently, each rotate G's read leaving the other out; reader X's
 // grant ends by `until` and mint admin A is gone. Each may finalize X but lacks the other's
 // fork (made by a writer); each re-seals the other at its own fork (X, ended, boxed nothing),
@@ -2064,7 +2064,7 @@ fn build_withdrawn_shape() -> (LocalPeer, Tid, Vec<Tid>, osis_crypto::Epoch, Vec
     (lp, g, tids, e_r, entry)
 }
 
-// spec/validity.md §1, a removal voided by its author's concurrent lowering,
+// spec/validity.md §1.4, a removal voided by its author's concurrent lowering,
 // spec/crypto.md §4 (Uses: established only): what R wrote under e_R while it held a2's removal
 // of M applying (W) reaches only e_R's box holders. M, a reader all along once D arrives, and N,
 // granted after, read what came after and never "w": e_R's names are met at no holder of its

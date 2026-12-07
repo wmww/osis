@@ -140,7 +140,7 @@ fn holding(w: &mut World, i: usize, t: &Tid) -> Option<Holding> {
     })
 }
 
-// spec/sync-set.md §2, spec/permissions.md §3: a strong grants nothing; removing a
+// spec/sync-set.md §2, spec/permissions.md §1.1: a strong grants nothing; removing a
 // reference removes nothing. Bob writes a strong to Alice's T he has no role on: nothing of
 // T reaches him, the strong is NotHeld. Alice grants Bob read, Bob holds T, then Alice writes
 // and drops her own strong: she lets T go, Bob's roster entry and his reads stay.
@@ -796,7 +796,7 @@ fn a_mint_admins_readers_read_a_thing_again_once_granted_again() {
     assert_eq!(value(&mut w, 0, &t2), Some(Value::Str("t2".into())), "Alice reads T2 again");
 }
 
-// spec/permissions.md §2 (Granting), notes/accounts.md (Pairing: a paired node acts for the account at admin):
+// spec/permissions.md §2.5 (Granting), notes/accounts.md (Pairing: a paired node acts for the account at admin):
 // Bob's node 1 mints T0 with admin his account and T with admin T0; his paired node 2 grants his
 // account admin on T: the grant stands (T's roster lists it), as it does when node 1 writes it.
 // Fails: node 2's grant is valid at both nodes but left out of T's roster.
@@ -837,7 +837,7 @@ fn record_chain_built(key1: bool) -> (World, (Tid, Tid, Tid)) {
 }
 
 // spec/sync-set.md §2 (T's keys open: read counts through chains of role grants, the lowest role
-// along a chain), spec/permissions.md §1: T0 admin on T1 and T1
+// along a chain), spec/permissions.md §1.7 Effective role: T0 admin on T1 and T1
 // admin on T2 by their record grants, each independent (or T1 left dependent): Alice, a reader of T0,
 // reads T1 and T2, and what is written on T2 after it was made independent.
 #[test]
@@ -1096,7 +1096,7 @@ fn a_direct_removal_saying_retain_keeps_a_copy_that_reads() {
     assert_eq!(value(&mut w, 0, &t), Some(Value::Str("bob".into())), "the copy reads: {}", w.why_role(0, &t));
 }
 
-// spec/permissions.md §2 (`retain`: an `until` passing saying retain), §3 (Retain), spec/sync-set.md
+// spec/permissions.md §2.2 (`retain`: an `until` passing saying retain), §3 (Retain), spec/sync-set.md
 // §3 (Release: a retained copy is excepted): Bob grants Alice read on T until a time, saying
 // retain; she holds T. The `until` passes while the two are cut off, so the release waits on no
 // pass and the timed loss's drop on hearing T's unit out: she keeps a copy of T that reads at

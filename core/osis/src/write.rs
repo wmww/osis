@@ -276,7 +276,7 @@ impl<'d> Write<'d> {
     /// A new thing with admin `admin` (its mint admin), stored with this commit: an actor
     /// (`NotActor` at commit otherwise: only an actor holds a role) the acting thing may write
     /// (`Permission` at commit otherwise). The mint admin is an ordinary admin, removable like any
-    /// other (spec/permissions.md §1).
+    /// other (spec/permissions.md §1.6 Admins).
     ///
     /// With `expires` the thing ends then, whole, at every node, and nothing can keep it longer:
     /// the expiry is part of what makes its tid. This commit expires with it, so its other writes

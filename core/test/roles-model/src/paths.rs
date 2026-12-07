@@ -110,7 +110,7 @@ pub enum Kind {
         /// its role. An admin grant lets its holder grant every role below admin whatever this says.
         may_grant: bool,
         /// A finalize: a removal carrying no frontier, ending a grant past its `until`
-        /// (spec/permissions.md §2).
+        /// (spec/permissions.md §2.3).
         finalize: bool,
     },
     /// `removal` names a part of the removal's commit: an addendum is keyed by commit ID
@@ -219,7 +219,7 @@ pub struct Commit {
     own_path: bool,
     /// The member pairs its path marks as joined by their direct grant (`World::push_marked`).
     pub direct: Vec<usize>,
-    /// The role a content-class part needs of its path (spec/validity.md §2): write, or admin
+    /// The role a content-class part needs of its path (spec/validity.md §2.2): write, or admin
     /// for a delta of an admin-only aspect. No generator here writes one needing admin.
     pub needs: Role,
     /// Whether an addendum may vouch for it (spec/validity.md §2.3 Addenda: a content commit's
@@ -230,7 +230,7 @@ pub struct Commit {
 /// Where a re-granted path's writes count from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Regrant {
-    /// spec/validity.md §2: the first point the settled walk gave the role.
+    /// spec/validity.md §2.5 Re-grant: the first point the settled walk gave the role.
     FirstApplied,
     /// notes/accounts.md (the collateral grantee): the first grant of each
     /// grant giving the role whose grantor held the right at its key in the reading, dropped or not
@@ -413,7 +413,7 @@ pub struct Rules {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Answers {
     /// The rule (`fixed`): it answers that cut alone, as a lowering's list exempts from its own
-    /// drops alone (spec/validity.md §1): the delta is valid as if the cuts answering it had not cut it. Per grant
+    /// drops alone (spec/validity.md §1.4): the delta is valid as if the cuts answering it had not cut it. Per grant
     /// of its path the grant gives the role just before the delta, or its last write before the
     /// delta is a cut answering it with the grant before that cut giving the role at the delta's
     /// `ts`; and every cut of the grant ordered after the delta answers it.
@@ -639,7 +639,7 @@ impl World {
             *finalize = *finalize && !leave && *holder != signer;
         }
         let marks_ok = direct.iter().all(|&k| k + 1 < all.len() && self.joins(all[k], all[k + 1]).len() >= 2);
-        // a grant write whose holder is its target is not applied (spec/permissions.md §1)
+        // a grant write whose holder is its target is not applied (spec/permissions.md §1.1)
         let to_itself = matches!(&kind, Kind::Grant { holder, .. } if *holder == on);
         let well = all.iter().collect::<BTreeSet<_>>().len() == all.len() && marks_ok && !to_itself;
         // a key lowering its own grant is the holder itself: its path has no hop (it rests on
@@ -879,7 +879,7 @@ impl World {
     pub fn leave(&self, i: Id) -> bool {
         self.commits[i].leave
     }
-    /// A part the walk orders: a grant write or a closing part (spec/validity.md §1).
+    /// A part the walk orders: a grant write or a closing part (spec/validity.md §1.1).
     pub fn grant_class(&self, i: Id) -> bool {
         matches!(self.commits[i].kind, Kind::Grant { .. } | Kind::Close | Kind::Purge { names: Names::Destroy })
     }
@@ -1387,7 +1387,7 @@ fn walk(w: &World, rules: &Rules, v: &View, d0: &Set) -> Walk {
             let lowering = rules.lowering(w, i).is_some() && !w.leave(i);
             let judged = if lowering { verdict.get(&i).copied() } else { None };
             // how it applies: by admin along its path (or its verdict), as a may-grant grant, or
-            // as a finalize (spec/permissions.md §2, along its stated path)
+            // as a finalize (spec/permissions.md §2.3, along its stated path)
             let mut by_flag = false;
             let mut as_finalize = false;
             match judged {
@@ -1839,7 +1839,7 @@ fn right_of(w: &World, rules: &Rules, v: &View, p: &Pass, valid: &Set, q: Id) ->
 }
 
 /// Whether request `q` holds role `r` on its thing (spec/history.md §2: exactly when a
-/// delta of it needing `r`, along its path, at its key would be valid, spec/validity.md §2): it stands
+/// delta of it needing `r`, along its path, at its key would be valid, spec/validity.md §2.1): it stands
 /// against each cut of its path below `r` (`stands`), a cut answered by its list or by a valid
 /// addendum by a holder of `r` against it (`purge_addenda`), or the path is re-granted for `r`.
 /// Under `purge_at_key` the first clause's role alone.

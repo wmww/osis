@@ -5,7 +5,7 @@
 //! drops) are kept in the order given; an update replays its component from the earliest key it
 //! touches, keeping the events given before any pass reached that key (`Walk::run`).
 //!
-//! The key hop (key, signer) (spec/permissions.md §1) is a grant like any, first on every path; a
+//! The key hop (key, signer) (spec/permissions.md §1.2) is a grant like any, first on every path; a
 //! record holding a key gives it admin from the start as a mint admin's record grant does.
 //! Components join through the grants a held part sets: a grant none sets stands at its record
 //! value or none, so every commit resting on one signer's key hop shares no component for it.
@@ -28,7 +28,7 @@ type Lvl = Option<Role>;
 pub type History = Vec<(Key, Option<Grant>)>;
 
 const ADMIN: Lvl = Some(Role::Admin);
-/// The two levels a cut is counted at (spec/validity.md §2: write, admin).
+/// The two levels a cut is counted at (spec/validity.md §2.1: write, admin).
 const LEVELS: [Role; 2] = [Role::Write, Role::Admin];
 
 /// One applied write on a grant in the settled walk, with what it found there (content reads the
@@ -39,7 +39,7 @@ pub struct Applied {
     pub value: Option<Grant>,
     /// The grant's value just before it (its last change, else the record value, else none).
     pub before: Option<Grant>,
-    /// An explicit write (§2): not a self-removal, a finalize or a may-grant grant.
+    /// An explicit write (spec/permissions.md §2.3 Explicit): not a self-removal, a finalize or a may-grant grant.
     pub explicit: bool,
     /// What the grant as restored just before it gave (spec/validity.md §1.1).
     pub restored: Option<Role>,
@@ -144,7 +144,7 @@ enum How {
     Finalize,
 }
 
-/// How the settled walk applies a grant write (§2, spec/validity.md §1.3).
+/// How the settled walk applies a grant write (spec/permissions.md §2.3, spec/validity.md §1.3).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Way {
     /// By admin along its path: an explicit write.
@@ -155,7 +155,7 @@ pub enum Way {
     MayGrant,
     /// As a finalize.
     Finalize,
-    /// A closing part (§1 Close).
+    /// A closing part (spec/permissions.md §1.5 Close).
     Close,
 }
 
@@ -210,7 +210,7 @@ struct Item {
     /// A self-removal: its path ends at the holder of the grant it sets.
     leave: bool,
     finalize: bool,
-    /// A closing part (§1 Close): `e` is its thing's close (`GrantInfo::close`).
+    /// A closing part (spec/permissions.md §1.5 Close): `e` is its thing's close (`GrantInfo::close`).
     close: bool,
     /// The closes of the holders of its hops: it rests on them, so it shares their component.
     under: Vec<E>,
@@ -246,7 +246,7 @@ impl Item {
     fn lowering(&self) -> bool {
         self.lowering_shape() && !self.leave
     }
-    /// The role of a grant write that may apply as a may-grant grant (§2): one adding a grant.
+    /// The role of a grant write that may apply as a may-grant grant (spec/permissions.md §2.3 May-grant grant): one adding a grant.
     fn flag_grant(&self) -> Lvl {
         (!self.leave && !self.finalize && !self.close).then(|| self.after()).flatten().and(self.value.map(|v| v.role))
     }
@@ -264,7 +264,7 @@ impl Item {
 struct GrantInfo {
     name: (Holder, Tid),
     record: bool,
-    /// Thing t's close (§1 Close), named (t, t): its applied closing parts are its entries. No
+    /// Thing t's close (spec/permissions.md §1.5 Close), named (t, t): its applied closing parts are its entries. No
     /// grant write sets it (one whose holder is its target is not well).
     close: bool,
     /// For a grant held by a thing: that thing's close.
@@ -324,7 +324,7 @@ pub(super) struct Walk {
     grants: Tab<GrantInfo>,
     /// Per thing, the grants it holds that are interned.
     held_by: BTreeMap<Tid, Vec<E>>,
-    /// Each thing's record `expires`: it closes there (§1 Close).
+    /// Each thing's record `expires`: it closes there (spec/permissions.md §1.5 Close).
     expires: BTreeMap<Tid, Time>,
     /// The applied closing parts by key, each with its thing.
     closes: BTreeSet<(Key, Tid)>,
@@ -545,7 +545,7 @@ impl Walk {
                 hops,
                 well,
                 leave: sh.leave,
-                // a removal of another holder's grant carrying no frontier, no self-removal (§2)
+                // a removal of another holder's grant carrying no frontier, no self-removal (spec/permissions.md §2.3 Finalize)
                 finalize: w.value.is_none() && w.frontier.is_none() && !sh.leave && holder != Holder::Thing(c.signer),
                 close: false,
                 under,
@@ -930,7 +930,7 @@ impl Walk {
         grantable(alive(v.as_ref(), ts), flag(v.as_ref()))
     }
 
-    /// Whether `e`'s holder is closed for a part at `ts` just before `k` (§1 Close): a closing part
+    /// Whether `e`'s holder is closed for a part at `ts` just before `k` (spec/permissions.md §1.5 Close): a closing part
     /// of it applied before `k`, stamped before `ts`. Invariant: a grant held by a closed thing
     /// gives nothing to a part stamped after the close, whatever is written on it.
     fn shut(&self, e: E, k: Key, ts: Ts) -> bool {
@@ -1019,7 +1019,7 @@ impl Walk {
         it.hops.iter().all(|&h| self.at(h, it.key, it.ts) == ADMIN)
     }
 
-    /// Whether `it`'s path gives may-grant at its role just before its key (§2): every hop, the
+    /// Whether `it`'s path gives may-grant at its role just before its key (spec/permissions.md §2.3 Path's may-grant): every hop, the
     /// key hop among them, lets its holder grant the role. Invariant: a hop that gives the role
     /// but neither admin nor the flag gives no may-grant through it, wherever it sits on the path.
     fn may_grant(&self, it: &Item) -> bool {
@@ -1108,7 +1108,7 @@ impl Walk {
                 How::Admin
             }
             None if !it.well => return,
-            // a closing part applies by admin on its thing and closes it (§1 Close)
+            // a closing part applies by admin on its thing and closes it (spec/permissions.md §1.5 Close)
             None if it.close => {
                 if !self.admin(&it) {
                     return;
@@ -1133,7 +1133,7 @@ impl Walk {
                 How::Flag
             }
         };
-        // a self-removal only lowers (§2)
+        // a self-removal only lowers (spec/permissions.md §2.3 Self-removal)
         if it.leave && it.value.is_some_and(|n| !old.is_some_and(|o| leaves(&n, &o))) {
             return;
         }
@@ -1313,7 +1313,7 @@ impl Walk {
         self.grant_ids.get(&(*holder, *target)).and_then(|&e| self.at(e, *key, key.ts))
     }
 
-    /// Whether the grant's holder is closed for a part at `ts` just before `key` (§1 Close).
+    /// Whether the grant's holder is closed for a part at `ts` just before `key` (spec/permissions.md §1.5 Close).
     pub(super) fn shut_before(&self, holder: &Holder, target: &Tid, key: &Key, ts: Ts) -> bool {
         self.grant_ids.get(&(*holder, *target)).is_some_and(|&e| self.shut(e, *key, ts))
     }
@@ -1472,7 +1472,7 @@ impl Walk {
     }
 }
 
-/// `n` lowers `o` in every component (§2 Self-removal): no role, may-grant flag or `until` above
+/// `n` lowers `o` in every component (spec/permissions.md §2.3 Self-removal): no role, may-grant flag or `until` above
 /// it, no `floor` below it.
 fn leaves(n: &Grant, o: &Grant) -> bool {
     let until = match (n.until, o.until) {

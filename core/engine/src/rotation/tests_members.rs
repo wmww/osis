@@ -209,7 +209,7 @@ fn keyless_holder_never_resealed() {
     assert_eq!(settle(&mut lp, &[0], &[b, p, q]), 0);
 }
 
-// spec/crypto.md §4 (Key access), model `D0_fa_flip`, spec/permissions.md §1: T's mint admin is
+// spec/crypto.md §4 (Key access), model `D0_fa_flip`, spec/permissions.md §1.3 Mint admin: T's mint admin is
 // X, so T's grant on X closes a cycle through the record grant and is keyless (X boxes T nothing).
 // Another admin of T removes X's record grant: T's grant is the only link left, it gains key
 // access, and X's admin re-seals T; nothing leaks to X's side meanwhile and nobody is locked out.
@@ -1633,7 +1633,7 @@ fn reseal_candidates_follow_the_finalize_before_them() {
     assert_eq!(sealed_at(&mut lp, 1, g, m), now, "M re-sealed at X's new keyset");
 }
 
-// spec/permissions.md §2 (finalize), §3 (re-seal): a holder lacking a box is a re-seal candidate
+// spec/permissions.md §2.3 (finalize), §3 (re-seal): a holder lacking a box is a re-seal candidate
 // until the clock reaches its grant's `until` (the grant counts as removed from then), then a
 // departure due and no candidate: the clock alone moves the candidates (`reseal_candidates` is a
 // memo, its time read up to the component's horizon), at that very millisecond.

@@ -781,9 +781,9 @@ impl World {
     }
 
     /// Node `i` grants `holder` `grant` on `t`, then tells it (`tell`), as a grantee handed a
-    /// locator is told (core tells no grantee, spec/permissions.md §2).
+    /// locator is told (core tells no grantee, spec/permissions.md §2.5).
     pub fn told(&mut self, i: usize, t: Tid, holder: Tid, grant: &osis_schema::core_types::Grant) -> osis_engine::Result<osis_engine::flows::Done> {
-        // only an actor is granted a role (spec/permissions.md §2): made one where node `i` may
+        // only an actor is granted a role (spec/permissions.md §2.5): made one where node `i` may
         let done = self.write(i, |e| {
             if holder != Tid::PUBLIC {
                 let _ = e.set_actor(&holder, true);

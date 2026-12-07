@@ -202,7 +202,7 @@ fn granted_told(tell: bool) -> (World, Tid) {
     (w, t)
 }
 
-// spec/permissions.md §2, interim (notes/representation.md Build order): was First entry: a grant nobody is told of is valid and
+// spec/permissions.md §2.5, interim (notes/representation.md Build order): was First entry: a grant nobody is told of is valid and
 // gives its holder's nodes nothing: Bob, holding T by a strong, reads nothing of it; told (a
 // locator), he enters T at Alice's node and reads it.
 #[test]

@@ -865,7 +865,7 @@ fn an_addendum_at_its_authors_removals_ts_counts_when_vouched_for() {
 }
 
 // spec/history.md §5 (Covered: by a valid snapshot the node holds), §12 (Forgetting), spec/validity.md
-// §2: a snapshot its writer made after a removal it had not received is invalid where the
+// §2.6: a snapshot its writer made after a removal it had not received is invalid where the
 // removal is held, so it drops nothing there and nothing becomes forgettable; a remaining
 // writer's snapshot of the same state does drop the body.
 #[test]

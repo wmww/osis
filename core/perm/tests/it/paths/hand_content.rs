@@ -37,7 +37,7 @@ fn a_write_the_remover_or_a_writer_received_shows_a_later_one_does_not() {
     assert_eq!(verdict(&w, &all(&w, &[r]), witnessed), Some(Content::Valid(By::Vouched)));
 }
 
-// spec/validity.md §2: a write is judged along its stated path alone.
+// spec/validity.md §2.1: a write is judged along its stated path alone.
 #[test]
 fn a_write_on_a_cut_path_never_shows_by_another_path_its_signer_holds() {
     let (mut w, ..) = paired();
@@ -69,7 +69,7 @@ fn a_made_up_key_holds_nothing_where_the_removal_is_trusted() {
     agree_all(&w, &[r]);
 }
 
-// spec/validity.md §2: a removal reaches a unit only through a node holding both.
+// spec/validity.md §2.4 Writing addenda: a removal reaches a unit only through a node holding both.
 #[test]
 fn a_removal_logged_only_where_the_node_wrote_leaves_a_window() {
     let (mut w, gx, _) = paired();
@@ -110,7 +110,7 @@ fn a_grant_the_removal_does_not_list_falls_and_a_listed_one_stands() {
     assert_eq!(p.status(&inp.ids[&gs]), Some(Status::Applied));
 }
 
-// spec/validity.md §1: the same for a removal X made: unlisted, it is undone and A2 holds T1
+// spec/validity.md §1.4: the same for a removal X made: unlisted, it is undone and A2 holds T1
 // again; listed, it stands.
 #[test]
 fn a_removal_the_removed_party_made_stands_only_where_listed() {
@@ -416,7 +416,7 @@ fn admin() -> Option<Grant> {
     Some(Grant::new(R::Admin))
 }
 
-// spec/permissions.md §1: a commit signed as S on S, nothing listed, has the members [S] and rests
+// spec/permissions.md §1.4 Paths: a commit signed as S on S, nothing listed, has the members [S] and rests
 // on its key hop alone; along any other path it names S twice.
 #[test]
 fn a_thing_writes_on_itself_as_its_only_member() {
@@ -426,7 +426,7 @@ fn a_thing_writes_on_itself_as_its_only_member() {
     assert_eq!(p.content(&WriteId(cid(2), 0)), Some(Content::Invalid));
 }
 
-// spec/permissions.md §1: a record coming late gives its grant from the start: KX's grants on KA
+// spec/permissions.md §1.3 Mint admin: a record coming late gives its grant from the start: KX's grants on KA
 // and KB (minted by KX) rest on KX's key hop and record grants, which no held part sets, so each is
 // a component of its own; KX's record (its key) and the mint records arriving reads them as from
 // scratch. Undone (the late record touching only its own grant's component), they stay unapplied.
@@ -459,7 +459,7 @@ fn signed(id: u64, ts: u64, key: SignKey, signer: u32, parts: Vec<Part>) -> Comm
     Commit { key, ..commit(id, ms(ts), signer, parts) }
 }
 
-// spec/permissions.md §1, §2: a key hop's grant is a grant like any (Keys K1 to K5 of
+// spec/permissions.md §1.2, §2: a key hop's grant is a grant like any (Keys K1 to K5 of
 // notes/write-path.md). A thing acting as itself writes its own roster and key grants by
 // its key hop alone, as any admin of it: KX's
 // record key grants KB admin on KX and a second key write; the second key signs content as KX
@@ -494,7 +494,7 @@ fn a_key_hops_grant_is_a_grant_like_any() {
     assert_eq!(Paths::evaluate(&recs(), BTreeSet::new(), &own).status(&WriteId(cid(8), 0)), Some(Status::Unapplied));
 }
 
-// spec/permissions.md §1: a grant write whose holder is its target is not applied, whoever
+// spec/permissions.md §1.1: a grant write whose holder is its target is not applied, whoever
 // writes it: KA's mint admin granting KA admin on KA sets no grant.
 #[test]
 fn an_grant_write_whose_holder_is_its_target_is_not_applied() {
@@ -504,7 +504,7 @@ fn an_grant_write_whose_holder_is_its_target_is_not_applied() {
     assert!(p.history(&Holder::Thing(t(KA)), &t(KA)).is_empty());
 }
 
-// spec/validity.md §1: a removal saying retain (`until` 0, role read) restores read in the
+// spec/validity.md §1.1: a removal saying retain (`until` 0, role read) restores read in the
 // grant as restored, as the spec's words read it (issues/walk-open-readings.md 2, open):
 // a second explicit removal of the same holder then falls from read to none and is judged.
 #[test]
