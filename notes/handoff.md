@@ -14,7 +14,7 @@
 
 
 - `davit-conv-rows`: convergence piece 2 (rows and re-judgement), building Tess's open purge and row-cost questions as recommended (a fallen purge's data fetched back; the per-entry row accepted), isolated to change if she decides otherwise. tools/spec_remap.py stays until the fork and convergence sections land.
-- `davit-designated`: per-face verdicts for issues/waits-on-a-designated-node.md (who else can act, or a limit for Tess).
+- `davit-reader-boxing`: model (then maybe build) reader boxing and the Stranded relay for left-out holders; junk sections, deposit budget and ended links if cheap (issues/waits-on-a-designated-node.md verdicts).
 
 - `davit-snapshot-2`: snapshot reads piece 2 (memo views: stamp sequence, exact basis, view rule, per-view slot).
 
