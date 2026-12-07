@@ -1,110 +1,144 @@
 # Resource budget: every holding has a payer
-> Summary: Proposal answering issues/resource-limits.md, not built: one node-wide budget per resource (memory, storage), set by node configuration; every sheddable holding charged to one payer (a unit, a source, a cache) in a fixed tree of classes with equal weights; past the room, the payer furthest over its fair share gives way (stop taking, else drop), told as today's refusals and closes, re-judged when its share grows. Places probed, what it removes (about 12 per-place caps become derived) and adds, build order, questions for Tess; adversarial findings and verdict (the principle holds, the source classes and the fixed per-connection minimum do not as written).
+> Summary: Proposal answering issues/resource-limits.md, not built: one node-wide budget per resource (memory, storage) set by node configuration; every sheddable holding charged to one payer at the place in one tree where the node holds it (the node closure's spanning tree, then the sharing point, the proof's holder path, the record; strangers, client sessions and caches beside it), equal weights; kept holdings shared max-min over the room less one per-connection minimum, progress by turns under hierarchical fair queueing, all per-connection work resumable; a give-way is a standing verdict owed back by water level. Places probed, the tree and who can mint what in it, the rule, protocol changes for resumability, the model (core/test/budget-model) and its controls, removals, build order, questions for Tess, answered review findings.
 
 ## The principle
-**Every byte a node holds for something other than what it promises to hold is charged to one payer, and a payer gives way only while it holds more than its fair share.** Fair share is max-min (water-filling) over a fixed tree of classes with equal weights at each level, so the only picked number is the configured total per resource; every per-place cap becomes a payer's share at that moment. A hostile party's use is bounded by the shares of the payers it controls, in the classes it can reach; honest use at or below its share is never shed.
+**Every byte a node holds for something other than what it promises to hold is charged to one payer, at the place where the node holds it, and a payer gives way only to one further under its fair share.** Fair share is max-min (water-filling) over one tree of classes with equal weights at each level, so the only picked numbers are the configured totals; every per-place cap becomes a payer's share at that moment. A party's use is bounded by the shares of the places it can make the node hold something; what it mints inside one place splits that place's share, never another's.
 
-This is not new machinery so much as one rule the code already applies in four places, each with its own number: kept units give way "the one using most" under `total_bytes`; `IN_BOUND` closes "the connection holding the most"; `OUT_BOUND` gives each connection "the bound over the connections up", with one reply past share for a connection holding nothing and a close after half the stall time; the peer budget charges every unstamped entry to its source (spec/sync-store.md §5). The design makes these one service with one rule, and charges what no rule counts today.
+The code already applies this rule in four places, each with its own number: kept units give way "the one using most" under `total_bytes`; `IN_BOUND` closes "the connection holding the most"; `OUT_BOUND` gives each connection its share with one reply past share for a connection holding nothing; the peer budget charges every unstamped entry to its source (spec/sync-store.md §5). The design makes them one service with one rule and charges what no rule counts today.
 
 ## What is held today (probed)
-Each checked in code; "per X" means bounded per X and growing with the number of X.
-| Place | Holds | Bound today | Payer |
+"Per X": bounded per X, growing with the number of X.
+| Place | Holds | Bound today | Kind under the design |
 |---|---|---|---|
-| transport `link`/`quic` | QUIC windows 1 MiB + 16 × 64 KiB reads each way (`CONN_MEMORY`, about 2 MiB), a reader task and channels | per connection | the connection's source |
-| `link::serve_conn` before any session | quinn state, a task, until `LINGER`/idle; the node never sees it | `MAX_INCOMING` handshakes per listener only | a stranger connection |
-| `session` | partial frame, unanswered requests, held requests, request maps, clock samples | `IN_BOUND`/`OUT_BOUND` node-wide for frames only, 256 MiB each | source |
-| `opens::Conn` | `peer_gen` (a filter arriving, up to 2^22 entries, about 10 MB coded), `shown`, `tested_ix`, listing pages, `heard` | per connection; records with a member also kept in memory between connections (`RECORD_BUDGET` doc) | source |
-| `streams::pull::Pulling` | `pending` (≤ `REPORT_WINDOW` messages of ≤ `MAX_MESSAGE`), `queue`, `failed`, `settled`, `taken`, `listing`, `join_listing`, `reporting` | per connection; listings grow with what the peer lists | source |
-| `Known` rows | presence, heads, refusals: a record's durably in its rows, a connection's and ephemeral ones in the store's memory part | a record's under `RECORD_BUDGET`; a connection's none | source (storage for record rows, memory for the rest) |
-| `deposits::Offers` | per connection and key | per connection × units | source |
-| peer budget (`over_peer_budget`) | unstamped entries giving nothing held, durable and ephemeral summed into one number | `peer_bytes` 64 MiB per source; sources unbounded in count (charges are not in `RECORD_BUDGET`, which counts row bytes) | source, split by resource |
-| records (`osis-store` record) | rows of every module; a record in use is never evicted | `RECORD_BUDGET` 256 MiB, LRU | record (a source), storage |
-| engine `waits::Loose` | loose records, in memory | only through their carriers' charges | the carrier entry's payer |
-| engine `apply/walks.rs` | each waiting slot's frontier, O(blobs it lacks) | per waiting commit | the waiting entry's payer |
-| kept units | entries, tombstones, ephemeral entries | `entries`, `bytes`, `total_bytes`, `memory_bytes`, `memory_total` (`store::Policy`) | unit |
-| deposits | per unit, ephemeral ones in memory | deposit budget per unit (spec'd minimum) | unit |
-| `memo::Memo` | current answers plus up to `SWEEP` times as many stale | grows with state held | current: fixed; stale: a cache |
-| pager | unit cache, node cache, transaction spill | `unit_cache_bytes` 16 MiB, `node_cache` 4096, `spill_bytes` 16 MiB | caches |
-
-Two findings beyond the issue: the peer budget adds memory and storage into one number (they are different resources), and `RECORD_BUDGET` lets a few dozen peers proving fresh things evict every honest record (spec/sync-hostile.md §2; replayed: issues/stranger-records-evict-honest.md), because a record that shares nothing competes with one that shares everything.
+| transport `link`/`quic` | QUIC windows (`CONN_MEMORY`, about 2 MiB), a reader task, channels | per connection | floor F (state) and step S (credit) |
+| `link::serve_conn` before a session | quinn state, a task, until `LINGER`/idle | `MAX_INCOMING` handshakes per listener | floor, strangers |
+| `session` | a partial frame, unanswered and held requests, request maps, clock samples | `IN_BOUND`/`OUT_BOUND` node-wide, 256 MiB each | step |
+| `opens::Conn` | `peer_gen` (a filter arriving: a `Run` of up to 2^22 entries, about 10 MB), `shown`, `tested_ix`, `heard` | per connection | to storage (the record's filter), tested per page |
+| `streams::pull::Pulling` | `pending` (≤ `REPORT_WINDOW` = 64 messages of ≤ `MAX_MESSAGE` = 9 MiB), `queue`, `failed`, `listing`/`join_listing` (a `BTreeSet` of every blob listed so far) | per connection; listings grow with S | one message in hand per step; listing to storage, resumable |
+| `Known` rows | presence, heads, refusals | a record's under `RECORD_BUDGET`; a connection's none | kept, the source's |
+| `deposits::Offers` | per connection and key | per connection × units | kept, the source's |
+| peer budget (`over_peer_budget`) | unstamped entries giving nothing held, durable and ephemeral in one number | `peer_bytes` 64 MiB per source, sources unbounded | kept, split by resource |
+| records (`osis-store` record) | rows of every module | `RECORD_BUDGET` 256 MiB, LRU | kept, the record's place |
+| engine `waits::Loose`, `apply/walks.rs` frontiers | loose records, a waiting slot's frontier | through their carriers | kept, the carrier entry's payer |
+| kept units, deposits | entries, tombstones, ephemeral entries, deposits | `store::Policy` caps, deposit budget | kept, the unit's place |
+| `memo::Memo`, pager | stale answers, unit cache, node cache, spill | `SWEEP`, `unit_cache_bytes`, `node_cache`, `spill_bytes` | caches |
+| `driver::dials` discovered | LAN-discovered addresses | `DISCOVERED_KEEP` 1024 | kept, the discovered class |
 
 ## Fixed and sheddable
-- **Fixed**: what the node promises to hold: entries of units it reads and what the engine derives from them (current memo answers, decoded state), its own writes, role entries (taken outside caps, spec/sync-store.md §6), and the per-connection minimum the protocol needs to progress (one frame each way, as `OUT_BOUND`'s one-past-share). Counted, never shed. Fixed beyond the total is reported (status: over budget) and everything sheddable goes to its floor; no promise is broken to fit.
-- **Sheddable**: everything else, each under one payer. A holding derived from another (a walk's frontier, a loose record, a `Known` row, a reply allowance) is charged to that holding's payer and moves with it (as charges move today at `gone`/`heir`).
+- **Fixed**: what the node promises to hold: entries of units it reads and what the engine derives from them (current memo answers, decoded state), its own writes, role entries (spec/sync-store.md §6). Counted, never shed. Fixed beyond the total is reported (status: over budget); everything sheddable goes to its floor and sync runs in turns; no promise is broken to fit. A writer of a thing the node reads can always make it read more (strongs to new things granting it read), so the hostile bound is "the shares of the places a party reaches, unless it writes what the node reads".
+- **Sheddable**: everything else, each under one payer. A holding derived from another (a frontier, a loose record, a `Known` row) is charged to that holding's payer and moves with it, as charges move today at `gone`/`heir`. Nothing per connection is fixed: a connection's floor and step are its payer's.
 
-## Payers and classes
-The same tree for each resource, over the room (total less fixed):
-- **Units**: payer per unit. Entries of units kept unread, every unit's ephemeral entries, deposits. A writer of S (stamped entries) or a depositor competes only within S's share; per-thing `things` caps stay as the user's explicit limit on a payer.
-- **Sources**: payer per source (`store::Source`: a record, or a connection with none), the project's existing unit of peer accounting. Connections of one record share its payer (two connections to one peer use one record, spec/sync-opens.md §3).
-  - **Standing**: a source with an open by a credential the public does not hold, or a connection this node dialed.
-  - **Strangers**: every other source: connections before an open stands, peers sharing nothing, records holding no open, transport connections that never opened a session (the transport charges them).
-- **Caches**: payer per cache (pager caches, spill, stale memo answers). Shed silently; recomputed.
+## The tree: where the node holds it
+One tree, the same for each resource; every leaf is a payer, every inner vertex a class, siblings equal.
+- **Closure**: the node closure's spanning tree of the sync set (`units::Tree`, `Closure::synced`) from the node root. Each thing vertex T has as children, beside its child things:
+  - **T's unit**, split into stamped, deposits and ephemeral (so depositors never crowd stamped entries; the deposit budget's spec'd minimum is a floor on the deposits child).
+  - **T's sources**, where T is a sharing point: grouped by the proof's holder path into T, hop by hop (T's roster holder, that holder's holder, down to the proven node thing; spec/sync-opens.md §2 claimed paths), then the record. An open with no proven path to T goes to T's unproven group. A record with several opens splits its charge evenly over them.
+  - **T's dials**: a connection this node dialed to a `dial.0` entry of T, before any open stands.
+- **Strangers**: every source with no open: connections before their record is found at Resume or an open stands, records holding no open, transport connections that never start a session (the transport charges them). Per source.
+- **Client sessions**: the main session and each client thing (spec/sync-transport.md §6); they prove nothing and open nothing.
+- **Dials elsewhere**: configured addresses, LAN discovery: a class each, until an open stands.
+- **Caches**: pager caches, spill, stale memo answers. Shed silently.
 
-Why sources, not units or connections, for peer state: what a peer's word makes the node hold is the peer's, wherever it lands (spec/sync-hostile.md principle); a connection is free to make, so charging per connection gives a flood a share each, while a stranger flood confined to its class harms only strangers. Per-unit splitting of a source's state is possible (most of it is per (source, S)) but adds a second axis for little: a source's charges within a unit already count against that unit only where they are entries.
+A source moves when its standing does: at Resume a returning peer's record names its place; an open standing moves the connection under the sharing point; the last open ending moves it to strangers.
 
-What a hostile party gets: with no credential, at most the strangers' share, shared with other strangers: it can delay new inbound connections' first steps, never an established sharing, a dial of this node's or a unit's data. With a credential, one source's share per record it holds; a party able to mint node things holding a path to its role multiplies that (question 1).
+**Who can mint what.** A payer is cheap to make only below some place, and lands there:
+| Party | Mints | Lands |
+|---|---|---|
+| anyone | connections, fresh node things, records sharing nothing | strangers |
+| an account holder | node things on its account | under each sharing point, the account's holder group |
+| a redeemer of a published link | joiners on K (spec/links.md §2: L grants each joiner on K) | under the target, K's group |
+| an admin of a holder H | holders below H | below H's group |
+| a writer of T | sharing points and kept units (strongs from T to things granting the node a role) | T's subtree |
+| a dial list writer | `dial.0` entries | T's dials, T the thing listing them |
+
+So equal weights give a group of a thousand peers what a group of one gets: any other weight is a picked number.
+
+**The spanning tree's parent** is stable: a vertex keeps its parent while that strong stands (`Tree::set_parent` only at hold and at re-attach); a strong added later never moves it. When the parent strong goes, the vertex re-attaches to the first other referrer found. A writer of T who knows an honest thing's tid can so capture it once its honest parent strong goes, and crowd its sources with T's own; nothing else moves it. Stated as the property's limit (question 3).
+
+## Kept holdings and turns
+Two kinds of sheddable holding, each with its own rule.
+- **Kept**: whatever outlives one step: charged entries, rows, records, a record's filter, deposits, unit entries kept unread, caches. Shared by max-min over the room less one per-connection minimum M, so kept holdings never take the last M and some turn can always run.
+- **Turns**: a connection's **floor** F (transport and session state with no receive credit beyond the step) while open, and one **step** S while it is under way: one frame in (`MAX_MESSAGE`), one reply out (`REPLY_BUDGET` and its frame), one message in hand applied. **M = F + S is the per-connection minimum**: the least a payer must hold to progress at all. It is derived from protocol constants, not picked.
+
+**The minimum-progress decision.** Progress needs a step, and a step is bounded only if nothing per connection grows with data. So every per-connection holding is either inside S (one message, one page) or kept (charged to the payer in storage, under its share) or resumable work whose progress is kept when the connection closes. A bigger fixed minimum was rejected: no constant covers a 2^22-entry filter or a listing of any S, and a minimum counted as fixed lets each stranger connection shrink every class's room. Making the protocol resumable costs two spec changes (below) and removes the class of close-and-redo loops entirely.
+
+Turns are time-shared, not shared by size: when shares are below M, max-min by holding never lets anyone step. The next turn goes by **hierarchical fair queueing** over the same tree: top down, to the child that has had the fewest steps (a child coming back is lifted to its least-served waiting sibling, so idle time banks nothing). The head opens (a connection opens with its first step: M at once) or steps; if the room lacks it, idle connections close, the most served first. A step under way always completes. Outside its turn a connection takes nothing: no QUIC credit, no Pull, no frame read. A peer waiting longer than its stall time closes the connection (spec/sync-streams.md §1 Stall) and comes back; with resumable work that costs a handshake, never progress.
 
 ## The rule
-- **Ask**: a holder about to hold more of a sheddable kind asks the budget for its payer. Granted if it fits the room, or if the payer stays within its fair share (then a payer over its share gives way to make the room).
-- **Give way**: past the room, the payer furthest over its fair share gives way, top down through the tree. Two ways, cheapest first:
-  - **Stop taking**: whatever the node pulls or flow-controls waits: no more reads from that connection (the session's held request, as `OUT_BOUND` today), a smaller QUIC receive window (quinn 0.11 `Connection::set_receive_window`, checked), no further Fetch or Pull for that source, no filter page read. A payer holding nothing may take one minimum step past its share, in turn, so every payer progresses.
-  - **Drop**: holdings already taken: a source's charged entries refused for room (as the peer budget does now), a connection closed (as `IN_BOUND` does), a record evicted (a first contact), a unit's entries give way (as `total_bytes` does), a cache emptied. A payer that waited half the stall time on stop-taking drops (the `OUT_BOUND` rule), so a stalled payer never holds room for good.
-- **Told** by what exists: code 12 and `full` for entries (spec/sync-streams.md §4 Full), a close for a connection, a missed Resume for a record. No new message.
-- **Fair share** is computed by water-filling at each level of the tree, payers kept ordered by holding: an ask or release costs O(log payers); a give-way names its payer in O(depth × log payers).
+- **Demand**: what a payer holds, plus what it was refused and has not taken back (its mark), plus an ask. Giving way and taking back leave it unchanged, so shares do not move when the rule acts, only when wants do.
+- **Kept ask**: granted if it fits the room and the kept room (total less fixed less M). Else room is made: idle connections close (most served first), then the payer furthest over its share gives way, top down, but only a payer **more than one item further over its share than the asker** (giving way never leaves the giver more deprived than the taker was, so no two payers swap an item back and forth). Else refused: the item joins the payer's mark.
+- **Give way**: an item refused for room (as the peer budget does now), a record evicted (storage give-way only, below), a unit's entries, a cache emptied; told by what exists (code 12 and `full`, spec/sync-streams.md §4 Full; a close; a missed Resume). No new message.
+- **Owed**: a mark is owed once one item of it would be granted; the source is pulled again, from where its resumable listing stands. Marks are indexed by the water level at which each comes owed, so a release finds what it wakes in O(log payers + woken), and a payer waiting on a turn is in the fair queue, not polled.
+- **Cost**: water-filling per tree vertex with payers ordered by demand: an ask or release costs O(depth × log fan-out).
 
-## Convergence: a shed is a standing verdict
-A give-way is a refusal "no room for payer p", judged against p's share; it stands only while that share stands (notes/convergence-design.md, the principle). Today's Full mark already has this shape: it keeps the least room an entry it refused needs and is owed once "a cap that refused has that room". Under the budget the cap is the payer's share: a source's mark is owed once its share has that room, and the source is pulled again from the start. So nothing a source showed is lost silently: entries come back by the mark, a closed connection's peer reconnects and is read from its record, an evicted record is a first contact, a cache recomputes. The rows-per-shown-entry budget of convergence piece 2 is the same thing: rows are a source's storage charge, past its share a mark.
+Bound at rest (the model's P2): a payer within its share holds at least its share less one item, the item size being its largest refused entry; that is the granularity a payer holding indivisible entries cannot do better than.
 
-Churn: a share moving up and down by little could pull a source from the start at each move. The mark is owed once the share has the room of the entry refused, as today; if relisting churn shows up in a count test, owing it at twice the charge it was refused at is a performance switch (notes/arbitrary-values.md), like `SWEEP`.
+## Protocol changes for resumability
+- **A listing from the start** stores its position per page applied, durably with the record, and continues from there at the next connection (a position below the deletion horizon: from the start, as `trimmed` is today). Presence rows written by a listing carry the listing they came from; at its end the rows the listing did not write are swept. The requester holds one page in memory; the rest is the record's storage charge. Joins already keep a position per page. Changes spec/sync-streams.md §4 Applying ("stores no cursor ... until it is read to its end").
+- **A filter generation arriving** goes page by page into the record's filter in storage (as a record's filter is already kept between connections), tested per page against the beacons in that page's range; Resume names the generation and the page reached, and the sender continues from there. Changes spec/sync-opens.md §5 and spec/wire.md §11.2 Resume.
+- **Messages in hand**: a requester holds one message in hand per step; more only within share. `REPORT_WINDOW` stays the bound peers rely on.
+
+## Convergence: a give-way is a standing verdict
+A give-way is a refusal "no room for payer p", judged against p's share; it stands only while that share stands (notes/convergence-design.md, the principle). Today's Full mark already has this shape; under the budget its "cap that refused" is the payer's share, and the mark keeps the refused total as demand. Nothing a source showed is lost silently: entries come back by the mark, a closed connection's peer reconnects and resumes, an evicted record is a first contact, a cache recomputes. No re-pull loops on itself: the re-pull's own state is inside S or kept, so taking a step changes nothing the owed test reads; with no input moved, a refused source is not pulled again (the model's `transient` control fails exactly this). An entry refused at A and fetched from B is charged to B, refused there for room with B's mark, and neither is owed until a share grows.
 
 ## Memory and storage
-Two resources, two totals, one tree shape and one rule. Each holding is counted in the resource it uses: a record's rows in storage, its in-memory copy while it has a member in memory; durable charged entries in storage, ephemeral ones in memory (splitting `peer_bytes`). Disk is cheaper but not free: a source's durable charges and records are unbounded in count today.
+Two resources, two totals, one tree and one rule. Each holding is counted in the resource it uses: a record's rows in storage, its in-memory copy in memory; durable charged entries in storage, ephemeral ones in memory (splitting `peer_bytes`). The step in storage is one message's rows.
+- **Memory give-way only unloads what reloads on demand**: a record's member index is read again from storage, so its waits (spec/sync-set.md §3) and its sourcing of S stand. Only storage give-way evicts a record, dropping it to a first contact.
+- Counting: each holder counts its holdings at a cost estimate (as `entries::overhead` and `MEM_ROW_COST` do). A counting global allocator gives the true heap total; the status view shows total, fixed, each class, the largest payers and the uncounted gap. A count test at n and 10n (connections, units, entries, listings) asserts the gap does not grow with n.
 
-Counting: each holder counts its holdings at a cost estimate, as `entries::overhead` and `MEM_ROW_COST` do. A counting global allocator gives the true heap total; the node-wide view (the status the issue asks for) shows the total, fixed, each class, the largest payers and the uncounted gap. A count test at n and 10n (connections, units, entries, listings) asserts the gap does not grow with n: it finds any holding nobody charges, the class of bug this issue is.
-
-## Where it lives
-One service, `osis_base::budget` (osis-base is below transport, store, engine and sync), one per node, handed to each subsystem; not a static partition, because shares must follow demand (an idle class's room goes to a busy one) and a static split would need picked fractions. Payers are registered by the subsystem owning their lifetime (transport for stranger connections before a session, opens for sources, store for units, each cache itself) with a give-way callback; the budget never reaches into a subsystem's state.
-
-## Configuration and defaults
-Node configuration data sets the totals: `memory` and `storage` in `caps^.0`'s `policy` (spec/sync-set.md §1), local policy. Every other bound derives: shares by the rule, the number of connections served at once as the room over the per-connection minimum. Default totals are facts, not picks: the memory the machine (or its cgroup) gives the process and the free space of the store's volume at start (question 2).
+## Where it lives, configuration
+- One service, `osis_base::budget`, one per node, handed to each subsystem; payers registered by the subsystem owning their lifetime (transport for connections before a session, opens for sources, store for units, each cache itself) with a give-way callback; the budget never reaches into a subsystem's state. Its tree mirrors the closure's: the engine tells it each vertex's parent as `Tree` changes.
+- Node configuration sets `memory` and `storage` in `caps^.0`'s `policy` (spec/sync-set.md §1), local policy. Default totals are facts, read continuously: the process's memory limit (cgroup) or available memory, and the store volume's free space (question 2).
 
 ## What it removes and adds
-Removed or derived: `IN_BOUND`, `OUT_BOUND` (the rule they state becomes the general one), `RECORD_BUDGET` and its LRU order, `Policy::peer_bytes`, `entries`, `bytes`, `total_bytes`, `memory_bytes`, `memory_total` (per-unit and total caps become unit shares; an entry's overhead is in its bytes, so the count cap goes), `unit_cache_bytes`, `node_cache`, `spill_bytes`, `MAX_INCOMING`, fixed QUIC windows (`STREAM_WINDOW`/`CONN_WINDOW` become the initial window, grown within share). Spec: sync-transport §5 Served connections, sync-store §5 Peer budget and Caps, sync-opens §3 record budget, sync-streams §4 Full's "cap that refused", sync-hostile §1-§2 memory clauses; their notes/arbitrary-values-table.md rows. The issue's "Sync memory the caps do not count" closes: the removal event and parked follow entries are charged like any holding.
+Removed or derived: `IN_BOUND`, `OUT_BOUND`, `MAX_INCOMING`, `RECORD_BUDGET` and its LRU order, `Policy::peer_bytes`, `entries`, `bytes`, `total_bytes`, `memory_bytes`, `memory_total`, `unit_cache_bytes`, `node_cache`, `spill_bytes`, `DISCOVERED_KEEP`, fixed QUIC windows (`STREAM_WINDOW`/`CONN_WINDOW` become the step's credit). Spec: sync-transport §5 Served connections, sync-store §5 Peer budget and Caps, sync-opens §3 record budget, sync-streams §4 Full's "cap that refused", sync-hostile §1-§2 memory clauses; their notes/arbitrary-values-table.md rows. The issue's "Sync memory the caps do not count" closes.
 
-Kept: `MAX_*` wire and decode bounds (input validation), `REPORT_WINDOW` and the unanswered windows (protocol constants peers rely on; their memory is the source's), the deposit budget's spec'd minimum (a promise to depositors: a floor on the unit's share for deposits), per-thing `things` caps.
+Kept: `MAX_*` wire and decode bounds, `REPORT_WINDOW` and the unanswered windows (protocol constants), the deposit budget's spec'd minimum (a floor on the deposits child), per-thing `things` caps (the user's limit on a payer).
 
-Added: the budget service and its tree; a payer handle in transport, opens, streams, store, engine waits and the caches; the counting allocator and status view; the two config fields; the share-based Full mark.
+Added: the budget service and its tree; a payer handle in transport, session, opens, streams, store, engine waits and the caches; the counting allocator and status view; two config fields; resumable listings and filter generations.
+
+## The model
+core/test/budget-model/model.py (its docstring: rules, properties, controls; run under `tools/heavy`). One resource, payers in a tree with honest sharing points, a client, a hostile writer's subtree and strangers; the adversary splits into up to 12 Sybils, then a fixed phase runs to a horizon. Properties: P1 nothing within share gives way; P2 every honest payer ends within one item of its share by the design tree, whatever the adversary split into or held; P3 honest payers settle (no give-way or re-pull in the last half); P4 every honest payer completes its work. The design passes 100 worlds (about 400 CPU-s); each control fails (worlds of 100):
+| Control | Fails |
+|---|---|
+| `flat` (a payer per source) | P2 (62): Sybils shrink honest shares |
+| `floor-fixed` (the floor counted as fixed) | P2, P3 (13): stranger connections shrink every class |
+| `transient` (re-pull state outside S, unseen by the owed test) | P3 (23): the self-induced re-pull loop |
+| `holding-demand` (shares from holdings) | P2 (16): a refused payer's need is unseen |
+| `largest-victim` | P1 (97) |
+| `any-over` (any payer over share gives way) | P3 (71): one-item swaps cycle |
+| `no-reserve` (kept may fill the room) | P4 (51): no turn can run |
+| `instant-turns` (turns to the furthest under share now) | P4 (26): below M, honest payers never get a turn |
+| `nonresumable` (a close loses that connection's work) | P3 (78): close-and-redo |
+
+The model found three rules the first draft lacked: the kept room less M, demand counting refused items, and fair queueing for turns (shares below M never let anyone step).
 
 ## Build plan
-Each lands alone; later pieces depend on 1.
-1. **Service and view**: `osis_base::budget` (payers, tree, water-filling, ask/release, give-way callbacks), counting allocator, status view, config fields. Unit tests on the rule alone (fair share, give-way order, one-past-share progress).
-2. **Sources' memory**: transport stranger connections and windows, session (`IN_BOUND`/`OUT_BOUND` go), opens, streams, deposits offers, charged to their source; standing/strangers classes. Count test of the gap at n and 10n connections.
-3. **Peer budget split and records**: `peer_bytes` and `RECORD_BUDGET` become source shares per resource; Full mark owed by share; records classed by standing.
-4. **Units**: store `Policy` caps become unit shares; deposits; engine waits and loose records charged to their entry's payer.
-5. **Caches**: pager caches, spill, stale memo answers.
-6. Spec and model: the rule is small enough to state in spec/sync-hostile.md §1 as a property and a few lines in sync-transport §5; a TLA or Python model of the tree checking that a payer at or below share is never shed and every shed source is re-pulled once its share has room, written before piece 2 lands.
+Each lands alone.
+1. **Service and view**: `osis_base::budget` (tree, water-filling, kept asks with the gap rule, marks as demand indexed by level, fair-queued turns), counting allocator, status view, config fields. Unit tests per model property, each with its control.
+2. **Resumable protocol** (spec first): listing positions per page with listing-tagged presence rows; filter pages to the record with Resume continuing a generation. Independent of 1.
+3. **Sources' memory** (after 1, 2): transport floors and credit, session steps (`IN_BOUND`, `OUT_BOUND`, `MAX_INCOMING` go), opens and streams charged to their source at its place; strangers, client sessions, dial classes. Count test of the gap at n and 10n connections.
+4. **Records and the peer budget** (after 3): `RECORD_BUDGET` and `peer_bytes` go; records at their place per resource; memory give-way unloads, storage give-way evicts; Full marks owed by share. Fixes issues/stranger-records-evict-honest.md.
+5. **Units**: `store::Policy` caps become the unit's children; engine waits and loose records charged to their entry's payer.
+6. **Caches**: pager caches, spill, stale memo answers.
+7. **Spec**: the rule as a property in spec/sync-hostile.md §1-§2 (with the writer bound) and sync-transport §5.
 
 ## Questions for Tess
-1. **Sybil sources with standing.** Payer per record lets a party able to mint node things holding a path to a role (a hostile account adding nodes) take a share per node thing. Grouping standing sources by sharing point instead confines a hostile holder to peers sharing that point, at the cost of splitting each connection's state across its opens. Proposed: per record now; per sharing point if it proves needed.
-2. **Default totals.** The machine's memory and free disk (shed only when the machine is out) versus requiring the operator to set them. Proposed: machine facts as defaults, set totals override.
-3. **Equal weights.** Siblings get equal weight when all contend: units, sources and caches a third of the room each, strangers half of the sources' third. Any unequal weight is a picked number; equal is the only free one, but the tree's shape is still a choice (strangers as a top-level sibling would get a quarter). Accept this shape?
-4. **Fixed over budget.** A node whose promised holdings exceed its total keeps them and sheds all else, syncing at the per-connection minimum. The alternative, refusing new reads, removes something a user can do: proposed not to.
+1. **Tree shape at the top.** Closure, strangers, client sessions, caches and the dial classes are equal siblings: under contention strangers get a fifth of the room whatever their number, and so do caches. Equal is the only weight that is not a pick, but which classes sit at the top is a choice (strangers inside the closure's share would get less; caches beside units would get more). Recommended: as listed.
+2. **Default totals.** Machine facts (memory limit, free disk) read continuously, so nothing sheds until the machine is short, versus requiring the operator to set them. Recommended: facts, overridden by set totals.
+3. **The spanning tree's parent.** Stable (above): a writer whose strong to a thing remains when its honest parent strong goes captures that thing's sources into its own subtree. A deterministic parent (the referrer nearest the root) closes this but moves a subtree on every nearer strong and costs depth upkeep on every change. Recommended: stable, the limit stated in spec/sync-hostile.md §2.
 
-## Findings (adversarial review)
-Severity: **fatal** (breaks a claim as written), **fixable inside** (the principle stays, the design changes), **acceptable** (state it). Every fix keeps the only picked numbers the totals.
-
-1. **Sybil inside standing** (fatal as written, fixable inside). Standing is cheap to mint: every account holder adds node things to its own account, each proving a path to the account's role; every redeemer of a published link holds a credential the public formally does not; any writer of a thing the node reads adds a strong to a new thing granting the node read, making a new sharing point. With a payer per record, N such records shrink every honest standing share to about room/N, so "honest use at or below its share is never shed" holds only for a share that tends to nothing. Question 1's "per sharing point if needed" is needed now and is not enough, since sharing points are mintable too. Fix: the source subtree follows who made the node hold the peer: the node closure's strong tree from the node root (a writer under T crowds only T's subtree), then sharing point, then the roster holder the proof's path enters by (an account, a link key), then record; a record with several opens splits its charge over them. Equal weights then give a group of 1000 peers what a group of 1 gets: acceptable, as any weight is a pick.
-2. **Dialed means standing** (fixable inside). Dial candidates include every `dial.0` entry of every read thing (a hostile writer lists any number of keys, issues/dial-candidates.md) and LAN discovery (bounded by `DISCOVERED_KEEP`, a per-place cap the removal list misses). Each dialed connection is standing until it closes for sharing nothing. Fix: dialing gives no standing of its own; a dialed connection before its open is charged where its target was learned (the `dial.0`'s thing in the tree of 1; discovered and configured each a class), else as a stranger.
-3. **The per-connection minimum** (fatal as written, fixable inside). Counted as fixed and never shed, every stranger connection grows fixed and so shrinks every class's room: a credential-less flood crowds everyone. And one frame each way is not what progress needs: a filter arriving (up to 2^22 entries, held in memory until tested), a listing under way (grows with what the peer lists) and held requests cannot be resumed across a close. A source whose share is below its largest such holding is closed after half the stall time, reconnects, redoes it and is closed again, for good; 1 makes such shares reachable. Fix: the minimum is charged to the payer's class (past the strangers' room, stop taking is not accepting), and every per-connection holding is either resumable (spilled to storage, as a record's filter already is) or bounded by a protocol constant, so the minimum is a real number.
-4. **Self-induced re-pull loop** (fixable inside). A source's mark is owed once its share has room for the entry refused; S is then pulled from the start, and that listing's own state is charged to the same payer in the same resource (memory, for ephemeral entries). Where listing state plus the entry exceed the room, the entry is refused again, the mark set again, and owed again as soon as the listing's memory is released: an O(S) re-pull per round with no input moved. The churn paragraph covers share jitter only. Fix: owed once the room holds the entry and the re-pull's bounded cost, with listing state bounded per source (3); a count test that an over-share source with nothing changed is not pulled again. With that, convergence's re-judgement adds no loop: an entry refused at A and fetched from B is charged to B, refused there for room with B's mark, and neither is owed until a share grows.
-5. **Shares as an input** (fixable inside). Every ask anywhere moves the water level, so "re-judged when its share grows" is an input moving at each allocation; finding owed marks costs O(marked payers) per release unless marks are indexed by the level at which each comes owed (O(log payers + woken)). The note says when a payer stops taking, not when it resumes; a stopped payer's holding understates its demand, so it needs the same index keyed by the level at which its pending ask fits.
-6. **Record memory is not sheddable as stated** (fixable inside). Sources of S, `member_at` and every wait (spec/sync-set.md §3: complete passes, own self-removal "out") read records in memory holding S as a member; unloading one under memory pressure stops waiting on that peer and drops it as a source, as eviction does durably today. Memory pressure from any class (a user opening a large thing: fixed) would release waits. Fix: memory give-way only unloads what reloads on demand (the member index read from storage); only storage give-way evicts. Piece 3 must say so.
-7. **Deposits in the unit's leaf** (fixable inside). The deposit budget becomes a floor, so depositors (any sync holder, a removed one until the rotation) fill the unit's share and "a unit's entries give way" can drop writers' stamped entries; today the deposit budget caps deposits apart. Fix: a unit's payer has children: stamped, deposits, ephemeral.
-8. **Client sessions have no class** (fixable inside). The node's own apps over the unix socket and client port open nothing, so they are strangers and a stranger flood crowds them. Fix: client sessions as their own class.
-9. **Writers grow fixed** (acceptable). A writer of a thing the node reads can make it read more (strongs to new things granting it read), past the total: everything sheddable goes to its floor and sync runs at the minimum with every peer. Reading is a promise and a writer can always write large, so this is the model, but the hostile bound reads "the strangers' share, unless it writes what the node reads"; spec/sync-hostile.md §2 should say so.
-10. **Fragmented room** (acceptable). With one payer per holding, an entry two sources show, each with less room than it needs but together enough, is refused.
-11. **Caches** (acceptable). A stranger's requests read through the pager caches, charged to the caches: it costs honest use work, never data. "Crowds only strangers" is about bytes held, not work; CPU is outside the budget.
-12. **Default totals** (acceptable, question 2). The machine's memory as total sheds only once the machine is out (swap, an OOM kill, Android killing the process); free disk read at start goes stale as fixed grows. Read the facts continuously (cgroup limit, available memory, free space), not once.
-13. **The found bug** replays on main: issues/stranger-records-evict-honest.md. The standing class fixes it only once 1 holds: today's free Sybil (fresh node things) becomes the near-free one (nodes added to an account).
-
-**Verdict.** The principle holds: one payer per holding, max-min over a tree with equal weights, a shed as a standing verdict, one service. Two parts do not hold as written: the source classes (1, 2: standing is mintable by anyone sharing one thing or able to get dialed) and the fixed per-connection minimum (3: it lets strangers crowd everyone and does not ensure progress). Piece 1 can be built once the tree has arbitrary depth (1, 7, 8) and wakes by level (5); pieces 2-3 wait on 1, 3, 4 and 6 being designed.
+## Answered review findings
+1. Sybil inside standing: the tree follows where the node holds a peer, any depth (The tree); units follow it too, since a writer can mint kept units as well as sharing points.
+2. Dialed means standing: dialing gives no standing; a dial is charged where its address was learned.
+3. The per-connection minimum: charged to its payer, derived as F + S; per-connection work bounded by S or kept or resumable (Kept holdings and turns, Protocol changes).
+4. Self-induced re-pull: re-pull state lives inside S or kept; the model's `transient` control.
+5. Shares as an input: demand counts refused items and stays put under give-way; marks indexed by level; waiting turns in the fair queue.
+6. Record memory: memory give-way unloads only; storage evicts.
+7. Deposits: the unit's children.
+8. Client sessions: their own class.
+9. Writers grow fixed: the hostile bound states it (Fixed and sheddable).
+10. Fragmented room, granularity: within one item of share (The rule).
+11. Caches: CPU and work are outside the budget; bytes held only.
+12. Default totals: read continuously (question 2).
+13. The found bug: fixed by piece 4 once the tree places records (records sharing nothing are strangers; an account's extra node things land in that account's group).
