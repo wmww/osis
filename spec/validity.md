@@ -18,4 +18,4 @@
 ## 6. Invalid deltas
 
 ## 7. Forks
-Placeholder: the fork design is being redone (notes/forks-audit.md).
+Placeholder: the fork design is being redone (notes/forks-principle.md).
