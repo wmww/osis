@@ -116,6 +116,9 @@ Each to decide during the rewrite of its area. Where the candidate changes behav
 8. **wire** last: layouts named as the other files now name them; rules moved out.
 9. **Read-through**: a fresh agent with no notes reads the whole spec once as an implementer and answers about 40 questions drawn from code citations (which rule decides X, where); each answer must be one place. Misses become fixes.
 
+**How to write** (from reviewing pieces 2 and 3: trimming alone leaves a file dense): each section opens with its rule in one sentence; one rule per bullet; parentheses only for pointers; no chains of "so", "but", "where"; each rule stated once (not again in Properties and a section). Rewrite from what the rules must guarantee, then check each old rule is stated or implied.
+**Owed by piece 3**: core/crdt/src/seq_ops.rs:98 and :231 still say "the caller splits" a long delete; no test covers the writer refusing a long delete or move.
+
 **Checks per piece.**
 - **Reviewer, old against new**: given the old sections (`git show <base>:spec/…`) and the new text. It lists each old rule the new text neither states nor implies, as: implied (fine), an intended change (must be in the piece's commit message and, for code, an issue), or lost (restore it as a simple rule, or raise the design question). It never asks for a carve-out back: an old exception the new rule does not produce is a candidate change, not a defect. It also checks one rule in one place (grep the new files for restatements) and principle and properties first.
 - **Mechanical**: `tools/land` policy passes: doc_refs, `spec_anchors` (tools/spec_map.py --uncited --gaps: every MUST anchored, every test anchor naming text of its section; the RULES table updated in the same commit), dead_words, bookkeeping. The remap tool left nothing unplaced.
