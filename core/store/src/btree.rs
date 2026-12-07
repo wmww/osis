@@ -789,8 +789,9 @@ mod tests {
         check(&mut u, root, &model);
     }
 
-    // notes/local-store.md, Tables: every page within `page_max` after a removal too, where a
-    // child's next first key, longer than the one removed, grows its parent's separator.
+    // spec/crdt.md §8: large states page; notes/local-store.md, Tables: every page within
+    // `page_max` after a removal too, where a child's next first key, longer than the one
+    // removed, grows its parent's separator.
     #[test]
     fn a_longer_separator_after_a_removal_splits_within_budget() {
         let mut u = Mem { max: 256, ..Mem::default() };
