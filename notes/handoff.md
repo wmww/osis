@@ -14,7 +14,7 @@
 
 
 - `davit-conv-rows`: convergence piece 2 (rows and re-judgement), building Tess's open purge and row-cost questions as recommended (a fallen purge's data fetched back; the per-entry row accepted), isolated to change if she decides otherwise. tools/spec_remap.py stays until the fork and convergence sections land.
-- `davit-reader-boxing`: model (then maybe build) reader boxing and the Stranded relay for left-out holders; junk sections, deposit budget and ended links if cheap (issues/waits-on-a-designated-node.md verdicts).
+- `davit-reader-boxing-build`: build reader boxing and the Stranded relay as modelled (23bbee6f0f; two limits on reader boxes, decided by Davit as rule shape).
 
 - `davit-snapshot-2-review`: review and gate of snapshot piece 2 (memo views); adversarial view-vs-recompute harness. Piece 3 (persistent index state) next.
 
