@@ -2546,7 +2546,7 @@ fn changes_named_on_a_lost_connection_are_named_again() {
     assert_eq!(units_named(&p.log), 6, "named again, nothing listed");
 }
 
-// spec/sync-opens.md §6 (ending entries judged from what this node holds now), Routes RT_grows,
+// spec/sync-opens.md §6 (ended: ending entries judged per entry from what this node holds now); Routes RT_grows,
 // the engine's half of `Creds::ending`: node 2 reads t; node 0 rotates t while node 2 is away.
 // When the rotation reaches node 2, the ending entries of each epoch it supersedes grow there
 // (`Engine::ending_mark`), and `Engine::ending_marks`, which makes t due so ended opens are judged
