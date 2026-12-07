@@ -215,10 +215,12 @@ type history_key = struct {
 };
 
 /// A thing's secrets, encrypted for each holder (spec/keys.md §4 Boxes). `history`: each epoch's
-/// box of the earlier secrets, so a new holder can read what was shared before.
+/// box of the earlier secrets, so a new holder can read what was shared before. `readers`: boxes
+/// any holder of the secret may add, for a holder left without one.
 aspect secrets.0: struct {
     boxes 0: map<box_key, box>,
     history 1: map<history_key, blob>,
+    readers 2: map<box_key, box> = {},
 };
 
 // ---- Syncing ----

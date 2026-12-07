@@ -9,7 +9,7 @@ use osis_base::CommitId;
 use crate::error::{Error, Result};
 use osis_base::{CreationRecord, RecordLink, RecordChain, Role, Tid, Value};
 use osis_crypto::{Epoch, Secret32, dedup_secret};
-use osis_keys::{ThingEpochs, HistoryAlts, Name, Opener, Own, Provenance, ROLES, Unchecked};
+use osis_keys::{ThingEpochs, Alts, Name, Opener, Own, Provenance, ROLES, Unchecked};
 use osis_schema::RawKey;
 use osis_schema::core_types::{HistoryKey, Secrets};
 use std::collections::{BTreeMap, BTreeSet};
@@ -169,12 +169,12 @@ impl Core {
     /// Opens what `secrets.0` of `thing` holds for this node or for things it holds secrets of
     /// (spec/keys.md §4 Boxes), `secrets` read as `read` says. Returns whether anything changed.
     /// `alts`: the live entries of history keys holding several (each tried).
-    pub(crate) fn ingest_secrets(&mut self, thing: &Tid, secrets: &Secrets, read: SecretsRead<'_>, alts: &HistoryAlts) -> bool {
+    pub(crate) fn ingest_secrets(&mut self, thing: &Tid, secrets: &Secrets, read: SecretsRead<'_>, alts: &Alts) -> bool {
         self.ingest_noting_full(thing, secrets, read, alts).0
     }
 
     /// `ingest_secrets`, with the reading-only caps that refused a new epoch (a pending read's).
-    pub(crate) fn ingest_noting_full(&mut self, thing: &Tid, secrets: &Secrets, read: SecretsRead<'_>, alts: &HistoryAlts) -> (bool, Vec<(Role, osis_keys::Cap)>) {
+    pub(crate) fn ingest_noting_full(&mut self, thing: &Tid, secrets: &Secrets, read: SecretsRead<'_>, alts: &Alts) -> (bool, Vec<(Role, osis_keys::Cap)>) {
         let whole = matches!(read, SecretsRead::State);
         let (epochs, untaken, full) = self.ingest_view(thing, secrets, read, alts);
         self.waits.untaken(*thing, untaken, whole);
@@ -229,7 +229,7 @@ impl Core {
 
     /// What `ingest_secrets` would make of `thing`'s epochs, when it changes them, and the roles
     /// `rotation::may_take_role` kept as they were where the state says otherwise.
-    pub(crate) fn ingest_view(&self, thing: &Tid, secrets: &Secrets, read: SecretsRead<'_>, alts: &HistoryAlts) -> (Option<ThingEpochs>, std::collections::BTreeSet<Role>, Vec<(Role, osis_keys::Cap)>) {
+    pub(crate) fn ingest_view(&self, thing: &Tid, secrets: &Secrets, read: SecretsRead<'_>, alts: &Alts) -> (Option<ThingEpochs>, std::collections::BTreeSet<Role>, Vec<(Role, osis_keys::Cap)>) {
         let before = self.ix.secrets.get(thing);
         let unchecked = match read {
             SecretsRead::Pending(u) => Some(u),
@@ -262,7 +262,7 @@ impl Core {
             self.set_chainless(&mut epochs, Some(u.author));
         }
         // only a holder with a box here opens anything: not O(things known) per ingest
-        let holders: std::collections::BTreeSet<Tid> = secrets.boxes.keys().map(|k| k.holder.0).filter(|t| t != thing).collect();
+        let holders: std::collections::BTreeSet<Tid> = secrets.boxes.keys().chain(secrets.readers.keys()).map(|k| k.holder.0).filter(|t| t != thing).collect();
         // the public's boxes are open: every node reads them, holding nothing (spec/keys.md §4
         // Boxes), as far as `may_take_role` below lets the public's role give them
         // a holder opens by its view: a mint admin's derived epochs open the symmetric boxes
@@ -364,27 +364,36 @@ impl Core {
     pub(crate) fn ingest_keyed(&mut self, thing: &Tid, st: &osis_crdt::Fragment, boxes: &[Value], history: &[Value]) -> bool {
         use osis_crdt::PathSeg;
         let mut s = Secrets::default();
+        let mut alts = Alts::default();
+        let read_box = |field: u64, k: &Value| st.at(&[PathSeg::Field(field), PathSeg::Key(k.clone())]).filter(osis_crdt::Fragment::present).and_then(|f| f.read()).and_then(|v| typed_as::<osis_schema::core_types::SecretBox>(&v, "box"));
         for k in boxes {
-            let v = st.at(&[PathSeg::Field(0), PathSeg::Key(k.clone())]).filter(osis_crdt::Fragment::present).and_then(|f| f.read());
-            if let (Some(bk), Some(b)) = (typed_as::<osis_schema::core_types::BoxKey>(k, "box_key"), v.and_then(|v| typed_as::<osis_schema::core_types::SecretBox>(&v, "box"))) {
-                s.boxes.insert(bk, b);
+            let Some(bk) = typed_as::<osis_schema::core_types::BoxKey>(k, "box_key") else { continue };
+            if let Some(b) = read_box(0, k) {
+                s.boxes.insert(bk.clone(), b);
+            }
+            // a key's reader boxes, each tried (spec/keys.md §4 Reader boxes)
+            if let Some(b) = read_box(crate::flows::READERS, k) {
+                s.readers.insert(bk.clone(), b);
+            }
+            let live: Vec<osis_schema::core_types::SecretBox> = field_map(st, crate::flows::READERS).map(|m| m.live(k)).unwrap_or_default().into_iter().filter_map(|(_, f)| f.read().and_then(|v| typed_as(&v, "box"))).collect();
+            if live.len() > 1 {
+                alts.readers.insert(bk, live);
             }
         }
-        let mut alts = HistoryAlts::new();
         let mut tried: std::collections::BTreeSet<osis_schema::core_types::HistoryKey> = std::collections::BTreeSet::new();
-        let mut add = |s: &mut Secrets, alts: &mut HistoryAlts, k: &Value| -> bool {
+        let mut add = |s: &mut Secrets, alts: &mut Alts, k: &Value| -> bool {
             let Some(hk) = typed_as::<osis_schema::core_types::HistoryKey>(k, "history_key") else { return false };
             if !tried.insert(hk.clone()) {
                 return false;
             }
-            let Some(m) = history_map(st) else { return false };
+            let Some(m) = field_map(st, 1) else { return false };
             let live: Vec<Vec<u8>> = m.live(k).into_iter().filter_map(|(_, f)| match f.read() {
                 Some(Value::Bytes(b)) => Some(b),
                 _ => None,
             }).collect();
             let Some(Value::Bytes(main)) = st.at(&[PathSeg::Field(1), PathSeg::Key(k.clone())]).filter(osis_crdt::Fragment::present).and_then(|f| f.read()) else { return false };
             if live.len() > 1 {
-                alts.insert(hk.clone(), live);
+                alts.history.insert(hk.clone(), live);
             }
             s.history.insert(hk, main);
             true
@@ -654,39 +663,54 @@ fn encode_listed(c: &CommitId, l: &osis_keys::Listed) -> Value {
 /// commits naming made-up things cannot grow it without bound).
 pub(crate) const MAX_READING_THINGS: usize = 64;
 
-/// The live entries of history keys holding several in a `secrets.0` state (puts of one key by
-/// different writers): readers try each, so a newer entry does not hide the genuine box.
-pub(crate) fn history_alts(f: &osis_crdt::Fragment) -> HistoryAlts {
-    let mut out = HistoryAlts::new();
-    let Some(m) = history_map(f) else { return out };
-    let mut by_key: std::collections::BTreeMap<Value, Vec<Vec<u8>>> = std::collections::BTreeMap::new();
-    for (_, _, k, frag) in m.entries() {
-        if let (Some(k), Some(Value::Bytes(b))) = (k, frag.and_then(osis_crdt::Fragment::read)) {
-            by_key.entry(k.clone()).or_default().push(b);
+/// The live entries of keys holding several in a `secrets.0` state (`osis_keys::Alts`): history
+/// keys put by different writers, reader box keys put by different holders. Readers try each, so
+/// a newer entry does not hide the genuine one.
+pub(crate) fn secrets_alts_of(f: &osis_crdt::Fragment) -> Alts {
+    let mut out = Alts::default();
+    if let Some(m) = field_map(f, 1) {
+        for (k, v) in live_by_key(m, |v| match v {
+            Value::Bytes(b) => Some(b),
+            _ => None,
+        }) {
+            if let Ok(k) = <osis_schema::core_types::HistoryKey as osis_schema::Codec>::from_value(&k) {
+                out.history.insert(k, v);
+            }
         }
     }
-    for (k, v) in by_key {
-        if v.len() > 1
-            && let Ok(k) = <osis_schema::core_types::HistoryKey as osis_schema::Codec>::from_value(&k)
-        {
-            out.insert(k, v);
+    if let Some(m) = field_map(f, crate::flows::READERS) {
+        for (k, v) in live_by_key(m, |v| typed_as::<osis_schema::core_types::SecretBox>(&v, "box")) {
+            if let Some(k) = typed_as::<osis_schema::core_types::BoxKey>(&k, "box_key") {
+                out.readers.insert(k, v);
+            }
         }
     }
     out
 }
 
-/// The history-box map of a `secrets.0` state.
-fn history_map(f: &osis_crdt::Fragment) -> Option<&osis_crdt::Map> {
+/// Per key of map `m` holding several live entries, what `read` makes of each.
+fn live_by_key<T>(m: &osis_crdt::Map, read: impl Fn(Value) -> Option<T>) -> Vec<(Value, Vec<T>)> {
+    let mut by_key: std::collections::BTreeMap<Value, Vec<T>> = std::collections::BTreeMap::new();
+    for (_, _, k, frag) in m.entries() {
+        if let (Some(k), Some(v)) = (k, frag.and_then(osis_crdt::Fragment::read).and_then(&read)) {
+            by_key.entry(k.clone()).or_default().push(v);
+        }
+    }
+    by_key.into_iter().filter(|(_, v)| v.len() > 1).collect()
+}
+
+/// Field `id`'s map of a `secrets.0` state.
+pub(crate) fn field_map(f: &osis_crdt::Fragment, id: u64) -> Option<&osis_crdt::Map> {
     use osis_crdt::{Encoding, Fragment, SlotRef};
     let Some(SlotRef::Frag(Fragment::Struct(st))) = f.slot(Encoding::Struct) else { return None };
-    match st.field(1)?.slot(Encoding::Map)? {
+    match st.field(id)?.slot(Encoding::Map)? {
         SlotRef::Frag(Fragment::Map(m)) => Some(m),
         _ => None,
     }
 }
 
 /// A core-schema value typed as the named type.
-fn typed_as<T: osis_schema::Codec>(v: &Value, name: &str) -> Option<T> {
+pub(crate) fn typed_as<T: osis_schema::Codec>(v: &Value, name: &str) -> Option<T> {
     let v = osis_schema::typed_read(osis_schema::core_schema(), v, &osis_schema::Type::Named(name.into(), Vec::new())).ok()?;
     T::from_value(&v).ok()
 }
@@ -700,7 +724,8 @@ pub(crate) fn touched_keys(delta: &osis_crdt::Fragment) -> Option<(Vec<Value>, V
     }
     let Some(SlotRef::Frag(Fragment::Struct(st))) = delta.slot(Encoding::Struct) else { return None };
     let mut out = (Vec::new(), Vec::new());
-    for (id, keys) in [(0, &mut out.0), (1, &mut out.1)] {
+    for id in [0, 1, crate::flows::READERS] {
+        let keys = if id == 1 { &mut out.1 } else { &mut out.0 };
         let Some(f) = st.field(id) else { continue };
         let Some(SlotRef::Frag(Fragment::Map(m))) = f.slot(Encoding::Map) else { return None };
         if f.has_reset() {
@@ -784,7 +809,8 @@ pub(crate) fn decode_epochs(b: &[u8]) -> Result<ThingEpochs> {
 pub(crate) fn secrets_value(v: &Value) -> Option<Secrets> {
     let mut v = v.clone();
     if let Value::Map(m) = &mut v {
-        for f in [0, 1] {
+        // boxes, history, readers (`flows::READERS`)
+        for f in [0, 1, 2] {
             if !m.contains_key(&Value::Int(f)) {
                 m.insert(Value::Int(f), Value::Map(Default::default()));
             }
@@ -844,7 +870,7 @@ mod tests {
         core.ix.secrets.insert(thing, seed);
         let mut secrets = Secrets::default();
         secrets.history.insert(osis_keys::aspects::history_key(Role::Read, &unheld), vec![0; 48]);
-        let got = core.ingest_view(&thing, &secrets, SecretsRead::State, &HistoryAlts::new()).0.unwrap();
+        let got = core.ingest_view(&thing, &secrets, SecretsRead::State, &Alts::default()).0.unwrap();
         let i = got.read.get(&unheld).unwrap();
         assert!(i.names.is_empty() && i.supersedes.is_empty(), "{i:?}");
     }
@@ -852,7 +878,7 @@ mod tests {
     // spec/keys.md §7 History: every live entry of a history key with several (puts by different
     // writers) is offered to readers, not only their merged read.
     #[test]
-    fn history_alts_lists_live_entries() {
+    fn secrets_alts_of_lists_live_entries() {
         use osis_crdt::{DeltaBuilder, Op, PathOp, PathSeg, Source, Writer};
         use osis_schema::Codec;
         let schema = osis_schema::core_schema();
@@ -865,8 +891,8 @@ mod tests {
             builder.apply(&PathOp { path: vec![PathSeg::Field(1), PathSeg::Key(k.to_value())], op: Op::Put(Value::Bytes(vec![b; 8])) }, &view).unwrap();
             st.join(builder.finish().unwrap().0);
         }
-        let alts = history_alts(&st);
-        let mut got = alts.get(&k).cloned().unwrap();
+        let alts = secrets_alts_of(&st);
+        let mut got = alts.history.get(&k).cloned().unwrap();
         got.sort();
         assert_eq!(got, vec![vec![0x11; 8], vec![0x22; 8]]);
     }

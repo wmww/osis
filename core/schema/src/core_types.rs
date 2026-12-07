@@ -215,7 +215,7 @@ codec_struct! {
 }
 codec_struct! {
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
-    pub struct Secrets { 0 boxes: BTreeMap<BoxKey, SecretBox>, 1 history: BTreeMap<HistoryKey, Vec<u8>> }
+    pub struct Secrets { 0 boxes: BTreeMap<BoxKey, SecretBox>, 1 history: BTreeMap<HistoryKey, Vec<u8>>, 2 readers: BTreeMap<BoxKey, SecretBox> }
 }
 codec_struct! {
     /// One thing's limits at a node keeping it unread, in place of the policy's.

@@ -52,12 +52,13 @@ pub(crate) fn ak(s: &str) -> Result<Ak> {
     Ak::new(s).map_err(|_| Error::Misuse("ak"))
 }
 
-/// Writes a `secrets.0` write into `m`: removed boxes reset; boxes and history boxes as remove +
-/// put, so a re-seal or grant re-writing an entry is a new entry there, not a write into one the
-/// holder never got or nothing for an unchanged value (spec/keys.md §4 Boxes), and one live entry
-/// per key stays. `new_only`: fresh puts only (`Op::Put`), resetting nothing, a second live entry
-/// where the key is live (a may-grant grant's shape, spec/permissions.md §2.3; a history add,
-/// spec/keys.md §13 Rotation duties).
+/// Writes a `secrets.0` write into `m`: removed boxes reset, with the reader boxes at their keys;
+/// boxes and history boxes as remove + put, so a re-seal or grant re-writing an entry is a new
+/// entry there, not a write into one the holder never got or nothing for an unchanged value
+/// (spec/keys.md §4 Boxes), and one live entry per key stays. `new_only`: fresh puts only
+/// (`Op::Put`), resetting nothing, a second live entry where the key is live (a may-grant grant's
+/// shape, spec/permissions.md §2.3; a history add, spec/keys.md §13 Rotation duties). Reader boxes
+/// are always fresh puts (spec/keys.md §4 Reader boxes).
 pub(crate) fn put_secrets(m: &mut Mutation, thing: Tid, w: &SecretsWrite, new_only: bool) -> Result<()> {
     let put = |m: &mut Mutation, field: u64, k: Value, v: Value| -> Result<()> {
         if new_only {
@@ -72,13 +73,21 @@ pub(crate) fn put_secrets(m: &mut Mutation, thing: Tid, w: &SecretsWrite, new_on
         put(m, 0, k.to_value(), b.to_value())?;
     }
     for k in &w.removed {
-        m.op(thing, &ct::SECRETS, PathOp { path: vec![PathSeg::Field(0)], op: Op::Remove(k.to_value()) })?;
+        for field in [0, READERS] {
+            m.op(thing, &ct::SECRETS, PathOp { path: vec![PathSeg::Field(field)], op: Op::Remove(k.to_value()) })?;
+        }
     }
     for (k, h) in &w.history {
         put(m, 1, k.to_value(), Value::Bytes(h.clone()))?;
     }
+    for (k, b) in &w.readers {
+        m.op(thing, &ct::SECRETS, PathOp { path: vec![PathSeg::Field(READERS), PathSeg::Key(k.to_value())], op: Op::Put(b.to_value()) })?;
+    }
     Ok(())
 }
+
+/// `secrets.0`'s field of reader boxes (spec/keys.md §4 Reader boxes; spec/wire.md §7).
+pub(crate) const READERS: u64 = 2;
 
 /// `keys.0`'s field of box records (spec/validity.md §5.5 Box records; spec/wire.md §7).
 pub(crate) const SEALED: u64 = 8;
@@ -288,13 +297,33 @@ pub(crate) fn secrets_in(tx: &mut Tx<'_>, thing: &Tid) -> Result<Arc<Secrets>> {
     osis_base::memo::Memo::get_in(tx, |tx| &tx.core.secrets_read, thing, |tx| secrets_decoded(tx, thing).map(Arc::new))
 }
 
+/// The state's read, with each key holding no box but reader boxes that count
+/// (`readers_counted`) given one of them: what every rule reads as the thing's boxes.
 fn secrets_decoded(tx: &mut Tx<'_>, thing: &Tid) -> Result<Secrets> {
-    Ok(tx.state(thing, &ak("secrets.0")?)?.and_then(Fragment::read).and_then(|v| crate::engine::secrets::secrets_value(&v)).unwrap_or_default())
+    let mut s = tx.state(thing, &ak("secrets.0")?)?.and_then(Fragment::read).and_then(|v| crate::engine::secrets::secrets_value(&v)).unwrap_or_default();
+    if !s.readers.is_empty() {
+        for (k, bs) in readers_counted(tx, thing)?.iter() {
+            if let Some(b) = bs.first() {
+                s.boxes.entry(k.clone()).or_insert_with(|| b.clone());
+            }
+        }
+    }
+    Ok(s)
 }
 
-/// `crate::engine::secrets::history_alts` of `thing`'s `secrets.0` state.
-pub(crate) fn secrets_alts(tx: &mut Tx<'_>, thing: &Tid) -> Result<osis_keys::HistoryAlts> {
-    Ok(tx.state(thing, &ak("secrets.0")?)?.map(crate::engine::secrets::history_alts).unwrap_or_default())
+/// The reader boxes of `thing` that count, by key (`rotation::readers::counted`; `Core::readers_counted`).
+pub(crate) fn readers_counted(tx: &mut Tx<'_>, thing: &Tid) -> Result<Arc<std::collections::BTreeMap<ct::BoxKey, Vec<ct::SecretBox>>>> {
+    osis_base::memo::Memo::get_in(tx, |tx| &tx.core.readers_counted, thing, |tx| {
+        let k = (*thing, ak("secrets.0")?);
+        tx.state(&k.0, &k.1)?;
+        let core: &crate::engine::Core = tx.core;
+        Ok(Arc::new(core.states.get(&k).and_then(Option::as_ref).map(|st| crate::rotation::readers::counted(core, thing, st)).unwrap_or_default()))
+    })
+}
+
+/// `crate::engine::secrets::secrets_alts_of` of `thing`'s `secrets.0` state.
+pub(crate) fn secrets_alts(tx: &mut Tx<'_>, thing: &Tid) -> Result<osis_keys::Alts> {
+    Ok(tx.state(thing, &ak("secrets.0")?)?.map(crate::engine::secrets::secrets_alts_of).unwrap_or_default())
 }
 
 /// What `thing`'s whole `secrets.0` state gives under the secrets held now (`SecretsRead::State`),

@@ -737,14 +737,17 @@ fn record_taken(core: &Core, causes: &BTreeSet<CommitId>) -> bool {
 }
 
 /// The holders `a`'s epoch `e` of role `r` boxes, each with the keysets its box names (one,
-/// or several jointly), by the boxes of `a`'s `secrets.0` state.
+/// or several jointly), by the boxes of `a`'s `secrets.0` state: every reader box counting at a
+/// key among them (spec/keys.md §4 Reader boxes).
 pub(crate) fn boxed_keysets(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Result<Vec<(Tid, Vec<Epoch>)>> {
     let s = secrets_in(tx, a)?;
-    Ok(s.boxes
-        .iter()
-        .filter(|(k, _)| k.role == r && osis_keys::aspects::from_schema(&k.epoch).is_ok_and(|x| x == *e))
-        .map(|(k, b)| (k.holder.0, osis_keys::box_keysets(b)))
-        .collect())
+    let readers = crate::flows::readers_counted(tx, a)?;
+    let at = |k: &osis_schema::core_types::BoxKey| k.role == r && osis_keys::aspects::from_schema(&k.epoch).is_ok_and(|x| x == *e);
+    let mut out: Vec<(Tid, Vec<Epoch>)> = s.boxes.iter().filter(|(k, _)| at(k)).map(|(k, b)| (k.holder.0, osis_keys::box_keysets(b))).collect();
+    out.extend(readers.iter().filter(|(k, _)| at(k)).flat_map(|(k, bs)| bs.iter().map(move |b| (k.holder.0, osis_keys::box_keysets(b)))));
+    out.sort();
+    out.dedup();
+    Ok(out)
 }
 
 /// The box clauses of `a`'s epoch `e` of role `r` (spec/keys.md §11, Encrypting under), with

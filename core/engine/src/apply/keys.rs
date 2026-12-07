@@ -152,8 +152,13 @@ fn sealed_recs(body: &Fragment, written: &std::collections::BTreeMap<Role, (osis
 
 /// The boxes a `secrets.0` delta writes (removals aside): typed key and key value.
 fn written_boxes(delta: &Fragment) -> Vec<(BoxKey, &Value)> {
-    let Some(m) = map(field(delta, 0)) else { return Vec::new() };
-    m.entries().filter(|(_, _, _, f)| f.is_some()).filter_map(|(_, _, k, _)| Some((typed(k?, "box_key").and_then(|t| BoxKey::from_value(&t).ok())?, k?))).collect()
+    [0, crate::flows::READERS]
+        .into_iter()
+        .filter_map(|i| map(field(delta, i)))
+        .flat_map(|m| m.entries())
+        .filter(|(_, _, _, f)| f.is_some())
+        .filter_map(|(_, _, k, _)| Some((typed(k?, "box_key").and_then(|t| BoxKey::from_value(&t).ok())?, k?)))
+        .collect()
 }
 
 /// A role commit's `secrets.0` or any `keys.0` part dropped its body (`bodies`):
@@ -518,6 +523,20 @@ pub(crate) fn secrets_write(delta: &Fragment) -> SecretsWrite {
             }
         }
     }
+    if let Some(m) = map(field(delta, crate::flows::READERS)) {
+        for (_, r, k, f) in m.entries() {
+            let Some(k) = k.and_then(|k| typed(k, "box_key")).and_then(|k| BoxKey::from_value(&k).ok()) else { continue };
+            match (r, f.and_then(Fragment::read).and_then(|v| typed(&v, "box")).and_then(|b| SecretBox::from_value(&b).ok())) {
+                (_, Some(b)) => {
+                    w.readers.insert(k, b);
+                }
+                (Some(_), None) => {
+                    w.removed.insert(k);
+                }
+                (None, None) => {}
+            }
+        }
+    }
     w
 }
 
@@ -525,7 +544,7 @@ pub(crate) fn secrets_write(delta: &Fragment) -> SecretsWrite {
 /// state, so every page holding an entry of one must be loaded first (`Tx::ensure_paths`).
 pub(crate) fn secrets_paths(delta: &Fragment) -> Vec<Vec<osis_crdt::PathSeg>> {
     use osis_crdt::PathSeg;
-    [0u64, 1].iter().flat_map(|i| map(field(delta, *i)).into_iter().flat_map(|m| m.entries()).filter_map(|(_, _, k, _)| Some(vec![PathSeg::Field(*i), PathSeg::Key(k?.clone())])).collect::<Vec<_>>()).collect()
+    [0u64, 1, crate::flows::READERS].iter().flat_map(|i| map(field(delta, *i)).into_iter().flat_map(|m| m.entries()).filter_map(|(_, _, k, _)| Some(vec![PathSeg::Field(*i), PathSeg::Key(k?.clone())])).collect::<Vec<_>>()).collect()
 }
 
 /// Brings `read`, `secrets.0` as decoded before `delta` joined into `state`, up to date: the
@@ -542,12 +561,17 @@ pub(crate) fn secrets_patch(read: &mut ct::Secrets, delta: &Fragment, state: &Fr
         }
     }
     let plain = matches!(delta, Fragment::Struct(_)) && [0, 1].iter().all(|i| field(delta, *i).is_none_or(|f| matches!(f, Fragment::Map(_)) && f.reset().is_none()));
-    if delta.reset().is_some() || !plain {
+    // reader boxes count by what is at their key and by their commits (`rotation::readers`):
+    // a delta writing one, or a box at a key holding one, is decoded whole
+    if delta.reset().is_some() || !plain || field(delta, crate::flows::READERS).is_some() {
         return false;
     }
     for (_, r, k, _) in map(field(delta, 0)).into_iter().flat_map(|m| m.entries()) {
         let Some(raw) = k else { return false };
         let Some(key) = typed(raw, "box_key").and_then(|k| BoxKey::from_value(&k).ok()) else { return false };
+        if read.readers.contains_key(&key) {
+            return false;
+        }
         match one(map(field(state, 0)), raw) {
             Some(None) => {
                 if r.is_some() {
@@ -822,7 +846,7 @@ fn read_invalid_delta(tx: &mut Tx<'_>, id: &CommitId, author: Tid, thing: Tid, d
     if w.boxes.is_empty() && w.history.is_empty() {
         return Ok(false);
     }
-    let s = ct::Secrets { boxes: w.boxes, history: w.history.into_iter().collect() };
+    let s = ct::Secrets { boxes: w.boxes, history: w.history.into_iter().collect(), readers: w.readers };
     Ok(read_for_reading(tx, &thing, &s, osis_keys::Unchecked { author, commit: *id }))
 }
 
@@ -850,7 +874,7 @@ pub(crate) fn reread_invalid(tx: &mut Tx<'_>, thing: &Tid) -> Result<bool> {
 /// whether it gave anything.
 fn read_for_reading(tx: &mut Tx<'_>, thing: &Tid, s: &ct::Secrets, from: osis_keys::Unchecked) -> bool {
     tx.core.touch();
-    let (learned, full) = tx.core.ingest_noting_full(thing, s, crate::engine::secrets::SecretsRead::Pending(from), &osis_keys::HistoryAlts::new());
+    let (learned, full) = tx.core.ingest_noting_full(thing, s, crate::engine::secrets::SecretsRead::Pending(from), &osis_keys::Alts::default());
     for (r, cap) in full {
         tx.core.waits.cap_refused(from, *thing, r, cap);
     }
@@ -875,8 +899,10 @@ pub(crate) fn vouched_only(core: &Core, thing: &Tid, state: &mut Fragment) -> Re
     let s = state.read().and_then(|v| crate::engine::secrets::secrets_value(&v)).ok_or(UNREAD)?;
     let e = core.epochs(thing).unwrap_or_default();
     let out = osis_keys::unvouched(&s, &e).map_err(|_| UNREAD)?;
-    let mut dots = state.leave_out(0, &out.boxes.iter().map(|k| k.to_value()).collect::<Vec<_>>());
+    let boxes: Vec<osis_base::Value> = out.boxes.iter().map(|k| k.to_value()).collect();
+    let mut dots = state.leave_out(0, &boxes);
     dots.extend(state.leave_out(1, &out.history.iter().map(|k| k.to_value()).collect::<Vec<_>>()));
+    dots.extend(state.leave_out(2, &boxes));
     Ok(dots
         .iter()
         .filter_map(|d| match osis_crdt::fact_source(&d.src).kind() {
@@ -1337,7 +1363,7 @@ fn refused_boxes_read_when_a_grant_applies() {
                 let rcpt = osis_keys::Recipient { holder: b, role: Role::Read, keys: keys.clone(), floor: 0 };
                 let mut rng = osis_crypto::SeededRng::from_u64(osis_base::testenv::seed_at(&[x as u64, i as u64]));
                 let rot = osis_keys::rotate(&t, &[Role::Sync, Role::Read].into(), &held, &ct::Secrets::default(), &[rcpt], &osis_keys::Names::default(), &mut rng).unwrap();
-                let v = ct::Secrets { boxes: rot.secrets.boxes, history: rot.secrets.history.into_iter().collect() }.to_value();
+                let v = ct::Secrets { boxes: rot.secrets.boxes, history: rot.secrets.history.into_iter().collect(), ..Default::default() }.to_value();
                 let bytes = forge_role_commit(lp, x, t, &rec, &v);
                 sent.push(osis_commit::CommitBlob::decode(&bytes).unwrap().id());
                 assert!(matches!(lp.peers[1].receive(&bytes, Vec::new()).unwrap(), crate::Ingested::Pending(_, crate::Reason::MissingChain(_) | crate::Reason::UnknownCreated(_))), "a bogus commit cannot be judged at the grantee");
@@ -1378,7 +1404,7 @@ fn refused_boxes_read_when_a_grant_applies() {
         held.read.set_established(Epoch::new(1, [0; 32]).unwrap(), osis_keys::Provenance::Fixed);
         let rcpt = osis_keys::Recipient { holder: b, role: Role::Read, keys, floor: 0 };
         let rot = osis_keys::rotate(&t, &[Role::Read].into(), &held, &ct::Secrets::default(), &[rcpt], &osis_keys::Names::default(), &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
-        let v = ct::Secrets { boxes: rot.secrets.boxes, history: rot.secrets.history.into_iter().collect() }.to_value();
+        let v = ct::Secrets { boxes: rot.secrets.boxes, history: rot.secrets.history.into_iter().collect(), ..Default::default() }.to_value();
         let bytes = forge_role_commit(lp, by, t, &rec, &v);
         assert!(matches!(lp.peers[1].receive(&bytes, Vec::new()).unwrap(), crate::Ingested::Pending(_, crate::Reason::MissingChain(_) | crate::Reason::UnknownCreated(_))));
     }
@@ -1618,7 +1644,7 @@ fn refused_boxes_read_when_a_grant_applies() {
         let keys = osis_keys::HolderKeys::default().with_own(&ThingEpochs::link_key(&l, &seed));
         let rcpt = osis_keys::Recipient { holder: l, role: Role::Read, keys, floor: 0 };
         let rot = osis_keys::rotate(&t, &[Role::Read].into(), &held, &ct::Secrets::default(), &[rcpt], &osis_keys::Names::default(), &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
-        let v = ct::Secrets { boxes: rot.secrets.boxes, history: rot.secrets.history.into_iter().collect() }.to_value();
+        let v = ct::Secrets { boxes: rot.secrets.boxes, history: rot.secrets.history.into_iter().collect(), ..Default::default() }.to_value();
         let rec = lp.peers[0].engine.get_typed(&t, &ct::CREATED).unwrap().unwrap();
         let bytes = forge_role_commit(&mut lp, 2, t, &rec, &v);
         assert!(matches!(lp.peers[1].receive(&bytes, Vec::new()).unwrap(), crate::Ingested::Pending(..)));
@@ -1653,7 +1679,7 @@ fn refused_boxes_read_when_a_grant_applies() {
         let rcpt = osis_keys::Recipient { holder: x, role: Role::Read, keys, floor: 0 };
         let rot = osis_keys::rotate(&t, &[Role::Read].into(), &held, &ct::Secrets::default(), &[rcpt], &osis_keys::Names::default(), &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
         assert!(rot.secrets.boxes.values().all(|b| matches!(b, ct::SecretBox::Symmetric(_))), "a symmetric box at x's derived epoch");
-        let v = ct::Secrets { boxes: rot.secrets.boxes, history: rot.secrets.history.into_iter().collect() }.to_value();
+        let v = ct::Secrets { boxes: rot.secrets.boxes, history: rot.secrets.history.into_iter().collect(), ..Default::default() }.to_value();
         let rec = lp.peers[0].engine.get_typed(&t, &ct::CREATED).unwrap().unwrap();
         let bytes = forge_role_commit(&mut lp, 2, t, &rec, &v);
         assert!(matches!(lp.peers[1].receive(&bytes, Vec::new()).unwrap(), crate::Ingested::Pending(..)));

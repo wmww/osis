@@ -1,7 +1,7 @@
 //! Stranded reports (spec/sync-status.md §4 Stranded, spec/wire.md §11.2
-//! Stranded): what a stranded node tells, and what an admin does with a report.
+//! Stranded): what a stranded node tells, and what a re-sealer does with a report.
 //!
-//! Principle: a report asks only for the re-seal any node that may rotate owes a current holder
+//! Principle: a report asks only for the re-seal any node holding the epoch owes a current holder
 //! anyway (spec/keys.md §14 Re-seal); the receiver judges it from what it holds, never
 //! from the sender. So a report brings nothing but the named holder's keys, taken only along that
 //! holder's authority chain and only where judged valid, and records one ask per (thing, holder),
@@ -9,7 +9,7 @@
 //!
 //! - Sending side: `stranded(s)` (S read here, a current read epoch of its thing known and none
 //!   held), with the holder this node reads the thing through, its current key commits and
-//!   its head's sync key; `holder_keys(holder)` (the report's keys); `writer_of(s, proven)` (who a Stranded message goes to).
+//!   its head's sync key; `holder_keys(holder)` (the report's keys); `resealer_of(s, proven)` (who a Stranded message goes to).
 //! - Receiving side: `take_stranded(s, holder, keys)` (a Stranded message): the keys taken (`take_holder_keys`) and the ask recorded
 //!   (rows `rs/`, durable), keyed by the holder's current key commits as held after taking:
 //!   a report again with nothing new asks nothing (a peer repeating a message). `passes_wanted` wants a pass of the thing's units from an
@@ -19,7 +19,7 @@
 //!   not, once its holder is no longer current (at a pass's end, which a role commit of the thing
 //!   begins) or this node loses or destroys the thing.
 //!
-//! Bounds: an ask per current holder of a thing this node may rotate (a report naming anything
+//! Bounds: an ask per current holder of a thing this node re-seals (a report naming anything
 //! else records nothing; a holder that leaves is dropped at the next pass end); a report's work is O(its bytes): each commit it carries is judged and
 //! ingested at most once per pass of the chain loop, and the loop runs at most once per thing
 //! the chain gains.
@@ -202,7 +202,7 @@ impl Engine {
 
     /// A stranded report (a Stranded message): `holder` is stranded on `s`. Judged from what this node holds alone (spec/sync-status.md
     /// §4 Stranded): only for a unit read here whose thing `holder` is a current holder of and that this
-    /// node may rotate a role of at or below the holder's; then the keys are taken
+    /// node re-seals a role of at or below the holder's; then the keys are taken
     /// (`take_holder_keys`) and the re-seal asked for, met at the end of the thing's next complete
     /// pass (`pass_end`). Returns whether the ask is new.
     pub fn take_stranded(&mut self, s: &Unit, holder: &Tid, keys: &Certificates) -> Result<bool> {
@@ -245,11 +245,12 @@ impl Engine {
         })
     }
 
-    /// `m` is a current holder of `a` and this node may rotate a role of `a` at or below `m`'s.
+    /// `m` is a current holder of `a` and this node re-seals a role of `a` at or below `m`'s
+    /// (`rotation::reseals`: a reader too, by reader boxes).
     fn may_reseal(&self, a: &Tid, m: &Tid) -> bool {
         let Some(role) = self.core.key_holders(a).into_iter().find(|(x, _)| x == m).map(|x| x.1) else { return false };
         let me = self.core.tid();
-        crate::rotation::may_rotate(&self.core, &me, a).iter().any(|r| *r <= role)
+        crate::rotation::reseals(&self.core, &me, a).iter().any(|r| *r <= role)
     }
 
     /// Takes a report's holder keys of `holder` (spec/sync-status.md §4 Stranded, spec/wire.md §11.2): only

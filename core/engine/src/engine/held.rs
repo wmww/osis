@@ -776,6 +776,14 @@ impl<'a> On<'a> {
     pub fn grant_at(&self, holder: &Tid, point: Option<osis_perm::Point>) -> Option<osis_perm::Grant> {
         self.tl.edges_at(point).get(holder, &self.thing).copied()
     }
+    /// `holder`'s grant on it as the commit at `point` leaves it, its own grant writes applied
+    /// (its record grant where nothing wrote it), none where a closing part closed `holder` there.
+    pub fn grant_after(&self, holder: &Tid, point: osis_perm::Point) -> Option<osis_perm::Grant> {
+        self.stamps.read(&Read::Closed(*holder));
+        let k = osis_perm::paths::Key { part: u32::MAX, ..osis_perm::timeline::key_of(point) };
+        let paths = self.tl.paths();
+        paths.value_before(&osis_base::Holder::Thing(*holder), &self.thing, &k).filter(|_| !paths.closed_by_part(holder, Some((&k, k.ts))))
+    }
     /// Its holders by their current grants, its record grant included while it stands.
     pub fn holders(&self) -> Vec<(Tid, osis_perm::Grant)> {
         self.tl.edges_at(None).holders(&self.thing).map(|(m, e)| (*m, *e)).collect()

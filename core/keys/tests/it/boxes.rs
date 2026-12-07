@@ -388,9 +388,9 @@ fn history_alternatives_tried() {
     let older: Vec<_> = f.view.read.held().map(|x| x.0).filter(|e| !f.forks.contains(e)).collect();
     assert!(!older.is_empty());
     let mut bad = s.clone();
-    let mut alts = osis_keys::HistoryAlts::new();
+    let mut alts = osis_keys::Alts::default();
     for (k, ct) in bad.history.iter_mut() {
-        alts.insert(k.clone(), vec![vec![0x5a; ct.len()], ct.clone()]);
+        alts.history.insert(k.clone(), vec![vec![0x5a; ct.len()], ct.clone()]);
         *ct = vec![0x5a; ct.len()];
     }
     let mut plain = ThingEpochs::default();
@@ -405,18 +405,18 @@ fn history_alternatives_tried() {
 /// a may-grant holder of the fork's secret, merged read first, listing a made-up secret at each
 /// older n (each names an epoch of its own). Returns G, its epochs, the state, the alternatives,
 /// the older epochs and the planted ones.
-fn poisoned(f: &mut Forked) -> (osis_base::Tid, ThingEpochs, Secrets, osis_keys::HistoryAlts, Vec<osis_crypto::Epoch>, Vec<osis_crypto::Epoch>) {
+fn poisoned(f: &mut Forked) -> (osis_base::Tid, ThingEpochs, Secrets, osis_keys::Alts, Vec<osis_crypto::Epoch>, Vec<osis_crypto::Epoch>) {
     let (g, ge, mut s) = f.grant_reader();
     let older: Vec<_> = f.view.read.held().map(|x| x.0).filter(|e| !f.forks.contains(e)).collect();
     assert!(!older.is_empty());
     let junk = Secret32::from_bytes([0x66; 32]);
     let garbage: Vec<_> = older.iter().map(|e| (osis_crypto::Epoch::derive(&f.a, Role::Read, e.n(), &junk).unwrap(), junk.clone())).collect();
-    let mut alts = osis_keys::HistoryAlts::new();
+    let mut alts = osis_keys::Alts::default();
     for e in f.forks {
         let k = history_key(Role::Read, &e);
         let lie = osis_crypto::seal_history(f.view.read.secret(&e).unwrap(), &f.a, Role::Read, &e, &osis_crypto::HistoryEntry { earlier: garbage.to_vec(), names: osis_keys::Names::default().to_value(), floor: 0, roles: Vec::new() }).unwrap();
         let genuine = std::mem::replace(s.history.get_mut(&k).unwrap(), lie.clone());
-        alts.insert(k, vec![lie, genuine]);
+        alts.history.insert(k, vec![lie, genuine]);
     }
     let planted = garbage.into_iter().map(|(e, _)| e).collect();
     (g, ge, s, alts, older, planted)
@@ -438,9 +438,9 @@ fn history_box_poison_refused() {
     }
     // the entries in the other order
     let mut swapped = alts.clone();
-    swapped.values_mut().for_each(|v| v.reverse());
+    swapped.history.values_mut().for_each(|v| v.reverse());
     let mut s2 = s.clone();
-    for (k, v) in &swapped {
+    for (k, v) in &swapped.history {
         *s2.history.get_mut(k).unwrap() = v[0].clone();
     }
     let mut gv2 = ThingEpochs::default();
@@ -596,7 +596,7 @@ fn needs_names_what_opens_each_entry() {
             // a rotation boxes each holder once per role
             let want: Vec<_> = needs.iter().filter(|x| !x.history && x.holder == holder && x.role == k.role).collect();
             let one = |held: &ThingEpochs| {
-                let only = Secrets { boxes: [(k.clone(), b.clone())].into(), history: Default::default() };
+                let only = Secrets { boxes: [(k.clone(), b.clone())].into(), ..Default::default() };
                 !open_boxes(&a, &only, &Opener { holder, epochs: held }).0.is_empty()
             };
             // exactly the needed secrets, checked

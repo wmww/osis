@@ -708,9 +708,9 @@ pub(crate) fn resolved(core: &Core, h: &Header, id: &CommitId, ai: usize, es: &[
 /// does, beside that role's keyset (else admin), a left-out record that role alone; at least
 /// write. A delta that is not a plain
 /// struct (a write or reset of the whole value) replaces every field: admin.
-pub(crate) fn rotation_required(ak: &str, f: &Fragment) -> Option<Role> {
+pub(crate) fn rotation_required(ak: &str, f: &Fragment, own: &dyn Fn(&osis_crdt::Dot) -> bool) -> Option<Role> {
     match ak {
-        "secrets.0" => return Some(secrets_role(f)),
+        "secrets.0" => return Some(secrets_role(f, own)),
         "keys.0" => {}
         _ => return None,
     }
@@ -766,22 +766,23 @@ pub(crate) fn frozen_only(f: &Fragment) -> Option<Role> {
     w.keysets.keys().copied().max().max(steps)
 }
 
-/// The role a `secrets.0` delta needs (spec/keys.md §4 Boxes, spec/keys.md §4 Boxes): at least
-/// write, and for each entry record (a put, a write into an entry, a removal) the role its key
-/// names; a record acts only on the entry of its key (spec/crdt.md §5.6), so this is judged
-/// from the delta alone. A key-erased record, a key that is no box or history key, or a write
-/// or reset of the whole value or of a field: admin.
-pub(super) fn secrets_role(f: &Fragment) -> Role {
+/// The role a `secrets.0` delta needs (spec/keys.md §4 Validity of key writes): for each entry
+/// record (a put, a write into an entry, a removal) the role its key names, and at least write
+/// unless every record creates an entry of the delta's own (`own`: its dots) in the history or
+/// reader box map (a history add, a reader's box, spec/keys.md §13, §4 Reader boxes): any
+/// holder of the epoch may add those, and none may write into another's. A record acts only on
+/// the entry of its key (spec/crdt.md §5.6), so this is judged from the delta alone. A
+/// key-erased record, a key that is no box or history key, or a write or reset of the whole
+/// value or of a field: admin.
+pub(super) fn secrets_role(f: &Fragment, own: &dyn Fn(&osis_crdt::Dot) -> bool) -> Role {
     let Some(maps) = entry_maps(f) else { return Role::Admin };
-    // a delta putting history boxes only (a history add, spec/keys.md §13 Rotation duties) needs the role its
-    // keys name: any holder of the epoch may add; anything else needs at least write
-    let history_only = maps.iter().all(|(id, m)| m.entries().all(|(_, r, _, f)| *id == 1 && r.is_none() && f.is_some()));
-    let mut top = if history_only { Role::Sync } else { Role::Write };
+    let fresh = maps.iter().all(|(id, m)| *id != 0 && m.entries().all(|(d, r, _, f)| r.is_none() && f.is_some() && own(d)));
+    let mut top = if fresh { Role::Sync } else { Role::Write };
     for (id, m) in maps {
         for (_, _, k, _) in m.entries() {
             let role = k.and_then(|k| match id {
-                0 => typed(k, "box_key").and_then(|k| ct::BoxKey::from_value(&k).ok()).map(|k| k.role),
-                _ => typed(k, "history_key").and_then(|k| ct::HistoryKey::from_value(&k).ok()).map(|k| k.role),
+                1 => typed(k, "history_key").and_then(|k| ct::HistoryKey::from_value(&k).ok()).map(|k| k.role),
+                _ => typed(k, "box_key").and_then(|k| ct::BoxKey::from_value(&k).ok()).map(|k| k.role),
             });
             top = top.max(role.unwrap_or(Role::Admin));
         }
@@ -789,12 +790,12 @@ pub(super) fn secrets_role(f: &Fragment) -> Role {
     top
 }
 
-/// The box and history maps of a `secrets.0` delta (field 0, 1) that writes entries only: a
-/// plain struct, no reset of the value or of a field. `None` otherwise.
+/// The box, history and reader box maps of a `secrets.0` delta (fields 0, 1, 2) that writes
+/// entries only: a plain struct, no reset of the value or of a field. `None` otherwise.
 fn entry_maps(f: &Fragment) -> Option<Vec<(u64, &osis_crdt::Map)>> {
     let Some(osis_crdt::SlotRef::Frag(Fragment::Struct(st))) = f.slot(osis_crdt::Encoding::Struct).filter(|_| f.is_plain_struct()) else { return None };
     let mut out = Vec::new();
-    for id in [0, 1] {
+    for id in [0, 1, crate::flows::READERS] {
         let Some(field) = st.field(id) else { continue };
         let Some(osis_crdt::SlotRef::Frag(Fragment::Map(m))) = field.slot(osis_crdt::Encoding::Map).filter(|_| !field.has_reset()) else { return None };
         out.push((id, m));
@@ -811,8 +812,9 @@ pub(crate) fn note_required(core: &mut Core, h: &Header, id: &CommitId, read: &s
     core.stale_commits.insert(*id);
     core.ix.held.touch_commit(*id);
     for (ai, d) in parts {
+        let own = crate::engine::Owned::of(h, id, *ai);
         if let Some(a) = h.aspects.get(*ai)
-            && let Some(r) = rotation_required(a.ak.as_str(), d.fragment())
+            && let Some(r) = rotation_required(a.ak.as_str(), d.fragment(), &|x| own.as_ref().is_some_and(|o| o.owns(x.origin())))
         {
             core.ix.rotation_role.upsert((*id, *ai), || r, |e| *e = (*e).max(r));
         }

@@ -40,6 +40,7 @@ fn samples() -> Vec<(&'static str, &'static str, Value)> {
             (BoxKey { holder: tid(13).into(), role: Role::Write, epoch: epoch(2) }, SecretBox::Symmetric(SymmetricBox { epoch: epoch(1), wrap: vec![16; 48] })),
         ]),
         history: BTreeMap::from([(HistoryKey { role: Role::Read, epoch: epoch(1) }, vec![17; 64])]),
+        readers: BTreeMap::new(),
     };
     vec![
         ("created thing", "created.0", CREATED.encode(&CreationRecord::with_admin(tid(1), [2; 32]))),

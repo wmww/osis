@@ -21,7 +21,7 @@ pub use aspects::{KeysWrite, SecretsWrite, keyset, observe_secrets, snapshot_key
 pub use epoch::{ThingEpochs, Cap, EpochInfo, Listed, MAX_FREE_N, MAX_READING, MAX_READING_PER_AUTHOR, Provenance, ROLES, RoleEpochs, SUITE, Unchecked, is_newer, newest_of};
 pub use names::{AllHeld, Held, Key, Name, Names, NamesDigest, Own};
 pub use error::Error;
-pub use open::{HistoryAlts, has_box, Need, Opened, Opener, ingest, needs, ingest_held, ingest_with, open_boxes, open_histories};
+pub use open::{Alts, has_box, Need, Opened, Opener, ingest, needs, ingest_held, ingest_with, open_boxes, open_histories};
 pub use osis_crypto::Epoch;
 pub use wrap::{head_stale, registered_epoch, registered_key, registration_epochs, wrap_epoch};
 pub use produce::{Carried, Freeze, HistoryBox, HistoryBoxes, HolderKeys, LeftOut, Recipient, Rotated, Rotation, box_dropped, box_holder, freeze, box_keysets, history_adds, history_boxes, reseal_holder, roles_up_to, rotate, rotate_leaving_out, symmetric_box};

@@ -5,7 +5,7 @@
 use crate::aspects::{KeysWrite, SecretsWrite, box_key, from_schema, history_key, keyset, keyset_of, to_schema};
 use crate::epoch::{ThingEpochs, Provenance, ROLES, SUITE, is_newer, newest_of};
 use crate::names::{Held, Names};
-use crate::open::{HistoryAlts, has_box};
+use crate::open::{Alts, has_box};
 use crate::Error;
 use osis_base::{Role, Tid};
 use osis_crypto::{
@@ -215,12 +215,12 @@ impl Rotation {
 }
 
 /// The boxes a rotation removes (spec/keys.md §12 Sealing): those keyed with a rotated role at an epoch
-/// whose secret its history box carries (`carried`). A box at an epoch it cannot open, does not
+/// whose secret its history box carries (`carried`), reader boxes alike. A box at an epoch it cannot open, does not
 /// hold established or may not carry (below a grant without history's floor, spec/keys.md §8 Floors) stands: it still
 /// opens for its holder (which then adds that secret to the history where the carry rule lets
 /// it, `history_adds`), and anchors and staleness read current epochs only.
 fn removals(carried: &BTreeMap<Role, BTreeSet<Epoch>>, held_secrets: &Secrets) -> BTreeSet<BoxKey> {
-    held_secrets.boxes.keys().filter(|k| carried.get(&k.role).is_some_and(|c| from_schema(&k.epoch).is_ok_and(|e| c.contains(&e)))).cloned().collect()
+    held_secrets.boxes.keys().chain(held_secrets.readers.keys()).filter(|k| carried.get(&k.role).is_some_and(|c| from_schema(&k.epoch).is_ok_and(|e| c.contains(&e)))).cloned().collect()
 }
 
 /// Rotates `roles` of `thing` (spec/keys.md §1 Epochs and keysets, spec/keys.md §13 Rotation duties): per role a fresh
@@ -398,7 +398,7 @@ pub type HistoryBoxes = BTreeMap<(Role, Epoch), HistoryBox>;
 /// it holds (spec/keys.md §7 History): each opened live entry's secrets (`alts`: the live entries of
 /// keys holding several), plus every earlier established secret held, and the names of a met
 /// entry (`names_held`). An epoch no met entry names is left out: nothing is written under it.
-pub fn history_boxes(thing: &Tid, held: &ThingEpochs, secrets: &Secrets, alts: &HistoryAlts, names_held: &dyn Held) -> HistoryBoxes {
+pub fn history_boxes(thing: &Tid, held: &ThingEpochs, secrets: &Secrets, alts: &Alts, names_held: &dyn Held) -> HistoryBoxes {
     let mut out = HistoryBoxes::new();
     for r in ROLES {
         let re = held.role(r);
@@ -410,7 +410,7 @@ pub fn history_boxes(thing: &Tid, held: &ThingEpochs, secrets: &Secrets, alts: &
             let mut listed = BTreeSet::new();
             let mut roles: BTreeMap<Epoch, Secret32> = BTreeMap::new();
             let mut roles_listed = BTreeSet::new();
-            for ct in secrets.history.get(&k).into_iter().chain(alts.get(&k).into_iter().flatten()) {
+            for ct in secrets.history.get(&k).into_iter().chain(alts.history.get(&k).into_iter().flatten()) {
                 let Ok(h) = open_history(s, thing, r, &e, ct) else { continue };
                 for (x, sx) in h.earlier {
                     listed.insert(x);

@@ -120,7 +120,7 @@ fn history_chain_from_state() {
     let e = &mut lp.peers[0].engine;
     let view = e.epochs(&a).unwrap();
     let state = e.get(&a, &ak("secrets.0")).unwrap().map(|v| ct::SECRETS.decode(&v).unwrap()).unwrap();
-    let hist = osis_keys::history_boxes(&a, &view, &state, &osis_keys::HistoryAlts::new(), &osis_keys::AllHeld);
+    let hist = osis_keys::history_boxes(&a, &view, &state, &osis_keys::Alts::default(), &osis_keys::AllHeld);
     let w = osis_keys::box_holder(&a, &view, &hist, &rcpt(&mut lp, 1, Role::Read), &roles, &mut SeededRng::from_u64(0)).unwrap().unwrap();
     let mut m = Mutation::new();
     for (k, b) in &w.boxes {

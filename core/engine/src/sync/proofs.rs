@@ -249,14 +249,15 @@ impl Engine {
         Ok(out)
     }
 
-    /// The proven thing among `proven` whose proven role on read unit `s`'s thing is write or
-    /// above (spec/sync-status.md §4 Stranded: whom a Stranded message goes to).
-    pub fn writer_of(&mut self, s: &Unit, proven: &[ProvenThing]) -> Result<Option<Tid>> {
+    /// The proven thing among `proven` whose proven role on read unit `s`'s thing is read or
+    /// above (spec/sync-status.md §4 Stranded: whom a Stranded message goes to, any node that may
+    /// re-seal the holder, spec/keys.md §14 Re-seal).
+    pub fn resealer_of(&mut self, s: &Unit, proven: &[ProvenThing]) -> Result<Option<Tid>> {
         if self.read_head(s)?.is_none() {
             return Ok(None);
         }
         let a = s.tid;
-        Ok(proven.iter().find(|p| self.core.proven_role(p, &a) >= Some(Role::Write)).map(|p| p.thing))
+        Ok(proven.iter().find(|p| self.core.proven_role(p, &a) >= Some(Role::Read)).map(|p| p.thing))
     }
 
     /// Whether a peer whose proofs prove `proven` is answered Head of `s` where S is not open on

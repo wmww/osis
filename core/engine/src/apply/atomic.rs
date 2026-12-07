@@ -991,7 +991,7 @@ pub(crate) fn ingest_secrets_keys(tx: &mut Tx<'_>, thing: &Tid, boxes: &[Value],
     let ak = Ak::new("secrets.0").map_err(|_| Error::Misuse("ak"))?;
     // the boxes keyed so, and the history boxes (their chain is followed in memory)
     use osis_crdt::PathSeg;
-    let mut paths: Vec<Vec<PathSeg>> = boxes.iter().map(|k| vec![PathSeg::Field(0), PathSeg::Key(k.clone())]).collect();
+    let mut paths: Vec<Vec<PathSeg>> = boxes.iter().flat_map(|k| [0, crate::flows::READERS].map(|f| vec![PathSeg::Field(f), PathSeg::Key(k.clone())])).collect();
     paths.push(vec![PathSeg::Field(1)]);
     tx.ensure_paths(thing, &ak, &paths)?;
     let k = (*thing, ak);
@@ -1015,7 +1015,7 @@ fn observe_secrets_keys(tx: &mut Tx<'_>, thing: &Tid, boxes: &[Value], history: 
         let ak = Ak::new("secrets.0").map_err(|_| Error::Misuse("ak"))?;
         let before = tx.core.ix.secrets.get(thing).cloned();
         let st = tx.state(thing, &ak)?.cloned();
-        let alts = st.as_ref().map(crate::engine::secrets::history_alts).unwrap_or_default();
+        let alts = st.as_ref().map(crate::engine::secrets::secrets_alts_of).unwrap_or_default();
         if let Some(s) = st.as_ref().and_then(Fragment::read).as_ref().and_then(crate::engine::secrets::secrets_value)
             && tx.core.ingest_secrets(thing, &s, crate::engine::secrets::SecretsRead::State, &alts)
         {

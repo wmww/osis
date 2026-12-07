@@ -75,7 +75,7 @@ fn honest_copies_prove_a_path_the_verifier_lacks() {
 
 // spec/sync-opens.md §2 (proven role: the least of the path's and the claimed thing's role on S),
 // spec/sync-status.md §4 (Stranded): peer 0 holds read on t and t
-// write on s. Peer 0 proving [t] is s's reader, never its writer, though t writes s.
+// write on s. Peer 0 proving [t] proves read on t, so a re-sealer of s (a reader of it).
 #[test]
 fn the_proven_role_is_capped_by_the_path() {
     let (mut lp, t, s) = contact(Role::Read);
@@ -85,7 +85,7 @@ fn the_proven_role_is_capped_by_the_path() {
     let unit = osis_engine::sync::Unit::thing(s);
     let p = e.proven(&[c], &pr.copies).unwrap();
     assert_eq!(role_of(&p, &t), Some(Role::Read));
-    assert_eq!(e.writer_of(&unit, &p).unwrap(), None, "read on t: no writer of s");
+    assert_eq!(e.resealer_of(&unit, &p).unwrap(), Some(t), "read on s through t: a re-sealer");
 }
 
 /// Peer `i` removes `holder` from `t`; the commits it made.

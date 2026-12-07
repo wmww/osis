@@ -15,6 +15,7 @@ pub(crate) mod floors;
 pub(crate) mod kem;
 mod lost;
 pub(crate) mod members;
+pub(crate) mod readers;
 
 use crate::engine::{Core, Engine, Tx};
 use crate::error::{Error, Result};
@@ -912,7 +913,7 @@ fn reseal_scan(tx: &mut Tx<'_>, a: &Tid) -> Result<Vec<(Tid, BTreeSet<Role>)>> {
     // next `until` or role commit in `a`'s component, which holds its holders
     let _horizon = tx.core.bound_to_horizon(std::iter::once(*a));
     let me = tx.core.tid();
-    let may = may_rotate(tx.core, &me, a);
+    let may = reseals(tx.core, &me, a);
     if may.is_empty() {
         return Ok(Vec::new());
     }
@@ -944,6 +945,16 @@ fn reseal_scan(tx: &mut Tx<'_>, a: &Tid) -> Result<Vec<(Tid, BTreeSet<Role>)>> {
         }
     }
     Ok(out)
+}
+
+/// The roles of `a` `who` re-seals (spec/keys.md §14 Re-seal): those it may rotate, writing
+/// boxes, and those it holds, both for keys and now, writing reader boxes (spec/keys.md §4 Reader
+/// boxes; a grant past its `until` gives none, as for a history add).
+pub(crate) fn reseals(core: &Core, who: &Tid, a: &Tid) -> BTreeSet<Role> {
+    let mut out = may_rotate(core, who, a);
+    let held = members::role_for_keys(core, who, a).min(core.role_now(who, a));
+    out.extend(ROLES.into_iter().filter(|r| held >= Some(*r)));
+    out
 }
 
 /// The holders of `a` whose grant `who` may finalize (`flows::grants::finalizable`: past its
@@ -1023,10 +1034,15 @@ fn reseal_write(tx: &mut Tx<'_>, a: Tid, holder: Tid, roles: &BTreeSet<Role>, wh
         Reseal::Missing => osis_keys::reseal_holder(&a, &epochs, &secrets, &hist, &rcpt, &roles, &mut *tx.rng)?,
         Reseal::Asked => osis_keys::box_holder(&a, &epochs, &hist, &rcpt, &roles, &mut *tx.rng)?,
     };
+    // a node that may not rotate a role it re-seals writes reader boxes, beside whatever is at
+    // their keys, and no history box: it may not write into another's entry, and the holder
+    // reads the epoch's history from the entries there (spec/keys.md §4 Reader boxes)
+    let reader = !roles.is_subset(&may_rotate(tx.core, &me, &a));
+    let w = w.map(|w| if reader { osis_keys::SecretsWrite { readers: w.boxes, ..Default::default() } } else { w });
     // asked: nothing to write when every box is there at the keysets Seal gives now
     if which == Reseal::Asked
         && let Some(w) = &w
-        && w.boxes.iter().all(|(k, b)| secrets.boxes.get(k).is_some_and(|x| osis_keys::box_keysets(x) == osis_keys::box_keysets(b)))
+        && w.boxes.iter().chain(&w.readers).all(|(k, b)| secrets.boxes.get(k).is_some_and(|x| osis_keys::box_keysets(x) == osis_keys::box_keysets(b)))
     {
         return Ok(());
     }
@@ -1035,8 +1051,11 @@ fn reseal_write(tx: &mut Tx<'_>, a: Tid, holder: Tid, roles: &BTreeSet<Role>, wh
     };
     let mut m = Mutation::new();
     put_secrets(&mut m, a, &w, false)?;
-    // the step entries its claims go under, where none this node derives is held
-    flows::put_keysets(&mut m, a, &osis_keys::KeysWrite { steps: flows::own_steps(tx.core, &a, &[]), ..Default::default() })?;
+    // the step entries its claims go under, where none this node derives is held (a step entry
+    // needs read)
+    if !reader || tx.core.role_now(&me, &a) >= Some(Role::Read) {
+        flows::put_keysets(&mut m, a, &osis_keys::KeysWrite { steps: flows::own_steps(tx.core, &a, &[]), ..Default::default() })?;
+    }
     done.add(Engine::commit_tx(tx, m)?);
     Ok(())
 }
@@ -1089,15 +1108,13 @@ pub(crate) fn add_history(tx: &mut Tx<'_>, a: Tid) -> Result<Done> {
     }
     let mut m = Mutation::new();
     put_secrets(&mut m, a, &w, true)?;
-    // a reader's write on `secrets.0`: judged by the history-add rule, not the plain role check
-    m.unchecked();
     let c = Engine::commit_tx(tx, m)?;
     done.add(c);
     Ok(done)
 }
 
-/// The tip add for `a` (spec/keys.md §8, Floors): a node that may rotate read and holds a
-/// dropped epoch (one no history entry carries on: what a grant without history's rotation lists, a fork beside it) boxes
+/// The tip add for `a` (spec/keys.md §13 Tip add): a node holding read (reader boxes where it may
+/// not rotate read) and holding a dropped epoch (one no history entry carries on: what a grant without history's rotation lists, a fork beside it) boxes
 /// it to each current holder of read its floor allows that cannot open it, as this node sees,
 /// from the live boxes and the entries it opens; and a holder re-added without history, each
 /// epoch its removal's rotation listed (`floors::readd_epochs`) alike. One commit; nothing when
@@ -1108,9 +1125,11 @@ pub(crate) fn tip_add(tx: &mut Tx<'_>, a: Tid) -> Result<Done> {
     let Some(epochs) = tx.core.epochs(&a).filter(|e| e.read.has_floors()) else { return Ok(done) };
     let dropped: BTreeSet<osis_crypto::Epoch> = epochs.read.dropped().into_iter().collect();
     let me = tx.core.tid();
-    if !may_rotate(tx.core, &me, &a).contains(&Role::Read) {
+    if !reseals(tx.core, &me, &a).contains(&Role::Read) {
         return Ok(done);
     }
+    // a holder that may not rotate read boxes them as reader boxes (spec/keys.md §4 Reader boxes)
+    let reader = !may_rotate(tx.core, &me, &a).contains(&Role::Read);
     let secrets = secrets_in(tx, &a)?;
     let mut w = osis_keys::SecretsWrite::default();
     for (x, role) in tx.core.key_holders(&a) {
@@ -1138,6 +1157,9 @@ pub(crate) fn tip_add(tx: &mut Tx<'_>, a: Tid) -> Result<Done> {
     }
     if w.is_empty() {
         return Ok(done);
+    }
+    if reader {
+        w = osis_keys::SecretsWrite { readers: w.boxes, ..Default::default() };
     }
     let mut m = Mutation::new();
     put_secrets(&mut m, a, &w, false)?;
@@ -1321,7 +1343,7 @@ impl Engine {
             crate::sync::stranded::drop_asks(tx, &a, |m| holders.contains_key(m))?;
             for m in crate::sync::stranded::asked(tx, &a) {
                 let Some(role) = holders.get(&m).copied() else { continue };
-                let roles: BTreeSet<Role> = ROLES.into_iter().filter(|r| *r <= role && may_rotate(tx.core, &me, &a).contains(r)).collect();
+                let roles: BTreeSet<Role> = ROLES.into_iter().filter(|r| *r <= role && reseals(tx.core, &me, &a).contains(r)).collect();
                 // a rotation it makes before a refusal stays in `done`
                 match reseal_one_into(tx, a, m, &roles, Reseal::Asked, &mut done) {
                     Ok(()) => crate::sync::stranded::meet(tx, &a, &m)?,
@@ -1373,6 +1395,8 @@ mod tests_without_history;
 mod tests_property;
 #[cfg(test)]
 mod tests_reseal;
+#[cfg(test)]
+mod tests_readers;
 #[cfg(test)]
 mod tests_planted;
 #[cfg(test)]

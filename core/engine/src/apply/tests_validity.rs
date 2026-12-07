@@ -968,9 +968,9 @@ mod keys_tests {
             };
             osis_crdt::Fragment::wrap(&[(osis_crdt::Step::Field(0), None, None)], f)
         };
-        assert_eq!(super::super::validity::secrets_role(&rm(Some(&read))), Role::Write, "a read box's removal: at least write");
-        assert_eq!(super::super::validity::secrets_role(&rm(Some(&admin))), Role::Admin);
-        assert_eq!(super::super::validity::secrets_role(&rm(None)), Role::Admin, "key-erased");
+        assert_eq!(super::super::validity::secrets_role(&rm(Some(&read)), &|_| true), Role::Write, "a read box's removal: at least write");
+        assert_eq!(super::super::validity::secrets_role(&rm(Some(&admin)), &|_| true), Role::Admin);
+        assert_eq!(super::super::validity::secrets_role(&rm(None), &|_| true), Role::Admin, "key-erased");
         // the decoded-secrets fast path never reads a reset key as gone: it may have another
         // live entry on a page the join did not load (a box read as gone that the state held)
         let state = rm(Some(&read));

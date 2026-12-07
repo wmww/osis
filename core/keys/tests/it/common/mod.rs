@@ -102,7 +102,7 @@ impl Applied for osis_keys::SecretsWrite {
 /// What `box_holder` writes as history: this node's history boxes from `view` and `s`, every
 /// name met (`AllHeld`).
 pub fn hist(a: &Tid, view: &ThingEpochs, s: &osis_schema::core_types::Secrets) -> osis_keys::HistoryBoxes {
-    osis_keys::history_boxes(a, view, s, &osis_keys::HistoryAlts::new(), &osis_keys::AllHeld)
+    osis_keys::history_boxes(a, view, s, &osis_keys::Alts::default(), &osis_keys::AllHeld)
 }
 
 /// A `Held` meeting the names whose key `.0` takes and the departs marks whose `ts` `.1` takes; a

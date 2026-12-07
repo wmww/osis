@@ -1225,7 +1225,8 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         if !base.creates.contains_key(&tid) && !tx.core.writable(&tid) {
             return Err(Error::UnknownThing(tid));
         }
-        if !m.unchecked {
+        // a `keys.0` or `secrets.0` delta is checked by the role it needs, once built (below)
+        if !m.unchecked && !matches!(ak.as_str(), "keys.0" | "secrets.0") {
             check_authority(tx.core, node, &|t| base.creates.get(t), &tid, ak.as_str(), ts)?;
         }
         // a content write is written under the setting: one known and not held yet is waited
@@ -1407,7 +1408,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         // acts for its signer, so for a confined write too): one they hold invalid is refused here
         // (tests: `skip_writer_rules` forges past it)
         if !m.unchecked && !tx.core.skip_writer_rules
-            && let Some(need) = crate::apply::validity::rotation_required(ak.as_str(), &fragment)
+            && let Some(need) = crate::apply::validity::rotation_required(ak.as_str(), &fragment, &|d| d.origin().src == own_source(form, node) && range.lo <= d.origin().ctr && d.origin().ctr < range.hi)
         {
             check_role(tx.core, node, &|t| plan.creates.get(t), &tid, need, ts)?;
         }

@@ -246,7 +246,7 @@ fn waiting_parts_boxes_are_read_in_either_order() {
     let mut held = osis_keys::ThingEpochs::default();
     held.read.set_established(osis_keys::Epoch::new(1, [0; 32]).unwrap(), osis_keys::Provenance::Fixed);
     let rot = osis_keys::rotate(&h, &[Role::Read].into(), &held, &ct::Secrets::default(), &[rcpt], &osis_keys::Names::default(), &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
-    let boxed = ct::Secrets { boxes: rot.secrets.boxes, history: rot.secrets.history.into_iter().collect() }.to_value();
+    let boxed = ct::Secrets { boxes: rot.secrets.boxes, history: rot.secrets.history.into_iter().collect(), ..Default::default() }.to_value();
     let secrets = osis_base::Ak::new("secrets.0").unwrap();
     let author = e.tid();
     // after the steps whose keys it lists

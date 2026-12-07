@@ -75,12 +75,14 @@ fn listed_of(ks: &Keyset) -> Result<Listed, Error> {
     Ok(Listed { epochs: ks.supersedes.iter().map(from_schema).collect::<Result<_, _>>()?, frozen })
 }
 
-/// A write to `secrets.0`: boxes put, boxes removed, history boxes put (spec/keys.md §4 Boxes).
+/// A write to `secrets.0`: boxes put, boxes removed, history boxes put, reader boxes put
+/// (spec/keys.md §4 Boxes). A removal removes a key's box and its reader boxes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SecretsWrite {
     pub boxes: BTreeMap<BoxKey, SecretBox>,
     pub removed: BTreeSet<BoxKey>,
     pub history: BTreeMap<HistoryKey, Vec<u8>>,
+    pub readers: BTreeMap<BoxKey, SecretBox>,
 }
 
 impl SecretsWrite {
@@ -90,26 +92,30 @@ impl SecretsWrite {
     pub fn apply(&self, s: &mut Secrets) {
         for k in &self.removed {
             s.boxes.remove(k);
+            s.readers.remove(k);
         }
         s.boxes.extend(self.boxes.iter().map(|(k, v)| (k.clone(), v.clone())));
         s.history.extend(self.history.iter().map(|(k, v)| (k.clone(), v.clone())));
+        s.readers.extend(self.readers.iter().map(|(k, v)| (k.clone(), v.clone())));
     }
 
     /// Appends a later write: its puts and removals win over this one's.
     pub fn extend(&mut self, other: SecretsWrite) {
-        for k in &other.boxes {
-            self.removed.remove(k.0);
+        for k in other.boxes.keys().chain(other.readers.keys()) {
+            self.removed.remove(k);
         }
         for k in &other.removed {
             self.boxes.remove(k);
+            self.readers.remove(k);
         }
         self.boxes.extend(other.boxes);
         self.removed.extend(other.removed);
         self.history.extend(other.history);
+        self.readers.extend(other.readers);
     }
 
     pub fn is_empty(&self) -> bool {
-        self.boxes.is_empty() && self.removed.is_empty() && self.history.is_empty()
+        self.boxes.is_empty() && self.removed.is_empty() && self.history.is_empty() && self.readers.is_empty()
     }
 
     /// Records the epochs the write names in `epochs` (a received commit's delta): its box and
@@ -118,7 +124,7 @@ impl SecretsWrite {
         for k in self.history.keys() {
             epochs.role_mut(k.role).observe(from_schema(&k.epoch)?);
         }
-        for k in self.boxes.keys() {
+        for k in self.boxes.keys().chain(self.readers.keys()) {
             epochs.role_mut(k.role).observe(from_schema(&k.epoch)?);
         }
         Ok(())
@@ -153,9 +159,9 @@ impl SecretsWrite {
     }
 }
 
-/// Every (role, epoch) the `secrets.0` state keys (box and history keys).
+/// Every (role, epoch) the `secrets.0` state keys (box, history and reader box keys).
 fn keyed(s: &Secrets) -> Result<Vec<(Role, Epoch)>, Error> {
-    s.boxes.keys().map(|k| (k.role, &k.epoch)).chain(s.history.keys().map(|k| (k.role, &k.epoch))).map(|(r, e)| Ok((r, from_schema(e)?))).collect()
+    s.boxes.keys().chain(s.readers.keys()).map(|k| (k.role, &k.epoch)).chain(s.history.keys().map(|k| (k.role, &k.epoch))).map(|(r, e)| Ok((r, from_schema(e)?))).collect()
 }
 
 /// Records every epoch the applied `secrets.0` state names (box and history keys). Establishes
@@ -203,7 +209,7 @@ pub fn unvouched(s: &Secrets, epochs: &ThingEpochs) -> Result<Unvouched, Error> 
         Ok(based.entry(r).or_insert_with(|| epochs.role(r).established_names_aside()).contains_key(&e))
     };
     let mut out = Unvouched::default();
-    for k in s.boxes.keys() {
+    for k in s.boxes.keys().chain(s.readers.keys()) {
         if !vouched(k.role, &k.epoch)? {
             out.boxes.push(k.clone());
         }

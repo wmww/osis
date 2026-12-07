@@ -822,6 +822,8 @@ pub struct Core {
     /// join (`apply::atomic`, `Memo::amend`). A pass reads it many times and it grows with the
     /// roster.
     pub(crate) secrets_read: memo::Memo<Tid, Arc<osis_schema::core_types::Secrets>>,
+    /// The reader boxes of a thing that count, by key (`flows::readers_counted`).
+    pub(crate) readers_counted: memo::Memo<Tid, Arc<BTreeMap<osis_schema::core_types::BoxKey, Vec<osis_schema::core_types::SecretBox>>>>,
     /// `Engine::head_keys` per (thing, head) (`memo`): deriving them is some curve work.
     pub(crate) head_keys: memo::Memo<(Tid, osis_blob::HeadId), crate::per_unit::HeadKeys>,
     /// `Engine::read_credentials` per unit (`memo`): sync reads them at each entry it judges,
@@ -1951,6 +1953,7 @@ impl Core {
             pieces_below: _,
             piece_roots: _,
             secrets_read: _,
+            readers_counted: _,
             own_commits: _,
             head_keys: _,
             read_credentials: _,
@@ -2226,6 +2229,7 @@ impl Core {
             hlc: Hlc::new(clock, Ts::default()),
             states: HashMap::new(),
             secrets_read: memo::Memo::new("secrets: decode"),
+            readers_counted: memo::Memo::new("secrets: reader boxes"),
             head_keys: memo::Memo::new("head keys: derive"),
             read_credentials: memo::Memo::new("sync: read credentials"),
             sync_things: memo::Memo::new("sync: things"),

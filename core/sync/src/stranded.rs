@@ -4,8 +4,9 @@
 //! Status says where this node is stranded (`Status::strandings`: a read S heard out with no
 //! current read secret held, and what the report names). Per such S this part sends a Stranded
 //! message, naming the holder with its holder keys, to each connected peer that proved a
-//! thing whose proven role on S's thing is write or above (`Engine::writer_of`). Each once per
-//! peer's proven writer for each report key: the step's sync key and the holder's current
+//! thing whose proven role on S's thing is read or above (`Engine::resealer_of`: any of them
+//! may re-seal it, spec/keys.md §4 Reader boxes). Each once per
+//! peer's proven re-sealer for each report key: the step's sync key and the holder's current
 //! key commits, so a report goes
 //! again when the node reaches a newer step or its holder's keys move. A peer counts as told on
 //! its Ok answer: one closed first, or answering otherwise (a store failure there), is told again
@@ -39,7 +40,7 @@ use std::sync::Arc;
 const ROWS: &[u8] = b"S/";
 
 /// The reports sent for one S, at one report key: to each connected peer, by the thing it proved
-/// holding write or above.
+/// holding read or above.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Sent {
     key: [u8; 32],
@@ -220,7 +221,7 @@ impl Reports {
         Ok(acted)
     }
 
-    /// Sends what is owed of S's report: a Stranded message to each connected writer's account
+    /// Sends what is owed of S's report: a Stranded message to each connected re-sealer's account
     /// not told at this key.
     fn report(&mut self, h: &mut Here<'_>, sessions: &mut Sessions, opens: &Opens, s: Unit, st: &Stranding) -> Result<bool> {
         let key = report_key(st);
@@ -229,7 +230,7 @@ impl Reports {
         let mut keys = None;
         for conn in self.conns.clone() {
             let proven = h.engine.proven(&opens.named(conn).claims, &osis_blob::Certificates::default())?;
-            let Some(acct) = h.engine.writer_of(&s, &proven)? else { continue };
+            let Some(acct) = h.engine.resealer_of(&s, &proven)? else { continue };
             if sent.to.contains(&acct) || self.out.values().any(|o| *o == (s, key, acct)) {
                 continue;
             }
