@@ -10,7 +10,7 @@ Left, file by file (whole-word `actor`/`actors` counts; most are the old sense):
 - core/engine/src/rotation/ (376), apply/keys.rs (94), engine/secrets.rs (73), engine/mod.rs (65), per_unit/blobs.rs (42), sync/set.rs (13), sync/bodies.rs (3), per_unit/mod.rs (1).
 - core/sync/tests/it/opens.rs (12, and the test `strangers_proving_actors_keep_a_record`), core/sync/src/opens (1).
 - core/test/tla/rotation/README.md (35), core/test/tla/run.sh (1).
-- Two unclear comments: retention/needed.rs:4 ("all of a key actor"), tests/it/evidence/walk.rs:316 ("sid D's actor reused").
+- Two unclear comments: retention/needed.rs:4 ("all of a key" followed by the old word), tests/it/evidence/walk.rs:316 ("sid D's actor reused").
 
 Named items left (each touches a file above):
 - `per_unit::actors` (module; units and independents) and its users in engine/mod.rs, sync/set.rs, sync/units.rs, flows/mod.rs, rotation tests.
