@@ -84,8 +84,9 @@ pub(crate) fn note_changed(core: &mut Core, c: &osis_perm::Changed) {
 /// removed party's backdated content judges nothing).
 ///
 /// Invariant: every input a kept gathering reads besides R's own status moves only by such a
-/// change: who R cuts and whether R applies are read from R's grants' histories, the
-/// candidates are held deltas stated along R's grants.
+/// change or a candidate leaving the held set (`note_leaving`): who R cuts and whether R
+/// applies are read from R's grants' histories, the candidates are held deltas stated along
+/// R's grants.
 fn wake(core: &mut Core, c: &osis_perm::Changed) {
     let mut due: BTreeSet<CommitId> = BTreeSet::new();
     let on = |core: &Core, (holder, target): (osis_base::Holder, Tid), from: Ts, due: &mut BTreeSet<CommitId>, got: Option<osis_base::Time>| {
@@ -240,19 +241,45 @@ pub(crate) fn write_owed(tx: &mut Tx<'_>) -> Result<()> {
 fn gather_due(tx: &mut Tx<'_>, ds: &mut Decides, r: &CommitId, me: Tid) {
     tx.core.ix.addenda_due.remove(r);
     let Some(g) = gather(tx.core, r, me, true) else {
-        if tx.core.ix.addenda_gathered.contains_key(r) {
-            tx.core.ix.addenda_gathered.remove(r);
-        }
+        keep_gathering(tx.core, r, None);
         ds.unwant(tx.core, r);
         return;
     };
-    if tx.core.ix.addenda_gathered.get(r).is_none_or(|k| **k != g) {
-        tx.core.ix.addenda_gathered.insert(*r, Arc::new(g));
-    }
+    keep_gathering(tx.core, r, Some(g));
     // filed under the grants that may bring it a candidate later (a commit of one received in
     // time applying late, a late grant bringing one into question)
     file_wake(tx.core, r);
     ds.fx.want(*r);
+}
+
+/// Keeps `g` as removal `r`'s gathering (`None`: none), its candidates beside it
+/// (`Indexes::addenda_candidates`).
+fn keep_gathering(core: &mut Core, r: &CommitId, g: Option<Gathered>) {
+    let old = core.ix.addenda_gathered.get(r).cloned();
+    if old.as_deref() == g.as_ref() {
+        return;
+    }
+    let candidates = |g: &Gathered| g.addenda.values().flat_map(|cs| cs.keys().copied()).collect::<BTreeSet<CommitId>>();
+    let (was, now) = (old.as_deref().map(candidates).unwrap_or_default(), g.as_ref().map(candidates).unwrap_or_default());
+    for c in was.difference(&now) {
+        core.ix.addenda_candidates.remove(&(*c, *r));
+    }
+    for c in now.difference(&was) {
+        core.ix.addenda_candidates.insert((*c, *r));
+    }
+    match g {
+        Some(g) => core.ix.addenda_gathered.insert(*r, Arc::new(g)),
+        None => core.ix.addenda_gathered.remove(r),
+    };
+}
+
+/// Commit `id` leaves the held set (`apply::unindex`): the removals whose kept gathering lists
+/// it are due again, as a gathering's candidates are held commits (`gather`).
+pub(crate) fn note_leaving(core: &mut Core, id: &CommitId) {
+    let due: Vec<CommitId> = core.ix.addenda_candidates.range((*id, CommitId([0; 32]))..=(*id, CommitId([0xff; 32]))).map(|x| x.1).collect();
+    for r in due {
+        note_due(core, &r);
+    }
 }
 
 /// Decides every followed removal whose reads moved and writes what it owes, until none moved
@@ -284,9 +311,7 @@ fn decide_due(tx: &mut Tx<'_>, ds: &mut Decides) -> Result<()> {
                 // a removal no longer held owes nothing again
                 if !tx.core.ix.commits.contains_key(&r) {
                     ds.unwant(tx.core, &r);
-                    if tx.core.ix.addenda_gathered.contains_key(&r) {
-                        tx.core.ix.addenda_gathered.remove(&r);
-                    }
+                    keep_gathering(tx.core, &r, None);
                 }
                 continue;
             }

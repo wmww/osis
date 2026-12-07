@@ -684,6 +684,10 @@ indexes! {
     /// only when what it reads may have changed (`addenda_due`), read by its decide
     /// (`Core::addenda_owed`). Memory only.
     pub addenda_gathered: JMap<CommitId, Arc<crate::flows::addenda::Gathered>>,
+    /// The candidates of each kept gathering (`addenda_gathered`): (candidate, removal). A
+    /// candidate leaving the held set makes its removals due again
+    /// (`flows::addenda::note_leaving`). Memory only.
+    pub addenda_candidates: JSet<(CommitId, CommitId)>,
     /// The removals judged by `flows::addenda`, by the grants their writes are on: (target,
     /// holder, the removal's `ts`, removal). A walk change naming such a grant at or before the
     /// removal, or a delta stated through it, makes it due again (`flows::addenda::wake`).
