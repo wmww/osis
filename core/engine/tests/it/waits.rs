@@ -5,7 +5,7 @@
 use crate::common;
 use common::*;
 use osis_commit::CommitBlob;
-use osis_base::{Tid, Value, Time};
+use osis_base::{CommitId, Tid, Value, Time};
 use osis_engine::local_peer::LocalPeer;
 use osis_engine::{Ingested, Mutation, Reason};
 use osis_schema::{PurgeBy};
@@ -1139,7 +1139,7 @@ fn once_each(seed: u64, n: usize, m: usize) -> (Vec<Option<Value>>, Vec<Option<V
     // things minted with the account or an earlier one as mint admin, each an actor so it may be one
     let me = crate::common::account_of(&mut lp);
     let mut things = us.clone();
-    let mut ids = Vec::new();
+    let had = lp.commit_ids(0);
     for _ in 0..n {
         lp.advance(10);
         let admin = match rng.below(3) {
@@ -1150,7 +1150,7 @@ fn once_each(seed: u64, n: usize, m: usize) -> (Vec<Option<Value>>, Vec<Option<V
         let mut mu = Mutation::new();
         let t = lp.peers[0].engine.new_actor_in(&mut mu, admin);
         mu.set(t, &REG, &s("new")).unwrap();
-        ids.push(lp.peers[0].commit(mu).unwrap().unwrap());
+        lp.peers[0].commit(mu).unwrap().unwrap();
         // node 1 holds it from its node root, so its commits are kept there whenever they come
         lp.hold_at(1, t);
         things.push(t);
@@ -1163,8 +1163,10 @@ fn once_each(seed: u64, n: usize, m: usize) -> (Vec<Option<Value>>, Vec<Option<V
             let t = things[m + rng.below(n as u64) as usize];
             mu.set(t, &REG, &s(&format!("{i}"))).unwrap();
         }
-        ids.push(lp.peers[0].commit(mu).unwrap().unwrap());
+        lp.peers[0].commit(mu).unwrap().unwrap();
     }
+    // every commit made since, each actor's minting ahead of the commit writing it included
+    let ids: Vec<CommitId> = lp.commit_ids(0).difference(&had).copied().collect();
     let mut order: Vec<_> = ids.iter().map(|c| lp.peers[0].engine.package(c).unwrap().unwrap()).collect();
     for i in (1..order.len()).rev() {
         order.swap(i, rng.below(i as u64 + 1) as usize);
