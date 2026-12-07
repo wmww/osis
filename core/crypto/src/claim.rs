@@ -48,6 +48,7 @@ pub fn step_secret(sync_secret: &Secret32, roles_secret: &Secret32) -> X25519Sec
 /// the step secret and the holder's X25519 key; the holder its X25519 private key and the step key.
 /// A non-contributory DH gives none.
 pub fn claim_key(own: &X25519Secret, their: &[u8; 32], unit_tid: &Tid, step_key: &[u8; 32]) -> Result<SigningSecret, Error> {
+    osis_base::costs::count("claim: key", 1);
     let dh = own.dh(their)?;
     let mut input = Vec::with_capacity(48);
     input.extend_from_slice(unit_tid.as_bytes());

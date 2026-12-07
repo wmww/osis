@@ -284,11 +284,13 @@ impl Engine {
         heard.dedup();
         if !at.is_empty() || !heard.is_empty() {
             let claimants = self.claimants(thing);
-            for (i, (sync, step_key)) in at.iter().chain(heard.iter()).enumerate() {
+            let asked: Vec<(Option<[u8; 32]>, [u8; 32])> = at.iter().chain(heard.iter()).copied().collect();
+            let steps: Vec<[u8; 32]> = asked.iter().map(|x| x.1).collect();
+            for (i, ((sync, _), keys)) in asked.iter().zip(claimants.claim_keys(&s.tid, &steps)).enumerate() {
                 if i == at.len() {
                     c.heard_from = c.claim_keys.len();
                 }
-                c.claim_keys.extend(claimants.each().filter_map(|(_, k)| super::claim_key_at(k, &s.tid, step_key)).map(|x| (*sync, x)));
+                c.claim_keys.extend(keys.into_iter().map(|(_, x)| (*sync, x)));
             }
         }
         if heard.is_empty() {
@@ -303,7 +305,8 @@ impl Engine {
     pub fn unread_claim_keys(&mut self, s: &Unit, head: &osis_blob::Head) -> Result<Vec<SigningSecret>> {
         let thing = self.unit_thing(s)?;
         let claimants = self.claimants(thing);
-        Ok(head.step_keys().flat_map(|sk| claimants.each().filter_map(|(_, k)| super::claim_key_at(k, &s.tid, sk)).collect::<Vec<_>>()).collect())
+        let steps: Vec<[u8; 32]> = head.step_keys().copied().collect();
+        Ok(claimants.claim_keys(&s.tid, &steps).into_iter().flatten().map(|(_, x)| x).collect())
     }
 
     /// The holders whose claims this node tries on `s`'s thing `thing` (spec/sync-opens.md §4
@@ -316,7 +319,7 @@ impl Engine {
     /// node holds the keysets of the few actors it holds roles through.
     pub(crate) fn claimants(&mut self, thing: Option<Tid>) -> super::Claimants {
         let me = self.core.tid();
-        let mut keys: Vec<(Option<Tid>, osis_crypto::KemSecret)> = Vec::new();
+        let mut keys: Vec<osis_crypto::RoleSecret> = Vec::new();
         let mut public = false;
         let mut public_at_head = false;
         for t in thing.iter() {
@@ -324,7 +327,7 @@ impl Engine {
             public |= self.core.key_holders(t).iter().any(|(m, _)| m.is_public());
             match self.core.followed_links.link_of(t) {
                 Some(None) => public = true,
-                Some(Some(l)) => keys.extend(l.link_read_kem().cloned().map(|k| (None, k))),
+                Some(Some(l)) => keys.extend(l.link_read().cloned()),
                 None => {}
             }
         }
@@ -343,9 +346,8 @@ impl Engine {
             }
             let Some(e) = self.core.epochs(&m) else { continue };
             for (_, x) in e.role(Role::Read).held_newest_first().into_iter().chain(e.role(Role::Sync).held_newest_first()) {
-                let k = x.kem();
-                if !keys.iter().any(|(_, y)| y.public() == k.public()) {
-                    keys.push((Some(m), k.clone()));
+                if !keys.iter().any(|y| y.kem().public() == x.kem().public()) {
+                    keys.push(x.clone());
                 }
             }
         }

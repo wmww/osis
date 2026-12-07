@@ -69,9 +69,9 @@ impl Identity {
     pub fn link_epochs(&self) -> Option<ActorEpochs> {
         self.link.clone()
     }
-    /// A link key's first read keyset's KEM key.
-    pub fn link_read_kem(&self) -> Option<&osis_crypto::KemSecret> {
-        self.link.as_ref()?.read.held().next().map(|(_, s)| s.kem())
+    /// A link key's first read keyset's role secret.
+    pub fn link_read(&self) -> Option<&osis_crypto::RoleSecret> {
+        self.link.as_ref()?.read.held().next().map(|(_, s)| s)
     }
 }
 

@@ -240,6 +240,17 @@ impl Engine {
         let Some(thing) = self.unit_thing(s)? else { return Ok(None) };
         let (steps, head) = self.step_keys(s, &thing, head)?;
         let claimants = self.claimants(Some(thing));
+        // each claim key tried, as its public key, once for every block; the public's held
+        // without reading S at the head alone
+        let steps: Vec<[u8; 32]> = steps.into_iter().collect();
+        let tried: Vec<(Option<&osis_crypto::RoleSecret>, [u8; 32])> = steps
+            .iter()
+            .zip(claimants.claim_keys(&s.tid, &steps))
+            .flat_map(|(sk, at)| {
+                let public = claimants.public || (claimants.public_at_head && head.contains(sk));
+                at.into_iter().filter(move |(k, _)| k.is_some() || public).map(|(k, x)| (k, x.verifying_key().to_bytes()))
+            })
+            .collect();
         for block in prefix.blocks() {
             if !block.verifies(&s.tid, prefix.salt()) {
                 continue;
@@ -248,20 +259,14 @@ impl Engine {
             // same sync key
             let paged = block.pages().iter().filter_map(|id| pages.get(id)).filter(|(b, salt)| b.sync_pk() == block.sync_pk() && b.verifies(&s.tid, salt));
             let claims: Vec<&osis_blob::Claim> = block.claims().iter().chain(paged.flat_map(|(b, _)| b.claims())).collect();
-            for step_key in &steps {
-                // the public's claim key held without reading S: at the head alone
-                let public = claimants.public || (claimants.public_at_head && head.contains(step_key));
-                for (_, k) in claimants.each().filter(|(_, k)| k.is_some() || public) {
-                    let Some(key) = crate::sync::claim_key_at(k, &s.tid, step_key) else { continue };
-                    let key = key.verifying_key().to_bytes();
-                    let Some(c) = claims.iter().find(|c| c.key == key) else { continue };
-                    let keys = match k {
-                        Some(kem) => osis_crypto::open_w(kem, &s.tid, &c.key, &c.w),
-                        None => osis_crypto::read_public_w(&c.w),
-                    };
-                    if let Some(k) = keys {
-                        return Ok(Some((thing, k.blob_key, k.section_key)));
-                    }
+            for (k, key) in &tried {
+                let Some(c) = claims.iter().find(|c| c.key == *key) else { continue };
+                let keys = match k {
+                    Some(r) => osis_crypto::open_w(r.kem(), &s.tid, &c.key, &c.w),
+                    None => osis_crypto::read_public_w(&c.w),
+                };
+                if let Some(k) = keys {
+                    return Ok(Some((thing, k.blob_key, k.section_key)));
                 }
             }
         }

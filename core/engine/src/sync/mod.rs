@@ -566,33 +566,35 @@ impl KeptScopes {
 }
 
 /// The holders a node reaches S's thing through (spec/sync-opens.md §4 Admissible, tests): the
-/// KEM key pair of each read, then sync, keyset of each such holder it holds (newest first, each
-/// once),
-/// and whether the public is one (it tests the public's claim key): wherever it tests claims, or
-/// at its head alone where it holds S without reading it.
+/// role secret of each read, then sync, keyset of each such holder it holds (newest first, each
+/// KEM key once), and whether the public is one (it tests the public's claim key): wherever it
+/// tests claims, or at its head alone where it holds S without reading it.
 #[derive(Clone, Default)]
 pub(crate) struct Claimants {
-    /// Each holder's KEM key pairs, with the holder (none: a link's key).
-    pub(crate) keys: Vec<(Option<Tid>, osis_crypto::KemSecret)>,
+    pub(crate) keys: Vec<osis_crypto::RoleSecret>,
     pub(crate) public: bool,
     /// S held without reading it (kept unread, or its thing as a stub): the public's claim at its
     /// head is its one word of the public's role (spec/sync-store.md §3 Taking a claim).
     pub(crate) public_at_head: bool,
 }
 
-/// The claim key of a holder (`key`, one of its KEM key pairs; none: the public's) at a sync
-/// epoch of step key `step_key` of `s` (spec/sync-store.md §3 Claim key).
-pub(crate) fn claim_key_at(key: Option<&osis_crypto::KemSecret>, s: &Tid, step_key: &[u8; 32]) -> Option<SigningSecret> {
-    match key {
-        Some(k) => osis_crypto::claim_key(k.x25519(), step_key, s, step_key).ok(),
-        None => Some(osis_crypto::public_claim_key(s, step_key)),
-    }
-}
-
 impl Claimants {
-    /// Each holder's key with the holder, then the public's (`None`) where it is one.
-    pub(crate) fn each(&self) -> impl Iterator<Item = (Option<Tid>, Option<&osis_crypto::KemSecret>)> {
-        self.keys.iter().map(|(h, k)| (*h, Some(k))).chain((self.public || self.public_at_head).then_some((Some(Tid::PUBLIC), None)))
+    /// The claim keys at each of `step_keys` of `s` (spec/sync-store.md §3 Claim key), per step
+    /// key: each holder's with its role secret (none where its DH is non-contributory; derived
+    /// once while asked, `RoleSecret::claim_keys`), then the public's (`None`) where it is one.
+    pub(crate) fn claim_keys(&self, s: &Tid, step_keys: &[[u8; 32]]) -> Vec<Vec<(Option<&osis_crypto::RoleSecret>, SigningSecret)>> {
+        let held: Vec<Vec<Option<SigningSecret>>> = self.keys.iter().map(|k| k.claim_keys(s, step_keys)).collect();
+        step_keys
+            .iter()
+            .enumerate()
+            .map(|(i, sk)| {
+                let mut at: Vec<_> = self.keys.iter().zip(&held).filter_map(|(k, ks)| Some((Some(k), ks.get(i)?.clone()?))).collect();
+                if self.public || self.public_at_head {
+                    at.push((None, osis_crypto::public_claim_key(s, sk)));
+                }
+                at
+            })
+            .collect()
     }
 }
 

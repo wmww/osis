@@ -4,7 +4,8 @@ use crate::kdf::{self, DEDUP, kdf};
 use crate::{KemSecret, Secret32, SigningSecret};
 use osis_base::{Role, Tid};
 use std::fmt;
-use std::sync::{Arc, OnceLock};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// The signing key of a 32-byte seed, from `kdf("sign", seed)` (spec/crypto.md §3 Signing key).
 pub fn signing_key(seed: &Secret32) -> SigningSecret {
@@ -29,19 +30,28 @@ pub fn role_kem(role_secret: &Secret32) -> KemSecret {
 }
 
 /// A role secret of one epoch held with its KEM key pair (`role_kem`), derived at its first use
-/// and kept with it: clones share both, so a secret held is derived from once however often it
-/// opens. Both zeroized when the last clone goes; `Debug` redacted; equal by the secret.
+/// and kept with it, and the claim keys asked of it lately (`claim_keys`): clones share them, so a
+/// secret held is derived from once however often it opens. All zeroized when the last clone
+/// goes; `Debug` redacted; equal by the secret.
 #[derive(Clone)]
 pub struct RoleSecret(Arc<Held>);
 
 struct Held {
     secret: Secret32,
     kem: OnceLock<KemSecret>,
+    claims: Mutex<HashMap<Tid, Asked>>,
+}
+
+/// One unit's claim keys by step key: of its last ask, and of the ask before.
+#[derive(Default)]
+struct Asked {
+    now: HashMap<[u8; 32], Option<SigningSecret>>,
+    before: HashMap<[u8; 32], Option<SigningSecret>>,
 }
 
 impl RoleSecret {
     pub fn new(secret: Secret32) -> RoleSecret {
-        RoleSecret(Arc::new(Held { secret, kem: OnceLock::new() }))
+        RoleSecret(Arc::new(Held { secret, kem: OnceLock::new(), claims: Mutex::default() }))
     }
     pub fn secret(&self) -> &Secret32 {
         &self.0.secret
@@ -49,6 +59,27 @@ impl RoleSecret {
     /// Its KEM key pair.
     pub fn kem(&self) -> &KemSecret {
         self.0.kem.get_or_init(|| role_kem(&self.0.secret))
+    }
+    /// This holder's claim key at each of `step_keys` of unit `unit_tid` (`claim_key` with its
+    /// X25519 key; none where the DH is non-contributory). Each is derived once while asked:
+    /// a unit keeps those of its last two asks, so what is kept is bounded by what is asked.
+    pub fn claim_keys(&self, unit_tid: &Tid, step_keys: &[[u8; 32]]) -> Vec<Option<SigningSecret>> {
+        let mut claims = self.0.claims.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let a = claims.entry(*unit_tid).or_default();
+        let mut now = HashMap::with_capacity(step_keys.len());
+        let keys = step_keys
+            .iter()
+            .map(|sk| {
+                let k = match a.now.remove(sk).or_else(|| a.before.remove(sk)).or_else(|| now.get(sk).cloned()) {
+                    Some(k) => k,
+                    None => crate::claim_key(self.kem().x25519(), sk, unit_tid, sk).ok(),
+                };
+                now.insert(*sk, k.clone());
+                k
+            })
+            .collect();
+        a.before = std::mem::replace(&mut a.now, now);
+        keys
     }
 }
 
@@ -155,6 +186,35 @@ mod tests {
         assert!(got.iter().all(|p| *p == want));
         assert_eq!(keygens, 1);
         assert_eq!(format!("{s:?}"), "RoleSecret(..)");
+    }
+
+    // spec/sync-store.md §3 Claim key: a held role secret's claim keys are `claim_key` of its
+    // X25519 key, each derived once while asked: those of a unit's last two asks are kept, by
+    // every clone, so two callers asking in turn derive nothing again; older ones are not kept
+    #[test]
+    fn role_secret_claim_keys_kept_while_asked() {
+        let s = RoleSecret::new(Secret32::from_bytes([3; 32]));
+        let c = s.clone();
+        let (u, v) = (Tid::from_bytes([1; 15]), Tid::from_bytes([2; 15]));
+        let step = |i: u8| crate::X25519Secret::from_secret(&Secret32::from_bytes([i; 32])).public();
+        let (a, b, d) = ([step(4), step(5)], [step(5), step(6)], [step(7)]);
+        let want = |u: &Tid, sk: &[u8; 32]| Some(crate::claim_key(s.kem().x25519(), sk, u, sk).unwrap().verifying_key());
+        let _ = osis_base::costs::take();
+        let derived = |k: &RoleSecret, u: &Tid, sks: &[[u8; 32]]| {
+            let got = k.claim_keys(u, sks);
+            let n: u64 = osis_base::costs::take().into_iter().filter(|c| c.0 == "claim: key").map(|c| c.2).sum();
+            let ok = got.iter().zip(sks).all(|(g, sk)| g.as_ref().map(SigningSecret::verifying_key) == want(u, sk));
+            let _ = osis_base::costs::take();
+            assert!(ok && got.len() == sks.len());
+            n
+        };
+        assert_eq!(derived(&s, &u, &a), 2);
+        assert_eq!(derived(&c, &u, &b), 1, "the shared step key is kept, by a clone too");
+        assert_eq!((derived(&s, &u, &a), derived(&c, &u, &b)), (0, 0), "two asks in turn");
+        assert_eq!(derived(&s, &v, &a), 2, "per unit");
+        assert_eq!(derived(&s, &u, &d), 1);
+        assert_eq!(derived(&s, &u, &b), 0, "the ask before is kept");
+        assert_eq!(derived(&s, &u, &a), 1, "an older one is not");
     }
 
     // spec/wire.md §6: tree-node hashes cover the level and the children's hashes and lengths
