@@ -157,13 +157,14 @@ fn purge_drops_late_snapshot() {
         assert!(!e.body_not_dropped(&snap, &t, &reg), "{why}: snapshot dropped");
         assert_eq!(e.get(&t, &reg).unwrap(), Some(s("public")), "{why}");
     };
-    // the snapshot last
-    for p in rest.iter().chain([&secret_pk]) {
+    // the snapshot last; it and the delta as copied before the purge
+    for p in &rest {
         lp.deliver(1, p).unwrap();
     }
+    lp.deliver_any(1, &secret_pk).unwrap();
     lp.peers[1].reexamine().unwrap();
     assert!(!lp.peers[1].engine.body_not_dropped(&secret, &t, &reg));
-    lp.deliver(1, &spk).unwrap();
+    lp.deliver_any(1, &spk).unwrap();
     check(&mut lp.peers[1].engine, "snapshot last");
     lp.peers[1].restart(0x5b01).unwrap();
     check(&mut lp.peers[1].engine, "snapshot last, restarted");
@@ -171,23 +172,26 @@ fn purge_drops_late_snapshot() {
     let i = lp.peers.len();
     let r = lp.fresh_reader(0, t, 0x5b02);
     lp.peers.push(r);
-    for p in rest.iter().chain([&spk, &secret_pk]) {
+    for p in &rest {
         lp.deliver(i, p).unwrap();
     }
+    lp.deliver_any(i, &spk).unwrap();
+    lp.deliver_any(i, &secret_pk).unwrap();
     lp.peers[i].reexamine().unwrap();
     check(&mut lp.peers[i].engine, "named delta last");
     // the snapshot's header (applied alone, spec/commits.md §4), then its part
     let j = lp.peers.len();
     let r = lp.fresh_reader(0, t, 0x5b03);
     lp.peers.push(r);
-    for p in rest.iter().chain([&secret_pk]) {
+    for p in &rest {
         lp.deliver(j, p).unwrap();
     }
+    lp.deliver_any(j, &secret_pk).unwrap();
     let sh = lp.peers[0].engine.header(&snap).unwrap();
     let r = lp.peers[j].receive(&strip_parts(&spk, |_| false, &sh), Vec::new()).unwrap();
     assert_eq!(r, Ingested::Applied(snap));
     assert!(!lp.peers[j].engine.body_not_dropped(&secret, &t, &reg));
-    lp.deliver(j, &spk).unwrap();
+    lp.deliver_any(j, &spk).unwrap();
     check(&mut lp.peers[j].engine, "snapshot part last");
     lp.peers[j].restart(0x5b04).unwrap();
     check(&mut lp.peers[j].engine, "snapshot part last, restarted");
@@ -219,7 +223,8 @@ fn late_snapshot_of_purged_value_reads_nothing() {
     // the purger holds the secret's leftover over the earlier write: what its copy leaves
     let purged = lp.peers[0].engine.get(&t, &reg).unwrap();
     assert_ne!(purged, Some(s("secret")));
-    lp.deliver(1, &spk).unwrap();
+    // as copied before the purge
+    lp.deliver_any(1, &spk).unwrap();
     assert_eq!(lp.peers[1].engine.get(&t, &reg).unwrap(), purged, "the snapshot's copy joins without the purged write");
     lp.peers[1].restart(0x5b11).unwrap();
     assert_eq!(lp.peers[1].engine.get(&t, &reg).unwrap(), purged, "restarted");

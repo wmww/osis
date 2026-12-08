@@ -999,7 +999,8 @@ fn record_work(n: usize) -> (u64, usize) {
             m.set(t, &REG, &s(&format!("v{i}"))).unwrap();
             let c = lp.peers[k].commit(m).unwrap().unwrap();
             let pk = lp.peers[k].engine.package(&c).unwrap().unwrap();
-            let r = lp.deliver(1, &pk).unwrap();
+            // whole: no unit peer 1 syncs carries a stranger's writes
+            let r = lp.deliver_any(1, &pk).unwrap();
             assert!(matches!(r, Ingested::Pending(_, Reason::MissingChain(_) | Reason::UnknownCreated(_))), "{r:?}");
         }
         let me = lp.peers[k].engine.tid();

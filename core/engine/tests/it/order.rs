@@ -1084,8 +1084,9 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
                 no = why(&r);
                 if let Ok(Some(id)) = r {
                     marks[by].push(lp.peers[by].engine.now());
-                    let pk = lp.peers[by].engine.package(&id).unwrap().unwrap();
-                    lp.deliver(other, &pk).unwrap();
+                    if let Some(pk) = lp.package_carried(by, other, &id).unwrap() {
+                        lp.deliver(other, &pk).unwrap();
+                    }
                     lp.peers[other].clock.advance(1);
                     let mut m = Mutation::new();
                     op_on(&mut m, &mut lp.peers[other].engine, th(t), inner, content_op(inner, k, 7).1, typed);
@@ -1188,7 +1189,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
             Step::Send { from, to, back } => {
                 let n = own[from].len();
                 if let Some(id) = n.checked_sub(1 + back as usize).and_then(|i| own[from].get(i)).copied()
-                    && let Some(pk) = lp.peers[from].engine.package(&id).unwrap()
+                    && let Some(pk) = lp.package_carried(from, to, &id).unwrap()
                     && let Err(e) = lp.deliver(to, &pk)
                 {
                     assert!(osis_base::Classified::class(&e) == osis_base::ErrorClass::BadInput && (unchecked.contains(&id) || forged.contains_key(&id)), "an honest commit refused: {e}");
@@ -1202,7 +1203,8 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
                         && let Some((from, id)) = made_by.get(&x)
                         && let Some(pk) = lp.peers[*from].engine.package(id).unwrap()
                     {
-                        let _ = lp.deliver(by, &pk);
+                        // the forger takes what it likes
+                        let _ = lp.deliver_any(by, &pk);
                     }
                 }
                 let other = ids[(by + 1 + v as usize % 2) % 3];
@@ -1245,7 +1247,8 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
                         && let Some((from, id)) = made_by.get(&x)
                         && let Some(pk) = lp.peers[*from].engine.package(id).unwrap()
                     {
-                        let _ = lp.deliver(by, &pk);
+                        // the forger takes what it likes
+                        let _ = lp.deliver_any(by, &pk);
                     }
                 }
                 let other = ids[(by + 1) % 3];
@@ -1454,8 +1457,9 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
                 let mut m = Mutation::new();
                 m.op(th(t), &MAP, PathOp { path: vec![key.clone()], op: Op::Set(item("v1", 1)) }).unwrap();
                 let id = lp.peers[by].commit(m).unwrap().expect("a put");
-                let pk = lp.peers[by].engine.package(&id).unwrap().unwrap();
-                lp.deliver(other, &pk).unwrap();
+                if let Some(pk) = lp.package_carried(by, other, &id).unwrap() {
+                    lp.deliver(other, &pk).unwrap();
+                }
                 lp.peers[other].clock.advance(1);
                 let mut m = Mutation::new();
                 m.op(th(t), &MAP, PathOp { path: vec![key, PathSeg::Field(1)], op: Op::Set(Value::Int(7)) }).unwrap();
@@ -1492,9 +1496,13 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
                 tops.push(t);
                 // its record chain first, as certificates bring it (`by`'s node thing's record)
                 give_chain(&mut lp, by, other, t);
-                for id in sent {
-                    let pk = lp.peers[by].engine.package(&id).unwrap().unwrap();
-                    lp.deliver(other, &pk).unwrap();
+                // as its units carry them: again once its grant lets it read `t`
+                for _ in 0..2 {
+                    for id in &sent {
+                        if let Some(pk) = lp.package_carried(by, other, id).unwrap() {
+                            lp.deliver(other, &pk).unwrap();
+                        }
+                    }
                 }
                 lp.peers[by].clock.advance(1);
                 let dels = [one(&mut lp, by, &LIST, po(vec![], Op::Delete { at: 0, len: 1 })), one(&mut lp, by, &TEXT, po(vec![], Op::Delete { at: 1, len: 2 }))];

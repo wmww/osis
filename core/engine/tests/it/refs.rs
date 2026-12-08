@@ -3,7 +3,7 @@
 
 use crate::common::*;
 use osis_base::{CommitId, RefKind, Tid, Value, Time};
-use osis_engine::local_peer::{LocalPeer, Package};
+use osis_engine::local_peer::LocalPeer;
 use osis_engine::{Engine, Mutation};
 use std::collections::{BTreeMap, BTreeSet};
 use osis_schema::core_types as ct;
@@ -110,10 +110,10 @@ fn a_reference_in_a_chunked_element_counts_as_one_inline() {
         let row = (s, "x:a.0".to_string(), RefKind::Strong, 1);
         assert_eq!(rows(&mut lp, 0, &x).into_iter().filter(|r| r.0 == s).collect::<Vec<_>>(), vec![row.clone()], "over {over}: the writer's backlink");
         assert!(lp.peers[0].engine.closure_holds(&x), "over {over}: the writer holds X");
-        // the reader: every new commit, the write's chunks held back
+        // the reader: every new commit as its units carry it, the write's chunks held back
         let mut late = Vec::new();
         for c in lp.commit_ids(0).difference(&had) {
-            let mut pk = lp.peers[0].engine.package(c).unwrap().unwrap();
+            let Some(mut pk) = lp.package_carried(0, 1, c).unwrap() else { continue };
             if *c == w && over {
                 late = std::mem::take(&mut pk.blobs);
             }
@@ -124,13 +124,15 @@ fn a_reference_in_a_chunked_element_counts_as_one_inline() {
         assert_eq!(rows(&mut lp, 1, &x).into_iter().filter(|r| r.0 == s).collect::<Vec<_>>(), seen, "over {over}: the reader, the write's chunks not held");
         lp.peers[1].engine.put_blobs(late).unwrap();
         lp.peers[1].reexamine().unwrap();
+        // X's content, now carried by X's unit
+        lp.fetch(1).unwrap();
         assert_eq!(rows(&mut lp, 1, &x).into_iter().filter(|r| r.0 == s).collect::<Vec<_>>(), vec![row], "over {over}: the reader, its chunks held");
         assert!(lp.peers[1].engine.closure_holds(&x), "over {over}: the reader holds X");
         assert_eq!(lp.peers[1].engine.get(&x, &ak("t:reg.0")).unwrap(), Some(Value::Str("x".into())), "over {over}: the reader reads X");
         let mut m = Mutation::new();
         m.op(s, &a, PathOp { path: vec![], op: Op::Remove(elem) }).unwrap();
         let r = lp.peers[0].commit(m).unwrap().unwrap();
-        let pk = lp.peers[0].engine.package(&r).unwrap().unwrap();
+        let pk = lp.package_carried(0, 1, &r).unwrap().unwrap();
         lp.deliver(1, &pk).unwrap();
         for i in 0..2 {
             assert_eq!(rows(&mut lp, i, &x).into_iter().filter(|r| r.0 == s).collect::<Vec<_>>(), vec![], "over {over}: node {i}, removed");
@@ -418,7 +420,8 @@ fn known_references_are_a_scan_of_held_values_plain() {
         };
         // what each node is still to receive, taken in a random order
         let mut known: BTreeSet<CommitId> = (0..3).flat_map(|i| lp.peers[i].engine.commit_ids()).collect();
-        let mut pending: [Vec<Package>; 3] = Default::default();
+        // per receiver, (sender, commit) still to give
+        let mut pending: [Vec<(usize, CommitId)>; 3] = Default::default();
         let mut fires: Vec<(usize, Tid, CommitId)> = Vec::new();
         let sig = ak(SIG);
         const STEPS: u64 = 30;
@@ -537,18 +540,32 @@ fn known_references_are_a_scan_of_held_values_plain() {
                     if !known.insert(id) || lp.peers[i].engine.header(&id).is_some_and(|h| h.aspects.iter().all(|a| Some(a.tid) == root)) {
                         continue;
                     }
-                    let pk = lp.peers[i].engine.package(&id).unwrap().unwrap();
                     for j in (0..3).filter(|j| *j != i) {
-                        pending[j].push(pk.clone());
+                        pending[j].push((i, id));
                     }
                 }
             }
+            // each as the receiver's units carry it then; one carried in part is given again
+            // later (its units may grow), but at the last step
             for (j, q) in pending.iter_mut().enumerate() {
                 let n = if step == STEPS { q.len() } else { rng.below(q.len() as u64 + 1) as usize };
                 moved[j] |= n > 0;
+                let mut again = Vec::new();
                 for _ in 0..n {
-                    let pk = q.swap_remove(rng.below(q.len() as u64) as usize);
-                    lp.deliver(j, &pk).unwrap();
+                    let (i, id) = q.swap_remove(rng.below(q.len() as u64) as usize);
+                    let whole = lp.peers[i].engine.package(&id).unwrap().unwrap();
+                    match lp.package_carried(i, j, &id).unwrap() {
+                        Some(pk) => {
+                            lp.deliver(j, &pk).unwrap();
+                            if pk.bytes != whole.bytes {
+                                again.push((i, id));
+                            }
+                        }
+                        None => again.push((i, id)),
+                    }
+                }
+                if step != STEPS {
+                    q.extend(again);
                 }
             }
             if expiring || rng.below(4) == 0 {

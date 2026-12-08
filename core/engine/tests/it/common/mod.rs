@@ -444,7 +444,7 @@ pub fn give_carried(lp: &mut LocalPeer, from: usize, other: &mut LocalPeer, to: 
         }
         seen.extend(synced.iter().copied());
         for p in lp.packages_under(from, &synced).unwrap().iter().filter(|p| !skip(p)) {
-            other.deliver(to, p).unwrap();
+            other.deliver_any(to, p).unwrap();
         }
     }
 }

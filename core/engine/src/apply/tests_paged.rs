@@ -450,7 +450,8 @@ fn both_in(make: impl Fn(bool) -> World, script: impl Fn(&mut World) -> Vec<Pack
 /// Delivers `pk` to node `to`: the outcome, and what of the commit waits there after (a part
 /// waits under its applied commit, spec/commits.md §4).
 fn deliver(lp: &mut LocalPeer, to: usize, pk: &Package) -> String {
-    let out = lp.deliver(to, pk);
+    // whole: hand-built and forged copies among them
+    let out = lp.deliver_any(to, pk);
     let waits = lp.peers[to].engine.pending().into_iter().find(|x| x.0 == pk.id).map(|x| x.1);
     format!("{out:?} waits {waits:?}")
 }
@@ -1458,8 +1459,9 @@ fn unmerge_leaving_empty_first_page_leaves_none() {
         let mut pks = packages(w, x, &[fills[0]]);
         pks.extend(packages(w, y, &[fills[1]]));
         pks.extend(packages(w, 0, &[dx]));
+        // the lowered writers' fills whole, as copied before they were lowered
         for pk in &pks {
-            w.lp.deliver(3, pk).unwrap();
+            w.lp.deliver_any(3, pk).unwrap();
         }
         let p = &mut w.lp.peers[3];
         p.restart(0).unwrap();
@@ -1554,7 +1556,8 @@ fn covered_paged_fill_purged() {
                 w.log.push(format!("covered {:?} min {:?}", e.covered(&snap, &fill, &t, &a), e.body_min_ts(&snap, &t, &a)));
                 w.log.push(format!("drop {:?}", e.drop_body(&fill, &t, &a)));
             }
-            let out = w.lp.deliver(3, pk);
+            // the fill whole, as copied before its purge
+            let out = w.lp.deliver_any(3, pk);
             w.log.push(format!("{:?}: {out:?}", pk.id));
         }
         let mut v = w.seen(true, true, true);

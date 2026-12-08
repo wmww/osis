@@ -284,8 +284,9 @@ fn waiting_parts_boxes_are_read_in_either_order() {
     let junk_two = with_delta(&two, 3, 40);
     for (name, id, order) in [("G first", blob.id(), vec![&one, &two]), ("H first", blob.id(), vec![&two, &one]), ("together", blob.id(), vec![&whole]), ("plain G part", plain_id, vec![&plain]), ("junk first", blob.id(), vec![&junk_two, &two, &one])] {
         let mut lp2 = net_one(2);
+        // trimmed by `lp`'s peer 0, which `lp2` lacks
         for pk in &known {
-            lp2.deliver(1, pk).unwrap();
+            lp2.deliver_any(1, pk).unwrap();
         }
         let e = &mut lp2.peers[1].engine;
         for b in order {
@@ -355,8 +356,9 @@ fn bad_part_beside_good_ones_holds_nothing_back() {
     let mut receiver = net(2, 0);
     lp.tell_apart(0, &mut receiver.peers[1]).unwrap();
     receiver.hold_at(1, g);
+    // trimmed by `lp`'s peer 0, which `receiver` lacks
     for pk in &setup {
-        receiver.deliver(1, pk).unwrap();
+        receiver.deliver_any(1, pk).unwrap();
     }
     let mut read = |deliveries: &[&[u8]]| {
         let mut lp2 = receiver.copy().unwrap();
@@ -390,7 +392,8 @@ fn bad_part_beside_good_ones_holds_nothing_back() {
     assert!(e.ingest(&junk.encode(), Vec::new()).is_err());
     assert!(e.pending().is_empty() && !e.commit_ids().contains(&id));
     assert!(e.take_redeliver().is_empty());
-    lp2.deliver(1, &beside).unwrap();
+    // trimmed by `lp`'s peer 0, which `lp2` lacks
+    lp2.deliver_any(1, &beside).unwrap();
     let e = &mut lp2.peers[1].engine;
     assert_eq!(e.get(&g, &ak("t:reg.0")).unwrap(), Some(s("beside")));
     e.ingest(&p_one, Vec::new()).unwrap();

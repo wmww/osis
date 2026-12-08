@@ -2822,10 +2822,12 @@ mod tests {
         let made: Vec<osis_base::Tid> = (0..3).map(|_| p1.engine.new_thing(&mut m, x)).collect();
         for (i, t) in made.iter().enumerate() {
             m.set(*t, &reg, &Value::Int(i as i64 + 1)).unwrap();
+            m.op(x, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(*t)) }).unwrap();
         }
         let id = p1.commit(m).unwrap().unwrap();
-        let pk = p1.engine.package(&id).unwrap().unwrap();
+        let pk = lp.package_carried(1, 0, &id).unwrap().unwrap();
         assert_eq!(lp.deliver(0, &pk).unwrap(), Ingested::Applied(id));
+        lp.fetch(0).unwrap();
         let p0 = &mut lp.peers[0];
         assert!(p0.engine.core.ix.commits.get(&id).unwrap().valid().iter().all(|v| *v));
         assert!(p0.engine.pending().is_empty());

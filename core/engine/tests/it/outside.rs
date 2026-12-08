@@ -96,9 +96,10 @@ fn a_minting_before_its_authors_grant_waits_whole_across_a_pass_end() {
         let mut m = Mutation::new();
         m.set(w, &tags, &tagv).unwrap();
         let d = lp.peers[2].engine.commit(m).unwrap().unwrap();
+        // whole, ahead of W's record and peer 2's grant
         for c in [mc, d] {
             let pk = lp.peers[2].engine.package(&c).unwrap().unwrap();
-            lp.deliver(1, &pk).unwrap();
+            lp.deliver_any(1, &pk).unwrap();
         }
         assert!(lp.peers[1].engine.pends(&mc) && lp.peers[1].engine.pends(&d), "both wait");
         if !same_pass {
@@ -228,18 +229,20 @@ fn outside_rows(n: usize) -> (Rows, Rows) {
     let mut a = lp.copy().unwrap();
     let before = a.peers[1].engine.census().unwrap();
     give_parts(&mut a, &mc, |t| t != x);
+    // whole, as X's unit carries them at their source
     for d in &ds {
         let pk = a.peers[0].engine.package(d).unwrap().unwrap();
-        a.deliver(1, &pk).unwrap();
+        a.deliver_any(1, &pk).unwrap();
     }
     pass_end(&mut a.peers[1].engine);
     let minted = diff(&before, &a.peers[1].engine.census().unwrap());
     // not minted here: they wait while carried; their carriers go
     let mut b = lp.copy().unwrap();
     let before = b.peers[1].engine.census().unwrap();
+    // whole, as X's unit carries them at their source
     for d in &ds {
         let pk = b.peers[0].engine.package(d).unwrap().unwrap();
-        b.deliver(1, &pk).unwrap();
+        b.deliver_any(1, &pk).unwrap();
     }
     pass_end(&mut b.peers[1].engine);
     assert_eq!(b.peers[1].engine.pending().len(), n, "they wait while carried");

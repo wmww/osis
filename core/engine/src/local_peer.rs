@@ -527,6 +527,9 @@ struct SyncMemo {
     /// Per thing of a receiver: whether anything held or pending there needs it
     /// (`retention::needed::needs`), asked by every sender.
     needed: Kept<Tid, bool>,
+    /// The packages handed out trimmed as a sync sends them (`packages_under`, `package_carried`,
+    /// `trimmed`), by `shape`: `deliver` takes them in any order, the units chosen by the test.
+    handed: HashSet<u64>,
 }
 
 impl Default for SyncMemo {
@@ -543,6 +546,7 @@ impl Default for SyncMemo {
             dropped: HashMap::new(),
             in_pass: HashMap::new(),
             needed: Kept::new("peer: needed"),
+            handed: HashSet::new(),
         }
     }
 }
@@ -614,6 +618,13 @@ fn trim(e: &mut Engine, m: &SyncMemo, c: &CommitId, synced: &BTreeSet<crate::syn
 fn hash_of(pk: &Package) -> u64 {
     let mut h = DefaultHasher::new();
     (&pk.id, &pk.bytes, &pk.blobs).hash(&mut h);
+    h.finish()
+}
+
+/// A hash of a package's commit and bytes (its blobs aside): what `SyncMemo::handed` keeps.
+fn shape(pk: &Package) -> u64 {
+    let mut h = DefaultHasher::new();
+    (&pk.id, &pk.bytes).hash(&mut h);
     h.finish()
 }
 
@@ -932,7 +943,7 @@ impl LocalPeer {
         for id in f.engine.commit_ids() {
             let Some(parts) = f.engine.sent_parts(&id, &synced)? else { continue };
             if let Some(pk) = f.engine.package_of_parts(&id, &parts)? {
-                self.deliver(to, &pk)?;
+                self.deliver_any(to, &pk)?;
             }
         }
         Ok(())
@@ -1048,10 +1059,12 @@ impl LocalPeer {
     pub fn package_carried(&mut self, from: usize, to: usize, id: &CommitId) -> Result<Option<Package>> {
         let synced = self.synced(to)?;
         let Some(e) = self.peers.get_mut(from).map(|p| &mut p.engine) else { return Ok(None) };
-        match e.sent_parts(id, &synced)? {
-            Some(parts) => e.package_of_parts(id, &parts),
-            None => Ok(None),
-        }
+        let out = match e.sent_parts(id, &synced)? {
+            Some(parts) => e.package_of_parts(id, &parts)?,
+            None => None,
+        };
+        self.memo.handed.extend(out.iter().map(shape));
+        Ok(out)
     }
 
     /// The units peer `i` syncs for their bodies (`synced_by`).
@@ -1071,7 +1084,9 @@ impl LocalPeer {
     /// for the routes the harness does not play (links, pairing), and a node keeps of them only what it needs
     /// (spec/history.md §12 What a held thing needs).
     pub fn packages_under(&mut self, from: usize, synced: &BTreeSet<crate::sync::Unit>) -> Result<Vec<Package>> {
-        Ok(self.packages_hashed(from, synced)?.iter().map(|s| s.0.clone()).collect())
+        let out: Vec<Package> = self.packages_hashed(from, synced)?.iter().map(|s| s.0.clone()).collect();
+        self.memo.handed.extend(out.iter().map(shape));
+        Ok(out)
     }
 
     /// `pk`, a commit peer `from` holds, holding only the parts it sends a node syncing `synced`
@@ -1083,7 +1098,9 @@ impl LocalPeer {
             return Ok(pk.clone());
         }
         let parts = p.engine.sent_parts(&pk.id, synced)?.unwrap_or_default();
-        Ok(holding(pk, &CommitBlob::decode(&pk.bytes)?, &parts))
+        let out = holding(pk, &CommitBlob::decode(&pk.bytes)?, &parts);
+        self.memo.handed.insert(shape(&out));
+        Ok(out)
     }
 
     /// Delivers to `to` the commits of `from`'s certificates for `t` (`Engine::certificates`),
@@ -1148,7 +1165,46 @@ impl LocalPeer {
 
     /// Delivers one package to peer `to`, after it is told of its grants (`tell_unless_held`).
     /// What it then counts missing waits for `fetch`, as node-sync's ask is a round of its own.
+    /// In debug builds it fails unless the package was handed out trimmed (`SyncMemo::handed`) or
+    /// another peer holding the commit sends all its parts to a node syncing what `to` syncs
+    /// (`carried`): a delivery no sync makes is `deliver_any`'s.
+    #[track_caller]
     pub fn deliver(&mut self, to: usize, pk: &Package) -> Result<Ingested> {
+        #[allow(clippy::panic)] // a test harness: a delivery no sync makes fails the test
+        if cfg!(debug_assertions) && let Some(why) = osis_base::costs::paused(|| self.carried(to, pk))? {
+            panic!("deliver: no peer sends {:?} as given to peer {to} (a sync trims it: `package_carried`; on purpose: `deliver_any`): {why}", pk.id);
+        }
+        self.deliver_any(to, pk)
+    }
+
+    /// `None` where some peer but `to` holding `pk`'s commit sends every part `pk` holds to a
+    /// node syncing what `to` syncs (`Engine::sent_parts`); else the parts given and those each
+    /// holder sends.
+    fn carried(&mut self, to: usize, pk: &Package) -> Result<Option<String>> {
+        if self.memo.handed.contains(&shape(pk)) {
+            return Ok(None);
+        }
+        let Ok(b) = CommitBlob::decode(&pk.bytes) else { return Ok(Some("undecodable".into())) };
+        let given: BTreeSet<usize> = b.parts.iter().map(|p| p.ai).collect();
+        let synced = self.synced(to)?;
+        let mut sent_by = Vec::new();
+        for from in (0..self.peers.len()).filter(|j| *j != to) {
+            let Some(e) = self.peers.get_mut(from).map(|p| &mut p.engine) else { continue };
+            if e.header(&pk.id).is_none() {
+                continue;
+            }
+            let sent = e.sent_parts(&pk.id, &synced)?.unwrap_or_default();
+            if given.is_subset(&sent) {
+                return Ok(None);
+            }
+            sent_by.push((from, sent));
+        }
+        Ok(Some(format!("parts {given:?}, sent by holders {sent_by:?}")))
+    }
+
+    /// `deliver` unchecked: a package no sync sends as it is (a forged or hand-built commit,
+    /// content outside the receiver's node closure on purpose), or one already trimmed as sent.
+    pub fn deliver_any(&mut self, to: usize, pk: &Package) -> Result<Ingested> {
         self.tell_unless_held(to)?;
         match self.peers.get_mut(to) {
             Some(p) => p.receive(&pk.bytes, pk.blobs.clone()),
@@ -1355,7 +1411,7 @@ impl LocalPeer {
         if self.memo.duplicate.contains(&key) && self.brings_nothing(to, pk, *hash)? {
             return Ok(false);
         }
-        let dup = matches!(self.deliver(to, pk)?, Ingested::Duplicate(_));
+        let dup = matches!(self.deliver_any(to, pk)?, Ingested::Duplicate(_));
         if dup {
             self.memo.duplicate.insert(key);
         } else {

@@ -114,7 +114,8 @@ fn pending_until_created() {
     lp.peers[0].commit(m).unwrap();
     let pk = packages_to(&mut lp, 0, 1).pop().unwrap();
     let mut lp2 = net(1, 1); // a node apart from lp's (its own seeds)
-    assert!(matches!(lp2.deliver(0, &pk).unwrap(), Ingested::Pending(_, osis_engine::Reason::MissingChain(_) | osis_engine::Reason::UnknownCreated(_))));
+    // trimmed by `lp`'s peer 0, which `lp2` lacks
+    assert!(matches!(lp2.deliver_any(0, &pk).unwrap(), Ingested::Pending(_, osis_engine::Reason::MissingChain(_) | osis_engine::Reason::UnknownCreated(_))));
     assert!(lp2.peers[0].engine.pending().iter().any(|(c, _)| *c == pk.id));
     lp2.peers[0].restart(99).unwrap();
     assert!(lp2.peers[0].engine.pending().iter().any(|(c, _)| *c == pk.id));

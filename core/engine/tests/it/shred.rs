@@ -388,7 +388,8 @@ fn partless_commit_applies_as_its_header() {
     let c = lp.peers[0].commit(m).unwrap().unwrap();
     let pk = lp.peers[0].engine.package(&c).unwrap().unwrap();
     lp.advance(120_000);
-    let r = lp.deliver(1, &pk).unwrap();
+    // whole, ahead of t's record
+    let r = lp.deliver_any(1, &pk).unwrap();
     assert_eq!(r, osis_engine::Ingested::Applied(c), "its header alone");
     lp.sync(0, 1).unwrap();
     assert!(lp.peers[1].engine.commit_ids().contains(&c) && lp.peers[1].engine.pending().iter().all(|x| x.0 != c), "{:?}", lp.peers[1].engine.pending());
@@ -438,8 +439,9 @@ fn purge_of_a_waiting_part_reads_alike() {
     for order in [[0usize, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
         let mut lp = base.copy().unwrap();
         for (i, g) in order.iter().enumerate() {
+            // copies taken before the request, in every order
             for pk in &groups[*g] {
-                lp.deliver(1, pk).unwrap();
+                lp.deliver_any(1, pk).unwrap();
             }
             lp.peers[1].reexamine().unwrap();
             // the request held while the commit waits: its values left already
@@ -1398,14 +1400,15 @@ fn purge_strips_carrying_snapshots_alike_in_every_order() {
                     if bare && g == 1 {
                         x.bytes = osis_commit::rewrite(&osis_commit::CommitBlob::decode(&x.bytes).unwrap(), |_| true).encode();
                     }
-                    lp.deliver(1, &x).unwrap();
+                    // copies taken before the request, in every order
+                    lp.deliver_any(1, &x).unwrap();
                 }
                 lp.peers[1].reexamine().unwrap();
             }
             if bare {
                 // the snapshots' copies come after all
                 for x in &snaps {
-                    lp.deliver(1, x).unwrap();
+                    lp.deliver_any(1, x).unwrap();
                 }
                 lp.peers[1].reexamine().unwrap();
             }
@@ -1457,19 +1460,24 @@ fn pending_part_awaiting_its_record_is_judged_with_it() {
         m.set(t2, &REG, &s("SECRET-A2f6")).unwrap();
         let c = lp.peers[0].commit(m).unwrap().unwrap();
         let pc = lp.peers[0].engine.package(&c).unwrap().unwrap();
-        assert!(matches!(lp.deliver(1, &pc).unwrap(), osis_engine::Ingested::Pending(_, osis_engine::Reason::Drift)), "purge {purge}");
+        // whole, ahead of t2's record
+        assert!(matches!(lp.deliver_any(1, &pc).unwrap(), osis_engine::Ingested::Pending(_, osis_engine::Reason::Drift)), "purge {purge}");
         if purge {
             let mut m = Mutation::new();
             m.purge_commit(c, t2, ak("t:reg.0"));
             m.set(t, &LIST, &Value::List(vec![s("a")])).unwrap();
             let p = lp.peers[0].commit(m).unwrap().unwrap();
             let pp = lp.peers[0].engine.package(&p).unwrap().unwrap();
-            assert!(matches!(lp.deliver(1, &pp).unwrap(), osis_engine::Ingested::Pending(..)));
+            // whole, ahead of t2's record
+            assert!(matches!(lp.deliver_any(1, &pp).unwrap(), osis_engine::Ingested::Pending(..)));
         }
         assert!(lp.peers[1].engine.pending().iter().any(|x| x.0 == c), "purge {purge}");
+        let synced = lp.synced(1).unwrap();
         for pk in &rec {
-            lp.deliver(1, pk).unwrap();
+            let pk = lp.trimmed(0, pk, &synced).unwrap();
+            lp.deliver(1, &pk).unwrap();
         }
+        lp.fetch(1).unwrap();
         lp.peers[1].clock.advance(3 * osis_base::format::MAX_DRIFT_MS);
         lp.peers[1].reexamine().unwrap();
         let e = &mut lp.peers[1].engine;

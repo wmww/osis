@@ -109,7 +109,8 @@ fn carol_variant() {
     pks.reverse();
     for _ in 0..2 {
         for p in &pks {
-            unless_refused(lp2.deliver(0, p));
+            // trimmed by `lp`'s peers, which `lp2` lacks
+            unless_refused(lp2.deliver_any(0, p));
         }
     }
     assert!(lp2.peers[0].engine.pending().is_empty(), "{:?}", lp2.peers[0].engine.pending());
@@ -1004,17 +1005,18 @@ fn record_then_grant_chain_applies() {
     let pks: Vec<_> = lp.packages_under(0, &synced).unwrap();
     let minting_a = |p: &osis_engine::local_peer::Package| lp.peers[0].engine.header(&p.id).is_some_and(|h| h.aspects.iter().any(|x| x.tid == a && x.ak.as_str() == "created.0"));
     let (rest, pk): (Vec<_>, Vec<_>) = pks.into_iter().filter(|p| !minting_a(p)).partition(|p| p.id != w);
+    // trimmed by `lp`'s peers, which `fresh` lacks
     for x in &rest {
-        fresh.deliver(0, x).unwrap();
+        fresh.deliver_any(0, x).unwrap();
     }
-    let r = fresh.deliver(0, &pk[0]).unwrap();
+    let r = fresh.deliver_any(0, &pk[0]).unwrap();
     assert!(matches!(r, Ingested::Pending(_, osis_engine::Reason::MissingChain(_) | osis_engine::Reason::UnknownCreated(_))), "{r:?}");
     // the records it awaits, with their chains (a record nothing awaits is not kept)
     let all = certs.records.iter().map(|t| lp.peers[0].engine.core.created(t).cloned().unwrap()).collect();
     fresh.peers[0].engine.learn_records(all).unwrap();
     // what was thrown out is fetched again once its record came
     for x in rest.iter().chain(&pk) {
-        fresh.deliver(0, x).unwrap();
+        fresh.deliver_any(0, x).unwrap();
     }
     assert!(fresh.peers[0].engine.pending().is_empty(), "{:?}", fresh.peers[0].engine.pending());
     assert_eq!(fresh.peers[0].engine.get(&c, &ak("t:reg.0")).unwrap(), Some(s("n0")));
@@ -3519,8 +3521,9 @@ fn a_removed_writers_write_forged_at_the_removals_ts_is_lost_everywhere() {
         let ts = unaware.engine.header(&f).unwrap().ts;
         assert!(rm.iter().all(|r| lp.peers[a].engine.header(r).unwrap().ts == ts), "stamped at the removal's ts");
         let pk = unaware.engine.package(&f).unwrap().unwrap();
+        // forged by a node no peer here is
         for i in 0..3 {
-            unless_refused(lp.deliver(i, &pk));
+            unless_refused(lp.deliver_any(i, &pk));
         }
         for _ in 0..3 {
             lp.sync_all().unwrap();
@@ -3560,8 +3563,9 @@ fn a_removed_admins_grant_forged_at_the_removals_ts_counts_nowhere() {
         assert!(rm.iter().all(|r| lp.peers[a].engine.header(r).unwrap().ts == ts), "{at}: stamped at the removal's ts");
         for f in &fs {
             let pk = unaware.engine.package(f).unwrap().unwrap();
+            // forged by a node no peer here is
             for i in 0..3 {
-                unless_refused(lp.deliver(i, &pk));
+                unless_refused(lp.deliver_any(i, &pk));
             }
         }
         for _ in 0..3 {

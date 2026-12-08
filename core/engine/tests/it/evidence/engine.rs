@@ -86,13 +86,15 @@ fn write(lp: &mut LocalPeer, i: usize, t: Tid, v: &str) -> CommitId {
     lp.peers[i].engine.commit(m).unwrap().unwrap()
 }
 
-/// Delivers commits `ids`, whole, from peer `from` to peer `to`, in `ids` order, twice (a commit
-/// waiting for one later in the list applies on the second pass).
+/// Delivers commits `ids` from peer `from` to peer `to` as its units carry them
+/// (`LocalPeer::package_carried`), in `ids` order, twice (a commit waiting for one later in the
+/// list applies on the second pass).
 fn hand(lp: &mut LocalPeer, from: usize, to: usize, ids: &[CommitId]) {
     for _ in 0..2 {
         for id in ids {
-            let pk = lp.peers[from].engine.package(id).unwrap().unwrap();
-            lp.deliver(to, &pk).unwrap();
+            if let Some(pk) = lp.package_carried(from, to, id).unwrap() {
+                lp.deliver(to, &pk).unwrap();
+            }
         }
         // the node closure takes in what the records delivered show
         lp.peers[to].engine.settle_needs().unwrap();

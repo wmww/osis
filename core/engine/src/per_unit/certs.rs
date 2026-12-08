@@ -653,7 +653,7 @@ mod tests {
         assert_eq!(boxed_at(&mut lp, 0, t, e0, a), Some(k), "T's admin boxes A at k");
         let on_t: Vec<_> = lp.peers[0].engine.commit_ids().into_iter().filter(|c| lp.peers[0].engine.header(c).is_some_and(|h| h.aspects.iter().any(|x| x.tid == t))).collect();
         for c in on_t {
-            let pk = lp.peers[0].engine.package(&c).unwrap().unwrap();
+            let pk = lp.package_carried(0, 2, &c).unwrap().unwrap();
             lp.deliver(2, &pk).unwrap();
         }
         lp.send_certificates(0, 2, &t).unwrap();

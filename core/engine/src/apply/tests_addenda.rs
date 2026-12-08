@@ -1314,7 +1314,8 @@ fn an_edit_received_in_time_that_applies_late_is_vouched_for() {
     let e = write(&mut lp, 1, t2, "x:e.0", 7);
     let send = |lp: &mut LocalPeer, c: CommitId| {
         let pk = lp.peers[1].engine.package(&c).unwrap().unwrap();
-        lp.deliver(2, &pk).unwrap();
+        // whole, before t2's record: no unit Carol syncs carries t2 yet
+        lp.deliver_any(2, &pk).unwrap();
     };
     send(&mut lp, e);
     assert!(lp.peers[2].engine.core.ix.pending.contains_key(&e), "the edit waits at Carol for t2's record");

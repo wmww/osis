@@ -1472,7 +1472,7 @@ fn waiting_and_pulling_anew_cost_the_thing_not_the_node_closure() {
         // a source whose view puts Y in a sync unit peer 1 syncs sends its writes whole
         let give = |lp: &mut LocalPeer, c: &osis_base::CommitId| {
             let pk = lp.peers[0].engine.package(c).unwrap().unwrap();
-            lp.deliver(1, &pk).unwrap();
+            lp.deliver_any(1, &pk).unwrap();
         };
         let write = |lp: &mut LocalPeer, v: &str| {
             let mut m = Mutation::new();
@@ -1649,9 +1649,10 @@ fn a_commit_awaiting_its_record_is_kept_while_carried_and_no_longer() {
         made.push((w, c, d));
     }
     let ds: Vec<_> = made.iter().map(|m| m.2).collect();
+    // whole, ahead of each W's record, as a source whose view puts W in X's unit sends them
     for d in &ds {
         let pk = lp.peers[0].engine.package(d).unwrap().unwrap();
-        lp.deliver(1, &pk).unwrap();
+        lp.deliver_any(1, &pk).unwrap();
     }
     pass_end(&mut lp.peers[1].engine);
     lp.peers[1].restart(0).unwrap();

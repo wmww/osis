@@ -2304,8 +2304,9 @@ fn removal_with_things(k: usize) -> [Work; 2] {
         m.set(t, &crate::common::REG, &s(&format!("t{i}"))).unwrap();
     }
     let c = lp.peers[0].commit(m).unwrap().unwrap();
-    let (pks, _) = bytes_of(&mut lp, 0, &[c]);
-    lp.deliver(1, &pks[0]).unwrap();
+    let pk = lp.package_carried(0, 1, &c).unwrap().unwrap();
+    lp.deliver(1, &pk).unwrap();
+    lp.fetch(1).unwrap();
     let node = lp.peers[2].engine.tid();
     let (cs, remover) = measured_at(&mut lp, 0, |lp| {
         let mut cs = lp.peers[0].engine.remove_node(&a, &node, false, &[acc.profile]).unwrap().commits;

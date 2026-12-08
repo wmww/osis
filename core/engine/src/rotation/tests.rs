@@ -2728,8 +2728,9 @@ fn a_left_thing_stays_without_secrets_when_rebuilt() {
     for c in e.waiting_removals().iter() {
         e.removal_done(c).unwrap();
     }
+    // its own commits back, as G's unit brings them: no other peer holds them to trim
     for pk in &pks {
-        lp.deliver(0, pk).unwrap();
+        lp.deliver_any(0, pk).unwrap();
     }
     let e = &mut lp.peers[0].engine;
     assert!(e.core.ix.secrets.get(&g).is_none_or(|x| !x.holds_any()), "no secret of G held once left");

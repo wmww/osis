@@ -131,7 +131,7 @@ fn a_header_naming_a_key_it_was_not_signed_by_is_refused() {
     assert_eq!(blob.header.key, Some(k));
     blob.header.key = Some(admin_key);
     let forged = osis_engine::local_peer::Package { id: blob.header.id(), bytes: blob.encode(), blobs: pk.blobs.clone() };
-    assert!(lp.deliver(0, &forged).is_err(), "a signature not by the key named");
+    assert!(lp.deliver_any(0, &forged).is_err(), "a signature not by the key named");
     assert!(lp.peers[0].engine.header(&forged.id).is_none());
     assert_eq!(reg(&mut lp, 0, t), Some(s("new")));
 }
