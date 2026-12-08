@@ -1,11 +1,11 @@
 # order properties failing on main
-> Summary: osis-engine `order::held_set_decides_plain` fails at 10 of 24 seeds on main: 8 are a part joined ahead of its epoch's rotation (issues/part-joined-ahead-of-its-epoch.md), 2 are forgetting role commits moving a read (sides, left for the forks redesign); two fixed `order::` histories rest on a removed mechanism; seed 10 runs for minutes.
+> Summary: osis-engine `order::held_set_decides_plain` fails at 5 of 24 seeds on main: 3 are issues/defeated-index-unlike-reopen.md (forks piece 4), 2 are forgetting role commits moving a read (sides); two fixed `order::` histories rest on a removed mechanism; seed 10 runs for minutes.
 > Priority: critical
 > Tags: engine, tests
 
 ## Classes
-At 635ec5e078, `OSIS_ORDER_START=2388029947 OSIS_ORDER_SEEDS=24` fails 10 seeds, each sorted by its failure and `OSIS_ORDER_DUMP=1`:
-- **A part joined ahead of its epoch's rotation**, 8 seeds (2388029949, ...952, ...953, ...955, ...957, ...960, ...961, ...967): issues/part-joined-ahead-of-its-epoch.md. This is also the rate rise, and every older untraced seed checked falls in it too (that issue lists them).
+With parts waiting again once their write epoch does (`atomic::wait_again`), `OSIS_ORDER_START=2388029947 OSIS_ORDER_SEEDS=24` fails 5 seeds:
+- **The `defeated` index differs after a reopen**, 3 seeds (2388029948, ...960, ...965): issues/defeated-index-unlike-reopen.md (forks piece 4).
 - **Forgetting moves a read** (sides), 2 seeds (...959, ...963): below.
 
 ## Forgetting moves a read (out of scope: sides)

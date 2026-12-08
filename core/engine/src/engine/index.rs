@@ -1024,7 +1024,7 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
             }
         }
         let view = Arc::new(super::View::of(&header, paths));
-        crate::apply::index_commit(tx.core, &id, &view);
+        crate::apply::index_commit(tx.core, &id, &view, &header);
         tx.core.put_meta(id, Meta::of(view, header, head.received, head.origin, head.repair.clone(), head.signed, valid, hold));
         tx.core.index_validity(&id);
     }

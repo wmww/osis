@@ -301,6 +301,32 @@ fn a_write_naming_a_waiting_epoch_waits_with_it() {
     assert!(reads_key(lp, DAVE, y, "k"), "the write joins with its epoch");
 }
 
+/// As above, the write first: before Bob's rotation Dave knows no such epoch, so nothing waits
+/// and the write joins; the rotation makes its epoch wait, and the write waits with it, as at a
+/// node holding both from the start (spec/commits.md §4 Apply; failed: it stayed joined, read
+/// under an epoch that waits).
+#[test]
+fn a_joined_write_waits_once_its_epoch_does() {
+    let mut w = world(true);
+    let lp = &mut w.lp;
+    send_skipping(lp, P, BOB, &BTreeSet::new());
+    let before = lp.commit_ids(BOB);
+    lp.role_duties(BOB).unwrap();
+    let rotations: BTreeSet<CommitId> = lp.commit_ids(BOB).difference(&before).copied().collect();
+    assert!(!rotations.is_empty(), "Bob rotates Y first");
+    put_on(lp, BOB, w.y, "k", 1);
+    let written = newest_read(lp, BOB, w.y).unwrap();
+    let y = w.y;
+    send_skipping(lp, BOB, DAVE, &rotations.iter().copied().chain([w.rm]).collect());
+    assert!(lp.peers[DAVE].engine.epochs(&y).unwrap().read.get(&written).is_none(), "Dave knows no epoch Bob wrote under");
+    assert!(reads_key(lp, DAVE, y, "k"), "the write joins, naming an epoch not known here");
+    send_skipping(lp, BOB, DAVE, &BTreeSet::from([w.rm]));
+    assert!(lp.peers[DAVE].engine.epochs(&y).unwrap().read.get(&written).is_some_and(|i| i.waiting), "Bob's epoch waits at Dave");
+    assert!(!reads_key(lp, DAVE, y, "k"), "the write stays joined under an epoch that waits");
+    send_skipping(lp, P, DAVE, &BTreeSet::new());
+    assert!(reads_key(lp, DAVE, y, "k"), "the write joins again with its epoch");
+}
+
 /// X holds read on Y; Bob, knowing the removal but holding no keyset of X made since, rotates Y
 /// leaving X out, recorded with the removal for cause. Dave, lacking the removal, takes that epoch
 /// in only once he holds it (spec/keys.md §5 Held keyset: a keyset is held only with the causes

@@ -641,6 +641,19 @@ fn reopen_to_fetch(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
     Ok(())
 }
 
+/// Held part `ai` of `c` leaves the state for its commit's pending copy (`apply::atomic::wait_again`,
+/// which keeps its bytes): its body goes with what it gave (as a drop other than as covered: a
+/// snapshot's parts dropped under it alone are missing again), then it is missing (`reopen`),
+/// as at a node holding it waiting.
+pub(crate) fn unhold(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
+    drop_part_for(tx, c, ai, DropFor::Other)?;
+    reopen(tx, c, ai)?;
+    if let Some(a) = tx.core.ix.commits.get(c).and_then(|m| m.header.aspects.get(ai).cloned()) {
+        crate::apply::rebuild(tx, &a.tid, &a.ak)?;
+    }
+    Ok(())
+}
+
 /// Missing part `ai` of `c` judged invalid is dropped as invalid (`drop_invalid`): no body, so
 /// nothing its body judged is kept.
 fn drop_missing_invalid(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {

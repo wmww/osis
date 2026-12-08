@@ -2560,6 +2560,16 @@ impl Core {
         self.note_kept(&id, &m);
         // scale checks: each call walks every part of the commit
         osis_base::costs::count("meta: parts indexed", m.view.aspects.len() as u64);
+        // a stored late copy brings nothing for a slot whose body went (dropped, or a leftover):
+        // looked at again (`apply::held_and_skip`, `Wake::Thing`), however the slot went
+        if self.ix.pending.contains_key(&id) {
+            let old = self.ix.commits.get(&id);
+            for (ai, a) in m.view.aspects.iter().enumerate() {
+                if m.body_gone(ai) && !old.is_some_and(|o| o.body_gone(ai)) {
+                    self.waits.lists_moved.insert(a.tid);
+                }
+            }
+        }
         let had = self.ix.commits.get(&id).map(missing_of).unwrap_or_default();
         let now = missing_of(&m);
         // the things it is on may be needed by nothing more once a part stops waiting

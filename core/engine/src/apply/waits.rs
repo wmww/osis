@@ -398,6 +398,11 @@ pub(crate) struct Waits {
     epoch_of: BTreeMap<CommitId, BTreeSet<(Tid, osis_crypto::Epoch)>>,
     on_epoch: BTreeMap<(Tid, osis_crypto::Epoch), BTreeSet<CommitId>>,
     epoch_follow: EpochFollow,
+    /// Applied commits by the write epochs their headers name (`atomic::index_commit`; a
+    /// superset, each read again at use), each epoch's waiting followed by what it reads
+    /// (`named_due`): a held part waits again once its epoch does (`atomic::wait_again`).
+    on_named: BTreeMap<(Tid, osis_crypto::Epoch), BTreeSet<CommitId>>,
+    named_follow: EpochFollow,
     /// Records from record blobs nothing awaits yet (`Loose`).
     pub loose: Loose,
     /// Stamps a carrier of loose records whose every record was learned (`Engine::loose_feed`).
@@ -544,6 +549,40 @@ impl Waits {
     /// The things whose entry into the node closure the parts of `id` await (`parts_await`).
     pub fn entries_of(&self, id: &CommitId) -> &[Tid] {
         self.entries_of.get(id).map_or(&[], |v| v.as_slice())
+    }
+
+    /// Applied commit `id` names write epochs `keys` (`atomic::index_commit`).
+    pub fn note_named(&mut self, id: CommitId, keys: impl Iterator<Item = (Tid, osis_crypto::Epoch)>) {
+        for k in keys {
+            self.on_named.entry(k).or_default().insert(id);
+            self.named_follow.0.want(k);
+        }
+    }
+
+    /// Of the applied commits naming a write epoch (`note_named`), those `held` keeps (pruned
+    /// otherwise) naming one `waits` now judges waiting, of the epochs newly followed or whose
+    /// inputs moved.
+    pub fn named_due(&mut self, waits: impl Fn(&Tid, &osis_crypto::Epoch) -> bool, held: impl Fn(&CommitId) -> bool) -> Vec<CommitId> {
+        let mut out = Vec::new();
+        for k in self.named_follow.0.due() {
+            let ids = self.on_named.get_mut(&k).map(|s| {
+                s.retain(&held);
+                s.iter().copied().collect::<Vec<_>>()
+            });
+            let Some(ids) = ids.filter(|s| !s.is_empty()) else {
+                self.on_named.remove(&k);
+                self.named_follow.0.unwant(&k);
+                continue;
+            };
+            let now = match self.named_follow.0.settle(&k, || waits(&k.0, &k.1)) {
+                Some((_, now)) => now,
+                None => self.named_follow.0.current(&k).unwrap_or(false),
+            };
+            if now {
+                out.extend(ids);
+            }
+        }
+        out
     }
 
     /// The commits a part of which waits for a write epoch now taken in (`parts_await`): of the

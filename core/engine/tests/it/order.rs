@@ -3892,6 +3892,53 @@ fn held_set_decides_exhaustive() {
     held_set_decides_at(exhaustive());
 }
 
+// spec/commits.md §4 Apply (a write is taken in only with the epoch it names), spec/overview.md
+// Determinism: over drawn histories and held sets, a node taking a held set's role commits first
+// and one taking its content commits first show alike and pend alike. A content part joined
+// ahead of the rotation of the epoch it names waits again once that rotation shows the epoch
+// waiting (`apply::atomic::wait_again`; with it off, content-first nodes show parts the other
+// keeps waiting). Both read after the sync exchange (`fetch_missing`). Seeds as `held_set_decides_plain` (`OSIS_ORDER_START`, `OSIS_ORDER_SEEDS`).
+#[test]
+#[ignore = "property"]
+fn rotations_first_or_last_read_alike_plain() {
+    let size = from_env("rotations first or last", 0..80, 60, Cfg { partial: 6, ..ORDERS }, None);
+    let fails: Vec<String> = par_map(&size.seeds, threads("OSIS_SEED_THREADS"), |seed| {
+        let (e, steps) = generate(seed, size.len);
+        let cfg = Cfg { model: false, ..cfg_of(e, size.cfg) };
+        caught(|| {
+            let played = played_of(seed, &steps, cfg, false);
+            let role = |i: &usize| osis_commit::CommitBlob::decode(&played.packs[*i].bytes).is_ok_and(|b| b.header.kind.is_role());
+            let mut rng = Rng(seed ^ 0x0de5_ab1e | 1);
+            for held in held_sets(&played, cfg.partial, &mut rng) {
+                let (setup, rest): (Vec<usize>, Vec<usize>) = held.iter().partition(|i| **i < played.base);
+                let (roles, content): (Vec<usize>, Vec<usize>) = rest.into_iter().partition(role);
+                // after the sync exchange, as `node_checks` reads: what a budget threw out is fetched
+                let read = |order: Vec<usize>| {
+                    let mut p = deliver(&played, &order);
+                    fetch_missing(&mut p, &played, &held);
+                    let pending: BTreeSet<CommitId> = p.engine.pending().into_iter().map(|x| x.0).collect();
+                    (shown(&mut p, &played.things), pending)
+                };
+                let first = read(setup.iter().chain(&roles).chain(&content).copied().collect());
+                let last = read(setup.iter().chain(&content).chain(&roles).copied().collect());
+                if let Some(d) = shown_differs(&first.0, &last.0, &|_| false) {
+                    return Err(format!("held {held:?}: content first shows other than roles first: {d}"));
+                }
+                if first.1 != last.1 {
+                    return Err(format!("held {held:?}: content first pends {:?}, roles first {:?}", last.1, first.1));
+                }
+            }
+            Ok(())
+        })
+        .err()
+        .map(|err| format!("seed {seed}, {e:?} (replay: OSIS_ORDER_SEED={seed} OSIS_ORDER_LEN={} ... order::rotations_first_or_last_read_alike_plain): {err}", size.len))
+    })
+    .into_iter()
+    .flatten()
+    .collect();
+    assert!(fails.is_empty(), "{} histories read by arrival order:\n{}", fails.len(), fails.join("\n\n"));
+}
+
 // spec/validity.md §2.6, spec/crdt.md §4.6: 2's snapshot, invalid once 0 lowers 2 to read,
 // gave 1's text creations (1's put not held); stripping them leaves no record of them, as at a
 // node that never joined the snapshot.
@@ -5261,4 +5308,30 @@ fn an_own_commit_turning_unjudgeable_stays_at_its_node() {
     let n = p.engine.header(&id).expect("held at its author").aspects.len();
     assert!(!p.engine.pending().iter().any(|(c, _)| *c == id), "#{i} does not pend at its author");
     assert!((0..n).all(|ai| p.engine.part_valid(&id, ai) != Some(true)), "#{i}: no part valid at its author");
+}
+
+// spec/commits.md §4 Apply (a write is taken in only with the epoch it names), spec/history.md §5:
+// node 1 writes t0, is removed and granted write again, then writes rotating t0 first, so its
+// parts name an epoch that waits at a node lacking what that epoch's keyset names. A node that
+// joined such a part (or 2's snapshot carrying it) before the rotation came makes it wait once
+// the rotation does (failed: it stayed joined, `shows other than the node keeping every body`),
+// and a covered drop of a slot whose late copy waits looks at that copy again (failed: `applied
+// by a full scan, missed by the wakes`).
+#[test]
+fn parts_wait_with_their_epoch_whatever_came_first() {
+    use Step::*;
+    let h = vec![Write { by: 1, t: 0, op: 0, k: 0, v: 0 }, Sync { from: 1, to: 2 }, Advance { who: None, ms: 1000 }, Lower { by: 0, t: 0, holder: 1, at: 0, to_read: false }, Sync { from: 0, to: 2 }, SetGrant { by: 2, t: 0, holder: 1, role: Some(Role::Write) }, Aim(Box::new(Typed { by: 1, t: 1, op: 35, k: 1, v: 6 })), Aim(Box::new(GrantFlow { by: 1, t: 3, holder: 0, role: Role::Admin })), Aim(Box::new(Nested { by: 1, other: 2, t: 0, k: 1, text: true, compact: true, also: false })), Aim(Box::new(Typed { by: 1, t: 7, op: 8, k: 2, v: 4 }))];
+    check(158330171871, &h, Cfg { all_up_to: 4, every_held: false, random: 6, partial: 6, split: Twins::First(2), clock: 2, reopens: 2, withhold: true, every_seed: false, settled: false, model: true, addenda: true, away: false }).unwrap();
+}
+
+// spec/commits.md §4 Pending (a part waits under its applied commit): 2's forged commit has a part
+// waiting for its write epoch when its slot is dropped as invalid. The stored copy then brings
+// nothing for that slot and is looked at again (failed: `applied by a full scan, missed by the
+// wakes`: only a covered drop woke it).
+#[test]
+fn a_slot_going_under_a_waiting_copy_wakes_it() {
+    use Step::*;
+    let a = |s| Aim(Box::new(s));
+    let h = vec![a(Message { by: 2, t: 2, v: 3 }), a(Nested { by: 1, other: 2, t: 0, k: 0, text: false, compact: true, also: true }), a(Typed { by: 0, t: 1, op: 14, k: 1, v: 2 }), a(Nested { by: 1, other: 2, t: 5, k: 1, text: true, compact: true, also: false }), a(Lower { by: 2, t: 0, holder: 1, at: 2, to_read: false }), a(Lower { by: 2, t: 7, holder: 2, at: 2, to_read: true }), Forged { by: 2, a: 2, b: 0, how: 1, op: 6, k: 0, v: 1 }];
+    check(2388029967, &h, Cfg { all_up_to: 4, every_held: false, random: 6, partial: 6, split: Twins::First(2), clock: 2, reopens: 2, withhold: true, every_seed: false, settled: false, model: true, addenda: true, away: false }).unwrap();
 }

@@ -930,9 +930,10 @@ fn judge_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, p: &osis_commit::Part,
 ///
 /// Invariant: a part waits exactly while its named epoch does, a function of held data: the
 /// header is the writer's, signed, and the epoch's wait is its keyset's (`members::set_waiting`).
-/// An epoch this node does not know names nothing it lacks, so nothing waits for it.
+/// An epoch this node does not know names nothing it lacks, so nothing waits for it; a part
+/// joined so waits again once the epoch does (`atomic::wait_again`).
 /// The named epoch, keyed by the thing whose random epoch it is, where it waits.
-fn epoch_waits(core: &crate::engine::Core, h: &Header, t: &Tid) -> Option<(Tid, osis_crypto::Epoch)> {
+pub(crate) fn epoch_waits(core: &crate::engine::Core, h: &Header, t: &Tid) -> Option<(Tid, osis_crypto::Epoch)> {
     let w = h.epoch_of(t)?;
     let k = (w.root(t), w.epoch);
     named_waits(core, &k.0, &k.1).then_some(k)
@@ -2309,7 +2310,7 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
                     tx.core.ix.overreach.insert((id, ai));
                 }
             }
-            atomic::index_commit(tx.core, &id, &m.view);
+            atomic::index_commit(tx.core, &id, &m.view, &h);
             tx.core.put_meta(id, m);
             if blob.header.kind.is_compaction() {
                 snaps.push(blob.clone());
