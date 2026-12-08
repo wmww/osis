@@ -174,7 +174,7 @@ Only read has floors: a holder granted without history is handed no read secret 
   - by its grant in force on A: the greater of the grant's `floor`, 0 when absent, and that grant write's author's floor on A;
   - through each holder of A it holds read on for keys: that holder's floor on A.
   - It is 0 when it holds A by none. Along a cycle of authors, it is the greatest floor written on the cycle.
-- An epoch's **rotator's floor** is its rotation commit's signer's floor. Where the node holds no rotation commit of the epoch, it is the greatest floor of A's holders.
+- An epoch's **rotator's floor** is the floor of its rotation commit's author. Where the node holds no rotation commit of the epoch, it is the greatest floor of A's holders.
 - **Carry rule**: an entry of the history box of read epoch e carries the secret of epoch f only when f's floor is at least e's floor and at least e's rotator's floor. It never carries f where either floor is unknown.
   - The carry rule binds every entry: the rotation's own, what a grant or re-seal writes beyond what the live entries carry, and a history add.
 - **Boxing rule**: a rotation, grant, re-seal or tip add (§13 Tip add) boxes a holder at a read epoch only where the epoch's floor is at least the holder's floor.

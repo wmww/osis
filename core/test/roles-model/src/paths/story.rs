@@ -452,7 +452,7 @@ impl Sim {
                     if m.sync.get(&n).is_some_and(|u| u.contains(&on)) && rng.below(2) == 0 {
                         if let Some(p) = role_path(n, on) {
                             let i = m.put((n, tick, &p, on, Kind::Content), tick, rng, false);
-                            // authored as the first thing on the path at odd ticks, else as the signer
+                            // purge author the first thing on the path at odd ticks, else the thing signed as
                             if tick % 2 == 1 && !p.is_empty() {
                                 m.w.authored(i, 1);
                             }

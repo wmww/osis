@@ -64,7 +64,7 @@ A commit is of one kind; a commit spanning several is bad input (§4 Header faul
 ## 3. Dot forms
 A commit's writes take dots in one of two forms.
 - **Commit form**: dots `(commit ID, index)`, unlinkable across commits. Any content commit may use it. A thing whose keys more than one party may hold (a link key, a thing with several key grants) MUST use it, and every role commit and every compaction snapshot MUST use it.
-- **Session form**: dots `(Session(signer, nonce), counter)` (spec/crdt.md §2.1), counters per (aspect, session), contiguous from 1; the header carries the 16-byte nonce. A session is its author's whatever paths its commits state. Other content commits with own writes use it, durable and ephemeral alike; on any other kind it is bad input.
+- **Session form**: dots `(Session(author, nonce), counter)` (spec/crdt.md §2.1), counters per (aspect, session), contiguous from 1; the header carries the 16-byte nonce. A session is its author's whatever paths its commits state. Other content commits with own writes use it, durable and ephemeral alike; on any other kind it is bad input.
 
 ## 4. Verification and application
 A node verifies a commit's header once, then judges, holds and applies each delta on its own.

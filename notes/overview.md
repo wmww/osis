@@ -30,7 +30,7 @@ Each note's second line is its summary: `grep '^> Summary' notes/*.md`. Maps by 
 - The design hub for keys, heads and carriage: notes/representation.md.
 - State of the project: notes/priorities.md (what next), notes/promises.md (which promises hold), notes/growth.md (what grows).
 - Designs part built: forks (notes/forks-principle.md), convergence (notes/convergence-design.md), reads from a committed view (notes/snapshot-reads-design.md). Proposal, not built: outpost (notes/outpost.md).
-- Rejected designs kept on purpose: admin rank (notes/rank-design.md), a sync unit per independent thing (notes/sync-unit-scope.md), node anonymity by a shared signing identity (notes/accounts.md).
+- Rejected designs kept on purpose: admin rank (notes/rank-design.md), a sync unit shared by a thing and the things minted with it (notes/sync-unit-scope.md), node anonymity by a shared signing identity (notes/accounts.md).
 - The spec-to-test map: `tools/spec_map.py` (notes/testing.md).
 
 ## Direction

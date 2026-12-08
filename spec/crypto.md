@@ -34,7 +34,7 @@
   - `"osis v1 role entry"` (a stamp or deposit signature of a role entry, in place of the two above, spec/sync-store.md §6)
   - `"osis v1 delete"` (a Delete, spec/sync-store.md §6)
   - `"osis v1 connection proof"` (a connection proof, spec/wire.md §11.2: over the prover's role, the verifier's challenge and the listener's key)
-- Signers: signing keys (commits signed as the thing their grant is on, spec/permissions.md §1.2; connection proofs, spec/sync-opens.md §2), unit role keys (spec/sync-store.md §2).
+- What signs: signing keys (commits signed as the thing their grant is on, spec/permissions.md §1.2; connection proofs, spec/sync-opens.md §2), unit role keys (spec/sync-store.md §2).
 
 ## 3. Derivations
 A `kdf` written with two arguments has empty input; a tid as input is its 15 bytes; an Ed25519 key "from" a kdf output is the key with that 32-byte seed (RFC 8032). Epochs, keysets and boxes are spec/keys.md's.

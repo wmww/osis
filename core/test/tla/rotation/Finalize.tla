@@ -204,7 +204,7 @@ Terminal == \A n \in Honest : held[n] = AllIds /\ ~Busy(n)
 Good == \E c \in SUBSET EpIds :
           /\ \A n \in Honest : Current(n) = c /\ MayEncrypt(n)
           /\ \A p \in Honest \cup {h \in Readers : Holderish(Full.grant[h])} : c \subseteq Sec(p)
-\* The finalize bound spent while one is still due is the model's limit, not a lockout.
+\* The finalize bound spent while one is still due is a bound of the model, not a lockout.
 BoundHit == nfin = MaxF /\ \E n \in Honest : FinDue(n)
 Settles == Terminal /\ ~BoundHit => Good
 ================================================================================

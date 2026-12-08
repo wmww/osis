@@ -12,7 +12,7 @@ Things under one admin share per-thing state (secrets, keys) with it, so that mi
 What breaks the requirement, found by auditing an earlier design that marked a thing D dependent (sharing its mint admin's address and keys) or independent: about a dozen behaviour, authority and privacy differences, all reducing to these:
 1. **No address**: D synced only under units that happened to carry it; writes silently stopped crossing between its holders (the most serious face).
 2. **Keys all-or-nothing, switched by an admin**: promotion rotated all four roles, which only an admin may make, while others triggered it.
-3. **Sealing to a holder needs keys only its rotators publish**: true of an independent thing that holds nothing too; dependence made the rotator an admin.
+3. **Sealing to a holder needs keys only its rotators publish**: true of a thing with random epochs that holds nothing too; in that design D's rotator was always an admin.
 4. **The record chain worked as authority**: depth cap, delete keys up the chain, an adminless D derived by the removed mint admin's holders, floors.
 
 ## The design

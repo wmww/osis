@@ -28,7 +28,8 @@
 (* holds; a keyset boxing a holder without key access is stale (taint).     *)
 (* A writer through holders rotates only sealing a holder at a   *)
 (* keyset whose secret it holds (possession); a writer that wrote a        *)
-(* dependent thing under a derived secret no current epoch's history carries merges   *)
+(* thing with derived epochs under a derived secret no current epoch's     *)
+(* history carries merges                                                    *)
 (* it.                                                                       *)
 (* Several things, read role only; a thing's keyset is its read epoch (boxes *)
 (* to h at keyset k open with epoch k's secret). Crypto is access: a node's   *)
@@ -85,12 +86,12 @@ CONSTANTS ActSeq,     \* thing names; initial epoch i is ActSeq[i]'s
                       \* it, by any node)
           MintAdm,   \* {<<thing, mint admin>>}: mint-admin record grants (in Mem
                       \* and Grants, ordered before every other grant)
-          Dependent,      \* {<<thing, mint admin>>}: the thing was dependent, deriving its
+          Derived,      \* {<<thing, mint admin>>}: the thing first derived its
                       \* secrets from its mint admin; its initial epoch is
                       \* its own-secrets rotation, history boxing the derived
                       \* secret of the mint admin's initial epoch
           Unaware,    \* {<<node, thing>>}: the node lacks the thing's initial
-                      \* epoch at first (learns it fairly); a dependent thing
+                      \* epoch at first (learns it fairly); a thing deriving
                       \* it holds no own epoch of it writes under
                       \* the derived secret of the mint admin's newest epoch
           Destroyable \* things that may be destroyed, once each (spec/history.md \S 11
@@ -100,8 +101,8 @@ CONSTANTS ActSeq,     \* thing names; initial epoch i is ActSeq[i]'s
                       \* its removals travel as logged copies (frozen history)
 
 Acts == {ActSeq[i] : i \in 1..Len(ActSeq)}
-DepActs == {q[1] : q \in Dependent}
-MintAdmOf(t) == CHOOSE f \in Acts : <<t, f>> \in Dependent
+DerivedActs == {q[1] : q \in Derived}
+MintAdmOf(t) == CHOOSE f \in Acts : <<t, f>> \in Derived
 \* a grant removal: <<holder, target, remover>> in Deps
 ActDep(dp) == dp[1] \in Acts
 Holders(a) == {m[2] : m \in {q \in Mem : q[1] = a}}
@@ -121,7 +122,7 @@ HClos(h) == Fix(LAMBDA S : S \cup UNION {ActHolders(b) : b \in S}, ActHolders(h)
 \* a grant whose holder's key a's key already yields gives no key access
 GAll == {Grants[i] : i \in 1..Len(Grants)}
 ASSUME \A i, j \in 1..Len(Grants) : (Grants[j] \in MintAdm /\ Grants[i] \notin MintAdm) => j < i
-ASSUME MintAdm \subseteq GAll /\ Dependent \subseteq MintAdm
+ASSUME MintAdm \subseteq GAll /\ Derived \subseteq MintAdm
 \* grants some node lacks at first are made later: initial epochs do not box
 \* them, a hidden grant's box is a knowing admin's re-seal (an instance
 \* overrides GLate with {} for grants made before the initial epoch, which
@@ -226,14 +227,14 @@ Hostile == {}
 \* its point (which follows its epoch's rotation: ep[e].knows), and counts
 \* only at a key no box by a node that may rotate fills, and only while the
 \* thing left out at a current keyset of its holder (OutAt) is not; "nohold":
-\* the first limit off; "noprec": the second; "noout": the third (negative
+\* the first condition off; "noprec": the second; "noout": the third (negative
 \* controls)
 HostileRule == "rule"
 \* the most boxes the hostile readers put, in all (the state space)
 MaxHostile == 2
 \* spec/keys.md \S 11 Encrypting under: a keyset whose secret the node lacks
 \* and whose bodies all precede a departure it knows is blocked (Before);
-\* FALSE: an epoch whose secret the node lacks is not judged (the limit)
+\* FALSE: an epoch whose secret the node lacks is not judged
 Order == TRUE
 \* spec/keys.md \S 12 Holders, Destroyed: a destroyed thing holds no
 \* keys and nobody stands in its place: no node boxes it, and a box to it at a
@@ -309,8 +310,8 @@ AncV(x, k) == LET ps == {p \in ep[k].par : Valid(x, p)} IN ps \cup UNION {AncV(x
 KOf(x, a) == {e \in kn[x] : ep[e].act = a /\ Valid(x, e)}
 \* the established ones
 Est(x, a) == KOf(x, a)
-\* a dependent thing x holds no own epoch of: x derives it from its mint admin
-DependentAt(x, a) == a \in DepActs /\ KOf(x, a) = {}
+\* a thing with derived epochs x holds no own epoch of: x derives it from its mint admin
+DerivedAt(x, a) == a \in DerivedActs /\ KOf(x, a) = {}
 Cur(x, a) == {e \in Est(x, a) : ~\E f \in Est(x, a) : e \in AncV(x, f)}
 Newer(e, f) == ep[e].n > ep[f].n \/ (ep[e].n = ep[f].n /\ e > f)
 Newest(S) == CHOOSE e \in S : \A f \in S \ {e} : Newer(e, f)
@@ -359,7 +360,7 @@ ReachD(d) == SecOf(d, AllBoxesAt, Ids, ha)
 \* a removed party's nodes: a node, or a thing's direct nodes
 NodesOf(p) == IF p \in Acts THEN Holders(p) \ Acts ELSE {p}
 ReachP(p) == UNION {ReachD(d) : d \in NodesOf(p)}
-\* the derived secrets of dependent thing t at x: its mint admin's epochs x
+\* the derived secrets of thing t at x: its mint admin's epochs x
 \* holds, and those t's history boxes hand on
 DSec(S, t) == {e \in S : ep[e].act = MintAdmOf(t)} \cup UNION {ep[f].dhist : f \in {g \in S : ep[g].act = t}}
 \* content c opens with secrets S
@@ -385,8 +386,8 @@ CoversBlk(x, e, a) == \A dp \in Known(x) : (dp[2] = a /\ ~(Judge = "own" /\ dp[1
 \* Order: an epoch whose secret x lacks is judged by order: one made before a
 \* departure from its thing x knows (other than its own) cannot cover it (its
 \* rotator held nothing ordered after it); the model's order is the order of
-\* making, so a concurrent ignorant keyset made after the removal is not
-\* caught (the limit)
+\* making, so a concurrent keyset made after the removal without knowing it
+\* is not caught: it is sealed to (spec/keys.md \S 12 Sealing)
 Before(x, k) == \E dp \in Known(x) : /\ dp[2] = ep[k].act /\ dp \notin ep[k].at
                                      /\ ~(Judge = "own" /\ dp[1] = x) /\ Judged(x, ep[k].act)
 \* epochs x may not encrypt under, of those whose secret it holds: missing a
@@ -442,7 +443,7 @@ Rotate(x, a, extra, race) ==
                         h \in boxed},
               pf |-> {SealK(x, a, h) : h \in boxed \cap Acts},
               hist |-> {e \in Sec(x) : ep[e].act = a},
-              dhist |-> IF a \in DepActs THEN DSec(Sec(x), a) ELSE {},
+              dhist |-> IF a \in DerivedActs THEN DSec(Sec(x), a) ELSE {},
               knows |-> {dp \in Known(x) \cup extra : dp[2] = a},
               forged |-> FALSE,
               race |-> race,
@@ -465,7 +466,7 @@ Init ==
               bx |-> {[h |-> h, key |-> InitKey(h), by |-> ""] :
                         h \in {g \in KeyIn(GAll, ActSeq[i]) : <<ActSeq[i], g>> \notin GLate}},
               hist |-> {},
-              dhist |-> IF ActSeq[i] \in DepActs THEN {Idx(MintAdmOf(ActSeq[i]))} ELSE {},
+              dhist |-> IF ActSeq[i] \in DerivedActs THEN {Idx(MintAdmOf(ActSeq[i]))} ELSE {},
               knows |-> {}, forged |-> FALSE, race |-> FALSE, out |-> {},
               pf |-> {Idx(h) : h \in {g \in KeyIn(GAll, ActSeq[i]) \cap Acts : <<ActSeq[i], g>> \notin GLate}},
               bog |-> "", at |-> {}, kw |-> {}]]
@@ -497,7 +498,7 @@ OtherDue(x, a) ==
   IN \/ e \in Blocked(x)
      \/ \E f \in Cur(x, a) : (IF f \in Sec(x) THEN ~Covers(x, f, a) ELSE Before(x, f)) \/ StaleAt(x, f)
      \/ \E f \in Cur(x, a) : Keyless(x, f) \/ GoneBox(x, f) \/ BoxDep(x, f)
-\* a dependent thing made independent: x wrote it under a derived secret
+\* a thing given random epochs: x wrote it under a derived secret
 \* that no history of a current epoch carries (x lacked the own-secrets
 \* rotation when it wrote): it is a current epoch beside the own ones, merged
 DerivedDue(x, a) == \E c \in wr : c.w = x /\ c.a = a /\ c.der /\
@@ -741,7 +742,7 @@ P2Prem(x, a, dp) ==
         \E j \in kn[x] : ep[j].act = dp[2] /\ Honest(j) /\ dp \in ep[j].knows /\ k \in AncH(j)
 
 \* removals x knows from a itself or from a thing with no key path to a (a
-\* node removed from a true holder is the member limit, p2 and p3)
+\* node removed from a true holder falls under the member properties, p2 and p3)
 NotIn(x, a) == {dp \in Known(x) : dp[2] = a \/ dp[2] \notin KClos(a)}
 
 \* the things on key paths from h up to a, h included
@@ -768,7 +769,7 @@ Settled ==
 
 Write(x, a) ==
   /\ a \in WriteTo /\ a \notin dst /\ Writer(x, a) /\ nw < Writes
-  /\ LET der == DependentAt(x, a)
+  /\ LET der == DerivedAt(x, a)
          ea == IF der THEN MintAdmOf(a) ELSE a
          e == NewestV(x, ea)
      IN /\ e \in Sec(x) /\ Covers(x, e, ea) /\ ~StaleAt(x, e) /\ e \notin Blocked(x)
@@ -806,7 +807,7 @@ Write(x, a) ==
   /\ nw' = nw + 1
   /\ UNCHANGED <<kg, ep, rs, kn, krs, ha, done, evd, dst, pl, kpl>>
 
-\* t is destroyed (spec/history.md \S 11): its removals travel with its dependents
+\* t is destroyed (spec/history.md \S 11): its removals travel with what depends on it
 \* (frozen history: logged where each node learns them)
 Destroy(t) ==
   /\ t \in Destroyable /\ t \notin dst
@@ -870,13 +871,13 @@ NoLeakKnownAll == \A c \in wr : \A dp \in c.p5 : ~Opens(RD(dp[1], c.a), c)
 \* removed-member writer: a node removed from a thing below a reads no
 \* content of a written by a writer its removal's knowing keysets reached
 \* (Beaten) ...
-NoLeakLimit == \A c \in wr : \A dp \in c.p6 : ~Opens(RD(dp[1], c.a), c)
+NoLeakBeaten == \A c \in wr : \A dp \in c.p6 : ~Opens(RD(dp[1], c.a), c)
 \* ... or at least once every node has settled (the window ends at all)
 NoLeakSettled == \A c \in wr : \A dp \in c.p7 : ~Opens(RD(dp[1], c.a), c)
 \* the property as written (spec/permissions.md, No taking back): a node
 \* removed from a thing below a reads no content of a written by a writer
 \* holding, for each holder of a above the removal, a keyset whose
-\* rotator knew it (and every re-seal box of its epoch); unlike NoLeakLimit,
+\* rotator knew it (and every re-seal box of its epoch); unlike NoLeakBeaten,
 \* a keyset descending from the knowing one counts for nothing
 NoLeakKnowing == \A c \in wr : \A dp \in c.p11 : ~Opens(RD(dp[1], c.a), c)
 \* probes (expected to fail where the attack and the premise are reachable):
@@ -897,13 +898,13 @@ NoLeakAbove == \A c \in wr : \A dp \in c.p8 : ~Opens(RD(dp[1], c.a), c)
 \* a node removed from a holder h of a reads no content of a written
 \* by a writer that knew the removal, whatever secrets of h it holds, unless
 \* a keyset of h made after the removal does not know it (a concurrent
-\* ignorant rotation: the limit; Order)
+\* rotation, sealed to by spec/keys.md \S 12 Sealing; Order)
 NoLeakOrder == \A c \in wr : \A dp \in c.p9 : ~Opens(RD(dp[1], c.a), c)
 
 \* a node below a destroyed holder t of a (any depth, removed or not)
 \* that no longer reads a another way reads no content of a written after t's
 \* destruction: access through t ends (NoKeys); one below a destroyed thing
-\* deeper (below a live one) is the depth-0 limit, as at a removal there
+\* deeper (below a live one) is covered only as a removal there is
 DNodes(t) == UNION {Holders(b) \ Acts : b \in {t} \cup HClos(t)}
 NoLeakDestroyed == \A c \in wr : \A t \in c.p10 :
                      ~Opens(UNION {ReachD(d) : d \in DNodes(t) \ CurNodes(c.a)}, c)

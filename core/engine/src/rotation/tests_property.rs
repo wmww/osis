@@ -330,8 +330,8 @@ impl Run {
                         // self-removal): rule 1 judges who encrypts under it after
                         let below: BTreeSet<usize> = (0..N).filter(|d| *d != i && !access_at(self, i, *d, t, r, after) && !via.iter().any(|(m, _)| access_at(self, i, *d, *m, r, after))).collect();
                         // a rotator lacking the secret of the keyset it seals a boxed thing at
-                        // judges it by order alone (spec/keys.md §11 Blocked, the limit for an epoch whose
-                        // secret the node lacks): a departed peer may open the epoch by that box
+                        // judges it by order alone (spec/keys.md §11 Blocked, for an epoch whose secret
+                        // the node lacks): a departed peer may open the epoch by that box
                         // where order allows it (`excused`)
                         let blind: BTreeSet<(Tid, Epoch)> = via.iter().copied().filter(|(m, k)| !self.ever[i].contains(&(*m, r, *k))).collect();
                         self.log.push(format!("  made thing {} {r:?} n{} {:?} at peer {i}, below {below:?}, blind {}", self.things.iter().position(|a| a.0 == t).unwrap(), x.n(), &x.nonce()[..2], blind.len()));
@@ -845,7 +845,7 @@ fn check(run: &mut Run, seed: u64, rotated: bool) {
             // own departure, or the grant counting, then rotates the role, so the first holds), the
             // history of a later epoch the peer held as a holder (in its rotator's view or the
             // settled one) carried it (access regained, here or through a holder, reads earlier
-            // content), or it opens only through boxes within the limits (`excused`)
+            // content), or it opens only through excused boxes (`excused`)
             let gone: Vec<usize> = (0..N).filter(|d| !access(run, o, *d, t, r)).collect();
             for &d in &gone {
                 let kept: BTreeSet<Key> = run.ever[d].iter().filter(|k| !left_reading(run, o, d, k)).copied().collect();
@@ -874,27 +874,27 @@ fn check(run: &mut Run, seed: u64, rotated: bool) {
                 // grant without history's floor would bar the epoch (spec/keys.md §8 Floors)
                 let holder_at: BTreeSet<Epoch> = run.made.keys().filter(|(t2, r2, e2)| *t2 == t && *r2 == r && held_while_current(run, o, d, t, r, e2)).map(|k| k.2).collect();
                 let regained = |e: &Epoch| run.made.iter().any(|((t2, r2, e2), m)| *t2 == t && *r2 == r && (!m.below.contains(&d) || holder_at.contains(e2)) && m.carried.contains(e) && run.ever[d].contains(&(t, r, *e2)));
-                // the boxes within the limit for `d` (`excused`), in any epoch of the history: a
+                // the boxes excused for `d` (`excused`), in any epoch of the history: a
                 // cascade seals a holder blind in an epoch of a thing `t`'s epoch boxes
                 let made = run.made.iter().flat_map(|((t2, r2, e2), m)| m.blind.iter().map(move |(bm, k)| ((*t2, *r2, *e2, *bm), *k, &m.held)));
                 let resealed = run.resealed.iter().map(|(b, k, held)| (*b, *k, held));
-                let limit: BTreeSet<BoxAt> = made.chain(resealed).filter(|(b, k, held)| run.excused(o, held, b.3, b.1, k, d)).map(|x| x.0).collect();
+                let excused: BTreeSet<BoxAt> = made.chain(resealed).filter(|(b, k, held)| run.excused(o, held, b.3, b.1, k, d)).map(|x| x.0).collect();
                 // from the secrets the peer held rightly (none of an epoch made with it below): what
-                // the settled boxes open to it without those within the limit, and what every
+                // the settled boxes open to it without the excused ones, and what every
                 // state met opens with and without them
                 let base: BTreeSet<Key> = own.iter().filter(|k| !run.made.get(k).is_some_and(|m| m.below.contains(&d))).copied().collect();
-                let settled = super::tests::openable_but(&mut run.lp, o, &all, run.tids[d], base.clone(), &limit);
+                let settled = super::tests::openable_but(&mut run.lp, o, &all, run.tids[d], base.clone(), &excused);
                 let mine = own_opened.entry(d).or_insert_with(|| self_opened(&run.lp, &run.states, run.tids[d]));
                 let met: BTreeSet<Key> = opens_from(&run.states, &run.secrets, run.tids[d], base.clone(), mine, &BTreeSet::new()).into_keys().collect();
-                let met_unlimited: BTreeSet<Key> = opens_from(&run.states, &run.secrets, run.tids[d], base, mine, &limit).into_keys().collect();
+                let met_unexcused: BTreeSet<Key> = opens_from(&run.states, &run.secrets, run.tids[d], base, mine, &excused).into_keys().collect();
                 let leaks = run.made.iter().filter(|((mt, mr, e), Made { held, below, .. })| *mt == t && *mr == r && below.contains(&d) && !holder_at.contains(e) && lost.iter().any(|c| held.contains(c)) && !regained(e));
-                // excused only when boxes within the limit were its one way to it: a leak if the
+                // excused only when excused boxes were its one way to it: a leak if the
                 // settled boxes open it without them, or it holds it and no state met opens it,
                 // or one opens it without them
-                let leak = leaks.map(|x| *x.0).find(|k| settled.contains(k) || own.contains(k) && (met_unlimited.contains(k) || !met.contains(k)));
+                let leak = leaks.map(|x| *x.0).find(|k| settled.contains(k) || own.contains(k) && (met_unexcused.contains(k) || !met.contains(k)));
                 if let Some(k) = leak {
                     if osis_base::testenv::u64_var("OSIS_ROTATION_DUMP").is_some() {
-                        dump(run, o, d, k, &own, &limit, &lost);
+                        dump(run, o, d, k, &own, &excused, &lost);
                     }
                     panic!("seed {seed}: peer {d} (now {:?}) opens {t:?} {r:?} epoch {:?}, made by a rotator that saw it depart (first held at step {:?})", role(d), k.2, run.first.get(&(d, k)));
                 }
@@ -946,10 +946,10 @@ fn left_reading(run: &Run, o: usize, d: usize, k: &Key) -> bool {
 }
 
 /// `OSIS_ROTATION_DUMP`: on a leak of epoch `k` to peer `d`, prints a legend, how `k` was made,
-/// how `d` opens it (the settled boxes at peer `o` without the boxes within the limit, and every
+/// how `d` opens it (the settled boxes at peer `o` without the excused boxes, and every
 /// state met with and without them), each box on the way with the step its state was first met at, and what it
 /// held rightly (`own`), was handed, and lost (`lost`).
-fn dump(run: &mut Run, o: usize, d: usize, k: Key, own: &BTreeSet<Key>, limit: &BTreeSet<BoxAt>, lost: &[CommitId]) {
+fn dump(run: &mut Run, o: usize, d: usize, k: Key, own: &BTreeSet<Key>, excused: &BTreeSet<BoxAt>, lost: &[CommitId]) {
     let name = |run: &Run, t: &Tid| run.tids.iter().position(|x| x == t).map(|p| format!("peer {p}")).or_else(|| run.things.iter().position(|a| a.0 == *t).map(|a| format!("thing {a}"))).unwrap_or_else(|| format!("{t:?}"));
     let ep = |e: &Epoch| format!("n{} {:?}", e.n(), &e.nonce()[..2]);
     let key = |run: &Run, k: &Key| format!("{} {:?} {}", name(run, &k.0), k.1, ep(&k.2));
@@ -975,7 +975,7 @@ fn dump(run: &mut Run, o: usize, d: usize, k: Key, own: &BTreeSet<Key>, limit: &
     }
     let base: BTreeSet<Key> = own.iter().filter(|k| !run.made.get(k).is_some_and(|m| m.below.contains(&d))).copied().collect();
     let none = BTreeSet::new();
-    for (what, by) in [("settled, without the limit's boxes", opens_by(&run.lp, &states, &secrets, run.tids[d], base.clone(), limit)), ("met", opens_by(&run.lp, &run.states, &run.secrets, run.tids[d], base.clone(), &none)), ("met, without the limit's boxes", opens_by(&run.lp, &run.states, &run.secrets, run.tids[d], base, limit))] {
+    for (what, by) in [("settled, without the excused boxes", opens_by(&run.lp, &states, &secrets, run.tids[d], base.clone(), excused)), ("met", opens_by(&run.lp, &run.states, &run.secrets, run.tids[d], base.clone(), &none)), ("met, without the excused boxes", opens_by(&run.lp, &run.states, &run.secrets, run.tids[d], base, excused))] {
         out.push(format!("-- {what}:"));
         let mut at = Some(k);
         while let Some(x) = at.take() {
@@ -990,7 +990,7 @@ fn dump(run: &mut Run, o: usize, d: usize, k: Key, own: &BTreeSet<Key>, limit: &
                     at = ks.first().map(|ks| (*h, *r, *ks)).filter(|_| *h != run.tids[d]);
                     let b = (*a, *r, *e, *h);
                     let step = run.states.iter().zip(&run.state_step).find(|((t, s), _)| t == a && s.boxes.iter().any(|(bk, _)| bk.holder == osis_base::Weak(*h) && bk.role == *r && osis_keys::aspects::from_schema(&bk.epoch).ok() == Some(*e))).map(|x| *x.1);
-                    format!("box to {} at keyset {:?} (first met at step {step:?}, stale {}, within the limit {})", name(run, h), ks.iter().map(ep).collect::<Vec<_>>(), run.stale.contains(&b), limit.contains(&b))
+                    format!("box to {} at keyset {:?} (first met at step {step:?}, stale {}, excused {})", name(run, h), ks.iter().map(ep).collect::<Vec<_>>(), run.stale.contains(&b), excused.contains(&b))
                 }
             };
             out.push(format!("  {}: {line}", key(run, &x)));
@@ -1259,7 +1259,7 @@ fn a_removal_boxes_none_it_removes_through_a_finalize_first() {
 
 // A grant concurrent with a rotation entitles its grantee to the epoch (seed 611521595787): M
 // (peer 0's) a read holder of G (peer 0's), D (peer 2) a reader of G, W (peer 1) a writer of G
-// and a reader of M (so its box to M is no blind one within the limit). Peer 0 removes D from
+// and a reader of M (so its box to M is no excused blind one). Peer 0 removes D from
 // G, then grants D read of M; W, holding the removal but not the grant, rotates G's read to e2,
 // boxing M, D below e2 in its view. In the settled rosters D holds G through M while e2 is
 // current, so it opens e2 through M rightly (`holder_at`), and keeps it once peer 0 removes it
@@ -1373,7 +1373,7 @@ fn lowered_granter_built(first: bool) -> (Run, Tid, Tid, Tid) {
 // The same, then peer 0 removes A from M, re-adding it as a reader of M (`readd`) or not: A's
 // departure rotates M's read and, through M, G's, so X opens no epoch of G peer 0 encrypts under;
 // the excuse ends with the role's rotation, the author's departure counted even once it reads
-// again (else a missing rotation there would read as the limit).
+// again (else a missing rotation there would read as excused).
 #[test]
 fn the_lowered_granters_removal_shuts_its_grantee_out() {
     for readd in [false, true] {

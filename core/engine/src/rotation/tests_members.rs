@@ -967,7 +967,7 @@ fn invalid_regrant_hands_on_only_what_its_author_held() {
     // D, holding the grant before A's removal, opens e1 and keeps it
     lp.sync(1, 2).unwrap();
     let mut kept = held_by(&lp, 2, &[g]);
-    assert!(kept.contains(&(g, Role::Write, e1)), "A's box hands D e1 (the limit)");
+    assert!(kept.contains(&(g, Role::Write, e1)), "A's box hands D e1: an invalid grant's box opens what its author held");
     lp.sync_all().unwrap();
     assert_eq!(lp.peers[0].engine.core.key_holders(&g).into_iter().find(|h| h.0 == d).map(|h| h.1), Some(Role::Read), "the re-grant is invalid: D reads");
     kept.extend(held_by(&lp, 2, &[g]));
@@ -978,7 +978,7 @@ fn invalid_regrant_hands_on_only_what_its_author_held() {
     assert_eq!(write(&lp, 0), Some(e2), "the mint admin writes under e2");
 }
 
-// The same limit through a holder (spec/keys.md §4, Boxes): holder M is admin of
+// The same through a holder (spec/keys.md §4, Boxes): holder M is admin of
 // G; A is admin of M. The mint admin lowers admin D of G to reader, rotating G's admin to e1, which
 // boxes M at its keyset k; then removes A from M, rotating M and G past k. A, not knowing,
 // grants D admin of M, boxing k. Settled, the grant is invalid and D a reader of G. D opens e1
@@ -1007,7 +1007,7 @@ fn invalid_grant_on_a_holder_hands_on_what_its_keyset_opens() {
     lp.peers[1].engine.grant(&m, &d, &grant(Role::Admin)).unwrap();
     lp.sync(1, 2).unwrap();
     let mut kept = held_by(&lp, 2, &[g, m]);
-    assert!(kept.contains(&(g, Role::Admin, e1)), "A's box at k hands D e1 (the limit)");
+    assert!(kept.contains(&(g, Role::Admin, e1)), "A's box at k hands D e1: an invalid grant's box opens what its author held");
     lp.sync_all().unwrap();
     settle(&mut lp, &[0], &[g, m]);
     assert_eq!(lp.peers[0].engine.core.key_holders(&m).into_iter().find(|h| h.0 == d), None, "the grant is invalid");

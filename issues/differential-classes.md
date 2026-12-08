@@ -1,5 +1,5 @@
 # Sync differential: failing classes
-> Summary: Classes of histories where the sync differential (`differential::histories_hold_their_closure_plain`, oracle held-model `addresses::closure`) finds a node diverging from the model or the reference: a caught-up reader lacking a must-hold body, a stub that never judges a role entry whose signer's record blob it dropped, a sync set holding a stub where the model holds none (an oracle gap), a storm, a node reading unlike the reference, a paired node with no role on its account, an engine Corrupt last seen at an older tree.
+> Summary: Classes of histories where the sync differential (`differential::histories_hold_their_closure_plain`, oracle held-model `addresses::closure`) finds a node diverging from the model or the reference: a caught-up reader lacking a must-hold body, a stub that never judges a role entry whose author's record blob it dropped, a sync set holding a stub where the model holds none (an oracle gap), a storm, a node reading unlike the reference, a paired node with no role on its account, an engine Corrupt last seen at an older tree.
 > Priority: normal
 > Tags: sync, engine, tests
 
@@ -12,7 +12,7 @@ At c3593b0867 full size fails 1 of 100 seeds (88) and small size (backups and re
 | Class | Seeds failing | Verdict |
 |---|---|---|
 | A caught-up reader lacks a must-hold body at quiet | small 387 | not traced; full 3 and small 844878757252 failed so from a body a Fetch was answered nothing for while its member was outdated, never asked again (fixed at 5cb1fd02fa); full 66 failed so from a position taken while a stub outlives the raise to read (issues/diverged-while-held.md, A position taken under the old class of S) |
-| A stub never judges a role entry: the signer's record blob dropped as unneeded | none now (full 14 did) | sync/engine bug, cause checked; a convergence face (below) |
+| A stub never judges a role entry: its author's record blob dropped as unneeded | none now (full 14 did) | sync/engine bug, cause checked; a convergence face (below) |
 | A sync set holding a stub where the model holds none | small 225, 257 | oracle gap, cause checked (below) |
 | A storm past the delivery cap | none now (full 79 did) | not traced |
 | A node reads a thing unlike the reference | full 88; small 696682297340 | not traced |
@@ -26,7 +26,7 @@ The stub routes of the oracle (reached things, holder stubs, the public through 
 ## A stub where the model holds none
 Shrunk (small 225, 257; fails on seed 0's world): `[New(1), Strong(0, None, 0), Run, Give(1, 0, Holder::Public, Syncs), Remove(1, 0, Holder::Public)]`. Node 0 wants thing 0 (its strong, the record not held) and names it at the run. Node 1's grant of public sync is a write, and node 1 answers the want at once (spec/sync-opens.md §4 Wanted: once it can); the Found with the record is delivered at the next run, after the removal. Node 0 holds the record, so its strong makes thing 0 a stub, and a held strong keeps the record (spec/history.md §12 What a held thing needs): the node is right. With a `Run` between the grant and the removal the model agrees. Cause: the oracle learns records found by a want only at quiet runs (`Model::find` at `model_now`), so a want answered between two quiets is missed. Not fixed: the answer arrives only if delivered (a loss resets the connection and the peer answers on the next one only if it still can), so an exact oracle needs a may-hold set of records findable at some step between quiets for a thing the account wanted at the last quiet, both outcomes allowed for those alone; never a wider excuse.
 
-## A stub never judges a role entry: its signer's record blob dropped
+## A stub never judges a role entry: its author's record blob dropped
 Shrunk (full 14; fails on seed 0's world): `[New(3), Pair(3), Run, Write(4, 0), Strong(1, None, 0), Give(4, 0, Holder::Public, Syncs)]` (`holds_on(0, 3, 4, ..)`): "node 1's sync set holds thing 0 as Some(Stub), the model Some(Unread)". Without node 4's `Write`, or with node 3 giving the grant, it passes. Node 1 (another account) finds thing 0 by the public's grant and follows it as a stub; the grant, by node 4's node thing (paired into the account), stays pending at node 1 on `MissingChain(<node 4's node thing>)`. Cause and fix: issues/diverged-while-held.md, A record blob judged unneeded before the entry awaiting its record is taken.
 
 ## Lost messages

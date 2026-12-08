@@ -102,7 +102,7 @@ Every error stating paths can raise:
 - **Reading a hop as direct or descent by the direct grants held** (no mark): any admin of T, by granting the ancestor a lesser direct role, would turn its earlier writes by descent into writes through that grant (roles-model `a_hop_read_by_the_direct_grants_held_lets_another_admin_void_a_mint_ancestors_writes`).
 - **Listing every thing on a path** (no descent): 16 B per nesting level on every commit.
 - **A salted hash per thing, each path in its sections**: a path is header data; in a section it is missing exactly where header readers need it.
-- **A path key from the thing's own derived roles secret**: a floor holder holds only the independent's earlier roles secrets.
+- **A path key from the thing's own derived roles secret**: a floor holder holds only the earlier roles secrets of the thing they derive from.
 - **The key in the header alone**: a re-encryption under a later epoch reaches readers lacking the entry's epoch.
 - **One search for a path serving every thing**: rests a part on a longer route than its own.
 - **A purge author per thing**: a level-2 key per author names a holder on another thing's chain.

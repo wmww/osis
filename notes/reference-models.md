@@ -69,7 +69,7 @@ core/test/held-model/src/evidence.rs, tests `tests/it/spec_evidence.rs`, `spec_d
 6. A lowering is evidence of every commit its verdict reads, not only those it lists: kept only with what it names, an unnamed invalid commit pends for good once the named one is forgotten.
 8. A split commit brings each thing's evidence only to that thing's unit.
 9. A commit's grant writes on one thing apply together, so evidence of one brings every grant write on each grant the commit sets, creations included: else a removal of two holders waits for good.
-11, 15. The closure takes grant writes of any validity on used grants and trusts stated paths: a non-admin's junk grows dependents' copies, and an unjoined stated path copies a roster to readers it gives no role to (spec/sync-judgement.md Evidence is not judged). Taking only what could apply leaves such writes pending for good.
+11, 15. The closure takes grant writes of any validity on used grants and trusts stated paths: a non-admin's junk grows the copies of every unit resting on that grant, and an unjoined stated path copies a roster to readers it gives no role to (spec/sync-judgement.md Evidence is not judged). Taking only what could apply leaves such writes pending for good.
 12, 33. A body judged invalid is dropped at once and can be lost though a node holding everything shows it; waiting for a complete pass would only narrow this, since an earlier-ordered removal arriving late moves a verdict after a complete pass too.
 19. A removal on a hop reaches the units reading through the removed-from thing by chain-holder stubs (notes/stubs.md).
 21. Keys open through record grants: a record grant is an admin grant from the mint admin, standing from the thing's creation.

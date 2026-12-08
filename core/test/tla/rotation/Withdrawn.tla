@@ -17,8 +17,8 @@
 (*   "joiners"  "met" for M; for N also where refuted (excluding by names). *)
 (* NoLeakM: M is never handed e_R where W applies in the world's commits and *)
 (* no valid re-grant follows it, but by a node holding a re-grant it judges   *)
-(* valid (an admin's grant concurrent with its own unseen lowering: a stated *)
-(* limit, spec/keys.md §4 Boxes). LiveM: in world "none" (M a reader all    *)
+(* valid (an admin's grant concurrent with its own unseen lowering, which   *)
+(* spec/keys.md §4 Boxes lets through). LiveM: in world "none" (M a reader all    *)
 (* along) M gets e_R. LiveN: N, granted after, gets e_R.                     *)
 EXTENDS FiniteSets
 

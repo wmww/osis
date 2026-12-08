@@ -199,9 +199,9 @@ faEager == {<<"f1", "F">>}
 faVia == {<<"f1", "T">>}
 faMint == {<<"T", "F">>}
 faG == << <<"T", "F">>, <<"F", "T">> >>
-\* ... and T was dependent (derived from F) until t1's grant gave it its own
+\* ... and T derived its epochs from F until t1's grant gave it its own
 \* secrets (T's initial epoch); f1 lacks that rotation at first
-faDependent == {<<"T", "F">>}
+faDerived == {<<"T", "F">>}
 faUnaware == {<<"f1", "T">>}
 \* derivation alone: no grant of T on F
 fdMem == faMem \ {<<"F", "T">>}

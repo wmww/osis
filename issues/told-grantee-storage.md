@@ -1,5 +1,5 @@
 # A told grantee does not return to a fresh world's storage
-> Summary: osis-sync's releasing-everything tests fail once the grantee is told by a locator: three `bp/` rows (96-221 B, on things a fresh node also holds) stay that a fresh node lacks, a dependent thing leaving keeps a store entry under its unit, and a retained copy erased leaves its thing's record and commits held with nothing rooted needing them.
+> Summary: osis-sync's releasing-everything tests fail once the grantee is told by a locator: three `bp/` rows (96-221 B, on things a fresh node also holds) stay that a fresh node lacks, a thing with derived epochs leaving keeps a store entry under its unit, and a retained copy erased leaves its thing's record and commits held with nothing rooted needing them.
 > Priority: normal
 > Tags: sync, engine, tests
 

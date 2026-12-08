@@ -8,7 +8,6 @@ Everything below is **deprecated**: never build on it, never add a use. Where a 
 ## Still in the repo
 | Term or concept | New word | Where it remains | Why | Removing takes |
 |---|---|---|---|---|
-| A model's named **limit** ("the ignorant-rotation limit", "the Carried limit") | the weaker property itself, as the spec states it | core/test/tla/rotation (README, Depth0.tla, Withdrawn.tla, D0_above_g2_mark.cfg, D0_via_late.cfg) and net/NetStream.tla | the named limits predate the rule | each rewritten as the property it weakens (spec/keys.md §12 Carried); `tools/policy.py` refuses "stated limit" everywhere |
 | **host** for the shared dogfood node: `tools/dogfood-member.sh host`, its unit names (`osis-dogfood-host-*`) and store dirs (`host-<short>`); notes/dogfood.md's commands of the pinned build (`group add`, `accept` taking up tickets) | the shared **node**; grants (notes/dogfood.md) | tools/dogfood-member.sh, notes/dogfood.md | the running deployment is that build | the next dogfood rebuild (notes/dogfood.md) |
 | **Per-thing leaves** of a lowering's list | whole commits (notes/whole-commits.md) | roles-model `paths` (`View::leaves`, `Rules::evidence_leaves`), held-model's `Lists::Unit` control, osis-perm `List` and its tests | a lowering's list names each commit whole; making the models whole moves verdicts | issues/models-lag.md |
 | **signer**, in every sense: prose for the thing a commit is signed as ("its signer", "the signer"), the header field `signer` and the `Signer` type (the thing and the key that signs as it) | its **author** for the thing, its **signing key** for the key, the **key hop** for the pair (notes/terms.md, Signed as, Key hop) | spec/wire.md §4 (`signer`, `Signer`) and the spec text citing the field (spec/crypto.md: "its rotation commit's signer", "`ts`, signer and `blind`"); about 1000 uses in core's code and comments | the field still carries the name | rename the field and type for the key hop, then sweep code, comments and spec, then refuse the word in `tools/policy.py` |
@@ -91,6 +90,7 @@ Each line: the retired sense, what stands in its place, where it lives. A word m
 - **way in** (refused) for a claim or a holder's grants: its **claim**; its grants.
 - **placement** keeping a thing in a unit: a **strong reference** (spec/sync-set.md §2).
 - **reach** as a role or relation between things, **reachability** tied to admin structure: none; a locator **reaches** its target, otherwise "reach" is the plain verb (notes/terms.md, Locator).
+- A model's named **limit** ("the ignorant-rotation limit", "the Carried limit", `NoLeakLimit`; refused): the weaker property itself, as the spec states it (e.g. spec/keys.md §12 Sealing: a keyset made without knowing a removal is sealed to).
 - **accepted** leak or limit (refused): **a violation of the strict model**, a low issue (notes/terms.md, Accept).
 - **external signal** (`@` keys), **external fire**, **sealed fire**, the **read key in force**, **stranded notice** (`stranded@~0`), `STRANDED_LIFETIME` (refused): none; only a thing's writers fire its signals, and a stranded node reports itself by a Stranded message (spec/sync-status.md §4 Stranded).
 

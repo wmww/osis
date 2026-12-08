@@ -693,7 +693,7 @@ Deltas, states and snapshots share one grammar, so any element array, field map 
 - **Facts** holds one entry per `Commits` entry, in table order: what a purge judges that commit's writes by where its header is not held (spec/history.md §8 Purge).
   - `by` is the commit's purge-by class on this aspect: 1, 2 or 3 (spec/wire.md §1).
   - The entry adds the commit's purge author (spec/history.md §2) where that is not its author.
-  - The author is a session's tid, or a commit-form commit's `Absorbed` signer.
+  - The author is a session's tid, or the tid a commit-form commit's `Absorbed` entry names.
   - A writer states the facts from the commit's header, else as a held valid snapshot carrying its writes states them.
   - A reader judges a commit by its origin source's entry. A `Derived` source states nothing.
 - Bad input:

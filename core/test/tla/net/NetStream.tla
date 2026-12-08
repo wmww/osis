@@ -528,7 +528,7 @@ DeletionsArrive ==
 
 \* Presence (spec/sync-judgement.md §4 `known`): caught up with a source, nothing this node holds
 \* as present there is missing there (the direction that would count a body held elsewhere that
-\* is not). The other direction is a limit: an entry a restored source holds again (deleted at
+\* is not). The other direction does not hold: an entry a restored source holds again (deleted at
 \* the original after the backup, its add event compacted away below a cursor read there later)
 \* is not shown to a node whose cursor that store still honours.
 PresenceSound ==
@@ -556,8 +556,8 @@ CaughtUpServed ==
         => \A e \in st[x].held : EL[e] = l => (e \in st[y].held \/ e \in ever)
 
 \* Presence is complete once both halves are caught up (the knowledge the echo gave): an entry
-\* both hold, this node counts its peer holding. A copied store is outside it (PresenceSound's
-\* limit, the other way round).
+\* both hold, this node counts its peer holding. A copied store is outside it (as it is outside
+\* PresenceSound, the other way round).
 PresenceComplete ==
     ~cloned =>
     \A x \in link : LET y == Other(x, link) IN

@@ -548,6 +548,8 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
     "minted under": r"(?i)\b(minted|mints) under\b",
     # a kept gap is a violation of the strict model (notes/terms.md, Accept)
     "accepted leak": r"(?i)\baccepted (leak|limit)s?\b",
+    # a model's weaker property is stated as that property, never a named limit
+    "named limit": r"(?i)\b(ignorant[ _-]rotation|carried|member|depth[ _-]0|removal) limit\b|\bNoLeakLimit\b",
     # only a thing's writers fire its signals; a stranded node sends a Stranded message
     "external signal": r"(?i)\bexternal[ _-](signal|fire)s?\b",
     "sealed fire": r"(?i)\bsealed[ _-]fires?\b",
