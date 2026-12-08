@@ -264,14 +264,13 @@ impl Carriers {
         };
         for c in wanted {
             let Some(n) = engine.redeliver_naming(&c) else { continue };
-            match reopen(engine, store, &c) {
+            match reopen(engine, store, &c).and_then(|a| engine.redelivered(&c, n).map_err(Into::into).map(|()| a)) {
                 Ok(a) => acted |= a,
                 Err(e) => {
                     self.redeliver = None;
                     return Err(e);
                 }
             }
-            engine.redelivered(&c, n)?;
         }
         let held = match self.commits.as_mut() {
             Some((f, u)) => f.added().into_iter().chain(u.added()).collect(),

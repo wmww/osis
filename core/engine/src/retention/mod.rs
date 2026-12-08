@@ -2381,6 +2381,52 @@ mod tests {
         lp.peers[2].engine.check_index();
     }
 
+    // spec/history.md §1 (A drop stands while its reason does), §11 (Destruction): W writes C;
+    // the owner purges C (P); X destroys T; the owner removes X before hearing of it, so the
+    // destruction falls. Given P before or after the destruction (C dropped by purge, or with T),
+    // once it falls C is gone for P alike: P's drop stands, the destruction's does not.
+    #[test]
+    fn a_purge_outlasts_a_fallen_destruction_in_either_order() {
+        for purge_first in [true, false] {
+            let (mut lp, t, x, _, reg, other) = purger_and_writer();
+            lp.advance(10);
+            let mut m = Mutation::new();
+            m.set(t, &reg, &Value::Int(1)).unwrap();
+            let c = lp.peers[2].commit(m).unwrap().unwrap();
+            lp.sync_all().unwrap();
+            lp.advance(10);
+            let mut m = Mutation::new();
+            m.purge_commit(c, t, reg.clone());
+            m.set(t, &other, &Value::Int(1)).unwrap();
+            let p = lp.peers[0].commit(m).unwrap().unwrap();
+            let p = lp.peers[0].engine.package(&p).unwrap().unwrap();
+            lp.advance(10);
+            let mut m = Mutation::new();
+            let now = lp.peers[1].engine.now();
+            m.set(t, &ct::PURGE, &now).unwrap();
+            m.purge(osis_commit::PurgeItem::Aspect { tid: t, ak: ct::CREATED.name() });
+            let k = lp.peers[1].commit(m).unwrap().unwrap();
+            let k = lp.peers[1].engine.package(&k).unwrap().unwrap();
+            lp.advance(10);
+            let d = lp.peers[0].engine.lower(&t, &Lowering { holder: x, new: None, retain: None }).unwrap();
+            let ds: Vec<_> = d.commits.iter().map(|c| lp.peers[0].engine.package(c).unwrap().unwrap()).collect();
+            let hold = |lp: &LocalPeer| lp.peers[2].engine.core.ix.commits.get(&c).unwrap().hold_all()[0].clone();
+            for pk in if purge_first { [&p, &k] } else { [&k, &p] } {
+                lp.deliver_any(2, pk).unwrap();
+            }
+            assert!(lp.peers[2].engine.core.destroyed(&t), "purge first {purge_first}: destroyed");
+            for d in &ds {
+                lp.deliver_any(2, d).unwrap();
+            }
+            let e = &mut lp.peers[2].engine;
+            assert!(!e.core.destroyed(&t), "purge first {purge_first}: the destruction fell");
+            assert!(matches!(hold(&lp), Hold::Dropped(d) if d.why == DropFor::Other), "purge first {purge_first}: {:?}", hold(&lp));
+            let e = &mut lp.peers[2].engine;
+            assert!(super::is_gone(&e.core, &c, 0) && e.get(&t, &reg).unwrap().is_none(), "purge first {purge_first}: gone for P");
+            e.check_index();
+        }
+    }
+
     // spec/history.md §5 Covered (a cover held as its leftover carries what dropped under it no
     // more): W writes "e" (C), then "f" (B) replacing it; A snapshots (S, carrying B's write) and
     // drops C under S; X's purge of B strips S, so C counts missing and comes back from X, which
