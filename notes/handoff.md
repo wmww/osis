@@ -3,7 +3,7 @@
 
 ## In flight
 - `davit-spec-readthrough2`: second spec read-through after the last two days' rule changes (cleanup).
-- `davit-forks-switch`: fork piece 6 (a choice as one input move; parts applied before a switch re-judge) plus the trial-switch-per-side primitive piece 5 uses (issues/store-sides-reading.md, option 1).
+- `davit-forks-switch`: fork piece 6 (a choice as one input move; parts applied before a switch re-judge) plus the trial-switch-per-side primitive piece 5 uses (notes/forks-principle.md, Piece 5).
 - `davit-content-first-review`: review of e87883fc82 (a covered-dropped part refetched when its epoch starts waiting) and the guessed invalid/purged case.
 - `davit-harness4`: the engine harness gives certificates only where sync would (workflow).
 

@@ -113,6 +113,11 @@ fn removed_at(lp: &LocalPeer, i: usize, t: Tid, ps: &[Tid]) -> Option<usize> {
     }
 }
 
+/// Peer `i` takes the side trusting fight lowering `c` (`Engine::side_with`).
+fn side_with(lp: &mut LocalPeer, i: usize, c: CommitId) {
+    lp.peers[i].engine.side_with(c);
+}
+
 /// Boxes of a `secrets.0` state, by field (`boxes` 0, `readers` 2) and key.
 type Boxes = BTreeMap<(u8, ct::BoxKey), ct::SecretBox>;
 
@@ -156,7 +161,10 @@ fn unknowing(lp: &LocalPeer, t: Tid, r: Role, e: &osis_crypto::Epoch, fight: &[C
 type Reading = (Vec<BTreeMap<Tid, osis_perm::Grant>>, Vec<Option<Value>>, BTreeSet<Key>, BTreeSet<CommitId>);
 
 fn reading(lp: &mut LocalPeer, i: usize, things: &[Tid]) -> Reading {
-    let e = &mut lp.peers[i].engine;
+    reading_of(&mut lp.peers[i].engine, things)
+}
+
+fn reading_of(e: &mut crate::Engine, things: &[Tid]) -> Reading {
     let rosters = things.iter().map(|x| e.roster(x)).collect();
     let regs = things.iter().map(|x| e.get(x, &Ak::new(REG).unwrap()).unwrap()).collect();
     let mut est = BTreeSet::new();
@@ -196,6 +204,8 @@ struct Tally {
     y2_grants: usize,
     junk: usize,
     forced: usize,
+    /// Switches to the side other than the observers'.
+    switched: usize,
 }
 
 /// One seed of the story; panics on a property failing.
@@ -440,6 +450,15 @@ fn story(seed: u64) -> Tally {
     let r1 = reading(&mut lp, o1, &things);
     alike(seed, "observers on one side holding one set (but junk)", &r1, &reading(&mut lp, o2, &things));
     alike(seed, "letting go of what is excluded", &r1, &reading(&mut lp, o3, &things));
+    // switching: o1 takes either side of the fight, again and again, and reads as itself
+    // opened afresh on that side (a fresh open judges every held part from its trust set)
+    for k in 0..3 {
+        side_with(&mut lp, o1, fight[rng.next(2) as usize]);
+        let mut fresh = lp.peers[o1].fork(seed ^ k).unwrap();
+        fresh.reexamine().unwrap();
+        alike(seed, &format!("switch {k}: switched and opened afresh"), &reading(&mut lp, o1, &things), &reading_of(&mut fresh.engine, &things));
+        tally.switched += usize::from(removed_at(&lp, o1, t, &ps) != removed_at(&lp, o2, t, &ps));
+    }
     tally
 }
 
@@ -600,6 +619,7 @@ fn fork_stories_keep_sides_apart_plain() {
     osis_base::testenv::reach_floor("stories with a grant of t on y2", tallies.iter().map(|t| usize::from(t.y2_grants > 0)), 1, 4);
     osis_base::testenv::reach_floor("stories with junk", tallies.iter().map(|t| usize::from(t.junk > 0)), 1, 4);
     osis_base::testenv::reach_floor("stories with a box forced into another side's epoch", tallies.iter().map(|t| usize::from(t.forced > 0)), 1, 8);
+    osis_base::testenv::reach_floor("stories switching to the other side", tallies.iter().map(|t| usize::from(t.switched > 0)), 1, 2);
 }
 
 /// Seeds: OSIS_FORKS_START, OSIS_FORKS_SEEDS (default 0..400, a tenth at small size).
@@ -612,4 +632,51 @@ fn fork_stories_keep_sides_apart_large() {
 
 fn replay(s: u64) -> String {
     format!("OSIS_FORKS_START={s} OSIS_FORKS_SEEDS=1 cargo test -p osis-engine --lib -- --ignored --exact rotation::tests_forks::fork_stories_keep_sides_apart_large")
+}
+
+// spec/validity.md §5.2 A side is an answer, §5.4 Exclusion; spec/commits.md §4 Standing
+// judgements: Bob, on b's side, grants t read on y2 (rotating it: its epoch names b's removal)
+// and writes y2 under that epoch. Switching to a's side excludes the epoch, so his own write,
+// applied, waits; switching back takes it in again. Fails where a choice takes in nothing (the
+// write stays pending back on b's side).
+#[test]
+fn a_write_waits_on_the_side_excluding_its_epoch_and_returns_on_switching_back() {
+    let (mut lp, t, _, y2, ps, (w, r)) = sided(true);
+    lp.peers[BOB].engine.grant(&y2, &t, &grant(Role::Read)).unwrap();
+    let mut m = Mutation::new();
+    m.set(y2, &Ak::new(REG).unwrap(), &Value::Int(7)).unwrap();
+    let c = lp.peers[BOB].commit(m).unwrap().unwrap();
+    let read = |lp: &mut LocalPeer| (lp.peers[BOB].engine.get(&y2, &Ak::new(REG).unwrap()).unwrap(), lp.peers[BOB].engine.pending().iter().any(|p| p.0 == c));
+    assert_eq!(read(&mut lp), (Some(Value::Int(7)), false));
+    side_with(&mut lp, BOB, r);
+    assert_eq!(removed_at(&lp, BOB, t, &ps), Some(B), "Bob on a's side");
+    assert_eq!(read(&mut lp), (Some(Value::Int(0)), true), "his write waits there");
+    side_with(&mut lp, BOB, w);
+    assert_eq!(removed_at(&lp, BOB, t, &ps), Some(A), "Bob back on b's side");
+    assert_eq!(read(&mut lp), (Some(Value::Int(7)), false), "his write joins again");
+}
+
+// notes/forks-principle.md piece 5 (a trial switch per side): `Engine::trial_side` reads the node
+// as the other side reads it and leaves nothing of it. Bob, on b's side, holds his write under
+// the epoch b's side made; inside a trial of a's side it waits, and after it the write is
+// applied, the side recorded as before, and an open and a rebuild equal the node (the index
+// check). Fails where the trial is a choice not undone, or undoes the store but not the
+// indexes.
+#[test]
+fn a_trial_switch_reads_the_other_side_and_leaves_nothing() {
+    let (mut lp, t, _, y2, ps, (w, _)) = sided(true);
+    lp.peers[BOB].engine.grant(&y2, &t, &grant(Role::Read)).unwrap();
+    let mut m = Mutation::new();
+    m.set(y2, &Ak::new(REG).unwrap(), &Value::Int(7)).unwrap();
+    let c = lp.peers[BOB].commit(m).unwrap().unwrap();
+    let e = &mut lp.peers[BOB].engine;
+    let (op, holder) = e.dispute_of(w).unwrap();
+    let before = (e.side_of(w), e.roster(&t));
+    let a = ps[A];
+    let inside = e.trial_side(w, op, holder, false, |tx| (tx.core.ix.pending.contains_key(&c), tx.core.roster_of(&t).contains_key(&a))).unwrap();
+    assert_eq!(inside, (true, true), "on a's side: the write waits and a stands");
+    assert_eq!((e.side_of(w), e.roster(&t)), before, "the side and roster as before");
+    assert!(!e.core.ix.pending.contains_key(&c));
+    assert_eq!(e.get(&y2, &Ak::new(REG).unwrap()).unwrap(), Some(Value::Int(7)));
+    e.check_index();
 }

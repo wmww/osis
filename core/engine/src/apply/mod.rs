@@ -498,6 +498,31 @@ fn learn_records_in(tx: &mut Tx<'_>, records: Vec<CreationRecord>) -> Result<usi
 /// A round of `Engine::reexamine`: the blob waits `arrived` and `lost` reach taken on
 /// (`walks::round`), then the pending commits they and `woken` name examined, role commits first.
 /// Whether one applied.
+/// Re-judges, inside the running transaction, every standing judgement an input moved by it
+/// reads (spec/commits.md §4 Standing judgements), until none moves: validity and the joined
+/// parts whose epoch now waits (`atomic::rejudged`, run at least once: an input moving no
+/// validity may move an epoch's wait), then the pending commits a moved input woke (`waits::wake`,
+/// as `reexamine` takes them), each examined again as one step. A side chosen is such an input
+/// (`sides::choose_in`), so one transaction leaves the node reading the side it chose.
+pub(crate) fn take_in(tx: &mut Tx<'_>) -> Result<()> {
+    rejudged(tx, true)?;
+    let mut guard = osis_base::loop_guard::LoopGuard::new("apply::take_in (woken commits applying)");
+    let pending = tx.core.ix.pending.len() as u64;
+    loop {
+        let ids = waits::wake(tx.core);
+        let reread = std::mem::take(&mut tx.core.waits.reread_due);
+        if !reread.is_empty() {
+            keys::read_refused(tx, &reread)?;
+        }
+        if ids.is_empty() {
+            return Ok(());
+        }
+        round(tx, &ids, &walks::Arrived::default(), &BTreeSet::new())?;
+        rejudged(tx, false)?;
+        guard.round(ids.len() as u64, || (pending + 2, format!("{pending} pending at the start")));
+    }
+}
+
 fn round(tx: &mut Tx<'_>, woken: &BTreeSet<CommitId>, arrived: &walks::Arrived, lost: &BTreeSet<CommitId>) -> Result<bool> {
     let mut ids = walks::round(tx, arrived, lost)?;
     ids.extend(woken);

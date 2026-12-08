@@ -512,6 +512,23 @@ impl Held {
         std::mem::take(&mut self.moved)
     }
 
+    /// What `take_records` and `take_moved` would give now (a trial putting them back: `requeue`).
+    #[cfg_attr(not(test), expect(dead_code, reason = "used by `Engine::trial_side`"))]
+    pub(crate) fn queues(&self) -> (Vec<Tid>, BTreeSet<Tid>) {
+        (self.records.clone(), self.moved.clone())
+    }
+
+    /// `queues` given back, beside what came since.
+    #[cfg_attr(not(test), expect(dead_code, reason = "used by `Engine::trial_side`"))]
+    pub(crate) fn requeue(&mut self, (records, moved): (Vec<Tid>, BTreeSet<Tid>)) {
+        for t in records {
+            if !self.records.contains(&t) {
+                self.records.push(t);
+            }
+        }
+        self.moved.extend(moved);
+    }
+
     /// Holders some thing stopped naming since the last call.
     pub fn take_unnamed(&mut self) -> BTreeSet<Tid> {
         std::mem::take(&mut self.unnamed)

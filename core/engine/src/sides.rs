@@ -255,6 +255,19 @@ pub(crate) fn persist(tx: &mut Tx<'_>) -> Result<()> {
     Ok(())
 }
 
+/// Takes side `trust` in dispute (`w`, `holder`) as one input move (spec/validity.md §5.2 A side
+/// is an answer): recorded, fed to the walk, the defeated set read again, and every standing
+/// judgement re-judged in this transaction (`apply::take_in`): a part the side excludes waits, one
+/// it takes in joins, whatever came first. Nothing is fetched for it: the roles that moved are
+/// noted as any walk's move is (`Core::timelines_changed`).
+pub(crate) fn choose_in(tx: &mut Tx<'_>, w: WriteId, holder: Holder, trust: bool) -> Result<()> {
+    tx.core.sides.set(w, holder, Some(Side { trust, chosen: true }));
+    tx.core.judge_gives([w.0]);
+    feed(tx.core);
+    defeat(tx.core, None);
+    crate::apply::take_in(tx)
+}
+
 /// Reads the record at open and gives the walk its trust set before anything is evaluated.
 pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
     if let Some(b) = tx.txn.get_local(records::SIDES)? {
@@ -294,27 +307,45 @@ impl crate::engine::Engine {
 
     /// Takes a side in the dispute over grant write `op` of `commit` lowering `holder`: trust
     /// it (the author's side) or not (the walk's). Stays until chosen again or R is forgotten.
-    /// What the side taken makes valid is fetched like anything newly valid: the reading moves
-    /// on the disputed thing's reach (`Held::reach`: a side changes nothing outside it), so what
-    /// was refused there past a bringer's budget is pulled again (`Core::roles_moved`).
+    /// One input move (`choose_in`): the transaction leaves the node reading the side chosen.
     /// `UnknownCommit` when no held grant write is that.
     pub fn choose(&mut self, commit: CommitId, op: u32, holder: Holder, trust: bool) -> Result<()> {
+        let w = self.dispute_op(commit, op, holder)?;
+        self.run(|tx| choose_in(tx, w, holder, trust))
+    }
+
+    /// `f` of this node's state with a side taken as `choose` takes it, all of it undone after:
+    /// a trial switch, reading another side's state (notes/forks-principle.md piece 5). Invariant:
+    /// nothing of the trial stays (the transaction rolls back, and what `apply::take_in` took
+    /// from the waits and the held set's queues is put back), so a trial changes no reading.
+    #[cfg_attr(not(test), expect(dead_code, reason = "fork piece 5 reads other sides' heads through it"))]
+    pub(crate) fn trial_side<T>(&mut self, commit: CommitId, op: u32, holder: Holder, trust: bool, f: impl FnOnce(&mut Tx<'_>) -> T) -> Result<T> {
+        let w = self.dispute_op(commit, op, holder)?;
+        let waits = self.core.waits.clone();
+        let queues = self.core.ix.held.queues();
+        let mut out = None;
+        let r = self.run(|tx| {
+            choose_in(tx, w, holder, trust)?;
+            out = Some(f(tx));
+            // rolled back
+            Err::<(), _>(Error::Misuse("trial"))
+        });
+        self.core.waits = waits;
+        self.core.ix.held.requeue(queues);
+        match (out, r) {
+            (Some(v), _) => Ok(v),
+            (None, Err(e)) => Err(e),
+            (None, Ok(())) => Err(Error::Misuse("trial")),
+        }
+    }
+
+    /// Grant write `op` of `commit`, if it lowers `holder`.
+    fn dispute_op(&self, commit: CommitId, op: u32, holder: Holder) -> Result<WriteId> {
         let w = WriteId(commit, op);
-        let Some(target) = self.core.timelines().grant_op(&w).filter(|(_, h, _)| *h == holder).map(|x| x.2) else {
-            return Err(Error::UnknownCommit(commit));
-        };
-        self.run(|tx| {
-            tx.core.sides.set(w, holder, Some(Side { trust, chosen: true }));
-            tx.core.judge_gives([commit]);
-            feed(tx.core);
-            defeat(tx.core, None);
-            crate::apply::atomic::rejudged(tx, true)?;
-            let reach = tx.core.ix.held.reach(&std::iter::once(target).collect());
-            tx.core.roles_moved(&reach);
-            Ok(())
-        })?;
-        // what the side's reading excluded and now takes in: its waiting parts join
-        self.reexamine()
+        match self.core.timelines().grant_op(&w) {
+            Some((_, h, _)) if h == holder => Ok(w),
+            _ => Err(Error::UnknownCommit(commit)),
+        }
     }
     /// Takes a side, `trust` or not, in the dispute listed `n`th (wrapping), as a user choosing
     /// it would (engine tests switching at random); false where none is listed.
@@ -324,6 +355,31 @@ impl crate::engine::Engine {
         let Some(d) = (!ds.is_empty()).then(|| &ds[(n % ds.len() as u64) as usize]) else { return false };
         self.choose(d.commit, d.op, d.holder, trust).unwrap_or_else(|e| panic!("choose: {e:?}"));
         true
+    }
+    /// Takes the side trusting lowering `c` (engine tests switching sides of a fight): the walk's
+    /// side first in every dispute listed, then trust in the dispute over `c` if one is listed
+    /// (none: the walk applies `c` with nothing trusted).
+    #[cfg(test)]
+    pub(crate) fn side_with(&mut self, c: CommitId) {
+        let (ds, _) = self.disputes(usize::MAX);
+        if !ds.iter().any(|d| d.commit == c) {
+            for d in &ds {
+                self.choose(d.commit, d.op, d.holder, false).unwrap_or_else(|e| panic!("choose: {e:?}"));
+            }
+        }
+        if let Some((op, holder)) = self.dispute_of(c) {
+            self.choose(c, op, holder, true).unwrap_or_else(|e| panic!("choose: {e:?}"));
+        }
+    }
+    /// The grant write and holder of the dispute listed over commit `c`.
+    #[cfg(test)]
+    pub(crate) fn dispute_of(&self, c: CommitId) -> Option<(u32, Holder)> {
+        self.disputes(usize::MAX).0.into_iter().find(|d| d.commit == c).map(|d| (d.op, d.holder))
+    }
+    /// The side recorded in the dispute listed over commit `c`.
+    #[cfg(test)]
+    pub(crate) fn side_of(&self, c: CommitId) -> Option<Side> {
+        self.disputes(usize::MAX).0.into_iter().find(|d| d.commit == c).and_then(|d| d.side)
     }
     /// Takes a side, `trust` or not, in every dispute listed.
     #[cfg(test)]
