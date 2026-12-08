@@ -11,7 +11,7 @@ At 1bd0a91cfc full size fails 8 of 100 seeds; at dbd0c813b1 small size (backups 
 
 | Class | Seeds failing | Verdict |
 |---|---|---|
-| A caught-up reader lacks a must-hold body at quiet | full 3, 9, 25, 66, 84; small 3, 216, 319, 387 | not traced but 66: a position taken while a stub outlives the raise to read (issues/diverged-while-held.md, A position taken under the old class of S) |
+| A caught-up reader lacks a must-hold body at quiet | full 3, 9, 25, 66, 84; small 3, 216, 319, 387, 844878757252 | not traced but 66: a position taken while a stub outlives the raise to read (issues/diverged-while-held.md, A position taken under the old class of S) |
 | A stub never judges a role entry: the signer's record blob dropped as unneeded | full 14 | sync/engine bug, cause checked; a convergence face (below) |
 | A sync set holding a stub where the model holds none | small 225, 257 | oracle gap, cause checked (below) |
 | A storm past the delivery cap | full 79 | not traced |
