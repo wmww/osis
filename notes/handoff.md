@@ -8,7 +8,7 @@ Running again since Tess's return.
 - `davit-forks-exclusion`: fork piece 4 (exclusion; Foreign and box records deleted; spec/validity.md §5 rewritten from the draft).
 - `davit-order`: order property failures (10 of 24 seeds on main; critical) classified and fixed where not fork code; the covered-drop wake bug.
 - `davit-dropped-lowering`: let-go livelock (a dropped lowering keeps its drops but judge_gives says it gives nothing; issues/dropped-lowering-gives.md) and the 1% let-go class; then the last of convergence piece 2 if small.
-- `davit-gate-tools-review`: review of the gate --base bisection and known-failures hygiene. Next forward: order::held_set_decides_plain fails 10 of 24 seeds on main (issues/order-plain-fails-on-main.md, now critical; rotate-first-order-seeds has a traced wake bug).
+- `davit-land-friction`: stale fuzz lock and other recurring land/gate blockers made to fail fast or fix themselves (workflow).
 - Snapshot piece 3: indexes on imbl, flattened maps, reviewed and landed (7d3b117572). Left for piece 3: growing map values, persistent `osis_perm::Timeline`, then delete remote `davit-snapshot-reads`.
 - Convergence piece 2 engine half, part 1: reviewed and landed (891ee1c897). Left: one want per commit, take_redeliver, take_wakes, let-go forget, Removed spec clauses; issues/stale-role-entries-while-wants-unanswered.md.
 
