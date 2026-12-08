@@ -385,7 +385,8 @@ fn r2_world() -> (LocalPeer, Vec<Tid>) {
 // nested values of any shape at any position (map keys, enum payloads, sets in lists), a large
 // value (paged, or a chunked set element), expiring writes and fires, removed aspects, replaced fires, purges of any held body,
 // compactions, history bounds passing, the setting's flag turned on and off, and the writers
-// removed and granted again; every commit reaches each other node in a random order, so writes
+// removed and granted again; every commit reaches each other node whose units carry it (the
+// second thing's never reach the writers, who have no role there), in a random order, so writes
 // arrive before or after the grants and removals judging them (valid, then invalid, or back).
 #[test]
 #[ignore = "property"]
