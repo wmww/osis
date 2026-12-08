@@ -52,8 +52,8 @@ pub const WIDE_CAP: u64 = 10_000;
 /// at infinity a livelock runs until the seed timeout (600 CPU-s) instead of failing in seconds.
 pub const STORM_CAP: u64 = 15_000;
 
-/// Own commits the nodes of a world may write with its clock standing (no wake or held-back
-/// input between them) before it panics as a storm: duties undoing each other, writing without
+/// Own commits the nodes of a world may write in one `run` with its clock standing (no wake
+/// fired between them) before it panics as a storm: duties undoing each other, writing without
 /// end. Such a loop grows what every later delivery reads, so it passed the seed timeout (600
 /// CPU-s) long before `STORM_CAP` (a rotation and a re-seal, 2 commits a turn); this fails it in
 /// about a minute. Over 3x the most any default test, differential seed or simulation writes
@@ -556,8 +556,8 @@ pub struct World {
     pub pass_waits: u32,
     /// Deliveries by node since the last `run` began (the storm panic names the busiest).
     delivered: BTreeMap<usize, u64>,
-    /// The world time of the last delivery and the own commits nodes wrote at it; past
-    /// `write_cap` the world panics as a storm (`WRITE_CAP`, the default).
+    /// The world time of the last delivery and the own commits nodes wrote at it since the last
+    /// `run` began; past `write_cap` the world panics as a storm (`WRITE_CAP`, the default).
     instant: (Time, u64),
     pub write_cap: u64,
     pub cap: u64,
@@ -1322,6 +1322,7 @@ impl World {
         self.run_from = self.deliveries;
         self.pass_waits = 0;
         self.delivered.clear();
+        self.instant = (self.now(), 0);
         let mut horizon = Time(self.now().0.saturating_add(self.horizon_ms));
         let mut waited = None;
         loop {
