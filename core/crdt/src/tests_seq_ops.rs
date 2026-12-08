@@ -419,7 +419,7 @@ fn text_op_over_register() {
     assert_eq!(read_str(&a.state), "axb");
 }
 
-/// §3.3 rule 7, §5.7 (a delete one per element, a move one per written position): the
+/// §3.3 rule 7, §5.7 (a delete counts one per element, a move one per written position): the
 /// writer refuses a delete one element past the bound and writes one at it. A move is bounded by
 /// the content-less elements its delta holds: moving a run written whole places only its first
 /// element, so a move of more elements than the bound is written.

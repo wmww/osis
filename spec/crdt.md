@@ -407,93 +407,191 @@ Retention dates a replaced body by the deaths of its writes (spec/history.md §1
   - It dies when a reset prunes it or a delete beats a text undelete, a compacting writer's sweep included (spec/sync-compaction.md §1).
 
 ## 5. Encodings
-Each encoding: state, join beyond §4.1, read, ops, tombstones. In op deltas `D` is the delta stamp (bare `0` on the wire) and `k, k+1, …` fresh counters (§2.3).
+Each encoding gives its state, its join beyond §4.1, its read, its ops and its tombstones.
+- In op deltas, `D` is the delta stamp, bare `0` on the wire.
+- `k, k+1, …` are fresh counters (§2.3).
 
 ### 5.1 Register (0)
-- State: `R` and an optional write `(stamp, value)`. Only an aspect root and the register slot of a `Slots` (§7) carry an `R`; nested registers (struct fields, payload leaves, set element values) have `[]`. A write implies a reset at its own stamp (§7), so an `R` below the write is dropped.
-- Join: the greater stamp wins. Read: the value. No tombstones: the reset is the whole removed state.
-- Ops: `set v` → `[0, [], 0, v]`; `remove_aspect` (root) → `[0, [D]]`, whatever the state holds; `replace v` (root) → `[0, [D], D, v]`.
+- State: `R` and an optional write `(stamp, value)`.
+- Only an aspect root and the register slot of a `Slots` (§7) carry an `R`. Nested registers, such as struct fields, payload leaves and set element values, have `[]`.
+- A write implies a reset at its own stamp (§7), so an `R` below the write is dropped.
+- Join: the greater stamp wins.
+- Read: the value.
+- No tombstones: the reset is the whole removed state.
+- Ops:
+  - `set v` → `[0, [], 0, v]`;
+  - `remove_aspect` at the root → `[0, [D]]`, whatever the state holds;
+  - `replace v` at the root → `[0, [D], D, v]`.
 
 ### 5.2 Bags: counter (1), max (2), min (3)
-- State and join as a set (§5.5); each element's register holds a contribution.
+- State and join as a set (§5.5). Each element's register holds a contribution.
 - Read, bit-identical on every node:
-  - counter: the sum of live contributions. Ints sum exactly, clamped to i64, never a panic; floats sum as f64 in dot order from +0.0; a bag holding both (only via §7) reads as the float sum plus the int sum converted to f64.
-  - max, min: the extreme, int against int by value, anything with a float by IEEE 754 totalOrder on f64 (-0.0 < 0.0, the canonical NaN greatest), folded in dot order and replaced only when strictly greater (less), so the lowest dot wins among equals.
-  - A contribution that is not an int or float (only via §7) reads as nothing. With no live contribution: absent if the presence stamp does not survive, else counter 0 and max/min absent.
-- Ops: `inc(a)` (for max/min, "observe a") → one element `[k, [], [[0, [], D, a]]]`; `set v` → reset `D` and one element.
-- Tombstones as a set's. Non-extreme max/min elements are never dropped, contributions never folded.
+  - counter: the sum of live contributions.
+    - Ints sum exactly, clamped to i64, never a panic.
+    - Floats sum as f64 in dot order from +0.0.
+    - A bag holding both, which only §7 makes, reads as the float sum plus the int sum converted to f64.
+  - max, min: the extreme.
+    - An int compares against an int by value. Anything with a float compares by IEEE 754 totalOrder on f64: -0.0 < 0.0, the canonical NaN greatest.
+    - The fold runs in dot order and replaces only when strictly greater (less), so the lowest dot wins among equals.
+  - A contribution that is not an int or float, which only §7 makes, reads as nothing.
+  - With no live contribution, a bag reads absent if the presence stamp does not survive. Else counter reads 0, and max and min read absent.
+- Ops:
+  - `inc(a)`, for max and min "observe a" → one element `[k, [], [[0, [], D, a]]]`;
+  - `set v` → reset `D` and one element.
+- Tombstones as a set's.
+- Non-extreme max and min elements are never dropped, and contributions never folded.
 
 ### 5.3 Struct (4)
-- State: `R`, `W`, `{field_id: fragment}` by the schema's field IDs; unknown IDs are kept and joined like any other. Join: per field.
-- Read: a struct of every present field; missing fields follow spec/versioning.md §5. An unknown field reads as data (`Value`) and is ignored by typed reads.
-- Ops: `set_field(id, v)` → `[4, [], [], {id: diff of v against the field (§9)}]`; `replace` → `[4, [D], [], {each field's fragment}]`, with no fields `[4, [D], [D], {}]`. No tombstones beyond `R`.
+- State: `R`, `W`, `{field_id: fragment}` by the schema's field IDs.
+- Unknown field IDs are kept and joined like any other.
+- Join: per field.
+- Read: a struct of every present field. Missing fields follow spec/versioning.md §5.
+- An unknown field reads as data (`Value`), and typed reads ignore it.
+- Ops:
+  - `set_field(id, v)` → `[4, [], [], {id: diff of v against the field (§9)}]`;
+  - `replace` → `[4, [D], [], {each field's fragment}]`, or with no fields `[4, [D], [D], {}]`.
+- No tombstones beyond `R`.
 
 ### 5.4 Enum (5)
-- State: `R`, `W`, the case register `(stamp, case_id)`, payloads `{case_id: fragment}`. A payload write is filed under the case it was made for and shows only while that case is current; a case write stamped between the enum's reset and a payload write shows that write.
-- Join: the case register by stamp, payloads per case. A case change is a reset, so it prunes every older payload write of every case.
-- Read: `[case_id]` or `[case_id, read(payload)]`; absent if the case register is, whatever payloads exist. A case with a payload type and no payload present is a typed-read error (missing payload), never a panic.
-- Ops: `set_case(id, payload)` to another case → `[5, [D], [], [[D, id]], {id: payload}]`; the same case with a changed payload → `[5, [], [], [], {id: diff}]`; `none` of `option<T>` → `[5, [D], [], [[D, 0]], {}]`. A path op into the payload of a case that is not current is refused.
+- State: `R`, `W`, the case register `(stamp, case_id)` and payloads `{case_id: fragment}`.
+- A payload write is filed under the case it was made for, and shows only while that case is current.
+- A case write stamped between the enum's reset and a payload write shows that write.
+- Join: the case register by stamp, payloads per case.
+- A case change is a reset, so it prunes every older payload write of every case.
+- Read: `[case_id]` or `[case_id, read(payload)]`. It is absent if the case register is, whatever payloads exist.
+- A case with a payload type and no payload present is a missing-payload typed-read error, never a panic.
+- Ops:
+  - `set_case(id, payload)` to another case → `[5, [D], [], [[D, id]], {id: payload}]`;
+  - the same case with a changed payload → `[5, [], [], [], {id: diff}]`;
+  - `none` of `option<T>` → `[5, [D], [], [[D, 0]], {}]`.
+- A path op into the payload of a case that is not current is refused.
 
 ### 5.5 Set (6)
-- State: `R`, `W`, elements `{dot: (R_elem, value register, removal)}`; the value register is written only by the element's creation (§3.2 Creation stamps). A **value removal** `(stamp, v, parts)` is a write of its own naming a reference `v` (spec/data-model.md §8) and counter ranges of sources (`Seen`); a writer puts it on a fresh dot holding nothing else, at `D`.
-- Join: union by dot; per element `R` max, register by stamp, removal max by `(stamp, v, parts)` (`v` by bytes, parts as the sequence of their `(first dot, end)`). A removal below `E_parent` is pruned.
-- **Live**: an element whose register is present under `E_elem` and that no value removal hides. A removal hides an element whose value is its `v`, whose dot lies in one of its parts and whose register write is stamped below it. A hidden element stays in the state; its write is dead (§4.8).
-- Read: the distinct values of live elements; a large value compares by keyed content hash (spec/data-model.md §6), and of equal links the read shows the lowest live element's.
-- Ops: `add v` → nothing if an element of value `v` is live, else `[6, [], [], [[k, [], [[0, [], D, v]]]]]`. `remove v` → a record `[dot, [D], []]` for every live element of value `v`; for a reference `v`, also a value removal `[k, [], [], 0, v, [Seen+]]` naming the counter range of each part of the aspect the writer holds as a header only (valid at the writer, body not received, not stamped below a held reset of the aspect root). A removal of any other value covers only elements held. `replace {v…}` → reset `D`, then adds.
-- **Tombstone lifetime**: until the set is reset: until then a tombstone drops a late older add and a removal hides one in its parts. Nothing else drops a tombstone.
+- State: `R`, `W`, elements `{dot: (R_elem, value register, removal)}`.
+- The value register is written only by the element's creation (§3.2 Creation stamps).
+- A **value removal** `(stamp, v, parts)` is a write of its own naming a reference `v` (spec/data-model.md §8) and counter ranges of sources (`Seen`).
+- A writer puts a value removal on a fresh dot holding nothing else, at `D`.
+- Join: union by dot. Per element, `R` max, register by stamp, and removal max by `(stamp, v, parts)`: `v` by bytes, parts as the sequence of their `(first dot, end)`.
+- A removal below `E_parent` is pruned.
+- **Live**: an element whose register is present under `E_elem` and that no value removal hides.
+- A removal hides an element whose value is its `v`, whose dot lies in one of its parts and whose register write is stamped below it.
+- A hidden element stays in the state. Its write is dead (§4.8).
+- Read: the distinct values of live elements.
+  - A large value compares by keyed content hash (spec/data-model.md §6).
+  - Of equal links, the read shows the lowest live element's.
+- Ops:
+  - `add v` → nothing if an element of value `v` is live, else `[6, [], [], [[k, [], [[0, [], D, v]]]]]`.
+  - `remove v` → a record `[dot, [D], []]` for every live element of value `v`.
+  - For a reference `v`, `remove v` also writes a value removal `[k, [], [], 0, v, [Seen+]]` naming the counter range of each part of the aspect the writer holds as a header only. Such a part is valid at the writer, its body not received, and not stamped below a held reset of the aspect root.
+  - A removal of any other value covers only elements held.
+  - `replace {v…}` → reset `D`, then adds.
+- **Tombstone lifetime**: until the set is reset. Until then a tombstone drops a late older add, and a removal hides one in its parts.
+- Nothing else drops a tombstone.
 
 ### 5.6 Map (7)
-- State: `R`, `W`, entry records `{(dot, key): (R_rec, creation, fragment)}`, and locally an index from key to live records (not in the lattice).
-  - A record's key is part of its identity; each write in it carries the key as its own value (§4.7).
+- State: `R`, `W`, entry records `{(dot, key): (R_rec, creation, fragment)}`, and locally an index from key to live records, which is not in the lattice.
+  - A record's key is part of its identity. Each write in it carries the key as its own value (§4.7).
   - A dot's **keyless** record `(dot, -)` holds its removals outside role-class aspects, and nothing else.
   - The records of a dot are one entry (§4.8).
-- **Removal** of a record resets every record of its dot. In a role-class aspect (spec/data-model.md §9: keys are public ids) it is the keyed `(dot, k, R)`; elsewhere `(dot, -, R)`, so a key never outlives its entry's content.
-- Join: union by `(dot, key)`; per record `R` max, creation by stamp, fragments joined; then prune:
+- **Removal** of a record resets every record of its dot.
+  - In a role-class aspect, where keys are public ids (spec/data-model.md §9), it is the keyed `(dot, k, R)`.
+  - Elsewhere it is `(dot, -, R)`, so a key never outlives its entry's content.
+- Join: union by `(dot, key)`. Per record, `R` max, creation by stamp and fragments joined. Then prune:
   - every record of a dot prunes under `E_rec = max(E_parent, every R_rec of the dot)`;
-  - each write of the join of the dot's records (a nested entry is its dot whatever its records' keys; a slot's embedding is its register's write, §7) sits in exactly one record, the one carrying the greatest key among its copies (keyless lowest), as the join of its copies by copy order (§4.1): the dot's greatest `R_rec` and creation, and what the join of the records' pruned fragments holds;
-  - the creation `(ts, dot)` is a write of its own, pruned under `E_rec`; a record holding only it (its content un-merged, §4.6) stays, as `[Dot, Ci, R, key, []]`;
-  - a record left with only its `R_rec` is a tombstone; one with no write goes.
-- **Live**: a keyed record whose dot's creation is held in it, unpruned, and whose content is present (§4.3). A removal prunes the creation, so a nested write newer than the removal stays hidden until a reset prunes it; only a new entry shows the key again.
-- Read: per key with a live record, the read of the join of its live records (concurrent puts read as one merged value). Of equal links as keys (spec/data-model.md §6) the read shows the lowest live record's, by dot, then key.
+  - each write of the join of the dot's records sits in exactly one record: the one carrying the greatest key among its copies, keyless lowest, as the join of its copies by copy order (§4.1). These writes are the dot's greatest `R_rec` and creation, and what the join of the records' pruned fragments holds;
+  - here a nested entry is its dot whatever its records' keys, and a slot's embedding is its register's write (§7);
+  - the creation `(ts, dot)` is a write of its own, pruned under `E_rec`;
+  - a record holding only the creation, its content un-merged (§4.6), stays, as `[Dot, Ci, R, key, []]`;
+  - a record left with only its `R_rec` is a tombstone, and one with no write goes.
+- **Live**: a keyed record whose dot's creation is held in it, unpruned, and whose content is present (§4.3).
+  - A removal prunes the creation, so a nested write newer than the removal stays hidden until a reset prunes it.
+  - Only a new entry shows the key again.
+- Read: per key with a live record, the read of the join of its live records. Concurrent puts read as one merged value.
+- Of equal links as keys (spec/data-model.md §6), the read shows the lowest live record's, by dot, then key.
 - Ops:
-  - **Writes into a key** with live records go against the key's read, each into the records it touches: a write into or onto an element of a collection (a list or text element, a set or bag element, a map entry by its dot), the outermost such below the key, into every live record of the key holding a write of that element, or every live record if none does (a creation); any other write (a register value, a case write, a reset or `W`) into every live record. So a removal of one record takes no other write.
+  - **Writes into a key** with live records go against the key's read, each into the records it touches:
+    - a write into or onto an element of a collection, the outermost such below the key, goes into every live record of the key holding a write of that element, or into every live record if none does, as a creation;
+    - such elements are a list or text element, a set or bag element, and a map entry by its dot;
+    - any other write, such as a register value, a case write, a reset or `W`, goes into every live record;
+    - so a removal of one record takes no other write.
   - `put(key, v)`: with a live entry, `v` by diff (§9) into the key; else a creation `[k, [], key, [fragment of v]]`.
-  - `remove(key)`: `D` on every live record of the key (`[dot, [D], key, []]` in a role-class aspect, else `[dot, [D], []]`).
-  - Path ops into an entry write into the key. With no live entry, one whose remaining path is empty or starts with a key creates one, `[k, [], key, [its writes against absent]]` (an op writing nothing creates nothing), and one starting with a field or case is refused.
+  - `remove(key)`: `D` on every live record of the key, `[dot, [D], key, []]` in a role-class aspect, else `[dot, [D], []]`.
+  - Path ops into an entry write into the key.
+  - With no live entry, a path op whose remaining path is empty or starts with a key creates one, `[k, [], key, [its writes against absent]]`. An op writing nothing creates nothing.
+  - With no live entry, a path op starting with a field or case is refused.
   - `replace`: reset `D`, then puts.
-  - `put_new(key, v)`: a creation `[k, [], key, [fragment of v]]` whatever is live, carrying `v` whole and resetting nothing. At a register position other than a map key it writes the register with no reset, even when equal; at any other position it is refused.
-- Tombstones: a tombstone drops an older nested write, and lives until the map is reset; nothing else drops it.
+  - `put_new(key, v)`: a creation `[k, [], key, [fragment of v]]` whatever is live, carrying `v` whole and resetting nothing.
+  - At a register position other than a map key, `put_new` writes the register with no reset, even when equal. At any other position it is refused.
+- Tombstones: a tombstone drops an older nested write, and lives until the map is reset. Nothing else drops it.
 
 ### 5.7 Sequences: list (8) and text (9)
-Text is a sequence of immutable chars, run-compressed; a list element holds a fragment. Text removes an element by a **deleted flag**, a list by an **element reset** (a newer nested write then stays hidden, as in a map).
+Text is a sequence of immutable chars, run-compressed; a list element holds a fragment.
+- Text removes an element by a **deleted flag**.
+- A list removes an element by an **element reset**. A newer nested write then stays hidden, as in a map.
 
 **State** per element, identified by its creation dot:
-- `created`: the creation write `(stamp, anchor)`, kept while it survives pruning, even when two later moves have pushed it out of `pos`.
-- Content. Text: the char, held as the creation's value (it goes with `created`) and, when the winning flag write is an undelete carrying one, as that write's own value (it goes with that write, §4.7). A node may drop the creation's char once it holds a winning flag write. List: a fragment, pruned under `max(E_parent, R_elem)`.
-- `pos`: the two greatest position writes `(stamp, anchor, key)`, the creation included: `cur` and `prev`. The **sibling key** orders the element among its anchor's children (§6.1): the write's own stamp unless it carries one (an undo restoring a position carries the restored write's; a creation never does).
-- Text `deleted`: a register of bool, absent meaning false, written over ranges (`FlagW`). With the creation it is one register for the char, by stamp, a flag write winning a tie: the creation's char, an undelete's or none (a delete). The **winning flag write** is one at or above the creation, or any where no creation is held; one below the creation is beaten and held, as `prev` is. A text element is **deleted** iff its winning flag write is a delete.
-- List `R_elem`: the greatest element reset (`FlagW true`). It does not prune `created`, which stays placed.
+- `created`: the creation write `(stamp, anchor)`. It is kept while it survives pruning, even when two later moves have pushed it out of `pos`.
+- Text content: the char.
+  - It is held as the creation's value, and goes with `created`.
+  - When the winning flag write is an undelete carrying a char, it is also held as that write's own value, and goes with that write (§4.7).
+  - A node may drop the creation's char once it holds a winning flag write.
+- List content: a fragment, pruned under `max(E_parent, R_elem)`.
+- `pos`: the two greatest position writes `(stamp, anchor, key)`, the creation included: `cur` and `prev`.
+- The **sibling key** orders the element among its anchor's children (§6.1). It is the write's own stamp, unless the write carries one.
+  - An undo restoring a position carries the restored write's sibling key. A creation never carries one.
+- Text `deleted`: a register of bool, absent meaning false, written over ranges (`FlagW`).
+  - With the creation it is one register for the char, by stamp, a flag write winning a tie. It holds the creation's char, an undelete's, or none for a delete.
+  - The **winning flag write** is one at or above the creation, or any where no creation is held.
+  - A flag write below the creation is beaten and held, as `prev` is.
+  - A text element is **deleted** iff its winning flag write is a delete.
+- List `R_elem`: the greatest element reset, `FlagW true`. It does not prune `created`, which stays placed.
 
-**Live**: a list element iff `created` is held and above `R_elem` and its content is present (§4.3); else it is **deleted**. A text element iff `created` is held and either no flag write wins and the creation's char is held, or the winning flag write is an undelete carrying its char; it shows that char. An undelete without its char hides the element as a delete does; an undelete newer than a reset that pruned the creation revives the flag, not the content.
+**Live**:
+- A list element is live iff `created` is held and above `R_elem` and its content is present (§4.3). Else it is **deleted**.
+- A text element is live iff `created` is held and either no flag write wins and the creation's char is held, or the winning flag write is an undelete carrying its char. It shows that char.
+- An undelete without its char hides the element as a delete does.
+- An undelete newer than a reset that pruned the creation revives the flag, not the content.
 
 **Join**: union by dot, then prune.
-- `created`: one per dot, so copies under different stamps are one write: the greater stamp wins whole (anchor and char), the lesser dropped, also as a position write; between equal stamps copy order (§4.1).
-- `pos`: top-2 by stamp of the position writes and the surviving creation; copies by copy order.
-- `deleted`: max stamp, then `true` over `false`, then a char over none, then the greater char. `R_elem`: max. List fragments: join.
-- An undelete's char is never folded into the creation's, and a char without a creation joins as none.
+- `created`: one per dot, so copies under different stamps are one write. The greater stamp wins whole, anchor and char, and the lesser is dropped, also as a position write. Between equal stamps, copy order decides (§4.1).
+- `pos`: top-2 by stamp of the position writes and the surviving creation. Copies join by copy order.
+- `deleted`: max stamp, then `true` over `false`, then a char over none, then the greater char.
+- `R_elem`: max.
+- List fragments: join.
+- An undelete's char is never folded into the creation's.
+- A char without a creation joins as none.
 
-**Read**: the linearization (§6) of the live elements, as their content (text: one string; list: each fragment's read).
+**Read**: the linearization (§6) of the live elements, as their content: in text one string, in a list each fragment's read.
 
-**Ops** (resolved against local state; index paths never go on the wire):
-- `insert(after: index|HEAD, items)`: one creation run (or several, rule 3) `[k, n, [anchor, [[0, n]]], content, [], []]`, the anchor being the element visually at `index` (HEAD for 0); the elements take dots `k…k+n-1`.
-- `delete(range)`: a record `[first, m, [], [], [], [[0, m-1, D, true]]]` per maximal run of consecutive dots, all at the one delta stamp. In a list, the element reset prunes their content below `D`.
-- `undelete(dots)` (text): the same with `false`, each element's char in the `FlagW` string (from the state before the undone delete, or a clipboard). An element whose char the writer lacks cannot be shown again. A list element is restored by inserting its value again.
-- The **range** of a delete or move is the slice of the placement order (deleted elements included, §6.1) from the first to the last visible element selected, so deleted and content-less elements inside travel with it and trailing deleted ones stay behind. A move's range leaves out each element holding no position write (it stays on `END`, §6.2).
-- `move(range, after: index|HEAD)`: `roots` are the range's elements whose chosen parent (§6.2) is outside it, `pred` the visible element before the range (or HEAD), `outside` the elements outside the range whose chosen parent is inside it, each in visual order. Writes, each taking a counter: each `outside` element in reverse visual order to `pred`; root 1 to the destination; root j > 1 to the last element, in placement order, of root j-1's moved subtree (its subtree less the `outside` subtrees). Interior elements are not written.
-- `paste(dots, after: index|HEAD)` (text): restores the elements a cut deleted, `dots` in read order. It fails (the clipboard no longer matches; the writer inserts the text instead) unless each dot is an element holding its creation and char, they lie in placement order in that order, and no visible element but them lies between the first and the last; else it is a `move` of that slice (`pred` the visible element before it), then `undelete(dots)`.
+**Ops** are resolved against local state; index paths never go on the wire.
+- `insert(after: index|HEAD, items)`: one creation run `[k, n, [anchor, [[0, n]]], content, [], []]`, or several by rule 3.
+  - The anchor is the element visually at `index`, `HEAD` for 0.
+  - The elements take dots `k…k+n-1`.
+- `delete(range)`: a record `[first, m, [], [], [], [[0, m-1, D, true]]]` per maximal run of consecutive dots, all at the one delta stamp.
+  - In a list, the element reset prunes their content below `D`.
+- `undelete(dots)`, text only: the same with `false`, each element's char in the `FlagW` string.
+  - The chars come from the state before the undone delete, or from a clipboard.
+  - An element whose char the writer lacks cannot be shown again.
+  - A list element is restored by inserting its value again.
+- The **range** of a delete or move is the slice of the placement order (§6.1), deleted elements included, from the first to the last visible element selected.
+  - So deleted and content-less elements inside it travel with it, and trailing deleted ones stay behind.
+  - A move's range leaves out each element holding no position write. Such an element stays on `END` (§6.2).
+- `move(range, after: index|HEAD)`:
+  - `roots` are the range's elements whose chosen parent (§6.2) is outside it, in visual order;
+  - `pred` is the visible element before the range, or `HEAD`;
+  - `outside` are the elements outside the range whose chosen parent is inside it, in visual order.
+  - It writes, each write taking a counter: each `outside` element, in reverse visual order, to `pred`; root 1 to the destination; root j > 1 to the last element, in placement order, of root j-1's moved subtree.
+  - A root's moved subtree is its subtree less the `outside` subtrees.
+  - Interior elements are not written.
+- `paste(dots, after: index|HEAD)`, text only, restores the elements a cut deleted, `dots` in read order.
+  - It applies only where each dot is an element holding its creation and char, they lie in placement order in that order, and no visible element but them lies between the first and the last.
+  - It is then a `move` of that slice, `pred` being the visible element before it, followed by `undelete(dots)`.
+  - Otherwise it fails: the clipboard no longer matches, and the writer inserts the text instead.
 - A path op into element i → `[dot, 1, [], [nested fragment], [], []]`.
-- `replace(items)`: reset `D`, then a creation run; `remove_aspect` the same without the run (the aspect reads absent).
-- A delete or move whose delta would hold more than `MAX_DELTA_BARE` content-less elements (§3.3 rule 7: a delete one per element, a move one per written position) is refused whole; `replace` and `remove_aspect` clear any length with one reset.
+- `replace(items)`: reset `D`, then a creation run.
+- `remove_aspect`: reset `D` alone. The aspect reads absent.
+- A delete or move whose delta would hold more than `MAX_DELTA_BARE` content-less elements (§3.3 rule 7) is refused whole. A delete counts one per element, a move one per written position.
+- `replace` and `remove_aspect` clear any length with one reset.
 
 **Tombstones**: a deleted element keeps its record (dot, `pos`, flag or element reset) until a reset prunes its writes.
 
