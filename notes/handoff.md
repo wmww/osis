@@ -5,7 +5,7 @@
 Running again since Tess's return.
 
 ## In flight
-- `davit-harness2-review`: review of harness part 2 (4336cb4fe7; stub content no longer sent by the harness; certificates item left; workflow).
+- `davit-harness3`: the 35 remaining hand-delivery tests migrated or marked deliberate; a permanent debug check in LocalPeer::deliver (workflow).
 - `davit-forks-latebox`: build the late-box stale rule (7f2aef8739; replaces "box at a waiting keyset is stale"); Fable design done. Limits accepted by Davit: unaware writer race; shared-epoch writes count on both sides.
 - `davit-admission-review`: review of c0d78f2ad4 (creation parts wait for no epoch; standing judgements stated; audit in notes/engine-apply.md).
 - `davit-hang`: a hung differential seed (426304194871) — a step budget turns hangs into reported failures; then the hang itself.
