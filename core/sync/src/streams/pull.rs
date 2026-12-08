@@ -239,8 +239,10 @@ pub(super) struct Pulling {
     /// unit is taken with them at its turn, not fetched again.
     queue: BTreeMap<(u8, u64, u64), Queued>,
     arrivals: u64,
-    /// Entries this source answered without (or gave wrong bytes of), until it announces the
-    /// entry again: per unit (the same blob announced under another unit is another entry).
+    /// Entries this source answered without (or gave wrong bytes of), until what it serves of
+    /// them may have changed (spec/sync-streams.md §4 Bodies: announced again, an event 5 of
+    /// their member, the member's rejoin): per unit (the same blob announced under another unit
+    /// is another entry).
     /// Bound: the rows the source shows.
     failed: BTreeSet<(Unit, BlobId)>,
     /// Members whose listing from the start ended here while bodies of them were still to fetch
@@ -407,6 +409,16 @@ impl Pulling {
     /// Whether this source answered entry `b` of S none since it last showed it.
     pub(super) fn failed(&self, s: &Unit, b: &BlobId) -> bool {
         self.failed.contains(&(*s, *b))
+    }
+
+    /// Lifts S's marks of what this source answered with nothing (what it serves S changed):
+    /// O(log + the marks lifted). Returns them, to be placed again.
+    fn unfail(&mut self, s: Unit) -> Vec<(Unit, BlobId)> {
+        let of: Vec<(Unit, BlobId)> = self.failed.range((s, BlobId([0; 32]))..=(s, BlobId([0xff; 32]))).copied().collect();
+        for x in &of {
+            self.failed.remove(x);
+        }
+        of
     }
 
     /// The entries queued or asked on this connection.
@@ -691,6 +703,12 @@ impl Streams {
         let Some(p) = self.pull.get_mut(&conn) else { return };
         p.joins.remove(&s);
         p.stood.remove(&s);
+        // what the source serves S is judged again at its rejoin: what it answered with nothing
+        // is asked again then (spec/sync-streams.md §4 Bodies)
+        for (s, b) in p.unfail(s) {
+            self.wants.again(s, b);
+        }
+        let Some(p) = self.pull.get_mut(&conn) else { return };
         // its listing from the start ends with it: an Applied waits on no member gone
         p.join_listing.remove(&s);
         // `full` both ways is a fact of S on this connection: told again at a rejoin
@@ -1924,10 +1942,7 @@ impl Streams {
         // Invariant: an entry announced to this side is fetched from the source until it comes or
         // the source stops showing it; a Fetch answered with nothing while the member was ended
         // (served only its ending entries) is asked again once the source says it serves more
-        let again: Vec<(Unit, BlobId)> = p.failed.iter().filter(|(s, _)| retold.contains(s)).copied().collect();
-        for x in &again {
-            p.failed.remove(x);
-        }
+        let again: Vec<(Unit, BlobId)> = retold.into_iter().flat_map(|s| p.unfail(s)).collect();
         // an Applied after each message asking one, `stored` where its cursor and each join's
         // position are: not while a listing from the start is under way
         if batch.report
