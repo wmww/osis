@@ -9,7 +9,7 @@
 
 use super::maps::Indexed;
 use osis_base::memo::Stamps;
-use osis_base::pmap::{PMap, PSet};
+use imbl::{OrdMap, OrdSet};
 use osis_base::{CommitId, CreationRecord, Holder, RecordLink, Role, Tid};
 use osis_perm::{Point, RoleCommit};
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,29 +17,29 @@ use std::sync::Arc;
 
 #[derive(Clone, Default)]
 pub struct Held {
-    commits: PMap<Tid, Arc<Vec<Arc<RoleCommit>>>>,
-    created: PMap<Tid, CreationRecord>,
+    commits: OrdMap<Tid, Arc<Vec<Arc<RoleCommit>>>>,
+    created: OrdMap<Tid, CreationRecord>,
     /// Holder -> things it is named on (grant writes, a creation record naming its mint admin), with counts.
-    holders: PMap<Tid, PMap<Tid, usize>>,
+    holders: OrdMap<Tid, OrdMap<Tid, usize>>,
     /// Holder -> things a grant write names it on, with counts (`holders` less the record
     /// namings): `granted_on`.
-    granted: PMap<Tid, PMap<Tid, usize>>,
+    granted: OrdMap<Tid, OrdMap<Tid, usize>>,
     /// Thing -> holders named on it (the same pairs as `holders`).
-    named: PMap<Tid, PSet<Tid>>,
+    named: OrdMap<Tid, OrdSet<Tid>>,
     /// Thing -> holder (a thing or a key) -> the points of the commits writing that grant (grants and removals), with
     /// counts: what a part's path wait reads (`validity::unreached`).
-    writes: PMap<Tid, PMap<Holder, PMap<Point, usize>>>,
+    writes: OrdMap<Tid, OrdMap<Holder, OrdMap<Point, usize>>>,
     /// Mint admin -> the things whose creation record names it: the record chain's
     /// links down (spec/permissions.md §1.3 Mint admin).
-    mint_admin_of: PMap<Tid, PSet<Tid>>,
+    mint_admin_of: OrdMap<Tid, OrdSet<Tid>>,
     /// Mint admin -> the things whose record names it that are no leaf (`branches_of`).
-    branching: PMap<Tid, PSet<Tid>>,
+    branching: OrdMap<Tid, OrdSet<Tid>>,
     /// Commit -> its grant commit held here.
-    ids: PMap<CommitId, Arc<RoleCommit>>,
+    ids: OrdMap<CommitId, Arc<RoleCommit>>,
     /// The things and commits the running transaction touched (`touched`, `touched_commits`):
     /// what a rollback hands the walk again (`restore`).
-    tx_things: PSet<Tid>,
-    tx_commits: PSet<CommitId>,
+    tx_things: OrdSet<Tid>,
+    tx_commits: OrdSet<CommitId>,
     /// Its count of changes (`Indexed::writes`).
     changes: u64,
     /// What the walk has to take up since it last did (`take_touched`).
@@ -182,7 +182,7 @@ impl Held {
         use std::ops::Bound::{Excluded, Unbounded};
         self.rest.read(&Row::Writes(thing));
         let from = after.map_or(Unbounded, Excluded);
-        self.writes.get(thing).and_then(|m| m.get(&holder)).into_iter().flat_map(move |m| m.range((from, Unbounded)).map(|(p, _)| p))
+        self.writes.get(thing).and_then(|m| m.get(&holder)).into_iter().flat_map(move |m| m.range::<_, Point>((from, Unbounded)).map(|(p, _)| p))
     }
 
     /// `from` and everything authority flows to from them: what they own, the things they are
@@ -271,7 +271,7 @@ impl Held {
         let old = match r {
             Some(r) => {
                 if let Some(up) = r.mint_admin() {
-                    self.mint_admin_of.get_or_insert_with(up, PSet::new).insert(t);
+                    self.mint_admin_of.entry(up).or_default().insert(t);
                     self.rest.wrote(&Row::MintAdminOf(&up), true);
                 }
                 self.created.insert(t, r)
@@ -289,7 +289,7 @@ impl Held {
             }
             self.rest.wrote(&Row::MintAdminOf(&up), self.mint_admin_of.contains_key(&up));
             if let Some(b) = self.branching.get_mut(&up)
-                && b.remove(&t)
+                && b.remove(&t).is_some()
             {
                 if b.is_empty() {
                     self.branching.remove(&up);
@@ -322,8 +322,8 @@ impl Held {
     fn count(&mut self, pairs: Vec<(Tid, Tid)>, add: bool, grant: bool) {
         for (m, t) in pairs {
             if grant {
-                let g = self.granted.get_or_insert_with(m, PMap::new);
-                let n = g.get_or_insert_with(t, || 0);
+                let g = self.granted.entry(m).or_default();
+                let n = g.entry(t).or_default();
                 if add {
                     *n += 1;
                 } else {
@@ -341,13 +341,13 @@ impl Held {
             if !self.holders.contains_key(&m) {
                 self.rest.wrote(&Row::Holders, true);
             }
-            let e = self.holders.get_or_insert_with(m, PMap::new);
-            let n = e.get_or_insert_with(t, || 0);
+            let e = self.holders.entry(m).or_default();
+            let n = e.entry(t).or_default();
             if add {
                 *n += 1;
                 // every naming added feeds the pair, not only its first
                 self.pairs.wrote_added(&(m, t), true, true);
-                self.named.get_or_insert_with(t, PSet::new).insert(m);
+                self.named.entry(t).or_default().insert(m);
             } else {
                 *n = n.saturating_sub(1);
                 // stamped at every naming taken, as at every one added; a pair's last naming
@@ -380,9 +380,9 @@ impl Held {
     fn count_writes(&mut self, c: &RoleCommit, add: bool) {
         for o in &c.ops {
             let holder = o.holder;
-            let on = self.writes.get_or_insert_with(o.target, PMap::new);
-            let by = on.get_or_insert_with(holder, PMap::new);
-            let n = by.get_or_insert_with(c.point(), || 0);
+            let on = self.writes.entry(o.target).or_default();
+            let by = on.entry(holder).or_default();
+            let n = by.entry(c.point()).or_default();
             if add {
                 *n += 1;
             } else {
@@ -409,8 +409,8 @@ impl Held {
         let keyed = self.created.get(&t).is_some_and(|r| r.key().is_some());
         let shares = self.writes.get(&t).is_some_and(|w| w.keys().any(|h| h.thing().is_some_and(|h| h != up)));
         let branch = keyed || shares || self.granted.contains_key(&t) || self.mint_admin_of.contains_key(&t);
-        let s = self.branching.get_or_insert_with(up, PSet::new);
-        let moved = if branch { s.insert(t) } else { s.remove(&t) };
+        let s = self.branching.entry(up).or_default();
+        let moved = if branch { s.insert(t).is_none() } else { s.remove(&t).is_some() };
         if s.is_empty() {
             self.branching.remove(&up);
         }
@@ -423,7 +423,7 @@ impl Held {
         self.changes += 1;
         let targets: BTreeSet<Tid> = c.ops.iter().map(|o| o.target).collect();
         for t in &targets {
-            Arc::make_mut(self.commits.get_or_insert_with(*t, Default::default)).push(c.clone());
+            Arc::make_mut(self.commits.entry(*t).or_default()).push(c.clone());
             self.rest.wrote(&Row::Commits(t), true);
         }
         self.moved.extend(targets.iter().copied());
@@ -567,8 +567,8 @@ impl Held {
 
 impl Indexed for Held {
     fn commit(&mut self) {
-        self.tx_things = PSet::new();
-        self.tx_commits = PSet::new();
+        self.tx_things = OrdSet::new();
+        self.tx_commits = OrdSet::new();
     }
     fn writes(&self) -> u64 {
         self.changes

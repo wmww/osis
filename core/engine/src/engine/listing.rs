@@ -48,7 +48,7 @@ impl CommitFrom {
 }
 
 /// The places held on an aspect a walk reads (`Engine::places_in`).
-type PlacesOf<'a> = dyn Fn(&(Tid, Ak)) -> Option<&'a osis_base::pmap::PSet<(Ts, CommitId)>> + 'a;
+type PlacesOf<'a> = dyn Fn(&(Tid, Ak)) -> Option<&'a imbl::OrdSet<(Ts, CommitId)>> + 'a;
 
 /// What is here of a part's body.
 #[derive(Clone, Debug, PartialEq, Eq)]

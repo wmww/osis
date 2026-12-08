@@ -1,4 +1,4 @@
-//! The engine's in-memory indexes as persistent collections (`osis_base::pmap`): a clone costs a
+//! The engine's in-memory indexes as persistent collections (`imbl`): a clone costs a
 //! pointer copy per collection, so a mark is a clone and a rollback puts the clone back
 //! (`Core::rollback_to`), inside an `Undoable` stretch ended undone, which restores the stamps the
 //! undone writes moved (`Stamps::restored`). Each change stamps what it moved (`memo::Stamps`); a
@@ -7,7 +7,7 @@
 //! transaction changed (since the last `commit`), which the persisted index is written from.
 
 use osis_base::memo::Stamps;
-use osis_base::pmap::{PMap, PSet};
+use imbl::{OrdMap, OrdSet};
 use std::borrow::Borrow;
 use std::collections::BTreeMap;
 use std::hash::Hash;
@@ -31,16 +31,16 @@ fn stamps<C>() -> Stamps {
 /// A map, with each key the running transaction changed and its value before.
 #[derive(Clone)]
 pub struct JMap<K: Ord + Clone, V: Clone> {
-    map: PMap<K, V>,
+    map: OrdMap<K, V>,
     /// The map as the last committed transaction left it.
-    base: PMap<K, V>,
+    base: OrdMap<K, V>,
     /// The keys changed since.
-    touched: PSet<K>,
+    touched: OrdSet<K>,
     stamps: Stamps,
     /// Each key's run (`by_run`): a write stamps its run too, read by `run`.
     run: Option<fn(&K) -> u64>,
     /// The keys committed transactions changed since `take_written` (`noting_writes`).
-    written: Option<PSet<K>>,
+    written: Option<OrdSet<K>>,
     writes: u64,
 }
 
@@ -54,7 +54,7 @@ struct Run(u64);
 
 impl<K: Ord + Clone + Hash + Send + Sync + 'static, V: Clone> Default for JMap<K, V> {
     fn default() -> Self {
-        JMap { map: PMap::new(), base: PMap::new(), touched: PSet::new(), stamps: stamps::<Self>(), run: None, written: None, writes: 0 }
+        JMap { map: OrdMap::new(), base: OrdMap::new(), touched: OrdSet::new(), stamps: stamps::<Self>(), run: None, written: None, writes: 0 }
     }
 }
 
@@ -65,8 +65,8 @@ impl<K: Ord + Clone + std::fmt::Debug, V: Clone + std::fmt::Debug> std::fmt::Deb
 }
 
 impl<K: Ord + Clone, V: Clone> Deref for JMap<K, V> {
-    type Target = PMap<K, V>;
-    fn deref(&self) -> &PMap<K, V> {
+    type Target = OrdMap<K, V>;
+    fn deref(&self) -> &OrdMap<K, V> {
         self.stamps.read_all();
         &self.map
     }
@@ -80,21 +80,21 @@ impl<K: Ord + Clone + Hash + Send + Sync + 'static, V: Clone> JMap<K, V> {
     }
     /// A map noting the keys each committed transaction changed, for `take_written`.
     pub fn noting_writes() -> Self {
-        JMap { written: Some(PSet::new()), ..JMap::default() }
+        JMap { written: Some(OrdSet::new()), ..JMap::default() }
     }
     /// The keys committed transactions changed since the last call (`noting_writes`).
     pub fn take_written(&mut self) -> Vec<K> {
         self.written.as_mut().map(|w| std::mem::take(w).iter().cloned().collect()).unwrap_or_default()
     }
     /// The entries in `range`, all of run `r` (`by_run`): a read of that run alone.
-    pub fn run<R: std::ops::RangeBounds<K>>(&self, r: u64, range: R) -> osis_base::pmap::Range<'_, K, V> {
+    pub fn run<R: std::ops::RangeBounds<K>>(&self, r: u64, range: R) -> impl DoubleEndedIterator<Item = (&K, &V)> + '_ {
         debug_assert!(self.run.is_some(), "a run read of a map without runs");
         self.stamps.read(&Run(r));
         self.map.range(range)
     }
     /// The keys, read as such (`JSetMap::keys_held`): moved when a key comes or goes, not when
     /// a value changes.
-    pub fn keys_held(&self) -> osis_base::pmap::Keys<'_, K, V> {
+    pub fn keys_held(&self) -> impl DoubleEndedIterator<Item = &K> + '_ {
         self.stamps.read(&Keys);
         self.map.keys()
     }
@@ -167,7 +167,7 @@ impl<K: Ord + Clone + Hash + Send + Sync + 'static, V: Clone> JMap<K, V> {
     /// The value of `k`, inserted from `default` if absent, to change in place.
     pub fn entry_or(&mut self, k: K, default: impl FnOnce() -> V) -> &mut V {
         self.will_set(&k);
-        self.map.get_or_insert_with(k, default)
+        self.map.entry(k).or_insert_with(default)
     }
     /// Changes the value of `k` (from `default` if absent) by `f`, written only if it changed.
     pub fn upsert(&mut self, k: K, default: impl FnOnce() -> V, f: impl FnOnce(&mut V))
@@ -234,15 +234,15 @@ impl<K: Ord + Clone + Hash + Send + Sync + 'static, V: Clone> Indexed for JMap<K
 /// A set, with each item the running transaction changed.
 #[derive(Clone)]
 pub struct JSet<T: Ord + Clone> {
-    set: PSet<T>,
-    touched: PSet<T>,
+    set: OrdSet<T>,
+    touched: OrdSet<T>,
     stamps: Stamps,
     writes: u64,
 }
 
 impl<T: Ord + Clone + Hash + Send + Sync + 'static> Default for JSet<T> {
     fn default() -> Self {
-        JSet { set: PSet::new(), touched: PSet::new(), stamps: stamps::<Self>(), writes: 0 }
+        JSet { set: OrdSet::new(), touched: OrdSet::new(), stamps: stamps::<Self>(), writes: 0 }
     }
 }
 
@@ -253,8 +253,8 @@ impl<T: Ord + Clone + std::fmt::Debug> std::fmt::Debug for JSet<T> {
 }
 
 impl<T: Ord + Clone> Deref for JSet<T> {
-    type Target = PSet<T>;
-    fn deref(&self) -> &PSet<T> {
+    type Target = OrdSet<T>;
+    fn deref(&self) -> &OrdSet<T> {
         self.stamps.read_all();
         &self.set
     }
@@ -274,7 +274,7 @@ impl<T: Ord + Clone + Hash + Send + Sync + 'static> JSet<T> {
         self.set.contains(t)
     }
     pub fn insert(&mut self, t: T) -> bool {
-        let new = self.set.insert(t.clone());
+        let new = self.set.insert(t.clone()).is_none();
         if new {
             self.stamps.wrote_added(&t, true, true);
             self.touched.insert(t);
@@ -283,7 +283,7 @@ impl<T: Ord + Clone + Hash + Send + Sync + 'static> JSet<T> {
         new
     }
     pub fn remove(&mut self, t: &T) -> bool {
-        let was = self.set.remove(t);
+        let was = self.set.remove(t).is_some();
         if was {
             self.stamps.wrote_removed(t);
             self.touched.insert(t.clone());
@@ -307,7 +307,7 @@ impl<T: Ord + Clone + Hash + Send + Sync + 'static> Indexed for JSet<T> {
         self.stamps.rename(name);
     }
     fn commit(&mut self) {
-        self.touched = PSet::new();
+        self.touched = OrdSet::new();
     }
     fn writes(&self) -> u64 {
         self.writes
@@ -317,11 +317,11 @@ impl<T: Ord + Clone + Hash + Send + Sync + 'static> Indexed for JSet<T> {
 /// A map of sets (an emptied set is removed), with each element the running transaction changed.
 #[derive(Clone)]
 pub struct JSetMap<K: Ord + Clone, T: Ord + Clone> {
-    map: PMap<K, PSet<T>>,
+    map: OrdMap<K, OrdSet<T>>,
     /// The map as the last committed transaction left it.
-    base: PMap<K, PSet<T>>,
+    base: OrdMap<K, OrdSet<T>>,
     /// The elements changed since.
-    touched: PSet<(K, T)>,
+    touched: OrdSet<(K, T)>,
     stamps: Stamps,
     /// Each key's run (`by_run`), as `JMap`'s.
     run: Option<fn(&K) -> u64>,
@@ -330,7 +330,7 @@ pub struct JSetMap<K: Ord + Clone, T: Ord + Clone> {
 
 impl<K: Ord + Clone + Hash + Send + Sync + 'static, T: Ord + Clone + Send + Sync + 'static> Default for JSetMap<K, T> {
     fn default() -> Self {
-        JSetMap { map: PMap::new(), base: PMap::new(), touched: PSet::new(), stamps: stamps::<Self>(), run: None, writes: 0 }
+        JSetMap { map: OrdMap::new(), base: OrdMap::new(), touched: OrdSet::new(), stamps: stamps::<Self>(), run: None, writes: 0 }
     }
 }
 
@@ -341,8 +341,8 @@ impl<K: Ord + Clone + std::fmt::Debug, T: Ord + Clone + std::fmt::Debug> std::fm
 }
 
 impl<K: Ord + Clone, T: Ord + Clone> Deref for JSetMap<K, T> {
-    type Target = PMap<K, PSet<T>>;
-    fn deref(&self) -> &PMap<K, PSet<T>> {
+    type Target = OrdMap<K, OrdSet<T>>;
+    fn deref(&self) -> &OrdMap<K, OrdSet<T>> {
         self.stamps.read_all();
         &self.map
     }
@@ -355,7 +355,7 @@ impl<K: Ord + Clone + Hash + Send + Sync + 'static, T: Ord + Clone + Send + Sync
         self.map.get(k).is_some_and(|s| s.contains(t))
     }
     /// The set of `k` (a read of that key: any change of its set moves it).
-    pub fn get<Q: Ord + Hash + ?Sized>(&self, k: &Q) -> Option<&PSet<T>>
+    pub fn get<Q: Ord + Hash + ?Sized>(&self, k: &Q) -> Option<&OrdSet<T>>
     where
         K: Borrow<Q>,
     {
@@ -374,7 +374,7 @@ impl<K: Ord + Clone + Hash + Send + Sync + 'static, T: Ord + Clone + Send + Sync
         JSetMap { run: Some(run), ..JSetMap::default() }
     }
     /// The entries in `range`, all of run `r` (`by_run`): a read of that run alone.
-    pub fn run<R: std::ops::RangeBounds<K>>(&self, r: u64, range: R) -> osis_base::pmap::Range<'_, K, PSet<T>> {
+    pub fn run<R: std::ops::RangeBounds<K>>(&self, r: u64, range: R) -> impl DoubleEndedIterator<Item = (&K, &OrdSet<T>)> + '_ {
         debug_assert!(self.run.is_some(), "a run read of a map without runs");
         self.stamps.read(&Run(r));
         self.map.range(range)
@@ -413,7 +413,7 @@ impl<K: Ord + Clone + Hash + Send + Sync + 'static, T: Ord + Clone + Send + Sync
         if !added && self.map.get(&k).is_some_and(|s| s.contains(&t)) {
             return false;
         }
-        self.map.get_or_insert_with(k.clone(), PSet::new).insert(t.clone());
+        self.map.entry(k.clone()).or_default().insert(t.clone());
         self.stamp(&k, &t, added);
         true
     }
@@ -445,7 +445,7 @@ impl<K: Ord + Clone + Hash + Send + Sync + 'static, T: Ord + Clone + Send + Sync
     }
     fn commit(&mut self) {
         if !self.touched.is_empty() {
-            self.touched = PSet::new();
+            self.touched = OrdSet::new();
             self.base = self.map.clone();
         }
     }
@@ -457,14 +457,14 @@ impl<K: Ord + Clone + Hash + Send + Sync + 'static, T: Ord + Clone + Send + Sync
 /// A map of maps (an emptied inner map is removed).
 #[derive(Clone)]
 pub struct JNested<K: Ord + Clone, K2: Ord + Clone, V: Clone> {
-    map: PMap<K, PMap<K2, V>>,
+    map: OrdMap<K, OrdMap<K2, V>>,
     stamps: Stamps,
     writes: u64,
 }
 
 impl<K: Ord + Clone + Hash, K2: Ord + Clone, V: Clone> Default for JNested<K, K2, V> {
     fn default() -> Self {
-        JNested { map: PMap::new(), stamps: stamps::<Self>(), writes: 0 }
+        JNested { map: OrdMap::new(), stamps: stamps::<Self>(), writes: 0 }
     }
 }
 
@@ -475,8 +475,8 @@ impl<K: Ord + Clone + std::fmt::Debug, K2: Ord + Clone + std::fmt::Debug, V: Clo
 }
 
 impl<K: Ord + Clone, K2: Ord + Clone, V: Clone> Deref for JNested<K, K2, V> {
-    type Target = PMap<K, PMap<K2, V>>;
-    fn deref(&self) -> &PMap<K, PMap<K2, V>> {
+    type Target = OrdMap<K, OrdMap<K2, V>>;
+    fn deref(&self) -> &OrdMap<K, OrdMap<K2, V>> {
         self.stamps.read_all();
         &self.map
     }
@@ -484,7 +484,7 @@ impl<K: Ord + Clone, K2: Ord + Clone, V: Clone> Deref for JNested<K, K2, V> {
 
 impl<K: Ord + Clone + Hash, K2: Ord + Clone, V: Clone> JNested<K, K2, V> {
     /// The inner map of `k` (a read of that key: any change of its entries moves it).
-    pub fn get<Q: Ord + Hash + ?Sized>(&self, k: &Q) -> Option<&PMap<K2, V>>
+    pub fn get<Q: Ord + Hash + ?Sized>(&self, k: &Q) -> Option<&OrdMap<K2, V>>
     where
         K: Borrow<Q>,
     {
@@ -496,7 +496,7 @@ impl<K: Ord + Clone + Hash, K2: Ord + Clone, V: Clone> JNested<K, K2, V> {
         self.writes += 1;
     }
     pub fn insert(&mut self, k: K, k2: K2, v: V) -> Option<V> {
-        let old = self.map.get_or_insert_with(k.clone(), PMap::new).insert(k2, v);
+        let old = self.map.entry(k.clone()).or_default().insert(k2, v);
         self.stamp(&k);
         old
     }

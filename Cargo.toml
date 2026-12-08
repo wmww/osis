@@ -52,6 +52,8 @@ redb = { version = "2.6", default-features = false }
 tokio = { version = "1.53", default-features = false, features = ["rt", "rt-multi-thread", "sync", "time", "macros", "net"] }
 clap = { version = "4.5", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions", "env"] }
 anyhow = "1.0"
+# Persistent ordered maps for the engine's index state (notes/snapshot-reads-design.md).
+imbl = { version = "7", default-features = false }
 # The GUI. One pinned Masonry (notes/app.md Toolkit); re-exported as osis_kit::masonry.
 masonry = "=0.4.0"
 masonry_winit = "=0.4.0"

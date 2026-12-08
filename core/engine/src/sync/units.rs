@@ -576,7 +576,7 @@ impl Closure {
 
     /// The things that left and are not released yet, each with the class it left at (a stamped
     /// read, whole).
-    pub(crate) fn left(&self) -> &osis_base::pmap::PMap<Tid, Class> {
+    pub(crate) fn left(&self) -> &imbl::OrdMap<Tid, Class> {
         &self.left
     }
 

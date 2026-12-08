@@ -10,7 +10,7 @@ use super::maps::Indexed;
 use super::{Dropped, DropFor, Hold, Missing, View, index};
 use crate::events::Origin;
 use osis_base::memo::{Reader, Stamps};
-use osis_base::pmap::{PMap, PSet};
+use imbl::{OrdMap, OrdSet};
 use osis_base::{Ak, BlobId, CommitId, Tid, Time};
 use osis_commit::Header;
 use std::collections::{BTreeMap, BTreeSet};
@@ -271,18 +271,18 @@ impl Meta {
 /// The commits index: a persistent map of `Meta` (`maps`), stamped by facet (the module doc),
 /// with what the running transaction changed.
 pub struct Commits {
-    map: PMap<CommitId, Arc<Meta>>,
+    map: OrdMap<CommitId, Arc<Meta>>,
     /// The map as the last committed transaction left it.
-    base: PMap<CommitId, Arc<Meta>>,
+    base: OrdMap<CommitId, Arc<Meta>>,
     stamps: Stamps,
     /// The commits changed since.
-    touched: PSet<CommitId>,
+    touched: OrdSet<CommitId>,
     /// The aspects the commits of `touched` have parts on, each with its count of commits
     /// (`changed_on`).
-    on: PMap<(Tid, Ak), usize>,
+    on: OrdMap<(Tid, Ak), usize>,
     /// Every change of the running transaction in order (one changed twice twice), by place:
     /// the commit and its view.
-    changes: PMap<usize, (CommitId, Arc<View>)>,
+    changes: OrdMap<usize, (CommitId, Arc<View>)>,
     writes: u64,
 }
 
@@ -294,7 +294,7 @@ impl std::fmt::Debug for Commits {
 
 impl Default for Commits {
     fn default() -> Commits {
-        Commits { map: PMap::new(), base: PMap::new(), stamps: Stamps::of::<Commits>().restored(), touched: PSet::new(), on: PMap::new(), changes: PMap::new(), writes: 0 }
+        Commits { map: OrdMap::new(), base: OrdMap::new(), stamps: Stamps::of::<Commits>().restored(), touched: OrdSet::new(), on: OrdMap::new(), changes: OrdMap::new(), writes: 0 }
     }
 }
 
@@ -302,7 +302,7 @@ impl Default for Commits {
 impl Clone for Commits {
     fn clone(&self) -> Commits {
         let stamps = self.stamps.clone();
-        let reattach = |m: &PMap<CommitId, Arc<Meta>>| -> PMap<CommitId, Arc<Meta>> {
+        let reattach = |m: &OrdMap<CommitId, Arc<Meta>>| -> OrdMap<CommitId, Arc<Meta>> {
             m.iter()
                 .map(|(c, m)| {
                     let mut m = m.clone_raw();
@@ -317,8 +317,8 @@ impl Clone for Commits {
 }
 
 impl Deref for Commits {
-    type Target = PMap<CommitId, Arc<Meta>>;
-    fn deref(&self) -> &PMap<CommitId, Arc<Meta>> {
+    type Target = OrdMap<CommitId, Arc<Meta>>;
+    fn deref(&self) -> &OrdMap<CommitId, Arc<Meta>> {
         self.stamps.read_all();
         &self.map
     }
@@ -381,9 +381,9 @@ impl Commits {
     }
     /// Notes `c` changed (`view`: its view).
     fn note(&mut self, c: &CommitId, view: &Arc<View>) {
-        if self.touched.insert(*c) {
+        if self.touched.insert(*c).is_none() {
             for a in &view.aspects {
-                *self.on.get_or_insert_with((a.tid, a.ak.clone()), || 0) += 1;
+                *self.on.entry((a.tid, a.ak.clone())).or_default() += 1;
             }
         }
         self.changes.insert(self.changes.len(), (*c, view.clone()));
@@ -475,9 +475,9 @@ impl Indexed for Commits {
         if self.touched.is_empty() {
             return;
         }
-        self.touched = PSet::new();
-        self.on = PMap::new();
-        self.changes = PMap::new();
+        self.touched = OrdSet::new();
+        self.on = OrdMap::new();
+        self.changes = OrdMap::new();
         self.base = self.map.clone();
     }
     fn writes(&self) -> u64 {

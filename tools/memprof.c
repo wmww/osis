@@ -1,7 +1,8 @@
 // LD_PRELOAD heap recorder for tools/memprof: every malloc-family allocation's size and call
 // stack while it is live; at exit writes the live ones, one line per distinct stack
-// (`bytes count object:offset...`), to $MEMPROF_OUT.<pid>, with a `# live` total first. Bookkeeping
-// lives in mmap'd tables (never the heap it records), under one lock.
+// (`bytes count object:offset...`), to $MEMPROF_OUT.<pid>, with a `# live` total and the bytes
+// ever allocated first. Bookkeeping lives in mmap'd tables (never the heap it records), under
+// one lock.
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <execinfo.h>
@@ -22,7 +23,7 @@ struct stack { uint64_t hash; int depth; void *f[DEPTH]; };
 static struct live *lives;
 static struct stack *stacks;
 static uint32_t nstacks;
-static size_t live_bytes, dropped, used; // used: slots holding a live entry or a tombstone
+static size_t live_bytes, allocated, dropped, used; // used: slots holding a live entry or a tombstone
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static __thread int inside;
 static int on;
@@ -88,6 +89,7 @@ static void note(void *p, size_t size) {
     if (used > mask / 2) rebuild();
     uint64_t i = mix((uintptr_t)p) & mask;
     while (lives[i].p > 1) i = (i + 1) & mask;
+    allocated += size;
     if (s == UINT32_MAX) dropped++;
     else {
         if (!lives[i].p) used++;
@@ -187,7 +189,7 @@ static void dump(void) {
     snprintf(fn, sizeof fn, "%s.%d", out, getpid());
     FILE *f = fopen(fn, "w");
     if (f) {
-        fprintf(f, "# live %zu dropped %zu\n", live_bytes, dropped);
+        fprintf(f, "# live %zu allocated %zu dropped %zu\n", live_bytes, allocated, dropped);
         Dl_info info;
         const char *last = NULL;
         for (uint32_t s = 0; s < 1u << STACK_BITS; s++) {

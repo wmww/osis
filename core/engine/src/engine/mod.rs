@@ -56,7 +56,7 @@ use osis_crdt::{Dot, Fragment, SourceKind};
 use osis_crypto::{CryptoRngCore, SeededRng};
 use osis_keys::ThingEpochs;
 use maps::{Indexed, JMap, JNested, JSet, JSetMap};
-use osis_base::pmap::PSet;
+use imbl::OrdSet;
 use osis_perm::Point;
 use osis_store::{Backend, RootStorage, Shred, Store, StoreConfig};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -1354,7 +1354,7 @@ impl Core {
     }
 
     /// The held aspects of `t` and their commits (a range of `by_aspect`).
-    pub fn aspects_of(&self, t: &Tid) -> impl Iterator<Item = (&(Tid, Ak), &PSet<(Ts, CommitId)>)> {
+    pub fn aspects_of(&self, t: &Tid) -> impl Iterator<Item = (&(Tid, Ak), &OrdSet<(Ts, CommitId)>)> {
         let t = *t;
         self.ix.by_aspect.range((t, Ak::MIN)..).take_while(move |((x, _), _)| *x == t)
     }
@@ -2782,7 +2782,7 @@ impl Core {
 
 /// The entries of `index` (keyed by thing, then another) on `t`, each with that other: a read
 /// of `t`'s run alone (`thing_run`).
-fn run_of(index: &JSetMap<(Tid, Tid), CommitId>, t: Tid) -> impl Iterator<Item = (Tid, &PSet<CommitId>)> {
+fn run_of(index: &JSetMap<(Tid, Tid), CommitId>, t: Tid) -> impl Iterator<Item = (Tid, &OrdSet<CommitId>)> {
     index.run(thing_run(&t), (t, Tid::from_bytes([0; 15]))..).take_while(move |((x, _), _)| *x == t).map(|((_, a), s)| (*a, s))
 }
 

@@ -26,14 +26,12 @@ fn world() -> (World, Tid) {
 // spec: none (measurement: notes/test-scale.md Scale; issues/memory-per-commit.md).
 /// By hand (`MEM_N` commits, default 50): node 0 writes a small value on a dependent of A
 /// `MEM_N` times, each synced to node 1 and a second apart; the world is left live at exit, so
-/// `tools/memprof` records what both nodes keep. Prints the bytes of index nodes copied per
-/// commit (`osis_base::pmap::copied`).
+/// `tools/memprof` records what both nodes keep.
 #[test]
 #[ignore = "by hand: tools/memprof probe"]
 fn memory_per_commit_probe() {
     let n: u64 = std::env::var("MEM_N").ok().and_then(|v| v.parse().ok()).unwrap_or(50);
     let (mut w, t) = world();
-    let copied = osis_base::pmap::copied();
     for i in 0..n {
         w.write(0, |e| {
             let mut m = Mutation::new();
@@ -45,8 +43,6 @@ fn memory_per_commit_probe() {
     }
     let disk: u64 = (0..2).map(|i| w.disk_use(i).iter().map(|x| x.1 + x.3).sum::<u64>()).sum();
     eprintln!("{n} commits: disks (both nodes, rows and blobs) {disk} B");
-    // the index nodes writes copied under a mark (a clone), per commit, both nodes
-    eprintln!("{n} commits: index nodes copied {} B a commit", (osis_base::pmap::copied() - copied) / n.max(1));
     std::mem::forget(w);
 }
 

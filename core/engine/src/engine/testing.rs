@@ -696,7 +696,7 @@ impl<T: std::fmt::Debug + PartialEq + 'static> Table for BTreeSet<T> {
     }
 }
 
-impl<K: std::fmt::Debug + PartialEq + 'static, V: std::fmt::Debug + PartialEq + 'static> Table for osis_base::pmap::PMap<K, V> {
+impl<K: std::fmt::Debug + Ord + 'static, V: std::fmt::Debug + PartialEq + 'static> Table for imbl::OrdMap<K, V> {
     fn same(&self, o: &dyn Table) -> bool {
         o.any().downcast_ref::<Self>().is_some_and(|o| self == o)
     }
@@ -708,7 +708,7 @@ impl<K: std::fmt::Debug + PartialEq + 'static, V: std::fmt::Debug + PartialEq + 
     }
 }
 
-impl<T: std::fmt::Debug + PartialEq + 'static> Table for osis_base::pmap::PSet<T> {
+impl<T: std::fmt::Debug + Ord + 'static> Table for imbl::OrdSet<T> {
     fn same(&self, o: &dyn Table) -> bool {
         o.any().downcast_ref::<Self>().is_some_and(|o| self == o)
     }

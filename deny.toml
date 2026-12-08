@@ -51,6 +51,7 @@ allow-wildcard-paths = true
 skip = [
     { crate = "chacha20@0.10.2", reason = "proptest (dev) and libcrux-traits' unused rand 0.10; crypto uses 0.9 via chacha20poly1305" },
     { crate = "rand_core@0.10.1", reason = "libcrux-traits' unused rand 0.10 and proptest's chacha20 0.10; dalek 2.x needs 0.6" },
+    { crate = "rand_core@0.9.5", reason = "imbl's rand_xoshiro (seeded, its vector sort; unused by OrdMap); dalek 2.x needs 0.6" },
     { crate = "hax-lib@0.3.7", reason = "libcrux-ml-kem 0.0.11 pulls hax-lib 0.3 (core-models) and 0.4" },
     { crate = "hax-lib-macros@0.3.7", reason = "as hax-lib 0.3" },
     { crate = "hax-lib-macros-types@0.3.7", reason = "as hax-lib 0.3" },
