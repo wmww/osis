@@ -3,7 +3,7 @@
 > Priority: low
 > Tags: engine, keys, security
 
-Honest writers name the epoch their own encryptions go under (spec/keys.md §11 Writing). A hostile writer may name any epoch:
+Honest writers name the epoch they would seal under at the write (spec/keys.md §11 Writing; where that differs from the one they seal under, issues/write-epoch-names-another-epoch.md). A hostile writer may name any epoch:
 - A false name (an unknown epoch, or one established at the reader) lets its part apply while the epoch its sections are under waits: no worse than before the header existed.
 - A part whose named epoch is unknown applies; when that epoch later arrives and waits, the part is not judged again (`apply::epoch_waits` is read only at the part's apply). A reader that took the epoch first keeps the part waiting. Cause guessed from the code, not reproduced.
 

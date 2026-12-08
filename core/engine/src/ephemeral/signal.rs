@@ -86,8 +86,6 @@ impl Engine {
         self.run(|tx| {
             let cx = osis_commit::writer_ctx(Form::Commit, Kind::ContentSnapshot, ts, me, 0, 0);
             let creates = Creates::new();
-            let things: std::collections::BTreeSet<Tid> = deltas.iter().map(|(t, _, _)| *t).collect();
-            crate::engine::write::ready_to_write(tx, me, &creates, &things)?;
             let mut writes = Vec::with_capacity(deltas.len());
             for (tid, ak, fragment) in deltas {
                 let mut nonce = [0u8; osis_crdt::NONCE_LEN];

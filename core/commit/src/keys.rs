@@ -9,7 +9,7 @@ pub trait Secrets {
     /// Dedup secret of a thing (spec/crypto.md §3).
     fn dedup(&self, tid: &Tid) -> Option<Secret32>;
     /// The epoch a content commit writes a thing's parts under (spec/wire.md §4 `WriteEpoch`):
-    /// the one the writer's encryptions of them seal under.
+    /// the one its first encryption of them seals under.
     fn write_epoch(&self, tid: &Tid) -> Option<WriteEpoch>;
 }
 

@@ -239,20 +239,6 @@ pub(crate) fn encrypt_blocked_in(tx: &mut crate::engine::Tx<'_>, who: &Tid, a: &
 }
 
 impl crate::engine::Core {
-    /// The read epoch of `t` that content commit `h`, this node's own, names for it (spec/wire.md
-    /// §4 `WriteEpoch`, named by `write::write_epoch`), with its secret: its own encryptions of
-    /// the parts go under it whatever moved since the write (spec/keys.md §11 Writing), or not at
-    /// all once its secret is gone. Its newest current epoch held, unless epochs moved since; else
-    /// found among those held.
-    pub(crate) fn written_under(&self, h: &osis_commit::Header, t: &Tid) -> Option<(Epoch, Secret32)> {
-        let w = h.epoch_of(t)?;
-        let e = self.epochs(t)?;
-        let re = &e.read;
-        let names = |ep: &Epoch| self.derivation(t, Role::Read, ep, true) == (w.chain.clone(), w.epoch);
-        let ep = osis_keys::wrap_epoch(re).filter(names).or_else(|| re.held().map(|(ep, _)| ep).find(names))?;
-        Some((ep, re.secret(&ep)?.secret().clone()))
-    }
-
     /// The derivation of epoch `e` of role `r` of thing `t` (spec/keys.md §3 Derived epochs): its
     /// derivation list, per hop up the record chain while the epoch is derived the mint admin,
     /// nearest first (at most `MAX_CHAIN_DEPTH`), and the epoch it ends at, of the list's last
@@ -469,14 +455,9 @@ impl Engine {
     /// `opened::passes_on` (its invariant and the floor clause, at that epoch's floor), else as a
     /// held section of it or not at all (`None`). A section carries no header, so the header's
     /// gate is the wrap's alone (`wrap_under`): a commit's sections cost its parts once each.
-    /// This node's own content goes under the write epoch its header names (`written_under`).
     /// `seal` and `may_log` alike.
     pub(crate) fn section_secret(&mut self, id: &CommitId, h: &osis_commit::Header, t: &Tid, of_thing: &[usize], parts: &[usize], role: Role) -> Option<(Epoch, Secret32)> {
-        let own = self.core.ix.commits.get(id).is_some_and(|m| m.origin == crate::events::Origin::Local) || h.ephemeral == Some(osis_commit::EphClass::Relay);
-        let (e, k) = match role == Role::Read && own && h.epoch_of(t).is_some() {
-            true => self.core.written_under(h, t)?,
-            false => self.epoch_under(t, Some((id, of_thing)), role).ok().flatten()?,
-        };
+        let (e, k) = self.epoch_under(t, Some((id, of_thing)), role).ok().flatten()?;
         let floor = if role == Role::Read { self.core.read_floor(t, &e) } else { 0 };
         if !self.passes_on_all(id, h, parts, floor).ok()? {
             return None;

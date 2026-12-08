@@ -770,8 +770,7 @@ fn a_write_after_a_passed_until_finalizes_first() {
     assert!(!lp.peers[0].engine.role_duty_due(&g).unwrap(), "the finalize is still due");
     let new = newest_read(&lp, 0, g);
     assert_ne!(new, old, "the finalize rotated read");
-    let h = lp.peers[0].engine.header(&w).unwrap();
-    assert_eq!(lp.peers[0].engine.core.written_under(&h, &g).map(|x| x.0), new, "the write names the old epoch");
+    assert_eq!(lp.peers[0].engine.header(&w).unwrap().epoch_of(&g).map(|e| e.epoch), new, "the write names the old epoch");
     let parts = lp.peers[0].engine.body(&w).unwrap().unwrap().parts;
     assert!(lp.peers[0].engine.wrap_secret(&g, Some((&w, &parts))).unwrap().is_some(), "the write wraps");
 }
