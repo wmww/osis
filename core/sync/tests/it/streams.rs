@@ -2074,6 +2074,29 @@ fn an_ended_member_served_more_joins_again() {
     assert!(knows(&p.b, p.b.src(), s, late), "whole again, b joins from where it stood");
 }
 
+// spec/sync-streams.md §4 (Bodies: what a Fetch answered with nothing is asked there again once
+// the entry is announced again or its member is told an event 5; Ended members): a lists x to b,
+// then ends b's member before b's Fetch of x arrives, so a answers it with nothing; whole again,
+// b asks x again and takes it, though b stands past its announcement (failed: x was never asked
+// again, and a differential history stormed, b's node lacking a grant x carried).
+#[test]
+fn a_fetch_an_ended_member_was_refused_is_asked_again_once_whole() {
+    let mut p = Pair::new();
+    let s = sid(1);
+    let x = p.a.log(s, 40_000);
+    p.shared_read(s);
+    // b's Fetch of x held back while a ends b's member
+    p.run_with(|ab, m| !ab && m.kind() == 19);
+    assert_eq!(p.held.len(), 1, "b's Fetch held");
+    set_ended(&mut p, s, true);
+    p.release();
+    p.run();
+    assert!(!p.b.table.opened.contains(&x), "an ended member is not served x");
+    set_ended(&mut p, s, false);
+    p.run();
+    assert!(p.b.table.opened.contains(&x), "whole again, b takes x");
+}
+
 // spec/sync-opens.md §6 (Served out: an ended open closes once its member was served everything
 // it is served and the peer applied it), NetMember MN_donewait: a reports ended S served out only
 // once b applied the rotation ending its epoch, and not while b tells it holds none of it; told

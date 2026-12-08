@@ -1869,6 +1869,9 @@ impl Streams {
         // a reply answering its join read it as served then
         let widened: Vec<(Unit, Option<Cursor>)> = batch.events.iter().filter(|(s, e)| matches!(e, Event::Ended(true)) && members.contains(s) && already.contains(s) && !answered.contains(s)).filter_map(|(s, _)| Some((*s, place.stopped.get(s)?.clone()))).collect();
         let go: Vec<Unit> = batch.events.iter().filter(|(s, e)| matches!(e, Event::Ended(false)) && members.contains(s)).map(|(s, _)| *s).collect();
+        // an event 5 tells what the source serves the member changed (spec/sync-streams.md §4
+        // Ended members): what a Fetch answered with nothing there may be served now
+        let retold: BTreeSet<Unit> = batch.events.iter().filter(|(s, e)| matches!(e, Event::Ended(_)) && members.contains(s)).map(|(s, _)| *s).collect();
         // what a listing from the start did not list, the source no longer holds
         for (s, l) in &listed {
             match self.known.list(src, s) {
@@ -1918,6 +1921,13 @@ impl Streams {
             p.peek(s, at);
         }
         let go: Vec<Unit> = go.into_iter().filter(|s| p.stood.remove(s)).collect();
+        // Invariant: an entry announced to this side is fetched from the source until it comes or
+        // the source stops showing it; a Fetch answered with nothing while the member was ended
+        // (served only its ending entries) is asked again once the source says it serves more
+        let again: Vec<(Unit, BlobId)> = p.failed.iter().filter(|(s, _)| retold.contains(s)).copied().collect();
+        for x in &again {
+            p.failed.remove(x);
+        }
         // an Applied after each message asking one, `stored` where its cursor and each join's
         // position are: not while a listing from the start is under way
         if batch.report
@@ -1927,6 +1937,9 @@ impl Streams {
         }
         for s in began {
             p.join(s, None);
+        }
+        for (s, b) in again {
+            self.wants.again(s, b);
         }
         for s in go {
             self.join_member(ctx, conn, s, false);
