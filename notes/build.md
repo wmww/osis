@@ -6,6 +6,7 @@ notes/agents/common.md (Building and testing) holds the rules every agent follow
 ## Layout
 - `core/`: the library crates, in unprefixed directories with prefixed package names (`core/engine` is osis-engine); `core/test/`: test infrastructure (sim, vectors, fuzz, crdt-model, roles-model, held-model, tla). `libs/`: what some but not all users of osis want (`libs/chat` osis-chat and `libs/account` osis-account, core; `libs/kit` osis-kit, GUI). `app/`: the GUI app (osis-app; `app/android` osis-android). `schema/`: the first-party schema files. `cli/`: the CLI. Further projects are top-level directories depending only on the `osis` crate.
 - One workspace (one `Cargo.lock`, one `target/`). Core depends on nothing in the GUI.
+- The fuzz crate (core/test/fuzz) is a workspace of its own with its own `Cargo.lock`, which no workspace build refreshes: any dependency change can leave it stale. `tools/locks` checks both lockfiles, `--fix` refreshes the stale ones and commits them. `tools/land` refuses a stale one when the push changes a manifest or lock; `tools/merge-branch gate` fixes it before gating; run it yourself after a dependency change.
 
 ## Worktrees
 - **Claim**: `W=$(tools/claim <name>)` from /home/ai/osis starts every job (fetch, base on origin/main, merge driver: its docstring). Never a bare `wt claim`: for a branch that exists locally it checks out the local copy and ignores the base.

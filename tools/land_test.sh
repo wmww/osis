@@ -4,7 +4,8 @@
 # tools/known_replay.py (exits $REPLAY_RC): it pushes only from a clean tree whose policy and new known
 # lines' replay pass; behind origin/main it rebases and goes on, unless the rebase conflicts (nothing
 # moved) or brought code under the branch's code (stops, naming the files both sides changed); main
-# moving while policy runs rebases and reruns policy; `--delete BRANCH` deletes only after a push.
+# moving while policy runs rebases and reruns policy; a push changing a manifest is refused while
+# tools/locks (a stub exiting $LOCKS_RC) fails; `--delete BRANCH` deletes only after a push.
 # Exit 1 on a mismatch.
 set -eu
 land=$(cd "$(dirname "$0")" && pwd)/land
@@ -19,6 +20,7 @@ git config user.email t@t && git config user.name t
 mkdir tools notes
 printf 'import os, subprocess, sys\nopen(os.environ["RUNS"], "a").write("x\\n")\nif os.environ.get("POLICY_HOOK"): subprocess.run(os.environ["POLICY_HOOK"], shell=True, check=True)\nsys.exit(int(os.environ.get("POLICY_RC", "0")))\n' > tools/policy.py
 printf 'import os, sys\nsys.exit(int(os.environ.get("REPLAY_RC", "0")))\n' > tools/known_replay.py
+printf 'echo x >> "$RUNS.locks"; exit "${LOCKS_RC:-0}"\n' > tools/locks
 printf '1\n2\n3\n4\n5\n' > c
 printf '1\n2\n3\n' > notes/n.md
 git add -A && git commit -qm base && git push -q origin HEAD:main
@@ -73,4 +75,12 @@ REPLAY_RC=1 "$land" 2> /dev/null && rc=0 || rc=$?
 check "a new rate: line not replaying as listed: refused" "$rc $(tip)" "1 $(git rev-parse origin/main)"
 "$land" --delete main 2> /dev/null && rc=0 || rc=$?
 check "--delete main: refused" "$rc" "1"
+locks() { cat "$RUNS.locks" 2> /dev/null | wc -l | tr -d " "; }
+check "no manifest pushed: locks never checked" "$(locks)" "0"
+# a manifest pushed: a stale lock refused, a current one pushed
+mkdir -p sub && echo m > sub/Cargo.toml && git add sub && git commit -qm manifest
+LOCKS_RC=1 "$land" 2> "$d/err" && rc=0 || rc=$?
+check "manifest, stale lock: refused, names the fix" "$rc $(tip) $(grep -c 'tools/locks --fix' "$d/err")" "1 $(git rev-parse origin/main) 1"
+"$land" 2> /dev/null && rc=0 || rc=$?
+check "manifest, current locks: pushed" "$rc $(tip) $(locks)" "0 $(git rev-parse HEAD) 2"
 exit $fail

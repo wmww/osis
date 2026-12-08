@@ -8,7 +8,8 @@
 # branch that changes code, it stops: clippy and the tests of the crates of the files both sides
 # changed are owed, then land again. Otherwise it goes on: a notes-, spec- or issues-only landing
 # never builds.
-# Then `tools/policy.py --baseline` on the tree to be pushed, and a fetch: if main moved meanwhile, the
+# Then, when the push changes a Cargo.toml, Cargo.lock or .cargo/, `tools/locks` (both lockfiles
+# current, the fuzz crate's too) and `tools/policy.py --baseline` on the tree to be pushed, and a fetch: if main moved meanwhile, the
 # whole round again, so policy always judges the rebased tree (a rebase picking up a deleted file
 # leaves dangling links in the branch's text). Policy runs whole, even after a rebase touching none of
 # the branch's files: its costly checks (doc_refs, code_refs, spec_map) are cross-file.
@@ -56,6 +57,10 @@ current() {
 current ""
 python3 tools/known_replay.py || { echo "land: a new rate: known line does not replay as the gate will judge it (above); not pushed" >&2; exit 1; }
 while :; do
+    # a manifest or lock change can leave a lock stale (the fuzz crate's: tools/locks)
+    if git diff --name-only origin/main HEAD | grep -qE '(^|/)Cargo\.(toml|lock)$|^\.cargo/'; then
+        sh tools/locks || { echo "land: a stale lock (above): tools/locks --fix, then land again; not pushed" >&2; exit 1; }
+    fi
     python3 tools/policy.py --baseline || { echo "land: policy failed (above); not pushed" >&2; exit 1; }
     head=$(git rev-parse HEAD)
     current ", landed while policy ran"

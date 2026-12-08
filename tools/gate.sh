@@ -123,9 +123,20 @@ if [ -n "$om" ] && ! git merge-base --is-ancestor "$om" HEAD; then
 fi
 # Feature unification is selection-invariant (notes/build-internals.md, Feature unification): after the
 # whole-workspace build (GUI included), building the default members, or any one member alone,
-# compiles nothing.
+# compiles nothing. Before the lints and builds, so a break fails fast: the workspace build is most of
+# the builds' own work, so it costs nothing extra, and it counts as build (left out of `gate`).
+unify_check() {
+  if [ -z "$unify" ]; then
+    echo "== unification check skipped (no Cargo.toml, Cargo.lock or .cargo/ change since origin/main)"
+    return 0
+  fi
+  step cargo build --workspace --all-targets --locked --quiet
+  ws_cpu=$step_cpu ws_wall=$step_wall
+  limited gate.unify unification_check
+}
+ws_cpu=0
+ws_wall=0
 unification_check() {
-  cargo build --workspace --all-targets --locked --quiet
   bad=0
   for p in '' $(cargo metadata --no-deps --format-version 1 --locked | python3 -c 'import json, sys; print(" ".join(p["name"] for p in json.load(sys.stdin)["packages"]))'); do
     out=$(cargo build ${p:+-p "$p"} --all-targets --locked 2>&1) || { printf '%s\n' "$out"; return 1; }
@@ -196,22 +207,18 @@ gui_test() { echo "expect gate.gui-tests" >> "$sel"; tested gate.gui-tests "$tmp
 # A change of the GUI and docs alone: no core build or test. Called from `if` bodies only: in an
 # `a || f` list `set -e` is off inside f.
 gui_only() {
+  limited gate.deny cargo deny check
+  unify_check
   gui_lint
   limited build sh -c "$(gui_build_cmd)"
-  build_cpu=$step_cpu build_wall=$step_wall
+  build_cpu=$((step_cpu + ws_cpu)) build_wall=$((step_wall + ws_wall))
   gui_test
-  if [ -n "$unify" ]; then limited gate.unify unification_check; fi
-  limited gate.deny cargo deny check
   passed 0 ", $1: core build and tests skipped"
   exit 0
 }
-# The lockfile, in about a second, so a stale one fails here rather than at the first `--locked`
-# build. Not `--offline`: a crate missing from the local cache would fail as if the lock were stale.
-locks() {
-  cargo metadata --locked --format-version 1 >/dev/null || {
-    echo "gate: Cargo.lock check failed (above); a stale lock (\"cannot update the lock file\"): refresh it with cargo metadata --format-version 1 >/dev/null and commit it" >&2; return 1; }
-}
-step locks
+# both lockfiles (the fuzz crate's too), in about two seconds, so a stale one fails here rather than
+# at the first `--locked` build or the fuzz check (tools/merge-branch gate refreshes them first)
+step sh tools/locks
 step python3 tools/policy.py
 if [ -z "$core" ]; then gui_only "GUI-only change"; fi
 # instant checks first (policy.py above holds the spec map's): the tools' own tests (every
@@ -262,6 +269,16 @@ if [ "$select" = all ]; then from=--all; else from="--base $base"; fi
 step python3 tools/test_select.py $from --offset "$offset" --emit "$sel"
 gui_tested=$(sed -n 's/^gui //p' "$sel")
 [ -z "$gui_tested" ] || echo "build $(gui_build_cmd)" >> "$sel"
+# deny and the unification check before the lints and builds: a new advisory or a unification
+# break found after them wastes them
+deny() {
+  step cargo deny check
+  # duplicates in core's graph alone: deny.toml's GUI skip-trees would hide a core duplicate that
+  # has one copy in the GUI stack (their roots are absent here, so their warnings are allowed)
+  step cargo deny --exclude osis-kit --exclude osis-app --exclude osis-android check bans -A unmatched-skip-root
+}
+limited gate.deny deny
+unify_check
 # lints before tests: a lint failure found after minutes of tests wastes them;
 # core's, then the GUI's on the same artifacts (the core crates are linted already)
 limited gate.clippy cargo clippy --all-targets --locked -- -D warnings
@@ -270,8 +287,6 @@ gui_lint
 # else compiles them. Dev profile: incremental, so a branch's edit to a crate below them rechecks in
 # about 2 s (release, cargo-fuzz's default, is not incremental: 15 CPU-s, 20-50 s wall).
 fuzz_check() {
-  cargo metadata --locked --format-version 1 --manifest-path core/test/fuzz/Cargo.toml >/dev/null || {
-    echo "gate: core/test/fuzz/Cargo.lock is stale: refresh it with cargo metadata --format-version 1 --manifest-path core/test/fuzz/Cargo.toml >/dev/null and commit it" >&2; return 1; }
   (cd core/test/fuzz && cargo +nightly fuzz check --dev --fuzz-dir .) || {
     echo "gate: the fuzz targets do not compile (above; needs the nightly toolchain and cargo-fuzz)" >&2; return 1; }
 }
@@ -283,25 +298,13 @@ builds() {
   done < "$sel"
 }
 limited build builds
-build_cpu=$step_cpu build_wall=$step_wall
+build_cpu=$((step_cpu + ws_cpu)) build_wall=$((step_wall + ws_wall))
 # every selected property in a built target (`check` lines, tools/test_select.py --listed): a name
 # no target compiles would match nothing and pass silently
 while IFS= read -r l; do
   case "$l" in "check "*) step sh -c "${l#check }" < /dev/null ;; esac
 done < "$sel"
-if [ -n "$unify" ]; then
-  limited gate.unify unification_check
-else
-  echo "== unification check skipped (no Cargo.toml, Cargo.lock or .cargo/ change since origin/main)"
-fi
-deny() {
-  step sh -c 'for f in schema/*.osis; do printf "%s: " "$f"; cargo run --locked --quiet --bin osis -- schema check "$f" || exit 1; done'
-  step cargo deny check
-  # duplicates in core's graph alone: deny.toml's GUI skip-trees would hide a core duplicate that
-  # has one copy in the GUI stack (their roots are absent here, so their warnings are allowed)
-  step cargo deny --exclude osis-kit --exclude osis-app --exclude osis-android check bans -A unmatched-skip-root
-}
-limited gate.deny deny
+step sh -c 'for f in schema/*.osis; do printf "%s: " "$f"; cargo run --locked --quiet --bin osis -- schema check "$f" || exit 1; done'
 # The tests, in one hold of the box-wide heavy lock (tools/heavy, notes/build.md, Heavy lock): two
 # all-core runs at once each take about twice as long. Doctests compile inside it, at run time.
 # tools/heavy --gate goes ahead of waiting by-hand holds, checks the hold against `gate.hold` and

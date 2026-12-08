@@ -4,7 +4,8 @@
 # tools/gate.sh (prints a summary, exits $GATE_RC), tools/gate_failures.py (KNOWN only when ROOT lists
 # probe/x) and cargo (logs its arguments, exits $CARGO_RC).
 # gate: a conflict in notes/handoff.md alone takes main's side, any other stops before the gate as
-# does a policy failure; the gate's exit, log and summary come back. land: lands, deletes the pushed
+# does a policy failure; a branch changing a manifest gets tools/locks --fix first; the gate's
+# exit, log and summary come back. land: lands, deletes the pushed
 # copy and the gate record, and keeps the worktree holding the branch at the landed commit (a next
 # fix there is refused until gated, then lands; released, the branch claims again at origin/main); refuses after a failed gate unless --fixed or
 # its kept summary, read again against main's known failures and cost lines, passes (both sides
@@ -58,6 +59,10 @@ printf '%s\n' 'import os, subprocess, sys' 'h, m = os.environ.get("POLICY_HOOK")
     'if h and not os.path.exists(m): open(m, "w").close(); subprocess.run(["sh", "-c", h], capture_output=True)' \
     'sys.exit(int(os.environ.get("POLICY_RC", "0")))' > tools/policy.py
 echo 'pass' > tools/known_replay.py
+# tools/locks: logs its arguments; --fix with LOCKS_STALE set commits a refreshed lock
+printf '%s\n' '#!/bin/sh' 'echo "$*" >> "$CARGO_LOG.locks"' '[ "$1" = --fix ] && [ -n "${LOCKS_STALE:-}" ] || exit 0' \
+    'echo r >> core/x/Cargo.lock && git add core/x/Cargo.lock && git commit -qm "locks: refreshed"' > tools/locks
+chmod +x tools/locks
 # GATE_KEEP=DIR: a failed gate keeps its files for the summary's re-read
 # GATE_STALE: summary lines to print (KNOWN-BUT-PASSED, STALE-COST)
 printf '%s\n' 'echo "== test stages: 1 run of 1, 0 failed"' 'printf "%b" "${GATE_STALE:-}"' 'echo "== gate exit ${GATE_RC:-0}"' \
@@ -301,6 +306,12 @@ git checkout -q --detach origin/main && echo 'probe/x - issues/p.md fails' >> to
 git commit -qam listed && git push -q origin HEAD:main && git fetch -q
 CARGO_TEST_RC=101 "$mb" land t15 > /dev/null 2> "$d/err" && rc=0 || rc=$?
 check "crate test fails, listed: landed" "$rc $(git --git-dir="$d/origin.git" log --format=%s -1 main) $(grep -c 'KNOWN failures only' "$d/err")" "0 t15 1"
+# gate of a branch changing a manifest: a stale lock refreshed in a commit of its own, then gated
+check "no manifest changed: locks never run" "$(cat "$CARGO_LOG.locks" 2> /dev/null | wc -l)" "0"
+branch t20 core/x/Cargo.toml
+LOCKS_STALE=1 "$mb" gate t20 > /dev/null 2>&1 && rc=0 || rc=$?
+w=$(git worktree list | awk '$3 == "[t20]" { print $1 }')
+check "manifest: locks --fix, refresh committed and gated" "$rc $(cat "$CARGO_LOG.locks") $(git -C "$w" log --format=%s -1) $(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["head"])' .git/gate-logs/t20/record.json)" "0 --fix locks: refreshed $(git -C "$w" rev-parse HEAD)"
 # gate without a branch (or a flag in its place): merge-branch's own usage, pointing at gate.sh --plan
 for a in "" --plan; do
     "$mb" gate $a > /dev/null 2> "$d/err" && rc=0 || rc=$?

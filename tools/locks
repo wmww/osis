@@ -1,0 +1,36 @@
+#!/bin/sh
+# tools/locks [--fix]: the two Cargo lockfiles are current: the workspace's Cargo.lock and the fuzz
+# crate's core/test/fuzz/Cargo.lock (its own workspace, outside the main one, so no workspace build
+# refreshes it: a dependency change leaves it stale until refreshed by hand). Each by
+# `cargo metadata --locked`, about a second. Not `--offline`: a crate missing from the local cache
+# would fail as if the lock were stale.
+# --fix: refreshes each stale lock (`cargo metadata` without --locked: the least change that resolves)
+# and commits the refreshed files alone. Run by `tools/merge-branch gate` after its rebase and by
+# `tools/land` when the push changes a manifest or lock; `tools/gate.sh` checks without --fix.
+# Exit 0 current (or refreshed and committed), 1 stale or another cargo error.
+set -eu
+fix=
+[ "${1:-}" != --fix ] || { fix=1; shift; }
+[ $# -eq 0 ] || { echo "usage: tools/locks [--fix]" >&2; exit 1; }
+cd "$(git rev-parse --show-toplevel)"
+stale=
+for m in Cargo.toml core/test/fuzz/Cargo.toml; do
+    [ -e "$m" ] || continue
+    if ! err=$(cargo metadata --locked --format-version 1 --manifest-path "$m" 2>&1 >/dev/null); then
+        case $err in
+        *"cannot update the lock file"*) stale="$stale ${m%Cargo.toml}Cargo.lock" ;;
+        *) printf '%s\n' "$err" >&2; echo "locks: cargo metadata on $m failed (above), not a stale lock" >&2; exit 1 ;;
+        esac
+    fi
+done
+[ -n "$stale" ] || exit 0
+if [ -z "$fix" ]; then
+    echo "locks: stale:$stale; fix: tools/locks --fix (refreshes and commits them)" >&2
+    exit 1
+fi
+for l in $stale; do
+    cargo metadata --format-version 1 --manifest-path "${l%Cargo.lock}Cargo.toml" >/dev/null
+done
+# shellcheck disable=SC2086
+git commit -q -m "locks: refreshed$stale" -- $stale
+echo "locks: refreshed and committed:$stale" >&2
