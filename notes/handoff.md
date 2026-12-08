@@ -8,7 +8,7 @@ Running again since Tess's return.
 - `davit-drop-bounds-review`: review and gate of the dropped memory promise and caps.
 - `davit-write-revert`: writes succeed locally again (f34ae07d13's refusals reverted); the header question (issues/write-refused-while-blocked.md) is with Tess.
 - `davit-imbl`: replace osis_base::pmap with a library (MPL now allowed), then the rest of snapshot piece 3.
-- `davit-conv-engine-review`: review and gate of convergence piece 2 engine half, part 1 (covers stripped; missing set). Left: one want per commit, take_redeliver, take_wakes, let-go forget, Removed spec clauses.
+- Convergence piece 2 engine half, part 1: reviewed and landed (891ee1c897). Left: one want per commit, take_redeliver, take_wakes, let-go forget, Removed spec clauses; issues/stale-role-entries-while-wants-unanswered.md.
 
 ## Landed this session, reviewed
 - Reader boxing and its limit 3: reviewed and landed (1ee63f0b91); `D0_relay_live` and `D0_hostile_out_seal` pass. Left in issues/waits-on-a-designated-node.md Next: relay via deposited copies, tip add and overlooked holder tests, deposit eviction, ended link.
