@@ -11,7 +11,6 @@ osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=499555672371,OSIS_SYNC_SEEDS=1 issues/differential-classes.md keeps \d+ store entries under thing \d+'s unit, which it does not hold
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=696682297340,OSIS_SYNC_SEEDS=1 issues/differential-classes.md node \d+ reads thing \d+ unlike the reference
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=525814030063,OSIS_SYNC_SEEDS=1 issues/differential-classes.md node \d+ reads thing \d+: Some\(.*\), the model does not
-osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=844878757252,OSIS_SYNC_SEEDS=1 issues/differential-classes.md must-hold bodies a caught-up reader lacks at quiet
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=100902736133,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md forgetting role commits giving nothing \(\d+\) moved a read
 osis-engine/order::a_commit_pends_again_when_its_every_part_turns_unjudgeable - issues/order-plain-fails-on-main.md forgetting role commits giving nothing \(\d+\) moved a read
 osis-engine/disputes::refused_role_commits_come_back_large rate:OSIS_ORDERS_START=64,OSIS_ORDERS_SEEDS=1 issues/refused-dispute-write-not-pulled.md gives at reader 4; reader 3 holds other parts of it
