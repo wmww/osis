@@ -162,7 +162,7 @@ instances=(
   "forkgrant rotation ForkGrant FG_rule_one.cfg pass"              # ... one side granting: no key access on the other
   "forkgrant rotation ForkGrant FG_rule_probe.cfg fail:Unsettled"  # probe: the rule's world settles with both sides' writes made
   "forkgrant rotation ForkGrant FG_waits_one.cfg pass"             # stale only where the keyset waits: holds while one side grants
-  "forkgrant rotation ForkGrant FG_waits.cfg fail:NoLeak"          # ... and leaks once both do (issues/forks-shared-epoch-after-fight.md as found)
+  "forkgrant rotation ForkGrant FG_waits.cfg fail:NoLeak"          # ... and leaks once both do (the leak as found)
   "forkgrant rotation ForkGrant FG_waits_churn.cfg fail:Quiet"     # ... and each re-seal into the other side's epoch costs that side a rotation
   "forkgrant rotation ForkGrant FG_sealer.cfg fail:NoLeak"         # negative control: the rule read at sealing only (a box put before its author held the fight)
   "forkgrant rotation ForkGrant FG_text.cfg fail:NoLeak"           # negative control: a box at an excluded keyset not stale

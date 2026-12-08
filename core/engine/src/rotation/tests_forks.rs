@@ -562,7 +562,7 @@ fn a_box_put_before_the_fight_was_held_is_stale_once_it_is() {
     assert!(super::tests::blocked_at(&mut lp, CAROL, y2).contains(&Role::Read), "stale at Carol");
 }
 
-// spec/keys.md §11 (left out with nothing recorded), §12 Standing for keys; notes/
+// spec/keys.md §11 Blocked, §12 Standing for keys; notes/
 // forks-principle.md, A box put later, Roles and keys (ForkGrant `FG_waits_churn`, `KeyHolder`):
 // Bob, on b's side, grants t read on y2, rotating it; Carol, on a's side, rotates y2 without t;
 // both pass their commits and do their duties and re-seals. Each side settles: Bob's epoch,

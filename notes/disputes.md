@@ -15,7 +15,7 @@ Principle: a side is an ordinary view. A node runs the ordinary rules over held 
 
 ## The coherence rule
 No rule names the other side or asks whether a dispute is open, except in:
-1. **Walk** (osis-perm `paths`): trust set input, dispute detection, and the defeated lowerings (`Paths::defeated`), recorded by `sides::defeat` as `Indexes::defeated` and read only where a keyset or cause counts as held or a keyset as taken in (`Core::keyset`, `Core::cause_held`, `Core::named_held`): everything naming one waits by the ordinary rules.
+1. **Walk** (osis-perm `paths`): trust set input, dispute detection, and the fork lowerings and the defeated ones (`Paths::forks`), recorded by `sides::defeat` as `Indexes::forks` and `Indexes::defeated`: the defeated read only where a keyset or cause counts as held or a keyset as taken in (`Core::keyset`, `Core::cause_held`, `Core::named_held`), so everything naming one waits by the ordinary rules, and the fork lowerings only by Stale's boxes put later (`members::late_stale`).
 2. **Trust store and API**: durable local defaults and choices, a dispute listener, choose (engine `sides.rs`, `osis::{disputes, on_dispute, choose_side}`). Synced choices would be suggestions read outside the walk.
 3. **Storage and sync**: the delete check, branches, members carrying clean bodies (Storage under a fork).
 
