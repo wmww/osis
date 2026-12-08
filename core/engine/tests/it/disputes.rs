@@ -309,21 +309,75 @@ fn letting_go_a_creation_rereads_what_waits_for_it() {
 // let-go commit is forgotten (nothing wants it) or stays let go across the move.
 #[test]
 fn a_grant_let_go_is_wanted_again_once_its_lowering_is_void() {
+    let_go_then_void(false);
+}
+
+// spec/permissions.md §1.7 Effective role, spec/validity.md §4 What a node keeps: as above, with
+// L and the removal on P and g on t, minted with admin P: b's standing on t is its role on P, so
+// L voided on P makes g give on t. Fails where only the let-go commits on the thing a role moved
+// on are wanted again, not those on the things below it.
+#[test]
+fn a_grant_let_go_below_its_lowering_is_wanted_again_once_that_is_void() {
+    let_go_then_void(true);
+}
+
+// spec/validity.md §4 What a node keeps, notes/principles.md (Fast by construction): only a
+// role moving wants a let-go commit again; letting one go moves none. b, lowered by L at peer 3,
+// raises and lowers k eight times there; each is let go in turn and none of the others counts
+// missing. Fails where a let-go commit's own leaving wants the others again (n² fetches for a
+// flood of n).
+#[test]
+fn letting_go_wants_nothing_again() {
     let (mut lp, ps) = people(4);
     let (a, b, c, k) = (ps[0], ps[1], ps[2], ps[3]);
-    let t = crate::flows::actor_of(&mut lp, 2, c);
-    lp.peers[2].engine.grant(&t, &a, &grant_of(Role::Admin)).unwrap();
-    lp.peers[2].engine.grant(&t, &b, &grant_of(Role::Admin)).unwrap();
+    let p = crate::flows::actor_of(&mut lp, 2, c);
+    lp.peers[2].engine.grant(&p, &a, &grant_of(Role::Admin)).unwrap();
+    lp.peers[2].engine.grant(&p, &b, &grant_of(Role::Admin)).unwrap();
+    lp.peers[2].engine.grant(&p, &k, &grant_of(Role::Read)).unwrap();
+    spread(&mut lp);
+    lp.advance(1000);
+    let before = ids(&lp, 0);
+    lp.peers[0].engine.lower(&p, &Lowering { holder: b, new: None, retain: None }).unwrap();
+    let l = new_ids(&lp, 0, &before);
+    send_carried(&mut lp, 0, 3, &l);
+    let mut gs = Vec::new();
+    for i in 0..8 {
+        lp.advance(10);
+        let before = ids(&lp, 1);
+        let e = &mut lp.peers[1].engine;
+        match i % 2 {
+            0 => e.grant(&p, &k, &grant_of(Role::Write)).unwrap(),
+            _ => e.lower(&p, &Lowering { holder: k, new: Some(grant_of(Role::Read)), retain: None }).unwrap(),
+        };
+        gs.extend(new_ids(&lp, 1, &before));
+    }
+    send_carried(&mut lp, 1, 3, &gs);
+    let missing = |lp: &LocalPeer| gs.iter().filter(|x| lp.peers[3].engine.core.ix.commits.get(x).is_some_and(|m| m.missing_parts().next().is_some())).count();
+    for x in &gs {
+        assert!(lp.peers[3].engine.release_entry(x).unwrap(), "let go");
+    }
+    assert_eq!(missing(&lp), 0, "letting go moved no role");
+}
+
+/// The let-go worlds above: L and the removal on `p` (an actor of c's), g on `t`, minted with
+/// admin `p` when `below`, else `p` itself.
+fn let_go_then_void(below: bool) {
+    let (mut lp, ps) = people(4);
+    let (a, b, c, k) = (ps[0], ps[1], ps[2], ps[3]);
+    let p = crate::flows::actor_of(&mut lp, 2, c);
+    lp.peers[2].engine.grant(&p, &a, &grant_of(Role::Admin)).unwrap();
+    lp.peers[2].engine.grant(&p, &b, &grant_of(Role::Admin)).unwrap();
+    let t = if below { thing_of(&mut lp, 2, p) } else { p };
     lp.peers[2].engine.grant(&t, &k, &grant_of(Role::Read)).unwrap();
     spread(&mut lp);
     lp.advance(1000);
     // c removes a first; a lowers b later, not having seen it; b grants k later still
     let before = ids(&lp, 2);
-    lp.peers[2].engine.lower(&t, &Lowering { holder: a, new: None, retain: None }).unwrap();
+    lp.peers[2].engine.lower(&p, &Lowering { holder: a, new: None, retain: None }).unwrap();
     let removal = new_ids(&lp, 2, &before);
     lp.advance(1000);
     let before = ids(&lp, 0);
-    lp.peers[0].engine.lower(&t, &Lowering { holder: b, new: None, retain: None }).unwrap();
+    lp.peers[0].engine.lower(&p, &Lowering { holder: b, new: None, retain: None }).unwrap();
     let l = new_ids(&lp, 0, &before);
     lp.advance(1000);
     let before = ids(&lp, 1);
@@ -342,6 +396,125 @@ fn a_grant_let_go_is_wanted_again_once_its_lowering_is_void() {
     assert!(missing(&lp), "L void: g is wanted again");
     send_carried(&mut lp, 1, 3, &g);
     assert_eq!(role(&lp), Some(Role::Write), "g applies");
+}
+
+// spec/validity.md §4 What a node keeps, spec/sync-judgement.md §4 Dropped bodies: letting go
+// of role commits giving nothing reads nothing. Admins a, b and c of P (c's actor) and of t below
+// it grant and lower one another and a holder k on P and t, on skewed clocks, now and then
+// hearing one another; readers 3 and 4 take every commit in one random order. Reader 3 lets go
+// of each role commit giving nothing at once and fetches what it counts missing from its author
+// (as sync does from a source showing its entry); reader 4 keeps all. Both read the same rosters.
+// Fails where a let-go commit is not wanted again when what decides it moves.
+#[test]
+#[ignore = "property"]
+fn letting_go_reads_as_keeping_plain() {
+    let seeds: Vec<u64> = (0..16).collect();
+    let given = osis_base::testenv::run_seeds("disputes::letting_go_reads_as_keeping_plain", &seeds, false, letting_go_replay, letting_go_history);
+    osis_base::testenv::reach_floor("seeds where a let-go commit gives in the end", given.into_iter().map(|n| usize::from(n > 0)), 1, 8);
+}
+
+/// Seeds: OSIS_LETGO_START, OSIS_LETGO_SEEDS (default 0..400, a tenth at small size).
+#[test]
+#[ignore = "property"]
+fn letting_go_reads_as_keeping_large() {
+    let range = osis_base::testenv::Seeds::from_env("OSIS_LETGO_START", "OSIS_LETGO_SEEDS", osis_base::testenv::large(0..400));
+    let given = range.run("disputes::letting_go_reads_as_keeping_large", letting_go_replay, letting_go_history);
+    osis_base::testenv::reach_floor("seeds where a let-go commit gives in the end", given.into_iter().map(|n| usize::from(n > 0)), 1, 8);
+}
+
+fn letting_go_replay(s: u64) -> String {
+    format!("OSIS_LETGO_START={s} OSIS_LETGO_SEEDS=1 cargo test -p osis-engine --test it -- --ignored --exact disputes::letting_go_reads_as_keeping_large")
+}
+
+/// The world of `letting_go_reads_as_keeping_plain`, built once: peers 0-2 (a, b, c) admins of
+/// P and so of t; readers 3 and 4 and holder k (5's account) read both.
+fn letting_go_world() -> (LocalPeer, Vec<Tid>, Tid, Tid) {
+    let (lp, (ps, p, t)) = LocalPeer::cached("disputes::letting_go_world", || {
+        let (mut lp, ps) = people(6);
+        let p = crate::flows::actor_of(&mut lp, 2, ps[2]);
+        for x in [0, 1] {
+            lp.peers[2].engine.grant(&p, &ps[x], &grant_of(Role::Admin)).unwrap();
+        }
+        let t = thing_of(&mut lp, 2, p);
+        for x in [3, 4, 5] {
+            for on in [p, t] {
+                lp.peers[2].engine.grant(&on, &ps[x], &grant_of(Role::Read)).unwrap();
+            }
+        }
+        spread(&mut lp);
+        lp.advance(1000);
+        (lp, (ps, p, t))
+    });
+    (lp, ps, p, t)
+}
+
+/// One seed of `letting_go_reads_as_keeping_plain`: how many commits reader 3 let go give in the end.
+fn letting_go_history(seed: u64) -> usize {
+    let (mut lp, ps, p, t) = letting_go_world();
+    let mut pick = osis_base::testenv::picker(seed);
+    // (author, commit) in the order made
+    let mut made: Vec<(usize, CommitId)> = Vec::new();
+    for _ in 0..14 {
+        let w = pick(3);
+        lp.peers[w].clock.advance(1 + pick(3000) as u64);
+        let on = [p, t][pick(2)];
+        let holder = ps[[0, 1, 2, 5][pick(4)]];
+        let before = ids(&lp, w);
+        let e = &mut lp.peers[w].engine;
+        // refused where the writer holds no right to it as it knows
+        let _ = match pick(3) {
+            0 => e.grant(&on, &holder, &grant_of([Role::Admin, Role::Write, Role::Read][pick(3)])),
+            1 => e.lower(&on, &Lowering { holder, new: Some(grant_of(Role::Read)), retain: None }),
+            _ => e.lower(&on, &Lowering { holder, new: None, retain: None }),
+        };
+        made.extend(new_ids(&lp, w, &before).into_iter().map(|c| (w, c)));
+        // now and then a writer hears what another made
+        if pick(2) == 0 {
+            let (from, to) = (pick(3), pick(3));
+            let theirs: Vec<CommitId> = made.iter().filter(|(a, _)| *a == from).map(|x| x.1).collect();
+            if from != to {
+                send_carried(&mut lp, from, to, &theirs);
+            }
+        }
+    }
+    for i in (1..made.len()).rev() {
+        made.swap(i, pick(i + 1));
+    }
+    let author: std::collections::BTreeMap<CommitId, usize> = made.iter().map(|(a, c)| (*c, *a)).collect();
+    let mut let_go = BTreeSet::new();
+    for (a, c) in &made {
+        send_carried(&mut lp, *a, 4, &[*c]);
+        send_carried(&mut lp, *a, 3, &[*c]);
+        // let go of what gives nothing, fetch what counts missing, until neither does anything
+        for round in 0.. {
+            assert!(round < 50, "seed {seed}: letting go and fetching never settle");
+            for c in author.keys() {
+                if lp.peers[3].engine.release_entry(c).unwrap() {
+                    let_go.insert(*c);
+                }
+            }
+            let e = &lp.peers[3].engine;
+            let missing: Vec<CommitId> = author.keys().filter(|c| e.core.ix.commits.get(c).is_some_and(|m| m.missing_parts().next().is_some())).copied().collect();
+            if missing.is_empty() {
+                break;
+            }
+            for c in missing {
+                send_carried(&mut lp, author[&c], 3, &[c]);
+            }
+        }
+    }
+    for (name, on) in [("P", p), ("t", t)] {
+        assert_eq!(lp.peers[3].engine.roster(&on), lp.peers[4].engine.roster(&on), "seed {seed}: the reader letting go reads {name}'s roster unlike the one keeping all");
+    }
+    // what gives at the reader keeping all, the one letting go holds as it does
+    let held = |lp: &LocalPeer, i: usize, c: &CommitId| lp.peers[i].engine.core.ix.commits.get(c).map(|m| (0..m.parts()).map(|ai| m.holds(ai)).collect::<Vec<_>>());
+    for c in author.keys() {
+        if lp.peers[4].engine.gives(c) {
+            assert_eq!(held(&lp, 3, c), held(&lp, 4, c), "seed {seed}: {c:?} gives at the reader keeping all; the one letting go holds other parts of it");
+        }
+    }
+    // the let-go commits giving at the reader keeping all: each must be wanted again and brought
+    let_go.iter().filter(|c| lp.peers[4].engine.gives(c)).count()
 }
 
 // notes/disputes.md, Detection and sides (first received): a removal waiting for an entry's creation

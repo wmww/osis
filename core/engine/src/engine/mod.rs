@@ -1493,10 +1493,11 @@ impl Core {
         self.stale_things.extend(below);
         let holders: BTreeSet<Tid> = c.grants().map(|p| p.0).chain(c.created.iter().copied()).collect();
         let targets: BTreeSet<Tid> = c.grants().map(|p| p.1).chain(c.created.iter().copied()).collect();
-        // a role moved on a thing: what was let go there may give now (`retention::let_go_moved`)
-        self.let_go_moved_on(&targets);
         let moved = self.ix.held.upstream(&holders);
         let under = self.ix.held.reach(&targets);
+        // roles moved down from the targets: what was let go there may give now
+        // (`retention::let_go_moved`)
+        self.let_go_moved_on(&under);
         // a role moved there, this node's maybe: a held purge-on-replace body may now be owed a
         // cover (`retention::settle_none`), an aspect weighed while this node could not write it
         // a weighing (`compact::Trigger::wake`)

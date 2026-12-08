@@ -4,7 +4,7 @@
 > Tags: engine, tests
 
 ## Letting go moves a read (out of scope: sides)
-`OSIS_ORDER_SEED=100902736133 OSIS_ORDER_LEN=60` (also 100902736160, 100902736167), and the fixed history `order::a_commit_pends_again_when_its_every_part_turns_unjudgeable`: "letting go of role commits giving nothing (4) moved a read: <tid> roles.0" (order.rs `let_go_alike`): a roster read shows a grant write of a role commit `Meta::gives` says gives nothing, and `release_entry` of it takes the write out of the read. Cause guessed, not traced: `Core::judge_gives` (what a node keeps of another side: `sides`, `read_by`) disagrees with what the roster state holds. That code is fork/dispute machinery the forks redesign (notes/priorities.md, The work 1) replaces: left until then.
+`OSIS_ORDER_SEED=100902736133 OSIS_ORDER_LEN=60` (also 100902736160, 100902736167), and the fixed history `order::a_commit_pends_again_when_its_every_part_turns_unjudgeable`: "letting go of role commits giving nothing (4) moved a read: <tid> roles.0" (order.rs `let_go_alike`): a roster read shows a grant write of a role commit `Meta::gives` says gives nothing, and `release_entry` of it takes the write out of the read. Cause not traced here; likely issues/dropped-lowering-gives.md (a dropped lowering's drops stand while `judge_gives` counts it as giving nothing). That code is fork/dispute machinery the forks redesign (notes/priorities.md, The work 1) replaces: left until then.
 
 `OSIS_ORDER_SEED=100902736157 OSIS_ORDER_LEN=60`: PartsAway, the disputes a held set gives differ (a dispute's commit; no class words, so not in tools/known_failures.txt). Disputes: out of scope alike.
 
