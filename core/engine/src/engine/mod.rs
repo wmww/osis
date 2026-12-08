@@ -119,6 +119,11 @@ pub enum DropFor {
     Invalid,
     /// Its thing was destroyed (`retention::destroy`): as `Other`, but an own-gone leftover goes too.
     Destroyed,
+    /// Another's role commit giving nothing, its bytes let go (`Engine::release_entry`;
+    /// spec/validity.md §4 What a node keeps): whether it gives again needs its body, so it is
+    /// missing again whenever a role on a thing it is on moves, it is named, or a side is taken
+    /// there (`retention::let_go_moved`), and judged anew on arrival.
+    LetGo,
 }
 
 /// What a dropped part keeps in its commit record (spec/history.md §8).
@@ -158,6 +163,11 @@ pub struct Dropped {
 /// The aspects of `m`'s parts not held (`Indexes::missing`).
 fn missing_of(m: &Meta) -> BTreeSet<(Ak, Tid)> {
     m.view.aspects.iter().enumerate().filter(|(ai, _)| m.missing(*ai)).map(|(_, a)| (a.ak.clone(), a.tid)).collect()
+}
+
+/// The things of `m`'s parts let go (`Indexes::let_go`).
+fn let_go_of(m: &Meta) -> BTreeSet<Tid> {
+    m.dropped_parts().filter(|(_, d)| d.why == DropFor::LetGo).filter_map(|(ai, _)| m.view.aspects.get(ai).map(|a| a.tid)).collect()
 }
 
 /// The coverers the dropped parts of `m` name (`Dropped::covered_by`).
@@ -491,6 +501,9 @@ indexes! {
     /// `missing`'s keys, thing first: whether a thing holds a missing part is read per thing
     /// (`Engine::unit_settled`).
     pub missing_things: JSetMap<Tid, Ak>,
+    /// Held commits with a part let go (`DropFor::LetGo`), per thing it is on: wanted again as
+    /// their inputs there move (`retention::let_go_moved`).
+    pub let_go: JSetMap<Tid, CommitId>,
     /// Held commits per aspect their header lists: (`ts`, commit), whatever the part's validity
     /// and whether its body is held. Invariant (also for `by_thing`): it finds
     /// commits, never decides anything alone, since any signer's header can list any aspect.
@@ -1192,6 +1205,9 @@ pub struct Core {
     pub asks_due: BTreeSet<CommitId>,
     /// Asks placed since `Engine::rejudge_asks` last ran.
     pub asks_new: BTreeSet<CommitId>,
+    /// Let-go commits whose inputs moved this transaction: missing again at its end
+    /// (`retention::let_go_moved`).
+    pub let_go_due: BTreeSet<CommitId>,
     /// Commits with a part judged invalid this transaction (`Core::index_validity`): dropped at
     /// its end where held (`retention::drop_invalid`).
     pub drop_due: BTreeSet<CommitId>,
@@ -1411,10 +1427,21 @@ impl Core {
         }
     }
 
+    /// The commits let go on `things` are due to be missing again (`retention::let_go_moved`).
+    pub(crate) fn let_go_moved_on(&mut self, things: &BTreeSet<Tid>) {
+        for t in things {
+            self.let_go_due.extend(self.ix.let_go.get(t).into_iter().flatten().copied());
+        }
+    }
+
     /// Notes that thing `a` names commit `c` (`Indexes::names_on`), judged again at
     /// `judge_names` if no thing named it.
     pub(crate) fn name(&mut self, a: Tid, c: CommitId) {
         if self.ix.names_on.insert(a, c) {
+            // a name keeps what it names: one let go is wanted again
+            if self.ix.commits.get(&c).is_some_and(|m| !let_go_of(m).is_empty()) {
+                self.let_go_due.insert(c);
+            }
             if !self.ix.named_on.contains_key(&c) {
                 self.names_moved.insert(c);
             }
@@ -1474,6 +1501,8 @@ impl Core {
         self.stale_things.extend(below);
         let holders: BTreeSet<Tid> = c.grants().map(|p| p.0).chain(c.created.iter().copied()).collect();
         let targets: BTreeSet<Tid> = c.grants().map(|p| p.1).chain(c.created.iter().copied()).collect();
+        // a role moved on a thing: what was let go there may give now (`retention::let_go_moved`)
+        self.let_go_moved_on(&targets);
         let moved = self.ix.held.upstream(&holders);
         let under = self.ix.held.reach(&targets);
         // a role moved there, this node's maybe: a held purge-on-replace body may now be owed a
@@ -2037,6 +2066,7 @@ impl Core {
             settings_due: _,
             asks_due: _,
             asks_new: _,
+            let_go_due: _,
             gone_dirty: _,
             needs_due: _,
             pass_due: _,
@@ -2378,6 +2408,7 @@ impl Core {
             settings_due: BTreeSet::new(),
             asks_due: BTreeSet::new(),
             asks_new: BTreeSet::new(),
+            let_go_due: BTreeSet::new(),
             drop_due: BTreeSet::new(),
             names_moved: BTreeSet::new(),
             names_left: BTreeSet::new(),
@@ -2531,6 +2562,8 @@ impl Core {
             self.note_on(&m);
         }
         self.index_missing(&id, &had, &now);
+        let had = self.ix.commits.get(&id).map(let_go_of).unwrap_or_default();
+        self.index_let_go(&id, &had, &let_go_of(&m));
         self.index_own(&id, &m, true);
         // a setting gone (purged) is no setting (`validity::settings`)
         let gone_settings: Vec<Tid> = m.view.aspects.iter().enumerate().filter(|(ai, a)| a.ak.as_str() == osis_commit::retention::RETENTION && self.ix.commits.get(&id).is_some_and(|o| o.own_gone(*ai) != m.own_gone(*ai))).map(|(_, a)| a.tid).collect();
@@ -2610,6 +2643,7 @@ impl Core {
             self.note_on(&m);
         }
         self.index_missing(id, &had, &BTreeSet::new());
+        self.index_let_go(id, &let_go_of(&m), &BTreeSet::new());
         self.index_own(id, &m, false);
         self.index_covers(id, &covers_of(&m), &BTreeSet::new());
         self.note_none(&m);
@@ -2651,6 +2685,16 @@ impl Core {
         for k in now.difference(was) {
             self.ix.missing.insert(k.clone(), *id);
             self.ix.missing_things.insert(k.1, k.0.clone());
+        }
+    }
+
+    /// Moves commit `id` in `Indexes::let_go` from things `was` to `now` (`let_go_of`).
+    fn index_let_go(&mut self, id: &CommitId, was: &BTreeSet<Tid>, now: &BTreeSet<Tid>) {
+        for t in was.difference(now) {
+            self.ix.let_go.remove(t, id);
+        }
+        for t in now.difference(was) {
+            self.ix.let_go.insert(*t, *id);
         }
     }
 
@@ -2978,10 +3022,23 @@ fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     tx.core.settings_due.clear();
     // what the steps above marked stale is judged, and what turned invalid goes, in this
     // transaction
-    if tx.core.stale() {
-        r = then(r, || crate::apply::rejudged(tx, false).and_then(|_| crate::retention::drop_invalid(tx)));
+    // what the steps above marked stale is judged, and what turned invalid goes, in this
+    // transaction; what was let go and may give now is missing again (`retention::let_go_moved`),
+    // judged again with the rest (a reopened part moves no role, so it ends)
+    let mut guard = osis_base::loop_guard::LoopGuard::new("Engine::run (let-go commits wanted as roles move)");
+    loop {
+        if tx.core.stale() {
+            r = then(r, || crate::apply::rejudged(tx, false).and_then(|_| crate::retention::drop_invalid(tx)));
+        }
+        tx.core.drop_due.clear();
+        let due = tx.core.let_go_due.len() as u64;
+        if r.is_err() || due == 0 {
+            break;
+        }
+        r = then(r, || crate::retention::let_go_moved(tx));
+        guard.round(due, || (3, "reopening let-go commits moves no role".into()));
     }
-    tx.core.drop_due.clear();
+    tx.core.let_go_due.clear();
     if !tx.core.asks_due.is_empty() {
         r = then(r, || crate::sync::missing::judge_due(tx));
     }

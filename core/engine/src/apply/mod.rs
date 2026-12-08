@@ -1942,24 +1942,21 @@ impl Engine {
     /// No entry in the sync store names a blob of commit `id` any more (sync's
     /// `store::follow::release`, or a test standing in for it): that carrier goes, and with its
     /// last carrier its pending copy (`carriers`). Another's held role commit giving nothing held
-    /// (`Meta::gives`, `Core::judge_gives`: not kept)
-    /// goes as never received, fetched again where present once needed, so what one peer brings
-    /// of it is bounded by that peer's budget alone, at a reader as at a store
-    /// (spec/validity.md §4 What a node keeps). Whether it went.
+    /// (`Meta::gives`, `Core::judge_gives`: not kept) is let go (`retention::let_go`): its bytes
+    /// go, so what one peer brings of it is bounded by that peer's budget alone, at a reader as
+    /// at a store (spec/validity.md §4 What a node keeps); its header stays while an entry of it
+    /// is known, and it is missing again, fetched, once what decides whether it gives moves.
+    /// Whether something went.
     pub fn release_entry(&mut self, id: &CommitId) -> Result<bool> {
         if !self.core.ix.pending.contains_key(id) {
             let me = self.core.tid();
-            if !self.core.ix.commits.get(id).is_some_and(|m| m.view.kind.is_role() && !m.gives() && m.view.signer != me) || self.core.ix.unresolved.contains(id) {
+            // one let go already holds no part
+            if !self.core.ix.commits.get(id).is_some_and(|m| m.view.kind.is_role() && !m.gives() && m.view.signer != me && (0..m.parts()).any(|ai| m.holds(ai))) || self.core.ix.unresolved.contains(id) {
                 return Ok(false);
             }
             let id = *id;
             self.run(|tx| {
-                let aspects: Vec<(Tid, osis_base::Ak)> = tx.core.ix.commits.get(&id).map(|m| m.header.aspects.iter().map(|a| (a.tid, a.ak.clone())).collect()).unwrap_or_default();
-                unindex_unreceived(tx, &id)?;
-                crate::sync::bodies::forget(tx, &id)?;
-                for (t, ak) in aspects {
-                    rebuild(tx, &t, &ak)?;
-                }
+                crate::retention::let_go(tx, &id)?;
                 tx.core.update_timelines();
                 Ok(())
             })?;

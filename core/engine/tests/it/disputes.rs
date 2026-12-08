@@ -235,11 +235,10 @@ fn of_the_other_side_only_the_contested_write_is_kept_and_switching_fetches_the_
     }
     let role = |f: &Fight| f.lp.peers[3].engine.roster(&f.t).get(&k).map(|e| e.role);
     assert_eq!(role(&f), Some(Role::Read), "its read alone");
-    f.lp.peers[3].engine.take_wakes();
     f.lp.peers[3].engine.choose(d.commit, d.op, d.holder, true).unwrap();
     assert_eq!(admins(&f, 3), (false, true), "b's side");
-    let s = f.t;
-    assert!(f.lp.peers[3].engine.take_wakes().pulled_anew.contains(&osis_engine::sync::Unit::thing(s)), "the other side is fetched anew");
+    let e = &f.lp.peers[3].engine;
+    assert!(g.iter().all(|c| e.core.ix.commits.get(c).is_some_and(|m| m.missing_parts().next().is_some())), "what was let go of the other side is wanted again");
     send_carried(&mut f.lp, 1, 3, &g);
     assert_eq!(role(&f), Some(Role::Write), "b's grant applies on b's side");
 }
@@ -301,6 +300,48 @@ fn letting_go_a_creation_rereads_what_waits_for_it() {
         assert!(e.release_entry(c).unwrap(), "g let go");
     }
     e.check_index();
+}
+
+// spec/validity.md §4 What a node keeps, notes/convergence-design.md (the principle): a role
+// commit let go as giving nothing is wanted again once a role on its thing moves. At peer 3, a's
+// lowering L of b drops b's grant g to k, and g is let go; then the mint admin's removal of a,
+// stamped before L, voids L: g counts missing, and once brought again it applies. Fails where a
+// let-go commit is forgotten (nothing wants it) or stays let go across the move.
+#[test]
+fn a_grant_let_go_is_wanted_again_once_its_lowering_is_void() {
+    let (mut lp, ps) = people(4);
+    let (a, b, c, k) = (ps[0], ps[1], ps[2], ps[3]);
+    let t = crate::flows::actor_of(&mut lp, 2, c);
+    lp.peers[2].engine.grant(&t, &a, &grant_of(Role::Admin)).unwrap();
+    lp.peers[2].engine.grant(&t, &b, &grant_of(Role::Admin)).unwrap();
+    lp.peers[2].engine.grant(&t, &k, &grant_of(Role::Read)).unwrap();
+    spread(&mut lp);
+    lp.advance(1000);
+    // c removes a first; a lowers b later, not having seen it; b grants k later still
+    let before = ids(&lp, 2);
+    lp.peers[2].engine.lower(&t, &Lowering { holder: a, new: None, retain: None }).unwrap();
+    let removal = new_ids(&lp, 2, &before);
+    lp.advance(1000);
+    let before = ids(&lp, 0);
+    lp.peers[0].engine.lower(&t, &Lowering { holder: b, new: None, retain: None }).unwrap();
+    let l = new_ids(&lp, 0, &before);
+    lp.advance(1000);
+    let before = ids(&lp, 1);
+    lp.peers[1].engine.grant(&t, &k, &grant_of(Role::Write)).unwrap();
+    let g = new_ids(&lp, 1, &before);
+    send_carried(&mut lp, 0, 3, &l);
+    send_carried(&mut lp, 1, 3, &g);
+    let role = |lp: &LocalPeer| lp.peers[3].engine.roster(&t).get(&k).map(|e| e.role);
+    assert_eq!(role(&lp), Some(Role::Read), "g gives nothing under L");
+    for x in &g {
+        assert!(lp.peers[3].engine.release_entry(x).unwrap(), "g let go");
+    }
+    let missing = |lp: &LocalPeer| g.iter().any(|x| lp.peers[3].engine.core.ix.commits.get(x).is_some_and(|m| m.missing_parts().next().is_some()));
+    assert!(!missing(&lp), "let go, not wanted");
+    send_carried(&mut lp, 2, 3, &removal);
+    assert!(missing(&lp), "L void: g is wanted again");
+    send_carried(&mut lp, 1, 3, &g);
+    assert_eq!(role(&lp), Some(Role::Write), "g applies");
 }
 
 // notes/disputes.md, Detection and sides (first received): a removal waiting for an entry's creation

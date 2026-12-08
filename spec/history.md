@@ -13,7 +13,7 @@
 ## 1. Bodies and deaths
 A body is a commit's blob as a node holds it; each of its deltas drops alone.
 - A **body** is the commit's blob (spec/sync-judgement.md §1): its held deltas, each in its thing's section. A delta dropping rewrites the body without it; the body leaves once every delta has.
-- A delta drops only: as covered (§5, §6), by expiry (§9), by purge (§8), as invalid (§10), as a fire out of history (§7), or with its thing at release (§12). A node drops nothing else on its own.
+- A delta drops only: as covered (§5, §6), by expiry (§9), by purge (§8), as invalid (§10), as a fire out of history (§7), as another's role commit giving nothing (spec/validity.md §4 What a node keeps), or with its thing at release (§12). A node drops nothing else on its own.
 - A write **dies** when a later write lasting at least as long supersedes it (spec/crdt.md §4.8).
 - The **live writes** of a body are the writes of its deltas that the node's state holds by dot, resets included, and each sequence element record of its deltas while the state holds the element's creation. An element's or entry's tombstone is not one of its creator's live writes, nor is a sequence record whose creation a reset pruned.
 - A held valid body is **replaced** when it holds a write dead in the node's state (spec/crdt.md §4.8 Which write) and joining it into the state leaves the state's canonical bytes unchanged (spec/crdt.md §3.3). It is judged against the state a snapshot ending with it would carry (spec/crdt.md §8), so only writes lasting as long count.
@@ -195,7 +195,8 @@ A node forgets a commit, header and ID included, only where forgetting changes n
 - **Covered or gone**: a node forgets an unlogged content commit or content compaction snapshot once each part of it is dropped as covered, as invalid, or as a fire out of history or past its expiry, is not held on a thing whose record is not held, or, of another's commit and not `created.0`, is not received and unanswered (spec/sync-judgement.md §4 Asked by ID).
 - **Purged**: it forgets an unlogged content commit of either class once nothing of it waits and it holds of it only parts gone for a purge: one at least, none past its `expires`, none permanent, none `created.0`, none listed (§13).
 - **Purge requests**: it forgets a commit carrying a purge request, each part dropped as covered or as invalid and one at least as invalid, once the commit is not lasting and the request holds the right over no delta it could name (no purge-by over any purge author its author could write gives it a right).
-- **Kept**: every other commit is kept: role commits, a thing's first commit (its `created.0` part never drops), a lasting commit, a commit carrying a request but as above, a snapshot not so covered.
+- **Let go**: it forgets an unlogged role commit of another's once each part of it is dropped as giving nothing (spec/validity.md §4 What a node keeps), is not held on a thing whose record is not held, or is not received and unanswered, one at least dropped so.
+- **Kept**: every other commit is kept: other role commits, a thing's first commit (its `created.0` part never drops), a lasting commit, a commit carrying a request but as above, a snapshot not so covered.
 - **Ephemeral**: an ephemeral commit goes whole, header included, once none of its parts is held and none waits (spec/sync-compaction.md §2); a purged one, or one with a part dropped as invalid, goes as a durable one.
 - **As never received**: a forgotten commit reads as never received: no list names it (spec/validity.md §1), and its covers stand for it.
   - A removal of its author names its writer's own cover instead (spec/validity.md §1.7 Own cover).

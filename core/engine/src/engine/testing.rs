@@ -734,6 +734,7 @@ fn tables(ix: &super::Indexes) -> Vec<(&'static str, &dyn Table)> {
         ("invalid", ix.invalid.entries()),
         ("missing", ix.missing.entries()),
         ("missing_things", ix.missing_things.entries()),
+        ("let_go", ix.let_go.entries()),
         ("ranges", ix.ranges.entries()),
         ("rotation_role", &*ix.rotation_role),
         ("overreach", &*ix.overreach),
