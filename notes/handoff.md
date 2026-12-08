@@ -8,7 +8,7 @@ Running again since Tess's return.
 - `davit-harness3-review`: review of harness part 3 (92f90e4b01: 57 tests migrated or marked; permanent deliver check; certificates item left; workflow).
 - `davit-forks-stores`: fork piece 5 (stores judge by every side); ForkGrant LeftOut and ForkSeed Stale model debt. Piece 4 done and reviewed (late-box 545b2ca493; its left-out loosening reverted as a non-fork leak, loop fixed by recording every blocked keyset 54f06a78e9).
 - `davit-content-first-review`: review of e87883fc82 (a covered-dropped part refetched when its epoch starts waiting) and the guessed invalid/purged case.
-- `davit-hang-review`: review of the hang fix (6b8065c768: refetch after an ended member's empty answer; WRITE_CAP storm detection; workflow).
+- `davit-harness4`: harness gives certificates only where sync would (last item of issues/engine-harness-whole-packages.md; workflow).
 - Issues triage 3 landed (bd9cef40c5): 157 to 127, merged by cause.
 - Snapshot piece 3: indexes on imbl, flattened maps, reviewed and landed (7d3b117572). Left for piece 3: growing map values, persistent `osis_perm::Timeline`, then delete remote `davit-snapshot-reads`.
 - Convergence piece 2 engine half, part 1: reviewed and landed (891ee1c897). Left: one want per commit, take_redeliver, take_wakes, let-go forget, Removed spec clauses; issues/stale-role-entries-while-wants-unanswered.md.
