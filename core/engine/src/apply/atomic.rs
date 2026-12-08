@@ -797,8 +797,9 @@ fn pend_again(tx: &mut Tx<'_>, judged: &BTreeSet<CommitId>) -> Result<()> {
 /// epoch's rotation. Inputs: the header, signed by the writer; the epoch's wait, its keyset's
 /// (`rotation::members::set_waiting`). Each such part leaves the state as a copy arriving now
 /// would wait: a held one (`retention::unhold`) with its bytes to the commit's pending copy
-/// (`late_parts`); one dropped as covered is missing, to be fetched (`retention::unhold_dropped`),
-/// since a waiting part keeps its body (spec/history.md §4) and cover drops only a joined one.
+/// (`late_parts`); one dropped as covered or invalid is missing, to be fetched
+/// (`retention::unhold_dropped`): a waiting part keeps its body and is judged only once its wait
+/// ends (spec/history.md §4, spec/commits.md §4), so neither drop holds for it.
 /// Cost: per move of a followed epoch's inputs, the commits naming that epoch.
 fn wait_again(tx: &mut Tx<'_>) -> Result<()> {
     let mut waits = std::mem::take(&mut tx.core.waits);
@@ -809,9 +810,9 @@ fn wait_again(tx: &mut Tx<'_>) -> Result<()> {
         let Some(m) = tx.core.ix.commits.get(&id).cloned() else { continue };
         let core = &*tx.core;
         let waits = |ai: &usize| m.header.aspects.get(*ai).is_some_and(|a| super::epoch_waits(core, &m.header, a).is_some());
-        let covered: Vec<usize> = (0..m.view.aspects.len()).filter(|ai| m.dropped(*ai).is_some_and(|d| d.as_cover()) && waits(ai)).collect();
+        let dropped: Vec<usize> = (0..m.view.aspects.len()).filter(|ai| m.dropped(*ai).is_some_and(|d| d.as_cover() || d.why == crate::engine::DropFor::Invalid) && waits(ai)).collect();
         let waiting: Vec<usize> = (0..m.view.aspects.len()).filter(|ai| m.holds(*ai) && waits(ai)).collect();
-        for ai in covered {
+        for ai in dropped {
             crate::retention::unhold_dropped(tx, &id, ai)?;
         }
         if waiting.is_empty() {

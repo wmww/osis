@@ -67,7 +67,7 @@ A body in history leaves a node only by purge, expiry or as invalid.
 - **Keep at least**: until a body leaves history, on the node's clock, compaction MUST NOT drop it and own replaces do not; a body kept while live is bound alike. Right holders MUST NOT delete it at peers that keep it unread before `MAX_DRIFT` past that, on their clock. A node judges the bound alike whether it may write or not.
 - **Dated per delta**: each delta of a body is dated for these bounds by its own writes alone, and bound by its own aspect's setting alone, only where that setting keeps history; the body leaves when every delta may. A delta replaced at r later than the clock leaves before r only by purge, expiry or as invalid, under purge on replace too. Where no history is kept a delta adds no bound, so a covered body none of whose deltas is kept drops at once.
 - **A request's commit**: every body of a commit carrying a purge request is kept at least until `wall_ms(ts) + ROLE_KEEP` or its `expires`, the earlier: its **purge floor**.
-- A **waiting part** (spec/commits.md §4) keeps its body until it applies; before that only a purge (§8 Waiting parts) or its expiry (§9) acts on it.
+- A **waiting part** (spec/commits.md §4) keeps its body until it applies; before that only a purge (§8 Waiting parts) or its expiry (§9) acts on it. A body dropped as covered or invalid whose part comes to wait counts as never received (§10) from then on.
 - **Out of history**, every node may drop a covered body (§5, §6) under any held valid writer's cover, whether or not that writer holds the right over it. A node takes no copy of a body out of history, fetches none and holds none as must-hold (spec/sync-judgement.md §3). Deleting it at peers that keep it unread stays a right holder's (spec/sync-compaction.md §1).
 - **Dropped stays dropped**: a body a node dropped as covered or out of history is not missing when a later setting puts it in history.
 - **Purge on replace**: a replaced body is under purge on replace when the entry governing its AK in the current setting is `purge_on_replace`, or it is under its AK's floor (§3). A fire never is: there the entry reads as no history.
@@ -175,7 +175,7 @@ A commit's `expires` ends every delta of it at every node at once.
 
 ## 10. Invalid deltas and never received
 A node keeps no delta it judges invalid, but its own and role commits'.
-- **Invalid**: a node drops a held delta it judges invalid at the end of the transaction that judged it, whatever its keep bounds, never as covered. A delta of an applied commit never received that it judges invalid drops so too, with no body, and is not fetched. An unjudgeable one (spec/commits.md §4) is not judged.
+- **Invalid**: a node drops a held delta it judges invalid at the end of the transaction that judged it, whatever its keep bounds, never as covered. A delta of an applied commit never received that it judges invalid drops so too, with no body, and is not fetched. An unjudgeable or waiting one (spec/commits.md §4) is not judged.
 - It keeps only:
   - a delta of a role commit: the role timeline reads every held grant-class part, of any validity (spec/validity.md §1), and a unit holds the commit whole (one giving nothing goes as §12 Charged out);
   - a delta of its own commit: its user is told the write was refused and may write it again.

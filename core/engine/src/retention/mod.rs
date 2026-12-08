@@ -466,12 +466,17 @@ fn goes_invalid(core: &Core, c: &CommitId, m: &crate::engine::Meta, ai: usize) -
     m.holds(ai) && drops_invalid(core, c, m, ai)
 }
 
-/// Whether part `ai` of `m` is judged invalid here and so is not held, nor missing: invalid and
+/// Whether part `ai` of `m` is judged invalid here and so is not held, nor missing: invalid,
 /// judgeable (a part judged on missing evidence is never judged invalid, spec/commits.md §4
-/// Unjudgeable: `apply::unjudgeable`), and neither a role commit's nor this node's own
-/// (`goes_invalid`).
+/// Unjudgeable: `apply::unjudgeable`) and not waiting for its write epoch (judged once the wait
+/// ends, spec/commits.md §4: `apply::atomic::wait_again`), and neither a role commit's nor this
+/// node's own (`goes_invalid`).
 fn drops_invalid(core: &Core, c: &CommitId, m: &crate::engine::Meta, ai: usize) -> bool {
-    !m.valid_at(ai) && m.view.signer != core.tid() && !m.view.kind.is_role() && !crate::apply::unjudgeable(core, c, &m.header, &m.view, ai)
+    !m.valid_at(ai)
+        && m.view.signer != core.tid()
+        && !m.view.kind.is_role()
+        && !crate::apply::unjudgeable(core, c, &m.header, &m.view, ai)
+        && !m.header.aspects.get(ai).is_some_and(|a| crate::apply::epoch_waits(core, &m.header, a).is_some())
 }
 
 /// Whether part `ai` of `m` goes once judged invalid, held or missing (`drop_invalid`).
@@ -654,9 +659,9 @@ pub(crate) fn unhold(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
     Ok(())
 }
 
-/// Part `ai` of `c`, dropped as covered, leaves the state for want of its body
+/// Part `ai` of `c`, dropped as covered or invalid, leaves the state for want of its body
 /// (`apply::atomic::wait_again`): missing and fetched again (`reopen_to_fetch`), its copy waiting
-/// on arrival; the aspect read again without what its covers' copies gave as its writes.
+/// on arrival; the aspect read again without what covers' copies gave as its writes.
 pub(crate) fn unhold_dropped(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
     reopen_to_fetch(tx, c, ai)?;
     if let Some(a) = tx.core.ix.commits.get(c).and_then(|m| m.header.aspects.get(ai).cloned()) {

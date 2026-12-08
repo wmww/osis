@@ -706,3 +706,72 @@ fn an_epoch_leaving_out_a_holder_whose_grant_is_not_taken_in_is_blocked() {
     lp.peers[DAVE].engine.reseal_after_pass(&y).unwrap();
     assert!(!openable(&mut lp, DAVE, &[x, y], q, q_keys).contains(&(y, Role::Read, written)), "Q opens what Bob wrote knowing its removal");
 }
+
+/// Q, granted write on Y, writes under Bob's later epoch, which waits at Dave (no removal), while
+/// Bob removes Q: the write is invalid at Dave. Taken with its epoch already waiting, it waits,
+/// not judged; taken first and dropped as invalid, it is missing once its epoch waits, and a copy
+/// fetched again waits (spec/commits.md §4: a delta that waits is judged when the wait ends;
+/// failed: judged and dropped while waiting, roles first or last). Once the epoch is taken in it
+/// drops as invalid, fetched again or not.
+#[test]
+fn an_invalid_write_waits_with_its_epoch() {
+    let base = || {
+        let mut w = world(true);
+        let lp = &mut w.lp;
+        let y = w.y;
+        let q = lp.peers[Q].engine.tid();
+        send_skipping(lp, P, BOB, &BTreeSet::new());
+        lp.role_duties(BOB).unwrap();
+        lp.peers[BOB].engine.grant(&y, &q, &grant(Role::Write)).unwrap();
+        // Dave: all of Bob's so far but the removal
+        send_skipping(lp, BOB, DAVE, &BTreeSet::from([w.rm]));
+        let before = lp.commit_ids(BOB);
+        super::tests::rotate_as(lp, BOB, y, &BTreeSet::from([Role::Sync, Role::Read]), &[]).unwrap();
+        let rot: BTreeSet<CommitId> = lp.commit_ids(BOB).difference(&before).copied().collect();
+        let w4 = newest_read(lp, BOB, y).unwrap();
+        lp.sync(BOB, Q).unwrap();
+        let before = lp.commit_ids(Q);
+        put_on(lp, Q, y, "w", 3);
+        let write = *lp.commit_ids(Q).difference(&before).next().unwrap();
+        let before = lp.commit_ids(BOB);
+        lp.peers[BOB].engine.lower(&y, &Lowering { holder: q, new: None, retain: None }).unwrap();
+        let lo: BTreeSet<CommitId> = lp.commit_ids(BOB).difference(&before).copied().collect();
+        (w, rot, write, lo, w4)
+    };
+    // content first, its body fetched again or not; roles first
+    for (roles_first, fetched) in [(false, true), (false, false), (true, true)] {
+        let (mut w, rot, write, lo, w4) = base();
+        let lp = &mut w.lp;
+        let y = w.y;
+        let ak = osis_base::Ak::new("x:m.0").unwrap();
+        let give = |lp: &mut LocalPeer, ids: &BTreeSet<CommitId>| {
+            for pk in lp.packages_for(BOB, DAVE).unwrap().into_iter().filter(|p| ids.contains(&p.id)) {
+                let _ = lp.peers[DAVE].receive(&pk.bytes, pk.blobs.clone());
+            }
+        };
+        let part = |lp: &LocalPeer| {
+            let m = lp.peers[DAVE].engine.core.ix.commits.get(&write).unwrap();
+            m.hold(m.aspect(&y, &ak).unwrap()).cloned()
+        };
+        let pending = |lp: &LocalPeer| lp.peers[DAVE].engine.pending().into_iter().any(|(c, r)| c == write && matches!(r, crate::Reason::Epoch(t, e) if t == y && e == w4));
+        let pk = lp.peers[Q].engine.package(&write).unwrap().unwrap();
+        if roles_first {
+            give(lp, &rot);
+            give(lp, &lo);
+        } else {
+            let _ = lp.peers[DAVE].receive(&pk.bytes, pk.blobs.clone());
+            give(lp, &lo);
+            assert!(matches!(part(lp), Some(crate::engine::Hold::Dropped(d)) if d.why == crate::engine::DropFor::Invalid), "dropped as invalid, its epoch not known: {:?}", part(lp));
+            give(lp, &rot);
+            assert!(matches!(part(lp), Some(crate::engine::Hold::Missing(_))), "missing once its epoch waits: {:?}", part(lp));
+        }
+        assert!(lp.peers[DAVE].engine.epochs(&y).unwrap().read.get(&w4).is_some_and(|i| i.waiting), "the epoch waits at Dave");
+        if fetched {
+            let _ = lp.peers[DAVE].receive(&pk.bytes, pk.blobs.clone());
+            assert!(pending(lp), "roles first {roles_first}: the write waits for its epoch: {:?}", part(lp));
+        }
+        send_skipping(lp, P, DAVE, &BTreeSet::new());
+        assert!(!pending(lp), "roles first {roles_first}: the epoch taken in");
+        assert!(matches!(part(lp), Some(crate::engine::Hold::Dropped(d)) if d.why == crate::engine::DropFor::Invalid), "roles first {roles_first}, fetched {fetched}: dropped as invalid with its epoch taken in: {:?}", part(lp));
+    }
+}
