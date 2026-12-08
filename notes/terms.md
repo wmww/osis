@@ -19,6 +19,7 @@ Each spec term is defined once, where its rule lives; spec/overview.md, Glossary
 - **Grant**: never "edge" for a grant, a grant write or a departure (not a word for a permission). **Edge** only for a graph's, where code or a model treats things as nodes: never in the spec or the API.
 - **May-grant** has no levels: a lower level is an arrangement (a thing holding the lower role with the flag).
 - **Lowering** and **timed admin write** are distinct: a timed admin write leaves an admin grant with an `until` and is no lowering (spec/validity.md §1.1).
+- **Removed admin**, never "thief", "stolen key" or "attacker" for one: osis has admin removal, not theft; why an admin was removed is outside the model. A party acting against the rules is a **hostile** writer, reader or peer by what it does.
 - **Node**: never "device" (one machine may run many nodes; "device" is the machine).
 - **Accept**: a protocol step taking what is offered. A commit is **valid** or **applied**, never "accepted". A known gap kept because fixing it costs too much is **a violation of the strict model**, filed as a low issue: never an "accepted" leak, limit or loss.
 - No **team**: for an example say "an organization" or "a shared space"; for the concept, a holder or a realm.
