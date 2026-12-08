@@ -109,7 +109,7 @@ UNIFY = re.compile(r"(.*/)?Cargo\.toml|Cargo\.lock|\.cargo/.*", re.S)
 READERS = r"(include(_str|_bytes)?!|read_to_string|fs::read|File::open|\.join)\(.*(spec|notes|issues)/"
 SOURCE_READERS = r'(include_str!|include_bytes!|read_to_string|fs::read|File::open)\(.*\.rs"'
 # proc macros known to ignore doc attributes; any other reachable one makes a doc comment code
-DOCS_BLIND = {"curve25519-dalek-derive", "jiff-static", "tokio-macros", "tracing-attributes", "zeroize_derive"}
+DOCS_BLIND = {"bytemuck_derive", "curve25519-dalek-derive", "jiff-static", "tokio-macros", "tracing-attributes", "zeroize_derive"}
 
 
 def git(*args, check=True):
