@@ -1188,9 +1188,9 @@ pub struct Core {
     /// Things whose `retention^.0` deltas arrived, flipped or dropped this transaction: what their
     /// settings judge is judged again at its end (`retention::settings_changed`).
     pub settings_due: BTreeSet<Tid>,
-    /// Commits that moved in `Indexes::missing` this transaction, each with whether a part of it
-    /// came to count missing: their asks are judged at its end (`sync::missing::judge_due`).
-    pub asks_due: BTreeMap<CommitId, bool>,
+    /// Commits that moved in `Indexes::missing` this transaction: their asks are judged at its
+    /// end (`sync::missing::judge_due`).
+    pub asks_due: BTreeSet<CommitId>,
     /// Asks placed since `Engine::rejudge_asks` last ran.
     pub asks_new: BTreeSet<CommitId>,
     /// Commits with a part judged invalid this transaction (`Core::index_validity`): dropped at
@@ -2377,7 +2377,7 @@ impl Core {
             none_due: BTreeSet::new(),
             stripped_due: BTreeSet::new(),
             settings_due: BTreeSet::new(),
-            asks_due: BTreeMap::new(),
+            asks_due: BTreeSet::new(),
             asks_new: BTreeSet::new(),
             drop_due: BTreeSet::new(),
             names_moved: BTreeSet::new(),
@@ -2641,7 +2641,7 @@ impl Core {
     fn index_missing(&mut self, id: &CommitId, was: &BTreeSet<(Ak, Tid)>, now: &BTreeSet<(Ak, Tid)>) {
         // its ask is placed or dropped at the transaction's end (`sync::missing`)
         if was != now {
-            *self.asks_due.entry(*id).or_default() |= !now.is_subset(was);
+            self.asks_due.insert(*id);
         }
         for k in was.difference(now) {
             self.ix.missing.remove(k, id);
