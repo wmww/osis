@@ -6,7 +6,7 @@ Running again since Tess's return.
 
 ## In flight
 - `davit-conv-engine-review`: review and gate of convergence piece 2 engine half, part 1 (covers stripped; missing set). Left: one want per commit, take_redeliver, take_wakes, let-go forget, Removed spec clauses.
-- `davit-write-epoch`: the header must name the epoch the parts are sealed under (spec/keys.md §11 Writing); blocks forks piece 4. Pieces 1 and 3 reviewed and landed (fd909a40b4).
+- `davit-write-epoch-review`: review and gate of f34ae07d13 (header names the sealing epoch; a write with a rotation due rotates first, else is refused): check the availability change and a test that re-delivers a body.
 
 ## Landed this session, reviewed
 - Reader boxing and its limit 3: reviewed and landed (1ee63f0b91); `D0_relay_live` and `D0_hostile_out_seal` pass. Left in issues/waits-on-a-designated-node.md Next: relay via deposited copies, tip add and overlooked holder tests, deposit eviction, ended link.
