@@ -2,10 +2,10 @@
 > Summary: For the next coordinator: what is in flight, what waits on Tess, what comes next. The route is notes/priorities.md; standing rules notes/agents/coordinator.md. Written by Davit.
 
 ## State
-Winding down at Tess's request: running jobs finish and get their reviews; nothing new starts until she checks in.
+Wound down at Tess's request: every job is landed and reviewed; nothing is running. Start from Next and Waiting on Tess.
 
-## In flight (each gets its reviewer when it lands)
-- `davit-reader-box-fix-review`: review and gate of 4736252993 (reader box limit 3: no count while the holder is left out at a current keyset), incl. rerunning `D0_relay_live`. Reader boxing otherwise reviewed and landed.
+## Landed this session, reviewed (nothing in flight)
+- Reader boxing and its limit 3: reviewed and landed (1ee63f0b91); `D0_relay_live` and `D0_hostile_out_seal` pass. Left in issues/waits-on-a-designated-node.md Next: relay via deposited copies, tip add and overlooked holder tests, deposit eviction, ended link.
 - Snapshot piece 3, first half: reviewed and landed (e5a5f7ac7f). Left for piece 3: flattening, growing map values, persistent `osis_perm::Timeline`; rpds (now MIT) and immutable-chunkmap are alternatives to the hand-written `osis_base::pmap` worth measuring. Delete remote `davit-snapshot-reads` once piece 3 is done.
 - Convergence piece 2 streams half: reviewed and landed (0d4ca06592, test 41004d6b3d: a row-only entry is told not held, so held elsewhere never counts it). New issues: class-change-keeps-old-class-position, first-sync-lost-mid-fetch.
 
