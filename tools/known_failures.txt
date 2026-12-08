@@ -17,4 +17,4 @@ osis-engine/order::a_commit_pends_again_when_its_every_part_turns_unjudgeable - 
 osis-engine/disputes::refused_role_commits_come_back_large rate:OSIS_ORDERS_START=64,OSIS_ORDERS_SEEDS=1 issues/refused-dispute-write-not-pulled.md gives at reader 4; reader 3 holds other parts of it
 osis-engine/disputes::refused_role_commits_come_back_large rate:OSIS_ORDERS_START=59,OSIS_ORDERS_SEEDS=1 issues/refused-dispute-write-not-pulled.md gives at reader 4; reader 3 holds other parts of it
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=69027307860,OSIS_ORDER_LEN=60 issues/creation-part-epoch-circular.md missed by the wakes
-osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=2388029948,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md opened from the persisted index .*Table\("defeated"
+osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=2388029948,OSIS_ORDER_LEN=60 issues/defeated-index-unlike-reopen.md opened from the persisted index .*Table\("defeated"

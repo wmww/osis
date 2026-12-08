@@ -7,7 +7,7 @@ Running again since Tess's return.
 ## In flight
 - `davit-harness-review`: review of harness fidelity part 1 (root writes in their own commit, LocalPeer::fetch; ~30 hand-delivery tests left; workflow).
 - `davit-forks-exclusion-review`: review of fork piece 4 core (c4159652c3) incl. writing the owed randomized fork-story differential. Left in piece 4: path clause; switch-side applied writes (piece 6).
-- `davit-order`: finishing B for issues/part-joined-ahead-of-its-epoch.md (critical; 8 of 10 failing order seeds): a part whose epoch starts waiting re-pends to its pending copy; plus the covered-drop wake fix.
+- `davit-order`: a part whose write epoch starts waiting moves back to its pending copy (`atomic::wait_again`); any slot going under a stored late copy wakes it; landed, claimed for review. Left: issues/creation-part-epoch-circular.md.
 - `davit-keep-roles2-review`: review of letting go deleted (92234e1f29); gap issues/refused-dispute-write-not-pulled.md; mutate.py restore fix. Flood question still with Tess.
 - Issues triage 3 landed (bd9cef40c5): 157 to 127, merged by cause.
 - Snapshot piece 3: indexes on imbl, flattened maps, reviewed and landed (7d3b117572). Left for piece 3: growing map values, persistent `osis_perm::Timeline`, then delete remote `davit-snapshot-reads`.
