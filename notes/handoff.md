@@ -21,7 +21,7 @@ Running again since Tess's return.
 ## Next, in order
 1. Convergence piece 2, engine half (notes/convergence-design.md Build order 2): one want per commit replacing the per-cause missing-again paths, `take_redeliver`, the cover index, the missing set's forgetting, the remaining Removed spec clauses. Purge: a fallen purge's data is fetched back from any holder; with none it stays gone (Tess). Then piece 3 (inputs first).
 2. Snapshot reads pieces 4-7 (notes/snapshot-reads-design.md); piece 7 adds the node's own wake timer.
-3. Forks (go given: stores every side never narrowed, grant across sides role without keys, header accepted; notes/forks-principle.md Choices made): notes/forks-principle.md Build plan pieces 4-6 (pieces 1-2 done; piece 3, the write-epoch header, landed by davit-forks-header, awaiting review). Then rewrite spec/validity.md §5 and drop tools/spec_remap.py after the fork and convergence sections are rewritten.
+3. Forks (go given: stores every side never narrowed, grant across sides role without keys, header accepted; notes/forks-principle.md, Roles and keys, The store): notes/forks-principle.md Build plan pieces 4-6 (pieces 1-2 done; piece 3, the write-epoch header, landed by davit-forks-header, awaiting review). Then rewrite spec/validity.md §5 and drop tools/spec_remap.py after the fork and convergence sections are rewritten.
 4. Designated-node faces still to model: tip add, overlooked holder, deposit eviction, ended link (issues/waits-on-a-designated-node.md).
 
 ## Waiting on Tess

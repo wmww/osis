@@ -4,8 +4,8 @@
 ## Principle
 What applies is a function of the parts held and everything else held, never of arrival order or which parts came together (`order::held_set_decides`). A header or signature fault refuses the commit; each part is judged alone from the signed header, its bytes and held data. What cannot be judged yet waits in one place.
 
-## Standing judgements (spec/commits.md §4 Apply)
-Every check letting a part in is judged again whenever an input moves, unknown to known included, and no part counts toward letting itself in. The checks and what follows each:
+## Standing judgements
+Every check letting a part in is judged again whenever an input moves, and no part counts toward letting itself in (spec/commits.md §4 Standing judgements). Each check and what keeps it standing:
 - **Unjudgeable** (records, record chain, path grants): an unknown input waits; arrivals wake the commit (`waits::wakes_of`, `Wake::Record`). A grant write falling behind a part: `atomic::pend_again`. A record leaves only with its thing (`retention::needed`), so a part never turns unjudgeable for a record.
 - **Outside the node closure**: `Wake::Enters`; leaving is retention's (`retention::leaving`).
 - **Epoch wait** (`apply::epoch_waits`): an epoch not known waits for nothing; one turning waiting moves its joined parts to the pending copy (`atomic::wait_again`, each named epoch followed by `Waits::named_due`), one turning established wakes them (`Waits::epochs_due`). A joined part already dropped as covered goes missing and is fetched again (`retention::unhold_dropped`): a waiting part keeps its body, and only a joined one is covered.

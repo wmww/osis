@@ -31,7 +31,7 @@ What breaks the requirement, found by auditing an earlier design that marked a t
 - **Only head epochs open whole**, the head being the current epochs covering every departure the node knows (spec/sync-store.md §3): a removed direct writer's random rotation, concurrent with its removal, is current beside the removal's but not covering.
 - **A departure through a holder at sync blocks the thing's head** until a rotation, which its writers make before writing (spec/keys.md §11 Encrypting under): the removed sync holder holds the epoch through the holder's old keyset.
 
-**Forks** (notes/forks-principle.md, proposal): a node's side decides which lowerings it applies, and a key or content part naming one it defeats waits there; a write under a shared pre-fork epoch counts on both sides (the ordinary removal race).
+**Forks** (notes/forks-principle.md): a node's side decides which lowerings it applies, and a key or content part naming one it defeats waits there; a write under a shared pre-fork epoch counts on both sides (the ordinary removal race).
 
 **May-grant** matters less than the properties above: narrowing it is acceptable where that fixes a problem. A path gives may-grant only where every hop gives admin or carries the flag (spec/permissions.md §2.3).
 

@@ -1,5 +1,5 @@
 -------------------------------- MODULE Sides --------------------------------
-(* Stores and storage during a dispute (notes/disputes.md, Storage under a fork). *)
+(* Stores and storage during a dispute (superseded: notes/forks-principle.md, The store). *)
 (* Admins X and Y of thing A removed each other; each node takes a side and   *)
 (* runs the ordinary sync rules (spec/sync-judgement.md §3) over its side's          *)
 (* validity. One store, one unit L (both sides act there with the same    *)

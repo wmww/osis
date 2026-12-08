@@ -1,7 +1,7 @@
 # Sync convergence: compaction, purge and deletion
 > Summary: Why spec/sync-judgement.md §3-§5 and spec/sync-compaction.md §1 are shaped as they are: one judgement per body, covered means redundant, carriers, purge, tombstones; the TLC findings.
 
-**Principle:** convergence is the one rule: per body under a unit must-hold, may-hold or must-not-hold, judged alike at every node from what it checked; join, leave, compaction and repair after a bad deletion are all this rule. notes/convergence-design.md generalizes it (every refusal a standing verdict re-judged as its inputs move); its pieces 2-3, not built, replace the change-of-ground and role-entries-first clauses cited below.
+**Principle:** convergence is the one rule: per body under a unit must-hold, may-hold or must-not-hold, judged alike at every node from what it checked; join, leave, compaction and repair after a bad deletion are all this rule. notes/convergence-design.md generalizes it (every refusal a standing verdict re-judged as its inputs move); its piece 3 (inputs first), not built, replaces the change-of-ground and role-entries-first clauses cited below.
 
 TLC findings S1-S18 are core/test/tla/sync/AMBIGUITIES.md's (its section numbers are not the spec's).
 

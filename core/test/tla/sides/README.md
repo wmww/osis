@@ -1,5 +1,5 @@
 # Sides (TLA+)
-> Summary: TLC model of stores and storage under a fork of a thing (notes/disputes.md, Storage under a fork): nodes on side X or Y run the ordinary sync rules over their side's validity at one store; step 6 candidates as modes. Results: at units both sides use, deletes at stores follow a "no side needs it" rule (the per-reason gate alone keeps every superseded one-side write forever); the forked thing's own unit works as a store branch per side, with members carrying clean bodies across; logging again once, a neutral view, per-aspect, the parties' own writes and ungated one-side covers fail.
+> Summary: Superseded, deleted with fork piece 5: stores under a fork are now judged by every side (notes/forks-principle.md, The store); this model reads a party's writes as valid on both sides. TLC model of stores and storage under a fork of a thing: nodes on side X or Y run the ordinary sync rules over their side's validity at one store; step 6 candidates as modes. Results: at units both sides use, deletes at stores follow a "no side needs it" rule (the per-reason gate alone keeps every superseded one-side write forever); the forked thing's own unit works as a store branch per side, with members carrying clean bodies across; logging again once, a neutral view, per-aspect, the parties' own writes and ungated one-side covers fail.
 
 Files: `Sides.tla` (the model), `MC.tla` (scenarios), named `.cfg` instances, `matrix.sh` (every scenario under every mode), `ASSUMPTIONS.md`. A design exploration forked from `../sync` with notes/ at hand, not an independent spec check.
 
@@ -42,7 +42,7 @@ Named instances (`run.sh`): `kill_touch`, `purge_touch`, `strong_touch`, `branch
 
 Reading the branching rows: what is lost is a body first logged after the split (F: u; P: the purge) reaching only the logger's branch, fixed by members carrying clean bodies across. Lifting the gate at a branch changes no result. Q0 is a judgment resting on a write nobody logged yet: a complete pass cannot see it (concX passes it only because there the strong's side loses). With a concession, the conceded side's branch keeps what it had (P): nobody acts there any more.
 
-What the counterexamples are, and what follows from them: notes/disputes.md, Storage under a fork.
+The design that replaced these candidates: notes/forks-principle.md, The store.
 
 ## Not covered
 Several stores, several disputes (the `need` rule over more than two sides), honest concurrent rotations under branching, a removed admin branching from an old step, keep-at-least and `nobody`, live writes surviving a kill, covers resting on deaths that rest on a disputed write, deposits, the party erasing itself on a switch, stale views, clock skew.

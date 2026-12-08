@@ -26,7 +26,7 @@ instances=(
   "sync sync MC kept.cfg pass"
   "sync sync MC kept_after.cfg pass"
   "sync sync MC por_live.cfg pass"
-  "sides sides MC kill_touch.cfg pass"           # notes/disputes.md, Storage under a fork
+  "sides sides MC kill_touch.cfg pass"           # superseded by notes/forks-principle.md, The store
   "sides sides MC purge_touch.cfg pass"
   "sides sides MC strong_touch.cfg pass"         # a strong reference, judged after a complete pass
   "sides sides MC strong_nowait.cfg fail"        # negative control: judged at once
