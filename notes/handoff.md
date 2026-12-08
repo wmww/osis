@@ -14,7 +14,7 @@
 4. Order property: one let-go/sides seed and "missed by the wakes" seeds left (issues/order-plain-fails-on-main.md); refused dispute writes (issues/refused-dispute-write-not-pulled.md).
 5. Designated-node faces: relay via deposited copies, tip add and overlooked holder tests, deposit eviction, ended link (issues/waits-on-a-designated-node.md).
 
-6. Cleanup: about 325 uses of "thief"/"stolen" in spec, notes, issues, code and models to reword as removed admin or hostile writer (notes/terms.md), then a dead_words entry.
+6. Cleanup (next free slot): reword about 325 uses of "thief"/"stolen" as removed admin or hostile writer (notes/terms.md), and find other examples promoted into pervasive references (CLAUDE.md: do not promote examples to definitions) — scenario words, app examples, named characters used as concepts in spec, notes, issues, code and models; reword to model concepts; dead_words entries.
 
 ## Waiting on Tess
 - Every other question is an issue tagged `tess-call`.
