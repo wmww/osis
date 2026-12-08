@@ -34,6 +34,7 @@ A body drops in one of four ways: as covered once past its keep bound (live bodi
 - Cost (rare path): a part invalid on arrival is stored then dropped; one arriving before what makes it valid is fetched twice.
 
 ## Bodies coming back
+- **One verdict** (`retention::drop_stands`, spec/history.md §1 A drop stands while its reason does): whether a dropped part stays dropped is one function of what is held, by every reason at once. The indexes of its inputs only say which parts to judge again (`rejudge_drop`): purge falling (`purge::rejudge_purges`), a validity flip (`valid_again`), a cover's chain or own replaces losing it (`uncover`), a destruction falling (`destroy::reopen_fallen`), an epoch coming to wait (`unhold_dropped`). Not yet an input: the setting (spec/history.md §4 Dropped stays dropped).
 - **Never received**: a body dropped other than as covered counts as never received; `takes_late` admits a late copy, `reopen` clears its `Dropped`, the copy joins and is judged again. Nothing fetches it on its own; a holder judging it must-hold logs it again.
 - **Uncovered** (notes/engine-validity.md Uncovering): a body dropped as covered whose covers no longer carry it is missing again and fetched where present. Compaction dropped it everywhere a cover carried it, so often its live writes are lost.
 - **A snapshot falling** moves the aspect's fall mark (the facade's `sync/falls.rs`); the bodies dropped under it count missing again, fetched where a source still shows them.

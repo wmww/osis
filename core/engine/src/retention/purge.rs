@@ -4,7 +4,7 @@
 //! `rejudge_purges`), and `signers_could`, by roles of any validity at any time, for what must not
 //! turn on arrival (`could_stand`). A header never names role-class deltas (`Header::validate`).
 
-use super::{gone_of, hold_gone, list_gone, off_gone, purged_changed, reopen_to_fetch, unstrip, writes_of};
+use super::{gone_of, hold_gone, list_gone, off_gone, purged_changed, rejudge_drop, unstrip, writes_of};
 use crate::engine::Owned;
 use crate::engine::records::{self, Rd};
 use crate::engine::{Core, Engine, Tx};
@@ -553,7 +553,7 @@ pub(crate) fn rejudge_purges(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, changed: &mut 
             // never received until a copy comes; its leftover set aside for a rise before one
             unstrip(tx, &c, ai, true)?;
         } else if !m.missing(ai) {
-            reopen_to_fetch(tx, &c, ai)?;
+            rejudge_drop(tx, &c, ai)?;
         }
     }
     if leaving.is_empty() {

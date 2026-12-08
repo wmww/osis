@@ -247,8 +247,8 @@ fn reopen_fallen(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
     Ok(())
 }
 
-/// The parts on `t` that `t`'s destruction dropped count as never received and are fetched again.
-/// Whether one was a `keys.0` part.
+/// The parts on `t` that `t`'s destruction dropped are judged again (`rejudge_drop`): missing,
+/// fetched again. Whether one was a `keys.0` part.
 fn reopen_destroyed(tx: &mut Tx<'_>, t: &Tid) -> Result<bool> {
     let commits: Vec<CommitId> = tx.core.on_thing(t).collect();
     let mut keys = false;
@@ -256,8 +256,7 @@ fn reopen_destroyed(tx: &mut Tx<'_>, t: &Tid) -> Result<bool> {
         let Some(m) = tx.core.ix.commits.get(&c) else { continue };
         let destroyed: Vec<(usize, bool)> = m.dropped_parts().filter(|(_, d)| d.why == DropFor::Destroyed).filter_map(|(ai, _)| m.header.aspects.get(ai).filter(|a| a.tid == *t).map(|a| (ai, a.ak.as_str() == "keys.0"))).collect();
         for (ai, is_keys) in destroyed {
-            keys |= is_keys;
-            super::reopen_to_fetch(tx, &c, ai)?;
+            keys |= super::rejudge_drop(tx, &c, ai)? && is_keys;
         }
     }
     Ok(keys)

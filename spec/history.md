@@ -14,6 +14,7 @@
 A body is a commit's blob as a node holds it; each of its deltas drops alone.
 - A **body** is the commit's blob (spec/sync-judgement.md §1): its held deltas, each in its thing's section. A delta dropping rewrites the body without it; the body leaves once every delta has.
 - A delta drops only: as covered (§5, §6), by expiry (§9), by purge (§8), as invalid (§10), as a fire out of history (§7), or with its thing at release (§12). A node drops nothing else on its own.
+- **A drop stands while its reason does**: a dropped delta is judged again whenever an input of its drop moves, by what the node holds then. It stays dropped as covered while a cover carries it (§5, §6), as invalid while invalid (§10), by purge while a held request drops it (§8), with its destroyed thing while the thing stays destroyed (§11), and for good once expired or a fire out of history; neither a drop as covered nor one as invalid stands while its part waits (spec/commits.md §4 Apply). A delta whose drop no longer stands counts as never received (§10): it is fetched from any holder and judged on arrival; with none it stays gone, at every node alike.
 - A write **dies** when a later write lasting at least as long supersedes it (spec/crdt.md §4.8).
 - The **live writes** of a body are the writes of its deltas that the node's state holds by dot, resets included, and each sequence element record of its deltas while the state holds the element's creation. An element's or entry's tombstone is not one of its creator's live writes, nor is a sequence record whose creation a reset pruned.
 - A held valid body is **replaced** when it holds a write dead in the node's state (spec/crdt.md §4.8 Which write) and joining it into the state leaves the state's canonical bytes unchanged (spec/crdt.md §3.3). It is judged against the state a snapshot ending with it would carry (spec/crdt.md §8), so only writes lasting as long count.
@@ -67,7 +68,7 @@ A body in history leaves a node only by purge, expiry or as invalid.
 - **Keep at least**: until a body leaves history, on the node's clock, compaction MUST NOT drop it and own replaces do not; a body kept while live is bound alike. Right holders MUST NOT delete it at peers that keep it unread before `MAX_DRIFT` past that, on their clock. A node judges the bound alike whether it may write or not.
 - **Dated per delta**: each delta of a body is dated for these bounds by its own writes alone, and bound by its own aspect's setting alone, only where that setting keeps history; the body leaves when every delta may. A delta replaced at r later than the clock leaves before r only by purge, expiry or as invalid, under purge on replace too. Where no history is kept a delta adds no bound, so a covered body none of whose deltas is kept drops at once.
 - **A request's commit**: every body of a commit carrying a purge request is kept at least until `wall_ms(ts) + ROLE_KEEP` or its `expires`, the earlier: its **purge floor**.
-- A **waiting part** (spec/commits.md §4) keeps its body until it applies; before that only a purge (§8 Waiting parts) or its expiry (§9) acts on it. A body dropped as covered or invalid whose part comes to wait counts as never received (§10) from then on.
+- A **waiting part** (spec/commits.md §4) keeps its body until it applies; before that only a purge (§8 Waiting parts) or its expiry (§9) acts on it.
 - **Out of history**, every node may drop a covered body (§5, §6) under any held valid writer's cover, whether or not that writer holds the right over it. A node takes no copy of a body out of history, fetches none and holds none as must-hold (spec/sync-judgement.md §3). Deleting it at peers that keep it unread stays a right holder's (spec/sync-compaction.md §1).
 - **Dropped stays dropped**: a body a node dropped as covered or out of history is not missing when a later setting puts it in history.
 - **Purge on replace**: a replaced body is under purge on replace when the entry governing its AK in the current setting is `purge_on_replace`, or it is under its AK's floor (§3). A fire never is: there the entry reads as no history.
@@ -86,7 +87,7 @@ A body is covered by a held valid snapshot when joining the body into it changes
 - A valid snapshot body's copies all count in the join. An invalid snapshot's copies of writes whose own delta the node holds valid are left out.
 - A body the node cannot join, a snapshot whose pages it has not fetched, or a snapshot body it has not received establishes nothing: the body is neither covered nor uncovered (spec/sync-judgement.md §3).
 - A body holding no delta is covered, unless it is session-form and the snapshot's frontier has an entry for its session short of its counters. A lasting header is must-hold all the same (spec/sync-judgement.md §3).
-- A delta the node dropped as covered stays covered while one of its covers carries it (spec/validity.md §2.6 A snapshot that turns invalid), whatever later snapshots' tables say. Once none carries it, it counts as never received (§10), is fetched, and is judged on arrival by the covers held then.
+- A delta the node dropped as covered stays covered while one of its covers carries it (spec/validity.md §2.6 A snapshot that turns invalid), whatever later snapshots' tables say (§1 A drop stands while its reason does).
 - **Never received**: a valid delta of a held commit the node never received (spec/sync-judgement.md §3 Per blob) is covered by a held valid snapshot not held as its leftover whose tables reach it (spec/crdt.md §8), unless a held purge request naming it, that could hold the right over it (§2), is stamped before the snapshot. Until then it counts as never received.
 - A cover drops a delta only once the delta is past its keep bounds (§4), live or replaced, durable or ephemeral alike.
 - **Own cover**: a snapshot marked as an own cover (spec/validity.md §1.7 Own cover) drops a held body only at the node that wrote it. A delta never received drops under it at any node.
@@ -99,7 +100,7 @@ An author's later whole replaces cover its earlier commit as a snapshot would.
 - C drops as covered once two own replaces of C are held valid, and once out of history, at every node, writer or not. Must-hold judges it covered by the same test (spec/sync-judgement.md §3).
 - A commit with several parts goes only whole: every part it holds is covered by own replaces, and it goes once the latest of their keep bounds passes.
 - A body not yet fetched is not established as covered; a dropped one is.
-- An own replace that turns invalid, is purged or drops other than as covered gives nothing: a commit dropped under own replaces stays dropped only while two of them, or a valid snapshot covering it, are held valid; otherwise it is missing again (spec/validity.md §2).
+- An own replace that turns invalid, is purged or drops other than as covered gives nothing: a commit dropped under own replaces stays dropped only while two of them, or a valid snapshot covering it, are held valid (§1, spec/validity.md §2).
 - A delta with an expiry is judged by the join: a later own whole replace covers it, expired or not.
 
 ## 7. Signals
@@ -107,7 +108,7 @@ A durable fire is history from the moment it is written.
 - A delta on a signal without `+` (spec/data-model.md §2) is never joined into a state, and no snapshot carries or covers it. It is replaced at its own `ts`, under the entry governing its AK (§3); purge on replace reads as no history there, and a fire whose `ts` is below its AK's floor is out of history.
 - A writer MUST NOT write a fire the setting it holds would not keep; one written anyway is out of history at once.
 - Keep bounds apply unchanged (§4), D counting from its own `ts`; a T of forever keeps it for good.
-- Out of history a node may drop it. It takes no copy, fetches none and holds none as must-hold (spec/sync-judgement.md §3); one dropped as invalid that turns valid, or gone for a purge that falls, stays dropped.
+- Out of history a node may drop it. It takes no copy, fetches none and holds none as must-hold (spec/sync-judgement.md §3), and its drop stands for good (§1).
 - Expiry and purge apply to it per delta.
 - **`replaces`**: a delta may name a fire it replaces (spec/commits.md §1), with that fire's floor as its writer reads it (spec/keys.md §8 Floors: the floor of the epoch it opened or wrote that fire under; 0 where none is known).
 - It is **honored**, judged from headers alone, when the named commit O is listed on the same `(t, ak)` and valid (a purge tombstone counts), carries no `replaces` on that aspect, has the same verified purge author on `t`, and sorts before the delta by `(ts, ID)`. Otherwise the delta is a fire of its own.
@@ -137,7 +138,7 @@ A purge request drops the deltas it names that its author may purge, at every no
   - A node keeping the commit's name (§12) judges by the name's facts as by the header.
 - **Falling**: a request's judgement follows the role timeline the node holds, whatever the arrival order.
   - A delta a request comes to drop is dropped then.
-  - A delta gone by a request that no held request drops any more is no longer gone, and counts as never received (§10).
+  - A delta gone by a request that no held request drops any more is no longer gone (§1).
   - A snapshot held as a leftover for carrying a purged write stays a leftover without the write. The write comes back wherever its own body joins.
   - A copy of that snapshot arriving replaces the leftover, stripped of what is still gone. Until then the leftover counts as never received for fetching (spec/sync-judgement.md §4 Dropped bodies).
   - A body no node holds stays gone.
@@ -179,7 +180,7 @@ A node keeps no delta it judges invalid, but its own and role commits'.
 - It keeps only:
   - a delta of a role commit: the role timeline reads every held grant-class part, of any validity (spec/validity.md §1), and a unit holds the commit whole (one giving nothing goes as §12 Charged out);
   - a delta of its own commit: its user is told the write was refused and may write it again.
-- While a delta stays invalid and its commit is known (§12), a copy arriving again is not taken. Once valid it counts as never received and is fetched from any holder; with none it stays gone, at every node alike. Its writer and any node that held it valid log it again (spec/sync-judgement.md §4).
+- While a delta stays invalid and its commit is known (§12), a copy arriving again is not taken; once valid its drop no longer stands (§1). Its writer and any node that held it valid log it again (spec/sync-judgement.md §4).
 - A commit with no part held left and a part dropped as invalid stays known only while an entry of it is (spec/commits.md §4 Pending storage).
 - No node deletes a delta at peers for being invalid (spec/sync-judgement.md §3), and no node's own store keeps an entry of a body it judges invalid (spec/sync-judgement.md §4 Own store).
 - **Never received**: a body dropped other than as covered, invalid or out of history (a part missing when purged, a part of a released thing) counts as never received from then on. The node does not fetch it on its own; a copy arriving joins as a late part and is judged again; its holders log it while it is must-hold (spec/sync-judgement.md §3).

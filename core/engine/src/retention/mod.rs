@@ -363,24 +363,31 @@ pub(crate) fn coverers(core: &Core, c: &CommitId, ai: usize) -> Vec<CommitId> {
     out
 }
 
-/// Parts on `(tid, ak)` dropped as covered that no coverer carries any more (no coverer, or
-/// one covering a coverer and so on, is held and valid: each turned invalid, went missing or was
-/// dropped other than as covered, by a purge) are missing again (spec/validity.md §2.6), or
-/// dropped as invalid where judged so (`reopen_to_fetch`): they give nothing, as at a node that never held them, until the body arrives again (a node still
-/// holding it finds it uncovered and logs it again, spec/sync-judgement.md §3; sync fetches it again). The caller rebuilds the aspect. Whether any part went missing.
-pub(crate) fn uncover(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<bool> {
-    let core = &*tx.core;
-    // a held valid snapshot carrying its part
-    let carries = |s: &CommitId| {
-        let Some(m) = core.ix.commits.get(s) else { return false };
-        let Some(ai) = m.aspect(tid, ak) else { return false };
-        m.view.kind.is_compaction() && m.valid_at(ai) && !m.is_dropped(ai) && !m.missing(ai)
-    };
-    // per commit, whether a carrying snapshot is on its chain of covers, each judged once
-    // however many parts share its chain
-    let mut reached: HashMap<CommitId, bool> = HashMap::new();
-    let mut visiting: HashSet<CommitId> = HashSet::new();
-    let mut reaches = |c: &CommitId| -> bool {
+/// Per aspect, whether a held valid snapshot carrying a part dropped there is on a commit's
+/// chain of covers (`Dropped::covered_by`, through forgotten coverers), each commit judged once
+/// however many parts share its chain.
+pub(crate) struct Carried {
+    tid: Tid,
+    ak: Ak,
+    reached: HashMap<CommitId, bool>,
+}
+
+impl Carried {
+    pub(crate) fn new(tid: Tid, ak: Ak) -> Carried {
+        Carried { tid, ak, reached: HashMap::new() }
+    }
+
+    /// Whether a held valid snapshot on `c`'s chain of covers carries its part.
+    fn reaches(&mut self, core: &Core, c: &CommitId) -> bool {
+        let (tid, ak) = (&self.tid, &self.ak);
+        // a held valid snapshot carrying its part
+        let carries = |s: &CommitId| {
+            let Some(m) = core.ix.commits.get(s) else { return false };
+            let Some(ai) = m.aspect(tid, ak) else { return false };
+            m.view.kind.is_compaction() && m.valid_at(ai) && !m.is_dropped(ai) && !m.missing(ai)
+        };
+        let reached = &mut self.reached;
+        let mut visiting: HashSet<CommitId> = HashSet::new();
         let mut stack = vec![(*c, false)];
         while let Some((x, expanded)) = stack.pop() {
             if reached.contains_key(&x) {
@@ -400,14 +407,68 @@ pub(crate) fn uncover(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<bool> {
             stack.extend(ups.into_iter().filter(|y| !reached.contains_key(y) && !visiting.contains(y)).map(|y| (y, false)));
         }
         reached.get(c).copied().unwrap_or(false)
-    };
-    // the cover test that dropped it (`snapshot::covered`), on what is held now: a carrying
-    // snapshot, or two valid held own replaces later than it (any two, recorded or not)
+    }
+}
+
+/// Whether dropped part `ai` of `m` (commit `c`) stays dropped: its drop judged again, by every
+/// reason, from what is held now (notes/convergence-design.md point 5). Whatever moved, this is
+/// the one verdict; a drop it no longer upholds makes the part missing (`rejudge_drop`), asked
+/// for and judged on arrival, as at a node that never received it.
+/// - As covered, while a held valid snapshot on its chain of covers carries it (`Carried`), or two
+///   valid held own replaces later than it do (`snapshot::own_covers`; spec/validity.md §2.6,
+///   spec/history.md §6).
+/// - As invalid, while it is invalid, or a signal past its keep bound (spec/history.md §10).
+/// - Either, never while its write epoch waits: a waiting part keeps its body and is judged once
+///   its wait ends (spec/history.md §4, spec/commits.md §4 Apply).
+/// - Purged, expired or past its bounds (`DropFor::Other`), while a held request drops it (its
+///   own writes on the gone list, `is_gone`), and for good once expired or a signal past its
+///   keep bound (spec/history.md §8, §9).
+/// - With its thing's destruction, while the thing reads destroyed (spec/history.md §11).
+///
+/// Inputs: held commits' validity and drops, the gone lists (moved only by purge requests every
+/// holder judges alike), the epochs' waits, the destructions and the clock. Each is a function of
+/// the held set, so nodes holding the same uphold the same drops.
+pub(crate) fn drop_stands(core: &Core, c: &CommitId, m: &crate::engine::Meta, ai: usize, carried: &mut Carried) -> bool {
+    let Some(d) = m.dropped(ai) else { return true };
+    let Some(a) = m.header.aspects.get(ai) else { return true };
+    let now = core.now().0;
+    let waits = || crate::apply::epoch_waits(core, &m.header, a).is_some();
+    match d.why {
+        DropFor::Cover => !waits() && (carried.reaches(core, c) || snapshot::own_covers(core, c, &a.tid, &a.ak).len() >= 2),
+        DropFor::Invalid => !waits() && (!m.valid_at(ai) || past_signal_bound(core, &m.header, ai, now)),
+        DropFor::Other => m.header.expires.is_some_and(|t| t <= now) || past_signal_bound(core, &m.header, ai, now) || is_gone(core, c, ai),
+        DropFor::Destroyed => core.destroyed(&a.tid),
+    }
+}
+
+/// Judges dropped part `ai` of `c` again (`drop_stands`), an input of its drop having moved: one
+/// no longer upheld is missing (`reopen_to_fetch`). Whether it went missing. The caller rebuilds
+/// the aspect.
+pub(crate) fn rejudge_drop(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<bool> {
+    let core = &*tx.core;
+    let Some(m) = core.ix.commits.get(c) else { return Ok(false) };
+    let Some(a) = m.header.aspects.get(ai) else { return Ok(false) };
+    if !m.is_dropped(ai) || drop_stands(core, c, m, ai, &mut Carried::new(a.tid, a.ak.clone())) {
+        return Ok(false);
+    }
+    reopen_to_fetch(tx, c, ai)?;
+    Ok(true)
+}
+
+/// Judges again every part on `(tid, ak)` dropped as covered (`drop_stands`): a cover of the
+/// aspect fell, turned invalid, went missing or lost its copies. Each no cover carries any more is
+/// missing again, or dropped as invalid where judged so (`reopen_to_fetch`): it gives nothing, as
+/// at a node that never held it, until the body arrives again (a node still holding it finds it
+/// uncovered and logs it again, spec/sync-judgement.md §3; sync fetches it again). The caller
+/// rebuilds the aspect. Whether any part went missing.
+pub(crate) fn uncover(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<bool> {
+    let core = &*tx.core;
+    let mut carried = Carried::new(*tid, ak.clone());
     let mut lost = Vec::new();
     for (_, c) in core.ix.by_aspect.get(&(*tid, ak.clone())).into_iter().flatten() {
         let Some(m) = core.ix.commits.get(c) else { continue };
         let Some(ai) = m.aspect(tid, ak) else { continue };
-        if m.dropped(ai).is_some_and(|d| d.as_cover()) && !reaches(c) && snapshot::own_covers(core, c, tid, ak).len() < 2 {
+        if m.dropped(ai).is_some_and(|d| d.as_cover()) && !drop_stands(core, c, m, ai, &mut carried) {
             lost.push((*c, ai));
         }
     }
@@ -597,15 +658,15 @@ pub(crate) fn settings_changed(tx: &mut Tx<'_>) -> Result<()> {
     Ok(())
 }
 
-/// The parts `parts` dropped while invalid that are valid now are missing again (spec/history.md
-/// §10): they give nothing until the body arrives again, as at a node that never received it
-/// (sync fetches it from any holder; with none it stays gone at every
-/// node alike). A signal's past its keep bound stays dropped (`past_signal_bound`).
+/// The parts `parts` flipped valid: each dropped while invalid is judged again (`rejudge_drop`),
+/// missing once valid (spec/history.md §10): it gives nothing until the body arrives again, as at
+/// a node that never received it (sync fetches it from any holder; with none it stays gone at
+/// every node alike).
 pub(crate) fn valid_again(tx: &mut Tx<'_>, parts: &[(CommitId, usize)]) -> Result<()> {
-    let now = tx.now().0;
-    let back: Vec<(CommitId, usize)> = parts.iter().filter(|(c, ai)| tx.core.ix.commits.get(c).is_some_and(|m| m.dropped_invalid(*ai) && m.valid_at(*ai) && !past_signal_bound(tx.core, &m.header, *ai, now))).cloned().collect();
-    for (c, ai) in back {
-        reopen_to_fetch(tx, &c, ai)?;
+    for (c, ai) in parts {
+        if tx.core.ix.commits.get(c).is_some_and(|m| m.dropped_invalid(*ai)) {
+            rejudge_drop(tx, c, *ai)?;
+        }
     }
     Ok(())
 }
@@ -659,12 +720,14 @@ pub(crate) fn unhold(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
     Ok(())
 }
 
-/// Part `ai` of `c`, dropped as covered or invalid, leaves the state for want of its body
-/// (`apply::atomic::wait_again`): missing and fetched again (`reopen_to_fetch`), its copy waiting
-/// on arrival; the aspect read again without what covers' copies gave as its writes.
+/// Part `ai` of `c`, dropped as covered or invalid, its write epoch come to wait
+/// (`apply::atomic::wait_again`): the drop is judged again (`rejudge_drop`), so it leaves the
+/// state for want of its body, missing and fetched again, its copy waiting on arrival; the aspect
+/// read again without what covers' copies gave as its writes.
 pub(crate) fn unhold_dropped(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
-    reopen_to_fetch(tx, c, ai)?;
-    if let Some(a) = tx.core.ix.commits.get(c).and_then(|m| m.header.aspects.get(ai).cloned()) {
+    if rejudge_drop(tx, c, ai)?
+        && let Some(a) = tx.core.ix.commits.get(c).and_then(|m| m.header.aspects.get(ai).cloned())
+    {
         crate::apply::rebuild(tx, &a.tid, &a.ak)?;
     }
     Ok(())
