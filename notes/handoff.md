@@ -8,14 +8,14 @@ Running again since Tess's return.
 - `davit-forks-exclusion`: fork piece 4 (exclusion; Foreign and box records deleted; spec/validity.md §5 rewritten from the draft).
 - `davit-order`: order property failures (10 of 24 seeds on main; critical) classified and fixed where not fork code; the covered-drop wake bug.
 - `davit-dropped-lowering-review`: review of the keep-rule fix (82f5059397), plus a view on keeping every valid role commit instead of letting go (letting go keeps causing divergence: case 2 in issues/role-commit-let-go-needed.md).
-- `davit-issues3`: issues re-checked against today's work; merged by underlying cause (cleanup).
+- Issues triage 3 landed (bd9cef40c5): 157 to 127, merged by cause.
 - Snapshot piece 3: indexes on imbl, flattened maps, reviewed and landed (7d3b117572). Left for piece 3: growing map values, persistent `osis_perm::Timeline`, then delete remote `davit-snapshot-reads`.
 - Convergence piece 2 engine half, part 1: reviewed and landed (891ee1c897). Left: one want per commit, take_redeliver, take_wakes, let-go forget, Removed spec clauses; issues/stale-role-entries-while-wants-unanswered.md.
 
 ## Landed this session, reviewed
 - Reader boxing and its limit 3: reviewed and landed (1ee63f0b91); `D0_relay_live` and `D0_hostile_out_seal` pass. Left in issues/waits-on-a-designated-node.md Next: relay via deposited copies, tip add and overlooked holder tests, deposit eviction, ended link.
 - Snapshot piece 3, first half: reviewed and landed (e5a5f7ac7f). Left for piece 3: flattening, growing map values, persistent `osis_perm::Timeline` (the maps are `imbl`'s now, davit-imbl). Delete remote `davit-snapshot-reads` once piece 3 is done.
-- Convergence piece 2 streams half: reviewed and landed (0d4ca06592, test 41004d6b3d: a row-only entry is told not held, so held elsewhere never counts it). New issues: class-change-keeps-old-class-position, first-sync-lost-mid-fetch.
+- Convergence piece 2 streams half: reviewed and landed (0d4ca06592, test 41004d6b3d: a row-only entry is told not held, so held elsewhere never counts it). Open faces now under issues/diverged-while-held.md.
 
 ## Next, in order
 1. Convergence piece 2, engine half (notes/convergence-design.md Build order 2): one want per commit replacing the per-cause missing-again paths, `take_redeliver`, the cover index, the missing set's forgetting, the remaining Removed spec clauses. Purge: a fallen purge's data is fetched back from any holder; with none it stays gone (Tess). Then piece 3 (inputs first).

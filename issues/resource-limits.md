@@ -1,6 +1,6 @@
 # No node-wide resource bounds
 > Summary: One cause: holdings are bounded per input, per connection and per thing at most, never charged to a payer within a node-wide budget, so many connections, records, units or ephemeral commits grow a node's memory with their number, and where a fixed cap exists the cheapest party wins it: past `RECORD_BUDGET` a party proving fresh node things (free, sharing nothing) evicts every honest peer's record (repro below). What a later design must give, and what a parked design taught.
-> Priority: normal
+> Priority: low
 > Tags: security, sync, engine
 
 Inputs are validated (`MAX_*` wire and decode bounds, notes/decode-bounds.md) and storage rules of the model stand (deposit budgets, peer budget, the unread caps, `RECORD_BUDGET`); nothing bounds a node's total memory. The places that grow with connections, units or held state are the per-connection state of transport and sessions, peer filters, streams' per-source rows, deposits and opens maps, loose records, blob waits, memos, and ephemeral commits a node reads.
