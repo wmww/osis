@@ -17,10 +17,16 @@ ignore = [
 ]
 
 [licenses]
+# The rule: a dependency's licence must let osis ship under MIT (closed or open builds, static
+# linking). Permissive licences and file-level copyleft (MPL: changes to the MPL files themselves
+# stay MPL) pass; strong copyleft (GPL, AGPL, LGPL under static linking) does not. The list below
+# is that rule spelled out for cargo-deny, which only takes an allow-list. A licence missing from it
+# that meets the rule is added here, not worked around.
 unused-allowed-license = "allow"
 confidence-threshold = 0.9
 allow = [
     "MIT",
+    "MIT-0",
     "Apache-2.0",
     "Apache-2.0 WITH LLVM-exception",
     "BSD-2-Clause",
@@ -28,9 +34,10 @@ allow = [
     "ISC",
     "Zlib",
     "CC0-1.0",
+    "Unlicense",
     "Unicode-3.0",
-    # Boost: permissive, no attribution in binaries (Tess: fine for any crate)
     "BSL-1.0",
+    "MPL-2.0",
 ]
 
 [licenses.private]
