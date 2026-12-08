@@ -285,7 +285,7 @@ FlagW    := [i_from, i_to, Stamp, bool] | [i_from, i_to, Stamp, false, string]  
      - then a position write by its sibling key, none lowest;
      - a flag write `true` over `false`. An undelete's char is then taken from the copies of that flag.
 - A text char goes with the write carrying it: a creation's with the creation, an undelete's with its flag write (§5.7).
-- Copies of one creation under different stamps are one write (§5.7 Join).
+- Creations of one dot under different stamps are one write (§5.7 Join).
 - In a `Slots` position, a text slot's embedded records follow the register's winning copy (§7).
 
 ### 4.2 Prune
@@ -391,7 +391,7 @@ Retention dates a replaced body by the deaths of its writes (spec/history.md §1
   - A `Slots` position's slots are one position.
   - A slot's embedding of the register is the register's writes (§7).
 - A fragment's **winning writes** are those it holds, except:
-  - of a sequence element's position writes, `prev`. Only `cur` wins, unless it is the creation's own;
+  - of a sequence element's position writes, `prev`, and `cur` where it is the creation's own (it wins as the creation);
   - a text flag write that is not the winning one (§5.7);
   - a text creation while its winning flag is a delete;
   - in a map dot's records, a write beaten at its position by one in another record of the dot.
@@ -553,7 +553,7 @@ Text is a sequence of immutable chars, run-compressed; a list element holds a fr
 - An undelete newer than a reset that pruned the creation revives the flag, not the content.
 
 **Join**: union by dot, then prune.
-- `created`: one per dot, so copies under different stamps are one write. The greater stamp wins whole, anchor and char, and the lesser is dropped, also as a position write. Between equal stamps, copy order decides (§4.1).
+- `created`: one per dot, so creations of one dot under different stamps are one write. The greater stamp wins whole, anchor and char, and the lesser is dropped, also as a position write. Between equal stamps, copy order decides (§4.1).
 - `pos`: top-2 by stamp of the position writes and the surviving creation. Copies join by copy order.
 - `deleted`: max stamp, then `true` over `false`, then a char over none, then the greater char.
 - `R_elem`: max.

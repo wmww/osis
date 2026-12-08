@@ -183,7 +183,7 @@ Only read has floors: a holder granted without history is handed no read secret 
   - Any writer may leave a holder unboxed (notes/keys.md, Lockouts).
 
 ## 9. Established and current
- node uses an epoch only once it holds what establishes it, and seals new content only under current epochs.
+A node uses an epoch only once it holds what establishes it, and seals new content only under current epochs.
 
 - **Established**: an epoch e of r is established at a node (also at a node keeping the thing unread, from the role parts it holds, spec/sync-store.md §3 Head) when:
   - it is derived from an established epoch of the mint admin, or is a first epoch of a thing minted with a key whose minting commit is held valid; or
@@ -214,7 +214,7 @@ A holder leaving a role is a departure; an epoch covers it when its rotator name
   - a **rotator departure**: M authored the held rotation commit of a current epoch of r, as its **rotator**. The rotator holds the epoch's secret whatever the boxes say.
   - For a rotator, holding r on A counts any path with key access, through holders included.
   - A departure **concerns** the roles of A it left. A grant departure concerns each role above M's for keys, up to the most its start or grant writes gave it. A box or rotator departure concerns r alone.
-  - A departure from a holder of A, or from below one, other than a rotator departure, is none of A's: it reaches A only as that holder's new keyset (§5 Stale, Carried lowerings).
+  - A departure from a holder M of A, or from below M, other than a rotator departure, is none of A's but M's to rotate for: it reaches A only as M's new keyset, which makes A's boxes to M stale, with the lowerings of writers and admins that keyset carries (§5 Stale, Carried lowerings).
 - **Covers**: an epoch e of role r of A **covers** a departure of M that concerns r when it is a grant departure and some live entry of e's history box pins M below r. That entry must have its names met and be bound (§6) to a held valid keyset of e whose body's author holds r on A.
   - M's **tail** is its grant writes after the newest one that applies and gives it r or more, or all of them when none does.
   - The entry **pins** M below r when both hold:
@@ -227,7 +227,7 @@ A holder leaving a role is a departure; an epoch covers it when its rotator name
 - A rotator holding the role may name a departure it holds while boxing the departed party.
 
 ## 11. Blocked
- node encrypts only under an epoch not blocked at it: one that covers every departure the node knows and boxes only keysets the node may still seal to.
+A node encrypts only under an epoch not blocked at it: one that covers every departure the node knows and boxes only keysets the node may still seal to.
 
 - **Encrypting under** an epoch is wrapping under a key derived from its secret (spec/crypto.md §4); sealing or wrapping a box under its secret or a KEM key derived from it; signing a stamp or delete under a unit role key derived from it (spec/sync-store.md §2). A box carrying a secret is encrypted under its recipient's keyset, not under the epoch it carries. Opening a unit and reading are not encrypting under.
 - **Left out at**: a holder M of A is left out at, for r, each held valid keyset of M that a record taken in at a current epoch of r of A (§5 Left-out records) names for M with a cause that stands at the node. A cause **stands** by what its commit is there: a commit writing a keyset (a rotation commit, whatever else it writes) while held, valid or invalid; any other while one of its grant writes is a grant departure (§10) that its holder has there, not the node's own, or a grant giving no key access there.
@@ -266,7 +266,6 @@ Every current holder of a role is boxed at each of its current epochs, at the ne
   - A re-seal (§14) boxes a current holder at the current epochs it has no box at, and replaces none.
   - A re-seal by a node that may not rotate the role writes reader boxes and no history box.
 - A grant or re-seal boxes the holder at the current epochs held, whether or not an epoch is blocked at the node, after the rotations the node may make.
-- A departure from M, or from below M, is M's to rotate for. It reaches A's boxes only as M's new keyset, which makes them stale, with the lowerings of writers and admins that keyset carries (§5).
 - Sealing to M's keyset is encrypting under M's epoch. A node about to rotate, grant or re-seal A therefore first makes the rotations of A's holders it is required to make (§13), so that A's boxes name their new keysets.
 - **Standing for keys**: a grant write is taken in for keys at a node when both hold:
   - each box to its holder that its commit's valid `secrets.0` part on A puts names keysets taken in (§5);

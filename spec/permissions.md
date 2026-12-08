@@ -130,7 +130,7 @@ Every grant write is judged as one of four kinds (spec/validity.md §1.3 Passes)
 - **The may-grant exemption**: a commit's `secrets.0` and `keys.0` deltas on T stand or fall with its may-grant grants, instead of needing the roles spec/keys.md §2 Who rotates asks, when all of these hold, judged from the commit alone:
   - the commit puts a grant on T, and every grant it puts on T applies as a may-grant grant (spec/validity.md §1); a put applying as another kind, such as a self-removal, gives no exemption;
   - its `secrets.0` delta holds only new keyed entries and resets nothing: no value, field, map or entry;
-  - each of those entries is a box keyed to a grantee at or below its granted role, a box keyed to T's mint admin at the epoch of one of its frozen keysets, or a history box at or below the highest granted role;
+  - each of those entries is a box keyed to a grantee at or below its granted role, a box keyed to T's mint admin at the role and epoch of a frozen keyset the commit writes on T, or a history box at or below the highest granted role;
   - its `keys.0` delta, if any, writes only frozen keysets of roles at or below the granted one (spec/keys.md §3 Derived epochs, Freezing) and `steps` puts (spec/sync-store.md §3 Step key).
   - A **new keyed entry** is a put: the delta creates the entry's dot (spec/crdt.md §5.6).
 - A delta that breaks the exemption's conditions gets no exemption. It is judged like any such delta: it needs the highest role it rotates, boxes or records, and at least write (spec/keys.md §4 Boxes, spec/validity.md §2).

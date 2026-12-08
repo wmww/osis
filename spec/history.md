@@ -132,7 +132,7 @@ A purge request drops the deltas it names that its author may purge, at every no
 - A node does not sign a purge request that would drop none of the held deltas it names.
 - **Without the header**: a node judges a named delta whose header it does not hold by the held valid snapshots carrying its writes.
   - It judges the delta as stamped with its copies' `ts` and source, with no expiry, and of the class and purge author the snapshots' `Facts` state (spec/crdt.md §8).
-  - The delta drops only if the right stands by what every held valid snapshot carrying it states. A snapshot naming no author states nothing.
+  - The delta drops only if some held valid snapshot carrying it states a class and purge author, and the right stands by what each such snapshot states. A snapshot naming no author states nothing and is left out.
   - The delta's writes are its copies, stamped so. They are gone until the request no longer stands by them, or until the node holds the header, which then decides.
   - A node keeping the commit's name (§12) judges by the name's facts as by the header.
 - **Falling**: a request's judgement follows the role timeline the node holds, whatever the arrival order.
@@ -141,16 +141,15 @@ A purge request drops the deltas it names that its author may purge, at every no
   - A snapshot held as a leftover for carrying a purged write stays a leftover without the write. The write comes back wherever its own body joins.
   - A copy of that snapshot arriving replaces the leftover, stripped of what is still gone. Until then the leftover counts as never received for fetching (spec/sync-judgement.md §4 Dropped bodies).
   - A body no node holds stays gone.
-- **Re-snapshot**: after applying a request that may bring something back, a writer of a named aspect writes a compaction snapshot of it unless it already holds a fitting one.
+- **Re-snapshot**: a writer of an aspect named by a request that may bring something back there owes a compaction snapshot of the aspect.
   - A request **may bring something back** at a node where its author may purge a named delta that the node holds in either form:
     - with its header, the node's state holding a write of it or the node not having received its part;
     - without its header, the node's state holding copies of it.
-  - The duty falls on a writer of the aspect when, after applying the request, it holds no valid snapshot of the aspect that is not held as a leftover, has floor at least its seal floor and covers every named delta it had applied.
-  - The seal floor is spec/keys.md §17 Granted without history's; it is 0 on a thing never granted without history.
-  - The writer writes the snapshot from its whole state, under each unit it writes there, once it may write there.
   - A request that drops nothing here, or names only dead writes, asks for no snapshot.
+  - A **fitting** snapshot is a held valid snapshot of the aspect, not held as a leftover, with floor at least the writer's seal floor, covering every named delta the writer had applied. The seal floor is spec/keys.md §17 Granted without history's; it is 0 on a thing never granted without history.
+  - Once it may write there, the writer writes the snapshot from its whole state, under each unit it writes there, unless it holds a fitting one.
   - The duty outlives a restart. On an ephemeral aspect it goes with the aspect's held data.
-  - The duty ends with that snapshot, once a held valid snapshot not held as a leftover covers those deltas, or once the node may no longer write there.
+  - The duty ends once the writer holds a fitting snapshot, or may no longer write there.
 - **Dropping a body** destroys every local copy, its delta nonce and every local index entry derived from it. A leftover destroys every copy of the gone writes the same way; it is a local body, never logged, deleted at peers as a dropped one. A leftover is a body like a whole one for keep bounds and covering, and goes for a copy whose writes are no longer gone.
   - What a part was judged stays: its validity, the role its writes needed, and for a `secrets.0` or `keys.0` delta the epochs it boxed or keyed and the sealed names of its boxes (spec/keys.md §4 Boxes).
   - A dropped body cannot be undone (§14).
