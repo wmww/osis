@@ -1077,6 +1077,8 @@ impl World {
     pub fn deliver(&mut self, i: usize, input: Input) {
         // a recording thread's phases split by the node stepped (`costs::node`)
         let _node = osis_base::costs::node(i);
+        // a hung seed prints its backtrace here (`testenv::checkpoint`)
+        osis_base::testenv::checkpoint();
         self.deliveries += 1;
         *self.delivered.entry(i).or_default() += 1;
         let run = self.deliveries - self.run_from;

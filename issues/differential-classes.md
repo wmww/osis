@@ -1,5 +1,5 @@
 # Sync differential: failing classes
-> Summary: Classes of histories where the sync differential (`differential::histories_hold_their_closure_plain`, oracle held-model `addresses::closure`) finds a node diverging from the model or the reference: a caught-up reader lacking a must-hold body, a stub that never judges a role entry whose signer's record blob it dropped, a sync set holding a stub where the model holds none (an oracle gap), a storm, a node reading unlike the reference, a paired node with no role on its account, an engine Corrupt last seen at an older tree, a seed that hangs.
+> Summary: Classes of histories where the sync differential (`differential::histories_hold_their_closure_plain`, oracle held-model `addresses::closure`) finds a node diverging from the model or the reference: a caught-up reader lacking a must-hold body, a stub that never judges a role entry whose signer's record blob it dropped, a sync set holding a stub where the model holds none (an oracle gap), a storm, a node reading unlike the reference, a paired node with no role on its account, an engine Corrupt last seen at an older tree.
 > Priority: normal
 > Tags: sync, engine, tests
 
@@ -7,14 +7,14 @@ Its classes are faces of issues/diverged-while-held.md.
 
 Each class is a sync bug or an oracle/spec gap; each wants a hand-written test once understood (notes/principles.md, Never pin a seed). Seeds move whenever commit bytes or delivery order change: work from the printed script. Replay a seed: `OSIS_SYNC_START=<n> OSIS_SYNC_SEEDS=1 cargo test -p osis-sync --test it -- --ignored --exact differential::histories_hold_their_closure_plain` (add `OSIS_FULL=1` for full size: 3 accounts over 4 nodes; the 100 full-size seeds run in two `tools/heavy` holds of 50, about 120 s wall each). `OSIS_SYNC_SHRINK=1` shrinks a failing script, in a hold, from a copied test binary; it also says whether the shrunk script fails on seed 0's world. A script replays in a scratch test (`differential::holds_on(0, 3, 4, &script, String::new(), false)`; `played_with` to probe the world after).
 
-At 1bd0a91cfc full size fails 8 of 100 seeds; at dbd0c813b1 small size (backups and restores among the faults) failed 7 of the first 400; even seeds draw no faults.
+At c3593b0867 full size fails 1 of 100 seeds (88) and small size (backups and restores among the faults) 4 of the first 400 (167, 225, 257, 387); even seeds draw no faults.
 
 | Class | Seeds failing | Verdict |
 |---|---|---|
-| A caught-up reader lacks a must-hold body at quiet | full 3, 9, 25, 66, 84; small 3, 216, 319, 387, 844878757252 | not traced but 66: a position taken while a stub outlives the raise to read (issues/diverged-while-held.md, A position taken under the old class of S) |
-| A stub never judges a role entry: the signer's record blob dropped as unneeded | full 14 | sync/engine bug, cause checked; a convergence face (below) |
+| A caught-up reader lacks a must-hold body at quiet | small 387, 844878757252 | not traced; full 66 failed so from a position taken while a stub outlives the raise to read (issues/diverged-while-held.md, A position taken under the old class of S) |
+| A stub never judges a role entry: the signer's record blob dropped as unneeded | none now (full 14 did) | sync/engine bug, cause checked; a convergence face (below) |
 | A sync set holding a stub where the model holds none | small 225, 257 | oracle gap, cause checked (below) |
-| A storm past the delivery cap | full 79 | not traced |
+| A storm past the delivery cap | none now (full 79 did) | not traced |
 | A node reads a thing unlike the reference | full 88; small 696682297340 | not traced |
 | A node reads a thing the model has it not read | small 525814030063 | not traced |
 | A paired node holding no role on its account | small 167 | not traced |
@@ -40,9 +40,6 @@ Its cause and shape: issues/covered-drop-final.md.
 
 ## A storm past the delivery cap
 Full 79: one run past the cap. Not traced (the shrinker makes no progress on storms: notes/test-harnesses.md).
-
-## A seed that hangs
-`OSIS_SYNC_START=426304194871 OSIS_SYNC_SEEDS=1` (a gate's random seed) uses its whole CPU budget with no checkpoint reached, on main at 8439ef8a60 as after it. Not traced. A hung seed ends the binary before its summary, which tools/gate_failures.py counts NEW whatever tools/known_failures.txt lists: a gate drawing it fails until it is fixed.
 
 ## An engine Corrupt at the end of a history
 "end of history: Some(Corrupt(\"a verified delta failed to decode again\"))": the end-of-history check (`Engine` drop, `checked_states`) decoding a stored streamed delta again (`apply::atomic::stream_stored`) failed. No current seed reaches it; its last failing history (full-size seed 9 at 78d1462a33, store faults `Disk(3, 23, Crash)`, `Disk(4, 18, Fail)`, `Disk(2, 6, Fail)`) passes on main as a script. An engine invariant break until shown otherwise. To see it again: `tools/bin-at 78d1462a33 OUT -p osis-sync`, then seed 9 at full size from `core/sync`; print `r`'s error in `stream_stored` to learn which page or chunk failed.
