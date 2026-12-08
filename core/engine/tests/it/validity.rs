@@ -2055,7 +2055,7 @@ fn coverer_lowered_after_cover_drop_alike() {
                 // S1 gives nothing until fetched again
                 lp.peers[i].reexamine().unwrap();
                 assert!(tags(&mut lp, i, d).is_empty(), "Bob's commit held: {bob_held}; S1 missing");
-                lp.deliver(i, &pk(s1)).unwrap();
+                lp.fetch(i).unwrap();
             }
             lp.peers[i].reexamine().unwrap();
             let t = tags(&mut lp, i, d);
@@ -2388,9 +2388,7 @@ fn cover_drop_coverer_flips_back_alike() {
         // what went missing is fetched again (S1 uncovered; with Bob's removal first, Carol's
         // tag and S2, dropped while invalid, spec/history.md §10 Invalid); node-sync would drop S1
         // again under S2
-        for x in base.iter().chain([&s1]) {
-            lp.deliver(i, &all[x]).unwrap();
-        }
+        lp.fetch(i).unwrap();
         lp.peers[i].reexamine().unwrap();
         let t = (tags(&mut lp, i, d), lp.peers[i].engine.state(&d, &tags_ak).unwrap());
         if !bob_first {
@@ -4480,9 +4478,10 @@ fn a_write_making_things_beside_writes_reached_another_way_is_one_commit() {
         let x = lp.peers[1].engine.new_thing(&mut m, admin);
         m.set(x, &REG, &s("made")).unwrap();
         m.set(beside, &REG, &s(&format!("beside {n}"))).unwrap();
-        let before = lp.peers[1].engine.commit_ids().len();
+        // the node root's strong to Y goes in a commit of its own (spec/sync-set.md §1)
+        let before = lp.commit_ids(1).len();
         let id = lp.peers[1].commit(m).unwrap().unwrap();
-        assert_eq!(lp.peers[1].engine.commit_ids().len(), before + 1, "one commit");
+        assert_eq!(lp.commit_ids(1).len(), before + 1, "one commit");
         assert!(lp.peers[1].engine.header(&id).unwrap().is_split(), "{admin:?}: split");
         made.push(x);
     }
@@ -4819,7 +4818,7 @@ fn the_engine_states_one_path_for_a_creation() {
     let t = new_thing(&mut lp, 0);
     let made = |lp: &LocalPeer, i: usize, t: Tid| lp.peers[i].engine.commit_ids().into_iter().find(|c| lp.peers[i].engine.header(c).is_some_and(|h| h.aspects.iter().any(|a| a.tid == t && a.ak.as_str() == "created.0"))).unwrap();
     let h = lp.peers[0].engine.header(&made(&lp, 0, t)).unwrap();
-    assert!(h.things().len() > 1, "a creation writes the thing and its holder");
+    assert_eq!(h.things(), vec![t], "the node root's strong to it goes in a commit of its own (spec/sync-set.md §1)");
     assert_eq!(h.path, osis_commit::Paths::One(osis_commit::Path::default()));
     assert_eq!(path_bytes(&h), 18);
     // with a mint admin Bob holds by a grant

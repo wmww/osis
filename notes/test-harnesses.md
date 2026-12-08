@@ -53,6 +53,7 @@ A fixpoint loop a bug could keep going panics in debug builds past a bound from 
 
 ## Delivery by unit over `LocalPeer`
 - `LocalPeer::sync`/`sync_all` send what the units the receiver syncs carry, by the product's rule (`Engine::carried_under`), certificate parts to every node. Hand deliveries pick the same (`common::packages_for` and kin, each documented where defined).
+- **Fetching**: `LocalPeer::fetch(i)` is node-sync's ask by ID: what peer i counts missing (`Engine::parts_counting_missing`), from every other peer sending it under i's units. `deliver` never fetches (the ask is a round of its own, and a test may look at the state between): a test reaching a part counted missing again calls `fetch`, never re-delivers by hand, so it fails where the engine does not count the part missing.
 - An observer is an account granted read and holding the thing (`common::reader`, `LocalPeer::fresh_reader`); a role-less node keeps no content, so comparing its reads compares nothing.
 - A test's receive of forged or partial input goes through `common::unless_refused`, never `let _ =`.
 - `Package`/`deliver`/`sync` hand over plaintext: "who can read" claims use the sealed mode (`LocalPeer::sealed`, `deliver_sealed`).
@@ -86,7 +87,7 @@ Each binary's budget is its line in tools/test_cost.txt (notes/gate.md); where t
 - `Engine::local_census` keys keep the family's trailing `/` (`"pc/"`): a bare prefix reads no rows and a zero assert passes vacuously. Probe every row-count assert with its mechanism off.
 - `Hlc::peek` jumps to every received `ts`: a wait "until R's `ts`" ends when R arrives. A rule on wall clock reads `Hlc::wall`.
 - `local_peer::Peer::receive` wakes and re-examines after every ingest, hiding a skipped wake: probe through `Engine::ingest`. The order harness's `fetch_missing` never delivers what a node pulls anew.
-- `local_peer::Peer` fetches nothing the engine counts missing, but at a restart (`fetch_discarded`): a let-go commit counted missing again, a part valid again or uncovered, is the test's to deliver. It reads units pulled anew from `Engine::take_pulled_anew` (`Peer::pulled_anew`).
+- A `local_peer::Peer` alone fetches nothing the engine counts missing but at a restart (`fetch_discarded`); within a `LocalPeer` `fetch` does. Units pulled anew are read from `Engine::take_pulled_anew` (`Peer::pulled_anew`).
 - `LocalPeer::sync` carries no ephemeral commit (`memory_blob`, `ingest_memory`). A mutation changing nothing makes no commit.
 - A role commit past `grant`'s refusal needs `m.unchecked` plus `skip_writer_rules`.
 - A rolled-back `Engine::run` keeps what a trial cached in some `Core` maps: derive secrets from the store, never a trial-filled cache.

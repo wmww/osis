@@ -13,10 +13,11 @@ fn strong_m(m: &mut Mutation, from: Tid, to: Tid) {
     m.op(from, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(to)) }).unwrap();
 }
 
-/// Peer 0's commit `c`, whole.
+/// Peer 0's commit `c` as it sends it to peer 1 (`LocalPeer::package_carried`).
 fn give(lp: &mut LocalPeer, c: &CommitId) {
-    let pk = lp.peers[0].engine.package(c).unwrap().unwrap();
-    lp.deliver(1, &pk).unwrap();
+    if let Some(pk) = lp.package_carried(0, 1, c).unwrap() {
+        lp.deliver(1, &pk).unwrap();
+    }
 }
 
 /// Peer 0's commit `c` holding only its parts `keep` picks (by thing).
@@ -160,7 +161,7 @@ fn content_dropped_as_not_carried_comes_back_when_the_minting_strong_does() {
 // writes S, X's strong to W. Peer 1 takes W's commits and S before peer 2's grant (S waits for a
 // reach, W's content for W to enter), then the grant in the same pass.
 #[test]
-#[ignore = "issues/engine-harness-whole-packages.md: what pends at peer 1 is a commit Outside(peer 0's node thing) and one on a missing chain, nothing Outside(W) (outside.rs:191)"]
+#[ignore = "issues/engine-harness-whole-packages.md: at peer 1 one commit pends Outside(peer 0's account), one MissingChain, none Outside(W)"]
 fn a_grant_making_a_strong_valid_wakes_what_waits_on_its_target() {
     let reg = crate::common::ak("t:reg.0");
     let ((mut lp, x), ps) = base_n(3);

@@ -120,15 +120,16 @@ fn cost(n: usize) -> Cost {
 // pass of S did), spec/sync-judgement.md §2 (Logging certificates: except what an entry under the
 // unit already holds): a new reader syncing a closure from the node that minted it logs no copy
 // of what that node holds under each member's unit, so what the minting node fetches back from
-// the reader does not grow with the members: as many fetches and blobs at 5n members as at n.
-// (Bytes are not compared: which record blobs it fetches and drops, and their sizes, follow the
-// run's order.)
+// the reader does not grow with the members: as many fetches at 5n members as at n, and as many
+// blobs but one: a blob under a unit node 2 keeps is fetched or not by the run's order (at 2 and
+// 5 members, not at 1, 3, 4 or 8), where a copy per member would be 4 more. (Bytes are not
+// compared: which record blobs it fetches and drops, and their sizes, follow the run's order.)
 #[test]
 fn a_new_reader_logs_no_copy_of_what_its_source_holds() {
     let (small, large) = (cost(N), cost(LARGE));
     let (asked, answered) = ((small.sent(0, 2, "Fetch"), large.sent(0, 2, "Fetch")), (small.fetched.get(&(2, 0)).map_or(0, |m| m.len()), large.fetched.get(&(2, 0)).map_or(0, |m| m.len())));
     assert!(asked.1.0 <= asked.0.0, "the minting node fetched from the reader {} times at n, {} at 5n", asked.0.0, asked.1.0);
-    assert!(answered.1 <= answered.0, "the reader sent the minting node {} blobs at n, {} at 5n", answered.0, answered.1);
+    assert!(answered.1 <= answered.0 + 1, "the reader sent the minting node {} blobs at n, {} at 5n", answered.0, answered.1);
 }
 
 // spec/sync-streams.md §4 (Joining: opens from one Offer batch join in one Pull; Bodies: a

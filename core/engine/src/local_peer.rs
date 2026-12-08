@@ -1040,6 +1040,17 @@ impl LocalPeer {
         }
     }
 
+    /// Commit `id` as `from` sends it to peer `to`, `to`'s sync set as it stands
+    /// (`packages_under` for that commit alone); `None` where it sends none.
+    pub fn package_carried(&mut self, from: usize, to: usize, id: &CommitId) -> Result<Option<Package>> {
+        let synced = self.synced(to)?;
+        let Some(e) = self.peers.get_mut(from).map(|p| &mut p.engine) else { return Ok(None) };
+        match e.sent_parts(id, &synced)? {
+            Some(parts) => e.package_of_parts(id, &parts),
+            None => Ok(None),
+        }
+    }
+
     /// The units peer `i` syncs (`Engine::sync_set`).
     pub fn synced(&mut self, i: usize) -> Result<BTreeSet<crate::sync::Unit>> {
         match self.peers.get_mut(i) {
@@ -1133,12 +1144,54 @@ impl LocalPeer {
     }
 
     /// Delivers one package to peer `to`, after it is told of its grants (`tell_unless_held`).
+    /// What it then counts missing waits for `fetch`, as node-sync's ask is a round of its own.
     pub fn deliver(&mut self, to: usize, pk: &Package) -> Result<Ingested> {
         self.tell_unless_held(to)?;
         match self.peers.get_mut(to) {
             Some(p) => p.receive(&pk.bytes, pk.blobs.clone()),
             None => Ok(Ingested::Duplicate(pk.id)),
         }
+    }
+
+    /// Peer `to` fetches what it counts missing, as node-sync asks each source reading a unit
+    /// carrying it (spec/sync-judgement.md §4 Asked by ID; a source's row showing the entry
+    /// brings an unanswered one): each held commit with a part missing, from every other peer
+    /// sending such a part under the units `to` syncs (`Engine::sent_parts`), again while that
+    /// moves what counts missing: what a test calls where a node's next round would ask (after
+    /// a delivery, a side chosen, an entry let go). `sync` brings the same from its sender.
+    pub fn fetch(&mut self, to: usize) -> Result<()> {
+        let Some(p) = self.peers.get_mut(to) else { return Ok(()) };
+        let mut want = p.engine.parts_counting_missing();
+        let mut guard = osis_base::loop_guard::LoopGuard::new("LocalPeer::fetch (what counts missing)");
+        // each round fills a missing part or ends; a part counts missing again only as what
+        // decides it moves, at most once per commit held per round
+        while !want.is_empty() {
+            let synced = self.synced(to)?;
+            for (c, parts) in &want {
+                for from in (0..self.peers.len()).filter(|j| *j != to) {
+                    let Some(e) = self.peers.get_mut(from).map(|p| &mut p.engine) else { continue };
+                    let Some(sent) = e.sent_parts(c, &synced)? else { continue };
+                    if sent.is_disjoint(parts) {
+                        continue;
+                    }
+                    let Some(pk) = e.package_of_parts(c, &sent)? else { continue };
+                    let Some(p) = self.peers.get_mut(to) else { return Ok(()) };
+                    let _ = p.receive(&pk.bytes, pk.blobs)?;
+                    if !p.engine.core.ix.commits.get(c).is_some_and(|m| m.missing_parts().any(|ai| parts.contains(&ai))) {
+                        break;
+                    }
+                }
+            }
+            let Some(p) = self.peers.get_mut(to) else { return Ok(()) };
+            let now = p.engine.parts_counting_missing();
+            if now == want {
+                return Ok(());
+            }
+            let n = p.engine.core.ix.commits.len() as u64;
+            guard.round(now.keys().copied().collect::<Vec<_>>(), || (n + 2, format!("{n} commits held")));
+            want = now;
+        }
+        Ok(())
     }
 
     /// Peer `i`'s role duty as sync's `Life` runs it: for each held thing whose

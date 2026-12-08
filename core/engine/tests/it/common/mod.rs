@@ -388,10 +388,10 @@ pub fn packages_for(lp: &mut LocalPeer, from: usize, to: usize) -> Vec<Package> 
     lp.packages_for(from, to).unwrap()
 }
 
-/// Commit `id` as `from` sends it to peer `to` (`packages_for`); panics when no unit `to`
-/// syncs carries it.
+/// Commit `id` as `from` sends it to peer `to` (`LocalPeer::package_carried`); panics when it
+/// sends none.
 pub fn package_for(lp: &mut LocalPeer, from: usize, to: usize, id: CommitId) -> Package {
-    packages_for(lp, from, to).into_iter().find(|p| p.id == id).unwrap_or_else(|| panic!("{from} sends {to} no {id:?}"))
+    lp.package_carried(from, to, &id).unwrap().unwrap_or_else(|| panic!("{from} sends {to} no {id:?}"))
 }
 
 /// What `from` sends `p`, a node apart, in a sync: `packages_under` the units `p` syncs as it

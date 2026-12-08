@@ -22,10 +22,9 @@ pub(crate) fn spread(lp: &mut LocalPeer) {
 /// carry and its certificate parts; one with neither is not sent.
 pub(crate) fn send_carried(lp: &mut LocalPeer, from: usize, to: usize, ids: &[CommitId]) {
     for id in ids {
-        let synced = lp.synced(to).unwrap();
-        let Some(parts) = lp.peers[from].engine.sent_parts(id, &synced).unwrap() else { continue };
-        let pk = lp.peers[from].engine.package_of_parts(id, &parts).unwrap().unwrap();
-        lp.deliver(to, &pk).unwrap();
+        if let Some(pk) = lp.package_carried(from, to, id).unwrap() {
+            lp.deliver(to, &pk).unwrap();
+        }
     }
 }
 

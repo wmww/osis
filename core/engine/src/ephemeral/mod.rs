@@ -67,15 +67,7 @@ impl Engine {
             }
         }
         if eph_ops.is_empty() {
-            let local = self.core.node_root.and_then(|r| local_part(&mut m, r));
-            let id = self.run(|tx| {
-                let mut id = commit_in(tx, m)?;
-                if let Some(p) = local {
-                    let other = commit_in(tx, p)?;
-                    id = id.or(other);
-                }
-                Ok(id)
-            })?;
+            let id = self.run(|tx| commit_in(tx, m))?;
             return Ok(id.map(|id| self.written(id)));
         }
         // a memory commit's writes and a durable commit's are not one (spec/commits.md §2)
@@ -176,29 +168,4 @@ impl Engine {
             commit_in(tx, m)
         })
     }
-}
-
-/// The writes of `m` on node root `root`, taken out into a mutation of their own where `m` writes
-/// anything else too (`Engine::write`).
-fn local_part(m: &mut Mutation, root: Tid) -> Option<Mutation> {
-    part(m, |k| k.0 == root)
-}
-
-/// The writes of `m` on the aspects `of` picks, taken out into a mutation of their own where `m`
-/// writes anything else too.
-fn part(m: &mut Mutation, of: impl Fn(&(Tid, Ak)) -> bool) -> Option<Mutation> {
-    let others = !m.creates.is_empty() || !m.purge.is_empty() || m.aspects.keys().any(|k| !of(k));
-    if !others || !m.aspects.keys().any(&of) {
-        return None;
-    }
-    let mut l = Mutation::new();
-    l.acts_for = m.acts_for;
-    l.confined = m.confined;
-    let picked: Vec<(Tid, Ak)> = m.aspects.keys().filter(|k| of(k)).cloned().collect();
-    for k in picked {
-        if let Some(a) = m.aspects.remove(&k) {
-            l.aspects.insert(k, a);
-        }
-    }
-    Some(l)
 }

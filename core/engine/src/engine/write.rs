@@ -1230,14 +1230,40 @@ impl Engine {
     }
 }
 
-/// Commits `m` in `tx` as one commit (`one_commit`), the things it mints as actors first
-/// (`acting::mint_actors_in`); none when it changes nothing.
+/// Commits `m` in `tx` as one commit (`commit_mutation`), the things it mints as actors first
+/// (`acting::mint_actors_in`) and its writes on the node root after, in a commit of their own
+/// where it writes anything else: the root is local, with no unit (spec/sync-set.md §1), so a
+/// commit carrying a shared thing never carries it. The commit of `m`'s other writes, else the
+/// root's; none when it changes nothing.
 pub(crate) fn commit_in(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option<CommitId>> {
     let actors = std::mem::take(&mut m.actors);
     if !actors.is_empty() {
         super::acting::mint_actors_in(tx, actors, &mut crate::flows::Done::default())?;
     }
-    commit_mutation(tx, m)
+    let local = tx.core.node_root.and_then(|r| local_part(&mut m, r));
+    let id = commit_mutation(tx, m)?;
+    let Some(l) = local else { return Ok(id) };
+    let other = commit_mutation(tx, l)?;
+    Ok(id.or(other))
+}
+
+/// The writes of `m` on node root `root`, taken out into a mutation of their own where `m` writes
+/// anything else too (`commit_in`).
+fn local_part(m: &mut Mutation, root: Tid) -> Option<Mutation> {
+    let others = m.creates.keys().any(|t| *t != root) || !m.purge.is_empty() || m.aspects.keys().any(|k| k.0 != root);
+    if !others || !m.aspects.keys().any(|k| k.0 == root) {
+        return None;
+    }
+    let mut l = Mutation::new();
+    l.acts_for = m.acts_for;
+    l.confined = m.confined;
+    let picked: Vec<(Tid, Ak)> = m.aspects.keys().filter(|k| k.0 == root).cloned().collect();
+    for k in picked {
+        if let Some(a) = m.aspects.remove(&k) {
+            l.aspects.insert(k, a);
+        }
+    }
+    Some(l)
 }
 
 /// `commit_in` for any mutation.

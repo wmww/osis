@@ -26,6 +26,24 @@ impl Engine {
         (parts.iter().any(|ai| m.missing(*ai)), parts.into_iter().filter(|ai| m.stripped(*ai)).collect())
     }
 
+    /// Per held commit with an ask (`sync::missing`), the parts counting as never received as
+    /// read judges them (`body_missing`; short leftovers aside): what a test peer fetches
+    /// (`LocalPeer::fetch`).
+    #[doc(hidden)]
+    pub fn parts_counting_missing(&mut self) -> std::collections::BTreeMap<CommitId, BTreeSet<usize>> {
+        let asked: Vec<CommitId> = self.core.ix.asks.keys().copied().collect();
+        let mut out = std::collections::BTreeMap::new();
+        for c in asked {
+            let Some(missing) = self.core.ix.commits.get(&c).map(|m| m.missing_parts().collect::<Vec<usize>>()) else { continue };
+            let below = self.parts_below_floor(&c, missing.iter().copied());
+            let parts: BTreeSet<usize> = missing.into_iter().filter(|ai| !below.contains(ai)).collect();
+            if !parts.is_empty() {
+                out.insert(c, parts);
+            }
+        }
+        out
+    }
+
     /// Whether part `ai` of `c`, held as a snapshot's leftover, lacks a write no longer gone: an
     /// entry of the gone list its strips took left the list (its purge fell), so it counts as never
     /// received whole, its leftover read meanwhile (spec/history.md §8 Falling), until a copy replaces
