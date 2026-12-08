@@ -1,5 +1,5 @@
 # Sync differential: failing classes
-> Summary: Classes of histories where the sync differential (`differential::histories_hold_their_closure_plain`, oracle held-model `addresses::closure`) finds a node diverging from the model or the reference: a caught-up reader lacking a must-hold body, a stub that never judges a role entry whose signer's record blob it dropped, a sync set holding a stub where the model holds none (an oracle gap), a storm, a node reading unlike the reference, a paired node with no role on its account, an engine Corrupt last seen at an older tree.
+> Summary: Classes of histories where the sync differential (`differential::histories_hold_their_closure_plain`, oracle held-model `addresses::closure`) finds a node diverging from the model or the reference: a caught-up reader lacking a must-hold body, a stub that never judges a role entry whose signer's record blob it dropped, a sync set holding a stub where the model holds none (an oracle gap), a storm, a node reading unlike the reference, a paired node with no role on its account, an engine Corrupt last seen at an older tree, a seed that hangs.
 > Priority: normal
 > Tags: sync, engine, tests
 
@@ -40,6 +40,9 @@ Its cause and shape: issues/covered-drop-final.md.
 
 ## A storm past the delivery cap
 Full 79: one run past the cap. Not traced (the shrinker makes no progress on storms: notes/test-harnesses.md).
+
+## A seed that hangs
+`OSIS_SYNC_START=426304194871 OSIS_SYNC_SEEDS=1` (a gate's random seed) uses its whole CPU budget with no checkpoint reached, on main at 8439ef8a60 as after it. Not traced. A hung seed ends the binary before its summary, which tools/gate_failures.py counts NEW whatever tools/known_failures.txt lists: a gate drawing it fails until it is fixed.
 
 ## An engine Corrupt at the end of a history
 "end of history: Some(Corrupt(\"a verified delta failed to decode again\"))": the end-of-history check (`Engine` drop, `checked_states`) decoding a stored streamed delta again (`apply::atomic::stream_stored`) failed. No current seed reaches it; its last failing history (full-size seed 9 at 78d1462a33, store faults `Disk(3, 23, Crash)`, `Disk(4, 18, Fail)`, `Disk(2, 6, Fail)`) passes on main as a script. An engine invariant break until shown otherwise. To see it again: `tools/bin-at 78d1462a33 OUT -p osis-sync`, then seed 9 at full size from `core/sync`; print `r`'s error in `stream_stored` to learn which page or chunk failed.
