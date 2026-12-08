@@ -738,23 +738,19 @@ fn fresh_base() -> std::sync::MutexGuard<'static, Peer> {
 }
 
 /// Peer `by`, an admin of `g`, grants the fresh nodes under test read on it (`fresh`), their
-/// account's chain delivered to every peer first, every peer keeping their account: the grant's
-/// commits.
+/// account's chain delivered to every peer first as a sync carries it, every peer keeping their
+/// account: the grant's commits.
 fn grant_fresh(lp: &mut LocalPeer, by: usize, g: Tid) -> Vec<CommitId> {
-    let (reader, pks) = {
-        let mut b = fresh_base();
-        let pks: Vec<Package> = b.engine.commit_ids().iter().map(|id| b.engine.package(id).unwrap().unwrap()).collect();
-        (b.engine.tid(), pks)
-    };
+    let mut b = fresh_base();
+    let reader = b.engine.tid();
     // twice: some of the account is kept only once the first round's commits are held
     for _ in 0..2 {
         for i in 0..lp.peers.len() {
             lp.peers[i].know(&[reader]).unwrap();
-            for pk in &pks {
-                lp.deliver(i, pk).unwrap();
-            }
+            lp.take_from(&mut b, i).unwrap();
         }
     }
+    drop(b);
     lp.peers[by].engine.grant(&g, &reader, &grant(Role::Read)).unwrap().commits
 }
 
@@ -1642,10 +1638,10 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
             None => build(),
             Some(key) => kept(&format!("order::probe/{key}"), build),
         };
-        let mut ever: BTreeSet<osis_engine::sync::Unit> = probe.engine.sync_set().unwrap().ids.keys().copied().collect();
+        let mut ever: BTreeSet<osis_engine::sync::Unit> = osis_engine::local_peer::synced_by(&mut probe.engine).unwrap();
         for pk in packs[base..].iter().chain(&packs) {
             let _ = probe.receive(&pk.bytes, pk.blobs.clone());
-            ever.extend(probe.engine.sync_set().unwrap().ids.keys().copied());
+            ever.extend(osis_engine::local_peer::synced_by(&mut probe.engine).unwrap());
         }
         ever
     };

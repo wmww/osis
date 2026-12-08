@@ -343,10 +343,7 @@ pub fn told(lp: &mut LocalPeer, from: usize, to: usize, t: Tid) {
 pub fn reader(lp: &mut LocalPeer, admin: usize, t: Tid, seed: u64) -> osis_engine::local_peer::Peer {
     let mut p = osis_engine::local_peer::Peer::new(seed, lp.peers[admin].engine.now()).unwrap();
     lp.peers[admin].know(&[p.engine.tid()]).unwrap();
-    for id in p.engine.commit_ids() {
-        let pk = p.engine.package(&id).unwrap().unwrap();
-        lp.deliver(admin, &pk).unwrap();
-    }
+    lp.take_from(&mut p, admin).unwrap();
     p.engine.hold(osis_base::Strong(t)).unwrap();
     let me = p.engine.tid();
     lp.peers[admin].engine.grant(&t, &me, &grant(Role::Read)).unwrap();
@@ -397,7 +394,7 @@ pub fn package_for(lp: &mut LocalPeer, from: usize, to: usize, id: CommitId) -> 
 /// What `from` sends `p`, a node apart, in a sync: `packages_under` the units `p` syncs as it
 /// stands (an observer from `reader`, whose sync set its grant already moved).
 pub fn packages_for_peer(lp: &mut LocalPeer, from: usize, p: &mut osis_engine::local_peer::Peer) -> Vec<Package> {
-    let synced = p.engine.sync_set().unwrap().ids.keys().copied().collect();
+    let synced = osis_engine::local_peer::synced_by(&mut p.engine).unwrap();
     lp.packages_under(from, &synced).unwrap()
 }
 

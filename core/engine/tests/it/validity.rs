@@ -969,51 +969,53 @@ fn write_reg(lp: &mut LocalPeer, i: usize, t: Tid, v: &str) -> osis_engine::Resu
 }
 
 // spec/permissions.md §1.7 (a path climbs role grants, record grants included), spec/sync-judgement.md §2 Evidence of a unit: n0 is mint
-// admin of A, A writes B, B admin of C (n1 mint admin of B and C). n0's write on C applies at n0 and a receiver; a
-// node with no path may not write C. A fresh reader of C given n0's certificates for C but A's
-// raw record (the record-link step) holds nothing of the write until that record arrives.
+// admin of A, A writes B, B admin of C (n1 mint admin of B and C), n0 holding C by that path.
+// n0's write on C applies at n0 and at n1; a node with no path may not write C. A fresh reader of
+// C given what a sync of C sends it but A's raw record (the record-link step) holds nothing of
+// the write until that record arrives.
 #[test]
-#[ignore = "issues/engine-harness-whole-packages.md"]
 fn record_then_grant_chain_applies() {
     let mut lp = net(3, 0);
     lp.sync_all().unwrap();
-    let a = new_thing(&mut lp, 0);
-    let b = new_thing(&mut lp, 1);
+    let a = new_actor_thing(&mut lp, 0);
+    let b = new_actor_thing(&mut lp, 1);
     let c = new_thing(&mut lp, 1);
     // a reader of C holding neither A nor what A writes
     let obs = reader(&mut lp, 1, c, 0x5e3);
     lp.sync_all().unwrap();
-    let ab = grant_write(&mut lp.peers[1].engine, b, a, Some(grant(Role::Write)), None);
-    let bc = grant_write(&mut lp.peers[1].engine, c, b, Some(grant(Role::Admin)), None);
+    set_grant(&mut lp.peers[1].engine, b, a, Some(grant(Role::Write)), None);
+    set_grant(&mut lp.peers[1].engine, c, b, Some(grant(Role::Admin)), None);
     lp.sync_all().unwrap();
     assert!(write_reg(&mut lp, 2, c, "n2").is_err(), "no path: no write");
+    lp.hold_at(0, c);
+    lp.sync_all().unwrap();
     let w = write_reg(&mut lp, 0, c, "n0").unwrap().unwrap();
-    sync(&mut lp, 0, 2);
-    for i in [0, 2] {
+    sync(&mut lp, 0, 1);
+    for i in [0, 1] {
         assert_eq!(lp.peers[i].engine.get(&c, &ak("t:reg.0")).unwrap(), Some(s("n0")), "peer {i}");
     }
-    // the certificates carry the grants and the records, A's among them, raw
+    // C's certificates carry the records on the path, A's among them, raw
     let certs = lp.peers[0].engine.certificates(&osis_engine::sync::Unit::thing(c)).unwrap();
     assert!(certs.records.contains(&a));
-    assert!(certs.commits.contains_key(&ab) && certs.commits.contains_key(&bc));
     let mut fresh = LocalPeer::of(vec![obs], 1).unwrap();
-    for id in certs.commits.keys() {
-        let pk = lp.peers[0].engine.package(id).unwrap().unwrap();
-        fresh.deliver(0, &pk).unwrap();
+    let synced = fresh.synced(0).unwrap();
+    // what a sync of C sends it, but A's minting: C's unit carries A's record as a record blob
+    // alone (`certs.records`), which waits here
+    let pks: Vec<_> = lp.packages_under(0, &synced).unwrap();
+    let minting_a = |p: &osis_engine::local_peer::Package| lp.peers[0].engine.header(&p.id).is_some_and(|h| h.aspects.iter().any(|x| x.tid == a && x.ak.as_str() == "created.0"));
+    let (rest, pk): (Vec<_>, Vec<_>) = pks.into_iter().filter(|p| !minting_a(p)).partition(|p| p.id != w);
+    for x in &rest {
+        fresh.deliver(0, x).unwrap();
     }
-    let rec = |lp: &LocalPeer, t: &Tid| lp.peers[0].engine.core.created(t).cloned().unwrap();
-    let pk = lp.peers[0].engine.package(&w).unwrap().unwrap();
-    let r = fresh.deliver(0, &pk).unwrap();
+    let r = fresh.deliver(0, &pk[0]).unwrap();
     assert!(matches!(r, Ingested::Pending(_, osis_engine::Reason::MissingChain(_) | osis_engine::Reason::UnknownCreated(_))), "{r:?}");
     // the records it awaits, with their chains (a record nothing awaits is not kept)
-    let all = certs.records.iter().map(|t| rec(&lp, t)).collect();
+    let all = certs.records.iter().map(|t| lp.peers[0].engine.core.created(t).cloned().unwrap()).collect();
     fresh.peers[0].engine.learn_records(all).unwrap();
     // what was thrown out is fetched again once its record came
-    for id in certs.commits.keys() {
-        let pk = lp.peers[0].engine.package(id).unwrap().unwrap();
-        fresh.deliver(0, &pk).unwrap();
+    for x in rest.iter().chain(&pk) {
+        fresh.deliver(0, x).unwrap();
     }
-    fresh.deliver(0, &pk).unwrap();
     assert!(fresh.peers[0].engine.pending().is_empty(), "{:?}", fresh.peers[0].engine.pending());
     assert_eq!(fresh.peers[0].engine.get(&c, &ak("t:reg.0")).unwrap(), Some(s("n0")));
 }
@@ -1261,7 +1263,7 @@ fn late_invalid_part_unmerges_alike() {
         let who = lp.peers[i].engine.tid();
         // Bob takes its account's commits, as Alice did, so he can grant it
         for id in lp.peers[i].engine.commit_ids() {
-            if let Some(pk) = lp.peers[i].engine.package(&id).unwrap() {
+            if let Some(pk) = lp.package_carried(i, 1, &id).unwrap() {
                 lp.deliver(1, &pk).unwrap();
             }
         }

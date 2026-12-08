@@ -1199,8 +1199,9 @@ mod tests {
 
     fn send(lp: &mut LocalPeer, from: usize, to: usize, ids: &[CommitId]) {
         for id in ids {
-            let pk = lp.peers[from].engine.package(id).unwrap().unwrap();
-            lp.deliver(to, &pk).unwrap();
+            if let Some(pk) = lp.package_carried(from, to, id).unwrap() {
+                lp.deliver(to, &pk).unwrap();
+            }
         }
     }
 

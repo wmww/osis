@@ -68,8 +68,9 @@ fn a_held_grant_counts_only_where_its_thing_is_held() {
     new.sort_by_key(|c| e.header(c).unwrap().ts);
     let hand = |lp: &mut LocalPeer| {
         for c in &new {
-            let pk = lp.peers[0].engine.package(c).unwrap().unwrap();
-            lp.deliver(1, &pk).unwrap();
+            if let Some(pk) = lp.package_carried(0, 1, c).unwrap() {
+                lp.deliver(1, &pk).unwrap();
+            }
         }
     };
     hand(&mut lp);

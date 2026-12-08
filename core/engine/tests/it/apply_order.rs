@@ -191,7 +191,7 @@ fn sample(shape: Shape) -> usize {
     for t in &things[1..] {
         fresh.engine.hold(osis_base::Strong(*t)).unwrap();
     }
-    let mut synced: BTreeSet<osis_engine::sync::Unit> = fresh.engine.sync_set().unwrap().ids.keys().copied().collect();
+    let mut synced = osis_engine::local_peer::synced_by(&mut fresh.engine).unwrap();
     synced.extend(things.map(osis_engine::sync::Unit::thing));
     let mut packs: BTreeMap<CommitId, Package> = BTreeMap::new();
     for i in [0, 1, 2] {

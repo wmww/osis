@@ -1355,7 +1355,7 @@ fn an_ended_grant_departs_by_its_finalize() {
 
 /// Alice (0) is mint admin of C, K1 and K2; K1 and K2 are writers of C; o0 (1) writes K1; late (2)
 /// writes K2 (and reads K1 when `late_reads_k1`). Unless late reads K1 it never gets K1's
-/// `secrets.0` parts (they travel under K1's unit only), as with `spread_hiding`. Returns
+/// `secrets.0` parts (they travel under K1's unit only). Returns
 /// (lp, c, k1, o0).
 fn two_links(late_reads_k1: bool) -> (LocalPeer, Tid, Tid, Tid) {
     let (mut lp, ps) = people(3);
@@ -1372,35 +1372,10 @@ fn two_links(late_reads_k1: bool) -> (LocalPeer, Tid, Tid, Tid) {
     lp.peers[0].engine.grant(&k2, &pl, &grant_of(Role::Write)).unwrap();
     if late_reads_k1 {
         lp.peers[0].engine.grant(&k1, &pl, &grant_of(Role::Read)).unwrap();
-        spread(&mut lp);
-    } else {
-        spread_hiding(&mut lp, 2, k1);
     }
+    spread(&mut lp);
     lp.advance(1000);
     (lp, c, k1, po)
-}
-
-/// `spread`, but peer `to` gets every commit without its `secrets.0` parts of `hidden`.
-fn spread_hiding(lp: &mut LocalPeer, to: usize, hidden: Tid) {
-    lp.know_all().unwrap();
-    for _ in 0..2 {
-        for a in 0..lp.peers.len() {
-            let ids = lp.peers[a].engine.commit_ids();
-            let pks: Vec<_> = ids.iter().filter_map(|id| lp.peers[a].engine.package(id).unwrap()).collect();
-            for b in (0..lp.peers.len()).filter(|b| *b != a) {
-                for pk in &pks {
-                    if b != to {
-                        lp.deliver(b, pk).unwrap();
-                        continue;
-                    }
-                    let mut blob = osis_commit::CommitBlob::decode(&pk.bytes).unwrap();
-                    let hide: BTreeSet<usize> = blob.header.aspects.iter().enumerate().filter(|(_, x)| x.tid == hidden && x.ak.as_str() == "secrets.0").map(|(i, _)| i).collect();
-                    blob.parts.retain(|p| !hide.contains(&p.ai));
-                    let _ = lp.peers[b].receive(&blob.encode(), pk.blobs.clone());
-                }
-            }
-        }
-    }
 }
 
 // spec/keys.md §12 (holders: a box is stale only by M's keysets), spec/keys.md §12 Sealing:
@@ -1412,7 +1387,7 @@ fn unheld_holder_judged_by_keyset() {
     lp.peers[0].engine.lower(&k1, &Lowering { holder: po, new: None, retain: None }).unwrap();
     let (rot, still) = lp.peers[0].engine.ensure_rotated(&c).unwrap();
     assert!(still.is_empty() && rot.commits.len() == 1, "alice rotates C (K1 rotated with the removal)");
-    spread_hiding(&mut lp, 2, k1);
+    spread(&mut lp);
     assert!(lp.peers[2].engine.epochs(&k1).is_none_or(|e| e.read.held().next().is_none()), "late holds no K1 secret");
     assert!(lp.peers[2].engine.departures(&c).unwrap().is_empty(), "nothing departed from C");
     let (rot, still) = lp.peers[2].engine.ensure_rotated(&c).unwrap();
