@@ -6,7 +6,6 @@
 # file; PATTERN: a regex every failing unit of NAME (each seed line of its panic, or its whole
 # panic) must match (tools/gate_failures.py).
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=100902736133,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md letting go of role commits giving nothing \(\d+\) moved a read
-osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=100902736157,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md seed 100902736157, PartsAway
 osis-engine/order::a_commit_pends_again_when_its_every_part_turns_unjudgeable - issues/order-plain-fails-on-main.md letting go of role commits giving nothing \(\d+\) moved a read
 osis-engine/order::an_own_commit_turning_unjudgeable_stays_at_its_node - issues/order-plain-fails-on-main.md #\d+: no part valid at its author
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=167,OSIS_SYNC_SEEDS=1 issues/differential-classes.md paired by node \d+, holds no role on its account at quiet
@@ -15,11 +14,4 @@ osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=499555672371,OSIS_SYNC_SEEDS=1 issues/differential-classes.md keeps \d+ store entries under thing \d+'s unit, which it does not hold
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=696682297340,OSIS_SYNC_SEEDS=1 issues/differential-classes.md node \d+ reads thing \d+ unlike the reference
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=158330171871,OSIS_ORDER_LEN=60 issues/rotate-first-order-seeds.md missed by the wakes
-osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=578145537931,OSIS_ORDER_LEN=60 issues/rotate-first-order-seeds.md seed 578145537931, RecordOnly
-osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=578145537935,OSIS_ORDER_LEN=60 issues/rotate-first-order-seeds.md seed 578145537935, Addenda
-osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=578145537936,OSIS_ORDER_LEN=60 issues/rotate-first-order-seeds.md seed 578145537936, Purges
 osis-engine/order::held_set_decides_exhaustive rate:OSIS_ORDER_SEED=158330171871,OSIS_ORDER_LEN=40 issues/rotate-first-order-seeds.md shows other than the node keeping every body
-osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=12208942455,OSIS_ORDER_LEN=60 issues/rotate-first-order-seeds.md seed 12208942455, Addenda
-osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=12208942459,OSIS_ORDER_LEN=60 issues/rotate-first-order-seeds.md seed 12208942459, RecordOnly
-osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=702001733916,OSIS_ORDER_LEN=60 issues/rotate-first-order-seeds.md seed 702001733916, Lists
-osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=702001733919,OSIS_ORDER_LEN=60 issues/rotate-first-order-seeds.md seed 702001733919, Addenda

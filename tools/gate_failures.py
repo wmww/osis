@@ -159,6 +159,10 @@ def known(root=ROOT):
         if not (issue.startswith("issues/") and issue.endswith(".md") and os.path.isfile(os.path.join(root, issue))):
             errs.append(f"{KNOWN}:{n}: {issue}: no such issue file (fixed? drop the line)")
             continue
+        # the gate draws random seeds: a pattern naming the REPRO's own seed marks none of them KNOWN
+        if repro.startswith("rate:") and any(len(v) > 2 and v in pat for v in re.findall(r"\d+", repro)):
+            errs.append(f"{KNOWN}:{n}: its pattern names its REPRO's seed, which no gate draws: match the cause's words, or keep the seed in its issue alone")
+            continue
         try:
             pat = re.compile(pat, re.M)
         except re.error as e:

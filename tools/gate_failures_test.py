@@ -189,8 +189,8 @@ check("known counts", ([(x.counts, x.env, x.pattern.pattern) for x in ns["a"]], 
 check("counted envs", gate_failures.counted_envs(d), {"a": {"OSIS_ROLES_START": "0", "OSIS_ROLES_SEEDS": "2"}})
 _, errs = known("a rate:S=1 issues/known.md counts:x=1 p\nb - issues/known.md counts:x p\nc - issues/known.md counts:x=1\nd - issues/known.md counts:x=1 p\nd - issues/known.md q\n")
 check("known counts refuses", [e.split(":", 2)[-1].strip()[:40] for e in errs], ["a `counts:` line's REPRO is the setting ", "want `NAME REPRO ISSUE counts:CHECK=N,..", "want `NAME REPRO ISSUE counts:CHECK=N,..", "a test with a `counts:` line has no othe"])
-_, errs = known("a 1 issues/gone.md x\nb 2 issues/known.md\nc 3 notes/x.md x\nd 4 issues/known.md (\n")
-check("known refuses", [e.split(": ", 1)[1].split(":")[0] for e in errs], ["issues/gone.md", "want `NAME REPRO ISSUE PATTERN`, got 'b 2 issues/known.md'", "notes/x.md", "bad pattern '('"])
+_, errs = known("a 1 issues/gone.md x\nb 2 issues/known.md\nc 3 notes/x.md x\nd 4 issues/known.md (\ne rate:S=123,L=60 issues/known.md seed 123, Lists\n")
+check("known refuses", [e.split(": ", 1)[1].split(":")[0] for e in errs], ["issues/gone.md", "want `NAME REPRO ISSUE PATTERN`, got 'b 2 issues/known.md'", "notes/x.md", "bad pattern '('", "its pattern names its REPRO's seed, which no gate draws"])
 
 
 def summary(listed, stages, expected=None):
