@@ -6,7 +6,7 @@
 Replays (the first two listed in tools/known_failures.txt by their cause's words; the rest fail each with its own text, which no class pattern covers, so they are kept here alone):
 - `OSIS_ORDER_SEED=158330171871 OSIS_ORDER_LEN=60 cargo test -p osis-engine --test it -- --ignored --exact order::held_set_decides_plain`: order.rs `finish`, `applied by a full scan, missed by the wakes`.
 - the same with `OSIS_ORDER_LEN=40 ... order::held_set_decides_exhaustive`: `shows other than the node keeping every body`.
-- `OSIS_ORDER_SEED=578145537931 OSIS_ORDER_LEN=60 ... order::held_set_decides_plain` (also seeds ...935, ...936, 12208942455, 12208942459, 702001733916 (Lists), 702001733919, 525814030060 (Lists)): `histories judged differently by what was held` (RecordOnly, Purges, Addenda shapes); failing on main before the bounds drop, not traced, perhaps another cause.
+- `OSIS_ORDER_SEED=578145537931 OSIS_ORDER_LEN=60 ... order::held_set_decides_plain` (also seeds ...935, ...936, 12208942455, 12208942459, 702001733916 (Lists), 702001733919, 525814030060 (Lists), 71228507547): `histories judged differently by what was held` (RecordOnly, Purges, Addenda shapes); failing on main before the bounds drop, not traced, perhaps another cause.
 
 Shrunk (10 steps, `OSIS_ORDER_SHRINK=1`, about 15 min): node 1 writes t0; node 0 removes node 1 from t0; node 2 grants node 1 write again; node 1 writes (rotating t0 first). The lost commit's pending reason just before the scan is `Epoch(t0, n 3)`, node 1's rotation epoch.
 
