@@ -78,9 +78,13 @@ fn index_acting(core: &mut Core, id: &CommitId, h: &crate::engine::View) {
 }
 
 /// Adds a commit to the per-aspect and session range indexes, and to the commits by the write
-/// epochs header `hd` names (`Waits::note_named`).
+/// epochs header `hd` names, each epoch's wait followed (`Waits::follow_named`).
 pub(crate) fn index_commit(core: &mut Core, id: &CommitId, h: &crate::engine::View, hd: &Header) {
-    core.waits.note_named(*id, hd.epochs.iter().map(|(t, w)| (w.root(t), w.epoch)));
+    for (t, w) in &hd.epochs {
+        let k = (w.root(t), w.epoch);
+        core.ix.by_named_epoch.insert(k, *id);
+        core.waits.follow_named(k);
+    }
     crate::retention::names::held_again(core, id, &h.aspects);
     for a in &h.aspects {
         core.ix.by_aspect.insert((a.tid, a.ak.clone()), (h.ts, *id));
@@ -800,7 +804,7 @@ fn pend_again(tx: &mut Tx<'_>, judged: &BTreeSet<CommitId>) -> Result<()> {
 fn wait_again(tx: &mut Tx<'_>) -> Result<()> {
     let mut waits = std::mem::take(&mut tx.core.waits);
     let core = &*tx.core;
-    let ids = waits.named_due(|t, e| super::named_waits(core, t, e));
+    let ids = waits.named_due(|t, e| super::named_waits(core, t, e), |k| core.ix.by_named_epoch.of(k).into_iter().copied().collect());
     tx.core.waits = waits;
     for id in ids {
         let Some(m) = tx.core.ix.commits.get(&id).cloned() else { continue };

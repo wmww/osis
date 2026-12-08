@@ -726,6 +726,7 @@ fn tables(ix: &super::Indexes) -> Vec<(&'static str, &dyn Table)> {
         ("by_thing", ix.by_thing.entries()),
         ("paths_unknown", &*ix.paths_unknown),
         ("by_acting", ix.by_acting.entries()),
+        ("by_named_epoch", ix.by_named_epoch.entries()),
         ("purges_on", ix.purges_on.entries()),
         ("by_aspect", ix.by_aspect.entries()),
         ("aspect_things", ix.aspect_things.entries()),

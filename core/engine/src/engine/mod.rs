@@ -539,6 +539,9 @@ indexes! {
     /// while one is held (`retention::needed::Need::Acting`). Interim
     /// (issues/stated-path-certificates.md).
     pub by_acting: JSetMap<(Tid, Tid), CommitId>,
+    /// Held commits by the write epochs their headers name (`apply::index_commit`): a held part
+    /// waits again once its epoch does (`atomic::wait_again`).
+    pub by_named_epoch: JSetMap<(Tid, osis_crypto::Epoch), CommitId>,
     /// Node- and session-form ranges per (tid, ak, own source): (lo, commit) -> hi. Keyed by
     /// commit too: equivocating commits of one range are all held (spec/commits.md §4).
     pub ranges: JNested<(Tid, Ak, osis_crdt::Source), (u64, CommitId), u64>,
@@ -3875,9 +3878,6 @@ impl Engine {
                 assert!(d.is_none(), "{at} (want: this node's live index, got: its store loaded afresh), the {}", d.unwrap_or_default());
                 assert_eq!(fresh.perm_digest(false), self.core.perm_digest(false), "{at}: role timelines");
             }
-            // applied commits by named write epoch: none forgotten lingers (`apply::unindex`)
-            #[cfg(debug_assertions)]
-            assert_eq!(self.core.waits.named(), fresh.waits.named(), "{at}: applied commits by named write epoch");
             // the secrets each pending commit awaits, kept as its reads go (`apply::keys::reread_pending`),
             // are what reading every pending commit afresh finds not held: none held is missed
             for (c, live) in self.core.ix.pend_awaited.iter() {

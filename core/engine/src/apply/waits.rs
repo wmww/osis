@@ -398,11 +398,13 @@ pub(crate) struct Waits {
     epoch_of: BTreeMap<CommitId, BTreeSet<(Tid, osis_crypto::Epoch)>>,
     on_epoch: BTreeMap<(Tid, osis_crypto::Epoch), BTreeSet<CommitId>>,
     epoch_follow: EpochFollow,
-    /// Applied commits by the write epochs their headers name (`atomic::index_commit`, left by
-    /// `unindex`), each epoch's waiting followed by what it reads (`named_due`): a held part
-    /// waits again once its epoch does (`atomic::wait_again`).
-    on_named: BTreeMap<(Tid, osis_crypto::Epoch), BTreeSet<CommitId>>,
+    /// The wait of each write epoch held commits name (`Indexes::by_named_epoch`), followed by
+    /// what it reads (`named_due`): a held part waits again once its epoch does
+    /// (`atomic::wait_again`).
     named_follow: EpochFollow,
+    /// Epochs `named_due` stopped following in the transaction running: a rollback, which
+    /// brings back the commits naming them, follows them again (`retake_rolled_back`).
+    unnamed: Vec<(Tid, osis_crypto::Epoch)>,
     /// Records from record blobs nothing awaits yet (`Loose`).
     pub loose: Loose,
     /// Stamps a carrier of loose records whose every record was learned (`Engine::loose_feed`).
@@ -551,45 +553,29 @@ impl Waits {
         self.entries_of.get(id).map_or(&[], |v| v.as_slice())
     }
 
-    /// Applied commit `id` names write epochs `keys` (`atomic::index_commit`).
-    pub fn note_named(&mut self, id: CommitId, keys: impl Iterator<Item = (Tid, osis_crypto::Epoch)>) {
-        for k in keys {
-            self.on_named.entry(k).or_default().insert(id);
-            self.named_follow.0.want(k);
-        }
+    /// A held commit names write epoch `k` (`atomic::index_commit`).
+    pub fn follow_named(&mut self, k: (Tid, osis_crypto::Epoch)) {
+        self.named_follow.0.want(k);
     }
 
-    /// The applied commits by write epoch named (`Engine::check_index`).
-    #[cfg(debug_assertions)]
-    pub fn named(&self) -> &BTreeMap<(Tid, osis_crypto::Epoch), BTreeSet<CommitId>> {
-        &self.on_named
-    }
-
-    /// Commit `id`, naming write epochs `keys`, is no longer applied (`apply::unindex`).
-    pub fn forget_named(&mut self, id: &CommitId, keys: impl Iterator<Item = (Tid, osis_crypto::Epoch)>) {
-        for k in keys {
-            if let Some(s) = self.on_named.get_mut(&k) {
-                s.remove(id);
-                if s.is_empty() {
-                    self.on_named.remove(&k);
-                    self.named_follow.0.unwant(&k);
-                }
-            }
-        }
-    }
-
-    /// Of the applied commits naming a write epoch (`note_named`), those naming one `waits` now
-    /// judges waiting, of the epochs newly followed or whose inputs moved.
-    pub fn named_due(&mut self, waits: impl Fn(&Tid, &osis_crypto::Epoch) -> bool) -> Vec<CommitId> {
+    /// The held commits naming a write epoch (`ids`, `Indexes::by_named_epoch`) that `waits` now
+    /// judges waiting, of the epochs newly followed or whose inputs moved; an epoch no held
+    /// commit names is followed no more.
+    pub fn named_due(&mut self, waits: impl Fn(&Tid, &osis_crypto::Epoch) -> bool, ids: impl Fn(&(Tid, osis_crypto::Epoch)) -> Vec<CommitId>) -> Vec<CommitId> {
         let mut out = Vec::new();
         for k in self.named_follow.0.due() {
-            let Some(ids) = self.on_named.get(&k) else { continue };
+            let named = ids(&k);
+            if named.is_empty() {
+                self.named_follow.0.unwant(&k);
+                self.unnamed.push(k);
+                continue;
+            }
             let now = match self.named_follow.0.settle(&k, || waits(&k.0, &k.1)) {
                 Some((_, now)) => now,
                 None => self.named_follow.0.current(&k).unwrap_or(false),
             };
             if now {
-                out.extend(ids.iter().copied());
+                out.extend(named);
             }
         }
         out
@@ -669,14 +655,20 @@ impl Waits {
         }
     }
 
-    /// The transaction committed: what `retaken` took stays taken.
+    /// The transaction committed: what `retaken` took stays taken, and an epoch `named_due`
+    /// stopped following stays so.
     pub fn retake_committed(&mut self) {
         self.retaking.clear();
+        self.unnamed.clear();
     }
 
     /// The transaction (or a step of it) rolled back: what `retaken` took is listed again (a
-    /// superset is harmless: `flows::retake` judges each entry again).
+    /// superset is harmless: `flows::retake` judges each entry again), and the epochs
+    /// `named_due` stopped following are followed again.
     pub fn retake_rolled_back(&mut self) {
+        for k in self.unnamed.drain(..) {
+            self.named_follow.0.want(k);
+        }
         for (a, rs) in self.retaking.drain(..) {
             for r in &rs {
                 self.untaken_follow.0.want((a, *r));

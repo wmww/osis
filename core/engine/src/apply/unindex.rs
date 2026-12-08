@@ -82,7 +82,9 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
     }
     let core = &mut *tx.core;
     let Some(m) = core.take_meta(id) else { return Ok(()) };
-    core.waits.forget_named(id, m.header.epochs.iter().map(|(t, w)| (w.root(t), w.epoch)));
+    for (t, w) in &m.header.epochs {
+        core.ix.by_named_epoch.remove(&(w.root(t), w.epoch), id);
+    }
     let v = &m.view;
     for ai in 0..v.aspects.len() {
         unjudge_part(core, id, ai);
