@@ -676,7 +676,10 @@ fn read_group(r: &mut Reader<'_>, with_epoch: bool) -> Result<(Tid, Option<Write
 /// The groups of an aspect list, by tid strictly ascending (as `read_items` holds other lists'
 /// items by their bytes, which a group's length head would order instead): a repeated chunk of the
 /// list ends the read where it starts.
-fn read_groups(r: &mut Reader<'_>, with_epoch: bool) -> Result<(Vec<AspectEntry>, Vec<(Tid, WriteEpoch)>), Error> {
+/// A header's aspects and write epochs (`Header::aspects`, `Header::epochs`).
+type Groups = (Vec<AspectEntry>, Vec<(Tid, WriteEpoch)>);
+
+fn read_groups(r: &mut Reader<'_>, with_epoch: bool) -> Result<Groups, Error> {
     let n = r.array()?;
     let mut out = Vec::with_capacity(n.min(r.remaining() / MIN_GROUP));
     let mut epochs = Vec::with_capacity(if with_epoch { n.min(r.remaining() / MIN_GROUP) } else { 0 });
