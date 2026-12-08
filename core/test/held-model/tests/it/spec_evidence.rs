@@ -211,14 +211,7 @@ fn f2_copies_placed_at_logging_leave_a_unit_short_when_a_unit_changes() {
 /// all judges it valid.
 #[test]
 fn keysets_a_rotation_carries_the_lowerings_its_writer_holds() {
-    let pw = roles_model::paths::World::new(&[(X, A), (Y, D)]);
-    let mut w = World::new(pw, &[A, D]);
-    let (x, y, k) = (w.node(true, &[A]), w.node(true, &[A, D]), w.node(false, &[]));
-    w.write(x, |p| p.grant(X, 1, &[], A, K, Role::Write, &[]));
-    w.write(y, |p| p.grant(Y, 1, &[], D, A, Role::Write, &[]));
-    let r = w.write(x, |p| p.grant(X, 6, &[], A, K, Role::None, &[]));
-    let ks = w.rotate(y, &[r], |p| p.content(Y, 7, &[], D));
-    let late = w.write(k, |p| p.content(K, 8, &[A], D));
+    let (w, [r, ks, late]) = carrying();
     let rule = Rule::fixed();
     assert_eq!(fails(&w, &rule), vec![]);
     let mut at = vec![];
@@ -230,6 +223,20 @@ fn keysets_a_rotation_carries_the_lowerings_its_writer_holds() {
     let f = fails(&w, &Rule { keysets: false, ..rule });
     assert!(f.iter().any(|f| f.prop == "P11" && f.unit == D && f.id == r), "{f:?}");
     assert!(f.iter().any(|f| f.prop == "P1" && f.unit == D && f.id == ks && f.reader == Some(Verdict::Pending) && f.full == Some(Verdict::Valid)), "{f:?}");
+}
+
+/// The world of `keysets_a_rotation_carries_the_lowerings_its_writer_holds`: its removal, the
+/// rotation whose keyset carries it, and the stolen key's write.
+fn carrying() -> (World, [Id; 3]) {
+    let pw = roles_model::paths::World::new(&[(X, A), (Y, D)]);
+    let mut w = World::new(pw, &[A, D]);
+    let (x, y, k) = (w.node(true, &[A]), w.node(true, &[A, D]), w.node(false, &[]));
+    w.write(x, |p| p.grant(X, 1, &[], A, K, Role::Write, &[]));
+    w.write(y, |p| p.grant(Y, 1, &[], D, A, Role::Write, &[]));
+    let r = w.write(x, |p| p.grant(X, 6, &[], A, K, Role::None, &[]));
+    let ks = w.rotate(y, &[r], |p| p.content(Y, 7, &[], D));
+    let late = w.write(k, |p| p.content(K, 8, &[A], D));
+    (w, [r, ks, late])
 }
 
 /// Finding 4, the list whole (notes/write-path.md §2, E4): K (admin of A) grants Z on A; Z
@@ -368,17 +375,21 @@ fn search(family_step: usize, random_worlds: u64) {
             (format!("random seed {seed}"), f, g, k)
         }));
     }
-    let (mut bad, mut gap, mut carrying) = (vec![], 0, 0);
+    // a keyset carrying a lowering whatever the random worlds draw (they reach one at some offsets only)
+    jobs.push(Box::new(move || {
+        let (f, g, k) = run(carrying().0);
+        ("carrying".into(), f, g, k)
+    }));
+    let (mut bad, mut gap, mut carried) = (vec![], 0, 0);
     for (name, f, g, k) in crate::util::par_map(&jobs, |j| j()) {
-        (gap, carrying) = (gap + g, carrying + k);
+        (gap, carried) = (gap + g, carried + k);
         if !f.is_empty() {
             bad.push(format!("{name}: {:?} {:?}", props(&f), f[0]));
         }
     }
     // the gap, counted (issues/removed-key-writes-show-far.md)
-    eprintln!("{} worlds; {gap} with the gap; {carrying} keysets carrying a lowering", jobs.len());
+    eprintln!("{} worlds; {gap} with the gap; {carried} keysets carrying a lowering", jobs.len());
     assert!(bad.is_empty(), "{} worlds fail, first: {}", bad.len(), bad[0]);
-    assert!(carrying > 0, "no keyset carries a lowering: raise the rotation rate in `random`");
 }
 
 #[test]
