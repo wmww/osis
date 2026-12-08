@@ -1,6 +1,6 @@
 # order properties failing on main
 > Summary: osis-engine `order::held_set_decides_plain` fails at 10 of 24 seeds on main (every emphasis), up from 0 to 3 of a gate's 8 in earlier gates, not bisected; among its classes letting go of role commits giving nothing moves a `roles.0` read, and a held set gives other disputes (PartsAway); two fixed `order::` histories are built on a removed mechanism; seed 10 runs for minutes.
-> Priority: normal
+> Priority: critical
 > Tags: engine, tests
 
 ## The rate rose

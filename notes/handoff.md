@@ -8,7 +8,7 @@ Running again since Tess's return.
 - `davit-deferred-writes-review`: review and gate of 94b6b53021 (header always the sealing epoch; rotate-first with an older secret; check the departed party cannot open that rotation). Fork piece 4 follows.
 - `davit-snapshot-3b-review`: review and gate of snapshot piece 3 done (flattened values, persistent Timeline). Piece 4 next.
 - `davit-dropped-lowering`: let-go livelock (a dropped lowering keeps its drops but judge_gives says it gives nothing; issues/dropped-lowering-gives.md) and the 1% let-go class; then the last of convergence piece 2 if small.
-- `davit-gate-tools`: gate `--base` replays NEW failures on main; known-failures hygiene; gate cost re-measured (workflow).
+- `davit-gate-tools-review`: review of the gate --base bisection and known-failures hygiene. Next forward: order::held_set_decides_plain fails 10 of 24 seeds on main (issues/order-plain-fails-on-main.md, now critical; rotate-first-order-seeds has a traced wake bug).
 - Snapshot piece 3: indexes on imbl, flattened maps, reviewed and landed (7d3b117572). Left for piece 3: growing map values, persistent `osis_perm::Timeline`, then delete remote `davit-snapshot-reads`.
 - Convergence piece 2 engine half, part 1: reviewed and landed (891ee1c897). Left: one want per commit, take_redeliver, take_wakes, let-go forget, Removed spec clauses; issues/stale-role-entries-while-wants-unanswered.md.
 
