@@ -316,7 +316,7 @@ impl Ground for Live<'_, '_> {
         let must_not = f.must_not.map(|m| match m {
             MustNot::Purged => Why::Purged,
         });
-        Ok(Facts { body: f.body, must_not, own: f.own, repair_fresh: f.repair_fresh, role: f.role, later_unheld: f.later_unheld, missing: f.missing })
+        Ok(Facts { body: f.body, must_not, own: f.own, repair_fresh: f.repair_fresh, role: f.role, later_unheld: f.later_unheld, missing: f.missing, asked: f.asked })
     }
     fn carriers(&mut self, s: &Unit, c: &BodyId) -> Result<Vec<BTreeSet<CommitId>>> {
         Ok(self.cx.engine.carriers(s, c)?)

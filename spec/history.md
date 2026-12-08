@@ -192,7 +192,7 @@ A thing is destroyed once every minting of it is gone; nothing is written on it 
 ## 12. Forgetting
 A node forgets a commit, header and ID included, only where forgetting changes no read.
 - **Unlogged**: a commit is unlogged at a node when no entry of a blob of it is known there and no delete of one of its own blobs is within `TOMBSTONE_LIFETIME`.
-- **Covered or gone**: a node forgets an unlogged content commit or content compaction snapshot once each part of it is dropped as covered, as invalid, or as a fire out of history or past its expiry, or is not held on a thing whose record is not held.
+- **Covered or gone**: a node forgets an unlogged content commit or content compaction snapshot once each part of it is dropped as covered, as invalid, or as a fire out of history or past its expiry, is not held on a thing whose record is not held, or, of another's commit and not `created.0`, is not received and unanswered (spec/sync-judgement.md §4 Asked by ID).
 - **Purged**: it forgets an unlogged content commit of either class once nothing of it waits and it holds of it only parts gone for a purge: one at least, none past its `expires`, none permanent, none `created.0`, none listed (§13).
 - **Purge requests**: it forgets a commit carrying a purge request, each part dropped as covered or as invalid and one at least as invalid, once the commit is not lasting and the request holds the right over no delta it could name (no purge-by over any purge author its author could write gives it a right).
 - **Kept**: every other commit is kept: role commits, a thing's first commit (its `created.0` part never drops), a lasting commit, a commit carrying a request but as above, a snapshot not so covered.

@@ -38,6 +38,8 @@ pub struct Facts {
     pub later_unheld: Vec<(CommitId, bool)>,
     /// The body counts as never received again (spec/sync-judgement.md §4 Dropped bodies).
     pub missing: bool,
+    /// It counts so and is still asked for by ID (spec/sync-judgement.md §4 Asked by ID).
+    pub asked: bool,
 }
 
 /// One source of S (spec/sync-opens.md §4): a member S of a record in memory, connected or not.

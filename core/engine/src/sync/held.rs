@@ -221,7 +221,9 @@ impl Engine {
             tx.txn.put_local(&[PASSES, &s.to_bytes()[..]].concat(), &began.to_be_bytes(), Shred::No)?;
             tx.core.ix.passes.insert(s, began);
             Ok(())
-        })
+        })?;
+        // an ask on what `s` carries may end with it (`sync::missing`)
+        self.rejudge_asks(true)
     }
 
     /// This node opens `s` by a read secret (its sync set holds it read or as a stub): a complete
@@ -304,28 +306,11 @@ impl Engine {
         // after the newest role commit on S's thing from elsewhere: what the
         // re-seal trigger waits on (`complete_pass`); after the loss of its thing was judged:
         // what the lost-access drop waits on (`lost_passed`); a stranded report's re-seal ask
-        // (spec/keys.md §14 Re-seal, spec/sync-status.md §4 Stranded): met at a pass's end; an open setting wait on a thing S
-        // carries (spec/history.md §3); a link of S's thing owed its finalization
+        // (spec/keys.md §14 Re-seal, spec/sync-status.md §4 Stranded): met at a pass's end; an open ask on a missing part on S's thing (`sync::missing`); a link of S's thing owed its finalization
         // (`link_finalize_due`)
-        let mut since = self.setting_wants()?.get(s).copied().unwrap_or(0);
         let a = s.tid;
-        since = [self.role_arrival(&a), self.cause_place(&Cause::Lost(a)), self.cause_place(&Cause::Finalize(a)), self.asked_at(&a)].into_iter().flatten().fold(since, u64::max);
+        let since = [crate::sync::missing::wanted_since(&self.core, &a), self.role_arrival(&a), self.cause_place(&Cause::Lost(a)), self.cause_place(&Cause::Finalize(a)), self.asked_at(&a)].into_iter().flatten().fold(0, u64::max);
         Ok(self.core.ix.passes.get(s).is_none_or(|b| *b <= since).then_some(since))
-    }
-
-    /// Per unit an open setting wait wants a pass of (`setting_wait_ids`, folded), the place
-    /// it must begin after. A memo: waits are few, none in the common case.
-    fn setting_wants(&mut self) -> Result<Arc<BTreeMap<Unit, u64>>> {
-        osis_base::memo::Memo::get_in(self, |e| &e.core.setting_wants, &(), |e| {
-            let mut out: BTreeMap<Unit, u64> = BTreeMap::new();
-            for (since, ids) in e.setting_wait_ids()? {
-                for s in ids {
-                    let x = out.entry(s).or_insert(since);
-                    *x = (*x).max(since);
-                }
-            }
-            Ok(Arc::new(out))
-        })
     }
 
     /// The place the newest role commit on `thing` (`roles.0`, `secrets.0`, `keys.0`) applied

@@ -601,9 +601,9 @@ indexes! {
     /// Per cause a rule waits a complete pass after (`sync::held::Cause`), the place (`Core::place`)
     /// this node first judged it at (`sync::held`): an event, as `passes`.
     pub cause_at: JMap<crate::sync::held::Cause, u64>,
-    /// Per (thing, commit), the wait for a `retention^.0` part not received (`sync::setting`, rows
-    /// `sw/`): an event, as `passes`.
-    pub setting_waits: JMap<(Tid, CommitId), crate::sync::setting::Wait>,
+    /// Per held commit with a missing part, its ask (`sync::missing`): memory only, an event,
+    /// as `passes`.
+    pub asks: JMap<CommitId, crate::sync::missing::Ask>,
     /// Per (thing, holder), a re-seal a stranded report asked for (`sync::stranded`, rows `rs/`):
     /// an event, so no rebuild compares it.
     pub reseal_asks: JMap<(Tid, Tid), crate::sync::stranded::Ask>,
@@ -1189,10 +1189,10 @@ pub struct Core {
     /// settings judge is judged again at its end (`retention::settings_changed`).
     pub settings_due: BTreeSet<Tid>,
     /// Things whose `retention^.0` parts moved in `Indexes::missing` this transaction: their
-    /// setting waits are judged at its end (`sync::setting::judge_due`).
-    pub setting_waits_due: BTreeSet<Tid>,
-    /// `Engine::rejudge_setting_waits` is running: the transactions it runs judge nothing again.
-    pub setting_waits_judging: bool,
+    /// asks are judged at its end (`sync::missing::judge_due`).
+    pub asks_due: BTreeSet<CommitId>,
+    /// Asks placed since `Engine::rejudge_asks` last ran.
+    pub asks_new: BTreeSet<CommitId>,
     /// Commits with a part judged invalid this transaction (`Core::index_validity`): dropped at
     /// its end where held (`retention::drop_invalid`).
     pub drop_due: BTreeSet<CommitId>,
@@ -1288,8 +1288,6 @@ pub struct Core {
     /// `Engine::read_thing` per unit asked (`memo::Cutoff`), refreshed by `follow` and
     /// before the memos reading it.
     pub(crate) read_things: memo::Cutoff<crate::sync::Unit, Option<Tid>>,
-    /// `Engine::setting_wants` (`memo`).
-    pub(crate) setting_wants: memo::Memo<(), Arc<BTreeMap<crate::sync::Unit, u64>>>,
     /// `Engine::own_commits` per unit asked, followed per candidate (`sync::own`).
     pub(crate) own_commits: crate::sync::own::OwnCommits,
     /// `Engine::held_links` (`memo`).
@@ -1997,7 +1995,6 @@ impl Core {
             sync_rows: _,
             pass_wanted: _,
             read_things: _,
-            setting_wants: _,
             links: _,
             // heard heads: a Head answer's word, kept whatever is undone
             heard: _,
@@ -2049,8 +2046,8 @@ impl Core {
             none_due: _,
             stripped_due: _,
             settings_due: _,
-            setting_waits_due: _,
-            setting_waits_judging: _,
+            asks_due: _,
+            asks_new: _,
             gone_dirty: _,
             needs_due: _,
             pass_due: _,
@@ -2390,8 +2387,8 @@ impl Core {
             none_due: BTreeSet::new(),
             stripped_due: BTreeSet::new(),
             settings_due: BTreeSet::new(),
-            setting_waits_due: BTreeSet::new(),
-            setting_waits_judging: false,
+            asks_due: BTreeSet::new(),
+            asks_new: BTreeSet::new(),
             drop_due: BTreeSet::new(),
             names_moved: BTreeSet::new(),
             names_left: BTreeSet::new(),
@@ -2425,7 +2422,6 @@ impl Core {
             sync_rows: Default::default(),
             pass_wanted: memo::Cutoff::new("sync: pass wanted"),
             read_things: memo::Cutoff::new("sync: read things"),
-            setting_wants: memo::Memo::new("sync: setting wants"),
             own_commits: Default::default(),
             links: memo::Memo::new("held links"),
             caught_up: memo::Memo::new("sync: caught up"),
@@ -2655,12 +2651,9 @@ impl Core {
 
     /// Moves commit `id` in `Indexes::missing` from aspects `was` to `now` (`missing_of`).
     fn index_missing(&mut self, id: &CommitId, was: &BTreeSet<(Ak, Tid)>, now: &BTreeSet<(Ak, Tid)>) {
-        // a setting part's header, validity or body moved: its wait is judged again
-        // (`sync::setting`); `was` and `now` both hold it when only its validity moved
-        for (ak, t) in was.iter().chain(now) {
-            if ak.as_str() == osis_commit::retention::RETENTION {
-                self.setting_waits_due.insert(*t);
-            }
+        // its ask is placed or dropped at the transaction's end (`sync::missing`)
+        if was != now {
+            self.asks_due.insert(*id);
         }
         for k in was.difference(now) {
             self.ix.missing.remove(k, id);
@@ -2972,7 +2965,7 @@ fn end_flows<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
 }
 
 /// The transaction's end, steps 3 and 4 (notes/engine.md): invalid bodies, settings, re-judging,
-/// setting waits and covers; then destructions and what nothing held needs any more.
+/// asks and covers; then destructions and what nothing held needs any more.
 fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     // a body judged invalid goes at the end of the transaction that judged it
     // (spec/history.md §10 Invalid), after this node's addenda vouched for what they list;
@@ -2999,10 +2992,10 @@ fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
         r = then(r, || crate::apply::rejudged(tx, false).and_then(|_| crate::retention::drop_invalid(tx)));
     }
     tx.core.drop_due.clear();
-    if !tx.core.setting_waits_due.is_empty() {
-        r = then(r, || crate::sync::setting::judge_due(tx));
+    if !tx.core.asks_due.is_empty() {
+        r = then(r, || crate::sync::missing::judge_due(tx));
     }
-    tx.core.setting_waits_due.clear();
+    tx.core.asks_due.clear();
     if !tx.core.ix.cover_waits.is_empty() && !tx.txn.is_memory() {
         r = then(r, || crate::retention::replace::wake_covers(tx));
     }
@@ -3269,7 +3262,7 @@ impl Engine {
         self.run(crate::flows::reopen_all)?;
         self.reexamine()?;
         self.forget_gone_causes()?;
-        self.rejudge_setting_waits()?;
+        self.rejudge_asks(true)?;
         // what this node may not write could not be compacted: weighed once it may
         self.owe_unwritable_held()?;
         self.core.timer_floor = self.next_timer()?.unwrap_or(u64::MAX);
@@ -3593,13 +3586,9 @@ impl Engine {
                 }
                 self.core.memory_tx = false;
                 self.core.events.flush();
-                // what the transaction moved may end a setting wait or start one again
-                // (`sync::setting`)
-                if !self.core.setting_waits_judging && !self.core.ix.setting_waits.is_empty() {
-                    self.core.setting_waits_judging = true;
-                    let r = memo::unrecorded(|| self.rejudge_setting_waits());
-                    self.core.setting_waits_judging = false;
-                    r?;
+                // an ask placed in the transaction may have ended already (`sync::missing`)
+                if !self.core.asks_new.is_empty() {
+                    memo::unrecorded(|| self.rejudge_asks(false))?;
                 }
                 #[cfg(debug_assertions)]
                 {

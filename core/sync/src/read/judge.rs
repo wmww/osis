@@ -498,7 +498,7 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
         for src in g.sources(s).iter() {
             let at = src.at;
             shown.extend(g.seen(&at, s, c)?.present.into_iter().filter(|b| !own.iter().any(|e| e.blob == *b)).map(|b| (at, b)));
-            if !src.store && c.on.is_none() {
+            if !src.store && c.on.is_none() && f.as_ref().is_some_and(|f| f.asked) {
                 j.acts.insert(Act::Want { at });
             }
         }

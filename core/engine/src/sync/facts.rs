@@ -79,7 +79,7 @@ impl Engine {
     pub(crate) fn read_facts_now(&mut self, s: &Unit, id: &BodyId) -> Result<ReadFacts> {
         let c = &id.commit;
         let body: BodyFacts = self.body_facts(s, id)?;
-        let mut f = ReadFacts { body, must_not: None, own: false, repair_fresh: Arc::default(), role: false, later_unheld: Vec::new(), missing: false };
+        let mut f = ReadFacts { body, must_not: None, own: false, repair_fresh: Arc::default(), role: false, later_unheld: Vec::new(), missing: false, asked: false };
         let (Some(b), Some(h)) = (self.sync_body(s, id)?, self.header(c)) else { return Ok(f) };
         let Some(m) = self.core.ix.commits.get(c) else { return Ok(f) };
         f.own = m.origin == crate::events::Origin::Local;
@@ -95,6 +95,7 @@ impl Engine {
         // a snapshot held as its leftover lacking a write no longer gone counts so too, its
         // leftover read meanwhile
         f.missing = missing || leftovers.into_iter().any(|ai| self.part_short(c, ai));
+        f.asked = f.missing && !crate::sync::missing::unanswered(&self.core, c);
         let (id, parts) = (*c, b.parts.clone());
         // every part purged: one purged beside a live part strips (`strips`), the rest logged
         // as the rewrite

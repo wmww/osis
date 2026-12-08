@@ -1072,7 +1072,7 @@ mod tests {
         // `cause_at`, `reseal_asks`, `carriers`, `carrying`); the node closure, built again after an open (`closure`);
         // the removals to judge for addenda, all of them again at an open (`addenda_due`,
         // `addenda_gathered`, `addenda_candidates`, `addenda_wake`).
-        const LEFT_OUT: &[&str] = &["forgotten", "pending", "pend_on", "pend_keys", "pend_by", "pend_needs", "pend_awaits", "pend_awaited", "falls", "passes", "role_arrivals", "cause_at", "setting_waits", "reseal_asks", "carriers", "carrying", "cover_waits", "closure", "addenda_due", "addenda_gathered", "addenda_candidates", "addenda_wake"];
+        const LEFT_OUT: &[&str] = &["forgotten", "pending", "pend_on", "pend_keys", "pend_by", "pend_needs", "pend_awaits", "pend_awaited", "falls", "passes", "role_arrivals", "cause_at", "asks", "reseal_asks", "carriers", "carrying", "cover_waits", "closure", "addenda_due", "addenda_gathered", "addenda_candidates", "addenda_wake"];
         let ix = super::super::Indexes::default();
         let compared: BTreeSet<&str> = tables(&ix).into_iter().map(|(n, _)| n).collect();
         for n in super::super::INDEX_NAMES {

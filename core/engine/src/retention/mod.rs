@@ -1534,7 +1534,11 @@ impl Engine {
         // forgot, a destroyed thing's, or never received): it arrives again with its commit, as
         // at a fresh node
         let unheld = |ai: usize| !m.holds(ai) && m.view.aspects.get(ai).is_some_and(|a| self.core.created(&a.tid).is_none());
-        let gone = |ai: usize| covered(ai) || m.dropped_invalid(ai) || spent(ai) || unheld(ai);
+        // a part asked for through a complete pass that no one answered is forgotten as never
+        // received (`sync::missing`): another's commit holding nothing else goes with its header
+        // (a creation stays: its header carries the minting)
+        let unanswered = |ai: usize| m.missing(ai) && m.view.signer != self.core.tid() && m.header.aspects.get(ai).is_some_and(|a| a.ak.as_str() != osis_commit::retention::CREATED) && crate::sync::missing::unanswered(&self.core, c);
+        let gone = |ai: usize| covered(ai) || m.dropped_invalid(ai) || spent(ai) || unheld(ai) || unanswered(ai);
         let n = m.view.aspects.len();
         if matches!(m.view.kind, Kind::Content | Kind::ContentSnapshot) && (0..n).all(gone) {
             if !m.view.purges {
@@ -2289,6 +2293,43 @@ mod tests {
         lp.sync_all().unwrap();
         assert!(matches!(hold(&lp), Hold::Body { .. }), "C back from X");
         assert_eq!(lp.peers[0].engine.get(&t, &reg).unwrap(), Some(Value::Str("e".into())), "A reads as X");
+    }
+
+    // spec/sync-judgement.md §4 (Asked by ID: until a complete pass ends without it),
+    // spec/history.md §12 Forgetting: C, missing again once its cover is stripped, is asked for;
+    // a complete pass of its unit begun after that ends with no answer, so C is asked no more and,
+    // holding nothing else, is forgotten as never received. A pass begun before the ask ends
+    // nothing. Fails with the ask never ending (C kept missing for good).
+    #[test]
+    fn a_missing_part_no_one_answers_within_a_pass_is_forgotten() {
+        let (mut lp, t, _, _, reg, other) = purger_and_writer();
+        let set = |lp: &mut LocalPeer, v: &str| {
+            lp.advance(10);
+            let mut m = Mutation::new();
+            m.set(t, &reg, &Value::Str(v.into())).unwrap();
+            lp.peers[2].commit(m).unwrap().unwrap()
+        };
+        let c = set(&mut lp, "e");
+        let b = set(&mut lp, "f");
+        lp.sync_all().unwrap();
+        lp.advance(10);
+        lp.peers[0].engine.snapshot(&t, &reg).unwrap().expect("a snapshot");
+        lp.peers[0].engine.drop_body(&c, &t, &reg).unwrap();
+        let early = lp.peers[0].engine.begin_pass();
+        let mut m = Mutation::new();
+        m.purge_commit(b, t, reg.clone());
+        m.set(t, &other, &Value::Int(1)).unwrap();
+        lp.peers[0].commit(m).unwrap().unwrap();
+        let e = &mut lp.peers[0].engine;
+        assert!(e.core.ix.commits.get(&c).unwrap().missing(0), "missing again");
+        let s = crate::sync::Unit::thing(t);
+        e.note_complete_pass(&s, early).unwrap();
+        assert!(!crate::sync::missing::unanswered(&e.core, &c), "a pass begun before the ask ends nothing");
+        assert!(!e.forgettable(&c).unwrap());
+        let began = e.begin_pass();
+        e.note_complete_pass(&s, began).unwrap();
+        assert!(crate::sync::missing::unanswered(&e.core, &c), "no answer within the pass");
+        assert!(e.forgettable(&c).unwrap(), "holding nothing else, forgotten as never received");
     }
 
     // spec/history.md §1 Bodies and deaths (a write of a delta invalid here supersedes nothing):

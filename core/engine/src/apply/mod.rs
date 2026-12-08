@@ -2273,7 +2273,7 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
     tx.core.ix.void.extend(void);
     crate::retention::freed::load(tx)?;
     crate::sync::held::load(tx)?;
-    crate::sync::setting::load(tx)?;
+    crate::sync::missing::load(tx)?;
     crate::sync::stranded::load(tx)?;
     crate::sync::falls::load(tx)?;
     crate::sync::bodies::load(tx)?;

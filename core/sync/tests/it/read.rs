@@ -105,6 +105,7 @@ fn uncovered() -> Fx {
         role: false,
         later_unheld: Vec::new(),
         missing: false,
+        asked: false,
     };
     Fx { facts, carriers: Vec::new() }
 }
@@ -1082,6 +1083,7 @@ fn a_missing_body_is_fetched_once_per_connection() {
     w.g.own.insert((S, cid(1)), Vec::new());
     let mut f = uncovered();
     f.missing = true;
+    f.asked = true;
     w.judge(S, cid(1), f);
     let fetches = |w: &W| w.g.sent.iter().filter(|m| matches!(m, Sent::Fetch(..))).count();
     assert_eq!(fetches(&w), 1);
@@ -1107,6 +1109,7 @@ fn a_missing_body_is_asked_for_by_id_once_per_connection() {
     w.g.own.insert((S, cid(1)), Vec::new());
     let mut f = uncovered();
     f.missing = true;
+    f.asked = true;
     w.judge(S, cid(1), f.clone());
     let wants = |w: &W| w.g.sent.iter().filter(|m| matches!(m, Sent::Want(..))).cloned().collect::<Vec<_>>();
     assert_eq!(wants(&w), vec![Sent::Want(ConnId(300), cid(1))], "asked of the reader alone");
@@ -1119,10 +1122,28 @@ fn a_missing_body_is_asked_for_by_id_once_per_connection() {
     w.settle();
     assert_eq!(wants(&w).last(), Some(&Sent::Want(ConnId(301), cid(1))), "asked once more on a new connection");
     f.missing = false;
+    f.asked = false;
     w.judge(S, cid(1), f);
     w.g.conns.insert(r, ConnId(302));
     w.settle();
     assert_eq!(wants(&w).len(), 2, "no longer missing, no longer asked");
+}
+
+// spec/sync-judgement.md §4 (Asked by ID: asked until a complete pass ends without it): a
+// missing body no one answered through a pass is asked for no more, but still fetched where a
+// source's stream shows an entry of it. Fails with the ask kept for every missing body.
+#[test]
+fn an_unanswered_body_is_fetched_where_shown_and_asked_no_more() {
+    let (mut w, b1) = two_shown();
+    let r = Source::Conn(ConnId(300));
+    w.source(S, r, ConnId(300), false);
+    w.g.own.insert((S, cid(1)), Vec::new());
+    let mut f = uncovered();
+    f.missing = true;
+    f.asked = false;
+    w.judge(S, cid(1), f);
+    assert!(!w.g.sent.iter().any(|m| matches!(m, Sent::Want(..))), "asked no more");
+    assert!(w.g.sent.iter().any(|m| matches!(m, Sent::Fetch(_, b) if *b == b1)), "fetched where shown");
 }
 
 // spec/sync-judgement.md §4 (Deletes: at a source full for S a carrier it lacks counts as held;
@@ -1397,6 +1418,7 @@ fn missing_again_lifts_own_tombstones() {
     let mut f = uncovered();
     f.body.covered = None;
     f.missing = true;
+    f.asked = true;
     w.judge(S, cid(1), f);
     assert_eq!(w.g.tombs.get(&(S, cid(1))).cloned(), Some(vec![]));
 }
@@ -1428,6 +1450,7 @@ fn missing_body_keeps_out_an_entry_that_would_leave_at_once() {
         w.g.put_seen((Source::Conn(RC), S, cid(1)), Seen { present: [b].into(), deleted: BTreeSet::new() });
         let mut f = uncovered();
         f.missing = true;
+        f.asked = true;
         w.judge(S, cid(1), f);
         let kept = w.g.tombs.get(&(S, cid(1))).is_some_and(|t| t.contains(&b));
         let fetched = w.g.sent.contains(&Sent::Fetch(RC, b));
@@ -1454,6 +1477,7 @@ fn missing_body_is_fetched_where_present() {
     let logs = w.g.logged.len();
     let mut f = uncovered();
     f.missing = true;
+    f.asked = true;
     w.judge(S, cid(1), f);
     assert!(w.g.sent.contains(&Sent::Fetch(RC, b)), "fetched at the reader showing it: {:?}", w.g.sent);
     assert_eq!(w.g.logged.len(), logs, "nothing logged while the body is missing");
@@ -1480,6 +1504,7 @@ fn missing_body_held_here_is_taken_again() {
     w.g.put_seen((Source::Conn(RC), S, cid(1)), Seen { present: [b, other].into(), deleted: BTreeSet::new() });
     let mut f = uncovered();
     f.missing = true;
+    f.asked = true;
     w.judge(S, cid(1), f);
     assert!(w.g.sent.contains(&Sent::Take(b)), "{:?}", w.g.sent);
     assert!(w.g.sent.contains(&Sent::Fetch(RC, other)));

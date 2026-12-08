@@ -26,7 +26,7 @@ mod relay;
 pub(crate) mod signing;
 pub use relay::{Relay, RelayOpened};
 pub(crate) mod set;
-pub(crate) mod setting;
+pub(crate) mod missing;
 pub(crate) mod stranded;
 pub(crate) mod units;
 pub use stranded::Stranding;
@@ -319,6 +319,8 @@ pub struct ReadFacts {
     pub later_unheld: Vec<(CommitId, bool)>,
     /// It counts as never received again (spec/sync-judgement.md §4 Dropped bodies).
     pub missing: bool,
+    /// It counts so and is asked for by ID: its commit's ask has not ended (`sync::missing`).
+    pub asked: bool,
 }
 
 /// Whether a writer may promote a deposited commit (spec/sync-deposits.md §2).

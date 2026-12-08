@@ -1,0 +1,6 @@
+# A new reader's source fetches more from it once asks end
+> Summary: `first::a_new_reader_logs_no_copy_of_what_its_source_holds` fails since the missing set's forgetting (spec/sync-judgement.md §4 Asked by ID): the minting node fetches from the reader 1 time at n members, 3 at 5n (blobs answered 2 and 3). Its missing parts are role commits held from certificate copies (`created.0`, `secrets.0`, `keys.0` parts not received); with asks by ID (before) it sent 2 and 8 Wants, none answered, and fetched nothing. Cause not traced.
+> Priority: normal
+> Tags: sync, engine, tests
+
+Failing assertion (core/sync/tests/it/first.rs:130): "the minting node fetched from the reader 1 times at n, 3 at 5n". With the Want gate (`read::judge`, `Facts::asked`) back on `missing` it passes, so the change is what is fetched once a commit's ask ends: an entry the reader's stream shows is fetched where before it was not. Open: why the old run fetched nothing though the same block emitted `Fetch` acts for shown entries; whether the fetched blobs are copies the reader logged per member (growth) or bodies the minting node lacked anyway (the test's premise stale). Also open: the minting node counts role-commit parts missing that grow with members (8 Wants at 5n), which no peer answers.
