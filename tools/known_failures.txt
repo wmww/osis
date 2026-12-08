@@ -22,3 +22,4 @@ osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=69027307855,OSIS_
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=69027307861,OSIS_ORDER_LEN=60 issues/order-held-shows-other.md PartsAway .*shows other than the node keeping every body
 osis-engine/disputes::letting_go_reads_as_keeping_large rate:OSIS_LETGO_START=751990763001,OSIS_LETGO_SEEDS=1 issues/role-commit-let-go-needed.md the reader letting go reads \S+'s roster unlike the one keeping all
 osis-engine/disputes::letting_go_reads_as_keeping_large rate:OSIS_LETGO_START=38,OSIS_LETGO_SEEDS=1 issues/role-commit-let-go-needed.md letting go and fetching never settle
+osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=154629196524,OSIS_ORDER_LEN=60 issues/order-held-shows-other.md (Lists|RecordOnly) .*shows other than the node keeping every body
