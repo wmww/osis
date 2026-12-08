@@ -630,7 +630,7 @@ pub(crate) fn resolve_held(tx: &mut Tx<'_>, h: &mut Header) -> bool {
 ///   entries again. So this holds at the node, not at one `Engine::ingest`.
 /// - it hashes but is bad by itself (`judge_part`): the author signed garbage, and those bytes are
 ///   the only ones that can ever hash there, so no later copy can differ and no mark is needed. It
-///   never applies and is dropped alone.
+///   never applies and is dropped alone, judged so while its write epoch waits too (`bad_alone`).
 /// - it waits (its pages, parked): alone. The commit's other parts apply, and its header with
 ///   none: it joins when its wait ends.
 /// - it cannot be judged yet (its thing's record or chain, the author's reach): it waits alone
@@ -754,6 +754,19 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         note_unjudged(tx, id, &unjudged);
         return Ok(Exam::Pending(Reason::Drift));
     }
+    let mut interner = Interner::new();
+    // tests let a local writer break the writer rules, to test receivers
+    let rules = !(tx.core.skip_writer_rules && h.signer == tx.core.tid());
+    let mut bad: Vec<usize> = Vec::new();
+    let mut fault: Option<Error> = None;
+    // a part waiting for its write epoch is judged bad by itself now (`bad_alone`)
+    for p in blob.parts.iter().filter(|p| !skip.contains(&p.ai) && named.contains_key(&p.ai)) {
+        if let Some(e) = bad_alone(tx, &h, id, p, &record, rules, &mut interner)? {
+            bad.push(p.ai);
+            fault.get_or_insert(e);
+        }
+    }
+    named.retain(|ai, _| !bad.contains(ai));
     let mut aside = Aside::default();
     for (ai, (t, e)) in &named {
         aside.add(Reason::Epoch(*t, *e), [*ai]);
@@ -765,11 +778,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
             tx.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::CollidingRecord, tids: vec![*t], commit: Some(*id), peer: Some(h.signer), detail: String::new() }, tx.core.hlc.mono());
         }
     }
-    let mut out = Parts { signed, whole: Vec::new(), streamed: Vec::new(), waiting: None, bad: None, stripped: Vec::new() };
-    let mut interner = Interner::new();
-    // tests let a local writer break the writer rules, to test receivers
-    let rules = !(tx.core.skip_writer_rules && h.signer == tx.core.tid());
-    let mut bad: Vec<usize> = Vec::new();
+    let mut out = Parts { signed, whole: Vec::new(), streamed: Vec::new(), waiting: None, bad: fault, stripped: Vec::new() };
     for p in &blob.parts {
         if skip.contains(&p.ai) || unjudged.contains_key(&p.ai) || named.contains_key(&p.ai) {
             continue;
@@ -947,6 +956,29 @@ fn judge_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, p: &osis_commit::Part,
         keys::check_keysets(h, part)?;
     }
     Ok(judged)
+}
+
+/// The fault of part `p`, waiting for its write epoch, where it is bad by itself (`judge_part`)
+/// with its pages held: that verdict reads its bytes alone, never what it waits for, so it is
+/// judged on arrival. Else it waits, its decoding not kept (judged again when the wait ends).
+///
+/// Invariant (spec/commits.md §4 Judged alone, Apply's order independence): whether a commit is
+/// refused as bad input, or applies its header with its parts waiting, is the same whether or not
+/// a part's wait has started: a part judged before its epoch waits is refused as bad then, so it
+/// is refused as bad also while it waits.
+fn bad_alone(tx: &mut Tx<'_>, h: &Header, id: &CommitId, p: &osis_commit::Part, record: &dyn Fn(&Tid) -> Option<CreationRecord>, rules: bool, interner: &mut Interner) -> Result<Option<Error>> {
+    let Some(a) = h.aspects.get(p.ai) else { return Err(Error::BadInput("part index")) };
+    let Some(dedup) = record(&a.tid).map(|r| dedup_secret(r.nonce())) else { return Ok(None) };
+    // its pages not all held: judged when they are, as a part waiting for pages
+    if tx.core.walks.waits(id, walks::Slot::Part(p.ai)) {
+        return Ok(None);
+    }
+    match tx.step(Step::Part, |tx| judge_part(tx, h, id, p, a, &dedup, rules, interner)) {
+        Err(e) if e.class() == ErrorClass::BadInput => Ok(Some(e)),
+        Ok(_) => Ok(None),
+        Err(e) if e.class() == ErrorClass::Parked => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
 /// Whether the write epoch commit `h` names for the thing of its part `a` waits here

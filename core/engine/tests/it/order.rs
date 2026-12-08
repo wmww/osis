@@ -5365,3 +5365,28 @@ fn a_record_waits_for_no_epoch() {
     }
 }
 
+// spec/commits.md §4 Judged alone, Apply (order independence): node 0 lowers 2 on t1 (rotating t1
+// to n3), writes on t1, then a commit whose one part, naming n3, does not decode. Without the
+// lowering n3 waits. Whether the rotation came first (the part waits for n3) or last (judged at
+// once), the commit is refused as bad input: its header applies in neither order (failed: given
+// the rotation first, the header applied and the bad part pended for n3).
+#[test]
+fn a_bad_part_is_bad_while_its_epoch_waits() {
+    use Step::*;
+    let h = vec![Lower { by: 0, t: 1, holder: 2, at: 5, to_read: false }, Write { by: 0, t: 1, op: 0, k: 0, v: 0 }, BadPart { by: 0, a: 1, b: 1, how: 0 }];
+    let played = play(0, &h);
+    let b = played.base;
+    assert_eq!(played.packs.len(), b + 4, "the lowering, its rotation, a write, the bad commit");
+    let (rotation, bad) = (b + 1, b + 3);
+    let header = |i: usize| osis_commit::CommitBlob::decode(&played.packs[i].bytes).unwrap().header;
+    assert!(header(rotation).aspects.iter().any(|a| a.ak.as_str() == "keys.0"));
+    assert!(header(bad).aspects.iter().all(|a| a.ak.as_str() == "t:reg.0"), "one content part");
+    // without the lowering n3 waits: the write pends for it in every order
+    for order in [[rotation, b + 2, bad], [bad, b + 2, rotation], [b + 2, bad, rotation]] {
+        let p = deliver(&played, &(0..b).chain(order).collect::<Vec<_>>());
+        assert!(p.engine.header(&played.packs[bad].id).is_none(), "{order:?}: refused as bad input");
+        let pending: Vec<CommitId> = p.engine.pending().into_iter().map(|x| x.0).collect();
+        assert_eq!(pending, vec![played.packs[b + 2].id], "{order:?}: only the write waits");
+    }
+}
+

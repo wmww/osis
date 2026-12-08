@@ -15,6 +15,5 @@ osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=100902736133,OSIS
 osis-engine/order::a_commit_pends_again_when_its_every_part_turns_unjudgeable - issues/order-plain-fails-on-main.md forgetting role commits giving nothing \(\d+\) moved a read
 osis-engine/disputes::refused_role_commits_come_back_large rate:OSIS_ORDERS_START=64,OSIS_ORDERS_SEEDS=1 issues/refused-dispute-write-not-pulled.md gives at reader 4; reader 3 holds other parts of it
 osis-engine/disputes::refused_role_commits_come_back_large rate:OSIS_ORDERS_START=59,OSIS_ORDERS_SEEDS=1 issues/refused-dispute-write-not-pulled.md gives at reader 4; reader 3 holds other parts of it
-osis-engine/order::rotations_first_or_last_read_alike_plain rate:OSIS_ORDER_SEED=446220273286,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md content first pends \{.*\}, roles first
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=294126764479,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md applied by a full scan, missed by the wakes
 osis-engine/order::rotations_first_or_last_read_alike_plain rate:OSIS_ORDER_SEED=294126764479,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md applied by a full scan, missed by the wakes

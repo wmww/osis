@@ -98,7 +98,7 @@ A fault of the header or signature refuses the commit, in any copy; each delta i
   - a value held unchunked that spec/data-model.md §6 chunks;
   - a page not framed for the delta: another salt than its link bears, or another expiry or class than its commit's (spec/wire.md §5);
   - a carried write stamped after its commit.
-- A blob holding only such deltas, none of its parts waiting, is bad input. A delta that waits, or whose commit waits, is judged when the wait ends.
+- A blob holding only such deltas, none of its parts waiting for a page or parked, is bad input. A delta waiting for a page or parked, or whose commit pends, is judged when that wait ends; its write epoch waiting holds back no such judgement, which reads the delta alone.
 
 ### Pending
 A commit is **pending**, not applied and counted as not received, while it cannot yet be judged as a whole.
