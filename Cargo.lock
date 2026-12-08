@@ -2852,6 +2852,7 @@ name = "osis-engine"
 version = "0.1.0"
 dependencies = [
  "crdt-model",
+ "equivalent",
  "held-model",
  "imbl",
  "osis-base",

@@ -1375,7 +1375,7 @@ fn owed_resnapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Option<Error>>
         }
     }
     'snaps: for s in &snaps {
-        for b in &held {
+        for b in held.iter() {
             if covered(tx, s, b, tid, ak)? != Some(true) {
                 continue 'snaps;
             }

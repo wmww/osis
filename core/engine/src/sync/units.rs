@@ -253,7 +253,7 @@ impl Tree {
         if let Some(p) = self.parent.remove(&x) {
             self.children.remove(&p, &x);
         }
-        for c in self.children.get(&x).cloned().unwrap_or_default() {
+        for c in self.children.get(&x).into_iter().flatten().copied().collect::<Vec<_>>() {
             self.children.remove(&x, &c);
         }
         self.vx.remove(&x);
@@ -644,7 +644,7 @@ impl Closure {
         self.out.remove(&v, &w);
         self.inn.remove(&w, &v);
         self.moved_grant(v, w);
-        for y in self.by.get(&(v, w)).cloned().unwrap_or_default() {
+        for y in self.by.get(&(v, w)).into_iter().flatten().copied().collect::<Vec<_>>() {
             self.by.remove(&(v, w), &y);
             self.gave.remove(&(v, y));
         }
@@ -688,7 +688,7 @@ impl Closure {
     /// `x` dropped from the tree (`Tree::detach`): its out-list and wanted holders go, and a
     /// reached thing's class; the class it was held at.
     fn dropped(&mut self, x: Vx) -> Class {
-        for y in self.out.get(&x).cloned().unwrap_or_default() {
+        for y in self.out.get(&x).into_iter().flatten().copied().collect::<Vec<_>>() {
             self.unlink(x, y);
         }
         self.set_wanted_holders(x, &BTreeSet::new());
@@ -744,7 +744,7 @@ impl Closure {
         let Some(root) = root else { return Ok(()) };
         let rv = (Kind::Reach, root);
         for t in &new {
-            for c in self.synced.held.get(t).cloned().unwrap_or_default() {
+            for c in self.synced.held.get(t).into_iter().flatten().copied().collect::<Vec<_>>() {
                 let w = (c, *t);
                 if w != rv && self.synced.is_held(&w) {
                     let g = Grants { out: &self.out, inn: &self.inn, away: Some(&self.away), root: rv };

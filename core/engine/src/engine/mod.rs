@@ -56,7 +56,6 @@ use osis_crdt::{Dot, Fragment, SourceKind};
 use osis_crypto::{CryptoRngCore, SeededRng};
 use osis_keys::ThingEpochs;
 use maps::{Indexed, JMap, JNested, JSet, JSetMap};
-use imbl::OrdSet;
 use osis_perm::Point;
 use osis_store::{Backend, RootStorage, Shred, Store, StoreConfig};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -735,7 +734,7 @@ indexes! {
     /// named bodies it had applied (spec/history.md §8 Purge, `purge::owe_resnapshot`): written in
     /// the purge's transaction (`records::RESNAPSHOTS_OWED`), gone once the snapshot is written or
     /// no longer owed (`Engine::purge_resnapshots`).
-    pub resnapshots_owed: JNested<Tid, Ak, BTreeSet<CommitId>>,
+    pub resnapshots_owed: JNested<Tid, Ak, Arc<BTreeSet<CommitId>>>,
     /// The node closure (`sync::units`): derived, built again by an open.
     pub closure: crate::sync::units::Closure,
 }
@@ -1354,7 +1353,7 @@ impl Core {
     }
 
     /// The held aspects of `t` and their commits (a range of `by_aspect`).
-    pub fn aspects_of(&self, t: &Tid) -> impl Iterator<Item = (&(Tid, Ak), &OrdSet<(Ts, CommitId)>)> {
+    pub fn aspects_of(&self, t: &Tid) -> impl Iterator<Item = (&(Tid, Ak), Places<'_>)> {
         let t = *t;
         self.ix.by_aspect.range((t, Ak::MIN)..).take_while(move |((x, _), _)| *x == t)
     }
@@ -2780,9 +2779,12 @@ impl Core {
     }
 }
 
+/// The places held on one aspect (`Indexes::by_aspect`'s members).
+pub(crate) type Places<'a> = maps::Members<'a, (Tid, Ak), (Ts, CommitId)>;
+
 /// The entries of `index` (keyed by thing, then another) on `t`, each with that other: a read
 /// of `t`'s run alone (`thing_run`).
-fn run_of(index: &JSetMap<(Tid, Tid), CommitId>, t: Tid) -> impl Iterator<Item = (Tid, &OrdSet<CommitId>)> {
+fn run_of(index: &JSetMap<(Tid, Tid), CommitId>, t: Tid) -> impl Iterator<Item = (Tid, maps::Members<'_, (Tid, Tid), CommitId>)> {
     index.run(thing_run(&t), (t, Tid::from_bytes([0; 15]))..).take_while(move |((x, _), _)| *x == t).map(|((_, a), s)| (*a, s))
 }
 

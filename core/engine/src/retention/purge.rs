@@ -775,9 +775,9 @@ pub(crate) fn owe_resnapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, held: BTreeSet
     if due {
         tx.core.resnapshots_due.insert((*tid, ak.clone()));
     }
-    let mut all = had.clone().unwrap_or_default();
+    let mut all = had.as_deref().cloned().unwrap_or_default();
     all.extend(held);
-    if had.as_ref() == Some(&all) {
+    if had.as_deref() == Some(&all) {
         return Ok(());
     }
     let v: Vec<u8> = all.iter().flat_map(|c| c.0).collect();
@@ -788,7 +788,7 @@ pub(crate) fn owe_resnapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, held: BTreeSet
     let put = tx.txn.put_local(&records::aspect_key(records::RESNAPSHOTS_OWED, tid, ak), &v, Shred::No);
     tx.txn.set_memory(mode);
     put?;
-    tx.core.ix.resnapshots_owed.insert(*tid, ak.clone(), all);
+    tx.core.ix.resnapshots_owed.insert(*tid, ak.clone(), Arc::new(all));
     Ok(())
 }
 
@@ -805,7 +805,7 @@ pub(crate) fn load_owed(tx: &mut Tx<'_>) -> Result<()> {
         let (tid, ak) = (r.tid()?, r.ak()?);
         let held = v.chunks(32).map(|c| c.try_into().map(CommitId).map_err(|_| Error::Corrupt("owed re-snapshot"))).collect::<Result<BTreeSet<_>>>()?;
         tx.core.resnapshots_due.insert((tid, ak.clone()));
-        tx.core.ix.resnapshots_owed.insert(tid, ak, held);
+        tx.core.ix.resnapshots_owed.insert(tid, ak, Arc::new(held));
     }
     Ok(())
 }

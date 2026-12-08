@@ -278,8 +278,7 @@ impl super::Engine {
         }
         let purge_author = m.view.purge_author;
         let key = (*tid, ak.clone(), *o, purge_author);
-        let empty = imbl::OrdSet::new();
-        let set = self.core.ix.versions.get(&key).unwrap_or(&empty);
+        let set = self.core.ix.versions.of(&key);
         let honored = |x: &&(Ts, CommitId)| folded(&self.core, &x.1, tid, ak);
         // every honored version sorts after its original
         use super::listing::CommitFrom as F;

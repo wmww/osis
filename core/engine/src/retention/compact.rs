@@ -751,7 +751,7 @@ impl Engine {
         }
         let (tid, ak) = k.clone();
         // an aspect of one body or none has nothing to compact: weighed again at its next write
-        if self.core.created(&tid).is_none() || self.core.ix.by_aspect.get(k).is_none_or(|s| s.len() <= 1) {
+        if self.core.created(&tid).is_none() || self.core.ix.by_aspect.get(k).is_none_or(|s| s.iter().nth(1).is_none()) {
             self.core.compaction.est.remove(k);
             return Ok(());
         }
@@ -780,7 +780,7 @@ impl Engine {
             }
         }
         // an aspect of one body or none weighs again at its next write (O(1)): nothing kept
-        if self.core.ix.by_aspect.get(k).is_none_or(|s| s.len() <= 1) {
+        if self.core.ix.by_aspect.get(k).is_none_or(|s| s.iter().nth(1).is_none()) {
             self.core.compaction.est.remove(k);
         } else {
             self.core.compaction.est.insert(k.clone(), Est { held, snapshot: l.snapshot, stops, owed: false });
@@ -793,7 +793,7 @@ impl Engine {
     /// it may write within `FACTOR` before; those it may not it could not, and what woke them
     /// went with the estimates. O(the aspects), no body read.
     pub(crate) fn owe_unwritable_held(&mut self) -> Result<()> {
-        let aspects: Vec<(Tid, Ak)> = self.core.ix.by_aspect.iter().filter(|(k, s)| compactable(&k.1) && s.len() > 1).map(|(k, _)| k.clone()).collect();
+        let aspects: Vec<(Tid, Ak)> = self.core.ix.by_aspect.iter().filter(|(k, s)| compactable(&k.1) && s.iter().nth(1).is_some()).map(|(k, _)| k.clone()).collect();
         self.run(|tx| {
             for k in &aspects {
                 if tx.core.created(&k.0).is_some() {

@@ -114,7 +114,7 @@ fn set_from(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, f: Option<From>) -> Result<()> 
 }
 
 /// The places of `(tid, ak)` in replaced order (`range`), a signal's fires or a value aspect's rows.
-fn places<'a>(core: &'a Core, tid: &Tid, ak: &Ak) -> Option<&'a imbl::OrdSet<Place>> {
+fn places<'a>(core: &'a Core, tid: &Tid, ak: &Ak) -> Option<crate::engine::maps::Members<'a, (Tid, Ak), Place>> {
     let k = (*tid, ak.clone());
     if ak.signal() { core.ix.by_aspect.get(&k) } else { core.ix.leaving.get(&k) }
 }

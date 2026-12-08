@@ -24,6 +24,7 @@ osis-keys.workspace = true
 osis-blob.workspace = true
 osis-store.workspace = true
 imbl.workspace = true
+equivalent.workspace = true
 
 [dev-dependencies]
 # Judgment vectors (tests/it/judgment.rs): the `.vec` format and the vectors directory.
