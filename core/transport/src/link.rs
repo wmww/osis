@@ -15,8 +15,8 @@ use tokio::time::timeout;
 /// asks (`LinkRx::recv`), so beyond the transport's own window it holds at most this, twice
 /// after a cancelled `recv`.
 pub const READ_CHUNK: usize = 64 * 1024;
-/// The most the transport holds for one served connection in either direction, outside the
-/// node's counts (spec/sync-transport.md §5 Served connections): received, the QUIC connection window
+/// The most the transport holds for one served connection in either direction
+/// (spec/sync-transport.md §5 Served connections): received, the QUIC connection window
 /// (`quic`'s, which a `peer://` direct connection shares) and one read per stream the peer may
 /// open; sent, the QUIC send window, as large as the connection window. A relayed connection holds
 /// less (its bytes ride its registration's windows, `p2p::RELAY_STREAM_WINDOW` per stream); a

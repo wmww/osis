@@ -69,7 +69,6 @@ impl Trace {
                     self.asked.retain(|(c, ..), _| c != conn);
                     self.lines.push(format!("close {}", conn_name(*conn)));
                 }
-                Out::Read(conn, on) => self.lines.push(format!("read {} {on}", conn_name(*conn))),
                 Out::Wake(_) => {}
             }
         }

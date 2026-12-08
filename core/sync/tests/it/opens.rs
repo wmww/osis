@@ -2925,7 +2925,7 @@ fn a_rotation_moves_the_ending_marks_of_what_it_supersedes() {
 // issues/stranger-records-evict-honest.md: a peer sharing nothing, proving a fresh thing, makes a
 // record holding its filter; past RECORD_BUDGET the least recently used record goes, so the
 // honest peer's (holding S as a member) goes and the stranger's stays. Fails until records are
-// bounded by who pays (notes/resource-budget-design.md).
+// bounded by who pays (issues/resource-limits.md).
 #[test]
 #[ignore]
 fn repro_a_stranger_record_evicts_an_honest_one() {

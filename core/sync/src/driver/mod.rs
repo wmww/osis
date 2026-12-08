@@ -49,9 +49,6 @@ pub trait Links {
     fn dial(&mut self, conn: ConnId, to: &Address);
     fn send(&mut self, conn: ConnId, bytes: &[u8]);
     fn close(&mut self, conn: ConnId);
-    /// Reads `conn`'s bytes (`on`) or stops reading them until told again (`Out::Read`); a
-    /// connection up is read.
-    fn read(&mut self, conn: ConnId, on: bool);
     /// The node's one wake, on its monotonic clock (`Engine::mono`; `None`: none): replaces any
     /// earlier one.
     fn wake(&mut self, at: Option<Mono>);
@@ -69,7 +66,6 @@ pub fn apply(out: Vec<Out>, links: &mut impl Links) {
             Out::Send(c, bytes) => links.send(c, &bytes),
             Out::Dial(c, to) => links.dial(c, &to),
             Out::Close(c) => closes.push(c),
-            Out::Read(c, on) => links.read(c, on),
             Out::Wake(at) => wake = Some(at),
         }
     }
@@ -201,10 +197,9 @@ enum Act {
     Status,
     Pull,
     Life,
-    Admit,
 }
 
-const ACTS: [&str; 15] = ["start", "engine follow", "leave", "store", "unread", "opens", "read", "deposits", "redeem", "stranded", "streams", "status", "pull again", "life", "admit"];
+const ACTS: [&str; 14] = ["start", "engine follow", "leave", "store", "unread", "opens", "read", "deposits", "redeem", "stranded", "streams", "status", "pull again", "life"];
 
 /// The `Act`s of one round, a bit each.
 #[derive(Clone, Copy)]
@@ -672,23 +667,6 @@ impl Node {
         let Some(s) = self.driver.sessions.get_mut(conn) else { return };
         let r = s.receive(bytes, &mut cx!(self, out));
         self.dispatch(conn, r, out);
-        // past the node-wide bound on bytes received, the connection holding the most closes
-        // (spec/sync-transport.md §5 Served connections)
-        while let Some(c) = self.driver.sessions.over_in() {
-            out.push(Out::Close(c));
-            self.closed(c, "holds the most received past the node's bound", out);
-        }
-    }
-
-    /// The requests that waited for room and fit now, each handed on with what its connection
-    /// reads after it (`Sessions::admit`). Whether one went.
-    fn admit(&mut self, out: &mut Vec<Out>) -> bool {
-        let admitted = self.driver.sessions.admit(&mut cx!(self, out));
-        let any = !admitted.is_empty();
-        for (conn, r) in admitted {
-            self.dispatch(conn, r, out);
-        }
-        any
     }
 
     /// What `conn`'s session read (`Session::receive`), each message to its module; a close
@@ -830,8 +808,7 @@ impl Node {
         loop {
             self.rounds += 1;
             let mut acts = Acts(0);
-            // requests that waited for room the last round freed
-            let mut acted = acts.by(Act::Admit, self.admit(out));
+            let mut acted = false;
             let mut cx = cx!(self, out);
             let sessions = &mut self.driver.sessions;
             // the starts first: the links redeem has the engine follow and the kept units this
