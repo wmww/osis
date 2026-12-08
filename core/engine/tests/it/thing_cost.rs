@@ -263,7 +263,7 @@ fn what_a_small_commit_costs() {
     // two-item list; the key's commit takes the commit form (1 B), not the node's session
     // form (19 B: its nonce), as no session of the key's is open
     assert_eq!(by_key[3], 40, "{by_key:?}");
-    assert_eq!(by_key[0] - by_admin[0], 40 - 18, "the signer's second form and the commit form: {by_admin:?} {by_key:?}");
+    assert_eq!(by_key[0] - by_admin[0], 40 - 18, "the signer field's second form and the commit form: {by_admin:?} {by_key:?}");
     assert!(by_minting[0] < 420 && by_minting[4] < 520, "{by_minting:?}");
 }
 

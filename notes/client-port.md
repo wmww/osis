@@ -15,7 +15,7 @@ Words (vision/abstract-model.md): a **client** is anything using the client prot
 
 ## 0. Who acts
 - A **node** holds keys and a store and holds what its node closure reaches (a browser docs app syncing one document is a full node). **A main session is the node**: a process of the daemon's uid on its unix socket acts as the node thing and is served every API call but those §1 lists as never through a socket, so a daemon's own CLI and apps do through its socket whatever they do on the store (`commands_run_through_the_daemon_plan_cli`). Default policy, not a rule of the model.
-- A **client session** registers with a node (§3) and holds a bearer secret; a thin client holds no keys or store and signs nothing. At `add_client` the node mints a real thing for the client, its client's thing, and serves it **as** that thing (`Osis::act_as`), so its roles decide every read and write (§3). Attribution: the client's thing is on its commits' paths, the node their signer.
+- A **client session** registers with a node (§3) and holds a bearer secret; a thin client holds no keys or store and signs nothing. At `add_client` the node mints a real thing for the client, its client's thing, and serves it **as** that thing (`Osis::act_as`), so its roles decide every read and write (§3). Attribution: the client's thing is on its commits' paths, the node their author.
 - A node acting as several things is the machinery of a node managing two accounts (issues/act-as-several.md).
 
 ## 1. Handle: sources

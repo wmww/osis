@@ -316,10 +316,10 @@ pub(crate) fn commit_key(h: &Header, author: &CreationRecord) -> Result<Verifyin
 /// `commit_key` of a header naming `named` (`None`: the first form).
 fn named_key(named: Option<osis_base::SignKey>, author: &CreationRecord) -> Result<osis_base::SignKey> {
     Ok(match (named, author.key()) {
-        (Some(k), Some(r)) if k == r => return Err(Error::BadInput("a signer's second form naming its record's key")),
+        (Some(k), Some(r)) if k == r => return Err(Error::BadInput("a signer field's second form naming its record's key")),
         (Some(k), _) => k,
         (None, Some(r)) => r,
-        (None, None) => return Err(Error::BadInput("a signer's first form on a thing whose record holds no key")),
+        (None, None) => return Err(Error::BadInput("a signer field's first form on a thing whose record holds no key")),
     })
 }
 

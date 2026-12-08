@@ -152,7 +152,7 @@ impl Path {
         if past(self.direct, self.things.len()) {
             return Err(Error::Malformed("path marks a hop past its own"));
         }
-        listed_ok(&self.things, signer).then_some(()).ok_or(Error::Malformed("path longer than MAX_PATH_THINGS, or listing a thing twice or its signer"))
+        listed_ok(&self.things, signer).then_some(()).ok_or(Error::Malformed("path longer than MAX_PATH_THINGS, or listing a thing twice or its author"))
     }
 }
 
@@ -274,7 +274,7 @@ impl Split {
         let Some([a, es]) = item::list(v)?.tuple() else { return Err(Error::Malformed("split path arity")) };
         let author = item::opt(a)?.map(item::tid).transpose()?;
         if author == Some(*signer) {
-            return Err(Error::Malformed("split path naming its signer as purge author"));
+            return Err(Error::Malformed("split path naming its author as purge author"));
         }
         let entries = item::list(es)?.iter().map(|e| e.as_bytes().map(<[u8]>::to_vec).ok_or(Error::Malformed("split path entry"))).collect::<Result<Vec<_>, _>>()?;
         if entries.len() < 2 {

@@ -1131,7 +1131,7 @@ fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osi
         // the key the plan was made for: the one `key_for` gives (its named key the header's)
         let signing = match core.key_for(&node) {
             Some((s, k)) if k == plan.key => s,
-            _ => return Err(Error::Misuse("no key held with a grant on the signer")),
+            _ => return Err(Error::Misuse("no key held with a grant on the author")),
         };
         b.name_key = plan.key.is_some();
         b.build(signing, &secrets, &mut sink, &mut *tx.rng)
@@ -1269,7 +1269,7 @@ fn local_part(m: &mut Mutation, root: Tid) -> Option<Mutation> {
 /// `commit_in` for any mutation.
 pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option<CommitId>> {
     let (node, key) = match m.signer {
-        Some(s) => (s, tx.core.key_for(&s).ok_or(Error::Misuse("no key held with a grant on the signer"))?.1),
+        Some(s) => (s, tx.core.key_for(&s).ok_or(Error::Misuse("no key held with a grant on the author"))?.1),
         None => (tx.core.tid(), None),
     };
     if m.undoes.is_some() && !(m.creates.is_empty() && m.aspects.is_empty() && m.purge.is_empty() && m.purge_named.is_empty() && m.frontier.is_none()) {
@@ -1343,7 +1343,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     // grant writes are judged without the thing acted for, so a role commit acts for its author
     // (spec/wire.md §4)
     if kind != Kind::Content && m.acts_for.is_some_and(|a| a != node) {
-        return Err(Error::Misuse("a role commit acts for its signer only"));
+        return Err(Error::Misuse("a role commit acts for its author only"));
     }
     if let Some(u) = m.undoes {
         return crate::undo::undo_in(tx, u, m.acts_for.unwrap_or(node), m.ts, m.confined).map(Some).or_else(|e| match e {

@@ -3,7 +3,7 @@
    connection's shared set exactly while each side syncs S and holds, judged by itself on what it
    holds now, a credential of S the other showed on this connection: the sync proof of a step's
    sync key on its path, or a claim key among its head claim keys proven by an open signature bound to the
-   signer's side and this connection. A credential of the head opens S whole; an older step's sync
+   signing node's side and this connection. A credential of the head opens S whole; an older step's sync
    proof opens S served up to that step's end. Nothing else opens S: which side dialed, a deposit
    key (public), a claim key bound to an older epoch.
    Steps are a chain (step = sync epoch); events in a fixed order, each at any time, each honest
@@ -28,7 +28,7 @@
    peer ever showed it (a stored filter keeps removed entries), answers any Hit with any token it
    holds or makes, and replays any token it was sent. A token (a Hit keyed by a proof, an open
    signature by a claim key, a tag keyed by a proof, an answer signature by a sync key) is
-   modelled by its key, its signer's side, the verifier's challenge and the listener's key.
+   modelled by its key, its signing node's side, the verifier's challenge and the listener's key.
    With AdvPublic FALSE, Adv holds no value of S; with AdvJunk its filter may show an entry
    matching anything an honest tester tests (a false positive), which the tester Hits. An
    accepted Hit the tester does not open on leaves the open the receiver's alone; the tester's
@@ -43,7 +43,7 @@ CONSTANTS
     InitMembers,    \* the holders at the start (holding their claims)
     Events,         \* [op |-> "grant" | "rm" | "rot", n |-> node or "-"], in order
     MaxConn,
-    SideByte,       \* a claim key's open signature (and an answer signature) holds the signer's side
+    SideByte,       \* a claim key's open signature (and an answer signature) holds the signing node's side
     AnswerSig,      \* a tester opens only on a valid answer (FALSE: on its own credential alone)
     ProofSecret,    \* the proof derives from the seed, not from the public sync key
     OlderEnds,      \* an older step's proof opens S served up to that step's end (FALSE: whole)

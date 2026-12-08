@@ -352,7 +352,7 @@ impl Timeline {
         let mut out = Vec::new();
         let mut stack = vec![vec![me]];
         while let Some(at) = stack.pop() {
-            let last = *at.last().expect("a path has its signer");
+            let last = *at.last().expect("a path has its author");
             for &(_, x) in gives.iter().filter(|e| e.0 == last) {
                 if at.contains(&x) {
                     continue;

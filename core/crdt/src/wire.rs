@@ -972,7 +972,7 @@ impl<'a> Dec<'a> {
             SourceKind::Derived(_) => None,
         };
         if purge_author.is_some() && purge_author == signer {
-            return Err(Error::Malformed("fact purge author is the signer"));
+            return Err(Error::Malformed("fact naming its commit's author as purge author"));
         }
         let f = Fact { by, purge_author };
         if f != Fact::NARROWEST {

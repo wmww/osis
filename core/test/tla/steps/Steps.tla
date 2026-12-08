@@ -3,7 +3,7 @@
 (* [prev, epoch] whose only authority is the write recording them in        *)
 (* sync.0. Every holder of thing X (admins, readers, stores: sync-only      *)
 (* holders keeping content unread) holds X's role entries and judges each  *)
-(* write by its signer's authority (a simplified walk, below). A step is    *)
+(* write by its author's authority (a simplified walk, below). A step is    *)
 (* counted when its recording write is valid here and its prev is counted. *)
 (* Head = deepest counted step, ties by lowest step ID (here: write index). *)
 (* An admin issues a step when due: the head bears an epoch not current at  *)

@@ -58,7 +58,7 @@ fn paths_decode_by_their_rules() {
         (Path { purge: 0, things: longer, direct: 0 }, "longer than MAX_PATH_THINGS"),
         (Path { purge: 2, things: vec![t(2)], direct: 0 }, "index out of range"),
         (Path { purge: 0, things: vec![t(2), t(2)], direct: 0 }, "thing twice"),
-        (Path { purge: 0, things: vec![t(1)], direct: 0 }, "the signer"),
+        (Path { purge: 0, things: vec![t(1)], direct: 0 }, "the author"),
     ] {
         assert!(matches!(Header::decode(&one(p).encode()), Err(Error::Malformed(_))), "{why}");
     }
@@ -82,7 +82,7 @@ fn paths_decode_by_their_rules() {
         (sp(None, vec![e(0, 0), [vec![9], bare(0)].concat()]), "a commitment of 1 byte"),
         (sp(None, vec![e(0, 0), e(0, 0)]), "two entries committing to one key"),
         (sp(None, vec![e(0, 3), e(16, 3)]), "one commitment on entries of two classes"),
-        (sp(Some(t(1)), vec![e(0, 0), e(0, 1)]), "the signer as author"),
+        (sp(Some(t(1)), vec![e(0, 0), e(0, 1)]), "the author as purge author"),
     ] {
         assert!(matches!(Header::decode(&h.encode()), Err(Error::Malformed(_))), "{why}");
     }
@@ -280,7 +280,7 @@ fn a_forged_entry_harms_only_its_own_thing() {
     let mut b = split(3);
     b.split.as_mut().unwrap().things.get_mut(&first).unwrap().0 = (vec![t(9), t(9)], 0);
     assert!(b.build(&key(), &TestSecrets, &mut MemoryBlobs::default(), &mut rng()).is_err());
-    for (forged, why) in [(with_entry(&[t(9), t(9)]), "a thing twice"), (with_entry(&[t(1)]), "the signer"), (with_entry(&[t(8)]), "author left out"), (with_entry(&[first, t(2)]), "the thing not last")] {
+    for (forged, why) in [(with_entry(&[t(9), t(9)]), "a thing twice"), (with_entry(&[t(1)]), "the author"), (with_entry(&[t(8)]), "author left out"), (with_entry(&[first, t(2)]), "the thing not last")] {
         assert_eq!(forged.path(&first), Some(ThingPath::Bad), "{why}");
         for (sel, name) in [(true, "own section"), (false, "copy")] {
             let env = if sel {
@@ -427,7 +427,7 @@ fn interim_acting_is_the_one_purge_author() {
     one(Path { purge: 0, things: vec![t(2)], direct: 0 }).fitted().validate().unwrap();
     let mut r = crate::tests::validate::role_header("roles.0");
     r.path = Paths::One(Path::through(t(9)));
-    assert!(r.fitted().validate().unwrap_err().to_string().contains("a path this commit may not state"), "a role commit's index names its signer");
+    assert!(r.fitted().validate().unwrap_err().to_string().contains("a path this commit may not state"), "a role commit's index names its author");
     r.path = Paths::One(Path { purge: 0, things: vec![t(9)], direct: 0 });
     r.fitted().validate().unwrap();
 }

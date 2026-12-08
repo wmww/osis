@@ -70,7 +70,7 @@ A commit's writes take dots in one of two forms.
 A node verifies a commit's header once, then judges, holds and applies each delta on its own.
 
 ### Verification
-- A commit's signature MUST verify under its signing key (the signer field's key, else its author's record's key). Receivers dedup by commit ID.
+- A commit's signature MUST verify under its signing key (the key the `signer` field names, else its author's record's key). Receivers dedup by commit ID.
 - Each **delta** is judged on its own, along the path its commit states for its thing (spec/permissions.md §1.4 Path, spec/validity.md §2). An invalid delta is un-merged alone (spec/crdt.md §4.6); the commit's other deltas stand.
 - Two commits of one session whose counter ranges on one aspect overlap are both invalid, but for their `created.0` deltas.
 - A commit blob whose clear prefix disagrees with its header (its expiry, spec/sync-store.md §1) is bad input.

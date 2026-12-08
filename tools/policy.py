@@ -548,6 +548,11 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
     "minted under": r"(?i)\b(minted|mints) under\b",
     # a kept gap is a violation of the strict model (notes/terms.md, Accept)
     "accepted leak": r"(?i)\baccepted (leak|limit)s?\b",
+    # a key signs, a thing is signed as: its author (notes/terms.md, Signed as); `signer` is the
+    # header field alone
+    "signer": r"(?i)\b(the|its|a|their|whose|each|any|another) signers?\b(?! field)|\bsigner's\b",
+    # a thing's epochs are derived or random, internal (notes/terms.md, Derived epoch)
+    "dependent thing": r"(?i)\b(in)?dependent things?\b|\b(made|making|makes|make|becoming|became) (\w+ )?independent\b|\ba dependent of\b|\bits independent\b",
     # a model's weaker property is stated as that property, never a named limit
     "named limit": r"(?i)\b(ignorant[ _-]rotation|carried|member|depth[ _-]0|removal) limit\b|\bNoLeakLimit\b",
     # only a thing's writers fire its signals; a stranded node sends a Stranded message
@@ -578,6 +583,10 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
 # Files a DEAD_WORDS word stays in until the change its row in issues/deprecated-terms.md (Still in the
 # repo) names lands.
 DEAD_WORDS_OK = {"grant signal": ("notes/dogfood.md",), "actor chain": ("issues/vision-inconsistencies.md",),
+                 "signer": ("core/engine/src/engine/held.rs", "core/engine/src/engine/mod.rs", "core/engine/tests/it/validity.rs",
+                            "core/keys/src/covers.rs", "core/keys/src/epoch.rs", "core/keys/src/names.rs"),
+                 "dependent thing": ("core/engine/tests/it/refs.rs", "core/engine/tests/it/validity.rs", "issues/vision-inconsistencies.md",
+                                     "notes/representation.md", "notes/sync-unit-scope.md", "notes/thing-cost.md"),
                  **{w: ("notes/terms.md",) for w in ("thief", "stolen", "accomplice", "ex-admin", "malicious", "kiosk")}}
 # Tess's files (CLAUDE.md, Ownership): agents never edit them, so no word check reads them.
 HUMAN_OWNED = ("README.md", "CLAUDE.md", "AGENTS.md", "vision/")

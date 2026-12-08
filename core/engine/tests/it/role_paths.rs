@@ -176,7 +176,7 @@ fn every_stated_role_path_is_a_chain_of_held_grants() {
                 assert!(rest.iter().all(|x| x.0 >= granted) && last.1 >= Some(granted), "{id:?}: a may-grant grant's path gives {granted:?} as may-grant: {hops:?}");
                 *seen.entry("may-grant").or_default() += 1;
             } else {
-                assert!(Some(role) >= effective, "{id:?}: the path gives {role:?}, the signer's role there is {effective:?}");
+                assert!(Some(role) >= effective, "{id:?}: the path gives {role:?}, the author's role there is {effective:?}");
                 let kind = if has("roles.0") && h.frontier.is_none() && ops.iter().all(|(_, v)| v.is_none()) {
                     "finalize"
                 } else if has("roles.0") {
@@ -243,7 +243,7 @@ pub(crate) fn walk_afresh(e: &osis_engine::Engine) -> (osis_perm::paths::Paths, 
             }
         }
         if !parts.is_empty() {
-            commits.push(Commit { id, ts: h.ts, signer: h.signer, key: e.core.created(&h.signer).and_then(|r| r.key()).expect("a held commit's signer's record"), parts });
+            commits.push(Commit { id, ts: h.ts, signer: h.signer, key: e.core.created(&h.signer).and_then(|r| r.key()).expect("a held commit's author's record"), parts });
         }
     }
     // every record up each named thing's chain, each record's holder

@@ -400,7 +400,7 @@ fn more_rejected(content: &Header) -> Vec<Record> {
     out.push(reject("path longer than MAX_PATH_THINGS", "spec/wire.md §4 field 2", &with_path(osis_commit::Path { purge: 0, things: long, direct: 0 }), "path"));
     out.push(reject("purge-author index past the path", "spec/wire.md §4 field 2", &with_path(osis_commit::Path { purge: 2, things: vec![LISTED], direct: 0 }), "path"));
     out.push(reject("path listing a thing twice", "spec/wire.md §4 field 2", &with_path(osis_commit::Path { purge: 0, things: vec![LISTED, LISTED], direct: 0 }), "path"));
-    out.push(reject("path listing its signer", "spec/wire.md §4 field 2", &with_path(osis_commit::Path { purge: 0, things: vec![SIGNER], direct: 0 }), "path"));
+    out.push(reject("path listing its author", "spec/wire.md §4 field 2", &with_path(osis_commit::Path { purge: 0, things: vec![SIGNER], direct: 0 }), "path"));
     out.push(reject("path marking a hop past the hop past its end", "spec/wire.md §4 field 2, marks", &with_path(osis_commit::Path { purge: 0, things: vec![LISTED], direct: 0b100 }), "path"));
     // `marks` not canonical: the bytes of `[0, LISTED, h'03']` with that byte string rewritten
     let marked = with_path(osis_commit::Path { purge: 0, things: vec![LISTED], direct: 0b11 }).encode();
@@ -431,7 +431,7 @@ fn more_rejected(content: &Header) -> Vec<Record> {
     x.path = split(None, vec![entry(0, 0), entry(0, 0)]);
     out.push(reject("split path entries committing to one key", "spec/wire.md §4 field 2", &x, "path"));
     x.path = split(Some(SIGNER), vec![entry(0, 0), entry(0, 1)]);
-    out.push(reject("split path naming its signer as purge author", "spec/wire.md §4 field 2", &x, "path"));
+    out.push(reject("split path naming its author as purge author", "spec/wire.md §4 field 2", &x, "path"));
     let mut x = role_commit().header;
     let mut a = x.aspects[0].clone();
     a.tid = Tid::from_bytes([0x24; 15]);

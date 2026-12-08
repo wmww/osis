@@ -324,13 +324,13 @@ fn snap_ok(b: &[u8], cx: &DeltaCtx) -> bool {
 /// §8 Facts: a fact's purge author is never its commit's author (node 1's session here); another
 /// tid is one.
 #[test]
-fn a_fact_naming_its_signer_as_purge_author_is_bad_input() {
+fn a_fact_naming_its_author_as_purge_author_is_bad_input() {
     let reg = l(vec![i(0), l(vec![i(1)]), i(1), i(7)]);
     let fact = |a: Tid| Some(l(vec![l(vec![i(1), Value::Bytes(a.as_bytes().to_vec())])]));
     let (b, cx) = snap_facts(vec![], vec![], reg.clone(), fact(tid(7)));
     assert!(snap_ok(&b, &cx));
     let (b, cx) = snap_facts(vec![], vec![], reg, fact(tid(1)));
-    assert!(matches!(decode_snapshot(&b, &cx, &mut Interner::new(), None), Err(crate::Error::Malformed(m)) if m.contains("signer")));
+    assert!(matches!(decode_snapshot(&b, &cx, &mut Interner::new(), None), Err(crate::Error::Malformed(m)) if m.contains("its commit's author as purge author")));
 }
 
 /// §3.3 rules 5, 7, §4.2, §5.1: a delta carries no write its own resets prune: a register's reset
