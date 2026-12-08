@@ -5,6 +5,7 @@
 Running again since Tess's return.
 
 ## In flight
+- `davit-drop-bounds`: drop the node-wide memory promise and unprincipled resource caps (Tess); keep input validation and well-designed bounds; resource-limits becomes a low issue; budget design note and model deleted.
 - `davit-conv-engine-review`: review and gate of convergence piece 2 engine half, part 1 (covers stripped; missing set). Left: one want per commit, take_redeliver, take_wakes, let-go forget, Removed spec clauses.
 - `davit-write-epoch-review`: review and gate of f34ae07d13 (header names the sealing epoch; a write with a rotation due rotates first, else is refused): check the availability change and a test that re-delivers a body.
 
