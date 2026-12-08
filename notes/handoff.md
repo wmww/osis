@@ -5,6 +5,7 @@
 Running again since Tess's return.
 
 ## In flight
+- `davit-snapshot-3b`: rest of snapshot piece 3 (growing map values, persistent Timeline).
 - `davit-conv-wants`: convergence piece 2 engine half, part 2 (one want per commit; take_redeliver, take_wakes, let-go forget go).
 - `davit-write-revert-review`: review and gate of 171ab2b4fa (writes succeed locally again; rotate-first kept). Header question with Tess (issues/write-epoch-names-another-epoch.md).
 - Snapshot piece 3: indexes on imbl, flattened maps, reviewed and landed (7d3b117572). Left for piece 3: growing map values, persistent `osis_perm::Timeline`, then delete remote `davit-snapshot-reads`.
