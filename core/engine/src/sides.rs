@@ -131,8 +131,10 @@ impl Indexed for Sides {
 /// reads as recording it when made), or when the update brought another party's seed of R and
 /// the reading before applied R, other than as a may-grant grant (Held first); else nothing is
 /// recorded (No order), and a later update bringing a seed may still record it.
+/// The fork lowerings read the held grant writes, so a commit leaving (`Changed::held`, no op
+/// new or moved) is judged again too.
 pub(crate) fn after_update(core: &mut Core, c: &osis_perm::Changed) {
-    if c.ops.is_empty() {
+    if c.ops.is_empty() && c.held.is_empty() {
         return;
     }
     let found_all = core.timelines_mut().aside().disputes();
@@ -287,9 +289,9 @@ impl crate::engine::Engine {
 
     /// Takes a side in the dispute over grant write `op` of `commit` lowering `holder`: trust
     /// it (the author's side) or not (the walk's). Stays until chosen again or R is forgotten.
-    /// What the side taken makes valid is fetched like anything newly valid: of the other side
-    /// this node kept only R, so what it let go on the disputed thing's reach (`Held::reach`: a
-    /// side changes nothing outside it) is missing again (`retention::let_go_moved`).
+    /// What the side taken makes valid is fetched like anything newly valid: the reading moves
+    /// on the disputed thing's reach (`Held::reach`: a side changes nothing outside it), so what
+    /// was refused there past a bringer's budget is pulled again (`Core::roles_moved`).
     /// `UnknownCommit` when no held grant write is that.
     pub fn choose(&mut self, commit: CommitId, op: u32, holder: Holder, trust: bool) -> Result<()> {
         let w = WriteId(commit, op);
@@ -303,7 +305,7 @@ impl crate::engine::Engine {
             defeat(tx.core, None);
             crate::apply::atomic::rejudged(tx, true)?;
             let reach = tx.core.ix.held.reach(&std::iter::once(target).collect());
-            tx.core.let_go_moved_on(&reach);
+            tx.core.roles_moved(&reach);
             Ok(())
         })?;
         // what the side's reading excluded and now takes in: its waiting parts join
@@ -375,7 +377,7 @@ mod tests {
         assert!(ds.iter().any(|d| d.author == tids[1] && d.side.is_none()), "no order, no side: {ds:?}");
     }
 
-    // spec/validity.md §4 What a node keeps: what a node keeps is the least set closed under
+    // spec/validity.md §4 What gives: what a node keeps is the least set closed under
     // what its kept grant writes are read through. A session writer can reset an entry of its own
     // it has yet to write, so two of its role commits can each read through the other's entry
     // (stood in for here by their index rows). Kept while one is the contested write of a

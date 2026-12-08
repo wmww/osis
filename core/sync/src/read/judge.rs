@@ -309,6 +309,10 @@ fn classify(mine: &Mine, f: &Facts, s: &Unit, c: &BodyId, meta: &BodyMeta, later
     if f.body.invalid {
         return (Verdict::May, "judged invalid here");
     }
+    // a role commit giving nothing here: kept as it came, charged to its bringer (spec/sync-store.md §5)
+    if f.body.idle {
+        return (Verdict::May, "a role commit giving nothing here");
+    }
     // not held here (dropped): kept by none of must-hold's clauses
     if f.body.dropped.is_some() {
         return (Verdict::May, "dropped here");
@@ -852,8 +856,9 @@ fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full
             None => false,
         },
     };
-    // a body judged invalid is never deleted at a peer (spec/history.md §10 Invalid)
-    if f.is_some_and(|f| f.body.invalid || f.body.dropped == Some(osis_engine::engine::DropFor::Invalid)) {
+    // a body judged invalid, or a role commit giving nothing here, is never deleted at a peer
+    // (spec/history.md §10 Invalid; it may give at another node)
+    if f.is_some_and(|f| f.body.invalid || f.body.idle || f.body.dropped == Some(osis_engine::engine::DropFor::Invalid)) {
         return Ok(());
     }
     // the deletes resting on a verdict (spec/sync-judgement.md §4 Deletes: a cover, a purge, a strip or a loss as needed

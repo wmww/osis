@@ -243,7 +243,7 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<O
     let invalid = why == DropFor::Invalid;
     // a bare leftover stays but past its expiry under a cover, or while invalid: then it gives
     // nothing; a signal's gives nothing ever, and goes at its keep bound
-    let leftover = invalid || matches!(why, DropFor::Destroyed | DropFor::LetGo) || why == DropFor::Cover && drops_as_covered(&m, ai, tx.now().0) || a.ak.signal();
+    let leftover = invalid || why == DropFor::Destroyed || why == DropFor::Cover && drops_as_covered(&m, ai, tx.now().0) || a.ak.signal();
     if m.is_dropped(ai) || (m.own_gone(ai) && !leftover) {
         return Ok(None);
     }
@@ -262,7 +262,7 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<O
     // (a plain commit counts only as its author's own whole replace: `snapshot::own_covers`)
     // (a gone delta's writes no body carries: nothing covers it)
     let gone = why == DropFor::Other && is_gone(tx.core, c, ai);
-    let snaps: Vec<CommitId> = if invalid || gone || matches!(why, DropFor::Destroyed | DropFor::LetGo) { Vec::new() } else { tx.core.held_snapshots(&k).map(|x| x.1).chain(snapshot::own_covers(tx.core, c, &a.tid, &a.ak)).filter(|s| s != c).collect() };
+    let snaps: Vec<CommitId> = if invalid || gone || why == DropFor::Destroyed { Vec::new() } else { tx.core.held_snapshots(&k).map(|x| x.1).chain(snapshot::own_covers(tx.core, c, &a.tid, &a.ak)).filter(|s| s != c).collect() };
     let mut covered_by = BTreeSet::new();
     let own_cover = m.whole(ai);
     for s in snaps {
@@ -601,45 +601,6 @@ pub(crate) fn valid_again(tx: &mut Tx<'_>, parts: &[(CommitId, usize)]) -> Resul
     let back: Vec<(CommitId, usize)> = parts.iter().filter(|(c, ai)| tx.core.ix.commits.get(c).is_some_and(|m| m.dropped_invalid(*ai) && m.valid_at(*ai) && !past_signal_bound(tx.core, &m.header, *ai, now))).cloned().collect();
     for (c, ai) in back {
         reopen_to_fetch(tx, &c, ai)?;
-    }
-    Ok(())
-}
-
-/// Another's held role commit `c` giving nothing (`Engine::release_entry`): its held parts' bytes
-/// go, its header stays while an entry of it is known (`Engine::forgettable`), and it is missing
-/// again once what decides whether it gives moves (`let_go_moved`).
-pub(crate) fn let_go(tx: &mut Tx<'_>, c: &CommitId) -> Result<()> {
-    let held: Vec<usize> = tx.core.ix.commits.get(c).map(|m| (0..m.parts()).filter(|ai| m.holds(*ai)).collect()).unwrap_or_default();
-    // what its bodies gave the walk goes with them, as at a node that never received them: the
-    // holders its `roles.0` entries keyed, its grant writes, what it reads through
-    crate::apply::validity::unkey_holders(tx, c, &|_| true)?;
-    // a removal gathering it, or it gathering, gathers again (`addenda::gather`)
-    crate::flows::addenda::note_leaving(tx.core, c);
-    if tx.core.ix.commits.get(c).is_some_and(|m| m.view.frontier.is_some()) {
-        crate::flows::addenda::note_due(tx.core, c);
-    }
-    for ai in &held {
-        drop_part_for(tx, c, *ai, DropFor::LetGo)?;
-    }
-    tx.core.ix.held.remove(c);
-    crate::apply::validity::forget_reads(tx.core, c);
-    tx.core.stale_commits.insert(*c);
-    Ok(())
-}
-
-/// The let-go parts (`let_go`) of the commits whose inputs moved (`Core::let_go_due`: a role on
-/// a thing one is on, a name of it, a side taken there) are missing again: whether a let-go
-/// commit gives is a function of its body and the role timeline, so it is asked for and judged
-/// anew on arrival, let go again if it still gives nothing. Invariant: no let-go commit stays
-/// let go across a move of what its verdict reads (issues/role-commit-let-go-needed.md). Inputs:
-/// held signed role commits, held keysets' names and the sides, all this node's own; a source
-/// only answers. Cost: per move, the let-go commits on the things it touches.
-pub(crate) fn let_go_moved(tx: &mut Tx<'_>) -> Result<()> {
-    for c in std::mem::take(&mut tx.core.let_go_due) {
-        let parts: Vec<usize> = tx.core.ix.commits.get(&c).map(|m| m.dropped_parts().filter(|(_, d)| d.why == DropFor::LetGo).map(|(ai, _)| ai).collect()).unwrap_or_default();
-        for ai in parts {
-            reopen_to_fetch(tx, &c, ai)?;
-        }
     }
     Ok(())
 }
@@ -1610,11 +1571,6 @@ impl Engine {
         let unanswered = |ai: usize| m.missing(ai) && m.view.signer != self.core.tid() && m.header.aspects.get(ai).is_some_and(|a| a.ak.as_str() != osis_commit::retention::CREATED) && crate::sync::missing::unanswered(&self.core, c);
         let gone = |ai: usize| covered(ai) || m.dropped_invalid(ai) || spent(ai) || unheld(ai) || unanswered(ai);
         let n = m.view.aspects.len();
-        // another's role commit let go (`let_go`) and holding nothing else: as never received
-        let let_go = |ai: usize| m.dropped(ai).is_some_and(|d| d.why == DropFor::LetGo);
-        if m.view.kind.is_role() && (0..n).any(let_go) && (0..n).all(|ai| let_go(ai) || unheld(ai) || unanswered(ai)) {
-            return Ok(true);
-        }
         if matches!(m.view.kind, Kind::Content | Kind::ContentSnapshot) && (0..n).all(gone) {
             if !m.view.purges {
                 return Ok(true);

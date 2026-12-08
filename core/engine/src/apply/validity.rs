@@ -474,7 +474,7 @@ pub(crate) fn hold_role_commit(core: &mut Core, h: &View, path: &osis_commit::Pa
     }
     if ops.is_empty() {
         // its grant writes leave the walk, the commit staying held (a creation they read through
-        // let go): what a removal gathers rests on them (`addenda::gather`)
+        // forgotten): what a removal gathers rests on them (`addenda::gather`)
         if h.frontier.is_some() {
             crate::flows::addenda::note_due(core, id);
         }

@@ -119,11 +119,6 @@ pub enum DropFor {
     Invalid,
     /// Its thing was destroyed (`retention::destroy`): as `Other`, but an own-gone leftover goes too.
     Destroyed,
-    /// Another's role commit giving nothing, its bytes let go (`Engine::release_entry`;
-    /// spec/validity.md §4 What a node keeps): whether it gives again needs its body, so it is
-    /// missing again whenever a role on a thing it is on moves, it is named, or a side is taken
-    /// there (`retention::let_go_moved`), and judged anew on arrival.
-    LetGo,
 }
 
 /// What a dropped part keeps in its commit record (spec/history.md §8).
@@ -163,11 +158,6 @@ pub struct Dropped {
 /// The aspects of `m`'s parts not held (`Indexes::missing`).
 fn missing_of(m: &Meta) -> BTreeSet<(Ak, Tid)> {
     m.view.aspects.iter().enumerate().filter(|(ai, _)| m.missing(*ai)).map(|(_, a)| (a.ak.clone(), a.tid)).collect()
-}
-
-/// The things of `m`'s parts let go (`Indexes::let_go`).
-fn let_go_of(m: &Meta) -> BTreeSet<Tid> {
-    m.dropped_parts().filter(|(_, d)| d.why == DropFor::LetGo).filter_map(|(ai, _)| m.view.aspects.get(ai).map(|a| a.tid)).collect()
 }
 
 /// The coverers the dropped parts of `m` name (`Dropped::covered_by`).
@@ -495,9 +485,6 @@ indexes! {
     /// `missing`'s keys, thing first: whether a thing holds a missing part is read per thing
     /// (`Engine::unit_settled`).
     pub missing_things: JSetMap<Tid, Ak>,
-    /// Held commits with a part let go (`DropFor::LetGo`), per thing it is on: wanted again as
-    /// their inputs there move (`retention::let_go_moved`).
-    pub let_go: JSetMap<Tid, CommitId>,
     /// Held commits per aspect their header lists: (`ts`, commit), whatever the part's validity
     /// and whether its body is held. Invariant (also for `by_thing`): it finds
     /// commits, never decides anything alone, since any signer's header can list any aspect.
@@ -1206,9 +1193,6 @@ pub struct Core {
     pub asks_due: BTreeSet<CommitId>,
     /// Asks placed since `Engine::rejudge_asks` last ran.
     pub asks_new: BTreeSet<CommitId>,
-    /// Let-go commits whose inputs moved this transaction: missing again at its end
-    /// (`retention::let_go_moved`).
-    pub let_go_due: BTreeSet<CommitId>,
     /// Commits with a part judged invalid this transaction (`Core::index_validity`): dropped at
     /// its end where held (`retention::drop_invalid`).
     pub drop_due: BTreeSet<CommitId>,
@@ -1218,6 +1202,10 @@ pub struct Core {
     /// Namings taken since the last `Core::judge_names` (`Core::unname`): where one is not noted
     /// again by then, the things its commit is on lost a need there (`needed::Need::Named`).
     pub names_left: BTreeSet<(Tid, CommitId)>,
+    /// Stamped per thing as what decides whether a role commit there gives moves
+    /// (`Core::roles_moved`), read by `Engine::role_moves`.
+    /// Written as removals, so the stamps stay bounded by the container's pruning whatever moves.
+    pub role_moves: osis_base::memo::Stamps,
     /// Parts on counted aspects whose hold, validity or body moved (`Core::note_kept`): their
     /// history's strongs judged at the next closure settle (`refs::kept::settle`).
     pub kept_due: BTreeSet<(Tid, Ak, CommitId, usize)>,
@@ -1378,13 +1366,13 @@ impl Core {
     /// created (`Indexes::read_by`). Every other grant write of the other side gives nothing here.
     ///
     /// Invariant: what a node keeps is the least set closed under what its kept grant writes are
-    /// read through and what its held keysets and left-out records name, so letting go of a
+    /// read through and what its held keysets and left-out records name, so forgetting a
     /// commit giving nothing moves no grant write held and leaves nothing taken in waiting on a
-    /// name for good (spec/validity.md §4 What a node keeps; spec/keys.md §5 Held keyset,
+    /// name for good (spec/validity.md §4 What gives; spec/keys.md §5 Held keyset,
     /// Standing for keys), and reads naming each other keep nothing of themselves (a session
     /// writer can reset an entry of its own it has yet to write). Another's role commit giving
-    /// nothing is held only while a store entry of it is, charged to its bringer (sync's
-    /// `release`), so what anyone brings that no side here applies is bounded by its budget. A
+    /// nothing is held only while a store entry of it is, charged to its bringer
+    /// (`Engine::release_entry`), so what anyone brings that no side here applies is bounded by its budget. A
     /// name keeps a commit only while a valid body naming it is held: a writer of a thing's
     /// `keys.0` pins a commit of any size per name in its valid bodies there, no more than the
     /// thing's own bodies it may write, and keeping never makes a name count as held that is not. Its inputs: the walk over held signed commits, the entries held role commits
@@ -1413,25 +1401,34 @@ impl Core {
         }
         for c in &down {
             let g = own(self, c) || readers(self, c).iter().any(|y| gives.contains(y) || outside(self, y));
+            let Some(was) = self.ix.commits.get(c).map(|m| m.gives()) else { continue };
             self.ix.commits.update(c, |m| m.set_kept(g));
+            if self.ix.commits.get(c).is_some_and(|m| m.gives() != was) {
+                self.gives_moved(c);
+            }
         }
     }
 
-    /// The commits let go on `things` are due to be missing again (`retention::let_go_moved`).
-    pub(crate) fn let_go_moved_on(&mut self, things: &BTreeSet<Tid>) {
-        for t in things {
-            self.let_go_due.extend(self.ix.let_go.get(t).into_iter().flatten().copied());
+    /// Whether held role commit `c` gives moved, or it came giving: what decides whether a role
+    /// commit at or below its things gives may have moved with it (a pass applying it,
+    /// what reads through it) though no role moved, so their `role_moves`
+    /// stamps move. A commit arriving or leaving while it gives nothing moves none: refusing one
+    /// owes nothing, so a refused commit is pulled again only as often as what gives moves. One
+    /// leaving that gave moves a role (`timelines_changed`).
+    fn gives_moved(&mut self, c: &CommitId) {
+        let Some(m) = self.ix.commits.get(c) else { return };
+        if !m.view.kind.is_role() {
+            return;
         }
+        let on: BTreeSet<Tid> = m.view.aspects.iter().map(|a| a.tid).collect();
+        let under = self.ix.held.reach(&on);
+        self.roles_moved(&under);
     }
 
     /// Notes that thing `a` names commit `c` (`Indexes::names_on`), judged again at
     /// `judge_names` if no thing named it.
     pub(crate) fn name(&mut self, a: Tid, c: CommitId) {
         if self.ix.names_on.insert(a, c) {
-            // a name keeps what it names: one let go is wanted again
-            if self.ix.commits.get(&c).is_some_and(|m| !let_go_of(m).is_empty()) {
-                self.let_go_due.insert(c);
-            }
             if !self.ix.named_on.contains_key(&c) {
                 self.names_moved.insert(c);
             }
@@ -1451,6 +1448,16 @@ impl Core {
             if !self.ix.named_on.contains_key(&c) {
                 self.names_moved.insert(c);
             }
+        }
+    }
+
+    /// What decides whether a role commit on `things` gives moved (a role there, a role commit
+    /// giving or no longer, a side): their `role_moves` stamps
+    /// move, so what was refused there past a bringer's budget is pulled again
+    /// (spec/sync-store.md §5).
+    pub(crate) fn roles_moved(&mut self, things: &BTreeSet<Tid>) {
+        for t in things {
+            self.role_moves.wrote(t, false);
         }
     }
 
@@ -1493,9 +1500,9 @@ impl Core {
         let targets: BTreeSet<Tid> = c.grants().map(|p| p.1).chain(c.created.iter().copied()).collect();
         let moved = self.ix.held.upstream(&holders);
         let under = self.ix.held.reach(&targets);
-        // roles moved down from the targets: what was let go there may give now
-        // (`retention::let_go_moved`)
-        self.let_go_moved_on(&under);
+        // roles moved down from the targets: whether a role commit refused there past its
+        // bringer's budget gives may have moved (`Engine::role_moves`)
+        self.roles_moved(&under);
         // a role moved there, this node's maybe: a held purge-on-replace body may now be owed a
         // cover (`retention::settle_none`), an aspect weighed while this node could not write it
         // a weighing (`compact::Trigger::wake`)
@@ -2050,6 +2057,8 @@ impl Core {
             drop_due: _,
             names_moved: _,
             names_left: _,
+            // a stamp moved by an undone write only owes one more pull
+            role_moves: _,
             kept_due: _,
             kept_things_due: _,
             freed_due: _,
@@ -2065,7 +2074,6 @@ impl Core {
             settings_due: _,
             asks_due: _,
             asks_new: _,
-            let_go_due: _,
             gone_dirty: _,
             needs_due: _,
             pass_due: _,
@@ -2406,10 +2414,10 @@ impl Core {
             settings_due: BTreeSet::new(),
             asks_due: BTreeSet::new(),
             asks_new: BTreeSet::new(),
-            let_go_due: BTreeSet::new(),
             drop_due: BTreeSet::new(),
             names_moved: BTreeSet::new(),
             names_left: BTreeSet::new(),
+            role_moves: osis_base::memo::Stamps::named("role moves"),
             kept_due: BTreeSet::new(),
             kept_things_due: BTreeSet::new(),
             freed_due: BTreeSet::new(),
@@ -2560,8 +2568,6 @@ impl Core {
             self.note_on(&m);
         }
         self.index_missing(&id, &had, &now);
-        let had = self.ix.commits.get(&id).map(let_go_of).unwrap_or_default();
-        self.index_let_go(&id, &had, &let_go_of(&m));
         self.index_own(&id, &m, true);
         // a setting gone (purged) is no setting (`validity::settings`)
         let gone_settings: Vec<Tid> = m.view.aspects.iter().enumerate().filter(|(ai, a)| a.ak.as_str() == osis_commit::retention::RETENTION && self.ix.commits.get(&id).is_some_and(|o| o.own_gone(*ai) != m.own_gone(*ai))).map(|(_, a)| a.tid).collect();
@@ -2583,7 +2589,11 @@ impl Core {
         self.ix.held.touch_commit(id);
         // what it reads through gives with it (`judge_gives`), its parts' verdicts among the reasons
         let parts_moved = self.ix.commits.get(&id).map_or(m.parts_give(), |o| o.parts_give() != m.parts_give());
+        let gives_moved = self.ix.commits.get(&id).map_or(m.gives(), |o| o.gives() != m.gives());
         self.ix.commits.insert(id, m);
+        if gives_moved {
+            self.gives_moved(&id);
+        }
         if new && self.ix.named_on.contains_key(&id) {
             self.judge_gives([id]);
         }
@@ -2641,7 +2651,6 @@ impl Core {
             self.note_on(&m);
         }
         self.index_missing(id, &had, &BTreeSet::new());
-        self.index_let_go(id, &let_go_of(&m), &BTreeSet::new());
         self.index_own(id, &m, false);
         self.index_covers(id, &covers_of(&m), &BTreeSet::new());
         self.note_none(&m);
@@ -2683,16 +2692,6 @@ impl Core {
         for k in now.difference(was) {
             self.ix.missing.insert(k.clone(), *id);
             self.ix.missing_things.insert(k.1, k.0.clone());
-        }
-    }
-
-    /// Moves commit `id` in `Indexes::let_go` from things `was` to `now` (`let_go_of`).
-    fn index_let_go(&mut self, id: &CommitId, was: &BTreeSet<Tid>, now: &BTreeSet<Tid>) {
-        for t in was.difference(now) {
-            self.ix.let_go.remove(t, id);
-        }
-        for t in now.difference(was) {
-            self.ix.let_go.insert(*t, *id);
         }
     }
 
@@ -3020,23 +3019,10 @@ fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     tx.core.settings_due.clear();
     // what the steps above marked stale is judged, and what turned invalid goes, in this
     // transaction
-    // what the steps above marked stale is judged, and what turned invalid goes, in this
-    // transaction; what was let go and may give now is missing again (`retention::let_go_moved`),
-    // judged again with the rest (a reopened part moves no role, so it ends)
-    let mut guard = osis_base::loop_guard::LoopGuard::new("Engine::run (let-go commits wanted as roles move)");
-    loop {
-        if tx.core.stale() {
-            r = then(r, || crate::apply::rejudged(tx, false).and_then(|_| crate::retention::drop_invalid(tx)));
-        }
-        tx.core.drop_due.clear();
-        let due = tx.core.let_go_due.len() as u64;
-        if r.is_err() || due == 0 {
-            break;
-        }
-        r = then(r, || crate::retention::let_go_moved(tx));
-        guard.round(due, || (3, "reopening let-go commits moves no role".into()));
+    if tx.core.stale() {
+        r = then(r, || crate::apply::rejudged(tx, false).and_then(|_| crate::retention::drop_invalid(tx)));
     }
-    tx.core.let_go_due.clear();
+    tx.core.drop_due.clear();
     if !tx.core.asks_due.is_empty() {
         r = then(r, || crate::sync::missing::judge_due(tx));
     }

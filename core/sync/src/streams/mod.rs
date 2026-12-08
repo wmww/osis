@@ -113,7 +113,9 @@ pub trait Ground {
     /// The body's place in the fill order.
     fn rank(&mut self, s: &Unit, b: &BlobId, wrap: &Wrap) -> Rank;
     /// A digest of what the wants of S's entries read of the engine (the read secrets ranks
-    /// open by, the head's write key): a moved digest owes S's marks (`want::Wants`).
+    /// open by, the head's write key) and of the roles on S's things (whether a role commit
+    /// refused past its bringer's budget gives, `Engine::role_moves`): a moved digest owes S's
+    /// marks (`want::Wants`).
     fn inputs(&mut self, s: &Unit) -> u64 {
         let _ = s;
         0
@@ -740,6 +742,7 @@ impl Ground for EngineGround<'_> {
         if let Some(w) = self.head_write(s) {
             bytes.extend_from_slice(&w.to_bytes());
         }
+        bytes.extend_from_slice(&self.engine.role_moves(s).unwrap_or_default().to_be_bytes());
         u64::from_be_bytes(osis_base::hash::hash(&bytes)[..8].try_into().unwrap_or_default())
     }
 

@@ -1209,7 +1209,7 @@ fn a_thiefs_lowering_after_the_removal_holds_nothing() {
     assert!((rd.role(H, A), rd.role(X, A), rd.role(M, A)) == (Admin, Gone, Admin) && rd.void.is_empty());
 }
 
-/// What gives (spec/validity.md §4 What a node keeps): a grant write some pass applied. X
+/// What gives (spec/validity.md §4 What gives): a grant write some pass applied. X
 /// removes Z, B removes X (dropping X's removal, unlisted), M removes B (dropping B's removal):
 /// B's removal applies in no settled walk, but its drop stands, so letting it go alone would bring
 /// X's removal back. And H grants B, B removes N5, Z removes H keeping all but B's grant: B's

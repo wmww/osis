@@ -1006,7 +1006,7 @@ pub struct Reading {
     /// Trusted writes the settled walk does not apply.
     pub void: Set,
     /// The grant-class parts some pass of the settled walk applied (a superset of `applied`):
-    /// what gives (spec/validity.md §4 What a node keeps); a commit none of whose parts is here
+    /// what gives (spec/validity.md §4 What gives); a commit none of whose parts is here
     /// moves no pass, so letting it go reads alike (`let_go_moves`). An earlier round under the
     /// trust set (§5.1) counts nothing: the searches find no world where it matters.
     pub ever: Set,
@@ -2032,7 +2032,7 @@ fn unjustified(w: &World, rules: &Rules, v: &View, rd: &Reading) -> Set {
 /// the reading once trusted and is shown only by this rule (finding 16). A grant at admin is never
 /// one: trusted, its seeds drop its holder's earlier writes, so an honest re-grant would be shown.
 /// What a node letting go of every held commit that gives nothing reads otherwise than one
-/// keeping all (spec/validity.md §4 What a node keeps): a commit gives nothing where each part
+/// keeping all (spec/validity.md §4 What gives): a commit gives nothing where each part
 /// of it is grant-class, untrusted and applied by no pass (`Reading::ever`; `settled_only`, the
 /// weaker control: by no settled walk, `Reading::applied`). Compared: what users observe, which
 /// held writes the settled walk applies and which some pass applies, so a node letting go

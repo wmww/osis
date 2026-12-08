@@ -677,7 +677,7 @@ impl Engine {
     /// certificate's author's other blobs) is the judgement's to add.
     pub fn body_facts(&mut self, s: &Unit, id: &BodyId) -> Result<BodyFacts> {
         let c = &id.commit;
-        let Some(b) = self.sync_body(s, id)? else { return Ok(BodyFacts { required: false, closure: false, dropped: None, invalid: false, kept: false, peer_delete_from: 0, covered: Some(false), lasting_header: false }) };
+        let Some(b) = self.sync_body(s, id)? else { return Ok(BodyFacts { required: false, closure: false, dropped: None, invalid: false, idle: false, kept: false, peer_delete_from: 0, covered: Some(false), lasting_header: false }) };
         let Some(h) = self.header(c) else { return Err(Error::UnknownCommit(*c)) };
         let keeps = self.part_keeps(c)?;
         let Some(m) = self.core.ix.commits.get(c) else { return Err(Error::UnknownCommit(*c)) };
@@ -692,7 +692,8 @@ impl Engine {
         // (`Engine::forgettable`): a re-grant gives it force with its parts still invalid
         // a role commit by whether it gives anything held here (`Meta::gives`: the timeline
         // reads its grant writes, which a part's validity leaves out)
-        let none = if m.view.kind.is_role() { !m.gives() } else { b.parts.iter().any(|ai| bad(*ai)) && b.parts.iter().all(|ai| bad(*ai) || m.dropped(*ai).is_some_and(|d| d.why == DropFor::Cover)) };
+        let idle = m.view.kind.is_role() && !m.gives();
+        let none = !m.view.kind.is_role() && b.parts.iter().any(|ai| bad(*ai)) && b.parts.iter().all(|ai| bad(*ai) || m.dropped(*ai).is_some_and(|d| d.why == DropFor::Cover));
         let invalid = none && (!m.view.purges || crate::retention::purge::drops_nothing(&self.core, c, &h));
         // a bound still ahead wakes the judgement when it passes
         let kept = b.parts.iter().any(|ai| keeps.get(*ai).is_some_and(|k| !self.core.time.reached(*k)));
@@ -716,7 +717,7 @@ impl Engine {
                 _ => None,
             };
         }
-        Ok(BodyFacts { required: true, closure: !b.certificate, dropped, invalid, kept, peer_delete_from, covered, lasting_header: b.header_only })
+        Ok(BodyFacts { required: true, closure: !b.certificate, dropped, invalid, idle, kept, peer_delete_from, covered, lasting_header: b.header_only })
     }
 
     /// Whether held snapshots of its aspect, or its author's own replaces, cover delta `ai` of `c`

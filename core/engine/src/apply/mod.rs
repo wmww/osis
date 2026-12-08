@@ -1942,24 +1942,19 @@ impl Engine {
     /// No entry in the sync store names a blob of commit `id` any more (sync's
     /// `store::follow::release`, or a test standing in for it): that carrier goes, and with its
     /// last carrier its pending copy (`carriers`). Another's held role commit giving nothing held
-    /// (`Meta::gives`, `Core::judge_gives`: not kept) is let go (`retention::let_go`): its bytes
-    /// go, so what one peer brings of it is bounded by that peer's budget alone, at a reader as
-    /// at a store (spec/validity.md §4 What a node keeps); its header stays while an entry of it
-    /// is known, and it is missing again, fetched, once what decides whether it gives moves.
+    /// (`Meta::gives`, `Core::judge_gives`: not kept) is held only while an entry of it is, charged
+    /// to its bringer, so what one peer brings that no pass here applies is bounded by that peer's
+    /// budget (spec/validity.md §4 What gives): with its last entry it goes whole, as never
+    /// received (`forget_commits`), and is pulled again where shown, or once a role on its things
+    /// moves (`Engine::role_moves`). Forgetting it moves no reading: nothing that gives reads it.
     /// Whether something went.
     pub fn release_entry(&mut self, id: &CommitId) -> Result<bool> {
         if !self.core.ix.pending.contains_key(id) {
             let me = self.core.tid();
-            // one let go already holds no part
-            if !self.core.ix.commits.get(id).is_some_and(|m| m.view.kind.is_role() && !m.gives() && m.view.signer != me && (0..m.parts()).any(|ai| m.holds(ai))) || self.core.ix.unresolved.contains(id) {
+            if !self.core.ix.commits.get(id).is_some_and(|m| m.view.kind.is_role() && !m.gives() && m.view.signer != me) {
                 return Ok(false);
             }
-            let id = *id;
-            self.run(|tx| {
-                crate::retention::let_go(tx, &id)?;
-                tx.core.update_timelines();
-                Ok(())
-            })?;
+            self.forget_commits(&[*id])?;
             self.reexamine()?;
             return Ok(true);
         }

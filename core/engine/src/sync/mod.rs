@@ -244,12 +244,14 @@ pub struct BodyFacts {
     pub closure: bool,
     /// Dropped here, and why.
     pub dropped: Option<DropFor>,
-    /// Judged invalid here: no part of it valid, each invalid (dropped as invalid, or held: an own
-    /// commit) or dropped as covered, one at least invalid; a role commit where it gives nothing
-    /// held (`Engine::gives`); never one carrying a request in force
-    /// (`purge::drops_nothing`). Its entries leave the own store with no tombstone and
-    /// are never deleted at a peer (spec/sync-judgement.md §4 Own store, Deletes).
+    /// Judged invalid here: a content commit no part of which is valid, each invalid (dropped as
+    /// invalid, or held: an own commit) or dropped as covered, one at least invalid; never one
+    /// carrying a request in force (`purge::drops_nothing`). Its entries leave the own store with
+    /// no tombstone and are never deleted at a peer (spec/sync-judgement.md §4 Own store, Deletes).
     pub invalid: bool,
+    /// A role commit giving nothing held here (`Engine::gives`): may-hold, its entries kept
+    /// charged to their bringers (spec/sync-store.md §5 Peer budget), never deleted at a peer.
+    pub idle: bool,
     /// A delta of it is kept (before its keep-at-least bound).
     pub kept: bool,
     /// Wall ms from which a right holder may delete it at peers keeping S unread once covered

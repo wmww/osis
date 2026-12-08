@@ -273,7 +273,7 @@ impl Carriers {
         // something now takes its entries off their peers' budgets; one that gives nothing any
         // more charges them to the peers that brought them, unless stamped (spec/sync-store.md §5
         // Peer budget), its own entries leaving with no tombstone as a body judged invalid does
-        // (spec/sync-judgement.md §4 Own store), and is let go once none is kept (`release`)
+        // (spec/sync-judgement.md §4 Own store), and goes whole once none is kept (`release`)
         match self.gives.as_mut() {
             Some(f) => {
                 for c in f.added() {
