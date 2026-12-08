@@ -69,7 +69,9 @@ with tempfile.TemporaryDirectory(prefix="mutate-test-") as d:
         f.write("fn f() -> bool { a < b && c }\n")
 
     def mutate(*a, **e):
-        return subprocess.Popen([sys.executable, MUTATE, *a], env=dict(env, **e), cwd=d, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        # SIGINT as at a terminal, though a background job (the gate's) inherits it ignored
+        return subprocess.Popen([sys.executable, MUTATE, *a], env=dict(env, **e), cwd=d, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
 
     # queued behind a hold, the runs are the copies built for the mutations, whatever the worktree builds meanwhile
     lock = os.open(os.path.join(d, "osis-gate.lock"), os.O_RDWR | os.O_CREAT, 0o666)
