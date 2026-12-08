@@ -9,7 +9,7 @@ use osis_base::format::{CHUNK_THRESHOLD, FORMAT_VERSION, MAX_BLOB, MAX_OBJECT_DE
 use osis_base::{Ak, CommitId, Limits, Link, Reader, SignKey, Tid, Ts};
 use std::sync::Arc;
 use osis_crdt::DeltaKind;
-use osis_crypto::{Domain, Secret32, VerifyingKey};
+use osis_crypto::{Domain, Epoch, Secret32, VerifyingKey};
 use osis_schema::{PurgeBy};
 
 /// Decoder limits of commit structures (spec/wire.md §12).
@@ -133,6 +133,57 @@ pub struct AspectEntry {
     pub original_floor: u64,
 }
 
+/// The epoch a content commit writes a thing's parts under (spec/wire.md §4 `WriteEpoch`, in
+/// the thing's aspect group): the random read epoch it derives from, of the last thing of `chain`
+/// (the thing itself where `chain` is empty), and its derivation list, per hop up the record chain
+/// the mint admin, nearest first.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct WriteEpoch {
+    pub epoch: Epoch,
+    pub chain: Vec<Tid>,
+}
+
+impl WriteEpoch {
+    /// The thing whose random epoch it names, for thing `t`'s parts.
+    pub fn root(&self, t: &Tid) -> Tid {
+        self.chain.last().copied().unwrap_or(*t)
+    }
+
+    /// Its layout rules for thing `t` (spec/wire.md §4): at most `MAX_CHAIN_DEPTH` things, none
+    /// twice, not `t`.
+    pub(crate) fn check(&self, t: &Tid) -> Result<(), Error> {
+        let mut seen = std::collections::BTreeSet::from([*t]);
+        if self.chain.len() > osis_base::format::MAX_CHAIN_DEPTH || !self.chain.iter().all(|x| seen.insert(*x)) {
+            return Err(Error::Malformed("write epoch derivation list"));
+        }
+        Ok(())
+    }
+
+    fn put(&self, out: &mut Vec<u8>) {
+        put_array(out, 2);
+        put_array(out, 2);
+        put_uint(out, self.epoch.n());
+        put_bytes(out, self.epoch.nonce());
+        put_array(out, self.chain.len());
+        self.chain.iter().for_each(|t| put_tid_bytes(out, t));
+    }
+
+    fn read(r: &mut Reader<'_>, t: &Tid) -> Result<WriteEpoch, Error> {
+        if r.array()? != 2 || r.array()? != 2 {
+            return Err(Error::Malformed("write epoch arity"));
+        }
+        let epoch = Epoch::new(r.uint()?, r.fixed::<32>()?).map_err(|_| Error::Malformed("write epoch n"))?;
+        let k = r.array()?;
+        if k > osis_base::format::MAX_CHAIN_DEPTH {
+            return Err(Error::Malformed("write epoch derivation list"));
+        }
+        let chain = (0..k).map(|_| read_tid(r)).collect::<Result<Vec<_>, _>>()?;
+        let e = WriteEpoch { epoch, chain };
+        e.check(t)?;
+        Ok(e)
+    }
+}
+
 /// A purge request item (spec/wire.md §4).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum PurgeItem {
@@ -197,6 +248,11 @@ impl Header {
         let listed = Split::open(key, s.entries.get(i)?)?;
         let t = self.things().get(i).copied()?;
         Some(crate::path::thing_path(listed, &self.signer, &self.purge_author(), &t))
+    }
+
+    /// The epoch it writes thing `t`'s parts under (`epochs`).
+    pub fn epoch_of(&self, t: &Tid) -> Option<&WriteEpoch> {
+        self.epochs.binary_search_by(|(x, _)| x.cmp(t)).ok().and_then(|i| self.epochs.get(i)).map(|(_, e)| e)
     }
 
     /// Whether it states the split form.
@@ -280,6 +336,9 @@ pub struct Header {
     /// The commit's expiry T, wall ms (spec/history.md §9): every delta of it expires then.
     pub expires: Option<u64>,
     pub aspects: Vec<AspectEntry>,
+    /// Per thing a content commit writes, ascending by tid, the epoch it writes the thing's parts
+    /// under (in the aspect list, spec/wire.md §4 `Group`); none in a role commit.
+    pub epochs: Vec<(Tid, WriteEpoch)>,
     pub purge: Vec<PurgeItem>,
     pub undoes: Option<CommitId>,
     /// 16 random bytes: a split commit's path keys and a departs mark take it (spec/keys.md §6
@@ -374,13 +433,17 @@ impl Header {
     fn put_list(&self, out: &mut Vec<u8>, f: ListField) -> bool {
         match f {
             ListField::Aspects => {
-                // `[Group+]`, `Group := [tid, (six items per aspect)+]`: one per thing
+                // `[Group+]`, `Group := [tid, WriteEpoch?, (six items per aspect)+]`: one per thing
                 let groups: Vec<&[AspectEntry]> = self.aspects.chunk_by(|a, b| a.tid == b.tid).collect();
                 put_array(out, groups.len());
                 for g in groups {
                     let Some(first) = g.first() else { continue };
-                    put_array(out, 1 + ASPECT_ITEMS * g.len());
+                    let epoch = self.epoch_of(&first.tid);
+                    put_array(out, 1 + usize::from(epoch.is_some()) + ASPECT_ITEMS * g.len());
                     put_tid_bytes(out, &first.tid);
+                    if let Some(e) = epoch {
+                        e.put(out);
+                    }
                     g.iter().for_each(|a| put_aspect(out, a));
                 }
             }
@@ -586,16 +649,19 @@ fn read_purge_by(r: &mut Reader<'_>) -> Result<PurgeBy, Error> {
 /// Items per aspect in a group (spec/wire.md §4 `Group`).
 const ASPECT_ITEMS: usize = 6;
 
-/// A thing's group of wire aspects `[tid, (ak, lo, hi, by, hash, replaces)+]`: their
-/// entries, the aspects strictly ascending by `ak` (`aspect_order`).
-fn read_group(r: &mut Reader<'_>) -> Result<(Tid, Vec<AspectEntry>), Error> {
+/// A thing's group of wire aspects `[tid, WriteEpoch?, (ak, lo, hi, by, hash, replaces)+]`, the
+/// write epoch exactly where `with_epoch` (a content commit's): their entries, the aspects strictly
+/// ascending by `ak` (`aspect_order`).
+fn read_group(r: &mut Reader<'_>, with_epoch: bool) -> Result<(Tid, Option<WriteEpoch>, Vec<AspectEntry>), Error> {
     let n = r.array()?;
-    if n <= 1 || (n - 1) % ASPECT_ITEMS != 0 {
+    let head = 1 + usize::from(with_epoch);
+    if n <= head || (n - head) % ASPECT_ITEMS != 0 {
         return Err(Error::Malformed("aspect group arity"));
     }
     let tid = read_tid(r)?;
+    let epoch = if with_epoch { Some(WriteEpoch::read(r, &tid)?) } else { None };
     let mut aspects: Vec<AspectEntry> = Vec::new();
-    for _ in 0..(n - 1) / ASPECT_ITEMS {
+    for _ in 0..(n - head) / ASPECT_ITEMS {
         let a = read_aspect(r, tid)?;
         if let Some(p) = aspects.last()
             && aspect_order(&tid, p.ak.as_str()) >= aspect_order(&tid, a.ak.as_str())
@@ -604,25 +670,27 @@ fn read_group(r: &mut Reader<'_>) -> Result<(Tid, Vec<AspectEntry>), Error> {
         }
         aspects.push(a);
     }
-    Ok((tid, aspects))
+    Ok((tid, epoch, aspects))
 }
 
 /// The groups of an aspect list, by tid strictly ascending (as `read_items` holds other lists'
 /// items by their bytes, which a group's length head would order instead): a repeated chunk of the
 /// list ends the read where it starts.
-fn read_groups(r: &mut Reader<'_>) -> Result<Vec<AspectEntry>, Error> {
+fn read_groups(r: &mut Reader<'_>, with_epoch: bool) -> Result<(Vec<AspectEntry>, Vec<(Tid, WriteEpoch)>), Error> {
     let n = r.array()?;
     let mut out = Vec::with_capacity(n.min(r.remaining() / MIN_GROUP));
+    let mut epochs = Vec::with_capacity(if with_epoch { n.min(r.remaining() / MIN_GROUP) } else { 0 });
     let mut prev: Option<Tid> = None;
     for _ in 0..n {
-        let (tid, aspects) = read_group(r)?;
+        let (tid, epoch, aspects) = read_group(r, with_epoch)?;
         if prev.is_some_and(|p| p >= tid) {
             return Err(Error::Malformed("aspect groups not sorted and distinct"));
         }
         prev = Some(tid);
         out.extend(aspects);
+        epochs.extend(epoch.map(|e| (tid, e)));
     }
-    Ok(out)
+    Ok((out, epochs))
 }
 
 /// A wire aspect of thing `tid`, its six items.
@@ -698,7 +766,7 @@ impl Header {
         }
         let r = &mut Reader::new(bytes);
         match f {
-            ListField::Aspects => self.aspects = read_groups(r)?,
+            ListField::Aspects => (self.aspects, self.epochs) = read_groups(r, !self.kind.is_role())?,
             ListField::Purge => self.purge = read_items(r, MIN_PURGE, read_purge)?,
             ListField::Frontier => {}
         }
@@ -762,6 +830,7 @@ impl Header {
             form: Form::read(form)?,
             expires: item::opt(expires)?.map(item::uint).transpose()?,
             aspects: Vec::new(),
+            epochs: Vec::new(),
             purge: Vec::new(),
             undoes: item::opt(undoes)?.map(|c| item::bytes(c).map(CommitId)).transpose()?,
             blind: item::bytes(blind)?,

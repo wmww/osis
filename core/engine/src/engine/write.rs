@@ -676,6 +676,40 @@ fn held_path_secret(core: &Core, plan: &CommitPlan, t: &Tid) -> Option<osis_cryp
     osis_keys::wrap_epoch(&e.read).and_then(|ep| e.read.roles_secret(&ep)).or_else(|| e.read.held_roles().pop().map(|(_, s)| s))
 }
 
+/// The epoch this node writes thing `t`'s parts under now (spec/wire.md §4 `WriteEpoch`): of
+/// its own read epochs the one its first encryption seals under (`osis_keys::wrap_epoch`), else
+/// its newest current one (a holder not boxed there writes on, and seals once it holds one), else
+/// its newest held one (a write made while a rotation is due, sealed after it); for
+/// a thing `creates` mints, derived from the first thing up its chain whose epochs are held
+/// (spec/keys.md §3 Derived epochs).
+pub(crate) fn write_epoch(core: &Core, creates: &Creates, t: &Tid) -> Option<osis_commit::WriteEpoch> {
+    let mut below = Vec::new();
+    let mut held = None;
+    for cur in record_chain(*t, |y| creates.get(y).or_else(|| core.created(y)).map(CreationRecord::record_link)).filter_map(|s| s.thing()) {
+        if let Some(x) = core.epochs(&cur).filter(|_| !creates.contains_key(&cur)) {
+            held = Some((cur, x));
+            break;
+        }
+        below.push(cur);
+    }
+    let (top, e) = held?;
+    // the views down to `t`, each derived from the one above
+    let mut views = vec![e];
+    for x in below.iter().rev() {
+        let up = views.last()?.clone();
+        views.push(Arc::new(osis_keys::ThingEpochs::derived(&up, x)));
+    }
+    let at = views.last()?;
+    let mut ep = osis_keys::wrap_epoch(&at.read).or_else(|| at.read.newest()).or_else(|| at.read.held_newest_first().first().map(|(e, _)| *e))?;
+    // back up the views to `top`'s epoch it derives from (a thing minted here has no frozen epoch)
+    for v in views.iter().skip(1).rev() {
+        ep = v.read.get(&ep)?.derived?;
+    }
+    let (up, epoch) = core.derivation(&top, Role::Read, &ep, true);
+    let chain: Vec<Tid> = below.iter().skip(1).copied().chain((top != *t).then_some(top)).chain(up).collect();
+    (chain.len() <= osis_base::format::MAX_CHAIN_DEPTH).then_some(osis_commit::WriteEpoch { epoch, chain })
+}
+
 /// May `node` act for `acts_for` at `ts`: it is that thing or holds write on it? A receiver judges a
 /// commit invalid otherwise: its path through that thing gives nothing (spec/permissions.md §1.4 Path).
 // Interim (issues/stated-path-certificates.md): the writer reads its stated paths alone

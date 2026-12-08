@@ -148,6 +148,11 @@ impl CommitBuilder {
         // (spec/wire.md §4 field 2)
         let mut things: Vec<Tid> = entries.iter().map(|e| e.tid).collect();
         things.dedup();
+        // a content commit names the epoch it writes each thing under (spec/wire.md §4 `Group`)
+        let epochs = match kind.is_role() {
+            true => Vec::new(),
+            false => things.iter().map(|t| secrets.write_epoch(t).map(|e| (*t, e)).ok_or(Error::Build("no epoch to write a thing under"))).collect::<Result<Vec<_>, _>>()?,
+        };
         let mut path_keys = BTreeMap::new();
         let path = match &self.split {
             None => {
@@ -179,6 +184,7 @@ impl CommitBuilder {
             form: self.form,
             expires: self.expires,
             aspects: entries,
+            epochs,
             purge,
             undoes: self.undoes,
             blind,

@@ -594,6 +594,8 @@ impl crate::Engine {
 #[derive(Clone, Default)]
 pub struct HandSecrets {
     dedup: BTreeMap<Tid, Secret32>,
+    /// The epoch the engine would write each given thing under (`write::write_epoch`).
+    epochs: BTreeMap<Tid, osis_commit::WriteEpoch>,
     /// The dedup secret of a thing given no record (its part sent header only).
     pub unknown: Option<Secret32>,
 }
@@ -602,19 +604,28 @@ impl osis_commit::Secrets for HandSecrets {
     fn dedup(&self, tid: &Tid) -> Option<Secret32> {
         self.dedup.get(tid).or(self.unknown.as_ref()).cloned()
     }
+    /// The engine's own for a given thing it holds epochs of, else epoch zero (named by no secret).
+    fn write_epoch(&self, tid: &Tid) -> Option<osis_commit::WriteEpoch> {
+        Some(self.epochs.get(tid).cloned().unwrap_or(osis_commit::WriteEpoch { epoch: osis_crypto::Epoch::ZERO, chain: Vec::new() }))
+    }
 }
 
 impl crate::Engine {
     /// [`HandSecrets`] for the things of `records`.
     #[doc(hidden)]
     pub fn hand_secrets(&self, records: &[CreationRecord]) -> HandSecrets {
-        HandSecrets { dedup: records.iter().map(|r| (r.tid(), dedup_secret(r.nonce()))).collect(), unknown: None }
+        let none = crate::engine::write::Creates::new();
+        let epochs = records.iter().filter_map(|r| Some((r.tid(), crate::engine::write::write_epoch(&self.core, &none, &r.tid())?))).collect();
+        HandSecrets { dedup: records.iter().map(|r| (r.tid(), dedup_secret(r.nonce()))).collect(), epochs, unknown: None }
     }
 }
 
 impl osis_commit::Secrets for CommitSecrets<'_> {
     fn dedup(&self, tid: &Tid) -> Option<Secret32> {
         self.core.dedup(tid).or_else(|| self.created.get(tid).map(|r| dedup_secret(r.nonce())))
+    }
+    fn write_epoch(&self, tid: &Tid) -> Option<osis_commit::WriteEpoch> {
+        crate::engine::write::write_epoch(self.core, self.created, tid)
     }
 }
 

@@ -36,6 +36,16 @@ impl Header {
         }
 
         let kind = self.kind;
+        // a content commit names, per thing it writes, the epoch it writes it under; a role
+        // commit none (spec/wire.md §4 `Group`)
+        if kind.is_role() {
+            ord(self.epochs.is_empty(), "write epoch in a role commit")?;
+        } else {
+            ord(self.epochs.iter().map(|(t, _)| *t).eq(self.things()), "write epochs other than one per thing written")?;
+            for (t, e) in &self.epochs {
+                e.check(t)?;
+            }
+        }
         // session form belongs to content commits: role writes are commit form, so no later commit
         // can void them, and a snapshot has no own writes (spec/commits.md §3)
         if matches!(self.form, Form::Session(_)) && kind != Kind::Content {

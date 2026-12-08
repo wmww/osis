@@ -37,6 +37,8 @@ pub(crate) fn wakes_of(core: &Core, id: &CommitId, r: &Reason, h: Option<&osis_c
         Reason::Parked | Reason::Unexamined | Reason::Fault => vec![Wake::Open],
         Reason::MissingChain(_) | Reason::UnknownCreated(_) => Vec::new(),
         Reason::Outside(t) => vec![Wake::Enters(*t)],
+        // an epoch's keyset is taken in as role inputs arrive
+        Reason::Epoch(_) => vec![Wake::Moved],
         Reason::Drift => match h {
             Some(h) => vec![Wake::At(super::parked_until(h.ts))],
             None => vec![Wake::Moved],
@@ -53,7 +55,7 @@ pub(crate) fn wakes_of(core: &Core, id: &CommitId, r: &Reason, h: Option<&osis_c
     let recs: BTreeSet<Tid> = first.into_iter().chain(core.waits.records_of(id).iter().copied()).collect();
     let (held, unknown): (Vec<Tid>, Vec<Tid>) = recs.into_iter().partition(|x| core.created(x).is_some());
     out.extend(unknown.into_iter().map(Wake::Record));
-    if !held.is_empty() {
+    if !held.is_empty() || core.waits.awaits_epoch(id) {
         out.push(Wake::Moved);
     }
     // every thing a content part of it waits to see enter the node closure
@@ -390,6 +392,9 @@ pub(crate) struct Waits {
     /// Pending commits, and applied ones with parts waiting, by the things outside the node
     /// closure their content parts wait to see enter (`Reason::Outside`), noted as `records_of`.
     entries_of: BTreeMap<CommitId, Vec<Tid>>,
+    /// Pending commits, and applied ones with parts waiting, a part of which waits for its write
+    /// epoch (`Reason::Epoch`, whatever their first reason): parked under `Wake::Moved`.
+    epoch_of: BTreeSet<CommitId>,
     /// Records from record blobs nothing awaits yet (`Loose`).
     pub loose: Loose,
     /// Stamps a carrier of loose records whose every record was learned (`Engine::loose_feed`).
@@ -465,6 +470,7 @@ impl Waits {
             match r {
                 Reason::MissingChain(t) | Reason::UnknownCreated(t) => drop(records.insert(*t)),
                 Reason::Outside(t) => drop(entries.insert(*t)),
+                Reason::Epoch(_) => drop(self.epoch_of.insert(id)),
                 _ => {}
             }
         }
@@ -497,6 +503,7 @@ impl Waits {
     /// `id` applied, or its last entry left.
     pub fn unawaits(&mut self, id: &CommitId) {
         self.entries_of.remove(id);
+        self.epoch_of.remove(id);
         for t in self.records_of.remove(id).into_iter().flatten() {
             if let Some(s) = self.on_record.get_mut(&t) {
                 s.remove(id);
@@ -515,6 +522,11 @@ impl Waits {
     /// The things whose entry into the node closure the parts of `id` await (`parts_await`).
     pub fn entries_of(&self, id: &CommitId) -> &[Tid] {
         self.entries_of.get(id).map_or(&[], |v| v.as_slice())
+    }
+
+    /// Whether a part of `id` waits for its write epoch (`parts_await`).
+    pub fn awaits_epoch(&self, id: &CommitId) -> bool {
+        self.epoch_of.contains(id)
     }
 
 

@@ -1,5 +1,6 @@
 //! Regression tests from the osis-commit review (spec/wire.md §4, §6; spec/commits.md §2, spec/history.md §1).
 
+use crate::tests::Fitted;
 use crate::tests::{sample_header, t, ts};
 use crate::tests::validate::role_header;
 use crate::tests::verify::sec;
@@ -168,7 +169,7 @@ fn list_items_cost_at_most_their_bytes_times_six() {
         b
     };
     let lists = [
-        (ListField::Aspects, array(n / 56, |i| [&[0x87][..], &tid(i), &[0x63, b'a', b'.', b'0', 1, 2, 1], &id(0), &[0x80]].concat())),
+        (ListField::Aspects, array(n / 94, |i| [&[0x88][..], &tid(i), &crate::tests::EPOCH_BYTES, &[0x63, b'a', b'.', b'0', 1, 2, 1], &id(0), &[0x80]].concat())),
         (ListField::Purge, array(n / 21, |i| [&[0x82][..], &tid(i), &[0x63, b'a', b'.', b'0']].concat())),
     ];
     for (f, bytes) in lists {
@@ -250,7 +251,7 @@ fn an_inline_frontier_is_exact() {
 #[test]
 fn list_entries_distinct_and_sized() {
     let entry = |ak: &[u8]| [ak, &[1, 2, 2, 0x58, 32][..], &[3; 32], &[0x80]].concat();
-    let group = |tid: u8, aks: &[&[u8]]| [&[0x80 + 1 + 6 * aks.len() as u8, 0x4f][..], &[tid; 15], &aks.iter().flat_map(|a| entry(a)).collect::<Vec<_>>()].concat();
+    let group = |tid: u8, aks: &[&[u8]]| [&[0x80 + 2 + 6 * aks.len() as u8, 0x4f][..], &[tid; 15], &crate::tests::EPOCH_BYTES, &aks.iter().flat_map(|a| entry(a)).collect::<Vec<_>>()].concat();
     let list = |groups: &[Vec<u8>]| [&[0x80 + groups.len() as u8][..], &groups.concat()].concat();
     let read = |b: &[u8]| sample_header().read_list(ListField::Aspects, b);
     let (a, b): (&[u8], &[u8]) = (&[0x63, b'a', b'.', b'0'], &[0x63, b'b', b'.', b'0']);
@@ -263,6 +264,7 @@ fn list_entries_distinct_and_sized() {
     let at = |i: usize| osis_base::Tid::from_bytes([(i % 251) as u8, (i / 251) as u8, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7]);
     h.aspects = (0..3000).map(|i| AspectEntry { tid: at(i), ..h.aspects[0].clone() }).collect();
     h.aspects.sort_by(|a, b| crate::header::aspect_order(&a.tid, a.ak.as_str()).cmp(&crate::header::aspect_order(&b.tid, b.ak.as_str())));
+    let h = h.fitted();
     let inline = h.encode();
     assert!(inline.len() > CHUNK_THRESHOLD_PLUS);
     assert!(matches!(Header::decode(&inline), Err(Error::Malformed("inline list above CHUNK_THRESHOLD"))));
@@ -294,8 +296,9 @@ fn node_by_shape() {
 #[test]
 fn list_forms_refused() {
     let aspect = |lo: &[u8], by: &[u8], ak: &[u8]| {
-        let mut b = vec![0x81, 0x87, 0x4f];
+        let mut b = vec![0x81, 0x88, 0x4f];
         b.extend([1; 15]);
+        b.extend(crate::tests::EPOCH_BYTES);
         b.extend(ak);
         b.extend(lo);
         b.push(2);

@@ -1,5 +1,6 @@
 //! What a writer supplies, and the clear prefix inputs of a linked blob (spec/wire.md §5).
 
+use crate::header::WriteEpoch;
 use osis_base::Tid;
 use osis_crypto::Secret32;
 
@@ -7,6 +8,9 @@ use osis_crypto::Secret32;
 pub trait Secrets {
     /// Dedup secret of a thing (spec/crypto.md §3).
     fn dedup(&self, tid: &Tid) -> Option<Secret32>;
+    /// The epoch a content commit writes a thing's parts under (spec/wire.md §4 `WriteEpoch`):
+    /// the one its first encryption of them seals under.
+    fn write_epoch(&self, tid: &Tid) -> Option<WriteEpoch>;
 }
 
 /// Clear blob prefix inputs of a linked blob (spec/wire.md §5): its salt and expiry; osis-blob

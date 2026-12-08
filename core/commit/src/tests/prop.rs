@@ -35,6 +35,7 @@ prop_compose! {
         blind in any::<[u8; 16]>(),
         frontier in proptest::option::of(0u8..4),
         links in proptest::collection::vec(proptest::option::of(link()), 3),
+        chains in proptest::collection::vec((any::<u64>(), proptest::collection::vec(tid(), 0..3)), 4),
     ) -> Header {
         let mut l = Links::default();
         for (f, x) in ListField::ALL.into_iter().zip(links) {
@@ -54,6 +55,7 @@ prop_compose! {
             form: if form { Form::Commit } else { SESSION },
             expires,
             aspects,
+            epochs: Vec::new(),
             purge: purge.into_iter().map(|(c, tid)| match c {
                 Some(c) => PurgeItem::Commit { tid, ak: Ak::new("p.0").unwrap(), ts: ts(c[0] as u64), src: if c[1] % 2 == 0 { osis_crdt::Source::commit(CommitId(c)) } else { osis_crdt::Source::session(osis_crdt::Session { node: tid, nonce: [c[2]; 16] }) } },
                 None if tid.as_bytes()[0] % 2 == 0 => PurgeItem::Aspect { tid, ak: Ak::new("p.0").unwrap() },
@@ -68,13 +70,25 @@ prop_compose! {
         // the lists' rule: sorted and distinct
         h.aspects.sort_by(|a, b| crate::header::aspect_order(&a.tid, a.ak.as_str()).cmp(&crate::header::aspect_order(&b.tid, b.ak.as_str())));
         h.aspects.dedup_by(|a, b| a.tid == b.tid && a.ak == b.ak);
+        // a content commit's write epoch per thing, its derivation list distinct and without it
+        if !h.kind.is_role() {
+            h.epochs = h.things().into_iter().zip(chains).map(|(t, (n, mut chain))| {
+                chain.retain(|x| *x != t);
+                chain.sort();
+                chain.dedup();
+                (t, WriteEpoch { epoch: osis_crypto::Epoch::new(n >> 1, [n as u8; 32]).unwrap(), chain })
+            }).collect();
+        }
         h.purge.sort_by_key(crate::header::purge_bytes);
         h.purge.dedup();
         // a linked list's items are not in the header bytes
         for f in ListField::ALL {
             if h.links.get(f).is_some() {
                 match f {
-                    ListField::Aspects => h.aspects.clear(),
+                    ListField::Aspects => {
+                        h.aspects.clear();
+                        h.epochs.clear();
+                    }
                     ListField::Purge => h.purge.clear(),
                     ListField::Frontier => h.frontier = None,
                 }

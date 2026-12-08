@@ -8,7 +8,7 @@
 //! writes later, whatever that node was told (`NoLeak` in core/test/tla/rotation/ForkSeed.tla).
 
 #![allow(clippy::unwrap_used)]
-use super::tests::{grant, held_by, newest_read, openable, put_on, sealable_actor, send_skipping, synced, target_thing};
+use super::tests::{grant, held_by, newest_read, openable, put_on, reads_key, sealable_actor, send_skipping, synced, target_thing};
 use osis_schema::core_types as ct;
 use crate::flows::Lowering;
 use crate::local_peer::LocalPeer;
@@ -277,6 +277,28 @@ fn a_rotation_boxing_a_keyset_not_held_waits() {
     // once the keyset comes, Bob's epoch is taken in
     send_skipping(lp, P, DAVE, &BTreeSet::new());
     assert!(lp.peers[DAVE].engine.epochs(&y).unwrap().read.is_established(&written), "taken in with the keyset");
+}
+
+/// As above: Bob's write names the epoch it is under (spec/wire.md §4 `WriteEpoch`), and its part
+/// waits at Dave while that epoch does (spec/commits.md §4 Apply: a write is taken in only with
+/// the epoch it names), joining once the keyset comes (failed: it applied at once, read under an
+/// epoch Dave had not taken in).
+#[test]
+fn a_write_naming_a_waiting_epoch_waits_with_it() {
+    let mut w = world(true);
+    let lp = &mut w.lp;
+    send_skipping(lp, P, BOB, &BTreeSet::new());
+    lp.role_duties(BOB).unwrap();
+    put_on(lp, BOB, w.y, "k", 1);
+    let written = newest_read(lp, BOB, w.y).unwrap();
+    send_skipping(lp, BOB, DAVE, &BTreeSet::from([w.rm]));
+    let y = w.y;
+    assert!(lp.peers[DAVE].engine.epochs(&y).unwrap().read.get(&written).is_some_and(|i| i.waiting), "Bob's epoch waits at Dave");
+    assert!(!reads_key(lp, DAVE, y, "k"), "Dave applies a write under an epoch that waits");
+    assert!(lp.peers[DAVE].engine.pending().iter().any(|(_, r)| *r == crate::Reason::Epoch(y)), "it waits for its epoch: {:?}", lp.peers[DAVE].engine.pending());
+    send_skipping(lp, P, DAVE, &BTreeSet::new());
+    assert!(lp.peers[DAVE].engine.epochs(&y).unwrap().read.is_established(&written), "taken in with the keyset");
+    assert!(reads_key(lp, DAVE, y, "k"), "the write joins with its epoch");
 }
 
 /// X holds read on Y; Bob, knowing the removal but holding no keyset of X made since, rotates Y

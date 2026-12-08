@@ -17,7 +17,7 @@ A commit is a signed header listing one delta per aspect it touches. Encoding: s
   - kind, content or role (§2), and the compaction-snapshot marker;
   - `ts` (spec/crdt.md §2.2) and the dot form, commit or session (§3);
   - optional `expires` (spec/history.md §9);
-  - the aspect list: per touched `(tid, ak)`, its counter range `[lo, hi)`, purge-by (spec/history.md §2), the delta hash of its one delta and, for a durable signal's delta, optionally the fire it `replaces` (spec/history.md §7);
+  - the aspect list: per touched `(tid, ak)`, its counter range `[lo, hi)`, purge-by (spec/history.md §2), the delta hash of its one delta and, for a durable signal's delta, optionally the fire it `replaces` (spec/history.md §7); for a content commit, per thing written, the write epoch its parts are written under (spec/wire.md §4 field 7);
   - optional purge request (spec/history.md §8) and optional `undoes: commit ID` (spec/history.md §14);
   - a 16-byte random blind (spec/keys.md §6 Names, spec/crypto.md §4 Path entry);
   - for a role commit lowering by an explicit write, the frontier (spec/validity.md §1.7 Frontier);
@@ -142,7 +142,7 @@ Content applies only on things the node holds whole.
 
 ### Apply
 A node applies in one storage transaction every part it holds that does not wait, and fires listeners after.
-- A held **part waits** while a page of it is not held (spec/crdt.md §8) or it is parked (spec/versioning.md §2).
+- A held **part waits** while a page of it is not held (spec/crdt.md §8), it is parked (spec/versioning.md §2), or the write epoch its header names for its thing waits (spec/keys.md §9 Established and current): a write is taken in only with the epoch it names.
 - Nothing waits for a part, the header included. A waiting part waits alone, counts as not received and joins when its wait ends. A delta the node does not hold (stripped, in a section it does not open, never come) is absent: the commit reads as one without that body. Chunk blobs of large values are not waited for.
 - A commit with no part held, or whose every held part waits, applies as its header alone, counting as a commit on each aspect its header lists; one whose every held part is unjudgeable pends.
 - A delta of an applied commit arriving later (a blob holding more parts than the node applied) is joined on arrival; a blob holding fewer changes nothing.

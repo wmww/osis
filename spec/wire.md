@@ -34,7 +34,7 @@ Format version 1, spec/versioning.md §1:
 | `MAX_RELAY_BLOB` | 64 KiB (65 536 bytes), whole relay-only blob (spec/sync-store.md §6; spec/sync-compaction.md §2) |
 | `ROLE_KEEP` | 90 days |
 | `DEPOSITS_WAITING`, `DEPOSITS_WAITING_BYTES` | 32 entries, 1 MiB (1 048 576 bytes): deposits a node leaves waiting under a unit it clears (spec/sync-deposits.md §2) |
-| `MAX_CHAIN_DEPTH` | 64 hops in a section's derivation list (spec/keys.md §3 Derived epochs) |
+| `MAX_CHAIN_DEPTH` | 64 hops in a section's or write epoch's derivation list (spec/keys.md §3 Derived epochs) |
 | `MAX_PATH_THINGS` | 64 things listed in one stated path (§4) |
 | `MAX_RETENTION_ENTRIES` | 64 entries in the `rules` of one `retention^.0` delta (spec/history.md §3) |
 | `MAX_AUTHOR_ITEMS` | 32 items by author in one commit's `purge` (spec/commits.md §4 Header faults) |
@@ -93,7 +93,8 @@ Path      := [index, tid*, marks?]         ; the purge-author index, the listed 
 Paths     := Path | Split                  ; one Path for every thing written, or the split form
 Split     := [Opt(tid), [bytes+]]          ; the purge author (absent: the author), one sealed path per thing written
 PathKey   := [index, bytes]                ; a thing's place among the things written, its path key
-Group     := [tid, Aspect+]                ; a thing's aspects, each its six items in turn
+Group     := [tid, WriteEpoch?, Aspect+]   ; a thing's write epoch (content commits only) and aspects, each its six items in turn
+WriteEpoch := [epoch, [tid*]]             ; the random read epoch the write's epoch derives from, the derivation list
 Aspect    := ak, lo, hi, by, hash, replaces   ; replaces := [] | [commit_id] | [commit_id, floor]
 PurgeItem := [tid, ak] | [tid, ak, author] | [tid, ak, ts, source]
 CommitBlobPlaintext := [Header, sig, [Section*]]
@@ -114,6 +115,8 @@ Header fields by position:
 5. `form`: 0 commit form, or `[1, nonce]` session form with the session's 16-byte nonce (spec/commits.md §3).
 6. `expires`: `Opt(T)`, the commit's expiry, wall ms (spec/history.md §9).
 7. `aspects`: `[Group+]`, one group per thing written, ascending by tid, distinct; each its thing's aspects ascending by the canonical bytes of `ak`, distinct. The header's aspect order is the groups' aspects in turn.
+   - A group of a content commit (`kind` 0 or 2) holds, after its tid, the thing's **write epoch** (spec/commits.md §4 Apply): the read epoch the writer writes the thing's parts under, as the random epoch it derives from (of the derivation list's last thing, else of the thing itself) and its derivation list, read as a `Section`'s, the derivation ending at a frozen epoch, which is named as itself (spec/keys.md §3 Freezing). A writer names the epoch its first encryption of those parts seals under (spec/crypto.md §4 Section); a later encryption may go under another. A role commit's groups hold none.
+   - Bad input: a group of a content commit without a write epoch or of a role commit with one; a derivation list longer than `MAX_CHAIN_DEPTH`, listing a tid twice or the group's own tid.
 8. `purge`: the purge request (spec/history.md §8), `[PurgeItem*]` sorted by canonical bytes, distinct, empty when there is none: `[tid, ak]` the whole aspect, `[tid, ak, author]` by author, `[tid, ak, ts, source]` by commit, `source` the commit's own writes' source (spec/crdt.md §2.1: 31 bytes, a session; 32, a commit-form commit's ID; else bad input).
 9. `undoes`: `Opt(commit_id)` (spec/history.md §14).
 10. `blind`: 16 random bytes (spec/keys.md §6 Names, spec/crypto.md §4 Path entry).

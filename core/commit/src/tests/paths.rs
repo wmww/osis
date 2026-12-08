@@ -1,6 +1,7 @@
 //! Stated paths in the header and sections (spec/wire.md §4 fields 1, 2, 17; `Path`, `Paths`,
 //! `Split`, `PathKey`, `Contents`; spec/crypto.md §4 Path entry).
 
+use crate::tests::Fitted;
 use crate::tests::build::{content, key, rng};
 use crate::tests::verify::TestSecrets;
 use crate::tests::{sample_header, t};
@@ -103,25 +104,25 @@ fn entries_pad_to_their_class() {
 #[test]
 fn path_forms_by_the_things_written() {
     let mut h = sample_header();
-    h.validate().unwrap();
+    h.fitted().validate().unwrap();
     let e = vec![7u8; entry_len(0).unwrap()];
     h.path = Paths::Split(Split { author: None, entries: vec![e.clone(), e.clone()] });
-    assert!(matches!(h.validate(), Err(Error::Malformed(_))), "split on one thing");
+    assert!(matches!(h.fitted().validate(), Err(Error::Malformed(_))), "split on one thing");
     let mut b = h.aspects[0].clone();
     b.tid = t(4);
     h.aspects.push(b);
-    h.validate().unwrap();
+    h.fitted().validate().unwrap();
     h.path = Paths::Split(Split { author: None, entries: vec![e.clone(), e.clone(), e.clone()] });
-    assert!(matches!(h.validate(), Err(Error::Malformed(_))), "three entries for two things");
+    assert!(matches!(h.fitted().validate(), Err(Error::Malformed(_))), "three entries for two things");
     h.path = Paths::One(Path::through(t(2)));
-    h.validate().unwrap();
+    h.fitted().validate().unwrap();
     let mut r = crate::tests::validate::role_header("roles.0");
     let mut b = r.aspects[0].clone();
     b.tid = t(4);
     r.aspects.push(b);
-    r.validate().unwrap();
+    r.fitted().validate().unwrap();
     r.path = Paths::Split(Split { author: None, entries: vec![e.clone(), e] });
-    assert!(r.validate().unwrap_err().to_string().contains("split"), "a role commit states one path");
+    assert!(r.fitted().validate().unwrap_err().to_string().contains("split"), "a role commit states one path");
 }
 
 // spec/wire.md §4 field 2: the one path off which each thing's own
@@ -423,12 +424,12 @@ fn interim_acting_is_the_one_purge_author() {
     b.split.as_mut().unwrap().author = None;
     b.split.as_mut().unwrap().things.values_mut().for_each(|p| p.0 = (vec![], 0));
     assert_eq!(built(b).header.purge_author(), t(1));
-    one(Path { purge: 0, things: vec![t(2)], direct: 0 }).validate().unwrap();
+    one(Path { purge: 0, things: vec![t(2)], direct: 0 }).fitted().validate().unwrap();
     let mut r = crate::tests::validate::role_header("roles.0");
     r.path = Paths::One(Path::through(t(9)));
-    assert!(r.validate().unwrap_err().to_string().contains("a path this commit may not state"), "a role commit's index names its signer");
+    assert!(r.fitted().validate().unwrap_err().to_string().contains("a path this commit may not state"), "a role commit's index names its signer");
     r.path = Paths::One(Path { purge: 0, things: vec![t(9)], direct: 0 });
-    r.validate().unwrap();
+    r.fitted().validate().unwrap();
 }
 
 // notes/path-form.md Bytes: a commit writing one thing along the empty path spends 18 bytes on

@@ -1,5 +1,6 @@
 //! Header validation and retention (spec/wire.md §4, spec/commits.md §2, spec/history.md §3, spec/history.md §9).
 
+use crate::tests::Fitted;
 use crate::tests::{sample_header, t, ts};
 use crate::retention::purge_keep_until;
 use crate::*;
@@ -8,21 +9,21 @@ use osis_base::{Ak, CommitId, Tid, Value};
 use osis_schema::{PurgeBy};
 
 fn invalid(h: &Header) -> Error {
-    h.validate().unwrap_err()
+    h.fitted().validate().unwrap_err()
 }
 
 // spec/wire.md §4: the sample header is valid; sort orders and indices are checked.
 #[test]
 fn validate_layout() {
     let h = sample_header();
-    h.validate().unwrap();
+    h.fitted().validate().unwrap();
     let mut x = h.clone();
     let mut a2 = x.aspects[0].clone();
     a2.tid = t(0);
     x.aspects.push(a2);
     assert!(matches!(invalid(&x), Error::Malformed(_)), "aspects unsorted");
     x.aspects.reverse();
-    x.validate().unwrap();
+    x.fitted().validate().unwrap();
     // two entries of one [tid, ak]: sorted, not distinct
     let mut x = h.clone();
     x.aspects.push(x.aspects[0].clone());
@@ -41,14 +42,14 @@ fn validate_layout() {
     x.aspects[0].hi = FOREVER + 1;
     assert!(invalid(&x).to_string().contains("2^63"), "{}", invalid(&x));
     x.aspects[0].hi = FOREVER;
-    x.validate().unwrap();
+    x.fitted().validate().unwrap();
     // purge items in descending order
     let mut x = h.clone();
     x.purge = vec![PurgeItem::Aspect { tid: t(3), ak: Ak::new("app:title.0").unwrap() }, PurgeItem::Aspect { tid: t(2), ak: Ak::new("app:title.0").unwrap() }];
     x.purge.sort_by_key(|p| std::cmp::Reverse(crate::header::purge_bytes(p)));
     assert!(invalid(&x).to_string().contains("purge not sorted and distinct"), "{}", invalid(&x));
     x.purge.reverse();
-    x.validate().unwrap();
+    x.fitted().validate().unwrap();
 }
 
 // spec/commits.md §2: kinds and aspect classes; snapshots have empty ranges.
@@ -72,7 +73,7 @@ fn validate_kinds() {
     x.aspects[0].hi = 0;
     assert!(invalid(&x).to_string().contains("writer"));
     x.aspects[0].purge_by = PurgeBy::Writer;
-    x.validate().unwrap();
+    x.fitted().validate().unwrap();
 }
 
 // spec/wire.md §4 (header flags): field 17, a trailing uint, present only when nonzero; bit 0 the
@@ -88,7 +89,7 @@ fn own_cover_flag() {
     x.aspects[0].lo = 0;
     x.aspects[0].hi = 0;
     x.aspects[0].purge_by = PurgeBy::Writer;
-    x.validate().unwrap();
+    x.fitted().validate().unwrap();
     let marked = x.encode();
     assert_eq!(Header::decode(&marked).unwrap(), x);
     x.own_cover = false;
@@ -110,10 +111,10 @@ fn own_cover_flag() {
 #[test]
 fn adminless_flag() {
     let mut x = role_header("roles.0");
-    x.validate().unwrap();
+    x.fitted().validate().unwrap();
     let plain = x.encode();
     x.adminless = true;
-    x.validate().unwrap();
+    x.fitted().validate().unwrap();
     let marked = x.encode();
     assert_eq!(plain.len() + 1, marked.len());
     assert_eq!(Header::decode(&marked).unwrap(), x);
@@ -125,6 +126,7 @@ fn adminless_flag() {
 pub(crate) fn role_header(ak: &str) -> Header {
     let mut h = sample_header();
     h.kind = Kind::Role;
+    h.epochs.clear();
     h.form = crate::header::Form::Commit;
     h.path = Paths::default();
     let a = &mut h.aspects[0];
@@ -142,7 +144,7 @@ pub(crate) fn role_header(ak: &str) -> Header {
 #[test]
 fn validate_role_commit() {
     let h = role_header("roles.0");
-    h.validate().unwrap();
+    h.fitted().validate().unwrap();
     // spec/commits.md §3 (commit form kinds), §4: a session-form role commit is bad input
     let mut x = h.clone();
     x.form = crate::tests::SESSION;
@@ -159,7 +161,7 @@ fn validate_role_commit() {
     let mut x = h.clone();
     x.aspects[0].ak = Ak::new(crate::retention::CREATED).unwrap();
     x.aspects[0].purge_by = PurgeBy::Admin;
-    x.validate().unwrap();
+    x.fitted().validate().unwrap();
     x.expires = Some(9_999_999_999);
     assert!(invalid(&x).to_string().contains("expires on a role commit"), "{}", invalid(&x));
     x.expires = None;
@@ -170,7 +172,7 @@ fn validate_role_commit() {
     assert!(matches!(invalid(&x), Error::Malformed(_) | Error::Invalid(_)));
     let mut x = h.clone();
     x.frontier = Some(std::sync::Arc::from([]));
-    x.validate().unwrap();
+    x.fitted().validate().unwrap();
     let mut c = sample_header();
     c.frontier = x.frontier.clone();
     assert!(invalid(&c).to_string().contains("frontier"));
@@ -181,7 +183,7 @@ fn validate_role_commit() {
         a.ak = Ak::new(ak).unwrap();
         x.aspects.push(a);
     }
-    x.validate().unwrap();
+    x.fitted().validate().unwrap();
     let mut x = h.clone();
     x.kind = Kind::RoleSnapshot;
     x.aspects[0].lo = 0;
@@ -190,7 +192,7 @@ fn validate_role_commit() {
     // the control: a snapshot of keys.0 is fine
     let mut y = x.clone();
     y.aspects[0].ak = Ak::new("keys.0").unwrap();
-    assert!(y.validate().is_ok());
+    assert!(y.fitted().validate().is_ok());
 }
 
 // spec/history.md §9 (one per commit): an expiring commit carries no fixed-retention aspect;
@@ -207,12 +209,12 @@ fn validate_commit_expiry() {
         let mut x = h.clone();
         x.aspects.insert(0, b);
         sort(&mut x);
-            x.validate().unwrap();
+            x.fitted().validate().unwrap();
         x.expires = Some(h.ts.wall_ms().0 + 1);
         if fixed {
             assert!(invalid(&x).to_string().contains("fixed-retention"), "{ak}");
         } else {
-            x.validate().unwrap();
+            x.fitted().validate().unwrap();
         }
     }
     // a minting is purgeable by admins alone (spec/history.md §11 Destruction)
@@ -235,10 +237,10 @@ fn validate_expiry_purge_retention() {
     assert!(invalid(&x).to_string().contains("expires"));
     let mut x = h.clone();
     x.purge.push(PurgeItem::Aspect { tid: t(3), ak: Ak::new("app:title.0").unwrap() });
-    x.validate().unwrap();
+    x.fitted().validate().unwrap();
     assert_eq!(purge_keep_until(&x), x.expires, "the floor ends at the commit's expiry");
     x.expires = None;
-    x.validate().unwrap();
+    x.fitted().validate().unwrap();
     assert_eq!(purge_keep_until(&x), Some(x.ts.wall_ms().0 + osis_base::format::ROLE_KEEP_MS));
     x.purge.push(PurgeItem::Aspect { tid: t(3), ak: Ak::new("roles.0").unwrap() });
     x.purge.sort_by_key(crate::header::purge_bytes);
@@ -256,12 +258,12 @@ fn validate_purge_created_whole_only() {
         x.purge.push(item);
         x
     };
-    with(PurgeItem::Aspect { tid: t(3), ak: created.clone() }).validate().unwrap();
+    with(PurgeItem::Aspect { tid: t(3), ak: created.clone() }).fitted().validate().unwrap();
     let by_commit = with(PurgeItem::Commit { tid: t(3), ak: created.clone(), ts: ts(1), src: osis_crdt::Source::commit(CommitId([7; 32])) });
     assert!(invalid(&by_commit).to_string().contains("created.0"));
     let by_author = with(PurgeItem::Author { tid: t(3), ak: created, author: t(4) });
     assert!(invalid(&by_author).to_string().contains("created.0"));
-    with(PurgeItem::Author { tid: t(3), ak: Ak::new("app:title.0").unwrap(), author: t(4) }).validate().unwrap();
+    with(PurgeItem::Author { tid: t(3), ak: Ak::new("app:title.0").unwrap(), author: t(4) }).fitted().validate().unwrap();
 }
 
 // spec/history.md §8: at most MAX_AUTHOR_ITEMS purge items by author in one commit.
@@ -274,7 +276,7 @@ fn purge_author_items_bounded() {
         x
     };
     let max = osis_base::format::MAX_AUTHOR_ITEMS as u8;
-    with(max).validate().unwrap();
+    with(max).fitted().validate().unwrap();
     assert!(invalid(&with(max + 1)).to_string().contains("too many purge items by author"));
 }
 
@@ -294,7 +296,7 @@ fn purge_by_encoding() {
             && let Some(Value::List(groups)) = items.get_mut(7)
             && let Some(Value::List(g)) = groups.first_mut()
         {
-            g[4] = bad.clone();
+            g[5] = bad.clone();
         }
         assert!(Header::decode(&osis_base::encode(&v)).is_err(), "{bad:?}");
     }
@@ -344,12 +346,12 @@ fn ephemeral_purge_by_writer() {
     relay.ephemeral = Some(EphClass::Relay);
     relay.expires = None;
     for h in [session, snapshot, undo] {
-        h.validate().unwrap();
+        h.fitted().validate().unwrap();
         let mut x = h.clone();
         x.aspects[0].purge_by = PurgeBy::AuthorOrAdmin;
         assert!(invalid(&x).to_string().contains("writer"), "{}", invalid(&x));
     }
-    relay.validate().unwrap();
+    relay.fitted().validate().unwrap();
     let mut x = relay.clone();
     x.undoes = Some(CommitId([4; 32]));
     assert!(invalid(&x).to_string().contains("relay-only"), "{}", invalid(&x));
@@ -367,7 +369,7 @@ fn ephemeral_shape() {
     h.undoes = None;
     h.ephemeral = Some(EphClass::Plain);
     h.aspects[0].purge_by = crate::retention::EPHEMERAL_PURGE_BY;
-    h.validate().unwrap();
+    h.fitted().validate().unwrap();
     let mut x = h.clone();
     x.purge.push(PurgeItem::Aspect { tid: t(9), ak: Ak::new("app:title.0").unwrap() });
     assert!(invalid(&x).to_string().contains("purge or linked"), "{}", invalid(&x));
@@ -384,7 +386,7 @@ fn ephemeral_shape() {
     x.aspects[0].purge_by = crate::retention::ROLE_PURGE_BY;
     assert!(invalid(&x).to_string().contains("neither a content commit"), "{}", invalid(&x));
     x.ephemeral = None;
-    x.validate().unwrap();
+    x.fitted().validate().unwrap();
     // a thing is minted by a durable commit (spec/commits.md §2)
     let mut x = h.clone();
     x.expires = None;
@@ -403,20 +405,20 @@ fn session_form() {
     assert_eq!(Header::decode(&h.encode()).unwrap(), h);
     assert_ne!(h.id(), Header { form: Form::Session([7; 16]), ..h.clone() }.id());
     // a durable content commit in session form, and an ephemeral one
-    h.validate().unwrap();
+    h.fitted().validate().unwrap();
     h.ephemeral = Some(EphClass::Plain);
     assert!(invalid(&h).to_string().contains("purge-by"), "the durable commit's purge-by");
     h.aspects[0].purge_by = crate::retention::EPHEMERAL_PURGE_BY;
-    h.validate().unwrap();
+    h.fitted().validate().unwrap();
     let mut x = h.clone();
     x.form = Form::Commit;
-    x.validate().unwrap();
+    x.fitted().validate().unwrap();
     let mut x = h.clone();
     x.kind = Kind::ContentSnapshot;
     (x.aspects[0].lo, x.aspects[0].hi) = (0, 0);
-    assert!(x.validate().is_err(), "a session-form snapshot");
+    assert!(x.fitted().validate().is_err(), "a session-form snapshot");
     x.ephemeral = None;
-    assert!(x.validate().is_err(), "a session-form snapshot");
+    assert!(x.fitted().validate().is_err(), "a session-form snapshot");
     // the session's dots are its own: `(Session(signer, nonce), ctr)`
     let own = h.form.own_source(h.signer, h.id());
     assert_eq!(own.as_session(), Some(osis_crdt::Session { node: h.signer, nonce: [6; 16] }));

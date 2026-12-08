@@ -18,6 +18,10 @@ impl Secrets for VSecrets {
     fn dedup(&self, _: &Tid) -> Option<Secret32> {
         Some(s32(0x30))
     }
+    // derived through one mint admin from its random epoch at n 2
+    fn write_epoch(&self, _: &Tid) -> Option<osis_commit::WriteEpoch> {
+        Some(osis_commit::WriteEpoch { epoch: osis_crypto::Epoch::new(2, [0x31; 32]).unwrap(), chain: vec![Tid::from_bytes([0x5a; 15])] })
+    }
 }
 
 const SIGNER: Tid = Tid::from_bytes([0x21; 15]);
@@ -159,10 +163,19 @@ fn session_commit() -> CommitBlob {
 }
 
 fn reject(name: &str, spec: &str, h: &Header, rule: &str) -> Record {
+    // each case breaks its own rule: the write epochs its kind and things call for, but in its own
+    let h = if rule == "write-epoch" { h.clone() } else { fitted(h) };
     let bytes = h.encode();
     let ok = Header::decode(&bytes).and_then(|x| x.validate());
     assert!(ok.is_err(), "{name} must be rejected");
     case(name, spec).with("header", hex(&bytes)).with("reject", rule)
+}
+
+/// `h` with a write epoch per thing written where it is a content commit, none in a role commit.
+fn fitted(h: &Header) -> Header {
+    let mut h = h.clone();
+    h.epochs = if h.kind.is_role() { Vec::new() } else { h.things().into_iter().map(|t| (t, VSecrets.write_epoch(&t).unwrap())).collect() };
+    h
 }
 
 pub fn headers() -> VecFile {
@@ -191,6 +204,24 @@ pub fn headers() -> VecFile {
     let mut x = h.clone();
     x.kind = Kind::Role;
     cases.push(reject("content aspect in a role commit", "spec/commits.md §2", &x, "aspect-class"));
+    // write epochs (spec/wire.md §4 field 7): one in each content group, none in a role commit's,
+    // the derivation list bounded, distinct and without the group's own thing
+    let mut x = h.clone();
+    x.epochs.clear();
+    cases.push(reject("content group without its write epoch", "spec/wire.md §4 field 7", &x, "write-epoch"));
+    let mut x = role_commit().header;
+    x.epochs = x.things().into_iter().map(|t| (t, VSecrets.write_epoch(&t).unwrap())).collect();
+    cases.push(reject("role group with a write epoch", "spec/wire.md §4 field 7", &x, "write-epoch"));
+    let t0 = h.epochs[0].0;
+    for (name, chain) in [
+        ("write epoch derivation list past MAX_CHAIN_DEPTH", (0..=osis_base::format::MAX_CHAIN_DEPTH as u8).map(|i| Tid::from_bytes([0x80 + i; 15])).collect::<Vec<_>>()),
+        ("write epoch derivation list listing a thing twice", vec![Tid::from_bytes([0x5a; 15]); 2]),
+        ("write epoch derivation list listing its own thing", vec![t0]),
+    ] {
+        let mut x = h.clone();
+        x.epochs[0].1.chain = chain;
+        cases.push(reject(name, "spec/wire.md §4 field 7", &x, "write-epoch"));
+    }
     let mut x = role_commit().header;
     x.expires = Some(x.ts.wall_ms().0 + 1);
     cases.push(reject("expires on a role commit", "spec/commits.md §2", &x, "role-commit-expires"));
@@ -389,6 +420,7 @@ fn more_rejected(content: &Header) -> Vec<Record> {
     let mut a = x.aspects[0].clone();
     a.tid = Tid::from_bytes([0x24; 15]);
     x.aspects.push(a);
+    let mut x = fitted(&x);
     x.validate().unwrap();
     x.path = split(None, vec![entry(0, 0), entry(0, 1), entry(0, 2)]);
     out.push(reject("split path of another count than the things written", "spec/wire.md §4 field 2", &x, "path-form"));

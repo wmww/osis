@@ -225,6 +225,23 @@ pub(crate) struct RoleKeyEpochs {
 type Hops = (Vec<Tid>, (Tid, Epoch));
 
 impl crate::engine::Core {
+    /// The derivation of epoch `e` of role `r` of thing `t` (spec/keys.md §3 Derived epochs): its
+    /// derivation list, per hop up the record chain while the epoch is derived the mint admin,
+    /// nearest first (at most `MAX_CHAIN_DEPTH`), and the epoch it ends at, of the list's last
+    /// thing (`t` where it is empty). `frozen`: a frozen epoch ends it too, as the random epoch every
+    /// node judges it (spec/keys.md §3 Freezing), whether this node derives it or not.
+    pub(crate) fn derivation(&self, t: &Tid, r: Role, e: &Epoch, frozen: bool) -> (Vec<Tid>, Epoch) {
+        let mut out = Vec::new();
+        let (mut t, mut e) = (*t, *e);
+        while out.len() < osis_base::format::MAX_CHAIN_DEPTH {
+            let Some(d) = self.epochs(&t).and_then(|x| x.role(r).get(&e).filter(|i| !(frozen && i.is_frozen())).and_then(|i| i.derived)) else { break };
+            let Some(m) = self.mint_admin(&t) else { break };
+            out.push(m);
+            (t, e) = (m, d);
+        }
+        (out, e)
+    }
+
     /// `key_epochs` of `g`'s epochs per role key: a derivation per held secret once per change of
     /// `g`'s epochs (`memo`), not per head asked of it. Write keys by `write_key`.
     pub(crate) fn role_key_epochs(&self, g: &Tid) -> Arc<RoleKeyEpochs> {
@@ -326,18 +343,9 @@ impl Engine {
     }
 
     /// The derivation list of epoch `e` of role `r` of thing `t` a section sealed under it lists
-    /// (spec/wire.md §4 Section): per hop up the record chain while the epoch is derived, the mint
-    /// admin; empty for a random epoch.
+    /// (spec/wire.md §4 Section, `Core::derivation`).
     fn section_chain(&self, t: &Tid, r: Role, e: &Epoch) -> Vec<Tid> {
-        let mut out = Vec::new();
-        let (mut t, mut e) = (*t, *e);
-        while out.len() < osis_base::format::MAX_CHAIN_DEPTH {
-            let Some(d) = self.epochs(&t).and_then(|x| x.role(r).get(&e).and_then(|i| i.derived)) else { break };
-            let Some(m) = self.core.mint_admin(&t) else { break };
-            out.push(m);
-            (t, e) = (m, d);
-        }
-        out
+        self.core.derivation(t, r, e, false).0
     }
 
     /// The secrets that open a section of thing `t` derived down its derivation list `chain` from

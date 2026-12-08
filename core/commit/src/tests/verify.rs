@@ -18,6 +18,9 @@ impl Secrets for TestSecrets {
     fn dedup(&self, tid: &Tid) -> Option<Secret32> {
         Some(sec(0xd0, tid))
     }
+    fn write_epoch(&self, tid: &Tid) -> Option<WriteEpoch> {
+        Some(super::write_epoch(tid))
+    }
 }
 
 /// A one-register delta by `signer` at `ts`, counter `lo`.

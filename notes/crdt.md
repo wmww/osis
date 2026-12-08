@@ -115,7 +115,7 @@ All convergent.
 
 ## Implementation (`osis-commit`)
 Each module's doc names its spec sections; only what they do not say is here.
-- **Commit floor**: a minimal content commit (header plus one register delta) is about 300 bytes once nonce, framing, tag and padding count, plus a 57-byte wrap per unit and a prefix of about 35 bytes.
+- **Commit floor**: a minimal content commit (header plus one register delta) is about 340 bytes (38 of them its write epoch, spec/wire.md §4 field 7) once nonce, framing, tag and padding count, plus a 57-byte wrap per unit and a prefix of about 35 bytes.
 - **Header lists are read by shape**, not decoded to a value tree: about 5 B of memory per list byte against about 56 B for a whole-value decode.
 - **Linked lists** (`lists.rs`) have their own sink and source traits: crdt's `PageSink` computes the link hash from plaintext, which a tree node's hash is not, and takes no prefix.
 - **Chunk trees** (`tree.rs`): the visit cap (spec/wire.md §6) is what bounds work: repeated links are legal (identical chunks share a blob), so a tree of empty or repeated chunks would otherwise cost hundreds of thousands of fetches for no output.

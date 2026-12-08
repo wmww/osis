@@ -20,6 +20,9 @@ impl osis_commit::Secrets for Secrets {
     fn dedup(&self, _: &Tid) -> Option<osis_crypto::Secret32> {
         Some(osis_crypto::Secret32::from_bytes([1; 32]))
     }
+    fn write_epoch(&self, _: &Tid) -> Option<osis_commit::WriteEpoch> {
+        Some(osis_commit::WriteEpoch { epoch: osis_crypto::Epoch::new(1, [2; 32]).unwrap(), chain: Vec::new() })
+    }
 }
 
 // spec/commits.md §1: a minimal content commit (header plus one register delta, untyped `author`

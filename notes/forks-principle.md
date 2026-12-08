@@ -15,7 +15,7 @@ A side is a reader's answer to "whose roles do I believe". It decides three thin
 - **A grant leaving its holder out records why**, keysets and causes, as a rotation does (built: spec/keys.md §12 Left out).
 - **An epoch that left a holder out with nothing recorded covers no departure below that holder that the node knows of**, so a node knowing one rotates rather than writes there (built: spec/keys.md §11 Encrypting under; re-seals go on, Seal deciding the keyset).
 - **A grant gives key access only with its boxes.** A holder's standing counts for keys from a grant write whose boxes and records for that holder, in its commit, are taken in; until then nobody seals the holder on the grant's strength (built: spec/keys.md §2 Key access, Standing for keys; an epoch alike waits for the keysets its box records name), and a rotation, box or re-seal stating a path through a grant with no such grant write waits (not built: on main the rotation boxes or records the holder its path runs through, so it waits by those names; only exclusion, where the role stands without its keys, needs the clause).
-- **A write names its epoch** (a header field per thing written). General in form: a write is the one use of an epoch that signs nothing. Only exclusion reads it.
+- **A write names its epoch** (built: spec/wire.md §4 field 7, in each thing's aspect group; spec/commits.md §4 Apply). General in form: a write is the one use of an epoch that signs nothing. Only exclusion reads it.
 
 ## Definitions
 - **Lowering, list, hop, trust set, seeds, dispute, cannot stand beside**: spec/validity.md §1.1, §5.
@@ -123,9 +123,9 @@ Not modelled: the walk and its sides, switching, several nodes per side, depth p
 - **R5** (own commits): own excluded parts wait. **R6** (supersedes wording): the head clause it sat in is gone. **R7** (a fresh device): stated.
 
 ## Build plan
-Each piece lands on its own and names the tests it deletes.
+Each piece lands on its own and names the tests it deletes. Piece 1 (deleting the filter design and `ForkFilter.tla`; notes/forks-audit.md keeps the verdict) is done.
 2. **Integrity completions** (no fork words; spec/keys.md §12 Sealing, engine keys). Built: grants recording left-out (`keys.0` `out`), left-out-with-nothing-recorded blocking, causes as names, standing for keys (engine `rotation::tests_left_out`, LeftOut `names`; notes/keys-holders.md, Left out). Left for piece 4: the path clause, and a record naming a keyset as one of its names (on main a node holding a record's causes already finds the older keysets blocked). The box keysets an epoch waits for are read from its box records, which piece 4 deletes: it reads them from the rotation commit's boxes instead.
-3. **Write-epoch header** (spec/wire.md, spec/commits.md §4).
+3. **Write-epoch header**: built. Each aspect group of a content commit names its thing's write epoch (spec/wire.md §4 field 7, a frozen epoch named as itself); a part waits while that epoch waits (spec/commits.md §4 Apply; engine `apply::epoch_waits`, `Reason::Epoch`; test `rotation::tests_left_out::a_write_naming_a_waiting_epoch_waits_with_it`). Piece 4 makes an excluded epoch wait, so its writes wait with it.
 4. **Exclusion** (osis-perm wrapper: F, defeated; engine: excluded parts wait, own included; the Stale clause). Deletes Foreign keysets and box records (spec/validity.md §5.4 Foreign, Box records, `sealed` in spec/wire.md §7, the engine's foreign paths), `ForkRot`, `ForkDepth` and `ForkCarry`, main's keep clause for parked other-side bodies, issues/forks.md.
 5. **Stores by every side** (the sides of a fight and the two store queries; spec/sync-store.md §3, §6). Deletes "Forks: every head epoch counts", notes/disputes.md's Storage under a fork with core/test/tla/sides, and the coherence rule's third item.
 6. **Switching**: once convergence's rows and re-judgement are built (notes/convergence-design.md, piece 2), a choice is an input move; delete the pull anew of the reach.
