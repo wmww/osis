@@ -30,21 +30,20 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// The reader boxes of `a`'s `secrets.0` state that count, by key: each live one within the
 /// limits above. O(the reader boxes), each judged by its commit's point, and a left-out check
-/// per key holding one. The left-out check reads no boxes (a cause's standing reads grant
+/// per holder and role holding one. The left-out check reads no boxes (a cause's standing reads grant
 /// departures alone), so nothing it reads reads this.
 pub(crate) fn counted(tx: &mut Tx<'_>, a: &Tid) -> Result<BTreeMap<BoxKey, Vec<SecretBox>>> {
     let k = (*a, crate::flows::ak("secrets.0")?);
     tx.state(&k.0, &k.1)?;
     let mut out = tx.core.states.get(&k).and_then(Option::as_ref).map(|st| within_limits(tx.core, a, st)).unwrap_or_default();
-    let mut out_of = Vec::new();
-    for bk in out.keys() {
-        if !bk.holder.0.is_public() && super::members::out_at_current(tx, a, &bk.holder.0, bk.role)? {
-            out_of.push(bk.clone());
+    // once per holder and role, not per key: a reader may box one holder at many epochs
+    let mut out_of = BTreeSet::new();
+    for (h, r) in out.keys().map(|bk| (bk.holder.0, bk.role)).collect::<BTreeSet<_>>() {
+        if !h.is_public() && super::members::out_at_current(tx, a, &h, r)? {
+            out_of.insert((h, r));
         }
     }
-    for bk in out_of {
-        out.remove(&bk);
-    }
+    out.retain(|bk, _| !out_of.contains(&(bk.holder.0, bk.role)));
     Ok(out)
 }
 

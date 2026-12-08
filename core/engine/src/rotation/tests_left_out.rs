@@ -395,17 +395,20 @@ fn hostile_reader_boxes_force_at_most_one_rotation_per_rekey() {
         let keysets = |lp: &LocalPeer| lp.peers[BOB].engine.core.keysets_of(&x).filter(|k| k.0 == Role::Read).map(|k| k.1).collect::<Vec<_>>();
         let (start, epochs) = (keysets(lp).len(), read_epochs(lp, y));
         let mut rekeys = 0;
-        for _ in 0..8 {
-            if rekeys < 2 && rng.next(4) == 0 {
+        for _ in 0..12 {
+            if rekeys < 3 && rng.next(4) == 0 {
                 if rekeys > 0 {
                     super::tests::rotate_as(lp, P, x, &BTreeSet::from([Role::Sync, Role::Read]), &[]).unwrap();
                 }
                 send_skipping(lp, P, BOB, &BTreeSet::new());
                 rekeys += 1;
             } else {
-                let ks = keysets(lp);
-                let k = ks[rng.next(ks.len() as u64) as usize];
-                reader_box_at(lp, x, y, &old, k);
+                // several boxes at once, each at any keyset taken
+                for _ in 0..=rng.next(3) {
+                    let ks = keysets(lp);
+                    let k = ks[rng.next(ks.len() as u64) as usize];
+                    reader_box_at(lp, x, y, &old, k);
+                }
             }
             lp.peers[BOB].engine.ensure_rotated(&y).unwrap();
             lp.peers[BOB].engine.reseal_after_pass(&y).unwrap();
