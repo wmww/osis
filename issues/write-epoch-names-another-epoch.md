@@ -20,3 +20,5 @@ Options:
 
 ## Choice (Tess)
 A write the writer cannot yet seal under a current unblocked epoch is held as a local write, shown locally, and built, sealed and signed once the writer holds such an epoch, so the header always names the sealing epoch. Building: `davit-deferred-writes`.
+
+Refined (Tess: eliminate the case structurally where possible): a writer that may rotate and holds no current epoch rotates first (a Before-encrypting trigger); a node holding no read secret of a thing does not hold its content, so its write is NotHeld until keys arrive (the existing can't-hold-what-it-can't-read rule); a keyless-path writer blocked by a known departure is refused (an accepted edge case, low issue). No held writes.
