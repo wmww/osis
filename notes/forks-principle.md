@@ -1,5 +1,5 @@
 # Forks: the principle
-> Summary: Proposal (not built): a fork is two lowerings that each cut the other off, neither author having seen the other. Three layers, each feeding the next and never back: the trust set orders roles (main's walk, untouched); one general integrity rule (a commit signs what its meaning depends on and is taken in only with what it names) sorts keys and content, a defeated lowering counting as not held; a node keeping a unit unread reads nothing, so it has no side there and judges every operation by every side. Excluded parts wait like pending ones. Five rules outside the subsystem, two naming forks. Models `ForkSeed`, `ForkStore`, `ForkWalk`, `ForkGrant`; three questions for Tess; build plan.
+> Summary: Proposal (not built): a fork is two lowerings that each cut the other off, neither author having seen the other. Three layers, each feeding the next and never back: the trust set orders roles (main's walk, untouched); one general integrity rule (a commit signs what its meaning depends on and is taken in only with what it names) sorts keys and content, a defeated lowering counting as not held; a node keeping a unit unread reads nothing, so it has no side there and judges every operation by every side. Excluded parts wait like pending ones. Five rules outside the subsystem, two naming forks. Models `ForkSeed`, `ForkStore`, `ForkWalk`, `ForkGrant`; choices made; build plan.
 
 ## The philosophy
 A lowering spends its holder's authority: its list is its author's cut of what that holder did on the hop. Stamps are the signer's to choose, so where two lowerings each cut the other off and neither author saw the other, the signed data admits two role timelines and nothing signed orders them (notes/disputes.md, What no conflict rule escapes). Each node orders them by what it alone knows (its own acts, what it held first, its user's choice): that is its **side**.
@@ -29,10 +29,10 @@ A side is a reader's answer to "whose roles do I believe". It decides three thin
 ## Properties
 1. **No take-over at honest-first nodes**: a node that made, held first or chose a lowering reads it applied, whatever the stamps (main).
 2. **No irrevocable control**: every side is a local answer; switching re-reads.
-3. **No cross-side keys**: a write whose epoch reaches the forked holder, made on a side, is read by no party that side removed. A grant made on a side gives no keys on the other: nobody there seals for it, and nothing signed for keys through it counts there. Its role stands there, as a role of that side's holder (For Tess, 2). A write whose keys do not reach the fork has the same readers on both sides, and what they do with it is theirs.
+3. **No cross-side keys**: a write whose epoch reaches the forked holder, made on a side, is read by no party that side removed. A grant made on a side gives no keys on the other: nobody there seals for it, and nothing signed for keys through it counts there. Its role stands there, as a role of that side's holder (Choices made). A write whose keys do not reach the fork has the same readers on both sides, and what they do with it is theirs.
 4. **Convergence**: same held commits and same trust set read alike.
 5. **Locality**: a side changes nothing outside what names a defeated lowering.
-6. **Stores serve every side**: a node keeping a unit unread takes, keeps and serves for each side what that side's own head admits, and no side removes what only another takes. Until its user chooses, each party of a fight keeps there what a holder of its role had before the fight (For Tess, 1).
+6. **Stores serve every side**: a node keeping a unit unread takes, keeps and serves for each side what that side's own head admits, and no side removes what only another takes. Each party of a fight keeps there what a holder of its role had before the fight, for as long as the fight stands (Choices made).
 
 ## The mechanism
 1. **Walk** with the trust set over every held grant write, as main. Exclusion never removes a part from the walk.
@@ -124,7 +124,6 @@ Not modelled: the walk and its sides, switching, several nodes per side, depth p
 
 ## Build plan
 Each piece lands on its own and names the tests it deletes.
-1. **Clear the ground**: delete branch `Binnacle-filter-design` from GitHub, notes/forks-design.md and `ForkFilter.tla` with its instances (notes/forks-audit.md keeps the verdict).
 2. **Integrity completions** (no fork words; spec/keys.md §12 Sealing, engine keys). Built: grants recording left-out (`keys.0` `out`), left-out-with-nothing-recorded blocking, causes as names, standing for keys (engine `rotation::tests_left_out`, LeftOut `names`; notes/keys-holders.md, Left out). Left for piece 4: the path clause, and a record naming a keyset as one of its names (on main a node holding a record's causes already finds the older keysets blocked). The box keysets an epoch waits for are read from its box records, which piece 4 deletes: it reads them from the rotation commit's boxes instead.
 3. **Write-epoch header** (spec/wire.md, spec/commits.md §4).
 4. **Exclusion** (osis-perm wrapper: F, defeated; engine: excluded parts wait, own included; the Stale clause). Deletes Foreign keysets and box records (spec/validity.md §5.4 Foreign, Box records, `sealed` in spec/wire.md §7, the engine's foreign paths), `ForkRot`, `ForkDepth` and `ForkCarry`, main's keep clause for parked other-side bodies, issues/forks.md.

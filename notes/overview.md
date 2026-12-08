@@ -29,7 +29,7 @@ Each note's second line is its summary: `grep '^> Summary' notes/*.md`. Maps by 
 - Permissions: notes/permissions.md. Keys: notes/keys.md. Testing: notes/testing.md. Builds: notes/build.md. API: notes/api.md, judged by notes/api-design.md. App: notes/app.md.
 - The design hub for keys, heads and carriage: notes/representation.md.
 - State of the project: notes/priorities.md (what next), notes/promises.md (which promises hold), notes/growth.md (what grows).
-- Proposals, not built: forks (notes/forks-principle.md; the filter design it would replace, notes/forks-design.md, and its audit, notes/forks-audit.md), convergence (notes/convergence-design.md), outpost (notes/outpost.md).
+- Proposals, not built: forks (notes/forks-principle.md; the audit of the filter design it replaced, notes/forks-audit.md), convergence (notes/convergence-design.md), outpost (notes/outpost.md).
 - Rejected designs kept on purpose: admin rank (notes/rank-design.md), a sync unit per independent thing (notes/sync-unit-scope.md), node anonymity by a shared signing identity (notes/accounts.md).
 - The spec-to-test map: `tools/spec_map.py` (notes/testing.md).
 
