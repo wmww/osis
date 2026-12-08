@@ -8,6 +8,8 @@ Names: pick an unused name and pronouns, add them here and say them in chat. In 
 ## The model first
 The job is to make spec and code say osis's abstract model (vision/abstract-model.md; notes/principles.md, The model comes first), not to make tests pass or a demo work. When a job turns into chasing symptoms, ask what the model says; when it does not say, that is the finding, and it goes to Tess.
 
+**Look for the one cause** (Tess): when quirks and issues pile up around one area, ask whether the way it is specified is the cause; name the underlying conceptual problem and either solve it with a better design that costs nothing, or bring it to Tess, rather than patching each case.
+
 ## Keep it simple
 Big changes have bogged down in process, intermediate states and rebasing. Things need not happen in any particular way; they must happen without that.
 - **Work lands on main in the session that did it.** A worktree is a build directory: no branch outlives its session, none is stacked or kept until green.
