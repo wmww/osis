@@ -599,19 +599,27 @@ Text is a sequence of immutable chars, run-compressed; a list element holds a fr
 The order of a sequence is a deterministic function of state.
 
 ### 6.1 Tree and order
-- Each element has an **anchor**, `HEAD` or another element's dot. The children of X are the elements whose chosen position write (§6.2) anchors at X, by that write's sibling key **greatest first**, equal keys (copies of one write on two elements) by dot ascending.
-- The **placement order** is the depth-first traversal from HEAD: X, then each child's subtree in order. Deleted and content-less elements are traversed (their children placed) but not read.
-- An anchor naming a dot with no element record in the state is a **virtual anchor**: a node of that dot with no position write (so on `END`, §6.2), its anchored elements its children, until a record of the dot is held. So a creation not yet arrived, one of an invalid delta or of an ephemeral commit gone, a record whose writes were all pruned or gone, and an embedded record gone with its register write (its dot known from `Sources`) place alike.
+- Each element has an **anchor**: `HEAD` or another element's dot.
+- The children of X are the elements whose chosen position write (§6.2) anchors at X.
+- Children order by that write's sibling key, **greatest first**. Equal keys, copies of one write on two elements, order by dot ascending.
+- The **placement order** is the depth-first traversal from HEAD: X, then each child's subtree in order.
+- Deleted and content-less elements are traversed, their children placed, but not read.
+- An anchor naming a dot with no element record in the state is a **virtual anchor** until a record of the dot is held.
+  - A virtual anchor is a node of that dot with no position write, so on `END` (§6.2). The elements anchored at it are its children.
+  - So these place alike: a creation not yet arrived, one of an invalid delta or of an ephemeral commit gone, a record whose writes were all pruned or gone, and an embedded record gone with its register write, its dot known from `Sources`.
 
 ### 6.2 Cycles
 1. Every element starts on candidate `cur`; then `prev` (if any), then `END`.
-2. While the anchor graph (over elements and virtual anchors) has a cycle, the cycle's element whose current edge has the least stamp (its write's stamp, not its sibling key; then the lowest dot) moves to its next candidate.
-3. An element on `END` anchors at HEAD below every real stamp, `END` elements by dot ascending: after every real top-level subtree, with its subtree. Virtual anchors are on `END` from the start.
+2. While the anchor graph over elements and virtual anchors has a cycle, the cycle's element whose current edge has the least stamp moves to its next candidate. An edge's stamp is its write's stamp, not its sibling key; ties go to the lowest dot.
+3. An element on `END` anchors at HEAD below every real stamp, so it comes after every real top-level subtree, with its subtree. `END` elements order by dot ascending. Virtual anchors are on `END` from the start.
 
-The result does not depend on which cycle is found first; an incremental implementation gives the same.
+The result does not depend on which cycle is found first. An incremental implementation gives the same.
 
 ## 7. Encoding slots
-A position may see several encodings (an aspect upgraded from `string` to `text`, spec/versioning.md §4; two schemas claiming one AK, spec/versioning.md §3). Its state is then a **`Slots`**: an optional **register slot** and one slot per non-register encoding seen, joined pointwise (one encoding: §4.1; on one side only: taken). Writers never write `Slots`: a delta has one encoding at each position, and join forms the slots.
+A position that sees several encodings holds a **`Slots`**: an optional **register slot** and one slot per non-register encoding seen.
+- A position sees several encodings when, for example, an aspect is upgraded from `string` to `text` (spec/versioning.md §4), or two schemas claim one AK (spec/versioning.md §3).
+- Slots join pointwise: one encoding by §4.1, and a slot on one side only is taken.
+- Writers never write `Slots`: a delta has one encoding at each position, and join forms the slots.
 
 **Embedding.** After a join each non-register slot `X` is `X ⊔ embed(Reg)`, where `embed` of the register slot `{R: r, write (s, v)}` is:
 | target | embed |
@@ -621,39 +629,105 @@ A position may see several encodings (an aspect upgraded from `string` to `text`
 | struct, enum, set, map, list | reset `max(r, s)` |
 
 A register with no write embeds as reset `r`. There are no other edges.
-- **The embedding is the register's**: what it puts into a slot is the register write and reset, not the slot's own. A slot's writes at the stamps the embedding of `s` uses (a text slot's creations at `(s.ts, Derived(s.dot), i)` with their position writes and chars, a bag's contribution at `s`) are copies of `s`: exactly the embedding of the register's winning copy of `s` (§4.1), a join replacing any others (other writes on those records stay; a record left with none goes). A write on such a record under another stamp is a write of its own (§5.7 Join). Wherever writes are told apart (a map dot's records, §5.6; un-merge and expiry by dot, §4.6, §4.7), the embedding goes with the register write.
+- **The embedding is the register's**: what it puts into a slot is the register write and reset, not the slot's own.
+  - A slot's writes at the stamps the embedding of `s` uses are copies of `s`. These are a text slot's creations at `(s.ts, Derived(s.dot), i)` with their position writes and chars, and a bag's contribution at `s`.
+  - Those copies are exactly the embedding of the register's winning copy of `s` (§4.1): a join replaces any others. Other writes on those records stay, and a record left with none goes.
+  - A write on such a record under another stamp is a write of its own (§5.7 Join).
+  - Wherever writes are told apart, the embedding goes with the register write: in a map dot's records (§5.6), and in un-merge and expiry by dot (§4.6, §4.7).
 - Wherever a fragment holds a copy of an embedded char of `s`, the reset `s` implies is over it (§3.3 rule 7).
-- **One reset**: the position's effective reset is the greatest among its slots and its parent's, pruning every slot (§4.2). So a `replace` or `remove_aspect` in any encoding removes everything older there, and a register write resets everything older in every slot and, where an edge exists, embeds its content.
+- **One reset**: the position's effective reset is the greatest among its slots' and its parent's, and prunes every slot (§4.2).
+  - So a `replace` or `remove_aspect` in any encoding removes everything older there.
+  - A register write resets everything older in every slot and, where an edge exists, embeds its content.
 - **One presence write**: a slot's `W` below another slot's is beaten (§4.8) and pruned, as two `W` of one encoding join to the greater.
-- **Read**: the **chosen** slot's read: the slot with the greatest stamp anywhere inside it (resets included), ties to the greater encoding id; the position is present iff that slot is. Ops (§4.5, §9) read the position and write into the slot of their schema's encoding; a slot not held is the register's embedding (or empty, with no register slot), and the write creates it.
-- **Canonical form**: a slot is dropped when empty or adding nothing to the embedding (`m ⊔ embed(Reg) = embed(Reg)`), and one slot left is the position itself, so the slots are a function of the surviving writes.
+- **Read**: the **chosen** slot's read. The chosen slot is the one with the greatest stamp anywhere inside it, resets included, ties going to the greater encoding id.
+  - The position is present iff the chosen slot is.
+  - Ops (§4.5, §9) read the position and write into the slot of their schema's encoding.
+  - A slot not held is the register's embedding, or empty with no register slot, and the write creates it.
+- **Canonical form**: a slot is dropped when empty or adding nothing to the embedding: `m ⊔ embed(Reg) = embed(Reg)`.
+  - One slot left is the position itself.
+  - So the slots are a function of the surviving writes.
 - `Derived` dots reach the wire through `Sources` when a writer's text insert anchors at an embedded char, and in snapshots.
 
 ## 8. Paging and snapshots
 Deltas, states and snapshots share one grammar, so any element array, field map or root table may be replaced by links to **pages**.
-- **Grammar**: in `Bag`, `Set`, `Map`, `Seq` the element array, in `Struct` and `Enum` the field (payload) map (each field one element), and each root table (`Sources`, `Commits`, `Frontiers`, `Absorbed`, `Facts`; each entry one element) may be `[Link+]` (LINK-tagged values, spec/data-model.md §5). `Src` and `Ci` index tables with pages expanded in link order. A page blob is a non-empty array of elements, a non-empty map of consecutive fields, or a link page `[Link+]`: links lead through as many link-page levels as needed, every leaf page at one depth (spec/wire.md §6).
-- **When**: a fragment is paged iff its element array or field map (a table: its entries), as plain CBOR with its elements inline and nested positions as written (so paging is decided bottom-up), would exceed `PAGE_TARGET`; paging is required above and forbidden below. A relay-only commit's deltas (spec/commits.md §2) are never paged, each bounded by its blob.
-- **Boundaries**: pages split at content-defined boundaries over consecutive elements' canonical bytes (the value chunker, spec/data-model.md §6; exact rule: spec/wire.md §6). A page holds whole elements, so one element over `CHUNK_MAX` is a page alone.
-- **Blobs**: pages are blobs under random keys, as chunks are (spec/data-model.md §6). A delta links each blob at most once (equal pages are separate blobs); a reader rejects a delta linking one twice.
-- **Items**: a delta's `Fragment` and each of its pages and link pages count at most `MAX_PAGE_ITEMS` items: one per CBOR head (integer, string, array, map, tag, `true`, `false`, float; a tag and its content apart, a map's keys and values each), plus one per byte of each text string's content. A reader counts them from the heads before decoding the blob and rejects the delta above it.
-- **Join**: a reader fetches every page before applying its commit (spec/commits.md §4). Every page's elements are keyed by dot, so pages are joined independently, streaming.
+- **Grammar**: these may be `[Link+]`, LINK-tagged values (spec/data-model.md §5):
+  - in `Bag`, `Set`, `Map` and `Seq`, the element array;
+  - in `Struct` and `Enum`, the field or payload map, each field one element;
+  - each root table, `Sources`, `Commits`, `Frontiers`, `Absorbed` and `Facts`, each entry one element.
+- `Src` and `Ci` index tables with pages expanded in link order.
+- A page blob is a non-empty array of elements, a non-empty map of consecutive fields, or a link page `[Link+]`.
+- Links lead through as many link-page levels as needed, every leaf page at one depth (spec/wire.md §6).
+- **When**: a fragment is paged iff its element array or field map, for a table its entries, would exceed `PAGE_TARGET`.
+  - The size is of plain CBOR with its elements inline and nested positions as written, so paging is decided bottom-up.
+  - Paging is required above and forbidden below `PAGE_TARGET`.
+  - A relay-only commit's deltas (spec/commits.md §2) are never paged. Each is bounded by its blob.
+- **Boundaries**: pages split at content-defined boundaries over consecutive elements' canonical bytes, by the value chunker (spec/data-model.md §6; exact rule: spec/wire.md §6).
+  - A page holds whole elements, so one element over `CHUNK_MAX` is a page alone.
+- **Blobs**: pages are blobs under random keys, as chunks are (spec/data-model.md §6).
+  - A delta links each blob at most once, so equal pages are separate blobs.
+  - A reader rejects a delta linking one twice.
+- **Items**: a delta's `Fragment` and each of its pages and link pages count at most `MAX_PAGE_ITEMS` items.
+  - Each CBOR head is one item: of an integer, string, array, map, tag, `true`, `false` or float. A tag and its content count apart, and a map's keys and values count each.
+  - Each byte of a text string's content is one more item.
+  - A reader counts items from the heads before decoding the blob, and rejects a delta above the limit.
+- **Join**: a reader fetches every page before applying its commit (spec/commits.md §4).
+  - Every page's elements are keyed by dot, so pages are joined independently, streaming.
 
-**Snapshot deltas** stand for an aspect's state (spec/history.md §5 Covered). They have the `Snapshot` form (§3.2): `Frontiers := [[Src, ctr]*]`, `Absorbed := [[bytes(32), tid]*]`, `Facts := [Fact*]`, `Fact := by | [by, tid]`.
-- **Sources** holds the sources that occur in the fragment (a stamp, an element or entry dot, an anchor or a sibling key names it, tombstones included, §3.3 rule 1) and the own source of each session-form commit with a delta on the aspect that the writer holds (its header held, however much of the body and however judged).
-- **Frontiers** holds one entry per `Session` source of `Sources`, in table order; `Commit` sources have none. `ctr` ≥ 0 is the greatest counter up to which the writer has applied all that source's writes in this aspect, and the fragment reflects every write in those ranges. Applied, here: those a held valid snapshot's frontier reaches, and those below a held valid delta of the source resetting the aspect root or writing it as a register (the fragment reflects them); not a parked commit (§2.2), nor a delta its commit was applied without (spec/commits.md §4) until it joins, unless it has an expiry; a delta whose writes are gone at the writer is applied (Values).
-- **Absorbed** (commit ID, then its author's 15-byte tid), sorted by ID, lists every commit-form commit whose writes in this aspect the writer has applied (as for `ctr`) and whose source occurs in the fragment or that the writer holds with a delta on the aspect, but none writing a live map record the fragment leaves out (a `secrets.0` snapshot, spec/keys.md §9 Established and current).
-- **Absence**: a commit the tables do not name left no write in the fragment and had no commit the writer held with a delta on the aspect; a reader takes its absence for that, never for "not received". An entry of 0 says the writer applied none of the source's writes contiguously.
-- **Facts** holds one entry per `Commits` entry, in table order: what a purge judges that commit's writes by where its header is not held (spec/history.md §8 Purge): `by`, its purge-by class on this aspect (1, 2 or 3, spec/wire.md §1), and its purge author (spec/history.md §2) where that is not its author (a session's tid; a commit-form commit's `Absorbed` signer). A writer states them from the commit's header, else as a held valid snapshot carrying its writes states them. A reader judges a commit by its origin source's entry (a `Derived` source states nothing).
-- Bad input: a `Frontiers` entry missing, repeated, out of order or naming a source of another kind; a stamp whose ts is above the snapshot's own; a `Facts` class other than 1, 2 or 3, or a purge author equal to the author.
+**Snapshot deltas** stand for an aspect's state (spec/history.md §5 Covered).
+- They have the `Snapshot` form (§3.2): `Frontiers := [[Src, ctr]*]`, `Absorbed := [[bytes(32), tid]*]`, `Facts := [Fact*]`, `Fact := by | [by, tid]`.
+- **Sources** holds the sources that occur in the fragment, and the own source of each session-form commit with a delta on the aspect that the writer holds.
+  - A source occurs in the fragment when a stamp, an element or entry dot, an anchor or a sibling key names it, tombstones included (§3.3 rule 1).
+  - The writer holds such a commit when it holds its header, however much of the body and however judged.
+- **Frontiers** holds one entry per `Session` source of `Sources`, in table order. `Commit` sources have none.
+  - `ctr` ≥ 0 is the greatest counter up to which the writer has applied all that source's writes in this aspect. The fragment reflects every write in those ranges.
+  - Applied writes, here, include those a held valid snapshot's frontier reaches, and those below a held valid delta of the source resetting the aspect root or writing it as a register. The fragment reflects them.
+  - A parked commit (§2.2) is not applied.
+  - A delta its commit was applied without (spec/commits.md §4) is not applied until it joins, unless it has an expiry.
+  - A delta whose writes are gone at the writer is applied (Values).
+- **Absorbed** lists every commit-form commit whose writes in this aspect the writer has applied, as for `ctr`, and whose source occurs in the fragment or that the writer holds with a delta on the aspect.
+  - Each entry is the commit ID, then its author's 15-byte tid. Entries are sorted by ID.
+  - It lists no commit writing a live map record the fragment leaves out, as a `secrets.0` snapshot may (spec/keys.md §9 Established and current).
+- **Absence**: a commit the tables do not name left no write in the fragment, and is no commit the writer held with a delta on the aspect.
+  - A reader takes a commit's absence for that, never for "not received".
+  - A `Frontiers` entry of 0 says the writer applied none of the source's writes contiguously.
+- **Facts** holds one entry per `Commits` entry, in table order: what a purge judges that commit's writes by where its header is not held (spec/history.md §8 Purge).
+  - `by` is the commit's purge-by class on this aspect: 1, 2 or 3 (spec/wire.md §1).
+  - The entry adds the commit's purge author (spec/history.md §2) where that is not its author.
+  - The author is a session's tid, or a commit-form commit's `Absorbed` signer.
+  - A writer states the facts from the commit's header, else as a held valid snapshot carrying its writes states them.
+  - A reader judges a commit by its origin source's entry. A `Derived` source states nothing.
+- Bad input:
+  - a `Frontiers` entry missing, repeated, out of order or naming a source of another kind;
+  - a stamp whose ts is above the snapshot's own;
+  - a `Facts` class other than 1, 2 or 3;
+  - a `Facts` purge author equal to the author.
 - Frontiers and `Absorbed` are no receipts (spec/validity.md §1): they serve covering (spec/history.md §5).
 - **Values**: a snapshot's copy of a value never outlives the value.
-  - A snapshot without an expiry carries its writer's state as it reads once every write with an end has ended: the join of the bodies it holds, each without the writes of a delta with an expiry (expired or not), without those it holds only from expiring snapshots (a write whose delta's header it holds is judged by that delta; one a lasting body carries lasts), and without those gone at it (§4.7). So it carries every write only those superseded, and covers no delta with an expiry holding a write live (spec/history.md §5); a node holding it but not such a delta reads as without the delta, like any partial receipt. Live content of every other delta is carried, whatever its purge-by.
-  - An **expiring snapshot** is a compaction snapshot whose commit has `expires: T` (spec/history.md §9). Its fragment is the writer's state as it reads just before T (the join of its bodies, each without the writes ending before T): whole for a cover (spec/history.md §4 Purge on replace), else only the writes it holds from valid bodies ending at T (a delta expiring at T: its writes; an expiring snapshot ending at T: its copies of writes held only from expiring snapshots, none ending later). Every `Frontiers` entry is 0 and `Absorbed` empty. So a node holding a writer's lasting snapshot and its expiring snapshots of one moment reads at every time what that writer's state reads then, but for later writes (spec/keys.md §17 Granted without history says who writes one). At T every node drops its body whole, read or not, and a copy arriving later joins nothing.
+  - A snapshot without an expiry carries its writer's state as it reads once every write with an end has ended. That is the join of the bodies the writer holds, each without:
+    - the writes of a delta with an expiry, expired or not;
+    - the writes it holds only from expiring snapshots. A write whose delta's header it holds is judged by that delta, and one a lasting body carries lasts;
+    - the writes gone at it (§4.7).
+  - So such a snapshot carries every write that only those superseded.
+  - It covers no delta with an expiry holding a write live (spec/history.md §5). A node holding it but not such a delta reads as without the delta, like any partial receipt.
+  - It carries the live content of every other delta, whatever its purge-by.
+  - An **expiring snapshot** is a compaction snapshot whose commit has `expires: T` (spec/history.md §9).
+  - Its fragment draws on the writer's state as it reads just before T: the join of its bodies, each without the writes ending before T.
+  - For a cover (spec/history.md §4 Purge on replace), the fragment is that state whole.
+  - Otherwise it is only the writes the writer holds from valid bodies ending at T. A delta expiring at T gives its writes. An expiring snapshot ending at T gives its copies of writes held only from expiring snapshots, none ending later.
+  - Every `Frontiers` entry of an expiring snapshot is 0, and its `Absorbed` is empty.
+  - So a node holding a writer's lasting snapshot and its expiring snapshots of one moment reads at every time what that writer's state reads then, but for later writes. Who writes an expiring snapshot: spec/keys.md §17 Granted without history.
+  - At T every node drops an expiring snapshot's body whole, read or not. A copy arriving later joins nothing.
 
 ## 9. Structural diff
-Input: a local fragment `S` (may be absent), a new value `v`, and the writer's **view**: a projection of read values onto what its schema can type (identity for untyped writes). Output: a delta with `read(join(S, diff(S, v))) == v`. The edit script is not normative, only:
-- **Identity**: an element the script keeps or edits keeps its dot, so concurrent writes into it survive; only elements it deletes lose theirs.
-- Equality compares `view(read(...))` with `v`'s side. An element or entry whose view fails (unknown enum case, type mismatch) is **opaque**: never matched, removed or inserted again, and left where it is (spec/versioning.md §5).
-- A struct field present in `S` but not in `v` is left alone; a field absent in `S` whose value in `v` is its declared default gets no write.
+A diff of a local fragment `S` to a new value `v` is a delta with `read(join(S, diff(S, v))) == v`; its edit script is not normative beyond the rules below.
+- `S` may be absent.
+- The diff reads through the writer's **view**: a projection of read values onto what its schema can type, the identity for untyped writes.
+- **Identity**: an element the script keeps or edits keeps its dot, so concurrent writes into it survive. Only elements it deletes lose theirs.
+- Equality compares `view(read(...))` with `v`'s side.
+- An element or entry whose view fails, such as by an unknown enum case or a type mismatch, is **opaque**: never matched, removed or inserted again, and left where it is (spec/versioning.md §5).
+- A struct field present in `S` but not in `v` is left alone.
+- A field absent in `S` whose value in `v` is its declared default gets no write.
 - A replace ignores `S`: a reset, then the diff against absent.
-- `S` is compared as it reads now: a gone write reads absent, so its position is written again; a value still carried is matched and keeps its expiry, going at its T though the new delta lives longer.
+- `S` is compared as it reads now.
+  - A gone write reads absent, so its position is written again.
+  - A value still carried is matched and keeps its expiry, going at its T though the new delta lives longer.
