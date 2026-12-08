@@ -6,7 +6,7 @@ Winding down at Tess's request: running jobs finish and get their reviews; nothi
 
 ## In flight (each gets its reviewer when it lands)
 - `davit-reader-box-fix`: a hostile reader box at a left-out keyset forces unbounded rotations (issues/reader-box-at-a-left-out-key.md), a regression from reader boxing; model then fix. Reader boxing otherwise reviewed and landed (b8c4d46b21).
-- `davit-snapshot-3-review`: review and gate of snapshot piece 3, first half (indexes on `osis_base::pmap`, journals deleted). Rest of piece 3 (flattening, growing values, persistent Timeline) not built. Delete remote `davit-snapshot-reads` once piece 3 is done.
+- Snapshot piece 3, first half: reviewed and landed (e5a5f7ac7f). Left for piece 3: flattening, growing map values, persistent `osis_perm::Timeline`; rpds (now MIT) and immutable-chunkmap are alternatives to the hand-written `osis_base::pmap` worth measuring. Delete remote `davit-snapshot-reads` once piece 3 is done.
 - Convergence piece 2 streams half: reviewed and landed (0d4ca06592, test 41004d6b3d: a row-only entry is told not held, so held elsewhere never counts it). New issues: class-change-keeps-old-class-position, first-sync-lost-mid-fetch.
 
 ## Next, in order
@@ -24,6 +24,7 @@ Winding down at Tess's request: running jobs finish and get their reviews; nothi
 - Every other question is an issue tagged `tess-call`.
 
 ## Pending
+- notes/complaints/davit-snapshot-3-review.md (not yet handled): a `--base` gate of a job already on main should also replay a NEW failure on origin/main, so another job's regression isn't blamed on it.
 - `wt` 0.7.0 is installed at user scope; sessions started before it run 0.6.1. Once a fresh coordinator session runs 0.7.0, drop: in tools/claim the key-change wipe in fuzz_target() (the cargo-fuzz release-profile removal may stay), the bisect reset, the "release still pruning, retry" hint, and holder()'s re-marking except for the worker-to-reviewer handoff of a still-claimed tree; in .claude/wt-mark the build-key shortcut (target/.wt-mark-key, touch -a); in notes/build.md (Worktrees, Release) the advice to wait for `wt list` to show a tree free.
 
 ## Not to build
