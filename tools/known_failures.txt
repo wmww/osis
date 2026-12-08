@@ -22,3 +22,5 @@ sim-sweep:two_nodes rate:886932262937 issues/write-refused-while-blocked.md node
 sim-sweep:three_random rate:886932262937 issues/write-refused-while-blocked.md node \d+ write: needs Write on \S+ \(Local\)
 sim-sweep:crash_restart rate:886932262937 issues/write-refused-while-blocked.md node \d+ write: needs Write on \S+ \(Local\)
 sim-sweep:remove_while_writing rate:886932262937 issues/write-refused-while-blocked.md node \d+ write: needs Write on \S+ \(Local\)
+osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=158330171871,OSIS_ORDER_LEN=60 issues/write-refused-while-blocked.md missed by the wakes
+osis-engine/order::held_set_decides_exhaustive rate:OSIS_ORDER_SEED=158330171871,OSIS_ORDER_LEN=40 issues/write-refused-while-blocked.md shows other than the node keeping every body
