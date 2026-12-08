@@ -13,4 +13,4 @@ No failing test: these are missing calls (the CLI's `op ... undelete` reports no
 - **Streaming writes**: `set_stream` reads the value into memory before the commit; a chunk tree built while reading needs the commit's framing (header blind, expiry) known up front.
 - **Pending count** in status: how many own commits are not yet held elsewhere per thing; sync's `status` knows held elsewhere per commit (spec/sync-status.md §2), the API shows only whether a thing is synced.
 - **Pairing over a direct connection**: pairing is three texts the caller carries (osis-account `offer_pairing`/`pair`); no convenience listens on a transport and carries them itself.
-- **Who removed this node**: `Diagnostic::LostAccess` names only the thing, so a stolen node's removal looks like a silent lockout; it should say who removed the node and when.
+- **Who removed this node**: `Diagnostic::LostAccess` names only the thing, so a node's removal looks to it like a silent lockout; it should say who removed the node and when.

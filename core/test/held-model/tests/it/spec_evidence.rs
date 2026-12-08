@@ -31,14 +31,14 @@ pub fn fails_at(w: &World, rule: &Rule, at: &std::collections::BTreeSet<usize>) 
     })
 }
 
-/// P8 and finding 5: D's reader holding the thief's write and K's grant but not X's earlier
+/// P8 and finding 5: D's reader holding the removed writer's write and K's grant but not X's earlier
 /// removal finds nothing pending; promoting then (a deposit, a cover dropping what it covers)
 /// contradicts the verdict of the node holding everything. Promoting only on D's whole entries
 /// (after a complete pass) never does.
 #[test]
 fn p8_promoting_before_a_complete_pass_is_reversed_by_what_it_lacked() {
     let mut sh = Shape::nth(0);
-    (sh.thief, sh.q_d) = (true, true);
+    (sh.removed_writes, sh.q_d) = (true, true);
     let w = family(sh);
     let st = w.run(&Rule::fixed(), |_| {});
     assert_eq!(w.p8_promotions(&Rule::fixed(), &st, PromoteWhen::AfterPass, 5), vec![]);
@@ -136,7 +136,7 @@ fn props(f: &[Fail]) -> Vec<&'static str> {
 /// K writes D through [A, O]; O is W's, and W syncs O alone; X (syncing A) removes K, listing
 /// nothing. No honest node syncs both O and D.
 fn org_apart() -> World {
-    family(Shape { via_org: true, units: 0, listed: false, thief: false, regrant: false, addendum: false, raised: false, q_d: false, q_r: false, y_a: false, org_apart: true, grant: false, mint: 0 })
+    family(Shape { via_org: true, units: 0, listed: false, removed_writes: false, regrant: false, addendum: false, raised: false, q_d: false, q_r: false, y_a: false, org_apart: true, grant: false, mint: 0 })
 }
 
 /// The gap of `w` under `rule`: every body a reference judges otherwise than the node holding
@@ -152,13 +152,13 @@ fn gaps(w: &World, rule: &Rule) -> Vec<Fail> {
 /// delivery never brings it there and its reader shows the write the node holding everything
 /// drops; each holds every property against its reference and is counted as the gap. Finding 1's
 /// and 17's (K writes D through [A, O], nobody honest syncs O with D or A), finding 3's (A raised
-/// on D after the removal, the stolen K writing D), risk 3's (K writes E, a dependent of R, through
+/// on D after the removal, the removed K writing D), risk 3's (K writes E, a dependent of R, through
 /// [A, R], X syncing A alone, Y R alone). A node holding the removal that stamps D (Y syncing A)
 /// closes it.
 #[test]
 fn gap_a_removal_no_node_holding_it_brings_leaves_the_write_showing() {
     let mut raised = Shape::nth(0);
-    (raised.raised, raised.thief) = (true, true);
+    (raised.raised, raised.removed_writes) = (true, true);
     let pw = roles_model::paths::World::new(&[(X, A), (Y, R), (R, E)]);
     let mut risk3 = World::new(pw, &[A, R]);
     risk3.member(E, R);
@@ -204,7 +204,7 @@ fn f2_copies_placed_at_logging_leave_a_unit_short_when_a_unit_changes() {
 }
 
 /// Keysets carry whole lowerings (notes/write-path.md §2, D2; issues/stated-path-certificates.md): X removes K from A; Y, D's admin, syncing A and D, rotates D, its keyset carrying the
-/// removal (A writes D); the stolen K then writes D through [A]. From the rotation on, D holds the
+/// removal (A writes D); the removed K then writes D through [A]. From the rotation on, D holds the
 /// removal as evidence of the keyset, before any body needs it, and D's reader judges the keyset
 /// held and K's write invalid. The control (`Rule::keysets` off) fails P11 and P1 at the rotation:
 /// D's reader holds a keyset without the lowering it carries, pending where the node holding it
@@ -226,7 +226,7 @@ fn keysets_a_rotation_carries_the_lowerings_its_writer_holds() {
 }
 
 /// The world of `keysets_a_rotation_carries_the_lowerings_its_writer_holds`: its removal, the
-/// rotation whose keyset carries it, and the stolen key's write.
+/// rotation whose keyset carries it, and the removed key's write.
 fn carrying() -> (World, [Id; 3]) {
     let pw = roles_model::paths::World::new(&[(X, A), (Y, D)]);
     let mut w = World::new(pw, &[A, D]);
@@ -265,19 +265,19 @@ fn f4_a_reader_needs_the_leaf_of_each_evidence_copy() {
 #[test]
 fn f5_partial_evidence_judges_before_a_complete_pass() {
     let mut sh = Shape::nth(0);
-    (sh.thief, sh.q_d) = (true, true);
+    (sh.removed_writes, sh.q_d) = (true, true);
     let w = family(sh);
     let st = w.run(&Rule::fixed(), |_| {});
-    // the thief's write (stamped after the removal) without the removal
-    let thief = *st.entries[&D].iter().max().unwrap();
+    // the removed writer's write (stamped after the removal) without the removal
+    let late = *st.entries[&D].iter().max().unwrap();
     let r = st.written.iter().copied().find(|&i| w.removes(i).is_some()).unwrap();
     let v = w.reader(&Rule::fixed(), &st, D, &Set::from([r]));
-    assert_eq!(w.verdicts(&v, &Set::from([thief]))[&thief], Verdict::Valid);
-    assert_eq!(w.verdicts(&w.reader(&Rule::fixed(), &st, D, &Set::new()), &Set::from([thief]))[&thief], Verdict::Invalid);
+    assert_eq!(w.verdicts(&v, &Set::from([late]))[&late], Verdict::Valid);
+    assert_eq!(w.verdicts(&w.reader(&Rule::fixed(), &st, D, &Set::new()), &Set::from([late]))[&late], Verdict::Invalid);
     // with no grant write on K's grant at all, it pends
     let g = 0;
     let v = w.reader(&Rule::fixed(), &st, D, &Set::from([g, r]));
-    assert_eq!(w.verdicts(&v, &Set::from([thief]))[&thief], Verdict::Pending);
+    assert_eq!(w.verdicts(&v, &Set::from([late]))[&late], Verdict::Pending);
     // and judged from the same partial evidence the node holding everything else agrees (locality)
     assert_eq!(w.p5_order(&Rule::fixed(), &st, 5).0, vec![]);
 }
@@ -289,7 +289,7 @@ fn f5_partial_evidence_judges_before_a_complete_pass() {
 fn a_write_under_two_units_is_judged_by_each_as_its_reference() {
     for units in [1, 2, 3] {
         let mut sh = Shape::nth(0);
-        (sh.units, sh.thief) = (units, true);
+        (sh.units, sh.removed_writes) = (units, true);
         let w = family(sh);
         let st = w.run(&Rule::fixed(), |_| {});
         assert_eq!(fails(&w, &Rule::fixed()), vec![]);
@@ -573,7 +573,7 @@ fn stamped_only() -> Rule {
 }
 
 /// A reader's deposit (notes/write-path.md §2, D1): D in R's unit; X removes K from A; Y raises
-/// A to write on D; the stolen K writes D. Q (a member of A, syncing A and R, so D) holds the
+/// A to write on D; the removed K writes D. Q (a member of A, syncing A and R, so D) holds the
 /// removal but stamps neither R nor D (A only read D when Q joined); Y stamps D and R but does
 /// not hold it. Logging only where it stamps, D's and R's readers show K's write: the gap. Under
 /// the spec Q deposits the removal's copy under both; Y, syncing them, then holds it and logs it
@@ -581,7 +581,7 @@ fn stamped_only() -> Rule {
 #[test]
 fn a_reader_holding_the_removal_deposits_it_and_a_writer_promotes_it() {
     let mut sh = Shape::nth(0);
-    (sh.units, sh.thief, sh.q_r, sh.raised) = (1, true, true, true);
+    (sh.units, sh.removed_writes, sh.q_r, sh.raised) = (1, true, true, true);
     let w = family(sh);
     let (spec, control) = (Rule::fixed(), stamped_only());
     assert_eq!(fails(&w, &control), vec![]);

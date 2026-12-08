@@ -2,7 +2,6 @@
 > Summary: For the next coordinator: what is in flight, what comes next, what waits on Tess. The route is notes/priorities.md; standing rules notes/agents/coordinator.md. Written by Davit.
 
 ## In flight
-- `davit-examples`: thief/stolen wording and other promoted examples reworded to model concepts; dead_words (cleanup).
 - `davit-forks-stores2`: fork piece 5 (stores judge by every side via trial_side). Piece 6 reviewed and landed (3b9985168c).
 - `davit-freed-chunk`: a hostile writer making an honest writer delete another thing's chunk (issues/freed-chunk-unheld-other-thing.md). Convergence piece 2 nearly done and reviewed (c7df5cb764); left: the setting as a drop input, a keyset wanting its carried lowerings; then piece 3.
 - `davit-harness4`: the engine harness gives certificates only where sync would (workflow).

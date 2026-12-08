@@ -33,7 +33,7 @@
 //!   a node syncing S syncs every unit of a thing in S's unit) and hold what those carry and what
 //!   they wrote. An honest node logs under each unit it syncs what its own view requires there;
 //!   an entry no syncing node requires is deleted (a delete-key holder deletes, a holder whose view
-//!   requires it logs again: the union). The thief logs its own bodies and the grants they rest on,
+//!   requires it logs again: the union). The removed writer logs its own bodies and the grants they rest on,
 //!   never a lowering.
 //! - **The reference** (`World::reference`): a reader of S is judged against a node holding
 //!   everything written but the grant writes S lacks that no honest node syncing S holds
@@ -510,11 +510,11 @@ impl World {
     fn own(&self, st: &State, n: usize) -> Set {
         st.written.iter().copied().filter(|&i| self.by[i] == n && !st.forgotten.contains(&i)).collect()
     }
-    /// What the thief logs under S: its own bodies there and the grants they rest on, read as if
+    /// What the removed writer logs under S: its own bodies there and the grants they rest on, read as if
     /// what it withholds were never written: every grant write but its own that gives below write
     /// (`removes`) or takes something away (`takes_away`). Nothing only a withheld write brings is
     /// logged, such as the creation of an entry it resets, or what a withheld read grant rests on.
-    fn thief_logs(&self, rule: &Rule, s: UnitTid, units: &BTreeMap<UnitTid, Things>, held: &Set, own: &Set) -> Set {
+    fn removed_logs(&self, rule: &Rule, s: UnitTid, units: &BTreeMap<UnitTid, Things>, held: &Set, own: &Set) -> Set {
         let mine: Set = own.iter().copied().filter(|&i| units[&s].contains(&self.on(i))).collect();
         let withheld = |i: Id| !own.contains(&i) && (self.takes_away(i) || self.removes(i).is_some());
         // it knows its own paths, opened or not
@@ -632,7 +632,7 @@ impl World {
                 // what its view requires there, stamped where it can stamp S, else deposited
                 // (spec/sync-judgement.md §2 Logging certificates); the control logs only where it stamps
                 let logs = if !self.nodes[n].honest {
-                    self.thief_logs(rule, s, &st.units, &held, &own)
+                    self.removed_logs(rule, s, &st.units, &held, &own)
                 } else if rule.deposit || self.stamps(n, s) {
                     self.req_with(rule, s, &st.units, &held, &reads)
                 } else {
@@ -741,7 +741,7 @@ impl World {
     }
     /// The grant writes, written and not forgotten, that S's entries lack and no source of S holds:
     /// what lazy delivery has not brought S (notes/write-path.md §2, D1 to D3: evidence
-    /// reaches S where a node holding it can log under S; a removal, and alike a grant a thief
+    /// reaches S where a node holding it can log under S; a removal, and alike a grant a removed writer
     /// withholds that only nodes not syncing S hold, finding 23). A source is an honest node
     /// syncing S (one that can stamp it, under the control without `Rule::deposit`).
     pub fn undelivered(&self, rule: &Rule, st: &State, s: UnitTid) -> Set {
@@ -817,7 +817,7 @@ impl World {
             for &i in &owed {
                 let r = rv.get(&i).copied();
                 if r.is_none() && !self.nodes[self.by[i]].honest {
-                    // the thief logs its own writes where it likes
+                    // the removed writer logs its own writes where it likes
                     continue;
                 }
                 if r != Some(fv[&i]) {
@@ -1132,7 +1132,7 @@ pub mod names {
     use super::Thing;
     /// The mint admin of A, its remover.
     pub const X: Thing = 1;
-    /// A member signer of A; the thief once removed.
+    /// A member signer of A; removed, and writing on after.
     pub const K: Thing = 2;
     /// Another member signer of A.
     pub const Q: Thing = 3;
@@ -1163,8 +1163,8 @@ pub struct Shape {
     pub units: u8,
     /// The remover lists K's first write.
     pub listed: bool,
-    /// K, stolen, writes D after the removal.
-    pub thief: bool,
+    /// K, removed, writes D after the removal.
+    pub removed_writes: bool,
     /// X re-grants K after the removal.
     pub regrant: bool,
     /// Q's addendum on D lists K's first write.
@@ -1202,7 +1202,7 @@ impl Shape {
             via_org: take(2) == 1,
             units: take(5) as u8,
             listed: take(2) == 1,
-            thief: take(2) == 1,
+            removed_writes: take(2) == 1,
             regrant: take(2) == 1,
             addendum: take(2) == 1,
             raised: take(2) == 1,
@@ -1216,10 +1216,10 @@ impl Shape {
     }
 }
 
-/// The stolen-node story over units. X mints A (the account; K and Q its members), Y mints D, R
+/// The removed-node story over units. X mints A (the account; K and Q its members), Y mints D, R
 /// and O (or W does, or A mints O and A or O mints D: `Shape::mint`); A reaches D directly or
 /// through O; K writes D, X removes K, and the shape's other moves. Nodes: X (syncs A), Y (D, R),
-/// W (O), Q (A), K (the thief: A, O, D, R), Z; each also syncs what it writes.
+/// W (O), Q (A), K (the removed writer: A, O, D, R), Z; each also syncs what it writes.
 pub fn family(sh: Shape) -> World {
     use names::*;
     let o_mint = if sh.mint > 0 { A } else if sh.org_apart { W } else { Y };
@@ -1302,7 +1302,7 @@ pub fn family(sh: Shape) -> World {
             w.write(q, |p| p.addendum(Q, 7, &path, D, r, &[f]));
         }
     }
-    if sh.thief {
+    if sh.removed_writes {
         w.write(k, |p| p.content(K, 8, &path, D));
     }
     if sh.regrant {
@@ -1312,7 +1312,7 @@ pub fn family(sh: Shape) -> World {
 }
 
 /// A random world (sampled searches): the family's cast (X minting A, Y minting D and R, W
-/// minting O; members K, Q, Z of A; K the thief), its starting grants at random roles, then `len`
+/// minting O; members K, Q, Z of A; K the removed writer), its starting grants at random roles, then `len`
 /// moves drawn from: a member's content on D or O along [A] or [A, O] (sometimes backdated), X
 /// removing or re-granting a member (a random frontier of what it could have received) or two in
 /// one commit, K
@@ -1468,7 +1468,7 @@ pub struct Wide {
 /// or re-granting a member (a random frontier) or two in one commit, an admin's churn on any grant
 /// between the things (a removal with a random frontier), junk grant writes by members on any thing
 /// to any holder, K granting Z, Q's addenda, direct routes granted and removed, retags
-/// among the five, A granted read alone on a thing with the thief writing through that hop
+/// among the five, A granted read alone on a thing with the removed writer writing through that hop
 /// (finding 23's read hop); with `opt` split commits and late path entries. Random node sync sets beside
 /// each mint admin syncing its things (each other thing one chance in five: honest bridges
 /// between two things are rare enough that delivery decides). With `opt.mint` things minted by
@@ -1535,7 +1535,7 @@ pub fn wide(seed: u64, len: usize, opt: Wide) -> World {
         let removals: Vec<Id> = (0..w.by.len()).filter(|&j| w.removes(j).is_some()).collect();
         match rng.below(15) {
             0..=3 => {
-                // the thief half the time
+                // the removed writer half the time
                 let (sg, n) = if rng.below(2) == 0 { members[0] } else { members[rng.below(3)] };
                 let (path, on) = wide_route(&w, &mut rng, sg);
                 w.write(n, |p| p.content(sg, bts, &path, on));
@@ -1634,8 +1634,8 @@ pub fn wide(seed: u64, len: usize, opt: Wide) -> World {
             14 => {
                 // a read hop (finding 23): A granted read on a thing T where nothing gave it write
                 // yet, T write on a thing U no honest node syncs together with T or A (an honest
-                // bridge would carry the read grant), and the thief writing U through [A, T]:
-                // invalid everywhere; the thief logs no grant below write
+                // bridge would carry the read grant), and the removed writer writing U through [A, T]:
+                // invalid everywhere; the removed writer logs no grant below write
                 let gives_write = |w: &World, e: Grant| recs.contains(&e) || (0..w.by.len()).any(|c| w.w.sets(c) == Some(e) && w.gives_write(c).is_some());
                 let bridged = |w: &World, t: Thing, u: Thing| (0..w.nodes.len()).any(|n| w.nodes[n].honest && { let sy = w.syncs(n, &w.units); sy.contains(&u) && (sy.contains(&t) || sy.contains(&A)) }) || w.units[&u].contains(&t) || w.units[&u].contains(&A);
                 let pairs: Vec<(Thing, Thing)> = things[1..].iter().flat_map(|&t| things[1..].iter().map(move |&u| (t, u))).filter(|&(t, u)| t != u && !gives_write(&w, (A, t)) && !bridged(&w, t, u)).collect();
@@ -1774,11 +1774,11 @@ pub fn cost_with(n: usize, k: usize, outside: usize, churn: usize, carried: usiz
 /// or a written thing with a unit, from the start or by a retag after the removal.
 pub const STORY_UNITS: usize = 6;
 
-/// roles-model's stolen-node story (`paths::Sim`: may-grant grants, finalizes, `until`, covers, purges,
+/// roles-model's removed-node story (`paths::Sim`: may-grant grants, finalizes, `until`, covers, purges,
 /// addenda by the state-based rule, commits of several grant writes and of several
 /// things, self-removals, paths of two hops, a dependent written by descent)
 /// as an evidence world: its commits written in the order made, by the node of their signer (the
-/// thief's moves and every commit signed by X, whose device the thief holds, by one dishonest
+/// hostile moves and every commit signed by X, whose keys and secrets the hostile party holds, by one hostile
 /// node), each node syncing what the story's does, readers trusting the honest removals. Units
 /// A, A2, ORG, T1, T2; D1, minted with T1, is in T1's unit (a dependent, no unit). `units`
 /// (`0..STORY_UNITS`) crosses things with units: 0 each alone; 1 ORG (on T2's paths) in T2's
@@ -1827,7 +1827,7 @@ pub fn story_world(sim: &paths::Sim, units: usize) -> World {
             retagged = true;
         }
         let c = &sim.w.commits[i];
-        let signer = if sim.thief.contains_key(&i) { X } else { c.signer };
+        let signer = if sim.hostile_moves.contains_key(&i) { X } else { c.signer };
         let n = *node.entry(signer).or_insert_with(|| {
             w.nodes.push(Node { honest: signer != X, syncs: Things::new(), stamps: None });
             w.nodes.len() - 1

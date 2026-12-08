@@ -226,14 +226,14 @@ fn f2_a_retag_turns_what_bodies_still_need_into_copies() {
 /// worlds): the derivation agrees at every step.
 #[test]
 fn the_models_other_hand_worlds_agree() {
-    let org_apart = Shape { via_org: true, units: 0, listed: false, thief: false, regrant: false, addendum: false, raised: false, q_d: false, q_r: false, y_a: false, org_apart: true, grant: false, mint: 0 };
+    let org_apart = Shape { via_org: true, units: 0, listed: false, removed_writes: false, regrant: false, addendum: false, raised: false, q_d: false, q_r: false, y_a: false, org_apart: true, grant: false, mint: 0 };
     assert_agrees("f1", &hm::family(org_apart));
     let mut sh = Shape::nth(0);
-    (sh.raised, sh.thief) = (true, true);
+    (sh.raised, sh.removed_writes) = (true, true);
     assert_agrees("f3", &hm::family(sh));
     for units in [1, 2, 3] {
         let mut sh = Shape::nth(0);
-        (sh.units, sh.thief) = (units, true);
+        (sh.units, sh.removed_writes) = (units, true);
         assert_agrees("p2", &hm::family(sh));
     }
     let two = |c1: u32, listed: bool| {
@@ -337,7 +337,7 @@ fn a_removal_is_evidence_only_where_a_body_rests_on_its_grant() {
 }
 
 /// Finding 23 (held-model `gaps_a_write_through_a_read_hop_pends_at_a_reader_no_source_brings_the_read_grant`):
-/// the stolen K writes R through [A, O], A holding only read on O. The path's grants bring
+/// the removed K writes R through [A, O], A holding only read on O. The path's grants bring
 /// their writes whatever they give: X's grant to K and W's read grant are both copies.
 #[test]
 fn f23_a_read_hop_brings_its_writes() {

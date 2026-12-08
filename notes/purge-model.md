@@ -31,7 +31,7 @@ spec/history.md §8 Falling, in any arrival order: a named delta a request comes
 The three readings of a request whose right a later cut takes:
 - **(a) Restore** (the rule): the reading drops the purge; a body comes back from any node that never erased it. Lost for good where every holder erased it first.
 - **(b) Erased stays erased where applied**: of two nodes holding the same commits, the one that applied the request before the cut reads the content gone and the other shows it, for good. Forbidden by order independence.
-- **(c) Never cut** ("gone means gone"): a stolen key's backdated request stamped before the removal holds for good. Against a stolen key, "gone means gone" and "a removed key erases nothing" cannot both hold, and osis chooses the second: a purge counts only if its author held the right, judged as any edit (spec/history.md §2).
+- **(c) Never cut** ("gone means gone"): a removed key's backdated request stamped before the removal holds for good. Against a removed key, "gone means gone" and "a removed key erases nothing" cannot both hold, and osis chooses the second: a purge counts only if its author held the right, judged as any edit (spec/history.md §2).
 
 ## A purge follows the role timeline
 - `retention::rejudge_purges` re-judges each aspect with a held request on a re-judged thing: a part a request comes to drop is purged, a part dropped for one that no longer does goes to `missing` through `reopen`, the one mechanism `uncover` uses.
@@ -46,9 +46,9 @@ The three readings of a request whose right a later cut takes:
 X purges at 4; B, an admin, receives it; H, which did not, removes X at 6 listing nothing; B's addendum at 7 names it. spec/validity.md §2.3 Addenda (plain content "carries no purge request") drops it everywhere, against the same section (the edits another remaining writer had received are kept). The fix (`purge_addenda`): an addendum vouches for a request as for content, by a writer holding the role the class needs. The exclusion is a carve-out with no reason: a request is content-class. Not yet in the spec or `Rules::fixed`: issues/addenda-gaps.md. Tests: `repro_a_request_only_a_witness_received_stands`.
 
 ## Indistinguishable pairs
-The role-write pair (notes/removal.md, Nothing vouches for a role write) arises where a witness's word is weighed by a standing the thief can contest. For purges:
-- Honest X purging at 4, witnessed, removed at 6; and a thief with X's key making the same request between theft and removal, witnessed: one held set. Keeping the honest one keeps the thief's window request, exactly as content made in the window is kept.
-- Honest X purging before its removal by a thief-controlled admin; and a thief erasing after an honest admin's removal, backdated: one held set where the removal is trusted. Which removal is honest is the role layer's fight; the purge rule adds nothing.
+The role-write pair (notes/removal.md, Nothing vouches for a role write) arises where a witness's word is weighed by a standing the removed party can contest. For purges:
+- Honest X purging at 4, witnessed, removed at 6; and X, turned hostile, making the same request before its removal, witnessed: one held set. Keeping the honest one keeps the hostile one, exactly as content X made before its removal is kept.
+- Honest X purging before its removal by a hostile admin; and a hostile X erasing after an honest admin's removal, backdated: one held set where the removal is trusted. Which removal is honest is the role layer's fight; the purge rule adds nothing.
 - A witness contested by a removed key's backdated lowering: answered as for content addenda (notes/write-path.md §1, First received).
 So the purge property has no pair of its own: no weaker promise is needed beyond the content one.
 
@@ -66,6 +66,6 @@ A bag's current writers delete at its stores (spec/sync-store.md §6 Delete, spe
 
 ## What users observe
 - **A delete a witness saw**: a witness's vouch keeps a delete a removed node made before its removal, as for messages (Finding 41).
-- **Against a stolen key**: a delete whose author is later found stolen before it is undone, and the content comes back from any node that kept it; nodes that had all applied it lose it for good.
-- **The theft window**: between theft and removal a stolen admin key can delete anything it reaches, for good where every holder applied it first (no bin: spec/history.md Prompt), as for writes.
+- **Against a removed key**: a delete whose author is later removed, listing nothing that names it, is undone, and the content comes back from any node that kept it; nodes that had all applied it lose it for good.
+- **Before a removal**: a hostile admin key can delete anything it reaches until it is removed, for good where every holder applied it first (no bin: spec/history.md Prompt), as for writes.
 - **A destruction** is judged as any purge request, so a removed key destroys nothing.

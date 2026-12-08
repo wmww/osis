@@ -137,7 +137,7 @@ instances=(
   "leftout rotation LeftOut LO_nodue.cfg fail:Live"     # negative control: no rotation of M for a counting record
   "forkseed rotation ForkSeed FS_pernode.cfg fail:NoLeak"       # notes/forks-principle.md: negative control: F by main's probes (r2 no fight at side p): side p re-seals P into side z's epoch
   "forkseed rotation ForkSeed FS_reader.cfg fail:NoLeak"        # negative control: a left-out record stands only where its cause does: the other side re-seals Q
-  "forkseed rotation ForkSeed FS_post_norec.cfg fail:NoTake"    # negative control: a grant leaving X out records nothing: the other side re-seals the thief
+  "forkseed rotation ForkSeed FS_post_norec.cfg fail:NoTake"    # negative control: a grant leaving X out records nothing: the other side re-seals the removed party
   "forkseed rotation ForkSeed FS_post_nostale.cfg fail:NoLeak"  # negative control: Stale ignores an excluded box: a write under the shared epoch reaches the removed party
   "forkseed rotation ForkSeed FS_preout_noleft.cfg fail:NoLeak" # negative control: X left out with nothing recorded does not block: a re-seal into the shared epoch, history to the other side
   "forkseed rotation ForkSeed FS_store_drop.cfg fail:Served"    # negative control: a no-order store drops what it excludes
@@ -146,9 +146,9 @@ instances=(
   "forkstore rotation ForkStore FT_rule.cfg pass"                  # notes/forks-principle.md, The store: a unit kept unread is judged by every side, a direct fight
   "forkstore rotation ForkStore FT_rule_wp.cfg pass"               # ... the third party on the other side
   "forkstore rotation ForkStore FT_text.cfg fail:Served"           # negative control: the head by validity at the walk's side: the other party's rotations are invalid there
-  "forkstore rotation ForkStore FT_text_p.cfg fail:NoTheft"        # negative control: ... at a store on side p, any head key deletes: the removed party deletes under a third party's epoch
-  "forkstore rotation ForkStore FT_union_head.cfg fail:NoTheft"    # negative control: every side's head, any head key deletes
-  "forkstore rotation ForkStore FT_valid_lineage.cfg fail:NoTheft" # negative control: every valid epoch a head, deletes by lineage: a forged list descends from the other side's epoch
+  "forkstore rotation ForkStore FT_text_p.cfg fail:NoCrossDelete"        # negative control: ... at a store on side p, any head key deletes: the removed party deletes under a third party's epoch
+  "forkstore rotation ForkStore FT_union_head.cfg fail:NoCrossDelete"    # negative control: every side's head, any head key deletes
+  "forkstore rotation ForkStore FT_valid_lineage.cfg fail:NoCrossDelete" # negative control: every valid epoch a head, deletes by lineage: a forged list descends from the other side's epoch
   "forkstore rotation ForkStore FT_union_lineage.cfg pass"         # every side's head, deletes by lineage: safe (the side rule less sibling heads)
   "forkstore rotation ForkStore FT_all.cfg fail:Compact"           # negative control: a Delete needs every side taking the stamp: no side compacts shared entries
   "forkwalk rotation ForkWalk FW_two.cfg pass"                     # notes/forks-principle.md, Roles and keys: exclusion never feeds the walk, two fights and a switch

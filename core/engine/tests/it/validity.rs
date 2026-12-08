@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
-//! Validity through perm at the engine level, with hand-fed role commits: the Bob
-//! removal scenario and the Carol variant (notes/removal.md), re-grant,
+//! Validity through perm at the engine level, with hand-fed role commits: edits the remover had
+//! not received, with a second writer holding them (notes/removal.md), re-grant,
 //! overlapping counters.
 
 use crate::common;
@@ -78,7 +78,7 @@ fn bob_removal() {
     }
 }
 
-// notes/removal.md, The reference scenario (Carol variant): Carol, a writer offline with Bob, applied X
+// notes/removal.md, Edits the remover had not received: Carol, a writer offline with Bob, applied X
 // before the removal; once she holds the removal she vouches for X (spec/validity.md §2.3,
 // Addenda), so X stays everywhere, her own edit too.
 #[test]
@@ -1674,7 +1674,7 @@ fn snapshot_covers_write_inside_earlier_entry() {
     assert_eq!(lp.peers[0].engine.covered(&snap, &c, &t, &map).unwrap(), Some(true));
 }
 
-// spec/overview.md, Threat model ("malicious readers can only waste storage"), Decentralization;
+// spec/overview.md, Threat model ("hostile readers can only waste storage"), Decentralization;
 // spec/validity.md §2.6 (compaction snapshot; judged as a delta of that aspect): a
 // reader's snapshot gives nothing and covers nothing, whether it arrives after the mint admin's
 // commit C (a copy of peer 2) or before it (a copy of peer 3), across a restart. Forged: another
@@ -2839,7 +2839,7 @@ fn a_minting_never_restores_a_destroyed_thing() {
 // spec/history.md §11 (Destruction: judged as any request), spec/history.md §11 Destruction (a
 // purge counts only if its author had the right, judged as an edit's validity is): Alice grants
 // Bob admin on d by a direct grant; Bob destroys d; Alice, not holding it, removes Bob from d
-// later, listing nothing (as she would a thief's destruction backdated before her removal: one
+// later, listing nothing (as she would a removed admin's destruction backdated before her removal: one
 // held set). Carol, given both in either order, reads d live, and with its value once synced, as
 // Alice does: the removal is read for the destruction's right whatever its stamp.
 #[test]

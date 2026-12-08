@@ -56,8 +56,8 @@ A bin at nodes keeping S unread (writers retire entries with a soft key, restore
 - spec/sync-compaction.md §2: a superseded ephemeral part vanishes whole so a later removal or undo of the superseding write does not show it again; the rest of an applied ephemeral commit's trees are fetched at once because peers hold them in memory only.
 
 ## Accepted
-- An ex-writer deletes at a node keeping S unread only until that node's head moves past its removal (a Delete is signed under a head write key); what it deleted is healed by any holder's next pass (spec/sync-judgement.md §5).
-- A malicious current writer can wipe `writer`-purgeable bodies at nodes keeping S unread; write access already lets it reset them everywhere.
+- A removed writer deletes at a node keeping S unread only until that node's head moves past its removal (a Delete is signed under a head write key); what it deleted is healed by any holder's next pass (spec/sync-judgement.md §5).
+- A hostile current writer can wipe `writer`-purgeable bodies at nodes keeping S unread; write access already lets it reset them everywhere.
 - Storage at nodes keeping S unread under `author` and `author_or_admin` grows with superseded bodies until a snapshot with the right over them is written and their right holders sync: under `author_or_admin` an admin's or their author's, under `author` their author's only. So departed authors' `author` bodies stay for good, their `author_or_admin` ones until an admin compacts (a removal is the natural moment). Measured in notes/growth.md.
 - Bounds read on a node's own clock straddle: two nodes either side of a keep-at-least bound or a grant's `until` may delete and log one body again for as long as their clocks differ; spec/sync-judgement.md §5 bounds it to one logging per change of ground.
 - Relative keep bounds measure from the superseding write's `ts` (its writer's word, no drift cap on durable commits), so a writer stamping a replace just after the replaced write cuts its history to whatever of D is left since that write. No fix: a receiver cannot tell a backdated replace from an honest offline one, and dating by arrival would make nodes disagree.

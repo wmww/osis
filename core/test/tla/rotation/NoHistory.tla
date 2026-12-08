@@ -256,7 +256,7 @@ TipAdd(v, x, t) ==
   /\ TipDue(v, x, t)
   /\ Add([Base EXCEPT !.by = v, !.boxes = {<<x, t>>}, !.wraps = Cur(v) \cap Sec(v)])
   /\ UNCHANGED <<nrot, nmerge, ndue, nhostile, nhostilef>>
-\* the attacker: a hostile writer rotates listing any epochs it knows of, with any floor (read at
+\* the hostile writer: rotates listing any epochs it knows of, with any floor (read at
 \* most n; "nocap": up to HiF above, read as written)
 Known(v) == (held[v] \cap EIds) \cup UNION {C[e].lists : e \in held[v] \cap EIds}
 HostileRot(h) ==

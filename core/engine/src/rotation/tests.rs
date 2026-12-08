@@ -373,7 +373,7 @@ pub(crate) fn rotate_random(lp: &mut LocalPeer, i: usize, g: Tid, rot: &BTreeSet
     .unwrap();
 }
 
-/// Peer `i` rotates `roles` of `a` as a malicious writer would: boxing every current holder,
+/// Peer `i` rotates `roles` of `a` as a hostile writer would: boxing every current holder,
 /// itself only at `keep` (the role it is about to keep), so the box rule finds no box for it
 /// at the roles it leaves, while it holds the new secrets.
 fn rotate_unboxed(lp: &mut LocalPeer, i: usize, a: Tid, roles: &[Role], keep: Option<Role>) {

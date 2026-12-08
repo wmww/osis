@@ -354,7 +354,7 @@ fn a_switch_to_random_from_a_jumped_mint_admin_establishes_at_holders() {
 }
 
 // spec/keys.md §9 (Reading-only secrets): a secret learned only from a pending commit is kept for reading: a pending
-// commit's history box at an epoch the node holds checked (forgeable by any ex-holder of it)
+// commit's history box at an epoch the node holds checked (forgeable by any removed holder of it)
 // lists epochs that stay reading-only (bounded), supersede nothing, and leave with the commit.
 #[test]
 fn pending_history_box_plants_nothing() {

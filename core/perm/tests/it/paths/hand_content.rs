@@ -55,7 +55,7 @@ fn a_write_on_a_cut_path_never_shows_by_another_path_its_signer_holds() {
     agree_all(&w, &[r, r2]);
 }
 
-// spec/validity.md §1: the thief's grant to a made-up key holds nothing where the removal is
+// spec/validity.md §1: the hostile party's grant to a made-up key holds nothing where the removal is
 // trusted, its content included.
 #[test]
 fn a_made_up_key_holds_nothing_where_the_removal_is_trusted() {
@@ -145,7 +145,7 @@ fn a_collateral_grantees_writes_count_from_its_first_grant_by_right() {
     assert_eq!(verdict(&w, &all(&w, &[r]), week), Some(Content::Valid(By::Regranted)));
 }
 
-// spec/validity.md §2.5 Re-grant: a grant the thief backdates is made by right, so a holder
+// spec/validity.md §2.5 Re-grant: a grant the hostile party backdates is made by right, so a holder
 // granted later may stamp content back to it.
 #[test]
 fn a_backdated_grant_moves_a_current_holders_first_point_back() {
@@ -316,7 +316,7 @@ fn a_removed_signers_backdated_purge_takes_nothing() {
 fn a_cover_by_a_writer_not_yet_holding_the_removal_carries_the_late_write() {
     let s = Setup { x_a2: 0, ..Setup::default() };
     let m = Sim::build(&s, &Rules::fixed(), &[Move { kind: 41, ts: 7, made: 7 }], &mut Rng(1));
-    let late = *m.thief.keys().next().unwrap();
+    let late = *m.hostile_moves.keys().next().unwrap();
     for n in [B, K, RD, RD3] {
         let v = m.view(n, &Rules::fixed());
         agree(&m.w, &v);

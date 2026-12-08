@@ -23,7 +23,7 @@ A grantee learns of a grant only by being told or by what it already syncs; core
 Built by the account library from links (notes/accounts.md, The account library). A profile is not public; being a contact means reading the other's profile, so it is one-way. Any thing A holds a role on gives A's keys; the profile is just the conventional link target. Granting a thing read on a profile (a chat) gives its members the owner's keys until they leave it.
 
 ### What readers see
-- A reader of a thing sees its roster and its holders' keys: a reader of Alice's profile sees one link thing per contact and each chat that reads the profile, when each was added, and each holder's re-keys. A reader of a multi-use link thing sees every other joiner the same way, and so does anyone holding the link text; the library's single-use default keeps a link thing to one joiner.
+- A reader of a thing sees its roster and its holders' keys: a reader of an account's profile sees one link thing per contact and each chat that reads the profile, when each was added, and each holder's re-keys. A reader of a multi-use link thing sees every other joiner the same way, and so does anyone holding the link text; the library's single-use default keeps a link thing to one joiner.
 - A holder's public key record shows its readers the node things that signed its rotations, their grants on the holder, and every node removed and when (carried lowerings).
 - Hiding this needs the readers-hidden option on the profile and link things (issues/readers-see-readers.md); readers could then not grant to each other through that thing.
 

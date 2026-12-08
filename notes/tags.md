@@ -24,7 +24,7 @@
 ## Sharing a tag
 - Sharing a tag shares the tag, never what it only references: to share a tag of notes minted with home as admin, the app grants the tag a role on each note (when the tag is shared, and for each note added later); `NotHeld` names each one a grantee's node holds no role on (spec/sync-set.md §2). A call doing that sweep is the API's to consider (notes/api-design.md).
 - The tag is an actor (it holds roles), so its epochs are random. Roles chain through role grants (spec/permissions.md §1.7 Effective role): a holder on T reaches a thing of sub-tag U by the path T → U → thing, role = the minimum along it.
-- Rosters nest: U's roster lists T as one holder. Removing Bob from T rotates T, then lazily each sub-tag and thing below it once (the cascade of spec/keys.md §13 Rotation duties), whatever the graph shape.
+- Rosters nest: U's roster lists T as one holder. Removing a holder from T rotates T, then lazily each sub-tag and thing below it once (the cascade of spec/keys.md §13 Rotation duties), whatever the graph shape.
 - **Only what you may share**: granting T a role on a sub-tag or thing needs admin on it (or `may_grant`). A tag or thing someone shared with me read-only, added to my tag T, is not shared on when I share T; the client shows the tag's reach and what is excluded. This is the honest property the grant model gives over inherited folder ACLs; keep it.
 - Cost: a few KB of secrets per thing and sub-tag once, one lazy rotation per thing below the tag per roster change (acceptable for tags of thousands of things). A removal of one of my nodes also rotates every shared thing my account reaches (notes/keys.md, Who rotates).
 

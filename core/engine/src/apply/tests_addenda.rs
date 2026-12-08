@@ -113,7 +113,7 @@ fn addenda(lp: &LocalPeer, peer: usize, t: Tid) -> Vec<(Tid, CommitId)> {
 
 // spec/validity.md §2.3 (Addenda), §2.4 Writing addenda: Alice removes Bob without having received his edit.
 // Received before the removal by a writer (Carol), the edit stays everywhere: her addendum lists
-// it. Received by a reader (Eve) alone it is undone everywhere: readers vouch for nothing.
+// it. Received by a reader alone it is undone everywhere: readers vouch for nothing.
 #[test]
 fn unsynced_removal_witnessed_by_a_writer() {
     for carol_saw in [true, false] {
@@ -298,7 +298,7 @@ fn forge_entries(lp: &mut LocalPeer, by: usize, t: Tid, entries: &[(CommitId, &[
 }
 
 /// A holder T (a thing peer 3 makes and administers) holds write on N; Bob (1) is a member of T;
-/// Mallory (2) writes N and only reads T, as Alice (0) does. Alice (0) removes T from N; Bob's write on N, stated through T,
+/// Peer 2 writes N and only reads T, as Alice (0) does. Alice (0) removes T from N; Bob's write on N, stated through T,
 /// reached nobody before the removal. Returns (lp, N, T, removal, Bob's write).
 fn holder_world() -> (LocalPeer, Tid, Tid, CommitId, CommitId) {
     let (lp, (n, holder, r, e)) = LocalPeer::cached("apply::tests_addenda::holder_world", || {
@@ -315,7 +315,7 @@ fn build_holder() -> (LocalPeer, Tid, Tid, CommitId, CommitId) {
     let holder = lp.peers[3].engine.new_thing(&mut m, me3);
     lp.peers[3].commit(m).unwrap();
     lp.sealable(3, holder);
-    // Alice and Mallory read T: they hold its keys and what is written on it
+    // Alice and peer 2 read T: they hold its keys and what is written on it
     lp.share(3, holder);
     lp.sync_all().unwrap();
     lp.peers[0].engine.grant(&n, &holder, &grant(Role::Write)).unwrap();
@@ -329,7 +329,7 @@ fn build_holder() -> (LocalPeer, Tid, Tid, CommitId, CommitId) {
     (lp, n, holder, r, e)
 }
 
-// spec/validity.md §2.3 (Addenda): a lying writer of N (Mallory, received Bob's write after
+// spec/validity.md §2.3 (Addenda): a lying writer of N (peer 2, received Bob's write after
 // the removal) vouches for it against the removal, which cuts the hop T to N of the path Bob's
 // write states: the write counts. A writer can always vouch for the removed side's earlier
 // writes on a thing it writes, attributed to it: receipt time is unprovable, and it could write
@@ -339,7 +339,7 @@ fn lying_writer_vouches_for_a_removed_holders_write() {
     let (mut lp, n, _, r, e) = holder_world();
     lp.sync(1, 2).unwrap();
     lp.sync(0, 2).unwrap();
-    assert!(!valid(&lp, 2, &e, n, "x:e.0"), "Mallory received it after the removal");
+    assert!(!valid(&lp, 2, &e, n, "x:e.0"), "peer 2 received it after the removal");
     let a = forge_addendum(&mut lp, 2, n, r, &[e]);
     lp.sync_all().unwrap();
     for p in holding(&lp, n) {
@@ -348,7 +348,7 @@ fn lying_writer_vouches_for_a_removed_holders_write() {
     }
 }
 
-// spec/validity.md §2.3 (Addenda): every entry an addenda delta creates is an addendum: Mallory's
+// spec/validity.md §2.3 (Addenda): every entry an addenda delta creates is an addendum: peer 2's
 // one delta keys entries by two commits that are no removal around R's, each listing Bob's write;
 // R's entry vouches for it, wherever it falls among them.
 #[test]

@@ -1,6 +1,6 @@
 //! Pairing and removing a node of an account (notes/accounts.md; spec/permissions.md §2, spec/keys.md §13 Rotation duties, spec/links.md §5): the ordinary grant handed
 //! over a channel as an offer, the ordinary removal with A's rotation; notes/accounts.md
-//! §2's stolen node.
+//! Removing a node, step by step.
 
 use crate::common::{s, REG, T0};
 use osis_base::{Role, Tid};
@@ -123,11 +123,11 @@ fn removing_a_node_rotates_the_account_and_drops_its_entries() {
     assert!(!e1.closure_holds(&a), "the removed node drops A");
 }
 
-// notes/accounts.md Stolen node, steps 1, 2 and 6: H removes stolen X. X's
+// notes/accounts.md Removing a node, steps 1, 2 and 6: H removes X. X's
 // writes after, on A and on a thing A writes, and its rotation of A boxing itself, are invalid
 // wherever the removal is held; X opens no epoch of A made after it.
 #[test]
-fn a_stolen_node_removed_writes_nothing_valid_after() {
+fn a_removed_node_writes_nothing_valid_after() {
     let mut lp = crate::common::net_one(2);
     let a = crate::common::account_of(&mut lp);
     let x = lp.peers[1].engine.tid();
@@ -140,26 +140,26 @@ fn a_stolen_node_removed_writes_nothing_valid_after() {
         t
     };
     lp.sync_all().unwrap();
-    // the thief holds X as it was: a copy cut off from H
-    let mut thief = LocalPeer::apart(vec![lp.peers[1].copy().unwrap()], 1);
+    // X as it was, writing on: a copy cut off from H
+    let mut removed = LocalPeer::apart(vec![lp.peers[1].copy().unwrap()], 1);
     lp.peers[0].engine.remove_node(&a, &x, false, &[]).unwrap();
     let new_read = lp.peers[0].engine.epochs(&a).unwrap().role(Role::Read).current();
     // X writes on A and on T after the removal (honestly stamped, later)
-    thief.advance(1000);
-    let on_a = write(&mut thief, 0, a, "thief a");
-    let on_t = write(&mut thief, 0, t, "thief t");
-    let pks: Vec<_> = [on_a, on_t].iter().map(|c| thief.peers[0].engine.package(c).unwrap().unwrap()).collect();
+    removed.advance(1000);
+    let on_a = write(&mut removed, 0, a, "late a");
+    let on_t = write(&mut removed, 0, t, "late t");
+    let pks: Vec<_> = [on_a, on_t].iter().map(|c| removed.peers[0].engine.package(c).unwrap().unwrap()).collect();
     lp.advance(2000);
     for pk in &pks {
         lp.peers[0].receive(&pk.bytes, pk.blobs.clone()).unwrap();
     }
     let e0 = &mut lp.peers[0].engine;
-    assert_ne!(e0.get_typed(&a, &REG).unwrap(), Some(s("thief a")));
-    assert_ne!(e0.get_typed(&t, &REG).unwrap(), Some(s("thief t")));
+    assert_ne!(e0.get_typed(&a, &REG).unwrap(), Some(s("late a")));
+    assert_ne!(e0.get_typed(&t, &REG).unwrap(), Some(s("late t")));
     // A's epochs after the removal are boxed to H's node thing alone
     let boxed = e0.roster(&a).into_keys().collect::<Vec<_>>();
     assert!(!boxed.contains(&x), "{boxed:?}");
-    let ep = thief.peers[0].engine.epochs(&a).unwrap();
+    let ep = removed.peers[0].engine.epochs(&a).unwrap();
     assert!(new_read.iter().all(|e| ep.role(Role::Read).secret(e).is_none()), "X holds no epoch of A made after its removal");
 }
 

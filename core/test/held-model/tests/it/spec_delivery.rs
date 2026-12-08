@@ -44,13 +44,13 @@ fn by_delivery(w: &World, f: impl Fn(Rule) -> Rule) -> BTreeMap<&'static str, Ve
 }
 
 /// Finding 17's world (finding 1's: K writes D through [A, O]; O's admin W syncs O alone, D's
-/// admin Y syncs D and R; X, syncing A, removes K listing nothing; the stolen K writes D): no
+/// admin Y syncs D and R; X, syncing A, removes K listing nothing; the removed K writes D): no
 /// honest node syncs A together with O or D, so no node holding the removal holds D. Every rule
 /// holds against its reference; every rule has the gap at D (its reader shows
 /// K's writes valid, the node holding everything invalid).
 #[test]
 fn delivery_with_no_honest_node_between_the_removal_is_the_gap_at_d() {
-    let w = family(Shape { via_org: true, units: 0, listed: false, thief: true, regrant: false, addendum: false, raised: false, q_d: false, q_r: false, y_a: false, org_apart: true, grant: false, mint: 0 });
+    let w = family(Shape { via_org: true, units: 0, listed: false, removed_writes: true, regrant: false, addendum: false, raised: false, q_d: false, q_r: false, y_a: false, org_apart: true, grant: false, mint: 0 });
     for (name, p) in by_delivery(&w, |r| r) {
         assert_eq!(p, Vec::<&str>::new(), "{name}");
     }
@@ -62,9 +62,9 @@ fn delivery_with_no_honest_node_between_the_removal_is_the_gap_at_d() {
 
 /// The removed party's own other route (finding 18): Y grants K write on D directly and A
 /// write on D and R; K writes D directly (its stated path [], no hop through A); X removes K from
-/// A; the stolen K writes R through [A]. X syncs A and D, Y syncs D and R; nobody honest syncs A
+/// A; the removed K writes R through [A]. X syncs A and D, Y syncs D and R; nobody honest syncs A
 /// and R. By stated paths D's evidence holds nothing of (K, A), so no node holding the removal
-/// holds R: every rule has the gap at R (its reader shows the thief's write) and holds against
+/// holds R: every rule has the gap at R (its reader shows the removed writer's write) and holds against
 /// its reference.
 #[test]
 fn delivery_a_removed_writers_other_route_is_the_gap_at_r() {
@@ -91,7 +91,7 @@ fn delivery_a_removed_writers_other_route_is_the_gap_at_r() {
 const V: Thing = 7;
 
 /// Finding 19's world: K (of A) writes R through [A, O, D] (A writes O, O writes D, D writes R);
-/// Y removes O from D; the stolen K writes R again. Y syncs D and A, N syncs A and R; R's admin V
+/// Y removes O from D; the removed K writes R again. Y syncs D and A, N syncs A and R; R's admin V
 /// syncs R alone. `wider` adds H (Y's), on which D holds read, to A's unit: a chain A, O, D, H by
 /// which A's keys open a thing of A's unit, so O and D are chain stubs in A.
 fn finding_19(record: bool, wider: bool) -> (World, paths::Id) {
@@ -147,7 +147,7 @@ fn records_chains_climb_a_mint_admins_record_grant() {
 
 /// A record grant on the other route: finding 18's world with D minted by A in place of Y granting A write on D. X grants K
 /// write on D (by descent through A) and Y grants A write on R; K writes D directly; X removes K
-/// from A; the stolen K writes R through [A]. X syncs A and D, Y syncs D and R. No node holding
+/// from A; the removed K writes R through [A]. X syncs A and D, Y syncs D and R. No node holding
 /// the removal holds R: every rule has the gap at R.
 #[test]
 fn records_a_removed_writers_other_route_through_a_record_grant() {

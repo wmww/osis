@@ -1,5 +1,5 @@
 //! The model's purge worlds (roles-model `paths::purge`, notes/purge-model.md): requests of every
-//! class and selector by honest parties and by a thief, destructions, a cover's copies read by a
+//! class and selector by honest parties and by a hostile party, destructions, a cover's copies read by a
 //! node holding only what was made after it, and an own cover whose writer is removed later,
 //! each read at every node's view by the walk and by the model under `Rules::purging`.
 //! spec/history.md §2, spec/validity.md §2.6 Own cover;

@@ -563,10 +563,20 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
     "ended open": r"(?i)\bended[ _-](open|member)s?\b",
     "ending entries": r"(?i)\bending[ _-](entr(y|ies)|marks?)\b",
     "readable end": r"(?i)\breadable[ _-]ends?\b",
+    # a removed admin or hostile party, never a scenario (notes/terms.md, Removed admin); inside
+    # identifiers too
+    "thief": r"(?i)thie(f|ves)|\btheft",
+    "stolen": r"(?i)\bstolen\b|\bsteal(s|ing)?\b",
+    "accomplice": r"(?i)\baccomplices?\b",
+    "ex-admin": r"(?i)\bex-(admin|writer|holder|member)s?\b",
+    "malicious": r"(?i)\bmalicious\b",
+    # a lowering to write with the may-grant flag, never a named example
+    "kiosk": r"(?i)kiosk",
 }.items()}
 # Files a DEAD_WORDS word stays in until the change its row in issues/deprecated-terms.md (Still in the
 # repo) names lands.
-DEAD_WORDS_OK = {"grant signal": ("notes/dogfood.md",), "actor chain": ("issues/vision-inconsistencies.md",)}
+DEAD_WORDS_OK = {"grant signal": ("notes/dogfood.md",), "actor chain": ("issues/vision-inconsistencies.md",),
+                 **{w: ("notes/terms.md",) for w in ("thief", "stolen", "accomplice", "ex-admin", "malicious", "kiosk")}}
 # Tess's files (CLAUDE.md, Ownership): agents never edit them, so no word check reads them.
 HUMAN_OWNED = ("README.md", "CLAUDE.md", "AGENTS.md", "vision/")
 

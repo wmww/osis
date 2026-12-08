@@ -13,7 +13,7 @@ Cells: `yes`/`no` forced; `opt` app's clean choice; `opt*` a modified client def
 | Can a chat admin erase one message from nodes keeping the chat unread and honest nodes? | yes | opt³⁸ |
 | Can an admin of a member's account (their other node) edit that member's messages? | yes | yes |
 | Can an admin of an organization that is a member edit the messages of the organization's members? | no | no |
-| Can a member make a message appear as written by Bob? | no | no |
+| Can a member make a message appear as written by another member? | no | no |
 | Can a member make messages appear from a fake account that was never a member? | no | no |
 | Does such a fake account's content cost every member storage until an admin removes it? | no | yes! |
 | Does every reader see the verified sender of each message? | yes | yes |
@@ -104,7 +104,7 @@ Cells: `yes`/`no` forced; `opt` app's clean choice; `opt*` a modified client def
 | Does the app show a "message deleted" tombstone by default? | opt | opt |
 | Can the app be set to show no trace at all? | opt | opt |
 | Modified client: can it tell a message existed, who sent it and when, from what osis keeps? | accepted | yes²⁸ |
-| Can a member forge a "Bob deleted a message" tombstone for a message Bob never sent? | no | no |
+| Can a member forge another member's "deleted a message" tombstone for a message that member never sent? | no | no |
 | Can members tell an expired message from a purged one? | opt | opt²⁰ |
 | Can a node keeping the chat unread tell that a message was deleted? | accepted | yes |
 | Can a node keeping the chat unread tell who sent the deleted message, or what it said? | no | no |
@@ -185,14 +185,14 @@ Cells: `yes`/`no` forced; `opt` app's clean choice; `opt*` a modified client def
 | 1:1: can either side kick the other? | no | opt* |
 | Two 1:1 chats with one person created at once: shown as one? | yes | opt |
 
-## Forward secrecy (a recording of the nodes keeping the chat unread plus one device stolen today)
+## Forward secrecy (a recording of the nodes keeping the chat unread plus a copy of one node's keys and store taken today)
 
 | case | want | chat |
 |---|---|---|
 | Can messages deleted or expired more than two hours ago be read? | no | yes! |
 | Can messages deleted in the last two hours be read? | no | yes! |
 | Can old messages the node no longer shows be read? | no | yes! |
-| Stolen keys only: can messages sent after the theft be read? | no | yes! |
+| A copy of a node's keys only: can messages sent after the copy be read? | no | yes! |
 | Can a removed member read what it already copied? | accepted | yes |
 | Does anyone gain deniability? | accepted | no |
 | A node offline for a year: can it read everything still at the nodes keeping the chat unread on return? | yes | yes |

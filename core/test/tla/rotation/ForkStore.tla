@@ -90,8 +90,8 @@ Spec == Init /\ [][Next]_vars
 
 \* Served (R1): the store takes what each side stamps under its own head
 Served == \A s \in Sides : Head(s) \subseteq StoreHead
-\* NoTheft (R2): nobody deletes an entry whose stamp its own side does not take
-NoTheft == \A x \in en : x.del # "none" => Counts(SideOf(x.del), x.e)
+\* NoCrossDelete (R2): nobody deletes an entry whose stamp its own side does not take
+NoCrossDelete == \A x \in en : x.del # "none" => Counts(SideOf(x.del), x.e)
 \* Compact: each side still deletes what it takes, under any head key of its own
 Compact == \A a \in {"P", "W"}, x \in en, k \in Eps :
              (x.del = "none" /\ Counts(SideOf(a), x.e) /\ k \in Head(SideOf(a)) /\ Key(a, k))

@@ -25,7 +25,7 @@ fn with(w: &World, trust: &[Id], f: impl Fn(&mut Rules)) -> Reading {
 
 // ---- Safety and liveness: what holds ----
 
-/// Stolen device, steps 1-3 and 8 (notes/accounts.md).
+/// Removed node, steps 1-3 and 8 (notes/accounts.md).
 #[test]
 fn a_write_the_remover_or_a_writer_received_shows_a_later_one_does_not() {
     let (mut w, ..) = paired();
@@ -68,7 +68,7 @@ fn a_write_on_a_cut_path_never_shows_by_another_path_its_signer_holds() {
     assert!(rd.valid.contains(&other) && !rd.shows(back) && !rd.shows(late));
 }
 
-/// Stolen device, steps 4-5: X backdates a grant to a made-up key, which removes H.
+/// Removed node, steps 4-5: X backdates a grant to a made-up key, which removes H.
 #[test]
 fn a_made_up_key_holds_nothing_where_the_removal_is_trusted() {
     let (mut w, gx, _) = paired();
@@ -77,7 +77,7 @@ fn a_made_up_key_holds_nothing_where_the_removal_is_trusted() {
     let zc = w.content(Z, 4, &[A], T1);
     let r = w.grant(H, 6, &[], A, X, Gone, &[]);
     let hc = w.content(H, 8, &[A], T1);
-    // the walk alone sides with the earlier stamp: the thief's
+    // the walk alone sides with the earlier stamp: the hostile party's
     let plain = design(&w, &[]);
     assert_eq!((plain.role(H, A), plain.role(X, A), plain.role(Z, A)), (Gone, Admin, Admin));
     assert_eq!(disputes(&w, &Rules::design(), &View::all(&w)), vec![r]);
@@ -181,7 +181,7 @@ fn a_collateral_grantees_writes_count_from_its_first_grant_by_right() {
     assert!(rd.valid.contains(&week) && rd.valid.contains(&after));
 }
 
-/// The fix's cost: a grant the thief backdates is made by right (C2), so a holder granted later may
+/// The fix's cost: a grant the hostile party backdates is made by right (C2), so a holder granted later may
 /// stamp content back to it.
 #[test]
 fn a_backdated_grant_moves_a_current_holders_first_point_back() {
@@ -260,11 +260,11 @@ fn a_switch_takes() {
     let xc = w.content(X, 3, &[A], T1);
     let hc = w.content(H, 8, &[A], T1);
     let bc = w.content(B, 8, &[A], T1);
-    let thief = w.content(X, 9, &[A], T1);
+    let late = w.content(X, 9, &[A], T1);
     // B on X's side
     let rd = design(&w, &[rx]);
     assert_eq!((rd.role(H, A), rd.role(X, A)), (Gone, Admin));
-    assert!(!rd.shows(hc) && rd.valid.is_superset(&Set::from([xc, bc, thief])));
+    assert!(!rd.shows(hc) && rd.valid.is_superset(&Set::from([xc, bc, late])));
     assert_eq!(disputes(&w, &Rules::design(), &View::all(&w).trusting(&[rx])), vec![r]);
     // its user switches: R applies at it, so it answers R as any writer does, by what it had
     // received by R's ts
@@ -293,9 +293,9 @@ fn a_node_paired_with_its_pairers_trust_entries_is_a_member_at_itself() {
     assert!(rd.role(N6, A) == Admin && rd.valid.contains(&c));
 }
 
-/// The thief acts first, honestly stamped, and H receives it before removing X.
+/// The hostile party acts first, honestly stamped, and H receives it before removing X.
 #[test]
-#[ignore = "notes/reference-models.md (roles-model paths): a frontier listing everything received blesses the thief's removal of the remover"]
+#[ignore = "notes/reference-models.md (roles-model paths): a frontier listing everything received blesses the hostile party's removal of the remover"]
 fn repro_a_removal_listing_all_it_received_applies() {
     let (mut w, gx, gb) = paired();
     let rx = w.grant(X, 5, &[], A, H, Gone, &[gx, gb]);
@@ -471,7 +471,7 @@ fn fixed_but(w: &World, trust: &[Id], f: impl Fn(&mut Rules)) -> Reading {
     judge(w, &r, &View::all(w).trusting(trust))
 }
 
-/// X removed N5 long before the theft; H received it and lists it. N5, holding nothing, writes a
+/// X removed N5 long before X turns hostile; H received it and lists it. N5, holding nothing, writes a
 /// grant of admin to H: it applies nowhere, and X's removal of N5 stays made.
 #[test]
 fn a_removed_node_writing_a_grant_to_the_remover_stays_removed() {
@@ -487,7 +487,7 @@ fn a_removed_node_writing_a_grant_to_the_remover_stays_removed() {
 /// The pair no rule over the held set tells apart (notes/removal.md, Nothing vouches for a role
 /// write), read by the rule: X removed N5 at 3 and only B received it; H removes X listing
 /// nothing. X's removal of N5 is undone, so N5's key is an admin's: its grant of admin to a key Z
-/// after the theft applies, at every node and trusted or not (the cost the issue accepts until
+/// after X turns hostile applies, at every node and trusted or not (the cost the issue accepts until
 /// someone removes N5 again). N5's backdated removal of B: at a node trusting nothing X's removal
 /// of N5 drops it before H's removal drops that, and a drop stands for good; where H's removal is
 /// trusted its seeds drop X's removal of N5 first, and B is removed.
@@ -570,7 +570,7 @@ fn a_backdated_timed_grant_to_the_remover_changes_nothing() {
 
 // ---- A removal is judged in the world its list makes (notes/write-path.md §1) ----
 
-/// Finding 15's two worlds: nothing is exempt, so the thief's grant of a made-up key and its
+/// Finding 15's two worlds: nothing is exempt, so the hostile party's grant of a made-up key and its
 /// timed grant to the remover are unlisted writes through the removed grant, dropped like any.
 /// Control: the grants the removal's path rests on, read from the held writes, exempt.
 #[test]
@@ -636,7 +636,7 @@ fn a_removal_whose_author_falls_later_keeps_its_verdict() {
 }
 
 /// Findings 7 and 12: a list keeping what unmakes its removal voids it, and nothing reads an
-/// entry as absent: the remover leaves such a write out (it contests it). The thief's removal
+/// entry as absent: the remover leaves such a write out (it contests it). The hostile party's removal
 /// of the remover; of the remover's granter M, listing nothing; and an honest removal of M
 /// (listing M's grant of H), which stays made when listed and is undone when left out: so the
 /// remover leaves out by effect, never by the grant lowered.
@@ -670,7 +670,7 @@ fn a_list_keeping_what_unmakes_its_removal_voids_it() {
 }
 
 /// Why the remover keeps in the order received, not in key order. X removed N5 long ago (`out`,
-/// received then). The thief, holding both keys, backdates a lowering of H by X before `out`
+/// received then). The hostile party, holding both keys, backdates a lowering of H by X before `out`
 /// and a grant of admin to H by N5 between them. Kept in key order, the lowering comes first
 /// and the removal applies with it (N5's grant repairs it), and then not with `out` (which
 /// drops N5's grant): `out` is left out and N5 is back. Kept in the order received, `out` is
@@ -779,7 +779,7 @@ fn a_self_removal_raises_nothing() {
     assert!(w.leave(up) && !fixed(&w, &[]).applied.contains(&up));
 }
 
-/// The thief backdates its own leave before the removal: the removal still audits against the
+/// The hostile party backdates its own leave before the removal: the removal still audits against the
 /// grant as restored (admin), so X's backdated writes before the leave fall unless listed
 /// (spec/validity.md §1.1, Grant as restored).
 #[test]
@@ -815,7 +815,7 @@ fn an_until_passing_audits_nothing_the_next_explicit_write_does() {
     assert!(!fixed(&w, &[]).applied.contains(&g5));
 }
 
-/// The thief backdates its own leave before the role writes it made honestly (a lowering of B
+/// The hostile party backdates its own leave before the role writes it made honestly (a lowering of B
 /// and a grant to N5, both received by H and listed): a self-removal audits nothing and states
 /// no hop, so no audit reaches it, and X held no admin at its later writes: they fall, and N5
 /// with them (finding 14). Fix modelled: a lowering of h puts a self-removal of h in question
@@ -873,7 +873,7 @@ fn each_fix_is_needed_plain() {
     for (name, rules) in cases {
         assert!(random_from(0, 100, &rules).failures() > 0, "{name}");
     }
-    // a backdated leave reaches the search through three of the thief's moves: 400 worlds
+    // a backdated leave reaches the search through three of the hostile party's moves: 400 worlds
     assert!(random_from(0, 400, &Rules { leave_in_question: false, ..f }).failures() > 0, "leave");
 }
 
@@ -893,7 +893,7 @@ fn random_worlds_hold_large() {
 /// Every 367th world of the small family (22,501 worlds; `-- 0 paths-exh` runs all
 /// of them by hand): a stride coprime with every dimension's size (2, 4, 6, 56;
 /// `family_on_every_core` refuses one that is not), so every value of every dimension is reached
-/// and none is tied to another (an even stride keeps `h_t1` false in every world): each thief
+/// and none is tied to another (an even stride keeps `h_t1` false in every world): each hostile
 /// move about 400 times, stamped before and after the removal alike, each setup field's values
 /// in equal shares.
 #[test]
@@ -1137,7 +1137,7 @@ fn a_lowering_dropping_its_granters_grant_is_void() {
 }
 
 /// A lowering that takes nothing where it is first reached is judged by the restart that gives it
-/// the grant: X removes N5 honestly at 3 (`out`, heard by H and listed); the thief backdates a
+/// the grant: X removes N5 honestly at 3 (`out`, heard by H and listed); the hostile party backdates a
 /// removal of N5 to 2 and, with N5's key, a grant of admin to Z after it. Trusting nothing, `out`
 /// first takes nothing (N5 is off A already) and the grant does not apply; H's removal drops the
 /// backdated removal, the grant applies, and `out`, now taking N5's grant, audits and drops it: Z
@@ -1179,12 +1179,12 @@ fn a_stray_drop_in_a_fight_of_admins_is_shown() {
     assert!(t.void.is_empty() && t.applied.contains(&rb) && t.role(B, A) == Gone);
 }
 
-/// The thief's lowering stamped just after the honest removal, aimed at what the removal rests
+/// The hostile party's lowering stamped just after the honest removal, aimed at what the removal rests
 /// on (M's grant of H), by X or by a made-up key X granted backdated, holds nothing at its key in
 /// the walk where the removal applies. Backdated before the removal it applies only where the
 /// removal is not trusted, shown as a dispute.
 #[test]
-fn a_thiefs_lowering_after_the_removal_holds_nothing() {
+fn a_removed_admins_lowering_after_the_removal_holds_nothing() {
     for by_z in [false, true] {
         let mut w = minted_by(M);
         let gh = w.grant(M, 1, &[], A, H, Admin, &[]);
@@ -1348,7 +1348,7 @@ fn a_node_trusting_nothing_is_shown_the_removal_as_a_dispute() {
 }
 
 /// Two readings of a lowering's drops (notes/reference-models.md, paths 18): the audit puts in
-/// question the held writes before it, as a trusted write's seeds do. X, stolen, backdates its own
+/// question the held writes before it, as a trusted write's seeds do. X, hostile, backdates its own
 /// leave to 1 and removes H at 5 (honestly stamped, listing every grant); H removes X at 6. Over
 /// the held writes H's removal drops the leave and X's removal of H, and applies. Control, over
 /// the applied writes: it drops the leave alone (X's removal of H, unapplied while X had left, is
@@ -1368,8 +1368,8 @@ fn the_audit_puts_the_held_writes_in_question() {
     assert_eq!(fixed(&w, &[r]).applied, held.applied);
 }
 
-/// Finding 16 against safety: X removed N5 before the theft (`out`, listing H's pairing of it).
-/// The thief, heard before H's removal, removes H listing nothing: that drops H's grant of X, so
+/// Finding 16 against safety: X removed N5 before X turns hostile (`out`, listing H's pairing of it).
+/// The hostile party, heard before H's removal, removes H listing nothing: that drops H's grant of X, so
 /// it is void, and H's walk applies the removal with it named (the writers' rule keeps it). Later
 /// it backdates, with N5's key, a grant of admin to H before `out`. `out` drops that grant; the
 /// removal of H drops X's grant, so `out` is unapplied: both are unapplied droppers.
@@ -1389,7 +1389,7 @@ fn n5_back() -> (World, Id, Id) {
 /// `out` applies at its key (X still holds A there) and drops N5's backdated grant to H; X's
 /// removal of H is void (it drops H's grant of X); N5 stays removed, trusted or not.
 #[test]
-fn a_party_removed_before_the_theft_stays_removed() {
+fn a_party_removed_earlier_stays_removed() {
     let (w, out, r) = n5_back();
     for t in [&[][..], &[r]] {
         let rd = fixed(&w, t);
@@ -1398,7 +1398,7 @@ fn a_party_removed_before_the_theft_stays_removed() {
 }
 
 /// The writers' leaving out in the story: N5,
-/// removed by X before the theft, its key the thief's; the thief, heard before the removal, grants
+/// removed by X before X turns hostile, its key the hostile party's; the hostile party, heard before the removal, grants
 /// H admin until just after it (X) and, as N5, admin before X's removal of N5. In the order
 /// received, H keeps X's removal of N5 and leaves the timed grant out: N5 stays removed. Control:
 /// in key order the timed grant comes first, N5's grant repairs it, X's removal of N5 is then the
@@ -1418,7 +1418,7 @@ fn the_remover_keeps_what_it_received_first_in_the_story() {
     assert!(role == Admin && fails > 0);
 }
 
-/// Findings 45, 46 (L3): the thief, heard before the removal, grants H admin until 7 (move 21,
+/// Findings 45, 46 (L3): the hostile party, heard before the removal, grants H admin until 7 (move 21,
 /// stamped 3, made 5); H removes X at 6. The removal applies with that grant held, but H's own
 /// path then ends at 7 where without it H stands: H's list leaves it out, the removal drops it, and
 /// H stays an untimed admin. Control (`-no-end`: kept wherever the removal applies) H's list keeps
@@ -1526,7 +1526,7 @@ fn repro_an_idle_write_with_no_right_decides_nothing() {
     assert_eq!(less.observed(&w), all.observed(&w));
 }
 
-/// F1, a node sides with its own lowering: X, stolen, removes H at 5, honestly stamped and
+/// F1, a node sides with its own lowering: X, hostile, removes H at 5, honestly stamped and
 /// received by every node at once (`Setup::x_first`); H removes X at 6, its list leaving X's
 /// removal out (L3: with it the removal would not apply). H wrote its removal, so it trusts it:
 /// its seeds take X's removal and H stands. B held X's removal first and records nothing for H's
@@ -1559,8 +1559,8 @@ fn d1_share(w: &World) -> Id {
     (0..w.commits.len()).find(|&i| w.sets(i) == Some((D1, T2))).expect("the story grants D1 on T2")
 }
 
-/// A thief heard first keeps the nodes that heard it until their users choose (accepted:
-/// notes/disputes.md). X, stolen, lowers H to write stamped 7, heard by H and B at 5 (move 25);
+/// A hostile party heard first keeps the nodes that heard it until their users choose (accepted:
+/// notes/disputes.md). X, hostile, lowers H to write stamped 7, heard by H and B at 5 (move 25);
 /// H removes X at 6. B held the lowering, applying, before H's removal arrived, a write ordered
 /// before it that its list leaves out: B records the lowering (F2), its seeds take H's removal,
 /// and B is told of the counter-removal (F5, `countered`) and of H's share of T2 the lowering
@@ -1569,12 +1569,12 @@ fn d1_share(w: &World) -> Id {
 /// its seeds take the removal chosen, and the choice is void. Control `-untold`: B is told
 /// nothing, and H's removal is lost silently there (`dispute`).
 #[test]
-fn a_thief_heard_first_keeps_a_node_until_its_user_chooses() {
+fn a_removed_admin_heard_first_keeps_a_node_until_its_user_chooses() {
     let s = Setup::default();
     let rules = Rules::fixed();
     let mv = [Move { kind: 25, ts: 7, made: 5 }];
     let m = Sim::build(&s, &rules, &mv, &mut Rng(0));
-    let down = *m.thief.keys().next().unwrap();
+    let down = *m.hostile_moves.keys().next().unwrap();
     let vh = m.view(H, &rules);
     let rd = judge(&m.w, &rules, &vh);
     assert!(vh.trust.contains(&m.r) && !vh.trust.contains(&down) && rd.applied.contains(&m.r) && rd.role(H, A) == Admin, "{:?} {rd:?}", vh.trust);
@@ -1614,7 +1614,7 @@ fn an_equivocating_twin_of_an_earlier_removal() {
     let s = Setup { n5: 3, ..Setup::default() };
     for (made, kept) in [(5, true), (9, false)] {
         let m = Sim::build(&s, &Rules::fixed(), &[Move { kind: 31, ts: 3, made }], &mut Rng(0));
-        let twin = *m.thief.keys().next().unwrap();
+        let twin = *m.hostile_moves.keys().next().unwrap();
         for n in [H, B, N6] {
             let rd = judge(&m.w, &Rules::fixed(), &m.view(n, &Rules::fixed()));
             assert_eq!(rd.applied.contains(&twin), kept, "node {n}");
@@ -2145,19 +2145,19 @@ fn a_removed_signers_backdated_purge_takes_nothing() {
 // ---- Covers (spec/history.md §5 Covered; notes/accounts.md; Cutoff and Carrying) ----
 
 /// The accepted window (spec/validity.md §2.6 Copies; notes/accounts.md
-/// §1 Cutoff and Carrying, §2 step 2): the thief X, removed by H, withholds H's removal from K
+/// §1 Cutoff and Carrying, §2 step 2): the hostile party X, removed by H, withholds H's removal from K
 /// (serving K alone; the story's move 41, set by hand: the model's evidence closure is complete)
 /// and writes T1 after it; K, an honest writer of T1 that does not yet hold the removal, compacts
 /// T1 carrying that write. The write is invalid everywhere, and K's valid cover shows it for good
 /// at every node holding the cover (and in every later snapshot, as state). What bounds the
-/// window: K's receipt of the removal; from then K's walk shows nothing new of the thief's. The story counts it (`window`), never as a
+/// window: K's receipt of the removal; from then K's walk shows nothing new of the hostile party's. The story counts it (`window`), never as a
 /// safety failure; under the variant `-facts` the carried write falls with the removal.
 #[test]
 fn a_cover_by_a_writer_not_yet_holding_the_removal_carries_the_late_write() {
     let s = Setup { x_a2: 0, ..Setup::default() };
     for (rules, carried) in [(Rules::fixed(), true), (Rules { cover_facts: true, ..Rules::fixed() }, false)] {
         let m = Sim::build(&s, &rules, &[Move { kind: 41, ts: 7, made: 7 }], &mut Rng(1));
-        let late = *m.thief.keys().next().unwrap();
+        let late = *m.hostile_moves.keys().next().unwrap();
         let (window, after): (Vec<Id>, Vec<Id>) = (0..m.w.commits.len()).filter(|&i| m.w.commits[i].signer == K && matches!(m.w.commits[i].kind, Kind::Cover { .. })).partition(|c| m.unaware.contains(c));
         assert_eq!(window.len(), 1);
         assert!(m.w.names(window[0], late));
@@ -2288,7 +2288,7 @@ fn a_commit_of_several_writes_is_judged_part_by_part_its_own_path_last() {
 // ---- The single-use link redemption (spec/links.md §1 Single use; notes/perm-paths.md, Rejected) ----
 
 /// The link thing (minted with A, the sharer's account), its link key, two redeemers and a key
-/// the thief makes up.
+/// the hostile party makes up.
 const LK: Thing = 30;
 const L: Thing = 31;
 const R1: Thing = 32;
@@ -2355,12 +2355,12 @@ fn a_link_redeemed_twice_concurrently_grants_once() {
     }
 }
 
-/// A thief holding the link key after the redemption: its grant stamped after it finds L's grant
+/// A party holding the link key after the redemption: its grant stamped after it finds L's grant
 /// gone and applies nowhere; one backdated before it applies by L's flag then, until the
 /// sharer's explicit removal of L, listing the redemption it received, drops it (spec/links.md
-/// §4, Finalized). Trusted or not, R1 keeps LK and the thief's keys hold nothing.
+/// §4, Finalized). Trusted or not, R1 keeps LK and that party's keys hold nothing.
 #[test]
-fn a_thief_with_the_link_key_after_redemption_keeps_nothing_past_the_sharers_removal() {
+fn a_link_key_used_after_redemption_keeps_nothing_past_the_sharers_removal() {
     let (z1, z2) = (34, 35);
     let mut w = link();
     let red = redeem(&mut w, 3, R1);
@@ -2396,7 +2396,7 @@ fn tiny_gates_under(w: &World, trust: &[Id], rules: &Rules) -> TinyStats {
 
 /// A single-use link redeemed twice, the sharer H removing L at 6 listing what it received
 /// (notes/perm-paths.md, Rejected), under the rule and its control (`Drops`), trusting nothing and trusting the removal alike: who holds LK in the end,
-/// (R1, R2). R2 is the thief, R1 the redeemer the sharer saw.
+/// (R1, R2). R2 is the unseen redeemer, R1 the redeemer the sharer saw.
 /// - `unseen`: R2 redeems at 3, unseen by H; R1 at 4; H lists R1's redemption.
 /// - `backdated`: as `unseen`, R2's redemption stamped 2 (made after R1's).
 /// - `later`: R1 at 3, R2 at 4 unseen; H lists R1's.
@@ -2724,9 +2724,9 @@ fn a_party_with_both_routes_is_cut_off_by_removing_both() {
     assert!(rd.applied.contains(&r) && !rd.valid.contains(&marked), "unlisted, the marked write falls with the grant: {rd:?}");
 }
 
-/// The thief with the far ancestor's key (spec/permissions.md §1.4 Path, Direct mark): H
+/// The hostile party with the far ancestor's key (spec/permissions.md §1.4 Path, Direct mark): H
 /// holds T1 by its direct grant only (A's record grant removed), B by its own. After B removes H's
-/// grant, the thief holding H's key backdates a marked write and a marked grant of Z: both fall,
+/// grant, the hostile party holding H's key backdates a marked write and a marked grant of Z: both fall,
 /// trusting the removal or not; a grant along the cut descent applies nowhere at all.
 #[test]
 fn a_removed_far_ancestors_backdated_marked_writes_fall() {
@@ -2839,10 +2839,10 @@ fn an_honest_holder_leave_is_no_dispute() {
     assert!(!judge(&w, &all, &View::all(&w).trusting(&[leave])).shows(gz));
 }
 
-// ---- Seeds by need: a lowering to write (a kiosk) ----
+// ---- Seeds by need: a lowering to write with the flag ----
 
 /// A2 holds admin on T1; X, a writer of A2, grants G read on T1 through A2 by may-grant; B, not
-/// having received it, lowers A2 on T1 to write with the flag (a kiosk: a holder kept at write).
+/// having received it, lowers A2 on T1 to write with the flag (a flagged lowering: a holder kept at write).
 /// The grant's need on (A2, T1) is read with the flag, which the lowering still gives: its audit
 /// keeps it at a node trusting nothing, and a trusted lowering's seeds (its value's unmet needs)
 /// keep it too, so both read alike and nothing is shown. Control (seeds every unlisted write
@@ -2854,15 +2854,15 @@ fn a_trusted_lowering_to_write_keeps_the_grants_made_by_flag() {
     w.push(H, 1, &[A], T1, Kind::set(A2, Admin));
     w.grant_flagged(K, 1, &[], A2, X, Write, &[]);
     let gi = w.push(X, 4, &[A2], T1, Kind::set(G, Role::Read));
-    let kiosk = w.push(B, 6, &[A], T1, Kind::set(A2, Write).may_grant());
-    for t in [&[][..], &[kiosk]] {
+    let flagged = w.push(B, 6, &[A], T1, Kind::set(A2, Write).may_grant());
+    for t in [&[][..], &[flagged]] {
         let rd = fixed(&w, t);
-        assert!(rd.applied.contains(&kiosk) && rd.applied.contains(&gi) && rd.role(G, T1) == Role::Read, "{t:?} {rd:?}");
+        assert!(rd.applied.contains(&flagged) && rd.applied.contains(&gi) && rd.role(G, T1) == Role::Read, "{t:?} {rd:?}");
     }
     assert!(disputes(&w, &Rules::fixed(), &View::all(&w)).is_empty());
     let all = Rules { seeds_by_need: false, ..Rules::fixed() };
-    assert_eq!(judge(&w, &all, &View::all(&w).trusting(&[kiosk])).role(G, T1), Gone);
-    assert_eq!(disputes(&w, &all, &View::all(&w)), vec![kiosk]);
+    assert_eq!(judge(&w, &all, &View::all(&w).trusting(&[flagged])).role(G, T1), Gone);
+    assert_eq!(disputes(&w, &all, &View::all(&w)), vec![flagged]);
 }
 
 
@@ -3092,8 +3092,8 @@ fn an_end_judged_at_its_key_lets_an_idle_write_lengthen_a_grant() {
 }
 
 
-/// Why `Until::AtKey` is not the rule: the story's `own path N` fails (62 of 200,000 worlds, thief
-/// move 23, shrunk): X, stolen, backdates a grant of admin to a made-up key Z at 1, and Z sets H's
+/// Why `Until::AtKey` is not the rule: the story's `own path N` fails (62 of 200,000 worlds, hostile
+/// move 23, shrunk): X, hostile, backdates a grant of admin to a made-up key Z at 1, and Z sets H's
 /// admin to end at 7 at 2; H removes X at 6 listing nothing. At a node trusting
 /// nothing, judged at its key Z's end applies (Z admin by X's grant then); H's removal applies and
 /// drops X's grant of Z; restarted, Z holds nothing, yet its end keeps its verdict: H's admin ends
@@ -3120,9 +3120,9 @@ fn an_end_judged_at_its_key_lets_a_made_up_key_end_the_removers_admin() {
 /// An earlier write of an honest admin dropped for good by a removed key's backdated lowering:
 /// H paired N5; B shared T1 with A2 at 2;
 /// X removed N5 at 3, listing H's grant, and everyone received it; H removes X at 6 listing it.
-/// With N5's key the thief backdates a removal of B to 2, ordered after B's share. It applies at
+/// With N5's key the hostile party backdates a removal of B to 2, ordered after B's share. It applies at
 /// its key (N5 an admin then) and drops B's share (unlisted, resting on B's grant); X's removal of
-/// N5 then drops the thief's write, but a drop stands for good (finding 16): the share stays
+/// N5 then drops the hostile party's write, but a drop stands for good (finding 16): the share stays
 /// dropped where X's removal of N5 is not trusted: B is an admin throughout and its share is lost,
 /// and X's removal of N5 is shown as a dispute. A node that held X's removal of N5 before the
 /// backdated write arrived trusts it (F1): its seeds take the write before it acts and the share
@@ -3148,7 +3148,7 @@ fn a_removed_keys_backdated_lowering_drops_a_witness_write_for_good() {
 }
 
 /// F2 and F3 in the story: H paired N5 and X removed it at 3 (`Setup::n5` 3), every node
-/// receiving it then; the thief, after the removal, backdates N5's removal of B to 2 (move 47,
+/// receiving it then; the hostile party, after the removal, backdates N5's removal of B to 2 (move 47,
 /// made 9). Each node holding X's removal of N5, applying, when the backdated write arrives
 /// records it trusted, so B's writes stand there: H, B, the reader RD, and N5's own node (the
 /// write is signed with its key and is not its own). A node joining at 10 receives both in one
@@ -3193,8 +3193,8 @@ fn first_received_trusts_a_removal_held_before_a_backdated_write() {
     }
 }
 
-/// F2, one side per fight: X, stolen, lowers H to write stamped 7, heard by B at 5; H removes X
-/// at 6, and B, holding the lowering first, records it (its seeds take the removal). The thief
+/// F2, one side per fight: X, hostile, lowers H to write stamped 7, heard by B at 5; H removes X
+/// at 6, and B, holding the lowering first, records it (its seeds take the removal). The hostile party
 /// then ends X's own admin at 2 (move 33), so the lowering holds no role and B's walk applies
 /// H's removal, and backdates an end of H's admin at 6 (move 44), a write H's removal leaves out.
 /// B has a side in that fight already: it records nothing for H's removal, reads by the walk
@@ -3207,7 +3207,7 @@ fn a_recorded_side_keeps_the_other_side_of_its_fight_unrecorded() {
     for (sides, both) in [(Sides::Received, false), (Sides::Both, true)] {
         let rules = Rules { sides, ..Rules::fixed() };
         let m = Sim::build(&Setup::default(), &rules, &mv, &mut Rng(0));
-        let down = *m.thief.iter().find(|(_, k)| **k == 25).unwrap().0;
+        let down = *m.hostile_moves.iter().find(|(_, k)| **k == 25).unwrap().0;
         let v = m.view_unchosen(B, &rules);
         let rd = judge(&m.w, &rules, &v);
         assert!(v.trust.contains(&down) && !rd.applied.contains(&m.r), "{sides:?}: {:?} {rd:?}", v.trust);
@@ -3219,10 +3219,10 @@ fn a_recorded_side_keeps_the_other_side_of_its_fight_unrecorded() {
     }
 }
 
-/// F2, a lowering that applied is a side whether or not it took anything: X, stolen, removes H
+/// F2, a lowering that applied is a side whether or not it took anything: X, hostile, removes H
 /// at 5 (`Setup::x_first`) and again stamped 8 (move 11), both heard by B at 5; the second applies
 /// in B's walk taking nothing (H is gone at 5). H removes X at 6, a write the second leaves out:
-/// B held the second first and records it. The thief then ends X's own admin at 2 (move 33), so
+/// B held the second first and records it. The hostile party then ends X's own admin at 2 (move 33), so
 /// B's walk applies H's removal, and backdates an end of H's admin at 6 (move 44): B has a side
 /// in that fight, records nothing for H's removal and is told of it. Variant `-lowered` (a
 /// lowering recorded only where it took its hop down): B records H's removal here; the variant
@@ -3234,7 +3234,7 @@ fn a_lowering_that_applied_taking_nothing_is_a_side() {
     for (sides, lowered) in [(Sides::Received, false), (Sides::Lowered, true)] {
         let rules = Rules { sides, ..Rules::fixed() };
         let m = Sim::build(&s, &rules, &mv, &mut Rng(0));
-        let again = *m.thief.iter().find(|(_, k)| **k == 11).unwrap().0;
+        let again = *m.hostile_moves.iter().find(|(_, k)| **k == 11).unwrap().0;
         let v = m.view_unchosen(B, &rules);
         let rd = judge(&m.w, &rules, &v);
         assert_eq!((v.trust.contains(&again), v.trust.contains(&m.r)), (!lowered, lowered), "{sides:?}: {:?}", v.trust);
@@ -3244,7 +3244,7 @@ fn a_lowering_that_applied_taking_nothing_is_a_side() {
 }
 
 /// F4, a choice drops an earlier lowering of its own path. M minted A and paired H; H paired X
-/// and N5, and X removed N5 at 3. X, stolen, lowers H to write stamped 1, listing its own
+/// and N5, and X removed N5 at 3. X, hostile, lowers H to write stamped 1, listing its own
 /// grant, and removes it stamped 5 listing nothing; H removes X at 6, naming X's removal of N5
 /// and X's removal of H (void in H's walk: its drops take X's own grant) and leaving the
 /// lowering out. A node that heard X first recorded both of X's lowerings. Choosing the honest
@@ -3276,7 +3276,7 @@ fn a_choice_drops_an_earlier_lowering_of_its_own_path() {
 }
 
 /// W10, reach-back candidates tried together: two removed keys' backdated lowerings of one admin.
-/// X removed N5 at 3; after H removes X, the thief backdates a lowering of B to 2 with X's key
+/// X removed N5 at 3; after H removes X, the hostile party backdates a lowering of B to 2 with X's key
 /// (move 50) and another with N5's (move 48). A node holding both removals first records both and
 /// keeps B's share.
 #[test]
@@ -3532,7 +3532,7 @@ fn a_list_entry_keeps_an_grant_class_part_on_its_leafs_thing_alone() {
 
 // ---- Keys (notes/write-path.md, Keys K1 to K6) ----
 
-/// A key its holder wrote down, and one the thief made up.
+/// A key its holder wrote down, and one the hostile party made up.
 const RK: Thing = KEYS | 0x40;
 const TK: Thing = KEYS | 0x41;
 /// A thing minted with a key (its own: no mint admin), and its dependent.
@@ -3670,13 +3670,13 @@ fn a_keys_grant_falls_with_its_grantor_where_the_removal_leaves_it_out() {
     }
 }
 
-/// A stolen admin node backdates a grant to a key it made up, to before its removal, and acts as
+/// A removed admin node backdates a grant to a key it made up, to before its removal, and acts as
 /// A by it to remove the remover (listing H's grant of X, which its key rests
 /// on). Where the removal is trusted its seeds take the
 /// add and nothing of the key acts; where nothing is trusted the walk applies the made-up key's
 /// removal of H and shows H's removal of X as a dispute, whose choice reads as the trusting node.
 #[test]
-fn a_stolen_nodes_backdated_key_grant_falls_where_its_removal_is_trusted() {
+fn a_removed_nodes_backdated_key_grant_falls_where_its_removal_is_trusted() {
     let mut w = account();
     let gx = w.grant(H, 1, &[], A, X, Admin, &[]);
     let attach = w.push(X, 4, &[], A, Kind::set(TK, Admin));
@@ -3904,7 +3904,7 @@ fn a_lowered_keys_grant_standing_where_nothing_is_trusted_is_shown() {
 
 /// F2, a lowering that applied taking nothing keeps the node's place against a backdated write.
 /// H paired N5, N5 granted B write on T1 at 2 (`gb5`), X removed N5 at 3 listing that grant
-/// (`out5`); the thief makes X's twin of that removal, ordered first and listing less (move 31),
+/// (`out5`); the hostile party makes X's twin of that removal, ordered first and listing less (move 31),
 /// and backdates N5's lowering of B to 2 (move 48), a seed of both removals that drops B's write
 /// on T1 at 2 (`gs`). At N5 the twin cannot be recorded (its seeds take N5's own grant, a side),
 /// and `out5` applies behind it taking nothing; recording `out5` when the backdated lowering
@@ -3918,7 +3918,7 @@ fn a_redundant_honest_lowering_is_what_takes_a_backdated_one() {
         let rules = Rules { sides, ..Rules::fixed() };
         let m = Sim::build(&s, &rules, &mv, &mut Rng(0));
         let (out5, gb5) = (m.out5.unwrap(), m.gb5.unwrap());
-        let twin = *m.thief.iter().find(|(_, k)| **k == 31).unwrap().0;
+        let twin = *m.hostile_moves.iter().find(|(_, k)| **k == 31).unwrap().0;
         let v = m.view(N5, &rules);
         let rd = judge(&m.w, &rules, &v);
         assert!(v.trust.contains(&gb5) && !v.trust.contains(&twin) && rd.lowered.contains(&twin) && !rd.lowered.contains(&out5), "{sides:?}: {:?} {rd:?}", v.trust);
@@ -3931,10 +3931,10 @@ fn a_redundant_honest_lowering_is_what_takes_a_backdated_one() {
 }
 
 /// F2 records a lowering only where the walk applied it. B removes A2 from T1 at 6 (`h_t1`, X
-/// admin of A2); X, stolen, removes A from T1 through A2 stamped 8 (move 32), listing B's grant
+/// admin of A2); X, hostile, removes A from T1 through A2 stamped 8 (move 32), listing B's grant
 /// of A2 alone. H holds it, its walk not applying it (A2 holds nothing on T1 at 8), when X's
 /// commit stamped 3, a write it leaves out, arrives: H records nothing and A keeps T1. Control
-/// `-unapplied`: H records the removal there, its seeds take B's removal of A2, and the thief's
+/// `-unapplied`: H records the removal there, its seeds take B's removal of A2, and the hostile party's
 /// write shows at H (safety).
 #[test]
 fn an_unapplied_lowering_is_no_side() {
@@ -3943,7 +3943,7 @@ fn an_unapplied_lowering_is_no_side() {
     for (sides, recorded) in [(Sides::Received, false), (Sides::Unapplied, true)] {
         let rules = Rules { sides, ..Rules::fixed() };
         let m = Sim::build(&s, &rules, &mv, &mut Rng(0));
-        let off = *m.thief.keys().next().unwrap();
+        let off = *m.hostile_moves.keys().next().unwrap();
         let v = m.view(H, &rules);
         let rd = judge(&m.w, &rules, &v);
         assert_eq!((v.trust.contains(&off), rd.applied.contains(&off)), (recorded, recorded), "{sides:?}: {:?} {rd:?}", v.trust);
@@ -3956,19 +3956,19 @@ fn an_unapplied_lowering_is_no_side() {
 }
 
 /// A node's own writes are those it made, not those its key signed. X removed N5 at 3 (`out5`);
-/// the thief, holding N5's key, backdates N5's removal of B to 2 (move 47), made at 9. It reaches
+/// the hostile party, holding N5's key, backdates N5's removal of B to 2 (move 47), made at 9. It reaches
 /// N5 as any commit: N5 records nothing for it, keeps X's removal of it recorded, and applies B's
-/// grant on T1 (`gs`), as B does. Control `-key-own`: N5 takes the thief's write as its own
+/// grant on T1 (`gs`), as B does. Control `-key-own`: N5 takes the hostile party's write as its own
 /// choice, which drops X's removal of N5 from its sides, and its walk drops `gs`, which B shows
 /// (alike, liveness).
 #[test]
-fn a_write_by_a_nodes_stolen_key_is_not_its_own() {
+fn a_write_signed_by_a_nodes_key_it_did_not_make_is_not_its_own() {
     let s = Setup { n5: 3, ..Setup::default() };
     let mv = [Move { kind: 47, ts: 8, made: 9 }];
     for (sides, own) in [(Sides::Received, false), (Sides::KeyOwn, true)] {
         let rules = Rules { sides, ..Rules::fixed() };
         let m = Sim::build(&s, &rules, &mv, &mut Rng(0));
-        let (off, out5) = (*m.thief.keys().next().unwrap(), m.out5.unwrap());
+        let (off, out5) = (*m.hostile_moves.keys().next().unwrap(), m.out5.unwrap());
         let v = m.view(N5, &rules);
         assert_eq!((v.trust.contains(&off), v.trust.contains(&out5)), (own, !own), "{sides:?}: {:?}", v.trust);
         assert_eq!(judge(&m.w, &rules, &v).applied.contains(&m.gs), !own, "{sides:?}");

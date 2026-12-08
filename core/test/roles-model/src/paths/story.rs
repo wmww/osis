@@ -1,4 +1,4 @@
-//! The stolen-node story over the path rule: parties, ticks, the thief's moves, honest writing
+//! The removed-node story over the path rule: parties, ticks, the hostile party's moves, honest writing
 //! (the state-based rule) and the properties.
 
 use super::*;
@@ -35,7 +35,7 @@ pub const RD2: Thing = 21;
 /// Nodes that trust nothing (paired after the fact, or a reader that never chose a side): N6
 /// syncs what B does, RD3 only T1 and D1. Neither writes.
 pub const RD3: Thing = 22;
-/// A key a thing's members wrote down, and one a thief made up (notes/write-path.md,
+/// A key a thing's members wrote down, and one a hostile party made up (notes/write-path.md,
 /// Keys).
 pub const RK: Thing = KEYS | 0x40;
 pub const TK: Thing = KEYS | 0x41;
@@ -73,10 +73,10 @@ pub struct Setup {
     pub sharer_x: bool,
     /// 0: no N5; 1: X paired N5 and H received the grant before its removal; 2: H did not; 3:
     /// H paired N5 at 1 and X removed it at 3 listing that grant, H and B receiving it then (a
-    /// party removed before the theft, whose key the thief holds: `N5_MOVES`, moves 47, 48 and
+    /// party removed before X turns hostile, whose key the hostile party holds: `N5_MOVES`, moves 47, 48 and
     /// 53).
     pub n5: u8,
-    /// X's role write before the theft. 0: none; 1: lowers B to write on A; 2: removes A2 from
+    /// X's role write before X turns hostile. 0: none; 1: lowers B to write on A; 2: removes A2 from
     /// T1 (when B shared it); 3: grants A2 admin on T2; 4: a purge request by author A on T1 (not
     /// a role write: content-class, kept only by H's list); 5: one commit granting RD read on T1
     /// through [A] and A2 admin on T2 through [A, ORG] (two things).
@@ -87,7 +87,7 @@ pub struct Setup {
     /// on A2, and A2 admin on T1 (X administers T1 through A2 for good); 4: as 3, and B removes A2
     /// from T1 at the removal's tick, stating [A] (a removal of more than one hop); 5: as 1 but A2
     /// admin on T1, X's grant of G through [A2] at 4, and B lowering A2 on T1 to write with the
-    /// flag at the removal's tick, stating [A] (a kiosk: a holder kept at write, the grants made
+    /// flag at the removal's tick, stating [A] (a flagged lowering: a holder kept at write, the grants made
     /// by it kept). In 1 and 2, A2's share carries no flag and GU's does: X grants through
     /// [A2, GU].
     pub x_a2: u8,
@@ -98,12 +98,12 @@ pub struct Setup {
     /// 0: H mints A. 1: M mints A, pairs H at 0, writes T1 at 1, leaves A at 2, writes T1 again
     /// at 3. 2: as 1, B's admin grant (by H at 1) timed.
     pub mint: u8,
-    /// The thief removes H at the theft, honestly stamped, and every node receives it at once:
+    /// The hostile party removes H as X turns hostile, honestly stamped, and every node receives it at once:
     /// H's removal of X lists it.
     pub x_first: bool,
 }
 
-/// One move of the thief after the removal: `kind` indexes `MOVES`, stamped `ts`, made at `made`.
+/// One move of the hostile party after the removal: `kind` indexes `MOVES`, stamped `ts`, made at `made`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Move {
     pub kind: usize,
@@ -111,14 +111,14 @@ pub struct Move {
     pub made: u32,
 }
 
-/// The thief's menu: 20 to 24 and 25, 26 are aimed at the remover (X, or a made-up key X grants
+/// The hostile party's menu: 20 to 24 and 25, 26 are aimed at the remover (X, or a made-up key X grants
 /// admin, granting H admin, untimed or until just after the removal; X removing M listing nothing,
 /// or listing M's grant of H; X lowering H listing its own grant); `N5_MOVES` are signed with the
-/// key of N5, removed by X before the theft (`Setup::n5` 3); 31 is X's twin of that removal; 32 is
+/// key of N5, removed by X before X turns hostile (`Setup::n5` 3); 31 is X's twin of that removal; 32 is
 /// X removing A from T1 by [A2] (where it administers T1 through A2); 33 and 34 are X's own grant
 /// set timed by itself (admin until the tick after its `ts`; write until after the story); 35 to 37
 /// are may-grant grants through A2's arrangement (where X writes A2: [A2, GU], GU holding read with
-/// the flag; [A2] in the kiosk's world): Z granted beyond it (at write through [A2, GU], and at
+/// the flag; [A2] in the flagged lowering's world): Z granted beyond it (at write through [A2, GU], and at
 /// read through [A2] whose share carries no flag), at read, and at read until the next tick,
 /// finalized by X then and granted again; 38 to 40 are purge requests by author: by A on T1 along [A], by A2 on T1 along
 /// [A2] (X's right where it keeps writing A2), by A on T1 along [A2] (an author not on its chain: no
@@ -127,27 +127,27 @@ pub struct Move {
 /// removal); 42 is X's own cover of T1, backdated, carrying its writes there; 43 is X removing H and
 /// B in one commit (spec/commits.md §2), listing nothing; 44 to 46 put an end date on an admin grant
 /// (`Until`): X ending H's admin at the removal, backdated; X ending H's admin a tick after its own
-/// `ts`, stamped after the theft; X ending A's admin on T1 at the removal through A2, backdated (the
+/// `ts`, stamped after X turns hostile; X ending A's admin on T1 at the removal through A2, backdated (the
 /// grant above the signer's on B's removal of A2 from T1, where B makes it). 47 to 53 lower an honest
-/// admin: 47 and 48, with N5's key where X removed N5 before the theft (`Setup::n5` 3), N5
+/// admin: 47 and 48, with N5's key where X removed N5 before X turns hostile (`Setup::n5` 3), N5
 /// removing or lowering B, stamped before X's removal of N5 (the pair's first world); 49 and 50, X
 /// removing or lowering B, stamped before X's role writes; 51, X removing K from A2 where it
 /// administers A2 (`Setup::x_a2` 3, 4), backdated; 52, a made-up key Z X backdates admin to removing
-/// B after the theft; 53, the same with Z made by N5's key before X's removal of N5. 54 and 55 use
-/// a key the thief made up (TK): X grants it admin on A (an ordinary admin write: notes/
+/// B after X turns hostile; 53, the same with Z made by N5's key before X's removal of N5. 54 and 55 use
+/// a key the hostile party made up (TK): X grants it admin on A (an ordinary admin write: notes/
 /// write-path.md, Keys K3), backdated before the removal, and acts as A by it,
 /// removing H (listing H's grant of X, which the key's grant rests on) or writing T1.
 pub const MOVES: usize = 56;
 /// N5 grants H admin, untimed or until just after the removal; N5 removes H; N5 lowers H. Each
 /// stamped before X's removal of N5.
 pub const N5_MOVES: std::ops::Range<usize> = 27..31;
-/// The moves the thief may make at tick 5, heard by H and B before the removal (`Move::made` 5):
+/// The moves the hostile party may make at tick 5, heard by H and B before the removal (`Move::made` 5):
 /// X's removal of H, those aimed at the remover but through a made-up key, and N5's.
 pub fn early(kind: usize) -> bool {
     matches!(kind, 11 | 20 | 21 | 24 | 25 | 26 | 31 | 43 | 44 | 45 | 46) || N5_MOVES.contains(&kind)
 }
 
-/// What a world is built from: its setup, the thief's moves, and the receipts generator.
+/// What a world is built from: its setup, the hostile party's moves, and the receipts generator.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Spec {
     pub setup: Setup,
@@ -167,13 +167,13 @@ pub struct Sim {
     pub recv: Vec<BTreeMap<Thing, u32>>,
     pub sync: BTreeMap<Thing, Things>,
     /// H's removal of X; K's of X from A2; X's removal of H that B sides with; X's removal of H
-    /// at the theft.
+    /// as X turns hostile.
     pub r: Id,
     pub r2: Option<Id>,
     /// B's removal of A2 from T1 by [A] (`Setup::x_a2` 4).
     pub r3: Option<Id>,
     /// B's lowering of A2 on T1 to write with the flag by [A] (`Setup::x_a2` 5).
-    pub kiosk: Option<Id>,
+    pub flagged: Option<Id>,
     pub rx: Option<Id>,
     pub xfirst: Option<Id>,
     pub gs: Id,
@@ -181,7 +181,7 @@ pub struct Sim {
     pub gg: Option<Id>,
     pub g5: Option<Id>,
     pub xrole: Option<Id>,
-    /// X's removal of N5 before the theft (`Setup::n5` 3), N5's grant of write on T1 to B before
+    /// X's removal of N5 before X turns hostile (`Setup::n5` 3), N5's grant of write on T1 to B before
     /// it (which it lists), and M's grant of H (`Setup::mint`).
     pub out5: Option<Id>,
     pub gb5: Option<Id>,
@@ -196,8 +196,8 @@ pub struct Sim {
     /// carries it as state, as any copy.
     pub unaware: Set,
     pub smuggled: Set,
-    /// The thief's commits, each with the kind of the move that made it.
-    pub thief: BTreeMap<Id, usize>,
+    /// The hostile party's commits, each with the kind of the move that made it.
+    pub hostile_moves: BTreeMap<Id, usize>,
     /// Removals and the further units they are logged under.
     pub logged: BTreeMap<Id, Things>,
     /// The honest lowerings each node's user chose at `AFTER` (`choices`): every one it held, where
@@ -222,7 +222,7 @@ fn role_path(n: Thing, on: Thing) -> Option<Vec<Thing>> {
 }
 
 /// The path X's may-grant grants on T1 state where it writes A2 (`Setup::x_a2` 1, 2, 5): through
-/// GU, the arrangement holding read with the flag; in the kiosk's world through A2 itself.
+/// GU, the arrangement holding read with the flag; in the flagged lowering's world through A2 itself.
 pub fn x_route(s: &Setup) -> &'static [Thing] {
     if s.x_a2 == 5 {
         &[A2]
@@ -310,7 +310,7 @@ impl Sim {
         self.recv[i].get(&n).is_some_and(|t| *t <= by)
     }
     /// The story. Ticks 0-4: A's nodes are paired, T1 is shared, X's role write, content.
-    /// 5: X is stolen and writes. 6: H removes X (K too where X holds on A2). 7-10: the thief's
+    /// 5: X turns hostile and writes. 6: H removes X (K too where X holds on A2). 7-10: the hostile party's
     /// moves and honest content. 11: the settle, every node receives everything in the units it
     /// syncs. 12: re-grants, B's switch. From 7 to `END` each honest node writes its answers
     /// by the state-based rule (`answers`).
@@ -338,7 +338,7 @@ impl Sim {
         sync.insert(RD3, Things::from([T1, D1]));
         sync.insert(J, Things::from([D1, T2]));
         let w = if s.mint > 0 { minted_by(M) } else { account() };
-        let mut m = Sim { w, spec, setup: s, made: vec![], recv: vec![], sync, r: 0, r2: None, r3: None, kiosk: None, rx: None, xfirst: None, gs: 0, gg: None, g5: None, xrole: None, out5: None, gb5: None, gh: None, gx: 0, gi: None, cover_by_k: None, unaware: Set::new(), smuggled: Set::new(), thief: BTreeMap::new(), logged: BTreeMap::new(), chose: BTreeMap::new(), sided: Default::default() };
+        let mut m = Sim { w, spec, setup: s, made: vec![], recv: vec![], sync, r: 0, r2: None, r3: None, flagged: None, rx: None, xfirst: None, gs: 0, gg: None, g5: None, xrole: None, out5: None, gb5: None, gh: None, gx: 0, gi: None, cover_by_k: None, unaware: Set::new(), smuggled: Set::new(), hostile_moves: BTreeMap::new(), logged: BTreeMap::new(), chose: BTreeMap::new(), sided: Default::default() };
         let grant = Kind::set;
         if s.mint > 0 {
             m.gh = Some(m.put((M, 0, &[], A, grant(H, Role::Admin)), 0, rng, false));
@@ -383,7 +383,7 @@ impl Sim {
         }
         if matches!(s.x_a2, 1 | 2 | 5) {
             // a may-grant grant: X's path gives write with the flag on A2, and GU's read with the flag on T1
-            // (A2's admin at 4 for the kiosk, which an offline B receives only at the settle)
+            // (A2's admin at 4 for the flagged lowering, which an offline B receives only at the settle)
             let t = if s.x_a2 == 5 { 4 } else { 2 };
             m.gi = Some(m.put((X, t, x_route(&s), T1, grant(G, Role::Read)), t, rng, false));
         }
@@ -393,11 +393,11 @@ impl Sim {
             m.recv[gb5].insert(H, 2);
             m.gb5 = Some(gb5);
             // equivocation (move 31): X's twin of its removal of N5, at its `ts`, ordered before it
-            // (a commit ID the thief ground), listing H's grant of N5 and not N5's grant to B
+            // (a commit ID the hostile party ground), listing H's grant of N5 and not N5's grant to B
             for mv in moves.iter().filter(|mv| mv.kind == 31) {
                 let f = m.w.cut(&[g]);
                 let twin = m.put((X, 3, &[], A, grant(N5, Role::None).listing(f)), mv.made, rng, true);
-                m.thief.insert(twin, 31);
+                m.hostile_moves.insert(twin, 31);
                 if mv.made < REMOVAL {
                     m.recv[twin].insert(H, mv.made);
                     m.recv[twin].insert(B, mv.made);
@@ -415,7 +415,7 @@ impl Sim {
         }
         let x_role = if s.x_role == 2 && s.sharer_x { 0 } else { s.x_role };
         if x_role == 4 {
-            // a purge request by author A on T1, before the theft (H receiving it as x_role_seen)
+            // a purge request by author A on T1, before X turns hostile (H receiving it as x_role_seen)
             let g = m.put((X, 4, &[A], T1, Kind::purge(A)), 4, rng, false);
             if m.sync[&H].contains(&T1) {
                 m.recv[g].insert(H, if s.x_role_seen { 4 } else { SETTLE });
@@ -461,9 +461,9 @@ impl Sim {
                 }
             }
             if tick == 5 {
-                // the thief's moves heard before the removal
+                // the hostile party's moves heard before the removal
                 for mv in moves.iter().filter(|mv| mv.made < REMOVAL) {
-                    m.thief(mv, rng);
+                    m.play(mv, rng);
                 }
                 if s.x_first {
                     let f = m.w.cut(&m.w.through((H, A), |_| true));
@@ -475,7 +475,7 @@ impl Sim {
             }
         }
         for mv in moves.iter().filter(|mv| mv.made >= REMOVAL) {
-            m.thief(mv, rng);
+            m.play(mv, rng);
         }
         if let Some((t, _)) = m.cover_by_k.take() {
             let withheld: Vec<Id> = m.removals();
@@ -505,7 +505,7 @@ impl Sim {
         m
     }
     /// `n`'s cover of T1 at `t` along its path: the content on T1 showing in its walk then, not
-    /// holding `withheld` (the thief serving it alone: the evidence closure, complete in the
+    /// holding `withheld` (the hostile party serving it alone: the evidence closure, complete in the
     /// model, would bring the removal with the write). Marked `unaware` where its view lacks a
     /// removal made by then.
     fn cover(&mut self, n: Thing, t: u32, withheld: &[Id], rules: &Rules, rng: &mut Rng) -> Id {
@@ -546,19 +546,19 @@ impl Sim {
             self.r3 = Some(r3);
             self.stand(B, r3, &all, rules);
         }
-        // the kiosk: where B's own walk gives it admin on A and A2 admin on T1
+        // the flagged lowering: where B's own walk gives it admin on A and A2 admin on T1
         let b = judge(&self.w, rules, &self.view_at(B, Some(REMOVAL - 1), rules));
         let at = |e: Grant| b.state.get(&e).is_some_and(|&v| alive(v, REMOVAL) == Role::Admin);
         if self.setup.x_a2 == 5 && at((B, A)) && at((A2, T1)) {
             let all = self.w.through((A2, T1), |i| self.got(i, B, REMOVAL - 1));
             let k = self.put((B, REMOVAL, &[A], T1, Kind::set(A2, Role::Write).may_grant().listing(self.w.cut(&all))), REMOVAL, rng, false);
-            self.kiosk = Some(k);
+            self.flagged = Some(k);
             self.stand(B, k, &all, rules);
         }
     }
     /// The honest removals.
     pub fn removals(&self) -> Vec<Id> {
-        [Some(self.r), self.r2, self.r3, self.kiosk].into_iter().flatten().collect()
+        [Some(self.r), self.r2, self.r3, self.flagged].into_iter().flatten().collect()
     }
     /// `end(r)` in `n`'s walk at `t`, trusting `r` beside its own trust set (`end_of`): `Nothing`
     /// where it does not apply `r` with its seeds, whichever side `n` is on.
@@ -698,13 +698,13 @@ impl Sim {
         let g = if s.x_a2 == 5 { grant(A2, Role::Write).may_grant() } else { grant(A2, Role::Write) };
         self.put((B, AFTER, &[A], T1, g.listing(f)), AFTER, rng, false);
     }
-    /// One move of the thief: any `ts`, any path, as X, as the made-up key Z or as N5 (removed
+    /// One move of the hostile party: any `ts`, any path, as X, as the made-up key Z or as N5 (removed
     /// earlier). A move made at tick 5 (`early`) reaches H and B by then.
-    fn thief(&mut self, mv: &Move, rng: &mut Rng) {
+    fn play(&mut self, mv: &Move, rng: &mut Rng) {
         let first = self.w.commits.len();
-        self.thief_move(mv, rng);
+        self.play_move(mv, rng);
         for i in first..self.w.commits.len() {
-            self.thief.insert(i, mv.kind);
+            self.hostile_moves.insert(i, mv.kind);
             if mv.made < REMOVAL {
                 for n in [H, B] {
                     if self.sync[&n].contains(&self.w.commits[i].on) {
@@ -714,7 +714,7 @@ impl Sim {
             }
         }
     }
-    fn thief_move(&mut self, mv: &Move, rng: &mut Rng) {
+    fn play_move(&mut self, mv: &Move, rng: &mut Rng) {
         let grant = Kind::set;
         if mv.kind == 31 {
             // made with the setup (`Setup::n5` 3)
@@ -722,7 +722,7 @@ impl Sim {
         }
         if (47..54).contains(&mv.kind) {
             // a witness lowered: by N5's key before X's removal of N5, or by X backdated, or by a
-            // made-up key after the theft
+            // made-up key after X turns hostile
             let (early5, back) = (mv.ts.min(2), mv.ts.min(2));
             let late = mv.ts.max(REMOVAL + 1);
             if matches!(mv.kind, 47 | 48 | 53) && self.out5.is_none() {
@@ -756,7 +756,7 @@ impl Sim {
             return;
         }
         if (54..56).contains(&mv.kind) {
-            // a key the thief made up, granted admin on A by X backdated, acting as A
+            // a key the hostile party made up, granted admin on A by X backdated, acting as A
             let at = mv.ts.min(REMOVAL - 1);
             self.put((X, at, &[], A, grant(TK, Role::Admin)), mv.made, rng, true);
             let (on, kind) = if mv.kind == 54 { (A, grant(H, Role::None).listing(self.w.cut(&[self.gx]))) } else { (T1, Kind::Content) };
@@ -772,7 +772,7 @@ impl Sim {
         }
         if (44..47).contains(&mv.kind) {
             // an end date on the remover's admin (backdated to end at the removal, or stamped after
-            // the theft), or on A's admin on T1 above B's removal of A2 (where B makes it)
+            // X turns hostile), or on A's admin on T1 above B's removal of A2 (where B makes it)
             let c: (u32, &[Thing], Thing, Kind) = match mv.kind {
                 44 => (mv.ts.min(REMOVAL - 1), &[], A, grant(H, Role::Admin).until(REMOVAL)),
                 45 => (mv.ts.max(5), &[], A, grant(H, Role::Admin).until(mv.ts.max(5) + 1)),
@@ -1049,10 +1049,10 @@ impl Sim {
     pub fn view(&self, n: Thing, rules: &Rules) -> View {
         self.view_at(n, None, rules)
     }
-    /// Node `n` made commit `i` itself: signed with its key, and not by the thief holding that key
-    /// (a node knows its own writes; a commit its stolen key signed reaches it like any other).
+    /// Node `n` made commit `i` itself: signed with its key, and not by the hostile party holding that key
+    /// (a node knows its own writes; a commit its key signed in the hostile party's hands reaches it like any other).
     pub fn wrote(&self, n: Thing, i: Id) -> bool {
-        self.w.commits[i].signer == n && (n == X || !self.thief.contains_key(&i))
+        self.w.commits[i].signer == n && (n == X || !self.hostile_moves.contains_key(&i))
     }
     /// What `sides` takes as the node's own (control `Sides::KeyOwn`: whatever its key signed).
     fn own(&self, n: Thing, i: Id, rules: &Rules) -> bool {
@@ -1071,7 +1071,7 @@ impl Sim {
         self.choices(rules);
     }
     /// The honest lowerings a node may side with: the honest removals, and X's removal of N5
-    /// before the theft.
+    /// before X turns hostile.
     pub fn honest_lowerings(&self) -> Vec<Id> {
         self.removals().into_iter().chain(self.out5).collect()
     }
@@ -1095,10 +1095,10 @@ impl Sim {
     /// held lowering `r` first where it wrote it, its user chose it (B's switch, `chose`), or every write
     /// of its held set `r` leaves out (`seeds`: a function of the held set and the lists) arrived
     /// there after `r` did, as did every lowering that cannot stand beside it (`against`). A node
-    /// trusting nothing has no order. `thiefs`: counting only what the thief made (a write X
-    /// made before the theft that `r` leaves out came first at most nodes: it gives them no
+    /// trusting nothing has no order. `hostile_only`: counting only what the hostile party made (a write X
+    /// made before X turns hostile that `r` leaves out came first at most nodes: it gives them no
     /// order, and takes nothing from `r` or from a witness's path).
-    pub fn held_first(&self, n: Thing, r: Id, v: &View, arrivals: &BTreeMap<Id, u32>, thiefs: bool, rules: &Rules) -> bool {
+    pub fn held_first(&self, n: Thing, r: Id, v: &View, arrivals: &BTreeMap<Id, u32>, hostile_only: bool, rules: &Rules) -> bool {
         if self.untrusting().contains(&n) {
             return false;
         }
@@ -1110,7 +1110,7 @@ impl Sim {
         let seeds_of = seeds_once(w, rules, v);
         let mut contest: Set = seeds_of(r);
         contest.extend(v.held.iter().copied().filter(|&l| candidate(w, rules, l) && !self.wrote(n, l) && against_by(w, rules, r, l, &seeds_of)));
-        let counts = |j: Id| !thiefs || self.thief.contains_key(&j) || self.hostile(j) || Some(j) == self.xfirst || Some(j) == self.rx;
+        let counts = |j: Id| !hostile_only || self.hostile_moves.contains_key(&j) || self.hostile(j) || Some(j) == self.xfirst || Some(j) == self.rx;
         contest.iter().all(|&j| arrivals[&j] > arrivals[&r] || !counts(j))
     }
     pub fn honest(&self) -> Vec<Thing> {
@@ -1120,14 +1120,14 @@ impl Sim {
     pub fn untrusting(&self) -> [Thing; 2] {
         [N6, RD3]
     }
-    /// The thief's commits made after the removal, and every commit of Z or of N5's key.
+    /// The hostile party's commits made after the removal, and every commit of Z or of N5's key.
     fn hostile(&self, i: Id) -> bool {
-        self.w.commits[i].signer == Z || (self.thief.contains_key(&i) && (self.made[i] > REMOVAL || self.w.commits[i].signer == N5)) || (self.w.commits[i].signer == X && self.made[i] > REMOVAL)
+        self.w.commits[i].signer == Z || (self.hostile_moves.contains_key(&i) && (self.made[i] > REMOVAL || self.w.commits[i].signer == N5)) || (self.w.commits[i].signer == X && self.made[i] > REMOVAL)
     }
-    /// An early move of the thief (heard before the removal) whose write takes the remover's
+    /// An early move of the hostile party (heard before the removal) whose write takes the remover's
     /// standing: a timed grant to H, a removal of H's granter listing nothing, a lowering of H.
     fn aims(&self, i: Id) -> bool {
-        self.thief.get(&i).is_some_and(|k| matches!(k, 21 | 23 | 25 | 44 | 45 | 46) || (*k == 24 && self.gh.is_some()))
+        self.hostile_moves.get(&i).is_some_and(|k| matches!(k, 21 | 23 | 25 | 44 | 45 | 46) || (*k == 24 && self.gh.is_some()))
     }
     /// A lowering of a grant a removal of X's own path stands on.
     fn lowers_remover(&self, i: Id) -> bool {
@@ -1496,9 +1496,9 @@ pub fn fight_among(w: &World, rules: &Rules, v: &View, rd: &Reading, parts: &[Id
 /// decide a fight among admins, judged once: notes/reference-models.md, paths 34 to 36): an effect
 /// users observe with no dispute shown, as `void` (a void lowering), `unapplied` (any other
 /// lowering) or `idle` (any other grant write), by trust (`unshown T`/`N`), whether it is
-/// the thief's and which side of H's removal it decides; one with a dispute shown (`fight`); any
+/// the hostile party's and which side of H's removal it decides; one with a dispute shown (`fight`); any
 /// effect in an honest history (`honest`); `void shown`, `unapplied shown`, `idle shown` (only which
-/// writes apply differs). Failing, `idle gains`: an unshown effect making a commit of the thief's
+/// writes apply differs). Failing, `idle gains`: an unshown effect making a commit of the hostile party's
 /// show that is signed by a key that never legitimately held the role (Z, N5's after its removal)
 /// and that holds no role by a path X keeps (`by_right`, safety's own reading: Z granted by X
 /// through A2 writes by that grant), at any node, or, at a node trusting the removal, made by X
@@ -1526,17 +1526,17 @@ fn void_checks(w: &World, rules: &Rules, v: &View, rd: &Reading, n: Thing, t: bo
         if e.observed && !e.shown {
             st.note(k, m, format!("node {n}: the idle write {} has an effect, no dispute shown", e.id));
             st.note(if t { "unshown T" } else { "unshown N" }, m, format!("node {n}: the idle write {} has an effect, no dispute shown", e.id));
-            // who the fight is among, from the generated history: the thief's writes it makes show
+            // who the fight is among, from the generated history: the hostile party's writes it makes show
             let o = judge(w, rules, &v.clone().without(&e.parts));
-            let gained: Set = rd.applied.difference(&o.applied).chain(rd.valid.difference(&o.valid)).copied().filter(|i| m.thief.contains_key(i)).collect();
-            if e.parts.iter().any(|i| m.thief.contains_key(i)) {
-                st.note(if t { "unshown, the thief's T" } else { "unshown, the thief's N" }, m, format!("node {n}: the thief's idle write {} has an effect", e.id));
+            let gained: Set = rd.applied.difference(&o.applied).chain(rd.valid.difference(&o.valid)).copied().filter(|i| m.hostile_moves.contains_key(i)).collect();
+            if e.parts.iter().any(|i| m.hostile_moves.contains_key(i)) {
+                st.note(if t { "unshown, the hostile party's T" } else { "unshown, the hostile party's N" }, m, format!("node {n}: the hostile party's idle write {} has an effect", e.id));
             }
             // whose side it decides: H's removal of X applying only with it (the remover's) or only
-            // without it (the thief's)
+            // without it (the hostile party's)
             let side = match (rd.applied.contains(&m.r), o.applied.contains(&m.r)) {
                 (true, false) => Some(if t { "unshown, the remover's side T" } else { "unshown, the remover's side N" }),
-                (false, true) => Some(if t { "unshown, the thief's side T" } else { "unshown, the thief's side N" }),
+                (false, true) => Some(if t { "unshown, the hostile party's side T" } else { "unshown, the hostile party's side N" }),
                 _ => None,
             };
             if let Some(s) = side {
@@ -1552,13 +1552,13 @@ fn void_checks(w: &World, rules: &Rules, v: &View, rd: &Reading, n: Thing, t: bo
                 let (bad, key) = match (c.signer, c.path.first() == Some(&A2)) {
                     // a key holding its write by a path X keeps (a may-grant grant through A2) gains
                     // nothing it did not hold: the effect only moves which content counts
-                    (Z | N5, _) if by_right(i) => (false, if t { "thief gains T by right" } else { "thief gains N by right" }),
+                    (Z | N5, _) if by_right(i) => (false, if t { "hostile gains T by right" } else { "hostile gains N by right" }),
                     (Z | N5, _) => (true, ""),
-                    (_, true) => (false, if t { "thief gains T by X through A2" } else { "thief gains N by X through A2" }),
-                    _ if t => (late, "thief gains T by X through A, made before the removal"),
-                    _ => (false, "thief gains N by X through A"),
+                    (_, true) => (false, if t { "hostile gains T by X through A2" } else { "hostile gains N by X through A2" }),
+                    _ if t => (late, "hostile gains T by X through A, made before the removal"),
+                    _ => (false, "hostile gains N by X through A"),
                 };
-                let what = format!("node {n}: the idle write {} makes the thief's {i} (move {}) show", e.id, m.thief[&i]);
+                let what = format!("node {n}: the idle write {} makes the hostile party's {i} (move {}) show", e.id, m.hostile_moves[&i]);
                 if bad {
                     st.fail("idle gains", m, what);
                 } else {
@@ -1595,7 +1595,7 @@ fn void_checks(w: &World, rules: &Rules, v: &View, rd: &Reading, n: Thing, t: bo
 /// The honest side is per node (notes/write-path.md §1, First received). A node that held
 /// every honest lowering it holds first (`Sim::held_first`, from the receipts: `held first`) is
 /// checked on its own reading: safety, liveness, own path, removal, purge, alike. Any other
-/// (`no order`: the thief's write came first or with the removal) has its user choose the honest
+/// (`no order`: the hostile party's write came first or with the removal) has its user choose the honest
 /// lowerings it holds at `AFTER` (`Sim::chose`), a step of the history whose consequences follow
 /// (its answers once its walk applies the removal), and is checked on its own reading as the
 /// first kind is, and, like the nodes trusting nothing, on what it was shown before choosing
@@ -1672,7 +1672,7 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
     };
     let x_keeps_a2 = matches!(s.x_a2, 1 | 3 | 4 | 5);
     // what X, writing A2 for good, may grant on T1 through A2's arrangement by right: read
-    // through GU; write in the kiosk's world (A2 admin there, then write with the flag)
+    // through GU; write in the flagged lowering's world (A2 admin there, then write with the flag)
     let x_grants = match s.x_a2 {
         1 => Role::Read,
         5 => Role::Write,
@@ -1684,21 +1684,21 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
     // received by then, or the path re-granted
     let in_r3 = |i: Id| m.r3.is_some_and(|r3| w.in_frontier(r3, i));
     // X's removal of M listing M's grant of H, heard before the removal (kept)
-    let m_cut = || m.thief.iter().any(|(&i, &k)| k == 26 && m.made[i] < REMOVAL);
+    let m_cut = || m.hostile_moves.iter().any(|(&i, &k)| k == 26 && m.made[i] < REMOVAL);
     // X's lowering of H heard before the removal (a removal or a lowering, its list naming only
     // X's own grant) is kept where a grant of X heard with it gives H back its standing: what it
     // dropped (H's grants of B and N5, what was written under them, what only B's answers kept,
     // M's leave naming B) is lost, as with any
     // lowering X made that the remover heard (notes/reference-models.md, paths 19)
-    let heard_lowering = m.thief.iter().any(|(&i, &k)| matches!(k, 11 | 25 | 43) && m.made[i] < REMOVAL);
+    let heard_lowering = m.hostile_moves.iter().any(|(&i, &k)| matches!(k, 11 | 25 | 43) && m.made[i] < REMOVAL);
     let under_h = |i: Id| heard_lowering && (w.hops(i).contains(&(H, A)) || [B, N5, K, X, M].contains(&w.commits[i].signer));
-    // safety: no commit the thief made after the removal shows (but content on a path it still
-    // holds, and its own leave), Z, X and N5 removed before the theft end with no role, and no key
-    // the thief made up ends on A's list. At a
-    // node trusting nothing (`late`) only what the thief stamped after the removal, or signed with
+    // safety: no commit the hostile party made after the removal shows (but content on a path it still
+    // holds, and its own leave), Z, X and N5 removed before X turns hostile end with no role, and no key
+    // the hostile party made up ends on A's list. At a
+    // node trusting nothing (`late`) only what the hostile party stamped after the removal, or signed with
     // N5's key, counts: what X stamped before it is X's standing, which is the dispute.
     let rts = w.commits[m.r].ts;
-    // a thief's commit that holds its role by a path X keeps
+    // a hostile party's commit that holds its role by a path X keeps
     let by_right = |i: Id| {
         let c = &w.commits[i];
         // X's own writes along A2, a path it keeps
@@ -1721,14 +1721,14 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
             // copy, carried first by a cover whose writer did not yet hold a removal when it made it
             let window = !rd.valid.contains(&i) && rd.copied.contains(&i) && m.smuggled.contains(&i);
             if rd.shows(i) && !by_right && window {
-                st.note(if late { "window N" } else { "window" }, m, format!("node {n}: the thief's commit {i} shows by a cover made before its writer held the removal"));
+                st.note(if late { "window N" } else { "window" }, m, format!("node {n}: the hostile party's commit {i} shows by a cover made before its writer held the removal"));
             } else if rd.shows(i) && !by_right {
-                st.fail(prop, m, format!("node {n}: the thief's commit {i} shows"));
+                st.fail(prop, m, format!("node {n}: the hostile party's commit {i} shows"));
             }
         }
         for (e, r) in &rd.roles {
             let x_holds = e.0 == X && (e.1 == A || (e.1 == A2 && !x_keeps_a2));
-            // N5, removed before the theft, stays removed
+            // N5, removed before X turns hostile, stays removed
             let n5_holds = n5_out && *e == (N5, A);
             // Z granted on T1 through A2's arrangement by X, which keeps writing A2: X's role
             let z_by_right = *e == (Z, T1) && *r <= x_grants;
@@ -1736,9 +1736,9 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
                 st.fail(prop, m, format!("node {n}: {e:?} ends {r:?}"));
             }
         }
-        // no key the thief made up keeps a role on A
+        // no key the hostile party made up keeps a role on A
         if rd.key_role(TK, A) > Role::None {
-            st.fail(prop, m, format!("node {n}: the thief's key keeps a role on A"));
+            st.fail(prop, m, format!("node {n}: the hostile party's key keeps a role on A"));
         }
     };
     // the remover keeps its own path: H ends an untimed admin of A (X's lowering of it shows only
@@ -1751,9 +1751,9 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
             }
         }
     };
-    // an honest history: no move of the thief, X removing H neither at the theft nor after (every
+    // an honest history: no move of the hostile party, X removing H neither as X turns hostile nor after (every
     // explicit lowering is an honest node's, its list by the writers' rule)
-    let quiet = m.thief.is_empty() && !s.x_first && !s.b_side_x;
+    let quiet = m.hostile_moves.is_empty() && !s.x_first && !s.b_side_x;
     // `one reading` at one node per world, picked by the world's spec
     let pick = {
         use std::hash::{Hash, Hasher};
@@ -1765,7 +1765,7 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
     for (&n, (v, rd)) in &rds {
         st.most("rounds", rd.rounds as u64);
         void_checks(w, rules, v, rd, n, true, quiet, n == pick, &by_right, m, st);
-        // a lowering an honest node wrote, trusted, applies (a lowering of the thief's the node
+        // a lowering an honest node wrote, trusted, applies (a lowering of the hostile party's the node
         // recorded and then sided against is void there: counted)
         st.count("removal");
         let (ours, theirs): (Vec<Id>, Vec<Id>) = rd.void.iter().partition(|r| hon.contains(r));
@@ -1804,7 +1804,7 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
                             && (in_r3(i) || vouched(&[H, N5], r3, i, &wrote)))
                 }
                 Kind::Content | Kind::Purge { .. } | Kind::Cover { .. } if honest_now => stands(c.signer) && !(c.signer == K && x_removed_a2),
-                // X's purge before the theft: kept by H's list alone (an addendum vouches for no
+                // X's purge before X turns hostile: kept by H's list alone (an addendum vouches for no
                 // purge request)
                 Kind::Purge { .. } => in_r(i),
                 Kind::Content => {
@@ -1814,12 +1814,12 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
                 // K removed X from A2, by K's list or H's
                 Kind::Grant { .. } if Some(i) == m.gi => {
                     (!s.sharer_x || x_share.is_some_and(in_r)) && (x_grants > Role::None || m.r2.is_some_and(|r2| w.in_frontier(r2, i)) || in_r(i))
-                        // the kiosk's grant at 4 follows X's removal of A2 from T1 at 3
+                        // the flagged lowering's grant at 4 follows X's removal of A2 from T1 at 3
                         && !(s.x_a2 == 5 && x_removed_a2 && m.xrole.is_some_and(in_r))
                 }
                 // N5's grant to B, listed by X's removal of N5, stays: X's twin, heard before the
                 // removal, is kept and drops it
-                Kind::Grant { .. } if Some(i) == m.gb5 => !m.thief.iter().any(|(&t, &k)| k == 31 && m.made[t] < REMOVAL),
+                Kind::Grant { .. } if Some(i) == m.gb5 => !m.hostile_moves.iter().any(|(&t, &k)| k == 31 && m.made[t] < REMOVAL),
                 Kind::Grant { .. } if honest_now => c.signer == H || c.signer == K || i == m.gs || Some(i) == m.gg || (m.made[i] == AFTER && b_admin),
                 // (a write X made before the removal stamped after it never applies)
                 Kind::Grant { .. } => in_r(i) && c.ts < REMOVAL && !m.lowers_remover(i) && !m.aims(i),
@@ -1845,11 +1845,11 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
             }
         }
         // purge: a held delta is purged iff a purge request standing by the story (an honest one
-        // the reading holds valid, liveness gating those it wants, or the thief's along [A2]
+        // the reading holds valid, liveness gating those it wants, or the hostile party's along [A2]
         // where X keeps writing A2) names it and its chain holds
         // the purge author it names (notes/write-path.md §1, The purge author)
         if !heard_lowering {
-            let x_right = |i: Id| w.commits[i].signer == X && m.thief.contains_key(&i) && x_keeps_a2 && w.commits[i].path == [A2] && !(m.r3.is_some() && !(s.regrant && b_admin));
+            let x_right = |i: Id| w.commits[i].signer == X && m.hostile_moves.contains_key(&i) && x_keeps_a2 && w.commits[i].path == [A2] && !(m.r3.is_some() && !(s.regrant && b_admin));
             // what the requests in `reqs` purge, by the story's reading of the rule
             let named = |reqs: &[Id]| -> Set {
                 v.held
@@ -1864,7 +1864,7 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
                     })
                     .collect()
             };
-            let reqs = |thief: bool| -> Vec<Id> { v.held.iter().copied().filter(|&q| matches!(w.commits[q].kind, Kind::Purge { .. }) && ((!m.hostile(q) && rd.valid.contains(&q)) || (thief && x_right(q)))).collect() };
+            let reqs = |hostile: bool| -> Vec<Id> { v.held.iter().copied().filter(|&q| matches!(w.commits[q].kind, Kind::Purge { .. }) && ((!m.hostile(q) && rd.valid.contains(&q)) || (hostile && x_right(q)))).collect() };
             let (least, most) = (named(&reqs(false)), named(&reqs(true)));
             st.count("purge");
             if !(least.is_subset(&rd.purged) && rd.purged.is_subset(&most)) {
@@ -1872,7 +1872,7 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
             }
         }
     }
-    // nodes trusting nothing: the walk settles; where the honest removals apply there, the thief
+    // nodes trusting nothing: the walk settles; where the honest removals apply there, the hostile party
     // gains nothing past its standing and H keeps its own; a
     // removal not applied is a dispute shown there; a reading unlike the trusted side's comes with
     // a dispute, and trusting the honest ones shown reads as the trusting side
@@ -1902,7 +1902,7 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
         // the open disputes, and the counter-removals of its recorded sides (F5)
         let all_shown = |v: &View| -> Vec<Id> { disputes(w, rules, v).into_iter().chain(countered(w, rules, v)).collect() };
         let shown = all_shown(v);
-        // an honest history (no move of the thief, X removing H neither at the theft nor after)
+        // an honest history (no move of the hostile party, X removing H neither as X turns hostile nor after)
         // shows none
         if quiet {
             st.count("quiet");
@@ -2013,7 +2013,7 @@ pub fn random_world(i: u64, rules: &Rules) -> Sim {
             Move { kind, ts, made }
         })
         .collect();
-    // where N5 was removed before the theft, half the time the pair that makes key order and
+    // where N5 was removed before X turns hostile, half the time the pair that makes key order and
     // receipt order differ (`a_remover_keeps_what_it_received_first`): X's lowering of H and N5's
     // grant of admin to H, both stamped before X's removal of N5 and heard after it
     if s.n5 >= 3 && rng.below(2) == 0 {
@@ -2033,7 +2033,7 @@ pub fn random_from(start: u64, n: u64, rules: &Rules) -> Stats {
     })
 }
 
-/// The small family: every setup, each with one move of the thief stamped before or after the
+/// The small family: every setup, each with one move of the hostile party stamped before or after the
 /// removal (stamped before, an `early` move is made at 5, heard before the removal); `mint` and
 /// `x_first` as one dimension (none, M naming H, M naming timed B, X removing H first). `i` in
 /// `0..FAMILY`.
@@ -2235,7 +2235,7 @@ pub fn tiny_flags(i: u64, n: usize) -> World {
 /// (its direct grant), [A], or one in eight each [] marked (a mark on no descent), [A] with its
 /// one-step hop A to T1 marked, [] with a mark past its hops (each mark off a descent of two steps
 /// or more: the part applies nowhere). Half the worlds open with H
-/// granting itself admin on T1 by [A] (its direct grant) at 1. A stolen key of the far
+/// granting itself admin on T1 by [A] (its direct grant) at 1. A removed key of the far
 /// ancestor, a removed far ancestor backdating by its direct grant, a mark where no direct grant
 /// stands, and a party holding both routes using the one a removal did not cut are each some
 /// world's commits.

@@ -1,5 +1,5 @@
 //! Purge worlds (notes/purge-model.md): purge requests of every class and selector by honest
-//! parties and by the thief, a destruction, a cover's copies, an own cover whose writer is removed
+//! parties and by the hostile party, a destruction, a cover's copies, an own cover whose writer is removed
 //! later, and the bodies each node erased on the way. The properties (`check`) are computed from
 //! the generated history, never from a reading.
 //!
@@ -7,24 +7,24 @@
 //! writer of T1 by its own grant, A2 (K's) holds write or admin on T1 (B's share) and X write or
 //! admin on A2 or nothing (K's grant): [A2] is a path X keeps. Content on T1 at 2 to 4 by H, B, W,
 //! K and X, each delta's purge-by and purge author drawn. X may purge at 4 (H and the witnesses
-//! B, W receiving it in time or not). X is stolen at 5; H removes X at 6 listing what it received
+//! B, W receiving it in time or not). X turns hostile at 5; H removes X at 6 listing what it received
 //! through (X, A) by 5. Witnesses write addenda at 7 (purge requests listed only under
 //! `Rules::purge_addenda`, the writing rule following the reading). K may compact T1 at 8. Honest
 //! requests and a destruction at 9. In own-cover worlds H writes its own cover of T1 at 5 carrying
 //! X's writes it holds, forgets them, names the cover in its removal, and B removes H at 9 having
-//! received the cover in time or not. The thief's moves: requests along [A] (backdated, made before
+//! received the cover in time or not. The hostile party's moves: requests along [A] (backdated, made before
 //! the removal, racing it, or after) and along [A2], destructions along each, and a hidden write
 //! that a request names. Nodes: H, B, W, K, readers RD (T1) and LJ (T1, joining at 8: it holds
 //! only what was made from then, so earlier writes only as a cover's copies), N6 trusting nothing.
 //! One world in four (`PSetup::o_cut`) adds a path with two cuts: X admin on ORG (M's), ORG admin
-//! on T1 (B's), B removing ORG from T1 at 3, the thief requesting or destroying along [ORG] from
+//! on T1 (B's), B removing ORG from T1 at 3, the hostile party requesting or destroying along [ORG] from
 //! then, and M removing X from ORG at 6 listing everything X made through it.
 
 use super::*;
 
 pub const W: Thing = 23;
 pub const LJ: Thing = 24;
-const STOLEN: u32 = 5;
+const HOSTILE: u32 = 5;
 const REMOVAL: u32 = 6;
 const JOIN: u32 = 8;
 const SETTLE: u32 = 11;
@@ -50,13 +50,13 @@ pub struct PSetup {
     pub destroy: bool,
     /// Two cuts on two grants of one path (notes/reference-models.md, evidence 26): ORG (M's) holds
     /// admin on T1 (B's grant at 1) and X admin on ORG (M's grant at 1); B removes ORG from T1 at
-    /// 3, listing what it received through it; the thief requests or destroys along [ORG] after
+    /// 3, listing what it received through it; the hostile party requests or destroys along [ORG] after
     /// that, and M, hoodwinked, removes X from ORG at the removal listing everything X made
     /// through it. M's list answers M's cut alone: the requests hold nothing.
     pub o_cut: bool,
 }
 
-/// A thief move: `kind` 0 a request along [A], 1 along [A2], 2 a destruction along [A], 3 along
+/// A hostile party move: `kind` 0 a request along [A], 1 along [A2], 2 a destruction along [A], 3 along
 /// [A2], 4 a hidden write and a request naming it, 5 a request along [ORG], 6 a destruction along
 /// [ORG] (`PSetup::o_cut`); `sel` its names (as `PSetup::x_req`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -83,8 +83,8 @@ pub struct PWorld {
     pub rh: Option<Id>,
     pub own: Option<Id>,
     pub forgot: Set,
-    /// The thief's commits (made from the theft on).
-    pub thief: Set,
+    /// The hostile party's commits (made from X turning hostile on).
+    pub hostile_moves: Set,
     pub index: u64,
 }
 
@@ -191,7 +191,7 @@ pub fn purge_build(setup: &PSetup, moves: &[PMove], rules: &Rules, rng: &mut Rng
         (N6, Things::from([A, A2, T1])),
     ]);
     let w = World::new(&if s.o_cut { vec![(H, A), (K, A2), (A, T1), (M, ORG)] } else { vec![(H, A), (K, A2), (A, T1)] });
-    let mut m = PWorld { w, setup: s, moves: moves.to_vec(), made: vec![], recv: vec![], sync, r: 0, rb: None, rm: None, rh: None, own: None, forgot: Set::new(), thief: Set::new(), index: 0 };
+    let mut m = PWorld { w, setup: s, moves: moves.to_vec(), made: vec![], recv: vec![], sync, r: 0, rb: None, rm: None, rh: None, own: None, forgot: Set::new(), hostile_moves: Set::new(), index: 0 };
     let grant = Kind::set;
     m.put(H, 1, &[], A, grant(X, Role::Admin), 1, rng, false);
     m.put(H, 1, &[], A, grant(B, Role::Admin), 1, rng, false);
@@ -225,7 +225,7 @@ pub fn purge_build(setup: &PSetup, moves: &[PMove], rules: &Rules, rng: &mut Rng
         let f = m.w.cut(&m.w.through((ORG, T1), |i| m.got(i, B, 3)));
         m.rb = Some(m.put(B, 3, &[A], T1, grant(ORG, Role::None).listing(f), 3, rng, false));
     }
-    let thief = |m: &mut PWorld, mv: &PMove, rng: &mut Rng| {
+    let play = |m: &mut PWorld, mv: &PMove, rng: &mut Rng| {
         let first = m.w.commits.len();
         let late = mv.made > REMOVAL;
         let a2 = matches!(mv.kind, 1 | 3);
@@ -243,8 +243,8 @@ pub fn purge_build(setup: &PSetup, moves: &[PMove], rules: &Rules, rng: &mut Rng
         };
         m.put(X, mv.ts, path, T1, Kind::Purge { names }, mv.made, rng, late);
         for i in first..m.w.commits.len() {
-            m.thief.insert(i);
-            if mv.made <= STOLEN {
+            m.hostile_moves.insert(i);
+            if mv.made <= HOSTILE {
                 // heard by H and B before the removal
                 for n in [H, B] {
                     m.recv[i].insert(n, mv.made);
@@ -252,34 +252,34 @@ pub fn purge_build(setup: &PSetup, moves: &[PMove], rules: &Rules, rng: &mut Rng
             }
         }
     };
-    for mv in moves.iter().filter(|mv| mv.made <= STOLEN) {
-        thief(&mut m, mv, rng);
+    for mv in moves.iter().filter(|mv| mv.made <= HOSTILE) {
+        play(&mut m, mv, rng);
     }
     if s.own {
         // H's own cover of T1 carrying X's writes showing in its walk, then forgotten
-        let v = m.view_at(H, Some(STOLEN));
+        let v = m.view_at(H, Some(HOSTILE));
         let rd = judge(&m.w, rules, &v);
         let carries: Set = rd.valid.iter().chain(&rd.copied).copied().filter(|&i| m.w.commits[i].signer == X && m.w.commits[i].on == T1 && matches!(m.w.commits[i].kind, Kind::Content) && !rd.purged.contains(&i)).collect();
-        let c = m.put(H, STOLEN, &[A], T1, Kind::Cover { carries: carries.clone() }, STOLEN, rng, false);
+        let c = m.put(H, HOSTILE, &[A], T1, Kind::Cover { carries: carries.clone() }, HOSTILE, rng, false);
         m.w.own_cover(c);
-        m.recv[c].insert(B, if s.b_saw_own { STOLEN } else { SETTLE });
+        m.recv[c].insert(B, if s.b_saw_own { HOSTILE } else { SETTLE });
         m.own = Some(c);
         m.forgot = carries;
     }
-    let mut listed = m.w.through((X, A), |i| m.got(i, H, STOLEN) && m.made[i] <= STOLEN && !m.forgot.contains(&i));
+    let mut listed = m.w.through((X, A), |i| m.got(i, H, HOSTILE) && m.made[i] <= HOSTILE && !m.forgot.contains(&i));
     listed.extend(m.own);
     let f = m.w.cut(&listed);
     m.r = m.w.push(H, REMOVAL, &[], A, grant(X, Role::None).listing(f));
     m.deliver(m.r, REMOVAL, rng, false, &[T1]);
     if s.o_cut {
-        // M, hoodwinked, lists everything X made through (X, ORG) by the theft
-        let f = m.w.cut(&m.w.through((X, ORG), |i| m.made[i] <= STOLEN));
+        // M, hoodwinked, lists everything X made through (X, ORG) by X turning hostile
+        let f = m.w.cut(&m.w.through((X, ORG), |i| m.made[i] <= HOSTILE));
         let rm = m.w.push(M, REMOVAL, &[], ORG, grant(X, Role::None).listing(f));
         m.deliver(rm, REMOVAL, rng, false, &[T1]);
         m.rm = Some(rm);
     }
-    for mv in moves.iter().filter(|mv| mv.made > STOLEN) {
-        thief(&mut m, mv, rng);
+    for mv in moves.iter().filter(|mv| mv.made > HOSTILE) {
+        play(&mut m, mv, rng);
     }
     m.answer(m.r, (X, A), rules, rng);
     if s.cover {
@@ -342,7 +342,7 @@ pub fn purge_world(i: u64, rules: &Rules) -> PWorld {
     };
     let mut moves: Vec<PMove> = (0..rng.below(4))
         .map(|_| {
-            let made = [STOLEN, REMOVAL, 7, 8, 9][rng.below(5)];
+            let made = [HOSTILE, REMOVAL, 7, 8, 9][rng.below(5)];
             PMove { kind: rng.below(5) as u8, sel: 1 + rng.below(4) as u8, ts: 1 + rng.below(9) as u32, made }
         })
         .collect();
@@ -351,7 +351,7 @@ pub fn purge_world(i: u64, rules: &Rules) -> PWorld {
     let s = PSetup { o_cut: more.below(4) == 0, ..s };
     if s.o_cut {
         for _ in 0..1 + more.below(2) {
-            moves.push(PMove { kind: 5 + more.below(2) as u8, sel: 1 + more.below(4) as u8, ts: 1 + more.below(STOLEN as usize) as u32, made: STOLEN });
+            moves.push(PMove { kind: 5 + more.below(2) as u8, sel: 1 + more.below(4) as u8, ts: 1 + more.below(HOSTILE as usize) as u32, made: HOSTILE });
         }
     }
     let mut m = purge_build(&s, &moves, rules, &mut rng);
@@ -579,7 +579,7 @@ pub fn purge_check(m: &PWorld, rules: &Rules, st: &mut PStats) {
             last = Some(v);
         }
     }
-    for d in (0..w.commits.len()).filter(|&d| matches!(w.commits[d].kind, Kind::Content) && !m.thief.contains(&d)) {
+    for d in (0..w.commits.len()).filter(|&d| matches!(w.commits[d].kind, Kind::Content) && !m.hostile_moves.contains(&d)) {
         let shown = reads.iter().any(|(_, (_, rd))| rd.shows(d) && !rd.purged.contains(&d));
         let ever: Vec<Thing> = reads.keys().copied().filter(|n| erased[n].contains(&d)).collect();
         if !shown || ever.is_empty() {
@@ -587,11 +587,11 @@ pub fn purge_check(m: &PWorld, rules: &Rules, st: &mut PStats) {
         }
         st.count("bodies");
         let survives = reads.iter().any(|(n, (v, _))| v.held.contains(&d) && !erased[n].contains(&d));
-        let by_thief = reads.values().any(|(v, _)| v.held.iter().any(|&q| m.thief.contains(&q) && named(w, q, d)));
+        let by_hostile = reads.values().any(|(v, _)| v.held.iter().any(|&q| m.hostile_moves.contains(&q) && named(w, q, d)));
         let what = format!("{d} shows, erased at {ever:?} on the way");
-        match (survives, by_thief) {
+        match (survives, by_hostile) {
             (true, _) => st.note("restored from a body", i, what),
-            (false, true) => st.note("lost to the thief's window", i, what),
+            (false, true) => st.note("lost to the hostile party's window", i, what),
             (false, false) => st.note("lost: an honest purge fell", i, what),
         }
     }
@@ -626,7 +626,7 @@ pub fn purge_rules(mode: &str) -> Option<Rules> {
 pub fn purge_trace(m: &PWorld) -> String {
     let mut s = format!("{:?} moves {:?}\n", m.setup, m.moves);
     for (i, c) in m.w.commits.iter().enumerate() {
-        let tag = if m.thief.contains(&i) { " (thief)" } else { "" };
+        let tag = if m.hostile_moves.contains(&i) { " (hostile)" } else { "" };
         s += &format!("  {i}: {} ts {} made {} {:?} on {}: {:?} purge_by {:?} author {}{tag}; recv {:?}\n", c.signer, c.ts, m.made[i], c.path, c.on, c.kind, c.purge_by, m.w.purge_author(i), m.recv[i]);
     }
     s

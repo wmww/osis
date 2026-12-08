@@ -454,7 +454,7 @@ fn paths_tiny_agree_plain() {
     assert!(f.is_empty(), "{}", f.join("\n"));
 }
 
-// spec/validity.md §1: the walk reads the stolen-node story's worlds at every node as the
+// spec/validity.md §1: the walk reads the removed-node story's worlds at every node as the
 // model does (disputes in a few).
 #[test]
 #[ignore = "property"]

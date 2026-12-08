@@ -1,4 +1,4 @@
-//! Box and wrap openers (spec/wire.md §7, spec/keys.md §4, spec/crypto.md §4) on attacker bytes under fixed
+//! Box and wrap openers (spec/wire.md §7, spec/keys.md §4, spec/crypto.md §4) on hostile bytes under fixed
 //! keys, plus the `secrets.0` and `keys.0` value decoders: never panic.
 #![no_main]
 

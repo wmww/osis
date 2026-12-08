@@ -63,7 +63,7 @@ fn a_removed_signers_backdated_request_or_destruction_takes_nothing() {
 
 /// A destruction is judged as any request (spec/history.md §11 Destruction): Z, admin of T1 by
 /// H's direct grant (or of A), destroys T1 at 4; H's removal of Z from that grant at 6, listing
-/// nothing, takes its right, as it would from a thief's backdated destruction made after the
+/// nothing, takes its right, as it would from a hostile party's backdated destruction made after the
 /// removal (one held set); listed by the removal it stands.
 #[test]
 fn a_destruction_falls_with_a_later_cut_as_any_request() {
@@ -202,9 +202,9 @@ fn an_own_cover_whose_path_gave_no_role_stands_by_nothing() {
 }
 
 /// The pair (notes/purge-model.md, Indistinguishable pairs): an honest X purging at 4, witnessed by
-/// B, before H removes it, and a thief with X's key making the same request in the window before the
+/// B, before H removes it, and a hostile party with X's key making the same request in the window before the
 /// removal, witnessed by B. The held sets are one, so every rule reads them alike: keeping a witnessed
-/// request keeps the thief's window request too, as with content (accepted: the window), and a thief
+/// request keeps the hostile party's window request too, as with content (accepted: the window), and a hostile party
 /// request made after the removal is witnessed by no one.
 #[test]
 fn a_request_made_after_the_removal_is_kept_by_no_witness() {
@@ -213,7 +213,7 @@ fn a_request_made_after_the_removal_is_kept_by_no_witness() {
     let h = content(&mut w, H, 2, &[A], PurgeBy::Admin);
     let q = w.request(X, 4, &[A], T1, Names::Aspect);
     let r = w.grant(H, 6, &[], A, X, Gone, &[]);
-    // an honest addendum lists what its writer received by the removal's `ts`: the thief's request
+    // an honest addendum lists what its writer received by the removal's `ts`: the hostile party's request
     // made after it is in no honest addendum; a colluding writer's is a writer's word (as content)
     w.addendum(B, 7, &[A], T1, r, &[]);
     assert!(!read(&w, &rules, &[r]).purged.contains(&h), "{q}");
@@ -239,7 +239,7 @@ fn purge_worlds_hold_plain() {
     assert!(purge_run_from(0, n, &Rules::fixed()).fails.contains_key("purge kept"));
     assert!(purge_run_from(0, n, &Rules { purge_at_key: true, ..Rules::purging() }).fails.contains_key("purge safety"));
     assert!(purge_run_from(0, n, &Rules { own_cover: false, ..Rules::purging() }).fails.contains_key("own cover"));
-    // a cut's list answering every cut of the path: the thief's requests along [ORG] past B's cut
+    // a cut's list answering every cut of the path: the hostile party's requests along [ORG] past B's cut
     assert!(purge_run_from(0, n, &Rules { answers: Answers::AnyCut, ..Rules::purging() }).fails.contains_key("purge safety"));
 }
 

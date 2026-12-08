@@ -112,14 +112,14 @@ fn world(deep: bool) -> (World, Tid, Tid) {
     (w, a, t)
 }
 
-/// The thief (issues/removed-key-writes-show-far.md): the network splits (X meets only Eve,
+/// A removed key writes on (issues/removed-key-writes-show-far.md): the network splits (X meets only Eve,
 /// Alice and Eve only Carol, K nobody); X removes K's account from A; then K, unaware, writes T
 /// through A and gives it to Carol's store alone. Eve reads T and holds the removal; she does
 /// not write T, so she logs the removal's copy under T's thing unit unstamped. Carol, keeping T
 /// unread, holds that unit as a stub and pulls it by the stream (spec/sync-judgement.md §4 Between
 /// readers: no Deposit item goes there) and logs it (her own copy, or Alice's stamped one once
 /// Alice holds it), and Alice, who meets only Carol, drops K's write.
-fn thief(deep: bool) {
+fn removed_key_writes(deep: bool) {
     let (mut w, a, t) = world(deep);
     let keep = [(X, EVE), (ALICE, CAROL), (EVE, CAROL)];
     for i in 0..5 {
@@ -134,7 +134,7 @@ fn thief(deep: bool) {
     w.run();
     w.write(K, |e| {
         let mut m = Mutation::new();
-        m.set(t, &ak(), &Value::Str("stolen".into())).unwrap();
+        m.set(t, &ak(), &Value::Str("late".into())).unwrap();
         e.commit(m).unwrap().expect("K writes T")
     });
     w.rejoin(K, CAROL);
@@ -153,7 +153,7 @@ fn thief(deep: bool) {
 // roster, is the hop removed, so the removal is A's current key commit, in T's walk's excerpt.
 #[test]
 fn a_reader_holding_a_removal_of_a_holder_logs_it_in_the_unit() {
-    thief(false);
+    removed_key_writes(false);
 }
 
 // spec/sync-judgement.md §2 (Logging certificates; Evidence of a unit), spec/keys.md §5 (Carried
@@ -161,5 +161,5 @@ fn a_reader_holding_a_removal_of_a_holder_logs_it_in_the_unit() {
 // the removal reaches T as evidence of K's write and as the lowering O's new keyset carries.
 #[test]
 fn a_reader_holding_a_removal_on_the_path_logs_it_in_the_unit() {
-    thief(true);
+    removed_key_writes(true);
 }

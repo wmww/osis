@@ -1,7 +1,7 @@
 //! Reference models of the role rules, independent of any osis crate: oracles for osis-perm,
 //! osis-engine and held-model, never patched to match the implementation. Modules:
 //! - `paths`: the role timeline, content validity and purge rights along stated paths
-//!   (spec/permissions.md §1.4 Path, §2, spec/validity.md §1, §2, spec/history.md §2), the stolen-node story over them and the
+//!   (spec/permissions.md §1.4 Path, §2, spec/validity.md §1, §2, spec/history.md §2), the removed-node story over them and the
 //!   purge worlds (README.md, Paths; findings in notes/reference-models.md (roles-model paths)). osis-perm's
 //!   `paths::` differentials and held-model's judgment read it. Searches `paths`, `paths-exh`,
 //!   `paths-tiny*`, `paths-purge`.

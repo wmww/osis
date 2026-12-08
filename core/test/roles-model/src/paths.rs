@@ -81,7 +81,7 @@
 //! - **Evidence** (`evidence`): the least set holding a unit's commits and every grant write on
 //!   a grant of a held commit's path.
 //!
-//! `Sim` plays the stolen-node story over that rule (parties, ticks, honest writing and the
+//! `Sim` plays the removed-node story over that rule (parties, ticks, honest writing and the
 //! properties: `Sim::build`, `check`); `rotations` is a small keys layer for A's epochs under a
 //! standing dispute.
 
@@ -266,7 +266,7 @@ pub enum Sides {
     /// Control `-choice-seeds`: a choice drops only the lowerings its seeds take and those whose
     /// seeds take it, not an earlier lowering of a hop of its own path.
     ChoiceSeeds,
-    /// Control `-key-own`: a node's own writes are those its key signed, a thief's among them.
+    /// Control `-key-own`: a node's own writes are those its key signed, a hostile party's among them.
     KeyOwn,
     /// Control `-untold`: no counter-removal is reported (F5).
     Untold,

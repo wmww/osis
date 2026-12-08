@@ -50,7 +50,7 @@ This keeps the walk whole. Taking the role out with the box makes the walk read 
 Cost: a thing whose only rotators on a side reach it through a grant made on the other side is not rotated on that side until an admin there grants again. Granting again is safe: the grant rotates, and the new epoch's history holds the shared epochs and that side's own.
 
 ## The store
-A store on a side fails: in a direct fight the sides differ in validity before they differ in exclusion, so at a store on the thief's side every rotation of the honest party is invalid and no head rule reading the store's side serves the honest side (`FT_text`). No user stands behind a store to notice and choose. So **a node keeping a unit unread judges each operation by every side of the fights it holds, and takes it where one side takes it whole**:
+A store on a side fails: in a direct fight the sides differ in validity before they differ in exclusion, so at a store on the removed party's side every rotation of the honest party is invalid and no head rule reading the store's side serves the honest side (`FT_text`). No user stands behind a store to notice and choose. So **a node keeping a unit unread judges each operation by every side of the fights it holds, and takes it where one side takes it whole**:
 - **Head**: the head epochs of every side, each side's by its own reading and exclusion.
 - **Stamp, open**: taken where the key is of some side's head. Role commits give where they give on some side.
 - **Delete**: one side must have the signing key at its head and take the entry's stamp. A party deletes what its side stamped or inherited, never what only the other side takes. Either may delete entries stamped before the fight; the other side's readers log what they must hold again under their own stamps, so each side ends with its own copy and nothing loops.
@@ -67,7 +67,7 @@ The subsystem is the walk wrapper (trust set, probes, F, defeated, the sides of 
 - **Forks as a filter** (a node's sides pick a subset of held commits that reads as a history with no fight, every other rule running over it): which side a commit is on is its writer's local view, which nothing signed records, so the filter guessed it from names with a rule per naming path (16 fork-only rules outside the subsystem against 5 here). It also deleted its own inputs (dropping a filtered commit changed the filter, so readings depended on release history), and its fixpoint was not monotone (none or several).
 - **An exact causal frontier** (each commit carries its author's causal heads): breaks locality; heads unbounded.
 - **Per-thing or per-hop exclusion**: per hop is the trust set itself; per thing loses honest third parties' writes; neither reaches keys.
-- **Stores on a side**: the honest side loses every store an arrival order or the thief's first move takes (The store).
+- **Stores on a side**: the honest side loses every store an arrival order or the removed party's first move takes (The store).
 - **Excluding an epoch for a box at a keyset not taken in, or carrying it in no history**: takes the shared epoch, and what was written under it before the fight, from a side at a hostile writer's wish (`FG_exclude`, `FG_nocarry`).
 - **A box put later stale by any name its epoch lacks** (no fork words; would close the race of a writer not yet holding the fight): most grants with history would rotate every role granted, boxing every holder, for a leak only a fight opens.
 - **Reading the rule at sealing only**: leaks (`FG_sealer`).
@@ -76,7 +76,7 @@ The subsystem is the walk wrapper (trust set, probes, F, defeated, the sides of 
 - **Shared epochs**: a write under an epoch naming no fork lowering, made before the fight or after, counts on both sides, and an admin of either side may give its side's forked holder that history, including writes made on one side after the other side's rotation listed the epoch.
 - **Races**: a box or epoch of the other side that has not reached a writer does not stop its write, as main's race of a keyset made without knowing a removal. A writer not holding the fight writes under an epoch holding a box put later, and the other side's history hands those writes on.
 - **A backdated lowering reaches back to its stamp on its own side.**
-- **No-order readers take the walk's side** (the backdater's); a device invited after the fight reads itself no member until its user chooses.
+- **No-order readers take the walk's side** (the backdater's); a node paired after the fight reads itself no member until its user chooses.
 - **At a store**: each party keeps its pre-fight access while the fight stands, and a flood from either side can push the unit to its cap, where its oldest entries go whichever side stamped them.
 - **Forced rotations**: a hostile writer, or one not holding the fight, may box the forked holder into a shared epoch, making it stale on both sides: one rotation per side per such box.
 - **Costs carried**: the write-epoch header (about 40 bytes per thing per commit); one more rotation where a node knows a removal below a holder left out with nothing recorded; the one-side stall under Roles and keys.

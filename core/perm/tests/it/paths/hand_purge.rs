@@ -94,7 +94,7 @@ fn a_removed_signers_backdated_request_or_destruction_takes_nothing() {
 
 // spec/history.md §11 Destruction: a destruction is judged as any request: Z, admin of T1 by
 // H's direct grant (or of A), destroys T1 at 4; H's removal of Z from that grant at 6, listing
-// nothing, takes its right, as it would from a thief's backdated destruction made after the
+// nothing, takes its right, as it would from a hostile party's backdated destruction made after the
 // removal (one held set); listed by the removal it stands.
 #[test]
 fn a_destruction_falls_with_a_later_cut_as_any_request() {

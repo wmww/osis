@@ -241,7 +241,7 @@ pub(super) fn soup(i: u64) -> (BTreeMap<Tid, Holder>, Vec<Commit>) {
     (records, commits)
 }
 
-// The walk reads attacker-written commits: random soups judge without panicking, read as from
+// The walk reads hostile-written commits: random soups judge without panicking, read as from
 // scratch however they arrive (each `Changed` exact), and under each single trusted write.
 #[test]
 fn random_part_soups_judge_alike_however_they_arrive() {

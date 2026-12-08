@@ -295,13 +295,13 @@ fn gaps_a_removal_on_a_path_through_a_read_hop_is_the_gap_once_it_decides() {
     }
 }
 
-/// The thief reads as never written what it withholds: the stolen K writes D through [A]; Q, an
-/// admin of A by X's grant, gives Z read there (a fresh grant below write, which the thief never
+/// The removed writer reads as never written what it withholds: the removed K writes D through [A]; Q, an
+/// admin of A by X's grant, gives Z read there (a fresh grant below write, which the removed writer never
 /// logs); X makes K and Z admins in one commit, whose part on (Z, A) names the entry Q's grant
-/// created. The thief logs its write, X's grants to K and their commit, and not X's grant to Q:
+/// created. The removed writer logs its write, X's grants to K and their commit, and not X's grant to Q:
 /// only Q's withheld grant brings it, so D's reader would hold it requiring nothing of it (P4).
 #[test]
-fn gaps_the_thief_logs_nothing_only_a_grant_it_withholds_brings() {
+fn gaps_the_removed_writer_logs_nothing_only_a_grant_it_withholds_brings() {
     let pw = paths::World::new(&[(X, A), (Y, D)]);
     let mut w = World::new(pw, &[A, D]);
     let (x, y, q, k) = (w.node(true, &[A]), w.node(true, &[D]), w.node(true, &[A]), w.node(false, &[A, D]));
@@ -318,7 +318,7 @@ fn gaps_the_thief_logs_nothing_only_a_grant_it_withholds_brings() {
 
 /// A removal riding another write (`wide` seed 14204407714, split, shrunk): X removes K and Q from A in one commit; Q
 /// (its node honest, syncing A and D) then writes D through [A], A holding only read on D; the
-/// stolen K writes R through [A]. Y syncs D and R; nobody honest syncs A and R. The removal reaches
+/// removed K writes R through [A]. Y syncs D and R; nobody honest syncs A and R. The removal reaches
 /// R by riding Q's write: D's evidence takes every grant write on (Q, A), the removal's commit
 /// among them, and with it every write on the grants that commit sets, so Y holds it and R's reader
 /// requires it: no gap.
@@ -340,9 +340,9 @@ fn gaps_a_removal_rides_a_write_through_a_read_hop() {
     }
 }
 
-/// Finding 23 (`wide` seed 14204407685, shrunk): the stolen K writes R through [A, O], A holding
+/// Finding 23 (`wide` seed 14204407685, shrunk): the removed K writes R through [A, O], A holding
 /// only read on O (W's grant), O write on R; X, W and Y each sync their own thing alone and the
-/// thief logs no grant giving below write. The node holding everything judges the write invalid
+/// removed writer logs no grant giving below write. The node holding everything judges the write invalid
 /// (no write reaches R through a read hop); R's reader holds no grant write on (A, O) and pends:
 /// W's read grant is evidence of the write, but no node holding it syncs R. Lazy delivery leaves it
 /// behind as it does a removal: every rule holds against its reference and the gap is at R,

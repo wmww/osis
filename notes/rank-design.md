@@ -26,9 +26,9 @@ Today's judged-once verdicts, drops, `keeps` and passes stay as they are (a void
 - Removal power is a strict order at each point of the timeline, so no fight: a counter-removal by a junior is invalid whatever its timestamp. Every node computes one result; no sides.
 - Backdating is handled by the lowering's list, as for writers today: a lowering names the commits resting on its hop that its author had received, and the lowered party's unlisted acts ordered before it within its author's reach are dropped. With rank only the senior's lowering is valid, so the list voids the junior's backdated acts and nothing voids the senior's.
 - A holder that moved itself junior still acted as the senior it was at an earlier `ts`: a backdated act from then stands against those it then outranked (the model's properties exclude it; it is the holder's own choice to move junior while keeping its key).
-- Equal ranks with nothing senior are permanent peers: an account either sets up a senior recovery holder or cannot remove its devices remotely.
+- Equal ranks with nothing senior are permanent peers: an account either sets up a senior holder or none of its nodes can remove another.
 - Keys are unaffected: every admin holds admin secrets; every rotation boxes every current holder. A key's admin grant carries a rank like any grant.
-- Taking the most senior rank's key takes the thing: keep it offline (recovery key). A thief holding a junior admin can make nothing senior to its own rank, which answers most of issues/recovery-design.md.
+- Taking the most senior rank's key takes the thing: keep it offline. A hostile junior admin can make nothing senior to its own rank, which answers most of issues/recovery-design.md.
 
 ## The model
 roles-model `paths::rank` (core/test/roles-model/src/paths/rank.rs): self-contained, grant writes only (no `until`, may-grant, keys or content). Properties: `order` (any arrival order reads alike; the reading has no other input), `dispute` (trusting a lowering as today's trust set does, its seeds limited to authors it outranked, never changes whether it applies), `undone`, `survived`, `kept` (a lowering's lowered party's later acts never undo it, never apply with a need it took, never undo what it listed), `honest` (honest histories read as today's where rank did not act). Hand worlds: one per ability and per rule above.

@@ -31,7 +31,7 @@ pub(crate) fn listed(p: &osis_engine::local_peer::Peer) -> Vec<osis_engine::side
 
 /// Admins `a` (peer 0) and `b` (peer 1) of thing `t` (mint admin `c`, peer 2) remove each
 /// other, neither having seen the other's removal: `b` removes `a` at a later time (`w`), `a`
-/// removes `b` stamped earlier (`r`: the thief backdating, or a clock behind). Peer 2 and any
+/// removes `b` stamped earlier (`r`: backdated, or a clock behind). Peer 2 and any
 /// peers after it hold neither yet.
 pub(crate) struct Fight {
     pub(crate) lp: LocalPeer,
@@ -124,7 +124,7 @@ fn backdated_removal_loses_where_the_honest_one_was_first() {
     assert_eq!(admins(&f, 3), (true, false));
     f.lp.peers[3].drain_events();
     send_carried(&mut f.lp, 1, 3, &w);
-    assert_eq!(admins(&f, 3), (true, false), "first received: the thief's side, warned");
+    assert_eq!(admins(&f, 3), (true, false), "first received: the backdated side, warned");
     assert_eq!(detected(&f.lp, 3), vec![(f.a, f.lp.peers[1].engine.tid(), false)]);
     let d = the_dispute(&f, 3);
     assert_eq!(d.side, None, "the seed held before the removal: no order, no side");

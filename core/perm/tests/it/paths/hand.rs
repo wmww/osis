@@ -65,7 +65,7 @@ fn descent_leaves_and_until() {
             w.push_marked(H, 4, &[], T1, Kind::Content, &[0]);
             (w, vec![vec![]])
         }),
-        // The thief with the far ancestor's key (spec/permissions.md §1.4 Path, Direct mark): backdated marked writes
+        // The hostile party with the far ancestor's key (spec/permissions.md §1.4 Path, Direct mark): backdated marked writes
         // fall with the removal of H's direct grant, trusted or not.
         ("a_removed_far_ancestors_backdated_marked_writes_fall", || {
             let mut w = account();
@@ -426,7 +426,7 @@ fn a_lowerings_check_does_not_read_what_its_drops_free() {
 }
 
 #[test]
-fn a_thiefs_lowering_after_the_removal_holds_nothing() {
+fn a_removed_admins_lowering_after_the_removal_holds_nothing() {
     for by_z in [false, true] {
         let mut w = minted_by(M);
         let gh = w.grant(M, 1, &[], A, H, Admin, &[]);
@@ -545,7 +545,7 @@ fn lists_trust_seeds_disputes() {
             let r = w.grant(H, 6, &[], A, X, Gone, &[]);
             (w, vec![vec![r]])
         }),
-        ("a_party_removed_before_the_theft_stays_removed", || {
+        ("a_party_removed_earlier_stays_removed", || {
             let (mut w, ..) = paired();
             let g5 = w.grant(H, 1, &[], A, N5, Admin, &[]);
             let out = w.grant(X, 3, &[], A, N5, Gone, &[g5]);
@@ -590,8 +590,8 @@ fn lists_trust_seeds_disputes() {
             w.push(H, 1, &[A], T1, Kind::set(A2, Admin));
             w.grant_flagged(K, 1, &[], A2, X, Write, &[]);
             w.push(X, 4, &[A2], T1, Kind::set(G, Read));
-            let kiosk = w.push(B, 6, &[A], T1, Kind::set(A2, Write).may_grant());
-            (w, vec![vec![], vec![kiosk]])
+            let flagged = w.push(B, 6, &[A], T1, Kind::set(A2, Write).may_grant());
+            (w, vec![vec![], vec![flagged]])
         }),
     ]);
 }
@@ -884,7 +884,7 @@ fn redeem(w: &mut World, ts: u32, r: Thing) -> Vec<Id> {
     w.commit(L, ts, &[], LK, vec![Kind::set(r, Read), Kind::set(L, Gone)])
 }
 
-// spec/links.md §1 Single use: the single-use link redemption, once, twice concurrently, and a thief
+// spec/links.md §1 Single use: the single-use link redemption, once, twice concurrently, and a party
 // with the link key after it.
 #[test]
 fn a_link_redemption_grants_once_and_ends_the_link() {
@@ -917,19 +917,19 @@ fn a_link_redemption_grants_once_and_ends_the_link() {
 // `a_single_use_link_redeemed_twice_stays_with_the_redemption_the_sharer_listed`, its worlds.
 #[test]
 fn a_single_use_link_redeemed_twice_stays_with_the_redemption_the_sharer_listed() {
-    // (the thief's ts, the seen redeemer's ts, the sharer lists the thief's too, single use)
+    // (the unseen redeemer's ts, the seen redeemer's ts, the sharer lists the unseen one's too, single use)
     for (t2, t1, both, single) in [(3, 4, false, true), (2, 3, false, true), (4, 3, false, true), (3, 4, true, true), (3, 4, false, false)] {
         for neither in [false, true] {
             let mut w = link();
             let one = |w: &mut World, ts: u32, r: Thing| if single { redeem(w, ts, r) } else { vec![w.push(L, ts, &[], LK, Kind::set(r, Read))] };
-            let (seen, thief) = if t2 < t1 {
+            let (seen, other) = if t2 < t1 {
                 let b = one(&mut w, t2, R2);
                 (one(&mut w, t1, R1), b)
             } else {
                 let a = one(&mut w, t1, R1);
                 (a, one(&mut w, t2, R2))
             };
-            let list: Vec<Id> = if neither { vec![] } else if both { seen.iter().chain(&thief).copied().collect() } else { seen.clone() };
+            let list: Vec<Id> = if neither { vec![] } else if both { seen.iter().chain(&other).copied().collect() } else { seen.clone() };
             let end = w.push(H, 6, &[A], LK, Kind::set(L, Gone).listing(w.cut(&list)));
             agree_all(&w, &[]);
             agree_all(&w, &[end]);

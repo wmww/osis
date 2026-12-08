@@ -184,9 +184,9 @@ fn forgotten_goes_with_its_thing() {
     assert!(!e.local_census().unwrap().contains_key("f/"), "gone with the thing");
 }
 
-/// Alice's (peer 0's) thing with Bob (1) its writer and Eve (2) its reader. Bob writes C = 5 on
+/// Alice's (peer 0's) thing with Bob (1) its writer and R (2) its reader. Bob writes C = 5 on
 /// `x:a`, then replaces it with 6, 7, ...: `shared` replaces everyone gets, then `only` that only
-/// Eve gets, and Eve drops C. Returns the thing, C and the shared replaces.
+/// R gets, and R drops C. Returns the thing, C and the shared replaces.
 fn bob_replaces(shared: i64, only: i64) -> (LocalPeer, Tid, CommitId, Vec<CommitId>) {
     let (mut lp, t) = LocalPeer::cached("retention::tests_own::writer_and_reader", || {
         let mut lp = LocalPeer::fresh(3, T0);
@@ -222,7 +222,7 @@ fn bob_replaces(shared: i64, only: i64) -> (LocalPeer, Tid, CommitId, Vec<Commit
     (lp, t, c, qs)
 }
 
-/// Alice removes Bob, then syncs with Eve.
+/// Alice removes Bob, then syncs with R.
 fn remove_bob(lp: &mut LocalPeer, t: Tid) {
     lp.advance(1000);
     let bob = lp.peers[1].engine.tid();
@@ -231,8 +231,8 @@ fn remove_bob(lp: &mut LocalPeer, t: Tid) {
     lp.sync(0, 2).unwrap();
 }
 
-/// Whether C's part on `x:a` is missing at Eve.
-fn missing_at_eve(lp: &LocalPeer, t: Tid, c: &CommitId) -> bool {
+/// Whether C's part on `x:a` is missing at R.
+fn missing_at_reader(lp: &LocalPeer, t: Tid, c: &CommitId) -> bool {
     let e2 = &lp.peers[2].engine;
     let ai = e2.core.ix.commits.get(c).unwrap().view.aspect(&t, "x:a.0").unwrap();
     e2.core.ix.commits.get(c).unwrap().missing(ai)
@@ -240,7 +240,7 @@ fn missing_at_eve(lp: &LocalPeer, t: Tid, c: &CommitId) -> bool {
 
 // spec/history.md §6 Own replaces, spec/validity.md §2.6: own replaces that turn invalid give
 // nothing: the commit dropped under them alone is missing again, and once it comes back the node
-// reads as one that never dropped it. Bob writes C, then two replaces only the reader Eve gets;
+// reads as one that never dropped it. Bob writes C, then two replaces only the reader R gets;
 // Alice removes Bob without having received them.
 #[test]
 fn invalid_own_replaces_give_back_what_they_covered() {
@@ -248,17 +248,17 @@ fn invalid_own_replaces_give_back_what_they_covered() {
     let a = ak("x:a.0");
     assert_eq!(lp.peers[2].engine.get(&t, &a).unwrap(), Some(Value::Int(7)));
     remove_bob(&mut lp, t);
-    assert!(missing_at_eve(&lp, t, &c), "C is missing again");
+    assert!(missing_at_reader(&lp, t, &c), "C is missing again");
     let pk = lp.peers[0].engine.package(&c).unwrap().unwrap();
     lp.deliver(2, &pk).unwrap();
     assert_eq!(lp.peers[0].engine.get(&t, &a).unwrap(), Some(Value::Int(5)), "Alice never held the replaces");
-    assert_eq!(lp.peers[2].engine.get(&t, &a).unwrap(), Some(Value::Int(5)), "Eve reads as Alice");
+    assert_eq!(lp.peers[2].engine.get(&t, &a).unwrap(), Some(Value::Int(5)), "R reads as Alice");
 }
 
 // spec/history.md §6 Own replaces, spec/validity.md §2.6: a commit dropped under two own
 // replaces is missing again once one of them turns invalid, as one never dropped is uncovered
 // then (a single own replace covers nothing). Bob writes C and a replace everyone gets, then a
-// second replace only the reader Eve gets; Alice removes Bob without having received it. Eve
+// second replace only the reader R gets; Alice removes Bob without having received it. R
 // keeping C dropped would delete at peers what Alice, holding C uncovered, logs.
 #[test]
 fn one_own_replace_left_covers_nothing() {
@@ -266,8 +266,8 @@ fn one_own_replace_left_covers_nothing() {
     let a = ak("x:a.0");
     remove_bob(&mut lp, t);
     assert_eq!(lp.peers[0].engine.covered(&qs[0], &c, &t, &a).unwrap(), Some(false), "Alice: one own replace covers nothing");
-    assert!(missing_at_eve(&lp, t, &c), "Eve: C is missing again");
-    assert_eq!(lp.peers[2].engine.get(&t, &a).unwrap(), Some(Value::Int(6)), "Eve reads as Alice");
+    assert!(missing_at_reader(&lp, t, &c), "R: C is missing again");
+    assert_eq!(lp.peers[2].engine.get(&t, &a).unwrap(), Some(Value::Int(6)), "R reads as Alice");
     assert_eq!(lp.peers[0].engine.get(&t, &a).unwrap(), Some(Value::Int(6)));
 }
 
@@ -293,8 +293,8 @@ fn delta_live_is_the_deltas_own() {
 
 // spec/history.md §6 Own replaces: what stays dropped under own replaces is a function of what
 // is held, as `covered` judges it, not of which replaces it dropped under. Bob writes C and two
-// replaces everyone gets, then a third only the reader Eve gets; Eve drops C under the two
-// newest; Alice removes Bob without the third. Two valid later replaces are still held at Eve,
+// replaces everyone gets, then a third only the reader R gets; R drops C under the two
+// newest; Alice removes Bob without the third. Two valid later replaces are still held at R,
 // so C stays dropped there, as Alice, holding C, judges it covered.
 #[test]
 fn any_two_held_own_replaces_keep_a_drop() {
@@ -302,8 +302,8 @@ fn any_two_held_own_replaces_keep_a_drop() {
     let a = ak("x:a.0");
     remove_bob(&mut lp, t);
     assert_eq!(lp.peers[0].engine.covered(&qs[0], &c, &t, &a).unwrap(), Some(true), "Alice: two own replaces cover C");
-    assert_eq!(lp.peers[2].engine.covered(&qs[0], &c, &t, &a).unwrap(), Some(true), "Eve: the same two");
-    assert!(!missing_at_eve(&lp, t, &c), "Eve: C stays dropped");
-    assert_eq!(lp.peers[2].engine.get(&t, &a).unwrap(), Some(Value::Int(7)), "Eve reads as Alice");
+    assert_eq!(lp.peers[2].engine.covered(&qs[0], &c, &t, &a).unwrap(), Some(true), "R: the same two");
+    assert!(!missing_at_reader(&lp, t, &c), "R: C stays dropped");
+    assert_eq!(lp.peers[2].engine.get(&t, &a).unwrap(), Some(Value::Int(7)), "R reads as Alice");
     assert_eq!(lp.peers[0].engine.get(&t, &a).unwrap(), Some(Value::Int(7)));
 }
