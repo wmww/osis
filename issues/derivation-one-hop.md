@@ -1,5 +1,5 @@
 # Derivation could be one hop
-> Summary: Deriving only from random epochs of the mint admin would make every derivation one hop (spec/wire.md §4 Section's derivation list, `MAX_CHAIN_DEPTH`, the composing clause of spec/keys.md §3 Derived epochs, the chain walks in `Core::epochs`, `write::epochs_root`, `section_chain`), but a mint admin's derived epochs from before it was made an actor are still derived from in ordinary worlds, and a node lacking the admin's own mint admin cannot tell them from random ones.
+> Summary: Deriving only from random epochs of the mint admin would make every derivation one hop (spec/wire.md §4 Section's derivation list, `MAX_CHAIN_DEPTH`, the composing clause of spec/keys.md §3 Derived epochs, the chain walks in `Core::epochs`, `write::write_under`, `section_chain`), but a mint admin's derived epochs from before it was made an actor are still derived from in ordinary worlds, and a node lacking the admin's own mint admin cannot tell them from random ones.
 > Priority: low
 > Tags: engine, keys, wire, spec
 

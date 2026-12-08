@@ -98,8 +98,10 @@ fn holds_at(core: &Core, a: &Tid, min: Role) -> bool {
 
 /// The node's role on `a` (spec/sync-set.md §2 The node's role) as `Engine::role_on` reports it: the
 /// role the node's writes are checked by (`engine::write::check_role`, signed as its node thing),
-/// where the node holds `a` for reading by keys (`role_here`), else `role_here`'s, since it
-/// writes only what it reads (spec/sync-set.md §2 Writing). That is the best effective role its
+/// where the node holds `a` for reading by keys (`role_here`) and holds a read secret of it, else
+/// `role_here`'s, or sync where it holds only a sync secret (its read keys not arrived), since it
+/// writes only what it reads (spec/sync-set.md §2 Writing); at most read while no read secret it
+/// holds is established (spec/keys.md §11 Writing). That is the best effective role its
 /// node thing and the public (its grant gives every party its role, spec/permissions.md §1.2)
 /// hold on `a` now by `a`'s grants as the node holds them, `until` honoured (`Core::role_now`),
 /// keyless grants counting (spec/keys.md §2 Key access), and a held link key's at most read: the
@@ -112,12 +114,19 @@ pub(crate) fn node_role(core: &Core, a: &Tid) -> Option<Role> {
     if keyed < Some(Role::Read) {
         return keyed;
     }
+    // its keys not arrived: it holds `a` unread or as a stub, and writes nothing there; or none
+    // it holds is established yet (spec/keys.md §9), so it reads and writes nothing there yet
+    let keys = crate::engine::write::read_keys(core, a);
+    if keys == crate::engine::write::ReadKeys::None {
+        return core.epochs(a).filter(|e| !e.role(Role::Sync).held_newest_first().is_empty()).map(|_| Role::Sync);
+    }
+    let cap = if keys == crate::engine::write::ReadKeys::Established { Role::Admin } else { Role::Read };
     let me = core.tid();
     let role = |m: &Tid| core.role_now(m, a).map(|r| if *m == me || *m == Tid::PUBLIC { r } else { r.min(Role::Read) });
     if !grants_count(core, a) {
-        return role(&Tid::PUBLIC);
+        return role(&Tid::PUBLIC).map(|r| r.min(cap));
     }
-    held_by(core, a, role)
+    held_by(core, a, role).map(|r| r.min(cap))
 }
 
 /// What the node holds on `a` for keys (spec/keys.md §2 Holds): the best role its own things

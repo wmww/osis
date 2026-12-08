@@ -1196,7 +1196,7 @@ fn single_use_loser_reads_again_once_finalized() {
         let r = lp.peers[i].engine.roster(&link.k);
         assert!(r.contains_key(&ps1) && !r.contains_key(&ps2) && !r.contains_key(&l), "peer {i}: {r:?}");
     }
-    assert_eq!(lp.peers[1].engine.role_on(&d), Some(Role::Read));
+    assert_eq!(lp.peers[1].engine.role_on(&d), Some(Role::Sync), "its read keys not back yet, peer 1 reads nothing (spec/sync-set.md §2 Node closure)");
     send_carried(&mut lp, 1, 2, &late);
     send_carried(&mut lp, 0, 2, &fin.commits);
     assert!(!lp.peers[2].engine.roster(&link.k).contains_key(&ps2));
@@ -1204,6 +1204,7 @@ fn single_use_loser_reads_again_once_finalized() {
     assert!(dropped.contains(&link.k), "{dropped:?}");
     // peer 1 fetches again what it dropped, now that it syncs K's units
     spread(&mut lp);
+    assert_eq!(lp.peers[1].engine.role_on(&d), Some(Role::Read));
     assert_eq!(sealed_write(&mut lp, 0, d, "after"), BTreeSet::from([1]), "the winner reads the target, the loser not");
 }
 
@@ -1948,12 +1949,13 @@ fn writer_rotating_to_itself_recovered() {
     assert_eq!(sealed_write(&mut lp, 2, d, "member"), BTreeSet::from([0]));
 }
 
-// A write is never refused or split for its paths (notes/path-form.md), spec/crypto.md §4 Path entry, spec/keys.md §13 Low floor: a writer left
-// unboxed at a thing's current epoch writes on, its paths no reason to refuse: account 2 writes D
-// through holder H and its own thing O in one commit while account 1 has rotated D boxing itself
-// alone. The commit states the split form, D's entry under the newest roles secret account 2 holds.
+// spec/keys.md §13 (Before encrypting: left unboxed), §11 (Writing): account 2, left unboxed at
+// D's current epoch by account 1's rotation boxing itself alone, writes D through holder H and its
+// own thing O in one commit: it rotates D's read first, so the write names an epoch it holds
+// (failed: refused, `Permission`, until another holder re-sealed it). The commit states the split
+// form: a write is never refused or split for its paths (notes/path-form.md).
 #[test]
-fn a_writer_left_unboxed_writes_through_different_holders_in_one_commit() {
+fn a_writer_left_unboxed_rotates_first_then_writes_through_different_holders_in_one_commit() {
     let (mut lp, ps) = people(3);
     let (d, h) = (thing_of(&mut lp, 0, ps[0]), thing_of(&mut lp, 0, ps[0]));
     let o = thing_of(&mut lp, 2, ps[2]);
@@ -1966,19 +1968,27 @@ fn a_writer_left_unboxed_writes_through_different_holders_in_one_commit() {
     lp.peers[1].engine.rotate_boxing_only(&[d], &[Role::Read, Role::Write], &[ps[1]]).unwrap().unwrap();
     spread_sealed(&mut lp);
     assert_eq!(newest_read(&lp, 2, d), None, "account 2 is left unboxed at D's current epoch");
-    let before = lp.peers[2].engine.commit_ids().len();
+    let old = newest_read(&lp, 1, d).unwrap();
     let mut m = Mutation::new();
     m.set(d, &REG, &s("on d")).unwrap();
     m.set(o, &REG, &s("on o")).unwrap();
     let c = lp.peers[2].commit(m).unwrap().unwrap();
-    assert_eq!(lp.peers[2].engine.commit_ids().len(), before + 1, "one commit");
-    assert!(lp.peers[2].engine.header(&c).unwrap().is_split());
+    let new = newest_read(&lp, 2, d).expect("account 2 rotated D's read");
+    assert!(new.n() > old.n(), "its epoch supersedes the one it lacked");
+    let h2 = lp.peers[2].engine.header(&c).unwrap();
+    assert!(h2.is_split());
+    assert_eq!(h2.epoch_of(&d).map(|e| e.epoch), Some(new), "the write names the epoch it seals under");
     assert_eq!(lp.peers[2].engine.get(&d, &ak("t:reg.0")).unwrap(), Some(s("on d")));
+    spread_sealed(&mut lp);
+    for i in [0, 1] {
+        assert_eq!(lp.peers[i].engine.get(&d, &ak("t:reg.0")).unwrap(), Some(s("on d")), "peer {i} reads the write");
+    }
 }
 
 // spec/keys.md §11 (Writing): writer B learns reader C's self-removal, which carries no rotation;
 // B's ephemeral write rotates first, as a durable one does, and names the new epoch (failed:
-// named the old one, the memory commit writing no rotation).
+// refused with `Permission` until something durable rotated, the memory commit writing no
+// rotation).
 #[test]
 fn an_ephemeral_write_with_a_rotation_due_rotates_first() {
     let (mut lp, ps, d) = granted(3, &[(1, Role::Write), (2, Role::Read)]);

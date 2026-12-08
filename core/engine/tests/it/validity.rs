@@ -3791,8 +3791,7 @@ fn opened_sections(f: &osis_commit::CommitBlob, c: &osis_commit::CommitBlob, pla
 // forgery harms only the things it forges, alike at every reader of them whatever sections each
 // opened and in whatever order: Alice (reads D and P) takes both sections at once, P's then D's, or
 // D's then P's; Carol (reads P) takes P's. An entry under a key of the writer's own, carried by
-// the thing's section, opens for every reader of that section (what a writer holding no roles
-// secret seals, `engine::write::path_secret`).
+// the thing's section, opens for every reader of that section (a key no roles secret gives).
 #[test]
 fn hostile_split_commits_harm_only_their_forged_things_alike_everywhere() {
     let (mut lp, (d, p, _, c)) = split_world();

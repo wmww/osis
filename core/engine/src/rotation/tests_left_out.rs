@@ -462,8 +462,8 @@ fn a_write_joins_when_its_epoch_is_taken_in_by_a_keyset_alone() {
 
 /// Bob writes on Y with its rotation due (X's keyset he holds is stale): the write rotates Y
 /// first and names the new epoch, so it waits at Dave while that epoch does (spec/keys.md §11
-/// Writing: a writer that may rotate rotates first; failed: it named the old epoch, its parts
-/// went under the new one once Bob rotated, and Dave applied it).
+/// Encrypting under: a write is encrypted under its write epoch at the write; failed: it named
+/// the old epoch, its parts went under the new one once Bob rotated, and Dave applied it).
 #[test]
 fn a_write_with_a_rotation_due_rotates_first_and_names_the_new_epoch() {
     let mut w = world(true);
@@ -480,4 +480,113 @@ fn a_write_with_a_rotation_due_rotates_first_and_names_the_new_epoch() {
     assert!(!reads_key(lp, DAVE, y, "k"), "Dave applies a write whose epoch waits at him");
     send_skipping(lp, P, DAVE, &BTreeSet::new());
     assert!(reads_key(lp, DAVE, y, "k"), "the write joins with its epoch");
+}
+
+/// The read epoch of `t` at peer `i` whose secret opens the section of `t` in commit `c`'s blob
+/// as peer `from` seals it now.
+fn sealed_under(lp: &mut LocalPeer, from: usize, i: usize, c: CommitId, t: Tid) -> Option<osis_crypto::Epoch> {
+    let pk = lp.sealed(from, &[c]).unwrap().pop()?;
+    let e = pk.entries.first()?;
+    let eng = &mut lp.peers[i].engine;
+    let key = e.wraps.iter().find_map(|(a, w)| osis_blob::unwrap_any(eng.opening_secrets_of(a).iter(), &e.id, w).map(|x| x.1))?;
+    let env = osis_commit::Envelope::decode(&osis_blob::open_commit(&e.blob, &key).unwrap().1).unwrap();
+    let secrets = eng.opening_secrets_by_epoch(&t);
+    env.sections.iter().find_map(|s| secrets.iter().find(|(_, k)| s.opens_under(&c, k)).map(|(ep, _)| *ep))
+}
+
+/// Bob writes on Y; Dave rotates Y before Bob logs the write. Bob seals it under the epoch its
+/// header names, the one it was written under (spec/wire.md §4 `WriteEpoch`; failed: sealed under
+/// Dave's newer epoch, while readers gated it on the older).
+#[test]
+fn a_write_logged_after_a_rotation_seals_under_the_epoch_it_names() {
+    let mut w = world(false);
+    let lp = &mut w.lp;
+    let before = lp.commit_ids(BOB);
+    put_on(lp, BOB, w.y, "k", 1);
+    let c = *lp.commit_ids(BOB).difference(&before).next().unwrap();
+    let named = lp.peers[BOB].engine.header(&c).unwrap().epoch_of(&w.y).cloned().unwrap();
+    assert!(named.chain.is_empty(), "Y's epochs are its own");
+    let dave = lp.peers[DAVE].engine.tid();
+    lp.peers[DAVE].engine.run(|tx| super::rotate_now(tx, dave, w.y, &BTreeSet::from([Role::Read]))).unwrap();
+    send_skipping(lp, DAVE, BOB, &BTreeSet::new());
+    assert!(newest_read(lp, BOB, w.y).unwrap().n() > named.epoch.n(), "Bob holds Dave's rotation");
+    assert_eq!(sealed_under(lp, BOB, BOB, c, w.y), Some(named.epoch), "Bob seals the write under another epoch than it names");
+}
+
+/// Random interleavings of Bob's writes on Y, Dave's rotations of Y reaching Bob (some boxing
+/// Dave alone, leaving Bob unboxed: his next write rotates first), Bob's role duties, X's new
+/// keyset reaching Bob, and Bob logging: every content commit of Bob's on Y names an epoch Bob
+/// held current at the write and is sealed, whenever logged, under it (spec/keys.md §11 Writing,
+/// §13 Before encrypting); once Dave holds all of Bob's commits, Dave reads what Bob read locally.
+#[test]
+fn own_writes_seal_under_their_named_epoch_in_any_interleaving() {
+    let mut x = 0x9e37_79b9_7f4a_7c15u64;
+    let mut next = move |n: u64| {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        x % n
+    };
+    let m0 = osis_base::Ak::new("x:m.0").unwrap();
+    for seed in 0..8 {
+        let mut w = world(seed % 2 == 0);
+        let lp = &mut w.lp;
+        let (y, dave) = (w.y, lp.peers[DAVE].engine.tid());
+        let mut mine: Vec<(CommitId, osis_crypto::Epoch)> = Vec::new();
+        let mut steps = Vec::new();
+        for k in 0..15 {
+            let step = match k {
+                13 => 3,
+                14 => 5,
+                _ => next(6),
+            };
+            steps.push(step);
+            match step {
+                0 => {
+                    let before = lp.commit_ids(BOB);
+                    put_on(lp, BOB, y, &format!("k{k}"), k);
+                    for c in lp.commit_ids(BOB).difference(&before) {
+                        if let Some(e) = lp.peers[BOB].engine.header(c).and_then(|h| h.epoch_of(&y).cloned()) {
+                            assert_eq!(Some(e.epoch), newest_read(lp, BOB, y), "seed {seed}, steps {steps:?}: the write names Bob's newest current epoch");
+                            mine.push((*c, e.epoch));
+                        }
+                    }
+                }
+                1 => {
+                    lp.peers[DAVE].engine.run(|tx| super::rotate_now(tx, dave, y, &BTreeSet::from([Role::Read]))).unwrap();
+                    send_skipping(lp, DAVE, BOB, &BTreeSet::new());
+                }
+                2 => {
+                    lp.peers[DAVE].engine.rotate_boxing_only(&[y], &[Role::Read], &[dave]).unwrap();
+                    send_skipping(lp, DAVE, BOB, &BTreeSet::new());
+                }
+                3 => {
+                    lp.role_duties(BOB).unwrap();
+                }
+                4 => send_skipping(lp, P, BOB, &BTreeSet::new()),
+                _ => {
+                    for (c, named) in &mine {
+                        let under = sealed_under(lp, BOB, BOB, *c, y);
+                        assert!(under.is_none_or(|e| e == *named), "seed {seed}, steps {steps:?}: {c:?} names {named:?}, sealed under {under:?}");
+                    }
+                }
+            }
+        }
+        // Dave re-seals Bob where Bob was left unboxed (a stranded node logs nothing), then each
+        // holds the other's commits
+        for _ in 0..3 {
+            lp.role_duties(DAVE).unwrap();
+            lp.peers[DAVE].engine.reseal_after_pass(&y).unwrap();
+            send_skipping(lp, DAVE, BOB, &BTreeSet::new());
+            lp.role_duties(BOB).unwrap();
+            send_skipping(lp, BOB, DAVE, &BTreeSet::new());
+        }
+        for (c, named) in &mine {
+            let under = sealed_under(lp, BOB, BOB, *c, y);
+            assert!(under.is_none_or(|e| e == *named), "seed {seed}, steps {steps:?}: {c:?} names {named:?}, sealed under {under:?}");
+        }
+        assert!(mine.iter().any(|(c, _)| sealed_under(lp, BOB, BOB, *c, y).is_some()) || mine.is_empty(), "seed {seed}: nothing logged, steps {steps:?}");
+        let local = lp.peers[BOB].engine.get(&y, &m0).unwrap();
+        assert_eq!(lp.peers[DAVE].engine.get(&y, &m0).unwrap(), local, "seed {seed}, steps {steps:?}: Dave reads what Bob read");
+    }
 }

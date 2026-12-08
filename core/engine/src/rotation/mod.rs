@@ -665,6 +665,21 @@ pub(crate) fn ensure_rotated(tx: &mut Tx<'_>, who: Tid, a: Tid, done: &mut Done)
     ensure_rotated_but(tx, who, a, &[], &BTreeSet::new(), done)
 }
 
+/// Before `who` writes content on `a` holding the secret of no current read epoch of it (left
+/// unboxed: a rotation or grant raced its grant, or a rotator left it out), where it may rotate
+/// read and holds an established read secret to wrap the rotation under: rotates read, then
+/// upward, so it holds the new epoch, which supersedes the ones it lacks (spec/keys.md §13 Before
+/// encrypting, left unboxed). Their holders add their secrets to its history (§13 History add).
+pub(crate) fn rotate_unboxed(tx: &mut Tx<'_>, who: Tid, a: Tid, done: &mut Done) -> Result<()> {
+    let Some(e) = tx.core.epochs(&a) else { return Ok(()) };
+    let read = BTreeSet::from([Role::Read]);
+    if osis_keys::wrap_epoch(&e.read).is_some() || !wrappable(&e, &read) || !may_rotate(tx.core, &who, &a).contains(&Role::Read) || role_boxed(tx.core, &a, Role::Read).is_none() {
+        return Ok(());
+    }
+    rotate_alone(tx, who, a, &read, done)?;
+    rotate_above(tx, who, vec![a], None, done)
+}
+
 /// What the cascade before a commit leaves alone on the thing `on` the commit writes, wherever
 /// it meets `on` (below, or upward from a holder it rotated): it finalizes no grant of a
 /// holder in `rewriting` (the commit writes those grants anew: a removal, which is their

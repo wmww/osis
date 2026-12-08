@@ -696,7 +696,7 @@ fn edits_on(lp: &LocalPeer, i: usize, g: Tid) -> BTreeSet<osis_base::CommitId> {
 // spec/keys.md §17 (Floors: a derived epoch reads its base epoch's floor; Granted without history), §17
 // (Passing on): T, minted with admin `g` and its read epochs derived from g's, has content from
 // before A's grant of N without history. A seals T's content under the grant's derived epoch at the grant's floor, so
-// T's commit from before it is neither wrapped nor sealed again there, and A owes T's state a
+// T's commit from before it is not wrapped there, and A owes T's state a
 // snapshot as `g`'s own.
 #[test]
 fn derived_thing_below_a_grant_without_history_keeps_its_floor() {
@@ -718,7 +718,8 @@ fn derived_thing_below_a_grant_without_history_keeps_its_floor() {
         let parts: Vec<usize> = (0..lp.peers[0].engine.header(c).unwrap().aspects.len()).collect();
         assert!(lp.peers[0].engine.wrap_secret(&t, Some((c, &parts))).unwrap().is_none(), "T's commit from before the grant is wrapped under it");
     }
-    assert!(lp.sealed(0, &old.iter().copied().collect::<Vec<_>>()).unwrap().is_empty(), "T's commit from before the grant is sealed again under it");
+    // A's own sections go under the epoch they were written under (spec/keys.md §11 Writing), no wrap with them
+    assert!(lp.sealed(0, &old.iter().copied().collect::<Vec<_>>()).unwrap().iter().flat_map(|p| &p.entries).all(|e| e.wraps.is_empty()), "T's commit from before the grant is wrapped under it");
     let snaps = lp.peers[0].engine.core.ix.snapshots.get(&(t, osis_base::Ak::new("x:m.0").unwrap())).map_or(0, |s| s.len());
     assert_eq!(snaps, 1, "A writes no snapshot of T's state at the grant");
 }
