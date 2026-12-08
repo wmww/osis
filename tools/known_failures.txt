@@ -14,7 +14,6 @@ osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=225,OSIS_SYNC_SEEDS=1 issues/differential-classes.md sync set holds thing \d+ as Some\(Stub\), the model None
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=499555672371,OSIS_SYNC_SEEDS=1 issues/differential-classes.md keeps \d+ store entries under thing \d+'s unit, which it does not hold
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=696682297340,OSIS_SYNC_SEEDS=1 issues/differential-classes.md node \d+ reads thing \d+ unlike the reference
-osis-sync/first::a_new_reader_logs_no_copy_of_what_its_source_holds - issues/first-fetch-after-ask.md the minting node fetched from the reader \d+ times at n, \d+ at 5n
 osis-sim/scenarios::two_nodes_converge - issues/write-refused-while-blocked.md node \d+ write: needs Write on \S+ \(Local\)
 osis-sim/scenarios::three_nodes_random_delivery - issues/write-refused-while-blocked.md node \d+ write: needs Write on \S+ \(Local\)
 osis-account/account::a_removed_contact_is_granted_nothing - issues/write-refused-while-blocked.md value: Stranded \{ things

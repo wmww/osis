@@ -1,16 +1,16 @@
 //! The missing set's forgetting (spec/sync-judgement.md §4 Asked by ID; notes/convergence-design.md
 //! point 5): a held commit with a part counting as never received is asked for, by sync, from the
 //! moment it comes to have one (`Indexes::asks`, placed at the pass place, `Core::place`), until a
-//! complete pass of every unit read here carrying a thing it has a part on, begun after
-//! that, ends without them (none read: at once). Then it is unanswered: sync asks no more, a part
-//! still fetched where a source's row shows it (that row, a holder appearing, brings it back), and
-//! a content commit holding nothing else is forgotten as never received with its header
-//! (`Engine::forgettable`). So what counts missing with no holder costs one pass of asking, and no
-//! mark of it outlives the commit.
+//! complete pass of every unit read here carrying a thing it has a part on, begun after that,
+//! ends without them (none read: not before one is, `Ask::unread`). Then it is unanswered: sync
+//! asks no more, a part still fetched where a source's row shows it (that row, a holder
+//! appearing, brings it back), and a content commit holding nothing else is forgotten as never
+//! received with its header (`Engine::forgettable`). So what counts missing with no holder costs
+//! one pass of asking, and no mark of it outlives the commit.
 //!
 //! A writer's wait for a setting it knows of and does not hold (spec/history.md §3 Waiting for
 //! the setting) is the same wait: it waits while a valid `retention^.0` part of a held header is
-//! missing and asked (`waiting`).
+//! missing and asked under a read unit (`waiting`; none read: it waits for nothing).
 //!
 //! Placed and dropped at the end of the transaction that moved a commit in `Indexes::missing`
 //! (`judge_due`), placed anew when a part it did not ask for comes to count missing; whether each
@@ -24,8 +24,8 @@ use osis_base::{CommitId, Tid};
 use osis_store::Shred;
 use std::collections::BTreeSet;
 
-/// `mw/` + commit: an ask's place (u64 BE), whether it ended (one byte), and the parts it asks
-/// for (u32 BE each).
+/// `mw/` + commit: an ask's place (u64 BE), its state (one byte: 0 open, 1 ended, 2 carried by
+/// no read unit), and the parts it asks for (u32 BE each).
 const ROWS: &[u8] = b"mw/";
 
 fn key(c: &CommitId) -> Vec<u8> {
@@ -33,7 +33,8 @@ fn key(c: &CommitId) -> Vec<u8> {
 }
 
 fn put(tx: &mut Tx<'_>, c: CommitId, a: Ask) -> Result<()> {
-    let mut v = [&a.at.to_be_bytes()[..], &[u8::from(a.ended)]].concat();
+    let state = if a.ended { 1 } else if a.unread { 2 } else { 0 };
+    let mut v = [&a.at.to_be_bytes()[..], &[state]].concat();
     v.extend(a.parts.iter().flat_map(|p| p.to_be_bytes()));
     tx.txn.put_local(&key(&c), &v, Shred::No)?;
     tx.core.ix.asks.insert(c, a);
@@ -46,8 +47,11 @@ pub struct Ask {
     /// The pass place it began at: a pass counts only begun above it.
     pub at: u64,
     /// A complete pass of each read unit carrying a thing it has a part on, begun after it, is
-    /// noted (none: at once): asked no more.
+    /// noted: asked no more.
     pub ended: bool,
+    /// No read unit carries a thing it has a part on, as last judged: nothing asks for it now,
+    /// and no setting is waited for by it; it ends only after a pass of a unit coming to carry it.
+    pub unread: bool,
     /// The parts missing when it was placed, by part index: one more missing places it anew.
     pub parts: BTreeSet<u32>,
 }
@@ -71,9 +75,10 @@ fn unreceived(core: &Core, t: &Tid) -> BTreeSet<CommitId> {
     }).copied().collect()
 }
 
-/// Whether some part of `t`'s setting not received is still asked for (`awaits_setting`).
+/// Whether some part of `t`'s setting not received is still asked for under a read unit
+/// (`awaits_setting`).
 pub(crate) fn waiting(core: &Core, t: &Tid) -> bool {
-    unreceived(core, t).iter().any(|c| !unanswered(core, c))
+    unreceived(core, t).iter().any(|c| core.ix.asks.get(c).is_some_and(|a| !a.ended && !a.unread))
 }
 
 /// The place an open ask on a missing part on `t` began at, the newest: a pass of `t`'s units
@@ -98,7 +103,7 @@ pub(crate) fn judge_due(tx: &mut Tx<'_>) -> Result<()> {
             }
             Some(true) => {}
             _ => {
-                put(tx, c, Ask { at: tx.core.place, ended: false, parts })?;
+                put(tx, c, Ask { at: tx.core.place, ended: false, unread: false, parts })?;
                 tx.core.asks_new.insert(c);
             }
         }
@@ -113,9 +118,9 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
         let c = CommitId(k.try_into().map_err(|_| bad())?);
         let (at, rest) = v.split_at_checked(8).ok_or_else(bad)?;
         let at = u64::from_be_bytes(at.try_into().map_err(|_| bad())?);
-        let (ended, parts) = rest.split_first().ok_or_else(bad)?;
+        let (state, parts) = rest.split_first().ok_or_else(bad)?;
         let parts = parts.chunks(4).map(|p| p.try_into().map(u32::from_be_bytes).map_err(|_| bad())).collect::<Result<_>>()?;
-        Ok((c, Ask { at, ended: *ended == 1, parts }))
+        Ok((c, Ask { at, ended: *state == 1, unread: *state == 2, parts }))
     })?;
     tx.core.place = tx.core.place.max(rows.iter().map(|(_, a)| a.at).max().unwrap_or(0));
     for (c, a) in rows {
@@ -130,14 +135,15 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
 impl Engine {
     /// Judges whether the asks placed since the last call, or every open one where `all`, have
     /// ended (`Ask::ended`): a complete pass of every read unit carrying a thing the commit has
-    /// a part on, begun after it, is noted (none: ended). After a transaction that
-    /// placed one, at an open, and at each complete pass noted: O(the asks judged).
+    /// a part on, begun after it, is noted (none: `Ask::unread`, judged again). After a
+    /// transaction that placed one, at an open, and at each complete pass noted: O(the asks
+    /// judged).
     pub(crate) fn rejudge_asks(&mut self, all: bool) -> Result<()> {
         let mut due: BTreeSet<CommitId> = std::mem::take(&mut self.core.asks_new);
         if all {
             due.extend(self.core.ix.asks.iter().filter(|(_, a)| !a.ended).map(|(c, _)| *c));
         }
-        let mut ended = Vec::new();
+        let mut moved = Vec::new();
         for c in due {
             let Some(a) = self.core.ix.asks.get(&c).cloned().filter(|a| !a.ended) else { continue };
             let mut ids = BTreeSet::new();
@@ -147,15 +153,16 @@ impl Engine {
                     ids.extend(v);
                 }
             }
-            if self.passed_after(ids.iter(), a.at) {
-                ended.push((c, Ask { ended: true, ..a }));
+            let now = Ask { ended: !ids.is_empty() && self.passed_after(ids.iter(), a.at), unread: ids.is_empty(), ..a.clone() };
+            if now != a {
+                moved.push((c, now));
             }
         }
-        if ended.is_empty() {
+        if moved.is_empty() {
             return Ok(());
         }
         self.run(|tx| {
-            for (c, a) in ended {
+            for (c, a) in moved {
                 put(tx, c, a)?;
             }
             Ok(())
