@@ -80,6 +80,8 @@ instances=(
   "depth0 rotation Depth0MC D0_hostile.cfg pass" # a hostile reader's boxes force no rotation
   "depth0 rotation Depth0MC D0_hostile_nohold.cfg fail:HostileForcesNone" # negative control: a reader boxes a non-holder
   "depth0 rotation Depth0MC D0_hostile_noprec.cfg fail:HostileForcesNone" # negative control: a reader's box counts beside a rotator's
+  "depth0 rotation Depth0MC D0_hostile_out.cfg pass" # a hostile reader's boxes to a left-out holder force at most one rotation per re-key of it
+  "depth0 rotation Depth0MC D0_hostile_noout.cfg fail:HostileBounded" # negative control: a reader's box counts while its holder is left out at a current keyset
   "lockout rotation Lockout L_rogue.cfg pass"    # notes/keys.md (Lockouts)
   "lockout rotation Lockout L_none.cfg fail"     # negative control: no re-key
   "nohist rotation NoHistory X_names.cfg pass"            # grants without history (notes/history-less-grant.md)

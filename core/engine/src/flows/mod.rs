@@ -319,12 +319,7 @@ fn secrets_decoded(tx: &mut Tx<'_>, thing: &Tid) -> Result<Secrets> {
 
 /// The reader boxes of `thing` that count, by key (`rotation::readers::counted`; `Core::readers_counted`).
 pub(crate) fn readers_counted(tx: &mut Tx<'_>, thing: &Tid) -> Result<Arc<std::collections::BTreeMap<ct::BoxKey, Vec<ct::SecretBox>>>> {
-    osis_base::memo::Memo::get_in(tx, |tx| &tx.core.readers_counted, thing, |tx| {
-        let k = (*thing, ak("secrets.0")?);
-        tx.state(&k.0, &k.1)?;
-        let core: &crate::engine::Core = tx.core;
-        Ok(Arc::new(core.states.get(&k).and_then(Option::as_ref).map(|st| crate::rotation::readers::counted(core, thing, st)).unwrap_or_default()))
-    })
+    osis_base::memo::Memo::get_in(tx, |tx| &tx.core.readers_counted, thing, |tx| crate::rotation::readers::counted(tx, thing).map(Arc::new))
 }
 
 /// `crate::engine::secrets::secrets_alts_of` of `thing`'s `secrets.0` state.

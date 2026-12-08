@@ -300,27 +300,117 @@ fn a_rotation_recording_a_cause_not_held_waits() {
 }
 
 
-/// spec/keys.md §4 Reader boxes, key clause: X holds read on Y; Bob, knowing the removal, rotates
-/// Y leaving X out (recorded). A reader box to X at X's old keyset (its blocked one) at that epoch
-/// sits at a key `boxes` leaves empty. Each such box makes Bob rotate before his next write, and
-/// each rotation leaves X out again: one hostile reader commit per rotation, without bound.
-#[ignore = "issues/reader-box-at-a-left-out-key.md"]
+/// A reader box of `y`'s newest read epoch at Bob to X, naming X's keyset `k` (bytes `like`'s:
+/// counting reads only the keysets a box names), put by Bob as a holder of the epoch.
+fn reader_box_at(lp: &mut LocalPeer, x: Tid, y: Tid, like: &ct::SecretBox, k: osis_crypto::Epoch) {
+    let e = newest_read(lp, BOB, y).unwrap();
+    let mut b = like.clone();
+    let ct::SecretBox::Sealed(sb) = &mut b else { panic!("X is sealed to: {b:?}") };
+    sb.keyset = Some(osis_keys::aspects::to_schema(&k));
+    let mut m = crate::Mutation::new();
+    crate::flows::put_secrets(&mut m, y, &osis_keys::SecretsWrite { readers: [(osis_keys::aspects::box_key(x, Role::Read, &e), b)].into(), ..Default::default() }, false).unwrap();
+    lp.peers[BOB].engine.commit(m).unwrap();
+}
+
+/// Bob's box to X at Y's first read epoch (X's first keyset), and that keyset.
+fn first_box(lp: &mut LocalPeer, x: Tid, y: Tid) -> (ct::SecretBox, osis_crypto::Epoch) {
+    let b = lp.peers[BOB].engine.get_typed(&y, &ct::SECRETS).unwrap().unwrap().boxes.into_iter().find(|(k, _)| k.holder.0 == x && k.role == Role::Read).unwrap().1;
+    let k = osis_keys::box_keysets(&b)[0];
+    (b, k)
+}
+
+/// The read epochs of `y` at Bob: one more per rotation.
+fn read_epochs(lp: &mut LocalPeer, y: Tid) -> usize {
+    lp.peers[BOB].engine.epochs(&y).unwrap().read.epochs().count()
+}
+
+/// spec/keys.md §4 Reader boxes, the left-out clause: X holds read on Y; Bob, knowing the
+/// removal, rotates Y leaving X out (recorded), and a rotation leaving X out leaves its key empty
+/// again. A reader box to X at its left-out keyset counts for nothing while X is left out at a
+/// current keyset (failed with the clause off: each such box made Bob rotate, each rotation left
+/// X out again, one reader commit per rotation without bound).
 #[test]
-fn repro_a_reader_box_at_a_left_out_keyset_forces_no_rotation() {
+fn a_reader_box_at_a_left_out_keyset_forces_no_rotation() {
     let mut w = world(true);
     let (x, y) = (w.x, w.y);
     let lp = &mut w.lp;
-    // X's box at Y's current read epoch, sealed to X's old keyset
-    let old = lp.peers[BOB].engine.get_typed(&y, &ct::SECRETS).unwrap().unwrap().boxes.into_iter().find(|(k, _)| k.holder.0 == x && k.role == Role::Read).unwrap().1;
+    let (old, k0) = first_box(lp, x, y);
     for round in 0..2 {
         lp.role_duties(BOB).unwrap();
-        let e = newest_read(lp, BOB, y).unwrap();
         assert_eq!(lp.peers[BOB].engine.ensure_rotated(&y).unwrap().0.commits.len(), 0, "round {round}: nothing due before the box");
-        let key = osis_keys::aspects::box_key(x, Role::Read, &e);
-        let mut m = crate::Mutation::new();
-        crate::flows::put_secrets(&mut m, y, &osis_keys::SecretsWrite { readers: [(key, old.clone())].into(), ..Default::default() }, false).unwrap();
-        lp.peers[BOB].engine.commit(m).unwrap();
+        reader_box_at(lp, x, y, &old, k0);
         let due = lp.peers[BOB].engine.ensure_rotated(&y).unwrap().0.commits.len();
         assert_eq!(due, 0, "round {round}: a reader box at X's left-out keyset forced a rotation");
+    }
+}
+
+/// spec/keys.md §4 Reader boxes, the left-out clause: once X's keyset made knowing the removal
+/// reaches Bob, X is left out at no current keyset, and a reader box to X there counts (failed
+/// with the clause reading any record of X: it stayed uncounted, X's re-seal by a reader with it).
+#[test]
+fn a_reader_box_counts_once_its_left_out_holder_rekeys() {
+    let mut w = world(true);
+    let (x, y) = (w.x, w.y);
+    let lp = &mut w.lp;
+    let (old, _) = first_box(lp, x, y);
+    lp.role_duties(BOB).unwrap();
+    send_skipping(lp, P, BOB, &BTreeSet::new());
+    let k1 = lp.peers[BOB].engine.core.keysets_of(&x).filter(|k| k.0 == Role::Read).map(|k| k.1).max_by_key(|k| k.n()).unwrap();
+    reader_box_at(lp, x, y, &old, k1);
+    let counted = lp.peers[BOB].engine.run(|tx| crate::flows::readers_counted(tx, &y)).unwrap();
+    assert!(counted.keys().any(|k| k.holder.0 == x), "X's reader box at its new keyset counts");
+}
+
+/// spec/keys.md §4 Reader boxes, the left-out clause's bound: once X re-keys, a reader box at its
+/// old keyset counts and is stale, so Bob rotates once, boxing X at its new keyset; a box at the
+/// old keyset at the new epoch then forces nothing (its key is filled).
+#[test]
+fn a_stale_reader_box_forces_one_rotation_per_rekey() {
+    let mut w = world(true);
+    let (x, y) = (w.x, w.y);
+    let lp = &mut w.lp;
+    let (old, k0) = first_box(lp, x, y);
+    lp.role_duties(BOB).unwrap();
+    reader_box_at(lp, x, y, &old, k0);
+    send_skipping(lp, P, BOB, &BTreeSet::new());
+    assert_eq!(lp.peers[BOB].engine.ensure_rotated(&y).unwrap().0.commits.len(), 1, "the stale box counts once X re-keys");
+    reader_box_at(lp, x, y, &old, k0);
+    assert_eq!(lp.peers[BOB].engine.ensure_rotated(&y).unwrap().0.commits.len(), 0, "X is boxed: the key is filled");
+}
+
+/// Randomized (spec/keys.md §4 Reader boxes, hostile): X holds read on Y, left out by Bob. In a
+/// random order, a hostile holder puts reader boxes to X at any keyset of X Bob holds, and P
+/// rotates X, Bob taking each keyset; Bob makes what is due before each write and completes a
+/// pass. Bob rotates Y at most once per keyset of X he takes (failed with the left-out clause
+/// off: once per box, X never re-keying).
+#[test]
+fn hostile_reader_boxes_force_at_most_one_rotation_per_rekey() {
+    for seed in 1..=4u64 {
+        let mut rng = super::tests::Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        let mut w = world(true);
+        let (x, y) = (w.x, w.y);
+        let lp = &mut w.lp;
+        let (old, _) = first_box(lp, x, y);
+        lp.role_duties(BOB).unwrap();
+        let keysets = |lp: &LocalPeer| lp.peers[BOB].engine.core.keysets_of(&x).filter(|k| k.0 == Role::Read).map(|k| k.1).collect::<Vec<_>>();
+        let (start, epochs) = (keysets(lp).len(), read_epochs(lp, y));
+        let mut rekeys = 0;
+        for _ in 0..8 {
+            if rekeys < 2 && rng.next(4) == 0 {
+                if rekeys > 0 {
+                    super::tests::rotate_as(lp, P, x, &BTreeSet::from([Role::Sync, Role::Read]), &[]).unwrap();
+                }
+                send_skipping(lp, P, BOB, &BTreeSet::new());
+                rekeys += 1;
+            } else {
+                let ks = keysets(lp);
+                let k = ks[rng.next(ks.len() as u64) as usize];
+                reader_box_at(lp, x, y, &old, k);
+            }
+            lp.peers[BOB].engine.ensure_rotated(&y).unwrap();
+            lp.peers[BOB].engine.reseal_after_pass(&y).unwrap();
+        }
+        let (taken, rotations) = (keysets(lp).len() - start, read_epochs(lp, y) - epochs);
+        assert!(rotations <= taken, "seed {seed}: Bob rotated Y {rotations} times for {taken} keysets of X taken");
     }
 }

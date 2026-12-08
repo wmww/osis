@@ -159,18 +159,7 @@ pub(crate) fn carried(core: &Core, a: &Tid) -> BTreeSet<osis_base::CommitId> {
 /// holds, for good).
 fn direct_departures(tx: &mut Tx<'_>, a: &Tid) -> Result<BTreeSet<Departure>> {
     let current: BTreeMap<Tid, Role> = tx.core.key_holders(a).into_iter().collect();
-    let mut out = BTreeSet::new();
-    if let Some(on) = tx.core.timelines().on(a) {
-        for (m, log) in grant_logs(tx.core, &on, a) {
-            // the greater of what the grant holds it at now and what it holds for keys now
-            let from = above_role(current.get(&m).copied().max(log.now()));
-            if let (Some(from), Some(upto)) = (from, log.most())
-                && from <= upto
-            {
-                out.insert(Departure::holder(m, from).upto(upto).grant(log));
-            }
-        }
-    }
+    let mut out: BTreeSet<Departure> = grant_departures(tx, a)?.into_iter().collect();
     // per holder: each role a box or a made epoch had it hold that it holds less than now (that
     // role only: its other roles' epochs it neither made nor holds a box at)
     let mut left: BTreeSet<(Tid, Role)> = BTreeSet::new();
@@ -235,6 +224,28 @@ pub(crate) fn departure_causes(tx: &mut Tx<'_>, x: &Tid, r: Role, d: &Departure,
 /// (`Core::departures`).
 pub(crate) fn departures(tx: &mut Tx<'_>, a: &Tid) -> Result<Vec<Departure>> {
     osis_base::memo::Memo::get_in(tx, |tx| &tx.core.departures, a, |tx| Ok(direct_departures(tx, a)?.into_iter().collect()))
+}
+
+/// The grant departures of `departures`: each holder whose grant (`grant_logs`) gave it more
+/// than the grant holds it at now and than it holds now. Read from grants alone, never boxes, so
+/// a rule the boxes read (a left-out cause standing, `members::left_out_at`) may read it.
+pub(crate) fn grant_departures(tx: &mut Tx<'_>, a: &Tid) -> Result<Vec<Departure>> {
+    osis_base::memo::Memo::get_in(tx, |tx| &tx.core.grant_departures, a, |tx| {
+        let current: BTreeMap<Tid, Role> = tx.core.key_holders(a).into_iter().collect();
+        let mut out = Vec::new();
+        if let Some(on) = tx.core.timelines().on(a) {
+            for (m, log) in grant_logs(tx.core, &on, a) {
+                // the greater of what the grant holds it at now and what it holds for keys now
+                let from = above_role(current.get(&m).copied().max(log.now()));
+                if let (Some(from), Some(upto)) = (from, log.most())
+                    && from <= upto
+                {
+                    out.push(Departure::holder(m, from).upto(upto).grant(log));
+                }
+            }
+        }
+        Ok(out)
+    })
 }
 
 /// The roles of `a` that `who` (its node thing, a link key it signs as, or a holder) may

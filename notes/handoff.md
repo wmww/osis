@@ -5,7 +5,7 @@
 Winding down at Tess's request: running jobs finish and get their reviews; nothing new starts until she checks in.
 
 ## In flight (each gets its reviewer when it lands)
-- `davit-reader-box-fix`: a hostile reader box at a left-out keyset forces unbounded rotations (issues/reader-box-at-a-left-out-key.md), a regression from reader boxing; model then fix. Reader boxing otherwise reviewed and landed (b8c4d46b21).
+- `davit-reader-box-fix`: a hostile reader box at a left-out keyset forced unbounded rotations; fixed (a reader box counts only while its holder is not left out at a current keyset: spec/keys.md §4 Reader boxes; Depth0 `D0_hostile_out`), under review. Reader boxing otherwise reviewed and landed (b8c4d46b21).
 - Snapshot piece 3, first half: reviewed and landed (e5a5f7ac7f). Left for piece 3: flattening, growing map values, persistent `osis_perm::Timeline`; rpds (now MIT) and immutable-chunkmap are alternatives to the hand-written `osis_base::pmap` worth measuring. Delete remote `davit-snapshot-reads` once piece 3 is done.
 - Convergence piece 2 streams half: reviewed and landed (0d4ca06592, test 41004d6b3d: a row-only entry is told not held, so held elsewhere never counts it). New issues: class-change-keeps-old-class-position, first-sync-lost-mid-fetch.
 

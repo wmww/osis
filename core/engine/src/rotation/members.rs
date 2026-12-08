@@ -381,7 +381,8 @@ fn stands(tx: &mut Tx<'_>, c: &CommitId) -> Result<bool> {
             if keyless.contains(&(op.target, h)) {
                 return Ok(true);
             }
-            let deps = super::departures(tx, &op.target)?;
+            // grant departures alone: reader boxes count by this rule (`readers::counted`)
+            let deps = super::departures::grant_departures(tx, &op.target)?;
             let wrote = |d: &osis_keys::Departure| d.holder == h && d.grant.as_ref().is_some_and(|e| e.writes.iter().any(|w| w.key.commit == *c));
             if super::others(tx.core, &op.target, None, deps).iter().any(wrote) {
                 return Ok(true);
@@ -404,12 +405,9 @@ pub(super) fn writes_keyset(core: &Core, c: &CommitId) -> bool {
 }
 
 /// Re-key (spec/keys.md §13, Re-key): whether `a` leaves its holder `m`, holding `r` or
-/// more on `a` for keys with key access, out of `r` at a current keyset of `m` (a held valid one
-/// no other held valid keyset that is not foreign lists, and none this node's view of `m`
-/// holds superseded: a foreign keyset is listed nowhere, superseded by the history box of the
-/// rotation carrying it, so the re-key's rotator holds it superseded). A node
-/// that may rotate `r` of `m` rotates it at the end of a complete pass of `a`'s units: the
-/// fresh keyset is recorded nowhere, so `a` re-seals `m` there.
+/// more on `a` for keys with key access, out of `r` at a current keyset of `m`
+/// (`out_at_current`). A node that may rotate `r` of `m` rotates it at the end of a complete
+/// pass of `a`'s units: the fresh keyset is recorded nowhere, so `a` re-seals `m` there.
 ///
 /// Invariant (hostile inputs): it makes `m`'s rotators rotate `m` only, as any rotation of `m`,
 /// boxing `m`'s holders for keys and no one else, so it hands no party anything a rotation of `m`
@@ -419,6 +417,18 @@ pub(super) fn writes_keyset(core: &Core, c: &CommitId) -> bool {
 /// which that keyset is no longer current; a hostile writer's end with its removal from `a`.
 /// `m`'s keysets and `a`'s holders are read only where a record counts.
 pub(crate) fn rekey_due(tx: &mut Tx<'_>, a: &Tid, m: &Tid, r: Role) -> Result<bool> {
+    if !out_at_current(tx, a, m, r)? {
+        return Ok(false);
+    }
+    Ok(tx.core.key_holders(a).into_iter().any(|(h, role)| h == *m && role >= r && keyed(tx.core, a, m)))
+}
+
+/// Whether `a` leaves `m` out of `r` at a current keyset of `m` (`left_out_at`): a held valid
+/// one no other held valid keyset that is not foreign lists, and none this node's view of `m`
+/// holds superseded (a foreign keyset is listed nowhere, superseded by the history box of the
+/// rotation carrying it, so the re-key's rotator holds it superseded). Read by the re-key
+/// (`rekey_due`) and by reader boxes (`readers::counted`); it reads no boxes.
+pub(crate) fn out_at_current(tx: &mut Tx<'_>, a: &Tid, m: &Tid, r: Role) -> Result<bool> {
     let out = left_out_at(tx, a, m, r)?;
     if out.is_empty() {
         return Ok(false);
@@ -431,10 +441,7 @@ pub(crate) fn rekey_due(tx: &mut Tx<'_>, a: &Tid, m: &Tid, r: Role) -> Result<bo
     // secret (spec/keys.md §1 Supersedes; the re-key's rotator does)
     let view = tx.core.epochs(m);
     let current = |q: &Epoch| held.valid.contains_key(q) && !listing.iter().any(|l| l.contains(q)) && !view.as_ref().is_some_and(|v| v.role(r).superseded(q));
-    if !out.keys().any(current) {
-        return Ok(false);
-    }
-    Ok(tx.core.key_holders(a).into_iter().any(|(h, role)| h == *m && role >= r && keyed(tx.core, a, m)))
+    Ok(out.keys().any(current))
 }
 
 /// How a rotation, grant or re-seal of a thing boxes one holder (`sealed`).

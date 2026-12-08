@@ -224,8 +224,10 @@ Absent == {}
 Hostile == {}
 \* "rule": such a box is valid only to a holder of the thing not removed at
 \* its point (which follows its epoch's rotation: ep[e].knows), and counts
-\* only at a key no box by a node that may rotate fills; "nohold": the first
-\* limit off; "noprec": the second (negative controls)
+\* only at a key no box by a node that may rotate fills, and only while the
+\* thing left out at a current keyset of its holder (OutAt) is not; "nohold":
+\* the first limit off; "noprec": the second; "noout": the third (negative
+\* controls)
 HostileRule == "rule"
 \* the most boxes the hostile readers put, in all (the state space)
 MaxHostile == 2
@@ -320,12 +322,19 @@ MemD(x, a, extra) == KH(x, a) \ {dp[1] : dp \in {q \in Known(x) \cup extra : q[2
 MemV(x, a, extra) == IF NoKeys THEN MemD(x, a, extra) \ dst ELSE MemD(x, a, extra)
 
 RsBox(r) == [h |-> r.h, key |-> r.key, by |-> r.by]
+\* "mark": the keysets of h a rotation of a left h out at (blocked there),
+\* recorded in it, at a's current epochs
+OutAt(x, a, h) == {q[2] : q \in {p \in UNION {ep[e].out : e \in Cur(x, a)} : p[1] = h}}
 \* a box by a node that may rotate the thing (a rotation's, a writer's re-seal)
-\* fills its key; a reader's counts only at a key none fills (HostileRule)
+\* fills its key; a reader's counts only at a key none fills, its holder not
+\* left out at a current keyset of its own (HostileRule; spec/keys.md \S 4
+\* Reader boxes)
 ByRot(r) == r.by \in Learners /\ (<<ep[r.e].act, r.by>> \in Adm \/
                                   (Through(r.by, ep[r.e].act) /\ ~OffPath(r.by, r.by, ep[r.e].act)))
-Counts(x, r) == HostileRule = "noprec" \/ ByRot(r) \/
-                ~\E b \in ep[r.e].bx : b.h = r.h /\ ~\E q \in krs[x] : q.e = r.e /\ q.h = r.h /\ ByRot(q)
+Counts(x, r) == \/ HostileRule = "noprec" \/ ByRot(r)
+                \/ /\ ~\E b \in ep[r.e].bx : b.h = r.h
+                   /\ ~\E q \in krs[x] : q.e = r.e /\ q.h = r.h /\ ByRot(q)
+                   /\ HostileRule = "noout" \/ OutAt(x, ep[r.e].act, r.h) \cap Cur(x, r.h) = {}
 BoxesAt(x, e) == IF <<x, ep[e].act>> \in BoxBlind THEN {} ELSE
                     ep[e].bx \cup {RsBox(r) : r \in {q \in krs[x] : q.e = e /\ Counts(x, q)}}
 AllBoxesAt(e) == ep[e].bx \cup {RsBox(r) : r \in {q \in rs : q.e = e}}
@@ -398,9 +407,6 @@ Blocked(x) ==
 Anchors(x, a, h) ==
   {k \in Named({b \in UNION {BoxesAt(x, e) : e \in Cur(x, a)} : b.h = h}) :
      k \in kn[x] /\ Valid(x, k)}
-\* "mark": the keysets of h a rotation of a left h out at (blocked there),
-\* recorded in it, at a's current epochs
-OutAt(x, a, h) == {q[2] : q \in {p \in UNION {ep[e].out : e \in Cur(x, a)} : p[1] = h}}
 SealSet(x, a, h) ==
   {k \in KOf(x, h) : ~StaleK(x, k) /\
                      (\A q \in Anchors(x, a, h) : q = k \/ q \in AncV(x, k)) /\

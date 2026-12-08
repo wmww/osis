@@ -244,6 +244,14 @@ yLearners == {"a1", "c", "r"}
 hDeps == {}
 hEager == {<<"a1", "T">>}
 HostileForcesNone == Cardinality({e \in DOMAIN ep : ep[e].act = "X" /\ ep[e].n > 0}) <= 1
+\* ... with a1 removing d from T (alone or with T's rotation) and nothing
+\* eager: X's box to T at its first keyset blocks X, and c's one rotation
+\* boxes T at its knowing keyset or leaves it out (recorded) until T re-keys.
+\* r's boxes force at most one more rotation of X per rotation of T
+RotsOf(t) == Cardinality({e \in DOMAIN ep : ep[e].act = t /\ ep[e].n > 0})
+HostileBounded == RotsOf("X") <= 1 + RotsOf("T")
+\* probe (expected to fail): r's box to T at a keyset an epoch of X left T out at
+ProbeHostileOut == ~\E r \in rs : r.by \in Hostile /\ r.h = "T" /\ \E e \in DOMAIN ep : <<"T", r.key.k>> \in ep[e].out
 \* a destroyed holder (spec/keys.md \S 12 Holders, Destroyed): X {x1, T},
 \* T {t1, G, E}, G {g1, d}: x1 is X's one admin and writes X; t1 removes E
 \* from T (alone or with T's rotation) and T may be destroyed at any time; d, a reader

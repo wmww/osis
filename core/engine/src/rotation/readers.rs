@@ -11,21 +11,45 @@
 //!   names removed (backdated or not), makes no box departure; a holder without key access
 //!   takes none, so no taint either;
 //! - nothing is at its key in the `boxes` map: a stale reader box beside a good box is no
-//!   stale box.
+//!   stale box;
+//! - its holder is not left out of its role at a current keyset of its own
+//!   (`members::out_at_current`): a rotation leaving a holder out leaves its key empty again,
+//!   so a box there at the left-out keyset, or a stale one, would force a rotation per box.
 //!
-//! So a reader's boxes force at most one rotation per key the rotators' boxes leave empty (but a
-//! left-out holder's key stays empty across rotations: issues/reader-box-at-a-left-out-key.md). Every
-//! live reader box counting at a key is one of the thing's boxes there: a junk one beside a good
-//! one hides nothing, and its holder tries each (`osis_keys::Alts`).
+//! So a reader's boxes force at most one rotation per key the rotators' boxes leave empty, and
+//! a left-out holder's key one per re-key of it (once its new keyset is current, a stale box
+//! counts until the rotation it forces boxes the holder). Every live reader box counting at a
+//! key is one of the thing's boxes there: a junk one beside a good one hides nothing, and its
+//! holder tries each (`osis_keys::Alts`).
 
-use crate::engine::Core;
+use crate::engine::{Core, Tx};
+use crate::error::Result;
 use osis_base::{Ak, Tid};
 use osis_schema::core_types::{BoxKey, SecretBox};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The reader boxes of `a`'s `secrets.0` state `st` that count, by key: each live one within the
-/// limits above. O(the reader boxes), each judged by its commit's point.
-pub(crate) fn counted(core: &Core, a: &Tid, st: &osis_crdt::Fragment) -> BTreeMap<BoxKey, Vec<SecretBox>> {
+/// The reader boxes of `a`'s `secrets.0` state that count, by key: each live one within the
+/// limits above. O(the reader boxes), each judged by its commit's point, and a left-out check
+/// per key holding one. The left-out check reads no boxes (a cause's standing reads grant
+/// departures alone), so nothing it reads reads this.
+pub(crate) fn counted(tx: &mut Tx<'_>, a: &Tid) -> Result<BTreeMap<BoxKey, Vec<SecretBox>>> {
+    let k = (*a, crate::flows::ak("secrets.0")?);
+    tx.state(&k.0, &k.1)?;
+    let mut out = tx.core.states.get(&k).and_then(Option::as_ref).map(|st| within_limits(tx.core, a, st)).unwrap_or_default();
+    let mut out_of = Vec::new();
+    for bk in out.keys() {
+        if !bk.holder.0.is_public() && super::members::out_at_current(tx, a, &bk.holder.0, bk.role)? {
+            out_of.push(bk.clone());
+        }
+    }
+    for bk in out_of {
+        out.remove(&bk);
+    }
+    Ok(out)
+}
+
+/// The live reader boxes of state `st` within the first two limits, by key.
+fn within_limits(core: &Core, a: &Tid, st: &osis_crdt::Fragment) -> BTreeMap<BoxKey, Vec<SecretBox>> {
     let mut out: BTreeMap<BoxKey, Vec<SecretBox>> = BTreeMap::new();
     let Some(m) = crate::engine::secrets::field_map(st, crate::flows::READERS) else { return out };
     let boxes = crate::engine::secrets::field_map(st, 0);

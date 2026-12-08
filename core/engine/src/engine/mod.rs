@@ -876,6 +876,8 @@ pub struct Core {
     pub(crate) cert_records: crate::sync::certblobs::CertRecords,
     /// `rotation::departures` per thing (`memo`).
     pub(crate) departures: memo::Memo<Tid, Vec<osis_keys::Departure>>,
+    /// `rotation::grant_departures` per thing (`memo`).
+    pub(crate) grant_departures: memo::Memo<Tid, Vec<osis_keys::Departure>>,
     /// `rotation::blocked_roles_of` per (who, thing, walk) (`memo`).
     pub(crate) blocked_roles: memo::Memo<(Tid, Tid, crate::rotation::Walk), BTreeSet<osis_base::Role>>,
     /// `rotation::rotation_due` per (who, thing, mode, roles kept) (`memo`).
@@ -2006,6 +2008,7 @@ impl Core {
             part_bounds: _,
             tree_roots: _,
             departures: _,
+            grant_departures: _,
             blocked_roles: _,
             rotations_due: _,
             reseal_scans: _,
@@ -2250,6 +2253,7 @@ impl Core {
             evidence: Default::default(),
             cert_records: Default::default(),
             departures: memo::Memo::new("departures"),
+            grant_departures: memo::Memo::new("departures: grant"),
             blocked_roles: memo::Memo::new("blocked roles"),
             rotations_due: memo::Memo::new("rotation due"),
             reseal_scans: memo::Memo::new("reseal: scan"),
