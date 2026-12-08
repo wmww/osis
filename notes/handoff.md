@@ -6,7 +6,7 @@ Running again since Tess's return.
 
 ## In flight
 - `davit-harness`: test peers and harnesses made to behave like the product (issues/engine-harness-whole-packages.md; workflow).
-- `davit-forks-exclusion`: fork piece 4 (exclusion; Foreign and box records deleted; spec/validity.md §5 rewritten from the draft).
+- `davit-forks-exclusion-review`: review of fork piece 4 core (c4159652c3) incl. writing the owed randomized fork-story differential. Left in piece 4: path clause; switch-side applied writes (piece 6).
 - `davit-order`: order property failures (10 of 24 seeds on main; critical) classified and fixed where not fork code; the covered-drop wake bug.
 - `davit-keep-roles`: keep every held role commit (no letting go), hostile volume charged to the bringer; deletes let-go machinery (reviewer recommendation; stop and write up if it changes a promise or costs much).
 - Issues triage 3 landed (bd9cef40c5): 157 to 127, merged by cause.
