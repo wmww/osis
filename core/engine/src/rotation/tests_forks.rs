@@ -10,7 +10,8 @@
 //! - **no cross-side keys**: a write on y or y2 by a node reading one side, under an epoch
 //!   made since the fight (one from before is shared: notes/forks-principle.md, What leaks or
 //!   stays open) reaching t there, is opened by no party that side removed, from every box any
-//!   peer holds;
+//!   peer holds, but through a box that had not reached the writer, a box forced in, or a
+//!   keyset of t made knowing neither removal (the races there);
 //! - **a grant gives its role on every side**: a node holding a grant of t on y2 reads t holding it;
 //! - **convergence**: observers 4 and 5 take one side and every commit in their own orders, 5
 //!   none of the junk: they read alike (rosters, content, established epochs, defeated);
@@ -18,9 +19,9 @@
 //!   it excludes whole) and reads as 4 does.
 //!
 //! Fails with exclusion disabled (`Core::keyset_names_held`, `cause_held` ignoring the defeated
-//! set: a side's writes reach the party it removed through the other side's history), with a
-//! keyset held invalid taken in whatever it names (`Core::named_held`), and with junk making or
-//! joining fights (`Walk::fork_lowerings` reading every seed and lowering).
+//! set: a side's writes reach the party it removed through the other side's history) and with
+//! junk making or joining fights (`Walk::fork_lowerings` reading every seed and lowering). The
+//! focused tests below hold what its stories seldom reach.
 
 #![allow(clippy::unwrap_used)]
 use super::tests::{Rng, held_by, held_secrets, opens_by, synced, Key, T0};
@@ -140,6 +141,12 @@ fn force_box(lp: &mut LocalPeer, i: usize, x: Tid, m: Tid, e: &osis_crypto::Epoc
     Some((c, x, boxes))
 }
 
+/// Whether keyset `e` of role `r` of `t`, as some peer holds a body of it, carries none of
+/// the lowerings `fight`: made by a node holding neither removal.
+fn unknowing(lp: &LocalPeer, t: Tid, r: Role, e: &osis_crypto::Epoch, fight: &[CommitId]) -> bool {
+    lp.peers.iter().any(|p| p.engine.core.ix.keysets.get(&(t, r, *e)).is_some_and(|k| fight.iter().all(|c| !k.lowerings.contains(c))))
+}
+
 /// What an observer reads: rosters, registers, established epochs, defeated commits.
 type Reading = (Vec<BTreeMap<Tid, osis_perm::Grant>>, Vec<Option<Value>>, BTreeSet<Key>, BTreeSet<CommitId>);
 
@@ -157,20 +164,11 @@ fn reading(lp: &mut LocalPeer, i: usize, things: &[Tid]) -> Reading {
     (rosters, regs, est, e.core.ix.defeated.iter().copied().collect())
 }
 
-/// Delivers `order` to observer `o`, each commit once `o` holds the rotation commit of every
-/// write epoch it names (the epoch established or waiting): a write taken in before then stays
-/// applied when its epoch turns out to wait (notes/forks-principle.md, Build plan, piece 6).
-fn deliver_after_epochs(lp: &mut LocalPeer, o: usize, order: &[CommitId], author: &dyn Fn(&LocalPeer, &CommitId) -> usize) {
-    let mut left: Vec<CommitId> = order.to_vec();
-    while !left.is_empty() {
-        let ready = |lp: &LocalPeer, c: &CommitId| {
-            let h = lp.peers[author(lp, c)].engine.header(c).unwrap();
-            h.aspects.iter().all(|a| h.epoch_of(&a.tid).is_none_or(|w| lp.peers[o].engine.epochs(&w.root(&a.tid)).is_some_and(|v| v.read.get(&w.epoch).is_some_and(|i| i.established.is_some() || i.waiting))))
-        };
-        let i = left.iter().position(|c| ready(lp, c)).unwrap_or(0);
-        let c = left.remove(i);
-        let from = author(lp, &c);
-        send(lp, from, o, &[c]);
+/// Delivers `order` to observer `o`, each commit from a peer holding it.
+fn deliver(lp: &mut LocalPeer, o: usize, order: &[CommitId], author: &dyn Fn(&LocalPeer, &CommitId) -> usize) {
+    for c in order {
+        let from = author(lp, c);
+        send(lp, from, o, &[*c]);
     }
 }
 
@@ -367,23 +365,32 @@ fn story(seed: u64) -> Tally {
                 (*x, st)
             })
             .collect();
-        let opened = opens_by(&lp, &states, &secrets, ps[*p], held_by(&lp, *p, &things), &BTreeSet::new());
+        // what the party holds of t, and the epochs from before the fight: what it holds of y
+        // and y2 since is opened here, so a box left out above gives it nothing
+        let known: BTreeSet<Key> = held_by(&lp, *p, &things).into_iter().filter(|x| x.0 == t || shared.contains(x)).collect();
+        let opened = opens_by(&lp, &states, &secrets, ps[*p], known, &BTreeSet::new());
         if opened.contains_key(k) {
             // the way it came, step by step
             let mut way = Vec::new();
+            let mut race = false;
             let mut at = *k;
             while let Some(v) = opened.get(&at) {
                 way.push(format!("{at:?} by {v:?}"));
                 match v {
                     super::tests::Via::History(h) => at = *h,
-                    super::tests::Via::Box(x, r, _, holder, ks) if *holder != ps[*p] => match ks.first() {
-                        Some(e) => at = (*holder, *r, *e),
-                        None => break,
-                    },
+                    super::tests::Via::Box(_, r, _, holder, ks) if *holder != ps[*p] => {
+                        // a keyset of t made since the fight knowing neither removal: main's race
+                        // of a keyset made without knowing a removal (What leaks or stays open)
+                        race |= *holder == t && ks.iter().any(|e| !shared.contains(&(t, *r, *e)) && unknowing(&lp, t, *r, e, &fight));
+                        match ks.first() {
+                            Some(e) => at = (*holder, *r, *e),
+                            None => break,
+                        }
+                    }
                     _ => break,
                 }
             }
-            panic!("seed {seed}: the party removed on a side ({p}) opens {k:?}, a write's epoch made there:\n{}", way.join("\n"));
+            assert!(race, "seed {seed}: the party removed on a side ({p}) opens {k:?}, a write's epoch made there:\n{}", way.join("\n"));
         }
     }
     // a grant gives its role wherever held, whichever side made it
@@ -412,13 +419,13 @@ fn story(seed: u64) -> Tally {
     };
     let (o1, o2, o3) = (OBSERVERS[0], OBSERVERS[1], OBSERVERS[2]);
     let order = shuffled(&mut rng, rest.clone());
-    deliver_after_epochs(&mut lp, o1, &order, &author);
+    deliver(&mut lp, o1, &order, &author);
     let order = shuffled(&mut rng, rest.iter().filter(|c| !junk.contains(c)).copied().collect());
-    deliver_after_epochs(&mut lp, o2, &order, &author);
+    deliver(&mut lp, o2, &order, &author);
     // what o1 excludes whole it holds as waiting, not applied: o3 never takes it
     let applied: Vec<CommitId> = rest.iter().filter(|c| lp.peers[o1].engine.core.ix.commits.contains_key(c)).copied().collect();
     let order = shuffled(&mut rng, applied);
-    deliver_after_epochs(&mut lp, o3, &order, &author);
+    deliver(&mut lp, o3, &order, &author);
     let r1 = reading(&mut lp, o1, &things);
     alike(seed, "observers on one side holding one set (but junk)", &r1, &reading(&mut lp, o2, &things));
     alike(seed, "letting go of what is excluded", &r1, &reading(&mut lp, o3, &things));
