@@ -459,3 +459,56 @@ fn a_write_joins_when_its_epoch_is_taken_in_by_a_keyset_alone() {
     assert!(lp.peers[DAVE].engine.epochs(&y).unwrap().read.is_established(&written), "taken in with the keyset");
     assert!(reads_key(lp, DAVE, y, "k"), "the write joins with its epoch: {:?}", lp.peers[DAVE].engine.pending());
 }
+
+/// Bob writes on Y with its rotation due (X's keyset he holds is stale): the write rotates Y
+/// first and names the new epoch, so it waits at Dave while that epoch does (spec/keys.md §11
+/// Encrypting under: a write is encrypted under its write epoch at the write; failed: it named
+/// the old epoch, its parts went under the new one once Bob rotated, and Dave applied it).
+#[test]
+fn a_write_with_a_rotation_due_rotates_first_and_names_the_new_epoch() {
+    let mut w = world(true);
+    let lp = &mut w.lp;
+    send_skipping(lp, P, BOB, &BTreeSet::new());
+    let before = newest_read(lp, BOB, w.y).unwrap();
+    put_on(lp, BOB, w.y, "k", 1);
+    lp.role_duties(BOB).unwrap();
+    let written = newest_read(lp, BOB, w.y).unwrap();
+    assert!(written.n() > before.n(), "Y rotated before the write");
+    send_skipping(lp, BOB, DAVE, &BTreeSet::from([w.rm]));
+    let y = w.y;
+    assert!(lp.peers[DAVE].engine.epochs(&y).unwrap().read.get(&written).is_some_and(|i| i.waiting), "Bob's epoch waits at Dave");
+    assert!(!reads_key(lp, DAVE, y, "k"), "Dave applies a write whose epoch waits at him");
+    send_skipping(lp, P, DAVE, &BTreeSet::new());
+    assert!(reads_key(lp, DAVE, y, "k"), "the write joins with its epoch");
+}
+
+/// The read epoch of `t` at peer `i` whose secret opens the section of `t` in commit `c`'s blob
+/// as peer `from` seals it now.
+fn sealed_under(lp: &mut LocalPeer, from: usize, i: usize, c: CommitId, t: Tid) -> Option<osis_crypto::Epoch> {
+    let pk = lp.sealed(from, &[c]).unwrap().pop()?;
+    let e = pk.entries.first()?;
+    let eng = &mut lp.peers[i].engine;
+    let key = e.wraps.iter().find_map(|(a, w)| osis_blob::unwrap_any(eng.opening_secrets_of(a).iter(), &e.id, w).map(|x| x.1))?;
+    let env = osis_commit::Envelope::decode(&osis_blob::open_commit(&e.blob, &key).unwrap().1).unwrap();
+    let secrets = eng.opening_secrets_by_epoch(&t);
+    env.sections.iter().find_map(|s| secrets.iter().find(|(_, k)| s.opens_under(&c, k)).map(|(ep, _)| *ep))
+}
+
+/// Bob writes on Y; Dave rotates Y before Bob logs the write. Bob seals it under the epoch its
+/// header names, the one it was written under (spec/wire.md §4 `WriteEpoch`; failed: sealed under
+/// Dave's newer epoch, while readers gated it on the older).
+#[test]
+fn a_write_logged_after_a_rotation_seals_under_the_epoch_it_names() {
+    let mut w = world(false);
+    let lp = &mut w.lp;
+    let before = lp.commit_ids(BOB);
+    put_on(lp, BOB, w.y, "k", 1);
+    let c = *lp.commit_ids(BOB).difference(&before).next().unwrap();
+    let named = lp.peers[BOB].engine.header(&c).unwrap().epoch_of(&w.y).cloned().unwrap();
+    assert!(named.chain.is_empty(), "Y's epochs are its own");
+    let dave = lp.peers[DAVE].engine.tid();
+    lp.peers[DAVE].engine.run(|tx| super::rotate_now(tx, dave, w.y, &BTreeSet::from([Role::Read]))).unwrap();
+    send_skipping(lp, DAVE, BOB, &BTreeSet::new());
+    assert!(newest_read(lp, BOB, w.y).unwrap().n() > named.epoch.n(), "Bob holds Dave's rotation");
+    assert_eq!(sealed_under(lp, BOB, BOB, c, w.y), Some(named.epoch), "Bob seals the write under another epoch than it names");
+}

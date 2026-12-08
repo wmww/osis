@@ -4,7 +4,7 @@
 
 pub(crate) mod heads;
 mod blobs;
-pub(crate) use blobs::RoleKeyEpochs;
+pub(crate) use blobs::{RoleKeyEpochs, encrypt_blocked_in};
 mod certs;
 pub(crate) mod claims;
 pub(crate) use certs::{Excerpt, judged_valid};

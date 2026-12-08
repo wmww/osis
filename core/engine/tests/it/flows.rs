@@ -1948,12 +1948,13 @@ fn writer_rotating_to_itself_recovered() {
     assert_eq!(sealed_write(&mut lp, 2, d, "member"), BTreeSet::from([0]));
 }
 
-// A write is never refused or split for its paths (notes/path-form.md), spec/crypto.md §4 Path entry, spec/keys.md §13 Low floor: a writer left
-// unboxed at a thing's current epoch writes on, its paths no reason to refuse: account 2 writes D
-// through holder H and its own thing O in one commit while account 1 has rotated D boxing itself
-// alone. The commit states the split form, D's entry under the newest roles secret account 2 holds.
+// spec/keys.md §11 (Writing): a writer left unboxed at a thing's current epoch has no epoch to
+// write it under, so its write waits: account 2 writes D through holder H and its own thing O in
+// one commit while account 1 has rotated D boxing itself alone, and is refused (failed: it named an
+// epoch it could not seal under). Once account 0 rotates D boxing every holder the commit goes, in
+// the split form: a write is never refused or split for its paths (notes/path-form.md).
 #[test]
-fn a_writer_left_unboxed_writes_through_different_holders_in_one_commit() {
+fn a_writer_left_unboxed_waits_then_writes_through_different_holders_in_one_commit() {
     let (mut lp, ps) = people(3);
     let (d, h) = (thing_of(&mut lp, 0, ps[0]), thing_of(&mut lp, 0, ps[0]));
     let o = thing_of(&mut lp, 2, ps[2]);
@@ -1966,11 +1967,19 @@ fn a_writer_left_unboxed_writes_through_different_holders_in_one_commit() {
     lp.peers[1].engine.rotate_boxing_only(&[d], &[Role::Read, Role::Write], &[ps[1]]).unwrap().unwrap();
     spread_sealed(&mut lp);
     assert_eq!(newest_read(&lp, 2, d), None, "account 2 is left unboxed at D's current epoch");
+    let write = || {
+        let mut m = Mutation::new();
+        m.set(d, &REG, &s("on d")).unwrap();
+        m.set(o, &REG, &s("on o")).unwrap();
+        m
+    };
     let before = lp.peers[2].engine.commit_ids().len();
-    let mut m = Mutation::new();
-    m.set(d, &REG, &s("on d")).unwrap();
-    m.set(o, &REG, &s("on o")).unwrap();
-    let c = lp.peers[2].commit(m).unwrap().unwrap();
+    assert!(matches!(lp.peers[2].commit(write()), Err(osis_engine::Error::Permission { tid, .. }) if tid == d), "a write with no epoch to name goes");
+    assert_eq!(lp.peers[2].engine.commit_ids().len(), before, "nothing of it stays");
+    lp.peers[0].engine.rotate_leaving_out(&d, &[Role::Read, Role::Write], &[]).unwrap().unwrap();
+    spread_sealed(&mut lp);
+    let before = lp.peers[2].engine.commit_ids().len();
+    let c = lp.peers[2].commit(write()).unwrap().unwrap();
     assert_eq!(lp.peers[2].engine.commit_ids().len(), before + 1, "one commit");
     assert!(lp.peers[2].engine.header(&c).unwrap().is_split());
     assert_eq!(lp.peers[2].engine.get(&d, &ak("t:reg.0")).unwrap(), Some(s("on d")));

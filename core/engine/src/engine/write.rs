@@ -651,63 +651,79 @@ fn reads_derived(core: &Core, t: &Tid) -> bool {
     core.epochs(t).is_none_or(|e| e.read.current().iter().all(|x| e.read.provenance(x) == Some(osis_keys::Provenance::Derived)))
 }
 
-/// The read roles secret the path key of thing `t` (written by commit `plan`) is derived from
-/// (spec/crypto.md §4 Path entry): of `t`'s own epochs, at the newest current epoch held, which its sections go under; else the
-/// newest whose roles secret is held (a holder left unboxed at the current epoch, spec/keys.md
-/// §13 Low floor, writes on); else a fresh random one, so the write is never refused for its path
-/// (notes/path-form.md): only the encryptions of `t`'s parts, which carry the key, open the entry.
-fn path_secret(core: &Core, plan: &CommitPlan, t: &Tid, rng: &mut dyn osis_crypto::CryptoRngCore) -> osis_crypto::Secret32 {
-    held_path_secret(core, plan, t).unwrap_or_else(|| osis_crypto::Secret32::random(rng))
-}
-
-fn held_path_secret(core: &Core, plan: &CommitPlan, t: &Tid) -> Option<osis_crypto::Secret32> {
-    // its own epochs; a thing this commit mints, nothing rotated: derived from the first
-    // thing up its chain whose epochs are held (spec/keys.md §3 Derived epochs)
+/// The thing up `t`'s record chain whose epochs `t`'s are, or derive from (`t` itself where its
+/// own are held; for a thing `creates` mints, the first above it whose epochs are held, spec/keys.md
+/// §3 Derived epochs), with the things below it down to `t`, nearest it first, and its epochs.
+fn epochs_root(core: &Core, creates: &Creates, t: &Tid) -> Option<(Tid, Vec<Tid>, Arc<osis_keys::ThingEpochs>)> {
     let mut below = Vec::new();
-    let mut e = None;
-    for cur in record_chain(*t, |y| plan.creates.get(y).or_else(|| core.created(y)).map(CreationRecord::record_link)).filter_map(|s| s.thing()) {
-        if let Some(x) = core.epochs(&cur).filter(|_| !plan.creates.contains_key(&cur)) {
-            e = Some(x);
-            break;
+    for cur in record_chain(*t, |y| creates.get(y).or_else(|| core.created(y)).map(CreationRecord::record_link)).filter_map(|s| s.thing()) {
+        if let Some(x) = core.epochs(&cur).filter(|_| !creates.contains_key(&cur)) {
+            return Some((cur, below, x));
         }
         below.push(cur);
     }
-    let e = below.iter().rev().fold(e?, |e, x| std::sync::Arc::new(osis_keys::ThingEpochs::derived(&e, x)));
-    osis_keys::wrap_epoch(&e.read).and_then(|ep| e.read.roles_secret(&ep)).or_else(|| e.read.held_roles().pop().map(|(_, s)| s))
+    None
 }
 
 /// The epoch this node writes thing `t`'s parts under now (spec/wire.md §4 `WriteEpoch`): of
-/// its own read epochs the one its first encryption seals under (`osis_keys::wrap_epoch`), else
-/// its newest current one (a holder not boxed there writes on, and seals once it holds one), else
-/// its newest held one (a write made while a rotation is due, sealed after it); for
-/// a thing `creates` mints, derived from the first thing up its chain whose epochs are held
-/// (spec/keys.md §3 Derived epochs).
+/// its read epochs, its newest current one held (`osis_keys::wrap_epoch`), which its own
+/// encryptions of those parts all go under (`Core::written_under`); none where it holds none.
+/// For a thing `creates` mints, derived from the first thing up its chain whose epochs are held.
+/// Whether this node may encrypt under it is `ready_to_write`'s.
 pub(crate) fn write_epoch(core: &Core, creates: &Creates, t: &Tid) -> Option<osis_commit::WriteEpoch> {
-    let mut below = Vec::new();
-    let mut held = None;
-    for cur in record_chain(*t, |y| creates.get(y).or_else(|| core.created(y)).map(CreationRecord::record_link)).filter_map(|s| s.thing()) {
-        if let Some(x) = core.epochs(&cur).filter(|_| !creates.contains_key(&cur)) {
-            held = Some((cur, x));
-            break;
-        }
-        below.push(cur);
-    }
-    let (top, e) = held?;
+    write_under(core, creates, t).map(|x| x.0)
+}
+
+/// `write_epoch`, with that epoch's roles secret, which `t`'s path key derives from (spec/crypto.md
+/// §4 Path entry).
+fn write_under(core: &Core, creates: &Creates, t: &Tid) -> Option<(osis_commit::WriteEpoch, osis_crypto::Secret32)> {
+    let (top, below, e) = epochs_root(core, creates, t)?;
     // the views down to `t`, each derived from the one above
     let mut views = vec![e];
     for x in below.iter().rev() {
         let up = views.last()?.clone();
         views.push(Arc::new(osis_keys::ThingEpochs::derived(&up, x)));
     }
-    let at = views.last()?;
-    let mut ep = osis_keys::wrap_epoch(&at.read).or_else(|| at.read.newest()).or_else(|| at.read.held_newest_first().first().map(|(e, _)| *e))?;
+    let at = &views.last()?.read;
+    let mut ep = osis_keys::wrap_epoch(at)?;
+    let roles = at.roles_secret(&ep)?;
     // back up the views to `top`'s epoch it derives from (a thing minted here has no frozen epoch)
     for v in views.iter().skip(1).rev() {
         ep = v.read.get(&ep)?.derived?;
     }
     let (up, epoch) = core.derivation(&top, Role::Read, &ep, true);
     let chain: Vec<Tid> = below.iter().skip(1).copied().chain((top != *t).then_some(top)).chain(up).collect();
-    (chain.len() <= osis_base::format::MAX_CHAIN_DEPTH).then_some(osis_commit::WriteEpoch { epoch, chain })
+    (chain.len() <= osis_base::format::MAX_CHAIN_DEPTH).then_some((osis_commit::WriteEpoch { epoch, chain }, roles))
+}
+
+/// Readies each of `things`, written by content commit of `who` minting `creates`, for its write
+/// epoch (spec/keys.md §11 Writing: a write is encrypted under it when made): where
+/// it has no epoch to name (`write_epoch`) or encrypting under its epochs' thing is blocked
+/// (`Engine::wrap_blocked`), the finalizes and rotations `who` owes there first (none in a memory
+/// transaction, which writes no role commit); still so, the write waits: `Permission`, as for any
+/// input writing needs that has not reached this node.
+///
+/// Invariant: the epoch a content commit names for a thing was not blocked at its writer when
+/// made, and every encryption its writer makes of the thing's parts goes under it
+/// (`Core::written_under`): readers gate the parts, and forks exclude them, by what they are under.
+pub(crate) fn ready_to_write(tx: &mut Tx<'_>, who: Tid, creates: &Creates, things: &BTreeSet<Tid>) -> Result<()> {
+    if tx.core.skip_writer_rules {
+        return Ok(());
+    }
+    for t in things {
+        if !creates.contains_key(t) && !tx.core.writable(t) {
+            return Err(Error::UnknownThing(*t));
+        }
+        let Some((top, _, _)) = epochs_root(tx.core, creates, t) else { return Err(Error::Permission { tid: *t, needs: Role::Write }) };
+        let waits = |tx: &mut Tx<'_>| Ok::<_, Error>(write_epoch(tx.core, creates, t).is_none() || crate::per_unit::encrypt_blocked_in(tx, &who, &top, crate::rotation::Walk::Encrypt, Role::Read)?);
+        if waits(tx)? && (tx.txn.is_memory() || {
+            crate::rotation::ensure_rotated(tx, who, top, &mut crate::flows::Done::default())?;
+            waits(tx)?
+        }) {
+            return Err(Error::Permission { tid: *t, needs: Role::Write });
+        }
+    }
+    Ok(())
 }
 
 /// May `node` act for `acts_for` at `ts`: it is that thing or holds write on it? A receiver judges a
@@ -973,6 +989,14 @@ pub(crate) fn build_and_apply(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Res
     // the epoch each content part was made under, where it has a floor (spec/keys.md §17
     // Passing on)
     crate::per_unit::opened::note_own(tx, &built.commit)?;
+    // what it names is what its encryptions go under: its newest current epoch held now
+    #[cfg(debug_assertions)]
+    if !tx.core.skip_writer_rules {
+        for (t, _) in &built.commit.header.epochs {
+            let now = tx.core.epochs(t).and_then(|e| osis_keys::wrap_epoch(&e.read));
+            debug_assert_eq!(tx.core.written_under(&built.commit.header, t).map(|x| x.0), now, "the write epoch of {t:?} is not the one sealed under");
+        }
+    }
     Ok(id)
 }
 
@@ -1032,7 +1056,8 @@ fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osi
             b.path = p;
         }
         Stated::Split(author, paths) => {
-            let things = paths.into_iter().map(|(t, listed)| (t, (listed, path_secret(tx.core, &plan, &t, &mut *tx.rng)))).collect();
+            // each thing's path key from its write epoch (`ready_to_write` saw one is held)
+            let things = paths.into_iter().map(|(t, listed)| Ok((t, (listed, write_under(tx.core, &plan.creates, &t).ok_or(Error::Permission { tid: t, needs: Role::Write })?.1)))).collect::<Result<_>>()?;
             b.split = Some(osis_commit::SplitWrite { author, things });
         }
     }
@@ -1192,7 +1217,6 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     if !tx.core.skip_writer_rules && m.aspects.keys().any(|(_, ak)| !crate::apply::fits_class(ak, memory)) {
         return Err(Error::Misuse(if memory { "a memory commit writes ephemeral aspects only" } else { "a durable commit writes durable aspects only" }));
     }
-    let ts = m.ts.unwrap_or_else(|| tx.core.hlc.next());
     // a node writes only what it holds (spec/sync-set.md §2 Writing, Minting a thing): every thing
     // the commit makes, and every thing it writes not held as it writes, must be held at the
     // transaction's end; a thing minted with its role parts alone may be held as a holder
@@ -1205,11 +1229,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         let written: Vec<Written> = made.chain(unheld).collect();
         tx.core.wrote_on.extend(written);
     }
-    // every minting's commit expires with its record (spec/history.md §11 Destruction)
     for (&t, rec) in &m.creates {
-        if rec.expires().is_some_and(|x| x <= ts.wall_ms().0) && !tx.core.skip_writer_rules {
-            return Err(Error::Clash(format!("{t} expires at {}, which has passed", rec.expires().unwrap_or(0))));
-        }
         let e = m.aspects.entry((t, Ak::new(CREATED.ak()).map_err(|_| Error::Misuse("ak"))?)).or_default();
         e.schema = Some(core_schema.clone());
         e.ops.push(PathOp { path: Vec::new(), op: Op::Set(rec.to_value()) });
@@ -1228,6 +1248,18 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     // (spec/commits.md §2)
     let records_only = !content && !role_commit && !m.aspects.is_empty() && m.aspects.values().all(|a| a.expires.is_none());
     let kind = if role_commit || records_only { Kind::Role } else { Kind::Content };
+    if kind == Kind::Content {
+        let things: BTreeSet<Tid> = m.aspects.keys().map(|(t, _)| *t).collect();
+        ready_to_write(tx, node, &m.creates, &things)?;
+    }
+    // stamped after the rotations it waits for, whose epochs it names
+    let ts = m.ts.unwrap_or_else(|| tx.core.hlc.next());
+    // every minting's commit expires with its record (spec/history.md §11 Destruction)
+    for (&t, rec) in &m.creates {
+        if rec.expires().is_some_and(|x| x <= ts.wall_ms().0) && !tx.core.skip_writer_rules {
+            return Err(Error::Clash(format!("{t} expires at {}, which has passed", rec.expires().unwrap_or(0))));
+        }
+    }
     // a record needs no authority: records alone act for their signer
     if records_only {
         m.acts_for = None;

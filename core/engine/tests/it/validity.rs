@@ -1977,6 +1977,11 @@ fn removed_holder_write_compacted_earlier_stays_alike() {
         for p in base.iter().cloned().chain(order.iter().map(|id| pk(*id))) {
             lp.deliver(i, &p).unwrap();
         }
+        // "y", dropped while invalid where Carol's addendum waits for its epoch (Carol's rotation,
+        // which names the removal), comes again as a pass fetches it (spec/history.md §10 Invalid)
+        if order.contains(&y) {
+            lp.deliver(i, &pk(y)).unwrap();
+        }
         lp.peers[i].reexamine().unwrap();
         // "y" reads only where its body came (Carol's addendum vouches for it)
         let want: BTreeSet<String> = want.iter().filter(|t| t.as_str() != "y" || order.contains(&y)).cloned().collect();
@@ -3785,8 +3790,7 @@ fn opened_sections(f: &osis_commit::CommitBlob, c: &osis_commit::CommitBlob, pla
 // forgery harms only the things it forges, alike at every reader of them whatever sections each
 // opened and in whatever order: Alice (reads D and P) takes both sections at once, P's then D's, or
 // D's then P's; Carol (reads P) takes P's. An entry under a key of the writer's own, carried by
-// the thing's section, opens for every reader of that section (what a writer holding no roles
-// secret seals, `engine::write::path_secret`).
+// the thing's section, opens for every reader of that section (a key no roles secret gives).
 #[test]
 fn hostile_split_commits_harm_only_their_forged_things_alike_everywhere() {
     let (mut lp, (d, p, _, c)) = split_world();

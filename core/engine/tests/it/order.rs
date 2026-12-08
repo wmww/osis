@@ -5065,7 +5065,8 @@ fn a_superseder_turning_invalid_dates_its_victim_before_the_timeline_walks() {
     ];
     let played = play(0, &h);
     let n = played.packs.len();
-    let role = |i: &usize| osis_commit::CommitBlob::decode(&played.packs[*i].bytes).is_ok_and(|b| b.header.kind.is_role());
+    // the removal, not the rotation 0's later write makes first
+    let role = |i: &usize| osis_commit::CommitBlob::decode(&played.packs[*i].bytes).is_ok_and(|b| b.header.kind.is_role() && b.header.aspects.iter().any(|a| a.ak.as_str() == "roles.0"));
     let lower: Vec<usize> = (played.base..n).filter(role).collect();
     assert_eq!(lower.len(), 1, "{:?}", played.tally.show());
     let order: Vec<usize> = (0..n).filter(|i| !lower.contains(i)).chain(lower.iter().copied()).collect();

@@ -755,12 +755,11 @@ fn a_wrap_waits_for_a_rotation_covering_a_known_removal() {
 }
 
 // spec/permissions.md §2.3 (Finalize: a node with write holding a grant past its `until` writes the
-// finalize before its next commit encrypting under the target), spec/keys.md §11 (Encrypting
-// under): with the role duties not yet run, admin A wraps nothing of its write after the `until`
-// (the gate refuses); the duties finalize with the rotation, and the write then wraps under the
-// new epoch, which the departed reader is not boxed at
+// finalize before its next commit encrypting under the target), spec/keys.md §11 (Writing): admin
+// A's write after the `until` finalizes first, with the rotation, and names the new epoch, which
+// the departed reader is not boxed at (failed: named the old one, the finalize left to the duties)
 #[test]
-fn a_write_after_a_passed_until_waits_for_the_finalize() {
+fn a_write_after_a_passed_until_finalizes_first() {
     let (mut lp, g, tids) = granted(2, &[]);
     let until = osis_base::Time(lp.peers[0].engine.core.now().0 + 100);
     lp.peers[0].engine.grant(&g, &tids[1], &osis_schema::core_types::Grant { until: Some(until), ..grant(Role::Read) }).unwrap();
@@ -768,12 +767,13 @@ fn a_write_after_a_passed_until_waits_for_the_finalize() {
     let old = newest_read(&lp, 0, g);
     lp.peers[0].clock.advance(1_000);
     let w = put(&mut lp, 0, g, "after");
+    assert!(!lp.peers[0].engine.role_duty_due(&g).unwrap(), "the finalize is still due");
+    let new = newest_read(&lp, 0, g);
+    assert_ne!(new, old, "the finalize rotated read");
+    let h = lp.peers[0].engine.header(&w).unwrap();
+    assert_eq!(lp.peers[0].engine.core.written_under(&h, &g).map(|x| x.0), new, "the write names the old epoch");
     let parts = lp.peers[0].engine.body(&w).unwrap().unwrap().parts;
-    assert!(lp.peers[0].engine.wrap_secret(&g, Some((&w, &parts))).unwrap().is_none(), "no wrap before the finalize");
-    assert!(lp.peers[0].engine.role_duty_due(&g).unwrap(), "the finalize is due");
-    lp.peers[0].engine.ensure_rotated(&g).unwrap();
-    assert_ne!(newest_read(&lp, 0, g), old, "the finalize rotated read");
-    assert!(lp.peers[0].engine.wrap_secret(&g, Some((&w, &parts))).unwrap().is_some(), "then the write wraps");
+    assert!(lp.peers[0].engine.wrap_secret(&g, Some((&w, &parts))).unwrap().is_some(), "the write wraps");
 }
 
 // notes/engine.md (Roles at now: every role-at-now read goes through `Core::role_now`, on the

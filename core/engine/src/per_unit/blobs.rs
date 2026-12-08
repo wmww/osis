@@ -224,7 +224,35 @@ pub(crate) struct RoleKeyEpochs {
 /// they end at (`Core::write_hops`).
 type Hops = (Vec<Tid>, (Tid, Epoch));
 
+/// Whether role `role` of `a` is blocked for `who` (its node thing, or a link key it signs as) by
+/// `walk` (`Engine::wrap_blocked`): by its roles (`rotation::blocked_roles_of`) and, encrypting,
+/// while `who` holds a grant on `a` it may finalize (spec/permissions.md §2.3 Finalize: the
+/// finalize goes before its next commit encrypting under `a`).
+pub(crate) fn encrypt_blocked_in(tx: &mut crate::engine::Tx<'_>, who: &Tid, a: &Tid, walk: crate::rotation::Walk, role: Role) -> Result<bool> {
+    // the roles at now it reads (`finalizable`, `may_rotate`) hold until the clock reaches the
+    // next `until` or role commit in the components of `a` and `who`'s account
+    let _horizon = tx.core.bound_to_horizon([*a, *who].into_iter());
+    if matches!(walk, crate::rotation::Walk::Encrypt) && !crate::flows::grants::finalizable(tx.core, who, a).is_empty() {
+        return Ok(true);
+    }
+    Ok(crate::rotation::blocked_roles_of(tx, who, a, walk)?.contains(&role))
+}
+
 impl crate::engine::Core {
+    /// The read epoch of `t` that content commit `h`, this node's own, names for it (spec/wire.md
+    /// §4 `WriteEpoch`, named by `write::write_epoch`), with its secret: its own encryptions of
+    /// the parts go under it whatever moved since the write (spec/keys.md §11 Writing), or not at
+    /// all once its secret is gone. Its newest current epoch held, unless epochs moved since; else
+    /// found among those held.
+    pub(crate) fn written_under(&self, h: &osis_commit::Header, t: &Tid) -> Option<(Epoch, Secret32)> {
+        let w = h.epoch_of(t)?;
+        let e = self.epochs(t)?;
+        let re = &e.read;
+        let names = |ep: &Epoch| self.derivation(t, Role::Read, ep, true) == (w.chain.clone(), w.epoch);
+        let ep = osis_keys::wrap_epoch(re).filter(names).or_else(|| re.held().map(|(ep, _)| ep).find(names))?;
+        Some((ep, re.secret(&ep)?.secret().clone()))
+    }
+
     /// The derivation of epoch `e` of role `r` of thing `t` (spec/keys.md §3 Derived epochs): its
     /// derivation list, per hop up the record chain while the epoch is derived the mint admin,
     /// nearest first (at most `MAX_CHAIN_DEPTH`), and the epoch it ends at, of the list's last
@@ -441,9 +469,14 @@ impl Engine {
     /// `opened::passes_on` (its invariant and the floor clause, at that epoch's floor), else as a
     /// held section of it or not at all (`None`). A section carries no header, so the header's
     /// gate is the wrap's alone (`wrap_under`): a commit's sections cost its parts once each.
+    /// This node's own content goes under the write epoch its header names (`written_under`).
     /// `seal` and `may_log` alike.
     pub(crate) fn section_secret(&mut self, id: &CommitId, h: &osis_commit::Header, t: &Tid, of_thing: &[usize], parts: &[usize], role: Role) -> Option<(Epoch, Secret32)> {
-        let (e, k) = self.epoch_under(t, Some((id, of_thing)), role).ok().flatten()?;
+        let own = self.core.ix.commits.get(id).is_some_and(|m| m.origin == crate::events::Origin::Local) || h.ephemeral == Some(osis_commit::EphClass::Relay);
+        let (e, k) = match role == Role::Read && own && h.epoch_of(t).is_some() {
+            true => self.core.written_under(h, t)?,
+            false => self.epoch_under(t, Some((id, of_thing)), role).ok().flatten()?,
+        };
         let floor = if role == Role::Read { self.core.read_floor(t, &e) } else { 0 };
         if !self.passes_on_all(id, h, parts, floor).ok()? {
             return None;
@@ -1015,20 +1048,9 @@ impl Engine {
 
     /// `wrap_blocked` read anew.
     pub(crate) fn wrap_blocked_read(&mut self, a: &Tid, walk: crate::rotation::Walk, role: Role) -> Result<bool> {
-        let a = *a;
-        let encrypt = matches!(walk, crate::rotation::Walk::Encrypt);
         self.read(|tx| {
-            // the roles at now it reads (`finalizable`, `may_rotate`) hold until the clock
-            // reaches the next `until` or role commit in the components of `a` and this
-            // node's account
-            let _horizon = tx.core.bound_to_horizon(std::iter::once(a).chain(Some(tx.core.tid())));
-            // a node removed from its account wraps nothing as it (it may still hold the read
-            // secrets through the pass its drop waits for)
             let who = tx.core.tid();
-            if encrypt && !crate::flows::grants::finalizable(tx.core, &who, &a).is_empty() {
-                return Ok(true);
-            }
-            Ok(crate::rotation::blocked_roles_of(tx, &who, &a, walk)?.contains(&role))
+            encrypt_blocked_in(tx, &who, a, walk, role)
         })
     }
 
