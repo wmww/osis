@@ -321,9 +321,8 @@ impl Stamps {
     }
 
     /// The stamps of a container every write of which inside an `Undoable` stretch is undone if
-    /// the stretch is (an engine index, the engine's store's rows, the timelines): such a stretch
-    /// undone restores every stamp of the container it moved (`Undoable::end`), so nothing that
-    /// read the container moves. The container's undo stamps again, inside `undoing`, every key
+    /// the stretch is (the engine's store's rows): such a stretch undone restores every stamp of
+    /// the container it moved (`Undoable::end`), so nothing that read the container moves. The container's undo stamps again, inside `undoing`, every key
     /// the undone writes stamped: debug builds check it.
     pub fn undoable(self) -> Stamps {
         lock(&self.0).undoable = true;
@@ -609,10 +608,9 @@ pub fn undoable_writes_noted() -> u64 {
     0
 }
 
-/// Runs `f`, a container undoing its own writes (the timelines walked back, a store
-/// transaction's rows undone): debug builds check that a stretch ended undone leaves no write of
-/// an undoable container (`Stamps::undoable`) but those such an undo wrote again after it
-/// (`Undoable::end`), so a container marked undoable that a rollback leaves as written is loud.
+/// Runs `f`, a container undoing its own writes (a store transaction's rows undone): debug
+/// builds check that a stretch ended undone leaves no write of an undoable container
+/// (`Stamps::undoable`) but those such an undo wrote again after it (`Undoable::end`), so a container marked undoable that a rollback leaves as written is loud.
 pub fn undoing<R>(f: impl FnOnce() -> R) -> R {
     #[cfg(debug_assertions)]
     struct Undoing;
