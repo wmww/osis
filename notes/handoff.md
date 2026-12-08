@@ -5,6 +5,7 @@
 Running again since Tess's return.
 
 ## In flight
+- `davit-deferred-writes`: writes held local until sealable, then built and signed (Tess chose this; issues/write-epoch-names-another-epoch.md); unblocks fork piece 4.
 - `davit-snapshot-3b`: rest of snapshot piece 3 (growing map values, persistent Timeline).
 - `davit-conv-wants-review`: review and gate of convergence part 2a (let-go refetch, take_wakes deleted). Left: one want per commit, take_redeliver, Removed spec clauses.
 - `davit-write-revert-review`: review and gate of 171ab2b4fa (writes succeed locally again; rotate-first kept). Header question with Tess (issues/write-epoch-names-another-epoch.md).
