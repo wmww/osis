@@ -5,7 +5,7 @@
 Running again since Tess's return.
 
 ## In flight
-- `davit-harness`: test peers and harnesses made to behave like the product (issues/engine-harness-whole-packages.md; workflow).
+- `davit-harness-review`: review of harness fidelity part 1 (root writes in their own commit, LocalPeer::fetch; ~30 hand-delivery tests left; workflow).
 - `davit-forks-exclusion-review`: review of fork piece 4 core (c4159652c3) incl. writing the owed randomized fork-story differential. Left in piece 4: path clause; switch-side applied writes (piece 6).
 - `davit-order`: finishing B for issues/part-joined-ahead-of-its-epoch.md (critical; 8 of 10 failing order seeds): a part whose epoch starts waiting re-pends to its pending copy; plus the covered-drop wake fix.
 - `davit-keep-roles2`: letting go of role commits deleted (option 1 in issues/dispute-writes-kept-uncharged.md: keep rule only as the charge, re-pull refused entries on role moves); the flood question (options 2/3) waits for Tess.
