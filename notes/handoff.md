@@ -15,7 +15,6 @@
 5. Designated-node faces: relay via deposited copies, tip add and overlooked holder tests, deposit eviction, ended link (issues/waits-on-a-designated-node.md).
 
 ## Waiting on Tess
-- issues/dispute-writes-kept-uncharged.md: a removed admin's flood of backdated role commits is kept uncharged. Options: charge by the settled walk (weakens Convergence and "malicious readers only waste storage"), an exact charge (one walk per dropped commit), or leave it open (letting go is deleted; the keep rule only charges).
 - Every other question is an issue tagged `tess-call`.
 
 ## Pending
