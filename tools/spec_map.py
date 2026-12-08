@@ -176,7 +176,7 @@ RULES = [
     ("spec/validity.md", "2.2", "admin-only", "A writer that does not hold admin on N MUST NOT write one"),
     ("spec/validity.md", "4", "dot reuse", "One dot names one write"),
     ("spec/links.md", "4", "removed node's links", "MUST tell whoever removes a holder of S"),
-    ("spec/links.md", "4", "link finalized", "MUST write it once L's grant expired or was self-removed"),
+    ("spec/links.md", "4", "link finalized", "MUST write that removal once L's grant has expired"),
     ("spec/links.md", "3", "joiner's leave", "A node acting as it MUST write it once it holds that history"),
     ("spec/sync-store.md", "6", "delete opened", "taken at a node keeping S unread only on a connection where S is open"),
     ("spec/sync-store.md", "6", "stamp refusals", "Refused: a bad stamp"),

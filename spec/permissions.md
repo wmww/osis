@@ -34,9 +34,13 @@ A holder holds a role on a thing by a grant, and a commit acts on a thing only a
 - A node's **own things** are the things its keys hold grants on: its **node thing** (spec/sync-set.md §1) and any other (a link key it redeems by, spec/links.md §2). It signs only as them. Every role and authority this spec gives "a node" is its own things' (their effective roles, §1.7).
 - Organizations, bots, shared identities and accounts (notes/accounts.md) are ordinary things with rosters; a thing holding a role on one acts through it by listing it on its path.
 - **The public**: a holder that is no thing, standing for every party: its grant on a thing gives every party that role there.
-  - It is named by the **zero tid** (15 zero bytes, which no creation record hashes to) wherever a holder is named (`roles.0`, box keys).
-  - It has no record, aspects, roster, key or unit: nothing signs as it, no path lists it, nothing holds a role on it, and it is no holder for keys (spec/keys.md §2).
-  - Its boxes are of the open form (spec/keys.md §4 Boxes), and its claim keys are computed by anyone, their W in clear (spec/sync-store.md §3). Whoever names the target's unit opens it by the public's claim key at the head while the public is boxed there, and, once the public is removed, by the sync proof of an epoch the public held, served what ends that epoch (spec/sync-opens.md §6). Its open boxes are in every stub of the target (spec/sync-judgement.md §2 Copies, a stub's excerpt).
+  - It is named by the **zero tid**, 15 zero bytes, wherever a holder is named, such as in `roles.0` and box keys. No creation record hashes to the zero tid.
+  - It has no record, aspects, roster, key or unit. Nothing signs as it, no path lists it and nothing holds a role on it.
+  - It is no holder for keys (spec/keys.md §2).
+  - Its boxes are of the open form (spec/keys.md §4 Boxes). Its open boxes are in every stub of the target (spec/sync-judgement.md §2 Copies, a stub's excerpt).
+  - Anyone computes its claim keys, and their W is in clear (spec/sync-store.md §3).
+  - While the public is boxed at the head, whoever names the target's unit opens it by the public's claim key at the head (spec/sync-opens.md §6).
+  - Once the public is removed, whoever names the target's unit opens it by the sync proof of an epoch the public held, and is served what ends that epoch (spec/sync-opens.md §6).
   - Every other rule reads its grant as any grant: grant writes on it, its departures and the rotations they force are ordinary.
 
 ### 1.3 Mint admin
@@ -110,16 +114,26 @@ Every grant write is judged as one of four kinds (spec/validity.md §1.3 Passes)
   - It puts nothing in question, gets no verdict and leaves the hop as restored as it was (spec/validity.md §1), so the removed holder's own timestamps still decide its writes (spec/validity.md §1, §2).
   - It is the grant's departure for keys (spec/keys.md §10 Departures and covering) and carries its rotation (spec/keys.md §13 Rotation duties) like any removal; one finalize may remove several ended grants of one target (spec/commits.md §2). It says retain or erase as the grant's `retain` says.
   - A node with write on thing T holding a grant on T it may finalize, past its `until` by its own clock, MUST write the finalize before its next commit encrypting under T other than by sealing a box to T (spec/keys.md §11 Blocked), and boxes that holder nothing meanwhile (a grant renewing it excepted).
-- **Path's may-grant**: a path gives may-grant on T at role r at a point iff every grant of it, the key hop and record grants among them, lets grant at least r there: gives at least r, and gives admin or carries the flag (spec/validity.md §1). A path giving may-grant at admin gives admin.
-- **May-grant grant**: a grant write whose path does not give admin on T applies as a may-grant grant iff it adds a grant for a holder (a thing, a key or the public) with no current grant on T (an expired grant counts as none), its value giving a role at its `ts`, and its path gives may-grant at that role. One gone when written does not apply.
-  - The new grant may carry the flag. It carries no frontier, puts nothing in question, gets no verdict and is never trusted (spec/validity.md §5.1 Trust set).
-  - Holders by may-grant cannot change or remove any other grant.
-  - It carries the grantee's boxes for the roles it gives (a key's grant: none), and what a grant making a role boxed needs (spec/keys.md §3 Derived epochs, Freezing): frozen keysets and boxes to the mint admin, or rotations, each rotation judged as any.
-  - Over an expired grant still in the state at a higher role, it is that grant's departure for keys and carries its rotation (spec/keys.md §13 Rotation duties): a client writes it only once the grant is finalized.
-- **The may-grant exemption**: where a commit puts a grant on T and every such put applies as a may-grant grant (spec/validity.md §1; another write of the commit applying, such as a self-removal, gives none), its `secrets.0` and `keys.0` deltas on T stand or fall with those grants, instead of needing the roles spec/keys.md §2 Who rotates asks, if, judged from the commit alone:
-  - its `secrets.0` delta holds only new keyed entries (puts, spec/crdt.md §5.6: each entry's dot created by that delta): boxes keyed to its grantees at or below each one's granted role, boxes keyed to T's mint admin at the epochs of its frozen keysets, and history boxes at or below the highest granted role, with no reset of the value, a field, a map or any entry;
+- **Path's may-grant**: a path gives may-grant on T at role r at a point iff every grant of it lets grant at least r there. The key hop and record grants count among its grants (spec/validity.md §1).
+  - A grant **lets grant** r where it gives at least r, and either gives admin or carries the flag.
+  - A path giving may-grant at admin gives admin.
+- **May-grant grant**: a grant write whose path does not give admin on T applies as a may-grant grant iff all of these hold:
+  - it adds a grant for a holder with no current grant on T, the holder a thing, a key or the public; an expired grant counts as none;
+  - its value gives a role at its `ts`;
+  - its path gives may-grant at that role.
+- The new grant may carry the flag.
+- A may-grant grant carries no frontier, puts nothing in question and gets no verdict. It is never trusted (spec/validity.md §5.1 Trust set).
+- Holders by may-grant cannot change or remove any other grant.
+- A may-grant grant carries the grantee's boxes for the roles it gives; a grant to a key carries none.
+- It also carries what a grant making a role boxed needs (spec/keys.md §3 Derived epochs, Freezing): frozen keysets and boxes to the mint admin, or rotations. Each rotation is judged as any.
+- A may-grant grant over an expired grant still in the state at a higher role is that grant's departure for keys, and carries its rotation (spec/keys.md §13 Rotation duties). A client writes it only once the expired grant is finalized.
+- **The may-grant exemption**: a commit's `secrets.0` and `keys.0` deltas on T stand or fall with its may-grant grants, instead of needing the roles spec/keys.md §2 Who rotates asks, when all of these hold, judged from the commit alone:
+  - the commit puts a grant on T, and every grant it puts on T applies as a may-grant grant (spec/validity.md §1); a put applying as another kind, such as a self-removal, gives no exemption;
+  - its `secrets.0` delta holds only new keyed entries and resets nothing: no value, field, map or entry;
+  - each of those entries is a box keyed to a grantee at or below its granted role, a box keyed to T's mint admin at the epoch of one of its frozen keysets, or a history box at or below the highest granted role;
   - its `keys.0` delta, if any, writes only frozen keysets of roles at or below the granted one (spec/keys.md §3 Derived epochs, Freezing) and `steps` puts (spec/sync-store.md §3 Step key).
-  - A delta that breaks this gets no exemption and is judged like any such delta (the highest role it rotates, boxes or records, at least write, spec/keys.md §4 Boxes, spec/validity.md §2).
+  - A **new keyed entry** is a put: the delta creates the entry's dot (spec/crdt.md §5.6).
+- A delta that breaks the exemption's conditions gets no exemption. It is judged like any such delta: it needs the highest role it rotates, boxes or records, and at least write (spec/keys.md §4 Boxes, spec/validity.md §2).
 
 ### 2.4 Key grants
 Key grants (§1.2) are written by grant writes like any grant, but the entry is in `signers.0`, keyed by the key, and nothing is sealed to a key:
