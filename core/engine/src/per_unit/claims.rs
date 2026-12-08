@@ -14,16 +14,16 @@ use std::collections::{BTreeMap, BTreeSet};
 /// ID, the key of the section holding those parts (none where it went verbatim) and the boxes
 /// they put, per holder the (role, epoch) of each with the holder's keyset it is to.
 pub(crate) struct Boxing {
-    thing: Tid,
+    pub(crate) thing: Tid,
     unit_tid: Tid,
     section: Option<Secret32>,
-    boxes: BTreeMap<Tid, Vec<(Role, Epoch, Option<To>)>>,
+    pub(crate) boxes: BTreeMap<Tid, Vec<(Role, Epoch, Option<To>)>>,
 }
 
 /// The keyset of the holder a box is to (spec/keys.md §4 Boxes): a sealed box's keyset (a joint
 /// box's last), or a symmetric box's epoch, whose KEM key the writer derives from the secret.
 #[derive(Clone, Copy)]
-enum To {
+pub(crate) enum To {
     Sealed(Epoch),
     Symmetric(Epoch),
 }
@@ -110,7 +110,10 @@ impl Engine {
             if let Some(si) = secrets
                 && let Some(f) = self.read(|tx| crate::apply::held_fragment(tx, &id, si))?
             {
-                for (k, b) in crate::apply::keys::secrets_write(&f).boxes {
+                // reader boxes too (spec/keys.md §4 Reader boxes): a left-out holder takes a
+                // reader's re-seal by its claim
+                let w = crate::apply::keys::secrets_write(&f);
+                for (k, b) in w.boxes.into_iter().chain(w.readers) {
                     if let Ok(e) = osis_keys::aspects::from_schema(&k.epoch) {
                         boxes.entry(k.holder.0).or_default().push((k.role, e, To::of(&b)));
                     }

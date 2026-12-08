@@ -918,7 +918,7 @@ fn reseal_scan(tx: &mut Tx<'_>, a: &Tid) -> Result<Vec<(Tid, BTreeSet<Role>)>> {
         return Ok(Vec::new());
     }
     let Some(epochs) = tx.core.epochs(a) else { return Ok(Vec::new()) };
-    let secrets = secrets_in(tx, a)?;
+    let secrets = trigger_secrets(tx, &me, a)?;
     let holders: Vec<osis_keys::Holder> = tx.core.key_holders(a).into_iter().map(|(holder, role)| osis_keys::Holder { holder, role }).collect();
     let due = osis_keys::reseal_needed(a, &secrets, &epochs, &holders);
     let ended = ended_holders(tx.core, &me, a);
@@ -945,6 +945,13 @@ fn reseal_scan(tx: &mut Tx<'_>, a: &Tid) -> Result<Vec<(Tid, BTreeSet<Role>)>> {
         }
     }
     Ok(out)
+}
+
+/// The boxes `who`'s re-seal trigger reads at `a` (spec/keys.md §14 Re-seal): a node that may
+/// rotate reads `boxes` alone, so a junk reader box at a key it leaves empty hides no holder from
+/// it; a reader reads the reader boxes that count too, so readers do not pile boxes at one key.
+fn trigger_secrets(tx: &mut Tx<'_>, who: &Tid, a: &Tid) -> Result<std::sync::Arc<osis_schema::core_types::Secrets>> {
+    if may_rotate(tx.core, who, a).is_empty() { secrets_in(tx, a) } else { flows::secrets_state(tx, a).map(std::sync::Arc::new) }
 }
 
 /// The roles of `a` `who` re-seals (spec/keys.md §14 Re-seal): those it may rotate, writing
@@ -1004,7 +1011,7 @@ pub(crate) fn reseal_one_into(tx: &mut Tx<'_>, a: Tid, holder: Tid, roles: &BTre
 fn reseal_write(tx: &mut Tx<'_>, a: Tid, holder: Tid, roles: &BTreeSet<Role>, which: Reseal, rotated: bool, done: &mut Done) -> Result<()> {
     let me = tx.core.tid();
     let epochs = tx.core.epochs(&a).ok_or(Error::Misuse("no secrets held for the thing"))?;
-    let secrets = secrets_in(tx, &a)?;
+    let secrets = trigger_secrets(tx, &me, &a)?;
     let role = tx.core.key_holders(&a).into_iter().find(|(m, _)| *m == holder).map(|x| x.1).ok_or(Error::Misuse("not a current holder"))?;
     if ended_holders(tx.core, &me, &a).contains(&holder) {
         return Err(Error::Misuse("the holder's grant has ended: it is finalized, not re-sealed"));
@@ -1039,12 +1046,15 @@ fn reseal_write(tx: &mut Tx<'_>, a: Tid, holder: Tid, roles: &BTreeSet<Role>, wh
     // reads the epoch's history from the entries there (spec/keys.md §4 Reader boxes)
     let reader = !roles.is_subset(&may_rotate(tx.core, &me, &a));
     let w = w.map(|w| if reader { osis_keys::SecretsWrite { readers: w.boxes, ..Default::default() } } else { w });
-    // asked: nothing to write when every box is there at the keysets Seal gives now
+    // asked: nothing to write when `boxes` holds every box at the keysets Seal gives now; a
+    // reader box there may be junk naming the right keyset, which the holder asking shows
     if which == Reseal::Asked
         && let Some(w) = &w
-        && w.boxes.iter().chain(&w.readers).all(|(k, b)| secrets.boxes.get(k).is_some_and(|x| osis_keys::box_keysets(x) == osis_keys::box_keysets(b)))
     {
-        return Ok(());
+        let boxes = flows::secrets_state(tx, &a)?.boxes;
+        if w.boxes.iter().chain(&w.readers).all(|(k, b)| boxes.get(k).is_some_and(|x| osis_keys::box_keysets(x) == osis_keys::box_keysets(b))) {
+            return Ok(());
+        }
     }
     let Some(w) = w else {
         return Err(Error::Misuse("the holder's keyset is unknown"));

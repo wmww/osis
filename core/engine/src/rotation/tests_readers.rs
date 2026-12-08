@@ -193,3 +193,50 @@ fn a_left_out_holder_is_resealed_with_the_only_writer_gone() {
     }
 }
 
+
+/// spec/keys.md §4 Reader boxes, §14 Re-seal (asked): a junk reader box alone at a left-out key,
+/// naming the keyset Seal gives, counts; H, stranded, asks R, and R's re-seal still writes its
+/// own box beside it, so H reads the epoch.
+#[test]
+fn a_junk_reader_box_alone_is_answered_by_a_stranded_ask() {
+    let (mut lp, g, tids) = granted(4, &[(R, Role::Read), (H, Role::Read), (N, Role::Read)]);
+    let e = writer_leaves_out(&mut lp, g, tids[H], &[R, N, H]);
+    reader_box(&mut lp, N, g, tids[H], None, true);
+    send_skipping(&mut lp, N, R, &BTreeSet::new());
+    send_skipping(&mut lp, N, H, &BTreeSet::new());
+    assert_ne!(newest_read(&lp, H, g), Some(e), "H is left out");
+    let keys = lp.peers[H].engine.holder_keys(&tids[H]).unwrap();
+    lp.peers[R].engine.take_stranded(&crate::sync::Unit::thing(g), &tids[H], &keys).unwrap();
+    lp.peers[R].engine.reseal_after_pass(&g).unwrap();
+    send_skipping(&mut lp, R, H, &BTreeSet::new());
+    assert_eq!(newest_read(&lp, H, g), Some(e), "H reads the epoch past the junk box");
+}
+
+/// spec/keys.md §14 Re-seal, the trigger of a node that may rotate: a junk reader box alone at a
+/// left-out key hides H from W, which re-seals H in `boxes` at its pass's end (failed with W's
+/// trigger reading counted reader boxes: H waited for a rotation, as a sync-only holder that
+/// never asks would).
+#[test]
+fn a_junk_reader_box_alone_hides_no_holder_from_a_writer() {
+    let (mut lp, g, tids) = granted(4, &[(R, Role::Read), (H, Role::Read), (N, Role::Read)]);
+    let e = writer_leaves_out(&mut lp, g, tids[H], &[R, N, H]);
+    reader_box(&mut lp, N, g, tids[H], None, true);
+    send_skipping(&mut lp, N, W, &BTreeSet::new());
+    lp.peers[W].engine.reseal_after_pass(&g).unwrap();
+    send_skipping(&mut lp, W, H, &BTreeSet::new());
+    assert_eq!(newest_read(&lp, H, g), Some(e), "W re-seals H past the junk box");
+}
+
+/// spec/sync-store.md §3 Claim block: a reader's re-seal carries the claim of the holder it boxes,
+/// so a left-out holder, holding no epoch the commit goes under, takes it by its claim (failed:
+/// reader boxes gave no claim).
+#[test]
+fn a_readers_reseal_carries_its_holders_claim() {
+    let (mut lp, g, tids) = world();
+    writer_leaves_out(&mut lp, g, tids[H], &[R]);
+    let c = lp.peers[R].engine.reseal_after_pass(&g).unwrap().commits[0];
+    let pk = lp.packages_for(R, H).unwrap().into_iter().find(|p| p.id == c).unwrap();
+    let b = osis_commit::CommitBlob::decode(&pk.bytes).unwrap();
+    let boxing = lp.peers[R].engine.boxing(&b, &b.header, &[]).unwrap();
+    assert!(boxing.iter().any(|x| x.thing == g && x.boxes.contains_key(&tids[H])), "H's claim");
+}

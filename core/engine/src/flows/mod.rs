@@ -297,10 +297,16 @@ pub(crate) fn secrets_in(tx: &mut Tx<'_>, thing: &Tid) -> Result<Arc<Secrets>> {
     osis_base::memo::Memo::get_in(tx, |tx| &tx.core.secrets_read, thing, |tx| secrets_decoded(tx, thing).map(Arc::new))
 }
 
+/// The state's read alone: its `boxes` map without the reader boxes that count (the re-seal
+/// trigger of a node that may rotate, spec/keys.md §14 Re-seal).
+pub(crate) fn secrets_state(tx: &mut Tx<'_>, thing: &Tid) -> Result<Secrets> {
+    Ok(tx.state(thing, &ak("secrets.0")?)?.and_then(Fragment::read).and_then(|v| crate::engine::secrets::secrets_value(&v)).unwrap_or_default())
+}
+
 /// The state's read, with each key holding no box but reader boxes that count
 /// (`readers_counted`) given one of them: what every rule reads as the thing's boxes.
 fn secrets_decoded(tx: &mut Tx<'_>, thing: &Tid) -> Result<Secrets> {
-    let mut s = tx.state(thing, &ak("secrets.0")?)?.and_then(Fragment::read).and_then(|v| crate::engine::secrets::secrets_value(&v)).unwrap_or_default();
+    let mut s = secrets_state(tx, thing)?;
     if !s.readers.is_empty() {
         for (k, bs) in readers_counted(tx, thing)?.iter() {
             if let Some(b) = bs.first() {

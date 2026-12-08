@@ -13,7 +13,8 @@
 //! - nothing is at its key in the `boxes` map: a stale reader box beside a good box is no
 //!   stale box.
 //!
-//! So a reader's boxes force at most one rotation per key the rotators' boxes leave empty. Every
+//! So a reader's boxes force at most one rotation per key the rotators' boxes leave empty (but a
+//! left-out holder's key stays empty across rotations: issues/reader-box-at-a-left-out-key.md). Every
 //! live reader box counting at a key is one of the thing's boxes there: a junk one beside a good
 //! one hides nothing, and its holder tries each (`osis_keys::Alts`).
 

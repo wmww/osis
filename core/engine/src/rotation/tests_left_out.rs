@@ -299,3 +299,28 @@ fn a_rotation_recording_a_cause_not_held_waits() {
     assert!(at(lp).established.is_some(), "taken in with the removal");
 }
 
+
+/// spec/keys.md §4 Reader boxes, key clause: X holds read on Y; Bob, knowing the removal, rotates
+/// Y leaving X out (recorded). A reader box to X at X's old keyset (its blocked one) at that epoch
+/// sits at a key `boxes` leaves empty. Each such box makes Bob rotate before his next write, and
+/// each rotation leaves X out again: one hostile reader commit per rotation, without bound.
+#[ignore = "issues/reader-box-at-a-left-out-key.md"]
+#[test]
+fn repro_a_reader_box_at_a_left_out_keyset_forces_no_rotation() {
+    let mut w = world(true);
+    let (x, y) = (w.x, w.y);
+    let lp = &mut w.lp;
+    // X's box at Y's current read epoch, sealed to X's old keyset
+    let old = lp.peers[BOB].engine.get_typed(&y, &ct::SECRETS).unwrap().unwrap().boxes.into_iter().find(|(k, _)| k.holder.0 == x && k.role == Role::Read).unwrap().1;
+    for round in 0..2 {
+        lp.role_duties(BOB).unwrap();
+        let e = newest_read(lp, BOB, y).unwrap();
+        assert_eq!(lp.peers[BOB].engine.ensure_rotated(&y).unwrap().0.commits.len(), 0, "round {round}: nothing due before the box");
+        let key = osis_keys::aspects::box_key(x, Role::Read, &e);
+        let mut m = crate::Mutation::new();
+        crate::flows::put_secrets(&mut m, y, &osis_keys::SecretsWrite { readers: [(key, old.clone())].into(), ..Default::default() }, false).unwrap();
+        lp.peers[BOB].engine.commit(m).unwrap();
+        let due = lp.peers[BOB].engine.ensure_rotated(&y).unwrap().0.commits.len();
+        assert_eq!(due, 0, "round {round}: a reader box at X's left-out keyset forced a rotation");
+    }
+}
