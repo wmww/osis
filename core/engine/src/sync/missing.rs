@@ -13,29 +13,15 @@
 //! missing and asked (`waiting`).
 //!
 //! Placed and dropped at the end of the transaction that moved a commit in `Indexes::missing`
-//! (`judge_due`); whether each has ended is judged after a transaction that placed one and at
-//! each complete pass noted (`Engine::rejudge_asks`), once ended for good. Rows `mw/` keep each
-//! ask across a restart, so a restart asks nothing again.
+//! (`judge_due`), placed anew when a part of it comes to count missing; whether each has ended is
+//! judged after a transaction that placed one and at each complete pass noted
+//! (`Engine::rejudge_asks`), once ended for good. Memory only: an open places every ask anew, so
+//! a restart asks again.
 
 use crate::engine::{Core, Engine, Missing, Tx};
-use crate::error::{Error, Result};
+use crate::error::Result;
 use osis_base::{CommitId, Tid};
-use osis_store::Shred;
 use std::collections::BTreeSet;
-
-/// `mw/` + commit: an ask's place (u64 BE) and whether it ended (one byte).
-const ROWS: &[u8] = b"mw/";
-
-fn key(c: &CommitId) -> Vec<u8> {
-    [ROWS, &c.0].concat()
-}
-
-fn put(tx: &mut Tx<'_>, c: CommitId, a: Ask) -> Result<()> {
-    let v = [&a.at.to_be_bytes()[..], &[u8::from(a.ended)]].concat();
-    tx.txn.put_local(&key(&c), &v, Shred::No)?;
-    tx.core.ix.asks.insert(c, a);
-    Ok(())
-}
 
 /// A held commit's ask for its missing parts (`Indexes::asks`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,41 +65,19 @@ pub(crate) fn wanted_since(core: &Core, t: &Tid) -> Option<u64> {
 }
 
 /// At a transaction's end: each commit that moved in `Indexes::missing` (`Core::asks_due`) is
-/// asked for from the place now while it has a missing part, an ask already placed kept; one
-/// holding every part (or forgotten) leaves its ask.
+/// asked for from the place now while it has a missing part, an ask already placed kept unless a
+/// part came to count missing (asked for anew, through a pass of its own); one holding every part
+/// (or forgotten) leaves its ask.
 pub(crate) fn judge_due(tx: &mut Tx<'_>) -> Result<()> {
-    for c in std::mem::take(&mut tx.core.asks_due) {
+    for (c, came) in std::mem::take(&mut tx.core.asks_due) {
         let missing = tx.core.ix.commits.get(&c).is_some_and(|m| m.missing_parts().next().is_some());
-        match (missing, tx.core.ix.asks.contains_key(&c)) {
-            (true, false) => {
-                put(tx, c, Ask { at: tx.core.place, ended: false })?;
-                tx.core.asks_new.insert(c);
-            }
-            (false, true) => {
-                tx.txn.remove_local(&key(&c), Shred::No)?;
-                tx.core.ix.asks.remove(&c);
-            }
-            _ => {}
-        }
-    }
-    Ok(())
-}
-
-/// Loads the asks (an open or reload); the pass place goes on from the highest stored.
-pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
-    let bad = || Error::Corrupt("ask");
-    let rows = tx.scan_rows(ROWS, |k, v| {
-        let c = CommitId(k.try_into().map_err(|_| bad())?);
-        let (at, ended) = v.split_at_checked(8).ok_or_else(bad)?;
-        let at = u64::from_be_bytes(at.try_into().map_err(|_| bad())?);
-        Ok((c, Ask { at, ended: ended == [1] }))
-    })?;
-    tx.core.place = tx.core.place.max(rows.iter().map(|(_, a)| a.at).max().unwrap_or(0));
-    for (c, a) in rows {
-        if !a.ended {
+        let held = tx.core.ix.asks.contains_key(&c);
+        if missing && (came || !held) {
+            tx.core.ix.asks.insert(c, Ask { at: tx.core.place, ended: false });
             tx.core.asks_new.insert(c);
+        } else if !missing && held {
+            tx.core.ix.asks.remove(&c);
         }
-        tx.core.ix.asks.insert(c, a);
     }
     Ok(())
 }
@@ -146,9 +110,7 @@ impl Engine {
             return Ok(());
         }
         self.run(|tx| {
-            for (c, a) in ended {
-                put(tx, c, a)?;
-            }
+            tx.core.ix.asks.extend(ended);
             Ok(())
         })
     }

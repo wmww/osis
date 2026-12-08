@@ -258,8 +258,7 @@ fn outside_rows(n: usize) -> (Rows, Rows) {
 fn writes_outside_the_node_closure_store_nothing_once_not_carried() {
     let (s, l) = (outside_rows(3), outside_rows(30));
     assert_eq!(s, l, "the same rows at n and 10n");
-    // a row may go (an ask, `mw/`, of a commit whose part not received arrived), none comes
-    assert!(s.1.iter().all(|(_, d)| *d < 0), "nothing left once their carriers go: {:?}", s.1);
+    assert!(s.1.is_empty(), "nothing left once their carriers go: {:?}", s.1);
 }
 
 /// `base` with W: peer 0's thing (the test retention setting), peer 1 granted read on it but not

@@ -2332,6 +2332,102 @@ mod tests {
         assert!(e.forgettable(&c).unwrap(), "holding nothing else, forgotten as never received");
     }
 
+    // spec/history.md §5 Covered (judged on arrival by what is held then), §8: as
+    // `a_stripped_cover_gives_back_what_dropped_under_it`, but X purged C too, and A holds that
+    // purge: C, missing once S is stripped, comes from W (which has neither purge) and stays gone
+    // at A, which reads nothing.
+    #[test]
+    fn a_stripped_cover_gives_back_nothing_a_standing_purge_names() {
+        let (mut lp, t, _, _, reg, other) = purger_and_writer();
+        let set = |lp: &mut LocalPeer, v: &str| {
+            lp.advance(10);
+            let mut m = Mutation::new();
+            m.set(t, &reg, &Value::Str(v.into())).unwrap();
+            lp.peers[2].commit(m).unwrap().unwrap()
+        };
+        let c = set(&mut lp, "e");
+        let b = set(&mut lp, "f");
+        lp.sync_all().unwrap();
+        lp.advance(10);
+        lp.peers[0].engine.snapshot(&t, &reg).unwrap().expect("a snapshot");
+        lp.peers[0].engine.drop_body(&c, &t, &reg).unwrap();
+        for (i, x) in [c, b].into_iter().enumerate() {
+            lp.advance(10);
+            let mut m = Mutation::new();
+            m.purge_commit(x, t, reg.clone());
+            m.set(t, &other, &Value::Int(i as i64 + 1)).unwrap();
+            let p = lp.peers[1].commit(m).unwrap().unwrap();
+            let p = lp.peers[1].engine.package(&p).unwrap().unwrap();
+            lp.deliver(0, &p).unwrap();
+        }
+        let hold = |lp: &LocalPeer| lp.peers[0].engine.core.ix.commits.get(&c).unwrap().hold_all()[0].clone();
+        assert!(matches!(hold(&lp), Hold::Missing(_)), "S stripped: C missing, asked for");
+        assert_eq!(lp.peers[2].engine.get(&t, &reg).unwrap(), Some(Value::Str("f".into())), "W has neither purge");
+        lp.sync(2, 0).unwrap();
+        assert_eq!(lp.peers[0].engine.get(&t, &reg).unwrap(), None, "C stays purged at A");
+        let e = &mut lp.peers[0].engine;
+        assert!(e.core.ix.commits.get(&c).is_none_or(|m| !matches!(m.hold_all()[0], Hold::Body { .. })), "C's body not held");
+        e.check_index();
+    }
+
+    // spec/sync-judgement.md §4 (Asked by ID: from when it comes to have a part counting so; a
+    // restart asks again): C writes two aspects, both dropped under snapshots. Its first part goes
+    // missing (its cover stripped) and is unanswered through a pass; its second goes missing
+    // later: asked for anew, through a pass of its own, before C may be forgotten; a restart asks
+    // again. Fails with the ask kept ended (C forgotten at once, its second part never asked for).
+    #[test]
+    fn a_part_missing_after_its_commit_went_unanswered_is_asked_for() {
+        let (mut lp, t, _, _, reg, other) = purger_and_writer();
+        let third = Ak::new("x:c.0").unwrap();
+        let set = |lp: &mut LocalPeer, v: &str, both: bool| {
+            lp.advance(10);
+            let mut m = Mutation::new();
+            m.set(t, &reg, &Value::Str(v.into())).unwrap();
+            if both {
+                m.set(t, &third, &Value::Str(v.into())).unwrap();
+            }
+            lp.peers[2].commit(m).unwrap().unwrap()
+        };
+        let c = set(&mut lp, "e", true);
+        let b1 = set(&mut lp, "f", false);
+        lp.advance(10);
+        let mut m = Mutation::new();
+        m.set(t, &third, &Value::Str("f".into())).unwrap();
+        let b2 = lp.peers[2].commit(m).unwrap().unwrap();
+        lp.sync_all().unwrap();
+        lp.advance(10);
+        for ak in [&reg, &third] {
+            lp.peers[0].engine.snapshot(&t, ak).unwrap().expect("a snapshot");
+            lp.peers[0].engine.drop_body(&c, &t, ak).unwrap();
+        }
+        let purge = |lp: &mut LocalPeer, x: CommitId, ak: &Ak, v: i64| {
+            lp.advance(10);
+            let mut m = Mutation::new();
+            m.purge_commit(x, t, ak.clone());
+            m.set(t, &other, &Value::Int(v)).unwrap();
+            lp.peers[0].commit(m).unwrap().unwrap();
+        };
+        let s = crate::sync::Unit::thing(t);
+        let pass = |lp: &mut LocalPeer| {
+            let e = &mut lp.peers[0].engine;
+            let began = e.begin_pass();
+            e.note_complete_pass(&s, began).unwrap();
+        };
+        purge(&mut lp, b1, &reg, 1);
+        pass(&mut lp);
+        assert!(crate::sync::missing::unanswered(&lp.peers[0].engine.core, &c), "the first part unanswered");
+        purge(&mut lp, b2, &third, 2);
+        let e = &mut lp.peers[0].engine;
+        let ai = e.core.ix.commits.get(&c).unwrap().aspect(&t, &third).unwrap();
+        assert!(e.core.ix.commits.get(&c).unwrap().missing(ai), "the second part missing");
+        assert!(!crate::sync::missing::unanswered(&e.core, &c), "asked for anew");
+        assert!(!e.forgettable(&c).unwrap());
+        pass(&mut lp);
+        assert!(lp.peers[0].engine.forgettable(&c).unwrap(), "unanswered through a pass of its own");
+        lp.peers[0].restart(1).unwrap();
+        assert!(!crate::sync::missing::unanswered(&lp.peers[0].engine.core, &c), "a restart asks again");
+    }
+
     // spec/history.md §1 Bodies and deaths (a write of a delta invalid here supersedes nothing):
     // reader R holds A's C1 on a register kept an hour after replaced and W's C2 replacing it;
     // A's removal of W, written before C2, reaches R last: C2 turns invalid and C1's date moves
