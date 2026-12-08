@@ -130,11 +130,27 @@ A purge request drops the deltas it names that its author may purge, at every no
 - A request naming a live write brings back what it replaced (spec/crdt.md §4.7); a writer wanting the aspect to read nothing resets it in the same commit.
 - A request with an `expires` reaches only deltas of commits whose `expires` is at most its own (a delta with none is beyond it); a writer refuses one naming anything else.
 - A node does not sign a purge request that would drop none of the held deltas it names.
-- **Without the header**: a delta whose header the node does not hold, whose writes a held valid snapshot carries, is judged as stamped with its copies' `ts` and source, with no expiry, by the class and purge author the snapshots' `Facts` state (spec/crdt.md §8). It drops only if the right stands by what every held valid snapshot carrying it states; one naming no author states nothing. Its writes are the copies stamped so; they are gone until the request no longer stands by them or the node holds the header, which then decides. A node keeping the commit's name (§12) judges by the name's facts as by the header.
-- **Falling**: judgement follows the role timeline the node holds, in any arrival order. A delta a request comes to drop is dropped then. A delta gone for a request that no held request drops any more is no longer gone and counts as never received (§10). A snapshot held as its leftover for carrying a purged write stays one without the write, which the write's own body gives back wherever it joins; a copy of the snapshot arriving replaces it, stripped of what is still gone, and until then it counts as never received for fetching (spec/sync-judgement.md §4 Dropped bodies). A body no node holds stays gone.
-- **Re-snapshot**: a writer of a named aspect where the request may bring something back here, that after applying it holds no valid snapshot of the aspect not held as a leftover, with floor at least its seal floor (spec/keys.md §17 Granted without history: 0 on a thing never granted without history), covering every named delta it had applied, writes a compaction snapshot of the aspect from its whole state under each unit it writes there, once it may write there. The request may bring something back where its author may purge a named delta whose header the writer holds and a write of which its state holds or whose part it has not received, or copies its state holds of one whose header it does not hold.
-  - The duty outlives a restart (on an ephemeral aspect it goes with the aspect's held data). It ends with that snapshot, once a held valid snapshot not held as a leftover covers those deltas, or once the node may no longer write there.
+- **Without the header**: a node judges a named delta whose header it does not hold by the held valid snapshots carrying its writes.
+  - It judges the delta as stamped with its copies' `ts` and source, with no expiry, and of the class and purge author the snapshots' `Facts` state (spec/crdt.md §8).
+  - The delta drops only if the right stands by what every held valid snapshot carrying it states. A snapshot naming no author states nothing.
+  - The delta's writes are its copies, stamped so. They are gone until the request no longer stands by them, or until the node holds the header, which then decides.
+  - A node keeping the commit's name (§12) judges by the name's facts as by the header.
+- **Falling**: a request's judgement follows the role timeline the node holds, whatever the arrival order.
+  - A delta a request comes to drop is dropped then.
+  - A delta gone by a request that no held request drops any more is no longer gone, and counts as never received (§10).
+  - A snapshot held as a leftover for carrying a purged write stays a leftover without the write. The write comes back wherever its own body joins.
+  - A copy of that snapshot arriving replaces the leftover, stripped of what is still gone. Until then the leftover counts as never received for fetching (spec/sync-judgement.md §4 Dropped bodies).
+  - A body no node holds stays gone.
+- **Re-snapshot**: after applying a request that may bring something back, a writer of a named aspect writes a compaction snapshot of it unless it already holds a fitting one.
+  - A request **may bring something back** at a node where its author may purge a named delta that the node holds in either form:
+    - with its header, the node's state holding a write of it or the node not having received its part;
+    - without its header, the node's state holding copies of it.
+  - The duty falls on a writer of the aspect when, after applying the request, it holds no valid snapshot of the aspect that is not held as a leftover, has floor at least its seal floor and covers every named delta it had applied.
+  - The seal floor is spec/keys.md §17 Granted without history's; it is 0 on a thing never granted without history.
+  - The writer writes the snapshot from its whole state, under each unit it writes there, once it may write there.
   - A request that drops nothing here, or names only dead writes, asks for no snapshot.
+  - The duty outlives a restart. On an ephemeral aspect it goes with the aspect's held data.
+  - The duty ends with that snapshot, once a held valid snapshot not held as a leftover covers those deltas, or once the node may no longer write there.
 - **Dropping a body** destroys every local copy, its delta nonce and every local index entry derived from it. A leftover destroys every copy of the gone writes the same way; it is a local body, never logged, deleted at peers as a dropped one. A leftover is a body like a whole one for keep bounds and covering, and goes for a copy whose writes are no longer gone.
   - What a part was judged stays: its validity, the role its writes needed, and for a `secrets.0` or `keys.0` delta the epochs it boxed or keyed and the sealed names of its boxes (spec/keys.md §4 Boxes).
   - A dropped body cannot be undone (§14).
@@ -175,7 +191,10 @@ A thing is destroyed once every minting of it is gone; nothing is written on it 
 - `created.0` is purgeable by `admin` alone (a part of another purge-by is bad input) and never leaves history. A commit carrying a minting expires exactly at its record's `expires` (spec/wire.md §3), or not at all where the record has none.
 - A purge item on `created.0` names every minting of its thing, whatever its `ts`: the only such item is the whole aspect, and one by commit or by author is bad input (spec/commits.md §4 Header faults). It is a closing part (spec/permissions.md §1 Close) and holds the `admin` right exactly where the role timeline applies it (spec/validity.md §1), judged over every held grant write, those on the thing stamped after it included. So a lowering of a grant its path rests on drops it unless the lowering's list names it, however late the lowering's `ts`.
 - A thing whose every held minting is gone (spec/crdt.md §4.7) is **destroyed**.
-- **Witness**: a held minting's **end** is the earlier of its expiry and the earliest held request dropping it; none with neither. Ends are ordered: an expiry at T before a request whose `wall_ms(ts)` is at least T and after one stamped earlier; requests by `(ts, signer, commit ID)`; none last. Its **standing** is (valued, end): every minting not gone above every one that is, then by end. The **witness** is the held minting of highest standing, ties to the lowest commit ID.
+- **Witness**: the **witness** is the held minting of highest standing, ties going to the lowest commit ID.
+  - A held minting's **end** is the earlier of its expiry and the earliest held request dropping it. A minting with neither has no end.
+  - Ends are ordered so: an expiry at T comes before a request whose `wall_ms(ts)` is at least T, and after one stamped earlier; requests are ordered by `(ts, signer, commit ID)`; no end comes last.
+  - A minting's **standing** is (valued, end): every minting not gone stands above every gone one, and then a later end stands higher.
 - The thing is destroyed iff its witness is gone, and its **destruction** is the witness's end. A node holding the witness, and the requests once destroyed, judges the thing live or destroyed as one holding every minting does; a header alone is no destruction.
 - **Nobody writes after the destruction**: a part on a destroyed thing whose commit is stamped after its destruction (`wall_ms(ts) >= T` for an expiry, `ts` greater than the request's for a request) is a part on an unknown thing, whatever its aspect, but a grant write, which is held and judged whatever its stamp.
 - **A minting never restores a thing**: while a thing is destroyed, a minting of it is a part on an unknown thing, whatever its `ts`. A copy of the creation arriving destroys it again.
