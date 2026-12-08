@@ -73,8 +73,10 @@ bitflags = { version = "2.13", features = ["serde", "std"] }
 num-traits = { version = "0.2", features = ["libm"] }
 tracing = "0.1"
 tracing-core = "0.1"
-# As the GUI stack (fontique, winit, wgpu) enables it; in core it comes in through imbl (wide).
+# As the GUI stack (fontique, winit, wgpu) enables it, pinned in osis-engine, where imbl (wide) brings it into core.
 bytemuck = { version = "1", features = ["aarch64_simd", "derive", "extern_crate_alloc", "min_const_generics"] }
+# Build-time, as tokio-macros and clap_derive enable it: syn 3 under bytemuck's derive, pinned with bytemuck.
+syn = { version = "3", features = ["full"] }
 # The reverse, for the GUI: proptest's default features (regex-syntax under tracing-subscriber).
 regex-syntax = "0.8"
 

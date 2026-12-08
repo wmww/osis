@@ -25,6 +25,12 @@ osis-blob.workspace = true
 osis-store.workspace = true
 imbl.workspace = true
 equivalent.workspace = true
+# Feature pin, unused (notes/build-internals.md, Feature unification): bytemuck (under imbl's wide) at the GUI stack's features.
+bytemuck.workspace = true
+
+[build-dependencies]
+# bytemuck's pin, build-time half: syn 3 at what tokio-macros enables (crates above without tokio).
+syn.workspace = true
 
 [dev-dependencies]
 # Judgment vectors (tests/it/judgment.rs): the `.vec` format and the vectors directory.
