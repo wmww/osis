@@ -7,8 +7,8 @@
 use crate::types::{earliest, mark, Grant};
 use osis_base::format::PathMarks;
 use osis_base::{CreationRecord, Holder, RecordLink, Role, SignKey, Tid, Ts, Time};
+use osis_base::flat::{Map, NestMap, Set, SetMap};
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 
 /// The value of a record grant in force (spec/permissions.md §1.3 Mint admin): admin, no `until`.
 pub const RECORD_GRANT: Grant = Grant { role: Role::Admin, until: None, may_grant: false, retain: false, floor: None };
@@ -17,20 +17,20 @@ pub const RECORD_GRANT: Grant = Grant { role: Role::Admin, until: None, may_gran
 /// it holds a key), and the things each thing is mint admin of.
 #[derive(Clone, Debug, Default)]
 pub struct Records {
-    link: BTreeMap<Tid, RecordLink>,
+    link: Map<Tid, RecordLink>,
     /// The key of each record holding one.
-    keys: BTreeMap<Tid, SignKey>,
+    keys: Map<Tid, SignKey>,
     /// The `expires` of each record holding one: its thing closes there (spec/permissions.md §1.5
     /// Close).
-    expires: BTreeMap<Tid, Time>,
-    mint_admin_of: BTreeMap<Tid, Vec<Tid>>,
+    expires: Map<Tid, Time>,
+    mint_admin_of: SetMap<Tid, Tid>,
 }
 
 impl Records {
     pub fn insert(&mut self, t: Tid, rec: &CreationRecord) {
         let link = rec.record_link();
         if let RecordLink::Admin(a) = link {
-            self.mint_admin_of.entry(a).or_default().push(t);
+            self.mint_admin_of.insert(a, t);
         }
         if let Some(k) = rec.key() {
             self.keys.insert(t, k);
@@ -44,13 +44,8 @@ impl Records {
     pub fn remove(&mut self, t: &Tid) {
         self.keys.remove(t);
         self.expires.remove(t);
-        if let Some(RecordLink::Admin(a)) = self.link.remove(t)
-            && let Some(v) = self.mint_admin_of.get_mut(&a)
-        {
-            v.retain(|x| x != t);
-            if v.is_empty() {
-                self.mint_admin_of.remove(&a);
-            }
+        if let Some(RecordLink::Admin(a)) = self.link.remove(t) {
+            self.mint_admin_of.remove(&a, t);
         }
     }
     /// Every record link, by thing.
@@ -76,8 +71,8 @@ impl Records {
     pub fn mint_admins(&self) -> impl Iterator<Item = &Tid> {
         self.mint_admin_of.keys()
     }
-    pub fn mint_admin_of(&self, a: &Tid) -> &[Tid] {
-        self.mint_admin_of.get(a).map_or(&[], |v| v.as_slice())
+    pub fn mint_admin_of<'a>(&'a self, a: &'a Tid) -> osis_base::flat::Members<'a, Tid, Tid> {
+        self.mint_admin_of.of(a)
     }
     /// The mint admin of `t` (its record grant's holder) when its record is held and names one.
     pub fn mint_admin(&self, t: &Tid) -> Option<Tid> {
@@ -105,22 +100,22 @@ impl Records {
 }
 
 /// A grant state: every current `roles.0` grant set by a write (a record grant in force is read
-/// from the records, `Records`; one written over is here, one removed in `cut`). The per-target
-/// and per-holder maps are shared between clones until written (a kept state costs O(targets +
-/// holders), not O(edges)).
+/// from the records, `Records`; one written over is here, one removed in `cut`). Persistent: a
+/// clone is a pointer copy per map, and a write copies one path of each.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Edges {
-    by_target: BTreeMap<Tid, Arc<BTreeMap<Tid, Grant>>>,
-    by_holder: BTreeMap<Tid, Arc<BTreeSet<Tid>>>,
+    /// Target -> holder -> grant.
+    by_target: NestMap<Tid, Tid, Grant>,
+    by_holder: SetMap<Tid, Tid>,
     /// Record grants (holder, target) a write removed, with no value written since.
-    cut: BTreeSet<(Tid, Tid)>,
+    cut: Set<(Tid, Tid)>,
 }
 
 impl Edges {
     /// The value a grant write set (holder, target) to, if one is in force (a record grant in
     /// force by the record alone is not here: `get`).
     pub fn explicit(&self, holder: &Tid, target: &Tid) -> Option<&Grant> {
-        self.by_target.get(target).and_then(|m| m.get(holder))
+        self.by_target.get2(target, holder)
     }
     /// Whether a write removed the record grant (holder, target).
     pub fn is_cut(&self, holder: &Tid, target: &Tid) -> bool {
@@ -146,37 +141,25 @@ impl Edges {
                 if self.explicit(&holder, &target) == Some(&e) {
                     return;
                 }
-                Arc::make_mut(self.by_target.entry(target).or_default()).insert(holder, e);
-                Arc::make_mut(self.by_holder.entry(holder).or_default()).insert(target);
+                self.by_target.insert(target, holder, e);
+                self.by_holder.insert(holder, target);
             }
             None => {
                 if self.explicit(&holder, &target).is_none() {
                     return;
                 }
-                if let Some(m) = self.by_target.get_mut(&target) {
-                    let m = Arc::make_mut(m);
-                    m.remove(&holder);
-                    if m.is_empty() {
-                        self.by_target.remove(&target);
-                    }
-                }
-                if let Some(s) = self.by_holder.get_mut(&holder) {
-                    let s = Arc::make_mut(s);
-                    s.remove(&target);
-                    if s.is_empty() {
-                        self.by_holder.remove(&holder);
-                    }
-                }
+                self.by_target.remove(&target, &holder);
+                self.by_holder.remove(&holder, &target);
             }
         }
     }
     /// Written edges on `target`, by holder.
     fn holders(&self, target: &Tid) -> impl Iterator<Item = (&Tid, &Grant)> {
-        self.by_target.get(target).into_iter().flat_map(|m| m.iter())
+        self.by_target.get(target).into_iter().flatten()
     }
     /// Targets of `holder`'s written edges.
     fn targets(&self, holder: &Tid) -> impl Iterator<Item = &Tid> {
-        self.by_holder.get(holder).into_iter().flat_map(|s| s.iter())
+        self.by_holder.get(holder).into_iter().flatten()
     }
 }
 

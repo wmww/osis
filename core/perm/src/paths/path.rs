@@ -5,6 +5,31 @@ use osis_base::format::PathMarks;
 use osis_base::{Holder, SignKey, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Each known record's holder, by thing: its mint admin or the key it holds.
+pub trait Mint {
+    fn holder_of(&self, t: &Tid) -> Option<Holder>;
+    /// The count of records.
+    fn count(&self) -> usize;
+}
+
+impl Mint for BTreeMap<Tid, Holder> {
+    fn holder_of(&self, t: &Tid) -> Option<Holder> {
+        self.get(t).copied()
+    }
+    fn count(&self) -> usize {
+        self.len()
+    }
+}
+
+impl Mint for osis_base::flat::Map<Tid, Holder> {
+    fn holder_of(&self, t: &Tid) -> Option<Holder> {
+        self.get(t).copied()
+    }
+    fn count(&self) -> usize {
+        self.len()
+    }
+}
+
 /// What a part's stated path gives it to rest on.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Shape {
@@ -23,16 +48,16 @@ pub(crate) struct Shape {
 /// from `p` down to `q` where `p` is on `q`'s record chain, else their direct grant. A record
 /// holding a key ends the chain; a record cycle (none where tids hash their records) ends once
 /// the descent is longer than `mint`.
-pub(crate) fn joins(mint: &BTreeMap<Tid, Holder>, p: Tid, q: Tid) -> Vec<(Holder, Tid)> {
+pub(crate) fn joins(mint: &(impl Mint + ?Sized), p: Tid, q: Tid) -> Vec<(Holder, Tid)> {
     let mut down = vec![];
     let mut t = q;
-    while let Some(&Holder::Thing(m)) = mint.get(&t) {
+    while let Some(Holder::Thing(m)) = mint.holder_of(&t) {
         down.push((Holder::Thing(m), t));
         if m == p {
             down.reverse();
             return down;
         }
-        if down.len() > mint.len() {
+        if down.len() > mint.count() {
             break;
         }
         t = m;
@@ -49,7 +74,7 @@ pub(crate) fn joins(mint: &BTreeMap<Tid, Holder>, p: Tid, q: Tid) -> Vec<(Holder
 /// read as a descent of two steps or more, or past the members, leaves the part not `well`
 /// (Direct mark), as does a member named twice or a grant write whose holder is its target.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn shape(mint: &BTreeMap<Tid, Holder>, key: SignKey, signer: Tid, path: &[Tid], direct: PathMarks, on: Tid, holder: Option<Holder>, grant_class: bool) -> Shape {
+pub(crate) fn shape(mint: &(impl Mint + ?Sized), key: SignKey, signer: Tid, path: &[Tid], direct: PathMarks, on: Tid, holder: Option<Holder>, grant_class: bool) -> Shape {
     let itself = path.is_empty() && on == signer;
     let own_hop = grant_class && itself && holder == Some(Holder::Key(key));
     let last = *path.last().unwrap_or(&signer);

@@ -11,6 +11,7 @@ use super::walk::{Counts, Key, Walk};
 use super::{By, Changed, Commit, Content, DeltaClass, List, Names, PartKind, Right, Scope, Stated, Status};
 use crate::types::{Frontier, WriteId};
 use osis_base::{Ak, CommitId, Holder, PurgeBy, Role, Tid, Ts};
+use osis_base::flat::{Map, Set, SetMap};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound;
 use std::sync::Arc;
@@ -154,23 +155,23 @@ pub trait Store {
 /// `Store` in memory.
 #[derive(Clone, Default)]
 pub struct MemStore {
-    facts: BTreeMap<WriteId, Fact>,
-    by_commit_on: BTreeMap<(CommitId, Tid), BTreeSet<WriteId>>,
-    listing: BTreeMap<CommitId, BTreeSet<WriteId>>,
-    carrying: BTreeMap<CommitId, BTreeSet<WriteId>>,
+    facts: Map<WriteId, Arc<Fact>>,
+    by_commit_on: SetMap<(CommitId, Tid), WriteId>,
+    listing: SetMap<CommitId, WriteId>,
+    carrying: SetMap<CommitId, WriteId>,
     /// `carrying` by snapshot: one entry each way per (snapshot, commit it carries).
-    carried: BTreeMap<WriteId, BTreeSet<CommitId>>,
-    requests: BTreeMap<(NameKey, Holding), BTreeSet<(Ts, WriteId)>>,
-    requests_on: BTreeMap<Pair, BTreeSet<(Key, WriteId)>>,
-    rights: BTreeMap<WriteId, Right>,
-    own: BTreeMap<Tid, BTreeSet<WriteId>>,
-    addenda_on: BTreeMap<Pair, BTreeSet<(Key, WriteId)>>,
-    through: BTreeMap<Pair, BTreeSet<(Key, WriteId)>>,
-    valid: BTreeSet<WriteId>,
+    carried: SetMap<WriteId, CommitId>,
+    requests: SetMap<(NameKey, Holding), (Ts, WriteId)>,
+    requests_on: SetMap<Pair, (Key, WriteId)>,
+    rights: Map<WriteId, Right>,
+    own: SetMap<Tid, WriteId>,
+    addenda_on: SetMap<Pair, (Key, WriteId)>,
+    through: SetMap<Pair, (Key, WriteId)>,
+    valid: Set<WriteId>,
 }
 
 /// The entries of `m[e]` positioned within (`from`, `to`).
-fn in_range(m: &BTreeMap<Pair, BTreeSet<(Key, WriteId)>>, e: &Pair, from: Bound<Key>, to: Bound<Key>) -> Vec<WriteId> {
+fn in_range(m: &SetMap<Pair, (Key, WriteId)>, e: &Pair, from: Bound<Key>, to: Bound<Key>) -> Vec<WriteId> {
     let lo = WriteId(CommitId([0; 32]), 0);
     let hi = WriteId(CommitId([u8::MAX; 32]), u32::MAX);
     let from = match from {
@@ -219,16 +220,9 @@ impl MemStore {
     }
 }
 
-/// Adds `v` to `m[k]`, or takes it out (and an emptied entry).
-fn set<K: Ord, V: Ord>(m: &mut BTreeMap<K, BTreeSet<V>>, k: K, v: V, add: bool) {
-    if add {
-        m.entry(k).or_default().insert(v);
-    } else if let Some(s) = m.get_mut(&k) {
-        s.remove(&v);
-        if s.is_empty() {
-            m.remove(&k);
-        }
-    }
+/// Adds `v` to `m[k]`, or takes it out.
+fn set<K: Ord + Clone, V: Ord + Clone>(m: &mut SetMap<K, V>, k: K, v: V, add: bool) {
+    m.mark(k, v, add);
 }
 
 impl Store for MemStore {
@@ -237,25 +231,25 @@ impl Store for MemStore {
         for c in carries {
             self.carry(&f.id, *c, true);
         }
-        self.facts.insert(f.id, f);
+        self.facts.insert(f.id, Arc::new(f));
     }
     fn remove(&mut self, id: &WriteId) -> Option<Fact> {
         self.set_right(id, Right::default());
         let f = self.facts.remove(id)?;
         self.index(&f, false);
-        for c in self.carried.remove(id).unwrap_or_default() {
+        for c in self.carried.remove_key(id) {
             set(&mut self.carrying, c, *id, false);
         }
         self.valid.remove(id);
-        Some(f)
+        Some(Arc::unwrap_or_clone(f))
     }
     fn get(&self, id: &WriteId) -> Option<Fact> {
-        self.facts.get(id).cloned()
+        self.facts.get(id).map(|f| (**f).clone())
     }
     fn of_commit(&self, c: &CommitId, on: Option<&Tid>) -> Vec<WriteId> {
         match on {
             Some(on) => self.by_commit_on.get(&(*c, *on)).into_iter().flatten().copied().collect(),
-            None => self.by_commit_on.range((*c, Tid::from_bytes([0; 15]))..).take_while(|(k, _)| k.0 == *c).flat_map(|(_, v)| v.iter().copied()).collect(),
+            None => self.by_commit_on.range((*c, Tid::from_bytes([0; 15]))..).take_while(|(k, _)| k.0 == *c).flat_map(|(_, v)| v.into_iter().copied()).collect(),
         }
     }
     fn listing(&self, c: &CommitId) -> Vec<WriteId> {
@@ -335,22 +329,22 @@ pub(super) struct CommitFacts {
 
 #[derive(Clone)]
 pub(super) struct Facts<S> {
-    mint: BTreeMap<Tid, Holder>,
+    mint: Map<Tid, Holder>,
     /// The held role commits (a commit with a role-class part).
-    commits: BTreeMap<CommitId, CommitFacts>,
+    commits: Map<CommitId, Arc<CommitFacts>>,
     /// Per (commit, thing), the frontiers (grant writes) whose leaf of the thing lists it; under
     /// no thing, those naming the commit whole (`List::whole`).
-    named: BTreeMap<(CommitId, Option<Tid>), BTreeSet<WriteId>>,
+    named: SetMap<(CommitId, Option<Tid>), WriteId>,
     /// Per grant, how many held grant writes set it at each role (`Role::ALL`'s order), whatever
     /// their validity: what a node that cannot judge reads (Could hold the right).
-    ever: BTreeMap<Pair, [u32; 4]>,
+    ever: Map<Pair, [u32; 4]>,
     pub store: S,
     pub counts: Counts,
 }
 
 impl<S: Store> Facts<S> {
     pub(super) fn new(records: &BTreeMap<Tid, Holder>, store: S) -> Facts<S> {
-        Facts { mint: records.clone(), commits: BTreeMap::new(), named: BTreeMap::new(), ever: BTreeMap::new(), store, counts: Counts::default() }
+        Facts { mint: records.iter().map(|(t, h)| (*t, *h)).collect(), commits: Map::new(), named: SetMap::default(), ever: Map::new(), store, counts: Counts::default() }
     }
 
     /// The grant writes whose list names commit `c`'s parts on `on`.
@@ -380,7 +374,7 @@ impl<S: Store> Facts<S> {
 
     /// Entries kept in memory: role commits, the frontiers' names, the grants role writes set.
     pub(super) fn footprint(&self) -> u64 {
-        (self.commits.len() + self.named.values().map(BTreeSet::len).sum::<usize>() + self.ever.len()) as u64
+        (self.commits.len() + self.named.len() + self.ever.len()) as u64
     }
 
     /// The facts of delta `d`, part `p` of commit `c`, under ID `id`.
@@ -469,7 +463,7 @@ impl<S: Store> Facts<S> {
             if role {
                 for (id, f) in &cf.lists {
                     for (t, x) in f.keys() {
-                        self.named.entry((x, t)).or_default().insert(*id);
+                        self.named.insert((x, t), *id);
                     }
                 }
                 for (e, r) in &cf.sets {
@@ -477,7 +471,7 @@ impl<S: Store> Facts<S> {
                         *n += 1;
                     }
                 }
-                self.commits.insert(c.id, cf);
+                self.commits.insert(c.id, Arc::new(cf));
             }
         }
         out
@@ -503,12 +497,7 @@ impl<S: Store> Facts<S> {
                 }
                 for (id, f) in &cf.lists {
                     for (t, x) in f.keys() {
-                        if let Some(set) = self.named.get_mut(&(x, t)) {
-                            set.remove(id);
-                            if set.is_empty() {
-                                self.named.remove(&(x, t));
-                            }
-                        }
+                        self.named.remove(&(x, t), id);
                         out.listed.insert(x);
                     }
                 }
@@ -841,7 +830,7 @@ impl<S: Store> Facts<S> {
             if self.valid(tl, &s, counts).is_none() {
                 continue;
             }
-            for c in self.store.carried(&id).iter().filter(|c| !self.commits.contains_key(c)) {
+            for c in self.store.carried(&id).iter().filter(|c| !self.commits.contains_key(*c)) {
                 let valid_held = self.store.of_commit(c, Some(&s.on)).iter().filter_map(|n| self.store.get(n)).any(|d| d.aspect == s.aspect && self.valid(tl, &d, counts).is_some());
                 if !valid_held && *c != s.commit() {
                     out.insert(*c);
@@ -939,7 +928,7 @@ impl<S: Store> Facts<S> {
             if self.valid(tl, &s, counts).is_none() {
                 continue;
             }
-            for c in self.store.carried(&id).iter().filter(|c| !self.commits.contains_key(c) && **c != s.commit()) {
+            for c in self.store.carried(&id).iter().filter(|c| !self.commits.contains_key(*c) && **c != s.commit()) {
                 shown.entry((*c, s.on, s.aspect.clone())).or_default().extend(stated.get(c));
             }
         }

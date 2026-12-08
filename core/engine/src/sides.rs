@@ -180,13 +180,6 @@ fn held_first(core: &mut Core, c: &osis_perm::Changed, op: WriteId) -> bool {
     seeds.iter().any(|s| c.fresh.contains(s) && core.ix.commits.get(s).is_some_and(|m| m.origin == Origin::Remote))
 }
 
-/// After a rollback restored the sides: the walk's trust set follows them (the stale flags the
-/// rollback clears; validity flags are restored with the commits).
-pub(crate) fn restored(core: &mut Core) {
-    let trust = core.sides.trust();
-    core.timelines_mut().change(|t| t.set_trust(&trust));
-}
-
 /// Feeds the recorded sides to the walk as its trust set; the things whose validity may have
 /// changed wait for `rejudge_all` as after any timeline change.
 fn feed(core: &mut Core) {

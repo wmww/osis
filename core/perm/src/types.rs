@@ -176,6 +176,6 @@ pub(crate) fn earliest(a: Option<Time>, b: Option<Time>) -> Option<Time> {
 }
 
 /// Puts `k` in `s` or takes it out (`on`); whether it was in.
-pub(crate) fn mark<K: Ord>(s: &mut BTreeSet<K>, k: K, on: bool) -> bool {
-    if on { !s.insert(k) } else { s.remove(&k) }
+pub(crate) fn mark<K: Ord + Clone>(s: &mut osis_base::flat::Set<K>, k: K, on: bool) -> bool {
+    if on { s.insert(k).is_some() } else { s.remove(&k).is_some() }
 }

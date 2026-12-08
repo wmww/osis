@@ -22,6 +22,7 @@ use std::sync::Arc;
 
 pub use content::{Fact, FactClass, Holding, MemStore, NameKey, Pair, Store};
 pub use walk::{Applied, Counts, History, Key, Way};
+pub use path::Mint;
 
 /// The grants a part signed by `key` as `signer` on `on` along `path` (hops `direct` marked) rests
 /// on, its key hop first, as the walk reads them (spec/permissions.md §1.4 Hops); `holder` for an
@@ -29,7 +30,7 @@ pub use walk::{Applied, Counts, History, Key, Way};
 /// none for a key lowering its own grant. `mint` holds each known record's holder: its mint
 /// admin, or the key it holds.
 #[allow(clippy::too_many_arguments)]
-pub fn hops(mint: &BTreeMap<Tid, Holder>, key: SignKey, signer: Tid, path: &[Tid], direct: osis_base::format::PathMarks, on: Tid, holder: Option<Holder>, grant_class: bool) -> Vec<(Holder, Tid)> {
+pub fn hops(mint: &(impl Mint + ?Sized), key: SignKey, signer: Tid, path: &[Tid], direct: osis_base::format::PathMarks, on: Tid, holder: Option<Holder>, grant_class: bool) -> Vec<(Holder, Tid)> {
     path::shape(mint, key, signer, path, direct, on, holder, grant_class).hops
 }
 
@@ -330,7 +331,7 @@ impl Changed {
 pub struct Paths<S: Store = MemStore> {
     /// The walk, the timeline.
     timeline: walk::Walk,
-    trust: BTreeSet<WriteId>,
+    trust: osis_base::flat::Set<WriteId>,
     facts: content::Facts<S>,
 }
 
@@ -361,7 +362,7 @@ impl<S: Store> Paths<S> {
     pub fn with_store(records: &BTreeMap<Tid, Holder>, trust: BTreeSet<WriteId>, store: S) -> Paths<S> {
         Paths {
             timeline: walk::Walk::new(records, false),
-            trust,
+            trust: trust.into_iter().collect(),
             facts: content::Facts::new(records, store),
         }
     }
@@ -452,8 +453,8 @@ impl<S: Store> Paths<S> {
 
     /// Replaces the trust set and settles the components whose trusted writes changed.
     pub fn set_trust(&mut self, trust: BTreeSet<WriteId>) -> Changed {
-        let changed: BTreeSet<WriteId> = self.trust.symmetric_difference(&trust).copied().collect();
-        self.trust = trust;
+        let changed: BTreeSet<WriteId> = self.trust.iter().filter(|w| !trust.contains(*w)).chain(trust.iter().filter(|w| !self.trust.contains(*w))).copied().collect();
+        self.trust = trust.into_iter().collect();
         self.begin();
         self.timeline.settle(&self.trust, &changed);
         self.finish(content::Taken::default())
@@ -588,7 +589,7 @@ impl<S: Store> Paths<S> {
     }
 
     /// The trust set.
-    pub fn trust(&self) -> &BTreeSet<WriteId> {
+    pub fn trust(&self) -> &osis_base::flat::Set<WriteId> {
         &self.trust
     }
 
@@ -748,7 +749,7 @@ impl<S: Store> Paths<S> {
 
     /// Trusted writes the timeline does not apply (void: their seeds lost).
     pub fn void_trusted(&self) -> BTreeSet<WriteId> {
-        self.timeline.void_trusted().clone()
+        self.timeline.void_trusted().iter().copied().collect()
     }
 
 
@@ -769,7 +770,7 @@ impl<S: Store> Paths<S> {
         let mut out = BTreeSet::new();
         let cands = self.timeline.candidates(&self.trust);
         let base = self.counts();
-        let held = self.trust.clone();
+        let held: BTreeSet<WriteId> = self.trust.iter().copied().collect();
         // a candidate applied as a may-grant grant where trusted is none
         let mut flagged = BTreeSet::new();
         for &(id, _) in &cands {
@@ -803,7 +804,7 @@ impl<S: Store> Paths<S> {
     /// alone: whether `id` applies as a may-grant grant where trusted, and whether the reading
     /// differs where the switch reaches.
     fn switch(&mut self, trust: BTreeSet<WriteId>, id: WriteId, counts: &mut Counts) -> (bool, bool) {
-        let held = self.trust.clone();
+        let held: BTreeSet<WriteId> = self.trust.iter().copied().collect();
         let ch = self.set_trust(trust);
         let reached = self.facts.reached(&ch);
         let there = self.probe(&ch, &reached, counts);

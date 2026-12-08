@@ -16,6 +16,7 @@ workspace = true
 
 [dependencies]
 osis-base.workspace = true
+imbl.workspace = true
 
 [dev-dependencies]
 roles-model.workspace = true

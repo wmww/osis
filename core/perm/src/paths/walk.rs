@@ -14,6 +14,7 @@ use super::path::shape;
 use super::{Changed, Commit, List, Part, PartKind, Status};
 use crate::types::{Grant, WriteId};
 use osis_base::{CommitId, Holder, Role, Tid, Time, Ts};
+use osis_base::flat::{Map, Set, SetMap};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound::{self, Excluded, Included, Unbounded};
 use std::sync::Arc;
@@ -272,18 +273,18 @@ struct GrantInfo {
     /// Union-find over the grants: a root names its component.
     parent: E,
     /// The pass: its applied writes by key.
-    hist: BTreeMap<Key, Entry>,
+    hist: Map<Key, Entry>,
     /// The keys of its cuts below each of `LEVELS`.
-    cuts: [BTreeSet<Key>; 2],
+    cuts: [Set<Key>; 2],
     /// The held parts setting it, and those resting on it.
-    setters: BTreeSet<(Key, Slot)>,
-    resting: BTreeSet<(Key, Slot)>,
+    setters: Set<(Key, Slot)>,
+    resting: Set<(Key, Slot)>,
 }
 
 impl GrantInfo {
     fn nil() -> GrantInfo {
         let none = Tid::from_bytes([0; 15]);
-        GrantInfo { name: (Holder::Thing(none), none), record: false, close: false, closer: None, parent: E::MAX, hist: BTreeMap::new(), cuts: Default::default(), setters: BTreeSet::new(), resting: BTreeSet::new() }
+        GrantInfo { name: (Holder::Thing(none), none), record: false, close: false, closer: None, parent: E::MAX, hist: Map::new(), cuts: Default::default(), setters: Set::new(), resting: Set::new() }
     }
 }
 
@@ -299,10 +300,10 @@ struct Event {
 /// as trusted and those void, and the earliest key an update touched.
 #[derive(Clone, Default)]
 struct Comp {
-    order: BTreeMap<Key, Slot>,
-    events: Vec<Event>,
-    active: BTreeSet<Slot>,
-    void: BTreeSet<Slot>,
+    order: Map<Key, Slot>,
+    events: imbl::Vector<Arc<Event>>,
+    active: Set<Slot>,
+    void: Set<Slot>,
     dirty: Option<Key>,
 }
 
@@ -319,23 +320,23 @@ struct Journal {
 
 #[derive(Clone)]
 pub(super) struct Walk {
-    mint: BTreeMap<Tid, Holder>,
+    mint: Map<Tid, Holder>,
     single: bool,
     grants: Tab<GrantInfo>,
     /// Per thing, the grants it holds that are interned.
-    held_by: BTreeMap<Tid, Vec<E>>,
+    held_by: SetMap<Tid, E>,
     /// Each thing's record `expires`: it closes there (spec/permissions.md §1.5 Close).
-    expires: BTreeMap<Tid, Time>,
+    expires: Map<Tid, Time>,
     /// The applied closing parts by key, each with its thing.
-    closes: BTreeSet<(Key, Tid)>,
-    grant_ids: BTreeMap<(Holder, Tid), E>,
+    closes: Set<(Key, Tid)>,
+    grant_ids: Map<(Holder, Tid), E>,
     items: Tab<Item>,
-    free: Vec<Slot>,
+    free: imbl::Vector<Slot>,
     freed: Vec<Slot>,
-    ids: BTreeMap<WriteId, Slot>,
-    commits: BTreeMap<CommitId, Vec<Slot>>,
-    comps: BTreeMap<E, Comp>,
-    void: BTreeSet<WriteId>,
+    ids: Map<WriteId, Slot>,
+    commits: Map<CommitId, Arc<Vec<Slot>>>,
+    comps: Map<E, Comp>,
+    void: Set<WriteId>,
     journal: Journal,
     pub counts: Counts,
 }
@@ -345,20 +346,20 @@ impl Walk {
     /// exactly as it).
     pub(super) fn new(records: &BTreeMap<Tid, Holder>, single: bool) -> Walk {
         let mut w = Walk {
-            mint: records.clone(),
+            mint: records.iter().map(|(t, h)| (*t, *h)).collect(),
             single,
             grants: Tab::new(GrantInfo::nil()),
-            held_by: BTreeMap::new(),
-            expires: BTreeMap::new(),
-            closes: BTreeSet::new(),
-            grant_ids: BTreeMap::new(),
+            held_by: SetMap::default(),
+            expires: Map::new(),
+            closes: Set::new(),
+            grant_ids: Map::new(),
             items: Tab::new(Item::nil()),
-            free: vec![],
+            free: imbl::Vector::new(),
             freed: vec![],
-            ids: BTreeMap::new(),
-            commits: BTreeMap::new(),
-            comps: BTreeMap::new(),
-            void: BTreeSet::new(),
+            ids: Map::new(),
+            commits: Map::new(),
+            comps: Map::new(),
+            void: Set::new(),
             journal: Journal::default(),
             counts: Counts::default(),
         };
@@ -381,7 +382,7 @@ impl Walk {
         self.grants.push(GrantInfo { name, record: self.mint.get(&name.1) == Some(&name.0), close, closer, parent: e, ..GrantInfo::nil() });
         self.grant_ids.insert(name, e);
         if let (Holder::Thing(g), false) = (name.0, close) {
-            self.held_by.entry(g).or_default().push(e);
+            self.held_by.insert(g, e);
         }
         if self.single && e > 0 {
             self.union(0, e);
@@ -469,7 +470,7 @@ impl Walk {
             self.counts.merged += (s.order.len() + s.events.len()) as u64;
             let c = self.comps.entry(big).or_default();
             c.order.extend(s.order);
-            c.events.extend(s.events);
+            c.events.append(s.events);
             c.active.extend(s.active);
             c.void.extend(s.void);
             c.dirty = [c.dirty, s.dirty].into_iter().flatten().min();
@@ -574,7 +575,7 @@ impl Walk {
             let mut slots = vec![];
             let mut by_thing: BTreeMap<Tid, E> = BTreeMap::new();
             for it in self.compile(c) {
-                let s = match self.free.pop() {
+                let s = match self.free.pop_back() {
                     Some(s) => {
                         self.items[s] = it;
                         s
@@ -612,14 +613,14 @@ impl Walk {
                 slots.push(s);
             }
             self.seed_new(&slots);
-            self.commits.insert(c.id, slots);
+            self.commits.insert(c.id, Arc::new(slots));
         }
     }
 
     /// Forgets held commits: their parts leave their components, each dirty from its key.
     pub(super) fn forget(&mut self, commits: &[CommitId]) {
         for c in commits {
-            for s in self.commits.remove(c).unwrap_or_default() {
+            for s in self.commits.remove(c).map(Arc::unwrap_or_clone).unwrap_or_default() {
                 let it = self.it(s).clone();
                 self.note(s);
                 self.ids.remove(&it.id);
@@ -651,7 +652,7 @@ impl Walk {
     /// Starts an update: `changed` reports from here.
     pub(super) fn begin(&mut self) {
         self.journal = Journal::default();
-        self.free.append(&mut self.freed);
+        self.free.extend(self.freed.drain(..));
     }
 
     // ---- the journal ----
@@ -682,7 +683,7 @@ impl Walk {
     /// Before thing `e`'s close changes at `k`: every grant it holds, as changed from `k`.
     fn note_close(&mut self, e: E, k: Key) {
         let Holder::Thing(g) = self.ed(e).name.0 else { return };
-        for h in self.held_by.get(&g).cloned().unwrap_or_default() {
+        for h in self.held_by.of(&g).iter().copied().collect::<Vec<_>>() {
             let fin = self.final_pair(h).0;
             self.journal.finals.entry(h).or_insert(fin);
             let at = self.journal.closed.entry(h).or_insert(k);
@@ -804,7 +805,7 @@ impl Walk {
         let mut out: BTreeSet<Slot> = alone.iter().copied().collect();
         for j in alone {
             let jt = self.it(j);
-            out.extend(self.commits.get(&jt.id.0).into_iter().flatten().copied().filter(|&x| self.it(x).on == jt.on && self.it(x).key < rt.key));
+            out.extend(self.commits.get(&jt.id.0).into_iter().flat_map(|v| v.iter()).copied().filter(|&x| self.it(x).on == jt.on && self.it(x).key < rt.key));
         }
         out
     }
@@ -850,7 +851,7 @@ impl Walk {
     /// to or taken from `trust`), each as from scratch under the trust set (spec/validity.md §5.1 Trust set): its
     /// held trusted writes walked as trusted, then the walk, the trusted writes it does not apply
     /// void, all at once, and the walk again without their seeds, until none is.
-    pub(super) fn settle(&mut self, trust: &BTreeSet<WriteId>, switched: &BTreeSet<WriteId>) {
+    pub(super) fn settle(&mut self, trust: &Set<WriteId>, switched: &BTreeSet<WriteId>) {
         for id in switched {
             if let Some(&s) = self.ids.get(id) {
                 self.touch(self.it(s).e, FIRST);
@@ -863,7 +864,7 @@ impl Walk {
             let all: BTreeSet<Slot> = held.iter().copied().filter(|&s| self.find(self.it(s).e) == c).collect();
             let mut round = 0;
             while let Some(comp) = self.comps.get_mut(&c) {
-                let active: BTreeSet<Slot> = if round == 0 { all.clone() } else { comp.active.difference(&comp.void).copied().collect() };
+                let active: Set<Slot> = if round == 0 { all.iter().copied().collect() } else { comp.active.iter().filter(|s| !comp.void.contains(*s)).copied().collect() };
                 if round == 0 {
                     for s in std::mem::take(&mut comp.void) {
                         let id = self.items[s].id;
@@ -892,7 +893,7 @@ impl Walk {
         }
     }
 
-    pub(super) fn void_trusted(&self) -> &BTreeSet<WriteId> {
+    pub(super) fn void_trusted(&self) -> &Set<WriteId> {
         &self.void
     }
 
@@ -965,7 +966,7 @@ impl Walk {
     /// of the grants it holds: O(those closing parts and their grants).
     pub(super) fn closed_from(&self, ts: Ts) -> Vec<(Tid, Vec<Tid>)> {
         let things: BTreeSet<Tid> = self.closes.range((Key::start(ts), Tid::from_bytes([0; 15]))..).map(|x| x.1).collect();
-        things.into_iter().map(|g| (g, self.held_by.get(&g).into_iter().flatten().map(|&e| self.ed(e).name.1).collect())).collect()
+        things.into_iter().map(|g| (g, self.held_by.of(&g).iter().map(|&e| self.ed(e).name.1).collect())).collect()
     }
 
     /// The `expires` of the thing whose close `c` is.
@@ -980,7 +981,7 @@ impl Walk {
         if self.expires.get(&t).copied() == at {
             return;
         }
-        for h in self.held_by.get(&t).cloned().unwrap_or_default() {
+        for h in self.held_by.of(&t).iter().copied().collect::<Vec<_>>() {
             let fin = self.final_pair(h).0;
             self.journal.finals.entry(h).or_insert(fin);
             self.journal.closed.insert(h, FIRST);
@@ -1038,7 +1039,7 @@ impl Walk {
         let undone = comp.events.split_off(keep);
         let mut at = from;
         for ev in undone {
-            for s in ev.drops.into_iter().chain([ev.slot]) {
+            for s in ev.drops.iter().copied().chain([ev.slot]) {
                 if !self.it(s).live {
                     continue;
                 }
@@ -1149,7 +1150,7 @@ impl Walk {
                 drops = q;
             }
             if let Some(comp) = self.comps.get_mut(&c) {
-                comp.events.push(Event { key: it.key, slot: s, drops: drops.clone() });
+                comp.events.push_back(Arc::new(Event { key: it.key, slot: s, drops: drops.clone() }));
             }
             if !kept {
                 return;
@@ -1194,7 +1195,7 @@ impl Walk {
         let mut q: BTreeSet<Slot> = alone.iter().copied().collect();
         for j in alone {
             let jt = self.it(j);
-            q.extend(self.commits.get(&jt.id.0).into_iter().flatten().copied().filter(|&x| self.it(x).on == jt.on && droppable(self, x)));
+            q.extend(self.commits.get(&jt.id.0).into_iter().flat_map(|v| v.iter()).copied().filter(|&x| self.it(x).on == jt.on && droppable(self, x)));
         }
         q.into_iter().collect()
     }
@@ -1318,13 +1319,13 @@ impl Walk {
         self.grant_ids.get(&(*holder, *target)).is_some_and(|&e| self.shut(e, *key, ts))
     }
 
-    fn cuts(&self, holder: &Holder, target: &Tid, r: Role) -> Option<&BTreeSet<Key>> {
+    fn cuts(&self, holder: &Holder, target: &Tid, r: Role) -> Option<&Set<Key>> {
         self.grant(holder, target).and_then(|e| e.cuts.get(LEVELS.iter().position(|&l| l == r)?))
     }
 
     /// The key of the last cut of the grant below `r` (write or admin).
     pub(super) fn last_cut(&self, holder: &Holder, target: &Tid, r: Role) -> Option<Key> {
-        self.cuts(holder, target, r)?.last().copied()
+        self.cuts(holder, target, r)?.get_max().copied()
     }
 
     /// The cuts of the grant below `r` at or after `from`.
@@ -1396,7 +1397,7 @@ impl Walk {
 
     /// The held grant-class parts of `commit`.
     pub(super) fn parts_of(&self, commit: &CommitId) -> Vec<WriteId> {
-        self.commits.get(commit).into_iter().flatten().map(|&s| self.it(s).id).collect()
+        self.commits.get(commit).into_iter().flat_map(|v| v.iter()).map(|&s| self.it(s).id).collect()
     }
 
     /// What `e` gives and lets grant in the end, every `until` counted removed.
@@ -1442,7 +1443,7 @@ impl Walk {
     /// The dispute candidates (spec/validity.md §5.1 Trust set): the held lowerings of another holder's grant,
     /// not in `trust`, not dropped by a trusted write, that have a seed; each with whether its
     /// drops include another lowering of another holder's grant (a reach-back candidate).
-    pub(super) fn candidates(&mut self, trust: &BTreeSet<WriteId>) -> Vec<(WriteId, bool)> {
+    pub(super) fn candidates(&mut self, trust: &Set<WriteId>) -> Vec<(WriteId, bool)> {
         let slots: Vec<Slot> = self.ids.values().copied().collect();
         let contested = |w: &Self, s: Slot| w.it(s).lowering() && w.ed(w.it(s).e).name.0 != Holder::Thing(w.it(s).signer);
         let back: BTreeSet<Slot> = slots.iter().filter(|&&s| contested(self, s)).filter_map(|&s| self.it(s).dropped).collect();
@@ -1483,37 +1484,42 @@ fn leaves(n: &Grant, o: &Grant) -> bool {
     n.role <= o.role && (!flag(Some(n)) || flag(Some(o))) && until && n.floor.unwrap_or(0) >= o.floor.unwrap_or(0)
 }
 
-/// A table indexed by `u32`, reading its nil element past its end: no index panics.
+/// A table indexed by `u32`, reading its nil element past its end: no index panics. Persistent
+/// (`imbl::Vector`, each row behind an `Arc`): a clone is a pointer copy, and a write copies one
+/// path of the tree and the row written.
 #[derive(Clone)]
-struct Tab<V> {
-    rows: Vec<V>,
+struct Tab<V: Clone> {
+    rows: imbl::Vector<Arc<V>>,
     nil: V,
 }
 
-impl<V> Tab<V> {
+impl<V: Clone> Tab<V> {
     fn new(nil: V) -> Tab<V> {
-        Tab { rows: vec![], nil }
+        Tab { rows: imbl::Vector::new(), nil }
     }
     fn len(&self) -> u32 {
         self.rows.len() as u32
     }
     fn push(&mut self, x: V) {
-        self.rows.push(x);
+        self.rows.push_back(Arc::new(x));
     }
-    fn iter(&self) -> std::slice::Iter<'_, V> {
-        self.rows.iter()
+    fn iter(&self) -> impl Iterator<Item = &V> {
+        self.rows.iter().map(|x| &**x)
     }
 }
 
-impl<V> std::ops::Index<u32> for Tab<V> {
+impl<V: Clone> std::ops::Index<u32> for Tab<V> {
     type Output = V;
     fn index(&self, i: u32) -> &V {
-        self.rows.get(i as usize).unwrap_or(&self.nil)
+        self.rows.get(i as usize).map_or(&self.nil, |x| &**x)
     }
 }
 
-impl<V> std::ops::IndexMut<u32> for Tab<V> {
+impl<V: Clone> std::ops::IndexMut<u32> for Tab<V> {
     fn index_mut(&mut self, i: u32) -> &mut V {
-        self.rows.get_mut(i as usize).unwrap_or(&mut self.nil)
+        match self.rows.get_mut(i as usize) {
+            Some(x) => Arc::make_mut(x),
+            None => &mut self.nil,
+        }
     }
 }

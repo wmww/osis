@@ -2756,10 +2756,14 @@ version = "0.1.0"
 dependencies = [
  "bitflags 2.13.2",
  "blake3",
+ "bytemuck",
+ "equivalent",
+ "imbl",
  "libc",
  "num-traits",
  "proptest",
  "rand",
+ "syn 3.0.9",
  "tracing",
  "tracing-core",
  "zeroize",
@@ -2849,9 +2853,7 @@ dependencies = [
 name = "osis-engine"
 version = "0.1.0"
 dependencies = [
- "bytemuck",
  "crdt-model",
- "equivalent",
  "held-model",
  "imbl",
  "osis-base",
@@ -2865,7 +2867,6 @@ dependencies = [
  "osis-store",
  "osis-vectors",
  "roles-model",
- "syn 3.0.9",
 ]
 
 [[package]]
@@ -2897,6 +2898,7 @@ dependencies = [
 name = "osis-perm"
 version = "0.1.0"
 dependencies = [
+ "imbl",
  "osis-base",
  "roles-model",
 ]

@@ -11,6 +11,7 @@ use crate::graph::{Edges, EdgesAt, Need, Records, View, RECORD_GRANT};
 use crate::paths::{self, Key, MemStore, Paths, Status, Store, Way};
 use crate::types::{Grant, GrantOp, Point, RoleCommit, WriteId};
 use osis_base::{record_chain, ChainStep, CommitId, CreationRecord, Holder, RecordLink, Role, SignKey, Tid, Ts, Time};
+use osis_base::flat::{Map, Set, SetMap};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -137,25 +138,25 @@ pub struct Timeline<S: Store = MemStore> {
     /// The grants of things after every applied write (key grants are the walk's alone).
     now: Edges,
     /// The applied writes on grants of things in key order, each with its grant (holder, target).
-    log: BTreeMap<Key, (Tid, Tid)>,
+    log: Map<Key, (Tid, Tid)>,
     /// Per target, the things whose grant on it a held grant write sets, applied or not.
-    into: BTreeMap<Tid, BTreeSet<Tid>>,
+    into: SetMap<Tid, Tid>,
     /// Per target, the keys whose grant on it a held grant write sets, applied or not (never
     /// taken out).
-    keys_into: BTreeMap<Tid, BTreeSet<SignKey>>,
+    keys_into: SetMap<Tid, SignKey>,
     /// Per thing whose record is not held, the held commits with a path member whose record
     /// chain stops at it: given again when the record comes (their hops read the chain).
-    waiting: BTreeMap<Tid, BTreeSet<CommitId>>,
+    waiting: SetMap<Tid, CommitId>,
     /// The held commits with grant writes, as given: each with its other parts, which its ops
     /// are numbered after in the walk.
-    roles: BTreeMap<CommitId, (Arc<RoleCommit>, Vec<paths::Part>)>,
+    roles: Map<CommitId, (Arc<RoleCommit>, Arc<Vec<paths::Part>>)>,
     /// Per target, the held commits with a grant write on it.
-    on: BTreeMap<Tid, BTreeSet<CommitId>>,
+    on: SetMap<Tid, CommitId>,
     /// The trust set as given (`set_trust`): grant writes (commit, op), held or not yet.
-    trusted: BTreeSet<WriteId>,
+    trusted: Set<WriteId>,
     /// The things a grant write held at some point named as its holder (never taken out: a
     /// superset of those held now).
-    holders: BTreeSet<Tid>,
+    holders: Set<Tid>,
 }
 
 impl Default for Timeline<MemStore> {
@@ -173,7 +174,7 @@ impl Timeline<MemStore> {
 
 impl<S: Store> Timeline<S> {
     pub fn with_store(trust: BTreeSet<WriteId>, store: S) -> Timeline<S> {
-        Timeline { paths: Paths::with_store(&BTreeMap::new(), BTreeSet::new(), store), records: Records::default(), now: Edges::default(), log: BTreeMap::new(), into: BTreeMap::new(), keys_into: BTreeMap::new(), waiting: BTreeMap::new(), roles: BTreeMap::new(), on: BTreeMap::new(), trusted: trust.clone(), holders: BTreeSet::new() }
+        Timeline { paths: Paths::with_store(&BTreeMap::new(), BTreeSet::new(), store), records: Records::default(), now: Edges::default(), log: Map::new(), into: SetMap::default(), keys_into: SetMap::default(), waiting: SetMap::default(), roles: Map::new(), on: SetMap::default(), trusted: trust.iter().copied().collect(), holders: Set::new() }
     }
 
     /// The walk.
@@ -206,7 +207,7 @@ impl<S: Store> Timeline<S> {
                     out.created.insert(*t);
                     came.push((*t, rec.holder()));
                     expiries.push((*t, rec.expires.map(Time)));
-                    forced.extend(self.waiting.remove(t).unwrap_or_default());
+                    forced.extend(self.waiting.remove_key(t));
                 }
                 (None, Some(_)) => {
                     // a part whose hops read the record grant (a mint admin's, or the record's
@@ -236,7 +237,7 @@ impl<S: Store> Timeline<S> {
             let was = self.roles.get(id);
             if let (Some(h), Some((role, parts))) = (&now, was)
                 && h.role.as_ref().is_some_and(|r| Arc::ptr_eq(r, role) || r == role)
-                && h.parts == *parts
+                && h.parts == **parts
                 && !forced.contains(id)
             {
                 continue;
@@ -244,19 +245,14 @@ impl<S: Store> Timeline<S> {
             if let Some((role, _)) = self.roles.remove(id) {
                 for o in &role.ops {
                     out.held.insert(o.target);
-                    if let Some(s) = self.on.get_mut(&o.target) {
-                        s.remove(id);
-                        if s.is_empty() {
-                            self.on.remove(&o.target);
-                        }
-                    }
+                    self.on.remove(&o.target, id);
                 }
             }
             match now {
                 // signed as a thing whose record is not held: nothing of it is read until that
                 // record comes
                 Some(h) if self.records.link(&h.signer).is_none() => {
-                    self.waiting.entry(h.signer).or_default().insert(*id);
+                    self.waiting.insert(h.signer, *id);
                     carriers.insert(*id, Vec::new());
                     gone.push(*id);
                 }
@@ -274,18 +270,18 @@ impl<S: Store> Timeline<S> {
                     if let Some(role) = h.role {
                         for o in &role.ops {
                             out.held.insert(o.target);
-                            self.on.entry(o.target).or_default().insert(h.id);
+                            self.on.insert(o.target, h.id);
                             match o.holder {
                                 Holder::Thing(holder) => {
-                                    self.into.entry(o.target).or_default().insert(holder);
+                                    self.into.insert(o.target, holder);
                                     self.holders.insert(holder);
                                 }
                                 Holder::Key(k) => {
-                                    self.keys_into.entry(o.target).or_default().insert(k);
+                                    self.keys_into.insert(o.target, k);
                                 }
                             }
                         }
-                        self.roles.insert(h.id, (role, h.parts));
+                        self.roles.insert(h.id, (role, Arc::new(h.parts)));
                     }
                     given.push(c);
                 }
@@ -317,7 +313,7 @@ impl<S: Store> Timeline<S> {
         let named = |c: &CommitId| self.trusted.range(WriteId(*c, 0)..=WriteId(*c, u32::MAX)).next().is_some();
         if given.iter().map(|c| &c.id).chain(&gone).any(named) {
             let trust: BTreeSet<WriteId> = self.trusted.iter().filter_map(|w| self.part_of(w)).collect();
-            if trust != *self.paths.trust() {
+            if !trust.iter().eq(self.paths.trust().iter()) {
                 let more = self.paths.set_trust(trust);
                 out.walk.add(more);
             }
@@ -338,9 +334,9 @@ impl<S: Store> Timeline<S> {
     pub fn reads_now(&self, held: &dyn HeldSet, id: &CommitId) -> bool {
         match held.commit(id) {
             None => !self.paths.holds(id) && !self.roles.contains_key(id),
-            Some(h) if self.records.link(&h.signer).is_none() => self.waiting.get(&h.signer).is_some_and(|s| s.contains(id)),
+            Some(h) if self.records.link(&h.signer).is_none() => self.waiting.contains(&h.signer, id),
             Some(h) => match self.roles.get(id) {
-                Some((role, parts)) => h.role.as_ref().is_some_and(|r| r == role) && h.parts == *parts,
+                Some((role, parts)) => h.role.as_ref().is_some_and(|r| r == role) && h.parts == **parts,
                 None => h.role.is_none() && self.paths.reads(&h.commit(), &h.carriers),
             },
         }
@@ -348,7 +344,7 @@ impl<S: Store> Timeline<S> {
 
     /// Replaces the trust set (spec/validity.md §5.1 Trust set): grant writes (commit, op).
     pub fn set_trust(&mut self, trust: &BTreeSet<WriteId>) -> Changed {
-        self.trusted = trust.clone();
+        self.trusted = trust.iter().copied().collect();
         let trust = trust.iter().filter_map(|w| self.part_of(w)).collect();
         let mut out = Changed { walk: self.paths.set_trust(trust), ..Changed::default() };
         self.follow(&mut out);
@@ -357,7 +353,7 @@ impl<S: Store> Timeline<S> {
 
     /// A timeline holding nothing under this one's trust set (tests: a from-scratch evaluation).
     pub fn emptied(&self) -> Timeline {
-        Timeline::new(self.trusted.clone())
+        Timeline::new(self.trusted.iter().copied().collect())
     }
 
     /// The held trusted grant writes.
@@ -379,7 +375,7 @@ impl<S: Store> Timeline<S> {
             }
             for m in p.path.iter().chain([&p.on]) {
                 if let ChainStep::Unknown(t) = record_chain(*m, |t| self.records.link(t)).end() {
-                    self.waiting.entry(t).or_default().insert(c.id);
+                    self.waiting.insert(t, c.id);
                 }
             }
         }
@@ -608,7 +604,7 @@ impl<S: Store> Timeline<S> {
     /// access).
     pub fn edges_unfinalized(&self) -> EdgesAt<'_> {
         let mut e = self.edges_at(None);
-        for (t, hs) in &self.into {
+        for (t, hs) in self.into.iter() {
             for h in hs {
                 if let Some((w, a)) = self.paths.last(&Holder::Thing(*h), t)
                     && self.paths.way(&w) == Some(Way::Finalize)
@@ -785,7 +781,7 @@ impl<S: Store> Timeline<S> {
     /// that never stood at once. O(the applied writes).
     pub fn roles_ever(&self, node: &Tid) -> BTreeMap<Tid, Role> {
         let mut ever = Edges::default();
-        for (t, hs) in &self.into {
+        for (t, hs) in self.into.iter() {
             for h in hs {
                 let best = self.paths.history(&Holder::Thing(*h), t).into_iter().filter_map(|(_, v)| v.filter(|e| !e.says_retain())).max_by_key(|e| e.role);
                 if let Some(e) = best {

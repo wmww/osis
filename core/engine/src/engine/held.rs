@@ -1,7 +1,8 @@
 //! perm's held set (notes/architecture.md §2: the node implements `HeldSet`): applied role
 //! commits by target and `created.0` records, indexed by commit and by holder, persistent (a mark is a clone,
 //! `Held::restore`), and remembering which things' inputs changed since perm last looked
-//! (`take_touched`), so the timelines re-partition only around them.
+//! (`take_touched`), so the timelines re-partition only around them. The timelines over it are
+//! persistent too: a rollback puts back both (`Timelines::restore`).
 //!
 //! Reads and changes are stamped for memos (`memo::Stamps`): a record by its thing
 //! (`created`), everything else per key of each map. `Timelines` holds perm's timelines over
@@ -37,10 +38,9 @@ pub struct Held {
     branching: OrdMap<Tid, OrdSet<Tid>>,
     /// Commit -> its grant commit held here.
     ids: OrdMap<CommitId, Arc<RoleCommit>>,
-    /// The things and commits the running transaction touched (`touched`, `touched_commits`):
-    /// what a rollback hands the walk again (`restore`).
+    /// The things the running transaction touched (`touched`): moved again by a rollback
+    /// (`restore`).
     tx_things: OrdSet<Tid>,
-    tx_commits: OrdSet<CommitId>,
     /// Its count of changes (`Indexed::writes`).
     changes: u64,
     /// What the walk has to take up since it last did (`take_touched`).
@@ -525,8 +525,7 @@ impl Held {
     }
 
     /// Notes that the walk's reading of commit `id` may have changed (it was indexed or
-    /// unindexed, or an input of `validity::reading` moved); a rollback notes it again, so the
-    /// timeline follows the restored index.
+    /// unindexed, or an input of `validity::reading` moved).
     pub fn touch_commit(&mut self, id: CommitId) {
         self.changes += 1;
         self.touched_commits.insert(id);
@@ -540,35 +539,29 @@ impl Held {
     /// The commits touched since the last call (`touch_commit`, a grant commit added or
     /// removed).
     pub fn take_touched_commits(&mut self) -> BTreeSet<CommitId> {
-        let t = std::mem::take(&mut self.touched_commits);
-        self.tx_commits.extend(t.iter().copied());
-        t
+        std::mem::take(&mut self.touched_commits)
     }
 
 }
 
 impl Held {
-    /// Puts back the held set of `old` (a clone taken at a mark, `Core::rollback_to`), keeping
-    /// the queues others take from (`take_moved`, `take_unnamed`, `take_records`) as they are:
-    /// what it put back is the walk's to take up again, every thing and commit the running
-    /// transaction touched (a superset of what moved since the mark: one read as it was is not
-    /// taken again, `osis_perm::Timeline::update`), and moved for `take_moved`.
+    /// Puts back the held set of `old` (a clone taken at a mark, `Core::rollback_to`, where the
+    /// walk was up to it), keeping the queues others take from (`take_moved`, `take_unnamed`,
+    /// `take_records`) as they are: every thing the running transaction touched is moved for
+    /// `take_moved`. The timelines are put back beside it (`Timelines::restore`).
     pub(crate) fn restore(&mut self, old: Held) {
-        let Held { commits, created, holders, granted, named, writes, mint_admin_of, branching, ids, records_read, rest, pairs, changes, .. } = old;
-        (self.commits, self.created, self.holders, self.granted, self.named, self.writes, self.mint_admin_of, self.branching, self.ids) = (commits, created, holders, granted, named, writes, mint_admin_of, branching, ids);
-        (self.records_read, self.rest, self.pairs, self.changes) = (records_read, rest, pairs, changes);
         let things: Vec<Tid> = self.tx_things.iter().chain(&self.touched).copied().collect();
-        self.touched.extend(things.iter().copied());
+        let (moved, records, unnamed, tx_things) = (std::mem::take(&mut self.moved), std::mem::take(&mut self.records), std::mem::take(&mut self.unnamed), std::mem::take(&mut self.tx_things));
+        *self = old;
+        (self.moved, self.records, self.unnamed, self.tx_things) = (moved, records, unnamed, tx_things);
+        self.tx_things.extend(things.iter().copied());
         self.moved.extend(things);
-        let commits: Vec<CommitId> = self.tx_commits.iter().copied().collect();
-        self.touched_commits.extend(commits);
     }
 }
 
 impl Indexed for Held {
     fn commit(&mut self) {
         self.tx_things = OrdSet::new();
-        self.tx_commits = OrdSet::new();
     }
     fn writes(&self) -> u64 {
         self.changes
@@ -594,10 +587,13 @@ impl Held {
 /// perm's timeline over the held set (`Core::timelines`), its reads stamped at the grain each
 /// sees (`Read`): the whole of it (`get`), what is written on a thing's grants (`on`), the roles
 /// on a thing (`roles_on`, `role`), each moved only by what it can see; and the keyless
-/// grants over it (`keyless`), kept up to date at each update.
+/// grants over it (`keyless`), kept up to date at each update. Persistent: a rollback puts back
+/// a mark's (`mark`, `restore`).
 #[derive(Clone, Default)]
 pub struct Timelines {
     of: osis_perm::Timeline,
+    /// Its count of changes: equal at a mark and now, nothing changed between.
+    changes: u64,
     stamps: TlStamps,
     /// The keyless grants (target, holder) (`rotation::members::keyless_in`, spec/keys.md
     /// §2 Key access).
@@ -608,6 +604,13 @@ pub struct Timelines {
     /// Every holder's role on a thing on the current grants (`osis_perm::Timeline::roles_on_now`)
     /// walked since a grant or record into what it reaches changed.
     roles: Now<Tid, Arc<BTreeMap<Tid, Role>>>,
+}
+
+/// A point `Timelines::restore` puts the timeline back to.
+pub(crate) struct TlMark {
+    of: osis_perm::Timeline,
+    keyless: Arc<BTreeSet<(Tid, Tid)>>,
+    changes: u64,
 }
 
 /// A cache of reads of the current grants: each answer with the ts it was read at and the
@@ -654,7 +657,7 @@ impl<K: Ord, V: Clone> Now<K, V> {
     }
 }
 
-/// `Timelines`' stamps, a table per kind of read (`Read`), each named for it (`Effects` causes); put back by value (`Stamps::restored`): a rollback walks the timeline back to the restored held set (`Core::rollback_to`), which may leave a key written in the stretch unwritten by the walk (it moved and moved back).
+/// `Timelines`' stamps, a table per kind of read (`Read`), each named for it (`Effects` causes); put back by value (`Stamps::restored`) with the timeline (`Timelines::restore`).
 #[derive(Clone)]
 struct TlStamps {
     whole: Stamps,
@@ -976,6 +979,7 @@ impl Timelines {
     /// Brings the timeline up to the held set (`osis_perm::Timeline::update`): `commits` whose
     /// reading may have changed, `touched` things whose held inputs did.
     pub fn update(&mut self, held: &dyn osis_perm::HeldSet, commits: &BTreeSet<osis_base::CommitId>, touched: &BTreeSet<Tid>) -> osis_perm::Changed {
+        self.changes += 1;
         let c = self.of.update(held, commits, touched);
         self.moved(&c);
         c
@@ -984,6 +988,7 @@ impl Timelines {
     /// The timeline changed by `f` in a way that may move any thing's (a trust set switched):
     /// every read moves and `keyless` is judged anew.
     pub fn change<T>(&mut self, f: impl FnOnce(&mut osis_perm::Timeline) -> T) -> T {
+        self.changes += 1;
         self.stamps.wrote_all();
         self.ways.clear();
         self.roles.clear();
@@ -994,7 +999,25 @@ impl Timelines {
 
     /// The timeline for a reading that changes it and puts it back (`Timeline::disputes`).
     pub fn aside(&mut self) -> &mut osis_perm::Timeline {
+        self.changes += 1;
         &mut self.of
+    }
+
+    /// A point to put the timeline back to (`restore`): a clone of what it holds.
+    pub(crate) fn mark(&self) -> TlMark {
+        TlMark { of: self.of.clone(), keyless: self.keyless.clone(), changes: self.changes }
+    }
+
+    /// Puts back the timeline of mark `m` (the held set put back beside it, `Held::restore`),
+    /// dropping the reads of the current grants cached since. Inside the `Undoable` stretch the
+    /// caller ends undone, which puts back the stamps of the reads it moved since (`TlStamps`).
+    pub(crate) fn restore(&mut self, m: TlMark) {
+        if m.changes == self.changes {
+            return;
+        }
+        (self.of, self.keyless, self.changes) = (m.of, m.keyless, m.changes);
+        self.ways.clear();
+        self.roles.clear();
     }
 }
 
@@ -1217,14 +1240,14 @@ mod tests {
         check(&tl);
         assert_eq!(tl.keyless().len(), 1, "the later grant closing the cycle");
         let s = osis_base::memo::Undoable::start();
-        let m = h.clone();
+        let (m, tm) = (h.clone(), tl.mark());
         h.remove(&c1.id);
         h.forget_record(&g2.tid());
         update(&mut h, &mut tl);
         check(&tl);
-        // the walk follows the restored held set before the stretch ends, as `Core::rollback_to`'s
+        // both put back before the stretch ends, as `Core::rollback_to` does
         h.restore(m);
-        osis_base::memo::undoing(|| update(&mut h, &mut tl));
+        tl.restore(tm);
         s.end(true);
         check(&tl);
         h.remove(&grant(3, at[0], y.tid(), x.tid(), Role::Read).id);
@@ -1312,11 +1335,11 @@ mod tests {
                         let r = &recs[rng(recs.len())];
                         if h.created(&r.tid()).is_some() { h.forget_record(&r.tid()) } else { h.create(r.clone()) }
                     }
-                    8 => marks.push((osis_base::memo::Undoable::start(), h.clone())),
+                    8 => marks.push((osis_base::memo::Undoable::start(), h.clone(), tl.mark())),
                     _ => {
-                        if let Some((s, m)) = marks.pop() {
+                        if let Some((s, m, tm)) = marks.pop() {
                             h.restore(m);
-                            osis_base::memo::undoing(|| sync(&mut h, &mut tl));
+                            tl.restore(tm);
                             s.end(true);
                         }
                     }

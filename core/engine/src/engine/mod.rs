@@ -785,6 +785,7 @@ pub type CommitListeners = Arc<dyn Fn(&Tid) -> bool + Send + Sync>;
 /// work lists a step's start holds (a copy: they are empty or small there).
 pub(crate) struct CoreMark {
     ix: Indexes,
+    timelines: held::TlMark,
     sides: crate::sides::Sides,
     schemas: JMap<String, Arc<osis_schema::Schema>>,
     written: usize,
@@ -1796,13 +1797,12 @@ impl Core {
 
     /// A point to undo back to (`rollback_to`): the start of a transaction or of a step
     /// (`Tx::step`). The walk holds every held change made so far (`timelines`), so what is stale
-    /// by it is in the mark: a rollback's update of the walk then only undoes (it reads again
-    /// what was touched since, as the restored index has it), and what it reports is nothing a
-    /// flag restored with the index rests on.
+    /// by it is in the mark, and the walk put back with the held set is the walk of it.
     pub(crate) fn mark(&mut self) -> CoreMark {
         debug_assert!(!self.ix.held.is_touched(), "a mark with the walk behind the held set");
         CoreMark {
             ix: self.ix.clone(),
+            timelines: self.timelines.mark(),
             sides: self.sides.clone(),
             schemas: self.schemas.clone(),
             written: self.written.len(),
@@ -1862,14 +1862,13 @@ impl Core {
         .collect()
     }
 
-    /// Puts back the indexes, the sides, the queued events and the work lists as they were at
-    /// `m`, and drops every cache (they stay when nothing was changed: a failed read keeps them).
-    /// The timelines follow the restored held set. Each field's class is listed in
+    /// Puts back the indexes, the timelines, the sides, the queued events and the work lists as
+    /// they were at `m`, and drops every cache (they stay when nothing was changed: a failed read
+    /// keeps them). Each field's class is listed in
     /// `rollback_classes`. Inside an `Undoable` stretch the caller ends undone (or, a commit that
     /// may have landed in part, `end_values`): that puts back the stamps of what is put back
     /// here by value (`Stamps::restored`).
     pub(crate) fn rollback_to(&mut self, mut m: CoreMark) {
-        let sides_back = self.sides.writes() != m.sides.writes();
         let changed = self.changed_since(&m);
         self.sides = std::mem::take(&mut m.sides);
         if changed {
@@ -1887,21 +1886,15 @@ impl Core {
         }
         self.dirty = m.dirty;
         self.waits.retake_rolled_back();
-        // the held set keeps its queues and hands the walk what it touched (`Held::restore`)
+        // the held set keeps its queues (`Held::restore`), and the timelines go back beside it:
+        // the walk at the mark took every change before it (`mark`), the sides' trust set
+        // included; validity flags are restored with `commits`
         let held = std::mem::take(&mut self.ix.held);
         let old_held = std::mem::replace(&mut m.ix.held, held);
         self.ix = m.ix;
         self.ix.held.restore(old_held);
+        self.timelines.restore(m.timelines);
         self.schemas = m.schemas;
-        // the timelines follow the restored held set: back to what they were at the mark, which
-        // took every change before it (`mark`); validity flags are restored with `commits`. The
-        // walk's undo of the transaction's moves (its stamps are undoable)
-        memo::undoing(|| {
-            self.walk_held();
-            if sides_back {
-                crate::sides::restored(self);
-            }
-        });
         (self.stale_things, self.stale_authors, self.stale_under, self.stale_commits, self.stale_all) = m.stale;
         self.events.truncate(m.events);
         self.commits_named.truncate(m.commits_named);
@@ -1925,7 +1918,7 @@ impl Core {
     #[cfg_attr(not(debug_assertions), allow(dead_code))]
     fn rollback_classes(c: &Core) -> String {
         let Core {
-            // restored to the mark: put back by value (`ix`, `sides`, `schemas`; `timelines` follows `ix.held`)
+            // restored to the mark: put back by value (`ix`, `timelines`, `sides`, `schemas`)
             // or copied or cut back to its length
             ix: _,
             sides: _,
