@@ -402,9 +402,10 @@ fn let_go_then_void(below: bool) {
 // of role commits giving nothing reads nothing. Admins a, b and c of P (c's actor) and of t below
 // it grant and lower one another and a holder k on P and t, on skewed clocks, now and then
 // hearing one another; readers 3 and 4 take every commit in one random order. Reader 3 lets go
-// of each role commit giving nothing at once and fetches what it counts missing from its author
-// (as sync does from a source showing its entry); reader 4 keeps all. Both read the same rosters.
-// Fails where a let-go commit is not wanted again when what decides it moves.
+// of each held role commit giving nothing at once and fetches what it counts missing from its
+// author (as sync does from a source showing its entry); reader 4 keeps all. Both read the same
+// rosters, and hold alike what gives. Fails where a let-go commit is not wanted again when what
+// decides it moves.
 #[test]
 #[ignore = "property"]
 fn letting_go_reads_as_keeping_plain() {
@@ -488,8 +489,9 @@ fn letting_go_history(seed: u64) -> usize {
         // let go of what gives nothing, fetch what counts missing, until neither does anything
         for round in 0.. {
             assert!(round < 50, "seed {seed}: letting go and fetching never settle");
+            // a pending commit's entry is its carrier, kept while it pends (spec/commits.md §4)
             for c in author.keys() {
-                if lp.peers[3].engine.release_entry(c).unwrap() {
+                if !lp.peers[3].engine.pends(c) && lp.peers[3].engine.release_entry(c).unwrap() {
                     let_go.insert(*c);
                 }
             }

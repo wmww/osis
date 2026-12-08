@@ -16,3 +16,5 @@ osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=158330171871,OSIS_ORDER_LEN=60 issues/rotate-first-order-seeds.md missed by the wakes
 osis-engine/order::held_set_decides_exhaustive rate:OSIS_ORDER_SEED=158330171871,OSIS_ORDER_LEN=40 issues/rotate-first-order-seeds.md shows other than the node keeping every body
 osis-engine/disputes::letting_go_reads_as_keeping_plain - issues/dropped-lowering-gives.md seed 10: letting go and fetching never settle
+osis-engine/disputes::letting_go_reads_as_keeping_large rate:OSIS_LETGO_START=626779744938,OSIS_LETGO_SEEDS=1 issues/dropped-lowering-gives.md letting go and fetching never settle
+osis-engine/disputes::letting_go_reads_as_keeping_large rate:OSIS_LETGO_START=626779744958,OSIS_LETGO_SEEDS=1 issues/role-commit-let-go-needed.md gives at the reader keeping all; the one letting go holds other parts of it
