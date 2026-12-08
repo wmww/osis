@@ -48,7 +48,7 @@ The engine keeps a loose record only while a store entry names a blob carrying i
 
 ## Caps and policy
 - `Policy::from_caps` reads each value from `caps^.0`'s `policy` by field name; per-thing caps replace `entries` and `bytes`.
-- Caps apply to units kept unread only, but `memory_bytes`, which also bounds what a reader holds of S's ephemeral commits (`memory_room`; a held one's blob counts at `Engine::memory_charge`, at least its bytes, under every unit an entry of it is under, keyed by blob: `set_memory_charge`). Role entries count toward none.
+- Caps apply to units kept unread only. Role entries count toward none.
 - A memory-part entry or tombstone counts everything it holds there (`entries::overhead`), so the memory caps bound what the memory part holds; durable ones count `ENTRY_OVERHEAD`, an approximation of disk. Uncounted: issues/resource-limits.md.
 - The deposit budget is the policy's raised to `osis_proto::limits::deposit_budget` for the head claim keys' count.
 

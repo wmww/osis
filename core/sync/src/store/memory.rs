@@ -1,6 +1,6 @@
 //! The store's memory part beside its rows (spec/sync-store.md §5, spec/sync-streams.md §3): the
-//! memory part of the node log (ordered by a counter of its own, no position), what a held
-//! ephemeral blob costs, the charges ephemeral entries make, and the store's feeds. Ephemeral
+//! memory part of the node log (ordered by a counter of its own, no position), the charges
+//! ephemeral entries make, and the store's feeds. Ephemeral
 //! entries themselves, their tombstones, bytes and index rows, and the rows a connection keeps
 //! while it lasts, are the memory store's rows (`Inner::ram`). All of it is lost at a restart. Its reads and
 //! writes stamp `stamps`, so a memo may read it.
@@ -38,10 +38,6 @@ pub(crate) struct Memory {
     pub next: u64,
     /// Removal events by when they were made, for the sweep.
     aging: BTreeSet<(Time, Unit, BlobId)>,
-    /// What a blob of a held ephemeral commit from another node costs held here, past its bytes
-    /// (`Engine::memory_charge`; spec/sync-compaction.md §2 Caps): every entry naming it, under
-    /// any unit, counts the larger. Kept while an entry names the blob.
-    pub estimate: BTreeMap<BlobId, u64>,
     /// Bytes charged to each source by ephemeral entries.
     pub charges: BTreeMap<Source, u64>,
     pub stamps: Stamps,
@@ -84,7 +80,7 @@ impl Memory {
             m.len() as u64 * slot::<K, V>()
         }
         let aging = self.aging.len() as u64 * slot::<(Time, Unit, BlobId), ()>();
-        of(&self.log) + of(&self.slot) + of(&self.by_n) + aging + of(&self.estimate) + of(&self.charges)
+        of(&self.log) + of(&self.slot) + of(&self.by_n) + aging + of(&self.charges)
     }
 
     /// Drops entry `b` of S's event (an expiry serves none).

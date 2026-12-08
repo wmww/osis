@@ -33,7 +33,6 @@ mod tests_faults;
 pub(crate) use unindex::{settle_forgotten, unindex_commit, unindex_unreceived, unjudge_part};
 pub use waits::Wake;
 pub(crate) use waits::{awaited, awaits_record, next_at, pending_left, set_pending};
-pub use memory::PART_OVERHEAD;
 pub(crate) use waits::Waits;
 #[cfg(debug_assertions)]
 pub(crate) use atomic::{check_rebuilt, check_states};
@@ -97,10 +96,6 @@ pub enum Ingested {
     Pending(CommitId, Reason),
     /// Kept as bytes: this build cannot interpret part of it (spec/versioning.md §2).
     Parked(CommitId),
-    /// A memory commit not held nor kept waiting: its parts could cost more decoded than the
-    /// room given (`Engine::ingest_memory`), found before decoding them; with that bound, the
-    /// room it needs (`memory::new_parts_bound`).
-    TooLarge(CommitId, u64),
 }
 
 // one per examined commit, moved straight into a match
@@ -398,8 +393,7 @@ pub(crate) fn decode_pending(p: &osis_store::Pending) -> Option<CommitBlob> {
 /// The things the node closure comes to read whole since the last call wake the parts waiting for them
 /// (`Reason::Outside`, spec/commits.md §4 Outside the node closure): each such commit is
 /// examined again in this transaction, at its end (`Engine::run`; in one taking a unit alone,
-/// `Core::alone`, in the next round instead), an ephemeral one woken for
-/// node-sync's room (`apply_waiting_memory`); each held commit on such a thing missing a part
+/// `Core::alone`, in the next round instead); each held commit on such a thing missing a part
 /// on it that a blob of it opened is named for redelivery (`Engine::take_redeliver`). How many
 /// were examined. The first call reads every thing awaited so and every held commit. O(what
 /// entered and the commits on it).
@@ -436,15 +430,8 @@ pub(crate) fn wake_entered(tx: &mut Tx<'_>) -> Result<usize> {
         }
         tx.core.waits.examined += 1;
         n += 1;
-        if !tx.core.memory_waits.contains(&id) {
-            let Some(b) = read_pending(tx, &id)? else { continue };
-            if b.header.ephemeral.is_none() {
-                retry_pending(tx, id, b)?;
-                continue;
-            }
-            tx.core.memory_waits.insert(id);
-        }
-        tx.core.waits.memory_woken.wrote_added(&id, true, true);
+        let Some(b) = read_pending(tx, &id)? else { continue };
+        retry_pending(tx, id, b)?;
     }
     Ok(n)
 }
@@ -487,12 +474,7 @@ pub(crate) fn unreceive_outside(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
             continue;
         }
         tx.core.waits.examined += 1;
-        if rest.header.ephemeral.is_none() {
-            retry_pending(tx, id, rest)?;
-        } else {
-            tx.core.memory_waits.insert(id);
-            tx.core.waits.memory_woken.wrote_added(&id, true, true);
-        }
+        retry_pending(tx, id, rest)?;
     }
     Ok(())
 }
@@ -523,21 +505,10 @@ fn round(tx: &mut Tx<'_>, woken: &BTreeSet<CommitId>, arrived: &walks::Arrived, 
         return Ok(false);
     }
     let mut blobs: Vec<(CommitId, CommitBlob)> = Vec::new();
-    let pending = &tx.core.ix.pending;
-    tx.core.memory_waits.retain(|id| pending.contains_key(id));
     for id in ids {
-        // a memory commit waits for node-sync, which applies it within its unit's
-        // room (`apply_waiting_memory`): woken, it is stamped for it
-        if !tx.core.memory_waits.contains(&id) {
-            tx.core.waits.examined += 1;
-            let Some(b) = read_pending(tx, &id)? else { continue };
-            if b.header.ephemeral.is_none() {
-                blobs.push((id, b));
-                continue;
-            }
-            tx.core.memory_waits.insert(id);
-        }
-        tx.core.waits.memory_woken.wrote_added(&id, true, true);
+        tx.core.waits.examined += 1;
+        let Some(b) = read_pending(tx, &id)? else { continue };
+        blobs.push((id, b));
     }
     blobs.sort_by_key(|(_, b)| (!b.header.kind.is_role(), b.header.ts));
     tx.core.touch();
@@ -574,20 +545,6 @@ fn retry_pending(tx: &mut Tx<'_>, id: CommitId, b: CommitBlob) -> Result<Option<
         }
         Err(e) => Err(e),
     }
-}
-
-/// Whether pending commit `b` still waits for what can make it wait without anything else
-/// arriving: a blob its kept walks lack (`walks::Walks::lacks`: header lists, pages, value roots), its
-/// `ts`. `false` when it may apply (or be refused) now.
-fn still_waits(tx: &mut Tx<'_>, b: &CommitBlob) -> bool {
-    let id = b.id();
-    if tx.core.walks.lacks(&id) {
-        return true;
-    }
-    if !b.header.is_resolved() {
-        return false;
-    }
-    parked(Origin::Remote, b.header.ts, tx.now())
 }
 
 /// Whether a commit at `ts` from `origin` is parked at wall time `now` (spec/crdt.md §2.2): one
@@ -1697,14 +1654,14 @@ impl Engine {
     /// chunk and header-list blobs it references (ciphertexts by ID). Bad input is reported as
     /// a diagnostic and returned as an error; nothing of it is stored.
     pub fn ingest(&mut self, bytes: &[u8], blobs: Vec<(BlobId, Vec<u8>)>) -> Result<Ingested> {
-        self.ingest_class(bytes, blobs, Vec::new(), None, None)
+        self.ingest_class(bytes, blobs, Vec::new(), None, false)
     }
 
     /// `ingest` of an opened commit blob (`OpenedBlob`) with `records`, the creation records it
     /// carries in sections left sealed here, taken alone (spec/sync-judgement.md §1 Sealed
     /// sections), in the same transaction: each a minting it brings (`Core::note_brought`).
     pub fn ingest_carrying(&mut self, bytes: &[u8], blobs: Vec<(BlobId, Vec<u8>)>, records: Vec<CreationRecord>) -> Result<Ingested> {
-        self.ingest_class(bytes, blobs, records, None, None)
+        self.ingest_class(bytes, blobs, records, None, false)
     }
 
     /// `ingest` of a commit taken only for what it proves here (a fire's carried commit, a
@@ -1891,37 +1848,28 @@ impl Engine {
     }
 
     /// Receives a memory commit (session form, spec/commits.md §2-§3) through the commit path,
-    /// every row it derives in memory. `room`: what holding it may cost, as `memory_charge`
-    /// counts it (the node cap, spec/sync-compaction.md §2 caps): it waits undecoded until its header lists,
-    /// pages and value roots are held (`walks::wait_parts`), and when its parts not held here could
-    /// cost more (`memory::new_parts_bound`, from their bytes, their pages' and their values'
-    /// roots) it is `TooLarge`, nothing
-    /// of it decoded, held or kept waiting (`memory::memory_gate`). One that waits is applied
-    /// only by `apply_waiting_memory`, within the room then. Sync reaches it through
-    /// `open_entry`; `ingest` refuses an ephemeral commit.
-    pub fn ingest_memory(&mut self, bytes: &[u8], room: u64) -> Result<Ingested> {
-        self.ingest_class(bytes, Vec::new(), Vec::new(), None, Some(room))
+    /// every row it derives in memory: it waits undecoded until its header lists, pages and value
+    /// roots are held (`memory::memory_gate`). Sync reaches it through `open_entry`; `ingest`
+    /// refuses an ephemeral commit.
+    pub fn ingest_memory(&mut self, bytes: &[u8]) -> Result<Ingested> {
+        self.ingest_class(bytes, Vec::new(), Vec::new(), None, true)
     }
 
-    /// `room`: a memory commit's (`ingest_memory`); `None` on the durable path. `records`:
-    /// `ingest_carrying`'s.
-    fn ingest_class(&mut self, bytes: &[u8], blobs: Vec<(BlobId, Vec<u8>)>, records: Vec<CreationRecord>, peer: Option<Tid>, room: Option<u64>) -> Result<Ingested> {
-        let memory = room.is_some();
+    /// `memory`: a memory commit's (`ingest_memory`). `records`: `ingest_carrying`'s.
+    fn ingest_class(&mut self, bytes: &[u8], blobs: Vec<(BlobId, Vec<u8>)>, records: Vec<CreationRecord>, peer: Option<Tid>, memory: bool) -> Result<Ingested> {
         let _s = osis_base::costs::span("ingest");
         // (blobs new here, the commit's ID once decoded, records learned)
         let mut st: (bool, Option<CommitId>, usize) = (false, None, 0);
         let attempt = |e: &mut Engine, st: &mut (bool, Option<CommitId>, usize)| {
             let (fresh, seen, learned) = (&mut st.0, &mut st.1, &mut st.2);
-            e.core.memory_room = room;
-            let r = e.run(|tx| {
+            e.run(|tx| {
             let decoded = CommitBlob::decode(bytes);
             *seen = decoded.as_ref().ok().map(CommitBlob::id);
             if matches!(&decoded, Ok(b) if b.header.ephemeral.is_some() != memory) {
                 return Err(Error::BadInput(if memory { "a durable commit on the memory path" } else { "an ephemeral commit on the durable path" }));
             }
-            // a memory commit stores nothing durable; it is decoded only within `room`
-            // (`memory::memory_gate`)
-            if room.is_some() {
+            // a memory commit stores nothing durable (`memory::memory_gate`)
+            if memory {
                 tx.set_memory();
             } else {
                 // kept for a set-aside's transaction (`set_aside_arrival`)
@@ -1956,9 +1904,7 @@ impl Engine {
                 }
                 Err(e) => Err(e.into()),
             }
-        });
-            e.core.memory_room = None;
-            r
+        })
         };
         let mut r = attempt(self, &mut st);
         // a fault: taken again alone, what it wakes left to the next round (`Core::alone`), so
@@ -2103,46 +2049,6 @@ impl Engine {
                 return Ok(());
             }
         }
-    }
-
-    /// Applies waiting memory commit `id` (pending for its blobs, its `ts` or an epoch) if its
-    /// wait is over, within `room`, what holding it may cost under its unit's cap now
-    /// (spec/sync-compaction.md §2 caps, `memory::memory_gate`): `TooLarge` when its bound passes it, nothing
-    /// of it kept. `None` when it is not waiting here. Waiting memory commits are applied only
-    /// so, never by `reexamine`: the room is node-sync's.
-    pub fn apply_waiting_memory(&mut self, id: &CommitId, room: u64) -> Result<Option<Ingested>> {
-        if !self.core.ix.pending.contains_key(id) {
-            self.core.memory_waits.remove(id);
-            return Ok(None);
-        }
-        let id = *id;
-        self.core.memory_room = Some(room);
-        let r = self.run(|tx| {
-            tx.set_memory();
-            let Some(b) = read_pending(tx, &id)? else { return Ok(None) };
-            // one whose wait cannot be over is not tried: a commit that keeps waiting costs a
-            // step no examination, store write or cache
-            if still_waits(tx, &b) {
-                return Ok(Some(Ingested::Pending(id, tx.core.ix.pending.get(&id).cloned().unwrap_or(Reason::Unexamined))));
-            }
-            tx.core.touch();
-            retry_pending(tx, id, b)
-        });
-        self.core.memory_room = None;
-        if !self.core.ix.pending.contains_key(&id) {
-            self.core.memory_waits.remove(&id);
-        }
-        if let Ok(Some(Ingested::Applied(_))) = &r {
-            self.reexamine()?;
-        }
-        r
-    }
-
-    /// A cursor over waiting memory commits woken by what they awaited (a blob, their `ts`, an
-    /// epoch): each is applied only by `apply_waiting_memory`, within the room its unit's cap
-    /// leaves then (spec/sync-compaction.md §2 Caps).
-    pub fn memory_woken_feed(&self) -> osis_base::memo::Feed<CommitId> {
-        self.core.waits.memory_woken.feed()
     }
 
     /// Pending and parked commits with their reasons (`Unexamined` from a load until examined).

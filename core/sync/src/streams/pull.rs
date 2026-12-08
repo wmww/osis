@@ -630,8 +630,7 @@ impl Streams {
     /// connection, else no join.
     fn join_member(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, opened: bool) {
         let src = self.source(ctx.shared, conn);
-        // full for S: told on each connection S joins, by a node keeping S unread (a reader full
-        // by its memory cap tells nothing)
+        // full for S: told on each connection S joins, by a node keeping S unread
         if ctx.store.waits_room(&s) && ctx.store.holding(&s) == Some(Holding::Unread) {
             self.tell_full(conn, s, true);
         }
@@ -1301,8 +1300,6 @@ impl Streams {
                         Err(e) => return self.failed(Err(e)),
                     }
                 }
-                // an ephemeral commit held: its entry is kept, off the peer's budget, counted at
-                // what the commit costs held
                 // a commit held: its entry is kept as it came, read judges it as any entry of the
                 // body under S; charged to no one when it gave something held, else (a duplicate,
                 // or one known only for invalid parts) charged to its bringer unless stamped, so a
@@ -1323,16 +1320,9 @@ impl Streams {
                         Err(e) => return self.failed(Err(e)),
                     }
                 }
-                // refused for room: not held, a room mark at each source whose place passes it
-                Ok(Opening::NoRoom(need)) => {
-                    let srcs = self.settling_at(s, conn);
-                    if let Err(e) = ctx.store.refused_room(&s, bytes, need, &srcs) {
-                        return self.failed(Err(e));
-                    }
-                    self.unrow(ctx, conn, s, b, &srcs);
-                }
-                Ok(Opening::Memory(n)) => {
-                    let r = ctx.store.log(&s, e, Some(bytes.to_vec()), src).and_then(|_| ctx.store.uncharge(&s, &b)).and_then(|_| ctx.store.set_memory_charge(&b, n));
+                // an ephemeral commit held: its entry is kept, off the peer's budget
+                Ok(Opening::Memory) => {
+                    let r = ctx.store.log(&s, e, Some(bytes.to_vec()), src).and_then(|_| ctx.store.uncharge(&s, &b));
                     if let Err(e) = r {
                         return self.failed(Err(e));
                     }

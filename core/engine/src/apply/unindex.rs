@@ -294,7 +294,7 @@ mod tests {
             m.set(g, &ak("t:m+.0"), &Value::Str(v.into())).unwrap();
             let id = f.engine.commit_in_memory(m).unwrap().unwrap();
             let pk = f.engine.package(&id).unwrap().unwrap();
-            lp.peers[0].engine.ingest_memory(&pk.bytes, u64::MAX).unwrap();
+            lp.peers[0].engine.ingest_memory(&pk.bytes).unwrap();
             ids.push(id);
         }
         let e = &mut lp.peers[0].engine;

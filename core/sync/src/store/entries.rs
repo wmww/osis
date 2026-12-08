@@ -127,12 +127,11 @@ fn tomb_overhead(memory: bool, tomb: &Tombstone) -> u64 {
     mem_row(ID_KEY, tomb.encode().len()) + mem_row(ID_KEY + 8, 0) + mem_row(ID_KEY, 0) + super::memory::REMOVAL
 }
 
-/// What entry row `r` of blob `b` adds to its unit's usage in the memory part (`memory`) or
+/// What entry row `r` adds to its unit's usage in the memory part (`memory`) or
 /// durably: role entries count toward no cap; a deposit waiting for a stamp counts toward the
-/// deposit budget too. Its blob counts at what it costs held where that is more than its bytes
-/// (`Memory::estimate`, an ephemeral commit's), beside its `overhead`.
-pub(crate) fn count(memory: bool, env: &Env<'_>, b: &BlobId, r: &EntryRow, sign: bool) -> impl Fn(&mut Usage) + use<> {
-    let held = env.mem.estimate.get(b).copied().unwrap_or(0).max(r.size) + overhead(memory, r);
+/// deposit budget too. Its blob counts its bytes beside its `overhead`.
+pub(crate) fn count(memory: bool, r: &EntryRow, sign: bool) -> impl Fn(&mut Usage) + use<> {
+    let held = r.size + overhead(memory, r);
     let (role, deposited, size) = (r.role, r.deposited, r.size);
     move |u: &mut Usage| {
         let op = |x: &mut u64, n: u64| *x = if sign { x.saturating_add(n) } else { x.saturating_sub(n) };
@@ -152,7 +151,7 @@ pub(crate) fn count(memory: bool, env: &Env<'_>, b: &BlobId, r: &EntryRow, sign:
 fn recount(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, b: &BlobId, old: &EntryRow, new: &EntryRow) -> Result<()> {
     charge(t, env, old, s, b, false)?;
     charge(t, env, new, s, b, true)?;
-    let (out, into) = (count(t.is_memory(), env, b, old, false), count(t.is_memory(), env, b, new, true));
+    let (out, into) = (count(t.is_memory(), old, false), count(t.is_memory(), new, true));
     add_usage(t, env, s, |u| {
         out(u);
         into(u);
@@ -241,26 +240,6 @@ fn under(t: &mut Transaction<'_>, index: &[u8], b: &BlobId) -> Result<Vec<Unit>>
     Ok(rows.into_iter().filter_map(|(k, _)| k.get(k.len().saturating_sub(osis_blob::UNIT_LEN)..).and_then(Unit::from_bytes)).collect())
 }
 
-/// Sets what blob `b` costs held past its bytes (`Memory::estimate`) for every entry naming it;
-/// nothing where none does.
-pub(crate) fn set_estimate(t: &mut Transaction<'_>, env: &mut Env<'_>, b: &BlobId, n: u64) -> Result<()> {
-    let mut held = Vec::new();
-    for s in naming(t, b)? {
-        held.extend(get(t, &s, b)?.map(|r| (s, r)));
-    }
-    if held.is_empty() {
-        return Ok(());
-    }
-    for (s, r) in &held {
-        add_usage(t, env, s, count(t.is_memory(), env, b, r, false))?;
-    }
-    env.mem.estimate.insert(*b, n);
-    for (s, r) in &held {
-        add_usage(t, env, s, count(t.is_memory(), env, b, r, true))?;
-    }
-    Ok(())
-}
-
 /// Bytes charged to record `rec` so far.
 pub(crate) fn record_charge(t: &mut Transaction<'_>, rec: &osis_store::RecordId) -> Result<u64> {
     t.record_get_wide_row(rec, CHARGES, b"")?.map_or(Ok(0), |v| R::new(&v).u64())
@@ -341,7 +320,7 @@ pub(crate) fn insert(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, b: &B
     }
     env.mem.fed.wrote_added(&(*s, *b), true, true);
     charge(t, env, &row, s, b, true)?;
-    add_usage(t, env, s, count(t.is_memory(), env, b, &row, true))?;
+    add_usage(t, env, s, count(t.is_memory(), &row, true))?;
     if row.size > 0 {
         log(t, env, s, b, Ev::Added)?;
     }
@@ -397,7 +376,7 @@ pub(crate) fn remove(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, b: &B
         }
         env.mem.fed.wrote_added(&(*s, *b), true, true);
         charge(t, env, row, s, b, false)?;
-        add_usage(t, env, s, count(t.is_memory(), env, b, row, false))?;
+        add_usage(t, env, s, count(t.is_memory(), row, false))?;
         let ev = match how {
             Removal::Tomb(_) | Removal::Untombed if row.size > 0 => Ev::Deleted,
             _ => Ev::Gone,
@@ -440,9 +419,6 @@ pub(crate) fn unref(t: &mut Transaction<'_>, env: &mut Env<'_>, b: &BlobId) -> R
     let named = blob_row(t, b)?.first.is_some();
     if !named {
         env.mem.unnamed.wrote_added(b, true, true);
-        if t.is_memory() {
-            env.mem.estimate.remove(b);
-        }
     }
     if named || t.get_local(&rows::engine_key(b))?.is_some() {
         return Ok(());

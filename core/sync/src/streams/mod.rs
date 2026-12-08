@@ -87,15 +87,9 @@ pub enum Opening {
     /// It opened to a commit that pends here (spec/commits.md §4 Pending storage): the entry is
     /// kept as its carrier (`store::Follow`).
     Pends,
-    /// It opened to an ephemeral commit now held here, costing this much held: the entry is
-    /// kept, counted at that against S's memory cap (spec/sync-compaction.md §2 Caps), so the
-    /// next one opened has the room left.
-    Memory(u64),
-    /// It opened to an ephemeral commit refused for room: holding it may cost this much, more
-    /// than S's memory cap leaves (spec/sync-compaction.md §2 Caps). Not kept: S is full for it
-    /// at the sources that pass it, fetched again from them once the cap has that room
-    /// (`Store::refused_room`, spec/sync-streams.md §4 Full).
-    NoRoom(u64),
+    /// It opened to an ephemeral commit now held here: the entry is kept, off its bringer's
+    /// budget.
+    Memory,
     /// It opened and is bad, or its bytes are not its ID's: asked again elsewhere.
     Bad,
 }
@@ -593,10 +587,6 @@ impl Streams {
         }
         self.wants_step(ctx);
         let mut acted = self.send_relays(ctx)?;
-        // held entries refused for room since: a room mark at each source holding S
-        for r in ctx.store.take_refused() {
-            ctx.store.mark_refused(&r, &self.holding_sources(r.s))?;
-        }
         let roomy = ctx.store.room_grew()?;
         acted |= !roomy.is_empty();
         self.untell_full(&roomy);
@@ -657,8 +647,7 @@ fn opened(engine: &mut Engine, b: &osis_base::BlobId, o: Result<Opened>) -> Resu
     let e = b;
     match o {
         Ok(o) if crate::store::pends(engine, e, &o) => Ok(Opening::Pends),
-        Ok(Opened::Commit(c, _)) if engine.holds_memory(&c) => Ok(Opening::Memory(engine.memory_charge(&c)?)),
-        Ok(Opened::Commit(_, osis_engine::Ingested::TooLarge(_, need))) => Ok(Opening::NoRoom(need)),
+        Ok(Opened::Commit(c, _)) if engine.holds_memory(&c) => Ok(Opening::Memory),
         // it gives something held where it is new here and a part of it is valid: one known
         // only for parts judged invalid (a forged role commit included) gives nothing
         // (spec/sync-store.md §5 Peer budget)

@@ -1100,7 +1100,7 @@ fn unknown_encoding(p: &mut Vec<u8>) {
     *p = osis_base::encode(&v);
 }
 
-/// spec/crdt.md §8, spec/sync-compaction.md §2 caps: an ephemeral delta's page counts at most
+/// spec/crdt.md §8: an ephemeral delta's page counts at most
 /// `MAX_PAGE_ITEMS` items as a durable one's does: a received memory snapshot whose page holds
 /// more (a string of that many bytes) is bad input at the engine, refused before it is decoded.
 #[test]
@@ -1117,15 +1117,16 @@ fn ephemeral_page_past_items_refused() {
     assert_eq!(pk.blobs.len(), 1, "one page");
     let e = &mut w.lp.peers[3].engine;
     e.put_memory_blobs(pk.blobs.clone()).unwrap();
-    let err = e.ingest_memory(&pk.bytes, u64::MAX).unwrap_err();
+    let err = e.ingest_memory(&pk.bytes).unwrap_err();
     assert_eq!(osis_base::Classified::class(&err), osis_base::ErrorClass::BadInput, "{err}");
     assert!(err.to_string().contains("MAX_PAGE_ITEMS"), "{err}");
     assert!(!e.holds_memory(&pk.id) && !e.memory_pending(&pk.id), "nothing kept");
 }
 
-/// spec/sync-compaction.md §2 caps, notes/ephemeral.md Bounds: a received memory commit waits for the blobs
-/// its walk reaches (pages, value roots) only once its author's signature checks: a false one is bad input at
-/// once, nothing kept waiting (charged against the unit's cap); a true one waits undecoded.
+/// spec/sync-compaction.md §2 (Holding: nothing of one from another node is decoded before its
+/// header lists): a received memory commit waits for the blobs its walk reaches (pages, value
+/// roots) only once its author's signature checks: a false one is bad input at once, nothing
+/// kept waiting; a true one waits undecoded.
 #[test]
 fn memory_commit_waits_only_signed() {
     let mut w = world(false);
@@ -1136,11 +1137,11 @@ fn memory_commit_waits_only_signed() {
     let mut forged = osis_commit::CommitBlob::decode(&pk.bytes).unwrap();
     forged.sigs = osis_commit::Sigs::signed(&pk.id, &osis_crypto::SigningSecret::from_seed(&osis_crypto::Secret32::from_bytes([5; 32])));
     let e = &mut w.lp.peers[3].engine;
-    let err = e.ingest_memory(&forged.encode(), u64::MAX).unwrap_err();
+    let err = e.ingest_memory(&forged.encode()).unwrap_err();
     assert_eq!(osis_base::Classified::class(&err), osis_base::ErrorClass::BadInput, "{err}");
     assert!(!e.memory_pending(&pk.id), "nothing kept waiting");
     osis_base::costs::take();
-    let out = e.ingest_memory(&pk.bytes, u64::MAX).unwrap();
+    let out = e.ingest_memory(&pk.bytes).unwrap();
     assert_eq!(out, crate::Ingested::Pending(pk.id, crate::Reason::WaitBlobs));
     assert!(!osis_base::costs::take().iter().any(|x| x.0 == "examine"), "nothing of it examined");
 }

@@ -1271,12 +1271,6 @@ pub struct Core {
     pub(crate) decoded: decoded::DecodedCommits,
     /// The running transaction is a memory one (`Tx::set_memory`).
     pub memory_tx: bool,
-    /// The room node-sync gave the memory commit being ingested (spec/sync-compaction.md §2 caps,
-    /// `apply::memory::memory_gate`); `None` outside `ingest_memory`/`apply_waiting_memory`.
-    pub memory_room: Option<u64>,
-    /// Pending commits known to be memory commits, which `reexamine` leaves to node-sync (a
-    /// cache of what their stored copies say; pruned to the pending set at each reexamine).
-    pub memory_waits: BTreeSet<CommitId>,
     /// The blob waits: kept walks of what waiting commits lack, indexed by blob (`walks::Walks`).
     pub(crate) walks: crate::apply::walks::Walks,
     /// `Engine::unit_head` per thing (`memo`).
@@ -1935,11 +1929,7 @@ impl Core {
             fallen: _,
             memory_tx: _,
             dirty: _,
-            // a call's parameter (`memory_room`) and caches true of the store whatever a
-            // rollback undoes (`memory_waits`: a pending row's class never changes); `walks`
             // drops what a failed step or transaction touched (`walks::rolled_back`)
-            memory_room: _,
-            memory_waits: _,
             walks: _,
             // brought up to date from the roots at each question; a failed step or transaction
             // drops what it may have read of blobs it held (`forget_reach_since`)
@@ -2415,8 +2405,6 @@ impl Core {
             rebuilds: 0,
             decoded: Default::default(),
             memory_tx: false,
-            memory_room: None,
-            memory_waits: BTreeSet::new(),
             walks: Default::default(),
             unit_heads: memo::Memo::new("unit heads"),
             sync_rows: Default::default(),

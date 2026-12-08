@@ -1854,16 +1854,16 @@ fn the_path_wait_reads_each_write_once() {
     linear("path wait: writes read", forged_layers(3), forged_layers(30));
 }
 
-/// What holder `b` is charged for an ephemeral log on `t` (`Engine::memory_charge` of every
-/// memory commit it holds) once node `x` appended `n` elements, each by a commit of its own
-/// expiring a minute on, all expired and covered by `x`'s snapshot; and the bytes `b`'s state of
-/// the log holds (`Fragment::approx_bytes`). With `map`, an ephemeral map instead, each commit
+/// The memory commits holder `b` holds parts of for an ephemeral log on `t` once node `x`
+/// appended `n` elements, each by a commit of its own expiring a minute on, all expired and
+/// covered by `x`'s snapshot; and the bytes `b`'s state of the log holds
+/// (`Fragment::approx_bytes`). With `map`, an ephemeral map instead, each commit
 /// putting a fresh key.
-fn expired_log_charge(n: usize) -> [u64; 2] {
-    expired_charge(n, false)
+fn expired_log_held(n: usize) -> [u64; 2] {
+    expired_held(n, false)
 }
 
-fn expired_charge(n: usize, map: bool) -> [u64; 2] {
+fn expired_held(n: usize, map: bool) -> [u64; 2] {
     let mut lp = net(2, 0);
     let t = new_thing(&mut lp, 0);
     let b = lp.peers[1].engine.tid();
@@ -1888,45 +1888,45 @@ fn expired_charge(n: usize, map: bool) -> [u64; 2] {
         lp.peers[0].engine.write(m).unwrap();
     }
     for bl in fresh(&mut lp) {
-        lp.peers[1].engine.ingest_memory(&bl.encode(), u64::MAX).unwrap();
+        lp.peers[1].engine.ingest_memory(&bl.encode()).unwrap();
     }
     lp.advance(61_000);
     lp.peers[1].tick().unwrap();
     lp.peers[0].tick().unwrap();
     assert!(!lp.peers[0].engine.compactions().unwrap().is_empty(), "x snapshots the expired log");
     for bl in fresh(&mut lp) {
-        lp.peers[1].engine.ingest_memory(&bl.encode(), u64::MAX).unwrap();
+        lp.peers[1].engine.ingest_memory(&bl.encode()).unwrap();
     }
     let ak = Ak::new(RawKey::ak(&log)).unwrap();
     assert_eq!(lp.peers[1].engine.get(&t, &ak).unwrap(), lp.peers[0].engine.get(&t, &ak).unwrap());
     let e = &mut lp.peers[1].engine;
-    let ids: Vec<_> = e.memory_commits().into_iter().filter(|h| h.1 > 0).map(|h| h.0).collect();
+    let held = e.memory_commits().into_iter().filter(|h| h.1 > 0).count() as u64;
     let state = e.core.states.get(&(t, ak)).cloned().flatten().map_or(0, |f| f.approx_bytes() as u64);
-    [ids.iter().map(|id| e.memory_charge(id).unwrap()).sum(), state]
+    [held, state]
 }
 
-// spec/crdt.md §4.7, §5.7, spec/sync-compaction.md §2: what a holder is charged per expired
-// element of an ephemeral list once a snapshot covers them (gone with its creation: a late insert
-// anchored at it sits at its virtual anchor), from n to 10n elements: near nothing each,
-// never a decoded record each; the holder's state holds as few.
+// spec/crdt.md §4.7, §5.7, spec/sync-compaction.md §2: what a holder holds per expired element
+// of an ephemeral list once a snapshot covers them (gone with its creation: a late insert
+// anchored at it sits at its virtual anchor), from n to 10n elements: no commit each, and near
+// nothing each in its state, never a decoded record each.
 #[test]
-fn expired_list_elements_charge_near_nothing() {
-    let (small, big) = (expired_log_charge(10), expired_log_charge(100));
-    let per = [(big[0] - small[0]) / 90, big[1].saturating_sub(small[1]) / 90];
-    println!("per expired element: charged {} B, state {} B ({small:?} at 10, {big:?} at 100)", per[0], per[1]);
-    assert!(per[0] <= 4 && per[1] <= 4, "per expired element: charged {} B, state {} B ({small:?} at 10, {big:?} at 100)", per[0], per[1]);
+fn expired_list_elements_hold_near_nothing() {
+    let (small, big) = (expired_log_held(10), expired_log_held(100));
+    let per = big[1].saturating_sub(small[1]) / 90;
+    println!("per expired element: state {per} B ({small:?} at 10, {big:?} at 100)");
+    assert!(big[0] <= small[0] && per <= 4, "per expired element: state {per} B ({small:?} at 10, {big:?} at 100)");
 }
 
-// spec/crdt.md §4.7, spec/sync-compaction.md §2, notes/test-scale.md Scale: what a holder is
-// charged per expired map entry of an ephemeral map, each put at a fresh key by a commit of its
-// own, once a snapshot covers them, from n to 10n keys: near nothing (the entry goes with its
-// creation, no record of it is kept), in what it is charged and in its state.
+// spec/crdt.md §4.7, spec/sync-compaction.md §2, notes/test-scale.md Scale: what a holder holds
+// per expired map entry of an ephemeral map, each put at a fresh key by a commit of its own, once
+// a snapshot covers them, from n to 10n keys: no commit each, and near nothing in its state (the
+// entry goes with its creation, no record of it is kept).
 #[test]
-fn expired_map_keys_charge_near_nothing() {
-    let (small, big) = (expired_charge(10, true), expired_charge(100, true));
-    let per = [big[0].saturating_sub(small[0]) / 90, big[1].saturating_sub(small[1]) / 90];
-    println!("per expired key: charged {} B, state {} B ({small:?} at 10, {big:?} at 100)", per[0], per[1]);
-    assert!(per[0] <= 4 && per[1] <= 4, "per expired key: charged {} B, state {} B ({small:?} at 10, {big:?} at 100)", per[0], per[1]);
+fn expired_map_keys_hold_near_nothing() {
+    let (small, big) = (expired_held(10, true), expired_held(100, true));
+    let per = big[1].saturating_sub(small[1]) / 90;
+    println!("per expired key: state {per} B ({small:?} at 10, {big:?} at 100)");
+    assert!(big[0] <= small[0] && per <= 4, "per expired key: state {per} B ({small:?} at 10, {big:?} at 100)");
 }
 
 /// The bytes of commits `cs` as peer `i` hands them over (`Engine::package`, opened form).

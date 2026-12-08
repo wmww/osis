@@ -57,12 +57,10 @@ fn take_memory(lp: &mut LocalPeer, x: usize) -> Vec<osis_commit::CommitBlob> {
     ids.into_iter().filter(|c| TAKEN.with(|t| t.borrow_mut().insert(*c))).filter_map(|c| e.memory_blob(&c).unwrap()).collect()
 }
 
-// issues/eph-node-cost-bounds.md (memory), spec/sync-compaction.md §2 (caps): RSS a holder gains per
-// encoded byte held, against what the node cap charges (`Engine::memory_charge`), for
+// spec/sync-compaction.md §2 (Holding): RSS a holder gains per encoded byte held, for
 // `OSIS_EPH_SHAPE` tiny (many tiny map entries), large (a few 8 KB strings) or aspects (one small
-// write on each of many aspects). `OSIS_EPH_PER` entries per commit (tiny), `OSIS_EPH_ROOM`: what
-// the holder may hold (`Engine::ingest_memory`, as a node passes its cap's room; unset: no
-// bound). Run each shape alone (a fresh process):
+// write on each of many aspects; what `apply::memory::PART_OVERHEAD` is measured by).
+// `OSIS_EPH_PER` entries per commit (tiny). Run each shape alone (a fresh process):
 // `cargo test --release -p osis-engine --test it -- --ignored --nocapture --test-threads 1 memory::eph_decoded_memory`.
 #[test]
 #[ignore = "by hand: memory, release, run alone"]
@@ -74,7 +72,6 @@ fn eph_decoded_memory() {
         "aspects" => (size("OSIS_EPH_COMMITS", 16, 2), 2000, Value::Int(1)),
         _ => (size("OSIS_EPH_COMMITS", 64, 4), size("OSIS_EPH_PER", 2000, 2000), Value::Int(1)),
     };
-    let room: u64 = std::env::var("OSIS_EPH_ROOM").ok().and_then(|s| s.parse().ok()).unwrap_or(u64::MAX);
     let blobs = if shape == "aspects" {
         // one register write on each of `per` aspects, `commits` times (fresh aspects each time)
         let mut blobs = Vec::new();
@@ -92,23 +89,12 @@ fn eph_decoded_memory() {
     };
     let blob_bytes: usize = blobs.iter().map(|b| b.parts.iter().map(|p| p.delta.len()).sum::<usize>()).sum();
     let rss0 = rss_kib();
-    let mut refused = 0;
     for bl in blobs {
-        let ids: Vec<_> = lp.peers[b].engine.memory_commits().into_iter().map(|h| h.0).collect();
-        let charged: u64 = ids.iter().map(|id| lp.peers[b].engine.memory_charge(id).unwrap()).sum();
-        let left = room.saturating_sub(charged);
-        if matches!(lp.peers[b].engine.ingest_memory(&bl.encode(), left).unwrap(), osis_engine::Ingested::TooLarge(..)) {
-            refused += 1;
-        }
+        lp.peers[b].engine.ingest_memory(&bl.encode()).unwrap();
     }
-    println!("decoded memory ({shape}): {refused} commits refused for the room");
     let rss = rss_kib().saturating_sub(rss0);
     let writes = commits * per;
-    let ids: Vec<_> = lp.peers[b].engine.memory_commits().into_iter().map(|h| h.0).collect();
-    let charge: u64 = ids.iter().map(|id| lp.peers[b].engine.memory_charge(id).unwrap()).sum();
-    let held = charge as usize;
-    println!("decoded memory ({shape}): charged {} KiB", charge / 1024);
-    println!("decoded memory ({}): {commits} commits x {per} entries: {} KiB encoded (held {} KiB), RSS +{rss} KiB: {:.1}x, {} B per write", shape, blob_bytes / 1024, held / 1024, rss as f64 * 1024.0 / blob_bytes.max(1) as f64, rss * 1024 / writes as u64);
+    println!("decoded memory ({}): {commits} commits x {per} entries: {} KiB encoded, RSS +{rss} KiB: {:.1}x, {} B per write", shape, blob_bytes / 1024, rss as f64 * 1024.0 / blob_bytes.max(1) as f64, rss * 1024 / writes as u64);
 }
 
 // spec/crdt.md §4.7, spec/history.md §8 (Purging drops bodies, never headers): an expired ephemeral delta is held as its leftover until a
@@ -116,7 +102,7 @@ fn eph_decoded_memory() {
 // it. `x` writes `OSIS_EPH_COMMITS` commits, each one expiring list element (a disappearing
 // message: never superseded), `b` holds them. Past their expiry `b` holds their leftovers; `x`
 // expires them too, its compaction trigger weighs the leftovers and writes a snapshot, `b` takes
-// it and drops every leftover. Prints RSS, held commits and the charge at each stage, and the
+// it and drops every leftover. Prints RSS and held commits at each stage, and the
 // expiry's phases. Run alone:
 // `cargo test --release -p osis-engine --test it -- --ignored --nocapture --test-threads 1 memory::eph_leftover_memory`.
 #[test]
@@ -136,14 +122,10 @@ fn eph_leftover_memory() {
         lp.peers[x].engine.write(m).unwrap();
         blobs.extend(take_memory(&mut lp, x));
     }
-    let held = |lp: &mut LocalPeer| -> (usize, u64) {
-        let ids: Vec<_> = lp.peers[b].engine.memory_commits().into_iter().filter(|h| h.1 > 0).map(|h| h.0).collect();
-        let charge = ids.iter().map(|id| lp.peers[b].engine.memory_charge(id).unwrap()).sum();
-        (ids.len(), charge)
-    };
+    let held = |lp: &mut LocalPeer| lp.peers[b].engine.memory_commits().into_iter().filter(|h| h.1 > 0).count();
     let base = (rss_kib(), held(&mut lp));
     for bl in &blobs {
-        lp.peers[b].engine.ingest_memory(&bl.encode(), u64::MAX).unwrap();
+        lp.peers[b].engine.ingest_memory(&bl.encode()).unwrap();
     }
     let ingested = (rss_kib(), held(&mut lp));
     lp.advance(61_000);
@@ -152,14 +134,14 @@ fn eph_leftover_memory() {
     lp.peers[x].tick().unwrap();
     let snaps = lp.peers[x].engine.compactions().unwrap();
     for bl in take_memory(&mut lp, x) {
-        lp.peers[b].engine.ingest_memory(&bl.encode(), u64::MAX).unwrap();
+        lp.peers[b].engine.ingest_memory(&bl.encode()).unwrap();
     }
     let covered = (rss_kib(), held(&mut lp));
     println!("leftover memory: {n} expiring commits; {} snapshot(s) by x", snaps.len());
-    for (stage, (rss, (commits, charge))) in [("baseline", base), ("ingested", ingested), ("expired", expired), ("covered", covered)] {
-        println!("leftover memory: {stage}: RSS {rss} KiB, {commits} commits held, charged {charge} B");
+    for (stage, (rss, commits)) in [("baseline", base), ("ingested", ingested), ("expired", expired), ("covered", covered)] {
+        println!("leftover memory: {stage}: RSS {rss} KiB, {commits} commits held");
     }
-    assert!(snaps.len() == 1 && covered.1.0 <= base.1.0 + 1, "the leftovers dropped under x's snapshot");
+    assert!(snaps.len() == 1 && covered.1 <= base.1 + 1, "the leftovers dropped under x's snapshot");
     let ak = crate::common::ak("t:log+.0");
     assert_eq!(lp.peers[b].engine.get(&t, &ak).unwrap(), lp.peers[x].engine.get(&t, &ak).unwrap());
 }

@@ -432,10 +432,10 @@ fn a_record_blob_of_another_prefix_is_bad() {
     let real = lp.peers[0].engine.core.created(&u).cloned().unwrap();
     for (expiry, class) in [(Some(osis_base::Time(u64::MAX >> 2)), osis_blob::Class::Durable), (None, osis_blob::Class::Ephemeral)] {
         let (id, blob, wrap) = record_blob_framed(&mut lp, 0, &d, std::slice::from_ref(&real), expiry, class);
-        assert!(matches!(lp.peers[1].engine.open_entry(&ds, &id, &wrap, &blob, &[], u64::MAX).unwrap(), osis_engine::sync::Opened::Bad), "{expiry:?} {class:?}");
+        assert!(matches!(lp.peers[1].engine.open_entry(&ds, &id, &wrap, &blob, &[]).unwrap(), osis_engine::sync::Opened::Bad), "{expiry:?} {class:?}");
     }
     let (id, blob, wrap) = record_blob_by_hand(&mut lp, 0, &d, std::slice::from_ref(&real));
-    assert!(matches!(lp.peers[1].engine.open_entry(&ds, &id, &wrap, &blob, &[], u64::MAX).unwrap(), osis_engine::sync::Opened::Records(_)));
+    assert!(matches!(lp.peers[1].engine.open_entry(&ds, &id, &wrap, &blob, &[]).unwrap(), osis_engine::sync::Opened::Records(_)));
 }
 
 // spec/wire.md §3 (creation record; Record blob), spec/sync-judgement.md §2 Logging certificates;
@@ -454,13 +454,13 @@ fn a_forged_record_in_a_record_blob_names_no_other_thing() {
     let forged = osis_base::CreationRecord::with_admin(lp.peers[1].engine.tid(), real.nonce);
     assert_ne!(forged.tid(), u);
     let (id, blob, wrap) = record_blob_by_hand(&mut lp, 0, &d, std::slice::from_ref(&forged));
-    match lp.peers[1].engine.open_entry(&ds, &id, &wrap, &blob, &[], u64::MAX).unwrap() {
+    match lp.peers[1].engine.open_entry(&ds, &id, &wrap, &blob, &[]).unwrap() {
         osis_engine::sync::Opened::Records(tids) => assert_eq!(tids, [forged.tid()].into()),
         o => panic!("{o:?}"),
     }
     assert!(lp.peers[1].engine.core.created(&u).is_none(), "nothing learned of u");
     let (id, bytes, wrap) = lp.peers[0].engine.seal_records(&ds, &[u].into(), &mut SeededRng::from_u64(3)).unwrap().expect("sealed");
-    assert!(matches!(lp.peers[1].engine.open_entry(&ds, &id, &wrap, &bytes, &[], u64::MAX).unwrap(), osis_engine::sync::Opened::Records(_)));
+    assert!(matches!(lp.peers[1].engine.open_entry(&ds, &id, &wrap, &bytes, &[]).unwrap(), osis_engine::sync::Opened::Records(_)));
     assert!(lp.peers[1].engine.core.created(&u).is_none() && lp.peers[1].engine.carries_loose(&id), "nothing awaits u yet: loose");
     later_write_on(&mut lp, u);
     assert_eq!(lp.peers[1].engine.core.created(&u), Some(&real));
@@ -491,7 +491,7 @@ fn a_held_strong_awaits_its_things_record() {
     lp.peers[1].engine.hold(osis_base::Strong(u)).unwrap();
     assert!(lp.peers[1].engine.core.created(&u).is_none() && !lp.peers[1].engine.closure_holds(&u), "u unknown at peer 1");
     let (id, bytes, wrap) = lp.peers[0].engine.seal_records(&ds, &[u].into(), &mut SeededRng::from_u64(3)).unwrap().expect("sealed");
-    assert!(matches!(lp.peers[1].engine.open_entry(&ds, &id, &wrap, &bytes, &[], u64::MAX).unwrap(), osis_engine::sync::Opened::Records(_)));
+    assert!(matches!(lp.peers[1].engine.open_entry(&ds, &id, &wrap, &bytes, &[]).unwrap(), osis_engine::sync::Opened::Records(_)));
     assert!(lp.peers[1].engine.core.created(&u).is_some(), "learned for the strong");
     assert!(lp.peers[1].engine.closure_holds(&u), "the strong brings u in");
 }
@@ -512,7 +512,7 @@ fn a_locators_target_awaits_its_record() {
             lp.peers[1].engine.follow_locator(&locator).unwrap();
         }
         let (id, bytes, wrap) = lp.peers[0].engine.seal_records(&ds, &[u].into(), &mut SeededRng::from_u64(3)).unwrap().expect("sealed");
-        assert!(matches!(lp.peers[1].engine.open_entry(&ds, &id, &wrap, &bytes, &[], u64::MAX).unwrap(), osis_engine::sync::Opened::Records(_)));
+        assert!(matches!(lp.peers[1].engine.open_entry(&ds, &id, &wrap, &bytes, &[]).unwrap(), osis_engine::sync::Opened::Records(_)));
         if before {
             assert!(lp.peers[1].engine.carries_loose(&id), "nothing awaits u yet: loose");
             lp.peers[1].engine.follow_locator(&locator).unwrap();
@@ -545,7 +545,7 @@ fn junk_records(n: usize) -> (usize, usize, usize, bool) {
     let (gb, gbytes, gwrap) = record_blob_by_hand(&mut lp, 0, &d, std::slice::from_ref(&real));
     assert_ne!(jb, gb);
     for (b, bytes, wrap) in [(&jb, &jbytes, &jwrap), (&gb, &gbytes, &gwrap)] {
-        assert!(matches!(lp.peers[1].engine.open_entry(&ds, b, wrap, bytes, &[], u64::MAX).unwrap(), osis_engine::sync::Opened::Records(_)));
+        assert!(matches!(lp.peers[1].engine.open_entry(&ds, b, wrap, bytes, &[]).unwrap(), osis_engine::sync::Opened::Records(_)));
     }
     let carried = lp.peers[1].engine.loose_records();
     let learned = known(&lp);
@@ -584,7 +584,7 @@ fn a_loose_author_record_is_learned_when_its_commit_comes() {
     let s0 = Unit::thing(t);
     let rec = p.engine.core.created(&b).cloned().unwrap();
     let (id, bytes, wrap) = record_blob_by_hand(&mut lp, 0, &t, std::slice::from_ref(&rec));
-    assert!(matches!(lp.peers[0].engine.open_entry(&s0, &id, &wrap, &bytes, &[], u64::MAX).unwrap(), osis_engine::sync::Opened::Records(_)));
+    assert!(matches!(lp.peers[0].engine.open_entry(&s0, &id, &wrap, &bytes, &[]).unwrap(), osis_engine::sync::Opened::Records(_)));
     assert!(lp.peers[0].engine.core.created(&b).is_none() && lp.peers[0].engine.carries_loose(&id));
     let mut m = Mutation::new();
     let u = p.engine.new_thing(&mut m, b);
@@ -621,7 +621,7 @@ fn a_loose_record_awaited_after_another_arrives_is_learned() {
         lp.peers[0].engine.ingest(&cb, Vec::new()).unwrap();
         let first = lp.peers[0].engine.pending().into_iter().find(|(x, _)| *x == c).map(|x| x.1);
         let (id, bytes, wrap) = record_blob_by_hand(&mut lp, 0, &t, std::slice::from_ref(&loose));
-        lp.peers[0].engine.open_entry(&s0, &id, &wrap, &bytes, &[], u64::MAX).unwrap();
+        lp.peers[0].engine.open_entry(&s0, &id, &wrap, &bytes, &[]).unwrap();
         if lp.peers[0].engine.core.created(&loose.tid()).is_some() {
             continue; // the commit awaited the loose one first: learned at once (the other test)
         }

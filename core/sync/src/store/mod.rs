@@ -262,18 +262,6 @@ pub(crate) struct Inner {
     room_gone: BTreeSet<Unit>,
     /// `now` as read by `room_fits` (an expiry it waits for is a wake, `next_wake`).
     clock: Clock,
-    /// Holding entries of read units refused for room since the last `take_refused`, their
-    /// room marks owed (`refused_held`).
-    refused: Vec<RoomRefusal>,
-}
-
-/// A held ephemeral entry of read S refused for room (`Store::refused_held`): what holding its
-/// commit may cost, and the entry's expiry.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RoomRefusal {
-    pub s: Unit,
-    pub need: u64,
-    pub expires: Option<Time>,
 }
 
 /// What a cap refused of a unit kept unread (spec/sync-streams.md §4 Full, row `R/`): the
@@ -477,7 +465,7 @@ impl Store {
     pub fn open(backend: Box<dyn osis_store::Backend>, root: Box<dyn osis_store::RootStorage>, mut rng: Box<dyn osis_crypto::NodeRng>) -> Result<Store> {
         let store = osis_store::Store::open_or_create(backend, root, osis_store::StoreConfig::default(), &mut *rng)?;
         let ram = osis_store::Store::create(Box::new(osis_store::MemoryBackend::new()), Box::new(osis_store::MemoryRoot::new()), osis_store::StoreConfig::default(), &mut *rng)?;
-        let mut inner = Inner { store, ram, rng, open: None, now: Time(0), holdings: BTreeMap::new(), names: BTreeMap::new(), caps: Caps::default(), policy: Policy::default(), mem: Memory::default(), heads: head::Heads::default(), total: None, unheld: BTreeSet::new(), room: BTreeMap::new(), room_fx: Effects::new(ROOM_JUDGED), room_gone: BTreeSet::new(), clock: Clock::default(), refused: Vec::new() };
+        let mut inner = Inner { store, ram, rng, open: None, now: Time(0), holdings: BTreeMap::new(), names: BTreeMap::new(), caps: Caps::default(), policy: Policy::default(), mem: Memory::default(), heads: head::Heads::default(), total: None, unheld: BTreeSet::new(), room: BTreeMap::new(), room_fx: Effects::new(ROOM_JUDGED), room_gone: BTreeSet::new(), clock: Clock::default() };
         inner.write(|t, env| {
             // a start ends every connection: each one charged or bringing goes (connection
             // numbers start again, so none may name the next one given it)
@@ -859,35 +847,6 @@ impl Store {
     pub fn memory_held(&self) -> u64 {
         let g = self.lock();
         g.ram.memory_held() + g.mem.held()
-    }
-
-    /// What entry `b` of S counts toward its part's caps (`entries::count`): none for a role
-    /// entry or none held.
-    pub(crate) fn counted(&self, s: &Unit, b: &BlobId) -> Result<u64> {
-        let mut g = self.lock();
-        let Some((memory, r)) = g.find(s, b)? else { return Ok(0) };
-        let add = g.read_in(memory, |_, env| Ok(entries::count(memory, env, b, &r, true)))?;
-        let mut u = Usage::default();
-        add(&mut u);
-        Ok(u.bytes)
-    }
-
-    /// What holding one more ephemeral commit under read S may cost now (spec/sync-compaction.md
-    /// §2 Caps, at a node for what it reads): S's memory cap less what S's ephemeral entries
-    /// count, each at least its bytes and an entry of a commit from another node at what it
-    /// costs held (`set_memory_charge`). Own entries count their bytes too (local policy).
-    pub fn memory_room(&self, s: &Unit) -> Result<u64> {
-        let mut g = self.lock();
-        let used = g.read_in(true, |t, _| entries::usage(t, s))?.bytes;
-        Ok(g.policy.memory_bytes.saturating_sub(used))
-    }
-
-    /// Blob `b`, named by ephemeral entries, is of a held commit from another node costing `n`
-    /// held here (`Engine::memory_charge`): the memory usage of every unit an entry of it is
-    /// under counts it at that, or at its bytes if more (spec/sync-compaction.md §2 Caps: each
-    /// body counts at what it takes held, under each unit).
-    pub fn set_memory_charge(&self, b: &BlobId, n: u64) -> Result<()> {
-        self.lock().write_in(true, |t, env| entries::set_estimate(t, env, b, n))
     }
 
     /// Whether entry `e`'s stamp verifies under a head write key of S (a relay-only entry at a
@@ -1282,45 +1241,6 @@ impl Store {
                 Ok(Code::STORAGE_CAP)
             }
         }
-    }
-
-    /// An ephemeral entry of read S, with `bytes`, refused for room: holding its commit may cost
-    /// `need`, more than S's memory cap leaves (spec/sync-compaction.md §2 Caps, at a node for
-    /// what it reads). Nothing of it is kept; S is full by its memory cap, a room mark at each of
-    /// `from` (the sources whose place passes the entry), so it is fetched again there once the
-    /// cap has `need` (`room_grew`; one past the whole cap never), as at a node keeping S unread
-    /// (spec/sync-streams.md §4 Full).
-    pub fn refused_room(&mut self, s: &Unit, bytes: &[u8], need: u64, from: &[Source]) -> Result<()> {
-        let mut g = self.lock();
-        let expires = Prefix::parse(bytes).ok().and_then(|p| p.expiry());
-        g.wait_room(s, Cap::Memory, need, expires, from)
-    }
-
-    /// Holding entry `b` of read S, whose commit waited and was then refused for room: holding it
-    /// may cost `need`, more than S's memory cap leaves (spec/sync-compaction.md §2 Caps: checked
-    /// each time it is applied). It is not held: dropped with no tombstone, and its refusal
-    /// queued for the sources passing it (`take_refused`, `mark_refused`), as one refused when
-    /// pulled (`refused_room`).
-    pub fn refused_held(&mut self, s: &Unit, b: &BlobId, need: u64) -> Result<()> {
-        let Some(e) = self.entry(s, b)? else { return Ok(()) };
-        self.unlog_entry(s, b)?;
-        self.lock().refused.push(RoomRefusal { s: *s, need, expires: e.expires });
-        Ok(())
-    }
-
-    /// The refusals `refused_held` queued since the last call.
-    pub fn take_refused(&mut self) -> Vec<RoomRefusal> {
-        std::mem::take(&mut self.lock().refused)
-    }
-
-    /// Refusal `r`: S full by its memory cap, a room mark at each of `from` (the sources whose
-    /// place passes the entry), as `refused_room`. None: no place passed it (a connection lists
-    /// it again) and S is not full, as `R/` stands only while a mark does.
-    pub fn mark_refused(&mut self, r: &RoomRefusal, from: &[Source]) -> Result<()> {
-        if from.is_empty() {
-            return Ok(());
-        }
-        self.lock().wait_room(&r.s, Cap::Memory, r.need, r.expires, from)
     }
 
     /// A Deposit item (spec/sync-deposits.md §1), taken by one rule at every node holding its sync
@@ -2233,19 +2153,13 @@ fn judge_rooms(g: &mut Inner, fx: &mut Effects<(Unit, Cap), bool>) -> Result<BTr
 }
 
 /// Whether S is full by `cap` no longer (spec/sync-streams.md §4 Full): the cap no longer counts
-/// S (S's memory cap counts it while held, the rest while kept unread: spec/sync-store.md §6 Caps,
-/// spec/sync-compaction.md §2 Caps), or the cap has room for one more entry of `need` bytes, the
+/// S (caps count it while kept unread: spec/sync-store.md §6 Caps), or the cap has room for one more entry of `need` bytes, the
 /// least it refused. Stamped reads only: S's holding, the need, the caps and what the cap counts.
 fn room_fits(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, cap: Cap, need: u64) -> Result<bool> {
     env.mem.syncs.read(s);
     env.mem.stamps.read(&RoomNeed(s, cap));
     env.mem.stamps.read(&CAPS);
-    let counts = match env.holding(s) {
-        Some(Holding::Unread) => true,
-        Some(_) => cap == Cap::Memory,
-        None => false,
-    };
-    if !counts {
+    if env.holding(s) != Some(Holding::Unread) {
         return Ok(true);
     }
     let (entries, bytes) = room_now(t, env, s, cap)?;

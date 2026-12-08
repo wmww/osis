@@ -402,9 +402,6 @@ pub(crate) struct Waits {
     pub loose: Loose,
     /// Stamps a carrier of loose records whose every record was learned (`Engine::loose_feed`).
     pub carried: osis_base::memo::Stamps,
-    /// Stamps a waiting memory commit woken by what it awaited (`Engine::memory_woken_feed`):
-    /// node-sync applies it within its unit's room (`apply_waiting_memory`).
-    pub memory_woken: osis_base::memo::Stamps,
     /// Stamps a held commit whose waiting parts all joined or went: it pends no more
     /// (`Engine::unpended_feed`). Not put back by a rollback: a reader judges each again.
     pub unpended: osis_base::memo::Stamps,

@@ -59,7 +59,7 @@ osis-sync's checks (core/sync/tests/it) count module work (`Work` counters, stor
 
 ## Memory checks
 By hand, release, each alone (they read the resident set): run with `GLIBC_TUNABLES=glibc.malloc.trim_threshold=0:glibc.malloc.mmap_threshold=65536`, or one child process per step as `big_map_apply_memory` and crdt `stream_memory_big_map` do.
-- engine `memory::eph_decoded_memory` (`OSIS_EPH_SHAPE` tiny/large/aspects): RSS per encoded byte held against the charge (`Engine::memory_charge`; issues/eph-node-cost-bounds.md); with `OSIS_EPH_ROOM=16777216` a 3.8 MB commit of 200k tiny entries is refused with nothing decoded (`Engine::ingest_memory`). `memory::eph_leftover_memory`: expired ephemeral deltas held as leftovers until the writer's snapshot covers them.
+- engine `memory::eph_decoded_memory` (`OSIS_EPH_SHAPE` tiny/large/aspects): RSS per encoded byte held (a tiny map entry about 2 KiB decoded). `memory::eph_leftover_memory`: expired ephemeral deltas held as leftovers until the writer's snapshot covers them.
 - engine `memory::big_map_apply_memory` (`OSIS_SCALE_N`, default 10^6 in release): peaks of writing an N-key map commit, applying it, applying the snapshot alone, judging it covered and dropping it, each in a child process (the writer fails Scale: issues/paged-state-loaded-whole.md).
 - osis `scale::multi_gb_value_streams` (`OSIS_LARGE_MIB`): peak RSS growth reading a value as a `ValueStream` (bound 64 MB); the write holds the value whole (issues/api-deferred.md).
 

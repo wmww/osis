@@ -1,47 +1,24 @@
 //! Memory class for node-sync (spec/sync-compaction.md §2, notes/ephemeral.md): what node-sync takes from
 //! Core besides the ordinary change marks (commits forgotten with why, aspects whose snapshots
-//! fell invalid), the node cap's measures of memory commits (what a held part costs a holder,
-//! `part_charge`, and a bound on it from the part's bytes alone, `part_bound`, so
-//! `Engine::ingest_memory` decodes nothing past the room it is given). The compaction trigger,
-//! durable and ephemeral alike: `retention::compact`.
+//! fell invalid), and the wait before a memory commit from others is decoded (`memory_gate`).
+//! The compaction trigger, durable and ephemeral alike: `retention::compact`.
 
 use crate::engine::{Engine, Tx};
 use crate::error::{Error, Result};
 use osis_base::CommitId;
 use osis_commit::CommitBlob;
-use std::collections::BTreeSet;
-
-/// Copies a holder keeps of a received part's writes, each counted by the node cap: the
-/// decoded part and the joined state.
-const HELD_COPIES: usize = 2;
 
 /// Bytes a holder spends per held part past its fragments (the part's and aspect's records, the
-/// header's aspect entry), as the node cap counts it. Resource estimate, measured
-/// (`scale::eph_decoded_memory`, aspects shape: about 2.3 KiB of RSS per part with one small
-/// write, release, x86-64): 0 leaves a commit of many small aspects counted at a tenth of what
-/// it holds; infinity fills the cap with a unit's first commit.
+/// header's aspect entry), as the compaction trigger weighs it (`part_weight`). Measured: about
+/// 2.3 KiB of RSS per part with one small write (release, x86-64). At 0 a holder of many small
+/// parts waits for a snapshot as if they cost their bytes alone; at infinity every part
+/// triggers one.
 pub const PART_OVERHEAD: usize = 2048;
 
-/// What a held part costs: its decoded heap size (`heap`, at least its encoded `bytes`) in each
-/// copy kept, weighed as a part (`part_weight`).
-pub(crate) fn part_charge(heap: usize, bytes: usize) -> u64 {
-    part_weight(heap.max(bytes).saturating_mul(HELD_COPIES)) as u64
-}
-
-/// A part of `bytes` with the per-part overhead a holder's cap charges (`PART_OVERHEAD`). Shared
-/// by the node cap (`part_charge`) and the compaction trigger, so the trigger weighs per part
-/// what holders are charged: else a holder of many small parts fills its cap before the
-/// snapshot comes.
+/// A part of `bytes` with the per-part overhead a holder spends (`PART_OVERHEAD`), as the
+/// compaction trigger weighs it.
 pub(crate) fn part_weight(bytes: usize) -> usize {
     bytes.saturating_add(PART_OVERHEAD)
-}
-
-/// An upper bound on `part_charge` of part `p` once decoded, from its bytes alone
-/// (`osis_crdt::decoded_bound`): a part of tiny map entries decodes to about 200 times its size.
-/// Its pages are not counted.
-pub(crate) fn part_bound(p: &osis_commit::Part) -> Result<u64> {
-    let heap = osis_crdt::decoded_bound(&p.delta).map_err(|_| Error::BadInput("ephemeral part not one CBOR value"))?;
-    Ok(part_charge(heap, p.delta.len()))
 }
 
 /// What a walk calls per page reached (`walks::walk_deltas`): its blob, its plaintext.
@@ -57,40 +34,14 @@ pub(crate) fn each_page(tx: &mut Tx<'_>, delta: &[u8], f: &mut PageVisit<'_>) ->
     super::walks::walk_deltas(tx, &[delta], false, true, f).map(|_| ())
 }
 
-/// What the parts of `blob` not held or dropped here could cost decoded (`part_bound`), the
-/// pages held they link included (`each_page`, each by its plaintext's heads), and the bytes
-/// their large values may still bring (`walks::unheld_bytes`, from their roots' lengths): what
-/// ingesting it may decode and fetch.
-pub(crate) fn new_parts_bound(tx: &mut Tx<'_>, blob: &CommitBlob) -> Result<u64> {
-    let known = tx.core.ix.commits.get(&blob.id()).map(|m| m.missing_parts().collect::<BTreeSet<usize>>());
-    let parts: Vec<&osis_commit::Part> = blob.parts.iter().filter(|p| known.as_ref().is_none_or(|missing| missing.contains(&p.ai))).collect();
-    let mut sum = 0u64;
-    for p in &parts {
-        sum = sum.saturating_add(part_bound(p)?);
-    }
-    let deltas: Vec<&[u8]> = parts.iter().map(|p| p.delta.as_slice()).collect();
-    let w = super::walks::walk_deltas(tx, &deltas, false, true, &mut |_, pt| {
-        let heap = osis_crdt::decoded_bound(pt).map_err(|_| Error::BadInput("ephemeral page not one CBOR value"))?;
-        sum = sum.saturating_add(part_charge(heap, pt.len()));
-        Ok(())
-    })?;
-    Ok(sum.saturating_add(super::walks::unheld_bytes(tx, &w.roots)?))
-}
-
-/// What a received memory commit meets before anything of it is decoded (spec/sync-compaction.md §2 caps),
-/// in stages: its header lists resolved, then every page and large value root its parts link
-/// held (its kept walks, `walks::wait_parts`), else it waits for them, nothing decoded (`Some(Pending)`); then its
-/// `new_parts_bound` (parts, pages, and what its values' roots say the rest of their trees
-/// holds) within the room node-sync gave (`Core::memory_room`), else `TooLarge` and nothing of
-/// it kept, no chunk of it fetched. Admitted, its value trees are fetched at once
-/// (`walks::Walks::trees_of`). Without a room (a re-examination) it is left waiting: node-sync
-/// applies waiting memory commits itself, each within the room its unit has then
-/// (`Engine::apply_waiting_memory`). `None`: go on. `signed`: its signature's verdict, as
-/// reached before (`signature`) and after.
+/// What a received memory commit meets before anything of it is decoded (spec/sync-compaction.md §2
+/// Holding), in stages: its header lists resolved, then every page and large value root its parts
+/// link held (its kept walks, `walks::wait_parts`), else it waits for them, nothing decoded
+/// (`Some(Pending)`). Admitted, its value trees are fetched at once (`walks::Walks::trees_of`).
+/// `None`: go on. `signed`: its signature's verdict, as reached before (`signature`) and after.
 pub(crate) fn memory_gate(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, signed: &mut Option<osis_commit::Signed>) -> Result<Option<crate::Ingested>> {
     // its blob waits taken on from what arrived for them
     super::walks::take_on(tx, id)?;
-    let pending = tx.core.ix.pending.get(id).cloned();
     // only a commit its author signed is kept waiting (as `examine` keeps one): an author not
     // held makes it unjudgeable there, nothing kept
     let Some(author) = tx.core.created(&blob.header.signer).cloned() else { return Ok(None) };
@@ -103,22 +54,11 @@ pub(crate) fn memory_gate(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId,
             return wait(tx, blob, id, *signed).map(Some);
         }
     }
-    // a held commit's late parts wait alone for their pages (`examine`), decoded no further
-    // than the held pages `new_parts_bound` counts; a pending one is walked again only when its
-    // kept walks lack nothing (`Engine::apply_waiting_memory`)
+    // a held commit's late parts wait alone for their pages (`examine`); a pending one is walked
+    // again only when its kept walks lack nothing
     let held = tx.core.ix.commits.contains_key(id);
     if !held && (tx.core.walks.lacks(id) || super::walks::wait_parts(tx, id, blob)?) {
         return wait(tx, blob, id, *signed).map(Some);
-    }
-    let Some(room) = tx.core.memory_room else {
-        return Ok(Some(crate::Ingested::Pending(*id, pending.unwrap_or(crate::Reason::Unexamined))));
-    };
-    let need = new_parts_bound(tx, blob)?;
-    if need > room {
-        if super::drop_pending(tx, id)? {
-            super::keys::forget_unchecked(tx, id)?;
-        }
-        return Ok(Some(crate::Ingested::TooLarge(*id, need)));
     }
     tx.core.walks.trees_of(*id);
     Ok(None)
@@ -131,29 +71,6 @@ fn wait(tx: &mut Tx<'_>, blob: &CommitBlob, id: &CommitId, signed: Option<osis_c
 }
 
 impl Engine {
-    /// What held memory commit `id` costs a holder, as the node cap counts it (spec/sync-compaction.md §2
-    /// Caps): per held part, a leftover included (expired, purged), its decoded heap size in each
-    /// copy kept and `PART_OVERHEAD` (`part_charge`). 0 when not held. Decodes its held parts again.
-    pub fn memory_charge(&mut self, id: &CommitId) -> Result<u64> {
-        let Some(m) = self.core.ix.commits.get(id).filter(|m| m.view.memory).cloned() else { return Ok(0) };
-        self.run(|tx| {
-            tx.set_memory();
-            let Some(blob) = tx.get_commit(id)? else { return Ok(0) };
-            let ais: BTreeSet<usize> = (0..m.view.aspects.len()).filter(|ai| m.holds(*ai)).collect();
-            let mut sum = 0u64;
-            for ai in ais {
-                let mut heap = 0usize;
-                crate::apply::each_held_piece(tx, id, ai, &mut |_, f| {
-                    heap = heap.saturating_add(f.approx_bytes());
-                    Ok(())
-                })?;
-                let bytes = blob.part(ai).map_or(0, |p| p.delta.len());
-                sum = sum.saturating_add(part_charge(heap, bytes));
-            }
-            Ok(sum)
-        })
-    }
-
     /// Whether memory commit `id` is held here (any part, or pending).
     pub fn holds_memory(&self, id: &CommitId) -> bool {
         self.core.ix.commits.get(id).is_some_and(|m| m.view.memory)

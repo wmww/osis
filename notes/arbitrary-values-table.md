@@ -161,8 +161,7 @@ Each only made a bug unlikely (class X); the code ends by a fixpoint, a window o
 | `MAX_LIST_BYTES` 64 MiB (format) | R (Tess's decision; past it an author's commit fails `TooLarge` and every receiver refuses it as bad input, so a lowering's frontier over about 1.9×10^6 IDs waits for frontier heads) | lists inline only / a hostile header holds unbounded memory |
 | `MAX_READ` 1 GiB (`engine/large.rs`) | R (sign-off; larger values stream only; bounds canonical bytes and as much again decoded, notes/decode-bounds.md) | |
 | `ENTRY_CHARGE` 1024, `FACTOR` 2 (`retention/compact.rs`, the trigger for durable and ephemeral aspects), `MAX_DELIVERED` 2^16 (`ephemeral/signal.rs`) | P/R (commented) | |
-| `PART_OVERHEAD` 2048 (`apply/memory.rs`, node cap charge per held part) | R, measured estimate (commented; `memory::eph_decoded_memory`) | |
-| `ITEM_BYTES` 512, `BYTE_BYTES` 3 (osis-crdt `codec.rs` `decoded_bound`: a pre-decode bound on `approx_bytes` per CBOR item and per byte of a run's content, plus a whole value B-tree node, three times, per map head and set tag; engine `part_bound`'s per-part check against the node cap) | R, measured estimate (commented; worst seen about 300 per item outside map and set heads, 380 per text character, a map key's bytes held three times) | a blob decodes past the cap / every blob refused |
+| `PART_OVERHEAD` 2048 (`apply/memory.rs`, the compaction trigger's weight per held part) | P, measured estimate (commented; `memory::eph_decoded_memory`) | a holder of many small parts waits for a snapshot as if they cost their bytes / every part triggers one |
 | events `PER_PEER` 64 per `WINDOW_MS` 60 s, `DEDUP` 1024 | M (diagnostics) | |
 
 | osis `LIST_MAX` 64 (per `disputes()` call) | R (the list counts what it skipped) | the listing shows only recorded sides / one call builds every open dispute's line |

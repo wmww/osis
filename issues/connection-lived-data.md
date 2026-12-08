@@ -18,7 +18,7 @@ A thing may carry an aspect naming its keeper accounts (by default its creator's
 - **Costs** (model `a_connect_at_a_hub_costs_n_squared_route_entries`): a connect at a node with n peers of n accounts sends n + 2 route messages and about n² route entries (every peer hears the newcomer, the newcomer every account); a disconnect alike. Things judged: those kept by an account that came or went. A thing released or fetched again costs what it holds (inherent).
 
 ## What goes once built
-`osis::KeepAlive`; superseded expiring writes (spec/sync-compaction.md §2 Superseded parts and the memory retention code behind it: a cursor becomes a register on its keeper's thing); `+` as an aspect marker (spec/data-model.md §2) and `Clash`. Orthogonal, not moot: issues/eph-parity.md, issues/eph-node-cost-bounds.md.
+`osis::KeepAlive`; superseded expiring writes (spec/sync-compaction.md §2 Superseded parts and the memory retention code behind it: a cursor becomes a register on its keeper's thing); `+` as an aspect marker (spec/data-model.md §2) and `Clash`. Orthogonal, not moot: issues/eph-parity.md.
 
 ## Model (held-model `connlived`, tests `spec_connlived`)
 An oracle applies the rule to the connection graph after every event; the protocol (path-vector plus copy sync, messages in random order) is compared at quiescence. Findings: one table sent to every neighbour drops copies the rule keeps, so each neighbour is told the best route avoiding it (path-vector gives no general guarantee against transient unreachability, hence "generally" in the proposal); loops keep nothing alive; a node keeping the thing unread cannot judge keepers (question 1: keeping copies brings departed data back, relaying without holding starves late readers).

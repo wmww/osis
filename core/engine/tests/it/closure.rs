@@ -926,7 +926,7 @@ fn an_ephemeral_strong_holds_while_a_peer_holds_its_value() {
     lp.sync_all().unwrap();
     let give = |lp: &mut LocalPeer, from: usize, to: usize| {
         let b = lp.peers[from].engine.memory_blob(&eph).unwrap().expect("held in memory");
-        lp.peers[to].engine.ingest_memory(&b.encode(), u64::MAX).unwrap();
+        lp.peers[to].engine.ingest_memory(&b.encode()).unwrap();
     };
     give(&mut lp, 0, 1);
     let held = |lp: &mut LocalPeer, i: usize| {
@@ -1570,7 +1570,7 @@ fn record_with_strong(orders: &[&[&str]]) -> Vec<End> {
                 (Some(b), _) => drop(lp.peers[1].receive(b, blobs.clone())),
                 (None, "restart") => lp.peers[1].restart(0).unwrap(),
                 (None, "D gone") => assert!(lp.peers[1].engine.release_entry(&d).unwrap(), "{name}: D pends"),
-                (None, "W's record") => drop(lp.peers[1].engine.open_entry(&osis_engine::sync::Unit::thing(sx), &record.0, &record.2, &record.1, &[], u64::MAX).unwrap()),
+                (None, "W's record") => drop(lp.peers[1].engine.open_entry(&osis_engine::sync::Unit::thing(sx), &record.0, &record.2, &record.1, &[]).unwrap()),
                 (None, _) => pass_end(&mut lp.peers[1].engine),
             }
         }

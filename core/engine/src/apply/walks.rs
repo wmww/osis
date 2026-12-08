@@ -1,4 +1,4 @@
-//! What a commit needs held, found by walking what it links (spec/sync-streams.md §5, spec/sync-compaction.md §2 caps;
+//! What a commit needs held, found by walking what it links (spec/sync-streams.md §5, spec/sync-compaction.md §2 Holding;
 //! spec/commits.md §4): a header list given by link needs its whole chunk tree; a part needs its
 //! pages (followed: a page's links are pages or value roots) and, for the memory gate, its
 //! large values' roots (not followed: their chunks are fetched once it applies, `Slot::Trees`). A held
@@ -94,8 +94,6 @@ struct Shape {
 pub(crate) struct Walk {
     /// Reached and not held: where the walk stopped.
     missing: BTreeMap<BlobId, (Link, At)>,
-    /// Large values' roots reached and held in the last pass (a kept walk keeps none).
-    pub roots: Vec<Link>,
     /// The paged positions' trees by number (numbered as reached, so a nested tree after the
     /// tree holding it): between passes those a lacked blob lies in, and the trees holding them.
     shapes: BTreeMap<usize, Shape>,
@@ -177,7 +175,7 @@ impl Walk {
     /// Entries a kept walk holds (tests: its memory, in links and trees).
     #[cfg(test)]
     fn entries(&self) -> usize {
-        self.missing.len() + self.shapes.len() + self.roots.len()
+        self.missing.len() + self.shapes.len()
     }
 }
 
@@ -258,7 +256,6 @@ impl Walks {
         if w.missing.is_empty() {
             return;
         }
-        w.roots = Vec::new();
         w.moved = w.missing.keys().map(|b| (*b, true)).collect();
         self.index(c, s, &mut w);
         self.kept.insert((c, s), w);
@@ -423,12 +420,8 @@ fn step(tx: &mut Tx<'_>, w: &mut Walk, link: Link, at: At, arrived: bool, stack:
         match at {
             // a level-k node links level k - 1 nodes (spec/wire.md §6): no other is followed
             At::Node(want) | At::Tree(want) if want != 0 && want != level => return Ok(()),
-            At::Page(_) | At::Lone(_) => {
-                w.roots.push(link);
-                if !w.trees {
-                    return Ok(());
-                }
-            }
+            // a large value's root: its tree is walked only for `trees`
+            At::Page(_) | At::Lone(_) if !w.trees => return Ok(()),
             _ => {}
         }
         let below = match (level <= 1, at) {
@@ -621,7 +614,6 @@ pub(crate) fn advance(tx: &mut Tx<'_>, c: &CommitId, arrived: &BTreeSet<(Slot, B
             }
         }
         let r = r.and_then(|()| extend(tx, &mut w, stack, seen, &mut |_, _| Ok(())));
-        w.roots = Vec::new();
         tx.core.walks.index(*c, s, &mut w);
         if let Err(e) = r {
             // a store error: the walk is unknown, the commit examined again (`lost`)
@@ -680,7 +672,7 @@ pub struct Wants {
 }
 
 impl Engine {
-    /// The blobs commits here wait for (spec/sync-streams.md §5, spec/sync-compaction.md §2 caps): of each pending commit waiting
+    /// The blobs commits here wait for (spec/sync-streams.md §5, spec/sync-compaction.md §2 Holding): of each pending commit waiting
     /// for blobs, its header lists' trees while they do not resolve, then its waiting parts'
     /// pages and large values' roots; of each memory commit from others applied here, its value
     /// trees (fetched at once: they are held in memory at peers). The whole set: O(its size).
@@ -714,7 +706,7 @@ impl Engine {
         for ((c, s), walk) in &w.kept {
             assert!(!walk.missing.is_empty(), "blob waits: a kept walk of {c:?} {s:?} lacks nothing");
             // only the frontier: each tree kept holds what a lacked blob lies in
-            assert!(walk.idle.is_empty() && walk.roots.is_empty(), "blob waits: a kept walk of {c:?} {s:?} holds more than its frontier");
+            assert!(walk.idle.is_empty(), "blob waits: a kept walk of {c:?} {s:?} holds more than its frontier");
             let mut refs: BTreeMap<usize, usize> = BTreeMap::new();
             for t in walk.missing.values().filter_map(|x| x.1.tree()).chain(walk.shapes.values().filter_map(|x| x.parent)) {
                 *refs.entry(t).or_default() += 1;
@@ -762,37 +754,4 @@ impl Engine {
             Ok(())
         })))
     }
-}
-
-/// The bytes under `roots` not held here, as their held nodes state them (a node not held
-/// counts its length in its parent, a held one below a root none, `At::Tree`): what a memory commit's large values may still bring
-/// (spec/sync-compaction.md §2 caps). Each distinct blob once. Lengths are claims: the tree reader refuses a
-/// liar at its first mismatch (spec/wire.md §6), and each chunk is charged its bytes on arrival.
-pub(crate) fn unheld_bytes(tx: &mut Tx<'_>, roots: &[Link]) -> Result<u64> {
-    let mut seen = BTreeSet::new();
-    let mut sum = 0u64;
-    // (link, its length as its parent states it, whether it is a chunk)
-    let mut stack: Vec<(Link, Option<u64>, bool)> = roots.iter().map(|l| (*l, None, false)).collect();
-    while let Some((l, len, chunk)) = stack.pop() {
-        if !seen.insert(l.blob) {
-            continue;
-        }
-        if chunk {
-            if !tx.blobs.held(&l.blob)? {
-                sum = sum.saturating_add(len.unwrap_or(0));
-            }
-            continue;
-        }
-        // a node below a root held here came with the tree that linked it before (`At::Tree`)
-        if len.is_some() && tx.blobs.held(&l.blob)? {
-            continue;
-        }
-        osis_base::costs::count("reach: blobs opened", 1);
-        let node = tx.blobs.get(&l.blob)?.and_then(|b| osis_blob::open(&b, &osis_crypto::Secret32::from_bytes(l.key)).ok()).and_then(|(_, pt)| osis_blob::tree::parse_node(&pt).ok());
-        match node {
-            Some((level, kids)) => stack.extend(kids.into_iter().map(|(k, n)| (k, Some(n), level <= 1))),
-            None => sum = sum.saturating_add(len.unwrap_or(0)),
-        }
-    }
-    Ok(sum)
 }

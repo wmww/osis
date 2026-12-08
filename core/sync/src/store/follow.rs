@@ -8,7 +8,7 @@ use super::Store;
 use crate::types::Unit;
 use osis_base::Tid;
 use crate::set::SyncsFollow;
-use crate::types::{Holding, Result};
+use crate::types::Result;
 use osis_base::memo::{Effects, Feed, Removals};
 use osis_base::{BlobId, CommitId, Time};
 use osis_engine::Engine;
@@ -152,8 +152,6 @@ struct Carriers {
     gives: Option<osis_engine::engine::GivesFeed>,
     /// Record blobs whose loose records were all learned (`Engine::loose_feed`).
     loose: Option<Feed<BlobId>>,
-    /// Waiting memory commits woken (`Engine::memory_woken_feed`).
-    woken: Option<Feed<CommitId>>,
 }
 
 /// Blob `b`'s bytes held here: made again by the engine where it keeps the blob's seal
@@ -177,18 +175,10 @@ pub fn page_bytes(engine: &mut Engine, store: &Store, bytes: &[u8]) -> Result<Ve
     Ok(out)
 }
 
-/// `Engine::open_entry` of entry `b` of read S, an ephemeral commit within the room S's memory
-/// cap leaves (`Store::memory_room`); one held, its entry here counts at what it costs held. The
-/// one way sync opens an entry.
+/// `Engine::open_entry` of entry `b` of read S. The one way sync opens an entry.
 pub(crate) fn open_entry(engine: &mut Engine, store: &Store, s: &Unit, b: &BlobId, wrap: &crate::types::Wrap, bytes: &[u8]) -> Result<Opened> {
     let pages = page_bytes(engine, store, bytes)?;
-    let o = engine.open_entry(s, b, wrap, bytes, &pages, store.memory_room(s)?)?;
-    if let Opened::Commit(c, _) = &o
-        && engine.holds_memory(c)
-    {
-        store.set_memory_charge(b, engine.memory_charge(c)?)?;
-    }
-    Ok(o)
+    Ok(engine.open_entry(s, b, wrap, bytes, &pages)?)
 }
 
 /// `open_entry` of held entry `b` of S opened again: one opening bad now (a blob opened before
@@ -201,41 +191,6 @@ fn open_held(engine: &mut Engine, store: &mut Store, s: &Unit, b: &BlobId, wrap:
         store.unlog_entry(s, b)?;
     }
     Ok(o)
-}
-
-/// Waiting memory commit `c`, woken by what it awaited, applied within the room of a read sync
-/// ID an entry of it is under, its carrier's own count included (spec/sync-compaction.md §2
-/// Caps: checked again each time it is applied). One still waiting stays; one past the room is
-/// thrown out, and no entry of it is held: each read unit naming a blob of it is full by its
-/// memory cap (`Store::refused_held`), so it is fetched again once there is room.
-fn apply_waiting(engine: &mut Engine, store: &mut Store, c: &CommitId) -> Result<bool> {
-    if !engine.memory_pending(c) {
-        return Ok(false);
-    }
-    let blobs = engine.commit_blobs(c)?.to_vec();
-    for b in &blobs {
-        for s in store.naming(b)? {
-            if store.holding(&s) != Some(Holding::Read) {
-                continue;
-            }
-            let own = store.counted(&s, b)?;
-            return match engine.apply_waiting_memory(c, store.memory_room(&s)?.saturating_add(own))? {
-                Some(osis_engine::Ingested::Applied(_)) => Ok(true),
-                Some(osis_engine::Ingested::TooLarge(_, need)) => {
-                    for b in &blobs {
-                        for s in store.naming(b)? {
-                            if store.holding(&s) == Some(Holding::Read) {
-                                store.refused_held(&s, b, need)?;
-                            }
-                        }
-                    }
-                    Ok(true)
-                }
-                _ => Ok(false),
-            };
-        }
-    }
-    Ok(false)
 }
 
 /// Whether an open of entry `b` left its commit pending here, or a record it carries loose: the
@@ -299,15 +254,6 @@ impl Carriers {
         for c in engine.take_redeliver() {
             acted |= reopen(engine, store, &c)?;
             engine.redelivered(&c)?;
-        }
-        // a waiting memory commit applies only here, within its unit's room
-        match self.woken.as_mut() {
-            Some(f) => {
-                for c in f.added() {
-                    acted |= apply_waiting(engine, store, &c)?;
-                }
-            }
-            None => self.woken = Some(engine.memory_woken_feed()),
         }
         let held = match self.commits.as_mut() {
             Some((f, u)) => f.added().into_iter().chain(u.added()).collect(),

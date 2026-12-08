@@ -603,12 +603,6 @@ fn join_seq(s: &mut Seq, d: Seq) {
     }
 }
 
-/// `decoded_bound` holds for `bytes` decoded to `f` (a memory bound, spec: none).
-pub fn check_bound(bytes: &[u8], f: &Fragment) {
-    let bound = crate::decoded_bound(bytes).unwrap();
-    assert!(f.approx_bytes() <= bound, "{} > bound {bound}", f.approx_bytes());
-}
-
 /// A hand-built snapshot's `Facts` (spec/crdt.md §8): the narrowest, one per entry of `commits` (a
 /// `Commits` table value).
 pub fn narrowest_facts(commits: &Value) -> Value {

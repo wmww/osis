@@ -1208,15 +1208,15 @@ impl Engine {
     /// waiting for, stored.
     /// A blob opening bad is no blob of its commit here, whatever an earlier opening noted (one
     /// opened again once its parts can be checked, `BlobOf::unchecked`).
-    pub fn open_entry(&mut self, s: &Unit, blob: &BlobId, wrap: &Wrap, bytes: &[u8], pages: &[Vec<u8>], room: u64) -> Result<Opened> {
-        let o = self.open_entry_once(s, blob, wrap, bytes, pages, room)?;
+    pub fn open_entry(&mut self, s: &Unit, blob: &BlobId, wrap: &Wrap, bytes: &[u8], pages: &[Vec<u8>]) -> Result<Opened> {
+        let o = self.open_entry_once(s, blob, wrap, bytes, pages)?;
         if matches!(o, Opened::Bad) && self.core.ix.blob_parts.contains_key(blob) {
             self.run(|tx| unnote_blob(tx, blob))?;
         }
         Ok(o)
     }
 
-    fn open_entry_once(&mut self, s: &Unit, blob: &BlobId, wrap: &Wrap, bytes: &[u8], pages: &[Vec<u8>], room: u64) -> Result<Opened> {
+    fn open_entry_once(&mut self, s: &Unit, blob: &BlobId, wrap: &Wrap, bytes: &[u8], pages: &[Vec<u8>]) -> Result<Opened> {
         if osis_blob::blob_id(bytes) != *blob {
             return Ok(Opened::Bad);
         }
@@ -1239,7 +1239,7 @@ impl Engine {
                 }
             }
         };
-        self.opened_entry(s, blob, wrap, bytes, room, t, &key, section.as_slice())
+        self.opened_entry(s, blob, wrap, bytes, t, &key, section.as_slice())
     }
 
     /// Whether a held secret opens wrap `wrap` of entry `blob` of S kept unread here: a role
@@ -1261,10 +1261,10 @@ impl Engine {
         // its wrap under a held sync roles secret: a role entry (spec/keys.md §7 Roles secrets)
         let things = self.unit_thing(s)?;
         if let Some((t, key)) = things.iter().find_map(|t| osis_blob::unwrap_any(self.opening_secrets_of(t).iter(), blob, wrap).map(|(_, k)| (*t, k))) {
-            return self.opened_entry(s, blob, wrap, bytes, 0, t, &key, &[]);
+            return self.opened_entry(s, blob, wrap, bytes, t, &key, &[]);
         }
         match self.take_claims(s, bytes, &[], pages)? {
-            Some((thing, key, section)) => self.opened_entry(s, blob, wrap, bytes, 0, thing, &key, &[section]),
+            Some((thing, key, section)) => self.opened_entry(s, blob, wrap, bytes, thing, &key, &[section]),
             None => Ok(Opened::NotOpen),
         }
     }
@@ -1272,7 +1272,7 @@ impl Engine {
     /// `open_entry` of a blob whose key `key` (and section keys `section`, an entry's) is found,
     /// opened for S's thing `t`.
     #[allow(clippy::too_many_arguments)]
-    fn opened_entry(&mut self, s: &Unit, blob: &BlobId, wrap: &Wrap, bytes: &[u8], room: u64, t: Tid, key: &osis_crypto::Secret32, section: &[osis_crypto::Secret32]) -> Result<Opened> {
+    fn opened_entry(&mut self, s: &Unit, blob: &BlobId, wrap: &Wrap, bytes: &[u8], t: Tid, key: &osis_crypto::Secret32, section: &[osis_crypto::Secret32]) -> Result<Opened> {
         let key = key.clone();
         let opened = match self.open_commit_by(bytes, &key, section) {
             Ok(o) => o,
@@ -1319,7 +1319,7 @@ impl Engine {
             self.run(|tx| crate::rotation::claimed::note(tx, &t, &opened.commit, &id))?;
         }
         let parts: PartSet = opened.parts().into_iter().collect();
-        // an ephemeral commit is held in memory, within the room S's cap leaves
+        // an ephemeral commit is held in memory
         // (spec/sync-compaction.md §2 Holding, Caps); a relay-only one is never an entry. The
         // records minted in sections of things not held here are taken alone with it
         // (spec/sync-judgement.md §1 Sealed sections): a held strong may bring the thing in
@@ -1329,7 +1329,7 @@ impl Engine {
                 if !opened.records.is_empty() {
                     self.learn_records(opened.records.clone())?;
                 }
-                self.ingest_memory(&opened.plaintext, room)
+                self.ingest_memory(&opened.plaintext)
             }
             Some(osis_commit::EphClass::Relay) => return Ok(Opened::Bad),
         };

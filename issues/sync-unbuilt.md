@@ -14,7 +14,6 @@ The module notes (notes/sync-*.md) point here.
 - **Pieces** (Retag, spec/sync-judgement.md §1): a thing leaving a sync unit leaves its pieces under the old unit; a non-writer's pieces reach a store source only as deposits, never relayed under the writer's stamp.
 - **Two stamps on one entry**: a reader shown an entry it holds under another stamp that also verifies under its head keeps its own (spec/sync-store.md §6 Role entries: the lower, as bytes), so two writers stamping under either domain need not settle on one.
 - **Wraps**: a peer's entry counting as lacking for its wrap (Duplicates, spec/sync-store.md §6 Wraps).
-- **Ephemeral refused for the memory cap** (`Ingested::TooLarge`, spec/sync-compaction.md §2 Caps) comes again only with its next listing, not once S's held bytes drop: streams must keep the refusal per S with the usage then, as `room` does.
 - **Fill order again** (spec/sync-streams.md §4 Fill order, 4): a body queued as not opening keeps its place when a read secret of S arrives; it should park under S's read secrets and be ranked again, as the store's parked entries are.
 - **Deposits**: clearing at sources keeping S unread needs streams' `known` to carry each entry's deposited flag and blob size.
 

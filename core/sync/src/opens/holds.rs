@@ -482,7 +482,7 @@ impl Holds for NodeHolds<'_, '_> {
                 for b in self.cx.store.entries_bound_to(s, k).unwrap_or_default() {
                     let (Ok(Some(e)), Ok(Some(bytes))) = (self.cx.store.entry(s, &b), crate::store::blob_bytes(self.cx.engine, self.cx.store, &b)) else { continue };
                     let pages = crate::store::page_bytes(self.cx.engine, self.cx.store, &bytes).unwrap_or_default();
-                    let _ = self.cx.engine.open_entry(s, &b, &e.wrap, &bytes, &pages, 0);
+                    let _ = self.cx.engine.open_entry(s, &b, &e.wrap, &bytes, &pages);
                 }
             }
         }

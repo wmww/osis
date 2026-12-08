@@ -387,7 +387,7 @@ fn r_held(g: Tid, w: CommitId, entry: &[SealedPackage]) -> (Tid, HeldBlob) {
 /// V takes R's entry through the facade (`open_entry`, as sync takes an entry it pulled).
 fn v_takes(lp: &mut LocalPeer, s: &Tid, w: CommitId, h: &HeldBlob) {
     let id = osis_blob::blob_id(&h.bytes);
-    let o = lp.peers[V].engine.open_entry(&crate::sync::Unit::thing(*s), &id, &h.wrap, &h.bytes, &[], u64::MAX).unwrap();
+    let o = lp.peers[V].engine.open_entry(&crate::sync::Unit::thing(*s), &id, &h.wrap, &h.bytes, &[]).unwrap();
     assert!(matches!(o, crate::sync::Opened::Commit(c, _) if c == w), "V opens R's entry: {o:?}");
 }
 
@@ -607,7 +607,7 @@ fn planted_copy_unlocks_no_reseal() {
     let mk = lp.peers[M].engine.epochs(&g).unwrap().read.newest_held().unwrap().1.clone();
     let s = g;
     let planted = HeldBlob { unit: crate::sync::Unit::thing(s), wrap: osis_crypto::wrap(&mk, &f.id, &f.key, 1).unwrap(), bytes: f.blob.clone() };
-    let o = lp.peers[V].engine.open_entry(&crate::sync::Unit::thing(s), &f.id, &planted.wrap, &planted.bytes, &[], u64::MAX).unwrap();
+    let o = lp.peers[V].engine.open_entry(&crate::sync::Unit::thing(s), &f.id, &planted.wrap, &planted.bytes, &[]).unwrap();
     assert!(matches!(o, crate::sync::Opened::Commit(c, _) if c == w) && !reads(&mut lp, V, g, "w"), "V takes the planted copy, its junk delta refused: {o:?}");
     let (_, held) = r_held(g, w, &entry);
     v_takes(&mut lp, &s, w, &held);
@@ -630,7 +630,7 @@ fn copy_opening_of_a_pending_write_survives_a_restart() {
     let w2 = put(&mut lp, R, g, "w2");
     let s = g;
     let held = r_copy(&mut lp, g, s, w2, 32);
-    let _ = lp.peers[V].engine.open_entry(&crate::sync::Unit::thing(s), &osis_blob::blob_id(&held.bytes), &held.wrap, &held.bytes, &[], u64::MAX).unwrap();
+    let _ = lp.peers[V].engine.open_entry(&crate::sync::Unit::thing(s), &osis_blob::blob_id(&held.bytes), &held.wrap, &held.bytes, &[]).unwrap();
     assert!(lp.peers[V].engine.core.ix.pending.contains_key(&w2), "w2 waits for V's clock");
     lp.peers[V].restart(33).unwrap();
     lp.peers[V].clock.advance(2 * osis_base::format::MAX_DRIFT_MS);
@@ -667,7 +667,7 @@ fn copy_read_below_a_grant_without_history_keeps_its_floor() {
     send_skipping(&mut lp, a, p, &BTreeSet::from([w0]));
     send_skipping(&mut lp, a, n, &BTreeSet::from([w0]));
     // P takes the copy once it holds the grant's epoch: the opening is e0's, not P's newest epoch's
-    assert!(matches!(lp.peers[p].engine.open_entry(&crate::sync::Unit::thing(s), &copy.id, &copied.wrap, &copied.bytes, &[], u64::MAX).unwrap(), crate::sync::Opened::Commit(c, _) if c == w0));
+    assert!(matches!(lp.peers[p].engine.open_entry(&crate::sync::Unit::thing(s), &copy.id, &copied.wrap, &copied.bytes, &[]).unwrap(), crate::sync::Opened::Commit(c, _) if c == w0));
     assert!(reads(&mut lp, p, g, "w0"), "P reads w0 from A's copy");
     let e = &entry.iter().find(|x| x.id == w0).unwrap().entries[0];
     let held = HeldBlob { unit: crate::sync::Unit::thing(s), wrap: e.wraps.iter().find(|(t, _)| *t == g).unwrap().1, bytes: e.blob.clone() };

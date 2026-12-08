@@ -856,7 +856,7 @@ fn ephemeral_entries_live_in_memory() {
     let (b, x) = blob(100, Class::Ephemeral, Some(10 * MAX_DRIFT_MS));
     let (b2, x2) = blob(110, Class::Ephemeral, Some(10 * MAX_DRIFT_MS));
     // every ephemeral operation below writes nothing durable: taking, the engine holding and
-    // releasing, a charge, a verified Delete, the node's own drop, the sweep
+    // releasing, a verified Delete, the node's own drop, the sweep
     dev.faults.forbid_writes(true);
     assert_eq!(st.take_stamped(&s.id, &stamped(&s, b, false), x.clone(), &[]).unwrap(), Code::OK);
     assert_eq!(st.take_stamped(&s.id, &stamped(&s, b2, false), x2.clone(), &[]).unwrap(), Code::OK);
@@ -866,7 +866,6 @@ fn ephemeral_entries_live_in_memory() {
         tx.hold(&b, x.clone(), true).unwrap();
         tx.commit().unwrap();
     }
-    st.set_memory_charge(&b, 5_000).unwrap();
     assert_eq!(st.take_delete(&s.id, &[DeleteItem::sign(&s.write_key(), &s.id.name(), b2)], OPEN).unwrap(), vec![Code::OK]);
     let before = st.usage(&s.id).unwrap().1.bytes;
     st.drop_entry(&s.id, &b, Vec::new()).unwrap();
@@ -880,7 +879,7 @@ fn ephemeral_entries_live_in_memory() {
     assert!(st.kept_bytes(&b).unwrap().is_none(), "released from memory");
     // spec/sync-store.md §6: a tombstone's overhead counts toward the memory cap
     let after = st.usage(&s.id).unwrap().1.bytes;
-    assert!(after > 0 && after < before - 5_000, "the entry left at its charge; what counts now is the two tombstones");
+    assert!(after > 0 && after < before - 100, "the entry left; what counts now is the two tombstones");
     {
         // spec/sync-judgement.md §4 Dropped bodies: never received again ends the node's own
         // tombstones only; a verified Delete's stays
@@ -982,32 +981,6 @@ fn caps_govern_unread_and_the_largest_gives_way() {
     assert!(st.settle_at(Time(0)).unwrap());
     assert!(st.entry(&r.id, &rb).unwrap().is_none(), "r gave way");
     assert_eq!(st.entries(&s1.id).unwrap().len(), 3, "within the total again: nothing else went");
-}
-
-// spec/sync-compaction.md §2 (At a node, for what it reads): an ephemeral body from another
-// node counts at what it takes held under every unit an entry of it is under, an entry logged
-// before the charge and one logged after alike; the charge goes with the last entry naming it.
-#[test]
-fn a_held_ephemeral_body_counts_its_charge_under_each_unit() {
-    let dev = Dev::new();
-    let (r1, r2) = (Sid::new(10), Sid::new(40));
-    let mut st = dev.open();
-    st.set_sync_set(&holding(&[(&r1, Holding::Read), (&r2, Holding::Read)])).unwrap();
-    let (b, x) = blob(300, Class::Ephemeral, Some(10 * MAX_DRIFT_MS));
-    let e = Entry { blob: b, wrap: wrap(1), stamp: None, deposited: false, own: false, role: false, class: Class::Ephemeral, expires: Some(Time(10 * MAX_DRIFT_MS)) };
-    let mem = |st: &Store, s: &Sid| st.usage(&s.id).unwrap().1.bytes;
-    st.log(&r1.id, e.clone(), Some(x.clone()), None).unwrap();
-    let bare = mem(&st, &r1);
-    let held = bare - x.len() as u64 + 5_000;
-    st.set_memory_charge(&b, 5_000).unwrap();
-    st.log(&r2.id, e.clone(), Some(x.clone()), None).unwrap();
-    assert_eq!((mem(&st, &r1), mem(&st, &r2)), (held, held), "both at the charge");
-    for s in [&r1, &r2] {
-        st.drop_entry(&s.id, &b, Vec::new()).unwrap();
-    }
-    st.settle_at(Time(2 * MAX_DRIFT_MS)).unwrap();
-    assert_eq!(st.log(&r1.id, e, Some(x), None).unwrap(), Code::OK);
-    assert_eq!(mem(&st, &r1), bare, "the charge went with its entries");
 }
 
 // spec/sync-streams.md §3 (Node log): one log over every unit; a read of members skips the

@@ -46,8 +46,6 @@ struct Table {
     pends: bool,
     /// Every body opens to a commit held here, bringing something new or not.
     held: Option<bool>,
-    /// Every body opens to an ephemeral commit refused for room, needing this much.
-    no_room: Option<u64>,
     /// Bodies that opened to a pending commit and were not kept.
     unkept: Vec<BlobId>,
     /// What opening a relay-only blob gives (none: it does not open).
@@ -77,9 +75,6 @@ impl Ground for Table {
         self.log.borrow_mut().push(("open", 0));
         self.opened.push(e.blob);
         self.opened_under.push((*s, e.blob));
-        if let Some(need) = self.no_room {
-            return Ok(Opening::NoRoom(need));
-        }
         Ok(match (self.pends, self.held) {
             (true, _) => Opening::Pends,
             (false, Some(gave)) => Opening::Held { gave },
@@ -2564,112 +2559,6 @@ fn a_join_left_in_pages_keeps_s_busy() {
     let r = pull_at(&mut p.a, p.now, Pull { follow: true, ..plain_pull(Some(c), vec![(s, None)], SMALL_REPLY) });
     assert!(!r.more && matches!(r.joins.as_slice(), [(_, Some(_))]), "the stream at its end, the join in pages");
     assert!(!p.a.streams.caught_up(C, &s), "S's join is left in pages");
-}
-
-// spec/sync-compaction.md §2 (Caps: at a node for what it reads, an entry refused for room is
-// fetched again once there is room), spec/sync-streams.md §4 (Full): b, reading S, opens a's
-// ephemeral entry to a commit refused for room. It keeps no entry of it, and once its memory cap
-// has the room the commit needs, S is pulled again from the start and the entry taken; it tells
-// `full` on no join. Fails with a refused entry logged as held, its room mark dropped for a
-// reader, or a reader telling full.
-#[test]
-fn a_reader_fetches_an_entry_refused_for_room_once_room_comes() {
-    let s = sid(1);
-    let mut p = Pair::sharing(&[s]);
-    p.b.table.held = Some(true);
-    let d = p.a.log(s, 100);
-    p.run();
-    p.b.store.set_caps(&caps(&[("memory_bytes", 1_000)]));
-    p.b.table.no_room = Some(5_000);
-    let x = p.a.log_as(s, 120, Class::Ephemeral);
-    p.run();
-    assert_eq!(p.b.table.opened, [d, x]);
-    assert!(p.b.store.entry(&s, &x).unwrap().is_none(), "refused for room, held");
-    // a reader full by its memory cap tells nothing, on a later join either
-    p.b.leave(p.now, s);
-    p.b.join(p.now, s);
-    p.run();
-    assert!(p.b.store.waits_room(&s) && !p.a.streams.known().full(C, &s), "a reader told full");
-    let opened = p.b.table.opened.len();
-    // what opening it again would give, once there is room: not before
-    p.b.table.no_room = None;
-    p.b.store.set_caps(&caps(&[("memory_bytes", 4_000)]));
-    p.run();
-    assert!(p.b.store.entry(&s, &x).unwrap().is_none(), "fetched again with too little room");
-    p.b.store.set_caps(&caps(&[("memory_bytes", 10_000)]));
-    p.run();
-    assert_eq!(p.b.table.opened[opened..], [x], "opened again once");
-    assert!(p.b.store.entry(&s, &x).unwrap().is_some(), "not fetched again with room");
-}
-
-// spec/sync-compaction.md §2 (Caps: checked each time a commit is applied, so also when it
-// applies after waiting, and an entry refused so is not held and is fetched again once there is
-// room), spec/sync-streams.md §4 (Full): node 2 reads T, and node 0's ephemeral
-// write on it, stamped past node 2's drift bound, waits there; S's memory cap at node 2 then
-// falls below what it costs, so applied once its time comes it is refused: no entry of it held,
-// S full. Once the cap rises it is fetched again and reads. Fails with the refused entry kept as
-// held, never fetched again.
-#[test]
-fn a_waiting_ephemeral_commit_refused_for_room_is_fetched_again() {
-    refused_waiting(false);
-}
-
-// As above, node 2 apart from both peers when it is refused: no place passes the entry, so S is
-// not full (no room mark stands); met again with room, it is fetched again.
-#[test]
-fn a_waiting_ephemeral_commit_refused_apart_is_fetched_again() {
-    refused_waiting(true);
-}
-
-fn refused_waiting(apart: bool) {
-    use crate::harness::World;
-    use crate::harness::history::{Gives, three};
-    use osis_base::{Ak, Value, Weak};
-    use osis_crdt::{Op, PathOp, PathSeg};
-    use osis_schema::Codec;
-    use osis_schema::core_types as ct;
-    let (mut w, t, s) = three(Gives::Reads, 1);
-    let notes = Ak::new("doc:notes+.0").unwrap();
-    let at = [PathSeg::Key(Value::Int(1))];
-    let value = Value::Str("x".repeat(200));
-    // node 2's memory cap, by its entry in its account's `caps^.0` (none: the default)
-    let memory_cap = |w: &mut World, bytes: Option<u64>| {
-        let (a, n) = (w.node(2).account.unwrap(), w.engine(2).tid());
-        w.write(2, |e| {
-            let caps = ct::Caps { policy: bytes.map(|b| ("memory_bytes".to_string(), b)).into_iter().collect(), things: Default::default() };
-            let mut m = osis_engine::Mutation::new();
-            m.op(a, &ct::CAPS, PathOp { path: vec![PathSeg::Key(Weak(n).to_value())], op: Op::Set(caps.to_value()) }).unwrap();
-            e.commit(m).unwrap();
-        });
-        w.run();
-    };
-    // runs look 10 s ahead: none reaches the commit's time until the clock is moved
-    w.horizon_ms = 10_000;
-    w.skew(0, osis_base::format::MAX_DRIFT_MS as i64 + 60_000);
-    let id = w.write(0, |e| {
-        let mut m = osis_engine::Mutation::new();
-        m.op(t, &notes, PathOp { path: at.to_vec(), op: Op::Set(value.clone()) }).unwrap();
-        e.write(m).unwrap().unwrap().id
-    });
-    w.run();
-    assert!(w.engine(2).memory_pending(&id), "waits at node 2 for its ts");
-    let blobs = w.engine(2).commit_blobs(&id).unwrap();
-    if apart {
-        w.partition(0, 2);
-        w.partition(1, 2);
-        w.run();
-    }
-    memory_cap(&mut w, Some(1));
-    w.advance(120_000);
-    w.run();
-    assert!(!w.engine(2).memory_pending(&id) && w.engine(2).get_at(&t, &notes, &at).unwrap().is_none(), "refused for room");
-    assert!(blobs.iter().all(|b| w.store(2).entry(&Unit::thing(s), b).unwrap().is_none()), "no entry of it held");
-    assert_eq!(w.store(2).waits_room(&Unit::thing(s)), !apart, "S full by its memory cap while a room mark stands");
-    w.horizon_ms = crate::harness::HORIZON_MS;
-    memory_cap(&mut w, None);
-    w.heal();
-    w.run();
-    assert_eq!(w.engine(2).get_at(&t, &notes, &at).unwrap(), Some(value), "fetched again once there is room");
 }
 
 // spec/sync-status.md §1 (every ephemeral event of S in its memory part listed): an ephemeral

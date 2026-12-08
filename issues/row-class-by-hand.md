@@ -5,7 +5,7 @@
 
 ## Now
 - The store places a row by its transaction's mode (`Transaction::set_memory`), by an aspect key's `+` marker (`Ak::ephemeral`), or by where the row already is (notes/local-store.md, Memory overlay).
-- Engine code sets the mode around memory-class work: `set_memory()` at entry points (`ingest_memory`, `apply_waiting_memory`, `memory_charge`, ephemeral snapshots, compaction weighing, blob reads), `in_class(is_memory_commit(c), ..)` around single rows, and "if `ak.ephemeral()` set memory" in compaction and snapshot code.
+- Engine code sets the mode around memory-class work: `set_memory()` at entry points (`ingest_memory`, ephemeral snapshots, compaction weighing, blob reads), `in_class(is_memory_commit(c), ..)` around single rows, and "if `ak.ephemeral()` set memory" in compaction and snapshot code.
 - Through `Core::memory_tx` the mode also decides whether the HLC is persisted at apply, and which end-of-transaction work runs (`wake_covers`, `apply_destructions`, persisted indexes).
 
 ## Direction

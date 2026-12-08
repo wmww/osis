@@ -8,7 +8,7 @@ use crate::codec::{decode_delta, decode_snapshot, encode_delta, encode_snapshot}
 use crate::fragment::Fragment;
 use crate::seq::SeqContent;
 use crate::stamp::{Dot, Interner};
-use crate::testutil::{MCommit, check_bound, check_lin, frag, history_twins, history_with, mapply, node, ostate, sink_no_seq, snapshot, source, value};
+use crate::testutil::{MCommit, check_lin, frag, history_twins, history_with, mapply, node, ostate, sink_no_seq, snapshot, source, value};
 use crate::tests_seq::{as_carried, map_of_text};
 use crate::testutil::{joined, snap_cx, writer_cx};
 use crate::wire::{Delta, Frontiers, Snapshot};
@@ -403,7 +403,6 @@ fn snapshots(st: &MFrag, mfr: &[(MSource, u64)], gone: &Gone, honest: bool, twin
         }
         if honest {
             let mut back = back.unwrap();
-            check_bound(&sbytes, &back.fragment);
             back.frontiers = back.frontiers.without_zeros();
             assert_eq!(back, Snapshot { fragment: as_carried(&s.fragment), ..s.clone() }, "{what} snapshot round trip");
         }
@@ -441,7 +440,6 @@ fn wire(c: &Case) {
         let bytes = encode_delta(&ours, &cx, None).unwrap();
         assert_eq!(bytes, mbytes, "delta bytes equal the model's");
         let back = decode_delta(&bytes, &cx, &mut Interner::new(), None).unwrap();
-        check_bound(&bytes, &back.fragment);
         assert_eq!(back, ours, "delta round trip");
         let mut fr = crdt_model::received::Received::default();
         fr.add(&w.source, 1, w.hi());

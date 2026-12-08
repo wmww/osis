@@ -3,8 +3,8 @@
 //! that the snapshot would drop, two at least, cost more than `FACTOR` times the snapshot. What a
 //! body costs is what dropping it frees, what holders and peers pay for it: its deltas' bytes,
 //! the pages they link, the tree blobs its values link that no live state links (`body_bytes`,
-//! `freed_under`), `PART_OVERHEAD` per part (`apply::memory::part_weight`, what the node cap
-//! charges) and `ENTRY_CHARGE`. Bodies kept by history (a replaced one in history, a live one
+//! `freed_under`), `PART_OVERHEAD` per part (`apply::memory::part_weight`, what a holder
+//! spends per part) and `ENTRY_CHARGE`. Bodies kept by history (a replaced one in history, a live one
 //! kept while live, spec/history.md §3) are not counted: no snapshot drops them; nor are bodies a
 //! held snapshot already covers (`covered_already`): they drop without a new one.
 
@@ -864,7 +864,7 @@ mod tests {
     /// `e` takes memory-class commit `b` as a pulled entry brings it (`Engine::note_delivered`).
     fn take(e: &mut Engine, b: &[u8]) {
         e.note_delivered(&osis_commit::CommitBlob::decode(b).unwrap());
-        e.ingest_memory(b, u64::MAX).unwrap();
+        e.ingest_memory(b).unwrap();
     }
 
     fn gap_load(e: &mut Engine) -> Load {
