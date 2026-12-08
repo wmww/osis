@@ -7,7 +7,7 @@ Running again since Tess's return.
 ## In flight
 - `davit-harness2-review`: review of harness part 2 (4336cb4fe7; stub content no longer sent by the harness; certificates item left; workflow).
 - `davit-forks-latebox`: build the late-box stale rule (7f2aef8739; replaces "box at a waiting keyset is stale"); Fable design done. Limits accepted by Davit: unaware writer race; shared-epoch writes count on both sides.
-- `davit-admission`: one rule for admission checks (re-checked whenever any input changes, unknown to known included; no self-support); audit, spec, close creation-part-epoch-circular, write-epoch-header-unchecked, forget-created-ignores-record-blobs.
+- `davit-admission-review`: review of c0d78f2ad4 (creation parts wait for no epoch; standing judgements stated; audit in notes/engine-apply.md).
 - `davit-hang`: a hung differential seed (426304194871) — a step budget turns hangs into reported failures; then the hang itself.
 - Issues triage 3 landed (bd9cef40c5): 157 to 127, merged by cause.
 - Snapshot piece 3: indexes on imbl, flattened maps, reviewed and landed (7d3b117572). Left for piece 3: growing map values, persistent `osis_perm::Timeline`, then delete remote `davit-snapshot-reads`.
