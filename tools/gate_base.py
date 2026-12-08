@@ -19,6 +19,13 @@ replay's log (SEL.base.N.log, first lines `gate: base NAME SHA` and `gate: unit 
 to RESULTS as a `gate.base EXIT LOG` line for the summary. When nothing can be compared (BASE is
 HEAD, the build failed: uncommitted changes, a base that does not compile) one log says why
 (`gate: base none: WHY`) and the units stay NEW.
+
+A `--base` gate of a change already on main gates main itself (HEAD is origin/main), so what failed
+since the base may be another job's. There (first-parent commits from the base to HEAD's merge base
+with origin/main, then HEAD if it differs: two or more), one seed of each test passing on the base
+is searched by halving for the commit where it first fails, a bin-at build per probe; each result
+is a `gate.first 0 LOG` line, LOG's first line `gate: first NAME GOOD BAD N SUBJECT` (N commits
+from GOOD to BAD: 1 when found, more when a build between failed).
 """
 import concurrent.futures, json, os, re, shlex, subprocess, sys
 
@@ -148,7 +155,65 @@ def main():
         lines = list(pool.map(one, range(1, len(todo) + 1), todo))
     open(res, "a").writelines(lines)
     print(f"   {len(todo)} NEW seeds replayed on the base {sha[:9]} (the summary says which fail there too)")
+    # one seed per test passing on the base: searched for where it first fails
+    passed = {}
+    for u, l in zip(todo, lines):
+        _, rc, log = l.split()
+        if u[0] not in passed and not gf.replay_failed(u[0], rc, open(log, errors="replace").read()):
+            passed[u[0]] = u
+    if passed:
+        first(sel, res, sha, head, list(passed.values()), bins, dirs, env)
     return 0
+
+
+def first(sel, res, base, head, todo, bins, dirs, env):
+    """Under a gate whose base is older than main's own part of HEAD (`--base`: HEAD holds other
+    jobs' commits after the base), each unit of TODO (failing at HEAD, passing at BASE) searched by
+    halving over the first-parent commits BASE..HEAD for the first where it fails, one tools/bin-at
+    build per probe for every unit whose range holds it. Each unit's FIRST_STAGE log says where."""
+    git = lambda *a: subprocess.run(["git", *a], stdout=subprocess.PIPE, text=True).stdout.strip()
+    om = git("rev-parse", "-q", "--verify", "refs/remotes/origin/main")
+    mb = git("merge-base", "HEAD", om) if om else head
+    points = git("rev-list", "--first-parent", "--reverse", f"{base}..{mb}").split() if git("merge-base", base, mb) == base else []
+    if head != mb:
+        points.append(head)
+    if len(points) < 2:
+        return
+    # per unit: [last index known to pass (-1: the base), first known to fail, stopped by a failed build]
+    state = [[-1, len(points) - 1, False] for _ in todo]
+    open_ = lambda i: not state[i][2] and state[i][1] - state[i][0] > 1
+    print(f"   {len(todo)} NEW tests passing on the base: searching {len(points)} commits for where each first fails", flush=True)
+    probes = 0
+    while any(open_(i) for i in range(len(todo))):
+        w = max((i for i in range(len(todo)) if open_(i)), key=lambda i: state[i][1] - state[i][0])
+        mid = (state[w][0] + state[w][1]) // 2
+        group = [i for i in range(len(todo)) if open_(i) and state[i][0] < mid < state[i][1]]
+        args, seen = [], []
+        for i in group:
+            t = todo[i][2]
+            if t not in seen:
+                seen.append(t)
+                kind, crate, tname = t
+                args += ["-p", crate, "--bin", tname] if kind == "bin" else ["--lib", crate] if kind == "lib" else ["-p", crate, "--test", tname]
+        probes += 1
+        b = subprocess.run([os.path.join(TOOLS, "bin-at"), points[mid], bins, *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        for i in group:
+            if b.returncode:
+                state[i][2] = True
+                continue
+            name, rep, target = todo[i]
+            argv, cwd, e = command(name, rep, target, bins, dirs, env)
+            r = subprocess.run(argv, cwd=cwd, env=e, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            state[i][1 if gf.replay_failed(name, str(r.returncode), r.stdout) else 0] = mid
+    out = []
+    for i, (name, rep, _) in enumerate(todo):
+        lo, hi, _ = state[i]
+        good = points[lo] if lo >= 0 else base
+        log = f"{sel}.first.{i}.log"
+        open(log, "w").write(f"gate: first {name} {good} {points[hi]} {hi - lo} {git('log', '-1', '--format=%s', points[hi])}\ngate: unit {rep}\n")
+        out.append(f"{gf.FIRST_STAGE} 0 {log}\n")
+    open(res, "a").writelines(out)
+    print(f"   {probes} builds searched where {len(todo)} NEW tests first fail (the summary names each commit)")
 
 
 if __name__ == "__main__":

@@ -95,9 +95,14 @@ try:
     git("add", "-A")
     git("commit", "-qm", "base")
     base = git("rev-parse", "HEAD")
-    # HEAD: some_plain also at 7, sim fresh at seed 8
+    # another job: some_plain also at 7; then the gated job (HEAD): sim fresh at seed 8; origin/main
+    # at HEAD, as in a --base gate of a job already on main
+    write(repo, "3, 5, 7", '("drift", 9)')
+    git("commit", "-qam", "other")
+    other = git("rev-parse", "HEAD")
     write(repo, "3, 5, 7", '("drift", 9), ("fresh", 8)')
-    git("commit", "-qam", "head")
+    git("commit", "-qam", "job")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
     git("worktree", "add", "-q", "-b", "task", wt, "HEAD")
 
     # the gate's stage logs at HEAD: seeds 0..8, offset 1 xor'ed in (some_plain fails at 2, 4 and 6,
@@ -154,17 +159,26 @@ try:
     git("checkout", "Cargo.toml", cwd=wt)
     open(res, "w").write(stages)
 
-    # nothing listed: every seed replayed on the base
+    # origin/main at the base (a branch's own gate): its own commits are not searched
+    git("update-ref", "refs/remotes/origin/main", base)
+    run("python3", f"{TOOLS}/gate_base.py", sel, res, base, known, cwd=wt)
+    check("own commits: no search", sum(1 for l in open(res) if l.startswith("gate.first ")), 0)
+    git("update-ref", "refs/remotes/origin/main", "task")
+    open(res, "w").write(stages)
+
+    # nothing listed: every seed replayed on the base, each test passing there searched for
     r = run("python3", f"{TOOLS}/gate_base.py", sel, res, base, known, cwd=wt)
     check("replayed: the branch back", git("symbolic-ref", "--short", "HEAD", cwd=wt), "task")
     check("replayed: one line per seed", sum(1 for l in open(res) if l.startswith("gate.base ")), 7)
     code, lines = summary()
     got = [l for l in lines if l.startswith(("NEW", "ON-BASE", "seed", "base replay"))]
     sha = base[:9]
+    check("searched: one build", "1 builds searched where 2 NEW tests first fail" in r.stdout, True)
+    blame = lambda c, subj: f"; first fails at {c[:9]} ({subj}): a commit of another job makes it that job's regression"
     check("on base", (code, sorted(got)), (1, sorted([
         f"ON-BASE gate.properties  all_plain: its failing seeds fail on the base {sha} too: failing on main, so add its known line (tools/known_failures.txt; notes/gate.md, Known failures)",
         "seed 2 (replay: PROBE_START=2 PROBE_SEEDS=1 cargo test -p probe --test it -- --ignored --exact all_plain) (fails on the base too)",
-        f"NEW   gate.properties  some_plain: 1 of 3 new failing seeds pass on the base {sha} (each failing there too marked)",
+        f"NEW   gate.properties  some_plain: 1 of 3 new failing seeds pass on the base {sha} (each failing there too marked)" + blame(other, "other"),
         "seed 2 (replay: PROBE_START=2 PROBE_SEEDS=1 cargo test -p probe --test it -- --ignored --exact some_plain) (fails on the base too)",
         "seed 4 (replay: PROBE_START=4 PROBE_SEEDS=1 cargo test -p probe --test it -- --ignored --exact some_plain) (fails on the base too)",
         "seed 6 (replay: PROBE_START=6 PROBE_SEEDS=1 cargo test -p probe --test it -- --ignored --exact some_plain)",
@@ -172,7 +186,7 @@ try:
         "seed 7 (replay: PROBE_START=7 PROBE_SEEDS=1 cargo test -p probe --lib -- --ignored --exact tests::lib_plain) (fails on the base too)",
         f"ON-BASE gate.sim  sim-sweep:drift: its failing seeds fail on the base {sha} too: failing on main, so add its known line (tools/known_failures.txt; notes/gate.md, Known failures)",
         'seed 9 (replay: osis_sim::replay("drift", 9)) (fails on the base too)',
-        "NEW   gate.sim  sim-sweep:fresh",
+        "NEW   gate.sim  sim-sweep:fresh" + blame(git("rev-parse", "task"), "job"),
         'seed 8 (replay: osis_sim::replay("fresh", 8))',
     ])))
     # some_plain's new seed listed (KNOWN) and fresh too: only on-base ones left, mergeable

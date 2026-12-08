@@ -46,7 +46,10 @@ A NEW unit naming its seed (a property's `seed N ... (replay: ...)` line, a sim 
 the merge base's binary (tools/gate_base.py: BASE_STAGE, its log's first lines `gate: base NAME SHA`
 and `gate: unit REPLAY`). A failing test whose every NEW unit failed there too is ON-BASE: a failure
 on main, listed for a known line, counted with the KNOWN ones (exit 3 when nothing is NEW); one with
-some is NEW, its seeds failing on the base marked so.
+some is NEW, its seeds failing on the base marked so. When the base is older than main's own part
+of HEAD (a `--base` gate of a change already on main), one such seed per NEW test is searched for
+the commit where it first fails (FIRST_STAGE, its log's line `gate: first NAME GOOD BAD N SUBJECT`),
+which the summary names.
 
 A listed NAME that ran and passed in every stage that ran it (a `test NAME ... ok` line, a sim
 tally of 0 failed) and failed in none is listed under `KNOWN-BUT-PASSED`: its line is stale
@@ -108,6 +111,9 @@ REPLAY = re.compile(r"^gate: replay (\S+) (\S+)$", re.M)
 BASE_STAGE = "gate.base"
 BASE = re.compile(r"^gate: base (\S+) (\S+)\ngate: unit (.+)$", re.M)
 BASE_NONE = re.compile(r"^gate: base none: (.*)$", re.M)
+# its search, under a --base gate, for the commit since the base where a NEW test's seed first fails
+FIRST_STAGE = "gate.first"
+FIRST = re.compile(r"^gate: first (\S+) (\S+) (\S+) (\d+) ?(.*)$", re.M)
 SIM_REPLAY = re.compile(r'osis_sim::replay\("\w+", \d+\)')
 COUNTS = re.compile(r"^counts:((?:[^\s=,]+=\d+)(?:,[^\s=,]+=\d+)*)$")
 SETTING = re.compile(r"^-$|^(\w+=[^\s,]*)(,\w+=[^\s,]*)*$")
@@ -306,13 +312,30 @@ def on_base(results):
             why.append(f"a base replay log without its header: {log}")
             continue
         name, sha, rep = m.groups()
-        if name.startswith("sim-sweep:"):
-            failed = rc != "0" and any(n == name for n, _, _ in sim_failures(text))
-        else:
-            failed = rc != "0" and re.search(rf"^test {re.escape(name)} \.\.\. FAILED$", text, re.M) is not None
-        if failed:
+        if replay_failed(name, rc, text):
             out[(name, rep)] = sha
     return out, why
+
+
+def replay_failed(name, rc, text):
+    """Whether one replay of NAME (exit RC, output TEXT) failed as NAME."""
+    if name.startswith("sim-sweep:"):
+        return rc != "0" and any(n == name for n, _, _ in sim_failures(text))
+    return rc != "0" and re.search(rf"^test {re.escape(name)} \.\.\. FAILED$", text, re.M) is not None
+
+
+def first_fails(results):
+    """{NAME: what the FIRST_STAGE search found} from its results [(stage, exit, log)]: the commit
+    since the base where NAME's seed first fails, or the commits it is narrowed to."""
+    out = {}
+    for _, _, log in results:
+        m = FIRST.search(open(log, errors="replace").read()) if os.path.exists(log) else None
+        if not m:
+            continue
+        name, good, bad, n, subject = m.groups()
+        out[name] = (f"first fails at {bad[:9]} ({subject})" if n == "1" else
+                     f"first fails in {good[:9]}..{bad[:9]} ({n} commits: a build between failed)")
+    return out
 
 
 def failing(lines):
@@ -520,7 +543,8 @@ def main():
         expected.update(l.split()[1] for l in open(sel).read().split("\n") if l.startswith(("run ", "expect ")))
     results = [l.split(" ", 2) for l in open(res).read().split("\n") if l] if os.path.exists(res) else []
     based, base_why = on_base([(r + ["", ""])[:3] for r in results if r[0] == BASE_STAGE])
-    results = [r for r in results if r[0] != BASE_STAGE]
+    first = first_fails([(r + ["", ""])[:3] for r in results if r[0] == FIRST_STAGE])
+    results = [r for r in results if r[0] not in (BASE_STAGE, FIRST_STAGE)]
     ran = collections.Counter(r[0] for r in results)
     names, errs = known(root)
     rows = []  # (kind, stage, text)
@@ -575,6 +599,9 @@ def main():
                 rows.append(("NEW-TEXT", stage, f"{name}: listed ({', '.join(dict.fromkeys(k.issue for k in listed))}), but this failure matches none of its patterns: {miss}"))
             else:
                 rows.append(("NEW", stage, name))
+            if name in first and rows[-1][0].startswith("NEW"):
+                k, st, t = rows[-1]
+                rows[-1] = (k, st, f"{t}; {first[name]}: a commit of another job makes it that job's regression")
             marks = {unit_replay(u) for u in there}
             shown = [s + (" (fails on the base too)" if unit_replay(s) in marks else "") for s in shown]
             rows += [("", "", s) for s in shown[:3]] + ([("", "", f"... {len(shown) - 3} more seeds")] if len(shown) > 3 else [])
