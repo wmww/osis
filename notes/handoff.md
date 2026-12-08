@@ -8,7 +8,7 @@ Running again since Tess's return.
 - `davit-forks-exclusion`: fork piece 4 (exclusion; Foreign and box records deleted; spec/validity.md §5 rewritten from the draft).
 - `davit-order`: order property failures (10 of 24 seeds on main; critical) classified and fixed where not fork code; the covered-drop wake bug.
 - `davit-dropped-lowering-review`: review of the keep-rule fix (82f5059397), plus a view on keeping every valid role commit instead of letting go (letting go keeps causing divergence: case 2 in issues/role-commit-let-go-needed.md).
-- `davit-land-friction`: stale fuzz lock and other recurring land/gate blockers made to fail fast or fix themselves (workflow).
+- `davit-issues3`: issues re-checked against today's work; merged by underlying cause (cleanup).
 - Snapshot piece 3: indexes on imbl, flattened maps, reviewed and landed (7d3b117572). Left for piece 3: growing map values, persistent `osis_perm::Timeline`, then delete remote `davit-snapshot-reads`.
 - Convergence piece 2 engine half, part 1: reviewed and landed (891ee1c897). Left: one want per commit, take_redeliver, take_wakes, let-go forget, Removed spec clauses; issues/stale-role-entries-while-wants-unanswered.md.
 
