@@ -661,8 +661,8 @@ pub(crate) struct Boxing {
 
 /// What a rotation of `a` by `who` records of holder `m`, holding `role`, that it boxes
 /// only up to `boxed` (`None`: not at all) (spec/keys.md §12, Left out): at each role above, each
-/// current keyset of `m` (held valid, listed by no other) blocked at the rotator with the causes
-/// its judgement read (`super::blocking`), and the keysets `a`'s current keysets of that role
+/// held valid keyset of `m` blocked at the rotator that no current keyset reaches through blocked
+/// ones, with the causes its judgement read (`super::blocking`), and the keysets `a`'s current keysets of that role
 /// record already with theirs, a keyset recorded twice taking the union, less those another of
 /// them descends from (a holder left out across rotations records its frontier, not its
 /// history).
@@ -690,9 +690,17 @@ pub(crate) fn left_out(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, role: Role,
         // history box this node holds
         let view = tx.core.epochs(m);
         let current: Vec<Epoch> = held.valid.keys().filter(|q| !held.valid.values().any(|l| l.contains(q)) && !view.as_ref().is_some_and(|v| v.role(r).superseded(q))).copied().collect();
-        for k in current {
+        // down the lists from the current keysets to the first blocked on each path: every held
+        // keyset the epoch's judgement reads (spec/keys.md §11, left out with nothing recorded)
+        let (mut todo, mut seen) = (current, BTreeSet::new());
+        while let Some(k) = todo.pop() {
+            if !seen.insert(k) {
+                continue;
+            }
             if let Some((_, causes)) = super::blocking(tx, who, m, r, &k, &deps, super::Walk::Encrypt)? {
                 ks.entry(k).or_default().extend(causes);
+            } else if let Some(l) = held.valid.get(&k) {
+                todo.extend(l.iter().filter(|q| held.valid.contains_key(*q)).copied());
             }
         }
         if ks.is_empty() {
@@ -705,16 +713,15 @@ pub(crate) fn left_out(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, role: Role,
 }
 
 /// The holders of `a` epoch `e` of role `r` leaves out with nothing recorded (spec/keys.md §11,
-/// Encrypting under): holding `r` or more for keys with key access and a standing for keys at
-/// `r` (`seal_role`), boxed nothing at `e` by a held valid body, and named in no left-out record
-/// at `e`. None at an epoch of a derived role, which boxes no holder.
+/// Encrypting under): holding `r` or more for keys with key access, boxed nothing at `e` by a
+/// held valid body, and named in no left-out record at `e`. None at an epoch of a derived role, which boxes no holder.
 ///
 /// Invariant: `e` covers no departure below such a holder that this node knows of, so the walk
 /// judges `e` as boxing it at each of its held keysets (`super::walk_from`): a node told of no
 /// departure re-seals it at an older one, which the departed party opens, so a node knowing one
-/// writes nothing under `e`. A holder this node seals nothing at `r` for want of a standing
-/// taken in (the other side's grant of it, ForkGrant `KeyHolder`) is none: no rotation here
-/// could box it, so each would block again. Who writes the inputs: boxes and records by `a`'s
+/// writes nothing under `e`. A rotation leaving such a holder out records it (`left_out`), so
+/// one that cannot box it (no standing taken in, ForkGrant `KeyHolder`) blocks nothing. Who
+/// writes the inputs: boxes and records by `a`'s
 /// writers; the holders by the walk. A box or record that does not reach this node only blocks
 /// more.
 pub(crate) fn unrecorded_out(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Result<Vec<Tid>> {
@@ -730,14 +737,7 @@ pub(crate) fn unrecorded_out(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Re
         return Ok(out);
     }
     let recs = records_at(tx, a, r, e)?;
-    let mut kept = Vec::new();
-    let out: Vec<Tid> = out.into_iter().filter(|m| keyed(tx.core, a, m) && !recs.contains_key(m)).collect();
-    for m in out {
-        if seal_role(tx, a, &m, r)? >= Some(r) {
-            kept.push(m);
-        }
-    }
-    Ok(kept)
+    Ok(out.into_iter().filter(|m| keyed(tx.core, a, m) && !recs.contains_key(m)).collect())
 }
 
 /// The left-out records at `a`'s epoch `e` of role `r` (spec/keys.md §12, Left out) taken in

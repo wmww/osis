@@ -664,3 +664,45 @@ fn own_writes_seal_under_their_named_epoch_in_any_interleaving() {
         assert_eq!(lp.peers[DAVE].engine.get(&y, &m0).unwrap(), local, "seed {seed}, steps {steps:?}: Dave reads what Bob read");
     }
 }
+
+/// Bob knows Q's removal from X and holds X's keyset made with it; Dave, an admin of X and of Y
+/// not told of it, rotates X (Q boxed) and grants X read on Y at that keyset, which Bob never
+/// takes, so Bob seals X at nothing (spec/keys.md §12 Standing for keys). Bob rotates Y, leaving
+/// X out with nothing recorded, and writes; Dave re-seals X into that epoch at his keyset of X.
+/// The epoch still leaves X out with nothing recorded at Bob, so it is blocked there (§11) and
+/// Q opens nothing Bob wrote (failed: a holder sealed nothing for want of a standing taken in
+/// counted as none, and Q opened Bob's write through Dave's re-seal).
+#[test]
+fn an_epoch_leaving_out_a_holder_whose_grant_is_not_taken_in_is_blocked() {
+    let mut lp = synced(4);
+    let tid = |lp: &LocalPeer, i: usize| lp.peers[i].engine.tid();
+    let (q, dave) = (tid(&lp, Q), tid(&lp, DAVE));
+    let x = sealable_actor(&mut lp, P);
+    lp.peers[P].engine.grant(&x, &dave, &grant(Role::Admin)).unwrap();
+    lp.peers[P].engine.grant(&x, &q, &grant(Role::Read)).unwrap();
+    lp.sync_all().unwrap();
+    let y = target_thing(&mut lp, BOB);
+    lp.peers[BOB].engine.grant(&y, &dave, &grant(Role::Admin)).unwrap();
+    lp.sync_all().unwrap();
+    // Dave rotates X, boxing Q; Q takes it, Bob never does
+    let rot = lp.peers[DAVE].engine.rotate_leaving_out(&x, &[Role::Read], &[]).unwrap().unwrap();
+    send_skipping(&mut lp, DAVE, Q, &BTreeSet::new());
+    let q_keys = held_by(&lp, Q, &[x]);
+    // P removes Q; Bob takes all of it, Dave nothing
+    let before = lp.commit_ids(P);
+    lp.peers[P].engine.lower(&x, &Lowering { holder: q, new: None, retain: None }).unwrap();
+    let rm = *lp.commit_ids(P).difference(&before).next().unwrap();
+    send_skipping(&mut lp, P, BOB, &BTreeSet::new());
+    lp.peers[DAVE].engine.grant(&y, &x, &grant(Role::Read)).unwrap();
+    send_skipping(&mut lp, DAVE, BOB, &BTreeSet::from([rot]));
+    let cap = lp.peers[BOB].engine.run(|tx| super::members::seal_role(tx, &y, &x, Role::Read)).unwrap();
+    assert!(cap < Some(Role::Read), "Bob seals X at nothing: {cap:?}");
+    super::tests::rotate_as(&mut lp, BOB, y, &BTreeSet::from([Role::Sync, Role::Read]), &[]).unwrap();
+    lp.role_duties(BOB).unwrap();
+    put_on(&mut lp, BOB, y, "k", 1);
+    let written = newest_read(&lp, BOB, y).unwrap();
+    send_skipping(&mut lp, BOB, DAVE, &BTreeSet::from([rm]));
+    lp.role_duties(DAVE).unwrap();
+    lp.peers[DAVE].engine.reseal_after_pass(&y).unwrap();
+    assert!(!openable(&mut lp, DAVE, &[x, y], q, q_keys).contains(&(y, Role::Read, written)), "Q opens what Bob wrote knowing its removal");
+}

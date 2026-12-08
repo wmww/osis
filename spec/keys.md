@@ -237,7 +237,7 @@ A node encrypts only under an epoch not blocked at it: one that covers every dep
   - e has a box to a holder M naming an epoch of M blocked at the node, whatever the node's role on A or M; through a joint box only when every epoch it names is, or one is by a box;
   - e has a stale box (§5), whatever the node's role on A;
   - the node may rotate r, and e has a box to a holder past its key access to A;
-  - e leaves a holder M out with nothing recorded: r is a boxed role of A, M holds r or more on A for keys with key access and the node boxes it at r (§12 Standing for keys), no held valid `secrets.0` body of A puts a box to M at e, and no record taken in at e names M. e is then judged as having a box to M at each held valid keyset of M of role r, each a box put later (§5 Stale).
+  - e leaves a holder M out with nothing recorded: r is a boxed role of A, M holds r or more on A for keys with key access, no held valid `secrets.0` body of A puts a box to M at e, and no record taken in at e names M. e is then judged as having a box to M at each held valid keyset of M of role r, each a box put later (§5 Stale).
 - A keyset of M that M is left out at, for a role of a thing, is blocked at the node by a box.
 - An epoch e of a holder whose secret the node lacks is blocked at it when e has a stale box, whatever the node's role on that holder, or when the earliest held valid `keys.0` body writing e as a keyset is ordered (spec/validity.md §1.2) before the newest grant write that an epoch covering a departure from that holder the node knows of, other than its own, must name (the earliest tail write giving its holder less than the role, when one is needed, and every tail write giving the role or more that counts; §10 Covers).
   - Such an epoch is judged by order and its stale boxes alone. A keyset of M made without knowing a departure from M but ordered after it, or whose earliest body the node holds is a later re-write so ordered (a compaction snapshot), is sealed to, and the party removed from M opens what the node so seals until M's keyset made knowing it reaches the node.
@@ -284,7 +284,7 @@ Every current holder of a role is boxed at each of its current epochs, at the ne
 - **Left out**: a rotation, or a grant by a writer of A, that boxes nothing of role r to a holder M with key access holding r on A for keys writes a left-out record of M (§5). For a grant, M is its grantee.
   - The record lists the keysets of M of role r it leaves M out at, each with its causes.
   - A rotation or grant boxing M at r records nothing of M.
-  - The keysets are each current keyset of M of role r blocked at the writer, and those the records taken in at A's current epochs of r name for M, less each that another of them descends from.
+  - The keysets are each held valid keyset of M of role r blocked at the writer, and those the records taken in at A's current epochs of r name for M, less each that another of them descends from.
   - A keyset is judged blocked at r whether or not a lower role left M out.
   - A keyset recorded more than once takes the union of its causes.
   - The **causes** of a keyset k are the commits the writer's judgement of k read that a later commit can void or undo. Every block has one:
