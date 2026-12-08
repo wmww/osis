@@ -727,17 +727,13 @@ pub(crate) fn rotation_required(ak: &str, f: &Fragment, own: &dyn Fn(&osis_crdt:
         return Some(Role::Admin);
     }
     let mut top = Role::Write;
-    // a box record or left-out record needs the role its key names, as the box (spec/wire.md §7)
-    for (f, beside) in [(crate::flows::SEALED, true), (crate::flows::OUT, false)] {
-        let Some(field) = st.field(f) else { continue };
+    // a grant's left-out record needs the role its key names, as the box (spec/wire.md §7); a
+    // rotation of its role removes it
+    if let Some(field) = st.field(crate::flows::OUT) {
         let Some(osis_crdt::SlotRef::Frag(Fragment::Map(m))) = field.slot(osis_crdt::Encoding::Map).filter(|_| !field.has_reset()) else { return Some(Role::Admin) };
         for (_, _, k, _) in m.entries() {
             let role = k.and_then(|k| typed(k, "box_key")).and_then(|k| ct::BoxKey::from_value(&k).ok()).map(|k| k.role);
-            // a box record rides with the keyset of its role, a rotation's (spec/validity.md §5.5 Box
-            // records): one beside none is no rotation, admin (else a writer's bare records, each
-            // live, grow the current key commits without bound); a grant's left-out record rides
-            // with no keyset, and a rotation of its role removes it
-            top = top.max(role.filter(|r| !beside || st.field(osis_keys::aspects::keyset_field(*r)).is_some()).unwrap_or(Role::Admin));
+            top = top.max(role.unwrap_or(Role::Admin));
         }
     }
     Some(top)

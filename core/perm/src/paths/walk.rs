@@ -1501,6 +1501,40 @@ impl Walk {
         self.seeds_of(r).into_iter().map(|j| self.it(j).id.0).collect()
     }
 
+    /// The fork lowerings of fights `fights` (spec/validity.md §5.4): each fight, and every held
+    /// lowering that cannot stand beside one (§5.2): one its seeds take, one whose seeds take it,
+    /// or one ordered before it that lowers a hop it rests on. Only lowerings on the hops a fight
+    /// rests on can take it, so a fight costs its seeds and those lowerings' seeds.
+    pub(super) fn fork_lowerings(&mut self, fights: &[WriteId]) -> BTreeSet<WriteId> {
+        let mut out = BTreeSet::new();
+        for id in fights {
+            let Some(&r) = self.ids.get(id) else { continue };
+            if !self.it(r).lowering() {
+                continue;
+            }
+            out.insert(*id);
+            for j in self.seeds_of(r) {
+                if self.it(j).lowering() {
+                    out.insert(self.it(j).id);
+                }
+            }
+            let key = self.it(r).key;
+            let hops: Vec<E> = self.it(r).rests().collect();
+            for h in hops {
+                let setters: Vec<(Key, Slot)> = self.ed(h).setters.iter().copied().collect();
+                for (k, l) in setters {
+                    if l == r || !self.it(l).lowering() || out.contains(&self.it(l).id) {
+                        continue;
+                    }
+                    if k < key || self.seeds_of(l).contains(&r) {
+                        out.insert(self.it(l).id);
+                    }
+                }
+            }
+        }
+        out
+    }
+
     /// Entries kept in memory: parts, grants, applied writes, events.
     pub(super) fn footprint(&self) -> u64 {
         let comps: usize = self.comps.values().map(|c| c.events.len()).sum();

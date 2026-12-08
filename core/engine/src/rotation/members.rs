@@ -129,110 +129,45 @@ pub(crate) fn grant_keyless(core: &mut Core, target: &Tid, holder: &Tid) -> bool
     osis_keys::key_access(gs).contains(&(*target, *holder))
 }
 
-/// The held keysets of role `r` of thing `m` (spec/keys.md §5 Holders' keysets): the valid ones from `keysets`
-/// (a foreign one among them: its list keeps what it lists stale, Foreign), and `k`, when it is
-/// none of those, if held invalid.
+/// The held keysets of role `r` of thing `m` (spec/keys.md §5 Holders' keysets): the valid ones
+/// from `keysets`, and `k`, when it is none of those, as stale (`invalid`) where it is held
+/// invalid or a valid body of it is held that waits (Stale).
+///
+/// Invariant: exclusion never decides what a key opens (spec/validity.md §5.4): a box at a
+/// keyset of the other side of a fight, or one waiting for what it names, is stale, so a node
+/// knowing a departure never encrypts under an epoch boxing a party at it (ForkGrant
+/// `FG_text`). Who writes the inputs: the box's writer names the keyset; the keyset's writers
+/// and this node's reading make it wait.
 pub(crate) fn keysets_of(tx: &mut Tx<'_>, m: &Tid, r: Role, k: Option<&Epoch>) -> Result<Keysets> {
     let mut out = Keysets::default();
     for (_, e, x) in tx.core.keysets_of(m).filter(|x| x.0 == r) {
         out.valid.insert(e, x.lists.clone());
     }
     if let Some(k) = k.filter(|k| !out.valid.contains_key(k))
-        && tx.core.keyset_invalid(m, r, k)
+        && (tx.core.keyset_invalid(m, r, k) || tx.core.ix.keysets.contains_key(&(*m, r, *k)))
     {
         out.invalid.insert(*k);
     }
     Ok(out)
 }
 
-/// The invalid commits whose `keys.0` body of `m` writes `k` as its keyset of `r`, where `k` is
-/// held invalid (`Core::keyset_invalid`): a stale box's causes (Left out).
+/// The commits writing `m`'s keyset `k` of `r` that make a box at it stale (`keysets_of`): the
+/// invalid ones where `k` is held invalid (`Core::keyset_invalid`), else the commits whose writes
+/// of it its held valid bodies hold, where it waits: a stale box's causes (Left out).
 fn invalid_writers(core: &Core, m: &Tid, r: Role, k: &Epoch) -> BTreeSet<CommitId> {
-    match core.keyset_invalid(m, r, k) {
-        true => core.ix.keysets_invalid.of(&(*m, r, *k)).iter().copied().collect(),
-        false => BTreeSet::new(),
+    if core.keyset_invalid(m, r, k) {
+        return core.ix.keysets_invalid.of(&(*m, r, *k)).iter().copied().collect();
     }
-}
-
-/// Foreign keysets (spec/validity.md §5.4 Foreign): a held valid keyset k of role r of
-/// thing x is foreign when its box records (`Indexes::sealed`: written by a commit writing
-/// k's keyset) name a keyset held invalid or foreign here. So k is foreign when the own records,
-/// followed through held valid keysets, reach one held invalid: memoized per keyset
-/// (`Core::foreign_of`).
-///
-/// Invariant: a foreign epoch rests on a write the node's side does not apply (one side per
-/// party, notes/disputes.md Rotations under a fork), so it supersedes nothing here and makes no
-/// rotation due here (`RoleEpochs::set_foreign`, `rotation_due`); it is blocked here by the very
-/// box that makes it foreign (a box naming a keyset held invalid is stale, `box_blocked`; one
-/// naming a foreign keyset is blocked through the box walk at that keyset's own such box,
-/// `blocked_epoch`), so nobody here encrypts under it; a rotation here carries it in its history
-/// box and lists it nowhere (`osis_keys::rotate_leaving_out`). To what holds a role on x, a
-/// foreign keyset's list keeps what it lists stale, so a party removed below a knowing keyset
-/// made foreign by an honest race is kept out above it
-/// (`a_box_naming_an_invalid_keyset_is_recorded_with_its_rotation`), but it anchors
-/// nothing and is sealed to nowhere (`sealing_at`; a stale keyset Seal then gives is blocked,
-/// `seal_blocked`): counted as any keyset there, or listed by rotations, a fork below x makes
-/// each side's keysets of x stale above x at the other, which leaves x out and re-keys it in
-/// turn for good (ForkDepth `FD_fork_builder`, `FD_fork_list`;
-/// `fork_two_below_one_side_first_stops_rotating`). Who writes the inputs: a box record
-/// is written by the writer of `x`'s rotation commit (a party on the other side of a fork on a
-/// holder among them); a keyset is held invalid by this node's own walk (a removed party's
-/// forgery, the other side's rotations, a keyset planted at some nodes only). A writer of `x`
-/// may re-write any keyset of `x`, one this node made included, beside a record naming a keyset
-/// held invalid here, making it foreign (spec/validity.md §5.4 Foreign reads any commit writing the
-/// keyset): that costs a rotation, never a leak, as a foreign epoch only stops superseding, so what it listed stays current here and is
-/// judged by the ordinary rules (an uncovered departure there is due as ever).
-pub(crate) fn is_foreign(core: &Core, x: &Tid, r: Role, k: &Epoch) -> bool {
-    core.foreign_of.get(&(*x, r, *k), || foreign_walk(core, x, r, k))
-}
-
-/// `is_foreign` computed: the box records from `k` on, walked to a keyset held invalid. A kept
-/// answer of a keyset met stands for the walk from it (the same walk's answer, whatever loops),
-/// so a chain of holders, each boxed at the one above, costs a step per keyset, not per chain.
-fn foreign_walk(core: &Core, x: &Tid, r: Role, k: &Epoch) -> bool {
-    if core.keyset(x, r, k).is_none() {
-        return false;
-    }
-    let mut seen = BTreeSet::from([(*x, *k)]);
-    let mut todo = vec![(*x, *k)];
-    while let Some((y, j)) = todo.pop() {
-        let Some(at) = core.ix.sealed.get(&(y, r, j)) else { continue };
-        for (h, js) in &at.keysets {
-            for i in js {
-                if core.keyset_invalid(h, r, i) {
-                    return true;
-                }
-                if core.keyset(h, r, i).is_none() || !seen.insert((*h, *i)) {
-                    continue;
-                }
-                if core.foreign_of.held(&(*h, r, *i)).is_some() {
-                    if is_foreign(core, h, r, i) {
-                        return true;
-                    }
-                    continue;
-                }
-                todo.push((*h, *i));
-            }
-        }
-    }
-    false
-}
-
-/// Marks the foreign epochs of thing `a` in `view`, its epochs as this node holds them
-/// (`RoleEpochs::set_foreign`): those whose held valid keyset is foreign (`is_foreign`).
-pub(crate) fn set_foreign(core: &Core, a: &Tid, view: &mut osis_keys::ThingEpochs) {
-    for r in ROLES {
-        let found: Vec<Epoch> = view.role(r).epochs().map(|(e, _)| *e).filter(|e| is_foreign(core, a, r, e)).collect();
-        for e in found {
-            view.role_mut(r).set_foreign(&e);
-        }
+    match core.ix.keysets.get(&(*m, r, *k)) {
+        Some(x) if core.keyset(m, r, k).is_none() => x.by.clone(),
+        _ => BTreeSet::new(),
     }
 }
 
 /// Marks the epochs of thing `a` in `view` whose keyset is not taken in here
 /// (`RoleEpochs::set_waiting`, spec/keys.md §9 Established and current): a body of it is noted,
-/// but it is not held (`Core::keyset`: its lowerings and causes), a keyset of a holder its box
-/// records name is not taken in (`Core::named_held`), or an epoch it lists waits.
+/// but it is not held (`Core::keyset`: its lowerings and causes), a keyset of a holder its
+/// rotation commit's boxes name is not taken in (`Core::named_held`), or an epoch it lists waits.
 ///
 /// Invariant: an epoch is established only with what its keyset names, so a node never takes in
 /// a rotation that left a holder out or boxed it at a keyset it lacks while sealing that holder
@@ -242,8 +177,7 @@ pub(crate) fn set_foreign(core: &Core, a: &Tid, view: &mut osis_keys::ThingEpoch
 /// as a part does: supersedes nothing, so the records before it keep counting until it arrives
 /// (its rotator holds all it names). Who writes the inputs: the keyset's writers; one naming what
 /// never comes stalls only that epoch and those listing it, which its holders' rotations pass by
-/// (a writer re-writing an honest keyset with such a name forces a rotation, as a re-write making
-/// it foreign does).
+/// (a writer re-writing an honest keyset with such a name forces a rotation).
 pub(crate) fn set_waiting(core: &Core, a: &Tid, view: &mut osis_keys::ThingEpochs) {
     for r in ROLES {
         // ascending n: a keyset lists only epochs below its own, so each is judged after those
@@ -268,10 +202,9 @@ fn waiting(core: &Core, a: &Tid, r: Role, e: &Epoch) -> bool {
     if !core.ix.keysets.contains_key(&(*a, r, *e)) {
         return false;
     }
-    if core.keyset(a, r, e).is_none() {
-        return true;
-    }
-    core.ix.sealed.get(&(*a, r, *e)).is_some_and(|s| s.keysets.iter().any(|(m, ks)| ks.iter().any(|k| !core.named_held(m, r, k))))
+    let Some(k) = core.keyset(a, r, e) else { return true };
+    // the keysets its rotation commit's boxes name (a snapshot's copies by their stamps)
+    k.by.iter().filter_map(|c| core.ix.sealed.get(&(*a, r, *e, *c))).any(|s| s.keysets.iter().any(|(m, ks)| ks.iter().any(|k| !core.named_held(m, r, k))))
 }
 
 /// The holders of `a` for keys a box of role `r` to which goes past their key access: those
@@ -424,9 +357,8 @@ pub(crate) fn rekey_due(tx: &mut Tx<'_>, a: &Tid, m: &Tid, r: Role) -> Result<bo
 }
 
 /// Whether `a` leaves `m` out of `r` at a current keyset of `m` (`left_out_at`): a held valid
-/// one no other held valid keyset that is not foreign lists, and none this node's view of `m`
-/// holds superseded (a foreign keyset is listed nowhere, superseded by the history box of the
-/// rotation carrying it, so the re-key's rotator holds it superseded). Read by the re-key
+/// one no other held valid keyset lists, and none this node's view of `m` holds superseded
+/// (by a history box, at a node holding its secret). Read by the re-key
 /// (`rekey_due`) and by reader boxes (`readers::counted`); it reads no boxes.
 pub(crate) fn out_at_current(tx: &mut Tx<'_>, a: &Tid, m: &Tid, r: Role) -> Result<bool> {
     let out = left_out_at(tx, a, m, r)?;
@@ -434,11 +366,8 @@ pub(crate) fn out_at_current(tx: &mut Tx<'_>, a: &Tid, m: &Tid, r: Role) -> Resu
         return Ok(false);
     }
     let held = keysets_of(tx, m, r, None)?;
-    // a foreign keyset supersedes nothing (spec/validity.md §5.4 Foreign)
-    let listing: Vec<&BTreeSet<Epoch>> = held.valid.iter().filter(|(k, _)| !is_foreign(tx.core, m, r, k)).map(|(_, l)| l).collect();
-    // and none this node's view of `m` holds superseded: a foreign keyset is listed nowhere, its
-    // supersession read from the history box of the rotation carrying it, at a node holding its
-    // secret (spec/keys.md §1 Supersedes; the re-key's rotator does)
+    let listing: Vec<&BTreeSet<Epoch>> = held.valid.values().collect();
+    // and none this node's view of `m` holds superseded (spec/keys.md §1 Supersedes)
     let view = tx.core.epochs(m);
     let current = |q: &Epoch| held.valid.contains_key(q) && !listing.iter().any(|l| l.contains(q)) && !view.as_ref().is_some_and(|v| v.role(r).superseded(q));
     Ok(out.keys().any(current))
@@ -566,15 +495,12 @@ fn sealing_at(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, role: Role) -> Resul
     let (mut keysets, mut secrets, mut top) = (BTreeMap::new(), BTreeMap::new(), None);
     for r in ROLES.into_iter().filter(|r| *r <= role) {
         let held = keysets_of(tx, m, r, None)?;
-        // a foreign keyset anchors nothing and is sealed to nowhere (spec/validity.md §5.4
-        // Holders, Foreign): its list keeps what it lists stale all the same
-        let foreign: BTreeSet<Epoch> = held.valid.keys().filter(|k| is_foreign(tx.core, m, r, k)).copied().collect();
-        let anchors: BTreeSet<Epoch> = anchors(tx, a, m, r)?.difference(&foreign).copied().collect();
+        let anchors: BTreeSet<Epoch> = anchors(tx, a, m, r)?;
         // a candidate carries a KEM key or its secret is held here (spec/keys.md §12 Seal). A
         // candidate below a KEM-less one is stale: `m` is left out (blocked by a box), never
         // sealed where a party removed since may be
         let bare: BTreeSet<Epoch> = held.valid.keys().filter(|k| tx.core.keyset(m, r, k).is_none_or(|x| x.kem_in.is_none()) && own.as_ref().is_none_or(|e| !e.role(r).is_established(k) || e.role(r).secret(k).is_none())).copied().collect();
-        let skip: BTreeSet<Epoch> = tainted(tx, m, r)?.union(&foreign).chain(&bare).copied().collect();
+        let skip: BTreeSet<Epoch> = tainted(tx, m, r)?.union(&bare).copied().collect();
         let seal = osis_keys::seal_keyset(&held, &anchors, &skip);
         // a holder whose current secret this node holds (a mint admin, its rotator going
         // through it) is boxed symmetrically at its newest current epoch where Seal's keysets give
@@ -627,7 +553,6 @@ fn seal_blocked(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, r: Role, ks: &BTre
     let held = keysets_of(tx, m, r, None)?;
     let mut why = BTreeMap::new();
     for k in ks {
-        // stale: Seal gives it only where the keyset listing it is foreign (no candidate)
         if out.contains_key(k) || osis_keys::stale(k, &held, &BTreeSet::new()) || stale_unwritten(tx.core, m, r, k, &held).is_some() {
             why.insert(*k, super::Block::Box);
         } else if let Some((b, _)) = super::blocking(tx, who, m, r, k, deps, super::Walk::Encrypt)? {
@@ -671,8 +596,8 @@ pub(crate) fn left_out(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, role: Role,
             }
         }
         let held = keysets_of(tx, m, r, None)?;
-        // current as `rekey_due` reads it: a foreign keyset a rotation carries is superseded
-        // where this node holds that rotation's secret
+        // current as `rekey_due` reads it: listed by no held valid keyset, superseded by no
+        // history box this node holds
         let view = tx.core.epochs(m);
         let current: Vec<Epoch> = held.valid.keys().filter(|q| !held.valid.values().any(|l| l.contains(q)) && !view.as_ref().is_some_and(|v| v.role(r).superseded(q))).copied().collect();
         for k in current {
@@ -703,8 +628,8 @@ pub(crate) fn unrecorded_out(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Re
     if super::role_boxed(tx.core, a, r).is_none() {
         return Ok(Vec::new());
     }
-    // every box a held valid body put at `e`, as Stale reads them (a rotation foreign here removes
-    // boxes at epochs it does not supersede here), and the open-form boxes of the state
+    // every box a held valid body put at `e`, as Stale reads them, and the open-form boxes of
+    // the state
     let mut boxed: BTreeSet<Tid> = boxed_keysets(tx, a, r, e)?.into_iter().map(|x| x.0).collect();
     boxed.extend(tx.core.ix.boxed.get(&(*a, r, *e)).into_iter().flat_map(|x| x.keysets.keys().copied()));
     let out: Vec<Tid> = tx.core.key_holders(a).into_iter().filter(|(m, role)| *role >= r && !m.is_public() && !boxed.contains(m)).map(|x| x.0).collect();
@@ -760,7 +685,7 @@ pub(crate) fn boxed_keysets(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Res
 /// The box clauses of `a`'s epoch `e` of role `r` (spec/keys.md §11, Encrypting under), with
 /// their causes (Left out), `None` when none holds: a stale box (rule 2), a box to a holder
 /// that a held valid `secrets.0` body of `a` puts at `e` (`Indexes::boxed`: whatever later
-/// bodies write at its key, so a rotation foreign here removing it hides nothing) or, for a
+/// bodies write at its key) or, for a
 /// frozen epoch, the box to the mint admin at its epoch of it (`EpochInfo::frozen_base`), naming a
 /// keyset of it held invalid, tainted, or listed by a held valid keyset of it; or a box so
 /// naming a keyset `a` leaves its holder out at (`left_out_at`). The causes: each listing keyset's rotation commit, the invalid rotation

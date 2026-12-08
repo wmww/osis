@@ -228,7 +228,7 @@ fn removals(carried: &BTreeMap<Role, BTreeSet<Epoch>>, held_secrets: &Secrets) -
 /// seen, with no valid rotation commit or snapshot, never count), boxes for every holder holding
 /// the role (mint admin included while its record grant stands), the history box of every
 /// distinct earlier established secret held with `names` (spec/keys.md §7 History: the departures from
-/// `thing` the rotator holds), the keyset listing every current and unsuperseded epoch but foreign ones, and the removal of the role's boxes at the epochs whose
+/// `thing` the rotator holds), the keyset listing every current and unsuperseded epoch but derived ones, and the removal of the role's boxes at the epochs whose
 /// secret is held. No current secret is needed: an epoch the rotator cannot open is superseded
 /// unread, and a holder of its secret adds it to the new epoch's history (`history_adds`).
 /// `held` is the rotator's established view of the thing (derived epochs included);
@@ -301,10 +301,8 @@ pub fn rotate_leaving_out(thing: &Tid, roles: &BTreeSet<Role>, held: &ThingEpoch
         let entry = HistoryEntry { earlier: earlier.clone(), names: names.to_value(), floor, roles };
         secrets.history.insert(history_key(r, &epoch), seal_history(&secret, thing, r, &epoch, &entry)?);
         // the keyset lists its current epochs but derived ones (every rotation supersedes them,
-        // spec/keys.md §1 Supersedes) and foreign ones (spec/validity.md §5.4 Foreign: its
-        // history box carries them; listed, the other side of a fork below would find its own
-        // keysets stale, ForkDepth `FD_fork_list`)
-        let listed: BTreeSet<Epoch> = current.iter().filter(|e| re.provenance(e) != Some(Provenance::Derived) && !re.is_foreign(e)).copied().collect();
+        // spec/keys.md §1 Supersedes)
+        let listed: BTreeSet<Epoch> = current.iter().filter(|e| re.provenance(e) != Some(Provenance::Derived)).copied().collect();
         let mut ks = keyset(r, &epoch, &secret, &listed, names, !bare.contains(&r));
         // a keyset with no cause is never recorded (spec/wire.md §7 Left out: nonempty, a reader
         // takes such a body as bad input); it would count for nothing (spec/keys.md §12 Left
@@ -344,10 +342,6 @@ pub fn rotate_leaving_out(thing: &Tid, roles: &BTreeSet<Role>, held: &ThingEpoch
             box_items(thing, m, &items, rng, &mut secrets)?;
         }
     }
-    // each box to a holder recorded beside its keyset, naming the keysets the box names
-    // (spec/validity.md §5.5 Box records): what makes the new epoch foreign where one is held
-    // invalid or foreign
-    keys.sealed = secrets.boxes.iter().filter(|(k, _)| !k.holder.0.is_public()).map(|(k, b)| (k.clone(), box_keysets(b).into_iter().collect())).collect();
     Ok(Rotation { rotated, secrets, keys, names: names.clone(), wrap })
 }
 

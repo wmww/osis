@@ -162,9 +162,6 @@ aspect keys.0: struct {
     write 1: option<keyset>,
     admin 2: option<keyset>,
     sync 7: option<keyset>,
-    /// Per box of the thing's secrets to a holder, keyed as that box, the keysets of the
-    /// holder it names: written with the box, whoever boxes (spec/keys.md §5, Stale).
-    sealed 8: map<box_key, set<epoch>> = {},
     /// Per sync epoch and 32-byte public step key, its claim epoch: the read epoch whose roles
     /// secret its step secret takes, put by a reader whose claims use it (spec/sync-store.md §3).
     steps 9: map<step_key, epoch> = {},

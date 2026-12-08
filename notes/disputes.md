@@ -15,11 +15,11 @@ Principle: a side is an ordinary view. A node runs the ordinary rules over held 
 
 ## The coherence rule
 No rule names the other side or asks whether a dispute is open, except in:
-1. **Walk** (osis-perm `paths`): trust set input and dispute detection.
+1. **Walk** (osis-perm `paths`): trust set input, dispute detection, and the defeated lowerings (`Paths::defeated`), recorded by `sides::defeat` as `Indexes::defeated` and read only where a keyset or cause counts as held (`Core::keyset`, `Core::cause_held`): everything naming one waits by the ordinary rules.
 2. **Trust store and API**: durable local defaults and choices, a dispute listener, choose (engine `sides.rs`, `osis::{disputes, on_dispute, choose_side}`). Synced choices would be suggestions read outside the walk.
 3. **Storage and sync**: the delete check, branches, members carrying clean bodies (Storage under a fork).
 
-Everything else reads validity as with no dispute. The dispute types are private to osis-perm and the API layer plus named exceptions; tools/policy.py (`dispute_types`) fails if osis-perm's dispute queries (`set_trust`, `disputes`, `seed_commits`) are called in core outside core/perm, core/osis, core/test, engine `sides.rs` and the engine test `disputes.rs`, or the engine's `sides::`, `DisputeInfo`, `DisputeDetected`, `.choose(` appear outside the store's hooks. If storage needs more than a few sites, stop and redesign. A new corner case is fixed by adjusting this list or the design, not by a check at the site that hit it.
+Everything else reads validity as with no dispute. The dispute types are private to osis-perm and the API layer plus named exceptions; tools/policy.py (`dispute_types`) fails if osis-perm's dispute queries (`set_trust`, `disputes`, `seed_commits`, `defeated`) are called in core outside core/perm, core/osis, core/test, engine `sides.rs` and the engine test `disputes.rs`, or the engine's `sides::`, `DisputeInfo`, `DisputeDetected`, `.choose(` appear outside the store's hooks. If storage needs more than a few sites, stop and redesign. A new corner case is fixed by adjusting this list or the design, not by a check at the site that hit it.
 
 ## The walk
 The rules are spec/validity.md §5.1 Trust set; the walk is osis-perm `paths` (notes/perm-paths.md).
@@ -50,12 +50,8 @@ No plain filter on the settled walk is exact (measured against a model of the wa
 ## Coming back after erasing (designed, not built)
 A node removed under its default side erases as any removed node does, no holding period; if that turns around it re-syncs; data with no copy left is lost (accepted). No exception to forward security or remote wipe. A node that wrote its own removal first holds it first, so stays on its own side and keeps its data. The one rule: a removal whose frontier drops another's removal of G reaches G as a grant does (G stopped syncing the unit): by G being told, or by what G still syncs; G then opens the unit by its claim. A switch to a side that removed you is an ordinary loss; a switch back is this path.
 
-## Rotations under a fork (model-checked)
-Rule: spec/validity.md §5.4 Foreign; model `core/test/tla/rotation/ForkRot.tla` (README there). A fork on a holder M of a thing A whose writers hold their roles on A directly (not through M) leaves A's epochs valid on both sides, each side boxing M at its own keysets, which the other holds invalid. Under the plain rules the sides rotate A in turn forever: each side's epoch boxes a keyset invalid on the other side (a stale box there: the knowing re-key), and its rotation lists the other's epoch, superseding it there. One side per party (F6) says such an epoch belongs to its side: an epoch whose own box names a keyset held invalid is **foreign** at the node, supersedes nothing there and makes nothing due there; blocked by that box, nobody there encrypts under it, and it stays current, so holders are re-sealed into it and the node's later rotations carry it in their history box (its content stays readable to the node's later holders; listed, it would make the other side's keysets stale to the things above). An epoch boxing a foreign keyset is foreign in turn, and above its thing a foreign keyset is never sealed to and is listed by no rotation, so the rule carries up any depth (notes/keys-holders.md, Foreign keysets; model `ForkDepth.tla`). Each side then rotates A a bounded number of times: its own news, plus one per shared epoch (one leaving M out, foreign nowhere) the other side re-seals M into.
-- Both halves are needed: superseding nothing alone, each side's rotation is due at once for the other's epoch; making nothing due alone, the other side's epoch still supersedes every usable one.
-- Rejected: such an epoch not established at all (F6 read as invalid): no later epoch lists it, so its content is lost to later holders, also in the honest race where a writer seals to a removed party's keyset before learning the removal.
-- A fork on A itself (the fight among A's admins, or roles flowing through M) needs nothing: the other side's rotations of A are invalid there.
-- Left-out records play no part: a record counts at a keyset held valid, and each side records only its own keysets or pre-fork ones.
+## Rotations under a fork
+Rule: spec/validity.md §5.4 Exclusion; design notes/forks-principle.md. A key or content part naming a lowering the node's reading defeats waits, so each side's epochs past the fight are the other side's waiting parts: they supersede nothing and make nothing due there, and a box one side puts into an epoch both hold makes it stale at the other (a rotation, never a leak).
 
 ## Storage under a fork (model-checked, not built)
 This section reads a party's writes as valid on both sides, against one side per party; its delete check and the coherence rule's item 3 are to be restated from that before it is built. Designs must not preclude it.
@@ -70,7 +66,7 @@ A dispute is a fork of a thing; two sides may live side by side for good. A conc
 - Several forks: k forks make 2^k sides; the rule stays a subset check if each fork-dependent write carries the set of fork picks its validity rests on. Not modelled.
 - Unheld writes: a judgment resting on a write the node does not hold (a strong reference keeping a thing in the sync unit) cannot be checked; it holds only because outside the required set is judged at the end of a complete pass (spec/sync-judgement.md §3), which takes in a strong already logged (Q in the model). A strong nobody logged yet reopens the loss (Q0).
 
-**The forked thing's own units**: issues/forks.md (Storage: every node acts by its own side's head). core/test/tla/sides models one branch per side at each peer over step chains, a store shape that no longer exists.
+**The forked thing's own units**: notes/forks-principle.md (The store). core/test/tla/sides models one branch per side at each peer over step chains, a store shape that no longer exists.
 - Stuck parts: a part sealed under an epoch a node can never open must not block the commit's other parts (spec/commits.md §4). Not modelled.
 - Sites: one delete check where sync decides deletions at peers. Not modelled: several peers, several forks.
 - Also from review: a part sealed under a rejected epoch counts as held; cover only under snapshots valid on both sides; no synced choice decides a dispute about its own author or account; leave both parties out of new keys, or accept the wrong-default leak (accepted).

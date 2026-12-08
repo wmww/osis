@@ -747,6 +747,7 @@ fn tables(ix: &super::Indexes) -> Vec<(&'static str, &dyn Table)> {
         ("epoch_intro", &*ix.epoch_intro),
         ("keysets", &*ix.keysets),
         ("keysets_invalid", ix.keysets_invalid.entries()),
+        ("defeated", &*ix.defeated),
         ("actors", &*ix.actors),
         ("destroyed", &*ix.destroyed),
         ("keyset_parts", ix.keyset_parts.entries()),

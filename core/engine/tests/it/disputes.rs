@@ -243,6 +243,67 @@ fn of_the_other_side_only_the_contested_write_is_kept_and_switching_fetches_the_
     assert_eq!(role(&f), Some(Role::Write), "b's grant applies on b's side");
 }
 
+// spec/validity.md §5.4 Exclusion (notes/forks-principle.md, Properties 3 and 5): a node takes in
+// nothing naming a lowering its reading defeats. Admins a (peer 0) and b (peer 1) of t remove
+// each other (`fight`'s shape); t holds read on y, whose admins Bob (peer 2) and Carol (peer 3)
+// hold their roles directly, so both are admins on both sides. Bob holds b's removal first (b's
+// side) and rotates y knowing it: his keyset carries b's removal. Carol holds a's first (a's
+// side): there b's removal is defeated, so Bob's epoch waits, and so does his write under it,
+// though Bob is valid on both sides. Carol's own rotation of y then carries only what she takes
+// in, so a, sealed into it, never holds what Bob wrote under knowing b had removed a. Carol
+// choosing b's side takes both in. Fails with the defeated set left empty: Carol establishes
+// Bob's epoch, her rotation's history hands it on, and a opens it.
+#[test]
+fn a_side_takes_in_nothing_naming_the_lowering_it_defeats() {
+    let (mut lp, ps) = people(4);
+    let (a, b, bob, carol) = (ps[0], ps[1], ps[2], ps[3]);
+    let t = crate::flows::actor_of(&mut lp, 2, bob);
+    lp.peers[2].engine.grant(&t, &a, &grant_of(Role::Admin)).unwrap();
+    lp.peers[2].engine.grant(&t, &b, &grant_of(Role::Admin)).unwrap();
+    let y = thing_of(&mut lp, 2, bob);
+    lp.peers[2].engine.grant(&y, &carol, &grant_of(Role::Admin)).unwrap();
+    lp.peers[2].engine.grant(&y, &t, &grant_of(Role::Read)).unwrap();
+    spread(&mut lp);
+    lp.advance(1000);
+    lp.peers[1].clock.advance(5000);
+    let before = ids(&lp, 1);
+    lp.peers[1].engine.lower(&t, &Lowering { holder: a, new: None, retain: None }).unwrap();
+    let w = new_ids(&lp, 1, &before);
+    let before = ids(&lp, 0);
+    lp.peers[0].engine.lower(&t, &Lowering { holder: b, new: None, retain: None }).unwrap();
+    let r = new_ids(&lp, 0, &before);
+    // Bob: b's removal first; Carol: a's first
+    send_carried(&mut lp, 1, 2, &w);
+    send_carried(&mut lp, 0, 2, &r);
+    send_carried(&mut lp, 0, 3, &r);
+    send_carried(&mut lp, 1, 3, &w);
+    let admin_of_t = |lp: &LocalPeer, i: usize| lp.peers[i].engine.roster(&t).contains_key(&a);
+    assert!(!admin_of_t(&lp, 2) && admin_of_t(&lp, 3), "Bob on b's side, Carol on a's");
+    // Bob writes y: he first rotates it for the departure below t he knows
+    let before = ids(&lp, 2);
+    let mut m = osis_engine::Mutation::new();
+    m.set(y, &crate::common::REG, &crate::common::s("Bob's")).unwrap();
+    lp.peers[2].commit(m).unwrap().unwrap();
+    let bobs = new_ids(&lp, 2, &before);
+    let e = crate::flows::newest_read(&lp, 2, y).unwrap();
+    send_carried(&mut lp, 2, 3, &bobs);
+    let at = |lp: &LocalPeer, i: usize| lp.peers[i].engine.epochs(&y).and_then(|v| v.read.get(&e).cloned()).unwrap_or_default();
+    // Carol rotates y on a's side; a takes it in
+    let rot = lp.peers[3].engine.rotate_leaving_out(&y, &[Role::Read], &[]).unwrap().unwrap();
+    for c in bobs.iter().chain([&rot]) {
+        send_carried(&mut lp, 3, 0, &[*c]);
+    }
+    assert!(at(&lp, 0).secret.is_none(), "a never holds the secret of Bob's epoch");
+    assert!(at(&lp, 3).waiting && at(&lp, 3).established.is_none(), "Bob's epoch waits at Carol");
+    let reg = |lp: &mut LocalPeer, i: usize| lp.peers[i].engine.get(&y, &crate::common::ak("t:reg.0")).unwrap();
+    assert_ne!(reg(&mut lp, 3), Some(crate::common::s("Bob's")), "Bob's write waits with it");
+    // Carol takes b's side: Bob's epoch and write are taken in
+    let d = lp.peers[3].engine.disputes(64).0.into_iter().find(|d| d.holder == a.into()).unwrap();
+    lp.peers[3].engine.choose(d.commit, d.op, d.holder, true).unwrap();
+    assert!(at(&lp, 3).established.is_some(), "taken in on b's side");
+    assert_eq!(reg(&mut lp, 3), Some(crate::common::s("Bob's")));
+}
+
 // spec/validity.md §4 What a node keeps, spec/permissions.md §2.1: what a node keeps is closed under what its
 // kept grant writes are read through, and a removal waits for its entry's creation. At peer 3, on
 // a's side, b's grant g to k gives nothing, but k's self-removal resets the entry g created, so it

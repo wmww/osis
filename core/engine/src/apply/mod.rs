@@ -2405,6 +2405,8 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
         let _s = osis_base::costs::span("open: walks");
         crate::engine::index::update_timelines_loaded(tx)?;
     }
+    // what the reading defeats, before anything reads a keyset
+    crate::sides::defeat(tx.core, None);
     // what the loaded names keep (`Core::judge_gives`; a rebuild's are judged as noted)
     tx.core.judge_names();
     crate::rotation::load_lost(tx)?;

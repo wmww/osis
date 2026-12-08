@@ -231,10 +231,10 @@ mod tests {
         assert!(e.read.epochs().any(|(_, x)| x.rotations.contains_key(&mine)), "the admin's rotation counts");
         assert_ne!(e.read.current(), before);
     }
-    // spec/permissions.md §2.3 (may-grant grant: no `keys.0`), spec/validity.md §5.5 (Box records: a
-    // rotation's alone): a may-grant holder granting an organization writes nothing in `keys.0`.
-    // One also recording its grantee's box there gets no may-grant exemption: a record needs at
-    // least write, which a reader lacks.
+    // spec/permissions.md §2.3 (may-grant grant: no `keys.0`), spec/keys.md §4 (Validity of key
+    // writes): a may-grant holder granting an organization writes nothing in `keys.0`. One also
+    // writing a left-out record of its grantee there gets no may-grant exemption: a record needs
+    // at least write, which a reader lacks.
     #[test]
     fn may_grant_grant_writes_no_keys() {
         let mut lp = LocalPeer::fresh(4, Time(1_700_000_000_000));
@@ -256,13 +256,14 @@ mod tests {
         let h = lp.peers[3].engine.header(&id).unwrap();
         assert!(h.aspect_index(&t, "keys.0").is_none(), "the may-grant grant writes no keys.0");
         assert!(lp.peers[3].engine.core.ix.commits.get(&id).unwrap().valid().iter().all(|v| *v), "the may-grant grant is valid");
-        // the may-grant holder grants c and records c's box in keys.0 as well
+        // the may-grant holder grants c and records c left out in keys.0 as well
         let s = lp.peers[1].engine.get_typed(&t, &ct::SECRETS).unwrap().unwrap();
         let e = s.boxes.keys().find(|k| k.holder == osis_base::Weak(a) && k.role == Role::Read).unwrap().epoch.clone();
         let mut m = Mutation::new();
         crate::flows::put_grant(&mut m, t, c, &read).unwrap();
         let ck = ct::BoxKey { holder: osis_base::Weak(c), role: Role::Read, epoch: e };
-        let w = osis_keys::KeysWrite { sealed: [(ck, Default::default())].into_iter().collect(), ..Default::default() };
+        let x = osis_keys::aspects::from_schema(&ck.epoch).unwrap();
+        let w = osis_keys::KeysWrite { out: [(ck, [(x, [id].into_iter().collect())].into_iter().collect())].into_iter().collect(), ..Default::default() };
         crate::flows::put_keysets(&mut m, t, &w).unwrap();
         m.unchecked = true;
         lp.peers[1].engine.core.skip_writer_rules = true;
@@ -271,41 +272,6 @@ mod tests {
         let h = lp.peers[3].engine.header(&id).unwrap();
         let ki = h.aspects.iter().position(|x| x.ak.as_str() == "keys.0").unwrap();
         assert!(!lp.peers[3].engine.core.ix.commits.get(&id).unwrap().valid()[ki], "a may-grant grant's record is invalid");
-    }
-    // spec/keys.md §4 Boxes (A `keys.0` delta needs write), spec/sync-judgement.md §2 (Current key commits): a
-    // `keys.0` delta's box records ride with the keysets of their roles: a writer recording boxes in `keys.0` without
-    // rotating is judged as admin, so its records never become current and every holder
-    // keys and public key record carrying the thing's keys stays at its rotations, whatever a
-    // writer writes. Failed when a bare record needed write: each one a current commit more.
-    #[test]
-    fn bare_box_records_need_admin_and_stay_out_of_the_current_keys() {
-        let mut lp = LocalPeer::fresh(4, Time(1_700_000_000_000));
-        lp.sync_all().unwrap();
-        let (a, b) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid());
-        let t = thing(&mut lp, a);
-        let write = ct::Grant { role: Role::Write, until: None, may_grant: false, retain: false, floor: None };
-        lp.peers[0].engine.grant(&t, &b, &write).unwrap();
-        lp.sync_all().unwrap();
-        let before = lp.peers[0].engine.current_keys(&t).unwrap();
-        let e = lp.peers[1].engine.get_typed(&t, &ct::SECRETS).unwrap().unwrap().boxes.keys().find(|k| k.role == Role::Read).unwrap().epoch.clone();
-        let mut junk = Vec::new();
-        for i in 1..4 {
-            let holder = lp.peers[i].engine.tid();
-            let k = ct::BoxKey { holder: osis_base::Weak(holder), role: Role::Read, epoch: e.clone() };
-            let w = osis_keys::KeysWrite { sealed: [(k, Default::default())].into_iter().collect(), ..Default::default() };
-            let mut m = Mutation::new();
-            crate::flows::put_keysets(&mut m, t, &w).unwrap();
-            m.unchecked = true;
-            lp.peers[1].engine.core.skip_writer_rules = true;
-            junk.push(lp.peers[1].commit(m).unwrap().unwrap());
-        }
-        lp.sync_all().unwrap();
-        for id in &junk {
-            let h = lp.peers[0].engine.header(id).unwrap();
-            let ki = h.aspect_index(&t, "keys.0").unwrap();
-            assert!(!lp.peers[0].engine.core.ix.commits.get(id).unwrap().valid()[ki], "a bare record by a writer is invalid");
-        }
-        assert_eq!(lp.peers[0].engine.current_keys(&t).unwrap(), before, "the current keys stay at the rotations");
     }
     // spec/keys.md §4 Boxes (A `keys.0` delta writing frozen keysets and `steps` puts alone):
     // r for a frozen keyset of r, read for a step entry. A sync holder's frozen sync keyset is
@@ -1012,11 +978,11 @@ mod keys_tests {
         let secrets = osis_base::Ak::new("secrets.0").unwrap();
         let keys = osis_base::Ak::new("keys.0").unwrap();
         let before = (lp.peers[1].engine.get(&t, &secrets).unwrap(), lp.peers[1].engine.get(&t, &keys).unwrap());
-        // a removal of the admin's box; a reset of `keys.0`'s box records (field 8)
+        // a removal of the admin's box; a write of `keys.0`'s admin keyset
         let s = lp.peers[1].engine.get_typed(&t, &ct::SECRETS).unwrap().unwrap();
         let admin = s.boxes.keys().find(|k| k.role == Role::Admin).unwrap().to_value();
         let unbox = PathOp { path: vec![osis_crdt::PathSeg::Field(0)], op: osis_crdt::Op::Remove(admin) };
-        let reset = PathOp { path: vec![osis_crdt::PathSeg::Field(crate::flows::SEALED)], op: osis_crdt::Op::Set(Value::Map(Default::default())) };
+        let reset = PathOp { path: vec![osis_crdt::PathSeg::Field(osis_keys::aspects::keyset_field(Role::Admin))], op: osis_crdt::Op::Replace(None::<ct::Keyset>.to_value()) };
         for (ak, op) in [(&secrets, unbox), (&keys, reset)] {
             let mut m = Mutation::new();
             m.op(t, ak, op).unwrap();

@@ -111,7 +111,6 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Fire**: a write of a signal (spec/data-model.md §2).
 - **Floor** of an AK: the `ts` below which replaced bodies are under purge on replace, whatever the current setting says (spec/history.md §3 Floor). Of a read epoch, a party's floor and a **seal floor**: how far back a holder granted without history reads (spec/keys.md §8, §17 Granted without history). A unit's relay-only floor: spec/sync-store.md §6 Relay-only.
 - **Follow** a unit: sync it without holding its thing in the node closure (spec/sync-set.md §2 Sync set).
-- **Foreign** keyset: a keyset whose commit records a box naming a keyset held invalid or foreign (spec/validity.md §5.4).
 - **Forget** a commit: drop it, header and ID included, where that changes no read (spec/history.md §12).
 - **Fragment**, **encoding**, **position**: a node of an aspect state, its merge kind, and where it sits (spec/crdt.md §1).
 - **Frontier**, **list**: the commits resting on a hop that a lowering's writer had received (spec/validity.md §1.7 Frontier).

@@ -124,18 +124,18 @@ impl Rec for Role {
 impl Rec for super::HeldKeyset {
     fn to(&self) -> Value {
         let left_out: Vec<(Tid, osis_crypto::Epoch, BTreeSet<CommitId>)> = self.left_out.iter().flat_map(|(m, xs)| xs.iter().map(|(x, c)| (*m, *x, c.clone()))).collect();
-        Value::List(vec![self.lists.to(), self.kem_in.to(), self.since.to(), self.names.to(), left_out.to(), self.lowerings.to(), self.key.to()])
+        Value::List(vec![self.lists.to(), self.kem_in.to(), self.since.to(), self.names.to(), left_out.to(), self.lowerings.to(), self.by.to(), self.key.to()])
     }
     fn from(v: &Value) -> Option<Self> {
         let Value::List(f) = v else { return None };
-        let [lists, kem_in, since, names, left_out, lowerings, key] = f.as_slice() else { return None };
+        let [lists, kem_in, since, names, left_out, lowerings, by, key] = f.as_slice() else { return None };
         let key = Rec::from(key)?;
-        let (lists, kem_in, since, names, lowerings) = (Rec::from(lists)?, Rec::from(kem_in)?, Rec::from(since)?, Rec::from(names)?, Rec::from(lowerings)?);
+        let (lists, kem_in, since, names, lowerings, by) = (Rec::from(lists)?, Rec::from(kem_in)?, Rec::from(since)?, Rec::from(names)?, Rec::from(lowerings)?, Rec::from(by)?);
         let mut out: BTreeMap<Tid, BTreeMap<osis_crypto::Epoch, BTreeSet<CommitId>>> = BTreeMap::new();
         for (m, x, c) in <Vec<(Tid, osis_crypto::Epoch, BTreeSet<CommitId>)> as Rec>::from(left_out)? {
             out.entry(m).or_default().insert(x, c);
         }
-        Some(super::HeldKeyset { lists, kem_in, since, names, left_out: out, lowerings, key })
+        Some(super::HeldKeyset { lists, kem_in, since, names, left_out: out, lowerings, by, key })
     }
 }
 /// `[holder, epoch]` pairs of a by-holder set map.
@@ -678,6 +678,10 @@ pub(crate) fn record_head(m: &Meta) -> Vec<u8> {
             for c in &k.lowerings {
                 w = w.raw(&c.0);
             }
+            w = w.u32(k.by.len() as u32);
+            for c in &k.by {
+                w = w.raw(&c.0);
+            }
             w = match &k.key {
                 Some(b) => w.u8(1).raw(b),
                 None => w.u8(0),
@@ -807,9 +811,13 @@ pub(crate) fn parse_head(v: &[u8]) -> Result<(RecordHead, &[u8])> {
             for _ in 0..r.u32()? {
                 lowerings.push(CommitId(r.arr()?));
             }
+            let mut by = Vec::new();
+            for _ in 0..r.u32()? {
+                by.push(CommitId(r.arr()?));
+            }
             let key = if r.u8()? != 0 { Some(r.arr()?) } else { None };
             let at = if r.u8()? != 0 { Some(Ts::from_u64(r.u64()?).ok_or(Error::Corrupt("dropped keyset stamp"))?) } else { None };
-            keysets.push(super::KeysetRec { role, epoch: e, lists, kem, names, left_out, lowerings, key, at });
+            keysets.push(super::KeysetRec { role, epoch: e, lists, kem, names, left_out, lowerings, by, key, at });
         }
         let peer_delete_from = r.u64()?;
         let role = Role::ALL.get(<usize as From<u8>>::from((flags >> 2) & 7).wrapping_sub(1)).copied();
@@ -1032,7 +1040,7 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
     for (k, v) in scan::<(Tid, Role, osis_crypto::Epoch)>(tx, KEYSETS)? {
         tx.core.ix.keysets.insert(k, dec(&v)?);
     }
-    for (k, v) in scan::<(Tid, Role, osis_crypto::Epoch)>(tx, SEALED)? {
+    for (k, v) in scan::<(Tid, Role, osis_crypto::Epoch, CommitId)>(tx, SEALED)? {
         tx.core.ix.sealed.insert(k, dec(&v)?);
     }
     for ((k, x), _) in scan::<((Tid, osis_crypto::Epoch), ([u8; 32], osis_crypto::Epoch))>(tx, STEPS)? {

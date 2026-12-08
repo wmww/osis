@@ -125,7 +125,6 @@ impl Core {
         // with no epoch of the mint admin held, frozen epochs are superseded alike
         e.settle_derived();
         crate::rotation::floors::set(self, tid, &mut e);
-        crate::rotation::members::set_foreign(self, tid, &mut e);
         Some(e)
     }
 

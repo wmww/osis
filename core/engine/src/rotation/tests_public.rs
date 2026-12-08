@@ -11,15 +11,12 @@ use osis_schema::core_types as ct;
 use std::collections::BTreeSet;
 
 /// The epochs (role, epoch) of `g` peer `i` holds an open box to the public at, by `g`'s state;
-/// every box to the public is open and every open box is the public's, none recorded in
-/// `keys.0`.
+/// every box to the public is open and every open box is the public's.
 fn open_boxes(lp: &mut LocalPeer, i: usize, g: Tid) -> BTreeSet<(Role, osis_crypto::Epoch)> {
     let s = lp.peers[i].engine.get_typed(&g, &ct::SECRETS).unwrap().unwrap();
     for (k, b) in &s.boxes {
         assert_eq!(k.holder.0.is_public(), matches!(b, ct::SecretBox::Open(_)), "the open form is the public's alone");
     }
-    let k = lp.peers[i].engine.get_typed(&g, &ct::KEYS).unwrap().unwrap();
-    assert!(k.sealed.keys().all(|x| !x.holder.0.is_public()), "the public holds no keys: no box record");
     s.boxes.keys().filter(|k| k.holder.0.is_public()).map(|k| (k.role, osis_keys::aspects::from_schema(&k.epoch).unwrap())).collect()
 }
 

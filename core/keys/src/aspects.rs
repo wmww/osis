@@ -222,13 +222,11 @@ pub fn unvouched(s: &Secrets, epochs: &ThingEpochs) -> Result<Unvouched, Error> 
     Ok(out)
 }
 
-/// A write to `keys.0` by a rotation: the rotated roles' keysets (spec/crypto.md §3), and the
-/// records of its boxes to holders, keyed as each box, naming the holder's keysets it
-/// names (`sealed`, spec/validity.md §5.5 Box records: what makes a keyset foreign).
+/// A write to `keys.0`: a rotation's rotated roles' keysets (spec/crypto.md §3), step entries
+/// and a grant's left-out records.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct KeysWrite {
     pub keysets: BTreeMap<Role, Keyset>,
-    pub sealed: BTreeMap<BoxKey, BTreeSet<Epoch>>,
     /// Step entries put (spec/sync-store.md §3 Step key): per sync epoch and step key, its claim
     /// epoch.
     pub steps: BTreeMap<(Epoch, [u8; 32]), Epoch>,

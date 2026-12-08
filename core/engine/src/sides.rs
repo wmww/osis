@@ -135,7 +135,8 @@ pub(crate) fn after_update(core: &mut Core, c: &osis_perm::Changed) {
     if c.ops.is_empty() {
         return;
     }
-    let found = core.timelines_mut().aside().disputes();
+    let found_all = core.timelines_mut().aside().disputes();
+    let found = found_all.clone();
     let mut trusts = false;
     for op in found {
         let Some((author, holder, target)) = core.timelines().grant_op(&op) else { continue };
@@ -163,6 +164,7 @@ pub(crate) fn after_update(core: &mut Core, c: &osis_perm::Changed) {
     if trusts {
         feed(core);
     }
+    defeat(core, (!trusts).then_some(found_all));
 }
 
 /// Held first (spec/validity.md §5.2 Sides): the update `c` brought a commit of another party
@@ -180,6 +182,33 @@ fn held_first(core: &mut Core, c: &osis_perm::Changed, op: WriteId) -> bool {
     seeds.iter().any(|s| c.fresh.contains(s) && core.ix.commits.get(s).is_some_and(|m| m.origin == Origin::Remote))
 }
 
+/// Records what this node's reading defeats (spec/validity.md §5.4, `Indexes::defeated`): the
+/// commits of the fork lowerings of its fights (each recorded trusted write with a seed, each
+/// dispute: `disputes`, else found afresh) the settled walk does not apply. Read after the walk
+/// settles and never by it (the coherence rule's walk output; notes/disputes.md).
+pub(crate) fn defeat(core: &mut Core, disputes: Option<BTreeSet<WriteId>>) {
+    let trust = core.sides.trust();
+    let d: BTreeSet<CommitId> = if core.sides.map.is_empty() && disputes.as_ref().is_none_or(BTreeSet::is_empty) {
+        // no fight recorded or told: nothing defeated (every dispute found is told at once)
+        BTreeSet::new()
+    } else {
+        let disputes = match disputes {
+            Some(d) => d,
+            None => core.timelines_mut().aside().disputes(),
+        };
+        core.timelines_mut().aside().defeated(&trust, &disputes).into_iter().map(|w| w.0).collect()
+    };
+    let gone: Vec<CommitId> = core.ix.defeated.iter().filter(|c| !d.contains(*c)).copied().collect();
+    if gone.is_empty() && d.iter().all(|c| core.ix.defeated.contains(c)) {
+        return;
+    }
+    for c in gone {
+        core.ix.defeated.remove(&c);
+    }
+    core.ix.defeated.extend(d);
+    core.touch();
+}
+
 /// Feeds the recorded sides to the walk as its trust set; the things whose validity may have
 /// changed wait for `rejudge_all` as after any timeline change.
 fn feed(core: &mut Core) {
@@ -193,11 +222,15 @@ fn feed(core: &mut Core) {
 pub(crate) fn forget_commit(core: &mut Core, c: &CommitId) {
     let gone: Vec<((WriteId, Holder), bool)> = core.sides.map.range(first_of(c)..).take_while(|(k, _)| k.0 .0 == *c).map(|(k, s)| (*k, s.is_some_and(|s| s.trust))).collect();
     let trusted = gone.iter().any(|(_, t)| *t);
+    let any = !gone.is_empty();
     for (k, _) in gone {
         core.sides.map.remove(&k);
     }
     if trusted {
         feed(core);
+    }
+    if any {
+        defeat(core, None);
     }
 }
 
@@ -267,11 +300,14 @@ impl crate::engine::Engine {
             tx.core.sides.set(w, holder, Some(Side { trust, chosen: true }));
             tx.core.judge_gives([commit]);
             feed(tx.core);
+            defeat(tx.core, None);
             crate::apply::atomic::rejudged(tx, true)?;
             let reach = tx.core.ix.held.reach(&std::iter::once(target).collect());
             tx.core.let_go_moved_on(&reach);
             Ok(())
-        })
+        })?;
+        // what the side's reading excluded and now takes in: its waiting parts join
+        self.reexamine()
     }
     /// Takes the walk's side in every dispute held where this node trusts the author, as a user
     /// choosing it would (engine tests settling under the walk). How many sides changed.

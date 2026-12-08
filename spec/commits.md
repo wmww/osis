@@ -142,7 +142,7 @@ Content applies only on things the node holds whole.
 
 ### Apply
 A node applies in one storage transaction every part it holds that does not wait, and fires listeners after.
-- A held **part waits** while a page of it is not held (spec/crdt.md §8), it is parked (spec/versioning.md §2), or the write epoch its header names for its thing waits (spec/keys.md §9 Established and current): a write is taken in only with the epoch it names.
+- A held **part waits** while a page of it is not held (spec/crdt.md §8), it is parked (spec/versioning.md §2), or the write epoch its header names for its thing waits (spec/keys.md §9 Established and current; an excluded one among them, spec/validity.md §5.4): a write is taken in only with the epoch it names.
 - Nothing waits for a part, the header included. A waiting part waits alone, counts as not received and joins when its wait ends. A delta the node does not hold (stripped, in a section it does not open, never come) is absent: the commit reads as one without that body. Chunk blobs of large values are not waited for.
 - A commit with no part held, or whose every held part waits, applies as its header alone, counting as a commit on each aspect its header lists; one whose every held part is unjudgeable pends.
 - A delta of an applied commit arriving later (a blob holding more parts than the node applied) is joined on arrival; a blob holding fewer changes nothing.

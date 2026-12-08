@@ -89,9 +89,6 @@ pub(crate) fn put_secrets(m: &mut Mutation, thing: Tid, w: &SecretsWrite, new_on
 /// `secrets.0`'s field of reader boxes (spec/keys.md §4 Reader boxes; spec/wire.md §7).
 pub(crate) const READERS: u64 = 2;
 
-/// `keys.0`'s field of box records (spec/validity.md §5.5 Box records; spec/wire.md §7).
-pub(crate) const SEALED: u64 = 8;
-
 /// `keys.0`'s field of step entries (spec/sync-store.md §3 Step key; spec/wire.md §7).
 pub(crate) const STEPS: u64 = 9;
 
@@ -99,21 +96,17 @@ pub(crate) const STEPS: u64 = 9;
 pub(crate) const OUT: u64 = 10;
 
 /// The `keys.0` fields a writer writes (spec/crypto.md §3, spec/keys.md §4 Boxes): the read,
-/// write and sync keysets it rotates, box records and left-out records; every other is an
+/// write and sync keysets it rotates, step entries and left-out records; every other is an
 /// admin's (the admin keyset and any field this list does not name).
-pub(crate) const WRITER_FIELDS: [u64; 6] = [osis_keys::aspects::keyset_field(Role::Read), osis_keys::aspects::keyset_field(Role::Write), osis_keys::aspects::keyset_field(Role::Sync), SEALED, STEPS, OUT];
+pub(crate) const WRITER_FIELDS: [u64; 5] = [osis_keys::aspects::keyset_field(Role::Read), osis_keys::aspects::keyset_field(Role::Write), osis_keys::aspects::keyset_field(Role::Sync), STEPS, OUT];
 
-/// Removes from `m` every record of `thing`'s `keys.0` state at the roles `roles` a rotation
-/// rotates: its records replace them, as its keysets replace theirs (spec/validity.md §5.5 Box
-/// records, Left out: a grant's left-out records it copies into its keysets).
+/// Removes from `m` every grant's left-out record of `thing`'s `keys.0` state at the roles
+/// `roles` a rotation rotates: it copies them into its keysets (spec/keys.md §5 Left-out records).
 pub(crate) fn unseal(tx: &mut Tx<'_>, m: &mut Mutation, thing: Tid, roles: &BTreeSet<osis_base::Role>) -> Result<()> {
     let keys = Core::keys_in(tx, &thing)?;
-    let sealed = keys.as_ref().map(|k| k.sealed.keys().cloned().collect::<Vec<_>>()).unwrap_or_default();
     let out = keys.as_ref().map(|k| k.out.keys().cloned().collect::<Vec<_>>()).unwrap_or_default();
-    for (f, ks) in [(SEALED, sealed), (OUT, out)] {
-        for k in ks.iter().filter(|k| roles.contains(&k.role)) {
-            m.op(thing, &ct::KEYS, PathOp { path: vec![PathSeg::Field(f)], op: Op::Remove(k.to_value()) })?;
-        }
+    for k in out.iter().filter(|k| roles.contains(&k.role)) {
+        m.op(thing, &ct::KEYS, PathOp { path: vec![PathSeg::Field(OUT)], op: Op::Remove(k.to_value()) })?;
     }
     // a sync rotation removes every step entry: its own replaces them (spec/wire.md §7 Steps)
     if roles.contains(&Role::Sync) {
@@ -124,17 +117,12 @@ pub(crate) fn unseal(tx: &mut Tx<'_>, m: &mut Mutation, thing: Tid, roles: &BTre
     Ok(())
 }
 
-/// Writes the rotated roles' keysets into `m` (whole keysets: the field is replaced) and the
-/// records of the rotation's boxes, each as remove + put (spec/validity.md §5.5 Box records).
+/// Writes the rotated roles' keysets into `m` (whole keysets: the field is replaced) and a
+/// grant's left-out records.
 pub(crate) fn put_keysets(m: &mut Mutation, thing: Tid, w: &KeysWrite) -> Result<()> {
     for (role, ks) in &w.keysets {
         let f = osis_keys::aspects::keyset_field(*role);
         m.op(thing, &ct::KEYS, PathOp { path: vec![PathSeg::Field(f)], op: Op::Replace(Some(ks.clone()).to_value()) })?;
-    }
-    for (k, ks) in &w.sealed {
-        let v = ks.iter().map(osis_keys::aspects::to_schema).collect::<BTreeSet<ct::Epoch>>().to_value();
-        m.op(thing, &ct::KEYS, PathOp { path: vec![PathSeg::Field(SEALED)], op: Op::Remove(k.to_value()) })?;
-        m.op(thing, &ct::KEYS, PathOp { path: vec![PathSeg::Field(SEALED), PathSeg::Key(k.to_value())], op: Op::Set(v) })?;
     }
     for (k, xs) in &w.out {
         let v: std::collections::BTreeMap<ct::Epoch, BTreeSet<CommitId>> = xs.iter().map(|(x, c)| (osis_keys::aspects::to_schema(x), c.clone())).collect();
