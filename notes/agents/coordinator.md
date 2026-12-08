@@ -18,7 +18,7 @@ Big changes have bogged down in process, intermediate states and rebasing. Thing
 - **When process costs more than the change, cut it.** A check, tool or rule here that is not about the change and is eating a session is skipped or deleted, and the report says so.
 
 ## Job mix
-3 or 4 agents at once, kept full, two on each kind of work below; only the coordinator spawns. Model choice: CLAUDE.md.
+Four agents at once, kept full, two on each kind of work below; only the coordinator spawns. Model choice: CLAUDE.md. A review counts as the kind of work it reviews. Design changes and refactors that are part of a big job are forward progress; simplifying one subsystem and cutting its code without far-reaching effects is cleanup. Gray areas need no fuss. With a major problem and no clear path, letting active jobs finish and waiting for Tess is fine.
 - **Forward progress**: the top of notes/priorities.md, plus fixes. A bug is worth fixing when it threatens the design, slows or masks tests, or a cleanup removes it; no bug is urgent before a release. A property failing on main is a job beside the primary work, begun with a hand-written minimal reproducer.
 - **Workflow and cleanup**: the standing jobs (Standing jobs). osis should ship with less code than it has.
 - Complexity-bound first, CPU second: heavy token use is a symptom of complexity.
