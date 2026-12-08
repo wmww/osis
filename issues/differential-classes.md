@@ -16,6 +16,7 @@ At 1bd0a91cfc full size fails 8 of 100 seeds; at dbd0c813b1 small size (backups 
 | A sync set holding a stub where the model holds none | small 225, 257 | oracle gap, cause checked (below) |
 | A storm past the delivery cap | full 79 | not traced |
 | A node reads a thing unlike the reference | full 88; small 696682297340 | not traced |
+| A node reads a thing the model has it not read | small 525814030063 | not traced |
 | A paired node holding no role on its account | small 167 | not traced |
 | An engine Corrupt at the end of a history | none now | below |
 
