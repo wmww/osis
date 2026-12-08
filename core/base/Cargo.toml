@@ -21,6 +21,7 @@ bitflags.workspace = true
 num-traits.workspace = true
 tracing.workspace = true
 tracing-core.workspace = true
+bytemuck.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

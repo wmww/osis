@@ -73,6 +73,8 @@ bitflags = { version = "2.13", features = ["serde", "std"] }
 num-traits = { version = "0.2", features = ["libm"] }
 tracing = "0.1"
 tracing-core = "0.1"
+# As the GUI stack (fontique, winit, wgpu) enables it; in core it comes in through imbl (wide).
+bytemuck = { version = "1", features = ["aarch64_simd", "derive", "extern_crate_alloc", "min_const_generics"] }
 # The reverse, for the GUI: proptest's default features (regex-syntax under tracing-subscriber).
 regex-syntax = "0.8"
 
