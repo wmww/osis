@@ -8,3 +8,5 @@ Traced at `OSIS_LETGO_START=10 OSIS_LETGO_SEEDS=1 cargo test -p osis-engine --te
 Likely the same cause as the read moved in issues/order-plain-fails-on-main.md (Letting go moves a read), not traced there.
 
 Wanted: a role commit holding a lowering whose drops hold a held part gives (spec/validity.md §4 says the opposite: "every other grant write the walk does not apply gives nothing"), judged again whenever what a lowering's drops hold changes; or a walk in which a dropped lowering's drops go with it. Which one is a model question (notes/forks-principle.md redesigns this code). A fix removes the known lines of `disputes::letting_go_reads_as_keeping_plain` and `_large` naming this issue (about 4% of seeds).
+
+`OSIS_LETGO_START=751990763001` (the same test) fails otherwise: "the reader letting go reads P's roster unlike the one keeping all". Not traced; listed here as the likeliest cause.
