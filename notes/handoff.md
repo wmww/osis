@@ -5,6 +5,7 @@
 Running again since Tess's return.
 
 ## In flight
+- `davit-conv-wants`: convergence piece 2 engine half, part 2 (one want per commit; take_redeliver, take_wakes, let-go forget go).
 - `davit-drop-bounds-review`: review and gate of the dropped memory promise and caps.
 - `davit-write-revert`: writes succeed locally again (f34ae07d13's refusals reverted); the header question (issues/write-refused-while-blocked.md) is with Tess.
 - `davit-imbl`: replace osis_base::pmap with a library (MPL now allowed), then the rest of snapshot piece 3.
