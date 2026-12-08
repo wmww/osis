@@ -131,37 +131,117 @@ pub(crate) fn grant_keyless(core: &mut Core, target: &Tid, holder: &Tid) -> bool
 
 /// The held keysets of role `r` of thing `m` (spec/keys.md §5 Holders' keysets): the valid ones
 /// from `keysets`, and `k`, when it is none of those, as stale (`invalid`) where it is held
-/// invalid or a valid body of it is held that waits (Stale).
-///
-/// Invariant: exclusion never decides what a key opens (spec/validity.md §5.4): a box at a
-/// keyset of the other side of a fight, or one waiting for what it names, is stale, so a node
-/// knowing a departure never encrypts under an epoch boxing a party at it (ForkGrant
-/// `FG_text`). Who writes the inputs: the box's writer names the keyset; the keyset's writers
-/// and this node's reading make it wait.
+/// invalid.
 pub(crate) fn keysets_of(tx: &mut Tx<'_>, m: &Tid, r: Role, k: Option<&Epoch>) -> Result<Keysets> {
     let mut out = Keysets::default();
     for (_, e, x) in tx.core.keysets_of(m).filter(|x| x.0 == r) {
         out.valid.insert(e, x.lists.clone());
     }
-    if let Some(k) = k.filter(|k| !out.valid.contains_key(k))
-        && (tx.core.keyset_invalid(m, r, k) || tx.core.ix.keysets.contains_key(&(*m, r, *k)))
-    {
+    if let Some(k) = k.filter(|k| !out.valid.contains_key(k) && tx.core.keyset_invalid(m, r, k)) {
         out.invalid.insert(*k);
     }
     Ok(out)
 }
 
-/// The commits writing `m`'s keyset `k` of `r` that make a box at it stale (`keysets_of`): the
-/// invalid ones where `k` is held invalid (`Core::keyset_invalid`), else the commits whose writes
-/// of it its held valid bodies hold, where it waits: a stale box's causes (Left out).
+/// The fork lowerings (spec/validity.md §5.4, `Indexes::forks`) keyset `k` of role `r` of `m`
+/// names, by its held valid bodies (spec/keys.md §5 Stale): those it carries and the causes its
+/// left-out records name.
+fn keyset_forks(core: &Core, m: &Tid, r: Role, k: &Epoch) -> BTreeSet<CommitId> {
+    let Some(v) = core.ix.keysets.get(&(*m, r, *k)) else { return BTreeSet::new() };
+    v.lowerings.iter().chain(v.left_out.values().flat_map(|xs| xs.values()).flatten()).filter(|c| core.ix.forks.contains(*c)).copied().collect()
+}
+
+/// The fork lowerings epoch `e` of role `r` of `a` names (spec/keys.md §5 Stale): those its
+/// keyset names, those each keyset a box of its rotation commit (`HeldKeyset::by`) at it names,
+/// and those each epoch it lists names. Walks `e`'s whole list, each epoch once: asked only
+/// while a fight is held.
+fn epoch_forks(core: &Core, a: &Tid, r: Role, e: &Epoch) -> BTreeSet<CommitId> {
+    let (mut out, mut seen, mut todo) = (BTreeSet::new(), BTreeSet::new(), vec![*e]);
+    while let Some(e) = todo.pop() {
+        if !seen.insert(e) {
+            continue;
+        }
+        osis_base::costs::count("rotation: epochs named", 1);
+        out.extend(keyset_forks(core, a, r, &e));
+        let Some(v) = core.ix.keysets.get(&(*a, r, e)) else { continue };
+        for (_, s) in core.sealed_at(a, r, &e).filter(|(c, _)| v.by.contains(c)) {
+            for (m, ks) in &s.keysets {
+                for k in ks {
+                    out.extend(keyset_forks(core, m, r, k));
+                }
+            }
+        }
+        todo.extend(v.lists.iter().copied());
+    }
+    out
+}
+
+/// The fork lowerings keyset `k` of `m` names that epoch `e` of role `r` of `a` does not
+/// (spec/keys.md §5 Stale): a box put later at `e` naming `k` is stale where there is one, and
+/// they are its causes (Left out). None while this node holds no fight.
+///
+/// Invariant: an epoch is of a side by its rotation commit alone (notes/forks-principle.md, A box
+/// put later): a write names its epoch and nothing else of its readers, so a box put later that
+/// gave `e` a reader of one side its names do not show would make that side's writes under `e`
+/// read as shared, and the other side's history would hand them to the party the first removed
+/// (ForkGrant `FG_waits`). Stale at every node holding the fight, whichever side it reads, so no
+/// such node writes under `e`, and none puts such a box (`late_roles`): it rotates instead, and
+/// the rotation commit's box names the lowering. Who writes the inputs: the box, a writer of
+/// `a` or a holder of `e`, either of which can already force one rotation with a box at a
+/// superseded keyset; `k`'s names, its rotator; `e`'s names, its rotator. A party this node's
+/// reading removed writes none of them validly, and the rule moves no exclusion.
+pub(crate) fn late_stale(core: &Core, a: &Tid, r: Role, e: &Epoch, m: &Tid, k: &Epoch) -> BTreeSet<CommitId> {
+    if core.ix.forks.is_empty() {
+        return BTreeSet::new();
+    }
+    let named = keyset_forks(core, m, r, k);
+    if named.is_empty() {
+        return named;
+    }
+    let at = epoch_forks(core, a, r, e);
+    named.difference(&at).copied().collect()
+}
+
+/// The roles at which a grant or re-seal of `a` boxing `rcpt` into the current epochs of `a`
+/// would put a box stale by `late_stale` (spec/keys.md §12 Seal): Seal gives no such box. The
+/// holder is left out there, which blocks the epoch (`unrecorded_out`), so a node that may
+/// rotate the role rotates it, a grant in its own commit.
+pub(crate) fn late_roles(tx: &mut Tx<'_>, a: &Tid, rcpt: &Recipient) -> Result<BTreeSet<Role>> {
+    let mut out = BTreeSet::new();
+    if tx.core.ix.forks.is_empty() || rcpt.holder.is_public() {
+        return Ok(out);
+    }
+    let Some(epochs) = tx.core.epochs(a) else { return Ok(out) };
+    for r in ROLES.into_iter().filter(|r| *r <= rcpt.role) {
+        let ks: Vec<Epoch> = rcpt.keys.keysets.get(&r).into_iter().flatten().map(|x| x.0).chain(rcpt.keys.own.get(&r).map(|x| x.0)).collect();
+        if epochs.role(r).current().iter().any(|e| ks.iter().any(|k| !late_stale(tx.core, a, r, e, &rcpt.holder, k).is_empty())) {
+            out.insert(r);
+        }
+    }
+    Ok(out)
+}
+
+/// `rcpt` boxed below `role` only: `None` where nothing is left.
+pub(crate) fn below(rcpt: Recipient, role: Role) -> Option<Recipient> {
+    let top = ROLES.into_iter().filter(|r| *r < role && *r <= rcpt.role).max()?;
+    let mut r = rcpt;
+    r.role = top;
+    r.keys.keysets.retain(|x, _| *x <= top);
+    r.keys.own.retain(|x, _| *x <= top);
+    Some(r)
+}
+
+/// The invalid commits writing `m`'s keyset `k` of `r`, held invalid (`Core::keyset_invalid`):
+/// a stale box's causes (Left out).
 fn invalid_writers(core: &Core, m: &Tid, r: Role, k: &Epoch) -> BTreeSet<CommitId> {
-    if core.keyset_invalid(m, r, k) {
-        return core.ix.keysets_invalid.of(&(*m, r, *k)).iter().copied().collect();
-    }
-    match core.ix.keysets.get(&(*m, r, *k)) {
-        Some(x) if core.keyset(m, r, k).is_none() => x.by.clone(),
-        _ => BTreeSet::new(),
-    }
+    core.ix.keysets_invalid.of(&(*m, r, *k)).iter().copied().collect()
+}
+
+/// Where a valid body of `m`'s keyset `k` of `r` is held and the keyset has not arrived
+/// (`Core::keyset`: what it names is not held, or defeated), the commits whose writes of it its
+/// bodies hold: a box put later at it is stale (spec/keys.md §5 Stale), and they are its causes.
+fn unarrived(core: &Core, m: &Tid, r: Role, k: &Epoch) -> Option<BTreeSet<CommitId>> {
+    core.ix.keysets.get(&(*m, r, *k)).filter(|_| core.keyset(m, r, k).is_none()).map(|x| x.by.clone())
 }
 
 /// Marks the epochs of thing `a` in `view` whose keyset is not taken in here
@@ -398,6 +478,16 @@ pub(crate) fn sealed(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, role: Role) -
     sealed_granted(tx, who, a, m, role)
 }
 
+/// `sealed` for a re-seal of `a`, its boxes put later into `a`'s current epochs: below the
+/// first role a box would be stale at (`late_roles`).
+pub(crate) fn sealed_later(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, role: Role) -> Result<Sealed> {
+    let Sealed::Boxed(r) = sealed(tx, who, a, m, role)? else { return Ok(Sealed::Out) };
+    Ok(match late_roles(tx, a, &r)?.first() {
+        Some(x) => below(r, *x).map_or(Sealed::Out, Sealed::Boxed),
+        None => Sealed::Boxed(r),
+    })
+}
+
 /// The role up to which this node seals holder `m` of `a`, holding `role` (spec/keys.md §2 Key
 /// access, Standing for keys): `role`, but where `m`'s standing on `a` began with a grant write,
 /// at most what the newest write of it taken in gives (`write_taken`: the boxes and left-out
@@ -615,15 +705,18 @@ pub(crate) fn left_out(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, role: Role,
 }
 
 /// The holders of `a` epoch `e` of role `r` leaves out with nothing recorded (spec/keys.md §11,
-/// Encrypting under): holding `r` or more for keys with key access, boxed nothing at `e` by a
-/// held valid body, and
-/// named in no left-out record at `e`. None at an epoch of a derived role, which boxes no holder.
+/// Encrypting under): holding `r` or more for keys with key access and a standing for keys at
+/// `r` (`seal_role`), boxed nothing at `e` by a held valid body, and named in no left-out record
+/// at `e`. None at an epoch of a derived role, which boxes no holder.
 ///
 /// Invariant: `e` covers no departure below such a holder that this node knows of, so the walk
 /// judges `e` as boxing it at each of its held keysets (`super::walk_from`): a node told of no
 /// departure re-seals it at an older one, which the departed party opens, so a node knowing one
-/// writes nothing under `e`. Who writes the inputs: boxes and records by `a`'s writers; the
-/// holders by the walk. A box or record that does not reach this node only blocks more.
+/// writes nothing under `e`. A holder this node seals nothing at `r` for want of a standing
+/// taken in (the other side's grant of it, ForkGrant `KeyHolder`) is none: no rotation here
+/// could box it, so each would block again. Who writes the inputs: boxes and records by `a`'s
+/// writers; the holders by the walk. A box or record that does not reach this node only blocks
+/// more.
 pub(crate) fn unrecorded_out(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Result<Vec<Tid>> {
     if super::role_boxed(tx.core, a, r).is_none() {
         return Ok(Vec::new());
@@ -637,7 +730,14 @@ pub(crate) fn unrecorded_out(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Re
         return Ok(out);
     }
     let recs = records_at(tx, a, r, e)?;
-    Ok(out.into_iter().filter(|m| keyed(tx.core, a, m) && !recs.contains_key(m)).collect())
+    let mut kept = Vec::new();
+    let out: Vec<Tid> = out.into_iter().filter(|m| keyed(tx.core, a, m) && !recs.contains_key(m)).collect();
+    for m in out {
+        if seal_role(tx, a, &m, r)? >= Some(r) {
+            kept.push(m);
+        }
+    }
+    Ok(kept)
 }
 
 /// The left-out records at `a`'s epoch `e` of role `r` (spec/keys.md §12, Left out) taken in
@@ -673,24 +773,43 @@ fn record_taken(core: &Core, causes: &BTreeSet<CommitId>) -> bool {
 /// key among them (spec/keys.md §4 Reader boxes).
 pub(crate) fn boxed_keysets(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Result<Vec<(Tid, Vec<Epoch>)>> {
     let s = secrets_in(tx, a)?;
-    let readers = crate::flows::readers_counted(tx, a)?;
     let at = |k: &osis_schema::core_types::BoxKey| k.role == r && osis_keys::aspects::from_schema(&k.epoch).is_ok_and(|x| x == *e);
     let mut out: Vec<(Tid, Vec<Epoch>)> = s.boxes.iter().filter(|(k, _)| at(k)).map(|(k, b)| (k.holder.0, osis_keys::box_keysets(b))).collect();
-    out.extend(readers.iter().filter(|(k, _)| at(k)).flat_map(|(k, bs)| bs.iter().map(move |b| (k.holder.0, osis_keys::box_keysets(b)))));
+    out.extend(reader_keysets(tx, a, r, e)?);
     out.sort();
     out.dedup();
+    Ok(out)
+}
+
+/// `boxed_keysets` of the reader boxes counting at `a`'s epoch `e` of role `r`.
+fn reader_keysets(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Result<Vec<(Tid, Vec<Epoch>)>> {
+    let readers = crate::flows::readers_counted(tx, a)?;
+    let at = |k: &osis_schema::core_types::BoxKey| k.role == r && osis_keys::aspects::from_schema(&k.epoch).is_ok_and(|x| x == *e);
+    Ok(readers.iter().filter(|(k, _)| at(k)).flat_map(|(k, bs)| bs.iter().map(move |b| (k.holder.0, osis_keys::box_keysets(b)))).collect())
+}
+
+/// The keysets the boxes put later at `a`'s epoch `e` of role `r` name (spec/keys.md §5 Stale): by
+/// a held valid `secrets.0` body of a commit other than `e`'s rotation commit (`Indexes::sealed`,
+/// by writing commit), and every reader box counting there.
+fn late_keysets(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Result<BTreeSet<(Tid, Epoch)>> {
+    let core = &*tx.core;
+    let rot = core.ix.keysets.get(&(*a, r, *e)).map(|v| v.by.clone()).unwrap_or_default();
+    let mut out: BTreeSet<(Tid, Epoch)> = core.sealed_at(a, r, e).filter(|(c, _)| !rot.contains(c)).flat_map(|(_, s)| s.keysets.iter().flat_map(|(m, ks)| ks.iter().map(move |k| (*m, *k)))).collect();
+    out.extend(reader_keysets(tx, a, r, e)?.into_iter().flat_map(|(m, ks)| ks.into_iter().map(move |k| (m, k))));
     Ok(out)
 }
 
 /// The box clauses of `a`'s epoch `e` of role `r` (spec/keys.md §11, Encrypting under), with
 /// their causes (Left out), `None` when none holds: a stale box (rule 2), a box to a holder
 /// that a held valid `secrets.0` body of `a` puts at `e` (`Indexes::boxed`: whatever later
-/// bodies write at its key) or, for a
-/// frozen epoch, the box to the mint admin at its epoch of it (`EpochInfo::frozen_base`), naming a
-/// keyset of it held invalid, tainted, or listed by a held valid keyset of it; or a box so
-/// naming a keyset `a` leaves its holder out at (`left_out_at`). The causes: each listing keyset's rotation commit, the invalid rotation
-/// commits of a keyset held invalid, each keyless grant behind a taint, each left-out record's
-/// causes.
+/// bodies write at its key) or, for a frozen epoch, the box to the mint admin at its epoch of
+/// it (`EpochInfo::frozen_base`), naming a keyset of it held invalid, tainted, or listed by a
+/// held valid keyset of it, or, for a box put later (`late_keysets`), one not arrived
+/// (`unarrived`) or naming a fork lowering `e` does not (`late_stale`); or a box so naming a
+/// keyset `a` leaves its holder out at (`left_out_at`). The causes: each listing keyset's
+/// rotation commit, the invalid rotation commits of a keyset held invalid, the commits writing
+/// a keyset not arrived, the fork lowerings `e` does not name, each keyless grant behind a
+/// taint, each left-out record's causes.
 pub(crate) fn box_blocked(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Result<Option<BTreeSet<CommitId>>> {
     let mut named: Vec<(Tid, Epoch)> = boxed_keysets(tx, a, r, e)?.into_iter().flat_map(|(m, ks)| ks.into_iter().map(move |k| (m, k))).collect();
     named.extend(tx.core.ix.boxed.get(&(*a, r, *e)).into_iter().flat_map(|x| x.keysets.iter().flat_map(|(m, ks)| ks.iter().map(move |k| (*m, *k)))));
@@ -703,6 +822,7 @@ pub(crate) fn box_blocked(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Resul
     }
     named.sort();
     named.dedup();
+    let late = late_keysets(tx, a, r, e)?;
     let (mut hit, mut causes) = (false, BTreeSet::new());
     let mut outs: BTreeMap<Tid, BTreeMap<Epoch, BTreeSet<CommitId>>> = BTreeMap::new();
     for (m, k) in named {
@@ -721,6 +841,17 @@ pub(crate) fn box_blocked(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Resul
             }
             if tainted.contains(&k) {
                 causes.extend(keyless_causes(tx.core, &m));
+            }
+        }
+        if late.contains(&(m, k)) {
+            if let Some(c) = unarrived(tx.core, &m, r, &k) {
+                hit = true;
+                causes.extend(c);
+            }
+            let c = late_stale(tx.core, a, r, e, &m, &k);
+            if !c.is_empty() {
+                hit = true;
+                causes.extend(c);
             }
         }
         if let std::collections::btree_map::Entry::Vacant(v) = outs.entry(m) {

@@ -145,38 +145,58 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
     }
     let mut m = Mutation::new();
     reset_current(tx, &mut m, target, holder)?;
+    if let Some(s) = signer {
+        m.sign_as(s);
+    }
+    // a box at a current epoch that would be stale as a box put later (spec/keys.md §5 Stale,
+    // §12 Seal: naming a fork lowering the epoch does not) is none: the grant rotates that role in
+    // its own commit, whose box names the lowering, where this node may; else the holder is left
+    // out of it with nothing recorded, which blocks the epoch until a rotation
+    let may = rotation::may_rotate(tx.core, &who, &target);
+    let late = match &rcpt {
+        Some(r) => rotation::members::late_roles(tx, &target, r)?.into_iter().filter(|r| roles.contains(r) && rotation::role_boxed(tx.core, &target, *r).is_some()).collect(),
+        None => BTreeSet::new(),
+    };
+    let mut rotated: BTreeSet<Role> = late.iter().copied().filter(|r| may.contains(r)).collect();
     // a grant without history: a read rotation boxing every current holder and the
     // grantee, carrying no earlier secret; the grant's floor is its n (spec/keys.md §8, Floors)
+    if history == History::None {
+        if !may.contains(&Role::Read) {
+            return Err(Error::Misuse("this node may not rotate the target's read role now"));
+        }
+        rotated.insert(Role::Read);
+    }
     let mut grant = grant.clone();
-    let without_history = match history {
-        History::All => None,
-        History::None => {
-            if let Some(s) = signer {
-                m.sign_as(s);
-            }
+    let rot = match rotated.is_empty() {
+        true => None,
+        false => {
             let mut boxing = rotation::recipients(tx, &who, &target, &[])?;
             boxing.holders.extend(rcpt.clone());
-            if let Some(o) = out.remove(&Role::Read) {
-                boxing.left_out.entry(Role::Read).or_default().extend(o);
+            for r in &rotated {
+                if let Some(o) = out.remove(r) {
+                    boxing.left_out.entry(*r).or_default().extend(o);
+                }
             }
-            if !rotation::may_rotate(tx.core, &who, &target).contains(&Role::Read) {
-                return Err(Error::Misuse("this node may not rotate the target's read role now"));
-            }
-            let rotated = BTreeSet::from([Role::Read]);
-            let rot = rotation::rotation_into_with(tx, &mut m, target, &rotated, &epochs, &boxing, rotation::Departs::No, true, None)?;
-            grant.floor = rot.role(Role::Read).map(|x| x.epoch.n());
-            // a re-add: boxes at each epoch the holder's removal's rotation listed that this node
-            // holds (what its earlier nodes read before it left), below its floor; a holder that
-            // holds the rest boxes them (the tip add)
-            let listed = rotation::floors::removal_listed(tx.core, &target, &holder, &epochs, None);
-            let held: BTreeSet<osis_crypto::Epoch> = listed.into_iter().filter(|e| epochs.read.is_established(e) && epochs.read.secret(e).is_some()).collect();
-            if let Some(r) = rcpt.clone().filter(|_| !held.is_empty()) {
-                let w = osis_keys::box_dropped(&target, &epochs, &osis_keys::Recipient { floor: 0, ..r }, &held, &mut *tx.rng)?.ok_or(Error::Misuse("the holder's keyset is unknown"))?;
-                put_secrets(&mut m, target, &w, false)?;
+            let rot = rotation::rotation_into_with(tx, &mut m, target, &rotated, &epochs, &boxing, rotation::Departs::No, history == History::None, None)?;
+            if history == History::None {
+                grant.floor = rot.role(Role::Read).map(|x| x.epoch.n());
+                // a re-add: boxes at each epoch the holder's removal's rotation listed that this node
+                // holds (what its earlier nodes read before it left), below its floor; a holder that
+                // holds the rest boxes them (the tip add)
+                let listed = rotation::floors::removal_listed(tx.core, &target, &holder, &epochs, None);
+                let held: BTreeSet<osis_crypto::Epoch> = listed.into_iter().filter(|e| epochs.read.is_established(e) && epochs.read.secret(e).is_some()).collect();
+                if let Some(r) = rcpt.clone().filter(|_| !held.is_empty()) {
+                    let w = osis_keys::box_dropped(&target, &epochs, &osis_keys::Recipient { floor: 0, ..r }, &held, &mut *tx.rng)?.ok_or(Error::Misuse("the holder's keyset is unknown"))?;
+                    put_secrets(&mut m, target, &w, false)?;
+                }
             }
             roles.retain(|r| !rotated.contains(r));
             Some(rot)
         }
+    };
+    let rcpt = match late.iter().find(|r| !rotated.contains(r)) {
+        Some(r) => rcpt.and_then(|x| rotation::members::below(x, *r)),
+        None => rcpt,
     };
     let freeze = match mint {
         Some(m) => freezing(tx, &who, target, m, &epochs, &roles, rcpt.as_ref())?,
@@ -224,9 +244,6 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
     if let Some(w) = tx.core.junk_boxes.take() {
         put_secrets(&mut m, target, &w, !admin)?;
     }
-    if let Some(s) = signer.filter(|_| without_history.is_none()) {
-        m.sign_as(s);
-    }
     if let Some(f) = frontier {
         m.frontier(f);
     }
@@ -234,17 +251,19 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
         m.unchecked();
     }
     let c = Engine::commit_tx(tx, m)?;
-    if let Some(rot) = &without_history {
+    if let Some(rot) = &rot {
         rotation::recorded(tx, target, c, rot, &mut done)?;
-        // the current state under the rotation: a snapshot owed of each aspect holding content from
-        // before it (spec/keys.md §17, Granted without history), written right after this transaction
-        rotation::floors::owe_state(tx, &target)?;
     }
-    // the current history setting, written again under the rotation: the holder opens no earlier one
-    // (spec/keys.md §8, Floors)
-    let setting = match without_history {
-        Some(_) => crate::apply::validity::setting_now(tx.core, &target).map(|s| (*s).clone()),
-        None => None,
+    // without history: the current state under the rotation, a snapshot owed of each aspect
+    // holding content from before it (spec/keys.md §17, Granted without history), written right
+    // after this transaction; and the current history setting, written again under it: the
+    // holder opens no earlier one (spec/keys.md §8, Floors)
+    let setting = match history {
+        History::None => {
+            rotation::floors::owe_state(tx, &target)?;
+            crate::apply::validity::setting_now(tx.core, &target).map(|s| (*s).clone())
+        }
+        History::All => None,
     };
     done.add(c);
     if let Some(s) = setting {

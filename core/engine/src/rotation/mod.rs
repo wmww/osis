@@ -196,10 +196,19 @@ fn walk_from(tx: &mut Tx<'_>, who: &Tid, a: &Tid, r: Role, root: (Tid, osis_cryp
         if !rotator && walk == Walk::Log {
             continue;
         }
-        // a holder left out with nothing recorded counts as boxed at each of its held keysets
+        // a holder left out with nothing recorded counts as boxed at each of its held keysets,
+        // by boxes put later (`members::late_stale`)
         if walk == Walk::Encrypt {
             for m in members::unrecorded_out(tx, &x, r, &k)? {
                 for j in members::keysets_of(tx, &m, r, None)?.valid.into_keys() {
+                    let late = members::late_stale(tx.core, &x, r, &k, &m, &j);
+                    if !late.is_empty() {
+                        causes.extend(late);
+                        if !full {
+                            return Ok(Some(Block::Box));
+                        }
+                        boxed = true;
+                    }
                     if seen.insert((m, j)) {
                         todo.push((m, j));
                     }
@@ -944,7 +953,7 @@ fn reseal_scan(tx: &mut Tx<'_>, a: &Tid) -> Result<Vec<(Tid, BTreeSet<Role>)>> {
             continue;
         }
         // as `reseal_one` boxes it: a holder left out of a role is left out of the roles above
-        let Sealed::Boxed(rc) = members::sealed(tx, &me, a, &m, role)? else { continue };
+        let Sealed::Boxed(rc) = members::sealed_later(tx, &me, a, &m, role)? else { continue };
         keep.retain(|r| *r <= rc.role);
         if !keep.is_empty() {
             out.push((m, keep));
@@ -1023,7 +1032,7 @@ fn reseal_write(tx: &mut Tx<'_>, a: Tid, holder: Tid, roles: &BTreeSet<Role>, wh
         return Err(Error::Misuse("the holder's grant has ended: it is finalized, not re-sealed"));
     }
     // a re-seal boxes no holder at a derived epoch (spec/keys.md §3 Derived epochs)
-    let rcpt = match members::sealed(tx, &me, &a, &holder, role)? {
+    let rcpt = match members::sealed_later(tx, &me, &a, &holder, role)? {
         Sealed::Boxed(r) => r,
         Sealed::Out => return Err(Error::Misuse("the holder has no key access or no keyset this node may seal it to")),
     };

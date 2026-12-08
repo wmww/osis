@@ -474,16 +474,18 @@ impl<S: Store> Timeline<S> {
         }
     }
 
-    /// The defeated lowerings (spec/validity.md §5.4), as grant writes: `Paths::defeated` over
-    /// the node's fights, each recorded trusted write `trusted` with a signed seed and each of
-    /// `disputes`.
-    pub fn defeated(&mut self, trusted: &BTreeSet<WriteId>, disputes: &BTreeSet<WriteId>) -> BTreeSet<WriteId> {
+    /// The fork lowerings and the defeated ones (spec/validity.md §5.4), as grant writes:
+    /// `Paths::forks` over the node's fights, each recorded trusted write `trusted` with a signed
+    /// seed and each of `disputes`.
+    pub fn forks(&mut self, trusted: &BTreeSet<WriteId>, disputes: &BTreeSet<WriteId>) -> (BTreeSet<WriteId>, BTreeSet<WriteId>) {
         let mut fights: Vec<(WriteId, bool)> = trusted.iter().filter_map(|w| self.part_of(w)).map(|p| (p, true)).collect();
         fights.extend(disputes.iter().filter_map(|w| self.part_of(w)).map(|p| (p, false)));
         if fights.is_empty() {
-            return BTreeSet::new();
+            return Default::default();
         }
-        self.paths.defeated(&fights).iter().filter_map(|w| self.op_of(w)).collect()
+        let (f, d) = self.paths.forks(&fights);
+        let ops = |s: BTreeSet<WriteId>| s.iter().filter_map(|w| self.op_of(w)).collect();
+        (ops(f), ops(d))
     }
 
     /// Whether held grant write `w` would apply at its key were its holder's grant `old` there, the

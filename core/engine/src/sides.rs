@@ -184,30 +184,35 @@ fn held_first(core: &mut Core, c: &osis_perm::Changed, op: WriteId) -> bool {
     seeds.iter().any(|s| c.fresh.contains(s) && core.ix.commits.get(s).is_some_and(|m| m.origin == Origin::Remote))
 }
 
-/// Records what this node's reading defeats (spec/validity.md §5.4, `Indexes::defeated`): the
-/// commits of the fork lowerings of its fights (each recorded trusted write with a seed, each
-/// dispute: `disputes`, else found afresh) the settled walk does not apply. Read after the walk
-/// settles and never by it (the coherence rule's walk output; notes/disputes.md).
+/// Records this node's fork lowerings and what its reading defeats of them (spec/validity.md
+/// §5.4, `Indexes::forks`, `Indexes::defeated`): the commits of the fork lowerings of its fights
+/// (each recorded trusted write with a seed, each dispute: `disputes`, else found afresh), and
+/// those the settled walk does not apply. Read after the walk settles and never by it (the
+/// coherence rule's walk output; notes/disputes.md).
 pub(crate) fn defeat(core: &mut Core, disputes: Option<BTreeSet<WriteId>>) {
     let trust = core.sides.trust();
-    let d: BTreeSet<CommitId> = if core.sides.map.is_empty() && disputes.as_ref().is_none_or(BTreeSet::is_empty) {
+    let (f, d): (BTreeSet<CommitId>, BTreeSet<CommitId>) = if core.sides.map.is_empty() && disputes.as_ref().is_none_or(BTreeSet::is_empty) {
         // no fight recorded or told: nothing defeated (every dispute found is told at once)
-        BTreeSet::new()
+        Default::default()
     } else {
         let disputes = match disputes {
             Some(d) => d,
             None => core.timelines_mut().aside().disputes(),
         };
-        core.timelines_mut().aside().defeated(&trust, &disputes).into_iter().map(|w| w.0).collect()
+        let (f, d) = core.timelines_mut().aside().forks(&trust, &disputes);
+        (f.into_iter().map(|w| w.0).collect(), d.into_iter().map(|w| w.0).collect())
     };
-    let gone: Vec<CommitId> = core.ix.defeated.iter().filter(|c| !d.contains(*c)).copied().collect();
-    if gone.is_empty() && d.iter().all(|c| core.ix.defeated.contains(c)) {
+    let same = |set: &crate::engine::maps::JSet<CommitId>, to: &BTreeSet<CommitId>| set.len() == to.len() && to.iter().all(|c| set.contains(c));
+    if same(&core.ix.defeated, &d) && same(&core.ix.forks, &f) {
         return;
     }
-    for c in gone {
-        core.ix.defeated.remove(&c);
+    for (set, to) in [(&mut core.ix.defeated, d), (&mut core.ix.forks, f)] {
+        let gone: Vec<CommitId> = set.iter().filter(|c| !to.contains(*c)).copied().collect();
+        for c in gone {
+            set.remove(&c);
+        }
+        set.extend(to);
     }
-    core.ix.defeated.extend(d);
     core.touch();
 }
 

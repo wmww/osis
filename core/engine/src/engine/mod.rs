@@ -707,6 +707,10 @@ indexes! {
     /// `sides::defeat`): a keyset carrying one, or a record naming one as a cause, is not held
     /// (`Core::keyset`, `cause_held`), so all that names it waits.
     pub defeated: JSet<CommitId>,
+    /// The commits holding this node's fork lowerings (spec/validity.md §5.4, `sides::defeat`),
+    /// `defeated` among them: the names a box put later is judged by (spec/keys.md §5 Stale,
+    /// `rotation::members::late_stale`).
+    pub forks: JSet<CommitId>,
     /// The boxes to holders each commit wrote at each epoch (spec/keys.md §9 Established: an
     /// epoch waits for the keysets its rotation commit's boxes name): (thing, role, epoch,
     /// commit) for each box a held valid `secrets.0` body (a role commit's piece or a
@@ -1577,6 +1581,13 @@ impl Core {
     /// (`Indexes::sealed`).
     pub(crate) fn sealed_noted(&self, a: &Tid) -> impl Iterator<Item = ((osis_base::Role, osis_crypto::Epoch, CommitId), &SealedAt)> {
         self.ix.sealed.run(thing_run(a), (*a, osis_base::Role::Sync, osis_crypto::Epoch::ZERO, CommitId([0; 32]))..).take_while(move |(k, _)| k.0 == *a).map(|(k, v)| ((k.1, k.2, k.3), v))
+    }
+
+    /// The boxes held valid `secrets.0` bodies put at epoch `e` of role `r` of thing `a`, by
+    /// writing commit (`Indexes::sealed`).
+    pub(crate) fn sealed_at(&self, a: &Tid, r: osis_base::Role, e: &osis_crypto::Epoch) -> impl Iterator<Item = (CommitId, &SealedAt)> {
+        let (a, e) = (*a, *e);
+        self.ix.sealed.run(thing_run(&a), (a, r, e, CommitId([0; 32]))..).take_while(move |(k, _)| k.0 == a && k.1 == r && k.2 == e).map(|(k, v)| (k.3, v))
     }
 
     /// Every epoch of thing `a` a valid `secrets.0` body puts a box at (`Indexes::boxed`).
