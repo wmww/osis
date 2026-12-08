@@ -506,8 +506,8 @@ fn write_unheld_at_1() -> (osis_engine::local_peer::LocalPeer, osis_base::Commit
     (lp, c)
 }
 
-// notes/test-harnesses.md (Delivery by unit): `deliver` refuses a part no unit peer 1 syncs
-// carries, whole or trimmed for another receiver.
+// spec: none. notes/test-harnesses.md (Delivery by unit): `deliver` refuses a part no unit
+// peer 1 syncs carries, whole or trimmed for another receiver.
 #[test]
 #[should_panic(expected = "no peer sends")]
 fn deliver_refuses_a_whole_package_no_unit_carries() {
@@ -516,6 +516,7 @@ fn deliver_refuses_a_whole_package_no_unit_carries() {
     let _ = lp.deliver(1, &pk);
 }
 
+// spec: none (as above)
 #[test]
 #[should_panic(expected = "no peer sends")]
 fn deliver_refuses_a_package_carried_to_another() {
