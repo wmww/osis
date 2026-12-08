@@ -5,7 +5,7 @@
 Running again since Tess's return.
 
 ## In flight
-- `davit-deferred-writes`: write-epoch cases eliminated structurally (rotate-first when no current epoch; no read secret = not held; keyless-path blocked writer refused, low issue); header always the sealing epoch; unblocks fork piece 4.
+- `davit-deferred-writes-review`: review and gate of 94b6b53021 (header always the sealing epoch; rotate-first with an older secret; check the departed party cannot open that rotation). Fork piece 4 follows.
 - `davit-snapshot-3b`: rest of snapshot piece 3 (growing map values, persistent Timeline).
 - `davit-conv-wants-review`: review and gate of convergence part 2a (let-go refetch, take_wakes deleted). Left: one want per commit, take_redeliver, Removed spec clauses.
 - `davit-spec-dense`: spec density pass (one rule per bullet in the dense sections; prose only; a reviewer follows).
