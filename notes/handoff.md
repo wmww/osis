@@ -8,7 +8,7 @@ Running again since Tess's return.
 - `davit-harness3-review`: review of harness part 3 (92f90e4b01: 57 tests migrated or marked; permanent deliver check; certificates item left; workflow).
 - `davit-forks-latebox-review`: review of the late-box rule (545b2ca493), especially its change to "left out with nothing recorded" (possible non-fork leak) and the narrowed differential.
 - `davit-content-first-review`: review of e87883fc82 (a covered-dropped part refetched when its epoch starts waiting) and the guessed invalid/purged case.
-- `davit-hang`: a hung differential seed (426304194871) — a step budget turns hangs into reported failures; then the hang itself.
+- `davit-hang-review`: review of the hang fix (6b8065c768: refetch after an ended member's empty answer; WRITE_CAP storm detection; workflow).
 - Issues triage 3 landed (bd9cef40c5): 157 to 127, merged by cause.
 - Snapshot piece 3: indexes on imbl, flattened maps, reviewed and landed (7d3b117572). Left for piece 3: growing map values, persistent `osis_perm::Timeline`, then delete remote `davit-snapshot-reads`.
 - Convergence piece 2 engine half, part 1: reviewed and landed (891ee1c897). Left: one want per commit, take_redeliver, take_wakes, let-go forget, Removed spec clauses; issues/stale-role-entries-while-wants-unanswered.md.
