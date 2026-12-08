@@ -378,7 +378,7 @@ RuleHolds ==
       \A n \in link : LET p == Other(n, link) IN
         st[n].rec.open <=> Rule(n, p)
 
-\* (3) An open ended by a rotation does not stand: once quiet, no open rests on a stale proof, so the
+\* (3) An open outdated by a rotation does not stand: once quiet, no open rests on a stale proof, so the
 \* requester's report of passing `until` always arrives.
 UntilEnds == Quiet => \A n \in link : ~(st[n].rec.open /\ Stale(st[n]))
 

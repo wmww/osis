@@ -554,6 +554,14 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
     "read key in force": r"(?i)\bread[ _-]key[ _-]in[ _-]force\b",
     # a unit is under its thing's tid (spec/sync-store.md §2); inside identifiers too
     "sync ID": r"(?i:sync[ _-]?ids?)(?![a-z])",
+    # one term per sense (issues/deprecated-terms.md, Gone): untimed admin, judged again, taken in
+    # for keys, outdated open, superseding entries, readable excerpt
+    "standing admin": r"(?i)\bstanding[ _-]admins?\b",
+    "standing judgement": r"(?i)\bstanding[ _-]judge?ments?\b",
+    "standing for keys": r"(?i)\bstanding[ _-]for[ _-]keys\b",
+    "ended open": r"(?i)\bended[ _-](open|member)s?\b",
+    "ending entries": r"(?i)\bending[ _-](entr(y|ies)|marks?)\b",
+    "readable end": r"(?i)\breadable[ _-]ends?\b",
 }.items()}
 # Files a DEAD_WORDS word stays in until the change its row in issues/deprecated-terms.md (Still in the
 # repo) names lands.

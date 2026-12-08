@@ -830,9 +830,9 @@ impl<'a> On<'a> {
     pub fn holders_lowered(&self, ts: osis_base::Ts) -> BTreeSet<Tid> {
         self.tl.lowered(&self.thing, ts)
     }
-    /// `Timeline::standing_since` of it.
-    pub fn standing_since(&self) -> BTreeMap<Tid, Option<osis_perm::Point>> {
-        self.tl.standing_since(&self.thing)
+    /// `Timeline::tenure_since` of it.
+    pub fn tenure_since(&self) -> BTreeMap<Tid, Option<osis_perm::Point>> {
+        self.tl.tenure_since(&self.thing)
     }
 }
 
@@ -1201,7 +1201,7 @@ mod tests {
             match r {
                 0 => tl.on(t).map(|o| o.holders()).iter().map(|x| format!("{x:?}")).collect(),
                 1 => tl.on(t).map(|o| o.roster(At::END)).iter().map(|x| format!("{x:?}")).collect(),
-                2 => tl.on(t).map(|o| o.standing_since()).iter().map(|x| format!("{x:?}")).collect(),
+                2 => tl.on(t).map(|o| o.tenure_since()).iter().map(|x| format!("{x:?}")).collect(),
                 3 => vec![format!("{:?}", tl.roles_on(t, At::KEYS, &tl.keyless()))],
                 4 => vec![format!("{:?}", tl.roles_on(t, At::END, &BTreeSet::new()))],
                 5 => tl.things().iter().map(|x| format!("{x:?}")).collect(),
@@ -1294,7 +1294,7 @@ mod tests {
                 0 => format!("{:?}", on().map(|o| o.holders())),
                 1 => format!("{:?}", on().map(|o| o.roster(At::END))),
                 2 => format!("{:?}", on().map(|o| o.roster(now))),
-                3 => format!("{:?}", on().map(|o| o.standing_since())),
+                3 => format!("{:?}", on().map(|o| o.tenure_since())),
                 4 => format!("{:?}", on().map(|o| o.held().map(|(w, c, op)| (w, c.id, op.clone(), o.is_applied(&w), op.holder.thing().and_then(|h| o.grant_at(&h, Some(c.point()))))).collect::<Vec<_>>())),
                 5 => format!("{:?}", tl.roles_on(t, At::END, &BTreeSet::new())),
                 6 => format!("{:?}", tl.roles_on(t, At::KEYS, &BTreeSet::new())),
@@ -1370,7 +1370,7 @@ mod tests {
                 }
                 let full = scratch(&h);
                 let mut grants = Vec::new();
-                for (t, on) in full.standing_since_all(None) {
+                for (t, on) in full.tenure_since_all(None) {
                     for (m, since) in on {
                         grants.push(osis_keys::Grant { order: (1u8, since), target: t, holder: m });
                     }

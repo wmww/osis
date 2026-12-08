@@ -63,7 +63,7 @@ fn a_reader_moves_a_removed_store_it_never_showed_its_step() {
 
 // spec/sync-store.md §6 (Test; A store moves): node 0 lowers node 1 from write to sync and removes it at once while node 1 is still a
 // reader source there; node 1 then keeps S unread at the lowering's step and cannot read the
-// removal. Its Hit on that step's sync proof, which node 0's filter shows, opens S ended at node
+// removal. Its Hit on that step's sync proof, which node 0's filter shows, opens S outdated at node
 // 0, which serves it the steps past its keys, and node 1 drops its copy.
 #[test]
 fn a_reader_moves_a_store_departed_before_it_kept_s_unread() {
@@ -318,7 +318,7 @@ fn a_reader_behind_catches_up_by_its_older_proof_then_opens_whole() {
     assert!(!sources.is_empty(), "node 2 shares S");
     for c in sources {
         let m = w.node(2).node.opens().members(c).get(&s).cloned().expect("a member");
-        assert_eq!(m.ended, None, "S open whole");
+        assert_eq!(m.outdated, None, "S open whole");
     }
 }
 
@@ -418,10 +418,10 @@ fn a_reader_served_by_a_keeper_alone_judges_a_closure_things_other_writers() {
     assert_eq!(crate::harness::history::reads(w.engine(2), &d).value, want, "node 2 reads node 4's write by T's kept unit");
 }
 
-// spec/sync-opens.md §6 (ended: served the ending entries of its epoch alone, at a node keeping S
+// spec/sync-opens.md §6 (outdated: served the superseding entries of its epoch alone, at a node keeping S
 // unread too): nodes 1 and 2 keep t unread. Node 2, cut off, is removed; node 0 writes t, then
 // rotates it again, so node 1's head moves twice. Node 2 comes back with its older sync proof:
-// node 1 serves it its epoch's ending entries and never the write.
+// node 1 serves it its epoch's superseding entries and never the write.
 #[test]
 fn a_keeper_serves_a_removed_holder_what_ends_its_epoch_alone() {
     use crate::harness::Step::*;
@@ -449,19 +449,19 @@ fn a_keeper_serves_a_removed_holder_what_ends_its_epoch_alone() {
     let _ = crate::harness::play(&mut w, &[Rotate(0, 0), Run], String::new());
     assert_ne!(w.store(1).head(&s).unwrap(), moved, "node 1's head moved again");
     w.rejoin(1, 2);
-    // node 2 stops at its removal and leaves S: node 1 serves it ended throughout
-    assert!(served_ended(&mut w, 1, 2, s, &after) > 0, "node 2 shares S with node 1");
+    // node 2 stops at its removal and leaves S: node 1 serves it outdated throughout
+    assert!(served_outdated(&mut w, 1, 2, s, &after) > 0, "node 2 shares S with node 1");
 }
 
 /// Steps `w` up to a minute: whenever node `to` shares S with node `at`, its member there is
 /// ended, and `to` holds none of the blobs `after`. How many steps found it shared.
-fn served_ended(w: &mut World, at: usize, to: usize, s: osis_blob::Unit, after: &[osis_base::BlobId]) -> usize {
+fn served_outdated(w: &mut World, at: usize, to: usize, s: osis_blob::Unit, after: &[osis_base::BlobId]) -> usize {
     let mut ended = 0;
     let until = w.now().0 + 60_000;
     while w.now().0 < until && w.step_or_wake() {
         for (conn, peer) in w.links_of(at) {
             if let Some(m) = w.node(at).node.opens().members(conn).get(&s).filter(|_| peer == to) {
-                assert!(matches!(m.ended, Some(osis_sync::opens::Ended { at: Some(_), .. })), "node {to} is ended at its epoch: {:?}", m.ended);
+                assert!(matches!(m.outdated, Some(osis_sync::opens::Outdated { at: Some(_), .. })), "node {to} is outdated at its epoch: {:?}", m.outdated);
                 ended += 1;
             }
         }
@@ -471,9 +471,9 @@ fn served_ended(w: &mut World, at: usize, to: usize, s: osis_blob::Unit, after: 
     ended
 }
 
-// spec/sync-opens.md §6 (ended: served by what each entry is, never where it sits in the log),
+// spec/sync-opens.md §6 (outdated: served by what each entry is, never where it sits in the log),
 // node 1 reads t; node 2, cut off, is removed and node 0 writes t.
-// Node 1 then logs a fresh copy of each certificate body ending node 2's epochs, after the write
+// Node 1 then logs a fresh copy of each certificate body superseding node 2's epochs, after the write
 // (as a stale writer, or a reader filling newest first, logs an end late): node 2, back, is served
 // those copies and never the write (failed under the position ceiling: an end logged after the
 // write let it through).
@@ -498,12 +498,12 @@ fn an_end_logged_late_lets_nothing_else_through() {
     w.run();
     let after: Vec<_> = w.engine(0).commit_blobs(&c).unwrap().iter().copied().filter(|b| w.store(1).first_logged(&s, b).unwrap().is_some()).collect();
     assert!(!after.is_empty(), "node 1 logs the write");
-    // a fresh blob of each certificate ending node 2's epochs, logged after the write
+    // a fresh blob of each certificate superseding node 2's epochs, logged after the write
     let mut copied = 0;
     let held: Vec<_> = w.store(1).entries(&s).unwrap().into_iter().map(|e| e.blob).collect();
     for e in &old {
         for b in &held {
-            if !w.engine(1).ends_epoch(&s, Role::Sync, e, b).unwrap() {
+            if !w.engine(1).supersedes_epoch(&s, Role::Sync, e, b).unwrap() {
                 continue;
             }
             let Some(id) = w.engine(1).blob_body(&s, b).unwrap() else { continue };
@@ -512,7 +512,7 @@ fn an_end_logged_late_lets_nothing_else_through() {
             }
             let mut rng = osis_crypto::SeededRng::from_u64(7 + copied);
             let Some((sealed, wrap)) = w.engine(1).seal_body(&s, &id, &[], &mut rng).unwrap() else { continue };
-            if !w.engine(1).ends_epoch(&s, Role::Sync, e, &sealed.id).unwrap() {
+            if !w.engine(1).supersedes_epoch(&s, Role::Sync, e, &sealed.id).unwrap() {
                 continue;
             }
             let e = osis_sync::types::Entry { blob: sealed.id, wrap, stamp: None, deposited: true, own: true, role: false, class: osis_blob::Class::Durable, expires: None };
@@ -522,5 +522,5 @@ fn an_end_logged_late_lets_nothing_else_through() {
     }
     assert!(copied > 0, "a copy at an old certificate epoch");
     w.rejoin(1, 2);
-    assert!(served_ended(&mut w, 1, 2, s, &after) > 0, "node 2 shares S with node 1");
+    assert!(served_outdated(&mut w, 1, 2, s, &after) > 0, "node 2 shares S with node 1");
 }

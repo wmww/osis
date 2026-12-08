@@ -41,51 +41,51 @@ pub(crate) fn kept_whole(ak: &str) -> bool {
     ak == CREATED || crate::apply::validity::grant_ak(ak)
 }
 
-/// When a held minting is destroyed (spec/history.md §11 Destruction): at its expiry `At(T, None)`,
-/// after a request `At(wall_ms(ts), Some(point))`, or `Never`, whichever comes first. In this order
-/// a part written after a later end is written after every earlier one: an expiry at `T` is
+/// When a held minting goes (spec/history.md §11 Witness): at its expiry `At(T, None)`, after a
+/// request `At(wall_ms(ts), Some(point))`, or `Never`, whichever comes first. In this order a part
+/// written after a later going is written after every earlier one: an expiry at `T` is
 /// reached by every `ts` past a request stamped before `T`, a request stamped at or after `T` only
 /// by `ts` past `T`.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub enum End {
+pub enum Goes {
     At(u64, Option<Point>),
     Never,
 }
 
-impl End {
-    /// Whether a part of a commit with header `h` is written after this end.
+impl Goes {
+    /// Whether a part of a commit with header `h` is written after this going.
     fn after(&self, h: &Header) -> bool {
         match self {
-            End::At(x, None) => *x <= h.ts.wall_ms().0,
+            Goes::At(x, None) => *x <= h.ts.wall_ms().0,
             // stamped after the request: one at its `ts` is concurrent with it (spec/crdt.md §2.2)
-            End::At(_, Some(p)) => p.ts < h.ts,
-            End::Never => false,
+            Goes::At(_, Some(p)) => p.ts < h.ts,
+            Goes::Never => false,
         }
     }
 }
 
-/// A held minting's standing (spec/history.md §11, A thing's mintings travel with its record):
-/// live ones after every gone one, then by end. A thing is destroyed when its highest
-/// held standing is gone, and then at that end, so the highest minting is its witness: it
+/// A held minting's place in the witness order (spec/history.md §11 Witness): live ones after every
+/// gone one, then by when they go. A thing is destroyed when its last held minting is gone, and
+/// then when that one goes, so the last minting is its witness: it
 /// alone judges the thing as all of them do.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub struct Standing {
-    pub valued: bool,
-    pub end: End,
+pub struct Order {
+    pub live: bool,
+    pub goes: Goes,
 }
 
-/// A held minting of a thing: its commit and its standing. Every minting carries the thing's
+/// A held minting of a thing: its commit and its place in the witness order (`Order`). Every minting carries the thing's
 /// record, so its expiry, and is purgeable by admins alone (spec/history.md §11 Destruction): a
-/// node holds its mintings at one standing, but for the transaction one arrives in.
+/// node holds its mintings at one order, but for the transaction one arrives in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Minting {
     pub commit: CommitId,
-    pub standing: Standing,
+    pub order: Order,
 }
 
-/// `t`'s destruction (spec/history.md §11 Destruction): the end of its witness, the point by which
+/// `t`'s destruction (spec/history.md §11 Destruction): when its witness goes, the point by which
 /// every minting of it is dropped.
-pub(crate) struct Destruction(End);
+pub(crate) struct Destruction(Goes);
 
 impl Destruction {
     /// `t`'s destruction, `None` while it is not destroyed.
@@ -93,7 +93,7 @@ impl Destruction {
         if !core.destroyed(t) {
             return None;
         }
-        witness(core, t).map(|w| Destruction(w.standing.end))
+        witness(core, t).map(|w| Destruction(w.order.goes))
     }
 
     /// Whether a part of a commit with header `h` is written after the destruction: nobody writes a
@@ -104,7 +104,7 @@ impl Destruction {
 }
 
 /// A held minting of `t` as `per_minting` reads it: `(commit, delta index)`, its expiry and the
-/// held requests standing over it.
+/// held requests dropping it.
 struct Held {
     at: (CommitId, usize),
     expires: Option<u64>,
@@ -133,20 +133,20 @@ fn per_minting(core: &Core, t: &Tid) -> Vec<Held> {
     held.collect()
 }
 
-/// Every held minting of `t` with its standing (`Standing`). Costs the held mintings times the
+/// Every held minting of `t` with its order (`Order`). Costs the held mintings times the
 /// held requests on `t`'s creation.
 pub fn mintings(core: &Core, t: &Tid) -> Vec<Minting> {
     let per = per_minting(core, t);
     per.into_iter()
         .map(|Held { at: (commit, ai), expires, by }| {
-            let expiry = expires.map_or(End::Never, |x| End::At(x, None));
-            let request = by.into_iter().min().map_or(End::Never, |p| End::At(p.ts.wall_ms().0, Some(p)));
-            Minting { commit, standing: Standing { valued: !core.minting_gone(&commit, ai), end: expiry.min(request) } }
+            let expiry = expires.map_or(Goes::Never, |x| Goes::At(x, None));
+            let request = by.into_iter().min().map_or(Goes::Never, |p| Goes::At(p.ts.wall_ms().0, Some(p)));
+            Minting { commit, order: Order { live: !core.minting_gone(&commit, ai), goes: expiry.min(request) } }
         })
         .collect()
 }
 
-/// `t`'s witness: its highest held minting (`Standing`), ties by the lowest commit ID. What
+/// `t`'s witness: its last held minting (`Order`), ties by the lowest commit ID. What
 /// goes with `t`'s record (`Engine::minting_evidence`): its header and, destroyed, the requests
 /// destroying it (`destroying_requests`). A node holding them judges `t` live or destroyed, and
 /// when, as one holding every minting does.
@@ -154,13 +154,13 @@ pub fn witness(core: &Core, t: &Tid) -> Option<Minting> {
     highest(&mintings(core, t))
 }
 
-/// The witness among `ms` (a thing's held mintings): the highest standing, ties by the lowest
+/// The witness among `ms` (a thing's held mintings): the last in order, ties by the lowest
 /// commit ID.
 pub fn highest(ms: &[Minting]) -> Option<Minting> {
-    ms.iter().copied().max_by(|a, b| a.standing.cmp(&b.standing).then(b.commit.cmp(&a.commit)))
+    ms.iter().copied().max_by(|a, b| a.order.cmp(&b.order).then(b.commit.cmp(&a.commit)))
 }
 
-/// The held requests standing over a minting of `t` (spec/history.md §11 Destruction): with its
+/// The held requests dropping a minting of `t` (spec/history.md §11 Destruction): with its
 /// witness, what tells another node `t` was destroyed, a node holding an earlier witness too. Only
 /// a right holder makes one: an admin.
 pub(crate) fn destroying_requests(core: &Core, t: &Tid) -> BTreeSet<CommitId> {

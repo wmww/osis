@@ -193,7 +193,7 @@ Happen ==
     /\ UNCHANGED <<conns, opens, known, seen, next, know, took>>
 
 \* Honest n learns the next event. At a head move each whole open of n by an older step's
-\* credential is ended, served up to that step's end.
+\* credential is outdated, served up to that step's end.
 Learn(n) ==
     LET k == know[n] + 1
         End(o) == IF HeadEnds /\ o.n = n /\ o.m = "whole" /\ o.s < St[k] THEN [o EXCEPT !.m = "until"] ELSE o
@@ -203,7 +203,7 @@ Learn(n) ==
     /\ opens' = {End(o) : o \in opens}
     /\ UNCHANGED <<conns, known, seen, next, happened, took>>
 
-\* An ended open closes (its Lost, past `until`): both sides of the connection's S.
+\* An outdated open closes (its Lost, past `until`): both sides of the connection's S.
 Close(i, n) ==
     /\ \E o \in opens : o.i = i /\ o.n = n /\ o.m = "until"
     /\ opens' = {o \in opens : o.i # i}
@@ -288,7 +288,7 @@ Fairness == /\ \A n \in Honest : WF_vars(Learn(n)) /\ WF_vars(Take(n))
 Spec == Init /\ [][Next]_vars /\ Fairness
 
 \* No honest node serves Adv a step Adv was not a holder at: a whole open serves the node's head,
-\* an ended one up to its `until`. So a removed holder is served nothing past its removal's step
+\* an outdated one up to its `until`. So a removed holder is served nothing past its removal's step
 \* once the node knows the removal, and a node holding only S's public values is served nothing.
 Entitled(s) == \E j \in 0..NE : St[j] = s /\ Adv \in Mem[j]
 Safe == \A o \in opens :

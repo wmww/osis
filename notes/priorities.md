@@ -12,7 +12,7 @@
 
 ## The work
 1. **Forks** (primary; forks stay the answer to double-spend; fork handling must not leak into other subsystems): notes/forks-principle.md, built through exclusion; switching (piece 6) then stores by every side (piece 5) left, by its Build plan.
-2. **Convergence** (issues/diverged-while-held.md): notes/convergence-design.md (every refusal a standing judgement, re-judged when its inputs move; rows for entries shown); what is left of piece 2, then piece 3 (inputs first).
+2. **Convergence** (issues/diverged-while-held.md): notes/convergence-design.md (every refusal judged again when its inputs move; rows for entries shown); what is left of piece 2, then piece 3 (inputs first).
 3. **Reads never wait on sync** (issues/ui-thread-waits-on-node.md): notes/snapshot-reads-design.md; pieces 1-3 built, 4-7 left.
 4. **Main passing and basically working**: zero known failures (tools/known_failures.txt), no ignored test without a live reason. Queued: the other adversarial findings (issues/keeper-learns-past-promise.md), the differential's remaining classes (issues/differential-classes.md).
 5. **Vestigial or over-complex machinery** (cleanup): what exists only for something since removed, and mechanisms more complex than what they serve. Done lately: dead refactor leftovers, KEM-key-due, evidence pieces and kept-unit copies. Queued: derivation in one hop (issues/derivation-one-hop.md), the memo extension behind chain costs (issues/record-chain-depth-cost.md).

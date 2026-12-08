@@ -16,18 +16,18 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// The order of a grant for keys (spec/keys.md §2, key access): a grant by the write that began
-/// its standing (`None`: a record grant, since before every change, so never the one left
+/// its tenure (`None`: a record grant, since before every change, so never the one left
 /// keyless), then a grant being written now.
 type Order = (u8, Option<osis_perm::Point>);
 
-/// The grants for keys this node holds (spec/keys.md §2, key access): each holder's standing
-/// on each thing with a timeline (`Timeline::standing_since`, record grants included), and the
+/// The grants for keys this node holds (spec/keys.md §2, key access): each holder's tenure
+/// on each thing with a timeline (`Timeline::tenure_since`, record grants included), and the
 /// record grant of each of `also` without a timeline here (nothing wrote it: in force).
 fn grants(core: &Core, also: &[Tid]) -> Vec<osis_keys::Grant<Order>> {
     let mut grants = Vec::new();
     for t in &core.timelines().things() {
         let Some(on) = core.timelines().on(t) else { continue };
-        for (h, since) in on.standing_since() {
+        for (h, since) in on.tenure_since() {
             grants.push(Grant { order: (1, since), target: *t, holder: h });
         }
     }
@@ -48,38 +48,38 @@ pub(crate) fn key_access(core: &Core) -> Arc<BTreeSet<(Tid, Tid)>> {
 }
 
 /// The keyless grants among the grants for keys of one component's timeline `tl`: each holder's
-/// standing on each thing (`Timeline::standing_since_all`, record grants included), as
+/// tenure on each thing (`Timeline::tenure_since_all`, record grants included), as
 /// `grants` gathers them. A keyless grant closes a cycle of grants (`osis_keys::key_access`),
 /// and a cycle lies in one component, so the union over components is the answer over all; a
 /// grant on a thing holding none is on no cycle, so only those on holders are judged
-/// (`Timeline::standing_on_holders`): a thing minted and shared with nobody costs nothing here.
+/// (`Timeline::tenure_on_holders`): a thing minted and shared with nobody costs nothing here.
 pub(crate) fn keyless_in(tl: &osis_perm::Timeline) -> BTreeSet<(Tid, Tid)> {
-    let standing = tl.standing_on_holders(None);
+    let tenures = tl.tenure_on_holders(None);
     // counted: tests read that making a thing judges no component's grants anew
-    osis_base::costs::count("keys: grants judged for key access", standing.values().map(|on| on.len() as u64).sum());
-    keyless_among(standing)
+    osis_base::costs::count("keys: grants judged for key access", tenures.values().map(|on| on.len() as u64).sum());
+    keyless_among(tenures)
 }
 
 /// Whether `h`'s grant on `a`, ended by the removal at `p`, had key access just before it: it
-/// stood then and was no keyless grant among the grants for keys standing over the writes before
+/// stood then and was no keyless grant among the grants for keys held over the writes before
 /// `p` (`keyless_in`'s rule there; spec/keys.md §16 Retain). Invariant: it reads only
 /// applied, permission-checked writes and `p`, the removal's own point, so a writer choosing `p`
 /// gets the answer an honest removal written there would have.
 pub(crate) fn keyed_before(tl: &osis_perm::Timeline, a: &Tid, h: &Tid, p: osis_perm::Point) -> bool {
-    let standing = tl.standing_since_all(Some(p));
-    standing.get(a).is_some_and(|on| on.contains_key(h)) && !keyless_among(standing).contains(&(*a, *h))
+    let tenures = tl.tenure_since_all(Some(p));
+    tenures.get(a).is_some_and(|on| on.contains_key(h)) && !keyless_among(tenures).contains(&(*a, *h))
 }
 
 /// `keyless_in` over the writes before `p` alone: the keyless grants as they stood there.
 #[cfg(test)]
 pub(crate) fn keyless_before(tl: &osis_perm::Timeline, p: osis_perm::Point) -> BTreeSet<(Tid, Tid)> {
-    keyless_among(tl.standing_on_holders(Some(p)))
+    keyless_among(tl.tenure_on_holders(Some(p)))
 }
 
-/// The keyless grants among the grants for keys `standing` (per thing, each holder's standing since).
-fn keyless_among(standing: BTreeMap<Tid, BTreeMap<Tid, Option<osis_perm::Point>>>) -> BTreeSet<(Tid, Tid)> {
+/// The keyless grants among the grants for keys `tenures` (per thing, each holder's tenure since).
+fn keyless_among(tenures: BTreeMap<Tid, BTreeMap<Tid, Option<osis_perm::Point>>>) -> BTreeSet<(Tid, Tid)> {
     let mut grants = Vec::new();
-    for (t, on) in standing {
+    for (t, on) in tenures {
         for (h, since) in on {
             grants.push(Grant { order: (1, since), target: t, holder: h });
         }
@@ -115,7 +115,7 @@ pub(crate) fn keyed(core: &Core, a: &Tid, h: &Tid) -> bool {
 }
 
 /// Whether a grant of `holder` on `target` written now would be keyless (spec/keys.md §2 Holders for keys): a
-/// standing grant on `target` (`grant_holders`) keeps its standing's judgement, a new one comes
+/// held grant on `target` (`grant_holders`) keeps its tenure's judgement, a new one comes
 /// after every grant held.
 pub(crate) fn grant_keyless(core: &mut Core, target: &Tid, holder: &Tid) -> bool {
     if core.grant_holders(target).iter().any(|(m, _)| m == holder) {
@@ -329,15 +329,15 @@ fn anchors(tx: &mut Tx<'_>, a: &Tid, m: &Tid, r: Role) -> Result<BTreeSet<Epoch>
 
 /// The keysets of holder `m` of role `r` that `a` leaves it out at (spec/keys.md §12,
 /// Left out), each with its causes: those held valid that a record at a current epoch of `r` of
-/// `a` (`records_at`: taken in, so every cause is held) records for `m` with a cause that stands
-/// here (`stands`). Each is blocked by a box (`box_blocked`, `seal_blocked`), so Seal leaves `m`
+/// `a` (`records_at`: taken in, so every cause is held) records for `m` with a cause in force
+/// here (`in_force`). Each is blocked by a box (`box_blocked`, `seal_blocked`), so Seal leaves `m`
 /// out at it.
 ///
 /// Invariant: a record is evidence, not a verdict. Its effect is re-derived here from the commits
 /// it names, so a record whose every cause this node holds and judges void (a departure ended by
-/// a regrant or its invalidity, a grant given key access) counts nothing; one standing on a
-/// rotation commit keeps `m` out until `m` re-keys (`stands`). Who writes it: any writer of `a`, naming any
-/// keyset and any commits; a false record counts only while a commit it names is a standing cause
+/// a regrant or its invalidity, a grant given key access) counts nothing; one in force by a
+/// rotation commit keeps `m` out until `m` re-keys (`in_force`). Who writes it: any writer of `a`, naming any
+/// keyset and any commits; a false record counts only while a commit it names is a cause in force
 /// here, so it can keep `m` out only at that keyset, until `m` rotates
 /// (`rekey_due`) or leaves `a`.
 pub(crate) fn left_out_at(tx: &mut Tx<'_>, a: &Tid, m: &Tid, r: Role) -> Result<BTreeMap<Epoch, BTreeSet<CommitId>>> {
@@ -356,7 +356,7 @@ pub(crate) fn left_out_at(tx: &mut Tx<'_>, a: &Tid, m: &Tid, r: Role) -> Result<
     for (q, causes) in recs.into_iter().filter(|(q, _)| held.contains(q)) {
         let mut counts = false;
         for c in &causes {
-            if stands(tx, c)? {
+            if in_force(tx, c)? {
                 counts = true;
                 break;
             }
@@ -368,22 +368,22 @@ pub(crate) fn left_out_at(tx: &mut Tx<'_>, a: &Tid, m: &Tid, r: Role) -> Result<
     Ok(out)
 }
 
-/// Whether left-out cause `c`, held here, stands (spec/keys.md §11, Left out at): a commit writing
+/// Whether left-out cause `c`, held here, is in force (spec/keys.md §11, Left out at): a commit writing
 /// a keyset (a rotation) while held, valid or not: valid, its keyset supersedes what it lists or
 /// is an epoch a departed party holds; invalid, it is a keyset no box may name; any other while
 /// one of its grant writes is a departure's that its holder still has here, other than this
 /// node's own (`super::others`), or a grant still keyless here.
 ///
-/// Invariant: a cause stops standing only where this node can show what it showed is gone. An
+/// Invariant: a cause stops being in force only where this node can show what it showed is gone. An
 /// grant write's departure ends with a regrant or its invalidity, a keyless grant with key
 /// access, each judged by this node's own walk over held commits; a commit writing a keyset as
-/// well (a removal's own rotation) stands as a rotation, since a record does not say which of
+/// well (a removal's own rotation) is in force as a rotation, since a record does not say which of
 /// its writes it was named for. A keyset proves its block by
 /// existing: invalid, a reader lacking what invalidates it would find it valid, so validity
 /// cannot end it either way; the record it keeps ends with `m`'s re-key (`rekey_due`). Who
-/// writes it: anyone; a hostile record naming any held rotation counts as one naming a standing
+/// writes it: anyone; a hostile record naming any held rotation counts as one naming a cause in force,
 /// departure does, one rotation of `m` per record.
-fn stands(tx: &mut Tx<'_>, c: &CommitId) -> Result<bool> {
+fn in_force(tx: &mut Tx<'_>, c: &CommitId) -> Result<bool> {
     if writes_keyset(tx.core, c) {
         return Ok(true);
     }
@@ -426,7 +426,7 @@ pub(super) fn writes_keyset(core: &Core, c: &CommitId) -> bool {
 /// boxing `m`'s holders for keys and no one else, so it hands no party anything a rotation of `m`
 /// would not; a party removed from `m` holding its old keys gains nothing. A record is written
 /// by a writer of `a`: each of its rotations of `a` recording a current keyset of `m` with a
-/// standing cause forces at most one rotation of `m` per rotator of `m`, after
+/// cause in force forces at most one rotation of `m` per rotator of `m`, after
 /// which that keyset is no longer current; a hostile writer's end with its removal from `a`.
 /// `m`'s keysets and `a`'s holders are read only where a record counts.
 pub(crate) fn rekey_due(tx: &mut Tx<'_>, a: &Tid, m: &Tid, r: Role) -> Result<bool> {
@@ -489,14 +489,14 @@ pub(crate) fn sealed_later(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, role: R
 }
 
 /// The role up to which this node seals holder `m` of `a`, holding `role` (spec/keys.md §2 Key
-/// access, Standing for keys): `role`, but where `m`'s standing on `a` began with a grant write,
+/// access, Taken in for keys): `role`, but where `m`'s tenure on `a` began with a grant write,
 /// at most what the newest write of it taken in gives (`write_taken`: the boxes and left-out
 /// records for `m` in its commit name only what is held here), none while no write of it is.
 ///
 /// Invariant: nobody seals a holder on the strength of a grant write whose boxes name a keyset
 /// it lacks, or whose record it cannot judge: a node holding such a grant seals no older keyset
 /// of the holder in its place (spec/keys.md §12 Carried), as a node without the grant seals
-/// nothing. The standing waits; it is no keyless grant and no departure (`keyed`, Holds read
+/// nothing. The tenure waits; it is no keyless grant and no departure (`keyed`, Holds read
 /// every applied write), so the holder's boxes stand and nothing re-keys for it. Who writes the
 /// inputs: the grant's writer, its boxes and records; a write naming what never comes caps the
 /// holder at what the writes before it give, so a hostile writer's write takes away nothing an
@@ -510,11 +510,11 @@ pub(crate) fn seal_role(tx: &mut Tx<'_>, a: &Tid, m: &Tid, role: Role) -> Result
 }
 
 /// The holders of `a` this node seals below their role for keys (`seal_role`), each with what
-/// the newest write of its standing taken in gives. A memo (`Core::seal_caps`).
+/// the newest write of its tenure taken in gives. A memo (`Core::seal_caps`).
 fn seal_caps(tx: &mut Tx<'_>, a: &Tid) -> Result<BTreeMap<Tid, Option<Role>>> {
     let mut out = BTreeMap::new();
     let Some(on) = tx.core.timelines().on(a) else { return Ok(out) };
-    let since: BTreeMap<Tid, osis_perm::Point> = on.standing_since().into_iter().filter_map(|(h, p)| Some((h, p?))).collect();
+    let since: BTreeMap<Tid, osis_perm::Point> = on.tenure_since().into_iter().filter_map(|(h, p)| Some((h, p?))).collect();
     let mut writes: BTreeMap<Tid, Vec<(osis_perm::Point, CommitId, Option<Role>)>> = BTreeMap::new();
     for (w, mc, op) in on.held() {
         let Some(h) = op.holder.thing() else { continue };
@@ -669,7 +669,7 @@ pub(crate) struct Boxing {
 ///
 /// Invariant: every block has a cause, and every record names only commits the rotator's own
 /// judgement read, so at a node holding them they block what they blocked at the rotator, and
-/// stop where that node can show what they showed is gone (`stands`).
+/// stop where that node can show what they showed is gone (`in_force`).
 pub(crate) fn left_out(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, role: Role, boxed: Option<Role>, out: &mut osis_keys::LeftOut) -> Result<()> {
     // the public holds no keys: never left out (`sealing_at` boxes it whole)
     if m.is_public() {
@@ -720,7 +720,7 @@ pub(crate) fn left_out(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, role: Role,
 /// judges `e` as boxing it at each of its held keysets (`super::walk_from`): a node told of no
 /// departure re-seals it at an older one, which the departed party opens, so a node knowing one
 /// writes nothing under `e`. A rotation leaving such a holder out records it (`left_out`), so
-/// one that cannot box it (no standing taken in, ForkGrant `KeyHolder`) blocks nothing. Who
+/// one that cannot box it (no write of its tenure taken in, ForkGrant `KeyHolder`) blocks nothing. Who
 /// writes the inputs: boxes and records by `a`'s
 /// writers; the holders by the walk. A box or record that does not reach this node only blocks
 /// more.
@@ -744,7 +744,7 @@ pub(crate) fn unrecorded_out(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Re
 /// here: per holder, the keysets of it recorded and their causes, from `e`'s keyset (taken in
 /// wherever `e` is established, `set_waiting`) and from the grants recording at `e` (`keys.0`
 /// `out`, in `a`'s state) whose causes are held (`record_taken`; one not taken in
-/// holds back its grant's standing, `seal_role`), a keyset recorded more than once taking the
+/// holds back its grant, `seal_role`), a keyset recorded more than once taking the
 /// union of its causes. So a rotation copies only records taken in.
 pub(crate) fn records_at(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Result<BTreeMap<Tid, BTreeMap<Epoch, BTreeSet<CommitId>>>> {
     let mut out: BTreeMap<Tid, BTreeMap<Epoch, BTreeSet<CommitId>>> = tx.core.ix.keysets.get(&(*a, r, *e)).map(|x| x.left_out.clone()).unwrap_or_default();
@@ -903,11 +903,11 @@ pub(crate) fn keyless_at(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Result
 }
 
 /// The grant writes of the keyless grants on `a` (spec/keys.md §12, Left out: a taint's or a box
-/// past key access's cause), each as the write that began its standing.
+/// past key access's cause), each as the write that began its tenure.
 fn keyless_causes(core: &Core, a: &Tid) -> BTreeSet<CommitId> {
     let mut out = BTreeSet::new();
     let Some(on) = core.timelines().on(a) else { return out };
-    for (h, p) in on.standing_since() {
+    for (h, p) in on.tenure_since() {
         if key_access(core).contains(&(*a, h)) {
             out.extend(p.map(|p| p.commit));
         }

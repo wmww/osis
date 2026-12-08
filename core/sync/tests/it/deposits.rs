@@ -187,7 +187,7 @@ impl T {
     }
 
     fn join(&mut self, c: ConnId, s: Unit, class: SourceClass) {
-        self.net.members.insert((c, s), Member { class, own: SourceClass::Reader, by: Credential::SyncProof([0; 32]), ended: None, via: Default::default() });
+        self.net.members.insert((c, s), Member { class, own: SourceClass::Reader, by: Credential::SyncProof([0; 32]), outdated: None, via: Default::default() });
         self.offers.joined(c, &s, &self.net);
         self.settle();
     }
@@ -543,7 +543,7 @@ fn deposit_items_to_a_peer_back(removed: bool) -> u64 {
 }
 
 // spec/sync-deposits.md §1 (Sending: to each source of S keeping S unread), spec/sync-opens.md §6
-// (ended: judged in the step that applies the change, whether connected or not): a deposit owed to a
+// (outdated: judged in the step that applies the change, whether connected or not): a deposit owed to a
 // node keeping S unread goes there as it is back; written after that node's role ended while it
 // was away, it goes nowhere.
 #[test]
@@ -695,7 +695,7 @@ fn sibling_world() -> (crate::harness::World, (osis_base::Tid, Unit)) {
     })
 }
 
-// spec/sync-opens.md §6 (ended: its `until` at a reader), (notes/representation.md; interim: a step
+// spec/sync-opens.md §6 (outdated: its `until` at a reader), (notes/representation.md; interim: a step
 // waits on the rotations of the epochs it registers): node 0 removes node 1's sync grant and
 // rotates the mint admin's admin secret (moving S's derived one) before it steps, so one step registers both and the admin rotation is
 // logged past the removal. Node 1, ended there, is still served what that step waits on: it

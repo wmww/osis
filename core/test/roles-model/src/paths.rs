@@ -16,7 +16,7 @@
 //!   a grant of its own stated path last.
 //! - **Grants in time.** A grant gives its role at `ts` while its `until` is later; a write
 //!   giving no role at its own `ts` (none, or an `until` passed) is a removal. A write giving admin
-//!   with a later `until` on a standing admin grant (an **end**) is a grant (`Rules::until`; as a
+//!   with a later `until` on an untimed admin grant (a **timed admin write**) is a grant (`Rules::until`; as a
 //!   lowering it fails a required gate either way).
 //! - **Hops.** Consecutive members of [signer, A1..Ak, end] are joined by descent (the record
 //!   grants down the mint chain) where the first is a mint ancestor of the second and the path does
@@ -373,7 +373,7 @@ pub struct Rules {
     /// by part like any (`World::commit`), so a single-use link redemption (a may-grant grant and its
     /// signer's own leave) applies.
     pub refuse_shapes: bool,
-    /// How a write putting an end on a standing admin grant (or shortening its end) is judged.
+    /// How a write putting an end on an untimed admin grant (or shortening its end) is judged.
     pub until: Until,
     /// Purge rights by class (spec/history.md §2, *taken*): a request holds, over each
     /// delta it names, each member of the delta's purge-by set it holds: `admin` where it is valid
@@ -458,7 +458,7 @@ pub enum Close {
     Unfallen,
 }
 
-/// An **end**: a write giving a grant that gives admin at its `ts` a value giving admin until an
+/// A **timed admin write**: a write giving a grant that gives admin at its `ts` a value giving admin until an
 /// earlier end (an `until` after its `ts`; the grant standing, or ending later). How it is judged
 /// (notes/reference-models.md, paths 38).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

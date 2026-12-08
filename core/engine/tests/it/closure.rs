@@ -293,7 +293,7 @@ fn kept_unit_scopes_are_the_models_plain() {
             edges.insert((1 + k, 4 + i));
         }
         let mut grants: BTreeMap<(usize, usize), ha::Role> = BTreeMap::new();
-        // each standing grant (holder, target) in the order its standing began (key access)
+        // each standing grant (holder, target) in the order its tenure began (key access)
         let mut order: Vec<(usize, usize)> = Vec::new();
         let ix = |t: &Tid| tids.iter().position(|x| x == t).map(|k| k + 1);
         for step in 0..40 {

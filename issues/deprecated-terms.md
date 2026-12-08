@@ -78,6 +78,14 @@ Each line: the retired sense, what stands in its place, where it lives. A word m
 - **sync alone** (refused): the sync-only excerpt of a stub; "holding only sync".
 - **maker**, **minter**, **making commit** (refused): **minted**, **minting**, the **minting node**; an epoch's **rotator**, a link's **sharer**, a fire's **sender**, a commit's **author**, an app's **developer** (notes/terms.md, Who did it).
 - `WallMs` (refused): `osis_base::Time`.
+- **standing admin** (refused): an **untimed admin** (spec/permissions.md §1.6).
+- **standing judgement** (refused): a judgement letting a part in is **judged again** when an input moves (spec/commits.md §4 Judged again).
+- **standing** of a holder for key access, **standing for keys** (refused): its **tenure**; a grant write **taken in for keys** (spec/keys.md §2 Key access, §12).
+- a minting's **standing** and **end**: the witness is the minting ordered last, by when mintings **go** (spec/history.md §11 Witness).
+- a delta that **stands**, a grant write that **stands**, a cause that **stands**: a delta **upheld** (spec/validity.md §2.1), a grant write that **fits** (spec/keys.md §6), a cause **in force** (spec/keys.md §11).
+- **end** for a timed admin grant write: a **timed admin write** (spec/validity.md §1.1). **End** of a sync epoch: the rotation superseding it.
+- **ended** open or member, **ending entries**, **ending marks** (refused): an **outdated** open or member, its epoch's **superseding entries**, what decides them (spec/sync-opens.md §6). Ended keeps its ordinary sense: a link, grant, pass or connection ends.
+- **readable end** (refused): a role commit's **readable excerpt** (spec/sync-judgement.md §2).
 - **way in** (refused) for a claim or a holder's grants: its **claim**; its grants.
 - **placement** keeping a thing in a unit: a **strong reference** (spec/sync-set.md §2).
 - **reach** as a role or relation between things, **reachability** tied to admin structure: none; a locator **reaches** its target, otherwise "reach" is the plain verb (notes/terms.md, Locator).

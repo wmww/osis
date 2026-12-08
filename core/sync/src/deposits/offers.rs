@@ -422,8 +422,8 @@ fn backed_off(wakes: &BTreeSet<(Mono, ConnId, Key)>, conn: ConnId, c: &Conn, k: 
 
 /// Whether the peer on `conn` may take a deposit of S (spec/sync-deposits.md §1 Sending).
 fn may_take(net: &impl Net, conn: ConnId, s: &Unit, target: &Target) -> bool {
-    // an ended member is served only what ends its epoch (spec/sync-opens.md §6): no offer
-    let member = net.member(conn, s).filter(|m| m.ended.is_none());
+    // an outdated member is served only the superseding entries of its epoch (spec/sync-opens.md §6): no offer
+    let member = net.member(conn, s).filter(|m| m.outdated.is_none());
     match target {
         Target::Stores => member.is_some_and(|m| m.class == SourceClass::Store),
         Target::On(on) => on.contains_key(&conn) && member.is_some_and(|m| m.class == SourceClass::Store),

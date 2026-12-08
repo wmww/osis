@@ -401,7 +401,7 @@ impl Engine {
         for m in &all {
             out.mintings.entry(m.commit).or_default().insert(*t);
         }
-        let requests = if w.standing.valued { BTreeSet::new() } else { crate::retention::destroy::destroying_requests(&self.core, t) };
+        let requests = if w.order.live { BTreeSet::new() } else { crate::retention::destroy::destroying_requests(&self.core, t) };
         out.headers.extend(requests.iter().copied());
         let mut seeds = BTreeSet::new();
         for c in std::iter::once(w.commit).chain(requests) {

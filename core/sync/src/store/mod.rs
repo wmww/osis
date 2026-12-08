@@ -1298,7 +1298,7 @@ impl Store {
 
     /// Delete items for S (spec/sync-store.md §6 Delete, spec/wire.md §11.2 Delete): taken only at
     /// a node keeping S unread, on a connection where S is open (`by`, the credential it opened by:
-    /// a member not ended) by one other than the public's claim key at its head, which anyone
+    /// a member not outdated) by one other than the public's claim key at its head, which anyone
     /// computes (else every item 8); each by a head write key. A verified one removes the entry,
     /// leaving a tombstone (0); for an entry not held it changes nothing: 0 where a tombstone of
     /// the blob exists (a repeat), else 1, so no peer adds a row for a blob this node does not

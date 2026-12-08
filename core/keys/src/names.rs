@@ -127,7 +127,7 @@ impl Names {
 pub trait Held {
     /// `n`'s commit is applied here with its `roles.0` part on the thing, every entry its grant
     /// writes reset known, and its write on `n.holder`'s grant judged as the rotator judged it:
-    /// standing here (`GrantWrite::stands`) for an applied name, applying nothing for a void one.
+    /// fitting here (`GrantWrite::fits`) for an applied name, applying nothing for a void one.
     fn met(&self, n: &Name) -> bool;
     /// `node` holds role `r` on the thing now, for keys (spec/keys.md §2, Holds): a departure
     /// a rotation commit itself makes is covered by it while its signer does.

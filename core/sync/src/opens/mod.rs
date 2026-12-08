@@ -8,7 +8,7 @@
 //! computes the shared set from the two (model core/test/tla/net/NetMember.tla).
 //!
 //! State: records (spec/sync-opens.md §3: pair key, proven claims, the opens with the credential,
-//! level, beacon, ended epoch and found position each has, this side's open statements the peer
+//! level, beacon, outdated epoch and found position each has, this side's open statements the peer
 //! acknowledged, the peer's statements, the shared set as computed from them, `acked_pos`, this
 //! side's filter generations and the peer's latest filter); per connection its binding, phase,
 //! filter generations in flight, the Hits its filter makes possible, the Offer in flight, the
@@ -71,8 +71,8 @@ pub struct Member {
     pub own: SourceClass,
     /// The credential of the open it is served by (`derive`).
     pub by: Credential,
-    /// Ended (spec/sync-opens.md §6): served only the ending entries of this epoch; none: whole.
-    pub ended: Option<Ended>,
+    /// Outdated (spec/sync-opens.md §6): served only the superseding entries of this epoch; none: whole.
+    pub outdated: Option<Outdated>,
     /// The opens it is shared within, by sharing point.
     pub via: BTreeSet<Tid>,
 }
@@ -87,11 +87,11 @@ pub struct Open {
     /// A claim key's: the head sync key its claim was bound to. It is of the head while that is
     /// the head here (spec/sync-opens.md §4 One open rule), whatever this side tests since.
     pub bound: Option<[u8; 32]>,
-    /// Ended (spec/sync-opens.md §6): its credential's epoch, as held here; none: whole.
-    pub ended: Option<Ended>,
+    /// Outdated (spec/sync-opens.md §6): its credential's epoch, as held here; none: whole.
+    pub outdated: Option<Outdated>,
     /// Its credential below its level (replacing one at its level that had ended, §5 Opening):
-    /// what the units it names that need its level are served, ended at that one's epoch.
-    pub above: Option<Ended>,
+    /// what the units it names that need its level are served, outdated at that one's epoch.
+    pub above: Option<Outdated>,
     /// This side's found position there (spec/sync-opens.md §4 Listing): every held-set log
     /// entry up to it that touches the open was named and answered. None: its units are being (or
     /// are to be) listed, and nothing is shared within it meanwhile: this side's naming there is
@@ -102,22 +102,22 @@ pub struct Open {
     pub relist: bool,
 }
 
-/// What an ended open or member serves (spec/sync-opens.md §6): the ending entries of `at`, an
+/// What an outdated open or member serves (spec/sync-opens.md §6): the superseding entries of `at`, an
 /// epoch of the unit's thing, its credential's as held here (none known: nothing), judged now.
-/// `mark`: what decides them (`Engine::ending_mark`), so a member is told ended again as they
-/// grow (spec/sync-streams.md §4 Ended members), whenever it was logged.
+/// `mark`: what decides them (`Engine::superseding_mark`), so a member is told outdated again as they
+/// grow (spec/sync-streams.md §4 Outdated members), whenever it was logged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Ended {
+pub struct Outdated {
     pub at: Option<(Role, Epoch)>,
     pub mark: [u8; 32],
 }
 
-impl Ended {
-    /// Ended at no epoch known here: served nothing.
-    pub const NONE: Ended = Ended { at: None, mark: [0; 32] };
+impl Outdated {
+    /// Outdated at no epoch known here: served nothing.
+    pub const NONE: Outdated = Outdated { at: None, mark: [0; 32] };
 }
 
-/// The credential of an ended open that served its peer out (spec/sync-opens.md §6 Served out):
+/// The credential of an outdated open that served its peer out (spec/sync-opens.md §6 Served out):
 /// it opens P nothing on this record while it would open it ended here at the same service.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Spent {
@@ -125,22 +125,22 @@ pub(crate) struct Spent {
     /// A claim key's: the head sync key its claim was bound to.
     pub bound: Option<[u8; 32]>,
     /// What it served when it closed: its credential's epoch as held here (none known: it
-    /// served nothing) and what decided its ending entries.
-    pub at: Ended,
+    /// served nothing) and what decided its superseding entries.
+    pub at: Outdated,
 }
 
 /// The credential and service of member `s` (`classes`: the peer's and this side's) shared within opens `via`
-/// (spec/sync-opens.md §6): a whole open's where any is; else ended, served the ending entries of
-/// the open of its own thing (ending entries are of P's units alone), or nothing where it is
+/// (spec/sync-opens.md §6): a whole open's where any is; else ended, served the superseding entries of
+/// the open of its own thing (superseding entries are of P's units alone), or nothing where it is
 /// shared within no such open. A unit needing read (a thing unit both sides read) within an open whose
 /// credential is below read is served what that open serves above it (`Open::above`): a
 /// credential serves no unit above its own level. None: no open of `via` is held.
-pub(crate) fn derive(opens: &BTreeMap<Tid, Open>, via: &BTreeSet<Tid>, s: &Unit, classes: (SourceClass, SourceClass)) -> Option<(Credential, Option<Ended>)> {
+pub(crate) fn derive(opens: &BTreeMap<Tid, Open>, via: &BTreeSet<Tid>, s: &Unit, classes: (SourceClass, SourceClass)) -> Option<(Credential, Option<Outdated>)> {
     let needs_read = s.kind == osis_blob::UnitKind::Thing && classes == (SourceClass::Reader, SourceClass::Reader);
     let service = |o: &Open| match o.by {
-        Credential::ReadProof(_) => o.ended,
-        _ if needs_read && o.level == Level::Read => Some(o.above.unwrap_or(Ended::NONE)),
-        _ => o.ended,
+        Credential::ReadProof(_) => o.outdated,
+        _ if needs_read && o.level == Level::Read => Some(o.above.unwrap_or(Outdated::NONE)),
+        _ => o.outdated,
     };
     let held = || via.iter().filter_map(|p| Some((*p, opens.get(p)?)));
     if let Some((_, o)) = held().find(|(_, o)| service(o).is_none()) {
@@ -148,7 +148,7 @@ pub(crate) fn derive(opens: &BTreeMap<Tid, Open>, via: &BTreeSet<Tid>, s: &Unit,
     }
     match held().find(|(p, _)| *p == s.tid) {
         Some((_, o)) => Some((o.by, service(o))),
-        None => held().next().map(|(_, o)| (o.by, Some(Ended::NONE))),
+        None => held().next().map(|(_, o)| (o.by, Some(Outdated::NONE))),
     }
 }
 
@@ -219,10 +219,10 @@ pub enum Moved {
     /// Positions).
     Joined(ConnId, Unit),
     /// S stopped being a member on `conn` (no longer shared, or the connection of a record kept
-    /// nowhere ended), with where the peer stood then.
+    /// nowhere outdated), with where the peer stood then.
     Left(ConnId, Unit, LeftAt),
-    /// Member S was ended or became whole again (spec/sync-opens.md §6).
-    Ended(ConnId, Unit),
+    /// Member S was outdated or became whole again (spec/sync-opens.md §6).
+    Outdated(ConnId, Unit),
     /// Member S of kept record R, which no connection holds, is no longer shared: what is kept
     /// of S for that source goes.
     Gone(RecordId, Unit),
@@ -243,8 +243,8 @@ pub struct LeftAt {
     pub src: Source,
     /// Its reported position, as it tells what the peer holds (spec/sync-status.md §2).
     pub reported: Option<Position>,
-    /// Whether it was ended.
-    pub ended: bool,
+    /// Whether it was outdated.
+    pub outdated: bool,
     /// How it left (spec/sync-opens.md §6 Positions).
     pub how: Leaving,
 }
@@ -263,7 +263,7 @@ impl Moved {
     /// The connection it moved on (none for a record no connection holds).
     pub fn conn(&self) -> Option<ConnId> {
         match self {
-            Moved::Joined(c, _) | Moved::Left(c, ..) | Moved::Ended(c, _) | Moved::Taken(c, ..) | Moved::Released(c, _) => Some(*c),
+            Moved::Joined(c, _) | Moved::Left(c, ..) | Moved::Outdated(c, _) | Moved::Taken(c, ..) | Moved::Released(c, _) => Some(*c),
             Moved::Gone(..) => None,
         }
     }
@@ -341,7 +341,7 @@ struct Record {
     /// The addresses the peer wants that this side has not answered (spec/sync-opens.md §4
     /// Wanted).
     asks: BTreeSet<[u8; 32]>,
-    /// Per sharing point, the credential of an ended open of it that served the peer out
+    /// Per sharing point, the credential of an outdated open of it that served the peer out
     /// (spec/sync-opens.md §6 Served out).
     spent: BTreeMap<Tid, Spent>,
     /// The record position (spec/sync-opens.md §3 Record position).
@@ -641,7 +641,7 @@ struct Conn {
     /// Sharing points a filter arrival's new entries name: tested at the next test, whatever
     /// their `changed_at`.
     retest: BTreeSet<Tid>,
-    /// Ended members streams reported served out (`Reported::Served`), until what they are
+    /// Outdated members streams reported served out (`Reported::Served`), until what they are
     /// served moves.
     served: BTreeSet<Unit>,
     /// What the peer owes of statements answered so far: a page's answer, its size of a round
@@ -876,7 +876,7 @@ pub struct Opens {
     /// Opens whose found state moved this step: what they share is computed again at the step's
     /// end of opens' part (`settle_pending`).
     pending: BTreeSet<(RecordId, Tid)>,
-    /// Ended members streams reported served out since the last tick.
+    /// Outdated members streams reported served out since the last tick.
     served_q: Vec<(ConnId, Unit)>,
     /// The memo effects the product's `Holds` settles.
     fx: holds::Fx,
@@ -886,7 +886,7 @@ pub struct Opens {
     /// acknowledgement passes or falls below `changed_at(S)` or S's `changed_at` moves, whole as
     /// records are evicted or `acks` loads (`wait_for`: leave, status and life follow it).
     peers: osis_base::memo::Stamps,
-    /// Stamped per (connection, S) as the connection's member S opens, changes (ended) or goes, the connection taking or letting go its record included (`member`:
+    /// Stamped per (connection, S) as the connection's member S opens, changes (outdated) or goes, the connection taking or letting go its record included (`member`:
     /// deposits and read judge by it).
     member_stamps: osis_base::memo::Stamps,
     /// Stamped per (source, S) as the record's member S opens, changes or goes (`member_at`:
@@ -1020,7 +1020,7 @@ impl Adm {
 /// here, any read proof's (a node meeting P's open before its head serves it whole); any other
 /// by its credential (`Adm::of_head`). Only for an open served: testing never takes a read proof
 /// for one of the head where none is held, else it re-opens a claim key's open by an older
-/// epoch's proof, served ended.
+/// epoch's proof, served outdated.
 fn open_of_head(adm: &Adm, o: &Open) -> bool {
     match o.by {
         Credential::ClaimKey(_) => o.bound.is_some() && adm.head.is_none_or(|h| o.bound == Some(h)),
@@ -1292,7 +1292,7 @@ impl Opens {
     }
 
     /// Streams' reported positions (`reported`); whether one is left to act on at the next
-    /// settle (an ended member served out).
+    /// settle (an outdated member served out).
     pub fn on_reported(&mut self, reported: &mut Vec<Reported>) -> bool {
         for r in reported.drain(..) {
             self.reported(r);
@@ -1760,7 +1760,7 @@ impl Opens {
             self.member_stamps.wrote(&(conn, *s), false);
             self.peers.wrote(s, true);
             if let Source::Conn(_) = src {
-                moved.push(Moved::Left(conn, *s, LeftAt { src, reported: c.reported.get(s).map(|(p, _)| *p), ended: m.ended.is_some(), how: Leaving::Kept }));
+                moved.push(Moved::Left(conn, *s, LeftAt { src, reported: c.reported.get(s).map(|(p, _)| *p), outdated: m.outdated.is_some(), how: Leaving::Kept }));
             }
         }
         if let Source::Record(rid) = src {
@@ -1912,15 +1912,15 @@ impl Opens {
         moved.len() > before
     }
 
-    /// The open of P in record `rid` is ended at `at` (none: whole): its members are computed
+    /// The open of P in record `rid` is outdated at `at` (none: whole): its members are computed
     /// again where it moved.
-    fn set_ended(&mut self, ctx: &mut Ctx, rid: RecordId, p: Tid, at: Option<Ended>, moved: &mut Vec<Moved>) {
+    fn set_outdated(&mut self, ctx: &mut Ctx, rid: RecordId, p: Tid, at: Option<Outdated>, moved: &mut Vec<Moved>) {
         let Some(r) = self.records.get_mut(&rid) else { return };
         let Some(o) = r.opens.get_mut(&p) else { return };
-        if o.ended == at {
+        if o.outdated == at {
             return;
         }
-        o.ended = at;
+        o.outdated = at;
         let kept = r.kept;
         if kept {
             self.dirty(rid).opens.insert(p);
@@ -3256,7 +3256,7 @@ impl Opens {
                 self.said(ctx, rid, p, name, None, moved);
             }
             // P is open only while both sides hold it (spec/sync-opens.md §6): this side's goes
-            // too, so it tests P again (one kept would stop it opening P anew: a store whose ended
+            // too, so it tests P again (one kept would stop it opening P anew: a store whose outdated
             // open the peer closed served out, granted again)
             if self.records.get(&rid).is_some_and(|r| r.opens.contains_key(&p)) {
                 self.close_open(ctx, rid, p, moved);
@@ -3304,8 +3304,8 @@ impl Opens {
             _ if !stub.is_empty() => (stub, (SourceClass::Stub, SourceClass::Stub)),
             _ => return None,
         };
-        let (by, ended) = derive(&r.opens, &via, s, (class, own))?;
-        Some(Member { class, own, by, ended, via })
+        let (by, outdated) = derive(&r.opens, &via, s, (class, own))?;
+        Some(Member { class, own, by, outdated, via })
     }
 
     /// Computes member S of record `rid` again.
@@ -3329,7 +3329,7 @@ impl Opens {
     /// Member S of record `rid` becomes `now` (none: not shared): the modules hear the change
     /// (spec/sync-opens.md §6): on the connection holding the record a member joining, leaving
     /// (`gone`: this node holds S no more, so nothing of where it stood is kept) or changing its
-    /// classes (it leaves and joins again) or whether it is ended; with no connection, a member that goes, or whose position says
+    /// classes (it leaves and joins again) or whether it is outdated; with no connection, a member that goes, or whose position says
     /// nothing any more, is `Gone`.
     fn set_member(&mut self, rid: RecordId, s: Unit, now: Option<Member>, gone: bool, moved: &mut Vec<Moved>) {
         let conn = self.conn_on(rid);
@@ -3344,7 +3344,7 @@ impl Opens {
             k.served.remove(&s);
         }
         let Some(src) = (if kept { Some(Source::Record(rid)) } else { conn.map(Source::Conn) }) else { return };
-        osis_base::trace::note(|| format!("opens: member {s:?} on {conn:?}: {:?} -> {:?}", old.as_ref().map(|m| (m.class, m.own, m.ended, &m.via)), now.as_ref().map(|m| (m.class, m.own, m.ended, &m.via))));
+        osis_base::trace::note(|| format!("opens: member {s:?} on {conn:?}: {:?} -> {:?}", old.as_ref().map(|m| (m.class, m.own, m.outdated, &m.via)), now.as_ref().map(|m| (m.class, m.own, m.outdated, &m.via))));
         match &now {
             Some(m) => drop(r.members.insert(s, m.clone())),
             None => drop(r.members.remove(&s)),
@@ -3394,9 +3394,9 @@ impl Opens {
             (Some(a), Some(b)) => {
                 self.member_changed(rid, &s);
                 // ended, a credential replaced widens what it is served (the holder its claim key
-                // proves): told as a change of ended (spec/sync-streams.md §4 Ended members)
-                if let Some(c) = conn.filter(|_| a.ended != b.ended || (b.ended.is_some() && a.by != b.by)) {
-                    moved.push(Moved::Ended(c, s));
+                // proves): told as a change of ended (spec/sync-streams.md §4 Outdated members)
+                if let Some(c) = conn.filter(|_| a.outdated != b.outdated || (b.outdated.is_some() && a.by != b.by)) {
+                    moved.push(Moved::Outdated(c, s));
                 }
             }
             (None, None) => {}
@@ -3424,7 +3424,7 @@ impl Opens {
     fn left_conn(&mut self, conn: ConnId, s: Unit, m: &Member, how: Leaving, moved: &mut Vec<Moved>) {
         let Some(src) = self.source_of(conn) else { return };
         let Some(c) = self.conns.get_mut(&conn) else { return };
-        let at = LeftAt { src, reported: c.reported.get(&s).map(|(p, _)| *p), ended: m.ended.is_some(), how };
+        let at = LeftAt { src, reported: c.reported.get(&s).map(|(p, _)| *p), outdated: m.outdated.is_some(), how };
         c.reported.forget(&s);
         self.reports.wrote(&conn, true);
         self.member_stamps.wrote(&(conn, s), false);
@@ -3748,7 +3748,7 @@ impl Opens {
             judged.push(p);
             let Some(adm) = self.admissible(&p) else { continue };
             // open already: Hit again only to raise it to read, or by a credential newer than the
-            // one it was opened by (the peer may judge that one ended, spec/sync-opens.md §5
+            // one it was opened by (the peer may judge that one outdated, spec/sync-opens.md §5
             // Testing): a tested credential before it, newest first, or one of the head here where
             // it is tested no more, or one of the head below the open's level
             let open = self.record_on(conn).and_then(|r| r.opens.get(&p)).map(|o| (o.level, o.by));
@@ -3759,7 +3759,7 @@ impl Opens {
                 Some((l, by)) => {
                     let at = adm.tests.iter().position(|x| x.credential() == by);
                     // below the open's level only once its credential left the head here: what
-                    // the peer serves the open's units at that level stays ended (§5 Opening),
+                    // the peer serves the open's units at that level stays outdated (§5 Opening),
                     // the rest whole by the lower one
                     t.level() > l
                         || (t.level() >= l && t.credential() != by && at.map_or(adm.of_head(&t.credential()), |i| adm.tests.iter().position(|x| x.credential() == t.credential()).is_some_and(|j| j < i)))
@@ -3853,7 +3853,7 @@ impl Opens {
                 continue;
             }
             accepted.insert(p);
-            if self.record_on(conn).and_then(|r| r.opens.get(&p)).is_some_and(|o| o.ended.is_none() && o.level >= cred.level()) {
+            if self.record_on(conn).and_then(|r| r.opens.get(&p)).is_some_and(|o| o.outdated.is_none() && o.level >= cred.level()) {
                 continue;
             }
             let Some(adm) = self.admissible(&p) else { continue };
@@ -3872,7 +3872,7 @@ impl Opens {
                 Tested::ClaimKey { sync, .. } => Some(*sync),
                 Tested::Proof(..) | Tested::Read(_) => None,
             };
-            if self.open_point(ctx, conn, p, Open { level: cred.level(), by, beacon, bound, ended: None, above: None, found: None, relist: false }, moved) && self.agreed(conn) {
+            if self.open_point(ctx, conn, p, Open { level: cred.level(), by, beacon, bound, outdated: None, above: None, found: None, relist: false }, moved) && self.agreed(conn) {
                 self.start_find(ctx, conn, p);
             }
         }
@@ -3958,33 +3958,33 @@ impl Opens {
             }
         };
         let bound = answer_sig.is_some().then_some(adm.head).flatten();
-        let opened = self.open_point(ctx, conn, p, Open { level, by, beacon, bound, ended: None, above: None, found: None, relist: false }, moved);
+        let opened = self.open_point(ctx, conn, p, Open { level, by, beacon, bound, outdated: None, above: None, found: None, relist: false }, moved);
         (SharedItem { code: Code::OK, tag: Some(bind.tag(shown.matched(), &p, &beacon)), sig: answer_sig, level }, opened.then_some(p))
     }
 
-    // ---- opens and ending (§5, §6) ----
+    // ---- opens and outdating (§5, §6) ----
 
     /// Opens P on `conn`'s record, raises an open of P at sync to read (spec/sync-opens.md §4: a
-    /// rise to read lists its units again), or replaces an ended open's credential by `o`'s (§5
-    /// Opening; below the open's level the units needing that level stay ended at the replaced
+    /// rise to read lists its units again), or replaces an outdated open's credential by `o`'s (§5
+    /// Opening; below the open's level the units needing that level stay outdated at the replaced
     /// credential's epoch, `Open::above`: a lower credential never serves units at a higher level).
     /// Whether it opened or rose.
     fn open_point(&mut self, ctx: &mut Ctx, conn: ConnId, p: Tid, mut o: Open, moved: &mut Vec<Moved>) -> bool {
         let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) else { return false };
         let Some(r) = self.records.get(&rid) else { return false };
         if let Some(x) = r.opens.get(&p).filter(|x| x.level >= o.level) {
-            if x.ended.is_none() && (x.above.is_none() || x.level > o.level) {
+            if x.outdated.is_none() && (x.above.is_none() || x.level > o.level) {
                 return false;
             }
             let Some(adm) = self.admissible(&p) else { return false };
-            let ended = (!open_of_head(&adm, &o)).then(|| ctx.holds.ended(&p, &o.by, o.bound));
+            let ended = (!open_of_head(&adm, &o)).then(|| ctx.holds.outdated(&p, &o.by, o.bound));
             // replaced only by one of the head here or, at its level, of a newer epoch: an Offer
             // carries every credential strongest first, and an older one never takes the place
             // of a newer (it would serve the peer less than it holds)
-            let newer = match (ended, x.ended) {
+            let newer = match (ended, x.outdated) {
                 (None, _) => true,
-                (Some(Ended { at: Some((r, e)), .. }), Some(Ended { at: Some((q, f)), .. })) => x.level == o.level && r == q && e > f,
-                (Some(Ended { at: Some(_), .. }), Some(Ended { at: None, .. })) => x.level == o.level,
+                (Some(Outdated { at: Some((r, e)), .. }), Some(Outdated { at: Some((q, f)), .. })) => x.level == o.level && r == q && e > f,
+                (Some(Outdated { at: Some(_), .. }), Some(Outdated { at: None, .. })) => x.level == o.level,
                 _ => false,
             };
             if !newer {
@@ -3992,7 +3992,7 @@ impl Opens {
             }
             // below the open's level, the units needing its level keep what the credential at
             // its level served them, ended (`derive`); at its level, the new one serves them
-            let above = if x.level > o.level { if matches!(x.by, Credential::ReadProof(_)) { x.ended } else { x.above } } else { None };
+            let above = if x.level > o.level { if matches!(x.by, Credential::ReadProof(_)) { x.outdated } else { x.above } } else { None };
             {
                 if let Some(x) = self.records.get_mut(&rid).and_then(|r| r.opens.get_mut(&p)) {
                     (x.by, x.beacon, x.bound, x.above) = (o.by, o.beacon, o.bound, above);
@@ -4002,7 +4002,7 @@ impl Opens {
                 {
                     self.dirty(rid).opens.insert(p);
                 }
-                self.set_ended(ctx, rid, p, ended, moved);
+                self.set_outdated(ctx, rid, p, ended, moved);
                 self.compute_in(ctx, rid, p, moved);
                 return false;
             }
@@ -4010,7 +4010,7 @@ impl Opens {
         let Some(r) = self.records.get_mut(&rid) else { return false };
         // new, or a rise: its units are listed
         o.found = None;
-        o.ended = None;
+        o.outdated = None;
         o.above = None;
         r.opens.insert(p, o);
         let Some(r) = self.records.get_mut(&rid) else { return false };
@@ -4065,10 +4065,10 @@ impl Opens {
         self.unack_point(rid, &p);
     }
 
-    /// Streams says ended member S on `conn` was served everything it is served now: each
-    /// ended open it is shared within may close served out.
+    /// Streams says outdated member S on `conn` was served everything it is served now: each
+    /// outdated open it is shared within may close served out.
     fn served(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, moved: &mut Vec<Moved>) {
-        let Some(m) = self.member(conn, &s).filter(|m| m.ended.is_some()).cloned() else { return };
+        let Some(m) = self.member(conn, &s).filter(|m| m.outdated.is_some()).cloned() else { return };
         let Some(c) = self.conns.get_mut(&conn) else { return };
         c.served.insert(s);
         for p in m.via {
@@ -4076,8 +4076,8 @@ impl Opens {
         }
     }
 
-    /// The ended open of P on `conn` closes served out (spec/sync-opens.md §6 Served out) once
-    /// each member it is shared within that is ended was served everything it is served, and no
+    /// The outdated open of P on `conn` closes served out (spec/sync-opens.md §6 Served out) once
+    /// each member it is shared within that is outdated was served everything it is served, and no
     /// thing the peer proved holds a role on P here (a holder behind keeps it: its credential is
     /// replaced in place once it catches up). Its credential stays in the record as spent.
     fn served_out(&mut self, ctx: &mut Ctx, conn: ConnId, p: Tid, moved: &mut Vec<Moved>) {
@@ -4085,8 +4085,8 @@ impl Opens {
         let Some(rid) = c.rec else { return };
         let Some(r) = self.records.get(&rid) else { return };
         let Some(o) = r.opens.get(&p).filter(|o| o.found.is_some()) else { return };
-        let Some(at) = o.ended else { return };
-        if !r.members.iter().filter(|(_, m)| m.via.contains(&p)).all(|(s, m)| m.ended.is_none() || c.served.contains(s)) {
+        let Some(at) = o.outdated else { return };
+        if !r.members.iter().filter(|(_, m)| m.via.contains(&p)).all(|(s, m)| m.outdated.is_none() || c.served.contains(s)) {
             return;
         }
         let (by, bound) = (o.by, o.bound);
@@ -4105,16 +4105,16 @@ impl Opens {
     }
 
     /// Judges the spent credential of P in record `rid` again: it goes once it would open P
-    /// otherwise than ended at the same service (no longer admissible, of the head here, its
-    /// epoch held where it was not, or its epoch's ending entries may have grown), and P is
+    /// otherwise than outdated at the same service (no longer admissible, of the head here, its
+    /// epoch held where it was not, or its epoch's superseding entries may have grown), and P is
     /// tested again.
     fn judge_spent(&mut self, ctx: &mut Ctx, rid: RecordId, p: Tid) {
         let Some(x) = self.records.get(&rid).and_then(|r| r.spent.get(&p)).cloned() else { return };
         let stays = self.admissible(&p).is_some_and(|adm| {
-            let o = Open { level: Level::Sync, by: x.by, beacon: [0; 32], bound: x.bound, ended: None, above: None, found: None, relist: false };
+            let o = Open { level: Level::Sync, by: x.by, beacon: [0; 32], bound: x.bound, outdated: None, above: None, found: None, relist: false };
             let shown = adm.shows.iter().any(|y| y.credential() == x.by) || adm.tests.iter().any(|t| t.credential() == x.by) || matches!(x.by, Credential::ClaimKey(_));
             shown && !open_of_head(&adm, &o)
-        }) && ctx.holds.ended(&p, &x.by, x.bound) == x.at;
+        }) && ctx.holds.outdated(&p, &x.by, x.bound) == x.at;
         if stays {
             return;
         }
@@ -4133,7 +4133,7 @@ impl Opens {
 
     /// Judges the open of P in record `rid` again (spec/sync-opens.md §6), whether or not a
     /// connection holds the record: one whose credential is admissible and of the head is whole;
-    /// one admissible but not of the head is ended at its credential's epoch; any other closes.
+    /// one admissible but not of the head is outdated at its credential's epoch; any other closes.
     fn judge_open(&mut self, ctx: &mut Ctx, rid: RecordId, p: Tid, moved: &mut Vec<Moved>) {
         let Some(o) = self.records.get(&rid).and_then(|r| r.opens.get(&p)).cloned() else { return };
         self.work.rejudged += 1;
@@ -4150,10 +4150,10 @@ impl Opens {
             self.close_open(ctx, rid, p, moved);
             return;
         }
-        // its ending entries judged now: a move of what decides them is told (a member
-        // ended again), whether or not its credential moved
-        let ended = (!open_of_head(&adm, &o)).then(|| ctx.holds.ended(&p, &o.by, o.bound));
-        self.set_ended(ctx, rid, p, ended, moved);
+        // its superseding entries judged now: a move of what decides them is told (a member
+        // outdated again), whether or not its credential moved
+        let ended = (!open_of_head(&adm, &o)).then(|| ctx.holds.outdated(&p, &o.by, o.bound));
+        self.set_outdated(ctx, rid, p, ended, moved);
         // what it serves may already have gone out, or its peer have lost its role since
         if ended.is_some()
             && let Some(c) = self.conn_on(rid)

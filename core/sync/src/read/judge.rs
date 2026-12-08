@@ -180,20 +180,20 @@ pub(crate) struct Mine<'a> {
 /// thing's held mintings (spec/history.md §11 A thing's mintings travel with its record).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Mint {
-    /// The witness, with no entry under S holding another minting of its standing: logged.
+    /// The witness, with no entry under S holding another minting of its order: logged.
     Log,
     /// Kept where held, not logged.
     Keep,
 }
 
 /// Each minting of `ms` (a thing's held mintings) under S where `held` says which have an entry
-/// there: the witness is logged unless another minting of its standing is held there; the rest
+/// there: the witness is logged unless another minting tied with it is held there; the rest
 /// are kept.
 pub(crate) fn rank(ms: &[Minting], mut held: impl FnMut(&CommitId) -> Result<bool>) -> Result<BTreeMap<CommitId, Mint>> {
     let mut out = BTreeMap::new();
     let Some(w) = osis_engine::retention::highest(ms) else { return Ok(out) };
     let mut tie = false;
-    for m in ms.iter().filter(|m| m.standing == w.standing && m.commit != w.commit) {
+    for m in ms.iter().filter(|m| m.order == w.order && m.commit != w.commit) {
         tie |= held(&m.commit)?;
     }
     for m in ms {

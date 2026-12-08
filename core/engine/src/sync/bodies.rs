@@ -504,8 +504,8 @@ impl Engine {
     /// (`read_thing`) and joined (`join_body`): the sync unit body (key `None`: a closure
     /// body, else a header the certificates name alone, while no copy carries it), and per thing
     /// outside the sync unit (`outside`) the certificate copies of the parts on it the
-    /// certificates name (spec/sync-judgement.md §2 Copies), and in a thing unit its readable end
-    /// on the thing itself (`readable_end`).
+    /// certificates name (spec/sync-judgement.md §2 Copies), and in a thing unit its readable excerpt
+    /// on the thing itself (`readable_excerpt`).
     fn bodies_at(&mut self, s: &Unit, c: &CommitId) -> Result<BTreeMap<Option<CopyOf>, BodyMeta>> {
         let mut out: BTreeMap<Option<CopyOf>, BodyMeta> = BTreeMap::new();
         let mut put = |on: Option<CopyOf>, meta: BodyMeta| {
@@ -536,7 +536,7 @@ impl Engine {
     /// `t` unread reads; and, where they hold a part the walk does not read, one of them all); and
     /// the header-only copy its certificates name (a rotation, a request, a minting), which goes
     /// where no other body of the commit does (in a kept unit, where the walk names none); in a
-    /// thing unit, its readable end on `t` (`readable_end`). Only a commit with a part
+    /// thing unit, its readable excerpt on `t` (`readable_excerpt`). Only a commit with a part
     /// certificates are made of (a role-class part or a record) or a request has copies, so
     /// content never reads the certificates.
     fn bodies_for(&mut self, s: &Unit, t: &Tid, c: &CommitId) -> Result<ThingBodies> {
@@ -547,10 +547,10 @@ impl Engine {
             false => None,
         };
         // the walk's excerpt on `t` itself, where its body lies under an epoch its certificate epoch
-        // does not reach (`readable_end`): a thing unit's alone
+        // does not reach (`readable_excerpt`): a thing unit's alone
         let own = match kept {
             true => None,
-            false => self.readable_end(t, c)?,
+            false => self.readable_excerpt(t, c)?,
         };
         let Some(h) = self.header(c) else { return Ok((closure, Vec::new(), None)) };
         let (expires, order) = (osis_commit::blob_expiry(&h).map(Time), crate::per_unit::fetch_order(&h));
@@ -612,7 +612,7 @@ impl Engine {
     /// holding parts on one thing alone, that thing outside `s`'s sync unit (`outside`), is a
     /// certificate copy on it, the walk's where a thing reading `s` names them all as its walk
     /// reads them (`Named::walk`); in a thing unit, a copy holding parts on its thing alone is
-    /// its readable end (`readable_end`: no body there is a copy); any other blob of the commit
+    /// its readable excerpt (`readable_excerpt`: no body there is a copy); any other blob of the commit
     /// is of its sync unit body. `None` for a blob not opened or sealed here.
     pub fn blob_body(&mut self, s: &Unit, b: &BlobId) -> Result<Option<BodyId>> {
         let Some(row) = self.core.ix.blob_parts.get(b).cloned() else { return Ok(None) };

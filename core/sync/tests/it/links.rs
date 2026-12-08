@@ -553,7 +553,7 @@ fn race_flip() -> (World, (ShareLink, osis_base::Tid, osis_base::Tid)) {
 // flipped race's winner, which dropped K's secrets and units as a void grant's holder, kept the
 // link's peers, so the finalization reaches it; it holds its grant, fetches what it dropped and
 // reads K again (`race_flipped`). The finalization lies under an epoch the winner takes only
-// once its grant stands: it reads the finalization's readable end (spec/sync-judgement.md §2
+// once its grant stands: it reads the finalization's readable excerpt (spec/sync-judgement.md §2
 // Certificate blobs).
 #[test]
 fn a_single_use_race_flipped_by_the_finalization_reads_again() {
@@ -575,7 +575,7 @@ fn a_single_use_race_flipped_by_the_finalization_reads_again() {
 
 // spec/links.md §1 (Single use), spec/sync-opens.md §6, spec/sync-judgement.md §2 (Certificate
 // blobs): the flipped race's loser holds the finalization that drops its join (`race_flipped`),
-// which lies under an epoch it lacks: it reads its readable end.
+// which lies under an epoch it lacks: it reads its readable excerpt.
 #[test]
 fn a_single_use_race_flipped_by_the_finalization_reaches_its_loser() {
     let (mut w, link, a1, a2) = race_flipped();

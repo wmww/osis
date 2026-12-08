@@ -40,7 +40,7 @@ A holder holds a role on a thing by a grant, and a commit acts on a thing only a
   - Its boxes are of the open form (spec/keys.md §4 Boxes). Its open boxes are in every stub of the target (spec/sync-judgement.md §2 Copies, a stub's excerpt).
   - Anyone computes its claim keys, and their W is in clear (spec/sync-store.md §3).
   - While the public is boxed at the head, whoever names the target's unit opens it by the public's claim key at the head (spec/sync-opens.md §6).
-  - Once the public is removed, whoever names the target's unit opens it by the sync proof of an epoch the public held, and is served what ends that epoch (spec/sync-opens.md §6).
+  - Once the public is removed, whoever names the target's unit opens it by the sync proof of an epoch the public held, and is served the superseding entries of that epoch (spec/sync-opens.md §6).
   - Every other rule reads its grant as any grant: grant writes on it, its departures and the rotations they force are ordinary.
 
 ### 1.3 Mint admin
@@ -72,9 +72,9 @@ A thing holds no role from its close on, and nothing gives it one again.
 
 ### 1.6 Admins
 - Admins are equal and may remove each other, the mint admin included, and a key holding admin among them.
-- **Standing admin**: a holder of an admin grant on the thing itself with no `until`, whatever the holder, the record grant and a key's grant included while they stand. A timed admin grant is no standing admin; neither is admin through another path.
-- **The last admin** (the writer's check): a node MUST NOT sign a role commit that, in its own walk with the commit applied, leaves a thing that had a standing admin with none, unless the commit carries the **adminless mark** (spec/wire.md §4 field 13, bit 1). This covers every grant write that can do so: removing or lowering the last standing admin's grant (below admin, or giving it an `until`), an admin's self-removal, and a removal whose list (spec/validity.md §1) drops the grant writes that made the last standing admins. A close and an `until` passing are not covered.
-  - No reader judges by it: a role commit applies alike with or without the mark, which a reader stores and forwards with the header. So a thing may be left with no standing admin, by a node that skips the check or by two admins' concurrent self-removals, each with the other standing in its author's view.
+- **Untimed admin**: a holder of an admin grant on the thing itself with no `until`, whatever the holder, the record grant and a key's grant included while they stand. A timed admin grant makes no untimed admin, nor does admin through another path.
+- **The last admin** (the writer's check): a node MUST NOT sign a role commit that, in its own walk with the commit applied, leaves a thing that had an untimed admin with none, unless the commit carries the **adminless mark** (spec/wire.md §4 field 13, bit 1). This covers every grant write that can do so: removing or lowering the last untimed admin's grant (below admin, or giving it an `until`), an admin's self-removal, and a removal whose list (spec/validity.md §1) drops the grant writes that made the last untimed admins. A close and an `until` passing are not covered.
+  - No reader judges by it: a role commit applies alike with or without the mark, which a reader stores and forwards with the header. So a thing may be left with no untimed admin, by a node that skips the check or by two admins' concurrent self-removals, each with the other standing in its author's view.
 - **With no admin left** (no admin grant on it, timed ones included), a thing's grants change only by may-grant grants, self-removals and finalizes below admin (§2.3), and only its record's `expires` ends it (destruction by request needs admin, spec/history.md §2).
 
 ### 1.7 Effective role

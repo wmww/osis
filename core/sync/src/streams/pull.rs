@@ -217,7 +217,7 @@ pub(super) struct Pulling {
     /// The latest cursor received (applied or in hand): what the next Pull names.
     recv: Option<Cursor>,
     joins: BTreeMap<Unit, Join>,
-    /// Members the source told ended on this connection (spec/sync-streams.md §4 Ended members):
+    /// Members the source told outdated on this connection (spec/sync-streams.md §4 Outdated members):
     /// stopped where they stood, joined again once told whole.
     stood: BTreeSet<Unit>,
     generation: u64,
@@ -339,7 +339,7 @@ impl Pulling {
         self.quiet && self.out.is_none() && !self.gap && self.replies == 0
     }
 
-    /// Whether the source told member S ended on this connection: it stands where it stood.
+    /// Whether the source told member S outdated on this connection: it stands where it stood.
     pub(super) fn stands(&self, s: &Unit) -> bool {
         self.stood.contains(s)
     }
@@ -435,7 +435,7 @@ impl Pulling {
         }
     }
 
-    /// A join of member S standing ended, from where it stands: never a listing (what it is
+    /// A join of member S outdated, from where it stands: never a listing (what it is
     /// served is not the source's live set).
     fn peek(&mut self, s: Unit, cursor: Option<Cursor>) {
         self.join_listing.remove(&s);
@@ -1790,14 +1790,14 @@ impl Streams {
         }
         let cursor = (batch.cursor.is_some() || batch.reply.as_ref().is_some_and(|r| r.whole)) && !mid_listing;
         let was_cursor = place.cursor.clone();
-        // an event 5 `ended` (spec/sync-streams.md §4 Ended members): the member stands where it
+        // an event 5 `ended` (spec/sync-streams.md §4 Outdated members): the member stands where it
         // stood before this message, whatever the message carries of it (one standing already
         // stays where it stands); a whole reply's from the start
         let whole_reply = batch.reply.as_ref().is_some_and(|r| r.whole);
         let stands: Vec<(Unit, Option<Cursor>)> = batch
             .events
             .iter()
-            .filter(|(s, e)| matches!(e, Event::Ended(true)) && members.contains(s) && !already.contains(s))
+            .filter(|(s, e)| matches!(e, Event::Outdated(true)) && members.contains(s) && !already.contains(s))
             .map(|(s, _)| {
                 let at = if whole_reply && covered.contains(s) {
                     None
@@ -1829,7 +1829,7 @@ impl Streams {
             } else {
                 // a member that left since its Pull went keeps where it stopped (`left`), or where
                 // a pull anew or a join after it opened again put it: the reply moves nothing of it
-                // a member standing ended keeps where it stands, whatever its join read
+                // an outdated member keeps where it stands, whatever its join read
                 for (s, _) in r.asked.iter().filter(|(s, _)| answered.contains(s) && !already.contains(s)) {
                     touched.push(*s);
                     match r.joins.get(s) {
@@ -1882,14 +1882,14 @@ impl Streams {
             touched.push(s);
             stood.push(s);
         }
-        // told ended again while it stands: what the source serves it may have widened
-        // (spec/sync-streams.md §4 Ended members), so it is joined again from where it stands;
+        // told outdated again while it stands: what the source serves it may have widened
+        // (spec/sync-streams.md §4 Outdated members), so it is joined again from where it stands;
         // a reply answering its join read it as served then
-        let widened: Vec<(Unit, Option<Cursor>)> = batch.events.iter().filter(|(s, e)| matches!(e, Event::Ended(true)) && members.contains(s) && already.contains(s) && !answered.contains(s)).filter_map(|(s, _)| Some((*s, place.stopped.get(s)?.clone()))).collect();
-        let go: Vec<Unit> = batch.events.iter().filter(|(s, e)| matches!(e, Event::Ended(false)) && members.contains(s)).map(|(s, _)| *s).collect();
+        let widened: Vec<(Unit, Option<Cursor>)> = batch.events.iter().filter(|(s, e)| matches!(e, Event::Outdated(true)) && members.contains(s) && already.contains(s) && !answered.contains(s)).filter_map(|(s, _)| Some((*s, place.stopped.get(s)?.clone()))).collect();
+        let go: Vec<Unit> = batch.events.iter().filter(|(s, e)| matches!(e, Event::Outdated(false)) && members.contains(s)).map(|(s, _)| *s).collect();
         // an event 5 tells what the source serves the member changed (spec/sync-streams.md §4
-        // Ended members): what a Fetch answered with nothing there may be served now
-        let retold: BTreeSet<Unit> = batch.events.iter().filter(|(s, e)| matches!(e, Event::Ended(_)) && members.contains(s)).map(|(s, _)| *s).collect();
+        // Outdated members): what a Fetch answered with nothing there may be served now
+        let retold: BTreeSet<Unit> = batch.events.iter().filter(|(s, e)| matches!(e, Event::Outdated(_)) && members.contains(s)).map(|(s, _)| *s).collect();
         // what a listing from the start did not list, the source no longer holds
         for (s, l) in &listed {
             match self.known.list(src, s) {
@@ -1931,7 +1931,7 @@ impl Streams {
         }
         let Some(p) = self.pull.get_mut(&conn) else { return };
         p.reporting.extend(reporting);
-        // a member standing ended keeps its join under way (it reads what the source serves it
+        // an outdated member keeps its join under way (it reads what the source serves it
         // and moves nothing of where it stands), and is joined again from where it stands when
         // what it is served widens
         p.stood.extend(stood);
@@ -1940,8 +1940,8 @@ impl Streams {
         }
         let go: Vec<Unit> = go.into_iter().filter(|s| p.stood.remove(s)).collect();
         // Invariant: an entry announced to this side is fetched from the source until it comes or
-        // the source stops showing it; a Fetch answered with nothing while the member was ended
-        // (served only its ending entries) is asked again once the source says it serves more
+        // the source stops showing it; a Fetch answered with nothing while the member was outdated
+        // (served only its superseding entries) is asked again once the source says it serves more
         let again: Vec<(Unit, BlobId)> = retold.into_iter().flat_map(|s| p.unfail(s)).collect();
         // an Applied after each message asking one, `stored` where its cursor and each join's
         // position are: not while a listing from the start is under way

@@ -282,7 +282,7 @@ fn field_rules() {
     let ms: std::collections::BTreeMap<&str, Msg> = messages().into_iter().collect();
     let refused = |m: Msg| Msg::decode(&m.encode()).expect_err("decoded").error;
     let full = |m: &mut Vec<(osis_blob::UnitName, Event)>| m[0].1 = Event::Full(true);
-    // Full and Refused only in a Stream with no cursor; Ended, report and seq only in one with one
+    // Full and Refused only in a Stream with no cursor; Outdated, report and seq only in one with one
     let Msg::PullReply(mut r) = ms["pull reply"].clone() else { unreachable!() };
     full(&mut r.events);
     assert_eq!(refused(Msg::PullReply(r)), Error::Malformed("full or refused event outside a Stream with no cursor"));
@@ -292,7 +292,7 @@ fn field_rules() {
     assert_eq!(refused(Msg::Stream(x)), Error::Malformed("stream"));
     let Msg::Stream(s) = ms["stream with no cursor"].clone() else { unreachable!() };
     let mut x = s.clone();
-    x.events.push((x.events[0].0, Event::Ended(true)));
+    x.events.push((x.events[0].0, Event::Outdated(true)));
     assert_eq!(refused(Msg::Stream(x)), Error::Malformed("stream"));
     let mut x = s.clone();
     x.report = true;

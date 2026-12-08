@@ -43,18 +43,18 @@ pub(super) struct Serve {
     /// The ephemeral listing per member: the memory counter read to.
     eph: BTreeMap<Unit, u64>,
     mem_mark: u64,
-    /// Whether each member is ended, to tell (spec/sync-streams.md §4 Ended members), with the
+    /// Whether each member is outdated, to tell (spec/sync-streams.md §4 Outdated members), with the
     /// number of the last message it went in (none: not sent yet): sent again in each reply until
     /// an Applied reports that message.
     tell: BTreeMap<Unit, (bool, Option<u64>)>,
-    /// Members told ended on this connection: the requester may stand them, so being whole
+    /// Members told outdated on this connection: the requester may stand them, so being whole
     /// again is told.
-    told_ended: BTreeSet<Unit>,
-    /// Members told ended again (what they are served widened), or whose peer told it does not
+    told_outdated: BTreeSet<Unit>,
+    /// Members told outdated again (what they are served widened), or whose peer told it does not
     /// hold an entry served it: the requester joins them again from where they stand, so they
     /// are served out only once such a join merged.
     rejoin: BTreeSet<Unit>,
-    /// Ended members reported served out (`Reported::Served`), until what they are served moves.
+    /// Outdated members reported served out (`Reported::Served`), until what they are served moves.
     served_out: BTreeSet<Unit>,
     /// The highest position an Applied reported (reported positions, spec/sync-opens.md §6).
     applied: Option<Position>,
@@ -173,9 +173,9 @@ impl Serve {
         if self.asked.iter().any(|a| a.added.contains(&(s, b))) {
             self.told.insert((s, b));
         }
-        // an ended member left without what it was served (it was no member at the peer as it
+        // an outdated member left without what it was served (it was no member at the peer as it
         // applied it): served out only once a join of it merged
-        if self.told_ended.contains(&s) {
+        if self.told_outdated.contains(&s) {
             self.rejoin.insert(s);
             self.served_out.remove(&s);
         }
@@ -292,24 +292,24 @@ pub(super) fn as_stub(ctx: &Ctx, conn: ConnId, s: &Unit) -> bool {
     ctx.shared.members(conn).get(s).is_some_and(|m| m.class == SourceClass::Stub)
 }
 
-/// Whether member S on `conn` is ended (spec/sync-opens.md §6).
-fn ended(ctx: &Ctx, conn: ConnId, s: &Unit) -> bool {
-    ctx.shared.members(conn).get(s).is_some_and(|m| m.ended.is_some())
+/// Whether member S on `conn` is outdated (spec/sync-opens.md §6).
+fn outdated(ctx: &Ctx, conn: ConnId, s: &Unit) -> bool {
+    ctx.shared.members(conn).get(s).is_some_and(|m| m.outdated.is_some())
 }
 
-/// Whether entry `e` of S is shown the peer on `conn`: to an ended member, an ending entry of its
+/// Whether entry `e` of S is shown the peer on `conn`: to an outdated member, an superseding entry of its
 /// epoch or one carrying the claim key it proved alone (spec/sync-opens.md §6), judged by what the
 /// entry is, never where it sits in the log; to one held as a stub, a role entry alone
 /// (`role_entry`).
 fn shown(ctx: &mut Ctx, conn: ConnId, s: &Unit, e: &Entry) -> bool {
-    match ctx.shared.members(conn).get(s).map(|m| (m.ended, m.by, m.class)) {
-        // Invariant: an ended member is served nothing but the entries ending its epoch, each
+    match ctx.shared.members(conn).get(s).map(|m| (m.outdated, m.by, m.class)) {
+        // Invariant: an outdated member is served nothing but the superseding entries of its epoch, each
         // wrapped under an epoch it holds, and those boxing the holder whose claim key it proved
         // (a claim key at the head here: nothing written after a holder's removal boxes it):
         // what it is served depends on no position, so neither this node's arrival order nor
         // when it judged the open lets later writes through
-        Some((Some(crate::opens::Ended { at, .. }), by, _)) => {
-            at.is_some_and(|(role, epoch)| ctx.ground.ends_epoch(s, role, &epoch, &e.blob))
+        Some((Some(crate::opens::Outdated { at, .. }), by, _)) => {
+            at.is_some_and(|(role, epoch)| ctx.ground.supersedes_epoch(s, role, &epoch, &e.blob))
                 || matches!(by, Credential::ClaimKey(k) if ctx.store.carries_claim(s, &e.blob, &k).unwrap_or(false))
         }
         Some((None, _, SourceClass::Stub)) => role_entry(ctx, s, e),
@@ -590,9 +590,9 @@ impl Streams {
                 let inlined = blob.is_some();
                 Some((s, Event::Added { blob_id: b, blob, wrap: entry.wrap, stamp: entry.stamp }, inlined))
             }
-            // an ended member is served no deletion, head or began event (spec/sync-streams.md §4
-            // Ended members): the head names the keys after its epoch; it joins once whole again
-            NodeEvent::Deleted { unit, .. } | NodeEvent::Head(unit) | NodeEvent::Began(unit) if ended(ctx, conn, &unit) => None,
+            // an outdated member is served no deletion, head or began event (spec/sync-streams.md §4
+            // Outdated members): the head names the keys after its epoch; it joins once whole again
+            NodeEvent::Deleted { unit, .. } | NodeEvent::Head(unit) | NodeEvent::Began(unit) if outdated(ctx, conn, &unit) => None,
             NodeEvent::Deleted { unit, blob, .. } => Some((unit, Event::Deleted(blob), false)),
             NodeEvent::Head(s) => ctx.store.head(&s)?.map(|h| (s, Event::Head(h.wire()), false)),
             // a listing of S from the start lists S's incarnation whole: its began event says
@@ -650,8 +650,8 @@ impl Streams {
             (Some(x), Some(m)) => m.iter().filter_map(|s| Some((*s, *x.eph.get(s)?))).collect(),
         };
         // no ephemeral entry is a role entry or ends an epoch: a peer holding S's thing as a stub,
-        // or an ended member, is listed none
-        let listing: Vec<(Unit, u64)> = listing.into_iter().filter(|(s, _)| ctx.shared.members(conn).contains_key(s) && !ended(ctx, conn, s) && !as_stub(ctx, conn, s)).collect();
+        // or an outdated member, is listed none
+        let listing: Vec<(Unit, u64)> = listing.into_iter().filter(|(s, _)| ctx.shared.members(conn).contains_key(s) && !outdated(ctx, conn, s) && !as_stub(ctx, conn, s)).collect();
         self.work.members += listing.len() as u64;
         for (s, mut at) in listing {
             loop {
@@ -749,7 +749,7 @@ impl Streams {
                 acted = true;
             }
         }
-        // a change of whether a member is ended, told at once
+        // a change of whether a member is outdated, told at once
         let Some(f) = self.serve.get(&conn).and_then(|s| s.follow.clone()) else { return Ok(acted) };
         let Some(at) = f.cursor.clone() else { return Ok(acted) };
         let events = self.tells(ctx, conn, false);
@@ -813,14 +813,14 @@ impl Streams {
             self.work.served += r.events.len() as u64;
             for e in &r.events {
                 pos = pos.max(e.pos);
-                // an ended member's own: only what it is served (`shown`)
+                // an outdated member's own: only what it is served (`shown`)
                 if let NodeEvent::Added(s, b) = e.event
-                    && ended(ctx, conn, &s)
+                    && outdated(ctx, conn, &s)
                     && !ctx.store.entry(&s, &b)?.is_some_and(|x| shown(ctx, conn, &s, &x))
                 {
                     continue;
                 }
-                if matches!(e.event, NodeEvent::Deleted { unit, .. } | NodeEvent::Head(unit) | NodeEvent::Began(unit) if ended(ctx, conn, &unit)) {
+                if matches!(e.event, NodeEvent::Deleted { unit, .. } | NodeEvent::Head(unit) | NodeEvent::Began(unit) if outdated(ctx, conn, &unit)) {
                     continue;
                 }
                 found.push((e.event.unit(), e.pos));
@@ -847,22 +847,22 @@ impl Streams {
         out.extend(x.unjoined.iter().copied());
         let members = ctx.shared.members(conn);
         for (n, s) in ctx.store.memory_since(x.mem_mark) {
-            if x.eph.get(&s).is_some_and(|at| *at < n) && members.get(&s).is_some_and(|m| m.ended.is_none()) {
+            if x.eph.get(&s).is_some_and(|at| *at < n) && members.get(&s).is_some_and(|m| m.outdated.is_none()) {
                 out.insert(s);
             }
         }
     }
 
-    /// Each ended member on `conn` the peer applied everything it is served now of, reported to
-    /// opens once (spec/sync-opens.md §6 Served out): told ended and that reported applied, no
+    /// Each outdated member on `conn` the peer applied everything it is served now of, reported to
+    /// opens once (spec/sync-opens.md §6 Served out): told outdated and that reported applied, no
     /// event of it served or logged past the follow cursor unapplied, no join of it under way or
-    /// due, and the stream following. O(ended members told on `conn`).
+    /// due, and the stream following. O(outdated members told on `conn`).
     pub(super) fn served_out(&mut self, ctx: &mut Ctx, conn: ConnId, busy: &BTreeSet<Unit>) {
         let Some(x) = self.serve.get(&conn).filter(|x| x.follow.is_some()) else { return };
         let out: Vec<Unit> = x
-            .told_ended
+            .told_outdated
             .iter()
-            .filter(|s| !x.served_out.contains(*s) && !busy.contains(*s) && !x.tell.contains_key(*s) && !x.rejoin.contains(*s) && !x.merging.contains_key(*s) && ended(ctx, conn, s))
+            .filter(|s| !x.served_out.contains(*s) && !busy.contains(*s) && !x.tell.contains_key(*s) && !x.rejoin.contains(*s) && !x.merging.contains_key(*s) && outdated(ctx, conn, s))
             .copied()
             .collect();
         let Some(x) = self.serve.get_mut(&conn) else { return };
@@ -921,7 +921,7 @@ impl Streams {
             serve.own.insert(s);
             serve.unjoined.insert(s);
         }
-        self.served_ended(ctx, conn, s);
+        self.served_outdated(ctx, conn, s);
     }
 
     /// A member left, as server: a later join is another, reported afresh.
@@ -937,38 +937,38 @@ impl Streams {
         serve.own.remove(s);
         serve.eph.remove(s);
         serve.tell.remove(s);
-        serve.told_ended.remove(s);
+        serve.told_outdated.remove(s);
         serve.rejoin.remove(s);
         serve.served_out.remove(s);
     }
 
-    /// Member S was ended or became whole again (or joined): the change is told (spec/sync-streams.md
-    /// §4 Ended members). Whole again where it was never told ended here tells nothing.
-    pub(super) fn served_ended(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit) {
-        let now = ended(ctx, conn, &s);
+    /// Member S was outdated or became whole again (or joined): the change is told (spec/sync-streams.md
+    /// §4 Outdated members). Whole again where it was never told outdated here tells nothing.
+    pub(super) fn served_outdated(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit) {
+        let now = outdated(ctx, conn, &s);
         let serve = self.serve.entry(conn).or_default();
         // the log past the follow cursor is read again for the shared set now (`scan_unpushed`)
         serve.scanned = None;
         serve.served_out.remove(&s);
         if now {
             serve.tell.insert(s, (true, None));
-        } else if serve.told_ended.remove(&s) {
+        } else if serve.told_outdated.remove(&s) {
             serve.tell.insert(s, (false, None));
         } else {
             serve.tell.remove(&s);
         }
     }
 
-    /// The event 5s due on `conn` in a message with a cursor (spec/sync-streams.md §4 Ended
+    /// The event 5s due on `conn` in a message with a cursor (spec/sync-streams.md §4 Outdated
     /// members): each change not sent yet, and in a reply (`reply`) each not reported applied
     /// too, since the requester applies no Stream after one it did not apply until that reply.
-    /// Invariant: no message the requester applies moves an ended member's position past where
-    /// it stood when it was ended: the first message after the change carries it, and every
+    /// Invariant: no message the requester applies moves an outdated member's position past where
+    /// it stood when it was outdated: the first message after the change carries it, and every
     /// later one it applies follows that one or is a reply carrying it again.
     fn tells(&self, ctx: &Ctx, conn: ConnId, reply: bool) -> Vec<(Unit, Event)> {
         let Some(serve) = self.serve.get(&conn) else { return Vec::new() };
         let members = ctx.shared.members(conn);
-        serve.tell.iter().filter(|(s, (_, n))| members.contains_key(*s) && (reply || n.is_none())).map(|(s, (e, _))| (*s, Event::Ended(*e))).collect()
+        serve.tell.iter().filter(|(s, (_, n))| members.contains_key(*s) && (reply || n.is_none())).map(|(s, (e, _))| (*s, Event::Outdated(*e))).collect()
     }
 
     /// The message `served` last numbered, carrying `events`, went out: its event 5s are sent.
@@ -976,12 +976,12 @@ impl Streams {
         let Some(serve) = self.serve.get_mut(&conn) else { return };
         let n = serve.sent;
         for (s, e) in events {
-            let Event::Ended(e) = e else { continue };
+            let Event::Outdated(e) = e else { continue };
             if let Some(t) = serve.tell.get_mut(s).filter(|t| t.0 == *e) {
                 t.1 = Some(n);
             }
-            // told ended again: the requester joins it again from where it stands
-            if *e && !serve.told_ended.insert(*s) {
+            // told outdated again: the requester joins it again from where it stands
+            if *e && !serve.told_outdated.insert(*s) {
                 serve.rejoin.insert(*s);
             }
         }
@@ -989,7 +989,7 @@ impl Streams {
 
     /// A Fetch (spec/wire.md §11.2 Fetch; 14 before a shared set): each ID's entry of its unit with its bytes, in
     /// request order, a prefix of them within `max_reply`; none for one not held, of a unit not
-    /// shared here, or (an ended member) no ending entry of its epoch.
+    /// shared here, or (an outdated member) no superseding entry of its epoch.
     pub(super) fn on_fetch(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, max_reply: u64, ids: Vec<(crate::types::UnitName, Vec<BlobId>)>) {
         if !ctx.shared.agreed(conn) {
             ctx.wire.answer(conn, id, Msg::Error { id, code: Code::DECLINED });
@@ -1017,7 +1017,7 @@ impl Streams {
     /// A Want (spec/wire.md §11.2 Want, 14 before a shared set; spec/sync-judgement.md §4 Asked by ID): for each commit, in
     /// request order, an entry of its body under its unit this node holds or makes, a prefix of
     /// them within `max_reply`; none under a unit not shared here, not read here, open to a peer
-    /// holding it as a stub, or ended (served by the stream alone).
+    /// holding it as a stub, or outdated (served by the stream alone).
     pub(super) fn on_want(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, max_reply: u64, ids: Vec<(crate::types::UnitName, Vec<osis_base::CommitId>)>) {
         if !ctx.shared.agreed(conn) {
             ctx.wire.answer(conn, id, Msg::Error { id, code: Code::DECLINED });
@@ -1026,7 +1026,7 @@ impl Streams {
         let mut left = (max_reply as usize).min(REPLY_BUDGET).saturating_sub(OVERHEAD);
         let mut items = Vec::new();
         for (n, c) in ids.into_iter().flat_map(|(s, cs)| cs.into_iter().map(move |c| (s, c))) {
-            let s = ctx.store.unit_named(&n).filter(|s| ctx.shared.members(conn).contains_key(s) && ctx.store.holding(s) == Some(Holding::Read) && !as_stub(ctx, conn, s) && !ended(ctx, conn, s));
+            let s = ctx.store.unit_named(&n).filter(|s| ctx.shared.members(conn).contains_key(s) && ctx.store.holding(s) == Some(Holding::Read) && !as_stub(ctx, conn, s) && !outdated(ctx, conn, s));
             let entry = match s {
                 Some(s) => ctx.ground.want(ctx.store, &s, &c).ok().flatten(),
                 None => None,

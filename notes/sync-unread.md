@@ -30,6 +30,6 @@ Nothing durable of its own: secrets are the engine's (`Engine::kept_sync_secrets
 It does not learn AKs, tids beyond those, thing or aspect counts, authors, grants, rosters, another account's node identities or retention bounds. What it deleted it forgets: its store shreds every removal (notes/local-store.md).
 
 ## What keeps the list short
-Opens gated by the head's credentials and ending at a new sync key; refusals carrying a code alone (notes/stubs.md, Refusals); dummy claims as random bytes; no roster, chain, `keys.0` or commit held for S; a random cursor key per log (notes/local-store.md, Node log); an ephemeral transport key and UDP socket per dial (spec/sync-transport.md §1, §3, §5); push tokens, if built, must not link units (issues/push-wake-ups.md).
+Opens gated by the head's credentials and outdated at a new sync key; refusals carrying a code alone (notes/stubs.md, Refusals); dummy claims as random bytes; no roster, chain, `keys.0` or commit held for S; a random cursor key per log (notes/local-store.md, Node log); an ephemeral transport key and UDP socket per dial (spec/sync-transport.md §1, §3, §5); push tokens, if built, must not link units (issues/push-wake-ups.md).
 
 Costs: Padmé at most about 12% under 256 B, 1-4% on average; the wrap about 25% on a minimal commit, under 5% on typical edits; piece entries carry a filler wrap (57 random bytes) that hides nothing and could be dropped (a wire change); claims 1,233 B per boxed role per holder.

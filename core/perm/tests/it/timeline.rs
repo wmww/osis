@@ -1,5 +1,5 @@
 //! The timeline's reads across grants (spec/permissions.md §1-§2), over a hand-built held set:
-//! standing, lowered holders, audits, key grants, the earliest `until`.
+//! tenures, lowered holders, audits, key grants, the earliest `until`.
 
 use osis_base::{CommitId, CreationRecord, Holder, Role, SignKey, Tid, Time, Ts};
 use osis_perm::{Frontier, Grant, GrantOp, Held, HeldSet, RoleCommit, Timeline};
@@ -74,7 +74,7 @@ fn three() -> (World, Tid, Tid, Tid, Tid) {
 }
 
 // spec/permissions.md §2.2, spec/keys.md §16 Retain: a removal saying retain writes a value (`until` 0) but
-// ends the grant: its holder stands no more, in every reading of standing.
+// ends the grant: its holder stands no more, in every reading of tenure.
 #[test]
 fn a_removal_saying_retain_ends_standing() {
     let (mut w, a, b, _, t) = three();
@@ -82,12 +82,12 @@ fn a_removal_saying_retain_ends_standing() {
     let u = w.minted(a, 8);
     w.write(1, 10, a, vec![op(t, b, Some(Grant::new(Role::Read))), op(u, t, Some(Grant::new(Role::Read)))], false);
     let tl = w.timeline();
-    assert!(tl.standing_since(&t).contains_key(&b), "granted");
+    assert!(tl.tenure_since(&t).contains_key(&b), "granted");
     w.write(2, 20, a, vec![op(t, b, Some(Grant::kept_end()))], true);
     let tl = w.timeline();
-    assert_eq!(tl.standing_since(&t).keys().collect::<Vec<_>>(), vec![&a], "standing_since");
-    assert!(!tl.standing_since_all(None)[&t].contains_key(&b), "standing_since_all");
-    assert!(!tl.standing_on_holders(None)[&t].contains_key(&b), "standing_on_holders");
+    assert_eq!(tl.tenure_since(&t).keys().collect::<Vec<_>>(), vec![&a], "tenure_since");
+    assert!(!tl.tenure_since_all(None)[&t].contains_key(&b), "tenure_since_all");
+    assert!(!tl.tenure_on_holders(None)[&t].contains_key(&b), "tenure_on_holders");
 }
 
 // `Timeline::lowered`: a holder whose grant gives a role below one an earlier write gave; not

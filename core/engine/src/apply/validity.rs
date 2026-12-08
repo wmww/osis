@@ -1513,14 +1513,14 @@ pub(crate) fn grant_writes<'f>(core: &Core, parts: impl IntoIterator<Item = (Tid
 }
 
 /// Whether grant writes `writes` (holder, new grant) on `t` would leave it, holding a standing
-/// admin now, with none (spec/permissions.md §1.6 The last admin): a standing admin is an admin
+/// admin now, with none (spec/permissions.md §1.6 The last admin): an untimed admin is an admin
 /// grant on `t` with no `until`, its record grant included while it stands, as this node's walk
 /// has them. Reads `t`'s own grants alone: an audit a write makes drops none of the writes its
 /// writer holds (its frontier lists them, `Engine::lowering_frontier`), so it leaves no other
 /// thing so at the writer.
 pub(crate) fn leaves_no_admin(core: &Core, t: &Tid, writes: &[(Holder, Option<Grant>)]) -> bool {
     let standing = |e: &Grant| e.role == Role::Admin && e.until.is_none();
-    // the things' grants and the keys' (a key's grant is a standing admin as any: spec/permissions.md §1.6)
+    // the things' grants and the keys' (a key's grant is an untimed admin as any: spec/permissions.md §1.6)
     let mut now: Vec<(Holder, Grant)> = match core.timelines().on(t) {
         Some(on) => on.holders().into_iter().map(|(m, e)| (Holder::Thing(m), e)).collect(),
         None => core.mint_admin(t).map(|a| (Holder::Thing(a), Grant::new(Role::Admin))).into_iter().collect(),
@@ -1531,7 +1531,7 @@ pub(crate) fn leaves_no_admin(core: &Core, t: &Tid, writes: &[(Holder, Option<Gr
     now.iter().any(|(_, e)| standing(e)) && !after.into_iter().any(|e| standing(&e))
 }
 
-/// The first thing grant writes `changed` leave with no standing admin (`leaves_no_admin`).
+/// The first thing grant writes `changed` leave with no untimed admin (`leaves_no_admin`).
 fn left_adminless(core: &Core, changed: &[(Tid, Holder, Option<Grant>)]) -> Option<Tid> {
     let targets: BTreeSet<Tid> = changed.iter().map(|c| c.0).collect();
     targets.into_iter().find(|t| {
@@ -1540,7 +1540,7 @@ fn left_adminless(core: &Core, changed: &[(Tid, Holder, Option<Grant>)]) -> Opti
     })
 }
 
-/// Whether a role commit with parts `parts` would leave a thing with no standing admin: the
+/// Whether a role commit with parts `parts` would leave a thing with no untimed admin: the
 /// commit the adminless mark goes on (`Engine::leaving_adminless`), and no other.
 pub(crate) fn needs_adminless_mark<'f>(core: &Core, parts: impl IntoIterator<Item = (Tid, &'f Ak, &'f Fragment)>) -> bool {
     left_adminless(core, &grant_writes(core, parts)).is_some()

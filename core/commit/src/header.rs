@@ -354,7 +354,7 @@ pub struct Header {
     /// A content snapshot that is its writer's own cover at a removal (spec/validity.md §1.7,
     /// Own cover; spec/wire.md §4 field 13): only its writer drops a body under it.
     pub own_cover: bool,
-    /// A role commit its signer means to leave a thing with no standing admin (spec/wire.md §4
+    /// A role commit its signer means to leave a thing with no untimed admin (spec/wire.md §4
     /// field 13, bit 1; spec/permissions.md §1.6 The last admin): read only by the writer's check.
     pub adminless: bool,
 }

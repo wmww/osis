@@ -161,7 +161,7 @@ pub struct Carried {
 
 /// Per rotated role, the holders a rotation leaves out of it, each with the keysets of it
 /// of that role its keyset records, each with its causes' commit IDs (spec/keys.md §12, Left
-/// out): every node holding a cause that stands leaves that holder out at that keyset.
+/// out): every node holding a cause in force leaves that holder out at that keyset.
 pub type LeftOut = BTreeMap<Role, BTreeMap<Tid, BTreeMap<Epoch, BTreeSet<osis_base::CommitId>>>>;
 
 /// A rotation's writes (spec/keys.md §1 Epochs and keysets): one role commit carries them.

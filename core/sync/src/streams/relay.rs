@@ -70,13 +70,13 @@ impl Streams {
         RelaySource { peer: peer.map(|c| c.0), of: self.holders.get(s).map_or(0, |h| h.len()) + 1 }
     }
 
-    /// Pushes a relay-only entry to every connection where S is a member and not ended, but
+    /// Pushes a relay-only entry to every connection where S is a member and not outdated, but
     /// `from` and a peer holding S's thing as a stub (it takes role entries alone): one whose push does not fit is not pushed there (spec/sync-streams.md §2).
     #[allow(clippy::too_many_arguments)]
     fn pass_on(&mut self, ctx: &mut Ctx, from: Option<ConnId>, s: Unit, b: BlobId, bytes: Vec<u8>, wrap: crate::types::Wrap, stamp: Option<osis_proto::Stamp>) {
         let to: Vec<ConnId> = self.holders.get(&s).into_iter().flatten().copied().filter(|c| Some(*c) != from).collect();
         for c in to {
-            if ctx.shared.members(c).get(&s).is_none_or(|m| m.ended.is_some()) || super::serve::as_stub(ctx, c, &s) {
+            if ctx.shared.members(c).get(&s).is_none_or(|m| m.outdated.is_some()) || super::serve::as_stub(ctx, c, &s) {
                 continue;
             }
             let ev = Event::Added { blob_id: b, blob: Some(bytes.clone()), wrap, stamp };

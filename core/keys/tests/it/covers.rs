@@ -21,7 +21,7 @@ fn key(b: u8) -> Key {
 
 /// Reader `m` removed by commit `b`: its departure, and the name a rotation knowing it writes.
 fn removal(m: Tid, b: u8) -> (Departure, Name) {
-    let grant = GrantLog { start: Some(Role::Read), writes: vec![GrantWrite { key: key(b), role: None, applied: true, takes: true, stands: true, counts: false }] };
+    let grant = GrantLog { start: Some(Role::Read), writes: vec![GrantWrite { key: key(b), role: None, applied: true, takes: true, fits: true, counts: false }] };
     (Departure::holder(m, Role::Sync).upto(Role::Read).grant(grant), Name::applied(key(b), m))
 }
 
@@ -132,7 +132,7 @@ fn missing_box_covers_nothing() {
 /// Held writes `ws` (commit, role, applied, takes, counts) on holder `m`'s grant (`start` its
 /// grant before them): its departure from every role above `now`.
 fn grant_dep(m: Tid, start: Option<Role>, ws: &[(u8, Option<Role>, bool, bool, bool)]) -> Departure {
-    let writes = ws.iter().map(|(b, role, applied, takes, counts)| GrantWrite { key: key(*b), role: *role, applied: *applied, takes: *takes, stands: *takes, counts: *counts }).collect();
+    let writes = ws.iter().map(|(b, role, applied, takes, counts)| GrantWrite { key: key(*b), role: *role, applied: *applied, takes: *takes, fits: *takes, counts: *counts }).collect();
     let grant = GrantLog { start, writes };
     let from = match grant.now() {
         None => Role::Sync,

@@ -16,7 +16,7 @@ pub enum Reported {
     /// The member's join merged into the stream and the peer stored it: it follows `Stream` (one
     /// opened on the connection and not named by a join yet stays at none).
     Merged(ConnId, Unit),
-    /// An ended member was served everything it is served now, the peer applied it all
+    /// An outdated member was served everything it is served now, the peer applied it all
     /// (spec/sync-opens.md §6 Served out).
     Served(ConnId, Unit),
 }

@@ -1,5 +1,5 @@
 # Any entry naming a blob as its claim page takes over that page's owner row
-> Summary: The claim index keeps one owner per claim page (`i/ s p`), written by every indexed entry whose verifying block names `p`, whatever its key; a later entry naming a real page of another commit replaces the owner, so that page stops counting as its commit's (a late page wakes the wrong entry, an ended member is refused the page of the re-seal boxing it).
+> Summary: The claim index keeps one owner per claim page (`i/ s p`), written by every indexed entry whose verifying block names `p`, whatever its key; a later entry naming a real page of another commit replaces the owner, so that page stops counting as its commit's (a late page wakes the wrong entry, an outdated member is refused the page of the re-seal boxing it).
 > Priority: low
 > Tags: sync, security
 

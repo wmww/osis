@@ -498,8 +498,8 @@ fn learn_records_in(tx: &mut Tx<'_>, records: Vec<CreationRecord>) -> Result<usi
 /// A round of `Engine::reexamine`: the blob waits `arrived` and `lost` reach taken on
 /// (`walks::round`), then the pending commits they and `woken` name examined, role commits first.
 /// Whether one applied.
-/// Re-judges, inside the running transaction, every standing judgement an input moved by it
-/// reads (spec/commits.md §4 Standing judgements), until none moves: validity and the joined
+/// Re-judges, inside the running transaction, every judgement letting a part in that an input moved by it
+/// reads (spec/commits.md §4 Judged again), until none moves: validity and the joined
 /// parts whose epoch now waits (`atomic::rejudged`, run at least once: an input moving no
 /// validity may move an epoch's wait), then the pending commits a moved input woke (`waits::wake`,
 /// as `reexamine` takes them), each examined again as one step. A side chosen is such an input

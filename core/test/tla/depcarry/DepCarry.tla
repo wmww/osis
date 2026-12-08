@@ -39,7 +39,7 @@ CONSTANTS MaxW, MaxDrop,
   SyncClaim,  \* a holder's sync secret gives its claim key (g opens by R's)
   Hist,       \* a grant boxes the past epochs too (derived ones included)
   SyncDue,    \* a departure through a holder at sync makes D's rotation due before a write
-  CursorUntil,\* an ended open's cursor stops at its until (else at the log's end)
+  CursorUntil,\* an outdated open's cursor stops at its until (else at the log's end)
   Listing,    \* a dropped record lists from the start (else resumes at the log's end)
   CredLog,    \* a credential change re-judges an open (else judged once per record)
   PointsD,    \* D opens as a sharing point (else only key-minted M)
@@ -194,7 +194,7 @@ Judge(a, b, P) ==
   ELSE IF P = "M" THEN
     LET cr == MSec(b) \cap MKn(a) IN
     IF Max(MKn(a)) \in cr THEN [k |-> "whole", u |-> 0]
-    ELSE IF cr # {} THEN [k |-> "ended", u |-> Max({Min({Pos(a, k2) : k2 \in {k3 \in MKn(a) : k3 > k1}}) : k1 \in cr})]
+    ELSE IF cr # {} THEN [k |-> "outdated", u |-> Max({Min({Pos(a, k2) : k2 \in {k3 \in MKn(a) : k3 > k1}}) : k1 \in cr})]
     ELSE [k |-> "none", u |-> 0]
   ELSE
     LET cr == {s \in NHeld(b) : DSecKnown(a, s)}
@@ -203,7 +203,7 @@ Judge(a, b, P) ==
                       \cup (IF OpenCover THEN UNION {DepPos(a, t) : t \in {t2 \in Deps(a) : ~CoversT(a, s, t2)}} ELSE {}))
     IN
     IF (\E s \in cr : whole(s)) \/ ClaimAt(a, b) THEN [k |-> "whole", u |-> 0]
-    ELSE IF cr # {} THEN [k |-> "ended", u |-> Max({end(s) : s \in cr})]
+    ELSE IF cr # {} THEN [k |-> "outdated", u |-> Max({end(s) : s \in cr})]
     ELSE [k |-> "none", u |-> 0]
 JudgeC(a, b, P) == IF ~CredLog /\ st[<<a, b, P>>] # UNSET THEN st[<<a, b, P>>] ELSE Judge(a, b, P)
 

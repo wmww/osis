@@ -260,7 +260,7 @@ ditem  := [blob_id, sig]
 at     := [incarnation, count]
 outcome := [0, value] | [1, code, detail*]
 payload := [0, value] | [1] | [2, value]
-event  := [0, blob_id, Opt(blob), wrap, Opt(stamp)] | [1, blob_id] | [2, full] | [3, head] | [4, blob_id, code] | [5, ended] | [6]
+event  := [0, blob_id, Opt(blob), wrap, Opt(stamp)] | [1, blob_id] | [2, full] | [3, head] | [4, blob_id, code] | [5, outdated] | [6]
 ```
 `head` := `[[[sync_pk, [step_key*]]*], [write_pk*]]`: per head sync epoch its sync key and step keys, then the head write keys (spec/sync-store.md §3); blobs are byte strings; `wrap` 57 bytes; `sig`, `dsig`, `stamp` raw 64-byte Ed25519 signatures; `*_pk` raw 32-byte keys.
 
@@ -290,7 +290,7 @@ Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-
 - **Stamp**: `stamp` under `"osis v1 stamp"` (`"osis v1 role entry"` for a role entry, spec/sync-store.md §6), digest BLAKE3(canonical `[unit, blob_id, wrap]`).
 - **Deposit item**: `sig` by the deposit key under `"osis v1 deposit"` (`"osis v1 role entry"` for a role entry), digest as for a stamp.
 - **Delete** (spec/sync-store.md §6 Delete): each `ditem`'s `sig` under `"osis v1 delete"` over digest BLAKE3(canonical `[unit, blob_id]`), by a head write key. Status gives one code per item in order.
-- **Events**: 0 an entry added or a deposited one stamped, its wrap and stamp replaced (no stamp: deposited), 1 deleted, 2 the sender is full for the unit (`full` a bool: true full, false room again; only in a Stream with no cursor), 3 a new head, 4 the sender refused a pulled entry for anything but room, with the refusal's code (neither 0 nor 12; only in a Stream with no cursor), 5 the member is ended (`ended` a bool: true ended, its position standing; false whole again; only in a message with a cursor), 6 the sender began holding the unit (only in a message with a cursor, never in a listing of the unit from the start). Their meaning: spec/sync-streams.md §3, §4 (Full, Refused, Ended members).
+- **Events**: 0 an entry added or a deposited one stamped, its wrap and stamp replaced (no stamp: deposited), 1 deleted, 2 the sender is full for the unit (`full` a bool: true full, false room again; only in a Stream with no cursor), 3 a new head, 4 the sender refused a pulled entry for anything but room, with the refusal's code (neither 0 nor 12; only in a Stream with no cursor), 5 the member is outdated (`outdated` a bool: true outdated, its position kept; false whole again; only in a message with a cursor), 6 the sender began holding the unit (only in a message with a cursor, never in a listing of the unit from the start). Their meaning: spec/sync-streams.md §3, §4 (Full, Refused, Outdated members).
 - **Stranded** (spec/sync-status.md §4 Stranded): node to node only, answered Ok whatever the receiver does with it: the thing the sender is stranded on, the holder (a tid) it reads that thing through, and that holder's holder keys (§9).
 - **Client port** (kinds 24-29; spec/sync-transport.md §5 One key, §6 Local and client sessions): `session_id` is 16 bytes; `secret` is exactly 32 bytes. Auth is answered Reply `[0, []]` or Error (spec/sync-transport.md §6 Auth).
   - **`max_reply`**:
@@ -380,7 +380,7 @@ Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-
     | 13 | refused: this session may not use the node | `[text]` |
     | 14 | closed: the node closed while the call was in hand | `[]` |
     | 15 | in use: the node's store is open elsewhere | `[]` |
-    | 16 | leaves no admin: the write would leave the thing with no standing admin and carries no adminless mark (spec/permissions.md §1.6 The last admin) | `[tid]` |
+    | 16 | leaves no admin: the write would leave the thing with no untimed admin and carries no adminless mark (spec/permissions.md §1.6 The last admin) | `[tid]` |
 
   - **Payload**: `[0, ..]` is a delivery, `[1]` the subscription lapsed (its id is free), `[2, source]` a delivery above `max_reply`.
   - **Subscriptions**: at most `MAX_SUBS` live subscriptions per connection (Error 4 past it).

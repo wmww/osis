@@ -2482,7 +2482,7 @@ fn timed_admin(lp: &LocalPeer, i: usize) -> ct::Grant {
     ct::Grant { until: Some(osis_base::Time(lp.peers[i].engine.now().0 + 1_000_000_000)), ..grant_of(Role::Admin) }
 }
 
-// spec/permissions.md §1.6 (The last admin): every write taking the last standing admin's grant to
+// spec/permissions.md §1.6 (The last admin): every write taking the last untimed admin's grant to
 // anything else is refused at its writer, on an independent thing (minted with an account) and a
 // dependent one (minted with the node thing) alike: a removal (here the admin's own),
 // a lowering below admin, an `until` by a lowering or by a grant. Refused, nothing is written.
@@ -2509,7 +2509,7 @@ fn the_last_standing_admin_is_kept() {
     assert_eq!(lp.peers[0].engine.get(&o, &ak("keys.0")).unwrap(), None, "still dependent");
 }
 
-// spec/permissions.md §1.6 (The last admin: a timed admin grant is no standing admin): an admin
+// spec/permissions.md §1.6 (The last admin: a timed admin grant is no untimed admin): an admin
 // leaving while the other admin's grant has an `until` is refused; with the other's `until`
 // dropped, the same leave goes through.
 #[test]
@@ -2611,7 +2611,7 @@ fn concurrent_leaves_leave_no_admin() {
 }
 
 // spec/permissions.md §1.6 (The last admin), spec/validity.md §1.4 (drops): G's admin Y (granted by P) made Z the
-// only standing admin of T, a thing minted with G, by granting Z and then removing G's record
+// only untimed admin of T, a thing minted with G, by granting Z and then removing G's record
 // grant on T. P removing Y from G audits Y's grant writes, T's included, but P's frontier lists
 // every write of Y's it holds, so at P they stand: the removal goes through and T keeps Z.
 #[test]

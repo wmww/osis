@@ -1431,7 +1431,7 @@ impl World {
     /// it (spec/sync-judgement.md §3 Loggable is no way to lose a body a reader needs: who may
     /// log it does). Not while a node lies (it may withhold). A certificate S carries at the
     /// holder (its things' certificates name the commit) is owed only to a reader whose own
-    /// certificates of S name it; a body the reader deleted is owed nowhere it serves S ended
+    /// certificates of S name it; a body the reader deleted is owed nowhere it serves S outdated
     /// (spec/sync-opens.md §6: the holder is served no deletion).
     fn unreached_must_holds(&mut self) {
         if !self.liars.is_empty() {
@@ -1447,7 +1447,7 @@ impl World {
                 }
                 let Some(st) = self.node(j).node.status_of(&s) else { continue };
                 let opens = self.node(j).node.opens();
-                let holders: Vec<(usize, bool)> = st.sources.iter().filter(|(_, x)| x.caught_up).filter_map(|(c, _)| Some((*peers.get(c)?, opens.member(*c, &s).is_some_and(|m| m.ended.is_some())))).filter(|(i, _)| on.contains(i)).collect();
+                let holders: Vec<(usize, bool)> = st.sources.iter().filter(|(_, x)| x.caught_up).filter_map(|(c, _)| Some((*peers.get(c)?, opens.member(*c, &s).is_some_and(|m| m.outdated.is_some())))).filter(|(i, _)| on.contains(i)).collect();
                 let t: BTreeSet<Tid> = [s.tid].into();
                 let secrets: Vec<_> = t.iter().flat_map(|t| self.engine(j).opening_secrets_of(t)).flat_map(|x| [x.clone(), osis_crypto::roles_secret(&x)]).collect();
                 let certified_at_j = self.certified(j, &t);

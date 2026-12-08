@@ -91,7 +91,7 @@ Each to decide during the rewrite of its area. Where the candidate changes behav
 20. **A forgotten commit's name** (spec/history.md §12 Forgetting): a purge names a delta by its stamp only; the writer resolves an ID to a stamp before writing.
 21. **Two own replaces** (spec/history.md §6 Own replaces: a commit drops once two own replaces are held): one own replace covers as a snapshot does, once past its keep bounds.
 22. **Could hold the right** (spec/commits.md §4: a separate authority notion, used by forgetting): use the request's validity as judged.
-23. **The witness** (spec/history.md §11 Destruction: standing order over mintings): destruction is the earliest of the record's `expires` and the first held request on `created.0` holding the right; what travels is the record and those requests.
+23. **The witness** (spec/history.md §11 Witness: the order over mintings): destruction is the earliest of the record's `expires` and the first held request on `created.0` holding the right; what travels is the record and those requests.
 24. **Ephemeral superseded parts** (spec/sync-compaction.md §2 Superseded parts: a drop rule for plain ephemeral commits with `expires`): ordinary own replaces cover them; no rule driven by presence alone.
 25. **Logged again once** (spec/sync-judgement.md §5: per-source ground kept in peer records): check whether "a node never logs again what a peer deleted with a standing right" plus tombstones gives the bound.
 26. **Sharing point** (spec/sync.md §1: once one always one; a thing followed without its record counts as one): a sharing point is a thing whose roster holds a grant other than its record grant, judged on what is held now.

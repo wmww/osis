@@ -12,9 +12,9 @@ use osis_schema::core_types as ct;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-/// What decides an epoch's ending entries (`Engine::ending`): the rotations superseding it and
-/// the certificate epochs whose blobs end it.
-struct Ending {
+/// What decides an epoch's superseding entries (`Engine::superseding`): the rotations superseding it and
+/// the certificate epochs whose blobs are its superseding entries.
+struct Superseding {
     rotations: BTreeSet<CommitId>,
     certs: BTreeSet<Epoch>,
 }
@@ -429,8 +429,8 @@ impl Engine {
         Ok(out)
     }
 
-    /// The held epoch of `s`'s thing a credential names (spec/sync-opens.md §6: an ended open
-    /// serves its epoch's ending entries): the sync epoch whose sync key is `sync`, else the read
+    /// The held epoch of `s`'s thing a credential names (spec/sync-opens.md §6: an outdated open
+    /// serves its epoch's superseding entries): the sync epoch whose sync key is `sync`, else the read
     /// epoch whose read proof is `read`, of the secrets held here, at a reader and a node keeping
     /// `s` unread alike. None where no held secret gives it.
     pub fn credential_epoch(&mut self, s: &Unit, sync: Option<&[u8; 32]>, read: Option<&[u8; 32]>) -> Result<Option<(Role, Epoch)>> {
@@ -456,12 +456,12 @@ impl Engine {
         Ok(None)
     }
 
-    /// What decides the ending entries of epoch `e` of `role` of `s`'s thing (spec/sync-opens.md
+    /// What decides the superseding entries of epoch `e` of `role` of `s`'s thing (spec/sync-opens.md
     /// §6), judged from what is held now: the held rotation commits whose established epoch of
     /// `role` supersedes `e`, and the sync epochs they supersede, directly or through earlier
-    /// rotations (the certificate epochs whose blobs end `e`). None where no rotation supersedes
+    /// rotations (the certificate epochs whose blobs are superseding entries of `e`). None where no rotation supersedes
     /// `e`. O(the thing's epochs).
-    fn ending(&mut self, s: &Unit, role: Role, e: &Epoch) -> Result<Option<(Tid, Ending)>> {
+    fn superseding(&mut self, s: &Unit, role: Role, e: &Epoch) -> Result<Option<(Tid, Superseding)>> {
         let Some(t) = self.unit_thing(s)? else { return Ok(None) };
         let Some(ep) = self.core.epochs(&t) else { return Ok(None) };
         let rotations: BTreeSet<CommitId> = ep.role(role).epochs().filter(|(_, i)| i.established.is_some() && i.superseded_epochs().contains(e)).flat_map(|(_, i)| i.rotations.keys().copied()).collect();
@@ -478,17 +478,17 @@ impl Engine {
                 }
             }
         }
-        Ok(Some((t, Ending { rotations, certs })))
+        Ok(Some((t, Superseding { rotations, certs })))
     }
 
-    /// Whether held blob `b` under `s` is an ending entry of epoch `e` of `role` of `s`'s thing
-    /// (spec/sync-opens.md §6), judged by what it is now and never by when it came (`ending`): a
+    /// Whether held blob `b` under `s` is an superseding entry of epoch `e` of `role` of `s`'s thing
+    /// (spec/sync-opens.md §6), judged by what it is now and never by when it came (`superseding`): a
     /// blob of a held rotation commit superseding `e`, or a certificate blob (a body of a
     /// certificate commit, a record blob) whose certificate epoch is a sync epoch such a rotation
     /// supersedes. Each is wrapped under an epoch a holder of `e` holds (spec/crypto.md §4 Who
     /// wraps under what). O(the thing's epochs).
-    pub fn ends_epoch(&mut self, s: &Unit, role: Role, e: &Epoch, b: &osis_base::BlobId) -> Result<bool> {
-        let Some((t, x)) = self.ending(s, role, e)? else { return Ok(false) };
+    pub fn supersedes_epoch(&mut self, s: &Unit, role: Role, e: &Epoch, b: &osis_base::BlobId) -> Result<bool> {
+        let Some((t, x)) = self.superseding(s, role, e)? else { return Ok(false) };
         let commit = self.blob_commit(b);
         if commit.is_some_and(|c| x.rotations.contains(&c)) {
             return Ok(true);
@@ -501,15 +501,15 @@ impl Engine {
         Ok(self.cert_blobs(s).get(b).is_some_and(|y| y.under.is_some_and(|u| x.certs.contains(&u))))
     }
 
-    /// What decides the ending entries of epoch `e` of `role` of `s`'s thing (`ending`), as a
-    /// digest: it moves when what an open ended there is served may grow, never as entries are
+    /// What decides the superseding entries of epoch `e` of `role` of `s`'s thing (`superseding`), as a
+    /// digest: it moves when what an open outdated there is served may grow, never as entries are
     /// logged: the rotations, the certificate epochs, and the commits whose certificate epoch is
-    /// one of them (a readable end, `readable_end`, is logged once its commit and the commit
+    /// one of them (a readable excerpt, `readable_excerpt`, is logged once its commit and the commit
     /// giving its epoch are held, after a close as well as before). O(the thing's epochs and
     /// its certified commits).
-    pub fn ending_mark(&mut self, s: &Unit, role: Role, e: &Epoch) -> Result<[u8; 32]> {
+    pub fn superseding_mark(&mut self, s: &Unit, role: Role, e: &Epoch) -> Result<[u8; 32]> {
         let mut h = osis_base::hash::Hasher::new();
-        if let Some((t, x)) = self.ending(s, role, e)? {
+        if let Some((t, x)) = self.superseding(s, role, e)? {
             for c in &x.rotations {
                 h.update(b"r").update(&c.0);
             }
@@ -523,12 +523,12 @@ impl Engine {
         Ok(h.finalize())
     }
 
-    /// What every ending mark of `s`'s thing reads (`ending_mark` at each epoch of read and
-    /// sync), as a digest: an open's ending mark moves only where this does. Every epoch, not
+    /// What every superseding mark of `s`'s thing reads (`superseding_mark` at each epoch of read and
+    /// sync), as a digest: an open's superseding mark moves only where this does. Every epoch, not
     /// only established ones: the sync epochs a rotation supersedes are read whether or not
     /// established; and each commit whose certificate epoch is a superseded sync epoch. O(the
     /// thing's epochs and its certified commits).
-    pub fn ending_marks(&mut self, s: &Unit) -> Result<[u8; 32]> {
+    pub fn superseding_marks(&mut self, s: &Unit) -> Result<[u8; 32]> {
         let mut h = osis_base::hash::Hasher::new();
         if let Some(t) = self.unit_thing(s)?
             && let Some(ep) = self.core.epochs(&t)

@@ -117,7 +117,7 @@ pub trait Ground {
     fn refresh(&mut self) -> Result<()> {
         Ok(())
     }
-    /// Thing `t`'s held mintings with their standings and expiries (`Engine::mintings_of`,
+    /// Thing `t`'s held mintings with their orders and expiries (`Engine::mintings_of`,
     /// spec/history.md §11 A thing's mintings travel with its record).
     fn mintings(&mut self, t: &Tid) -> Arc<Vec<Minting>>;
     /// Falls of held parts on `c`'s aspects so far (`Engine::fall_mark`, summed over them).

@@ -155,7 +155,7 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
         ),
         ("stream", Msg::Stream(Box::new(Stream { events: vec![(u, added.clone())], cursor: Some(cursor(0x30)), report: true, seq: 3 }))),
         ("stream with no events", Msg::Stream(Box::new(Stream { events: vec![], cursor: Some(cursor(0x30)), report: true, seq: 0 }))),
-        ("stream with ended members", Msg::Stream(Box::new(Stream { events: vec![(u, Event::Ended(true)), (other, Event::Ended(false))], cursor: Some(cursor(0x30)), report: true, seq: 1 }))),
+        ("stream with outdated members", Msg::Stream(Box::new(Stream { events: vec![(u, Event::Outdated(true)), (other, Event::Outdated(false))], cursor: Some(cursor(0x30)), report: true, seq: 1 }))),
         ("stream with no cursor", Msg::Stream(Box::new(Stream { events: vec![(u, Event::Full(true)), (u, Event::Refused(id(0xb1), Code::NOT_HEAD_KEY)), (u, added)], cursor: None, report: false, seq: 0 }))),
         ("applied", Msg::Applied { cursor: cursor(0x30), stored: true, anchor: Some(cursor(0x32)) }),
         ("units size", Msg::Units { tid: l, kind: UnitsKind::Size, n: 2, round: 1, units: vec![], more: false, at: None }),

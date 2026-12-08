@@ -1,7 +1,7 @@
 # Sync: streams
-> Summary: osis-sync's `streams` module beyond its module doc: why reports, cursors and sends counted are shaped as they are, full and room marks, pulls from the start, ended and closed members, what a hostile source can grow.
+> Summary: osis-sync's `streams` module beyond its module doc: why reports, cursors and sends counted are shaped as they are, full and room marks, pulls from the start, outdated and closed members, what a hostile source can grow.
 
-Spec: spec/sync-streams.md §3-§5, spec/wire.md §11.2, spec/sync-judgement.md §4 `known`. Principle, shape, state and durability: the module doc of core/sync/src/streams/mod.rs. Model: core/test/tla/net/NetStream.tla (each `SN_*` rule names its function), NetMember for ended members. Relay-only entries: notes/ephemeral.md.
+Spec: spec/sync-streams.md §3-§5, spec/wire.md §11.2, spec/sync-judgement.md §4 `known`. Principle, shape, state and durability: the module doc of core/sync/src/streams/mod.rs. Model: core/test/tla/net/NetStream.tla (each `SN_*` rule names its function), NetMember for outdated members. Relay-only entries: notes/ephemeral.md.
 
 ## State: one rule
 What the connection is doing (a Pull out, a reply in hand, the follow, what it owes) is the connection's and goes with it. What the peer has and where this node stands in its log (its `Place`, what it showed, the class it keeps S as) is the record's, kept in its rows and in memory while opens holds the record (`record_left`), so a reconnect touches nothing per member. Every buffer is bounded by `REPORT_WINDOW`, `FETCHES_OUT`, members, entries held here, or the rows a source's budget admits; the bounds and their flood tests are on the fields.
@@ -36,8 +36,8 @@ No entry crosses a connection twice (spec/sync-streams.md §4 Reports; model `S_
 ## Pulled from the start
 `pull_anew` pulls S from the start at every source holding a place of S (stored ones included) when S is kept unread again within its keys, raised, or changes class (spec/sync-opens.md §6 Incarnations), in one transaction with the store's durable `N/` mark and S's room marks, so a restart before the reset changes nothing. A drop's mark waits for judgement: pulling while S is unheld would clear it while S takes nothing. A source's began event read outside a listing from the start moves S at that source alone to joining from the start (the log's incarnation, spec/sync-streams.md §3). A listing read to its end replaces what that source is known to hold, and its end is S's first sync (`Store::set_first_synced`).
 
-## Ended and closed members
-- **Ended** (spec/sync-streams.md §4 Ended members): an ended member is served only its ending entries (`Ground::ends_epoch`, or claim blocks carrying it), no deletion or head event, and told ended again as that set grows. The requester stops the member's place where it stood before the message; a stood member with no join under way is caught up, so a pass waiting on it ends; once told and reported applied it is served out (spec/sync-opens.md §6).
+## Outdated and closed members
+- **Outdated** (spec/sync-streams.md §4 Outdated members): an outdated member is served only its superseding entries (`Ground::supersedes_epoch`, or claim blocks carrying it), no deletion or head event, and told outdated again as that set grows. The requester stops the member's place where it stood before the message; a stood member with no join under way is caught up, so a pass waiting on it ends; once told and reported applied it is served out (spec/sync-opens.md §6).
 - **Closed**: a source's word on S (presence, head, refusals) lasts exactly as long as opens keeps S a member of its record, so whatever ends a membership ends the word, and an away member keeps it. A member closed keeping its stop is marked `CLOSED` and forgotten at the next tick; a start forgets a crash's. No peer reaches another's word: rows live in that peer's record, moved only by its stream, its membership or `RECORD_BUDGET` eviction.
 - A shred of S removes S from every place in memory before any place is next read, else a member leaving later in that step writes its old position back.
 

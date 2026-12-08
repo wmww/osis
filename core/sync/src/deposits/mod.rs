@@ -154,8 +154,8 @@ impl Deposits {
                 }
             }
             Moved::Taken(conn, ..) | Moved::Released(conn, _) => self.offers.record_moved(conn),
-            // an ended member takes no offer; whole again, S's offers may go there again
-            Moved::Ended(conn, s) => self.offers.joined(conn, &s, net),
+            // an outdated member takes no offer; whole again, S's offers may go there again
+            Moved::Outdated(conn, s) => self.offers.joined(conn, &s, net),
         }
     }
 

@@ -1,5 +1,5 @@
 # Carriage with keys (TLA+)
-> Summary: TLC model of carriage under the dependence proposal (notes/representation.md, notes/carriage-design.md) with keys: opens per sharing point whose credentials are its epochs (derived, moving with each rotation of the mint admin, or of a boxed role frozen or random), claim keys of direct holders (a group's at sync), ended opens served up to the superseding entry, a per-peer cursor with listing after a dropped record. `NoServe` (no write made knowing a party's departure reaches it) and `Conv` (once nothing moves, every entitled node holds every write, readers can open it, all agree on D's head), with links that keep the writer away from h and g (no designated node); probes and negative controls.
+> Summary: TLC model of carriage under the dependence proposal (notes/representation.md, notes/carriage-design.md) with keys: opens per sharing point whose credentials are its epochs (derived, moving with each rotation of the mint admin, or of a boxed role frozen or random), claim keys of direct holders (a group's at sync), outdated opens served up to the superseding entry, a per-peer cursor with listing after a dropped record. `NoServe` (no write made knowing a party's departure reaches it) and `Conv` (once nothing moves, every entitled node holds every write, readers can open it, all agree on D's head), with links that keep the writer away from h and g (no designated node); probes and negative controls.
 
 `DepCarry.tla`. D minted with M (key-minted). m admin of M (its only rotator) and of group R; y reader of M, removable from M; x direct reader of D, removable, may make a random rotation of D (as a direct writer, sealed to M by M's KEM key) or spoof (box itself and R at a derived epoch naming an epoch of M that does not exist, of n above any real one); g holds R at sync, R holds read on D, so g keeps D unread, removable from R; h may be granted read on D (told out of band). Points: M (covers M and D) and D (covers D). Commits move only by carriage: `Sync(a, b, P)` serves, in a's log order, what a's judgement of b's credentials of P allows, if b takes every commit served. Crypto as access over the boxes a node holds; a node derives D's epochs at each epoch of M it holds or that a box of D names. Roles read and sync rotate together; write authority and store heads are core/test/tla/depjoint's, finding by address held-model `reconcile`'s.
 
@@ -11,15 +11,15 @@ Rules, each a constant (TRUE in the design; FALSE is the control):
 - `Claims`: a head claim (a box at a current epoch to a holder the peer acts for) opens whole; `SyncClaim`: a holder's sync secret gives its claim key.
 - `Hist`: grants and rotations box the past epochs (history boxes), derived ones included.
 - `SyncDue`: a departure through a holder at sync makes D's rotation due before the next write.
-- `OpenCover`: a credential opens whole only while its epoch covers every departure the judging node knows; else it is ended at that departure.
-- `CursorUntil`: an ended open's cursor stops at its until; `Listing`: a dropped record lists from the start; `CredLog`: an open is judged again at each credential change.
+- `OpenCover`: a credential opens whole only while its epoch covers every departure the judging node knows; else it is outdated at that departure.
+- `CursorUntil`: an outdated open's cursor stops at its until; `Listing`: a dropped record lists from the start; `CredLog`: an open is judged again at each credential change.
 - `PointsD`: D opens as a sharing point.
 
 The two role states (notes/epoch-derivation.md): `Boxed` (D's read and sync are held outside M, by x and R, from genesis, so boxed: at every node, m included, a derived epoch counts only as frozen, named by a box of D, current until a rotation of D supersedes it, never moved by M; m's rotations of D random; no re-box), with controls `Mixed` (m still follows M's epochs for D: a node through M treating a boxed role as derived) and `StaleByKeys` FALSE (a frozen epoch outside M is not stale by M's keyset); `StepOwn` (TRUE in the re-box instances too: every sync epoch's step secret from D's own secrets, so x's grant carries a real claim). `Boxed` FALSE is the re-box design (the instances above `E_f1`). `HeadByKeys` (C_pubkey's question): a node holding no epoch of M moves D's head by M's keysets. Further acts: `xwrite` (x, a writer outside M, writes content), `xgrant` (x grants h by may-grant; h is told the locator only, so it opens D by its claim). A random rotation of D carries the keyset of M its box to M names.
 
 m rotates D (in the re-box design derived, a fresh salt; D boxed, random) while any current epoch of D does not cover a departure it knows, and re-boxes the direct holders lacking a box at a current epoch.
 
-Ended opens: a credential the judge holds as superseded is served up to the position of the superseding entry (a rotation of D listing its lineage, M's rotation, or a box of D naming M's newer epoch), never past it.
+Outdated opens: a credential the judge holds as superseded is served up to the position of the superseding entry (a rotation of D listing its lineage, M's rotation, or a box of D naming M's newer epoch), never past it.
 
 ## Run
 `../run.sh depcarry`; by hand, from the parent directory:
@@ -70,6 +70,6 @@ The re-box design's failures (the `f1` instances: links m–y, m–x, x–y, and
 
 The carriage instances above `E_f1` run under the re-box design's key rules; their carriage rules (claims, history boxes, covering, listing, cursors) do not read how derived epochs are judged, and were not re-run under `Boxed`.
 
-`C_yr2` and `E_until` (by hand): as `C_yr` with two writes; `E_until` (an ended open's cursor goes to the log's end) fails `Conv`, `C_yr2` passes (38,868 states). With one write no instance needs `CursorUntil`: the re-box is both the superseding entry and a head claim, so an ended open turns whole with nothing past its until.
+`C_yr2` and `E_until` (by hand): as `C_yr` with two writes; `E_until` (an outdated open's cursor goes to the log's end) fails `Conv`, `C_yr2` passes (38,868 states). With one write no instance needs `CursorUntil`: the re-box is both the superseding entry and a head claim, so an outdated open turns whole with nothing past its until.
 
 Not finished: x spoofing with h granted (over 20 minutes at 12 workers); y removed while x makes a random rotation with h granted (over 20 minutes at 14 workers, even without g), and two writes in `C_y`.

@@ -62,8 +62,8 @@ struct Table {
     asked: usize,
     /// Role entries by this node's judgement (`Ground::role_entry`).
     role: std::collections::BTreeSet<BlobId>,
-    /// Ending entries of every epoch (`Ground::ends_epoch`).
-    ending: std::collections::BTreeSet<BlobId>,
+    /// Superseding entries of every epoch (`Ground::supersedes_epoch`).
+    superseding: std::collections::BTreeSet<BlobId>,
 }
 
 impl Ground for Table {
@@ -100,8 +100,8 @@ impl Ground for Table {
     fn role_entry(&mut self, _s: &Unit, b: &BlobId) -> bool {
         self.role.contains(b)
     }
-    fn ends_epoch(&mut self, _s: &Unit, _role: osis_base::Role, _e: &osis_crypto::Epoch, b: &BlobId) -> bool {
-        self.ending.contains(b)
+    fn supersedes_epoch(&mut self, _s: &Unit, _role: osis_base::Role, _e: &osis_crypto::Epoch, b: &BlobId) -> bool {
+        self.superseding.contains(b)
     }
     fn open_relay(&mut self, _s: &Unit, _e: &Entry, _bytes: &[u8]) -> Result<osis_engine::sync::RelayOpened> {
         Ok(self.relay.unwrap_or(osis_engine::sync::RelayOpened::NotOpen))
@@ -196,7 +196,7 @@ impl Shared for Open {
 }
 
 fn member() -> Member {
-    Member { class: SourceClass::Reader, own: SourceClass::Reader, by: Credential::SyncProof([0; 32]), ended: None, via: Default::default() }
+    Member { class: SourceClass::Reader, own: SourceClass::Reader, by: Credential::SyncProof([0; 32]), outdated: None, via: Default::default() }
 }
 
 struct Side {
@@ -292,7 +292,7 @@ impl Side {
         if let Some(p) = self.open.positions.get_mut(&C) {
             p.forget(&s);
         }
-        self.with(now, |st, ctx| st.member_moved(ctx, Moved::Left(C, s, LeftAt { src: osis_sync::store::Source::Conn(C), reported: None, ended: false, how })));
+        self.with(now, |st, ctx| st.member_moved(ctx, Moved::Left(C, s, LeftAt { src: osis_sync::store::Source::Conn(C), reported: None, outdated: false, how })));
     }
 
     /// Member S's reported position on C.
@@ -768,7 +768,7 @@ fn absence_is_no_deletion_but_from_the_start() {
 // past S's entry (taken on another connection while S was not shared); on a new connection a opens
 // S before b's first Pull, which crosses the open and does not name S. Its cursor names no position
 // for S (failed: the first Pull's cursor stood for every member it did not join, past an entry b
-// never received, so an ended member there closed at once with a Lost and b never got it). Once b
+// never received, so an outdated member there closed at once with a Lost and b never got it). Once b
 // opens S too it joins, and S stands where that join is read to.
 #[test]
 fn a_first_pull_crossing_an_open_names_no_position_for_it() {
@@ -1000,7 +1000,7 @@ fn the_class_a_source_joined_lasts_with_what_it_showed() {
     let mut p = Pair::sharing(&[s]);
     let src = p.b.src();
     let join = |side: &mut Side, now: u64, class: SourceClass| {
-        side.open.members.entry(C).or_default().insert(s, Member { class, own: SourceClass::Reader, by: Credential::SyncProof([0; 32]), ended: None, via: Default::default() });
+        side.open.members.entry(C).or_default().insert(s, Member { class, own: SourceClass::Reader, by: Credential::SyncProof([0; 32]), outdated: None, via: Default::default() });
         side.with(now, |st, ctx| st.member_moved(ctx, Moved::Joined(C, s)));
     };
     assert!(!p.b.streams.known().kept(src, &s), "joined as a reader");
@@ -1924,74 +1924,74 @@ fn ephemeral_listed_and_gone_with_the_connection() {
 }
 
 /// Member S of side `a` ended (`true`) or whole again, as opens would say (spec/sync-opens.md §6).
-fn set_ended(p: &mut Pair, s: Unit, ended: bool) {
-    let at = ended.then(|| osis_sync::opens::Ended { at: Some((osis_base::Role::Sync, osis_crypto::Epoch::new(1, [1; 32]).unwrap())), mark: [0; 32] });
-    p.a.open.members.get_mut(&C).unwrap().get_mut(&s).unwrap().ended = at;
-    p.a.with(p.now, |st, c| st.member_moved(c, Moved::Ended(C, s)));
+fn set_outdated(p: &mut Pair, s: Unit, ended: bool) {
+    let at = ended.then(|| osis_sync::opens::Outdated { at: Some((osis_base::Role::Sync, osis_crypto::Epoch::new(1, [1; 32]).unwrap())), mark: [0; 32] });
+    p.a.open.members.get_mut(&C).unwrap().get_mut(&s).unwrap().outdated = at;
+    p.a.with(p.now, |st, c| st.member_moved(c, Moved::Outdated(C, s)));
 }
 
-// spec/sync-opens.md §6, spec/sync-streams.md §4 (Ended members) (a reader filling newest first):
-// an ended member is served its epoch's ending entries alone, judged per entry: content a logged
+// spec/sync-opens.md §6, spec/sync-streams.md §4 (Outdated members) (a reader filling newest first):
+// an outdated member is served its epoch's superseding entries alone, judged per entry: content a logged
 // before the rotation (as a reader filling newest first does) is not served, though it sits below
 // the rotation in a's log; and the change is told by an event 5 in a Stream asking a report
 // (failed under the position ceiling: everything up to the rotation's position went).
 #[test]
-fn an_ended_member_is_served_its_ending_entries_alone() {
+fn an_outdated_member_is_served_its_superseding_entries_alone() {
     let mut p = Pair::new();
     let s = sid(1);
     p.a.log(s, 100);
     p.shared_read(s);
     p.run();
-    // logged after b's removal but before its rotation, and before a judged b ended
+    // logged after b's removal but before its rotation, and before a judged b outdated
     let after = p.a.log(s, 101);
     let rotation = p.a.log(s, 102);
-    p.a.table.ending.insert(rotation);
-    set_ended(&mut p, s, true);
+    p.a.table.superseding.insert(rotation);
+    set_outdated(&mut p, s, true);
     p.run();
-    assert!(knows(&p.b, p.b.src(), s, rotation), "the rotation ending b's epoch is served");
+    assert!(knows(&p.b, p.b.src(), s, rotation), "the rotation superseding b's epoch is served");
     assert!(!knows(&p.b, p.b.src(), s, after), "content below the rotation in a's log is not");
-    assert!(p.sent_by_a(43).iter().any(|m| matches!(m, Msg::Stream(st) if st.events.iter().any(|(_, e)| matches!(e, Event::Ended(true))) && st.report && st.cursor.is_some())));
+    assert!(p.sent_by_a(43).iter().any(|m| matches!(m, Msg::Stream(st) if st.events.iter().any(|(_, e)| matches!(e, Event::Outdated(true))) && st.report && st.cursor.is_some())));
     let late = p.a.log(s, 103);
     p.run();
-    assert!(!knows(&p.b, p.b.src(), s, late), "nothing logged later but what ends its epoch");
+    assert!(!knows(&p.b, p.b.src(), s, late), "nothing logged later but the superseding entries of its epoch");
 }
 
-// spec/sync-streams.md §4 (Ended members: a requester's position stands where it stood, whatever
+// spec/sync-streams.md §4 (Outdated members: a requester's position stands where it stood, whatever
 // later messages carry, and it joins again from there once whole), NetMember MN_caphold and
 // MN_caprejoin: b stands at S while a logs past it; whole again, b joins S again from where it
 // stood and takes what was logged meanwhile, though its stream moved on (failed while b's place
 // followed the stream: the entries passed over were skipped for good).
 #[test]
-fn an_ended_member_stands_and_goes_on_from_there() {
+fn an_outdated_member_stands_and_goes_on_from_there() {
     let (s, t) = (sid(1), sid(2));
     let mut p = Pair::sharing(&[s, t]);
     p.a.log(s, 100);
     p.run();
-    set_ended(&mut p, s, true);
+    set_outdated(&mut p, s, true);
     let late = p.a.log(s, 101);
     let rotation = p.a.log(s, 103);
-    p.a.table.ending.insert(rotation);
+    p.a.table.superseding.insert(rotation);
     // T's traffic moves b's stream past S's late entry
     p.a.log(t, 102);
     p.run();
-    assert!(!knows(&p.b, p.b.src(), s, late), "nothing but what ends its epoch");
-    assert!(knows(&p.b, p.b.src(), s, rotation), "what ends its epoch, whatever its position");
+    assert!(!knows(&p.b, p.b.src(), s, late), "nothing but the superseding entries of its epoch");
+    assert!(knows(&p.b, p.b.src(), s, rotation), "the superseding entries of its epoch, whatever its position");
     assert!(p.b.streams.caught_up(C, &t));
-    // spec/sync-status.md §1: standing ended, a serves it nothing more (failed while only a
+    // spec/sync-status.md §1: outdated, a serves it nothing more (failed while only a
     // member at the stream counted: a pass waiting on a source serving it ended never ended)
-    assert!(p.b.streams.caught_up(C, &s), "standing ended is caught up");
-    set_ended(&mut p, s, false);
+    assert!(p.b.streams.caught_up(C, &s), "outdated is caught up");
+    set_outdated(&mut p, s, false);
     p.run();
     assert!(p.sent_by_b(41).iter().any(|m| matches!(m, Msg::Pull(q) if matches!(q.joins.as_slice(), [(z, Some(_))] if *z == s.name()))), "joined again from where it stood");
-    assert!(knows(&p.b, p.b.src(), s, late), "what was logged while ended, taken once whole");
+    assert!(knows(&p.b, p.b.src(), s, late), "what was logged while outdated, taken once whole");
 }
 
-// spec/sync-streams.md §4 (Ended members: told in a reply), NetMember MN_capfirst: S joins ended
+// spec/sync-streams.md §4 (Outdated members: told in a reply), NetMember MN_capfirst: S joins outdated
 // while b's stream is past its late entry; the reply merging b's join tells it, so b stands at
 // its join's start and, whole again, joins again and takes the late entry (failed while a merged
 // join untold followed the stream past the entry).
 #[test]
-fn a_join_merged_while_ended_is_told_it() {
+fn a_join_merged_while_outdated_is_told_it() {
     let (s, t) = (sid(1), sid(2));
     let mut p = Pair::sharing(&[t]);
     p.a.hold(s, Holding::Read);
@@ -2001,23 +2001,23 @@ fn a_join_merged_while_ended_is_told_it() {
     p.a.log(t, 102);
     p.run();
     p.a.join(p.now, s);
-    set_ended(&mut p, s, true);
+    set_outdated(&mut p, s, true);
     p.b.join(p.now, s);
     p.run();
-    assert!(!knows(&p.b, p.b.src(), s, late), "nothing but what ends its epoch");
-    assert!(p.sent_by_a(42).iter().any(|m| matches!(m, Msg::PullReply(r) if r.events.iter().any(|(n, e)| *n == s.name() && matches!(e, Event::Ended(true))))), "the reply tells it");
-    set_ended(&mut p, s, false);
+    assert!(!knows(&p.b, p.b.src(), s, late), "nothing but the superseding entries of its epoch");
+    assert!(p.sent_by_a(42).iter().any(|m| matches!(m, Msg::PullReply(r) if r.events.iter().any(|(n, e)| *n == s.name() && matches!(e, Event::Outdated(true))))), "the reply tells it");
+    set_outdated(&mut p, s, false);
     p.run();
     assert!(knows(&p.b, p.b.src(), s, late), "what it was not served, taken once whole");
 }
 
-// spec/sync-streams.md §4 (Ended members: standing, a member is still joined from where it
-// stands), NetMember MN_endedjoin: S joins while b's Pull joining U is out, and a tells S ended
+// spec/sync-streams.md §4 (Outdated members: standing, a member is still joined from where it
+// stands), NetMember MN_outdatedjoin: S joins while b's Pull joining U is out, and a tells S outdated
 // before b's join of S goes; b still joins S from where it stands and takes the rotation, logged
-// below b's stream cursor (failed while a member told ended dropped its join: a removed node
+// below b's stream cursor (failed while a member told outdated dropped its join: a removed node
 // that reconnected was never served its removal).
 #[test]
-fn a_member_told_ended_before_its_join_is_joined() {
+fn a_member_told_outdated_before_its_join_is_joined() {
     let (s, t, u) = (sid(1), sid(2), sid(3));
     let mut p = Pair::sharing(&[t]);
     for x in [s, u] {
@@ -2025,40 +2025,40 @@ fn a_member_told_ended_before_its_join_is_joined() {
         p.b.hold(x, Holding::Read);
     }
     let rotation = p.a.log(s, 100);
-    p.a.table.ending.insert(rotation);
+    p.a.table.superseding.insert(rotation);
     p.a.log(t, 101);
     p.run();
     p.join(u);
     p.run_with(|ab, m| !ab && m.kind() == 41);
     p.join(s);
-    set_ended(&mut p, s, true);
+    set_outdated(&mut p, s, true);
     p.run_with(|ab, m| !ab && m.kind() == 41);
-    assert!(p.sent_by_a(43).iter().any(|m| matches!(m, Msg::Stream(st) if st.events.iter().any(|(n, e)| *n == s.name() && matches!(e, Event::Ended(true))))), "told before b's join of S");
+    assert!(p.sent_by_a(43).iter().any(|m| matches!(m, Msg::Stream(st) if st.events.iter().any(|(n, e)| *n == s.name() && matches!(e, Event::Outdated(true))))), "told before b's join of S");
     p.release();
     p.run();
-    assert!(knows(&p.b, p.b.src(), s, rotation), "the rotation ending its epoch, below b's cursor");
+    assert!(knows(&p.b, p.b.src(), s, rotation), "the rotation superseding its epoch, below b's cursor");
     assert!(p.b.streams.caught_up(C, &s));
 }
 
-// spec/sync-streams.md §4 (Ended members: told ended again when what it is served widens, b joins
+// spec/sync-streams.md §4 (Outdated members: told outdated again when what it is served widens, b joins
 // again from where it stands), NetMember MN_widenrejoin: an entry a pushed past b while it was
 // not b's (a re-seal boxing b's holder, logged before b proved its claim key) becomes b's; a
-// tells S ended again and b takes it by joining again from where it stands, its stored position
-// standing still (failed while a told ended again was taken as nothing new).
+// tells S outdated again and b takes it by joining again from where it stands, its stored position
+// standing still (failed while a told outdated again was taken as nothing new).
 #[test]
-fn an_ended_member_served_more_joins_again() {
+fn an_outdated_member_served_more_joins_again() {
     let (s, t) = (sid(1), sid(2));
     let mut p = Pair::sharing(&[s, t]);
     p.a.log(s, 100);
     p.run();
-    set_ended(&mut p, s, true);
+    set_outdated(&mut p, s, true);
     let boxing = p.a.log(s, 101);
     let late = p.a.log(s, 102);
     p.a.log(t, 103);
     p.run();
     assert!(!knows(&p.b, p.b.src(), s, boxing), "not b's yet");
-    p.a.table.ending.insert(boxing);
-    set_ended(&mut p, s, true);
+    p.a.table.superseding.insert(boxing);
+    set_outdated(&mut p, s, true);
     p.run();
     assert!(knows(&p.b, p.b.src(), s, boxing), "b's now, below b's cursor");
     assert!(!knows(&p.b, p.b.src(), s, late));
@@ -2075,12 +2075,12 @@ fn an_ended_member_served_more_joins_again() {
 }
 
 // spec/sync-streams.md §4 (Bodies: what a Fetch answered with nothing is asked there again once
-// the entry is announced again or its member is told an event 5; Ended members): a lists x to b,
+// the entry is announced again or its member is told an event 5; Outdated members): a lists x to b,
 // then ends b's member before b's Fetch of x arrives, so a answers it with nothing; whole again,
 // b asks x again and takes it, though b stands past its announcement (failed: x was never asked
 // again, and a differential history stormed, b's node lacking a grant x carried).
 #[test]
-fn a_fetch_an_ended_member_was_refused_is_asked_again_once_whole() {
+fn a_fetch_an_outdated_member_was_refused_is_asked_again_once_whole() {
     let mut p = Pair::new();
     let s = sid(1);
     let x = p.a.log(s, 40_000);
@@ -2088,30 +2088,30 @@ fn a_fetch_an_ended_member_was_refused_is_asked_again_once_whole() {
     // b's Fetch of x held back while a ends b's member
     p.run_with(|ab, m| !ab && m.kind() == 19);
     assert_eq!(p.held.len(), 1, "b's Fetch held");
-    set_ended(&mut p, s, true);
+    set_outdated(&mut p, s, true);
     p.release();
     p.run();
-    assert!(!p.b.table.opened.contains(&x), "an ended member is not served x");
-    set_ended(&mut p, s, false);
+    assert!(!p.b.table.opened.contains(&x), "an outdated member is not served x");
+    set_outdated(&mut p, s, false);
     p.run();
     assert!(p.b.table.opened.contains(&x), "whole again, b takes x");
 }
 
 // spec/sync-streams.md §4 (Bodies: what a Fetch answered with nothing is asked there again once
-// its member joins the connection again): as above, but b's member leaves while ended and joins
+// its member joins the connection again): as above, but b's member leaves while outdated and joins
 // again whole, b rejoining from where it stood, past x's announcement.
 #[test]
-fn a_fetch_an_ended_member_was_refused_is_asked_again_once_it_rejoins() {
+fn a_fetch_an_outdated_member_was_refused_is_asked_again_once_it_rejoins() {
     let mut p = Pair::new();
     let s = sid(1);
     let x = p.a.log(s, 40_000);
     p.shared_read(s);
     p.run_with(|ab, m| !ab && m.kind() == 19);
     assert_eq!(p.held.len(), 1, "b's Fetch held");
-    set_ended(&mut p, s, true);
+    set_outdated(&mut p, s, true);
     p.release();
     p.run();
-    assert!(!p.b.table.opened.contains(&x), "an ended member is not served x");
+    assert!(!p.b.table.opened.contains(&x), "an outdated member is not served x");
     p.a.leave(p.now, s);
     p.b.leave(p.now, s);
     p.run();
@@ -2120,14 +2120,14 @@ fn a_fetch_an_ended_member_was_refused_is_asked_again_once_it_rejoins() {
     assert!(p.b.table.opened.contains(&x), "joined again whole, b takes x");
 }
 
-// spec/sync-opens.md §6 (Served out: an ended open closes once its member was served everything
-// it is served and the peer applied it), NetMember MN_donewait: a reports ended S served out only
-// once b applied the rotation ending its epoch, and not while b tells it holds none of it; told
-// ended again (what it serves widened, an entry below b's cursor now its), not again while b's
+// spec/sync-opens.md §6 (Served out: an outdated open closes once its member was served everything
+// it is served and the peer applied it), NetMember MN_donewait: a reports outdated S served out only
+// once b applied the rotation superseding its epoch, and not while b tells it holds none of it; told
+// outdated again (what it serves widened, an entry below b's cursor now its), not again while b's
 // join from where it stands is held back, only once it merged (failed while served out ignored
 // the join due: the open closed before b took the entry).
 #[test]
-fn an_ended_member_is_served_out_once_applied() {
+fn an_outdated_member_is_served_out_once_applied() {
     let (s, t) = (sid(1), sid(2));
     for keeps in [false, true] {
         let mut p = Pair::sharing(&[s, t]);
@@ -2138,8 +2138,8 @@ fn an_ended_member_is_served_out_once_applied() {
         p.run();
         let served = |p: &Pair| p.a.reported.iter().filter(|r| matches!(r, Reported::Served(_, x) if *x == s)).count();
         let rotation = p.a.log(s, 101);
-        p.a.table.ending.insert(rotation);
-        set_ended(&mut p, s, true);
+        p.a.table.superseding.insert(rotation);
+        set_outdated(&mut p, s, true);
         assert_eq!(served(&p), 0, "not before it was told and served");
         p.run();
         assert!(knows(&p.b, p.b.src(), s, rotation));
@@ -2147,15 +2147,15 @@ fn an_ended_member_is_served_out_once_applied() {
             assert_eq!(served(&p), 0, "b told it does not hold the rotation");
             continue;
         }
-        assert_eq!(served(&p), 1, "once b applied what ends its epoch");
+        assert_eq!(served(&p), 1, "once b applied the superseding entries of its epoch");
         let boxing = p.a.log(s, 102);
         p.a.log(t, 103);
         p.run();
-        p.a.table.ending.insert(boxing);
-        set_ended(&mut p, s, true);
+        p.a.table.superseding.insert(boxing);
+        set_outdated(&mut p, s, true);
         p.run_with(|ab, m| !ab && matches!(m, Msg::Pull(q) if !q.joins.is_empty()));
         assert!(!knows(&p.b, p.b.src(), s, boxing));
-        assert_eq!(served(&p), 1, "told ended again: not while b's join is due");
+        assert_eq!(served(&p), 1, "told outdated again: not while b's join is due");
         p.release();
         p.run();
         assert!(knows(&p.b, p.b.src(), s, boxing));
@@ -2644,14 +2644,14 @@ fn a_later_report_covers_what_was_served() {
 
 // spec/sync-status.md §1 (every event of S this node logged after the follow cursor is pushed): a
 // member made whole again makes the events it was not served the peer's to be pushed, so S is
-// busy before they are, though the log was read past them while it was ended.
+// busy before they are, though the log was read past them while it was outdated.
 #[test]
 fn whole_again_makes_s_busy() {
     let (s, t) = (sid(1), sid(2));
     let mut p = Pair::sharing(&[s, t]);
     p.a.log(s, 100);
     p.run();
-    set_ended(&mut p, s, true);
+    set_outdated(&mut p, s, true);
     p.run();
     // an entry S is not served, and a push of T finding no room: the follow cursor stays before both
     p.a.log(s, 101);
@@ -2659,8 +2659,8 @@ fn whole_again_makes_s_busy() {
     p.a.pipe.full = true;
     p.a.with(p.now, |st, c| st.tick(c).unwrap());
     assert!(p.a.streams.caught_up(C, &s), "nothing of S is b's to be pushed");
-    p.a.open.members.get_mut(&C).unwrap().get_mut(&s).unwrap().ended = None;
-    p.a.with(p.now, |st, c| st.member_moved(c, Moved::Ended(C, s)));
+    p.a.open.members.get_mut(&C).unwrap().get_mut(&s).unwrap().outdated = None;
+    p.a.with(p.now, |st, c| st.member_moved(c, Moved::Outdated(C, s)));
     assert!(!p.a.streams.caught_up(C, &s), "S's entry it was not served is not pushed");
 }
 
@@ -4050,14 +4050,14 @@ fn a_reply_after_its_member_opened_again_moves_nothing_of_it() {
     assert!(p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(k.id.name(), None)])), "joined from the start");
 }
 
-// spec/sync-streams.md §4 (Ended members: standing, a member keeps a join under way and lists
-// nothing): b's join of S from the start is in pages when a tells S ended; b's next Pulls go on
-// with that join from its cursor and take the rotation ending its epoch, and what b counted a
-// holding before stays counted (failed while a member told ended dropped its join under way: b
-// joined S again from the start, a listing of what an ended member is served, which took a's
+// spec/sync-streams.md §4 (Outdated members: standing, a member keeps a join under way and lists
+// nothing): b's join of S from the start is in pages when a tells S outdated; b's next Pulls go on
+// with that join from its cursor and take the rotation superseding its epoch, and what b counted a
+// holding before stays counted (failed while a member told outdated dropped its join under way: b
+// joined S again from the start, a listing of what an outdated member is served, which took a's
 // entries of S out of what b counted it holding).
 #[test]
-fn a_join_in_pages_when_told_ended_goes_on() {
+fn a_join_in_pages_when_told_outdated_goes_on() {
     let (s, t) = (sid(1), sid(2));
     let mut p = Pair::sharing(&[t]);
     p.a.hold(s, Holding::Read);
@@ -4065,7 +4065,7 @@ fn a_join_in_pages_when_told_ended_goes_on() {
     // about 7 KB inline each: two to a page of `SMALL_REPLY`
     let xs: Vec<BlobId> = (0..6).map(|i| p.a.log(s, 7000 + i)).collect();
     let rotation = p.a.log(s, 100);
-    p.a.table.ending.insert(rotation);
+    p.a.table.superseding.insert(rotation);
     p.run();
     p.b.pipe.max_reply = Some(SMALL_REPLY as u64);
     p.join(s);
@@ -4081,7 +4081,7 @@ fn a_join_in_pages_when_told_ended_goes_on() {
     for i in 0..400 {
         p.a.log(t, 200 + i);
     }
-    set_ended(&mut p, s, true);
+    set_outdated(&mut p, s, true);
     p.release();
     p.seen.clear();
     p.run();
@@ -4092,9 +4092,9 @@ fn a_join_in_pages_when_told_ended_goes_on() {
 }
 
 
-// spec/sync-streams.md §4 (Ended members: a join of a standing member moves nothing of where it
-// stands): b's join of S from where it stopped is in pages when a tells S ended, and goes on in
-// pages over the entries ending its epoch; restarted before that join ends, whole, b joins S
+// spec/sync-streams.md §4 (Outdated members: a join of a standing member moves nothing of where it
+// stands): b's join of S from where it stopped is in pages when a tells S outdated, and goes on in
+// pages over the superseding entries of its epoch; restarted before that join ends, whole, b joins S
 // from where it stood and takes the entries it was not served (failed while a reply answering
 // the join moved S's stored place: b joined from where the join had read to, skipping them).
 #[test]
@@ -4109,30 +4109,30 @@ fn a_standing_members_join_moves_not_its_place() {
     // about 7 KB inline each: two to a page of `SMALL_REPLY`
     let xs: Vec<BlobId> = (0..6).map(|i| p.a.log(s, 7000 + i)).collect();
     let ends: Vec<BlobId> = (0..6).map(|i| p.a.log(s, 7100 + i)).collect();
-    p.a.table.ending.extend(ends.iter().copied());
+    p.a.table.superseding.extend(ends.iter().copied());
     p.run();
     p.b.pipe.max_reply = Some(SMALL_REPLY as u64);
     p.join(s);
-    // b's second Pull, going on with the join, waits while a judges S ended; its fourth, still
+    // b's second Pull, going on with the join, waits while a judges S outdated; its fourth, still
     // reading what ends S's epoch, waits for the restart
     let mut pulls = 0;
     p.run_with(|ab, m| {
         pulls += usize::from(!ab && m.kind() == 41);
         !ab && m.kind() == 41 && pulls > 1
     });
-    set_ended(&mut p, s, true);
+    set_outdated(&mut p, s, true);
     p.release();
     p.run_with(|ab, m| {
         pulls += usize::from(!ab && m.kind() == 41);
         !ab && m.kind() == 41 && pulls > 3
     });
-    assert!(ends.iter().any(|x| knows(&p.b, p.b.src(), s, *x)), "what ends its epoch");
+    assert!(ends.iter().any(|x| knows(&p.b, p.b.src(), s, *x)), "the superseding entries of its epoch");
     assert!(!ends.iter().all(|x| knows(&p.b, p.b.src(), s, *x)), "the join is under way");
     assert!(!xs.iter().all(|x| knows(&p.b, p.b.src(), s, *x)), "not all served before b stood");
     p.held.clear();
     p.b.restart_all(7);
     p.a.streams.closed(C);
-    set_ended(&mut p, s, false);
+    set_outdated(&mut p, s, false);
     p.join(s);
     p.join(t);
     p.run();

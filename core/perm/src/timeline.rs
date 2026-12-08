@@ -1,7 +1,7 @@
 //! The role timeline (spec/validity.md §1): the settled walk along stated paths
 //! (`paths::Paths`) over what a node holds, read per holder. The walk answers per grant (its
 //! applied writes, its value before a key); this layer keeps the grant state those histories
-//! end in and answers what is asked across grants: effective roles (spec/permissions.md §1.7 Effective role), rosters, standing,
+//! end in and answers what is asked across grants: effective roles (spec/permissions.md §1.7 Effective role), rosters, tenures,
 //! the default path, at the end or just before a key.
 //!
 //! The node gives it the held commits as the walk's input (`HeldSet`), naming what moved since
@@ -653,7 +653,7 @@ impl<S: Store> Timeline<S> {
     /// Each holder of `thing` whose current grant does not say retain (spec/permissions.md §2.2), with the point of the
     /// write since which it has held such a grant without a break (`None`: since before every
     /// write: its record grant).
-    pub fn standing_since(&self, thing: &Tid) -> BTreeMap<Tid, Option<Point>> {
+    pub fn tenure_since(&self, thing: &Tid) -> BTreeMap<Tid, Option<Point>> {
         let mut out: BTreeMap<Tid, Option<Point>> = self.records.mint_admin(thing).map(|a| (a, None)).into_iter().collect();
         for (k, h, v) in self.writes_on(thing) {
             if v.is_some_and(|e| !e.says_retain()) {
@@ -665,9 +665,9 @@ impl<S: Store> Timeline<S> {
         out
     }
 
-    /// `standing_since` of every thing with a holder, over the writes before `before` (`None`:
+    /// `tenure_since` of every thing with a holder, over the writes before `before` (`None`:
     /// all of them). O(the applied writes and the records).
-    pub fn standing_since_all(&self, before: Option<Point>) -> BTreeMap<Tid, BTreeMap<Tid, Option<Point>>> {
+    pub fn tenure_since_all(&self, before: Option<Point>) -> BTreeMap<Tid, BTreeMap<Tid, Option<Point>>> {
         let mut out: BTreeMap<Tid, BTreeMap<Tid, Option<Point>>> = BTreeMap::new();
         for (t, l) in self.records.links() {
             if let RecordLink::Admin(a) = l {
@@ -688,10 +688,10 @@ impl<S: Store> Timeline<S> {
         out
     }
 
-    /// `standing_since_all` of the things that hold a grant themselves (a grant write named them
+    /// `tenure_since_all` of the things that hold a grant themselves (a grant write named them
     /// as holder, or they are a mint admin): a grant on any other thing lies on no cycle of
     /// grants. O(those things and the applied writes), not O(the records).
-    pub fn standing_on_holders(&self, before: Option<Point>) -> BTreeMap<Tid, BTreeMap<Tid, Option<Point>>> {
+    pub fn tenure_on_holders(&self, before: Option<Point>) -> BTreeMap<Tid, BTreeMap<Tid, Option<Point>>> {
         let holds = |t: &Tid| self.holders.contains(t) || !self.records.mint_admin_of(t).is_empty();
         let mut out: BTreeMap<Tid, BTreeMap<Tid, Option<Point>>> = BTreeMap::new();
         for t in self.holders.iter().chain(self.records.mint_admins()) {

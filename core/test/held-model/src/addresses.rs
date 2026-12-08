@@ -227,7 +227,7 @@ impl View {
 }
 
 /// The keyless grants among grants `(g, t)` (holder `g` on target `t`) taken in `order` (record
-/// grants first, then by the write starting each standing; spec/keys.md §2 Key access): a grant
+/// grants first, then by the write starting each tenure; spec/keys.md §2 Key access): a grant
 /// is keyless when `t`'s key already yields `g`'s over the grants given key access before it (`t`
 /// holds, through such grants, one on `g`), so it would close a cycle.
 pub fn keyless_of(order: &[(T, T)]) -> BTreeSet<(T, T)> {

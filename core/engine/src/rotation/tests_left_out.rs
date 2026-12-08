@@ -198,7 +198,7 @@ fn left_out_history(seed: u64) {
 
 // spec/keys.md §11 (Encrypting under), §5 (Held keyset), §9 (Established and current), §2 (Key access): the
 // randomized differential: `left_out_history` over a few seeds (a property: seeds 0..24). Fails with an unrecorded epoch
-// blocking nothing, with a record read void for want of its cause, with a grant's standing or a
+// blocking nothing, with a record read void for want of its cause, with a grant's tenure or a
 // rotation counted while what its boxes name is not held, and with an epoch taken in while one
 // it lists waits (a grant recording nothing then only costs Bob a rotation,
 // `a_grant_leaving_its_holder_out_records_it`).
@@ -233,8 +233,8 @@ fn a_readers_may_grant_grant_leaving_its_holder_out_records_nothing() {
 
 
 /// Bob, holding X's keyset made knowing the removal, grants X read on Y (boxing it there) and
-/// writes; Dave holds the grant and the write but not that keyset. The grant's standing waits at
-/// Dave (spec/keys.md §2 Key access, Standing for keys): his rotation of Y boxes X nowhere
+/// writes; Dave holds the grant and the write but not that keyset. The grant's tenure waits at
+/// Dave (spec/keys.md §2 Key access, Taken in for keys): his rotation of Y boxes X nowhere
 /// (failed: it boxed X at its old keyset, Q's, and its history handed Q what Bob wrote).
 #[test]
 fn a_grant_boxing_a_keyset_not_held_seals_its_holder_nowhere() {
@@ -667,10 +667,10 @@ fn own_writes_seal_under_their_named_epoch_in_any_interleaving() {
 
 /// Bob knows Q's removal from X and holds X's keyset made with it; Dave, an admin of X and of Y
 /// not told of it, rotates X (Q boxed) and grants X read on Y at that keyset, which Bob never
-/// takes, so Bob seals X at nothing (spec/keys.md §12 Standing for keys). Bob rotates Y, leaving
+/// takes, so Bob seals X at nothing (spec/keys.md §12 Taken in for keys). Bob rotates Y, leaving
 /// X out with nothing recorded, and writes; Dave re-seals X into that epoch at his keyset of X.
 /// The epoch still leaves X out with nothing recorded at Bob, so it is blocked there (§11) and
-/// Q opens nothing Bob wrote (failed: a holder sealed nothing for want of a standing taken in
+/// Q opens nothing Bob wrote (failed: a holder sealed nothing for want of a tenure taken in
 /// counted as none, and Q opened Bob's write through Dave's re-seal).
 #[test]
 fn an_epoch_leaving_out_a_holder_whose_grant_is_not_taken_in_is_blocked() {

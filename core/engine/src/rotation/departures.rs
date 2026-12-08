@@ -58,7 +58,7 @@ fn key_of(p: &osis_perm::Point) -> osis_keys::Key {
 /// one not held), in key order, each applied or not; applying nothing, whether it would over
 /// the grant the newest applied write before it giving more set (`Timeline::applies_over`: a
 /// second finalize of a removed grant), whether it would over the start or the grant any
-/// applied write before it set (it stands), and whether its author held write on `a` just before
+/// applied write before it set (it fits), and whether its author held write on `a` just before
 /// its point (`At::before`, as its authority is judged there: an author removed since still
 /// counts); its start is the grant before the first of them (the record grant). Only commits this
 /// node holds: names are met by holding them. The timeline is read whole only for a write
@@ -83,7 +83,7 @@ pub(crate) fn grant_logs<'t>(core: &Core, on: &On<'t>, a: &Tid) -> BTreeMap<Tid,
             for (p, w, mc, op) in ws {
                 let role = key_role(op.grant.as_ref());
                 let applied = on.is_applied(&w);
-                let (takes, stands, counts) = if applied {
+                let (takes, fits, counts) = if applied {
                     set.push(op.grant);
                     (true, true, false)
                 } else {
@@ -96,10 +96,10 @@ pub(crate) fn grant_logs<'t>(core: &Core, on: &On<'t>, a: &Tid) -> BTreeMap<Tid,
                             grants.push(e);
                         }
                     }
-                    let stands = takes || grants.into_iter().any(|e| tl.applies_over(&w, e));
-                    (takes, stands, tl.role(&mc.signer, a, At::before(p)) >= Some(Role::Write))
+                    let fits = takes || grants.into_iter().any(|e| tl.applies_over(&w, e));
+                    (takes, fits, tl.role(&mc.signer, a, At::before(p)) >= Some(Role::Write))
                 };
-                writes.push(GrantWrite { key: key_of(&p), role, applied, takes, stands, counts });
+                writes.push(GrantWrite { key: key_of(&p), role, applied, takes, fits, counts });
             }
             (m, GrantLog { start: key_role(start_grant.as_ref()), writes })
         })
@@ -199,7 +199,7 @@ fn direct_departures(tx: &mut Tx<'_>, a: &Tid) -> Result<BTreeSet<Departure>> {
 ///
 /// Invariant: every departure has a cause, so every keyset it blocks is recorded. Who writes the
 /// inputs: a grant write, by an admin of `x` (its departure ends with a regrant or its
-/// invalidity, and the record with it); a rotation commit, by a writer of `x` (standing while
+/// invalidity, and the record with it); a rotation commit, by a writer of `x` (in force while
 /// held: the box or made epoch shows the departed party holds the secret, which only a rotation
 /// of `x` ends).
 pub(crate) fn departure_causes(tx: &mut Tx<'_>, x: &Tid, r: Role, d: &Departure, deps: &[Departure]) -> Result<BTreeSet<osis_base::CommitId>> {
@@ -228,7 +228,7 @@ pub(crate) fn departures(tx: &mut Tx<'_>, a: &Tid) -> Result<Vec<Departure>> {
 
 /// The grant departures of `departures`: each holder whose grant (`grant_logs`) gave it more
 /// than the grant holds it at now and than it holds now. Read from grants alone, never boxes, so
-/// a rule the boxes read (a left-out cause standing, `members::left_out_at`) may read it.
+/// a rule the boxes read (a left-out cause in force, `members::left_out_at`) may read it.
 pub(crate) fn grant_departures(tx: &mut Tx<'_>, a: &Tid) -> Result<Vec<Departure>> {
     osis_base::memo::Memo::get_in(tx, |tx| &tx.core.grant_departures, a, |tx| {
         let current: BTreeMap<Tid, Role> = tx.core.key_holders(a).into_iter().collect();

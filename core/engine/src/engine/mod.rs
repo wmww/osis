@@ -1380,7 +1380,7 @@ impl Core {
     /// read through and what its held keysets and left-out records name, so forgetting a
     /// commit giving nothing moves no grant write held and leaves nothing taken in waiting on a
     /// name for good (spec/validity.md §4 What gives; spec/keys.md §5 Held keyset,
-    /// Standing for keys), and reads naming each other keep nothing of themselves (a session
+    /// Taken in for keys), and reads naming each other keep nothing of themselves (a session
     /// writer can reset an entry of its own it has yet to write). Another's role commit giving
     /// nothing is held only while a store entry of it is, charged to its bringer
     /// (`Engine::release_entry`), so what anyone brings that no side here applies is bounded by its budget. A
@@ -1651,7 +1651,7 @@ impl Core {
     /// Whether keyset `k` of role `r` of `m`, held invalid, names a lowering this node's reading
     /// defeats (`Indexes::keysets_invalid_names`): the other side's keyset of a forked holder,
     /// invalid here as its rotator was removed on this side. Not taken in (spec/validity.md §5.4),
-    /// so a grant boxing there gives no standing for keys and an epoch boxing there waits.
+    /// so a grant boxing there is not taken in for keys and an epoch boxing there waits.
     fn invalid_names_defeated(&self, m: &Tid, r: osis_base::Role, k: &osis_crypto::Epoch) -> bool {
         self.ix.keysets_invalid_names.get(&(*m, r, *k)).is_some_and(|cs| cs.iter().any(|c| self.ix.defeated.contains(c)))
     }

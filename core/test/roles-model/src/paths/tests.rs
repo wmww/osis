@@ -1421,7 +1421,7 @@ fn the_remover_keeps_what_it_received_first_in_the_story() {
 /// Findings 45, 46 (L3): the thief, heard before the removal, grants H admin until 7 (move 21,
 /// stamped 3, made 5); H removes X at 6. The removal applies with that grant held, but H's own
 /// path then ends at 7 where without it H stands: H's list leaves it out, the removal drops it, and
-/// H stays a standing admin. Control (`-no-end`: kept wherever the removal applies) H's list keeps
+/// H stays an untimed admin. Control (`-no-end`: kept wherever the removal applies) H's list keeps
 /// it and H's admin ends at 7 (`own path` fails).
 #[test]
 fn the_removers_list_leaves_out_an_end_on_its_own_path() {
@@ -3032,14 +3032,14 @@ fn an_end_on_admin_drops_nothing_stamped_past_it() {
     }
 }
 
-/// Why `Until::AtKey` is not the rule (`tiny`: A left with no standing admin at nodes trusting
+/// Why `Until::AtKey` is not the rule (`tiny`: A left with no untimed admin at nodes trusting
 /// nothing in 13 of 1,000,000 worlds against 3, with no dispute shown more): H grants B and N6
 /// admin at 2; N6 removes H at 3 listing H's grant of N6; B, in one commit at 3 (before N6's in key
 /// order), sets H's and N6's admin to end at 5. Judged at its key B's commit applies; N6's removal,
 /// H's grant timed, applies and drops
 /// H's grant of B. Restarted, B holds nothing, yet its ends keep their verdict and apply: H and B
-/// none, N6 timed, A with no standing admin. As grants (the rule) B's ends apply nowhere once B
-/// holds nothing: N6 stays a standing admin. The idle-write counts it lowers (47 to 35) are such
+/// none, N6 timed, A with no untimed admin. As grants (the rule) B's ends apply nowhere once B
+/// holds nothing: N6 stays an untimed admin. The idle-write counts it lowers (47 to 35) are such
 /// ends applying for good, not disputes shown.
 #[test]
 fn an_end_judged_at_its_key_applies_for_good_and_can_strand_the_thing() {

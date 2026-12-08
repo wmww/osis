@@ -85,18 +85,18 @@ pub struct Creds {
     /// a claim key.
     pub step: Option<osis_crypto::SigningSecret>,
     /// A sync key of its head, the one `step` holds where it holds one (none: no head known
-    /// here): a member opened by a credential of another is ended (spec/sync-opens.md §4 One open
+    /// here): a member opened by a credential of another is outdated (spec/sync-opens.md §4 One open
     /// rule).
     pub head: Option<[u8; 32]>,
-    /// The read proofs of its current read epochs: one of another read epoch opens ended.
+    /// The read proofs of its current read epochs: one of another read epoch opens outdated.
     pub read_head: Vec<[u8; 32]>,
     /// Holding no secret of P's thing and no head claim keys, whose claims it would test at a
     /// head (`ReadCredentials::claimants`): a change asks Head again, moving no `changed_at`
     /// (not in `digest`), so no peer waits on it.
     pub claimants: Option<[u8; 32]>,
-    /// What every ending mark of P's thing reads (`Engine::ending_marks`): its opens ended are
+    /// What every superseding mark of P's thing reads (`Engine::superseding_marks`): its opens outdated are
     /// judged again where it moves. Not in `digest`: it shows the peer nothing.
-    pub ending: [u8; 32],
+    pub superseding: [u8; 32],
 }
 
 impl Creds {
@@ -174,11 +174,11 @@ impl Creds {
         h.finalize()
     }
 
-    /// `digest`, the tests of heard heads, the claimants and the ending marks: what a settle
+    /// `digest`, the tests of heard heads, the claimants and the superseding marks: what a settle
     /// compares.
     pub fn settled(&self) -> [u8; 32] {
         let mut h = osis_base::hash::Hasher::new();
-        h.update(&self.digest()).update(&self.ending);
+        h.update(&self.digest()).update(&self.superseding);
         if let Some(c) = &self.claimants {
             h.update(b"c").update(c);
         }
@@ -203,10 +203,10 @@ pub trait Holds {
     /// What a connection's proofs count for at its proof (spec/sync-opens.md §2): what its
     /// record names (`named`).
     fn named(&mut self, proven: &Proven) -> Named;
-    /// What an open of P by `by` (a claim key's bound to head sync key `bound`) serves ended
+    /// What an open of P by `by` (a claim key's bound to head sync key `bound`) serves outdated
     /// (spec/sync-opens.md §6): its credential's epoch of P's thing, as held here, and what
-    /// decides its ending entries now.
-    fn ended(&mut self, p: &Tid, by: &Credential, bound: Option<[u8; 32]>) -> super::Ended;
+    /// decides its superseding entries now.
+    fn outdated(&mut self, p: &Tid, by: &Credential, bound: Option<[u8; 32]>) -> super::Outdated;
     /// Takes a Deposit item (spec/sync-deposits.md §1) a peer offered; `src` is where its peer
     /// budget charge lives (the peer's record, else the connection).
     fn deposit(&mut self, src: crate::store::Source, item: &DepositItem) -> Code;
@@ -315,15 +315,15 @@ fn node_creds(cx: &mut Cx, unread: &Unread, s: &Unit) -> Option<Arc<Creds>> {
         },
     };
     // a failed read marks nothing moved
-    c.ending = cx.engine.ending_marks(s).unwrap_or_default();
+    c.superseding = cx.engine.superseding_marks(s).unwrap_or_default();
     Some(Arc::new(c))
 }
 
-/// What an open of S's thing by `by` is ended at (spec/sync-opens.md §6): a sync proof's sync
+/// What an open of S's thing by `by` is outdated at (spec/sync-opens.md §6): a sync proof's sync
 /// epoch, a claim key's bound head sync key's, a read proof's read epoch, as the secrets held
-/// here give them (`Engine::credential_epoch`), with what decides its ending entries now
-/// (`Engine::ending_mark`).
-pub(crate) fn credential_epoch(cx: &mut Cx, s: &Unit, by: &Credential, bound: Option<[u8; 32]>) -> crate::types::Result<super::Ended> {
+/// here give them (`Engine::credential_epoch`), with what decides its superseding entries now
+/// (`Engine::superseding_mark`).
+pub(crate) fn credential_epoch(cx: &mut Cx, s: &Unit, by: &Credential, bound: Option<[u8; 32]>) -> crate::types::Result<super::Outdated> {
     let (sync, read) = match by {
         Credential::SyncProof(k) => (Some(*k), None),
         Credential::ReadProof(m) => (None, Some(*m)),
@@ -331,10 +331,10 @@ pub(crate) fn credential_epoch(cx: &mut Cx, s: &Unit, by: &Credential, bound: Op
     };
     let at = cx.engine.credential_epoch(s, sync.as_ref(), read.as_ref())?;
     let mark = match at {
-        Some((role, e)) => cx.engine.ending_mark(s, role, &e)?,
+        Some((role, e)) => cx.engine.superseding_mark(s, role, &e)?,
         None => [0; 32],
     };
-    Ok(super::Ended { at, mark })
+    Ok(super::Outdated { at, mark })
 }
 
 impl Holds for NodeHolds<'_, '_> {
@@ -412,10 +412,10 @@ impl Holds for NodeHolds<'_, '_> {
         named(proven)
     }
 
-    fn ended(&mut self, p: &Tid, by: &Credential, bound: Option<[u8; 32]>) -> super::Ended {
-        let Some(s) = point_unit(self.cx, p) else { return super::Ended::NONE };
+    fn outdated(&mut self, p: &Tid, by: &Credential, bound: Option<[u8; 32]>) -> super::Outdated {
+        let Some(s) = point_unit(self.cx, p) else { return super::Outdated::NONE };
         // a failure serves nothing
-        credential_epoch(self.cx, &s, by, bound).unwrap_or(super::Ended::NONE)
+        credential_epoch(self.cx, &s, by, bound).unwrap_or(super::Outdated::NONE)
     }
 
     fn deposit(&mut self, src: crate::store::Source, item: &DepositItem) -> Code {

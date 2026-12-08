@@ -30,7 +30,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// The reader boxes of `a`'s `secrets.0` state that count, by key: each live one within the
 /// limits above. O(the reader boxes), each judged by its commit's point, and a left-out check
-/// per holder and role holding one. The left-out check reads no boxes (a cause's standing reads grant
+/// per holder and role holding one. The left-out check reads no boxes (whether a cause is in force reads grant
 /// departures alone), so nothing it reads reads this.
 pub(crate) fn counted(tx: &mut Tx<'_>, a: &Tid) -> Result<BTreeMap<BoxKey, Vec<SecretBox>>> {
     let k = (*a, crate::flows::ak("secrets.0")?);

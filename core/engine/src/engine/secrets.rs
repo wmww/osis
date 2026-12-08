@@ -480,12 +480,12 @@ impl NamesHeld<'_> {
     }
 
     /// The held grant writes on the thing of the commit at `key` (on `holder`'s grant, or on any)
-    /// all stand here (`GrantWrite::stands`: apply, or would over some grant before them; only
+    /// all fit here (`GrantWrite::fits`: apply, or would over some grant before them; only
     /// their author's authority is judged), and there is one.
-    fn stands(&self, key: &osis_keys::Key, holder: Option<&Tid>) -> bool {
+    fn fits(&self, key: &osis_keys::Key, holder: Option<&Tid>) -> bool {
         let logs = self.logs.get_or_init(|| self.core.timelines().on(&self.thing).map(|on| crate::rotation::departures::grant_logs(self.core, &on, &self.thing)).unwrap_or_default());
         let mut ws = logs.iter().filter(|(m, _)| holder.is_none_or(|h| h == *m)).flat_map(|(_, l)| l.writes.iter()).filter(|w| w.key == *key).peekable();
-        ws.peek().is_some() && ws.all(|w| w.stands)
+        ws.peek().is_some() && ws.all(|w| w.fits)
     }
 }
 
@@ -493,7 +493,7 @@ impl osis_keys::Held for NamesHeld<'_> {
     /// Applied: the commit held with its `roles.0` part on the thing, if it has one (a copy of
     /// some of it, a certificate copy or another unit's parts, may lack the write), and
     /// `resolved`; then judged as its rotator judged it: an applied name only while its write
-    /// on its holder's grant stands here (`GrantWrite::stands`: applies, or would over some grant
+    /// on its holder's grant fits here (`GrantWrite::fits`: applies, or would over some grant
     /// before it: a finalize of a grant renewed since is met), a void name only while that
     /// write applies nothing here.
     ///
@@ -506,7 +506,7 @@ impl osis_keys::Held for NamesHeld<'_> {
         let applied = self.core.ix.commits.get(&n.key.commit).is_some_and(|m| {
             m.header.aspect_index(&self.thing, "roles.0").is_none_or(|ai| !m.missing(ai))
         });
-        applied && self.resolved(&n.key.commit) && if n.void { !self.applies(&n.key.commit, &n.holder) } else { self.stands(&n.key, Some(&n.holder)) }
+        applied && self.resolved(&n.key.commit) && if n.void { !self.applies(&n.key.commit, &n.holder) } else { self.fits(&n.key, Some(&n.holder)) }
     }
     /// The author of held commit `c` holds `r` on the thing now, for keys (`holder`).
     ///
@@ -527,7 +527,7 @@ impl osis_keys::Held for NamesHeld<'_> {
         self.core.ix.keysets.get(&(self.thing, r, *e)).is_some_and(|k| k.names.iter().any(|(d, author)| d == digest && self.holder(author, r)))
     }
     /// The role commit by `own`'s `ts` and author among the held `roles.0` deltas of the thing,
-    /// resolved, its grant writes on the thing each standing here (`NamesHeld::stands`, as for
+    /// resolved, its grant writes on the thing each fitting here (`NamesHeld::fits`, as for
     /// an applied name): an entry naming its own rotation commit is met only beside that commit's
     /// grant writes, so a snapshot keying the epoch establishes it only once they are held. The mark
     /// is predictable by its author, which forges nothing by it: coverage never reads it.
@@ -536,7 +536,7 @@ impl osis_keys::Held for NamesHeld<'_> {
         let Some(set) = self.core.ix.by_aspect.get(&(self.thing, roles)) else { return false };
         let ts = osis_base::Ts::from_u64(own.ts).unwrap_or_default();
         set.range((ts, CommitId([0; 32]))..=(ts, CommitId([0xff; 32]))).any(|(_, c)| {
-            self.core.ix.commits.get(c).is_some_and(|m| m.view.signer == own.author && m.view.kind.is_role() && m.header.blind == own.blind) && self.resolved(c) && self.stands(&osis_keys::Key { ts: own.ts, node: own.author, commit: *c }, None)
+            self.core.ix.commits.get(c).is_some_and(|m| m.view.signer == own.author && m.view.kind.is_role() && m.header.blind == own.blind) && self.resolved(c) && self.fits(&osis_keys::Key { ts: own.ts, node: own.author, commit: *c }, None)
         })
     }
     fn marks(&self, own: &Own, key: &osis_keys::Key) -> bool {

@@ -1741,7 +1741,7 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
             st.fail(prop, m, format!("node {n}: the thief's key keeps a role on A"));
         }
     };
-    // the remover keeps its own path: H ends a standing admin of A (X's lowering of it shows only
+    // the remover keeps its own path: H ends an untimed admin of A (X's lowering of it shows only
     // where a write of X kept with it gives it back)
     let own_path = |n: Thing, v: &View, rd: &Reading, prop: &'static str, st: &mut Stats| {
         if v.held.iter().any(|&i| w.commits[i].signer == X && m.lowers_remover(i)) {

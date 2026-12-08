@@ -599,7 +599,7 @@ fn a_thing_made_beside_its_strong_opens_once_held() {
     }
 }
 
-// spec/keys.md §12 (standing for keys), §7 (history box: a grant or re-seal boxing e writes it again): Alice mints T with her root as admin and X with admin T, both dependent; she grants
+// spec/keys.md §12 (taken in for keys), §7 (history box: a grant or re-seal boxing e writes it again): Alice mints T with her root as admin and X with admin T, both dependent; she grants
 // Bob's account sync on X and on T (making each independent), X sync on T (keyless: X is one of
 // T's dependents), then Bob read on T, and Bob holds T. What was written before T was independent
 // is sealed under T's derived epochs, and the commit making it independent wraps under them: the read grant boxes Bob at read with the
@@ -1186,7 +1186,7 @@ fn a_dependent_nobody_carries_into_a_unit_is_not_held() {
 }
 
 // spec/crypto.md §4 (Who wraps under what: a certificate blob goes as a commit giving the newest
-// read epoch does), spec/sync-opens.md §6 (ended: a removed holder is served its removal): Bob's node 1
+// read epoch does), spec/sync-opens.md §6 (outdated: a removed holder is served its removal): Bob's node 1
 // mints T0 and grants Alice read; his node 2, whose record Alice lacks, removes her. She judges the
 // removal from what node 1 serves her: the rotation and its evidence open under the epoch she held.
 // Node 1 logs the record blob carrying node 2's record only once it holds the removal, after the
@@ -1245,7 +1245,7 @@ fn a_stub_holder_away_judges_its_removal_once_back() {
     assert_eq!(holding(&mut w, 0, &t1), Some(Holding::Unread), "she keeps T1 unread");
 }
 
-// spec/crypto.md §4 (Who wraps under what), spec/sync-opens.md §6 (ended: a removed holder is
+// spec/crypto.md §4 (Who wraps under what), spec/sync-opens.md §6 (outdated: a removed holder is
 // served its removal): Bob's node 1 mints T0 and grants Alice and K read; Alice away, Bob's node
 // 2 (a signer new to her) removes her and node 1 then removes K. Back, she judges her removal:
 // its evidence opens under an epoch she holds though another rotation followed it.

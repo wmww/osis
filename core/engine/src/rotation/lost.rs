@@ -500,7 +500,7 @@ fn ways(core: &Core, things: &BTreeSet<Tid>) -> BTreeMap<Tid, BTreeMap<Tid, Way>
             // an ended grant as it last stood for keys: one no removal ended (an `until` passed)
             // still stands and is judged with the standing grants; one a removal ended, over the
             // permission-checked writes before that removal (`members::keyed_before`)
-            let standing = tl.standing_since(a);
+            let standing = tl.tenure_since(a);
             let keyed = |h: &Tid, end: Option<osis_perm::Point>| match end {
                 Some(p) if !standing.contains_key(h) => crate::rotation::members::keyed_before(tl, a, h, p) && !core.destroyed(h),
                 _ => !skip.contains(&(*a, *h)),

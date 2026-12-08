@@ -5341,7 +5341,7 @@ fn a_slot_going_under_a_waiting_copy_wakes_it() {
     check(2388029967, &h, Cfg { all_up_to: 4, every_held: false, random: 6, partial: 6, split: Twins::First(2), clock: 2, reopens: 2, withhold: true, every_seed: false, settled: false, model: true, addenda: true, away: false }).unwrap();
 }
 
-// spec/commits.md §4 Apply (a `created.0` part never waits for its epoch; Standing judgements):
+// spec/commits.md §4 Apply (a `created.0` part never waits for its epoch; Judged again):
 // node 0 lowers 2 on t1 (rotating t1 to n3), mints Z under t1 (its parts name n3) and grants 2
 // write on Z. Without the lowering, n3 waits, and with it the minting's content parts. Z's record
 // is known and the grant applies whichever came first: the rotation, or the minting and grant

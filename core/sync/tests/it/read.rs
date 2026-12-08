@@ -11,7 +11,7 @@ use osis_base::{BlobId, CommitId, Tid, Time};
 use osis_blob::{Unit, UnitKind};
 use osis_crypto::{RoleKey, Secret32, Signature, SigningSecret, role_key};
 use osis_engine::per_unit::HeadKeys;
-use osis_engine::retention::{End, Minting, Standing};
+use osis_engine::retention::{Goes, Minting, Order};
 use osis_engine::sync::{BodyFacts, BodyId, BodyMeta, Loss, ReadCredentials, Strip};
 use osis_blob::{Class, Head, HeadSync};
 use osis_sync::types::SrcHead;
@@ -1719,7 +1719,7 @@ fn a_head_move_restamps_each_own_entry_once() {
     assert_eq!(judged, vec![4 * 10, 4 * 100], "judgements per body per head move");
 }
 
-// spec/sync-judgement.md §5 (the stand's state): durable (forget-lost-mem): a start (or the reload a forget
+// spec/sync-judgement.md §5 (this state): durable (forget-lost-mem): a start (or the reload a forget
 // runs) judges every held commit again: a must-hold value whose entry the restart lost is logged
 // again, and a stand kept in K's record still holds (a restart is no change of ground).
 #[test]
@@ -2524,8 +2524,8 @@ fn a_freed_link_is_dropped_deleted_at_stores_then_done() {
 /// lacks it).
 const T: Tid = Tid::from_bytes([7; 15]);
 
-fn minting(c: u8, valued: bool, end: End) -> Minting {
-    Minting { commit: cid(c), standing: Standing { valued, end } }
+fn minting(c: u8, live: bool, goes: Goes) -> Minting {
+    Minting { commit: cid(c), order: Order { live, goes } }
 }
 
 /// A peer's entry `b` in the own store (pulled from a reader).
@@ -2551,14 +2551,14 @@ impl W {
 }
 
 // spec/history.md §11 (A thing's mintings travel with its record: logged only where no entry there
-// holds a minting of the same standing, the copies under a unit are its witness and its ties):
+// holds a minting tied with it in that order, the copies under a unit are its witness and its ties):
 // two durable mintings of T tie; one held there keeps the witness (the lower commit ID) unlogged
 // and both are kept; once it leaves, the witness is logged.
 #[test]
 fn a_tie_held_keeps_the_witness_unlogged() {
     let mut w = W::new();
     w.g.own.insert((S, cid(2)), vec![peer_entry(12)]);
-    w.mintings(&[minting(1, true, End::Never), minting(2, true, End::Never)]);
+    w.mintings(&[minting(1, true, Goes::Never), minting(2, true, Goes::Never)]);
     assert_eq!(w.read.verdict(&S, &cid(1)), Some(Verdict::May));
     assert_eq!(w.read.verdict(&S, &cid(2)), Some(Verdict::May));
     w.exchange();
@@ -2576,7 +2576,7 @@ fn a_tie_held_keeps_the_witness_unlogged() {
 #[test]
 fn a_destroyed_things_witness_that_went_is_logged_again() {
     let mut w = W::new();
-    w.mintings(&[minting(1, false, End::At(50, None))]);
+    w.mintings(&[minting(1, false, Goes::At(50, None))]);
     assert_eq!(w.read.verdict(&S, &cid(1)), Some(Verdict::Must));
     assert_eq!(w.logs(S, cid(1)), 1);
     let b = w.own_blobs(S, cid(1))[0];
@@ -2591,7 +2591,7 @@ fn a_destroyed_things_witness_that_went_is_logged_again() {
 #[test]
 fn a_minting_copy_leaving_the_required_set_leaves_nothing_ranked() {
     let mut w = W::new();
-    w.mintings(&[minting(1, true, End::Never), minting(2, true, End::Never)]);
+    w.mintings(&[minting(1, true, Goes::Never), minting(2, true, Goes::Never)]);
     assert_eq!(w.read.mintings_ranked(), 2);
     for (c, left) in [(1, 1), (2, 0)] {
         w.g.bodies.insert(cid(c), Arc::new(BTreeMap::new()));

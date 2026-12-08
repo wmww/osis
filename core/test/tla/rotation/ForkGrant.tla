@@ -10,8 +10,8 @@
 \* epochs: a box put later, in a commit that is not the epoch's rotation
 \* commit. A re-seal puts one too. A grant's role stands wherever it is held;
 \* it gives key access only where its box's keyset is taken in. X counts as
-\* a holder wherever a grant is held: a rotation that cannot box it (no
-\* standing for keys taken in) records it left out at its keysets blocked
+\* a holder wherever a grant is held: a rotation that cannot box it (its grant not
+\* taken in for keys) records it left out at its keysets blocked
 \* there, whose causes are the rotator's side's lowering, so the epoch names
 \* that lowering (xrec) and is recorded, not left out with nothing recorded.
 \* Late (what a box put later does):

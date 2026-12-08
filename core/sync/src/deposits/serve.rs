@@ -14,9 +14,9 @@ pub(super) fn request(h: &mut Here<'_>, net: &mut impl Net, conn: ConnId, id: Re
                 net.answer(conn, id, Msg::Status { id, codes: vec![Code::UNKNOWN_UNIT; items.len()] });
                 return;
             };
-            // open by a credential of this node's head: a member not ended (spec/sync-store.md §6
+            // open by a credential of this node's head: a member not outdated (spec/sync-store.md §6
             // Delete); the store refuses the public's claim key
-            let by = net.member(conn, &unit_tid).filter(|m| m.ended.is_none()).map(|m| m.by);
+            let by = net.member(conn, &unit_tid).filter(|m| m.outdated.is_none()).map(|m| m.by);
             let codes = h.store.take_delete(&unit_tid, &items, by.as_ref()).unwrap_or_else(|_| vec![Code::REFUSED; items.len()]);
             Msg::Status { id, codes }
         }

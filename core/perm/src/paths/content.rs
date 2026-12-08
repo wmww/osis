@@ -630,7 +630,7 @@ impl<S: Store> Facts<S> {
     }
 
     /// The grant writes answering `d` (spec/validity.md §2.1 Content): those whose frontier names its commit,
-    /// and with `addenda` the removal parts a valid addendum naming it vouches against. Each answers its own cut alone (`stands`).
+    /// and with `addenda` the removal parts a valid addendum naming it vouches against. Each answers its own cut alone (`upheld`).
     fn answered(&self, tl: &Walk, d: &Fact, addenda: bool, counts: &mut Counts) -> BTreeSet<WriteId> {
         let mut out = BTreeSet::new();
         for n in self.namers(d, counts) {
@@ -649,12 +649,12 @@ impl<S: Store> Facts<S> {
         out
     }
 
-    /// Whether `d` stands for `r` against every cut of its path below `r` (spec/validity.md §2.1 Content):
+    /// Whether `d` is upheld for `r` against every cut of its path below `r` (spec/validity.md §2.1 Content):
     /// per hop, every cut ordered at or after it (read: as `holds_role`) is answered, and the hop
     /// gives `r` just before it, or its last write before it is an answered cut that the hop gave
     /// `r` just before, read at `d`'s `ts`. A cut's answer speaks for that cut alone: valid as if
     /// the cuts answering it had not cut it, the others standing.
-    fn stands(tl: &Walk, d: &Fact, r: Role, answered: &BTreeSet<WriteId>, counts: &mut Counts) -> bool {
+    fn upheld(tl: &Walk, d: &Fact, r: Role, answered: &BTreeSet<WriteId>, counts: &mut Counts) -> bool {
         d.hops.iter().all(|&(h, t)| {
             counts.content += 1;
             let later = tl.cuts_from(&h, &t, r, &d.pos);
@@ -664,16 +664,16 @@ impl<S: Store> Facts<S> {
     }
 
     /// Whether hop `e` of `d` gave `r` just before it, or its last write before it is an
-    /// answered cut that the hop gave `r` just before, read at `d`'s `ts` (`stands`).
+    /// answered cut that the hop gave `r` just before, read at `d`'s `ts` (`upheld`).
     fn gave(tl: &Walk, d: &Fact, r: Role, answered: &BTreeSet<WriteId>, (h, t): Pair) -> bool {
         tl.role_before(&h, &t, &d.pos) >= Some(r) || (!tl.shut_before(&h, &t, &d.pos, d.pos.ts) && tl.last_before(&h, &t, &d.pos).is_some_and(|(id, a)| a.cuts(r) && answered.contains(&id) && a.before.filter(|v| v.alive_at(Some(d.pos.ts))).map(|v| v.role) >= Some(r)))
     }
 
-    /// (b): it stands against every cut of its path below `r`, each answered by its own
+    /// (b): it is upheld against every cut of its path below `r`, each answered by its own
     /// frontier.
     fn listed(&self, tl: &Walk, d: &Fact, r: Role, counts: &mut Counts) -> bool {
         let answered = self.answered(tl, d, false, counts);
-        !answered.is_empty() && Self::stands(tl, d, r, &answered, counts)
+        !answered.is_empty() && Self::upheld(tl, d, r, &answered, counts)
     }
 
     /// Whether the delta is content an addendum may vouch for: a plain delta or an addendum of a
@@ -764,7 +764,7 @@ impl<S: Store> Facts<S> {
         }
     }
 
-    /// It stands against every cut of its path, each answered by its own list or by a valid
+    /// It is upheld against every cut of its path, each answered by its own list or by a valid
     /// addendum vouching against it, an addendum among them.
     fn vouched(&self, tl: &Walk, d: &Fact, counts: &mut Counts) -> bool {
         if !self.vouchable(d) {
@@ -772,7 +772,7 @@ impl<S: Store> Facts<S> {
         }
         let lists = self.answered(tl, d, false, counts);
         let answered = self.answered(tl, d, true, counts);
-        answered.len() > lists.len() && Self::stands(tl, d, d.needs, &answered, counts)
+        answered.len() > lists.len() && Self::upheld(tl, d, d.needs, &answered, counts)
     }
 
     pub(super) fn content(&self, tl: &Walk, id: &WriteId, counts: &mut Counts) -> Option<Content> {

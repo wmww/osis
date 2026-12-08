@@ -35,7 +35,7 @@ pub struct GrantLog {
 /// One held write on a holder's grant: its commit's key, the role it gives for keys (none for a
 /// removal or a retain value), whether it applies here; `takes`: it applies here, or would over
 /// the grant the newest write before it that applies here and gives more set (the start when
-/// none does: a second finalize of a grant another write removed first); `stands`: it
+/// none does: a second finalize of a grant another write removed first); `fits`: it
 /// applies here, or would over the start or the grant some applied write before it set (only
 /// the grant it meets differs: a finalize of a grant renewed since; how a named write is met,
 /// `Held::met`); `counts`: it applies nothing here and its author held write on the thing just
@@ -46,7 +46,7 @@ pub struct GrantWrite {
     pub role: Option<Role>,
     pub applied: bool,
     pub takes: bool,
-    pub stands: bool,
+    pub fits: bool,
     pub counts: bool,
 }
 
@@ -267,7 +267,7 @@ mod tests {
         }
         let w = Tid::from_bytes([1; 15]);
         let key = Key { ts: 5, node: w, commit: osis_base::CommitId([7; 32]) };
-        let removal = GrantWrite { key, role: None, applied: true, takes: true, stands: true, counts: false };
+        let removal = GrantWrite { key, role: None, applied: true, takes: true, fits: true, counts: false };
         let d = Departure::holder(w, Role::Sync).upto(Role::Write).grant(GrantLog { start: Some(Role::Write), writes: vec![removal] });
         let n = Names { departs: Some(crate::names::Own { ts: 5, author: w, blind: [0; 16] }), ..Names::default() };
         assert!(pins(&n, Role::Read, &d, &Signer(true)), "its signer holding read: pinned");

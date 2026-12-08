@@ -1,5 +1,5 @@
 ---- MODULE NetMember ----
-(* Membership and ending as functions (notes/opens-design.md): one unit S between server A and
+(* Membership and outdating as functions (notes/opens-design.md): one unit S between server A and
    requester B on one connection that may drop and come back with the pair's record.
    - Each side states its own naming of S (A: "no" or "read"; B: "no", "stub" or "read") and the
      other keeps the latest statement it read (its replica). S is shared at a side exactly while
@@ -14,23 +14,23 @@
    - The world writes S's entries in write order (`hist`); A logs them in any order (its receipt
      order: a fill newest first, several sources), so a position in A's log says nothing of when
      an entry was written.
-   - B is ended at A once A holds the rotation removing it, until B holds a credential of the
-     head again. Ended, A serves B only the entries ending B's epoch: the rotation and the
+   - B is outdated at A once A holds the rotation removing it, until B holds a credential of the
+     head again. Ended, A serves B only the superseding entries of B's epoch: the rotation and the
      certificate entries ranked at B's epoch (EntryRule; FALSE: the position rule, served
      everything up to the highest position of such an entry), and once B proved its claim key at
      A's head (a regrant boxing B, logged at A: `cred` "claim"), the entries boxing B (ClaimServe).
      B takes its new epoch from such a box, and then proves a credential of the head (`cred`
-     "head"): whole again. A tells B it is ended before any later stream message, and again when
+     "head"): whole again. A tells B it is outdated before any later stream message, and again when
      what it serves widens (B's claim proven); B's position stands where it was told (never
      passing it) until told whole again, and then B joins again from there. Standing, B still
-     joins from where it stands (EndedJoin), and joins again from there when told ended again
+     joins from where it stands (OutdatedJoin), and joins again from there when told outdated again
      (WidenRejoin); such a join moves nothing of where it stands.
    - A stream message carries a cursor: A's stream moves on past events it does not serve (the
      cursor of other members), so a requester following the cursor would skip them.
    - B widening from stub to read joins from the start; B dropping S forgets what it held.
    - B removed (no role here: no box at A), ended and served everything A serves it: A closes
      the open (DoneClose), its credential opening nothing more until B proves another (its claim
-     key); so a removed holder's ended open does not stay for good. A holds a rotation only with
+     key); so a removed holder's outdated open does not stay for good. A holds a rotation only with
      the certificates written before it, and none ranked at B's epoch is written after it. B tells
      A of an entry served it that it did not take (served to a join it no longer counts): A counts
      it served out only after its next join. A class change is a leave and a join at both sides.
@@ -44,24 +44,24 @@ CONSTANTS
     MaxDrop,        \* connection drops
     MaxJoin,        \* joins (a bound well past what the design needs: a storm violates JoinsBounded)
     Regrant,        \* B may be granted again (an entry boxing B at the new epoch)
-    CapRule,        \* A serves an ended B less than everything
+    CapRule,        \* A serves an outdated B less than everything
     EntryRule,      \* ... by entry: only what ends B's epoch (FALSE: by position, up to its end)
     ClaimServe,     \* ... and what boxes B, once B proved its claim key at A's head
-    EndedJoin,      \* B joins a member it stands ended from where it stands
-    WidenRejoin,    \* B joins again from where it stands when told ended again
+    OutdatedJoin,      \* B joins a member it is outdated from where it stands
+    WidenRejoin,    \* B joins again from where it stands when told outdated again
     CapFirst,       \* A tells an end (or its change) before any later stream message
-    CapHold,        \* B's position stands where it was told it is ended (FALSE: it follows the cursor)
+    CapHold,        \* B's position stands where it was told it is outdated (FALSE: it follows the cursor)
     CapRejoin,      \* B joins again once told whole (or a position cap rises)
     TellFirst,      \* a side acts on nothing more (B joins, A reads) until its naming is told
     Instant,        \* a side states a change of its naming in the step that makes it
     Resend,         \* a statement not acknowledged is sent again on the next connection
     WidenRestart,   \* B widening from stub to read joins from the start
-    DoneClose,      \* A closes an ended open of a removed B, keeping its credential, which opens nothing more
+    DoneClose,      \* A closes an outdated open of a removed B, keeping its credential, which opens nothing more
     DoneWaits       \* ... only once B was served everything A serves it (FALSE: as soon as B is removed)
 
 NONE == -1  \* no cap: whole (a cap may stand at position 0)
-HERE == MaxLog + 1  \* told ended: B stands where it is
-WIDE == MaxLog + 2  \* told ended, served what boxes B too
+HERE == MaxLog + 1  \* told outdated: B stands where it is
+WIDE == MaxLog + 2  \* told outdated, served what boxes B too
 \* content, other role entry, a rotation removing B, a certificate ranked at B's epoch, an entry
 \* boxing B at the new epoch (a grant after the removal, or a re-seal)
 Kinds == {"w", "r", "rot", "cert", "box"}
@@ -78,7 +78,7 @@ VARIABLES
     toldCap,
     joinedB, jB, pos, capB, got,
     sA, sB,             \* each side's statements sent: the position an acknowledgement names
-    done,               \* A closed B's ended open served out, keeping its credential (DoneClose)
+    done,               \* A closed B's outdated open served out, keeping its credential (DoneClose)
     lost,               \* B dropped S since A closed it so: A owes it nothing more
     shortA,             \* B told A it does not hold an entry A served it, since B's last join
     leak, refused, cnt
@@ -96,9 +96,9 @@ Cap == IF ~Ended THEN NONE
        ELSE IF EntryRule THEN (IF ClaimServe /\ cred = "claim" THEN WIDE ELSE HERE)
        ELSE Max({p \in 1..Len(log) : Ends(p)})
 Boxes(p) == Kind(p) = "box" /\ cred = "claim"
-\* What A serves an ended B by its rule.
+\* What A serves an outdated B by its rule.
 Entitled(p) == ~Ended \/ IF EntryRule THEN Ends(p) \/ (ClaimServe /\ Boxes(p)) ELSE p <= Cap
-\* What B is owed, from what A holds: what ends its epoch, and what boxes it once it proved
+\* What B is owed, from what A holds: the superseding entries of its epoch, and what boxes it once it proved
 \* the claim key those boxes carry.
 Owed(p) == ~Ended \/ Ends(p) \/ Boxes(p)
 \* The oracle, from the world's history: an entry written after the rotation that is no end of
@@ -279,7 +279,7 @@ TellB ==
 
 Join ==
     /\ conn /\ SharedB /\ ~joinedB
-    /\ capB = NONE \/ EndedJoin
+    /\ capB = NONE \/ OutdatedJoin
     /\ tB = nB \/ ~TellFirst
     /\ jB' = jB + 1 /\ joinedB' = TRUE
     /\ b2a' = Append(b2a, [t |-> "join", j |-> jB + 1, p |-> pos])
@@ -301,12 +301,12 @@ RecvB ==
             [] m.t = "cap" ->
                LET stand == m.v \in {HERE, WIDE}
                    rise == capB # NONE /\ (m.v = NONE \/ (~stand /\ m.v > capB))
-                   \* told ended again while standing: joined again from where it stands
+                   \* told outdated again while standing: joined again from where it stands
                    again == capB # NONE /\ stand /\ WidenRejoin
                IN
                /\ capB' = IF stand THEN (IF capB # NONE THEN capB ELSE pos) ELSE m.v
                /\ pos' = IF m.v # NONE /\ ~stand /\ CapHold THEN Min(pos, m.v) ELSE pos
-               /\ joinedB' = (joinedB /\ ~(rise /\ CapRejoin) /\ ~again /\ (EndedJoin \/ ~stand))
+               /\ joinedB' = (joinedB /\ ~(rise /\ CapRejoin) /\ ~again /\ (OutdatedJoin \/ ~stand))
                /\ UNCHANGED <<hist, rB, ackB, b2a, got, done, lost, shortA>>
             [] m.t = "ev" ->
                IF joinedB /\ m.j = jB
@@ -367,6 +367,6 @@ Complete == (Quiet /\ SharedB) =>
 \* Closed served out, B holds everything it is owed (unless it dropped S since: a removed
 \* holder following S again is owed nothing more by a node that served it out).
 Served == (Quiet /\ done /\ ~lost) => \A p \in 1..Len(log) : (Owed(p) /\ (nB = "read" \/ Kind(p) # "w")) => log[p] \in got
-\* Quiet, a removed B shares nothing ended: its open does not stay for good.
+\* Quiet, a removed B shares nothing outdated: its open does not stay for good.
 Goes == (Quiet /\ Ended /\ cred = "old" /\ Removed) => ~SharedB
 ====

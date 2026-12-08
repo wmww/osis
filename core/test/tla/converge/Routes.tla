@@ -1,11 +1,11 @@
 ---- MODULE Routes ----
 \* The routes rule (notes/convergence-design.md, Routes): a holder H learns every write that
 \* ends or decides its grant or credential.
-\* Served (built): an ended open is served the rotations superseding its epoch e and the
+\* Served (built): an outdated open is served the rotations superseding its epoch e and the
 \* certificate blobs at the sync epochs they supersede, judged per entry from what each is now;
 \* served out, it closes, and its credential stays spent while what it is served is what it was
 \* at the close (spec/sync-opens.md §6), else it opens again.
-\* Readable ends: a role commit E on the unit's thing T whose body lies under an epoch H lacks
+\* Readable excerpts: a role commit E on the unit's thing T whose body lies under an epoch H lacks
 \* reaches H as a certificate copy C of E's walk's excerpt on T at E's certificate epoch (the least
 \* epoch a held commit giving sync epochs whose evidence holds E is wrapped under). J, the
 \* commit giving H its grant, is such a commit (E writes J's grant or a grant of its path) and H
@@ -62,7 +62,7 @@ Init ==
   /\ judged = (Writes \ {"X"}) \cup {"C"}
   /\ atlog = {}
   /\ hheld = {}
-  /\ open = "ended"
+  /\ open = "outdated"
   /\ spent = {}
 
 \* N receives and logs w.
@@ -89,13 +89,13 @@ Learn ==
   /\ UNCHANGED <<nheld, atlog, hheld, open, spent>>
 
 ServeOne(w) ==
-  /\ open = "ended"
+  /\ open = "outdated"
   /\ w \in Served \ hheld
   /\ hheld' = hheld \cup {w}
   /\ UNCHANGED <<nheld, judged, atlog, open, spent>>
 
 Close ==
-  /\ open = "ended"
+  /\ open = "outdated"
   /\ Served \subseteq hheld
   /\ open' = "closed"
   /\ spent' = Key
@@ -104,7 +104,7 @@ Close ==
 Reopen ==
   /\ open = "closed"
   /\ Key # spent
-  /\ open' = "ended"
+  /\ open' = "outdated"
   /\ UNCHANGED <<nheld, judged, atlog, hheld, spent>>
 
 Next ==

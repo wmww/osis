@@ -484,7 +484,7 @@ fn sided(both: bool) -> (LocalPeer, Tid, Tid, Tid, Vec<Tid>, (CommitId, CommitId
     (lp, t, y, y2, ps, (w, r))
 }
 
-// spec/validity.md §5.4 Exclusion (Taken in); spec/keys.md §12 Standing for keys; notes/
+// spec/validity.md §5.4 Exclusion (Taken in); spec/keys.md §12 Taken in for keys; notes/
 // forks-principle.md, Roles and keys: a grant made on one side gives its role on the other
 // and no keys. Bob holds b's removal of a first (b's side) and grants t read on y2, boxing t at
 // the keyset b's removal rotated t to. Carol holds a's removal first: there b was removed
@@ -581,12 +581,12 @@ fn a_box_put_before_the_fight_was_held_is_stale_once_it_is() {
     assert!(super::tests::blocked_at(&mut lp, CAROL, y2).contains(&Role::Read), "stale at Carol");
 }
 
-// spec/keys.md §11 Blocked, §12 Standing for keys; notes/
+// spec/keys.md §11 Blocked, §12 Taken in for keys; notes/
 // forks-principle.md, A box put later, Roles and keys (ForkGrant `FG_waits_churn`, `KeyHolder`):
 // Bob, on b's side, grants t read on y2, rotating it; Carol, on a's side, rotates y2 without t;
 // both pass their commits and do their duties and re-seals. Each side settles: Bob's epoch,
 // naming b's removal, waits at Carol, and Carol, reading t a holder by Bob's grant but sealing
-// it nothing (no standing for keys there), does not count it left out with nothing recorded.
+// it nothing (not taken in for keys there), does not count it left out with nothing recorded.
 // Fails where such a holder counts: each epoch of Carol's leaves t out, so she rotates on every
 // round, and Bob, finding t left out of her epochs, with her.
 #[test]
@@ -634,8 +634,8 @@ fn replay(s: u64) -> String {
     format!("OSIS_FORKS_START={s} OSIS_FORKS_SEEDS=1 cargo test -p osis-engine --lib -- --ignored --exact rotation::tests_forks::fork_stories_keep_sides_apart_large")
 }
 
-// spec/validity.md §5.2 A side is an answer, §5.4 Exclusion; spec/commits.md §4 Standing
-// judgements: Bob, on b's side, grants t read on y2 (rotating it: its epoch names b's removal)
+// spec/validity.md §5.2 A side is an answer, §5.4 Exclusion; spec/commits.md §4 Judged
+// again: Bob, on b's side, grants t read on y2 (rotating it: its epoch names b's removal)
 // and writes y2 under that epoch. Switching to a's side excludes the epoch, so his own write,
 // applied, waits; switching back takes it in again. Fails where a choice takes in nothing (the
 // write stays pending back on b's side).

@@ -2124,11 +2124,11 @@ fn a_void_cause_is_kept_while_a_keyset_records_it() {
 }
 
 // spec/validity.md §4 (What gives: what a kept left-out record names), spec/keys.md
-// §12 (Standing for keys): Q removes D from M alone while m0 lowers Q concurrently;
+// §12 (Taken in for keys): Q removes D from M alone while m0 lowers Q concurrently;
 // g0 gets the removal only and grants M read on H, judging k0 blocked by it, so the grant leaves
 // M out recording k0 with the removal for cause (no keyset records it). Once the lowering is held
-// the removal applies nowhere; the grant's record names it, so g0 keeps it, the grant's standing
-// counts, and g0 re-seals M at k0 (failed: the removal forgotten, the standing waited for good and
+// the removal applies nowhere; the grant's record names it, so g0 keeps it, the grant's tenure
+// counts, and g0 re-seals M at k0 (failed: the removal forgotten, the tenure waited for good and
 // nobody boxed M on H).
 #[test]
 fn a_void_cause_is_kept_while_a_grants_record_names_it() {
@@ -2237,7 +2237,7 @@ fn void_cause_history(seed: u64) {
     assert!(all_boxed(&mut lp, 0, &[g, h]), "seed {seed}: after {log:?}: M boxed at G and H");
 }
 
-// spec/validity.md §4 (What gives), spec/keys.md §5 (Held keyset), §12 (Standing for keys):
+// spec/validity.md §4 (What gives), spec/keys.md §5 (Held keyset), §12 (Taken in for keys):
 // the randomized differential: `void_cause_history` over a few seeds (a property: seeds 0..8).
 // Fails with a void cause forgotten while a held keyset or a grant's record names it.
 #[test]
@@ -2324,7 +2324,7 @@ fn left_out_waits_for_a_withheld_cause() {
     assert_eq!(lp.peers[3].engine.epochs(&g).unwrap().read.current().len(), 2, "taken in with its cause: G forks at W");
     assert!(!lp.peers[3].engine.ensure_rotated(&g).unwrap().0.commits.is_empty(), "W's epoch boxing M at k0 is blocked: W rotates");
     lp.peers[3].engine.reseal_after_pass(&g).unwrap();
-    assert_eq!(boxing_at(&mut lp, 3, g, m, k0), Vec::<Epoch>::new(), "the cause stands: W seals M at k0 nowhere");
+    assert_eq!(boxing_at(&mut lp, 3, g, m, k0), Vec::<Epoch>::new(), "the cause is in force: W seals M at k0 nowhere");
     assert!(!leaked(&mut lp, 3, &[m, g], d, start.clone()).contains(&g), "D opens nothing of G's new epoch");
     lp.sync_all().unwrap();
     settle(&mut lp, &[1, 0, 3], &[m, g]);
@@ -2338,7 +2338,7 @@ fn left_out_waits_for_a_withheld_cause() {
 // (ki, ordered after the removal) leaving m0 out, D boxed. m0, M's only rotator acting (Z never
 // acts again), holds no secret of ki, so judges it by order: it covers. g0 reads ki by its names:
 // it misses D's removal, so g0 leaves M out of G recording ki. At the end of its next pass of G,
-// m0 re-keys M (ki is current and recorded with a standing cause), once; g0 re-seals M at the
+// m0 re-keys M (ki is current and recorded with a cause in force), once; g0 re-seals M at the
 // fresh keyset, which D opens nothing of.
 #[test]
 fn rotator_judging_by_order_rekeys_a_recorded_keyset() {
@@ -2398,7 +2398,7 @@ fn rotate_recording(lp: &mut LocalPeer, i: usize, a: Tid, m: Tid, q: Epoch, caus
 
 // spec/keys.md §12 (Left out: a false record), §5 (Held keyset), hostile writer H of A: M {a0, D
 // removed with M's rotation}, A {a0, H writer, M}. H's rotation of A recording M's current keyset
-// with a standing cause (D's removal, which that keyset covers) forces one rotation of M at a0's
+// with a cause in force (D's removal, which that keyset covers) forces one rotation of M at a0's
 // next pass end, none after it, and A re-seals M at the fresh keyset; recording a keyset not held
 // valid, or with a cause that stands nowhere (the grant of M on A), forces none, nor does one
 // citing a commit nobody holds: H's epoch waits for it for good. No rotation boxes D, who opens
@@ -2588,7 +2588,7 @@ fn rotate_boxing(lp: &mut LocalPeer, i: usize, a: Tid, z: Tid) -> CommitId {
 // spec/keys.md §12 (left out: a box departure's cause is the rotation of the epoch it holds), §10 (departure), model `LO_nofact` (no record: churn): M {m0, Q admin, W reader}, G {g0, W admin,
 // M reader}; g0 reads no secret of M. Q rotates M boxing Z, who holds no role on M: a box
 // departure no grant shows. W, reading M's boxes, leaves M out of G recording k1 with Q's
-// rotation; g0, judging k1 by order, finds the record standing and seals M at k1 nowhere (else W
+// rotation; g0, judging k1 by order, finds the record in force and seals M at k1 nowhere (else W
 // would rotate G again for each such re-seal). m0's knowing re-key ends it; Z opens nothing.
 #[test]
 fn a_box_departure_is_recorded_with_its_epochs_rotation() {

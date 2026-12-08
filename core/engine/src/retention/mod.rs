@@ -43,8 +43,8 @@ pub(crate) mod snapshot;
 mod oracle;
 pub(crate) mod destroy;
 pub(crate) mod needed;
-pub use destroy::{End, Minting, Standing, highest};
-/// A request's point in an `End` (`ts`, author, commit ID).
+pub use destroy::{Goes, Minting, Order, highest};
+/// A request's point in a `Goes` (`ts`, author, commit ID).
 pub use osis_perm::Point;
 pub(crate) mod forget;
 pub mod freed;

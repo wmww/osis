@@ -116,7 +116,7 @@ pub(crate) mod tag {
     pub(crate) const PEER_OPEN: u8 = b'P';
     pub(crate) const SAID: u8 = b'S';
     pub(crate) const STATED: u8 = b'Q';
-    // opens: the credential of an ended open that served the peer out (record-wide, by sharing
+    // opens: the credential of an outdated open that served the peer out (record-wide, by sharing
     // point; spec/sync-opens.md §6 Served out)
     pub(crate) const SPENT: u8 = b'X';
     // opens: the record position (record-wide; spec/sync-opens.md §3 Record position)

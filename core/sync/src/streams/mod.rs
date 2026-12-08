@@ -153,9 +153,9 @@ pub trait Ground {
         let _ = (s, b);
         false
     }
-    /// Whether held blob `b` under S is an ending entry of epoch `e` of `role` of S's thing
-    /// (`Engine::ends_epoch`): what an ended member is served (spec/sync-opens.md §6).
-    fn ends_epoch(&mut self, s: &Unit, role: osis_base::Role, e: &osis_crypto::Epoch, b: &BlobId) -> bool {
+    /// Whether held blob `b` under S is an superseding entry of epoch `e` of `role` of S's thing
+    /// (`Engine::supersedes_epoch`): what an outdated member is served (spec/sync-opens.md §6).
+    fn supersedes_epoch(&mut self, s: &Unit, role: osis_base::Role, e: &osis_crypto::Epoch, b: &BlobId) -> bool {
         let _ = (s, role, e, b);
         false
     }
@@ -379,7 +379,7 @@ impl Streams {
     }
 
     /// Whether the source on `conn` is caught up on S (spec/sync-status.md §1): this side's
-    /// stream of S there at the stream or standing ended (the source serves it nothing more than
+    /// stream of S there at the stream or outdated (the source serves it nothing more than
     /// it pushes), its last reply the end, no gap, no reply or push of S in hand and no Pull out
     /// (spec/sync-streams.md §4; `SN_rearm`), and the peer followed this side's stream with
     /// every event of S logged here pushed and reported applied.
@@ -468,7 +468,7 @@ impl Streams {
                 self.served_left(conn, &s);
                 self.left(ctx, conn, s, at.how);
             }
-            Moved::Ended(conn, s) => self.served_ended(ctx, conn, s),
+            Moved::Outdated(conn, s) => self.served_outdated(ctx, conn, s),
             // what the record's source showed of S goes with the member (spec/sync-opens.md §6)
             Moved::Gone(rid, s) => self.forget_stops(ctx, Source::Record(rid), &[s]),
         }
@@ -750,8 +750,8 @@ impl Ground for EngineGround<'_> {
         self.engine.role_entry(s, b)
     }
 
-    fn ends_epoch(&mut self, s: &Unit, role: osis_base::Role, e: &osis_crypto::Epoch, b: &BlobId) -> bool {
-        self.engine.ends_epoch(s, role, e, b).unwrap_or(false)
+    fn supersedes_epoch(&mut self, s: &Unit, role: osis_base::Role, e: &osis_crypto::Epoch, b: &BlobId) -> bool {
+        self.engine.supersedes_epoch(s, role, e, b).unwrap_or(false)
     }
 
     fn want(&mut self, store: &crate::store::Store, s: &Unit, c: &osis_base::CommitId) -> Result<Option<Given>> {

@@ -74,7 +74,7 @@ struct Fake {
     stamped: Stamped<Unit, Vec<BlobId>>,
     knows: StampedSet<(Source, Unit, BlobId)>,
     reported: Stamped<(ConnId, Unit), Position>,
-    ended: Stamped<(ConnId, Unit), bool>,
+    outdated: Stamped<(ConnId, Unit), bool>,
     records: Stamped<Unit, BTreeSet<RecordId>>,
     own: StampedSet<(Unit, CommitId)>,
     removals: Stamped<(), Arc<BTreeSet<CommitId>>>,
@@ -159,8 +159,8 @@ impl Ground for Fake {
     fn lacks(&mut self, at: Source, s: &Unit, b: &BlobId) -> Result<bool> {
         Ok(!self.knows.contains(&(at, *s, *b)))
     }
-    fn ended(&self, conn: ConnId, s: &Unit) -> bool {
-        self.ended.get(&(conn, *s)).copied().unwrap_or(false)
+    fn outdated(&self, conn: ConnId, s: &Unit) -> bool {
+        self.outdated.get(&(conn, *s)).copied().unwrap_or(false)
     }
     fn reported(&self, conn: ConnId, s: &Unit) -> Option<Position> {
         self.reported.get(&(conn, *s)).copied()
@@ -434,11 +434,11 @@ fn a_report_counts_when_its_source_leaves_in_the_same_step() {
     t.join(S, A, reader(RA, 1));
     t.own(S, cid(1), blob(1), 5);
     t.own(S, cid(2), blob(2), 7);
-    t.st.left(S, A, LeftAt { src: Source::Record(RA), reported: Some(6), ended: false, how: osis_sync::opens::Leaving::Kept });
+    t.st.left(S, A, LeftAt { src: Source::Record(RA), reported: Some(6), outdated: false, how: osis_sync::opens::Leaving::Kept });
     t.settle();
     assert!(t.st.held(&cid(1)), "reported at 6 as it left");
     assert!(!t.st.held(&cid(2)), "first logged at 7, past the report");
-    t.st.left(S, B, LeftAt { src: Source::Record(RB), reported: Some(9), ended: false, how: osis_sync::opens::Leaving::Kept });
+    t.st.left(S, B, LeftAt { src: Source::Record(RB), reported: Some(9), outdated: false, how: osis_sync::opens::Leaving::Kept });
     t.settle();
     assert!(!t.st.held(&cid(2)), "a leave of no source counts for nothing");
 }
@@ -489,14 +489,14 @@ fn store_source_counts_by_its_stream() {
     assert!(t.st.held(&cid(1)) && t.wait(S), "its stream shows it");
 }
 
-// spec/sync-status.md §2: an ended member is served part of S alone, so its reported position
+// spec/sync-status.md §2: an outdated member is served part of S alone, so its reported position
 // counts for nothing; only its stream does (`known`).
 #[test]
-fn an_ended_members_position_counts_for_nothing() {
+fn an_outdated_members_position_counts_for_nothing() {
     let mut t = T::new(&[(S, Holding::Read)]);
     t.join(S, A, reader(RA, 1));
     t.caught(A, S, 0);
-    t.g.ended.insert((A, S), true);
+    t.g.outdated.insert((A, S), true);
     t.own(S, cid(1), blob(1), 5);
     t.g.reported.insert((A, S), 10);
     t.settle();
@@ -968,10 +968,10 @@ fn a_self_removal_held_in_another_entry_is_held_elsewhere() {
     t.g.shared.insert(S);
     t.g.others.insert((S, cid(1)), vec![blob(2)]);
     t.join(S, B, reader(RB, 2));
-    t.g.ended.insert((B, S), true);
+    t.g.outdated.insert((B, S), true);
     t.g.reported.insert((B, S), 9);
     t.settle();
-    assert!(t.g.told_held.is_empty(), "an ended member's position says nothing, and the other entry is not shown");
+    assert!(t.g.told_held.is_empty(), "an outdated member's position says nothing, and the other entry is not shown");
     t.g.knows.insert((Source::Record(RB), S, blob(2)));
     t.settle();
     assert_eq!(t.g.told_held, vec![cid(1)], "the source's stream shows the other entry");

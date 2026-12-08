@@ -427,7 +427,7 @@ impl Timeline {
     }
 
     /// The roster of `thing` in the walk's final state: each holder's grant in force (its record
-    /// grant reads as a standing admin grant), whatever its `until`.
+    /// grant reads as an untimed admin grant), whatever its `until`.
     pub fn roster(&self, thing: ThingId) -> BTreeMap<NodeId, GrantWrite> {
         let mut out: BTreeMap<NodeId, GrantWrite> = self.world.mint_admin(thing).into_iter().map(|a| (a, GrantWrite::role(a, Some(Role::Admin)))).collect();
         for (e, h) in self.rd.hist.iter().filter(|(e, _)| !paths::is_key(e.0) && self.names.id(e.1) == thing) {

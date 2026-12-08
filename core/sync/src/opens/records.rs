@@ -1,6 +1,6 @@
 //! Opens' rows in a peer's record (spec/sync-opens.md §3): the record's own state (`acked_pos`,
 //! this side's filter generations, the peer's filter's shape), the peer's filter by generation,
-//! each open with its level, credential, beacon, ended epoch and found position, this side's open
+//! each open with its level, credential, beacon, outdated epoch and found position, this side's open
 //! statements the peer acknowledged, the peer's statements (its opens, and the units it names
 //! per open, keyed by unit name so no row keeps a tid), and each member of the shared set (as
 //! computed, the index of which records hold a unit). A record in use is held in memory while a
@@ -174,13 +174,13 @@ fn get_opt(r: &mut Rd<'_>) -> Res<Option<u64>> {
     }
 }
 
-/// An open's ended epoch: 0 whole, 1 ended at no epoch known, 2 / 3 ended at a sync / read epoch
-/// (its n and nonce, then its ending mark).
-fn put_ended(w: &mut Vec<u8>, e: Option<super::Ended>) {
+/// An open's outdated epoch: 0 whole, 1 outdated at no epoch known, 2 / 3 outdated at a sync / read epoch
+/// (its n and nonce, then its superseding mark).
+fn put_outdated(w: &mut Vec<u8>, e: Option<super::Outdated>) {
     match e {
         None => w.push(0),
-        Some(super::Ended { at: None, .. }) => w.push(1),
-        Some(super::Ended { at: Some((role, epoch)), mark }) => {
+        Some(super::Outdated { at: None, .. }) => w.push(1),
+        Some(super::Outdated { at: Some((role, epoch)), mark }) => {
             w.push(if role == Role::Read { 3 } else { 2 });
             w.extend_from_slice(&epoch.n().to_be_bytes());
             w.extend_from_slice(epoch.nonce());
@@ -189,20 +189,20 @@ fn put_ended(w: &mut Vec<u8>, e: Option<super::Ended>) {
     }
 }
 
-fn get_ended(r: &mut Rd<'_>) -> Res<Option<super::Ended>> {
+fn get_outdated(r: &mut Rd<'_>) -> Res<Option<super::Outdated>> {
     let role = match r.u8()? {
         0 => return Ok(None),
-        1 => return Ok(Some(super::Ended::NONE)),
+        1 => return Ok(Some(super::Outdated::NONE)),
         2 => Role::Sync,
         3 => Role::Read,
         _ => return Err(corrupt()),
     };
     let epoch = osis_crypto::Epoch::new(r.u64()?, r.a32()?).map_err(|_| corrupt())?;
-    Ok(Some(super::Ended { at: Some((role, epoch)), mark: r.a32()? }))
+    Ok(Some(super::Outdated { at: Some((role, epoch)), mark: r.a32()? }))
 }
 
 /// A member: its classes and the opens it is shared within (its credential and whether it is
-/// ended are theirs, read back from them).
+/// outdated are theirs, read back from them).
 fn encode_member(m: &Member) -> Vec<u8> {
     let mut w = vec![class_byte(m.class), class_byte(m.own)];
     for p in &m.via {
@@ -219,7 +219,7 @@ fn decode_member(v: &[u8]) -> Res<Member> {
     while !r.0.is_empty() {
         via.insert(Tid::from_bytes(r.take(15)?.try_into().map_err(|_| corrupt())?));
     }
-    Ok(Member { class, own, by: Credential::SyncProof([0; 32]), ended: None, via })
+    Ok(Member { class, own, by: Credential::SyncProof([0; 32]), outdated: None, via })
 }
 
 fn level_byte(l: Level) -> u8 {
@@ -279,7 +279,7 @@ fn encode_spent(x: &Spent) -> Vec<u8> {
     let mut w = Vec::new();
     put_credential(&mut w, x.by);
     put_key(&mut w, x.bound);
-    put_ended(&mut w, Some(x.at));
+    put_outdated(&mut w, Some(x.at));
     w
 }
 
@@ -287,7 +287,7 @@ fn decode_spent(v: &[u8]) -> Res<Spent> {
     let mut r = Rd(v);
     let by = get_credential(&mut r)?;
     let bound = get_key(&mut r)?;
-    let at = get_ended(&mut r)?.ok_or_else(corrupt)?;
+    let at = get_outdated(&mut r)?.ok_or_else(corrupt)?;
     r.end()?;
     Ok(Spent { by, bound, at })
 }
@@ -295,8 +295,8 @@ fn decode_spent(v: &[u8]) -> Res<Spent> {
 fn encode_open(o: &Open) -> Vec<u8> {
     let mut w = vec![u8::from(o.level == Level::Read)];
     put_credential(&mut w, o.by);
-    put_ended(&mut w, o.ended);
-    put_ended(&mut w, o.above);
+    put_outdated(&mut w, o.outdated);
+    put_outdated(&mut w, o.above);
     w.extend_from_slice(&o.beacon);
     put_opt(&mut w, o.found);
     put_key(&mut w, o.bound);
@@ -308,14 +308,14 @@ fn decode_open(v: &[u8]) -> Res<Open> {
     let mut r = Rd(v);
     let level = if r.u8()? == 1 { Level::Read } else { Level::Sync };
     let by = get_credential(&mut r)?;
-    let ended = get_ended(&mut r)?;
-    let above = get_ended(&mut r)?;
+    let outdated = get_outdated(&mut r)?;
+    let above = get_outdated(&mut r)?;
     let beacon = r.a32()?;
     let found = get_opt(&mut r)?;
     let bound = get_key(&mut r)?;
     let relist = r.u8()? == 1;
     r.end()?;
-    Ok(Open { level, by, beacon, bound, ended, above, found, relist })
+    Ok(Open { level, by, beacon, bound, outdated, above, found, relist })
 }
 
 /// Record `id` as its rows hold it: none once it is gone. O(its members, and with `filter` its
@@ -371,8 +371,8 @@ pub(super) fn load(t: &mut Transaction<'_>, id: &RecordId, filter: bool) -> Res<
     }
     for (s, _, v) in t.record_tag_rows(id, MEMBER)? {
         let mut m = decode_member(&v)?;
-        if let Some((by, ended)) = super::derive(&r.opens, &m.via, &s, (m.class, m.own)) {
-            (m.by, m.ended) = (by, ended);
+        if let Some((by, outdated)) = super::derive(&r.opens, &m.via, &s, (m.class, m.own)) {
+            (m.by, m.outdated) = (by, outdated);
         }
         r.members.insert(s, m);
     }

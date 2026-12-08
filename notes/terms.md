@@ -18,7 +18,7 @@ Each spec term is defined once, where its rule lives; spec/overview.md, Glossary
 - **Path**: what a commit states per thing it writes; vision names it by a retired word (issues/vision-inconsistencies.md).
 - **Grant**: never "edge" for a grant, a grant write or a departure (not a word for a permission). **Edge** only for a graph's, where code or a model treats things as nodes: never in the spec or the API.
 - **May-grant** has no levels: a lower level is an arrangement (a thing holding the lower role with the flag).
-- **Lowering** and **end** are distinct: an end leaves an admin grant with an `until` and is no lowering.
+- **Lowering** and **timed admin write** are distinct: a timed admin write leaves an admin grant with an `until` and is no lowering (spec/validity.md §1.1).
 - **Node**: never "device" (one machine may run many nodes; "device" is the machine).
 - **Accept**: a protocol step taking what is offered. A commit is **valid** or **applied**, never "accepted". A known gap kept because fixing it costs too much is **a violation of the strict model**, filed as a low issue: never an "accepted" leak, limit or loss.
 - No **team**: for an example say "an organization" or "a shared space"; for the concept, a holder or a realm.

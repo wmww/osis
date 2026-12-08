@@ -197,8 +197,8 @@ pub trait Ground: Net {
     /// The position of this node's log the peer on `conn` reported for S (opens' Positions); none
     /// for a member ended for its departure (shown nothing, spec/sync-status.md §2).
     fn reported(&self, conn: ConnId, s: &Unit) -> Option<Position>;
-    /// Whether member S on `conn` is ended (opens, spec/sync-opens.md §6).
-    fn ended(&self, conn: ConnId, s: &Unit) -> bool;
+    /// Whether member S on `conn` is outdated (opens, spec/sync-opens.md §6).
+    fn outdated(&self, conn: ConnId, s: &Unit) -> bool;
     /// The records holding S as a member (opens).
     fn records_holding(&mut self, s: &Unit) -> Result<BTreeSet<RecordId>>;
     /// This node's commits and self-removals with a body under S (engine), whole: what a sync
@@ -477,7 +477,7 @@ impl Status {
                 }
             }
             Moved::Released(_, rid) => self.released(Source::Record(rid)),
-            Moved::Ended(..) => {}
+            Moved::Outdated(..) => {}
         }
     }
 
@@ -1087,7 +1087,7 @@ impl Status {
 
 /// Whether own commit `c`'s body under S is held at a source (§2): an entry recorded held, or one
 /// a source holds present (`known`), or a reader
-/// reported a position at or past where this node's log first held it (never an ended member,
+/// reported a position at or past where this node's log first held it (never an outdated member,
 /// served part of S alone); else nothing S must hold (by read's verdict). A source holding it is
 /// recorded whatever the verdict: one that is may-hold only as this node may not log it (it lost
 /// access) still counts as held only there, for what reads the recorded mark (a leave). A store's position says nothing of an entry: it applies past what it refused for
@@ -1138,13 +1138,13 @@ fn carriers(g: &mut impl Ground, s: &Unit, c: &CommitId) -> Result<Vec<(BlobId, 
 
 /// Whether source `src` on `conn` (with where it stood as it left, for one that left since the
 /// last settle) holds entry `b` of S, first logged here at `first`: shown present there
-/// (`known`), or reported by a reader at or past `first` that is not ended (an ended member is
+/// (`known`), or reported by a reader at or past `first` that is not outdated (an outdated member is
 /// served part of S alone, so its position says nothing of the rest: spec/sync-status.md §2).
 fn holds_entry(g: &mut impl Ground, s: &Unit, b: &BlobId, first: Option<Position>, conn: ConnId, src: &Src, left: Option<LeftAt>) -> bool {
     let shown = g.knows(src.at, conn, s, b);
     let (at, ended) = match left {
-        Some(l) => (l.reported, l.ended),
-        None => (g.reported(conn, s), g.ended(conn, s)),
+        Some(l) => (l.reported, l.outdated),
+        None => (g.reported(conn, s), g.outdated(conn, s)),
     };
     shown || src.class == SourceClass::Reader && !ended && first.is_some_and(|f| at.is_some_and(|p| p >= f))
 }

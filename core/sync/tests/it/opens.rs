@@ -1,4 +1,4 @@
-//! Opens: records, statements, the shared set, filters, Offer and ending (spec/sync-opens.md §3-§6),
+//! Opens: records, statements, the shared set, filters, Offer and outdated opens (spec/sync-opens.md §3-§6),
 //! between honest sides and against hostile scripted peers (harness::scripted). Each test named
 //! for a NetOpen control (core/test/tla/net/NetOpen.tla, `ON_*`) fails when that control's rule
 //! is taken out of `osis_sync::opens`.
@@ -359,7 +359,7 @@ fn a_lost_answer_costs_no_whole_filter() {
     }
 }
 
-// spec/sync-opens.md §5 (filter: A receiver takes additions on a later generation; a whole one
+// spec/sync-opens.md §5 (filter: A receiver takes additions on a later generation; a whole generation
 // replaces additions once they pass its entries), spec/wire.md §11.2 (Beacons): after a lost
 // answer the peer read, both sides count the additions alike: later additions up to the whole
 // one's entries are taken, never closed as breaking the count, and past it a whole one follows.
@@ -582,16 +582,16 @@ fn a_proof_open_ends_at_a_rotation() {
     adv.find(&mut k, K.tid, SourceClass::Store);
     k.table.set(K, Some(store_with(&s1, &[&s0])));
     k.settle();
-    assert!(k.opens.members(adv.peer)[&K].ended.is_some(), "ended");
+    assert!(k.opens.members(adv.peer)[&K].outdated.is_some(), "outdated");
 }
 
-// spec/sync-opens.md §5 (Opening: one on an ended open at that level replaces the open's
+// spec/sync-opens.md §5 (Opening: one on an outdated open at that level replaces the open's
 // credential in place), §6: a holder behind by two rotations is served the first one's ending
 // entries, then, by its next proof, the second's, then opens whole; an older proof shown after a
 // newer one replaces nothing (failed while each proof of an Offer replaced the last, leaving the
 // oldest: a removed holder was served too little to learn its removal).
 #[test]
-fn an_ended_opens_credential_is_replaced_in_place() {
+fn an_outdated_opens_credential_is_replaced_in_place() {
     let (s0, s1, s2) = (StepKeys::new(1, 0), StepKeys::new(1, 1), StepKeys::new(1, 2));
     let mut k = Side::new(3);
     k.table.set(K, Some(store_with(&s2, &[&s1, &s0])));
@@ -601,14 +601,14 @@ fn an_ended_opens_credential_is_replaced_in_place() {
     k.settle();
     let (mut adv, _) = Adv::dials(&mut k, Proven::default(), [2; 32]);
     hit_once(&mut k, &mut adv);
-    let epoch = |k: &Side, adv: &Adv| k.opens.members(adv.peer)[&K].ended.map(|e| e.at.map(|(_, x)| x.n()));
+    let epoch = |k: &Side, adv: &Adv| k.opens.members(adv.peer)[&K].outdated.map(|e| e.at.map(|(_, x)| x.n()));
     assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s0)])[0].code, Code::OK);
     adv.find(&mut k, K.tid, SourceClass::Store);
-    assert_eq!(epoch(&k, &adv), Some(Some(0)), "ended at its proof's epoch");
+    assert_eq!(epoch(&k, &adv), Some(Some(0)), "outdated at its proof's epoch");
     let h = proof_hit(&adv, &s1);
     adv.offer(&mut k, vec![h]);
     k.settle();
-    assert_eq!(epoch(&k, &adv), Some(Some(1)), "a newer proof, not of the head: ended at its epoch");
+    assert_eq!(epoch(&k, &adv), Some(Some(1)), "a newer proof, not of the head: outdated at its epoch");
     // an Offer carries every credential strongest first: an older one takes no newer one's place
     let h = proof_hit(&adv, &s0);
     adv.offer(&mut k, vec![h]);
@@ -621,13 +621,13 @@ fn an_ended_opens_credential_is_replaced_in_place() {
 }
 
 // spec/sync-opens.md §6 (Served out), §5 (Opening; Testing), NetMember
-// MN_linger: an ended open whose peer holds no role closes once streams says its member was served
+// MN_linger: an outdated open whose peer holds no role closes once streams says its member was served
 // everything it is served, and stays closed: the same proof Hit again is refused; a holder the
 // roster still names keeps its open (it opens whole once it catches up). A rotation superseding
 // the spent proof's epoch anew (a fork's: what an open by it serves may grow) lets it open again,
-// ended (failed while an ended open stayed for good, its member told and read at every reconnect).
+// ended (failed while an outdated open stayed for good, its member told and read at every reconnect).
 #[test]
-fn an_ended_open_served_out_closes_and_its_proof_opens_nothing() {
+fn an_outdated_open_served_out_closes_and_its_proof_opens_nothing() {
     let (s0, s1, s2) = (StepKeys::new(1, 0), StepKeys::new(1, 1), StepKeys::new(1, 2));
     for removed in [false, true] {
         let mut k = Side::new(3);
@@ -643,12 +643,12 @@ fn an_ended_open_served_out_closes_and_its_proof_opens_nothing() {
         hit_once(&mut k, &mut adv);
         assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s0)])[0].code, Code::OK);
         adv.find(&mut k, K.tid, SourceClass::Store);
-        assert!(k.opens.members(adv.peer)[&K].ended.is_some(), "ended at its proof's epoch");
+        assert!(k.opens.members(adv.peer)[&K].outdated.is_some(), "outdated at its proof's epoch");
         k.opens.reported(osis_sync::opens::Reported::Served(adv.peer, K));
         k.settle();
         let sent = k.sent();
         if !removed {
-            assert!(k.opens.members(adv.peer)[&K].ended.is_some(), "a holder behind keeps its ended open");
+            assert!(k.opens.members(adv.peer)[&K].outdated.is_some(), "a holder behind keeps its outdated open");
             continue;
         }
         assert!(!k.open(adv.peer, &K), "served out, a removed holder's open closes");
@@ -663,18 +663,18 @@ fn an_ended_open_served_out_closes_and_its_proof_opens_nothing() {
         assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s0)])[0].code, Code::OK, "what it serves may have grown: it opens again");
 
         adv.find(&mut k, K.tid, SourceClass::Store);
-        assert!(k.opens.members(adv.peer).get(&K).is_some_and(|m| m.ended.is_some()), "ended again: {:?}", k.opens.members(adv.peer));
+        assert!(k.opens.members(adv.peer).get(&K).is_some_and(|m| m.outdated.is_some()), "outdated again: {:?}", k.opens.members(adv.peer));
     }
 }
 
-// spec/sync-opens.md §6 (ended: ending entries judged per entry from what this node holds now),
-// spec/sync-streams.md §4 (Ended members: told ended again as what it is served grows); Routes
-// RT_grows: the ending entries of an open ended at s0 grow (a fork's rotation superseding s0,
+// spec/sync-opens.md §6 (outdated: superseding entries judged per entry from what this node holds now),
+// spec/sync-streams.md §4 (Outdated members: told outdated again as what it is served grows); Routes
+// RT_grows: the superseding entries of an open outdated at s0 grow (a fork's rotation superseding s0,
 // logged before it could be judged one), its credential and the head as they were: the member is
-// told ended again, so its peer joins again from where it stands and takes the entry its stream
-// passed (failed while an ended open's service was judged once, from its credential alone).
+// told outdated again, so its peer joins again from where it stands and takes the entry its stream
+// passed (failed while an outdated open's service was judged once, from its credential alone).
 #[test]
-fn an_ended_member_whose_ending_entries_grow_is_told_ended_again() {
+fn an_outdated_member_whose_superseding_entries_grow_is_told_outdated_again() {
     let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
     let mut k = Side::new(3);
     k.table.set(K, Some(store_with(&s1, &[&s0])));
@@ -685,25 +685,25 @@ fn an_ended_member_whose_ending_entries_grow_is_told_ended_again() {
     hit_once(&mut k, &mut adv);
     assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s0)])[0].code, Code::OK);
     adv.find(&mut k, K.tid, SourceClass::Store);
-    let was = k.opens.members(adv.peer)[&K].ended;
-    assert!(was.is_some_and(|e| e.at.is_some()), "ended at its proof's epoch");
+    let was = k.opens.members(adv.peer)[&K].outdated;
+    assert!(was.is_some_and(|e| e.at.is_some()), "outdated at its proof's epoch");
     k.moved.clear();
     k.table.marks.insert(K.tid, [1; 32]);
     let mut c = store_with(&s1, &[&s0]);
-    c.ending = [1; 32];
+    c.superseding = [1; 32];
     k.table.set(K, Some(c));
     k.settle();
-    let now = k.opens.members(adv.peer)[&K].ended;
+    let now = k.opens.members(adv.peer)[&K].outdated;
     assert!(now.is_some_and(|e| e.at == was.unwrap().at) && now != was, "same epoch, what it serves grew: {now:?}");
-    assert!(k.moved.iter().any(|m| matches!(m, Moved::Ended(c, s) if *c == adv.peer && *s == K)), "told ended again: {:?}", k.moved);
+    assert!(k.moved.iter().any(|m| matches!(m, Moved::Outdated(c, s) if *c == adv.peer && *s == K)), "told outdated again: {:?}", k.moved);
 }
 
-// spec/sync-opens.md §6 (ended); Routes RT_grows (randomized differential): over random moves of what
-// decides the ending entries, of the head and of which epochs are held, an ended member's service
-// is always the one its credential's epoch and the ending entries held now give, and every move of
-// it is told (failed while an ended open kept the service it was first judged at).
+// spec/sync-opens.md §6 (outdated); Routes RT_grows (randomized differential): over random moves of what
+// decides the superseding entries, of the head and of which epochs are held, an outdated member's service
+// is always the one its credential's epoch and the superseding entries held now give, and every move of
+// it is told (failed while an outdated open kept the service it was first judged at).
 #[test]
-fn an_ended_members_service_follows_its_ending_entries() {
+fn an_outdated_members_service_follows_its_superseding_entries() {
     let keys: Vec<StepKeys> = (0..3).map(|n| StepKeys::new(1, n)).collect();
     for seed in 0..40u64 {
         let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
@@ -722,7 +722,7 @@ fn an_ended_members_service_follows_its_ending_entries() {
         hit_once(&mut k, &mut adv);
         assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &keys[0])])[0].code, Code::OK);
         adv.find(&mut k, K.tid, SourceClass::Store);
-        let mut seen = k.opens.members(adv.peer)[&K].ended;
+        let mut seen = k.opens.members(adv.peer)[&K].outdated;
         let mut head = 1;
         for step in 0..12 {
             k.moved.clear();
@@ -732,13 +732,13 @@ fn an_ended_members_service_follows_its_ending_entries() {
                 _ => drop(k.table.epochs.insert(keys[2].pk(), 2)),
             }
             let mut c = store_with(&keys[head], &keys[..head].iter().collect::<Vec<_>>());
-            c.ending = [k.table.marks.get(&K.tid).map_or(0, |m| m[0]); 32];
+            c.superseding = [k.table.marks.get(&K.tid).map_or(0, |m| m[0]); 32];
             k.table.set(K, Some(c));
             k.settle();
-            let Some(m) = k.opens.members(adv.peer).get(&K).map(|m| m.ended) else { break };
-            let want = osis_sync::opens::holds::Holds::ended(&mut k.table, &K.tid, &Credential::SyncProof(keys[0].pk()), None);
+            let Some(m) = k.opens.members(adv.peer).get(&K).map(|m| m.outdated) else { break };
+            let want = osis_sync::opens::holds::Holds::outdated(&mut k.table, &K.tid, &Credential::SyncProof(keys[0].pk()), None);
             assert_eq!(m, Some(want), "seed {seed} step {step}: served as held now");
-            let told = k.moved.iter().any(|x| matches!(x, Moved::Ended(c, s) if *c == adv.peer && *s == K));
+            let told = k.moved.iter().any(|x| matches!(x, Moved::Outdated(c, s) if *c == adv.peer && *s == K));
             assert_eq!(told, m != seen, "seed {seed} step {step}: each move told, none other");
             seen = m;
         }
@@ -777,7 +777,7 @@ fn a_spent_proof_of_an_epoch_not_held_opens_again_once_held() {
 
 // spec/sync-opens.md §6 (Served out: its credential opens nothing more), on the tester's side:
 // store K, a removed holder, Hits Adv's s0 proof; before Adv answers, Adv's own Hit on it opens K
-// ended, served out. Adv's answer then opens nothing by the spent proof (fails with the tester's
+// outdated, served out. Adv's answer then opens nothing by the spent proof (fails with the tester's
 // spent check off).
 #[test]
 fn an_answer_after_the_testers_open_was_served_out_opens_nothing() {
@@ -795,7 +795,7 @@ fn an_answer_after_the_testers_open_was_served_out_opens_nothing() {
     let Some(Msg::Offer { id, .. }) = of_kind(&k.sent(), 37).pop() else { panic!("K Hits the s0 proof Adv shows") };
     assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s0)])[0].code, Code::OK);
     adv.find(&mut k, K.tid, SourceClass::Store);
-    assert!(k.opens.members(adv.peer)[&K].ended.is_some(), "ended at its proof's epoch");
+    assert!(k.opens.members(adv.peer)[&K].outdated.is_some(), "outdated at its proof's epoch");
     k.opens.reported(osis_sync::opens::Reported::Served(adv.peer, K));
     k.settle();
     assert!(!k.open(adv.peer, &K), "served out");
@@ -810,7 +810,7 @@ fn an_answer_after_the_testers_open_was_served_out_opens_nothing() {
 }
 
 /// Store `a` at step 1 keeps `n` things unread and holds no role for `b` on any; store `b` never
-/// acts on its removal: it holds step 0 alone, so every open is ended at `a`. Once each member
+/// acts on its removal: it holds step 0 alone, so every open is outdated at `a`. Once each member
 /// is served out (`Reported::Served`), the pair reconnects with nothing changed: `a`'s opens work,
 /// its members on the new connection and the Hits `b` sends.
 fn removed_reconnect(n: u8) -> (osis_sync::opens::Work, usize, usize) {
@@ -827,7 +827,7 @@ fn removed_reconnect(n: u8) -> (osis_sync::opens::Work, usize, usize) {
     }
     let mut p = Pair::new(a, b, account(1), account(2));
     p.settle();
-    assert!(ks.iter().all(|k| p.a.opens.members(p.ca).get(k).is_some_and(|m| m.ended.is_some())), "ended at a");
+    assert!(ks.iter().all(|k| p.a.opens.members(p.ca).get(k).is_some_and(|m| m.outdated.is_some())), "outdated at a");
     for k in &ks {
         p.a.opens.reported(osis_sync::opens::Reported::Served(p.ca, *k));
     }
@@ -844,8 +844,8 @@ fn removed_reconnect(n: u8) -> (osis_sync::opens::Work, usize, usize) {
 
 // spec/sync-opens.md §6 (Served out), §5 (Testing: a Hit refused is tried again only once P is
 // re-marked): a removed store that never acts on its removal, once
-// served out, costs a reconnect as much at 10n things as at n: no ended member is told or read
-// again, and it Hits nothing (failed while an ended open stayed for good: one member per thing
+// served out, costs a reconnect as much at 10n things as at n: no outdated member is told or read
+// again, and it Hits nothing (failed while an outdated open stayed for good: one member per thing
 // at each reconnect).
 #[test]
 fn a_removed_store_served_out_reconnects_flat() {
@@ -854,9 +854,9 @@ fn a_removed_store_served_out_reconnects_flat() {
     assert_eq!(small, large);
 }
 
-// spec/sync-opens.md §5 (Opening: a credential below an ended open's level replaces it, the units
+// spec/sync-opens.md §5 (Opening: a credential below an outdated open's level replaces it, the units
 // needing that level staying ended): a reader lowered to sync Hits
-// its sync proof, of the head, on its read open ended by the read rotation; the thing unit, which
+// its sync proof, of the head, on its read open outdated by the read rotation; the thing unit, which
 // needs read, stays served what ends its read epoch, never whole (failed while the replacement
 // made the open whole at read under a sync credential).
 #[test]
@@ -871,8 +871,8 @@ fn a_lower_credential_never_serves_a_higher_open() {
     let read = OfferItem::Hit { hit: adv.hit_on(&s0.read, &S), sig: None, level: osis_proto::Level::Read };
     assert_eq!(adv.offer(&mut k, vec![read])[0].code, Code::OK);
     adv.find(&mut k, S.tid, SourceClass::Reader);
-    let ended = |k: &Side, adv: &Adv| k.opens.members(adv.peer).get(&S).map(|m| m.ended.map(|e| e.at.map(|(r, x)| (r, x.n()))));
-    assert_eq!(ended(&k, &adv), Some(Some(Some((osis_base::Role::Read, 0)))), "an older read proof: ended at read");
+    let ended = |k: &Side, adv: &Adv| k.opens.members(adv.peer).get(&S).map(|m| m.outdated.map(|e| e.at.map(|(r, x)| (r, x.n()))));
+    assert_eq!(ended(&k, &adv), Some(Some(Some((osis_base::Role::Read, 0)))), "an older read proof: outdated at read");
     let sync = proof_hit(&adv, &s1);
     assert_eq!(adv.offer(&mut k, vec![sync])[0].code, Code::OK);
     k.settle();
@@ -1850,7 +1850,7 @@ fn a_sources_class_follows_what_the_peer_holds() {
 }
 
 // spec/sync-opens.md §4 (Source: a side declares its own class when it names S or answers it;
-// which credential opened the open says nothing of it): store K Hits the sync proof Adv shows;
+// which credential opened the open says nothing of the class): store K Hits the sync proof Adv shows;
 // K comes to read S before Adv's answer arrives. The member found then is at K's class then.
 #[test]
 fn an_answer_after_the_testers_class_moved_opens_nothing_at_the_old_class() {
@@ -2009,8 +2009,8 @@ fn a_removal_from_the_mint_admin_while_away_serves_nothing_after_it() {
     assert!(!w.engine(2).roster(&m).contains_key(&a2), "node 2 took its removal");
 }
 
-// spec/sync-opens.md §4 Admissible (shows: each held read epoch's read proof), §6 (ended: served
-// only the ending entries of its credential's epoch): node 2 reads t from node 0 alone and never met node 1. Node
+// spec/sync-opens.md §4 Admissible (shows: each held read epoch's read proof), §6 (outdated: served
+// only the superseding entries of its credential's epoch): node 2 reads t from node 0 alone and never met node 1. Node
 // 0 removes node 2 and writes while node 2 is away; node 1 takes both. Meeting node 1 for the
 // first time, node 2 opens t by its older read proof (node 1 shows it): it takes its removal and
 // is served nothing written after, though node 1's log moved past the rotation before the open.
@@ -2127,12 +2127,12 @@ fn claimant(head: &StepKeys, claim: &osis_crypto::SigningSecret) -> osis_sync::o
     osis_sync::opens::holds::Creds { holding: Some(osis_sync::types::Holding::Read), tests: vec![osis_sync::opens::cred::Tested::ClaimKey { key: Box::new(claim.clone()), sync: head.pk() }], ..Default::default() }
 }
 
-// spec/sync-opens.md §4 (One open rule) and §6 (the head moved past its sync key, or past the one its claim was bound to): a claim
+// spec/sync-opens.md §4 (One open rule) and §6 (the head moved past its sync key or past the one its claim was bound to): a claim
 // key among the head claim keys opens S whole, proven by an open signature by it, its answer by
-// the replier's head sync key; one no longer a head claim key is ended, served up to its step's
+// the replier's head sync key; one no longer a head claim key is outdated, served up to its step's
 // end. A grantee holding no secret of S opens a store by its claim key, whole on both sides; the
 // store's head moves past the claim key's epoch and its member is
-// ended, not closed at once.
+// outdated, not closed at once.
 #[test]
 fn a_claim_key_opens_whole_and_ends_at_a_head_move() {
     let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
@@ -2145,11 +2145,11 @@ fn a_claim_key_opens_whole_and_ends_at_a_head_move() {
     p.run();
     assert!(p.a.open(p.ca, &K) && p.b.open(p.cb, &K), "opened by the claim both ways");
     let at_store = p.b.opens.members(p.cb)[&K].clone();
-    assert_eq!((at_store.by, at_store.ended), (Credential::ClaimKey(claim.verifying_key().to_bytes()), None), "whole");
+    assert_eq!((at_store.by, at_store.outdated), (Credential::ClaimKey(claim.verifying_key().to_bytes()), None), "whole");
     // the head moves: the claim is bound to an older step now
     p.b.table.set(K, Some(store_with(&s1, &[&s0])));
     p.b.settle();
-    assert!(p.b.opens.members(p.cb).get(&K).is_some_and(|m| m.ended.is_some()), "ended at its step's end");
+    assert!(p.b.opens.members(p.cb).get(&K).is_some_and(|m| m.outdated.is_some()), "outdated at its step's end");
 }
 
 // spec/sync-opens.md §4 One open rule (a head claim key): the grantee opened K by its claim key
@@ -2170,7 +2170,7 @@ fn a_claim_open_stays_whole_once_its_holder_holds_proofs() {
     p.a.table.set(K, Some(reader(&s0, &[])));
     p.a.settle();
     let m = p.a.opens.members(p.ca)[&K].clone();
-    assert_eq!((m.by, m.ended), (Credential::ClaimKey(claim.verifying_key().to_bytes()), None), "whole");
+    assert_eq!((m.by, m.outdated), (Credential::ClaimKey(claim.verifying_key().to_bytes()), None), "whole");
 }
 
 // spec/sync-opens.md §5 (Proof an answer carries: for a claim an open signature by the sync key of
@@ -2891,14 +2891,14 @@ fn changes_named_on_a_lost_connection_are_named_again() {
     assert_eq!(units_named(&p.log), 6, "named again, nothing listed");
 }
 
-// spec/sync-opens.md §6 (ended: ending entries judged per entry from what this node holds now); Routes RT_grows,
-// the engine's half of `Creds::ending`: node 2 reads t; node 0 rotates t while node 2 is away.
-// When the rotation reaches node 2, the ending entries of each epoch it supersedes grow there
-// (`Engine::ending_mark`), and `Engine::ending_marks`, which makes t due so ended opens are judged
-// again (`an_ended_members_service_follows_its_ending_entries`), moves with them; while no
-// ending mark moves, neither does it.
+// spec/sync-opens.md §6 (outdated: superseding entries judged per entry from what this node holds now); Routes RT_grows,
+// the engine's half of `Creds::superseding`: node 2 reads t; node 0 rotates t while node 2 is away.
+// When the rotation reaches node 2, the superseding entries of each epoch it supersedes grow there
+// (`Engine::superseding_mark`), and `Engine::superseding_marks`, which makes t due so outdated opens are judged
+// again (`an_outdated_members_service_follows_its_superseding_entries`), moves with them; while no
+// superseding mark moves, neither does it.
 #[test]
-fn a_rotation_moves_the_ending_marks_of_what_it_supersedes() {
+fn a_rotation_moves_the_superseding_marks_of_what_it_supersedes() {
     use osis_base::Role;
     let (mut w, t, _) = crate::harness::history::three(crate::harness::history::Gives::Reads, 2);
     let s = Unit::thing(t);
@@ -2908,7 +2908,7 @@ fn a_rotation_moves_the_ending_marks_of_what_it_supersedes() {
     old.sort();
     old.dedup();
     assert!(!old.is_empty(), "node 2 reads t");
-    let marks = |w: &mut crate::harness::World| (old.iter().map(|(r, e)| w.engine(2).ending_mark(&s, *r, e).unwrap()).collect::<Vec<_>>(), w.engine(2).ending_marks(&s).unwrap());
+    let marks = |w: &mut crate::harness::World| (old.iter().map(|(r, e)| w.engine(2).superseding_mark(&s, *r, e).unwrap()).collect::<Vec<_>>(), w.engine(2).superseding_marks(&s).unwrap());
     let was = marks(&mut w);
     w.partition(0, 2);
     w.partition(1, 2);
@@ -2918,8 +2918,8 @@ fn a_rotation_moves_the_ending_marks_of_what_it_supersedes() {
     w.heal();
     w.run();
     let now = marks(&mut w);
-    assert!(now.0.iter().zip(&was.0).any(|(a, b)| a != b), "the rotation grew the ending entries of an epoch it supersedes");
-    assert_ne!(now.1, was.1, "and moved the ending marks");
+    assert!(now.0.iter().zip(&was.0).any(|(a, b)| a != b), "the rotation grew the superseding entries of an epoch it supersedes");
+    assert_ne!(now.1, was.1, "and moved the superseding marks");
 }
 
 // issues/resource-limits.md (Stranger records evict honest ones): a peer sharing nothing, proving a fresh thing, makes a

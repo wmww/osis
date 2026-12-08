@@ -837,7 +837,7 @@ impl Engine {
         self.follow_certificates()?;
         let walk = self.core.certified.walk.get(&crate::sync::Unit::thing(*g)).cloned().unwrap_or_default();
         let walked = match cert {
-            // the walk's excerpt on `g` itself (a readable end): `g`'s role entries, which a node
+            // the walk's excerpt on `g` itself (a readable excerpt): `g`'s role entries, which a node
             // keeping `g` unread reads
             Cert::Copy(id) if self.own_walk_excerpt(g, id, parts) => true,
             Cert::Copy(id) => walk.reads(id, parts),
@@ -846,7 +846,7 @@ impl Engine {
         Ok(if walked { Role::Sync } else { Role::Read })
     }
 
-    /// Whether `parts` of `c` are all of the walk's excerpt of `c` on `g` itself (`readable_end`).
+    /// Whether `parts` of `c` are all of the walk's excerpt of `c` on `g` itself (`readable_excerpt`).
     fn own_walk_excerpt(&mut self, g: &Tid, c: &CommitId, parts: &[usize]) -> bool {
         let excerpt = self.excerpt_parts(c, g, crate::per_unit::certs::Excerpt::Evidence);
         !parts.is_empty() && parts.iter().all(|ai| excerpt.contains(ai))
@@ -875,7 +875,7 @@ impl Engine {
         })
     }
 
-    /// The readable end of role commit `c` on `g` (spec/sync-judgement.md §2 Certificate blobs):
+    /// The readable excerpt of role commit `c` on `g` (spec/sync-judgement.md §2 Certificate blobs):
     /// the walk's excerpt of `c` on `g` (its grant-class parts held), which goes also as a
     /// certificate copy at its certificate epoch under `g`'s thing unit where `c`'s body there is
     /// wrapped under an epoch that is neither it nor one it supersedes (directly or through
@@ -888,9 +888,9 @@ impl Engine {
     /// J's wrap: E reaches H as its body or as this copy. Its inputs are signed commits held here
     /// (E's header and parts, the givers' boxes and evidence); a removed node forges none of them,
     /// and the copy is checked against E's header as any copy (spec/sync-judgement.md §2 Copies).
-    pub(crate) fn readable_end(&mut self, g: &Tid, c: &CommitId) -> Result<Option<crate::per_unit::Parts>> {
+    pub(crate) fn readable_excerpt(&mut self, g: &Tid, c: &CommitId) -> Result<Option<crate::per_unit::Parts>> {
         #[cfg(test)]
-        if READABLE_ENDS_OFF.with(std::cell::Cell::get) {
+        if READABLE_EXCERPTS_OFF.with(std::cell::Cell::get) {
             return Ok(None);
         }
         let Some(h) = self.header(c) else { return Ok(None) };
@@ -1210,9 +1210,9 @@ pub struct CertEpochs {
 
 #[cfg(test)]
 thread_local! {
-    /// Tests: readable ends disabled on this thread (`Engine::readable_end` gives none), so a
+    /// Tests: readable excerpts disabled on this thread (`Engine::readable_excerpt` gives none), so a
     /// differential shows what the rule decides.
-    pub(crate) static READABLE_ENDS_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    pub(crate) static READABLE_EXCERPTS_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// The order certificate epochs are least by (spec/crypto.md §4): n, ties by lowest nonce.
