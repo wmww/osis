@@ -1217,7 +1217,8 @@ pub struct Core {
     pub names_left: BTreeSet<(Tid, CommitId)>,
     /// Stamped per thing as what decides whether a role commit there gives moves
     /// (`Core::roles_moved`), read by `Engine::role_moves`.
-    /// Written as removals, so the stamps stay bounded by the container's pruning whatever moves.
+    /// Written as removals, so the stamps stay bounded by the container's pruning whatever moves;
+    /// put back by a rollback (`Stamps::restored`).
     pub role_moves: osis_base::memo::Stamps,
     /// Parts on counted aspects whose hold, validity or body moved (`Core::note_kept`): their
     /// history's strongs judged at the next closure settle (`refs::kept::settle`).
@@ -2004,6 +2005,9 @@ impl Core {
             // drops what it may have read of blobs it held (`forget_reach_since`)
             tree_reach: _,
             reach_log: _,
+            // stamps a rollback puts back (`Stamps::restored`): a rolled-back transaction, a
+            // trial switch among them (`Engine::trial_side`), owes no pull
+            role_moves: _,
             // memos: each answer holds while what it read does (`memo`); the stamps of what a
             // rollback restores move
             epochs_of: _,
@@ -2091,8 +2095,6 @@ impl Core {
             drop_due: _,
             names_moved: _,
             names_left: _,
-            // a stamp moved by an undone write only owes one more pull
-            role_moves: _,
             kept_due: _,
             kept_things_due: _,
             freed_due: _,
@@ -2452,7 +2454,7 @@ impl Core {
             drop_due: BTreeSet::new(),
             names_moved: BTreeSet::new(),
             names_left: BTreeSet::new(),
-            role_moves: osis_base::memo::Stamps::named("role moves"),
+            role_moves: osis_base::memo::Stamps::named("role moves").restored(),
             kept_due: BTreeSet::new(),
             kept_things_due: BTreeSet::new(),
             freed_due: BTreeSet::new(),

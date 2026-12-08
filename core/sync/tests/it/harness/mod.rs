@@ -1432,13 +1432,16 @@ impl World {
     /// log it does). Not while a node lies (it may withhold). A certificate S carries at the
     /// holder (its things' certificates name the commit) is owed only to a reader whose own
     /// certificates of S name it; a body the reader deleted is owed nowhere it serves S outdated
-    /// (spec/sync-opens.md §6: the holder is served no deletion).
+    /// (spec/sync-opens.md §6: the holder is served no deletion). Only between nodes on one
+    /// side (`disputes::trust_set`): another side's writes are no reader's to hold
+    /// (spec/validity.md §5.2 Another side's writes).
     fn unreached_must_holds(&mut self) {
         if !self.liars.is_empty() {
             return;
         }
         let mut lost = Vec::new();
         let on: Vec<usize> = (0..self.nodes.len()).filter(|j| self.online(*j)).collect();
+        let sides: BTreeMap<usize, _> = on.iter().map(|&i| (i, crate::disputes::trust_set(self.engine(i)))).collect();
         for &j in &on {
             let peers: BTreeMap<ConnId, usize> = self.net.links.iter().filter(|((m, _), _)| *m == j).map(|((_, c), (t, _))| (*c, *t)).collect();
             for (s, h) in self.store(j).syncs() {
@@ -1452,6 +1455,9 @@ impl World {
                 let secrets: Vec<_> = t.iter().flat_map(|t| self.engine(j).opening_secrets_of(t)).flat_map(|x| [x.clone(), osis_crypto::roles_secret(&x)]).collect();
                 let certified_at_j = self.certified(j, &t);
                 for (i, capped) in holders {
+                    if sides.get(&i) != sides.get(&j) {
+                        continue;
+                    }
                     let held_at_i: BTreeSet<Tid> = self.store(i).syncs().contains_key(&s).then_some(s.tid).into_iter().collect();
                     let certified_at_i = self.certified(i, &held_at_i);
                     for (_, c) in self.musts(i, Some(&s)) {

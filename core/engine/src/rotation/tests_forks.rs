@@ -659,9 +659,9 @@ fn a_write_waits_on_the_side_excluding_its_epoch_and_returns_on_switching_back()
 // notes/forks-principle.md piece 5 (a trial switch per side): `Engine::trial_side` reads the node
 // as the other side reads it and leaves nothing of it. Bob, on b's side, holds his write under
 // the epoch b's side made; inside a trial of a's side it waits, and after it the write is
-// applied, the side recorded as before, and an open and a rebuild equal the node (the index
-// check). Fails where the trial is a choice not undone, or undoes the store but not the
-// indexes.
+// applied, the side recorded as before, `Engine::role_moves` unmoved (no budget marks owed), and
+// an open and a rebuild equal the node (the index check). Fails where the trial is a choice not
+// undone, undoes the store but not the indexes, or leaves the role moves its walk stamped.
 #[test]
 fn a_trial_switch_reads_the_other_side_and_leaves_nothing() {
     let (mut lp, t, _, y2, ps, (w, _)) = sided(true);
@@ -671,11 +671,11 @@ fn a_trial_switch_reads_the_other_side_and_leaves_nothing() {
     let c = lp.peers[BOB].commit(m).unwrap().unwrap();
     let e = &mut lp.peers[BOB].engine;
     let (op, holder) = e.dispute_of(w).unwrap();
-    let before = (e.side_of(w), e.roster(&t));
+    let before = (e.side_of(w), e.roster(&t), e.role_moves(&crate::sync::Unit::thing(t)).unwrap());
     let a = ps[A];
     let inside = e.trial_side(w, op, holder, false, |tx| (tx.core.ix.pending.contains_key(&c), tx.core.roster_of(&t).contains_key(&a))).unwrap();
     assert_eq!(inside, (true, true), "on a's side: the write waits and a stands");
-    assert_eq!((e.side_of(w), e.roster(&t)), before, "the side and roster as before");
+    assert_eq!((e.side_of(w), e.roster(&t), e.role_moves(&crate::sync::Unit::thing(t)).unwrap()), before, "the side, roster and role moves as before");
     assert!(!e.core.ix.pending.contains_key(&c));
     assert_eq!(e.get(&y2, &Ak::new(REG).unwrap()).unwrap(), Some(Value::Int(7)));
     e.check_index();

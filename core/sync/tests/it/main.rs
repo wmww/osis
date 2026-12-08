@@ -2,6 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod differential;
+mod disputes;
 mod faults;
 mod flows;
 mod growth;
