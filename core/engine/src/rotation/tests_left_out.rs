@@ -327,6 +327,54 @@ fn a_joined_write_waits_once_its_epoch_does() {
     assert!(reads_key(lp, DAVE, y, "k"), "the write joins again with its epoch");
 }
 
+/// As above, the write dropped as covered first: Bob compacts it under a later epoch Dave does
+/// not know. Once the write's epoch waits, the write waits too, its body fetched again, as at a
+/// node given the rotation first, where a waiting part keeps its body (spec/commits.md §4 Apply,
+/// spec/history.md §4 Keep bounds; failed: it stayed dropped as covered, its commit not pending).
+#[test]
+fn a_write_dropped_as_covered_waits_once_its_epoch_does() {
+    let mut w = world(true);
+    let lp = &mut w.lp;
+    send_skipping(lp, P, BOB, &BTreeSet::new());
+    let before = lp.commit_ids(BOB);
+    lp.role_duties(BOB).unwrap();
+    let first: BTreeSet<CommitId> = lp.commit_ids(BOB).difference(&before).copied().collect();
+    assert!(!first.is_empty(), "Bob rotates Y first");
+    let before = lp.commit_ids(BOB);
+    put_on(lp, BOB, w.y, "k", 1);
+    let write = *lp.commit_ids(BOB).difference(&before).next().unwrap();
+    let written = newest_read(lp, BOB, w.y).unwrap();
+    let y = w.y;
+    let before = lp.commit_ids(BOB);
+    super::tests::rotate_as(lp, BOB, y, &BTreeSet::from([Role::Sync, Role::Read]), &[]).unwrap();
+    let later: BTreeSet<CommitId> = lp.commit_ids(BOB).difference(&before).copied().collect();
+    put_on(lp, BOB, y, "j", 2);
+    let ak = osis_base::Ak::new("x:m.0").unwrap();
+    lp.peers[BOB].engine.snapshot(&y, &ak).unwrap().unwrap();
+    // Dave: the write and its cover, neither rotation
+    let skip: BTreeSet<CommitId> = first.iter().chain(&later).copied().chain([w.rm]).collect();
+    send_skipping(lp, BOB, DAVE, &skip);
+    // node-sync's covered drop (refused unless a held valid snapshot covers it)
+    lp.peers[DAVE].engine.drop_body(&write, &y, &ak).unwrap();
+    let part = |lp: &LocalPeer| {
+        let m = lp.peers[DAVE].engine.core.ix.commits.get(&write).unwrap();
+        m.hold(m.aspect(&y, &ak).unwrap()).cloned()
+    };
+    assert!(matches!(part(lp), Some(crate::engine::Hold::Dropped(d)) if d.as_cover()), "the write drops as covered: {:?}", part(lp));
+    // the write's epoch: waiting at Dave (no removal)
+    for pk in lp.packages_for(BOB, DAVE).unwrap().into_iter().filter(|p| first.contains(&p.id)) {
+        let _ = lp.peers[DAVE].receive(&pk.bytes, pk.blobs.clone());
+    }
+    assert!(lp.peers[DAVE].engine.epochs(&y).unwrap().read.get(&written).is_some_and(|i| i.waiting), "Bob's epoch waits at Dave");
+    assert!(matches!(part(lp), Some(crate::engine::Hold::Missing(_))), "the write is no longer covered: {:?}", part(lp));
+    // fetched again, it waits with its epoch
+    send_skipping(lp, BOB, DAVE, &skip);
+    let pending = lp.peers[DAVE].engine.pending();
+    assert!(pending.iter().any(|(c, r)| *c == write && matches!(r, crate::Reason::Epoch(t, e) if *t == y && *e == written)), "the write waits for its epoch: {pending:?}");
+    send_skipping(lp, P, DAVE, &BTreeSet::new());
+    assert!(lp.peers[DAVE].engine.pending().iter().all(|(c, _)| *c != write), "the write joins with its epoch");
+}
+
 /// X holds read on Y; Bob, knowing the removal but holding no keyset of X made since, rotates Y
 /// leaving X out, recorded with the removal for cause. Dave, lacking the removal, takes that epoch
 /// in only once he holds it (spec/keys.md §5 Held keyset: a keyset is held only with the causes

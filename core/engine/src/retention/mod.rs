@@ -654,6 +654,17 @@ pub(crate) fn unhold(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
     Ok(())
 }
 
+/// Part `ai` of `c`, dropped as covered, leaves the state for want of its body
+/// (`apply::atomic::wait_again`): missing and fetched again (`reopen_to_fetch`), its copy waiting
+/// on arrival; the aspect read again without what its covers' copies gave as its writes.
+pub(crate) fn unhold_dropped(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
+    reopen_to_fetch(tx, c, ai)?;
+    if let Some(a) = tx.core.ix.commits.get(c).and_then(|m| m.header.aspects.get(ai).cloned()) {
+        crate::apply::rebuild(tx, &a.tid, &a.ak)?;
+    }
+    Ok(())
+}
+
 /// Missing part `ai` of `c` judged invalid is dropped as invalid (`drop_invalid`): no body, so
 /// nothing its body judged is kept.
 fn drop_missing_invalid(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
