@@ -32,7 +32,7 @@ osis-schema/osis_schema 0.0013
 osis-sim/it 19
 osis-sim/osis_sim 0.0013
 osis-store/it 17
-osis-store/osis_store 2.6
+osis-store/osis_store 4
 osis-sync/it 1800
 osis-sync/osis_sync 0.0014
 osis-transport/it 5.7

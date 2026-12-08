@@ -19,3 +19,5 @@ osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=578145537931,OSIS
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=578145537935,OSIS_ORDER_LEN=60 issues/rotate-first-order-seeds.md seed 578145537935, Addenda
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=578145537936,OSIS_ORDER_LEN=60 issues/rotate-first-order-seeds.md seed 578145537936, Purges
 osis-engine/order::held_set_decides_exhaustive rate:OSIS_ORDER_SEED=158330171871,OSIS_ORDER_LEN=40 issues/rotate-first-order-seeds.md shows other than the node keeping every body
+osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=12208942455,OSIS_ORDER_LEN=60 issues/rotate-first-order-seeds.md seed 12208942455, Addenda
+osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=12208942459,OSIS_ORDER_LEN=60 issues/rotate-first-order-seeds.md seed 12208942459, RecordOnly
