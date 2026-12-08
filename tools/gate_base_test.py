@@ -173,8 +173,9 @@ try:
     code, lines = summary()
     got = [l for l in lines if l.startswith(("NEW", "ON-BASE", "seed", "base replay"))]
     sha = base[:9]
-    check("searched: one build", "1 builds searched where 2 NEW tests first fail" in r.stdout, True)
-    blame = lambda c, subj: f"; first fails at {c[:9]} ({subj}): a commit of another job makes it that job's regression"
+    # some_plain fails at "other" (one build); fresh passes there, so HEAD ("job") is built to confirm it
+    check("searched: two builds", "2 builds searched where 2 NEW tests first fail" in r.stdout, True)
+    blame = lambda c, subj: f"; first fails at {c[:9]} ({subj})"
     check("on base", (code, sorted(got)), (1, sorted([
         f"ON-BASE gate.properties  all_plain: its failing seeds fail on the base {sha} too: failing on main, so add its known line (tools/known_failures.txt; notes/gate.md, Known failures)",
         "seed 2 (replay: PROBE_START=2 PROBE_SEEDS=1 cargo test -p probe --test it -- --ignored --exact all_plain) (fails on the base too)",
@@ -201,5 +202,29 @@ try:
     check("NEW-TEXT passing on the base", (code, [l.split(": ")[0] for l in lines if l.startswith("NEW") and "some_plain" in l]), (1, ["NEW-TEXT gate.properties  some_plain"]))
 finally:
     shutil.rmtree(d, ignore_errors=True)
+
+# the search alone, over a fake probe: each unit fails from its point on (None: never; "flaky":
+# fails at HEAD in the gate only); a set of points whose builds fail
+sys.path.insert(0, TOOLS)
+import gate_base
+
+
+def searched(n, firsts, broken=(), cap=gate_base.MAX_PROBES):
+    probes = []
+
+    def probe(at, group):
+        probes.append(at)
+        return {i: None if at in broken else firsts[i] is not None and firsts[i] != "flaky" and at >= firsts[i] for i in group}
+    found, builds = gate_base.search(n, len(firsts), probe, cap)
+    return found, builds, probes
+
+
+check("search: one commit before HEAD", searched(2, [0]), ([(-1, 0, "found")], 1, [0]))
+check("search: fails at every probe", searched(8, [0]), ([(-1, 0, "found")], 3, [3, 1, 0]))
+check("search: HEAD's own", searched(4, [3]), ([(2, 3, "found")], 3, [1, 2, 3]))
+check("search: passes everywhere, HEAD too", searched(4, ["flaky"]), ([(3, 3, "unreproduced")], 3, [1, 2, 3]))
+check("search: a build between fails", searched(8, [5], broken={5}), ([(3, 7, "build")], 2, [3, 5]))
+check("search: capped", searched(64, [40]), ([(39, 43, "cap")], 4, [31, 47, 39, 43]))
+check("search: probes shared", searched(8, [2, 1]), ([(1, 2, "found"), (0, 1, "found")], 4, [3, 1, 2, 0]))
 print("gate base: " + ("FAILED" if fails else "ok"))
 sys.exit(fails)

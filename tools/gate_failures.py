@@ -48,7 +48,7 @@ and `gate: unit REPLAY`). A failing test whose every NEW unit failed there too i
 on main, listed for a known line, counted with the KNOWN ones (exit 3 when nothing is NEW); one with
 some is NEW, its seeds failing on the base marked so. When the base is older than main's own part
 of HEAD (a `--base` gate of a change already on main), one such seed per NEW test is searched for
-the commit where it first fails (FIRST_STAGE, its log's line `gate: first NAME GOOD BAD N SUBJECT`),
+the commit where it first fails (FIRST_STAGE, its log's line `gate: first NAME GOOD BAD N WHY SUBJECT`),
 which the summary names.
 
 A listed NAME that ran and passed in every stage that ran it (a `test NAME ... ok` line, a sim
@@ -113,7 +113,7 @@ BASE = re.compile(r"^gate: base (\S+) (\S+)\ngate: unit (.+)$", re.M)
 BASE_NONE = re.compile(r"^gate: base none: (.*)$", re.M)
 # its search, under a --base gate, for the commit since the base where a NEW test's seed first fails
 FIRST_STAGE = "gate.first"
-FIRST = re.compile(r"^gate: first (\S+) (\S+) (\S+) (\d+) ?(.*)$", re.M)
+FIRST = re.compile(r"^gate: first (\S+) (\S+) (\S+) (\d+) (\w+) ?(.*)$", re.M)
 SIM_REPLAY = re.compile(r'osis_sim::replay\("\w+", \d+\)')
 COUNTS = re.compile(r"^counts:((?:[^\s=,]+=\d+)(?:,[^\s=,]+=\d+)*)$")
 SETTING = re.compile(r"^-$|^(\w+=[^\s,]*)(,\w+=[^\s,]*)*$")
@@ -160,7 +160,8 @@ def known(root=ROOT):
             errs.append(f"{KNOWN}:{n}: {issue}: no such issue file (fixed? drop the line)")
             continue
         # the gate draws random seeds: a pattern naming the REPRO's own seed marks none of them KNOWN
-        if repro.startswith("rate:") and any(len(v) > 2 and v in pat for v in re.findall(r"\d+", repro)):
+        seeds = [v for k, v in re.findall(r"(?:^|,)(\w*?)=?(\d+)(?=,|$)", repro[5:]) if not k or k.endswith(("_SEED", "_START"))] if repro.startswith("rate:") else []
+        if any(re.search(rf"(?<!\d){v}(?!\d)", pat) for v in seeds):
             errs.append(f"{KNOWN}:{n}: its pattern names its REPRO's seed, which no gate draws: match the cause's words, or keep the seed in its issue alone")
             continue
         try:
@@ -336,9 +337,11 @@ def first_fails(results):
         m = FIRST.search(open(log, errors="replace").read()) if os.path.exists(log) else None
         if not m:
             continue
-        name, good, bad, n, subject = m.groups()
-        out[name] = (f"first fails at {bad[:9]} ({subject})" if n == "1" else
-                     f"first fails in {good[:9]}..{bad[:9]} ({n} commits: a build between failed)")
+        name, good, bad, n, why, subject = m.groups()
+        out[name] = {"found": f"first fails at {bad[:9]} ({subject})",
+                     "unreproduced": "passes alone at every commit probed since the base, HEAD too: flaky, or failing only beside other seeds",
+                     "build": f"first fails in {good[:9]}..{bad[:9]} ({n} commits; a build between failed)",
+                     "cap": f"first fails in {good[:9]}..{bad[:9]} ({n} commits; the search's build cap reached)"}[why]
     return out
 
 
@@ -605,7 +608,7 @@ def main():
                 rows.append(("NEW", stage, name))
             if name in first and rows[-1][0].startswith("NEW"):
                 k, st, t = rows[-1]
-                rows[-1] = (k, st, f"{t}; {first[name]}: a commit of another job makes it that job's regression")
+                rows[-1] = (k, st, f"{t}; {first[name]}")
             marks = {unit_replay(u) for u in there}
             shown = [s + (" (fails on the base too)" if unit_replay(s) in marks else "") for s in shown]
             rows += [("", "", s) for s in shown[:3]] + ([("", "", f"... {len(shown) - 3} more seeds")] if len(shown) > 3 else [])

@@ -23,9 +23,9 @@ HEAD, the build failed: uncommitted changes, a base that does not compile) one l
 A `--base` gate of a change already on main gates main itself (HEAD is origin/main), so what failed
 since the base may be another job's. There (first-parent commits from the base to HEAD's merge base
 with origin/main, then HEAD if it differs: two or more), one seed of each test passing on the base
-is searched by halving for the commit where it first fails, a bin-at build per probe; each result
-is a `gate.first 0 LOG` line, LOG's first line `gate: first NAME GOOD BAD N SUBJECT` (N commits
-from GOOD to BAD: 1 when found, more when a build between failed).
+is searched by halving for the commit where it first fails, a bin-at build per probe, at most
+MAX_PROBES; each result is a `gate.first 0 LOG` line, LOG's first line `gate: first NAME GOOD BAD
+N WHY SUBJECT` (N commits from GOOD to BAD; WHY: `search`).
 """
 import concurrent.futures, json, os, re, shlex, subprocess, sys
 
@@ -166,11 +166,58 @@ def main():
     return 0
 
 
+# Minor consequence: the most tools/bin-at builds one search makes, inside the gate's heavy hold
+# (minutes each); past it each open seed is named by the range it is narrowed to. 0: never searched;
+# infinity: a seed per NEW test, each log2 of the commits since the base, every one a build.
+MAX_PROBES = 4
+
+
+def search(n, k, probe, cap=MAX_PROBES):
+    """Halving over points 0..N-1 (the last HEAD, where the gate saw each of K units fail; -1 the
+    base, where each passed) for the first where each unit fails. PROBE(POINT, UNITS) builds POINT
+    once and returns {unit: failed} (None: the build failed). HEAD is probed last, only when every
+    point before it passed. Returns ([(LO, HI, WHY)], builds): LO the last point seen passing, HI
+    the first seen failing; WHY `found` (HI = LO + 1), `build` or `cap` (narrowed only), or
+    `unreproduced` (it passed at HEAD too: flaky, or failing only beside other seeds)."""
+    st = [[-1, n - 1, None] for _ in range(k)]
+    head = [False] * k  # HEAD probed for the unit
+
+    def nxt(i):
+        lo, hi, why = st[i]
+        if why:
+            return None
+        if hi - lo > 1:
+            return (lo + hi) // 2
+        return hi if hi == n - 1 and not head[i] else None
+    builds = 0
+    while any(nxt(i) is not None for i in range(k)):
+        if builds == cap:
+            for i in range(k):
+                if nxt(i) is not None:
+                    st[i][2] = "cap"
+            break
+        w = max((i for i in range(k) if nxt(i) is not None), key=lambda i: st[i][1] - st[i][0])
+        at = nxt(w)
+        group = [i for i in range(k) if nxt(i) is not None and (st[i][0] < at < st[i][1] or at == st[i][1] == n - 1 and not head[i])]
+        builds += 1
+        got = probe(at, group)
+        for i in group:
+            if at == n - 1:
+                head[i] = True
+            if got[i] is None:
+                st[i][2] = "build"
+            elif got[i]:
+                st[i][1] = at
+            else:
+                st[i][0] = at
+    return [(lo, hi, why or ("unreproduced" if lo == n - 1 else "found")) for lo, hi, why in st], builds
+
+
 def first(sel, res, base, head, todo, bins, dirs, env):
     """Under a gate whose base is older than main's own part of HEAD (`--base`: HEAD holds other
-    jobs' commits after the base), each unit of TODO (failing at HEAD, passing at BASE) searched by
-    halving over the first-parent commits BASE..HEAD for the first where it fails, one tools/bin-at
-    build per probe for every unit whose range holds it. Each unit's FIRST_STAGE log says where."""
+    jobs' commits after the base), each unit of TODO (failing at HEAD, passing at BASE) searched
+    over the first-parent commits BASE..HEAD for the first where it fails (`search`). Each unit's
+    FIRST_STAGE log says where."""
     git = lambda *a: subprocess.run(["git", *a], stdout=subprocess.PIPE, text=True).stdout.strip()
     om = git("rev-parse", "-q", "--verify", "refs/remotes/origin/main")
     mb = git("merge-base", "HEAD", om) if om else head
@@ -179,15 +226,9 @@ def first(sel, res, base, head, todo, bins, dirs, env):
         points.append(head)
     if len(points) < 2:
         return
-    # per unit: [last index known to pass (-1: the base), first known to fail, stopped by a failed build]
-    state = [[-1, len(points) - 1, False] for _ in todo]
-    open_ = lambda i: not state[i][2] and state[i][1] - state[i][0] > 1
     print(f"   {len(todo)} NEW tests passing on the base: searching {len(points)} commits for where each first fails", flush=True)
-    probes = 0
-    while any(open_(i) for i in range(len(todo))):
-        w = max((i for i in range(len(todo)) if open_(i)), key=lambda i: state[i][1] - state[i][0])
-        mid = (state[w][0] + state[w][1]) // 2
-        group = [i for i in range(len(todo)) if open_(i) and state[i][0] < mid < state[i][1]]
+
+    def probe(at, group):
         args, seen = [], []
         for i in group:
             t = todo[i][2]
@@ -195,25 +236,26 @@ def first(sel, res, base, head, todo, bins, dirs, env):
                 seen.append(t)
                 kind, crate, tname = t
                 args += ["-p", crate, "--bin", tname] if kind == "bin" else ["--lib", crate] if kind == "lib" else ["-p", crate, "--test", tname]
-        probes += 1
-        b = subprocess.run([os.path.join(TOOLS, "bin-at"), points[mid], bins, *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        b = subprocess.run([os.path.join(TOOLS, "bin-at"), points[at], bins, *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        got = {}
         for i in group:
             if b.returncode:
-                state[i][2] = True
+                got[i] = None
                 continue
             name, rep, target = todo[i]
             argv, cwd, e = command(name, rep, target, bins, dirs, env)
             r = subprocess.run(argv, cwd=cwd, env=e, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-            state[i][1 if gf.replay_failed(name, str(r.returncode), r.stdout) else 0] = mid
+            got[i] = gf.replay_failed(name, str(r.returncode), r.stdout)
+        return got
+    found, builds = search(len(points), len(todo), probe)
     out = []
-    for i, (name, rep, _) in enumerate(todo):
-        lo, hi, _ = state[i]
+    for i, ((name, rep, _), (lo, hi, why)) in enumerate(zip(todo, found)):
         good = points[lo] if lo >= 0 else base
         log = f"{sel}.first.{i}.log"
-        open(log, "w").write(f"gate: first {name} {good} {points[hi]} {hi - lo} {git('log', '-1', '--format=%s', points[hi])}\ngate: unit {rep}\n")
+        open(log, "w").write(f"gate: first {name} {good} {points[hi]} {hi - lo} {why} {git('log', '-1', '--format=%s', points[hi])}\ngate: unit {rep}\n")
         out.append(f"{gf.FIRST_STAGE} 0 {log}\n")
     open(res, "a").writelines(out)
-    print(f"   {probes} builds searched where {len(todo)} NEW tests first fail (the summary names each commit)")
+    print(f"   {builds} builds searched where {len(todo)} NEW tests first fail (the summary says where)")
 
 
 if __name__ == "__main__":
