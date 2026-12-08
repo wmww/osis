@@ -6,7 +6,7 @@ Running again since Tess's return.
 
 ## In flight
 - `davit-harness3`: the 35 remaining hand-delivery tests migrated or marked deliberate; a permanent debug check in LocalPeer::deliver (workflow).
-- `davit-forks-latebox`: build the late-box stale rule (7f2aef8739; replaces "box at a waiting keyset is stale"); Fable design done. Limits accepted by Davit: unaware writer race; shared-epoch writes count on both sides.
+- `davit-forks-latebox-review`: review of the late-box rule (545b2ca493), especially its change to "left out with nothing recorded" (possible non-fork leak) and the narrowed differential.
 - `davit-content-first-review`: review of e87883fc82 (a covered-dropped part refetched when its epoch starts waiting) and the guessed invalid/purged case.
 - `davit-hang`: a hung differential seed (426304194871) — a step budget turns hangs into reported failures; then the hang itself.
 - Issues triage 3 landed (bd9cef40c5): 157 to 127, merged by cause.
