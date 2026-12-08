@@ -10,13 +10,12 @@ Wound down at Tess's request: every job is landed and reviewed; nothing is runni
 - Convergence piece 2 streams half: reviewed and landed (0d4ca06592, test 41004d6b3d: a row-only entry is told not held, so held elsewhere never counts it). New issues: class-change-keeps-old-class-position, first-sync-lost-mid-fetch.
 
 ## Next, in order
-1. Convergence piece 2, engine half (notes/convergence-design.md Build order 2): one want per commit replacing the per-cause missing-again paths, `take_redeliver`, `take_wakes`, the let-go forget, the cover index, the missing set's forgetting, the remaining Removed spec clauses. Tess's purge question built as recommended (a fallen purge's data fetched back), isolated. Then piece 3 (inputs first).
+1. Convergence piece 2, engine half (notes/convergence-design.md Build order 2): one want per commit replacing the per-cause missing-again paths, `take_redeliver`, `take_wakes`, the let-go forget, the cover index, the missing set's forgetting, the remaining Removed spec clauses. Purge: a fallen purge's data is fetched back from any holder; with none it stays gone (Tess). Then piece 3 (inputs first).
 2. Snapshot reads pieces 4-7 (notes/snapshot-reads-design.md); piece 7 adds the node's own wake timer.
 3. Forks (go given: stores every side never narrowed, grant across sides role without keys, header accepted; notes/forks-principle.md Choices made): notes/forks-principle.md Build plan pieces 3-6 (piece 1: delete `ForkFilter.tla`, notes/forks-design.md is gone with its branch; piece 2 is built and reviewed). Then rewrite spec/validity.md §5 and drop tools/spec_remap.py after the fork and convergence sections are rewritten.
 4. Designated-node faces still to model: tip add, overlooked holder, deposit eviction, ended link (issues/waits-on-a-designated-node.md).
 
 ## Waiting on Tess
-2. Purge finality (notes/convergence-design.md Q1/Q2): fallen purge's data fetched back (recommended; being built as such).
 3. Who logs a move to kept unread (issues/move-to-kept-logs-nothing.md). Local branch `davit-move-kept-wip` holds an unlanded ordering; delete it if the answer makes it moot.
 4. issues/waits-on-a-designated-node.md: waits on a role allowed where the act needs it (recommended yes); purge at another bag's stores weakens "Deleted stays deleted" (recommended).
 5. Small: large deletes/moves refused whole (keep, recommended); the resource budget is parked after three breaking reviews (restart simpler; a Fable agent was offered).

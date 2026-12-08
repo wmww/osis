@@ -24,9 +24,9 @@ Restating spec/overview.md Convergence by what it is meant to give:
 ## Drops: what keeps them undoable, when they are final
 - **Kept at the dropping node**: the rows of the entries sources still show (bytes go), the header while a row names the commit (spec/history.md §12 forgets a commit only once no entry of it is known), and the drop's inputs: which covers, purges, settings or verdict it rested on (the cover record of spec/validity.md §2.6 survives as that index, never as a seal).
 - **Kept by holders**: nothing beyond their own judgement. A drop is undone only from a node whose judgement kept the body.
-- **Final at every node**: expiry (the clock is judged by its latest reading, spec/sync-streams.md §1, so no clock moving back re-takes an expired body). A purge, a cover, an out-of-history verdict, an invalid verdict, a release and a let-go are final while their inputs stand; a purge exactly as long as its author's right on the role timeline (Questions for Tess).
+- **Final at every node**: expiry (the clock is judged by its latest reading, spec/sync-streams.md §1, so no clock moving back re-takes an expired body). A purge, a cover, an out-of-history verdict, an invalid verdict, a release and a let-go are final while their inputs stand; a purge exactly as long as its author's right on the role timeline; once no node holds a purged body it is gone alike everywhere (Choices made).
 - **Final in effect**: once no honest node in reach shows the body. No marker records it.
-- **Final by promise**, where an option's property says so: purge on replace (Questions for Tess).
+- **Final by promise**, where an option's property says so: purge on replace (Choices made).
 
 ## Routes: an ended holder reaches what ends it
 A holder H whose grant or credential ended must stop and converge: drop what its grant gave, stop logging and dialing for it, and judge alike with every node. What it needs is the writes that decide its grant (a removal, a frontier drop, a finalize, a write dropping what voided it) or end its credential (a rotation superseding its epoch), with their evidence. Its own walk over those signed writes decides; no node's word counts, so a removed node can forge an end only by forging a signed write, and suppress one only where no honest node holds it. Content is never needed.
@@ -44,7 +44,7 @@ A holder H whose grant or credential ended must stop and converge: drop what its
 |---|---|
 | A grant write let go, later valid (issues/role-commit-let-go-needed.md) | dissolves: the row stands, the voiding commit moves its verdict, it is fetched (`CV_flip` against `CVC_letgo`) |
 | A keyset carrying a dropped lowering (same issue) | dissolves: a held keyset wants its carried lowerings (a want by dependency), kept while the keyset is |
-| A late purge of a replacer (issues/covered-drop-final.md) | dissolves without a format change: the stripped cover is an input move, the node asks for A and keeps it from any holder; with none it reads nothing, alike (`CV_cover` against `CVC_record`). The promise is Q1 |
+| A late purge of a replacer (issues/covered-drop-final.md) | dissolves without a format change: the stripped cover is an input move, the node asks for A and keeps it from any holder; with none it reads nothing, alike (`CV_cover` against `CVC_record`). Choices made |
 | A stale Delete while a holder's logging again is spent (adversarial review 1) | point 3: deletes wait for every input the store shows, and any input move is ground (`CV_relog_ground`) |
 | A cover written before its commit (issues/covered-drop-final.md) | reads already agree; left is a part counted missing with no holder: the missing set's forgetting (point 5) quiets it. Small rule: a part not received is covered also by a held valid snapshot carrying copies stamped with its commit's stamp (spec/history.md §8 Without the header) |
 | Writes gone alike under a cover that turned invalid | fine: gone alike. Test gap only (the differential's excuse) |
@@ -89,11 +89,13 @@ A holder H whose grant or credential ended must stop and converge: drop what its
 ## Forks (notes/forks-principle.md)
 What convergence requires of fork exclusion, and how the proposal meets it: an excluded part is pending for storage, never judged invalid, so its entries stay where they are shown and their rows stay (a side switch or a fight no longer told fetches them back by re-judgement, no pull anew); an exclusion "giving nothing and going" drops bytes, never rows; and a node keeping a unit unread has no side there, judging stamps, opens and deletes by every side, so premise 2 holds across a fork. Readers stay on their side: the chain of honest nodes holding S runs through nodes of one side and through stores.
 
-## Questions for Tess
-1. **A purge of a replacer under purge on replace** (issues/covered-drop-final.md). A node that dropped A under the replacer asks for it once the replacer is purged and keeps any copy a node still holds; with none, every node reads nothing. So A can come back where some node never applied the replacer. Recommended: no option pays less (no format change, nothing kept), and it fits notes/deletion.md (purge on replace is reclaim, which may come back). The alternative (nothing everywhere) needs a tables rule making A stay replaced by a write no node holds.
-2. **A fallen purge is fetched back.** A purge falls when its author's right falls (a backdated lowering by a higher admin, a fork side switch, or an arrival order where a voider comes before a re-grant). Today a fallen purge's body comes back only passively; here every node with a row fetches it, so a transient fall shows purged content to users. Point 3's rule also gates these fetches (none while a source shows an input not judged), which removes the arrival-order case. Recommended: accept, a purge being exactly as final as its author's right on the role timeline (spec/history.md Final already says "while the purge stands").
-3. **Rows charged to sources.** A node keeps a small row per entry a source shows that it does not hold (a large unit read in part, a covered history). Recommended: accept; without them convergence through stores fails for any entry declined on arrival.
-4. **Readable ends show a role commit to its certificate epoch** (Routes). A holder left out of a rotation and then ended by a write under the newer epoch learns its end only from a copy at the epoch of the commit that gave it its grant, which every holder of that epoch opens, those who left since included: they learn whom the write changes and its frontier's commit IDs, no content; the epoch may be old. Recommended: accept as a face of issues/roster-shown-past-promise.md (spec/crypto.md §5 already shows a removed holder the evidence of the commit removing it, whatever rotations followed). The alternative, telling the ended holder alone, needs per-holder sealed delivery, judged too costly in that issue.
+## Choices made
+- **A fallen purge is fetched back**: a purge is exactly as final as its author's right on the role timeline; when it falls, every node with a row fetches the body back from any holder. Where no node holds it any more (everyone applied the purge), it stays gone at every node alike, and that is fine.
+- **A purge of a replacer under purge on replace** (issues/covered-drop-final.md): the replaced write comes back from any node still holding it; with none, every node reads nothing (purge on replace is reclaim, which may come back: notes/deletion.md).
+- **Rows charged to sources**: a node keeps a small row per entry a source shows that it does not hold.
+
+## Open
+- **Readable ends show a role commit to its certificate epoch** (Routes): holders of that epoch, those who left since included, learn whom a write changes and its frontier's commit IDs, no content. A face of issues/roster-shown-past-promise.md, waiting on Tess there.
 
 ## Model
 core/test/tla/converge (README there), run by `../run.sh converge`, `incarnation`, `routes`:
