@@ -8,7 +8,7 @@ Running again since Tess's return.
 - `davit-deferred-writes-review`: review and gate of 94b6b53021 (header always the sealing epoch; rotate-first with an older secret; check the departed party cannot open that rotation). Fork piece 4 follows.
 - `davit-snapshot-3b`: rest of snapshot piece 3 (growing map values, persistent Timeline).
 - `davit-conv-wants-review`: review and gate of convergence part 2a (let-go refetch, take_wakes deleted). Left: one want per commit, take_redeliver, Removed spec clauses.
-- `davit-spec-dense`: spec density pass (one rule per bullet in the dense sections; prose only; a reviewer follows).
+- `davit-spec-dense-review`: old-against-new review of the spec density pass (keys, history, crdt, permissions, links).
 - Snapshot piece 3: indexes on imbl, flattened maps, reviewed and landed (7d3b117572). Left for piece 3: growing map values, persistent `osis_perm::Timeline`, then delete remote `davit-snapshot-reads`.
 - Convergence piece 2 engine half, part 1: reviewed and landed (891ee1c897). Left: one want per commit, take_redeliver, take_wakes, let-go forget, Removed spec clauses; issues/stale-role-entries-while-wants-unanswered.md.
 
