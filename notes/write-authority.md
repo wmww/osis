@@ -14,7 +14,7 @@
 - **Who deletes what**: a writer of T on its own judgement as a reader of T's bag (spec/sync-judgement.md §4: must-not-hold, covered and dropped, purged, losing certificates). A purge of a carried thing D reaches T's stores once a writer of T judges the request (it reads D: D is in T's sync unit because T's keys open D). Stamping works the same way: a writer of D that is not a writer of T deposits, and a writer of T promotes.
 - **Follows roles**: lowering a writer rotates write; the rotation moves the head (§3); the lowered party's key stops at each store that holds the rotation.
 - **Costs and residues**:
-  - A purger of D that is not a writer of T does not delete at T's stores itself. Until a writer of T passes, the ciphertext stays there (issues/purge-not-prompt-at-carrying-bags.md); readers do not fetch it (must-not-hold).
+  - A purger of D that is not a writer of T does not delete at T's stores itself. Until a writer of T syncs with them, the ciphertext stays there (spec/history.md, Prompt); readers do not fetch it (must-not-hold).
   - A malicious current writer of T can delete any entry at T's stores. Availability only, within "authenticated malicious writers are bounded" (spec/overview.md): honest holders log the body again once per change of ground, a fresh encryption under a new blob ID where a tombstone stands; a writer can already push others' entries out by stamping to the cap; its power ends at its lowering's rotation (spec/sync-store.md Writers at stores).
   - A thing's admin who only reads S does not delete at S's stores itself; its purge reaches them through S's writers.
 

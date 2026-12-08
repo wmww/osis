@@ -8,7 +8,6 @@ Each has one umbrella issue: the root cause as far as known, its faces (the deta
 - **Convergence** (Convergence): holds except (broken at the root) diverged-while-held, which lists each case.
 - **Who sees the roster** (Who sees the roster): holds except (broken at the root) roster-shown-past-promise, which lists each case (rule: spec/sync-judgement.md Evidence is not judged "its readers see a roster that gives no role on its things").
 - **What a node keeping data unread learns** (spec/sync.md §2 Unread data; spec/sync-store.md §2 What a sync holder learns): holds except (broken at the root) keeper-learns-past-promise, which lists each case.
-- **No designated node**: holders wait with no bound for a node with one particular power to act (waits-on-a-designated-node).
 - **Bounded input.** spec/sync.md §2 Bounded input says no peer input causes unbounded allocation and memory is bounded per connection, not node-wide; spec/sync-opens.md Filter work says a peer can force work with no rate limit. resource-limits lists over a dozen places with no total; a removed admin makes every reader keep any number of its lowerings (dispute-writes-kept-uncharged).
 - **Work in proportion to change**: about thirty places where work grows with history, holders, units or a whole state rather than with the change (work-grows-past-change). Constant-factor costs are not part of it.
 
@@ -50,7 +49,7 @@ Each has one umbrella issue: the root cause as far as known, its faces (the deta
 - **A reader learns only what it may read; sharing one thing reveals no value of another** (Readers): holds except a removed party opens role parts of later grants (who was granted, box keys) through a store behind the head (roster-shown-past-promise, Removed party reads later role parts; Tess: not to act on before shipping).
 - **Nothing guessable** (Nothing guessable): unknown as a whole: argued per identifier (notes/crypto.md, notes/data-model.md, notes/local-store.md), but no audit or test walks every wire identifier's inputs; such an audit would check it.
 - **Secrets travel sealed and resist a quantum attacker** (Secrets travel sealed): holds (hybrid X25519 + ML-KEM-768 for boxes and claims).
-- **Deleted stays deleted** (Deleted stays deleted): holds except no erasable root storage is built, so deletion does not survive block-level recovery (root-key-erasure-tier); a purge reaches another bag's stores only through that bag's writers, so an old read secret recovers purged content from them (purge-not-prompt-at-carrying-bags).
+- **Deleted stays deleted** (Deleted stays deleted): holds except no erasable root storage is built, so deletion does not survive block-level recovery (root-key-erasure-tier).
 
 ## Permissions (spec/permissions.md, Properties)
 - **Who holds roles; A never depends on who they are** (Who holds roles): holds. The record names the mint admin for good, which readers may learn (notes/representation.md, The requirement).
@@ -90,7 +89,7 @@ Each has one umbrella issue: the root cause as far as known, its faces (the deta
 ## Design principles (notes/principles.md)
 - **Things are all made of the same stuff; how a thing came to exist matters to nothing afterwards** (Shape of the design): holds except a thing's epochs deriving from its mint admin's while the record grant stands, which changes cost and, for a grant without history through a holder, what is read (history-less-grant).
 - **No incidental dependence** (Shape of the design): holds except covered-drop-final, reach-page-linked-twice, end-link-before-its-seed, purge-floor-exact-ts-ties, idle-write-decides-removal (a write of a party that held its role in no reading decides a removal).
-- **No designated node; no stall without bound** (Shape of the design): holds except (broken at the root) waits-on-a-designated-node, which lists each case (rules: spec/sync-deposits.md Junk sections, Deposit budget).
+- **No designated node** (Shape of the design): holds except waits-on-a-designated-node: deposits waiting on a writer to clear or promote them (rules: spec/sync-deposits.md Junk sections, Deposit budget), a Stranded report not relayed by nodes that do not re-seal, an ended link every source refuses.
 - **History is verified or absent; exposed only where retention keeps it** (Users and options): holds except the API calls every commit page complete (sync-unbuilt); a grant without history through a holder reads all of a thing's history where its epochs are random (history-less-grant).
 - **Close leaks; no markers kept "to know"; repeated writes and making and releasing things grow nothing without bound** (Shape of the design; notes/test-scale.md Scale): holds except zero-growth (set tombstones, sequence dead records, a removal's list), role-class-live-bodies-kept (rule: spec/history.md §3 Kept while live, "for good"), rotation-names-grow, told-grantee-storage.
 - **Forks are permanent; no rule waits for a dispute to settle** (Users and options): holds (open questions: walk-open-readings; one side per party: forks).

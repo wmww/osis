@@ -5,7 +5,7 @@
 
 ## Properties
 - **Kept**: a body its thing's setting keeps in history stays at every honest node holding it until it leaves history, unless it is purged, expires or turns invalid.
-- **Prompt**: no honest node keeps purged content once it holds the purge and what judges it, nor expired content past its expiry: no batching and no bin.
+- **Prompt**: no honest node keeps purged content once it holds the purge and what judges it, nor expired content past its expiry: no batching and no bin. A node keeping unread another unit carrying the thing drops purged content once a writer of that unit's thing syncs with it (§8 At stores).
 - **Final**: purged and expired content never returns while the purge stands. Content replaced under purge on replace never becomes history, whatever is set later, even if the replacing write turns invalid. An undo never brings back what another party purged.
 - **Reclaim leaves no trace**: dropping as covered, out of history or at release keeps no record of what went, and promises only that nothing builds up: a copy arriving later is judged again (notes/deletion.md).
 - **Determined**: every judgement here is a function of the commits held, the node's trust set and its clock, never of arrival order.

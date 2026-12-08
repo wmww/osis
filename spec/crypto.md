@@ -5,9 +5,9 @@
 
 **Properties**:
 - **Readers**: a reader learns only what it may read. Sharing one thing reveals no value of another; the things one commit writes show each other's readers that they were written together.
-- **Nothing guessable**: no identifier on the wire is predictable without a read key, and nothing on the wire derives from plaintext that could be guessed. Nothing retained lets anyone, a reader included, confirm a guess of purged content, however low its entropy.
+- **Nothing guessable**: no identifier on the wire is predictable without a read key, and nothing on the wire derives from plaintext that could be guessed. Nothing a node retains once it has dropped purged content lets anyone, a reader included, confirm a guess of it, however low its entropy.
 - **Secrets travel sealed**: no secret passes where a node without the keys meant to open it could read it. Secrets resist a future quantum attacker; signatures need not.
-- **Deleted stays deleted**: where the platform offers erasable key storage, a node that deleted honestly and is compromised later yields nothing of what it deleted; elsewhere, deleted data is unrecoverable through the platform's own storage.
+- **Deleted stays deleted**: where the platform offers erasable key storage, a node that deleted honestly and is compromised later yields nothing of what it deleted; elsewhere, deleted data is unrecoverable through the platform's own storage. Purged content leaves another unit's stores once a writer of that unit's thing syncs with them (spec/history.md, Prompt).
 
 ## 1. Suite 1 primitives
 - **Signature**: Ed25519 (RFC 8032) with strict verification: reject non-canonical encodings and small-order points (as ed25519-dalek `verify_strict`).

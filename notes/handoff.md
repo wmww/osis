@@ -16,8 +16,7 @@ Wound down at Tess's request: every job is landed and reviewed; nothing is runni
 4. Designated-node faces still to model: tip add, overlooked holder, deposit eviction, ended link (issues/waits-on-a-designated-node.md).
 
 ## Waiting on Tess
-1. issues/waits-on-a-designated-node.md: waits on a role allowed where the act needs it (recommended yes); purge at another bag's stores weakens "Deleted stays deleted" (recommended).
-2. Small: large deletes/moves refused whole (keep, recommended); the resource budget is parked after three breaking reviews (restart simpler; a Fable agent was offered).
+1. Small: large deletes/moves refused whole (keep, recommended); the resource budget is parked after three breaking reviews (restart simpler; a Fable agent was offered).
 - Every other question is an issue tagged `tess-call`.
 
 ## Pending

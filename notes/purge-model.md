@@ -53,7 +53,7 @@ The role-write pair (notes/removal.md, Nothing vouches for a role write) arises 
 So the purge property has no pair of its own: no weaker promise is needed beyond the content one.
 
 ## Deletes at stores
-A bag's current writers delete at its stores (spec/sync-store.md §6 Delete, spec/history.md §8 At stores): one head write key signature per item. Why, and what it costs a purger who is not a writer of a carrying bag: notes/write-authority.md §4 option (a), issues/purge-not-prompt-at-carrying-bags.md.
+A bag's current writers delete at its stores (spec/sync-store.md §6 Delete, spec/history.md §8 At stores): one head write key signature per item. Why, and what it costs a purger who is not a writer of a carrying bag: notes/write-authority.md §4 option (a).
 
 ## The history setting
 `retention^.0` (spec/history.md §3 The setting):
