@@ -5,6 +5,7 @@
 Running again since Tess's return.
 
 ## In flight
+- `davit-harness`: test peers and harnesses made to behave like the product (issues/engine-harness-whole-packages.md; workflow).
 - `davit-forks-exclusion`: fork piece 4 (exclusion; Foreign and box records deleted; spec/validity.md §5 rewritten from the draft).
 - `davit-order`: order property failures (10 of 24 seeds on main; critical) classified and fixed where not fork code; the covered-drop wake bug.
 - `davit-dropped-lowering-review`: review of the keep-rule fix (82f5059397), plus a view on keeping every valid role commit instead of letting go (letting go keeps causing divergence: case 2 in issues/role-commit-let-go-needed.md).
