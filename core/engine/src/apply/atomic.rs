@@ -749,7 +749,7 @@ pub(crate) fn rejudged(tx: &mut Tx<'_>, held_changed: bool) -> Result<Vec<(Tid, 
 /// (spec/commits.md §4 Unjudgeable): a grant write on a stated path
 /// may fall after a commit applied. Each is forgotten as never received, the parts of it that
 /// waited alone with it, and named for redelivery: sync opens its entries again
-/// (`Engine::take_redeliver`), so it pends as a commit arriving unjudgeable does, carried by
+/// (`Engine::redeliver_feed`), so it pends as a commit arriving unjudgeable does, carried by
 /// them, and applies when what it awaits arrives; with no entry left it stays never received
 /// (Pending storage). Its parts' flags read false meanwhile, so what it gave the states went with
 /// them; its grant writes leave the timelines here, marking stale what they reached.
@@ -779,7 +779,7 @@ fn pend_again(tx: &mut Tx<'_>, judged: &BTreeSet<CommitId>) -> Result<()> {
         }
         super::carriers::forget(tx, id)?;
         super::unindex_unreceived(tx, id)?;
-        tx.core.redeliver.insert(*id);
+        tx.core.name_redeliver(*id);
         gone = true;
     }
     if gone {

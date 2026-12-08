@@ -4,12 +4,12 @@
 ## In flight
 - `davit-spec-terms-review`: review of term splits and the sync-opens rewrite (dd11c35abf; cleanup).
 - `davit-forks-switch-review`: review of fork piece 6 (a1f1559661: a choice as one input move; trial_side for piece 5).
-- `davit-conv-finish`: rest of convergence piece 2 (one want per commit, take_redeliver, Removed spec clauses), order seed 446220273286, then piece 3 if time.
+- `davit-conv-finish`: rest of convergence piece 2 (one drop verdict, redelivery as a want, spec clauses), order seed 446220273286, then piece 3 if time.
 - `davit-harness4`: the engine harness gives certificates only where sync would (workflow).
 
 ## Next, in order
 1. Forks: piece 5 (stores judge by every side, via the trial switch), then rewrite spec/validity.md §5 to the built design and drop tools/spec_remap.py once the fork and convergence sections are rewritten. Left in exclusion: the path clause, tip adds (notes/forks-principle.md Build plan).
-2. Convergence: the rest of piece 2 (one want per commit replacing the per-cause missing-again sites, `take_redeliver`, the remaining Removed spec clauses), then piece 3 (inputs first). notes/convergence-design.md.
+2. Convergence: the rest of piece 2 (the setting as a drop input, carried lowerings, the per-cause spec clauses left: notes/convergence-design.md Build order), then piece 3 (inputs first). notes/convergence-design.md.
 3. Snapshot reads pieces 4-7 (notes/snapshot-reads-design.md); piece 7 adds the node's own wake timer. Check notes/engine.md's "a read never judges at a time before the writer's" against the design (a read can after the wall clock goes back).
 4. Order property: one let-go/sides seed and "missed by the wakes" seeds left (issues/order-plain-fails-on-main.md); refused dispute writes (issues/refused-dispute-write-not-pulled.md).
 5. Designated-node faces: relay via deposited copies, tip add and overlooked holder tests, deposit eviction, ended link (issues/waits-on-a-designated-node.md).

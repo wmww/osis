@@ -484,10 +484,12 @@ fn junk_first_while_a_record_is_away_goes_once_it_comes() {
     let e = &mut lp.peers[1].engine;
     assert!(matches!(e.ingest(&junk.encode(), Vec::new()).unwrap(), Ingested::Pending(_, Reason::UnknownCreated(x)) if x == t));
     assert!(matches!(e.ingest(&true_copy, Vec::new()).unwrap(), Ingested::Pending(..)));
-    e.take_redeliver();
+    for (x, n) in e.redeliver_wanted() {
+        e.redelivered(&x, n).unwrap();
+    }
     e.ingest(&pks[c].bytes, pks[c].blobs.clone()).unwrap();
     e.reexamine().unwrap();
-    assert!(e.take_redeliver().contains(&w), "named for its carriers");
+    assert!(e.redeliver_naming(&w).is_some(), "wanted redelivered for its carriers");
     assert_ne!(e.get(&t, &ak("t:reg.0")).unwrap(), Some(s("true")), "the junk copy gave nothing");
     e.ingest(&true_copy, Vec::new()).unwrap();
     assert_eq!(e.get(&t, &ak("t:reg.0")).unwrap(), Some(s("true")));

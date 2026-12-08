@@ -17,3 +17,6 @@ Seed 294126764479 (`order::held_set_decides_plain` and `order::rotations_first_o
 
 ## Seed 10 runs past 90 s
 `OSIS_ORDER_START=10 OSIS_ORDER_SEEDS=1` did not finish in 90 s (other seeds take 2-7 s each), and seeds 8..32 ran over an hour at about one core. Not bisected. Find what the seed spends its time on: a hang, or a cost growing with something.
+
+## A bad part outside the node closure (unseen, guessed)
+`apply::examine` judges a part bad by itself on arrival while its write epoch waits (`bad_alone`), but not while it waits for its thing to enter the node closure (`Reason::Outside`): such a commit applies its header, or pends whole, where a node holding the thing whole refuses it as bad input. No seed shows it yet; the fix is the same early judgement for `Outside` parts (their record is held, so they hash).

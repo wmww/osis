@@ -44,7 +44,7 @@ Each readable with `git show e1bafb8ca^:issues/<name>.md` (`refused-memory-entry
 
 ## Paths no test runs
 - **Wanted-blob handover**: `Engine::take_wanted` and `store::Follow::settle` hand a blob sync's store holds unopened to a commit that comes to want it (a header list's chunk fetched before the node above it); without it the commit pends `WaitBlobs` for good. No default test reaches it by construction: the chunk-first order came only at some salts of the `three` fixture (`OSIS_SYNC_SALT`), where the quiet check (`wanted_blobs_in_reach`) catches the handover undone. Wanted: a constructed test reaching the order (a `Follow` over a fake ground, or a scripted peer serving the chunk first), asserting the commit applies, checked to fail with the `take_wanted` loop removed.
-- Redelivery: `store::follow` opens every entry naming a blob of a commit `take_redeliver` names (the engine side: `receive::junk_first_while_a_record_is_away_goes_once_it_comes`); the harness has no lie sending a junk copy.
+- Redelivery: `store::follow` opens every entry naming a blob of a commit the engine wants redelivered (`Engine::redeliver_feed`) (the engine side: `receive::junk_first_while_a_record_is_away_goes_once_it_comes`); the harness has no lie sending a junk copy.
 - `rewrap` refusing a per-unit copy as a certificate of the same parts elsewhere: no fixture has two bodies holding the same parts.
 - By line coverage (default tests of osis-sync, osis-engine, osis): a followed link's end and forgetting (`redeem.rs` `forget`, the ended branches of its settle); the engine-held memory blob paths of `store/cipher.rs`.
 

@@ -144,6 +144,30 @@ fn framed_entry(lp: &mut LocalPeer, d: Tid, c: &CommitId, junk: bool) -> (BlobId
     (id, osis_crypto::wrap(&w, &id, &key, body.order).unwrap(), bytes)
 }
 
+// spec/commits.md §4 Copies (the node judges again the copies of the commit it holds as blobs):
+// a commit wanted redelivered stays wanted until its entries opened again at the naming read, so
+// a follower failing before that finds it again (failed: a drained queue lost it), and one named
+// again meanwhile stays wanted and comes to the follower's feed again (failed: let go with the
+// earlier naming, its carriers never opened again).
+#[test]
+fn a_commit_stays_wanted_redelivered_until_redelivered() {
+    let mut lp = LocalPeer::new(1, 0, T0).unwrap();
+    let e = &mut lp.peers[0].engine;
+    let c = CommitId([7; 32]);
+    let mut feed = e.redeliver_feed();
+    e.core.name_redeliver(c);
+    assert_eq!(feed.added(), vec![c]);
+    let n = e.redeliver_naming(&c).unwrap();
+    assert_eq!(e.redeliver_wanted(), vec![(c, n)], "read again, still wanted");
+    e.core.name_redeliver(c);
+    e.redelivered(&c, n).unwrap();
+    assert!(e.redeliver_naming(&c).is_some(), "named again since: still wanted");
+    assert_eq!(feed.added(), vec![c], "and given to the feed again");
+    let m = e.redeliver_naming(&c).unwrap();
+    e.redelivered(&c, m).unwrap();
+    assert!(e.redeliver_wanted().is_empty(), "redelivered at its naming: wanted no more");
+}
+
 // spec/commits.md §4 (a node holding a blob it opened before the header's lists resolved opens it again once they do),
 // spec/sync-store.md §1: a blob opened before its header lists resolve is checked once they do.
 // A framer's blob of a genuine commit under commitments to a key of its own (so the thing's
@@ -167,9 +191,9 @@ fn a_blob_opened_before_its_lists_resolve_is_checked_once_they_do() {
         assert!(matches!(e.open_entry(&s, &b, &wrap, &bytes, &[]).unwrap(), super::Opened::Commit(..)), "opened as a carrier");
         assert!(e.pends(&c), "waits for its lists");
         e.put_blobs(lists).unwrap();
-        assert!(e.take_redeliver().contains(&c), "junk {junk}: its carriers open again once the lists resolve");
+        let n = e.redeliver_naming(&c).expect("its carriers open again once the lists resolve");
         let again = e.open_entry(&s, &b, &wrap, &bytes, &[]).unwrap();
-        e.redelivered(&c).unwrap();
+        e.redelivered(&c, n).unwrap();
         match junk {
             true => {
                 assert!(matches!(again, super::Opened::Bad), "a framer's commitments: bad");

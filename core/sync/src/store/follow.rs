@@ -152,6 +152,8 @@ struct Carriers {
     gives: Option<osis_engine::engine::GivesFeed>,
     /// Record blobs whose loose records were all learned (`Engine::loose_feed`).
     loose: Option<Feed<BlobId>>,
+    /// Commits wanted redelivered (`Engine::redeliver_feed`).
+    redeliver: Option<Feed<CommitId>>,
 }
 
 /// Blob `b`'s bytes held here: made again by the engine where it keeps the blob's seal
@@ -249,11 +251,27 @@ impl Carriers {
                 }
             }
         }
-        // a kept copy of a commit proved junk (spec/commits.md §4 Copies: the node judges again
-        // the copies of the commit it holds as blobs): every entry naming a blob of it opens again
-        for c in engine.take_redeliver() {
-            acted |= reopen(engine, store, &c)?;
-            engine.redelivered(&c)?;
+        // a commit wanted redelivered (a kept copy proved junk, spec/commits.md §4 Copies: the
+        // node judges again the copies of the commit it holds as blobs): every entry naming a
+        // blob of it opens again. It stays wanted until then, so a failure here reads every one
+        // wanted again
+        let wanted: Vec<CommitId> = match self.redeliver.as_mut() {
+            Some(f) => f.added(),
+            None => {
+                self.redeliver = Some(engine.redeliver_feed());
+                engine.redeliver_wanted().into_iter().map(|x| x.0).collect()
+            }
+        };
+        for c in wanted {
+            let Some(n) = engine.redeliver_naming(&c) else { continue };
+            match reopen(engine, store, &c) {
+                Ok(a) => acted |= a,
+                Err(e) => {
+                    self.redeliver = None;
+                    return Err(e);
+                }
+            }
+            engine.redelivered(&c, n)?;
         }
         let held = match self.commits.as_mut() {
             Some((f, u)) => f.added().into_iter().chain(u.added()).collect(),
@@ -522,7 +540,7 @@ impl Follow {
     }
 }
 
-/// Opens again every entry in the store naming a blob of commit `c` (`Engine::take_redeliver`).
+/// Opens again every entry in the store naming a blob of commit `c` (`Engine::redeliver_feed`).
 /// Whether one opened.
 fn reopen(engine: &mut Engine, store: &mut Store, c: &CommitId) -> Result<bool> {
     let mut opened = false;

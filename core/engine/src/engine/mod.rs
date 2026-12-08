@@ -1021,10 +1021,12 @@ pub struct Core {
     /// How many settles of held writes revived a write (`osis_crdt::Held::take_revived`), ever:
     /// a caller compares it before and after a change (an expiry stripping the state in place).
     pub(crate) revivals: u64,
-    /// Commits to deliver again (`Engine::take_redeliver`). Not put back by a rollback: naming one a rollback undid
+    /// The commits whose held entries are wanted opened again (`Engine::redeliver_feed`), each
+    /// with how many times it was named: sync follows them and lets each go once its entries
+    /// opened (`Engine::redelivered`). Not put back by a rollback: naming one a rollback undid
     /// costs a look. A name goes with its commit (forgotten, or dropped from pending while not
-    /// applied), so it holds at most one per commit held. Sync reads none of it.
-    pub(crate) redeliver: BTreeSet<CommitId>,
+    /// applied), so it holds at most one per commit held.
+    pub(crate) redeliver: memo::Stamped<CommitId, u64>,
     /// Aspects whose deltas `Engine::commit_forged` replaces by bytes that do not decode.
     pub(crate) forge_bad: BTreeSet<(Tid, Ak)>,
     /// Tests: the running transaction writes states no held body gives (`Engine::damage_index`:
@@ -1346,6 +1348,12 @@ impl Core {
 pub(crate) type EpochIntro = JMap<(Tid, osis_base::Role, osis_crypto::Epoch), (Ts, CommitId)>;
 
 impl Core {
+    /// Commit `c`'s held entries are wanted opened again (`Engine::redeliver_feed`): named anew,
+    /// so a follower reading an earlier naming does not let it go (`Engine::redelivered`).
+    pub(crate) fn name_redeliver(&mut self, c: CommitId) {
+        self.redeliver.update_fed(c, |n| Some(n.map_or(0, |n| n.wrapping_add(1))));
+    }
+
     /// The held durable commits with a delta on `k` (`by_aspect` without memory commits).
     pub fn durable_on<'a>(&'a self, k: &(Tid, Ak)) -> impl Iterator<Item = CommitId> + 'a {
         self.ix.by_aspect.get(k).into_iter().flatten().map(|x| x.1).filter(|c| !self.ix.commits.get(c).is_some_and(|m| m.view.memory))
@@ -2367,7 +2375,7 @@ impl Core {
             index_settled: BTreeMap::new(),
             died: Vec::new(),
             revivals: 0,
-            redeliver: BTreeSet::new(),
+            redeliver: memo::Stamped::named("engine: redeliver"),
             forge_bad: BTreeSet::new(),
             #[cfg(debug_assertions)]
             unchecked_tx: false,

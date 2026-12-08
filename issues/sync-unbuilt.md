@@ -17,7 +17,6 @@ The module notes (notes/sync-*.md) point here.
 - **Fill order again** (spec/sync-streams.md §4 Fill order, 4): a body queued as not opening keeps its place when a read secret of S arrives; it should park under S's read secrets and be ranked again, as the store's parked entries are.
 - **Deposits**: clearing at sources keeping S unread needs streams' `known` to carry each entry's deposited flag and blob size.
 
-- **Redelivery is a take-queue**: `Engine::take_redeliver` hands sync a set it drains (`store::follow`), against notes/sync-facade.md (no queue sync must drain; derived work follows stamps); a store failure after the take loses the reopen. Shape: a stamped set sync follows with a `Feed`, each commit leaving once `redelivered`.
 - **Wakes drained before the transaction**: `waits::wake` takes its queues before the reexamine's transaction runs, so a transaction that fails loses them unless a reload (`Wake::Open`) follows.
 - **Resting on a verdict waits on S alone**: a delete or promotion resting on a verdict waits for a complete pass of S (`judge::verdict_since`, notes/sync-read.md Resting on a verdict), where spec/commits.md §4 Acts on a verdict (a role commit or purge request under another unit). spec/sync-judgement.md §4 says S alone: settle which, then build or respec.
 

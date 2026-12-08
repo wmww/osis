@@ -391,7 +391,7 @@ fn bad_part_beside_good_ones_holds_nothing_back() {
     junk.parts[0].delta = osis_base::encode(&Value::List(vec![Value::Int(2)]));
     assert!(e.ingest(&junk.encode(), Vec::new()).is_err());
     assert!(e.pending().is_empty() && !e.commit_ids().contains(&id));
-    assert!(e.take_redeliver().is_empty());
+    assert!(e.redeliver_wanted().is_empty());
     // trimmed by `lp`'s peer 0, which `lp2` lacks
     lp2.deliver_any(1, &beside).unwrap();
     let e = &mut lp2.peers[1].engine;

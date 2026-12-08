@@ -77,7 +77,7 @@ pub struct Peer {
     /// pull from the start (a test's to deliver).
     pub given: BTreeSet<CommitId>,
     /// Every copy taken, by commit, as node-sync's store keeps its entries: opened again when the
-    /// engine names a commit it neither holds nor pends (`Engine::take_redeliver`).
+    /// engine wants a commit it neither holds nor pends redelivered (`Engine::redeliver_feed`).
     pub entries: BTreeMap<CommitId, Vec<Discarded>>,
 }
 
@@ -91,7 +91,7 @@ pub struct Discarded {
     blobs: Vec<(BlobId, Vec<u8>)>,
     pub commit: CommitId,
     /// A copy carrying a pending commit (or parts of an applied one), as node-sync keeps its
-    /// entry: delivered again when the engine names the commit (`Engine::take_redeliver`), kept
+    /// entry: delivered again when the engine wants the commit redelivered (`Engine::redeliver_feed`), kept
     /// while the commit pends; after, kept as a copy of a part it misses, delivered again at a
     /// restart (`fetch_discarded`).
     carries: bool,
@@ -188,11 +188,11 @@ impl Peer {
         loop {
             self.engine.reexamine()?;
             self.pulled_anew.extend(self.engine.take_pulled_anew());
-            let again = self.engine.take_redeliver();
+            let again: BTreeMap<CommitId, u64> = self.engine.redeliver_wanted().into_iter().collect();
             let core = &self.engine.core;
             // a commit named that is neither held nor pending (forgotten to pend again,
             // `apply::atomic::pend_again`): its entries open again, as node-sync's `reopen`
-            for c in &again {
+            for c in again.keys() {
                 if !core.ix.commits.contains_key(c) && !core.ix.pending.contains_key(c) && !self.discarded.iter().any(|d| d.commit == *c) {
                     self.discarded.extend(self.entries.get(c).into_iter().flatten().cloned());
                 }
@@ -200,16 +200,19 @@ impl Peer {
             // a carrier whose commit pends no more and is not named to deliver again is a copy of
             // a part the applied commit misses, delivered again at a restart, or goes
             self.discarded.retain_mut(|d| {
-                if !d.carries || core.ix.pending.contains_key(&d.commit) || again.contains(&d.commit) {
+                if !d.carries || core.ix.pending.contains_key(&d.commit) || again.contains_key(&d.commit) {
                     return true;
                 }
                 d.carries = false;
                 misses(core, &d.commit, &d.blob)
             });
-            let due = |d: &Discarded| d.carries && again.contains(&d.commit);
+            let due = |d: &Discarded| d.carries && again.contains_key(&d.commit);
             let (now, later): (Vec<_>, Vec<_>) = std::mem::take(&mut self.discarded).into_iter().partition(|d| due(d));
             self.discarded = later;
             if now.is_empty() {
+                for (c, n) in &again {
+                    self.engine.redelivered(c, *n)?;
+                }
                 return Ok(());
             }
             let ingested: Vec<CommitId> = now.iter().map(|d| d.commit).collect();
@@ -219,8 +222,8 @@ impl Peer {
                 let r = self.engine.ingest(&d.bytes, d.blobs.clone());
                 self.note(&d.bytes, d.blob, &d.blobs, &r);
             }
-            for c in &again {
-                self.engine.redelivered(c)?;
+            for (c, n) in &again {
+                self.engine.redelivered(c, *n)?;
             }
             guard.round(ingested, || ((e + 1).pow(2), format!("{e} entries kept at the start")));
         }

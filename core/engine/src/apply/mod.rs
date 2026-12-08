@@ -363,7 +363,7 @@ fn check_signature(tx: &mut Tx<'_>, blob: &CommitBlob, id: &CommitId, vk: &Verif
     let Some(s) = signature(tx.core, id, &blob.sigs, vk, known) else {
         // the first copy's signature, kept while the author was away: a true copy may be held
         if tx.core.ix.pending.contains_key(id) {
-            tx.core.redeliver.insert(*id);
+            tx.core.name_redeliver(*id);
         }
         return Err(osis_commit::Error::BadSignature.into());
     };
@@ -394,7 +394,7 @@ pub(crate) fn decode_pending(p: &osis_store::Pending) -> Option<CommitBlob> {
 /// (`Reason::Outside`, spec/commits.md §4 Outside the node closure): each such commit is
 /// examined again in this transaction, at its end (`Engine::run`; in one taking a unit alone,
 /// `Core::alone`, in the next round instead); each held commit on such a thing missing a part
-/// on it that a blob of it opened is named for redelivery (`Engine::take_redeliver`). How many
+/// on it that a blob of it opened is wanted redelivered (`Engine::redeliver_feed`). How many
 /// were examined. The first call reads every thing awaited so and every held commit. O(what
 /// entered and the commits on it).
 pub(crate) fn wake_entered(tx: &mut Tx<'_>) -> Result<usize> {
@@ -417,7 +417,9 @@ pub(crate) fn wake_entered(tx: &mut Tx<'_>) -> Result<usize> {
         // (spec/sync-streams.md §4), as no pull brings a blob held
         opened.extend(tx.core.on_thing(t).filter(|c| missing_opened(tx.core, c, t)));
     }
-    tx.core.redeliver.extend(opened);
+    for c in opened {
+        tx.core.name_redeliver(c);
+    }
     // a unit taken alone takes only its own work: what it wakes is the next round's
     if tx.core.alone {
         tx.core.waits.entered_due.extend(ids);
@@ -556,7 +558,7 @@ fn retry_pending(tx: &mut Tx<'_>, id: CommitId, b: CommitBlob) -> Result<Option<
             // a kept first copy proved junk (named in `examine`): a true copy may be held, so the
             // name and what was opened of the commit stay for its carriers to bring it again
             // (`Engine::redelivered` lets them go after)
-            if tx.core.redeliver.contains(&id) {
+            if tx.core.redeliver.contains_key(&id) {
                 crate::retention::forget_waiting_leftovers(tx, &id)?;
                 unpend(tx, &id)?;
             } else {
@@ -730,7 +732,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         // copy just come (it kept nothing out), nor a part of the wrong class (it has no true copy)
         let kept_out = |p: &osis_commit::Part| junk.contains(&p.ai) && h.aspects.get(p.ai).is_none_or(fits);
         if tx.core.ix.pending.contains_key(id) && tx.txn.get_pending(id)?.and_then(|p| CommitBlob::decode_stored(&p.bytes).ok()).is_some_and(|b| b.parts.iter().any(kept_out)) {
-            tx.core.redeliver.insert(*id);
+            tx.core.name_redeliver(*id);
         }
         blob.parts.retain(|p| !junk.contains(&p.ai));
         unjudged.retain(|ai, _| !junk.contains(ai));
@@ -1388,7 +1390,7 @@ fn unpend(tx: &mut Tx<'_>, id: &CommitId) -> Result<bool> {
     // a blob of it opened with a part not checked against the header (its record not held then)
     // opens again, now checked (`sync::BlobOf::unchecked`)
     if was && tx.core.ix.commit_blobs.get(id).into_iter().flatten().any(|b| tx.core.ix.blob_parts.get(b).is_some_and(|x| x.unchecked)) {
-        tx.core.redeliver.insert(*id);
+        tx.core.name_redeliver(*id);
     }
     if was {
         set_pending(tx.core, id, None);
@@ -1652,18 +1654,38 @@ impl Engine {
         Some(h)
     }
 
-    /// The commits whose held entries the sync layer opens again, named since the last call: a
-    /// part or signature of a pending copy proved junk, when a true copy the first one kept out
-    /// may be held (`with_pending`); a held commit missing a part a blob of it opened on a thing
-    /// come to be held whole (`wake_entered`).
-    pub fn take_redeliver(&mut self) -> BTreeSet<CommitId> {
-        std::mem::take(&mut self.core.redeliver)
+    /// A cursor over the commits newly wanted redelivered: their held entries opened again, as
+    /// a part or signature of a pending copy proved junk, when a true copy the first one kept out
+    /// may be held (`with_pending`); a commit forgotten to pend again (`atomic::pend_again`) or
+    /// unpended with a blob opened unchecked (`unpend`); a held commit missing a part a blob of it
+    /// opened on a thing come to be held whole (`wake_entered`). A follower starting reads
+    /// `redeliver_wanted` once, then the feed; each commit stays wanted until `redelivered`.
+    pub fn redeliver_feed(&self) -> osis_base::memo::Feed<CommitId> {
+        self.core.redeliver.feed()
     }
 
-    /// The carriers of commit `id`, named by `take_redeliver`, were opened again: what was kept
-    /// of it for that (its opened blobs) goes unless it is held or pending now.
-    pub fn redelivered(&mut self, id: &CommitId) -> Result<()> {
-        if self.core.ix.commits.contains_key(id) || self.core.ix.pending.contains_key(id) || self.core.redeliver.contains(id) {
+    /// The commits wanted redelivered now, each with its naming (`redelivered` takes it back).
+    pub fn redeliver_wanted(&self) -> Vec<(CommitId, u64)> {
+        self.core.redeliver.iter().map(|(c, n)| (*c, *n)).collect()
+    }
+
+    /// Commit `id`'s naming while it is wanted redelivered.
+    pub fn redeliver_naming(&self, id: &CommitId) -> Option<u64> {
+        self.core.redeliver.get(id).copied()
+    }
+
+    /// The carriers of commit `id`, read at naming `n` (`redeliver_naming`), were opened again: it
+    /// is wanted no more, unless named again since (then given to the feed again). What was kept
+    /// of it for that (its opened blobs) goes unless it is held, pending or wanted now.
+    pub fn redelivered(&mut self, id: &CommitId, n: u64) -> Result<()> {
+        match self.core.redeliver.remove(id) {
+            Some(m) if m != n => {
+                self.core.redeliver.update_fed(*id, |_| Some(m));
+                return Ok(());
+            }
+            _ => {}
+        }
+        if self.core.ix.commits.contains_key(id) || self.core.ix.pending.contains_key(id) {
             return Ok(());
         }
         let id = *id;
@@ -1678,7 +1700,7 @@ impl Engine {
     /// alike, or provably does not hash to its header entry. Node-sync then forgets the copy's blob and key; one holding a true copy the
     /// node lacks stays, as does every copy of a commit named for redelivery.
     pub fn spent_copy(&mut self, id: &CommitId, copy: &CommitBlob) -> Result<bool> {
-        if self.core.redeliver.contains(id) {
+        if self.core.redeliver.contains_key(id) {
             return Ok(false);
         }
         self.read(|tx| {
