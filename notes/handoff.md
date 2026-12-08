@@ -5,9 +5,10 @@
 Running again since Tess's return.
 
 ## In flight
-- `davit-drop-bounds`: drop the node-wide memory promise and unprincipled resource caps (Tess); keep input validation and well-designed bounds; resource-limits becomes a low issue; budget design note and model deleted.
+- `davit-drop-bounds-review`: review and gate of the dropped memory promise and caps.
+- `davit-write-revert`: writes succeed locally again (f34ae07d13's refusals reverted); the header question (issues/write-refused-while-blocked.md) is with Tess.
+- `davit-imbl`: replace osis_base::pmap with a library (MPL now allowed), then the rest of snapshot piece 3.
 - `davit-conv-engine-review`: review and gate of convergence piece 2 engine half, part 1 (covers stripped; missing set). Left: one want per commit, take_redeliver, take_wakes, let-go forget, Removed spec clauses.
-- `davit-write-epoch-review`: review and gate of f34ae07d13 (header names the sealing epoch; a write with a rotation due rotates first, else is refused): check the availability change and a test that re-delivers a body.
 
 ## Landed this session, reviewed
 - Reader boxing and its limit 3: reviewed and landed (1ee63f0b91); `D0_relay_live` and `D0_hostile_out_seal` pass. Left in issues/waits-on-a-designated-node.md Next: relay via deposited copies, tip add and overlooked holder tests, deposit eviction, ended link.
