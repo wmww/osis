@@ -527,9 +527,10 @@ struct SyncMemo {
     /// Per thing of a receiver: whether anything held or pending there needs it
     /// (`retention::needed::needs`), asked by every sender.
     needed: Kept<Tid, bool>,
-    /// The packages handed out trimmed as a sync sends them (`packages_under`, `package_carried`,
-    /// `trimmed`), by `shape`: `deliver` takes them in any order, the units chosen by the test.
-    handed: HashSet<u64>,
+    /// The packages handed out trimmed as a sync sends them, by `shape`: `deliver` takes them in
+    /// any order. Under the receiver `package_carried` trimmed for; under `None` those trimmed to
+    /// units the test chose (`packages_under`, `trimmed`), for any receiver.
+    handed: HashSet<(Option<usize>, u64)>,
 }
 
 impl Default for SyncMemo {
@@ -1063,7 +1064,7 @@ impl LocalPeer {
             Some(parts) => e.package_of_parts(id, &parts)?,
             None => None,
         };
-        self.memo.handed.extend(out.iter().map(shape));
+        self.memo.handed.extend(out.iter().map(|pk| (Some(to), shape(pk))));
         Ok(out)
     }
 
@@ -1085,7 +1086,7 @@ impl LocalPeer {
     /// (spec/history.md §12 What a held thing needs).
     pub fn packages_under(&mut self, from: usize, synced: &BTreeSet<crate::sync::Unit>) -> Result<Vec<Package>> {
         let out: Vec<Package> = self.packages_hashed(from, synced)?.iter().map(|s| s.0.clone()).collect();
-        self.memo.handed.extend(out.iter().map(shape));
+        self.memo.handed.extend(out.iter().map(|pk| (None, shape(pk))));
         Ok(out)
     }
 
@@ -1099,7 +1100,7 @@ impl LocalPeer {
         }
         let parts = p.engine.sent_parts(&pk.id, synced)?.unwrap_or_default();
         let out = holding(pk, &CommitBlob::decode(&pk.bytes)?, &parts);
-        self.memo.handed.insert(shape(&out));
+        self.memo.handed.insert((None, shape(&out)));
         Ok(out)
     }
 
@@ -1181,7 +1182,8 @@ impl LocalPeer {
     /// node syncing what `to` syncs (`Engine::sent_parts`); else the parts given and those each
     /// holder sends.
     fn carried(&mut self, to: usize, pk: &Package) -> Result<Option<String>> {
-        if self.memo.handed.contains(&shape(pk)) {
+        let s = shape(pk);
+        if self.memo.handed.contains(&(Some(to), s)) || self.memo.handed.contains(&(None, s)) {
             return Ok(None);
         }
         let Ok(b) = CommitBlob::decode(&pk.bytes) else { return Ok(Some("undecodable".into())) };

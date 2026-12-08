@@ -492,3 +492,34 @@ fn junk_first_while_a_record_is_away_goes_once_it_comes() {
     e.ingest(&true_copy, Vec::new()).unwrap();
     assert_eq!(e.get(&t, &ak("t:reg.0")).unwrap(), Some(s("true")));
 }
+
+/// Peer 0's write on its thing `t`, which peer 1 does not hold (net(3) plus `t`'s observer as
+/// peer 3), as (`lp`, the write).
+fn write_unheld_at_1() -> (osis_engine::local_peer::LocalPeer, osis_base::CommitId) {
+    let mut lp = net(3, 0);
+    let t = new_thing(&mut lp, 0);
+    let r = reader(&mut lp, 0, t, 0x7e57);
+    lp.peers.push(r);
+    let mut m = Mutation::new();
+    m.set(t, &REG, &s("w")).unwrap();
+    let c = lp.peers[0].commit(m).unwrap().unwrap();
+    (lp, c)
+}
+
+// notes/test-harnesses.md (Delivery by unit): `deliver` refuses a part no unit peer 1 syncs
+// carries, whole or trimmed for another receiver.
+#[test]
+#[should_panic(expected = "no peer sends")]
+fn deliver_refuses_a_whole_package_no_unit_carries() {
+    let (mut lp, c) = write_unheld_at_1();
+    let pk = lp.peers[0].engine.package(&c).unwrap().unwrap();
+    let _ = lp.deliver(1, &pk);
+}
+
+#[test]
+#[should_panic(expected = "no peer sends")]
+fn deliver_refuses_a_package_carried_to_another() {
+    let (mut lp, c) = write_unheld_at_1();
+    let pk = lp.package_carried(0, 3, &c).unwrap().unwrap();
+    let _ = lp.deliver(1, &pk);
+}
