@@ -3893,7 +3893,8 @@ fn held_set_decides_exhaustive() {
 // and one taking its content commits first show alike and pend alike. A content part joined
 // ahead of the rotation of the epoch it names waits again once that rotation shows the epoch
 // waiting (`apply::atomic::wait_again`; with it off, content-first nodes show parts the other
-// keeps waiting). Both read after the sync exchange (`fetch_missing`). Seeds as `held_set_decides_plain` (`OSIS_ORDER_START`, `OSIS_ORDER_SEEDS`).
+// keeps waiting); a minting's record stays known either way (`apply::epoch_waits`: with
+// `created.0` waiting too, the grants on the minted thing pend in one order only). Both read after the sync exchange (`fetch_missing`). Seeds as `held_set_decides_plain` (`OSIS_ORDER_START`, `OSIS_ORDER_SEEDS`).
 #[test]
 #[ignore = "property"]
 fn rotations_first_or_last_read_alike_plain() {
@@ -5331,3 +5332,28 @@ fn a_slot_going_under_a_waiting_copy_wakes_it() {
     let h = vec![a(Message { by: 2, t: 2, v: 3 }), a(Nested { by: 1, other: 2, t: 0, k: 0, text: false, compact: true, also: true }), a(Typed { by: 0, t: 1, op: 14, k: 1, v: 2 }), a(Nested { by: 1, other: 2, t: 5, k: 1, text: true, compact: true, also: false }), a(Lower { by: 2, t: 0, holder: 1, at: 2, to_read: false }), a(Lower { by: 2, t: 7, holder: 2, at: 2, to_read: true }), Forged { by: 2, a: 2, b: 0, how: 1, op: 6, k: 0, v: 1 }];
     check(2388029967, &h, Cfg { all_up_to: 4, every_held: false, random: 6, partial: 6, split: Twins::First(2), clock: 2, reopens: 2, withhold: true, every_seed: false, settled: false, model: true, addenda: true, away: false }).unwrap();
 }
+
+// spec/commits.md §4 Apply (a `created.0` part never waits for its epoch; Standing judgements):
+// node 0 lowers 2 on t1 (rotating t1 to n3), mints Z under t1 (its parts name n3) and grants 2
+// write on Z. Without the lowering, n3 waits, and with it the minting's content parts. Z's record
+// is known and the grant applies whichever came first: the rotation, or the minting and grant
+// (failed: Z's record followed the minting's epoch, so the grant pended in one order and, in the
+// other, unwinding it faulted and set the rotation aside).
+#[test]
+fn a_record_waits_for_no_epoch() {
+    use Step::*;
+    let h = vec![Lower { by: 0, t: 1, holder: 2, at: 5, to_read: false }, New { by: 0, admin: 4, write: true }, SetGrant { by: 0, t: 3, holder: 2, role: Some(Role::Write) }];
+    let played = play(0, &h);
+    let b = played.base;
+    let kind = |i: usize| osis_commit::CommitBlob::decode_stored(&played.packs[i].bytes).unwrap().header;
+    assert_eq!(played.packs.len(), b + 4, "the lowering, its rotation, the minting, the grant");
+    assert!(kind(b + 1).aspects.iter().any(|a| a.ak.as_str() == "keys.0") && kind(b + 2).aspects.iter().any(|a| a.ak.as_str() == "created.0"));
+    let (rotation, minting, grant) = (b + 1, b + 2, b + 3);
+    for order in [[rotation, minting, grant], [grant, minting, rotation], [minting, rotation, grant]] {
+        let p = deliver(&played, &(0..b).chain(order).collect::<Vec<_>>());
+        let pending: Vec<(CommitId, osis_engine::Reason)> = p.engine.pending();
+        assert!(matches!(pending.as_slice(), [(c, osis_engine::Reason::Epoch(..))] if *c == played.packs[minting].id), "{order:?}: only the minting's content waits, for n3: {pending:?}");
+        assert!(p.engine.header(&played.packs[grant].id).is_some(), "{order:?}: the grant on Z applies");
+    }
+}
+

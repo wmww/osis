@@ -2,7 +2,17 @@
 > Summary: How the engine examines, pends, applies and re-examines commits (`apply/`): sessions and the HLC, parts waiting alone, evidence missing, junk, faults set aside, carriers, what the writer refuses, costs. Rules: spec/commits.md §2-§4.
 
 ## Principle
-What applies is a function of the parts held and everything else held, never of arrival order or which parts came together. A header or signature fault refuses the commit; each part is judged alone from the signed header, its bytes and held data; a wait ends as the held set grows, and a validity falling can start one again (an applied commit whose every held part turns unjudgeable pends again; a held part whose write epoch turns waiting moves to its commit's pending copy, taking with it a record it alone gave, `atomic::wait_again`), so what applies is one result for every order (`order::held_set_decides`). What cannot be judged yet waits in one place.
+What applies is a function of the parts held and everything else held, never of arrival order or which parts came together (`order::held_set_decides`). A header or signature fault refuses the commit; each part is judged alone from the signed header, its bytes and held data. What cannot be judged yet waits in one place.
+
+## Standing judgements (spec/commits.md §4 Apply)
+Every check letting a part in is judged again whenever an input moves, unknown to known included, and no part counts toward letting itself in. The checks and what follows each:
+- **Unjudgeable** (records, record chain, path grants): an unknown input waits; arrivals wake the commit (`waits::wakes_of`, `Wake::Record`). A grant write falling behind a part: `atomic::pend_again`. A record leaves only with its thing (`retention::needed`), so a part never turns unjudgeable for a record.
+- **Outside the node closure**: `Wake::Enters`; leaving is retention's (`retention::leaving`).
+- **Epoch wait** (`apply::epoch_waits`): an epoch not known waits for nothing; one turning waiting moves its joined parts to the pending copy (`atomic::wait_again`, each named epoch followed by `Waits::named_due`), one turning established wakes them (`Waits::epochs_due`).
+- **The epoch's own wait** (`members::set_waiting`, `Core::named_held`, `keyset_names_held`): a memo over held role data, so always current. A keyset of a holder with no older keyset held counts as taken in: absent is the answer there (a holder's earlier keysets may never reach this node).
+- **Validity**: `validity::rejudge_all` over stale commits.
+- **No self-support**: what an epoch's wait reads (role parts, records, the walk's defeated set) is never gated by an epoch wait. A `created.0` part never waits for its epoch, so a record never follows the epoch its minting's content waits on: records and role parts first, then epochs, then content.
+- Drift and pages only end, never start again; parked waits for an open.
 
 ## Sessions, counters and the HLC
 - **Counters** (spec/crdt.md §2.1): content commits write under this open's session (a random nonce per create or open); expiring memory commits under a second one, so an expired commit forgotten with its counters leaves no gap a snapshot frontier could not pass. Counters per (aspect, session) are memory overlay rows, never on disk.

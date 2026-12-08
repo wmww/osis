@@ -747,7 +747,7 @@ pub(crate) fn rejudged(tx: &mut Tx<'_>, held_changed: bool) -> Result<Vec<(Tid, 
 
 /// The applied commits among `judged` whose every held part is unjudgeable now pend
 /// (spec/commits.md §4 Unjudgeable): a grant write on a stated path
-/// may fall after a commit applied, or a record its parts need go (`forget_created`). Each is forgotten as never received, the parts of it that
+/// may fall after a commit applied. Each is forgotten as never received, the parts of it that
 /// waited alone with it, and named for redelivery: sync opens its entries again
 /// (`Engine::take_redeliver`), so it pends as a commit arriving unjudgeable does, carried by
 /// them, and applies when what it awaits arrives; with no entry left it stays never received
@@ -755,17 +755,15 @@ pub(crate) fn rejudged(tx: &mut Tx<'_>, held_changed: bool) -> Result<Vec<(Tid, 
 /// them; its grant writes leave the timelines here, marking stale what they reached.
 ///
 /// Not this node's own: one turning unjudgeable counts as its own invalid part, kept and its user
-/// told (spec/commits.md §4, `retention::goes_invalid`). O(`judged` and their held parts), a
-/// stored copy read only for a commit holding no valid judgeable part.
+/// told (spec/commits.md §4, `retention::goes_invalid`). O(`judged`), a held part read only for a
+/// commit holding no valid one.
 fn pend_again(tx: &mut Tx<'_>, judged: &BTreeSet<CommitId>) -> Result<()> {
     let me = tx.core.tid();
     let mut gone = false;
     for id in judged {
         let Some(m) = tx.core.ix.commits.get(id).cloned() else { continue };
         let n = m.view.aspects.len();
-        // a part still judgeable keeps it applied (its record forgotten, `forget_created`, a
-        // valid part may turn unjudgeable)
-        if m.view.signer == me || (0..n).any(|ai| m.holds(ai) && m.valid_at(ai) && !super::unjudgeable(tx.core, id, &m.header, &m.view, ai)) {
+        if m.view.signer == me || (0..n).any(|ai| m.holds(ai) && m.valid_at(ai)) {
             continue;
         }
         // held: its bodies, and the parts that wait alone in its pending copy
@@ -798,8 +796,8 @@ fn pend_again(tx: &mut Tx<'_>, judged: &BTreeSet<CommitId>) -> Result<()> {
 /// thing does not wait, a function of held data, never of whether the write came before its
 /// epoch's rotation. Inputs: the header, signed by the writer; the epoch's wait, its keyset's
 /// (`rotation::members::set_waiting`). Each such part leaves the state (`retention::unhold`) and
-/// its bytes go to the commit's pending copy (`late_parts`), as a copy arriving now would wait;
-/// a record it alone gave goes with it (`forget_created`). Cost: per move of a followed
+/// its bytes go to the commit's pending copy (`late_parts`), as a copy arriving now would wait.
+/// Cost: per move of a followed
 /// epoch's inputs, the commits naming that epoch.
 fn wait_again(tx: &mut Tx<'_>) -> Result<()> {
     let mut waits = std::mem::take(&mut tx.core.waits);
@@ -808,7 +806,7 @@ fn wait_again(tx: &mut Tx<'_>) -> Result<()> {
     tx.core.waits = waits;
     for id in ids {
         let Some(m) = tx.core.ix.commits.get(&id).cloned() else { continue };
-        let waiting: Vec<usize> = (0..m.view.aspects.len()).filter(|ai| m.holds(*ai) && m.header.aspects.get(*ai).is_some_and(|a| super::epoch_waits(tx.core, &m.header, &a.tid).is_some())).collect();
+        let waiting: Vec<usize> = (0..m.view.aspects.len()).filter(|ai| m.holds(*ai) && m.header.aspects.get(*ai).is_some_and(|a| super::epoch_waits(tx.core, &m.header, a).is_some())).collect();
         if waiting.is_empty() {
             continue;
         }
@@ -818,29 +816,9 @@ fn wait_again(tx: &mut Tx<'_>) -> Result<()> {
         late.parts.retain(|p| waiting.contains(&p.ai));
         for ai in &waiting {
             crate::retention::unhold(tx, &id, *ai)?;
-            if let Some(a) = m.header.aspects.get(*ai).filter(|a| a.ak.as_str() == osis_commit::retention::CREATED) {
-                forget_created(tx, &a.tid)?;
-            }
         }
         super::late_parts(tx, &id, late)?;
     }
-    Ok(())
-}
-
-/// Thing `t`'s record, learned from a creation part that left the state, is held no more
-/// (`learn_record` takes it again when that part joins, or from a record blob while something
-/// awaits it): the commits on `t` are judged again, and those it alone let apply pend again
-/// (`pend_again`).
-fn forget_created(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
-    if tx.core.created(t).is_none() {
-        return Ok(());
-    }
-    tx.txn.remove_local(&[records::CREATED, t.as_bytes()].concat(), Shred::No)?;
-    tx.core.ix.held.forget_record(t);
-    tx.core.note_record(*t);
-    let on: Vec<CommitId> = tx.core.on_thing(t).collect();
-    tx.core.stale_commits.extend(on);
-    tx.core.update_timelines();
     Ok(())
 }
 

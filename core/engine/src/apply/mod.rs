@@ -666,7 +666,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
             // nothing but certificates applies on a thing outside the node closure: content waits
             // until it enters (a node's own commits write only what it holds, `check_written`)
             unjudged.insert(ai, Reason::Outside(a.tid));
-        } else if let Some(k) = epoch_waits(tx.core, &h, &a.tid) {
+        } else if let Some(k) = epoch_waits(tx.core, &h, a) {
             named.insert(ai, k);
         }
     }
@@ -924,18 +924,25 @@ fn judge_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, p: &osis_commit::Part,
     Ok(judged)
 }
 
-/// Whether the write epoch commit `h` names for thing `t` waits here (spec/commits.md §4 Apply,
-/// spec/keys.md §9 Established and current): a part of `h` on `t` is taken in only with the
-/// epoch it names, as an epoch is only with what its keyset names.
+/// Whether the write epoch commit `h` names for the thing of its part `a` waits here
+/// (spec/commits.md §4 Apply, spec/keys.md §9 Established and current): a content part is taken in
+/// only with the epoch it names, as an epoch is only with what its keyset names. A `created.0`
+/// part never waits: a record proves itself by its hash (a record blob brings it under no epoch).
 ///
 /// Invariant: a part waits exactly while its named epoch does, a function of held data: the
 /// header is the writer's, signed, and the epoch's wait is its keyset's (`members::set_waiting`).
 /// An epoch this node does not know names nothing it lacks, so nothing waits for it; a part
-/// joined so waits again once the epoch does (`atomic::wait_again`).
+/// joined so waits again once the epoch does (`atomic::wait_again`). No part counts toward letting
+/// itself in: an epoch's wait reads role parts and records, and neither waits for an epoch. Who
+/// writes the inputs: any writer names any epoch (the header is its claim); a `created.0` part is
+/// exactly one minting or bad by itself, so nothing but a record passes the wait so.
 /// The named epoch, keyed by the thing whose random epoch it is, where it waits.
-pub(crate) fn epoch_waits(core: &crate::engine::Core, h: &Header, t: &Tid) -> Option<(Tid, osis_crypto::Epoch)> {
-    let w = h.epoch_of(t)?;
-    let k = (w.root(t), w.epoch);
+pub(crate) fn epoch_waits(core: &crate::engine::Core, h: &Header, a: &osis_commit::AspectEntry) -> Option<(Tid, osis_crypto::Epoch)> {
+    if a.ak.as_str() == osis_commit::retention::CREATED {
+        return None;
+    }
+    let w = h.epoch_of(&a.tid)?;
+    let k = (w.root(&a.tid), w.epoch);
     named_waits(core, &k.0, &k.1).then_some(k)
 }
 
