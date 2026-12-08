@@ -1181,6 +1181,10 @@ pub struct Core {
     /// Aspects whose purge-on-replace bodies `retention::settle_none` judges at the end of the
     /// transaction.
     pub none_due: BTreeSet<(Tid, Ak)>,
+    /// Held snapshots whose part on an aspect lost copies to a strip this transaction
+    /// (`retention::put_leftover`): at its end they carry what dropped under them no more
+    /// (`retention::covers_stripped`).
+    pub stripped_due: BTreeSet<(CommitId, Tid, Ak)>,
     /// Things whose `retention^.0` deltas arrived, flipped or dropped this transaction: what their
     /// settings judge is judged again at its end (`retention::settings_changed`).
     pub settings_due: BTreeSet<Tid>,
@@ -2043,6 +2047,7 @@ impl Core {
             freed_waits: _,
             refold: _,
             none_due: _,
+            stripped_due: _,
             settings_due: _,
             setting_waits_due: _,
             setting_waits_judging: _,
@@ -2383,6 +2388,7 @@ impl Core {
             reach_log: Vec::new(),
             timer_floor: 0,
             none_due: BTreeSet::new(),
+            stripped_due: BTreeSet::new(),
             settings_due: BTreeSet::new(),
             setting_waits_due: BTreeSet::new(),
             setting_waits_judging: false,
@@ -2975,6 +2981,10 @@ fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
         r = then(r, || crate::retention::drop_invalid(tx));
     }
     tx.core.drop_due.clear();
+    if !tx.core.stripped_due.is_empty() {
+        r = then(r, || crate::retention::covers_stripped(tx));
+    }
+    tx.core.stripped_due.clear();
     if !tx.core.settings_due.is_empty() {
         // the new timelines walk rows dated by this transaction's joins and validity
         // changes (a superseder turning invalid moves its victims' rows later), so the

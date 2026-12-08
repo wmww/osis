@@ -421,6 +421,40 @@ pub(crate) fn uncover(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<bool> {
     Ok(any)
 }
 
+/// The snapshots that lost copies to a strip this transaction (`Core::stripped_due`) carry
+/// nothing dropped under them any more (spec/history.md §5 Covered): with the body gone, nothing
+/// tells whether a copy the strip took was what covered it (a purge of the write that replaced
+/// it brings that write back to life), so each such cover leaves the part's covers, and of a
+/// forgotten coverer's kept covers (`handed::unname`), and a part no other cover carries is missing
+/// again (`uncover`): asked for, and judged on arrival against the covers held then. The rule's
+/// inputs are the strips, made only by gone lists every holder judges alike, so nodes given the
+/// purge before or after the drop meet once the body comes from any holder; with none, it is
+/// gone alike. Cost: per strip, the parts on the aspect.
+pub(crate) fn covers_stripped(tx: &mut Tx<'_>) -> Result<()> {
+    let due = std::mem::take(&mut tx.core.stripped_due);
+    let mut aspects: BTreeSet<(Tid, Ak)> = BTreeSet::new();
+    for (s, tid, ak) in due {
+        let named: Vec<CommitId> = tx.core.ix.by_aspect.get(&(tid, ak.clone())).into_iter().flatten().map(|x| x.1).filter(|c| tx.core.ix.commits.get(c).and_then(|m| m.aspect(&tid, &ak).and_then(|ai| m.dropped(ai))).is_some_and(|d| d.covered_by.contains(&s))).collect();
+        for c in named {
+            let Some(mut m) = tx.core.ix.commits.get(&c).cloned() else { continue };
+            let Some(ai) = m.aspect(&tid, &ak) else { continue };
+            if let Some(d) = m.dropped_mut(ai) {
+                d.covered_by.remove(&s);
+            }
+            tx.core.touch();
+            tx.in_class(m.view.memory, |tx| tx.put_meta_record(&c, m))?;
+        }
+        handed::unname(tx, &s, &tid, &ak)?;
+        aspects.insert((tid, ak));
+    }
+    for (tid, ak) in aspects {
+        if uncover(tx, &tid, &ak)? {
+            crate::apply::rebuild(tx, &tid, &ak)?;
+        }
+    }
+    Ok(())
+}
+
 /// Whether held part `ai` of `m` goes once judged invalid (spec/history.md §10): any but a
 /// role commit's (the role timeline and the possible holders read every held grant write, of any
 /// validity, spec/validity.md §1, spec/commits.md §4; a unit holds and promotes the commit
@@ -953,11 +987,17 @@ fn put_leftover(tx: &mut Tx<'_>, c: &CommitId, ai: usize, mut m: crate::engine::
     let Some(a) = m.header.aspects.get(ai).cloned() else { return Ok(()) };
     // a leftover stripped again lacks what each strip took
     let mut taken: BTreeSet<Owned> = taken.into_iter().collect();
+    let mut had = BTreeSet::new();
     if m.stripped(ai)
         && let Some(old) = leftover::get(tx, &a.tid, &a.ak, c, ai)?
     {
-        taken.extend(old.taken);
+        had = old.taken.into_iter().collect();
     }
+    // a snapshot losing copies carries what dropped under it no more (`covers_stripped`)
+    if m.header.kind.is_compaction() && !taken.is_subset(&had) {
+        tx.core.stripped_due.insert((*c, a.tid, a.ak.clone()));
+    }
+    taken.extend(had);
     let taken: Vec<Owned> = taken.into_iter().collect();
     if gives.is_some() {
         let mut carried = snapshot::Carried::default();
@@ -2212,6 +2252,43 @@ mod tests {
         assert!(matches!(hold(&lp, &c0), Hold::Dropped(_)), "nothing fetches it back");
         assert_eq!(lp.peers[2].engine.get(&t, &reg).unwrap(), Some(Value::Int(2)));
         lp.peers[2].engine.check_index();
+    }
+
+    // spec/history.md §5 Covered (a cover held as its leftover carries what dropped under it no
+    // more): W writes "e" (C), then "f" (B) replacing it; A snapshots (S, carrying B's write) and
+    // drops C under S; X's purge of B strips S, so C counts missing and comes back from X, which
+    // kept it: A reads "e" as X does, as a node given the purge before the drop would.
+    #[test]
+    fn a_stripped_cover_gives_back_what_dropped_under_it() {
+        let (mut lp, t, _, _, reg, other) = purger_and_writer();
+        let set = |lp: &mut LocalPeer, v: &str| {
+            lp.advance(10);
+            let mut m = Mutation::new();
+            m.set(t, &reg, &Value::Str(v.into())).unwrap();
+            lp.peers[2].commit(m).unwrap().unwrap()
+        };
+        let c = set(&mut lp, "e");
+        let b = set(&mut lp, "f");
+        lp.sync_all().unwrap();
+        lp.advance(10);
+        let s = lp.peers[0].engine.snapshot(&t, &reg).unwrap().expect("a snapshot");
+        lp.peers[0].engine.drop_body(&c, &t, &reg).unwrap();
+        let hold = |lp: &LocalPeer| lp.peers[0].engine.core.ix.commits.get(&c).unwrap().hold_all()[0].clone();
+        assert!(matches!(hold(&lp), Hold::Dropped(d) if d.covered_by.contains(&s)), "C dropped under S");
+        lp.advance(10);
+        let mut m = Mutation::new();
+        m.purge_commit(b, t, reg.clone());
+        m.set(t, &other, &Value::Int(1)).unwrap();
+        let p = lp.peers[1].commit(m).unwrap().unwrap();
+        assert_eq!(lp.peers[1].engine.get(&t, &reg).unwrap(), Some(Value::Str("e".into())), "X kept C");
+        let p = lp.peers[1].engine.package(&p).unwrap().unwrap();
+        lp.deliver(0, &p).unwrap();
+        assert!(lp.peers[0].engine.core.ix.commits.get(&s).unwrap().stripped(0), "S held as its leftover");
+        assert!(matches!(hold(&lp), Hold::Missing(_)), "S carries C no more: missing, asked for");
+        lp.peers[0].engine.check_index();
+        lp.sync_all().unwrap();
+        assert!(matches!(hold(&lp), Hold::Body { .. }), "C back from X");
+        assert_eq!(lp.peers[0].engine.get(&t, &reg).unwrap(), Some(Value::Str("e".into())), "A reads as X");
     }
 
     // spec/history.md §1 Bodies and deaths (a write of a delta invalid here supersedes nothing):

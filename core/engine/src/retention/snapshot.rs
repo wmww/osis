@@ -1008,6 +1008,12 @@ pub(crate) fn covered_join(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &Ti
             return Ok(None);
         }
     }
+    // a part never received, against a snapshot held as its leftover: the copies a strip took
+    // may be what its tables vouched for (a purged write that replaced the part), so the tables
+    // establish nothing (spec/history.md §5 Never received)
+    if !held && m.missing(cai) && tx.core.ix.commits.get(s).is_some_and(|x| x.stripped(sai)) {
+        return Ok(None);
+    }
     // a part never received that the snapshot's writer may have held gone: its tables reach it
     // without carrying it (`purge::named_before`)
     if !held && m.missing(cai) && let Some(at) = tx.core.ix.commits.get(s).map(|x| x.view.ts) && super::purge::named_before(tx, c, cai, at)? {

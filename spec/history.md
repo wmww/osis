@@ -86,11 +86,11 @@ A body is covered by a held valid snapshot when joining the body into it changes
 - A valid snapshot body's copies all count in the join. An invalid snapshot's copies of writes whose own delta the node holds valid are left out.
 - A body the node cannot join, a snapshot whose pages it has not fetched, or a snapshot body it has not received establishes nothing: the body is neither covered nor uncovered (spec/sync-judgement.md §3).
 - A body holding no delta is covered, unless it is session-form and the snapshot's frontier has an entry for its session short of its counters. A lasting header is must-hold all the same (spec/sync-judgement.md §3).
-- A delta the node dropped as covered stays covered while one of its covers carries it, whatever later snapshots' tables say. Once none does, it counts as never received (§10).
-- **Never received**: a valid delta of a held commit the node never received (spec/sync-judgement.md §3 Per blob) is covered by a held valid snapshot whose tables reach it (spec/crdt.md §8), unless a held purge request naming it, that could hold the right over it (§2), is stamped before the snapshot. Until then it counts as never received.
+- A delta the node dropped as covered stays covered while one of its covers carries it, whatever later snapshots' tables say. A cover that loses a copy to a strip (§8 Effect) carries nothing dropped under it from then on. Once none carries it, it counts as never received (§10), is fetched, and is judged on arrival by the covers held then.
+- **Never received**: a valid delta of a held commit the node never received (spec/sync-judgement.md §3 Per blob) is covered by a held valid snapshot not held as its leftover whose tables reach it (spec/crdt.md §8), unless a held purge request naming it, that could hold the right over it (§2), is stamped before the snapshot. Until then it counts as never received.
 - A cover drops a delta only once the delta is past its keep bounds (§4), live or replaced, durable or ephemeral alike.
 - **Own cover**: a snapshot marked as an own cover (spec/validity.md §1.7 Own cover) drops a held body only at the node that wrote it. A delta never received drops under it at any node.
-- A snapshot cannot give back what it replaced. A dropped delta's writes live on as its cover's copies, which a purge naming it removes (§8); once dropped, a later judgement that would read the delta alone restores nothing beyond those copies.
+- A snapshot cannot give back what it replaced. A dropped delta's writes live on as its cover's copies, which a purge naming it removes (§8).
 
 ## 6. Own replaces
 An author's later whole replaces cover its earlier commit as a snapshot would.

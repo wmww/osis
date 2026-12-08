@@ -1136,6 +1136,9 @@ pub fn act(h: &Held, o: &Outcome, may: Option<PartRef>) -> Held {
     let dots = Dots::new(h);
     let mut n = h.clone();
     n.commits.retain(|c| !o.revisit.contains(&c.id));
+    // snapshots a strip took copies of: what dropped under them counts as never received
+    // (spec/history.md §5 Covered: a cover held as its leftover carries it no more)
+    let mut stripped: BTreeSet<(CommitId, ThingId, Aspect)> = BTreeSet::new();
     for c in &mut n.commits {
         for (i, p) in c.parts.iter_mut().enumerate() {
             if o.uncovered.contains(&(c.id, i)) {
@@ -1151,7 +1154,11 @@ pub fn act(h: &Held, o: &Outcome, may: Option<PartRef>) -> Held {
                 Fate::Leftover(_) | Fate::Keep(_) | Fate::MayDrop(_) if f != Fate::Keep(KeepWhy::Pending) && may != Some((c.id, i)) => {
                     if let Body::Held(Delta::Writes(f)) = &mut p.body {
                         let drop = |x: CommitId| o.gone.contains(&(x, t, a));
+                        let before = p.stripped.len();
                         p.stripped.extend(dots.writes_of(t, a, f, &drop).into_iter().map(|x| x.1));
+                        if p.stripped.len() > before && c.kind == CommitKind::Snapshot {
+                            stripped.insert((c.id, t, a));
+                        }
                         *f = dots.strip(t, a, f, &drop);
                     }
                 }
@@ -1166,6 +1173,13 @@ pub fn act(h: &Held, o: &Outcome, may: Option<PartRef>) -> Held {
                     p.stripped.clear();
                 }
                 _ => {}
+            }
+        }
+    }
+    for c in &mut n.commits {
+        for p in &mut c.parts {
+            if matches!(p.body, Body::Dropped(by) if stripped.contains(&(by, p.thing, p.aspect))) {
+                p.body = Body::Missing;
             }
         }
     }

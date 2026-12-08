@@ -5,7 +5,6 @@
 # `rate:VAR=VAL,...` or `rate:SEED` REPRO and reports one passing, STALE-RATE); ISSUE: its issues/
 # file; PATTERN: a regex every failing unit of NAME (each seed line of its panic, or its whole
 # panic) must match (tools/gate_failures.py).
-held-model/props::late_commit_converges_after_repair_large rate:OSIS_HELD_START=527365123558,OSIS_HELD_SEEDS=1 issues/covered-drop-final.md seed \d+: late Commit
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=100902736133,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md letting go of role commits giving nothing \(\d+\) moved a read
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=100902736157,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md seed 100902736157, PartsAway
 osis-engine/order::a_commit_pends_again_when_its_every_part_turns_unjudgeable - issues/order-plain-fails-on-main.md letting go of role commits giving nothing \(\d+\) moved a read

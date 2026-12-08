@@ -142,12 +142,12 @@ fn purged_secret_reads_what_it_replaced_whatever_reaches_first() {
     }
 }
 
-// spec/history.md §8 Purge (what the re-snapshot is for), spec/overview.md Convergence: a
-// node that compacted the value a purged write replaced (no history kept: dropped as covered under
-// a snapshot carrying the purged write) cannot read it again from bodies, which it takes no copy
-// of, even from a writer holding them; it reads it again once that writer re-snapshots
+// spec/history.md §5 Covered (a cover that loses a copy to a strip carries nothing dropped under
+// it), spec/overview.md Convergence: a node that compacted the value a purged write replaced
+// (dropped as covered under a snapshot carrying the purged write) asks for it once the purge
+// strips its cover, and reads it again from a writer holding it, before any re-snapshot
 #[test]
-fn a_compacted_node_reads_what_a_purge_brought_back_once_a_writer_resnapshots() {
+fn a_compacted_node_reads_what_a_purge_brought_back_from_a_holder() {
     let (mut lp, t) = world();
     let mut ids = Vec::new();
     for v in ["old", "SECRET"] {
@@ -173,11 +173,8 @@ fn a_compacted_node_reads_what_a_purge_brought_back_once_a_writer_resnapshots() 
     lp.deliver(1, &pk).unwrap();
     let old = Some(Value::Str("old".into()));
     assert_eq!(lp.peers[1].engine.get(&t, &reg()).unwrap(), old, "the writer holding the old body reads it");
-    assert_eq!(lp.peers[0].engine.get(&t, &reg()).unwrap(), None, "the compacted node does not");
+    assert_eq!(lp.peers[0].engine.get(&t, &reg()).unwrap(), None, "the compacted node does not yet");
+    assert_eq!(own_snapshots(&lp, t), 0);
     lp.sync(1, 0).unwrap();
-    assert_eq!(lp.peers[0].engine.get(&t, &reg()).unwrap(), None, "nor once it holds what the writer logs, but its re-snapshot");
-    lp.peers[1].engine.purge_resnapshots().unwrap();
-    assert_eq!(own_snapshots(&lp, t), 1);
-    lp.sync(1, 0).unwrap();
-    assert_eq!(lp.peers[0].engine.get(&t, &reg()).unwrap(), old, "the re-snapshot carries it");
+    assert_eq!(lp.peers[0].engine.get(&t, &reg()).unwrap(), old, "fetched back from the writer");
 }

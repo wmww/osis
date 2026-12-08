@@ -141,6 +141,25 @@ fn splice(tx: &mut Tx<'_>, x: &CommitId, h: &Handed) -> Result<()> {
     Ok(())
 }
 
+/// Snapshot `s` carries nothing on `(tid, ak)` any more (`retention::covers_stripped`): kept
+/// covers naming it there name it no more.
+pub(crate) fn unname(tx: &mut Tx<'_>, s: &CommitId, tid: &Tid, ak: &Ak) -> Result<()> {
+    let namers: Vec<CommitId> = tx.core.ix.handed_under.get(s).into_iter().flatten().copied().collect();
+    for y in namers {
+        let Some(mut hy) = tx.core.ix.handed.get(&y).map(|v| (**v).clone()) else { continue };
+        let mut moved = false;
+        for (t, a, set) in &mut hy.covers {
+            if t == tid && a == ak {
+                moved |= set.remove(s);
+            }
+        }
+        if moved {
+            put(tx, y, hy)?;
+        }
+    }
+    Ok(())
+}
+
 /// Splices out the kept covers of the coverers marked this transaction that no held part names
 /// any more, and drops those held again.
 pub(crate) fn settle_due(tx: &mut Tx<'_>) -> Result<()> {
